@@ -2,7 +2,7 @@
 
 Hank (2026-11-22) requested ten numbered operation GIFs, a separate feedback UX per item, human-intervention alerts and hourly follow-up on new comments. The original ten fixes are already approved; revised 08/09 uses the approved embedded tag-save design. This surface never implies full E2E acceptance.
 
-The Timehut page (`/AiHankApps/hub/#app-timehut`) mounts `hub-qa.js`. Active review GIFs open inline by default and load as they approach the viewport. Archived GIFs load when the reviewer presses Play. The active media area keeps its size during loading. Background polling updates live indicators and defers full-page redraws during active review so the GIF and feedback field stay in place.
+The Timehut page (`/AiHankApps/hub/#app-timehut`) mounts `hub-qa.js`. Active review GIFs open inline by default and load as they approach the viewport. Each active preview can be folded or reopened by its disclosure, and its folded state stays in memory across review redraws for that revision. Archived GIFs load when the reviewer presses Play. The active media area keeps its size during loading. Background polling updates live indicators and defers full-page redraws during active review so the GIF and feedback field stay in place.
 
 Review and media responses use the existing administrator gate and private/no-store headers. Original GIFs are stored in the existing private R2 bucket under `aihankapps-hub/qa/`, outside the public Git repository and outside the device-file expiration table. Only an operator over the existing Railway deployment channel may upload media or publish snapshots/results. SHA-256 and GIF signature checks verify newly uploaded review assets.
 

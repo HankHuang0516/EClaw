@@ -232,6 +232,9 @@ test('active GIFs open by default while archived GIFs open on request and can be
         API + '/media/' + String(n + 1).padStart(2, '0') + '?batch=timehut-batch02&v=' + 'a'.repeat(64)));
     expect(images.every(image => image.loading === 'lazy')).toBe(true);
     const activePlay = current.querySelector('[data-qa-play]');
+    const disclosure = activePlay.closest('.qa-media-disclosure');
+    expect(disclosure.attrs).toHaveProperty('open');
+    expect(disclosure.querySelector('.qa-media-collapse').textContent).toBe('Collapse before/after GIF');
     expect(activePlay.hidden).toBe(true);
     images[0].onerror(); expect(activePlay.hidden).toBe(false);
     activePlay.onclick(); expect(activePlay.parentElement.querySelectorAll('img')).toHaveLength(1);
@@ -245,7 +248,15 @@ test('active GIFs open by default while archived GIFs open on request and can be
     expect(play.parentElement.textContent).toContain('Could not load GIF');
     play.onclick(); const retry = play.parentElement.querySelector('img'); retry.onload();
     expect(play.parentElement.querySelector('[role="status"]').textContent).toBe('');
+    disclosure.open = false;
+    disclosure.ontoggle();
     r.mount(); await settle(); const html = r.root.innerHTML; retry.onerror(); expect(r.root.innerHTML).toBe(html);
+    const reopened = r.root.querySelector('.qa-media-disclosure');
+    expect(reopened.attrs).not.toHaveProperty('open');
+    expect(reopened.querySelector('img')).toBeNull();
+    reopened.open = true;
+    reopened.ontoggle();
+    expect(reopened.querySelectorAll('img')).toHaveLength(1);
 });
 
 test.each([401, 403, 503])('initial access/load failure renders no private cards: %i', async status => {

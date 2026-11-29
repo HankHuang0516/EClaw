@@ -9,6 +9,19 @@
 .qa-item dt { font-weight: 600; }
 .qa-item dd { margin: 0; }
 .qa-item p, .qa-item dd { overflow-wrap: anywhere; line-height: 1.7; }
+.qa-review .qa-media-disclosure { margin: 0; }
+.qa-media-disclosure > summary { gap: 10px; font-weight: 600; }
+.qa-media-disclosure > summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.qa-media-disclosure[open] > summary::before { transform: rotate(45deg); }
+.qa-media-disclosure:not([open]) .qa-media-collapse,
+.qa-media-disclosure[open] .qa-media-expand { display: none; }
 .qa-media { background: var(--bg); padding: 12px; border-radius: 12px; text-align: center; }
 .qa-media img { width: 100%; height: auto; max-height: 680px; object-fit: contain; display: block; }
 .qa-active .qa-media {

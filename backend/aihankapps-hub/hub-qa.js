@@ -5,6 +5,7 @@
   const LEGACY_BATCH = 'timehut-batch01';
   // Private feedback stays in memory, including drafts retained across Hub refreshes.
   const drafts = new Map(), pending = new Map(), mounts = new WeakMap();
+  const foldedMedia = new Set();
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const t = k => window.HubQaText.t(k);
   const keyFor = (batch, item, revision) => JSON.stringify([batch, item, revision]);
@@ -62,13 +63,19 @@
       }
       throw new Error('QA_SNAPSHOT_CHANGED');
     }
+    function media(b, i, attrs, editable) {
+      const box = '<div class="qa-media"><button type="button" class="btn" data-qa-play="' + esc(i.id) + '"' + attrs + '>' + t('play') + '</button><span role="status"></span></div>';
+      if (!editable) return box;
+      const open = foldedMedia.has(keyFor(b.id, i.id, i.revision)) ? '' : ' open';
+      return '<details class="qa-media-disclosure"' + open + '><summary><span class="qa-media-expand">' + t('expandMedia') + '</span><span class="qa-media-collapse">' + t('collapseMedia') + '</span></summary>' + box + '</details>';
+    }
     function item(b, i, editable) {
       const cs = comments.get(keyFor(b.id, i.id)) || [];
       const rs = results.get(keyFor(b.id, i.id)) || [];
       const timeline = cs.map(c => ({ at: c.created_at, title: t('comment') + ' #' + c.id + ' · ' + t(c.decision), body: c.body, revision: c.revision })).concat(rs.map(r => ({ at: r.created_at, title: t('result') + (r.comment_id ? ' · #' + r.comment_id : ''), body: r.body, revision: r.revision }))).sort((a, b) => new Date(a.at) - new Date(b.at));
       const id = 'qa-' + encodeURIComponent(b.id) + '-' + encodeURIComponent(i.id);
       const attrs = ' data-qa-batch="' + esc(b.id) + '" data-qa-item="' + esc(i.id) + '" data-qa-revision="' + esc(i.revision) + '"';
-      return '<article class="qa-item' + (editable ? '' : ' qa-archived') + '" id="' + esc(id) + '"><h3>' + esc(i.id + ' · ' + i.title) + '</h3><p class="qa-state">' + esc(i.status) + '</p><dl><dt>' + t('before') + '</dt><dd>' + esc(i.before) + '</dd><dt>' + t('after') + '</dt><dd>' + esc(i.after) + '</dd></dl><div class="qa-media"><button type="button" class="btn" data-qa-play="' + esc(i.id) + '"' + attrs + '>' + t('play') + '</button><span role="status"></span></div><p class="hint">' + esc(i.releaseStatus) + '</p>' + (cs.some(c => c.revision === i.revision) ? '' : '<p class="qa-feedback-note">' + t('noFeedback') + '</p>') + '<details' + (timeline.length ? ' open' : '') + '><summary>' + t('history') + ' (' + timeline.length + ')</summary><ol class="qa-history">' + timeline.map(c => '<li><b>' + esc(c.title) + '</b><time>' + esc(stamp(c.at)) + (c.revision ? ' · ' + esc(c.revision) : '') + '</time><p>' + esc(c.body) + '</p></li>').join('') + '</ol></details>' + (editable ? '<form' + attrs + '><label for="' + esc(id) + '-decision">' + t('decision') + '</label><select id="' + esc(id) + '-decision" name="decision"><option value="comment">' + t('comment') + '</option><option value="changes">' + t('changes') + '</option><option value="approve">' + t('approve') + '</option></select><label for="' + esc(id) + '-body">' + t('write') + '</label><textarea id="' + esc(id) + '-body" name="body" maxlength="4000" rows="3" required></textarea><div class="qa-submit"><button type="submit" class="btn is-primary">' + t('submit') + '</button><span role="status" aria-live="polite"></span></div></form>' : '') + '</article>';
+      return '<article class="qa-item' + (editable ? '' : ' qa-archived') + '" id="' + esc(id) + '"><h3>' + esc(i.id + ' · ' + i.title) + '</h3><p class="qa-state">' + esc(i.status) + '</p><dl><dt>' + t('before') + '</dt><dd>' + esc(i.before) + '</dd><dt>' + t('after') + '</dt><dd>' + esc(i.after) + '</dd></dl>' + media(b, i, attrs, editable) + '<p class="hint">' + esc(i.releaseStatus) + '</p>' + (cs.some(c => c.revision === i.revision) ? '' : '<p class="qa-feedback-note">' + t('noFeedback') + '</p>') + '<details' + (timeline.length ? ' open' : '') + '><summary>' + t('history') + ' (' + timeline.length + ')</summary><ol class="qa-history">' + timeline.map(c => '<li><b>' + esc(c.title) + '</b><time>' + esc(stamp(c.at)) + (c.revision ? ' · ' + esc(c.revision) : '') + '</time><p>' + esc(c.body) + '</p></li>').join('') + '</ol></details>' + (editable ? '<form' + attrs + '><label for="' + esc(id) + '-decision">' + t('decision') + '</label><select id="' + esc(id) + '-decision" name="decision"><option value="comment">' + t('comment') + '</option><option value="changes">' + t('changes') + '</option><option value="approve">' + t('approve') + '</option></select><label for="' + esc(id) + '-body">' + t('write') + '</label><textarea id="' + esc(id) + '-body" name="body" maxlength="4000" rows="3" required></textarea><div class="qa-submit"><button type="submit" class="btn is-primary">' + t('submit') + '</button><span role="status" aria-live="polite"></span></div></form>' : '') + '</article>';
     }
     function progress(b) {
       return '<p>' + esc(b.phaseSummary) + '</p>' + coverage(b) + '<p class="hint">' + t('updated') + ' ' + esc(stamp(b.updatedAt)) + ' · ' + t('hourly') + '</p>';
@@ -145,7 +152,23 @@
           button.hidden = true; box.appendChild(image);
         }
         button.onclick = showMedia;
-        if (b === active) showMedia();
+        if (b !== active) return;
+        const disclosure = button.closest('.qa-media-disclosure');
+        const key = keyFor(b.id, i.id, i.revision);
+        let deferred = foldedMedia.has(key);
+        disclosure.ontoggle = () => {
+          if (!alive() || render !== view || !disclosure.isConnected) return;
+          if (!disclosure.open) {
+            foldedMedia.add(key);
+            return;
+          }
+          foldedMedia.delete(key);
+          if (deferred) {
+            deferred = false;
+            showMedia();
+          }
+        };
+        if (!deferred) showMedia();
       });
     }
     const refresh = async () => {
