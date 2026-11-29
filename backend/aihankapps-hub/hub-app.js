@@ -845,6 +845,8 @@
     if (a.key === 'eclawbot' && window.HubEclaw) extra += '<div id="ec-admin"></div>';
     // Weesh：帳戶智慧數據庫，每個帳戶的願望、刊登、對話與面交（hub-weesh.js 自己畫、自己處理互動）
     if (a.key === D.WISHLIST && window.HubWeesh) extra += foldHtml('ws-users', '帳戶智慧數據庫', '搜尋帳戶、QA 篩選與個別使用歷程', '<div id="ws-users"></div>');
+    // Weesh：代問紀錄，買家的問題、我們在原貼文的留言與賣家的回覆（hub-relay.js 自己畫、自己處理互動；Hank 2026-11-30）
+    if (a.key === D.WISHLIST && window.HubRelay) extra += foldHtml('ws-relay', '代問紀錄', '買家問題、原貼文留言與賣家回覆的完整對話', '<div id="ws-relay"></div>');
     const svcs = D.serviceFor(a);
     let resources = svcs.length ? serviceTableHtml(svcs, '這款 APP 的後台服務', '每分鐘檢查一次') : '';
     resources += infraTableHtml(D.infraFor(a), '這款 APP 的後台資源', 'Railway 量測，每小時更新');
@@ -906,6 +908,8 @@
     if (sm) window.HubStrayMap.mount(sm, window.HubStrayMap.fromFacts((D.latest.facts || {})[a.key], D.sources.imports));
     const ws = $('#ws-users', el);
     if (ws) window.HubWeesh.mount(ws, window.HubWeesh.fromFacts((D.latest.facts || {})[a.key]));
+    const rl = $('#ws-relay', el);
+    if (rl) window.HubRelay.mount(rl, window.HubRelay.fromFacts((D.latest.facts || {})[a.key]));
     const ec = $('#ec-admin', el);
     if (ec) disposeEclaw = window.HubEclaw.mount(ec, { live: () => S.live });
     liveHooks.push(paintLiveNumbers);

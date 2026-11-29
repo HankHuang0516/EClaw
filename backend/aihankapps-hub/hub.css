@@ -679,6 +679,35 @@ th[data-tip]{cursor:help}
 .th-tag-qa{background:var(--panel-2);color:var(--ink-2);box-shadow:inset 0 0 0 1px var(--line-2)}
 .th-panel-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
 
+/* Weesh：代問紀錄（hub-relay.js，Hank 2026-11-30） */
+.rl-st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;font-weight:500;color:var(--ink-2)}
+.rl-st i{flex:none;width:8px;height:8px;border-radius:99px;background:var(--c)}
+.rl-tbl td.rl-item{min-width:140px;max-width:240px;white-space:normal}
+.rl-tbl .th-who{min-width:140px}
+.rl-tbl td.rl-status small{display:block;margin-top:3px;font-size:11.5px}
+.rl-item b{display:block;line-height:1.4}
+.rl-item .muted{display:block;margin-top:2px;font-size:11.5px}
+.rl-tbl td.rl-text{min-width:140px;max-width:260px;white-space:normal;line-height:1.45;overflow-wrap:anywhere}
+.rl-late{color:var(--warn-ink);font-weight:600}
+.rl-thread{display:grid;gap:8px;margin:0;padding:12px;list-style:none;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.rl-msg{display:flex;justify-content:flex-start}
+.rl-msg.is-us{justify-content:center}
+.rl-msg.is-seller{justify-content:flex-end}
+.rl-b{min-width:0;max-width:min(560px,82%);padding:8px 11px;border:1px solid var(--line);border-radius:12px;background:var(--panel-2)}
+.rl-msg.is-buyer .rl-b{border-top-left-radius:4px}
+.rl-msg.is-us .rl-b{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 30%,var(--line))}
+.rl-msg.is-seller .rl-b{border-top-right-radius:4px;background:color-mix(in srgb,var(--s3) 12%,var(--panel))}
+.rl-who{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.rl-who time{font-weight:400;color:var(--ink-3)}
+.rl-b p{margin:3px 0 0;font-size:13px;line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.rl-note{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 8px;font-size:11.5px;line-height:1.5;color:var(--ink-2);text-align:center}
+.rl-note time{color:var(--ink-3)}
+.rl-note.is-dim{color:var(--ink-3)}
+.rl-note.is-bad{color:var(--crit-ink)}
+.th-panel-h h3 .rl-st{font-size:12px}
+.th-panel-acts a.btn-ghost{display:inline-flex;align-items:center;text-decoration:none}
+@media (max-width:900px){.rl-b{max-width:94%}#rl-panel .th-panel-h{flex-direction:column}#rl-panel .th-panel-acts{justify-content:flex-start}}
+
 /* ---- 確認與對策（Hank 2026-11-13）---- */
 .al-ack{display:flex;flex:1 1 320px;gap:8px;min-width:0;align-items:center}
 .al-plan{flex:1 1 auto;min-width:0;display:flex}

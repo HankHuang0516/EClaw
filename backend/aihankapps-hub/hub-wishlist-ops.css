@@ -8,7 +8,9 @@
 .hub-fold[open]>summary::after{content:attr(data-collapse)}
 .hub-fold[open]>.fold-body{display:grid;gap:16px;margin-top:16px}
 .fold-body>.card{border:0;padding:0;background:transparent}
-.fold-body>#ws-users>.card{border:0;padding:0;background:transparent}
+.fold-body>#ws-users>.card,.fold-body>#ws-relay>.card{border:0;padding:0;background:transparent}
+/* 摺疊區是 grid：寬表格要在自己的捲動框裡左右捲，不能把整張卡片撐寬 */
+.fold-body>#ws-users,.fold-body>#ws-relay{min-width:0}
 .fold-body>.grid{margin:0}
 .ws-recent small{font-size:11px;line-height:1.6;color:var(--ink-3);overflow-wrap:anywhere}
 .ws-recent{align-content:start}

@@ -10,7 +10,8 @@
  *    inside each back-end's own container and hands them over through the existing deployment channel
  *    (scripts/aihankapps-hub-import.js). There is no HTTP write API, and only counts cross over: no account,
  *    device or message content. The two per-account details (拾光's thUser… and Weesh's wlUser… facts) add a
- *    display name and a masked sign-in address to their counts; AIHANKAPPS_HUB.md says exactly what.
+ *    display name and a masked sign-in address to their counts, and Weesh's relay log (wlRelay… facts, Hank
+ *    2026-11-30) carries the relay conversations themselves; AIHANKAPPS_HUB.md says exactly what.
  *
  * Everything lives in four tables of the hub's own (aihankapps_hub_*); no existing table is written.
  */

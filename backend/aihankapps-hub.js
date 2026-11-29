@@ -67,6 +67,7 @@ const PAGE_FILES = {
     'hub-qa.css': 'text/css; charset=utf-8',
     'hub-timehut.js': 'text/javascript; charset=utf-8',
     'hub-weesh.js': 'text/javascript; charset=utf-8',
+    'hub-relay.js': 'text/javascript; charset=utf-8',
     'hub-stray-map.js': 'text/javascript; charset=utf-8',
     'hub-stray-map.css': 'text/css; charset=utf-8',
     'hub-wishlist-i18n.js': 'text/javascript; charset=utf-8',

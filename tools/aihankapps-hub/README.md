@@ -6,7 +6,7 @@ into the admin hub at `https://eclawbot.com/AiHankApps/hub/`. See `backend/AIHAN
 ```
 node tools/aihankapps-hub/collect.js                   # read every back-end, show what would be sent, send nothing
 node tools/aihankapps-hub/collect.js --commit          # read, then import into the hub
-node tools/aihankapps-hub/collect.js --only rebound    # one back-end: rebound, summit, wishlist, wishlist-users, railway, timehut, attention, claude-usage
+node tools/aihankapps-hub/collect.js --only rebound    # one back-end: rebound, summit, wishlist, wishlist-users, wishlist-relay, railway, timehut, attention, claude-usage
 ```
 
 ## How it works
@@ -35,6 +35,7 @@ and the latest deployment status. The envelope carries them as `infra` rows plus
 | `wishlist` | thorough-presence / wishlist-app | Wishlist.ai | accounts, messages, listings, completed TWD purchases, conversations, retention |
 | `stray-map` | global-stray-map-mvp / api | 浪浪地圖 | retained/undeleted/deleted map records, global default map candidates, fixed type/status counts and creation-date trend; external intake remains unconnected |
 | `wishlist-users` | thorough-presence / wishlist-app | Wishlist.ai | one fact per account for the Weesh page's 帳戶智慧數據庫: counts and times, the display name and a masked sign-in address (see `backend/AIHANKAPPS_HUB.md`) |
+| `wishlist-relay` | thorough-presence / wishlist-app | Wishlist.ai | one fact per relay room for the Weesh page's 代問紀錄: the buyer's questions and the seller's replies (text), the item and its public post link, the round we commented in and as which page, the buyer's display name and masked sign-in; on this Mac the relay tool's decisions from `~/.local/share/aihankapps-hub/relay-decisions.json` are added (see `backend/AIHANKAPPS_HUB.md`) |
 | `railway` | every project above, plus EClaw and 時光相簿 (metrics API, no ssh) | every app with a Railway service | traffic in/out, CPU, memory, volume space, latest deployment |
 | `timehut` | Timehut / Timehunt (HTTPS, no ssh) | 時光相簿 | account counts: total (not deleted), new in 7 / 30 days, deleted; per-user detail from `/api/internal/admin-stats` (server 1.0.118+: LINE stages, albums, traffic; 1.0.126+: upload quota and refusals by reason) |
 

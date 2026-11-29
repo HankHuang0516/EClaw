@@ -1008,9 +1008,10 @@ describe('admin hub: the page reads the answer correctly', () => {
         const rows = D.sourceRows();
         expect(rows.find(r => r.name === '營運數據').state).toBe('crit');
         expect(rows.filter(r => r.state === 'ok').map(r => r.name)).toEqual(['商店報表', '作品集流量', '作品集互動', 'EClaw 帳號', 'EClaw 對話', '夢話夥伴後台', '問題回饋', '問題回饋與排程判斷', 'EClaw 付款', '後台服務檢查', 'REBOUND 遊戲伺服器']);
-        expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', 'Wishlist.ai 帳戶明細', 'Railway 後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
+        expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', 'Wishlist.ai 帳戶明細', 'Wishlist.ai 代問紀錄', 'Railway 後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
         // the per-account source says how often it runs and, once imported, exactly what it carries (not "counts only")
         expect(rows.find(r => r.name === 'Wishlist.ai 帳戶明細')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });
+        expect(rows.find(r => r.name === 'Wishlist.ai 代問紀錄')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });
         expect(rows.find(r => r.name === '商店報表').note).toBe('Google 到 10/27、Apple 到 10/29、AdMob 到 11/1');
     });
 });
@@ -1133,14 +1134,14 @@ describe('admin hub: how it is wired in', () => {
         const html = fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8');
         expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
         const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-wishlist-20261114', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-weesh.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', 'hub-app.js']);
+        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-wishlist-20261114', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', 'hub-app.js']);
         expect(scripts.every(m => m[2] === '')).toBe(true);                               // no inline script: the policy would block it
         expect(html).not.toMatch(/\son[a-z]+\s*=/i);
         expect(html).not.toContain('<style');
         expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1])).toEqual([
             'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css']);
         // the page asks only its own API and the public operations API, on this origin
-        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-stray-map.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
+        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
         expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
         expect(pageJs).not.toMatch(/\beval\(|new Function\(|document\.write\(/);
         expect(hub.CONTENT_SECURITY_POLICY).toContain("script-src 'self'");
@@ -1469,6 +1470,134 @@ describe('admin hub: Weesh 帳戶智慧數據庫 (hub-weesh.js)', () => {
         W.mount(cut, W.fromFacts(Object.assign({}, facts, { wlUsersMeta: { v: 1, asOf: Date.now(), users: 9, shown: 3, dropped: 6, totals: { users: 9, withWish: 9, wishes: 99 }, notes: [] } })));
         expect(cut.innerHTML).toMatch(/<span>願望<\/span><b>10 個<\/b>/);         // only 小明 is left: one is QA by name, one was marked by hand
         expect(cut.innerHTML).toMatch(/data-tip="另有 6 個沒有明細；已隱藏 2 個 QA 測試用帳戶"><span>帳戶<\/span><b>1 個<\/b>/);
+    });
+});
+
+describe('admin hub: Weesh 代問紀錄 (hub-relay.js)', () => {
+    const HOUR = 3600000, DAY = 24 * HOUR;
+    const boot = (saved = {}) => {
+        const sandbox = { window: {}, localStorage: { getItem: k => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = v; } }, Intl, Date, Math, JSON, Object, Array, Number, String, Set };
+        vm.runInNewContext(fs.readFileSync(path.join(pageDir, 'hub-weesh.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(pageDir, 'hub-relay.js'), 'utf8'), sandbox);
+        return sandbox.window.HubRelay;
+    };
+    // what the collector stores for one relay room (synthetic)
+    const fact = (extra = {}) => Object.assign({ v: 1, state: 'DELIVERED', createdAt: Date.now() - 3 * DAY, updatedAt: Date.now() - 2 * DAY, item: '樹屋 玩具組', url: 'https://www.facebook.com/groups/1/posts/2', page: 'wishlist',
+        buyer: { ref: 'bbbbbbbbbb', name: '小明', login: 'ab***@gmail.com', qa: false }, unread: 0, rounds: [{ n: 1, asked: 1, preparedAt: Date.now() - 3 * DAY + HOUR, sentAt: Date.now() - 3 * DAY + 2 * HOUR, issue: null }],
+        held: [], fallbackFrom: null, review: false, cancelAt: null, events: [['ask', Date.now() - 3 * DAY, '請問台北可以面交嗎'], ['consent', Date.now() - 3 * DAY + 60000, '']], trimmed: 0 }, extra);
+    const meta = { v: 1, asOf: Date.now(), decisionsAt: Date.now(), rooms: 1, shown: 1, dropped: 0, notes: [] };
+    const rooms = (R, facts) => R.fromFacts(facts).rooms.map(R.enrich);
+
+    test('facts become rooms: only wlRelay + 10 hex keys with v 1, events in time order, the meta kept apart', () => {
+        const R = boot();
+        const d = R.fromFacts({ wlRelayMeta: meta, wlRelayaaaaaaaaaa: fact({ events: [['reply', 30, '後'], ['ask', 10, '先'], ['bad'], ['ask', 'x']] }), wlRelayXYZ: fact(), wlRelaybbbbbbbbbb: fact({ v: 2 }), wlUseraaaaaaaaaa: { v: 1 } });
+        expect(d.rooms.map(r => [r.ref, r.events.map(e => e[2])])).toEqual([['aaaaaaaaaa', ['先', '後']]]);
+        expect(d.meta).toEqual(meta);
+        expect(R.fromFacts({}).meta).toBe(null);
+    });
+
+    test('every room is placed where it stands now', () => {
+        const R = boot(), s = (extra, d) => R.enrich(R.fromFacts({ wlRelayaaaaaaaaaa: fact(Object.assign(extra, d ? { d } : {})) }).rooms[0]).status;
+        expect(s({ state: 'INQUIRY', events: [] })).toBe('opened');
+        expect(s({ state: 'INQUIRY' })).toBe('drafting');
+        expect(s({ state: 'WAITING_ROUTE', rounds: [] }, { status: 'PENDING_APPROVAL' })).toBe('approval');
+        expect(s({ state: 'WAITING_ROUTE', rounds: [] })).toBe('approval');
+        expect(s({ state: 'WAITING_ROUTE', rounds: [] }, { status: 'APPROVED', by: 'auto' })).toBe('sending');
+        expect(s({ state: 'TRANSFER_RESERVED' })).toBe('sending');
+        expect(s({})).toBe('waiting');
+        expect(s({ events: fact().events.concat([['reply', Date.now() - DAY, '可以']]) })).toBe('replied');
+        // a follow-up sent after the reply is waiting again
+        expect(s({ events: fact().events.concat([['reply', Date.now() - 3 * DAY + 3 * HOUR, '可以']]), rounds: [{ sentAt: Date.now() - 3 * DAY + 2 * HOUR }, { sentAt: Date.now() - DAY }] })).toBe('waiting');
+        expect(s({ state: 'DELIVERY_REQUIRES_REVIEW' })).toBe('review');
+        expect(s({ state: 'CANCELLED' })).toBe('cancelled');
+        expect(s({ state: 'WAITING_ROUTE' }, { status: 'IGNORED' })).toBe('ignored');
+    });
+
+    test('insights: a refused comment and a seller who has not answered in days come first, then the summary with the reply rate', () => {
+        const R = boot();
+        const list = rooms(R, {
+            wlRelayaaaaaaaaaa: fact(),
+            wlRelaybbbbbbbbbb: fact({ item: '腳踏車', state: 'DELIVERY_REQUIRES_REVIEW', rounds: [{ n: 1, asked: 1, sentAt: null, issue: { code: 'rejected', at: Date.now() - HOUR, page: 'wishlist' } }] }),
+            wlRelaycccccccccc: fact({ item: '電風扇', page: 'twopigs', fallbackFrom: 'wishlist', events: fact().events.concat([['reply', Date.now() - 2 * DAY, '還在']]), unread: 1 }),
+            wlRelaydddddddddd: fact({ state: 'INQUIRY', events: [], rounds: [] }),
+        });
+        const text = R.insights(list.map(r => Object.assign({}, r, { d: r.d })), meta).map(x => x.sev + ' ' + x.text);
+        expect(text[0]).toBe('crit 「腳踏車」 的留言被 Facebook 拒絕或需要人工確認，還沒有送到賣家。');
+        expect(text[1]).toMatch(/^(warn|crit) 「樹屋 玩具組」 已在原貼文留言 3 天，賣家還沒回覆。$/);
+        expect(text).toContain('warn 小明 還沒看到賣家對「電風扇」的回覆（2 天前回的）。');
+        expect(text).toContain('info 「電風扇」 用 Wishlist.AI 留言沒有成功，改用兩隻小豬問。');
+        expect(text).toContain('info 有 1 間買家只開了代問房，還沒寫問題。');
+        expect(text.find(x => x.startsWith('ok '))).toMatch(/^ok 共 4 間代問房：3 間寫了問題、2 間已在原貼文留言、1 間收到賣家回覆（回覆率 50%），回覆通常在留言後 \d+ 小時內。$/);
+        expect(R.insights([], meta).map(x => x.text)).toEqual(['目前顯示的條件下沒有代問房。']);
+    });
+
+    test('the page: text is escaped, only public post links open, the open room shows the whole conversation in order', () => {
+        const saved = { 'hub.rl.open': JSON.stringify('aaaaaaaaaa') };
+        const R = boot(saved), el = { innerHTML: '', querySelector: () => null, contains: () => true };
+        R.mount(el, R.fromFacts({ wlRelayMeta: meta,
+            wlRelayaaaaaaaaaa: fact({ item: '<img src=x onerror=alert(1)>', events: fact().events.concat([['reply', Date.now() - DAY, '可以，<b>週六</b>']]), unread: 1,
+                d: { status: 'DELIVERED', by: 'auto', approvedAt: Date.now() - 3 * DAY + HOUR, note: '問面交地點', sends: [{ at: Date.now() - 3 * DAY + 2 * HOUR, page: 'wishlist', comment: '您好，請問「樹屋」還在嗎？有買家想問：「請問台北可以面交嗎」謝謝。' }] } }),
+            wlRelaybbbbbbbbbb: fact({ url: 'javascript:alert(1)', state: 'INQUIRY', events: [] }) }));
+        const html = el.innerHTML;
+        expect(html).toContain('代問紀錄');
+        expect(html).toContain('智慧洞察');
+        expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+        expect(html).not.toContain('<img src=x');
+        expect(html).toContain('可以，&lt;b&gt;週六&lt;/b&gt;');
+        expect(html).not.toContain('javascript:');
+        expect(html).toContain('href="https://www.facebook.com/groups/1/posts/2" target="_blank" rel="noopener noreferrer"');
+        expect(html).toContain('id="rl-panel"');
+        // buyer, our comment and the seller in time order, with the approval between
+        const thread = html.slice(html.indexOf('id="rl-panel"'));
+        const order = ['買家問', '買家同意把問題送給賣家', '排程判斷後核准代問：問面交地點', '以 Wishlist.AI 在原貼文留言', '您好，請問「樹屋」還在嗎？', '賣家回覆', '買家還沒讀到最新的回覆'].map(t => thread.indexOf(t));
+        expect(order.every(i => i > 0)).toBe(true);
+        expect(order.slice().sort((a, b) => a - b)).toEqual(order);
+        expect(html).toMatch(/data-tip="核准於 [^"]+：問面交地點"><span>核准<\/span><b>排程判斷<\/b>/);
+        expect(html).toContain('只開了代問房');
+        // a round the relay tool has no record of still shows, without inventing its text
+        const el2 = { innerHTML: '', querySelector: () => null, contains: () => true };
+        boot({ 'hub.rl.open': JSON.stringify('aaaaaaaaaa') }).mount(el2, R.fromFacts({ wlRelayMeta: meta, wlRelayaaaaaaaaaa: fact() }));
+        expect(el2.innerHTML).toContain('以 粉絲專頁 在原貼文留言');
+        expect(el2.innerHTML).toContain('（這一次的留言文字沒有紀錄）');
+        expect(el2.innerHTML).toContain('等賣家回覆中');
+        const empty = { innerHTML: '' };
+        boot().mount(empty, { meta: null, rooms: [] });
+        expect(empty.innerHTML).toMatch(/還沒有代問紀錄/);
+    });
+
+    test('filters, search and sorting; QA buyers are tagged, can be hidden with the numbers, and share their marks with the accounts table', () => {
+        const saved = {};
+        const R = boot(saved), el = { innerHTML: '', querySelector: () => null, contains: () => true };
+        const click = (rl, v) => el.onclick({ target: { closest: () => ({ dataset: { rl, v } }) }, preventDefault() {} });
+        R.mount(el, R.fromFacts({ wlRelayMeta: meta,
+            wlRelayaaaaaaaaaa: fact({ item: '樹屋' }),
+            wlRelaybbbbbbbbbb: fact({ item: '腳踏車', buyer: { ref: 'cccccccccc', name: 'QA 測試買家', login: 'qa***@example.invalid', qa: true }, events: fact().events.concat([['reply', Date.now() - DAY, '已售出']]) }),
+            wlRelaydddddddddd: fact({ item: '相機', buyer: { ref: 'dddddddddd', name: 'Hank 的測試', login: 'ab***@gmail.com', qa: false }, state: 'WAITING_ROUTE', rounds: [], d: { status: 'PENDING_APPROVAL', test: true } }) }));
+        expect((el.innerHTML.match(/class="th-tag th-tag-qa"/g) || []).length).toBe(2);
+        expect(el.innerHTML).toMatch(/<span>代問房<\/span><b>3 間<\/b>/);
+        expect(el.innerHTML).toMatch(/data-rl="filter" data-v="waiting" aria-pressed="false">等賣家回覆 1</);
+        expect(el.innerHTML).toMatch(/data-rl="filter" data-v="pending" aria-pressed="false">等核准／送出 1</);
+        click('hideqa', '1');
+        expect(el.innerHTML).toMatch(/<span>代問房<\/span><b>1 間<\/b>/);
+        expect(el.innerHTML).not.toContain('腳踏車');
+        expect(JSON.parse(saved['hub.rl.hideQa'])).toBe(true);
+        click('hideqa', '1');
+        click('filter', 'replied');
+        expect(el.innerHTML).toContain('已售出');
+        expect(el.innerHTML).not.toMatch(/<td class="rl-item"><b>樹屋/);
+        click('filter', 'all');
+        el.oninput({ target: { dataset: { rlIn: 'q' }, value: '相機' } });
+        expect(el.innerHTML).toMatch(/<td class="rl-item"><b>相機/);
+        expect(el.innerHTML).not.toMatch(/<td class="rl-item"><b>樹屋/);
+        el.oninput({ target: { dataset: { rlIn: 'q' }, value: '' } });
+        click('sort', 'item');
+        const items = [...el.innerHTML.matchAll(/<td class="rl-item"><b>([^<]+)/g)].map(m => m[1]);
+        expect(items).toEqual(['相機', '樹屋', '腳踏車'].sort());
+        // marking a buyer by hand writes the same marks the accounts table reads
+        click('open', 'aaaaaaaaaa');
+        click('qa', 'bbbbbbbbbb');
+        expect(JSON.parse(saved['hub.ws.qa'])).toEqual({ bbbbbbbbbb: true });
+        expect((el.innerHTML.match(/class="th-tag th-tag-qa"/g) || []).length).toBe(3);
     });
 });
 

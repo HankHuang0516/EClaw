@@ -357,7 +357,7 @@ describe('admin hub store: Railway service resources', () => {
         const source = { id: 'railway', name: 'Railway 後台資源', apps: ['weesh'], collect: async () => ({ value: null, detail: 'Railway CLI login missing (run railway login)' }) };
         expect(await collect.main(['--only', 'railway'], { log: line => logs.push(line), now: () => Date.now(), sources: [source] })).toBe(1);
         expect(logs[0]).toBe('✗ Railway 後台資源：讀取失敗（no_result：Railway CLI login missing (run railway login)）');
-        expect(collect.SOURCES.map(b => b.id)).toEqual(['rebound', 'summit', 'wishlist', 'stray-map', 'wishlist-users', 'railway', 'timehut', 'attention', 'claude-usage']);
+        expect(collect.SOURCES.map(b => b.id)).toEqual(['rebound', 'summit', 'wishlist', 'stray-map', 'wishlist-users', 'wishlist-relay', 'railway', 'timehut', 'attention', 'claude-usage']);
         expect(railway.RAILWAY_APPS.every(id => importScript.catalogAppIds().has(id))).toBe(true);
     });
 
@@ -707,6 +707,143 @@ describe('admin hub collector (tools/aihankapps-hub)', () => {
             const none = await runDetail(tables, { failOn: 'FROM "User"' });
             expect(none.value.facts).toEqual([]);
             expect(none.value.notes).toEqual(['帳戶：讀不到']);
+        });
+    });
+
+    // 代問紀錄 (Weesh, Hank 2026-11-30). Its guarantee is its own again: it carries the conversation text (the buyer's questions
+    // and the seller's replies), the item and its public post link, and the buyer's display name with a masked sign-in.
+    // Never a room or account number, a hash, a reservation, a receipt, or the buyer's full address or phone.
+    describe('wishlist-relay: one fact per relay room, with its conversation', () => {
+        const detail = DETAIL.find(d => d.id === 'wishlist-relay'), T0 = Date.UTC(2026, 10, 20);
+        const iso = ms => new Date(ms).toISOString();
+        const ROOM_ID = '11111111-2222-4333-8444-555555555555', REF = collect.relayRef(ROOM_ID);
+        const room = (ref, patch = {}) => ({ ref, state: 'DELIVERED', created: T0, updated: T0 + 9 * HOUR, replySeq: 2, readSeq: 1,
+            item: '來源線索：樹屋 玩具組', url: 'https://www.facebook.com/groups/123/posts/456', page: '100053445261716',
+            buyerRef: 'bbbbbbbbbb', buyerName: '小明', buyerLogin: 'ab***@example.invalid', buyerQa: false,
+            events: [
+                { requestId: 'SENTINEL-REQ', action: 'ASK', text: '請問台北\n可以面交嗎', at: iso(T0 + HOUR) },
+                { requestId: 'SENTINEL-REQ2', action: 'CONSENT', consent: true, payloadHash: 'SENTINEL-HASH', questionIds: ['SENTINEL-REQ'], at: iso(T0 + 2 * HOUR) },
+                { requestId: 'SENTINEL-REQ3', action: 'SELLER_REPLY', text: '可以，週六下午', at: iso(T0 + 8 * HOUR), receiptRef: 'SENTINEL-RECEIPT', reservationId: 'SENTINEL-RES', payloadHash: 'SENTINEL-HASH' },
+                { action: 'SOMETHING_ELSE', text: 'SENTINEL', at: iso(T0) }, { action: 'ASK', text: 'SENTINEL without a time' }],
+            delivery: { reservation: { id: 'SENTINEL-RES', roundNumber: 1, questionIds: ['SENTINEL-REQ'], payloadHash: 'SENTINEL-HASH', routeHash: 'SENTINEL-HASH', sellerBindingHash: 'SENTINEL-HASH', preparedAt: iso(T0 + 3 * HOUR), sourceUrl: 'SENTINEL' },
+                receipt: { sentAt: iso(T0 + 3 * HOUR + 60000), receiptRef: 'SENTINEL-RECEIPT', payloadHash: 'SENTINEL-HASH', channel: 'FACEBOOK_UI', requestId: 'SENTINEL-REQ4' }, principal: 'SENTINEL', reviewRequired: false },
+            id: 'SENTINEL-ROOM', buyerUserId: 'SENTINEL', email: 'SENTINEL@example.invalid', phoneNumber: 'SENTINEL', password: 'SENTINEL', ...patch });
+        function runRelay(rows, { failOn } = {}) {
+            const log = [], printed = [];
+            const answer = sql => {
+                log.push(sql.trim());
+                if (CONTROL.test(sql.trim())) return [];
+                if (failOn && sql.includes(failOn)) throw new Error('relation does not exist');
+                return sql.includes('FROM "SourceLeadInquiry"') ? rows.map(row => JSON.parse(JSON.stringify(row))) : [];
+            };
+            return new Promise((resolve, reject) => {
+                const timer = setTimeout(() => reject(new Error('the script printed nothing')), 5000);
+                const fake = { PrismaClient: class {
+                    async $transaction(run) { return run({ $executeRawUnsafe: async sql => { answer(sql); return 0; }, $queryRawUnsafe: async sql => answer(sql) }); }
+                    async $disconnect() {}
+                } };
+                const sandbox = {
+                    URL, require: name => { if (name !== '@prisma/client') throw new Error('unexpected require ' + name); return fake; },
+                    process: { env: { DATABASE_URL: 'postgres://synthetic' }, exitCode: 0 },
+                    console: { log: line => { printed.push(line); if (String(line).startsWith('GIFT_RESULT ')) { clearTimeout(timer); resolve({ value: JSON.parse(line.slice(12)), log, printed }); } } },
+                };
+                vm.runInNewContext(detail.script(today), sandbox);
+            });
+        }
+
+        test('one read-only question; the buyer is read only through a mask, a test and a code; no number, hash or receipt comes back', async () => {
+            const { value, log, printed } = await runRelay([room(REF)]);
+            expect(value.error).toBeUndefined();
+            const questions = log.filter(sql => !CONTROL.test(sql));
+            expect(questions).toHaveLength(1);
+            const sql = questions[0];
+            expect(sql).toMatch(/^SELECT\b/);
+            expect(sql).not.toMatch(/\b(INSERT|UPDATE|DELETE|MERGE|CREATE|ALTER|DROP|TRUNCATE|GRANT|COPY|CALL)\b|SELECT \*|\*\s+FROM/i);
+            const at = log.indexOf(sql);
+            expect(log.slice(at - 2, at)).toEqual(['SET TRANSACTION READ ONLY', 'SET LOCAL statement_timeout = 20000']);
+            expect(sql).toContain("substr(md5('weesh-relay:' || i.id), 1, 10) AS ref");
+            expect(sql).toContain("substr(md5('weesh-user:' || u.id::text), 1, 10) AS \"buyerRef\"");
+            // the address appears in the mask and in the "is this a test account" check, nowhere else; the phone only as its last three digits
+            const rest = sql.replace(/CASE WHEN[\s\S]*? END AS "buyerLogin"/, '').replace(/\(COALESCE\(u\.email[\s\S]*? AS "buyerQa"/, '');
+            expect(rest).not.toMatch(/email|phoneNumber|password|otp|token|apiKey|realName|address|birthday|publicAddress|latitude|longitude|summary|evidence/i);
+            expect(sql).toContain('\'***\' || right(u."phoneNumber", 3)');
+            expect(printed).toHaveLength(1);
+            expect(printed[0]).not.toContain('SENTINEL');
+            expect(printed[0]).not.toMatch(/"(uid|id|buyerUserId|requestId|reservationId|payloadHash|routeHash|receiptRef|questionIds|principal)"/);
+        });
+
+        test('each room becomes one fact: the questions and replies in order, the round we commented in, the page we commented as', async () => {
+            const { value } = await runRelay([room(REF)]);
+            expect(value.facts.map(f => f.key)).toEqual(['wlRelay' + REF, 'wlRelayMeta']);
+            expect(value.facts[0].value).toEqual({ v: 1, state: 'DELIVERED', createdAt: T0, updatedAt: T0 + 9 * HOUR, item: '樹屋 玩具組', url: 'https://www.facebook.com/groups/123/posts/456', page: 'twopigs',
+                buyer: { ref: 'bbbbbbbbbb', name: '小明', login: 'ab***@example.invalid', qa: false }, unread: 1,
+                rounds: [{ n: 1, asked: 1, preparedAt: T0 + 3 * HOUR, sentAt: T0 + 3 * HOUR + 60000, issue: null }], held: [], fallbackFrom: null, review: false, cancelAt: null,
+                events: [['ask', T0 + HOUR, '請問台北 可以面交嗎'], ['consent', T0 + 2 * HOUR, ''], ['reply', T0 + 8 * HOUR, '可以，週六下午']], trimmed: 0 });
+            expect(value.facts[1].value).toMatchObject({ v: 1, rooms: 1, shown: 1, dropped: 0, totals: { rooms: 1, asked: 1, sent: 1, replied: 1, questions: 1, replies: 1 } });
+            const built = collect.toEnvelope(detail, { value }, { now: REAL_NOW });
+            expect(built.error).toBeUndefined();
+            expect(built.envelope).toMatchObject({ schemaVersion: 1, source: 'wishlist-relay', series: [] });
+            expect(built.envelope.facts.every(f => f.app === 'weesh' && f.value.label === undefined)).toBe(true);   // never in the plain number grid
+        });
+
+        test('a Wishlist.AI comment Facebook refused, a buyer who cancelled, odd links and pages, a test buyer', async () => {
+            const refused = room('cccccccccc', { state: 'WAITING_ROUTE', page: '100053445261716', url: 'https://tw.carousell.com/p/x-123/?ref=SENTINEL', buyerQa: true,
+                delivery: { fallbackFrom: '61595150241978', issueHistory: [{ issue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: iso(T0 + 4 * HOUR), actingPageId: '61595150241978', commentId: 'SENTINEL' }, reservation: { id: 'SENTINEL-RES' } }],
+                    history: [{ reservation: { roundNumber: 1, questionIds: ['a', 'b'], preparedAt: iso(T0) }, receipt: { sentAt: iso(T0 + 60000) } }] } });
+            const odd = room('dddddddddd', { state: 'CANCELLED', page: 'SENTINEL', url: 'javascript:alert(1)', delivery: { cancelRequestedAt: iso(T0 + 5 * HOUR) }, events: [] });
+            const plain = room('eeeeeeeeee', { url: 'http://www.facebook.com/groups/1/posts/2', state: 'SOMETHING', delivery: null });
+            const { value } = await runRelay([refused, odd, plain]);
+            const by = ref => value.facts.find(f => f.key === 'wlRelay' + ref).value;
+            expect(by('cccccccccc')).toMatchObject({ url: 'https://tw.carousell.com/p/x-123/', page: 'twopigs', fallbackFrom: 'wishlist', buyer: { qa: true },
+                held: [{ code: 'rejected', at: T0 + 4 * HOUR, page: 'wishlist' }], rounds: [{ n: 1, asked: 2, preparedAt: T0, sentAt: T0 + 60000, issue: null }] });
+            expect(by('dddddddddd')).toMatchObject({ state: 'CANCELLED', page: null, url: null, cancelAt: T0 + 5 * HOUR, rounds: [], events: [] });
+            expect(by('eeeeeeeeee')).toMatchObject({ state: 'OTHER', url: null, rounds: [] });
+        });
+
+        test('a long conversation is shortened from its oldest text to fit one fact; more rooms than one envelope carries keep the latest', async () => {
+            const long = room(REF, { events: Array.from({ length: 40 }, (_, i) => ({ action: i % 2 ? 'SELLER_REPLY' : 'ASK', text: '字'.repeat(600), at: iso(T0 + i * 60000) })) });
+            const { value } = await runRelay([long]);
+            const v = value.facts[0].value;
+            expect(JSON.stringify(v).length).toBeLessThanOrEqual(7600);
+            expect(v.trimmed).toBeGreaterThan(0);
+            expect(v.events.at(-1)[2]).toHaveLength(500);                                          // the newest text stays whole (up to 500 characters)
+            const many = Array.from({ length: 80 }, (_, i) => room((i + 1).toString(16).padStart(10, '0'), { updated: T0 + i * 1000, events: [{ action: 'ASK', text: '字'.repeat(400), at: iso(T0) }] }));
+            const cut = await runRelay(many);
+            const meta = cut.value.facts.find(f => f.key === 'wlRelayMeta').value, keys = cut.value.facts.filter(f => f.key !== 'wlRelayMeta').map(f => f.key);
+            expect(meta.dropped).toBeGreaterThan(0);
+            expect(meta.shown + meta.dropped).toBe(80);
+            expect(keys[0]).toBe('wlRelay0000000050');                                            // the latest update first
+            expect(cut.value.notes[0]).toMatch(/^代問紀錄太多，這次略過 \d+ 間最久沒有動靜的代問房$/);
+            expect(collect.toEnvelope(detail, { value: cut.value }, { now: REAL_NOW }).error).toBeUndefined();
+            const failed = await runRelay([room(REF)], { failOn: 'FROM "SourceLeadInquiry"' });
+            expect(failed.value).toMatchObject({ facts: [], notes: ['代問：讀不到'] });
+        });
+
+        test("the relay tool's decisions on this Mac are added by room code; a missing or odd summary only leaves them out", async () => {
+            const { value } = await runRelay([room(REF), room('ffffffffff')]);
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-decisions-')), file = path.join(dir, 'relay-decisions.json');
+            fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, observedAt: new Date(REAL_NOW - HOUR).toISOString(), rooms: {
+                [ROOM_ID]: { status: 'DELIVERED', approvedAt: iso(T0 + 2 * HOUR), approvedBy: 'SCHEDULE_AUTO', note: '問面交地點，\n正常商品問題', ignoredAt: null, testBuyer: false,
+                    sends: [{ at: iso(T0 + 3 * HOUR + 60000), page: 'twopigs', comment: '您好，請問「樹屋 玩具組」還在嗎？有買家想問：「請問台北可以面交嗎」謝謝。' }, { at: 'not a time', page: 'x' }], fallbacks: 0, issue: null, secret: 'SENTINEL' },
+                'not-a-room': { status: 'DELIVERED' }, '99999999-2222-4333-8444-555555555555': { status: 'SOMETHING' } } }));
+            const decisions = collect.readRelayDecisions({ file, now: REAL_NOW });
+            expect([...decisions.rooms.keys()]).toEqual([REF]);
+            const merged = collect.withRelayDecisions({ value }, decisions);
+            const f = merged.value.facts.find(x => x.key === 'wlRelay' + REF).value;
+            expect(f.d).toEqual({ status: 'DELIVERED', by: 'auto', approvedAt: T0 + 2 * HOUR, note: '問面交地點， 正常商品問題',
+                sends: [{ at: T0 + 3 * HOUR + 60000, page: 'twopigs', comment: '您好，請問「樹屋 玩具組」還在嗎？有買家想問：「請問台北可以面交嗎」謝謝。' }] });
+            expect(merged.value.facts.find(x => x.key === 'wlRelayffffffffff').value.d).toBeUndefined();
+            expect(merged.value.facts.find(x => x.key === 'wlRelayMeta').value.decisionsAt).toBe(REAL_NOW - HOUR);
+            expect(JSON.stringify(merged)).not.toContain('SENTINEL');
+            expect(collect.toEnvelope(detail, merged, { now: REAL_NOW }).error).toBeUndefined();
+            // no summary, or one from the future: the server's records still go in, and the page is told
+            expect(collect.readRelayDecisions({ file: path.join(dir, 'missing.json'), now: REAL_NOW })).toBeNull();
+            fs.writeFileSync(file, JSON.stringify({ schemaVersion: 1, observedAt: new Date(REAL_NOW + 2 * HOUR).toISOString(), rooms: {} }));
+            expect(collect.readRelayDecisions({ file, now: REAL_NOW })).toBeNull();
+            const bare = collect.withRelayDecisions({ value }, null);
+            expect(bare.value.notes).toEqual(['讀不到代問工具的核准紀錄，這次只有伺服器上的對話']);
+            expect(bare.value.facts.find(x => x.key === 'wlRelayMeta').value.decisionsAt).toBeNull();
+            expect(collect.withRelayDecisions({ value: null, detail: 'x' }, decisions)).toEqual({ value: null, detail: 'x' });
         });
     });
 
