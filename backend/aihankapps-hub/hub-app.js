@@ -1273,12 +1273,13 @@
         : '<h1>資料暫時讀不到</h1><p>後台沒有回應，可能正在重新啟動。稍等一下再試。</p><p><button type="button" class="btn is-primary" data-act="retry">再試一次</button></p>') + '</section>';
   }
   // 警示清單畫在各頁的內容裡，liveTick 只更新數字。警示有增減時要整頁重畫，不然已經解除的警示會留在畫面上等人去確認。
-  // 使用者正在操作時先記著（redrawOwed），等他停下來再畫；now：剛回到這一頁，當下就畫。
+  // 審查 GIF 時可能長時間只看畫面，不能用輸入閒置時間判斷是否可以重畫。
+  const canRedrawInBackground = now => !$('#th-qa .qa-active') && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
   function settle(now) {
     syncLiveUi();
-    if (redrawOwed && (now || idle())) { redrawOwed = false; render(true); } else liveTick();
+    if (redrawOwed && canRedrawInBackground(now)) { redrawOwed = false; render(true); } else liveTick();
   }
   function refreshLive(now) {
     if (!started) return Promise.resolve();
@@ -1295,7 +1296,7 @@
     try {
       await D.refreshData(!!force);
       syncLiveUi();
-      if (force || now || idle()) { redrawOwed = false; render(true); } else { redrawOwed = true; liveTick(); }
+      if (force || canRedrawInBackground(now)) { redrawOwed = false; render(true); } else { redrawOwed = true; liveTick(); }
     } catch (error) {
       if (error.status === 401 || error.status === 403) stop(error); else if (force) toast('重新讀取失敗，畫面上是上一次的數字');
     } finally { refreshing = false; }
@@ -1312,7 +1313,7 @@
   }
   setInterval(() => { if (S.live && !document.hidden) refreshLive().catch(() => {}); }, 60000);
   setInterval(() => { if (S.live && !document.hidden) refreshData(false); }, 5 * 60000);
-  setInterval(() => { tickAgo(); catchUp(); if (redrawOwed && started && idle()) { redrawOwed = false; render(true); } }, 30000);
+  setInterval(() => { tickAgo(); catchUp(); if (redrawOwed && started && canRedrawInBackground()) { redrawOwed = false; render(true); } }, 30000);
   document.addEventListener('visibilitychange', catchUp);
   window.addEventListener('pageshow', catchUp);
   window.addEventListener('online', catchUp);
