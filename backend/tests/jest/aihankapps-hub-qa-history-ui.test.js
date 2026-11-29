@@ -153,6 +153,7 @@ test('active ten editable cards coexist with all collapsed complete immutable hi
         expect(archive.attrs).not.toHaveProperty('open');
         expect(archive.querySelectorAll('.qa-item')).toHaveLength(10);
         expect(archive.querySelectorAll('[data-qa-play]')).toHaveLength(10);
+        expect(archive.querySelectorAll('img')).toHaveLength(0);
         for (const tag of ['form', 'textarea', 'select']) expect(archive.querySelectorAll(tag)).toHaveLength(0);
         expect(archive.textContent).toContain('Pending native integration');
         expect(archive.textContent).toContain('2 / 10');
@@ -161,7 +162,7 @@ test('active ten editable cards coexist with all collapsed complete immutable hi
     expect(activeNode.textContent).toContain('Active only'); expect(activeNode.textContent).not.toContain('Old only');
     expect(archives[0].textContent).toContain('Old only'); expect(archives[0].textContent).toContain('Old result');
     expect(archives[0].textContent).toContain('old-revision'); expect(archives[0].textContent).not.toContain('Active only');
-    expect(r.root.querySelectorAll('script')).toHaveLength(0); expect(r.root.querySelectorAll('img')).toHaveLength(0);
+    expect(r.root.querySelectorAll('script')).toHaveLength(0);
     expect(r.root.innerHTML).toContain('&lt;script&gt;unsafe&lt;/script&gt;');
     expect(r.root.querySelectorAll('[id]').map(e => e.attrs.id).length).toBe(new Set(r.root.querySelectorAll('[id]').map(e => e.attrs.id)).size);
 });
@@ -223,10 +224,20 @@ test.each(['stalled', 'cycle', 'changing'])('invalid or unstable pagination fail
     await settle(); expect(r.root.querySelector('[role="alert"]').textContent).toContain('Could not load reviews'); expect(forms(r)).toHaveLength(0); expect(call).toBeLessThanOrEqual(6);
 });
 
-test('lazy media uses the selected archived batch, handles failure/retry, and never fetches eagerly', async () => {
+test('active GIFs open by default while archived GIFs open on request and can be retried', async () => {
     const r = boot(page([batch(), batch('timehut-batch01', 'archived')])); await settle();
+    const current = r.root.querySelector('.qa-active');
+    const images = current.querySelectorAll('img');
+    expect(images.map(image => image.src)).toEqual(Array.from({ length: 10 }, (_, n) =>
+        API + '/media/' + String(n + 1).padStart(2, '0') + '?batch=timehut-batch02&v=' + 'a'.repeat(64)));
+    expect(images.every(image => image.loading === 'lazy')).toBe(true);
+    const activePlay = current.querySelector('[data-qa-play]');
+    expect(activePlay.hidden).toBe(true);
+    images[0].onerror(); expect(activePlay.hidden).toBe(false);
+    activePlay.onclick(); expect(activePlay.parentElement.querySelectorAll('img')).toHaveLength(1);
     const play = r.root.querySelector('.qa-completed').querySelector('[data-qa-play]');
-    expect(r.root.querySelectorAll('img')).toHaveLength(0); expect(r.fetch).toHaveBeenCalledTimes(1);
+    expect(r.root.querySelector('.qa-completed').querySelectorAll('img')).toHaveLength(0);
+    expect(r.fetch).toHaveBeenCalledTimes(1);
     play.onclick(); const image = play.parentElement.querySelector('img');
     expect(image.src).toBe(API + '/media/01?batch=timehut-batch01&v=' + 'a'.repeat(64)); expect(play.hidden).toBe(true);
     play.onclick(); expect(play.parentElement.querySelectorAll('img')).toHaveLength(1);
@@ -407,6 +418,7 @@ test('late failed submission does not mark a new revision stale or alter its dra
 test('comments and results cannot inject markup through the shared card timeline', async () => {
     const attack = '<img src=x onerror="alert(1)"><script>alert(2)</script>';
     const r = boot(page([batch()], [comment(attack)], [{ batch: 'timehut-batch02', item: '01', body: attack, comment_id: '\"><script>bad</script>', created_at: '2026-11-23T02:00:00Z' }]));
-    await settle(); expect(r.root.querySelectorAll('script')).toHaveLength(0); expect(r.root.querySelectorAll('img')).toHaveLength(0);
+    await settle(); expect(r.root.querySelectorAll('script')).toHaveLength(0);
+    expect(r.root.querySelector('.qa-history').querySelectorAll('img')).toHaveLength(0);
     expect(r.root.querySelector('.qa-history').textContent).toContain(attack); expect(r.root.innerHTML).toContain('&lt;script&gt;');
 });

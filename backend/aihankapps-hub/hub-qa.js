@@ -133,7 +133,7 @@
       host.querySelectorAll('[data-qa-play]').forEach(button => {
         const b = batches.find(b => b.id === button.dataset.qaBatch);
         const i = b.items.find(i => i.id === button.dataset.qaPlay && i.revision === button.dataset.qaRevision);
-        button.onclick = () => {
+        function showMedia() {
           if (!alive() || render !== view || !button.isConnected || button.hidden) return;
           const box = button.parentElement, image = document.createElement('img');
           image.alt = i.id + ' · ' + i.title + ' · ' + t('before') + ' / ' + t('after'); image.loading = 'lazy';
@@ -143,7 +143,9 @@
           image.onerror = () => { if (alive() && render === view) { status.textContent = t('mediaFailed'); image.remove(); button.hidden = false; } };
           image.src = API + '/media/' + encodeURIComponent(i.id) + '?batch=' + encodeURIComponent(b.id) + '&v=' + encodeURIComponent(i.sha256);
           button.hidden = true; box.appendChild(image);
-        };
+        }
+        button.onclick = showMedia;
+        if (b === active) showMedia();
       });
     }
     const refresh = async () => {

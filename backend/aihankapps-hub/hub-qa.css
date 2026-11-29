@@ -11,6 +11,18 @@
 .qa-item p, .qa-item dd { overflow-wrap: anywhere; line-height: 1.7; }
 .qa-media { background: var(--bg); padding: 12px; border-radius: 12px; text-align: center; }
 .qa-media img { width: 100%; height: auto; max-height: 680px; object-fit: contain; display: block; }
+.qa-active .qa-media {
+  display: grid;
+  grid-template: "preview" minmax(0, 1fr) "status" auto / minmax(0, 1fr);
+  place-items: center;
+  box-sizing: border-box;
+  aspect-ratio: 1;
+  max-height: 680px;
+  overflow-anchor: none;
+}
+.qa-active .qa-media img { grid-area: preview; height: 100%; min-height: 0; }
+.qa-active .qa-media button { grid-area: preview; }
+.qa-active .qa-media [role="status"] { grid-area: status; }
 .qa-item label { display: block; margin: 12px 0 8px; font-weight: 600; }
 .qa-item textarea, .qa-item select { display: block; width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: inherit; font: inherit; }
 .qa-item textarea { resize: vertical; }
