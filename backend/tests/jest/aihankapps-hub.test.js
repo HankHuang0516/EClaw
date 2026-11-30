@@ -1608,6 +1608,13 @@ describe('admin hub: Weesh 代問紀錄 (hub-relay.js)', () => {
         expect(el2.innerHTML).toContain('以 粉絲專頁 在原貼文留言');
         expect(el2.innerHTML).toContain('（這一次的留言文字沒有紀錄）');
         expect(el2.innerHTML).toContain('等賣家回覆中');
+        // 2026-11-30: a 露天 room links to the item page and says how it was asked
+        const el3 = { innerHTML: '', querySelector: () => null, contains: () => true };
+        boot({ 'hub.rl.open': JSON.stringify('aaaaaaaaaa') }).mount(el3, R.fromFacts({ wlRelayMeta: meta, wlRelayaaaaaaaaaa: fact({ url: 'https://www.ruten.com.tw/item/22646136603920/', page: 'ruten',
+            d: { status: 'DELIVERED', by: 'auto', approvedAt: Date.now() - 3 * DAY + HOUR, sends: [{ at: Date.now() - 3 * DAY + 2 * HOUR, page: 'ruten', comment: '您好，請問「書」還在嗎？' }] } }) }));
+        expect(el3.innerHTML).toContain('href="https://www.ruten.com.tw/item/22646136603920/"');
+        expect(el3.innerHTML).toContain('開原貼文（露天）');
+        expect(el3.innerHTML).toContain('以 露天帳號 在商品問與答提問');
         const empty = { innerHTML: '' };
         boot().mount(empty, { meta: null, rooms: [] });
         expect(empty.innerHTML).toMatch(/還沒有代問紀錄/);

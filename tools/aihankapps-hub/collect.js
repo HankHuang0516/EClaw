@@ -182,7 +182,7 @@ function readRelayDecisions({ file = RELAY_DECISIONS_FILE, read = fs.readFileSyn
   if (!body || body.schemaVersion !== 1 || !body.rooms || typeof body.rooms !== 'object' || Array.isArray(body.rooms) || !Number.isFinite(observedAt) || observedAt > now + 5 * 60000) return null;
   const text = (v, max) => String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
   const time = v => { const t = Date.parse(v); return Number.isFinite(t) && t > 0 && t <= now + 5 * 60000 ? t : null; };
-  const page = v => (v === 'wishlist' || v === 'twopigs' ? v : null);
+  const page = v => (['wishlist', 'twopigs', 'ruten', 'dcard', 'carousell', 'shopee'].includes(v) ? v : null);
   const rooms = new Map();
   for (const [id, x] of Object.entries(body.rooms)) {
     if (!/^[0-9a-f-]{36}$/.test(id) || !x || typeof x !== 'object' || !RELAY_STATUS.includes(x.status)) continue;
