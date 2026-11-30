@@ -192,11 +192,13 @@
       return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
     }).join('');
   }
+  // 安裝數多的在上面（D.byInstalls）；其他地方的 APP 清單仍照目錄順序
   function sideAppsHtml() {
-    return '<h2>APP</h2>' + D.APPS.map(a => {
-      const st = D.appState(a), on = S.view === 'app' && S.app === a.id;
+    return '<h2 title="Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計；一樣多的看新用戶">APP<span>依安裝數</span></h2>' + D.byInstalls().map(r => {
+      const a = r.app, st = D.appState(a), on = S.view === 'app' && S.app === a.id;
       const why = st === 'crit' || st === 'warn' ? D.byUrgency(D.alertsFor(a)).filter(x => !isAcked(x) && (x.sev === 'crit' || x.sev === 'warn')).map(x => x.title) : [];
-      return '<a class="sa' + (on ? ' is-on' : '') + '" href="#app-' + a.id + '" title="' + esc(a.name + '・' + STATE[st][0] + (why.length ? '：' + why.slice(0, 3).join('；') + (why.length > 3 ? '…等 ' + why.length + ' 件' : '') : '')) + '"><i class="sd sd-' + st + '"></i><span>' + esc(a.short) + '</span>' + (st === 'crit' || st === 'warn' ? ico(st, 'sa-i st-' + st) : '') + '</a>';
+      const tip = a.name + '・' + (r.installs == null ? '沒有安裝數據' : '安裝 ' + V.fmtInt(r.installs) + ' 次') + '・' + STATE[st][0] + (why.length ? '：' + why.slice(0, 3).join('；') + (why.length > 3 ? '…等 ' + why.length + ' 件' : '') : '');
+      return '<a class="sa' + (on ? ' is-on' : '') + '" href="#app-' + a.id + '" title="' + esc(tip) + '"><i class="sd sd-' + st + '"></i><span>' + esc(a.short) + '</span>' + (st === 'crit' || st === 'warn' ? ico(st, 'sa-i st-' + st) : '') + '</a>';
     }).join('');
   }
   function filtersHtml() {

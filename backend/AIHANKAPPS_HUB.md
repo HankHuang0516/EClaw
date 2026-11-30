@@ -87,6 +87,10 @@ Hank asked on 2026-11-13 for a 以後略過類似警告 button: pressing it fold
 
 Hank also asked the same day why the sidebar showed a warning icon while the app page showed nothing. Each app page now starts with 這款 APP 的警示: the alerts behind that app's sidebar dot (`D.alertsFor`), ordered by urgency, each with its reason, the schedule's judgement and what Hank is asked to do. The sidebar tooltip names them.
 
+### Sidebar order: most installed first (2026-11-30)
+
+Hank asked on 2026-11-30 for the sidebar's app list to run from the most registrations (app installs) down ("按照註冊人數（ＡＰＰ安裝） 的順序多寡 從上往下排"). `D.byInstalls()` sums the 新安裝 metric (Google Play installs plus App Store first downloads) over every day the answer carries (`D.histStart`: the page's whole 400-day history), most first; a tie goes to more new users (新用戶), then the catalog order. An app the stores know nothing about sits below the ones known to have zero. The heading reads APP 依安裝數 and each row's tooltip gives the count. Only the sidebar changed: the APP table, the filter menu, the search palette and the app page's previous/next keep the catalog order.
+
 ### Confirmations and countermeasures (確認與對策, 2026-11-13)
 
 Hank asked for a text box beside 確認，我知道了 to write a countermeasure (對策) in — with text in it the button reads 確認，送出對策 — and for the confirmation to clear the app's dot in the sidebar and be readable by the schedule ("排程可以讀取我是否按了該狀態以及讀取對策"). Until then a confirmation lived in the browser's local storage and nothing else could see it.
