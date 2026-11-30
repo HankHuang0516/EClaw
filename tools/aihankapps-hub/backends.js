@@ -340,7 +340,7 @@ async function wishlistRelayBody() {
   const ms = column => '(EXTRACT(EPOCH FROM ' + column + ') * 1000)::float8';
   const rooms = await ask('代問', `SELECT substr(md5('weesh-relay:' || i.id), 1, 10) AS ref, i.state, i.events, i.delivery, ${ms('i."createdAt"')} AS created, ${ms('i."updatedAt"')} AS updated,
       i."replySequence"::int AS "replySeq", i."lastReadReplySequence"::int AS "readSeq",
-      left(btrim(l.title), 160) AS item, l."canonicalUrl" AS url, l."sellerRoute"->>'actingPageId' AS page,
+      left(btrim(l.title), 160) AS item, l."canonicalUrl" AS url, COALESCE(l."sellerRoute"->>'actingPageId', l."sellerRoute"->>'actingAccountRef') AS page,
       substr(md5('weesh-user:' || u.id::text), 1, 10) AS "buyerRef", left(btrim(u.name), 40) AS "buyerName",
       CASE WHEN u.email IS NOT NULL THEN left(split_part(u.email, '@', 1), 2) || '***@' || split_part(u.email, '@', 2)
            WHEN u."phoneNumber" IS NOT NULL THEN '***' || right(u."phoneNumber", 3) END AS "buyerLogin",
@@ -351,14 +351,15 @@ async function wishlistRelayBody() {
   const at = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) && t > 0 ? Math.round(t) : null; };
   const utf8 = s => { let b = 0; for (const ch of s) { const c = ch.codePointAt(0); b += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; } return b; };
   const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
-  // 原貼文：FB 社團貼文或旋轉拍賣的商品頁（公開網址）；其他樣子的網址不帶
-  const link = v => { try { const u = new URL(String(v || '')); return u.protocol === 'https:' && !u.username && !u.password && !u.port && ['www.facebook.com', 'tw.carousell.com'].includes(u.hostname) && u.href.length <= 400 ? u.origin + u.pathname : null; } catch (_error) { return null; } };
-  // 只有兩個粉絲專頁會代問；其他值（或沒有）就不寫
-  const PAGE = { '61595150241978': 'wishlist', '100053445261716': 'twopigs' };
+  // 原貼文：FB 社團貼文，或旋轉拍賣、露天、Dcard、蝦皮的商品頁（公開網址）；其他樣子的網址不帶
+  const link = v => { try { const u = new URL(String(v || '')); return u.protocol === 'https:' && !u.username && !u.password && !u.port && ['www.facebook.com', 'tw.carousell.com', 'www.ruten.com.tw', 'www.dcard.tw', 'shopee.tw'].includes(u.hostname) && u.href.length <= 400 ? u.origin + u.pathname : null; } catch (_error) { return null; } };
+  // 代問身分：FB 的兩個粉絲專頁，或 2026-11-30 起平台帳號（伺服器只存 ruten:… 這種代號，這裡只留平台名）；其他值就不寫
+  const FB_PAGE = { '61595150241978': 'wishlist', '100053445261716': 'twopigs' };
+  const pageKey = v => FB_PAGE[v] || (/^(ruten|dcard|carousell|shopee):/.exec(typeof v === 'string' ? v : '') || [])[1] || null;
   const ACTION = { ASK: 'ask', REVISE: 'revise', REOPEN: 'reopen', CANCEL: 'cancel', CONSENT: 'consent', SELLER_REPLY: 'reply' };
   const STATES = ['INQUIRY', 'WAITING_ROUTE', 'TRANSFER_RESERVED', 'CANCEL_REQUESTED', 'CANCELLED', 'DELIVERED', 'DELIVERY_REQUIRES_REVIEW'];
-  const ISSUE = ['FACEBOOK_COMMENT_REJECTED', 'FACEBOOK_COMMENT_PENDING_REVIEW'];
-  const issue = v => { const x = obj(v); return ISSUE.includes(x.code) ? { code: x.code === 'FACEBOOK_COMMENT_REJECTED' ? 'rejected' : 'held', at: at(x.checkedAt), page: PAGE[x.actingPageId] || null } : null; };
+  const ISSUE = ['FACEBOOK_COMMENT_REJECTED', 'FACEBOOK_COMMENT_PENDING_REVIEW', 'PLATFORM_MESSAGE_REJECTED'];
+  const issue = v => { const x = obj(v); return ISSUE.includes(x.code) ? { code: x.code === 'FACEBOOK_COMMENT_PENDING_REVIEW' ? 'held' : 'rejected', at: at(x.checkedAt), page: pageKey(x.actingPageId || x.actingAccountRef) } : null; };
   // 一輪＝一次在原貼文留言。這一輪在 delivery 最上層，之前的在 history；被拒絕而改用另一個專頁的那次在 issueHistory
   const round = r => {
     const v = obj(r.reservation), receipt = obj(r.receipt);
@@ -370,9 +371,9 @@ async function wishlistRelayBody() {
     const rounds = history.map(round).concat(d.reservation || d.receipt || d.transferIssue ? [round(d)] : []);
     const held = (Array.isArray(d.issueHistory) ? d.issueHistory : []).map(x => issue(obj(x).issue)).filter(Boolean);
     const value = { v: 1, state: STATES.includes(r.state) ? r.state : 'OTHER', createdAt: at(r.created), updatedAt: at(r.updated),
-      item: text(r.item, 160).replace(/^來源線索：/, ''), url: link(r.url), page: PAGE[r.page] || null,
+      item: text(r.item, 160).replace(/^來源線索：/, ''), url: link(r.url), page: pageKey(r.page),
       buyer: { ref: /^[a-f0-9]{10}$/.test(r.buyerRef || '') ? r.buyerRef : null, name: text(r.buyerName, 40), login: text(r.buyerLogin, 40), qa: r.buyerQa === true },
-      unread: Math.max(0, (Number(r.replySeq) || 0) - (Number(r.readSeq) || 0)), rounds, held, fallbackFrom: PAGE[d.fallbackFrom] || null,
+      unread: Math.max(0, (Number(r.replySeq) || 0) - (Number(r.readSeq) || 0)), rounds, held, fallbackFrom: pageKey(d.fallbackFrom),
       review: d.reviewRequired === true, cancelAt: at(d.cancelRequestedAt), events, trimmed: 0 };
     // 一筆事實有大小上限：太長時先把最早的文字縮短，事件本身都留著
     for (let i = 0; JSON.stringify(value).length > MAX_FACT && i < value.events.length; i++) {

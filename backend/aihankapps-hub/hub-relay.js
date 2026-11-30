@@ -18,10 +18,14 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 存不了就不存 */ } }
   };
-  const PAGE = { wishlist: 'Wishlist.AI', twopigs: '兩隻小豬' };
-  // 只開公開的原貼文：FB 社團貼文與旋轉拍賣的商品頁
-  const safeUrl = u => (typeof u === 'string' && /^https:\/\/(www\.facebook\.com|tw\.carousell\.com)\/[^\s"'<>]*$/.test(u) ? u : null);
-  const sourceName = u => (!u ? '' : u.indexOf('carousell') >= 0 ? '旋轉拍賣' : 'FB 社團');
+  // 代問身分：FB 的兩個粉絲專頁，或 2026-11-30 起在露天、Dcard、旋轉拍賣、蝦皮用該平台已登入的帳號
+  const PAGE = { wishlist: 'Wishlist.AI', twopigs: '兩隻小豬', ruten: '露天帳號', dcard: 'Dcard 帳號', carousell: '旋轉拍賣帳號', shopee: '蝦皮帳號' };
+  const ASKED = { ruten: '在商品問與答提問', dcard: '在原文留言', carousell: '用聊聊私訊賣家', shopee: '用聊聊私訊賣家' };
+  const asked = key => ASKED[key] || '在原貼文留言';
+  // 只開公開的原貼文或商品頁：FB 社團、旋轉拍賣、露天、Dcard、蝦皮
+  const safeUrl = u => (typeof u === 'string' && /^https:\/\/(www\.facebook\.com|tw\.carousell\.com|www\.ruten\.com\.tw|www\.dcard\.tw|shopee\.tw)\/[^\s"'<>]*$/.test(u) ? u : null);
+  const SOURCE = { 'tw.carousell.com': '旋轉拍賣', 'www.ruten.com.tw': '露天', 'www.dcard.tw': 'Dcard', 'shopee.tw': '蝦皮' };
+  const sourceName = u => (!u ? '' : SOURCE[u.split('/')[2]] || 'FB 社團');
 
   // 狀態：一間代問房現在停在哪裡（同一套規則畫表格、篩選與洞察）
   const STATUSES = [
@@ -238,8 +242,8 @@
     const sends = (d.sends || []).slice();
     // 代問工具沒有紀錄的輪次（例如工具更新前送出的）用伺服器的時間補一行
     r.rounds.filter(x => x.sentAt && !sends.some(s => Math.abs(s.at - x.sentAt) < 5 * MIN)).forEach(x => sends.push({ at: x.sentAt, page: null, comment: null }));
-    sends.forEach(s => say(s.at, 'us', 'is-us', '以 ' + (PAGE[s.page] || '粉絲專頁') + ' 在原貼文留言', s.comment || '（這一次的留言文字沒有紀錄）'));
-    r.rounds.filter(x => x.issue).forEach(x => note(x.issue.at || x.preparedAt, (PAGE[x.issue.page] || '粉絲專頁') + (x.issue.code === 'held' ? ' 的留言在社團待審核' : ' 的留言被 Facebook 拒絕'), 'is-bad'));
+    sends.forEach(s => say(s.at, 'us', 'is-us', '以 ' + (PAGE[s.page] || '粉絲專頁') + ' ' + asked(s.page), s.comment || '（這一次的留言文字沒有紀錄）'));
+    r.rounds.filter(x => x.issue).forEach(x => note(x.issue.at || x.preparedAt, (PAGE[x.issue.page] || '粉絲專頁') + (x.issue.code === 'held' ? ' 的留言在社團待審核' : ASKED[x.issue.page] ? ' 的代問被平台拒絕' : ' 的留言被 Facebook 拒絕'), 'is-bad'));
     (r.held || []).forEach(x => note(x.at, (PAGE[x.page] || 'Wishlist.AI') + (x.code === 'held' ? ' 的留言在社團待審核' : ' 的留言被拒絕') + '，這一輪改用兩隻小豬', 'is-bad'));
     if (r.cancelAt) note(r.cancelAt, '買家在送出途中要求取消', 'is-dim');
     if (!items.length) return '<p class="empty">買家開了代問房，還沒有寫任何問題。</p>';

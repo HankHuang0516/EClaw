@@ -786,6 +786,18 @@ describe('admin hub collector (tools/aihankapps-hub)', () => {
             expect(built.envelope.facts.every(f => f.app === 'weesh' && f.value.label === undefined)).toBe(true);   // never in the plain number grid
         });
 
+        test('露天, Dcard and 蝦皮 rooms (2026-11-30) keep their item link and name the platform account; a platform refusal is a rejection', async () => {
+            const ruten = room('ffffffffff', { state: 'DELIVERY_REQUIRES_REVIEW', page: 'ruten:main', url: 'https://www.ruten.com.tw/item/22646136603920/',
+                delivery: { reservation: { roundNumber: 1, questionIds: ['a'], preparedAt: iso(T0) }, transferIssue: { code: 'PLATFORM_MESSAGE_REJECTED', checkedAt: iso(T0 + HOUR), actingAccountRef: 'ruten:main' }, reviewRequired: true } });
+            const dcard = room('a1a1a1a1a1', { page: 'dcard:main', url: 'https://www.dcard.tw/f/fcu_secondhand/p/262421788' });
+            const shopee = room('b2b2b2b2b2', { page: 'evil:main', url: 'https://shopee.tw/x-i.1.2' });
+            const { value } = await runRelay([ruten, dcard, shopee]);
+            const by = ref => value.facts.find(f => f.key === 'wlRelay' + ref).value;
+            expect(by('ffffffffff')).toMatchObject({ url: 'https://www.ruten.com.tw/item/22646136603920/', page: 'ruten', review: true, rounds: [{ n: 1, issue: { code: 'rejected', at: T0 + HOUR, page: 'ruten' } }] });
+            expect(by('a1a1a1a1a1')).toMatchObject({ url: 'https://www.dcard.tw/f/fcu_secondhand/p/262421788', page: 'dcard' });
+            expect(by('b2b2b2b2b2')).toMatchObject({ url: 'https://shopee.tw/x-i.1.2', page: null });
+        });
+
         test('a Wishlist.AI comment Facebook refused, a buyer who cancelled, odd links and pages, a test buyer', async () => {
             const refused = room('cccccccccc', { state: 'WAITING_ROUTE', page: '100053445261716', url: 'https://tw.carousell.com/p/x-123/?ref=SENTINEL', buyerQa: true,
                 delivery: { fallbackFrom: '61595150241978', issueHistory: [{ issue: { code: 'FACEBOOK_COMMENT_REJECTED', checkedAt: iso(T0 + 4 * HOUR), actingPageId: '61595150241978', commentId: 'SENTINEL' }, reservation: { id: 'SENTINEL-RES' } }],
