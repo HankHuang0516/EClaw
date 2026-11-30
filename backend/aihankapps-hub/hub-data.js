@@ -456,6 +456,11 @@
   const at = t => { const d = new Date(t + TZ); return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
   const since = d => (d.since ? '（' + at(d.since) + ' 起）' : '');
   const ISSUES = [
+    // 監控 1.12.0（Hank 2026-11-30「App出現暫時無法讀取相簿…為何Dot跟中樞都沒有任何警示」）：Mac 上的 worker 會自動繞路，
+    // 所以 worker 全綠時，同一條網路的手機 App 和網站仍可能連不上。這是網路路線的檢查，不是程序。
+    ['user_path_blocked', '這條網路連不上伺服器', d => '這台 Mac 所在的網路直接連伺服器被擋' + since(d) + '：接同一個網路的手機 App 和網站都打不開。Mac 上的 worker 已自動繞路，不受影響。'],
+    ['route_check_stale', '路線檢查停了', d => '路線檢查超過 10 分鐘沒有更新' + (d.since ? '（上一次 ' + at(d.since) + '）' : '') + '，看不出這條網路連不連得到伺服器。'],
+    ['route_check_unavailable', '讀不到路線檢查', () => '監控讀不到路線檢查的結果，看不出這條網路連不連得到伺服器。'],
     ['minimax_quota_exhausted', 'MiniMax 額度用完', d => 'MiniMax 回覆方案額度已用完' + since(d) + '。排隊的工作留在伺服器上，' + (d.nextAttemptAt ? 'worker 會在 ' + at(d.nextAttemptAt) + ' 自己再試，' : '') + '額度恢復後會自動補跑，不用重啟。'],
     ['worker_auth_problem', '金鑰或登入被拒', d => 'worker 的金鑰或登入被拒' + since(d) + '，要重新設定才會恢復。'],
     ['server_poll_failed', '伺服器回錯誤', d => '向工作伺服器取件時回了 ' + (d.httpStatus || '錯誤') + since(d) + '；伺服器恢復後會自動繼續。'],
@@ -467,6 +472,8 @@
     ['heartbeat_or_poll_not_current', '心跳沒有更新', d => '超過時限沒有新的心跳' + (d.since ? '，上一次取件是 ' + at(d.since) : '') + '；看門狗會在卡住 10 分鐘後自動重啟。'],
     ['recorded_error_without_later_result', '處理失敗後還沒成功', d => '記錄到錯誤' + since(d) + '，之後還沒有成功的結果。']
   ];
+  // 使用者端直接受影響的問題用紅色（crit）：其他 worker 問題會自己重試或繞過，用 warn
+  const CRIT_ISSUES = ['user_path_blocked'];
   // 一個 worker 最具體的那個問題：{ code, label, detail, since }，沒有就是 null
   D.workerIssue = function (w) {
     const details = Array.isArray(w.issueDetails) ? w.issueDetails : [], codes = Array.isArray(w.issues) ? w.issues : [];
@@ -510,7 +517,7 @@
         source: 'MiniMax worker 監控（營運數據 /api/aihankapps/ops/latest）', basis: workerBasis(w) });
       else if (w.health === 'unhealthy' || w.health === 'degraded') {
         const issue = D.workerIssue(w);
-        add('worker-bad-' + w.id, 'warn', w.name + (issue ? '：' + issue.label : w.health === 'unhealthy' ? ' 狀態異常' : ' 部分異常'), issue ? issue.detail : '程序還在，但監控的健康檢查沒有通過。',
+        add('worker-bad-' + w.id, issue && CRIT_ISSUES.indexOf(issue.code) >= 0 ? 'crit' : 'warn', w.name + (issue ? '：' + issue.label : w.health === 'unhealthy' ? ' 狀態異常' : ' 部分異常'), issue ? issue.detail : '程序還在，但監控的健康檢查沒有通過。',
           { rule: RULES[2][0], app: w.app, go: 'live', since: issue ? issue.since : null, code: issue ? issue.code : w.health,
             source: 'MiniMax worker 監控（營運數據 /api/aihankapps/ops/latest）', basis: workerBasis(w) });
       }

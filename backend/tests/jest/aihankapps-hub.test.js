@@ -715,6 +715,22 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.ALERTS.find(a => a.id === 'worker-bad-dream-buddy').detail).toBe('程序還在，但監控的健康檢查沒有通過。');
     });
 
+    test('a blocked network path is a red alert in plain words, never "the process is still there"', async () => {
+        const path = { id: 'timehut-user-path', name: '拾光：這條網路連到伺服器', health: 'unhealthy', processOnline: null, coverage: 'network_path_check',
+            issues: ['user_path_blocked'], issueDetails: [{ code: 'user_path_blocked', since: Date.UTC(2026, 10, 27, 5, 7), nextAttemptAt: null, httpStatus: null }] };
+        const stale = { id: 'other-path', name: '路線', health: 'degraded', processOnline: null, coverage: 'network_path_check', issues: ['route_check_stale'],
+            issueDetails: [{ code: 'route_check_stale', since: Date.UTC(2026, 10, 30, 1, 0) }] };
+        const { D } = await loadPage({ latest: { success: true, status: { workers: [path, stale] }, updatedAt: { latestStatus: new Date(NOW - 60000).toISOString() } } });
+        D.computeAlerts(NOW);
+        const a = D.ALERTS.find(x => x.id === 'worker-bad-timehut-user-path');
+        expect([a.sev, a.title, a.ref]).toEqual(['crit', '拾光：這條網路連到伺服器：這條網路連不上伺服器', 'worker-bad-timehut-user-path.user_path_blocked']);
+        expect(a.detail).toBe('這台 Mac 所在的網路直接連伺服器被擋（11/27 13:07 起）：接同一個網路的手機 App 和網站都打不開。Mac 上的 worker 已自動繞路，不受影響。');
+        expect(D.ALERTS.some(x => x.id.startsWith('worker-off-'))).toBe(false);
+        const b = D.ALERTS.find(x => x.id === 'worker-bad-other-path');
+        expect([b.sev, b.title]).toEqual(['warn', '路線：路線檢查停了']);
+        expect(D.ALERTS.map(x => x.detail).join()).not.toContain('程序還在');
+    });
+
     test('Railway resources reach the page: traffic joins the metrics, and full space or a failed deployment raises an alert', async () => {
         const { D, day } = await loadPage();
         expect(D.infra.map(r => [r.name, r.apps])).toEqual([['api', ['alpha']]]);
