@@ -325,6 +325,78 @@ async function wishlistUsersBody() {
 }
 const wishlistUsers = today => wrap(today, PRISMA, '    await (' + wishlistUsersBody.toString() + ')();');
 
+// ---- Wishlist.ai：代問紀錄 ----------------------------------------------------------------------------------------------
+// Hank 2026-11-30：「能把全部代問的對話紀錄放到中樞 做一個智慧表格」。代問是買家在 Wishlist 對一則外部來源（FB 社團的原貼文）
+// 發問，我們用粉絲專頁在原貼文公開留言，再把賣家的回覆轉給買家；每一間代問房（SourceLeadInquiry）是一筆事實 wlRelay＋10 碼代號，
+// 外加一筆 wlRelayMeta。
+//
+// 這支和其他來源不同：它帶回對話的文字，也就是買家寫的問題與賣家的回覆，因為那就是 Hank 要看的紀錄；另外有商品名稱、原貼文網址
+// （公開的 FB 社團貼文），以及和帳戶明細同一套的買家顯示名稱與遮蔽過的登入信箱（遮蔽在查詢裡做）。只在管理者才進得去的中樞顯示。
+// 不帶：買家完整的信箱與電話、帳戶編號、房間編號（代號是編號的雜湊前 10 碼）、各種內部雜湊、預約與收據編號。
+// 這個函式的原始碼原封不動送進容器執行，裡面的 ask／out 是容器那份前置程式的。
+/* global ask, out */
+async function wishlistRelayBody() {
+  const A = 'weesh', BUDGET = 40 * 1024, MAX_ROOMS = 150, MAX_TEXT = 500, MAX_FACT = 7600;
+  const ms = column => '(EXTRACT(EPOCH FROM ' + column + ') * 1000)::float8';
+  const rooms = await ask('代問', `SELECT substr(md5('weesh-relay:' || i.id), 1, 10) AS ref, i.state, i.events, i.delivery, ${ms('i."createdAt"')} AS created, ${ms('i."updatedAt"')} AS updated,
+      i."replySequence"::int AS "replySeq", i."lastReadReplySequence"::int AS "readSeq",
+      left(btrim(l.title), 160) AS item, l."canonicalUrl" AS url, l."sellerRoute"->>'actingPageId' AS page,
+      substr(md5('weesh-user:' || u.id::text), 1, 10) AS "buyerRef", left(btrim(u.name), 40) AS "buyerName",
+      CASE WHEN u.email IS NOT NULL THEN left(split_part(u.email, '@', 1), 2) || '***@' || split_part(u.email, '@', 2)
+           WHEN u."phoneNumber" IS NOT NULL THEN '***' || right(u."phoneNumber", 3) END AS "buyerLogin",
+      (COALESCE(u.email, '') ~* '@([^@]+\\.)?(invalid|test|example|localhost)$|@example\\.(com|org|net)$' OR COALESCE(u.name, '') ~* '(^|[^a-z])qa([^a-z]|$)|測試|test') AS "buyerQa"
+      FROM "SourceLeadInquiry" i JOIN "ExternalSourceLead" l ON l.id = i."leadId" JOIN "User" u ON u.id = i."buyerUserId"`);
+  if (!rooms) return;
+  const text = (v, max) => String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const at = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) && t > 0 ? Math.round(t) : null; };
+  const utf8 = s => { let b = 0; for (const ch of s) { const c = ch.codePointAt(0); b += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; } return b; };
+  const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  // 原貼文：FB 社團貼文或旋轉拍賣的商品頁（公開網址）；其他樣子的網址不帶
+  const link = v => { try { const u = new URL(String(v || '')); return u.protocol === 'https:' && !u.username && !u.password && !u.port && ['www.facebook.com', 'tw.carousell.com'].includes(u.hostname) && u.href.length <= 400 ? u.origin + u.pathname : null; } catch (_error) { return null; } };
+  // 只有兩個粉絲專頁會代問；其他值（或沒有）就不寫
+  const PAGE = { '61595150241978': 'wishlist', '100053445261716': 'twopigs' };
+  const ACTION = { ASK: 'ask', REVISE: 'revise', REOPEN: 'reopen', CANCEL: 'cancel', CONSENT: 'consent', SELLER_REPLY: 'reply' };
+  const STATES = ['INQUIRY', 'WAITING_ROUTE', 'TRANSFER_RESERVED', 'CANCEL_REQUESTED', 'CANCELLED', 'DELIVERED', 'DELIVERY_REQUIRES_REVIEW'];
+  const ISSUE = ['FACEBOOK_COMMENT_REJECTED', 'FACEBOOK_COMMENT_PENDING_REVIEW'];
+  const issue = v => { const x = obj(v); return ISSUE.includes(x.code) ? { code: x.code === 'FACEBOOK_COMMENT_REJECTED' ? 'rejected' : 'held', at: at(x.checkedAt), page: PAGE[x.actingPageId] || null } : null; };
+  // 一輪＝一次在原貼文留言。這一輪在 delivery 最上層，之前的在 history；被拒絕而改用另一個專頁的那次在 issueHistory
+  const round = r => {
+    const v = obj(r.reservation), receipt = obj(r.receipt);
+    return { n: Number.isSafeInteger(v.roundNumber) ? v.roundNumber : null, asked: Array.isArray(v.questionIds) ? v.questionIds.length : null, preparedAt: at(v.preparedAt), sentAt: at(receipt.sentAt), issue: issue(r.transferIssue) };
+  };
+  const built = rooms.map(r => {
+    const events = (Array.isArray(r.events) ? r.events : []).filter(e => e && ACTION[e.action] && at(e.at)).map(e => [ACTION[e.action], at(e.at), text(e.text, MAX_TEXT)]);
+    const d = obj(r.delivery), history = Array.isArray(d.history) ? d.history.filter(x => x && typeof x === 'object') : [];
+    const rounds = history.map(round).concat(d.reservation || d.receipt || d.transferIssue ? [round(d)] : []);
+    const held = (Array.isArray(d.issueHistory) ? d.issueHistory : []).map(x => issue(obj(x).issue)).filter(Boolean);
+    const value = { v: 1, state: STATES.includes(r.state) ? r.state : 'OTHER', createdAt: at(r.created), updatedAt: at(r.updated),
+      item: text(r.item, 160).replace(/^來源線索：/, ''), url: link(r.url), page: PAGE[r.page] || null,
+      buyer: { ref: /^[a-f0-9]{10}$/.test(r.buyerRef || '') ? r.buyerRef : null, name: text(r.buyerName, 40), login: text(r.buyerLogin, 40), qa: r.buyerQa === true },
+      unread: Math.max(0, (Number(r.replySeq) || 0) - (Number(r.readSeq) || 0)), rounds, held, fallbackFrom: PAGE[d.fallbackFrom] || null,
+      review: d.reviewRequired === true, cancelAt: at(d.cancelRequestedAt), events, trimmed: 0 };
+    // 一筆事實有大小上限：太長時先把最早的文字縮短，事件本身都留著
+    for (let i = 0; JSON.stringify(value).length > MAX_FACT && i < value.events.length; i++) {
+      if (value.events[i][2].length > 60) { value.events[i][2] = value.events[i][2].slice(0, 60) + '…'; value.trimmed += 1; }
+    }
+    while (JSON.stringify(value).length > MAX_FACT && value.events.length > 1) { value.events.shift(); value.trimmed += 1; }
+    return { ref: String(r.ref || ''), value, score: value.updatedAt || value.createdAt || 0 };
+  }).filter(x => /^[a-f0-9]{10}$/.test(x.ref));
+  const count = test => built.filter(x => test(x.value)).length, has = (v, kind) => v.events.some(e => e[0] === kind);
+  const totals = { rooms: built.length, asked: count(v => has(v, 'ask')), sent: count(v => v.rounds.some(r => r.sentAt)), replied: count(v => has(v, 'reply')),
+    questions: built.reduce((a, x) => a + x.value.events.filter(e => e[0] === 'ask' || e[0] === 'revise' || e[0] === 'reopen').length, 0), replies: built.reduce((a, x) => a + x.value.events.filter(e => e[0] === 'reply').length, 0) };
+  // 整包信封有大小上限：最近有動靜的房間先放，放不下的只算進 totals
+  let used = 0, shown = 0, dropped = 0;
+  for (const x of built.sort((a, b) => b.score - a.score)) {
+    const size = utf8(JSON.stringify(x.value));
+    if (shown >= MAX_ROOMS || used + size > BUDGET) { dropped += 1; continue; }
+    used += size; shown += 1;
+    out.facts.push({ app: A, key: 'wlRelay' + x.ref, value: x.value });
+  }
+  if (dropped) out.notes.push('代問紀錄太多，這次略過 ' + dropped + ' 間最久沒有動靜的代問房');
+  out.facts.push({ app: A, key: 'wlRelayMeta', value: { v: 1, asOf: Date.now(), rooms: built.length, shown, dropped, totals, notes: out.notes.slice(0, 6) } });
+}
+const wishlistRelay = today => wrap(today, PRISMA, '    await (' + wishlistRelayBody.toString() + ')();');
+
 // Stray Map: verified against the active 2026-09-26 API deployment's query and schema.
 // One SELECT produces a consistent snapshot. Never select text, a device ID, source URL or coordinates.
 // mapVisible is a global candidate count BEFORE viewport/viewer filters/LIMIT 1000, not a device's map count.
@@ -389,6 +461,9 @@ const AGGREGATES = [
 // 帳戶明細：和 BACKENDS 分開列，因為它的保證不同（會帶回遮蔽過的帳戶名稱；見上面的說明與它自己的測試）。
 const DETAIL = [
   { id: 'wishlist-users', name: 'Wishlist.ai 帳戶明細', apps: ['weesh'], appDirs: ['/app/server', '/app'], script: wishlistUsers,
+    railway: { project: 'thorough-presence', projectId: 'c4bb972e-46b8-4e54-a9d1-5d38f619879a', environment: 'production', service: 'wishlist-app' } },
+  // 代問紀錄：帶回對話文字（買家的問題、賣家的回覆），見上面 wishlistRelayBody 的說明。collect.js 會再併入這台 Mac 上代問工具的核准紀錄。
+  { id: 'wishlist-relay', name: 'Wishlist.ai 代問紀錄', apps: ['weesh'], appDirs: ['/app/server', '/app'], script: wishlistRelay,
     railway: { project: 'thorough-presence', projectId: 'c4bb972e-46b8-4e54-a9d1-5d38f619879a', environment: 'production', service: 'wishlist-app' } },
 ];
 

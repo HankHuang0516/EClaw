@@ -48,6 +48,8 @@
     ['帳戶、願望、刊登與訊息的收集快照', 'Collected snapshots of accounts, wishes, listings and messages', '账户、愿望、刊登与消息的采集快照', 'アカウント・願望・掲載・メッセージの収集スナップショット', '계정, 위시, 게시물, 메시지 수집 현황'],
     ['帳戶智慧數據庫', 'Account insights', '账户智慧数据库', 'アカウント分析', '계정 인사이트'],
     ['搜尋帳戶、QA 篩選與個別使用歷程', 'Account search, QA filters and individual activity', '搜索账户、QA 筛选与个人使用历程', 'アカウント検索、QAフィルター、個別の利用履歴', '계정 검색, QA 필터, 개별 이용 내역'],
+    ['代問紀錄', 'Buyer inquiry relay log', '代问纪录', '代理問い合わせ記録', '대리 문의 기록'],
+    ['買家問題、原貼文留言與賣家回覆的完整對話', 'Full threads: buyer questions, our comments on the original post and seller replies', '买家问题、原帖留言与卖家回复的完整对话', '購入者の質問・元投稿へのコメント・出品者の返信の全履歴', '구매자 질문, 원 게시물 댓글, 판매자 답변의 전체 대화'],
     ['服務與資源', 'Services and resources', '服务与资源', 'サービスとリソース', '서비스 및 리소스'],
     ['健康狀態、部署、流量與 worker 明細', 'Health, deployments, traffic and worker details', '健康状态、部署、流量与 worker 明细', '稼働状況・デプロイ・通信量・ワーカー詳細', '상태, 배포, 트래픽 및 워커 상세'],
     ['上架與原價／CP 趨勢', 'Listing, retail lookup and CP trends', '上架与原价／CP 趋势', '掲載・新品価格検索・CPの推移', '게시, 정가 검색 및 CP 추이'],

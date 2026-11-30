@@ -5,7 +5,7 @@
 //
 //   node tools/aihankapps-hub/collect.js                 read every back-end, show what would be sent, send nothing
 //   node tools/aihankapps-hub/collect.js --commit        read, then import into the hub
-//   node tools/aihankapps-hub/collect.js --only rebound  one back-end (ids: rebound, summit, wishlist, wishlist-users, railway, timehut, attention, claude-usage)
+//   node tools/aihankapps-hub/collect.js --only rebound  one back-end (ids: rebound, summit, wishlist, wishlist-users, wishlist-relay, railway, timehut, attention, claude-usage)
 //
 // `railway` is different: it runs on this Mac and reads every service's traffic, CPU, memory, space and deployment
 // status from Railway's metrics API with this Mac's Railway CLI login (railway-metrics.js), read-only.
@@ -20,9 +20,15 @@
 // account's display name and a masked sign-in address so the admin can tell accounts apart (backends.js says what
 // it never reads).
 //
+// `wishlist-relay` is the Weesh page's 代問紀錄 (Hank 2026-11-30): one fact per relay room, read the same way. Unlike
+// every other source it brings back conversation text, the buyer's questions and the seller's replies, because the
+// record is what was asked for; on this Mac the relay tool's decisions (who approved, why a room was left alone, the
+// exact comment) are added from a summary that tool writes (RELAY_DECISIONS_FILE).
+//
 // Reading runs inside each back-end's own container and is read-only. Importing runs the deployed
 // backend/scripts/aihankapps-hub-import.js inside the EClaw container. Both go through `railway ssh`, so the
 // operator's Railway login is the only credential involved and no secret passes through this tool.
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -161,6 +167,55 @@ function collectAttention({ file = ATTENTION_FILE, now = Date.now(), read = fs.r
   const notes = valid.length > items.length ? [`警示板有 ${valid.length} 項，只送前 ${items.length} 項`] : [];
   return { value: { series: [], facts: [{ app: 'weesh', key: 'attention', value: { label: '需要人為介入', value: human, unit: '件', order: 5, boardAt: at, healing: valid.length - human, items } }], notes } };
 }
+
+// 代問紀錄（wishlist-relay，Hank 2026-11-30）。伺服器知道買家問了什麼、賣家回了什麼、留言送出了沒有；誰核准的（Hank 或排程）、
+// 為什麼略過、實際留言的文字，記在這台 Mac 上代問工具的佇列裡。代問工具每次寫佇列都另存一份給中樞的摘要（RELAY_DECISIONS_FILE：
+// 房間編號 → 這幾項），這裡依房間代號併進每一筆事實的 d。讀不到摘要只少了這幾欄，伺服器那邊的紀錄照常匯入。
+const RELAY_DECISIONS_FILE = process.env.AIHANKAPPS_HUB_RELAY_FILE || path.join(os.homedir(), '.local', 'share', 'aihankapps-hub', 'relay-decisions.json');
+const RELAY_STATUS = ['PENDING_APPROVAL', 'APPROVED', 'RESERVED', 'DELIVERED', 'REPLIED', 'NEEDS_REVIEW', 'IGNORED'];
+const RELAY_ENVELOPE_BUDGET = 56 * 1024;
+const relayRef = roomId => crypto.createHash('md5').update('weesh-relay:' + roomId).digest('hex').slice(0, 10);
+function readRelayDecisions({ file = RELAY_DECISIONS_FILE, read = fs.readFileSync, now = Date.now() } = {}) {
+  let body;
+  try { body = JSON.parse(read(file, 'utf8')); } catch (_error) { return null; }
+  const observedAt = body && Date.parse(body.observedAt);
+  if (!body || body.schemaVersion !== 1 || !body.rooms || typeof body.rooms !== 'object' || Array.isArray(body.rooms) || !Number.isFinite(observedAt) || observedAt > now + 5 * 60000) return null;
+  const text = (v, max) => String(v === null || v === undefined ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  const time = v => { const t = Date.parse(v); return Number.isFinite(t) && t > 0 && t <= now + 5 * 60000 ? t : null; };
+  const page = v => (v === 'wishlist' || v === 'twopigs' ? v : null);
+  const rooms = new Map();
+  for (const [id, x] of Object.entries(body.rooms)) {
+    if (!/^[0-9a-f-]{36}$/.test(id) || !x || typeof x !== 'object' || !RELAY_STATUS.includes(x.status)) continue;
+    const d = { status: x.status, by: x.approvedBy === 'SCHEDULE_AUTO' ? 'auto' : x.approvedAt ? 'hank' : null, approvedAt: time(x.approvedAt), note: text(x.note, 160) || null,
+      ignoredAt: time(x.ignoredAt), why: text(x.ignoredWhy, 160) || null, test: x.testBuyer === true || null,
+      sends: (Array.isArray(x.sends) ? x.sends : []).slice(-20).map(s => ({ at: time(s && s.at), page: page(s && s.page), comment: text(s && s.comment, 400) || null })).filter(s => s.at),
+      fallbacks: Number.isSafeInteger(x.fallbacks) && x.fallbacks > 0 ? x.fallbacks : null, issue: x.issue === 'rejected' || x.issue === 'held' ? x.issue : null };
+    for (const k of Object.keys(d)) if (d[k] === null || (Array.isArray(d[k]) && !d[k].length)) delete d[k];
+    rooms.set(relayRef(id), d);
+  }
+  return { at: observedAt, rooms };
+}
+// The decisions go into the server's facts by room code; a fact that would outgrow the hub's limit keeps the server part only.
+function withRelayDecisions(result, decisions = readRelayDecisions()) {
+  const value = result && result.value;
+  if (!value || value.error || !Array.isArray(value.facts)) return result;
+  const facts = value.facts.map(f => {
+    const d = decisions && /^wlRelay[a-f0-9]{10}$/.test(f.key) ? decisions.rooms.get(f.key.slice(7)) : null;
+    if (!d) return f;
+    const merged = { ...f, value: { ...f.value, d } };
+    if (JSON.stringify(merged.value).length <= 8000) return merged;
+    const lean = { ...d, sends: (d.sends || []).map(s => ({ at: s.at, page: s.page })) };
+    const leaner = { ...f, value: { ...f.value, d: lean } };
+    return JSON.stringify(leaner.value).length <= 8000 ? leaner : f;
+  });
+  // the comment texts are the first thing to go if the envelope would be too large to hand over
+  const size = list => Buffer.byteLength(JSON.stringify(list));
+  const fitted = size(facts) <= RELAY_ENVELOPE_BUDGET ? facts : facts.map(f => (f.value.d && f.value.d.sends ? { ...f, value: { ...f.value, d: { ...f.value.d, sends: f.value.d.sends.map(s => ({ at: s.at, page: s.page })) } } } : f));
+  const metaAt = fitted.findIndex(f => f.key === 'wlRelayMeta');
+  if (metaAt >= 0) fitted[metaAt] = { ...fitted[metaAt], value: { ...fitted[metaAt].value, decisionsAt: decisions ? decisions.at : null } };
+  return { ...result, value: { ...value, facts: fitted, notes: (value.notes || []).concat(decisions ? [] : ['讀不到代問工具的核准紀錄，這次只有伺服器上的對話']) } };
+}
+const AFTER_READ = { 'wishlist-relay': result => withRelayDecisions(result) };
 
 // Claude 訂閱方案的用量（Hank 2026-11-13「右上角用類似電池量來顯示claude剩餘周用量 用不消耗token的更新方式」）。
 // `claude -p "/usage"` is one of the CLI's local commands: it prints the plan's limits without calling the model
@@ -329,7 +384,8 @@ async function main(argv, { run = runRailway, log = console.log, now = Date.now,
   const today = taipeiToday(now()), appIds = catalogAppIds();
   let failures = 0;
   for (const backend of sources.filter(b => !only || only.includes(b.id))) {
-    const result = backend.collect ? await backend.collect(now()) : run(backend.railway, remoteScript(backend, today), { timeoutMs: 240000 });
+    let result = backend.collect ? await backend.collect(now()) : run(backend.railway, remoteScript(backend, today), { timeoutMs: 240000 });
+    if (AFTER_READ[backend.id]) result = AFTER_READ[backend.id](result);
     const built = toEnvelope(backend, result, { now: now(), appIds });
     if (built.error) { failures += 1; log(`✗ ${backend.name}：讀取失敗（${built.error}${built.detail ? '：' + String(built.detail).slice(-300) : ''}）`); continue; }
     log(`✓ ${backend.name}：讀到 ${built.envelope.series.length} 條每日數列、${built.envelope.facts.length} 個目前數字` + (built.envelope.infra ? `、${built.envelope.infra.length} 個服務的資源數字` : ''));
@@ -347,4 +403,4 @@ async function main(argv, { run = runRailway, log = console.log, now = Date.now,
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
 
-module.exports = { HUB, MAX_SHELL_ENVELOPE_BYTES, LOCAL, SOURCES, TIMEHUT_STATS_URL, TIMEHUT_ADMIN_URL, TIMEHUT_KEY_FILE, readTimehutKey, collectClaudeUsage, readClaudeCli, readUsageReading, noteUsageState, USAGE_READING_MAX_AGE_MS, parseClaudeUsage, parseReset, collectTimehut, collectTimehutDetail, timehutUserFact, toEnvelope, importShell, describe, main, taipeiToday, collectAttention, ATTENTION_FILE };
+module.exports = { HUB, MAX_SHELL_ENVELOPE_BYTES, LOCAL, SOURCES, TIMEHUT_STATS_URL, TIMEHUT_ADMIN_URL, TIMEHUT_KEY_FILE, readTimehutKey, collectClaudeUsage, readClaudeCli, readUsageReading, noteUsageState, USAGE_READING_MAX_AGE_MS, parseClaudeUsage, parseReset, collectTimehut, collectTimehutDetail, timehutUserFact, toEnvelope, importShell, describe, main, taipeiToday, collectAttention, ATTENTION_FILE, RELAY_DECISIONS_FILE, readRelayDecisions, withRelayDecisions, relayRef };
