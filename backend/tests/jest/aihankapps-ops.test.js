@@ -93,6 +93,10 @@ describe('aihankapps-ops parsers', () => {
         expect(ops.chatPendingPoint({ status: 'stale', observedAt: 1794263531309, pendingCount: null }).points).toEqual([]);
         const snap = ops.statusSnapshot({ checkedAt: 1, observedAt: 2, dataFresh: true, health: 'degraded', monitor: { status: 'healthy' }, workers: [{ id: 'a', name: 'A', health: 'unknown', processOnline: true, cpuCorePercent: 2.5, cpuHostPercent: 0.25, memoryBytes: 10, coverage: 'process_only', secret: 'no' }], recordedCounts: { completed: 3 } });
         expect(snap.workers[0]).toEqual({ id: 'a', name: 'A', health: 'unknown', processOnline: true, cpuCorePercent: 2.5, cpuHostPercent: 0.25, memoryBytes: 10, coverage: 'process_only', issues: [], issueDetails: [] });
+        // A network path check has no process: its null stays null (false would read as 「沒有在執行」 on the hub).
+        const path = ops.statusSnapshot({ workers: [{ id: 'p', name: 'P', health: 'unhealthy', processOnline: null, coverage: 'network_path_check', issues: ['user_path_blocked'] },
+            { id: 'off', name: 'O', health: 'unhealthy', processOnline: false }, { id: 'odd', name: 'X', processOnline: 'yes' }] });
+        expect(path.workers.map(w => w.processOnline)).toEqual([null, false, null]);
         // monitor 1.7.0 issue codes pass through as codes and times only; anything else is dropped
         const quota = ops.statusSnapshot({ workers: [{ id: 'm', name: 'M', health: 'degraded', processOnline: true,
             issues: ['recorded_error_without_later_result', 'minimax_quota_exhausted', 'Bad Code', 7, 'x'.repeat(80)],
