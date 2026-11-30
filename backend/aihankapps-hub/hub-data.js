@@ -110,6 +110,7 @@
     D.accounts = Array.isArray(hub.accounts) ? hub.accounts : [];
     D.inbox = hub.inbox && Array.isArray(hub.inbox.feedback) ? hub.inbox : { feedback: [], notes: [], mutes: [], acks: [], days: 30 };
     const start = idxOfIso(hub.daily.start);
+    D.histStart = start;
     Object.keys(D.RAW).forEach(part => { if (!OPS_PARTS[part]) delete D.RAW[part]; });
     Object.keys(hub.daily.series || {}).forEach(part => {
       const byApp = hub.daily.series[part];
@@ -331,6 +332,15 @@
     const def = METRICS[key];
     if (def.type === 'ratio') return D.hasData(def.den, app);
     return def.parts.some(p => D.RAW[p] && D.RAW[p][app.key]);
+  };
+  // 側欄的 APP 順序（Hank 2026-11-30「按照註冊人數（APP安裝）的順序多寡 從上往下排」）：資料裡全部日子的安裝數
+  // （Google Play 安裝加 App Store 首次下載）由多到少；一樣多的看新用戶，再一樣就照目錄順序。完全沒有安裝數據的排在安裝 0 次的後面。
+  D.byInstalls = function () {
+    const from = D.histStart, to = D.today + 1;
+    const sum = (key, app) => (D.hasData(key, app) ? D.total(key, [app], from, to) || 0 : null);
+    const rank = v => (v == null ? -1 : v);
+    return D.APPS.map((app, i) => ({ app: app, i: i, installs: sum('installs', app), users: sum('newUsers', app) }))
+      .sort((x, y) => rank(y.installs) - rank(x.installs) || rank(y.users) - rank(x.users) || x.i - y.i);
   };
   D.metricsFor = app => Object.keys(METRICS).filter(k => D.hasData(k, app));
   D.anyData = key => D.APPS.some(a => D.hasData(key, a));

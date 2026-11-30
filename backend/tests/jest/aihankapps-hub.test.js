@@ -531,6 +531,19 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.anyData('crashes')).toBe(false);
     });
 
+    test('the side list puts the most installed app first: all the days the answer has, then new users, then the catalog order', async () => {
+        const { D, day } = await loadPage();
+        expect(D.histStart).toBe(day(START));
+        D.RAW.googleInstalls.gamma = { o: D.histStart, v: [4, null, 5] };              // the first day of the history counts too
+        D.RAW.appleDownloads.dreambuddy = { o: day('2026-10-01'), v: [0] };            // known to be zero: above the apps the stores know nothing about
+        const order = D.byInstalls();
+        expect(order.map(r => [r.app.id, r.installs, r.users])).toEqual([
+            ['gamma', 9, null], ['alpha', 6, null], ['dreambuddy', 0, null],
+            ['eclawbot', null, 2],                                                        // no store numbers, but new accounts
+            ['beta-project', null, null], ['weesh', null, null], ['typeforge-twin-cities', null, null]]);
+        expect(D.APPS.map(a => a.id)).toEqual(['alpha', 'beta-project', 'gamma', 'weesh', 'typeforge-twin-cities', 'eclawbot', 'dreambuddy']);   // every other list keeps the catalog order
+    });
+
     test('operations data joins the daily series, and only Wishlist listings carry a target', async () => {
         const { D, day } = await loadPage();
         expect(D.total('listed', D.APPS, day('2026-11-08'), day('2026-11-10'))).toBe(80);
