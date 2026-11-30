@@ -342,6 +342,23 @@
     return D.APPS.map((app, i) => ({ app: app, i: i, installs: sum('installs', app), users: sum('newUsers', app) }))
       .sort((x, y) => rank(y.installs) - rank(x.installs) || rank(y.users) - rank(x.users) || x.i - y.i);
   };
+  // APP 總表的排序（Hank 2026-11-30「APP 總表也照安裝數排」）：預設的「累計安裝」（allInstalls）就是側欄的 D.byInstalls 順序；
+  // 依其他欄排時，數字一樣或都沒有數據的，也照這個順序排，不再照目錄。rows 的每一列是 { a: APP, state, 各欄的值 }。
+  const STATE_ORDER = { crit: 0, warn: 1, ok: 2, live: 3, dev: 4 };
+  D.sortAppRows = function (rows, key, dir) {
+    const pos = {};
+    D.byInstalls().forEach((r, i) => { pos[r.app.id] = i; });
+    const p = r => pos[r.a.id];
+    return rows.sort((x, y) => {
+      if (key === 'allInstalls') return dir * (p(y) - p(x));
+      let c;
+      if (key === 'name') c = dir * x.a.name.localeCompare(y.a.name, 'zh-Hant');
+      else if (key === 'state') c = dir * (STATE_ORDER[x.state] - STATE_ORDER[y.state]);
+      else if (x[key] == null || y[key] == null) c = (x[key] == null) - (y[key] == null);
+      else c = dir * (x[key] - y[key]);
+      return c || p(x) - p(y);
+    });
+  };
   D.metricsFor = app => Object.keys(METRICS).filter(k => D.hasData(k, app));
   D.anyData = key => D.APPS.some(a => D.hasData(key, a));
   // 目前只有 Wishlist 上架有明訂的目標（每小時幾件），其他指標沒有設定
