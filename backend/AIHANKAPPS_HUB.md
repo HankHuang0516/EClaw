@@ -201,3 +201,5 @@ Anonymous: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Accept:
 ## Timehut operation GIF feedback (2026-11-22)
 
 The Timehut APP page includes ten privately stored operation GIFs with per-item comments, immutable response history and current C1–C7 coverage. See [AIHANKAPPS_HUB_QA.md](AIHANKAPPS_HUB_QA.md) for the admin/same-origin API, operator bridge, hourly feedback workflow and release-integration boundary. These add one narrow append-only HTTP write; the earlier descriptions of mutes/acks as the only writes are historical.
+
+Network path check (2026-11-30, monitor 1.12.0): the Timehut workers on the Mac reroute around an ISP block by themselves, so they can all be green while phones on the same line cannot reach the server. The monitor reports that path as worker `timehut-user-path` (coverage `network_path_check`); its issue `user_path_blocked` is a red (`crit`) alert in plain words, and `route_check_stale` / `route_check_unavailable` say the check itself stopped. It never raises `worker-off-*`, since there is no process.
