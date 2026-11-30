@@ -544,6 +544,25 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.APPS.map(a => a.id)).toEqual(['alpha', 'beta-project', 'gamma', 'weesh', 'typeforge-twin-cities', 'eclawbot', 'dreambuddy']);   // every other list keeps the catalog order
     });
 
+    test('the APP table sorts like the side list by default, and breaks ties in any other column the same way', async () => {
+        const { D } = await loadPage();
+        D.RAW.googleInstalls.gamma = { o: D.histStart, v: [4, null, 5] };
+        D.RAW.appleDownloads.dreambuddy = { o: D.histStart, v: [0] };
+        const side = D.byInstalls().map(r => r.app.id);
+        const rows = () => D.APPS.map((a, i) => ({ a: a, state: i % 2 ? 'ok' : 'dev', revenue: a.id === 'weesh' ? 3 : a.id === 'alpha' ? null : 1 }));
+        const ids = (key, dir) => D.sortAppRows(rows(), key, dir).map(r => r.a.id);
+        expect(ids('allInstalls', -1)).toEqual(side);
+        expect(ids('allInstalls', 1)).toEqual(side.slice().reverse());
+        // revenue: the most first, equal amounts in the side list's order, no figure at the bottom
+        const ones = side.filter(id => id !== 'weesh' && id !== 'alpha');
+        expect(ids('revenue', -1)).toEqual(['weesh'].concat(ones, ['alpha']));
+        expect(ids('revenue', 1)).toEqual(ones.concat(['weesh', 'alpha']));
+        // state: the worst first, apps in the same state in the side list's order
+        const byState = D.sortAppRows(rows(), 'state', 1);
+        expect(byState.map(r => r.state)).toEqual(byState.map(r => r.state).slice().sort((x, y) => ({ ok: 0, dev: 1 })[x] - ({ ok: 0, dev: 1 })[y]));
+        for (const st of ['ok', 'dev']) expect(byState.filter(r => r.state === st).map(r => r.a.id)).toEqual(side.filter(id => rows().find(r => r.a.id === id).state === st));
+    });
+
     test('operations data joins the daily series, and only Wishlist listings carry a target', async () => {
         const { D, day } = await loadPage();
         expect(D.total('listed', D.APPS, day('2026-11-08'), day('2026-11-10'))).toBe(80);

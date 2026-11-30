@@ -41,6 +41,7 @@
   };
   const COLS = [
     { k: 'state', t: '狀態', sort: true, fixed: true }, { k: 'name', t: 'APP', sort: true, fixed: true }, { k: 'plat', t: '平台' },
+    { k: 'allInstalls', t: '累計安裝', x: true, tip: 'Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計\n預設照這一欄由多到少排，和側欄的順序一樣；一樣多的看新用戶' },
     { k: 'installs', t: '新安裝', m: true }, { k: 'revenue', t: '廣告收入', m: true }, { k: 'intro', t: '介紹頁瀏覽', m: true }, { k: 'clicks', t: '商店點擊', m: true },
     { k: 'ctr', t: '點擊率', m: true, off: true }, { k: 'active', t: '活躍裝置', m: true, off: true }, { k: 'crashes', t: '當機', m: true, off: true },
     { k: 'rating', t: '評分', x: true }, { k: 'likes', t: '按讚', x: true, off: true }, { k: 'trend', t: '新安裝走勢' }
@@ -52,7 +53,7 @@
     apps: new Set(), metric: 'installs', breakdown: 'total', exView: 'chart', rankAll: false, smScale: 'own',
     kpi: 'installs', kpiView: 'chart', revView: 'chart',
     live: true, win: store.get('win', '24h'),
-    sort: { key: 'installs', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
+    sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
     alertFilter: 'all', plans: {}, theme: store.get('theme', 'auto'), retApp: null
   };
   if (!RANGES.some(r => r[0] === S.range)) S.range = '30d';
@@ -192,13 +193,14 @@
       return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
     }).join('');
   }
-  // 安裝數多的在上面（D.byInstalls）；其他地方的 APP 清單仍照目錄順序
+  // 安裝數多的在上面（D.byInstalls），APP 總表預設也照這個順序；篩選選單、搜尋、上一款／下一款仍照目錄順序。
+  // 每列：狀態點、APP 圖示（和總表同一個 appIco，含 H 浮水印；Hank 2026-11-30「把APP圖示也補上」）、簡稱。
   function sideAppsHtml() {
     return '<h2 title="Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計；一樣多的看新用戶">APP<span>依安裝數</span></h2>' + D.byInstalls().map(r => {
       const a = r.app, st = D.appState(a), on = S.view === 'app' && S.app === a.id;
       const why = st === 'crit' || st === 'warn' ? D.byUrgency(D.alertsFor(a)).filter(x => !isAcked(x) && (x.sev === 'crit' || x.sev === 'warn')).map(x => x.title) : [];
       const tip = a.name + '・' + (r.installs == null ? '沒有安裝數據' : '安裝 ' + V.fmtInt(r.installs) + ' 次') + '・' + STATE[st][0] + (why.length ? '：' + why.slice(0, 3).join('；') + (why.length > 3 ? '…等 ' + why.length + ' 件' : '') : '');
-      return '<a class="sa' + (on ? ' is-on' : '') + '" href="#app-' + a.id + '" title="' + esc(tip) + '"><i class="sd sd-' + st + '"></i><span>' + esc(a.short) + '</span>' + (st === 'crit' || st === 'warn' ? ico(st, 'sa-i st-' + st) : '') + '</a>';
+      return '<a class="sa' + (on ? ' is-on' : '') + '" href="#app-' + a.id + '" title="' + esc(tip) + '"><i class="sd sd-' + st + '"></i>' + appIco(a) + '<span class="sa-n">' + esc(a.short) + '</span>' + (st === 'crit' || st === 'warn' ? ico(st, 'sa-i st-' + st) : '') + '</a>';
     }).join('');
   }
   function filtersHtml() {
@@ -748,12 +750,13 @@
   // ---- APP 列表 ------------------------------------------------------------------
   const colOn = c => c.fixed || (S.cols[c.k] != null ? S.cols[c.k] : !c.off);
   function appsData() {
-    const q = S.q.trim().toLowerCase(), ORDER = { crit: 0, warn: 1, ok: 2, live: 3, dev: 4 }, L = D.latest;
+    const q = S.q.trim().toLowerCase(), L = D.latest, all = {};
+    D.byInstalls().forEach(x => { all[x.app.id] = x.installs; });
     const list = selApps().filter(a => (S.cat === 'all' || a.cat === S.cat) && (S.stage === 'all' || (S.stage === 'dev') === (a.stage === 'dev')) && (!q || (a.name + ' ' + a.short + ' ' + a.aliases + ' ' + a.id).toLowerCase().indexOf(q) >= 0));
     const wins = {};
     COLS.forEach(c => { if (c.m) wins[c.k] = win(c.k); });
     const rows = list.map(a => {
-      const r = { a: a, state: D.appState(a) };
+      const r = { a: a, state: D.appState(a), allInstalls: all[a.id] };
       COLS.forEach(c => { if (c.m) r[c.k] = D.hasData(c.k, a) ? D.total(c.k, [a], wins[c.k].from, wins[c.k].to) : null; });
       r.rating = (L.rating || {})[a.key] ? L.rating[a.key].value : null;
       r.likes = (L.likes || {})[a.key] != null ? L.likes[a.key] : null;
@@ -761,13 +764,7 @@
       r.d = D.hasData('installs', a) ? delta('installs', r.installs, prevTotal('installs', [a], P)) : null;
       return r;
     });
-    const k = S.sort.key, dir = S.sort.dir;
-    rows.sort((x, y) => {
-      if (k === 'name') return dir * x.a.name.localeCompare(y.a.name, 'zh-Hant');
-      if (k === 'state') return dir * (ORDER[x.state] - ORDER[y.state]);
-      if (x[k] == null || y[k] == null) return (x[k] == null) - (y[k] == null);
-      return dir * (x[k] - y[k]);
-    });
+    D.sortAppRows(rows, S.sort.key, S.sort.dir);
     return { rows: rows, list: list, wins: wins };
   }
   function renderAppsTable() {
@@ -776,7 +773,7 @@
     const d = appsData(), cols = COLS.filter(colOn), RI = d.wins.installs, PI = prevOf(RI);
     const th = c => {
       const sortable = c.sort || c.m || c.x, on = S.sort.key === c.k;
-      return '<th' + (c.m || c.x ? ' class="num"' : '') + (on ? ' aria-sort="' + (S.sort.dir > 0 ? 'ascending' : 'descending') + '"' : '') + (c.m ? ' data-tip="' + esc(M[c.k].note + '\n' + spanText(d.wins[c.k]) + '・' + endNote(c.k)) + '"' : '') + '>' + (sortable ? '<button type="button" class="th-b" data-act="sort" data-v="' + c.k + '">' + c.t + ico('down') + '</button>' : c.t) + '</th>';
+      return '<th' + (c.m || c.x ? ' class="num"' : '') + (on ? ' aria-sort="' + (S.sort.dir > 0 ? 'ascending' : 'descending') + '"' : '') + (c.m ? ' data-tip="' + esc(M[c.k].note + '\n' + spanText(d.wins[c.k]) + '・' + endNote(c.k)) + '"' : c.tip ? ' data-tip="' + esc(c.tip) + '"' : '') + '>' + (sortable ? '<button type="button" class="th-b" data-act="sort" data-v="' + c.k + '">' + c.t + ico('down') + '</button>' : c.t) + '</th>';
     };
     const td = (c, r) => {
       const a = r.a;
@@ -784,17 +781,19 @@
       if (c.k === 'name') return '<td class="cell-name"><div class="cell-app">' + appIco(a) + '<div><b>' + esc(a.name) + '</b><span class="sub-link">' + esc(a.cat) + '</span></div></div></td>';
       if (c.k === 'plat') return '<td>' + a.platforms.map(p => '<span class="pl' + (p.public ? '' : ' is-off') + '" data-tip="' + esc(p.label + '\n' + (p.status || (p.public ? '已公開' : '尚未公開')) + (p.version ? '\n版本 ' + p.version : '')) + '">' + esc(p.label) + '</span>').join('') + '</td>';
       if (c.k === 'trend') return '<td><div class="cell-app">' + (D.hasData('installs', a) ? V.spark(D.appSeries(a, 'installs', RI.from, RI.step, RI.n), { cmp: S.compare && canCompare('installs', PI) ? D.appSeries(a, 'installs', PI.from, RI.step, RI.n) : null, w: 84 }) + deltaHtml('installs', r.d) : '<span class="muted">—</span>') + '</div></td>';
+      if (c.k === 'allInstalls') return '<td class="num">' + (r.allInstalls == null ? '—' : V.fmtInt(r.allInstalls)) + '</td>';
       if (c.k === 'rating') return '<td class="num">' + (r.rating == null ? '—' : r.rating.toFixed(1)) + '</td>';
       if (c.k === 'likes') return '<td class="num">' + (r.likes == null ? '—' : V.fmtInt(r.likes)) + '</td>';
       return '<td class="num">' + fv(c.k, r[c.k]) + '</td>';
     };
-    const foot = c => (c.k === 'name' ? '<td>' + d.rows.length + ' 款的合計</td>' : c.m ? '<td class="num">' + fv(c.k, D.total(c.k, d.list, d.wins[c.k].from, d.wins[c.k].to)) + '</td>' : '<td></td>');
+    const known = d.rows.filter(r => r.allInstalls != null);
+    const foot = c => (c.k === 'name' ? '<td>' + d.rows.length + ' 款的合計</td>' : c.k === 'allInstalls' ? '<td class="num">' + (known.length ? V.fmtInt(known.reduce((s, r) => s + r.allInstalls, 0)) : '—') + '</td>' : c.m ? '<td class="num">' + fv(c.k, D.total(c.k, d.list, d.wins[c.k].from, d.wins[c.k].to)) + '</td>' : '<td></td>');
     el.innerHTML = d.rows.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + cols.map(th).join('') + '</tr></thead><tbody>' + d.rows.map(r => '<tr class="is-click" tabindex="0" data-act="open-app" data-v="' + r.a.id + '">' + cols.map(c => td(c, r)).join('') + '</tr>').join('') + '</tbody><tfoot><tr>' + cols.map(foot).join('') + '</tr></tfoot></table></div>' : '<p class="empty">沒有符合條件的 APP。把搜尋字或篩選放寬一點試試。</p>';
     CH.apps = { csv: () => [cols.filter(c => c.k !== 'trend').map(c => c.t).join(',')].concat(d.rows.map(r => cols.filter(c => c.k !== 'trend').map(c => (c.k === 'state' ? STATE[r.state][0] : c.k === 'name' ? r.a.name : c.k === 'plat' ? r.a.platforms.map(p => p.label).join('/') : r[c.k] == null ? '' : Math.round(r[c.k] * 100) / 100)).join(','))).join('\n') };
   }
   function viewApps(el) {
     const r = RANGES.find(x => x[0] === S.range);
-    el.innerHTML = head('APP', '一共 ' + D.APPS.length + ' 款。點欄位名稱排序，點一列看那一款的完整數據。') +
+    el.innerHTML = head('APP', '一共 ' + D.APPS.length + ' 款，預設照累計安裝數由多到少排，和側欄一樣。點欄位名稱換排序，點一列看那一款的完整數據。') +
       '<section class="card"><div class="tb"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="apps-q" data-bind="q" placeholder="搜尋 APP 名稱" autocomplete="off" value="' + esc(S.q) + '"></label>' +
       '<label class="sr-only" for="apps-cat">類別</label><select class="sel" id="apps-cat" data-bind="cat"><option value="all">全部類別</option>' + D.CATS.map(c => '<option' + (S.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
       '<label class="sr-only" for="apps-stage">階段</label><select class="sel" id="apps-stage" data-bind="stage"><option value="all">全部階段</option><option value="live"' + (S.stage === 'live' ? ' selected' : '') + '>已上架</option><option value="dev"' + (S.stage === 'dev' ? ' selected' : '') + '>開發中</option></select>' +

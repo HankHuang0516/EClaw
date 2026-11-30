@@ -106,8 +106,9 @@ kbd{font:11px/1.4 var(--mono);padding:1px 5px;border:1px solid var(--line-2);bor
 .side-apps{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:grid;gap:1px}
 .side-apps h2{font:700 11px/1.4 var(--font);letter-spacing:.08em;color:var(--ink-3);padding:0 10px 6px}
 .side-apps h2 span{font-weight:400;letter-spacing:0;margin-left:6px}
-.sa{display:flex;align-items:center;gap:9px;height:28px;padding:0 10px;border-radius:7px;color:var(--ink-2);font-size:12px}
-.sa span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sa{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:7px;color:var(--ink-2);font-size:12px}
+.sa .app-ico{width:20px;height:20px;border-radius:5px;font-size:8px}
+.sa-n{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sa:hover{background:var(--hover);color:var(--ink)}
 .sa.is-on{background:var(--accent-soft);color:var(--accent);font-weight:700}
 .sa-i{width:14px;height:14px}

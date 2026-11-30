@@ -89,7 +89,9 @@ Hank also asked the same day why the sidebar showed a warning icon while the app
 
 ### Sidebar order: most installed first (2026-11-30)
 
-Hank asked on 2026-11-30 for the sidebar's app list to run from the most registrations (app installs) down ("按照註冊人數（ＡＰＰ安裝） 的順序多寡 從上往下排"). `D.byInstalls()` sums the 新安裝 metric (Google Play installs plus App Store first downloads) over every day the answer carries (`D.histStart`: the page's whole 400-day history), most first; a tie goes to more new users (新用戶), then the catalog order. An app the stores know nothing about sits below the ones known to have zero. The heading reads APP 依安裝數 and each row's tooltip gives the count. Only the sidebar changed: the APP table, the filter menu, the search palette and the app page's previous/next keep the catalog order.
+Hank asked on 2026-11-30 for the sidebar's app list to run from the most registrations (app installs) down ("按照註冊人數（ＡＰＰ安裝） 的順序多寡 從上往下排"). `D.byInstalls()` sums the 新安裝 metric (Google Play installs plus App Store first downloads) over every day the answer carries (`D.histStart`: the page's whole 400-day history), most first; a tie goes to more new users (新用戶), then the catalog order. An app the stores know nothing about sits below the ones known to have zero. The heading reads APP 依安裝數 and each row's tooltip gives the count. Each row shows the status dot, the app's icon (the same `appIco` as the APP table, H watermark included; "把ＡＰＰ圖示也補上") and its short name.
+
+The same day Hank asked for the APP table to follow it ("APP 總表也照安裝數排"). The table has a 累計安裝 column (the same all-days total the sidebar ranks by) and sorts by it by default, so its rows run in the sidebar's order. `D.sortAppRows(rows, key, dir)` does the sorting: by 累計安裝 it is exactly `D.byInstalls()`; by any other column, equal values and missing ones fall back to that order instead of the catalog. The filter menu, the search palette and the app page's previous/next still keep the catalog order.
 
 ### Confirmations and countermeasures (確認與對策, 2026-11-13)
 
