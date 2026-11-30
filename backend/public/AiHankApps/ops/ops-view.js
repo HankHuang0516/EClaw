@@ -410,8 +410,9 @@
     if (st) {
       const measured = st.workers.filter(w => w.cpuCorePercent !== null), core = measured.reduce((x, w) => x + w.cpuCorePercent, 0), host = measured.reduce((x, w) => x + (w.cpuHostPercent || 0), 0);
       text('m-cpu', measured.length ? core.toFixed(1) + '%' : '未量到', measured.length ? '整機 ' + host.toFixed(2) + '% · ' + measured.length + '/' + st.workers.length + ' 個 worker 有量到 · ' + ago(st.observedAt) : '監控沒有量到任何 worker', !measured.length);
-      const online = st.workers.filter(w => w.processOnline).length, ob = latest.observation7d;
-      text('m-health', ob ? Math.round(ob.rate * 100) + '%' : HEALTH[st.health] || st.health, (ob ? '近 ' + (ob.windowHours >= 168 ? '7 天' : Math.max(1, Math.round(ob.windowHours / 24)) + ' 天') + '監控完整量到的時間 · ' : '') + online + '/' + st.workers.length + ' 個 worker 程序在線 · 目前' + (HEALTH[st.health] || st.health));
+      // A network path check is not a process: it is left out of 「N/M 個 worker 程序在線」.
+      const procs = st.workers.filter(w => w.coverage !== 'network_path_check'), online = procs.filter(w => w.processOnline).length, ob = latest.observation7d;
+      text('m-health', ob ? Math.round(ob.rate * 100) + '%' : HEALTH[st.health] || st.health, (ob ? '近 ' + (ob.windowHours >= 168 ? '7 天' : Math.max(1, Math.round(ob.windowHours / 24)) + ' 天') + '監控完整量到的時間 · ' : '') + online + '/' + procs.length + ' 個 worker 程序在線 · 目前' + (HEALTH[st.health] || st.health));
       $('#observed-at').textContent = st.observedAt ? '觀測 ' + formatTime(st.observedAt, 'minute') : '';
       const fresh = latest.cpuFreshness && latest.cpuFreshness.dataFresh;
       badge.textContent = fresh ? '即時資料' : '監控資料延遲'; badge.className = 'data-badge' + (fresh ? '' : ' is-warn');

@@ -1163,7 +1163,7 @@ describe('admin hub: how it is wired in', () => {
         const html = fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8');
         expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
         const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-wishlist-20261114', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', 'hub-app.js']);
+        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-path-20261130', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', 'hub-app.js']);
         expect(scripts.every(m => m[2] === '')).toBe(true);                               // no inline script: the policy would block it
         expect(html).not.toMatch(/\son[a-z]+\s*=/i);
         expect(html).not.toContain('<style');

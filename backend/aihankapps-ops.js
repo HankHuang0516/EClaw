@@ -172,11 +172,13 @@ const issueCodes = list => (Array.isArray(list) ? list.filter(c => typeof c === 
 const issueDetails = list => (Array.isArray(list) ? list.filter(d => d && typeof d.code === 'string' && ISSUE_CODE.test(d.code)).slice(0, 12)
     .map(d => ({ code: d.code, since: ms(d.since), nextAttemptAt: ms(d.nextAttemptAt), httpStatus: Number.isInteger(d.httpStatus) && d.httpStatus >= 100 && d.httpStatus <= 599 ? d.httpStatus : null })) : []);
 
+// processOnline keeps the monitor's null: a network path check (monitor 1.12.0, coverage network_path_check) has no
+// process, and turning its null into false made the hub say 「沒有在執行」 (2026-11-30). Only false means offline.
 function statusSnapshot(json) {
     if (!json || !Array.isArray(json.workers)) return null;
     return {
         checkedAt: ms(json.checkedAt), observedAt: ms(json.observedAt), dataFresh: json.dataFresh === true, health: String(json.health || ''), monitorStatus: json.monitor ? String(json.monitor.status || '') : '',
-        workers: json.workers.filter(w => w && typeof w.id === 'string').map(w => ({ id: w.id, name: String(w.name || w.id).slice(0, 80), health: String(w.health || ''), processOnline: w.processOnline === true,
+        workers: json.workers.filter(w => w && typeof w.id === 'string').map(w => ({ id: w.id, name: String(w.name || w.id).slice(0, 80), health: String(w.health || ''), processOnline: w.processOnline === true ? true : w.processOnline === false ? false : null,
             cpuCorePercent: num(w.cpuCorePercent), cpuHostPercent: num(w.cpuHostPercent), memoryBytes: num(w.memoryBytes), coverage: String(w.coverage || ''),
             issues: issueCodes(w.issues), issueDetails: issueDetails(w.issueDetails) })),
         recordedCounts: json.recordedCounts && typeof json.recordedCounts === 'object' ? Object.fromEntries(Object.entries(json.recordedCounts).map(([k, v]) => [k, num(v)])) : null,
