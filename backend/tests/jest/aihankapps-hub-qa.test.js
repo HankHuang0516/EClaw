@@ -11,6 +11,14 @@ function pool() {
         calls.push({ sql, v });
         if (/^(CREATE|ALTER|BEGIN|COMMIT|ROLLBACK|SELECT pg_advisory)/.test(sql)) return { rows: [] };
         if (sql.startsWith('SELECT payload')) return { rows: (v ? batches.filter(b => b.id === v[0]) : [...batches].sort((a, b) => Number(a.reviewState === 'archived') - Number(b.reviewState === 'archived'))).map(payload => ({ payload })) };
+        if (sql.startsWith('SELECT card.item')) {
+            const match = batches.find(b => b.id === v[0]), item = match?.items.find(i => i.id === v[1]);
+            return { rows: item ? [{ item, item_index: match.items.indexOf(item), review_state: match.reviewState }] : [] };
+        }
+        if (sql.startsWith('SELECT jsonb_array_length')) {
+            const match = batches.find(b => b.id === v[0]);
+            return { rows: match ? [{ total: match.items.length, items: match.items.slice(v[1], v[1] + v[2]).map(({ mediaKey: _private, ...item }) => item) }] : [] };
+        }
         if (sql.startsWith('SELECT id FROM aihankapps_hub_qa_batches')) return { rows: batches.filter(b => b.id !== v[0] && b.reviewState !== 'archived').map(b => ({ id: b.id })) };
         if (sql.includes('FROM aihankapps_hub_qa_comments WHERE request_id')) return { rows: rows.filter(r => r.request_id === v[0]) };
         if (sql.includes('INSERT INTO aihankapps_hub_qa_comments')) {
@@ -51,11 +59,23 @@ test('read paginates comments and hides all private storage keys', async () => {
     const b = await qa.read(p, { after: a.nextCursor }); expect(b.comments).toEqual([]); expect(b.hasMore).toBe(false);
     await expect(qa.read(p, { after: '1;DROP' })).rejects.toHaveProperty('code', 'QA_CURSOR');
 });
-test('operator publishes exactly ten bounded GIFs only after all originals verify', async () => {
+test('operator publishes the requested cards only after all originals verify', async () => {
     const p = pool(), verify = jest.fn(async () => {}); await qa.publish(p, batch(), { verify }); expect(verify).toHaveBeenCalledTimes(10);
     const q = pool(); await expect(qa.publish(q, batch(), { verify: async () => { throw new Error('media failure'); } })).rejects.toThrow('media failure'); expect(q.calls).toEqual([]);
     expect(() => qa.validateBatch({ ...batch(), items: [] })).toThrow('QA_BATCH');
     const b = batch(); b.items[0].mediaKey = 'files/another-owner/private.gif'; expect(() => qa.validateBatch(b)).toThrow('QA_BATCH_ITEM');
+});
+test('operator validates canonical, contiguous item IDs without applying a fixed item count', async () => {
+    const p = pool(), verify = jest.fn(async () => {});
+    const original = batch();
+    const id = '11';
+    const extra = { ...original.items[0], id, mediaKey: qa.mediaKey(id, original.items[0].sha256) };
+    await expect(qa.publish(p, { ...original, items: [...original.items, extra] }, { verify })).resolves.toMatchObject({ items: 11 });
+    expect(verify).toHaveBeenCalledTimes(11);
+    expect(qa.mediaKey('1000', extra.sha256)).toContain('/1000-');
+    expect(() => qa.mediaKey('0011', extra.sha256)).toThrow('QA_MEDIA_INVALID');
+    await expect(qa.append(p, { batch: original.id, offset: 11, items: [extra] }, { verify })).rejects.toHaveProperty('code', 'QA_BATCH_ITEM');
+    expect(verify).toHaveBeenCalledTimes(11);
 });
 test('operator results append, tie to exact comment/item and cannot overwrite history', async () => {
     const p = pool(); await qa.comment(p, input); const v = { key: 'result-1', item: '01', commentId: '1', body: '已定位根因，實機驗證仍待。' };
@@ -70,7 +90,7 @@ async function app(p) {
 }
 test('real hub router protects reviews, scripts, GIFs and every mutation', async () => {
     const p = pool(), a = await app(p), base = '/api/aihankapps/hub/qa/timehut';
-    for (const route of [base, base + '/media/01', '/AiHankApps/hub/hub-qa.js', '/AiHankApps/hub/hub-qa.css']) expect((await a.get(route)).status).toBe(401);
+    for (const route of [base, base + '/items?batch=timehut-batch01', base + '/media/01', '/AiHankApps/hub/hub-qa.js', '/AiHankApps/hub/hub-qa.css']) expect((await a.get(route)).status).toBe(401);
     for (const origin of ['', 'https://evil.example']) { const r = await a.post(base + '/comments').set('x-test-auth', 'admin').set('Origin', origin).send(input); expect(r.status).toBe(403); }
     expect((await a.post(base + '/comments').set('Origin', 'https://eclawbot.com').send(input)).status).toBe(401);
     expect((await a.get(base).set('x-test-auth', 'admin')).headers['cache-control']).toContain('private, no-store');
@@ -78,6 +98,18 @@ test('real hub router protects reviews, scripts, GIFs and every mutation', async
     expect((await a.post(base + '/comments').set('x-test-auth', 'admin').set('Origin', 'https://eclawbot.com').send({ ...input, revision: 'other' })).status).toBe(409);
     expect((await a.post(base + '/publish').set('x-test-auth', 'admin').set('Origin', 'https://eclawbot.com').send(batch())).status).toBe(405);
     expect((await a.delete(base + '/comments/1').set('x-test-auth', 'admin').set('Origin', 'https://eclawbot.com')).status).toBe(405);
+});
+test('card pages keep authenticated reads private and enforce bounded request parameters', async () => {
+    const p = pool(), a = await app(p), endpoint = '/api/aihankapps/hub/qa/timehut/items';
+    const response = await a.get(endpoint + '?batch=timehut-batch01&offset=8&limit=1').set('x-test-auth', 'admin');
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toContain('private, no-store');
+    expect(response.body).toMatchObject({ batch: 'timehut-batch01', items: [{ id: '09' }], total: 10, nextOffset: 9, hasMore: true });
+    expect(response.body.items[0]).not.toHaveProperty('mediaKey');
+    for (const args of ['offset=-1', 'offset=2147483648', 'limit=101', 'limit=1&limit=2']) {
+        const invalid = await a.get(endpoint + '?batch=timehut-batch01&' + args).set('x-test-auth', 'admin');
+        expect(invalid.status).toBe(400);
+    }
 });
 
 

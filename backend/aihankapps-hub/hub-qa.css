@@ -52,3 +52,6 @@
 .qa-completed > .qa-items { margin-bottom: 24px; }
 .qa-feedback-note { color: var(--ink-2); }
 .qa-media [role="status"] { display: block; overflow-wrap: anywhere; }
+.qa-phase { line-height: 20px; }
+.qa-pagination { margin-top: 24px; }
+.qa-pagination > button { min-height: 44px; margin-inline-end: 12px; }
