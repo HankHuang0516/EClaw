@@ -1,10 +1,9 @@
 name: PR CI Hard Gate
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
 
 permissions:
   checks: read
@@ -16,7 +15,7 @@ jobs:
     name: Required PR CI gate
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
+    if: ${{ github.event.pull_request.draft == false }}
     steps:
       - name: Wait for required path-scoped CI
         uses: actions/github-script@v7
@@ -24,7 +23,7 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             if (!pr) {
-              core.notice('No pull_request payload; workflow_dispatch invocation has no PR checks to gate.');
+              core.setFailed('Missing pull_request payload; required PR CI cannot be verified.');
               return;
             }
 
