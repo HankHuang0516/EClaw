@@ -3,12 +3,14 @@
 // the existing administrator session may append feedback, never replace history.
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('util');
+const { validItem, itemId, cardFingerprint } = require('./aihankapps-hub-qa-scope');
 const APP = 'timehut', BATCH = 'timehut-batch01';
 const BATCH_ID = /^timehut-batch[0-9]{2,6}$/;
-const ITEM = /^(0[1-9]|10)$/;
 const REV = /^[a-zA-Z0-9._-]{1,80}$/;
 const SHA = /^[a-f0-9]{64}$/;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const progressFields = ['coverage', 'coverageNote', 'phaseSummary', 'updatedAt'];
+const batchVersionSql = "xmin::text || ':' || updated_at::text";
 const prepared = new WeakMap();
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 function batchId(value = BATCH) {
@@ -41,7 +43,7 @@ function prepare(pool) {
     return prepared.get(pool);
 }
 function validateComment(v) {
-    if (!v || typeof v.requestId !== 'string' || typeof v.item !== 'string' || typeof v.revision !== 'string' || !UUID.test(v.requestId || '') || !ITEM.test(v.item || '') || !REV.test(v.revision || '') || !['comment', 'changes', 'approve'].includes(v.decision)) fail('QA_COMMENT_INVALID');
+    if (!v || typeof v.requestId !== 'string' || !validItem(v.item) || typeof v.revision !== 'string' || !UUID.test(v.requestId || '') || !REV.test(v.revision || '') || !['comment', 'changes', 'approve'].includes(v.decision)) fail('QA_COMMENT_INVALID');
     if (typeof v.body !== 'string' || !v.body.trim() || v.body.length > 4000) fail('QA_COMMENT_TEXT');
     return { batch: batchId(v.batch), requestId: v.requestId, item: v.item, revision: v.revision, decision: v.decision, body: v.body.trim() };
 }
@@ -49,11 +51,22 @@ async function snapshot(pool, id = BATCH) {
     const r = await pool.query('SELECT payload, updated_at FROM aihankapps_hub_qa_batches WHERE id=$1', [id]);
     return r.rows[0] ? r.rows[0].payload : null;
 }
-async function read(pool, { after = '0', limit = 500, batch: selected } = {}) {
+async function itemSnapshot(pool, batch, item) {
+    const r = await pool.query(`SELECT card.item, card.pos - 1 AS item_index, payload->>'reviewState' AS review_state
+        FROM aihankapps_hub_qa_batches
+        CROSS JOIN LATERAL jsonb_array_elements(payload->'items') WITH ORDINALITY AS card(item,pos)
+        WHERE id=$1 AND card.item->>'id'=$2 LIMIT 1`, [batch, item]);
+    if (!r.rows[0]) fail('QA_ITEM_MISSING');
+    return r.rows[0];
+}
+async function read(pool, { after = '0', limit = 500, batch: selected, summary = false } = {}) {
     if (!/^\d{1,18}$/.test(String(after)) || !Number.isInteger(limit) || limit < 1 || limit > 500) fail('QA_CURSOR');
     if (selected !== undefined) batchId(selected);
     await prepare(pool);
-    const snapshots = await pool.query(`SELECT payload, updated_at FROM aihankapps_hub_qa_batches ORDER BY (COALESCE(payload->>'reviewState','active') = 'active') DESC, updated_at DESC, id DESC`);
+    const fields = summary
+        ? `(payload - 'items') || jsonb_build_object('items', '[]'::jsonb, 'itemCount', jsonb_array_length(payload->'items'), 'batchVersion', ${batchVersionSql}) AS payload`
+        : 'payload';
+    const snapshots = await pool.query(`SELECT ${fields}, updated_at FROM aihankapps_hub_qa_batches ORDER BY (COALESCE(aihankapps_hub_qa_batches.payload->>'reviewState','active') = 'active') DESC, updated_at DESC, id DESC`);
     const active = snapshots.rows.find(r => r.payload.reviewState !== 'archived');
     const batch = selected === undefined ? (active || snapshots.rows[0]) : snapshots.rows.find(r => r.payload.id === selected);
     // The default cursor is GLOBAL: a late reply on an older batch must never
@@ -67,6 +80,22 @@ async function read(pool, { after = '0', limit = 500, batch: selected } = {}) {
         return value;
     };
     return { success: true, batch: batch ? visible(batch) : null, batches: snapshots.rows.map(visible), activeBatchId: active ? active.payload.id : null, comments: comments.rows, results: results.rows, nextCursor: comments.rows.length ? comments.rows[comments.rows.length - 1].id : String(after), hasMore: comments.rows.length === limit };
+}
+async function readItems(pool, { batch, offset = 0, limit = 50 } = {}) {
+    if (typeof batch !== 'string') fail('QA_BATCH_INVALID');
+    batchId(batch);
+    if (!Number.isInteger(offset) || offset < 0 || offset > 2147483647 || !Number.isInteger(limit) || limit < 1 || limit > 100) fail('QA_ITEMS_CURSOR');
+    await prepare(pool);
+    // Project only the requested cards so large batches don't need to cross
+    // the database or browser transport in one response.
+    const r = await pool.query(`SELECT jsonb_array_length(payload->'items') AS total, COALESCE((
+        SELECT jsonb_agg((payload->'items'->pos.idx) - 'mediaKey' ORDER BY pos.idx)
+        FROM generate_series($2::integer, LEAST(jsonb_array_length(payload->'items') - 1, $2::bigint + $3::integer - 1)::integer) AS pos(idx)
+    ), '[]'::jsonb) AS items, ${batchVersionSql} AS batch_version FROM aihankapps_hub_qa_batches WHERE id=$1`, [batch, offset, limit]);
+    if (!r.rows.length) fail('QA_ITEM_MISSING');
+    const { items, total, batch_version: batchVersion } = r.rows[0];
+    const nextOffset = offset + items.length;
+    return { success: true, batch, items, total, batchVersion, nextOffset, hasMore: nextOffset < total };
 }
 // Operator-only supplement to the general Hub alert snapshot. That snapshot's
 // recent-confirmation window uses the FIRST acknowledgement time, so it misses
@@ -96,10 +125,9 @@ async function comment(pool, input) {
             if (!sameComment(previous.rows[0], v)) fail('QA_IDEMPOTENCY_CONFLICT');
             return { success: true, comment: previous.rows[0], duplicate: true };
         }
-        const b = await snapshot(client, v.batch), i = b && b.items.find(x => x.id === v.item);
-        if (!i) fail('QA_ITEM_MISSING');
-        if (b.reviewState === 'archived') fail('QA_BATCH_ARCHIVED');
-        if (i.revision !== v.revision) fail('QA_REVISION_CONFLICT');
+        const current = await itemSnapshot(client, v.batch, v.item);
+        if (current.review_state === 'archived') fail('QA_BATCH_ARCHIVED');
+        if (current.item.revision !== v.revision) fail('QA_REVISION_CONFLICT');
         // Bind the comment to the CURRENT snapshot in one SQL statement, including
         // a concurrent operator revision. A stale approval cannot approve new GIFs.
         const r = await client.query(`INSERT INTO aihankapps_hub_qa_comments (request_id,batch,item,revision,decision,body)
@@ -116,7 +144,7 @@ async function comment(pool, input) {
 }
 function mediaKey(item, sha, batch = BATCH) {
     batchId(batch);
-    if (typeof item !== 'string' || typeof sha !== 'string' || !ITEM.test(item) || !SHA.test(sha)) fail('QA_MEDIA_INVALID');
+    if (!validItem(item) || typeof sha !== 'string' || !SHA.test(sha)) fail('QA_MEDIA_INVALID');
     return `aihankapps-hub/qa/${APP}/${batch}/${item}-${sha}.gif`;
 }
 function storage() {
@@ -144,17 +172,23 @@ async function verifyMedia(item, batch) {
         if (n !== item.bytes || !/^GIF8[79]a$/.test(magic.toString('ascii')) || hash.digest('hex') !== item.sha256) fail('QA_MEDIA_CONTENT');
     } finally { client.destroy(); }
 }
+function validateCard(i, batch) {
+    if (!i || typeof i !== 'object' || !validItem(i.id) || typeof i.revision !== 'string' || typeof i.sha256 !== 'string' || !REV.test(i.revision) || !SHA.test(i.sha256) || i.mediaKey !== mediaKey(i.id, i.sha256, batch) || !Number.isInteger(i.bytes) || i.bytes < 14 || i.bytes > 20 * 1024 * 1024) fail('QA_BATCH_ITEM');
+    for (const k of ['title', 'before', 'after', 'status', 'releaseStatus']) if (typeof i[k] !== 'string' || !i[k] || i[k].length > 2000) fail('QA_BATCH_TEXT');
+}
 function validateBatch(b) {
     if (b && b.reviewState !== undefined && !['active','archived'].includes(b.reviewState)) fail('QA_BATCH_STATE');
     if (b && b.phaseSummary !== undefined && (typeof b.phaseSummary !== 'string' || b.phaseSummary.length > 3000)) fail('QA_BATCH_TEXT');
-    if (!b || typeof b.id !== 'string' || b.app !== APP || !Array.isArray(b.items) || b.items.length !== 10 || b.items.some(i => !i || typeof i !== 'object') || new Set(b.items.map(i => i.id)).size !== 10) fail('QA_BATCH');
+    if (!b || typeof b.id !== 'string' || b.app !== APP || !Array.isArray(b.items) || !b.items.length) fail('QA_BATCH');
     batchId(b.id);
-    for (const i of b.items) {
-        if (typeof i.id !== 'string' || typeof i.revision !== 'string' || typeof i.sha256 !== 'string' || !ITEM.test(i.id) || !REV.test(i.revision) || !SHA.test(i.sha256) || i.mediaKey !== mediaKey(i.id, i.sha256, b.id) || !Number.isInteger(i.bytes) || i.bytes < 14 || i.bytes > 20 * 1024 * 1024) fail('QA_BATCH_ITEM');
-        for (const k of ['title', 'before', 'after', 'status', 'releaseStatus']) if (typeof i[k] !== 'string' || !i[k] || i[k].length > 2000) fail('QA_BATCH_TEXT');
-    }
+    b.items.forEach(i => validateCard(i, b.id));
+    const ids = new Set(b.items.map(i => i.id));
+    if (b.items.some((_, index) => !ids.has(itemId(index + 1)))) fail('QA_BATCH_ITEM');
     if (Buffer.byteLength(JSON.stringify(b)) > 100000) fail('QA_BATCH_SIZE');
     return b;
+}
+function storeSnapshot(client, batch) {
+    return client.query('INSERT INTO aihankapps_hub_qa_batches(id,payload) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload,updated_at=NOW()', [batch.id, JSON.stringify(batch)]);
 }
 async function publish(pool, input, { verify = verifyMedia } = {}) {
     const b = validateBatch(input);
@@ -167,17 +201,20 @@ async function publish(pool, input, { verify = verifyMedia } = {}) {
             // journal can still advance when there is no new review batch.
             const identity = value => {
                 const copy = { ...value };
-                for (const key of ['coverage', 'coverageNote', 'phaseSummary', 'updatedAt']) delete copy[key];
+                for (const key of progressFields) delete copy[key];
                 return copy;
             };
             if (!isDeepStrictEqual(identity(old), identity(b))) fail('QA_BATCH_ARCHIVED');
-            if (isDeepStrictEqual(old, b)) return { success: true, published: b.id, items: 10, duplicate: true };
-            await client.query('INSERT INTO aihankapps_hub_qa_batches(id,payload) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload,updated_at=NOW()', [b.id, JSON.stringify(b)]);
-            return { success: true, published: b.id, items: 10, duplicate: false, progressOnly: true };
+            if (isDeepStrictEqual(old, b)) return { success: true, published: b.id, items: b.items.length, duplicate: true };
+            await storeSnapshot(client, b);
+            return { success: true, published: b.id, items: b.items.length, duplicate: false, progressOnly: true };
         }
         if (old) {
+            if (b.items.length < old.items.length ||
+                (b.items.length > old.items.length && !isDeepStrictEqual(old.items, b.items.slice(0, old.items.length)))) fail('QA_EXTENSION_CONFLICT');
+            const previousItems = new Map(old.items.map(item => [item.id, item]));
             for (const item of b.items) {
-                const previous = old.items.find(i => i.id === item.id);
+                const previous = previousItems.get(item.id);
                 if (previous && previous.revision === item.revision && (previous.sha256 !== item.sha256 || previous.bytes !== item.bytes || previous.mediaKey !== item.mediaKey)) fail('QA_REVISION_CONFLICT');
             }
         }
@@ -189,17 +226,74 @@ async function publish(pool, input, { verify = verifyMedia } = {}) {
             const current = await client.query(`SELECT id FROM aihankapps_hub_qa_batches WHERE id<>$1 AND COALESCE(payload->>'reviewState','active') = 'active'`, [b.id]);
             if (current.rows.length) fail('QA_ACTIVE_BATCH_CONFLICT');
         }
-        await client.query('INSERT INTO aihankapps_hub_qa_batches(id,payload) VALUES($1,$2::jsonb) ON CONFLICT(id) DO UPDATE SET payload=EXCLUDED.payload,updated_at=NOW()', [b.id, JSON.stringify(b)]);
-        return { success: true, published: b.id, items: 10, duplicate: false };
+        await storeSnapshot(client, b);
+        return { success: true, published: b.id, items: b.items.length, duplicate: false };
+    });
+}
+async function append(pool, input, { verify = verifyMedia } = {}) {
+    if (!input || typeof input.batch !== 'string' || !Array.isArray(input.items)) fail('QA_APPEND');
+    const { batch, offset, items, progress = {}, archive } = input;
+    batchId(batch);
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(offset + items.length) ||
+        !progress || typeof progress !== 'object' || Array.isArray(progress)) fail('QA_APPEND');
+    const fields = Object.keys(progress);
+    if (fields.some(key => !progressFields.includes(key)) || (!items.length && !fields.length && archive === undefined) ||
+        (archive !== undefined && (items.length || typeof archive !== 'string' || !SHA.test(archive))) ||
+        (progress.coverage !== undefined && (!progress.coverage || typeof progress.coverage !== 'object' || Array.isArray(progress.coverage))) ||
+        (progress.phaseSummary !== undefined && (typeof progress.phaseSummary !== 'string' || progress.phaseSummary.length > 3000)) ||
+        (progress.coverageNote !== undefined && typeof progress.coverageNote !== 'string') ||
+        (progress.updatedAt !== undefined && typeof progress.updatedAt !== 'string')) fail('QA_APPEND');
+    if (Buffer.byteLength(JSON.stringify(input)) > 100000) fail('QA_BATCH_SIZE');
+    items.forEach((item, index) => {
+        validateCard(item, batch);
+        if (item.id !== itemId(offset + index + 1)) fail('QA_BATCH_ITEM');
+    });
+    for (const item of items) await verify(item, batch);
+    await prepare(pool);
+    return locked(pool, async client => {
+        const old = await snapshot(client, batch);
+        if (!old) fail('QA_ITEM_MISSING');
+        if (old.reviewState === 'archived' && items.length) fail('QA_BATCH_ARCHIVED');
+        const total = old.items.length;
+        // Safe retry of an already committed chunk. It cannot replace a card
+        // or roll progress back after a subsequent request.
+        if (offset < total && items.length && offset + items.length <= total &&
+            isDeepStrictEqual(old.items.slice(offset, offset + items.length), items)) return { success: true, published: batch, items: total, duplicate: true };
+        if (offset !== total) fail('QA_EXTENSION_CONFLICT');
+        if (archive !== undefined && cardFingerprint(old.items) !== archive) fail('QA_ARCHIVE_CONFLICT');
+        const next = { ...old, ...progress, items: old.items.concat(items) };
+        if (archive !== undefined) next.reviewState = 'archived';
+        if (items.length && progress.updatedAt === undefined) next.updatedAt = new Date().toISOString();
+        if (isDeepStrictEqual(old, next)) return { success: true, published: batch, items: total, duplicate: true };
+        await storeSnapshot(client, next);
+        return { success: true, published: batch, items: next.items.length, duplicate: false };
+    });
+}
+async function revise(pool, input, { verify = verifyMedia } = {}) {
+    if (!input || typeof input.batch !== 'string' || typeof input.previousRevision !== 'string' ||
+        !REV.test(input.previousRevision) || !input.item || input.item.revision === input.previousRevision) fail('QA_REVISE');
+    const { batch, previousRevision, item } = input;
+    batchId(batch);
+    validateCard(item, batch);
+    if (Buffer.byteLength(JSON.stringify(input)) > 100000) fail('QA_BATCH_SIZE');
+    await verify(item, batch);
+    await prepare(pool);
+    return locked(pool, async client => {
+        const current = await itemSnapshot(client, batch, item.id);
+        if (current.review_state === 'archived') fail('QA_BATCH_ARCHIVED');
+        if (isDeepStrictEqual(item, current.item)) return { success: true, published: batch, item: item.id, duplicate: true };
+        if (current.item.revision !== previousRevision) fail('QA_REVISION_CONFLICT');
+        await client.query(`UPDATE aihankapps_hub_qa_batches
+            SET payload=jsonb_set(payload, ARRAY['items',$2], $3::jsonb), updated_at=NOW() WHERE id=$1`, [batch, current.item_index, JSON.stringify(item)]);
+        return { success: true, published: batch, item: item.id, duplicate: false };
     });
 }
 async function result(pool, v) {
-    if (!v || typeof v.key !== 'string' || typeof v.item !== 'string' || !REV.test(v.key || '') || !ITEM.test(v.item || '') || (v.commentId != null && !/^\d{1,18}$/.test(String(v.commentId))) || typeof v.body !== 'string' || !v.body.trim() || v.body.length > 6000) fail('QA_RESULT');
+    if (!v || typeof v.key !== 'string' || !validItem(v.item) || !REV.test(v.key || '') || (v.commentId != null && !/^\d{1,18}$/.test(String(v.commentId))) || typeof v.body !== 'string' || !v.body.trim() || v.body.length > 6000) fail('QA_RESULT');
     const batch = batchId(v.batch);
     await prepare(pool);
     return locked(pool, async client => {
-        const b = await snapshot(client, batch);
-        if (!b || !b.items.some(i => i.id === v.item)) fail('QA_ITEM_MISSING');
+        await itemSnapshot(client, batch, v.item);
         if (v.commentId != null) {
             const c = await client.query('SELECT item FROM aihankapps_hub_qa_comments WHERE id=$1 AND batch=$2', [String(v.commentId), batch]);
             if (!c.rows[0] || c.rows[0].item !== v.item) fail('QA_RESULT_COMMENT');
@@ -219,7 +313,14 @@ function mount(api, { getPool, limited }) {
         const code = /^QA_[A-Z_]+$/.test(e.code || '') ? e.code : 'QA_UNAVAILABLE';
         return res.status(code.includes('CONFLICT') || code === 'QA_BATCH_ARCHIVED' ? 409 : code === 'QA_ITEM_MISSING' ? 404 : code === 'QA_UNAVAILABLE' || code === 'QA_MEDIA_UNAVAILABLE' ? 503 : 400).json({ success: false, error: code });
     };
-    api.get('/qa/timehut', async (req, res) => { try { res.json(await read(getPool(), { after: req.query.after || '0', batch: req.query.batch })); } catch (e) { error(res, e); } });
+    api.get('/qa/timehut', async (req, res) => { try { res.json(await read(getPool(), { after: req.query.after || '0', batch: req.query.batch, summary: req.query.summary === '1' })); } catch (e) { error(res, e); } });
+    api.get('/qa/timehut/items', async (req, res) => {
+        try {
+            const { batch, offset = '0', limit = '50' } = req.query;
+            if (typeof offset !== 'string' || typeof limit !== 'string' || !/^\d+$/.test(offset) || !/^\d+$/.test(limit)) fail('QA_ITEMS_CURSOR');
+            res.json(await readItems(getPool(), { batch, offset: Number(offset), limit: Number(limit) }));
+        } catch (e) { error(res, e); }
+    });
     api.post('/qa/timehut/comments', express.json({ limit: '20kb' }), async (req, res) => {
         if (limited(req)) return res.status(429).set('Retry-After', '60').json({ success: false, error: 'QA_RATE_LIMIT' });
         try { res.json(await comment(getPool(), req.body)); } catch (e) { error(res, e); }
@@ -227,11 +328,10 @@ function mount(api, { getPool, limited }) {
     api.get('/qa/timehut/media/:item', async (req, res) => {
         let client;
         try {
-            if (!ITEM.test(req.params.item)) fail('QA_ITEM_MISSING');
+            if (!validItem(req.params.item)) fail('QA_ITEM_MISSING');
             const batch = batchId(req.query.batch), pool = getPool();
             await prepare(pool);
-            const b = await snapshot(pool, batch), i = b && b.items.find(x => x.id === req.params.item);
-            if (!i) fail('QA_ITEM_MISSING');
+            const { item: i } = await itemSnapshot(pool, batch, req.params.item);
             const { GetObjectCommand } = require('@aws-sdk/client-s3'), s = storage(); client = s.client;
             const object = await client.send(new GetObjectCommand({ Bucket: s.bucket, Key: mediaKey(i.id, i.sha256, batch) }));
             res.type('image/gif').set('Content-Length', String(object.ContentLength));
@@ -249,4 +349,4 @@ function mountDebug(app, { auth, admin, headers, getPool }) {
         try { res.json(await read(getPool())); } catch (_e) { res.status(503).json({ success: false, error: 'QA_UNAVAILABLE' }); }
     });
 }
-module.exports = { prepare, read, alertReplies, comment, publish, result, prepareMedia, mediaKey, validateBatch, validateComment, mount, mountDebug };
+module.exports = { prepare, read, readItems, alertReplies, comment, publish, append, revise, result, prepareMedia, mediaKey, validateBatch, validateComment, mount, mountDebug };

@@ -26,23 +26,59 @@
     return value;
   }
   function stamp(s) { return new Date(s).toLocaleString(document.documentElement.lang || 'zh-TW', { timeZone: 'Asia/Taipei' }); }
-  function coverage(b) {
-    return '<details><summary>' + t('coverage') + '</summary><div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + t('dimension') + '</th><th>Android</th><th>iOS</th></tr></thead><tbody>' + Object.entries(b.coverage || {}).map(([k, v]) => '<tr><th>' + esc(k) + '</th>' + ['android', 'ios'].map(p => '<td>' + (v[p] ? esc(v[p].passed + ' / ' + v[p].denominator + ' · ' + v[p].percent.toFixed(4) + '%') : '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div><p>' + esc(b.coverageNote) + '</p></details>';
+  const paged = b => Number.isSafeInteger(b.itemCount) && b.itemCount >= 0;
+  const versioned = b => typeof b?.batchVersion === 'string';
+  const itemCount = b => paged(b) ? b.itemCount : b.items.length;
+  const emptyPage = total => ({ items: [], nextOffset: 0, hasMore: total > 0, total });
+  async function readPage(batch, page) {
+    const offset = page.nextOffset;
+    const next = await request(API + '/items?batch=' + encodeURIComponent(batch.id) + '&offset=' + offset);
+    if (next.total !== itemCount(batch) || (versioned(batch) && next.batchVersion !== batch.batchVersion)) {
+      throw new Error('QA_SNAPSHOT_CHANGED');
+    }
+    if (next.batch !== batch.id || !Array.isArray(next.items) || next.nextOffset !== offset + next.items.length ||
+        next.nextOffset > next.total || next.hasMore !== (next.nextOffset < next.total) || (next.hasMore && !next.items.length)) {
+      throw new Error('QA_ITEMS_CURSOR');
+    }
+    const items = page.items.concat(next.items);
+    if (new Set(items.map(i => i.id)).size !== items.length) throw new Error('QA_ITEMS_DUPLICATE');
+    return { items, nextOffset: next.nextOffset, hasMore: next.hasMore, total: next.total };
+  }
+  function coverageContent(b) {
+    return '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>' + t('dimension') + '</th><th>Android</th><th>iOS</th></tr></thead><tbody>' + Object.entries(b.coverage || {}).map(([k, v]) => '<tr><th>' + esc(k) + '</th>' + ['android', 'ios'].map(p => '<td>' + (v[p] ? esc(v[p].passed + ' / ' + v[p].denominator + ' · ' + v[p].percent.toFixed(4) + '%') : '—') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div><p>' + esc(b.coverageNote) + '</p>';
+  }
+  function keepAnchor(host, change) {
+    const scroller = document.scrollingElement;
+    const visible = el => {
+      const rect = el?.getBoundingClientRect?.();
+      return rect && rect.bottom > 0 && rect.top < window.innerHeight;
+    };
+    const focused = document.activeElement;
+    const anchor = host.contains(focused) && visible(focused) ? focused :
+      Array.from(host.querySelectorAll('.qa-item, .qa-completed summary')).find(visible);
+    const top = anchor?.getBoundingClientRect().top;
+    change();
+    if (scroller && anchor?.isConnected && anchor.getClientRects().length) {
+      scroller.scrollTop += anchor.getBoundingClientRect().top - top;
+    }
   }
   function mount(host) {
     const owner = {};
     mounts.set(host, owner);
     const alive = () => host.isConnected && mounts.get(host) === owner;
     host.innerHTML = '<section class="card qa-review"><h2>' + t('title') + '</h2><p role="status">' + t('loading') + '</p></section>';
-    let batches = [], active, comments = new Map(), results = new Map(), generation = 0, render = 0;
-    async function load() {
+    let batches = [], active, comments = new Map(), results = new Map(), generation = 0;
+    const pages = new Map(), reading = new Set(), expanded = new Set();
+    const signatures = new WeakMap(), cardWindows = new WeakMap();
+    let rendered = false, refreshRun, historySignature;
+    async function load(revalidate = false) {
       const ticket = ++generation;
       // A publication between comment pages must not mix snapshots or skip history.
       for (let attempt = 0; attempt < 3; attempt++) {
         let cursor = '0', all = [], answer, signature, changed = false;
         const seen = new Set([cursor]);
         do {
-          try { answer = await request(API + '?after=' + encodeURIComponent(cursor)); }
+          try { answer = await request(API + '?after=' + encodeURIComponent(cursor) + '&summary=1'); }
           catch (err) { if (!alive() || ticket !== generation) return; throw err; }
           if (!alive() || ticket !== generation) return;
           const snapshot = JSON.stringify([answer.batch, answer.batches, answer.activeBatchId]);
@@ -54,11 +90,52 @@
           seen.add(cursor);
         } while (answer.hasMore);
         if (changed) continue;
-        batches = answer.batches || (answer.batch ? [answer.batch] : []);
+        const nextBatches = answer.batches || (answer.batch ? [answer.batch] : []);
         const activeId = answer.activeBatchId === undefined ? (answer.batch && answer.batch.reviewState !== 'archived' ? answer.batch.id : null) : answer.activeBatchId;
-        active = batches.find(b => b.id === activeId && b.reviewState !== 'archived');
-        comments = groupRows(all); results = groupRows(answer.results);
-        paint();
+        const nextActive = nextBatches.find(b => b.id === activeId && b.reviewState !== 'archived');
+        const priorPages = new Map(pages);
+        let nextPages;
+        try {
+          nextPages = await Promise.all(nextBatches.map(async b => {
+            const previous = priorPages.get(b.id), oldBatch = batches.find(old => old.id === b.id);
+            if (!paged(b)) return { items: b.items, nextOffset: b.items.length, hasMore: false };
+            if (!previous && b !== nextActive && !expanded.has(b.id)) return;
+            if (previous && oldBatch) {
+              const unchanged = versioned(b) ? b.batchVersion === oldBatch.batchVersion && b.itemCount === oldBatch.itemCount :
+                !(revalidate && b === nextActive) && JSON.stringify(oldBatch) === JSON.stringify(b);
+              if (unchanged) return previous;
+            }
+            // Read only the existing window again. At the end of a batch,
+            // also admit the next page of newly published items automatically.
+            let page = emptyPage(b.itemCount);
+            const loaded = previous?.nextOffset || 0;
+            if (page.hasMore) {
+              do { page = await readPage(b, page); } while (page.hasMore && page.nextOffset < loaded);
+              if (page.hasMore && page.nextOffset === loaded && previous && !previous.hasMore) page = await readPage(b, page);
+            }
+            return page;
+          }));
+        } catch (err) {
+          if (!alive() || ticket !== generation) return;
+          if (err.message === 'QA_SNAPSHOT_CHANGED') continue;
+          throw err;
+        }
+        if (!alive() || ticket !== generation) return;
+        if (pages.size !== priorPages.size || [...pages].some(([id, page]) => priorPages.get(id) !== page)) continue;
+        const sameLayout = rendered && active?.id === nextActive?.id && batches.length === nextBatches.length &&
+          batches.every((b, index) => b.id === nextBatches[index].id);
+        batches = nextBatches;
+        active = nextActive;
+        pages.clear();
+        batches.forEach((b, index) => { if (nextPages[index]) pages.set(b.id, nextPages[index]); });
+        const rows = JSON.stringify([all, answer.results]);
+        if (rows !== historySignature) {
+          historySignature = rows;
+          comments = groupRows(all);
+          results = groupRows(answer.results);
+        }
+        if (!sameLayout) paint();
+        else keepAnchor(host, update);
         return true;
       }
       throw new Error('QA_SNAPSHOT_CHANGED');
@@ -69,29 +146,147 @@
       const open = foldedMedia.has(keyFor(b.id, i.id, i.revision)) ? '' : ' open';
       return '<details class="qa-media-disclosure"' + open + '><summary><span class="qa-media-expand">' + t('expandMedia') + '</span><span class="qa-media-collapse">' + t('collapseMedia') + '</span></summary>' + box + '</details>';
     }
-    function item(b, i, editable) {
+    function feedback(b, i) {
       const cs = comments.get(keyFor(b.id, i.id)) || [];
       const rs = results.get(keyFor(b.id, i.id)) || [];
       const timeline = cs.map(c => ({ at: c.created_at, title: t('comment') + ' #' + c.id + ' · ' + t(c.decision), body: c.body, revision: c.revision })).concat(rs.map(r => ({ at: r.created_at, title: t('result') + (r.comment_id ? ' · #' + r.comment_id : ''), body: r.body, revision: r.revision }))).sort((a, b) => new Date(a.at) - new Date(b.at));
+      return {
+        note: cs.some(c => c.revision === i.revision) ? '' : t('noFeedback'),
+        count: timeline.length,
+        list: timeline.map(c => '<li><b>' + esc(c.title) + '</b><time>' + esc(stamp(c.at)) + (c.revision ? ' · ' + esc(c.revision) : '') + '</time><p>' + esc(c.body) + '</p></li>').join('')
+      };
+    }
+    function item(b, i, editable, history) {
       const id = 'qa-' + encodeURIComponent(b.id) + '-' + encodeURIComponent(i.id);
       const attrs = ' data-qa-batch="' + esc(b.id) + '" data-qa-item="' + esc(i.id) + '" data-qa-revision="' + esc(i.revision) + '"';
-      return '<article class="qa-item' + (editable ? '' : ' qa-archived') + '" id="' + esc(id) + '"><h3>' + esc(i.id + ' · ' + i.title) + '</h3><p class="qa-state">' + esc(i.status) + '</p><dl><dt>' + t('before') + '</dt><dd>' + esc(i.before) + '</dd><dt>' + t('after') + '</dt><dd>' + esc(i.after) + '</dd></dl>' + media(b, i, attrs, editable) + '<p class="hint">' + esc(i.releaseStatus) + '</p>' + (cs.some(c => c.revision === i.revision) ? '' : '<p class="qa-feedback-note">' + t('noFeedback') + '</p>') + '<details' + (timeline.length ? ' open' : '') + '><summary>' + t('history') + ' (' + timeline.length + ')</summary><ol class="qa-history">' + timeline.map(c => '<li><b>' + esc(c.title) + '</b><time>' + esc(stamp(c.at)) + (c.revision ? ' · ' + esc(c.revision) : '') + '</time><p>' + esc(c.body) + '</p></li>').join('') + '</ol></details>' + (editable ? '<form' + attrs + '><label for="' + esc(id) + '-decision">' + t('decision') + '</label><select id="' + esc(id) + '-decision" name="decision"><option value="comment">' + t('comment') + '</option><option value="changes">' + t('changes') + '</option><option value="approve">' + t('approve') + '</option></select><label for="' + esc(id) + '-body">' + t('write') + '</label><textarea id="' + esc(id) + '-body" name="body" maxlength="4000" rows="3" required></textarea><div class="qa-submit"><button type="submit" class="btn is-primary">' + t('submit') + '</button><span role="status" aria-live="polite"></span></div></form>' : '') + '</article>';
+      return '<article class="qa-item' + (editable ? '' : ' qa-archived') + '" id="' + esc(id) + '"><h3>' + esc(i.id + ' · ' + i.title) + '</h3><p class="qa-state">' + esc(i.status) + '</p><dl><dt>' + t('before') + '</dt><dd>' + esc(i.before) + '</dd><dt>' + t('after') + '</dt><dd>' + esc(i.after) + '</dd></dl>' + media(b, i, attrs, editable) + '<p class="hint">' + esc(i.releaseStatus) + '</p>' + '<p class="qa-feedback-note"' + (history.note ? '' : ' hidden') + '>' + esc(history.note) + '</p><details class="qa-feedback-history"' + (history.count ? ' open' : '') + '><summary>' + t('history') + ' (' + history.count + ')</summary><ol class="qa-history">' + history.list + '</ol></details>' + (editable ? '<form' + attrs + '><label for="' + esc(id) + '-decision">' + t('decision') + '</label><select id="' + esc(id) + '-decision" name="decision"><option value="comment">' + t('comment') + '</option><option value="changes">' + t('changes') + '</option><option value="approve">' + t('approve') + '</option></select><label for="' + esc(id) + '-body">' + t('write') + '</label><textarea id="' + esc(id) + '-body" name="body" maxlength="4000" rows="3" required></textarea><div class="qa-submit"><button type="submit" class="btn is-primary">' + t('submit') + '</button><span role="status" aria-live="polite"></span></div></form>' : '') + '</article>';
+    }
+    function updatedLine(b) {
+      return t('updated') + ' ' + stamp(b.updatedAt);
     }
     function progress(b) {
-      return '<p>' + esc(b.phaseSummary) + '</p>' + coverage(b) + '<p class="hint">' + t('updated') + ' ' + esc(stamp(b.updatedAt)) + ' · ' + t('hourly') + '</p>';
+      return '<p class="qa-phase">' + esc(b.phaseSummary) + '</p><details><summary>' + t('coverage') + '</summary><div class="qa-coverage-content">' + coverageContent(b) + '</div></details><p class="hint qa-updated">' + esc(updatedLine(b)) + '</p>';
     }
-    function batchContent(b, editable) {
-      return progress(b) + '<p>' + esc(b.releasePolicy) + '</p><div class="qa-items">' + b.items.map(i => item(b, i, editable)).join('') + '</div>';
+    function batchContent(b) {
+      return progress(b) + '<p class="qa-release-policy">' + esc(b.releasePolicy) + '</p><div class="qa-items"></div>' +
+        '<div class="qa-pagination" hidden><button class="btn" type="button" data-qa-more>' + t('loadMore') + '</button><span role="status"></span></div>';
+    }
+    function setText(node, text) {
+      if (node.textContent !== text) node.textContent = text;
+    }
+    function updateProgress(section, b) {
+      setText(section.querySelector('.qa-phase'), b.phaseSummary || '');
+      const content = section.querySelector('.qa-coverage-content'), html = coverageContent(b);
+      if (signatures.get(content) !== html) { content.innerHTML = html; signatures.set(content, html); }
+      setText(section.querySelector('.qa-updated'), updatedLine(b));
+    }
+    function updateCards(section, b) {
+      const page = pages.get(b.id), previousWindow = cardWindows.get(section);
+      if (previousWindow?.page === page && previousWindow?.comments === comments) return;
+      cardWindows.set(section, { page, comments });
+      const items = page?.items || [], grid = section.querySelector('.qa-items');
+      const existing = new Map(Array.from(grid.children, card => [card.dataset.qaCard, card]));
+      items.forEach((i, index) => {
+        const history = feedback(b, i);
+        let card = existing.get(i.id);
+        existing.delete(i.id);
+        const itemSignature = JSON.stringify(i), historySignature = JSON.stringify(history);
+        const previous = card && signatures.get(card);
+        if (previous?.item !== itemSignature) {
+          card?.remove();
+          const holder = document.createElement('div');
+          holder.innerHTML = item(b, i, b === active, history);
+          card = holder.children[0];
+          card.dataset.qaCard = i.id;
+          grid.insertBefore(card, grid.children[index] || null);
+          bindCard(card, b, i);
+        } else {
+          if (grid.children[index] !== card) grid.insertBefore(card, grid.children[index] || null);
+          if (previous.history !== historySignature) {
+            const note = card.querySelector('.qa-feedback-note'), details = card.querySelector('.qa-feedback-history');
+            note.hidden = !history.note;
+            note.textContent = history.note;
+            details.querySelector('summary').textContent = t('history') + ' (' + history.count + ')';
+            details.querySelector('ol').innerHTML = history.list;
+            if (history.count && !previous.count) details.open = true;
+          }
+        }
+        signatures.set(card, { item: itemSignature, history: historySignature, count: history.count });
+      });
+      existing.forEach(card => card.remove());
+    }
+    function updatePagination(section, b, failed = false) {
+      const controls = section.querySelector('.qa-pagination'), busy = reading.has(b.id), page = pages.get(b.id);
+      controls.hidden = !paged(b) || !(busy || failed || (page ? page.hasMore : b.itemCount));
+      controls.querySelector('button').disabled = busy;
+      setText(controls.querySelector('[role="status"]'), busy ? t('loading') : failed ? t('pageFailed') : '');
+    }
+    async function loadMore(section, batchId) {
+      const b = batches.find(b => b.id === batchId);
+      if (!b || !paged(b) || reading.has(batchId)) return;
+      const previous = pages.get(batchId), from = previous || emptyPage(b.itemCount);
+      if (!from.hasMore) return;
+      reading.add(batchId);
+      updatePagination(section, b);
+      let failed = false;
+      try {
+        const page = await readPage(b, from);
+        if (!alive()) return;
+        const current = batches.find(batch => batch.id === batchId);
+        if (pages.get(batchId) === previous && JSON.stringify(current) === JSON.stringify(b)) {
+          pages.set(batchId, page);
+          const node = batchSections().find(el => el.dataset.qaBatch === batchId);
+          if (node) keepAnchor(host, () => updateCards(node, current));
+        }
+      } catch (err) {
+        failed = true;
+      } finally {
+        reading.delete(batchId);
+        if (alive()) {
+          const current = batches.find(batch => batch.id === batchId);
+          const node = batchSections().find(el => el.dataset.qaBatch === batchId);
+          if (current && node) updatePagination(node, current, failed);
+        }
+      }
+    }
+    const batchSections = () => Array.from(host.querySelectorAll('.qa-active, .qa-completed'));
+    function update() {
+      if (!batches.length) return;
+      if (!active) updateProgress(host.querySelector('.qa-progress'), batches[0]);
+      batchSections().forEach(section => {
+        const b = batches.find(b => b.id === section.dataset.qaBatch);
+        updateProgress(section, b);
+        setText(section.querySelector('.qa-release-policy'), b.releasePolicy || '');
+        if (b !== active) setText(section.children[0], t('archivedBatch') + ' · ' + b.id + ' (' + itemCount(b) + ')');
+        updateCards(section, b);
+        updatePagination(section, b);
+      });
     }
     function paint() {
-      const view = ++render;
+      rendered = true;
       if (!batches.length) { host.innerHTML = '<section class="card qa-review"><h2>' + t('title') + '</h2><p>' + t('empty') + '</p></section>'; return; }
       const history = batches.filter(b => b !== active);
-      host.innerHTML = '<section class="card qa-review"><header class="card-h"><div><h2>' + t(active ? 'title' : 'nextTitle') + '</h2><p>' + t(active ? 'activeIntro' : 'historyIntro') + '</p></div></header><p class="note">' + t('pending') + '</p>' + (active ? '<section class="qa-active" data-qa-batch="' + esc(active.id) + '"><h3>' + esc(active.id) + '</h3>' + batchContent(active, true) + '</section>' : '<p>' + t('noNewReview') + '</p><section class="qa-progress">' + progress(batches[0]) + '</section><p>' + t('replyToAlert') + '</p>') + history.map(b => '<details class="qa-completed" data-qa-batch="' + esc(b.id) + '"><summary>' + t('archivedBatch') + ' · ' + esc(b.id) + ' (' + b.items.length + ')</summary>' + batchContent(b, false) + '</details>').join('') + '</section>';
-      host.querySelectorAll('form[data-qa-item]').forEach(form => {
+      host.innerHTML = '<section class="card qa-review"><header class="card-h"><div><h2>' + t(active ? 'title' : 'nextTitle') + '</h2><p>' + t(active ? 'activeIntro' : 'historyIntro') + '</p></div></header><p class="note">' + t('pending') + '</p>' + (active ? '<section class="qa-active" data-qa-batch="' + esc(active.id) + '"><h3>' + esc(active.id) + '</h3>' + batchContent(active) + '</section>' : '<p>' + t('noNewReview') + '</p><section class="qa-progress">' + progress(batches[0]) + '</section><p>' + t('replyToAlert') + '</p>') + history.map(b => '<details class="qa-completed" data-qa-batch="' + esc(b.id) + '"' + (expanded.has(b.id) ? ' open' : '') + '><summary></summary>' + batchContent(b) + '</details>').join('') + '</section>';
+      batchSections().forEach(section => {
+        const id = section.dataset.qaBatch;
+        section.querySelector('[data-qa-more]').onclick = () => loadMore(section, id);
+        if (id === active?.id) return;
+        section.ontoggle = () => {
+          if (!alive() || !section.isConnected) return;
+          if (section.open) {
+            expanded.add(id);
+            if (!pages.has(id)) loadMore(section, id);
+          } else expanded.delete(id);
+        };
+      });
+      update();
+    }
+    function bindCard(card, b, i) {
+      const form = card.querySelector('form');
+      if (form) {
         const batchId = form.dataset.qaBatch, id = form.dataset.qaItem, revision = form.dataset.qaRevision;
         const key = keyFor(batchId, id, revision), saved = drafts.get(key);
-        const current = () => alive() && render === view && form.isConnected;
+        const current = () => alive() && form.isConnected;
         const button = form.querySelector('button'), status = form.querySelector('[role="status"]');
         if (saved) { form.elements.body.value = saved.body; form.elements.decision.value = saved.decision; }
         if (pending.has(key)) {
@@ -120,15 +315,15 @@
           try {
             await send;
             if (!current()) return;
-            if (drafts.get(key) === d) drafts.delete(key);
-            const unchanged = !drafts.has(key);
-            status.textContent = unchanged ? t('saved') : '';
-            let loaded;
-            try { loaded = await load(); }
-            catch (err) { if (current()) status.textContent = t('loadFailed'); return; }
-            if (!loaded || !alive() || !unchanged || drafts.has(key)) return;
-            const next = Array.from(host.querySelectorAll('form[data-qa-item]')).find(f => keyFor(f.dataset.qaBatch, f.dataset.qaItem, f.dataset.qaRevision) === key);
-            if (next) next.querySelector('[role="status"]').textContent = t('saved');
+            if (drafts.get(key) === d) {
+              drafts.delete(key);
+              form.elements.body.value = '';
+              form.elements.decision.value = 'comment';
+              status.textContent = t('saved');
+            }
+            const ticket = generation + 1;
+            try { await load(); }
+            catch (err) { if (current() && ticket === generation) status.textContent = t('loadFailed'); }
           } catch (err) {
             if (current()) status.textContent = t(err.status === 409 ? 'stale' : 'failed');
           } finally {
@@ -136,49 +331,48 @@
             if (current()) button.disabled = pending.has(key);
           }
         };
-      });
-      host.querySelectorAll('[data-qa-play]').forEach(button => {
-        const b = batches.find(b => b.id === button.dataset.qaBatch);
-        const i = b.items.find(i => i.id === button.dataset.qaPlay && i.revision === button.dataset.qaRevision);
-        function showMedia() {
-          if (!alive() || render !== view || !button.isConnected || button.hidden) return;
-          const box = button.parentElement, image = document.createElement('img');
-          image.alt = i.id + ' · ' + i.title + ' · ' + t('before') + ' / ' + t('after'); image.loading = 'lazy';
-          const status = box.querySelector('[role="status"]');
-          status.textContent = t('loading');
-          image.onload = () => { if (alive() && render === view) status.textContent = ''; };
-          image.onerror = () => { if (alive() && render === view) { status.textContent = t('mediaFailed'); image.remove(); button.hidden = false; } };
-          image.src = API + '/media/' + encodeURIComponent(i.id) + '?batch=' + encodeURIComponent(b.id) + '&v=' + encodeURIComponent(i.sha256);
-          button.hidden = true; box.appendChild(image);
-        }
-        button.onclick = showMedia;
-        if (b !== active) return;
-        const disclosure = button.closest('.qa-media-disclosure');
-        const key = keyFor(b.id, i.id, i.revision);
-        let deferred = foldedMedia.has(key);
-        disclosure.ontoggle = () => {
-          if (!alive() || render !== view || !disclosure.isConnected) return;
-          if (!disclosure.open) {
-            foldedMedia.add(key);
-            return;
-          }
-          foldedMedia.delete(key);
-          if (deferred) {
-            deferred = false;
-            showMedia();
-          }
-        };
-        if (!deferred) showMedia();
-      });
-    }
-    const refresh = async () => {
-      const ticket = generation + 1;
-      try { await load(); }
-      catch (err) {
-        if (alive() && ticket === generation) host.innerHTML = '<section class="card qa-review"><h2>' + t('title') + '</h2><p role="alert">' + t('loadFailed') + '</p></section>';
       }
+      const button = card.querySelector('[data-qa-play]');
+      function showMedia() {
+        if (!alive() || !button.isConnected || button.hidden) return;
+        const box = button.parentElement, image = document.createElement('img');
+        image.alt = i.id + ' · ' + i.title + ' · ' + t('before') + ' / ' + t('after'); image.loading = 'lazy';
+        const status = box.querySelector('[role="status"]');
+        status.textContent = t('loading');
+        image.onload = () => { if (alive() && button.isConnected) status.textContent = ''; };
+        image.onerror = () => { if (alive() && button.isConnected) { status.textContent = t('mediaFailed'); image.remove(); button.hidden = false; } };
+        image.src = API + '/media/' + encodeURIComponent(i.id) + '?batch=' + encodeURIComponent(b.id) + '&v=' + encodeURIComponent(i.sha256);
+        button.hidden = true; box.appendChild(image);
+      }
+      button.onclick = showMedia;
+      if (b !== active) return;
+      const disclosure = button.closest('.qa-media-disclosure');
+      const key = keyFor(b.id, i.id, i.revision);
+      let deferred = foldedMedia.has(key);
+      disclosure.ontoggle = () => {
+        if (!alive() || !disclosure.isConnected) return;
+        if (!disclosure.open) {
+          foldedMedia.add(key);
+          return;
+        }
+        foldedMedia.delete(key);
+        if (deferred) {
+          deferred = false;
+          showMedia();
+        }
+      };
+      if (!deferred) showMedia();
+    }
+    owner.refresh = () => {
+      if (!refreshRun) {
+        const ticket = generation + 1;
+        refreshRun = load(true).catch(() => {
+          if (alive() && ticket === generation && !rendered) host.innerHTML = '<section class="card qa-review"><h2>' + t('title') + '</h2><p role="alert">' + t('loadFailed') + '</p></section>';
+        }).finally(() => { refreshRun = null; });
+      }
+      return refreshRun;
     };
-    refresh();
+    owner.refresh();
   }
-  window.HubQa = { mount };
+  window.HubQa = { mount, keepAnchor, refresh: host => mounts.get(host)?.refresh() };
 })();

@@ -3,6 +3,8 @@
   'use strict';
   const strings = {
   "zh-TW": {
+    "loadMore": "載入更多",
+    "pageFailed": "無法載入更多項目，請重試。",
     "activeIntro": "請逐項檢視目前批次的 GIF 並留下評論；核准僅適用該項修訂。",
     "historyIntro": "歷史批次已移出待審區，完整差異、GIF、評論及處理結果仍保留。",
     "archivedBatch": "歷史批次（唯讀）",
@@ -17,7 +19,6 @@
     "dimension": "項目",
     "coverage": "查看 C1–C7 雙平台覆蓋率",
     "updated": "資料更新",
-    "hourly": "每小時追蹤新評論並繼續 E2E",
     "required": "請填寫評論。",
     "sending": "正在儲存…",
     "saved": "評論已儲存，排程會追蹤。",
@@ -40,9 +41,11 @@
     "completedIntro": "第1批01–10已處理完成並移出待審區，原紀錄保留。",
     "noNewReview": "目前沒有新的一批GIF待審，繼續完整E2E。",
     "completedBatch": "已完成的第1批",
-    "replyToAlert": "請直接回覆對應警示；每小時都會檢查確認狀態與對策文字。"
+    "replyToAlert": "請直接回覆對應警示。"
   },
   "en": {
+    "loadMore": "Load more",
+    "pageFailed": "Could not load more items. Please retry.",
     "activeIntro": "Review each GIF in the active batch and leave feedback. Approval applies only to that item revision.",
     "historyIntro": "Historical batches are outside pending review. Full changes, GIFs, feedback and results are retained.",
     "archivedBatch": "Batch history (read only)",
@@ -57,7 +60,6 @@
     "dimension": "Area",
     "coverage": "C1–C7 coverage by platform",
     "updated": "Updated",
-    "hourly": "New feedback checked hourly; E2E continues",
     "required": "Please enter feedback.",
     "sending": "Saving…",
     "saved": "Feedback saved for follow-up.",
@@ -80,9 +82,11 @@
     "completedIntro": "Batch 01–10 is complete and removed from pending review. Its records are retained.",
     "noNewReview": "No new GIF batch awaits review. Full E2E continues.",
     "completedBatch": "Completed batch 1",
-    "replyToAlert": "Reply directly to the relevant alert. We track confirmations and response text hourly."
+    "replyToAlert": "Reply directly to the relevant alert."
   },
   "zh-CN": {
+    "loadMore": "加载更多",
+    "pageFailed": "无法加载更多项目，请重试。",
     "activeIntro": "请逐项查看当前批次的 GIF 并留下评论；批准仅适用该项修订。",
     "historyIntro": "历史批次已移出待审区，完整差异、GIF、评论及处理结果仍保留。",
     "archivedBatch": "历史批次（只读）",
@@ -97,7 +101,6 @@
     "dimension": "项目",
     "coverage": "查看 C1–C7 双平台覆盖率",
     "updated": "数据更新",
-    "hourly": "每小时跟踪新评论并继续 E2E",
     "required": "请填写评论。",
     "sending": "正在保存…",
     "saved": "评论已保存，排程会跟踪。",
@@ -120,9 +123,11 @@
     "completedIntro": "第1批01–10已处理完成并移出待审区，原记录保留。",
     "noNewReview": "目前没有新的一批GIF待审，继续完整E2E。",
     "completedBatch": "已完成的第1批",
-    "replyToAlert": "请直接回复对应警示；每小时都会检查确认状态与对策文字。"
+    "replyToAlert": "请直接回复对应警示。"
   },
   "ja": {
+    "loadMore": "さらに読み込む",
+    "pageFailed": "項目を読み込めませんでした。もう一度お試しください。",
     "activeIntro": "現在のバッチの各 GIF を確認し、コメントしてください。承認はその項目のリビジョンのみに適用されます。",
     "historyIntro": "過去のバッチは確認待ちから除外されています。変更内容、GIF、コメント、処理結果はすべて保持されます。",
     "archivedBatch": "バッチ履歴（読み取り専用）",
@@ -137,7 +142,6 @@
     "dimension": "項目",
     "coverage": "C1–C7 のプラットフォーム別網羅率",
     "updated": "更新",
-    "hourly": "毎時コメントを確認し E2E を続行",
     "required": "コメントを入力してください。",
     "sending": "保存中…",
     "saved": "コメントを保存しました。後続処理で確認します。",
@@ -160,9 +164,11 @@
     "completedIntro": "第1組01–10は対応済みで、審査待ちから外しました。記録は保持しています。",
     "noNewReview": "新しい GIF の審査待ちはありません。全体の E2E を続行します。",
     "completedBatch": "完了した第1組",
-    "replyToAlert": "該当する通知に直接返信してください。毎時、確認状態と対策文を確認します。"
+    "replyToAlert": "該当する通知に直接返信してください。"
   },
   "ko": {
+    "loadMore": "더 불러오기",
+    "pageFailed": "항목을 더 불러올 수 없습니다. 다시 시도해 주세요.",
     "activeIntro": "현재 묶음의 각 GIF를 검토하고 의견을 남겨 주세요. 승인은 해당 항목의 버전에만 적용됩니다.",
     "historyIntro": "이전 묶음은 검토 대기에서 제외되었습니다. 전체 변경 사항, GIF, 의견 및 처리 결과는 유지됩니다.",
     "archivedBatch": "묶음 기록 (읽기 전용)",
@@ -177,7 +183,6 @@
     "dimension": "항목",
     "coverage": "C1–C7 플랫폼별 커버리지",
     "updated": "업데이트",
-    "hourly": "매시간 새 의견을 확인하고 E2E 계속",
     "required": "의견을 입력하세요.",
     "sending": "저장 중…",
     "saved": "의견이 저장되어 후속 처리됩니다.",
@@ -200,7 +205,7 @@
     "completedIntro": "첫 번째 01–10 항목은 처리되어 검토 대기에서 제외되었습니다. 기록은 유지됩니다.",
     "noNewReview": "새 GIF 검토 대기는 없습니다. 전체 E2E를 계속합니다.",
     "completedBatch": "완료한 첫 번째 묶음",
-    "replyToAlert": "해당 알림에 직접 답변하세요. 매시간 확인 상태와 답변 내용을 확인합니다."
+    "replyToAlert": "해당 알림에 직접 답변하세요."
   }
 };
   window.HubQaText = { t: key => { const raw = document.documentElement.lang || 'zh-TW'; const lang = raw === 'zh-Hant' ? 'zh-TW' : raw === 'zh-Hans' ? 'zh-CN' : raw; return (strings[lang] || strings.en)[key] || strings.en[key] || key; } };

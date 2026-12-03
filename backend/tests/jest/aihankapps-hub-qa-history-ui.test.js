@@ -33,6 +33,8 @@ function fakeDom() {
             this.disabled = Object.hasOwn(this.attrs, 'disabled');
             this.scrollIntoView = jest.fn();
         }
+        get hidden() { return this.hiddenValue ?? Object.hasOwn(this.attrs, 'hidden'); }
+        set hidden(value) { this.hiddenValue = value; }
         get isConnected() { return this.parentElement ? this.parentElement.isConnected : this.connected === true; }
         get elements() { return Object.fromEntries(this.querySelectorAll('[name]').map(e => [e.attrs.name, e])); }
         get value() { return this.inputValue ?? (this.tagName === 'select' ? this.querySelector('option')?.attrs.value || '' : this.attrs.value || ''); }
@@ -43,6 +45,12 @@ function fakeDom() {
         get textContent() { return this.parts.map(p => typeof p === 'string' ? decode(p) : p.textContent).join(''); }
         set textContent(text) { this.innerHTML = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
         appendChild(child) { child.parentElement = this; this.parts.push(child); }
+        insertBefore(child, before) {
+            child.remove();
+            child.parentElement = this;
+            if (before) this.parts.splice(this.parts.indexOf(before), 0, child);
+            else this.parts.push(child);
+        }
         remove() { if (this.parentElement) this.parentElement.parts = this.parentElement.parts.filter(p => p !== this); this.parentElement = null; }
         set innerHTML(html) {
             this.replaceChildren();
@@ -196,15 +204,15 @@ test('missing current revision feedback stays distinct from original approved st
     expect(first.textContent).toContain('Original approved status'); expect(first.textContent).toContain('missing feedback is not approval');
     expect(first.querySelector('.qa-history').textContent).toContain('previous-revision');
     r.data.comments.push(comment('Plain comment')); r.mount(); await settle(); first = r.root.querySelector('.qa-item');
-    expect(first.querySelector('.qa-feedback-note')).toBeNull();
+    expect(first.querySelector('.qa-feedback-note').hidden).toBe(true);
     expect(first.querySelector('.qa-history').textContent).toContain('Comment');
 });
 
 test('global pagination retains every batch comment without a batch filter and preserves request privacy options', async () => {
     const batches = [batch(), batch('timehut-batch01', 'archived')];
-    const r = boot(null, url => reply(url.endsWith('after=0') ? { ...page(batches, [comment('Page one', { batch: 'timehut-batch01' })]), nextCursor: '9007199254740993', hasMore: true } : { ...page(batches, [comment('Page two')]), nextCursor: '9007199254740994' }));
+    const r = boot(null, url => reply(url.includes('?after=0&') ? { ...page(batches, [comment('Page one', { batch: 'timehut-batch01' })]), nextCursor: '9007199254740993', hasMore: true } : { ...page(batches, [comment('Page two')]), nextCursor: '9007199254740994' }));
     await settle();
-    expect(r.fetch.mock.calls.map(([url]) => url)).toEqual([API + '?after=0', API + '?after=9007199254740993']);
+    expect(r.fetch.mock.calls.map(([url]) => url)).toEqual([API + '?after=0&summary=1', API + '?after=9007199254740993&summary=1']);
     expect(r.root.querySelector('.qa-completed').textContent).toContain('Page one'); expect(r.root.querySelector('.qa-active').textContent).toContain('Page two');
     for (const [, opts] of r.fetch.mock.calls) expect(opts).toMatchObject({ credentials: 'same-origin', cache: 'no-store' });
     expect(r.storage.getItem).not.toHaveBeenCalled(); expect(r.storage.setItem).not.toHaveBeenCalled();
@@ -214,7 +222,7 @@ test('publication during pagination restarts from zero instead of mixing snapsho
     const a = page([batch()]), b = page([batch('timehut-batch03')], [comment('New history', { batch: 'timehut-batch03' })]);
     let call = 0;
     const r = boot(null, () => reply(++call === 1 ? { ...a, comments: [comment('Discard me')], hasMore: true, nextCursor: '1' } : b)); await settle();
-    expect(r.fetch.mock.calls.map(([url]) => url)).toEqual([API + '?after=0', API + '?after=1', API + '?after=0']);
+    expect(r.fetch.mock.calls.map(([url]) => url)).toEqual([API + '?after=0&summary=1', API + '?after=1&summary=1', API + '?after=0&summary=1']);
     expect(form(r).dataset.qaBatch).toBe('timehut-batch03'); expect(r.root.textContent).not.toContain('Discard me'); expect(r.root.textContent).toContain('New history');
 });
 
@@ -359,8 +367,12 @@ test('late submission success after batch switch never clears another batch draf
 
 test('new UI strings resolve explicitly in every current locale, including locale aliases', () => {
     const strings = JSON.parse(/const strings = (\{[\s\S]*?\});/.exec(i18nSource)[1]);
+    const replyToAlert = ['請直接回覆對應警示。', 'Reply directly to the relevant alert.', '请直接回复对应警示。', '該当する通知に直接返信してください。', '해당 알림에 직접 답변하세요.'];
+    expect(Object.values(strings).map(values => values.replyToAlert)).toEqual(replyToAlert);
+    expect(source).not.toContain("t('hourly')");
     const keys = [...source.matchAll(/\bt\('([^']+)'\)/g)].map(m => m[1]).concat(['activeIntro', 'historyIntro', 'archivedBatch', 'noFeedback', 'before', 'after']);
     for (const [lang, values] of Object.entries(strings)) {
+        expect(values).not.toHaveProperty('hourly');
         const context = { window: {}, document: { documentElement: { lang } } }; vm.runInNewContext(i18nSource, context);
         for (const key of keys) { expect(values[key]).toEqual(expect.any(String)); expect(values[key].length).toBeGreaterThan(0); expect(context.window.HubQaText.t(key)).toBe(values[key]); }
     }
@@ -432,4 +444,139 @@ test('comments and results cannot inject markup through the shared card timeline
     await settle(); expect(r.root.querySelectorAll('script')).toHaveLength(0);
     expect(r.root.querySelector('.qa-history').querySelectorAll('img')).toHaveLength(0);
     expect(r.root.querySelector('.qa-history').textContent).toContain(attack); expect(r.root.innerHTML).toContain('&lt;script&gt;');
+});
+
+function largeBatch(id, count, reviewState = 'active') {
+    const template = batch(id, reviewState);
+    return { ...template, phaseSummary: 'Items ' + count, items: Array.from({ length: count }, (_, n) => ({
+        ...template.items[0], id: String(n + 1).padStart(2, '0'), title: 'Item ' + (n + 1)
+    })) };
+}
+
+function pagedFixture(activeId, initialCount) {
+    const archived = largeBatch('timehut-batch71', 110, 'archived');
+    let active = largeBatch(activeId, initialCount);
+    const calls = [], feedback = [];
+    let failNext = false, nextVersion, version = 'version-' + initialCount;
+    const r = boot(null, (url, opts) => {
+        if (opts.method === 'POST') {
+            const { item, batch: batchId, revision, body } = JSON.parse(opts.body);
+            feedback.push(comment(body, { item, batch: batchId, revision }));
+            return reply({ success: true });
+        }
+        const parsed = new URL(url, 'http://localhost');
+        if (url.startsWith(API + '/items?')) {
+            const id = parsed.searchParams.get('batch'), offset = Number(parsed.searchParams.get('offset'));
+            expect(opts.credentials).toBe('same-origin');
+            calls.push([id, offset]);
+            if (failNext) { failNext = false; return reply({ success: false }, 503); }
+            const source = id === active.id ? active : archived;
+            const items = source.items.slice(offset, offset + 50), nextOffset = offset + items.length;
+            const batchVersion = nextVersion || (id === active.id ? version : 'archive-version');
+            nextVersion = undefined;
+            return reply({ success: true, batch: id, items, nextOffset, hasMore: nextOffset < source.items.length, total: source.items.length, batchVersion });
+        }
+        expect(parsed.searchParams.get('summary')).toBe('1');
+        return reply(page([active, archived].map(b => ({ ...b, itemCount: b.items.length, items: [], batchVersion: b === active ? version : 'archive-version' })), feedback));
+    });
+    return Object.assign(r, {
+        calls, failNext: () => { failNext = true; },
+        grow: count => { active = largeBatch(activeId, count); version = 'version-' + count; },
+        revise: () => {
+            version += '-revised';
+            active.items[50].revision = 'revised';
+        },
+        nextVersion: value => { nextVersion = value; },
+        refresh: () => r.window.HubQa.refresh(r.root),
+        more: section => r.root.querySelector(section + ' [data-qa-more]').onclick()
+    });
+}
+
+test.each(['timehut-batch32', 'timehut-batch81'])('pages over 100 items and repeatedly live-appends to %s in place', async id => {
+    const r = pagedFixture(id, 108);
+    await settle();
+    expect(forms(r)).toHaveLength(50);
+    expect(r.calls).toEqual([[id, 0]]);
+    const original = form(r, '15');
+    draft(original, 'Live draft');
+    const disclosure = original.closest('.qa-item').querySelector('.qa-media-disclosure');
+    disclosure.ontoggle();
+    r.grow(112);
+    await r.refresh();
+    expect(forms(r)).toHaveLength(50);
+    expect(r.calls).toEqual([[id, 0], [id, 0]]);
+    await r.more('.qa-active');
+    await r.more('.qa-active');
+    expect(forms(r)).toHaveLength(112);
+    const beforePoll = r.calls.length;
+    await r.refresh();
+    expect(r.calls).toHaveLength(beforePoll);
+    const later = form(r, '101'), send = form(r, '106');
+    draft(later, 'Draft on page three');
+    draft(send, 'Submit on page three', 'approve');
+    const reads = r.calls.length;
+    await submit(send);
+    expect(r.calls).toHaveLength(reads);
+    expect(forms(r)).toHaveLength(112);
+    expect(form(r, '106')).toBe(send);
+    expect(send.closest('.qa-item').querySelector('.qa-history').textContent).toContain('Submit on page three');
+    expect(send.elements.body.value).toBe('');
+    for (const count of [119, 126]) {
+        r.grow(count);
+        await r.refresh();
+        expect(forms(r)).toHaveLength(count);
+        expect(r.root.querySelector('.qa-active .qa-phase').textContent).toBe('Items ' + count);
+        expect(form(r, '15')).toBe(original);
+        expect(original.elements.body.value).toBe('Live draft');
+        expect(disclosure.open).toBeFalsy();
+        expect(form(r, '101')).toBe(later);
+        expect(later.elements.body.value).toBe('Draft on page three');
+    }
+});
+
+test('large archives fetch only after expansion and a failed page can be retried without losing records', async () => {
+    const r = pagedFixture('timehut-batch42', 105);
+    await settle();
+    const archive = r.root.querySelector('.qa-completed');
+    expect(archive.textContent).toContain('(110)');
+    expect(archive.querySelectorAll('.qa-item')).toHaveLength(0);
+    archive.open = true;
+    archive.ontoggle();
+    await settle();
+    expect(r.calls).toEqual([['timehut-batch42', 0], ['timehut-batch71', 0]]);
+    expect(archive.querySelectorAll('.qa-item')).toHaveLength(50);
+    const first = archive.querySelector('.qa-item');
+    r.failNext();
+    await r.more('.qa-completed');
+    expect(archive.textContent).toContain('Could not load more items');
+    expect(archive.querySelectorAll('.qa-item')).toHaveLength(50);
+    await r.more('.qa-completed');
+    await r.more('.qa-completed');
+    expect(archive.querySelectorAll('.qa-item')).toHaveLength(110);
+    expect(archive.querySelector('.qa-item')).toBe(first);
+    expect(archive.querySelectorAll('form, img')).toHaveLength(0);
+    archive.open = false;
+    archive.ontoggle();
+    archive.open = true;
+    archive.ontoggle();
+    expect(r.calls.map(([, offset]) => offset)).toEqual([0, 0, 50, 50, 100]);
+});
+
+test('same-count publication does not mix item pages across batch versions', async () => {
+    const r = pagedFixture('timehut-batch91', 108);
+    await settle();
+    const original = form(r, '01');
+    r.revise();
+    await r.more('.qa-active');
+    expect(forms(r)).toHaveLength(50);
+    expect(r.root.textContent).toContain('Could not load more items');
+    expect(r.calls.map(([, offset]) => offset)).toEqual([0, 50]);
+    r.nextVersion('racing-publication');
+    await r.refresh();
+    expect(forms(r)).toHaveLength(50);
+    expect(r.calls.map(([, offset]) => offset)).toEqual([0, 50, 0, 0]);
+    expect(form(r, '01')).toBe(original);
+    await r.more('.qa-active');
+    expect(forms(r)).toHaveLength(100);
+    expect(form(r, '51').dataset.qaRevision).toBe('revised');
 });

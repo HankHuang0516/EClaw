@@ -883,6 +883,8 @@
     const a = D.APP[S.app], list = [a], idx = D.APPS.indexOf(a), n = D.APPS.length, keys = D.metricsFor(a);
     const prev = D.APPS[(idx + n - 1) % n], next = D.APPS[(idx + 1) % n], L = a.links;
     if (keys.indexOf(S.metric) < 0) S.metric = keys[0] || 'installs';
+    const alerts = D.byUrgency(D.alertsFor(a));
+    const alertsHtml = appAlertsHtml(alerts);
     const links = [['guide', '介紹頁'], ['official', '官方網站'], ['itch', 'itch.io'], ['release', '下載頁'], ['project', '專案頁']].filter(x => L[x[0]]).map(x => '<a class="pl" href="' + esc(L[x[0]]) + '" target="_blank" rel="noopener">' + x[1] + ico('ext') + '</a>').join('');
     el.innerHTML = '<nav class="crumb" aria-label="目前位置"><a href="#apps">' + ico('back') + 'APP</a><span>／</span><b>' + esc(a.name) + '</b><span class="crumb-n"><a href="#app-' + prev.id + '" title="上一款（快速鍵 [）">' + ico('back') + esc(prev.short) + '</a><a href="#app-' + next.id + '" title="下一款（快速鍵 ]）">' + esc(next.short) + ico('next') + '</a></span></nav>' +
       '<header class="ah">' + appIco(a, 'lg') + '<div class="ah-t"><h1>' + esc(a.name) + '</h1><p>' + esc(a.cat) + (a.desc ? '・' + esc(a.desc) : '') + '</p><div class="pls">' + a.platforms.map(p => {
@@ -890,7 +892,7 @@
         return p.url && p.public ? '<a class="pl" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + label + ico('ext') + '</a>' : '<span class="pl' + (p.public ? '' : ' is-off') + '">' + label + '</span>';
       }).join('') + links + '</div></div>' + pill(D.appState(a)) + '</header>' +
       (a.stage === 'dev' ? '<p class="note">' + ico('info') + '這款還沒有公開上架，商店相關的指標會是空的。</p>' : '') +
-      appAlertsHtml(a) + (a.key === 'timehut' ? '<div id="th-qa"></div>' : '') +
+      (a.key === 'timehut' ? '<div id="th-app-alerts"' + (alerts.length ? '' : ' hidden') + '>' + alertsHtml + '</div><div id="th-qa"></div>' : alertsHtml) +
       (a.key === D.WISHLIST ? wishlistAppBody(a, keys, list) :
         (keys.length ? tilesHtml(APP_TILE_ORDER.filter(k => keys.indexOf(k) >= 0).slice(0, 6), list) + '<div class="grid">' + explorerHtml('c-8', keys, true) + platCardHtml(a) + '</div>' : a.key === 'stray-map' && window.HubStrayMap ? '' : '<p class="note">' + ico('info') + '這款 APP 目前沒有任何數據來源。</p>') +
         backendHtml(a) + retentionHtml(a, '') + '<div class="grid">' + feedbackCardHtml(list, 'c-7') + appFreshHtml(a, keys) + '</div>');
@@ -902,7 +904,10 @@
       liveHooks.push(() => operations.refresh());
     }
     const qa = $('#th-qa', el);
-    if (qa && window.HubQa) window.HubQa.mount(qa);
+    if (qa && window.HubQa) {
+      window.HubQa.mount(qa);
+      liveHooks.push(watchAppAlerts($('#th-app-alerts', el), qa, a, alerts));
+    }
     const th = $('#th-users', el);
     if (th) window.HubTimehut.mount(th, window.HubTimehut.fromFacts((D.latest.facts || {})[a.key]));
     const sm = $('#sm-insights', el);
@@ -918,8 +923,28 @@
 
   // ---- 警示 ----------------------------------------------------------------------
   // Hank 2026-11-13「管理中樞側邊欄位有異常icon 但我點入之後 該APP頁面沒有出現任何異常的數據」：APP 頁最上面列出這款 APP 的警示
-  function appAlertsHtml(a) {
-    const list = D.byUrgency(D.alertsFor(a));
+  function watchAppAlerts(host, qa, app, initial) {
+    let signature = JSON.stringify(initial);
+    return () => {
+      const list = D.byUrgency(D.alertsFor(app)), next = JSON.stringify(list);
+      if (signature === next) return;
+      signature = next;
+      const active = document.activeElement;
+      const plan = host.contains(active) && active.dataset.bind === 'al-plan' ? active : null;
+      window.HubQa.keepAnchor(qa, () => {
+        host.innerHTML = appAlertsHtml(list);
+        host.hidden = !list.length;
+        if (plan) {
+          const input = document.getElementById(plan.id);
+          if (input?.dataset.v === plan.dataset.v) {
+            input.focus({ preventScroll: true });
+            input.setSelectionRange(plan.selectionStart, plan.selectionEnd, plan.selectionDirection);
+          }
+        }
+      });
+    };
+  }
+  function appAlertsHtml(list) {
     if (!list.length) return '';
     // 邊框顏色跟側邊欄的點一致：只看還沒確認的
     const open = list.filter(x => !isAcked(x)), acked = list.length - open.length;
@@ -978,9 +1003,16 @@
     if (a.dataset && a.dataset.act) return '[data-act="' + a.dataset.act + '"]' + (a.dataset.v != null ? '[data-v="' + a.dataset.v + '"]' : '');
     return null;
   }
-  function render(soft) {
+  function render(soft, background) {
     const el = $('#view'), fk = focusKey();
     const go = () => {
+      // A review can open during the delayed redraw.
+      if (background && isReviewingQa()) {
+        el.classList.remove('is-stale');
+        redrawOwed = true;
+        liveTick();
+        return;
+      }
       disposeEclaw();
       disposeEclaw = () => {};
       disposeOperations();
@@ -1277,14 +1309,14 @@
       : st === 403 ? '<h1>這個帳號沒有管理者權限</h1><p>管理中樞只開放給 EClaw 管理者。</p><p><a class="btn" href="/AiHankApps/">回到 APP 作品集</a></p>'
         : '<h1>資料暫時讀不到</h1><p>後台沒有回應，可能正在重新啟動。稍等一下再試。</p><p><button type="button" class="btn is-primary" data-act="retry">再試一次</button></p>') + '</section>';
   }
-  // 警示清單畫在各頁的內容裡，liveTick 只更新數字。警示有增減時要整頁重畫，不然已經解除的警示會留在畫面上等人去確認。
-  // 審查 GIF 時可能長時間只看畫面，不能用輸入閒置時間判斷是否可以重畫。
-  const canRedrawInBackground = now => !$('#th-qa .qa-active') && (now || idle());
+  // 保留正在審查的 GIF 和已展開的歷史批次。審查期間，Timehut 警示與即時數字仍原地更新。
+  const isReviewingQa = () => !!$('#th-qa .qa-active, #th-qa .qa-completed[open]');
+  const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
   function settle(now) {
     syncLiveUi();
-    if (redrawOwed && canRedrawInBackground(now)) { redrawOwed = false; render(true); } else liveTick();
+    if (redrawOwed && canRedrawInBackground(now)) { redrawOwed = false; render(true, true); } else liveTick();
   }
   function refreshLive(now) {
     if (!started) return Promise.resolve();
@@ -1301,7 +1333,15 @@
     try {
       await D.refreshData(!!force);
       syncLiveUi();
-      if (force || canRedrawInBackground(now)) { redrawOwed = false; render(true); } else { redrawOwed = true; liveTick(); }
+      const qa = $('#th-qa');
+      if (canRedrawInBackground(force || now)) {
+        redrawOwed = false;
+        render(true, true);
+      } else {
+        redrawOwed = true;
+        liveTick();
+        if (qa && window.HubQa) await window.HubQa.refresh(qa);
+      }
     } catch (error) {
       if (error.status === 401 || error.status === 403) stop(error); else if (force) toast('重新讀取失敗，畫面上是上一次的數字');
     } finally { refreshing = false; }
@@ -1318,7 +1358,7 @@
   }
   setInterval(() => { if (S.live && !document.hidden) refreshLive().catch(() => {}); }, 60000);
   setInterval(() => { if (S.live && !document.hidden) refreshData(false); }, 5 * 60000);
-  setInterval(() => { tickAgo(); catchUp(); if (redrawOwed && started && canRedrawInBackground()) { redrawOwed = false; render(true); } }, 30000);
+  setInterval(() => { tickAgo(); catchUp(); if (redrawOwed && started && canRedrawInBackground()) { redrawOwed = false; render(true, true); } }, 30000);
   document.addEventListener('visibilitychange', catchUp);
   window.addEventListener('pageshow', catchUp);
   window.addEventListener('online', catchUp);

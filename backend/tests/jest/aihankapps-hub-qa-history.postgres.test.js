@@ -7,6 +7,7 @@ const net = require('net');
 const { execFileSync } = require('child_process');
 const { Pool } = require('pg');
 const qa = require('../../aihankapps-hub-qa');
+const { cardFingerprint } = require('../../aihankapps-hub-qa-scope');
 const bin = process.env.HUB_QA_TEST_POSTGRES_BIN;
 const suite = bin ? describe : describe.skip;
 const legacy = 'timehut-batch01', current = 'timehut-batch02';
@@ -56,6 +57,74 @@ suite('isolated PostgreSQL batch history migration and concurrency', () => {
             try { if (running) pg('pg_ctl', ['-D', path.join(directory, 'data'), '-m', 'immediate', '-w', 'stop']); }
             finally { if (directory) fs.rmSync(directory, { recursive: true, force: true }); }
         }
+    });
+    test('appends beyond three read pages while retaining original reviews and accepting high item numbers', async () => {
+        const original = batch(current, 'active');
+        await qa.publish(pool, original, verified);
+        await qa.comment(pool, { ...comment(current), requestId: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee' });
+        const chunks = Array.from({ length: 3 }, (_, index) => ({
+            batch: current, offset: 10 + index * 50,
+            items: Array.from({ length: 50 }, (_, slot) => {
+                const id = String(11 + index * 50 + slot);
+                const sha256 = 'b'.repeat(64);
+                return { ...original.items[0], id, sha256, mediaKey: qa.mediaKey(id, sha256, current) };
+            }),
+        }));
+        for (const chunk of chunks) await qa.append(pool, chunk, verified);
+        expect(await qa.append(pool, chunks[0], verified)).toMatchObject({ items: 160, duplicate: true });
+        await expect(qa.append(pool, { ...chunks[0], items: [{ ...chunks[0].items[0], title: 'different' }] }, verified))
+            .rejects.toHaveProperty('code', 'QA_EXTENSION_CONFLICT');
+        await expect(qa.publish(pool, original, verified)).rejects.toHaveProperty('code', 'QA_EXTENSION_CONFLICT');
+        const summary = await qa.read(pool, { summary: true, batch: current });
+        expect(summary.batch).toMatchObject({ itemCount: 160, items: [] });
+        expect(summary.batches.find(b => b.id === legacy)).toMatchObject({ itemCount: 10, items: [] });
+        expect(summary.comments).toHaveLength(1);
+        expect(summary.comments[0].item).toBe('01');
+        const all = [];
+        let offset = 0;
+        for (let page = 0; page < 4; page++) {
+            const result = await qa.readItems(pool, { batch: current, offset });
+            expect(result.total).toBe(160);
+            expect(result.batchVersion).toBe(summary.batch.batchVersion);
+            expect(result.hasMore).toBe(page < 3);
+            expect(result.items.every(i => !Object.hasOwn(i, 'mediaKey'))).toBe(true);
+            all.push(...result.items);
+            offset = result.nextOffset;
+        }
+        expect(all.map(i => i.id)).toEqual(Array.from({ length: 160 }, (_, i) => String(i + 1).padStart(2, '0')));
+        const high = await qa.comment(pool, { ...comment(current), item: '160', requestId: 'bbbbbbbb-cccc-4ddd-8eee-aaaaaaaaaaaa' });
+        expect(high.comment.item).toBe('160');
+        await expect(qa.result(pool, { batch: current, item: '160', key: 'review-160', body: 'Result', commentId: high.comment.id }))
+            .resolves.toMatchObject({ success: true });
+        const last = all[159];
+        const item = { ...last, revision: 'new-review', title: 'Revised item', mediaKey: qa.mediaKey(last.id, last.sha256, current) };
+        const revision = { batch: current, previousRevision: last.revision, item };
+        await expect(qa.revise(pool, revision, verified)).resolves.toMatchObject({ item: '160', duplicate: false });
+        await expect(qa.revise(pool, revision, verified)).resolves.toMatchObject({ item: '160', duplicate: true });
+        await expect(qa.revise(pool, { ...revision, item: { ...item, revision: 'stale-rewrite' } }, verified))
+            .rejects.toHaveProperty('code', 'QA_REVISION_CONFLICT');
+        const lastPage = await qa.readItems(pool, { batch: current, offset: 150 });
+        expect(lastPage.batchVersion).not.toBe(summary.batch.batchVersion);
+        expect(lastPage.items.slice(0, -1)).toEqual(all.slice(150, 159));
+        expect(lastPage.items[9]).toMatchObject({ id: '160', revision: 'new-review', title: 'Revised item' });
+        expect((await qa.read(pool, { batch: current, summary: true })).comments[1]).toMatchObject({ revision: last.revision, item: '160' });
+        await qa.append(pool, { batch: current, offset: 160, items: [], progress: { phaseSummary: 'Still reviewing' } });
+        expect((await qa.read(pool, { batch: current, summary: true })).batch.phaseSummary).toBe('Still reviewing');
+        await expect(qa.append(pool, { batch: legacy, offset: 10, items: [{ ...chunks[0].items[0], mediaKey: qa.mediaKey('11', 'b'.repeat(64), legacy) }] }, verified))
+            .rejects.toHaveProperty('code', 'QA_BATCH_ARCHIVED');
+        const archive = { batch: current, offset: 160, items: [], archive: cardFingerprint([...all.slice(0, -1), item]) };
+        await expect(qa.append(pool, { ...archive, archive: cardFingerprint(all) }, verified))
+            .rejects.toHaveProperty('code', 'QA_ARCHIVE_CONFLICT');
+        await expect(qa.append(pool, archive, verified)).resolves.toMatchObject({ items: 160, duplicate: false });
+        await expect(qa.append(pool, archive, verified)).resolves.toMatchObject({ items: 160, duplicate: true });
+        await expect(qa.revise(pool, { ...revision, previousRevision: item.revision, item: { ...item, revision: 'archived-rewrite' } }, verified))
+            .rejects.toHaveProperty('code', 'QA_BATCH_ARCHIVED');
+        const archived = await qa.read(pool, { summary: true, batch: current });
+        expect(archived.activeBatchId).toBeNull();
+        expect(archived.batch).toMatchObject({ reviewState: 'archived', itemCount: 160 });
+        expect(archived.batch.batchVersion).not.toBe(summary.batch.batchVersion);
+        expect(archived.comments).toHaveLength(2);
+        expect(archived.results).toHaveLength(1);
     });
     test('migrates old rows without changing original payload/IDs/metadata and supports old writer defaults after restart', async () => {
         const beforeBatch = (await pool.query('SELECT * FROM aihankapps_hub_qa_batches')).rows;
