@@ -492,8 +492,10 @@
         esc(V.fDateDow(D.dayT(first + i)) + '\n' + (v == null ? '那天沒有檢查紀錄' : '可用率 ' + pct(v) + (x.daily.ms[off + i] != null ? '\n平均回應 ' + x.daily.ms[off + i] + ' ms' : ''))) + '"></i>').join('');
       // 版本放在服務名稱下面那一行，表格才放得進 1024 寬的畫面
       const version = x.now && x.now.info ? '<span class="muted"> · ' + esc(x.now.info) + '</span>' : '';
+      // 會睡眠的後台（2026-12-04）：每幾小時才問一次，近 24 小時那條大多是空的，是睡眠中，不是壞掉
+      const sleeps = x.now && x.now.everyMinutes > 1 ? '<span class="muted"> · 沒人用時會睡眠，每 ' + (x.now.everyMinutes % 60 ? x.now.everyMinutes + ' 分鐘' : x.now.everyMinutes / 60 + ' 小時') + '檢查一次</span>' : '';
       return '<tr><td>' + pill(st[0] === 'live' ? 'info' : st[0], st[0] === 'ok' ? '正常' : st[0] === 'crit' ? '沒有回應' : '還沒檢查') + '</td><td><b>' + esc(x.name) + '</b><span class="sub-link">' +
-        (apps.length ? apps.map(a => '<a href="#app-' + a.id + '">' + esc(a.short) + '</a>').join('、') : '共用') + version + '</span></td><td class="num">' + (x.now && x.now.ok ? V.fmtInt(x.now.ms) + ' ms' : '—') + '</td><td>' + V.spark(x.recent.ms, { w: 96, h: 24 }) + '</td>' +
+        (apps.length ? apps.map(a => '<a href="#app-' + a.id + '">' + esc(a.short) + '</a>').join('、') : '共用') + version + sleeps + '</span></td><td class="num">' + (x.now && x.now.ok ? V.fmtInt(x.now.ms) + ' ms' : '—') + '</td><td>' + V.spark(x.recent.ms, { w: 96, h: 24 }) + '</td>' +
         '<td class="num">' + pct(x.uptime24h) + '</td><td><span class="up">' + strip + '</span><span class="up-n">' + pct(x.uptime30d) + '</span></td></tr>';
     }).join('');
   }
@@ -648,7 +650,7 @@
     const o = D.ops, w = LIVE_WIN[S.win];
     el.innerHTML = head('即時監控', '後台服務每分鐘檢查一次；AI worker 與 Wishlist 的讀數每 5 分鐘送來一批。這一頁每分鐘更新。', seg('win', S.win, Object.keys(LIVE_WIN).map(k => [k, LIVE_WIN[k].name])) + '<button type="button" class="btn" data-act="live-toggle" id="live-btn"></button>') +
       (o.ok ? '' : '<p class="note">' + ico('warn') + '營運數據目前讀不到，下面的圖表與表格會是空的。其他頁面不受影響。</p>') +
-      serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久') +
+      serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久；沒人用時會睡眠的遊戲後台每 3 小時才問一次，免得把它叫醒') +
       '<div class="grid">' + liveCard('resp', '後台回應時間', (S.win === '24h' ? '每 5 分鐘' : '每天') + '的平均回應時間，一個服務一條線') + liveCard('cpu', 'AI worker CPU', '每個 worker 用了幾顆核心・' + (w.cpuBucket >= DAY ? '每日平均' : w.cpuBucket >= HOUR ? '每小時平均' : '每 10 分鐘平均')) + liveCard('work', 'AI 完成工作', (w.cntBucket >= DAY ? '每天' : '每小時') + '完成的件數，依 worker 疊在一起') +
       liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
       workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +

@@ -116,6 +116,25 @@ describe('admin hub store: service probes', () => {
         expect(pool.statements.filter(s => s.sql.startsWith('INSERT INTO aihankapps_hub_probes'))).toHaveLength(2);
     });
 
+    test('a back-end that sleeps is asked every three hours and on the first round, with a minute to wake (2026-12-04)', async () => {
+        const sleepers = store.SERVICES.filter(s => s.everyMinutes).map(s => [s.id, s.everyMinutes, s.timeoutMs]);
+        expect(sleepers).toEqual([['rebound', 180, 60000], ['summit', 180, 60000], ['leaderboard', 180, 60000]]);
+        const pool = writePool(), asked = [], timeouts = [];
+        const services = [{ id: 'a', name: 'A', apps: [], url: 'https://a.example/health' }, { id: 's', name: 'S', apps: [], url: 'https://s.example/health', everyMinutes: 180, timeoutMs: 60000 }];
+        let t = Date.UTC(2026, 11, 4, 1, 7);               // not a multiple of 180 minutes since the epoch
+        const fetchImpl = async (url, init) => { asked.push(url.slice(8, 9)); timeouts.push(init.signal); return reply(200, null); };
+        const probes = store.createProbes({ getPool: () => pool, fetchImpl, now: () => t, services });
+        await probes.run();
+        expect(asked).toEqual(['a', 's']);                 // the first round asks everyone, so the page has an answer
+        asked.length = 0; t += 60000; await probes.run();
+        expect(asked).toEqual(['a']);
+        asked.length = 0; t = Date.UTC(2026, 11, 4, 3, 0); await probes.run();      // 03:00 UTC is a multiple of 180 minutes
+        expect(asked).toEqual(['a', 's']);
+        expect(probes.latest().map(s => s.everyMinutes)).toEqual([undefined, 180]);
+        const slow = await store.probeOne(services[1], { fetchImpl: async (_u, init) => { expect(init.signal).toBeDefined(); return reply(200, null); }, now: () => t });
+        expect(slow.ok).toBe(true);
+    });
+
     test('rounds never overlap, and a database that cannot record costs the record, not the answer', async () => {
         const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
         let open;

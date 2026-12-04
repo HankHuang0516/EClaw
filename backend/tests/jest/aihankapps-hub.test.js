@@ -257,7 +257,7 @@ describe('admin hub: service checks', () => {
         expect([(await (await request(app)).get('/api/aihankapps/hub/services')).status, (await ask('member')).status]).toEqual([401, 403]);
         const before = await ask('admin');
         expect([before.status, before.headers['cache-control']]).toEqual([200, 'private, no-store, no-transform, max-age=0']);
-        expect(before.body).toEqual({ success: true, checkedAt: NOW, services: hubStore.SERVICES.map(x => ({ id: x.id, name: x.name, apps: x.apps, ok: null, status: null, ms: null, at: null, info: null })) });
+        expect(before.body).toEqual({ success: true, checkedAt: NOW, services: hubStore.SERVICES.map(x => ({ id: x.id, name: x.name, apps: x.apps, ok: null, status: null, ms: null, at: null, info: null, ...(x.everyMinutes ? { everyMinutes: x.everyMinutes } : {}) })) });
         await routers.probes.run();
         const after = await ask('admin');
         expect(after.body.services.map(x => [x.id, x.ok, x.status, x.info])).toEqual([['eclaw', true, 200, null], ['wishlist', false, 503, null], ['rebound', true, 200, null],
