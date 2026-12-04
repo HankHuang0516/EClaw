@@ -31,13 +31,19 @@ function isSourceCaseURL(url) {
         && /^[-_a-z\d]+(?:\.json)?$/i.test(url.slice(CASE_URL_PREFIX.length)) && canonicalSourceURL(url) === url);
 }
 
-function validPublicDetails(details, caseUrl) {
+function validPublicDetails(details, caseUrl, global = false) {
     return exact(details, ['features', 'publishCaseLink', 'claimMethod'])
         && Array.isArray(details.features) && details.features.length <= 5
         && details.features.every(code => typeof code === 'string' && Object.hasOwn(IDENTIFYING_FEATURES, code))
         && new Set(details.features).size === details.features.length
-        && (details.publishCaseLink === false || (details.publishCaseLink === true && isPublicCaseURL(caseUrl)))
-        && (details.claimMethod === null || details.claimMethod === OFFICIAL_CLAIM_METHOD);
+        && (details.publishCaseLink === false || (details.publishCaseLink === true
+            && (global ? canonicalSourceURL(caseUrl) === caseUrl : isPublicCaseURL(caseUrl))))
+        && (details.claimMethod === null || (!global && details.claimMethod === OFFICIAL_CLAIM_METHOD));
+}
+
+function isPublicText(value) {
+    return typeof value === 'string' && !/(?:[<>]|https?:\/\/|www\.|[\w.+-]+@[\w.-]+\.[a-z]{2,}|@[a-z\d_]{2,}|\+?\d[\d ()-]{7,}\d|\d{1,3}\.\d{3,}\s*[,，]\s*-?\d{1,3}\.\d{3,})/i
+        .test(value.replace(/\b\d{4}-\d{2}-\d{2}\b/g, ''));
 }
 
 function readableAttribution(value) {
@@ -53,18 +59,27 @@ function validatePhotoSubmission(raw, { type = 'application/json', encoding = 'i
     if (hasPublicDetails) envelope.push('publicDetails');
     if (!exact(parsed.value, envelope)) return denied('INVALID_PHOTO_SUBMISSION');
     const { tip, sourceEvidence, photo, publicDetails } = parsed.value;
-    const checked = validateTip(Buffer.from(JSON.stringify(tip)), { submittedAt: now, sourcePolicy: SOURCE, verifiedUploads: [] });
+    const legacy = tip?.source?.publisherId === SOURCE.publisherId && tip?.source?.datasetId === SOURCE.datasetId;
+    const url = sourceEvidence?.caseUrl;
+    if (typeof url !== 'string' || canonicalSourceURL(url) !== url || (legacy && !isSourceCaseURL(url))) {
+        return denied('SOURCE_ACTIVE_PROOF_REQUIRED', 403);
+    }
+    const sourcePolicy = legacy ? SOURCE : { publisherId: tip?.source?.publisherId, datasetId: tip?.source?.datasetId,
+        verified: true, origin: new URL(url).origin, pathPrefix: '/source/', allowedRegions: [tip?.location?.regionCode] };
+    const checked = validateTip(Buffer.from(JSON.stringify(tip)), { submittedAt: now, sourcePolicy, verifiedUploads: [] });
     if (!checked.success) return denied(checked.error, checked.status);
-    if (tip.schemaVersion !== 3 || tip.source.url !== null || tip.location.regionCode !== 'US-WA'
-        || checked.review.mapPolicy === 'NEVER' || tip.photos.length || !allowPayload(checked.canonicalPayload)
+    if (tip.schemaVersion !== 3 || tip.source.url !== null || checked.review.mapPolicy === 'NEVER' || tip.photos.length
+        || (legacy ? !allowPayload(checked.canonicalPayload) : !['DOG', 'CAT', 'OTHER_STRAY'].includes(tip.animal.kind)
+            || !['FOUND', 'SIGHTING'].includes(tip.report.type) || !isPublicText(tip.display.title)
+            || !isPublicText(tip.display.description))
         || key !== tip.source.recordKey) return denied('PHOTO_TIP_SCOPE_REJECTED', 403);
 
     if (!exact(sourceEvidence, ['status', 'checkedAt', 'caseUrl', 'recordKey']) || sourceEvidence.status !== 'ACTIVE'
-        || sourceEvidence.recordKey !== tip.source.recordKey || !isSourceCaseURL(sourceEvidence.caseUrl)) return denied('SOURCE_ACTIVE_PROOF_REQUIRED', 403);
+        || sourceEvidence.recordKey !== tip.source.recordKey) return denied('SOURCE_ACTIVE_PROOF_REQUIRED', 403);
     const checkedAt = Date.parse(sourceEvidence.checkedAt), time = Date.parse(now);
     if (!Number.isFinite(checkedAt) || new Date(checkedAt).toISOString() !== sourceEvidence.checkedAt
         || checkedAt > time || time - checkedAt >= MAX_CASE_EVIDENCE_AGE_MS) return denied('SOURCE_ACTIVE_PROOF_EXPIRED', 403);
-    if (hasPublicDetails && !validPublicDetails(publicDetails, sourceEvidence.caseUrl)) return denied('INVALID_PHOTO_PUBLIC_DETAILS');
+    if (hasPublicDetails && !validPublicDetails(publicDetails, sourceEvidence.caseUrl, !legacy)) return denied('INVALID_PHOTO_PUBLIC_DETAILS');
 
     if (!exact(photo, ['content', 'mime', 'sha256', 'rights', 'verification']) || typeof photo.content !== 'string'
         || !MIME_TYPES.includes(photo.mime) || typeof photo.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(photo.sha256)) return denied('ORIGINAL_IMAGE_BYTES_REQUIRED');
@@ -72,19 +87,19 @@ function validatePhotoSubmission(raw, { type = 'application/json', encoding = 'i
         || photo.verification.recordKey !== tip.source.recordKey || photo.verification.originalSha256 !== photo.sha256
         || !captureChecks.every(check => photo.verification[check] === true)) return denied('PHOTO_VERIFICATION_REQUIRED', 403);
     const rights = photo.rights;
-    if (!exact(rights, ['license', 'credit', 'permissionUrl', 'creditUrl', 'permitsRedaction', 'creditApprovedForPublic'])
+    if (rights !== null && (!exact(rights, ['license', 'credit', 'permissionUrl', 'creditUrl', 'permitsRedaction', 'creditApprovedForPublic'])
         || !LICENSES.includes(rights.license) || !readableAttribution(rights.credit)
         || typeof rights.permissionUrl !== 'string' || canonicalSourceURL(rights.permissionUrl) !== rights.permissionUrl
         || (rights.creditUrl !== null && (typeof rights.creditUrl !== 'string' || canonicalSourceURL(rights.creditUrl) !== rights.creditUrl))
         || (rights.license === 'CC_BY_4_0' && rights.creditUrl === null)
-        || rights.permitsRedaction !== true || rights.creditApprovedForPublic !== true) return denied('PHOTO_REPUBLICATION_RIGHTS_REQUIRED', 403);
+        || rights.permitsRedaction !== true || rights.creditApprovedForPublic !== true)) return denied('PHOTO_REPUBLICATION_RIGHTS_REQUIRED', 403);
     const original = Buffer.from(photo.content, 'base64');
     if (!original.length || original.length > LIMITS.imageBytes || original.toString('base64') !== photo.content
         || sha(original) !== photo.sha256) return denied('ORIGINAL_IMAGE_HASH_MISMATCH');
 
     // Public details can change with newer source evidence without creating another case.
     const fingerprint = sha(JSON.stringify([checked.payloadHash, sourceEvidence.caseUrl, photo.sha256,
-        rights.license, rights.credit, rights.permissionUrl, rights.creditUrl]));
+        rights?.license ?? null, rights?.credit ?? null, rights?.permissionUrl ?? null, rights?.creditUrl ?? null]));
     return { success: true, original, mime: photo.mime, fingerprint, picture: {
         originalSha256: photo.sha256, verification: photo.verification, rights, sourceEvidence,
         ...(hasPublicDetails && { publicDetails }),

@@ -1,6 +1,6 @@
 # 浪浪地圖 dot 照片 API
 
-範圍限 King County Found animals 資料集的拾獲犬貓，以英文和華盛頓州概略區域呈現。dot 用既有 GitHub OIDC 工作負載身分。唯讀和送件各有自己的工作流程、受眾及簽章用途。每次從正式鎖定的提交建立新的執行，GitHub 自動簽發權杖，舊執行的重跑無法開通交接。舊文字回執可讀，舊文字新增入口關閉。
+照片入口支援全球來源的拾獲與目擊線索，保留來源地語言、時間精度及概略區域。既有 King County Found animals 送件格式仍支援。dot 用既有 GitHub OIDC 工作負載身分。唯讀和送件各有自己的工作流程、受眾及簽章用途。每次從正式鎖定的提交建立新的執行，GitHub 自動簽發權杖，舊執行的重跑無法開通交接。舊文字回執可讀，舊文字新增入口關閉。
 
 基礎路徑 `https://api-production-8bc1.up.railway.app/external-intake/v1`。
 
@@ -40,6 +40,8 @@ node tools/stray-map-pilot/dot-photo-client.cjs --submit-verified /private/MANIF
 - `sourceEvidence` 含 `status: ACTIVE`、`checkedAt`（UTC ISO 毫秒）、`caseUrl`（核准資料集的個案 API）和同一 `recordKey`。簽章工作承諾已向可信來源核實在案；伺服器核對來源、範圍與時效，證據超過十五分鐘或來自未啟用來源即拒收。
   - `caseUrl` 可使用官方個案 API 的 Socrata `:id`，例如合成網址 `https://data.kingcounty.gov/resource/azpa-gwmk/row-abcd-efgh.ijkl.json`。Dot 應核對個案 API 回傳同一筆紀錄，再填入查核結果。`recordKey` 照既有規則從 `impound_no` 產生。網址只接受指定 HTTPS 網域及該資料集的單筆路徑，省略查詢參數及 fragment。
 - `photo` 含 `content`（原始影像的標準 base64，原始 bytes 至多 5 MiB）、`mime`、`sha256`、`rights` 和 `verification`。權利記錄需有 `license`、公開署名 `credit`、私有 `permissionUrl`、允許公開的 `creditUrl`、`permitsRedaction: true` 和 `creditApprovedForPublic: true`。允許 `EXPLICIT_PERMISSION`、`CC_BY_4_0`、`CC0_1_0`。驗證記錄需有 `recordKey`、`originalSha256`，並確認 `originalCapture`、`sameAnimalConfirmed`、`animalRecognizable`、`noFacesOrPlates`、`noPersonalData`、`noSensitiveVisualLocation`。證據連結不由伺服器代抓。
+
+全球來源可在 `tip.source` 填寫穩定的 `publisherId`、`datasetId`、`recordKey`，以來源組合與案件鍵去重。`sourceEvidence.caseUrl` 填可核實案件的 HTTPS 網址，`checkedAt` 是本次來源核對時刻。`tip.location` 填國別與概略行政區，`tip.observation` 保留實際可知的日期或時間精度。無法確認仍有效或不具可用概略區域時暫不送件。`tip.display` 以來源地語言撰寫公開資訊，避免放入個資或敏感位置。`photo.rights` 可填 `null`，也可沿用既有權利紀錄格式。來源狀態與照片符合案件的查核由送件者執行，伺服器不代抓來源。
 
 ## 同一則照片卡的案情欄位（隔離候選）
 

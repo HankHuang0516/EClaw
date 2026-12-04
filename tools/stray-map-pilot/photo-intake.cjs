@@ -38,7 +38,7 @@ function createPhotos(pool) {
             await client.query('BEGIN');
             await client.query("SET LOCAL lock_timeout='1000ms'; SET LOCAL statement_timeout='3000ms'");
             await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['stray-dot-photo-v1']);
-            const scope = [SOURCE.publisherId, SOURCE.datasetId, candidate.tip.source.recordKey];
+            const scope = [candidate.tip.source.publisherId, candidate.tip.source.datasetId, candidate.tip.source.recordKey];
             const prior = (await client.query(`SELECT id, fingerprint, submitted_at, withdrawn_at FROM stray_dot_photo_v1.tips
                 WHERE publisher=$1 AND dataset=$2 AND record_key=$3`, scope)).rows[0];
             if (prior && prior.fingerprint !== candidate.fingerprint) throw new PilotError('PHOTO_RECORD_CONFLICT', 409);
@@ -69,13 +69,12 @@ function createPhotos(pool) {
     async function receipt(id) {
         await ready();
         return (await pool.query(`SELECT id,submitted_at,visible_until,withdrawn_at FROM stray_dot_photo_v1.tips
-            WHERE id=$1 AND publisher=$2 AND dataset=$3`, [id, SOURCE.publisherId, SOURCE.datasetId])).rows[0];
+            WHERE id=$1`, [id])).rows[0];
     }
     async function withdraw(id, at) {
         await ready();
         return (await pool.query(`UPDATE stray_dot_photo_v1.tips SET withdrawn_at=COALESCE(withdrawn_at,$2)
-            WHERE id=$1 AND publisher=$3 AND dataset=$4 RETURNING id,submitted_at,visible_until,withdrawn_at`,
-        [id, at, SOURCE.publisherId, SOURCE.datasetId])).rows[0];
+            WHERE id=$1 RETURNING id,submitted_at,visible_until,withdrawn_at`, [id, at])).rows[0];
     }
     async function cards(at, cursor) {
         await ready();
@@ -107,19 +106,22 @@ function formatReceipt(row, at) {
 
 function publicCard(row) {
     const { payload, rights } = row;
-    const details = validPublicDetails(row.public_details, row.case_url) ? row.public_details : null;
+    const legacy = payload.source.publisherId === SOURCE.publisherId && payload.source.datasetId === SOURCE.datasetId;
+    const details = validPublicDetails(row.public_details, row.case_url, !legacy) ? row.public_details : null;
     const checkedAt = Date.parse(row.case_checked_at);
     const active = row.case_status === 'ACTIVE' && Number.isFinite(checkedAt);
-    return { id: row.id, origin: 'EXTERNAL_PUBLIC_LEAD', type: 'FOUND', animalKind: payload.animal.kind,
-        title: payload.display.title, description: 'A public King County record reports this animal found in Washington.',
-        observation: payload.observation, location: { countryCode: 'US', regionCode: 'US-WA', coordinates: null },
+    return { id: row.id, origin: 'EXTERNAL_PUBLIC_LEAD', type: payload.report.type, animalKind: payload.animal.kind,
+        title: payload.display.title, description: legacy ? 'A public King County record reports this animal found in Washington.' : payload.display.description,
+        locale: payload.display.locale, observation: payload.observation,
+        location: { countryCode: payload.location.countryCode, regionCode: payload.location.regionCode, coordinates: null },
         identifyingFeatures: details?.features.map(code => ({ code, label: IDENTIFYING_FEATURES[code] })) ?? [],
         caseStatus: active ? { status: 'ACTIVE', checkedAt: new Date(checkedAt).toISOString() } : null,
-        source: { label: 'Regional Animal Services of King County', credit: PUBLIC_CASE_CREDIT,
+        source: { label: legacy ? 'Regional Animal Services of King County' : new URL(row.case_url).hostname,
+            credit: legacy ? PUBLIC_CASE_CREDIT : null,
             url: details?.publishCaseLink ? row.case_url : null },
         claim: details?.claimMethod === OFFICIAL_CLAIM_METHOD ? { label: 'How to reclaim a lost pet', url: CLAIM_URL } : null,
-        mapMarkerEligible: false, photo: { url: `${PREFIX}/photo-media/${row.id}`, credit: rights.credit,
-            creditUrl: rights.creditUrl, license: rights.license, licenseUrl: LICENSE_URLS[rights.license] || null, changes: 'Metadata removed' },
+        mapMarkerEligible: false, photo: { url: `${PREFIX}/photo-media/${row.id}`, credit: rights?.credit ?? null,
+            creditUrl: rights?.creditUrl ?? null, license: rights?.license ?? null, licenseUrl: LICENSE_URLS[rights?.license] || null, changes: 'Metadata removed' },
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
@@ -187,7 +189,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         }
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
-            scope: { publisherId: SOURCE.publisherId, datasetId: SOURCE.datasetId, region: 'US-WA' }, maxOriginalBytes: LIMITS.imageBytes }));
+            scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);

@@ -87,6 +87,15 @@ async function main() {
         }
         const a = await fixture('qa-local-a', '#2C6E4A', systemRowID), b = await fixture('qa-local-b', '#4970A5');
         const c = await fixture('qa-local-c', '#447A58');
+        const globalKey = sha('synthetic-taipei-case');
+        c.tip.source = { ...c.tip.source, publisherId: 'taipei-shelter', datasetId: 'synthetic-found', recordKey: globalKey };
+        c.tip.location = { countryCode: 'TW', regionCode: 'TW-TPE', sensitivity: 'NONE' };
+        c.tip.observation = { precision: 'DATE', value: '2026-11-25', timeZone: 'Asia/Taipei' };
+        c.tip.display = { locale: 'zh-TW', title: '拾獲犬隻', description: '來源通報在臺北拾獲一隻狗。' };
+        c.sourceEvidence = { ...c.sourceEvidence, recordKey: globalKey, caseUrl: 'https://example.org/animals/synthetic-case' };
+        c.photo.verification.recordKey = globalKey;
+        c.photo.rights = null;
+        c.publicDetails = { features: ['BLACK_COAT'], publishCaseLink: true, claimMethod: null };
         a.publicDetails = { features: ['BLACK_COAT', 'WHITE_CHEST'], publishCaseLink: true, claimMethod: 'KING_COUNTY_LOST_PET' };
         const invalid = makeHandoff(Buffer.from('{}'));
         const reserved = '/photo-handoffs/' + invalid.id + '/open';
@@ -250,6 +259,8 @@ async function main() {
         c.sourceEvidence.checkedAt = now();
         const third = await post(c);
         assert.equal(third.statusCode, 201, third.body);
+        assert.equal((await post(c)).json().receipt.id, third.json().receipt.id);
+        assert.equal((await get('/photo-receipts/' + third.json().receipt.id, auth('read'))).json().receipt.id, third.json().receipt.id);
         assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 13);
         const page1 = (await get('/photo-cards')).json();
         assert.equal(page1.cards.length, 10);
@@ -258,6 +269,17 @@ async function main() {
         assert.equal(page2.cards.length, 2);
         assert.equal(page2.nextCursor, null);
         assert.equal(new Set([...page1.cards, ...page2.cards].map(card => card.id)).size, 12);
+        const globalCard = [...page1.cards, ...page2.cards].find(card => card.id === third.json().receipt.id);
+        assert.equal(globalCard.locale, 'zh-TW');
+        assert.equal(globalCard.location.countryCode, 'TW');
+        assert.equal(globalCard.observation.timeZone, 'Asia/Taipei');
+        assert.equal(globalCard.source.url, 'https://example.org/animals/synthetic-case');
+        assert.equal(globalCard.photo.license, null);
+        assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 200);
+        const globalWithdrawal = await post({ withdrawId: globalCard.id });
+        assert.equal(globalWithdrawal.json().receipt.status, 'WITHDRAWN');
+        assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 404);
+        assert.equal((await get('/photo-receipts/' + globalCard.id, auth('read'))).json().receipt.status, 'WITHDRAWN');
         assert.equal((await get('/photo-cards?cursor=invalid')).statusCode, 400);
         assert.equal((await get('/photo-cards?offset=10')).statusCode, 400);
         clock = aStart + 3600000;
@@ -272,7 +294,8 @@ async function main() {
             readCannotWrite: true, restartedJobDenied: true, privateStagingBeforeCommit: true, exactBodyBinding: true,
             socrataSystemRowIdAccepted: true, legacyCaseUrlAccepted: true, invalidCaseURLsRejected: invalidCaseURLs.length,
             enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
-            twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12 }));
+            twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12,
+            globalCaseAccepted: true, globalReplaySameReceipt: true, globalLocalePreserved: true, globalWithdrawalHidden: true }));
     } finally { await app.close(); await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
