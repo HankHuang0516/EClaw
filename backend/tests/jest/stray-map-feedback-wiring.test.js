@@ -12,4 +12,7 @@ test('anonymous feedback is bounded before the shared parser and uses the existi
     expect(sharedParser).toBeGreaterThan(entry);
     expect(slot).toBeGreaterThan(sharedParser);
     expect(source.slice(slot, slot + 220)).toContain('getPool: () => chatPool, isReady: () => persistenceReady');
+    expect(source).toContain("stray_map_web: ['stray map', 'stray-map', '浪浪地圖'");
+    expect(source).toContain('/api/aihankapps/stray-map/cards');
+    expect(source).toContain('/api/aihankapps/stray-map/feedback');
 });
