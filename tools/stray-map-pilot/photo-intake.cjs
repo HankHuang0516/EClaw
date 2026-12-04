@@ -162,7 +162,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const handoffs = createHandoffs(pool, persistence.ready);
     const outbox = photoStorage && createFlickrOutbox({ pool, ready: persistence.ready, storage: photoStorage });
     const refresher = moaRefresh && createMoaRefresh({ pool, ready: persistence.ready, enabled });
-    const refreshTimer = refresher && setInterval(() => { void refresher.refresh().catch(() => {}); }, 5 * 60 * 1000);
+    const refreshTimer = refresher ? setInterval(() => { void refresher.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     refreshTimer?.unref();
     if (refresher) void refresher.refresh().catch(() => {});
     const uploadTimer = outbox && setInterval(() => {
