@@ -4,7 +4,7 @@ const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { CASE_PREFIX, shelterEvidence } = require('./king-county-source.cjs');
 const { prepare } = require('./dot-submit.cjs');
-const { createKingRefresh } = require('./king-county-refresh.cjs');
+const { SNAPSHOT_URL, createKingRefresh } = require('./king-county-refresh.cjs');
 const sha = value => createHash('sha256').update(value).digest('hex');
 async function main() {
     assert.equal(process.env.DATABASE_URL, 'postgresql://postgres:fixture-local-only@fixture.railway.internal:5432/stray_king_refresh_fixture');
@@ -32,26 +32,30 @@ async function main() {
                         sourceEvidence: { status: 'ACTIVE', caseUrl: url(id), checkedAt: old } }, old, opts.withdrawn ? old : null]);
         };
         await add('1'); await add('2', { different: true }); await add('3', { withdrawn: true });
-        await add('4', { region: 'US-MD' }); await add('5'); await add('6'); await add('7');
+        await add('4', { region: 'US-MD' }); await add('5'); await add('6'); await add('7'); await add('8');
         let enabled = true;
         const request = async (target, options) => {
             assert.equal(options.redirect, 'error');
-            if (target.startsWith(CASE_PREFIX)) {
-                const id = target.slice(CASE_PREFIX.length)[4];
-                if (id === '5') return new Response('', { status: 503 });
-                if (id === '6') return Response.json({ ...record(id), current_location: 'In Public Home' });
-                if (id === '7') return Response.json({ ...record(id), date: '2026-11-26T00:00:00.000' });
-                return Response.json(record(id));
+            if (target === SNAPSHOT_URL) {
+                const entry = id => ({ ...record(id), ':id': `row-${id}000_wxyz~ijkl` });
+                return Response.json([entry('1'), entry('2'), entry('3'), entry('4'),
+                    { ...entry('6'), current_location: 'In Public Home' },
+                    { ...entry('7'), date: '2026-11-26T00:00:00.000' }, entry('8'), entry('8')]);
             }
             assert(target.startsWith('https://petharbor.com/get_image.asp?'));
             return new Response(photo);
         };
         const worker = createKingRefresh({ pool, ready: async () => {}, enabled: () => enabled, request, now: () => at });
-        assert.deepEqual(await worker.refresh(), { examined: 6, refreshed: 1 });
+        assert.deepEqual(await worker.refresh(), { examined: 7, refreshed: 1 });
         const state = async id => (await pool.query('SELECT visible_until,evidence FROM stray_dot_photo_v1.tips WHERE id=$1', [id])).rows[0];
         assert.equal((await state('1')).visible_until.toISOString(), '2026-12-04T00:15:00.000Z');
         assert.equal((await state('1')).evidence.sourceEvidence.checkedAt, at);
-        for (const id of ['2', '3', '4', '5', '6', '7']) assert.equal((await state(id)).visible_until.toISOString(), old);
+        assert.equal((await state('1')).evidence.sourceEvidence.caseUrl, url('1'));
+        assert.equal((await state('1')).evidence.sourceEvidence.verifiedCaseUrl, `${CASE_PREFIX}row-1000_wxyz~ijkl.json`);
+        for (const id of ['2', '3', '4', '5', '6', '7', '8']) assert.equal((await state(id)).visible_until.toISOString(), old);
+        const unavailable = createKingRefresh({ pool, ready: async () => {}, enabled: () => true,
+            request: async () => new Response('', { status: 503 }), now: () => at });
+        await assert.rejects(unavailable.refresh());
         for (const altered of [
             { ...record('1'), state: 'OR' }, { ...record('1'), date_type: 'Date Found' },
             { ...record('1'), image: { url: 'https://evil.example/get_image.asp?RES=Detail&LOCATION=KING&ID=A000001' } },
@@ -59,8 +63,8 @@ async function main() {
         ]) assert.equal(shelterEvidence(altered, url('1')), null);
         assert.equal(shelterEvidence(record('1'), 'https://evil.example/row-1000_abcd~efgh.json'), null);
         enabled = false; assert.equal(await worker.refresh(), undefined);
-        console.log(JSON.stringify({ synthetic: true, sameOfficialCaseAndPhotoRefreshed: true,
-            changedPhotoStatusDateOutageWithdrawnOrWrongRegionNotRefreshed: true, arbitraryUrlsRejected: true, disabledStopsWork: true }));
+        console.log(JSON.stringify({ synthetic: true, changedRowIdSameCaseAndPhotoRefreshed: true, originalCaseUrlRetained: true,
+            changedPhotoStatusDateOutageDuplicateWithdrawnOrWrongRegionNotRefreshed: true, arbitraryUrlsRejected: true, disabledStopsWork: true }));
     } finally { await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

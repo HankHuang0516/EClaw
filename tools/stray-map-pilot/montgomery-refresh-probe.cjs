@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
-const { CASE_PREFIX, imageForCase, createMontgomeryRefresh } = require('./montgomery-refresh.cjs');
+const { CASE_PREFIX, SNAPSHOT_URL, imageForCase, createMontgomeryRefresh } = require('./montgomery-refresh.cjs');
 const sha = input => createHash('sha256').update(input).digest('hex');
 async function main() {
     assert.equal(process.env.DATABASE_URL, 'postgresql://postgres:fixture-local-only@fixture.railway.internal:5432/stray_montgomery_refresh_fixture');
@@ -27,25 +27,29 @@ async function main() {
                         sourceEvidence: { status: 'ACTIVE', caseUrl: url(id), checkedAt: old } }, old, opts.withdrawn ? old : null]);
         };
         await add('1'); await add('2', { different: true }); await add('3', { withdrawn: true });
-        await add('4', { region: 'US-WA' }); await add('5'); await add('6');
+        await add('4', { region: 'US-WA' }); await add('5'); await add('6'); await add('7');
         let enabled = true;
         const request = async (target, options) => {
             assert.equal(options.redirect, 'error');
-            if (target.startsWith(CASE_PREFIX)) {
-                const id = target.slice(CASE_PREFIX.length)[4];
-                if (id === '5') return new Response('', { status: 503 });
-                if (id === '6') return Response.json({ ...record(id), intype: 'RETURN' });
-                return Response.json(record(id));
+            if (target === SNAPSHOT_URL) {
+                const entry = id => ({ ...record(id), ':id': `row-${id}000.wxyz~ijkl` });
+                return Response.json([entry('1'), entry('2'), entry('3'), entry('4'),
+                    { ...entry('6'), intype: 'RETURN' }, entry('7'), entry('7')]);
             }
             assert(target.startsWith('https://petharbor.com/get_image.asp?'));
             return new Response(photo);
         };
         const worker = createMontgomeryRefresh({ pool, ready: async () => {}, enabled: () => enabled, request, now: () => checkedAt });
-        assert.deepEqual(await worker.refresh(), { examined: 5, refreshed: 1 });
+        assert.deepEqual(await worker.refresh(), { examined: 6, refreshed: 1 });
         const state = async id => (await pool.query('SELECT visible_until,evidence FROM stray_dot_photo_v1.tips WHERE id=$1', [id])).rows[0];
         assert.equal((await state('1')).visible_until.toISOString(), '2026-12-04T00:15:00.000Z');
         assert.equal((await state('1')).evidence.sourceEvidence.checkedAt, checkedAt);
-        for (const id of ['2', '3', '4', '5', '6']) assert.equal((await state(id)).visible_until.toISOString(), old);
+        assert.equal((await state('1')).evidence.sourceEvidence.caseUrl, url('1'));
+        assert.equal((await state('1')).evidence.sourceEvidence.verifiedCaseUrl, `${CASE_PREFIX}row-1000.wxyz~ijkl.json`);
+        for (const id of ['2', '3', '4', '5', '6', '7']) assert.equal((await state(id)).visible_until.toISOString(), old);
+        const unavailable = createMontgomeryRefresh({ pool, ready: async () => {}, enabled: () => true,
+            request: async () => new Response('', { status: 503 }), now: () => checkedAt });
+        await assert.rejects(unavailable.refresh());
         for (const changed of [
             { ...record('1'), intype: 'OWNER SUR' }, { ...record('1'), crossing: 'unknown' },
             { ...record('1'), url: { url: 'http://evil.example/get_image.asp?res=DETAIL&id=A000001&location=MONT' } },
@@ -53,8 +57,8 @@ async function main() {
         ]) assert.equal(imageForCase(changed, url('1')), null);
         assert.equal(imageForCase(record('1'), 'https://evil.example/row-1000-abcd.efgh.json'), null);
         enabled = false; assert.equal(await worker.refresh(), undefined);
-        console.log(JSON.stringify({ synthetic: true, currentCaseAndIdenticalBytesRefreshed: true,
-            changedImageClosedOutageWithdrawnOrWrongRegionNotRefreshed: true, arbitraryUrlsRejected: true, disabledStopsWork: true }));
+        console.log(JSON.stringify({ synthetic: true, changedRowIdSameCaseAndPhotoRefreshed: true, originalCaseUrlRetained: true,
+            changedImageClosedOutageDuplicateWithdrawnOrWrongRegionNotRefreshed: true, arbitraryUrlsRejected: true, disabledStopsWork: true }));
     } finally { await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
