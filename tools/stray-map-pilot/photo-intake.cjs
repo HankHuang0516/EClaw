@@ -51,11 +51,9 @@ function createPhotos(pool) {
                     WHERE id=$1 RETURNING id, submitted_at, visible_until, withdrawn_at`,
                 [prior.id, candidate.visibleUntil, candidate.picture])).rows[0];
             } else {
-                const counts = (await client.query(`SELECT count(*)::int total,
-                    count(*) FILTER (WHERE submitted_at > $3::timestamptz - INTERVAL '1 hour')::int recent
-                    FROM stray_dot_photo_v1.tips WHERE publisher=$1 AND dataset=$2`, [...scope.slice(0, 2), at])).rows[0];
+                const counts = (await client.query(`SELECT count(*)::int total
+                    FROM stray_dot_photo_v1.tips WHERE publisher=$1 AND dataset=$2`, scope.slice(0, 2))).rows[0];
                 if (counts.total >= 10) throw new PilotError('PHOTO_PILOT_CAPACITY', 503);
-                if (counts.recent >= 1) throw new PilotError('SOURCE_RATE_LIMIT', 429);
                 row = (await client.query(`INSERT INTO stray_dot_photo_v1.tips
                     (id,publisher,dataset,record_key,fingerprint,payload,evidence,image,image_hash,submitted_at,visible_until)
                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, submitted_at, visible_until, withdrawn_at`,
@@ -254,7 +252,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
                     replay = result.replay;
                 }
             } catch (error) {
-                if (error instanceof PilotError && ['SOURCE_RATE_LIMIT', 'PHOTO_PILOT_CAPACITY', 'PHOTO_RECORD_CONFLICT',
+                if (error instanceof PilotError && ['PHOTO_PILOT_CAPACITY', 'PHOTO_RECORD_CONFLICT',
                     'PHOTO_RECORD_WITHDRAWN', 'SOURCE_ACTIVE_PROOF_EXPIRED', 'NOT_FOUND'].includes(error.code)) {
                     const saved = await handoffs.finish(row, { success: false, error: error.code, status: error.status });
                     return reply.code(saved.status || 200).send(await refreshResult(saved));

@@ -225,12 +225,9 @@ async function main() {
         assert.equal(refreshedCard.claim, null);
         clock += 240001;
         b.sourceEvidence.checkedAt = now();
-        assert.equal((await post(b)).statusCode, 429);
-        clock = aStart + 3600000;
-        assert.equal((await get('/photo-media/' + receipt.id)).statusCode, 404);
-        b.sourceEvidence.checkedAt = now();
         const second = await post(b);
         assert.equal(second.statusCode, 201, second.body);
+        assert.ok(clock - aStart < 3600000);
         const other = second.json().receipt;
         assert.notEqual(receipt.id, other.id);
         const legacyCard = (await get('/photo-cards')).json().cards[0];
@@ -242,6 +239,8 @@ async function main() {
         assert.equal(withdrawn.json().receipt.status, 'WITHDRAWN');
         assert.equal((await get('/photo-media/' + other.id)).statusCode, 404);
         assert.equal((await post(b)).statusCode, 409);
+        clock = aStart + 3600000;
+        assert.equal((await get('/photo-media/' + receipt.id)).statusCode, 404);
         assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 2);
         assert.deepEqual((await get('/photo-cards')).json().cards, []);
         enabled = false;
@@ -251,7 +250,8 @@ async function main() {
             withdrawnHidden: true, unauthorizedDenied: true, metadataRemoved: true, bundledSafetyModelRan: true,
             readCannotWrite: true, restartedJobDenied: true, privateStagingBeforeCommit: true, exactBodyBinding: true,
             socrataSystemRowIdAccepted: true, legacyCaseUrlAccepted: true, invalidCaseURLsRejected: invalidCaseURLs.length,
-            enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1 }));
+            enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
+            twoDifferentCasesWithinHour: true }));
     } finally { await app.close(); await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
