@@ -32,7 +32,7 @@ node tools/stray-map-pilot/dot-photo-client.cjs --submit-verified /private/MANIF
 
 1. 生成隨機 16-byte 交接 ID 和 32-byte 交接證明，各以小寫 hex 表示。以正式部署所指定的完整 commit SHA 建立分支 `dot-photo-submit/v1/ID.SECRET_HASH.CONTENT_HASH`。其中 `SECRET_HASH` 是交接證明的 hex 字串之 SHA-256，`CONTENT_HASH` 是交接證明的原始 32 bytes 串接完整 JSON 請求 bytes 後的 SHA-256。分支上只有交接 ID 與校驗值。
 2. 送件工作憑簽章開通交接。以 `X-Photo-Handoff-Proof` 帶交接證明，等待交接查詢顯示 `OPEN`。交接開通後四分鐘內可用。傳送同一份 JSON bytes，使用 `Content-Type: application/json`，`Idempotency-Key` 等於私有穩定 `recordKey`。
-3. 收到 `CHECKED_PRIVATE` 代表格式、來源與照片通過，仍在私有交接區。送件工作隨即完成獨立簽章確認。保留回執 ID 供讀回與撤回。若透過同一份資料重送，正式案件沿用原 ID。結果未確認時，先讀這次交接結果。
+3. 收到 `CHECKED_PRIVATE` 代表格式、來源與照片通過，仍在私有交接區。送件工作隨即完成獨立簽章確認。保留回執 ID 供讀回與撤回。若透過同一份資料重送，正式案件沿用原 ID。結果未確認時，先讀這次交接結果。同時最多三個未完成交接，完成後立即釋出容量，交接結果仍可在原時限內讀取。
 4. 撤回以同一方式形成新的交接，JSON 僅含 `{"withdrawId":"PHOTO_RECEIPT_ID"}`。完成後回執仍可讀，公開圖片停止提供。
 
 當正式伺服器啟用 Flickr 儲存時，回執的 `photoStorage` 顯示 `provider: "flickr"` 和上傳狀態。`PENDING` 或 `UPLOADING` 表示仍在處理，`STORED` 表示 Flickr 確認儲存。`UNCERTAIN` 表示上傳結果未確認，需先核對 Flickr 再處理，避免重試產生重複照片。撤回前尚未開始上傳的工作為 `WITHDRAWN`。客戶端會在交接時限內等待上傳結果，時限屆滿則回傳最後收到的狀態及回執。只把 `STORED` 計入 Flickr 已上傳數。

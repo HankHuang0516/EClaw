@@ -38,7 +38,7 @@ function createHandoffs(pool, ready) {
                 await client.query('COMMIT');
                 return prior.expires_at;
             }
-            const count = (await client.query('SELECT count(*)::int n FROM stray_dot_photo_v1.handoffs')).rows[0].n;
+            const count = (await client.query('SELECT count(*)::int n FROM stray_dot_photo_v1.handoffs WHERE result IS NULL')).rows[0].n;
             if (count >= 3) throw new PilotError('PHOTO_HANDOFF_BUSY', 429);
             const expires = new Date(Date.parse(at) + HANDOFF_MS).toISOString();
             await client.query(`INSERT INTO stray_dot_photo_v1.handoffs(id,run_id,secret_hash,content_hash,expires_at)
