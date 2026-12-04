@@ -55,7 +55,7 @@ jobs:
             assert.deepEqual(m.dependencies,{"@fastify/rate-limit":"10.3.0",fastify:"5.12.1",pg:"8.23.0",sharp:"0.35.4"});'
           if [[ ! -f "$fixture_dir/package-lock.json" ]]; then
             echo 'No reviewed lock is committed. Creating an UNREVIEWED proposal from public npm metadata only; no probe will run.'
-            docker run --rm -v "$fixture_dir:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null "$node_image" \
+            docker run --rm -v "$fixture_dir:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
               npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
             docker run --rm --network none -v "$fixture_dir:/app:ro" -w /app "$node_image" node verify-lock.cjs
             sha256sum "$fixture_dir/package-lock.json"
@@ -67,7 +67,7 @@ jobs:
           fi
           docker run --rm --network none -v "$fixture_dir:/app:ro" -w /app "$node_image" node verify-lock.cjs
           sha256sum "$fixture_dir/package-lock.json"
-          docker run --rm -v "$fixture_dir:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/dev/null "$node_image" \
+          docker run --rm -v "$fixture_dir:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
             npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry=https://registry.npmjs.org
       - name: Run probes on a private synthetic network
         shell: bash
