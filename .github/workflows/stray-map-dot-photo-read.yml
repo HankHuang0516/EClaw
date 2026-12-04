@@ -29,6 +29,7 @@ jobs:
           if (result.status !== 200) throw Error('PHOTO_STATUS_UNAVAILABLE');
           const policy = await result.json();
           if (policy.moaRefreshState) console.log('PHOTO_SOURCE_REFRESH ' + JSON.stringify(policy.moaRefreshState));
+          if (policy.kingRefreshState) console.log('PHOTO_KING_REFRESH ' + JSON.stringify(policy.kingRefreshState));
           const denied = await fetch(base + '/photo-handoffs/' + '0'.repeat(32) + '/open', {
               method: 'POST', headers: { authorization: 'Bearer ' + value }, redirect: 'error'
           });
