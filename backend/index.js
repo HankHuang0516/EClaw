@@ -1264,6 +1264,8 @@ const globalApiLimiter = rateLimit({
     message: { success: false, error: 'Too many requests — try again shortly' },
 });
 app.use('/api', globalApiLimiter);
+// Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes.
+app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter());
 
 const authLimiter = rateLimit({
     windowMs: 60 * 1000,
