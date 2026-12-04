@@ -13,7 +13,8 @@ case "${1:-scheduled}" in
     king-refresh) fixture_db=stray_king_refresh_fixture; probe=tools/stray-map-pilot/king-county-refresh-probe.cjs ;;
     nokill-refresh) fixture_db=stray_nokill_refresh_fixture; probe=tools/stray-map-pilot/nokill-refresh-probe.cjs ;;
     museaux-refresh) fixture_db=stray_museaux_refresh_fixture; probe=tools/stray-map-pilot/museaux-refresh-probe.cjs ;;
-    *) echo 'Expected scheduled, publish, flickr, moa-refresh, montgomery-refresh, king-refresh, nokill-refresh or museaux-refresh' >&2; exit 2 ;;
+    scalable-read) fixture_db=stray_photo_read_fixture; probe=tools/stray-map-pilot/photo-scalable-read-probe.cjs ;;
+    *) echo 'Expected scheduled, publish, flickr, moa-refresh, montgomery-refresh, king-refresh, nokill-refresh, museaux-refresh or scalable-read' >&2; exit 2 ;;
 esac
 fixture_host=fixture.railway.internal
 fixture_password=fixture-local-only

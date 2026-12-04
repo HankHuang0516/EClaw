@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { LIMITS, parseBody } = require('../stray-map-intake/contract');
+const { LIMITS, KINDS, REPORT_TYPES, parseBody } = require('../stray-map-intake/contract');
 const { SOURCE } = require('./dot-identity.cjs');
 const { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, MONTGOMERY_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha } = require('./photo-contract.cjs');
 const { PilotError } = require('./store.cjs');
@@ -15,6 +15,21 @@ const { createMuseauxRefresh } = require('./museaux-refresh.cjs');
 
 const PREFIX = '/external-intake/v1';
 const ID = /^photo_[a-f0-9]{32}$/;
+const CARD_QUERY_KEYS = new Set(['cursor', 'limit', 'country', 'region', 'kind', 'type']);
+function cardQuery(query) {
+    if (Object.keys(query).some(key => !CARD_QUERY_KEYS.has(key) || typeof query[key] !== 'string')) throw new PilotError('INVALID_QUERY', 400);
+    const { cursor, limit, country, region, kind, type } = query;
+    if ((cursor !== undefined && !ID.test(cursor))
+        || (limit !== undefined && (!/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > 200))
+        || (country !== undefined && !/^[A-Z]{2}$/.test(country))
+        || (region !== undefined && !/^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(region))
+        || (country !== undefined && region !== undefined && !region.startsWith(country + '-'))
+        || (kind !== undefined && !KINDS.includes(kind)) || (type !== undefined && !REPORT_TYPES.includes(type))) {
+        throw new PilotError('INVALID_QUERY', 400);
+    }
+    return { cursor: cursor ?? null, limit: limit === undefined ? 10 : Number(limit), country: country ?? null,
+        region: region ?? null, kind: kind ?? null, type: type ?? null };
+}
 const LICENSE_URLS = {
     CC_BY_4_0: 'https://creativecommons.org/licenses/by/4.0/',
     CC0_1_0: 'https://creativecommons.org/publicdomain/zero/1.0/',
@@ -94,16 +109,32 @@ function createPhotos(pool, photoStorage) {
         return (await pool.query(`UPDATE stray_dot_photo_v1.tips SET withdrawn_at=COALESCE(withdrawn_at,$2)
             WHERE id=$1 RETURNING id,submitted_at,visible_until,withdrawn_at`, [id, at])).rows[0];
     }
-    async function cards(at, cursor) {
+    async function cards(at, query) {
         await ready();
-        return (await pool.query(`SELECT id, payload, evidence->'rights' AS rights,
+        const client = await pool.connect();
+        let broken;
+        try {
+            await client.query('BEGIN');
+            await client.query("SET LOCAL statement_timeout='1500ms'; SET LOCAL lock_timeout='1000ms'");
+            const rows = (await client.query(`SELECT id, payload, evidence->'rights' AS rights,
             evidence->'publicDetails' AS public_details, evidence#>>'{sourceEvidence,caseUrl}' AS case_url,
             evidence#>>'{sourceEvidence,status}' AS case_status, evidence#>>'{sourceEvidence,checkedAt}' AS case_checked_at,
             visible_until FROM stray_dot_photo_v1.tips
             WHERE withdrawn_at IS NULL AND visible_until>$1
             AND ($2::text IS NULL OR (submitted_at, id) <
                 (SELECT submitted_at, id FROM stray_dot_photo_v1.tips WHERE id=$2))
-            ORDER BY submitted_at DESC, id DESC LIMIT 11`, [at, cursor])).rows;
+            AND ($4::text IS NULL OR payload#>>'{location,countryCode}'=$4)
+            AND ($5::text IS NULL OR payload#>>'{location,regionCode}'=$5)
+            AND ($6::text IS NULL OR payload#>>'{animal,kind}'=$6)
+            AND ($7::text IS NULL OR payload#>>'{report,type}'=$7)
+            ORDER BY submitted_at DESC, id DESC LIMIT $3`,
+            [at, query.cursor, query.limit + 1, query.country, query.region, query.kind, query.type])).rows;
+            await client.query('COMMIT');
+            return rows;
+        } catch (error) {
+            try { await client.query('ROLLBACK'); } catch (_) { broken = error; }
+            throw error;
+        } finally { client.release(broken); }
     }
     async function media(id, at) {
         await ready();
@@ -261,8 +292,8 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
                     assertOpen();
                     const query = request.query || {};
                     const keys = Object.keys(query);
-                    if (keys.length && !(method === 'GET' && path === '/photo-cards'
-                        && keys.length === 1 && keys[0] === 'cursor' && ID.test(query.cursor))) {
+                    if (method === 'GET' && path === '/photo-cards') cardQuery(query);
+                    else if (keys.length) {
                         throw new PilotError('INVALID_QUERY', 400);
                     }
                     if (role) authorized.set(request, await auth(request, role));
@@ -375,11 +406,12 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
                 flickrUntracked: row.flickr_untracked, visible: row.visible, withdrawn: row.withdrawn };
         });
         route('GET', '/photo-cards', false, async request => {
-            const rows = await persistence.cards(now(), request.query.cursor || null);
+            const query = cardQuery(request.query || {});
+            const rows = await persistence.cards(now(), query);
             assertOpen();
             const at = Date.parse(now());
-            return { success: true, cards: rows.slice(0, 10).filter(row => Date.parse(row.visible_until) > at).map(publicCard),
-                nextCursor: rows.length > 10 ? rows[9].id : null };
+            return { success: true, cards: rows.slice(0, query.limit).filter(row => Date.parse(row.visible_until) > at).map(publicCard),
+                nextCursor: rows.length > query.limit ? rows[query.limit - 1].id : null };
         });
         route('GET', '/photo-media/:id', false, async (request, reply) => {
             if (!ID.test(request.params.id)) throw new PilotError('NOT_FOUND', 404);
