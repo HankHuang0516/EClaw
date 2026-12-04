@@ -1,20 +1,14 @@
 'use strict';
 
-const { createHash } = require('node:crypto');
 const { AUDIENCE, PHOTO_AUDIENCE, SOURCE, createSourceVerifier, foundDisplay } = require('./dot-identity.cjs');
+const { sourceRecordKey } = require('./king-county-source.cjs');
 
 const UNKNOWN = Object.freeze({ precision: 'UNKNOWN', value: null, timeZone: null });
-const sha = text => createHash('sha256').update(text).digest('hex');
-
-function sourceRecordKey(row, scope = SOURCE) {
-    if (row?.data_source !== 'Regional Animal Services of King County' || row.record_type !== 'FOUND'
-        || typeof row.impound_no !== 'string' || !/^[a-zA-Z0-9-]{1,32}$/.test(row.impound_no)) return null;
-    return sha(JSON.stringify([scope.publisherId, scope.datasetId, row.impound_no]));
-}
-
 function prepare(row, scope = SOURCE) {
     const key = sourceRecordKey(row, scope);
-    if (!key || row.state !== 'WA' || row.date_type !== 'Date Found' || !['Cat', 'Dog'].includes(row.animal_type)) return null;
+    const inShelter = row.date_type === 'Received on' && typeof row.current_location === 'string'
+        && row.current_location.startsWith('King County Pet Adoption Center ');
+    if (!key || row.state !== 'WA' || (row.date_type !== 'Date Found' && !inShelter) || !['Cat', 'Dog'].includes(row.animal_type)) return null;
     const date = typeof row.date === 'string' && /^(\d{4}-\d{2}-\d{2})T00:00:00\.000$/.exec(row.date)?.[1];
     if (!date) return null;
     const midnight = new Date(`${date}T00:00:00Z`);
@@ -24,12 +18,14 @@ function prepare(row, scope = SOURCE) {
         key, payload: {
             schemaVersion: 3, thirdParty: true, selfWitness: false,
             source: { publisherId, datasetId, recordKey: key, url: null, publishedAt: UNKNOWN },
-            observation: { precision: 'DATE', value: date, timeZone: 'America/Los_Angeles' },
+            observation: inShelter ? UNKNOWN : { precision: 'DATE', value: date, timeZone: 'America/Los_Angeles' },
             animal: { kind: row.animal_type.toUpperCase(), count: null, condition: 'UNKNOWN' },
             location: { countryCode: 'US', regionCode: 'US-WA', sensitivity: 'NONE' },
             display: foundDisplay(row.animal_type.toUpperCase()),
             photos: [],
-            report: { type: 'FOUND', locationMeaning: 'FOUND_AT', custody: { status: 'UNKNOWN', asOf: UNKNOWN } },
+            report: { type: 'FOUND', locationMeaning: 'FOUND_AT', custody: inShelter
+                ? { status: 'IN_CARE', asOf: { precision: 'DATE', value: date, timeZone: 'America/Los_Angeles' } }
+                : { status: 'UNKNOWN', asOf: UNKNOWN } },
         },
     };
 }

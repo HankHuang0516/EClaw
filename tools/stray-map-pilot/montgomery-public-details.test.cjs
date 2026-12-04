@@ -26,3 +26,15 @@ test('official Montgomery claim guidance exposes a public animal number, not sou
     assert.equal(card.location.regionCode, 'US-MD');
     assert.doesNotMatch(JSON.stringify(card), /private-key|row-abcd/);
 });
+
+test('observed Socrata row separators stay within the exact King County dataset', () => {
+    const details = { features: [], publishCaseLink: true, claimMethod: 'KING_COUNTY_LOST_PET' };
+    for (const row of ['row-abcd-efgh.ijkl', 'row-abcd.efgh.ijkl', 'row-abcd_efgh~ijkl', 'row-abcd-efgh-ijkl']) {
+        assert.equal(validPublicDetails(details, `https://data.kingcounty.gov/resource/azpa-gwmk/${row}.json`, false), true);
+    }
+    for (const url of ['https://data.kingcounty.gov/resource/other/row-abcd-efgh.ijkl.json',
+        'https://other.example/resource/azpa-gwmk/row-abcd-efgh.ijkl.json',
+        'https://data.kingcounty.gov/resource/azpa-gwmk/row-abcd-efgh.ijkl.json?private=1']) {
+        assert.equal(validPublicDetails(details, url, false), false);
+    }
+});

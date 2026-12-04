@@ -39,8 +39,10 @@ function allowPayload(tip) {
     const { animal, display, observation, report, source } = tip;
     const approved = foundDisplay(animal.kind);
     return ['CAT', 'DOG'].includes(animal.kind) && animal.count === null && animal.condition === 'UNKNOWN'
-        && observation.precision === 'DATE' && observation.timeZone === 'America/Los_Angeles'
-        && report.type === 'FOUND' && report.custody.status === 'UNKNOWN'
+        && ((observation.precision === 'DATE' && observation.timeZone === 'America/Los_Angeles' && report.custody.status === 'UNKNOWN')
+            || (observation.precision === 'UNKNOWN' && report.custody.status === 'IN_CARE'
+                && report.custody.asOf.precision === 'DATE' && report.custody.asOf.timeZone === 'America/Los_Angeles'))
+        && report.type === 'FOUND'
         && source.publishedAt.precision === 'UNKNOWN' && /^[a-f0-9]{64}$/.test(source.recordKey)
         && Object.keys(approved).every(key => display[key] === approved[key]);
 }

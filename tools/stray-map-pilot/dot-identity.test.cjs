@@ -90,3 +90,20 @@ test('official adapter retains a local date, stable private key and coarse regio
         assert.equal(prepare({ ...row, ...nonqualifying }), null);
     }
 });
+
+test('shelter intake date is custody evidence, not a fabricated sighting or found date', () => {
+    const row = { impound_no: 'synthetic-shelter-only', data_source: 'Regional Animal Services of King County',
+        record_type: 'FOUND', animal_type: 'Dog', state: 'WA', date_type: 'Received on', date: '2026-11-25T00:00:00.000',
+        current_location: 'King County Pet Adoption Center synthetic private location' };
+    const result = prepare(row);
+    assert.equal(result.payload.observation.precision, 'UNKNOWN');
+    assert.deepEqual(result.payload.report.custody, { status: 'IN_CARE', asOf: {
+        precision: 'DATE', value: '2026-11-25', timeZone: 'America/Los_Angeles' } });
+    assert.equal(allowPayload(result.payload), true);
+    assert.equal(validateTip(Buffer.from(JSON.stringify(result.payload)), {
+        sourcePolicy: SOURCE, submittedAt: '2026-11-27T00:00:00.000Z', contentType: 'application/json',
+    }).success, true);
+    assert.doesNotMatch(JSON.stringify(result.payload), /synthetic private location|synthetic-shelter-only/);
+    assert.equal(prepare({ ...row, current_location: 'In Public Home' }), null);
+    assert.equal(prepare({ ...row, date_type: 'Received on', date: '2026-02-30T00:00:00.000' }), null);
+});

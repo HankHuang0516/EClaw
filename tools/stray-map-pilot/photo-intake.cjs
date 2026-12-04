@@ -9,6 +9,7 @@ const { HANDOFF_ID, SECRET, proofMatches, contentMatches, matchesWorker, createH
 const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
 const { createMoaRefresh } = require('./moa-refresh.cjs');
 const { createMontgomeryRefresh } = require('./montgomery-refresh.cjs');
+const { createKingRefresh } = require('./king-county-refresh.cjs');
 
 const PREFIX = '/external-intake/v1';
 const ID = /^photo_[a-f0-9]{32}$/;
@@ -139,7 +140,7 @@ function publicCard(row) {
     const active = row.case_status === 'ACTIVE' && Number.isFinite(checkedAt);
     return { id: row.id, origin: 'EXTERNAL_PUBLIC_LEAD', type: payload.report.type, animalKind: payload.animal.kind,
         title: payload.display.title, description: legacy ? 'A public King County record reports this animal found in Washington.' : payload.display.description,
-        locale: payload.display.locale, observation: payload.observation,
+        locale: payload.display.locale, observation: payload.observation, custody: payload.report.custody,
         location: { countryCode: payload.location.countryCode, regionCode: payload.location.regionCode, coordinates: null },
         identifyingFeatures: details?.features.map(code => ({ code, label: IDENTIFYING_FEATURES[code] })) ?? [],
         caseStatus: active ? { status: 'ACTIVE', checkedAt: new Date(checkedAt).toISOString() } : null,
@@ -155,7 +156,7 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
@@ -182,6 +183,10 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const montgomeryTimer = montgomery ? setInterval(() => { void montgomery.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     montgomeryTimer?.unref();
     if (montgomery) void montgomery.refresh().catch(() => {});
+    const king = kingRefresh && createKingRefresh({ pool, ready: persistence.ready, enabled });
+    const kingTimer = king ? setInterval(() => { void king.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
+    kingTimer?.unref();
+    if (king) void king.refresh().catch(() => {});
     const uploadTimer = outbox && setInterval(() => {
         if (enabled()) void outbox.processOne().catch(() => {});
     }, 5000);
@@ -195,6 +200,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         if (uploadTimer) clearInterval(uploadTimer);
         if (refreshTimer) clearInterval(refreshTimer);
         if (montgomeryTimer) clearInterval(montgomeryTimer);
+        if (kingTimer) clearInterval(kingTimer);
     });
     let processing = false;
     await app.register(async scope => {
@@ -249,7 +255,8 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
             scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
-            moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, montgomeryAutoRefreshEnabled: Boolean(montgomery), maxOriginalBytes: LIMITS.imageBytes }));
+            moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, montgomeryAutoRefreshEnabled: Boolean(montgomery),
+            kingCountyAutoRefreshEnabled: Boolean(king), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);

@@ -336,6 +336,25 @@ async function main() {
         assert.equal(usCard.claim.url, 'https://www3.montgomerycountymd.gov/311/Solutions.aspx?SolutionId=1-ITHFA');
         assert.ok(!JSON.stringify(usCard).includes(montgomeryKey));
         assert.equal((await post({ withdrawId: usCard.id })).json().receipt.status, 'WITHDRAWN');
+        const king = await fixture('qa-king-shelter', '#355A73');
+        const kingLead = prepare({ impound_no: 'qa-king-shelter', data_source: 'Regional Animal Services of King County',
+            record_type: 'FOUND', animal_type: 'Cat', state: 'WA', date_type: 'Received on', date: '2026-11-25T00:00:00.000',
+            current_location: 'King County Pet Adoption Center synthetic private location' });
+        king.tip = kingLead.payload;
+        king.sourceEvidence = { status: 'ACTIVE', checkedAt: now(), recordKey: kingLead.key,
+            caseUrl: 'https://data.kingcounty.gov/resource/azpa-gwmk/row-abcd_efgh~ijkl.json' };
+        king.photo.verification.recordKey = kingLead.key;
+        king.photo.rights = null;
+        king.publicDetails = { features: [], publishCaseLink: false, claimMethod: 'KING_COUNTY_LOST_PET' };
+        const kingResult = await post(king);
+        assert.equal(kingResult.statusCode, 201, kingResult.body);
+        const kingCard = (await get('/photo-cards')).json().cards[0];
+        assert.equal(kingCard.observation.precision, 'UNKNOWN');
+        assert.equal(kingCard.custody.status, 'IN_CARE');
+        assert.equal(kingCard.custody.asOf.value, '2026-11-25');
+        assert.equal(kingCard.claim.url, 'https://kingcounty.gov/LostAPet');
+        assert.ok(!JSON.stringify(kingCard).includes('synthetic private location'));
+        assert.equal((await post({ withdrawId: kingCard.id })).json().receipt.status, 'WITHDRAWN');
         enabled = false;
         assert.equal((await get('/photo-cards')).statusCode, 503);
         console.log(JSON.stringify({ synthetic: true, receipts: [receipt, other].map(row => 'masked-' + sha(row.id).slice(0, 12)),
@@ -346,7 +365,8 @@ async function main() {
             enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
             twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12,
             globalCaseAccepted: true, globalReplaySameReceipt: true, globalLocalePreserved: true, globalWithdrawalHidden: true,
-            flickrOutboxStored: true, flickrOutboxReplayOneJob: true, scopedAggregateCounts: true, montgomeryClaimCard: true }));
+            flickrOutboxStored: true, flickrOutboxReplayOneJob: true, scopedAggregateCounts: true,
+            montgomeryClaimCard: true, kingShelterCustodyCard: true }));
     } finally { await app.close(); await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

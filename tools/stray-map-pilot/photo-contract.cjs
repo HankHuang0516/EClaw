@@ -12,7 +12,7 @@ const exact = (value, keys) => value && Object.getPrototypeOf(value) === Object.
 const captureChecks = ['originalCapture', 'sameAnimalConfirmed', 'animalRecognizable', 'noFacesOrPlates', 'noPersonalData', 'noSensitiveVisualLocation'];
 const denied = (error, status = 422) => ({ status, error });
 const CASE_URL_PREFIX = `${SOURCE.origin}/resource/azpa-gwmk/`;
-const SYSTEM_CASE_ID = /^row-[a-z\d]{4}-[a-z\d]{4}\.[a-z\d]{4}\.json$/;
+const SYSTEM_CASE_ID = /^row-[a-z\d]{4}[-._~][a-z\d]{4}[-._~][a-z\d]{4}\.json$/;
 const IDENTIFYING_FEATURES = Object.freeze({
     BLACK_COAT: 'Black coat', WHITE_COAT: 'White coat', BROWN_COAT: 'Brown coat', TAN_COAT: 'Tan coat',
     GRAY_COAT: 'Gray coat', ORANGE_COAT: 'Orange coat', BRINDLE_COAT: 'Brindle coat', TABBY_COAT: 'Tabby coat',
