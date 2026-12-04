@@ -25,6 +25,7 @@ app.post('/api/aihankapps/stray-map/feedback',(req,res) => {
 });
 app.use('/AiHankApps/stray-map',express.static(path.resolve(__dirname,'../../public/AiHankApps/stray-map')));
 app.use('/AiHankApps/stray-map-settings',express.static(path.resolve(__dirname,'../../public/AiHankApps/stray-map-settings')));
+app.use('/AiHankApps/stray-map-i18n',express.static(path.resolve(__dirname,'../../public/AiHankApps/stray-map-i18n')));
 (async () => {
     const server=app.listen(0,'127.0.0.1'); await new Promise(r=>server.once('listening',r));
     let browser,checks=0;
@@ -32,7 +33,7 @@ app.use('/AiHankApps/stray-map-settings',express.static(path.resolve(__dirname,'
         const base=`http://127.0.0.1:${server.address().port}`;
         browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
         for(const viewport of [{width:1280,height:900},{width:390,height:844}]) {
-            const page=await browser.newPage({viewport});
+            const page=await browser.newPage({viewport,locale:'zh-TW'});
             page.on('pageerror', e => console.error('PAGE_ERROR',e.message));
             await page.route('https://api-production-8bc1.up.railway.app/**',r=>r.fulfill({status:404,body:''}));
             await page.goto(base+'/AiHankApps/stray-map/');

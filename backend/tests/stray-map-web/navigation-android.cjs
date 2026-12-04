@@ -17,6 +17,7 @@ app.get('/api/aihankapps/stray-map/cards',(req,res)=>{const start=req.query.curs
 app.post('/api/aihankapps/stray-map/feedback',(req,res)=>res.status(201).json({success:true,saved:true,id:req.body.id}));
 app.use('/AiHankApps/stray-map',express.static(path.resolve(__dirname,'../../public/AiHankApps/stray-map')));
 app.use('/AiHankApps/stray-map-settings',express.static(path.resolve(__dirname,'../../public/AiHankApps/stray-map-settings')));
+app.use('/AiHankApps/stray-map-i18n',express.static(path.resolve(__dirname,'../../public/AiHankApps/stray-map-i18n')));
 (async()=>{
  const server=app.listen(0,'127.0.0.1'); await new Promise(r=>server.once('listening',r)); const port=server.address().port; let forward, browser;
  try {
