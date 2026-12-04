@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/stray-map-facility-ci.yml'
+      - '.github/workflows/stray-map-dot-photo-read.yml'
       - 'tools/stray-map-pilot/**'
       - 'tools/stray-map-intake/**'
 
@@ -29,7 +30,7 @@ jobs:
           git -C "$fixture_root" config core.hooksPath /dev/null
           git -C "$fixture_root" config core.sparseCheckout true
           git -C "$fixture_root" config core.sparseCheckoutCone false
-          printf '%s\n' '/tools/stray-map-pilot/' '/tools/stray-map-intake/' > "$fixture_root/.git/info/sparse-checkout"
+          printf '%s\n' '/tools/stray-map-pilot/' '/tools/stray-map-intake/' '/.github/workflows/stray-map-dot-photo-read.yml' > "$fixture_root/.git/info/sparse-checkout"
           git -C "$fixture_root" remote add origin https://github.com/HankHuang0516/EClaw.git
           git -C "$fixture_root" config remote.origin.promisor true
           git -C "$fixture_root" config remote.origin.partialclonefilter blob:none
@@ -37,6 +38,12 @@ jobs:
           git -C "$fixture_root" checkout --quiet --detach FETCH_HEAD
           [[ "$(git -C "$fixture_root" rev-parse HEAD)" == "$GITHUB_SHA" ]]
           test -f "$fixture_root/tools/stray-map-pilot/ci-fixture/package.json"
+      - name: Test receipt lookup in the existing read-only workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/stray-facility-public-source"
+          node --test tools/stray-map-pilot/photo-read-workflow.test.cjs
       - name: Require a reviewed transitive dependency lock
         shell: bash
         run: |

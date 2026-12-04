@@ -40,5 +40,35 @@ jobs:
           const fields = ['received', 'flickrStored', 'flickrPending', 'flickrUncertain', 'flickrUntracked', 'visible', 'withdrawn'];
           if (stats.success !== true || fields.some(field => !Number.isSafeInteger(stats[field]) || stats[field] < 0)) throw Error('PHOTO_STATS_INVALID');
           console.log('PHOTO_TOTALS ' + JSON.stringify(Object.fromEntries(fields.map(field => [field, stats[field]]))));
+          // A read branch may name an existing *public* photo ID. Random probe
+          // branches simply receive 404; the read role cannot create reports.
+          const match = /^refs\/heads\/dot-photo-read\/v1\/([a-f0-9]{32})$/.exec(process.env.GITHUB_REF);
+          if (!match) throw Error('PHOTO_READ_REF_INVALID');
+          const receiptId = 'photo_' + match[1];
+          const receiptResponse = await fetch(base + '/photo-receipts/' + receiptId, {
+              headers: { authorization: 'Bearer ' + value }, redirect: 'error'
+          });
+          if (receiptResponse.status === 404) {
+              console.log('PHOTO_RECEIPT_CHECK ' + JSON.stringify({ exists: false }));
+          } else {
+              if (receiptResponse.status !== 200) throw Error('PHOTO_RECEIPT_UNAVAILABLE');
+              const result = await receiptResponse.json();
+              const receipt = result?.receipt;
+              if (result?.success !== true || receipt?.id !== receiptId
+                  || !['PUBLISHED', 'WITHDRAWN', 'EXPIRED'].includes(receipt.status)
+                  || typeof receipt.publicVisible !== 'boolean'
+                  || receipt.publicVisible !== (receipt.status === 'PUBLISHED')
+                  || !Number.isFinite(Date.parse(receipt.submittedAt))
+                  || !Number.isFinite(Date.parse(receipt.visibleUntil))
+                  || new Date(receipt.submittedAt).toISOString() !== receipt.submittedAt
+                  || new Date(receipt.visibleUntil).toISOString() !== receipt.visibleUntil
+                  || (receipt.photoStorage && (receipt.photoStorage.provider !== 'flickr'
+                      || !['STORED', 'PENDING', 'UPLOADING', 'UNCERTAIN', 'WITHDRAWN'].includes(receipt.photoStorage.status)))) {
+                  throw Error('PHOTO_RECEIPT_INVALID');
+              }
+              console.log('PHOTO_RECEIPT_CHECK ' + JSON.stringify({ exists: true, status: receipt.status,
+                  publicVisible: receipt.publicVisible, submittedAt: receipt.submittedAt,
+                  visibleUntil: receipt.visibleUntil, photoStorage: receipt.photoStorage?.status ?? null }));
+          }
           console.log('PHOTO_READ_FRESH_EXECUTION read=200 write=403');
           NODE
