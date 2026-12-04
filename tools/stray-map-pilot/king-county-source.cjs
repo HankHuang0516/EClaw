@@ -4,10 +4,15 @@ const { SOURCE } = require('./dot-identity.cjs');
 const sha = value => createHash('sha256').update(value).digest('hex');
 const CASE_PREFIX = 'https://data.kingcounty.gov/resource/azpa-gwmk/';
 const CASE_ID = /^row-[a-z\d]{4}[-._~][a-z\d]{4}[-._~][a-z\d]{4}\.json$/;
-function sourceRecordKey(row, scope = SOURCE) {
-    if (row?.data_source !== 'Regional Animal Services of King County' || row.record_type !== 'FOUND'
-        || typeof row.impound_no !== 'string' || !/^[a-zA-Z0-9-]{1,32}$/.test(row.impound_no)) return null;
+const FACILITY_ID = 'KING_COUNTY_PET_ADOPTION_CENTER';
+const FACILITY_EXACT_LOCATION = 'King County Pet Adoption Center 21615 64TH AVE S KENT, WA 98032';
+function candidateRecordKey(row, scope = SOURCE) {
+    if (typeof row?.impound_no !== 'string' || !/^[a-zA-Z0-9-]{1,32}$/.test(row.impound_no)) return null;
     return sha(JSON.stringify([scope.publisherId, scope.datasetId, row.impound_no]));
+}
+function sourceRecordKey(row, scope = SOURCE) {
+    if (row?.data_source !== 'Regional Animal Services of King County' || row.record_type !== 'FOUND') return null;
+    return candidateRecordKey(row, scope);
 }
 function shelterEvidence(row, caseUrl) {
     const key = sourceRecordKey(row);
@@ -31,4 +36,4 @@ function shelterEvidence(row, caseUrl) {
     image.searchParams.set('RES', 'Detail'); image.searchParams.set('LOCATION', 'KING'); image.searchParams.set('ID', animalId);
     return { key, date, imageUrl: image.href };
 }
-module.exports = { CASE_PREFIX, CASE_ID, sourceRecordKey, shelterEvidence };
+module.exports = { CASE_PREFIX, CASE_ID, FACILITY_ID, FACILITY_EXACT_LOCATION, candidateRecordKey, sourceRecordKey, shelterEvidence };
