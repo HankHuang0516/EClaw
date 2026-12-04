@@ -127,6 +127,13 @@ async function main(){
             if(!autoProof)await new Promise(resolve=>setTimeout(resolve,20));
         }
         assert.ok(autoProof);assert.equal(automatic.counts.ddl,1);
+        let autoStatus;
+        for(let n=0;n<100;n++) {
+            autoStatus=(await automatic.get('/external-intake/v1/photo-status')).json().kingRefreshState;
+            if(autoStatus.state==='OK') break;
+            await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        assert.deepEqual(autoStatus,{state:'OK',facilityProof:true,checkedAt:at,examined:1,refreshed:1});
         await automatic.app.close();apps.pop();
         // Only this freshly-created synthetic database is modified in these failure cases.
         await pool.query('DROP TABLE stray_dot_photo_v1.facility_refresh');
@@ -134,6 +141,15 @@ async function main(){
         await blocker.query(`CREATE TABLE stray_dot_photo_v1.facility_refresh (
             facility_id text PRIMARY KEY CHECK (facility_id='KING_COUNTY_PET_ADOPTION_CENTER'),run_id uuid NOT NULL,
             state text NOT NULL CHECK(state IN ('CHECKING','COMPLETE','UNAVAILABLE')),started_at timestamptz NOT NULL)`);
+        const autoLocked=await appFor(true,instrument(pool),true);
+        let failedStatus;
+        for(let n=0;n<150;n++) {
+            failedStatus=(await autoLocked.get('/external-intake/v1/photo-status')).json().kingRefreshState;
+            if(failedStatus.state==='ERROR') break;
+            await new Promise(resolve=>setTimeout(resolve,20));
+        }
+        assert.deepEqual(failedStatus,{state:'ERROR',facilityProof:true,code:'55P03'});
+        await autoLocked.app.close();apps.pop();
         const locked=await appFor(true);
         const failed=assert.rejects(locked.local.opts.ready(),error=>error.code==='55P03');
         const ordinaryReads=await Promise.all(Array.from({length:8},(_,i)=>locked.get(

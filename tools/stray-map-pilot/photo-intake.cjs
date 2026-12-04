@@ -273,9 +273,21 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     montgomeryTimer?.unref();
     if (montgomery) void montgomery.refresh().catch(() => {});
     const king = kingRefresh && createKingRefresh({ pool, ready: persistence.kingReady, enabled, facilityProof: kingFacilityProof });
-    const kingTimer = king ? setInterval(() => { void king.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
+    let kingRefreshState = { state:king ? 'STARTING' : 'DISABLED', facilityProof:kingFacilityProof };
+    async function runKingRefresh() {
+        try {
+            const result = await king.refresh();
+            if (result) kingRefreshState = { state:'OK', facilityProof:kingFacilityProof, checkedAt:now(),
+                examined:result.examined, refreshed:result.refreshed };
+        } catch (error) {
+            const code = error.cause?.code || error.code || error.message;
+            kingRefreshState = { state:'ERROR', facilityProof:kingFacilityProof,
+                code:typeof code === 'string' && /^[A-Z0-9_]{1,50}$/.test(code) ? code : 'SOURCE_UNAVAILABLE' };
+        }
+    }
+    const kingTimer = king ? setInterval(() => { void runKingRefresh(); }, 5 * 60 * 1000) : null;
     kingTimer?.unref();
-    if (king) void king.refresh().catch(() => {});
+    if (king) void runKingRefresh();
     const nokill = nokillRefresh && createNoKillRefresh({ pool, ready: persistence.ready, enabled });
     const nokillTimer = nokill ? setInterval(() => { void nokill.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     nokillTimer?.unref();
@@ -355,7 +367,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
             scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
             moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, montgomeryAutoRefreshEnabled: Boolean(montgomery),
-            kingCountyAutoRefreshEnabled: Boolean(king), noKillAutoRefreshEnabled: Boolean(nokill),
+            kingCountyAutoRefreshEnabled: Boolean(king), kingRefreshState, noKillAutoRefreshEnabled: Boolean(nokill),
             museauxAutoRefreshEnabled: Boolean(museaux), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
