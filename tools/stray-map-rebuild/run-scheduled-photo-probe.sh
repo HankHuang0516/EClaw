@@ -15,7 +15,8 @@ case "${1:-scheduled}" in
     museaux-refresh) fixture_db=stray_museaux_refresh_fixture; probe=tools/stray-map-pilot/museaux-refresh-probe.cjs ;;
     scalable-read) fixture_db=stray_photo_read_fixture; probe=tools/stray-map-pilot/photo-scalable-read-probe.cjs ;;
     king-facility) fixture_db=stray_king_facility_fixture; probe=tools/stray-map-pilot/king-facility-map-probe.cjs ;;
-    *) echo 'Expected scheduled, publish, flickr, moa-refresh, montgomery-refresh, king-refresh, nokill-refresh, museaux-refresh, scalable-read or king-facility' >&2; exit 2 ;;
+    facility-mount) fixture_db=stray_facility_mount_fixture; probe=tools/stray-map-pilot/king-facility-mount-probe.cjs ;;
+    *) echo 'Expected scheduled, publish, flickr, moa-refresh, montgomery-refresh, king-refresh, nokill-refresh, museaux-refresh, scalable-read, king-facility or facility-mount' >&2; exit 2 ;;
 esac
 fixture_host=fixture.railway.internal
 fixture_password=fixture-local-only

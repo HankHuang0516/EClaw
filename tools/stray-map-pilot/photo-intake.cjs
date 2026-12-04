@@ -244,13 +244,17 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, nokillRefresh = true, museauxRefresh = true, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, facilityMap = false, nokillRefresh = true, museauxRefresh = true, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
     }
     if (photoStorage !== null && typeof photoStorage.putImage !== 'function') throw Error('PHOTO_STORAGE_REQUIRED');
     if (typeof kingFacilityProof !== 'boolean') throw Error('INVALID_FACILITY_PROOF_CONFIGURATION');
+    if (typeof facilityMap !== 'boolean' || (facilityMap && (kingRefresh !== true || kingFacilityProof !== true))) {
+        throw Error('INVALID_FACILITY_MAP_CONFIGURATION');
+    }
+    const installFacilityMap = facilityMap ? require('./king-facility-map.cjs').install : null;
     const persistence = createPhotos(pool, photoStorage, kingFacilityProof);
     const handoffs = createHandoffs(pool, persistence.ready);
     const outbox = photoStorage && createFlickrOutbox({ pool, ready: persistence.ready, storage: photoStorage });
@@ -485,6 +489,9 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             return reply.type('image/jpeg').send(row.image);
         });
     });
+    // The intake scope maps parser errors to 413/415; keep public-map 429 and
+    // other HTTP errors under the parent server's existing error handler.
+    if (installFacilityMap) await installFacilityMap(app, { pool, enabled, now });
 }
 
 module.exports = { install, publicCard };
