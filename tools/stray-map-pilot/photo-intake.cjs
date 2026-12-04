@@ -3,10 +3,11 @@
 const { randomUUID } = require('node:crypto');
 const { LIMITS, parseBody } = require('../stray-map-intake/contract');
 const { SOURCE } = require('./dot-identity.cjs');
-const { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha } = require('./photo-contract.cjs');
+const { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha } = require('./photo-contract.cjs');
 const { PilotError } = require('./store.cjs');
 const { HANDOFF_ID, SECRET, proofMatches, contentMatches, matchesWorker, createHandoffs } = require('./photo-handoff.cjs');
 const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
+const { createMoaRefresh } = require('./moa-refresh.cjs');
 
 const PREFIX = '/external-intake/v1';
 const ID = /^photo_[a-f0-9]{32}$/;
@@ -16,6 +17,7 @@ const LICENSE_URLS = {
 };
 const PUBLIC_CASE_CREDIT = 'data provided by permission of King County';
 const CLAIM_URL = 'https://kingcounty.gov/LostAPet';
+const TAIWAN_CLAIM_URL = 'https://www.pet.gov.tw/AnimalApp/AnnounceMent_Announce.aspx';
 
 function createPhotos(pool, photoStorage) {
     let initialization;
@@ -141,14 +143,16 @@ function publicCard(row) {
         caseStatus: active ? { status: 'ACTIVE', checkedAt: new Date(checkedAt).toISOString() } : null,
         source: { label: legacy ? 'Regional Animal Services of King County' : new URL(row.case_url).hostname,
             credit: legacy ? PUBLIC_CASE_CREDIT : null,
-            url: details?.publishCaseLink ? row.case_url : null },
-        claim: details?.claimMethod === OFFICIAL_CLAIM_METHOD ? { label: 'How to reclaim a lost pet', url: CLAIM_URL } : null,
+            url: details?.publishCaseLink ? row.case_url : null,
+            ...(details?.caseReference && { reference: details.caseReference }) },
+        claim: details?.claimMethod === OFFICIAL_CLAIM_METHOD ? { label: 'How to reclaim a lost pet', url: CLAIM_URL }
+            : details?.claimMethod === TAIWAN_CLAIM_METHOD ? { label: '查詢收容公告', url: TAIWAN_CLAIM_URL } : null,
         mapMarkerEligible: false, photo: { url: `${PREFIX}/photo-media/${row.id}`, credit: rights?.credit ?? null,
             creditUrl: rights?.creditUrl ?? null, license: rights?.license ?? null, licenseUrl: LICENSE_URLS[rights?.license] || null, changes: 'Metadata removed' },
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
@@ -157,6 +161,10 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const persistence = createPhotos(pool, photoStorage);
     const handoffs = createHandoffs(pool, persistence.ready);
     const outbox = photoStorage && createFlickrOutbox({ pool, ready: persistence.ready, storage: photoStorage });
+    const refresher = moaRefresh && createMoaRefresh({ pool, ready: persistence.ready, enabled });
+    const refreshTimer = refresher && setInterval(() => { void refresher.refresh().catch(() => {}); }, 5 * 60 * 1000);
+    refreshTimer?.unref();
+    if (refresher) void refresher.refresh().catch(() => {});
     const uploadTimer = outbox && setInterval(() => {
         if (enabled()) void outbox.processOne().catch(() => {});
     }, 5000);
@@ -165,7 +173,11 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         if (enabled()) void handoffs.purge(now()).catch(() => {});
     }, 60000);
     cleanup.unref();
-    app.addHook('onClose', async () => { clearInterval(cleanup); if (uploadTimer) clearInterval(uploadTimer); });
+    app.addHook('onClose', async () => {
+        clearInterval(cleanup);
+        if (uploadTimer) clearInterval(uploadTimer);
+        if (refreshTimer) clearInterval(refreshTimer);
+    });
     let processing = false;
     await app.register(async scope => {
         const authorized = new WeakMap();
@@ -218,7 +230,8 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         }
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
-            scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage), maxOriginalBytes: LIMITS.imageBytes }));
+            scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
+            moaAutoRefreshEnabled: Boolean(refresher), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);

@@ -46,6 +46,8 @@ node tools/stray-map-pilot/dot-photo-client.cjs --submit-verified /private/MANIF
 
 全球來源可在 `tip.source` 填寫穩定的 `publisherId`、`datasetId`、`recordKey`，以來源組合與案件鍵去重。`sourceEvidence.caseUrl` 填可核實案件的 HTTPS 網址，`checkedAt` 是本次來源核對時刻。`tip.location` 填國別與概略行政區，`tip.observation` 保留實際可知的日期或時間精度。無法確認仍有效或不具可用概略區域時暫不送件。`tip.display` 以來源地語言撰寫公開資訊，避免放入個資或敏感位置。`photo.rights` 可填 `null`，也可沿用既有權利紀錄格式。來源狀態與照片符合案件的查核由送件者執行，伺服器不代抓來源。
 
+農業部資料可由 `tools/stray-map-pilot/moa-source.cjs` 轉換。該轉換只保留資料列中明確出現的拾獲縣市，並把公開收容編號與官方認領查詢入口放進卡片。`sourceEvidence.photoUrl` 私下記錄官方圖片網址。服務每五分鐘重新查詢農業部 API，只有仍為開放狀態、案件鍵、拾獲縣市及圖片網址一致的案件會延長有效期限。來源中斷、資料缺席、重複鍵、照片變更或已撤回的案件不會被該次查詢延長。
+
 ## 同一則照片卡的案情欄位（隔離候選）
 
 照片封套可另帶 `publicDetails`。`features` 使用程式列出的[辨識特徵代碼](../tools/stray-map-pilot/photo-contract.cjs)，例如 `BLACK_COAT` 和 `WHITE_CHEST`，最多五項。Dot 只填已核實可公開的特徵。`publishCaseLink: true` 表示 Dot 已核實指定的 Socrata 單筆原案可安全連出。若原案連結會曝露私人資料或敏感位置，填 `false`。`claimMethod` 使用 `KING_COUNTY_LOST_PET` 顯示官方認領說明，無可核對的指引時填 `null`。來源連結和認領連結取自既有來源政策及程式固定路徑。這些欄位使用固定選項。

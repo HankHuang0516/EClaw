@@ -27,6 +27,8 @@ function prepareMoa(row) {
         || !['www.pet.gov.tw', 'asms.coa.gov.tw'].includes(image.hostname)) return null;
     const recordKey = createHash('sha256').update(JSON.stringify(['tw-moa', 'animal-shelter', String(row.animal_id)])).digest('hex');
     const kind = row.animal_kind === '狗' ? 'DOG' : 'CAT';
+    const caseReference = typeof row.animal_subid === 'string' && /^(?=.*[A-Z])[A-Z0-9-]{1,32}$/.test(row.animal_subid)
+        ? row.animal_subid : null;
     return {
         recordKey,
         imageUrl: image.href,
@@ -41,8 +43,9 @@ function prepareMoa(row) {
             photos: [],
             report: { type: 'FOUND', locationMeaning: 'FOUND_AT', custody: { status: 'UNKNOWN', asOf: UNKNOWN } },
         },
-        sourceEvidence: { caseUrl: DATASET_URL, recordKey },
-        publicDetails: { features: [], publishCaseLink: false, claimMethod: null },
+        sourceEvidence: { caseUrl: DATASET_URL, recordKey, photoUrl: image.href },
+        publicDetails: { features: [], publishCaseLink: true, claimMethod: 'TAIWAN_SHELTER_SEARCH',
+            ...(caseReference && { caseReference }) },
     };
 }
 

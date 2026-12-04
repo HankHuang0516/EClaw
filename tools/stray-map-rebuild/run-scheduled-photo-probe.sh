@@ -8,7 +8,8 @@ case "${1:-scheduled}" in
     scheduled) fixture_db=stray_photo_schedule_fixture; probe=tools/stray-map-rebuild/scheduled-photo-probe.cjs ;;
     publish) fixture_db=stray_photo_publish_fixture; probe=tools/stray-map-pilot/photo-publish-probe.cjs ;;
     flickr) fixture_db=stray_flickr_outbox_fixture; probe=tools/stray-map-pilot/photo-flickr-outbox-probe.cjs ;;
-    *) echo 'Expected scheduled, publish or flickr' >&2; exit 2 ;;
+    moa-refresh) fixture_db=stray_moa_refresh_fixture; probe=tools/stray-map-pilot/moa-refresh-probe.cjs ;;
+    *) echo 'Expected scheduled, publish, flickr or moa-refresh' >&2; exit 2 ;;
 esac
 fixture_host=fixture.railway.internal
 fixture_password=fixture-local-only

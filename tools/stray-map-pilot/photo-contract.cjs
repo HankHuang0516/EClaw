@@ -20,6 +20,8 @@ const IDENTIFYING_FEATURES = Object.freeze({
     DARK_MASK: 'Dark facial markings', MISMATCHED_EYES: 'Different eye colors',
 });
 const OFFICIAL_CLAIM_METHOD = 'KING_COUNTY_LOST_PET';
+const TAIWAN_CLAIM_METHOD = 'TAIWAN_SHELTER_SEARCH';
+const TAIWAN_DATASET_URL = 'https://data.gov.tw/dataset/85903';
 
 function isPublicCaseURL(url) {
     return typeof url === 'string' && url.startsWith(CASE_URL_PREFIX)
@@ -32,13 +34,18 @@ function isSourceCaseURL(url) {
 }
 
 function validPublicDetails(details, caseUrl, global = false) {
-    return exact(details, ['features', 'publishCaseLink', 'claimMethod'])
+    const keys = ['features', 'publishCaseLink', 'claimMethod'];
+    if (Object.hasOwn(details ?? {}, 'caseReference')) keys.push('caseReference');
+    return exact(details, keys)
         && Array.isArray(details.features) && details.features.length <= 5
         && details.features.every(code => typeof code === 'string' && Object.hasOwn(IDENTIFYING_FEATURES, code))
         && new Set(details.features).size === details.features.length
         && (details.publishCaseLink === false || (details.publishCaseLink === true
             && (global ? canonicalSourceURL(caseUrl) === caseUrl : isPublicCaseURL(caseUrl))))
-        && (details.claimMethod === null || (!global && details.claimMethod === OFFICIAL_CLAIM_METHOD));
+        && (details.claimMethod === null || (!global && details.claimMethod === OFFICIAL_CLAIM_METHOD)
+            || (global && caseUrl === TAIWAN_DATASET_URL && details.claimMethod === TAIWAN_CLAIM_METHOD))
+        && (!Object.hasOwn(details, 'caseReference') || (global && caseUrl === TAIWAN_DATASET_URL
+            && typeof details.caseReference === 'string' && /^(?=.*[A-Z])[A-Z0-9-]{1,32}$/.test(details.caseReference)));
 }
 
 function isPublicText(value) {
@@ -74,8 +81,12 @@ function validatePhotoSubmission(raw, { type = 'application/json', encoding = 'i
             || !isPublicText(tip.display.description))
         || key !== tip.source.recordKey) return denied('PHOTO_TIP_SCOPE_REJECTED', 403);
 
-    if (!exact(sourceEvidence, ['status', 'checkedAt', 'caseUrl', 'recordKey']) || sourceEvidence.status !== 'ACTIVE'
+    const evidenceKeys = ['status', 'checkedAt', 'caseUrl', 'recordKey'];
+    if (Object.hasOwn(sourceEvidence ?? {}, 'photoUrl')) evidenceKeys.push('photoUrl');
+    if (!exact(sourceEvidence, evidenceKeys) || sourceEvidence.status !== 'ACTIVE'
         || sourceEvidence.recordKey !== tip.source.recordKey) return denied('SOURCE_ACTIVE_PROOF_REQUIRED', 403);
+    if (Object.hasOwn(sourceEvidence, 'photoUrl') && (typeof sourceEvidence.photoUrl !== 'string'
+        || canonicalSourceURL(sourceEvidence.photoUrl) !== sourceEvidence.photoUrl)) return denied('SOURCE_PHOTO_URL_INVALID', 403);
     const checkedAt = Date.parse(sourceEvidence.checkedAt), time = Date.parse(now);
     if (!Number.isFinite(checkedAt) || new Date(checkedAt).toISOString() !== sourceEvidence.checkedAt
         || checkedAt > time || time - checkedAt >= MAX_CASE_EVIDENCE_AGE_MS) return denied('SOURCE_ACTIVE_PROOF_EXPIRED', 403);
@@ -106,4 +117,4 @@ function validatePhotoSubmission(raw, { type = 'application/json', encoding = 'i
     }, tip: checked.canonicalPayload, visibleUntil: new Date(checkedAt + MAX_CASE_EVIDENCE_AGE_MS).toISOString() };
 }
 
-module.exports = { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha };
+module.exports = { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha };

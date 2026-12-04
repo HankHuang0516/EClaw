@@ -7,6 +7,7 @@ const { install } = require('./photo-intake.cjs');
 const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
 const { sha } = require('./photo-contract.cjs');
 const { prepare } = require('./dot-submit.cjs');
+const { prepareMoa } = require('./moa-source.cjs');
 const { makeHandoff, deliver } = require('./dot-photo-client.cjs');
 const { PHOTO_AUDIENCE, PHOTO_READ_AUDIENCE, ISSUER, REPOSITORY, createSourceVerifier } = require('./dot-identity.cjs');
 
@@ -98,15 +99,13 @@ async function main() {
         }
         const a = await fixture('qa-local-a', '#2C6E4A', systemRowID), b = await fixture('qa-local-b', '#4970A5');
         const c = await fixture('qa-local-c', '#447A58');
-        const globalKey = sha('synthetic-taipei-case');
-        c.tip.source = { ...c.tip.source, publisherId: 'taipei-shelter', datasetId: 'synthetic-found', recordKey: globalKey };
-        c.tip.location = { countryCode: 'TW', regionCode: 'TW-TPE', sensitivity: 'NONE' };
-        c.tip.observation = { precision: 'DATE', value: '2026-11-25', timeZone: 'Asia/Taipei' };
-        c.tip.display = { locale: 'zh-TW', title: '拾獲犬隻', description: '來源通報在臺北拾獲一隻狗。' };
-        c.sourceEvidence = { ...c.sourceEvidence, recordKey: globalKey, caseUrl: 'https://example.org/animals/synthetic-case' };
-        c.photo.verification.recordKey = globalKey;
+        const global = prepareMoa({ animal_id: '12345', animal_subid: 'TEST-12345', animal_kind: '狗', animal_status: 'OPEN',
+            animal_foundplace: '臺北市合成地址', album_file: 'https://www.pet.gov.tw/synthetic.jpg' });
+        c.tip = global.tip;
+        c.sourceEvidence = { status: 'ACTIVE', checkedAt: now(), ...global.sourceEvidence };
+        c.photo.verification.recordKey = global.recordKey;
         c.photo.rights = null;
-        c.publicDetails = { features: ['BLACK_COAT'], publishCaseLink: true, claimMethod: null };
+        c.publicDetails = global.publicDetails;
         a.publicDetails = { features: ['BLACK_COAT', 'WHITE_CHEST'], publishCaseLink: true, claimMethod: 'KING_COUNTY_LOST_PET' };
         const invalid = makeHandoff(Buffer.from('{}'));
         const reserved = '/photo-handoffs/' + invalid.id + '/open';
@@ -302,8 +301,11 @@ async function main() {
         const globalCard = [...page1.cards, ...page2.cards].find(card => card.id === third.json().receipt.id);
         assert.equal(globalCard.locale, 'zh-TW');
         assert.equal(globalCard.location.countryCode, 'TW');
-        assert.equal(globalCard.observation.timeZone, 'Asia/Taipei');
-        assert.equal(globalCard.source.url, 'https://example.org/animals/synthetic-case');
+        assert.equal(globalCard.observation.precision, 'UNKNOWN');
+        assert.equal(globalCard.source.url, 'https://data.gov.tw/dataset/85903');
+        assert.equal(globalCard.source.reference, 'TEST-12345');
+        assert.equal(globalCard.claim.url, 'https://www.pet.gov.tw/AnimalApp/AnnounceMent_Announce.aspx');
+        assert.ok(!JSON.stringify(globalCard).includes('合成地址'));
         assert.equal(globalCard.photo.license, null);
         assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 200);
         const globalWithdrawal = await post({ withdrawId: globalCard.id });

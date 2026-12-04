@@ -14,6 +14,9 @@ test('adapts an open synthetic shelter record without inventing a time or exposi
     assert.equal(candidate.tip.observation.precision, 'UNKNOWN');
     assert.equal(candidate.tip.report.type, 'FOUND');
     assert.equal(candidate.tip.display.locale, 'zh-TW');
+    assert.equal(candidate.sourceEvidence.photoUrl, row.album_file);
+    assert.equal(candidate.publicDetails.claimMethod, 'TAIWAN_SHELTER_SEARCH');
+    assert.equal(candidate.publicDetails.caseReference, row.animal_subid);
     assert.doesNotMatch(JSON.stringify(candidate.tip), /合成路|PRIVATE-SYNTHETIC|0912345678/);
     assert.equal(prepareMoa({ ...row, animal_foundplace: '台北市另一地' }).recordKey, candidate.recordKey);
     const policy = { verified: true, publisherId: 'tw-moa', datasetId: 'animal-shelter',
