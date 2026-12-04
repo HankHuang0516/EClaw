@@ -3,6 +3,10 @@
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { createHash } = require('node:crypto');
+const dns = require('node:dns/promises');
+const net = require('node:net');
+const ciFixture = process.env.STRAY_FACILITY_CI === '1';
+if (ciFixture) globalThis.fetch = async () => { throw Error('SYNTHETIC_NETWORK_DISABLED'); };
 const { SOURCE } = require('./dot-identity.cjs');
 const { CASE_PREFIX, FACILITY_EXACT_LOCATION } = require('./king-county-source.cjs');
 const { prepare } = require('./dot-submit.cjs');
@@ -17,13 +21,20 @@ king.createKingRefresh = options => {
 };
 const intake = require('./photo-intake.cjs');
 king.createKingRefresh = createKing;
-const DSN = 'postgresql://postgres:fixture-local-only@fixture.railway.internal:5432/stray_facility_mount_fixture';
+const DSN = ciFixture ? 'postgresql://postgres:fixture-ci-only@stray-fixture:5432/stray_facility_mount_fixture'
+    : 'postgresql://postgres:fixture-local-only@fixture.railway.internal:5432/stray_facility_mount_fixture';
 const BASE = '/external-intake/v1/facility-map';
 const BOX = '?west=-123&south=47&east=-122&north=48';
 const sha = value => createHash('sha256').update(value).digest('hex');
 async function main() {
     assert.equal(process.env.DATABASE_URL, DSN); assert.equal(process.platform, 'linux'); assert.equal(process.arch, 'x64');
-    const deps = createRequire('/app/package.json'), { Pool } = deps('pg'), sharp = deps('sharp');
+    if (ciFixture) {
+        assert.equal(process.env.STRAY_SYNTHETIC_NETWORK, 'internal-only-v1');
+        assert.ok(require('node:fs').existsSync('/app/package.json'), 'CI fixture package must be mounted at /app');
+        for (const key of ['PGHOST','PGHOSTADDR','PGPORT','PGUSER','PGDATABASE','PGSERVICE','PGSERVICEFILE','PGOPTIONS','PGPASSWORD','PGSSLMODE']) assert.equal(process.env[key],undefined);
+    }
+    const deps = createRequire('/app/package.json');
+    const { Pool } = deps('pg'), sharp = deps('sharp');
     const pool = new Pool({ connectionString: DSN, max: 4, connectionTimeoutMillis: 10000, query_timeout: 15000 });
     const apps = [];
     let clock = Date.parse('2026-12-04T00:00:00.000Z'), sourceMode = 'normal';
@@ -60,6 +71,22 @@ async function main() {
         return { app, state, get: (url, headers) => app.inject({ method: 'GET', url, headers }) };
     }
     try {
+        if (ciFixture) {
+            const addresses = await dns.lookup('stray-fixture',{all:true});
+            const privateIPv4 = value => {
+                if (net.isIP(value) !== 4) return false;
+                const [a,b] = value.split('.').map(Number);
+                return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+            };
+            assert.ok(addresses.length > 0 && addresses.every(item => privateIPv4(item.address)));
+            const target = (await pool.query(`SELECT current_database() AS db,current_user AS usr,
+                current_setting('server_version_num')::int AS version,
+                inet_server_addr()::text AS server,inet_client_addr()::text AS client`)).rows[0];
+            assert.equal(target.db,'stray_facility_mount_fixture'); assert.equal(target.usr,'postgres');
+            assert.ok(target.version >= 170000 && target.version < 180000);
+            assert.ok(target.server && addresses.some(item => item.address === target.server.split('/')[0]));
+            assert.ok(target.client && privateIPv4(target.client.split('/')[0]));
+        }
         await pool.query('CREATE EXTENSION IF NOT EXISTS postgis');
         assert.match((await pool.query('SELECT PostGIS_Version() AS v')).rows[0].v, /^3\./);
         for (const extra of [{}, { facilityMap: false }, { facilityMap: false, kingRefresh: true, kingFacilityProof: false }]) {

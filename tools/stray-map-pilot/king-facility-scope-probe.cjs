@@ -3,6 +3,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const fs = require('node:fs');
+const ciFixture = process.env.STRAY_FACILITY_CI === '1';
+if (ciFixture) {
+    assert.equal(process.env.STRAY_SYNTHETIC_NETWORK, 'internal-only-v1');
+    assert.ok(fs.existsSync('/app/package.json'), 'CI fixture package must be mounted at /app');
+    globalThis.fetch = async () => { throw Error('SYNTHETIC_NETWORK_DISABLED'); };
+}
 const packagePath = fs.existsSync('/app/package.json') ? '/app/package.json'
     : '/Volumes/ProjectsData/portfolio-private-staging/20261126-stray-map-isolated-rebuild/workspace/apps/api/package.json';
 const deps = createRequire(packagePath), Fastify = deps('fastify'), rateLimit = deps('@fastify/rate-limit');
