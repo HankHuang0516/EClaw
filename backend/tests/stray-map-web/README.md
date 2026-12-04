@@ -19,6 +19,12 @@ NODE_PATH=/Volumes/AiHankAppsData/EClaw-ai-hank-apps-route/backend/node_modules 
 
 `browser.cjs` 用 Playwright 與合成資料；`live-browser.cjs` 用真實公開 GET，均依 simulator-manager 的 GUI 租約執行。兩者需同一既有 NODE_PATH、Google Chrome 和本機 loopback；live 測試不輸出真實案例內容或保存圖片。`browser.cjs` 的第一個參數是絕對證據目錄。測試使用 305 筆合成案例，覆蓋多頁去重、載入更多、搜尋以及分頁失敗。頁面每 60 秒重新讀取；超過 300 筆時明示僅搜尋已載入資料，用「載入更多」逐批繼續，直到資料末頁。來源沒有提供跨頁原子快照，不把數量視為即時完整總數。
 
+## Hank 的本機手機網頁抽查（2026-12-04）
+
+Hank 回報：受管 Android 36 模擬器的 Chrome 開啟本機 `--live` 預覽，看到 124 張公開卡片；固定隨機抽出的五筆均找到，照片 `img.decode()` 皆成功（5/5）。五種查找方式分別是照片卡公開編號、國別區域＋種類、來源＋區域＋種類、法文標題＋區域、區域關鍵字＋種類。
+
+五張私人截圖位於 `/var/folders/x8/0q73tp3x30gcvf45fvkll5nw0000gn/T/stray-moa-candidate-a7meyn60/sample-web-mobile-{1..5}.private.png`；交接時已確認五個檔案存在，未將內容複製至 Git，亦未由此工作樹獨立重做五筆抽查。此路徑為系統暫存目錄，後續可用性需再確認。這是 Hank 的**本機網頁驗收**，不是正式站驗收，也不證明原生 App 讀取或顯示照片卡。抽查後公開卡片仍可能撤回或到期。
+
 ## 功能與差異
 
 | 範圍 | 狀態 |
