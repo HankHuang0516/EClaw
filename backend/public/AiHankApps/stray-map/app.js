@@ -4,6 +4,7 @@
     const MEDIA = 'https://api-production-8bc1.up.railway.app';
     const ID = /^photo_[a-f0-9]{32}$/;
     const SAFE_HOSTS = new Set(['data.kingcounty.gov', 'kingcounty.gov', 'www.pet.gov.tw',
+        'data.gov.tw', 'data.montgomerycountymd.gov',
         'www3.montgomerycountymd.gov', 'www.nokillnetwork.org', 'missionmuseaux.fr',
         'creativecommons.org']);
     const cards = document.querySelector('#cards');
@@ -22,8 +23,12 @@
     function safeLink(value) {
         try {
             const url = new URL(value);
-            return url.protocol === 'https:' && !url.username && !url.password &&
-                !url.port && SAFE_HOSTS.has(url.hostname) ? url.href : null;
+            if (url.protocol !== 'https:' || url.username || url.password || url.port || !SAFE_HOSTS.has(url.hostname)) return null;
+            // These two source URLs have narrowly documented public contracts.
+            if (url.hostname === 'data.gov.tw' && (url.pathname !== '/dataset/85903' || url.search || url.hash)) return null;
+            if (url.hostname === 'data.montgomerycountymd.gov' &&
+                (!/^\/resource\/e54u-qx42\/row-[a-z\d]{4}[-._~][a-z\d]{4}[-._~][a-z\d]{4}\.json$/.test(url.pathname) || url.search || url.hash)) return null;
+            return url.href;
         } catch (_) { return null; }
     }
     function line(parent, value, className) {

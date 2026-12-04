@@ -19,11 +19,11 @@ NODE_PATH=/Volumes/AiHankAppsData/EClaw-ai-hank-apps-route/backend/node_modules 
 
 `browser.cjs` 用 Playwright 與合成資料；`live-browser.cjs` 用真實公開 GET，均依 simulator-manager 的 GUI 租約執行。兩者需同一既有 NODE_PATH、Google Chrome 和本機 loopback；live 測試不輸出真實案例內容或保存圖片。`browser.cjs` 的第一個參數是絕對證據目錄。測試使用 305 筆合成案例，覆蓋多頁去重、載入更多、搜尋以及分頁失敗。頁面每 60 秒重新讀取；超過 300 筆時明示僅搜尋已載入資料，用「載入更多」逐批繼續，直到資料末頁。來源沒有提供跨頁原子快照，不把數量視為即時完整總數。
 
-## Hank 的本機手機網頁抽查（2026-12-04）
+## 主代理的本機手機網頁抽查（2026-12-04）
 
-Hank 回報：受管 Android 36 模擬器的 Chrome 開啟本機 `--live` 預覽，看到 124 張公開卡片；固定隨機抽出的五筆均找到，照片 `img.decode()` 皆成功（5/5）。五種查找方式分別是照片卡公開編號、國別區域＋種類、來源＋區域＋種類、法文標題＋區域、區域關鍵字＋種類。
+Hank 要求後，由本 session 的主代理 Codex 在受管 Android 36 模擬器的 Chrome 開啟本機 `--live` 預覽，回報看到 124 張公開卡片；固定隨機抽出的五筆均找到，照片 `img.decode()` 皆成功（5/5）。五種查找方式分別是照片卡公開編號、國別區域＋種類、來源＋區域＋種類、法文標題＋區域、區域關鍵字＋種類。
 
-五張私人截圖位於 `/var/folders/x8/0q73tp3x30gcvf45fvkll5nw0000gn/T/stray-moa-candidate-a7meyn60/sample-web-mobile-{1..5}.private.png`；交接時已確認五個檔案存在，未將內容複製至 Git，亦未由此工作樹獨立重做五筆抽查。此路徑為系統暫存目錄，後續可用性需再確認。這是 Hank 的**本機網頁驗收**，不是正式站驗收，也不證明原生 App 讀取或顯示照片卡。抽查後公開卡片仍可能撤回或到期。
+五張私人截圖位於 `/var/folders/x8/0q73tp3x30gcvf45fvkll5nw0000gn/T/stray-moa-candidate-a7meyn60/sample-web-mobile-{1..5}.private.png`；交接時已確認五個檔案存在，未將內容複製至 Git，亦未由此工作樹獨立重做五筆抽查。持久驗收證據索引為 `/Volumes/ProjectsData/portfolio-private-staging/20261126-stray-map-isolated-rebuild/web-mobile-validation-20261204/EVIDENCE_INDEX.private.json`；原始截圖路徑為系統暫存目錄，後續可用性需再確認。這是主代理的**本機網頁驗收**，不是正式站驗收，也不證明原生 App 讀取或顯示照片卡。抽查後公開卡片仍可能撤回或到期。
 
 ## 功能與差異
 
@@ -43,4 +43,4 @@ Hank 回報：受管 Android 36 模擬器的 Chrome 開啟本機 `--live` 預覽
 
 ## 整合與發布
 
-候選只改 EClaw 的唯讀轉接、網站資產及測試；沒有修改 Stray Map 通報後端。轉接掛在 `/api/aihankapps/stray-map/cards`，走既有 `/api` limiter；固定 HTTPS 上游，驗證 cursor、禁止轉址、不轉送 cookie／Authorization、限制回應大小並在失敗時回 503。正式工作需從主線整合此 commit，檢查實際 main 差異、PR/CI、網站靜態資產與部署的 API 一併上線；不可覆寫 `/Volumes/AiHankAppsData/EClaw-ai-hank-apps-route` 的其他 session 修改。若 Sites 鏡像也要提供，須由既有窗口另驗同域 API 橋接及資產同步。每次更新發布前由發布窗口依規定對實際發布產物檢查 H 浮水印適用性及目視紀錄。此候選本身不授權任何部署。
+候選只改 EClaw 的唯讀轉接、網站資產及測試；沒有修改 Stray Map 通報後端。轉接掛在 `/api/aihankapps/stray-map/cards`，走既有 `/api` limiter；固定 HTTPS 上游，驗證 cursor、禁止轉址、不轉送 cookie／Authorization、限制回應大小並在失敗時回 503。正式工作需從主線整合此 commit，檢查實際 main 差異、PR/CI、網站靜態資產與部署的 API 一併上線；不可覆寫 `/Volumes/AiHankAppsData/EClaw-ai-hank-apps-route` 的其他 session 修改。若 Sites 鏡像也要提供，須由既有窗口另驗同域 API 橋接及資產同步。每次更新發布前由發布窗口依規定檢查實際發布頁面的 favicon 和既有網站圖示，包括瀏覽器可能自動要求的根 `/favicon.ico`，逐尺寸目視核對 H 浮水印及其適用性，留存本版紀錄。頁面缺少 `link rel=icon` 或當時正式根 `/favicon.ico` 回 404 均不能作為不適用的證據；此檢查目前待發布窗口完成。此候選本身不授權任何部署。
