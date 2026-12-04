@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
-const { createRouter, UPSTREAM } = require('../../aihankapps-stray-map-web');
+const { createRouter, UPSTREAM, FACILITY_UPSTREAM } = require('../../aihankapps-stray-map-web');
 const ID = 'photo_' + 'a'.repeat(32);
 async function serve(fetchImpl, run) {
     const app = express(); app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl }));
@@ -60,4 +60,34 @@ test('long valid pages are preserved; oversized pages use bounded smaller pages'
         const result=await response.json();assert.equal(result.cards.length,100);assert.equal(result.nextCursor,ID);
     });
     assert.deepEqual(limits,[200,100]);
+});
+
+test('facility bridge forwards only validated bounds to the fixed anonymous source and strips extra fields', async () => {
+    const calls=[]; const date='2026-12-04T00:00:00.000Z';
+    const facility={id:'KING_COUNTY_PET_ADOPTION_CENTER',semantics:'CURRENT_PUBLIC_FACILITY_NOT_SIGHTING_OR_FOUND_LOCATION',
+        location:{latitude:47.4084,longitude:-122.2548,precision:'APPROXIMATE_FACILITY'}, private:'discard'};
+    const report={id:ID,animalKind:'CAT',latestFacilityCheckAt:date,visibleUntil:date,facilityValidUntil:date,
+        photo:{url:`/external-intake/v1/facility-map/photo/${ID}`},private:'discard'};
+    await serve(async(url,opts)=>{calls.push({url,opts});return answer({coverage:'CHECKED_SUBSET',facility,reports:[report],nextCursor:null});},async base=>{
+        const response=await fetch(`${base}/facility-map?west=-123&south=47&east=-122&north=48&limit=100`,{headers:{cookie:'private=1',authorization:'test'}});
+        assert.equal(response.status,200); assert.equal(response.headers.get('cache-control'),'no-store');
+        const body=await response.json(); assert.equal(body.reports.length,1); assert.equal(body.facility.private,undefined); assert.equal(body.reports[0].private,undefined);
+        assert.equal(calls[0].url,`${FACILITY_UPSTREAM}?west=-123&south=47&east=-122&north=48&limit=100`);
+        assert.deepEqual(calls[0].opts.headers,{Accept:'application/json'}); assert.equal(calls[0].opts.redirect,'error');
+    });
+});
+test('facility bridge rejects invalid bounds and does not invent an empty result on outage or malformed data', async () => {
+    let calls=0;
+    await serve(async()=>{calls++;return answer({error:'unavailable'},503);},async base=>{
+        for(const q of ['?west=-123&south=47&east=-122&north=48&url=https://evil.test', '?west=-123&south=47&east=-100&north=48',
+            '?west=-123&south=47&east=-122&north=48&west=-120','?west=-123&south=47&east=-122&north=48&limit=101']) {
+            assert.equal((await fetch(`${base}/facility-map${q}`)).status,400);
+        }
+        assert.equal(calls,0);
+        const response=await fetch(`${base}/facility-map?west=-123&south=47&east=-122&north=48`);
+        assert.equal(response.status,503); assert.deepEqual(await response.json(),{error:'facility_unavailable'});
+    });
+    await serve(async()=>answer({coverage:'CHECKED_SUBSET',facility:{id:'other'},reports:[],nextCursor:null}),async base=>{
+        assert.equal((await fetch(`${base}/facility-map?west=-123&south=47&east=-122&north=48`)).status,503);
+    });
 });
