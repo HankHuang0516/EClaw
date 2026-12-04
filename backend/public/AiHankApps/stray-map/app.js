@@ -16,7 +16,7 @@
     const kind = document.querySelector('#kind');
     const kindNames = { DOG: '狗', CAT: '貓', BIRD: '鳥', RABBIT: '兔子', OTHER: '其他' };
     const typeNames = { FOUND: '拾獲', LOST: '走失', SIGHTING: '目擊' };
-    const PAGE_BATCH = 30;
+    const PAGE_BATCH = 5;
     let items = [], cursor = null, pages = PAGE_BATCH, generation = 0, controller, lastUpdated = null, lastSuccess = null, failureAt = null;
 
     function clean(value) { return typeof value === 'string' ? value.trim() : ''; }
@@ -115,7 +115,7 @@
         const response = await fetch(url, { signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
         if (!response.ok) throw Error('unavailable');
         const json = await response.json();
-        if (json.success !== true || !Array.isArray(json.cards) || json.cards.length > 10 ||
+        if (json.success !== true || !Array.isArray(json.cards) || json.cards.length > 200 ||
             !(json.nextCursor === null || (typeof json.nextCursor === 'string' && ID.test(json.nextCursor)))) throw Error('invalid');
         return json;
     }
@@ -141,7 +141,7 @@
     }
     search.addEventListener('input', render);
     region.addEventListener('change', render); kind.addEventListener('change', render);
-    more.addEventListener('click', () => { more.disabled = true; void update(pages + 10); });
+    more.addEventListener('click', () => { more.disabled = true; void update(pages + PAGE_BATCH); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(pages); });
     window.addEventListener('online', () => { void update(pages); });
     setInterval(() => { if (!document.hidden) void update(pages); }, 60000);

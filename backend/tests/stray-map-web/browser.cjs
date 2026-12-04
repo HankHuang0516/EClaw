@@ -20,11 +20,11 @@ app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl: async url => {
     calls++;
     if (mode === 'offline') throw Error('offline');
     if (mode === 'bulk' || mode === 'bulkOffline') {
-        const cursor = new URL(url).searchParams.get('cursor');
+        const params = new URL(url).searchParams, cursor = params.get('cursor');
         const start = cursor ? parseInt(cursor.slice(6), 16) : 0;
-        if (mode === 'bulkOffline' && start >= 10) throw Error('offline');
-        const end = Math.min(start + 10, 305);
-        return new Response(JSON.stringify({success:true,cards:Array.from({length:end-start},(_,i)=>card(start+i+1)),nextCursor:end<305?id(end):null}),{headers:{'content-type':'application/json'}});
+        if (mode === 'bulkOffline' && start >= 200) throw Error('offline');
+        const end = Math.min(start + Number(params.get('limit') || 10), 1005);
+        return new Response(JSON.stringify({success:true,cards:Array.from({length:end-start},(_,i)=>card(start+i+1)),nextCursor:end<1005?id(end):null}),{headers:{'content-type':'application/json'}});
     }
     let body;
     if (mode === 'empty') body = { success: true, cards: [], nextCursor: null };
@@ -35,6 +35,7 @@ app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl: async url => {
     return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 } }));
 app.use('/AiHankApps/stray-map', express.static(path.resolve(__dirname, '../../public/AiHankApps/stray-map')));
+app.use('/AiHankApps/stray-map-settings', express.static(path.resolve(__dirname, '../../public/AiHankApps/stray-map-settings')));
 (async () => {
     const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
     let browser;
@@ -53,6 +54,12 @@ app.use('/AiHankApps/stray-map', express.static(path.resolve(__dirname, '../../p
             await page.screenshot({path:path.join(evidence, `synthetic-${viewport.width}.png`),fullPage:true});
             await page.locator('#search').fill('小黑'); assert.equal(await page.locator('.card').count(),1); checks++;
             await page.locator('#search').fill('CASE-2'); assert.equal(await page.locator('.card').count(),1); checks++;
+            await page.getByRole('link', {name:'設定', exact:true}).click();
+            await page.getByRole('heading', {name:'設定', exact:true}).waitFor();
+            await page.getByRole('link', {name:'返回浪浪地圖'}).click();
+            await page.waitForURL('**/AiHankApps/stray-map/');
+            await page.waitForFunction(() => document.querySelector('#search')?.value === 'CASE-2');
+            assert.equal(await page.locator('.card').count(),1); checks++;
             await page.locator('#search').fill(id(2)); assert.equal(await page.locator('.card').count(),1); checks++;
             await page.locator('#search').fill(''); await page.locator('#kind').selectOption('CAT'); assert.equal(await page.locator('.card').count(),1); checks++;
             await page.locator('#kind').selectOption(''); await page.locator('#region').selectOption('US · US-WA'); assert.equal(await page.locator('.card').count(),1); checks++;
@@ -77,13 +84,13 @@ app.use('/AiHankApps/stray-map', express.static(path.resolve(__dirname, '../../p
         mode = 'bulk'; const bulk = await browser.newPage({ viewport:{width:390,height:844} });
         await bulk.route('https://api-production-8bc1.up.railway.app/**', route => route.fulfill({status:404, body:''}));
         await bulk.goto(`http://127.0.0.1:${server.address().port}/AiHankApps/stray-map/`);
-        await bulk.waitForFunction(() => document.querySelector('#status').textContent.includes('已載入 300 則'), null, {timeout:30000});
+        await bulk.waitForFunction(() => document.querySelector('#status').textContent.includes('已載入 1000 則'), null, {timeout:30000});
         assert.match(await bulk.locator('#status').innerText(), /只涵蓋已載入/); checks++;
-        await bulk.locator('#search').fill(id(305)); assert.equal(await bulk.locator('.card').count(),0);
+        await bulk.locator('#search').fill(id(1005)); assert.equal(await bulk.locator('.card').count(),0);
         assert.match(await bulk.locator('#empty').innerText(), /還有更多/); checks++;
-        await bulk.locator('#more').click(); await bulk.waitForFunction(() => document.querySelector('#status').textContent.includes('已載入 305 則'));
+        await bulk.locator('#more').click(); await bulk.waitForFunction(() => document.querySelector('#status').textContent.includes('已載入 1005 則'));
         assert.equal(await bulk.locator('.card').count(),1); assert.equal(await bulk.locator('#more').isHidden(),true); checks++;
-        await bulk.locator('#search').fill('CASE-305'); assert.equal(await bulk.locator('.card').count(),1); checks++;
+        await bulk.locator('#search').fill('CASE-1005'); assert.equal(await bulk.locator('.card').count(),1); checks++;
         mode = 'bulkOffline'; await bulk.evaluate(() => window.dispatchEvent(new Event('online')));
         await bulk.waitForFunction(() => document.querySelector('#status').textContent.includes('連不上'));
         assert.equal(await bulk.locator('.card').count(),0); assert.equal(await bulk.locator('#more').isHidden(),true); checks++;

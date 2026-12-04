@@ -12,11 +12,13 @@ const { Pool } = require('pg');
 const { chromium } = require('playwright');
 const intake = require('../../stray-map-feedback');
 const inbox = require('../../aihankapps-hub-inbox');
+const evidenceDir = process.env.STRAY_FEEDBACK_EVIDENCE || '/tmp';
 const pool = new Pool({ host:'127.0.0.1', port:Number(process.env.STRAY_FEEDBACK_TEST_PG_PORT), user:'postgres', database:'postgres' });
 const fixture = () => ({ id:crypto.randomUUID(), category:'feature', message:'合成測試：建議增加篩選功能。' });
 
 test('synthetic feedback through PostgreSQL, protected Hub and browser', async t => {
     assert(process.env.STRAY_FEEDBACK_TEST_PG_PORT, 'isolated PostgreSQL port required');
+    fs.mkdirSync(evidenceDir, { recursive: true });
     await inbox.prepare(pool);
     const app = express();
     // Allow localhost browser's origin only in this isolated harness; production router remains unchanged.
@@ -68,7 +70,7 @@ test('synthetic feedback through PostgreSQL, protected Hub and browser', async t
                     const page=await browser.newPage({viewport:{width,height:850}}); await page.goto(base+'/settings/');
                     assert.equal(await page.locator('h1').textContent(),'設定'); assert.equal(await page.locator('body').evaluate(e=>e.scrollWidth <= window.innerWidth),true);
                     assert.match(await page.locator('body').innerText(),/2026-12-04/); assert.match(await page.locator('body').innerText(),/尚無可查驗/);
-                    await page.screenshot({path:'/tmp/stray-feedback-synthetic-'+width+'.png',fullPage:true});
+                    await page.screenshot({path:path.join(evidenceDir,'stray-feedback-synthetic-'+width+'.png'),fullPage:true});
                     if(width===390) { await page.selectOption('#sm-feedback-category','feature'); await page.fill('#sm-feedback-message','合成測試：建議改善地圖文字。'); await page.click('button[type=submit]'); await page.getByRole('status').getByText('已收到，謝謝你的回饋。').waitFor(); }
                     await page.close();
                 }
@@ -85,6 +87,16 @@ test('synthetic feedback through PostgreSQL, protected Hub and browser', async t
                     const title=await page.evaluate(lang=>{const d=document.createElement('div');document.body.append(d);const x=window.StrayMapSettings.mount(d,{language:lang});const text=d.querySelector('h1').textContent;x.destroy();d.remove();return text;},lang); assert.equal(title,expected);
                 }
                 await page.close();
+                const unsent=await browser.newPage(); await unsent.goto(base+'/settings/');
+                await unsent.locator('#sm-feedback-message').click();
+                await unsent.locator('#sm-feedback-message').fill('尚未送出的合成回饋內容');
+                const blocked=new Promise(resolve => unsent.once('dialog', async dialog => {
+                    assert.equal(dialog.type(),'beforeunload'); await dialog.dismiss(); resolve();
+                }));
+                await unsent.getByRole('link',{name:'返回浪浪地圖'}).click(); await blocked;
+                assert.match(unsent.url(), /\/settings\/$/);
+                assert.equal(await unsent.locator('#sm-feedback-message').inputValue(),'尚未送出的合成回饋內容');
+                await unsent.locator('#sm-feedback-message').fill(''); await unsent.close();
             } finally { await browser.close(); }
         });
         await t.test('rate limit bounds anonymous submissions', async () => {

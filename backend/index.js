@@ -298,6 +298,16 @@ function dispatchFraudAppFeedback(kind) {
 }
 app.use('/api/fraud-app-feedback', dispatchFraudAppFeedback('intake'));
 app.use('/api/admin/fraud-app-feedback', cookieParser(), dispatchFraudAppFeedback('admin'));
+// Public feedback is bounded and terminates before the shared parser and request logging.
+const strayMapFeedbackModule = require('./stray-map-feedback');
+const strayMapFeedbackSlot = { intake: null };
+app.use('/api/aihankapps/stray-map/feedback', (req, res) => {
+    res.set('Cache-Control', 'private, no-store, max-age=0');
+    if (!strayMapFeedbackSlot.intake) return res.status(503).json({ success: false, saved: false, error: 'unavailable' });
+    return strayMapFeedbackSlot.intake(req, res, error => {
+        if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, saved: false, error: error ? 'unavailable' : 'not_found' });
+    });
+});
 app.use(express.json({
     verify: (req, _res, buf) => {
         // Capture raw body for Discord signature verification
@@ -2014,6 +2024,7 @@ app.get('/api/help', (req, res) => {
         ],
         aihankapps_hub: [
             { title: 'AiHankApps 管理中樞 page (existing admin portal session only; an anonymous browser is sent to sign in, a non-admin account gets 403)', curl: `curl -s "${apiBase}/AiHankApps/hub/" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Submit Stray Map web feedback (anonymous write-only, bounded and rate-limited; category, message and unique id; reports are readable only by the existing Hub admin)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/feedback" -H "Content-Type: application/json" --data-binary @/LOCAL/OWN_FEEDBACK.json` },
             { title: 'Daily aggregates behind the hub: store report, portfolio traffic, EClawbot and 夢話夥伴 usage, EClaw payments, back-end uptime, the game-server/Wishlist counts and Stray Map retained-map snapshot an operator imported (external tips remain unconnected), and Railway service resources: traffic in/out, CPU, memory, space, deployments (admin session; read-only, counts only), plus inbox: the last 30 days of problem reports from every app (EClawbot, 詐騙帝國, portfolio beta feedback, 拾光AI雲端相簿 App/LINE) with their text, and the alert schedule\'s notes', curl: `curl -s "${apiBase}/api/aihankapps/hub/data" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Latest health check of each back-end the hub watches (checked by this server once a minute; admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/services" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Active hub alerts, each with its notification ID (the ID shown under every alert with a 複製 button), source, rule, raw values (basis) and times; every recent problem report is an alert (quote = the report\'s own words), triage = what the alert schedule decided (auto | human | done, note), ask = what Hank is asked to do (admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/alerts" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
@@ -5881,6 +5892,9 @@ const fraudAppFeedbackRouters = fraudAppFeedbackModule.createRouters({
 });
 fraudAppFeedbackSlot.intake = fraudAppFeedbackRouters.intake;
 fraudAppFeedbackSlot.admin = fraudAppFeedbackRouters.admin;
+strayMapFeedbackSlot.intake = strayMapFeedbackModule.createRouter({
+    getPool: () => chatPool, isReady: () => persistenceReady,
+});
 adminDemoRuntimeSlot.router = privateDemoRuntime.createRouter({
     authMiddleware: adminAuth, adminMiddleware: adminCheck,
     getPool: () => chatPool, isReady: () => persistenceReady,

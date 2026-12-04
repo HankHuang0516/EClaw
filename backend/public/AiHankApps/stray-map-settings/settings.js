@@ -14,7 +14,16 @@
         const t = translations[locale];
         const node = (tag, key, parent, attrs = {}) => { const e = document.createElement(tag); if (key) { e.textContent = t[key]; e.dataset.i18n = key; } Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); parent.append(e); return e; };
         const box = node('div', null, root, { class:'sm-settings' });
-        node('a', 'back', box, { href: opts.backHref || '../stray-map/' });
+        const back = node('a', 'back', box, { href: opts.backHref || '../stray-map/' });
+        back.addEventListener('click', event => {
+            try {
+                const previous = new URL(document.referrer);
+                const target = new URL(back.href);
+                if (previous.origin === location.origin && previous.pathname === target.pathname && history.length > 1) {
+                    event.preventDefault(); history.back();
+                }
+            } catch (_) { /* A direct link falls back to the map entry. */ }
+        });
         node('h1', 'title', box);
         const section = node('section', null, box); node('h2', 'feedback', section); node('p', 'intro', section, { class:'note' });
         const form = node('form', null, section); node('label', 'category', form, { for:'sm-feedback-category' });
@@ -27,8 +36,16 @@
         const status = node('p', null, form, { role:'status', 'aria-live':'polite' });
         const support = node('section', null, box); node('h2', 'support', support);
         ['promise','funds','records','payment'].forEach(k => node('p', k, support, { class:'note' }));
-        let pending = null, delay = 1000, timer = null;
-        const setBusy = value => { button.disabled = value; category.disabled = value; message.readOnly = value; };
+        let pending = null, delay = 1000, timer = null, guarding = false;
+        const beforeLeave = event => { event.preventDefault(); event.returnValue = ''; };
+        const updateLeaveGuard = () => {
+            const dirty = Boolean(pending || message.value.trim());
+            if (dirty && !guarding) window.addEventListener('beforeunload', beforeLeave);
+            if (!dirty && guarding) window.removeEventListener('beforeunload', beforeLeave);
+            guarding = dirty;
+        };
+        message.addEventListener('input', updateLeaveGuard);
+        const setBusy = value => { button.disabled = value; category.disabled = value; message.readOnly = value; updateLeaveGuard(); };
         async function send() {
             if (!pending) return;
             status.textContent = t.sending;
@@ -49,7 +66,7 @@
             if (!window.crypto?.randomUUID) { status.textContent = t.unavailable; return; }
             pending = { id:window.crypto.randomUUID(), category:category.value, message:value }; setBusy(true); void send();
         });
-        return { destroy() { if (timer) clearTimeout(timer); pending = null; box.remove(); } };
+        return { destroy() { if (timer) clearTimeout(timer); pending = null; window.removeEventListener('beforeunload', beforeLeave); box.remove(); } };
     }
     window.StrayMapSettings = { mount };
 })();
