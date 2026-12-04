@@ -19,12 +19,13 @@ app.use('/AiHankApps/stray-map', express.static(path.resolve(__dirname, '../../p
             try { await fetch('https://api-production-8bc1.up.railway.app/external-intake/v1/photo-cards', { credentials:'omit' }); return false; }
             catch (_) { return true; }
         }); assert.equal(blocked, true);
+        const taiwanLinksObserved = await page.locator('.card a[href="https://data.gov.tw/dataset/85903"]').count();
         const img = page.locator('.card img').first(); await img.scrollIntoViewIfNeeded();
         await img.evaluate(el => el.decode());
         const directImage = await img.evaluate(el => ({complete:el.complete,width:el.naturalWidth,origin:new URL(el.src).origin}));
         assert.ok(directImage.complete && directImage.width > 0); assert.equal(directImage.origin,'https://api-production-8bc1.up.railway.app');
         await page.setViewportSize({width:390,height:844}); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
         assert.deepEqual(forbidden, []);
-        console.log(JSON.stringify({ bridgeBrowserRead:true, crossOriginFetchBlocked:blocked, directImageLoaded:true, visibleCards:count, desktopAndMobileViewport:true, writes:0 }));
+        console.log(JSON.stringify({ bridgeBrowserRead:true, crossOriginFetchBlocked:blocked, directImageLoaded:true, visibleCards:count, taiwanLinksObserved, desktopAndMobileViewport:true, writes:0 }));
     } finally { if(browser) await browser.close(); await new Promise(r=>server.close(r)); }
 })().catch(error => { console.error(error.message); process.exitCode=1; });

@@ -42,3 +42,13 @@ test('source outages, bad shapes, oversized responses and wrong MIME fail closed
         assert.deepEqual(await response.json(), { success: false, error: 'SOURCE_UNAVAILABLE' });
     });
 });
+test('legacy bridge rejects a synthetic 200-card long-field response instead of truncating or faking empty', async () => {
+    const card={ title:'🐈'.repeat(120),description:'🐈'.repeat(1000),
+        source:{url:'https://example.com/'+ 'a'.repeat(900)} };
+    const body={success:true,cards:Array(200).fill(card),nextCursor:null};
+    assert.ok(Buffer.byteLength(JSON.stringify(body)) > 1024 * 1024);
+    await serve(async()=>answer(body),async base=>{
+        const response=await fetch(`${base}/cards`);assert.equal(response.status,503);
+        assert.deepEqual(await response.json(),{success:false,error:'SOURCE_UNAVAILABLE'});
+    });
+});
