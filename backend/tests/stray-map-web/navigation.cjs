@@ -35,6 +35,8 @@ app.use('/AiHankApps/stray-map-i18n',express.static(path.resolve(__dirname,'../.
         for(const viewport of [{width:1280,height:900},{width:390,height:844}]) {
             const page=await browser.newPage({viewport,locale:'zh-TW'});
             page.on('pageerror', e => console.error('PAGE_ERROR',e.message));
+            await page.route('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/*',r=>{const css=r.request().url().endsWith('.css');return r.fulfill({contentType:css?'text/css':'text/javascript',body:fs.readFileSync(css?'/tmp/stray-leaflet-1.9.4.css':'/tmp/stray-leaflet-1.9.4.js')});});
+            await page.route('https://tile.openstreetmap.org/**',r=>r.abort());
             await page.route('https://api-production-8bc1.up.railway.app/**',r=>r.fulfill({status:404,body:''}));
             await page.goto(base+'/AiHankApps/stray-map/');
             await page.waitForFunction(()=>document.querySelectorAll('.card').length===50, null, {timeout:5000});

@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 79);
+    assert.equal(keys.length, 105);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -76,7 +76,7 @@ test('safe text rendering and long values at mobile and desktop widths', async (
                     const x = window.StrayMapI18n.create(catalog,lang); const main=document.querySelector('main'); main.replaceChildren();
                     for (const key of Object.keys(catalog[lang])) {
                         const p=document.createElement('p');
-                        p.textContent=x.t(key,{value:attack,region:attack,date:attack,time:attack,count:10000}); main.append(p);
+                        p.textContent=x.t(key,{value:attack,region:attack,date:attack,time:attack,count:10000,name:attack,kind:attack,id:attack}); main.append(p);
                     }
                     return { count:main.children.length, html:main.querySelectorAll('img,script').length, pwned:!!window.pwned,
                         overflow:document.documentElement.scrollWidth > window.innerWidth, source:main.children[Object.keys(catalog[lang]).indexOf('source')].textContent };

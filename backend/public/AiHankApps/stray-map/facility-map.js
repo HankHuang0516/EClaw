@@ -10,7 +10,9 @@
     const SEMANTICS = 'CURRENT_PUBLIC_FACILITY_NOT_SIGHTING_OR_FOUND_LOCATION';
     const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     const MAX_AGE = 15 * 60 * 1000;
-    const kindLabel = {DOG:'狗', CAT:'貓'};
+    const kinds = {DOG:'dog', CAT:'cat'};
+    const fallback = {dog:'狗',cat:'貓',mapNoMap:'地圖目前無法載入。',mapAnimals:'收容所動物',mapCloseList:'收合動物清單',mapPrev:'上一頁',mapNext:'下一頁',mapPanel:'照片詳情',mapClosePhoto:'收合照片詳情',mapViewAnimal:'查看 {name}',mapZoomIn:'放大地圖',mapZoomOut:'縮小地圖',mapTileFail:'底圖目前無法顯示。',mapPhotoFail:'照片資料目前無法確認，正在重新讀取…',mapExpiry:'資料已到期，正在重新讀取…',mapOffline:'目前沒有網路連線，連上網路後會自動讀取。',mapUnavailable:'收容所資料目前無法確認，正在重新讀取…',mapDataCount:'已顯示 {count} 隻（已查核資料的一部分）· 收容所約略位置，非拾獲地點',mapDetailTitle:'{kind} · 收容所動物',mapDetailSubtitle:'收容所約略位置，非拾獲地點 · 公開編號：{id}',mapCluster:'收容所 {count} 隻動物，展開照片',mapNoAnimals:'目前沒有可顯示的收容所動物。',mapLoading:'正在重新讀取…'};
+    function tr(key, args={}) {if(window.StrayMapLanguage)return window.StrayMapLanguage.t(key,args);return fallback[key].replace(/\{(\w+)\}/g,(_,n)=>String(args[n]));}
 
     function validate(data, now) {
         if (!data || data.coverage !== 'CHECKED_SUBSET' || !Array.isArray(data.reports) || data.reports.length > 100 || data.nextCursor !== null) throw Error('invalid');
@@ -20,7 +22,7 @@
         const seen = new Set();
         return data.reports.map(r => {
             const check = Date.parse(r.latestFacilityCheckAt), expiry = Date.parse(r.facilityValidUntil), visible = Date.parse(r.visibleUntil);
-            if (!r || !ID.test(r.id) || seen.has(r.id) || !kindLabel[r.animalKind] || r.photo?.url !== PHOTO + r.id ||
+            if (!r || !ID.test(r.id) || seen.has(r.id) || !kinds[r.animalKind] || r.photo?.url !== PHOTO + r.id ||
                 !Number.isFinite(check) || !Number.isFinite(expiry) || !Number.isFinite(visible) || check > now ||
                 expiry <= now || expiry > visible || expiry > check + MAX_AGE) throw Error('invalid');
             seen.add(r.id);
@@ -29,23 +31,23 @@
     }
     function create({root, status, tileUrl = OSM, initialState = null, onStateChange = () => {}}) {
         if (!(root instanceof HTMLElement) || !(status instanceof HTMLElement)) throw TypeError('root and status required');
-        if (!window.L || !window.StrayMapMarkerMotion) { status.textContent = '地圖目前無法載入。'; return {destroy(){}}; }
+        if (!window.L || !window.StrayMapMarkerMotion) { status.textContent = tr('mapNoMap'); return {setLanguage(){status.textContent=tr('mapNoMap');},destroy(){}}; }
         // Configuration may change between deployments, but only HTTPS tile templates are accepted.
         if (typeof tileUrl !== 'string' || !/^https:\/\/[^\s?#]+\/[^\s?#]*\{z\}[^\s?#]*\{x\}[^\s?#]*\{y\}[^\s?#]*$/.test(tileUrl)) throw TypeError('invalid tile template');
         const map = L.map(root, {scrollWheelZoom:false}).setView([47.4084,-122.2548],12);
         const tiles = L.tileLayer(tileUrl, {maxZoom:19, keepBuffer:0, referrerPolicy:'strict-origin-when-cross-origin',
             attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
-        let tileFailed = false, tileErrors = 0, dataStatus = '正在讀取…', stopped = false, request = null, timer = null, expiryTimer = null, groupMarker = null, epoch = 0;
-        const motion = window.StrayMapMarkerMotion.create(root);
+        let tileFailed = false, tileErrors = 0, dataStatus = ['mapLoading',{}], active = true, stopped = false, request = null, timer = null, expiryTimer = null, groupMarker = null, epoch = 0;
+        const motion = window.StrayMapMarkerMotion.create(root,{panel:tr('mapPanel'),close:tr('mapClosePhoto'),view:name=>tr('mapViewAnimal',{name})});
         const group = document.createElement('section'); group.className='facility-group'; group.hidden=true;group.id=`facility-group-${crypto.randomUUID()}`;
-        group.setAttribute('aria-label','收容所動物照片');
+        group.setAttribute('aria-label',tr('mapAnimals'));
         const header = document.createElement('div'); header.className='facility-group-header';
-        const title = document.createElement('strong'); title.textContent='收容所動物';
-        const close = document.createElement('button');close.type='button';close.className='facility-group-close';close.textContent='×';close.setAttribute('aria-label','收合動物清單');
+        const title = document.createElement('strong'); title.textContent=tr('mapAnimals');
+        const close = document.createElement('button');close.type='button';close.className='facility-group-close';close.textContent='×';close.setAttribute('aria-label',tr('mapCloseList'));
         const grid = document.createElement('div');grid.className='facility-grid';
         const paging=document.createElement('div');paging.className='facility-paging';
         const prev=document.createElement('button'),next=document.createElement('button'),pageLabel=document.createElement('span');
-        prev.type=next.type='button';prev.textContent='上一頁';next.textContent='下一頁';paging.append(prev,pageLabel,next);
+        prev.type=next.type='button';prev.textContent=tr('mapPrev');next.textContent=tr('mapNext');paging.append(prev,pageLabel,next);
         header.append(title,close);group.append(header,grid,paging);root.append(group);
         L.DomEvent.disableClickPropagation(group);L.DomEvent.disableScrollPropagation(group);
         let trigger = null, currentReports=[], page=0, pageVersion=0, restoring=false, returnFocus=false;
@@ -58,22 +60,22 @@
             closeGroup(false,false); motion.clear(); grid.replaceChildren(); if(groupMarker){map.removeLayer(groupMarker);groupMarker=null;}
             trigger=null;currentReports=[];page=0;pageVersion++;clearTimeout(expiryTimer);expiryTimer=null;
         }
-        function labelText(prefix) { return tileFailed ? `${prefix}；底圖目前無法顯示。` : prefix; }
-        function setStatus(text) {dataStatus=text;status.textContent=labelText(dataStatus);}
+        function labelText() {const prefix=tr(...dataStatus);return tileFailed ? `${prefix} ${tr('mapTileFail')}` : prefix; }
+        function setStatus(key,args={}) {dataStatus=[key,args];status.textContent=labelText();}
         tiles.on('loading',()=>{tileErrors=0;});
-        tiles.on('tileerror',()=>{tileErrors++;tileFailed=true;status.textContent=labelText(dataStatus);});
-        tiles.on('load',()=>{if(!tileErrors&&tileFailed){tileFailed=false;status.textContent=labelText(dataStatus);}});
+        tiles.on('tileerror',()=>{tileErrors++;tileFailed=true;status.textContent=labelText();});
+        tiles.on('load',()=>{if(!tileErrors&&tileFailed){tileFailed=false;status.textContent=labelText();}});
         const detailImage=root.querySelector('.sm-motion-full');
-        detailImage.addEventListener('error',()=>{if(detailImage.hasAttribute('src')){clear();setStatus('照片資料目前無法確認，正在重新讀取…');}});
+        detailImage.addEventListener('error',()=>{if(detailImage.hasAttribute('src')){clear();setStatus('mapPhotoFail');}});
         function renderPage() {
             motion.clear();grid.replaceChildren();const token=epoch, version=++pageVersion, pages=Math.ceil(currentReports.length/4);
             for(const r of currentReports.slice(page*4,page*4+4)){
-                const item=motion.register({title:`${kindLabel[r.kind]} · 收容所動物`,subtitle:`收容所約略位置，非拾獲地點 · 公開編號：${r.id}`,photoUrl:r.photoUrl});
+                const name=tr(kinds[r.kind]);const item=motion.register({title:tr('mapDetailTitle',{kind:name}),subtitle:tr('mapDetailSubtitle',{id:r.id}),photoUrl:r.photoUrl});
                 item.dataset.receiptId=r.id;item.addEventListener('click',notify);
-                item.setAttribute('aria-label',`查看 ${kindLabel[r.kind]} · ${r.id}`);
-                const img=item.querySelector('img');img.referrerPolicy='no-referrer';img.addEventListener('error',()=>{if(token===epoch&&version===pageVersion){clear();setStatus('照片資料目前無法確認，正在重新讀取…');}},{once:true});
+                item.setAttribute('aria-label',tr('mapViewAnimal',{name:`${name} · ${r.id}`}));
+                const img=item.querySelector('img');img.referrerPolicy='no-referrer';img.addEventListener('error',()=>{if(token===epoch&&version===pageVersion){clear();setStatus('mapPhotoFail');}},{once:true});
                 const wrapper=document.createElement('div');wrapper.className='facility-item';wrapper.append(item);
-                const caption=document.createElement('span');caption.textContent=kindLabel[r.kind];wrapper.append(caption);grid.append(wrapper);
+                const caption=document.createElement('span');caption.textContent=name;wrapper.append(caption);grid.append(wrapper);
             }
             pageLabel.textContent=`${page+1} / ${pages}`;prev.disabled=page===0;next.disabled=page>=pages-1;paging.hidden=pages<=1;
         }
@@ -92,38 +94,38 @@
             } finally {restoring=false;}
         }
         function render(reports) {
-            if(!reports.length){desired=cleanState(null);setStatus('目前沒有可顯示的收容所動物。');return;}
+            if(!reports.length){desired=cleanState(null);setStatus('mapNoAnimals');return;}
             currentReports=reports; const token=epoch;
             const icon=L.divIcon({className:'facility-cluster-icon',html:'',iconSize:[62,62],iconAnchor:[31,31]});
             groupMarker=L.marker([47.4084,-122.2548],{icon,keyboard:false}).addTo(map);
             const container=groupMarker.getElement();
             trigger=document.createElement('button');trigger.type='button';trigger.className='facility-cluster';trigger.setAttribute('aria-expanded','false');
             trigger.setAttribute('aria-controls',group.id);
-            trigger.setAttribute('aria-label',`收容所 ${reports.length} 隻動物，展開照片`);
+            trigger.setAttribute('aria-label',tr('mapCluster',{count:reports.length}));
             const thumbnail=document.createElement('img');thumbnail.src=reports[0].photoUrl;thumbnail.alt='';thumbnail.referrerPolicy='no-referrer';
             const count=document.createElement('span');count.className='facility-count';count.textContent=String(reports.length);trigger.append(thumbnail,count);container.append(trigger);
             trigger.addEventListener('click',event=>{event.stopPropagation();if(!group.hidden){closeGroup();return;}renderPage();group.hidden=false;trigger.setAttribute('aria-expanded','true');notify();});
             // Failed or invalid media must not leave an old image visible.
-            const mediaError=()=>{if(token===epoch){clear();setStatus('照片資料目前無法確認，正在重新讀取…');}};
+            const mediaError=()=>{if(token===epoch){clear();setStatus('mapPhotoFail');}};
             thumbnail.addEventListener('error',mediaError,{once:true});
-            expiryTimer=setTimeout(()=>{clear();setStatus('資料已到期，正在重新讀取…');void refresh();},Math.max(0,Math.min(...reports.map(x=>x.expires))-Date.now()));
-            setStatus(`已顯示 ${reports.length} 隻（已查核資料的一部分）· 收容所約略位置，非拾獲地點`);
+            expiryTimer=setTimeout(()=>{clear();setStatus('mapExpiry');void refresh();},Math.max(0,Math.min(...reports.map(x=>x.expires))-Date.now()));
+            setStatus('mapDataCount',{count:reports.length});
             restore(desired);
             if(returnFocus&&document.activeElement===document.body){(grid.querySelector('.sm-motion-marker[aria-expanded="true"]')||trigger)?.focus();}
             returnFocus=false;
         }
         async function refresh() {
-            if(stopped)return;
+            if(stopped||!active)return;
             if(currentReports.length){desired=snapshot();returnFocus=root.contains(document.activeElement);}
             const own=++epoch;request?.abort();request=new AbortController();const ownRequest=request;const deadline=setTimeout(()=>ownRequest.abort(),8000);clearTimeout(timer);clear();
-            setStatus(navigator.onLine ? '正在重新讀取…' : '目前沒有網路連線，連上網路後會自動讀取。');
+            setStatus(navigator.onLine ? 'mapLoading' : 'mapOffline');
             try {
                 const response=await fetch(API+BBOX,{signal:request.signal,credentials:'omit',cache:'no-store',redirect:'error'});
                 if(!response.ok)throw Error('unavailable');
                 const raw=await response.text();if(raw.length>131072)throw Error('invalid');
                 const json=JSON.parse(raw);if(own!==epoch||stopped)return;
                 const reports=validate(json,Date.now());render(reports);
-            } catch(e) {if(own!==epoch||stopped)return;clear();setStatus(navigator.onLine?'收容所資料目前無法確認，正在重新讀取…':'目前沒有網路連線，連上網路後會自動讀取。');}
+            } catch(e) {if(own!==epoch||stopped||!active)return;clear();setStatus(navigator.onLine?'mapUnavailable':'mapOffline');}
             finally {clearTimeout(deadline);}
             if(own===epoch&&!stopped)timer=setTimeout(refresh,15000);
         }
@@ -138,7 +140,16 @@
         map.on('click',()=>closeGroup());window.addEventListener('online',online);
         document.addEventListener('visibilitychange',visibility);
         void refresh();
-        return {refresh,getState(){return currentReports.length?snapshot():{...desired};},restoreState:restore,invalidateSize(){map.invalidateSize();},destroy(){stopped=true;++epoch;request?.abort();clearTimeout(timer);clear();motion.destroy();group.remove();document.removeEventListener('keydown',key,true);window.removeEventListener('online',online);document.removeEventListener('visibilitychange',visibility);map.remove();}};
+        function setLanguage(){
+            const saved=currentReports.length?snapshot():desired;
+            group.setAttribute('aria-label',tr('mapAnimals'));title.textContent=tr('mapAnimals');close.setAttribute('aria-label',tr('mapCloseList'));prev.textContent=tr('mapPrev');next.textContent=tr('mapNext');
+            root.querySelector('.sm-motion-panel').setAttribute('aria-label',tr('mapPanel'));root.querySelector('.sm-motion-close').setAttribute('aria-label',tr('mapClosePhoto'));
+            for(const [selector,key] of [['.leaflet-control-zoom-in','mapZoomIn'],['.leaflet-control-zoom-out','mapZoomOut']]){const el=root.querySelector(selector);if(el){el.title=tr(key);el.setAttribute('aria-label',tr(key));}}
+            if(trigger)trigger.setAttribute('aria-label',tr('mapCluster',{count:currentReports.length}));status.textContent=labelText();if(currentReports.length)restore(saved);
+        }
+        function setActive(value){value=Boolean(value);if(active===value)return;active=value;if(!active){if(currentReports.length)desired=snapshot();++epoch;request?.abort();clearTimeout(timer);clear();}else{map.invalidateSize();void refresh();}}
+        setLanguage();
+        return {refresh,setLanguage,setActive,getState(){return currentReports.length?snapshot():{...desired};},restoreState:restore,invalidateSize(){map.invalidateSize();},destroy(){stopped=true;++epoch;request?.abort();clearTimeout(timer);clear();motion.destroy();group.remove();document.removeEventListener('keydown',key,true);window.removeEventListener('online',online);document.removeEventListener('visibilitychange',visibility);map.remove();}};
     }
     window.StrayFacilityMap=Object.freeze({create});
 })();

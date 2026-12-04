@@ -29,15 +29,52 @@
         if (Number.isInteger(savedList.pages) && savedList.pages >= PAGE_BATCH && savedList.pages <= 1000) pages = savedList.pages;
     }
     search.value = filters.search;
-    let restoreScroll = savedList && Number.isFinite(savedList.y) ? Math.max(0, savedList.y) : null;
+    let mode = history.state?.strayMapMode === 'map' ? 'map' : 'list';
+    let listY = Number.isFinite(savedList?.y) ? Math.max(0,savedList.y) : 0;
+    let mapY = Number.isFinite(savedList?.mapY) ? Math.max(0,savedList.mapY) : 0;
+    let restoreScroll = savedList ? (mode === 'map' ? mapY : listY) : null;
+    let facilityMap = null, facilityHistory = null, scrollTimer = null;
+    const mapView=document.querySelector('#map-view'), listView=document.querySelector('#list-view');
+    const toolbar=document.querySelector('.toolbar'), listButton=document.querySelector('#show-list'), mapButton=document.querySelector('#show-map');
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    document.querySelector('#settings-link')?.addEventListener('click', () => {
+    function persist(captureScroll=true) {
+        if(captureScroll!==false){if(mode==='list')listY=window.scrollY;else mapY=window.scrollY;}
         const state = history.state && typeof history.state === 'object' ? history.state : {};
-        history.replaceState({ ...state, strayMapList: { ...filters, pages, y:window.scrollY } }, '');
+        history.replaceState({ ...state, strayMapMode:mode, strayMapList: { ...filters, pages, y:listY, mapY },
+            ...(facilityMap?.getState ? {strayMapFacility:facilityMap.getState()} : {}) }, '');
+        facilityHistory?.remember();
+    }
+    function displayMode(next, fromHistory=false) {
+        if(!fromHistory)persist();mode=next==='map'?'map':'list';
+        mapView.hidden=mode!=='map';listView.hidden=mode!=='list';toolbar.hidden=mode!=='list';
+        mapButton.setAttribute('aria-pressed',String(mode==='map'));listButton.setAttribute('aria-pressed',String(mode==='list'));
+        if(mode==='map'){
+            if(!facilityMap){
+                facilityHistory=window.StrayFacilityHistory?.create({getMap:()=>facilityMap,isActive:()=>history.state?.strayMapMode==='map'});
+                facilityMap=window.StrayFacilityMap?.create({root:document.querySelector('#facility-map'),status:document.querySelector('#map-status'),initialState:facilityHistory?.initialState,onStateChange:facilityHistory?.change});
+                if(!facilityMap)document.querySelector('#map-status').textContent=L.t('mapNoMap');
+            } else {facilityMap.setActive?.(true);if(fromHistory)facilityMap.restoreState?.(history.state?.strayMapFacility);facilityMap.invalidateSize?.();}
+        } else facilityMap?.setActive?.(false);
+        if(!fromHistory)persist(false);
+        requestAnimationFrame(()=>window.scrollTo(0,mode==='map'?mapY:listY));
+    }
+    listButton.addEventListener('click',()=>{if(mode!=='list')displayMode('list');});
+    mapButton.addEventListener('click',()=>{if(mode!=='map')displayMode('map');});
+    document.querySelector('#settings-link')?.addEventListener('click', persist);
+    window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(persist,100);},{passive:true});
+    window.addEventListener('popstate',event=>{
+        clearTimeout(scrollTimer);const saved=event.state?.strayMapList;
+        if(saved&&typeof saved==='object'){
+            for(const key of Object.keys(filters))if(typeof saved[key]==='string'&&saved[key].length<=500)filters[key]=saved[key];
+            if(Number.isFinite(saved.y))listY=Math.max(0,saved.y);if(Number.isFinite(saved.mapY))mapY=Math.max(0,saved.mapY);
+            if(Number.isInteger(saved.pages)&&saved.pages>=PAGE_BATCH&&saved.pages<=1000&&saved.pages!==pages){pages=saved.pages;void update(pages);}
+            search.value=filters.search;render();
+        }
+        displayMode(event.state?.strayMapMode==='map'?'map':'list',true);
     });
     function saveFilters() {
         filters.search = search.value; filters.region = region.value; filters.kind = kind.value;
-        render();
+        render();persist();
     }
 
     function clean(value) { return typeof value === 'string' ? value.trim() : ''; }
@@ -157,6 +194,7 @@
             } while (next && loaded < wantedPages);
             if (own !== generation) return;
             items = list; cursor = next; pages = Math.max(wantedPages, PAGE_BATCH); lastUpdated = new Date(); lastSuccess = lastUpdated; failureAt = null; render();
+            persist(false);
             if (restoreScroll !== null) { const y = restoreScroll; restoreScroll = null; requestAnimationFrame(() => window.scrollTo(0, y)); }
         } catch (error) {
             if (own !== generation || error.name === 'AbortError') return;
@@ -165,7 +203,7 @@
             render();
         }
     }
-    L.subscribe(render);
+    L.subscribe(()=>{render();facilityMap?.setLanguage?.();if(mode==='map'&&!facilityMap)document.querySelector('#map-status').textContent=L.t('mapNoMap');});
     search.addEventListener('input', saveFilters);
     region.addEventListener('change', saveFilters); kind.addEventListener('change', saveFilters);
     more.addEventListener('click', () => { more.disabled = true; void update(pages + PAGE_BATCH); });
@@ -173,6 +211,8 @@
     window.addEventListener('online', () => { void update(pages); });
     setInterval(() => { if (!document.hidden) void update(pages); }, 60000);
     setInterval(() => { if (lastUpdated && items.some(c => Date.parse(c.visibleUntil) <= Date.now())) render(); }, 10000);
+    displayMode(mode,true);
+    {const state=history.state&&typeof history.state==='object'?history.state:{};history.replaceState({...state,strayMapMode:mode},'');}
     render();
     void update(pages);
 })();
