@@ -29,4 +29,6 @@ node backend/tests/stray-map-web/navigation.cjs
 
 主線整合及八語合併後於 2026-12-04 以受管 GUI 租約重跑：32 項通過、6 筆本機合成回饋、正式寫入 0；另有八語與真實頁面合成測試 9 項通過。截圖存於 `/Volumes/ProjectsData/portfolio-private-staging/20261126-stray-map-isolated-rebuild/web-mobile-validation-20261204/return-i18n-integrated/`。首次執行因命令使用相對路徑而找不到測試檔，改用絕對路徑後通過；Android 系統返回仍未驗證。
 
+主線於 2026-12-04 另在受管 Android 租約嘗試此腳本，Chrome DevTools 無法連線，腳本執行了本次轉接的清理流程；沒有成功執行返回測試，不能以此計為 Android 通過。
+
 人工核對重用既有 history 與設定元件、同一返回路徑、重複安裝防護、離開事件清理及不保存回饋；狀態記錄與還原皆為常數大小，未新增額外 API／伺服器讀取。桌面／手機合成畫面、繁中測試通過；確認文案提供繁中、簡中、英、日、韓，其他語系的互動未逐一實測。沒有原生 App、正式站、Hub 管理權限或 iOS 驗證；不構成發布及 H 圖示產物檢查。完整照片地圖功能亦不在此候選中。
