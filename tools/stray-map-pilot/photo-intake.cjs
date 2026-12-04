@@ -10,6 +10,7 @@ const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
 const { createMoaRefresh } = require('./moa-refresh.cjs');
 const { createMontgomeryRefresh } = require('./montgomery-refresh.cjs');
 const { createKingRefresh } = require('./king-county-refresh.cjs');
+const { createNoKillRefresh } = require('./nokill-refresh.cjs');
 
 const PREFIX = '/external-intake/v1';
 const ID = /^photo_[a-f0-9]{32}$/;
@@ -144,7 +145,9 @@ function publicCard(row) {
         location: { countryCode: payload.location.countryCode, regionCode: payload.location.regionCode, coordinates: null },
         identifyingFeatures: details?.features.map(code => ({ code, label: IDENTIFYING_FEATURES[code] })) ?? [],
         caseStatus: active ? { status: 'ACTIVE', checkedAt: new Date(checkedAt).toISOString() } : null,
-        source: { label: legacy ? 'Regional Animal Services of King County' : new URL(row.case_url).hostname,
+        source: { label: legacy ? 'Regional Animal Services of King County'
+            : payload.source.publisherId === 'nokill-network' && new URL(row.case_url).hostname === 'www.nokillnetwork.org'
+                ? 'The nØkill Network' : new URL(row.case_url).hostname,
             credit: legacy ? PUBLIC_CASE_CREDIT : null,
             url: details?.publishCaseLink ? row.case_url : null,
             ...(details?.caseReference && { reference: details.caseReference }) },
@@ -156,7 +159,7 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, nokillRefresh = true, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
@@ -187,6 +190,10 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const kingTimer = king ? setInterval(() => { void king.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     kingTimer?.unref();
     if (king) void king.refresh().catch(() => {});
+    const nokill = nokillRefresh && createNoKillRefresh({ pool, ready: persistence.ready, enabled });
+    const nokillTimer = nokill ? setInterval(() => { void nokill.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
+    nokillTimer?.unref();
+    if (nokill) void nokill.refresh().catch(() => {});
     const uploadTimer = outbox && setInterval(() => {
         if (enabled()) void outbox.processOne().catch(() => {});
     }, 5000);
@@ -201,6 +208,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         if (refreshTimer) clearInterval(refreshTimer);
         if (montgomeryTimer) clearInterval(montgomeryTimer);
         if (kingTimer) clearInterval(kingTimer);
+        if (nokillTimer) clearInterval(nokillTimer);
     });
     let processing = false;
     await app.register(async scope => {
@@ -256,7 +264,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
             scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
             moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, montgomeryAutoRefreshEnabled: Boolean(montgomery),
-            kingCountyAutoRefreshEnabled: Boolean(king), maxOriginalBytes: LIMITS.imageBytes }));
+            kingCountyAutoRefreshEnabled: Boolean(king), noKillAutoRefreshEnabled: Boolean(nokill), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);
