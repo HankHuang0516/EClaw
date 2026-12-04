@@ -50,11 +50,13 @@
         prev.type=next.type='button';prev.textContent=tr('mapPrev');next.textContent=tr('mapNext');paging.append(prev,pageLabel,next);
         header.append(title,close);group.append(header,grid,paging);root.append(group);
         L.DomEvent.disableClickPropagation(group);L.DomEvent.disableScrollPropagation(group);
+        // Closing a photo must not bubble into Leaflet's map click and close the group too.
+        L.DomEvent.disableClickPropagation(root.querySelector('.sm-motion-panel'));
         let trigger = null, currentReports=[], page=0, pageVersion=0, restoring=false, returnFocus=false;
         function cleanState(s) {return {groupOpen:s?.groupOpen===true,page:Number.isInteger(s?.page)&&s.page>=0&&s.page<25?s.page:0,selectedId:ID.test(s?.selectedId||'')?s.selectedId:null};}
         let desired=cleanState(initialState);
         function snapshot(){const selected=grid.querySelector('.sm-motion-marker[aria-expanded="true"]');return {groupOpen:!group.hidden,page,selectedId:selected?.dataset.receiptId||null};}
-        function notify(){if(restoring||!currentReports.length)return;desired=snapshot();if(typeof onStateChange==='function')onStateChange({...desired});}
+        function notify(options){if(restoring||!currentReports.length)return;desired=snapshot();if(typeof onStateChange==='function')onStateChange({...desired},options);}
         function closeGroup(restore = false, report = true) {group.hidden=true;if(trigger)trigger.setAttribute('aria-expanded','false');motion.collapse();if(restore && trigger?.isConnected)trigger.focus();if(report)notify();}
         function clear() {
             closeGroup(false,false); motion.clear(); grid.replaceChildren(); if(groupMarker){map.removeLayer(groupMarker);groupMarker=null;}
@@ -79,8 +81,8 @@
             }
             pageLabel.textContent=`${page+1} / ${pages}`;prev.disabled=page===0;next.disabled=page>=pages-1;paging.hidden=pages<=1;
         }
-        prev.addEventListener('click',()=>{if(page>0){page--;renderPage();notify();}});
-        next.addEventListener('click',()=>{if((page+1)*4<currentReports.length){page++;renderPage();notify();}});
+        prev.addEventListener('click',()=>{if(page>0){page--;renderPage();notify({replace:true});}});
+        next.addEventListener('click',()=>{if((page+1)*4<currentReports.length){page++;renderPage();notify({replace:true});}});
         function restore(state) {
             desired=cleanState(state);if(!currentReports.length)return;
             restoring=true;

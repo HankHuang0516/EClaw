@@ -58,8 +58,16 @@
         if(!fromHistory)persist(false);
         requestAnimationFrame(()=>window.scrollTo(0,mode==='map'?mapY:listY));
     }
-    listButton.addEventListener('click',()=>{if(mode!=='list')displayMode('list');});
-    mapButton.addEventListener('click',()=>{if(mode!=='map')displayMode('map');});
+    function switchMode(next) {
+        if(mode===next)return;
+        persist();
+        const current=history.state, nav=current?.strayMapFacilityNav;
+        history.pushState({...current,strayMapMode:next,
+            ...(nav ? {strayMapFacilityNav:{...nav,depth:0}} : {})},'');
+        displayMode(next,true);
+    }
+    listButton.addEventListener('click',()=>switchMode('list'));
+    mapButton.addEventListener('click',()=>switchMode('map'));
     document.querySelector('#settings-link')?.addEventListener('click', persist);
     window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(persist,100);},{passive:true});
     window.addEventListener('popstate',event=>{

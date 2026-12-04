@@ -26,7 +26,7 @@ try{
   await page.route('**/*',async route=>{const u=new URL(route.request().url());
    if(u.hostname==='tile.openstreetmap.org'){tiles++;assert.equal(route.request().headers().referer,base+'/');return route.fulfill({status:200,contentType:'image/svg+xml',body:tile});}
    if(u.hostname==='cdn.jsdelivr.net'){const css=u.pathname.endsWith('.css');return route.fulfill({status:200,contentType:css?'text/css':'text/javascript',body:fs.readFileSync(css?'/tmp/stray-leaflet-1.9.4.css':'/tmp/stray-leaflet-1.9.4.js')});}
-   if(u.hostname==='api-production-8bc1.up.railway.app'){assert.match(u.pathname,/^\/external-intake\/v1\/(facility-map\/photo|photo-media)\/photo_[a-f0-9]{32}$/);return route.fulfill({status:200,headers:{'cache-control':'no-store'},contentType:'image/svg+xml',body:fs.readFileSync(path.resolve(__dirname,'../stray-map-motion/fixture-a.svg'))});}
+   if(u.hostname==='api-production-8bc1.up.railway.app'){assert.match(u.pathname,/^\/external-intake\/v1\/(facility-map\/photo|photo-media)\/photo_[a-f0-9]{32}$/);return route.fulfill({status:200,headers:{'cache-control':'no-store'},contentType:'image/svg+xml',body:fs.readFileSync(path.resolve(__dirname,'map-specimen/media/a.svg'))});}
    if(u.hostname==='127.0.0.1')return route.continue();external.push(u.href);return route.abort();});
   await page.goto(base+'/AiHankApps/stray-map/');await page.waitForFunction(()=>document.querySelectorAll('.card').length===50);
   assert.equal(await page.locator('#list-view').isVisible(),true);assert.equal(await page.locator('#map-view').isHidden(),true);assert.equal(tiles,0);checks++;
@@ -34,8 +34,21 @@ try{
   await page.locator('#search').fill('Synthetic cat');await page.locator('#kind').selectOption('CAT');await page.locator('#region').selectOption('TW · TW-TPE');
   await page.evaluate(()=>scrollTo(0,1400));const listY=await page.evaluate(()=>scrollY);assert.ok(listY>300);checks++;
   await page.locator('#show-map').evaluate(e=>e.click());await page.locator('.facility-cluster').waitFor();assert.ok(tiles>0);assert.equal(await page.locator('.toolbar').isHidden(),true);assert.match(await page.locator('.scope').innerText(),/收容所/);checks++;
+  await page.goBack();assert.equal(await page.locator('#list-view').isVisible(),true);assert.equal(await page.locator('#search').inputValue(),'Synthetic cat');checks++;
+  await page.goForward();await page.locator('.facility-cluster').waitFor();assert.equal(await page.locator('#map-view').isVisible(),true);checks++;
   assert.equal(await page.locator('.leaflet-tile').first().getAttribute('referrerpolicy'),'strict-origin-when-cross-origin');assert.match(await page.locator('.leaflet-control-attribution').innerText(),/OpenStreetMap contributors/);checks++;
   await page.locator('.facility-cluster').click();assert.equal(await page.locator('.facility-grid .sm-motion-marker').count(),4);await page.locator('.facility-grid .sm-motion-marker').nth(1).click();assert.equal(await page.locator('.sm-motion-panel').getAttribute('aria-hidden'),'false');checks++;
+  await page.locator('.facility-grid .sm-motion-marker').nth(2).click();assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(3)));checks++;
+  await page.goBack();assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(2)));checks++;
+  await page.goBack();assert.equal(await page.locator('.sm-motion-panel').getAttribute('aria-hidden'),'true');assert.equal(await page.locator('.facility-group').isVisible(),true);checks++;
+  await page.goForward();assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(2)));await page.goForward();assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(3)));checks++;
+  await page.locator('.sm-motion-close').click();try{await page.waitForFunction(id=>document.querySelector('.sm-motion-copy')?.textContent.includes(id),id(2));}catch(e){console.error('CLOSE_STATE',await page.evaluate(()=>({history:history.state,panel:document.querySelector('.sm-motion-copy')?.textContent})));throw e;}checks++;
+  await page.locator('.sm-motion-close').click();await page.waitForFunction(()=>document.querySelector('.sm-motion-panel')?.getAttribute('aria-hidden')==='true');checks++;
+  await page.locator('.facility-grid .sm-motion-marker').nth(1).click();
+  await page.locator('.facility-paging button').last().click();assert.equal(await page.locator('.facility-grid .sm-motion-marker').count(),1);assert.match(await page.locator('.facility-paging span').innerText(),/2\s*\/\s*2/);assert.equal(await page.locator('.sm-motion-panel').getAttribute('aria-hidden'),'true');checks++;
+  await page.goBack();assert.equal(await page.locator('.facility-grid .sm-motion-marker').count(),4);await page.goForward();assert.equal(await page.locator('.facility-grid .sm-motion-marker').count(),1);checks++;
+  await page.locator('.facility-group-close').click();await page.waitForFunction(()=>document.querySelector('.facility-group')?.hidden);assert.equal(await page.locator('#map-view').isVisible(),true);checks++;
+  await page.locator('.facility-cluster').click();await page.locator('.facility-paging button').first().click();await page.locator('.facility-grid .sm-motion-marker').nth(1).click();
   await page.waitForTimeout(350);await page.screenshot({path:path.join(evidence,`host-map-${viewport.width}.png`),fullPage:true});
   for(const lang of ['zh-Hant','zh-Hans','en','ja','ko','th','vi','id']){
    await page.locator('[data-language-select]').selectOption(lang);
@@ -53,9 +66,17 @@ try{
   await page.locator('[data-language-select]').selectOption('zh-Hant');
   await page.locator('#show-list').evaluate(e=>e.click());await page.waitForFunction(y=>Math.abs(scrollY-y)<4,listY);assert.equal(await page.locator('#search').inputValue(),'Synthetic cat');
   await page.locator('#show-map').evaluate(e=>e.click());await page.locator('.facility-cluster').waitFor();await page.waitForFunction(()=>document.querySelector('.sm-motion-panel')?.getAttribute('aria-hidden')==='false');assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(2)));checks++;
+  await page.locator('.sm-motion-close').click();assert.equal(await page.locator('.facility-group').isVisible(),true);assert.equal(await page.locator('.sm-motion-panel').getAttribute('aria-hidden'),'true');checks++;
+  await page.locator('.facility-group-close').click();assert.equal(await page.locator('#map-view').isVisible(),true);assert.equal(await page.locator('.facility-group').isHidden(),true);checks++;
+  await page.goBack();assert.equal(await page.locator('#list-view').isVisible(),true);await page.goForward();await page.locator('.facility-cluster').waitFor();assert.equal(await page.locator('.facility-group').isHidden(),true);checks++;
+  await page.locator('.facility-cluster').click();await page.locator('.facility-grid .sm-motion-marker').nth(1).click();
   await page.locator('#settings-link').evaluate(e=>e.click());await page.waitForURL('**/stray-map-settings/');await page.getByRole('link',{name:'返回浪浪地圖'}).click();await page.waitForURL('**/stray-map/');
   await page.locator('.facility-cluster').waitFor();await page.waitForFunction(()=>document.querySelector('.sm-motion-panel')?.getAttribute('aria-hidden')==='false');
   assert.equal(await page.locator('#map-view').isVisible(),true);assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(2)));checks++;
+  await page.goBack();assert.equal(await page.locator('.facility-group').isVisible(),true);assert.equal(await page.locator('.sm-motion-panel').getAttribute('aria-hidden'),'true');checks++;
+  await page.goBack();assert.equal(await page.locator('.facility-group').isHidden(),true);checks++;
+  await page.goBack();assert.equal(await page.locator('#list-view').isVisible(),true);checks++;
+  await page.goBack();await page.locator('.facility-cluster').waitFor();await page.waitForFunction(()=>document.querySelector('.sm-motion-panel')?.getAttribute('aria-hidden')==='false');assert.match(await page.locator('.sm-motion-panel').innerText(),new RegExp(id(2)));checks++;
   await page.goBack();assert.equal(await page.locator('.facility-group').isVisible(),true);assert.equal(await page.locator('.sm-motion-panel').getAttribute('aria-hidden'),'true');checks++;
   await page.goBack();assert.equal(await page.locator('.facility-group').isHidden(),true);assert.equal(await page.locator('#map-view').isVisible(),true);checks++;
   await page.locator('#show-list').evaluate(e=>e.click());await page.waitForFunction(()=>document.querySelectorAll('.card').length===70);await page.waitForFunction(y=>Math.abs(scrollY-y)<4,listY);
@@ -64,7 +85,7 @@ try{
   facilityMode='error';await page.clock.fastForward(16000);await page.waitForFunction(()=>document.querySelector('#map-status').textContent.includes('無法確認'));assert.equal(await page.locator('.facility-cluster').count(),0);checks++;
   await page.context().setOffline(true);await page.clock.fastForward(16000);await page.waitForFunction(()=>document.querySelector('#map-status').textContent.includes('沒有網路'));assert.equal(await page.locator('.facility-cluster').count(),0);checks++;
   facilityMode='empty';await page.context().setOffline(false);await page.waitForFunction(()=>document.querySelector('#map-status').textContent.includes('沒有可顯示'));assert.equal(await page.locator('.facility-cluster').count(),0);checks++;
-  facilityMode='ok';facilityExpiry=now+52000;await page.clock.fastForward(16000);await page.locator('.facility-cluster').waitFor();await page.clock.fastForward(5000);await page.waitForFunction(()=>document.querySelector('#map-status').textContent.includes('無法確認'));assert.equal(await page.locator('.facility-cluster').count(),0);checks++;
+  facilityMode='ok';facilityExpiry=await page.evaluate(()=>Date.now()+20000);await page.clock.fastForward(16000);await page.locator('.facility-cluster').waitFor();await page.clock.fastForward(5000);await page.waitForFunction(()=>document.querySelector('#map-status').textContent.includes('無法確認'));assert.equal(await page.locator('.facility-cluster').count(),0);checks++;
   assert.deepEqual(external,[]);assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);checks++;
   await page.screenshot({path:path.join(evidence,`host-${viewport.width}.png`),fullPage:true});await page.close();
  }
