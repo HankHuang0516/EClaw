@@ -60,7 +60,7 @@ Mac 可開 `http://127.0.0.1:43129/`，Android Emulator Chrome 可開 `http://10
 
 試件的 `sourceVerified`、`allowExactPosition` 等只是合成測試旗標，不是可相信的正式安全判斷。正式整合前必須有後端提供經授權、審核且允許公開的精確座標及照片，服務端強制敏感位置、撤回及照片權利規則；不得以客戶端旗標替代。現有外部照片卡座標為 `null`，不畫釘。已捕獲的原生讀取需要 `x-device-id` 並 upsert 裝置，無適用、已驗證的獨立 Web 讀取契約；不能為讀取共用或冒用 App 身分。
 
-本工作樹未發現可直接沿用的地圖函式庫與底圖。實際底圖仍需發布窗口確認供應商的授權歸屬、Referer、快取、隱私、CSP、服務容量與條款；不能把本格線當街道地圖。Hank 提供 [OSM 官方圖磚使用規則](https://operations.osmfoundation.org/policies/tiles/) 作為候選參考；本次工具未能讀取該頁，沒有完成政策核驗、申請批准或啟用 OSM，也未以 headless 測試抓取圖磚。
+本工作樹未發現可直接沿用的地圖函式庫與底圖。實際底圖仍需發布窗口確認供應商的授權歸屬、Referer、快取、隱私、CSP、服務容量與條款；不能把本格線當街道地圖。本 session 主代理已查閱 [OSM 官方圖磚使用規則](https://operations.osmfoundation.org/policies/tiles/) 作為候選參考；本試件沒有接入 OSM，尚未驗證實際部署是否符合該規則，也未以 headless 測試抓取圖磚。
 
 ## 限流與 10,000 筆阻礙
 
