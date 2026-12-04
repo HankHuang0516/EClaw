@@ -1,0 +1,71 @@
+name: Stray Map hosted Android synthetic rehearsal
+
+# Deliberately manual and synthetic-only. Do not use this workflow for real
+# receipt IDs, real animal images, secrets, accounts, or production submissions.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/stray-map-hosted-android-synthetic.yml'
+      - 'backend/tests/stray-map-web/hosted-android-synthetic.cjs'
+
+permissions: {}
+
+jobs:
+  synthetic-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch this exact public repository revision anonymously
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'HankHuang0516/EClaw'
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git init "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" remote add origin https://github.com/HankHuang0516/EClaw.git
+          git -C "$GITHUB_WORKSPACE" fetch --no-tags --depth=30 origin "$GITHUB_REF"
+          git -C "$GITHUB_WORKSPACE" checkout --detach FETCH_HEAD
+          test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" merge-base --is-ancestor 37edb6b27ba4e8b39aac0ea9c2ef5fc7f7a64081 HEAD
+      - name: Check host acceleration and install Android SDK image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          command -v sdkmanager
+          command -v avdmanager
+          # Never accept new SDK licenses on the user's behalf.
+          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis_playstore;x86_64' < /dev/null
+          printf 'no\n' | avdmanager create avd --force --name stray_synthetic --package 'system-images;android-35;google_apis_playstore;x86_64'
+      - name: Install isolated test-only dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/stray-deps"
+          npm install --prefix "$RUNNER_TEMP/stray-deps" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund express@4.21.2 playwright@1.60.0
+      - name: Run five synthetic checks on an actual Android emulator
+        shell: bash
+        env:
+          ANDROID_SERIAL: emulator-5554
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/stray-deps/node_modules"
+          export STRAY_SAMPLE_OUTPUT="$RUNNER_TEMP/stray-synthetic-evidence"
+          emulator -avd stray_synthetic -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/stray-emulator.log" 2>&1 &
+          timeout 180 adb -s "$ANDROID_SERIAL" wait-for-device
+          for attempt in $(seq 1 120); do
+            if [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = '1' ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = '1'
+          node backend/tests/stray-map-web/hosted-android-synthetic.cjs
+      - name: Upload synthetic-only evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stray-map-android-synthetic-only
+          path: ${{ runner.temp }}/stray-synthetic-evidence/
+          if-no-files-found: warn
+          retention-days: 3
