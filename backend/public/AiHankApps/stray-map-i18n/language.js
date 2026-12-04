@@ -10,8 +10,8 @@
     const listeners = new Set();
     function translateStatic() {
         document.documentElement.lang = current.locale;
-        document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = current.t(el.dataset.i18n); });
-        document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.setAttribute('placeholder', current.t(el.dataset.i18nPlaceholder)); });
+        document.querySelectorAll('[data-stray-i18n]').forEach(el => { el.textContent = current.t(el.dataset.strayI18n); });
+        document.querySelectorAll('[data-stray-i18n-placeholder]').forEach(el => { el.setAttribute('placeholder', current.t(el.dataset.strayI18nPlaceholder)); });
         document.querySelectorAll('[data-language-select]').forEach(el => { el.value = current.locale; });
     }
     function setLocale(value) {

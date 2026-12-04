@@ -5,7 +5,7 @@
         const L = window.StrayMapLanguage;
         if (opts.language) L.setLocale(window.StrayMapI18n.localeOf(opts.language));
         const t = (key, params) => L.t(key, params);
-        const node = (tag, key, parent, attrs = {}) => { const e = document.createElement(tag); if (key) { e.textContent = t(key); e.dataset.i18n = key; } Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); parent.append(e); return e; };
+        const node = (tag, key, parent, attrs = {}) => { const e = document.createElement(tag); if (key) { e.textContent = t(key); e.dataset.strayI18n = key; } Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); parent.append(e); return e; };
         const box = node('div', null, root, { class:'sm-settings' });
         const back = node('a', 'back', box, { href: opts.backHref || '../stray-map/' });
         let fromMap = false;
