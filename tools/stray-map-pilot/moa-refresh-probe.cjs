@@ -44,6 +44,16 @@ async function main() {
         rows = [row(4), row(4)];
         assert.equal((await refresh.refresh()).refreshed, 0);
         assert.equal((await fetchState('4')).visible_until.toISOString(), old);
+        rows = [...Array.from({ length: 2000 }, (_, index) => row(100000 + index)), row(4)];
+        let sentCandidates = 0;
+        const boundedPool = { query: async (sql, params) => {
+            if (sql.includes('jsonb_to_recordset')) sentCandidates = JSON.parse(params[1]).length;
+            return pool.query(sql, params);
+        } };
+        const bounded = createMoaRefresh({ pool: boundedPool, ready: async () => {}, enabled: () => enabled, request, now: () => checkedAt });
+        assert.equal((await bounded.refresh()).refreshed, 1);
+        assert.equal(sentCandidates, 1);
+        assert.equal((await fetchState('4')).visible_until.toISOString(), '2026-12-04T00:15:00.000Z');
         const broken = createMoaRefresh({ pool, ready: async () => {}, enabled: () => enabled,
             request: async () => new Response('', { status: 503 }), now: () => checkedAt });
         await assert.rejects(broken.refresh(), /MOA_SOURCE_UNAVAILABLE/);
@@ -51,7 +61,8 @@ async function main() {
         enabled = false;
         assert.equal(await refresh.refresh(), undefined);
         console.log(JSON.stringify({ synthetic: true, sameCaseAndPhotoRefreshed: true, changedPhotoNotRefreshed: true,
-            absentAndWithdrawnNotRefreshed: true, duplicateSourceKeysSkipped: true, outagePreservesState: true, disableStopsWork: true }));
+            absentAndWithdrawnNotRefreshed: true, duplicateSourceKeysSkipped: true, boundedToTrackedCases: true,
+            outagePreservesState: true, disableStopsWork: true }));
     } finally { await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

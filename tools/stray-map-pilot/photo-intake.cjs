@@ -165,9 +165,19 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const handoffs = createHandoffs(pool, persistence.ready);
     const outbox = photoStorage && createFlickrOutbox({ pool, ready: persistence.ready, storage: photoStorage });
     const refresher = moaRefresh && createMoaRefresh({ pool, ready: persistence.ready, enabled });
-    const refreshTimer = refresher ? setInterval(() => { void refresher.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
+    let moaRefreshState = { state: refresher ? 'STARTING' : 'DISABLED' };
+    async function runMoaRefresh() {
+        try {
+            const result = await refresher.refresh();
+            if (result) moaRefreshState = { state: 'OK', checkedAt: result.checkedAt, refreshed: result.refreshed };
+        } catch (error) {
+            const code = error.cause?.code || error.code || error.message;
+            moaRefreshState = { state: 'ERROR', code: typeof code === 'string' && /^[A-Z0-9_]{1,50}$/.test(code) ? code : 'SOURCE_UNAVAILABLE' };
+        }
+    }
+    const refreshTimer = refresher ? setInterval(() => { void runMoaRefresh(); }, 5 * 60 * 1000) : null;
     refreshTimer?.unref();
-    if (refresher) void refresher.refresh().catch(() => {});
+    if (refresher) void runMoaRefresh();
     const montgomery = montgomeryRefresh && createMontgomeryRefresh({ pool, ready: persistence.ready, enabled });
     const montgomeryTimer = montgomery ? setInterval(() => { void montgomery.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     montgomeryTimer?.unref();
@@ -239,7 +249,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
             scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
-            moaAutoRefreshEnabled: Boolean(refresher), montgomeryAutoRefreshEnabled: Boolean(montgomery), maxOriginalBytes: LIMITS.imageBytes }));
+            moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, montgomeryAutoRefreshEnabled: Boolean(montgomery), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);

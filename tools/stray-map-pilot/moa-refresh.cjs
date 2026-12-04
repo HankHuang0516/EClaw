@@ -10,6 +10,13 @@ function createMoaRefresh({ pool, ready, enabled, request = fetch, now = () => n
         if (running || !enabled()) return;
         running = true;
         try {
+            await ready();
+            if (!enabled()) return;
+            const tracked = await pool.query(`SELECT record_key FROM stray_dot_photo_v1.tips
+                WHERE publisher='tw-moa' AND dataset='animal-shelter' AND withdrawn_at IS NULL
+                    AND evidence#>>'{sourceEvidence,status}'='ACTIVE'`);
+            const trackedKeys = new Set(tracked.rows.map(row => row.record_key));
+            if (!trackedKeys.size) return { checkedAt: now(), refreshed: 0 };
             const response = await request(API_URL, { redirect: 'error', signal: AbortSignal.timeout(30000) });
             if (!response.ok || !response.body) throw Error('MOA_SOURCE_UNAVAILABLE');
             const chunks = [];
@@ -24,7 +31,7 @@ function createMoaRefresh({ pool, ready, enabled, request = fetch, now = () => n
             const found = new Map(), duplicates = new Set();
             for (const row of rows) {
                 const candidate = prepareMoa(row);
-                if (!candidate) continue;
+                if (!candidate || !trackedKeys.has(candidate.recordKey)) continue;
                 if (found.has(candidate.recordKey)) duplicates.add(candidate.recordKey);
                 found.set(candidate.recordKey, { record_key: candidate.recordKey,
                     region: candidate.tip.location.regionCode, photo_url: candidate.imageUrl });
@@ -33,7 +40,6 @@ function createMoaRefresh({ pool, ready, enabled, request = fetch, now = () => n
             if (!enabled()) return;
             const checkedAt = now();
             if (!Number.isFinite(Date.parse(checkedAt)) || new Date(checkedAt).toISOString() !== checkedAt) throw Error('INVALID_CLOCK');
-            await ready();
             if (!enabled()) return;
             const result = await pool.query(`UPDATE stray_dot_photo_v1.tips t
                 SET visible_until=GREATEST(t.visible_until,$1::timestamptz + interval '15 minutes'),
