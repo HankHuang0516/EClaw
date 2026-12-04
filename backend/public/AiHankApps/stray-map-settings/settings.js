@@ -15,15 +15,18 @@
         const node = (tag, key, parent, attrs = {}) => { const e = document.createElement(tag); if (key) { e.textContent = t[key]; e.dataset.i18n = key; } Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); parent.append(e); return e; };
         const box = node('div', null, root, { class:'sm-settings' });
         const back = node('a', 'back', box, { href: opts.backHref || '../stray-map/' });
-        back.addEventListener('click', event => {
-            try {
-                const previous = new URL(document.referrer);
-                const target = new URL(back.href);
-                if (previous.origin === location.origin && previous.pathname === target.pathname && history.length > 1) {
-                    event.preventDefault(); history.back();
-                }
-            } catch (_) { /* A direct link falls back to the map entry. */ }
-        });
+        let fromMap = false;
+        try {
+            const ref = new URL(document.referrer), target = new URL(back.href);
+            fromMap = ref.origin === location.origin && ref.pathname === target.pathname && history.length > 1;
+        } catch (_) { /* Direct entry has no same-site referrer. */ }
+        const fallbackState = '__strayMapSettingsFallback';
+        if (!fromMap && !(history.state && Object.prototype.hasOwnProperty.call(history.state, fallbackState))) {
+            const current = location.href;
+            history.replaceState({ [fallbackState]:true }, '', back.href);
+            history.pushState({ [fallbackState]:false }, '', current);
+        }
+        back.addEventListener('click', event => { event.preventDefault(); history.back(); });
         node('h1', 'title', box);
         const section = node('section', null, box); node('h2', 'feedback', section); node('p', 'intro', section, { class:'note' });
         const form = node('form', null, section); node('label', 'category', form, { for:'sm-feedback-category' });
@@ -36,15 +39,25 @@
         const status = node('p', null, form, { role:'status', 'aria-live':'polite' });
         const support = node('section', null, box); node('h2', 'support', support);
         ['promise','funds','records','payment'].forEach(k => node('p', k, support, { class:'note' }));
-        let pending = null, delay = 1000, timer = null, guarding = false;
-        const beforeLeave = event => { event.preventDefault(); event.returnValue = ''; };
+        let pending = null, delay = 1000, timer = null, guarding = false, skipGuard = false;
+        const prompts = { 'zh-Hant':'回饋尚未送出，確定要離開嗎？', 'zh-Hans':'反馈尚未发送，确定要离开吗？', ja:'ご意見はまだ送信されていません。移動しますか？', ko:'의견을 아직 보내지 않았습니다. 나가시겠습니까?', en:'Your feedback has not been sent. Leave this page?' };
+        const dirty = () => Boolean(pending || message.value.trim() || category.value !== 'bug');
+        const beforeLeave = event => { if (!skipGuard) { event.preventDefault(); event.returnValue = ''; } };
         const updateLeaveGuard = () => {
-            const dirty = Boolean(pending || message.value.trim());
-            if (dirty && !guarding) window.addEventListener('beforeunload', beforeLeave);
-            if (!dirty && guarding) window.removeEventListener('beforeunload', beforeLeave);
-            guarding = dirty;
+            const needed = dirty();
+            if (needed && !guarding) window.addEventListener('beforeunload', beforeLeave);
+            if (!needed && guarding) window.removeEventListener('beforeunload', beforeLeave);
+            guarding = needed;
         };
-        message.addEventListener('input', updateLeaveGuard);
+        const onPop = event => {
+            if (!event.state?.[fallbackState]) return;
+            if (dirty() && !window.confirm(prompts[locale])) { history.forward(); return; }
+            skipGuard = true; location.replace(back.href);
+        };
+        window.addEventListener('popstate', onPop);
+        const onPageShow = () => { skipGuard = false; };
+        window.addEventListener('pageshow', onPageShow);
+        message.addEventListener('input', updateLeaveGuard); category.addEventListener('change', updateLeaveGuard);
         const setBusy = value => { button.disabled = value; category.disabled = value; message.readOnly = value; updateLeaveGuard(); };
         async function send() {
             if (!pending) return;
@@ -53,7 +66,7 @@
                 const response = await fetch('/api/aihankapps/stray-map/feedback', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'omit', cache:'no-store', redirect:'error', body:JSON.stringify(pending) });
                 const data = await response.json();
                 if ((response.status === 200 || response.status === 201) && data.success === true && data.saved === true && data.id === pending.id) {
-                    pending = null; message.value = ''; delay = 1000; setBusy(false); status.textContent = t.saved; return;
+                    pending = null; message.value = ''; category.value = 'bug'; delay = 1000; setBusy(false); status.textContent = t.saved; return;
                 }
                 if (response.status === 400 || response.status === 409) { status.textContent = t[response.status === 400 ? 'invalid' : 'conflict']; pending = null; setBusy(false); return; }
                 throw new Error('unavailable');
@@ -66,7 +79,7 @@
             if (!window.crypto?.randomUUID) { status.textContent = t.unavailable; return; }
             pending = { id:window.crypto.randomUUID(), category:category.value, message:value }; setBusy(true); void send();
         });
-        return { destroy() { if (timer) clearTimeout(timer); pending = null; window.removeEventListener('beforeunload', beforeLeave); box.remove(); } };
+        return { destroy() { if (timer) clearTimeout(timer); pending = null; window.removeEventListener('beforeunload', beforeLeave); window.removeEventListener('popstate', onPop); window.removeEventListener('pageshow', onPageShow); box.remove(); } };
     }
     window.StrayMapSettings = { mount };
 })();

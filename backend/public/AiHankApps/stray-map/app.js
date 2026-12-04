@@ -18,6 +18,21 @@
     const typeNames = { FOUND: '拾獲', LOST: '走失', SIGHTING: '目擊' };
     const PAGE_BATCH = 5;
     let items = [], cursor = null, pages = PAGE_BATCH, generation = 0, controller, lastUpdated = null, lastSuccess = null, failureAt = null;
+    // Keep only local display state in this history entry, never feedback text.
+    const savedList = history.state?.strayMapList;
+    if (savedList && typeof savedList === 'object') {
+        search.value = typeof savedList.search === 'string' ? savedList.search : '';
+        for (const [select, value] of [[region, savedList.region], [kind, savedList.kind]]) {
+            if (typeof value === 'string' && value) { select.add(new Option(value, value)); select.value = value; }
+        }
+        if (Number.isInteger(savedList.pages) && savedList.pages >= PAGE_BATCH && savedList.pages <= 1000) pages = savedList.pages;
+    }
+    let restoreScroll = savedList && Number.isFinite(savedList.y) ? Math.max(0, savedList.y) : null;
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    document.querySelector('#settings-link')?.addEventListener('click', () => {
+        const state = history.state && typeof history.state === 'object' ? history.state : {};
+        history.replaceState({ ...state, strayMapList: { search:search.value, region:region.value, kind:kind.value, pages, y:window.scrollY } }, '');
+    });
 
     function clean(value) { return typeof value === 'string' ? value.trim() : ''; }
     function safeLink(value) {
@@ -131,6 +146,7 @@
             } while (next && loaded < wantedPages);
             if (own !== generation) return;
             items = list; cursor = next; pages = Math.max(wantedPages, PAGE_BATCH); lastUpdated = new Date(); lastSuccess = lastUpdated; failureAt = null; render();
+            if (restoreScroll !== null) { const y = restoreScroll; restoreScroll = null; requestAnimationFrame(() => window.scrollTo(0, y)); }
         } catch (error) {
             if (own !== generation || error.name === 'AbortError') return;
             items = []; cursor = null; lastUpdated = null; failureAt ||= new Date(); cards.replaceChildren();
@@ -146,5 +162,5 @@
     window.addEventListener('online', () => { void update(pages); });
     setInterval(() => { if (!document.hidden) void update(pages); }, 60000);
     setInterval(() => { if (lastUpdated && items.some(c => Date.parse(c.visibleUntil) <= Date.now())) render(); }, 10000);
-    void update();
+    void update(pages);
 })();
