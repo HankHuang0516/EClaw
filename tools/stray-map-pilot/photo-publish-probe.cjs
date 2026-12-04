@@ -319,6 +319,23 @@ async function main() {
         assert.equal((await get('/photo-media/' + receipt.id)).statusCode, 404);
         assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 13);
         assert.deepEqual((await get('/photo-cards')).json().cards, []);
+        const montgomery = structuredClone(c);
+        const montgomeryKey = sha('synthetic-montgomery-case');
+        montgomery.tip.source = { ...montgomery.tip.source, publisherId: 'montgomery-md', datasetId: 'adoptable-strays', recordKey: montgomeryKey };
+        montgomery.tip.location = { countryCode: 'US', regionCode: 'US-MD', sensitivity: 'NONE' };
+        montgomery.tip.display = { locale: 'en-US', title: 'Stray dog', description: 'County shelter case.' };
+        montgomery.sourceEvidence = { status: 'ACTIVE', checkedAt: now(), recordKey: montgomeryKey,
+            caseUrl: 'https://data.montgomerycountymd.gov/resource/e54u-qx42/row-abcd-efgh.ijkl.json' };
+        montgomery.photo.verification.recordKey = montgomeryKey;
+        montgomery.publicDetails = { features: [], publishCaseLink: false, claimMethod: 'MONTGOMERY_LOST_PET', caseReference: 'A123456' };
+        const us = await post(montgomery);
+        assert.equal(us.statusCode, 201, us.body);
+        const usCard = (await get('/photo-cards')).json().cards[0];
+        assert.equal(usCard.source.reference, 'A123456');
+        assert.equal(usCard.source.url, null);
+        assert.equal(usCard.claim.url, 'https://www3.montgomerycountymd.gov/311/Solutions.aspx?SolutionId=1-ITHFA');
+        assert.ok(!JSON.stringify(usCard).includes(montgomeryKey));
+        assert.equal((await post({ withdrawId: usCard.id })).json().receipt.status, 'WITHDRAWN');
         enabled = false;
         assert.equal((await get('/photo-cards')).statusCode, 503);
         console.log(JSON.stringify({ synthetic: true, receipts: [receipt, other].map(row => 'masked-' + sha(row.id).slice(0, 12)),
@@ -329,7 +346,7 @@ async function main() {
             enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
             twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12,
             globalCaseAccepted: true, globalReplaySameReceipt: true, globalLocalePreserved: true, globalWithdrawalHidden: true,
-            flickrOutboxStored: true, flickrOutboxReplayOneJob: true, scopedAggregateCounts: true }));
+            flickrOutboxStored: true, flickrOutboxReplayOneJob: true, scopedAggregateCounts: true, montgomeryClaimCard: true }));
     } finally { await app.close(); await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

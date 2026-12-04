@@ -22,6 +22,8 @@ const IDENTIFYING_FEATURES = Object.freeze({
 const OFFICIAL_CLAIM_METHOD = 'KING_COUNTY_LOST_PET';
 const TAIWAN_CLAIM_METHOD = 'TAIWAN_SHELTER_SEARCH';
 const TAIWAN_DATASET_URL = 'https://data.gov.tw/dataset/85903';
+const MONTGOMERY_CLAIM_METHOD = 'MONTGOMERY_LOST_PET';
+const MONTGOMERY_CASE_PREFIX = 'https://data.montgomerycountymd.gov/resource/e54u-qx42/';
 
 function isPublicCaseURL(url) {
     return typeof url === 'string' && url.startsWith(CASE_URL_PREFIX)
@@ -36,6 +38,8 @@ function isSourceCaseURL(url) {
 function validPublicDetails(details, caseUrl, global = false) {
     const keys = ['features', 'publishCaseLink', 'claimMethod'];
     if (Object.hasOwn(details ?? {}, 'caseReference')) keys.push('caseReference');
+    const montgomery = global && typeof caseUrl === 'string' && caseUrl.startsWith(MONTGOMERY_CASE_PREFIX)
+        && SYSTEM_CASE_ID.test(caseUrl.slice(MONTGOMERY_CASE_PREFIX.length)) && canonicalSourceURL(caseUrl) === caseUrl;
     return exact(details, keys)
         && Array.isArray(details.features) && details.features.length <= 5
         && details.features.every(code => typeof code === 'string' && Object.hasOwn(IDENTIFYING_FEATURES, code))
@@ -43,9 +47,11 @@ function validPublicDetails(details, caseUrl, global = false) {
         && (details.publishCaseLink === false || (details.publishCaseLink === true
             && (global ? canonicalSourceURL(caseUrl) === caseUrl : isPublicCaseURL(caseUrl))))
         && (details.claimMethod === null || (!global && details.claimMethod === OFFICIAL_CLAIM_METHOD)
-            || (global && caseUrl === TAIWAN_DATASET_URL && details.claimMethod === TAIWAN_CLAIM_METHOD))
+            || (global && caseUrl === TAIWAN_DATASET_URL && details.claimMethod === TAIWAN_CLAIM_METHOD)
+            || (montgomery && details.claimMethod === MONTGOMERY_CLAIM_METHOD))
         && (!Object.hasOwn(details, 'caseReference') || (global && caseUrl === TAIWAN_DATASET_URL
-            && typeof details.caseReference === 'string' && /^(?=.*[A-Z])[A-Z0-9-]{1,32}$/.test(details.caseReference)));
+            && typeof details.caseReference === 'string' && /^(?=.*[A-Z])[A-Z0-9-]{1,32}$/.test(details.caseReference))
+            || (montgomery && typeof details.caseReference === 'string' && /^A\d{1,12}$/.test(details.caseReference)));
 }
 
 function isPublicText(value) {
@@ -117,4 +123,4 @@ function validatePhotoSubmission(raw, { type = 'application/json', encoding = 'i
     }, tip: checked.canonicalPayload, visibleUntil: new Date(checkedAt + MAX_CASE_EVIDENCE_AGE_MS).toISOString() };
 }
 
-module.exports = { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha };
+module.exports = { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, MONTGOMERY_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha };

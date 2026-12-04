@@ -3,7 +3,7 @@
 const { randomUUID } = require('node:crypto');
 const { LIMITS, parseBody } = require('../stray-map-intake/contract');
 const { SOURCE } = require('./dot-identity.cjs');
-const { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha } = require('./photo-contract.cjs');
+const { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, TAIWAN_CLAIM_METHOD, MONTGOMERY_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha } = require('./photo-contract.cjs');
 const { PilotError } = require('./store.cjs');
 const { HANDOFF_ID, SECRET, proofMatches, contentMatches, matchesWorker, createHandoffs } = require('./photo-handoff.cjs');
 const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
@@ -19,6 +19,7 @@ const LICENSE_URLS = {
 const PUBLIC_CASE_CREDIT = 'data provided by permission of King County';
 const CLAIM_URL = 'https://kingcounty.gov/LostAPet';
 const TAIWAN_CLAIM_URL = 'https://www.pet.gov.tw/AnimalApp/AnnounceMent_Announce.aspx';
+const MONTGOMERY_CLAIM_URL = 'https://www3.montgomerycountymd.gov/311/Solutions.aspx?SolutionId=1-ITHFA';
 
 function createPhotos(pool, photoStorage) {
     let initialization;
@@ -147,7 +148,8 @@ function publicCard(row) {
             url: details?.publishCaseLink ? row.case_url : null,
             ...(details?.caseReference && { reference: details.caseReference }) },
         claim: details?.claimMethod === OFFICIAL_CLAIM_METHOD ? { label: 'How to reclaim a lost pet', url: CLAIM_URL }
-            : details?.claimMethod === TAIWAN_CLAIM_METHOD ? { label: '查詢收容公告', url: TAIWAN_CLAIM_URL } : null,
+            : details?.claimMethod === TAIWAN_CLAIM_METHOD ? { label: '查詢收容公告', url: TAIWAN_CLAIM_URL }
+                : details?.claimMethod === MONTGOMERY_CLAIM_METHOD ? { label: 'Report or find a lost pet', url: MONTGOMERY_CLAIM_URL } : null,
         mapMarkerEligible: false, photo: { url: `${PREFIX}/photo-media/${row.id}`, credit: rights?.credit ?? null,
             creditUrl: rights?.creditUrl ?? null, license: rights?.license ?? null, licenseUrl: LICENSE_URLS[rights?.license] || null, changes: 'Metadata removed' },
         visibleUntil: new Date(row.visible_until).toISOString() };
@@ -355,4 +357,4 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     });
 }
 
-module.exports = { install };
+module.exports = { install, publicCard };
