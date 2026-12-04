@@ -86,6 +86,7 @@ async function main() {
             }};
         }
         const a = await fixture('qa-local-a', '#2C6E4A', systemRowID), b = await fixture('qa-local-b', '#4970A5');
+        const c = await fixture('qa-local-c', '#447A58');
         a.publicDetails = { features: ['BLACK_COAT', 'WHITE_CHEST'], publishCaseLink: true, claimMethod: 'KING_COUNTY_LOST_PET' };
         const invalid = makeHandoff(Buffer.from('{}'));
         const reserved = '/photo-handoffs/' + invalid.id + '/open';
@@ -239,9 +240,29 @@ async function main() {
         assert.equal(withdrawn.json().receipt.status, 'WITHDRAWN');
         assert.equal((await get('/photo-media/' + other.id)).statusCode, 404);
         assert.equal((await post(b)).statusCode, 409);
+        clock += 240001;
+        // Seed independent synthetic rows in the isolated database to exercise the old capacity boundary.
+        await pool.query(`INSERT INTO stray_dot_photo_v1.tips
+            (id,publisher,dataset,record_key,fingerprint,payload,evidence,image,image_hash,submitted_at,visible_until)
+            SELECT 'photo_' || md5('fixture-' || g), publisher, dataset, md5('key-' || g) || md5('key2-' || g),
+                fingerprint, payload, evidence, image, image_hash, submitted_at, visible_until
+            FROM stray_dot_photo_v1.tips CROSS JOIN generate_series(1,10) AS g WHERE id=$1`, [receipt.id]);
+        c.sourceEvidence.checkedAt = now();
+        const third = await post(c);
+        assert.equal(third.statusCode, 201, third.body);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 13);
+        const page1 = (await get('/photo-cards')).json();
+        assert.equal(page1.cards.length, 10);
+        assert.match(page1.nextCursor, /^photo_[a-f0-9]{32}$/);
+        const page2 = (await get('/photo-cards?cursor=' + page1.nextCursor)).json();
+        assert.equal(page2.cards.length, 2);
+        assert.equal(page2.nextCursor, null);
+        assert.equal(new Set([...page1.cards, ...page2.cards].map(card => card.id)).size, 12);
+        assert.equal((await get('/photo-cards?cursor=invalid')).statusCode, 400);
+        assert.equal((await get('/photo-cards?offset=10')).statusCode, 400);
         clock = aStart + 3600000;
         assert.equal((await get('/photo-media/' + receipt.id)).statusCode, 404);
-        assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 2);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 13);
         assert.deepEqual((await get('/photo-cards')).json().cards, []);
         enabled = false;
         assert.equal((await get('/photo-cards')).statusCode, 503);
@@ -251,7 +272,7 @@ async function main() {
             readCannotWrite: true, restartedJobDenied: true, privateStagingBeforeCommit: true, exactBodyBinding: true,
             socrataSystemRowIdAccepted: true, legacyCaseUrlAccepted: true, invalidCaseURLsRejected: invalidCaseURLs.length,
             enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
-            twoDifferentCasesWithinHour: true }));
+            twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12 }));
     } finally { await app.close(); await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

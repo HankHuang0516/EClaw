@@ -15,7 +15,9 @@
 | 公開卡片 | `GET /photo-cards` | 僅列目前有有效在案證據的卡片 |
 | 公開圖片 | `GET /photo-media/:id` | 已清除 metadata 的 JPEG。到期或撤回回 `404` |
 
-唯讀工作的 audience 是完整 `/external-intake/v1/photo-status` URL，送件工作的 audience 是完整 `/external-intake/v1/photo-tips` URL。伺服器再核對各自的工作流程檔案、GitHub 擁有者身分、執行事件及鎖定的提交。照片送件不設每小時一件的限制，試點總量十件。
+唯讀工作的 audience 是完整 `/external-intake/v1/photo-status` URL，送件工作的 audience 是完整 `/external-intake/v1/photo-tips` URL。伺服器再核對各自的工作流程檔案、GitHub 擁有者身分、執行事件及鎖定的提交。照片送件不設每小時一件及累計十件的限制。
+
+照片卡每頁最多十筆。收到非空 `nextCursor` 時，以 `GET /photo-cards?cursor=<nextCursor>` 讀下一頁，直到 `nextCursor` 為 `null`。每頁重新核對目前有效期限，已撤回或到期的案件不顯示。
 
 ## dot 傳送合格案件
 

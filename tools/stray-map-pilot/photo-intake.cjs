@@ -51,9 +51,6 @@ function createPhotos(pool) {
                     WHERE id=$1 RETURNING id, submitted_at, visible_until, withdrawn_at`,
                 [prior.id, candidate.visibleUntil, candidate.picture])).rows[0];
             } else {
-                const counts = (await client.query(`SELECT count(*)::int total
-                    FROM stray_dot_photo_v1.tips WHERE publisher=$1 AND dataset=$2`, scope.slice(0, 2))).rows[0];
-                if (counts.total >= 10) throw new PilotError('PHOTO_PILOT_CAPACITY', 503);
                 row = (await client.query(`INSERT INTO stray_dot_photo_v1.tips
                     (id,publisher,dataset,record_key,fingerprint,payload,evidence,image,image_hash,submitted_at,visible_until)
                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id, submitted_at, visible_until, withdrawn_at`,
@@ -80,13 +77,16 @@ function createPhotos(pool) {
             WHERE id=$1 AND publisher=$3 AND dataset=$4 RETURNING id,submitted_at,visible_until,withdrawn_at`,
         [id, at, SOURCE.publisherId, SOURCE.datasetId])).rows[0];
     }
-    async function cards(at) {
+    async function cards(at, cursor) {
         await ready();
         return (await pool.query(`SELECT id, payload, evidence->'rights' AS rights,
             evidence->'publicDetails' AS public_details, evidence#>>'{sourceEvidence,caseUrl}' AS case_url,
             evidence#>>'{sourceEvidence,status}' AS case_status, evidence#>>'{sourceEvidence,checkedAt}' AS case_checked_at,
             visible_until FROM stray_dot_photo_v1.tips
-            WHERE withdrawn_at IS NULL AND visible_until>$1 ORDER BY submitted_at DESC LIMIT 10`, [at])).rows;
+            WHERE withdrawn_at IS NULL AND visible_until>$1
+            AND ($2::text IS NULL OR (submitted_at, id) <
+                (SELECT submitted_at, id FROM stray_dot_photo_v1.tips WHERE id=$2))
+            ORDER BY submitted_at DESC, id DESC LIMIT 11`, [at, cursor])).rows;
     }
     async function media(id, at) {
         await ready();
@@ -176,7 +176,12 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             scope.route({ method, url: PREFIX + path, bodyLimit,
                 onRequest: respond(async request => {
                     assertOpen();
-                    if (Object.keys(request.query || {}).length) throw new PilotError('INVALID_QUERY', 400);
+                    const query = request.query || {};
+                    const keys = Object.keys(query);
+                    if (keys.length && !(method === 'GET' && path === '/photo-cards'
+                        && keys.length === 1 && keys[0] === 'cursor' && ID.test(query.cursor))) {
+                        throw new PilotError('INVALID_QUERY', 400);
+                    }
                     if (role) authorized.set(request, await auth(request, role));
                 }), handler: respond(handler) });
         }
@@ -252,7 +257,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
                     replay = result.replay;
                 }
             } catch (error) {
-                if (error instanceof PilotError && ['PHOTO_PILOT_CAPACITY', 'PHOTO_RECORD_CONFLICT',
+                if (error instanceof PilotError && ['PHOTO_RECORD_CONFLICT',
                     'PHOTO_RECORD_WITHDRAWN', 'SOURCE_ACTIVE_PROOF_EXPIRED', 'NOT_FOUND'].includes(error.code)) {
                     const saved = await handoffs.finish(row, { success: false, error: error.code, status: error.status });
                     return reply.code(saved.status || 200).send(await refreshResult(saved));
@@ -276,11 +281,12 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             assertOpen();
             return { success: true, receipt: formatReceipt(row, now()) };
         });
-        route('GET', '/photo-cards', false, async () => {
-            const rows = await persistence.cards(now());
+        route('GET', '/photo-cards', false, async request => {
+            const rows = await persistence.cards(now(), request.query.cursor || null);
             assertOpen();
             const at = Date.parse(now());
-            return { success: true, cards: rows.filter(row => Date.parse(row.visible_until) > at).map(publicCard) };
+            return { success: true, cards: rows.slice(0, 10).filter(row => Date.parse(row.visible_until) > at).map(publicCard),
+                nextCursor: rows.length > 10 ? rows[9].id : null };
         });
         route('GET', '/photo-media/:id', false, async (request, reply) => {
             if (!ID.test(request.params.id)) throw new PilotError('NOT_FOUND', 404);
