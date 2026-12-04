@@ -41,6 +41,10 @@ jobs:
             echo 'ANDROID_I_WANT_MY_TCG=yes' >> "$GITHUB_ENV"
             echo 'KVM unavailable; attempting Android software emulation, which is unsupported and slow.'
           fi
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$sdk_root" && test -x "$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          export PATH="$sdk_root/cmdline-tools/latest/bin:$sdk_root/platform-tools:$sdk_root/emulator:$PATH"
+          printf '%s\n' "$sdk_root/cmdline-tools/latest/bin" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
           command -v sdkmanager
           command -v avdmanager
           # Never accept new SDK licenses on the user's behalf.

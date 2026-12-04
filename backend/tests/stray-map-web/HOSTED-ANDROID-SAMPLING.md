@@ -14,7 +14,7 @@
 4. 使用 Android Chrome 的 DevTools socket；若 Chrome 不存在、首次設定或需互動、socket／CDP 不可用、視窗非前景等，失敗並記錄未驗證，不擅自登入、改裝置設定或跳過畫面判斷。真實裝置上的顯示仍需人工核對合成截圖；CDP 的 DOM／圖片解碼本身不是視覺辨認。
 5. `always()` 只上傳該次已生成的 synthetic evidence，沒有就警示；途中失敗時已抽的合成五筆保留在 JSON，但若 runner 在生成抽樣前失敗則沒有抽樣證據。截圖／結果三日保留，頁面和資料完全合成。
 
-上游 `express@4.21.2`、`playwright@1.60.0` 只鎖頂層版號，`npm install --no-package-lock --ignore-scripts` **未鎖傳遞依賴**；SDK 與 runner image 也可能更新。故此版可重跑設計不等於位元組可重現；通過供應鏈與鎖檔審查之前，不可宣稱依賴完全鎖定或 CI 已通過。第一次 hosted run `47332398052` 未通過 KVM 檢查，尚未啟動 emulator；第二次嘗試軟體模擬，結果需看實際 run。後續可準備小型、經審核的 lockfile 及固定 SDK 映像，再另行驗證；本次沒有在 Mac 下載或產生 lockfile。
+上游 `express@4.21.2`、`playwright@1.60.0` 只鎖頂層版號，`npm install --no-package-lock --ignore-scripts` **未鎖傳遞依賴**；SDK 與 runner image 也可能更新。故此版可重跑設計不等於位元組可重現；通過供應鏈與鎖檔審查之前，不可宣稱依賴完全鎖定或 CI 已通過。第一次 hosted run `47332398052` 未通過 KVM 檢查；第二次 `47332829502` 判定需軟體模擬後，因 SDK 指令不在 PATH 停止，兩次都尚未啟動 emulator。第三次加入 runner 所提供 SDK 的明確路徑，結果需看實際 run。後續可準備小型、經審核的 lockfile 及固定 SDK 映像，再另行驗證；本次沒有在 Mac 下載或產生 lockfile。
 
 ## 正式五筆的必要邊界
 
