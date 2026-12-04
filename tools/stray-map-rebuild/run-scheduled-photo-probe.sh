@@ -9,7 +9,8 @@ case "${1:-scheduled}" in
     publish) fixture_db=stray_photo_publish_fixture; probe=tools/stray-map-pilot/photo-publish-probe.cjs ;;
     flickr) fixture_db=stray_flickr_outbox_fixture; probe=tools/stray-map-pilot/photo-flickr-outbox-probe.cjs ;;
     moa-refresh) fixture_db=stray_moa_refresh_fixture; probe=tools/stray-map-pilot/moa-refresh-probe.cjs ;;
-    *) echo 'Expected scheduled, publish, flickr or moa-refresh' >&2; exit 2 ;;
+    montgomery-refresh) fixture_db=stray_montgomery_refresh_fixture; probe=tools/stray-map-pilot/montgomery-refresh-probe.cjs ;;
+    *) echo 'Expected scheduled, publish, flickr, moa-refresh or montgomery-refresh' >&2; exit 2 ;;
 esac
 fixture_host=fixture.railway.internal
 fixture_password=fixture-local-only

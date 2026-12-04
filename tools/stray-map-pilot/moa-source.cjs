@@ -1,6 +1,8 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { uniqueDistricts } = require('./tw-unique-districts.json');
+const DISTRICTS = Object.entries(uniqueDistricts);
 
 const DATASET_URL = 'https://data.gov.tw/dataset/85903';
 const API_URL = 'https://data.moa.gov.tw/Service/OpenData/TransService.aspx?UnitId=QcbUEzN6E6DL';
@@ -20,7 +22,11 @@ function prepareMoa(row) {
         || !/^\d{1,20}$/.test(String(row.animal_id ?? '')) || typeof row.animal_foundplace !== 'string'
         || typeof row.album_file !== 'string') return null;
     const counties = COUNTIES.filter(([names]) => names.some(name => row.animal_foundplace.includes(name)));
-    if (counties.length !== 1) return null;
+    if (counties.length > 1) return null;
+    const place = row.animal_foundplace.trim().replaceAll('台', '臺');
+    const districts = counties.length ? [] : DISTRICTS.filter(([name]) => place.startsWith(name));
+    const regions = counties.length ? [counties[0][1]] : [...new Set(districts.map(([, region]) => region))];
+    if (regions.length !== 1) return null;
     let image;
     try { image = new URL(row.album_file); } catch { return null; }
     if (image.protocol !== 'https:' || image.username || image.password || image.port
@@ -37,7 +43,7 @@ function prepareMoa(row) {
             source: { publisherId: 'tw-moa', datasetId: 'animal-shelter', recordKey, url: null, publishedAt: UNKNOWN },
             observation: UNKNOWN,
             animal: { kind, count: null, condition: 'UNKNOWN' },
-            location: { countryCode: 'TW', regionCode: counties[0][1], sensitivity: 'NONE' },
+            location: { countryCode: 'TW', regionCode: regions[0], sensitivity: 'NONE' },
             display: { locale: 'zh-TW', title: `收容所公告的${row.animal_kind}`,
                 description: '農業部資料列出此動物的拾獲地及開放認領養狀態。' },
             photos: [],

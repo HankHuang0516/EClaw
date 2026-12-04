@@ -8,6 +8,7 @@ const { PilotError } = require('./store.cjs');
 const { HANDOFF_ID, SECRET, proofMatches, contentMatches, matchesWorker, createHandoffs } = require('./photo-handoff.cjs');
 const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
 const { createMoaRefresh } = require('./moa-refresh.cjs');
+const { createMontgomeryRefresh } = require('./montgomery-refresh.cjs');
 
 const PREFIX = '/external-intake/v1';
 const ID = /^photo_[a-f0-9]{32}$/;
@@ -152,7 +153,7 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
@@ -165,6 +166,10 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const refreshTimer = refresher ? setInterval(() => { void refresher.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     refreshTimer?.unref();
     if (refresher) void refresher.refresh().catch(() => {});
+    const montgomery = montgomeryRefresh && createMontgomeryRefresh({ pool, ready: persistence.ready, enabled });
+    const montgomeryTimer = montgomery ? setInterval(() => { void montgomery.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
+    montgomeryTimer?.unref();
+    if (montgomery) void montgomery.refresh().catch(() => {});
     const uploadTimer = outbox && setInterval(() => {
         if (enabled()) void outbox.processOne().catch(() => {});
     }, 5000);
@@ -177,6 +182,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         clearInterval(cleanup);
         if (uploadTimer) clearInterval(uploadTimer);
         if (refreshTimer) clearInterval(refreshTimer);
+        if (montgomeryTimer) clearInterval(montgomeryTimer);
     });
     let processing = false;
     await app.register(async scope => {
@@ -231,7 +237,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
             scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
-            moaAutoRefreshEnabled: Boolean(refresher), maxOriginalBytes: LIMITS.imageBytes }));
+            moaAutoRefreshEnabled: Boolean(refresher), montgomeryAutoRefreshEnabled: Boolean(montgomery), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);

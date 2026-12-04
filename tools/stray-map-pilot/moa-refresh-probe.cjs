@@ -20,25 +20,26 @@ async function main() {
             CREATE TABLE stray_dot_photo_v1.tips(id text PRIMARY KEY,publisher text,dataset text,record_key text,
                 payload jsonb,evidence jsonb,visible_until timestamptz,withdrawn_at timestamptz)`);
         const add = async (id, opts = {}) => {
-            const candidate = prepareMoa(row(id));
+            const candidate = prepareMoa(opts.district ? { ...row(id), animal_foundplace: '松山區測試路' } : row(id));
             const photoUrl = opts.otherPhoto ? 'https://www.pet.gov.tw/other.jpg' : candidate.imageUrl;
             await pool.query('INSERT INTO stray_dot_photo_v1.tips VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
                 [id, candidate.tip.source.publisherId, candidate.tip.source.datasetId, candidate.recordKey, candidate.tip,
                     { sourceEvidence: { status: 'ACTIVE', checkedAt: old, photoUrl } }, old, opts.withdrawn ? old : null]);
         };
-        await add('1'); await add('2', { otherPhoto: true }); await add('3', { withdrawn: true }); await add('4');
+        await add('1'); await add('2', { otherPhoto: true }); await add('3', { withdrawn: true }); await add('4'); await add('7', { district: true });
         let enabled = true;
-        let rows = [row(1), row(2), row(3)];
+        let rows = [row(1), row(2), row(3), { ...row(7), animal_foundplace: '松山區測試路' }];
         const request = async (url, options) => {
             assert.equal(url, API_URL);
             assert.equal(options.redirect, 'error');
             return Response.json(rows);
         };
         const refresh = createMoaRefresh({ pool, ready: async () => {}, enabled: () => enabled, request, now: () => checkedAt });
-        assert.deepEqual(await refresh.refresh(), { checkedAt, refreshed: 1 });
+        assert.deepEqual(await refresh.refresh(), { checkedAt, refreshed: 2 });
         const fetchState = async id => (await pool.query('SELECT visible_until,evidence FROM stray_dot_photo_v1.tips WHERE id=$1', [id])).rows[0];
         assert.equal((await fetchState('1')).visible_until.toISOString(), '2026-12-04T00:15:00.000Z');
         assert.equal((await fetchState('1')).evidence.sourceEvidence.checkedAt, checkedAt);
+        assert.equal((await fetchState('7')).visible_until.toISOString(), '2026-12-04T00:15:00.000Z');
         for (const id of ['2', '3', '4']) assert.equal((await fetchState(id)).visible_until.toISOString(), old);
         rows = [row(4), row(4)];
         assert.equal((await refresh.refresh()).refreshed, 0);

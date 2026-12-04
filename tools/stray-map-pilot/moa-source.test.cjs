@@ -28,3 +28,13 @@ test('adapts an open synthetic shelter record without inventing a time or exposi
         assert.equal(prepareMoa({ ...row, ...overrides }), null);
     }
 });
+
+test('uses only a uniquely named official district at the start of a found place', () => {
+    const row = { animal_id: '12345', animal_kind: '狗', animal_status: 'OPEN',
+        animal_foundplace: '松山區合成路一號', album_file: 'https://www.pet.gov.tw/synthetic.jpg' };
+    const candidate = prepareMoa(row);
+    assert.equal(candidate.tip.location.regionCode, 'TW-TPE');
+    assert.doesNotMatch(JSON.stringify(candidate.tip), /松山區|合成路/);
+    assert.equal(prepareMoa({ ...row, animal_foundplace: '中正區測試路' }), null);
+    assert.equal(prepareMoa({ ...row, animal_foundplace: '未知松山區' }), null);
+});
