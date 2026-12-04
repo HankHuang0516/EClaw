@@ -12,6 +12,7 @@
 | 完成送件 | `POST /photo-handoffs/:id/commit` | 同一送件工作簽章，`201` 自動公開，`200` 原案重送 |
 | 讀交接結果 | `GET /photo-handoffs/:id` | 使用一次性交接證明，傳回本次回執及結果 |
 | 讀歷史回執 | `GET /photo-receipts/:id` | 唯讀工作簽章，`PUBLISHED`、`EXPIRED` 或 `WITHDRAWN` |
+| 讀取總數 | `GET /photo-stats` | 唯讀工作簽章，分開回傳受理、Flickr 已存、處理中、未確認、可見及撤回數 |
 | 公開卡片 | `GET /photo-cards` | 僅列目前有有效在案證據的卡片 |
 | 公開圖片 | `GET /photo-media/:id` | 已清除 metadata 的 JPEG。到期或撤回回 `404` |
 
@@ -33,6 +34,8 @@ node tools/stray-map-pilot/dot-photo-client.cjs --submit-verified /private/MANIF
 2. 送件工作憑簽章開通交接。以 `X-Photo-Handoff-Proof` 帶交接證明，等待交接查詢顯示 `OPEN`。交接開通後四分鐘內可用。傳送同一份 JSON bytes，使用 `Content-Type: application/json`，`Idempotency-Key` 等於私有穩定 `recordKey`。
 3. 收到 `CHECKED_PRIVATE` 代表格式、來源與照片通過，仍在私有交接區。送件工作隨即完成獨立簽章確認。保留回執 ID 供讀回與撤回。若透過同一份資料重送，正式案件沿用原 ID。結果未確認時，先讀這次交接結果。
 4. 撤回以同一方式形成新的交接，JSON 僅含 `{"withdrawId":"PHOTO_RECEIPT_ID"}`。完成後回執仍可讀，公開圖片停止提供。
+
+當正式伺服器啟用 Flickr 儲存時，回執的 `photoStorage` 顯示 `provider: "flickr"` 和上傳狀態。`PENDING` 或 `UPLOADING` 表示仍在處理，`STORED` 表示 Flickr 確認儲存。`UNCERTAIN` 表示上傳結果未確認，需先核對 Flickr 再處理，避免重試產生重複照片。撤回前尚未開始上傳的工作為 `WITHDRAWN`。客戶端會在交接時限內等待上傳結果，時限屆滿則回傳最後收到的狀態及回執。只把 `STORED` 計入 Flickr 已上傳數。
 
 送件封套包含三部分：
 

@@ -31,5 +31,11 @@ jobs:
               method: 'POST', headers: { authorization: 'Bearer ' + value }, redirect: 'error'
           });
           if (denied.status !== 403) throw Error('PHOTO_READ_WRITE_BOUNDARY');
+          const statsResponse = await fetch(base + '/photo-stats', { headers: { authorization: 'Bearer ' + value }, redirect: 'error' });
+          if (!statsResponse.ok) throw Error('PHOTO_STATS_UNAVAILABLE');
+          const stats = await statsResponse.json();
+          const fields = ['received', 'flickrStored', 'flickrPending', 'flickrUncertain', 'flickrUntracked', 'visible', 'withdrawn'];
+          if (stats.success !== true || fields.some(field => !Number.isSafeInteger(stats[field]) || stats[field] < 0)) throw Error('PHOTO_STATS_INVALID');
+          console.log('PHOTO_TOTALS ' + JSON.stringify(Object.fromEntries(fields.map(field => [field, stats[field]]))));
           console.log('PHOTO_READ_FRESH_EXECUTION read=200 write=403');
           NODE

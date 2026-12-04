@@ -6,6 +6,7 @@ const { SOURCE } = require('./dot-identity.cjs');
 const { BODY_LIMIT, IDENTIFYING_FEATURES, OFFICIAL_CLAIM_METHOD, validPublicDetails, validatePhotoSubmission, sha } = require('./photo-contract.cjs');
 const { PilotError } = require('./store.cjs');
 const { HANDOFF_ID, SECRET, proofMatches, contentMatches, matchesWorker, createHandoffs } = require('./photo-handoff.cjs');
+const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
 
 const PREFIX = '/external-intake/v1';
 const ID = /^photo_[a-f0-9]{32}$/;
@@ -16,7 +17,7 @@ const LICENSE_URLS = {
 const PUBLIC_CASE_CREDIT = 'data provided by permission of King County';
 const CLAIM_URL = 'https://kingcounty.gov/LostAPet';
 
-function createPhotos(pool) {
+function createPhotos(pool, photoStorage) {
     let initialization;
     const ready = () => initialization ||= pool.query(`CREATE SCHEMA IF NOT EXISTS stray_dot_photo_v1;
         CREATE TABLE IF NOT EXISTS stray_dot_photo_v1.tips (
@@ -28,6 +29,11 @@ function createPhotos(pool) {
         CREATE TABLE IF NOT EXISTS stray_dot_photo_v1.handoffs (
             id text PRIMARY KEY, run_id text NOT NULL, secret_hash text NOT NULL, content_hash text NOT NULL,
             expires_at timestamptz NOT NULL, candidate jsonb, image bytea, result jsonb
+        );
+        CREATE TABLE IF NOT EXISTS stray_dot_photo_v1.flickr_outbox (
+            photo_id text PRIMARY KEY REFERENCES stray_dot_photo_v1.tips(id), status text NOT NULL,
+            attempt uuid, storage_key text, created_at timestamptz NOT NULL DEFAULT now(),
+            started_at timestamptz, completed_at timestamptz
         )`).catch(error => { initialization = null; throw error; });
 
     async function admit(candidate, image, at, assertWritable) {
@@ -57,6 +63,10 @@ function createPhotos(pool) {
                 [`photo_${randomUUID().replaceAll('-', '')}`, ...scope, candidate.fingerprint, candidate.tip, candidate.picture,
                     image, sha(image), at, candidate.visibleUntil])).rows[0];
             }
+            if (photoStorage) {
+                await client.query(`INSERT INTO stray_dot_photo_v1.flickr_outbox (photo_id,status)
+                    VALUES ($1,'PENDING') ON CONFLICT (photo_id) DO NOTHING`, [row.id]);
+            }
             assertWritable(candidate.visibleUntil);
             await client.query('COMMIT');
             return { row, replay: !!prior };
@@ -68,8 +78,9 @@ function createPhotos(pool) {
 
     async function receipt(id) {
         await ready();
-        return (await pool.query(`SELECT id,submitted_at,visible_until,withdrawn_at FROM stray_dot_photo_v1.tips
-            WHERE id=$1`, [id])).rows[0];
+        return (await pool.query(`SELECT t.id,t.submitted_at,t.visible_until,t.withdrawn_at,o.status AS flickr_status
+            FROM stray_dot_photo_v1.tips t LEFT JOIN stray_dot_photo_v1.flickr_outbox o ON o.photo_id=t.id
+            WHERE t.id=$1`, [id])).rows[0];
     }
     async function withdraw(id, at) {
         await ready();
@@ -92,7 +103,18 @@ function createPhotos(pool) {
         return (await pool.query(`SELECT image, image_hash, visible_until FROM stray_dot_photo_v1.tips
             WHERE id=$1 AND withdrawn_at IS NULL AND visible_until>$2`, [id, at])).rows[0];
     }
-    return { ready, admit, receipt, withdraw, cards, media };
+    async function stats(at) {
+        await ready();
+        return (await pool.query(`SELECT count(*)::int AS received,
+            count(*) FILTER (WHERE o.status='STORED')::int AS flickr_stored,
+            count(*) FILTER (WHERE o.status IN ('PENDING','UPLOADING'))::int AS flickr_pending,
+            count(*) FILTER (WHERE o.status='UNCERTAIN')::int AS flickr_uncertain,
+            count(*) FILTER (WHERE o.status IS NULL)::int AS flickr_untracked,
+            count(*) FILTER (WHERE t.withdrawn_at IS NULL AND t.visible_until>$1)::int AS visible,
+            count(*) FILTER (WHERE t.withdrawn_at IS NOT NULL)::int AS withdrawn
+            FROM stray_dot_photo_v1.tips t LEFT JOIN stray_dot_photo_v1.flickr_outbox o ON o.photo_id=t.id`, [at])).rows[0];
+    }
+    return { ready, admit, receipt, withdraw, cards, media, stats };
 }
 
 function formatReceipt(row, at) {
@@ -101,6 +123,7 @@ function formatReceipt(row, at) {
         id: row.id, submittedAt: new Date(row.submitted_at).toISOString(),
         status: row.withdrawn_at ? 'WITHDRAWN' : visible ? 'PUBLISHED' : 'EXPIRED',
         publicVisible: visible, visibleUntil: new Date(row.visible_until).toISOString(),
+        ...(row.flickr_status && { photoStorage: { provider: 'flickr', status: row.flickr_status } }),
     };
 }
 
@@ -125,18 +148,24 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
     }
-    const persistence = createPhotos(pool);
+    if (photoStorage !== null && typeof photoStorage.putImage !== 'function') throw Error('PHOTO_STORAGE_REQUIRED');
+    const persistence = createPhotos(pool, photoStorage);
     const handoffs = createHandoffs(pool, persistence.ready);
+    const outbox = photoStorage && createFlickrOutbox({ pool, ready: persistence.ready, storage: photoStorage });
+    const uploadTimer = outbox && setInterval(() => {
+        if (enabled()) void outbox.processOne().catch(() => {});
+    }, 5000);
+    uploadTimer?.unref();
     const cleanup = setInterval(() => {
         if (enabled()) void handoffs.purge(now()).catch(() => {});
     }, 60000);
     cleanup.unref();
-    app.addHook('onClose', async () => clearInterval(cleanup));
+    app.addHook('onClose', async () => { clearInterval(cleanup); if (uploadTimer) clearInterval(uploadTimer); });
     let processing = false;
     await app.register(async scope => {
         const authorized = new WeakMap();
@@ -189,7 +218,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         }
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
-            scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, maxOriginalBytes: LIMITS.imageBytes }));
+            scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);
@@ -282,6 +311,13 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             if (!row) throw new PilotError('NOT_FOUND', 404);
             assertOpen();
             return { success: true, receipt: formatReceipt(row, now()) };
+        });
+        route('GET', '/photo-stats', 'read', async () => {
+            const row = await persistence.stats(now());
+            assertOpen();
+            return { success: true, received: row.received, flickrStored: row.flickr_stored,
+                flickrPending: row.flickr_pending, flickrUncertain: row.flickr_uncertain,
+                flickrUntracked: row.flickr_untracked, visible: row.visible, withdrawn: row.withdrawn };
         });
         route('GET', '/photo-cards', false, async request => {
             const rows = await persistence.cards(now(), request.query.cursor || null);

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { generateKeyPairSync, sign } = require('node:crypto');
 const { install } = require('./photo-intake.cjs');
+const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
 const { sha } = require('./photo-contract.cjs');
 const { prepare } = require('./dot-submit.cjs');
 const { makeHandoff, deliver } = require('./dot-photo-client.cjs');
@@ -31,6 +32,15 @@ async function main() {
     const settings = { workflowSha: PIN, now: () => clock, loadKeys: keys };
     const verifyRead = createSourceVerifier({ ...settings, audience: PHOTO_READ_AUDIENCE, photoRole: 'read' });
     const verifyWrite = createSourceVerifier({ ...settings, audience: PHOTO_AUDIENCE, photoRole: 'write' });
+    let flickrUploads = 0;
+    const photoStorage = { async putImage({ bytes, mimeType }) {
+        assert.equal(mimeType, 'image/jpeg');
+        const metadata = await sharp(bytes).metadata();
+        assert.equal(metadata.format, 'jpeg');
+        assert.ok(!metadata.exif && !metadata.xmp && !metadata.iptc && !metadata.icc);
+        flickrUploads++;
+        return { storageProvider: 'flickr', storageKey: String(flickrUploads) };
+    } };
     let runCount = 1000;
     function auth(role, branch = 'dot-photo-read/v1/' + 'a'.repeat(32), attempt = '1', audience = role === 'read' ? PHOTO_READ_AUDIENCE : PHOTO_AUDIENCE) {
         const seconds = Math.floor(clock / 1000);
@@ -46,8 +56,9 @@ async function main() {
     }
     try {
         await install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage: inspectImageUpload,
-            inspectSafety: inspectPhotoSafety, enabled: () => enabled, now });
+            inspectSafety: inspectPhotoSafety, photoStorage, enabled: () => enabled, now });
         await app.ready();
+        const outbox = createFlickrOutbox({ pool, ready: async () => {}, storage: photoStorage });
         const hit = (method, path, headers, payload) => app.inject({ method, url: BASE + path, headers, payload });
         const get = (path, authorization) => hit('GET', path, authorization ? { authorization } : {});
         async function begin(value) {
@@ -188,6 +199,7 @@ async function main() {
                     assert.equal(response.json().status, 'CHECKED_PRIVATE');
                     const committed = await hit('POST', worker.path + '/commit', { authorization: worker.authorization });
                     assert.equal(committed.statusCode, 201, committed.body);
+                    await outbox.processOne();
                 }
                 return new Response(response.body, { status: response.statusCode });
             },
@@ -195,10 +207,25 @@ async function main() {
         const receipt = first.receipt;
         assert.match(receipt.id, /^photo_[a-f0-9]{32}$/);
         assert.equal(receipt.status, 'PUBLISHED');
+        await outbox.processOne();
+        let storedReceipt;
+        for (let attempt = 0; attempt < 20; attempt++) {
+            storedReceipt = (await get('/photo-receipts/' + receipt.id, auth('read'))).json().receipt;
+            if (storedReceipt.photoStorage?.status === 'STORED') break;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.deepEqual(storedReceipt.photoStorage, { provider: 'flickr', status: 'STORED' });
+        assert.equal((await get('/photo-stats')).statusCode, 403);
+        assert.equal((await get('/photo-stats', auth('write', invalid.branch))).statusCode, 403);
+        const firstStats = (await get('/photo-stats', auth('read'))).json();
+        assert.equal(firstStats.received, 1);
+        assert.equal(firstStats.flickrStored, 1);
         assert.equal((await get('/photo-receipts/' + receipt.id, auth('read'))).json().receipt.id, receipt.id);
         const same = await post(a);
         assert.equal(same.statusCode, 200);
-        assert.deepEqual(same.json().receipt, receipt);
+        assert.equal(same.json().receipt.id, receipt.id);
+        assert.equal(same.json().receipt.submittedAt, receipt.submittedAt);
+        assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.flickr_outbox WHERE photo_id=$1', [receipt.id])).rows[0].n, 1);
         const listing = await get('/photo-cards');
         const card = listing.json().cards[0];
         assert.equal(card.id, receipt.id);
@@ -262,6 +289,9 @@ async function main() {
         assert.equal((await post(c)).json().receipt.id, third.json().receipt.id);
         assert.equal((await get('/photo-receipts/' + third.json().receipt.id, auth('read'))).json().receipt.id, third.json().receipt.id);
         assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips')).rows[0].n, 13);
+        const finalStats = (await get('/photo-stats', auth('read'))).json();
+        assert.equal(finalStats.received, 13);
+        assert.equal(finalStats.withdrawn, 1);
         const page1 = (await get('/photo-cards')).json();
         assert.equal(page1.cards.length, 10);
         assert.match(page1.nextCursor, /^photo_[a-f0-9]{32}$/);
@@ -280,6 +310,7 @@ async function main() {
         assert.equal(globalWithdrawal.json().receipt.status, 'WITHDRAWN');
         assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 404);
         assert.equal((await get('/photo-receipts/' + globalCard.id, auth('read'))).json().receipt.status, 'WITHDRAWN');
+        assert.equal((await get('/photo-stats', auth('read'))).json().withdrawn, 2);
         assert.equal((await get('/photo-cards?cursor=invalid')).statusCode, 400);
         assert.equal((await get('/photo-cards?offset=10')).statusCode, 400);
         clock = aStart + 3600000;
@@ -295,7 +326,8 @@ async function main() {
             socrataSystemRowIdAccepted: true, legacyCaseUrlAccepted: true, invalidCaseURLsRejected: invalidCaseURLs.length,
             enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
             twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12,
-            globalCaseAccepted: true, globalReplaySameReceipt: true, globalLocalePreserved: true, globalWithdrawalHidden: true }));
+            globalCaseAccepted: true, globalReplaySameReceipt: true, globalLocalePreserved: true, globalWithdrawalHidden: true,
+            flickrOutboxStored: true, flickrOutboxReplayOneJob: true, scopedAggregateCounts: true }));
     } finally { await app.close(); await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

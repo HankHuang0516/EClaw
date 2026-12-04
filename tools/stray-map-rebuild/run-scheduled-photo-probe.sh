@@ -7,7 +7,8 @@ postgres_image=postgis/postgis:17-3.5
 case "${1:-scheduled}" in
     scheduled) fixture_db=stray_photo_schedule_fixture; probe=tools/stray-map-rebuild/scheduled-photo-probe.cjs ;;
     publish) fixture_db=stray_photo_publish_fixture; probe=tools/stray-map-pilot/photo-publish-probe.cjs ;;
-    *) echo 'Expected scheduled or publish' >&2; exit 2 ;;
+    flickr) fixture_db=stray_flickr_outbox_fixture; probe=tools/stray-map-pilot/photo-flickr-outbox-probe.cjs ;;
+    *) echo 'Expected scheduled, publish or flickr' >&2; exit 2 ;;
 esac
 fixture_host=fixture.railway.internal
 fixture_password=fixture-local-only

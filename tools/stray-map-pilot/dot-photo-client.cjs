@@ -62,21 +62,27 @@ async function deliver(raw, workflowSha, { createBranch = trigger, request = fet
         // Retry only under the same commitment. The publication transaction is never restarted.
         staged = await call(url + '/content', { method: 'PUT', headers: metadata, body: raw });
     }
+    let latestReceipt;
+    const finished = result => result?.success === true && /^photo_[a-f0-9]{32}$/.test(result.receipt?.id)
+        && (!result.receipt.photoStorage || !['PENDING', 'UPLOADING'].includes(result.receipt.photoStorage.status));
     if (staged.status === 200) {
         const result = await staged.json();
-        if (result.success === true && /^photo_[a-f0-9]{32}$/.test(result.receipt?.id)) return result;
+        if (finished(result)) return result;
+        if (result.success === true && /^photo_[a-f0-9]{32}$/.test(result.receipt?.id)) latestReceipt = result;
         if (/^[A-Z0-9_]{1,100}$/.test(result.error || '')) throw Error(result.error);
     }
-    if (staged.status !== 202) throw Error('PHOTO_HANDOFF_STAGE_' + staged.status);
+    if (staged.status !== 202 && !latestReceipt) throw Error('PHOTO_HANDOFF_STAGE_' + staged.status);
     while (clock() < Date.parse(openState.expiresAt)) {
         const response = await call(url, { headers });
         if (response.ok) {
             const data = await response.json();
-            if (data.success === true && /^photo_[a-f0-9]{32}$/.test(data.receipt?.id)) return data;
+            if (finished(data)) return data;
+            if (data.success === true && /^photo_[a-f0-9]{32}$/.test(data.receipt?.id)) latestReceipt = data;
             if (data.success === false && /^[A-Z0-9_]{1,100}$/.test(data.error || '')) throw Error(data.error);
         } else if (![404, 429, 503].includes(response.status)) throw Error('PHOTO_HANDOFF_RESULT_' + response.status);
         await wait(2500);
     }
+    if (latestReceipt) return latestReceipt;
     throw Error('PHOTO_HANDOFF_RECEIPT_UNCONFIRMED');
 }
 
