@@ -24,11 +24,12 @@ app.use('/AiHankApps/stray-map-i18n',express.static(path.resolve(__dirname,'../.
   console.log('phase: reverse',serial,port); adb('reverse',`tcp:${port}`,`tcp:${port}`);
   console.log('phase: launch'); adb('shell','am','start','-a','android.intent.action.VIEW','-d',`http://127.0.0.1:${port}/AiHankApps/stray-map/`,'com.android.chrome');
   console.log('phase: connect'); forward=adb('forward','tcp:0','localabstract:chrome_devtools_remote');
-  for(let i=0;i<25&&!browser;i++){try{browser=await chromium.connectOverCDP(`http://127.0.0.1:${forward}`,{timeout:3000})}catch(_){await new Promise(r=>setTimeout(r,500));}}
+  for(let i=0;i<8&&!browser;i++){try{browser=await chromium.connectOverCDP(`http://127.0.0.1:${forward}`,{timeout:1500})}catch(_){await new Promise(r=>setTimeout(r,300));}}
   if(!browser) throw Error('Android Chrome DevTools unavailable');
   console.log('phase: select'); const context=browser.contexts()[0]; let page;
   for(let i=0;i<25&&!page;i++){page=context.pages().find(p=>p.url().includes(`127.0.0.1:${port}`));if(!page)await new Promise(r=>setTimeout(r,300));}
   if(!page)throw Error('Synthetic page not found on leased emulator');
+  await page.evaluate(()=>localStorage.setItem('stray-map.language','zh-Hant')); await page.reload();
   page.setDefaultTimeout(10000); console.log('phase: map'); await page.waitForFunction(()=>document.querySelectorAll('.card').length===50);
   await page.locator('#search').fill('合成貓');await page.locator('#kind').selectOption('CAT');await page.locator('#region').selectOption('TW · TW-TPE');
   await page.evaluate(()=>scrollTo(0,1400)); const y=await page.evaluate(()=>scrollY); assert(y>300);
