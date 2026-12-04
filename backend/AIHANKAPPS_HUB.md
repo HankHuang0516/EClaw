@@ -40,7 +40,7 @@ Not connected, and shown as such on the page's 資料來源 view:
 
 ### Service checks
 
-`aihankapps-hub-store.js` lists the watched back-ends (`SERVICES`) with fixed public health URLs; nothing in a request can choose a host or path. Once a minute (`node-cron`, started from `index.js` unless `NODE_ENV=test` or `AIHANKAPPS_HUB_COLLECTOR=0`) this server asks each one, with a 10 s timeout and no redirects, and judges the answer by the service's own health body where it has one. Results are added to `aihankapps_hub_probes`: five-minute buckets kept 14 days, hourly buckets kept 400 days, pruned daily at 04:23. A bucket without a check is unknown (this server was not running), never "down".
+`aihankapps-hub-store.js` lists the watched back-ends (`SERVICES`) with fixed public health URLs; nothing in a request can choose a host or path. Once a minute (`node-cron`, started from `index.js` unless `NODE_ENV=test` or `AIHANKAPPS_HUB_COLLECTOR=0`) this server asks each one, with a 10 s timeout and no redirects, and judges the answer by the service's own health body where it has one. Results are added to `aihankapps_hub_probes`: five-minute buckets kept 14 days, hourly buckets kept 400 days, pruned daily at 04:23. A bucket without a check is unknown (this server was not running), never "down". The game servers that sleep when nobody plays (Railway App Sleeping, 2026-12-04: REBOUND, the summit battle server and the leaderboard) are asked only every 180 minutes, and on the first round after this server starts, with a 60 s timeout so a sleeping one can wake; a check every minute kept them awake. Their five-minute row is mostly empty for that reason, and the page says so under their names.
 
 ### Railway service resources
 

@@ -3,7 +3,9 @@
  *
  * 1. Service probes. Once a minute this server asks each back-end's public health URL and records whether it
  *    answered and how long it took: five-minute buckets for 14 days, hourly buckets for 400 days. The URLs are
- *    hard-coded below; nothing from a request can choose a host or a path.
+ *    hard-coded below; nothing from a request can choose a host or a path. Back-ends that sleep when nobody uses
+ *    them (Railway App Sleeping, 2026-12-04) are asked every SLEEPING_EVERY_MIN minutes instead, with time to wake
+ *    up: a check every minute kept them awake and billed around the clock while no player was there.
  *
  * 2. Imported back-end numbers. The game servers, Wishlist and other back-ends live in their own projects and
  *    databases, which this server cannot reach. An operator's collector (tools/aihankapps-hub) reads daily counts
@@ -22,6 +24,10 @@ const DAY_MS = 86400000, HOUR_MS = 3600000, BUCKET_MS = 5 * 60000, TAIPEI_OFFSET
 const RECENT_BUCKETS = 288, DAILY_DAYS = 90;                 // what the page gets: 24 hours of buckets, 90 days of days
 const KEEP_BUCKET_DAYS = 14, KEEP_HOUR_DAYS = 400;
 const PROBE_TIMEOUT_MS = 10000;
+// Hank 2026-12-04 (Railway bill): the three game servers had only these checks for seven days; each check wakes a
+// sleeping service, which then stays up about ten minutes, so they are asked every three hours and given a minute.
+const SLEEPING_EVERY_MIN = 180, SLEEPING_TIMEOUT_MS = 60000;
+const SLEEPS = { everyMinutes: SLEEPING_EVERY_MIN, timeoutMs: SLEEPING_TIMEOUT_MS };
 const PROBE_UA = 'aihankapps-hub-probe/1.0 (+https://eclawbot.com/AiHankApps/)';
 const MAX_IMPORT_BYTES = 512 * 1024, MAX_SERIES = 200, MAX_VALUES = 800, MAX_FACTS = 200, MAX_FACT_BYTES = 8192;
 const IMPORT_SOURCE = /^[a-z][a-z0-9-]{1,30}$/, FACT_KEY = /^[a-z][a-zA-Z0-9]{1,40}$/, ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -41,9 +47,9 @@ const text = (value, max) => (typeof value === 'string' && value ? value.slice(0
 const SERVICES = [
     { id: 'eclaw', name: 'EClaw 主站', apps: ['eclawbot', 'dreambuddy'], url: 'https://eclawbot.com/api/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.build, 40) },
     { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], url: 'https://wishlist-app-production.up.railway.app/' },
-    { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api-production-801c.up.railway.app/health', healthy: isOk },
-    { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, info: body => text(body.version, 40) },
-    { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk },
+    { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], url: 'https://rebound-api-production-801c.up.railway.app/health', healthy: isOk, ...SLEEPS },
+    { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, ...SLEEPS, info: body => text(body.version, 40) },
+    { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk, ...SLEEPS },
     { id: 'timehut', name: '時光相簿後台', apps: ['timehut'], url: 'https://just-healing-production.up.railway.app/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.version, 40) },
     { id: 'monitor', name: 'AI worker 監控', apps: [], url: 'https://minimax-monitor.eclawbot.com/api/monitor/public/status', healthy: body => !!body && Array.isArray(body.workers), info: body => text(body.version, 40) },
 ];
@@ -82,7 +88,7 @@ const round = (value, digits) => { const f = 10 ** digits; return Math.round(val
 async function probeOne(service, { fetchImpl = fetch, now = Date.now } = {}) {
     const at = now();
     try {
-        const response = await fetchImpl(service.url, { headers: { 'User-Agent': PROBE_UA, Accept: 'application/json, text/html;q=0.5' }, redirect: 'manual', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+        const response = await fetchImpl(service.url, { headers: { 'User-Agent': PROBE_UA, Accept: 'application/json, text/html;q=0.5' }, redirect: 'manual', signal: AbortSignal.timeout(service.timeoutMs || PROBE_TIMEOUT_MS) });
         let ok = response.status === 200, info = null;
         if (ok && service.healthy) {
             let body = null;
@@ -116,13 +122,16 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
                 failures = aihankapps_hub_probes.failures + EXCLUDED.failures, ms_total = aihankapps_hub_probes.ms_total + EXCLUDED.ms_total,
                 ms_peak = GREATEST(aihankapps_hub_probes.ms_peak, EXCLUDED.ms_peak)`, cols);
     }
-    // One round: ask every service at once, remember the answers, then record them. A database that is not
-    // ready costs the record, not the answer the page shows.
+    // A sleeping back-end is asked on the minutes that divide by its interval, and on the first round after a start.
+    const due = service => !service.everyMinutes || !latest.has(service.id) || Math.floor(now() / 60000) % service.everyMinutes === 0;
+    // One round: ask every service that is due at once, remember the answers, then record them. A database that is
+    // not ready costs the record, not the answer the page shows.
     async function run() {
         if (running) return null;
         running = true;
         try {
-            const results = await Promise.all(services.map(service => probeOne(service, { fetchImpl, now })));
+            const results = await Promise.all(services.filter(due).map(service => probeOne(service, { fetchImpl, now })));
+            if (!results.length) return results;
             for (const r of results) latest.set(r.id, r);
             try { await store(results); lastError = ''; } catch (error) {
                 if (error.message !== lastError) console.error('[AiHankAppsHub] probe record failed:', error.message);
@@ -141,7 +150,7 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
     return {
         run, prune,
         // What the page shows as "now": the last answer of each service, or ok: null before the first round.
-        latest: () => services.map(s => { const r = latest.get(s.id); return { id: s.id, name: s.name, apps: s.apps, ok: r ? r.ok : null, status: r ? r.status : null, ms: r ? r.ms : null, at: r ? r.at : null, info: r ? r.info : null }; }),
+        latest: () => services.map(s => { const r = latest.get(s.id); return { id: s.id, name: s.name, apps: s.apps, ok: r ? r.ok : null, status: r ? r.status : null, ms: r ? r.ms : null, at: r ? r.at : null, info: r ? r.info : null, ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
         start(options = {}) {
             if (scheduled) return scheduled;
             const cron = options.cron || require('node-cron');
