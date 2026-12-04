@@ -39,9 +39,9 @@ const CLAIM_URL = 'https://kingcounty.gov/LostAPet';
 const TAIWAN_CLAIM_URL = 'https://www.pet.gov.tw/AnimalApp/AnnounceMent_Announce.aspx';
 const MONTGOMERY_CLAIM_URL = 'https://www3.montgomerycountymd.gov/311/Solutions.aspx?SolutionId=1-ITHFA';
 
-function createPhotos(pool, photoStorage) {
-    let initialization;
-    const ready = () => initialization ||= pool.query(`CREATE SCHEMA IF NOT EXISTS stray_dot_photo_v1;
+function createPhotos(pool, photoStorage, kingFacilityProof) {
+    let initialization, facilityInitialization;
+    const baseReady = () => initialization ||= pool.query(`CREATE SCHEMA IF NOT EXISTS stray_dot_photo_v1;
         CREATE TABLE IF NOT EXISTS stray_dot_photo_v1.tips (
             id text PRIMARY KEY, publisher text NOT NULL, dataset text NOT NULL, record_key text NOT NULL,
             fingerprint text NOT NULL, payload jsonb NOT NULL, evidence jsonb NOT NULL, image bytea NOT NULL,
@@ -57,6 +57,57 @@ function createPhotos(pool, photoStorage) {
             attempt uuid, storage_key text, created_at timestamptz NOT NULL DEFAULT now(),
             started_at timestamptz, completed_at timestamptz
         )`).catch(error => { initialization = null; throw error; });
+    async function migrateFacility() {
+        const client = await pool.connect(); let broken;
+        try {
+            await client.query('BEGIN');
+            await client.query("SET LOCAL lock_timeout='500ms'; SET LOCAL statement_timeout='2000ms'");
+            await client.query(`CREATE TABLE IF NOT EXISTS stray_dot_photo_v1.facility_refresh (
+                facility_id text PRIMARY KEY CHECK (facility_id = 'KING_COUNTY_PET_ADOPTION_CENTER'),
+                run_id uuid NOT NULL,
+                state text NOT NULL CHECK (state IN ('CHECKING','COMPLETE','UNAVAILABLE')),
+                started_at timestamptz NOT NULL
+            )`);
+            const columns = (await client.query(`SELECT a.attname,format_type(a.atttypid,a.atttypmod) AS type,a.attnotnull
+                FROM pg_catalog.pg_attribute a WHERE a.attrelid='stray_dot_photo_v1.facility_refresh'::regclass
+                AND a.attnum>0 AND NOT a.attisdropped ORDER BY a.attnum`)).rows;
+            const expectedColumns = [
+                { attname:'facility_id',type:'text',attnotnull:true }, { attname:'run_id',type:'uuid',attnotnull:true },
+                { attname:'state',type:'text',attnotnull:true }, { attname:'started_at',type:'timestamp with time zone',attnotnull:true },
+            ];
+            const relation = (await client.query(`SELECT relkind FROM pg_catalog.pg_class
+                WHERE oid='stray_dot_photo_v1.facility_refresh'::regclass`)).rows[0];
+            const constraints = (await client.query(`SELECT pg_catalog.pg_get_constraintdef(c.oid) AS definition,c.convalidated
+                FROM pg_catalog.pg_constraint c WHERE c.conrelid='stray_dot_photo_v1.facility_refresh'::regclass`)).rows;
+            const expectedConstraints = ["PRIMARY KEY (facility_id)",
+                "CHECK ((facility_id = 'KING_COUNTY_PET_ADOPTION_CENTER'::text))",
+                "CHECK ((state = ANY (ARRAY['CHECKING'::text, 'COMPLETE'::text, 'UNAVAILABLE'::text])))"];
+            if (relation?.relkind !== 'r' || JSON.stringify(columns) !== JSON.stringify(expectedColumns)
+                || constraints.length !== expectedConstraints.length || constraints.some(row => !row.convalidated)
+                || !expectedConstraints.every(x => constraints.some(row => row.definition === x))) {
+                throw Error('FACILITY_SCHEMA_MISMATCH');
+            }
+            await client.query('COMMIT');
+        } catch (error) {
+            try { await client.query('ROLLBACK'); } catch (_) { broken = error; }
+            throw error;
+        } finally { client.release(broken); }
+    }
+    function facilityReady() {
+        if (!facilityInitialization) facilityInitialization = (async () => {
+            try { await migrateFacility(); }
+            catch (error) {
+                // Two instances can race on the same CREATE IF NOT EXISTS. The
+                // winner has committed by the time PostgreSQL reports a duplicate.
+                if (!['23505','42P07','42710'].includes(error.code)) throw error;
+                await migrateFacility();
+            }
+        })().catch(error => { facilityInitialization = null; throw error; });
+        return facilityInitialization;
+    }
+    // Ordinary reads and intake never retry optional DDL after a failure.
+    const ready = baseReady;
+    async function kingReady() { await baseReady(); if (kingFacilityProof) await facilityReady(); }
 
     async function admit(candidate, image, at, assertWritable) {
         await ready();
@@ -152,7 +203,7 @@ function createPhotos(pool, photoStorage) {
             count(*) FILTER (WHERE t.withdrawn_at IS NOT NULL)::int AS withdrawn
             FROM stray_dot_photo_v1.tips t LEFT JOIN stray_dot_photo_v1.flickr_outbox o ON o.photo_id=t.id`, [at])).rows[0];
     }
-    return { ready, admit, receipt, withdraw, cards, media, stats };
+    return { ready, kingReady, admit, receipt, withdraw, cards, media, stats };
 }
 
 function formatReceipt(row, at) {
@@ -193,13 +244,14 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, nokillRefresh = true, museauxRefresh = true, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, nokillRefresh = true, museauxRefresh = true, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
     }
     if (photoStorage !== null && typeof photoStorage.putImage !== 'function') throw Error('PHOTO_STORAGE_REQUIRED');
-    const persistence = createPhotos(pool, photoStorage);
+    if (typeof kingFacilityProof !== 'boolean') throw Error('INVALID_FACILITY_PROOF_CONFIGURATION');
+    const persistence = createPhotos(pool, photoStorage, kingFacilityProof);
     const handoffs = createHandoffs(pool, persistence.ready);
     const outbox = photoStorage && createFlickrOutbox({ pool, ready: persistence.ready, storage: photoStorage });
     const refresher = moaRefresh && createMoaRefresh({ pool, ready: persistence.ready, enabled });
@@ -220,7 +272,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const montgomeryTimer = montgomery ? setInterval(() => { void montgomery.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     montgomeryTimer?.unref();
     if (montgomery) void montgomery.refresh().catch(() => {});
-    const king = kingRefresh && createKingRefresh({ pool, ready: persistence.ready, enabled });
+    const king = kingRefresh && createKingRefresh({ pool, ready: persistence.kingReady, enabled, facilityProof: kingFacilityProof });
     const kingTimer = king ? setInterval(() => { void king.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     kingTimer?.unref();
     if (king) void king.refresh().catch(() => {});
