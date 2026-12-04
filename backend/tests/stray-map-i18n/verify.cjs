@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
+const vm = require('node:vm');
 const { chromium } = require('playwright');
 const dir = path.resolve(__dirname, '../../public/AiHankApps/stray-map-i18n');
 const catalog = require(path.join(dir, 'catalog.json'));
@@ -13,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 77);
+    assert.equal(keys.length, 79);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -24,6 +25,12 @@ test('eight languages have identical keys, nonempty values and interpolation con
             assert(!/<\/?[a-zA-Z][^>]*>/.test(value), `markup in ${lang}.${key}`);
         }
     }
+});
+
+test('bundled browser data exactly matches the maintained JSON catalog', () => {
+    const sandbox = {window:{}};
+    vm.runInNewContext(fs.readFileSync(path.join(dir,'catalog-data.js'),'utf8'), sandbox);
+    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.window.StrayMapCatalog)), catalog);
 });
 
 test('settings keys cover every currently rendered label and dynamic state', () => {

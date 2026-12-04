@@ -76,7 +76,9 @@
     "records": "目前尚無可查驗的捐贈證明文件。",
     "payment": "贊助管道尚待確認。",
     "unavailable": "目前無法建立安全的送件識別，請使用支援此功能的瀏覽器。",
-    "settingsPageTitle": "浪浪地圖｜設定"
+    "settingsPageTitle": "浪浪地圖｜設定",
+    "languageLabel": "語言",
+    "leavePrompt": "回饋尚未送出，確定要離開嗎？"
   },
   "zh-Hans": {
     "pageTitle": "浪浪地图｜公开线索",
@@ -155,7 +157,9 @@
     "records": "目前尚无可查验的捐赠证明文件。",
     "payment": "赞助渠道尚待确认。",
     "unavailable": "无法建立安全的提交识别，请使用支持此功能的浏览器。",
-    "settingsPageTitle": "浪浪地图｜设置"
+    "settingsPageTitle": "浪浪地图｜设置",
+    "languageLabel": "语言",
+    "leavePrompt": "反馈尚未发送，确定要离开吗？"
   },
   "en": {
     "pageTitle": "Stray Map | Public leads",
@@ -234,7 +238,9 @@
     "records": "No verifiable donation documents are available yet.",
     "payment": "The sponsorship payment method is yet to be confirmed.",
     "unavailable": "A secure submission identifier cannot be created. Use a browser that supports this feature.",
-    "settingsPageTitle": "Stray Map | Settings"
+    "settingsPageTitle": "Stray Map | Settings",
+    "languageLabel": "Language",
+    "leavePrompt": "Your feedback has not been sent. Leave this page?"
   },
   "ja": {
     "pageTitle": "動物マップ｜公開情報",
@@ -313,7 +319,9 @@
     "records": "確認できる寄付証明書類はまだありません。",
     "payment": "支援方法は確認中です。",
     "unavailable": "安全な送信識別子を作れません。この機能に対応したブラウザーをご利用ください。",
-    "settingsPageTitle": "動物マップ｜設定"
+    "settingsPageTitle": "動物マップ｜設定",
+    "languageLabel": "言語",
+    "leavePrompt": "ご意見はまだ送信されていません。移動しますか？"
   },
   "ko": {
     "pageTitle": "유기동물 지도 | 공개 제보",
@@ -392,7 +400,9 @@
     "records": "확인 가능한 기부 증빙 서류가 아직 없습니다.",
     "payment": "후원 방법은 확인 중입니다.",
     "unavailable": "안전한 접수 식별자를 만들 수 없습니다. 이 기능을 지원하는 브라우저를 사용해 주세요.",
-    "settingsPageTitle": "유기동물 지도 | 설정"
+    "settingsPageTitle": "유기동물 지도 | 설정",
+    "languageLabel": "언어",
+    "leavePrompt": "의견을 아직 보내지 않았습니다. 나가시겠습니까?"
   },
   "th": {
     "pageTitle": "แผนที่สัตว์จรจัด | ข้อมูลสาธารณะ",
@@ -471,7 +481,9 @@
     "records": "ขณะนี้ยังไม่มีเอกสารหลักฐานการบริจาคที่ตรวจสอบได้",
     "payment": "ช่องทางการสนับสนุนยังรอการยืนยัน",
     "unavailable": "ไม่สามารถสร้างรหัสส่งที่ปลอดภัยได้ โปรดใช้เบราว์เซอร์ที่รองรับฟังก์ชันนี้",
-    "settingsPageTitle": "แผนที่สัตว์จรจัด | การตั้งค่า"
+    "settingsPageTitle": "แผนที่สัตว์จรจัด | การตั้งค่า",
+    "languageLabel": "ภาษา",
+    "leavePrompt": "ยังไม่ได้ส่งความคิดเห็น ต้องการออกจากหน้านี้หรือไม่"
   },
   "vi": {
     "pageTitle": "Bản đồ động vật đi lạc | Tin công khai",
@@ -550,7 +562,9 @@
     "records": "Hiện chưa có giấy tờ quyên góp có thể kiểm chứng.",
     "payment": "Phương thức tài trợ vẫn đang chờ xác nhận.",
     "unavailable": "Không thể tạo mã gửi an toàn. Hãy dùng trình duyệt hỗ trợ chức năng này.",
-    "settingsPageTitle": "Bản đồ động vật đi lạc | Cài đặt"
+    "settingsPageTitle": "Bản đồ động vật đi lạc | Cài đặt",
+    "languageLabel": "Ngôn ngữ",
+    "leavePrompt": "Phản hồi chưa được gửi. Bạn có muốn rời khỏi trang này không?"
   },
   "id": {
     "pageTitle": "Peta Hewan Terlantar | Informasi publik",
@@ -629,6 +643,8 @@
     "records": "Belum ada dokumen donasi yang dapat diverifikasi.",
     "payment": "Metode pembayaran sponsor masih menunggu konfirmasi.",
     "unavailable": "ID pengiriman yang aman tidak dapat dibuat. Gunakan browser yang mendukung fitur ini.",
-    "settingsPageTitle": "Peta Hewan Terlantar | Pengaturan"
+    "settingsPageTitle": "Peta Hewan Terlantar | Pengaturan",
+    "languageLabel": "Bahasa",
+    "leavePrompt": "Masukan belum dikirim. Tinggalkan halaman ini?"
   }
 }

@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 # The check and tests are one invocation so no test starts on an unverified disk.
+/Users/hank/.local/bin/project-storage check --required-gib 0.5
 python3 - <<'PY'
 import os, plistlib, subprocess
 root='/Volumes/ProjectsData'
@@ -14,8 +15,8 @@ images=plistlib.loads(subprocess.check_output(['hdiutil','info','-plist']))['ima
 assert any(i.get('image-path') == image and any(e.get('mount-point') == root for e in i.get('system-entities',[])) for i in images), 'ProjectsData image mismatch'
 v=os.statvfs('/')
 free=v.f_bavail*v.f_frsize/(1024**3)
-# Tests launch one headless Chrome and create no persistent build. Additional budget 0.25 GiB.
-assert free >= 20.25, 'less than 20 GiB reserve plus 0.25 GiB test budget'
-print('Storage identity PASS; system free %.2f GiB; test budget 0.25 GiB; reserve 20 GiB' % free, flush=True)
+# Tests launch one headless Chrome and create no persistent build. Additional budget 0.5 GiB.
+assert free >= 20.5, 'less than 20 GiB reserve plus 0.5 GiB test budget'
+print('Storage identity PASS; system free %.2f GiB; test budget 0.5 GiB; reserve 20 GiB' % free, flush=True)
 PY
-NODE_PATH=${NODE_PATH:-/Users/hank/Desktop/Project/EClaw/backend/node_modules} node --test backend/tests/stray-map-i18n/verify.cjs
+NODE_PATH=${NODE_PATH:-/Users/hank/Desktop/Project/EClaw/backend/node_modules} node --test --test-concurrency=1 backend/tests/stray-map-i18n/verify.cjs backend/tests/stray-map-i18n/pages.cjs

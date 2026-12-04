@@ -1,6 +1,6 @@
 # 浪浪地圖 Web 八語文字資源：獨立交接
 
-本提交只新增獨立資源與測試，不修改主代理的照片卡頁或設定候選，不包含正式掛載、語言切換 UI 或部署。依 2026-12-04 唯讀核對的照片卡頁與設定候選，涵蓋繁中、簡中、英文、日文、韓文、泰文、越南文、印尼文；每語 77 個鍵。八語以指南的語言清單為依據，並不代表已驗證原生 App 的八語用詞完全相同。
+此分支在獨立工作樹整合照片卡與設定頁的八語及語言選擇，未修改主工作樹或部署。依 2026-12-04 唯讀核對的照片卡頁與設定候選，涵蓋繁中、簡中、英文、日文、韓文、泰文、越南文、印尼文；每語 79 個鍵。八語以指南的語言清單為依據，並不代表已驗證原生 App 的八語用詞完全相同。
 
 `catalog.json` 收錄頁面文案；`i18n.js` 可在瀏覽器使用 `window.StrayMapI18n`，也可供 Node 測試使用。鍵缺失、參數缺失或類型錯誤會報錯；未知語言回退繁中。繁／簡中文按語言標籤的文字系統或地區判定，英文／日／韓／泰／越／印尼按基本語言碼判定。
 
@@ -12,14 +12,14 @@
 - 作者的捐贈承諾、2026-12-04 作者所述 0、未確認幣別與後續金額、無可查驗文件及支付方式待確認均保持原意。`scopeDescription` 僅適用目前未包含原生地圖標註和其他 App 功能的照片卡頁；若主代理實際增減功能，須依該版本重新核實並更新八語，不可沿用過時說明。
 - **來源資料不翻譯或重寫**：`card.title`、`description`、辨識特徵、來源名稱及署名、`claim.label` 原樣以安全文字顯示，維持原有 `lang`；此資源只翻介面。沒有確認的資料不補數字、地點、地圖能力、付款方式或捐贈證明。
 
-## 導入建議
+## 整合與衝突交接
 
-1. 同源載入資源，例如在初始化前先 `fetch('/AiHankApps/stray-map-i18n/catalog.json', {cache:'no-store', credentials:'omit'})`，檢查成功及 JSON 格式；搭配 `i18n.js` 建立 `const {t,locale}=StrayMapI18n.create(catalog, chosenLanguage)`。資源讀取失敗應呈現既有可恢復錯誤，不能假稱已切換語言。
-2. `chosenLanguage` 可由使用者明確選擇，首次使用時才採 `navigator.language`；切換時更新 `document.documentElement.lang`、頁面標題、靜態文字、input placeholder、select 選項和所有動態狀態並重新渲染現有資料，保留搜尋／篩選與表單內容。八語選擇器的設計和主網頁整合由主代理完成；不要暗中假設已有選擇器。
-3. 使用 `node.textContent = t('source', {value: originalLabel})`、`node.setAttribute('placeholder', t('searchPlaceholder'))` 等文字 DOM API。`t()` 回傳的是**原始純文字**，不做 HTML 轉義，禁止用 `innerHTML` 插入；URL、HTML 屬性與其他執行環境不接受來源文字。來源本身保留原字串，模板不做第二次插值。
-4. 用 `Intl.DateTimeFormat(locale, ...)` 格式化真實時間和 `Intl.NumberFormat(locale)` 格式化真實數字，將結果作 `time/count/date` 參數傳入；不改 UTC 時間或猜測當地日期。只在已有時間或資料時組合狀態，保留斷線／成功／更多資料等分支。
-5. 在主版本完成資源及整合後，重新對照最新 `app.js`、`index.html`、`settings.js` 的新增可見文字，做八語鍵值與插值核對、合成資料的手機／桌面真實 UI 及離線／空資料狀態測試。若不同 session 新增文案，本次靜態資源不自動包含。CI、管理中樞與正式產物 H 浮水印檢查仍在主代理發版流程。
+- 基於 `2f7237e63`，並依 `29a01aa29` 的返回改動逐段整合：照片卡用 `history.state` 保留搜尋、種類、區域、已載入頁數和捲動；五頁分批不變。設定頁保留直接進入的 fallback history、`popstate`、`beforeunload`、未送文字／非預設類別／待送保護與成功後清空。離開確認改用八語 `leavePrompt`。
+- 照片卡 `app.js`／`index.html` 與設定 `settings.js` 是並行地圖、返回工作的衝突熱點。合併時保留主線後續地圖功能和新字串、篩選／地圖狀態，**不要整檔覆蓋**；地圖新文案必須補齊八語並按實際功能修正 `scopeDescription`。此分支不含地圖功能。
+- 語言由兩頁的原生 `select` 供使用者選擇，首次採瀏覽器語言，選擇保存在同源 localStorage；回到 BFCache 或其他分頁更新時同步。切換時保留既有搜尋、篩選、表單、送件狀態，不重新讀取案件。來源文字、來源連結和圖片網址的既有安全判斷不變。
+- `catalog.json` 是文字來源；隨版提供與其一致的 `catalog-data.js`，令頁面載入時不必另外非同步下載 JSON。修改字典後須重新生成 `window.StrayMapCatalog = <JSON>;` 並跑一致性測試。只用 `textContent` 或安全的 `placeholder` 設值，禁止將來源原文拼進 `innerHTML`。
+- 真實 App 與地圖未驗、財務未連接；宣告金額的時間、作者來源和未知條件保留。翻譯未經母語審校。正式版須另跑 CI、安全檢查、主線回歸與本版產物 H 浮水印檢查。
 
 ## 隔離驗證
 
-在此工作樹根目錄執行 `backend/tests/stray-map-i18n/run-tests.sh`。每次測試均先確認 `codex_2T` 和 ProjectsData UUID、實際 sparsebundle 掛載，並確認系統剩餘至少 20 GiB 加 0.25 GiB 的測試預算。使用本機現有 Node、Playwright 和 Chrome，無網路或正式資料；檢查八語鍵一致、每個插值參數一致、設定鍵涵蓋、語系判定、缺參數拒絕、作者陳述及在 320/1280 px 上用純文字 DOM 顯示含惡意 HTML 和 4,000 字的合成字串。版面是隔離測試 fixture，不能作為實際網頁整合驗收。翻譯未經母語審校，需在主版面結合上下文確認。
+在此工作樹根目錄執行 `backend/tests/stray-map-i18n/run-tests.sh`。每次測試均先確認 `codex_2T` 和 ProjectsData UUID、實際 sparsebundle 掛載，並確認系統剩餘至少 20 GiB 加 0.5 GiB 的測試預算，並執行 `project-storage check --required-gib 0.5`。使用本機現有 Node、Playwright 和 Chrome，無網路或正式資料；檢查八語鍵一致、每個插值參數一致、設定鍵涵蓋、語系判定、缺參數拒絕、作者陳述及在 320/1280 px 上用純文字 DOM 顯示含惡意 HTML 和 4,000 字的合成字串。另以本機合成 API 測試真實照片卡與設定頁的 390/1280 px、八語、空資料／斷線、回饋錯誤與重送、來源原文、返回與離頁保護、五頁分批和捲動還原；長字串注入測試使用隔離 fixture。未在正式站或原生 App 驗收。翻譯未經母語審校，需在主版面結合上下文確認。

@@ -14,25 +14,31 @@
     const more = document.querySelector('#more');
     const region = document.querySelector('#region');
     const kind = document.querySelector('#kind');
-    const kindNames = { DOG: '狗', CAT: '貓', BIRD: '鳥', RABBIT: '兔子', OTHER: '其他' };
-    const typeNames = { FOUND: '拾獲', LOST: '走失', SIGHTING: '目擊' };
+    const L = window.StrayMapLanguage;
+    const kindKeys = { DOG:'dog', CAT:'cat', BIRD:'bird', RABBIT:'rabbit', OTHER:'otherAnimal' };
+    const typeKeys = { FOUND:'found', LOST:'lost', SIGHTING:'sighting' };
+    const label = (keys, value) => keys[value] ? L.t(keys[value]) : clean(value);
+    const labels = (keys, value) => keys[value] ? L.labels(keys[value]) : [];
     const PAGE_BATCH = 5;
     let items = [], cursor = null, pages = PAGE_BATCH, generation = 0, controller, lastUpdated = null, lastSuccess = null, failureAt = null;
-    // Keep only local display state in this history entry, never feedback text.
+    // Preserve the current history entry across the settings page, including loaded pages and scroll.
     const savedList = history.state?.strayMapList;
+    const filters = {search:'', region:'', kind:''};
     if (savedList && typeof savedList === 'object') {
-        search.value = typeof savedList.search === 'string' ? savedList.search : '';
-        for (const [select, value] of [[region, savedList.region], [kind, savedList.kind]]) {
-            if (typeof value === 'string' && value) { select.add(new Option(value, value)); select.value = value; }
-        }
+        for (const key of Object.keys(filters)) if (typeof savedList[key] === 'string' && savedList[key].length <= 500) filters[key] = savedList[key];
         if (Number.isInteger(savedList.pages) && savedList.pages >= PAGE_BATCH && savedList.pages <= 1000) pages = savedList.pages;
     }
+    search.value = filters.search;
     let restoreScroll = savedList && Number.isFinite(savedList.y) ? Math.max(0, savedList.y) : null;
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     document.querySelector('#settings-link')?.addEventListener('click', () => {
         const state = history.state && typeof history.state === 'object' ? history.state : {};
-        history.replaceState({ ...state, strayMapList: { search:search.value, region:region.value, kind:kind.value, pages, y:window.scrollY } }, '');
+        history.replaceState({ ...state, strayMapList: { ...filters, pages, y:window.scrollY } }, '');
     });
+    function saveFilters() {
+        filters.search = search.value; filters.region = region.value; filters.kind = kind.value;
+        render();
+    }
 
     function clean(value) { return typeof value === 'string' ? value.trim() : ''; }
     function safeLink(value) {
@@ -46,17 +52,18 @@
             return url.href;
         } catch (_) { return null; }
     }
-    function line(parent, value, className) {
+    function line(parent, value, className, language) {
         if (!clean(value)) return;
         const el = document.createElement('p');
         if (className) el.className = className;
+        if (language) el.lang = language;
         el.textContent = value; parent.append(el);
     }
-    function link(parent, text, url) {
+    function link(parent, text, url, language) {
         const href = safeLink(url);
         if (!href || !clean(text)) return;
         const el = document.createElement('a'); el.href = href; el.target = '_blank';
-        el.rel = 'noopener noreferrer'; el.textContent = text;
+        el.rel = 'noopener noreferrer'; if (language) el.lang = language; el.textContent = text;
         const row = document.createElement('p'); row.append(el); parent.append(row);
     }
     function textDate(observation) {
@@ -68,38 +75,38 @@
     }
     function buildCard(card) {
         const article = document.createElement('article'); article.className = 'card';
-        if (clean(card.locale) && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(card.locale)) article.lang = card.locale;
+        const sourceLang = clean(card.locale) && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(card.locale) ? card.locale : '';
         const img = document.createElement('img'); img.className = 'image'; img.loading = 'lazy';
-        img.referrerPolicy = 'no-referrer'; img.alt = clean(card.title) || '動物照片';
+        img.referrerPolicy = 'no-referrer'; img.alt = clean(card.title) || L.t('animalPhoto');
+        if (clean(card.title) && sourceLang) img.lang = sourceLang;
         const expected = `/external-intake/v1/photo-media/${card.id}`;
         if (ID.test(card.id) && card.photo?.url === expected) img.src = MEDIA + expected;
-        const noImage = () => { const placeholder = document.createElement('div'); placeholder.className = 'image placeholder'; placeholder.textContent = '照片目前無法顯示'; img.replaceWith(placeholder); };
+        const noImage = () => { const placeholder = document.createElement('div'); placeholder.className = 'image placeholder'; placeholder.textContent = L.t('photoUnavailable'); img.replaceWith(placeholder); };
         img.addEventListener('error', noImage, { once: true }); article.append(img);
         if (!img.hasAttribute('src')) noImage();
-        const title = document.createElement('h3'); title.textContent = clean(card.title) || '動物線索'; article.append(title);
-        line(article, [typeNames[card.type], kindNames[card.animalKind] || clean(card.animalKind)].filter(Boolean).join(' · '));
+        const title = document.createElement('h3'); title.textContent = clean(card.title) || L.t('animalClue'); if (clean(card.title) && sourceLang) title.lang = sourceLang; article.append(title);
+        line(article, [label(typeKeys, card.type), label(kindKeys, card.animalKind)].filter(Boolean).join(' · '));
         const region = [clean(card.location?.countryCode), clean(card.location?.regionCode)].filter(Boolean).join(' · ');
-        line(article, region ? `概略區域：${region}` : '概略區域未提供', 'region');
-        const date = textDate(card.observation); if (date) line(article, `來源記錄時間：${date}`);
-        line(article, clean(card.description));
-        if (Array.isArray(card.identifyingFeatures)) line(article, card.identifyingFeatures.map(x => clean(x?.label)).filter(Boolean).join('、'));
+        line(article, region ? L.t('regionValue', {region}) : L.t('regionUnknown'), 'region');
+        const date = textDate(card.observation); if (date) line(article, L.t('recordedAt', {date}));
+        line(article, clean(card.description), '', sourceLang);
+        if (Array.isArray(card.identifyingFeatures)) line(article, card.identifyingFeatures.map(x => clean(x?.label)).filter(Boolean).join('、'), '', sourceLang);
         if (card.caseStatus?.status === 'ACTIVE') {
-            line(article, '來源資料顯示仍在案');
-            if (Number.isFinite(Date.parse(card.caseStatus.checkedAt))) line(article, `來源查核：${card.caseStatus.checkedAt}`, 'source');
+            line(article, L.t('active'));
+            if (Number.isFinite(Date.parse(card.caseStatus.checkedAt))) line(article, L.t('checkedAt', {date: card.caseStatus.checkedAt}), 'source');
         }
-        line(article, clean(card.source?.label) ? `來源：${clean(card.source.label)}` : '', 'source');
+        line(article, clean(card.source?.label) ? L.t('source', {value: clean(card.source.label)}) : '', 'source');
         line(article, clean(card.source?.credit), 'source');
-        line(article, clean(card.source?.reference) ? `來源公開編號：${clean(card.source.reference)}` : '', 'source');
-        line(article, `公開照片卡編號：${card.id}`, 'source');
-        line(article, clean(card.photo?.credit) ? `照片：${clean(card.photo.credit)}` : '', 'source');
-        link(article, '查看來源公告 ↗', card.source?.url);
-        link(article, clean(card.claim?.label) || '查看認領方式 ↗', card.claim?.url);
-        link(article, '照片署名 ↗', card.photo?.creditUrl);
-        link(article, '照片授權 ↗', card.photo?.licenseUrl);
+        line(article, clean(card.source?.reference) ? L.t('reference', {value: clean(card.source.reference)}) : '', 'source');
+        line(article, L.t('photoCardId', {value: card.id}), 'source');
+        line(article, clean(card.photo?.credit) ? L.t('photoCredit', {value: clean(card.photo.credit)}) : '', 'source');
+        link(article, L.t('sourceLink'), card.source?.url);
+        link(article, clean(card.claim?.label) || L.t('claimLink'), card.claim?.url, clean(card.claim?.label) ? sourceLang : '');
+        link(article, L.t('photoCreditLink'), card.photo?.creditUrl);
+        link(article, L.t('photoLicenseLink'), card.photo?.licenseUrl);
         return article;
     }
-    function options(select, values, allLabel, labels = {}) {
-        const selected = select.value;
+    function options(select, values, allLabel, labels = {}, selected = '') {
         const unique = [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
         if (selected && !unique.includes(selected)) unique.push(selected);
         select.replaceChildren(new Option(allLabel, ''));
@@ -111,19 +118,23 @@
         const now = Date.now();
         items = items.filter(c => Number.isFinite(Date.parse(c.visibleUntil)) && Date.parse(c.visibleUntil) > now);
         cards.replaceChildren();
-        options(region, items.map(regionKey), '所有區域');
-        options(kind, items.map(c => clean(c.animalKind)), '所有種類', kindNames);
+        options(region, items.map(regionKey), L.t('regionAll'), {}, filters.region);
+        options(kind, items.map(c => clean(c.animalKind)), L.t('animalAll'), Object.fromEntries(Object.keys(kindKeys).map(k => [k, label(kindKeys, k)])), filters.kind);
         const query = search.value.trim().toLocaleLowerCase();
         const filtered = items.filter(c => (!region.value || regionKey(c) === region.value) &&
-            (!kind.value || c.animalKind === kind.value) && [c.id, c.source?.reference, c.title, c.description, c.type, typeNames[c.type], c.animalKind, kindNames[c.animalKind],
+            (!kind.value || c.animalKind === kind.value) && [c.id, c.source?.reference, c.title, c.description, c.type, ...labels(typeKeys, c.type), c.animalKind, ...labels(kindKeys, c.animalKind),
                 c.location?.countryCode, c.location?.regionCode, c.source?.label,
                 ...(Array.isArray(c.identifyingFeatures) ? c.identifyingFeatures.map(x => x?.label) : [])]
                 .some(x => clean(x).toLocaleLowerCase().includes(query)));
         for (const card of filtered) cards.append(buildCard(card));
         empty.hidden = filtered.length > 0 || !lastUpdated;
-        empty.textContent = query || region.value || kind.value ? (cursor ? '已載入的線索中沒有符合的結果，還有更多線索可載入。' : '已載入的線索中沒有符合的結果。') : (cursor ? '已載入的線索中目前沒有可顯示的資料，還有更多線索可載入。' : '目前沒有公開照片線索。');
+        empty.textContent = L.t(query || region.value || kind.value ? (cursor ? 'emptyFilteredMore' : 'emptyFiltered') : (cursor ? 'emptyMore' : 'empty'));
         more.hidden = !cursor || !lastUpdated; more.disabled = false;
-        if (lastUpdated) status.textContent = `已載入 ${items.length} 則${cursor ? '，尚有更多；搜尋與篩選只涵蓋已載入的線索，可載入更多繼續查找' : ''} · ${lastUpdated.toLocaleTimeString('zh-TW')} 更新 · 此頁每 60 秒自動讀取`;
+        if (lastUpdated) status.textContent = [L.t('loaded', {count: new Intl.NumberFormat(L.locale).format(items.length)}) + (cursor ? L.t('moreHint') : ''), L.t('updated', {time: lastUpdated.toLocaleTimeString(L.locale)}), L.t('autoRefresh')].join(' · ');
+        else if (failureAt) {
+            const previous = lastSuccess ? L.t('previousSuccess', {time: lastSuccess.toLocaleTimeString(L.locale)}) : L.t('noPreviousSuccess');
+            status.textContent = navigator.onLine ? `${L.t('connectionLost', {time:failureAt.toLocaleTimeString(L.locale)})} ${previous} ${L.t('autoRefresh')}` : `${L.t('offline')} ${previous} ${L.t('onlineResume')}`;
+        } else status.textContent = L.t('loading');
     }
     async function readPage(next, signal) {
         const url = new URL(API, location.origin); if (next) url.searchParams.set('cursor', next);
@@ -151,16 +162,17 @@
             if (own !== generation || error.name === 'AbortError') return;
             items = []; cursor = null; lastUpdated = null; failureAt ||= new Date(); cards.replaceChildren();
             empty.hidden = true; more.hidden = true;
-            const previous = lastSuccess ? `上次成功：${lastSuccess.toLocaleTimeString('zh-TW')}。` : '尚未成功讀取。';
-            status.textContent = navigator.onLine ? `${failureAt.toLocaleTimeString('zh-TW')} 起連不上。${previous}此頁每 60 秒自動讀取。` : `目前沒有網路連線。${previous}連上網路後會自動讀取。`;
+            render();
         }
     }
-    search.addEventListener('input', render);
-    region.addEventListener('change', render); kind.addEventListener('change', render);
+    L.subscribe(render);
+    search.addEventListener('input', saveFilters);
+    region.addEventListener('change', saveFilters); kind.addEventListener('change', saveFilters);
     more.addEventListener('click', () => { more.disabled = true; void update(pages + PAGE_BATCH); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(pages); });
     window.addEventListener('online', () => { void update(pages); });
     setInterval(() => { if (!document.hidden) void update(pages); }, 60000);
     setInterval(() => { if (lastUpdated && items.some(c => Date.parse(c.visibleUntil) <= Date.now())) render(); }, 10000);
+    render();
     void update(pages);
 })();
