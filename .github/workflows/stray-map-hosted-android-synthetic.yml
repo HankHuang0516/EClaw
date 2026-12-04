@@ -33,7 +33,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm
+          if test -c /dev/kvm && test -r /dev/kvm && test -w /dev/kvm; then
+            echo 'STRAY_EMULATOR_ACCEL=on' >> "$GITHUB_ENV"
+            echo 'KVM available; using hardware acceleration.'
+          else
+            echo 'STRAY_EMULATOR_ACCEL=off' >> "$GITHUB_ENV"
+            echo 'ANDROID_I_WANT_MY_TCG=yes' >> "$GITHUB_ENV"
+            echo 'KVM unavailable; attempting Android software emulation, which is unsupported and slow.'
+          fi
           command -v sdkmanager
           command -v avdmanager
           # Never accept new SDK licenses on the user's behalf.
@@ -53,9 +60,9 @@ jobs:
           set -euo pipefail
           export NODE_PATH="$RUNNER_TEMP/stray-deps/node_modules"
           export STRAY_SAMPLE_OUTPUT="$RUNNER_TEMP/stray-synthetic-evidence"
-          emulator -avd stray_synthetic -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/stray-emulator.log" 2>&1 &
-          timeout 180 adb -s "$ANDROID_SERIAL" wait-for-device
-          for attempt in $(seq 1 120); do
+          emulator -avd stray_synthetic -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -accel "$STRAY_EMULATOR_ACCEL" > "$RUNNER_TEMP/stray-emulator.log" 2>&1 &
+          timeout 600 adb -s "$ANDROID_SERIAL" wait-for-device
+          for attempt in $(seq 1 300); do
             if [[ "$(adb -s "$ANDROID_SERIAL" shell getprop sys.boot_completed | tr -d '\r')" = '1' ]]; then break; fi
             sleep 2
           done

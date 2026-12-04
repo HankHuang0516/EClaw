@@ -9,12 +9,12 @@
 ## 預期流程（尚未驗證）
 
 1. `.github/workflows/stray-map-hosted-android-synthetic.yml` 對該 workflow 或 `hosted-android-synthetic.cjs` 的 PR 變更，以精確 paths 篩選 `pull_request`；另保留 `workflow_dispatch`。GitHub 通常要求 workflow 位於 default branch 才能手動 dispatch，因此新候選應由 PR 事件驗證，不能為執行而先合併。PR 預設 `GITHUB_SHA` 是合併測試 commit，輸出記錄該 SHA 並檢查指定基準是祖先；需以實際 run 驗證這個假設。若權限或 fork 政策阻擋，據實回報。
-2. Runner 用公開 Git 以匿名方式取回當次 workflow revision，`permissions: {}`，不讀取 secrets，不建立任何憑證或存取角色。使用 GitHub hosted Ubuntu、Google Android SDK 與 emulator；若 `/dev/kvm` 不可讀寫、SDK／映像不可用、SDK 授權尚未接受或系統無法開機，直接失敗，不代為接受授權或變更 runner 安全權限。
+2. Runner 用公開 Git 以匿名方式取回當次 workflow revision，`permissions: {}`，不讀取 secrets，不建立任何憑證或存取角色。使用 GitHub hosted Ubuntu、Google Android SDK 與 emulator；若 `/dev/kvm` 不可讀寫，嘗試官方文件所述不受支援且緩慢的軟體模擬，並有執行時間上限。SDK／映像不可用、SDK 授權尚未接受或系統無法開機時直接失敗，不代為接受授權或變更 runner 安全權限。
 3. 產生 50 個 `SYNTHETIC ONLY` 假資料，呼叫既有 `select-batch.cjs` 無放回抽 5 個，先記錄完整假批次與原選擇；每筆以 ID、區域＋種類、來源、標題、來源公開編號等不同方式篩選，驗證候選頁只找到目標且圖片解碼，在 emulator 取得螢幕截圖。任一筆失敗保留原 ID 與失敗狀態，不換樣本。單次 run 的抽樣結果在 artifacts 中，重新啟動整個 synthetic workflow 會產生新抽樣，不能當成延續同一正式抽查。
 4. 使用 Android Chrome 的 DevTools socket；若 Chrome 不存在、首次設定或需互動、socket／CDP 不可用、視窗非前景等，失敗並記錄未驗證，不擅自登入、改裝置設定或跳過畫面判斷。真實裝置上的顯示仍需人工核對合成截圖；CDP 的 DOM／圖片解碼本身不是視覺辨認。
 5. `always()` 只上傳該次已生成的 synthetic evidence，沒有就警示；途中失敗時已抽的合成五筆保留在 JSON，但若 runner 在生成抽樣前失敗則沒有抽樣證據。截圖／結果三日保留，頁面和資料完全合成。
 
-上游 `express@4.21.2`、`playwright@1.60.0` 只鎖頂層版號，`npm install --no-package-lock --ignore-scripts` **未鎖傳遞依賴**；SDK 與 runner image 也可能更新。故此版可重跑設計不等於位元組可重現；通過供應鏈與鎖檔審查之前，不可宣稱依賴完全鎖定或 CI 已通過。後續可準備小型、經審核的 lockfile 及固定 SDK 映像，再另行驗證；本次沒有在 Mac 下載或產生 lockfile。
+上游 `express@4.21.2`、`playwright@1.60.0` 只鎖頂層版號，`npm install --no-package-lock --ignore-scripts` **未鎖傳遞依賴**；SDK 與 runner image 也可能更新。故此版可重跑設計不等於位元組可重現；通過供應鏈與鎖檔審查之前，不可宣稱依賴完全鎖定或 CI 已通過。第一次 hosted run `47332398052` 未通過 KVM 檢查，尚未啟動 emulator；第二次嘗試軟體模擬，結果需看實際 run。後續可準備小型、經審核的 lockfile 及固定 SDK 映像，再另行驗證；本次沒有在 Mac 下載或產生 lockfile。
 
 ## 正式五筆的必要邊界
 
