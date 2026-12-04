@@ -22,4 +22,8 @@
 
 ## 隔離驗證
 
-在此工作樹根目錄執行 `backend/tests/stray-map-i18n/run-tests.sh`。每次測試均先確認 `codex_2T` 和 ProjectsData UUID、實際 sparsebundle 掛載，並確認系統剩餘至少 20 GiB 加 0.5 GiB 的測試預算，並執行 `project-storage check --required-gib 0.5`。使用本機現有 Node、Playwright 和 Chrome，無網路或正式資料；檢查八語鍵一致、每個插值參數一致、設定鍵涵蓋、語系判定、缺參數拒絕、作者陳述及在 320/1280 px 上用純文字 DOM 顯示含惡意 HTML 和 4,000 字的合成字串。另以本機合成 API 測試真實照片卡與設定頁的 390/1280 px、八語、空資料／斷線、回饋錯誤與重送、來源原文、返回與離頁保護、五頁分批和捲動還原；長字串注入測試使用隔離 fixture。未在正式站或原生 App 驗收。翻譯未經母語審校，需在主版面結合上下文確認。
+在此工作樹根目錄執行 `backend/tests/stray-map-i18n/run-tests.sh`。每次測試均先確認 `codex_2T` 和 ProjectsData UUID、實際 sparsebundle 掛載，並確認系統剩餘至少 20 GiB 加 1.5 GiB 的測試預算，並執行 `project-storage check --required-gib 1.5`。使用本機現有 Node、Playwright 和 Chrome，無網路或正式資料；檢查八語鍵一致、每個插值參數一致、設定鍵涵蓋、語系判定、缺參數拒絕、作者陳述及在 320/1280 px 上用純文字 DOM 顯示含惡意 HTML 和 4,000 字的合成字串。另以本機合成 API 測試真實照片卡與設定頁的 390/1280 px、八語、空資料／斷線、回饋錯誤與重送、來源原文、返回與離頁保護、五頁分批和捲動還原；長字串注入測試使用隔離 fixture。未在正式站或原生 App 驗收。翻譯未經母語審校，需在主版面結合上下文確認。
+
+本次在 simulator-manager 的 GUI 租約內，以 `run-tests.sh` 完成 9 項及 `run-navigation.sh` 完成既有 32 項，均使用本機合成資料；未做 Android／iOS 原生返回驗收。`navigation.cjs` 僅補靜態八語資源路徑並固定測試語系為繁中。
+
+代表畫面以合成案件在 390／1280 px 目視核對：泰文照片卡與越南文設定；照片服務在測試中故意阻斷，因此照片顯示缺圖狀態，不作真實照片驗收。可設 `STRAY_I18N_EVIDENCE_DIR=/絕對路徑` 保留同一測試截圖。

@@ -8,6 +8,8 @@ const { chromium } = require('playwright');
 const root = path.resolve(__dirname, '../../public/AiHankApps');
 const catalog = require(path.join(root, 'stray-map-i18n/catalog.json'));
 const languages = Object.keys(catalog);
+const evidence = process.env.STRAY_I18N_EVIDENCE_DIR;
+if (evidence) { if (!path.isAbsolute(evidence)) throw Error('Evidence path must be absolute'); fs.mkdirSync(evidence,{recursive:true}); }
 const originalTitle = 'Chat trouvé — quartier du port';
 const originalDescription = 'Pelage roux et blanc, information synthétique.';
 const cards = [{id:'photo_11111111111111111111111111111111',locale:'fr-FR',title:originalTitle,description:originalDescription,animalKind:'CAT',type:'FOUND',visibleUntil:'2099-01-01T00:00:00Z',location:{countryCode:'FR',regionCode:'FR-NOR'},source:{label:'Source synthétique',url:'https://missionmuseaux.fr/fiches/example/contact'},photo:{url:'/external-intake/v1/photo-media/photo_11111111111111111111111111111111'},caseStatus:{status:'ACTIVE',checkedAt:'2026-12-04T00:00:00Z'}}];
@@ -57,6 +59,7 @@ test('real photo and settings pages: eight locales on mobile and desktop, synthe
                 assert((await page.locator('.card').textContent()).includes(originalDescription));
                 assert((await page.locator('#status').textContent()).includes(catalog[lang].autoRefresh));
                 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`photo ${width} ${lang}`);
+                if(evidence && lang==='th') await page.screenshot({path:path.join(evidence,`photo-th-${width}.png`),fullPage:true});
             }
             await page.locator('#search').fill('Chat trouvé'); await page.locator('#kind').selectOption('CAT'); await page.locator('#region').selectOption('FR · FR-NOR');
             await page.locator('[data-language-select]').selectOption('th');
@@ -74,6 +77,7 @@ test('real photo and settings pages: eight locales on mobile and desktop, synthe
                 assert.equal(await page.locator('h2').first().textContent(),catalog[lang].feedback);
                 assert((await page.locator('body').innerText()).includes(catalog[lang].funds));
                 assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`settings ${width} ${lang}`);
+                if(evidence && lang==='vi') await page.screenshot({path:path.join(evidence,`settings-vi-${width}.png`),fullPage:true});
             }
             feedbackMode='unavailable'; feedbackRequests.length=0;
             await page.locator('button[type="submit"]').click(); await page.getByRole('status').getByText(catalog.id.waiting).waitFor();
