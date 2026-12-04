@@ -1150,6 +1150,21 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         expect(answer.alerts.find(a => a.type === 'svc-down-rebound')).toMatchObject({ severity: 'crit', rule: '後台服務沒有回應' });
         expect(answer.computedAt).toBe(NOW);
     });
+    test('a back-end that sleeps is not asked by the operator script; its last scheduled check is read instead (2026-12-04)', async () => {
+        const script = require('../../scripts/aihankapps-hub-alerts');
+        const sleeper = { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: [], url: 'https://example.invalid/health', everyMinutes: 180 };
+        const run = async rows => {
+            const pool = fakePool(), probed = [], asked = [];
+            const query = pool.query;
+            pool.query = async (sql, values) => { if (sql.includes('FROM aihankapps_hub_probes WHERE service')) { asked.push(values[0]); return { rows }; } return query(sql, values); };
+            const answer = await script.compute({ pool, now: () => NOW, fetchOps: opsWith([]), portfolioDir: portfolioFixture(), services: [sleeper],
+                probe: async service => { probed.push(service.id); return { ok: true, status: 200, ms: 5, at: NOW }; } });
+            return { probed, asked, down: answer.alerts.some(a => a.type === 'svc-down-rebound') };
+        };
+        expect(await run([{ at: new Date(NOW - 3600000), checks: 1, failures: 1, ms_total: 0 }])).toEqual({ probed: [], asked: ['rebound'], down: true });
+        expect(await run([{ at: new Date(NOW - 3600000), checks: 1, failures: 0, ms_total: 900 }])).toEqual({ probed: [], asked: ['rebound'], down: false });
+        expect(await run([])).toEqual({ probed: [], asked: ['rebound'], down: false });
+    });
     test('the page shows each ID with a copy button', () => {
         const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
         expect(app).toMatch(/通知 ID/);
