@@ -27,7 +27,7 @@ function createFlickrOutbox({ pool, ready, storage }) {
             if (!job) return;
             try {
                 if (!Buffer.isBuffer(job.image) || sha(job.image) !== job.image_hash) throw Error('IMAGE_INTEGRITY');
-                const result = await storage.putImage({ bytes: job.image, mimeType: 'image/jpeg' });
+                const result = await storage.putImage({ bytes: job.image, mimeType: 'image/jpeg', context: 'external-lead' });
                 if (result?.storageProvider !== 'flickr' || !/^\d+$/.test(result.storageKey || '')) throw Error('FLICKR_RESULT');
                 await pool.query(`UPDATE stray_dot_photo_v1.flickr_outbox SET status='STORED',storage_key=$3,completed_at=now()
                     WHERE photo_id=$1 AND attempt=$2 AND status IN ('UPLOADING','UNCERTAIN')`, [job.photo_id, attempt, result.storageKey]);

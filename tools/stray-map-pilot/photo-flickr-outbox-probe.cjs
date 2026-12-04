@@ -22,6 +22,7 @@ async function main() {
         const storage = { async putImage(input) {
             calls++;
             assert.equal(input.mimeType, 'image/jpeg');
+            assert.equal(input.context, 'external-lead');
             assert.deepEqual(input.bytes, image);
             return { storageProvider: 'flickr', storageKey: '1001' };
         } };
