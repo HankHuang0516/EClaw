@@ -7,7 +7,8 @@
 // built from (this service's database, read-only queries), asks each back-end's public health address once, and reads
 // the public ops answers over loopback from the running server. Two things live only in the running server's memory
 // and are not reproduced: the EClaw device count (no alert depends on it) and the minute-by-minute service checks
-// (replaced by the one fresh check made here).
+// (replaced by the one fresh check made here). Back-ends that sleep when unused (2026-12-04) are not asked: this
+// script runs every 15 minutes, and each ask would wake them; their last scheduled check is read from the probe table.
 //
 //   node backend/scripts/aihankapps-hub-alerts.js          every active alert
 //   node backend/scripts/aihankapps-hub-alerts.js --brief  id, type, severity, title and since only
@@ -17,9 +18,22 @@ const store = require('../aihankapps-hub-store');
 
 function fault(code) { const error = new Error(code); error.code = code; return error; }
 
+// The last five-minute bucket with a check, read-only. No row (or no table yet) is "not checked", which raises nothing.
+async function lastRecorded(pool, service) {
+    const base = { id: service.id, name: service.name, apps: service.apps, status: null, info: null };
+    let row = null;
+    try {
+        row = (await pool.query("SELECT at, checks, failures, ms_total FROM aihankapps_hub_probes WHERE service = $1 AND step = 'q' AND checks > 0 ORDER BY at DESC LIMIT 1", [service.id])).rows[0] || null;
+    } catch (_) { row = null; }
+    if (!row) return { ...base, ok: null, ms: null, at: null };
+    const checks = Number(row.checks), failures = Number(row.failures), ok = failures === 0;
+    return { ...base, ok, ms: ok ? Math.round(Number(row.ms_total) / Math.max(1, checks)) : null, at: new Date(row.at).getTime() };
+}
+
 async function compute({ pool, now = Date.now, fetchImpl = fetch, fetchOps, services = store.SERVICES, probe = store.probeOne, portfolioDir } = {}) {
     const data = hub.createData({ getPool: () => pool, getAuthPool: () => pool, now, ...(portfolioDir ? { portfolioDir } : {}) });
     const checked = await Promise.all(services.map(async service => {
+        if (service.everyMinutes) return lastRecorded(pool, service);
         const r = await probe(service, { fetchImpl, now });
         return { id: service.id, name: service.name, apps: service.apps, ok: r.ok, status: r.status, ms: r.ms, at: r.at, info: r.info === undefined ? null : r.info };
     }));
