@@ -117,7 +117,8 @@ function createMuseauxIndividualRefresh({ pool, ready, enabled, request = fetch,
                                 AND evidence#>>'{sourceEvidence,caseUrl}'=$5 AND evidence#>>'{sourceEvidence,photoUrl}'=$6
                                 AND evidence->>'originalSha256'=$7 AND evidence#>>'{sourceEvidence,status}'='ACTIVE'
                                 AND payload#>>'{location,regionCode}'=$8 AND payload#>>'{animal,kind}'=$9
-                                AND payload#>>'{report,type}'='FOUND'`,
+                                AND payload#>>'{report,type}'='FOUND'
+                                AND (evidence#>>'{sourceEvidence,checkedAt}')::timestamptz <= $1::timestamptz`,
                         [checkedAt, PUBLISHER, DATASET, row.record_key, row.case_url, row.photo_url, row.original_sha, row.region, row.kind]);
                         hidden += changed.rowCount;
                         continue;
@@ -141,7 +142,8 @@ function createMuseauxIndividualRefresh({ pool, ready, enabled, request = fetch,
                     await renewLease();
                     const changed = await pool.query(`UPDATE stray_dot_photo_v1.tips
                         SET visible_until=GREATEST(visible_until,$1::timestamptz + interval '15 minutes'),
-                            evidence=jsonb_set(evidence,'{sourceEvidence,checkedAt}',to_jsonb($9::text))
+                            evidence=CASE WHEN (evidence#>>'{sourceEvidence,checkedAt}')::timestamptz <= $9::timestamptz
+                                THEN jsonb_set(evidence,'{sourceEvidence,checkedAt}',to_jsonb($9::text)) ELSE evidence END
                         WHERE publisher=$2 AND dataset=$3 AND record_key=$4 AND withdrawn_at IS NULL
                             AND evidence->>'originalSha256'=$5 AND evidence#>>'{sourceEvidence,caseUrl}'=$6
                             AND evidence#>>'{sourceEvidence,photoUrl}'=$7 AND evidence#>>'{sourceEvidence,status}'='ACTIVE'

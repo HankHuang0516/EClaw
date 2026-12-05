@@ -167,6 +167,43 @@ async function main() {
         assert.equal((await state(1)).visible_until.toISOString(), old);
         assert.ok((await pool.query('SELECT withdrawn_at FROM stray_dot_photo_v1.tips WHERE id=$1', ['1'])).rows[0].withdrawn_at);
         await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        await pool.query('UPDATE stray_dot_photo_v1.tips SET withdrawn_at=NULL,visible_until=$1 WHERE id=$2', [old, '1']);
+        const newer = '2026-12-05T00:10:00.000Z', newerExpiry = '2026-12-05T00:25:00.000Z';
+        async function storeNewerEvidence() {
+            await pool.query(`UPDATE stray_dot_photo_v1.tips SET visible_until=$1,
+                evidence=jsonb_set(evidence,'{sourceEvidence,checkedAt}',to_jsonb($2::text)) WHERE id=$3`, [newerExpiry, newer, '1']);
+        }
+        const newerReplayRace = createMuseauxIndividualRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at,
+            wait: async () => {}, request: async (url, options) => {
+                if (url === MCP_URL) {
+                    const n = Number(JSON.parse(options.body).params.arguments.annonce.slice(0, 8));
+                    if (n === 1) await storeNewerEvidence();
+                    return Response.json({ result: { structuredContent: record(n) } });
+                }
+                if (url.startsWith(GEO_URL + '?')) return Response.json([{ nom: 'Exemple', codeRegion: '84' }]);
+                return new Response(image);
+            } });
+        await newerReplayRace.refresh();
+        assert.equal((await state(1)).evidence.sourceEvidence.checkedAt, newer);
+        assert.equal((await state(1)).visible_until.toISOString(), newerExpiry);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        const staleMissingRace = createMuseauxIndividualRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at,
+            wait: async () => {}, request: async (url, options) => {
+                if (url === MCP_URL) {
+                    const n = Number(JSON.parse(options.body).params.arguments.annonce.slice(0, 8));
+                    if (n === 1) {
+                        await storeNewerEvidence();
+                        return Response.json({ result: { content: [{ type: 'text', text: "Cette annonce n'existe pas ou n'est plus publique." }] } });
+                    }
+                    return Response.json({ result: { structuredContent: record(n) } });
+                }
+                if (url.startsWith(GEO_URL + '?')) return Response.json([{ nom: 'Exemple', codeRegion: '84' }]);
+                return new Response(image);
+            } });
+        await staleMissingRace.refresh();
+        assert.equal((await state(1)).evidence.sourceEvidence.checkedAt, newer);
+        assert.equal((await state(1)).visible_until.toISOString(), newerExpiry);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         let releaseWait, enteredWait;
         const waitEntered = new Promise(resolve => { enteredWait = resolve; });
         const waitGate = new Promise(resolve => { releaseWait = resolve; });
@@ -186,7 +223,7 @@ async function main() {
             changedPhotoBytesRegionOrStatusNotExtended: true, absentDuplicateWithdrawnNotExtended: true,
             pacedEverySourceRequest: true, sharedCooldownBetweenPasses: true, leasePreventsOverlap: true, expiredLeaseCanRecover: true,
             stolenLeaseStopsWork: true, rateLimitStopsWork: true, freshnessBoundToSearch: true, individualRecoverySafety: true,
-            individualRateLimitAndWithdrawalRace: true,
+            individualRateLimitAndWithdrawalRace: true, newerReplayWinsOverStaleLookup: true,
             twoPoolConnectionsAvailableDuringWait: true, disabledStopsWork: true }));
     } finally { await pool.end(); }
 }
