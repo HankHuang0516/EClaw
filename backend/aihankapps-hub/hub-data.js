@@ -651,7 +651,7 @@
   D.isAcked = a => !!(a && a.ack);
   // 以後略過類似警告（Hank 2026-11-13）：同一類（同一個 id）的警示合併成一則資訊；沒有成員時也留著，才能取消略過
   D.muteKey = a => a.id;
-  D.mutable = a => !!a && !/^(human|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord))$/.test(a.id);
+  D.mutable = a => !!a && !/^(human|muted|feedback-(eclaw|fraud|beta|timehut-app|timehut-line|discord|stray-map-web))$/.test(a.id);
   function foldMuted(list) {
     const mutes = (D.inbox && D.inbox.mutes) || [];
     if (!mutes.length) return list;
@@ -691,7 +691,7 @@
   // ---- 問題回饋與排程判斷（Hank 2026-11-13）-------------------------------------
   // 每則近 30 天的回報都是一則警示，直到警示處理排程把它結案；排程對任何一則警示的判斷都附在那則警示上：
   // auto＝排程處理中或會自己恢復；human＝只有 Hank 能處理（升成嚴重，寫明要他做什麼）；done＝排程已結案。
-  const FB_SOURCE = { eclaw: 'APP 內回報', 'eclaw-health': '被動健康檢查', fraud: 'APP 內回報', beta: '作品集內測回饋', 'timehut-app': 'APP 內回報', 'timehut-line': 'LINE 問題回饋', discord: 'Discord 問題回報' };
+  const FB_SOURCE = { eclaw: 'APP 內回報', 'eclaw-health': '被動健康檢查', fraud: 'APP 內回報', beta: '作品集內測回饋', 'timehut-app': 'APP 內回報', 'timehut-line': 'LINE 問題回饋', 'stray-map-web': '網頁回饋', discord: 'Discord 問題回報' };
   const FB_CATEGORY = { bug: '錯誤', feature: '建議', question: '問題', operation: '操作', rules: '規則', dialogue: '對話', art: '美術', balance: '平衡', other: '其他',
     upload: '照片／影片上傳', line: 'LINE 自動收件', person: '人物辨識', app: 'APP 操作或畫面', account: '帳號與登入', health: '實體自我修復失敗' };
   D.TRIAGE = { auto: '排程處理中', human: '需要你處理', done: '排程已結案' };
