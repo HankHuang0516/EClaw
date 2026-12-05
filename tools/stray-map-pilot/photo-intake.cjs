@@ -323,10 +323,14 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     async function runMuseauxBatch() {
         try {
             const result = await museauxBatch.refresh();
-            if (result) museauxBatchState = { state: 'OK', checkedAt: now(), ...result };
+            if (result) {
+                museauxBatchState = { state: 'OK', checkedAt: now(), ...result };
+                app.log?.info({ ...result }, 'museaux batch refresh completed');
+            }
         } catch (error) {
             const code = error.cause?.code || error.code || error.message;
             museauxBatchState = { state: 'ERROR', code: typeof code === 'string' && /^[A-Z0-9_]{1,50}$/.test(code) ? code : 'SOURCE_UNAVAILABLE' };
+            app.log?.warn({ code: museauxBatchState.code }, 'museaux batch refresh failed');
         }
     }
     // A running batch and the cross-process database lease prevent overlapping
