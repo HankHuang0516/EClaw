@@ -60,11 +60,14 @@ async function main() {
         assert.equal((await state(1)).visible_until.toISOString(), '2026-12-05T00:15:00.000Z');
         assert.equal((await state(1)).evidence.sourceEvidence.checkedAt, at);
         for (const n of [2, 3, 4, 5, 6, 7, 8]) assert.equal((await state(n)).visible_until.toISOString(), old);
+        const coolCalls = calls; assert.equal(await worker.refresh(), undefined); assert.equal(calls, coolCalls);
+        await pool.query('DELETE FROM stray_dot_photo_v1.museaux_batch_lease');
         const otherOwner = '11111111-1111-4111-8111-111111111111';
         await pool.query(`INSERT INTO stray_dot_photo_v1.museaux_batch_lease VALUES ('MUSEAUX_BATCH_V1',$1,clock_timestamp() + interval '1 minute')`, [otherOwner]);
         const before = calls; assert.equal(await worker.refresh(), undefined); assert.equal(calls, before);
         await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         assert.equal((await worker.refresh()).refreshed, 1);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         let hijacked = false;
         const lostLease = createMuseauxBatchRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at, wait: async () => {},
             request: async () => {
@@ -81,6 +84,7 @@ async function main() {
             request: async () => new Response('', { status: 429 }), now: () => at, wait: async () => {} });
         await assert.rejects(limited.refresh(), /SOURCE_RATE_LIMITED/);
         assert.equal((await state(1)).visible_until.toISOString(), '2026-12-05T00:15:00.000Z');
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         let limitedPhotoCalls = 0;
         const limitedPhoto = createMuseauxBatchRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at, wait: async () => {},
             request: async (url, options) => {
@@ -93,6 +97,7 @@ async function main() {
             } });
         await assert.rejects(limitedPhoto.refresh(), /SOURCE_RATE_LIMITED/);
         assert.equal(limitedPhotoCalls, 1);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         let clock = at, imageAt = '2026-12-05T00:10:00.000Z';
         const aged = createMuseauxBatchRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => clock, wait: async () => {},
             request: async (url, options) => {
@@ -106,10 +111,12 @@ async function main() {
         await pool.query('UPDATE stray_dot_photo_v1.tips SET visible_until=$1 WHERE id=$2', [old, '1']);
         assert.equal((await aged.refresh()).refreshed, 1);
         assert.equal((await state(1)).visible_until.toISOString(), '2026-12-05T00:15:00.000Z');
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         await pool.query('UPDATE stray_dot_photo_v1.tips SET visible_until=$1 WHERE id=$2', [old, '1']);
         clock = at; imageAt = '2026-12-05T00:15:00.000Z';
         assert.equal((await aged.refresh()).refreshed, 0);
         assert.equal((await state(1)).visible_until.toISOString(), old);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         let releaseWait, enteredWait;
         const waitEntered = new Promise(resolve => { enteredWait = resolve; });
         const waitGate = new Promise(resolve => { releaseWait = resolve; });
@@ -127,7 +134,7 @@ async function main() {
         enabled = false; assert.equal(await worker.refresh(), undefined);
         console.log(JSON.stringify({ synthetic: true, batchPositiveMatchOnly: true, expiredPositiveRestored: true,
             changedPhotoBytesRegionOrStatusNotExtended: true, absentDuplicateWithdrawnNotExtended: true,
-            pacedEverySourceRequest: true, leasePreventsOverlap: true, expiredLeaseCanRecover: true,
+            pacedEverySourceRequest: true, sharedCooldownBetweenPasses: true, leasePreventsOverlap: true, expiredLeaseCanRecover: true,
             stolenLeaseStopsWork: true, rateLimitStopsWork: true, freshnessBoundToSearch: true,
             twoPoolConnectionsAvailableDuringWait: true, disabledStopsWork: true }));
     } finally { await pool.end(); }

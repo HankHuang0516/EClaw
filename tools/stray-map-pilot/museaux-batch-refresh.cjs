@@ -152,7 +152,10 @@ function createMuseauxBatchRefresh({ pool, ready, enabled, request = fetch, now 
             return { examined: rows.length, matched: matches.size, verified, refreshed, sourceCalls };
         } finally {
             try {
-                if (leased) await pool.query('DELETE FROM stray_dot_photo_v1.museaux_batch_lease WHERE lease_name=$1 AND owner=$2', [LEASE_NAME, leaseOwner]);
+                // Keep a shared cooldown after the pass, including failures, so
+                // another process cannot immediately issue a source request.
+                if (leased) await pool.query(`UPDATE stray_dot_photo_v1.museaux_batch_lease
+                    SET expires_at=clock_timestamp() + interval '4 seconds' WHERE lease_name=$1 AND owner=$2`, [LEASE_NAME, leaseOwner]);
             } finally { running = false; }
         }
     }

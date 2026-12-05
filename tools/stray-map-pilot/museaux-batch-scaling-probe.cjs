@@ -51,6 +51,7 @@ async function main() {
         assert.equal(pages, 7); assert.equal(photos, 150); assert.equal(waits, 156); assert.equal(simulatedMs, 624000);
         const count = await pool.query("SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE visible_until=$1", ['2026-12-05T00:15:00.000Z']);
         assert.equal(count.rows[0].n, 150);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         const nextPass = await worker.refresh();
         assert.equal(nextPass.refreshed, 150);
         const eventual = await pool.query("SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE visible_until=$1", ['2026-12-05T00:15:00.000Z']);
@@ -59,6 +60,7 @@ async function main() {
         // window. All pages must be bounded; absence must not be treated as closure.
         await pool.query('UPDATE stray_dot_photo_v1.tips SET visible_until=$1', [old]);
         worstCase = true; waits = 0; simulatedMs = 0; pages = 0; photos = 0;
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         const worst = await worker.refresh();
         assert.deepEqual(worst, { examined: 153, matched: 150, verified: 150, refreshed: 150, sourceCalls: 192 });
         assert.equal(pages, 42); assert.equal(photos, 150); assert.equal(waits, 191); assert.equal(simulatedMs, 764000);
