@@ -244,14 +244,15 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, viennaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, facilityMap = false, nokillRefresh = true, museauxRefresh = true, museauxBatchRefresh = false, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, viennaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, facilityMap = false, nokillRefresh = true, museauxRefresh = true, museauxBatchRefresh = false, museauxIndividualRefresh = false, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
     }
     if (photoStorage !== null && typeof photoStorage.putImage !== 'function') throw Error('PHOTO_STORAGE_REQUIRED');
     if (typeof kingFacilityProof !== 'boolean') throw Error('INVALID_FACILITY_PROOF_CONFIGURATION');
-    if (typeof museauxBatchRefresh !== 'boolean' || (museauxBatchRefresh && museauxRefresh)) {
+    if (typeof museauxBatchRefresh !== 'boolean' || typeof museauxIndividualRefresh !== 'boolean'
+        || (museauxBatchRefresh && museauxRefresh) || (museauxIndividualRefresh && (museauxRefresh || museauxBatchRefresh))) {
         throw Error('INVALID_MUSEAUX_REFRESH_CONFIGURATION');
     }
     if (typeof facilityMap !== 'boolean' || (facilityMap && (kingRefresh !== true || kingFacilityProof !== true))) {
@@ -338,6 +339,26 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const museauxBatchTimer = museauxBatch ? setInterval(() => { void runMuseauxBatch(); }, 60 * 1000) : null;
     museauxBatchTimer?.unref();
     if (museauxBatch) void runMuseauxBatch();
+    const museauxIndividual = museauxIndividualRefresh && require('./museaux-individual-refresh.cjs')
+        .createMuseauxIndividualRefresh({ pool, ready: persistence.ready, enabled,
+            onProgress: counts => app.log?.info({ ...counts }, 'museaux individual refresh progress') });
+    let museauxIndividualState = { state: museauxIndividual ? 'STARTING' : 'DISABLED' };
+    async function runMuseauxIndividual() {
+        try {
+            const result = await museauxIndividual.refresh();
+            if (result) {
+                museauxIndividualState = { state: 'OK', checkedAt: now(), ...result };
+                app.log?.info({ ...result }, 'museaux individual refresh completed');
+            }
+        } catch (error) {
+            const code = error.cause?.code || error.code || error.message;
+            museauxIndividualState = { state: 'ERROR', code: typeof code === 'string' && /^[A-Z0-9_]{1,50}$/.test(code) ? code : 'SOURCE_UNAVAILABLE' };
+            app.log?.warn({ code: museauxIndividualState.code }, 'museaux individual refresh failed');
+        }
+    }
+    const museauxIndividualTimer = museauxIndividual ? setInterval(() => { void runMuseauxIndividual(); }, 60 * 1000) : null;
+    museauxIndividualTimer?.unref();
+    if (museauxIndividual) void runMuseauxIndividual();
     const uploadTimer = outbox && setInterval(() => {
         if (enabled()) void outbox.processOne().catch(() => {});
     }, 5000);
@@ -356,6 +377,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         if (nokillTimer) clearInterval(nokillTimer);
         if (museauxTimer) clearInterval(museauxTimer);
         if (museauxBatchTimer) clearInterval(museauxBatchTimer);
+        if (museauxIndividualTimer) clearInterval(museauxIndividualTimer);
     });
     let processing = false;
     await app.register(async scope => {
@@ -413,8 +435,9 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
             moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, viennaAutoRefreshEnabled: Boolean(vienna), viennaRefreshState,
             montgomeryAutoRefreshEnabled: Boolean(montgomery),
             kingCountyAutoRefreshEnabled: Boolean(king), kingRefreshState, noKillAutoRefreshEnabled: Boolean(nokill),
-            museauxAutoRefreshEnabled: Boolean(museaux || museauxBatch), museauxBatchRefreshEnabled: Boolean(museauxBatch),
-            museauxBatchState, maxOriginalBytes: LIMITS.imageBytes }));
+            museauxAutoRefreshEnabled: Boolean(museaux || museauxBatch || museauxIndividual), museauxBatchRefreshEnabled: Boolean(museauxBatch),
+            museauxBatchState, museauxIndividualRefreshEnabled: Boolean(museauxIndividual), museauxIndividualState,
+            maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });
         route('POST', '/photo-handoffs/:id/open', 'write', async (request, reply) => {
             if (request.body !== undefined) throw new PilotError('INVALID_HANDOFF_REQUEST', 400);

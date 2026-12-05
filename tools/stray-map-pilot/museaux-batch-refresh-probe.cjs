@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { prepareMuseaux, MCP_URL, GEO_URL } = require('./museaux-source.cjs');
 const { createMuseauxBatchRefresh } = require('./museaux-batch-refresh.cjs');
+const { createMuseauxIndividualRefresh } = require('./museaux-individual-refresh.cjs');
 const sha = value => createHash('sha256').update(value).digest('hex');
 const idFor = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const record = (n, overrides = {}) => ({ id: idFor(n), statut: 'Trouvé', espece: 'Chien', commune: 'Exemple',
@@ -117,6 +118,55 @@ async function main() {
         assert.equal((await aged.refresh()).refreshed, 0);
         assert.equal((await state(1)).visible_until.toISOString(), old);
         await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET visible_until=$1,
+            evidence=evidence #- '{sourceEvidence,lastRefreshAttemptAt}'`, [old]);
+        await pool.query('UPDATE stray_dot_photo_v1.tips SET visible_until=$1 WHERE id=$2', ['2026-12-05T00:02:00.000Z', '5']);
+        let individualWaits = 0;
+        const individual = createMuseauxIndividualRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at,
+            wait: async ms => { assert.equal(ms, 4000); individualWaits++; },
+            request: async (url, options) => {
+                if (url === MCP_URL) {
+                    const args = JSON.parse(options.body).params.arguments, n = Number(args.annonce.slice(0, 8));
+                    if (n === 5) return Response.json({ result: { content: [{ type: 'text', text: "Cette annonce n'existe pas ou n'est plus publique." }] } });
+                    return Response.json({ result: { structuredContent: record(n, n === 6 ? { commune: 'Doubleville' } : n === 7 ? { statut: 'Perdu' } : {}) } });
+                }
+                if (url.startsWith(GEO_URL + '?')) return Response.json(url.includes('Doubleville')
+                    ? [{ nom: 'Doubleville', codeRegion: '84' }, { nom: 'Doubleville', codeRegion: '11' }]
+                    : [{ nom: 'Exemple', codeRegion: '84' }]);
+                return new Response(url.includes(idFor(3)) ? 'changed image bytes' : image);
+            } });
+        const individualResult = await individual.refresh();
+        assert.deepEqual(individualResult, { examined: 7, queried: 7, refreshed: 3, hidden: 1, sourceCalls: 11 });
+        assert.equal(individualWaits, 10);
+        for (const n of [1, 2, 8]) assert.equal((await state(n)).visible_until.toISOString(), '2026-12-05T00:15:00.000Z');
+        for (const n of [3, 4, 6, 7]) assert.equal((await state(n)).visible_until.toISOString(), old);
+        assert.equal((await state(5)).visible_until.toISOString(), at);
+        assert.equal((await state(5)).evidence.sourceEvidence.lastRefreshAttemptAt, at);
+        // The shared cooldown also protects a different implementation.
+        const beforeCrossWorker = calls; assert.equal(await worker.refresh(), undefined); assert.equal(calls, beforeCrossWorker);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        let individualLimitedCalls = 0;
+        const individualLimited = createMuseauxIndividualRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at,
+            wait: async () => {}, request: async () => { individualLimitedCalls++; return new Response('', { status: 429 }); } });
+        await assert.rejects(individualLimited.refresh(), /SOURCE_RATE_LIMITED/);
+        assert.equal(individualLimitedCalls, 1);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET visible_until=$1,
+            evidence=evidence #- '{sourceEvidence,lastRefreshAttemptAt}'`, [old]);
+        const withdrawalRace = createMuseauxIndividualRefresh({ pool, ready: async () => {}, enabled: () => true, now: () => at,
+            wait: async () => {}, request: async (url, options) => {
+                if (url === MCP_URL) {
+                    const n = Number(JSON.parse(options.body).params.arguments.annonce.slice(0, 8));
+                    return Response.json({ result: { structuredContent: record(n) } });
+                }
+                if (url.startsWith(GEO_URL + '?')) return Response.json([{ nom: 'Exemple', codeRegion: '84' }]);
+                if (url.includes(idFor(1))) await pool.query('UPDATE stray_dot_photo_v1.tips SET withdrawn_at=$1 WHERE id=$2', [at, '1']);
+                return new Response(image);
+            } });
+        await withdrawalRace.refresh();
+        assert.equal((await state(1)).visible_until.toISOString(), old);
+        assert.ok((await pool.query('SELECT withdrawn_at FROM stray_dot_photo_v1.tips WHERE id=$1', ['1'])).rows[0].withdrawn_at);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
         let releaseWait, enteredWait;
         const waitEntered = new Promise(resolve => { enteredWait = resolve; });
         const waitGate = new Promise(resolve => { releaseWait = resolve; });
@@ -135,7 +185,8 @@ async function main() {
         console.log(JSON.stringify({ synthetic: true, batchPositiveMatchOnly: true, expiredPositiveRestored: true,
             changedPhotoBytesRegionOrStatusNotExtended: true, absentDuplicateWithdrawnNotExtended: true,
             pacedEverySourceRequest: true, sharedCooldownBetweenPasses: true, leasePreventsOverlap: true, expiredLeaseCanRecover: true,
-            stolenLeaseStopsWork: true, rateLimitStopsWork: true, freshnessBoundToSearch: true,
+            stolenLeaseStopsWork: true, rateLimitStopsWork: true, freshnessBoundToSearch: true, individualRecoverySafety: true,
+            individualRateLimitAndWithdrawalRace: true,
             twoPoolConnectionsAvailableDuringWait: true, disabledStopsWork: true }));
     } finally { await pool.end(); }
 }

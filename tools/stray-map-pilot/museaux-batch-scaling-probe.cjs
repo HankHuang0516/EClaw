@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { prepareMuseaux, MCP_URL, GEO_URL } = require('./museaux-source.cjs');
 const { createMuseauxBatchRefresh } = require('./museaux-batch-refresh.cjs');
+const { createMuseauxIndividualRefresh } = require('./museaux-individual-refresh.cjs');
 const sha = value => createHash('sha256').update(value).digest('hex');
 const idFor = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const record = n => ({ id: idFor(n), statut: 'Trouvé', espece: 'Chien', commune: 'Exemple',
@@ -76,10 +77,43 @@ async function main() {
         const end = new Date(Date.parse(at) + simulatedMs).toISOString();
         const active = (await pool.query('SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE visible_until>$1', [end])).rows[0].n;
         assert.equal(pages, 42); assert.ok(simulatedMs > 900000); assert.ok(timed.refreshed < 150); assert.ok(active < 150);
+        const batchTiming = { passSeconds: simulatedMs / 1000, refreshed: timed.refreshed, activeAtFinish: active };
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET visible_until=$1,
+            evidence=evidence #- '{sourceEvidence,lastRefreshAttemptAt}'`, [old]);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        waits = 0; simulatedMs = 0;
+        const progress = [];
+        const individual = createMuseauxIndividualRefresh({ pool, ready: async () => {}, enabled: () => true,
+            now: () => new Date(Date.parse(at) + simulatedMs).toISOString(),
+            onProgress: counts => progress.push(counts),
+            wait: async ms => { assert.equal(ms, 4000); waits++; simulatedMs += ms; },
+            request: async (url, options) => {
+                simulatedMs += 2000;
+                if (url === MCP_URL) {
+                    const params = JSON.parse(options.body).params;
+                    assert.equal(params.name, 'voir_annonce');
+                    return Response.json({ result: { structuredContent: record(Number(params.arguments.annonce.slice(0, 8))) } });
+                }
+                if (url.startsWith(GEO_URL + '?')) return Response.json([{ nom: 'Exemple', codeRegion: '84' }]);
+                return new Response(image);
+            } });
+        const firstIndividual = await individual.refresh();
+        const firstEnd = new Date(Date.parse(at) + simulatedMs).toISOString();
+        const firstActive = (await pool.query('SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE visible_until>$1', [firstEnd])).rows[0].n;
+        assert.equal(firstIndividual.refreshed, 60); assert.equal(firstActive, 60); assert.ok(simulatedMs < 900000);
+        assert.deepEqual(progress.map(item => item.queried), [10, 20, 30, 40, 50, 60]);
+        assert.deepEqual(Object.keys(progress[0]).sort(), ['examined', 'hidden', 'queried', 'refreshed', 'sourceCalls']);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        const secondIndividual = await individual.refresh();
+        const secondEnd = new Date(Date.parse(at) + simulatedMs).toISOString();
+        const secondActive = (await pool.query('SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE visible_until>$1', [secondEnd])).rows[0].n;
+        const attempted = (await pool.query("SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE evidence#>>'{sourceEvidence,lastRefreshAttemptAt}' IS NOT NULL")).rows[0].n;
+        assert.equal(secondIndividual.refreshed, 60); assert.equal(attempted, 120); assert.ok(secondActive >= 60 && secondActive < 153);
         console.log(JSON.stringify({ synthetic: true, tracked: 153, refreshed: 150, providerCalls: 157,
             simulatedPacingSecondsPerPass: 624, limitPerPass: 150, all153ReachedInTwoPasses: true,
             worstCasePages: 42, worstCasePacingSeconds: 764, frozenClockThroughputOnly: true,
-            advancingClockWithTwoSecondRequestLatency: { passSeconds: simulatedMs / 1000, refreshed: timed.refreshed, activeAtFinish: active } }));
+            advancingClockWithTwoSecondRequestLatency: batchTiming,
+            individualCandidate: { firstPassActive: firstActive, secondPassActive: secondActive, distinctAttempted: attempted } }));
     } finally { await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
