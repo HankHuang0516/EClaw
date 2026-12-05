@@ -55,7 +55,7 @@ jobs:
           docker run --rm -v "$pilot:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
             npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry=https://registry.npmjs.org
           docker run --rm --network none --read-only --tmpfs /tmp:rw,size=67108864 -v "$fixture_root/tools:/repo/tools:ro" -w /repo "$node_image" \
-            node --test tools/stray-map-pilot/vienna-source.test.cjs
+            node --test tools/stray-map-pilot/vienna-source.test.cjs tools/stray-map-pilot/museaux-batch-config.test.cjs
       - name: Require a reviewed transitive dependency lock
         shell: bash
         run: |
@@ -127,3 +127,13 @@ jobs:
             -e STRAY_FACILITY_CI=1 -e STRAY_SYNTHETIC_NETWORK=internal-only-v1 \
             -e DATABASE_URL=postgresql://postgres:fixture-ci-only@stray-fixture:5432/stray_facility_mount_fixture \
             "$node_image" node tools/stray-map-pilot/king-facility-mount-probe.cjs
+          for kind in batch scale; do
+            dbname="stray_museaux_${kind}_fixture"
+            docker exec "$db" createdb -U postgres "$dbname"
+            if [[ "$kind" == batch ]]; then probe=museaux-batch-refresh-probe.cjs; else probe=museaux-batch-scaling-probe.cjs; fi
+            docker run --pull=never --rm --network "$net" --read-only --tmpfs /tmp:rw,size=67108864 \
+              -v "$fixture_root/tools:/repo/tools:ro" -v "$fixture_dir:/app:ro" -w /repo \
+              -e STRAY_FACILITY_CI=1 -e STRAY_SYNTHETIC_NETWORK=internal-only-v1 \
+              -e DATABASE_URL="postgresql://postgres:fixture-ci-only@stray-fixture:5432/$dbname" \
+              "$node_image" node "tools/stray-map-pilot/$probe"
+          done
