@@ -30,8 +30,9 @@ async function main() {
                 [String(n), c.tip.source.publisherId, c.tip.source.datasetId, c.recordKey, c.tip,
                     { originalSha256: sha(image), sourceEvidence: { status: 'ACTIVE', caseUrl: c.caseUrl, photoUrl: c.imageUrl, checkedAt: old } }, old]);
         }
-        let waits = 0, simulatedMs = 0, pages = 0, photos = 0, worstCase = false;
+        let waits = 0, simulatedMs = 0, pages = 0, photos = 0, worstCase = false, virtualClock = false;
         const request = async (url, options) => {
+            if (virtualClock) simulatedMs += 2000; // bounded network latency for each request
             if (url === MCP_URL) {
                 pages++;
                 const args = JSON.parse(options.body).params.arguments;
@@ -44,7 +45,8 @@ async function main() {
             if (url.startsWith(GEO_URL + '?')) return Response.json([{ nom: 'Exemple', codeRegion: '84' }]);
             photos++; return new Response(image);
         };
-        const worker = createMuseauxBatchRefresh({ pool, ready: async () => {}, enabled: () => true, request, now: () => at,
+        const worker = createMuseauxBatchRefresh({ pool, ready: async () => {}, enabled: () => true, request,
+            now: () => virtualClock ? new Date(Date.parse(at) + simulatedMs).toISOString() : at,
             wait: async ms => { assert.equal(ms, 4000); waits++; simulatedMs += ms; } });
         const result = await worker.refresh();
         assert.deepEqual(result, { examined: 153, matched: 153, verified: 150, refreshed: 150, sourceCalls: 157 });
@@ -64,9 +66,20 @@ async function main() {
         const worst = await worker.refresh();
         assert.deepEqual(worst, { examined: 153, matched: 150, verified: 150, refreshed: 150, sourceCalls: 192 });
         assert.equal(pages, 42); assert.equal(photos, 150); assert.equal(waits, 191); assert.equal(simulatedMs, 764000);
+        // The throughput assertions above intentionally freeze time. Advance the
+        // actual clock as well as request pacing here so a long pass cannot be
+        // mistaken for 150 simultaneously visible cards.
+        await pool.query('UPDATE stray_dot_photo_v1.tips SET visible_until=$1', [old]);
+        await pool.query("UPDATE stray_dot_photo_v1.museaux_batch_lease SET expires_at=clock_timestamp()-interval '1 second'");
+        virtualClock = true; waits = 0; simulatedMs = 0; pages = 0; photos = 0;
+        const timed = await worker.refresh();
+        const end = new Date(Date.parse(at) + simulatedMs).toISOString();
+        const active = (await pool.query('SELECT count(*)::int AS n FROM stray_dot_photo_v1.tips WHERE visible_until>$1', [end])).rows[0].n;
+        assert.equal(pages, 42); assert.ok(simulatedMs > 900000); assert.ok(timed.refreshed < 150); assert.ok(active < 150);
         console.log(JSON.stringify({ synthetic: true, tracked: 153, refreshed: 150, providerCalls: 157,
             simulatedPacingSecondsPerPass: 624, limitPerPass: 150, all153ReachedInTwoPasses: true,
-            worstCasePages: 42, worstCasePacingSeconds: 764, networkLatencyExcluded: true }));
+            worstCasePages: 42, worstCasePacingSeconds: 764, frozenClockThroughputOnly: true,
+            advancingClockWithTwoSecondRequestLatency: { passSeconds: simulatedMs / 1000, refreshed: timed.refreshed, activeAtFinish: active } }));
     } finally { await pool.end(); }
 }
 main().catch(error => { console.error(error.message); process.exitCode = 1; });
