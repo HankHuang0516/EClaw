@@ -244,7 +244,7 @@ function publicCard(row) {
         visibleUntil: new Date(row.visible_until).toISOString() };
 }
 
-async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, facilityMap = false, nokillRefresh = true, museauxRefresh = true, enabled = () => false,
+async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage, inspectSafety, photoStorage = null, moaRefresh = false, viennaRefresh = false, montgomeryRefresh = false, kingRefresh = false, kingFacilityProof = false, facilityMap = false, nokillRefresh = true, museauxRefresh = true, enabled = () => false,
     now = () => new Date().toISOString() }) {
     if (typeof verifyRead !== 'function' || typeof verifyWrite !== 'function' || verifyRead === verifyWrite) {
         throw Error('SEPARATE_PHOTO_IDENTITIES_REQUIRED');
@@ -272,6 +272,20 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     const refreshTimer = refresher ? setInterval(() => { void runMoaRefresh(); }, 5 * 60 * 1000) : null;
     refreshTimer?.unref();
     if (refresher) void runMoaRefresh();
+    const vienna = viennaRefresh && require('./vienna-refresh.cjs').createViennaRefresh({ pool, ready: persistence.ready, enabled });
+    let viennaRefreshState = { state: vienna ? 'STARTING' : 'DISABLED' };
+    async function runViennaRefresh() {
+        try {
+            const result = await vienna.refresh();
+            if (result) viennaRefreshState = { state: 'OK', checkedAt: result.checkedAt, refreshed: result.refreshed };
+        } catch (error) {
+            const code = error.cause?.code || error.code || error.message;
+            viennaRefreshState = { state: 'ERROR', code: typeof code === 'string' && /^[A-Z0-9_]{1,50}$/.test(code) ? code : 'SOURCE_UNAVAILABLE' };
+        }
+    }
+    const viennaTimer = vienna ? setInterval(() => { void runViennaRefresh(); }, 5 * 60 * 1000) : null;
+    viennaTimer?.unref();
+    if (vienna) void runViennaRefresh();
     const montgomery = montgomeryRefresh && createMontgomeryRefresh({ pool, ready: persistence.ready, enabled });
     const montgomeryTimer = montgomery ? setInterval(() => { void montgomery.refresh().catch(() => {}); }, 5 * 60 * 1000) : null;
     montgomeryTimer?.unref();
@@ -312,6 +326,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         clearInterval(cleanup);
         if (uploadTimer) clearInterval(uploadTimer);
         if (refreshTimer) clearInterval(refreshTimer);
+        if (viennaTimer) clearInterval(viennaTimer);
         if (montgomeryTimer) clearInterval(montgomeryTimer);
         if (kingTimer) clearInterval(kingTimer);
         if (nokillTimer) clearInterval(nokillTimer);
@@ -370,7 +385,8 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
         route('GET', '/photo-status', 'read', async () => ({ success: true, profile: 'DOT_PHOTO_V1',
             publication: 'AUTOMATIC_IF_VERIFIED', handoff: 'PRIVATE_UPLOAD_V1',
             scope: { sources: 'GLOBAL', regions: 'GLOBAL' }, flickrStorageEnabled: Boolean(photoStorage),
-            moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, montgomeryAutoRefreshEnabled: Boolean(montgomery),
+            moaAutoRefreshEnabled: Boolean(refresher), moaRefreshState, viennaAutoRefreshEnabled: Boolean(vienna), viennaRefreshState,
+            montgomeryAutoRefreshEnabled: Boolean(montgomery),
             kingCountyAutoRefreshEnabled: Boolean(king), kingRefreshState, noKillAutoRefreshEnabled: Boolean(nokill),
             museauxAutoRefreshEnabled: Boolean(museaux), maxOriginalBytes: LIMITS.imageBytes }));
         route('POST', '/photo-tips', 'write', async () => { throw new PilotError('PHOTO_HANDOFF_REQUIRED', 409); });

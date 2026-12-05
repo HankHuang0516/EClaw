@@ -44,6 +44,18 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/stray-facility-public-source"
           node --test tools/stray-map-pilot/photo-read-workflow.test.cjs
+      - name: Test Vienna feed with locked public dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_root="$RUNNER_TEMP/stray-facility-public-source"
+          pilot="$fixture_root/tools/stray-map-pilot"
+          node_image='node:22.23.3-bookworm-slim@sha256:bbf39cb344bb33c1f2eedb3b45b4a890eecfbac91a4f7bac020a95d4e4ea147e'
+          [[ -f "$pilot/package.json" && -f "$pilot/package-lock.json" && ! -e "$pilot/node_modules" ]]
+          docker run --rm -v "$pilot:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
+            npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry=https://registry.npmjs.org
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,size=67108864 -v "$fixture_root/tools:/repo/tools:ro" -w /repo "$node_image" \
+            node --test tools/stray-map-pilot/vienna-source.test.cjs
       - name: Require a reviewed transitive dependency lock
         shell: bash
         run: |
