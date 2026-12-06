@@ -17,6 +17,7 @@
         tiles.on('load', () => { if (!tileErrors && tilesFailed) { tilesFailed = false; onTiles(true); } });
 
         let cards = [], groups = new Map(), unknown = 0, markers = new Map(), placed = false, openKeys = [];
+        let auto = !initialView;   // true while the page, not the visitor, has chosen what the map shows
 
         function regroup() {
             groups = new Map(); unknown = 0;
@@ -103,11 +104,23 @@
                 if (control) { control.title = text; control.setAttribute('aria-label', text); }
             }
         }
-        function getView() { const centre = map.getCenter(); return { lat: centre.lat, lng: centre.lng, zoom: map.getZoom() }; }
+        // Only a view the visitor chose is worth remembering; an automatic one is worked out again from the cards.
+        function getView() { if (auto) return null; const centre = map.getCenter(); return { lat: centre.lat, lng: centre.lng, zoom: map.getZoom() }; }
 
         labelZoom();
         map.on('zoomend', draw);
-        map.on('moveend', () => { if (placed) onViewChange(getView()); });
+        map.on('moveend', () => { if (placed && !auto) onViewChange(getView()); });
+        for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) root.addEventListener(type, () => { auto = false; }, { capture: true, passive: true });
+        // Phone browsers resize the page without a window resize event (toolbars, the first moments after launch).
+        // Without this the map keeps the size it first saw: tiles stop short and the starting view is wrong.
+        if ('ResizeObserver' in window) {
+            new ResizeObserver(() => {
+                if (!root.clientWidth || !root.clientHeight) return;   // hidden while the list is showing
+                map.invalidateSize({ animate: false });
+                if (auto && placed) home();
+                draw();
+            }).observe(root);
+        }
         map.on('click', onBlankClick);
 
         return {
@@ -120,7 +133,7 @@
                 draw();
             },
             setOpen(keys) { openKeys = keys; for (const entry of markers.values()) entry.button.setAttribute('aria-expanded', String(entry.keys.some(key => keys.includes(key)))); },
-            focus(key) { const centre = Regions.centre(key); if (centre) map.flyTo(centre, Math.max(map.getZoom(), 9), { duration: 0.5 }); },
+            focus(key) { const centre = Regions.centre(key); if (centre) { auto = false; map.flyTo(centre, Math.max(map.getZoom(), 9), { duration: 0.5 }); } },
             relabel() { labelZoom(); for (const entry of markers.values()) { entry.count.textContent = countText(entry.total); entry.button.setAttribute('aria-label', describe({ keys: entry.keys, count: entry.total })); } },
             invalidate() { map.invalidateSize(); draw(); },
             unknownCount: () => unknown,

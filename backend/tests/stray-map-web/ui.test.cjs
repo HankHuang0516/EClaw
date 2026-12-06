@@ -133,6 +133,46 @@ test('map: a thumbnail shared by neighbouring regions zooms in until they separa
     } finally { await context.close(); }
 });
 
+test('map: when its box changes size after it was drawn, tiles fill the new box and the starting view is worked out again', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' });
+    try {
+        await context.route('**/*', route => {
+            const url = new URL(route.request().url());
+            if (url.origin === base || url.hostname === 'cdn.jsdelivr.net') return route.continue();
+            if (url.hostname === 'tile.openstreetmap.org') return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
+            return url.origin === MEDIA ? route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG }) : route.abort();
+        });
+        const page = await context.newPage();
+        // A phone browser can hand the page a short box at first and the full one a moment later, with no window resize.
+        // The short box must be in force before the page's own scripts create the map.
+        await page.addInitScript(() => { const sheet = new CSSStyleSheet(); sheet.replaceSync('#region-map{height:70px !important}'); document.adoptedStyleSheets = [sheet]; });
+        await page.goto(`${base}/AiHankApps/stray-map/`);
+        await page.waitForSelector('.pin');
+        const measure = () => page.evaluate(() => {
+            const box = document.getElementById('region-map').getBoundingClientRect();
+            const tiles = [...document.querySelectorAll('#region-map img.leaflet-tile')].map(tile => tile.getBoundingClientRect());
+            const inside = [...document.querySelectorAll('.pin')].map(pin => pin.getBoundingClientRect()).filter(pin => pin.top >= box.top && pin.bottom <= box.bottom && pin.left >= box.left && pin.right <= box.right).length;
+            const kaohsiung = [...document.querySelectorAll('.pin')].find(pin => pin.getAttribute('aria-label').startsWith('台灣 · 高雄市，20 隻'));
+            const spot = kaohsiung ? kaohsiung.getBoundingClientRect() : null;
+            return { height: Math.round(box.height), tilesReachBottom: Math.max(...tiles.map(tile => tile.bottom)) >= box.bottom - 1, pinsInside: inside, saved: history.state.sm.view,
+                kaohsiungInside: Boolean(spot && spot.top >= box.top && spot.bottom <= box.bottom && spot.left >= box.left && spot.right <= box.right) };
+        });
+        const squeezed = await measure();
+        assert.equal(squeezed.height, 70);
+        assert.equal(squeezed.kaohsiungInside, false, 'in a 70px box the island is one merged thumbnail');
+        await page.evaluate(() => { document.adoptedStyleSheets = []; });
+        await page.waitForFunction(() => document.getElementById('region-map').getBoundingClientRect().height > 300);
+        await page.waitForTimeout(600);
+        const grown = await measure();
+        assert.equal(grown.tilesReachBottom, true, 'tiles cover the whole box');
+        assert.equal(grown.kaohsiungInside, true, `the view was fitted to the full box, so Kaohsiung has its own thumbnail again: ${JSON.stringify(grown)}`);
+        assert.equal(grown.saved, null, 'a view the page chose itself is not stored as if the visitor had chosen it');
+        // Once the visitor moves the map, their view is the one that is kept.
+        await page.locator('.leaflet-control-zoom-in').click(); await page.waitForTimeout(700);
+        assert.equal(typeof (await measure()).saved?.zoom, 'number');
+    } finally { await context.close(); }
+});
+
 test('layers: region photos, then one photo, and Back closes one layer at a time', async () => {
     const { context, page, errors } = await open();
     try {

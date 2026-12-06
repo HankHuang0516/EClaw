@@ -49,7 +49,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 .view-switch button:disabled { opacity: .45; cursor: default; }
 
 .map-frame { position: relative; }
-.region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68dvh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
+.region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68svh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
 .map-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 .leaflet-container { font: inherit; }
 .leaflet-container .leaflet-control-attribution { font-size: 11px; line-height: 1.5; }
@@ -75,7 +75,8 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 .region-sheet { position: absolute; z-index: 1100; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); opacity: 0; transform: translateX(18px); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
 .region-sheet.open { opacity: 1; transform: none; }
-.thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
+/* align-items: start, because a button taller than its content centres that content and rows would look uneven. */
+.thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; align-items: start; }
 .thumb, .card { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .photo { display: block; aspect-ratio: 1 / 1.02; overflow: hidden; border-radius: 14px; background: var(--photo); }
 .photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -85,7 +86,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 .region-sheet.open .thumb { animation: rise .3s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 22ms); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
-.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 22px; }
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 22px; align-items: start; }
 .card-kind { display: block; margin-top: 10px; font-size: 16px; font-weight: 650; line-height: 1.4; }
 .card-region { display: block; margin-top: 2px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
 .empty { padding: 48px 0; color: var(--muted); text-align: center; }
@@ -135,7 +136,7 @@ footer { margin-top: 28px; border-top: 1px solid var(--line); padding: 20px 0 ca
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
     .card-kind { font-size: 15px; }
     .card-region { font-size: 13px; }
-    .region-map { height: clamp(380px, 62vh, 620px); height: clamp(380px, 62dvh, 620px); }
+    .region-map { height: clamp(380px, 62vh, 620px); height: clamp(380px, 62svh, 620px); }
     .region-sheet { position: fixed; z-index: 1900; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72vh; max-height: 72dvh; border-radius: 22px 22px 0 0; transform: translateY(100%); }
     .detail-layer { place-items: end center; padding: 0; }
     .detail { max-height: 94vh; max-height: 94dvh; border-radius: 22px 22px 0 0; transform: translateY(100%); opacity: 1; }
