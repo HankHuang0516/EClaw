@@ -103,6 +103,8 @@ node tools/aihankapps-gifts/cli.js validate
 
 `deliver` 與 `status` 用 `railway ssh` 進到遊戲自己的容器，在裡面呼叫遊戲自己的發信程式，用的是容器裡原本就有的資料庫連線。本工具不讀取、不保存任何遊戲的密鑰或資料庫網址，只收回一行結果。
 
+兩款遊戲的伺服器從 2026-12-04 起閒置時會睡眠，睡著時 `railway ssh` 連不進去。所以 `games.json` 的 `railway` 帶 `wakeUrl`（伺服器公開的健康檢查網址）：連線前先打這個網址把伺服器叫醒；連進去仍說在睡，就等 10 秒再叫一次、重試一次。之後有服務改成睡眠，要在這裡和 `tools/aihankapps-hub/backends.js` 一起加上，測試會檢查。
+
 | 遊戲 | 呼叫的程式 | 防重複 | 期限 |
 |---|---|---|---|
 | REBOUND：元素戰機 | `server/src/admin.mjs` 的 `dispatchOperationalMail`，`kind: limited_campaign`、`all_players` | 每位玩家每把鍵一封（`ops:<鍵>`） | 伺服器依開始時刻算一個台北日曆月，過期拒領 |

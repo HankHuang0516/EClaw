@@ -572,7 +572,9 @@ describe('delivery to the games', () => {
     const script = "echo 'quotes \" and $vars survive'";
     expect(Buffer.from(transport.encode(script).split(' ')[1], 'base64').toString('utf8')).toBe(script);
     const spawn = jest.fn(() => ({ status: 0, stdout: 'banner\r\nGIFT_RESULT {"mode":"status","audience":3}\r\n', stderr: '' }));
-    const result = transport.runRailway(reboundGame.delivery.railway, script, { spawn });
+    const { wakeUrl: _awake, ...alwaysOn } = reboundGame.delivery.railway;
+    const result = transport.runRailway(alwaysOn, script, { spawn });
+    expect(spawn).toHaveBeenCalledTimes(1);
     expect(result.value).toEqual({ mode: 'status', audience: 3 });
     expect(spawn.mock.calls[0][0]).toBe('railway');
     expect(spawn.mock.calls[0][1].slice(0, 7)).toEqual(['ssh', '-p', reboundGame.delivery.railway.projectId, '-e', 'production', '-s', 'rebound-api']);
@@ -580,6 +582,51 @@ describe('delivery to the games', () => {
     const silent = transport.finish({ status: 1, stdout: 'Project not found', stderr: '' });
     expect(silent.value).toBeNull();
     expect(silent.detail).toContain('Project not found');
+  });
+
+  // 2026-12-04 the game servers were set to sleep when idle; from then on every `railway ssh` into them failed with
+  // Railway's "serverless (sleeping)" message (the hub's collector-stale-summit alert, and Christmas delivery would too).
+  const ASLEEP = { status: 1, stdout: '', stderr: 'state\n\nThis may happen because the service is serverless (sleeping) and has scaled to zero.' };
+  const ANSWER = { status: 0, stdout: 'GIFT_RESULT {"mode":"status","audience":3}\n', stderr: '' };
+  test('a sleeping service is woken through its health check before the shell connects', () => {
+    const target = reboundGame.delivery.railway;
+    const spawn = jest.fn(cmd => (cmd === 'curl' ? { status: 0 } : ANSWER));
+    const result = transport.runRailway(target, 'true', { spawn, pause: jest.fn() });
+    expect(result.value).toEqual({ mode: 'status', audience: 3 });
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(['curl', 'railway']);
+    expect(spawn.mock.calls[0][1]).toEqual(['-fsS', '-m', '30', '-o', '/dev/null', '-A', transport.WAKE_UA, target.wakeUrl]);
+  });
+  test('when the shell still finds it asleep, it wakes it again and tries once more', () => {
+    const answers = [{ status: 0 }, ASLEEP, { status: 0 }, ANSWER];
+    const spawn = jest.fn(() => answers.shift());
+    const pause = jest.fn();
+    const result = transport.runRailway(typeforgeGame.delivery.railway, 'true', { spawn, pause });
+    expect(result.value).toEqual({ mode: 'status', audience: 3 });
+    expect(spawn.mock.calls.map(call => call[0])).toEqual(['curl', 'railway', 'curl', 'railway']);
+    expect(pause).toHaveBeenCalledWith(10000);
+  });
+  test('waking retries a health check that does not answer yet, then gives up and lets the shell report', () => {
+    const spawn = jest.fn(cmd => (cmd === 'curl' ? { status: 28 } : ASLEEP));
+    const pause = jest.fn();
+    const result = transport.runRailway(reboundGame.delivery.railway, 'true', { spawn, pause });
+    expect(result.value).toBeNull();
+    expect(result.detail).toContain('serverless (sleeping)');
+    expect(spawn.mock.calls.filter(call => call[0] === 'curl')).toHaveLength(12);
+    expect(spawn.mock.calls.filter(call => call[0] === 'railway')).toHaveLength(2);
+    expect(() => transport.wake('http://x.test/health $(id)')).toThrow('invalid_wake_url');
+  });
+  test('every Railway target of a service that sleeps when idle carries that service\'s health check as wakeUrl', () => {
+    const { SERVICES } = require('../../aihankapps-hub-store');
+    const { BACKENDS } = require('../../../tools/aihankapps-hub/backends');
+    const sleepy = SERVICES.filter(service => service.everyMinutes)
+      .map(service => ({ service: new URL(service.url).hostname.split('-production')[0], url: service.url }));
+    const targets = games.games.map(game => game.delivery.railway).concat(BACKENDS.map(backend => backend.railway));
+    let matched = 0;
+    for (const target of targets) {
+      const asleep = sleepy.find(item => item.service === target.service);
+      if (asleep) { matched += 1; expect(target.wakeUrl).toBe(asleep.url); } else expect(target.wakeUrl).toBeUndefined();
+    }
+    expect(matched).toBeGreaterThanOrEqual(4);
   });
 });
 

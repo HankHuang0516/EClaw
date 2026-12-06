@@ -489,8 +489,10 @@
     ['heartbeat_or_poll_not_current', '心跳沒有更新', d => '超過時限沒有新的心跳' + (d.since ? '，上一次取件是 ' + at(d.since) : '') + '；看門狗會在卡住 10 分鐘後自動重啟。'],
     ['recorded_error_without_later_result', '處理失敗後還沒成功', d => '記錄到錯誤' + since(d) + '，之後還沒有成功的結果。']
   ];
-  // 使用者端直接受影響的問題用紅色（crit）：其他 worker 問題會自己重試或繞過，用 warn
-  const CRIT_ISSUES = ['user_path_blocked'];
+  // 使用者端直接受影響的問題用紅色（crit）：其他 worker 問題會自己重試或繞過，用 warn。
+  // MiniMax 額度用完也是紅色（Hank 2026-12-04「worker因為token用完都要有負載過重的回饋警示」）：使用者按了 AI 功能卻要等額度恢復，
+  // 畫面會顯示滿載說明，中樞同時要明顯提醒；額度恢復、worker 有成功的結果後，監控不再回報，這則警示就自動消失。
+  const CRIT_ISSUES = ['user_path_blocked', 'minimax_quota_exhausted'];
   // 一個 worker 最具體的那個問題：{ code, label, detail, since }，沒有就是 null
   D.workerIssue = function (w) {
     const details = Array.isArray(w.issueDetails) ? w.issueDetails : [], codes = Array.isArray(w.issues) ? w.issues : [];

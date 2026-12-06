@@ -729,7 +729,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.workerIssue(D.ops.workers[2])).toBeNull();
         D.computeAlerts(Date.parse('2026-11-05T00:00:00Z'));
         expect(D.ALERTS.filter(a => a.id.startsWith('worker-')).map(a => [a.id, a.sev, a.title])).toEqual([
-            ['worker-bad-timehut-mcode', 'warn', '人物辨識：MiniMax 額度用完'], ['worker-bad-wishlist-vision', 'warn', '圖片辨識：伺服器回錯誤'], ['worker-bad-dream-buddy', 'warn', 'Dream 部分異常']]);
+            ['worker-bad-timehut-mcode', 'crit', '人物辨識：MiniMax 額度用完'], ['worker-bad-wishlist-vision', 'warn', '圖片辨識：伺服器回錯誤'], ['worker-bad-dream-buddy', 'warn', 'Dream 部分異常']]);
         expect(D.ALERTS.find(a => a.id === 'worker-bad-timehut-mcode').since).toBe(Date.UTC(2026, 10, 10, 23, 23));
         expect(D.ALERTS.find(a => a.id === 'worker-bad-dream-buddy').detail).toBe('程序還在，但監控的健康檢查沒有通過。');
     });
