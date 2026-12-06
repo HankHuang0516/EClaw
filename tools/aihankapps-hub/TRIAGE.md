@@ -99,6 +99,8 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
 
 以上三種 kick 完都寫 `auto`：「已重新執行，下次檢查會確認。」重看時還在，先讀對應日誌的最後幾行找原因，再寫 `human`，並在 `--ask` 寫出日誌裡的錯誤是什麼。
 
+`collector-stale-rebound`、`collector-stale-summit`（遊戲伺服器）只在每天 06:20 那一輪（和登入時）讀；每小時那一輪本來就不讀，日誌裡每小時沒有它們不代表來源壞了。找原因要看 `~/Library/Logs/aihankapps-hub-collector/collect-YYYYMMDD.log` 裡 06:20 那一段的「REBOUND 遊戲伺服器」「活字戰紀伺服器」那一行。這兩台閒置時會睡眠，收集工具連線前會先打健康檢查叫醒它們；那一行仍寫 `serverless (sleeping)` 或 `not running or in a unexpected state`，就代表叫醒失敗，寫 `human` 並附上那一行。
+
 如果是 `collector-stale-feedback-*`（拾光回饋收集），代表這個排程自己的匯入停了：讀 `~/Library/Logs/aihankapps-hub-triage/` 找原因，寫 `human`。
 
 排程日誌裡 `pull:` 那一行連的是**拾光伺服器**，不是中樞。中樞通不通看 `pending` 有沒有成功：`pending` 成功就代表中樞是通的。`pull` 回 `"pulled":false` 而且帶 `"unreachable":"timehut-server"`，意思是這台 Mac 連不到拾光伺服器（`ECONNRESET` 是連線在半路被切斷），同一台 Mac 上的拾光 worker 也會一起取不到件：

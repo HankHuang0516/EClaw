@@ -50,13 +50,37 @@ function finish(result) {
   };
 }
 
-function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000 } = {}) {
-  return finish(spawn('railway', ['ssh', '-p', target.projectId, '-e', target.environment, '-s', target.service, encode(script)],
+// Some services sleep when idle (Railway "Sleep when idle", turned on for the game servers on 2026-12-04 to cut cost),
+// and a sleeping service refuses `railway ssh`. A target with `wakeUrl` (the service's public health check) is woken
+// first with plain GETs until it answers; if the shell still finds it asleep, it is woken again and tried once more.
+const SLEEPING = /serverless \(sleeping\)|scaled to zero|application is not running or in a unexpected state/i;
+const WAKE_UA = 'aihankapps-wake';
+const pauseMs = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+function wake(url, { spawn = spawnSync, pause = pauseMs, tries = 6 } = {}) {
+  if (!/^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(url)) throw new Error('invalid_wake_url');
+  for (let i = 0; i < tries; i += 1) {
+    if (i) pause(5000);
+    const done = spawn('curl', ['-fsS', '-m', '30', '-o', '/dev/null', '-A', WAKE_UA, url], { encoding: 'utf8', timeout: 35000 });
+    if (done.status === 0) return true;
+  }
+  return false;
+}
+
+function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs } = {}) {
+  const ssh = () => finish(spawn('railway', ['ssh', '-p', target.projectId, '-e', target.environment, '-s', target.service, encode(script)],
     { encoding: 'utf8', timeout: timeoutMs }));
+  if (!target.wakeUrl) return ssh();
+  wake(target.wakeUrl, { spawn, pause });
+  const first = ssh();
+  if (first.value || !SLEEPING.test(first.detail || '')) return first;
+  pause(10000);
+  wake(target.wakeUrl, { spawn, pause });
+  return ssh();
 }
 
 function runLocal(script, { env = {}, spawn = spawnSync, timeoutMs = 180000 } = {}) {
   return finish(spawn('sh', ['-c', script], { encoding: 'utf8', timeout: timeoutMs, env: { ...process.env, ...env } }));
 }
 
-module.exports = { RESULT_MARK, shellFor, encode, finish, runRailway, runLocal };
+module.exports = { RESULT_MARK, SLEEPING, WAKE_UA, shellFor, encode, finish, wake, runRailway, runLocal };
