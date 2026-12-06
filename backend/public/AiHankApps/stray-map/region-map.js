@@ -55,7 +55,7 @@
         }
         function build(cluster, keys, lead) {
             const icon = L.divIcon({ className: 'pin-icon', html: '', iconSize: [58, 58], iconAnchor: [29, 29] });
-            const marker = L.marker(cluster.centre, { icon, keyboard: false, riseOnHover: true }).addTo(map);
+            const marker = L.marker(cluster.centre, { icon, keyboard: false }).addTo(map);
             const button = document.createElement('button'); button.type = 'button'; button.className = 'pin';
             const frame = document.createElement('span'); frame.className = 'pin-photo';
             const count = document.createElement('span'); count.className = 'pin-count';

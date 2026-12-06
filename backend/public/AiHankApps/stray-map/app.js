@@ -21,7 +21,7 @@
     const el = {
         cards: $('cards'), status: $('status'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
         mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
-        mapExtra: $('map-extra'), sentinel: $('sentinel'),
+        mapExtra: $('map-extra'), sentinel: $('sentinel'), announce: $('announce'),
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
         detail: $('detail'), detailPanel: document.querySelector('#detail .detail'), detailClose: $('detail-close'), detailTitle: $('detail-title'),
@@ -61,6 +61,7 @@
     let pendingScroll = saved && mode === 'list' ? listY : null;
 
     let items = [], filtered = [], cursor = null, clockSkew = 0, lastUpdated = null, failureAt = null;
+    let fresh = false;   // true once this page load has read the cards from the network, not only from its cache
     let generation = 0, controller = null, refreshTimer = null, retryDelay = RETRY_FIRST_MS, loadingMore = false;
     let map = null, mapTried = false, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null, detailTrigger = null, detailOrigin = null;
     const cardNodes = new Map(), haystacks = new Map();
@@ -206,6 +207,8 @@
         else parts.push(T.t('loading'));
         if (mapTried && !map) parts.push(T.t('mapNoMap'));
         el.status.textContent = parts.join(' · ');
+        const spoken = parts.filter(part => !(lastUpdated && !failureAt && part === T.t('updated', { time: clock(lastUpdated) }))).join(' · ');
+        if (el.announce.textContent !== spoken) el.announce.textContent = spoken;
     }
 
     // ---- list ----
@@ -336,7 +339,7 @@
             return;
         }
         const card = items.find(item => item.id === layer.id);
-        if (!card && !lastUpdated && !failureAt) return;   // first read still under way
+        if (!card && !fresh && !failureAt) return;   // not read from the network yet: too early to call it removed
         el.detailRemoved.hidden = Boolean(card); el.detailContent.hidden = !card;
         if (card) fillDetail(card);
         else {   // withdrawn or expired: its photo must not stay on screen
@@ -449,7 +452,7 @@
             } while (next && loaded < wantedPages);
             if (own !== generation) return;
             items = list; cursor = next; clockSkew = skew; pages = Math.min(MAX_PAGES, Math.max(wantedPages, PAGE_BATCH));
-            lastUpdated = new Date(); failureAt = null; retryDelay = RETRY_FIRST_MS; loadingMore = false; haystacks.clear();
+            lastUpdated = new Date(); fresh = true; failureAt = null; retryDelay = RETRY_FIRST_MS; loadingMore = false; haystacks.clear();
             render(); save(); storeCache(); restoreScroll();
             refreshTimer = setTimeout(tick, REFRESH_MS);
         } catch (error) {
