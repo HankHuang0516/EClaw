@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 86);
+    assert.equal(keys.length, 88);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -43,12 +43,21 @@ test('settings keys cover every currently rendered label and dynamic state', () 
 
 test('every text key the pages use exists, and the catalog carries no key that nothing uses', () => {
     const root = path.resolve(__dirname, '../../public/AiHankApps');
-    const used = new Set(['dog','cat','bird','rabbit','otherAnimal','found','lost','sighting','empty','emptyFiltered','loadingMore','moreHint','count','countOne','connectionLost','offline']);
+    const used = new Set();
+    // Animal kinds and report types reach the pages through these two tables, not as literal keys in a call.
+    const app = fs.readFileSync(path.join(root, 'stray-map/app.js'), 'utf8');
+    const kinds = app.match(/const KINDS = \{([^}]+)\}/), types = app.match(/const TYPES = \{([^}]+)\}/);
+    assert(kinds && types, 'the kind and type tables are where this check expects them');
+    for (const match of kinds[1].matchAll(/\[\s*'([A-Za-z]+)'/g)) used.add(match[1]);
+    for (const match of types[1].matchAll(/:\s*'([A-Za-z]+)'/g)) used.add(match[1]);
+    assert.equal(used.size, 8, [...used].join());
     for (const file of ['stray-map/index.html','stray-map/app.js','stray-map/region-map.js','stray-map-settings/settings.js','stray-map-settings/index.html']) {
         const source = fs.readFileSync(path.join(root, file), 'utf8');
         for (const pattern of [/\bT\.t\(\s*'([A-Za-z]+)'/g, /\bt\(\s*'([A-Za-z]+)'/g, /setStatus\(\s*'([A-Za-z]+)'/g, /data-stray-i18n(?:-placeholder|-aria)?="([A-Za-z]+)"/g, /node\(\s*'[a-z0-9]+'\s*,\s*'([A-Za-z]+)'/g]) {
             for (const match of source.matchAll(pattern)) used.add(match[1]);
         }
+        // T.t(condition ? 'one' : 'other', …): both are keys.
+        for (const match of source.matchAll(/\bT\.t\([^?'"]*\?\s*'([A-Za-z]+)'\s*:\s*'([A-Za-z]+)'/g)) { used.add(match[1]); used.add(match[2]); }
         // Keys listed in an array and looped over, as the settings page does for options and notes.
         for (const list of source.matchAll(/\[((?:'[A-Za-z]+'\s*,\s*)+'[A-Za-z]+')\]\.forEach\(/g)) for (const key of list[1].matchAll(/'([A-Za-z]+)'/g)) used.add(key[1]);
     }
@@ -79,7 +88,7 @@ test('author statement stays dated and qualified in every locale', () => {
 });
 
 test('safe text rendering and long values at mobile and desktop widths', async () => {
-    const browser = await chromium.launch({headless:true, executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+    const browser = await chromium.launch({headless:true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
     try {
         const attack = '<img src=x onerror="globalThis.pwned=1"> {time} ' + '長'.repeat(4000);
         for (const width of [320, 1280]) {
@@ -91,7 +100,7 @@ test('safe text rendering and long values at mobile and desktop widths', async (
                     const x = window.StrayMapI18n.create(catalog,lang); const main=document.querySelector('main'); main.replaceChildren();
                     for (const key of Object.keys(catalog[lang])) {
                         const p=document.createElement('p');
-                        p.textContent=x.t(key,{value:attack,region:attack,date:attack,time:attack,count:10000,total:10000,regions:10000,name:attack}); main.append(p);
+                        p.textContent=x.t(key,{value:attack,region:attack,country:attack,date:attack,time:attack,count:10000,total:10000,regions:10000,name:attack}); main.append(p);
                     }
                     return { count:main.children.length, html:main.querySelectorAll('img,script').length, pwned:!!window.pwned,
                         overflow:document.documentElement.scrollWidth > window.innerWidth, source:main.children[Object.keys(catalog[lang]).indexOf('source')].textContent };

@@ -19,13 +19,12 @@
         },
         FR: {
             ARA: [45.45, 4.39, 'Auvergne-Rhône-Alpes'], BFC: [47.28, 4.99, 'Bourgogne-Franche-Comté'], BRE: [48.20, -2.93, 'Bretagne'],
-            CVL: [47.75, 1.68, 'Centre-Val de Loire'], COR: [42.15, 9.11, 'Corse'], '20R': [42.15, 9.11, 'Corse'], GES: [48.70, 5.50, 'Grand Est'],
+            CVL: [47.75, 1.68, 'Centre-Val de Loire'], COR: [42.15, 9.11, 'Corse'], GES: [48.70, 5.50, 'Grand Est'],
             HDF: [49.97, 2.77, 'Hauts-de-France'], IDF: [48.85, 2.35, 'Île-de-France'], NOR: [49.12, 0.11, 'Normandie'],
             NAQ: [45.19, 0.20, 'Nouvelle-Aquitaine'], OCC: [43.89, 2.04, 'Occitanie'], PDL: [47.48, -0.82, 'Pays de la Loire'],
             PAC: [43.95, 6.06, 'Provence-Alpes-Côte d’Azur'],
-            GP: [16.25, -61.55, 'Guadeloupe'], 971: [16.25, -61.55, 'Guadeloupe'], MQ: [14.64, -61.02, 'Martinique'], 972: [14.64, -61.02, 'Martinique'],
-            GF: [3.93, -53.13, 'Guyane'], 973: [3.93, -53.13, 'Guyane'], RE: [-21.12, 55.53, 'La Réunion'], 974: [-21.12, 55.53, 'La Réunion'],
-            YT: [-12.83, 45.17, 'Mayotte'], 976: [-12.83, 45.17, 'Mayotte'],
+            GP: [16.25, -61.55, 'Guadeloupe'], MQ: [14.64, -61.02, 'Martinique'], GF: [3.93, -53.13, 'Guyane'],
+            RE: [-21.12, 55.53, 'La Réunion'], YT: [-12.83, 45.17, 'Mayotte'],
         },
         AT: {
             1: [47.50, 16.42, 'Burgenland'], 2: [46.75, 13.85, 'Kärnten'], 3: [48.22, 15.76, 'Niederösterreich'],
@@ -48,6 +47,8 @@
             WV: [38.49, -80.95, 'West Virginia'], WI: [44.27, -89.62, 'Wisconsin'], WY: [42.76, -107.30, 'Wyoming'],
         },
     };
+    // ISO 3166-2 has two spellings for these places and a source may send either; both mean the same row.
+    const ALIASES = { FR: { '20R': 'COR', 971: 'GP', 972: 'MQ', 973: 'GF', 974: 'RE', 976: 'YT' } };
     // Used only when a card names a country but not a region this table knows.
     const COUNTRIES = {
         TW: [23.7, 121.0], FR: [46.6, 2.4], US: [39.8, -98.6], AT: [47.6, 14.1], JP: [36.2, 138.3], KR: [36.4, 127.9], GB: [54.0, -2.5],
@@ -58,18 +59,23 @@
         HU: [47.2, 19.4], GR: [39.1, 22.9], TR: [39.0, 35.2], IL: [31.4, 35.0], ZA: [-29.0, 25.1], AR: [-34.0, -64.0], CL: [-35.7, -71.5],
     };
     const text = value => typeof value === 'string' ? value.trim() : '';
+    const own = (table, name) => Boolean(table) && Object.hasOwn(table, name);
     const COUNTRY_CODE = /^[A-Z]{2}$/;
 
     function parts(card) {
         const country = text(card?.location?.countryCode).toUpperCase();
-        const region = text(card?.location?.regionCode).toUpperCase();
         if (!COUNTRY_CODE.test(country)) return { country: '', sub: '' };
-        return { country, sub: region.startsWith(`${country}-`) ? region.slice(country.length + 1) : '' };
+        const region = text(card?.location?.regionCode).toUpperCase();
+        let sub = region.startsWith(`${country}-`) ? region.slice(country.length + 1) : '';
+        if (own(ALIASES[country], sub)) sub = ALIASES[country][sub];
+        // A code this table has no name for is filed under its country: one group, one thumbnail, one label,
+        // instead of several groups that would all be shown under the same country name.
+        return { country, sub: own(SUBDIVISIONS[country], sub) ? sub : '' };
     }
-    // Stable identity for filters and map groups, for example "TW/NWT" or "FR/" when only the country is known.
+    // Stable identity for filters and map groups, for example "TW/NWT", or "FR/" when only the country is known.
     function key(card) { const p = parts(card); return p.country ? `${p.country}/${p.sub}` : ''; }
     function split(regionKey) { const [country = '', sub = ''] = text(regionKey).split('/'); return { country, sub }; }
-    function row(regionKey) { const p = split(regionKey); return SUBDIVISIONS[p.country]?.[p.sub] || null; }
+    function row(regionKey) { const p = split(regionKey); return own(SUBDIVISIONS[p.country], p.sub) ? SUBDIVISIONS[p.country][p.sub] : null; }
 
     function countryName(country, locale) {
         if (!COUNTRY_CODE.test(country)) return '';
@@ -77,7 +83,7 @@
     }
     function regionName(regionKey, locale) {
         const found = row(regionKey);
-        if (!found) return '';   // a code this table does not know is not shown to people; the country name still is
+        if (!found) return '';
         if (locale === 'zh-Hant' && found[3]) return found[3];
         if (locale === 'zh-Hans' && found[4]) return found[4];
         return found[2];
@@ -92,12 +98,16 @@
         const found = row(regionKey);
         if (found) return [found[0], found[1]];
         const p = split(regionKey);
-        return COUNTRIES[p.country] || null;
+        return own(COUNTRIES, p.country) ? COUNTRIES[p.country] : null;
     }
     // Every spelling a person might type into search for this region.
     function searchTerms(regionKey) {
-        const found = row(regionKey), p = split(regionKey), terms = [p.country, p.sub, `${p.country}-${p.sub}`];
-        if (found) terms.push(found[2], found[3], found[4]);
+        const found = row(regionKey), p = split(regionKey), terms = [p.country];
+        if (found) {
+            const codes = [p.sub, ...Object.entries(ALIASES[p.country] || {}).filter(([, target]) => target === p.sub).map(([alias]) => alias)];
+            for (const code of codes) terms.push(code, `${p.country}-${code}`);
+            terms.push(found[2], found[3], found[4]);
+        }
         for (const locale of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id']) terms.push(countryName(p.country, locale));
         return terms.filter(Boolean);
     }

@@ -4,14 +4,16 @@
     'use strict';
     const API = '/api/aihankapps/stray-map/cards';
     const MEDIA = 'https://api-production-8bc1.up.railway.app';
+    const LEAFLET_CSS = ['https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', 'sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY='];
+    const LEAFLET_JS = ['https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', 'sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo='];
     const ID = /^photo_[a-f0-9]{32}$/;
     const REGION_KEY = /^[A-Z]{2}\/[A-Z0-9]{0,3}$/;
     const SAFE_HOSTS = new Set(['data.kingcounty.gov', 'kingcounty.gov', 'www.pet.gov.tw',
         'data.gov.tw', 'data.montgomerycountymd.gov',
         'www3.montgomerycountymd.gov', 'www.nokillnetwork.org', 'missionmuseaux.fr',
         'creativecommons.org']);
-    const PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 60;
-    const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000;
+    const PAGE_SIZE = 200, PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 60;
+    const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, READ_TIMEOUT_MS = 15000, STALE_MS = 15000, MAP_WAIT_MS = 8000;
     const CACHE_KEY = 'stray-map.cards.v1', CACHE_MAX_AGE = 10 * 60 * 1000, CACHE_MAX_CHARS = 2000000;
     const KINDS = { DOG: ['dog', '🐶'], CAT: ['cat', '🐱'], BIRD: ['bird', '🐦'], RABBIT: ['rabbit', '🐰'], OTHER: ['otherAnimal', '🐾'] };
     const TYPES = { FOUND: 'found', LOST: 'lost', SIGHTING: 'sighting' };
@@ -19,9 +21,9 @@
     const T = window.StrayMapLanguage, Regions = window.StrayMapRegions;
     const $ = id => document.getElementById(id);
     const el = {
-        cards: $('cards'), status: $('status'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
+        cards: $('cards'), status: $('status'), announce: $('announce'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
         mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
-        mapExtra: $('map-extra'), sentinel: $('sentinel'), announce: $('announce'),
+        mapExtra: $('map-extra'), sentinel: $('sentinel'),
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
         detail: $('detail'), detailPanel: document.querySelector('#detail .detail'), detailClose: $('detail-close'), detailTitle: $('detail-title'),
@@ -31,7 +33,7 @@
     };
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-    // ---- state kept in the history entry, so Back and a return from Settings land where the visitor was ----
+    // ---- state kept in the history entry, so a reload or a return from Settings lands where the visitor was ----
     function cleanLayer(layer) {
         if (layer?.t === 'card' && ID.test(layer.id || '')) return { t: 'card', id: layer.id };
         if (layer?.t === 'region' && Array.isArray(layer.keys) && layer.keys.length > 0 && layer.keys.length <= 80 &&
@@ -42,13 +44,14 @@
         const sm = state && typeof state === 'object' && state.sm && typeof state.sm === 'object' ? state.sm : null;
         if (!sm) return null;
         const text = value => typeof value === 'string' && value.length <= 500 ? value : '';
+        const offset = value => Number.isFinite(value) ? Math.max(0, value) : 0;
         const found = (Array.isArray(sm.layers) ? sm.layers : []).map(cleanLayer).filter(Boolean);
         return {
             mode: sm.mode === 'list' ? 'list' : 'map',
-            filters: { search: text(sm.filters?.search), region: REGION_KEY.test(sm.filters?.region || '') ? sm.filters.region : '', kind: KINDS[sm.filters?.kind] ? sm.filters.kind : '' },
+            filters: { search: text(sm.filters?.search), region: REGION_KEY.test(sm.filters?.region || '') ? sm.filters.region : '', kind: Object.hasOwn(KINDS, sm.filters?.kind || '') ? sm.filters.kind : '' },
             pages: Number.isInteger(sm.pages) && sm.pages >= PAGE_BATCH && sm.pages <= MAX_PAGES ? sm.pages : PAGE_BATCH,
             shown: Number.isInteger(sm.shown) && sm.shown >= GRID_BATCH && sm.shown <= 20000 ? sm.shown : GRID_BATCH,
-            listY: Number.isFinite(sm.listY) ? Math.max(0, sm.listY) : 0,
+            listY: offset(sm.listY), mapY: offset(sm.mapY),
             view: sm.view && [sm.view.lat, sm.view.lng, sm.view.zoom].every(Number.isFinite) ? { lat: sm.view.lat, lng: sm.view.lng, zoom: sm.view.zoom } : null,
             // At most one region sheet with one photo on top of it.
             layers: [found.find(layer => layer.t === 'region'), found.find(layer => layer.t === 'card')].filter(Boolean),
@@ -56,41 +59,59 @@
     }
     const saved = readSaved(history.state);
     const filters = saved ? saved.filters : { search: '', region: '', kind: '' };
-    let mode = saved ? saved.mode : 'map', pages = saved ? saved.pages : PAGE_BATCH, shown = saved ? saved.shown : GRID_BATCH;
-    let listY = saved ? saved.listY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
-    let pendingScroll = saved && mode === 'list' ? listY : null;
+    let mode = saved ? saved.mode : 'map', shown = saved ? saved.shown : GRID_BATCH;
+    let manualPages = saved ? saved.pages : PAGE_BATCH;   // how far the visitor asked to load; filtering reads further on its own
+    let listY = saved ? saved.listY : 0, mapY = saved ? saved.mapY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
+    let pendingScroll = saved ? (mode === 'list' ? listY : mapY) : null;
 
     let items = [], filtered = [], cursor = null, clockSkew = 0, lastUpdated = null, failureAt = null;
     let fresh = false;   // true once this page load has read the cards from the network, not only from its cache
-    let generation = 0, controller = null, refreshTimer = null, retryDelay = RETRY_FIRST_MS, loadingMore = false;
-    let map = null, mapTried = false, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null, detailTrigger = null, detailOrigin = null;
+    let generation = 0, controller = null, refreshTimer = null, retryDelay = RETRY_FIRST_MS, reading = false, pagesLoaded = 0, lastAttemptAt = 0;
+    let map = null, mapState = 'idle', mapRetry = RETRY_FIRST_MS, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null;
+    let namedCountries = new Set();
+    let detailTrigger = null, detailOrigin = null, sheetTrigger = null, regionOpenedAt = 0, leaving = false, leavingTimer = null, pressedOnBackdrop = false;
     const cardNodes = new Map(), thumbNodes = new Map(), haystacks = new Map();
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
     function snapshot() {
-        return { mode, filters: { ...filters }, pages, shown, listY, view: map ? map.getView() : view,
+        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, view: map ? map.getView() : view,
             layers: layers.map(layer => layer.t === 'region' ? { t: 'region', keys: [...layer.keys] } : { t: 'card', id: layer.id }) };
     }
+    // Safari refuses more than 100 history writes in 30 seconds. A refused write must not break the page, and a
+    // refused push must not leave a layer on screen that Back knows nothing about, so the caller is told.
     function save(push = false) {
         clearTimeout(saveTimer);
         const base = history.state && typeof history.state === 'object' ? history.state : {};
-        // Safari refuses more than 100 history writes in 30 seconds; losing one write must not break the page.
-        try { if (push) history.pushState({ ...base, sm: snapshot() }, ''); else history.replaceState({ ...base, sm: snapshot() }, ''); } catch (_) { /* keep running */ }
+        try { if (push) history.pushState({ ...base, sm: snapshot() }, ''); else history.replaceState({ ...base, sm: snapshot() }, ''); return true; } catch (_) { return false; }
     }
     function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
+    // Not while a photo covers the page, and not while a saved position is still waiting for its cards to arrive.
+    function rememberScroll() { if (cardLayer() || pendingScroll !== null) return; if (mode === 'list') listY = window.scrollY; else mapY = window.scrollY; }
 
     // ---- text ----
     const now = () => Date.now() + clockSkew;
     const clean = value => typeof value === 'string' ? value.trim() : '';
+    // Thai defaults to the Buddhist calendar; the rest of the page writes Gregorian years.
+    const dateLocale = () => T.locale === 'th' ? 'th-u-ca-gregory' : T.locale;
     const number = value => new Intl.NumberFormat(T.locale).format(value);
     const countText = value => T.t(value === 1 ? 'countOne' : 'count', { count: number(value) });
-    const clock = date => new Intl.DateTimeFormat(T.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
-    const dayClock = date => new Intl.DateTimeFormat(T.locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
-    const kindName = card => KINDS[card.animalKind] ? T.t(KINDS[card.animalKind][0]) : clean(card.animalKind);
-    const kindEmoji = card => (KINDS[card.animalKind] || KINDS.OTHER)[1];
+    const clock = date => new Intl.DateTimeFormat(dateLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+    const dayClock = date => new Intl.DateTimeFormat(dateLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+    // Object.hasOwn: a card whose kind happened to be "constructor" must not find something on the prototype.
+    const kindOf = card => Object.hasOwn(KINDS, card.animalKind) ? KINDS[card.animalKind] : null;
+    const typeOf = card => Object.hasOwn(TYPES, card.type) ? TYPES[card.type] : null;
+    const kindName = card => kindOf(card) ? T.t(kindOf(card)[0]) : clean(card.animalKind);
+    const kindEmoji = card => (kindOf(card) || KINDS.OTHER)[1];
     const kindLine = card => `${kindEmoji(card)} ${kindName(card)}`.trim();
-    const typeName = card => TYPES[card.type] ? T.t(TYPES[card.type]) : '';
+    const typeName = card => typeOf(card) ? T.t(typeOf(card)) : '';
     const regionLine = (card, withCountry) => { const key = Regions.key(card); return key ? Regions.label(key, T.locale, { withCountry }) : ''; };
+    // A group whose region the page cannot name, in a country where other regions are named, is the rest of that
+    // country and not the whole of it. (One card's own line just says the country: that much is known.)
+    function groupLabel(key) {
+        const { country, sub } = Regions.split(key);
+        return !sub && namedCountries.has(country) ? T.t('regionOther', { country: Regions.countryName(country, T.locale) }) : Regions.label(key, T.locale, { withCountry: true });
+    }
+    const photoAlt = card => [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto');
     const sourceLanguage = card => clean(card.locale) && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(card.locale) ? card.locale : '';
     function photoUrl(card) {
         const expected = `/external-intake/v1/photo-media/${card.id}`;
@@ -177,46 +198,46 @@
         loadPhoto(img, url, missing);
         return frame;
     }
-    function tile(card, className, captions) {
+    function tile(first, className, captions) {
+        let card = first;
         const button = document.createElement('button'); button.type = 'button'; button.className = className; button.dataset.id = card.id;
         const frame = photoFrame(card); button.append(frame);
-        const spans = captions().map(([name]) => { const span = document.createElement('span'); span.className = name; button.append(span); return span; });
-        // Run again when the language changes: the words change, the photo is not requested a second time.
+        const spans = captions(card).map(([name]) => { const span = document.createElement('span'); span.className = name; button.append(span); return span; });
+        // Run again when the language changes or the source corrects a card: the words change, the photo is not requested again.
         button.relabel = () => {
             button.setAttribute('aria-label', T.t('viewAnimal', { name: [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') }));
-            captions().forEach(([, text], index) => { spans[index].textContent = text; spans[index].hidden = !text; });
+            captions(card).forEach(([, text], index) => { spans[index].textContent = text; spans[index].hidden = !text; });
             if (frame.classList.contains('missing')) frame.textContent = T.t('photoUnavailable');
         };
+        button.setCard = next => { if (next !== card) { card = next; button.relabel(); } };
         button.relabel();
         button.addEventListener('click', () => openCard(card.id, button));
         return button;
     }
     // One node per card for the grid and one for region sheets, kept while the card is live, so reopening a region
     // or returning to the list does not spend photo requests on pictures already loaded.
-    function gridCard(card) {
-        let node = cardNodes.get(card.id);
-        if (!node) { node = tile(card, 'card', () => [['card-kind', kindLine(card)], ['card-region', regionLine(card, true)]]); cardNodes.set(card.id, node); }
+    function cached(cache, card, className, captions) {
+        let node = cache.get(card.id);
+        if (node) node.setCard(card); else { node = tile(card, className, captions); cache.set(card.id, node); }
         return node;
     }
-    function sheetThumb(card) {
-        let node = thumbNodes.get(card.id);
-        if (!node) { node = tile(card, 'thumb', () => [['thumb-kind', kindLine(card)]]); thumbNodes.set(card.id, node); }
-        return node;
-    }
+    const gridCard = card => cached(cardNodes, card, 'card', current => [['card-kind', kindLine(current)], ['card-region', regionLine(current, true)]]);
+    const sheetThumb = card => cached(thumbNodes, card, 'thumb', current => [['thumb-kind', kindLine(current)]]);
     // Replace children only when the sequence of ids changed, so photos already on screen never reload or flicker.
     function sync(container, list, make) {
+        const nodes = list.map(make);
         const have = Array.from(container.children, node => node.dataset.id || '');
         if (have.length === list.length && list.every((card, index) => card.id === have[index])) return;
-        container.replaceChildren(...list.map((card, index) => make(card, index)));
+        container.replaceChildren(...nodes);
     }
 
     // ---- filters ----
     function haystack(card) {
         let text = haystacks.get(card.id);
         if (text === undefined) {
-            const key = Regions.key(card), kind = KINDS[card.animalKind]?.[0], type = TYPES[card.type];
+            const key = Regions.key(card), kind = kindOf(card), type = typeOf(card);
             text = [card.id, card.source?.reference, card.title, card.description, card.type, card.animalKind, card.source?.label,
-                ...(kind ? T.labels(kind) : []), ...(type ? T.labels(type) : []), ...(key ? Regions.searchTerms(key) : []),
+                ...(kind ? T.labels(kind[0]) : []), ...(type ? T.labels(type) : []), ...(key ? Regions.searchTerms(key) : []),
                 ...(Array.isArray(card.identifyingFeatures) ? card.identifyingFeatures.map(feature => feature?.label) : [])]
                 .map(clean).filter(Boolean).join('\n').toLocaleLowerCase();
             haystacks.set(card.id, text);
@@ -224,6 +245,8 @@
         return text;
     }
     const filtering = () => Boolean(filters.search.trim() || filters.region || filters.kind);
+    // While a filter is on, read far enough that it covers every card; afterwards go back to what the visitor asked for.
+    const wantedPages = () => filtering() ? Math.max(manualPages, AUTO_PAGES) : manualPages;
     function applyFilters() {
         const query = filters.search.trim().toLocaleLowerCase();
         filtered = items.filter(card => (!filters.region || Regions.key(card) === filters.region) &&
@@ -237,8 +260,8 @@
     function renderControls() {
         const keys = [...new Set(items.map(Regions.key).filter(Boolean))];
         if (filters.region && !keys.includes(filters.region)) keys.push(filters.region);
-        const options = keys.map(key => [key, Regions.label(key, T.locale, { withCountry: true })]).sort((a, b) => a[1].localeCompare(b[1], T.locale));
-        const regionSignature = `${T.locale}|${options.map(option => option[0]).join(',')}`;
+        const options = keys.map(key => [key, groupLabel(key)]).sort((a, b) => a[1].localeCompare(b[1], T.locale));
+        const regionSignature = `${T.locale}|${options.map(option => option.join('=')).join(',')}`;
         if (el.region.dataset.signature !== regionSignature) {
             el.region.replaceChildren(new Option(T.t('regionAll'), ''), ...options.map(([key, text]) => new Option(text, key)));
             el.region.dataset.signature = regionSignature;
@@ -255,68 +278,106 @@
 
     // ---- status line: the count always equals what the grid, map and sheets show ----
     function renderStatus() {
-        const parts = [];
-        if (lastUpdated) parts.push(filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : countText(items.length));
-        if (failureAt) parts.push(navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline'));
-        else if (lastUpdated) { parts.push(T.t('updated', { time: clock(lastUpdated) })); if (cursor) parts.push(T.t(loadingMore ? 'loadingMore' : 'moreHint')); }
-        else parts.push(T.t('loading'));
-        if (mapTried && !map) parts.push(T.t('mapNoMap'));
+        const parts = [], spoken = [];
+        const say = (text, aloud = true) => { parts.push(text); if (aloud) spoken.push(text); };
+        if (lastUpdated) say(filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : countText(items.length));
+        if (failureAt) say(navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline'));
+        else if (lastUpdated) {
+            say(T.t('updated', { time: clock(lastUpdated) }), false);   // the clock changes every minute; not worth reading aloud
+            if (cursor) say(T.t(reading && pagesLoaded < wantedPages() ? 'loadingMore' : 'moreHint'));
+        } else say(T.t('loading'));
+        if (mapState === 'failed') say(T.t('mapNoMap'));
         el.status.textContent = parts.join(' · ');
-        const spoken = parts.filter(part => !(lastUpdated && !failureAt && part === T.t('updated', { time: clock(lastUpdated) }))).join(' · ');
-        if (el.announce.textContent !== spoken) el.announce.textContent = spoken;
+        if (el.announce.textContent !== spoken.join(' · ')) el.announce.textContent = spoken.join(' · ');
     }
 
     // ---- list ----
     function renderGrid() {
-        sync(el.cards, filtered.slice(0, shown), card => gridCard(card));
+        sync(el.cards, filtered.slice(0, shown), gridCard);
         el.empty.hidden = filtered.length > 0 || !lastUpdated;
         el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
-        el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && pages < MAX_PAGES);
-        el.more.disabled = loadingMore;
+        el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && manualPages < MAX_PAGES);
+        el.more.disabled = reading;
     }
-    function loadMore(target = pages + PAGE_BATCH) {
-        if (loadingMore || !cursor || pages >= MAX_PAGES) return;
-        loadingMore = true; renderStatus(); el.more.disabled = true;
-        void update(Math.min(MAX_PAGES, target));
+    function loadMore() {
+        if (reading || !cursor || manualPages >= MAX_PAGES) return;
+        manualPages = Math.min(MAX_PAGES, Math.max(manualPages, pagesLoaded) + PAGE_BATCH);
+        void update();
     }
 
-    // ---- map ----
+    // ---- map: the map library is fetched after the page is up, so a slow CDN can never hold the whole page back ----
     function homeCountry() {
         try { return new Intl.Locale(navigator.language).maximize().region || ''; } catch (_) { return ''; }
     }
-    function ensureMap() {
-        if (map || mapTried) { map?.invalidate(); return; }
-        mapTried = true;
-        map = window.StrayRegionMap?.create({
+    const mapFiles = { css: null, js: null };
+    function mapFile(kind) {
+        if (!mapFiles[kind]) mapFiles[kind] = new Promise(resolve => {
+            const [url, integrity] = kind === 'css' ? LEAFLET_CSS : LEAFLET_JS;
+            const node = document.createElement(kind === 'css' ? 'link' : 'script');
+            if (kind === 'css') { node.rel = 'stylesheet'; node.href = url; } else node.src = url;
+            node.integrity = integrity; node.crossOrigin = 'anonymous';
+            node.addEventListener('load', () => resolve(true));
+            // A file that failed is forgotten, so the next attempt asks for it again.
+            node.addEventListener('error', () => { node.remove(); mapFiles[kind] = null; resolve(false); });
+            document.head.append(node);
+        });
+        return mapFiles[kind];
+    }
+    const mapLibrary = () => Promise.all([mapFile('css'), mapFile('js')]).then(([css, js]) => css && js && Boolean(window.L && window.StrayRegionMap));
+    async function ensureMap() {
+        if (map) { map.invalidate(); return; }
+        if (mapState !== 'idle') return;
+        mapState = 'loading'; renderMapNotes();
+        const library = mapLibrary();
+        const ok = await Promise.race([library, new Promise(resolve => setTimeout(resolve, MAP_WAIT_MS, false))]);
+        if (ok) map = window.StrayRegionMap.create({
             root: el.mapRoot, photoUrl, loadPhoto, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: homeCountry(),
+            reduceMotion: () => reduceMotion.matches,
             zoomText: () => [T.t('mapZoomIn'), T.t('mapZoomOut')],
-            describe: ({ keys, count }) => keys.length === 1
-                ? T.t('mapClusterOne', { region: Regions.label(keys[0], T.locale, { withCountry: true }), count: number(count) })
-                : T.t('mapClusterMany', { count: number(count), regions: number(keys.length) }),
+            describe: ({ keys, count, opens }) => keys.length === 1
+                ? T.t('mapClusterOne', { region: groupLabel(keys[0]), count: countText(count) })
+                : T.t(opens ? 'mapClusterManyOpen' : 'mapClusterMany', { count: countText(count), regions: number(keys.length) }),
             onOpen: openRegion,
             onBlankClick: () => { if (layers.length === 1 && layers[0].t === 'region') closeTop(); },
             onViewChange: next => { view = next; saveSoon(); },
             onTiles: ok => { tilesFailed = !ok; renderMapNotes(); },
-        }) || null;
+        });
+        if (map) { mapState = 'ready'; mapRetry = RETRY_FIRST_MS; render(); return; }
+        // Blocked, offline or too slow: show the photos as a list instead of an empty box, and keep asking quietly.
+        mapState = 'failed'; el.showMap.disabled = true;
+        if (mode === 'map') { layers = layers.filter(layer => layer.t !== 'region'); pendingScroll = null; applyMode('list'); save(); }
+        render();
+        awaitMapLibrary(library);
+    }
+    // When the library does arrive (late, or on a later attempt) the Map button works again; the visitor's
+    // current view is left alone.
+    function awaitMapLibrary(attempt) {
+        void attempt.then(ok => {
+            if (mapState !== 'failed') return;
+            if (ok) { mapState = 'idle'; mapRetry = RETRY_FIRST_MS; el.showMap.disabled = false; render(); return; }
+            setTimeout(() => awaitMapLibrary(document.hidden || !navigator.onLine ? Promise.resolve(false) : mapLibrary()), mapRetry);
+            mapRetry = Math.min(mapRetry * 2, RETRY_MAX_MS);
+        });
     }
     function renderMapNotes() {
         const lines = [];
+        if (mapState === 'loading') lines.push(T.t('loading'));
         if (tilesFailed) lines.push(T.t('mapTileFail'));
-        const unknown = map ? map.unknownCount() : 0;
-        if (unknown) lines.push(T.t('mapNoRegion', { count: number(unknown) }));
+        const unplaced = map ? map.unplacedCount() : 0;
+        if (unplaced) lines.push(T.t('mapNoRegion', { count: countText(unplaced) }));
         if (lastUpdated && !filtered.length) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
         el.mapExtra.hidden = lines.length === 0; el.mapExtra.textContent = lines.join(' ');
     }
 
-    // ---- sheets: opening adds a history entry, so Back closes one layer at a time ----
-    function reveal(node, target = node) {
+    // ---- sheets: opening a region or a photo adds a history entry, so Back closes one layer at a time ----
+    function reveal(node) {
         node.dataset.closing = '';
-        if (!node.hidden && target.classList.contains('open')) return;
-        node.hidden = false; void node.offsetWidth; target.classList.add('open');
+        if (!node.hidden && node.classList.contains('open')) return;
+        node.hidden = false; void node.offsetWidth; node.classList.add('open');
     }
-    function conceal(node, target = node) {
+    function conceal(node) {
         if (node.hidden) return;
-        target.classList.remove('open');
+        node.classList.remove('open');
         const token = String(Math.random()); node.dataset.closing = token;
         const finish = () => { if (node.dataset.closing === token) node.hidden = true; };
         if (reduceMotion.matches) finish(); else setTimeout(finish, 300);
@@ -324,10 +385,13 @@
     function regionLayer() { return layers.find(layer => layer.t === 'region') || null; }
     function cardLayer() { return layers.find(layer => layer.t === 'card') || null; }
     function renderSheet() {
-        const layer = mode === 'map' ? regionLayer() : null;
-        if (!layer) { conceal(el.sheet); map?.setOpen([]); return; }
+        const layer = mode === 'map' && map ? regionLayer() : null;
+        if (!layer) {
+            if (!el.sheet.hidden && el.sheet.classList.contains('open')) { map?.focusPin(sheetTrigger || []); sheetTrigger = null; }
+            conceal(el.sheet); map?.setOpen([]); return;
+        }
         const inside = new Set(layer.keys), list = filtered.filter(card => inside.has(Regions.key(card)));
-        const name = layer.keys.length === 1 ? Regions.label(layer.keys[0], T.locale, { withCountry: true }) : T.t('regionsCount', { count: number(layer.keys.length) });
+        const name = layer.keys.length === 1 ? groupLabel(layer.keys[0]) : T.t('regionsCount', { count: number(layer.keys.length) });
         el.sheetTitle.textContent = `${name} · ${countText(list.length)}`;
         if (list.length) sync(el.sheetGrid, list.slice(0, sheetShown), (card, index) => {
             const node = sheetThumb(card);
@@ -335,7 +399,10 @@
         });
         else el.sheetGrid.replaceChildren(paragraph(T.t('emptyFiltered')));
         el.sheet.dataset.total = String(list.length);
-        reveal(el.sheet); map?.setOpen(layer.keys);
+        const opening = el.sheet.hidden || !el.sheet.classList.contains('open');
+        reveal(el.sheet); map.setOpen(layer.keys);
+        // Keyboard and screen-reader users land in the sheet they just opened; closing sends them back to its thumbnail.
+        if (opening) { sheetTrigger = [...layer.keys]; if (!cardLayer()) el.sheetClose.focus({ preventScroll: true }); }
     }
     function fillDetail(card) {
         const language = sourceLanguage(card), key = Regions.key(card);
@@ -345,13 +412,10 @@
             el.detailPhoto.dataset.id = card.id; el.detailPhoto.classList.remove('missing');
             const missing = () => { el.detailPhoto.classList.add('missing'); el.detailPhoto.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
             const url = photoUrl(card);
-            if (url) {
-                const img = document.createElement('img');
-                img.alt = [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto');
-                el.detailPhoto.replaceChildren(img); loadPhoto(img, url, missing, true);
-            } else missing();
+            if (url) { const img = document.createElement('img'); img.alt = photoAlt(card); el.detailPhoto.replaceChildren(img); loadPhoto(img, url, missing, true); }
+            else missing();
         } else if (el.detailPhoto.classList.contains('missing')) el.detailPhoto.textContent = T.t('photoUnavailable');
-        else { const shownPhoto = el.detailPhoto.querySelector('img'); if (shownPhoto) shownPhoto.alt = [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto'); }
+        else { const shownPhoto = el.detailPhoto.querySelector('img'); if (shownPhoto) shownPhoto.alt = photoAlt(card); }
         el.detailPlace.textContent = `📍 ${key ? T.t('regionApprox', { region: Regions.label(key, T.locale, { withCountry: true }) }) : T.t('regionUnknown')}`;
         const checked = Date.parse(card.caseStatus?.checkedAt), active = card.caseStatus?.status === 'ACTIVE' && Number.isFinite(checked);
         el.detailChecked.hidden = !active;
@@ -375,27 +439,31 @@
         el.detailFacts.replaceChildren(...facts);
 
         // What the source itself wrote stays in its own language and apart from the interface text.
-        const features = Array.isArray(card.identifyingFeatures) ? card.identifyingFeatures.map(feature => clean(feature?.label)).filter(Boolean).join('、') : '';
+        const features = (Array.isArray(card.identifyingFeatures) ? card.identifyingFeatures.map(feature => clean(feature?.label)).filter(Boolean) : [])
+            .join(/^(zh|ja)\b/i.test(language) ? '、' : ', ');
         const original = [clean(card.title), clean(card.description), features].filter(Boolean);
         el.detailSource.hidden = original.length === 0;
         el.detailSourceText.replaceChildren(...original.map(text => paragraph(text, language)));
 
         const verify = [paragraph(T.t('photoCardId', { value: card.id }))];
-        if (Number.isFinite(checked)) verify.push(paragraph(T.t('checkedAtFull', { time: new Intl.DateTimeFormat(T.locale, { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' }).format(new Date(checked)) })));
+        if (Number.isFinite(checked)) verify.push(paragraph(T.t('checkedAtFull', { time: new Intl.DateTimeFormat(dateLocale(), { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' }).format(new Date(checked)) })));
         el.detailVerify.replaceChildren(...verify);
     }
     function renderDetail() {
         const layer = cardLayer();
         if (!layer) {
-            if (!el.detail.hidden) {
-                conceal(el.detail); document.documentElement.classList.remove('locked');
+            if (!el.detail.hidden && el.detail.classList.contains('open')) {
+                document.documentElement.classList.remove('locked');
                 if (detailTrigger?.isConnected) detailTrigger.focus({ preventScroll: true });
                 detailTrigger = null;
             }
+            conceal(el.detail);
             return;
         }
         const card = items.find(item => item.id === layer.id);
-        if (!card && !fresh && !failureAt) return;   // not read from the network yet: too early to call it removed
+        // Only a read from the network can say a card is gone. Before that (still loading, or the connection is down)
+        // the sheet stays closed and the status line says what is happening.
+        if (!card && !fresh) return;
         el.detailRemoved.hidden = Boolean(card); el.detailContent.hidden = !card;
         if (card) fillDetail(card);
         else {   // withdrawn or expired: its photo must not stay on screen
@@ -414,22 +482,42 @@
         }
     }
     function openCard(id, origin) {
-        if (cardLayer()) return;
-        save();
+        if (cardLayer() || leaving) return;
+        rememberScroll(); save();
+        const before = layers;
         detailTrigger = origin || null; detailOrigin = origin || null;
         layers = [...layers.filter(layer => layer.t === 'region'), { t: 'card', id }];
-        save(true); renderDetail();
+        if (!save(true)) { layers = before; return; }
+        renderDetail();
     }
-    function openRegion(keys, origin) {
-        const current = regionLayer();
-        if (current && current.keys.join('|') === keys.join('|')) { closeTop(); return; }   // tapping the open thumbnail closes it
-        save();
-        if (origin) { origin.classList.add('pressed'); setTimeout(() => origin.classList.remove('pressed'), 160); }
-        sheetShown = GRID_BATCH; el.sheetBody.scrollTop = 0; el.sheetGrid.replaceChildren();
+    function openRegion(keys) {
+        if (leaving || cardLayer()) return;
+        const current = regionLayer(), same = current && [...current.keys].sort().join('|') === [...keys].sort().join('|');
+        // Tapping the open thumbnail closes its sheet; a second tap that is really the end of a double tap does not.
+        if (same) { if (Date.now() - regionOpenedAt > 400) closeTop(); return; }
+        rememberScroll(); save();
+        const before = layers;
+        sheetShown = GRID_BATCH; el.sheetBody.scrollTop = 0;
         layers = [{ t: 'region', keys: [...keys] }];
-        save(true); renderSheet();
+        // Going from one region to another swaps the sheet; only the first one is a new step for Back to undo.
+        if (!save(!current)) { layers = before; return; }
+        regionOpenedAt = Date.now();
+        if (current) { el.sheet.classList.remove('open'); sheetTrigger = null; }   // replay the entrance for the new region
+        renderSheet();
     }
-    function closeTop() { if (layers.length) history.back(); }
+    // Back, the close buttons, Escape and a tap outside all take this one step. While that step is under way a
+    // second request is ignored, so a double tap cannot close two layers or leave the page.
+    function closeTop() {
+        if (!layers.length || leaving) return;
+        const depth = layers.length;
+        leaving = true; clearTimeout(leavingTimer);
+        leavingTimer = setTimeout(() => {
+            leaving = false;
+            // A restored tab can start on a layer with no earlier entry behind it: close the layer where it stands.
+            if (layers.length === depth) { layers = layers.slice(0, -1); save(); render(); }
+        }, 700);
+        history.back();
+    }
 
     // ---- everything on screen comes from one pass ----
     function render() {
@@ -437,34 +525,33 @@
         items = items.filter(card => Number.isFinite(Date.parse(card.visibleUntil)) && Date.parse(card.visibleUntil) > moment);
         const live = new Set(items.map(card => card.id));
         for (const cache of [cardNodes, thumbNodes]) for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
+        namedCountries = new Set(items.map(Regions.key).filter(key => Regions.split(key).sub).map(key => Regions.split(key).country));
         renderControls(); applyFilters(); renderStatus(); renderGrid();
-        if (map) map.setItems(filtered);
+        if (map && mode === 'map') map.setItems(filtered);
         renderMapNotes(); renderSheet(); renderDetail();
         // A search or filter should cover every card, not only the pages loaded so far.
-        if (lastUpdated && !failureAt && cursor && filtering() && pages < AUTO_PAGES) loadMore(AUTO_PAGES);   // one pass, not page by page
+        if (fresh && !failureAt && !reading && cursor && pagesLoaded < wantedPages()) void update();
     }
     function applyMode(next) {
-        mode = next === 'list' ? 'list' : 'map';
+        mode = next === 'list' || mapState === 'failed' ? 'list' : 'map';
         el.mapView.hidden = mode !== 'map'; el.listView.hidden = mode !== 'list';
         el.showMap.setAttribute('aria-pressed', String(mode === 'map')); el.showList.setAttribute('aria-pressed', String(mode === 'list'));
-        if (mode === 'map') {
-            ensureMap();
-            // No map library (blocked or offline): show the photos as a list instead of an empty box.
-            if (!map) { el.showMap.disabled = true; applyMode('list'); }
-        }
+        if (mode === 'map') void ensureMap();
     }
     function switchMode(next) {
-        if (mode === next) return;
-        if (mode === 'list') listY = window.scrollY;
-        save();
-        layers = []; applyMode(next); save(true); render();
-        if (mode === 'list') requestAnimationFrame(() => window.scrollTo(0, listY));
+        if (mode === next || leaving) return;
+        rememberScroll(); save();
+        const before = [layers, mode];
+        pendingScroll = null; layers = []; applyMode(next);
+        if (!save(true)) { layers = before[0]; applyMode(before[1]); }
+        render();
+        window.scrollTo(0, mode === 'list' ? listY : mapY);
     }
 
     // ---- reading ----
     function storeCache() {
         try {
-            const text = JSON.stringify({ at: Date.now(), skew: clockSkew, cursor, items });
+            const text = JSON.stringify({ at: Date.now(), skew: clockSkew, cursor, pagesLoaded, items });
             if (text.length <= CACHE_MAX_CHARS) sessionStorage.setItem(CACHE_KEY, text); else sessionStorage.removeItem(CACHE_KEY);
         } catch (_) { /* storage is optional */ }
     }
@@ -476,26 +563,40 @@
             clockSkew = Number.isFinite(raw.skew) ? raw.skew : 0;
             items = raw.items.filter(card => card && typeof card === 'object' && ID.test(card.id));
             cursor = typeof raw.cursor === 'string' && ID.test(raw.cursor) ? raw.cursor : null;
+            pagesLoaded = Number.isInteger(raw.pagesLoaded) && raw.pagesLoaded > 0 && raw.pagesLoaded <= MAX_PAGES ? raw.pagesLoaded : 0;
             if (items.length) lastUpdated = new Date(raw.at);
         } catch (_) { /* start from the network */ }
     }
+    // Each page gets its own time limit: a connection that hangs counts as a failed read, not an endless one.
     async function readPage(next, signal) {
-        const url = new URL(API, location.origin); if (next) url.searchParams.set('cursor', next);
-        const response = await fetch(url, { signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
-        if (!response.ok) throw Error('unavailable');
-        const served = Date.parse(response.headers.get('date') || '');
-        const json = await response.json();
-        if (json.success !== true || !Array.isArray(json.cards) || json.cards.length > 200 ||
-            !(json.nextCursor === null || (typeof json.nextCursor === 'string' && ID.test(json.nextCursor)))) throw Error('invalid');
-        return { cards: json.cards, nextCursor: json.nextCursor, served };
+        const limit = new AbortController(), cancel = () => limit.abort();
+        signal.addEventListener('abort', cancel, { once: true });
+        const timer = setTimeout(cancel, READ_TIMEOUT_MS);
+        try {
+            const url = new URL(API, location.origin); if (next) url.searchParams.set('cursor', next);
+            const response = await fetch(url, { signal: limit.signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+            if (!response.ok) throw Error('unavailable');
+            const served = Date.parse(response.headers.get('date') || '');
+            const json = await response.json();
+            if (json.success !== true || !Array.isArray(json.cards) || json.cards.length > PAGE_SIZE ||
+                !(json.nextCursor === null || (typeof json.nextCursor === 'string' && ID.test(json.nextCursor)))) throw Error('invalid');
+            return { cards: json.cards, nextCursor: json.nextCursor, served };
+        } finally { clearTimeout(timer); signal.removeEventListener('abort', cancel); }
     }
     function restoreScroll() {
-        if (pendingScroll === null || mode !== 'list' || !lastUpdated) return;   // wait until there are cards to scroll to
+        if (pendingScroll === null) return;
+        if (mode === 'list' && !lastUpdated) return;   // wait until there are cards to scroll to
         const y = pendingScroll; pendingScroll = null;
-        requestAnimationFrame(() => window.scrollTo(0, y));
+        window.scrollTo(0, y);
     }
-    async function update(wantedPages = pages) {
-        const own = ++generation; controller?.abort(); controller = new AbortController(); clearTimeout(refreshTimer);
+    function paint() {   // a mistake while drawing must not be mistaken for a lost connection, nor stop the next read
+        try { render(); } catch (error) { console.error(error); }
+    }
+    async function update() {
+        const own = ++generation, wanted = wantedPages();
+        controller?.abort(); controller = new AbortController(); clearTimeout(refreshTimer);
+        reading = true; lastAttemptAt = Date.now(); renderStatus(); el.more.disabled = true;
+        let result = null;
         try {
             let next = null, loaded = 0, skew = clockSkew; const list = [], seen = new Set(), cursors = new Set();
             do {
@@ -505,20 +606,26 @@
                 for (const card of body.cards) if (card && ID.test(card.id) && !seen.has(card.id)) { seen.add(card.id); list.push(card); }
                 if (body.nextCursor && cursors.has(body.nextCursor)) throw Error('cursor');
                 next = body.nextCursor; if (next) cursors.add(next);
-            } while (next && loaded < wantedPages);
-            if (own !== generation) return;
-            items = list; cursor = next; clockSkew = skew; pages = Math.min(MAX_PAGES, Math.max(wantedPages, PAGE_BATCH));
-            lastUpdated = new Date(); fresh = true; failureAt = null; retryDelay = RETRY_FIRST_MS; loadingMore = false; haystacks.clear();
-            render(); save(); storeCache(); restoreScroll();
+            } while (next && loaded < wanted);
+            result = { list, next, skew, loaded };
+        } catch (_) { /* a failed or timed-out read; handled below unless a newer read has taken over */ }
+        if (own !== generation) return;
+        reading = false;
+        if (result) {
+            items = result.list; cursor = result.next; clockSkew = result.skew; pagesLoaded = result.loaded;
+            lastUpdated = new Date(); fresh = true; failureAt = null; retryDelay = RETRY_FIRST_MS; haystacks.clear();
             refreshTimer = setTimeout(tick, REFRESH_MS);
-        } catch (error) {
-            if (own !== generation || error.name === 'AbortError') return;
+            paint(); save(); storeCache(); restoreScroll();
+        } else {
             // Cards already on screen stay until their own visibleUntil; the page reads again by itself.
-            failureAt = failureAt || new Date(); loadingMore = false; render();
+            failureAt = failureAt || new Date();
             refreshTimer = setTimeout(tick, retryDelay); retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+            paint();
         }
     }
-    function tick() { if (!document.hidden) void update(pages); }
+    function tick() { if (!document.hidden) void update(); }
+    // Coming back to the tab or the network reads again, but not more than once in a short while.
+    function refreshIfStale() { if (!document.hidden && (failureAt || Date.now() - lastAttemptAt > STALE_MS)) void update(); }
 
     // ---- events ----
     el.showList.addEventListener('click', () => switchMode('list'));
@@ -528,12 +635,14 @@
         filters.region = el.region.value; shown = GRID_BATCH; render(); save();
         if (mode === 'map' && filters.region) map?.focus(filters.region);
     });
-    el.more.addEventListener('click', () => loadMore());
+    el.more.addEventListener('click', loadMore);
     el.sheetClose.addEventListener('click', closeTop);
     el.detailClose.addEventListener('click', closeTop);
-    el.detail.addEventListener('click', event => { if (event.target === el.detail) closeTop(); });
+    // A tap outside the photo closes it, but selecting text and letting go outside does not.
+    el.detail.addEventListener('pointerdown', event => { pressedOnBackdrop = event.target === el.detail; });
+    el.detail.addEventListener('click', event => { if (event.target === el.detail && pressedOnBackdrop) closeTop(); pressedOnBackdrop = false; });
     document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && layers.length) { event.preventDefault(); closeTop(); return; }
+        if (event.key === 'Escape' && layers.length && !event.isComposing && !event.repeat) { event.preventDefault(); closeTop(); return; }
         // Keep keyboard focus inside the open photo sheet.
         if (event.key !== 'Tab' || el.detail.hidden) return;
         const focusable = [...el.detailPanel.querySelectorAll('button, a[href], summary')].filter(node => node.offsetParent !== null);
@@ -543,31 +652,37 @@
         else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
-    document.getElementById('settings-link')?.addEventListener('click', () => { if (mode === 'list') listY = window.scrollY; save(); });
-    window.addEventListener('pagehide', () => { if (mode === 'list' && !cardLayer()) listY = window.scrollY; save(); });
-    // Returning to a page the browser kept in memory: nothing re-runs, so put the list back and read fresh cards.
+    document.getElementById('settings-link')?.addEventListener('click', () => { rememberScroll(); save(); });
+    window.addEventListener('pagehide', () => { rememberScroll(); save(); });
+    // Returning to a page the browser kept in memory: nothing re-runs, so put the scroll back and read fresh cards.
     window.addEventListener('pageshow', event => {
         if (!event.persisted) return;
-        if (mode === 'list' && !cardLayer()) requestAnimationFrame(() => window.scrollTo(0, listY));
-        void update(pages);
+        if (!cardLayer()) window.scrollTo(0, mode === 'list' ? listY : mapY);
+        refreshIfStale();
     });
-    window.addEventListener('scroll', () => { if (mode === 'list' && !cardLayer()) { listY = window.scrollY; saveSoon(); } }, { passive: true });
+    window.addEventListener('scroll', () => { rememberScroll(); saveSoon(); }, { passive: true });
+    // A visitor who starts scrolling by hand is not pulled back to where they were last time.
+    for (const type of ['wheel', 'touchmove', 'keydown']) window.addEventListener(type, () => { pendingScroll = null; }, { passive: true });
+    // Back and Forward move between layers and between map and list. Filters are not part of that: closing a sheet
+    // keeps whatever the visitor has typed or chosen since they opened it.
     window.addEventListener('popstate', event => {
-        clearTimeout(saveTimer);
+        clearTimeout(saveTimer); clearTimeout(leavingTimer); leaving = false;
         const next = readSaved(event.state), previousMode = mode;
-        if (next) {
-            Object.assign(filters, next.filters); el.search.value = filters.search;
-            layers = next.layers; listY = next.listY; shown = Math.max(shown, next.shown);
-            if (next.pages > pages) { pages = next.pages; void update(pages); }
-            applyMode(next.mode);
-        } else layers = [];
+        layers = next ? next.layers : [];
+        if (next) applyMode(next.mode);
+        if (mode !== 'map') layers = layers.filter(layer => layer.t !== 'region');
         render();
-        if (mode === 'list' && previousMode !== 'list') requestAnimationFrame(() => window.scrollTo(0, listY));
+        if (mode !== previousMode) window.scrollTo(0, mode === 'list' ? listY : mapY);
+        save();
     });
     if ('IntersectionObserver' in window) {
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
-            if (shown < filtered.length) { shown += GRID_BATCH; renderGrid(); saveSoon(); } else loadMore();
+            if (shown >= filtered.length) { loadMore(); return; }
+            shown += GRID_BATCH;
+            // Cards the visitor has scrolled to are cards they asked for: later reads keep bringing that many.
+            if (!filtering()) manualPages = Math.min(MAX_PAGES, Math.max(manualPages, Math.ceil(Math.min(shown, filtered.length) / PAGE_SIZE)));
+            renderGrid(); saveSoon();
         }, { rootMargin: '600px 0px' }).observe(el.sentinel);
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || el.sheet.hidden) return;
@@ -579,15 +694,15 @@
         for (const cache of [cardNodes, thumbNodes]) for (const node of cache.values()) node.relabel();
         render(); map?.relabel();
     });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(pages); });
-    window.addEventListener('online', () => { void update(pages); });
-    setInterval(() => { if (lastUpdated && items.some(card => !(Date.parse(card.visibleUntil) > now()))) render(); }, 10000);
+    document.addEventListener('visibilitychange', refreshIfStale);
+    window.addEventListener('online', () => { void update(); });
+    setInterval(() => { if (lastUpdated && items.some(card => !(Date.parse(card.visibleUntil) > now()))) paint(); }, 10000);
 
     el.search.value = filters.search;
     loadCache();
     applyMode(mode);
     save();
-    render();
+    paint();
     restoreScroll();
-    void update(pages);
+    void update();
 })();

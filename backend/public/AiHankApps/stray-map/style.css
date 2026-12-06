@@ -28,7 +28,10 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 .lead { color: var(--muted); margin: 0; line-height: 1.6; }
 .app-link { flex: none; font-size: 14px; font-weight: 600; text-decoration: none; border-bottom: 1px solid; padding: 10px 0; }
 
-.controls { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(160px, 240px) auto; gap: 12px; align-items: center; margin-top: 22px; }
+/* Search, region and animal kinds share a row while they fit; the kinds drop to a row of their own before anything is squeezed. */
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 22px; }
+.search { flex: 1 1 260px; min-width: 0; }
+.region-filter { flex: 0 1 240px; min-width: 160px; }
 .search input, .region-filter select {
     width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 999px; background-color: var(--surface);
     font: inherit; color: var(--ink);
@@ -37,7 +40,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232c6a5c' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E"); }
 .search input::placeholder { color: var(--muted); opacity: 1; }
 .region-filter select { padding: 0 16px; }
-.chips { display: flex; gap: 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .chip { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
 .chip[aria-pressed="true"] { background: var(--mint); border-color: var(--teal); color: var(--teal-ink); }
 
@@ -75,6 +78,8 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 .region-sheet { position: absolute; z-index: 1100; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); opacity: 0; transform: translateX(18px); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
 .region-sheet.open { opacity: 1; transform: none; }
+/* While a sheet is sliding away it no longer takes taps meant for what is underneath. */
+.region-sheet:not(.open), .detail-layer:not(.open) { pointer-events: none; }
 /* align-items: start, because a button taller than its content centres that content and rows would look uneven. */
 .thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; align-items: start; }
 .thumb, .card { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
@@ -128,10 +133,9 @@ footer { margin-top: 28px; border-top: 1px solid var(--line); padding: 20px 0 ca
     main { padding: 20px 16px 0; }
     h1 { font-size: 28px; }
     .heading { align-items: start; }
-    .controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 16px; }
-    .search { grid-column: 1 / -1; }
-    .region-filter { grid-column: 1 / -1; }
-    .chips { grid-column: 1 / -1; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+    .controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin-top: 16px; }
+    .search, .region-filter { flex: none; }
+    .chips { flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
     .chips::-webkit-scrollbar { display: none; }
     .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
     .card-kind { font-size: 15px; }
