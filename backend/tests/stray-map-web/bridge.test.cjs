@@ -16,10 +16,11 @@ function answer(body, status = 200, type = 'application/json') {
 }
 test('GET forwards only fixed origin and validated cursor, never incoming credentials', async () => {
     const seen = [];
-    await serve(async (url, opts) => { seen.push([url, opts]); return answer({ success: true, cards: [], nextCursor: null }); }, async base => {
+    const page = { success: true, cards: [{ id: 'photo_' + 'b'.repeat(32) }], nextCursor: null };
+    await serve(async (url, opts) => { seen.push([url, opts]); return answer(page); }, async base => {
         const r = await fetch(`${base}/cards?cursor=${ID}`, { headers: { cookie: 'secret=test', authorization: 'Bearer test' } });
         assert.equal(r.status, 200); assert.equal(r.headers.get('cache-control'), 'no-store');
-        assert.deepEqual(await r.json(), { success: true, cards: [], nextCursor: null });
+        assert.deepEqual(await r.json(), page);
         assert.equal(seen[0][0], `${UPSTREAM}?cursor=${ID}&limit=200`); assert.deepEqual(seen[0][1].headers, { Accept: 'application/json' });
         assert.equal(seen[0][1].redirect, 'error'); assert.equal(seen[0][1].method, 'GET');
     });

@@ -16,3 +16,13 @@ test('anonymous feedback is bounded before the shared parser and uses the existi
     expect(source).toContain('/api/aihankapps/stray-map/cards');
     expect(source).toContain('/api/aihankapps/stray-map/feedback');
 });
+
+test('the card bridge is mounted ahead of the shared /api limit and follows the test switch for limits', () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../index.js'), 'utf8');
+    const bridge = source.indexOf("app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter(");
+    const shared = source.indexOf("app.use('/api', globalApiLimiter);");
+    expect(bridge).toBeGreaterThan(-1);
+    expect(shared).toBeGreaterThan(bridge);
+    expect(source.slice(bridge, shared)).toContain('visitorPerMinute: rateLimitDisabled() ? 0 : undefined');
+    expect(source.indexOf('const rateLimitDisabled')).toBeLessThan(bridge);
+});
