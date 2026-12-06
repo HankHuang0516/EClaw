@@ -53,7 +53,8 @@
         function opens(cluster) { return !(cluster.members.length > 1 && map.getZoom() < map.getMaxZoom() && separable(cluster.members)); }
         function activate(entry) {
             if (opens(entry.cluster)) { onOpen(entry.keys, entry.button); return; }
-            const bounds = L.latLngBounds(entry.cluster.members.map(member => member.centre)).pad(0.35), current = map.getZoom();
+            // Whole zoom levels only: a second tap while the map is still flying reads a zoom between two levels.
+            const bounds = L.latLngBounds(entry.cluster.members.map(member => member.centre)).pad(0.35), current = Math.round(map.getZoom());
             // Always at least one step closer, so every tap visibly does something, however narrow the map is.
             const zoom = Math.min(map.getMaxZoom(), Math.max(current + 1, Math.min(current + 3, map.getBoundsZoom(bounds))));
             map.flyTo(bounds.getCenter(), zoom, { animate: !reduceMotion(), duration: 0.5 });

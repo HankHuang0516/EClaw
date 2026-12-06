@@ -13,7 +13,7 @@
         'www3.montgomerycountymd.gov', 'www.nokillnetwork.org', 'missionmuseaux.fr',
         'creativecommons.org']);
     const PAGE_SIZE = 200, PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 60;
-    const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, READ_TIMEOUT_MS = 15000, STALE_MS = 15000, MAP_WAIT_MS = 8000;
+    const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, READ_TIMEOUT_MS = 15000, STALE_MS = 15000, MAP_WAIT_MS = 8000, MAP_STALL_MS = 30000;
     const CACHE_KEY = 'stray-map.cards.v1', CACHE_MAX_AGE = 10 * 60 * 1000, CACHE_MAX_CHARS = 2000000;
     const KINDS = { DOG: ['dog', '🐶'], CAT: ['cat', '🐱'], BIRD: ['bird', '🐦'], RABBIT: ['rabbit', '🐰'], OTHER: ['otherAnimal', '🐾'] };
     const TYPES = { FOUND: 'found', LOST: 'lost', SIGHTING: 'sighting' };
@@ -27,7 +27,7 @@
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
         detail: $('detail'), detailPanel: document.querySelector('#detail .detail'), detailClose: $('detail-close'), detailTitle: $('detail-title'),
-        detailRemoved: $('detail-removed'), detailContent: $('detail-content'), detailPhoto: $('detail-photo'), detailPlace: $('detail-place'),
+        detailNotice: $('detail-removed'), detailContent: $('detail-content'), detailPhoto: $('detail-photo'), detailPlace: $('detail-place'),
         detailChecked: $('detail-checked'), detailActions: $('detail-actions'), detailFacts: $('detail-facts'), detailSource: $('detail-source'),
         detailSourceText: $('detail-source-text'), detailVerify: $('detail-verify'),
     };
@@ -65,7 +65,10 @@
     let pendingScroll = saved ? (mode === 'list' ? listY : mapY) : null;
 
     let items = [], filtered = [], cursor = null, clockSkew = 0, lastUpdated = null, failureAt = null;
-    let fresh = false;   // true once this page load has read the cards from the network, not only from its cache
+    // What the last successful read from the source listed. Only this can say a card is gone: a card missing from
+    // `items` may just as well have run out of time while the connection was down, or sit beyond the pages read.
+    let lastRead = null;   // { ids: Set of card ids, complete: true when every page was read }
+    let lastCard = null, detailState = null;   // the open photo's card as last read; 'card', 'removed' or 'waiting'
     let generation = 0, controller = null, refreshTimer = null, retryDelay = RETRY_FIRST_MS, reading = false, pagesLoaded = 0, lastAttemptAt = 0;
     let map = null, mapState = 'idle', mapRetry = RETRY_FIRST_MS, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null;
     let namedCountries = new Set();
@@ -85,6 +88,12 @@
         try { if (push) history.pushState({ ...base, sm: snapshot() }, ''); else history.replaceState({ ...base, sm: snapshot() }, ''); return true; } catch (_) { return false; }
     }
     function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
+    // Puts the page where the current view was left. A list with no cards yet is put there when they arrive.
+    function placeScroll() {
+        const y = mode === 'list' ? listY : mapY;
+        if (mode === 'list' && !lastUpdated) { pendingScroll = y; return; }
+        pendingScroll = null; window.scrollTo(0, y);
+    }
     // Not while a photo covers the page, and not while a saved position is still waiting for its cards to arrive.
     function rememberScroll() { if (cardLayer() || pendingScroll !== null) return; if (mode === 'list') listY = window.scrollY; else mapY = window.scrollY; }
 
@@ -170,7 +179,10 @@
                 job.img.removeEventListener('load', onLoad); job.img.removeEventListener('error', onError);
                 photoActive--;
                 if (loaded) job.finished = true;
-                else if (job.tries < PHOTO_RETRIES.length && job.img.isConnected) setTimeout(() => queuePhoto(job), PHOTO_RETRIES[job.tries++]);
+                // Failed after it left the page (a closed sheet, a photo since replaced): nothing to say about it now.
+                // A tile is asked for again when it is next in view; a photo opened on its own is simply dropped.
+                else if (!job.img.isConnected) { if (photoWatcher && !job.urgent) photoWatcher.observe(job.img); else job.finished = true; }
+                else if (job.tries < PHOTO_RETRIES.length) setTimeout(() => queuePhoto(job), PHOTO_RETRIES[job.tries++]);
                 else { job.finished = true; job.onFail(); }
                 pumpPhotos();
             };
@@ -183,7 +195,7 @@
     // urgent: the visitor asked for this very photo (the detail sheet), so it does not wait to scroll into view.
     function loadPhoto(img, url, onFail, urgent = false) {
         img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-        const job = { img, url, onFail, tries: 0, queued: false, finished: false };
+        const job = { img, url, onFail, urgent, tries: 0, queued: false, finished: false };
         img.photoJob = job;
         if (urgent || !photoWatcher) queuePhoto(job); else photoWatcher.observe(img);
     }
@@ -246,7 +258,10 @@
     }
     const filtering = () => Boolean(filters.search.trim() || filters.region || filters.kind);
     // While a filter is on, read far enough that it covers every card; afterwards go back to what the visitor asked for.
-    const wantedPages = () => filtering() ? Math.max(manualPages, AUTO_PAGES) : manualPages;
+    const basePages = () => filtering() ? Math.max(manualPages, AUTO_PAGES) : manualPages;
+    // An open photo that the loaded pages do not contain may simply be further down the feed, so reading goes on for it.
+    function soughtId() { const layer = cardLayer(); return layer && !items.some(card => card.id === layer.id) ? layer.id : ''; }
+    const wantedPages = () => soughtId() && cursor ? MAX_PAGES : basePages();
     function applyFilters() {
         const query = filters.search.trim().toLocaleLowerCase();
         filtered = items.filter(card => (!filters.region || Regions.key(card) === filters.region) &&
@@ -277,11 +292,14 @@
     }
 
     // ---- status line: the count always equals what the grid, map and sheets show ----
+    const connectionText = () => navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline');
+    const unknownList = () => Boolean(failureAt) && items.length === 0;
     function renderStatus() {
         const parts = [], spoken = [];
         const say = (text, aloud = true) => { parts.push(text); if (aloud) spoken.push(text); };
-        if (lastUpdated) say(filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : countText(items.length));
-        if (failureAt) say(navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline'));
+        // With the connection down and every card past its time, the page does not know the count: it says so by saying nothing.
+        if (lastUpdated && !unknownList()) say(filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : countText(items.length));
+        if (failureAt) say(connectionText());
         else if (lastUpdated) {
             say(T.t('updated', { time: clock(lastUpdated) }), false);   // the clock changes every minute; not worth reading aloud
             if (cursor) say(T.t(reading && pagesLoaded < wantedPages() ? 'loadingMore' : 'moreHint'));
@@ -294,7 +312,7 @@
     // ---- list ----
     function renderGrid() {
         sync(el.cards, filtered.slice(0, shown), gridCard);
-        el.empty.hidden = filtered.length > 0 || !lastUpdated;
+        el.empty.hidden = filtered.length > 0 || !lastUpdated || unknownList();
         el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
         el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && manualPages < MAX_PAGES);
         el.more.disabled = reading;
@@ -316,10 +334,19 @@
             const node = document.createElement(kind === 'css' ? 'link' : 'script');
             if (kind === 'css') { node.rel = 'stylesheet'; node.href = url; } else node.src = url;
             node.integrity = integrity; node.crossOrigin = 'anonymous';
-            node.addEventListener('load', () => resolve(true));
-            // A file that failed is forgotten, so the next attempt asks for it again.
-            node.addEventListener('error', () => { node.remove(); mapFiles[kind] = null; resolve(false); });
-            document.head.append(node);
+            let settled = false;
+            const settle = ok => {
+                if (settled) return;
+                settled = true; clearTimeout(timer);
+                if (!ok) { node.remove(); mapFiles[kind] = null; }   // forgotten, so the next attempt asks for it again
+                resolve(ok);
+            };
+            // A request that neither arrives nor fails is given up on as well.
+            const timer = setTimeout(settle, MAP_STALL_MS, false);
+            node.addEventListener('load', () => settle(true)); node.addEventListener('error', () => settle(false));
+            // The library's stylesheet goes in front of the page's own, so the page's rules for the map keep the last word.
+            const own = kind === 'css' ? document.querySelector('link[rel="stylesheet"]') : null;
+            if (own) own.before(node); else document.head.append(node);
         });
         return mapFiles[kind];
     }
@@ -345,8 +372,8 @@
         if (map) { mapState = 'ready'; mapRetry = RETRY_FIRST_MS; render(); return; }
         // Blocked, offline or too slow: show the photos as a list instead of an empty box, and keep asking quietly.
         mapState = 'failed'; el.showMap.disabled = true;
-        if (mode === 'map') { layers = layers.filter(layer => layer.t !== 'region'); pendingScroll = null; applyMode('list'); save(); }
-        render();
+        if (mode === 'map') { rememberScroll(); layers = layers.filter(layer => layer.t !== 'region'); applyMode('list'); save(); render(); placeScroll(); }
+        else render();
         awaitMapLibrary(library);
     }
     // When the library does arrive (late, or on a later attempt) the Map button works again; the visitor's
@@ -365,7 +392,7 @@
         if (tilesFailed) lines.push(T.t('mapTileFail'));
         const unplaced = map ? map.unplacedCount() : 0;
         if (unplaced) lines.push(T.t('mapNoRegion', { count: countText(unplaced) }));
-        if (lastUpdated && !filtered.length) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
+        if (lastUpdated && !filtered.length && !unknownList()) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
         el.mapExtra.hidden = lines.length === 0; el.mapExtra.textContent = lines.join(' ');
     }
 
@@ -412,7 +439,8 @@
             el.detailPhoto.dataset.id = card.id; el.detailPhoto.classList.remove('missing');
             const missing = () => { el.detailPhoto.classList.add('missing'); el.detailPhoto.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
             const url = photoUrl(card);
-            if (url) { const img = document.createElement('img'); img.alt = photoAlt(card); el.detailPhoto.replaceChildren(img); loadPhoto(img, url, missing, true); }
+            // An earlier photo's request can fail after this one is on screen; only the image still in the frame may speak.
+            if (url) { const img = document.createElement('img'); img.alt = photoAlt(card); el.detailPhoto.replaceChildren(img); loadPhoto(img, url, () => { if (img.isConnected) missing(); }, true); }
             else missing();
         } else if (el.detailPhoto.classList.contains('missing')) el.detailPhoto.textContent = T.t('photoUnavailable');
         else { const shownPhoto = el.detailPhoto.querySelector('img'); if (shownPhoto) shownPhoto.alt = photoAlt(card); }
@@ -457,32 +485,39 @@
                 if (detailTrigger?.isConnected) detailTrigger.focus({ preventScroll: true });
                 detailTrigger = null;
             }
-            conceal(el.detail);
+            conceal(el.detail); lastCard = null; detailState = null;
             return;
         }
-        const card = items.find(item => item.id === layer.id);
-        // Only a read from the network can say a card is gone. Before that (still loading, or the connection is down)
-        // the sheet stays closed and the status line says what is happening.
-        if (!card && !fresh) return;
-        el.detailRemoved.hidden = Boolean(card); el.detailContent.hidden = !card;
+        // Gone for certain only when a read of every page no longer lists it.
+        const removed = Boolean(lastRead && lastRead.complete && !lastRead.ids.has(layer.id));
+        let card = items.find(item => item.id === layer.id) || null;
+        if (card) lastCard = card;
+        // Not in the pages read this time, and not known to be gone: keep showing what was last read, within its own time limit.
+        else if (!removed && lastCard && lastCard.id === layer.id && Date.parse(lastCard.visibleUntil) > now()) card = lastCard;
+        detailState = card ? 'card' : removed ? 'removed' : 'waiting';
+        el.detailNotice.hidden = Boolean(card); el.detailContent.hidden = !card;
         if (card) fillDetail(card);
-        else {   // withdrawn or expired: its photo must not stay on screen
-            el.detailTitle.textContent = T.t('appName'); el.detailRemoved.textContent = T.t('removed');
+        else {
+            // The photo must not stay on screen past its time. Short of a read that says it is gone, the sheet says
+            // what the page is waiting for, and the photo comes back by itself if the source still lists it.
+            el.detailTitle.textContent = T.t('appName');
+            el.detailNotice.textContent = removed ? T.t('removed') : failureAt ? connectionText() : T.t('loading');
             el.detailPhoto.dataset.id = ''; el.detailPhoto.replaceChildren();
         }
-        if (el.detail.hidden || !el.detail.classList.contains('open')) {
-            const wasHidden = el.detail.hidden;
+        if (!el.detail.classList.contains('open')) {
             el.detail.hidden = false;
             const panel = el.detailPanel.getBoundingClientRect(), from = detailOrigin?.isConnected ? detailOrigin.getBoundingClientRect() : null;
             el.detailPanel.style.setProperty('--origin-x', from ? `${Math.max(0, Math.min(panel.width, from.left + from.width / 2 - panel.left))}px` : '50%');
             el.detailPanel.style.setProperty('--origin-y', from ? `${Math.max(0, Math.min(panel.height, from.top + from.height / 2 - panel.top))}px` : '50%');
             reveal(el.detail);
             document.documentElement.classList.add('locked');
-            if (wasHidden) { el.detailPanel.querySelector('.sheet-body').scrollTop = 0; el.detailClose.focus({ preventScroll: true }); }
+            // Also when it opens again while the last one is still fading: start at the top, with focus inside.
+            el.detailPanel.querySelector('.sheet-body').scrollTop = 0; el.detailClose.focus({ preventScroll: true });
         }
     }
     function openCard(id, origin) {
         if (cardLayer() || leaving) return;
+        if (origin?.closest('.region-sheet:not(.open)')) return;   // a tap that lands on a sheet already sliding away
         rememberScroll(); save();
         const before = layers;
         detailTrigger = origin || null; detailOrigin = origin || null;
@@ -529,8 +564,11 @@
         renderControls(); applyFilters(); renderStatus(); renderGrid();
         if (map && mode === 'map') map.setItems(filtered);
         renderMapNotes(); renderSheet(); renderDetail();
-        // A search or filter should cover every card, not only the pages loaded so far.
-        if (fresh && !failureAt && !reading && cursor && pagesLoaded < wantedPages()) void update();
+        if (!lastRead || failureAt || reading) return;
+        // A search, a filter or an open photo should cover every card, not only the pages loaded so far.
+        if (cursor && pagesLoaded < wantedPages()) void update();
+        // An open photo whose time ran out before any read spoke about it: ask now instead of leaving it waiting.
+        else if (detailState === 'waiting' && Date.now() - lastAttemptAt > STALE_MS) void update();
     }
     function applyMode(next) {
         mode = next === 'list' || mapState === 'failed' ? 'list' : 'map';
@@ -542,10 +580,10 @@
         if (mode === next || leaving) return;
         rememberScroll(); save();
         const before = [layers, mode];
-        pendingScroll = null; layers = []; applyMode(next);
+        layers = []; applyMode(next);
         if (!save(true)) { layers = before[0]; applyMode(before[1]); }
         render();
-        window.scrollTo(0, mode === 'list' ? listY : mapY);
+        placeScroll();
     }
 
     // ---- reading ----
@@ -593,9 +631,10 @@
         try { render(); } catch (error) { console.error(error); }
     }
     async function update() {
-        const own = ++generation, wanted = wantedPages();
+        const own = ++generation, base = basePages(), sought = cardLayer()?.id || '';
         controller?.abort(); controller = new AbortController(); clearTimeout(refreshTimer);
-        reading = true; lastAttemptAt = Date.now(); renderStatus(); el.more.disabled = true;
+        reading = true; lastAttemptAt = Date.now(); el.more.disabled = true;
+        try { renderStatus(); } catch (error) { console.error(error); }
         let result = null;
         try {
             let next = null, loaded = 0, skew = clockSkew; const list = [], seen = new Set(), cursors = new Set();
@@ -606,14 +645,16 @@
                 for (const card of body.cards) if (card && ID.test(card.id) && !seen.has(card.id)) { seen.add(card.id); list.push(card); }
                 if (body.nextCursor && cursors.has(body.nextCursor)) throw Error('cursor');
                 next = body.nextCursor; if (next) cursors.add(next);
-            } while (next && loaded < wanted);
-            result = { list, next, skew, loaded };
+                // Past the usual amount only for an open photo that has not turned up yet, and only while it stays open.
+            } while (next && (loaded < base || (sought && cardLayer()?.id === sought && !seen.has(sought) && loaded < MAX_PAGES)));
+            result = { list, next, skew, loaded, ids: seen };
         } catch (_) { /* a failed or timed-out read; handled below unless a newer read has taken over */ }
         if (own !== generation) return;
         reading = false;
         if (result) {
             items = result.list; cursor = result.next; clockSkew = result.skew; pagesLoaded = result.loaded;
-            lastUpdated = new Date(); fresh = true; failureAt = null; retryDelay = RETRY_FIRST_MS; haystacks.clear();
+            lastRead = { ids: result.ids, complete: result.next === null };
+            lastUpdated = new Date(); failureAt = null; retryDelay = RETRY_FIRST_MS; haystacks.clear();
             refreshTimer = setTimeout(tick, REFRESH_MS);
             paint(); save(); storeCache(); restoreScroll();
         } else {
@@ -636,11 +677,13 @@
         if (mode === 'map' && filters.region) map?.focus(filters.region);
     });
     el.more.addEventListener('click', loadMore);
-    el.sheetClose.addEventListener('click', closeTop);
-    el.detailClose.addEventListener('click', closeTop);
+    // Each close button closes its own layer and nothing else. A sheet that is already fading still takes the tap,
+    // so the second tap of a double tap neither closes the layer underneath nor lands on whatever is behind it.
+    el.sheetClose.addEventListener('click', () => { if (regionLayer() && !cardLayer()) closeTop(); });
+    el.detailClose.addEventListener('click', () => { if (cardLayer()) closeTop(); });
     // A tap outside the photo closes it, but selecting text and letting go outside does not.
     el.detail.addEventListener('pointerdown', event => { pressedOnBackdrop = event.target === el.detail; });
-    el.detail.addEventListener('click', event => { if (event.target === el.detail && pressedOnBackdrop) closeTop(); pressedOnBackdrop = false; });
+    el.detail.addEventListener('click', event => { if (event.target === el.detail && pressedOnBackdrop && cardLayer()) closeTop(); pressedOnBackdrop = false; });
     document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && layers.length && !event.isComposing && !event.repeat) { event.preventDefault(); closeTop(); return; }
         // Keep keyboard focus inside the open photo sheet.
@@ -654,10 +697,10 @@
     });
     document.getElementById('settings-link')?.addEventListener('click', () => { rememberScroll(); save(); });
     window.addEventListener('pagehide', () => { rememberScroll(); save(); });
-    // Returning to a page the browser kept in memory: nothing re-runs, so put the scroll back and read fresh cards.
+    // Returning to a page the browser kept in memory: nothing re-runs, so put the scroll back and read the cards again.
     window.addEventListener('pageshow', event => {
         if (!event.persisted) return;
-        if (!cardLayer()) window.scrollTo(0, mode === 'list' ? listY : mapY);
+        if (!cardLayer()) placeScroll();
         refreshIfStale();
     });
     window.addEventListener('scroll', () => { rememberScroll(); saveSoon(); }, { passive: true });
@@ -672,7 +715,7 @@
         if (next) applyMode(next.mode);
         if (mode !== 'map') layers = layers.filter(layer => layer.t !== 'region');
         render();
-        if (mode !== previousMode) window.scrollTo(0, mode === 'list' ? listY : mapY);
+        if (mode !== previousMode) placeScroll();
         save();
     });
     if ('IntersectionObserver' in window) {

@@ -78,8 +78,6 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 .region-sheet { position: absolute; z-index: 1100; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); opacity: 0; transform: translateX(18px); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
 .region-sheet.open { opacity: 1; transform: none; }
-/* While a sheet is sliding away it no longer takes taps meant for what is underneath. */
-.region-sheet:not(.open), .detail-layer:not(.open) { pointer-events: none; }
 /* align-items: start, because a button taller than its content centres that content and rows would look uneven. */
 .thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; align-items: start; }
 .thumb, .card { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }

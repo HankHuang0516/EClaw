@@ -93,19 +93,27 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function open({ width = 390, height = 844, locale = 'zh-TW', leaflet = true, libraryDelay = 0, brokenPhotos = [], touch = false, init = null } = {}) {
+async function open({ width = 390, height = 844, locale = 'zh-TW', leaflet = true, holdLibrary = null, brokenPhotos = [], touch = false, init = null } = {}) {
     const context = await browser.newContext({ viewport: { width, height }, locale, hasTouch: touch });
-    const net = { leaflet, libraryDelay };   // a test may change these while the page is open
+    // A test may change these while the page is open. holdLibrary, holdCards and holdPhoto.until are promises the
+    // matching requests wait for, so a test decides when (or whether) a slow answer arrives.
+    const net = { leaflet, holdLibrary, holdCards: null, holdPhoto: null };
     await context.route('**/*', async route => {
         const url = new URL(route.request().url());
-        if (url.origin === base) return route.continue();
+        if (url.origin === base) {
+            if (net.holdCards && url.pathname === '/api/aihankapps/stray-map/cards') await net.holdCards;
+            return route.continue();
+        }
         if (url.hostname === 'cdn.jsdelivr.net') {
             if (!net.leaflet) return route.abort();
-            if (net.libraryDelay) await new Promise(resolve => setTimeout(resolve, net.libraryDelay));
+            if (net.holdLibrary) await net.holdLibrary;
             return route.continue();
         }
         if (url.hostname === 'tile.openstreetmap.org') return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
-        if (url.origin === MEDIA) return brokenPhotos.some(part => url.pathname.endsWith(part)) ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
+        if (url.origin === MEDIA) {
+            if (net.holdPhoto && url.pathname.endsWith(net.holdPhoto.id)) { await net.holdPhoto.until; return route.fulfill({ status: 404, body: '' }); }
+            return brokenPhotos.some(part => url.pathname.endsWith(part)) ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
+        }
         return route.abort();
     });
     const page = await context.newPage();
@@ -122,6 +130,9 @@ const pins = page => page.evaluate(() => [...document.querySelectorAll('.pin')].
 const clickPin = (page, part) => page.evaluate(wanted => { const pin = [...document.querySelectorAll('.pin')].find(node => node.getAttribute('aria-label').includes(wanted)); if (!pin) throw Error(`no pin ${wanted}`); pin.click(); }, part);
 const refresh = page => page.evaluate(() => window.dispatchEvent(new Event('online')));
 const saved = page => page.evaluate(() => history.state.sm);
+// A promise a test can settle later, for the gates in open().
+const gate = () => { let release; const until = new Promise(resolve => { release = resolve; }); return { until, release }; };
+const until = async (check, message, timeout = 15000) => { const end = Date.now() + timeout; while (!(await check())) { if (Date.now() > end) assert.fail(message); await new Promise(resolve => setTimeout(resolve, 50)); } };
 const zoomUntilApart = async page => {
     for (let i = 0; i < 6 && (await pins(page)).some(pin => /個地區共 80 隻/.test(pin.label)); i++) { await clickPin(page, '個地區共 80 隻'); await page.waitForTimeout(900); }
 };
@@ -206,7 +217,8 @@ test('map: when its box changes size after it was drawn, tiles fill the new box 
 });
 
 test('a slow map library does not hold the page back: the count and the list are there first', async () => {
-    const { context, page, errors } = await open({ libraryDelay: 6000 });
+    const library = gate();
+    const { context, page, errors } = await open({ holdLibrary: library.until });
     try {
         assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 更新$/);
         assert.equal(await page.locator('.pin').count(), 0, 'the map is still on its way');
@@ -214,10 +226,33 @@ test('a slow map library does not hold the page back: the count and the list are
         await page.locator('#show-list').click();
         assert.equal(await page.locator('#cards .card').count(), 60);
         await page.locator('#show-map').click();
+        library.release();
         await page.waitForSelector('.pin', { timeout: 15000 });
         assert.equal((await pins(page)).reduce((sum, pin) => sum + pin.count, 0), 122);
+        // The library's stylesheet sits in front of the page's own, so the page's rules for the map box still win.
+        assert.equal(await page.evaluate(() => { const links = [...document.querySelectorAll('link[rel="stylesheet"]')].map(link => link.getAttribute('href')); return links.findIndex(href => href.includes('leaflet')) < links.findIndex(href => href.includes('style.css')); }), true);
+        assert.equal(await page.evaluate(() => getComputedStyle(document.getElementById('region-map')).backgroundColor), 'rgb(230, 237, 226)');
         assert.deepEqual(errors, []);
-    } finally { await context.close(); }
+    } finally { library.release(); await context.close(); }
+});
+
+test('a map library that arrives after the page gave up on waiting is still used: the Map button comes back', async () => {
+    const library = gate();
+    const { context, page, photos } = await open({ holdLibrary: library.until });
+    try {
+        // Eight seconds without the library: the list takes over and the page says why.
+        await page.waitForFunction(() => /無法載入/.test(document.getElementById('status').textContent), null, { timeout: 15000 });
+        assert.equal(await page.locator('#list-view').isVisible(), true);
+        assert.equal(await page.locator('#show-map').isDisabled(), true);
+        const before = await page.locator('head script[src*="leaflet"]').count();
+        library.release();
+        await page.waitForSelector('#show-map:not([disabled])', { timeout: 10000 });
+        assert.equal(await page.locator('head script[src*="leaflet"]').count(), before, 'the request already under way was used; it was not asked for again');
+        assert.equal(await page.locator('#list-view').isVisible(), true);
+        await page.locator('#show-map').click();
+        await page.waitForSelector('.pin');
+        assert.ok(photos.length > 0);
+    } finally { library.release(); await context.close(); }
 });
 
 test('layers: region photos, then one photo, and Back closes one layer at a time', async () => {
@@ -299,6 +334,95 @@ test('layers: a second region replaces the open sheet, a double tap opens one la
         await page.waitForTimeout(500);
         await clickPin(page, '台灣 · 台北市');
         await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a double click on a close button closes that one layer and reaches nothing behind it', async () => {
+    const { context, page, errors } = await open();
+    try {
+        await page.waitForSelector('.pin');
+        await clickPin(page, '高雄市'); await page.waitForSelector('#region-sheet.open');
+        await page.locator('#region-grid .thumb').first().click(); await page.waitForSelector('#detail.open');
+        await page.waitForTimeout(400);
+        await page.locator('#detail-close').dblclick();
+        await page.waitForFunction(() => document.getElementById('detail').hidden);
+        await page.waitForTimeout(700);
+        assert.equal(await page.locator('#detail').isHidden(), true, 'the second click opened no other photo');
+        assert.equal(await page.locator('#region-sheet').isVisible(), true, 'the second click did not close the region sheet');
+        assert.deepEqual((await saved(page)).layers, [{ t: 'region', keys: ['TW/KHH'] }]);
+        await page.locator('#region-close').dblclick();
+        await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
+        await page.waitForTimeout(700);
+        assert.deepEqual((await saved(page)).layers, []);
+        assert.equal(await page.locator('#map-view').isVisible(), true);
+        assert.equal(await page.locator('#region-sheet').isHidden(), true, 'the second click opened no other region');
+        assert.equal(new URL(page.url()).pathname, '/AiHankApps/stray-map/');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a second tap just after closing a photo does not land on the photo behind the close button', async () => {
+    const { context, page, errors } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.evaluate(() => window.scrollTo(0, 700)); await page.waitForTimeout(300);
+        const openNinth = async () => { await page.evaluate(() => document.querySelector('#cards .card:nth-child(9)').click()); await page.waitForSelector('#detail.open'); await page.waitForTimeout(400); };
+        await openNinth();
+        const box = await page.locator('#detail-close').boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+        await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
+        // Put a photo tile exactly behind where the close button will be.
+        const behind = await page.evaluate(([px, py]) => { for (let i = 0; i < 12; i++) { if (document.elementFromPoint(px, py)?.closest('.card')) return true; window.scrollBy(0, 30); } return false; }, [x, y]);
+        assert.equal(behind, true, 'a tile lies behind the close button');
+        await page.waitForTimeout(300);
+        await openNinth();
+        // Two taps on the same spot, a little apart: the second arrives while the sheet is fading.
+        await page.mouse.click(x, y); await page.waitForTimeout(120); await page.mouse.click(x, y);
+        await page.waitForTimeout(900);
+        assert.equal(await page.locator('#detail').isHidden(), true, 'the second tap did not open the photo that was behind the button');
+        assert.deepEqual((await saved(page)).layers, []);
+        assert.equal(await page.locator('#list-view').isVisible(), true);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a photo opened while the last one is still fading starts at its top, with focus inside', async () => {
+    const { context, page } = await open({ height: 520 });
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.locator('#cards .card >> nth=1').click(); await page.waitForSelector('#detail.open'); await page.waitForTimeout(400);
+        await page.evaluate(() => { document.querySelector('#detail .sheet-body').scrollTop = 200; });
+        assert.ok(await page.evaluate(() => document.querySelector('#detail .sheet-body').scrollTop) > 100, 'in this short window the photo sheet scrolls');
+        // Close it, and open another inside the 300 ms the first takes to fade.
+        await page.evaluate(async () => {
+            document.getElementById('detail-close').click();
+            await new Promise(resolve => window.addEventListener('popstate', resolve, { once: true }));
+            await new Promise(resolve => setTimeout(resolve, 30));
+            document.querySelector('#cards .card:nth-child(3)').click();
+        });
+        await page.waitForSelector('#detail.open');
+        assert.equal(await page.evaluate(() => document.querySelector('#detail .sheet-body').scrollTop), 0);
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'detail-close');
+        await page.waitForTimeout(500);
+        assert.equal(await page.locator('#detail').isVisible(), true, 'the earlier fade does not hide the new photo');
+    } finally { await context.close(); }
+});
+
+test('when the browser refuses a history entry, no layer opens without one, and the page keeps working', async () => {
+    const { context, page, errors } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.evaluate(() => { window.realPush = history.pushState; history.pushState = () => { throw new DOMException('too many calls', 'SecurityError'); }; });
+        await page.locator('#cards .card >> nth=3').click();
+        await page.waitForTimeout(400);
+        assert.equal(await page.locator('#detail').isHidden(), true, 'a photo with no step behind it would trap Back');
+        assert.deepEqual((await saved(page)).layers, []);
+        await page.locator('#show-map').click(); await page.waitForTimeout(300);
+        assert.equal(await page.locator('#list-view').isVisible(), true, 'the view does not change without a step either');
+        await page.evaluate(() => { history.pushState = window.realPush; });
+        await page.locator('#cards .card >> nth=3').click(); await page.waitForSelector('#detail.open');
+        await page.goBack(); await page.waitForFunction(() => document.getElementById('detail').hidden);
+        assert.equal(await page.locator('#list-view').isVisible(), true);
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
@@ -388,6 +512,21 @@ test('filters narrow the list, the map and the count together; search understand
     } finally { await context.close(); }
 });
 
+test('two spellings of one region are one region', async () => {
+    const original = state.cards;
+    const place = (card, regionCode) => ({ ...card, location: { ...card.location, regionCode } });
+    state.cards = makeCards().map((card, index) => index === 100 ? place(card, 'FR-974') : index === 101 ? place(card, 'FR-RE') : card);
+    const { context, page } = await open();
+    try {
+        await page.waitForSelector('.pin');
+        const options = await page.locator('#region option').allInnerTexts();
+        assert.equal(options.filter(option => option.includes('La Réunion')).length, 1, options.join());
+        await page.locator('#region').selectOption({ label: '法國 · La Réunion' });
+        assert.match(await text(page, '#status'), /^符合 2 隻（共 123 隻）/);
+        assert.ok((await pins(page)).some(pin => pin.label === '法國 · La Réunion，2 隻，查看照片'), JSON.stringify(await pins(page)));
+    } finally { state.cards = original; await context.close(); }
+});
+
 test('a refresh keeps photos already on screen, drops withdrawn cards, and an open photo says it was removed', async () => {
     const original = state.cards;
     const { context, page } = await open();
@@ -395,13 +534,16 @@ test('a refresh keeps photos already on screen, drops withdrawn cards, and an op
         await page.locator('#show-list').click();
         await page.waitForSelector('#cards .card img');
         await page.evaluate(() => { document.querySelector('#cards .card:nth-child(2) img').dataset.kept = 'yes'; });
+        // The source corrects the second card's region. The new words appear on the same tile, around the same photo element.
+        const corrected = original.map((card, index) => index === 1 ? { ...card, location: { ...card.location, regionCode: 'TW-TPE' } } : card);
+        state.cards = corrected;
         let calls = state.calls;
         await refresh(page);
-        await page.waitForTimeout(500);
+        await page.waitForFunction(() => /台北市/.test(document.querySelector('#cards .card:nth-child(2)').textContent));
         assert.ok(state.calls > calls, 'the cards were read again');
         assert.equal(await page.evaluate(() => document.querySelector('#cards .card:nth-child(2) img').dataset.kept), 'yes', 'the same photo element stays in place');
         await page.locator('#cards .card >> nth=2').click(); await page.waitForSelector('#detail.open');
-        state.cards = original.filter((_card, index) => index !== 2);
+        state.cards = corrected.filter((_card, index) => index !== 2);
         calls = state.calls;
         await refresh(page);
         await page.waitForFunction(() => !document.getElementById('detail-removed').hidden);
@@ -415,7 +557,7 @@ test('a refresh keeps photos already on screen, drops withdrawn cards, and an op
     } finally { state.cards = original; await context.close(); }
 });
 
-test('a photo is called removed only after a read says so; while the connection is down it waits, then opens by itself', async () => {
+test('a photo is called removed only after a read says so; while the connection is down its sheet says so and can be closed, then shows the photo', async () => {
     const { context, page } = await open();
     try {
         await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
@@ -425,13 +567,128 @@ test('a photo is called removed only after a read says so; while the connection 
         state.down = true;
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => /連不上/.test(document.getElementById('status').textContent));
-        assert.equal(await page.locator('#detail').isHidden(), true);
+        // The layer the history entry stands for is on screen, so Back and the close button have something to close.
+        assert.equal(await page.locator('#detail').isVisible(), true);
+        assert.match(await text(page, '#detail-removed'), /^\d{2}:\d{2} 起連不上，會自動重新讀取$/);
         assert.doesNotMatch(await page.locator('body').innerText(), /已由來源下架/);
+        assert.equal(await page.locator('#detail-photo img').count(), 0);
         state.down = false;
-        await page.waitForSelector('#detail.open', { timeout: 20000 });
+        await page.waitForFunction(() => !document.getElementById('detail-content').hidden, null, { timeout: 20000 });
         assert.equal(await page.locator('#detail-removed').isHidden(), true);
         assert.equal(await text(page, '#detail-title'), '🐶 狗 · 拾獲');
+        await page.locator('#detail-close').click();
+        await page.waitForFunction(() => document.getElementById('detail').hidden);
+        assert.equal(await page.locator('#cards .card').count(), 60);
     } finally { state.down = false; await context.close(); }
+});
+
+test('a photo that slips beyond the pages read is looked for further down, not called removed', async () => {
+    const original = state.cards, all = manyCards(1150);
+    state.cards = all;
+    const { context, page } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.locator('#cards .card >> nth=5').click(); await page.waitForSelector('#detail.open');
+        // From here on, keep every notice the photo sheet ever shows in place of the photo.
+        await page.evaluate(() => {
+            window.notices = [];
+            new MutationObserver(() => { const node = document.getElementById('detail-removed'); if (!node.hidden) window.notices.push(node.textContent); })
+                .observe(document.getElementById('detail'), { subtree: true, childList: true, attributes: true, characterData: true });
+        });
+        // 1,100 newer animals arrive in front of it: it is now on the sixth page, beyond the five usually read.
+        state.cards = [...manyCards(2250).slice(1150), ...all];
+        let calls = state.calls;
+        await refresh(page);
+        await until(() => state.calls >= calls + 6, 'the page read on past its usual five pages to find the open photo');
+        await page.waitForTimeout(600);
+        assert.deepEqual(await page.evaluate(() => window.notices), [], 'the photo was never replaced by a notice');
+        assert.equal(await page.locator('#detail-photo img').count(), 1);
+        assert.equal(await page.locator('#detail-content').isVisible(), true);
+        // When the source really drops it, a read of every page says so.
+        state.cards = state.cards.filter(card => card.id !== id(6));
+        calls = state.calls;
+        await refresh(page);
+        await page.waitForFunction(() => !document.getElementById('detail-removed').hidden && document.getElementById('detail-removed').textContent === '這則已由來源下架。', null, { timeout: 20000 });
+        assert.ok(state.calls >= calls + 12, 'every page was read before saying so');
+    } finally { state.cards = original; await context.close(); }
+});
+
+test('with the connection down past the cards\' time limit, photos leave the screen but nothing is called removed or empty; they return by themselves', async () => {
+    const original = state.cards;
+    state.cards = makeCards().map(card => ({ ...card, visibleUntil: new Date(Date.now() + 9000).toISOString() }));
+    const { context, page } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.locator('#cards .card >> nth=12').click(); await page.waitForSelector('#detail.open');
+        state.down = true; await refresh(page);
+        // Every card runs out of time while nothing can be read.
+        await page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 0, null, { timeout: 30000 });
+        assert.match(await text(page, '#status'), /^\d{2}:\d{2} 起連不上，會自動重新讀取$/, 'no count is claimed');
+        assert.equal(await page.locator('#empty').isHidden(), true, 'the list does not claim there are no animals');
+        assert.match(await text(page, '#detail-removed'), /^\d{2}:\d{2} 起連不上，會自動重新讀取$/);
+        assert.equal(await page.locator('#detail-photo img').count(), 0, 'a photo past its time is not kept on screen');
+        assert.doesNotMatch(await page.locator('body').innerText(), /已由來源下架|目前沒有公開的動物照片/);
+        state.cards = makeCards(); state.down = false;
+        await refresh(page);   // the network is back
+        await page.waitForFunction(() => !document.getElementById('detail-content').hidden && document.querySelector('#detail-photo img'), null, { timeout: 20000 });
+        assert.equal(await text(page, '#detail-title'), '🐶 狗 · 拾獲');
+        assert.match(await text(page, '#status'), /^123 隻/);
+    } finally { state.cards = original; state.down = false; await context.close(); }
+});
+
+test('an earlier photo whose request fails late does not wipe the photo now on screen', async () => {
+    const hold = gate();
+    const { context, page, net } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        // Card 40 is far down the list, so only its own sheet asks for its photo; that request hangs, then fails.
+        net.holdPhoto = { id: id(40), until: hold.until };
+        await page.evaluate(wanted => document.querySelector(`#cards .card[data-id="${wanted}"]`).click(), id(40));
+        await page.waitForSelector('#detail.open');
+        await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
+        await page.locator('#cards .card >> nth=2').click(); await page.waitForSelector('#detail.open');
+        await page.waitForFunction(() => { const img = document.querySelector('#detail-photo img'); return img && img.complete && img.naturalWidth > 0; });
+        hold.release();
+        await page.waitForTimeout(800);
+        assert.equal(await page.locator('#detail-photo img').evaluate(img => img.complete && img.naturalWidth > 0), true);
+        assert.equal(await page.locator('#detail-photo.missing').count(), 0);
+    } finally { hold.release(); await context.close(); }
+});
+
+test('a read that hangs is given up after fifteen seconds and tried again', async () => {
+    const { context, page, net } = await open();
+    try {
+        net.holdCards = new Promise(() => {});   // the next read gets no answer at all
+        await refresh(page);
+        await page.waitForTimeout(8000);
+        assert.doesNotMatch(await text(page, '#status'), /連不上/, 'not yet: a slow answer is still an answer');
+        await page.waitForFunction(() => /連不上/.test(document.getElementById('status').textContent), null, { timeout: 12000 });
+        net.holdCards = null;
+        await page.waitForFunction(() => /更新$/.test(document.getElementById('status').textContent), null, { timeout: 15000 });
+        assert.match(await text(page, '#status'), /^123 隻/);
+    } finally { await context.close(); }
+});
+
+test('a mistake while drawing is not reported as a lost connection, and reading goes on', async () => {
+    const { context, page, errors } = await open();
+    try {
+        await page.waitForSelector('.pin');
+        await page.evaluate(() => {
+            window.realFormat = Object.getOwnPropertyDescriptor(Intl.NumberFormat.prototype, 'format');
+            Object.defineProperty(Intl.NumberFormat.prototype, 'format', { configurable: true, get() { throw new Error('synthetic drawing fault'); } });
+        });
+        let calls = state.calls;
+        await refresh(page);
+        await until(() => state.calls > calls, 'the read still happened');
+        await page.waitForTimeout(500);
+        assert.doesNotMatch(await text(page, '#status'), /連不上/);
+        await page.evaluate(() => { Object.defineProperty(Intl.NumberFormat.prototype, 'format', window.realFormat); });
+        calls = state.calls;
+        await refresh(page);
+        await until(() => state.calls > calls, 'and the next read happens too');
+        await page.waitForFunction(() => /^123 隻 · \d{2}:\d{2} 更新$/.test(document.getElementById('status').textContent));
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
 });
 
 test('a card whose time is up leaves by itself, without waiting for the next read', async () => {
@@ -468,32 +725,47 @@ test('a device clock that is days off does not hide the cards: their time limit 
 test('more than a thousand cards: a thousand at first, the rest as the list is scrolled, and a filter reads them all', async () => {
     const original = state.cards;
     state.cards = manyCards(1150);
-    const { context, page } = await open();
+    const scrollUntil = (page, wanted) => page.evaluate(async total => {
+        for (let i = 0; i < 80 && document.querySelectorAll('#cards .card').length < total; i++) {
+            window.scrollTo(0, document.documentElement.scrollHeight); await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        return document.querySelectorAll('#cards .card').length;
+    }, wanted);
     try {
-        assert.match(await text(page, '#status'), /^1,000 隻 · \d{2}:\d{2} 更新 · 還有更多$/);
-        // A filter has to cover every card, so the remaining pages are read without being asked.
-        await page.locator('#kinds .chip', { hasText: '貓' }).click();
-        await page.waitForFunction(() => /^符合 575 隻（共 1,150 隻）/.test(document.getElementById('status').textContent));
-        assert.doesNotMatch(await text(page, '#status'), /還有更多/);
-        // With the filter off, the page goes back to reading only as much as the visitor asked for.
-        await page.locator('#kinds .chip', { hasText: '全部' }).click();
-        await refresh(page);
-        await page.waitForFunction(() => /^1,000 隻 · .*還有更多$/.test(document.getElementById('status').textContent));
-        // Scrolling to the end of the list brings in the rest.
-        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
-        await page.evaluate(async () => {
-            for (let i = 0; i < 80 && document.querySelectorAll('#cards .card').length < 1150; i++) {
-                window.scrollTo(0, document.documentElement.scrollHeight); await new Promise(resolve => setTimeout(resolve, 150));
-            }
-        });
-        assert.equal(await page.locator('#cards .card').count(), 1150);
-        assert.match(await text(page, '#status'), /^1,150 隻 · \d{2}:\d{2} 更新$/);
-        // Having scrolled that far is itself a request: the next read still brings every card.
-        await refresh(page);
-        await page.waitForTimeout(1500);
-        assert.match(await text(page, '#status'), /^1,150 隻 · \d{2}:\d{2} 更新$/);
-        assert.equal(await page.locator('#cards .card').count(), 1150);
-    } finally { state.cards = original; await context.close(); }
+        let { context, page } = await open();
+        try {
+            assert.match(await text(page, '#status'), /^1,000 隻 · \d{2}:\d{2} 更新 · 還有更多$/);
+            // A filter has to cover every card, so the remaining pages are read without being asked.
+            await page.locator('#kinds .chip', { hasText: '貓' }).click();
+            await page.waitForFunction(() => /^符合 575 隻（共 1,150 隻）/.test(document.getElementById('status').textContent));
+            assert.doesNotMatch(await text(page, '#status'), /還有更多/);
+            // With the filter off, the page goes back to reading only as much as the visitor asked for.
+            await page.locator('#kinds .chip', { hasText: '全部' }).click();
+            await refresh(page);
+            await page.waitForFunction(() => /^1,000 隻 · .*還有更多$/.test(document.getElementById('status').textContent));
+            // Scrolling to the end of the list brings in the rest.
+            await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+            assert.equal(await scrollUntil(page, 1150), 1150);
+            assert.match(await text(page, '#status'), /^1,150 隻 · \d{2}:\d{2} 更新$/);
+        } finally { await context.close(); }
+
+        // Cards a filter brought in, then scrolled deep into: that is asking for them, so later reads keep bringing that many.
+        ({ context, page } = await open());
+        try {
+            await page.locator('#kinds .chip', { hasText: '貓' }).click();
+            await page.waitForFunction(() => /^符合 575 隻（共 1,150 隻）/.test(document.getElementById('status').textContent));
+            await page.locator('#kinds .chip', { hasText: '全部' }).click();
+            await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+            const shown = await scrollUntil(page, 1020);
+            assert.ok(shown >= 1020 && shown < 1150, `stopped part way down the list, at ${shown}`);
+            const calls = state.calls;
+            await refresh(page);
+            await until(() => state.calls >= calls + 6, 'the next read brought six pages, enough for the cards scrolled to');
+            await page.waitForTimeout(500);
+            assert.match(await text(page, '#status'), /^1,150 隻 · \d{2}:\d{2} 更新$/);
+            assert.ok(await page.locator('#cards .card').count() >= 1020);
+        } finally { await context.close(); }
+    } finally { state.cards = original; }
 });
 
 test('an outage keeps current cards, says since when, and the page reads again by itself', async () => {
@@ -563,6 +835,46 @@ test('a visit to Settings and back from the map restores the open region and whe
     } finally { await context.close(); }
 });
 
+test('a saved list position is not applied to the map when the visitor goes Back before the cards arrive', async () => {
+    const { context, page, net } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.evaluate(() => window.scrollTo(0, 900)); await page.waitForTimeout(400);
+        // The same tab loaded again with nothing remembered and a slow first read.
+        await page.evaluate(() => sessionStorage.clear());
+        const cards = gate(); net.holdCards = cards.until;
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.getElementById('show-list').getAttribute('aria-pressed') === 'true');
+        await page.goBack();   // to the map, while the list's cards are still on their way
+        await page.waitForFunction(() => !document.getElementById('map-view').hidden);
+        net.holdCards = null; cards.release();
+        await page.waitForFunction(() => /\d+ 隻/.test(document.getElementById('status').textContent));
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(() => window.scrollY), 0, 'the map stays where the map was left');
+        // Forward to the list again: now it has its cards and is put back where it was.
+        await page.goForward();
+        await page.waitForFunction(() => Math.abs(window.scrollY - 900) < 4);
+    } finally { await context.close(); }
+});
+
+test('when the map cannot be loaded, the list that takes over is where the visitor last left the list', async () => {
+    const { context, page, net } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.evaluate(() => window.scrollTo(0, 900)); await page.waitForTimeout(400);
+        // Back to the map with Back, which leaves the list where it is (reaching for the Map button would scroll it).
+        await page.goBack(); await page.waitForFunction(() => !document.getElementById('map-view').hidden); await page.waitForTimeout(400);
+        assert.equal((await saved(page)).listY, 900);
+        net.leaflet = false;
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => /無法載入/.test(document.getElementById('status').textContent));
+        assert.equal(await page.locator('#list-view').isVisible(), true);
+        await page.waitForFunction(() => Math.abs(window.scrollY - 900) < 4);
+        await page.evaluate(() => window.scrollTo(0, 950)); await page.waitForTimeout(500);
+        assert.equal((await saved(page)).listY, 950, 'and scrolling the list from there is remembered as the list\'s position');
+    } finally { await context.close(); }
+});
+
 test('text from a source is shown as text, and links outside the allowed sources are not offered', async () => {
     const { context, page } = await open();
     try {
@@ -614,7 +926,8 @@ test('language: labels, counts, dates and place names follow the chosen language
     } finally { await context.close(); }
 });
 
-test('photos: only those in view are requested, and reopening a region or changing language asks for none again', async () => {
+test('photos: only those in view are requested, and reopening a region, changing language or a new count asks for none again', async () => {
+    const original = state.cards;
     const { context, page, photos } = await open();
     try {
         await page.waitForSelector('.pin img');
@@ -631,10 +944,17 @@ test('photos: only those in view are requested, and reopening a region or changi
         await page.evaluate(() => window.StrayMapLanguage.setLocale('en')); await page.waitForTimeout(400);
         assert.equal(await text(page, '#region-title'), 'Taiwan · Kaohsiung City · 20 animals');
         assert.equal(await page.locator('#region-grid .thumb >> nth=0').getAttribute('aria-label'), 'Cat · Taiwan · Kaohsiung City: view photo and details');
-        // A new count on a thumbnail rewrites the number; it does not fetch the picture again.
-        await refresh(page); await page.waitForTimeout(600);
-        assert.equal(photos.length, afterOpen, 'reopening the region, changing language and a fresh read reuse the photos already loaded');
-    } finally { await context.close(); }
+        assert.equal(photos.length, afterOpen, 'reopening the region and changing language reuse the photos already loaded');
+        // One Kaohsiung animal fewer: the number on its thumbnail changes and its picture is not fetched again.
+        await page.locator('#region-close').click(); await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
+        await page.waitForTimeout(400);
+        const beforeCount = photos.length;
+        state.cards = original.filter((_card, index) => index !== 85);
+        await refresh(page);
+        await page.waitForFunction(() => [...document.querySelectorAll('.pin')].some(pin => pin.getAttribute('aria-label').startsWith('Taiwan · Kaohsiung City: 19 animals')));
+        await page.waitForTimeout(400);
+        assert.equal(photos.length, beforeCount, 'the thumbnail kept its photo');
+    } finally { state.cards = original; await context.close(); }
 });
 
 test('without the map library the page says so and the list still works; once the library can be reached the map is offered again', async () => {
