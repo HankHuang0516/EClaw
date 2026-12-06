@@ -550,7 +550,7 @@ test('a refresh keeps photos already on screen, drops withdrawn cards, and an op
         await refresh(page);
         await page.waitForFunction(() => !document.getElementById('detail-removed').hidden);
         assert.ok(state.calls > calls, 'it was a read from the source that said the card is gone');
-        assert.equal(await text(page, '#detail-removed'), '這則已由來源下架。');
+        assert.equal(await text(page, '#detail-removed'), '這則已不在目前的公開清單中。');
         assert.equal(await page.locator('#detail-photo img').count(), 0, 'a withdrawn photo leaves the screen');
         assert.match(await text(page, '#status'), /^122 隻/);
         await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
@@ -572,7 +572,7 @@ test('a photo is called removed only after a read says so; while the connection 
         // The layer the history entry stands for is on screen, so Back and the close button have something to close.
         assert.equal(await page.locator('#detail').isVisible(), true);
         assert.match(await text(page, '#detail-removed'), /^\d{2}:\d{2} 起連不上，會自動重新讀取$/);
-        assert.doesNotMatch(await page.locator('body').innerText(), /已由來源下架/);
+        assert.doesNotMatch(await page.locator('body').innerText(), /已不在目前的公開清單/);
         assert.equal(await page.locator('#detail-photo img').count(), 0);
         state.down = false;
         await page.waitForFunction(() => !document.getElementById('detail-content').hidden, null, { timeout: 20000 });
@@ -610,7 +610,7 @@ test('a photo that slips beyond the pages read is looked for further down, not c
         state.cards = state.cards.filter(card => card.id !== id(6));
         calls = state.calls;
         await refresh(page);
-        await page.waitForFunction(() => !document.getElementById('detail-removed').hidden && document.getElementById('detail-removed').textContent === '這則已由來源下架。', null, { timeout: 20000 });
+        await page.waitForFunction(() => !document.getElementById('detail-removed').hidden && document.getElementById('detail-removed').textContent === '這則已不在目前的公開清單中。', null, { timeout: 20000 });
         assert.ok(state.calls >= calls + 12, 'every page was read before saying so');
     } finally { state.cards = original; await context.close(); }
 });
@@ -629,7 +629,7 @@ test('with the connection down past the cards\' time limit, photos leave the scr
         assert.equal(await page.locator('#empty').isHidden(), true, 'the list does not claim there are no animals');
         assert.match(await text(page, '#detail-removed'), /^\d{2}:\d{2} 起連不上，會自動重新讀取$/);
         assert.equal(await page.locator('#detail-photo img').count(), 0, 'a photo past its time is not kept on screen');
-        assert.doesNotMatch(await page.locator('body').innerText(), /已由來源下架|目前沒有公開的動物照片/);
+        assert.doesNotMatch(await page.locator('body').innerText(), /已不在目前的公開清單|目前沒有公開的動物照片/);
         state.cards = makeCards(); state.down = false;
         await refresh(page);   // the network is back
         await page.waitForFunction(() => !document.getElementById('detail-content').hidden && document.querySelector('#detail-photo img'), null, { timeout: 20000 });

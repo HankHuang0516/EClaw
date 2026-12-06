@@ -85,7 +85,7 @@
     "mapClusterMany": "{regions} 個地區共 {count}，放大地圖",
     "regionsCount": "{count} 個地區",
     "mapNoRegion": "另有 {count}無法放上地圖，請切到列表查看。",
-    "removed": "這則已由來源下架。",
+    "removed": "這則已不在目前的公開清單中。",
     "mapClusterManyOpen": "{regions} 個地區共 {count}，查看照片",
     "regionOther": "{country}（其他地區）"
   },
@@ -175,7 +175,7 @@
     "mapClusterMany": "{regions} 个地区共 {count}，放大地图",
     "regionsCount": "{count} 个地区",
     "mapNoRegion": "另有 {count}无法放到地图上，请切到列表查看。",
-    "removed": "这则已由来源下架。",
+    "removed": "这则已不在目前的公开清单中。",
     "mapClusterManyOpen": "{regions} 个地区共 {count}，查看照片",
     "regionOther": "{country}（其他地区）"
   },
@@ -265,7 +265,7 @@
     "mapClusterMany": "{count} in {regions} regions, zoom in",
     "regionsCount": "{count} regions",
     "mapNoRegion": "{count} cannot be placed on the map. Switch to the list to see every photo.",
-    "removed": "This listing has been removed by the source.",
+    "removed": "This listing is no longer in the current public list.",
     "mapClusterManyOpen": "{count} in {regions} regions, view photos",
     "regionOther": "{country} (other areas)"
   },
@@ -355,7 +355,7 @@
     "mapClusterMany": "{regions}地域に{count}、地図を拡大",
     "regionsCount": "{count}地域",
     "mapNoRegion": "{count}は地図に表示できません。一覧でご確認ください。",
-    "removed": "この情報は提供元で掲載が終了しました。",
+    "removed": "この情報は現在の公開リストにありません。",
     "mapClusterManyOpen": "{regions}地域に{count}、写真を見る",
     "regionOther": "{country}（その他の地域）"
   },
@@ -445,7 +445,7 @@
     "mapClusterMany": "{regions}개 지역에 {count}, 지도 확대",
     "regionsCount": "{count}개 지역",
     "mapNoRegion": "{count}는 지도에 표시할 수 없습니다. 목록에서 확인하세요.",
-    "removed": "이 게시물은 출처에서 내려졌습니다.",
+    "removed": "이 게시물은 현재 공개 목록에 없습니다.",
     "mapClusterManyOpen": "{regions}개 지역에 {count}, 사진 보기",
     "regionOther": "{country}(기타 지역)"
   },
@@ -535,7 +535,7 @@
     "mapClusterMany": "{count} ใน {regions} พื้นที่ ขยายแผนที่",
     "regionsCount": "{count} พื้นที่",
     "mapNoRegion": "อีก {count} ไม่สามารถแสดงบนแผนที่ได้ โปรดดูในรายการ",
-    "removed": "ประกาศนี้ถูกนำออกโดยแหล่งข้อมูลแล้ว",
+    "removed": "ประกาศนี้ไม่อยู่ในรายการสาธารณะปัจจุบันแล้ว",
     "mapClusterManyOpen": "{count} ใน {regions} พื้นที่ ดูรูป",
     "regionOther": "{country} (พื้นที่อื่น)"
   },
@@ -625,7 +625,7 @@
     "mapClusterMany": "{count} ở {regions} khu vực, phóng to bản đồ",
     "regionsCount": "{count} khu vực",
     "mapNoRegion": "{count} không thể hiển thị trên bản đồ; hãy chuyển sang danh sách để xem.",
-    "removed": "Tin này đã được nguồn gỡ xuống.",
+    "removed": "Tin này không còn trong danh sách công khai hiện tại.",
     "mapClusterManyOpen": "{count} ở {regions} khu vực, xem ảnh",
     "regionOther": "{country} (khu vực khác)"
   },
@@ -715,7 +715,7 @@
     "mapClusterMany": "{count} di {regions} wilayah, perbesar peta",
     "regionsCount": "{count} wilayah",
     "mapNoRegion": "{count} tidak dapat ditampilkan di peta; buka daftar untuk melihatnya.",
-    "removed": "Pengumuman ini telah diturunkan oleh sumber.",
+    "removed": "Pengumuman ini tidak lagi ada dalam daftar publik saat ini.",
     "mapClusterManyOpen": "{count} di {regions} wilayah, lihat foto",
     "regionOther": "{country} (wilayah lain)"
   }
