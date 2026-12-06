@@ -447,9 +447,11 @@ const client = new Client({ connectionString: process.env.DATABASE_URL, connecti
 
 const BACKENDS = [
   { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], appDirs: ['/app/server', '/app'], script: rebound,
-    railway: { project: 'rebound-live', projectId: '642452f8-405c-4d07-8565-bd409a136fe8', environment: 'production', service: 'rebound-api' } },
+    railway: { project: 'rebound-live', projectId: '642452f8-405c-4d07-8565-bd409a136fe8', environment: 'production', service: 'rebound-api',
+      wakeUrl: 'https://rebound-api-production-801c.up.railway.app/health' } },
   { id: 'summit', name: '活字戰紀伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], appDirs: ['/app'], script: summit,
-    railway: { project: 'noble-fascination', projectId: '68db2b85-9ead-420e-abec-587eb84b41b1', environment: 'production', service: 'summit-battle-api' } },
+    railway: { project: 'noble-fascination', projectId: '68db2b85-9ead-420e-abec-587eb84b41b1', environment: 'production', service: 'summit-battle-api',
+      wakeUrl: 'https://summit-battle-api-production.up.railway.app/health' } },
   { id: 'wishlist', name: 'Wishlist.ai', apps: ['weesh'], appDirs: ['/app/server', '/app'], script: wishlist,
     railway: { project: 'thorough-presence', projectId: 'c4bb972e-46b8-4e54-a9d1-5d38f619879a', environment: 'production', service: 'wishlist-app' } },
 ];

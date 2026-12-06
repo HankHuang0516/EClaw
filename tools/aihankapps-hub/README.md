@@ -15,6 +15,9 @@ node tools/aihankapps-hub/collect.js --only rebound    # one back-end: rebound, 
    (the same channel as `tools/aihankapps-gifts`). It uses the container's own database connection, asks only
    `SELECT` questions, each in its own read-only transaction with a 20 s limit, and prints one `GIFT_RESULT` line of
    daily counts and totals. No row, account, device or message content leaves the container.
+   The game servers sleep when idle (since 2026-12-04) and a sleeping service refuses `railway ssh`, so their entries
+   carry `wakeUrl` (the same health check the hub probes): the transport GETs it until the service answers, then
+   connects, and wakes it once more if the shell still finds it asleep.
 2. `collect.js` checks the result (`toEnvelope`): only that back-end's apps, only metrics the hub knows, nothing after
    the collection day, at most 60 KB.
 3. With `--commit`, it runs `backend/scripts/aihankapps-hub-import.js` inside the EClaw container, which stores the

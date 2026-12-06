@@ -54,7 +54,7 @@
       "rationale": "major 等級與上限採 Hank 核准過的 2026-10-07 普天同慶禮包（火花 6,000 點＋四種消耗卡各 1 張，約 NT$300）。標價換算沿用當時的算法：火花按 1,000 點 NT$30 的比例、消耗卡每張 NT$30。伺服器的 limited_campaign 只收這四種消耗卡，永久權益會被拒絕。",
       "delivery": {
         "adapter": "rebound",
-        "railway": { "project": "rebound-live", "projectId": "642452f8-405c-4d07-8565-bd409a136fe8", "environment": "production", "service": "rebound-api" },
+        "railway": { "project": "rebound-live", "projectId": "642452f8-405c-4d07-8565-bd409a136fe8", "environment": "production", "service": "rebound-api", "wakeUrl": "https://rebound-api-production-801c.up.railway.app/health" },
         "toolSha256": {
           "src/admin.mjs": "50e8164c08189807cccfb5dbffe53351aa356f24c3bcced9d239cc1de657b659",
           "src/campaign-deadline.mjs": "59e360ffd49e39b497a5329e0bcdb625aef98977f76b3f6efb110a5628793624"
@@ -100,7 +100,7 @@
       "rationale": "一局的金幣收入約數十枚（前 36 輪合計 72 金）；道具基礎價 5–30 金，稀有 2.25 倍、傳說 5 倍，神秘至少 12,000 金。100 金約等於一到兩局收入，買得到幾件普通或稀有道具，不會動到神秘道具的稀有度。伺服器允許到 10,000，這裡自行把上限壓在 300。金幣沒有對台幣的售價，所以文案不寫金額。共用造型是付費商品，不放進自動核准的獎勵。",
       "delivery": {
         "adapter": "typeforge",
-        "railway": { "project": "noble-fascination", "projectId": "68db2b85-9ead-420e-abec-587eb84b41b1", "environment": "production", "service": "summit-battle-api" },
+        "railway": { "project": "noble-fascination", "projectId": "68db2b85-9ead-420e-abec-587eb84b41b1", "environment": "production", "service": "summit-battle-api", "wakeUrl": "https://summit-battle-api-production.up.railway.app/health" },
         "testRailway": { "project": "noble-fascination", "projectId": "68db2b85-9ead-420e-abec-587eb84b41b1", "environment": "cosmetics-test", "service": "summit-battle-api-test" },
         "product": "dual-city",
         "appDir": "/app",
