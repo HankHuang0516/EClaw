@@ -298,6 +298,16 @@ function dispatchFraudAppFeedback(kind) {
 }
 app.use('/api/fraud-app-feedback', dispatchFraudAppFeedback('intake'));
 app.use('/api/admin/fraud-app-feedback', cookieParser(), dispatchFraudAppFeedback('admin'));
+// Public feedback is bounded and terminates before the shared parser and request logging.
+const strayMapFeedbackModule = require('./stray-map-feedback');
+const strayMapFeedbackSlot = { intake: null };
+app.use('/api/aihankapps/stray-map/feedback', (req, res) => {
+    res.set('Cache-Control', 'private, no-store, max-age=0');
+    if (!strayMapFeedbackSlot.intake) return res.status(503).json({ success: false, saved: false, error: 'unavailable' });
+    return strayMapFeedbackSlot.intake(req, res, error => {
+        if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, saved: false, error: error ? 'unavailable' : 'not_found' });
+    });
+});
 app.use(express.json({
     verify: (req, _res, buf) => {
         // Capture raw body for Discord signature verification
@@ -1264,6 +1274,8 @@ const globalApiLimiter = rateLimit({
     message: { success: false, error: 'Too many requests — try again shortly' },
 });
 app.use('/api', globalApiLimiter);
+// Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes.
+app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter());
 
 const authLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -1928,6 +1940,7 @@ app.get('/api/help', (req, res) => {
         paper_beta_feedback: ['paper beta feedback', 'paper-beta-feedback', '紙上彈兵回饋', '纸上弹兵反馈'],
         taaze_demo_share: ['taaze demo', 'taaze-demo', 'demo share', 'demo 分享', '示範分享'],
         aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据'],
+        stray_map_web: ['stray map', 'stray-map', '浪浪地圖', '浪浪地图', '動物通報', '动物通报'],
         dot_progress: ['dot progress', 'dot-progress', 'dot 專案進度', '專案進度', '待決策', 'pending decision', '催進度', 'push progress', 'work timeline', 'work interval', '歷史時程表', '历史时程表', '工作時程', 'gantt', 'schedule', 'planned schedule', '甘特圖', '甘特图', '預計排程', '预计排程'],
         messaging:  ['speakto','broadcast','發訊','reply','transform','message','send','私訊','廣播','メッセージ','送信','메시지','전송','ส่งข้อความ','ข้อความ','ส่ง','gửi tin nhắn','tin nhắn','gửi','phát sóng','kirım pesan','pesan','mengirim','envoyer message','diffusion','enviar mensaje','transmitir','hantar mesej','mesej','menghantar'],
         kanban:     ['card','看板','任務','move','派任','assign','kanban','卡片','create task','建立任務','カード','タスク','칸반','카드','작업','กระดาน','บัตร','จัดการงาน','bảng','thẻ','quản lý công việc','papan','kartu','manajemen tugas','tableau','carte','gestion tâches','tablero','tarjeta','gestión tareas','kad','pengurusan tugas','history','archived','archive','restore','封存','歷史','還原','漏斗','過濾','filter','funnel'],
@@ -2009,6 +2022,10 @@ app.get('/api/help', (req, res) => {
             { title: 'Read retained private planned-schedule revisions; Undo saves a prior board with the current version and a fresh requestId', curl: `curl -s "${apiBase}/api/dot-progress/schedule/2040-07-19/history?offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Preview an explicitly selected historical schedule revision: exact added IDs, protected later edits and current version; no write', curl: `curl -s "${apiBase}/api/dot-progress/schedule/2040-07-19/recovery-preview?revision=SOURCE_VERSION" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Recover only owner-selected eligible derived rows as a new retained revision; preserve every other row and display order', curl: `curl -s -X POST "${apiBase}/api/dot-progress/schedule/2040-07-19/recovery" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/SAFE_SCHEDULE_RECOVERY.json\n# Fields: requestId, current version, sourceRevision (the reviewed historical version), removeIds (nonempty unique eligible IDs selected by the owner). The server rechecks complete later history and source-time actual snapshots. Any later row or actual change is protected; stale, incomplete or excessive history fails closed. No automatic cleanup, timeline/push changes or history deletion. Undo uses a fresh ordinary versioned PUT with the retained before rows and rowOrder.` }
+        ],
+        stray_map_web: [
+            { title: 'Read public Stray Map photo cards (anonymous, cursor pagination; positions are coarse and not map pins)', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/cards"` },
+            { title: 'Submit Stray Map web feedback (anonymous write-only, bounded and rate-limited; category, message and unique id; reports are readable only by the existing Hub admin)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/feedback" -H "Content-Type: application/json" --data-binary @/LOCAL/OWN_FEEDBACK.json` },
         ],
         aihankapps_hub: [
             { title: 'AiHankApps 管理中樞 page (existing admin portal session only; an anonymous browser is sent to sign in, a non-admin account gets 403)', curl: `curl -s "${apiBase}/AiHankApps/hub/" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
@@ -5879,6 +5896,9 @@ const fraudAppFeedbackRouters = fraudAppFeedbackModule.createRouters({
 });
 fraudAppFeedbackSlot.intake = fraudAppFeedbackRouters.intake;
 fraudAppFeedbackSlot.admin = fraudAppFeedbackRouters.admin;
+strayMapFeedbackSlot.intake = strayMapFeedbackModule.createRouter({
+    getPool: () => chatPool, isReady: () => persistenceReady,
+});
 adminDemoRuntimeSlot.router = privateDemoRuntime.createRouter({
     authMiddleware: adminAuth, adminMiddleware: adminCheck,
     getPool: () => chatPool, isReady: () => persistenceReady,

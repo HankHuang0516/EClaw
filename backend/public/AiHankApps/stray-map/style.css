@@ -1,0 +1,149 @@
+/* Colours follow the Stray Map App: paper background, deep slate text, teal actions. */
+:root {
+    --paper: #fff9ec; --surface: #fff; --ink: #24333b; --muted: #5a6a70; --line: #e4e6da;
+    --teal: #4b9b8a; --teal-button: #39806f; --teal-ink: #2c6a5c; --mint: #ddf3e8; --photo: #f1ecdf;
+    --shadow: 0 8px 28px rgba(36, 51, 59, .18);
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Helvetica Neue", sans-serif;
+    font-size: 16px; color: var(--ink); background: var(--paper);
+}
+* { box-sizing: border-box; }
+html.locked { overflow: hidden; }
+body { margin: 0; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus-visible { outline: 3px solid var(--teal-button); outline-offset: 2px; }
+
+/* Stays in reach while the list scrolls; sheets and the photo dialog sit above it. */
+.top { position: sticky; top: 0; z-index: 1500; height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 max(24px, calc((100% - 1120px) / 2)); border-bottom: 1px solid var(--line); background: rgba(255, 249, 236, .9); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 14px; }
+.top a { text-decoration: none; }
+.top nav { display: flex; align-items: center; gap: 18px; }
+.top nav a { display: flex; align-items: center; min-height: 44px; }
+.brand { font-size: 17px; font-weight: 750; }
+
+main { max-width: 1168px; margin: auto; padding: 28px 24px 0; }
+.heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; }
+.eyebrow { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .16em; color: var(--teal-ink); }
+h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
+.lead { color: var(--muted); margin: 0; line-height: 1.6; }
+.app-link { flex: none; font-size: 14px; font-weight: 600; text-decoration: none; border-bottom: 1px solid; padding: 10px 0; }
+
+/* Search, region and animal kinds share a row while they fit; the kinds drop to a row of their own before anything is squeezed. */
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 22px; }
+.search { flex: 1 1 260px; min-width: 0; }
+.region-filter { flex: 0 1 240px; min-width: 160px; }
+.search input, .region-filter select {
+    width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 999px; background-color: var(--surface);
+    font: inherit; color: var(--ink);
+}
+.search input { padding: 0 18px 0 46px; background-repeat: no-repeat; background-position: 17px center; background-size: 18px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232c6a5c' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E"); }
+.search input::placeholder { color: var(--muted); opacity: 1; }
+.region-filter select { padding: 0 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.chip { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--mint); border-color: var(--teal); color: var(--teal-ink); }
+
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0 12px; }
+#status { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.view-switch { flex: none; display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.view-switch button { min-width: 76px; min-height: 40px; border: 0; border-radius: 11px; background: none; color: var(--muted); font: inherit; font-weight: 650; cursor: pointer; }
+.view-switch button[aria-pressed="true"] { background: var(--teal-button); color: #fff; }
+.view-switch button:disabled { opacity: .45; cursor: default; }
+
+.map-frame { position: relative; }
+.region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68svh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
+.map-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.leaflet-container { font: inherit; }
+.leaflet-container .leaflet-control-attribution { font-size: 11px; line-height: 1.5; }
+.leaflet-bar { border: 0 !important; border-radius: 12px !important; overflow: hidden; box-shadow: 0 2px 10px rgba(36, 51, 59, .22) !important; }
+.leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; color: var(--ink) !important; }
+
+/* Region thumbnail on the map: the App's round white marker, holding a photo and a count. */
+.pin-icon { background: none; border: 0; }
+.pin { position: relative; width: 58px; height: 58px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: var(--photo); box-shadow: 0 3px 10px rgba(36, 51, 59, .3); cursor: pointer; font-size: 26px; line-height: 1; transition: transform .14s ease; animation: pin-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+.pin:active, .pin.pressed { transform: scale(.92); }
+.pin-photo { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; }
+/* Leaflet sizes every image in the marker pane itself; these win over that rule. */
+.leaflet-container .leaflet-marker-pane .pin-photo img { display: block; width: 100%; height: 100%; max-width: 100% !important; max-height: 100% !important; object-fit: cover; }
+.pin-count { position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 7px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 13px; background: var(--teal-button); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+.pin[aria-expanded="true"] { border-color: var(--teal-button); }
+@keyframes pin-in { from { transform: scale(.6); opacity: 0; } }
+
+.sheet { display: flex; flex-direction: column; overflow: hidden; background: var(--paper); border-radius: 22px; box-shadow: var(--shadow); }
+.sheet > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+.sheet h2 { margin: 0; font-size: 19px; line-height: 1.35; overflow-wrap: anywhere; }
+.icon-button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--surface); color: var(--ink); font-size: 18px; cursor: pointer; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px calc(24px + env(safe-area-inset-bottom)); }
+
+.region-sheet { position: absolute; z-index: 1100; top: 12px; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px)); opacity: 0; transform: translateX(18px); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
+.region-sheet.open { opacity: 1; transform: none; }
+/* align-items: start, because a button taller than its content centres that content and rows would look uneven. */
+.thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; align-items: start; }
+.thumb, .card { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.photo { display: block; aspect-ratio: 1 / 1.02; overflow: hidden; border-radius: 14px; background: var(--photo); }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo.missing { display: grid; place-items: center; padding: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+.thumb .photo { border-radius: 12px; }
+.thumb-kind { display: block; margin-top: 5px; font-size: 13px; color: var(--muted); }
+.region-sheet.open .thumb { animation: rise .3s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 22ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 22px; align-items: start; }
+.card-kind { display: block; margin-top: 10px; font-size: 16px; font-weight: 650; line-height: 1.4; }
+.card-region { display: block; margin-top: 2px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.empty { padding: 48px 0; color: var(--muted); text-align: center; }
+.more { text-align: center; padding: 28px 0 8px; }
+#sentinel, #region-sentinel { height: 1px; }
+
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 14px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.primary { border: 0; background: var(--teal-button); color: #fff; }
+.secondary { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.primary:disabled { opacity: .55; }
+
+.detail-layer { position: fixed; z-index: 2000; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(36, 51, 59, 0); transition: background-color .22s ease; }
+.detail-layer.open { background: rgba(36, 51, 59, .48); }
+.detail { width: min(560px, 100%); max-height: 100%; opacity: 0; transform: scale(.94); transform-origin: var(--origin-x, 50%) var(--origin-y, 50%); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
+.detail-layer.open .detail { opacity: 1; transform: none; }
+.detail:focus { outline: none; }
+.detail-photo { display: grid; place-items: center; overflow: hidden; min-height: 180px; border-radius: 16px; background: var(--photo); }
+.detail-photo img { display: block; width: 100%; height: auto; max-height: min(56vh, 520px); object-fit: contain; }
+.detail-photo.missing { padding: 24px; color: var(--muted); font-size: 14px; }
+.detail-place { margin: 16px 0 0; font-size: 17px; font-weight: 650; line-height: 1.5; }
+.detail-checked { margin: 4px 0 0; color: var(--teal-ink); font-size: 14px; line-height: 1.6; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.detail-actions:empty { display: none; }
+.detail-facts { margin-top: 16px; }
+.detail-facts p, .detail-verify p { margin: 4px 0; color: var(--muted); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.detail-facts a, .detail-verify a { color: var(--teal-ink); }
+.detail-source { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.detail-label { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+.detail-source p:not(.detail-label) { margin: 2px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.detail-verify { margin-top: 14px; }
+.detail-verify summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-size: 14px; cursor: pointer; }
+.detail-removed { margin: 8px 0 16px; font-size: 16px; line-height: 1.6; }
+
+footer { margin-top: 28px; border-top: 1px solid var(--line); padding: 20px 0 calc(28px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 13px; line-height: 1.7; }
+
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+    .top { padding: 0 16px; }
+    main { padding: 20px 16px 0; }
+    h1 { font-size: 28px; }
+    .heading { align-items: start; }
+    .controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin-top: 16px; }
+    .search, .region-filter { flex: none; }
+    .chips { flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
+    .card-kind { font-size: 15px; }
+    .card-region { font-size: 13px; }
+    .region-map { height: clamp(380px, 62vh, 620px); height: clamp(380px, 62svh, 620px); }
+    .region-sheet { position: fixed; z-index: 1900; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72vh; max-height: 72dvh; border-radius: 22px 22px 0 0; transform: translateY(100%); }
+    .detail-layer { place-items: end center; padding: 0; }
+    .detail { max-height: 94vh; max-height: 94dvh; border-radius: 22px 22px 0 0; transform: translateY(100%); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pin, .region-sheet, .detail, .detail-layer { transition: none; animation: none; }
+    .region-sheet.open .thumb { animation: none; }
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="same-origin"><meta name="theme-color" content="#fff9ec">
+<title data-stray-i18n="pageTitle">浪浪地圖｜動物協尋照片</title>
+<link rel="icon" href="../favicon.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preconnect" href="https://api-production-8bc1.up.railway.app">
+<link rel="stylesheet" href="./style.css?v=6">
+<script defer src="../stray-map-i18n/catalog-data.js?v=6"></script>
+<script defer src="../stray-map-i18n/i18n.js?v=6"></script>
+<script defer src="../stray-map-i18n/language.js?v=6"></script>
+<script defer src="./regions.js?v=6"></script>
+<script defer src="./region-map.js?v=6"></script>
+<script defer src="./app.js?v=6"></script>
+</head>
+<body>
+<header class="top"><a href="../" class="brand">AiHankApps</a><nav><a href="../guides/stray-map/" data-stray-i18n="guide">認識浪浪地圖</a><a id="settings-link" href="../stray-map-settings/" data-stray-i18n="settings">設定</a></nav></header>
+<main>
+  <div class="heading">
+    <div><p class="eyebrow">STRAY MAP</p><h1 data-stray-i18n="appName">浪浪地圖</h1><p class="lead" data-stray-i18n="lead">各地公開的動物協尋照片，每分鐘自動更新。</p></div>
+    <a class="app-link" href="../guides/stray-map/"><span data-stray-i18n="download">下載 App</span> <span aria-hidden="true">↗</span></a>
+  </div>
+  <div class="controls">
+    <label class="search"><span class="sr-only" data-stray-i18n="searchLabel">關鍵字</span><input id="search" type="search" enterkeyhint="search" autocomplete="off" placeholder="搜尋動物、地區或特徵" data-stray-i18n-placeholder="searchPlaceholder"></label>
+    <label class="region-filter"><span class="sr-only" data-stray-i18n="regionLabel">地區</span><select id="region"><option value="">所有地區</option></select></label>
+    <div class="chips" id="kinds" role="group" aria-label="動物種類" data-stray-i18n-aria="animalLabel"></div>
+  </div>
+  <div class="bar">
+    <p id="status">正在讀取…</p><p id="announce" class="sr-only" role="status" aria-live="polite"></p>
+    <div class="view-switch" role="group" aria-label="瀏覽方式" data-stray-i18n-aria="mapViewLabel"><button type="button" id="show-map" aria-pressed="true" data-stray-i18n="mapView">地圖</button><button type="button" id="show-list" aria-pressed="false" data-stray-i18n="mapList">列表</button></div>
+  </div>
+  <section id="map-view">
+    <div class="map-frame">
+      <div id="region-map" class="region-map" role="region" aria-label="地圖" data-stray-i18n-aria="mapView"></div>
+      <aside id="region-sheet" class="sheet region-sheet" hidden aria-labelledby="region-title">
+        <header><h2 id="region-title"></h2><button type="button" class="icon-button" id="region-close" aria-label="關閉" data-stray-i18n-aria="close"><span aria-hidden="true">✕</span></button></header>
+        <div class="sheet-body" id="region-body"><div id="region-grid" class="thumbs"></div><div id="region-sentinel" aria-hidden="true"></div></div>
+      </aside>
+    </div>
+    <p class="map-note" data-stray-i18n="mapNote">縮圖放在縣市或地區的中心，不是拾獲地點。</p>
+    <p id="map-extra" class="map-note" hidden></p>
+  </section>
+  <section id="list-view" hidden>
+    <div id="cards" class="cards"></div>
+    <p id="empty" class="empty" hidden></p>
+    <div class="more"><button id="more" type="button" class="primary" hidden data-stray-i18n="loadMore">載入更多</button></div>
+    <div id="sentinel" aria-hidden="true"></div>
+  </section>
+  <footer data-stray-i18n="footer">資訊可能隨來源更新或下架。請以來源公告為準；需要緊急協助時，請聯絡當地動物保護單位。</footer>
+</main>
+<div id="detail" class="detail-layer" hidden>
+  <section class="sheet detail" role="dialog" aria-modal="true" aria-labelledby="detail-title" tabindex="-1">
+    <header><h2 id="detail-title"></h2><button type="button" class="icon-button" id="detail-close" aria-label="關閉" data-stray-i18n-aria="close"><span aria-hidden="true">✕</span></button></header>
+    <div class="sheet-body">
+      <p id="detail-removed" class="detail-removed" hidden></p>
+      <div id="detail-content">
+        <div class="detail-photo" id="detail-photo"></div>
+        <p class="detail-place" id="detail-place"></p>
+        <p class="detail-checked" id="detail-checked"></p>
+        <div class="detail-actions" id="detail-actions"></div>
+        <div class="detail-facts" id="detail-facts"></div>
+        <div class="detail-source" id="detail-source" hidden><p class="detail-label" data-stray-i18n="sourceOriginal">來源原文</p><div id="detail-source-text"></div></div>
+        <details class="detail-verify"><summary data-stray-i18n="verifyDetails">核對資料</summary><div id="detail-verify"></div></details>
+      </div>
+    </div>
+  </section>
+</div>
+</body></html>
