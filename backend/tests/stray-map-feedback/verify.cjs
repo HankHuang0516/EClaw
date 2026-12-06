@@ -25,6 +25,7 @@ test('synthetic feedback through PostgreSQL, protected Hub and browser', async t
     app.use('/api/aihankapps/stray-map/feedback', (req,_res,next) => { if (req.get('origin') === 'http://127.0.0.1:' + server.address().port) req.headers.origin = 'https://eclawbot.com'; next(); }, intake.createRouter({ getPool:() => pool, isReady:() => true }));
     app.get('/synthetic-hub', async (req,res) => { if (req.get('authorization') !== 'test-admin') return res.status(403).json({success:false}); res.set('Cache-Control','private, no-store'); res.json(await inbox.readInbox(pool.query.bind(pool), { appIds:new Set(['stray-map']) })); });
     app.use('/settings', express.static(path.join(__dirname,'../../public/AiHankApps/stray-map-settings')));
+    app.use('/stray-map-i18n', express.static(path.join(__dirname,'../../public/AiHankApps/stray-map-i18n')));
     const server = await new Promise(resolve => { const x=app.listen(0,'127.0.0.1',()=>resolve(x)); });
     const base = 'http://127.0.0.1:' + server.address().port;
     try {
@@ -69,7 +70,7 @@ test('synthetic feedback through PostgreSQL, protected Hub and browser', async t
                 for (const width of [390,1280]) {
                     const page=await browser.newPage({viewport:{width,height:850}}); await page.goto(base+'/settings/');
                     assert.equal(await page.locator('h1').textContent(),'設定'); assert.equal(await page.locator('body').evaluate(e=>e.scrollWidth <= window.innerWidth),true);
-                    assert.match(await page.locator('body').innerText(),/2026-12-04/); assert.match(await page.locator('body').innerText(),/尚無可查驗/);
+                    assert.match(await page.locator('body').innerText(),/目前資金：0 元（截至 2026\/12\/4）/); assert.doesNotMatch(await page.locator('body').innerText(),/待確認/);
                     await page.screenshot({path:path.join(evidenceDir,'stray-feedback-synthetic-'+width+'.png'),fullPage:true});
                     if(width===390) { await page.selectOption('#sm-feedback-category','feature'); await page.fill('#sm-feedback-message','合成測試：建議改善地圖文字。'); await page.click('button[type=submit]'); await page.getByRole('status').getByText('已收到，謝謝你的回饋。').waitFor(); }
                     await page.close();
@@ -90,11 +91,17 @@ test('synthetic feedback through PostgreSQL, protected Hub and browser', async t
                 const unsent=await browser.newPage(); await unsent.goto(base+'/settings/');
                 await unsent.locator('#sm-feedback-message').click();
                 await unsent.locator('#sm-feedback-message').fill('尚未送出的合成回饋內容');
-                const blocked=new Promise(resolve => unsent.once('dialog', async dialog => {
+                // The back link steps through history, so the page itself asks; leaving the document is caught by the browser.
+                const asked=new Promise(resolve => unsent.once('dialog', async dialog => {
+                    assert.equal(dialog.type(),'confirm'); assert.equal(dialog.message(),'回饋尚未送出，確定要離開嗎？'); await dialog.dismiss(); resolve();
+                }));
+                await unsent.getByRole('link',{name:'返回浪浪地圖'}).click(); await asked;
+                await unsent.waitForURL(/\/settings\/$/);
+                assert.equal(await unsent.locator('#sm-feedback-message').inputValue(),'尚未送出的合成回饋內容');
+                const warned=new Promise(resolve => unsent.once('dialog', async dialog => {
                     assert.equal(dialog.type(),'beforeunload'); await dialog.dismiss(); resolve();
                 }));
-                await unsent.getByRole('link',{name:'返回浪浪地圖'}).click(); await blocked;
-                assert.match(unsent.url(), /\/settings\/$/);
+                void unsent.reload().catch(() => {}); await warned;
                 assert.equal(await unsent.locator('#sm-feedback-message').inputValue(),'尚未送出的合成回饋內容');
                 await unsent.locator('#sm-feedback-message').fill(''); await unsent.close();
             } finally { await browser.close(); }

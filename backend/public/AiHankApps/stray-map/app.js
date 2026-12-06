@@ -1,91 +1,100 @@
+/* Public photo cards for the web: a thumbnail map, a photo grid and one detail sheet.
+   Read-only. Cards come from the same-origin bridge; photos load from the Stray Map API. */
 (() => {
     'use strict';
     const API = '/api/aihankapps/stray-map/cards';
     const MEDIA = 'https://api-production-8bc1.up.railway.app';
     const ID = /^photo_[a-f0-9]{32}$/;
+    const REGION_KEY = /^[A-Z]{2}\/[A-Z0-9]{0,3}$/;
     const SAFE_HOSTS = new Set(['data.kingcounty.gov', 'kingcounty.gov', 'www.pet.gov.tw',
         'data.gov.tw', 'data.montgomerycountymd.gov',
         'www3.montgomerycountymd.gov', 'www.nokillnetwork.org', 'missionmuseaux.fr',
         'creativecommons.org']);
-    const cards = document.querySelector('#cards');
-    const status = document.querySelector('#status');
-    const empty = document.querySelector('#empty');
-    const search = document.querySelector('#search');
-    const more = document.querySelector('#more');
-    const region = document.querySelector('#region');
-    const kind = document.querySelector('#kind');
-    const L = window.StrayMapLanguage;
-    const kindKeys = { DOG:'dog', CAT:'cat', BIRD:'bird', RABBIT:'rabbit', OTHER:'otherAnimal' };
-    const typeKeys = { FOUND:'found', LOST:'lost', SIGHTING:'sighting' };
-    const label = (keys, value) => keys[value] ? L.t(keys[value]) : clean(value);
-    const labels = (keys, value) => keys[value] ? L.labels(keys[value]) : [];
-    const PAGE_BATCH = 5;
-    let items = [], cursor = null, pages = PAGE_BATCH, generation = 0, controller, lastUpdated = null, lastSuccess = null, failureAt = null;
-    // Preserve the current history entry across the settings page, including loaded pages and scroll.
-    const savedList = history.state?.strayMapList;
-    const filters = {search:'', region:'', kind:''};
-    if (savedList && typeof savedList === 'object') {
-        for (const key of Object.keys(filters)) if (typeof savedList[key] === 'string' && savedList[key].length <= 500) filters[key] = savedList[key];
-        if (Number.isInteger(savedList.pages) && savedList.pages >= PAGE_BATCH && savedList.pages <= 1000) pages = savedList.pages;
-    }
-    search.value = filters.search;
-    let mode = history.state?.strayMapMode === 'map' ? 'map' : 'list';
-    let listY = Number.isFinite(savedList?.y) ? Math.max(0,savedList.y) : 0;
-    let mapY = Number.isFinite(savedList?.mapY) ? Math.max(0,savedList.mapY) : 0;
-    let restoreScroll = savedList ? (mode === 'map' ? mapY : listY) : null;
-    let facilityMap = null, facilityHistory = null, scrollTimer = null;
-    const mapView=document.querySelector('#map-view'), listView=document.querySelector('#list-view');
-    const toolbar=document.querySelector('.toolbar'), listButton=document.querySelector('#show-list'), mapButton=document.querySelector('#show-map');
-    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-    function persist(captureScroll=true) {
-        if(captureScroll!==false){if(mode==='list')listY=window.scrollY;else mapY=window.scrollY;}
-        const state = history.state && typeof history.state === 'object' ? history.state : {};
-        history.replaceState({ ...state, strayMapMode:mode, strayMapList: { ...filters, pages, y:listY, mapY },
-            ...(facilityMap?.getState ? {strayMapFacility:facilityMap.getState()} : {}) }, '');
-        facilityHistory?.remember();
-    }
-    function displayMode(next, fromHistory=false) {
-        if(!fromHistory)persist();mode=next==='map'?'map':'list';
-        mapView.hidden=mode!=='map';listView.hidden=mode!=='list';toolbar.hidden=mode!=='list';
-        mapButton.setAttribute('aria-pressed',String(mode==='map'));listButton.setAttribute('aria-pressed',String(mode==='list'));
-        if(mode==='map'){
-            if(!facilityMap){
-                facilityHistory=window.StrayFacilityHistory?.create({getMap:()=>facilityMap,isActive:()=>history.state?.strayMapMode==='map'});
-                facilityMap=window.StrayFacilityMap?.create({root:document.querySelector('#facility-map'),status:document.querySelector('#map-status'),initialState:facilityHistory?.initialState,onStateChange:facilityHistory?.change});
-                if(!facilityMap)document.querySelector('#map-status').textContent=L.t('mapNoMap');
-            } else {facilityMap.setActive?.(true);if(fromHistory)facilityMap.restoreState?.(history.state?.strayMapFacility);facilityMap.invalidateSize?.();}
-        } else facilityMap?.setActive?.(false);
-        if(!fromHistory)persist(false);
-        requestAnimationFrame(()=>window.scrollTo(0,mode==='map'?mapY:listY));
-    }
-    function switchMode(next) {
-        if(mode===next)return;
-        persist();
-        const current=history.state, nav=current?.strayMapFacilityNav;
-        history.pushState({...current,strayMapMode:next,
-            ...(nav ? {strayMapFacilityNav:{...nav,depth:0}} : {})},'');
-        displayMode(next,true);
-    }
-    listButton.addEventListener('click',()=>switchMode('list'));
-    mapButton.addEventListener('click',()=>switchMode('map'));
-    document.querySelector('#settings-link')?.addEventListener('click', persist);
-    window.addEventListener('scroll',()=>{clearTimeout(scrollTimer);scrollTimer=setTimeout(persist,100);},{passive:true});
-    window.addEventListener('popstate',event=>{
-        clearTimeout(scrollTimer);const saved=event.state?.strayMapList;
-        if(saved&&typeof saved==='object'){
-            for(const key of Object.keys(filters))if(typeof saved[key]==='string'&&saved[key].length<=500)filters[key]=saved[key];
-            if(Number.isFinite(saved.y))listY=Math.max(0,saved.y);if(Number.isFinite(saved.mapY))mapY=Math.max(0,saved.mapY);
-            if(Number.isInteger(saved.pages)&&saved.pages>=PAGE_BATCH&&saved.pages<=1000&&saved.pages!==pages){pages=saved.pages;void update(pages);}
-            search.value=filters.search;render();
-        }
-        displayMode(event.state?.strayMapMode==='map'?'map':'list',true);
-    });
-    function saveFilters() {
-        filters.search = search.value; filters.region = region.value; filters.kind = kind.value;
-        render();persist();
-    }
+    const PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 60;
+    const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000;
+    const CACHE_KEY = 'stray-map.cards.v1', CACHE_MAX_AGE = 10 * 60 * 1000, CACHE_MAX_CHARS = 2000000;
+    const KINDS = { DOG: ['dog', '🐶'], CAT: ['cat', '🐱'], BIRD: ['bird', '🐦'], RABBIT: ['rabbit', '🐰'], OTHER: ['otherAnimal', '🐾'] };
+    const TYPES = { FOUND: 'found', LOST: 'lost', SIGHTING: 'sighting' };
 
-    function clean(value) { return typeof value === 'string' ? value.trim() : ''; }
+    const T = window.StrayMapLanguage, Regions = window.StrayMapRegions;
+    const $ = id => document.getElementById(id);
+    const el = {
+        cards: $('cards'), status: $('status'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
+        mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
+        mapExtra: $('map-extra'), sentinel: $('sentinel'),
+        sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
+        sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
+        detail: $('detail'), detailPanel: document.querySelector('#detail .detail'), detailClose: $('detail-close'), detailTitle: $('detail-title'),
+        detailRemoved: $('detail-removed'), detailContent: $('detail-content'), detailPhoto: $('detail-photo'), detailPlace: $('detail-place'),
+        detailChecked: $('detail-checked'), detailActions: $('detail-actions'), detailFacts: $('detail-facts'), detailSource: $('detail-source'),
+        detailSourceText: $('detail-source-text'), detailVerify: $('detail-verify'),
+    };
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+    // ---- state kept in the history entry, so Back and a return from Settings land where the visitor was ----
+    function cleanLayer(layer) {
+        if (layer?.t === 'card' && ID.test(layer.id || '')) return { t: 'card', id: layer.id };
+        if (layer?.t === 'region' && Array.isArray(layer.keys) && layer.keys.length > 0 && layer.keys.length <= 80 &&
+            layer.keys.every(key => typeof key === 'string' && REGION_KEY.test(key))) return { t: 'region', keys: [...layer.keys] };
+        return null;
+    }
+    function readSaved(state) {
+        const sm = state && typeof state === 'object' && state.sm && typeof state.sm === 'object' ? state.sm : null;
+        if (!sm) return null;
+        const text = value => typeof value === 'string' && value.length <= 500 ? value : '';
+        const found = (Array.isArray(sm.layers) ? sm.layers : []).map(cleanLayer).filter(Boolean);
+        return {
+            mode: sm.mode === 'list' ? 'list' : 'map',
+            filters: { search: text(sm.filters?.search), region: REGION_KEY.test(sm.filters?.region || '') ? sm.filters.region : '', kind: KINDS[sm.filters?.kind] ? sm.filters.kind : '' },
+            pages: Number.isInteger(sm.pages) && sm.pages >= PAGE_BATCH && sm.pages <= MAX_PAGES ? sm.pages : PAGE_BATCH,
+            shown: Number.isInteger(sm.shown) && sm.shown >= GRID_BATCH && sm.shown <= 20000 ? sm.shown : GRID_BATCH,
+            listY: Number.isFinite(sm.listY) ? Math.max(0, sm.listY) : 0,
+            view: sm.view && [sm.view.lat, sm.view.lng, sm.view.zoom].every(Number.isFinite) ? { lat: sm.view.lat, lng: sm.view.lng, zoom: sm.view.zoom } : null,
+            // At most one region sheet with one photo on top of it.
+            layers: [found.find(layer => layer.t === 'region'), found.find(layer => layer.t === 'card')].filter(Boolean),
+        };
+    }
+    const saved = readSaved(history.state);
+    const filters = saved ? saved.filters : { search: '', region: '', kind: '' };
+    let mode = saved ? saved.mode : 'map', pages = saved ? saved.pages : PAGE_BATCH, shown = saved ? saved.shown : GRID_BATCH;
+    let listY = saved ? saved.listY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
+    let pendingScroll = saved && mode === 'list' ? listY : null;
+
+    let items = [], filtered = [], cursor = null, clockSkew = 0, lastUpdated = null, failureAt = null;
+    let generation = 0, controller = null, refreshTimer = null, retryDelay = RETRY_FIRST_MS, loadingMore = false;
+    let map = null, mapTried = false, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null, detailTrigger = null, detailOrigin = null;
+    const cardNodes = new Map(), haystacks = new Map();
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+    function snapshot() {
+        return { mode, filters: { ...filters }, pages, shown, listY, view: map ? map.getView() : view,
+            layers: layers.map(layer => layer.t === 'region' ? { t: 'region', keys: [...layer.keys] } : { t: 'card', id: layer.id }) };
+    }
+    function save(push = false) {
+        clearTimeout(saveTimer);
+        const base = history.state && typeof history.state === 'object' ? history.state : {};
+        // Safari refuses more than 100 history writes in 30 seconds; losing one write must not break the page.
+        try { if (push) history.pushState({ ...base, sm: snapshot() }, ''); else history.replaceState({ ...base, sm: snapshot() }, ''); } catch (_) { /* keep running */ }
+    }
+    function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
+
+    // ---- text ----
+    const now = () => Date.now() + clockSkew;
+    const clean = value => typeof value === 'string' ? value.trim() : '';
+    const number = value => new Intl.NumberFormat(T.locale).format(value);
+    const countText = value => T.t(value === 1 ? 'countOne' : 'count', { count: number(value) });
+    const clock = date => new Intl.DateTimeFormat(T.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+    const dayClock = date => new Intl.DateTimeFormat(T.locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+    const kindName = card => KINDS[card.animalKind] ? T.t(KINDS[card.animalKind][0]) : clean(card.animalKind);
+    const kindEmoji = card => (KINDS[card.animalKind] || KINDS.OTHER)[1];
+    const kindLine = card => `${kindEmoji(card)} ${kindName(card)}`.trim();
+    const typeName = card => TYPES[card.type] ? T.t(TYPES[card.type]) : '';
+    const regionLine = (card, withCountry) => { const key = Regions.key(card); return key ? Regions.label(key, T.locale, { withCountry }) : ''; };
+    const sourceLanguage = card => clean(card.locale) && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(card.locale) ? card.locale : '';
+    function photoUrl(card) {
+        const expected = `/external-intake/v1/photo-media/${card.id}`;
+        return ID.test(card.id) && card.photo?.url === expected ? MEDIA + expected : '';
+    }
     function safeLink(value) {
         try {
             const url = new URL(value);
@@ -97,130 +106,428 @@
             return url.href;
         } catch (_) { return null; }
     }
-    function line(parent, value, className, language) {
-        if (!clean(value)) return;
-        const el = document.createElement('p');
-        if (className) el.className = className;
-        if (language) el.lang = language;
-        el.textContent = value; parent.append(el);
-    }
-    function link(parent, text, url, language) {
-        const href = safeLink(url);
-        if (!href || !clean(text)) return;
-        const el = document.createElement('a'); el.href = href; el.target = '_blank';
-        el.rel = 'noopener noreferrer'; if (language) el.lang = language; el.textContent = text;
-        const row = document.createElement('p'); row.append(el); parent.append(row);
-    }
-    function textDate(observation) {
+    function recordedDate(observation) {
         if (!observation || !['DATE', 'INSTANT'].includes(observation.precision)) return '';
         const value = clean(observation.value);
         if (observation.precision === 'DATE') return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
-        if (!Number.isFinite(Date.parse(value))) return '';
-        return value; // Preserve the supplied instant; never invent local date/time.
+        return Number.isFinite(Date.parse(value)) ? dayClock(new Date(value)) : '';
     }
-    function buildCard(card) {
-        const article = document.createElement('article'); article.className = 'card';
-        const sourceLang = clean(card.locale) && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(card.locale) ? card.locale : '';
-        const img = document.createElement('img'); img.className = 'image'; img.loading = 'lazy';
-        img.referrerPolicy = 'no-referrer'; img.alt = clean(card.title) || L.t('animalPhoto');
-        if (clean(card.title) && sourceLang) img.lang = sourceLang;
-        const expected = `/external-intake/v1/photo-media/${card.id}`;
-        if (ID.test(card.id) && card.photo?.url === expected) img.src = MEDIA + expected;
-        const noImage = () => { const placeholder = document.createElement('div'); placeholder.className = 'image placeholder'; placeholder.textContent = L.t('photoUnavailable'); img.replaceWith(placeholder); };
-        img.addEventListener('error', noImage, { once: true }); article.append(img);
-        if (!img.hasAttribute('src')) noImage();
-        const title = document.createElement('h3'); title.textContent = clean(card.title) || L.t('animalClue'); if (clean(card.title) && sourceLang) title.lang = sourceLang; article.append(title);
-        line(article, [label(typeKeys, card.type), label(kindKeys, card.animalKind)].filter(Boolean).join(' · '));
-        const region = [clean(card.location?.countryCode), clean(card.location?.regionCode)].filter(Boolean).join(' · ');
-        line(article, region ? L.t('regionValue', {region}) : L.t('regionUnknown'), 'region');
-        const date = textDate(card.observation); if (date) line(article, L.t('recordedAt', {date}));
-        line(article, clean(card.description), '', sourceLang);
-        if (Array.isArray(card.identifyingFeatures)) line(article, card.identifyingFeatures.map(x => clean(x?.label)).filter(Boolean).join('、'), '', sourceLang);
-        if (card.caseStatus?.status === 'ACTIVE') {
-            line(article, L.t('active'));
-            if (Number.isFinite(Date.parse(card.caseStatus.checkedAt))) line(article, L.t('checkedAt', {date: card.caseStatus.checkedAt}), 'source');
+    function paragraph(text, language) {
+        const p = document.createElement('p'); if (language) p.lang = language; p.textContent = text; return p;
+    }
+    function anchor(text, href, className, language) {
+        const a = document.createElement('a'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        if (className) a.className = className; if (language) a.lang = language; a.textContent = text; return a;
+    }
+
+    // ---- photo tiles: the same button in the grid and in a region sheet ----
+    function photoFrame(card) {
+        const frame = document.createElement('span'); frame.className = 'photo';
+        const missing = () => { frame.classList.add('missing'); frame.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
+        const url = photoUrl(card);
+        if (!url) { missing(); return frame; }
+        const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', missing, { once: true }); img.src = url; frame.append(img);
+        return frame;
+    }
+    function tile(card, className, captions) {
+        const button = document.createElement('button'); button.type = 'button'; button.className = className; button.dataset.id = card.id;
+        button.setAttribute('aria-label', T.t('viewAnimal', { name: [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') }));
+        button.append(photoFrame(card));
+        for (const [name, text] of captions) {
+            if (!text) continue;
+            const span = document.createElement('span'); span.className = name; span.textContent = text; button.append(span);
         }
-        line(article, clean(card.source?.label) ? L.t('source', {value: clean(card.source.label)}) : '', 'source');
-        line(article, clean(card.source?.credit), 'source');
-        line(article, clean(card.source?.reference) ? L.t('reference', {value: clean(card.source.reference)}) : '', 'source');
-        line(article, L.t('photoCardId', {value: card.id}), 'source');
-        line(article, clean(card.photo?.credit) ? L.t('photoCredit', {value: clean(card.photo.credit)}) : '', 'source');
-        link(article, L.t('sourceLink'), card.source?.url);
-        link(article, clean(card.claim?.label) || L.t('claimLink'), card.claim?.url, clean(card.claim?.label) ? sourceLang : '');
-        link(article, L.t('photoCreditLink'), card.photo?.creditUrl);
-        link(article, L.t('photoLicenseLink'), card.photo?.licenseUrl);
-        return article;
+        button.addEventListener('click', () => openCard(card.id, button));
+        return button;
     }
-    function options(select, values, allLabel, labels = {}, selected = '') {
-        const unique = [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
-        if (selected && !unique.includes(selected)) unique.push(selected);
-        select.replaceChildren(new Option(allLabel, ''));
-        for (const value of unique) select.add(new Option(labels[value] || value, value));
-        select.value = selected;
+    function gridCard(card) {
+        let node = cardNodes.get(card.id);
+        if (!node) { node = tile(card, 'card', [['card-kind', kindLine(card)], ['card-region', regionLine(card, true)]]); cardNodes.set(card.id, node); }
+        return node;
     }
-    function regionKey(card) { return [clean(card.location?.countryCode), clean(card.location?.regionCode)].filter(Boolean).join(' · '); }
+    // Replace children only when the sequence of ids changed, so photos already on screen never reload or flicker.
+    function sync(container, list, make) {
+        const have = Array.from(container.children, node => node.dataset.id || '');
+        if (have.length === list.length && list.every((card, index) => card.id === have[index])) return;
+        const old = new Map(Array.from(container.children, node => [node.dataset.id, node]));
+        container.replaceChildren(...list.map((card, index) => make(card, index, old.get(card.id))));
+    }
+
+    // ---- filters ----
+    function haystack(card) {
+        let text = haystacks.get(card.id);
+        if (text === undefined) {
+            const key = Regions.key(card), kind = KINDS[card.animalKind]?.[0], type = TYPES[card.type];
+            text = [card.id, card.source?.reference, card.title, card.description, card.type, card.animalKind, card.source?.label,
+                ...(kind ? T.labels(kind) : []), ...(type ? T.labels(type) : []), ...(key ? Regions.searchTerms(key) : []),
+                ...(Array.isArray(card.identifyingFeatures) ? card.identifyingFeatures.map(feature => feature?.label) : [])]
+                .map(clean).filter(Boolean).join('\n').toLocaleLowerCase();
+            haystacks.set(card.id, text);
+        }
+        return text;
+    }
+    const filtering = () => Boolean(filters.search.trim() || filters.region || filters.kind);
+    function applyFilters() {
+        const query = filters.search.trim().toLocaleLowerCase();
+        filtered = items.filter(card => (!filters.region || Regions.key(card) === filters.region) &&
+            (!filters.kind || card.animalKind === filters.kind) && (!query || haystack(card).includes(query)));
+    }
+    function chip(kind, text) {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'chip'; button.dataset.kind = kind; button.textContent = text;
+        button.addEventListener('click', () => { if (filters.kind === kind) return; filters.kind = kind; shown = GRID_BATCH; render(); save(); });
+        return button;
+    }
+    function renderControls() {
+        const keys = [...new Set(items.map(Regions.key).filter(Boolean))];
+        if (filters.region && !keys.includes(filters.region)) keys.push(filters.region);
+        const options = keys.map(key => [key, Regions.label(key, T.locale, { withCountry: true })]).sort((a, b) => a[1].localeCompare(b[1], T.locale));
+        const regionSignature = `${T.locale}|${options.map(option => option[0]).join(',')}`;
+        if (el.region.dataset.signature !== regionSignature) {
+            el.region.replaceChildren(new Option(T.t('regionAll'), ''), ...options.map(([key, text]) => new Option(text, key)));
+            el.region.dataset.signature = regionSignature;
+        }
+        el.region.value = filters.region;
+        const kinds = Object.keys(KINDS).filter(kind => kind === filters.kind || items.some(card => card.animalKind === kind));
+        const kindSignature = `${T.locale}|${kinds.join(',')}`;
+        if (el.kinds.dataset.signature !== kindSignature) {
+            el.kinds.replaceChildren(chip('', T.t('all')), ...kinds.map(kind => chip(kind, `${KINDS[kind][1]} ${T.t(KINDS[kind][0])}`)));
+            el.kinds.dataset.signature = kindSignature;
+        }
+        for (const node of el.kinds.children) node.setAttribute('aria-pressed', String(node.dataset.kind === filters.kind));
+    }
+
+    // ---- status line: the count always equals what the grid, map and sheets show ----
+    function renderStatus() {
+        const parts = [];
+        if (lastUpdated) parts.push(filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : countText(items.length));
+        if (failureAt) parts.push(navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline'));
+        else if (lastUpdated) { parts.push(T.t('updated', { time: clock(lastUpdated) })); if (cursor) parts.push(T.t(loadingMore ? 'loadingMore' : 'moreHint')); }
+        else parts.push(T.t('loading'));
+        if (mapTried && !map) parts.push(T.t('mapNoMap'));
+        el.status.textContent = parts.join(' · ');
+    }
+
+    // ---- list ----
+    function renderGrid() {
+        sync(el.cards, filtered.slice(0, shown), card => gridCard(card));
+        el.empty.hidden = filtered.length > 0 || !lastUpdated;
+        el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
+        el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && pages < MAX_PAGES);
+        el.more.disabled = loadingMore;
+    }
+    function loadMore(target = pages + PAGE_BATCH) {
+        if (loadingMore || !cursor || pages >= MAX_PAGES) return;
+        loadingMore = true; renderStatus(); el.more.disabled = true;
+        void update(Math.min(MAX_PAGES, target));
+    }
+
+    // ---- map ----
+    function homeCountry() {
+        try { return new Intl.Locale(navigator.language).maximize().region || ''; } catch (_) { return ''; }
+    }
+    function ensureMap() {
+        if (map || mapTried) { map?.invalidate(); return; }
+        mapTried = true;
+        map = window.StrayRegionMap?.create({
+            root: el.mapRoot, photoUrl, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: homeCountry(),
+            zoomText: () => [T.t('mapZoomIn'), T.t('mapZoomOut')],
+            describe: ({ keys, count }) => keys.length === 1
+                ? T.t('mapClusterOne', { region: Regions.label(keys[0], T.locale, { withCountry: true }), count: number(count) })
+                : T.t('mapClusterMany', { count: number(count), regions: number(keys.length) }),
+            onOpen: openRegion,
+            onBlankClick: () => { if (layers.length === 1 && layers[0].t === 'region') closeTop(); },
+            onViewChange: next => { view = next; saveSoon(); },
+            onTiles: ok => { tilesFailed = !ok; renderMapNotes(); },
+        }) || null;
+    }
+    function renderMapNotes() {
+        const lines = [];
+        if (tilesFailed) lines.push(T.t('mapTileFail'));
+        const unknown = map ? map.unknownCount() : 0;
+        if (unknown) lines.push(T.t('mapNoRegion', { count: number(unknown) }));
+        if (lastUpdated && !filtered.length) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
+        el.mapExtra.hidden = lines.length === 0; el.mapExtra.textContent = lines.join(' ');
+    }
+
+    // ---- sheets: opening adds a history entry, so Back closes one layer at a time ----
+    function reveal(node, target = node) {
+        node.dataset.closing = '';
+        if (!node.hidden && target.classList.contains('open')) return;
+        node.hidden = false; void node.offsetWidth; target.classList.add('open');
+    }
+    function conceal(node, target = node) {
+        if (node.hidden) return;
+        target.classList.remove('open');
+        const token = String(Math.random()); node.dataset.closing = token;
+        const finish = () => { if (node.dataset.closing === token) node.hidden = true; };
+        if (reduceMotion.matches) finish(); else setTimeout(finish, 300);
+    }
+    function regionLayer() { return layers.find(layer => layer.t === 'region') || null; }
+    function cardLayer() { return layers.find(layer => layer.t === 'card') || null; }
+    function renderSheet() {
+        const layer = mode === 'map' ? regionLayer() : null;
+        if (!layer) { conceal(el.sheet); map?.setOpen([]); return; }
+        const inside = new Set(layer.keys), list = filtered.filter(card => inside.has(Regions.key(card)));
+        const name = layer.keys.length === 1 ? Regions.label(layer.keys[0], T.locale, { withCountry: true }) : T.t('regionsCount', { count: number(layer.keys.length) });
+        el.sheetTitle.textContent = `${name} · ${countText(list.length)}`;
+        if (list.length) sync(el.sheetGrid, list.slice(0, sheetShown), (card, index, existing) => {
+            const node = existing || tile(card, 'thumb', [['thumb-kind', kindLine(card)]]);
+            node.style.setProperty('--i', String(Math.min(index, 11))); return node;
+        });
+        else el.sheetGrid.replaceChildren(paragraph(T.t('emptyFiltered')));
+        el.sheet.dataset.total = String(list.length);
+        reveal(el.sheet); map?.setOpen(layer.keys);
+    }
+    function fillDetail(card) {
+        const language = sourceLanguage(card), key = Regions.key(card);
+        el.detailTitle.textContent = [kindLine(card), typeName(card)].filter(Boolean).join(' · ');
+        // Keep the photo element across refreshes of the same card.
+        if (el.detailPhoto.dataset.id !== card.id) {
+            el.detailPhoto.dataset.id = card.id; el.detailPhoto.classList.remove('missing');
+            const missing = () => { el.detailPhoto.classList.add('missing'); el.detailPhoto.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
+            const url = photoUrl(card);
+            if (url) {
+                const img = document.createElement('img'); img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+                img.alt = [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto');
+                img.addEventListener('error', missing, { once: true }); img.src = url; el.detailPhoto.replaceChildren(img);
+            } else missing();
+        }
+        el.detailPlace.textContent = `📍 ${key ? T.t('regionApprox', { region: Regions.label(key, T.locale, { withCountry: true }) }) : T.t('regionUnknown')}`;
+        const checked = Date.parse(card.caseStatus?.checkedAt), active = card.caseStatus?.status === 'ACTIVE' && Number.isFinite(checked);
+        el.detailChecked.hidden = !active;
+        if (active) el.detailChecked.textContent = T.t('checkedLine', { time: dayClock(new Date(checked)) });
+
+        const actions = [], claim = safeLink(card.claim?.url), source = safeLink(card.source?.url), claimLabel = clean(card.claim?.label);
+        if (claim) actions.push([claimLabel ? `${claimLabel} ↗` : T.t('claimLink'), claim, claimLabel ? language : '']);
+        if (source) actions.push([T.t('sourceLink'), source, '']);
+        el.detailActions.replaceChildren(...actions.map(([text, href, lang], index) => anchor(text, href, index === 0 ? 'primary' : 'secondary', lang)));
+
+        const facts = [];
+        if (clean(card.source?.label)) facts.push(paragraph(T.t('source', { value: clean(card.source.label) })));
+        if (clean(card.source?.credit)) facts.push(paragraph(clean(card.source.credit)));
+        if (clean(card.source?.reference)) facts.push(paragraph(T.t('reference', { value: clean(card.source.reference) })));
+        const recorded = recordedDate(card.observation);
+        if (recorded) facts.push(paragraph(T.t('recordedAt', { date: recorded })));
+        if (clean(card.photo?.credit)) facts.push(paragraph(T.t('photoCredit', { value: clean(card.photo.credit) })));
+        for (const [text, href] of [[T.t('photoCreditLink'), safeLink(card.photo?.creditUrl)], [T.t('photoLicenseLink'), safeLink(card.photo?.licenseUrl)]]) {
+            if (href) { const p = document.createElement('p'); p.append(anchor(text, href)); facts.push(p); }
+        }
+        el.detailFacts.replaceChildren(...facts);
+
+        // What the source itself wrote stays in its own language and apart from the interface text.
+        const features = Array.isArray(card.identifyingFeatures) ? card.identifyingFeatures.map(feature => clean(feature?.label)).filter(Boolean).join('、') : '';
+        const original = [clean(card.title), clean(card.description), features].filter(Boolean);
+        el.detailSource.hidden = original.length === 0;
+        el.detailSourceText.replaceChildren(...original.map(text => paragraph(text, language)));
+
+        const verify = [paragraph(T.t('photoCardId', { value: card.id }))];
+        if (Number.isFinite(checked)) verify.push(paragraph(T.t('checkedAtFull', { time: new Intl.DateTimeFormat(T.locale, { dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23' }).format(new Date(checked)) })));
+        el.detailVerify.replaceChildren(...verify);
+    }
+    function renderDetail() {
+        const layer = cardLayer();
+        if (!layer) {
+            if (!el.detail.hidden) {
+                conceal(el.detail); document.documentElement.classList.remove('locked');
+                if (detailTrigger?.isConnected) detailTrigger.focus({ preventScroll: true });
+                detailTrigger = null;
+            }
+            return;
+        }
+        const card = items.find(item => item.id === layer.id);
+        if (!card && !lastUpdated && !failureAt) return;   // first read still under way
+        el.detailRemoved.hidden = Boolean(card); el.detailContent.hidden = !card;
+        if (card) fillDetail(card);
+        else {   // withdrawn or expired: its photo must not stay on screen
+            el.detailTitle.textContent = T.t('appName'); el.detailRemoved.textContent = T.t('removed');
+            el.detailPhoto.dataset.id = ''; el.detailPhoto.replaceChildren();
+        }
+        if (el.detail.hidden || !el.detail.classList.contains('open')) {
+            const wasHidden = el.detail.hidden;
+            el.detail.hidden = false;
+            const panel = el.detailPanel.getBoundingClientRect(), from = detailOrigin?.isConnected ? detailOrigin.getBoundingClientRect() : null;
+            el.detailPanel.style.setProperty('--origin-x', from ? `${Math.max(0, Math.min(panel.width, from.left + from.width / 2 - panel.left))}px` : '50%');
+            el.detailPanel.style.setProperty('--origin-y', from ? `${Math.max(0, Math.min(panel.height, from.top + from.height / 2 - panel.top))}px` : '50%');
+            reveal(el.detail);
+            document.documentElement.classList.add('locked');
+            if (wasHidden) { el.detailPanel.querySelector('.sheet-body').scrollTop = 0; el.detailClose.focus({ preventScroll: true }); }
+        }
+    }
+    function openCard(id, origin) {
+        if (cardLayer()) return;
+        save();
+        detailTrigger = origin || null; detailOrigin = origin || null;
+        layers = [...layers.filter(layer => layer.t === 'region'), { t: 'card', id }];
+        save(true); renderDetail();
+    }
+    function openRegion(keys, origin) {
+        const current = regionLayer();
+        if (current && current.keys.join('|') === keys.join('|')) { closeTop(); return; }   // tapping the open thumbnail closes it
+        save();
+        if (origin) { origin.classList.add('pressed'); setTimeout(() => origin.classList.remove('pressed'), 160); }
+        sheetShown = GRID_BATCH; el.sheetBody.scrollTop = 0; el.sheetGrid.replaceChildren();
+        layers = [{ t: 'region', keys: [...keys] }];
+        save(true); renderSheet();
+    }
+    function closeTop() { if (layers.length) history.back(); }
+
+    // ---- everything on screen comes from one pass ----
     function render() {
-        const now = Date.now();
-        items = items.filter(c => Number.isFinite(Date.parse(c.visibleUntil)) && Date.parse(c.visibleUntil) > now);
-        cards.replaceChildren();
-        options(region, items.map(regionKey), L.t('regionAll'), {}, filters.region);
-        options(kind, items.map(c => clean(c.animalKind)), L.t('animalAll'), Object.fromEntries(Object.keys(kindKeys).map(k => [k, label(kindKeys, k)])), filters.kind);
-        const query = search.value.trim().toLocaleLowerCase();
-        const filtered = items.filter(c => (!region.value || regionKey(c) === region.value) &&
-            (!kind.value || c.animalKind === kind.value) && [c.id, c.source?.reference, c.title, c.description, c.type, ...labels(typeKeys, c.type), c.animalKind, ...labels(kindKeys, c.animalKind),
-                c.location?.countryCode, c.location?.regionCode, c.source?.label,
-                ...(Array.isArray(c.identifyingFeatures) ? c.identifyingFeatures.map(x => x?.label) : [])]
-                .some(x => clean(x).toLocaleLowerCase().includes(query)));
-        for (const card of filtered) cards.append(buildCard(card));
-        empty.hidden = filtered.length > 0 || !lastUpdated;
-        empty.textContent = L.t(query || region.value || kind.value ? (cursor ? 'emptyFilteredMore' : 'emptyFiltered') : (cursor ? 'emptyMore' : 'empty'));
-        more.hidden = !cursor || !lastUpdated; more.disabled = false;
-        if (lastUpdated) status.textContent = [L.t('loaded', {count: new Intl.NumberFormat(L.locale).format(items.length)}) + (cursor ? L.t('moreHint') : ''), L.t('updated', {time: lastUpdated.toLocaleTimeString(L.locale)}), L.t('autoRefresh')].join(' · ');
-        else if (failureAt) {
-            const previous = lastSuccess ? L.t('previousSuccess', {time: lastSuccess.toLocaleTimeString(L.locale)}) : L.t('noPreviousSuccess');
-            status.textContent = navigator.onLine ? `${L.t('connectionLost', {time:failureAt.toLocaleTimeString(L.locale)})} ${previous} ${L.t('autoRefresh')}` : `${L.t('offline')} ${previous} ${L.t('onlineResume')}`;
-        } else status.textContent = L.t('loading');
+        const moment = now();
+        items = items.filter(card => Number.isFinite(Date.parse(card.visibleUntil)) && Date.parse(card.visibleUntil) > moment);
+        const live = new Set(items.map(card => card.id));
+        for (const id of cardNodes.keys()) if (!live.has(id)) cardNodes.delete(id);
+        renderControls(); applyFilters(); renderStatus(); renderGrid();
+        if (map) map.setItems(filtered);
+        renderMapNotes(); renderSheet(); renderDetail();
+        // A search or filter should cover every card, not only the pages loaded so far.
+        if (lastUpdated && !failureAt && cursor && filtering() && pages < AUTO_PAGES) loadMore(AUTO_PAGES);   // one pass, not page by page
+    }
+    function applyMode(next) {
+        mode = next === 'list' ? 'list' : 'map';
+        el.mapView.hidden = mode !== 'map'; el.listView.hidden = mode !== 'list';
+        el.showMap.setAttribute('aria-pressed', String(mode === 'map')); el.showList.setAttribute('aria-pressed', String(mode === 'list'));
+        if (mode === 'map') {
+            ensureMap();
+            // No map library (blocked or offline): show the photos as a list instead of an empty box.
+            if (!map) { el.showMap.disabled = true; applyMode('list'); }
+        }
+    }
+    function switchMode(next) {
+        if (mode === next) return;
+        if (mode === 'list') listY = window.scrollY;
+        save();
+        layers = []; applyMode(next); save(true); render();
+        if (mode === 'list') requestAnimationFrame(() => window.scrollTo(0, listY));
+    }
+
+    // ---- reading ----
+    function storeCache() {
+        try {
+            const text = JSON.stringify({ at: Date.now(), skew: clockSkew, cursor, items });
+            if (text.length <= CACHE_MAX_CHARS) sessionStorage.setItem(CACHE_KEY, text); else sessionStorage.removeItem(CACHE_KEY);
+        } catch (_) { /* storage is optional */ }
+    }
+    // Lets a return from Settings show the photos at once; every card still obeys its own visibleUntil.
+    function loadCache() {
+        try {
+            const raw = JSON.parse(sessionStorage.getItem(CACHE_KEY) || 'null');
+            if (!raw || !Array.isArray(raw.items) || !Number.isFinite(raw.at) || raw.at > Date.now() || Date.now() - raw.at > CACHE_MAX_AGE) return;
+            clockSkew = Number.isFinite(raw.skew) ? raw.skew : 0;
+            items = raw.items.filter(card => card && typeof card === 'object' && ID.test(card.id));
+            cursor = typeof raw.cursor === 'string' && ID.test(raw.cursor) ? raw.cursor : null;
+            if (items.length) lastUpdated = new Date(raw.at);
+        } catch (_) { /* start from the network */ }
     }
     async function readPage(next, signal) {
         const url = new URL(API, location.origin); if (next) url.searchParams.set('cursor', next);
         const response = await fetch(url, { signal, cache: 'no-store', credentials: 'omit', redirect: 'error' });
         if (!response.ok) throw Error('unavailable');
+        const served = Date.parse(response.headers.get('date') || '');
         const json = await response.json();
         if (json.success !== true || !Array.isArray(json.cards) || json.cards.length > 200 ||
             !(json.nextCursor === null || (typeof json.nextCursor === 'string' && ID.test(json.nextCursor)))) throw Error('invalid');
-        return json;
+        return { cards: json.cards, nextCursor: json.nextCursor, served };
     }
-    async function update(wantedPages = PAGE_BATCH) {
-        const own = ++generation; controller?.abort(); controller = new AbortController();
+    function restoreScroll() {
+        if (pendingScroll === null || mode !== 'list' || !lastUpdated) return;   // wait until there are cards to scroll to
+        const y = pendingScroll; pendingScroll = null;
+        requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+    async function update(wantedPages = pages) {
+        const own = ++generation; controller?.abort(); controller = new AbortController(); clearTimeout(refreshTimer);
         try {
-            let next = null; const list = [], seen = new Set(), cursors = new Set(); let loaded = 0;
+            let next = null, loaded = 0, skew = clockSkew; const list = [], seen = new Set(), cursors = new Set();
             do {
                 const body = await readPage(next, controller.signal); loaded++;
-                for (const c of body.cards) if (c && ID.test(c.id) && !seen.has(c.id)) { seen.add(c.id); list.push(c); }
+                // A phone clock that is far off must not hide every card: expiry follows the server's clock.
+                if (Number.isFinite(body.served)) { const difference = body.served - Date.now(); skew = Math.abs(difference) > 30000 ? difference : 0; }
+                for (const card of body.cards) if (card && ID.test(card.id) && !seen.has(card.id)) { seen.add(card.id); list.push(card); }
                 if (body.nextCursor && cursors.has(body.nextCursor)) throw Error('cursor');
                 next = body.nextCursor; if (next) cursors.add(next);
             } while (next && loaded < wantedPages);
             if (own !== generation) return;
-            items = list; cursor = next; pages = Math.max(wantedPages, PAGE_BATCH); lastUpdated = new Date(); lastSuccess = lastUpdated; failureAt = null; render();
-            persist(false);
-            if (restoreScroll !== null) { const y = restoreScroll; restoreScroll = null; requestAnimationFrame(() => window.scrollTo(0, y)); }
+            items = list; cursor = next; clockSkew = skew; pages = Math.min(MAX_PAGES, Math.max(wantedPages, PAGE_BATCH));
+            lastUpdated = new Date(); failureAt = null; retryDelay = RETRY_FIRST_MS; loadingMore = false; haystacks.clear();
+            render(); save(); storeCache(); restoreScroll();
+            refreshTimer = setTimeout(tick, REFRESH_MS);
         } catch (error) {
             if (own !== generation || error.name === 'AbortError') return;
-            items = []; cursor = null; lastUpdated = null; failureAt ||= new Date(); cards.replaceChildren();
-            empty.hidden = true; more.hidden = true;
-            render();
+            // Cards already on screen stay until their own visibleUntil; the page reads again by itself.
+            failureAt = failureAt || new Date(); loadingMore = false; render();
+            refreshTimer = setTimeout(tick, retryDelay); retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
         }
     }
-    L.subscribe(()=>{render();facilityMap?.setLanguage?.();if(mode==='map'&&!facilityMap)document.querySelector('#map-status').textContent=L.t('mapNoMap');});
-    search.addEventListener('input', saveFilters);
-    region.addEventListener('change', saveFilters); kind.addEventListener('change', saveFilters);
-    more.addEventListener('click', () => { more.disabled = true; void update(pages + PAGE_BATCH); });
+    function tick() { if (!document.hidden) void update(pages); }
+
+    // ---- events ----
+    el.showList.addEventListener('click', () => switchMode('list'));
+    el.showMap.addEventListener('click', () => switchMode('map'));
+    el.search.addEventListener('input', () => { filters.search = el.search.value; shown = GRID_BATCH; render(); saveSoon(); });
+    el.region.addEventListener('change', () => {
+        filters.region = el.region.value; shown = GRID_BATCH; render(); save();
+        if (mode === 'map' && filters.region) map?.focus(filters.region);
+    });
+    el.more.addEventListener('click', () => loadMore());
+    el.sheetClose.addEventListener('click', closeTop);
+    el.detailClose.addEventListener('click', closeTop);
+    el.detail.addEventListener('click', event => { if (event.target === el.detail) closeTop(); });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && layers.length) { event.preventDefault(); closeTop(); return; }
+        // Keep keyboard focus inside the open photo sheet.
+        if (event.key !== 'Tab' || el.detail.hidden) return;
+        const focusable = [...el.detailPanel.querySelectorAll('button, a[href], summary')].filter(node => node.offsetParent !== null);
+        if (!focusable.length) return;
+        const first = focusable[0], last = focusable[focusable.length - 1];
+        if (!el.detailPanel.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+        else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    });
+    document.getElementById('settings-link')?.addEventListener('click', () => { if (mode === 'list') listY = window.scrollY; save(); });
+    window.addEventListener('pagehide', () => { if (mode === 'list' && !cardLayer()) listY = window.scrollY; save(); });
+    // Returning to a page the browser kept in memory: nothing re-runs, so put the list back and read fresh cards.
+    window.addEventListener('pageshow', event => {
+        if (!event.persisted) return;
+        if (mode === 'list' && !cardLayer()) requestAnimationFrame(() => window.scrollTo(0, listY));
+        void update(pages);
+    });
+    window.addEventListener('scroll', () => { if (mode === 'list' && !cardLayer()) { listY = window.scrollY; saveSoon(); } }, { passive: true });
+    window.addEventListener('popstate', event => {
+        clearTimeout(saveTimer);
+        const next = readSaved(event.state), previousMode = mode;
+        if (next) {
+            Object.assign(filters, next.filters); el.search.value = filters.search;
+            layers = next.layers; listY = next.listY; shown = Math.max(shown, next.shown);
+            if (next.pages > pages) { pages = next.pages; void update(pages); }
+            applyMode(next.mode);
+        } else layers = [];
+        render();
+        if (mode === 'list' && previousMode !== 'list') requestAnimationFrame(() => window.scrollTo(0, listY));
+    });
+    if ('IntersectionObserver' in window) {
+        new IntersectionObserver(entries => {
+            if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
+            if (shown < filtered.length) { shown += GRID_BATCH; renderGrid(); saveSoon(); } else loadMore();
+        }, { rootMargin: '600px 0px' }).observe(el.sentinel);
+        new IntersectionObserver(entries => {
+            if (!entries.some(entry => entry.isIntersecting) || el.sheet.hidden) return;
+            if (sheetShown < Number(el.sheet.dataset.total || 0)) { sheetShown += GRID_BATCH; renderSheet(); }
+        }, { root: el.sheetBody, rootMargin: '300px 0px' }).observe(el.sheetSentinel);
+    }
+    T.subscribe(() => {
+        cardNodes.clear(); haystacks.clear(); el.cards.replaceChildren(); el.sheetGrid.replaceChildren(); el.detailPhoto.dataset.id = '';
+        render(); map?.relabel();
+    });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(pages); });
     window.addEventListener('online', () => { void update(pages); });
-    setInterval(() => { if (!document.hidden) void update(pages); }, 60000);
-    setInterval(() => { if (lastUpdated && items.some(c => Date.parse(c.visibleUntil) <= Date.now())) render(); }, 10000);
-    displayMode(mode,true);
-    {const state=history.state&&typeof history.state==='object'?history.state:{};history.replaceState({...state,strayMapMode:mode},'');}
+    setInterval(() => { if (lastUpdated && items.some(card => !(Date.parse(card.visibleUntil) > now()))) render(); }, 10000);
+
+    el.search.value = filters.search;
+    loadCache();
+    applyMode(mode);
+    save();
     render();
+    restoreScroll();
     void update(pages);
 })();

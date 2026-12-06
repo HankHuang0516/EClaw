@@ -1,1 +1,22 @@
-:root{font:16px/1.6 -apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif;background:#f9f9f9;color:#242625}*{box-sizing:border-box}body{margin:0}.sm-settings{max-width:640px;margin:auto;padding:32px 20px 64px}.sm-settings h1{font-size:28px;margin:0 0 24px}.sm-settings h2{font-size:19px;margin:0 0 12px}.sm-settings section{background:white;border:1px solid #e5e5e5;border-radius:14px;padding:20px;margin-bottom:20px}.sm-settings p{margin:8px 0;color:#535653}.sm-settings label{display:block;font-weight:600;margin:16px 0 6px}.sm-settings select,.sm-settings textarea{display:block;width:100%;border:1px solid #c9ccca;border-radius:10px;padding:12px;font:inherit;color:inherit;background:white}.sm-settings textarea{resize:vertical;min-height:150px}.sm-settings button{min-height:44px;border:0;border-radius:10px;background:#29332e;color:white;font:inherit;font-weight:600;padding:10px 20px;margin-top:16px;cursor:pointer}.sm-settings button:disabled{opacity:.6;cursor:default}.sm-settings [role=status]{min-height:1.6em;white-space:pre-wrap}.sm-settings .note{font-size:14px}.sm-settings a{display:inline-block;margin-bottom:16px;color:#385a46}.sm-settings :focus-visible{outline:3px solid #2b6951;outline-offset:2px}@media(max-width:600px){.sm-settings{padding:24px 16px 48px}.sm-settings section{padding:16px}}
+/* Same paper, slate and teal as the Stray Map page and App. */
+:root { font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Helvetica Neue", sans-serif; background: #fff9ec; color: #24333b; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+.sm-settings { max-width: 640px; margin: auto; padding: 20px 20px calc(56px + env(safe-area-inset-bottom)); }
+.sm-settings .sm-back { display: inline-flex; align-items: center; min-height: 44px; color: #2c6a5c; font-weight: 600; }
+.sm-settings h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 20px; }
+.sm-settings h2, .sm-settings .sm-heading { font-size: 19px; font-weight: 700; line-height: 1.4; margin: 0 0 10px; }
+.sm-settings section { background: #fff; border: 1px solid #e4e6da; border-radius: 18px; padding: 20px; margin-bottom: 16px; }
+.sm-settings section.sm-support { background: #fff4da; border-color: #ecd9a6; }
+.sm-settings p { margin: 8px 0; color: #5a6a70; }
+.sm-settings .sm-support p { color: #4d4a3a; }
+.sm-settings label { display: block; font-weight: 600; margin: 16px 0 6px; }
+.sm-settings label.sm-heading { margin: 0 0 10px; }
+.sm-settings select, .sm-settings textarea { display: block; width: 100%; min-height: 48px; border: 1px solid #cfd6cd; border-radius: 12px; padding: 12px; font: inherit; color: inherit; background: #fff; }
+.sm-settings textarea { resize: vertical; min-height: 150px; }
+.sm-settings button { min-height: 48px; border: 0; border-radius: 14px; background: #39806f; color: #fff; font: inherit; font-weight: 700; padding: 10px 24px; margin-top: 16px; cursor: pointer; }
+.sm-settings button:disabled { opacity: .6; cursor: default; }
+.sm-settings [role=status] { min-height: 1.6em; white-space: pre-wrap; color: #2c6a5c; }
+.sm-settings .note { font-size: 14px; }
+.sm-settings :focus-visible { outline: 3px solid #39806f; outline-offset: 2px; }
+@media (max-width: 600px) { .sm-settings { padding: 12px 16px calc(48px + env(safe-area-inset-bottom)); } .sm-settings section { padding: 16px; } }

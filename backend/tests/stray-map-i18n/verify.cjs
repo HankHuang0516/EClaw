@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 105);
+    assert.equal(keys.length, 86);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -34,11 +34,26 @@ test('bundled browser data exactly matches the maintained JSON catalog', () => {
 });
 
 test('settings keys cover every currently rendered label and dynamic state', () => {
-    const expected = ['back','settings','settingsPageTitle','feedback','intro','category','bug','feature','other','message','hint','submit','sending','saved','invalid','conflict','waiting','support','promise','funds','records','payment','unavailable'];
+    const expected = ['back','settings','settingsPageTitle','languageLabel','feedback','intro','category','bug','feature','other','message','hint','submit','sending','saved','invalid','waiting','support','promise','funds','unavailable','leavePrompt'];
     for (const lang of languages) for (const key of expected) assert(catalog[lang][key], `${lang}.${key}`);
     // Current settings.js uses "title" for the heading; the integration mapping intentionally uses "settings".
     const source = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/stray-map-settings/settings.js'), 'utf8');
     for (const key of expected.filter(k => k !== 'settings' && k !== 'settingsPageTitle')) assert(new RegExp('\\b' + key + '\\b').test(source), `source: ${key}`);
+});
+
+test('every text key the pages use exists, and the catalog carries no key that nothing uses', () => {
+    const root = path.resolve(__dirname, '../../public/AiHankApps');
+    const used = new Set(['dog','cat','bird','rabbit','otherAnimal','found','lost','sighting','empty','emptyFiltered','loadingMore','moreHint','count','countOne','connectionLost','offline']);
+    for (const file of ['stray-map/index.html','stray-map/app.js','stray-map/region-map.js','stray-map-settings/settings.js','stray-map-settings/index.html']) {
+        const source = fs.readFileSync(path.join(root, file), 'utf8');
+        for (const pattern of [/\bT\.t\(\s*'([A-Za-z]+)'/g, /\bt\(\s*'([A-Za-z]+)'/g, /setStatus\(\s*'([A-Za-z]+)'/g, /data-stray-i18n(?:-placeholder|-aria)?="([A-Za-z]+)"/g, /node\(\s*'[a-z0-9]+'\s*,\s*'([A-Za-z]+)'/g]) {
+            for (const match of source.matchAll(pattern)) used.add(match[1]);
+        }
+        // Keys listed in an array and looped over, as the settings page does for options and notes.
+        for (const list of source.matchAll(/\[((?:'[A-Za-z]+'\s*,\s*)+'[A-Za-z]+')\]\.forEach\(/g)) for (const key of list[1].matchAll(/'([A-Za-z]+)'/g)) used.add(key[1]);
+    }
+    assert.deepEqual([...used].filter(key => !keys.includes(key)).sort(), [], 'used by a page but missing from the catalog');
+    assert.deepEqual(keys.filter(key => !used.has(key)).sort(), [], 'in the catalog but used by no page');
 });
 
 test('locale negotiation and interpolation fail closed, preserve source text and do not recursively interpolate', () => {
@@ -46,7 +61,7 @@ test('locale negotiation and interpolation fail closed, preserve source text and
     for (const lang of languages) {
         const { t } = i18n.create(catalog, lang);
         assert(t('source', {value:'原文 / titre français {time}'}).includes('原文 / titre français {time}'));
-        assert(t('loaded', {count:5}).includes('5'));
+        assert(t('count', {count:5}).includes('5'));
         assert.throws(() => t('source'), /I18N_PARAM_MISSING/);
         assert.throws(() => t('source', {value:{}}), /I18N_PARAM_INVALID/);
         assert.throws(() => t('not-a-key'), /I18N_KEY_MISSING/);
@@ -57,9 +72,9 @@ test('locale negotiation and interpolation fail closed, preserve source text and
 test('author statement stays dated and qualified in every locale', () => {
     for (const lang of languages) {
         const f = catalog[lang].funds;
-        assert(f.includes('2026-12-04'), lang);
-        assert(/\b0\b/.test(f), lang);
-        assert(catalog[lang].promise && catalog[lang].records && catalog[lang].payment);
+        assert(f.includes('2026'), lang);
+        assert(/(^|[^0-9])0([^0-9]|$)/.test(f), lang);
+        assert(catalog[lang].promise);
     }
 });
 
@@ -76,7 +91,7 @@ test('safe text rendering and long values at mobile and desktop widths', async (
                     const x = window.StrayMapI18n.create(catalog,lang); const main=document.querySelector('main'); main.replaceChildren();
                     for (const key of Object.keys(catalog[lang])) {
                         const p=document.createElement('p');
-                        p.textContent=x.t(key,{value:attack,region:attack,date:attack,time:attack,count:10000,name:attack,kind:attack,id:attack}); main.append(p);
+                        p.textContent=x.t(key,{value:attack,region:attack,date:attack,time:attack,count:10000,total:10000,regions:10000,name:attack}); main.append(p);
                     }
                     return { count:main.children.length, html:main.querySelectorAll('img,script').length, pwned:!!window.pwned,
                         overflow:document.documentElement.scrollWidth > window.innerWidth, source:main.children[Object.keys(catalog[lang]).indexOf('source')].textContent };
