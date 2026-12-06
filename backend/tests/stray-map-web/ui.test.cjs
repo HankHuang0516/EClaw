@@ -88,10 +88,11 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', leaflet = tru
         return route.abort();
     });
     const page = await context.newPage();
-    const errors = []; page.on('pageerror', error => errors.push(String(error)));
+    const errors = [], photos = []; page.on('pageerror', error => errors.push(String(error)));
+    page.on('request', request => { if (request.url().startsWith(MEDIA)) photos.push(request.url()); });
     await page.goto(`${base}/AiHankApps/stray-map/`);
     await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
-    return { context, page, errors };
+    return { context, page, errors, photos };
 }
 const text = (page, selector) => page.locator(selector).innerText();
 const pins = page => page.evaluate(() => [...document.querySelectorAll('.pin')].map(pin => ({ label: pin.getAttribute('aria-label'), count: Number(pin.querySelector('.pin-count').textContent.replace(/\D/g, '')) })));
@@ -335,6 +336,27 @@ test('language: labels, counts and place names follow the chosen language', asyn
             await page.evaluate(value => window.StrayMapLanguage.setLocale(value), lang);
             await noOverflow(page, `list ${lang}`);
         }
+    } finally { await context.close(); }
+});
+
+test('photos: only those in view are requested, and reopening a region or changing language asks for none again', async () => {
+    const { context, page, photos } = await open();
+    try {
+        await page.waitForSelector('.pin img');
+        await page.waitForTimeout(600);
+        assert.ok(photos.length <= 8, `at start only the thumbnails on the visible map are requested, got ${photos.length}`);
+        await clickPin(page, '高雄市'); await page.waitForSelector('#region-sheet.open');
+        await page.waitForFunction(() => [...document.querySelectorAll('#region-grid .thumb img')].filter(img => img.complete && img.naturalWidth > 0).length >= 6);
+        await page.waitForTimeout(600);
+        const afterOpen = photos.length;
+        assert.ok(afterOpen < 8 + 20, `a sheet of 20 does not request the photos still below the fold, got ${afterOpen}`);
+        assert.equal(new Set(photos).size, photos.length, 'no photo is requested twice');
+        await page.locator('#region-close').click(); await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
+        await clickPin(page, '高雄市'); await page.waitForSelector('#region-sheet.open'); await page.waitForTimeout(600);
+        await page.evaluate(() => window.StrayMapLanguage.setLocale('en')); await page.waitForTimeout(400);
+        assert.equal(await text(page, '#region-title'), 'Taiwan · Kaohsiung City · 20 animals');
+        assert.equal(await page.locator('#region-grid .thumb >> nth=0').getAttribute('aria-label'), 'Cat · Taiwan · Kaohsiung City: view photo and details');
+        assert.equal(photos.length, afterOpen, 'reopening the region and changing language reuse the photos already loaded');
     } finally { await context.close(); }
 });
 

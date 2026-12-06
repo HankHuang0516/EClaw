@@ -64,7 +64,7 @@
     let fresh = false;   // true once this page load has read the cards from the network, not only from its cache
     let generation = 0, controller = null, refreshTimer = null, retryDelay = RETRY_FIRST_MS, loadingMore = false;
     let map = null, mapTried = false, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null, detailTrigger = null, detailOrigin = null;
-    const cardNodes = new Map(), haystacks = new Map();
+    const cardNodes = new Map(), thumbNodes = new Map(), haystacks = new Map();
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
     function snapshot() {
@@ -179,26 +179,35 @@
     }
     function tile(card, className, captions) {
         const button = document.createElement('button'); button.type = 'button'; button.className = className; button.dataset.id = card.id;
-        button.setAttribute('aria-label', T.t('viewAnimal', { name: [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') }));
-        button.append(photoFrame(card));
-        for (const [name, text] of captions) {
-            if (!text) continue;
-            const span = document.createElement('span'); span.className = name; span.textContent = text; button.append(span);
-        }
+        const frame = photoFrame(card); button.append(frame);
+        const spans = captions().map(([name]) => { const span = document.createElement('span'); span.className = name; button.append(span); return span; });
+        // Run again when the language changes: the words change, the photo is not requested a second time.
+        button.relabel = () => {
+            button.setAttribute('aria-label', T.t('viewAnimal', { name: [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') }));
+            captions().forEach(([, text], index) => { spans[index].textContent = text; spans[index].hidden = !text; });
+            if (frame.classList.contains('missing')) frame.textContent = T.t('photoUnavailable');
+        };
+        button.relabel();
         button.addEventListener('click', () => openCard(card.id, button));
         return button;
     }
+    // One node per card for the grid and one for region sheets, kept while the card is live, so reopening a region
+    // or returning to the list does not spend photo requests on pictures already loaded.
     function gridCard(card) {
         let node = cardNodes.get(card.id);
-        if (!node) { node = tile(card, 'card', [['card-kind', kindLine(card)], ['card-region', regionLine(card, true)]]); cardNodes.set(card.id, node); }
+        if (!node) { node = tile(card, 'card', () => [['card-kind', kindLine(card)], ['card-region', regionLine(card, true)]]); cardNodes.set(card.id, node); }
+        return node;
+    }
+    function sheetThumb(card) {
+        let node = thumbNodes.get(card.id);
+        if (!node) { node = tile(card, 'thumb', () => [['thumb-kind', kindLine(card)]]); thumbNodes.set(card.id, node); }
         return node;
     }
     // Replace children only when the sequence of ids changed, so photos already on screen never reload or flicker.
     function sync(container, list, make) {
         const have = Array.from(container.children, node => node.dataset.id || '');
         if (have.length === list.length && list.every((card, index) => card.id === have[index])) return;
-        const old = new Map(Array.from(container.children, node => [node.dataset.id, node]));
-        container.replaceChildren(...list.map((card, index) => make(card, index, old.get(card.id))));
+        container.replaceChildren(...list.map((card, index) => make(card, index)));
     }
 
     // ---- filters ----
@@ -320,8 +329,8 @@
         const inside = new Set(layer.keys), list = filtered.filter(card => inside.has(Regions.key(card)));
         const name = layer.keys.length === 1 ? Regions.label(layer.keys[0], T.locale, { withCountry: true }) : T.t('regionsCount', { count: number(layer.keys.length) });
         el.sheetTitle.textContent = `${name} · ${countText(list.length)}`;
-        if (list.length) sync(el.sheetGrid, list.slice(0, sheetShown), (card, index, existing) => {
-            const node = existing || tile(card, 'thumb', [['thumb-kind', kindLine(card)]]);
+        if (list.length) sync(el.sheetGrid, list.slice(0, sheetShown), (card, index) => {
+            const node = sheetThumb(card);
             node.style.setProperty('--i', String(Math.min(index, 11))); return node;
         });
         else el.sheetGrid.replaceChildren(paragraph(T.t('emptyFiltered')));
@@ -341,7 +350,8 @@
                 img.alt = [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto');
                 el.detailPhoto.replaceChildren(img); loadPhoto(img, url, missing, true);
             } else missing();
-        }
+        } else if (el.detailPhoto.classList.contains('missing')) el.detailPhoto.textContent = T.t('photoUnavailable');
+        else { const shownPhoto = el.detailPhoto.querySelector('img'); if (shownPhoto) shownPhoto.alt = [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto'); }
         el.detailPlace.textContent = `📍 ${key ? T.t('regionApprox', { region: Regions.label(key, T.locale, { withCountry: true }) }) : T.t('regionUnknown')}`;
         const checked = Date.parse(card.caseStatus?.checkedAt), active = card.caseStatus?.status === 'ACTIVE' && Number.isFinite(checked);
         el.detailChecked.hidden = !active;
@@ -426,7 +436,7 @@
         const moment = now();
         items = items.filter(card => Number.isFinite(Date.parse(card.visibleUntil)) && Date.parse(card.visibleUntil) > moment);
         const live = new Set(items.map(card => card.id));
-        for (const id of cardNodes.keys()) if (!live.has(id)) cardNodes.delete(id);
+        for (const cache of [cardNodes, thumbNodes]) for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
         renderControls(); applyFilters(); renderStatus(); renderGrid();
         if (map) map.setItems(filtered);
         renderMapNotes(); renderSheet(); renderDetail();
@@ -565,7 +575,8 @@
         }, { root: el.sheetBody, rootMargin: '300px 0px' }).observe(el.sheetSentinel);
     }
     T.subscribe(() => {
-        cardNodes.clear(); haystacks.clear(); el.cards.replaceChildren(); el.sheetGrid.replaceChildren(); el.detailPhoto.dataset.id = '';
+        haystacks.clear();
+        for (const cache of [cardNodes, thumbNodes]) for (const node of cache.values()) node.relabel();
         render(); map?.relabel();
     });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void update(pages); });
