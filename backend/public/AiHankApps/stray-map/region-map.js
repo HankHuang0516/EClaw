@@ -6,7 +6,7 @@
     const ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
     const MERGE_DISTANCE = 48;   // CSS pixels between two thumbnail centres; closer than this and they share one
 
-    function create({ root, photoUrl, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, initialView, homeCountry }) {
+    function create({ root, photoUrl, loadPhoto, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, initialView, homeCountry }) {
         const L = window.L, Regions = window.StrayMapRegions;
         if (!(root instanceof HTMLElement) || !L || !Regions) return null;
         const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: 11 }).setView([23.7, 121], 7);
@@ -61,14 +61,13 @@
             const count = document.createElement('span'); count.className = 'pin-count';
             const useFallback = () => { frame.replaceChildren(document.createTextNode(fallbackText(lead))); };
             const url = photoUrl(lead);
-            if (url) {
-                const img = document.createElement('img'); img.alt = ''; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-                img.addEventListener('error', useFallback, { once: true }); img.src = url; frame.append(img);
-            } else useFallback();
             button.append(frame, count);
             L.DomEvent.disableClickPropagation(button);
             button.addEventListener('click', () => activate(cluster, keys, button));
             marker.getElement().append(button);
+            // Ask for the photo only once the thumbnail is on the page: the page's loader skips anything that is not.
+            if (url) { const img = document.createElement('img'); img.alt = ''; frame.append(img); loadPhoto(img, url, useFallback); }
+            else useFallback();
             return { marker, button, count };
         }
         function draw() {

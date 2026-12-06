@@ -121,14 +121,60 @@
         if (className) a.className = className; if (language) a.lang = language; a.textContent = text; return a;
     }
 
+    // ---- photos ----
+    // The media endpoint allows each visitor 120 requests a minute and lets nothing be cached, so a page full of
+    // photos can run into the limit. Photos therefore load only when they come into view, a few at a time and under
+    // that limit, and one that fails is asked for again by itself before the page gives up on it.
+    const PHOTO_PARALLEL = 6, PHOTO_PER_MINUTE = 100, PHOTO_RETRIES = [1500, 4000, 10000, 30000];
+    const photoQueue = [], photoStamps = [];
+    let photoActive = 0, photoTimer = null;
+    const photoWatcher = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+        for (const entry of entries) if (entry.isIntersecting) { photoWatcher.unobserve(entry.target); queuePhoto(entry.target.photoJob); }
+    }, { rootMargin: '300px 0px' }) : null;
+    function queuePhoto(job) {
+        if (!job || job.queued || job.finished) return;
+        job.queued = true; photoQueue.unshift(job);   // newest first: what is on screen now goes before what was scrolled past
+        pumpPhotos();
+    }
+    function pumpPhotos() {
+        clearTimeout(photoTimer); photoTimer = null;
+        const moment = Date.now();
+        while (photoStamps.length && moment - photoStamps[0] >= 60000) photoStamps.shift();
+        while (photoActive < PHOTO_PARALLEL && photoQueue.length && photoStamps.length < PHOTO_PER_MINUTE) {
+            const job = photoQueue.shift(); job.queued = false;
+            // Scrolled away or closed before its turn: wait until it is in view again instead of spending a request.
+            if (!job.img.isConnected) { if (photoWatcher) photoWatcher.observe(job.img); continue; }
+            photoStamps.push(moment); photoActive++;
+            const settle = loaded => {
+                job.img.removeEventListener('load', onLoad); job.img.removeEventListener('error', onError);
+                photoActive--;
+                if (loaded) job.finished = true;
+                else if (job.tries < PHOTO_RETRIES.length && job.img.isConnected) setTimeout(() => queuePhoto(job), PHOTO_RETRIES[job.tries++]);
+                else { job.finished = true; job.onFail(); }
+                pumpPhotos();
+            };
+            const onLoad = () => settle(true), onError = () => settle(false);
+            job.img.addEventListener('load', onLoad); job.img.addEventListener('error', onError);
+            job.img.removeAttribute('src'); job.img.src = job.url;
+        }
+        if (photoQueue.length) photoTimer = setTimeout(pumpPhotos, photoStamps.length >= PHOTO_PER_MINUTE ? Math.max(500, 60000 - (moment - photoStamps[0])) : 300);
+    }
+    // urgent: the visitor asked for this very photo (the detail sheet), so it does not wait to scroll into view.
+    function loadPhoto(img, url, onFail, urgent = false) {
+        img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+        const job = { img, url, onFail, tries: 0, queued: false, finished: false };
+        img.photoJob = job;
+        if (urgent || !photoWatcher) queuePhoto(job); else photoWatcher.observe(img);
+    }
+
     // ---- photo tiles: the same button in the grid and in a region sheet ----
     function photoFrame(card) {
         const frame = document.createElement('span'); frame.className = 'photo';
         const missing = () => { frame.classList.add('missing'); frame.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
         const url = photoUrl(card);
         if (!url) { missing(); return frame; }
-        const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
-        img.addEventListener('error', missing, { once: true }); img.src = url; frame.append(img);
+        const img = document.createElement('img'); img.alt = ''; frame.append(img);
+        loadPhoto(img, url, missing);
         return frame;
     }
     function tile(card, className, captions) {
@@ -233,7 +279,7 @@
         if (map || mapTried) { map?.invalidate(); return; }
         mapTried = true;
         map = window.StrayRegionMap?.create({
-            root: el.mapRoot, photoUrl, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: homeCountry(),
+            root: el.mapRoot, photoUrl, loadPhoto, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: homeCountry(),
             zoomText: () => [T.t('mapZoomIn'), T.t('mapZoomOut')],
             describe: ({ keys, count }) => keys.length === 1
                 ? T.t('mapClusterOne', { region: Regions.label(keys[0], T.locale, { withCountry: true }), count: number(count) })
@@ -291,9 +337,9 @@
             const missing = () => { el.detailPhoto.classList.add('missing'); el.detailPhoto.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
             const url = photoUrl(card);
             if (url) {
-                const img = document.createElement('img'); img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+                const img = document.createElement('img');
                 img.alt = [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto');
-                img.addEventListener('error', missing, { once: true }); img.src = url; el.detailPhoto.replaceChildren(img);
+                el.detailPhoto.replaceChildren(img); loadPhoto(img, url, missing, true);
             } else missing();
         }
         el.detailPlace.textContent = `📍 ${key ? T.t('regionApprox', { region: Regions.label(key, T.locale, { withCountry: true }) }) : T.t('regionUnknown')}`;

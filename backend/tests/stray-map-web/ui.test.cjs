@@ -8,6 +8,7 @@ const path = require('node:path');
 const express = require('express');
 const { chromium } = require('playwright');
 const { createRouter, UPSTREAM } = require('../../aihankapps-stray-map-web');
+const { setAiHankAppsCacheHeaders } = require('../../aihankapps-cache-policy');
 
 const PUBLIC = path.resolve(__dirname, '../../public/AiHankApps');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -67,7 +68,8 @@ before(async () => {
         res.status(status).json({ success: false, saved: false, error: 'synthetic' });
     });
     app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl }));
-    for (const dir of ['stray-map', 'stray-map-settings', 'stray-map-i18n']) app.use(`/AiHankApps/${dir}`, express.static(path.join(PUBLIC, dir)));
+    // Same cache headers as production: HTML is no-store, so going Back to the page reloads it instead of reviving it from memory.
+    for (const dir of ['stray-map', 'stray-map-settings', 'stray-map-i18n']) app.use(`/AiHankApps/${dir}`, express.static(path.join(PUBLIC, dir), { etag: true, lastModified: true, setHeaders: setAiHankAppsCacheHeaders }));
     app.get(['/AiHankApps/', '/AiHankApps/guides/stray-map/'], (_req, res) => res.type('html').send('<!doctype html><title>stub</title>'));
     server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
     base = `http://127.0.0.1:${server.address().port}`;
@@ -299,6 +301,7 @@ test('a visit to Settings and back restores the view, the filter and the scroll 
         await page.locator('.sm-back').click();
         await page.waitForSelector('#cards .card');
         await page.waitForFunction(() => Math.abs(window.scrollY - 900) < 4);
+        assert.equal(await page.evaluate(() => performance.getEntriesByType('navigation')[0].type), 'back_forward', 'the page was loaded again, as it is in production');
         assert.equal(await page.locator('#show-list').getAttribute('aria-pressed'), 'true');
         assert.equal(await page.locator('#kinds .chip[aria-pressed="true"]').innerText(), '🐶 狗');
         assert.match(await text(page, '#status'), /^符合 62 隻/);
@@ -349,7 +352,8 @@ test('a photo that fails to load is replaced by words, not a broken image', asyn
     const { context, page } = await open({ brokenPhotos: [id(2)] });
     try {
         await page.locator('#show-list').click();
-        await page.waitForFunction(() => document.querySelector('#cards .card:nth-child(2) .photo.missing'));
+        // The page asks for a failed photo again by itself (after 1.5, 4, 10 and 30 seconds) before it gives up.
+        await page.waitForFunction(() => document.querySelector('#cards .card:nth-child(2) .photo.missing'), null, { timeout: 70000 });
         assert.equal(await text(page, '#cards .card:nth-child(2) .photo'), '照片目前無法顯示');
     } finally { await context.close(); }
 });
