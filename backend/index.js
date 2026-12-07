@@ -1273,9 +1273,11 @@ const globalApiLimiter = rateLimit({
     },
     message: { success: false, error: 'Too many requests — try again shortly' },
 });
+// Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes. Mounted ahead of the shared /api
+// limit and counted on its own: behind the CDN one connecting address stands for many visitors, so a busy public
+// page and the API's own callers must not be able to use up each other's allowance.
+app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
-// Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes.
-app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter());
 
 const authLimiter = rateLimit({
     windowMs: 60 * 1000,
@@ -2024,7 +2026,7 @@ app.get('/api/help', (req, res) => {
             { title: 'Recover only owner-selected eligible derived rows as a new retained revision; preserve every other row and display order', curl: `curl -s -X POST "${apiBase}/api/dot-progress/schedule/2040-07-19/recovery" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/SAFE_SCHEDULE_RECOVERY.json\n# Fields: requestId, current version, sourceRevision (the reviewed historical version), removeIds (nonempty unique eligible IDs selected by the owner). The server rechecks complete later history and source-time actual snapshots. Any later row or actual change is protected; stale, incomplete or excessive history fails closed. No automatic cleanup, timeline/push changes or history deletion. Undo uses a fresh ordinary versioned PUT with the retained before rows and rowOrder.` }
         ],
         stray_map_web: [
-            { title: 'Read public Stray Map photo cards (anonymous, cursor pagination; positions are coarse and not map pins)', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/cards"` },
+            { title: 'Read public Stray Map photo cards (anonymous, cursor pagination; positions are coarse and not map pins). All readers share one copy of the list: a first page is at most 30 seconds old, and the pages after it belong to the same copy for up to 2 minutes; X-Stray-Map-Age gives the age of a page in seconds. 400 INVALID_CURSOR: the query must be empty or one cursor from the previous page. 409 CURSOR_EXPIRED: start again from the first page. 429 TOO_MANY_REQUESTS, 503 SOURCE_BUSY or SOURCE_UNAVAILABLE: read again in a few seconds', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/cards"` },
             { title: 'Submit Stray Map web feedback (anonymous write-only, bounded and rate-limited; category, message and unique id; reports are readable only by the existing Hub admin)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/feedback" -H "Content-Type: application/json" --data-binary @/LOCAL/OWN_FEEDBACK.json` },
         ],
         aihankapps_hub: [
