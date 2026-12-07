@@ -11,7 +11,7 @@
       "aliases": "Stray Map 浪浪地圖 Stray Map",
       "category": "公益",
       "desc": "看見、記錄並持續更新世界各地的流浪動物目擊資訊",
-      "source": "Android / iOS",
+      "source": "Web / Android / iOS",
       "googlePackage": "app.straymap.mobile",
       "googleUrl": "https://play.google.com/store/apps/details?id=app.straymap.mobile",
       "googleStatus": "正式版",
@@ -24,7 +24,11 @@
       "googleStoreName": "浪浪地圖",
       "iosStoreName": "浪浪地圖 Stray Map",
       "iosVersion": "1.2.6",
-      "checkedAt": "2026-11-02T01:06:15.225Z"
+      "checkedAt": "2026-11-02T01:06:15.225Z",
+      "webUrl": "https://eclawbot.com/AiHankApps/stray-map/",
+      "publicWeb": true,
+      "webStatus": "已公開",
+      "webCheckedAt": "2026-12-07T03:11:07.425Z"
     },
     {
       "name": "EClawbot",

@@ -9,6 +9,7 @@ const expected = {
   weesh: 'https://wishlist-app-production.up.railway.app/explore',
   timehut: 'https://just-healing-production.up.railway.app/app/index.html',
   'piggy-growth': 'https://hank-app01-save-money.netlify.app/',
+  'stray-map': 'https://eclawbot.com/AiHankApps/stray-map/',
 };
 
 function loadFunction(source, name, context = {}) {
