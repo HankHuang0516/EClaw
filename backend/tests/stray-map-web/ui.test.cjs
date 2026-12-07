@@ -85,7 +85,7 @@ before(async () => {
     });
     // These tests change the synthetic source from one moment to the next, so here the bridge keeps nothing and
     // counts nothing. What it keeps and counts is tested in tests/jest/stray-map-web-cards.test.js.
-    app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl, freshMs: 0, failedMs: 0, sourceBurst: Infinity, strangerBurst: Infinity, visitorPerMinute: 0 }));
+    app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl, freshMs: 0, chainMs: 0, failedMs: 0, sourceBurst: Infinity, strangerBurst: Infinity, visitorPerMinute: 0 }));
     // Same cache headers as production: HTML is no-store, so going Back to the page reloads it instead of reviving it from memory.
     for (const dir of ['stray-map', 'stray-map-settings', 'stray-map-i18n']) app.use(`/AiHankApps/${dir}`, express.static(path.join(PUBLIC, dir), { etag: true, lastModified: true, setHeaders: setAiHankAppsCacheHeaders }));
     app.get(['/AiHankApps/', '/AiHankApps/guides/stray-map/'], (_req, res) => res.type('html').send('<!doctype html><title>stub</title>'));
