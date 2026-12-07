@@ -607,7 +607,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             ['ops-stale', 'warn', null], ['listing-rate', 'warn', 'weesh'], ['chat-pending', 'info', 'weesh'], ['rating-alpha', 'warn', 'alpha']]);
         expect(noisy.D.appState(noisy.D.APP.weesh)).toBe('crit');
         expect(noisy.D.appState(noisy.D.APP.alpha)).toBe('warn');
-        expect(noisy.D.RULES).toHaveLength(20);
+        expect(noisy.D.RULES).toHaveLength(21);
     });
 
     test('拾光 upload quota and refusals (server 1.0.126): full or nearly full accounts and refusals that need a look raise alerts; transient or old ones do not', async () => {
@@ -712,6 +712,46 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(page.D.ALERTS.filter(a => /^th-line-/.test(a.id)).map(a => a.ref)).toEqual(['th-line-blocked-1111111111.BLOCKED', 'th-line-blocked-eeeeeeeeee.MATCH_NOT_CONFIGURED',
             'th-line-blocked-ffffffffff.RECOGNITION_UNCERTAIN', 'th-line-blocked-ffffffffff.UNSUPPORTED_MEDIA']);
         expect(page.D.ALERTS.find(a => a.ref === 'th-line-blocked-eeeeeeeeee.MATCH_NOT_CONFIGURED').detail).not.toContain('另有');
+    });
+
+    test('拾光 LINE inbox: photos that failed (download or import) raise one alert per reason; retrying downloads and older data do not', async () => {
+        // 2026-12-07: two LINE videos sat in "failed" for days and only showed as a hint on the 拾光 page, so the schedule never saw them
+        const page = await loadPage();
+        const M = 60000, READ = NOW - 5 * M;
+        const u = (name, line) => ({ v: 1, name, line });
+        const l = (stages, reasons) => ({ received: Object.values(stages).reduce((a, n) => a + n, 0), stages, reasons, oldestWaitingAt: null, lastReceivedAt: READ - 30 * M, days: [] });
+        page.D.latest.facts.timehut = {
+            thUsersMeta: { v: 1, users: 6, asOf: new Date(READ).toISOString() },
+            thUseraaaaaaaaaa: u('下載失敗', l({ failed: 2, uploaded: 16 }, { ITEM_DOWNLOAD_FAILED: 2, UPLOAD_COMPLETED: 16 })),
+            thUserbbbbbbbbbb: u('兩種失敗', l({ failed: 3 }, { ITEM_DOWNLOAD_FAILED: 1, IMPORT_FAILED: 2 })),
+            thUsercccccccccc: u('新原因', l({ failed: 1 }, { SOMETHING_NEW: 1 })),
+            thUserdddddddddd: u('重試中', l({ download_queued: 2, uploaded: 3 }, { ITEM_DOWNLOAD_RETRYING: 2, UPLOAD_COMPLETED: 3 })),
+            thUsereeeeeeeeee: u('舊伺服器', null),
+            thUserffffffffff: u('都好', l({ uploaded: 4 }, { UPLOAD_COMPLETED: 4 }))
+        };
+        page.D.computeAlerts(NOW);
+        const th = page.D.ALERTS.filter(a => /^th-line-/.test(a.id)), by = Object.fromEntries(th.map(a => [a.ref, a]));
+        expect(th.map(a => [a.ref, a.sev, a.app, a.rule])).toEqual([
+            ['th-line-failed-aaaaaaaaaa.ITEM_DOWNLOAD_FAILED', 'warn', 'timehut', '拾光 LINE 收件失敗'],
+            ['th-line-failed-bbbbbbbbbb.IMPORT_FAILED', 'warn', 'timehut', '拾光 LINE 收件失敗'],          // most photos first
+            ['th-line-failed-bbbbbbbbbb.ITEM_DOWNLOAD_FAILED', 'warn', 'timehut', '拾光 LINE 收件失敗'],
+            ['th-line-failed-cccccccccc.FAILED', 'warn', 'timehut', '拾光 LINE 收件失敗']]);
+        const dl = by['th-line-failed-aaaaaaaaaa.ITEM_DOWNLOAD_FAILED'];
+        expect(dl).toMatchObject({ id: 'th-line-failed-aaaaaaaaaa', title: '下載失敗 的 LINE 照片處理失敗：從 LINE 下載失敗', since: null });
+        expect(dl.detail).toContain('有 2 張 LINE 照片停在「失敗」，不會自己往下走、也不會進相簿。從 LINE 拿檔案沒成功');
+        expect(dl.detail).toContain('LINE 只保留檔案一段時間，還拿得到就救得回來');
+        expect(dl.detail).toContain('這個帳號有 16 張 LINE 照片處理完。');
+        expect(dl.basis).toEqual({ user: 'aaaaaaaaaa', reason: 'ITEM_DOWNLOAD_FAILED', kind: 'download', count: 2, failed: 2, received: 18, processedBefore: 16,
+            lastReceivedAt: READ - 30 * M, readAt: READ, reasons: { ITEM_DOWNLOAD_FAILED: 2, UPLOAD_COMPLETED: 16 } });
+        expect(by['th-line-failed-bbbbbbbbbb.IMPORT_FAILED']).toMatchObject({ title: '兩種失敗 的 LINE 照片處理失敗：匯入相簿失敗', basis: { kind: 'import', count: 2, failed: 3 } });
+        expect(by['th-line-failed-bbbbbbbbbb.IMPORT_FAILED'].detail).not.toContain('處理完');
+        expect(by['th-line-failed-cccccccccc.FAILED']).toMatchObject({ title: '新原因 的 LINE 照片處理失敗：原因中樞還不認得', basis: { kind: 'unknown', count: 1, reasons: { SOMETHING_NEW: 1 } } });
+        expect(page.D.mutable(dl)).toBe(true);
+        expect([page.D.lineFailedKind('IMPORT_FAILED'), page.D.lineFailedText('ITEM_DOWNLOAD_FAILED'), page.D.lineFailedKind('ITEM_DOWNLOAD_RETRYING')]).toEqual(['import', '從 LINE 下載失敗', 'unknown']);
+        // the problem is gone at the next reading → so is the alert
+        page.D.latest.facts.timehut = { thUsersMeta: { v: 1, users: 1, asOf: new Date(READ).toISOString() }, thUseraaaaaaaaaa: u('下載失敗', l({ uploaded: 18 }, { UPLOAD_COMPLETED: 18 })) };
+        page.D.computeAlerts(NOW);
+        expect(page.D.ALERTS.filter(a => /^th-line-/.test(a.id))).toEqual([]);
     });
 
     test('the monitor\'s issue codes become a plain reason with its times', async () => {
@@ -948,7 +988,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         // a problem the schedule found that no rule shows
         expect(by['human-line-quota']).toMatchObject({ id: 'human', sev: 'crit', title: '需要你處理：LINE 推播額度快用完', ask: '請決定是否升級 LINE 方案', rule: '排程請你處理', app: 'alpha' });
         expect(page.D.RULES.slice(13).map(r => [r[0], r[3]])).toEqual([['新的問題回饋', 'warn'], ['排程請你處理', 'crit'], ['已略過的類似警告', 'info'], ['拾光帳號空間快滿', 'warn'], ['拾光上傳被伺服器拒收', 'warn'],
-            ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn']]);
+            ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn']]);
         // once the schedule closes the escalation, it is gone
         // the page lists what needs Hank first, then severe, warning, information
         expect(page.D.byUrgency(page.D.ALERTS).slice(0, 3).map(a => a.ref)).toEqual(['rating-alpha', 'fb-timehut-line-L1', 'human-line-quota']);

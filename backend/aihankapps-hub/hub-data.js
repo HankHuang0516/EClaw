@@ -398,7 +398,8 @@
     ['拾光帳號空間快滿', '拾光AI雲端相簿的每個帳號', '已存原檔加等待中的照片超過每帳號上限的 90%（滿了算嚴重）', 'warn'],
     ['拾光上傳被伺服器拒收', '拾光AI雲端相簿的每個帳號', '近 2 小時有上傳被拒收：帳號滿了算嚴重；重送也不會過的原因算警告；伺服器忙這類暫時原因今天超過 20 次才算警告；只有手機傳到一半斷線的不發警示', 'warn'],
     ['拾光 LINE 收件卡住', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片還在下載、辨識或匯入，最久的一張超過 1 小時沒往下走（6 小時以上算嚴重）；以收集工具最後一次讀數的時間算', 'warn'],
-    ['拾光 LINE 收件無法處理', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片停在「卡住」階段，不會自己往下走，例如收件相簿沒有參考對象也沒開直接上傳；每個原因一則', 'warn']
+    ['拾光 LINE 收件無法處理', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片停在「卡住」階段，不會自己往下走，例如收件相簿沒有參考對象也沒開直接上傳；每個原因一則', 'warn'],
+    ['拾光 LINE 收件失敗', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片停在「失敗」階段（從 LINE 下載或匯入相簿沒成功，自動重試也沒救回），不會自己往下走、也不會進相簿；每個原因一則', 'warn'],
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
@@ -442,6 +443,16 @@
   };
   D.lineBlockedText = c => (D.LINE_BLOCKED[c] || ['原因中樞還不認得'])[0];
   D.lineBlockedKind = c => (D.LINE_BLOCKED[c] || [c, 'unknown'])[1];
+  // 失敗的原因 →［白話, 類別］（Hank 2026-12-07「排程目前會抓中樞警示有自癒系統 有包含這次的？」→ 補上）。
+  // ITEM_DOWNLOAD_RETRYING（伺服器 1.0.149 起）是下載中斷、伺服器排了自動重試，階段是等待中，不算失敗。
+  D.LINE_FAILED = { ITEM_DOWNLOAD_FAILED: ['從 LINE 下載失敗', 'download'], IMPORT_FAILED: ['匯入相簿失敗', 'import'] };
+  D.lineFailedText = c => (D.LINE_FAILED[c] || ['原因中樞還不認得'])[0];
+  D.lineFailedKind = c => (D.LINE_FAILED[c] || [c, 'unknown'])[1];
+  const LINE_FAILED_WHY = {
+    download: '從 LINE 拿檔案沒成功，收件程式和伺服器的自動重試也沒救回。LINE 只保留檔案一段時間，還拿得到就救得回來：要在拾光伺服器上查這幾張的失敗原因，LINE 那邊還在就重新排下載。',
+    import: '照片已經收到，但匯入相簿沒成功；要查伺服器匯入紀錄的錯誤代碼。',
+    unknown: '伺服器標成失敗，但沒有中樞認得的原因；這個帳號的原因代碼在判斷依據的 reasons。'
+  };
   const LINE_BLOCKED_WHY = {
     setup: '可能是用戶還沒設定完（要幫他設定），也可能是流程壞了（用戶其實設定好了）：請查這個帳號收件相簿的參考對象與直接上傳設定。',
     review: '要有人確認才會往下走；現行流程沒有確認的地方，不會自己進相簿。',
@@ -461,7 +472,13 @@
       blocked = Object.keys(r).filter(c => D.LINE_BLOCKED[c] && num(r[c])).map(c => [c, r[c]]).sort((a, b) => b[1] - a[1]);
       if (!blocked.length) blocked = [['BLOCKED', s.blocked]];
     }
-    return { waiting, waitingStages, oldest, age, stuck: age !== null && age >= HOUR, blocked, blockedTotal: num(s.blocked), reasons: r,
+    let failed = [];
+    if (num(s.failed)) {
+      failed = Object.keys(r).filter(c => D.LINE_FAILED[c] && num(r[c])).map(c => [c, r[c]]).sort((a, b) => b[1] - a[1]);
+      const known = failed.reduce((a, x) => a + x[1], 0);
+      if (num(s.failed) > known) failed.push(['FAILED', num(s.failed) - known]);
+    }
+    return { waiting, waitingStages, oldest, age, stuck: age !== null && age >= HOUR, blocked, blockedTotal: num(s.blocked), failed, failedTotal: num(s.failed), reasons: r,
       received: num(l.received), processed: num(s.uploaded) + num(s.excluded), lastReceivedAt: num(l.lastReceivedAt) || null };
   };
   const durText = ms => (ms >= HOUR ? Math.floor(ms / HOUR) + ' 小時' + (ms % HOUR >= MIN ? ' ' + Math.floor(ms % HOUR / MIN) + ' 分' : '') : Math.floor(ms / MIN) + ' 分鐘');
@@ -639,6 +656,13 @@
           { rule: RULES[19][0], app: TIMEHUT, code, source: lineSource,
             basis: { user: ref, reason: code, kind, count: b[1], blocked: l.blockedTotal, received: l.received, processedBefore: l.processed, accountsSameReason: blockedAccounts[code],
               lastReceivedAt: l.lastReceivedAt, readAt: thAsOf, reasons: l.reasons } });
+      });
+      l.failed.forEach(f => {
+        const code = f[0], kind = code === 'FAILED' ? 'unknown' : D.lineFailedKind(code);
+        add('th-line-failed-' + ref, 'warn', name + ' 的 LINE 照片處理失敗：' + D.lineFailedText(code),
+          '有 ' + f[1] + ' 張 LINE 照片停在「失敗」，不會自己往下走、也不會進相簿。' + LINE_FAILED_WHY[kind] + (l.processed ? '這個帳號有 ' + l.processed + ' 張 LINE 照片處理完。' : ''),
+          { rule: RULES[20][0], app: TIMEHUT, code, source: lineSource,
+            basis: { user: ref, reason: code, kind, count: f[1], failed: l.failedTotal, received: l.received, processedBefore: l.processed, lastReceivedAt: l.lastReceivedAt, readAt: thAsOf, reasons: l.reasons } });
       });
     });
     applyInbox(out);
