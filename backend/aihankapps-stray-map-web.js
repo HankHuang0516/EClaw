@@ -11,6 +11,7 @@
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const { performance } = require('node:perf_hooks');
+const { randomBytes } = require('node:crypto');
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app/external-intake/v1/photo-cards';
 const ID = /^photo_[a-f0-9]{32}$/;
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -22,17 +23,18 @@ const FRESH_MS = 30000;                    // a page read from the source serves
 // CHAIN_MS after its first page was read: the first page is handed out for 30 seconds, and the last reader to
 // get it then has 90 more to walk the rest, however slow its connection. Pages of the copy are kept that long
 // and read once, so walking a copy again, or asking for an old one over and over, costs the source nothing.
+// A cursor that two copies both hand out belongs to the newer of them.
 const CHAIN_MS = 120000;
 const FAILED_MS = 5000;                    // after a failed read of a page, the source is not asked for it again for this long
-const SOURCE_WAIT_MS = 8000;               // one read of a page, with all its tries, is given up after this long
+const SOURCE_WAIT_MS = 12000;              // one read of a page, with all its tries, is given up after this long; the page itself waits 15 s
 // Pages are let go when their copy of the list is over, and reads of the source are counted, so only a few
 // copies of the list are ever kept. This bounds their size as well, should the pages turn out to be very large.
 const MAX_KEPT_BYTES = 64 * 1024 * 1024;
 // Any one minute holds at most burst + per-minute reads of the source: 30 + 80 = 110, under the source's 120.
 const SOURCE_PER_MINUTE = 80, SOURCE_BURST = 30;
 // A cursor that no copy of the list still being read handed out is a stranger's: a reader caught mid-list by a
-// restart, a reader slower than CHAIN_MS, or someone trying ids. Strangers get a small share of the reads, and
-// what they are answered with makes no cursor this server's own.
+// restart, a reader slower than CHAIN_MS, or someone trying ids. Strangers get a small share of the reads, one
+// try at each page, and what they are answered with makes no cursor this server's own.
 const STRANGER_PER_MINUTE = 12, STRANGER_BURST = 4;
 // Requests from one connecting address. Behind the CDN that address is shared by many visitors, each asking for
 // a few pages a minute. Answers from the kept copy are cheap, so this is generous.
@@ -45,7 +47,7 @@ function allowance(perMinute, burst, now) {
     let left = burst, at = now();
     return () => {
         const time = now();
-        left = Math.min(burst, left + Math.max(0, time - at) * perMinute / 60000); at = time;
+        left = Math.min(burst, left + (time - at) * perMinute / 60000); at = time;
         if (left < 1) return false;
         left -= 1; return true;
     };
@@ -63,18 +65,19 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
     const issued = new Map();    // cursor -> the copy of the list that last handed it out
     const source = allowance(sourcePerMinute, sourceBurst, now), strangers = allowance(strangerPerMinute, strangerBurst, now);
     const noticed = new Map();   // what was last written to the log, and when
-    let kept = 0, reads = 0;
+    const boot = randomBytes(4).toString('hex');   // keeps one run's page tags apart from another's
+    let kept = 0, reads = 0, letGo = 0;
 
     // A copy of the list is the first page as read at one moment, { born }, and every page read for its cursors.
-    // It is over after chainMs, or at once when the source stops following one of its cursors (broken).
-    const lasting = (copy, time) => time - copy.born < chainMs;
-    const alive = (copy, time) => Boolean(copy) && !copy.broken && lasting(copy, time);
+    // It lasts chainMs. If the source stops following one of its cursors it is marked broken, and from then on
+    // every cursor of it is answered with "start again".
+    const alive = (copy, time) => Boolean(copy) && time - copy.born < chainMs;
     function drop(key) { const page = pages.get(key); if (page) { kept -= page.bytes; pages.delete(key); } }
     function tidy(time) {
         for (const [key, page] of pages) if (!(time - page.at < freshMs || alive(page.copy, time))) drop(key);
         for (const key of pages.keys()) { if (kept <= keepBytes) break; drop(key); }
         for (const [key, failure] of failed) { if (time - failure.at < failedMs) break; failed.delete(key); }
-        for (const [cursor, copy] of issued) if (!lasting(copy, time)) issued.delete(cursor);
+        for (const [cursor, copy] of issued) if (!alive(copy, time)) issued.delete(cursor);
     }
     // One line a minute at most for each kind of trouble, with how often it happened in between.
     function notice(kind, text) {
@@ -85,9 +88,13 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
         record.at = time; record.count = 0;
     }
     // Whoever caused a page to be read, what counts is who is being answered: a reader on a copy of the list makes
-    // the next cursor part of that copy, and a stranger makes it nothing.
+    // the next cursor part of that copy, and a stranger makes it nothing. A cursor that a newer copy has handed out
+    // stays with the newer one, so a slow reader of an old copy cannot cut the newer copy's readers short.
     function handOut(page, copy, time) {
-        if (page.next && alive(copy, time)) issued.set(page.next, copy);
+        if (!page.next || !alive(copy, time)) return;
+        const has = issued.get(page.next);
+        if (alive(has, time) && (copy.broken || has.born > copy.born)) return;
+        issued.set(page.next, copy);
     }
 
     // Everyone who wants a page waits for one read of it, so that read must end. The limit is kept here, with its
@@ -95,15 +102,15 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
     // body that stalls after its headers is not ended by the request's abort signal once a garbage collection
     // has run (seen on Node 20 and 25), and every reader of that page would wait for minutes. Cancelling the
     // reader ends the body and closes the connection.
-    async function readSource(cursor) {
+    async function readSource(cursor, smaller) {
         const wait = { over: false, end: null };
         let timer;
         const gaveUp = new Promise((_resolve, reject) => {
             timer = setTimeout(() => { wait.over = true; if (wait.end) wait.end(); reject(problem('unavailable')); }, sourceWaitMs);
         });
-        try { return await Promise.race([readTries(cursor, wait), gaveUp]); } finally { clearTimeout(timer); }
+        try { return await Promise.race([readTries(cursor, wait, smaller), gaveUp]); } finally { clearTimeout(timer); }
     }
-    async function readTries(cursor, wait) {
+    async function readTries(cursor, wait, smaller) {
         for (let limit = PAGE_LIMIT; limit >= 1; limit = Math.floor(limit / 2)) {
             if (!source()) throw problem('busy');
             const url = new URL(UPSTREAM);
@@ -129,8 +136,9 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
                 if (size > MAX_BYTES) { tooLarge = true; reader.cancel().catch(() => {}); break; }
                 chunks.push(Buffer.from(value));
             }
-            // A single valid card that exceeds the bound is an error, not an empty page.
-            if (tooLarge) { if (limit === 1) throw problem('unavailable'); continue; }
+            // A single valid card that exceeds the bound is an error, not an empty page. Only a reader of the list
+            // has a page that is too large asked for again in smaller pages.
+            if (tooLarge) { if (limit === 1 || !smaller) throw problem('unavailable'); continue; }
             const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             if (body?.success !== true || !Array.isArray(body.cards) || body.cards.length > limit ||
                 !(body.nextCursor === null || (typeof body.nextCursor === 'string' && ID.test(body.nextCursor)))) throw problem('unavailable');
@@ -145,12 +153,16 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
     // `copy` is the copy of the list the page is read for: none for a stranger, and a new one for a first page.
     function read(key, copy) {
         const job = (async () => {
+            const began = letGo;
             try {
-                const body = await readSource(key), time = now();
+                const body = await readSource(key, !key || copy !== null), time = now();
                 const text = JSON.stringify({ success: true, cards: body.cards, nextCursor: body.nextCursor });
                 const page = { at: time, text, bytes: Buffer.byteLength(text), next: body.nextCursor, etag: '', copy: key ? copy : { born: time } };
-                page.etag = `W/"${page.bytes.toString(16)}-${(++reads).toString(36)}"`;
-                drop(key); failed.delete(key); pages.set(key, page); kept += page.bytes;
+                page.etag = `W/"${page.bytes.toString(16)}-${boot}-${(++reads).toString(36)}"`;
+                failed.delete(key);
+                // A page that was being read while the kept pages were let go may come from before the list changed:
+                // it answers those who waited for it and is not kept.
+                if (began === letGo) { drop(key); pages.set(key, page); kept += page.bytes; }
                 tidy(time);
                 return page;
             } catch (error) {
@@ -158,13 +170,13 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
                 if (kind === 'busy') notice('busy', 'reads of the source are at their limit; requests are being turned away');
                 else { failed.delete(key); failed.set(key, { at: time, kind }); }
                 const lost = kind === 'expired' ? issued.get(key) : null;
-                if (alive(lost, time)) {
+                if (alive(lost, time) && !lost.broken) {
                     // The source no longer follows a cursor of a copy of the list that is still being read. That
                     // copy is over: its other readers are told to start again too, without asking the source.
                     // And every kept page is let go, because any of them may say that more follows where nothing
                     // does now; readers on other copies have theirs read again as they reach them.
                     lost.broken = true;
-                    pages.clear(); kept = 0;
+                    pages.clear(); kept = 0; letGo++;
                     notice('expired', 'the source no longer knows a cursor it handed out; the kept pages were let go');
                 }
                 tidy(time);
@@ -199,7 +211,7 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
         const key = req.query.cursor || '', time = now();
         // The copy of the list this reader is on: the one that handed the cursor out, while it may still be finished.
         const handed = key ? issued.get(key) : null;
-        if (handed && handed.broken && lasting(handed, time)) return refuse(res, 'expired');
+        if (handed && handed.broken) return refuse(res, 'expired');
         const copy = alive(handed, time) ? handed : null;
         const own = !key || copy !== null;
         const held = pages.get(key);

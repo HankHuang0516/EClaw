@@ -85,7 +85,9 @@ describe('what the bridge passes on', () => {
             () => answer({ success: true, cards: [], nextCursor: 'bad' }),
             () => answer({ success: true, cards: new Array(201).fill({}), nextCursor: null }),
             () => answer(' '.repeat(2 * 1024 * 1024 + 1)), () => answer('{"success":true,"cards":['),
-            () => new Response(null, { status: 200, headers: { 'content-type': 'application/json' } })];
+            () => new Response(null, { status: 200, headers: { 'content-type': 'application/json' } }),
+            () => answer({ success: true, cards: [card(1)], nextCursor: null }, 200, 'text/html'),   // a good body of the wrong type
+            () => answer({ success: false, cards: [card(1)], nextCursor: null })];                    // a good shape that says it failed
         for (const fixture of wrong) {
             let down = true;
             const { clock, router, get } = await setup(url => down ? fixture() : listOf(2).source(url));
@@ -133,11 +135,12 @@ describe('a source that stops answering', () => {
         const back = await get();
         expect(back.status).toBe(200); expect(back.body.cards).toEqual([card(1), card(2)]);
     });
-    test('a source that never answers at all is given up on as well', async () => {
-        const { clock, router, get } = await setup((url, nth) => nth === 1 ? new Promise(() => {}) : listOf(2).source(url), { sourceWaitMs: 80 });
+    test('a source that never answers at all is given up on as well, and the request to it is called off', async () => {
+        const { clock, router, seen, get } = await setup((url, nth) => nth === 1 ? new Promise(() => {}) : listOf(2).source(url), { sourceWaitMs: 80 });
         const response = await get();
         expect(response.status).toBe(503); expect(response.body).toEqual({ success: false, error: 'SOURCE_UNAVAILABLE' });
         expect(router.stats().pending).toBe(0);
+        expect(seen.options[0][1].signal.aborted).toBe(true);
         clock.time += bridge.FAILED_MS;
         expect((await get()).status).toBe(200);
     });
@@ -154,7 +157,20 @@ describe('a source that stops answering', () => {
     test('the numbers are the ones the notes for the page state', () => {
         expect({ fresh: bridge.FRESH_MS, copy: bridge.CHAIN_MS, failed: bridge.FAILED_MS, wait: bridge.SOURCE_WAIT_MS,
             source: [bridge.SOURCE_BURST, bridge.SOURCE_PER_MINUTE], strangers: [bridge.STRANGER_BURST, bridge.STRANGER_PER_MINUTE], visitor: bridge.VISITOR_PER_MINUTE })
-            .toEqual({ fresh: 30000, copy: 120000, failed: 5000, wait: 8000, source: [30, 80], strangers: [4, 12], visitor: 300 });
+            .toEqual({ fresh: 30000, copy: 120000, failed: 5000, wait: 12000, source: [30, 80], strangers: [4, 12], visitor: 300 });
+    });
+    test('the body of an answer that is refused, or that turns out too large, is ended and not left to run', async () => {
+        quiet();
+        const record = { cancelled: 0 };
+        // Neither of these answers ever ends by itself.
+        const open = (bytes, status) => new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes); }, cancel() { record.cancelled++; } }),
+            { status, headers: { 'content-type': 'application/json' } });
+        const { get } = await setup((_url, nth) => nth === 1 ? open(new TextEncoder().encode('{}'), 500) : open(new TextEncoder().encode(' '.repeat(2 * 1024 * 1024 + 1)), 200),
+            { sourceWaitMs: 5000 });
+        expect((await get()).status).toBe(503);          // refused for its status
+        expect(record.cancelled).toBe(1);
+        expect((await get(id(7))).status).toBe(503);     // too large
+        expect(record.cancelled).toBe(2);
     });
     test('the limit covers all the tries at one page together', async () => {
         const record = { cancelled: 0 };
@@ -220,6 +236,24 @@ describe('what the bridge keeps', () => {
         expect(second.body.nextCursor).toBe(id(6));
         expect((await get(id(6))).status).toBe(200);                       // the reader goes on; a stranger would be turned away
     });
+    test('a stranger who joins a read already in progress does not use up the strangers\' allowance', async () => {
+        quiet();
+        let release; const held = new Promise(resolve => { release = resolve; });
+        const { calls, seen, get } = await setup(async url => { await held; return listOf(9).source(url); }, { strangerBurst: 1, strangerPerMinute: 0 });
+        const first = get(id(3)).then(response => response);
+        for (let tries = 0; seen.arrived < 1 && tries < 400; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+        const second = get(id(3)).then(response => response);
+        for (let tries = 0; seen.arrived < 2 && tries < 400; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+        release();
+        expect((await Promise.all([first, second])).map(response => response.status)).toEqual([200, 200]);
+        expect(calls).toEqual([id(3)]);
+    });
+    test('page tags from one run of the server never match another run\'s', async () => {
+        const one = await setup(listOf(5).source), two = await setup(listOf(5).source);
+        const first = await one.get(), other = await two.get();
+        expect(first.text).toBe(other.text);
+        expect(first.headers.etag).toBeTruthy(); expect(first.headers.etag).not.toBe(other.headers.etag);
+    });
     test('a walk down the list is read once; a second walk inside thirty seconds asks the source for nothing', async () => {
         const { calls, get } = await setup(listOf(8).source);
         const all = [1, 2, 3, 4, 5, 6, 7, 8].map(id);
@@ -255,6 +289,31 @@ describe('what the bridge keeps', () => {
         expect(late.status).toBe(503); expect(late.body).toEqual({ success: false, error: 'SOURCE_BUSY' });
         expect((await walk(get)).ok).toBe(true);                           // starting again from the first page works at once
     });
+    test('a cursor that two copies hand out stays with the newer one, so a slow reader of the old copy does not cut its readers short', async () => {
+        quiet();
+        const list = listOf([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        const { clock, calls, get } = await setup(list.source, NO_STRANGERS);
+        const began = clock.time;
+        // The old copy is 1 2 3 | 4 5 6 | 7 8 9 | 10 11. One reader walks it, and a slow one gets its first page at 29 s.
+        expect((await walk(get)).ok).toBe(true);
+        clock.time = began + 29000;
+        expect((await get()).headers['x-stray-map-cache']).toBe('hit');
+        // A card arrives at the front and card 5 leaves. The new copy is 100 1 2 | 3 4 6 | 7 8 9 | 10 11.
+        list.cards.unshift(100); list.cards.splice(list.cards.indexOf(5), 1);
+        clock.time = began + 31000;
+        expect((await get()).body.nextCursor).toBe(id(2));
+        clock.time = began + 61000;
+        expect((await get(id(2))).body.nextCursor).toBe(id(6));            // a reader of the new copy is handed cursor 6
+        // The slow reader of the old copy asks for its second page, which ends at card 6 as well.
+        clock.time = began + 118000;
+        const slow = await get(id(3));
+        expect(slow.status).toBe(200); expect(slow.headers['x-stray-map-cache']).toBe('hit'); expect(slow.body.nextCursor).toBe(id(6));
+        // The old copy is over at two minutes. The new one lasts thirty seconds more, and its reader goes on.
+        clock.time = began + 121000;
+        const third = await get(id(6));
+        expect(third.status).toBe(200); expect(third.body.cards).toEqual([card(7), card(8), card(9)]);
+        expect(calls).toEqual(['', id(3), id(6), id(9), '', id(2), id(6)]);
+    });
     test('a kept first page is served until its thirty seconds are up, and not a moment longer when the source has gone down', async () => {
         let down = false;
         const { clock, get } = await setup(url => down ? answer({}, 503) : listOf(2).source(url));
@@ -268,7 +327,7 @@ describe('what the bridge keeps', () => {
     });
     test('after a failed read the source is left alone for five seconds, then asked again', async () => {
         let down = true;
-        const { clock, calls, get } = await setup(url => down ? answer({}, 503) : listOf(2).source(url));
+        const { clock, calls, router, get } = await setup(url => down ? answer({}, 503) : listOf(2).source(url));
         expect((await get()).status).toBe(503);
         down = false;
         clock.time += bridge.FAILED_MS - 1;
@@ -279,6 +338,24 @@ describe('what the bridge keeps', () => {
         const back = await get();
         expect(back.status).toBe(200); expect(back.headers['x-stray-map-cache']).toBe('miss');
         expect(calls).toHaveLength(2);
+        expect(router.stats().failed).toBe(0);   // the failure is forgotten, not piled up
+    });
+    test('a failed read of one of a copy\'s pages does not end the copy, and what is kept stays', async () => {
+        quiet();
+        let down = false;
+        const list = listOf(9);
+        const { clock, router, get } = await setup(url => down && url.searchParams.get('cursor') === id(6) ? answer({}, 503) : list.source(url), NO_STRANGERS);
+        expect((await get()).status).toBe(200);
+        expect((await get(id(3))).status).toBe(200);
+        down = true;
+        const failed = await get(id(6));
+        expect(failed.status).toBe(503); expect(failed.body).toEqual({ success: false, error: 'SOURCE_UNAVAILABLE' });
+        expect(router.stats()).toMatchObject({ pages: 2, failed: 1 });
+        clock.time += bridge.FRESH_MS;                                      // the second page is past thirty seconds, and still this copy's
+        expect((await get(id(3))).headers['x-stray-map-cache']).toBe('hit');
+        down = false;
+        const back = await get(id(6));
+        expect(back.status).toBe(200); expect(back.body.cards).toEqual([card(7), card(8), card(9)]);   // still this server's own cursor
     });
     test('kept pages are bounded in size, the oldest are let go first, and the count of what is kept stays true', async () => {
         const size = Buffer.byteLength(JSON.stringify({ success: true, cards: [card(1), card(2), card(3)], nextCursor: id(3) }));
@@ -348,6 +425,31 @@ describe('a cursor the source no longer knows', () => {
         expect((await get(id(6))).body).toEqual({ success: true, cards: [card(7), card(8)], nextCursor: null });
         expect(calls).toEqual(['', '', id(2), id(5), id(8), id(3), id(6)]);
     });
+    test('a page that was still being read when the kept pages were let go is not kept, and its copy\'s readers are told to start again', async () => {
+        quiet();
+        let release; const held = new Promise(resolve => { release = resolve; });
+        const list = listOf(12);                                           // 1 2 3 | 4 5 6 | 7 8 9 | 10 11 12
+        const size = Buffer.byteLength(JSON.stringify({ success: true, cards: [card(1), card(2), card(3)], nextCursor: id(3) }));
+        let slow = false;
+        // Room for one page only, so that an earlier page has to be read again.
+        const { calls, seen, router, get } = await setup(async url => { if (slow && url.searchParams.get('cursor') === id(3)) await held; return list.source(url); },
+            { ...NO_STRANGERS, keepBytes: size + 20 });
+        for (const cursor of [null, id(3), id(6)]) expect((await get(cursor)).status).toBe(200);
+        slow = true;
+        const second = get(id(3)).then(response => response);              // one reader has its second page read again; the source is slow
+        for (let tries = 0; router.stats().pending < 1 && tries < 400; tries++) await new Promise(resolve => setTimeout(resolve, 5));
+        list.cards.splice(9);                                              // meanwhile the cards after the ninth leave
+        expect((await get(id(9))).status).toBe(409);                       // and another reader of the same copy finds its cursor lost
+        release();
+        const late = await second;
+        expect(late.status).toBe(200); expect(late.body.nextCursor).toBe(id(6));
+        expect(router.stats()).toMatchObject({ pages: 0, bytes: 0, pending: 0 });   // what arrived late is not kept
+        const before = calls.length;
+        const next = await get(id(6));                                     // and the reader who got it is told to start again, without asking the source
+        expect(next.status).toBe(409); expect(next.body).toEqual({ success: false, error: 'CURSOR_EXPIRED' });
+        expect(calls).toHaveLength(before);
+        expect(seen.arrived).toBeGreaterThan(0);
+    });
     test('an empty first page is an empty list, not an error', async () => {
         const { calls, get } = await setup(() => answer({ success: true, cards: [], nextCursor: null }));
         const first = await get();
@@ -356,12 +458,21 @@ describe('a cursor the source no longer knows', () => {
         expect(calls).toHaveLength(1);
     });
     test('a stranger\'s cursor that the source does not know is refused too, and nothing that is kept is disturbed', async () => {
-        const { router, get } = await setup(listOf(9).source);
+        const { clock, calls, router, get } = await setup(listOf(9).source);
         expect((await walk(get)).ok).toBe(true);
         const before = router.stats();
         const refused = await get(id(5000));
         expect(refused.status).toBe(409); expect(refused.body).toEqual({ success: false, error: 'CURSOR_EXPIRED' });
         expect(router.stats()).toMatchObject({ pages: before.pages, issued: before.issued });
+        // Asked again at once, the same answer is given without asking the source.
+        const again = await get(id(5000));
+        expect(again.status).toBe(409); expect(again.body).toEqual({ success: false, error: 'CURSOR_EXPIRED' });
+        expect(calls.filter(cursor => cursor === id(5000))).toHaveLength(1);
+        // The refusal is remembered for five seconds and then forgotten; such records do not pile up.
+        expect(router.stats().failed).toBe(1);
+        clock.time += bridge.FRESH_MS;
+        expect((await get()).headers['x-stray-map-cache']).toBe('miss');
+        expect(router.stats().failed).toBe(0);
     });
 });
 
@@ -451,6 +562,13 @@ describe('how reads of the source are counted', () => {
         clock.time += 3600000; cursor = null;   // an hour with nobody asking saves up no more than the burst
         const second = await minute();
         expect(second.reads).toBeLessThanOrEqual(allowed); expect(second.reads).toBeGreaterThanOrEqual(allowed - 2);
+    });
+    test('a stranger gets one try at a page that is too large', async () => {
+        quiet();
+        const { calls, get } = await setup(() => answer(' '.repeat(2 * 1024 * 1024 + 1)));
+        const response = await get(id(7));
+        expect(response.status).toBe(503); expect(response.body).toEqual({ success: false, error: 'SOURCE_UNAVAILABLE' });
+        expect(calls).toHaveLength(1);
     });
     test('every try at an oversized page counts as a read', async () => {
         quiet();
