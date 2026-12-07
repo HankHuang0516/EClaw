@@ -52,7 +52,7 @@
   const GROUP = Object.fromEntries(GROUPS.map(g => [g[0], g]));
   const WAITING = ['recv', 'queue', 'importing'];
   const REASON = {
-    ITEM_AWAITING_DOWNLOAD: '等待從 LINE 下載', RECEIVER_LEASED: '正在從 LINE 下載', ITEM_DOWNLOAD_FAILED: '從 LINE 下載失敗', ITEM_STOPPED: '已停止處理',
+    ITEM_AWAITING_DOWNLOAD: '等待從 LINE 下載', RECEIVER_LEASED: '正在從 LINE 下載', ITEM_DOWNLOAD_FAILED: '從 LINE 下載失敗', ITEM_DOWNLOAD_RETRYING: '下載中斷，自動重試中', ITEM_STOPPED: '已停止處理',
     IMPORT_PLAN_PENDING: '等待匯入相簿', IMPORT_RECEIVING: '匯入中：接收檔案', IMPORT_UPLOAD_STAGED: '匯入中：上傳到相簿', IMPORT_FAILED: '匯入相簿失敗',
     IMPORT_CANCELLED: '匯入已取消', IMPORT_OUTCOME_UNKNOWN: '匯入結果不明', UPLOAD_COMPLETED: '已併入相簿', RECEIPT_NOT_COMPLETED: '上傳收據未完成',
     RECEIPT_MISSING: '缺上傳收據', MEMBERSHIP_UNCONFIRMED: '相簿成員未確認', PLAN_MISMATCH: '匯入計畫不一致', RECOGNITION_QUEUED: '排隊等待辨識',
