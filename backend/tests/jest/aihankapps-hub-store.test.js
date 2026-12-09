@@ -52,7 +52,7 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('admin hub store: service probes', () => {
     test('the services checked are fixed in code: public https health addresses of apps the portfolio knows', () => {
-        expect(store.SERVICES.map(s => s.id)).toEqual(['eclaw', 'wishlist', 'rebound', 'summit', 'leaderboard', 'timehut', 'monitor']);
+        expect(store.SERVICES.map(s => s.id)).toEqual(['eclaw', 'wishlist', 'rebound', 'summit', 'leaderboard', 'timehut', 'timehut-public', 'monitor']);
         const known = importScript.catalogAppIds();
         for (const service of store.SERVICES) {
             const url = new URL(service.url);
@@ -89,6 +89,23 @@ describe('admin hub store: service probes', () => {
         const page = reply(200, null, { json: false });
         expect((await store.probeOne(store.SERVICES.find(s => s.id === 'wishlist'), { fetchImpl: answering(page), now })).ok).toBe(true);
         expect(page.body.cancel).toHaveBeenCalled();
+    });
+
+    test('拾光 is asked at both of its addresses, each judged by its own answer: one failing alone says which side is broken', async () => {
+        const [direct, viaCdn] = ['timehut', 'timehut-public'].map(id => store.SERVICES.find(s => s.id === id));
+        expect([new URL(direct.url).pathname, viaCdn.url]).toEqual(['/health', 'https://timehut.eclawbot.com/health']);
+        expect(new URL(viaCdn.url).host).not.toBe(new URL(direct.url).host);
+        expect([viaCdn.apps, viaCdn.everyMinutes, viaCdn.timeoutMs]).toEqual([direct.apps, undefined, undefined]);
+        // the CDN cannot reach the service (its own error page, not JSON) while the service itself is well
+        const fetchImpl = async url => (url === viaCdn.url ? reply(522, null, { json: false }) : reply(200, { status: 'ok', version: 'v'.repeat(60) }));
+        const answers = await Promise.all([direct, viaCdn].map(service => store.probeOne(service, { fetchImpl, now: () => NOW })));
+        expect(answers.map(a => [a.id, a.ok, a.status, a.info])).toEqual([['timehut', true, 200, 'v'.repeat(40)], ['timehut-public', false, 522, null]]);
+        // 200 through the CDN counts only with the service's own healthy body
+        const through = body => store.probeOne(viaCdn, { fetchImpl: async () => body, now: () => NOW });
+        expect(await through(reply(200, { status: 'ok', version: '9.9.9' }))).toMatchObject({ id: 'timehut-public', ok: true, status: 200, info: '9.9.9' });
+        expect((await through(reply(200, { status: 'maintenance' }))).ok).toBe(false);
+        expect((await through(reply(200, null, { json: false }))).ok).toBe(false);       // a challenge or an error page answered with 200
+        expect((await through(reply(301, {}))).ok).toBe(false);
     });
 
     test('a round asks every service at once, remembers the answers, and adds them to five-minute and hourly buckets', async () => {

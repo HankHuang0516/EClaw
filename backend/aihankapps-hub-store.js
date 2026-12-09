@@ -51,6 +51,10 @@ const SERVICES = [
     { id: 'summit', name: '活字戰紀對戰伺服器', apps: ['typeforge-twin-cities', 'summit-battle'], url: 'https://summit-battle-api-production.up.railway.app/health', healthy: isOk, ...SLEEPS, info: body => text(body.version, 40) },
     { id: 'leaderboard', name: '雙城烽火排行榜', apps: ['typeforge-twin-cities'], url: 'https://leaderboard-api-production-3ec9.up.railway.app/health', healthy: isOk, ...SLEEPS },
     { id: 'timehut', name: '時光相簿後台', apps: ['timehut'], url: 'https://just-healing-production.up.railway.app/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.version, 40) },
+    // The same service at its public address (2026-12: the website and newer Apps use it), which goes through the CDN
+    // first. Asked beside the address above, which older Apps and the operator's workers still use: when only one of
+    // the two fails, that says which side is broken.
+    { id: 'timehut-public', name: '時光相簿新網址', apps: ['timehut'], url: 'https://timehut.eclawbot.com/health', healthy: body => !!body && body.status === 'ok', info: body => text(body.version, 40) },
     { id: 'monitor', name: 'AI worker 監控', apps: [], url: 'https://minimax-monitor.eclawbot.com/api/monitor/public/status', healthy: body => !!body && Array.isArray(body.workers), info: body => text(body.version, 40) },
 ];
 

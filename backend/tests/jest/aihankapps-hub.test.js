@@ -261,7 +261,7 @@ describe('admin hub: service checks', () => {
         await routers.probes.run();
         const after = await ask('admin');
         expect(after.body.services.map(x => [x.id, x.ok, x.status, x.info])).toEqual([['eclaw', true, 200, null], ['wishlist', false, 503, null], ['rebound', true, 200, null],
-            ['summit', true, 200, 'v9'], ['leaderboard', true, 200, null], ['timehut', true, 200, 'v9'], ['monitor', true, 200, 'v9']]);
+            ['summit', true, 200, 'v9'], ['leaderboard', true, 200, null], ['timehut', true, 200, 'v9'], ['timehut-public', true, 200, 'v9'], ['monitor', true, 200, 'v9']]);
         expect((await as((await request(app)).post('/api/aihankapps/hub/services'), 'admin')).status).toBe(405);
         state.ready = false;
         expect((await ask('admin')).status).toBe(503);
