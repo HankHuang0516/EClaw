@@ -205,13 +205,19 @@ export class EClawClient {
     await this.sendMessage(text, 'IDLE', { broadcast: true });
   }
 
-  /** Unregister callback on shutdown */
-  async unregisterCallback(): Promise<void> {
+  /**
+   * Unregister callback on shutdown.
+   * Pass the token this session registered with: E-Claw then clears the
+   * callback only if it is still this session's, so a late shutdown request
+   * cannot wipe the registration of the session that replaced it.
+   */
+  async unregisterCallback(callbackToken?: string): Promise<void> {
     await fetch(`${this.apiBase}/api/channel/register`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         channel_api_key: this.apiKey,
+        ...(callbackToken ? { callback_token: callbackToken } : {}),
       }),
     });
   }

@@ -2032,6 +2032,42 @@ async function clearChannelCallback(apiKey) {
     }
 }
 
+/**
+ * Clear a callback only if it still belongs to the caller asking for it.
+ *
+ * A plugin that restarts sends DELETE /register for its old session and
+ * POST /register for the new one. If the DELETE arrives after the POST, an
+ * unconditional clear wipes the new callback and every later message is
+ * queued with nowhere to go. In one case it stayed that way for three days.
+ *
+ * - callbackToken given: clear only when the stored callback_token equals it,
+ *   so a stale session cannot clear a newer registration.
+ * - no callbackToken (older plugins): clear only when the callback was not
+ *   (re)registered within the last minAgeMs.
+ *
+ * Returns { ok, cleared }; ok is false when the query failed.
+ */
+async function clearChannelCallbackIfCurrent(apiKey, { callbackToken = null, minAgeMs = 0 } = {}) {
+    if (!pool) return { ok: false, cleared: false };
+    try {
+        const now = Date.now();
+        const result = await pool.query(
+            `UPDATE channel_accounts SET callback_url = NULL, callback_token = NULL, callback_username = NULL, callback_password = NULL, updated_at = $1
+             WHERE channel_api_key = $2
+               AND callback_url IS NOT NULL
+               AND (
+                    ($3::text IS NOT NULL AND callback_token = $3::text)
+                 OR ($3::text IS NULL AND updated_at <= $4)
+               )`,
+            [now, apiKey, callbackToken, now - minAgeMs]
+        );
+        return { ok: true, cleared: result.rowCount > 0 };
+    } catch (err) {
+        console.error('[DB] Failed to clear channel callback:', err.message);
+        return { ok: false, cleared: false };
+    }
+}
+
 // --- Skill Contributions ---
 async function insertSkillContribution(entry) {
     await pool.query(
@@ -2779,6 +2815,7 @@ module.exports = {
     updateChannelCallback,
     updateChannelE2eeCapable,
     clearChannelCallback,
+    clearChannelCallbackIfCurrent,
     // Skill contributions
     insertSkillContribution,
     updateSkillContribution,

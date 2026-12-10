@@ -64,3 +64,32 @@ describe('EClawClient message delivery retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
+
+describe('EClawClient.unregisterCallback', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the session callback token so E-Claw only clears its own registration', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { success: true, cleared: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new EClawClient({ apiBase: 'https://example.invalid', apiKey: 'test-channel-key' });
+
+    await client.unregisterCallback('session-token');
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://example.invalid/api/channel/register');
+    expect(init.method).toBe('DELETE');
+    expect(JSON.parse(init.body)).toEqual({ channel_api_key: 'test-channel-key', callback_token: 'session-token' });
+  });
+
+  it('omits callback_token when none is given', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { success: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new EClawClient({ apiBase: 'https://example.invalid', apiKey: 'test-channel-key' });
+
+    await client.unregisterCallback();
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ channel_api_key: 'test-channel-key' });
+  });
+});

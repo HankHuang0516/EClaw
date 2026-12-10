@@ -10,6 +10,49 @@ import { createWebhookHandler } from './webhook-handler.js';
 import { registerWebhookToken, unregisterWebhookToken } from './webhook-registry.js';
 
 const ENTITY_HEARTBEAT_INTERVAL_MS = 60_000;
+// Re-register the callback shortly after start and then periodically, so a
+// callback that was cleared or replaced on the E-Claw side comes back without
+// restarting OpenClaw.
+const CALLBACK_SETTLE_RECHECK_MS = 20_000;
+const CALLBACK_REFRESH_INTERVAL_MS = 15 * 60_000;
+// How long a restarting account waits for the previous session's
+// DELETE /register to finish before it registers again.
+const UNREGISTER_WAIT_MS = 15_000;
+// Setup failures (E-Claw unreachable, server restarting) are retried with
+// exponential backoff up to this delay instead of leaving the account dead.
+const SETUP_RETRY_BASE_MS = 5_000;
+const SETUP_RETRY_MAX_MS = 5 * 60_000;
+
+// Shutdown DELETE /register requests still in flight, per channel API key.
+// When OpenClaw restarts a channel (for example after the host wakes from
+// sleep), the old session's DELETE can otherwise reach E-Claw after the new
+// session's POST /register and clear the fresh callback.
+const pendingUnregisters = new Map<string, Promise<void>>();
+
+function unrefTimer(timer: unknown): void {
+  (timer as { unref?: () => void }).unref?.();
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Resolve after `ms`, or as soon as `signal` aborts. */
+function waitOrAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const done = (): void => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener('abort', done);
+  });
+}
 
 function normalizeEntityId(value: unknown): number | undefined {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
@@ -74,7 +117,15 @@ export async function startAccount(ctx: any): Promise<void> {
   // Initialize HTTP client
   const client = new EClawClient(account);
   setClient(accountId, client);
+  const signal: AbortSignal | undefined = ctx.abortSignal;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  let refreshTimer: ReturnType<typeof setInterval> | null = null;
+  const stopTimers = (): void => {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (settleTimer) clearTimeout(settleTimer);
+    if (refreshTimer) clearInterval(refreshTimer);
+  };
 
   // Generate per-session callback token
   const callbackToken = randomBytes(32).toString('hex');
@@ -107,59 +158,110 @@ export async function startAccount(ctx: any): Promise<void> {
   registerWebhookToken(callbackToken, accountId, handler);
   console.log(`[E-Claw] Webhook registered at: ${callbackUrl}`);
 
-  try {
-    // Register callback with E-Claw backend
-    const regData = await client.registerCallback(callbackUrl, callbackToken);
-    console.log(`[E-Claw] Registered with E-Claw. Device: ${regData.deviceId}, Entities: ${regData.entities.length}`);
-
-    // Debug: log entity slot status
-    for (const e of regData.entities) {
-      console.log(`[E-Claw]   slot ${e.entityId}: ${e.character}${e.name ? ` "${e.name}"` : ''} bound=${e.isBound} bindingType=${e.bindingType ?? 'none'}`);
-    }
-
-    // Bind entity via channel API. When account.entityId is configured, pin
-    // this account to that slot so reconnects cannot drift into the first
-    // free entity after a backend restart or device-state restore.
-    const bindData = await client.bindEntity(account.entityId, account.botName);
-    const assignedEntityId = bindData.entityId;
-    const entityInfo = regData.entities.find(e => e.entityId === assignedEntityId);
-    const wasAlreadyBound = entityInfo?.isBound ?? false;
-    console.log(
-      wasAlreadyBound
-        ? `[E-Claw] Entity ${assignedEntityId} reconnected (existing channel binding), publicCode: ${bindData.publicCode}`
-        : `[E-Claw] Entity ${assignedEntityId} bound, publicCode: ${bindData.publicCode}`
-    );
-
-    const sendHeartbeat = (): void => {
-      client.sendHeartbeat().catch((err) => {
-        console.warn(`[E-Claw] Heartbeat failed for account ${accountId}: ${err instanceof Error ? err.message : String(err)}`);
-      });
-    };
-    sendHeartbeat();
-    heartbeatTimer = setInterval(sendHeartbeat, ENTITY_HEARTBEAT_INTERVAL_MS);
-    (heartbeatTimer as unknown as { unref?: () => void }).unref?.();
-
-    console.log(`[E-Claw] Account ${accountId} ready!`);
-  } catch (err) {
-    console.error(`[E-Claw] Setup failed for account ${accountId}:`, err);
-    unregisterWebhookToken(callbackToken);
-    return;
+  // If this account is restarting, let the previous session's
+  // DELETE /register land first so it cannot clear the new registration.
+  const previousUnregister = pendingUnregisters.get(account.apiKey);
+  if (previousUnregister) {
+    await Promise.race([previousUnregister, waitOrAbort(UNREGISTER_WAIT_MS, signal)]);
   }
+
+  let refreshFailing = false;
+  const refreshCallback = (reason: string): void => {
+    client.registerCallback(callbackUrl, callbackToken).then(() => {
+      if (refreshFailing) console.log(`[E-Claw] Callback re-registered for account ${accountId} (${reason})`);
+      refreshFailing = false;
+    }).catch((err) => {
+      refreshFailing = true;
+      console.warn(`[E-Claw] Callback refresh failed for account ${accountId} (${reason}): ${errorMessage(err)}`);
+    });
+  };
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      // Register callback with E-Claw backend
+      const regData = await client.registerCallback(callbackUrl, callbackToken);
+      console.log(`[E-Claw] Registered with E-Claw. Device: ${regData.deviceId}, Entities: ${regData.entities.length}`);
+
+      // Debug: log entity slot status
+      for (const e of regData.entities) {
+        console.log(`[E-Claw]   slot ${e.entityId}: ${e.character}${e.name ? ` "${e.name}"` : ''} bound=${e.isBound} bindingType=${e.bindingType ?? 'none'}`);
+      }
+
+      // Bind entity via channel API. When account.entityId is configured, pin
+      // this account to that slot so reconnects cannot drift into the first
+      // free entity after a backend restart or device-state restore.
+      const bindData = await client.bindEntity(account.entityId, account.botName);
+      const assignedEntityId = bindData.entityId;
+      const entityInfo = regData.entities.find(e => e.entityId === assignedEntityId);
+      const wasAlreadyBound = entityInfo?.isBound ?? false;
+      console.log(
+        wasAlreadyBound
+          ? `[E-Claw] Entity ${assignedEntityId} reconnected (existing channel binding), publicCode: ${bindData.publicCode}`
+          : `[E-Claw] Entity ${assignedEntityId} bound, publicCode: ${bindData.publicCode}`
+      );
+
+      const sendHeartbeat = (): void => {
+        client.sendHeartbeat().catch((err) => {
+          console.warn(`[E-Claw] Heartbeat failed for account ${accountId}: ${errorMessage(err)}`);
+        });
+      };
+      sendHeartbeat();
+      heartbeatTimer = setInterval(sendHeartbeat, ENTITY_HEARTBEAT_INTERVAL_MS);
+      unrefTimer(heartbeatTimer);
+
+      // Re-register shortly after start (beats a late DELETE from a session
+      // that did not wait) and then periodically, so a cleared callback heals.
+      settleTimer = setTimeout(() => refreshCallback('post-start check'), CALLBACK_SETTLE_RECHECK_MS);
+      unrefTimer(settleTimer);
+      refreshTimer = setInterval(() => refreshCallback('periodic'), CALLBACK_REFRESH_INTERVAL_MS);
+      unrefTimer(refreshTimer);
+
+      console.log(`[E-Claw] Account ${accountId} ready!`);
+      break;
+    } catch (err) {
+      console.error(`[E-Claw] Setup failed for account ${accountId}:`, err);
+      if (!signal || signal.aborted) {
+        unregisterWebhookToken(callbackToken);
+        return;
+      }
+      const delay = Math.min(SETUP_RETRY_BASE_MS * 2 ** attempt, SETUP_RETRY_MAX_MS);
+      console.warn(`[E-Claw] Retrying setup for account ${accountId} in ${Math.round(delay / 1000)}s`);
+      await waitOrAbort(delay, signal);
+      if (signal.aborted) {
+        unregisterWebhookToken(callbackToken);
+        return;
+      }
+    }
+  }
+
+  const shutdown = (): void => {
+    console.log(`[E-Claw] Shutting down account ${accountId}`);
+    stopTimers();
+    // Send this session's token so E-Claw ignores the request if a newer
+    // session has registered since, and remember it so a restart can wait.
+    const unregister = client.unregisterCallback(callbackToken).catch(() => {});
+    pendingUnregisters.set(account.apiKey, unregister);
+    void unregister.then(() => {
+      if (pendingUnregisters.get(account.apiKey) === unregister) pendingUnregisters.delete(account.apiKey);
+    });
+    unregisterWebhookToken(callbackToken);
+  };
 
   // Keep the promise alive until abort signal fires
   return new Promise<void>((resolve) => {
-    const signal: AbortSignal | undefined = ctx.abortSignal;
-    if (signal) {
-      signal.addEventListener('abort', () => {
-        console.log(`[E-Claw] Shutting down account ${accountId}`);
-        if (heartbeatTimer) clearInterval(heartbeatTimer);
-        client.unregisterCallback().catch(() => {});
-        unregisterWebhookToken(callbackToken);
-        resolve();
-      });
-    } else {
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
+    if (!signal) {
+      stopTimers();
       resolve();
+      return;
     }
+    if (signal.aborted) {
+      shutdown();
+      resolve();
+      return;
+    }
+    signal.addEventListener('abort', () => {
+      shutdown();
+      resolve();
+    }, { once: true });
   });
 }
