@@ -78,7 +78,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 /* A thumbnail's photos open over the map itself, in a column of piles on the side away from the thumbnail; the map
    beside it stays in sight and still works (the Wishlist.ai map's way). The column is only as tall as its photos. */
-.region-sheet { position: absolute; z-index: 1100; top: 10px; right: 10px; width: min(calc(100% - 20px), 400px); max-height: calc(100% - 20px); gap: 8px; overflow: visible; background: none; border-radius: 0; box-shadow: none; opacity: 0; transition: opacity .16s ease, transform .26s cubic-bezier(.4, 0, .6, 1); --thumb: 64px; }
+.region-sheet { position: absolute; z-index: 1100; top: 10px; right: 10px; width: min(calc(100% - 20px), 400px); max-height: calc(100% - 44px); gap: 8px; overflow: visible; background: none; border-radius: 0; box-shadow: none; opacity: 0; transition: opacity .16s ease, transform .26s cubic-bezier(.4, 0, .6, 1); --thumb: 64px; }
 .region-sheet[data-side="left"] { right: auto; left: 10px; }
 .region-sheet.open { opacity: 1; }
 .region-sheet.closing { opacity: 0; transform: scale(.84); transition: opacity .24s ease, transform .26s cubic-bezier(.4, 0, .6, 1); }
@@ -162,7 +162,12 @@ html.marks-locked { overflow: hidden; }
 /* "Mark an animal": on the map, and floating over the list. */
 .report-open { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px 0 14px; border: 0; border-radius: 999px; background: var(--teal-button); color: #fff; font: inherit; font-weight: 750; box-shadow: 0 6px 18px rgba(36, 51, 59, .28); cursor: pointer; }
 .report-open-plus { font-size: 22px; line-height: 1; }
-.report-open-map { position: absolute; z-index: 1050; left: 12px; bottom: 34px; }
+.report-open-map { position: absolute; z-index: 1050; left: 12px; bottom: 34px; transition: opacity .15s ease, visibility 0s; }
+/* While a thumbnail's photos are out over the map, nothing of the map's own sits under them: the marking button
+   steps aside until they fold away, and the zoom buttons move to the other side when the photos open on theirs. */
+.map-frame:has(.region-sheet.open) .report-open-map { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+.map-frame:has(.region-sheet.open[data-side="left"]) .leaflet-top.leaflet-left { left: auto; right: 0; }
+.map-frame:has(.region-sheet.open[data-side="left"]) .leaflet-top.leaflet-left .leaflet-control { float: right; margin-left: 0; margin-right: 10px; }
 .report-open-list { position: fixed; z-index: 1400; right: max(16px, calc((100% - 1120px) / 2)); bottom: calc(20px + env(safe-area-inset-bottom)); }
 main:has(> #list-view:not([hidden])) > footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 
@@ -336,6 +341,7 @@ main:has(> #list-view:not([hidden])) > footer { padding-bottom: calc(96px + env(
     .mark-photos { grid-auto-columns: 88%; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .pin, .region-sheet, .region-sheet.closing, .detail, .detail-layer, .mark, .marks-toast { transition: none; animation: none; }
+    .pin, .region-sheet, .region-sheet.closing, .detail, .detail-layer, .mark, .marks-toast, .report-open-map { transition: none; animation: none; }
+    .map-frame:has(.region-sheet.open) .report-open-map { transition: none; }
     .region-sheet.rise.open .thumb { animation: none; }
 }

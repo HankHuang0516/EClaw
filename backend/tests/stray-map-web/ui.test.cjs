@@ -149,6 +149,28 @@ const pinCentre = (page, part) => page.evaluate(wanted => {
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
 }, part);
 const noOverflow = async (page, name) => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false, `horizontal overflow: ${name}`);
+// A thumbnail grows into place as it appears. A tap the test driver tries before that is tried again with the page and
+// the map scrolled to other alignments, which moves what the map shows for a moment, so taps that depend on where a
+// thumbnail is wait for the thumbnails to settle first.
+const pinsSettled = page => page.waitForFunction(() => {
+    const shown = [...document.querySelectorAll('.pin')];
+    return shown.length > 0 && shown.every(pin => pin.getAnimations().every(animation => animation.playState === 'finished'));
+});
+// With the photos out over the map, the zoom buttons and the map's attribution stay uncovered and the marking button
+// is out of the way; when they fold away, the marking button comes back. Returns the side the photos opened on.
+const mapControlsClear = async (page, name, open = true) => {
+    await page.waitForTimeout(250);   // the marking button's fade
+    const seen = await page.evaluate(() => {
+        const rect = selector => { const node = document.querySelector(selector), box = node?.getBoundingClientRect(); return box && box.width ? box : null; };
+        const sheet = rect('#region-sheet'), meets = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const report = document.getElementById('report-open-map'), style = report && getComputedStyle(report);
+        return { side: document.getElementById('region-sheet').dataset.side, zoom: meets(sheet, rect('.leaflet-control-zoom')),
+            attribution: meets(sheet, rect('.leaflet-control-attribution')), reportShown: Boolean(style && style.visibility === 'visible' && Number(style.opacity) > 0.9) };
+    });
+    if (open) assert.deepEqual([seen.zoom, seen.attribution, seen.reportShown], [false, false, false], `${name}: the photos cover nothing of the map's own: ${JSON.stringify(seen)}`);
+    else assert.equal(seen.reportShown, true, `${name}: the marking button is back`);
+    return seen.side;
+};
 
 test('map: every card with a known place sits under exactly one thumbnail, and the counts add up', async () => {
     const { context, page, errors } = await open();
@@ -198,10 +220,12 @@ test('map: one tap on a thumbnail shared by neighbouring regions opens all their
 });
 
 test('map: the photos fly out of the thumbnail into a column beside it, the thumbnail stays in sight, and a tap on the map folds them back into it', async () => {
+    const sides = [];
     for (const width of [390, 1280]) {
         const { context, page, errors } = await open({ width, height: width > 700 ? 800 : 844 });
         try {
             await page.waitForSelector('.pin');
+            await pinsSettled(page);
             // Where the thumbnail is at the moment of the tap (the map may still be settling before that), taken
             // against the map, which does not move when the page scrolls.
             await page.evaluate(() => {
@@ -209,18 +233,25 @@ test('map: the photos fly out of the thumbnail into a column beside it, the thum
                 pin.addEventListener('click', () => {
                     const map = document.getElementById('region-map').getBoundingClientRect(), box = pin.getBoundingClientRect();
                     window.pinAtTap = { x: box.left + box.width / 2 - map.left, y: box.top + box.height / 2 - map.top };
+                    // The first photo's flight is held as it starts, so a slow machine cannot let it end before it is looked at.
+                    const animate = Element.prototype.animate;
+                    Element.prototype.animate = function (...args) {
+                        const flight = animate.apply(this, args);
+                        if (this.matches('#region-grid .thumb .photo')) { flight.pause(); window.heldFlight = { photo: this, flight }; Element.prototype.animate = animate; }
+                        return flight;
+                    };
                 }, { capture: true, once: true });
             });
             await page.locator('.pin[aria-label^="台灣 · 高雄市"]').click();
             await page.waitForSelector('#region-sheet.open');
             const within = await page.evaluate(() => window.pinAtTap);
-            // Hold the first photo at the start of its flight: it sits on the thumbnail it came out of.
+            // At the start of its flight the first photo sits on the thumbnail it came out of.
             const start = await page.evaluate(() => {
-                const photo = document.querySelector('#region-grid .thumb .photo'), [flight] = photo.getAnimations(), map = document.getElementById('region-map').getBoundingClientRect();
-                if (!flight) return null;
-                flight.pause(); flight.currentTime = 0;
-                const box = photo.getBoundingClientRect(), centre = { x: box.left + box.width / 2 - map.left, y: box.top + box.height / 2 - map.top };
-                flight.finish(); return centre;
+                const held = window.heldFlight, map = document.getElementById('region-map').getBoundingClientRect();
+                if (!held) return null;
+                held.flight.currentTime = 0;
+                const box = held.photo.getBoundingClientRect(), centre = { x: box.left + box.width / 2 - map.left, y: box.top + box.height / 2 - map.top };
+                held.flight.finish(); return centre;
             });
             assert.ok(start, `${width}: the photo flies`);
             assert.ok(Math.abs(start.x - within.x) < 3 && Math.abs(start.y - within.y) < 3, `${width}: starts on the thumbnail: ${JSON.stringify({ start, within })}`);
@@ -229,6 +260,7 @@ test('map: the photos fly out of the thumbnail into a column beside it, the thum
             const sheet = await page.locator('#region-sheet').boundingBox(), pin = await pinCentre(page, '高雄市');
             assert.ok(pin.x < sheet.x - 20 || pin.x > sheet.x + sheet.width + 20, `${width}: the thumbnail is in sight: ${JSON.stringify({ sheet, pin })}`);
             assert.ok((await pins(page)).some(item => /^2 個地區共 80 隻/.test(item.label)), `${width}: no zoom: Taipei and New Taipei still share a thumbnail`);
+            sides.push(await mapControlsClear(page, `${width}`));
             // A pointer on a photo draws the line to its region's centre, which is where the thumbnail is.
             if (width > 700) {
                 await page.locator('#region-grid .thumb').first().hover();
@@ -261,7 +293,37 @@ test('map: the photos fly out of the thumbnail into a column beside it, the thum
             assert.ok(Math.abs(origin.x - pin.x) < 3 && Math.abs(origin.y - pin.y) < 3, `${width}: folds toward the thumbnail: ${JSON.stringify({ origin, pin })}`);
             await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
             assert.equal(await page.evaluate(() => document.activeElement.classList.contains('pin')), true, `${width}: focus goes back to the thumbnail`);
+            await mapControlsClear(page, `${width} folded`, false);
             await noOverflow(page, `map ${width}`);
+            assert.deepEqual(errors, []);
+        } finally { await context.close(); }
+    }
+    assert.deepEqual(sides, ['right', 'right'], 'beside a thumbnail on the left half the photos open on the right');
+    // Beside a thumbnail on the right half they open on the left, in the zoom buttons' corner: the buttons move across.
+    for (const width of [390, 1280]) {
+        const { context, page, errors } = await open({ width, height: width > 700 ? 800 : 844 });
+        try {
+            await page.waitForSelector('.pin');
+            await page.waitForTimeout(800);
+            await pinsSettled(page);
+            const right = await page.evaluate(() => {
+                const map = document.getElementById('region-map').getBoundingClientRect();
+                const inside = [...document.querySelectorAll('.pin')].map(node => ({ node, box: node.getBoundingClientRect() }))
+                    .filter(({ box }) => box.left > map.left && box.right < map.right && box.top > map.top && box.bottom < map.bottom);
+                const { node, box } = inside.sort((a, b) => b.box.left - a.box.left)[0];
+                return { label: node.getAttribute('aria-label'), x: box.left + box.width / 2 - map.left, half: map.width / 2 };
+            });
+            assert.ok(right.x > right.half, `${width}: a thumbnail on the right half: ${JSON.stringify(right)}`);
+            await page.locator(`.pin[aria-label="${right.label}"]`).click();
+            await page.waitForSelector('#region-sheet.open');
+            await page.waitForTimeout(800);
+            assert.equal(await mapControlsClear(page, `${width} right-hand thumbnail`), 'left');
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
+            await mapControlsClear(page, `${width} right-hand thumbnail folded`, false);
+            // Back on their own side once the photos are away.
+            const zoom = await page.evaluate(() => { const map = document.getElementById('region-map').getBoundingClientRect(), box = document.querySelector('.leaflet-control-zoom').getBoundingClientRect(); return box.left - map.left; });
+            assert.ok(zoom < 20, `${width}: the zoom buttons are back on the left: ${zoom}`);
             assert.deepEqual(errors, []);
         } finally { await context.close(); }
     }
