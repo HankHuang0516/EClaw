@@ -201,11 +201,21 @@ test('legacy single-batch contract works and untagged comments/results belong on
 test('missing current revision feedback stays distinct from original approved status and old approvals', async () => {
     const r = boot(page([batch()], [comment('Old approval', { revision: 'previous-revision', decision: 'approve' })])); await settle();
     let first = r.root.querySelector('.qa-item');
-    expect(first.textContent).toContain('Original approved status'); expect(first.textContent).toContain('missing feedback is not approval');
+    expect(first.textContent).toContain('Original approved status'); expect(first.textContent).toContain('items without comments count as approved');
     expect(first.querySelector('.qa-history').textContent).toContain('previous-revision');
     r.data.comments.push(comment('Plain comment')); r.mount(); await settle(); first = r.root.querySelector('.qa-item');
     expect(first.querySelector('.qa-feedback-note').hidden).toBe(true);
     expect(first.querySelector('.qa-history').textContent).toContain('Comment');
+});
+
+test('the no-comment hint shows only on the active batch, never on archived history', async () => {
+    const r = boot(page([batch(), batch('timehut-batch01', 'archived')])); await settle();
+    const activeNotes = r.root.querySelector('.qa-active').querySelectorAll('.qa-feedback-note');
+    expect(activeNotes).toHaveLength(10);
+    expect(activeNotes.every(note => !note.hidden && note.textContent.includes('items without comments count as approved'))).toBe(true);
+    const archivedNotes = r.root.querySelector('.qa-completed').querySelectorAll('.qa-feedback-note');
+    expect(archivedNotes).toHaveLength(10);
+    expect(archivedNotes.every(note => note.hidden && note.textContent === '')).toBe(true);
 });
 
 test('global pagination retains every batch comment without a batch filter and preserves request privacy options', async () => {
