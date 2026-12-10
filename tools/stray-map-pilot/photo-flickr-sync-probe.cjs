@@ -47,12 +47,16 @@ async function main() {
         },
         async getPhotoInfo(id) { return { photo: { id, owner: { nsid: OWNER } } }; },
         async publishImage(id) { calls.push(['publish', id]); },
-        async hideImage(id) { calls.push(['hide', id]); },
+        // As on Flickr, making a copy private gives it a new secret, so its earlier addresses stop working.
+        async hideImage(id) { calls.push(['hide', id]); secrets.set(id, (0xb000000000 + ++rotations).toString(16)); },
         async deleteImage(id) { calls.push(['delete', id]); },
     };
-    const url = (id, suffix) => `https://live.staticflickr.com/65535/${id}_0a1b2c3d4e${suffix}.jpg`;
+    const secrets = new Map();
+    let rotations = 0;
+    const url = (id, suffix) => `https://live.staticflickr.com/65535/${id}_${secrets.get(id) || '0a1b2c3d4e'}${suffix}.jpg`;
     const rest = async (method, params) => {
         assert.equal(method, 'flickr.photos.getSizes');
+        calls.push(['sizes', params.photo_id]);
         if (missing.has(params.photo_id)) throw Object.assign(Error('synthetic missing photo'), { code: 'FLICKR_1' });
         return { stat: 'ok', sizes: { size: [
             { label: 'Large Square', width: 150, height: 150, source: url(params.photo_id, '_q'), media: 'photo' },
@@ -102,7 +106,7 @@ async function main() {
         const column = name => columns.find(entry => entry.column_name === name);
         assert.equal(column('image').is_nullable, 'YES');
         for (const name of ['flickr_photo_id', 'flickr_url', 'flickr_thumbnail_url', 'flickr_page_url', 'flickr_public',
-            'flickr_checked_at', 'image_released_at']) assert.ok(column(name), name);
+            'flickr_checked_at', 'image_released_at', 'flickr_located_at']) assert.ok(column(name), name);
 
         const flickr = createFlickrPhotos({ storage, rest });
         // Pacing and the pause after a failure are switched off here; the probe drives every step itself.
@@ -155,7 +159,35 @@ async function main() {
         const publishedBefore = calls.filter(([kind, id]) => kind === 'publish' && id === noBackup.flickr_photo_id).length;
         await sync.tick();
         assert.equal(calls.filter(([kind, id]) => kind === 'publish' && id === noBackup.flickr_photo_id).length, publishedBefore + 1);
-        assert.equal((await row(ids['no-backup'])).flickr_public, true);
+        const republished = await row(ids['no-backup']);
+        assert.equal(republished.flickr_public, true);
+        // Hiding gave the copy new addresses; the ones Flickr shows now are stored, not the retired ones.
+        assert.notEqual(url(noBackup.flickr_photo_id, '_c'), noBackup.flickr_url);
+        assert.equal(republished.flickr_url, url(noBackup.flickr_photo_id, '_c'));
+        assert.equal(republished.flickr_thumbnail_url, url(noBackup.flickr_photo_id, '_n'));
+
+        // A copy the previous version published again after hiding it still has the retired addresses and no
+        // reading time: the next pass reads them again.
+        const sizes = id => calls.filter(([kind, value]) => kind === 'sizes' && value === id).length;
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_url=$2, flickr_thumbnail_url=$3, flickr_located_at=NULL
+            WHERE id=$1`, [ids['no-backup'], noBackup.flickr_url, noBackup.flickr_thumbnail_url]);
+        await sync.tick();
+        const repaired = await row(ids['no-backup']);
+        assert.equal(repaired.flickr_url, url(noBackup.flickr_photo_id, '_c'));
+        assert.equal(repaired.flickr_thumbnail_url, url(noBackup.flickr_photo_id, '_n'));
+        assert.equal(repaired.flickr_public, true);
+        // Read again once a day, not on every pass.
+        const readBefore = sizes(noBackup.flickr_photo_id);
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_located_at=$2 WHERE id=$1`,
+            [ids['no-backup'], new Date(clock - minutes(23 * 60)).toISOString()]);
+        await sync.tick();
+        assert.equal(sizes(noBackup.flickr_photo_id), readBefore);
+        secrets.set(noBackup.flickr_photo_id, 'd00d000001');   // changed on Flickr for some other reason
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_located_at=$2 WHERE id=$1`,
+            [ids['no-backup'], new Date(clock - minutes(25 * 60)).toISOString()]);
+        await sync.tick();
+        assert.equal(sizes(noBackup.flickr_photo_id), readBefore + 1);
+        assert.equal((await row(ids['no-backup'])).flickr_url, url(noBackup.flickr_photo_id, '_c'));
         // A withdrawn record's copy is deleted once; an expired one only turned private above.
         await pool.query('UPDATE stray_dot_photo_v1.tips SET withdrawn_at=$2 WHERE id=$1', [ids['no-backup'], now()]);
         await sync.tick();
@@ -203,12 +235,20 @@ async function main() {
         // Each copy is checked on Flickr right before its database copy goes; one Flickr lost moves again first.
         missing.add('7001');
         const uploadsBeforeRelease = uploads;
+        // From then on the record has only its Flickr addresses, so the ones read at that moment are kept.
+        const expiredId = (await row(ids.expired)).flickr_photo_id;
+        secrets.set(expiredId, 'e0e0e00001');
+        assert.notEqual((await row(ids.expired)).flickr_url, url(expiredId, '_c'));
         clock += minutes(2);
         for (let step = 0; step < 20; step++) await sync.tick();
         const removed = await row(ids['backed-up']);
         assert.match(removed.flickr_photo_id, /^50\d\d$/);
         assert.equal(removed.has_image, false);
         assert.equal(uploads, uploadsBeforeRelease + 1);
+        const releasedExpired = await row(ids.expired);
+        assert.equal(releasedExpired.has_image, false);
+        assert.equal(releasedExpired.flickr_url, url(expiredId, '_c'));
+        assert.equal(releasedExpired.flickr_thumbnail_url, url(expiredId, '_n'));
         // The damaged copy, which could be neither shown nor moved, goes as well.
         assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.tips WHERE image IS NOT NULL')).rows[0].n, 0);
         assert.equal((await row(ids.damaged)).flickr_photo_id, null);
@@ -265,7 +305,9 @@ async function main() {
         console.log(JSON.stringify({ synthetic: true, legacyTableUpgraded: true, upgradeIdempotent: true,
             existingBackupsReused: true, missingBackupReuploaded: true, expiredStayPrivate: true, withdrawnNotUploaded: true,
             withdrawnBackupDeleted: true, unknownBackupMadePrivate: true, lostCopyMovedAgainBeforeRelease: true, failedDiscardKept: true,
-            damagedCopyNotMoved: true, visibilityFollowsRecord: true, withdrawnCopyDeletedOnce: true, failedUploadBacksOff: true, unreadableUploadDiscarded: true,
+            damagedCopyNotMoved: true, visibilityFollowsRecord: true, republishedAtNewAddresses: true, retiredAddressesRepaired: true,
+            addressesReadDaily: true, releaseKeepsCurrentAddresses: true,
+            withdrawnCopyDeletedOnce: true, failedUploadBacksOff: true, unreadableUploadDiscarded: true,
             graceBeforeRelease: true, databaseCopiesReleased: 9, damagedCopyReleased: true, vacuumedOnceInQuietHours: true, orphanCopiesDiscarded: 4, usedCopyKept: true }));
     } finally { await pool.end(); }
 }

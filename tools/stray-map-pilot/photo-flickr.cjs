@@ -130,9 +130,14 @@ function createFlickrPhotos({ storage, rest } = {}) {
         return { pro: String(person?.ispro) === '1', photos: Number.isSafeInteger(photos) ? photos : null,
             perms: ['read', 'write', 'delete'].includes(perms) ? perms : null };
     }
+    // Flickr gives a photo new addresses (a new secret) when its privacy changes, and the old ones then answer 410,
+    // so the addresses of a copy that was ever private are read again once it is public. Resolves to them.
+    async function publish(id, pageUrl = null) {
+        await within(storage.publishImage(id), STORAGE_LIMIT_MS);
+        return locate(id, pageUrl);
+    }
     return {
-        upload, locate, discard, account,
-        publish: id => within(storage.publishImage(id), STORAGE_LIMIT_MS),
+        upload, locate, discard, account, publish,
         hide: id => within(storage.hideImage(id), STORAGE_LIMIT_MS),
     };
 }
