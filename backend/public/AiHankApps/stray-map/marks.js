@@ -319,7 +319,8 @@
     const consentAgree = h('button', { type: 'button', class: 'primary', disabled: true });
     const consentDecline = h('button', { type: 'button', class: 'secondary' });
     const consentStatus = h('p', { class: 'mark-status', role: 'status' });
-    consentAge.addEventListener('change', () => { consentAgree.disabled = !consentAge.checked; });
+    let accepting = false;   // while the acceptance is on its way, ticking the box again does not offer the button again
+    consentAge.addEventListener('change', () => { consentAgree.disabled = accepting || !consentAge.checked; });
     function renderConsent() {
         consent.title.textContent = T.t('termsTitle');
         const links = [[T.t('termsLink'), 'terms'], [T.t('guidelinesLink'), 'community-guidelines'], [T.t('privacyLink'), 'privacy']]
@@ -336,14 +337,18 @@
     }
     consentDecline.addEventListener('click', () => Layers.requestClose());
     consentAgree.addEventListener('click', async () => {
-        if (!consentAge.checked || consentAgree.disabled || !consentWaiter) return;
+        if (!consentAge.checked || consentAgree.disabled || !consentWaiter || accepting) return;
         const waiter = consentWaiter, still = () => consentWaiter === waiter;
-        consentAgree.disabled = true; say(consentStatus, 'sending');
+        accepting = true; consentAgree.disabled = true; say(consentStatus, 'sending');
         try {
-            // Accepting twice changes nothing, so an answer that never came is simply asked for again.
+            // Accepting twice changes nothing, so an answer that never came is simply asked for again. Terms that
+            // changed a moment ago are read once more: the links above always open the current ones.
             await keepAsking(async () => {
-                const versions = await call('GET', '/terms');
-                await call('POST', '/terms/accept', { own: true, json: { termsVersion: String(versions.terms), guidelinesVersion: String(versions.guidelines), ageConfirmed: true } });
+                for (let again = false; ; again = true) {
+                    const versions = await call('GET', '/terms');
+                    try { await call('POST', '/terms/accept', { own: true, json: { termsVersion: String(versions.terms), guidelinesVersion: String(versions.guidelines), ageConfirmed: true } }); return; }
+                    catch (error) { if (again || error.status !== 409 || error.code !== 'stale_terms_version') throw error; }
+                }
             }, { still, waiting: () => { say(consentStatus, 'reconnecting'); } });
             if (!still()) return;
             termsAccepted = true; say(consentStatus, null);
@@ -351,9 +356,10 @@
             waiter.resolve();
         } catch (error) {
             if (!still()) return;
+            accepting = false;
             consentAgree.disabled = !consentAge.checked;
             say(consentStatus, () => refusalText(error) || T.t('termsUnreachable'));
-        }
+        } finally { accepting = false; }
     });
     Layers.define('consent', {
         node: consent.node,
@@ -619,7 +625,8 @@
             if (error.status === 404) { shown = null; detailState = 'gone'; renderDetail(); return null; }
             detailState = shown ? 'ready' : 'failed';
             if (!shown) renderDetail();
-            detailTimer = setTimeout(() => { if (detailId === id) void loadDetail(id, true); }, detailRetry);
+            // The next read sets up the one after it when it fails too, so its failure needs nothing more here.
+            detailTimer = setTimeout(() => { if (detailId === id) loadDetail(id, true).catch(() => {}); }, detailRetry);
             detailRetry = Math.min(detailRetry * 2, RETRY_MAX_MS);
             throw error;
         }
@@ -895,8 +902,15 @@
             hide(layer.id);
             toast(T.t('reportSent'));
             await Layers.whenSettled();
-            if (layer.target === 'animal') { drawMarks(); Layers.back(Layers.top()?.t === 'report' && Layers.has('animal') ? 2 : 1); }
-            else { Layers.back(); renderDetail(); }
+            // Only the report sheet it was sent from is closed. A visitor who went back meanwhile keeps what is open
+            // now, unless that is the record just reported, which is hidden for them from here on.
+            const top = Layers.top();
+            const open = top?.t === 'report' && top.id === layer.id && top.target === layer.target;
+            if (layer.target === 'animal') {
+                drawMarks();
+                if (open) Layers.back(Layers.has('animal') ? 2 : 1);
+                else if (top?.t === 'animal' && top.id === layer.id) Layers.back();
+            } else { if (open) Layers.back(); renderDetail(); }
         } catch (error) {
             if (error.code === 'declined' || error.code === 'busy' || error.code === 'aborted') reportStatus = null;
             else if (error.code === 'cannot_report_own_content') reportStatus = note('reportOwn');

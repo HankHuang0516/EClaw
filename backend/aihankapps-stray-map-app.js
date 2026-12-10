@@ -180,13 +180,15 @@ function allowance(perMinute, burst, now) {
     };
 }
 
+// A number from an address (text) or from a body (a number). Anything else, blank text included, is no number at
+// all, so it never turns into 0 or 1 and puts a record somewhere else on the map.
 const finite = (value, min, max) => {
-    if (value === undefined || value === null || value === '') return null;
+    if (typeof value === 'string' ? !value.trim() : typeof value !== 'number') return null;
     const number = Number(value);
     return Number.isFinite(number) && number >= min && number <= max ? number : null;
 };
 function point(value) {
-    if (!value || typeof value !== 'object') return null;
+    if (!value || typeof value !== 'object' || typeof value.latitude !== 'number' || typeof value.longitude !== 'number') return null;
     const latitude = finite(value.latitude, -90, 90), longitude = finite(value.longitude, -180, 180);
     return latitude === null || longitude === null ? null : { latitude, longitude };
 }
@@ -201,13 +203,16 @@ function animalBody(input) {
     const ids = Array.isArray(input.photoUploadIds) ? input.photoUploadIds : [];
     if (ids.length > 10 || ids.some(id => !DEVICE.test(String(id)))) return null;
     const body = { type: input.type, description, location, photoUploadIds: ids.map(String) };
-    for (const [key, max] of [['reporterName', 120], ['status', 40], ['condition', 40], ['sterilizationStatus', 20]]) {
-        const value = text(input[key], max); if (value !== undefined) body[key] = value;
+    // A field that is there has to be right: it is refused rather than left out, so a record never goes out without it.
+    for (const [key, max] of [['reporterName', 120], ['status', 40], ['condition', 40], ['sterilizationStatus', 20], ['city', 200], ['district', 200]]) {
+        if (input[key] === undefined) continue;
+        if (input[key] === null && (key === 'city' || key === 'district')) { body[key] = null; continue; }
+        const value = text(input[key], max); if (value === undefined) return null;
+        body[key] = value;
     }
-    if (input.earTipped === true || input.earTipped === false || input.earTipped === null) body.earTipped = input.earTipped;
-    for (const key of ['city', 'district']) {
-        if (input[key] === null) body[key] = null;
-        else { const value = text(input[key], 200); if (value !== undefined) body[key] = value; }
+    if (input.earTipped !== undefined) {
+        if (input.earTipped !== true && input.earTipped !== false && input.earTipped !== null) return null;
+        body.earTipped = input.earTipped;
     }
     return body;
 }
@@ -295,10 +300,14 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     // and anything unreadable become one "unavailable" answer that the page waits out and asks again.
     function reply(res, result) {
         if (result.status === 204) return res.status(204).end();
-        if (result.status >= 500 || (result.status >= 400 && (!result.body || typeof result.body !== 'object'))) {
+        const unreadable = !result.body || typeof result.body !== 'object';
+        if (result.status >= 500 || (result.status >= 400 && unreadable)) {
             return res.status(result.status === 503 && result.body && result.body.error ? 503 : 502)
                 .json(result.body && result.body.error ? { error: String(result.body.error) } : { error: 'upstream_unavailable' });
         }
+        // An answer that cannot be read is never passed on as an empty one: the page asks again, and a write whose
+        // answer it did not get is looked up before anything is sent again.
+        if (unreadable) return res.status(502).json({ error: 'upstream_unavailable' });
         const body = result.body && typeof result.body === 'object' ? result.body : {};
         if (result.status === 429 && Array.isArray(body) === false) {
             const wait = Number(body.retryAfterSeconds) || (Number.isFinite(result.retryAfter) && result.retryAfter > 0 ? result.retryAfter : null);
@@ -335,7 +344,9 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const termsVersion = text(input.termsVersion, 32), guidelinesVersion = text(input.guidelinesVersion, 32);
         if (!termsVersion || !guidelinesVersion || input.ageConfirmed !== true) return res.status(400).json({ error: 'validation_error' });
         try {
-            return reply(res, await call('POST', '/v1/terms/accept', { device, json: { termsVersion, guidelinesVersion, ageConfirmed: true, userAgent: 'aihankapps-web' } }));
+            const result = await call('POST', '/v1/terms/accept', { device, json: { termsVersion, guidelinesVersion, ageConfirmed: true, userAgent: 'aihankapps-web' } });
+            if (result.status === 409) terms = null;   // the terms changed: the next visitor reads the new ones at once
+            return reply(res, result);
         } catch (error) { return trouble(res, error); }
     });
 
@@ -401,7 +412,10 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         try {
             // A visitor with their own device id sees their own photos that are still waiting for review.
             if (device) return reply(res, await call('GET', `/v1/animals/${id.toLowerCase()}`, { device }));
-            const result = await shared(sharedDetails, id.toLowerCase(), () => call('GET', `/v1/animals/${id.toLowerCase()}`, { device: viewerDevice }));
+            const key = id.toLowerCase();
+            const result = await shared(sharedDetails, key, () => call('GET', `/v1/animals/${key}`, { device: viewerDevice }));
+            // Only a record, or the word that it is gone, is kept for everyone; a busy or failed read is asked again.
+            if (result.status !== 200 && result.status !== 404) sharedDetails.delete(key);
             return reply(res, result);
         } catch (error) { return trouble(res, error); }
     });

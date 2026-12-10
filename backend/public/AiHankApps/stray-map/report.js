@@ -26,8 +26,8 @@
     // ---- what is being filled in ----
     const draft = { type: 'cat', condition: 'normal', status: 'recently_seen', description: '', name: '', earTipped: null, sterilized: 'unknown',
         photos: [], location: null, current: null, nearby: [], confirmedNew: false, othersOpen: false };
-    let busy = null, progress = { completed: 0, total: 0 }, statusText = null, reconnecting = false, formAlive = false, photoSeq = 0;
-    const dirty = () => Boolean(draft.description.trim() || draft.name.trim() || draft.photos.length || draft.location);
+    let busy = null, progress = { completed: 0, total: 0 }, statusText = null, reconnecting = false, formAlive = false, photoSeq = 0, urlBusy = false;
+    const dirty = () => Boolean(draft.description.trim() || draft.name.trim() || draft.photos.length || draft.location || urlBusy || urlInput.value.trim());
     const leaveGuard = event => { event.preventDefault(); event.returnValue = ''; };
     let guarding = false;
     function guard() {
@@ -185,14 +185,15 @@
     });
     urlInput.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void addUrl(); } });
     urlAdd.addEventListener('click', () => { void addUrl(); });
-    let urlBusy = false;
+    urlInput.addEventListener('input', guard);
     // A photo address is downloaded and stored by the server at once, so the form shows the photo it really got.
     async function addUrl() {
         const address = urlInput.value.trim();
-        if (urlBusy || !address) return;
+        if (urlBusy || busy || !address) return;
         if (!/^https?:\/\/\S+$/i.test(address) || address.length > 2048) { M.say(urlStatus, 'photoUrlInvalid'); return; }
         if (draft.photos.length >= MAX_PHOTOS) return;
-        urlBusy = true; urlAdd.disabled = true; M.say(urlStatus, 'photoUrlFetching');
+        // Until the photo is in, the next step waits: a record is never sent without a photo still on its way.
+        urlBusy = true; renderForm(); M.say(urlStatus, 'photoUrlFetching');
         const sendKey = crypto.randomUUID();
         try {
             let result = null;
@@ -215,7 +216,7 @@
         } catch (error) {
             if (error.code === 'declined' || error.code === 'busy') M.say(urlStatus, null);
             else M.say(urlStatus, Object.hasOwn(URL_ERRORS, error.code) ? URL_ERRORS[error.code] : () => M.refusalText(error) || T.t('photoUrlNotAdded'));
-        } finally { urlBusy = false; urlAdd.disabled = false; }
+        } finally { urlBusy = false; renderForm(); guard(); }
     }
     // A chosen photo is redrawn as a JPEG no larger than the App sends, which also leaves its location data behind.
     async function prepare(file) {
@@ -255,7 +256,8 @@
         urlInput.setAttribute('aria-label', T.t('photoUrl'));
         urlAdd.textContent = T.t('photoUrlAdd');
         placeLine.textContent = `● ${T.t('markedPlace', { value: draft.location ? `${draft.location.latitude.toFixed(5)}, ${draft.location.longitude.toFixed(5)}` : T.t('placeNotChosen') })}`;
-        nextButton.disabled = Boolean(busy);
+        nextButton.disabled = Boolean(busy) || urlBusy;
+        urlAdd.disabled = Boolean(busy) || urlBusy;
         nextButton.textContent = busy === 'checking' ? T.t('checkingNearby') : busy === 'uploading' ? T.t('uploadingPhotos', { completed: M.number(progress.completed), total: M.number(progress.total) })
             : busy === 'publishing' ? T.t('publishingAnimal') : busy === 'confirming' ? T.t('confirmingRecord') : T.t('reviewLocation');
         formStatus.textContent = reconnecting ? T.t('reconnecting') : statusText ? statusText() : '';
@@ -454,6 +456,10 @@
     searchInput.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); void search(); } });
     confirmButton.addEventListener('click', async () => {
         if (!pinPoint || confirmButton.disabled) return;
+        // Another spot is checked for nearby records again: "still create a new one" was said about the spot before.
+        if (!draft.location || draft.location.latitude !== pinPoint.latitude || draft.location.longitude !== pinPoint.longitude) {
+            draft.nearby = []; draft.confirmedNew = false;
+        }
         draft.location = { ...pinPoint };
         // Back to the form, which shows the steps that follow, as the App does.
         Layers.back(); await Layers.whenSettled();
@@ -485,6 +491,8 @@
         reconnecting = true; renderForm();
         await wait(Math.min(RETRY_STEPS[0] * 2 ** attempt, 30000));
     }
+    // A list that cannot be read is asked for again, never taken as an empty one: an empty list lets a record go out.
+    const readable = body => { if (Array.isArray(body)) return body; throw Object.assign(new Error('unreadable'), { status: 502, code: 'upstream_unavailable' }); };
     async function patiently(run) {
         for (let attempt = 0; ; attempt++) {
             try { const result = await run(); if (reconnecting) { reconnecting = false; renderForm(); } return result; }
@@ -498,8 +506,8 @@
         let list;
         try {
             const query = new URLSearchParams({ latitude: String(location.latitude), longitude: String(location.longitude), type: draft.type });
-            const matches = await patiently(() => M.call('GET', `/animals/nearby?${query}`, { own: true }));
-            list = Array.isArray(matches) ? matches.filter(animal => animal && typeof animal.id === 'string') : [];
+            const matches = await patiently(() => M.call('GET', `/animals/nearby?${query}`, { own: true }).then(readable));
+            list = matches.filter(animal => animal && typeof animal.id === 'string');
         } catch (error) {
             // The check only reads. When the App API refuses it, the record is not sent unchecked; the form says so.
             statusText = () => M.refusalText(error) || T.t('nearbyUnavailable'); setBusy(null);
@@ -536,9 +544,9 @@
     const sameText = value => String(value || '').replace(/\s+/g, ' ').trim();
     // This browser's records with the same type, text and spot as the record being sent.
     async function sameRecords(payload) {
-        const mine = await M.call('GET', '/me/animals', { own: true });
+        const mine = readable(await M.call('GET', '/me/animals', { own: true }));
         const close = (a, b) => Math.abs(a - b) < 0.00002;
-        return (Array.isArray(mine) ? mine : []).filter(animal => animal && typeof animal.id === 'string' && animal.type === payload.type &&
+        return mine.filter(animal => animal && typeof animal.id === 'string' && animal.type === payload.type &&
             sameText(animal.description) === sameText(payload.description) &&
             close(Number(animal.latitude), payload.location.latitude) && close(Number(animal.longitude), payload.location.longitude));
     }
@@ -558,6 +566,9 @@
                 const found = (await patiently(() => sameRecords(payload))).find(animal => !before.has(animal.id));
                 if (found) return found.id;
                 await pause(attempt);
+                // Looked up once more just before sending again: a request that was still on its way may be in by now.
+                const late = (await patiently(() => sameRecords(payload))).find(animal => !before.has(animal.id));
+                if (late) return late.id;
                 setBusy('publishing');
             }
         }

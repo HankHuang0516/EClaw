@@ -155,6 +155,15 @@ describe('what reaches the App API', () => {
         [{ type: 'cat', location: { latitude: 1, longitude: 1 } }],
         [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, photoUploadIds: ['../../etc'] }],
         [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, photoUploadIds: Array(11).fill(OTHER) }],
+        // Coordinates that are not numbers never turn into 0 or 1 and a record somewhere else.
+        [{ type: 'cat', description: 'x', location: { latitude: true, longitude: false } }],
+        [{ type: 'cat', description: 'x', location: { latitude: ' ', longitude: 121.5 } }],
+        [{ type: 'cat', description: 'x', location: { latitude: [25], longitude: 121.5 } }],
+        [{ type: 'cat', description: 'x', location: { latitude: '25.03', longitude: '121.56' } }],
+        // A field that is there but wrong is refused, not left out.
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, reporterName: 'x'.repeat(121) }],
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, earTipped: 'yes' }],
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, city: 5 }],
     ])('a malformed create is answered here and never sent on', async body => {
         const { request, calls } = await setup();
         await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(400, { error: 'validation_error' });
@@ -386,5 +395,48 @@ describe('photos', () => {
         await request.post('/app/uploads').set('x-device-id', DEVICE).attach('file', Buffer.from('<svg/>'), { filename: 'a.svg', contentType: 'image/svg+xml' }).expect(415, { error: 'unsupported_image' });
         await request.post('/app/uploads').set('x-device-id', DEVICE).field('note', 'x').expect(400, { error: 'photo_missing' });
         expect(calls).toHaveLength(1);
+    });
+});
+
+describe('answers that are not passed on as they came', () => {
+    test('an answer that cannot be read is never passed on as an empty one', async () => {
+        const { request } = await setup(({ url }) => (url.pathname === '/v1/me/animals'
+            ? new Response('<html>busy</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+            : new Response(null, { status: 201 })));
+        await request.get('/app/me/animals').set('x-device-id', DEVICE).expect(502, { error: 'upstream_unavailable' });
+        await request.post('/app/animals').set('x-device-id', DEVICE).send({ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 } })
+            .expect(502, { error: 'upstream_unavailable' });
+    });
+    test('a busy or failed read of one record is not kept for everyone; the record, or the word that it is gone, is', async () => {
+        const answers = [answer({ error: 'boom' }, 500), answer({ error: 'too_many_requests' }, 429), answer({ id: ANIMAL }), answer({ error: 'not_found' }, 404)];
+        const { request, calls } = await setup(() => answers.shift(), { now: () => 0 });
+        await request.get(`/app/animals/${ANIMAL}`).expect(502);
+        await request.get(`/app/animals/${ANIMAL}`).expect(429);
+        await request.get(`/app/animals/${ANIMAL}`).expect(200, { id: ANIMAL });
+        await request.get(`/app/animals/${ANIMAL}`).expect(200, { id: ANIMAL });   // kept
+        expect(calls).toHaveLength(3);
+        await request.get(`/app/animals/${OTHER}`).expect(404);
+        await request.get(`/app/animals/${OTHER}`).expect(404);   // kept
+        expect(calls).toHaveLength(4);
+    });
+    test('coordinates in an address that are blank are refused before anything is read', async () => {
+        const { request, calls } = await setup(() => answer([]));
+        await request.get('/app/animals/nearby?latitude=%20&longitude=121.5&type=cat').set('x-device-id', DEVICE).expect(400, { error: 'validation_error' });
+        await request.post(`/app/animals/${ANIMAL}/sightings`).set('x-device-id', DEVICE).send({ location: { latitude: true, longitude: 0 } })
+            .expect(400, { error: 'validation_error' });
+        expect(calls).toHaveLength(0);
+    });
+    test('when the App API says the terms changed, the next visitor reads the new ones at once', async () => {
+        let version = 'v1';
+        const { request } = await setup(({ url, init }) => {
+            if (url.pathname === '/v1/terms') return answer({ terms: version, guidelines: version, privacy: version });
+            return JSON.parse(init.body).termsVersion === version ? answer({ ok: true }) : answer({ error: 'stale_terms_version', current: { terms: version } }, 409);
+        }, { now: () => 0 });
+        await request.get('/app/terms').expect(200, { terms: 'v1', guidelines: 'v1', privacy: 'v1' });
+        version = 'v2';
+        await request.get('/app/terms').expect(200, { terms: 'v1', guidelines: 'v1', privacy: 'v1' });   // still the read from before
+        await request.post('/app/terms/accept').set('x-device-id', DEVICE).send({ termsVersion: 'v1', guidelinesVersion: 'v1', ageConfirmed: true })
+            .expect(409);
+        await request.get('/app/terms').expect(200, { terms: 'v2', guidelines: 'v2', privacy: 'v2' });
     });
 });

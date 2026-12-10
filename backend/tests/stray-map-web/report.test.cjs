@@ -75,7 +75,10 @@ async function fakeApi(href, init = {}) {
     switch (route) {
         case 'GET /v1/terms': return reply(TERMS);
         case 'GET /v1/me/terms': return reply({ accepted, termsVersion: TERMS.terms, guidelinesVersion: TERMS.guidelines });
-        case 'POST /v1/terms/accept': api.accepts.push({ device, body }); api.accepted.add(device); return reply({ ok: true, acceptedAt: new Date().toISOString() });
+        case 'POST /v1/terms/accept':
+            // As the App API does: an acceptance of terms that are no longer the current ones is refused.
+            if (body.termsVersion !== TERMS.terms || body.guidelinesVersion !== TERMS.guidelines) return reply({ error: 'stale_terms_version', current: TERMS }, 409);
+            api.accepts.push({ device, body }); api.accepted.add(device); return reply({ ok: true, acceptedAt: new Date().toISOString() });
         case 'GET /v1/animals': {
             const [west, south, east, north] = ['west', 'south', 'east', 'north'].map(key => Number(url.searchParams.get(key)));
             return reply([...api.animals.values()].filter(item => item.latitude >= south && item.latitude <= north && item.longitude >= west && item.longitude <= east).map(summary));
@@ -600,4 +603,217 @@ test('the terms, the form, the spot and a record fit at 390, 768 and 1280 pixels
             assert.deepEqual(errors, []);
         } finally { await context.close(); }
     }
+});
+
+
+// ---- found in the second review: each of these fails on the version before it was fixed ----
+async function toThePlace(page, form, description) {
+    await form.locator('#report-description').fill(description);
+    await form.locator('.report-next').click();
+    await shown(page, 'report-place');
+    const confirm = page.locator('#report-place .mark-foot button.primary');
+    await until(() => confirm.isEnabled(), 'the spot can be confirmed');
+    return confirm;
+}
+
+test('a record that reaches the App API late is looked up once more just before it would be sent again, and is stored once', async () => {
+    reset();
+    const device = acceptedDevice();
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        let posts = 0;
+        await page.route('**/api/aihankapps/stray-map/app/animals', route => {
+            if (route.request().method() !== 'POST' || posts++) return route.fallback();
+            // The page loses this request at once, but it is still on its way and reaches the App API a second later,
+            // after the first look found nothing and before the page would send the record again.
+            const body = route.request().postData();
+            setTimeout(() => { void fetch(`${base}/api/aihankapps/stray-map/app/animals`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-id': device }, body }); }, 1000);
+            return route.abort('connectionreset');
+        });
+        const form = await openForm(page);
+        await (await toThePlace(page, form, '玳瑁貓，在騎樓下')).click();
+        await shown(page, 'mark-detail');
+        await until(async () => (await textOf(page.locator('#mark-detail .mark-description'))) === '玳瑁貓，在騎樓下', 'the record that came in late opens');
+        assert.equal(posts, 1, 'never sent again');
+        assert.equal(api.creates.length, 1, 'stored once');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('nearby records whose answer cannot be read are asked for again, and a spot moved after "still create a new one" is checked again', async () => {
+    reset();
+    const device = acceptedDevice();
+    const here = seed({ description: '這裡的三花' });
+    const station = seed({ description: '車站前的三花', latitude: 25.04782, longitude: 121.51702 });
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        let reads = 0;
+        await page.route(url => url.pathname === '/api/aihankapps/stray-map/app/animals/nearby', route => (reads++ ? route.fallback()
+            : route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })));   // an answer that is not a list
+        const form = await openForm(page);
+        await (await toThePlace(page, form, '一隻三花')).click();
+        const nearby = form.locator('.report-nearby');
+        await nearby.waitFor({ state: 'visible', timeout: 20000 });
+        assert.match(await textOf(nearby), /這裡的三花/);
+        assert.equal(reads, 2, 'the answer that could not be read was asked for again');
+        assert.equal(api.creates.length, 0, 'nothing went out unchecked');
+        // Still a new one, but the App API refuses it this time; the visitor then picks another spot.
+        api.plan['POST /v1/animals'] = [422];
+        await nearby.locator('button.secondary').last().click();
+        await until(async () => api.log.includes('POST /v1/animals') && await form.locator('.report-next').isEnabled(), 'the refusal is back');
+        await form.locator('.report-next').click();
+        await shown(page, 'report-place');
+        await page.locator('#report-place-search').fill('臺北車站');
+        await page.locator('#report-place-search').press('Enter');
+        await page.locator('.report-search-result').first().click();
+        const confirm = page.locator('#report-place .mark-foot button.primary');
+        await until(() => confirm.isEnabled(), 'the new spot can be confirmed');
+        await confirm.click();
+        await until(async () => /車站前的三花/.test(await textOf(nearby)), 'the record near the new spot is shown first');
+        assert.equal(api.nearby.length, 2, 'the new spot was checked');
+        assert.ok(Math.abs(api.nearby[1].latitude - 25.0478) < 0.001 && Math.abs(api.nearby[1].longitude - 121.517) < 0.001);
+        assert.equal(api.creates.length, 0);
+        assert.ok(api.animals.has(here.id) && api.animals.has(station.id));
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a photo address still on its way holds the next step, so the record never goes out without it', async () => {
+    reset();
+    const device = acceptedDevice();
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(url => url.pathname === '/api/aihankapps/stray-map/app/uploads/from-url', async route => { await held; return route.fallback(); });
+        const form = await openForm(page);
+        await form.locator('#report-description').fill('公園裡的黑貓');
+        await form.locator('button.report-add-photo', { hasText: zh.photoUrl }).click();
+        await form.locator('#report-photo-url').fill(PHOTO_URL);
+        await form.locator('.report-url button').click();
+        const next = form.locator('.report-next');
+        await until(async () => (await textOf(form.locator('.report-url .report-help'))) === zh.photoUrlFetching, 'the photo is on its way');
+        assert.equal(await next.isDisabled(), true, 'the next step waits for the photo');
+        release();
+        await until(async () => (await textOf(form.locator('.report-url .report-help'))) === zh.photoUrlAdded, 'the photo is in');
+        assert.equal(await next.isEnabled(), true);
+        await next.click();
+        await shown(page, 'report-place');
+        const confirm = page.locator('#report-place .mark-foot button.primary');
+        await until(() => confirm.isEnabled(), 'the spot can be confirmed');
+        await confirm.click();
+        await shown(page, 'mark-detail');
+        await until(() => api.creates.length === 1, 'the record is sent');
+        assert.equal(api.creates[0].photoUploadIds.length, 1, 'with the photo');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a report whose answer comes after the visitor went back does not close what is open now', async () => {
+    reset();
+    const device = acceptedDevice();
+    const reported = seed({ type: 'cat', longitude: SPOT.longitude - 0.002 });
+    const other = seed({ type: 'dog', description: '黃色的狗', longitude: SPOT.longitude + 0.002 });
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        await moveTo(page, SPOT);
+        const reportedMark = page.locator('#region-map button.mark[aria-label="貓 · 最近出沒"]');
+        await reportedMark.waitFor({ timeout: 20000 });
+        await reportedMark.click();
+        const detail = page.locator('#mark-detail');
+        await until(async () => (await textOf(detail.locator('.mark-description'))) === reported.description, 'the record opens');
+        await detail.locator('.mark-actions button.mark-link').click();
+        await shown(page, 'mark-report');
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route('**/api/aihankapps/stray-map/app/reports', async route => { await held; return route.fallback(); });
+        await page.locator('#mark-report input[name="mark-report-reason"][value="spam"]').check();
+        await page.locator('#mark-report .mark-foot button.primary').click();
+        // While the report is on its way, the visitor goes back twice and opens another record.
+        await page.goBack(); await gone(page, 'mark-report');
+        await page.goBack(); await gone(page, 'mark-detail');
+        await page.locator('#region-map button.mark[aria-label="狗 · 最近出沒"]').click();
+        await shown(page, 'mark-detail');
+        await until(async () => (await textOf(detail.locator('.mark-description'))) === other.description, 'the other record opens');
+        release();
+        await until(() => api.reports.length === 1, 'the report arrives');
+        await until(async () => (await reportedMark.count()) === 0, 'the reported record leaves this visitor\'s map');
+        await page.waitForTimeout(800);
+        assert.equal(await detail.isVisible(), true, 'the record open now stays open');
+        assert.equal(await textOf(detail.locator('.mark-description')), other.description);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a record that cannot be read at first is read again by itself, without an unhandled error', async () => {
+    reset();
+    const device = acceptedDevice();
+    const theirs = seed({ type: 'cat', longitude: SPOT.longitude - 0.002 });
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        await moveTo(page, SPOT);
+        const mark = page.locator('#region-map button.mark[aria-label="貓 · 最近出沒"]');
+        await mark.waitFor({ timeout: 20000 });
+        api.plan['GET /v1/animals/:id'] = [502, 502];
+        await mark.click();
+        await shown(page, 'mark-detail');
+        await until(async () => (await textOf(page.locator('#mark-detail .mark-description'))) === theirs.description, 'the record opens after two failed reads', 40000);
+        assert.ok(api.log.filter(route => route === 'GET /v1/animals/:id').length >= 3);
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('terms that changed a moment ago are accepted as they are now, and ticking the box again while sending does not offer the button again', async () => {
+    reset();
+    const before = { ...TERMS };
+    const device = randomUUID();
+    const { context, page, errors } = await open({ device });
+    try {
+        await (await fetch(`${base}/api/aihankapps/stray-map/app/terms`)).json();   // the server has read the terms as they were
+        Object.assign(TERMS, { terms: '2026-12-10.1', guidelines: '2026-12-10.1' });   // ...and they change
+        await mapReady(page);
+        let release, accepts = 0;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(url => url.pathname === '/api/aihankapps/stray-map/app/terms/accept', async route => { if (!accepts++) await held; return route.fallback(); });
+        await page.locator('#report-open-map').click();
+        const consent = page.locator('#mark-consent');
+        await consent.waitFor({ state: 'visible', timeout: 20000 });
+        const age = consent.locator('#mark-consent-age'), agree = consent.locator('.mark-foot button.primary');
+        await age.check();
+        await agree.click();
+        await until(() => accepts === 1, 'the acceptance is on its way');
+        await age.uncheck(); await age.check();
+        assert.equal(await agree.isDisabled(), true, 'the button stays off while the acceptance is on its way');
+        release();
+        await shown(page, 'report-form');
+        assert.equal(accepts, 2);
+        assert.equal(api.accepts.length, 1);
+        assert.equal(api.accepts[0].body.termsVersion, '2026-12-10.1', 'the terms as they are now');
+        assert.deepEqual(errors, []);
+    } finally { Object.assign(TERMS, before); await context.close(); }
+});
+
+test('a refusal in Settings is said again in the language chosen afterwards, with the same time', async () => {
+    reset();
+    const device = acceptedDevice();
+    seed({ type: 'rabbit', description: '公園裡的白兔', device });
+    const { context, page, errors } = await open({ device, page: '/AiHankApps/stray-map-settings/' });
+    try {
+        const list = page.locator('.sm-mine-list');
+        await until(async () => (await list.locator('li').count()) === 1, 'the record is listed');
+        api.plan['DELETE /v1/animals/:id'] = [429];
+        page.once('dialog', dialog => { void dialog.accept(); });
+        await list.locator('li button.sm-danger').click();
+        const line = page.locator('.sm-mine > p[role="status"]');
+        await until(async () => /^已達操作次數上限，\d\d:\d\d 後就能繼續。$/.test(await textOf(line)), 'the limit is said with a time');
+        const time = (await textOf(line)).match(/\d\d:\d\d/)[0];
+        await page.evaluate(() => window.StrayMapLanguage.setLocale('en'));
+        await until(async () => (await textOf(line)) === catalog.en.limitUntil.replace('{time}', time), 'the same line in English, with the same time');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
 });

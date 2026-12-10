@@ -69,8 +69,12 @@
         }
         const clock = seconds => new Intl.DateTimeFormat(L.locale === 'th' ? 'th-u-ca-gregory' : L.locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
             .format(new Date(Date.now() + seconds * 1000));
-        const refusal = error => error.status === 429 ? t('limitUntil', { time: clock(Number(error.body?.retryAfterSeconds) > 0 ? Number(error.body.retryAfterSeconds) : 60) })
-            : error.code === 'terms_acceptance_required' ? t('termsUpdatedOnMap') : t('deleteNotDone');
+        // Worded each time it is shown, so it follows the language; the time is worked out once, so it does not move.
+        const refusal = error => {
+            if (error.status !== 429) return error.code === 'terms_acceptance_required' ? t('termsUpdatedOnMap') : t('deleteNotDone');
+            error.until ??= Date.now() + (Number(error.body?.retryAfterSeconds) > 0 ? Number(error.body.retryAfterSeconds) : 60) * 1000;
+            return t('limitUntil', { time: clock((error.until - Date.now()) / 1000) });
+        };
         async function loadMine() {
             clearTimeout(mineTimer);
             if (!device || !mineAlive) { animals = []; renderMine(); return; }
@@ -140,8 +144,7 @@
                 animals = (animals || []).filter(item => item.id !== animal.id);
                 mineNote = () => t('deleted');
             } catch (error) {
-                const text = refusal(error);
-                mineNote = () => text;
+                mineNote = () => refusal(error);
             } finally { deleting.delete(animal.id); renderMine(); }
         }
         void loadMine();
