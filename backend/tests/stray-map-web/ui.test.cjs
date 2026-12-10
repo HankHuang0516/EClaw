@@ -1036,26 +1036,26 @@ test('settings: language, feedback that sends itself again, and the sponsorship 
         const dialogs = []; page.on('dialog', dialog => { dialogs.push(dialog.type()); void dialog.accept(); });
         await page.goto(`${base}/AiHankApps/stray-map-settings/`);
         await page.waitForSelector('.sm-settings');
-        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2, .sm-settings .sm-heading').allInnerTexts(), ['設定', '語言', '回饋與建議', '贊助流浪動物']);
+        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2, .sm-settings .sm-heading').allInnerTexts(), ['設定', '語言', '已標註過的動物', '回饋與建議', '贊助流浪動物']);
         assert.deepEqual(await page.locator('.sm-support p').allInnerTexts(), ['作者將每季把贊助收益捐贈給流浪動物協會，並附上證明文件。', '目前資金：0 元（截至 2026/12/4）']);
         assert.doesNotMatch(await text(page, 'body'), /待確認|重試|稍後再試/);
         await page.locator('#sm-feedback-message').fill('短');
         await page.locator('.sm-settings button[type=submit]').click();
-        assert.match(await text(page, '[role=status]'), /請檢查內容長度/);
+        assert.match(await text(page, 'form [role=status]'), /請檢查內容長度/);
         assert.equal(state.feedback.length, 0, 'nothing is sent until the text is long enough');
         // The server rejects the first id as taken, then is briefly down, then accepts: all without the visitor doing anything.
         state.feedbackPlan = [409, 503];
         await page.locator('#sm-feedback-category').selectOption('feature');
         await page.locator('#sm-feedback-message').fill('合成測試：希望可以依照顏色篩選。');
         await page.locator('.sm-settings button[type=submit]').click();
-        await page.waitForFunction(() => /已收到/.test(document.querySelector('[role=status]').textContent), null, { timeout: 10000 });
+        await page.waitForFunction(() => /已收到/.test(document.querySelector('form [role=status]').textContent), null, { timeout: 10000 });
         assert.equal(state.feedback.length, 3);
         assert.notEqual(state.feedback[0].id, state.feedback[1].id, 'a new id after the conflict');
         assert.equal(state.feedback[1].id, state.feedback[2].id, 'the same id when only the connection failed');
         assert.deepEqual([state.feedback[2].category, state.feedback[2].message], ['feature', '合成測試：希望可以依照顏色篩選。']);
         assert.equal(await page.locator('#sm-feedback-message').inputValue(), '');
         await page.locator('#sm-language').selectOption('en');
-        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2').allInnerTexts(), ['Settings', 'Feedback and suggestions', 'Support stray animals']);
+        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2').allInnerTexts(), ['Settings', 'Animals I marked', 'Feedback and suggestions', 'Support stray animals']);
         for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id']) {
             await page.locator('#sm-language').selectOption(lang);
             await noOverflow(page, `settings ${lang}`);

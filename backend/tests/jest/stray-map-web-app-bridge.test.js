@@ -1,0 +1,390 @@
+'use strict';
+// The bridge that lets the Stray Map web page mark an animal as the App does: what it forwards, what it refuses,
+// how it shares map reads, and how a photo address is downloaded. The App API is a function here and photo
+// addresses are served by a local server reached through an injected lookup, so nothing here goes online.
+const http = require('node:http');
+const express = require('express');
+const sharp = require('sharp');
+const localSupertest = require('./helpers/local-supertest');
+const bridge = require('../../aihankapps-stray-map-app');
+
+const DEVICE = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const OTHER = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+const ANIMAL = '3b241101-e2bb-4255-8caf-4136c566a962';
+const answer = (body, status = 200, headers = {}) =>
+    new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...headers } });
+
+async function setup(handler = () => answer({}), options = {}) {
+    const calls = [];
+    const app = express();
+    app.use(express.json());
+    app.use('/app', bridge.createRouter({
+        upstream: 'https://api.example', visitorPerMinute: 0, origins: new Set(['https://eclawbot.com']),
+        fetchImpl: async (href, init) => { const call = { url: new URL(href), init }; calls.push(call); return handler(call, calls.length); },
+        ...options,
+    }));
+    return { request: await localSupertest(app), calls };
+}
+const headersOf = call => Object.fromEntries(Object.entries(call.init.headers).map(([key, value]) => [key.toLowerCase(), value]));
+
+describe('addresses a photo may be downloaded from', () => {
+    test.each(['127.0.0.1', '127.8.9.1', '10.1.2.3', '172.16.0.1', '172.31.255.255', '192.168.1.1', '169.254.169.254', '100.64.0.1',
+        '0.0.0.0', '224.0.0.1', '255.255.255.255', '::1', '::', 'fe80::1', 'fd12:3456::1', 'fc00::1', '::ffff:127.0.0.1', '::ffff:7f00:1',
+        '::ffff:10.0.0.1', '64:ff9b::7f00:1', '2002:7f00:1::', 'ff02::1', '2001:db8::1', 'not an address'])('%s is refused', address => {
+        expect(bridge.publicAddress(address)).toBe(false);
+    });
+    test.each(['8.8.8.8', '1.1.1.1', '172.32.0.1', '2606:4700:4700::1111', '::ffff:8.8.8.8'])('%s is public', address => {
+        expect(bridge.publicAddress(address)).toBe(true);
+    });
+    test.each([
+        ['ftp://example.com/a.jpg', 'URL_INVALID'], ['javascript:alert(1)', 'URL_INVALID'], ['not a url', 'URL_INVALID'], ['', 'URL_INVALID'],
+        ['https://user:pass@example.com/a.jpg', 'URL_NOT_ALLOWED'], ['https://example.com:8443/a.jpg', 'URL_NOT_ALLOWED'],
+        ['http://localhost/a.jpg', 'URL_NOT_ALLOWED'], ['http://api.localhost/a.jpg', 'URL_NOT_ALLOWED'], ['http://printer.local/a.jpg', 'URL_NOT_ALLOWED'],
+        ['http://postgis.railway.internal/a.jpg', 'URL_NOT_ALLOWED'], ['http://127.0.0.1/a.jpg', 'URL_NOT_ALLOWED'], ['http://[::1]/a.jpg', 'URL_NOT_ALLOWED'],
+        ['http://2130706433/a.jpg', 'URL_NOT_ALLOWED'], ['http://0x7f.1/a.jpg', 'URL_NOT_ALLOWED'], ['http://169.254.169.254/latest/meta-data', 'URL_NOT_ALLOWED'],
+    ])('%s is refused before connecting (%s)', (raw, code) => {
+        expect(() => bridge.allowedUrl(raw)).toThrow(expect.objectContaining({ code }));
+    });
+    test('ordinary public photo addresses pass', () => {
+        expect(bridge.allowedUrl(' https://live.staticflickr.com/65535/1_2_c.jpg#x ').href).toBe('https://live.staticflickr.com/65535/1_2_c.jpg');
+        expect(bridge.allowedUrl('http://example.com:80/cat.png').hostname).toBe('example.com');
+    });
+    test('a name that resolves to a private address is refused at the moment of connecting', done => {
+        bridge.guardedLookup('localhost', {}, error => { expect(error && error.code).toBe('URL_NOT_ALLOWED'); done(); });
+    });
+});
+
+describe('downloading a photo address', () => {
+    let server, port;
+    const routes = {};
+    beforeAll(async () => {
+        server = http.createServer((req, res) => (routes[req.url] || ((_q, r) => { r.statusCode = 404; r.end(); }))(req, res));
+        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+        port = server.address().port;
+    });
+    afterAll(() => new Promise(resolve => server.close(resolve)));
+    // The test server stands in for a public site: its name is looked up to the local server, and its port is allowed.
+    const lookup = (_host, options, callback) => (options && options.all ? callback(null, [{ address: '127.0.0.1', family: 4 }]) : callback(null, '127.0.0.1', 4));
+    const check = raw => {
+        const url = new URL(raw);
+        if (url.hostname === 'photos.test') return url;
+        return bridge.allowedUrl(raw);
+    };
+    const get = (path, options = {}) => bridge.downloadPhoto(`http://photos.test:${port}${path}`, { lookup, check, ...options });
+
+    test('returns the bytes and type of an image', async () => {
+        const png = await sharp({ create: { width: 120, height: 100, channels: 3, background: '#f47e65' } }).png().toBuffer();
+        routes['/cat.png'] = (_q, r) => { r.setHeader('content-type', 'image/png'); r.end(png); };
+        const result = await get('/cat.png');
+        expect(result.type).toBe('image/png');
+        expect(result.bytes.equals(png)).toBe(true);
+    });
+    test('follows a redirect only to an address that passes the same check', async () => {
+        routes['/to-private'] = (_q, r) => { r.statusCode = 302; r.setHeader('location', 'http://127.0.0.1/secret'); r.end(); };
+        await expect(get('/to-private')).rejects.toMatchObject({ code: 'URL_NOT_ALLOWED' });
+        routes['/to-metadata'] = (_q, r) => { r.statusCode = 301; r.setHeader('location', 'http://169.254.169.254/latest/meta-data/'); r.end(); };
+        await expect(get('/to-metadata')).rejects.toMatchObject({ code: 'URL_NOT_ALLOWED' });
+        routes['/hop'] = (_q, r) => { r.statusCode = 307; r.setHeader('location', '/cat.png'); r.end(); };
+        await expect(get('/hop')).resolves.toMatchObject({ type: 'image/png' });
+        routes['/loop'] = (_q, r) => { r.statusCode = 302; r.setHeader('location', '/loop'); r.end(); };
+        await expect(get('/loop')).rejects.toMatchObject({ code: 'URL_UNREACHABLE' });
+    });
+    test('refuses pages, oversize bodies, errors and slow answers', async () => {
+        routes['/page'] = (_q, r) => { r.setHeader('content-type', 'text/html'); r.end('<html></html>'); };
+        await expect(get('/page')).rejects.toMatchObject({ code: 'URL_NOT_IMAGE' });
+        routes['/svg'] = (_q, r) => { r.setHeader('content-type', 'image/svg+xml'); r.end('<svg/>'); };
+        await expect(get('/svg')).rejects.toMatchObject({ code: 'URL_NOT_IMAGE' });
+        routes['/big'] = (_q, r) => { r.setHeader('content-type', 'image/jpeg'); r.end(Buffer.alloc(2048)); };
+        await expect(get('/big', { maxBytes: 1024 })).rejects.toMatchObject({ code: 'URL_TOO_LARGE' });
+        routes['/big-undeclared'] = (_q, r) => { r.setHeader('content-type', 'image/jpeg'); r.write(Buffer.alloc(800)); r.end(Buffer.alloc(800)); };
+        await expect(get('/big-undeclared', { maxBytes: 1024 })).rejects.toMatchObject({ code: 'URL_TOO_LARGE' });
+        routes['/gone'] = (_q, r) => { r.statusCode = 404; r.end(); };
+        await expect(get('/gone')).rejects.toMatchObject({ code: 'URL_HTTP_ERROR', status: 404 });
+        routes['/slow'] = () => {};
+        await expect(get('/slow', { waitMs: 300 })).rejects.toMatchObject({ code: 'URL_TIMEOUT' });
+    });
+    test('a private address given directly never connects', async () => {
+        let connected = false;
+        const spy = (_h, _o, callback) => { connected = true; callback(null, '127.0.0.1', 4); };
+        await expect(bridge.downloadPhoto('http://10.0.0.5/a.jpg', { lookup: spy })).rejects.toMatchObject({ code: 'URL_NOT_ALLOWED' });
+        expect(connected).toBe(false);
+    });
+});
+
+describe('turning a downloaded picture into the photo that is sent', () => {
+    test('any common picture becomes a JPEG without metadata, at most 2048 pixels on the long side', async () => {
+        const png = await sharp({ create: { width: 3000, height: 1500, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+            .withMetadata({ exif: { IFD0: { Copyright: 'someone' } } }).png().toBuffer();
+        const jpeg = await bridge.normalisePhoto(sharp, png);
+        const metadata = await sharp(jpeg).metadata();
+        expect(metadata.format).toBe('jpeg');
+        expect([metadata.width, metadata.height]).toEqual([2048, 1024]);
+        expect(metadata.exif).toBeUndefined();
+    });
+    test('vector drawings, broken files and tiny pictures are refused', async () => {
+        await expect(bridge.normalisePhoto(sharp, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"/>'))).rejects.toMatchObject({ code: 'URL_NOT_IMAGE' });
+        await expect(bridge.normalisePhoto(sharp, Buffer.from('not a picture'))).rejects.toMatchObject({ code: 'URL_NOT_IMAGE' });
+        const tiny = await sharp({ create: { width: 40, height: 40, channels: 3, background: '#fff' } }).png().toBuffer();
+        await expect(bridge.normalisePhoto(sharp, tiny)).rejects.toMatchObject({ code: 'IMAGE_TOO_SMALL' });
+    });
+});
+
+describe('what reaches the App API', () => {
+    test('only the device id travels with a request: no cookies, no authorization, no other header', async () => {
+        const { request, calls } = await setup(() => answer([]));
+        await request.get('/app/me/animals').set('x-device-id', DEVICE).set('cookie', 'session=secret').set('authorization', 'Bearer secret')
+            .set('x-forwarded-for', '1.2.3.4').expect(200);
+        expect(calls).toHaveLength(1);
+        expect(calls[0].url.href).toBe('https://api.example/v1/me/animals');
+        expect(headersOf(calls[0])).toEqual({ accept: 'application/json', 'user-agent': expect.stringContaining('aihankapps-stray-map-web'), 'x-device-id': DEVICE });
+        expect(calls[0].init.redirect).toBe('manual');
+    });
+    test('the create body carries the App\'s fields and nothing else', async () => {
+        const { request, calls } = await setup(() => answer({ id: ANIMAL }, 201));
+        const sent = { type: 'cat', description: '橘貓', reporterName: '小明', status: 'recently_seen', condition: 'normal', earTipped: null,
+            sterilizationStatus: 'unknown', location: { latitude: 25.03, longitude: 121.56, accuracy: 3 }, city: '台北市', district: null,
+            photoUploadIds: [OTHER], createdByDeviceId: OTHER, isAdmin: true };
+        await request.post('/app/animals').set('x-device-id', DEVICE).send(sent).expect(201, { id: ANIMAL });
+        expect(JSON.parse(calls[0].init.body)).toEqual({ type: 'cat', description: '橘貓', reporterName: '小明', status: 'recently_seen',
+            condition: 'normal', earTipped: null, sterilizationStatus: 'unknown', location: { latitude: 25.03, longitude: 121.56 }, city: '台北市',
+            district: null, photoUploadIds: [OTHER] });
+    });
+    test.each([
+        [{ type: 'cat', description: 'x', location: { latitude: 99, longitude: 0 } }],
+        [{ type: 'Cat!', description: 'x', location: { latitude: 1, longitude: 1 } }],
+        [{ type: 'cat', location: { latitude: 1, longitude: 1 } }],
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, photoUploadIds: ['../../etc'] }],
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, photoUploadIds: Array(11).fill(OTHER) }],
+    ])('a malformed create is answered here and never sent on', async body => {
+        const { request, calls } = await setup();
+        await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(400, { error: 'validation_error' });
+        expect(calls).toHaveLength(0);
+    });
+    test('writes and personal reads need the browser\'s device id', async () => {
+        const { request, calls } = await setup();
+        await request.post('/app/animals').send({}).expect(400, { error: 'missing_device_id' });
+        await request.get('/app/me/animals').set('x-device-id', 'not-a-uuid').expect(400, { error: 'missing_device_id' });
+        await request.delete(`/app/animals/${ANIMAL}`).expect(400, { error: 'missing_device_id' });
+        await request.post('/app/uploads/from-url').send({ url: 'https://example.com/a.jpg' }).expect(400, { error: 'missing_device_id' });
+        expect(calls).toHaveLength(0);
+    });
+    test('a write from another site is refused', async () => {
+        const { request, calls } = await setup(() => answer({ id: ANIMAL }, 201));
+        await request.post('/app/animals').set('origin', 'https://evil.example').set('x-device-id', DEVICE)
+            .send({ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 } }).expect(403, { error: 'origin_not_allowed' });
+        expect(calls).toHaveLength(0);
+    });
+    test('accepting the terms always confirms the age and names the web page', async () => {
+        const { request, calls } = await setup(() => answer({ ok: true, acceptedAt: 'now' }));
+        await request.post('/app/terms/accept').set('x-device-id', DEVICE).send({ termsVersion: '2026-09-14.1', guidelinesVersion: '2026-09-14.1' }).expect(400);
+        await request.post('/app/terms/accept').set('x-device-id', DEVICE)
+            .send({ termsVersion: '2026-09-14.1', guidelinesVersion: '2026-09-14.1', ageConfirmed: true, userAgent: 'evil' }).expect(200);
+        expect(JSON.parse(calls[0].init.body)).toEqual({ termsVersion: '2026-09-14.1', guidelinesVersion: '2026-09-14.1', ageConfirmed: true, userAgent: 'aihankapps-web' });
+    });
+    test('a sighting is recorded at the given place with no photos', async () => {
+        const { request, calls } = await setup(() => answer({ id: OTHER }, 201));
+        await request.post(`/app/animals/${ANIMAL}/sightings`).set('x-device-id', DEVICE).send({ location: { latitude: 1, longitude: 2 }, photoUploadIds: [OTHER], description: 'x' }).expect(201);
+        expect(calls[0].url.pathname).toBe(`/v1/animals/${ANIMAL}/sightings`);
+        expect(JSON.parse(calls[0].init.body)).toEqual({ location: { latitude: 1, longitude: 2 }, photoUploadIds: [] });
+    });
+    test('a report names what is reported, why, and its details, and nothing else', async () => {
+        const { request, calls } = await setup(() => answer({ id: OTHER, hiddenFromYou: true }, 201));
+        await request.post('/app/reports').set('x-device-id', DEVICE)
+            .send({ targetType: 'animal', targetId: ANIMAL.toUpperCase(), reason: 'unsafe_location', details: '  救援現場  ', targetDeviceId: OTHER, isAdmin: true })
+            .expect(201, { id: OTHER, hiddenFromYou: true });
+        expect(calls[0].url.href).toBe('https://api.example/v1/reports');
+        expect(headersOf(calls[0])['x-device-id']).toBe(DEVICE);
+        expect(JSON.parse(calls[0].init.body)).toEqual({ targetType: 'animal', targetId: ANIMAL, reason: 'unsafe_location', details: '救援現場' });
+        await request.post('/app/reports').set('x-device-id', DEVICE).send({ targetType: 'photo', targetId: ANIMAL, reason: 'other', details: '   ' }).expect(201);
+        expect(JSON.parse(calls[1].init.body)).toEqual({ targetType: 'photo', targetId: ANIMAL, reason: 'other' });
+        await request.post('/app/reports').set('x-device-id', DEVICE).send({ targetType: 'comment', targetId: ANIMAL, reason: 'abuse', details: null }).expect(201);
+        expect(JSON.parse(calls[2].init.body)).toEqual({ targetType: 'comment', targetId: ANIMAL, reason: 'abuse' });
+    });
+    test.each([
+        [{ targetType: 'user', targetId: ANIMAL, reason: 'spam' }],
+        [{ targetType: 'animal', targetId: '../../admin', reason: 'spam' }],
+        [{ targetType: 'animal', targetId: ANIMAL, reason: 'boring' }],
+        [{ targetType: 'animal', targetId: ANIMAL, reason: 'spam', details: 'x'.repeat(501) }],
+        [{ targetType: 'animal', targetId: ANIMAL, reason: 'spam', details: { text: 'x' } }],
+    ])('a malformed report is answered here and never sent on', async body => {
+        const { request, calls } = await setup();
+        await request.post('/app/reports').set('x-device-id', DEVICE).send(body).expect(400, { error: 'validation_error' });
+        expect(calls).toHaveLength(0);
+    });
+    test('the App API\'s answers to a report are passed on: own content, a target that is gone, the hourly limit', async () => {
+        const replies = [
+            answer({ error: 'cannot_report_own_content' }, 400),
+            answer({ error: 'target_not_found' }, 404),
+            answer({ statusCode: 429, error: 'Too Many Requests', message: 'Rate limit exceeded' }, 429, { 'retry-after': '600' }),
+        ];
+        const { request } = await setup((_call, n) => replies[n - 1]);
+        const body = { targetType: 'animal', targetId: ANIMAL, reason: 'spam' };
+        await request.post('/app/reports').set('x-device-id', DEVICE).send(body).expect(400, { error: 'cannot_report_own_content' });
+        await request.post('/app/reports').set('x-device-id', DEVICE).send(body).expect(404, { error: 'target_not_found' });
+        expect((await request.post('/app/reports').set('x-device-id', DEVICE).send(body).expect(429)).body).toMatchObject({ retryAfterSeconds: 600 });
+        await request.post('/app/reports').send(body).expect(400, { error: 'missing_device_id' });
+        await request.post('/app/reports').set('origin', 'https://evil.example').set('x-device-id', DEVICE).send(body).expect(403, { error: 'origin_not_allowed' });
+    });
+    test('the App API\'s own answers are passed on so the page can explain them', async () => {
+        const replies = [
+            answer({ error: 'terms_acceptance_required', termsVersion: 'a', guidelinesVersion: 'b' }, 403),
+            answer({ error: 'content_rejected', detail: 'content_rejected:description:spam' }, 422),
+            answer({ statusCode: 429, error: 'Too Many Requests', message: 'Rate limit exceeded' }, 429, { 'retry-after': '1200' }),
+            answer({ error: 'boom' }, 500),
+            new Response('<html>', { status: 502 }),
+        ];
+        const { request } = await setup((_call, n) => replies[n - 1]);
+        const body = { type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 } };
+        await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(403, { error: 'terms_acceptance_required', termsVersion: 'a', guidelinesVersion: 'b' });
+        await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(422);
+        const limited = await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(429);
+        expect(limited.body).toMatchObject({ retryAfterSeconds: 1200 });
+        await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(502, { error: 'boom' });
+        await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(502, { error: 'upstream_unavailable' });
+    });
+    test('an App API that stops answering is given up on', async () => {
+        const { request } = await setup(({ init }) => new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted')))), { jsonWaitMs: 200 });
+        await request.get('/app/me/animals').set('x-device-id', DEVICE).expect(504, { error: 'upstream_timeout' });
+    });
+});
+
+describe('reading the map', () => {
+    const animal = (id, latitude, longitude) => ({ id, type: 'cat', latitude, longitude });
+    test('everyone shares one read of the world, cut to the area each visitor looks at', async () => {
+        const world = [animal('a', 25.03, 121.56), animal('b', 48.85, 2.35), animal('c', -33.9, 151.2), animal('d', 21.3, -157.8)];
+        const { request, calls } = await setup(() => answer(world));
+        const taipei = await request.get('/app/animals?west=121&south=24&east=122&north=26').expect(200);
+        expect(taipei.body).toEqual({ animals: [world[0]], partial: false });
+        const pacific = await request.get('/app/animals?west=150&south=-40&east=-150&north=30').expect(200);   // across the date line
+        expect(pacific.body.animals.map(a => a.id)).toEqual(['c', 'd']);
+        expect(calls).toHaveLength(1);
+        expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({ west: '-180', south: '-90', east: '180', north: '90' });
+        // The shared read uses this server's own viewer id, never a visitor's.
+        expect(headersOf(calls[0])['x-device-id']).toMatch(/^[0-9a-f-]{36}$/);
+        expect(headersOf(calls[0])['x-device-id']).not.toBe(DEVICE);
+    });
+    test('the shared read is renewed after it goes stale', async () => {
+        let time = 0;
+        const { request, calls } = await setup(() => answer([]), { now: () => time });
+        await request.get('/app/animals?west=0&south=0&east=1&north=1').set('x-device-id', DEVICE).expect(200);
+        time += 29000; await request.get('/app/animals?west=0&south=0&east=1&north=1').expect(200);
+        time += 2000; await request.get('/app/animals?west=0&south=0&east=1&north=1').expect(200);
+        expect(calls).toHaveLength(2);
+    });
+    test('when the world holds more than one read can carry, a small area is read on its own', async () => {
+        const full = Array.from({ length: 1000 }, (_v, i) => animal(`w${i}`, 10 + i / 1000, 10));
+        const { request, calls } = await setup(({ url }) => answer(url.searchParams.get('west') === '-180' ? full : [animal('near', 25.03, 121.56)]));
+        const small = await request.get('/app/animals?west=121.4&south=24.9&east=121.7&north=25.2').expect(200);
+        expect(small.body).toEqual({ animals: [animal('near', 25.03, 121.56)], partial: false });
+        expect(Object.fromEntries(calls[1].url.searchParams)).toEqual({ west: '121', south: '24.5', east: '122', north: '25.5' });
+        const large = await request.get('/app/animals?west=0&south=0&east=60&north=60').expect(200);
+        expect(large.body.partial).toBe(true);
+    });
+    test('reads for everyone stop at their allowance instead of exceeding the App API\'s', async () => {
+        const { request, calls } = await setup(() => answer({ id: ANIMAL }), { sourcePerMinute: 1, sourceBurst: 2, now: () => 0 });
+        await request.get(`/app/animals/${ANIMAL}`).expect(200);
+        await request.get('/app/animals/5f2b2f0e-0d0c-4b8a-9e0f-1d2c3b4a5f6e').expect(200);
+        await request.get('/app/animals/6f2b2f0e-0d0c-4b8a-9e0f-1d2c3b4a5f6e').expect(503, { error: 'source_busy', retryAfterSeconds: 5 });
+        await request.get(`/app/animals/${ANIMAL}`).expect(200);   // already read, so still answered
+        expect(calls).toHaveLength(2);
+    });
+    test('a visitor with a device id reads a detail as themselves, so their own photos under review show', async () => {
+        const { request, calls } = await setup(() => answer({ id: ANIMAL, isMine: true }));
+        await request.get(`/app/animals/${ANIMAL}`).set('x-device-id', DEVICE).expect(200, { id: ANIMAL, isMine: true });
+        expect(headersOf(calls[0])['x-device-id']).toBe(DEVICE);
+    });
+    test('bad areas and ids are answered here', async () => {
+        const { request, calls } = await setup();
+        await request.get('/app/animals?west=0&south=10&east=1&north=5').expect(400);
+        await request.get('/app/animals?west=abc&south=0&east=1&north=5').expect(400);
+        await request.get('/app/animals/..%2F..%2Fadmin').expect(404);
+        await request.get('/app/animals/nearby?latitude=1&longitude=2&type=cat').expect(400, { error: 'missing_device_id' });
+        expect(calls).toHaveLength(0);
+    });
+});
+
+describe('photos', () => {
+    test('a photo address is downloaded here and sent on as the App sends a photo', async () => {
+        const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#4b9b8a' } }).png().toBuffer();
+        const { request, calls } = await setup(() => answer({ id: OTHER, url: 'https://live.staticflickr.com/1_c.jpg', thumbnailUrl: 'https://live.staticflickr.com/1_q.jpg', moderationStatus: 'pending' }, 201),
+            { download: async address => { expect(address).toBe('https://example.com/cat.png'); return { bytes: png, type: 'image/png' }; }, sharp });
+        const result = await request.post('/app/uploads/from-url').set('x-device-id', DEVICE).send({ url: 'https://example.com/cat.png' }).expect(201);
+        expect(result.body).toMatchObject({ id: OTHER, thumbnailUrl: 'https://live.staticflickr.com/1_q.jpg', moderationStatus: 'pending' });
+        expect(calls[0].url.pathname).toBe('/v1/uploads');
+        const file = calls[0].init.body.get('file');
+        expect(file.type).toBe('image/jpeg');
+        expect((await sharp(Buffer.from(await file.arrayBuffer())).metadata()).format).toBe('jpeg');
+        expect(headersOf(calls[0])['x-device-id']).toBe(DEVICE);
+    });
+    test.each([
+        ['URL_NOT_ALLOWED', 400, 'url_not_allowed'], ['URL_INVALID', 400, 'url_invalid'], ['URL_TIMEOUT', 504, 'url_timeout'],
+        ['URL_TOO_LARGE', 413, 'url_too_large'], ['URL_NOT_IMAGE', 415, 'url_not_image'], ['URL_HTTP_ERROR', 502, 'url_unreachable'],
+        ['URL_UNREACHABLE', 502, 'url_unreachable'],
+    ])('a download that fails with %s is explained and nothing is sent on', async (code, status, error) => {
+        const { request, calls } = await setup(() => answer({}, 201), { download: async () => { throw Object.assign(new Error(code), { code }); }, sharp });
+        await request.post('/app/uploads/from-url').set('x-device-id', DEVICE).send({ url: 'https://example.com/a.jpg' }).expect(status, { error });
+        expect(calls).toHaveLength(0);
+    });
+    test('only a few photos are on their way at once, from the download or the file until the App API has answered', async () => {
+        let release, passOn;
+        const gate = new Promise(resolve => { release = resolve; });
+        const answered = new Promise(resolve => { passOn = resolve; });
+        const png = await sharp({ create: { width: 120, height: 120, channels: 3, background: '#fff' } }).png().toBuffer();
+        const { request, calls } = await setup(async () => { await answered; return answer({ id: OTHER }, 201); },
+            { maxUploads: 1, sharp, download: async () => { await gate; return { bytes: png, type: 'image/png' }; } });
+        const first = request.post('/app/uploads/from-url').set('x-device-id', DEVICE).send({ url: 'https://example.com/1.png' }).then(r => r);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        await request.post('/app/uploads/from-url').set('x-device-id', DEVICE).send({ url: 'https://example.com/2.png' }).expect(503, { error: 'source_busy', retryAfterSeconds: 5 });
+        release();
+        await new Promise(resolve => setTimeout(resolve, 50));
+        expect(calls).toHaveLength(1);   // downloaded; the App API has not answered yet
+        await request.post('/app/uploads').set('x-device-id', DEVICE).attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'a.jpg', contentType: 'image/jpeg' })
+            .expect(503, { error: 'source_busy', retryAfterSeconds: 5 });
+        expect(calls).toHaveLength(1);
+        passOn();
+        expect((await first).status).toBe(201);
+        await request.post('/app/uploads').set('x-device-id', DEVICE).attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(201);
+    });
+    test('a photo sent again with the same key, after its answer was lost, is answered with the first photo and stored once', async () => {
+        const KEY = '0b7c4f8e-2d1a-4c3b-9e8f-7a6b5c4d3e2f';
+        let count = 0;
+        const { request, calls } = await setup(() => answer({ id: [OTHER, '7d5e6f70-8192-4a3b-9c4d-5e6f708192a3'][count++] || 'x', moderationStatus: 'pending' }, 201));
+        const send = (device = DEVICE, key = KEY) => request.post(`/app/uploads?key=${key}`).set('x-device-id', device)
+            .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'a.jpg', contentType: 'image/jpeg' });
+        expect((await send().expect(201)).body.id).toBe(OTHER);
+        expect((await send().expect(201)).body.id).toBe(OTHER);
+        expect(calls).toHaveLength(1);
+        // A key is this browser's own: another browser with the same key sends its own photo.
+        expect((await send('a3c1e7b2-5f4d-4e6a-8b9c-0d1e2f3a4b5c').expect(201)).body.id).not.toBe(OTHER);
+        expect(calls).toHaveLength(2);
+    });
+    test('a repeat that comes while the first photo is still on its way waits for it; a photo that was not stored is sent again', async () => {
+        const KEY = '1c8d5f9e-3e2b-4d4c-8f9a-8b7c6d5e4f3a';
+        let passOn, fail = false;
+        const answered = new Promise(resolve => { passOn = resolve; });
+        const { request, calls } = await setup(async () => { if (fail) return answer({ error: 'storage_unavailable' }, 500); await answered; return answer({ id: OTHER }, 201); });
+        const send = key => request.post(`/app/uploads?key=${key}`).set('x-device-id', DEVICE)
+            .attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'a.jpg', contentType: 'image/jpeg' }).then(r => r);
+        const first = send(KEY);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        const repeat = send(KEY);
+        await new Promise(resolve => setTimeout(resolve, 50));
+        passOn();
+        expect([(await first).status, (await repeat).status, (await repeat).body.id]).toEqual([201, 201, OTHER]);
+        expect(calls).toHaveLength(1);
+        fail = true;
+        const OTHER_KEY = '2d9e6a0f-4f3c-4e5d-9a0b-9c8d7e6f5a4b';
+        expect((await send(OTHER_KEY)).status).toBe(502);
+        expect((await send(OTHER_KEY)).status).toBe(502);
+        expect(calls).toHaveLength(3);   // not stored, so not kept: the second try is sent on
+    });
+    test('a chosen file is passed on once, as a photo, with its type', async () => {
+        const { request, calls } = await setup(() => answer({ id: OTHER, moderationStatus: 'pending' }, 201));
+        await request.post('/app/uploads').set('x-device-id', DEVICE).attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), { filename: 'IMG_1.JPG', contentType: 'image/jpeg' }).expect(201);
+        const file = calls[0].init.body.get('file');
+        expect([file.type, file.name, file.size]).toEqual(['image/jpeg', 'photo.jpg', 7]);
+        await request.post('/app/uploads').set('x-device-id', DEVICE).attach('file', Buffer.from('<svg/>'), { filename: 'a.svg', contentType: 'image/svg+xml' }).expect(415, { error: 'unsupported_image' });
+        await request.post('/app/uploads').set('x-device-id', DEVICE).field('note', 'x').expect(400, { error: 'photo_missing' });
+        expect(calls).toHaveLength(1);
+    });
+});

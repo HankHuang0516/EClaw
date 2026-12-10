@@ -562,6 +562,8 @@
         for (const cache of [cardNodes, thumbNodes]) for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
         namedCountries = new Set(items.map(Regions.key).filter(key => Regions.split(key).sub).map(key => Regions.split(key).country));
         renderControls(); applyFilters(); renderStatus(); renderGrid();
+        // The animals marked by App users follow the same search and kind, on the same map.
+        window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search });
         if (map && mode === 'map') map.setItems(filtered);
         renderMapNotes(); renderSheet(); renderDetail();
         if (!lastRead || failureAt || reading) return;
@@ -696,6 +698,8 @@
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
     document.getElementById('settings-link')?.addEventListener('click', () => { rememberScroll(); save(); });
+    // "Show on the map" in a marked animal's sheet: the list view becomes the map view, as a step Back undoes.
+    document.addEventListener('straymap:show-map', () => { if (mode !== 'map' && mapState !== 'failed') switchMode('map'); });
     window.addEventListener('pagehide', () => { rememberScroll(); save(); });
     // Returning to a page the browser kept in memory: nothing re-runs, so put the scroll back and read the cards again.
     window.addEventListener('pageshow', event => {

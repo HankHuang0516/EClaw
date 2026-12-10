@@ -1276,6 +1276,9 @@ const globalApiLimiter = rateLimit({
 // Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes. Mounted ahead of the shared /api
 // limit and counted on its own: behind the CDN one connecting address stands for many visitors, so a busy public
 // page and the API's own callers must not be able to use up each other's allowance.
+// Marking an animal from the web as the App does comes first, so its requests are counted only by its own limits;
+// it forwards fixed App API paths and nothing else (see the module's header).
+app.use('/api/aihankapps/stray-map/app', require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
 
@@ -2028,6 +2031,8 @@ app.get('/api/help', (req, res) => {
         stray_map_web: [
             { title: 'Read public Stray Map photo cards (anonymous, cursor pagination; positions are coarse and not map pins). All readers share one copy of the list: a first page is at most 30 seconds old, and the pages after it belong to the same copy for up to 2 minutes; X-Stray-Map-Age gives the age of a page in seconds. 400 INVALID_CURSOR: the query must be empty or one cursor from the previous page. 409 CURSOR_EXPIRED: start again from the first page. 429 TOO_MANY_REQUESTS, 503 SOURCE_BUSY or SOURCE_UNAVAILABLE: read again in a few seconds', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/cards"` },
             { title: 'Submit Stray Map web feedback (anonymous write-only, bounded and rate-limited; category, message and unique id; reports are readable only by the existing Hub admin)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/feedback" -H "Content-Type: application/json" --data-binary @/LOCAL/OWN_FEEDBACK.json` },
+            { title: 'Mark an animal from the web as the Stray Map App does (anonymous; X-Device-Id is the browser\'s own random UUID and decides who may delete a record). Accept the current terms first (GET /terms, POST /terms/accept with termsVersion, guidelinesVersion and ageConfirmed:true); then POST /uploads (multipart field "file", one photo up to 12 MB) or POST /uploads/from-url ({"url"}: a public http(s) photo address this server downloads and turns into a JPEG), GET /animals/nearby, and POST /animals with the App\'s fields. A new record is public on the App and web maps at once; photos stay private until reviewed. 400 url_not_allowed: the address is private or not a normal web address. 429 carries retryAfterSeconds', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/app/animals" -H "Content-Type: application/json" -H "X-Device-Id: $OWN_BROWSER_UUID" --data-binary @/LOCAL/OWN_ANIMAL.json` },
+            { title: 'Read animals marked by Stray Map users for a map area (anonymous; exact positions, as the App shows them; at most 1000 per area, partial:true when an area holds more), one animal\'s detail, and the records this browser marked (GET /me/animals with X-Device-Id); DELETE /animals/:id removes one of your own; POST /reports reports a record, photo or comment as the App does (targetType, targetId, reason, optional details; hidden only from the reporter\'s own device id)', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/app/animals?west=121.4&south=24.9&east=121.7&north=25.2"` },
         ],
         aihankapps_hub: [
             { title: 'AiHankApps 管理中樞 page (existing admin portal session only; an anonymous browser is sent to sign in, a non-admin account gets 403)', curl: `curl -s "${apiBase}/AiHankApps/hub/" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
