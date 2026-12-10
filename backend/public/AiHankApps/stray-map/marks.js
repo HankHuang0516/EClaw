@@ -192,6 +192,7 @@
             if (Array.isArray(layer.ids)) out.ids = layer.ids.filter(id => typeof id === 'string' && UUID.test(id)).slice(0, 50);
             if (typeof layer.k === 'string' && /^[a-z]{1,16}$/.test(layer.k)) out.k = layer.k;
             if (typeof layer.target === 'string' && /^(animal|photo|comment)$/.test(layer.target)) out.target = layer.target;
+            if (typeof layer.key === 'string' && UUID.test(layer.key)) out.key = layer.key;   // which report sheet this is
             const kind = kinds.get(layer.t);
             return !kind.valid || kind.valid(out) ? out : null;
         }
@@ -369,12 +370,23 @@
     });
     // Resolves once the terms are accepted. `then` says what the accepted sheet becomes: the next step in its place
     // (the new record form), or nothing, so the step that asked continues where it was.
-    async function ensureTerms({ replaceWith = null } = {}) {
-        if (termsAccepted) { if (replaceWith) Layers.open(replaceWith); return; }
+    // Writes that need the terms at the same moment (two photos at once) share one question and one answer.
+    let termsAsked = null;
+    function ensureTerms({ replaceWith = null } = {}) {
+        if (termsAccepted) { if (replaceWith) Layers.open(replaceWith); return Promise.resolve(); }
+        if (replaceWith) return askTerms(replaceWith);
+        if (!termsAsked) {
+            const asking = termsAsked = askTerms(null);
+            asking.then(() => {}, () => {}).finally(() => { if (termsAsked === asking) termsAsked = null; });
+        }
+        return termsAsked;
+    }
+    async function askTerms(replaceWith) {
         let state = null;
         try { state = await call('GET', '/me/terms', { own: true }); } catch (_) { state = null; }
         if (state && state.accepted === true) { termsAccepted = true; if (replaceWith) Layers.open(replaceWith); return; }
         await new Promise((resolve, reject) => {
+            if (consentWaiter) { reject(problem('busy')); return; }   // never takes over a question already on screen
             consentWaiter = { resolve, reject };
             if (!Layers.open({ t: 'consent' })) { consentWaiter = null; reject(problem('busy')); }
         });
@@ -762,7 +774,8 @@
                 }
             }
             sawNote = note('sightingSaved'); toast(T.t('sightingSaved'));
-            await loadDetail(id, true).catch(() => null);
+            // Read again only while that record is still open: a read for one that was closed would cut off the next.
+            if (still()) await loadDetail(id, true).catch(() => null);
             refreshMarks();
         } catch (error) {
             if (error.code === 'declined' || error.code === 'busy' || error.code === 'aborted') sawNote = null;
@@ -873,7 +886,8 @@
     let reportReason = '', reportBusy = false, reportStatus = null;
     const reportDetails = h('textarea', { id: 'mark-report-details', maxlength: '500', rows: '3' });
     const reportSend = h('button', { type: 'button', class: 'primary' });
-    function openReport(target, id) { reportReason = ''; reportStatus = null; reportDetails.value = ''; Layers.open({ t: 'report', target, id }); }
+    // Each report sheet has its own key, so an answer that comes late closes only the sheet it was sent from.
+    function openReport(target, id) { reportReason = ''; reportStatus = null; reportDetails.value = ''; Layers.open({ t: 'report', target, id, key: crypto.randomUUID() }); }
     function renderReport() {
         report.title.textContent = T.t('reportTitle');
         const reasons = h('div', { class: 'mark-reasons', role: 'radiogroup', 'aria-label': T.t('reportReasonTitle') }, Object.entries(REASONS).map(([value, key]) =>
@@ -893,24 +907,21 @@
         const layer = Layers.top();
         if (layer?.t !== 'report' || !reportReason || reportBusy) return;
         reportBusy = true; reportStatus = null; renderReport();
+        // What is sent is what the sheet says when Send is pressed.
+        const json = { targetType: layer.target, targetId: layer.id, reason: reportReason, details: reportDetails.value.trim() || undefined };
         try {
             await ensureTerms();
             // The App API keeps one report per item and reporter, so a report whose answer never came is sent again.
-            const json = { targetType: layer.target, targetId: layer.id, reason: reportReason, details: reportDetails.value.trim() || undefined };
             await keepAsking(() => writeWithTerms(() => call('POST', '/reports', { own: true, json })),
                 { still: () => Layers.has('report'), waiting: () => { reportStatus = note('reconnecting'); renderReport(); } });
             hide(layer.id);
             toast(T.t('reportSent'));
             await Layers.whenSettled();
-            // Only the report sheet it was sent from is closed. A visitor who went back meanwhile keeps what is open
-            // now, unless that is the record just reported, which is hidden for them from here on.
+            // Only the report sheet it was sent from is closed; a visitor who went back meanwhile keeps what is open now.
             const top = Layers.top();
-            const open = top?.t === 'report' && top.id === layer.id && top.target === layer.target;
-            if (layer.target === 'animal') {
-                drawMarks();
-                if (open) Layers.back(Layers.has('animal') ? 2 : 1);
-                else if (top?.t === 'animal' && top.id === layer.id) Layers.back();
-            } else { if (open) Layers.back(); renderDetail(); }
+            const open = top?.t === 'report' && top.key === layer.key;
+            if (layer.target === 'animal') { drawMarks(); if (open) Layers.back(Layers.has('animal') ? 2 : 1); }
+            else { if (open) Layers.back(); renderDetail(); }
         } catch (error) {
             if (error.code === 'declined' || error.code === 'busy' || error.code === 'aborted') reportStatus = null;
             else if (error.code === 'cannot_report_own_content') reportStatus = note('reportOwn');
@@ -933,7 +944,7 @@
         if (!event.persisted) return;
         hidden = hiddenSet(); drawMarks();
         const pending = takeOpenRequest();
-        if (pending && marksMap.map) openAnimal(pending);
+        if (pending) openAnimal(pending);   // as on a first visit: the record opens with or without the map
     });
 
     T.subscribe(() => {

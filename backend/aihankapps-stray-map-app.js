@@ -28,7 +28,7 @@ const ANIMAL_TYPE = /^[a-z_]{2,32}$/;
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;   // the App API's own limit for one photo
 const MAX_JSON_BYTES = 2 * 1024 * 1024;     // an answer from the App API larger than this is not passed on
 const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
-const JSON_WAIT_MS = 15000, UPLOAD_WAIT_MS = 90000, DOWNLOAD_WAIT_MS = 20000;
+const JSON_WAIT_MS = 15000, UPLOAD_WAIT_MS = 90000, DOWNLOAD_WAIT_MS = 20000, RECEIVE_WAIT_MS = 60000;
 const FRESH_MS = 30000;            // a list or detail read for everyone serves everyone for this long
 const SOURCE_PER_MINUTE = 60, SOURCE_BURST = 20;   // reads made for everyone; the App API allows one caller 120 a minute
 const LIST_LIMIT = 1000;           // the App API answers at most this many animals for one area
@@ -200,8 +200,9 @@ function animalBody(input) {
     const location = point(input.location);
     const description = text(input.description, 400);
     if (!location || !description || !ANIMAL_TYPE.test(String(input.type || ''))) return null;
-    const ids = Array.isArray(input.photoUploadIds) ? input.photoUploadIds : [];
-    if (ids.length > 10 || ids.some(id => !DEVICE.test(String(id)))) return null;
+    if (input.photoUploadIds !== undefined && !Array.isArray(input.photoUploadIds)) return null;
+    const ids = input.photoUploadIds || [];
+    if (ids.length > 10 || ids.some(id => typeof id !== 'string' || !DEVICE.test(id)) || new Set(ids.map(id => id.toLowerCase())).size !== ids.length) return null;
     const body = { type: input.type, description, location, photoUploadIds: ids.map(String) };
     // A field that is there has to be right: it is refused rather than left out, so a record never goes out without it.
     for (const [key, max] of [['reporterName', 120], ['status', 40], ['condition', 40], ['sterilizationStatus', 20], ['city', 200], ['district', 200]]) {
@@ -220,7 +221,7 @@ function animalBody(input) {
 function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, download = downloadPhoto, sharp = null,
     now = () => Date.now(), visitorPerMinute = 120, freshMs = FRESH_MS, sourcePerMinute = SOURCE_PER_MINUTE,
     sourceBurst = SOURCE_BURST, viewerDevice = randomUUID(), maxUploads = MAX_UPLOADS, origins = ORIGINS,
-    jsonWaitMs = JSON_WAIT_MS, uploadWaitMs = UPLOAD_WAIT_MS } = {}) {
+    jsonWaitMs = JSON_WAIT_MS, uploadWaitMs = UPLOAD_WAIT_MS, receiveWaitMs = RECEIVE_WAIT_MS } = {}) {
     const router = express.Router();
     const forEveryone = allowance(sourcePerMinute, sourceBurst, now);
     const lists = new Map();     // area key -> { at, animals, full, promise }
@@ -298,7 +299,12 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
 
     // Passes an answer on. The App API's own error codes are kept so the page can explain them; its server errors
     // and anything unreadable become one "unavailable" answer that the page waits out and asks again.
-    function reply(res, result) {
+    // What a route passes on must be what the page reads: a list of records, or one record.
+    const SHAPES = {
+        list: body => Array.isArray(body) && body.every(item => Boolean(item) && typeof item === 'object' && typeof item.id === 'string'),
+        record: body => Boolean(body) && typeof body === 'object' && !Array.isArray(body) && typeof body.id === 'string',
+    };
+    function reply(res, result, shape = null) {
         if (result.status === 204) return res.status(204).end();
         const unreadable = !result.body || typeof result.body !== 'object';
         if (result.status >= 500 || (result.status >= 400 && unreadable)) {
@@ -307,7 +313,9 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         }
         // An answer that cannot be read is never passed on as an empty one: the page asks again, and a write whose
         // answer it did not get is looked up before anything is sent again.
-        if (unreadable) return res.status(502).json({ error: 'upstream_unavailable' });
+        if (unreadable || (shape && result.status >= 200 && result.status < 300 && !SHAPES[shape](result.body))) {
+            return res.status(502).json({ error: 'upstream_unavailable' });
+        }
         const body = result.body && typeof result.body === 'object' ? result.body : {};
         if (result.status === 429 && Array.isArray(body) === false) {
             const wait = Number(body.retryAfterSeconds) || (Number.isFinite(result.retryAfter) && result.retryAfter > 0 ? result.retryAfter : null);
@@ -403,7 +411,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const type = String(req.query.type || '');
         if (latitude === null || longitude === null || !ANIMAL_TYPE.test(type)) return res.status(400).json({ error: 'validation_error' });
         const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), type, radiusMeters: '50' });
-        try { return reply(res, await call('GET', `/v1/animals/nearby?${query}`, { device })); } catch (error) { return trouble(res, error); }
+        try { return reply(res, await call('GET', `/v1/animals/nearby?${query}`, { device }), 'list'); } catch (error) { return trouble(res, error); }
     });
     router.get('/animals/:id', async (req, res) => {
         const id = String(req.params.id || '');
@@ -411,17 +419,18 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const device = deviceOf(req);
         try {
             // A visitor with their own device id sees their own photos that are still waiting for review.
-            if (device) return reply(res, await call('GET', `/v1/animals/${id.toLowerCase()}`, { device }));
+            if (device) return reply(res, await call('GET', `/v1/animals/${id.toLowerCase()}`, { device }), 'record');
             const key = id.toLowerCase();
             const result = await shared(sharedDetails, key, () => call('GET', `/v1/animals/${key}`, { device: viewerDevice }));
-            // Only a record, or the word that it is gone, is kept for everyone; a busy or failed read is asked again.
-            if (result.status !== 200 && result.status !== 404) sharedDetails.delete(key);
-            return reply(res, result);
+            // Only a record, or the word that it is gone, is kept for everyone; a busy, failed or unreadable read is
+            // asked again.
+            if (result.status !== 404 && !(result.status === 200 && SHAPES.record(result.body))) sharedDetails.delete(key);
+            return reply(res, result, 'record');
         } catch (error) { return trouble(res, error); }
     });
     router.get('/me/animals', async (req, res) => {
         const device = needDevice(req, res); if (!device) return undefined;
-        try { return reply(res, await call('GET', '/v1/me/animals', { device })); } catch (error) { return trouble(res, error); }
+        try { return reply(res, await call('GET', '/v1/me/animals', { device }), 'list'); } catch (error) { return trouble(res, error); }
     });
 
     // ---- writing -------------------------------------------------------------------------------------------------
@@ -432,7 +441,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         try {
             const result = await call('POST', '/v1/animals', { device, json: body });
             if (result.status === 201) for (const key of [...lists.keys()]) lists.delete(key);   // the new animal shows at once
-            return reply(res, result);
+            return reply(res, result, 'record');
         } catch (error) { return trouble(res, error); }
     });
     router.delete('/animals/:id', async (req, res) => {
@@ -482,26 +491,35 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     const storedPhotos = new Map();
     const photoKey = (req, device) => (DEVICE.test(String(req.query.key || '')) ? `${device}:${String(req.query.key).toLowerCase()}` : null);
     const refusal = (status, error) => ({ status, body: { error }, here: true });
-    const answerPhoto = (res, result) => (result.trouble ? trouble(res, result.trouble) : result.here ? res.status(result.status).json(result.body) : reply(res, result));
+    const answerPhoto = (res, result) => (result.trouble ? trouble(res, result.trouble) : result.here ? res.status(result.status).json(result.body) : reply(res, result, 'record'));
     async function onePhoto(req, res, device, work) {
         const key = photoKey(req, device);
         const now = Date.now();
-        for (const [name, item] of storedPhotos) { if (now - item.at <= PHOTO_MEMORY_MS) break; storedPhotos.delete(name); }
-        const earlier = key && storedPhotos.get(key);
-        if (earlier) { const first = await earlier.done; if (first) return answerPhoto(res, first); }
+        for (const [name, item] of storedPhotos) { if (now - item.at <= PHOTO_MEMORY_MS) break; if (item.settled) storedPhotos.delete(name); }
+        // A repeat waits for the photo on its way under the same key. When that one was not stored, the first repeat
+        // to wake sends it again (it takes the key before anything else can run) and the others wait for that one.
+        let earlier = key && storedPhotos.get(key);
+        while (earlier) {
+            const first = await earlier.done;
+            if (first) return answerPhoto(res, first);
+            const next = storedPhotos.get(key);
+            earlier = next !== earlier ? next : null;
+        }
         if (uploading >= maxUploads) return res.status(503).json({ error: 'source_busy', retryAfterSeconds: 5 });
         uploading++;
-        let settle = () => {};
+        let entry = null, settle = () => {};
         if (key) {
-            storedPhotos.delete(key);
-            storedPhotos.set(key, { at: now, done: new Promise(resolve => { settle = resolve; }) });
-            if (storedPhotos.size > PHOTO_MEMORY_ITEMS) storedPhotos.delete(storedPhotos.keys().next().value);
+            entry = { at: now, settled: false, done: new Promise(resolve => { settle = resolve; }) };
+            storedPhotos.delete(key); storedPhotos.set(key, entry);
+            // Over the limit, the oldest answer already given goes; a photo still on its way is never dropped.
+            if (storedPhotos.size > PHOTO_MEMORY_ITEMS) for (const [name, item] of storedPhotos) { if (item.settled) { storedPhotos.delete(name); break; } }
         }
         let result;
         try { result = await work(); } catch (error) { result = { trouble: error }; } finally { uploading--; }
-        const stored = !result.trouble && !result.here && result.status >= 200 && result.status < 300 && result.body && typeof result.body.id === 'string';
+        const stored = !result.trouble && !result.here && result.status >= 200 && result.status < 300 && SHAPES.record(result.body);
+        if (entry) entry.settled = true;
         settle(stored ? result : null);
-        if (!stored && key && storedPhotos.get(key)?.at === now) storedPhotos.delete(key);
+        if (!stored && entry && storedPhotos.get(key) === entry) storedPhotos.delete(key);
         return answerPhoto(res, result);
     }
     function sendPhoto(device, bytes, type) {
@@ -510,15 +528,33 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         form.append('file', new Blob([bytes], { type }), name);
         return call('POST', '/v1/uploads', { device, form, waitMs: uploadWaitMs });
     }
+    // Receiving the file. A sending that stops halfway, or that takes longer than receiveWaitMs, gives its place back:
+    // the upload library notices neither by itself, and would hold the place for good.
+    function receivePhoto(req, res) {
+        return new Promise(resolve => {
+            let finished = false, timer = null;
+            const end = result => {
+                if (finished) return;
+                finished = true; clearTimeout(timer); req.off('close', cut); resolve(result);
+            };
+            const cut = () => { if (!req.complete) { req.unpipe(); end(refusal(400, 'photo_missing')); } };
+            timer = setTimeout(() => { req.unpipe(); req.destroy(); end(refusal(504, 'upload_timeout')); }, receiveWaitMs);
+            req.on('close', cut);
+            upload.single('file')(req, res, error => {
+                if (error) return end(error.code === 'LIMIT_FILE_SIZE' ? refusal(413, 'photo_too_large') : refusal(400, 'photo_missing'));
+                if (!req.file || !req.file.buffer || !req.file.buffer.length) return end(refusal(400, 'photo_missing'));
+                const type = String(req.file.mimetype || '').toLowerCase();
+                if (!PHOTO_TYPES.has(type)) return end(refusal(415, 'unsupported_image'));
+                return end({ bytes: req.file.buffer, type });
+            });
+        });
+    }
     router.post('/uploads', (req, res) => {
         const device = needDevice(req, res); if (!device) return undefined;
-        return onePhoto(req, res, device, () => new Promise(resolve => upload.single('file')(req, res, error => {
-            if (error) return resolve(error.code === 'LIMIT_FILE_SIZE' ? refusal(413, 'photo_too_large') : refusal(400, 'photo_missing'));
-            if (!req.file || !req.file.buffer || !req.file.buffer.length) return resolve(refusal(400, 'photo_missing'));
-            const type = String(req.file.mimetype || '').toLowerCase();
-            if (!PHOTO_TYPES.has(type)) return resolve(refusal(415, 'unsupported_image'));
-            return resolve(sendPhoto(device, req.file.buffer, type));
-        })));
+        return onePhoto(req, res, device, async () => {
+            const received = await receivePhoto(req, res);
+            return received.bytes ? sendPhoto(device, received.bytes, received.type) : received;
+        });
     });
     router.post('/uploads/from-url', (req, res) => {
         const device = needDevice(req, res); if (!device) return undefined;

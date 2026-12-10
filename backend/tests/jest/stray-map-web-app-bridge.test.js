@@ -164,6 +164,9 @@ describe('what reaches the App API', () => {
         [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, reporterName: 'x'.repeat(121) }],
         [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, earTipped: 'yes' }],
         [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, city: 5 }],
+        // Photo ids that are there must be a list of distinct ids: never read as "no photos".
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, photoUploadIds: 'invalid' }],
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, photoUploadIds: [OTHER, OTHER.toUpperCase()] }],
     ])('a malformed create is answered here and never sent on', async body => {
         const { request, calls } = await setup();
         await request.post('/app/animals').set('x-device-id', DEVICE).send(body).expect(400, { error: 'validation_error' });
@@ -438,5 +441,98 @@ describe('answers that are not passed on as they came', () => {
         await request.post('/app/terms/accept').set('x-device-id', DEVICE).send({ termsVersion: 'v1', guidelinesVersion: 'v1', ageConfirmed: true })
             .expect(409);
         await request.get('/app/terms').expect(200, { terms: 'v2', guidelines: 'v2', privacy: 'v2' });
+    });
+});
+
+describe('photos cut off, repeated, or answered strangely', () => {
+    const http = require('node:http');
+    const KEY = '3e0f7b1a-5a4d-4f6e-8b1c-0d9e8f7a6b5c';
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    // A server of its own, so a request can be cut off halfway, as a phone losing its connection does.
+    async function served(handler, options = {}) {
+        const calls = [];
+        const app = express();
+        app.use(express.json());
+        app.use('/app', bridge.createRouter({ upstream: 'https://api.example', visitorPerMinute: 0, origins: new Set(['https://eclawbot.com']),
+            fetchImpl: async (href, init) => { const call = { url: new URL(href), init }; calls.push(call); return handler(call, calls.length); }, ...options }));
+        const server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+        return { server, port: server.address().port, calls };
+    }
+    function startUpload(port) {
+        const request = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/app/uploads',
+            headers: { 'content-type': 'multipart/form-data; boundary=cut', 'content-length': '200000', 'x-device-id': DEVICE } });
+        request.on('error', () => {});
+        request.write('--cut\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n');
+        request.write(Buffer.alloc(1000, 1));
+        return request;
+    }
+    function upload(port) {
+        return new Promise((resolve, reject) => {
+            const body = Buffer.concat([Buffer.from('--done\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'), jpeg, Buffer.from('\r\n--done--\r\n')]);
+            const request = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/app/uploads',
+                headers: { 'content-type': 'multipart/form-data; boundary=done', 'content-length': String(body.length), 'x-device-id': DEVICE } }, response => {
+                let text = ''; response.on('data', chunk => { text += chunk; }); response.on('end', () => resolve({ status: response.statusCode, body: text }));
+            });
+            request.on('error', reject); request.end(body);
+        });
+    }
+    const soon = ms => new Promise(resolve => setTimeout(resolve, ms));
+    test('a photo cut off halfway gives its place back at once', async () => {
+        const { server, port, calls } = await served(() => answer({ id: OTHER }, 201), { maxUploads: 1 });
+        try {
+            const cut = startUpload(port);
+            await soon(100);
+            expect((await upload(port)).status).toBe(503);   // the one place is taken while the photo comes in
+            cut.destroy();
+            await soon(100);
+            expect((await upload(port)).status).toBe(201);   // and given back when the sending stops
+            expect(calls).toHaveLength(1);
+        } finally { server.close(); }
+    });
+    test('a photo that takes too long to come in gives its place back', async () => {
+        const { server, port } = await served(() => answer({ id: OTHER }, 201), { maxUploads: 1, receiveWaitMs: 200 });
+        try {
+            const slow = startUpload(port);
+            await soon(400);
+            expect((await upload(port)).status).toBe(201);
+            slow.destroy();
+        } finally { server.close(); }
+    });
+    test('repeats waiting for a photo that was not stored send it again once, and share that answer', async () => {
+        let first;
+        const held = new Promise(resolve => { first = resolve; });
+        const { request, calls } = await setup(async (_call, count) => (count === 1 ? held : answer({ id: OTHER }, 201)));
+        const send = () => request.post(`/app/uploads?key=${KEY}`).set('x-device-id', DEVICE)
+            .attach('file', jpeg, { filename: 'a.jpg', contentType: 'image/jpeg' }).then(r => r);
+        const original = send();
+        await soon(50);
+        const repeats = [send(), send()];
+        await soon(50);
+        first(answer({ error: 'storage_unavailable' }, 503));
+        const answers = await Promise.all([original, ...repeats]);
+        expect(answers.map(r => r.status)).toEqual([503, 201, 201]);
+        expect(answers[1].body.id).toBe(OTHER);
+        expect(answers[2].body.id).toBe(OTHER);
+        expect(calls).toHaveLength(2);   // the first, and one more: not one more for each repeat
+    });
+    test('answers that are not the list or the record a page reads are not passed on', async () => {
+        const { request } = await setup(({ url }) => {
+            if (url.pathname === '/v1/me/animals') return answer({});
+            if (url.pathname === '/v1/animals/nearby') return answer([{}]);
+            if (url.pathname === '/v1/uploads') return answer({ moderationStatus: 'pending' }, 201);
+            return answer({ status: 'recently_seen' });
+        });
+        await request.get('/app/me/animals').set('x-device-id', DEVICE).expect(502, { error: 'upstream_unavailable' });
+        await request.get('/app/animals/nearby?latitude=25&longitude=121&type=cat').set('x-device-id', DEVICE).expect(502, { error: 'upstream_unavailable' });
+        await request.get(`/app/animals/${ANIMAL}`).set('x-device-id', DEVICE).expect(502, { error: 'upstream_unavailable' });
+        await request.post('/app/uploads').set('x-device-id', DEVICE).attach('file', jpeg, { filename: 'a.jpg', contentType: 'image/jpeg' })
+            .expect(502, { error: 'upstream_unavailable' });
+    });
+    test('a shared read whose answer cannot be read is not kept for everyone', async () => {
+        const answers = [new Response('<html>busy</html>', { status: 200, headers: { 'content-type': 'text/html' } }), answer({ id: ANIMAL })];
+        const { request, calls } = await setup(() => answers.shift(), { now: () => 0 });
+        await request.get(`/app/animals/${ANIMAL}`).expect(502);
+        await request.get(`/app/animals/${ANIMAL}`).expect(200, { id: ANIMAL });
+        expect(calls).toHaveLength(2);
     });
 });

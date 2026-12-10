@@ -26,7 +26,7 @@
     // ---- what is being filled in ----
     const draft = { type: 'cat', condition: 'normal', status: 'recently_seen', description: '', name: '', earTipped: null, sterilized: 'unknown',
         photos: [], location: null, current: null, nearby: [], confirmedNew: false, othersOpen: false };
-    let busy = null, progress = { completed: 0, total: 0 }, statusText = null, reconnecting = false, formAlive = false, photoSeq = 0, urlBusy = false;
+    let busy = null, progress = { completed: 0, total: 0 }, statusText = null, reconnecting = false, formAlive = false, photoSeq = 0, urlBusy = false, draftRound = 0;
     const dirty = () => Boolean(draft.description.trim() || draft.name.trim() || draft.photos.length || draft.location || urlBusy || urlInput.value.trim());
     const leaveGuard = event => { event.preventDefault(); event.returnValue = ''; };
     let guarding = false;
@@ -123,7 +123,9 @@
                 h('span', { class: 'mark-choice-text' }, h('strong', { dir: 'auto', text: String(animal.description || '').trim() || M.typeName(animal.type) }),
                     h('span', { text: T.t('nearbyDistance', { count: M.number(Math.round(Number(animal.distanceMeters) || 0)) }) })),
                 h('span', { class: 'mark-chevron', 'aria-hidden': 'true', text: '›' }))))),
-            h('button', { type: 'button', class: 'secondary', text: T.t('createAnyway'), onclick: () => {
+            // Like the next step, it waits for a photo address still on its way.
+            h('button', { type: 'button', class: 'secondary', text: T.t('createAnyway'), disabled: Boolean(busy) || urlBusy, onclick: () => {
+                if (busy || urlBusy) return;
                 draft.confirmedNew = true; draft.nearby = []; renderNearby();
                 if (draft.location) void publish(draft.location);
             } }));
@@ -194,7 +196,7 @@
         if (draft.photos.length >= MAX_PHOTOS) return;
         // Until the photo is in, the next step waits: a record is never sent without a photo still on its way.
         urlBusy = true; renderForm(); M.say(urlStatus, 'photoUrlFetching');
-        const sendKey = crypto.randomUUID();
+        const sendKey = crypto.randomUUID(), round = draftRound;
         try {
             let result = null;
             for (let attempt = 0; ; attempt++) {
@@ -209,7 +211,8 @@
                 }
             }
             if (!result || typeof result.id !== 'string') throw Object.assign(new Error('invalid'), { code: 'invalid' });
-            if (draft.photos.length >= MAX_PHOTOS) { M.say(urlStatus, null); return; }
+            // A photo that comes back after its record was finished never lands in the next one.
+            if (round !== draftRound || draft.photos.length >= MAX_PHOTOS) { M.say(urlStatus, null); return; }
             draft.photos.push({ key: ++photoSeq, kind: 'url', uploadId: result.id, thumbnailUrl: result.thumbnailUrl || null, url: result.url || null, state: 'ready', problem: '' });
             urlInput.value = ''; M.say(urlStatus, 'photoUrlAdded');
             renderPhotos();
@@ -492,7 +495,10 @@
         await wait(Math.min(RETRY_STEPS[0] * 2 ** attempt, 30000));
     }
     // A list that cannot be read is asked for again, never taken as an empty one: an empty list lets a record go out.
-    const readable = body => { if (Array.isArray(body)) return body; throw Object.assign(new Error('unreadable'), { status: 502, code: 'upstream_unavailable' }); };
+    const readable = body => {
+        if (Array.isArray(body) && body.every(item => item && typeof item === 'object' && typeof item.id === 'string')) return body;
+        throw Object.assign(new Error('unreadable'), { status: 502, code: 'upstream_unavailable' });
+    };
     async function patiently(run) {
         for (let attempt = 0; ; attempt++) {
             try { const result = await run(); if (reconnecting) { reconnecting = false; renderForm(); } return result; }
@@ -500,7 +506,7 @@
         }
     }
     async function submit(location) {
-        if (busy) return;
+        if (busy || urlBusy) return;
         if (draft.confirmedNew) { await publish(location); return; }
         setBusy('checking'); statusText = null;
         let list;
@@ -543,10 +549,12 @@
     // The App API keeps a description with each run of spaces and line breaks made one space.
     const sameText = value => String(value || '').replace(/\s+/g, ' ').trim();
     // This browser's records with the same type, text and spot as the record being sent.
-    async function sameRecords(payload) {
-        const mine = readable(await M.call('GET', '/me/animals', { own: true }));
+    const myRecords = async () => readable(await M.call('GET', '/me/animals', { own: true }));
+    // A record of this browser's that matches what was sent: type, condition, words and spot. Not its state, which
+    // anyone's "I saw it too" sets back to recently seen.
+    function sameRecords(list, payload) {
         const close = (a, b) => Math.abs(a - b) < 0.00002;
-        return mine.filter(animal => animal && typeof animal.id === 'string' && animal.type === payload.type &&
+        return list.filter(animal => animal.type === payload.type && animal.condition === payload.condition &&
             sameText(animal.description) === sameText(payload.description) &&
             close(Number(animal.latitude), payload.location.latitude) && close(Number(animal.longitude), payload.location.longitude));
     }
@@ -554,7 +562,10 @@
     // first, and only a record that is not there is sent once more. Records that were there before it was sent (the
     // same animal marked earlier with the same words, at the same spot) are never taken for the new one.
     async function create(payload) {
-        const before = new Set((await patiently(() => sameRecords(payload))).map(animal => animal.id));
+        // Every record of this browser's from before, not only those that match now: one that someone's sighting moves
+        // to this spot meanwhile is still not taken for the new one.
+        const before = new Set((await patiently(myRecords)).map(animal => animal.id));
+        const fresh = async () => sameRecords(await patiently(myRecords), payload).find(animal => !before.has(animal.id));
         for (let attempt = 0; ; attempt++) {
             try {
                 const created = await M.writeWithTerms(() => M.call('POST', '/animals', { own: true, json: payload }));
@@ -563,18 +574,18 @@
             } catch (error) {
                 if (!transient(error)) throw error;
                 setBusy('confirming');
-                const found = (await patiently(() => sameRecords(payload))).find(animal => !before.has(animal.id));
+                const found = await fresh();
                 if (found) return found.id;
                 await pause(attempt);
                 // Looked up once more just before sending again: a request that was still on its way may be in by now.
-                const late = (await patiently(() => sameRecords(payload))).find(animal => !before.has(animal.id));
+                const late = await fresh();
                 if (late) return late.id;
                 setBusy('publishing');
             }
         }
     }
     async function publish(location) {
-        if (busy) return;
+        if (busy || urlBusy) return;
         statusText = null;
         try {
             const pending = draft.photos.filter(photo => photo.kind === 'file' && !photo.uploadId);
@@ -618,6 +629,7 @@
     function finish(id, withPhotos, location) {
         for (const photo of draft.photos) if (photo.preview) URL.revokeObjectURL(photo.preview);
         Object.assign(draft, { description: '', name: '', photos: [], location: null, nearby: [], confirmedNew: false, othersOpen: false });
+        draftRound += 1;
         description.value = ''; nameInput.value = ''; urlInput.value = ''; M.say(urlStatus, null);
         busy = null; statusText = null; reconnecting = false; placeAlive = false; guard();
         M.toast(withPhotos ? T.t('createdWithPhotos') : T.t('created'));

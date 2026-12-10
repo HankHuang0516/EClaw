@@ -712,11 +712,10 @@ test('a photo address still on its way holds the next step, so the record never 
     } finally { await context.close(); }
 });
 
-test('a report whose answer comes after the visitor went back does not close what is open now', async () => {
+test('a report answered after the visitor went back closes neither the record they went back to nor a report sheet opened again', async () => {
     reset();
     const device = acceptedDevice();
     const reported = seed({ type: 'cat', longitude: SPOT.longitude - 0.002 });
-    const other = seed({ type: 'dog', description: '黃色的狗', longitude: SPOT.longitude + 0.002 });
     const { context, page, errors } = await open({ device });
     try {
         await mapReady(page);
@@ -733,18 +732,28 @@ test('a report whose answer comes after the visitor went back does not close wha
         await page.route('**/api/aihankapps/stray-map/app/reports', async route => { await held; return route.fallback(); });
         await page.locator('#mark-report input[name="mark-report-reason"][value="spam"]').check();
         await page.locator('#mark-report .mark-foot button.primary').click();
-        // While the report is on its way, the visitor goes back twice and opens another record.
+        // While the report is on its way, the visitor goes back to the record, then opens a report sheet for it again.
         await page.goBack(); await gone(page, 'mark-report');
-        await page.goBack(); await gone(page, 'mark-detail');
-        await page.locator('#region-map button.mark[aria-label="狗 · 最近出沒"]').click();
-        await shown(page, 'mark-detail');
-        await until(async () => (await textOf(detail.locator('.mark-description'))) === other.description, 'the other record opens');
+        await detail.locator('.mark-actions button.mark-link').click();
+        await shown(page, 'mark-report');
         release();
         await until(() => api.reports.length === 1, 'the report arrives');
         await until(async () => (await reportedMark.count()) === 0, 'the reported record leaves this visitor\'s map');
         await page.waitForTimeout(800);
-        assert.equal(await detail.isVisible(), true, 'the record open now stays open');
-        assert.equal(await textOf(detail.locator('.mark-description')), other.description);
+        assert.equal(await page.locator('#mark-report').isVisible(), true, 'the sheet opened again stays open');
+        // The sheet a report was sent from is still that sheet after Back and Forward: its answer closes it.
+        let releaseAgain;
+        const heldAgain = new Promise(resolve => { releaseAgain = resolve; });
+        await page.unroute('**/api/aihankapps/stray-map/app/reports');
+        await page.route('**/api/aihankapps/stray-map/app/reports', async route => { await heldAgain; return route.fallback(); });
+        await page.locator('#mark-report input[name="mark-report-reason"][value="spam"]').check();
+        await page.locator('#mark-report .mark-foot button.primary').click();
+        await page.goBack(); await gone(page, 'mark-report');
+        await page.goForward(); await shown(page, 'mark-report');
+        releaseAgain();
+        await until(() => api.reports.length === 2, 'the second report arrives');
+        await gone(page, 'mark-report');
+        await gone(page, 'mark-detail');
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
@@ -814,6 +823,125 @@ test('a refusal in Settings is said again in the language chosen afterwards, wit
         const time = (await textOf(line)).match(/\d\d:\d\d/)[0];
         await page.evaluate(() => window.StrayMapLanguage.setLocale('en'));
         await until(async () => (await textOf(line)) === catalog.en.limitUntil.replace('{time}', time), 'the same line in English, with the same time');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('two photos that both find the terms changed share one question, and both go out after it', async () => {
+    reset();
+    const device = acceptedDevice();
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        const form = await openForm(page);
+        await form.locator('#report-description').fill('兩張照片的橘貓');
+        await form.locator('input[type="file"]:not([capture])').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: PNG }, { name: 'b.png', mimeType: 'image/png', buffer: PNG }]);
+        await until(async () => (await form.locator('.report-photos li').count()) === 2, 'two photos');
+        api.accepted.delete(device);   // the terms change after the form opened: both photos are refused for it
+        await form.locator('.report-next').click();
+        await shown(page, 'report-place');
+        const confirm = page.locator('#report-place .mark-foot button.primary');
+        await until(() => confirm.isEnabled(), 'the spot can be confirmed');
+        await confirm.click();
+        const consent = page.locator('#mark-consent');
+        await consent.waitFor({ state: 'visible', timeout: 20000 });
+        await until(() => api.log.filter(route => route === 'POST /v1/uploads').length === 2, 'both photos were refused for the terms');
+        await page.waitForTimeout(1000);   // both refusals have reached the page
+        await consent.locator('#mark-consent-age').check();
+        await consent.locator('.mark-foot button.primary').click();
+        await shown(page, 'mark-detail');
+        await until(() => api.creates.length === 1, 'the record is sent');
+        assert.equal(api.creates[0].photoUploadIds.length, 2, 'with both photos');
+        assert.equal(api.accepts.length, 1, 'one question, one answer');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('"still create a new one" also waits for a photo address still on its way', async () => {
+    reset();
+    const device = acceptedDevice();
+    seed({ description: '這裡的三花' });
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(url => url.pathname === '/api/aihankapps/stray-map/app/uploads/from-url', async route => { await held; return route.fallback(); });
+        const form = await openForm(page);
+        await (await toThePlace(page, form, '另一隻三花')).click();
+        const nearby = form.locator('.report-nearby');
+        await nearby.waitFor({ state: 'visible', timeout: 20000 });
+        await form.locator('button.report-add-photo', { hasText: zh.photoUrl }).click();
+        await form.locator('#report-photo-url').fill(PHOTO_URL);
+        await form.locator('.report-url button').click();
+        await until(async () => (await textOf(form.locator('.report-url .report-help'))) === zh.photoUrlFetching, 'the photo is on its way');
+        const still = nearby.locator('button.secondary').last();
+        assert.equal(await still.isDisabled(), true, '"still create a new one" waits for the photo');
+        release();
+        await until(async () => (await textOf(form.locator('.report-url .report-help'))) === zh.photoUrlAdded, 'the photo is in');
+        await until(() => still.isEnabled(), 'then it can be pressed');
+        await still.click();
+        await shown(page, 'mark-detail');
+        await until(() => api.creates.length === 1, 'the record is sent');
+        assert.equal(api.creates[0].photoUploadIds.length, 1, 'with the photo');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a sighting answered after its record was closed does not cut off the record opened since', async () => {
+    reset();
+    const device = acceptedDevice();
+    const first = seed({ type: 'cat', longitude: SPOT.longitude - 0.002 });
+    const second = seed({ type: 'dog', description: '黃色的狗', longitude: SPOT.longitude + 0.002 });
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        await moveTo(page, SPOT);
+        const firstMark = page.locator('#region-map button.mark[aria-label="貓 · 最近出沒"]');
+        await firstMark.waitFor({ timeout: 20000 });
+        await firstMark.click();
+        const detail = page.locator('#mark-detail');
+        await until(async () => (await textOf(detail.locator('.mark-description'))) === first.description, 'the first record opens');
+        let releaseSighting, releaseRead, sent = false, reading = false;
+        const sightingHeld = new Promise(resolve => { releaseSighting = resolve; });
+        const readHeld = new Promise(resolve => { releaseRead = resolve; });
+        await page.route(url => url.pathname.endsWith('/sightings'), async route => { sent = true; await sightingHeld; try { await route.fallback(); } catch (_) { /* gone */ } });
+        await detail.locator('button.mark-saw').click();
+        await until(() => sent, 'the sighting is on its way');
+        await page.goBack(); await gone(page, 'mark-detail');
+        await page.route(url => url.pathname === `/api/aihankapps/stray-map/app/animals/${second.id}`, async route => { reading = true; await readHeld; try { await route.fallback(); } catch (_) { /* cut off */ } });
+        await page.locator('#region-map button.mark[aria-label="狗 · 最近出沒"]').click();
+        await shown(page, 'mark-detail');
+        await until(() => reading, 'the second record is being read');
+        releaseSighting();
+        await until(() => api.sightings.length === 1, 'the sighting arrives');
+        await page.waitForTimeout(500);
+        releaseRead();
+        await until(async () => (await textOf(detail.locator('.mark-description'))) === second.description, 'the record opened since still loads');
+        assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+});
+
+test('a record of this browser\'s that a sighting moves to the spot meanwhile is not taken for the new one', async () => {
+    reset();
+    const device = acceptedDevice();
+    const elsewhere = seed({ device, description: '三花，右前腳跛行', latitude: SPOT.latitude + 0.01 });
+    const { context, page, errors } = await open({ device });
+    try {
+        await mapReady(page);
+        let posts = 0;
+        await page.route('**/api/aihankapps/stray-map/app/animals', route => {
+            if (route.request().method() !== 'POST' || posts++) return route.fallback();
+            // The record never reaches the App API, and meanwhile someone's sighting moves the older record to this spot.
+            const sent = JSON.parse(route.request().postData());
+            Object.assign(api.animals.get(elsewhere.id), { latitude: sent.location.latitude, longitude: sent.location.longitude });
+            return route.abort('connectionreset');
+        });
+        const form = await openForm(page);
+        await (await toThePlace(page, form, '三花，右前腳跛行')).click();
+        await shown(page, 'mark-detail');
+        await until(() => api.creates.length === 1, 'the record is sent again, since it is not there');
+        assert.equal(posts, 2);
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
