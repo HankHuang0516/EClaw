@@ -139,6 +139,33 @@ describe('what reaches the App API', () => {
         expect(headersOf(calls[0])).toEqual({ accept: 'application/json', 'user-agent': expect.stringContaining('aihankapps-stray-map-web'), 'x-device-id': DEVICE });
         expect(calls[0].init.redirect).toBe('manual');
     });
+    test('the report admin key travels only with the requests a report is made of, and only when it is shaped like a key', async () => {
+        const key = 'Zk3_q-' + 'a1B2c3D4e5'.repeat(4);   // 46 URL-safe characters, as the key is
+        const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#4b9b8a' } }).png().toBuffer();
+        const downloads = [];
+        const { request, calls } = await setup(call => (call.url.pathname === '/v1/me/animals' ? answer([])
+            : call.init.method === 'DELETE' ? answer(null, 204) : answer({ id: call.url.pathname === '/v1/uploads' ? OTHER : ANIMAL }, 201)),
+        { download: async (...given) => { downloads.push(given); return { bytes: png, type: 'image/png' }; }, sharp });
+        const record = { type: 'cat', description: '橘貓', location: { latitude: 25.03, longitude: 121.56 } };
+        await request.post('/app/animals').set('x-device-id', DEVICE).set('x-report-admin-key', key).send(record).expect(201);
+        await request.post(`/app/animals/${ANIMAL}/sightings`).set('x-device-id', DEVICE).set('x-report-admin-key', key).send({ location: { latitude: 1, longitude: 2 } }).expect(201);
+        await request.post('/app/uploads').set('x-device-id', DEVICE).set('x-report-admin-key', key).attach('file', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1]), { filename: 'a.jpg', contentType: 'image/jpeg' }).expect(201);
+        await request.post('/app/uploads/from-url').set('x-device-id', DEVICE).set('x-report-admin-key', key).send({ url: 'https://example.com/cat.png' }).expect(201);
+        expect(calls.map(call => [call.url.pathname, headersOf(call)['x-report-admin-key']])).toEqual([
+            ['/v1/animals', key], [`/v1/animals/${ANIMAL}/sightings`, key], ['/v1/uploads', key], ['/v1/uploads', key]]);
+        expect(downloads).toEqual([['https://example.com/cat.png']]);   // the photo's own site gets only its address
+        // Nothing else carries it: reads, flags, deletions.
+        await request.get('/app/me/animals').set('x-device-id', DEVICE).set('x-report-admin-key', key).expect(200);
+        await request.post('/app/reports').set('x-device-id', DEVICE).set('x-report-admin-key', key).send({ targetType: 'animal', targetId: ANIMAL, reason: 'spam' }).expect(201);
+        await request.delete(`/app/animals/${ANIMAL}`).set('x-device-id', DEVICE).set('x-report-admin-key', key).expect(204);
+        expect(calls.slice(4).map(call => headersOf(call)['x-report-admin-key'])).toEqual([undefined, undefined, undefined]);
+        // A value that is not shaped like a key is not passed on, and the report goes as anyone's would.
+        // `${key}, ${key}` is how the header sent twice arrives.
+        for (const odd of ['short', `${key}!`, `${key} ${key}`, `${key}, ${key}`, 'x'.repeat(129)]) {
+            await request.post('/app/animals').set('x-device-id', DEVICE).set('x-report-admin-key', odd).send(record).expect(201);
+            expect(headersOf(calls.at(-1))).toEqual({ accept: 'application/json', 'user-agent': expect.stringContaining('aihankapps-stray-map-web'), 'x-device-id': DEVICE, 'content-type': 'application/json' });
+        }
+    });
     test('the create body carries the App\'s fields and nothing else', async () => {
         const { request, calls } = await setup(() => answer({ id: ANIMAL }, 201));
         const sent = { type: 'cat', description: '橘貓', reporterName: '小明', status: 'recently_seen', condition: 'normal', earTipped: null,
