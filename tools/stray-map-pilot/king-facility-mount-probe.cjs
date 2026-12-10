@@ -132,6 +132,22 @@ async function main() {
         assert.doesNotMatch(JSON.stringify(response.json()), /SYNTH-|recordKey|originalSha|verifiedCaseUrl/);
         response = await active.get(BASE + '/photo/' + id); assert.equal(response.statusCode, 200);
         assert.deepEqual(response.rawPayload, image);
+        // Once its photo is on Flickr the route hands the browser there, after the same eligibility checks.
+        const flickrUrl = 'https://live.staticflickr.com/65535/9001_0a1b2c3d4e_b.jpg';
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_photo_id='9001', flickr_url=$2, flickr_public=true, image=NULL
+            WHERE id=$1`, [id, flickrUrl]);
+        response = await active.get(BASE + '/photo/' + id); assert.equal(response.statusCode, 302);
+        assert.equal(response.headers.location, flickrUrl);
+        assert.equal(response.rawPayload.length, 0);
+        // An address of another Flickr photo, or a copy whose state is unconfirmed, is not followed either.
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_url='https://live.staticflickr.com/65535/9002_0a1b2c3d4e_b.jpg' WHERE id=$1`, [id]);
+        assert.equal((await active.get(BASE + '/photo/' + id)).statusCode, 404, 'another photo\'s address is refused');
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_url=$2, flickr_public=NULL WHERE id=$1`, [id, flickrUrl]);
+        assert.equal((await active.get(BASE + '/photo/' + id)).statusCode, 404, 'an unconfirmed copy is not followed');
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=false, flickr_url='https://evil.example/x.jpg' WHERE id=$1`, [id]);
+        assert.equal((await active.get(BASE + '/photo/' + id)).statusCode, 404, 'a private or unrecognised copy is never sent');
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_photo_id=NULL, flickr_url=NULL, flickr_public=false, image=$2
+            WHERE id=$1`, [id, image]);
         assert.equal((await active.get(BASE + '?west=-123&south=47&east=-122&north=48&limit=101')).statusCode, 400);
         assert.equal((await active.get(BASE + '/photo/' + id + '?url=https://example.invalid')).statusCode, 404);
         for (const change of [{ current_location: 'Private home' }, { current_location: 'King County Pet Adoption Center' },
@@ -182,7 +198,7 @@ async function main() {
         await legacy.app.close(); apps.pop();
         console.log(JSON.stringify({ synthetic: true, realInstallEntry: true, defaultAndExplicitFalse404: true,
             invalidSettingsRejectedBeforeWorkers: true, validFacilityAndPhoto: true, exactSourceChecks: true,
-            outageAndWithdrawalHidden: true, disabledAndRollback404: true, legacyReceiptAndMediaPreserved: true,
+            outageAndWithdrawalHidden: true, disabledAndRollback404: true, legacyReceiptAndMediaPreserved: true, facilityPhotoRedirectsToFlickr: true,
             separateReadWriteBoundary: true, mapBadInput400: true, mapOutage503: true, mapRateLimit429: true,
             legacyParser415And413: true, productionWrites: false }));
     } finally { for (const app of apps) await app.close(); await pool.end(); }

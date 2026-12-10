@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/stray-facility-public-source"
-          node --test tools/stray-map-pilot/photo-read-workflow.test.cjs
+          node --test tools/stray-map-pilot/photo-read-workflow.test.cjs tools/stray-map-pilot/photo-flickr.test.cjs
       - name: Test Vienna feed with locked public dependencies
         shell: bash
         run: |
