@@ -498,6 +498,31 @@ wedge, not version drift** — #1 (project-f) and #3 (project-e) run the *identi
 
 ---
 
+### 2026-12-10 — v1.4.0: A late unregister wiped the new callback after the host slept
+
+**Problem:**
+After the host machine slept, OpenClaw restarted the E-Claw channel. The old session sent
+`DELETE /api/channel/register` without waiting for it, the new session's `POST /register` landed
+first, and the old DELETE arrived a few seconds later and cleared the new callback. E-Claw then
+queued messages for the bot but never pushed them, so the bot silently stopped replying.
+
+**Countermeasure (plugin):**
+- Shutdown runs immediately on abort, waits for the last in-flight register, then unregisters
+  with its own `callback_token`; the next session waits (up to 15 s) for that unregister first.
+- The plugin re-registers with `refresh: true` 20 s after startup and every 15 minutes, so a
+  callback that was cleared anyway heals on its own without taking over another session's.
+- Setup retries only transient errors (network, 429, 5xx), and a retry after a successful
+  register only re-binds.
+- Webhooks missing `deviceId` or `entityId` are rejected instead of creating an
+  `undefined:undefined` session.
+
+**Countermeasure (backend, eclawbot.com since 2026-12-10):** `DELETE /register` with a
+`callback_token` clears only that callback; without a token (older plugins) it keeps a callback
+registered in the last 30 s. Older backends ignore `refresh` and `callback_token`, so v1.4.0 still
+works against them, just without the protection.
+
+---
+
 ## License
 
 MIT

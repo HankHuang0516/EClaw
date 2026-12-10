@@ -76,6 +76,16 @@ export function createWebhookHandler(
 
     console.log(`[E-Claw] Webhook received: event=${msg?.event || 'message'}, entity=${msg?.entityId}, from=${msg?.from}, hasText=${!!(msg?.text)}, method=${req.method}`);
 
+    // Reject messages missing sender identity so we never create a broken
+    // "undefined:undefined" session (ported from standalone repo #10).
+    if (!msg?.deviceId || msg.entityId === undefined || msg.entityId === null) {
+      console.warn(
+        `[E-Claw] Rejected webhook: missing deviceId or entityId ` +
+        `(deviceId=${msg?.deviceId}, entityId=${msg?.entityId})`
+      );
+      return;
+    }
+
     // Dispatch to OpenClaw agent
     try {
       const rt = getPluginRuntime();
