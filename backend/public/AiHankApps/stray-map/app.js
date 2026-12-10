@@ -27,7 +27,7 @@
     const el = {
         cards: $('cards'), status: $('status'), announce: $('announce'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
         mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
-        mapExtra: $('map-extra'), sentinel: $('sentinel'),
+        mapExtra: $('map-extra'), sentinel: $('sentinel'), mapFrame: document.querySelector('.map-frame'), line: $('region-line'),
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
         detail: $('detail'), detailPanel: document.querySelector('#detail .detail'), detailClose: $('detail-close'), detailTitle: $('detail-title'),
@@ -77,6 +77,9 @@
     let map = null, mapState = 'idle', mapRetry = RETRY_FIRST_MS, tilesFailed = false, sheetShown = GRID_BATCH, saveTimer = null;
     let namedCountries = new Set();
     let detailTrigger = null, detailOrigin = null, sheetTrigger = null, regionOpenedAt = 0, leaving = false, leavingTimer = null, pressedOnBackdrop = false;
+    // sheetOrigin: the thumbnail just tapped, for the photos to fly out of. pointed: the photo whose place is drawn on
+    // the map (pointed at, focused, or just looked at); seen: the one the visitor came back from.
+    let sheetOrigin = null, pointed = null, seen = null;
     const cardNodes = new Map(), thumbNodes = new Map(), haystacks = new Map();
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
@@ -248,6 +251,9 @@
         const nodes = list.map(make);
         const have = Array.from(container.children, node => node.dataset.id || '');
         if (have.length === list.length && list.every((card, index) => card.id === have[index])) return;
+        // Only more at the end (the next 30 joined): add just those, so nothing on screen is taken out and put back
+        // and a photo the keyboard is on keeps the focus.
+        if (have.length < list.length && have.every((id, index) => id === list[index].id)) { container.append(...nodes.slice(have.length)); return; }
         container.replaceChildren(...nodes);
     }
 
@@ -369,10 +375,11 @@
             root: el.mapRoot, photoUrl, loadPhoto, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: homeCountry(),
             reduceMotion: () => reduceMotion.matches,
             zoomText: () => [T.t('mapZoomIn'), T.t('mapZoomOut')],
-            describe: ({ keys, count, opens }) => keys.length === 1
+            describe: ({ keys, count }) => keys.length === 1
                 ? T.t('mapClusterOne', { region: groupLabel(keys[0]), count: countText(count) })
-                : T.t(opens ? 'mapClusterManyOpen' : 'mapClusterMany', { count: countText(count), regions: number(keys.length) }),
+                : T.t('mapClusterManyOpen', { count: countText(count), regions: number(keys.length) }),
             onOpen: openRegion,
+            onMove: zooming => placeLine(zooming),
             onBlankClick: () => { if (layers.length === 1 && layers[0].t === 'region') closeTop(); },
             onViewChange: next => { view = next; saveSoon(); },
             onTiles: ok => { tilesFailed = !ok; renderMapNotes(); },
@@ -419,25 +426,167 @@
     }
     function regionLayer() { return layers.find(layer => layer.t === 'region') || null; }
     function cardLayer() { return layers.find(layer => layer.t === 'card') || null; }
+    // The photos of a thumbnail open in place over the map, the way the Wishlist.ai map opens a pile: they fly out of
+    // the thumbnail into piles, one per kind of animal, split by region when the thumbnail stands for several.
     function renderSheet() {
         const layer = mode === 'map' && map ? regionLayer() : null;
         if (!layer) {
-            if (!el.sheet.hidden && el.sheet.classList.contains('open')) { map?.focusPin(sheetTrigger || []); sheetTrigger = null; }
-            conceal(el.sheet); map?.setOpen([]); return;
+            if (!el.sheet.hidden && el.sheet.classList.contains('open')) {
+                foldInto(map?.pinRect(sheetTrigger || []));
+                map?.focusPin(sheetTrigger || []); sheetTrigger = null;
+            }
+            seen = null; point(null); conceal(el.sheet); map?.setOpen([]); return;
         }
         const inside = new Set(layer.keys), list = filtered.filter(card => inside.has(Regions.key(card)));
         const name = layer.keys.length === 1 ? groupLabel(layer.keys[0]) : T.t('regionsCount', { count: number(layer.keys.length) });
         el.sheetTitle.textContent = `${name} · ${countText(list.length)}`;
-        if (list.length) sync(el.sheetGrid, list.slice(0, sheetShown), (card, index) => {
-            const node = sheetThumb(card);
-            node.style.setProperty('--i', String(Math.min(index, 11))); return node;
-        });
+        if (list.length) renderPiles(list, layer.keys.length > 1);
         else el.sheetGrid.replaceChildren(paragraph(T.t('emptyFiltered')));
         el.sheet.dataset.total = String(list.length);
         const opening = el.sheet.hidden || !el.sheet.classList.contains('open');
+        if (opening) {
+            el.sheet.classList.remove('closing'); el.sheet.style.transformOrigin = '';
+            if (sheetOrigin) bringMapIntoView();
+            // The photos open on the side of the map away from their thumbnail, so the thumbnail stays in sight.
+            const pin = sheetOrigin?.isConnected ? sheetOrigin.getBoundingClientRect() : map.pinRect(layer.keys), box = el.mapRoot.getBoundingClientRect();
+            el.sheet.dataset.side = pin && pin.left + pin.width / 2 > box.left + box.width / 2 ? 'left' : 'right';
+        }
         reveal(el.sheet); map.setOpen(layer.keys);
-        // Keyboard and screen-reader users land in the sheet they just opened; closing sends them back to its thumbnail.
-        if (opening) { sheetTrigger = [...layer.keys]; if (!cardLayer()) el.sheetClose.focus({ preventScroll: true }); }
+        if (opening) {
+            // Keyboard and screen-reader users land in the photos they just opened; closing sends them back to the thumbnail.
+            sheetTrigger = [...layer.keys];
+            flyOut(sheetOrigin); sheetOrigin = null;
+            keepPinInSight(layer.keys);
+            if (!cardLayer()) el.sheetClose.focus({ preventScroll: true });
+        }
+        placeLine();
+    }
+    // A thumbnail near the middle of a narrow map would still end up under the photos: the map slides until it is
+    // beside them. Measured without the open and close scaling, which only ever lasts a moment.
+    function keepPinInSight(keys) {
+        const pin = map.pinRect(keys);
+        if (!pin) return;
+        const frame = el.mapFrame.getBoundingClientRect(), box = el.mapRoot.getBoundingClientRect();
+        const left = frame.left + el.sheet.offsetLeft, right = left + el.sheet.offsetWidth, bottom = frame.top + el.sheet.offsetTop + el.sheet.offsetHeight;
+        const x = pin.left + pin.width / 2, y = pin.top + pin.height / 2, margin = pin.width / 2 + 8;
+        if (x < left - margin || x > right + margin || y > bottom + margin) return;
+        const [from, to] = el.sheet.dataset.side === 'left' ? [right, box.right] : [box.left, left];
+        map.panBy([Math.round(x - (from + to) / 2), 0]);
+    }
+    // One pile per kind, most animals first and other animals last, and in a pile one block per region when the
+    // thumbnail stands for several. The photos join 30 at a time in that order, so the ones that join later only ever
+    // add to the end: nothing already on screen is moved, reloaded or loses the keyboard focus.
+    const pileNodes = new Map();
+    function pileNode(kind) {
+        let node = pileNodes.get(kind);
+        if (!node) {
+            node = document.createElement('section'); node.className = 'pile'; node.dataset.id = `pile:${kind}`;
+            const title = document.createElement('h3'); title.className = 'pile-title';
+            const blocks = document.createElement('div'); blocks.className = 'pile-blocks';
+            node.append(title, blocks); node.blockNodes = new Map();
+            pileNodes.set(kind, node);
+        }
+        return node;
+    }
+    function blockNode(pile, key) {
+        let node = pile.blockNodes.get(key);
+        if (!node) {
+            node = document.createElement('div'); node.className = 'pile-block'; node.dataset.id = `block:${key}`;
+            const label = document.createElement('p'); label.className = 'pile-region';
+            const thumbs = document.createElement('div'); thumbs.className = 'pile-thumbs';
+            node.append(label, thumbs); pile.blockNodes.set(key, node);
+        }
+        return node;
+    }
+    function renderPiles(list, several) {
+        const kinds = new Map();
+        for (const card of list) {
+            const kind = Object.hasOwn(KINDS, card.animalKind) ? card.animalKind : 'OTHER';
+            if (!kinds.has(kind)) kinds.set(kind, { kind, lead: card, cards: [] });
+            kinds.get(kind).cards.push(card);
+        }
+        const piles = [...kinds.values()].sort((a, b) => (a.kind === 'OTHER') - (b.kind === 'OTHER') || b.cards.length - a.cards.length);
+        let room = sheetShown;
+        const shown = [];
+        for (const pile of piles) {
+            if (room <= 0) break;
+            const parts = new Map();
+            for (const card of pile.cards) { const key = several ? Regions.key(card) : ''; if (!parts.has(key)) parts.set(key, []); parts.get(key).push(card); }
+            const blocks = [];
+            for (const [key, cards] of [...parts].sort((a, b) => b[1].length - a[1].length)) {
+                if (room <= 0) break;
+                blocks.push({ key, total: cards.length, cards: cards.slice(0, room) }); room -= Math.min(room, cards.length);
+            }
+            shown.push({ pile, blocks });
+        }
+        sync(el.sheetGrid, shown.map(({ pile }) => ({ id: `pile:${pile.kind}` })), ({ id }) => pileNode(id.slice(5)));
+        for (const { pile, blocks } of shown) {
+            const node = pileNode(pile.kind), [title, box] = node.children;
+            // The words follow the language and the latest counts even while the photos stay where they are.
+            title.textContent = `${pile.kind === 'OTHER' ? `${KINDS.OTHER[1]} ${T.t(KINDS.OTHER[0])}` : kindLine(pile.lead)} · ${countText(pile.cards.length)}`;
+            sync(box, blocks.map(block => ({ id: `block:${block.key}` })), ({ id }) => blockNode(node, id.slice(6)));
+            for (const block of blocks) {
+                const [label, thumbs] = blockNode(node, block.key).children;
+                label.hidden = !several; label.textContent = several ? `${groupLabel(block.key)} · ${countText(block.total)}` : '';
+                sync(thumbs, block.cards, card => { const thumb = sheetThumb(card); thumb.dataset.region = Regions.key(card) || ''; return thumb; });
+            }
+        }
+    }
+    // A tapped thumbnail low on the screen would open its photos half out of sight: bring the map into view first.
+    function bringMapIntoView() {
+        const box = el.mapRoot.getBoundingClientRect(), top = (document.querySelector('.top')?.getBoundingClientRect().bottom || 0) + 8, bottom = window.innerHeight - 8;
+        const by = box.top < top ? box.top - top : box.bottom > bottom ? Math.min(box.bottom - bottom, box.top - top) : 0;
+        if (by) window.scrollBy({ top: by, behavior: 'instant' });
+    }
+    function flyOut(origin) {
+        const box = el.mapRoot.getBoundingClientRect(), pin = origin?.isConnected ? origin.getBoundingClientRect() : null;
+        // Only out of a thumbnail on the screen (a keyboard can reach one the map has scrolled out of sight).
+        const from = pin && pin.width && pin.right > box.left && pin.left < box.right && pin.bottom > box.top && pin.top < box.bottom ? pin : null;
+        const still = reduceMotion.matches || typeof el.sheet.animate !== 'function';
+        // Opened without a tap (coming back from another page): the photos just rise into place.
+        el.sheet.classList.toggle('rise', !from && !still);
+        if (!from || still) return;
+        const x = from.left + from.width / 2, y = from.top + from.height / 2, room = window.innerHeight;
+        let index = 0;
+        for (const photo of el.sheetGrid.querySelectorAll('.thumb .photo')) {
+            const box = photo.getBoundingClientRect();
+            if (!box.width || box.top > room || box.bottom < 0) continue;   // only what can be seen flies
+            photo.animate([
+                { transform: `translate(${x - box.left - box.width / 2}px, ${y - box.top - box.height / 2}px) scale(${Math.min(1, from.width / box.width)})`, opacity: 0.4 },
+                { transform: 'none', opacity: 1 },
+            ], { duration: 320, delay: Math.min(index++, 16) * 10, easing: 'cubic-bezier(.2, .8, .2, 1)', fill: 'backwards' });
+        }
+        el.sheetGrid.querySelectorAll('.pile').forEach((pile, order) => pile.animate(
+            [{ backgroundColor: 'rgba(255, 255, 255, 0)', boxShadow: '0 0 0 rgba(36, 51, 59, 0)' }, {}],
+            { duration: 280, delay: order * 40, easing: 'ease-out', fill: 'backwards' }));
+    }
+    // Collapsing folds the photos back toward the thumbnail they came from.
+    function foldInto(pin) {
+        if (!pin || reduceMotion.matches) return;
+        const box = el.sheet.getBoundingClientRect();
+        el.sheet.style.transformOrigin = `${pin.left + pin.width / 2 - box.left}px ${pin.top + pin.height / 2 - box.top}px`;
+        el.sheet.classList.add('closing');
+    }
+    function point(node) {
+        if (pointed && pointed !== node) pointed.classList.remove('pointed');
+        pointed = node; node?.classList.add('pointed');
+        placeLine();
+    }
+    // The line runs from the photo to its region's centre, only while both ends can be seen and the map is not zooming.
+    function placeLine(zooming = false) {
+        if (!el.line) return;
+        const node = pointed?.isConnected && el.sheet.classList.contains('open') ? pointed : null;
+        const photo = node?.querySelector('.photo'), key = node?.dataset.region;
+        const end = photo && key && !zooming && map ? map.regionPoint(key) : null;
+        const frame = el.mapFrame.getBoundingClientRect(), box = photo?.getBoundingClientRect(), body = el.sheetBody.getBoundingClientRect();
+        const x2 = end ? end.x - frame.left : -1, y2 = end ? end.y - frame.top : -1;
+        const visible = end && box.bottom > body.top && box.top < body.bottom && x2 >= 0 && y2 >= 0 && x2 <= frame.width && y2 <= frame.height;
+        el.line.classList.toggle('on', Boolean(visible));
+        if (!visible) return;
+        const [path, dot] = el.line.children;
+        path.setAttribute('x1', String(box.left + box.width / 2 - frame.left)); path.setAttribute('y1', String(box.top + box.height / 2 - frame.top));
+        path.setAttribute('x2', String(x2)); path.setAttribute('y2', String(y2));
+        dot.setAttribute('cx', String(x2)); dot.setAttribute('cy', String(y2));
     }
     function fillDetail(card) {
         const language = sourceLanguage(card), key = Regions.key(card);
@@ -491,6 +640,8 @@
             if (!el.detail.hidden && el.detail.classList.contains('open')) {
                 document.documentElement.classList.remove('locked');
                 if (detailTrigger?.isConnected) detailTrigger.focus({ preventScroll: true });
+                // Back among a region's photos: the one just looked at stays marked, with the line to where it is.
+                if (detailTrigger?.isConnected && el.sheetGrid.contains(detailTrigger)) { seen = detailTrigger; point(seen); }
                 detailTrigger = null;
             }
             conceal(el.detail); lastCard = null; detailState = null;
@@ -533,7 +684,7 @@
         if (!save(true)) { layers = before; return; }
         renderDetail();
     }
-    function openRegion(keys) {
+    function openRegion(keys, origin) {
         if (leaving || cardLayer()) return;
         const current = regionLayer(), same = current && [...current.keys].sort().join('|') === [...keys].sort().join('|');
         // Tapping the open thumbnail closes its sheet; a second tap that is really the end of a double tap does not.
@@ -546,6 +697,7 @@
         if (!save(!current)) { layers = before; return; }
         regionOpenedAt = Date.now();
         if (current) { el.sheet.classList.remove('open'); sheetTrigger = null; }   // replay the entrance for the new region
+        sheetOrigin = origin || null; seen = null; point(null);
         renderSheet();
     }
     // Back, the close buttons, Escape and a tap outside all take this one step. While that step is under way a
@@ -690,6 +842,15 @@
     // Each close button closes its own layer and nothing else. A sheet that is already fading still takes the tap,
     // so the second tap of a double tap neither closes the layer underneath nor lands on whatever is behind it.
     el.sheetClose.addEventListener('click', () => { if (regionLayer() && !cardLayer()) closeTop(); });
+    // The map shows between the piles: a tap there is a tap on the map's empty space and collapses the photos.
+    el.sheetBody.addEventListener('click', event => { if (!event.target.closest('.pile, p') && regionLayer() && !cardLayer()) closeTop(); });
+    // A pointer resting on a photo, or the keyboard on it, draws the line to its region; leaving goes back to the
+    // photo just looked at, if any.
+    el.sheetGrid.addEventListener('pointerover', event => { const thumb = event.pointerType === 'mouse' ? event.target.closest('.thumb') : null; if (thumb && thumb !== pointed) point(thumb); });
+    el.sheetGrid.addEventListener('pointerleave', event => { if (event.pointerType === 'mouse') point(seen); });
+    el.sheetGrid.addEventListener('focusin', event => { const thumb = event.target.closest('.thumb'); if (thumb?.matches(':focus-visible')) point(thumb); });
+    el.sheetBody.addEventListener('scroll', () => placeLine(), { passive: true });
+    window.addEventListener('resize', () => placeLine());
     el.detailClose.addEventListener('click', () => { if (cardLayer()) closeTop(); });
     // A tap outside the photo closes it, but selecting text and letting go outside does not.
     el.detail.addEventListener('pointerdown', event => { pressedOnBackdrop = event.target === el.detail; });
@@ -742,7 +903,7 @@
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || el.sheet.hidden) return;
             if (sheetShown < Number(el.sheet.dataset.total || 0)) { sheetShown += GRID_BATCH; renderSheet(); }
-        }, { root: el.sheetBody, rootMargin: '300px 0px' }).observe(el.sheetSentinel);
+        }, { root: el.sheetBody, rootMargin: '0px' }).observe(el.sheetSentinel);   // small photos: 300px ahead added the next 30 before any scrolling
     }
     T.subscribe(() => {
         haystacks.clear();

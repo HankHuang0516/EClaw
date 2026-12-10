@@ -1,7 +1,7 @@
 /* Photo thumbnails at the centre of each region. Regions whose thumbnails would overlap at the
-   current zoom share one thumbnail; tapping it zooms in until they separate. The map itself zooms in to
-   street level for the animals Stray Map users marked at exact spots (marks.js); a region thumbnail stands
-   for a whole region, so past REGION_MAX_ZOOM the thumbnails step aside. */
+   current zoom share one thumbnail. One tap on any thumbnail opens its photos in place; it never zooms. The map
+   itself zooms in to street level for the animals Stray Map users marked at exact spots (marks.js); a region
+   thumbnail stands for a whole region, so past REGION_MAX_ZOOM the thumbnails step aside. */
 (() => {
     'use strict';
     const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
@@ -10,7 +10,7 @@
     const REGION_MAX_ZOOM = 11, STREET_MAX_ZOOM = 18;
     const created = [], waiting = new Set();
 
-    function create({ root, photoUrl, loadPhoto, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, initialView, homeCountry, reduceMotion = () => false }) {
+    function create({ root, photoUrl, loadPhoto, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, onMove = () => {}, initialView, homeCountry, reduceMotion = () => false }) {
         const L = window.L, Regions = window.StrayMapRegions;
         if (!(root instanceof HTMLElement) || !L || !Regions) return null;
         const still = reduceMotion();
@@ -49,21 +49,9 @@
             }
             return out;
         }
-        // Region thumbnails work in the zoom range where they are shown, whatever the map's own limit is.
-        function separable(members) {
-            const zoom = REGION_MAX_ZOOM, first = map.project(members[0].centre, zoom);
-            return members.some(member => map.project(member.centre, zoom).distanceTo(first) >= MERGE_DISTANCE);
-        }
-        // What a tap does: open the photos, or first zoom in because the thumbnail still stands for several regions.
-        function opens(cluster) { return !(cluster.members.length > 1 && map.getZoom() < REGION_MAX_ZOOM && separable(cluster.members)); }
-        function activate(entry) {
-            if (opens(entry.cluster)) { onOpen(entry.keys, entry.button); return; }
-            // Whole zoom levels only: a second tap while the map is still flying reads a zoom between two levels.
-            const bounds = L.latLngBounds(entry.cluster.members.map(member => member.centre)).pad(0.35), current = Math.round(map.getZoom());
-            // Always at least one step closer, so every tap visibly does something, however narrow the map is.
-            const zoom = Math.min(REGION_MAX_ZOOM, Math.max(current + 1, Math.min(current + 3, map.getBoundsZoom(bounds))));
-            map.flyTo(bounds.getCenter(), zoom, { animate: !reduceMotion(), duration: 0.5 });
-        }
+        // One tap opens every photo the thumbnail stands for, however many regions that is. Zooming in step by step
+        // until the regions separate took three or four taps on the same thumbnail from a zoomed-out map.
+        function activate(entry) { onOpen(entry.keys, entry.button); }
         function build(cluster, lead) {
             const icon = L.divIcon({ className: 'pin-icon', html: '', iconSize: [58, 58], iconAnchor: [29, 29] });
             const marker = L.marker(cluster.centre, { icon, keyboard: false }).addTo(map);
@@ -84,7 +72,7 @@
         }
         function label(entry) {
             entry.count.textContent = countText(entry.total);
-            entry.button.setAttribute('aria-label', describe({ keys: entry.keys, count: entry.total, opens: opens(entry.cluster) }));
+            entry.button.setAttribute('aria-label', describe({ keys: entry.keys, count: entry.total }));
             entry.button.setAttribute('aria-expanded', String(entry.keys.some(key => openKeys.includes(key))));
         }
         // A thumbnail is kept for as long as it stands for the same regions and shows the same photo; a changed count
@@ -129,7 +117,10 @@
         function getView() { if (auto) return null; const centre = map.getCenter(); return { lat: centre.lat, lng: centre.lng, zoom: map.getZoom() }; }
 
         labelZoom();
-        map.on('zoomend', draw);
+        // Whatever is drawn over the map from its positions hides while a zoom is in flight and follows every move.
+        map.on('zoomstart', () => onMove(true));
+        map.on('move', () => onMove(false));
+        map.on('zoomend', () => { draw(); onMove(false); });
         map.on('moveend', () => { if (placed && !auto) onViewChange(getView()); });
         for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) root.addEventListener(type, () => { auto = false; }, { capture: true, passive: true });
         // Phone browsers resize the page without a window resize event (toolbars, the first moments after launch).
@@ -159,6 +150,21 @@
             showSpot(latitude, longitude) { auto = false; map.flyTo([latitude, longitude], 17, { animate: !reduceMotion(), duration: 0.6 }); },
             // Hands keyboard focus back to the thumbnail a closed sheet belonged to.
             focusPin(keys) { const entry = [...markers.values()].find(item => item.keys.some(key => keys.includes(key))); if (entry) entry.button.focus({ preventScroll: true }); },
+            // Slides the map (never zooms it), so a thumbnail under the open photos comes out beside them.
+            panBy(offset) { map.panBy(offset, { animate: !reduceMotion(), duration: 0.35 }); },
+            // Where on the screen the thumbnail standing for these regions is now, for photos to fly back into; none
+            // while the thumbnails have stepped aside for street level.
+            pinRect(keys) {
+                const entry = [...markers.values()].find(item => item.keys.some(key => keys.includes(key))), box = entry?.button.getBoundingClientRect();
+                return box && box.width ? box : null;
+            },
+            // A region's centre in screen coordinates, for the line from a photo to where it is.
+            regionPoint(key) {
+                const centre = Regions.centre(key);
+                if (!centre) return null;
+                const point = map.latLngToContainerPoint(centre), box = root.getBoundingClientRect();
+                return { x: box.left + point.x, y: box.top + point.y };
+            },
             relabel() { labelZoom(); for (const entry of markers.values()) label(entry); },
             invalidate() { map.invalidateSize({ animate: false }); draw(); },
             unplacedCount: () => unplaced,
