@@ -6,6 +6,8 @@ const { validLocation } = require('./photo-flickr.cjs');
 // One bounded step per tick keeps Flickr calls well inside the shared API key's
 // hourly allowance while the old database copies move out.
 const BACKOFF = "interval '10 minutes'";
+// A public copy's addresses are read again this often, so ones Flickr changed for any reason are replaced.
+const RELOCATE_EVERY = "interval '1 day'";
 const RELEASE_AFTER_MS = 24 * 60 * 60 * 1000;
 const RELEASE_BATCH = 50;
 // Moving a copy can take several Flickr calls, so moves are spaced out; after a failure every step waits a minute.
@@ -47,20 +49,53 @@ function createFlickrSync({ pool, ready, flickr, now = () => new Date().toISOStr
         return true;
     }
 
-    // A record's Flickr copy is public exactly while the record is visible.
+    // Addresses Flickr reported for this very photo, or an error; a mix-up is never stored.
+    async function located(row, read) {
+        const location = await read();
+        if (!validLocation(location) || location.id !== row.flickr_photo_id) throw Error('FLICKR_RENDITIONS_UNAVAILABLE');
+        return location;
+    }
+    const storeLocation = (row, location, at, { set = '', where = '' } = {}) => pool.query(`UPDATE stray_dot_photo_v1.tips
+        SET flickr_url=$3, flickr_thumbnail_url=$4, flickr_page_url=$5, flickr_located_at=$6, flickr_checked_at=NULL${set}
+        WHERE id=$1 AND flickr_photo_id=$2${where}`, [row.id, row.flickr_photo_id, location.url, location.thumbnailUrl, location.pageUrl, at]);
+    // Flickr no longer has the copy: the record moves again from its database copy if it still has one, and
+    // otherwise has no photo to show.
+    const forget = row => pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_photo_id=NULL, flickr_url=NULL,
+        flickr_thumbnail_url=NULL, flickr_page_url=NULL, flickr_public=false, flickr_checked_at=NULL, flickr_located_at=NULL
+        WHERE id=$1 AND flickr_photo_id=$2`, [row.id, row.flickr_photo_id]);
+
+    // A record's Flickr copy is public exactly while the record is visible, at the addresses Flickr gave it then.
     async function publishOne(at) {
-        const row = (await pool.query(`SELECT id, flickr_photo_id FROM stray_dot_photo_v1.tips
+        const row = (await pool.query(`SELECT id, flickr_photo_id, flickr_page_url FROM stray_dot_photo_v1.tips
             WHERE flickr_photo_id IS NOT NULL AND flickr_public IS NOT TRUE AND withdrawn_at IS NULL AND visible_until>$1 AND ${due}
             ORDER BY submitted_at DESC, id DESC LIMIT 1`, [at])).rows[0];
         if (!row) return false;
         try {
             await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=NULL
                 WHERE id=$1 AND flickr_photo_id=$2 AND flickr_public IS NOT TRUE`, [row.id, row.flickr_photo_id]);
-            await flickr.publish(row.flickr_photo_id);
-            await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=true, flickr_checked_at=NULL
-                WHERE id=$1 AND flickr_photo_id=$2`, [row.id, row.flickr_photo_id]);
+            const location = await located(row, () => flickr.publish(row.flickr_photo_id, row.flickr_page_url));
+            await storeLocation(row, location, at, { set: ', flickr_public=true' });
             note('publish');
         } catch (error) { await backoff(row.id, at); note('publish', error); }
+        return true;
+    }
+    // A copy published before its addresses were read again after publishing (the previous version) still points at
+    // addresses Flickr retired when it was last made private. Every public copy is read again daily as well.
+    async function relocateOne(at) {
+        const row = (await pool.query(`SELECT id, flickr_photo_id, flickr_page_url FROM stray_dot_photo_v1.tips
+            WHERE flickr_photo_id IS NOT NULL AND flickr_public AND withdrawn_at IS NULL AND visible_until>$1 AND ${due}
+                AND (flickr_located_at IS NULL OR flickr_located_at < $1::timestamptz - ${RELOCATE_EVERY})
+            ORDER BY flickr_located_at NULLS FIRST, submitted_at DESC, id DESC LIMIT 1`, [at])).rows[0];
+        if (!row) return false;
+        try {
+            const location = await located(row, () => flickr.locate(row.flickr_photo_id, row.flickr_page_url));
+            await storeLocation(row, location, at, { where: ' AND flickr_public' });
+            note('relocate');
+        } catch (error) {
+            if (error.code === 'FLICKR_1') await forget(row);
+            else await backoff(row.id, at);
+            note('relocate', error);
+        }
         return true;
     }
     // A withdrawn record never returns, so its copy is deleted, including a private backup the previous version
@@ -88,7 +123,8 @@ function createFlickrSync({ pool, ready, flickr, now = () => new Date().toISOStr
         if (!row) return false;
         try {
             await flickr.hide(row.flickr_photo_id);
-            await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=false, flickr_checked_at=NULL
+            // Hiding gives the copy new addresses, so the stored ones are read again when it is published.
+            await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=false, flickr_checked_at=NULL, flickr_located_at=NULL
                 WHERE id=$1 AND flickr_photo_id=$2`, [row.id, row.flickr_photo_id]);
             note('hide');
         } catch (error) { await backoff(row.id, at); note('hide', error); }
@@ -152,18 +188,14 @@ function createFlickrSync({ pool, ready, flickr, now = () => new Date().toISOStr
             ORDER BY submitted_at, id LIMIT 1`, [at])).rows[0];
         if (moved) {
             try {
-                const location = await flickr.locate(moved.flickr_photo_id, moved.flickr_page_url);
-                if (location.id !== moved.flickr_photo_id) throw Error('FLICKR_RENDITIONS_UNAVAILABLE');
-                await pool.query(`UPDATE stray_dot_photo_v1.tips SET image=NULL, image_released_at=$3
-                    WHERE id=$1 AND flickr_photo_id=$2`, [moved.id, moved.flickr_photo_id, at]);
+                // The addresses read here are the ones the record keeps from now on.
+                const location = await located(moved, () => flickr.locate(moved.flickr_photo_id, moved.flickr_page_url));
+                await storeLocation(moved, location, at, { set: ', image=NULL, image_released_at=$6' });
                 note('release');
             } catch (error) {
-                if (error.code === 'FLICKR_1') {
-                    // Flickr no longer has it, so the record moves again from the copy still here.
-                    await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_photo_id=NULL, flickr_url=NULL, flickr_thumbnail_url=NULL,
-                        flickr_page_url=NULL, flickr_public=false, flickr_checked_at=NULL WHERE id=$1 AND flickr_photo_id=$2`,
-                    [moved.id, moved.flickr_photo_id]);
-                } else await backoff(moved.id, at);
+                // Flickr no longer has it, so the record moves again from the copy still here.
+                if (error.code === 'FLICKR_1') await forget(moved);
+                else await backoff(moved.id, at);
                 note('release', error);
             }
             return true;
@@ -224,7 +256,7 @@ function createFlickrSync({ pool, ready, flickr, now = () => new Date().toISOStr
             if (clock() < pausedUntil) return;
             await markStart(at);
             // Privacy first: withdrawn, then expired, then new publications and the move of old copies.
-            for (const step of [retireOne, hideOne, publishOne, movePaced, releaseBytes, vacuumOnce]) {
+            for (const step of [retireOne, hideOne, publishOne, relocateOne, movePaced, releaseBytes, vacuumOnce]) {
                 if (await step(at)) return;
             }
             if (state.state === 'STARTING') note('idle');

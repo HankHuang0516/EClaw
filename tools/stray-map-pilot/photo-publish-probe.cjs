@@ -51,11 +51,14 @@ async function main() {
             return { storageProvider: 'flickr', storageKey: id, sourceUrl: `https://www.flickr.com/photos/${OWNER}/${id}` };
         },
         async getPhotoInfo(id) { return { photo: { id, owner: { nsid: OWNER } } }; },
-        async publishImage(id) { flickrCalls.push(['publish', id]); },
+        // A privacy change may give the copy new addresses (Flickr changes the secret); here publishing does, so the
+        // card can only show working addresses if they were read again after publishing.
+        async publishImage(id) { flickrCalls.push(['publish', id]); secrets.set(id, 'c0ffee' + id.padStart(4, '0')); },
         async hideImage(id) { flickrCalls.push(['hide', id]); },
         async deleteImage(id) { flickrCalls.push(['delete', id]); },
     };
-    const flickrUrl = (id, suffix) => `https://live.staticflickr.com/65535/${id}_0a1b2c3d4e${suffix}.jpg`;
+    const secrets = new Map();
+    const flickrUrl = (id, suffix) => `https://live.staticflickr.com/65535/${id}_${secrets.get(id) || '0a1b2c3d4e'}${suffix}.jpg`;
     const flickrRest = async (method, params) => {
         assert.equal(method, 'flickr.photos.getSizes');
         return { stat: 'ok', sizes: { size: [
@@ -260,6 +263,8 @@ async function main() {
         const listing = await get('/photo-cards');
         const card = listing.json().cards[0];
         assert.equal(card.id, receipt.id);
+        // The addresses Flickr gave after publishing, not the ones read while the copy was private.
+        assert.equal(secrets.get('9001'), 'c0ffee9001');
         assert.deepEqual(card.photo.flickr, { url: flickrUrl('9001', '_t'), thumbnailUrl: flickrUrl('9001', '_t'),
             pageUrl: `https://www.flickr.com/photos/${OWNER}/9001` });
         assert.equal(card.photo.url, `${BASE}/photo-media/${receipt.id}`);

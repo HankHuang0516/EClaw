@@ -5,16 +5,16 @@ const assert = require('node:assert/strict');
 const { createFlickrPhotos, pickRenditions, validLocation, signedOAuthParams } = require('./photo-flickr.cjs');
 
 const OWNER = '12345678@N01';
-const url = (id, suffix) => `https://live.staticflickr.com/65535/${id}_0a1b2c3d4e${suffix}.jpg`;
+const url = (id, suffix, secret = '0a1b2c3d4e') => `https://live.staticflickr.com/65535/${id}_${secret}${suffix}.jpg`;
 // The sizes Flickr lists for a 1600 x 1200 upload, smallest first.
-const sizes = id => [
+const sizes = (id, secret) => [
     ['Square', 75, 75, '_s'], ['Large Square', 150, 150, '_q'], ['Thumbnail', 100, 75, '_t'], ['Small', 240, 180, '_m'],
     ['Small 320', 320, 240, '_n'], ['Small 400', 400, 300, '_w'], ['Medium', 500, 375, ''], ['Medium 640', 640, 480, '_z'],
     ['Medium 800', 800, 600, '_c'], ['Large', 1024, 768, '_b'], ['Large 1600', 1600, 1200, '_h'], ['Original', 1600, 1200, '_o'],
-].map(([label, width, height, suffix]) => ({ label, width, height, source: url(id, suffix), media: 'photo' }));
+].map(([label, width, height, suffix]) => ({ label, width, height, source: url(id, suffix, secret), media: 'photo' }));
 
 function fakes({ missing = new Set(), perms = 'delete', pro = '0', count = '700' } = {}) {
-    const calls = [];
+    const calls = [], secrets = new Map();
     let next = 9000;
     const storage = {
         credentials: { apiKey: 'k', apiSecret: 's', oauthToken: 't', oauthTokenSecret: 'u' },
@@ -25,14 +25,15 @@ function fakes({ missing = new Set(), perms = 'delete', pro = '0', count = '700'
         },
         async getPhotoInfo(id) { calls.push(['info', id]); return { photo: { id, owner: { nsid: OWNER } } }; },
         async publishImage(id) { calls.push(['publish', id]); },
-        async hideImage(id) { calls.push(['hide', id]); },
+        // As on Flickr, a copy made private gets a new secret, so its earlier addresses stop working.
+        async hideImage(id) { calls.push(['hide', id]); secrets.set(id, 'b0b0b0b0b' + (secrets.size + 1)); },
         async deleteImage(id) { calls.push(['delete', id]); },
     };
     const rest = async (method, params = {}) => {
         calls.push([method, params.photo_id || params.user_id || null]);
         if (method === 'flickr.photos.getSizes') {
             if (missing.has(params.photo_id)) throw Object.assign(Error('missing'), { code: 'FLICKR_1' });
-            return { stat: 'ok', sizes: { size: sizes(params.photo_id) } };
+            return { stat: 'ok', sizes: { size: sizes(params.photo_id, secrets.get(params.photo_id)) } };
         }
         if (method === 'flickr.test.login') return { stat: 'ok', user: { id: OWNER } };
         if (method === 'flickr.people.getInfo') return { stat: 'ok', person: { ispro: pro, photos: { count: { _content: count } } } };
@@ -88,6 +89,22 @@ test('an upload starts private and returns the renditions Flickr reports; one wh
     assert.equal((await flickr.locate('9003')).pageUrl, `https://www.flickr.com/photos/${OWNER}/9003`);
     assert.ok(calls.some(([kind, id]) => kind === 'info' && id === '9003'));
     await assert.rejects(flickr.locate('../9003'), /FLICKR_PHOTO_ID/);
+});
+
+test('publishing reads the addresses again, because a copy that was made private has new ones', async () => {
+    const { storage, rest, calls } = fakes();
+    const flickr = createFlickrPhotos({ storage, rest });
+    const stored = await flickr.upload(Buffer.from('synthetic-jpeg'));
+    await flickr.hide(stored.id);
+    const shown = await flickr.publish(stored.id, stored.pageUrl);
+    assert.deepEqual(shown, { id: '9001', url: url('9001', '_b', 'b0b0b0b0b1'), thumbnailUrl: url('9001', '', 'b0b0b0b0b1'),
+        pageUrl: `https://www.flickr.com/photos/${OWNER}/9001` });
+    assert.notEqual(shown.url, stored.url);
+    // Published first, then read; the known page address saves asking Flickr for the owner.
+    assert.deepEqual(calls.slice(-2), [['publish', '9001'], ['flickr.photos.getSizes', '9001']]);
+    // A copy Flickr cannot show after publishing is reported, never handed over with guessed addresses.
+    const { storage: other, rest: otherRest } = fakes({ missing: new Set(['9001']) });
+    await assert.rejects(createFlickrPhotos({ storage: other, rest: otherRest }).publish('9001'), /missing/);
 });
 
 test('a copy Flickr no longer has counts as discarded; any other failure is reported', async () => {

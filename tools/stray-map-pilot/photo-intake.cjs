@@ -50,7 +50,8 @@ function createPhotos(pool, kingFacilityProof) {
             image_hash text NOT NULL, submitted_at timestamptz NOT NULL, visible_until timestamptz NOT NULL,
             withdrawn_at timestamptz, flickr_photo_id text, flickr_url text, flickr_thumbnail_url text,
             flickr_page_url text, flickr_public boolean DEFAULT false, flickr_checked_at timestamptz,
-            image_released_at timestamptz, flickr_removed_at timestamptz, UNIQUE (publisher, dataset, record_key)
+            image_released_at timestamptz, flickr_removed_at timestamptz, flickr_located_at timestamptz,
+            UNIQUE (publisher, dataset, record_key)
         );
         CREATE TABLE IF NOT EXISTS stray_dot_photo_v1.handoffs (
             id text PRIMARY KEY, run_id text NOT NULL, secret_hash text NOT NULL, content_hash text NOT NULL,
@@ -77,7 +78,16 @@ function createPhotos(pool, kingFacilityProof) {
                     ADD COLUMN IF NOT EXISTS flickr_checked_at timestamptz, ADD COLUMN IF NOT EXISTS image_released_at timestamptz,
                     ADD COLUMN IF NOT EXISTS flickr_removed_at timestamptz;
             END IF;
-        END $flickr$`).catch(error => { initialization = null; throw error; });
+        END $flickr$;
+        -- When the stored addresses were last read from Flickr; NULL once they may have changed, because making a
+        -- copy private gives it new ones.
+        DO $located$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='stray_dot_photo_v1'
+                AND table_name='tips' AND column_name='flickr_located_at') THEN
+                PERFORM set_config('lock_timeout', '5s', true);
+                ALTER TABLE stray_dot_photo_v1.tips ADD COLUMN IF NOT EXISTS flickr_located_at timestamptz;
+            END IF;
+        END $located$`).catch(error => { initialization = null; throw error; });
     async function migrateFacility() {
         const client = await pool.connect(); let broken;
         try {
@@ -182,11 +192,12 @@ function createPhotos(pool, kingFacilityProof) {
         await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=NULL
             WHERE id=$1 AND flickr_photo_id=$2 AND flickr_public IS NOT TRUE`, [id, flickrId]);
     }
-    // Records what Flickr now shows. Should the record have been withdrawn or expired meanwhile, the sync
-    // job sees a public copy of a hidden record and takes it down.
-    async function markPublic(id, flickrId) {
-        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=true, flickr_checked_at=NULL
-            WHERE id=$1 AND flickr_photo_id=$2`, [id, flickrId]);
+    // Records what Flickr now shows, at the addresses Flickr gave once the copy was public. Should the record have
+    // been withdrawn or expired meanwhile, the sync job sees a public copy of a hidden record and takes it down.
+    async function markPublic(id, flickrId, location, at) {
+        await pool.query(`UPDATE stray_dot_photo_v1.tips SET flickr_public=true, flickr_url=$3, flickr_thumbnail_url=$4,
+            flickr_page_url=$5, flickr_located_at=$6, flickr_checked_at=NULL WHERE id=$1 AND flickr_photo_id=$2`,
+        [id, flickrId, location.url, location.thumbnailUrl, location.pageUrl, at]);
     }
 
     async function receipt(id) {
@@ -320,11 +331,12 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
     // Requests discard right away and resolve true once the copy is gone or a record uses it. A failure leaves the
     // id on the handoff, where purge() tries again after expiry.
     const discardNow = id => sync ? sync.discardIfUnreferenced(id).then(() => true, () => false) : Promise.resolve(false);
-    async function publishNew(id, flickrId) {
+    async function publishNew(id, flickrId, pageUrl) {
         try {
             await persistence.markPublishing(id, flickrId);
-            await flickrPhotos.publish(flickrId);
-            await persistence.markPublic(id, flickrId);
+            const location = await flickrPhotos.publish(flickrId, pageUrl);
+            if (!validLocation(location) || location.id !== flickrId) throw Error('FLICKR_RENDITIONS_UNAVAILABLE');
+            await persistence.markPublic(id, flickrId, location, now());
         } catch (_) { /* the sync step settles it on its next pass */ }
     }
     let flickrAccount = { state: flickrPhotos ? 'STARTING' : 'DISABLED' };
@@ -608,7 +620,7 @@ async function install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage
                     replay = result.replay;
                     const uploaded = row.candidate.flickr?.id;
                     if (replay && uploaded && uploaded !== result.flickrId) unsettled = !await discardNow(uploaded);
-                    if (!replay) await publishNew(receipt.id, result.flickrId);
+                    if (!replay) await publishNew(receipt.id, result.flickrId, row.candidate.flickr?.pageUrl ?? null);
                 }
             } catch (error) {
                 if (error instanceof PilotError && ['PHOTO_RECORD_CONFLICT',
