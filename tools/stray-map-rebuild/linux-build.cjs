@@ -4,6 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const {createHash}=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {manifests,seedLock,compareProduction}=require('./prepare-lock');
 const {applyReportAdminKey}=require('./report-admin-key.cjs');
+const {applyPhoneRule}=require('./moderation-phone-rule.cjs');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),read=p=>JSON.parse(fs.readFileSync(p));
 const write=(root,name,value)=>fs.writeFileSync(path.join(root,name),JSON.stringify(value,null,2)+'\n',{mode:0o600});
 function commands(root,cwd,label,args){
@@ -53,6 +54,7 @@ function candidate(root,pilotRoot,contractFile){
     const excluded=[];
     for(const name of ['apps/api/dist','apps/api/content','packages/contracts/dist'])fs.cpSync(path.join(source,name),path.join(target,name),{recursive:true,errorOnExist:true,force:false,
         filter:src=>{const omit=/\.test\.js$/.test(src)||['migrate.js','flickr-auth.js'].includes(path.basename(src));if(omit)excluded.push(path.relative(source,src));return !omit;}});
+    const moderation=path.join(target,'apps/api/dist/moderation.js');fs.writeFileSync(moderation,applyPhoneRule(fs.readFileSync(moderation,'utf8')));
     const integration=path.join(target,'apps/api/integrations/stray-map-pilot');fs.mkdirSync(integration,{recursive:true});
     fs.writeFileSync(path.join(target,'apps/api/integrations/package.json'),JSON.stringify({type:'commonjs'})+'\n');
     for(const name of ['pilot.cjs','store.cjs'])fs.copyFileSync(path.join(pilotRoot,name),path.join(integration,name));
