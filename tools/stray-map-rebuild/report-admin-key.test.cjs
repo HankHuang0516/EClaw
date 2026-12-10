@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -82,6 +83,7 @@ async function statuses(app, url, times, headers) {
     return out;
 }
 const device = () => crypto.randomUUID();
+const only = list => [...new Set(list)];   // the distinct answers, in the order they first came
 const ANIMAL = '/v1/animals/' + '7'.repeat(8) + '-7777-4777-8777-' + '7'.repeat(12);
 
 test('with the App API server library: the key lifts the report limits, a wrong key or no key does not', { skip: !found && 'fastify and @fastify/rate-limit are not available here' }, async () => {
@@ -91,10 +93,17 @@ test('with the App API server library: the key lifts the report limits, a wrong 
     try {
         // Without the key the thirteenth record in an hour is refused, as before.
         assert.deepEqual((await statuses(app, '/v1/animals', 13, { device: device() })).slice(-2), [403, 429]);
-        // With it, none is.
-        assert.ok(!(await statuses(app, '/v1/animals', 40, { device: device(), extra: withKey })).includes(429));
-        assert.ok(!(await statuses(app, '/v1/uploads', 70, { device: device(), extra: withKey })).includes(429));
-        assert.ok(!(await statuses(app, ANIMAL + '/sightings', 70, { device: device(), extra: withKey })).includes(429));
+        // With it, every one reaches the request's own answer (never a limit, never an error).
+        assert.deepEqual(only(await statuses(app, '/v1/animals', 40, { device: device(), extra: withKey })), [403]);
+        assert.deepEqual(only(await statuses(app, '/v1/uploads', 70, { device: device(), extra: withKey })), [406]);
+        assert.deepEqual(only(await statuses(app, ANIMAL + '/sightings', 70, { device: device(), extra: withKey })), [403]);
+        // On one device: requests with the key are not counted, and the key still works once the hour is used up.
+        const shared = device();
+        assert.deepEqual(only(await statuses(app, '/v1/animals', 20, { device: shared, extra: withKey })), [403]);
+        assert.deepEqual(only(await statuses(app, '/v1/animals', 12, { device: shared })), [403]);
+        assert.deepEqual(await statuses(app, '/v1/animals', 1, { device: shared }), [429]);
+        assert.deepEqual(only(await statuses(app, '/v1/animals', 5, { device: shared, extra: withKey })), [403]);
+        assert.deepEqual(await statuses(app, '/v1/animals', 1, { device: shared }), [429]);
         // A wrong key, a longer or shorter one, or the header twice counts like no key.
         for (const extra of [{ [HEADER]: wrong }, { [HEADER]: key + 'x' }, { [HEADER]: key.slice(1) }, { [HEADER]: [key, key] }]) {
             assert.equal((await statuses(app, '/v1/animals', 13, { device: device(), extra })).at(-1), 429, JSON.stringify(Object.keys(extra)));
@@ -105,6 +114,21 @@ test('with the App API server library: the key lifts the report limits, a wrong 
         assert.equal((await statuses(app, ANIMAL + '/comments', 31, { device: device(), extra: withKey })).at(-1), 429);
         assert.equal((await statuses(app, '/v1/reports', 11, { device: device(), extra: withKey })).at(-1), 429);
     } finally { await app.close(); }
+    // Over a real connection, the header sent twice arrives as one joined value and counts like no key.
+    const wire = await server(key);
+    try {
+        await wire.listen({ port: 0, host: '127.0.0.1' });
+        const one = device(), answers = [];
+        const twice = () => new Promise((resolve, reject) => {
+            const request = http.request({ port: wire.server.address().port, host: '127.0.0.1', method: 'POST', path: '/v1/animals' }, response => { response.resume(); resolve(response.statusCode); });
+            request.setHeader('x-device-id', one);
+            request.setHeader(HEADER, [key, key]);   // two header lines
+            request.on('error', reject);
+            request.end();
+        });
+        for (let i = 0; i < 13; i++) answers.push(await twice());
+        assert.deepEqual(answers.slice(-2), [403, 429]);
+    } finally { await wire.close(); }
     // Without the variable, or with one too short to be a key, the header does nothing.
     for (const configured of [undefined, '', 'short-key']) {
         const plain = await server(configured);
