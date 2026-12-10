@@ -115,7 +115,7 @@ function mount(options = {}) {
     const pool = options.pool || fakePool();
     const routers = hub.createRouters({ authMiddleware, adminMiddleware, getPool: () => pool, getAuthPool: () => options.authPool || pool, isReady: () => state.ready,
         getDeviceStats: options.getDeviceStats || (() => ({ devices: 4, entities: 9, boundEntities: 6 })), now: () => state.clock, fetchImpl: options.fetchImpl, fetchOps: options.fetchOps,
-        portfolioDir: options.portfolioDir || portfolioFixture(), ...(options.pageDir ? { pageDir: options.pageDir } : {}) });
+        portfolioDir: options.portfolioDir || portfolioFixture(), ...(options.pageDir ? { pageDir: options.pageDir } : {}), readKey: options.readKey });
     const slot = { page: routers.page };
     app.use('/AiHankApps/hub', hub.privateHeaders, (req, res) => slot.page(req, res, error => {
         if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, error: 'Admin hub unavailable' });
@@ -1171,6 +1171,41 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         const gone = await as((await request(app)).get('/api/aihankapps/hub/alerts/ops-stale'), 'admin');
         expect([gone.status, gone.body.activeIds]).toEqual([404, ['worker-bad-timehut-mcode.server_poll_failed', 'store-stale@20261102-1639']]);
         expect((await as((await request(app)).get('/api/aihankapps/hub/alerts/' + encodeURIComponent('a b<')), 'admin')).status).toBe(400);
+    });
+    test('the hub reader key reads the alerts as an administrator sees them, and opens nothing else', async () => {
+        const KEY = 'reader-key-' + '0123456789abcdef'.repeat(2);
+        const bearer = (req, key = KEY) => req.set('authorization', 'Bearer ' + key);
+        const { app, state } = mount({ fetchOps: opsWith([]), readKey: KEY });
+        const admin = await as((await request(app)).get('/api/aihankapps/hub/alerts'), 'admin');
+        const list = await bearer((await request(app)).get('/api/aihankapps/hub/alerts'));
+        expect(list.status).toBe(200);
+        expect(list.body.alerts.map(a => a.id)).toEqual(admin.body.alerts.map(a => a.id));
+        expect(list.body.alerts.map(a => a.id)).toContain('store-stale@20261102-1639');
+        expect(list.headers['cache-control']).toMatch(/private, no-store/);
+        const one = await bearer((await request(app)).get('/api/aihankapps/hub/alerts/store-stale@20261102-1639'));
+        expect([one.status, one.body.matchedBy, one.body.alert.id]).toEqual([200, 'id', 'store-stale@20261102-1639']);
+        expect((await bearer((await request(app)).head('/api/aihankapps/hub/alerts'))).status).toBe(200);
+        // a wrong, partial or bare key is just a request without a session
+        expect((await bearer((await request(app)).get('/api/aihankapps/hub/alerts'), KEY + 'x')).status).toBe(401);
+        expect((await bearer((await request(app)).get('/api/aihankapps/hub/alerts'), KEY.slice(1))).status).toBe(401);
+        expect((await (await request(app)).get('/api/aihankapps/hub/alerts').set('authorization', KEY)).status).toBe(401);
+        // every other path and every write still needs the administrator session
+        for (const url of ['/data', '/services', '/accounts', '/qa/timehut', '/nope']) expect((await bearer((await request(app)).get('/api/aihankapps/hub' + url))).status).toBe(401);
+        expect((await bearer((await request(app)).get('/api/aihankapps/hub/access'))).body.admin).toBe(false);
+        const write = await bearer((await request(app)).post('/api/aihankapps/hub/acks')).set('origin', 'https://eclawbot.com').send({ ref: 'store-stale@20261102-1639', title: 'x' });
+        expect(write.status).toBe(401);
+        expect((await bearer((await request(app)).delete('/api/aihankapps/hub/mutes/feedback-eclaw-health')).set('origin', 'https://eclawbot.com')).status).toBe(401);
+        expect((await bearer((await request(app)).post('/api/aihankapps/hub/alerts')).set('origin', 'https://eclawbot.com')).status).toBe(405);
+        expect((await bearer((await request(app)).get('/AiHankApps/hub/hub-app.js'))).status).toBe(401);
+        // and it waits for the server to be ready like everything else
+        state.ready = false;
+        expect((await bearer((await request(app)).get('/api/aihankapps/hub/alerts'))).status).toBe(503);
+    });
+    test('with no reader key configured, or one too short or with spaces, a bearer value opens nothing', async () => {
+        for (const readKey of [undefined, '', 'short-key', ' '.repeat(40), 'a'.repeat(20) + ' ' + 'b'.repeat(20)]) {
+            const { app } = mount({ fetchOps: opsWith([]), readKey });
+            expect((await (await request(app)).get('/api/aihankapps/hub/alerts').set('authorization', 'Bearer ' + (readKey || ''))).status).toBe(401);
+        }
     });
     test('a worker the monitor reports healthy again raises no alert', async () => {
         const healed = worker('timehut-mcode', { health: 'healthy', lastPollAt: NOW - 30000, lastPollStatus: 200, lastErrorAt: NOW - 26 * 60000, recordedErrorKind: 'poll', issues: [], issueDetails: [] });
