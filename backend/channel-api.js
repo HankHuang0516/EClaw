@@ -442,7 +442,29 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
 
             if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] /register callback_url=${callback_url}`, { deviceId: account.device_id });
 
-            await db.updateChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+            // refresh:true is the plugin's periodic re-registration: it fills an
+            // empty callback or renews its own, but never takes the callback
+            // from another session (see db.refreshChannelCallback).
+            const refresh = req.body.refresh === true;
+            let healed = false;
+            if (refresh) {
+                const result = await db.refreshChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+                if (!result.ok) {
+                    return res.status(500).json({ success: false, message: 'Internal error' });
+                }
+                if (!result.registered) {
+                    return res.json({
+                        success: true,
+                        registered: false,
+                        reason: 'claimed_by_other_session',
+                        deviceId: account.device_id,
+                        accountId: account.id
+                    });
+                }
+                healed = result.healed;
+            } else {
+                await db.updateChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+            }
 
             // E2EE awareness (Issue #212): persist channel encryption capability
             if (e2ee_capable !== undefined) {
@@ -481,10 +503,16 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             const entitySummary = entities.map(e => `${e.entityId}(bound=${e.isBound},mine=${e.boundToThisAccount})`).join(', ');
             if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] /register OK, entities: ${entitySummary}`, { deviceId: account.device_id });
 
-            serverLog('info', 'channel', `Callback registered: ${callback_url}`, { deviceId: account.device_id });
+            // A refresh that only renewed this session's own callback is routine; don't log it.
+            if (!refresh) {
+                serverLog('info', 'channel', `Callback registered: ${callback_url}`, { deviceId: account.device_id });
+            } else if (healed) {
+                serverLog('info', 'channel', `Callback restored by refresh: ${callback_url}`, { deviceId: account.device_id });
+            }
 
             res.json({
                 success: true,
+                registered: true,
                 deviceId: account.device_id,
                 accountId: account.id,
                 entities,
@@ -507,8 +535,13 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             const account = await channelAuth(req, res);
             if (!account) return;
 
+            // Omitted (or null) means an older plugin; anything else must be a
+            // real token, so a malformed one cannot fall into the legacy path.
             const rawToken = req.body.callback_token;
-            const callbackToken = typeof rawToken === 'string' && rawToken !== '' ? rawToken : null;
+            if (rawToken !== undefined && rawToken !== null && (typeof rawToken !== 'string' || rawToken === '')) {
+                return res.status(400).json({ success: false, message: 'callback_token must be a non-empty string' });
+            }
+            const callbackToken = rawToken || null;
             const result = await db.clearChannelCallbackIfCurrent(account.channel_api_key, {
                 callbackToken,
                 minAgeMs: LEGACY_UNREGISTER_GRACE_MS

@@ -334,7 +334,7 @@ async function runTests() {
         console.log(`  ℹ Revoke endpoint requires JWT — verifying via list instead`);
         // Alternative: unregister and unbind manually
         await deleteJSON(`${API_BASE}/api/channel/register`, {
-            channel_api_key: apiKeyA, channel_api_secret: apiSecretA
+            channel_api_key: apiKeyA, channel_api_secret: apiSecretA, callback_token: TOKEN_A
         });
         await deleteJSON(`${API_BASE}/api/entity/${ENTITY_A}`, {
             deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET
@@ -365,7 +365,7 @@ async function runTests() {
         deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET
     });
     await deleteJSON(`${API_BASE}/api/channel/register`, {
-        channel_api_key: apiKeyB, channel_api_secret: apiSecretB
+        channel_api_key: apiKeyB, channel_api_secret: apiSecretB, callback_token: TOKEN_B
     });
 
     const cleanCheck = await getJSON(`${API_BASE}/api/entities?deviceId=${DEVICE_ID}`);

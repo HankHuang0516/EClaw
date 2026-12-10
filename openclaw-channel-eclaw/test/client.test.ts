@@ -93,3 +93,32 @@ describe('EClawClient.unregisterCallback', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ channel_api_key: 'test-channel-key' });
   });
 });
+
+describe('EClawClient.registerCallback', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks for refresh mode only when requested', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(200, { success: true, registered: true, deviceId: 'device-1', entities: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new EClawClient({ apiBase: 'https://example.invalid', apiKey: 'test-channel-key' });
+
+    await client.registerCallback('https://cb.invalid/eclaw-webhook', 'session-token');
+    await client.registerCallback('https://cb.invalid/eclaw-webhook', 'session-token', { refresh: true });
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).refresh).toBeUndefined();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).refresh).toBe(true);
+  });
+
+  it('marks 5xx failures transient and 4xx failures permanent', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(503, { success: false, message: 'Server starting up' }))
+      .mockResolvedValueOnce(jsonResponse(403, { success: false, message: 'Invalid channel_api_key' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new EClawClient({ apiBase: 'https://example.invalid', apiKey: 'test-channel-key' });
+
+    await expect(client.registerCallback('https://cb.invalid', 't')).rejects.toMatchObject({ status: 503, transient: true });
+    await expect(client.registerCallback('https://cb.invalid', 't')).rejects.toMatchObject({ status: 403, transient: false });
+  });
+});

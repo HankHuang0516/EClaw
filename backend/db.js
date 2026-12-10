@@ -2033,6 +2033,42 @@ async function clearChannelCallback(apiKey) {
 }
 
 /**
+ * Re-register a callback without taking it from another session: writes only
+ * when the stored callback is empty or already carries this callbackToken.
+ * Plugins refresh periodically so a cleared callback heals, while two bridges
+ * that share one key don't keep taking it back from each other, and a stale
+ * refresh from a session that has since shut down cannot overwrite its
+ * successor.
+ *
+ * Returns { ok, registered, healed }; healed means the callback was empty.
+ */
+async function refreshChannelCallback(apiKey, callbackUrl, callbackToken, callbackUsername, callbackPassword) {
+    if (!pool) return { ok: false, registered: false, healed: false };
+    try {
+        const result = await pool.query(
+            `WITH prev AS (
+                 SELECT id, callback_url IS NULL AS was_empty
+                   FROM channel_accounts
+                  WHERE channel_api_key = $6
+                    FOR UPDATE
+             )
+             UPDATE channel_accounts c
+                SET callback_url = $1, callback_token = $2, callback_username = $3, callback_password = $4, updated_at = $5
+               FROM prev
+              WHERE c.id = prev.id
+                AND (prev.was_empty OR c.callback_token = $2)
+          RETURNING prev.was_empty`,
+            [callbackUrl, callbackToken, callbackUsername || null, callbackPassword || null, Date.now(), apiKey]
+        );
+        const row = result.rows[0];
+        return { ok: true, registered: !!row, healed: !!(row && row.was_empty) };
+    } catch (err) {
+        console.error('[DB] Failed to refresh channel callback:', err.message);
+        return { ok: false, registered: false, healed: false };
+    }
+}
+
+/**
  * Clear a callback only if it still belongs to the caller asking for it.
  *
  * A plugin that restarts sends DELETE /register for its old session and
@@ -2816,6 +2852,7 @@ module.exports = {
     updateChannelE2eeCapable,
     clearChannelCallback,
     clearChannelCallbackIfCurrent,
+    refreshChannelCallback,
     // Skill contributions
     insertSkillContribution,
     updateSkillContribution,
