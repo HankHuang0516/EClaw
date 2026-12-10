@@ -151,7 +151,9 @@
       const rs = results.get(keyFor(b.id, i.id)) || [];
       const timeline = cs.map(c => ({ at: c.created_at, title: t('comment') + ' #' + c.id + ' · ' + t(c.decision), body: c.body, revision: c.revision })).concat(rs.map(r => ({ at: r.created_at, title: t('result') + (r.comment_id ? ' · #' + r.comment_id : ''), body: r.body, revision: r.revision }))).sort((a, b) => new Date(a.at) - new Date(b.at));
       return {
-        note: cs.some(c => c.revision === i.revision) ? '' : t('noFeedback'),
+        // Hank's rule (2026-11-24): once he has reviewed the active batch, an item without comments is approved.
+        // Archived batches already carry their recorded results, so the hint only belongs on the active batch.
+        note: b === active && !cs.some(c => c.revision === i.revision) ? t('noFeedback') : '',
         count: timeline.length,
         list: timeline.map(c => '<li><b>' + esc(c.title) + '</b><time>' + esc(stamp(c.at)) + (c.revision ? ' · ' + esc(c.revision) : '') + '</time><p>' + esc(c.body) + '</p></li>').join('')
       };
