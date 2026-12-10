@@ -1,0 +1,139 @@
+name: Stray Map facility synthetic CI
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stray-map-facility-ci.yml'
+      - '.github/workflows/stray-map-dot-photo-read.yml'
+      - 'tools/stray-map-pilot/**'
+      - 'tools/stray-map-intake/**'
+
+# No repository secrets, OIDC, or repository write permissions.
+permissions: {}
+
+jobs:
+  facility-isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch only public repository test sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$GITHUB_EVENT_NAME" == pull_request ]]
+          [[ "$GITHUB_REPOSITORY" == HankHuang0516/EClaw && "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          fixture_root="$RUNNER_TEMP/stray-facility-public-source"
+          mkdir -m 700 "$fixture_root"
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
+          git -C "$fixture_root" init -q
+          git -C "$fixture_root" config core.hooksPath /dev/null
+          git -C "$fixture_root" config core.sparseCheckout true
+          git -C "$fixture_root" config core.sparseCheckoutCone false
+          printf '%s\n' '/tools/stray-map-pilot/' '/tools/stray-map-intake/' '/.github/workflows/stray-map-dot-photo-read.yml' > "$fixture_root/.git/info/sparse-checkout"
+          git -C "$fixture_root" remote add origin https://github.com/HankHuang0516/EClaw.git
+          git -C "$fixture_root" config remote.origin.promisor true
+          git -C "$fixture_root" config remote.origin.partialclonefilter blob:none
+          git -C "$fixture_root" -c credential.helper= fetch --quiet --filter=blob:none --depth=1 origin "$GITHUB_SHA"
+          git -C "$fixture_root" checkout --quiet --detach FETCH_HEAD
+          [[ "$(git -C "$fixture_root" rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          test -f "$fixture_root/tools/stray-map-pilot/ci-fixture/package.json"
+      - name: Test receipt lookup in the existing read-only workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/stray-facility-public-source"
+          node --test tools/stray-map-pilot/photo-read-workflow.test.cjs tools/stray-map-pilot/photo-flickr.test.cjs
+      - name: Test Vienna feed with locked public dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_root="$RUNNER_TEMP/stray-facility-public-source"
+          pilot="$fixture_root/tools/stray-map-pilot"
+          node_image='node:22.23.3-bookworm-slim@sha256:bbf39cb344bb33c1f2eedb3b45b4a890eecfbac91a4f7bac020a95d4e4ea147e'
+          [[ -f "$pilot/package.json" && -f "$pilot/package-lock.json" && ! -e "$pilot/node_modules" ]]
+          docker run --rm -v "$pilot:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
+            npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry=https://registry.npmjs.org
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,size=67108864 -v "$fixture_root/tools:/repo/tools:ro" -w /repo "$node_image" \
+            node --test tools/stray-map-pilot/vienna-source.test.cjs tools/stray-map-pilot/museaux-batch-config.test.cjs
+      - name: Require a reviewed transitive dependency lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_dir="$RUNNER_TEMP/stray-facility-public-source/tools/stray-map-pilot/ci-fixture"
+          node_image='node:22.23.3-bookworm-slim@sha256:bbf39cb344bb33c1f2eedb3b45b4a890eecfbac91a4f7bac020a95d4e4ea147e'
+          [[ -f "$fixture_dir/package.json" && ! -L "$fixture_dir/package.json" ]]
+          [[ -f "$fixture_dir/verify-lock.cjs" && ! -L "$fixture_dir/verify-lock.cjs" ]]
+          [[ ! -e "$fixture_dir/.npmrc" && ! -L "$fixture_dir/.npmrc" ]]
+          [[ ! -e "$fixture_dir/node_modules" && ! -L "$fixture_dir/node_modules" ]]
+          [[ ! -L "$fixture_dir/package-lock.json" ]]
+          docker run --rm --network none -v "$fixture_dir:/app:ro" -w /app "$node_image" node -e '
+            const assert=require("node:assert/strict"), m=require("/app/package.json");
+            assert.deepEqual(Object.keys(m).sort(),["dependencies","name","private","version"]);
+            assert.equal(m.name,"stray-map-synthetic-facility-ci"); assert.equal(m.version,"1.0.0"); assert.equal(m.private,true);
+            assert.deepEqual(m.dependencies,{"@fastify/rate-limit":"10.3.0",fastify:"5.12.1",pg:"8.23.0",sharp:"0.35.4"});'
+          if [[ ! -f "$fixture_dir/package-lock.json" ]]; then
+            echo 'No reviewed lock is committed. Creating an UNREVIEWED proposal from public npm metadata only; no probe will run.'
+            docker run --rm -v "$fixture_dir:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
+              npm install --package-lock-only --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org
+            docker run --rm --network none -v "$fixture_dir:/app:ro" -w /app "$node_image" node verify-lock.cjs
+            sha256sum "$fixture_dir/package-lock.json"
+            printf '%s\n' 'UNREVIEWED_LOCK_BASE64_BEGIN'
+            base64 -w 76 "$fixture_dir/package-lock.json"
+            printf '%s\n' 'UNREVIEWED_LOCK_BASE64_END'
+            echo '::error::Review and commit the generated lock before running the synthetic probes.'
+            exit 1
+          fi
+          docker run --rm --network none -v "$fixture_dir:/app:ro" -w /app "$node_image" node verify-lock.cjs
+          sha256sum "$fixture_dir/package-lock.json"
+          docker run --rm -v "$fixture_dir:/app" -w /app -e NPM_CONFIG_USERCONFIG=/dev/null -e NPM_CONFIG_GLOBALCONFIG=/tmp/stray-global-npmrc "$node_image" \
+            npm ci --ignore-scripts --omit=dev --no-audit --no-fund --registry=https://registry.npmjs.org
+      - name: Run probes on a private synthetic network
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture_root="$RUNNER_TEMP/stray-facility-public-source"
+          fixture_dir="$fixture_root/tools/stray-map-pilot/ci-fixture"
+          node_image='node:22.23.3-bookworm-slim@sha256:bbf39cb344bb33c1f2eedb3b45b4a890eecfbac91a4f7bac020a95d4e4ea147e'
+          pg_image='postgis/postgis:17-3.5@sha256:8dfee83d8bd4c2873dc4a233c13ba2799a44f2edb16a0552d58715917fac32ba'
+          net="stray-facility-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          db="$net-pg"
+          owns_network=0
+          owns_db=0
+          cleanup() {
+            if [[ "$owns_db" == 1 ]]; then docker rm -f "$db" >/dev/null 2>&1 || true; fi
+            if [[ "$owns_network" == 1 ]]; then docker network rm "$net" >/dev/null 2>&1 || true; fi
+          }
+          trap cleanup EXIT
+          docker network create --internal "$net" >/dev/null
+          owns_network=1
+          [[ "$(docker network inspect --format '{{.Internal}}' "$net")" == true ]]
+          docker run --pull=always -d --rm --name "$db" --network "$net" --network-alias stray-fixture \
+            --tmpfs /var/lib/postgresql/data:rw,size=536870912 \
+            -e POSTGRES_DB=stray_facility_mount_fixture -e POSTGRES_PASSWORD=fixture-ci-only "$pg_image" >/dev/null
+          owns_db=1
+          ready=0
+          for n in {1..90}; do
+            if docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d stray_facility_mount_fixture >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          [[ "$ready" == 1 ]]
+          docker run --pull=never --rm --network none --read-only --tmpfs /tmp:rw,size=67108864 \
+            -v "$fixture_root/tools:/repo/tools:ro" -v "$fixture_dir:/app:ro" -w /repo \
+            -e STRAY_FACILITY_CI=1 -e STRAY_SYNTHETIC_NETWORK=internal-only-v1 \
+            "$node_image" node --test tools/stray-map-pilot/king-facility-scope-probe.cjs
+          docker run --pull=never --rm --network "$net" --read-only --tmpfs /tmp:rw,size=67108864 \
+            -v "$fixture_root/tools:/repo/tools:ro" -v "$fixture_dir:/app:ro" -w /repo \
+            -e STRAY_FACILITY_CI=1 -e STRAY_SYNTHETIC_NETWORK=internal-only-v1 \
+            -e DATABASE_URL=postgresql://postgres:fixture-ci-only@stray-fixture:5432/stray_facility_mount_fixture \
+            "$node_image" node tools/stray-map-pilot/king-facility-mount-probe.cjs
+          for kind in batch scale; do
+            dbname="stray_museaux_${kind}_fixture"
+            docker exec "$db" createdb -U postgres "$dbname"
+            if [[ "$kind" == batch ]]; then probe=museaux-batch-refresh-probe.cjs; else probe=museaux-batch-scaling-probe.cjs; fi
+            docker run --pull=never --rm --network "$net" --read-only --tmpfs /tmp:rw,size=67108864 \
+              -v "$fixture_root/tools:/repo/tools:ro" -v "$fixture_dir:/app:ro" -w /repo \
+              -e STRAY_FACILITY_CI=1 -e STRAY_SYNTHETIC_NETWORK=internal-only-v1 \
+              -e DATABASE_URL="postgresql://postgres:fixture-ci-only@stray-fixture:5432/$dbname" \
+              "$node_image" node "tools/stray-map-pilot/$probe"
+          done
