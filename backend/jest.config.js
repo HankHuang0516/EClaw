@@ -12,6 +12,10 @@ module.exports = {
     // Found 2026-06-10 02:57 TW via Run 9 of the perpetual E2E card (gap J1).
     testPathIgnorePatterns: ['/node_modules/', '/.claude/', '/.git/', '/.worktrees/'],
     testTimeout: 15000,
+    // Recycle a worker once its heap passes 1GB. Over 100 suites load the whole
+    // index.js, and with coverage on a reused worker grew to Node's ~2GB heap
+    // limit and crashed (heap out of memory), failing random suites in CI.
+    workerIdleMemoryLimit: '1GB',
     // Prevent open handles from keeping Jest alive
     forceExit: true,
     // Clear mocks between tests
