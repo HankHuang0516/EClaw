@@ -256,8 +256,8 @@ async function run() {
     console.log('\n── Cleanup ──');
     await del(`${API_BASE}/api/device/entity`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET, entityId: ENTITY_SENDER });
     await del(`${API_BASE}/api/device/entity`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET, entityId: ENTITY_RECEIVER });
-    await del(`${API_BASE}/api/channel/register`, { channel_api_key: sApiKey,      channel_api_secret: sApiSec });
-    await del(`${API_BASE}/api/channel/register`, { channel_api_key: receiverApiKey, channel_api_secret: receiverApiSecret });
+    await del(`${API_BASE}/api/channel/register`, { channel_api_key: sApiKey,      channel_api_secret: sApiSec,           callback_token: 'dummy' });
+    await del(`${API_BASE}/api/channel/register`, { channel_api_key: receiverApiKey, channel_api_secret: receiverApiSecret, callback_token: TOKEN_RX });
     console.log('  Entities 5 & 6 unbound, channel accounts unregistered');
 
     // ── Summary ───────────────────────────────────────────────────────────────

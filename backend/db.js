@@ -2032,6 +2032,78 @@ async function clearChannelCallback(apiKey) {
     }
 }
 
+/**
+ * Re-register a callback without taking it from another session: writes only
+ * when the stored callback is empty or already carries this callbackToken.
+ * Plugins refresh periodically so a cleared callback heals, while two bridges
+ * that share one key don't keep taking it back from each other, and a stale
+ * refresh from a session that has since shut down cannot overwrite its
+ * successor.
+ *
+ * Returns { ok, registered, healed }; healed means the callback was empty.
+ */
+async function refreshChannelCallback(apiKey, callbackUrl, callbackToken, callbackUsername, callbackPassword) {
+    if (!pool) return { ok: false, registered: false, healed: false };
+    try {
+        const result = await pool.query(
+            `WITH prev AS (
+                 SELECT id, callback_url IS NULL AS was_empty, callback_token AS prev_token
+                   FROM channel_accounts
+                  WHERE channel_api_key = $6
+                    FOR UPDATE
+             )
+             UPDATE channel_accounts c
+                SET callback_url = $1, callback_token = $2, callback_username = $3, callback_password = $4, updated_at = $5
+               FROM prev
+              WHERE c.id = prev.id
+                AND (prev.was_empty OR prev.prev_token = $2)
+          RETURNING prev.was_empty`,
+            [callbackUrl, callbackToken, callbackUsername || null, callbackPassword || null, Date.now(), apiKey]
+        );
+        const row = result.rows[0];
+        return { ok: true, registered: !!row, healed: !!(row && row.was_empty) };
+    } catch (err) {
+        console.error('[DB] Failed to refresh channel callback:', err.message);
+        return { ok: false, registered: false, healed: false };
+    }
+}
+
+/**
+ * Clear a callback only if it still belongs to the caller asking for it.
+ *
+ * A plugin that restarts sends DELETE /register for its old session and
+ * POST /register for the new one. If the DELETE arrives after the POST, an
+ * unconditional clear wipes the new callback and every later message is
+ * queued with nowhere to go. In one case it stayed that way for three days.
+ *
+ * - callbackToken given: clear only when the stored callback_token equals it,
+ *   so a stale session cannot clear a newer registration.
+ * - no callbackToken (older plugins): clear only when the callback was not
+ *   (re)registered within the last minAgeMs.
+ *
+ * Returns { ok, cleared }; ok is false when the query failed.
+ */
+async function clearChannelCallbackIfCurrent(apiKey, { callbackToken = null, minAgeMs = 0 } = {}) {
+    if (!pool) return { ok: false, cleared: false };
+    try {
+        const now = Date.now();
+        const result = await pool.query(
+            `UPDATE channel_accounts SET callback_url = NULL, callback_token = NULL, callback_username = NULL, callback_password = NULL, updated_at = $1
+             WHERE channel_api_key = $2
+               AND callback_url IS NOT NULL
+               AND (
+                    ($3::text IS NOT NULL AND callback_token = $3::text)
+                 OR ($3::text IS NULL AND updated_at <= $4)
+               )`,
+            [now, apiKey, callbackToken, now - minAgeMs]
+        );
+        return { ok: true, cleared: result.rowCount > 0 };
+    } catch (err) {
+        console.error('[DB] Failed to clear channel callback:', err.message);
+        return { ok: false, cleared: false };
+    }
+}
+
 // --- Skill Contributions ---
 async function insertSkillContribution(entry) {
     await pool.query(
@@ -2779,6 +2851,8 @@ module.exports = {
     updateChannelCallback,
     updateChannelE2eeCapable,
     clearChannelCallback,
+    clearChannelCallbackIfCurrent,
+    refreshChannelCallback,
     // Skill contributions
     insertSkillContribution,
     updateSkillContribution,

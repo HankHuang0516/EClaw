@@ -57,6 +57,9 @@ export interface EClawEntityInfo {
 /** Response from POST /api/channel/register */
 export interface RegisterResponse {
   success: boolean;
+  /** false when a refresh found the callback held by another session (absent on older servers) */
+  registered?: boolean;
+  reason?: string;
   deviceId: string;
   entities: EClawEntityInfo[];
   maxEntities: number;

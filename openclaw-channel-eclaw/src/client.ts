@@ -7,6 +7,25 @@ import type {
 } from './types.js';
 
 const MESSAGE_RETRY_DELAYS_MS = [250, 750, 1500];
+const REQUEST_TIMEOUT_MS = 30_000;
+const UNREGISTER_TIMEOUT_MS = 10_000;
+
+/** E-Claw answered with an error. `transient` is true when retrying may help. */
+export class EClawHttpError extends Error {
+  constructor(message: string, readonly status: number, readonly transient: boolean) {
+    super(message);
+    this.name = 'EClawHttpError';
+  }
+}
+
+/** Parse a JSON reply; a non-JSON one (proxy error page) is classified by its status. */
+async function readJson<T>(res: Response): Promise<T> {
+  try {
+    return await res.json() as T;
+  } catch {
+    throw new EClawHttpError(`HTTP ${res.status}: reply was not JSON`, res.status, res.status === 429 || res.status >= 500);
+  }
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -40,8 +59,17 @@ export class EClawClient {
     this.apiKey = config.apiKey;
   }
 
-  /** Register callback URL with E-Claw backend */
-  async registerCallback(callbackUrl: string, callbackToken: string): Promise<RegisterResponse> {
+  /**
+   * Register callback URL with E-Claw backend.
+   * With `refresh: true`, E-Claw only fills an empty callback or renews this
+   * session's own (same token); `registered: false` in the reply means another
+   * session holds the callback for this key.
+   */
+  async registerCallback(
+    callbackUrl: string,
+    callbackToken: string,
+    opts: { refresh?: boolean } = {},
+  ): Promise<RegisterResponse> {
     const res = await fetch(`${this.apiBase}/api/channel/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -49,12 +77,18 @@ export class EClawClient {
         channel_api_key: this.apiKey,
         callback_url: callbackUrl,
         callback_token: callbackToken,
+        ...(opts.refresh ? { refresh: true } : {}),
       }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
-    const data = await res.json() as RegisterResponse & { message?: string };
+    const data = await readJson<RegisterResponse & { message?: string }>(res);
     if (!data.success) {
-      throw new Error(data.message || `Registration failed (HTTP ${res.status})`);
+      throw new EClawHttpError(
+        data.message || `Registration failed (HTTP ${res.status})`,
+        res.status,
+        isTransientMessageFailure(res.status, data),
+      );
     }
 
     this.deviceId = data.deviceId;
@@ -74,10 +108,11 @@ export class EClawClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await res.json() as BindResponse & { message?: string; entities?: any[] };
+    const data = await readJson<BindResponse & { message?: string; entities?: any[] }>(res);
     if (!data.success) {
       // Build a detailed error message when all slots are full
       if (res.status === 409 && data.entities) {
@@ -86,12 +121,18 @@ export class EClawClient {
             `  slot ${e.entityId} (${e.character})${e.name ? ` "${e.name}"` : ''}`
           )
           .join('\n');
-        throw new Error(
+        throw new EClawHttpError(
           `${data.message}\nCurrent entities:\n${list}\n` +
-          'Add entityId to your channel config to target a specific slot after unbinding it.'
+          'Add entityId to your channel config to target a specific slot after unbinding it.',
+          res.status,
+          false,
         );
       }
-      throw new Error(data.message || `Bind failed (HTTP ${res.status})`);
+      throw new EClawHttpError(
+        data.message || `Bind failed (HTTP ${res.status})`,
+        res.status,
+        isTransientMessageFailure(res.status, data),
+      );
     }
 
     this.botSecret = data.botSecret;
@@ -205,15 +246,25 @@ export class EClawClient {
     await this.sendMessage(text, 'IDLE', { broadcast: true });
   }
 
-  /** Unregister callback on shutdown */
-  async unregisterCallback(): Promise<void> {
-    await fetch(`${this.apiBase}/api/channel/register`, {
+  /**
+   * Unregister callback on shutdown.
+   * Pass the token this session registered with: E-Claw then clears the
+   * callback only if it is still this session's, so a late shutdown request
+   * cannot wipe the registration of the session that replaced it.
+   */
+  async unregisterCallback(callbackToken?: string): Promise<void> {
+    const res = await fetch(`${this.apiBase}/api/channel/register`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         channel_api_key: this.apiKey,
+        ...(callbackToken ? { callback_token: callbackToken } : {}),
       }),
+      signal: AbortSignal.timeout(UNREGISTER_TIMEOUT_MS),
     });
+    if (!res.ok) {
+      throw new EClawHttpError(`Unregister failed (HTTP ${res.status})`, res.status, res.status === 429 || res.status >= 500);
+    }
   }
 
   get currentDeviceId(): string | null { return this.deviceId; }
