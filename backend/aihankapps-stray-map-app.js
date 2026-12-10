@@ -24,6 +24,7 @@ const multer = require('multer');
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
 const USER_AGENT = 'aihankapps-stray-map-web/1 (+https://eclawbot.com/AiHankApps/stray-map/)';
 const DEVICE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ADMIN_KEY = /^[A-Za-z0-9_-]{32,128}$/;   // the report admin key's shape; the App API checks the key itself
 const ANIMAL_TYPE = /^[a-z_]{2,32}$/;
 const MAX_PHOTO_BYTES = 12 * 1024 * 1024;   // the App API's own limit for one photo
 const MAX_JSON_BYTES = 2 * 1024 * 1024;     // an answer from the App API larger than this is not passed on
@@ -253,6 +254,10 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     }
 
     const deviceOf = req => { const value = req.get('x-device-id') || ''; return DEVICE.test(value) ? value.toLowerCase() : null; };
+    // The report admin key (Hank, 2026-12-11) is the App API's to check. It is passed on with the requests a report is
+    // made of (a record, a sighting, a photo), so a key holder's reports are not counted by the App API's hourly
+    // limits; this page's own per-minute limits stay. Only a value shaped like a key is passed on, and it is not kept.
+    const adminKeyOf = req => { const value = req.get('x-report-admin-key') || ''; return ADMIN_KEY.test(value) ? value : null; };
     function needDevice(req, res) {
         const device = deviceOf(req);
         if (!device) res.status(400).json({ error: 'missing_device_id' });
@@ -261,9 +266,10 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
 
     // One call to the App API with a JSON answer. The wait is limited here, with its own timer: a body that stalls
     // after its headers is not reliably ended by the request's abort signal on every Node version.
-    async function call(method, path, { device = null, json, form, waitMs = jsonWaitMs } = {}) {
+    async function call(method, path, { device = null, adminKey = null, json, form, waitMs = jsonWaitMs } = {}) {
         const headers = { accept: 'application/json', 'user-agent': USER_AGENT };
         if (device) headers['x-device-id'] = device;
+        if (adminKey) headers['x-report-admin-key'] = adminKey;
         let body;
         if (json !== undefined) { headers['content-type'] = 'application/json'; body = JSON.stringify(json); }
         else if (form) body = form;
@@ -439,7 +445,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const body = animalBody(req.body);
         if (!body) return res.status(400).json({ error: 'validation_error' });
         try {
-            const result = await call('POST', '/v1/animals', { device, json: body });
+            const result = await call('POST', '/v1/animals', { device, adminKey: adminKeyOf(req), json: body });
             if (result.status === 201) for (const key of [...lists.keys()]) lists.delete(key);   // the new animal shows at once
             return reply(res, result, 'record');
         } catch (error) { return trouble(res, error); }
@@ -461,7 +467,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const location = point(req.body && req.body.location);
         if (!location) return res.status(400).json({ error: 'validation_error' });
         try {
-            const result = await call('POST', `/v1/animals/${id.toLowerCase()}/sightings`, { device, json: { location, photoUploadIds: [] } });
+            const result = await call('POST', `/v1/animals/${id.toLowerCase()}/sightings`, { device, adminKey: adminKeyOf(req), json: { location, photoUploadIds: [] } });
             if (result.status === 201) { sharedDetails.delete(id.toLowerCase()); for (const key of [...lists.keys()]) lists.delete(key); }
             return reply(res, result);
         } catch (error) { return trouble(res, error); }
@@ -522,11 +528,11 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         if (!stored && entry && storedPhotos.get(key) === entry) storedPhotos.delete(key);
         return answerPhoto(res, result);
     }
-    function sendPhoto(device, bytes, type) {
+    function sendPhoto(device, bytes, type, adminKey) {
         const form = new FormData();
         const name = type === 'image/png' ? 'photo.png' : type === 'image/webp' ? 'photo.webp' : type.startsWith('image/hei') ? 'photo.heic' : 'photo.jpg';
         form.append('file', new Blob([bytes], { type }), name);
-        return call('POST', '/v1/uploads', { device, form, waitMs: uploadWaitMs });
+        return call('POST', '/v1/uploads', { device, adminKey, form, waitMs: uploadWaitMs });
     }
     // Receiving the file. A sending that stops halfway, or that takes longer than receiveWaitMs, gives its place back:
     // the upload library notices neither by itself, and would hold the place for good.
@@ -553,7 +559,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const device = needDevice(req, res); if (!device) return undefined;
         return onePhoto(req, res, device, async () => {
             const received = await receivePhoto(req, res);
-            return received.bytes ? sendPhoto(device, received.bytes, received.type) : received;
+            return received.bytes ? sendPhoto(device, received.bytes, received.type, adminKeyOf(req)) : received;
         });
     });
     router.post('/uploads/from-url', (req, res) => {
@@ -574,7 +580,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
                 };
                 return refusal(...(answers[code] || [502, 'url_unreachable']));
             }
-            return sendPhoto(device, photo, 'image/jpeg');
+            return sendPhoto(device, photo, 'image/jpeg', adminKeyOf(req));
         });
     });
 
