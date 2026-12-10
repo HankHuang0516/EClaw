@@ -2047,7 +2047,7 @@ async function refreshChannelCallback(apiKey, callbackUrl, callbackToken, callba
     try {
         const result = await pool.query(
             `WITH prev AS (
-                 SELECT id, callback_url IS NULL AS was_empty
+                 SELECT id, callback_url IS NULL AS was_empty, callback_token AS prev_token
                    FROM channel_accounts
                   WHERE channel_api_key = $6
                     FOR UPDATE
@@ -2056,7 +2056,7 @@ async function refreshChannelCallback(apiKey, callbackUrl, callbackToken, callba
                 SET callback_url = $1, callback_token = $2, callback_username = $3, callback_password = $4, updated_at = $5
                FROM prev
               WHERE c.id = prev.id
-                AND (prev.was_empty OR c.callback_token = $2)
+                AND (prev.was_empty OR prev.prev_token = $2)
           RETURNING prev.was_empty`,
             [callbackUrl, callbackToken, callbackUsername || null, callbackPassword || null, Date.now(), apiKey]
         );

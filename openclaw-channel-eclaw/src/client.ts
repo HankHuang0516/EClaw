@@ -7,6 +7,7 @@ import type {
 } from './types.js';
 
 const MESSAGE_RETRY_DELAYS_MS = [250, 750, 1500];
+const REQUEST_TIMEOUT_MS = 30_000;
 const UNREGISTER_TIMEOUT_MS = 10_000;
 
 /** E-Claw answered with an error. `transient` is true when retrying may help. */
@@ -14,6 +15,15 @@ export class EClawHttpError extends Error {
   constructor(message: string, readonly status: number, readonly transient: boolean) {
     super(message);
     this.name = 'EClawHttpError';
+  }
+}
+
+/** Parse a JSON reply; a non-JSON one (proxy error page) is classified by its status. */
+async function readJson<T>(res: Response): Promise<T> {
+  try {
+    return await res.json() as T;
+  } catch {
+    throw new EClawHttpError(`HTTP ${res.status}: reply was not JSON`, res.status, res.status === 429 || res.status >= 500);
   }
 }
 
@@ -69,9 +79,10 @@ export class EClawClient {
         callback_token: callbackToken,
         ...(opts.refresh ? { refresh: true } : {}),
       }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
-    const data = await res.json() as RegisterResponse & { message?: string };
+    const data = await readJson<RegisterResponse & { message?: string }>(res);
     if (!data.success) {
       throw new EClawHttpError(
         data.message || `Registration failed (HTTP ${res.status})`,
@@ -97,10 +108,11 @@ export class EClawClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const data = await res.json() as BindResponse & { message?: string; entities?: any[] };
+    const data = await readJson<BindResponse & { message?: string; entities?: any[] }>(res);
     if (!data.success) {
       // Build a detailed error message when all slots are full
       if (res.status === 409 && data.entities) {
@@ -241,7 +253,7 @@ export class EClawClient {
    * cannot wipe the registration of the session that replaced it.
    */
   async unregisterCallback(callbackToken?: string): Promise<void> {
-    await fetch(`${this.apiBase}/api/channel/register`, {
+    const res = await fetch(`${this.apiBase}/api/channel/register`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -250,6 +262,9 @@ export class EClawClient {
       }),
       signal: AbortSignal.timeout(UNREGISTER_TIMEOUT_MS),
     });
+    if (!res.ok) {
+      throw new EClawHttpError(`Unregister failed (HTTP ${res.status})`, res.status, res.status === 429 || res.status >= 500);
+    }
   }
 
   get currentDeviceId(): string | null { return this.deviceId; }

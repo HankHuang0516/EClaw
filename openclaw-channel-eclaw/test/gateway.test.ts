@@ -27,8 +27,9 @@ function fakeEClaw({ deleteDelayMs = 0, postDelayMs = 0, failPosts = 0, bindStat
     posts: [] as Record<string, unknown>[],
     deletes: [] as Record<string, unknown>[],
     binds: 0,
+    /** POST /register calls still to fail with a network error; tests may raise it. */
+    failNextPosts: failPosts,
   };
-  let remainingFailures = failPosts;
   const reply = (status: number, body: unknown) =>
     ({ status, ok: status >= 200 && status < 300, json: async () => body }) as unknown as Response;
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -49,8 +50,8 @@ function fakeEClaw({ deleteDelayMs = 0, postDelayMs = 0, failPosts = 0, bindStat
     }
     if (path === '/api/channel/register' && init.method === 'POST') {
       state.postAttempts++;
-      if (remainingFailures > 0) {
-        remainingFailures--;
+      if (state.failNextPosts > 0) {
+        state.failNextPosts--;
         throw new TypeError('fetch failed');
       }
       await sleep(typeof postDelayMs === 'function' ? postDelayMs(body) : postDelayMs);
@@ -262,12 +263,65 @@ describe('gateway callback lifecycle', () => {
     await promise;
   });
 
-  it('retries a 5xx bind failure', async () => {
+  it('retries a 5xx bind failure without registering again', async () => {
     const server = fakeEClaw({ bindStatus: 503 });
     const run = account('key-bind-503', 'https://bind503.invalid');
     const promise = startAccount(run.ctx);
-    await vi.advanceTimersByTimeAsync(5_000 + 100);
-    expect(server.binds).toBe(2);
+    await vi.advanceTimersByTimeAsync(5_000 + 10_000 + 100);
+    expect(server.binds).toBe(3);
+    expect(server.postAttempts).toBe(1);
+
+    run.controller.abort();
+    await promise;
+  });
+
+  it('a session stopped while its first POST is pending cannot win against its successor', async () => {
+    // Old server semantics, slow first registration.
+    const server = fakeEClaw({ postDelayMs: (body) => (String(body.callback_url).includes('first') ? 10_000 : 0) });
+    const first = account('key-slow-first', 'https://first.invalid');
+    const firstRun = startAccount(first.ctx);
+    await vi.advanceTimersByTimeAsync(1_000);
+    first.controller.abort();
+    await expect(firstRun).resolves.toBeUndefined(); // returns at once, cleanup continues
+
+    const second = account('key-slow-first', 'https://second.invalid');
+    const secondRun = startAccount(second.ctx);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(server.events).toEqual([`post ${FIRST}`, 'delete', `post ${SECOND}`]);
+    expect(server.callbackUrl).toBe(SECOND);
+    expect(server.binds).toBe(1); // only the second session bound
+
+    second.controller.abort();
+    await secondRun;
+  });
+
+  it('never has two refreshes in flight', async () => {
+    const server = fakeEClaw({ postDelayMs: (body) => (body.refresh ? 20 * 60_000 : 0) });
+    const run = account('key-refresh-overlap', 'https://overlap.invalid');
+    const promise = startAccount(run.ctx);
+    await vi.advanceTimersByTimeAsync(20_000 + 15 * 60_000 + 100); // post-start + one periodic tick
+    expect(server.postAttempts).toBe(2); // initial + post-start; the periodic one was skipped
+
+    run.controller.abort();
+    await promise;
+  });
+
+  it('warns once per takeover even if a refresh fails in between', async () => {
+    const server = fakeEClaw({ tokenAware: true });
+    const run = account('key-claim-flaky', 'https://mine.invalid');
+    const promise = startAccount(run.ctx);
+    await vi.advanceTimersByTimeAsync(100);
+    server.callbackUrl = 'https://other.invalid/eclaw-webhook';
+    server.callbackToken = 'other-session-token';
+
+    await vi.advanceTimersByTimeAsync(20_000); // claimed
+    server.failNextPosts = 1;
+    await vi.advanceTimersByTimeAsync(15 * 60_000); // refresh fails
+    await vi.advanceTimersByTimeAsync(15 * 60_000); // claimed again
+
+    const warnings = vi.mocked(console.warn).mock.calls.filter(([msg]) => String(msg).includes('held by another session'));
+    expect(warnings).toHaveLength(1);
 
     run.controller.abort();
     await promise;

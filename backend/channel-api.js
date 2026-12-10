@@ -447,6 +447,9 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             // from another session (see db.refreshChannelCallback).
             const refresh = req.body.refresh === true;
             let healed = false;
+            if (refresh && (typeof callback_token !== 'string' || callback_token === '')) {
+                return res.status(400).json({ success: false, message: 'refresh requires callback_token' });
+            }
             if (refresh) {
                 const result = await db.refreshChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
                 if (!result.ok) {

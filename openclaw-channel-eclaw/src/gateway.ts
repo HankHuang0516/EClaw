@@ -58,6 +58,31 @@ function waitFor(promise: Promise<unknown> | null, ms: number, signal?: AbortSig
   });
 }
 
+const ABORTED = Symbol('aborted');
+
+/**
+ * Settle with `promise`, or with ABORTED as soon as `signal` aborts. The
+ * request itself keeps running; callers that care track it separately.
+ */
+function unlessAborted<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T | typeof ABORTED> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    promise.catch(() => {});
+    return Promise.resolve(ABORTED);
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      promise.catch(() => {});
+      resolve(ABORTED);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (err) => { signal.removeEventListener('abort', onAbort); reject(err); },
+    );
+  });
+}
+
 /** Network errors, timeouts, 5xx/429 and "starting up" replies are worth retrying. */
 function isTransientSetupError(err: unknown): boolean {
   return err instanceof EClawHttpError ? err.transient : true;
@@ -167,8 +192,9 @@ export async function startAccount(ctx: any): Promise<void> {
   registerWebhookToken(callbackToken, accountId, handler);
   console.log(`[E-Claw] Webhook registered at: ${callbackUrl}`);
 
-  // POST /register requests this session has sent. Shutdown waits for the
-  // last one to settle so its DELETE /register is the final word on E-Claw.
+  // POST /register requests this session has sent. They never overlap (setup
+  // is sequential and a refresh is skipped while one is pending), so shutdown
+  // waits for the last one and its DELETE /register is the final word.
   let registerSent = false;
   let lastRegister: Promise<void> | null = null;
   const sendRegister = (opts: { refresh?: boolean } = {}) => {
@@ -191,12 +217,18 @@ export async function startAccount(ctx: any): Promise<void> {
     // session has registered since, and remember it so a restart can wait.
     const unregister = (lastRegister ?? Promise.resolve())
       .then(() => client.unregisterCallback(callbackToken))
-      .catch(() => {});
+      .catch((err) => {
+        console.warn(`[E-Claw] Unregister failed for account ${accountId}: ${errorMessage(err)}`);
+      });
     pendingUnregisters.set(account.apiKey, unregister);
     void unregister.then(() => {
       if (pendingUnregisters.get(account.apiKey) === unregister) pendingUnregisters.delete(account.apiKey);
     });
   };
+
+  // Start cleaning up the moment OpenClaw stops the account, even mid-setup,
+  // so a restarting account finds this session's DELETE in pendingUnregisters.
+  signal?.addEventListener('abort', () => shutdown('aborted'), { once: true });
 
   // If this account is restarting, let the previous session's
   // DELETE /register land first so it cannot clear the new registration.
@@ -207,50 +239,57 @@ export async function startAccount(ctx: any): Promise<void> {
     return;
   }
 
-  let refreshState: 'ok' | 'failing' | 'claimed' = 'ok';
+  let refreshFailing = false;
+  let claimWarned = false;
+  let refreshPending = false;
   const refreshCallback = (reason: string): void => {
+    if (refreshPending || stopped) return;
+    refreshPending = true;
     sendRegister({ refresh: true }).then((data) => {
+      refreshFailing = false;
       if (data.registered === false) {
-        if (refreshState !== 'claimed') {
+        if (!claimWarned) {
           console.warn(
             `[E-Claw] Callback for account ${accountId} is held by another session using the same channel API key; ` +
             `leaving it (${reason}). Give each bridge its own key.`
           );
         }
-        refreshState = 'claimed';
+        claimWarned = true;
         return;
       }
-      if (refreshState !== 'ok') console.log(`[E-Claw] Callback re-registered for account ${accountId} (${reason})`);
-      refreshState = 'ok';
+      if (claimWarned) console.log(`[E-Claw] Callback re-registered for account ${accountId} (${reason})`);
+      claimWarned = false;
     }).catch((err) => {
-      refreshState = 'failing';
-      console.warn(`[E-Claw] Callback refresh failed for account ${accountId} (${reason}): ${errorMessage(err)}`);
+      if (!refreshFailing) console.warn(`[E-Claw] Callback refresh failed for account ${accountId} (${reason}): ${errorMessage(err)}`);
+      refreshFailing = true;
+    }).finally(() => {
+      refreshPending = false;
     });
   };
 
+  // Kept across retries: once registered, a retry only re-binds, so it never
+  // re-takes a callback that another session registered in the meantime.
+  let regData: Awaited<ReturnType<EClawClient['registerCallback']>> | null = null;
   for (let attempt = 0; ; attempt++) {
     try {
-      // Register callback with E-Claw backend
-      const regData = await sendRegister();
-      if (signal?.aborted) {
-        shutdown('aborted during setup');
-        return;
-      }
-      console.log(`[E-Claw] Registered with E-Claw. Device: ${regData.deviceId}, Entities: ${regData.entities.length}`);
+      if (!regData) {
+        // Register callback with E-Claw backend
+        const registered = await unlessAborted(sendRegister(), signal);
+        if (registered === ABORTED || stopped) return;
+        regData = registered;
+        console.log(`[E-Claw] Registered with E-Claw. Device: ${regData.deviceId}, Entities: ${regData.entities.length}`);
 
-      // Debug: log entity slot status
-      for (const e of regData.entities) {
-        console.log(`[E-Claw]   slot ${e.entityId}: ${e.character}${e.name ? ` "${e.name}"` : ''} bound=${e.isBound} bindingType=${e.bindingType ?? 'none'}`);
+        // Debug: log entity slot status
+        for (const e of regData.entities) {
+          console.log(`[E-Claw]   slot ${e.entityId}: ${e.character}${e.name ? ` "${e.name}"` : ''} bound=${e.isBound} bindingType=${e.bindingType ?? 'none'}`);
+        }
       }
 
       // Bind entity via channel API. When account.entityId is configured, pin
       // this account to that slot so reconnects cannot drift into the first
       // free entity after a backend restart or device-state restore.
-      const bindData = await client.bindEntity(account.entityId, account.botName);
-      if (signal?.aborted) {
-        shutdown('aborted during setup');
-        return;
-      }
+      const bindData = await unlessAborted(client.bindEntity(account.entityId, account.botName), signal);
+      if (bindData === ABORTED || stopped) return;
       const assignedEntityId = bindData.entityId;
       const entityInfo = regData.entities.find(e => e.entityId === assignedEntityId);
       const wasAlreadyBound = entityInfo?.isBound ?? false;
@@ -279,33 +318,32 @@ export async function startAccount(ctx: any): Promise<void> {
       console.log(`[E-Claw] Account ${accountId} ready!`);
       break;
     } catch (err) {
+      if (stopped) return;
       console.error(`[E-Claw] Setup failed for account ${accountId}:`, err);
-      if (!signal || signal.aborted || !isTransientSetupError(err)) {
-        shutdown(signal?.aborted ? 'aborted during setup' : 'setup failed');
+      if (!signal || !isTransientSetupError(err)) {
+        shutdown('setup failed');
         return;
       }
       const delay = Math.min(SETUP_RETRY_BASE_MS * 2 ** attempt, SETUP_RETRY_MAX_MS);
       console.warn(`[E-Claw] Retrying setup for account ${accountId} in ${Math.round(delay / 1000)}s`);
       await waitFor(null, delay, signal);
-      if (signal.aborted) {
-        shutdown('aborted during setup');
-        return;
-      }
+      if (stopped) return;
     }
   }
 
-  // Keep the promise alive until abort signal fires
+  // Keep the promise alive until abort signal fires (shutdown already runs
+  // from the listener registered above).
   return new Promise<void>((resolve) => {
     if (!signal) {
       stopTimers();
       resolve();
       return;
     }
-    const onAbort = (): void => {
+    if (signal.aborted) {
       shutdown('aborted');
       resolve();
-    };
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
+      return;
+    }
+    signal.addEventListener('abort', () => resolve(), { once: true });
   });
 }

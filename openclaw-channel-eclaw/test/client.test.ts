@@ -122,3 +122,29 @@ describe('EClawClient.registerCallback', () => {
     await expect(client.registerCallback('https://cb.invalid', 't')).rejects.toMatchObject({ status: 403, transient: false });
   });
 });
+
+describe('EClawClient error classification', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function htmlResponse(status: number): Response {
+    return { status, ok: false, json: vi.fn().mockRejectedValue(new SyntaxError('Unexpected token <')) } as unknown as Response;
+  }
+
+  it('classifies a non-JSON reply by its HTTP status', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(htmlResponse(404)).mockResolvedValueOnce(htmlResponse(502));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = new EClawClient({ apiBase: 'https://example.invalid', apiKey: 'test-channel-key' });
+
+    await expect(client.registerCallback('https://cb.invalid', 't')).rejects.toMatchObject({ status: 404, transient: false });
+    await expect(client.bindEntity(4)).rejects.toMatchObject({ status: 502, transient: true });
+  });
+
+  it('reports a failed unregister instead of ignoring it', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse(500, { success: false })));
+    const client = new EClawClient({ apiBase: 'https://example.invalid', apiKey: 'test-channel-key' });
+
+    await expect(client.unregisterCallback('session-token')).rejects.toMatchObject({ status: 500 });
+  });
+});

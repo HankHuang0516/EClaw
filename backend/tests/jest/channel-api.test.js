@@ -252,6 +252,14 @@ describe('POST /api/channel/register', () => {
             expect(res.status).toBe(500);
         });
 
+        it('requires a callback_token', async () => {
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            const res = await post('/api/channel/register').send({ ...body, callback_token: undefined });
+            expect(res.status).toBe(400);
+            expect(db.refreshChannelCallback).not.toHaveBeenCalled();
+            expect(db.updateChannelCallback).not.toHaveBeenCalled();
+        });
+
         it('only a literal true selects refresh mode', async () => {
             db.getChannelAccountByKey.mockResolvedValueOnce(account);
             await post('/api/channel/register').send({ ...body, refresh: 'true' });
