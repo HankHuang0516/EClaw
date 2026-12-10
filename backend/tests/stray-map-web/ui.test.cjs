@@ -13,6 +13,7 @@ const { setAiHankAppsCacheHeaders } = require('../../aihankapps-cache-policy');
 const PUBLIC = path.resolve(__dirname, '../../public/AiHankApps');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const MEDIA = 'https://api-production-8bc1.up.railway.app';
+const FLICKR = 'https://live.staticflickr.com';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#9fbf9a"/><circle cx="200" cy="150" r="70" fill="#5f8f6a"/></svg>';
 const ATTACK = '<img src=x onerror="globalThis.pwned=1">';
@@ -112,6 +113,7 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', leaflet = tru
             return route.continue();
         }
         if (url.hostname === 'tile.openstreetmap.org') return route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL });
+        if (url.origin === FLICKR) return route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
         if (url.origin === MEDIA) {
             if (net.holdPhoto && url.pathname.endsWith(net.holdPhoto.id)) { await net.holdPhoto.until; return route.fulfill({ status: 404, body: '' }); }
             return brokenPhotos.some(part => url.pathname.endsWith(part)) ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ status: 200, contentType: 'image/svg+xml', body: SVG });
@@ -120,12 +122,15 @@ async function open({ width = 390, height = 844, locale = 'zh-TW', leaflet = tru
     });
     const page = await context.newPage();
     if (init) await page.addInitScript(init.script, init.arg);
-    const errors = [], photos = []; page.on('pageerror', error => errors.push(String(error)));
-    page.on('request', request => { if (request.url().startsWith(MEDIA)) photos.push(request.url()); });
+    const errors = [], photos = [], flickr = []; page.on('pageerror', error => errors.push(String(error)));
+    page.on('request', request => {
+        if (request.url().startsWith(MEDIA)) photos.push(request.url());
+        else if (request.url().startsWith(`${FLICKR}/`)) flickr.push(request.url());
+    });
     // Not the load event: that also waits for the map library, which the page itself does not wait for.
     await page.goto(`${base}/AiHankApps/stray-map/`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => /\d/.test(document.getElementById('status').textContent));
-    return { context, page, errors, photos, net };
+    return { context, page, errors, photos, flickr, net };
 }
 const text = (page, selector) => page.locator(selector).innerText();
 const pins = page => page.evaluate(() => [...document.querySelectorAll('.pin')].map(pin => ({ label: pin.getAttribute('aria-label'), count: Number(pin.querySelector('.pin-count').textContent.replace(/\D/g, '')) })));
@@ -226,7 +231,7 @@ test('a slow map library does not hold the page back: the count and the list are
         assert.equal(await page.locator('.pin').count(), 0, 'the map is still on its way');
         assert.equal(await text(page, '#map-extra'), '正在讀取…');
         await page.locator('#show-list').click();
-        assert.equal(await page.locator('#cards .card').count(), 60);
+        assert.equal(await page.locator('#cards .card').count(), 30);
         await page.locator('#show-map').click();
         library.release();
         await page.waitForSelector('.pin', { timeout: 15000 });
@@ -474,7 +479,7 @@ test('list: photo first, place names a person can read, no technical text, and r
     try {
         await page.locator('#show-list').click();
         await page.waitForSelector('#cards .card');
-        assert.equal(await page.locator('#cards .card').count(), 60);
+        assert.equal(await page.locator('#cards .card').count(), 30);
         const first = await text(page, '#cards .card >> nth=0');
         assert.match(first, /🐶 狗\s+台灣 · 新北市/);
         const all = await text(page, '#cards');
@@ -482,12 +487,56 @@ test('list: photo first, place names a person can read, no technical text, and r
         assert.equal(await page.locator('#cards .card >> nth=0').getAttribute('aria-label'), '狗 · 台灣 · 新北市，查看照片與資料');
         const box = await page.locator('#cards .card .photo >> nth=0').boundingBox();
         assert.ok(Math.abs(box.width / box.height - 1 / 1.02) < 0.05, 'near-square photo');
-        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        await page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 120);
-        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        await page.waitForFunction(() => document.querySelectorAll('#cards .card').length === 123);
+        // At most 30 more each time the end of the list comes into view.
+        for (const wanted of [60, 90, 120, 123]) {
+            await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+            await page.waitForFunction(count => document.querySelectorAll('#cards .card').length === count, wanted);
+        }
         await noOverflow(page, 'list 390');
     } finally { await context.close(); }
+});
+
+test('a region sheet shows its photos 30 at a time, more as it is scrolled', async () => {
+    const { context, page } = await open();
+    try {
+        await page.waitForSelector('.pin');
+        await zoomUntilApart(page);
+        await clickPin(page, '台灣 · 新北市'); await page.waitForSelector('#region-sheet.open');
+        assert.equal(await text(page, '#region-title'), '台灣 · 新北市 · 60 隻');
+        assert.equal(await page.locator('#region-grid .thumb').count(), 30);
+        await page.evaluate(() => { const body = document.getElementById('region-body'); body.scrollTop = body.scrollHeight; });
+        await page.waitForFunction(() => document.querySelectorAll('#region-grid .thumb').length === 60);
+    } finally { await context.close(); }
+});
+
+test('photos come straight from Flickr; a card without a Flickr copy, or with an address that is not Flickr\'s, uses the old one', async () => {
+    const original = state.cards;
+    const rendition = (index, suffix) => `${FLICKR}/65535/${9000 + index}_0a1b2c3d4e${suffix}.jpg`;
+    state.cards = original.map((card, index) => {
+        if (index === 4) return card;   // saved before the move: its photo has no Flickr copy yet
+        const flickr = index === 3
+            ? { url: 'https://evil.example/65535/1_0a1b2c3d4e_b.jpg', thumbnailUrl: `${FLICKR}.evil.example/65535/1_0a1b2c3d4e.jpg`, pageUrl: 'https://www.flickr.com/photos/x/1' }
+            : { url: rendition(index, '_b'), thumbnailUrl: rendition(index, ''), pageUrl: `https://www.flickr.com/photos/12345678@N01/${9000 + index}` };
+        return { ...card, photo: { ...card.photo, flickr } };
+    });
+    const { context, page, photos, flickr, errors } = await open();
+    const source = nth => page.locator(`#cards .card:nth-child(${nth}) img`).getAttribute('src');
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await until(async () => (await source(5)) !== null, 'the photos in view are asked for');
+        assert.equal(await source(1), rendition(0, ''));
+        assert.equal(await source(4), `${MEDIA}/external-intake/v1/photo-media/${id(4)}`);
+        assert.equal(await source(5), `${MEDIA}/external-intake/v1/photo-media/${id(5)}`);
+        // The photo sheet shows the larger rendition.
+        await page.locator('#cards .card >> nth=0').click(); await page.waitForSelector('#detail.open');
+        await until(async () => (await page.locator('#detail-photo img').getAttribute('src')) !== null, 'the open photo is asked for');
+        assert.equal(await page.locator('#detail-photo img').getAttribute('src'), rendition(0, '_b'));
+        await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
+        assert.ok(flickr.length > 0 && flickr.every(url => /^https:\/\/live\.staticflickr\.com\/65535\/\d+_0a1b2c3d4e(_b)?\.jpg$/.test(url)), JSON.stringify(flickr));
+        assert.deepEqual([...new Set(photos)].sort(), [id(4), id(5)].map(n => `${MEDIA}/external-intake/v1/photo-media/${n}`),
+            'only the two cards without a usable Flickr copy ask the Stray Map API');
+        assert.deepEqual(errors, []);
+    } finally { state.cards = original; await context.close(); }
 });
 
 test('filters narrow the list, the map and the count together; search understands place names in any language', async () => {
@@ -555,7 +604,7 @@ test('a refresh keeps photos already on screen, drops withdrawn cards, and an op
         assert.match(await text(page, '#status'), /^122 隻/);
         await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
         assert.equal(await page.locator(`#cards .card[data-id="${id(3)}"]`).count(), 0, 'the withdrawn card left the list');
-        assert.equal(await page.locator('#cards .card').count(), 60);
+        assert.equal(await page.locator('#cards .card').count(), 30);
     } finally { state.cards = original; await context.close(); }
 });
 
@@ -580,7 +629,7 @@ test('a photo is called removed only after a read says so; while the connection 
         assert.equal(await text(page, '#detail-title'), '🐶 狗 · 拾獲');
         await page.locator('#detail-close').click();
         await page.waitForFunction(() => document.getElementById('detail').hidden);
-        assert.equal(await page.locator('#cards .card').count(), 60);
+        assert.equal(await page.locator('#cards .card').count(), 30);
     } finally { state.down = false; await context.close(); }
 });
 
@@ -643,9 +692,9 @@ test('an earlier photo whose request fails late does not wipe the photo now on s
     const { context, page, net } = await open();
     try {
         await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
-        // Card 40 is far down the list, so only its own sheet asks for its photo; that request hangs, then fails.
-        net.holdPhoto = { id: id(40), until: hold.until };
-        await page.evaluate(wanted => document.querySelector(`#cards .card[data-id="${wanted}"]`).click(), id(40));
+        // Card 28 is far down the first 30, so only its own sheet asks for its photo; that request hangs, then fails.
+        net.holdPhoto = { id: id(28), until: hold.until };
+        await page.evaluate(wanted => document.querySelector(`#cards .card[data-id="${wanted}"]`).click(), id(28));
         await page.waitForSelector('#detail.open');
         await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
         await page.locator('#cards .card >> nth=2').click(); await page.waitForSelector('#detail.open');
@@ -728,7 +777,7 @@ test('more than a thousand cards: a thousand at first, the rest as the list is s
     const original = state.cards;
     state.cards = manyCards(1150);
     const scrollUntil = (page, wanted) => page.evaluate(async total => {
-        for (let i = 0; i < 80 && document.querySelectorAll('#cards .card').length < total; i++) {
+        for (let i = 0; i < 160 && document.querySelectorAll('#cards .card').length < total; i++) {
             window.scrollTo(0, document.documentElement.scrollHeight); await new Promise(resolve => setTimeout(resolve, 150));
         }
         return document.querySelectorAll('#cards .card').length;
@@ -778,7 +827,7 @@ test('an outage keeps current cards, says since when, and the page reads again b
         await page.waitForFunction(() => /連不上/.test(document.getElementById('status').textContent));
         assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 起連不上，會自動重新讀取$/);
         assert.doesNotMatch(await text(page, 'body'), /重試|稍後再試|再試一次/);
-        assert.equal(await page.locator('#cards .card').count(), 60);
+        assert.equal(await page.locator('#cards .card').count(), 30);
         // A photo that is still listed is shown as usual; nothing calls it removed because the connection is down.
         await page.locator('#cards .card >> nth=5').click(); await page.waitForSelector('#detail.open');
         assert.equal(await page.locator('#detail-removed').isHidden(), true);
@@ -966,7 +1015,7 @@ test('without the map library the page says so and the list still works; once th
         assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 更新 · 地圖目前無法載入。$/);
         assert.equal(await page.locator('#list-view').isVisible(), true);
         assert.equal(await page.locator('#show-map').isDisabled(), true);
-        assert.equal(await page.locator('#cards .card').count(), 60);
+        assert.equal(await page.locator('#cards .card').count(), 30);
         assert.doesNotMatch(await text(page, 'body'), /重試|稍後再試|再試一次/);
         net.leaflet = true;   // the page asks again by itself; the visitor does nothing
         await page.waitForSelector('#show-map:not([disabled])', { timeout: 20000 });

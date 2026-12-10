@@ -1,5 +1,6 @@
 /* Public photo cards for the web: a thumbnail map, a photo grid and one detail sheet.
-   Read-only. Cards come from the same-origin bridge; photos load from the Stray Map API. */
+   Read-only. Cards come from the same-origin bridge; photos load from Flickr, where the Stray Map API keeps them
+   (cards saved before the move still load from the Stray Map API until their photo has moved). */
 (() => {
     'use strict';
     const API = '/api/aihankapps/stray-map/cards';
@@ -12,7 +13,10 @@
         'data.gov.tw', 'data.montgomerycountymd.gov',
         'www3.montgomerycountymd.gov', 'www.nokillnetwork.org', 'missionmuseaux.fr',
         'creativecommons.org']);
-    const PAGE_SIZE = 200, PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 60;
+    // GRID_BATCH: photos join the grid and a region sheet at most 30 at a time, more as the visitor scrolls.
+    const PAGE_SIZE = 200, PAGE_BATCH = 5, AUTO_PAGES = 20, MAX_PAGES = 50, GRID_BATCH = 30;
+    // Only renditions Flickr itself serves, as the Stray Map API reported them.
+    const FLICKR_PHOTO = /^https:\/\/live\.staticflickr\.com\/\d{1,6}\/\d{1,20}_[a-f0-9]{6,40}(?:_[a-z0-9]{1,2})?\.jpg$/;
     const REFRESH_MS = 60000, RETRY_FIRST_MS = 5000, RETRY_MAX_MS = 30000, READ_TIMEOUT_MS = 15000, STALE_MS = 15000, MAP_WAIT_MS = 8000, MAP_STALL_MS = 30000;
     const CACHE_KEY = 'stray-map.cards.v1', CACHE_MAX_AGE = 10 * 60 * 1000, CACHE_MAX_CHARS = 2000000;
     const KINDS = { DOG: ['dog', '🐶'], CAT: ['cat', '🐱'], BIRD: ['bird', '🐦'], RABBIT: ['rabbit', '🐰'], OTHER: ['otherAnimal', '🐾'] };
@@ -122,9 +126,13 @@
     }
     const photoAlt = card => [kindName(card), regionLine(card, true)].filter(Boolean).join(' · ') || T.t('animalPhoto');
     const sourceLanguage = card => clean(card.locale) && /^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$/.test(card.locale) ? card.locale : '';
-    function photoUrl(card) {
+    // large: the detail sheet; thumbnails everywhere else.
+    function photoUrl(card, large = false) {
+        if (!ID.test(card.id)) return '';
+        const flickr = card.photo?.flickr, chosen = flickr && typeof flickr === 'object' ? (large ? flickr.url : flickr.thumbnailUrl) : null;
+        if (typeof chosen === 'string' && FLICKR_PHOTO.test(chosen)) return chosen;
         const expected = `/external-intake/v1/photo-media/${card.id}`;
-        return ID.test(card.id) && card.photo?.url === expected ? MEDIA + expected : '';
+        return card.photo?.url === expected ? MEDIA + expected : '';
     }
     function safeLink(value) {
         try {
@@ -152,9 +160,9 @@
     }
 
     // ---- photos ----
-    // The media endpoint allows each visitor 120 requests a minute and lets nothing be cached, so a page full of
-    // photos can run into the limit. Photos therefore load only when they come into view, a few at a time and under
-    // that limit, and one that fails is asked for again by itself before the page gives up on it.
+    // Cards saved before the move to Flickr still load from the media endpoint, which allows each visitor 120 requests
+    // a minute, so a page full of photos can run into the limit. Photos therefore load only when they come into view,
+    // a few at a time and under that limit, and one that fails is asked for again by itself before the page gives up on it.
     const PHOTO_PARALLEL = 6, PHOTO_PER_MINUTE = 100, PHOTO_RETRIES = [1500, 4000, 10000, 30000];
     const photoQueue = [], photoStamps = [];
     let photoActive = 0, photoTimer = null;
@@ -438,7 +446,7 @@
         if (el.detailPhoto.dataset.id !== card.id) {
             el.detailPhoto.dataset.id = card.id; el.detailPhoto.classList.remove('missing');
             const missing = () => { el.detailPhoto.classList.add('missing'); el.detailPhoto.replaceChildren(document.createTextNode(T.t('photoUnavailable'))); };
-            const url = photoUrl(card);
+            const url = photoUrl(card, true);
             // An earlier photo's request can fail after this one is on screen; only the image still in the frame may speak.
             if (url) { const img = document.createElement('img'); img.alt = photoAlt(card); el.detailPhoto.replaceChildren(img); loadPhoto(img, url, () => { if (img.isConnected) missing(); }, true); }
             else missing();
