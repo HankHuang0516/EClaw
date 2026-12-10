@@ -6,7 +6,8 @@
  *
  * Access: every byte of the page (HTML, scripts, styles) and every API answer except /access goes through the existing
  * authModule.authMiddleware + authModule.adminMiddleware (user_accounts.is_admin), unchanged. The page files live in
- * backend/aihankapps-hub/, outside public/, so the public static mount can never serve them. The path is reserved in
+ * backend/aihankapps-hub/, outside public/, so the public static mount can never serve them. One exception: GET of
+ * /alerts and /alerts/<ID> also accepts the hub reader key (AIHANKAPPS_HUB_READ_KEY, see READER_PATH). The path is reserved in
  * index.js before anonymous pageview tracking and public static serving, like /AiHankApps/admin-demos.
  *
  * The repository is public: the page's code is visible there, its numbers are not. Nothing this module reads from the
@@ -535,6 +536,26 @@ function decide(middleware, req) {
     });
 }
 
+// Hub reader key (Hank, 2026-12-10: 「我要你自己找問題就是不要人為介入」): a Claude Code session looks up the alerts and the
+// problem reports behind them by itself, without an administrator's browser session (which expires after 7 days). One long
+// random key, the Railway variable AIHANKAPPS_HUB_READ_KEY, sent as `Authorization: Bearer <key>`. It opens GET/HEAD of
+// /alerts and /alerts/<ID> only, with the same answers an administrator gets there; every other path and every write still
+// needs the administrator session. Unset, or shorter than READ_KEY_MIN characters: there is no key.
+const READ_KEY_MIN = 32;
+const READER_PATH = /^\/alerts(?:\/[^/]+)?\/?$/;
+function readerKey(value) {
+    const key = typeof value === 'string' ? value.trim() : '';
+    return key.length >= READ_KEY_MIN && !/\s/.test(key) ? key : null;
+}
+function readerKeyMatches(req, key) {
+    if (!key) return false;
+    const header = req.get('authorization');
+    const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
+    if (!match) return false;
+    const digest = value => crypto.createHash('sha256').update(value).digest();
+    return crypto.timingSafeEqual(digest(match[1]), digest(key));
+}
+
 const rates = new Map();
 function limited(req) {
     const now = Date.now();
@@ -635,7 +656,17 @@ function createRouters(options) {
         const admin = isReady() && await who(req) === 'admin';
         res.json({ success: true, admin });
     });
-    api.use(ready, authMiddleware, adminMiddleware);
+    // Everything below needs the administrator session, except that the hub reader key may read the alerts (see READER_PATH).
+    const readKey = readerKey(options.readKey);
+    const adminOnly = express.Router();
+    adminOnly.use(ready, authMiddleware, adminMiddleware);
+    api.use((req, res, next) => {
+        if (['GET', 'HEAD'].includes(req.method) && READER_PATH.test(req.path) && readerKeyMatches(req, readKey)) {
+            console.log(`[AiHankAppsHub] reader key: ${req.method} ${req.path}`);
+            return ready(req, res, next);
+        }
+        return adminOnly(req, res, next);
+    });
     hubQa.mount(api, { getPool, limited });
     // The last answer of each back-end's health check, from memory: cheap enough to ask every minute.
     api.get('/services', (_req, res) => res.json({ success: true, checkedAt: (options.now || Date.now)(), services: probes.latest() }));
