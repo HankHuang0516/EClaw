@@ -101,6 +101,24 @@ describe('gateway callback lifecycle', () => {
     await secondRun;
   });
 
+  it('does not register if shut down while waiting for the previous unregister', async () => {
+    const server = fakeEClaw({ deleteDelayMs: 2_500 });
+    const first = account('key-wait-abort', 'https://first.invalid');
+    const firstRun = startAccount(first.ctx);
+    await vi.advanceTimersByTimeAsync(100);
+    first.controller.abort();
+    await firstRun;
+
+    const second = account('key-wait-abort', 'https://second.invalid');
+    const secondRun = startAccount(second.ctx);
+    await vi.advanceTimersByTimeAsync(500);
+    second.controller.abort();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(secondRun).resolves.toBeUndefined();
+
+    expect(server.events).toEqual(['post https://first.invalid/eclaw-webhook', 'delete']);
+  });
+
   it('sends the session token with DELETE /register', async () => {
     const server = fakeEClaw();
     const run = account('key-token', 'https://token.invalid');

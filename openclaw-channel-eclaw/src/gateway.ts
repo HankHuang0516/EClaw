@@ -163,6 +163,10 @@ export async function startAccount(ctx: any): Promise<void> {
   const previousUnregister = pendingUnregisters.get(account.apiKey);
   if (previousUnregister) {
     await Promise.race([previousUnregister, waitOrAbort(UNREGISTER_WAIT_MS, signal)]);
+    if (signal?.aborted) {
+      unregisterWebhookToken(callbackToken);
+      return;
+    }
   }
 
   let refreshFailing = false;
