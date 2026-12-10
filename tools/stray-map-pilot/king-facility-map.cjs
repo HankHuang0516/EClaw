@@ -2,6 +2,7 @@
 // Independent candidate; not mounted by the production entry. Default closed.
 const { createHash } = require('node:crypto');
 const { FACILITY_ID } = require('./king-county-source.cjs');
+const { isStaticUrlOf } = require('./photo-flickr.cjs');
 const ID = /^photo_[a-f0-9]{32}$/;
 const decimal = /^-?(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,8})?$/;
 const LAT = 47.4084, LNG = -122.2548;
@@ -79,7 +80,8 @@ async function install(app, { pool, enabled = () => false, now = () => new Date(
     const options = { config: { rateLimit: { max: 30, timeWindow: '1 minute', keyGenerator: request => request.ip } } };
     async function media(id, withImage) {
         const [at,after] = windowAt(now);
-        return (await timed(pool, `SELECT t.image_hash${withImage ? ',t.image' : ''} ${eligibility} AND t.id=$4`, [FACILITY_ID,at,after,id]))[0];
+        return (await timed(pool, `SELECT t.image_hash,t.flickr_public,t.flickr_photo_id,t.flickr_url${withImage ? ',t.image' : ''} ${eligibility} AND t.id=$4`,
+            [FACILITY_ID,at,after,id]))[0];
     }
     app.get(PREFIX, options, async (request,reply) => {
         headers(reply);
@@ -121,6 +123,12 @@ async function install(app, { pool, enabled = () => false, now = () => new Date(
         headers(reply);
         if (!enabled() || !ID.test(request.params.id) || Object.keys(request.query || {}).length) return reply.code(404).send({error:'not_found'});
         try {
+            // Photos live on Flickr; a record saved before the move keeps its database copy until it has moved.
+            const flickr = await media(request.params.id,false);
+            if (flickr?.flickr_public === true && isStaticUrlOf(flickr.flickr_url, flickr.flickr_photo_id)) {
+                if (!enabled()) return reply.code(404).send({error:'not_found'});
+                return reply.code(302).header('Location', flickr.flickr_url).send();
+            }
             const row = await media(request.params.id,true);
             if (!row || !Buffer.isBuffer(row.image) || !row.image.length || row.image.length>5*1024*1024
                 || createHash('sha256').update(row.image).digest('hex') !== row.image_hash) return reply.code(404).send({error:'not_found'});

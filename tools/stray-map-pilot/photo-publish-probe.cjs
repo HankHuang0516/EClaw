@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const { generateKeyPairSync, sign } = require('node:crypto');
 const { install } = require('./photo-intake.cjs');
-const { createFlickrOutbox } = require('./photo-flickr-outbox.cjs');
+const { createFlickrPhotos } = require('./photo-flickr.cjs');
+const { createFlickrSync } = require('./photo-flickr-sync.cjs');
 const { sha } = require('./photo-contract.cjs');
 const { prepare } = require('./dot-submit.cjs');
 const { prepareMoa } = require('./moa-source.cjs');
@@ -33,15 +34,40 @@ async function main() {
     const settings = { workflowSha: PIN, now: () => clock, loadKeys: keys };
     const verifyRead = createSourceVerifier({ ...settings, audience: PHOTO_READ_AUDIENCE, photoRole: 'read' });
     const verifyWrite = createSourceVerifier({ ...settings, audience: PHOTO_AUDIENCE, photoRole: 'write' });
+    // Synthetic Flickr: records every call; image bytes never come back to the database.
+    const OWNER = '12345678@N01';
     let flickrUploads = 0;
-    const photoStorage = { async putImage({ bytes, mimeType }) {
-        assert.equal(mimeType, 'image/jpeg');
-        const metadata = await sharp(bytes).metadata();
-        assert.equal(metadata.format, 'jpeg');
-        assert.ok(!metadata.exif && !metadata.xmp && !metadata.iptc && !metadata.icc);
-        flickrUploads++;
-        return { storageProvider: 'flickr', storageKey: String(flickrUploads) };
-    } };
+    const flickrCalls = [];
+    const photoStorage = {
+        async putImage({ bytes, mimeType, context }) {
+            assert.equal(mimeType, 'image/jpeg');
+            assert.equal(context, 'external-lead');
+            const metadata = await sharp(bytes).metadata();
+            assert.equal(metadata.format, 'jpeg');
+            assert.ok(!metadata.exif && !metadata.xmp && !metadata.iptc && !metadata.icc);
+            flickrUploads++;
+            const id = String(9000 + flickrUploads);
+            flickrCalls.push(['upload', id]);
+            return { storageProvider: 'flickr', storageKey: id, sourceUrl: `https://www.flickr.com/photos/${OWNER}/${id}` };
+        },
+        async getPhotoInfo(id) { return { photo: { id, owner: { nsid: OWNER } } }; },
+        async publishImage(id) { flickrCalls.push(['publish', id]); },
+        async hideImage(id) { flickrCalls.push(['hide', id]); },
+        async deleteImage(id) { flickrCalls.push(['delete', id]); },
+    };
+    const flickrUrl = (id, suffix) => `https://live.staticflickr.com/65535/${id}_0a1b2c3d4e${suffix}.jpg`;
+    const flickrRest = async (method, params) => {
+        assert.equal(method, 'flickr.photos.getSizes');
+        return { stat: 'ok', sizes: { size: [
+            { label: 'Square', width: 75, height: 75, source: flickrUrl(params.photo_id, '_s'), media: 'photo' },
+            { label: 'Thumbnail', width: 100, height: 100, source: flickrUrl(params.photo_id, '_t'), media: 'photo' },
+            { label: 'Original', width: 128, height: 128, source: flickrUrl(params.photo_id, '_o'), media: 'photo' },
+        ] } };
+    };
+    const called = (kind, id) => flickrCalls.some(([k, value]) => k === kind && value === id);
+    const databaseImages = async () => (await pool.query(`SELECT
+        (SELECT count(*) FROM stray_dot_photo_v1.tips WHERE image IS NOT NULL)::int AS tips,
+        (SELECT count(*) FROM stray_dot_photo_v1.handoffs WHERE image IS NOT NULL)::int AS handoffs`)).rows[0];
     let runCount = 1000;
     function auth(role, branch = 'dot-photo-read/v1/' + 'a'.repeat(32), attempt = '1', audience = role === 'read' ? PHOTO_READ_AUDIENCE : PHOTO_AUDIENCE) {
         const seconds = Math.floor(clock / 1000);
@@ -57,9 +83,10 @@ async function main() {
     }
     try {
         await install(app, { pool, verifyRead, verifyWrite, sharp, inspectImage: inspectImageUpload,
-            inspectSafety: inspectPhotoSafety, photoStorage, enabled: () => enabled, now });
+            inspectSafety: inspectPhotoSafety, photoStorage, flickrRest, flickrSync: false, enabled: () => enabled, now });
         await app.ready();
-        const outbox = createFlickrOutbox({ pool, ready: async () => {}, storage: photoStorage });
+        const sync = createFlickrSync({ pool, ready: async () => {}, now, movePaceMs: 0, cooldownMs: 0,
+            flickr: createFlickrPhotos({ storage: photoStorage, rest: flickrRest }) });
         const hit = (method, path, headers, payload) => app.inject({ method, url: BASE + path, headers, payload });
         const get = (path, authorization) => hit('GET', path, authorization ? { authorization } : {});
         async function begin(value) {
@@ -196,9 +223,12 @@ async function main() {
                 if (options.method === 'PUT' && response.statusCode === 202) {
                     assert.deepEqual((await get('/photo-cards')).json().cards, []);
                     assert.equal(response.json().status, 'CHECKED_PRIVATE');
+                    // The private Flickr copy exists before commit; nothing is public yet.
+                    assert.ok(called('upload', '9001') && !called('publish', '9001'));
+                    assert.deepEqual(await databaseImages(), { tips: 0, handoffs: 0 });
                     const committed = await hit('POST', worker.path + '/commit', { authorization: worker.authorization });
                     assert.equal(committed.statusCode, 201, committed.body);
-                    await outbox.processOne();
+                    assert.ok(called('publish', '9001'));
                 }
                 return new Response(response.body, { status: response.statusCode });
             },
@@ -206,7 +236,6 @@ async function main() {
         const receipt = first.receipt;
         assert.match(receipt.id, /^photo_[a-f0-9]{32}$/);
         assert.equal(receipt.status, 'PUBLISHED');
-        await outbox.processOne();
         let storedReceipt;
         for (let attempt = 0; attempt < 20; attempt++) {
             storedReceipt = (await get('/photo-receipts/' + receipt.id, auth('read'))).json().receipt;
@@ -224,10 +253,16 @@ async function main() {
         assert.equal(same.statusCode, 200);
         assert.equal(same.json().receipt.id, receipt.id);
         assert.equal(same.json().receipt.submittedAt, receipt.submittedAt);
-        assert.equal((await pool.query('SELECT count(*)::int n FROM stray_dot_photo_v1.flickr_outbox WHERE photo_id=$1', [receipt.id])).rows[0].n, 1);
+        // A replay keeps the first photo and uploads nothing.
+        assert.equal(flickrUploads, 1);
+        assert.equal(firstStats.flickrPublic, 1);
+        assert.equal(firstStats.databaseImages, 0);
         const listing = await get('/photo-cards');
         const card = listing.json().cards[0];
         assert.equal(card.id, receipt.id);
+        assert.deepEqual(card.photo.flickr, { url: flickrUrl('9001', '_t'), thumbnailUrl: flickrUrl('9001', '_t'),
+            pageUrl: `https://www.flickr.com/photos/${OWNER}/9001` });
+        assert.equal(card.photo.url, `${BASE}/photo-media/${receipt.id}`);
         assert.equal(card.observation.value, '2026-11-25');
         assert.equal(card.observation.precision, 'DATE');
         assert.equal(card.observation.timeZone, 'America/Los_Angeles');
@@ -245,11 +280,13 @@ async function main() {
         assert.equal(card.mapMarkerEligible, false);
         assert.ok(!listing.body.includes(a.tip.source.recordKey) && !listing.body.includes('qa-private-proof')
             && !listing.body.includes('qa-local-a'));
+        // The old photo address now hands the browser to Flickr instead of sending bytes.
         const media = await get('/photo-media/' + receipt.id);
-        assert.equal(media.statusCode, 200);
+        assert.equal(media.statusCode, 302);
+        assert.equal(media.headers.location, card.photo.flickr.url);
+        // Not cached, so a withdrawn or expired photo stops being pointed at once the record changes.
         assert.equal(media.headers['cache-control'], 'no-store');
-        const stored = await sharp(media.rawPayload).metadata();
-        assert.ok(stored.format === 'jpeg' && !stored.exif && !stored.xmp && !stored.icc && !stored.orientation);
+        assert.equal(media.rawPayload.length, 0);
         clock++;
         const refreshed = await post({ ...a, sourceEvidence: { ...a.sourceEvidence, checkedAt: now() },
             publicDetails: { features: ['BLACK_COAT'], publishCaseLink: false, claimMethod: null } });
@@ -274,13 +311,24 @@ async function main() {
         const withdrawn = await post({ withdrawId: other.id });
         assert.equal(withdrawn.json().receipt.status, 'WITHDRAWN');
         assert.equal((await get('/photo-media/' + other.id)).statusCode, 404);
+        // The withdrawn record's Flickr copy is deleted on the next sync step, once.
+        assert.ok(called('publish', '9002') && !called('delete', '9002'));
+        await sync.tick();
+        assert.ok(called('delete', '9002'));
+        await sync.tick();
+        assert.equal(flickrCalls.filter(([kind, value]) => kind === 'delete' && value === '9002').length, 1);
+        const retired = (await get('/photo-receipts/' + other.id, auth('read'))).json().receipt;
+        assert.deepEqual(retired.photoStorage, { provider: 'flickr', status: 'WITHDRAWN' });
         assert.equal((await post(b)).statusCode, 409);
+        assert.equal(flickrUploads, 2);
         clock += 240001;
         // Seed independent synthetic rows in the isolated database to exercise the old capacity boundary.
         await pool.query(`INSERT INTO stray_dot_photo_v1.tips
-            (id,publisher,dataset,record_key,fingerprint,payload,evidence,image,image_hash,submitted_at,visible_until)
+            (id,publisher,dataset,record_key,fingerprint,payload,evidence,image,image_hash,submitted_at,visible_until,
+                flickr_photo_id,flickr_url,flickr_thumbnail_url,flickr_page_url,flickr_public)
             SELECT 'photo_' || md5('fixture-' || g), publisher, dataset, md5('key-' || g) || md5('key2-' || g),
-                fingerprint, payload, evidence, image, image_hash, submitted_at, visible_until
+                fingerprint, payload, evidence, image, image_hash, submitted_at, visible_until,
+                flickr_photo_id, flickr_url, flickr_thumbnail_url, flickr_page_url, flickr_public
             FROM stray_dot_photo_v1.tips CROSS JOIN generate_series(1,10) AS g WHERE id=$1`, [receipt.id]);
         c.sourceEvidence.checkedAt = now();
         const third = await post(c);
@@ -307,7 +355,7 @@ async function main() {
         assert.equal(globalCard.claim.url, 'https://www.pet.gov.tw/AnimalApp/AnnounceMent_Announce.aspx');
         assert.ok(!JSON.stringify(globalCard).includes('合成地址'));
         assert.equal(globalCard.photo.license, null);
-        assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 200);
+        assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 302);
         const globalWithdrawal = await post({ withdrawId: globalCard.id });
         assert.equal(globalWithdrawal.json().receipt.status, 'WITHDRAWN');
         assert.equal((await get('/photo-media/' + globalCard.id)).statusCode, 404);
@@ -355,6 +403,31 @@ async function main() {
         assert.equal(kingCard.claim.url, 'https://kingcounty.gov/LostAPet');
         assert.ok(!JSON.stringify(kingCard).includes('synthetic private location'));
         assert.equal((await post({ withdrawId: kingCard.id })).json().receipt.status, 'WITHDRAWN');
+        assert.equal(flickrUploads, 5);
+        assert.deepEqual(await databaseImages(), { tips: 0, handoffs: 0 });
+        // Without Flickr a new photo is refused instead of being kept in the database.
+        const bare = dependencies('fastify')();
+        await install(bare, { pool, verifyRead, verifyWrite, sharp, inspectImage: inspectImageUpload,
+            inspectSafety: inspectPhotoSafety, photoStorage: null, enabled: () => enabled, now });
+        await bare.ready();
+        try {
+            const lone = await fixture('qa-no-flickr', '#5A4A3A');
+            lone.sourceEvidence.checkedAt = now();
+            const raw = Buffer.from(JSON.stringify(lone)), handoff = makeHandoff(raw);
+            runCount++;
+            const authorization = auth('write', handoff.branch);
+            const path = BASE + '/photo-handoffs/' + handoff.id;
+            assert.equal((await bare.inject({ method: 'POST', url: path + '/open', headers: { authorization } })).statusCode, 201);
+            const refused = await bare.inject({ method: 'PUT', url: path + '/content', payload: raw, headers: {
+                'x-photo-handoff-proof': handoff.proof, 'content-type': 'application/json', 'idempotency-key': lone.tip.source.recordKey } });
+            assert.equal(refused.statusCode, 503, refused.body);
+            assert.equal(refused.json().error, 'PHOTO_STORAGE_UNAVAILABLE');
+            assert.equal((await bare.inject({ method: 'GET', url: BASE + '/photo-status', headers: { authorization: auth('read') } }))
+                .json().photoStorage, 'UNAVAILABLE');
+        } finally { await bare.close(); }
+        assert.equal(flickrUploads, 5);
+        assert.deepEqual(await databaseImages(), { tips: 0, handoffs: 0 });
+        assert.equal((await get('/photo-status', auth('read'))).json().photoStorage, 'FLICKR_ONLY');
         enabled = false;
         assert.equal((await get('/photo-cards')).statusCode, 503);
         console.log(JSON.stringify({ synthetic: true, receipts: [receipt, other].map(row => 'masked-' + sha(row.id).slice(0, 12)),
@@ -365,7 +438,8 @@ async function main() {
             enrichedSingleCard: true, updatedDetailsKeptReceipt: true, unsafePublicDetailsRejected: unsafeDetails.length + 1,
             twoDifferentCasesWithinHour: true, acceptsBeyondTen: true, paginatedVisibleCards: 12,
             globalCaseAccepted: true, globalReplaySameReceipt: true, globalLocalePreserved: true, globalWithdrawalHidden: true,
-            flickrOutboxStored: true, flickrOutboxReplayOneJob: true, scopedAggregateCounts: true,
+            flickrOnlyStorage: true, noDatabaseImages: true, mediaRedirectsToFlickr: true, replayDidNotUpload: true,
+            withdrawnDeletedOnFlickr: true, refusedWithoutFlickr: true, scopedAggregateCounts: true,
             montgomeryClaimCard: true, kingShelterCustodyCard: true }));
     } finally { await app.close(); await pool.end(); }
 }

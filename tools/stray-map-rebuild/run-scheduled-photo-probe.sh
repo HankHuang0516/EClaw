@@ -2,12 +2,12 @@
 set -euo pipefail
 
 project_root="$(cd "$(dirname "$0")/../.." && pwd)"
-node_image=stray-map-release-preflight:3ec76d896
+node_image="${STRAY_PREFLIGHT_IMAGE:-stray-map-release-preflight:3ec76d896}"
 postgres_image=postgis/postgis:17-3.5
 case "${1:-scheduled}" in
     scheduled) fixture_db=stray_photo_schedule_fixture; probe=tools/stray-map-rebuild/scheduled-photo-probe.cjs ;;
     publish) fixture_db=stray_photo_publish_fixture; probe=tools/stray-map-pilot/photo-publish-probe.cjs ;;
-    flickr) fixture_db=stray_flickr_outbox_fixture; probe=tools/stray-map-pilot/photo-flickr-outbox-probe.cjs ;;
+    flickr) fixture_db=stray_flickr_sync_fixture; probe=tools/stray-map-pilot/photo-flickr-sync-probe.cjs ;;
     moa-refresh) fixture_db=stray_moa_refresh_fixture; probe=tools/stray-map-pilot/moa-refresh-probe.cjs ;;
     vienna-refresh) fixture_db=stray_vienna_refresh_fixture; probe=tools/stray-map-pilot/vienna-refresh-probe.cjs ;;
     montgomery-refresh) fixture_db=stray_montgomery_refresh_fixture; probe=tools/stray-map-pilot/montgomery-refresh-probe.cjs ;;

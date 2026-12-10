@@ -2,7 +2,7 @@
 set -euo pipefail
 project_root="$(cd "$(dirname "$0")/../.." && pwd)"
 storage_root=/Volumes/ProjectsData/portfolio-private-staging
-node_image=stray-map-release-preflight:3ec76d896
+node_image="${STRAY_PREFLIGHT_IMAGE:-stray-map-release-preflight:3ec76d896}"
 postgres_image=postgis/postgis:17-3.5
 [[ -d "$storage_root" ]]
 python3 /Volumes/ProjectsData/check_storage.py >/dev/null
