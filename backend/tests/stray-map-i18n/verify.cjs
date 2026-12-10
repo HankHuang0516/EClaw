@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 88);
+    assert.equal(keys.length, 305);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -27,6 +27,12 @@ test('eight languages have identical keys, nonempty values and interpolation con
     }
 });
 
+// The pages never ask a visitor to try again: anything that can be asked again is asked again by the page itself.
+test('no text in any language asks the visitor to try again', () => {
+    const tryAgain = [/重試|稍後再試|再試一次|重试|稍后再试|再试一次/, /try again|retry/i, /再試行|もう一度お試し/, /다시 시도/, /ลองอีกครั้ง|ลองใหม่/, /thử lại/i, /coba lagi/i];
+    for (const lang of languages) for (const key of keys) for (const pattern of tryAgain) assert(!pattern.test(catalog[lang][key]), `${lang}.${key}: ${catalog[lang][key]}`);
+});
+
 test('bundled browser data exactly matches the maintained JSON catalog', () => {
     const sandbox = {window:{}};
     vm.runInNewContext(fs.readFileSync(path.join(dir,'catalog-data.js'),'utf8'), sandbox);
@@ -34,7 +40,8 @@ test('bundled browser data exactly matches the maintained JSON catalog', () => {
 });
 
 test('settings keys cover every currently rendered label and dynamic state', () => {
-    const expected = ['back','settings','settingsPageTitle','languageLabel','feedback','intro','category','bug','feature','other','message','hint','submit','sending','saved','invalid','waiting','support','promise','funds','unavailable','leavePrompt'];
+    const expected = ['back','settings','settingsPageTitle','languageLabel','feedback','intro','category','bug','feature','other','message','hint','submit','sending','saved','invalid','waiting','support','promise','funds','unavailable','leavePrompt',
+        'myAnimals','myAnimalsNote','myAnimalsNone','myAnimalsUnavailable','showOnMap','deleteMyAnimal','deleting','deleteConfirmTitle','deleteConfirmBody','deleted','deleteNotDone','limitUntil','termsUpdatedOnMap','reconnecting'];
     for (const lang of languages) for (const key of expected) assert(catalog[lang][key], `${lang}.${key}`);
     // Current settings.js uses "title" for the heading; the integration mapping intentionally uses "settings".
     const source = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/stray-map-settings/settings.js'), 'utf8');
@@ -51,13 +58,31 @@ test('every text key the pages use exists, and the catalog carries no key that n
     for (const match of kinds[1].matchAll(/\[\s*'([A-Za-z]+)'/g)) used.add(match[1]);
     for (const match of types[1].matchAll(/:\s*'([A-Za-z]+)'/g)) used.add(match[1]);
     assert.equal(used.size, 8, [...used].join());
-    for (const file of ['stray-map/index.html','stray-map/app.js','stray-map/region-map.js','stray-map-settings/settings.js','stray-map-settings/index.html']) {
+    // Marking an animal names its animal types, statuses, conditions, answers, report reasons and photo address
+    // problems in tables too; each table maps a value the App API uses to a key.
+    const table = (file, name) => {
+        const match = fs.readFileSync(path.join(root, file), 'utf8').match(new RegExp(`const ${name} = \\{([^}]+)\\}`));
+        assert(match, `${name} is where this check expects it, in ${file}`);
+        return match[1];
+    };
+    const before = used.size;
+    for (const match of table('stray-map/animals.js', 'ANIMALS').matchAll(/\[\s*'([A-Za-z]+)'\s*,/g)) used.add(match[1]);
+    for (const [file, name] of [['stray-map/animals.js','STATUSES'],['stray-map/animals.js','CONDITIONS'],['stray-map/animals.js','ANSWERS'],['stray-map/marks.js','REASONS'],['stray-map/report.js','URL_ERRORS']]) {
+        for (const match of table(file, name).matchAll(/:\s*'([A-Za-z]+)'/g)) used.add(match[1]);
+    }
+    assert(used.size - before >= 70, 'the marking tables were read');
+    for (const file of ['stray-map/index.html','stray-map/app.js','stray-map/region-map.js','stray-map/animals.js','stray-map/marks.js','stray-map/report.js','stray-map-settings/settings.js','stray-map-settings/index.html']) {
         const source = fs.readFileSync(path.join(root, file), 'utf8');
-        for (const pattern of [/\bT\.t\(\s*'([A-Za-z]+)'/g, /\bt\(\s*'([A-Za-z]+)'/g, /setStatus\(\s*'([A-Za-z]+)'/g, /data-stray-i18n(?:-placeholder|-aria)?="([A-Za-z]+)"/g, /node\(\s*'[a-z0-9]+'\s*,\s*'([A-Za-z]+)'/g]) {
+        for (const pattern of [/\bT\.t\(\s*'([A-Za-z]+)'/g, /\bt\(\s*'([A-Za-z]+)'/g, /setStatus\(\s*'([A-Za-z]+)'/g, /data-stray-i18n(?:-placeholder|-aria)?="([A-Za-z]+)"/g, /'data-stray-i18n(?:-placeholder|-aria)?'\s*:\s*'([A-Za-z]+)'/g, /node\(\s*'[a-z0-9]+'\s*,\s*'([A-Za-z]+)'/g]) {
             for (const match of source.matchAll(pattern)) used.add(match[1]);
         }
         // T.t(condition ? 'one' : 'other', …): both are keys.
         for (const match of source.matchAll(/\bT\.t\([^?'"]*\?\s*'([A-Za-z]+)'\s*:\s*'([A-Za-z]+)'/g)) { used.add(match[1]); used.add(match[2]); }
+        // Status lines that follow the language: say(node, 'key'), say(node, condition ? 'one' : 'other'), note('key'),
+        // and a photo's problem kept as a key.
+        for (const pattern of [/\bsay\(\s*[\w.]+\s*,\s*'([A-Za-z]+)'/g, /\bnote\(\s*'([A-Za-z]+)'/g]) for (const match of source.matchAll(pattern)) used.add(match[1]);
+        for (const match of source.matchAll(/\bsay\(\s*[\w.]+\s*,\s*(?:[^?'"()]|'[^']*')*\?\s*(?:'([A-Za-z]+)'|null)\s*:\s*'([A-Za-z]+)'/g)) { if (match[1]) used.add(match[1]); used.add(match[2]); }
+        for (const match of source.matchAll(/\bproblem\s*[:=][^?;]*\?\s*'([A-Za-z]*)'\s*:\s*'([A-Za-z]+)'/g)) { if (match[1]) used.add(match[1]); used.add(match[2]); }
         // Keys listed in an array and looped over, as the settings page does for options and notes.
         for (const list of source.matchAll(/\[((?:'[A-Za-z]+'\s*,\s*)+'[A-Za-z]+')\]\.forEach\(/g)) for (const key of list[1].matchAll(/'([A-Za-z]+)'/g)) used.add(key[1]);
     }
@@ -100,7 +125,7 @@ test('safe text rendering and long values at mobile and desktop widths', async (
                     const x = window.StrayMapI18n.create(catalog,lang); const main=document.querySelector('main'); main.replaceChildren();
                     for (const key of Object.keys(catalog[lang])) {
                         const p=document.createElement('p');
-                        p.textContent=x.t(key,{value:attack,region:attack,country:attack,date:attack,time:attack,count:10000,total:10000,regions:10000,name:attack}); main.append(p);
+                        p.textContent=x.t(key,{value:attack,region:attack,country:attack,date:attack,time:attack,count:10000,total:10000,current:10000,completed:10000,regions:10000,name:attack}); main.append(p);
                     }
                     return { count:main.children.length, html:main.querySelectorAll('img,script').length, pwned:!!window.pwned,
                         overflow:document.documentElement.scrollWidth > window.innerWidth, source:main.children[Object.keys(catalog[lang]).indexOf('source')].textContent };
