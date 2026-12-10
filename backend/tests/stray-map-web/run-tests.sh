@@ -7,4 +7,5 @@ NODE_PATH="${NODE_PATH:-$PWD/backend/node_modules}" exec node --test --test-conc
     backend/tests/stray-map-web/bridge.test.cjs \
     backend/tests/stray-map-web/select-batch.test.cjs \
     backend/tests/stray-map-i18n/verify.cjs \
-    backend/tests/stray-map-web/ui.test.cjs
+    backend/tests/stray-map-web/ui.test.cjs \
+    backend/tests/stray-map-web/report.test.cjs

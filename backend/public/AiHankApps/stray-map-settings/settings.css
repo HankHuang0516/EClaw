@@ -19,4 +19,17 @@ body { margin: 0; }
 .sm-settings [role=status] { min-height: 1.6em; white-space: pre-wrap; color: #2c6a5c; }
 .sm-settings .note { font-size: 14px; }
 .sm-settings :focus-visible { outline: 3px solid #39806f; outline-offset: 2px; }
+.sm-mine-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.sm-mine-list:empty { display: none; }
+.sm-settings .sm-mine [role=status]:empty { min-height: 0; margin: 0; }
+.sm-mine-item { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 12px; align-items: start; padding: 12px; border: 1px solid #e4e6da; border-radius: 14px; background: #fffdf7; }
+.sm-mine-photo { width: 56px; height: 56px; display: grid; place-items: center; overflow: hidden; border: 3px solid var(--ring, #4b9b8a); border-radius: 50%; background: #f1ecdf; font-size: 26px; }
+.sm-mine-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sm-mine-text { display: grid; gap: 2px; min-width: 0; }
+.sm-mine-text strong { font-size: 15px; line-height: 1.45; }
+.sm-mine-text span { color: #5a6a70; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.sm-mine-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.sm-settings .sm-mine-actions button { flex: 1 1 140px; min-height: 44px; margin-top: 0; padding: 8px 16px; }
+.sm-settings button.sm-secondary { border: 1px solid #cfd6cd; background: #fff; color: #24333b; }
+.sm-settings button.sm-danger { border: 1px solid #efc7c0; background: #fff; color: #a12a1b; }
 @media (max-width: 600px) { .sm-settings { padding: 12px 16px calc(48px + env(safe-area-inset-bottom)); } .sm-settings section { padding: 16px; } }

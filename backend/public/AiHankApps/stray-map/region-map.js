@@ -1,16 +1,20 @@
 /* Photo thumbnails at the centre of each region. Regions whose thumbnails would overlap at the
-   current zoom share one thumbnail. One tap on any thumbnail opens its photos in place; it never zooms. */
+   current zoom share one thumbnail. One tap on any thumbnail opens its photos in place; it never zooms. The map
+   itself zooms in to street level for the animals Stray Map users marked at exact spots (marks.js); a region
+   thumbnail stands for a whole region, so past REGION_MAX_ZOOM the thumbnails step aside. */
 (() => {
     'use strict';
     const TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
     const ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors';
     const MERGE_DISTANCE = 48;   // CSS pixels between two thumbnail centres; closer than this and they share one
+    const REGION_MAX_ZOOM = 11, STREET_MAX_ZOOM = 18;
+    const created = [], waiting = new Set();
 
     function create({ root, photoUrl, loadPhoto, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, onMove = () => {}, initialView, homeCountry, reduceMotion = () => false }) {
         const L = window.L, Regions = window.StrayMapRegions;
         if (!(root instanceof HTMLElement) || !L || !Regions) return null;
         const still = reduceMotion();
-        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: 11, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still }).setView([23.7, 121], 7);
+        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still }).setView([23.7, 121], 7);
         const tiles = L.tileLayer(TILES, { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: ATTRIBUTION }).addTo(map);
         // Say the background is missing only when a whole screen of it failed; one lost tile is not worth a notice.
         let tileLoads = 0, tileErrors = 0, tilesFailed = false;
@@ -74,6 +78,11 @@
         // A thumbnail is kept for as long as it stands for the same regions and shows the same photo; a changed count
         // only rewrites its number, so the photo is not asked for again.
         function draw() {
+            // Closer than region level a thumbnail would sit on one street as if its animals were found there. The
+            // thumbnails are only hidden, not rebuilt, so zooming back out does not ask for their photos again.
+            const shown = map.getZoom() <= REGION_MAX_ZOOM;
+            root.classList.toggle('regions-stepped-aside', !shown);
+            if (!shown) return;
             const next = new Map();
             for (const cluster of clusters()) {
                 const keys = cluster.members.map(member => member.key), lead = cluster.members[0].cards[0];
@@ -126,7 +135,7 @@
         }
         map.on('click', onBlankClick);
 
-        return {
+        const api = Object.freeze({
             setItems(list) {
                 cards = list; regroup();
                 if (!placed) {
@@ -136,13 +145,19 @@
                 draw();
             },
             setOpen(keys) { openKeys = keys; for (const entry of markers.values()) entry.button.setAttribute('aria-expanded', String(entry.keys.some(key => keys.includes(key)))); },
-            focus(key) { const centre = Regions.centre(key); if (centre) { auto = false; map.flyTo(centre, Math.max(map.getZoom(), 9), { animate: !reduceMotion(), duration: 0.5 }); } },
+            focus(key) { const centre = Regions.centre(key); if (centre) { auto = false; map.flyTo(centre, Math.min(REGION_MAX_ZOOM, Math.max(map.getZoom(), 9)), { animate: !reduceMotion(), duration: 0.5 }); } },
+            // Shows one exact spot at street level, as the App does for a record's last sighting.
+            showSpot(latitude, longitude) { auto = false; map.flyTo([latitude, longitude], 17, { animate: !reduceMotion(), duration: 0.6 }); },
             // Hands keyboard focus back to the thumbnail a closed sheet belonged to.
             focusPin(keys) { const entry = [...markers.values()].find(item => item.keys.some(key => keys.includes(key))); if (entry) entry.button.focus({ preventScroll: true }); },
             // Slides the map (never zooms it), so a thumbnail under the open photos comes out beside them.
             panBy(offset) { map.panBy(offset, { animate: !reduceMotion(), duration: 0.35 }); },
-            // Where on the screen the thumbnail standing for these regions is now, for photos to fly back into.
-            pinRect(keys) { const entry = [...markers.values()].find(item => item.keys.some(key => keys.includes(key))); return entry ? entry.button.getBoundingClientRect() : null; },
+            // Where on the screen the thumbnail standing for these regions is now, for photos to fly back into; none
+            // while the thumbnails have stepped aside for street level.
+            pinRect(keys) {
+                const entry = [...markers.values()].find(item => item.keys.some(key => keys.includes(key))), box = entry?.button.getBoundingClientRect();
+                return box && box.width ? box : null;
+            },
             // A region's centre in screen coordinates, for the line from a photo to where it is.
             regionPoint(key) {
                 const centre = Regions.centre(key);
@@ -153,8 +168,15 @@
             relabel() { labelZoom(); for (const entry of markers.values()) label(entry); },
             invalidate() { map.invalidateSize({ animate: false }); draw(); },
             unplacedCount: () => unplaced,
+            regionsShown: () => map.getZoom() <= REGION_MAX_ZOOM,
             getView,
-        };
+            leaflet: map,
+        });
+        created.push(api);
+        for (const listener of waiting) listener(api);
+        return api;
     }
-    window.StrayRegionMap = Object.freeze({ create });
+    // Other layers (the animals users marked) attach themselves to the map whenever the page creates it.
+    function onCreate(listener) { waiting.add(listener); for (const api of created) listener(api); }
+    window.StrayRegionMap = Object.freeze({ create, onCreate, REGION_MAX_ZOOM });
 })();
