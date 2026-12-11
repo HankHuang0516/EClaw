@@ -11,12 +11,14 @@
 // through only when it reads from left to right, each digit in exactly one part, as
 //  - a shelter case number on its own, written right after its letters and with no letter right after it
 //    (GAAAG1151210003: an ROC date and a three-digit count); or
-//  - a date, then maybe a second date that ends a range, then maybe one more part: a time (14:30) or a time range
-//    (09:00-17:00); or, right before a Chinese character, an end date without a year (2026-12-10 12/24截止) or a
-//    number of one or two digits with two decimals at most (2026-12-10 14時, an age or a weight on the next line: 3歲,
-//    13.5公斤). A date is year-month-day, the year 20xx or an ROC year 100-129, with the same -, / or . twice, with
-//    spaces, or written together (20261210), and it must be a real day. A second date is in the same kind of year and
-//    falls on the first date or within a year after it; an end date without a year falls within the year after it.
+//  - a date, then maybe either a second date that ends a range (and after it maybe a time, a time range or a number as
+//    below), or one more part: a time (14:30, 24:00) or a time range (09:00-17:00); or, right before a Chinese
+//    character, an end date without a year (2026-12-10 12/24截止) or a number of up to three digits (2026-12-10 14時,
+//    an age or a weight on the next line: 3歲, 13.5公斤, 150公克). A date is year-month-day, the year 20xx or an ROC
+//    year 100-129, with the same -, / or . twice, with spaces, or written together (20261210), and it must be a real
+//    day. A second date is written the same way as the first, not together, and falls on it or within a year after
+//    it; an end date without a year falls within the year after the date. Two parts are joined by one mark at most,
+//    with or without spaces around it.
 // A number with a +, with a digit left over, or that starts any other way (0912 2026-12-10, 09:12-2026-1-2,
 // (02)25-12-2026, 1121210003 on its own) is refused as before. So the rule never refuses a text the old rule accepted,
 // and a phone number in its usual grouping is still refused next to a date, a time or a case number, or joined to one.
@@ -28,7 +30,7 @@
 
 const MARK = 'containsPhoneNumber';
 const COMPILED_MODERATION_SHA256 = 'b976d29d4ea2e18c5288ffa62c5ce313b5f8b57acc226218f4d6007757b5b0a7';
-const PATCHED_MODERATION_SHA256 = '91d3ea7dbcb3ef224f1f1479f9b6b2e00a1c405e2b08587cf209d75946553fbb';
+const PATCHED_MODERATION_SHA256 = '3d5ae9e4fbccaf03b94f569a69875b7c09b671892be12d99a75af4810f533a56';
 const PATTERN_LINE = String.raw`const PHONE_NUMBER_RE = /\+?\d[\d\s\-]{7,}\d/;`;
 const CHECK_LINE = '    if (PHONE_NUMBER_RE.test(collapsed)) {';
 const NEW_CHECK_LINE = `    if (${MARK}(collapsed)) {`;
@@ -37,14 +39,14 @@ const BLOCK = String.raw`
 ${COMMENT_LINE}
 const WRITTEN_NUMBER_RE = /[\s0-9()+\-\/.:\u2010-\u2015\u2212\uFF08\uFF09\uFF0B\uFF0D-\uFF1A]+/g;
 const NUMBER_PARTS = [
-    { kind: "date", year: 1, month: 3, day: 4, re: /(20\d\d|1[0-2]\d)\s?([-\/.\u2010-\u2015\u2212\uFF0D-\uFF0F])\s?(0?[1-9]|1[0-2])\s?\2\s?(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
+    { kind: "date", year: 1, sep: 2, month: 3, day: 4, re: /(20\d\d|1[0-2]\d)\s?([-\/.\u2010-\u2015\u2212\uFF0D-\uFF0F])\s?(0?[1-9]|1[0-2])\s?\2\s?(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
     { kind: "date", year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)\s(0?[1-9]|1[0-2])\s(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
-    { kind: "date", year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
+    { kind: "date", together: true, year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
     { kind: "case", year: 1, month: 2, day: 3, re: /(1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}(?![0-9\uFF10-\uFF19])/y },
-    { kind: "times", re: /(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d\s?[-\u2010-\u2015\u2212\uFF0D]\s?(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d(?![0-9\uFF10-\uFF19])/y },
-    { kind: "time", re: /(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d(?:\s?[:\uFF1A]\s?[0-5]\d)?(?![0-9\uFF10-\uFF19])/y },
+    { kind: "times", re: /(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d\s?[-\u2010-\u2015\u2212\uFF0D]\s?(?:(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d|24\s?[:\uFF1A]\s?00)(?![0-9\uFF10-\uFF19])/y },
+    { kind: "time", re: /(?:(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d(?:\s?[:\uFF1A]\s?[0-5]\d)?|24\s?[:\uFF1A]\s?00(?:\s?[:\uFF1A]\s?00)?)(?![0-9\uFF10-\uFF19])/y },
     { kind: "monthDay", month: 1, day: 2, re: /(0?[1-9]|1[0-2])\s?[-\/.\u2010-\u2015\u2212\uFF0D-\uFF0F]\s?(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
-    { kind: "short", re: /\d\d?(?:\.\d\d?)?(?![0-9\uFF10-\uFF19])/y }
+    { kind: "short", re: /(?:(?:0|[1-9]\d{0,2})\.\d\d?|\d{1,3})(?![0-9\uFF10-\uFF19])/y }
 ];
 const NUMBER_PART_NEXT = {
     date: ["date", "times", "time", "monthDay", "short"],
@@ -65,9 +67,10 @@ function isCalendarDay(year, month, day) {
 }
 // start: the date the number begins with, which a second date (the end of a range) and an end date without a year go
 // with. A year of three digits is an ROC year. An end date without a year is in the year of the start date, or in the
-// next one when it comes earlier in the year.
+// next one when it comes earlier in the year. form: how a date is written (which pattern, and which mark). A date
+// written together does not end a range: a phone number can end in eight digits that read as one (02-20261210).
 function readNumberPart(body, at, kinds, start) {
-    for (const part of NUMBER_PARTS) {
+    for (const [index, part] of NUMBER_PARTS.entries()) {
         if (!kinds.includes(part.kind))
             continue;
         part.re.lastIndex = at;
@@ -91,10 +94,12 @@ function readNumberPart(body, at, kinds, start) {
             continue;
         if (!isCalendarDay(year, month, day))
             continue;
-        const date = { roc, year, month, day, time: Date.UTC(year, month - 1, day) };
+        const form = index + (part.sep ? found[part.sep] : "");
+        const date = { roc, form, year, month, day, time: Date.UTC(year, month - 1, day) };
         if (part.kind !== "date" || !start)
             return { kind: part.kind, end, start: part.kind === "date" ? date : start };
-        if (date.roc === start.roc && date.time >= start.time && date.time - start.time <= 366 * 86400000)
+        if (!part.together && date.form === start.form && date.roc === start.roc && date.time >= start.time
+            && date.time - start.time <= 366 * 86400000)
             return { kind: "endDate", end, start };
     }
     return null;
@@ -124,6 +129,8 @@ function isDatesAndCaseNumbers(number, glued, beforeChinese) {
         at = part.end;
         while (at < end && !isDigitChar(body[at]))
             at++;
+        if (!/^\s?\S?\s?$/.test(body.slice(part.end, at)))
+            return false;
     }
     return true;
 }

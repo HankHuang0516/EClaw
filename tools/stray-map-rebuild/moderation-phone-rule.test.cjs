@@ -54,7 +54,6 @@ const dates = [
     '2026-12-10 - 2026-12-24',
     '公告期間 2026-12-10-2026-12-24',
     '公告期間 2026-12-10/2026-12-24',
-    '公告 20261210-20261224',
     '公告期間 2026-12-10-24 截止',
     '公告期間 2026-12-10 - 12-24 截止',
     '公告 2024-02-01 - 02-29 截止',
@@ -77,6 +76,18 @@ const dates = [
     '入所日期:2026-12-10',
     '2024-02-29',
     '113-02-29',
+    '拾獲 2026-12-10\n150公克',
+    '報名截止 2026-12-10 24:00',
+    '開放時段 2026-12-10 09:00-24:00',
+    '2026-12-10 - 2026-12-10',
+    '公告 2023-01-01 - 2024-01-02',
+    '公告期間 2026-12-10 - 2026-12-11 09:00-17:00',
+    '公告期間 2026-12-10 - 2026-12-11\n0.25公斤',
+    '日期 2026-12-10 0.50公斤',
+    '公告 2026-12-10 - 2026-12-24 24:00',
+    '報名截止 2026-12-10 24:00:00',
+    '公告 2026/12/10 - 2026/12/24',
+    '拾獲 2026-12-10\n體重 1,200公克',
 ];
 const caseNumbers = [
     'GAAAG1151210003 male',
@@ -108,6 +119,7 @@ const withPhone = [
     'GAAAG11512100030912345678',
     '20261210-0912345678',
     '2026-12-10 +3',
+    '聯絡 2026-12-02-2026-1210',
 ];
 // A phone number whose digits are grouped to look like dates, times or case numbers: two parts may not share a digit,
 // the number must start with a year or a case number, and the marks around it (/ ( ) + :) belong to it.
@@ -154,15 +166,23 @@ const phoneWrittenAsDates = [
     'TEL1201212000-1號',
     '2026-09-12-120-2-6-1號',
     '電話 120-2-5-120-1-29',
+    '聯絡 2026-12-02-20261210',
+    '聯絡 2026-12-04 20261210',
+    '聯絡 20261202-20261210',
+    '聯絡 20261202 20261210',
+    '聯絡 1151203-1151210',
+    '電話 2025-5-5--01-23號',
 ];
 // Not a real day of the calendar.
 const notDays = ['2026-02-30', 'GAAAG1150231003', '2025-02-29', '115-02-29', 'GAAAG1150229001', '115-13-01', '公告 2026-02-01 - 02-29 截止',
-    '公告 2025-12-31 - 02/29截止'];
+    '公告 2025-12-31 - 02/29截止', '公告 2024-12-31 - 02.29截止'];
 // Kept refused on purpose: day-month-year is not written in Taiwan; a time first, anything after a time, and a time
 // range without colons can be a phone number; ROC years before 100 and years before 2000 are left out; a case number
 // is taken only on its own and right after its letters (ten digits on their own can be a phone number), not in pieces;
-// a second date only ends a range (the same kind of year, on or after the first date, within a year); a short number
-// or an end date without a year is taken only right before a Chinese character; a + is never taken.
+// a second date only ends a range (written the same way as the first, not together, on or after it, within a year);
+// two parts are joined by one mark at most; a short number or an end date without a year is taken only right before
+// a Chinese character, and a short number has two decimals at most and no thousands comma; a time range has no
+// seconds and does not start at 24:00; digits are not mixed with full-width ones; a + is never taken.
 const keptRefused = ['10-12-2026', '12-25-2026', '14:30 2026-12-10', '開放時段 0930-1730', '2345-0912', '099-12-10',
     '1999-12-31', 'GAAAG1151210-003', 'GAAAG115-12-10-003', '2026-12-10 3kg', '公告期間 2026-12-10-24，',
     '公告期間 2026-12-10-24', '收容編號：GAAAG-1151210003', '收容編號：GAAAG 1151210003', '收容編號：1151210003',
@@ -171,12 +191,15 @@ const keptRefused = ['10-12-2026', '12-25-2026', '14:30 2026-12-10', '開放時�
     '公告期間 2026-12-10 14:30 - 2026-12-24 17:00', '公告期間 2026-12-10 - 12/24 17:00截止', '入所日期 2026-12-10\n0-1歲',
     '收容編號 GAAAG1151210003\n2026-12-10T14:30', '收容編號 GAAAG1151210003. 2026-12-10 入所', '收容編號 GAAAG1151210003\n3歲',
     '公告期間 2026-12-24 - 2026-12-10', '公告期間 2026-12-10 - 115-12-24', '公告期間 2026-12-10 - 2028-01-05',
-    '2026-12-10 2026-12-24 2026-12-31'];
+    '2026-12-10 2026-12-24 2026-12-31', '公告 20261210-20261224', '公告 2023-01-01 - 2024-01-03',
+    '公告期間 2026-12-10 - 2026-12-11 12/24截止', '2026-12-10 - 2026/12/24', '2026-12-10 -- 2026-12-24', '入所 115-12-10 ０９：００',
+    '拾獲 2026-12-10\n1,200公克', '拾獲 2026-12-10\n1.250公斤', '入所 2026-12-10＋已打疫苗', '開放時段 2026-12-10 09:00:00-17:00:00',
+    '2026-12-10 24:00:01', '2026-12-10 24:00-09:00'];
 const phones = [
     '0912-345-678', '0912345678', '0912 345 678', '02-2345-6789', '(02)2345-6789', '+886 912 345 678',
     '+886-912-345-678', '886912345678', '06-12-20-34-56', '03-12-2045-678', '0912-12-2026', '+33 6 12 34 56 78',
     '206 555 0123', '0800-202-612', '07-123-4567', '+886 (0)912-345-678', '13812345678', '138 1231 5678', '+1 202 612 1012',
-    '202-612-1012', '02 2512 2026',
+    '202-612-1012', '02 2512 2026', '02-20261210',
 ];
 const lettersAndPhone = [
     'TEL0912345678', 'LINE0912345678', 'LINEID0912345678', 'ID0912345678', 'WA0912345678', 'CALL0912345678',
@@ -258,10 +281,12 @@ test('a Taiwan phone number, or one written with +, stays refused however its di
 test('a Taiwan phone number in its usual grouping stays refused after a date or a case number, or finishing one', () => {
     const written = ['0912-202-612', '0912 202 612', '0912202612', '0912-202612', '0912-120-216', '0912 120 216', '02-2520-2612',
         '(02)2520-2612', '02 2520 2612', '0225202612', '04-2345-6789', '(04)2345-6789', '07-123-4567', '07 123 4567',
-        '0800-202-612', '0800 202 612', '+886 912 202 612', '+886-2-2520-2612', '886 912 202 612'];
+        '0800-202-612', '0800 202 612', '+886 912 202 612', '+886-2-2520-2612', '886 912 202 612', '02-20261210', '02 20261210',
+        '0220261210', '(02)20261210', '04-20251231'];
     const heads = ['', '2026-', '2026-1', '2026-12-', '2026-12-1', '2026 12 ', '115-', '115-12-', '115-12-1', '20261', 'GAAAG115',
         'GAAAG11512', 'GAAAG115121', 'GAAAG1151210', 'TEL1', 'TEL12', '2026-12-10 ', '2026-12-10-', '2026-12-10 14:',
-        '2026-12-10 09:00-', 'GAAAG1151210003 ', '收容編號 GAAAG1151210003 入所 2026-12-10 '];
+        '2026-12-10 09:00-', 'GAAAG1151210003 ', '收容編號 GAAAG1151210003 入所 2026-12-10 ', '202612', '202512', '11512',
+        '2026/12/', '2026.12.', '2026-12-10 - 2026-12-', '2026-12-10-202612'];
     const joins = ['', ' ', '-', '/', '.', '(', ':'];
     const tails = ['', '號', '歲', ' 2026-12-24', '-2026-12-24', ' 14:30', '。'];
     let checked = 0;
@@ -326,6 +351,17 @@ test('the rule never refuses a text the old rule accepted', () => {
     assert.ok(distinct.size > 30000, `distinct ${distinct.size}`);
     assert.ok(loosened > 100, `loosened ${loosened}`);
     assert.ok(stillRefused > 100, `still refused ${stillRefused}`);
+});
+
+// The compiled module of the release is not kept in this repository. With STRAY_MAP_COMPILED_MODERATION set to it, the
+// rule is checked on it the way linux-build.cjs uses it: it is the module the rule was written for, and the result is
+// the module the build expects, byte for byte.
+test('the compiled module of the release turns into the one the build expects', { skip: !process.env.STRAY_MAP_COMPILED_MODERATION }, () => {
+    const sha256 = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    const compiled = fs.readFileSync(process.env.STRAY_MAP_COMPILED_MODERATION);
+    assert.equal(sha256(compiled), COMPILED_MODERATION_SHA256);
+    const changed = Buffer.from(applyPhoneRule(compiled.toString('utf8')), 'utf8');
+    assert.equal(sha256(changed), PATCHED_MODERATION_SHA256);
 });
 
 test('the change is the new block and the one check line, and a module it does not recognise is refused', () => {
