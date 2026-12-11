@@ -1,3 +1,12 @@
+## EClaw 自行合併豁免：Opus 5.5 以上模型（Hank，2026-12-10）
+
+Hank 直接規定：「Eclaw不能自己合併的規則 模型opus5.5以上的模型或更強的模型可以豁免自己合併」。本節覆蓋本文件與 AGENTS.md／CLAUDE.md 中「不得自行合併、須使用者逐次明確核准才可合併到 main」的限制，僅限下列情況：
+
+- 當前工作階段實際執行的模型為 Claude Opus 5.5 或更強的模型時，可自行把自己開的 PR squash merge 進 `main`，並讓 Railway 照正常流程部署，不需再逐次取得使用者核准。
+- 模型須以工作階段本身的資訊確認（例如 Claude Code 雲端工作階段 `get_session` 回報的設定模型與最近一輪實際使用的模型），不可憑自稱或猜測。中途改由較弱的模型執行，或無法確認時，照原規則交由使用者核准。
+- 其餘規則不變：不直接 push `main`、PR-first、必要 CI 全綠才合併（CI 進行中不得合併）、合併前自審、合併後確認 main CI 並完成正式站驗證。
+- 未達上述條件的模型仍依各自原有規則。
+
 <!-- HANK_REMOVE_REQUIRED_SIMPLIFY_20261017_BEGIN -->
 ## 所有現有與未來專案取消強制 simplify 審查（Hank，2026-10-17）
 
@@ -56,7 +65,7 @@ Hank 直接指示：「因為那顆硬碟壞了現在目前都要改到 `/Volume
 
 These overrides are mandatory for Codex in this repo:
 
-1. **No direct production/main pushes** — never push directly to `main`. For a PR whose changes are exclusively required for Dream Buddy (夢話夥伴) or VibeEmpire (Vibe 帝國), Codex may squash-merge the PR and allow or trigger its Railway production deployment without asking for additional authorization, after the PR-first workflow, required CI gates, and self-review have passed. This exception includes the backend integration needed by those two apps, but does not cover mixed PRs with unrelated changes. For every other PR, never merge to production or trigger a Railway production deploy unless the user explicitly asks for that exact action in the current thread.
+1. **No direct production/main pushes** — never push directly to `main`. For a PR whose changes are exclusively required for Dream Buddy (夢話夥伴) or VibeEmpire (Vibe 帝國), Codex may squash-merge the PR and allow or trigger its Railway production deployment without asking for additional authorization, after the PR-first workflow, required CI gates, and self-review have passed. This exception includes the backend integration needed by those two apps, but does not cover mixed PRs with unrelated changes. For every other PR, never merge to production or trigger a Railway production deploy unless the user explicitly asks for that exact action in the current thread. Exception (Hank, 2026-12-10): a session actually running Claude Opus 5.5 or a stronger model may squash-merge its own PR and let the Railway production deploy run, after the PR-first workflow, required CI gates and self-review — see 「EClaw 自行合併豁免」 at the top.
 2. **PR-first workflow** — all code/docs changes must happen on a feature branch, be pushed to GitHub, and go through a pull request before merge.
 3. **CI gates before merge** — do not merge a PR until required GitHub Actions checks have completed successfully, or until the user explicitly accepts a known failing/pre-existing check after being told the concrete failure.
 4. **Production verification after merge** — after any approved merge to `main`, verify production health, critical affected pages/API routes, and the relevant regression tests before reporting done.
@@ -610,9 +619,9 @@ EClaw/
 
 ## Git Workflow
 
-- **PR then review**: When work is complete, push the feature branch and create a PR via GitHub API. Codex must not merge to `main` unless the user explicitly authorizes that exact merge in the current thread.
+- **PR then review**: When work is complete, push the feature branch and create a PR via GitHub API. Codex must not merge to `main` unless the user explicitly authorizes that exact merge in the current thread, or the session runs Claude Opus 5.5 or a stronger model (see 「EClaw 自行合併豁免」 at the top).
 - **Workflow**: develop on feature branch → push → create PR → **wait for PR CI to pass** → #2/user review → approved merge → **check CI status on main** → **verify production**
-- 工作完成後 push feature branch、建立 PR，交由使用者或 #2 review/merge；Codex 不可自行 merge 到 main，除非本 thread 明確要求。
+- 工作完成後 push feature branch、建立 PR，交由使用者或 #2 review/merge；Codex 不可自行 merge 到 main，除非本 thread 明確要求，或執行模型為 Claude Opus 5.5 或更強（見最上方「EClaw 自行合併豁免」）。
 - Codex 會在 git push 之前審查你的代碼
 
 ### ⚠️ Merge Gate — CI Must Pass Before Merge (MANDATORY)
@@ -620,7 +629,7 @@ EClaw/
 **任務未結束，直到以下三步全部完成，或清楚回報目前停在 review / merge / deploy 的哪一階段：**
 
 1. **PR CI 全綠** — 用 GitHub check runs 確認所有 check runs 的 `conclusion` 都是 `success`（或 `skipped`）。若有失敗立即修復，不可繞過。
-2. **Approved merge 進 main** — Dream Buddy／VibeEmpire 專屬 PR 在 PR-first、必要 CI 和自審完成後可直接 merge；其他 PR 只有使用者或 #2 明確核准後才可 merge。Draft PR 必須先轉 ready；混有無關改動的 PR 不適用上述例外。
+2. **Approved merge 進 main** — Dream Buddy／VibeEmpire 專屬 PR 在 PR-first、必要 CI 和自審完成後可直接 merge；其他 PR 只有使用者或 #2 明確核准後才可 merge；執行模型為 Claude Opus 5.5 或更強時，可依最上方「EClaw 自行合併豁免」自行 merge。Draft PR 必須先轉 ready；混有無關改動的 PR 不適用上述例外。
 3. **確認 main CI 也綠** — merge 後確認最新一次 main workflow run 沒有 failure，並完成 production verification。
 
 **絕對不可以：**
