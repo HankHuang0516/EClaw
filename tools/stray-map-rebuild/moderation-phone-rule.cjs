@@ -9,15 +9,15 @@
 // applyPhoneRule() keeps that pattern. Where it finds something, the whole written number around it is read: its
 // digits and the spaces and marks a phone number is written with between them (- / . : ( ) +). The number is let
 // through only when it reads from left to right, each digit in exactly one part, as
-//  - first a date or a shelter case number. A date is year-month-day, the year 20xx or an ROC year 100-129, with the
-//    same -, / or . twice, with spaces, or written together (20261210), and it must be a real day. A case number is
-//    an ROC date and a three-digit count (1151210003, GAAAG1151210003);
-//  - then more dates and case numbers, a time right after a date (14:30, 09:00-17:00), and at the very end, just
-//    before a Chinese character or the end of the text, an end date without a year (2026-12-10-12-24) or one or two
-//    digits (2026-12-10 14時, an age on the next line).
+//  - first a date, or a shelter case number written right after its letters and with no letter right after it
+//    (GAAAG1151210003: an ROC date and a three-digit count). A date is year-month-day, the year 20xx or an ROC year
+//    100-129, with the same -, / or . twice, with spaces, or written together (20261210), and it must be a real day;
+//  - then more dates, and after the last date one of: a time (14:30) or a time range (09:00-17:00); or, right before a
+//    Chinese character, an end date without a year (2026-12-10 12/24截止) or a number of one or two digits, with one
+//    decimal at most (2026-12-10 14時, an age or a weight on the next line: 3歲, 13.5公斤).
 // A number with a +, with a digit left over, or that starts any other way (0912 2026-12-10, 09:12-2026-1-2,
-// (02)25-12-2026) is refused as before. So the rule never refuses a text the old rule accepted, and a phone number
-// next to a date or a case number, or joined to one, is still refused.
+// (02)25-12-2026, 1121210003 on its own) is refused as before. So the rule never refuses a text the old rule accepted,
+// and a phone number next to a date or a case number, joined to one, or grouped to look like one is still refused.
 //
 // The App API is deployed as a package whose compiled apps/api/dist/moderation.js is carried from release to release;
 // applyPhoneRule() turns the compiled module without the rule into one with it, and refuses a module it does not
@@ -26,41 +26,42 @@
 
 const MARK = 'containsPhoneNumber';
 const COMPILED_MODERATION_SHA256 = 'b976d29d4ea2e18c5288ffa62c5ce313b5f8b57acc226218f4d6007757b5b0a7';
-const PATCHED_MODERATION_SHA256 = '3b5c26f27386895a0d6d5f4c49dde9c89993331bfde2e64a85ab7ce142a85dca';
+const PATCHED_MODERATION_SHA256 = '3c01e86461d093375f822f9c85c4c5300f7c9478d1d5ab62d4bd35fbf1fd0925';
 const PATTERN_LINE = String.raw`const PHONE_NUMBER_RE = /\+?\d[\d\s\-]{7,}\d/;`;
 const CHECK_LINE = '    if (PHONE_NUMBER_RE.test(collapsed)) {';
 const NEW_CHECK_LINE = `    if (${MARK}(collapsed)) {`;
 const COMMENT_LINE = '// Dates, times and shelter case numbers are not phone numbers (2026-12-11, tools/stray-map-rebuild/moderation-phone-rule.cjs).';
 const BLOCK = String.raw`
 ${COMMENT_LINE}
-const WRITTEN_NUMBER_RE = /[\s0-9()+\-\/.:‐-―−（）＋－-：]+/g;
+const WRITTEN_NUMBER_RE = /[\s0-9()+\-\/.:\u2010-\u2015\u2212\uFF08\uFF09\uFF0B\uFF0D-\uFF1A]+/g;
 const NUMBER_PARTS = [
-    { kind: "date", year: 1, month: 3, day: 4, re: /(20\d\d|1[0-2]\d)\s?([-\/.‐-―−－-／])\s?(0?[1-9]|1[0-2])\s?\2\s?(0?[1-9]|[12]\d|3[01])(?![0-9０-９])/y },
-    { kind: "date", year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)\s(0?[1-9]|1[0-2])\s(0?[1-9]|[12]\d|3[01])(?![0-9０-９])/y },
-    { kind: "date", year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![0-9０-９])/y },
-    { kind: "case", year: 1, month: 2, day: 3, re: /(1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}(?![0-9０-９])/y },
-    { kind: "times", re: /(?:[01]?\d|2[0-3])[:：][0-5]\d(?:[:：][0-5]\d)?\s?[-‐-―−－]\s?(?:[01]?\d|2[0-3])[:：][0-5]\d(?:[:：][0-5]\d)?(?![0-9０-９])/y },
-    { kind: "time", re: /(?:[01]?\d|2[0-3])[:：][0-5]\d(?:[:：][0-5]\d)?(?![0-9０-９])/y },
-    { kind: "monthDay", month: 1, day: 2, re: /(0?[1-9]|1[0-2])\s?[-\/.‐-―−－-／]\s?(0?[1-9]|[12]\d|3[01])(?![0-9０-９])/y },
-    { kind: "short", re: /\d\d?(?![0-9０-９])/y }
+    { kind: "date", year: 1, month: 3, day: 4, re: /(20\d\d|1[0-2]\d)\s?([-\/.\u2010-\u2015\u2212\uFF0D-\uFF0F])\s?(0?[1-9]|1[0-2])\s?\2\s?(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
+    { kind: "date", year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)\s(0?[1-9]|1[0-2])\s(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
+    { kind: "date", year: 1, month: 2, day: 3, re: /(20\d\d|1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
+    { kind: "case", year: 1, month: 2, day: 3, re: /(1[0-2]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}(?![0-9\uFF10-\uFF19])/y },
+    { kind: "times", re: /(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d\s?[-\u2010-\u2015\u2212\uFF0D]\s?(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d(?![0-9\uFF10-\uFF19])/y },
+    { kind: "time", re: /(?:[01]?\d|2[0-3])\s?[:\uFF1A]\s?[0-5]\d(?:\s?[:\uFF1A]\s?[0-5]\d)?(?![0-9\uFF10-\uFF19])/y },
+    { kind: "monthDay", month: 1, day: 2, re: /(0?[1-9]|1[0-2])\s?[-\/.\u2010-\u2015\u2212\uFF0D-\uFF0F]\s?(0?[1-9]|[12]\d|3[01])(?![0-9\uFF10-\uFF19])/y },
+    { kind: "short", re: /\d\d?(?:\.\d)?(?![0-9\uFF10-\uFF19])/y }
 ];
 const NUMBER_PART_NEXT = {
-    start: ["date", "case"],
-    date: ["date", "case", "times", "time", "monthDay", "short"],
-    case: ["date", "case", "short"],
-    time: ["date", "case", "short"],
-    times: ["date", "case"],
+    date: ["date", "times", "time", "monthDay", "short"],
+    case: ["date", "short"],
+    times: [],
+    time: [],
     monthDay: [],
     short: []
 };
+const NUMBER_TAILS = ["monthDay", "short"];
 function isDigitChar(char) {
-    return (char >= "0" && char <= "9") || (char >= "０" && char <= "９");
+    return (char >= "0" && char <= "9") || (char >= "\uFF10" && char <= "\uFF19");
 }
 function isCalendarDay(year, month, day) {
     const february = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
     return day <= [31, february, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
 }
-function readNumberPart(body, at, kinds) {
+// year: the year of the date before, which an end date without a year belongs to.
+function readNumberPart(body, at, kinds, year) {
     for (const part of NUMBER_PARTS) {
         if (!kinds.includes(part.kind))
             continue;
@@ -68,17 +69,22 @@ function readNumberPart(body, at, kinds) {
         const found = part.re.exec(body);
         if (!found)
             continue;
-        if (part.day) {
-            const year = part.year ? Number(found[part.year]) : 2024;
-            if (!isCalendarDay(year < 1000 ? year + 1911 : year, Number(found[part.month]), Number(found[part.day])))
-                continue;
+        let partYear = year;
+        if (part.year) {
+            partYear = Number(found[part.year]);
+            if (partYear < 1000)
+                partYear += 1911;
         }
-        return { kind: part.kind, end: at + found[0].length };
+        if (part.day && !isCalendarDay(partYear, Number(found[part.month]), Number(found[part.day])))
+            continue;
+        return { kind: part.kind, end: at + found[0].length, year: partYear };
     }
     return null;
 }
-function isDatesAndCaseNumbers(number, tailAllowed) {
-    if (/[+＋]/.test(number))
+// glued: two letters come right before the first digit and no letter right after the last one, as with a case number.
+// beforeChinese: a Chinese character comes right after the number, as a unit or a word does.
+function isDatesAndCaseNumbers(number, glued, beforeChinese) {
+    if (/[+\uFF0B]/.test(number))
         return false;
     let at = 0, end = number.length;
     while (at < end && !isDigitChar(number[at]))
@@ -86,13 +92,17 @@ function isDatesAndCaseNumbers(number, tailAllowed) {
     while (end > at && !isDigitChar(number[end - 1]))
         end--;
     const body = number.slice(0, end);
-    for (let kind = "start"; at < end;) {
-        const part = readNumberPart(body, at, NUMBER_PART_NEXT[kind]);
+    let kinds = glued && at === 0 ? ["date", "case"] : ["date"], year = 0;
+    while (at < end) {
+        const part = readNumberPart(body, at, kinds, year);
         if (!part)
             return false;
-        if (NUMBER_PART_NEXT[part.kind].length === 0 && (part.end !== end || !tailAllowed))
+        if (NUMBER_PART_NEXT[part.kind].length === 0 && part.end !== end)
             return false;
-        kind = part.kind;
+        if (NUMBER_TAILS.includes(part.kind) && !beforeChinese)
+            return false;
+        kinds = NUMBER_PART_NEXT[part.kind];
+        year = part.year;
         at = part.end;
         while (at < end && !isDigitChar(body[at]))
             at++;
@@ -101,8 +111,13 @@ function isDatesAndCaseNumbers(number, tailAllowed) {
 }
 function containsPhoneNumber(text) {
     for (const found of text.matchAll(WRITTEN_NUMBER_RE)) {
+        if (!PHONE_NUMBER_RE.test(found[0]))
+            continue;
         const after = text.charAt(found.index + found[0].length);
-        if (PHONE_NUMBER_RE.test(found[0]) && !isDatesAndCaseNumbers(found[0], after === "" || /[㐀-鿿]/.test(after)))
+        const glued = /^[A-Za-z]{2}$/.test(text.slice(Math.max(0, found.index - 2), found.index))
+            && !(isDigitChar(found[0][found[0].length - 1]) && /[A-Za-z]/.test(after));
+        const beforeChinese = /[\u3400-\u9FFF]/.test(after);
+        if (!isDatesAndCaseNumbers(found[0], glued, beforeChinese))
             return true;
     }
     return false;

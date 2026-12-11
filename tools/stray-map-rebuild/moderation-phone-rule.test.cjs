@@ -55,13 +55,17 @@ const dates = [
     '公告期間 2026-12-10-2026-12-24',
     '公告期間 2026-12-10/2026-12-24',
     '公告 20261210-20261224',
-    '公告期間 2026-12-10-24',
-    '公告期間 2026-12-10 - 12-24',
+    '公告期間 2026-12-10-24 截止',
+    '公告期間 2026-12-10 - 12-24 截止',
+    '公告 2024-02-01 - 02-29 截止',
     '2026-12-10 12/24截止',
     '入所 2026-12-10 14：30',
     '入所 2026-12-10 14時30分',
     '入所 115-12-10 09:00-17:00',
     '入所日期 2026-12-10\n3歲',
+    '入所 2026-12-10\n13.5公斤',
+    '入所 2026-12-10\n0.5歲',
+    '入所 2026-12-10 14 : 30',
     '入所 2026-12-10 (3歲)',
     '2026-12-10, 100元',
     '入所日期:2026-12-10',
@@ -69,15 +73,13 @@ const dates = [
     '113-02-29',
 ];
 const caseNumbers = [
+    'GAAAG1151210003 male',
+    'GAAAG1151210003, 3歲',
     'GAAAG1151210003',
     '收容編號：GAAAG1151210003',
     '收容編號：gaaag1151210003',
-    '收容編號：GAAAG-1151210003',
-    '收容編號：GAAAG 1151210003',
-    '收容編號：1151210003',
     '收容編號 GAAAG1151210003，入所日期 2026-12-10',
     'GAAAG1151210003 / GAAAG1151210004',
-    '1151210003、1151210004',
     '收容編號 GAAAG1151210003\n3歲',
     '收容編號 GAAAG1151210003. 2026-12-10 入所',
     'GAAAG1130229001',
@@ -123,14 +125,26 @@ const phoneWrittenAsDates = [
     '2026-12-10 09:12-12:34 56',
     '2026-12-10 09，12345678',
     '2026-12-10-09-12，345678',
+    '2026-12-10 09:12-2026-1-2',
+    '2026-12-10 02:25-2026-1-2',
+    '2026-12-10 08:00-2026-1-2',
+    '2026-12-10 13:01-2026-1-12',
+    '2026-12-10 09:12:34-12:34:56',
+    '電話 2026-12-10-12',
+    '國際電話 120-2-5-5:50:12-3',
+    '電話 1121210003',
 ];
 // Not a real day of the calendar.
-const notDays = ['2026-02-30', 'GAAAG1150231003', '2025-02-29', '115-02-29', 'GAAAG1150229001', '115-13-01'];
-// Kept refused on purpose: day-month-year is not written in Taiwan, a time first and a time range without colons can
-// be a phone number, ROC years before 100 and years before 2000 are left out, case numbers in pieces are not a known
-// format, and one or two digits at the end are taken only before a Chinese character or the end of the text.
+const notDays = ['2026-02-30', 'GAAAG1150231003', '2025-02-29', '115-02-29', 'GAAAG1150229001', '115-13-01', '公告 2026-02-01 - 02-29 截止'];
+// Kept refused on purpose: day-month-year is not written in Taiwan; a time first, anything after a time, and a time
+// range without colons can be a phone number; ROC years before 100 and years before 2000 are left out; a case number
+// is taken only right after its letters (ten digits on their own can be a phone number) and not in pieces; a short
+// number or an end date without a year is taken only right before a Chinese character; a + is never taken.
 const keptRefused = ['10-12-2026', '12-25-2026', '14:30 2026-12-10', '開放時段 0930-1730', '2345-0912', '099-12-10',
-    '1999-12-31', 'GAAAG1151210-003', 'GAAAG115-12-10-003', '2026-12-10 3kg', '公告期間 2026-12-10-24，'];
+    '1999-12-31', 'GAAAG1151210-003', 'GAAAG115-12-10-003', '2026-12-10 3kg', '公告期間 2026-12-10-24，',
+    '公告期間 2026-12-10-24', '收容編號：GAAAG-1151210003', '收容編號：GAAAG 1151210003', '收容編號：1151210003',
+    '1151210003、1151210004', '2026-12-10 09:00-17:00\n3歲', '收容編號 GAAAG1151210003\n14:30 入所',
+    '入所 2026-12-10 14:30 +08:00', '入所日期 2026-12-1０', '2026-12-10\t3\t8 公斤'];
 const phones = [
     '0912-345-678', '0912345678', '0912 345 678', '02-2345-6789', '(02)2345-6789', '+886 912 345 678',
     '+886-912-345-678', '886912345678', '06-12-20-34-56', '03-12-2045-678', '0912-12-2026', '+33 6 12 34 56 78',
@@ -140,7 +154,8 @@ const phones = [
 const lettersAndPhone = [
     'TEL0912345678', 'LINE0912345678', 'LINEID0912345678', 'ID0912345678', 'WA0912345678', 'CALL0912345678',
     'MYTEL0212345678', 'AB0912345678', 'AB0223456789', 'AB886912345678', 'AB912345678', 'AB912-345-678',
-    'AB912 345 678', 'TEL AB886912-345-678', 'tel0912345678', 'Tel0912345678', 'O912345678',
+    'AB912 345 678', 'TEL AB886912-345-678', 'tel0912345678', 'Tel0912345678', 'O912345678', 'what1121210003sapp',
+    'GAAAG1151210003abc',
 ];
 
 test('dates are no longer refused as phone numbers', () => {
@@ -185,6 +200,34 @@ test('formats left out on purpose are refused as before', () => {
     }
 });
 
+test('a Taiwan phone number, or one written with +, stays refused however its digits are grouped and wherever it is', () => {
+    const numbers = ['0912202612', '0225202612', '0800202612', '0912345678', '0223456789', '071234567', '+886912345678',
+        '+12025550123', '+8613012026112', '+551121210003'];
+    const marks = ['', '', '-', ' ', ':', '/', '.', '(', ')', ' - ', '－', '：', '（', '）', '–'];
+    const around = [['', ''], ['2026-12-10 ', ''], ['入所 115-12-10 ', '歲'], ['收容編號 GAAAG1151210003 ', ''], ['GAAAG1151210003', ''],
+        ['電話 ', '號'], ['2026-12-10 14:30 ', ''], ['2026-12-10 ', '號'], ['20261210-', '。'], ['', '時']];
+    let seed = 1211;
+    const pick = list => list[Math.floor(((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296) * list.length)];
+    let checked = 0;
+    for (let i = 0; i < 60000; i++) {
+        const number = pick(numbers);
+        const digits = number.replace('+', '');
+        // The digits in groups of one to four, with a mark (or none) between two groups.
+        let written = number.startsWith('+') ? '+' : '';
+        for (let at = 0; at < digits.length;) {
+            const size = pick([1, 2, 2, 3, 4]);
+            written += (at > 0 ? pick(marks) : '') + digits.slice(at, at + size);
+            at += size;
+        }
+        const [head, tail] = pick(around);
+        const text = head + written + tail;
+        if (!refusedAsPhone(before(text))) continue;
+        assert.ok(refusedAsPhone(after(text)), `still refused: ${JSON.stringify(text)}`);
+        checked++;
+    }
+    assert.ok(checked > 30000, `checked ${checked}`);
+});
+
 test('phone numbers on their own, and joined to letters, are still refused', () => {
     for (const text of [...phones, ...lettersAndPhone]) {
         assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
@@ -220,7 +263,7 @@ test('the rule never refuses a text the old rule accepted', () => {
     // Random texts joined from pieces of dates, times, case numbers and phone numbers.
     const pieces = ['2026', '1999', '115', '12', '10', '24', '31', '0912', '345', '678', '886', '1151210003', 'GAAAG',
         'TEL', 'ID', 'A', 'a', '0', '9', '-', '-', '/', '.', ':', '30', ' ', ' ', '+', '~', '號', '：', '(', ')', '0800', '2024',
-        '02', '29', '歲', '\n', '，', '、', '–', '／'];
+        '02', '29', '歲', '\n', '，', '、', '–', '／', '13.5', '公斤'];
     let seed = 20261211;
     const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
     let loosened = 0, stillRefused = 0;
