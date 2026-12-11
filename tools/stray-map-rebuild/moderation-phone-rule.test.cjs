@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { applyPhoneRule, COMPILED_MODERATION_SHA256, PATTERN_LINE, CHECK_LINE, NEW_CHECK_LINE, COMMENT_LINE } = require('./moderation-phone-rule.cjs');
+const { applyPhoneRule, COMPILED_MODERATION_SHA256, PATCHED_MODERATION_SHA256, PATTERN_LINE, CHECK_LINE, NEW_CHECK_LINE, COMMENT_LINE } = require('./moderation-phone-rule.cjs');
 
 // The parts of the compiled moderation module the change touches, written the way apps/api/dist/moderation.js writes
 // them (the lexicons and the URL check around them are left out; the phone check is the only one involved).
@@ -37,6 +37,7 @@ test.before(async () => {
     fs.rmSync(dir, { recursive: true, force: true });
 });
 const refusedAsPhone = verdict => !verdict.ok && verdict.reason === 'spam' && verdict.terms.includes('phone_number');
+const accepted = text => ({ ok: true, normalized: text.replace(/\s+/g, ' ').trim() });
 
 const dates = [
     '2026-12-10',
@@ -44,9 +45,8 @@ const dates = [
     '入所日期 115-12-10',
     '2026-12-10 14:30 入所',
     '入所 2026-12-10-14:30',
-    '10-12-2026',
-    '12-25-2026',
     '入所日期 2026 - 12 - 10',
+    '入所日期：2026 -12- 10',
     '入所日期 2026 12 10',
     '公告期間 2026-12-10 至 2026-12-24',
     '115-12-10~115-12-24',
@@ -54,6 +54,19 @@ const dates = [
     '2026-12-10 - 2026-12-24',
     '公告期間 2026-12-10-2026-12-24',
     '公告期間 2026-12-10/2026-12-24',
+    '公告 20261210-20261224',
+    '公告期間 2026-12-10-24',
+    '公告期間 2026-12-10 - 12-24',
+    '2026-12-10 12/24截止',
+    '入所 2026-12-10 14：30',
+    '入所 2026-12-10 14時30分',
+    '入所 115-12-10 09:00-17:00',
+    '入所日期 2026-12-10\n3歲',
+    '入所 2026-12-10 (3歲)',
+    '2026-12-10, 100元',
+    '入所日期:2026-12-10',
+    '2024-02-29',
+    '113-02-29',
 ];
 const caseNumbers = [
     'GAAAG1151210003',
@@ -64,6 +77,10 @@ const caseNumbers = [
     '收容編號：1151210003',
     '收容編號 GAAAG1151210003，入所日期 2026-12-10',
     'GAAAG1151210003 / GAAAG1151210004',
+    '1151210003、1151210004',
+    '收容編號 GAAAG1151210003\n3歲',
+    '收容編號 GAAAG1151210003. 2026-12-10 入所',
+    'GAAAG1130229001',
     '收容公告轉載：米克斯犬，公，黑色短毛，入所日期 2026-12-10，收容編號 GAAAG1151210003，目前在動物之家等待認養。',
 ];
 const withPhone = [
@@ -83,11 +100,42 @@ const withPhone = [
     'GAAAG1151210003 23456789',
     'GAAAG1151210003X0912-345-678',
     'GAAAG11512100030912345678',
+    '20261210-0912345678',
+    '2026-12-10 +3',
 ];
+// A phone number whose digits are grouped to look like dates, times or case numbers: two parts may not share a digit,
+// the number must start with a year or a case number, and the marks around it (/ ( ) + :) belong to it.
+const phoneWrittenAsDates = [
+    '電話 09-12-2026-1-2',
+    '電話 09 12 2026 1 2',
+    '電話 09:12-2026-1-2',
+    '入所 2026-12-10 09-12-2026-1-2',
+    '收容編號 GAAAG1151210003-09-12-2026-1-2',
+    '電話 02-25-2026-1-2',
+    'GAAAG1151210003(02)25-12-2026',
+    '電話 (02)25-27-2026',
+    '免付費 0800/2026 - 1 - 2',
+    '國際電話 +886 (0)9-12-2026-1-2',
+    '國際電話 +33 (0)6-12-2026-1-2',
+    '國際電話 +91 (0)1121210003',
+    '09:12 115-12-1',
+    '2026-12-10 09:12 12:34 56',
+    '2026-12-10 09:12-12:34 56',
+    '2026-12-10 09，12345678',
+    '2026-12-10-09-12，345678',
+];
+// Not a real day of the calendar.
+const notDays = ['2026-02-30', 'GAAAG1150231003', '2025-02-29', '115-02-29', 'GAAAG1150229001', '115-13-01'];
+// Kept refused on purpose: day-month-year is not written in Taiwan, a time first and a time range without colons can
+// be a phone number, ROC years before 100 and years before 2000 are left out, case numbers in pieces are not a known
+// format, and one or two digits at the end are taken only before a Chinese character or the end of the text.
+const keptRefused = ['10-12-2026', '12-25-2026', '14:30 2026-12-10', '開放時段 0930-1730', '2345-0912', '099-12-10',
+    '1999-12-31', 'GAAAG1151210-003', 'GAAAG115-12-10-003', '2026-12-10 3kg', '公告期間 2026-12-10-24，'];
 const phones = [
     '0912-345-678', '0912345678', '0912 345 678', '02-2345-6789', '(02)2345-6789', '+886 912 345 678',
     '+886-912-345-678', '886912345678', '06-12-20-34-56', '03-12-2045-678', '0912-12-2026', '+33 6 12 34 56 78',
-    '206 555 0123',
+    '206 555 0123', '0800-202-612', '07-123-4567', '+886 (0)912-345-678', '13812345678', '138 1231 5678', '+1 202 612 1012',
+    '202-612-1012', '02 2512 2026',
 ];
 const lettersAndPhone = [
     'TEL0912345678', 'LINE0912345678', 'LINEID0912345678', 'ID0912345678', 'WA0912345678', 'CALL0912345678',
@@ -98,19 +146,40 @@ const lettersAndPhone = [
 test('dates are no longer refused as phone numbers', () => {
     for (const text of dates) {
         assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
-        assert.deepEqual(after(text), { ok: true, normalized: text }, text);
+        assert.deepEqual(after(text), accepted(text), text);
     }
 });
 
 test('shelter case numbers are no longer refused as phone numbers', () => {
     for (const text of caseNumbers) {
         assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
-        assert.deepEqual(after(text), { ok: true, normalized: text }, text);
+        assert.deepEqual(after(text), accepted(text), text);
     }
 });
 
 test('a phone number next to a date or a case number, or joined to one, is still refused', () => {
     for (const text of withPhone) {
+        assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
+        assert.ok(refusedAsPhone(after(text)), `still refused: ${text}`);
+    }
+});
+
+test('a phone number grouped to look like dates, times or case numbers is still refused', () => {
+    for (const text of phoneWrittenAsDates) {
+        assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
+        assert.ok(refusedAsPhone(after(text)), `still refused: ${text}`);
+    }
+});
+
+test('a date or a case number that is not a real day is still refused', () => {
+    for (const text of notDays) {
+        assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
+        assert.ok(refusedAsPhone(after(text)), `still refused: ${text}`);
+    }
+});
+
+test('formats left out on purpose are refused as before', () => {
+    for (const text of keptRefused) {
         assert.ok(refusedAsPhone(before(text)), `the old rule refused ${text}`);
         assert.ok(refusedAsPhone(after(text)), `still refused: ${text}`);
     }
@@ -124,8 +193,9 @@ test('phone numbers on their own, and joined to letters, are still refused', () 
 });
 
 test('every phone number stays refused before or after every date, time and case number, with any separator', () => {
-    const contexts = ['2026-12-10', '115-12-10', '10-12-2026', '2026 12 10', '2026-12-10 14:30', '14:30', 'GAAAG1151210003', '1151210003', 'gaaag1151210003'];
-    const separators = ['', ' ', '-', '/', '.', '，', 'X', ' - '];
+    const contexts = ['2026-12-10', '115-12-10', '10-12-2026', '2026 12 10', '20261210', '2026-12-10 14:30', '2026-12-10 09:00-17:00',
+        '2026-12-10-24', '14:30', 'GAAAG1151210003', '1151210003', 'gaaag1151210003'];
+    const separators = ['', ' ', '-', '/', '.', '，', 'X', ' - ', '(', ')', ':', '–', '、', '歲'];
     let checked = 0;
     for (const phone of phones) for (const context of contexts) for (const separator of separators) {
         for (const text of [context + separator + phone, phone + separator + context]) {
@@ -136,25 +206,21 @@ test('every phone number stays refused before or after every date, time and case
     assert.equal(checked, phones.length * contexts.length * separators.length * 2);
 });
 
-test('a time range written without colons stays refused, as an eight-digit local number can look the same', () => {
-    for (const text of ['開放時段 0930-1730', '2345-0912']) {
-        assert.ok(refusedAsPhone(before(text)), text);
-        assert.ok(refusedAsPhone(after(text)), text);
-    }
-});
-
 test('the other checks run as before', () => {
     assert.deepEqual(after('whatsapp me'), before('whatsapp me'));
     assert.deepEqual(after('親人的橘貓，在 7-11 旁邊'), { ok: true, normalized: '親人的橘貓，在 7-11 旁邊' });
     assert.deepEqual(after(42), { ok: true, normalized: '' });
     // The same text twice gives the same answer (no state is left in the patterns between calls).
-    for (const text of ['2026-12-10 0912345678', '2026-12-10', 'GAAAG1151210003']) assert.deepEqual(after(text), after(text));
+    for (const text of ['2026-12-10 0912345678', '2026-12-10', 'GAAAG1151210003', '2026-12-10 3歲', '電話 09-12-2026-1-2']) {
+        assert.deepEqual(after(text), after(text));
+    }
 });
 
 test('the rule never refuses a text the old rule accepted', () => {
     // Random texts joined from pieces of dates, times, case numbers and phone numbers.
     const pieces = ['2026', '1999', '115', '12', '10', '24', '31', '0912', '345', '678', '886', '1151210003', 'GAAAG',
-        'TEL', 'ID', 'A', 'a', '0', '9', '-', '-', '/', '.', ':', '30', ' ', ' ', '+', '~', '號', '：'];
+        'TEL', 'ID', 'A', 'a', '0', '9', '-', '-', '/', '.', ':', '30', ' ', ' ', '+', '~', '號', '：', '(', ')', '0800', '2024',
+        '02', '29', '歲', '\n', '，', '、', '–', '／'];
     let seed = 20261211;
     const next = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 4294967296;
     let loosened = 0, stillRefused = 0;
@@ -180,6 +246,8 @@ test('the change is the new block and the one check line, and a module it does n
     assert.ok(newLines.includes(NEW_CHECK_LINE));
     assert.equal(newLines.indexOf(PATTERN_LINE) + 1, newLines.indexOf(COMMENT_LINE));
     assert.match(COMPILED_MODERATION_SHA256, /^[0-9a-f]{64}$/);
+    assert.match(PATCHED_MODERATION_SHA256, /^[0-9a-f]{64}$/);
+    assert.notEqual(PATCHED_MODERATION_SHA256, COMPILED_MODERATION_SHA256);
     assert.throws(() => applyPhoneRule(changed), /PHONE_RULE_ALREADY_APPLIED/);
     assert.throws(() => applyPhoneRule(moderation.replace(PATTERN_LINE, 'const PHONE_NUMBER_RE = /\\d{9,}/;')), /PHONE_RULE_PATTERN/);
     assert.throws(() => applyPhoneRule(moderation.replace(CHECK_LINE, '    if (PHONE_NUMBER_RE.test(input)) {')), /PHONE_RULE_CHECK/);
