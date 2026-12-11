@@ -445,6 +445,94 @@ const client = new Client({ connectionString: process.env.DATABASE_URL, connecti
 `.trim();
 };
 
+// Stray Map daily violations and reports (Hank 2026-12-11: 浪浪地圖每日回報). The 24 hours before the read:
+// new records and sightings, content reports per reason, photo review, devices posting more than 10 times and
+// same-type records within 50 m of each other. Counts only: the row IDs used to join near pairs into groups stay
+// inside the container; no text, device ID, coordinate or photo URL is selected into the result.
+// - A sighting counts as new unless it is the first sighting of its record (written together with the record).
+// - Posts per device = new records + new sightings. Devices whose terms acceptance names the agent intake script
+//   (user agent starting with stray-map-agent) are left out: the admin key itself leaves no mark in the database.
+// - Report reasons outside the App API's nine are counted under other and also as unlisted.
+// - A duplicate group: records created in the window (not deleted) whose first sighting lies within 50 m of the
+//   first sighting of another undeleted record of the same type; pairs that share a record join one group.
+const STRAY_REASONS = ['spam', 'obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'incorrect', 'privacy', 'other'];
+const STRAY_HEAVY_POSTS = 10, STRAY_NEAR_METERS = 50, STRAY_NEAR_PAIRS_MAX = 5000, STRAY_AGENT_UA = 'stray-map-agent';
+const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MAX, AGENT) {
+  await client.query('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  await client.query('SET LOCAL statement_timeout = 20000');
+  const counts = (await client.query(`
+    WITH win AS (SELECT statement_timestamp() AS until, statement_timestamp() - INTERVAL '24 hours' AS since),
+      agent AS (SELECT DISTINCT device_id FROM terms_acceptances WHERE user_agent LIKE $1 || '%'),
+      first_s AS (SELECT DISTINCT ON (animal_id) id FROM sightings ORDER BY animal_id, created_at, id),
+      new_a AS (SELECT a.created_by_device_id AS d, a.deleted_at FROM animals a, win WHERE a.created_at >= win.since AND a.created_at < win.until),
+      new_s AS (SELECT s.created_by_device_id AS d FROM sightings s, win WHERE s.created_at >= win.since AND s.created_at < win.until
+        AND NOT EXISTS (SELECT 1 FROM first_s f WHERE f.id = s.id)),
+      posts AS (SELECT d FROM new_a UNION ALL SELECT d FROM new_s),
+      per_device AS (SELECT d, COUNT(*)::int AS n FROM posts WHERE d IS NOT NULL GROUP BY d),
+      reviewed AS (SELECT COALESCE(moderation_reviewed_at, auto_moderation_completed_at, created_at) AS at FROM photos WHERE moderation_status = 'rejected')
+    SELECT json_build_object(
+      'asOf', FLOOR(EXTRACT(EPOCH FROM (SELECT until FROM win)) * 1000)::bigint,
+      'since', FLOOR(EXTRACT(EPOCH FROM (SELECT since FROM win)) * 1000)::bigint,
+      'animals', (SELECT COUNT(*)::int FROM new_a), 'animalsDeleted', (SELECT COUNT(*)::int FROM new_a WHERE deleted_at IS NOT NULL),
+      'sightings', (SELECT COUNT(*)::int FROM new_s),
+      'reasons', COALESCE((SELECT json_agg(json_build_array(reason, n)) FROM (SELECT r.reason, COUNT(*)::int AS n FROM reports r, win
+        WHERE r.created_at >= win.since AND r.created_at < win.until GROUP BY r.reason) x), '[]'::json),
+      'pending', (SELECT COUNT(*)::int FROM photos WHERE moderation_status = 'pending' AND hidden_at IS NULL),
+      'pendingOver24h', (SELECT COUNT(*)::int FROM photos p, win WHERE p.moderation_status = 'pending' AND p.hidden_at IS NULL AND p.created_at < win.since),
+      'rejected24h', (SELECT COUNT(*)::int FROM reviewed r, win WHERE r.at >= win.since AND r.at < win.until),
+      'heavyDevices', (SELECT COUNT(*)::int FROM per_device WHERE n > $2 AND d NOT IN (SELECT device_id FROM agent)),
+      'agentDevices', (SELECT COUNT(*)::int FROM per_device WHERE d IN (SELECT device_id FROM agent))) AS c
+  `, [AGENT, HEAVY])).rows[0].c;
+  // Near pairs, as opaque row IDs, only to join them into groups here; never printed.
+  const pairs = (await client.query(`
+    WITH win AS (SELECT statement_timestamp() - INTERVAL '24 hours' AS since),
+      firsts AS (SELECT DISTINCT ON (s.animal_id) s.animal_id, s.location FROM sightings s ORDER BY s.animal_id, s.created_at, s.id),
+      kept AS (SELECT a.id, a.type, a.created_at, f.location FROM animals a JOIN firsts f ON f.animal_id = a.id WHERE a.deleted_at IS NULL)
+    SELECT n.id::text AS a, k.id::text AS b FROM kept n CROSS JOIN win JOIN kept k ON k.id <> n.id AND k.type = n.type AND ST_DWithin(n.location, k.location, $1)
+    WHERE n.created_at >= win.since
+    LIMIT $2
+  `, [NEAR, PAIRS_MAX])).rows;
+  const parent = new Map();
+  const root = x => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+  for (const p of pairs) {
+    for (const x of [p.a, p.b]) if (!parent.has(x)) parent.set(x, x);
+    const ra = root(p.a), rb = root(p.b);
+    if (ra !== rb) parent.set(ra, rb);
+  }
+  const reports = Object.fromEntries(REASONS.map(r => [r, 0]));
+  let unlisted = 0;
+  for (const row of Array.isArray(counts.reasons) ? counts.reasons : []) {
+    if (!Array.isArray(row) || !Number.isSafeInteger(row[1])) continue;
+    if (Object.hasOwn(reports, row[0]) && row[0] !== 'other') reports[row[0]] += row[1];
+    else { reports.other += row[1]; if (row[0] !== 'other') unlisted += row[1]; }
+  }
+  return {
+    v: 1, asOf: Number(counts.asOf), since: Number(counts.since),
+    posts: { animals: counts.animals, animalsDeleted: counts.animalsDeleted, sightings: counts.sightings },
+    reports, reportsUnlisted: unlisted,
+    photos: { pending: counts.pending, pendingOver24h: counts.pendingOver24h, rejected24h: counts.rejected24h },
+    heavy: { devices: counts.heavyDevices, threshold: HEAVY, agentDevices: counts.agentDevices },
+    duplicates: { groups: new Set([...parent.keys()].map(root)).size, records: parent.size, radiusM: NEAR, capped: pairs.length >= PAIRS_MAX }
+  };
+};
+const strayMapDaily = today => {
+  if (!ISO_DAY.test(today)) throw new Error('invalid_today');
+  return `
+const { Client } = require('pg');
+const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10000 });
+(async () => {
+  await client.connect();
+  try {
+    const value = await (${strayMapDailyBody.toString()})(client, ${JSON.stringify(STRAY_REASONS)}, ${STRAY_HEAVY_POSTS}, ${STRAY_NEAR_METERS}, ${STRAY_NEAR_PAIRS_MAX}, ${JSON.stringify(STRAY_AGENT_UA)});
+    console.log('GIFT_RESULT ' + JSON.stringify({ series: [], facts: [{ app: 'stray-map', key: 'smDaily', value }], notes: [] }));
+  } finally {
+    await client.query('ROLLBACK').catch(() => {});
+    await client.end();
+  }
+})().catch(() => { console.log('GIFT_RESULT ' + JSON.stringify({ error: 'stray_map_daily_read_failed' })); process.exitCode = 1; });
+`.trim();
+};
+
 const BACKENDS = [
   { id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: ['rebound'], appDirs: ['/app/server', '/app'], script: rebound,
     railway: { project: 'rebound-live', projectId: '642452f8-405c-4d07-8565-bd409a136fe8', environment: 'production', service: 'rebound-api',
@@ -460,6 +548,10 @@ const AGGREGATES = [
   { id: 'stray-map', name: '浪浪地圖通報統計', apps: ['stray-map'], appDirs: ['/app'], script: strayMap,
     railway: { project: 'global-stray-map-mvp', projectId: '49ba58d4-291d-4203-bba8-deac8d1c3529',
       environment: '7f4b78c8-e894-4414-9f93-a296132374b2', service: 'fb890371-5405-44cf-817b-262899346b7e' } },
+  // 每日違規與通報（smDaily）：自己一個來源，讀不到不影響上面的 smMapStats；collect.js 每天的完整收集讀完後寄「浪浪地圖每日回報」。
+  { id: 'stray-map-daily', name: '浪浪地圖每日違規與通報', apps: ['stray-map'], appDirs: ['/app'], script: strayMapDaily,
+    railway: { project: 'global-stray-map-mvp', projectId: '49ba58d4-291d-4203-bba8-deac8d1c3529',
+      environment: '7f4b78c8-e894-4414-9f93-a296132374b2', service: 'fb890371-5405-44cf-817b-262899346b7e' } },
 ];
 // 帳戶明細：和 BACKENDS 分開列，因為它的保證不同（會帶回遮蔽過的帳戶名稱；見上面的說明與它自己的測試）。
 const DETAIL = [
@@ -473,4 +565,4 @@ const DETAIL = [
 // The shell text that runs inside the back-end's container.
 const remoteScript = (backend, today) => shellFor(backend.script(today), backend.appDirs);
 
-module.exports = { BACKENDS, AGGREGATES, DETAIL, remoteScript };
+module.exports = { BACKENDS, AGGREGATES, DETAIL, remoteScript, STRAY_REASONS, STRAY_HEAVY_POSTS, STRAY_NEAR_METERS, strayMapDailyBody };

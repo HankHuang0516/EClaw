@@ -161,6 +161,14 @@ is incomplete as a reproducible source checkout (no Git/commit provenance, Docke
 tsconfig). Never deploy a substitute from it or overwrite the damaged original. The independent proposed API and
 narrow draft terms exception are in [the intake draft](../docs/stray-map-external-intake.md); they do not change live terms.
 
+**Daily violations and reports (2026-12-11).** Collector source `stray-map-daily` imports fact `smDaily` (counts for the
+24 hours before the read; see `tools/aihankapps-hub/README.md`). The view adds a 每日違規與通報 section, and the page raises
+`sm-*` alerts on `#alerts` and on the app's own page (`#app-stray-map`, card 這款 APP 的警示): 嚴重檢舉 (crit: obscene,
+abuse, threat, hate, unsafe location, privacy), 檢舉 (warn: spam, incorrect, other), 照片沒通過審核, 照片待審超過一天,
+大量張貼 (more than 10 posts by one device, agent intake devices excluded) — each at 1 or more — and 疑似重複標記 (info).
+Each alert's ID carries the reading time, so the next day's reading is a new notification; readings older than 48 hours
+raise nothing. The import boundary accepts `smDaily` only from that source, alone, with an exact field allowlist.
+
 The view reuses the existing fresh administrator-session gates, allowlisted private files, CSP and `no-store` rules.
 It adds no REST endpoints or roles. Catalog `iconHasWatermark` now reaches the view, so unwatermarked icons reuse the public portfolio's original general/game H PNG layers and exact corner placements; already-baked icons receive no duplicate overlay. Original art and H files are unchanged. Tests in `tests/jest/aihankapps-hub-stray-map.test.js` cover real zero versus unknown,
 source interruption/staleness, privacy, five languages and readonly collector validation. The existing Hub suite tests
