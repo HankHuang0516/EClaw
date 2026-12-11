@@ -256,6 +256,22 @@ async function createTables() {
               AND retirement_reason IS NULL
         `);
 
+        // Zeabur is shutting down: renewals stopped on 2026-12-01 and every
+        // dedicated server closes on its own expiry, all by 2026-12-31. The
+        // Cloud_Zeabur_MiniMax2.5 free bot runs on the Zeabur server Eclaw_A,
+        // whose last renewal (2026-11-26) runs out around 2026-12-26. Retire it
+        // from the free pool so nobody binds to a bot that is about to go dark;
+        // bind-free then falls back to the next non-disabled free bot. Same
+        // sticky guard as GH#2956: an admin can re-enable by clearing
+        // retirement_reason and it will not be reverted at boot.
+        await client.query(`
+            UPDATE official_bots
+            SET status = 'disabled',
+                retirement_reason = 'Zeabur shutdown: host server Eclaw_A closes by 2026-12-31'
+            WHERE display_name = 'Cloud_Zeabur_MiniMax2.5'
+              AND retirement_reason IS NULL
+        `);
+
         // Add paid_borrow_slots column to devices table (tracks how many personal bots a device has paid for)
         await client.query(`
             ALTER TABLE devices ADD COLUMN IF NOT EXISTS paid_borrow_slots INTEGER DEFAULT 0
