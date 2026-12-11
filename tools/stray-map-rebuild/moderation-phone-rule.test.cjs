@@ -58,6 +58,10 @@ const dates = [
     '公告期間 2026-12-10-24 截止',
     '公告期間 2026-12-10 - 12-24 截止',
     '公告 2024-02-01 - 02-29 截止',
+    '公告 2023-12-31 - 02/29截止',
+    '公告 2026-12-20 - 01/05 截止',
+    '公告期間 2026-12-10 - 2026-12-24 17:00',
+    '公告期間 115-12-10-115-12-24',
     '2026-12-10 12/24截止',
     '入所 2026-12-10 14：30',
     '入所 2026-12-10 14時30分',
@@ -65,6 +69,8 @@ const dates = [
     '入所日期 2026-12-10\n3歲',
     '入所 2026-12-10\n13.5公斤',
     '入所 2026-12-10\n0.5歲',
+    '入所日期 2026-12-10\n0.25公斤',
+    '入所 2026-12-10\n4.31公斤',
     '入所 2026-12-10 14 : 30',
     '入所 2026-12-10 (3歲)',
     '2026-12-10, 100元',
@@ -80,8 +86,6 @@ const caseNumbers = [
     '收容編號：gaaag1151210003',
     '收容編號 GAAAG1151210003，入所日期 2026-12-10',
     'GAAAG1151210003 / GAAAG1151210004',
-    '收容編號 GAAAG1151210003\n3歲',
-    '收容編號 GAAAG1151210003. 2026-12-10 入所',
     'GAAAG1130229001',
     '收容公告轉載：米克斯犬，公，黑色短毛，入所日期 2026-12-10，收容編號 GAAAG1151210003，目前在動物之家等待認養。',
 ];
@@ -133,18 +137,41 @@ const phoneWrittenAsDates = [
     '電話 2026-12-10-12',
     '國際電話 120-2-5-5:50:12-3',
     '電話 1121210003',
+    'GAAAG1151210912-120-2-16',
+    'GAAAG1151210225-120-2-16',
+    'GAAAG1151210033-120-2-16',
+    'GAAAG1151210423-120-2-16',
+    'GAAAG1151210052-120-2-16',
+    'GAAAG1151210062-120-2-16',
+    'GAAAG1151210072-120-2-16',
+    'GAAAG1151210087-120-2-16',
+    'GAAAG1151210800-120-2-16',
+    'GAAAG1151208869-20261216',
+    'GAAAG1151211381-1201216',
+    'GAAAG1151210335-120-2-16',
+    'GAAAG1151210002-1201216',
+    'GAAAG1151210901-120-2-16',
+    'TEL1201212000-1號',
+    '2026-09-12-120-2-6-1號',
+    '電話 120-2-5-120-1-29',
 ];
 // Not a real day of the calendar.
-const notDays = ['2026-02-30', 'GAAAG1150231003', '2025-02-29', '115-02-29', 'GAAAG1150229001', '115-13-01', '公告 2026-02-01 - 02-29 截止'];
+const notDays = ['2026-02-30', 'GAAAG1150231003', '2025-02-29', '115-02-29', 'GAAAG1150229001', '115-13-01', '公告 2026-02-01 - 02-29 截止',
+    '公告 2025-12-31 - 02/29截止'];
 // Kept refused on purpose: day-month-year is not written in Taiwan; a time first, anything after a time, and a time
 // range without colons can be a phone number; ROC years before 100 and years before 2000 are left out; a case number
-// is taken only right after its letters (ten digits on their own can be a phone number) and not in pieces; a short
-// number or an end date without a year is taken only right before a Chinese character; a + is never taken.
+// is taken only on its own and right after its letters (ten digits on their own can be a phone number), not in pieces;
+// a second date only ends a range (the same kind of year, on or after the first date, within a year); a short number
+// or an end date without a year is taken only right before a Chinese character; a + is never taken.
 const keptRefused = ['10-12-2026', '12-25-2026', '14:30 2026-12-10', '開放時段 0930-1730', '2345-0912', '099-12-10',
     '1999-12-31', 'GAAAG1151210-003', 'GAAAG115-12-10-003', '2026-12-10 3kg', '公告期間 2026-12-10-24，',
     '公告期間 2026-12-10-24', '收容編號：GAAAG-1151210003', '收容編號：GAAAG 1151210003', '收容編號：1151210003',
     '1151210003、1151210004', '2026-12-10 09:00-17:00\n3歲', '收容編號 GAAAG1151210003\n14:30 入所',
-    '入所 2026-12-10 14:30 +08:00', '入所日期 2026-12-1０', '2026-12-10\t3\t8 公斤'];
+    '入所 2026-12-10 14:30 +08:00', '入所日期 2026-12-1０', '2026-12-10\t3\t8 公斤',
+    '公告期間 2026-12-10 14:30 - 2026-12-24 17:00', '公告期間 2026-12-10 - 12/24 17:00截止', '入所日期 2026-12-10\n0-1歲',
+    '收容編號 GAAAG1151210003\n2026-12-10T14:30', '收容編號 GAAAG1151210003. 2026-12-10 入所', '收容編號 GAAAG1151210003\n3歲',
+    '公告期間 2026-12-24 - 2026-12-10', '公告期間 2026-12-10 - 115-12-24', '公告期間 2026-12-10 - 2028-01-05',
+    '2026-12-10 2026-12-24 2026-12-31'];
 const phones = [
     '0912-345-678', '0912345678', '0912 345 678', '02-2345-6789', '(02)2345-6789', '+886 912 345 678',
     '+886-912-345-678', '886912345678', '06-12-20-34-56', '03-12-2045-678', '0912-12-2026', '+33 6 12 34 56 78',
@@ -226,6 +253,25 @@ test('a Taiwan phone number, or one written with +, stays refused however its di
         checked++;
     }
     assert.ok(checked > 30000, `checked ${checked}`);
+});
+
+test('a Taiwan phone number in its usual grouping stays refused after a date or a case number, or finishing one', () => {
+    const written = ['0912-202-612', '0912 202 612', '0912202612', '0912-202612', '0912-120-216', '0912 120 216', '02-2520-2612',
+        '(02)2520-2612', '02 2520 2612', '0225202612', '04-2345-6789', '(04)2345-6789', '07-123-4567', '07 123 4567',
+        '0800-202-612', '0800 202 612', '+886 912 202 612', '+886-2-2520-2612', '886 912 202 612'];
+    const heads = ['', '2026-', '2026-1', '2026-12-', '2026-12-1', '2026 12 ', '115-', '115-12-', '115-12-1', '20261', 'GAAAG115',
+        'GAAAG11512', 'GAAAG115121', 'GAAAG1151210', 'TEL1', 'TEL12', '2026-12-10 ', '2026-12-10-', '2026-12-10 14:',
+        '2026-12-10 09:00-', 'GAAAG1151210003 ', '收容編號 GAAAG1151210003 入所 2026-12-10 '];
+    const joins = ['', ' ', '-', '/', '.', '(', ':'];
+    const tails = ['', '號', '歲', ' 2026-12-24', '-2026-12-24', ' 14:30', '。'];
+    let checked = 0;
+    for (const phone of written) for (const head of heads) for (const join of joins) for (const tail of tails) {
+        const text = head + join + phone + tail;
+        if (!refusedAsPhone(before(text))) continue;
+        assert.ok(refusedAsPhone(after(text)), `still refused: ${JSON.stringify(text)}`);
+        checked++;
+    }
+    assert.ok(checked > 15000, `checked ${checked}`);
 });
 
 test('phone numbers on their own, and joined to letters, are still refused', () => {
