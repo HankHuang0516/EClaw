@@ -5,7 +5,7 @@
 //
 //   node tools/aihankapps-hub/collect.js                 read every back-end, show what would be sent, send nothing
 //   node tools/aihankapps-hub/collect.js --commit        read, then import into the hub
-//   node tools/aihankapps-hub/collect.js --only rebound  one back-end (ids: rebound, summit, wishlist, wishlist-users, wishlist-relay, railway, timehut, attention, claude-usage)
+//   node tools/aihankapps-hub/collect.js --only rebound  one back-end (ids: rebound, summit, wishlist, stray-map, stray-map-daily, wishlist-users, wishlist-relay, railway, timehut, attention, claude-usage)
 //
 // `railway` is different: it runs on this Mac and reads every service's traffic, CPU, memory, space and deployment
 // status from Railway's metrics API with this Mac's Railway CLI login (railway-metrics.js), read-only.
@@ -333,6 +333,89 @@ const LOCAL = [{ id: 'railway', name: 'Railway 後台資源', apps: railway.RAIL
   { id: 'timehut', name: '時光相簿伺服器', apps: ['timehut'], collect: () => collectTimehut() },
   { id: 'attention', name: '上架警示板', apps: ['weesh'], collect: now => collectAttention({ now }) },
   { id: 'claude-usage', name: 'Claude 用量', apps: [], collect: now => collectClaudeUsage({ now }) }];
+// 浪浪地圖每日回報 (Hank 2026-12-11): after the daily full run has read `stray-map-daily`, one short plain-text mail
+// goes to the operator through this Mac's Mail.app (an account already set up there; no password or token here).
+// The recipient lives only in STRAY_MAIL_TO_FILE on this Mac (this repository is public). Once per Taipei day: a
+// mail that reported a failed read is followed by a good one when a later run that day reads the numbers.
+// Runs with --commit and without --only (the daily LaunchAgent), or with --mail; --no-mail never sends.
+const STRAY_MAIL_SUBJECT = '浪浪地圖每日回報';
+const STRAY_MAIL_TO_FILE = path.join(os.homedir(), '.config', 'aihankapps-hub', 'stray-map-mail-to');
+const STRAY_MAIL_STATE_FILE = path.join(os.homedir(), '.local', 'share', 'aihankapps-hub-collector', 'stray-map-mail-state.json');
+const STRAY_HUB_URL = 'https://eclawbot.com/AiHankApps/hub/#app-stray-map';
+const STRAY_REASON_TEXT = { spam: '垃圾內容', obscene: '不雅內容', abuse: '騷擾／虐待', threat: '威脅', hate: '仇恨內容', unsafe_location: '危險位置', incorrect: '資訊不正確', privacy: '隱私問題', other: '其他' };
+const STRAY_SEVERE = ['obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'privacy'];
+const taipeiTime = ms => new Date(ms + 8 * 3600000).toISOString().slice(5, 16).replace('-', '/').replace('T', ' ');
+
+// The same thresholds as the hub's alerts (hub-data.js strayDailyAlerts).
+function strayViolations(d) {
+  const sum = keys => keys.reduce((n, k) => n + (d.reports[k] || 0), 0), out = [];
+  const severe = sum(STRAY_SEVERE), general = sum(['spam', 'incorrect', 'other']);
+  if (severe) out.push(`嚴重檢舉 ${severe} 件`);
+  if (general) out.push(`檢舉 ${general} 件`);
+  if (d.photos.rejected24h) out.push(`照片沒通過審核 ${d.photos.rejected24h} 張`);
+  if (d.photos.pendingOver24h) out.push(`照片待審超過一天 ${d.photos.pendingOver24h} 張`);
+  if (d.heavy.devices) out.push(`大量張貼的裝置 ${d.heavy.devices} 個`);
+  if (d.duplicates.groups) out.push(`疑似重複標記 ${d.duplicates.groups} 組（提醒）`);
+  return out;
+}
+
+function strayMailText(daily, error) {
+  if (!daily) return [STRAY_MAIL_SUBJECT, '', `今天沒有讀到浪浪地圖的數字（${error || '原因不明'}）。`, '收集工具在這台 Mac 上執行；同一天之後的收集讀到數字會再寄一封。', '', STRAY_HUB_URL].join('\n');
+  const d = daily, total = Object.values(d.reports).reduce((a, b) => a + b, 0), found = strayViolations(d);
+  return [
+    STRAY_MAIL_SUBJECT,
+    `統計區間：${taipeiTime(d.since)} – ${taipeiTime(d.asOf)}（台北時間，前 24 小時）`,
+    '',
+    `新通報：${d.posts.animals}（其中已刪除 ${d.posts.animalsDeleted}）`,
+    `新目擊：${d.posts.sightings}`,
+    `檢舉：${total}` + (total ? '（' + Object.keys(STRAY_REASON_TEXT).filter(k => d.reports[k]).map(k => `${STRAY_REASON_TEXT[k]} ${d.reports[k]}`).join('、') + '）' : ''),
+    `待審照片：${d.photos.pending}（超過一天 ${d.photos.pendingOver24h}）`,
+    `審核沒通過的照片：${d.photos.rejected24h}`,
+    `張貼超過 ${d.heavy.threshold} 筆的裝置：${d.heavy.devices}` + (d.heavy.agentDevices ? `（agent 通報工具的 ${d.heavy.agentDevices} 個裝置不算）` : ''),
+    `${d.duplicates.radiusM} 公尺內同類型重複標記：${d.duplicates.groups} 組`,
+    '',
+    found.length ? '需要注意：' + found.join('、') : '沒有達到違規門檻的項目。',
+    '',
+    `管理中樞：${STRAY_HUB_URL}`,
+  ].join('\n');
+}
+
+// Mail.app through AppleScript; the address, subject and text travel as arguments, never inside the script.
+const MAIL_SCRIPT = [
+  'on run argv',
+  'set toAddr to item 1 of argv',
+  'set subj to item 2 of argv',
+  'set bodyText to item 3 of argv',
+  'with timeout of 90 seconds',
+  'tell application "Mail"',
+  'set m to make new outgoing message with properties {subject:subj, content:bodyText, visible:false}',
+  'tell m to make new to recipient at end of to recipients with properties {address:toAddr}',
+  'send m',
+  'end tell',
+  'end timeout',
+  'end run'];
+function sendMail({ to, subject, body }, { spawn = spawnSync } = {}) {
+  const args = MAIL_SCRIPT.flatMap(line => ['-e', line]).concat([to, subject, body]);
+  const done = spawn('/usr/bin/osascript', args, { encoding: 'utf8', timeout: 120000 });
+  return done.status === 0 ? { ok: true } : { ok: false, detail: String((done.error && done.error.message) || done.stderr || 'osascript failed').trim().slice(-200) };
+}
+
+function readMailState(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_error) { return {}; } }
+
+// daily: the smDaily value, or null with error. Returns what happened, for the log.
+function maybeSendStrayMail(daily, error, { now = Date.now(), toFile = STRAY_MAIL_TO_FILE, stateFile = STRAY_MAIL_STATE_FILE, send = sendMail } = {}) {
+  const today = taipeiToday(now), state = readMailState(stateFile);
+  if (state.day === today && (state.ok || !daily)) return { skipped: 'already_sent_today' };
+  let to = '';
+  try { to = fs.readFileSync(toFile, 'utf8').trim(); } catch (_error) { to = ''; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { skipped: 'no_recipient' };
+  const sent = send({ to, subject: STRAY_MAIL_SUBJECT, body: strayMailText(daily, error) });
+  if (!sent.ok) return { failed: sent.detail };
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+  fs.writeFileSync(stateFile, JSON.stringify({ day: today, ok: !!daily, sentAt: now }) + '\n', { mode: 0o600 });
+  return { sent: true, ok: !!daily };
+}
+
 const SOURCES = BACKENDS.concat(AGGREGATES, DETAIL, LOCAL);
 
 function catalogAppIds() {
@@ -376,17 +459,18 @@ function describe(envelope) {
   return Object.entries(byApp).map(([app, v]) => `  ${app}: ${v.series.join(' ') || '沒有每日數列'}；${v.facts} 個目前數字`).join('\n');
 }
 
-async function main(argv, { run = runRailway, log = console.log, now = Date.now, sources = SOURCES } = {}) {
+async function main(argv, { run = runRailway, log = console.log, now = Date.now, sources = SOURCES, mail = maybeSendStrayMail } = {}) {
   const only = argv.includes('--only') ? String(argv[argv.indexOf('--only') + 1] || '').split(',').filter(Boolean) : null;
   const commit = argv.includes('--commit');
   const unknown = (only || []).filter(id => !sources.some(b => b.id === id));
   if (unknown.length) { log(`不認得的後台：${unknown.join(', ')}（可用：${sources.map(b => b.id).join(', ')}）`); return 2; }
   const today = taipeiToday(now()), appIds = catalogAppIds();
-  let failures = 0;
+  let failures = 0, strayDaily;
   for (const backend of sources.filter(b => !only || only.includes(b.id))) {
     let result = backend.collect ? await backend.collect(now()) : run(backend.railway, remoteScript(backend, today), { timeoutMs: 240000 });
     if (AFTER_READ[backend.id]) result = AFTER_READ[backend.id](result);
     const built = toEnvelope(backend, result, { now: now(), appIds });
+    if (backend.id === 'stray-map-daily') strayDaily = built.error ? { value: null, error: built.error } : { value: built.envelope.facts[0].value };
     if (built.error) { failures += 1; log(`✗ ${backend.name}：讀取失敗（${built.error}${built.detail ? '：' + String(built.detail).slice(-300) : ''}）`); continue; }
     log(`✓ ${backend.name}：讀到 ${built.envelope.series.length} 條每日數列、${built.envelope.facts.length} 個目前數字` + (built.envelope.infra ? `、${built.envelope.infra.length} 個服務的資源數字` : ''));
     log(describe(built.envelope));
@@ -397,10 +481,16 @@ async function main(argv, { run = runRailway, log = console.log, now = Date.now,
     if (sent.value && sent.value.success) log(`  已匯入管理中樞：${sent.value.values} 個每日數值、${sent.value.facts} 個目前數字`);
     else { failures += 1; log(`  ✗ 匯入失敗（${(sent.value && sent.value.error) || 'no_result'}${sent.detail ? '：' + String(sent.detail).slice(-300) : ''}）`); }
   }
+  if (strayDaily && !argv.includes('--no-mail') && ((commit && !only) || argv.includes('--mail'))) {
+    const mailed = mail(strayDaily.value, strayDaily.error, { now: now() });
+    log(mailed.sent ? `✓ 已寄出「${STRAY_MAIL_SUBJECT}」` + (mailed.ok ? '' : '（今天讀不到數字的通知）') : mailed.skipped === 'already_sent_today' ? `  「${STRAY_MAIL_SUBJECT}」今天已寄過`
+      : mailed.skipped === 'no_recipient' ? `  ✗ 沒寄「${STRAY_MAIL_SUBJECT}」：這台 Mac 沒有收件地址（${STRAY_MAIL_TO_FILE}）` : `  ✗ 「${STRAY_MAIL_SUBJECT}」寄送失敗（${mailed.failed}）`);
+    if (!mailed.sent && !mailed.skipped) failures += 1;
+  }
   if (!commit) log('\n這次只讀取、沒有匯入。加上 --commit 才會寫進管理中樞。');
   return failures ? 1 : 0;
 }
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
 
-module.exports = { HUB, MAX_SHELL_ENVELOPE_BYTES, LOCAL, SOURCES, TIMEHUT_STATS_URL, TIMEHUT_ADMIN_URL, TIMEHUT_KEY_FILE, readTimehutKey, collectClaudeUsage, readClaudeCli, readUsageReading, noteUsageState, USAGE_READING_MAX_AGE_MS, parseClaudeUsage, parseReset, collectTimehut, collectTimehutDetail, timehutUserFact, toEnvelope, importShell, describe, main, taipeiToday, collectAttention, ATTENTION_FILE, RELAY_DECISIONS_FILE, readRelayDecisions, withRelayDecisions, relayRef };
+module.exports = { STRAY_MAIL_SUBJECT, STRAY_MAIL_TO_FILE, strayMailText, strayViolations, sendMail, maybeSendStrayMail, HUB, MAX_SHELL_ENVELOPE_BYTES, LOCAL, SOURCES, TIMEHUT_STATS_URL, TIMEHUT_ADMIN_URL, TIMEHUT_KEY_FILE, readTimehutKey, collectClaudeUsage, readClaudeCli, readUsageReading, noteUsageState, USAGE_READING_MAX_AGE_MS, parseClaudeUsage, parseReset, collectTimehut, collectTimehutDetail, timehutUserFact, toEnvelope, importShell, describe, main, taipeiToday, collectAttention, ATTENTION_FILE, RELAY_DECISIONS_FILE, readRelayDecisions, withRelayDecisions, relayRef };

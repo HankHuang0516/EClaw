@@ -52,8 +52,33 @@
     ['cared_for', '有人照顧', 'Being cared for', '有人照顾', '世話を受けている', '돌봄을 받고 있음'],
     ['adopted', '已領養', 'Adopted', '已领养', '譲渡済み', '입양됨'],
     ['hospitalized', '已送醫', 'Receiving medical care', '已送医', '治療中', '치료 중'],
-    ['deceased', '已死亡', 'Deceased', '已死亡', '死亡', '사망']
+    ['deceased', '已死亡', 'Deceased', '已死亡', '死亡', '사망'],
+    ['dailyTitle', '每日違規與通報', 'Daily violations and reports', '每日违规与通报', '毎日の違反と通報', '일일 위반 및 제보'],
+    ['dailyWindow', '統計區間（前 24 小時）', 'Window (previous 24 hours)', '统计区间（前 24 小时）', '集計期間（直前24時間）', '집계 기간 (직전 24시간)'],
+    ['dailyEmpty', '尚未匯入每日違規統計。', 'Daily violation counts have not been imported yet.', '尚未导入每日违规统计。', '毎日の違反集計はまだ取り込まれていません。', '일일 위반 집계가 아직 수집되지 않았습니다.'],
+    ['dailyStale', '每日統計超過一天沒有更新；以下是上次讀數。', 'Daily counts are over a day old; the last reading is shown.', '每日统计超过一天没有更新；以下是上次读数。', '毎日の集計が1日以上更新されていません。前回の数値です。', '일일 집계가 하루 넘게 갱신되지 않아 마지막 수치를 표시합니다.'],
+    ['dPostsTitle', '通報、照片與裝置', 'Reports, photos and devices', '通报、照片与设备', '通報・写真・端末', '제보·사진·기기'],
+    ['dNew', '新通報', 'New reports', '新通报', '新しい通報', '새 제보'],
+    ['dNewDeleted', '新通報中已刪除', 'New reports since deleted', '新通报中已删除', '新しい通報のうち削除済み', '새 제보 중 삭제됨'],
+    ['dSightings', '新目擊', 'New sightings', '新目击', '新しい目撃', '새 목격'],
+    ['dReports', '檢舉（依理由）', 'Content reports by reason', '举报（按理由）', '理由別の報告', '사유별 신고'],
+    ['dUnlisted', '其中理由不在名單內', 'Of which with an unlisted reason', '其中理由不在名单内', 'うちリスト外の理由', '그중 목록 외 사유'],
+    ['dPending', '待審照片', 'Photos pending review', '待审照片', '審査待ちの写真', '검토 대기 사진'],
+    ['dPendingOld', '待審超過一天', 'Pending over a day', '待审超过一天', '1日以上審査待ち', '하루 넘게 대기'],
+    ['dRejected', '審核沒通過的照片', 'Photos declined in review', '审核没通过的照片', '審査不承認の写真', '검토 미승인 사진'],
+    ['dHeavy', '張貼超過 10 筆的裝置', 'Devices posting more than 10 times', '发布超过 10 笔的设备', '10件を超えて投稿した端末', '10건 넘게 게시한 기기'],
+    ['dDup', '50 公尺內同類型重複標記組', 'Same-type marks within 50 m (groups)', '50 米内同类型重复标记组', '50m以内の同種重複マーク（組）', '50m 이내 동일 유형 중복 표시 (그룹)'],
+    ['dScope', 'agent 通報工具的裝置不算進大量張貼；只帶回數字與類別。', 'Devices of the agent intake tool are not counted as heavy posters; only counts and categories are transferred.', 'agent 通报工具的设备不计入大量发布；只带回数字与类别。', 'エージェント投稿ツールの端末は大量投稿に数えません。数値と分類のみ転送します。', '에이전트 제보 도구의 기기는 대량 게시에서 제외하며 숫자와 분류만 전송합니다.'],
+    ['spam', '垃圾內容', 'Spam', '垃圾内容', 'スパム', '스팸'],
+    ['obscene', '不雅內容', 'Obscene', '不雅内容', 'わいせつ', '음란물'],
+    ['abuse', '騷擾／虐待', 'Harassment or abuse', '骚扰／虐待', '嫌がらせ・虐待', '괴롭힘·학대'],
+    ['threat', '威脅', 'Threat', '威胁', '脅迫', '위협'],
+    ['hate', '仇恨內容', 'Hate', '仇恨内容', 'ヘイト', '혐오'],
+    ['unsafe_location', '危險位置', 'Unsafe location', '危险位置', '危険な場所', '위험한 위치'],
+    ['incorrect', '資訊不正確', 'Incorrect', '信息不正确', '不正確な情報', '부정확한 정보'],
+    ['privacy', '隱私問題', 'Privacy', '隐私问题', 'プライバシー', '개인정보']
   ];
+  const REASONS = ['spam', 'obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'incorrect', 'privacy', 'other'];
   const messages = Object.fromEntries(LOCALES.map((locale, i) => [locale, Object.fromEntries(ROWS.map(r => [r[0], r[i + 1]]))]));
   function language() {
     const lang = (document.documentElement.lang || 'zh-Hant').toLowerCase();
@@ -69,7 +94,11 @@
     const f = (facts || {}).smMapStats;
     const valid = f && f.v === 1 && f.source === 'stray-map' && Number.isSafeInteger(f.asOf) && f.asOf > 0 && f.asOf <= now + 3600000;
     const failed = imports && imports.ok === false;
-    return { snapshot: valid ? f : null, state: failed ? 'interrupted' : !valid ? 'empty' : now - f.asOf > 36 * 3600000 ? 'stale' : 'current' };
+    const d = (facts || {}).smDaily;
+    const dailyOk = d && d.v === 1 && d.source === 'stray-map-daily' && Number.isSafeInteger(d.asOf) && d.asOf > 0 && d.asOf <= now + 3600000
+      && d.posts && d.reports && d.photos && d.heavy && d.duplicates;
+    return { snapshot: valid ? f : null, state: failed ? 'interrupted' : !valid ? 'empty' : now - f.asOf > 36 * 3600000 ? 'stale' : 'current',
+      daily: dailyOk ? d : null, dailyState: !dailyOk ? 'dailyEmpty' : now - d.asOf > 36 * 3600000 ? 'dailyStale' : 'current' };
   }
 
   function buckets(rows) {
@@ -89,6 +118,20 @@
     return '<section class="sm-section"><h3>' + esc(t(title)) + '</h3>' + body + '</section>';
   }
 
+  function dailySection(d, state) {
+    if (!d) return '<section class="sm-section sm-daily"><h3>' + esc(t('dailyTitle')) + '</h3><p class="empty">' + esc(t('dailyEmpty')) + '</p></section>';
+    const row = (key, value) => '<tr><th scope="row">' + esc(t(key)) + '</th><td class="num">' + esc(format(value)) + '</td></tr>';
+    const head = '<div class="tbl-wrap"><table class="tbl sm-table"><thead><tr><th scope="col">' + esc(t('category')) + '</th><th scope="col" class="num">' + esc(t('count')) + '</th></tr></thead><tbody>';
+    const posts = head + row('dNew', d.posts.animals) + row('dNewDeleted', d.posts.animalsDeleted) + row('dSightings', d.posts.sightings) +
+      row('dPending', d.photos.pending) + row('dPendingOld', d.photos.pendingOver24h) + row('dRejected', d.photos.rejected24h) +
+      row('dHeavy', d.heavy.devices) + row('dDup', d.duplicates.groups) + '</tbody></table></div>';
+    const reports = head + REASONS.map(k => row(k, d.reports[k])).join('') + (d.reportsUnlisted ? row('dUnlisted', d.reportsUnlisted) : '') + '</tbody></table></div>';
+    return '<section class="sm-section sm-daily"><h3>' + esc(t('dailyTitle')) + '</h3>' + (state === 'current' ? '' : '<p class="note" role="status">' + esc(t(state)) + '</p>') +
+      '<p class="hint">' + esc(t('dailyWindow')) + ' ' + esc(date(d.since)) + ' – ' + esc(date(d.asOf)) + ' · Asia/Taipei</p>' +
+      '<div class="sm-grid"><section class="sm-section"><h3>' + esc(t('dPostsTitle')) + '</h3>' + posts + '</section><section class="sm-section"><h3>' + esc(t('dReports')) + '</h3>' + reports + '</section></div>' +
+      '<p class="hint">' + esc(t('dScope')) + '</p></section>';
+  }
+
   function mount(el, model) {
     let days = 7;
     const data = model || { snapshot: null, state: 'empty' }, s = data.snapshot, native = s && s.native || {};
@@ -102,6 +145,7 @@
         ['received', 'deduplicated', 'pending', 'rejected', 'published'].map(key => '<tr><th scope="row">' + esc(t(key)) + '</th><td class="num">' + esc(t('unconnected')) + '</td></tr>').join('') + '</tbody></table></div><p class="hint">' + esc(t('externalNote')) + '</p></section>';
       el.innerHTML = '<section class="card sm-card" aria-labelledby="sm-title"><header class="card-h"><div class="card-t"><h2 id="sm-title">' + esc(t('title')) + '</h2><p class="sub">' + esc(t('subtitle')) + '</p></div></header>' + status +
         '<div class="dm">' + cells + '</div><p class="hint">' + esc(t('asOf')) + ' ' + esc(date(s && s.asOf)) + ' · Asia/Taipei</p>' +
+        dailySection(data.daily, data.dailyState) +
         '<div class="sm-grid">' + table('type', buckets(s && s.types)) + table('status', buckets(s && s.statuses)) + trend + pipeline + '</div>' +
         '<section class="sm-section"><h3>' + esc(t('region')) + '</h3><p class="hint">' + esc(t('regionNote')) + '</p></section>' +
         '<footer class="sm-scope"><p><b>' + esc(t('scope')) + '</b> · ' + esc(t('scopeNote')) + '</p><p>' + esc(t('mapNote')) + '</p><p>' + esc(t('provenance')) + '</p><p>' + esc(t('cadence')) + '</p></footer></section>';

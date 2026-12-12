@@ -400,9 +400,17 @@
     ['拾光 LINE 收件卡住', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片還在下載、辨識或匯入，最久的一張超過 1 小時沒往下走（6 小時以上算嚴重）；以收集工具最後一次讀數的時間算', 'warn'],
     ['拾光 LINE 收件無法處理', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片停在「卡住」階段，不會自己往下走，例如收件相簿沒有參考對象也沒開直接上傳；每個原因一則', 'warn'],
     ['拾光 LINE 收件失敗', '拾光AI雲端相簿每個帳號的 LINE 收件', '有照片停在「失敗」階段（從 LINE 下載或匯入相簿沒成功，自動重試也沒救回），不會自己往下走、也不會進相簿；每個原因一則', 'warn'],
+    // 浪浪地圖每日違規（Hank 2026-12-11；收集工具每天 06:20 唯讀讀取前 24 小時，smDaily）
+    ['浪浪地圖嚴重檢舉', '浪浪地圖', '前 24 小時有不雅、騷擾／虐待、威脅、仇恨、危險位置或隱私的檢舉（1 件以上）', 'crit'],
+    ['浪浪地圖檢舉', '浪浪地圖', '前 24 小時有垃圾內容、資訊不正確或其他理由的檢舉（1 件以上）', 'warn'],
+    ['浪浪地圖照片沒通過審核', '浪浪地圖', '前 24 小時有照片被判定沒通過（自動或人工審核，1 張以上）', 'warn'],
+    ['浪浪地圖照片待審超過一天', '浪浪地圖', '有照片待審超過 24 小時還沒有結果（1 張以上）', 'warn'],
+    ['浪浪地圖大量張貼', '浪浪地圖', '前 24 小時有裝置張貼超過 10 筆（通報加目擊；agent 通報工具的裝置不算）', 'warn'],
+    ['浪浪地圖疑似重複標記', '浪浪地圖', '前 24 小時新建的通報在 50 公尺內有同類型的另一筆（1 組以上）', 'info'],
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
+    'stray-map-daily': ['浪浪地圖每日違規與通報', '浪浪地圖', '前 24 小時的新通報、新目擊、各理由檢舉、待審與沒通過的照片、大量張貼的裝置數、50 公尺內同類型重複標記組數；同一批數字每天寄「浪浪地圖每日回報」', '只讀數字與類別；不含描述、座標、裝置代號或照片網址'],
     // 第四項是「沒有其他備註時」顯示的說明；帳戶明細不是只有彙總數字，要照實寫
     'wishlist-users': ['Wishlist.ai 帳戶明細', 'Wishlist.ai', '帳戶智慧數據庫：每個帳戶的願望、刊登、對話、面交、付費與近 30 天活動', '每個帳戶的數量與時間，加上顯示名稱與遮蔽過的登入信箱；不含密碼、訊息或任何內容'],
     'wishlist-relay': ['Wishlist.ai 代問紀錄', 'Wishlist.ai', '代問紀錄：每間代問房的買家問題、在原貼文的留言、賣家回覆與核准紀錄', '對話文字（買家的問題、賣家的回覆）、商品名稱與原貼文網址，加上買家顯示名稱與遮蔽過的登入信箱'],
@@ -530,6 +538,32 @@
   // 判斷依據裡的時間一律是 epoch 毫秒；workerBasis 只挑監控回報的欄位（監控不回錯誤原文）
   const WORKER_FIELDS = ['health', 'processOnline', 'coverage', 'issues', 'issueDetails', 'lastPollAt', 'lastPollStatus', 'lastErrorAt', 'lastResultAt', 'hasRecordedError', 'recordedErrorKind', 'heartbeatFresh', 'observedAt'];
   const workerBasis = w => { const b = { workerId: w.id }; WORKER_FIELDS.forEach(k => { if (w[k] !== undefined) b[k] = w[k]; }); return b; };
+  // 浪浪地圖每日違規（smDaily）。通知 ID 帶讀取時間，每天的新一份是新的通知、要重新確認；超過 48 小時的舊讀數不再發，改由「數據超過一天沒更新」提醒。
+  const STRAY = 'stray-map';
+  D.STRAY_REASON_TEXT = { spam: '垃圾內容', obscene: '不雅內容', abuse: '騷擾／虐待', threat: '威脅', hate: '仇恨內容', unsafe_location: '危險位置', incorrect: '資訊不正確', privacy: '隱私問題', other: '其他' };
+  D.STRAY_SEVERE = ['obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'privacy'];
+  D.strayDaily = () => {
+    const f = ((D.latest.facts || {})[STRAY] || {}).smDaily;
+    return f && f.v === 1 && f.source === 'stray-map-daily' && Number.isSafeInteger(f.asOf) && f.reports && f.photos && f.heavy && f.duplicates && f.posts ? f : null;
+  };
+  function strayDailyAlerts(add, hubAsOf) {
+    const f = D.strayDaily();
+    if (!f || hubAsOf - f.asOf > 48 * HOUR) return;
+    const src = '浪浪地圖每日違規與通報（收集工具每天 06:20 唯讀讀取前 24 小時，stray-map-daily）', more = (rule, extra) => Object.assign({ rule: RULES[rule][0], app: STRAY, start: f.asOf, since: f.since, source: src }, extra);
+    const list = keys => keys.filter(k => f.reports[k] > 0).map(k => D.STRAY_REASON_TEXT[k] + ' ' + f.reports[k] + ' 件').join('、');
+    const severe = D.STRAY_SEVERE.reduce((n, k) => n + (f.reports[k] || 0), 0), general = ['spam', 'incorrect', 'other'].reduce((n, k) => n + (f.reports[k] || 0), 0);
+    if (severe > 0) add('sm-report-severe', 'crit', '浪浪地圖有 ' + severe + ' 件嚴重檢舉', '前 24 小時：' + list(D.STRAY_SEVERE) + '。到浪浪地圖的檢舉審核頁處理。',
+      more(21, { basis: { severe, reports: f.reports, asOf: f.asOf, since: f.since } }));
+    if (general > 0) add('sm-report', 'warn', '浪浪地圖有 ' + general + ' 件檢舉', '前 24 小時：' + list(['spam', 'incorrect', 'other']) + (f.reportsUnlisted ? '（其中 ' + f.reportsUnlisted + ' 件的理由不在 App 的九種裡，算在其他）' : '') + '。到浪浪地圖的檢舉審核頁處理。',
+      more(22, { basis: { general, reports: f.reports, reportsUnlisted: f.reportsUnlisted, asOf: f.asOf, since: f.since } }));
+    if (f.photos.rejected24h > 0) add('sm-photo-rejected', 'warn', '浪浪地圖有 ' + f.photos.rejected24h + ' 張照片沒通過審核', '前 24 小時被自動或人工審核判定沒通過；用戶可能會申訴。', more(23, { basis: { rejected24h: f.photos.rejected24h, asOf: f.asOf } }));
+    if (f.photos.pendingOver24h > 0) add('sm-photo-backlog', 'warn', '浪浪地圖有 ' + f.photos.pendingOver24h + ' 張照片待審超過一天', '目前待審 ' + f.photos.pending + ' 張，其中 ' + f.photos.pendingOver24h + ' 張超過 24 小時還沒有結果；自動審核可能卡住，或需要人工審。',
+      more(24, { basis: { pending: f.photos.pending, pendingOver24h: f.photos.pendingOver24h, asOf: f.asOf } }));
+    if (f.heavy.devices > 0) add('sm-heavy', 'warn', '浪浪地圖有 ' + f.heavy.devices + ' 個裝置大量張貼', '前 24 小時張貼超過 ' + f.heavy.threshold + ' 筆（通報加目擊）；agent 通報工具的裝置' + (f.heavy.agentDevices ? '（' + f.heavy.agentDevices + ' 個）' : '') + '不算。可能是洗版，也可能是熱心志工。',
+      more(25, { basis: { devices: f.heavy.devices, threshold: f.heavy.threshold, agentDevices: f.heavy.agentDevices, asOf: f.asOf } }));
+    if (f.duplicates.groups > 0) add('sm-duplicates', 'info', '浪浪地圖有 ' + f.duplicates.groups + ' 組疑似重複標記', '前 24 小時新建的通報裡，' + f.duplicates.records + ' 筆在 ' + f.duplicates.radiusM + ' 公尺內有同類型的另一筆' + (f.duplicates.capped ? '（配對太多，只算了前一部分）' : '') + '。',
+      more(26, { basis: { groups: f.duplicates.groups, records: f.duplicates.records, radiusM: f.duplicates.radiusM, capped: f.duplicates.capped, asOf: f.asOf } }));
+  }
   function computeAlerts(now) {
     const out = [], o = D.ops;
     // 「多久沒更新」一律用讀到那份資料的時刻來算，不用現在的時鐘。頁面放在背景、電腦睡眠或暫時連不上的時候，手上的資料會變舊；
@@ -576,6 +610,7 @@
       add('attention-' + x.id, 'crit', '需要人為介入：' + x.title, (x.detail || '上架排程回報這個問題它自己解不了。') + (x.count > 1 ? '（已回報 ' + x.count + ' 次）' : ''), { rule: RULES[12][0], app: WISHLIST, since: x.since || null, start: x.since || null,
         source: '上架警示板（這台 Mac 的上架排程回報，經收集工具匯入）', basis: { id: x.id, platform: x.platform || null, since: x.since || null, count: x.count || 1, boardAt: board.boardAt || null } });
     });
+    strayDailyAlerts(add, hubAsOf);
     if (o.chat && o.chat.pendingCount > 0) add('chat-pending', 'info', '有 ' + o.chat.pendingCount + ' 則買家詢問等待處理', 'Wishlist.ai 的聊聊待問；這個數字最多延遲約 2 小時。', { rule: RULES[5][0], app: WISHLIST, since: o.chat.observedAt || null,
       source: '營運數據 /api/aihankapps/ops/latest（chatPending）', basis: { pendingCount: o.chat.pendingCount, observedAt: o.chat.observedAt || null } });
     const st = D.sources.store, gen = st && st.ok ? Date.parse(st.generatedAt || '') : 0;

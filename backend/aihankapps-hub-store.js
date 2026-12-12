@@ -227,6 +227,26 @@ function validateStrayMap(value, collectedAt) {
     return value;
 }
 
+// 浪浪地圖每日違規與通報 (smDaily, Hank 2026-12-11): counts for the 24 hours before the read, fixed fields only.
+const STRAY_REASONS = ['spam', 'obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'incorrect', 'privacy', 'other'];
+function validateStrayMapDaily(value, collectedAt) {
+    const exact = (obj, keys) => obj && typeof obj === 'object' && !Array.isArray(obj)
+        && Object.keys(obj).length === keys.length && keys.every(k => Object.hasOwn(obj, k));
+    const isCount = n => Number.isSafeInteger(n) && n >= 0 && n <= 1e9;
+    const counts = (obj, keys) => exact(obj, keys) && keys.every(k => isCount(obj[k]));
+    if (!exact(value, ['v', 'asOf', 'since', 'posts', 'reports', 'reportsUnlisted', 'photos', 'heavy', 'duplicates']) || value.v !== 1
+        || !Number.isSafeInteger(value.asOf) || value.asOf < Date.UTC(2026, 0, 1) || value.asOf > collectedAt + HOUR_MS
+        || value.since !== value.asOf - DAY_MS) fail('IMPORT_STRAY_MAP_DAILY');
+    const { posts, reports, photos, heavy, duplicates } = value;
+    if (!counts(posts, ['animals', 'animalsDeleted', 'sightings']) || posts.animalsDeleted > posts.animals
+        || !counts(reports, STRAY_REASONS) || !isCount(value.reportsUnlisted) || value.reportsUnlisted > reports.other
+        || !counts(photos, ['pending', 'pendingOver24h', 'rejected24h']) || photos.pendingOver24h > photos.pending
+        || !exact(heavy, ['devices', 'threshold', 'agentDevices']) || !isCount(heavy.devices) || !isCount(heavy.agentDevices) || heavy.threshold !== 10
+        || !exact(duplicates, ['groups', 'records', 'radiusM', 'capped']) || !isCount(duplicates.groups) || !isCount(duplicates.records)
+        || duplicates.radiusM !== 50 || typeof duplicates.capped !== 'boolean' || (duplicates.groups ? duplicates.records < duplicates.groups * 2 : duplicates.records !== 0)) fail('IMPORT_STRAY_MAP_DAILY');
+    return value;
+}
+
 function validateEnvelope(envelope, appIds) {
     const known = appIds instanceof Set ? appIds : new Set(appIds || []);
     if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) fail('IMPORT_SHAPE');
@@ -257,10 +277,16 @@ function validateEnvelope(envelope, appIds) {
             if (envelope.source !== 'stray-map' || item.app !== 'stray-map') fail('IMPORT_STRAY_MAP');
             validateStrayMap(item.value, collectedAt);
         }
+        if (item.key === 'smDaily') {
+            if (envelope.source !== 'stray-map-daily' || item.app !== 'stray-map') fail('IMPORT_STRAY_MAP_DAILY');
+            validateStrayMapDaily(item.value, collectedAt);
+        }
         return { app: item.app, key: item.key, value: item.value };
     });
     if (envelope.source === 'stray-map' && (series.length || cleanFacts.length !== 1 || cleanFacts[0].key !== 'smMapStats'
         || Object.hasOwn(envelope, 'infra') || Object.hasOwn(envelope, 'quota'))) fail('IMPORT_STRAY_MAP');
+    if (envelope.source === 'stray-map-daily' && (series.length || cleanFacts.length !== 1 || cleanFacts[0].key !== 'smDaily'
+        || Object.hasOwn(envelope, 'infra') || Object.hasOwn(envelope, 'quota'))) fail('IMPORT_STRAY_MAP_DAILY');
     if (new Set(cleanFacts.map(f => f.app + '\n' + f.key)).size !== cleanFacts.length) fail('IMPORT_FACT');
     const notes = envelope.notes === undefined ? [] : envelope.notes;
     if (!Array.isArray(notes) || notes.length > 20 || notes.some(note => typeof note !== 'string' || note.length > 200)) fail('IMPORT_SHAPE');
@@ -381,4 +407,4 @@ async function readImports(query, startIso) {
     return { rows, facts, sources, infra };
 }
 
-module.exports = { SERVICES, IMPORT_METRICS, DEPLOY_STATES, MAX_IMPORT_BYTES, PROBE_UA, prepare, probeOne, createProbes, readProbes, validateEnvelope, importEnvelope, readImports };
+module.exports = { SERVICES, IMPORT_METRICS, DEPLOY_STATES, MAX_IMPORT_BYTES, PROBE_UA, prepare, probeOne, createProbes, readProbes, validateEnvelope, validateStrayMapDaily, STRAY_REASONS, importEnvelope, readImports };

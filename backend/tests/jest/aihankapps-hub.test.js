@@ -607,7 +607,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             ['ops-stale', 'warn', null], ['listing-rate', 'warn', 'weesh'], ['chat-pending', 'info', 'weesh'], ['rating-alpha', 'warn', 'alpha']]);
         expect(noisy.D.appState(noisy.D.APP.weesh)).toBe('crit');
         expect(noisy.D.appState(noisy.D.APP.alpha)).toBe('warn');
-        expect(noisy.D.RULES).toHaveLength(21);
+        expect(noisy.D.RULES).toHaveLength(27);
     });
 
     test('拾光 upload quota and refusals (server 1.0.126): full or nearly full accounts and refusals that need a look raise alerts; transient or old ones do not', async () => {
@@ -643,6 +643,35 @@ describe('admin hub: the page reads the answer correctly', () => {
         delete page.D.latest.facts.timehut;
         page.D.computeAlerts(NOW);
         expect(page.D.ALERTS.filter(a => /^th-/.test(a.id))).toEqual([]);   // an older server (no quota / refusals) raises nothing
+    });
+
+    test('浪浪地圖每日違規 (smDaily): each item over its threshold raises one stray-map alert carrying the reading time; zero, stale or foreign facts raise nothing', async () => {
+        const page = await loadPage(), H = 3600000, READ = NOW - 2 * H;
+        const reports = { spam: 2, obscene: 0, abuse: 1, threat: 0, hate: 0, unsafe_location: 0, incorrect: 0, privacy: 1, other: 3 };
+        const daily = over => Object.assign({ v: 1, asOf: READ, since: READ - 24 * H, source: 'stray-map-daily', observedAt: READ,
+            posts: { animals: 30, animalsDeleted: 1, sightings: 4 }, reports, reportsUnlisted: 1, photos: { pending: 5, pendingOver24h: 2, rejected24h: 3 },
+            heavy: { devices: 1, threshold: 10, agentDevices: 1 }, duplicates: { groups: 2, records: 5, radiusM: 50, capped: false } }, over);
+        const sm = () => page.D.ALERTS.filter(a => /^sm-/.test(a.id));
+        page.D.latest.facts = Object.assign({}, page.D.latest.facts, { 'stray-map': { smDaily: daily() } });
+        page.D.computeAlerts(NOW);
+        expect(sm().map(a => [a.id, a.sev, a.app, a.rule])).toEqual([
+            ['sm-report-severe', 'crit', 'stray-map', '浪浪地圖嚴重檢舉'], ['sm-report', 'warn', 'stray-map', '浪浪地圖檢舉'],
+            ['sm-photo-rejected', 'warn', 'stray-map', '浪浪地圖照片沒通過審核'], ['sm-photo-backlog', 'warn', 'stray-map', '浪浪地圖照片待審超過一天'],
+            ['sm-heavy', 'warn', 'stray-map', '浪浪地圖大量張貼'], ['sm-duplicates', 'info', 'stray-map', '浪浪地圖疑似重複標記']]);
+        expect(sm()[0]).toMatchObject({ title: '浪浪地圖有 2 件嚴重檢舉', since: READ - 24 * H });
+        expect(sm()[0].detail).toContain('騷擾／虐待 1 件、隱私問題 1 件');
+        expect(sm()[1].detail).toContain('其中 1 件的理由不在 App 的九種裡');
+        expect(sm()[4].detail).toContain('agent 通報工具的裝置（1 個）不算');
+        expect(sm()[0].ref).toBe(page.D.alertRef('sm-report-severe', null, READ));      // the next day's reading is a new notification
+        expect(JSON.stringify(sm().map(a => a.basis))).not.toMatch(/device_?id|"location"|"lat|"lng|url|description/i);
+        const zero = { reports: { spam: 0, obscene: 0, abuse: 0, threat: 0, hate: 0, unsafe_location: 0, incorrect: 0, privacy: 0, other: 0 }, reportsUnlisted: 0,
+            photos: { pending: 4, pendingOver24h: 0, rejected24h: 0 }, heavy: { devices: 0, threshold: 10, agentDevices: 2 }, duplicates: { groups: 0, records: 0, radiusM: 50, capped: false } };
+        for (const f of [daily(zero), daily({ asOf: NOW - 49 * H }), daily({ source: 'stray-map' }), daily({ v: 2 })]) {
+            page.D.latest.facts['stray-map'] = { smDaily: f };
+            page.D.computeAlerts(NOW);
+            expect(sm()).toEqual([]);
+        }
+        expect(page.D.RULES.slice(-6).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info']);
     });
 
     test('拾光 LINE inbox (server 1.0.118 fields): photos waiting over an hour and photos the flow cannot move raise alerts; fresh, missing or older data does not', async () => {
@@ -988,7 +1017,8 @@ describe('admin hub: the page reads the answer correctly', () => {
         // a problem the schedule found that no rule shows
         expect(by['human-line-quota']).toMatchObject({ id: 'human', sev: 'crit', title: '需要你處理：LINE 推播額度快用完', ask: '請決定是否升級 LINE 方案', rule: '排程請你處理', app: 'alpha' });
         expect(page.D.RULES.slice(13).map(r => [r[0], r[3]])).toEqual([['新的問題回饋', 'warn'], ['排程請你處理', 'crit'], ['已略過的類似警告', 'info'], ['拾光帳號空間快滿', 'warn'], ['拾光上傳被伺服器拒收', 'warn'],
-            ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn']]);
+            ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn'],
+            ['浪浪地圖嚴重檢舉', 'crit'], ['浪浪地圖檢舉', 'warn'], ['浪浪地圖照片沒通過審核', 'warn'], ['浪浪地圖照片待審超過一天', 'warn'], ['浪浪地圖大量張貼', 'warn'], ['浪浪地圖疑似重複標記', 'info']]);
         // once the schedule closes the escalation, it is gone
         // the page lists what needs Hank first, then severe, warning, information
         expect(page.D.byUrgency(page.D.ALERTS).slice(0, 3).map(a => a.ref)).toEqual(['rating-alpha', 'fb-timehut-line-L1', 'human-line-quota']);
@@ -1096,7 +1126,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         const rows = D.sourceRows();
         expect(rows.find(r => r.name === '營運數據').state).toBe('crit');
         expect(rows.filter(r => r.state === 'ok').map(r => r.name)).toEqual(['商店報表', '作品集流量', '作品集互動', 'EClaw 帳號', 'EClaw 對話', '夢話夥伴後台', '問題回饋', '問題回饋與排程判斷', 'EClaw 付款', '後台服務檢查', 'REBOUND 遊戲伺服器']);
-        expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', 'Wishlist.ai 帳戶明細', 'Wishlist.ai 代問紀錄', 'Railway 後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
+        expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', '浪浪地圖每日違規與通報', 'Wishlist.ai 帳戶明細', 'Wishlist.ai 代問紀錄', 'Railway 後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
         // the per-account source says how often it runs and, once imported, exactly what it carries (not "counts only")
         expect(rows.find(r => r.name === 'Wishlist.ai 帳戶明細')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });
         expect(rows.find(r => r.name === 'Wishlist.ai 代問紀錄')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });
