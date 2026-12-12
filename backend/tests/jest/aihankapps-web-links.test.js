@@ -7,7 +7,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const expected = {
   eclawbot: 'https://eclawbot.com/',
   weesh: 'https://wishlist-app-production.up.railway.app/explore',
-  timehut: 'https://just-healing-production.up.railway.app/app/index.html',
+  timehut: 'https://timehut.eclawbot.com/app/',
   'piggy-growth': 'https://hank-app01-save-money.netlify.app/',
   'stray-map': 'https://eclawbot.com/AiHankApps/stray-map/',
 };
