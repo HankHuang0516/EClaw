@@ -168,6 +168,35 @@ abuse, threat, hate, unsafe location, privacy), 檢舉 (warn: spam, incorrect, o
 大量張貼 (more than 10 posts by one device, agent intake devices excluded) — each at 1 or more — and 疑似重複標記 (info).
 Each alert's ID carries the reading time, so the next day's reading is a new notification; readings older than 48 hours
 raise nothing. The import boundary accepts `smDaily` only from that source, alone, with an exact field allowlist.
+Photos are counted as 照片審核 lists them (2026-12-13): waiting ones only when they belong to a record, and a photo its
+poster removed is not counted as turned down.
+
+**照片審核 (2026-12-13).** Hank: 「去增強中樞頁面的浪浪地圖, 要有照片給人工審核的介面, 我可以直接在中樞上面作業, 舊的審核頁面可以移除」.
+`#app-stray-map` shows a 照片審核 card right under the app's alerts (`hub-stray-map-review.js` / `.css`), with four tabs:
+沒通過 (改成通過, or for an open appeal 接受申訴／維持不通過), 待審 (通過／不通過), 已通過 (隱藏) and 檢舉 (沒問題，結案／移除內容／
+移除並停權). 不通過, 隱藏, 維持不通過 and removing a report take one of the listed reasons; 移除並停權 asks once more. Turned-down
+photos are deleted 7 days after the decision, so each card shows its deletion time. A photo can be approved or restored
+only after its picture loaded on the page; several can be picked and restored or approved one after another.
+- The hub server calls the Stray Map App API's `/v1/admin` routes (`backend/aihankapps-hub-stray-map-review.js`): GET
+  `/api/aihankapps/hub/stray-map/review/photos?status=&offset=` and `/reports`, POST `…/photos|appeals|reports/<id>/decision`.
+  No key of the App API's is kept here (Hank 2026-12-13: 「能統一走中樞密鑰就走 沒必要再額外多一把金鑰」): each request carries
+  the hub's Ed25519 signature (`X-Hub-Signature`), made with a key derived from `JWT_SECRET`, over the method, the path
+  with its query, the body and an expiry a minute ahead. The App API holds only the public half and takes each signature
+  once (`tools/stray-map-rebuild/hub-photo-review.cjs`). Changing `JWT_SECRET` changes the key: the card then says the
+  App API does not accept the hub's signature, until the App API carries the new public key (`publicKey()` in
+  `backend/aihankapps-hub-stray-map-review.js`). The routes sit behind the administrator session;
+  the decisions are on the same-origin write list. Only the fields the review needs reach the page, and pictures only from
+  Flickr's photo host. A report decision reads the report again and takes its target from the App API.
+- Waiting photos are only those on a record; a photo uploaded for a record that was never created is counted apart
+  (shown on no map, nothing to review). The counts on the tabs are the lists' own counts.
+- A decision is sent once. No answer: the page reads the list again to see whether the photo left it, and says so; it
+  never sends a decision again by itself. Too fast (429): nothing was done, so it waits and sends it by itself.
+- The old review pages of the App API (`/admin/photos`, `/admin/reports`) were removed in the same change; their addresses
+  now redirect here (`tools/stray-map-rebuild/hub-photo-review.cjs` on the Stray Map rebuild branch, which also adds the
+  restore decision and the list fields `deletionAt`, `imageDeleted`, `recordRemoved`).
+- While a photo is open large, picked, being sent, a reason is being chosen, or the card was used in the last 10 minutes,
+  the hub does not redraw the page in the background.
+- Tests: `tests/jest/aihankapps-hub-stray-map-review.test.js`.
 
 The view reuses the existing fresh administrator-session gates, allowlisted private files, CSP and `no-store` rules.
 It adds no REST endpoints or roles. Catalog `iconHasWatermark` now reaches the view, so unwatermarked icons reuse the public portfolio's original general/game H PNG layers and exact corner placements; already-baked icons receive no duplicate overlay. Original art and H files are unchanged. Tests in `tests/jest/aihankapps-hub-stray-map.test.js` cover real zero versus unknown,
@@ -194,6 +223,7 @@ non-GET browser requests. Use a Simulator Manager GUI lease for that browser che
 - `backend/aihankapps-hub-store.js` — the hub's own tables: service checks and imported numbers.
 - `backend/scripts/aihankapps-hub-import.js` — the import step, run by the collector inside this server's container.
 - `backend/aihankapps-hub-inbox.js` — problem reports from every app and the alert schedule's notes (tables `aihankapps_hub_feedback`, `aihankapps_hub_notes`).
+- `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
 - `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "管理中樞" link.

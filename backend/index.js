@@ -5915,6 +5915,9 @@ const aihankappsHubRouters = aihankappsHub.createRouters({
     getPool: () => chatPool, getAuthPool: () => authModule.pool, isReady: () => persistenceReady,
     // Read-only key for GET /alerts and /alerts/<ID> (Hank, 2026-12-10); unset = administrator session only.
     readKey: process.env.AIHANKAPPS_HUB_READ_KEY,
+    // 浪浪地圖照片審核 in the hub (Hank, 2026-12-13) signs its requests to the Stray Map App API with a key derived from this
+    // secret, so the hub needs no key of the App API's (「沒必要再額外多一把金鑰」); see aihankapps-hub-stray-map-review.js.
+    strayMapSigningSecret: process.env.JWT_SECRET,
     // Same counting rule as /api/admin/stats: test devices are left out.
     getDeviceStats: () => {
         const stats = { devices: 0, entities: 0, boundEntities: 0 };

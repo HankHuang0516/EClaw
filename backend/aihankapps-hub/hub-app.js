@@ -60,7 +60,7 @@
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
-  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {};
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeStrayReview = () => {};
   const openFolds = new Set();
   document.addEventListener('toggle', event => {
     const target = event.target;
@@ -895,6 +895,8 @@
       }).join('') + links + '</div></div>' + pill(D.appState(a)) + '</header>' +
       (a.stage === 'dev' ? '<p class="note">' + ico('info') + '這款還沒有公開上架，商店相關的指標會是空的。</p>' : '') +
       (a.key === 'timehut' ? '<div id="th-app-alerts"' + (alerts.length ? '' : ' hidden') + '>' + alertsHtml + '</div><div id="th-qa"></div>' : alertsHtml) +
+      // 浪浪地圖照片審核（Hank 2026-12-13「我可以直接在中樞上面作業」）：hub-stray-map-review.js 自己畫、自己處理互動
+      (a.key === 'stray-map' && window.HubStrayMapReview ? '<div id="sm-review"></div>' : '') +
       (a.key === D.WISHLIST ? wishlistAppBody(a, keys, list) :
         (keys.length ? tilesHtml(APP_TILE_ORDER.filter(k => keys.indexOf(k) >= 0).slice(0, 6), list) + '<div class="grid">' + explorerHtml('c-8', keys, true) + platCardHtml(a) + '</div>' : a.key === 'stray-map' && window.HubStrayMap ? '' : '<p class="note">' + ico('info') + '這款 APP 目前沒有任何數據來源。</p>') +
         backendHtml(a) + retentionHtml(a, '') + '<div class="grid">' + feedbackCardHtml(list, 'c-7') + appFreshHtml(a, keys) + '</div>');
@@ -914,6 +916,11 @@
     if (th) window.HubTimehut.mount(th, window.HubTimehut.fromFacts((D.latest.facts || {})[a.key]));
     const sm = $('#sm-insights', el);
     if (sm) window.HubStrayMap.mount(sm, window.HubStrayMap.fromFacts((D.latest.facts || {})[a.key], D.sources.imports));
+    const smr = $('#sm-review', el);
+    if (smr) {
+      const review = window.HubStrayMapReview.mount(smr);
+      disposeStrayReview = () => review.destroy();
+    }
     const ws = $('#ws-users', el);
     if (ws) window.HubWeesh.mount(ws, window.HubWeesh.fromFacts((D.latest.facts || {})[a.key]));
     const rl = $('#ws-relay', el);
@@ -1026,6 +1033,8 @@
       disposeOperations = () => {};
       disposeAgents();
       disposeAgents = () => {};
+      disposeStrayReview();
+      disposeStrayReview = () => {};
       V.destroyAll();
       liveHooks.length = 0;
       liveSeq++;
@@ -1319,7 +1328,8 @@
         : '<h1>資料暫時讀不到</h1><p>後台沒有回應，可能正在重新啟動。稍等一下再試。</p><p><button type="button" class="btn is-primary" data-act="retry">再試一次</button></p>') + '</section>';
   }
   // 保留正在審查的 GIF 和已展開的歷史批次。審查期間，Timehut 警示與即時數字仍原地更新。
-  const isReviewingQa = () => !!$('#th-qa .qa-active, #th-qa .qa-completed[open]');
+  // 浪浪地圖照片審核：放大看照片、勾選、送出中、選原因，或 10 分鐘內動過，背景都不重畫（hub-stray-map-review.js reviewing()）。
+  const isReviewingQa = () => !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
   const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;
