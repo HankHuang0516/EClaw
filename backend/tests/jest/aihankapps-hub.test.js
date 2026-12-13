@@ -452,7 +452,7 @@ describe('admin hub: the page reads the answer correctly', () => {
     const DAY = 86400000, TZ = 8 * 3600000;
     const dayT = iso => hub.dayIndex(iso) * DAY - TZ;
     // clock.t: what the page's Date.now() says. net.latest: 'ok', 'offline' (the request never gets an answer) or 'error' (the server answers 503).
-    async function loadPage({ pool, latest, opsDown, live, portfolioDir, at = NOW } = {}) {
+    async function loadPage({ pool, latest, opsDown, live, portfolioDir, at = NOW, extraWork = [] } = {}) {
         const clock = { t: at }, net = { latest: 'ok' };
         const { routers } = mount({ pool, portfolioDir });
         const payload = JSON.parse(JSON.stringify(await routers.data.load()));
@@ -462,7 +462,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             { id: 'dreambuddy', slug: 'dreambuddy', name: '夢話夥伴', category: 'AI', platforms: [{ key: 'ios', label: 'iOS', public: true }], links: {} });
         const ops = {
             catalog: { success: true, series: [{ id: 'wishlist.listed', group: 'wishlist', kind: 'count' }, { id: 'work.wishlist-retail.done', group: 'work', kind: 'count', worker: 'wishlist-retail', label: '完成查價的商品' },
-                { id: 'work.timehut-mcode.photos', group: 'work', kind: 'count', worker: 'timehut-mcode', label: '完成比對的照片' }] },
+                { id: 'work.timehut-mcode.photos', group: 'work', kind: 'count', worker: 'timehut-mcode', label: '完成比對的照片' }].concat(extraWork.map(w => w.series)) },
             latest: latest || { success: true, status: { workers: [{ id: 'wishlist-retail', name: 'Wishlist 查價', health: 'healthy', processOnline: true, cpuCorePercent: 40, memoryBytes: 1 },
                 { id: 'minimax-runtime', name: 'runtime', health: 'unknown', processOnline: true, cpuCorePercent: null }] },
             listing: { today: { count: 10 }, perHour24h: 120, targetPerHour: 100 }, chatPending: { pendingCount: 0 }, workTotals: { totals: {} },
@@ -481,7 +481,8 @@ describe('admin hub: the page reads the answer correctly', () => {
             if (url === '/api/aihankapps/ops/latest') return json(ops.latest);
             if (url.includes('step=day')) return json({ success: true, series: {
                 'wishlist.listed': { kind: 'count', points: [[dayT('2026-11-08'), 30], [dayT('2026-11-09'), 50], [dayT(TODAY), 4]] },
-                'work.wishlist-retail.done': { kind: 'count', points: [[dayT('2026-11-09'), 7]] }, 'work.timehut-mcode.photos': { kind: 'count', points: [[dayT('2026-11-09'), 2]] } } });
+                'work.wishlist-retail.done': { kind: 'count', points: [[dayT('2026-11-09'), 7]] }, 'work.timehut-mcode.photos': { kind: 'count', points: [[dayT('2026-11-09'), 2]] },
+                ...Object.fromEntries(extraWork.map(w => [w.series.id, { kind: 'count', points: w.points }])) } });
             if (url.includes('step=hour')) return json({ success: true, series: { 'wishlist.listed': { kind: 'count', points: [[NOW - 3600000, 6]] }, 'cpu.total.core': { kind: 'gauge', points: [[NOW - 3600000, 80, 90], [NOW - 3500000, 40, 50]] } } });
             throw new Error('unexpected request ' + url);
         };
@@ -836,6 +837,23 @@ describe('admin hub: the page reads the answer correctly', () => {
             ['worker-bad-timehut-mcode', 'crit', '人物辨識：MiniMax 額度用完'], ['worker-bad-wishlist-vision', 'warn', '圖片辨識：伺服器回錯誤'], ['worker-bad-dream-buddy', 'warn', 'Dream 部分異常']]);
         expect(D.ALERTS.find(a => a.id === 'worker-bad-timehut-mcode').since).toBe(Date.UTC(2026, 10, 10, 23, 23));
         expect(D.ALERTS.find(a => a.id === 'worker-bad-dream-buddy').detail).toBe('程序還在，但監控的健康檢查沒有通過。');
+    });
+
+    test('浪浪地圖 workers are grouped under 浪浪地圖: by a stray-map id or by the monitor naming them 浪浪地圖, and nothing else moves', async () => {
+        const photo = { id: 'minimax-photo-check', name: '浪浪地圖照片判斷', health: 'healthy', processOnline: false };
+        const byId = { id: 'stray-map-intake', name: 'intake', health: 'healthy', processOnline: true };
+        const other = { id: 'minimax-runtime', name: 'MiniMax Code runtime', health: 'healthy', processOnline: true };
+        const timehut = { id: 'timehut-mcode', name: '人物比對', health: 'healthy', processOnline: true };
+        const extraWork = [{ series: { id: 'work.minimax-photo-check.photos_judged', group: 'work', kind: 'count', worker: 'minimax-photo-check', workerName: '浪浪地圖照片判斷', label: '判斷完的照片' },
+            points: [[dayT('2026-11-09'), 5]] }];
+        const { D, day } = await loadPage({ extraWork, latest: { success: true, status: { workers: [photo, byId, other, timehut] }, updatedAt: { latestStatus: new Date(NOW - 60000).toISOString() } } });
+        expect(D.ops.workers.map(w => [w.id, w.app])).toEqual([['minimax-photo-check', 'stray-map'], ['stray-map-intake', 'stray-map'], ['minimax-runtime', null], ['timehut-mcode', 'timehut']]);
+        expect(D.RAW.opsWork['stray-map']).toBeDefined();
+        expect(D.RAW.opsWork['stray-map'].v.filter(x => x != null)).toEqual([5]);
+        expect(D.RAW.opsWork.timehut.v.filter(x => x != null)).toEqual([2]);
+        D.computeAlerts(NOW);
+        const off = D.ALERTS.find(a => a.id === 'worker-off-minimax-photo-check');
+        expect(off && off.app).toBe('stray-map');
     });
 
     test('a blocked network path is a red alert in plain words, never "the process is still there"', async () => {

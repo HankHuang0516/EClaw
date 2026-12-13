@@ -65,7 +65,10 @@
   const idxOfIso = iso => Math.floor(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY);
   const idxOf = t => Math.floor((t + TZ) / DAY);
   const dayT = idx => idx * DAY - TZ;
-  const workerApp = id => (/^dream-buddy/.test(id) ? 'dreambuddy' : /^timehut-/.test(id) ? 'timehut' : /^wishlist-/.test(id) ? WISHLIST : null);
+  // Which APP a monitor worker belongs to: by its id prefix, and for 浪浪地圖 also by the name the monitor gives it
+  // (Hank 2026-12-14「補上歸類」: the Stray Map worker showed in the hub without an APP).
+  const workerApp = (id, name) => (/^dream-buddy/.test(id) ? 'dreambuddy' : /^timehut-/.test(id) ? 'timehut' : /^wishlist-/.test(id) ? WISHLIST
+    : /^stray-map/.test(id) || /浪浪地圖/.test(String(name || '')) ? 'stray-map' : null);
 
   const D = {
     MIN: MIN, HOUR: HOUR, DAY: DAY, TZ: TZ, METRICS: METRICS, GROUPS: GROUPS, PLATS: PLATS, WISHLIST: WISHLIST, idxOf: idxOf, idxOfIso: idxOfIso, dayT: dayT,
@@ -136,10 +139,17 @@
       o.workTotals = (latest.workTotals && latest.workTotals.totals) || {};
       o.cpuFreshness = latest.cpuFreshness || null;
       o.updatedAt = latest.updatedAt || {};
-      o.workers = ((o.status && o.status.workers) || []).map(w => Object.assign({}, w, { app: workerApp(w.id) }));
+      o.workers = ((o.status && o.status.workers) || []).map(w => Object.assign({}, w, { app: workerApp(w.id, w.name || workerNameOf(w.id)) }));
     } else if (latest === null) o.ok = false;
   }
   const workIds = () => D.ops.series.filter(s => s.group === 'work').map(s => s.id);
+  // The monitor's name for a worker, from its status or its catalog (both carry the monitor's label).
+  function workerNameOf(id) {
+    const w = (((D.ops.status || {}).workers) || []).find(x => x.id === id);
+    if (w && w.name) return w.name;
+    const s = D.ops.series.find(x => x.worker === id && x.workerName);
+    return s ? s.workerName : '';
+  }
 
   // 把營運數據 API 的點放進固定間距的格子；count 加總，gauge 取平均
   function bucketize(points, from, step, n, kind) {
@@ -177,7 +187,7 @@
     const byApp = {};
     Object.keys(D.opsDaily).forEach(id => {
       if (id.indexOf('work.') !== 0) return;
-      const app = workerApp(id.split('.')[1]);
+      const wid = id.split('.')[1], app = workerApp(wid, workerNameOf(wid));
       if (app) (byApp[app] = byApp[app] || []).push(D.opsDaily[id]);
     });
     Object.keys(byApp).forEach(app => {
