@@ -169,7 +169,9 @@ abuse, threat, hate, unsafe location, privacy), 檢舉 (warn: spam, incorrect, o
 Each alert's ID carries the reading time, so the next day's reading is a new notification; readings older than 48 hours
 raise nothing. The import boundary accepts `smDaily` only from that source, alone, with an exact field allowlist.
 Photos are counted as 照片審核 lists them (2026-12-13): waiting ones only when they belong to a record, and a photo its
-poster removed is not counted as turned down.
+poster removed is not counted as turned down. Photos the Mac worker judged sexual are counted apart (`macRejected24h`,
+2026-12-14): they are left out of 照片沒通過審核, and only more than 3 in a day raise `sm-photo-mac-rejected` (the Mac
+may be misjudging).
 
 **照片審核 (2026-12-13).** Hank: 「去增強中樞頁面的浪浪地圖, 要有照片給人工審核的介面, 我可以直接在中樞上面作業, 舊的審核頁面可以移除」.
 `#app-stray-map` shows a 照片審核 card right under the app's alerts (`hub-stray-map-review.js` / `.css`), with four tabs:

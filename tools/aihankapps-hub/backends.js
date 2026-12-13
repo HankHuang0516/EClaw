@@ -455,8 +455,10 @@ const client = new Client({ connectionString: process.env.DATABASE_URL, connecti
 // - Report reasons outside the App API's nine are counted under other and also as unlisted.
 // - Photos are counted as the hub's 照片審核 lists them (2026-12-13): waiting ones only when they belong to a record (a
 //   photo uploaded for a record that was never created is on no map and needs no review), and a photo its poster
-//   removed is not counted as turned down. A waiting photo whose automatic review is done was left for a person: the
-//   automatic check was unsure (held); one still without an automatic result after 24 hours means that check is stuck.
+//   removed is not counted as turned down. A waiting photo whose automatic review is done waits for the Mac worker: the
+//   automatic check flagged it (held); one still without an automatic result after 24 hours means that check is stuck.
+// - Of the photos turned down, those the Mac worker judged sexual (removal source automatic, model mac-worker:…) are
+//   also counted on their own (2026-12-14): the hub leaves them out of 照片沒通過審核 and warns only past 3 a day.
 // - A duplicate group: records created in the window (not deleted) whose first sighting lies within 50 m of the
 //   first sighting of another undeleted record of the same type; pairs that share a record join one group.
 const STRAY_REASONS = ['spam', 'obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'incorrect', 'privacy', 'other'];
@@ -473,7 +475,8 @@ const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MA
         AND NOT EXISTS (SELECT 1 FROM first_s f WHERE f.id = s.id)),
       posts AS (SELECT d FROM new_a UNION ALL SELECT d FROM new_s),
       per_device AS (SELECT d, COUNT(*)::int AS n FROM posts WHERE d IS NOT NULL GROUP BY d),
-      reviewed AS (SELECT COALESCE(moderation_reviewed_at, auto_moderation_completed_at, created_at) AS at FROM photos
+      reviewed AS (SELECT COALESCE(moderation_reviewed_at, auto_moderation_completed_at, created_at) AS at,
+          COALESCE(removal_source = 'automatic' AND auto_moderation_model LIKE 'mac-worker:%', false) AS by_mac FROM photos
         WHERE moderation_status = 'rejected' AND removal_source IS DISTINCT FROM 'user'),
       waiting AS (SELECT created_at, auto_moderation_completed_at AS auto_done_at FROM photos WHERE moderation_status = 'pending' AND hidden_at IS NULL
         AND (animal_id IS NOT NULL OR sighting_id IS NOT NULL))
@@ -489,6 +492,7 @@ const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MA
       'held', (SELECT COUNT(*)::int FROM waiting WHERE auto_done_at IS NOT NULL),
       'heldOver24h', (SELECT COUNT(*)::int FROM waiting w, win WHERE w.auto_done_at IS NOT NULL AND w.created_at < win.since),
       'rejected24h', (SELECT COUNT(*)::int FROM reviewed r, win WHERE r.at >= win.since AND r.at < win.until),
+      'macRejected24h', (SELECT COUNT(*)::int FROM reviewed r, win WHERE r.by_mac AND r.at >= win.since AND r.at < win.until),
       'heavyDevices', (SELECT COUNT(*)::int FROM per_device WHERE n > $2 AND d NOT IN (SELECT device_id FROM agent)),
       'agentDevices', (SELECT COUNT(*)::int FROM per_device WHERE d IN (SELECT device_id FROM agent))) AS c
   `, [AGENT, HEAVY])).rows[0].c;
@@ -519,7 +523,7 @@ const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MA
     v: 1, asOf: Number(counts.asOf), since: Number(counts.since),
     posts: { animals: counts.animals, animalsDeleted: counts.animalsDeleted, sightings: counts.sightings },
     reports, reportsUnlisted: unlisted,
-    photos: { pending: counts.pending, pendingOver24h: counts.pendingOver24h, held: counts.held, heldOver24h: counts.heldOver24h, rejected24h: counts.rejected24h },
+    photos: { pending: counts.pending, pendingOver24h: counts.pendingOver24h, held: counts.held, heldOver24h: counts.heldOver24h, rejected24h: counts.rejected24h, macRejected24h: counts.macRejected24h },
     heavy: { devices: counts.heavyDevices, threshold: HEAVY, agentDevices: counts.agentDevices },
     duplicates: { groups: new Set([...parent.keys()].map(root)).size, records: parent.size, radiusM: NEAR, capped: pairs.length >= PAIRS_MAX }
   };

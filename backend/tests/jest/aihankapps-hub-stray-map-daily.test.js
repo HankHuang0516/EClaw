@@ -11,7 +11,7 @@ const collect = require('../../../tools/aihankapps-hub/collect');
 const H = 3600000, NOW = Date.UTC(2026, 11, 10, 22, 20), READ = NOW - 60000;
 const zeroReports = () => Object.fromEntries(STRAY_REASONS.map(r => [r, 0]));
 const daily = (over = {}) => ({ v: 1, asOf: READ, since: READ - 24 * H, posts: { animals: 12, animalsDeleted: 1, sightings: 3 },
-    reports: { ...zeroReports(), spam: 1, threat: 1, other: 2 }, reportsUnlisted: 1, photos: { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2 },
+    reports: { ...zeroReports(), spam: 1, threat: 1, other: 2 }, reportsUnlisted: 1, photos: { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2, macRejected24h: 1 },
     heavy: { devices: 1, threshold: 10, agentDevices: 1 }, duplicates: { groups: 1, records: 2, radiusM: 50, capped: false }, ...over });
 const envelope = (value, over = {}) => ({ schemaVersion: 1, source: 'stray-map-daily', collectedAt: NOW, series: [], facts: [{ app: 'stray-map', key: 'smDaily', value }], notes: [], ...over });
 const APPS = new Set(['stray-map', 'weesh']);
@@ -23,6 +23,11 @@ describe('smDaily import boundary', () => {
     test('a reading from a collector before held photos were counted is still accepted', () => {
         expect(validateEnvelope(envelope(daily({ photos: { pending: 4, pendingOver24h: 1, rejected24h: 2 } })), APPS).facts[0].value.photos).toEqual({ pending: 4, pendingOver24h: 1, rejected24h: 2 });
     });
+    test('a reading from a collector before the Mac worker\'s verdicts were counted apart is still accepted', () => {
+        const photos = { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2 };
+        expect(validateEnvelope(envelope(daily({ photos })), APPS).facts[0].value.photos).toEqual(photos);
+        expect(validateEnvelope(envelope(daily({ photos: { ...photos, macRejected24h: 2 } })), APPS).facts[0].value.photos.macRejected24h).toBe(2);
+    });
     test('extra or private fields, inconsistent counts and changed rules are refused whole', () => {
         const bad = [
             { deviceId: 'x' }, { posts: { animals: 1, animalsDeleted: 2, sightings: 0 } }, { reports: { ...zeroReports(), description: 1 } },
@@ -32,7 +37,12 @@ describe('smDaily import boundary', () => {
             { posts: { animals: -1, animalsDeleted: 0, sightings: 0 } }, { photos: { pending: 1.5, pendingOver24h: 0, rejected24h: 0 } },
             { photos: { pending: 2, pendingOver24h: 1, held: 2, heldOver24h: 0, rejected24h: 0 } }, { photos: { pending: 2, pendingOver24h: 0, held: -1, heldOver24h: 0, rejected24h: 0 } },
             { photos: { pending: 2, pendingOver24h: 0, held: 1, heldOver24h: 0, rejected24h: 0, extra: 1 } }, { photos: { pending: 2, pendingOver24h: 0, held: 0.5, heldOver24h: 0, rejected24h: 0 } },
-            { photos: { pending: 2, pendingOver24h: 0, held: 1, heldOver24h: 2, rejected24h: 0 } }, { photos: { pending: 2, pendingOver24h: 0, held: 1, rejected24h: 0 } }
+            { photos: { pending: 2, pendingOver24h: 0, held: 1, heldOver24h: 2, rejected24h: 0 } }, { photos: { pending: 2, pendingOver24h: 0, held: 1, rejected24h: 0 } },
+            // the Mac's verdicts are a part of those turned down, and only travel next to held
+            { photos: { pending: 2, pendingOver24h: 0, held: 1, heldOver24h: 0, rejected24h: 1, macRejected24h: 2 } },
+            { photos: { pending: 2, pendingOver24h: 0, held: 1, heldOver24h: 0, rejected24h: 1, macRejected24h: -1 } },
+            { photos: { pending: 2, pendingOver24h: 0, held: 1, heldOver24h: 0, rejected24h: 1, macRejected24h: 0.5 } },
+            { photos: { pending: 2, pendingOver24h: 0, rejected24h: 1, macRejected24h: 1 } }
         ];
         for (const over of bad) expect(() => validateEnvelope(envelope(daily(over)), APPS)).toThrow('IMPORT_STRAY_MAP_DAILY');
     });
@@ -51,7 +61,7 @@ describe('the stray-map-daily read script', () => {
         return { calls, query: async (text, params) => {
             calls.push({ text, params });
             if (/json_build_object/.test(text)) return { rows: [{ c: { asOf: String(READ), since: String(READ - 24 * H), animals: 12, animalsDeleted: 1, sightings: 3, reasons,
-                pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2, heavyDevices: 1, agentDevices: 1 } }] };
+                pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2, macRejected24h: 1, heavyDevices: 1, agentDevices: 1 } }] };
             if (/ST_DWithin/.test(text)) return { rows: pairs };
             return { rows: [] };
         } };
@@ -66,7 +76,7 @@ describe('the stray-map-daily read script', () => {
         expect(value.reports).toEqual({ ...zeroReports(), spam: 2, threat: 1, other: 4 });
         expect(value.reportsUnlisted).toBe(3);
         expect(value.duplicates).toEqual({ groups: 2, records: 5, radiusM: 50, capped: false });   // 1-2-3 and 4-5
-        expect(value.photos).toEqual({ pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2 });
+        expect(value.photos).toEqual({ pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2, macRejected24h: 1 });
         expect(JSON.stringify(value)).not.toMatch(/id-\d/);                                       // the row IDs stay in the container
         expect(validateEnvelope(envelope(value), APPS).facts).toHaveLength(1);
     });
@@ -74,7 +84,10 @@ describe('the stray-map-daily read script', () => {
         const src = strayMapDailyBody.toString(), result = src.slice(src.indexOf('SELECT json_build_object'), src.indexOf('AS c'));
         // every key of the one result object, and every value is a COUNT, a time, or the reason with its count
         expect([...result.matchAll(/'([a-zA-Z0-9]+)', /g)].map(m => m[1])).toEqual(['asOf', 'since', 'animals', 'animalsDeleted', 'sightings', 'reasons',
-            'pending', 'pendingOver24h', 'held', 'heldOver24h', 'rejected24h', 'heavyDevices', 'agentDevices']);
+            'pending', 'pendingOver24h', 'held', 'heldOver24h', 'rejected24h', 'macRejected24h', 'heavyDevices', 'agentDevices']);
+        // the Mac's verdicts: turned down automatically by the worker's route, never by a person (moderator) or the poster (2026-12-14)
+        expect(src).toMatch(/COALESCE\(removal_source = 'automatic' AND auto_moderation_model LIKE 'mac-worker:%', false\) AS by_mac FROM photos\s+WHERE moderation_status = 'rejected' AND removal_source IS DISTINCT FROM 'user'\)/);
+        expect(result).toMatch(/'macRejected24h', \(SELECT COUNT\(\*\)::int FROM reviewed r, win WHERE r\.by_mac AND r\.at >= win\.since AND r\.at < win\.until\)/);
         // waiting photos belong to a record; stuck ones have no automatic result after 24 hours, held ones have one (2026-12-13)
         expect(src).toMatch(/waiting AS \(SELECT created_at, auto_moderation_completed_at AS auto_done_at FROM photos WHERE moderation_status = 'pending' AND hidden_at IS NULL\s+AND \(animal_id IS NOT NULL OR sighting_id IS NOT NULL\)\)/);
         expect(result).toMatch(/'pendingOver24h', \(SELECT COUNT\(\*\)::int FROM waiting w, win WHERE w\.auto_done_at IS NULL AND w\.created_at < win\.since\)/);
@@ -110,7 +123,9 @@ describe('stray-map view: daily section', () => {
         expect(html).toContain('<th scope="row">超過一天沒有自動審核結果</th><td class="num">1</td>');
         expect(html).toContain('<th scope="row">疑似色情、等 Mac 判斷</th><td class="num">2</td>');
         expect(html).toContain('<th scope="row">等 Mac 判斷超過一天</th><td class="num">1</td>');
+        expect(html).toContain('<th scope="row">審核沒通過的照片</th><td class="num">2</td></tr><tr><th scope="row">其中 Mac 判斷是色情</th><td class="num">1</td>');
         expect(render(load(), { smDaily: { ...daily({ photos: { pending: 4, pendingOver24h: 1, rejected24h: 2 } }), source: 'stray-map-daily' } })).not.toContain('等 Mac 判斷');
+        expect(render(load(), { smDaily: { ...daily({ photos: { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1, rejected24h: 2 } }), source: 'stray-map-daily' } })).not.toContain('其中 Mac 判斷是色情');
         expect(html).toContain('<th scope="row">張貼超過 10 筆的裝置</th><td class="num">1</td>');
         expect(html).toContain('統計區間（前 24 小時）');
     });
@@ -119,7 +134,7 @@ describe('stray-map view: daily section', () => {
         expect(render(load(), { smDaily: { ...daily(), source: 'other' } })).toContain('尚未匯入每日違規統計');
         expect(render(load(), { smDaily: { ...daily({ asOf: NOW - 40 * H, since: NOW - 64 * H }), source: 'stray-map-daily' } })).toContain('每日統計超過一天沒有更新');
         const api = load();
-        for (const locale of Object.keys(api.messages)) for (const key of ['dailyTitle', 'dPostsTitle', 'dReports', 'dPendingOld', 'dHeld', 'dHeldOld', 'dHeavy', 'dDup', ...STRAY_REASONS]) expect(api.messages[locale][key]).toBeTruthy();
+        for (const locale of Object.keys(api.messages)) for (const key of ['dailyTitle', 'dPostsTitle', 'dReports', 'dPendingOld', 'dHeld', 'dHeldOld', 'dRejected', 'dMacRejected', 'dHeavy', 'dDup', ...STRAY_REASONS]) expect(api.messages[locale][key]).toBeTruthy();
         expect(render(load('en'), { smDaily: { ...daily(), source: 'stray-map-daily' } })).toContain('Daily violations and reports');
     });
 });
@@ -137,7 +152,20 @@ describe('浪浪地圖每日回報 mail', () => {
         expect(text).toContain('新通報：12（其中已刪除 1）');
         expect(text).toContain('檢舉：4（垃圾內容 1、威脅 1、其他 2）');
         expect(text).toContain('待審照片：4（超過一天沒有自動審核結果 1）\n其中疑似色情、等 Mac 判斷：2（超過一天 1）\n');
-        expect(text).toContain('需要注意：嚴重檢舉 1 件、檢舉 3 件、照片沒通過審核 2 張、照片等 Mac 判斷超過一天 1 張、照片超過一天沒有自動審核結果 1 張、大量張貼的裝置 1 個、疑似重複標記 1 組（提醒）');
+        expect(text).toContain('審核沒通過的照片：2（其中 Mac 判斷是色情 1）\n');
+        // the Mac's own verdicts need no second look (2026-12-14): only the other one is listed
+        expect(text).toContain('需要注意：嚴重檢舉 1 件、檢舉 3 件、照片沒通過審核 1 張、照片等 Mac 判斷超過一天 1 張、照片超過一天沒有自動審核結果 1 張、大量張貼的裝置 1 個、疑似重複標記 1 組（提醒）');
+        const held = { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 1 };
+        const mac = (rejected24h, macRejected24h) => collect.strayMailText(daily({ photos: { ...held, rejected24h, macRejected24h } })).split('\n').find(l => l.startsWith('需要注意：'));
+        expect(mac(3, 3)).not.toMatch(/照片沒通過審核|Mac 判斷是色情/);
+        expect(mac(5, 3)).toContain('照片沒通過審核 2 張');
+        expect(mac(5, 3)).not.toContain('Mac 判斷是色情');
+        expect(mac(5, 4)).toContain('照片沒通過審核 1 張、Mac 判斷是色情的照片 4 張（超過 3 張，Mac 可能判錯）');
+        expect(mac(4, 4)).not.toContain('照片沒通過審核');
+        // a reading from before the split lists all of them, as before
+        const older = collect.strayMailText(daily({ photos: { ...held, rejected24h: 2 } }));
+        expect(older).toContain('審核沒通過的照片：2\n');
+        expect(older).toContain('照片沒通過審核 2 張');
         // held photos from today only are counted, not listed as needing attention (the hub card shows them)
         expect(collect.strayMailText(daily({ photos: { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 0, rejected24h: 2 } }))).not.toContain('照片等 Mac 判斷超過一天');
         const before = collect.strayMailText(daily({ photos: { pending: 4, pendingOver24h: 1, rejected24h: 2 } }));
