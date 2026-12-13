@@ -445,7 +445,7 @@ const client = new Client({ connectionString: process.env.DATABASE_URL, connecti
 `.trim();
 };
 
-// Stray Map daily violations and reports (Hank 2026-12-11: 浪浪地圖每日回報). The 24 hours before the read:
+// Stray Map daily violations and reports (Hank 2026-12-11: 浪浪地圖每日回報, since 2026-12-14 part of 中樞管理回報總整理). The 24 hours before the read:
 // new records and sightings, content reports per reason, photo review, devices posting more than 10 times and
 // same-type records within 50 m of each other. Counts only: the row IDs used to join near pairs into groups stay
 // inside the container; no text, device ID, coordinate or photo URL is selected into the result.
@@ -561,7 +561,7 @@ const AGGREGATES = [
   { id: 'stray-map', name: '浪浪地圖通報統計', apps: ['stray-map'], appDirs: ['/app'], script: strayMap,
     railway: { project: 'global-stray-map-mvp', projectId: '49ba58d4-291d-4203-bba8-deac8d1c3529',
       environment: '7f4b78c8-e894-4414-9f93-a296132374b2', service: 'fb890371-5405-44cf-817b-262899346b7e' } },
-  // 每日違規與通報（smDaily）：自己一個來源，讀不到不影響上面的 smMapStats；collect.js 每天的完整收集讀完後寄「浪浪地圖每日回報」。
+  // 每日違規與通報（smDaily）：自己一個來源，讀不到不影響上面的 smMapStats；collect.js 每天的完整收集讀完後寄「中樞管理回報總整理」。
   { id: 'stray-map-daily', name: '浪浪地圖每日違規與通報', apps: ['stray-map'], appDirs: ['/app'], script: strayMapDaily,
     railway: { project: 'global-stray-map-mvp', projectId: '49ba58d4-291d-4203-bba8-deac8d1c3529',
       environment: '7f4b78c8-e894-4414-9f93-a296132374b2', service: 'fb890371-5405-44cf-817b-262899346b7e' } },
