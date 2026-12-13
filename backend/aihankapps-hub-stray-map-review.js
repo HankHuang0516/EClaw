@@ -2,11 +2,13 @@
 // 浪浪地圖照片審核 in the AiHankApps hub (Hank, 2026-12-13: 「去增強中樞頁面的浪浪地圖, 要有照片給人工審核的介面, 我可以直接在
 // 中樞上面作業, 舊的審核頁面可以移除」). The page part is aihankapps-hub/hub-stray-map-review.js.
 //
-// The hub reviews through the Stray Map App API's /v1/admin routes. Their key (the App API's ADMIN_TOKEN) is held by this
-// server only, in the Railway variable STRAY_MAP_ADMIN_TOKEN, and never reaches the browser. The routes are mounted
-// behind the hub's administrator session; the writes are accepted only from the hub page itself (canWrite, used by
-// sameOriginApi in aihankapps-hub.js). Without the variable, or with one shorter than 32 characters, every route answers
-// 503 REVIEW_NOT_CONNECTED.
+// The hub reviews through the Stray Map App API's /v1/admin routes and holds none of its keys (Hank, 2026-12-13: 「能統一
+// 走中樞密鑰就走 沒必要再額外多一把金鑰」): every request carries the hub's signature, made with a key derived from this
+// server's own secret, the one that signs the sign-ins (JWT_SECRET). The App API holds only the public half, which grants
+// nothing, and takes each signature once, only for the method, address and body it covers, until it expires a minute
+// later (tools/stray-map-rebuild/hub-photo-review.cjs). The routes are mounted behind the hub's administrator session;
+// the writes are accepted only from the hub page itself (canWrite, used by sameOriginApi in aihankapps-hub.js). Without
+// the secret, or with one shorter than 32 characters, every route answers 503 REVIEW_NOT_CONNECTED.
 //
 //   GET  /stray-map/review/photos?status=rejected|pending|approved[&offset=N]   50 at a time
 //   GET  /stray-map/review/reports                                              open content reports
@@ -26,7 +28,9 @@ const { UPSTREAM } = require('./aihankapps-stray-map-app');
 const PREFIX = '/stray-map/review';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const WRITE = /^\/stray-map\/review\/(?:photos|appeals|reports)\/([^/]+)\/decision$/;
-const KEY_MIN = 32;
+const SECRET_MIN = 32;
+const SIGNED = 'aihankapps-hub/stray-map-review/v1', SIGNATURE_SECONDS = 60;
+const PKCS8_ED25519 = Buffer.from('302e020100300506032b657004220420', 'hex');
 const PAGE = 50, MAX_OFFSET = 5000;
 const WAIT_MS = 10000, MAX_JSON_BYTES = 2 * 1024 * 1024;
 const STATUSES = ['rejected', 'pending', 'approved'];
@@ -44,9 +48,24 @@ const time = value => typeof value === 'string' && !Number.isNaN(Date.parse(valu
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const word = value => typeof value === 'string' && /^[a-z_]{1,40}$/.test(value) ? value : null;
 
-function connected(value) {
-    const key = typeof value === 'string' ? value.trim() : '';
-    return key.length >= KEY_MIN && !/\s/.test(key) ? key : null;
+// The Ed25519 key the review is signed with, the same on every start for the same secret.
+function signingKey(secret) {
+    if (typeof secret !== 'string' || secret.trim().length < SECRET_MIN) return null;
+    const seed = Buffer.from(crypto.hkdfSync('sha256', secret, 'aihankapps-hub', 'stray-map-review/ed25519/v1', 32));
+    return crypto.createPrivateKey({ key: Buffer.concat([PKCS8_ED25519, seed]), format: 'der', type: 'pkcs8' });
+}
+
+// Its public half as the App API holds it: the 32 raw bytes in base64url.
+function publicKey(secret) {
+    const key = signingKey(secret);
+    return key && crypto.createPublicKey(key).export({ format: 'der', type: 'spki' }).subarray(-32).toString('base64url');
+}
+
+// X-Hub-Signature: v1.<expiry, Unix seconds>.<nonce>.<the Ed25519 signature of these lines>
+function sign(key, method, target, body, now = Date.now(), nonce = crypto.randomBytes(16).toString('base64url')) {
+    const expires = String(Math.floor(now / 1000) + SIGNATURE_SECONDS);
+    const message = [SIGNED, method, target, expires, nonce, crypto.createHash('sha256').update(body).digest('hex')].join('\n');
+    return ['v1', expires, nonce, crypto.sign(null, Buffer.from(message), key).toString('base64url')].join('.');
 }
 
 // Flickr's photo host only: the page shows nothing from anywhere else.
@@ -115,20 +134,23 @@ function choice(body, actions, max, needsNote) {
     return { action: body.action, note: note || undefined };
 }
 
-function mount(router, { limited, token, fetchImpl = globalThis.fetch, origin = UPSTREAM, log = console } = {}) {
+function mount(router, { limited, secret, fetchImpl = globalThis.fetch, origin = UPSTREAM, log = console } = {}) {
     if (typeof limited !== 'function') throw new Error('Stray Map review requires the hub rate limit');
-    const key = connected(token);
+    const key = signingKey(secret);
     // The App API counts requests per address and device id: the review gets a bucket of its own, apart from the
     // anonymous reads the Stray Map web page makes from this server. Admin routes never record a device.
     const device = crypto.randomUUID();
 
     async function request(path, body) {
+        const url = new URL(path, origin), method = body ? 'POST' : 'GET', payload = body ? JSON.stringify(body) : '';
         let response;
         try {
-            response = await fetchImpl(new URL(path, origin), {
-                method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(WAIT_MS),
-                headers: { Accept: 'application/json', 'X-Admin-Token': key, 'X-Device-Id': device, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-                body: body ? JSON.stringify(body) : undefined,
+            // Signed for the address exactly as it is sent: the path and the query.
+            const signature = sign(key, method, url.pathname + url.search, payload);
+            response = await fetchImpl(url, {
+                method, redirect: 'error', signal: AbortSignal.timeout(WAIT_MS),
+                headers: { Accept: 'application/json', 'X-Hub-Signature': signature, 'X-Device-Id': device, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+                body: body ? payload : undefined,
             });
         } catch (_) { throw new Declined(0); }
         let answer = null;
@@ -159,7 +181,7 @@ function mount(router, { limited, token, fetchImpl = globalThis.fetch, origin = 
             } catch (error) {
                 const status = error instanceof Declined ? error.status : 0;
                 if (status === 401 || status === 403 || status === 503) {
-                    log.error('[AiHankAppsHub] stray-map review: the App API refused the hub key (' + status + ')');
+                    log.error('[AiHankAppsHub] stray-map review: the App API refused the hub signature (' + status + ')');
                     return fail(res, 502, 'REVIEW_KEY_REFUSED');
                 }
                 if (status === 429) return res.set('Retry-After', '60') && fail(res, 429, 'REVIEW_BUSY');
@@ -238,4 +260,4 @@ function mount(router, { limited, token, fetchImpl = globalThis.fetch, origin = 
     }));
 }
 
-module.exports = { mount, canWrite, connected, image, photoRow, reportRow, PREFIX };
+module.exports = { mount, canWrite, signingKey, publicKey, sign, image, photoRow, reportRow, PREFIX, SIGNED };

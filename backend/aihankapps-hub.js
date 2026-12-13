@@ -679,7 +679,7 @@ function createRouters(options) {
         return adminOnly(req, res, next);
     });
     hubQa.mount(api, { getPool, limited });
-    strayMapReview.mount(api, { limited, token: options.strayMapAdminToken, fetchImpl: options.fetchStrayMapReview });
+    strayMapReview.mount(api, { limited, secret: options.strayMapSigningSecret, fetchImpl: options.fetchStrayMapReview });
     // The last answer of each back-end's health check, from memory: cheap enough to ask every minute.
     api.get('/services', (_req, res) => res.json({ success: true, checkedAt: (options.now || Date.now)(), services: probes.latest() }));
     api.get('/data', async (req, res) => {

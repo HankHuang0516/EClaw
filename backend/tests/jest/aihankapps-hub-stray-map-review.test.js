@@ -1,7 +1,8 @@
 /* global describe, test, expect, jest, afterEach */
 'use strict';
-// 浪浪地圖照片審核 in the AiHankApps hub (Hank, 2026-12-13): the server part that holds the Stray Map key
-// (aihankapps-hub-stray-map-review.js) and the page part (aihankapps-hub/hub-stray-map-review.js).
+// 浪浪地圖照片審核 in the AiHankApps hub (Hank, 2026-12-13): the server part that signs the requests to the Stray Map App
+// API (aihankapps-hub-stray-map-review.js) and the page part (aihankapps-hub/hub-stray-map-review.js).
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,7 +12,7 @@ const request = require('./helpers/local-supertest');
 const hub = require('../../aihankapps-hub');
 const review = require('../../aihankapps-hub-stray-map-review');
 
-const KEY = 'k'.repeat(40);
+const SECRET = 'secret-of-the-hub-for-tests-only-0123456789';
 const ORIGIN = 'https://stray-map-api.test';
 const API = '/api/aihankapps/hub/stray-map/review';
 const ID = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
@@ -37,20 +38,30 @@ function apiPhoto(n, extra = {}) {
 }
 function directApp(options = {}) {
     const { fetchImpl, limited = () => false, log } = options;
-    const token = Object.hasOwn(options, 'token') ? options.token : KEY;
+    const secret = Object.hasOwn(options, 'secret') ? options.secret : SECRET;
     const app = express();
     const router = express.Router();
     const logger = log || { log: jest.fn(), error: jest.fn() };
-    review.mount(router, { limited, token, fetchImpl, origin: ORIGIN, log: logger });
+    review.mount(router, { limited, secret, fetchImpl, origin: ORIGIN, log: logger });
     app.use('/api/aihankapps/hub', router);
     return { app, log: logger };
 }
 
-describe('stray-map review: the server holds the key', () => {
-    test('without a usable key every route says it is not connected and nothing is sent', async () => {
-        for (const token of [undefined, '', 'short', ' '.repeat(40), 'k'.repeat(20) + ' ' + 'k'.repeat(20)]) {
+// What the App API checks, holding only the public half (the guard in tools/stray-map-rebuild/hub-photo-review.cjs).
+function apiAccepts(publicKey, { header, method, target, body = '', now = Date.now() }) {
+    const signed = /^v1\.(\d{10})\.([\w-]{22})\.([\w-]{86})$/.exec(String(header));
+    const seconds = Math.floor(now / 1000);
+    if (!signed || Number(signed[1]) < seconds || Number(signed[1]) > seconds + 120) return false;
+    const key = crypto.createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(publicKey, 'base64url')]), format: 'der', type: 'spki' });
+    const message = ['aihankapps-hub/stray-map-review/v1', method, target, signed[1], signed[2], crypto.createHash('sha256').update(body).digest('hex')].join('\n');
+    return crypto.verify(null, Buffer.from(message), key, Buffer.from(signed[3], 'base64url'));
+}
+
+describe('stray-map review: the server signs for the hub', () => {
+    test('without the secret every route says it is not connected and nothing is sent', async () => {
+        for (const secret of [undefined, '', 'short', ' '.repeat(40), 5]) {
             const fetchImpl = jest.fn();
-            const { app } = directApp({ token, fetchImpl });
+            const { app } = directApp({ secret, fetchImpl });
             const client = await request(app);
             for (const res of [await client.get(API + '/photos'), await client.get(API + '/reports'),
                 await client.post(API + '/photos/' + ID(1) + '/decision').send({ action: 'restore' })]) {
@@ -58,11 +69,46 @@ describe('stray-map review: the server holds the key', () => {
                 expect(res.body).toEqual({ success: false, error: 'REVIEW_NOT_CONNECTED' });
             }
             expect(fetchImpl).not.toHaveBeenCalled();
+            expect(review.publicKey(secret)).toBeNull();
         }
-        expect(review.connected('  ' + KEY + '  ')).toBe(KEY);
+        // the same secret gives the same key on every start, another secret another key
+        expect(review.publicKey(SECRET)).toMatch(/^[\w-]{43}$/);
+        expect(review.publicKey(SECRET)).toBe(review.publicKey(SECRET));
+        expect(review.publicKey(SECRET + 'x')).not.toBe(review.publicKey(SECRET));
     });
 
-    test('a list is read with the key, a device id of its own and no redirects; only what the review needs comes back', async () => {
+    test('the signature is made the one way the App API checks it (the same example is in hub-photo-review.test.cjs)', () => {
+        const secret = 'test-vector-secret-for-the-aihankapps-hub-review', now = Date.UTC(2026, 11, 13, 6, 0, 0);
+        const key = review.signingKey(secret);
+        expect(review.publicKey(secret)).toBe('uoq2NZW97t_7KnzT8MQ9pxxsSdRctr3rwDtKy8QsFUA');
+        expect(review.sign(key, 'GET', '/v1/admin/photos?status=rejected&limit=50&offset=0&attached=any', '', now, 'A'.repeat(22)))
+            .toBe('v1.1797141660.AAAAAAAAAAAAAAAAAAAAAA.q2fkcnBklGXHIisMtORLMvs2eCVHmbKy2-jF_QVWNspAqxwgWaD6wXWBdU52pmtaCbPp7B8wMjRrksSPC3r2Aw');
+        expect(review.sign(key, 'POST', '/v1/admin/photos/' + ID(1) + '/decision', JSON.stringify({ decision: 'restore', note: '是貓' }), now, 'B'.repeat(22)))
+            .toBe('v1.1797141660.BBBBBBBBBBBBBBBBBBBBBB.vDPCyvcZKUVKwQEpei1CTqZPUjjDnjBfEZzjpiyob8JXGUma6RGZxumO0rXqNrODHAFhGmyyqzBRTjeTQoW9AA');
+    });
+
+    test('a signature holds only for its method, address and body, for a minute, and every request gets a new one', async () => {
+        const fetchImpl = jest.fn(async () => upstream(200, { ok: true, moderationStatus: 'approved' }));
+        const { app } = directApp({ fetchImpl });
+        const client = await request(app);
+        for (let i = 0; i < 2; i++) await client.post(API + '/photos/' + ID(1) + '/decision').send({ action: 'restore', note: '是貓' });
+        const [[url, init], [, again]] = fetchImpl.mock.calls;
+        const key = review.publicKey(SECRET), target = new URL(String(url)).pathname, header = init.headers['X-Hub-Signature'];
+        const signed = { header, method: 'POST', target, body: init.body };
+        expect(init.body).toBe('{"decision":"restore","note":"是貓"}');
+        expect(apiAccepts(key, signed)).toBe(true);
+        const [version, expires, nonce, signature] = header.split('.');
+        const changed = c => (c === 'A' ? 'B' : 'A');
+        for (const other of [{ method: 'GET' }, { target: target.replace(ID(1), ID(2)) }, { body: '{"decision":"approve"}' }, { now: Date.now() + 61000 },
+            { header: [version, String(Number(expires) + 1), nonce, signature].join('.') }, { header: [version, expires, changed(nonce[0]) + nonce.slice(1), signature].join('.') },
+            { header: [version, expires, nonce, changed(signature[0]) + signature.slice(1)].join('.') }]) {
+            expect(apiAccepts(key, { ...signed, ...other })).toBe(false);
+        }
+        expect(apiAccepts(review.publicKey(SECRET + 'x'), signed)).toBe(false);
+        expect(again.headers['X-Hub-Signature'].split('.')[2]).not.toBe(nonce);
+    });
+
+    test('a list is read with the hub signature, a device id of its own and no redirects; only what the review needs comes back', async () => {
         const fetchImpl = jest.fn(async () => upstream(200, {
             counts: { pending: 14, pendingUnattached: 9, approved: 1234, rejected: 31 },
             photos: [apiPhoto(1), apiPhoto(2, { url: 'https://evil.test/x.jpg', thumbnailUrl: 'javascript:alert(1)', animalId: null }),
@@ -76,7 +122,8 @@ describe('stray-map review: the server holds the key', () => {
         expect(String(url)).toBe(ORIGIN + '/v1/admin/photos?status=pending&limit=50&offset=50&attached=yes');
         expect(init.method).toBe('GET');
         expect(init.redirect).toBe('error');
-        expect(init.headers['X-Admin-Token']).toBe(KEY);
+        expect(apiAccepts(review.publicKey(SECRET), { header: init.headers['X-Hub-Signature'], method: 'GET', target: '/v1/admin/photos?status=pending&limit=50&offset=50&attached=yes' })).toBe(true);
+        expect(Object.keys(init.headers).filter(name => /token|key|auth/i.test(name))).toEqual([]);
         expect(init.headers['X-Device-Id']).toMatch(/^[0-9a-f-]{36}$/);
         expect(init.body).toBeUndefined();
         // waiting counts only the photos on a record; the others are counted apart
@@ -93,7 +140,7 @@ describe('stray-map review: the server holds the key', () => {
         expect(second.attached).toBe(false);
         expect(third.appeal).toEqual({ id: ID(77), status: 'open', message: 'It is my cat', createdAt: '2026-12-12T02:00:00.000Z', dueAt: '2026-12-15T02:00:00.000Z' });
         const text = JSON.stringify(res.body);
-        for (const secret of [KEY, 'device-of-the-poster', 'secret-key', 'private-source', 'stack trace', 'flickr:']) expect(text).not.toContain(secret);
+        for (const secret of [SECRET, init.headers['X-Hub-Signature'], 'device-of-the-poster', 'secret-key', 'private-source', 'stack trace', 'flickr:']) expect(text).not.toContain(secret);
         // the other tabs read every photo of their status
         await (await request(app)).get(API + '/photos?status=rejected');
         expect(String(fetchImpl.mock.calls[1][0])).toBe(ORIGIN + '/v1/admin/photos?status=rejected&limit=50&offset=0&attached=any');
@@ -122,7 +169,7 @@ describe('stray-map review: the server holds the key', () => {
         expect(fetchImpl).not.toHaveBeenCalled();
     });
 
-    test('what the App API answers becomes a plain outcome; the key is never part of it', async () => {
+    test('what the App API answers becomes a plain outcome; the secret is never part of it', async () => {
         const cases = [
             [upstream(401, { error: 'admin_unauthorized' }), 502, 'REVIEW_KEY_REFUSED'],
             [upstream(503, { error: 'admin_disabled' }), 502, 'REVIEW_KEY_REFUSED'],
@@ -138,7 +185,7 @@ describe('stray-map review: the server holds the key', () => {
             const res = await (await request(app)).get(API + '/photos');
             expect([res.status, res.body.error]).toEqual([status, error]);
             if (status === 429) expect(res.headers['retry-after']).toBe('60');
-            expect(JSON.stringify(res.body) + JSON.stringify(res.headers) + JSON.stringify(log.error.mock.calls)).not.toContain(KEY);
+            expect(JSON.stringify(res.body) + JSON.stringify(res.headers) + JSON.stringify(log.error.mock.calls)).not.toContain(SECRET);
         }
         const { app } = directApp({ fetchImpl: async () => { throw new Error('socket hang up'); } });
         const res = await (await request(app)).get(API + '/photos');
@@ -239,7 +286,7 @@ describe('stray-map review: the server holds the key', () => {
         const res = await (await request(app)).post(API + '/photos/' + ID(1) + '/decision').send({ action: 'restore' });
         expect([res.status, res.body.error, res.headers['retry-after']]).toEqual([429, 'REVIEW_BUSY', '60']);
         expect(fetchImpl).not.toHaveBeenCalled();
-        expect(() => review.mount(express.Router(), { token: KEY })).toThrow('rate limit');
+        expect(() => review.mount(express.Router(), { secret: SECRET })).toThrow('rate limit');
     });
 
     test('only the three decision addresses count as writes', () => {
@@ -250,7 +297,7 @@ describe('stray-map review: the server holds the key', () => {
 });
 
 describe('stray-map review: inside the hub', () => {
-    function hubApp(fetchImpl, token = KEY) {
+    function hubApp(fetchImpl, secret = SECRET) {
         const app = express();
         const authMiddleware = (req, res, next) => {
             const who = req.get('x-test-user');
@@ -260,7 +307,7 @@ describe('stray-map review: inside the hub', () => {
         };
         const adminMiddleware = (req, res, next) => (req.user.userId === 'admin' ? next() : res.status(403).json({ success: false, error: 'Admin access required' }));
         const routers = hub.createRouters({ authMiddleware, adminMiddleware, getPool: () => null, getAuthPool: () => null, isReady: () => true,
-            portfolioDir: fs.mkdtempSync(path.join(os.tmpdir(), 'hub-review-')), strayMapAdminToken: token, fetchStrayMapReview: fetchImpl });
+            portfolioDir: fs.mkdtempSync(path.join(os.tmpdir(), 'hub-review-')), strayMapSigningSecret: secret, fetchStrayMapReview: fetchImpl });
         app.use('/AiHankApps/hub', hub.privateHeaders, (req, res) => routers.page(req, res, () => res.status(404).end()));
         app.use('/api/aihankapps/hub', routers.api);
         return app;
@@ -288,7 +335,8 @@ describe('stray-map review: inside the hub', () => {
         expect(fetchImpl).toHaveBeenCalledTimes(1);
         const ok = await decide('https://www.eclawbot.com');
         expect([ok.status, ok.body]).toEqual([200, { success: true, status: 'approved' }]);
-        expect(JSON.stringify(ok.headers) + JSON.stringify(ok.body)).not.toContain(KEY);
+        expect(JSON.stringify(ok.headers) + JSON.stringify(ok.body)).not.toContain(SECRET);
+        expect(fetchImpl.mock.calls[1][1].headers['X-Hub-Signature']).toMatch(/^v1\.\d{10}\.[\w-]{22}\.[\w-]{86}$/);
     });
 
     test('the page files are served to an administrator, and the page holds no key and no outside address', async () => {
@@ -301,7 +349,7 @@ describe('stray-map review: inside the hub', () => {
         }
         const page = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-stray-map-review.js'), 'utf8');
         expect(page).not.toMatch(/https?:\/\//);
-        expect(page).not.toMatch(/admin-token|X-Admin|localStorage|sessionStorage|innerHTML\s*\+=/i);
+        expect(page).not.toMatch(/admin-token|X-Admin|X-Hub|localStorage|sessionStorage|innerHTML\s*\+=/i);
         expect(page).toContain("const API = '/api/aihankapps/hub/stray-map/review';");
     });
 
@@ -312,7 +360,8 @@ describe('stray-map review: inside the hub', () => {
         expect(app).toMatch(/const review = window\.HubStrayMapReview\.mount\(smr\);\s+disposeStrayReview = \(\) => review\.destroy\(\);/);
         expect(app).toMatch(/disposeStrayReview\(\);\s+disposeStrayReview = \(\) => \{\};\s+V\.destroyAll\(\);/);
         expect(app).toContain('window.HubStrayMapReview && window.HubStrayMapReview.reviewing()');
-        expect(index).toContain('strayMapAdminToken: process.env.STRAY_MAP_ADMIN_TOKEN,');
+        expect(index).toContain('strayMapSigningSecret: process.env.JWT_SECRET,');
+        expect(index).not.toContain('STRAY_MAP_ADMIN_TOKEN');
     });
 });
 
@@ -601,8 +650,8 @@ describe('stray-map review page: what it shows', () => {
     });
 
     test('the states that stop the review say what is going on and what to do', async () => {
-        for (const [answer, words] of [[reply({ success: false, error: 'REVIEW_NOT_CONNECTED' }, 503), '中樞還沒接上浪浪地圖的審核金鑰'],
-            [reply({ success: false, error: 'REVIEW_KEY_REFUSED' }, 502), 'STRAY_MAP_ADMIN_TOKEN'],
+        for (const [answer, words] of [[reply({ success: false, error: 'REVIEW_NOT_CONNECTED' }, 503), '中樞還沒接上浪浪地圖的審核，'],
+            [reply({ success: false, error: 'REVIEW_KEY_REFUSED' }, 502), '要更新浪浪地圖 API 裡中樞的公鑰'],
             [reply({ success: false, error: 'Admin access required' }, 403), '要用 EClaw 管理者帳號'],
             [reply({ success: false, error: 'Not authenticated' }, 401), '登入已經過期。']]) {
             const api = fakeApi();

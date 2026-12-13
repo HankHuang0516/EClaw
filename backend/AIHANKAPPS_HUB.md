@@ -179,8 +179,12 @@ photos are deleted 7 days after the decision, so each card shows its deletion ti
 only after its picture loaded on the page; several can be picked and restored or approved one after another.
 - The hub server calls the Stray Map App API's `/v1/admin` routes (`backend/aihankapps-hub-stray-map-review.js`): GET
   `/api/aihankapps/hub/stray-map/review/photos?status=&offset=` and `/reports`, POST `…/photos|appeals|reports/<id>/decision`.
-  The App API key is the Railway variable `STRAY_MAP_ADMIN_TOKEN` on this server only (the App API's `ADMIN_TOKEN`); it
-  never reaches the browser. Unset: the card says it is not connected. The routes sit behind the administrator session;
+  No key of the App API's is kept here (Hank 2026-12-13: 「能統一走中樞密鑰就走 沒必要再額外多一把金鑰」): each request carries
+  the hub's Ed25519 signature (`X-Hub-Signature`), made with a key derived from `JWT_SECRET`, over the method, the path
+  with its query, the body and an expiry a minute ahead. The App API holds only the public half and takes each signature
+  once (`tools/stray-map-rebuild/hub-photo-review.cjs`). Changing `JWT_SECRET` changes the key: the card then says the
+  App API does not accept the hub's signature, until the App API carries the new public key (`publicKey()` in
+  `backend/aihankapps-hub-stray-map-review.js`). The routes sit behind the administrator session;
   the decisions are on the same-origin write list. Only the fields the review needs reach the page, and pictures only from
   Flickr's photo host. A report decision reads the report again and takes its target from the App API.
 - Waiting photos are only those on a record; a photo uploaded for a record that was never created is counted apart
