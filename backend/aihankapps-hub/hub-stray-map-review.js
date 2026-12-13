@@ -41,6 +41,7 @@
     ['end', '這一類已經全部列出。', 'That is all of them.', '这一类已经全部列出。', 'これで全部です。', '모두 표시했습니다.'],
     ['more', '載入下一批', 'Load the next batch', '载入下一批', '次を読み込む', '다음 묶음 불러오기'],
     ['autoAdult', '自動判定疑似色情（{label} {pct}%）', 'The automatic check found it possibly sexual ({label} {pct}%)', '自动判定疑似色情（{label} {pct}%）', '自動判定で性的な内容の疑い（{label} {pct}%）', '자동 판정: 선정적 내용 의심({label} {pct}%)'],
+    ['autoHeld', '自動判定不確定，疑似色情（{label} {pct}%）・上傳於 {time}', 'The automatic check was unsure, possibly sexual ({label} {pct}%) · uploaded {time}', '自动判定不确定，疑似色情（{label} {pct}%）・上传于 {time}', '自動判定は保留、性的な内容の疑い（{label} {pct}%）・{time} にアップロード', '자동 판정 보류, 선정적 내용 의심({label} {pct}%) · {time} 업로드'],
     ['autoFailed', '自動檢查讀不到這張照片', 'The automatic check could not read this photo', '自动检查读不到这张照片', '自動チェックでこの写真を読み込めませんでした', '자동 검사가 이 사진을 읽지 못했습니다'],
     ['autoOther', '自動判定沒通過', 'Turned down by the automatic check', '自动判定没通过', '自動判定で不承認', '자동 판정으로 미승인'],
     ['byModerator', '人工判定沒通過', 'Turned down by a moderator', '人工判定没通过', '手動判定で不承認', '수동 판정으로 미승인'],
@@ -140,6 +141,8 @@
   const PHOTO_REASONS = ['r_not_animal', 'r_blurry', 'r_duplicate', 'r_personal', 'r_indecent', 'r_unrelated'];
   const REPORT_REASONS = ['why_spam', 'why_obscene', 'why_abuse', 'why_threat', 'why_hate', 'why_unsafe_location', 'why_incorrect', 'why_privacy', 'why_other'];
   const TABS = ['rejected', 'pending', 'approved', 'reports'];
+  // The App API's reason for a photo its automatic check was unsure about; it stays pending for a person (2026-12-13).
+  const HELD_REASON = 'adult_content_uncertain';
   const STOPS = ['signedOut', 'refused', 'notConnected', 'keyRefused'];
   // Controls whose press sends a decision, or takes the last step before one.
   const DECIDING = ['act', 'why', 'ban', 'bulk'];
@@ -447,14 +450,23 @@
     const actionable = (row, action) => !blocker(row, action) && !st.busy.has(row.id);
 
     // ---- painting ----
+    // The highest of the three adult scores the automatic check gave, as the line names it.
+    function topScore(row) {
+      const s = row.autoScores || {};
+      const top = [['porn', 'scorePorn'], ['hentai', 'scoreHentai'], ['sexy', 'scoreSexy']].filter(p => typeof s[p[0]] === 'number').sort((a, b) => s[b[0]] - s[a[0]])[0];
+      return top ? { label: t(top[1]), pct: Math.round(s[top[0]] * 100) } : null;
+    }
     function verdict(row) {
-      if (st.tab === 'pending') return t('waitingSince', { time: when(row.createdAt) });
+      if (st.tab === 'pending') {
+        // adult_content_uncertain (2026-12-13): the automatic check was unsure and left the photo for a person.
+        const top = row.autoReason === HELD_REASON ? topScore(row) : null;
+        return top ? t('autoHeld', { label: top.label, pct: top.pct, time: when(row.createdAt) }) : t('waitingSince', { time: when(row.createdAt) });
+      }
       if (st.tab === 'approved') return t('approvedAt', { time: when(row.reviewedAt || row.createdAt) });
       if (row.removedBy === 'automatic') {
         if (row.autoReason === 'processing_failed') return t('autoFailed');
-        const s = row.autoScores || {};
-        const top = [['porn', 'scorePorn'], ['hentai', 'scoreHentai'], ['sexy', 'scoreSexy']].filter(p => typeof s[p[0]] === 'number').sort((a, b) => s[b[0]] - s[a[0]])[0];
-        if (row.autoReason === 'adult_or_sexual_content' && top) return t('autoAdult', { label: t(top[1]), pct: Math.round(s[top[0]] * 100) });
+        const top = topScore(row);
+        if ((row.autoReason === 'adult_or_sexual_content' || row.autoReason === HELD_REASON) && top) return t('autoAdult', top);
         return t('autoOther');
       }
       return t(row.removedBy === 'moderator' ? 'byModerator' : 'byNobody');

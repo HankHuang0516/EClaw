@@ -64,7 +64,9 @@
     ['dReports', '檢舉（依理由）', 'Content reports by reason', '举报（按理由）', '理由別の報告', '사유별 신고'],
     ['dUnlisted', '其中理由不在名單內', 'Of which with an unlisted reason', '其中理由不在名单内', 'うちリスト外の理由', '그중 목록 외 사유'],
     ['dPending', '待審照片', 'Photos pending review', '待审照片', '審査待ちの写真', '검토 대기 사진'],
-    ['dPendingOld', '待審超過一天', 'Pending over a day', '待审超过一天', '1日以上審査待ち', '하루 넘게 대기'],
+    ['dPendingOld', '超過一天沒有自動審核結果', 'No automatic result after a day', '超过一天没有自动审核结果', '1日以上自動判定の結果なし', '하루 넘게 자동 판정 결과 없음'],
+    ['dHeld', '自動審核不確定、等你決定', 'Left for you by the automatic check', '自动审核不确定、等你决定', '自動判定で保留（あなたの判断待ち）', '자동 판정 보류(직접 결정 대기)'],
+    ['dHeldOld', '等你決定超過一天', 'Left for you over a day', '等你决定超过一天', '1日以上あなたの判断待ち', '하루 넘게 직접 결정 대기'],
     ['dRejected', '審核沒通過的照片', 'Photos declined in review', '审核没通过的照片', '審査不承認の写真', '검토 미승인 사진'],
     ['dHeavy', '張貼超過 10 筆的裝置', 'Devices posting more than 10 times', '发布超过 10 笔的设备', '10件を超えて投稿した端末', '10건 넘게 게시한 기기'],
     ['dDup', '50 公尺內同類型重複標記組', 'Same-type marks within 50 m (groups)', '50 米内同类型重复标记组', '50m以内の同種重複マーク（組）', '50m 이내 동일 유형 중복 표시 (그룹)'],
@@ -123,7 +125,7 @@
     const row = (key, value) => '<tr><th scope="row">' + esc(t(key)) + '</th><td class="num">' + esc(format(value)) + '</td></tr>';
     const head = '<div class="tbl-wrap"><table class="tbl sm-table"><thead><tr><th scope="col">' + esc(t('category')) + '</th><th scope="col" class="num">' + esc(t('count')) + '</th></tr></thead><tbody>';
     const posts = head + row('dNew', d.posts.animals) + row('dNewDeleted', d.posts.animalsDeleted) + row('dSightings', d.posts.sightings) +
-      row('dPending', d.photos.pending) + row('dPendingOld', d.photos.pendingOver24h) + row('dRejected', d.photos.rejected24h) +
+      row('dPending', d.photos.pending) + row('dPendingOld', d.photos.pendingOver24h) + (typeof d.photos.held === 'number' ? row('dHeld', d.photos.held) + row('dHeldOld', d.photos.heldOver24h) : '') + row('dRejected', d.photos.rejected24h) +
       row('dHeavy', d.heavy.devices) + row('dDup', d.duplicates.groups) + '</tbody></table></div>';
     const reports = head + REASONS.map(k => row(k, d.reports[k])).join('') + (d.reportsUnlisted ? row('dUnlisted', d.reportsUnlisted) : '') + '</tbody></table></div>';
     return '<section class="sm-section sm-daily"><h3>' + esc(t('dailyTitle')) + '</h3>' + (state === 'current' ? '' : '<p class="note" role="status">' + esc(t(state)) + '</p>') +
