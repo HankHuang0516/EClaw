@@ -403,8 +403,8 @@
     // 浪浪地圖每日違規（Hank 2026-12-11；收集工具每天 06:20 唯讀讀取前 24 小時，smDaily）
     ['浪浪地圖嚴重檢舉', '浪浪地圖', '前 24 小時有不雅、騷擾／虐待、威脅、仇恨、危險位置或隱私的檢舉（1 件以上）', 'crit'],
     ['浪浪地圖檢舉', '浪浪地圖', '前 24 小時有垃圾內容、資訊不正確或其他理由的檢舉（1 件以上）', 'warn'],
-    ['浪浪地圖照片沒通過審核', '浪浪地圖', '前 24 小時有照片被判定沒通過（自動或人工審核，1 張以上）', 'warn'],
-    ['浪浪地圖照片待審超過一天', '浪浪地圖', '有照片待審超過 24 小時還沒有結果（1 張以上）', 'warn'],
+    ['浪浪地圖照片沒通過審核', '浪浪地圖', '前 24 小時有照片被判定沒通過（自動或人工審核，1 張以上；發布者自己移除的不算）', 'warn'],
+    ['浪浪地圖照片待審超過一天', '浪浪地圖', '有附在紀錄上的照片待審超過 24 小時還沒有結果（1 張以上；上傳後沒建立紀錄的照片不會上地圖，不算）', 'warn'],
     ['浪浪地圖大量張貼', '浪浪地圖', '前 24 小時有裝置張貼超過 10 筆（通報加目擊；agent 通報工具的裝置不算）', 'warn'],
     ['浪浪地圖疑似重複標記', '浪浪地圖', '前 24 小時新建的通報在 50 公尺內有同類型的另一筆（1 組以上）', 'info'],
   ];
@@ -553,12 +553,12 @@
     const src = '浪浪地圖每日違規與通報（收集工具每天 06:20 唯讀讀取前 24 小時，stray-map-daily）', more = (rule, extra) => Object.assign({ rule: RULES[rule][0], app: STRAY, start: f.asOf, since: f.since, source: src }, extra);
     const list = keys => keys.filter(k => f.reports[k] > 0).map(k => D.STRAY_REASON_TEXT[k] + ' ' + f.reports[k] + ' 件').join('、');
     const severe = D.STRAY_SEVERE.reduce((n, k) => n + (f.reports[k] || 0), 0), general = ['spam', 'incorrect', 'other'].reduce((n, k) => n + (f.reports[k] || 0), 0);
-    if (severe > 0) add('sm-report-severe', 'crit', '浪浪地圖有 ' + severe + ' 件嚴重檢舉', '前 24 小時：' + list(D.STRAY_SEVERE) + '。到浪浪地圖的檢舉審核頁處理。',
+    if (severe > 0) add('sm-report-severe', 'crit', '浪浪地圖有 ' + severe + ' 件嚴重檢舉', '前 24 小時：' + list(D.STRAY_SEVERE) + '。在浪浪地圖頁的「照片審核」→「檢舉」處理。',
       more(21, { basis: { severe, reports: f.reports, asOf: f.asOf, since: f.since } }));
-    if (general > 0) add('sm-report', 'warn', '浪浪地圖有 ' + general + ' 件檢舉', '前 24 小時：' + list(['spam', 'incorrect', 'other']) + (f.reportsUnlisted ? '（其中 ' + f.reportsUnlisted + ' 件的理由不在 App 的九種裡，算在其他）' : '') + '。到浪浪地圖的檢舉審核頁處理。',
+    if (general > 0) add('sm-report', 'warn', '浪浪地圖有 ' + general + ' 件檢舉', '前 24 小時：' + list(['spam', 'incorrect', 'other']) + (f.reportsUnlisted ? '（其中 ' + f.reportsUnlisted + ' 件的理由不在 App 的九種裡，算在其他）' : '') + '。在浪浪地圖頁的「照片審核」→「檢舉」處理。',
       more(22, { basis: { general, reports: f.reports, reportsUnlisted: f.reportsUnlisted, asOf: f.asOf, since: f.since } }));
-    if (f.photos.rejected24h > 0) add('sm-photo-rejected', 'warn', '浪浪地圖有 ' + f.photos.rejected24h + ' 張照片沒通過審核', '前 24 小時被自動或人工審核判定沒通過；用戶可能會申訴。', more(23, { basis: { rejected24h: f.photos.rejected24h, asOf: f.asOf } }));
-    if (f.photos.pendingOver24h > 0) add('sm-photo-backlog', 'warn', '浪浪地圖有 ' + f.photos.pendingOver24h + ' 張照片待審超過一天', '目前待審 ' + f.photos.pending + ' 張，其中 ' + f.photos.pendingOver24h + ' 張超過 24 小時還沒有結果；自動審核可能卡住，或需要人工審。',
+    if (f.photos.rejected24h > 0) add('sm-photo-rejected', 'warn', '浪浪地圖有 ' + f.photos.rejected24h + ' 張照片沒通過審核', '前 24 小時被自動或人工審核判定沒通過，7 天後刪除照片。自動判定可能誤判：在浪浪地圖頁的「照片審核」→「沒通過」查看，誤判的在刪除前改成通過。', more(23, { basis: { rejected24h: f.photos.rejected24h, asOf: f.asOf } }));
+    if (f.photos.pendingOver24h > 0) add('sm-photo-backlog', 'warn', '浪浪地圖有 ' + f.photos.pendingOver24h + ' 張照片待審超過一天', '目前待審 ' + f.photos.pending + ' 張，其中 ' + f.photos.pendingOver24h + ' 張超過 24 小時還沒有結果；自動審核可能卡住。可以在浪浪地圖頁的「照片審核」→「待審」人工審。',
       more(24, { basis: { pending: f.photos.pending, pendingOver24h: f.photos.pendingOver24h, asOf: f.asOf } }));
     if (f.heavy.devices > 0) add('sm-heavy', 'warn', '浪浪地圖有 ' + f.heavy.devices + ' 個裝置大量張貼', '前 24 小時張貼超過 ' + f.heavy.threshold + ' 筆（通報加目擊）；agent 通報工具的裝置' + (f.heavy.agentDevices ? '（' + f.heavy.agentDevices + ' 個）' : '') + '不算。可能是洗版，也可能是熱心志工。',
       more(25, { basis: { devices: f.heavy.devices, threshold: f.heavy.threshold, agentDevices: f.heavy.agentDevices, asOf: f.asOf } }));
