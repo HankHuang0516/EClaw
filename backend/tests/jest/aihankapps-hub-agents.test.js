@@ -149,6 +149,131 @@ describe('collector', () => {
     });
 });
 
+describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要走被動式智慧更新」)', () => {
+    const DAY = 24 * HOUR;
+    const iso = t => new Date(t).toISOString();
+    const tab = (label, extra = {}) => ({ label, agent: 'someone_gmail_' + label, alive: true, cards: 0, undelivered: [], stuckAllow: 0, state: '', recent: [], ...extra });
+    const byId = snap => Object.fromEntries(snap.nodes.map(n => [n.id, n]));
+    const roster = { platforms: { ruten: { primary: 'muse-5', standby: null, stateBranch: 'wishlist/ruten-muse-state' } } };
+    const makeGitFake = () => { const g = { fetches: 0, ensure() {}, fetch() { g.fetches += 1; }, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: () => 'mirrored' }; return g; };
+
+    test('the commander\'s messages that name a dispatch become 派工 events, with the number only', () => {
+        const lines = [
+            { at: iso(NOW - 50 * 60000), ev: 'send', by: 'cli', muse: 'muse-7', text: '（總站 Claude）【派工 #23】' + SECRET },
+            { at: iso(NOW - 40 * 60000), ev: 'send', by: 'cli', muse: 'muse-4', text: '【派工 #22 第二階段放行｜總指揮】' + SECRET },
+            { at: iso(NOW - 30 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '（總站 Claude）開始：請照 #24 續做。' + SECRET },
+            { at: iso(NOW - 20 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '（總站 Claude）收到，' + SECRET },
+            { at: iso(NOW - 10 * 60000), ev: 'send', muse: 'muse-8', text: '#99 not from the commander' },
+            { at: iso(NOW - 2 * DAY), ev: 'send', by: 'cli', muse: 'muse-5', text: '【派工 #16】' }
+        ].map(e => JSON.stringify(e));
+        const act = agents.consoleActivity(lines, NOW);
+        expect(act.events.filter(e => e.kind === 'dispatch').map(e => e.text)).toEqual(['總指揮派工 #23 給 muse-7', '總指揮放行 #22（muse-4）', '總指揮補充 #24 的做法給 muse-8']);
+        expect(act.per['muse-8'].task).toEqual({ num: 24, at: NOW - 30 * 60000 });
+        expect(act.per['muse-8'].lastCommand).toBe(NOW - 20 * 60000);
+        expect(act.per['muse-5'].task.num).toBe(16);
+        expect(act.commanderAt).toBe(NOW - 20 * 60000);
+        expect(JSON.stringify(act)).not.toContain(SECRET);
+    });
+
+    test('a Muse shows its dispatch, and a stuck reply shows as stuck until the commander answers it', () => {
+        const consoleState = { updatedAt: iso(NOW), tabs: [tab('muse-8', { state: 'working on step 2' }), tab('muse-7'), tab('muse-7', { state: '擷取串文' }), tab('muse-6', { state: '閒置' })], usage: {} };
+        const logLines = [{ at: iso(NOW - 3 * HOUR), ev: 'send', by: 'cli', muse: 'muse-8', text: '【派工 #24】' + SECRET }, { at: iso(NOW - 4 * HOUR), ev: 'send', by: 'cli', muse: 'muse-7', text: '【派工 #23】' }].map(e => JSON.stringify(e));
+        const reports = [{ muse: 'muse-8', at: NOW - HOUR, kind: 'stuck', num: 24 }, { muse: 'muse-7', at: NOW - 2 * HOUR, kind: 'ack', num: 23 }, { muse: 'muse-9', at: NOW - HOUR, kind: 'stuck', num: null },
+            { muse: 'muse-6', at: NOW - HOUR, kind: 'done', num: 16 }, { muse: 'muse-6', at: NOW - 2 * HOUR, kind: 'stuck', num: null }];
+        const build = lines => agents.buildSnapshot({ now: NOW, consoleState, logLines: lines, roster: null, platformWork: {}, dot: null, verifier: null, claude: null, commanderActiveAt: null, reports });
+        const snap = build(logLines);
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        const by = byId(snap);
+        expect(by['muse-8']).toMatchObject({ status: 'stuck', role: '派工 #24' });
+        expect(by['muse-8'].meta).toEqual(expect.arrayContaining([['手上的派工', '#24（最後指示 07:00）']]));
+        expect(by['muse-7'].status).toBe('working');
+        expect(by['muse-6'].status).toBe('idle');
+        expect(snap.events.map(e => e.text)).toEqual(expect.arrayContaining(['muse-8 回報 #24 卡住', 'muse-7 收到 #23', '總指揮派工 #24 給 muse-8']));
+        expect(snap.events.map(e => e.node)).not.toContain('muse-9');
+        // a later reply clears stuck; a finish of a #N the commander did not give it here is not a feed line
+        expect(by['muse-6'].status).toBe('idle');
+        expect(snap.events.filter(e => e.node === 'muse-6').map(e => e.text)).toEqual(['muse-6 回報卡住']);
+        expect(snap.nodes.filter(n => n.id === 'muse-7')).toHaveLength(1);
+        const answered = byId(build([...logLines, JSON.stringify({ at: iso(NOW - 30 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '同意你執行這些指令' })]));
+        expect(answered['muse-8'].status).toBe('working');
+        expect(answered.commander.status).toBe('working');
+        expect(JSON.stringify(snap)).not.toMatch(/SYNTHETIC|gmail|擷取串文|working on step/);
+    });
+
+    test('a reply already on screen the first time has no time; a new one is dated when first seen; no text is kept', () => {
+        const stuck = 'EClaw clone 已完成，但下一步被執行風險檢查擋下，未繞過。' + SECRET;
+        const l1 = agents.updateReports([tab('muse-8', { recent: [{ role: 'assistant', text: stuck }] })], null, NOW);
+        expect(agents.datedReports(l1)).toEqual([]);
+        const recent = [{ role: 'assistant', text: stuck }, { role: 'assistant', text: '收到，照新抓法續做 #24，進度回在這裡。' }, { role: 'user', text: '【派工 #25】請你開始。' + SECRET }];
+        const l2 = agents.updateReports([tab('muse-8', { recent }), tab('muse-8', { recent })], l1, NOW + 60000);
+        expect(agents.datedReports(l2)).toEqual([{ muse: 'muse-8', at: NOW + 60000, kind: 'ack', num: 24, last: NOW + 60000 }]);
+        expect(JSON.stringify(l2)).not.toMatch(/SYNTHETIC|EClaw|照新抓法/);
+        const routine = '露天上架 21:59 這輪完成 ✅ 上架 10 件、失敗 0 件，皆 PUBLISHED。';
+        const l3 = agents.updateReports([tab('muse-5', { recent: [{ role: 'assistant', text: routine }] })], l2, NOW + 120000);
+        expect(agents.datedReports(l3).map(r => [r.muse, r.kind])).toEqual([['muse-8', 'ack'], ['muse-5', 'done']]);
+        expect(agents.reportOf(stuck).kind).toBe('stuck');
+        expect(agents.reportOf(routine).kind).toBe('done');
+        expect(agents.reportOf('22:00 這小時通報完成，驗證數量 429 → 441 筆，下一輪 23:00。').kind).toBe('done');
+        expect(agents.reportOf('GitHub 又 429 了，照規則停 10 分鐘後再試一次。').kind).toBe('stuck');
+        expect(agents.reportOf('短')).toBeNull();
+        expect(Object.keys(agents.updateReports([], l3, NOW + 120000 + DAY + 1).seen)).toHaveLength(0);
+    });
+
+    test('a state change is sent at once, counters wait for the hourly beat, and the watcher\'s check reads no network', async () => {
+        const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
+        let tabs = [tab('muse-5')], clock = NOW;
+        const log = [];
+        // The console rewrites its state every few seconds; only the state of the Muses changes here.
+        const read = (file, enc) => {
+            if (file.endsWith(path.join('muse-console', 'state.json'))) return JSON.stringify({ updatedAt: iso(clock - 5000), tabs, usage: {}, dot: { state: 'READY' } });
+            if (file.endsWith('log.jsonl')) return '\n' + log.join('\n');
+            throw Object.assign(new Error('ENOENT: ' + path.basename(file) + enc), { code: 'ENOENT' }); // no real files of this machine
+        };
+        let ghCalls = 0;
+        const gh = () => { ghCalls += 1; return '[]'; };
+        const git = makeGitFake();
+        const at = min => (clock = NOW + min * 60000);
+        const check = min => agents.checkAgents({ now: at(min), read, git, workDir });
+        const collect = min => agents.collectAgents({ now: at(min), read, git, gh, workDir });
+
+        const first = await collect(0);
+        expect(first.value.agents.nodes.length).toBeGreaterThan(2);
+        first.afterImport();
+
+        log.push(JSON.stringify({ at: iso(NOW - 30 * 60000), ev: 'click', muse: 'muse-5' }));
+        expect((await check(5)).changed).toBe(false);
+        expect((await collect(5)).skip).toMatch(/整點/);
+
+        tabs = [tab('muse-5', { cards: 1 })];
+        expect(await check(6)).toEqual({ changed: false, why: 'gap' });
+        const fetches = git.fetches, ghs = ghCalls;
+        expect((await check(8)).changed).toBe(true);
+        expect([git.fetches, ghCalls]).toEqual([fetches, ghs]);
+        const sent = await collect(8);
+        expect(byId(sent.value.agents)['muse-5'].status).toBe('waiting');
+        expect(sent.afterImport()).toBeNull();
+        expect((await check(11)).changed).toBe(false);
+
+        log.push(JSON.stringify({ at: iso(NOW - 25 * 60000), ev: 'click', muse: 'muse-5' }));
+        expect((await collect(20)).skip).toMatch(/整點/);
+        const beat = await collect(64);
+        expect(beat.value).toBeTruthy();
+        beat.afterImport();
+        expect((await collect(65)).skip).toMatch(/整點/);
+        fs.rmSync(workDir, { recursive: true, force: true });
+    });
+
+    test('the hub keeps 派工 and 回報 events and the page labels them', () => {
+        const s = snapshot({ events: [{ at: NOW - 60000, node: 'muse-1', kind: 'dispatch', text: '總指揮派工 #23 給 muse-1' }, { at: NOW - 30000, node: 'muse-1', kind: 'report', text: 'muse-1 回報 #23 卡住' }] });
+        expect(validateAgents(s, NOW)).toEqual(s);
+        const window = {};
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        const el = { innerHTML: '', addEventListener() {}, removeEventListener() {}, querySelector: () => ({ innerHTML: '', classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
+        window.HubAgents.mount(el, { data: { snapshot: s, importedAt: NOW } });
+        expect(el.innerHTML).toContain('有變動時 Mac 幾分鐘內送上來');
+    });
+});
+
 describe('page module', () => {
     const boot = () => {
         const window = {};

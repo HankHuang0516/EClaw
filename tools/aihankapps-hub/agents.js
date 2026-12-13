@@ -11,9 +11,18 @@
 // Only labels, states and numbers leave: no message text, no account names, no listing titles, no keys. Event lines
 // are written here from fixed templates; nothing read from a file is copied into them.
 //
-// Cost (Hank 2026-12-13: 「不要把成本轉嫁到後端」「以最低成本走被動更新」): this runs inside the hourly collection
-// that already exists, and an unchanged snapshot is neither imported nor mirrored. The mirror (a branch of the same
-// private repo, written with this Mac's own git login) lets the Muses read the same map without any new key.
+// Cost (Hank 2026-12-13: 「不要把成本轉嫁到後端」「以最低成本走被動更新」「中樞都要走被動式智慧更新 不要手動去部署浪費token」):
+// nothing here asks the hub for anything and nothing polls it. Two fingerprints decide what is sent:
+//   - the state the page shows (statuses, roles, who works where, the newest events, usage in 5 % steps): when it changes,
+//     it is sent within minutes. `node agents.js --check` (run every minute by a LaunchAgent, local files only, no
+//     network) prints CHANGED, and only then does the collection run (`aihankapps-hub-collect --only agents`).
+//   - everything else (counters, rates, the revive ring): rides along with the next state change, or once an hour.
+// An unchanged snapshot is neither imported nor mirrored. The mirror (a branch of the same private repo, written with
+// this Mac's own git login) lets the Muses read the same map without any new key.
+//
+// Dispatch records: the commander's messages through the console that name a dispatch (#N) become 派工 events, and a
+// Muse's reply in its main chat that is stuck, or that acknowledges or finishes a #N, becomes a 回報 event. Only the
+// number and a word from a fixed list are taken from the text; the text itself is never copied.
 
 const fs = require('fs');
 const os = require('os');
@@ -42,6 +51,12 @@ const RUN_SPLITS = { 'fb+threads': [['threads-', 'Threads'], ['', 'FB']] };
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 const ACTIVE_MS = 15 * 60000;
 const RECONNECT = new Set(['ws-reload', 'session-reset', 'tab-hung-reopen', 'tab-reopen', 'stall-reload', 'reload', 'disconnect']);
+// A Muse's current dispatch is the last #N the commander sent it within this window.
+const TASK_WINDOW = 3 * DAY;
+// A Muse that reported being stuck shows as stuck until the commander answers it, for at most this long.
+const STUCK_MS = 6 * HOUR;
+// The watcher starts a collection at most this often; without a state change, a collection sends at most this often.
+const MIN_GAP = 2 * 60000, HEARTBEAT = 55 * 60000;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
@@ -49,36 +64,109 @@ const ms = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Nu
 const nodeId = label => String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^(?![a-z])/, 'n-').slice(0, 32);
 const museOrder = (a, b) => (Number((a.match(/\d+/) || [0])[0]) - Number((b.match(/\d+/) || [0])[0])) || a.localeCompare(b);
 const taipeiTime = t => new Date(t + 8 * HOUR).toISOString().slice(11, 16);
+const taipeiStamp = (t, now) => { const d = new Date(t + 8 * HOUR).toISOString(); return (d.slice(0, 10) === new Date(now + 8 * HOUR).toISOString().slice(0, 10) ? '' : d.slice(5, 10).replace('-', '/') + ' ') + d.slice(11, 16); };
+const sha = text => crypto.createHash('sha256').update(text).digest('hex');
 
 function readJson(file, read = fs.readFileSync) { try { return JSON.parse(read(file, 'utf8')); } catch (_error) { return null; } }
+// Work files are written whole (a reader never sees half of one).
+function writeJson(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value) + '\n');
+  fs.renameSync(tmp, file);
+}
 function readTail(file, bytes, read = fs.readFileSync) {
   try { const all = read(file, 'utf8'); return all.length > bytes ? all.slice(all.length - bytes) : all; } catch (_error) { return ''; }
 }
 
 // ── Sources ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The console's own log: what it did for each Muse (approval clicks, sends, reconnects). Counts and kinds only.
+// A commander message that names a dispatch: its number and what it was, from fixed words only (never its text).
+function dispatchOf(text) {
+  if (typeof text !== 'string') return null;
+  const head = text.slice(0, 120);
+  const tagged = head.match(/【派工\s*#(\d{1,4})(?!\d)/), any = tagged || head.match(/#(\d{1,4})(?!\d)/);
+  if (!any) return null;
+  return { num: Number(any[1]), how: /放行|同意/.test(head) ? 'release' : tagged ? 'assign' : 'note' };
+}
+const DISPATCH_TEXT = {
+  assign: (n, muse) => `總指揮派工 #${n} 給 ${muse}`,
+  release: (n, muse) => `總指揮放行 #${n}（${muse}）`,
+  note: (n, muse) => `總指揮補充 #${n} 的做法給 ${muse}`,
+};
+
+// The console's own log: what it did for each Muse (approval clicks, sends, reconnects) and what the commander sent
+// through it. Counts, kinds and dispatch numbers only.
 function consoleActivity(lines, now) {
   const per = {}, events = [];
-  const of = muse => per[muse] || (per[muse] = { clicks1h: 0, clicks24h: 0, sends1h: 0, reconnects24h: 0, undelivered24h: 0, lastAt: null });
+  let commanderAt = null;
+  const of = muse => per[muse] || (per[muse] = { clicks1h: 0, clicks24h: 0, sends1h: 0, reconnects24h: 0, undelivered24h: 0, lastAt: null, lastCommand: null, task: null, dispatches24h: 0 });
   for (const raw of lines) {
     let e; try { e = JSON.parse(raw); } catch (_error) { continue; }
     const at = ms(e && e.at), muse = e && typeof e.muse === 'string' && /^[a-z]+-\d{1,2}$/.test(e.muse) ? e.muse : null;
-    if (!at || at > now + 60000 || now - at > DAY || !muse) continue;
-    const p = of(muse);
+    if (!at || at > now + 60000 || now - at > TASK_WINDOW || !muse) continue;
+    const p = of(muse), byCommander = e.ev === 'send' && e.by === 'cli';
+    const d = byCommander ? dispatchOf(e.text) : null;
+    if (d && (!p.task || at >= p.task.at)) p.task = { num: d.num, at };
+    if (now - at > DAY) continue;
     if (e.ev === 'click') { p.clicks24h += 1; if (now - at <= HOUR) p.clicks1h += 1; p.lastAt = Math.max(p.lastAt || 0, at); }
-    else if (e.ev === 'send') { if (now - at <= HOUR) p.sends1h += 1; p.lastAt = Math.max(p.lastAt || 0, at); if (e.delivered === false) { p.undelivered24h += 1; events.push({ at, node: nodeId(muse), kind: 'undelivered', text: `${muse} 有一則訊息沒確認送達` }); } }
+    else if (e.ev === 'send') {
+      if (now - at <= HOUR) p.sends1h += 1;
+      p.lastAt = Math.max(p.lastAt || 0, at);
+      if (e.delivered === false) { p.undelivered24h += 1; events.push({ at, node: nodeId(muse), kind: 'undelivered', text: `${muse} 有一則訊息沒確認送達` }); }
+      if (byCommander) {
+        commanderAt = Math.max(commanderAt || 0, at);
+        p.lastCommand = Math.max(p.lastCommand || 0, at);
+        if (d) { p.dispatches24h += 1; events.push({ at, node: nodeId(muse), kind: 'dispatch', text: DISPATCH_TEXT[d.how](d.num, muse) }); }
+      }
+    }
     else if (RECONNECT.has(e.ev)) { p.reconnects24h += 1; events.push({ at, node: nodeId(muse), kind: 'reconnect', text: `${muse} 的分頁重新連線` }); }
   }
-  return { per, events };
+  return { per, events, commanderAt };
 }
 
-function museStatus(tab, usage, act, now, standbyOnly) {
+// A Muse's reply in its main chat: stuck, done or acknowledged, and the #N it names. Fixed words only.
+const REPORT_WORDS = [['stuck', /【卡住】|卡住|被.{0,12}擋|擋下|停下來|限流|(?:碰到|遇到|回|又)\s*429/], ['done', /【完成】|完成|做完|做好了/], ['ack', /【收到】|收到/]];
+function reportOf(text) {
+  if (typeof text !== 'string' || text.trim().length < 20) return null;
+  const head = text.trim().slice(0, 120), m = head.match(/#(\d{1,4})(?!\d)/);
+  return { kind: (REPORT_WORDS.find(([, re]) => re.test(head)) || ['progress'])[0], num: m ? Number(m[1]) : null };
+}
+const REPORT_TEXT = {
+  stuck: (muse, n) => (n ? `${muse} 回報 #${n} 卡住` : `${muse} 回報卡住`),
+  done: (muse, n) => `${muse} 回報 #${n} 完成`,
+  ack: (muse, n) => `${muse} 收到 #${n}`,
+};
+// The console keeps only each Muse's last few messages, without times. The ledger remembers when each reply was first
+// seen here (to the minute, since the watcher looks every minute); what was already on screen the first time is
+// remembered without a time, so it never shows as new. Only a hash of the reply's first words, its kind and #N are kept.
+function updateReports(tabs, ledger, now) {
+  const first = !ledger || !ledger.seen, seen = first ? {} : { ...ledger.seen };
+  for (const t of tabs) {
+    if (!t || !/^muse-\d{1,2}$/.test(t.label)) continue;
+    for (const m of t.recent || []) {
+      if (!m || m.role === 'user') continue;
+      const r = reportOf(m.text);
+      if (!r) continue;
+      const key = sha(t.label + '\n' + m.text.trim().slice(0, 40)).slice(0, 16);
+      seen[key] = seen[key] ? { ...seen[key], last: now } : { muse: t.label, at: first ? null : now, kind: r.kind, num: r.num, last: now };
+    }
+  }
+  for (const [key, v] of Object.entries(seen)) if (!v || now - (v.last || 0) > DAY) delete seen[key];
+  return { v: 1, seen };
+}
+// The replies first seen after the ledger started (the ones with a time).
+const datedReports = ledger => Object.values((ledger && ledger.seen) || {}).filter(r => r && r.at);
+
+// The Muse page's own status line: empty or 閒置 when it is idle, the step it is on while it works.
+const tabBusy = tab => typeof tab.state === 'string' && tab.state.trim() !== '' && !/閒置|idle|沒反應/i.test(tab.state);
+
+function museStatus(tab, usage, act, now, standbyOnly, stuckReport) {
   if (!tab) return 'unknown';
   if (!tab.alive) return 'offline';
-  if ((tab.undelivered || []).length || tab.stuckAllow > 0) return 'stuck';
+  if ((tab.undelivered || []).length || tab.stuckAllow > 0 || stuckReport) return 'stuck';
   if (tab.cards > 0) return 'waiting';
-  if (act && act.lastAt && now - act.lastAt <= ACTIVE_MS) return 'working';
+  if ((act && act.lastAt && now - act.lastAt <= ACTIVE_MS) || tabBusy(tab)) return 'working';
   if (usage && usage.left <= 3 && !(usage.hasExtra && usage.extraLeft > 0)) return 'resting';
   return standbyOnly ? 'standby' : 'idle';
 }
@@ -211,22 +299,37 @@ function verifierState(dir, now, read = fs.readFileSync) {
 
 // ── Snapshot ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt }) {
+function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [] }) {
   const nodes = [], links = [], events = [];
-  const tabs = new Map(((consoleState && consoleState.tabs) || []).filter(t => /^muse-\d{1,2}$/.test(t.label)).map(t => [t.label, t]));
+  // A Muse can have two tabs open on the same chat; either one being busy counts.
+  const tabs = new Map();
+  for (const t of ((consoleState && consoleState.tabs) || []).filter(x => x && /^muse-\d{1,2}$/.test(x.label))) {
+    const had = tabs.get(t.label);
+    tabs.set(t.label, !had ? t : { ...had, alive: had.alive || t.alive, cards: Math.max(had.cards || 0, t.cards || 0), stuckAllow: Math.max(had.stuckAllow || 0, t.stuckAllow || 0),
+      undelivered: [...(had.undelivered || []), ...(t.undelivered || [])], state: tabBusy(had) ? had.state : t.state });
+  }
   const usageBy = (consoleState && consoleState.usage) || {};
   const platforms = (roster && roster.platforms) || {};
   const muses = new Set([...tabs.keys(), ...Object.keys(usageBy).filter(k => /^muse-\d{1,2}$/.test(k))]);
   for (const p of Object.values(platforms)) for (const k of ['primary', 'standby']) if (typeof p[k] === 'string' && /^muse-\d{1,2}$/.test(p[k])) muses.add(p[k]);
   const act = consoleActivity(logLines, now);
   events.push(...act.events);
+  // A line in the feed for every stuck reply, and for one that acknowledges or finishes the dispatch the commander gave
+  // that Muse through the console (routine round reports are already there as listings).
+  const replies = reports.filter(r => r && r.at && now - r.at <= DAY && r.at <= now + 60000 && muses.has(r.muse));
+  for (const r of replies) {
+    const task = (act.per[r.muse] || {}).task;
+    if (r.kind === 'stuck' || ((r.kind === 'done' || r.kind === 'ack') && r.num && task && task.num === r.num)) events.push({ at: r.at, node: nodeId(r.muse), kind: 'report', text: REPORT_TEXT[r.kind](r.muse, r.num) });
+  }
 
   // Commander (the Claude session that dispatches and verifies).
   const cu = claudeUsage(claude, now);
-  const commanderWorking = commanderActiveAt && now - commanderActiveAt <= 30 * 60000;
+  const lastMove = Math.max(0, commanderActiveAt || 0, act.commanderAt || 0) || null;
+  const commanderWorking = lastMove && now - lastMove <= 30 * 60000;
+  const dispatches24h = Object.values(act.per).reduce((s, p) => s + p.dispatches24h, 0);
   nodes.push({ id: 'commander', kind: 'commander', label: '總指揮', role: 'Claude：派工、核對、merge', status: cu.usage && cu.usage.leftPct <= 0 ? 'resting' : commanderWorking ? 'working' : 'idle',
     ...(cu.usage ? { usage: cu.usage } : {}), ...(cu.revive ? { revive: cu.revive } : {}),
-    meta: [['派工頻道', 'Slack #整個-hank的ai-agent工作區'], ['最後動作', commanderActiveAt ? taipeiTime(commanderActiveAt) : '—']] });
+    meta: [['派工', 'Slack 記錄＋工作總站下指令'], ['24 小時派工指示', `${dispatches24h} 則`], ['最後動作', lastMove ? taipeiTime(lastMove) : '—']] });
 
   // Platforms first, so agents can point at them.
   const platformIds = {};
@@ -244,14 +347,19 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     const id = nodeId(label), tab = tabs.get(label), u = usageBy[label], a = act.per[label];
     const primaryOf = Object.entries(platforms).filter(([, p]) => p.primary === label).map(([k]) => k);
     const standbyOf = Object.entries(platforms).filter(([, p]) => p.standby === label).map(([k]) => k);
-    const role = [...primaryOf.map(k => `${PLATFORM_LABELS[k] || k} 主力`), ...standbyOf.map(k => `${PLATFORM_LABELS[k] || k} 備用`)].join('、') || '待命';
+    const task = a && a.task;
+    const role = [...primaryOf.map(k => `${PLATFORM_LABELS[k] || k} 主力`), ...standbyOf.map(k => `${PLATFORM_LABELS[k] || k} 備用`), ...(task ? [`派工 #${task.num}`] : [])].join('、') || '待命';
     const { usage, revive } = museUsage(u, now);
     const done = primaryOf.reduce((s, k) => s + ((platformWork[k] || {}).done24h || 0), 0);
     const last = Math.max(0, ...primaryOf.map(k => (platformWork[k] || {}).lastAt || 0)) || null;
     const perHour = a ? a.clicks1h + a.sends1h : 0;
-    nodes.push({ id, kind: 'agent', label, role, status: museStatus(tab, u, a, now, !primaryOf.length && standbyOf.length > 0), group: 'Muse',
+    // Stuck while its newest reply says so and the commander has not answered since.
+    const lastReply = replies.filter(r => r.muse === label).sort((x, y) => y.at - x.at)[0];
+    const stuckReport = !!lastReply && lastReply.kind === 'stuck' && now - lastReply.at <= STUCK_MS && lastReply.at > ((a && a.lastCommand) || 0);
+    nodes.push({ id, kind: 'agent', label, role, status: museStatus(tab, u, a, now, !primaryOf.length && standbyOf.length > 0 && !task, stuckReport), group: 'Muse',
       ...(usage ? { usage } : {}), ...(revive ? { revive } : {}), work: { done24h: done, active: tab ? tab.cards || 0 : null, unit: '件', lastAt: last }, comm: { perHour },
       meta: [['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'],
+        ...(task ? [['手上的派工', `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : []),
         ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['重新連線（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
     links.push({ from: 'commander', to: id, kind: 'dispatch', perHour });
     for (const k of primaryOf) links.push({ from: id, to: platformIds[k], kind: 'assign', label: '主力' });
@@ -298,46 +406,95 @@ function strip(n) {
   return out;
 }
 
-// The part of the snapshot that matters for "has anything changed" (the time it was read does not).
-const fingerprint = snap => crypto.createHash('sha256').update(JSON.stringify({ ...snap, asOf: 0 })).digest('hex');
+// Everything but the time it was read: any difference at all.
+const fingerprint = snap => sha(JSON.stringify({ ...snap, asOf: 0 }));
+// Only what the page shows as state: statuses, roles, who works where, the newest events, usage in 5 % steps, what the
+// agents and platforms got done. Counters (a tool's clicks), rates, meta rows and the revive ring are left out.
+function stateFingerprint(snap) {
+  return sha(JSON.stringify({
+    nodes: snap.nodes.map(n => [n.id, n.kind, n.label, n.role || '', n.status, n.group || '', n.usage ? Math.floor(n.usage.leftPct / 5) : null, n.work && n.kind !== 'tool' ? [n.work.done24h, n.work.active] : null]),
+    links: snap.links.map(l => [l.from, l.to, l.kind, l.label || '']),
+    events: snap.events.slice(0, 12).map(e => [e.at, e.node, e.kind]),
+  }));
+}
 
-async function collectAgents({ now = Date.now(), claude = null, read = fs.readFileSync, git = makeGit(), gh = execFileSync, workDir = DIRS.work, mirror = process.env.AIHANKAPPS_AGENTS_MIRROR === '1' } = {}) {
+// Reads everything and builds the snapshot. `offline`: local files and the git refs already fetched only (no fetch,
+// no gh), with Dot's pull requests and the Claude usage reading from what the last full run kept. Both ways read the
+// same inputs when nothing changed, so they build the same state fingerprint.
+async function readSnapshot({ now, claude, read, git, gh, workDir, offline }) {
   const consoleState = readJson(path.join(DIRS.console, 'state.json'), read);
   const logLines = readTail(path.join(DIRS.console, 'log.jsonl'), 2 * 1024 * 1024, read).split('\n').slice(1);
-  let roster = null;
+  // A failed fetch falls back to the refs already here (the offline check reads those too, so the two still agree).
+  let roster = null, fetchError = null;
   const platformWork = {};
-  try {
-    git.ensure();
-    git.fetch([FLYWHEEL_BRANCH]);
-    roster = JSON.parse(git.show(FLYWHEEL_BRANCH, 'roster.json') || 'null');
-    git.fetch(Object.values((roster && roster.platforms) || {}).map(p => p.stateBranch).filter(b => typeof b === 'string' && /^[\w./-]{1,100}$/.test(b)));
-    for (const [key, p] of Object.entries((roster && roster.platforms) || {})) if (p.stateBranch) platformWork[key] = platformRuns(git, p.stateBranch, key, now);
-  } catch (error) {
-    if (!roster) return { value: null, detail: 'qa-playbook 讀不到：' + String(error.message || error).slice(0, 200) };
-  }
+  if (!offline) { try { git.ensure(); git.fetch([FLYWHEEL_BRANCH]); } catch (error) { fetchError = error; } }
+  try { roster = JSON.parse(git.show(FLYWHEEL_BRANCH, 'roster.json') || 'null'); } catch (_error) { roster = null; }
+  if (!roster || typeof roster !== 'object') return { error: 'qa-playbook 讀不到：' + (fetchError ? String(fetchError.message || fetchError).slice(0, 200) : '沒有 roster.json') };
+  if (!offline) { try { git.fetch(Object.values(roster.platforms || {}).map(p => p.stateBranch).filter(b => typeof b === 'string' && /^[\w./-]{1,100}$/.test(b))); } catch (_error) { /* the refs already here */ } }
+  for (const [key, p] of Object.entries(roster.platforms || {})) if (p.stateBranch) platformWork[key] = platformRuns(git, p.stateBranch, key, now);
   let dot = null;
   if (consoleState && consoleState.dot) {
-    let prs = [];
-    try {
-      const q = DOT_QUEUES[0];
-      prs = JSON.parse(gh('gh', ['pr', 'list', '-R', q.repo, '--base', q.base, '--state', 'all', '--limit', '60', '--json', 'number,state,mergedAt,createdAt'], { encoding: 'utf8', timeout: 60000 }));
-    } catch (_error) { prs = []; }
+    const cache = path.join(workDir, 'dot-prs.json');
+    let prs = null;
+    if (!offline) {
+      try {
+        const q = DOT_QUEUES[0];
+        prs = JSON.parse(gh('gh', ['pr', 'list', '-R', q.repo, '--base', q.base, '--state', 'all', '--limit', '60', '--json', 'number,state,mergedAt,createdAt'], { encoding: 'utf8', timeout: 60000 }));
+        if (Array.isArray(prs)) writeJson(cache, prs); else prs = null;
+      } catch (_error) { prs = null; }
+    }
+    if (!prs) prs = readJson(cache);
     dot = { state: consoleState.dot, work: dotWork(Array.isArray(prs) ? prs : [], now) };
   }
+  const claudeFile = path.join(workDir, 'claude-reading.json');
+  if (offline) claude = (readJson(claudeFile) || {}).reading || null;
+  else writeJson(claudeFile, { reading: claude || null });
   let commanderActiveAt = null;
-  if (DIRS.commander) { try { commanderActiveAt = Math.max(...fs.readdirSync(DIRS.commander).map(f => fs.statSync(path.join(DIRS.commander, f)).mtimeMs)); } catch (_error) { commanderActiveAt = null; } }
-  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt });
+  if (DIRS.commander) {
+    try {
+      const times = fs.readdirSync(DIRS.commander).map(f => fs.statSync(path.join(DIRS.commander, f)).mtimeMs).filter(Number.isFinite);
+      commanderActiveAt = times.length ? Math.round(Math.max(...times)) : null;
+    } catch (_error) { commanderActiveAt = null; }
+  }
+  const ledgerFile = path.join(workDir, 'reports.json');
+  const ledger = updateReports((consoleState && consoleState.tabs) || [], readJson(ledgerFile), now);
+  writeJson(ledgerFile, ledger);
+  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger) });
+  return { snapshot, state: stateFingerprint(snapshot), all: fingerprint(snapshot) };
+}
 
-  const print = fingerprint(snapshot), lastFile = path.join(workDir, 'last-sent.sha256');
-  const last = (() => { try { return fs.readFileSync(lastFile, 'utf8').trim(); } catch (_error) { return null; } })();
-  if (last === print) return { skip: '跟上次送的一樣，這次不匯入' };
+const stateFile = workDir => path.join(workDir, 'agents-state.json');
+
+async function collectAgents({ now = Date.now(), claude = null, read = fs.readFileSync, git = makeGit(), gh = execFileSync, workDir = DIRS.work, mirror = process.env.AIHANKAPPS_AGENTS_MIRROR === '1' } = {}) {
+  const got = await readSnapshot({ now, claude, read, git, gh, workDir, offline: false });
+  if (got.error) return { value: null, detail: got.error };
+  const { snapshot, state, all } = got;
+  const saved = readJson(stateFile(workDir)) || {};
+  writeJson(stateFile(workDir), { ...saved, seen: { state, at: now } });
+  const sent = saved.sent || null;
+  if (sent && sent.all === all) return { skip: '跟上次送的一樣，這次不匯入' };
+  if (sent && sent.state === state && now - sent.at < HEARTBEAT) return { skip: '畫面上的狀態沒變（只有計數和時間），整點再一起送' };
   const notes = [`${snapshot.nodes.length} 個節點、${snapshot.links.length} 條連線、${snapshot.events.length} 則事件`];
   return { value: { agents: snapshot, notes }, afterImport() {
-    fs.mkdirSync(workDir, { recursive: true });
-    fs.writeFileSync(lastFile, print + '\n');
+    writeJson(stateFile(workDir), { ...(readJson(stateFile(workDir)) || {}), sent: { state, all, at: now } });
     if (!mirror) return null;
     try { return git.mirror(MIRROR_BRANCH, 'hub-snapshot.json', JSON.stringify(snapshot, null, 1) + '\n', `hub snapshot ${new Date(now).toISOString()}`); } catch (error) { return 'mirror failed: ' + String(error.message || error).slice(0, 120); }
   } };
 }
 
-module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, consoleActivity, museStatus, dotStatus, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, makeGit, collectAgents };
+// The watcher's question, answered from local files only: has what the page shows changed since the last collection?
+// At most once per MIN_GAP, so a burst of activity becomes one collection.
+async function checkAgents({ now = Date.now(), read = fs.readFileSync, git = makeGit(), workDir = DIRS.work } = {}) {
+  const seen = (readJson(stateFile(workDir)) || {}).seen;
+  if (seen && now - seen.at < MIN_GAP) return { changed: false, why: 'gap' };
+  const got = await readSnapshot({ now, read, git, gh: null, workDir, offline: true });
+  if (got.error) return { changed: false, why: got.error };
+  return { changed: !seen || seen.state !== got.state };
+}
+
+module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, consoleActivity, dispatchOf, reportOf, updateReports, datedReports, museStatus, dotStatus, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
+
+// `node agents.js --check`: prints CHANGED when the watcher should start a collection; prints nothing otherwise.
+if (require.main === module && process.argv[2] === '--check') {
+  checkAgents().then(r => { if (r.changed) process.stdout.write('CHANGED\n'); }, error => { process.stderr.write(`agents check failed: ${String(error && error.message || error).slice(0, 200)}\n`); process.exitCode = 2; });
+}

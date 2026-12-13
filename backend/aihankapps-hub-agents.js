@@ -12,8 +12,9 @@
 // one entry in the lists below and, if it should look different, a renderer in hub-agents.js (others fall back).
 //
 // The Mac collector (tools/aihankapps-hub/agents.js) builds it from status the operator's own tools already keep, and
-// it arrives through the same `railway ssh` import as every other source (source id `agents`), inside the hourly run
-// that already exists and only when it changed. Only short labels, states and numbers: no conversation text, no keys,
+// it arrives through the same `railway ssh` import as every other source (source id `agents`): within minutes when what
+// the page shows changes (a watcher on the Mac looks at local files every minute), otherwise at most once an hour, and
+// never when nothing changed. Only short labels, states and numbers: no conversation text, no keys,
 // no listing content. Anything else is refused whole.
 //
 // Cost (Hank 2026-12-13: 「不要把成本轉嫁到後端」「以最低成本走被動更新」): no table, no route, no timer of its own.
@@ -23,7 +24,7 @@
 const KINDS = ['commander', 'agent', 'platform', 'tool'];
 const STATUSES = ['working', 'idle', 'waiting', 'stuck', 'offline', 'standby', 'resting', 'ok', 'warn', 'crit', 'unknown'];
 const LINK_KINDS = ['dispatch', 'assign', 'standby', 'verify', 'approve', 'report'];
-const EVENT_KINDS = ['listed', 'skipped', 'verified', 'failed', 'approval', 'reconnect', 'undelivered', 'merged', 'handover', 'status', 'note'];
+const EVENT_KINDS = ['listed', 'skipped', 'verified', 'failed', 'approval', 'reconnect', 'undelivered', 'merged', 'handover', 'status', 'note', 'dispatch', 'report'];
 
 const MAX_NODES = 40, MAX_LINKS = 80, MAX_EVENTS = 40, MAX_META = 10, MAX_BYTES = 48 * 1024;
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
