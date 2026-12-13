@@ -193,12 +193,12 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
 3. 還拿得到：先清掉 Mac 收件暫存區裡那幾筆的殘留資料夾（只有 `media.part` 或空的），再把那幾筆改回 `pending`（條件限定 id 與 `status='failed'`）。收件程式會重新下載，之後照原流程匯入。
 4. 處理完用 `triage.js resolve <ID> --note "對策：…"` 結案。
 
-**浪浪地圖每日違規（`sm-*`）**：2026-12-11 加的。收集工具每天 06:20 唯讀讀前 24 小時的數字（`stray-map-daily`），同一批數字也寄成「浪浪地圖每日回報」信給 Hank。通知 ID 帶讀取時間，每天的新讀數是新的通知。排程不能審核內容、不能停權，也不能回覆使用者。
+**浪浪地圖每日違規（`sm-*`）**：2026-12-11 加的。收集工具每天 06:20 唯讀讀前 24 小時的數字（`stray-map-daily`），同一批數字也列在每天寄給 Hank 的「中樞管理回報總整理」信（2026-12-14 前叫浪浪地圖每日回報）。通知 ID 帶讀取時間，每天的新讀數是新的通知。排程不能審核內容、不能停權，也不能回覆使用者。
 
 - `sm-report-severe`（不雅、騷擾／虐待、威脅、仇恨、危險位置、隱私）→ `human`。
   - `--title`：「浪浪地圖：嚴重檢舉 N 件」。
   - `--ask`：「請到中樞浪浪地圖頁的「照片審核」→「檢舉」看這 N 件（<理由與件數>），決定移除內容或停權；這類檢舉 App Store 要求要及時處理。」
-- `sm-report`、`sm-photo-rejected`、`sm-heavy`、`sm-duplicates` → `done`：「已列在今天的浪浪地圖每日回報信；排程不能審核內容。明天的新讀數會是新的通知。」不要升級成 `human`，Hank 每天看信就知道。
+- `sm-report`、`sm-photo-rejected`、`sm-heavy`、`sm-duplicates` → `done`：「已列在今天的中樞管理回報總整理信；排程不能審核內容。明天的新讀數會是新的通知。」不要升級成 `human`，Hank 每天看信就知道。
   - `sm-report` 的 note 加一句「在中樞浪浪地圖頁的「照片審核」→「檢舉」處理」；`sm-photo-rejected` 只算人工審核和自動審核判的（Mac 判斷是色情的另外算，見 `sm-photo-mac-rejected`），note 加一句「自動審核讀不了的照片不一定有問題，在中樞浪浪地圖頁的「照片審核」→「沒通過」查看，判錯的在刪除前（判定 7 天後）改成通過」。照片審核是 2026-12-13 加的，取代原本 App API 的 /admin/photos、/admin/reports 審核頁（已移除，舊網址轉到中樞）。
 - `sm-photo-held`（照片等 Mac 判斷超過一天）→ 先查 Mac 判斷程式。2026-12-13 Hank：「疑似色情95%以上交給mac worker來判斷 不要人工審核」：自動審核抓到疑似色情的照片一律留在待審，交給 Mac 上的 worker（`tools/stray-map-photo-worker`，launchd `tw.aihankapps.stray-map-photo-worker`）用 MiniMax 判斷，平常幾分鐘內就判完；放超過一天還沒判才會有這則，表示 worker 卡住。
   - 看 `~/Library/Application Support/StrayMapPhotoWorker/state.json`（`lastRoundAt`、`lastOkAt`、`pauseReason`、`lastError`）和同一個資料夾的 `worker.log`。

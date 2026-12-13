@@ -336,14 +336,20 @@ const LOCAL = [{ id: 'railway', name: 'Railway 後台資源', apps: railway.RAIL
   { id: 'claude-usage', name: 'Claude 用量', apps: [], collect: now => collectClaudeUsage({ now }) },
   // Agent 動態 (agents.js): local status files and git only; skipped when nothing changed since the last import.
   { id: 'agents', name: 'Agent 動態', apps: [], collect: now => collectAgents({ now, claude: readUsageReading({ now }) }) }];
-// 浪浪地圖每日回報 (Hank 2026-12-11): after the daily full run has read `stray-map-daily`, one short plain-text mail
-// goes to the operator through this Mac's Mail.app (an account already set up there; no password or token here).
-// The recipient lives only in STRAY_MAIL_TO_FILE on this Mac (this repository is public). Once per Taipei day: a
-// mail that reported a failed read is followed by a good one when a later run that day reads the numbers.
+// 中樞管理回報總整理 (Hank 2026-12-14「把這個每日回報變成中樞管理回報總整理」; it began on 2026-12-11 as 浪浪地圖每日回報).
+// After the daily full run, one short plain-text mail goes to the operator through this Mac's Mail.app (an account
+// already set up there; no password or token here): what needs Hank, every active hub alert as the hub computes it
+// (backend/scripts/aihankapps-hub-alerts.js, read-only, inside the EClaw container like triage.js), how this run's
+// sources went, and the 浪浪地圖每日違規與通報 numbers. The recipient lives only on this Mac (HUB_REPORT_TO_FILE, or the
+// older STRAY_MAIL_TO_FILE when that is missing; this repository is public). Once per Taipei day: a mail that could not
+// read the alerts or the Stray Map numbers is followed by a complete one when a later run that day reads them.
 // Runs with --commit and without --only (the daily LaunchAgent), or with --mail; --no-mail never sends.
+const HUB_REPORT_SUBJECT = '中樞管理回報總整理';
+const HUB_REPORT_TO_FILE = path.join(os.homedir(), '.config', 'aihankapps-hub', 'hub-report-mail-to');
+const HUB_REPORT_STATE_FILE = path.join(os.homedir(), '.local', 'share', 'aihankapps-hub-collector', 'hub-report-mail-state.json');
+const HUB_ALERTS_URL = 'https://eclawbot.com/AiHankApps/hub/#alerts';
 const STRAY_MAIL_SUBJECT = '浪浪地圖每日回報';
 const STRAY_MAIL_TO_FILE = path.join(os.homedir(), '.config', 'aihankapps-hub', 'stray-map-mail-to');
-const STRAY_MAIL_STATE_FILE = path.join(os.homedir(), '.local', 'share', 'aihankapps-hub-collector', 'stray-map-mail-state.json');
 const STRAY_HUB_URL = 'https://eclawbot.com/AiHankApps/hub/#app-stray-map';
 const STRAY_REASON_TEXT = { spam: '垃圾內容', obscene: '不雅內容', abuse: '騷擾／虐待', threat: '威脅', hate: '仇恨內容', unsafe_location: '危險位置', incorrect: '資訊不正確', privacy: '隱私問題', other: '其他' };
 const STRAY_SEVERE = ['obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'privacy'];
@@ -367,11 +373,11 @@ function strayViolations(d) {
   return out;
 }
 
-function strayMailText(daily, error) {
-  if (!daily) return [STRAY_MAIL_SUBJECT, '', `今天沒有讀到浪浪地圖的數字（${error || '原因不明'}）。`, '收集工具在這台 Mac 上執行；同一天之後的收集讀到數字會再寄一封。', '', STRAY_HUB_URL].join('\n');
+// The 浪浪地圖每日違規與通報 lines of the mail, without title or link.
+function strayDailyLines(daily, error) {
+  if (!daily) return [`今天沒有讀到浪浪地圖的數字（${error || '原因不明'}）。`, '收集工具在這台 Mac 上執行；同一天之後的收集讀到數字會再寄一封。'];
   const d = daily, total = Object.values(d.reports).reduce((a, b) => a + b, 0), found = strayViolations(d);
   return [
-    STRAY_MAIL_SUBJECT,
     `統計區間：${taipeiTime(d.since)} – ${taipeiTime(d.asOf)}（台北時間，前 24 小時）`,
     '',
     `新通報：${d.posts.animals}（其中已刪除 ${d.posts.animalsDeleted}）`,
@@ -384,9 +390,86 @@ function strayMailText(daily, error) {
     `${d.duplicates.radiusM} 公尺內同類型重複標記：${d.duplicates.groups} 組`,
     '',
     found.length ? '需要注意：' + found.join('、') : '沒有達到違規門檻的項目。',
-    '',
-    `管理中樞：${STRAY_HUB_URL}`,
-  ].join('\n');
+  ];
+}
+function strayMailText(daily, error) {
+  return [STRAY_MAIL_SUBJECT, ...(daily ? [] : ['']), ...strayDailyLines(daily, error), '', daily ? `管理中樞：${STRAY_HUB_URL}` : STRAY_HUB_URL].join('\n');
+}
+
+// Every active hub alert, as the hub page computes it, from inside the EClaw container (read-only; see triage.js).
+function hubAlertsShell() {
+  return shellFor(`
+const { spawnSync } = require('child_process');
+const done = spawnSync(process.execPath, ['scripts/aihankapps-hub-alerts.js'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+const line = (done.stdout || '').trim().split('\\n').pop() || (done.stderr || '').trim().split('\\n').pop() || '{}';
+let value; try { value = JSON.parse(line); } catch (_error) { value = { success: false, error: 'SCRIPT_OUTPUT' }; }
+console.log('GIFT_RESULT ' + JSON.stringify(value));
+process.exitCode = value.success ? 0 : 1;
+`.trim(), HUB_APP_DIRS);
+}
+function readHubAlerts({ run = runRailway } = {}) {
+  const result = run(HUB, hubAlertsShell(), { timeoutMs: 240000 });
+  const v = result && result.value;
+  if (!v) return { error: 'no_result' };
+  if (!v.success || !Array.isArray(v.alerts)) return { error: /^[A-Za-z0-9_]{1,64}$/.test(v.error || '') ? v.error : 'alerts_failed' };
+  return { value: v.alerts };
+}
+
+function catalogAppNames() {
+  try {
+    const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, '../../backend/public/AiHankApps/app-catalog.json'), 'utf8'));
+    return Object.fromEntries(catalog.apps.filter(app => app.communityId && typeof app.name === 'string').map(app => [app.communityId, app.name]));
+  } catch (_error) { return {}; }
+}
+
+const SEV_TEXT = { crit: '嚴重', warn: '注意', info: '提醒' }, SEV_ORDER = { crit: 0, warn: 1, info: 2 };
+const HUB_REPORT_LIST_MAX = 12, HUB_REPORT_TEXT_MAX = 160;
+const oneLine = (value, max = HUB_REPORT_TEXT_MAX) => {
+  const text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+  return text.length > max ? text.slice(0, max - 1) + '…' : text;
+};
+
+// alerts: the alerts script's list, or null with alertsError. run: { ok: [name], failed: [{ name, error }], skipped: [name] }.
+// strayDaily: { value, error } from this run, or undefined when this run did not read it.
+function hubReportText({ now = Date.now(), alerts, alertsError, run = { ok: [], failed: [], skipped: [] }, strayDaily, appNames = catalogAppNames() } = {}) {
+  const lines = [HUB_REPORT_SUBJECT, `台北時間 ${taipeiTime(now)}`, ''];
+  if (!Array.isArray(alerts)) {
+    lines.push('【需要你處理】', `今天沒有讀到中樞的警示（${alertsError || '原因不明'}）；同一天之後的收集讀到會再寄一封。`, '');
+  } else {
+    const sorted = alerts.slice().sort((a, b) => (SEV_ORDER[a.severity] ?? 3) - (SEV_ORDER[b.severity] ?? 3) || (a.since || 0) - (b.since || 0));
+    const state = a => (a.triage && a.triage.state) || null;
+    const human = sorted.filter(a => state(a) === 'human');
+    const sev = a => SEV_TEXT[a.severity] || '提醒';
+    lines.push(`【需要你處理】${human.length} 則`);
+    if (!human.length) lines.push('目前沒有需要你處理的警示。');
+    human.slice(0, HUB_REPORT_LIST_MAX).forEach((a, i) => {
+      const ask = a.ask || (a.triage && a.triage.ask);
+      lines.push(`${i + 1}. [${sev(a)}] ${oneLine(a.title, 80)}` + (ask ? `：${oneLine(ask)}` : ''));
+    });
+    if (human.length > HUB_REPORT_LIST_MAX) lines.push(`（另外 ${human.length - HUB_REPORT_LIST_MAX} 則在中樞）`);
+    lines.push('');
+    const count = pred => sorted.filter(pred).length;
+    lines.push(`【警示總覽】共 ${sorted.length} 則` + (sorted.length ? `：嚴重 ${count(a => a.severity === 'crit')}、注意 ${count(a => a.severity === 'warn')}、提醒 ${count(a => !SEV_ORDER.hasOwnProperty(a.severity) || a.severity === 'info')}` : ''));
+    if (sorted.length) {
+      lines.push(`排程判斷：需要你 ${human.length}、自動處理中 ${count(a => state(a) === 'auto')}、已處理 ${count(a => state(a) === 'done')}、還沒判斷 ${count(a => !state(a))}`);
+      const byApp = {};
+      sorted.forEach(a => { const name = (a.app && appNames[a.app]) || oneLine(a.scope, 24) || '其他'; byApp[name] = (byApp[name] || 0) + 1; });
+      lines.push('依 APP：' + Object.entries(byApp).sort((x, y) => y[1] - x[1]).map(([name, n]) => `${name} ${n}`).join('、'));
+      const rest = sorted.filter(a => state(a) !== 'human' && a.severity !== 'info');
+      if (rest.length) {
+        lines.push('其他嚴重與注意：');
+        rest.slice(0, HUB_REPORT_LIST_MAX).forEach(a => lines.push(`- [${sev(a)}] ${oneLine(a.title, 80)}` + (a.since ? `（自 ${taipeiTime(a.since)}）` : '') + (state(a) === 'auto' ? '・排程自動處理中' : state(a) === 'done' ? '・排程已處理' : '')));
+        if (rest.length > HUB_REPORT_LIST_MAX) lines.push(`（另外 ${rest.length - HUB_REPORT_LIST_MAX} 則在中樞）`);
+      }
+    }
+    lines.push('');
+  }
+  lines.push('【今天的收集】' + `讀到 ${run.ok.length} 個來源` + (run.failed.length ? `；失敗 ${run.failed.length} 個：` + run.failed.map(f => `${f.name}（${oneLine(f.error, 60)}）`).join('、') : '；沒有失敗') +
+    (run.skipped.length ? `；略過 ${run.skipped.length} 個` : ''), '');
+  lines.push('【浪浪地圖每日違規與通報】');
+  lines.push(...(strayDaily ? strayDailyLines(strayDaily.value, strayDaily.error) : ['這次收集沒有讀浪浪地圖的每日數字。']));
+  lines.push('', `管理中樞：${HUB_ALERTS_URL}`);
+  return lines.join('\n');
 }
 
 // Mail.app through AppleScript; the address, subject and text travel as arguments, never inside the script.
@@ -411,18 +494,26 @@ function sendMail({ to, subject, body }, { spawn = spawnSync } = {}) {
 
 function readMailState(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_error) { return {}; } }
 
-// daily: the smDaily value, or null with error. Returns what happened, for the log.
-function maybeSendStrayMail(daily, error, { now = Date.now(), toFile = STRAY_MAIL_TO_FILE, stateFile = STRAY_MAIL_STATE_FILE, send = sendMail } = {}) {
+function readRecipient(files) {
+  for (const file of files) {
+    let to = '';
+    try { to = fs.readFileSync(file, 'utf8').trim(); } catch (_error) { to = ''; }
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return to;
+  }
+  return '';
+}
+
+// ok: the mail carries everything it should (alerts and Stray Map numbers read). Returns what happened, for the log.
+function maybeSendHubReport({ body, ok }, { now = Date.now(), toFiles = [HUB_REPORT_TO_FILE, STRAY_MAIL_TO_FILE], stateFile = HUB_REPORT_STATE_FILE, send = sendMail } = {}) {
   const today = taipeiToday(now), state = readMailState(stateFile);
-  if (state.day === today && (state.ok || !daily)) return { skipped: 'already_sent_today' };
-  let to = '';
-  try { to = fs.readFileSync(toFile, 'utf8').trim(); } catch (_error) { to = ''; }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { skipped: 'no_recipient' };
-  const sent = send({ to, subject: STRAY_MAIL_SUBJECT, body: strayMailText(daily, error) });
+  if (state.day === today && (state.ok || !ok)) return { skipped: 'already_sent_today' };
+  const to = readRecipient(toFiles);
+  if (!to) return { skipped: 'no_recipient' };
+  const sent = send({ to, subject: HUB_REPORT_SUBJECT, body });
   if (!sent.ok) return { failed: sent.detail };
   fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-  fs.writeFileSync(stateFile, JSON.stringify({ day: today, ok: !!daily, sentAt: now }) + '\n', { mode: 0o600 });
-  return { sent: true, ok: !!daily };
+  fs.writeFileSync(stateFile, JSON.stringify({ day: today, ok: !!ok, sentAt: now }) + '\n', { mode: 0o600 });
+  return { sent: true, ok: !!ok };
 }
 
 const SOURCES = BACKENDS.concat(AGGREGATES, DETAIL, LOCAL);
@@ -469,37 +560,41 @@ function describe(envelope) {
   return Object.entries(byApp).map(([app, v]) => `  ${app}: ${v.series.join(' ') || '沒有每日數列'}；${v.facts} 個目前數字`).join('\n');
 }
 
-async function main(argv, { run = runRailway, log = console.log, now = Date.now, sources = SOURCES, mail = maybeSendStrayMail } = {}) {
+async function main(argv, { run = runRailway, log = console.log, now = Date.now, sources = SOURCES, mail = maybeSendHubReport, readAlerts = readHubAlerts } = {}) {
   const only = argv.includes('--only') ? String(argv[argv.indexOf('--only') + 1] || '').split(',').filter(Boolean) : null;
   const commit = argv.includes('--commit');
   const unknown = (only || []).filter(id => !sources.some(b => b.id === id));
   if (unknown.length) { log(`不認得的後台：${unknown.join(', ')}（可用：${sources.map(b => b.id).join(', ')}）`); return 2; }
   const today = taipeiToday(now()), appIds = catalogAppIds();
   let failures = 0, strayDaily;
+  const report = { ok: [], failed: [], skipped: [] };
   for (const backend of sources.filter(b => !only || only.includes(b.id))) {
     let result = backend.collect ? await backend.collect(now()) : run(backend.railway, remoteScript(backend, today), { timeoutMs: 240000 });
-    if (result && result.skip) { log(`- ${backend.name}：${result.skip}`); continue; }
+    if (result && result.skip) { report.skipped.push(backend.name); log(`- ${backend.name}：${result.skip}`); continue; }
     if (AFTER_READ[backend.id]) result = AFTER_READ[backend.id](result);
     const built = toEnvelope(backend, result, { now: now(), appIds });
     if (backend.id === 'stray-map-daily') strayDaily = built.error ? { value: null, error: built.error } : { value: built.envelope.facts[0].value };
-    if (built.error) { failures += 1; log(`✗ ${backend.name}：讀取失敗（${built.error}${built.detail ? '：' + String(built.detail).slice(-300) : ''}）`); continue; }
+    if (built.error) { failures += 1; report.failed.push({ name: backend.name, error: built.error }); log(`✗ ${backend.name}：讀取失敗（${built.error}${built.detail ? '：' + String(built.detail).slice(-300) : ''}）`); continue; }
     log(`✓ ${backend.name}：讀到 ${built.envelope.series.length} 條每日數列、${built.envelope.facts.length} 個目前數字` + (built.envelope.infra ? `、${built.envelope.infra.length} 個服務的資源數字` : ''));
     log(describe(built.envelope));
     if (built.envelope.quota) log('  用量讀數：' + built.envelope.quota.windows.map(w => `${w.label} 已用 ${w.usedPct}%`).join('、'));
     for (const note of built.envelope.notes) log(`  註：${note}`);
-    if (!commit) continue;
+    if (!commit) { report.ok.push(backend.name); continue; }
     const sent = run(HUB, importShell(built.envelope), { timeoutMs: 120000 });
     if (sent.value && sent.value.success) {
+      report.ok.push(backend.name);
       log(`  已匯入管理中樞：${sent.value.values} 個每日數值、${sent.value.facts} 個目前數字`);
       const after = result && typeof result.afterImport === 'function' ? result.afterImport() : null;
       if (after) log(`  ${after}`);
     }
-    else { failures += 1; log(`  ✗ 匯入失敗（${(sent.value && sent.value.error) || 'no_result'}${sent.detail ? '：' + String(sent.detail).slice(-300) : ''}）`); }
+    else { failures += 1; report.failed.push({ name: backend.name, error: '匯入失敗：' + ((sent.value && sent.value.error) || 'no_result') }); log(`  ✗ 匯入失敗（${(sent.value && sent.value.error) || 'no_result'}${sent.detail ? '：' + String(sent.detail).slice(-300) : ''}）`); }
   }
-  if (strayDaily && !argv.includes('--no-mail') && ((commit && !only) || argv.includes('--mail'))) {
-    const mailed = mail(strayDaily.value, strayDaily.error, { now: now() });
-    log(mailed.sent ? `✓ 已寄出「${STRAY_MAIL_SUBJECT}」` + (mailed.ok ? '' : '（今天讀不到數字的通知）') : mailed.skipped === 'already_sent_today' ? `  「${STRAY_MAIL_SUBJECT}」今天已寄過`
-      : mailed.skipped === 'no_recipient' ? `  ✗ 沒寄「${STRAY_MAIL_SUBJECT}」：這台 Mac 沒有收件地址（${STRAY_MAIL_TO_FILE}）` : `  ✗ 「${STRAY_MAIL_SUBJECT}」寄送失敗（${mailed.failed}）`);
+  if (!argv.includes('--no-mail') && ((commit && !only) || argv.includes('--mail'))) {
+    const read = readAlerts({ run });
+    const body = hubReportText({ now: now(), alerts: read.value || null, alertsError: read.error, run: report, strayDaily });
+    const mailed = mail({ body, ok: !!read.value && !!(strayDaily && strayDaily.value) }, { now: now() });
+    log(mailed.sent ? `✓ 已寄出「${HUB_REPORT_SUBJECT}」` + (mailed.ok ? '' : '（有部分沒讀到，之後讀到會再寄）') : mailed.skipped === 'already_sent_today' ? `  「${HUB_REPORT_SUBJECT}」今天已寄過`
+      : mailed.skipped === 'no_recipient' ? `  ✗ 沒寄「${HUB_REPORT_SUBJECT}」：這台 Mac 沒有收件地址（${HUB_REPORT_TO_FILE}）` : `  ✗ 「${HUB_REPORT_SUBJECT}」寄送失敗（${mailed.failed}）`);
     if (!mailed.sent && !mailed.skipped) failures += 1;
   }
   if (!commit) log('\n這次只讀取、沒有匯入。加上 --commit 才會寫進管理中樞。');
@@ -508,4 +603,4 @@ async function main(argv, { run = runRailway, log = console.log, now = Date.now,
 
 if (require.main === module) main(process.argv.slice(2)).then(code => { process.exitCode = code; });
 
-module.exports = { STRAY_MAIL_SUBJECT, STRAY_MAIL_TO_FILE, strayMailText, strayViolations, sendMail, maybeSendStrayMail, HUB, MAX_SHELL_ENVELOPE_BYTES, LOCAL, SOURCES, TIMEHUT_STATS_URL, TIMEHUT_ADMIN_URL, TIMEHUT_KEY_FILE, readTimehutKey, collectClaudeUsage, readClaudeCli, readUsageReading, noteUsageState, USAGE_READING_MAX_AGE_MS, parseClaudeUsage, parseReset, collectTimehut, collectTimehutDetail, timehutUserFact, toEnvelope, importShell, describe, main, taipeiToday, collectAttention, ATTENTION_FILE, RELAY_DECISIONS_FILE, readRelayDecisions, withRelayDecisions, relayRef };
+module.exports = { HUB_REPORT_SUBJECT, HUB_REPORT_TO_FILE, STRAY_MAIL_SUBJECT, STRAY_MAIL_TO_FILE, strayMailText, strayDailyLines, strayViolations, hubReportText, readHubAlerts, hubAlertsShell, sendMail, maybeSendHubReport, HUB, MAX_SHELL_ENVELOPE_BYTES, LOCAL, SOURCES, TIMEHUT_STATS_URL, TIMEHUT_ADMIN_URL, TIMEHUT_KEY_FILE, readTimehutKey, collectClaudeUsage, readClaudeCli, readUsageReading, noteUsageState, USAGE_READING_MAX_AGE_MS, parseClaudeUsage, parseReset, collectTimehut, collectTimehutDetail, timehutUserFact, toEnvelope, importShell, describe, main, taipeiToday, collectAttention, ATTENTION_FILE, RELAY_DECISIONS_FILE, readRelayDecisions, withRelayDecisions, relayRef };

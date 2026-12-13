@@ -1,4 +1,4 @@
-/* 浪浪地圖每日違規與通報 (smDaily) and the 浪浪地圖每日回報 mail. Synthetic numbers only; no production rows or credentials. */
+/* 浪浪地圖每日違規與通報 (smDaily) and the 中樞管理回報總整理 mail (it began as 浪浪地圖每日回報). Synthetic numbers only; no production rows or credentials. */
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -139,11 +139,11 @@ describe('stray-map view: daily section', () => {
     });
 });
 
-describe('浪浪地圖每日回報 mail', () => {
+describe('中樞管理回報總整理 mail', () => {
     let dir;
     beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-mail-')); fs.writeFileSync(path.join(dir, 'to'), 'owner@example.com\n'); });
     afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const files = () => ({ toFile: path.join(dir, 'to'), stateFile: path.join(dir, 'state.json') });
+    const files = () => ({ toFiles: [path.join(dir, 'missing'), path.join(dir, 'to')], stateFile: path.join(dir, 'state.json') });
 
     test('plain text with the fixed subject line, every count and the items over threshold', () => {
         const text = collect.strayMailText(daily());
@@ -183,29 +183,94 @@ describe('浪浪地圖每日回報 mail', () => {
         expect(seen.args.slice(-3)).toEqual(['owner@example.com', '浪浪地圖每日回報', 'a"b\nc']);
         expect(seen.args.filter((a, i) => seen.args[i - 1] === '-e').join('\n')).not.toMatch(/owner@|a"b/);
     });
-    test('once a day; a failure notice is followed by a good mail the same day; no recipient means no mail', () => {
+    test('the summary: what needs Hank first, the alert counts, this run, then the Stray Map numbers; no recipient in the text', () => {
+        const alert = (id, severity, state, extra = {}) => ({ id, severity, title: `標題 ${id}`, app: 'stray-map', since: NOW - 2 * H, triage: state ? { state } : null, ...extra });
+        const alerts = [
+            alert('a', 'warn', 'human', { ask: '請決定要不要\n  下架這筆' }),
+            alert('b', 'crit', 'human', { app: 'weesh', ask: '' }),
+            alert('c', 'crit', 'auto', { app: null, scope: 'Railway' }),
+            alert('d', 'info', 'done'),
+            alert('e', 'warn', null, { app: 'unknown-app' }),
+        ];
+        const text = collect.hubReportText({ now: NOW, alerts, run: { ok: ['Railway', '浪浪地圖'], failed: [{ name: 'Wishlist', error: 'timeout' }], skipped: ['x'] },
+            strayDaily: { value: daily() }, appNames: { 'stray-map': '浪浪地圖', weesh: 'Wishlist.ai' } });
+        const lines = text.split('\n');
+        expect(lines[0]).toBe('中樞管理回報總整理');
+        expect(lines[1]).toBe('台北時間 12/11 06:20');
+        expect(text).toContain('【需要你處理】2 則\n1. [嚴重] 標題 b\n2. [注意] 標題 a：請決定要不要 下架這筆\n');
+        expect(text).toContain('【警示總覽】共 5 則：嚴重 2、注意 2、提醒 1\n排程判斷：需要你 2、自動處理中 1、已處理 1、還沒判斷 1\n');
+        expect(text).toContain('依 APP：浪浪地圖 2、Wishlist.ai 1、Railway 1、其他 1');
+        expect(text).toContain('其他嚴重與注意：\n- [嚴重] 標題 c（自 12/11 04:20）・排程自動處理中\n- [注意] 標題 e（自 12/11 04:20）\n');
+        expect(text).not.toContain('標題 d（');
+        expect(text).toContain('【今天的收集】讀到 2 個來源；失敗 1 個：Wishlist（timeout）；略過 1 個');
+        expect(text).toContain('【浪浪地圖每日違規與通報】\n統計區間：12/10 06:19 – 12/11 06:19（台北時間，前 24 小時）');
+        expect(lines[lines.length - 1]).toBe('管理中樞：https://eclawbot.com/AiHankApps/hub/#alerts');
+        expect(text).not.toMatch(/@/);
+        const empty = collect.hubReportText({ now: NOW, alerts: [], run: { ok: [], failed: [], skipped: [] }, appNames: {} });
+        expect(empty).toContain('【需要你處理】0 則\n目前沒有需要你處理的警示。\n\n【警示總覽】共 0 則\n');
+        expect(empty).toContain('【今天的收集】讀到 0 個來源；沒有失敗');
+        expect(empty).toContain('這次收集沒有讀浪浪地圖的每日數字。');
+        const missing = collect.hubReportText({ now: NOW, alerts: null, alertsError: 'no_result', strayDaily: { value: null, error: 'timeout' }, appNames: {} });
+        expect(missing).toContain('今天沒有讀到中樞的警示（no_result）');
+        expect(missing).toContain('今天沒有讀到浪浪地圖的數字（timeout）');
+        const many = collect.hubReportText({ now: NOW, alerts: Array.from({ length: 15 }, (_, i) => alert(`h${i}`, 'warn', 'human', { ask: 'x'.repeat(300) })), appNames: {} });
+        expect(many).toContain('（另外 3 則在中樞）');
+        expect(many.split('\n').find(l => l.startsWith('1. ')).length).toBeLessThan(260);
+    });
+    test('the alerts are read inside the EClaw container by the read-only alerts script', () => {
+        const shell = collect.hubAlertsShell();
+        expect(shell).toContain('scripts/aihankapps-hub-alerts.js');
+        expect(shell).not.toMatch(/aihankapps-hub-import|--commit/);
+        let target;
+        const run = (t, sh, o) => { target = t; return { value: { success: true, alerts: [{ id: 'a' }] } }; };
+        expect(collect.readHubAlerts({ run })).toEqual({ value: [{ id: 'a' }] });
+        expect(target.service).toBe('eclaw');
+        expect(collect.readHubAlerts({ run: () => ({ error: 'x' }) })).toEqual({ error: 'no_result' });
+        expect(collect.readHubAlerts({ run: () => ({ value: { success: false, error: 'DB_DOWN' } }) })).toEqual({ error: 'DB_DOWN' });
+        expect(collect.readHubAlerts({ run: () => ({ value: { success: false, error: 'bad value <x>' } }) })).toEqual({ error: 'alerts_failed' });
+    });
+    test('once a day; an incomplete mail is followed by a complete one the same day; the older recipient file still works; no recipient means no mail', () => {
         const sent = [], send = m => { sent.push(m); return { ok: true }; };
-        expect(collect.maybeSendStrayMail(null, 'no_result', { now: NOW, ...files(), send })).toEqual({ sent: true, ok: false });
-        expect(collect.maybeSendStrayMail(null, 'no_result', { now: NOW + H, ...files(), send })).toEqual({ skipped: 'already_sent_today' });
-        expect(collect.maybeSendStrayMail(daily(), null, { now: NOW + 2 * H, ...files(), send })).toEqual({ sent: true, ok: true });
-        expect(collect.maybeSendStrayMail(daily(), null, { now: NOW + 3 * H, ...files(), send })).toEqual({ skipped: 'already_sent_today' });
-        expect(collect.maybeSendStrayMail(daily(), null, { now: NOW + 24 * H, ...files(), send })).toEqual({ sent: true, ok: true });
-        expect(sent.map(m => [m.to, m.subject])).toEqual(Array(3).fill(['owner@example.com', '浪浪地圖每日回報']));
+        expect(collect.maybeSendHubReport({ body: 'b1', ok: false }, { now: NOW, ...files(), send })).toEqual({ sent: true, ok: false });
+        expect(collect.maybeSendHubReport({ body: 'b2', ok: false }, { now: NOW + H, ...files(), send })).toEqual({ skipped: 'already_sent_today' });
+        expect(collect.maybeSendHubReport({ body: 'b3', ok: true }, { now: NOW + 2 * H, ...files(), send })).toEqual({ sent: true, ok: true });
+        expect(collect.maybeSendHubReport({ body: 'b4', ok: true }, { now: NOW + 3 * H, ...files(), send })).toEqual({ skipped: 'already_sent_today' });
+        expect(collect.maybeSendHubReport({ body: 'b5', ok: true }, { now: NOW + 24 * H, ...files(), send })).toEqual({ sent: true, ok: true });
+        expect(sent.map(m => [m.to, m.subject, m.body])).toEqual([['owner@example.com', '中樞管理回報總整理', 'b1'], ['owner@example.com', '中樞管理回報總整理', 'b3'], ['owner@example.com', '中樞管理回報總整理', 'b5']]);
+        fs.writeFileSync(path.join(dir, 'missing'), 'new@example.com\n');
+        expect(collect.maybeSendHubReport({ body: 'b6', ok: true }, { now: NOW + 48 * H, ...files(), send })).toEqual({ sent: true, ok: true });
+        expect(sent[3].to).toBe('new@example.com');
+        fs.writeFileSync(path.join(dir, 'missing'), 'not an address');
         fs.writeFileSync(path.join(dir, 'to'), '');
-        expect(collect.maybeSendStrayMail(daily(), null, { now: NOW + 48 * H, ...files(), send })).toEqual({ skipped: 'no_recipient' });
-        expect(collect.maybeSendStrayMail(daily(), null, { now: NOW + 48 * H, ...files(), send: () => ({ ok: false, detail: 'x' }), toFile: path.join(dir, 'missing') })).toEqual({ skipped: 'no_recipient' });
+        expect(collect.maybeSendHubReport({ body: 'b7', ok: true }, { now: NOW + 72 * H, ...files(), send })).toEqual({ skipped: 'no_recipient' });
+        expect(collect.maybeSendHubReport({ body: 'b8', ok: true }, { now: NOW + 72 * H, ...files(), send: () => ({ ok: false, detail: 'x' }) })).toEqual({ skipped: 'no_recipient' });
+        fs.writeFileSync(path.join(dir, 'to'), 'owner@example.com');
+        expect(collect.maybeSendHubReport({ body: 'b9', ok: true }, { now: NOW + 72 * H, ...files(), send: () => ({ ok: false, detail: 'x' }) })).toEqual({ failed: 'x' });
+        expect(collect.HUB_REPORT_TO_FILE).toMatch(/\.config\/aihankapps-hub\/hub-report-mail-to$/);
     });
     test('the daily full run with --commit mails; hourly --only runs and dry runs do not; --mail forces, --no-mail stops', async () => {
         const backend = { ...AGGREGATES.find(b => b.id === 'stray-map-daily') };
         const run = target => target.service === 'eclaw' ? { value: { success: true, values: 0, facts: 1 } } : { value: { series: [], facts: [{ app: 'stray-map', key: 'smDaily', value: daily() }], notes: [] } };
         const other = { id: 'railway', name: 'Railway', apps: [], collect: async () => ({ value: { series: [], facts: [], notes: [] } }) };
         const calls = [];
-        const go = argv => collect.main(argv, { run, log: () => {}, now: () => NOW, sources: [backend, other], mail: (v, e) => { calls.push(argv.join(' ')); return { sent: true, ok: !!v }; } });
+        const go = (argv, readAlerts = () => ({ value: [] })) => collect.main(argv, { run, log: () => {}, now: () => NOW, sources: [backend, other], readAlerts,
+            mail: (m) => { calls.push([argv.join(' '), m.ok, m.body]); return { sent: true, ok: m.ok }; } });
         expect(await go(['--commit'])).toBe(0);
         await go(['--commit', '--only', 'railway']);
         await go([]);
         await go(['--commit', '--no-mail']);
         await go(['--only', 'stray-map-daily', '--mail']);
-        expect(calls).toEqual(['--commit', '--only stray-map-daily --mail']);
+        await go(['--commit'], () => ({ error: 'no_result' }));
+        expect(calls.map(c => [c[0], c[1]])).toEqual([['--commit', true], ['--only stray-map-daily --mail', true], ['--commit', false]]);
+        expect(calls[0][2]).toContain('【今天的收集】讀到 2 個來源；沒有失敗');
+        expect(calls[0][2]).toContain('新通報：12');
+        expect(calls[1][2]).toContain('【今天的收集】讀到 1 個來源');
+        expect(calls[2][2]).toContain('今天沒有讀到中樞的警示（no_result）');
+        // a run that could not read the Stray Map numbers still mails the rest, marked incomplete
+        const broken = { ...backend, collect: async () => ({ error: 'timeout' }) };
+        const seen = [];
+        await collect.main(['--commit'], { run, log: () => {}, now: () => NOW, sources: [broken, other], readAlerts: () => ({ value: [] }), mail: m => { seen.push(m); return { sent: true, ok: m.ok }; } });
+        expect(seen).toHaveLength(1);
+        expect(seen[0].ok).toBe(false);
     });
 });
