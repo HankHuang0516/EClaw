@@ -18,7 +18,7 @@
   const LOGIN = '/portal/?return_to=%2FAiHankApps%2Fhub%2F';
 
   const RANGES = [['7d', 7, '過去 7 天', '7 天'], ['30d', 30, '過去 30 天', '30 天'], ['90d', 90, '過去 90 天', '90 天'], ['1y', 364, '過去 1 年', '1 年']];
-  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源']];
+  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源']];
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 單一 APP 頁的指標磚：有資料的前六項，照這個順序
   const APP_TILE_ORDER = ['installs', 'active', 'newUsers', 'plays', 'revenue', 'iap', 'purchases', 'intro', 'clicks', 'listed', 'aiwork', 'messages', 'mailClaimed', 'mailSent', 'netIn', 'netOut', 'ctr', 'crashes'];
@@ -60,7 +60,7 @@
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
   const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
-  let disposeEclaw = () => {}, disposeOperations = () => {};
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {};
   const openFolds = new Set();
   document.addEventListener('toggle', event => {
     const target = event.target;
@@ -997,7 +997,12 @@
   }
 
   // ---- 繪製 ----------------------------------------------------------------------
-  const VIEW = { overview: viewOverview, live: viewLive, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources };
+  // Agent 動態（hub-agents.js）：資料跟著 /data 一起來，這一頁不另外讀取
+  function viewAgents(el) {
+    if (window.HubAgents) disposeAgents = window.HubAgents.mount(el);
+    else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
+  }
+  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -1019,6 +1024,8 @@
       disposeEclaw = () => {};
       disposeOperations();
       disposeOperations = () => {};
+      disposeAgents();
+      disposeAgents = () => {};
       V.destroyAll();
       liveHooks.length = 0;
       liveSeq++;

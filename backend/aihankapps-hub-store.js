@@ -30,6 +30,7 @@ const SLEEPING_EVERY_MIN = 180, SLEEPING_TIMEOUT_MS = 60000;
 const SLEEPS = { everyMinutes: SLEEPING_EVERY_MIN, timeoutMs: SLEEPING_TIMEOUT_MS };
 const PROBE_UA = 'aihankapps-hub-probe/1.0 (+https://eclawbot.com/AiHankApps/)';
 const MAX_IMPORT_BYTES = 512 * 1024, MAX_SERIES = 200, MAX_VALUES = 800, MAX_FACTS = 200, MAX_FACT_BYTES = 8192;
+const { validateAgents } = require('./aihankapps-hub-agents');
 const IMPORT_SOURCE = /^[a-z][a-z0-9-]{1,30}$/, FACT_KEY = /^[a-z][a-zA-Z0-9]{1,40}$/, ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 // Daily series a collector may hand over. The page knows each of these by name.
 const IMPORT_METRICS = ['newUsers', 'activeUsers', 'plays', 'purchases', 'purchaseTwd', 'messages', 'listings', 'mailSent', 'mailClaimed', 'aiUses', 'netInMb', 'netOutMb'];
@@ -250,7 +251,7 @@ function validateStrayMapDaily(value, collectedAt) {
 function validateEnvelope(envelope, appIds) {
     const known = appIds instanceof Set ? appIds : new Set(appIds || []);
     if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) fail('IMPORT_SHAPE');
-    if (Object.keys(envelope).some(key => !['schemaVersion', 'source', 'collectedAt', 'series', 'facts', 'notes', 'infra', 'quota'].includes(key))) fail('IMPORT_SHAPE');
+    if (Object.keys(envelope).some(key => !['schemaVersion', 'source', 'collectedAt', 'series', 'facts', 'notes', 'infra', 'quota', 'agents'].includes(key))) fail('IMPORT_SHAPE');
     if (envelope.schemaVersion !== 1 || typeof envelope.source !== 'string' || !IMPORT_SOURCE.test(envelope.source)) fail('IMPORT_SOURCE');
     const collectedAt = envelope.collectedAt;
     if (!Number.isSafeInteger(collectedAt) || collectedAt < Date.UTC(2026, 0, 1) || collectedAt > Date.now() + HOUR_MS) fail('IMPORT_TIME');
@@ -292,7 +293,11 @@ function validateEnvelope(envelope, appIds) {
     if (!Array.isArray(notes) || notes.length > 20 || notes.some(note => typeof note !== 'string' || note.length > 200)) fail('IMPORT_SHAPE');
     const infra = envelope.infra === undefined ? undefined : validateInfra(envelope.infra, known, lastDay);
     const quota = envelope.quota === undefined ? undefined : validateQuota(envelope.quota);
-    return { source: envelope.source, collectedAt, rows, facts: cleanFacts, notes, infra, quota };
+    // Agent 動態 (aihankapps-hub-agents.js): only from its own source, and that source brings nothing else.
+    if ((envelope.source === 'agents') !== Object.hasOwn(envelope, 'agents')) fail('IMPORT_AGENTS');
+    if (envelope.source === 'agents' && (series.length || cleanFacts.length || infra || quota)) fail('IMPORT_AGENTS');
+    const agents = envelope.source === 'agents' ? validateAgents(envelope.agents, collectedAt) : undefined;
+    return { source: envelope.source, collectedAt, rows, facts: cleanFacts, notes, infra, quota, agents };
 }
 
 // A usage meter that belongs to no app (Claude's plan limits, read on the operator's Mac without a model call):
@@ -386,10 +391,10 @@ async function importEnvelope(pool, envelope, { appIds } = {}) {
         }
         await client.query(`INSERT INTO aihankapps_hub_sources (id, collected_at, detail) VALUES ($1, $2, $3::jsonb)
             ON CONFLICT (id) DO UPDATE SET collected_at = EXCLUDED.collected_at, imported_at = NOW(), detail = EXCLUDED.detail`,
-        [clean.source, new Date(clean.collectedAt), JSON.stringify({ values: clean.rows.length, facts: clean.facts.length, services: clean.infra ? clean.infra.length : undefined, notes: clean.notes, quota: clean.quota })]);
+        [clean.source, new Date(clean.collectedAt), JSON.stringify({ values: clean.rows.length, facts: clean.facts.length, services: clean.infra ? clean.infra.length : undefined, notes: clean.notes, quota: clean.quota, agents: clean.agents })]);
         await client.query('COMMIT');
         return { source: clean.source, values: clean.rows.length, facts: clean.facts.length, ...(clean.infra ? { services: clean.infra.length } : {}),
-            ...(clean.quota ? { meters: clean.quota.windows.length } : {}) };
+            ...(clean.quota ? { meters: clean.quota.windows.length } : {}), ...(clean.agents ? { nodes: clean.agents.nodes.length } : {}) };
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         throw error;

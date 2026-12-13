@@ -36,6 +36,7 @@ const { spawnSync } = require('child_process');
 const { runRailway, shellFor } = require('../aihankapps-gifts/lib/adapters/transport');
 const { BACKENDS, AGGREGATES, DETAIL, remoteScript } = require('./backends');
 const railway = require('./railway-metrics');
+const { collectAgents } = require('./agents');
 const { validateEnvelope, MAX_IMPORT_BYTES } = require('../../backend/aihankapps-hub-store');
 
 const HUB = { project: 'Clawdbot', projectId: '844a6139-9b8f-43d6-a698-f97db1fa05c0', environment: 'production', service: 'eclaw' };
@@ -332,7 +333,9 @@ const LOCAL = [{ id: 'railway', name: 'Railway 後台資源', apps: railway.RAIL
   } },
   { id: 'timehut', name: '時光相簿伺服器', apps: ['timehut'], collect: () => collectTimehut() },
   { id: 'attention', name: '上架警示板', apps: ['weesh'], collect: now => collectAttention({ now }) },
-  { id: 'claude-usage', name: 'Claude 用量', apps: [], collect: now => collectClaudeUsage({ now }) }];
+  { id: 'claude-usage', name: 'Claude 用量', apps: [], collect: now => collectClaudeUsage({ now }) },
+  // Agent 動態 (agents.js): local status files and git only; skipped when nothing changed since the last import.
+  { id: 'agents', name: 'Agent 動態', apps: [], collect: now => collectAgents({ now, claude: readUsageReading({ now }) }) }];
 // 浪浪地圖每日回報 (Hank 2026-12-11): after the daily full run has read `stray-map-daily`, one short plain-text mail
 // goes to the operator through this Mac's Mail.app (an account already set up there; no password or token here).
 // The recipient lives only in STRAY_MAIL_TO_FILE on this Mac (this repository is public). Once per Taipei day: a
@@ -431,6 +434,7 @@ function toEnvelope(backend, result, { now = Date.now(), appIds = catalogAppIds(
   const envelope = { schemaVersion: 1, source: backend.id, collectedAt: now, series: value.series || [], facts: value.facts || [], notes: value.notes || [] };
   if (Array.isArray(value.infra)) envelope.infra = value.infra;
   if (value.quota) envelope.quota = value.quota;
+  if (value.agents) envelope.agents = value.agents;
   const stray = envelope.series.map(s => s.app).concat(envelope.facts.map(f => f.app)).filter(app => !backend.apps.includes(app));
   if (stray.length) return { error: 'unexpected_app', detail: [...new Set(stray)].join(',') };
   try { validateEnvelope(envelope, appIds); } catch (error) { return { error: error.code || 'invalid_envelope', detail: error.message }; }
@@ -468,6 +472,7 @@ async function main(argv, { run = runRailway, log = console.log, now = Date.now,
   let failures = 0, strayDaily;
   for (const backend of sources.filter(b => !only || only.includes(b.id))) {
     let result = backend.collect ? await backend.collect(now()) : run(backend.railway, remoteScript(backend, today), { timeoutMs: 240000 });
+    if (result && result.skip) { log(`- ${backend.name}：${result.skip}`); continue; }
     if (AFTER_READ[backend.id]) result = AFTER_READ[backend.id](result);
     const built = toEnvelope(backend, result, { now: now(), appIds });
     if (backend.id === 'stray-map-daily') strayDaily = built.error ? { value: null, error: built.error } : { value: built.envelope.facts[0].value };
@@ -478,7 +483,11 @@ async function main(argv, { run = runRailway, log = console.log, now = Date.now,
     for (const note of built.envelope.notes) log(`  註：${note}`);
     if (!commit) continue;
     const sent = run(HUB, importShell(built.envelope), { timeoutMs: 120000 });
-    if (sent.value && sent.value.success) log(`  已匯入管理中樞：${sent.value.values} 個每日數值、${sent.value.facts} 個目前數字`);
+    if (sent.value && sent.value.success) {
+      log(`  已匯入管理中樞：${sent.value.values} 個每日數值、${sent.value.facts} 個目前數字`);
+      const after = result && typeof result.afterImport === 'function' ? result.afterImport() : null;
+      if (after) log(`  ${after}`);
+    }
     else { failures += 1; log(`  ✗ 匯入失敗（${(sent.value && sent.value.error) || 'no_result'}${sent.detail ? '：' + String(sent.detail).slice(-300) : ''}）`); }
   }
   if (strayDaily && !argv.includes('--no-mail') && ((commit && !only) || argv.includes('--mail'))) {

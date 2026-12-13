@@ -77,6 +77,8 @@ const PAGE_FILES = {
     'hub-eclaw.js': 'text/javascript; charset=utf-8',
     'hub-eclaw-i18n.js': 'text/javascript; charset=utf-8',
     'hub-eclaw.css': 'text/css; charset=utf-8',
+    'hub-agents.js': 'text/javascript; charset=utf-8',
+    'hub-agents.css': 'text/css; charset=utf-8',
     'eclaw-icon.png': 'image/png',
 };
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
@@ -378,7 +380,9 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
             return { collectors: Object.fromEntries(imported.sources.map(row => [row.id, { collectedAt: new Date(row.collected_at).getTime(), importedAt: new Date(row.imported_at).getTime(),
                 values: row.detail && row.detail.values, notes: (row.detail && row.detail.notes) || [],
                 // A usage meter the source carries instead of app numbers (Claude's weekly limit).
-                ...(row.detail && row.detail.quota ? { quota: row.detail.quota } : {}) }])) };
+                ...(row.detail && row.detail.quota ? { quota: row.detail.quota } : {}),
+                // Agent 動態 rides this answer instead of a route of its own (no extra query, no extra request).
+                ...(row.id === 'agents' && row.detail && row.detail.agents ? { agents: row.detail.agents } : {}) }])) };
         })));
 
         await section('services', () => ownTables.then(() => readOnly(getPool(), async query => { services = await hubStore.readProbes(query, generatedAt); return {}; })));
