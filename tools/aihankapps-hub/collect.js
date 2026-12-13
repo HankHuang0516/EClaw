@@ -356,7 +356,8 @@ function strayViolations(d) {
   if (severe) out.push(`嚴重檢舉 ${severe} 件`);
   if (general) out.push(`檢舉 ${general} 件`);
   if (d.photos.rejected24h) out.push(`照片沒通過審核 ${d.photos.rejected24h} 張`);
-  if (d.photos.pendingOver24h) out.push(`照片待審超過一天 ${d.photos.pendingOver24h} 張`);
+  if (d.photos.heldOver24h) out.push(`照片等你審核超過一天 ${d.photos.heldOver24h} 張`);
+  if (d.photos.pendingOver24h) out.push(`照片超過一天沒有自動審核結果 ${d.photos.pendingOver24h} 張`);
   if (d.heavy.devices) out.push(`大量張貼的裝置 ${d.heavy.devices} 個`);
   if (d.duplicates.groups) out.push(`疑似重複標記 ${d.duplicates.groups} 組（提醒）`);
   return out;
@@ -372,7 +373,8 @@ function strayMailText(daily, error) {
     `新通報：${d.posts.animals}（其中已刪除 ${d.posts.animalsDeleted}）`,
     `新目擊：${d.posts.sightings}`,
     `檢舉：${total}` + (total ? '（' + Object.keys(STRAY_REASON_TEXT).filter(k => d.reports[k]).map(k => `${STRAY_REASON_TEXT[k]} ${d.reports[k]}`).join('、') + '）' : ''),
-    `待審照片：${d.photos.pending}（超過一天 ${d.photos.pendingOver24h}）`,
+    `待審照片：${d.photos.pending}（超過一天沒有自動審核結果 ${d.photos.pendingOver24h}）`,
+    ...(typeof d.photos.held === 'number' ? [`其中自動審核不確定、等你審核：${d.photos.held}（超過一天 ${d.photos.heldOver24h}）`] : []),
     `審核沒通過的照片：${d.photos.rejected24h}`,
     `張貼超過 ${d.heavy.threshold} 筆的裝置：${d.heavy.devices}` + (d.heavy.agentDevices ? `（agent 通報工具的 ${d.heavy.agentDevices} 個裝置不算）` : ''),
     `${d.duplicates.radiusM} 公尺內同類型重複標記：${d.duplicates.groups} 組`,

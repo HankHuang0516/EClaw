@@ -404,9 +404,11 @@
     ['浪浪地圖嚴重檢舉', '浪浪地圖', '前 24 小時有不雅、騷擾／虐待、威脅、仇恨、危險位置或隱私的檢舉（1 件以上）', 'crit'],
     ['浪浪地圖檢舉', '浪浪地圖', '前 24 小時有垃圾內容、資訊不正確或其他理由的檢舉（1 件以上）', 'warn'],
     ['浪浪地圖照片沒通過審核', '浪浪地圖', '前 24 小時有照片被判定沒通過（自動或人工審核，1 張以上；發布者自己移除的不算）', 'warn'],
-    ['浪浪地圖照片待審超過一天', '浪浪地圖', '有附在紀錄上的照片待審超過 24 小時還沒有結果（1 張以上；上傳後沒建立紀錄的照片不會上地圖，不算）', 'warn'],
+    ['浪浪地圖照片自動審核卡住', '浪浪地圖', '有附在紀錄上的照片超過 24 小時還沒有自動審核結果（1 張以上；自動審核不確定、留給你決定的不算，上傳後沒建立紀錄的照片不會上地圖，也不算）', 'warn'],
     ['浪浪地圖大量張貼', '浪浪地圖', '前 24 小時有裝置張貼超過 10 筆（通報加目擊；agent 通報工具的裝置不算）', 'warn'],
     ['浪浪地圖疑似重複標記', '浪浪地圖', '前 24 小時新建的通報在 50 公尺內有同類型的另一筆（1 組以上）', 'info'],
+    // Hank 2026-12-13「好，改門檻」：自動審核只直接判很確定的，不確定的留在待審給他決定
+    ['浪浪地圖照片等你審核超過一天', '浪浪地圖', '有附在紀錄上的照片自動審核不確定、留在待審，等你決定超過一天（1 張以上）；這些照片地圖上看不到，也不會被刪', 'warn'],
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
@@ -558,8 +560,11 @@
     if (general > 0) add('sm-report', 'warn', '浪浪地圖有 ' + general + ' 件檢舉', '前 24 小時：' + list(['spam', 'incorrect', 'other']) + (f.reportsUnlisted ? '（其中 ' + f.reportsUnlisted + ' 件的理由不在 App 的九種裡，算在其他）' : '') + '。在浪浪地圖頁的「照片審核」→「檢舉」處理。',
       more(22, { basis: { general, reports: f.reports, reportsUnlisted: f.reportsUnlisted, asOf: f.asOf, since: f.since } }));
     if (f.photos.rejected24h > 0) add('sm-photo-rejected', 'warn', '浪浪地圖有 ' + f.photos.rejected24h + ' 張照片沒通過審核', '前 24 小時被自動或人工審核判定沒通過，7 天後刪除照片。自動判定可能誤判：在浪浪地圖頁的「照片審核」→「沒通過」查看，誤判的在刪除前改成通過。', more(23, { basis: { rejected24h: f.photos.rejected24h, asOf: f.asOf } }));
-    if (f.photos.pendingOver24h > 0) add('sm-photo-backlog', 'warn', '浪浪地圖有 ' + f.photos.pendingOver24h + ' 張照片待審超過一天', '目前待審 ' + f.photos.pending + ' 張，其中 ' + f.photos.pendingOver24h + ' 張超過 24 小時還沒有結果；自動審核可能卡住。可以在浪浪地圖頁的「照片審核」→「待審」人工審。',
+    if (f.photos.pendingOver24h > 0) add('sm-photo-backlog', 'warn', '浪浪地圖有 ' + f.photos.pendingOver24h + ' 張照片超過一天沒有自動審核結果', '附在紀錄上的照片有 ' + f.photos.pendingOver24h + ' 張超過 24 小時還沒有自動審核結果，自動審核可能卡住。可以先在浪浪地圖頁的「照片審核」→「待審」人工審。',
       more(24, { basis: { pending: f.photos.pending, pendingOver24h: f.photos.pendingOver24h, asOf: f.asOf } }));
+    // Photos left for Hank raise an alert only once one has waited over a day (2026-12-13); the hub card shows them all.
+    if (f.photos.heldOver24h > 0) add('sm-photo-held', 'warn', '浪浪地圖有 ' + f.photos.heldOver24h + ' 張照片等你審核超過一天', '自動審核不確定的照片不會直接判沒通過，會留在待審：地圖上看不到，也不會被刪。現在等你決定的有 ' + f.photos.held + ' 張，其中 ' + f.photos.heldOver24h + ' 張超過一天。在浪浪地圖頁的「照片審核」→「待審」決定通過或不通過。',
+      more(27, { basis: { held: f.photos.held, heldOver24h: f.photos.heldOver24h, pending: f.photos.pending, asOf: f.asOf } }));
     if (f.heavy.devices > 0) add('sm-heavy', 'warn', '浪浪地圖有 ' + f.heavy.devices + ' 個裝置大量張貼', '前 24 小時張貼超過 ' + f.heavy.threshold + ' 筆（通報加目擊）；agent 通報工具的裝置' + (f.heavy.agentDevices ? '（' + f.heavy.agentDevices + ' 個）' : '') + '不算。可能是洗版，也可能是熱心志工。',
       more(25, { basis: { devices: f.heavy.devices, threshold: f.heavy.threshold, agentDevices: f.heavy.agentDevices, asOf: f.asOf } }));
     if (f.duplicates.groups > 0) add('sm-duplicates', 'info', '浪浪地圖有 ' + f.duplicates.groups + ' 組疑似重複標記', '前 24 小時新建的通報裡，' + f.duplicates.records + ' 筆在 ' + f.duplicates.radiusM + ' 公尺內有同類型的另一筆' + (f.duplicates.capped ? '（配對太多，只算了前一部分）' : '') + '。',

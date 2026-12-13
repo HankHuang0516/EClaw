@@ -239,9 +239,13 @@ function validateStrayMapDaily(value, collectedAt) {
         || !Number.isSafeInteger(value.asOf) || value.asOf < Date.UTC(2026, 0, 1) || value.asOf > collectedAt + HOUR_MS
         || value.since !== value.asOf - DAY_MS) fail('IMPORT_STRAY_MAP_DAILY');
     const { posts, reports, photos, heavy, duplicates } = value;
+    // held (2026-12-13): photos the automatic check was unsure about, waiting for a person; a collector from before it
+    // sends the three other counts only. Held ones have their automatic result, so they are never among pendingOver24h;
+    // heldOver24h are the held ones uploaded more than a day before the reading.
+    const photoKeys = photos && Object.hasOwn(photos, 'held') ? ['pending', 'pendingOver24h', 'held', 'heldOver24h', 'rejected24h'] : ['pending', 'pendingOver24h', 'rejected24h'];
     if (!counts(posts, ['animals', 'animalsDeleted', 'sightings']) || posts.animalsDeleted > posts.animals
         || !counts(reports, STRAY_REASONS) || !isCount(value.reportsUnlisted) || value.reportsUnlisted > reports.other
-        || !counts(photos, ['pending', 'pendingOver24h', 'rejected24h']) || photos.pendingOver24h > photos.pending
+        || !counts(photos, photoKeys) || photos.pendingOver24h + (photos.held || 0) > photos.pending || (photos.heldOver24h || 0) > (photos.held || 0)
         || !exact(heavy, ['devices', 'threshold', 'agentDevices']) || !isCount(heavy.devices) || !isCount(heavy.agentDevices) || heavy.threshold !== 10
         || !exact(duplicates, ['groups', 'records', 'radiusM', 'capped']) || !isCount(duplicates.groups) || !isCount(duplicates.records)
         || duplicates.radiusM !== 50 || typeof duplicates.capped !== 'boolean' || (duplicates.groups ? duplicates.records < duplicates.groups * 2 : duplicates.records !== 0)) fail('IMPORT_STRAY_MAP_DAILY');

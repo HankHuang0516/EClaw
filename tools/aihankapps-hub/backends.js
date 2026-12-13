@@ -455,7 +455,8 @@ const client = new Client({ connectionString: process.env.DATABASE_URL, connecti
 // - Report reasons outside the App API's nine are counted under other and also as unlisted.
 // - Photos are counted as the hub's 照片審核 lists them (2026-12-13): waiting ones only when they belong to a record (a
 //   photo uploaded for a record that was never created is on no map and needs no review), and a photo its poster
-//   removed is not counted as turned down.
+//   removed is not counted as turned down. A waiting photo whose automatic review is done was left for a person: the
+//   automatic check was unsure (held); one still without an automatic result after 24 hours means that check is stuck.
 // - A duplicate group: records created in the window (not deleted) whose first sighting lies within 50 m of the
 //   first sighting of another undeleted record of the same type; pairs that share a record join one group.
 const STRAY_REASONS = ['spam', 'obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'incorrect', 'privacy', 'other'];
@@ -474,7 +475,7 @@ const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MA
       per_device AS (SELECT d, COUNT(*)::int AS n FROM posts WHERE d IS NOT NULL GROUP BY d),
       reviewed AS (SELECT COALESCE(moderation_reviewed_at, auto_moderation_completed_at, created_at) AS at FROM photos
         WHERE moderation_status = 'rejected' AND removal_source IS DISTINCT FROM 'user'),
-      waiting AS (SELECT created_at FROM photos WHERE moderation_status = 'pending' AND hidden_at IS NULL
+      waiting AS (SELECT created_at, auto_moderation_completed_at AS auto_done_at FROM photos WHERE moderation_status = 'pending' AND hidden_at IS NULL
         AND (animal_id IS NOT NULL OR sighting_id IS NOT NULL))
     SELECT json_build_object(
       'asOf', FLOOR(EXTRACT(EPOCH FROM (SELECT until FROM win)) * 1000)::bigint,
@@ -484,7 +485,9 @@ const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MA
       'reasons', COALESCE((SELECT json_agg(json_build_array(reason, n)) FROM (SELECT r.reason, COUNT(*)::int AS n FROM reports r, win
         WHERE r.created_at >= win.since AND r.created_at < win.until GROUP BY r.reason) x), '[]'::json),
       'pending', (SELECT COUNT(*)::int FROM waiting),
-      'pendingOver24h', (SELECT COUNT(*)::int FROM waiting w, win WHERE w.created_at < win.since),
+      'pendingOver24h', (SELECT COUNT(*)::int FROM waiting w, win WHERE w.auto_done_at IS NULL AND w.created_at < win.since),
+      'held', (SELECT COUNT(*)::int FROM waiting WHERE auto_done_at IS NOT NULL),
+      'heldOver24h', (SELECT COUNT(*)::int FROM waiting w, win WHERE w.auto_done_at IS NOT NULL AND w.created_at < win.since),
       'rejected24h', (SELECT COUNT(*)::int FROM reviewed r, win WHERE r.at >= win.since AND r.at < win.until),
       'heavyDevices', (SELECT COUNT(*)::int FROM per_device WHERE n > $2 AND d NOT IN (SELECT device_id FROM agent)),
       'agentDevices', (SELECT COUNT(*)::int FROM per_device WHERE d IN (SELECT device_id FROM agent))) AS c
@@ -516,7 +519,7 @@ const strayMapDailyBody = async function (client, REASONS, HEAVY, NEAR, PAIRS_MA
     v: 1, asOf: Number(counts.asOf), since: Number(counts.since),
     posts: { animals: counts.animals, animalsDeleted: counts.animalsDeleted, sightings: counts.sightings },
     reports, reportsUnlisted: unlisted,
-    photos: { pending: counts.pending, pendingOver24h: counts.pendingOver24h, rejected24h: counts.rejected24h },
+    photos: { pending: counts.pending, pendingOver24h: counts.pendingOver24h, held: counts.held, heldOver24h: counts.heldOver24h, rejected24h: counts.rejected24h },
     heavy: { devices: counts.heavyDevices, threshold: HEAVY, agentDevices: counts.agentDevices },
     duplicates: { groups: new Set([...parent.keys()].map(root)).size, records: parent.size, radiusM: NEAR, capped: pairs.length >= PAIRS_MAX }
   };

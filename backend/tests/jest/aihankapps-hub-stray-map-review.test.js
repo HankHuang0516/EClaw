@@ -649,6 +649,25 @@ describe('stray-map review page: what it shows', () => {
         expect(r.host.querySelectorAll('b').filter(b => b.textContent === 'x').length).toBe(0);
     });
 
+    test('a photo the automatic check was unsure about says so while it waits, with the score that held it', async () => {
+        const held = { status: 'pending', removedBy: null, hidden: false, reviewerNote: null, reviewedAt: null, deletionAt: null, autoReason: 'adult_content_uncertain' };
+        const api = fakeApi({ pending: [row(1, { ...held, autoScores: { porn: 0.81, sexy: 0.12, neutral: 0.07 } }),
+            row(2, { ...held, autoReason: 'safe_image', autoDecision: 'approve' }), row(3, { ...held, autoScores: null })],
+        rejected: [row(4, { autoReason: 'adult_content_uncertain', autoScores: { porn: 0.84, neutral: 0.16 } })] });
+        const r = boot(api);
+        await flush();
+        expect(r.tab('pending').attrs['aria-pressed']).toBe('true');
+        const lines = r.$$('.smr-verdict').map(p => p.textContent);
+        expect(lines[0]).toMatch(/^自動判定不確定，疑似色情（色情 81%）・上傳於 \S/);
+        expect(lines[1]).toMatch(/^等待審核・上傳於 \S/);          // nothing held it: the plain waiting line
+        expect(lines[2]).toMatch(/^等待審核・上傳於 \S/);          // held, but no score came with it: nothing made up
+        expect(r.text()).not.toMatch(/重試|稍後再試|再試一次/);
+        // An older queue turns these down instead; they read as the automatic check's suspicion like any other.
+        r.click(r.tab('rejected'));
+        await flush();
+        expect(r.text()).toContain('自動判定疑似色情（色情 84%）');
+    });
+
     test('the states that stop the review say what is going on and what to do', async () => {
         for (const [answer, words] of [[reply({ success: false, error: 'REVIEW_NOT_CONNECTED' }, 503), '中樞還沒接上浪浪地圖的審核，'],
             [reply({ success: false, error: 'REVIEW_KEY_REFUSED' }, 502), '要更新浪浪地圖 API 裡中樞的公鑰'],

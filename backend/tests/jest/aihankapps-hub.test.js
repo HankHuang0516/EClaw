@@ -607,7 +607,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             ['ops-stale', 'warn', null], ['listing-rate', 'warn', 'weesh'], ['chat-pending', 'info', 'weesh'], ['rating-alpha', 'warn', 'alpha']]);
         expect(noisy.D.appState(noisy.D.APP.weesh)).toBe('crit');
         expect(noisy.D.appState(noisy.D.APP.alpha)).toBe('warn');
-        expect(noisy.D.RULES).toHaveLength(27);
+        expect(noisy.D.RULES).toHaveLength(28);
     });
 
     test('拾光 upload quota and refusals (server 1.0.126): full or nearly full accounts and refusals that need a look raise alerts; transient or old ones do not', async () => {
@@ -649,29 +649,43 @@ describe('admin hub: the page reads the answer correctly', () => {
         const page = await loadPage(), H = 3600000, READ = NOW - 2 * H;
         const reports = { spam: 2, obscene: 0, abuse: 1, threat: 0, hate: 0, unsafe_location: 0, incorrect: 0, privacy: 1, other: 3 };
         const daily = over => Object.assign({ v: 1, asOf: READ, since: READ - 24 * H, source: 'stray-map-daily', observedAt: READ,
-            posts: { animals: 30, animalsDeleted: 1, sightings: 4 }, reports, reportsUnlisted: 1, photos: { pending: 5, pendingOver24h: 2, rejected24h: 3 },
+            posts: { animals: 30, animalsDeleted: 1, sightings: 4 }, reports, reportsUnlisted: 1, photos: { pending: 5, pendingOver24h: 2, held: 3, heldOver24h: 1, rejected24h: 3 },
             heavy: { devices: 1, threshold: 10, agentDevices: 1 }, duplicates: { groups: 2, records: 5, radiusM: 50, capped: false } }, over);
         const sm = () => page.D.ALERTS.filter(a => /^sm-/.test(a.id));
         page.D.latest.facts = Object.assign({}, page.D.latest.facts, { 'stray-map': { smDaily: daily() } });
         page.D.computeAlerts(NOW);
         expect(sm().map(a => [a.id, a.sev, a.app, a.rule])).toEqual([
             ['sm-report-severe', 'crit', 'stray-map', '浪浪地圖嚴重檢舉'], ['sm-report', 'warn', 'stray-map', '浪浪地圖檢舉'],
-            ['sm-photo-rejected', 'warn', 'stray-map', '浪浪地圖照片沒通過審核'], ['sm-photo-backlog', 'warn', 'stray-map', '浪浪地圖照片待審超過一天'],
+            ['sm-photo-rejected', 'warn', 'stray-map', '浪浪地圖照片沒通過審核'], ['sm-photo-backlog', 'warn', 'stray-map', '浪浪地圖照片自動審核卡住'],
+            ['sm-photo-held', 'warn', 'stray-map', '浪浪地圖照片等你審核超過一天'],
             ['sm-heavy', 'warn', 'stray-map', '浪浪地圖大量張貼'], ['sm-duplicates', 'info', 'stray-map', '浪浪地圖疑似重複標記']]);
         expect(sm()[0]).toMatchObject({ title: '浪浪地圖有 2 件嚴重檢舉', since: READ - 24 * H });
         expect(sm()[0].detail).toContain('騷擾／虐待 1 件、隱私問題 1 件');
         expect(sm()[1].detail).toContain('其中 1 件的理由不在 App 的九種裡');
-        expect(sm()[4].detail).toContain('agent 通報工具的裝置（1 個）不算');
+        // stuck automatic checks and photos left for Hank are told apart (2026-12-13)
+        expect(sm()[3]).toMatchObject({ title: '浪浪地圖有 2 張照片超過一天沒有自動審核結果' });
+        expect(sm()[3].detail).toContain('自動審核可能卡住');
+        expect(sm()[4]).toMatchObject({ title: '浪浪地圖有 1 張照片等你審核超過一天' });
+        expect(sm()[4].detail).toContain('現在等你決定的有 3 張，其中 1 張超過一天。在浪浪地圖頁的「照片審核」→「待審」決定通過或不通過');
+        expect(sm()[4].detail).not.toContain('卡住');
+        expect(sm()[5].detail).toContain('agent 通報工具的裝置（1 個）不算');
+        // photos left for Hank today raise nothing yet; nor does a reading from a collector before held was counted
+        for (const photos of [{ pending: 5, pendingOver24h: 2, held: 3, heldOver24h: 0, rejected24h: 3 }, { pending: 5, pendingOver24h: 2, rejected24h: 3 }]) {
+            page.D.latest.facts['stray-map'] = { smDaily: daily({ photos }) };
+            page.D.computeAlerts(NOW);
+            expect(sm().map(a => a.id)).not.toContain('sm-photo-held');
+            expect(sm().map(a => a.id)).toContain('sm-photo-backlog');
+        }
         expect(sm()[0].ref).toBe(page.D.alertRef('sm-report-severe', null, READ));      // the next day's reading is a new notification
         expect(JSON.stringify(sm().map(a => a.basis))).not.toMatch(/device_?id|"location"|"lat|"lng|url|description/i);
         const zero = { reports: { spam: 0, obscene: 0, abuse: 0, threat: 0, hate: 0, unsafe_location: 0, incorrect: 0, privacy: 0, other: 0 }, reportsUnlisted: 0,
-            photos: { pending: 4, pendingOver24h: 0, rejected24h: 0 }, heavy: { devices: 0, threshold: 10, agentDevices: 2 }, duplicates: { groups: 0, records: 0, radiusM: 50, capped: false } };
+            photos: { pending: 4, pendingOver24h: 0, held: 2, heldOver24h: 0, rejected24h: 0 }, heavy: { devices: 0, threshold: 10, agentDevices: 2 }, duplicates: { groups: 0, records: 0, radiusM: 50, capped: false } };
         for (const f of [daily(zero), daily({ asOf: NOW - 49 * H }), daily({ source: 'stray-map' }), daily({ v: 2 })]) {
             page.D.latest.facts['stray-map'] = { smDaily: f };
             page.D.computeAlerts(NOW);
             expect(sm()).toEqual([]);
         }
-        expect(page.D.RULES.slice(-6).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info']);
+        expect(page.D.RULES.slice(-7).map(r => r[3])).toEqual(['crit', 'warn', 'warn', 'warn', 'warn', 'info', 'warn']);
     });
 
     test('拾光 LINE inbox (server 1.0.118 fields): photos waiting over an hour and photos the flow cannot move raise alerts; fresh, missing or older data does not', async () => {
@@ -1018,7 +1032,8 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(by['human-line-quota']).toMatchObject({ id: 'human', sev: 'crit', title: '需要你處理：LINE 推播額度快用完', ask: '請決定是否升級 LINE 方案', rule: '排程請你處理', app: 'alpha' });
         expect(page.D.RULES.slice(13).map(r => [r[0], r[3]])).toEqual([['新的問題回饋', 'warn'], ['排程請你處理', 'crit'], ['已略過的類似警告', 'info'], ['拾光帳號空間快滿', 'warn'], ['拾光上傳被伺服器拒收', 'warn'],
             ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn'],
-            ['浪浪地圖嚴重檢舉', 'crit'], ['浪浪地圖檢舉', 'warn'], ['浪浪地圖照片沒通過審核', 'warn'], ['浪浪地圖照片待審超過一天', 'warn'], ['浪浪地圖大量張貼', 'warn'], ['浪浪地圖疑似重複標記', 'info']]);
+            ['浪浪地圖嚴重檢舉', 'crit'], ['浪浪地圖檢舉', 'warn'], ['浪浪地圖照片沒通過審核', 'warn'], ['浪浪地圖照片自動審核卡住', 'warn'], ['浪浪地圖大量張貼', 'warn'], ['浪浪地圖疑似重複標記', 'info'],
+            ['浪浪地圖照片等你審核超過一天', 'warn']]);
         // once the schedule closes the escalation, it is gone
         // the page lists what needs Hank first, then severe, warning, information
         expect(page.D.byUrgency(page.D.ALERTS).slice(0, 3).map(a => a.ref)).toEqual(['rating-alpha', 'fb-timehut-line-L1', 'human-line-quota']);
