@@ -5,6 +5,7 @@ const {createHash}=require('node:crypto'),{spawnSync}=require('node:child_proces
 const {manifests,seedLock,compareProduction}=require('./prepare-lock');
 const {applyReportAdminKey}=require('./report-admin-key.cjs');
 const {applyHubPhotoReview}=require('./hub-photo-review.cjs');
+const {applyPhotoHoldReturn}=require('./photo-hold-return.cjs');
 const {applyPhoneRule,COMPILED_MODERATION_SHA256,PATCHED_MODERATION_SHA256}=require('./moderation-phone-rule.cjs');
 const {applyPhotoSafetyHold,applyPhotoReviewHold,COMPILED_PHOTO_SAFETY_SHA256,PATCHED_PHOTO_SAFETY_SHA256,COMPILED_PHOTO_REVIEW_QUEUE_SHA256,PATCHED_PHOTO_REVIEW_QUEUE_SHA256}=require('./photo-safety-hold.cjs');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),read=p=>JSON.parse(fs.readFileSync(p));
@@ -68,7 +69,7 @@ function candidate(root,pilotRoot,contractFile){
     fs.mkdirSync(path.join(target,'apps/api/integrations/stray-map-intake'));fs.copyFileSync(contractFile,path.join(target,'apps/api/integrations/stray-map-intake/contract.js'));
     const native=fs.readFileSync(path.join(source,'apps/api/dist/server.js'),'utf8'),anchor='const deviceIdSchema = z.uuid();';assert.equal(native.split(anchor).length,2);
     const boot='// NEW candidate extension; no identity binding is supplied or inferred. All pilot operations stay closed.\nconst pilot=await import("./integrations/stray-map-pilot/pilot.cjs");\nawait pilot.default.install(app,{pool});\n';
-    const entry=applyHubPhotoReview(applyReportAdminKey(native.replace(/from "\.\//g,'from "./dist/').replace(anchor,boot+anchor)));fs.writeFileSync(path.join(target,'apps/api/server.text-pilot.mjs'),entry);
+    const entry=applyPhotoHoldReturn(applyHubPhotoReview(applyReportAdminKey(native.replace(/from "\.\//g,'from "./dist/').replace(anchor,boot+anchor))));fs.writeFileSync(path.join(target,'apps/api/server.text-pilot.mjs'),entry);
     commands(root,target,'linux-candidate-production-ci',['ci','--omit=dev','--ignore-scripts']);
     const inventory=[];function list(dir){for(const item of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,item.name),relative=path.relative(target,p);
         if(item.isDirectory())list(p);else if(item.isSymbolicLink()){const real=fs.realpathSync(p);assert.ok(real.startsWith(target+'/'));inventory.push({path:relative,symlink:fs.readlinkSync(p)});}else{assert.ok(item.isFile());
