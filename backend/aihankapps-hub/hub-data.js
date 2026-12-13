@@ -403,12 +403,14 @@
     // 浪浪地圖每日違規（Hank 2026-12-11；收集工具每天 06:20 唯讀讀取前 24 小時，smDaily）
     ['浪浪地圖嚴重檢舉', '浪浪地圖', '前 24 小時有不雅、騷擾／虐待、威脅、仇恨、危險位置或隱私的檢舉（1 件以上）', 'crit'],
     ['浪浪地圖檢舉', '浪浪地圖', '前 24 小時有垃圾內容、資訊不正確或其他理由的檢舉（1 件以上）', 'warn'],
-    ['浪浪地圖照片沒通過審核', '浪浪地圖', '前 24 小時有照片被判定沒通過（自動或人工審核，1 張以上；發布者自己移除的不算）', 'warn'],
+    ['浪浪地圖照片沒通過審核', '浪浪地圖', '前 24 小時有照片被人工審核或自動審核判定沒通過（1 張以上；Mac 判斷是色情的另外算，發布者自己移除的不算）', 'warn'],
     ['浪浪地圖照片自動審核卡住', '浪浪地圖', '有附在紀錄上的照片超過 24 小時還沒有自動審核結果（1 張以上；疑似色情、等 Mac 判斷的不算，上傳後沒建立紀錄的照片不會上地圖，也不算）', 'warn'],
     ['浪浪地圖大量張貼', '浪浪地圖', '前 24 小時有裝置張貼超過 10 筆（通報加目擊；agent 通報工具的裝置不算）', 'warn'],
     ['浪浪地圖疑似重複標記', '浪浪地圖', '前 24 小時新建的通報在 50 公尺內有同類型的另一筆（1 組以上）', 'info'],
     // Hank 2026-12-13「好，改門檻」：自動審核只直接判很確定的，不確定的留在待審給他決定
     ['浪浪地圖照片等 Mac 判斷超過一天', '浪浪地圖', '疑似色情、交給 Mac 判斷的照片放超過一天還沒判（1 張以上），Mac 判斷可能卡住；這些照片地圖上看不到，也不會被刪', 'warn'],
+    // Hank 2026-12-14「照建議改」：Mac 判沒通過的不用再看，一天超過 3 張才提醒，因為可能是 Mac 判錯
+    ['浪浪地圖 Mac 可能判錯', '浪浪地圖', '前 24 小時 Mac 判斷是色情、沒通過的照片超過 3 張；3 張以下不提醒', 'warn'],
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
@@ -545,6 +547,7 @@
   const STRAY = 'stray-map';
   D.STRAY_REASON_TEXT = { spam: '垃圾內容', obscene: '不雅內容', abuse: '騷擾／虐待', threat: '威脅', hate: '仇恨內容', unsafe_location: '危險位置', incorrect: '資訊不正確', privacy: '隱私問題', other: '其他' };
   D.STRAY_SEVERE = ['obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'privacy'];
+  const STRAY_MAC_REJECTED_MAX = 3;   // Mac 判斷是色情的照片一天超過這個數才提醒（collect.js 的每日回報信用同一個數）
   D.strayDaily = () => {
     const f = ((D.latest.facts || {})[STRAY] || {}).smDaily;
     return f && f.v === 1 && f.source === 'stray-map-daily' && Number.isSafeInteger(f.asOf) && f.reports && f.photos && f.heavy && f.duplicates && f.posts ? f : null;
@@ -559,7 +562,15 @@
       more(21, { basis: { severe, reports: f.reports, asOf: f.asOf, since: f.since } }));
     if (general > 0) add('sm-report', 'warn', '浪浪地圖有 ' + general + ' 件檢舉', '前 24 小時：' + list(['spam', 'incorrect', 'other']) + (f.reportsUnlisted ? '（其中 ' + f.reportsUnlisted + ' 件的理由不在 App 的九種裡，算在其他）' : '') + '。在浪浪地圖頁的「照片審核」→「檢舉」處理。',
       more(22, { basis: { general, reports: f.reports, reportsUnlisted: f.reportsUnlisted, asOf: f.asOf, since: f.since } }));
-    if (f.photos.rejected24h > 0) add('sm-photo-rejected', 'warn', '浪浪地圖有 ' + f.photos.rejected24h + ' 張照片沒通過審核', '前 24 小時被自動或人工審核判定沒通過，7 天後刪除照片。自動判定可能誤判：在浪浪地圖頁的「照片審核」→「沒通過」查看，誤判的在刪除前改成通過。', more(23, { basis: { rejected24h: f.photos.rejected24h, asOf: f.asOf } }));
+    // The Mac worker's own verdicts need no second look (2026-12-14, Hank 「照建議改」): photos it judged sexual are left
+    // out of sm-photo-rejected, and only more than 3 in a day raise sm-photo-mac-rejected, since the Mac may be misjudging.
+    // A reading from a collector before they were counted apart has no macRejected24h and counts them all, as before.
+    const macRejected = f.photos.macRejected24h || 0, otherRejected = f.photos.rejected24h - macRejected;
+    const rejectedBasis = Object.assign({ rejected24h: f.photos.rejected24h }, typeof f.photos.macRejected24h === 'number' ? { macRejected24h: macRejected } : {}, { asOf: f.asOf });
+    if (otherRejected > 0) add('sm-photo-rejected', 'warn', '浪浪地圖有 ' + otherRejected + ' 張照片沒通過審核', '前 24 小時被人工審核或自動審核判定沒通過（Mac 判斷是色情的不算在這裡），7 天後刪除照片。自動審核讀不了的照片也會判沒通過，不一定有問題：在浪浪地圖頁的「照片審核」→「沒通過」查看，判錯的在刪除前改成通過。',
+      more(23, { basis: rejectedBasis }));
+    if (macRejected > STRAY_MAC_REJECTED_MAX) add('sm-photo-mac-rejected', 'warn', '浪浪地圖有 ' + macRejected + ' 張照片被 Mac 判斷是色情', '前 24 小時 Mac 判斷是色情、沒通過的照片有 ' + macRejected + ' 張，超過 ' + STRAY_MAC_REJECTED_MAX + ' 張，Mac 可能判錯了。在浪浪地圖頁的「照片審核」→「沒通過」看 Mac 寫的理由，判錯的在刪除前（判定 7 天後）改成通過。',
+      more(28, { basis: rejectedBasis }));
     if (f.photos.pendingOver24h > 0) add('sm-photo-backlog', 'warn', '浪浪地圖有 ' + f.photos.pendingOver24h + ' 張照片超過一天沒有自動審核結果', '附在紀錄上的照片有 ' + f.photos.pendingOver24h + ' 張超過 24 小時還沒有自動審核結果，自動審核可能卡住。可以先在浪浪地圖頁的「照片審核」→「待審」人工審。',
       more(24, { basis: { pending: f.photos.pending, pendingOver24h: f.photos.pendingOver24h, asOf: f.asOf } }));
     // Possibly sexual photos wait for the Mac worker, which decides them within minutes (2026-12-13, Hank: 「疑似色情95%

@@ -199,12 +199,17 @@ Hank 在中樞每則警示上可以按「確認」，旁邊可以寫一段**對�
   - `--title`：「浪浪地圖：嚴重檢舉 N 件」。
   - `--ask`：「請到中樞浪浪地圖頁的「照片審核」→「檢舉」看這 N 件（<理由與件數>），決定移除內容或停權；這類檢舉 App Store 要求要及時處理。」
 - `sm-report`、`sm-photo-rejected`、`sm-heavy`、`sm-duplicates` → `done`：「已列在今天的浪浪地圖每日回報信；排程不能審核內容。明天的新讀數會是新的通知。」不要升級成 `human`，Hank 每天看信就知道。
-  - `sm-report` 的 note 加一句「在中樞浪浪地圖頁的「照片審核」→「檢舉」處理」；`sm-photo-rejected` 的 note 加一句「自動判定可能誤判，在中樞浪浪地圖頁的「照片審核」→「沒通過」查看，誤判的在刪除前（判定 7 天後）改成通過」。照片審核是 2026-12-13 加的，取代原本 App API 的 /admin/photos、/admin/reports 審核頁（已移除，舊網址轉到中樞）。
+  - `sm-report` 的 note 加一句「在中樞浪浪地圖頁的「照片審核」→「檢舉」處理」；`sm-photo-rejected` 只算人工審核和自動審核判的（Mac 判斷是色情的另外算，見 `sm-photo-mac-rejected`），note 加一句「自動審核讀不了的照片不一定有問題，在中樞浪浪地圖頁的「照片審核」→「沒通過」查看，判錯的在刪除前（判定 7 天後）改成通過」。照片審核是 2026-12-13 加的，取代原本 App API 的 /admin/photos、/admin/reports 審核頁（已移除，舊網址轉到中樞）。
 - `sm-photo-held`（照片等 Mac 判斷超過一天）→ 先查 Mac 判斷程式。2026-12-13 Hank：「疑似色情95%以上交給mac worker來判斷 不要人工審核」：自動審核抓到疑似色情的照片一律留在待審，交給 Mac 上的 worker（`tools/stray-map-photo-worker`，launchd `tw.aihankapps.stray-map-photo-worker`）用 MiniMax 判斷，平常幾分鐘內就判完；放超過一天還沒判才會有這則，表示 worker 卡住。
   - 看 `~/Library/Application Support/StrayMapPhotoWorker/state.json`（`lastRoundAt`、`lastOkAt`、`pauseReason`、`lastError`）和同一個資料夾的 `worker.log`。
   - state.json 超過 10 分鐘沒更新（worker 沒在跑）→ `launchctl kickstart -k gui/$UID/tw.aihankapps.stray-map-photo-worker`，兩分鐘後再看 `lastOkAt` 有沒有更新；恢復了 → `auto`：「Mac 判斷程式重新啟動了，下一輪就會判這些照片。」
   - `pauseReason` 是 `allowance`（MiniMax 額度用完）→ `auto`：「MiniMax 額度用完，恢復後 Mac 會接著判。」
   - 其他情形（`lastError` 是簽章被拒或讀不到 Railway、照片在 worker.log 一直是 `later`），或重看時（`recheck-auto`）還在 → `human`，`--title`：「浪浪地圖：N 張照片等 Mac 判斷超過一天」，`--ask`：「Mac 判斷程式卡住（<lastError 或 later 的原因>），請把通知 ID 貼給 Claude 查；急的話可以在中樞浪浪地圖頁的「照片審核」→「待審」直接決定。」
+- `sm-photo-mac-rejected`（前 24 小時 Mac 判斷是色情的照片超過 3 張）→ 先看 Mac 寫的理由。2026-12-14 Hank 同意：Mac 判沒通過的照片不用人再看，一天超過 3 張才提醒，因為可能是 Mac 判錯了。
+  - 看 `~/Library/Application Support/StrayMapPhotoWorker/worker.log` 讀數時間前 24 小時、`sexual` 開頭的行（`時間 sexual 照片編號 秒數 理由`，時間是 UTC）。
+  - 理由都寫到裸露或性內容 → `done`：「Mac 的理由都寫到色情內容，看起來判得對；照片判定 7 天後刪除，不用處理。」
+  - 有理由是「MiniMax 拒絕判讀這張照片，當作色情處理」，或理由沒提到裸露或性（例如只寫到一般動物）→ `human`，`--title`：「浪浪地圖：Mac 一天判了 N 張是色情，可能判錯」，`--ask`：「Mac 的理由看起來不對（<拒絕判讀幾張、理由沒提到色情幾張>），請到中樞浪浪地圖頁的「照片審核」→「沒通過」看，判錯的在刪除前（判定 7 天後）改成通過；也請把通知 ID 貼給 Claude 查 Mac 判斷程式。」
+  - note、title、ask 都不寫照片編號。
 - `sm-photo-backlog`（照片超過一天沒有自動審核結果）第一次看到 → `auto`：「自動照片審核會繼續處理，明天的讀數還有就請你看。」重看時（`recheck-auto`）還在 → `human`，`--ask`：「浪浪地圖有 N 張照片超過一天沒有自動審核結果，自動審核可能卡住；可以先在中樞浪浪地圖頁的「照片審核」→「待審」人工審，也請把通知 ID 貼給 Claude 查審核 worker。」疑似色情、等 Mac 判斷的照片不算在這裡，它們是 `sm-photo-held`。
 
 **評分（`rating-*`）** → `auto`：「評分是累積結果，排程沒辦法改變；有新的一星評論時會再提出。」

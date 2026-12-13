@@ -68,6 +68,7 @@
     ['dHeld', '疑似色情、等 Mac 判斷', 'Possibly sexual, waiting for the Mac', '疑似色情、等 Mac 判断', '性的な内容の疑い（Mac の判定待ち）', '선정적 내용 의심(Mac 판정 대기)'],
     ['dHeldOld', '等 Mac 判斷超過一天', 'Waiting for the Mac over a day', '等 Mac 判断超过一天', '1日以上 Mac の判定待ち', '하루 넘게 Mac 판정 대기'],
     ['dRejected', '審核沒通過的照片', 'Photos declined in review', '审核没通过的照片', '審査不承認の写真', '검토 미승인 사진'],
+    ['dMacRejected', '其中 Mac 判斷是色情', 'Of which the Mac judged sexual', '其中 Mac 判断是色情', 'うち Mac が性的と判定', '그중 Mac이 선정적이라고 판정'],
     ['dHeavy', '張貼超過 10 筆的裝置', 'Devices posting more than 10 times', '发布超过 10 笔的设备', '10件を超えて投稿した端末', '10건 넘게 게시한 기기'],
     ['dDup', '50 公尺內同類型重複標記組', 'Same-type marks within 50 m (groups)', '50 米内同类型重复标记组', '50m以内の同種重複マーク（組）', '50m 이내 동일 유형 중복 표시 (그룹)'],
     ['dScope', 'agent 通報工具的裝置不算進大量張貼；只帶回數字與類別。', 'Devices of the agent intake tool are not counted as heavy posters; only counts and categories are transferred.', 'agent 通报工具的设备不计入大量发布；只带回数字与类别。', 'エージェント投稿ツールの端末は大量投稿に数えません。数値と分類のみ転送します。', '에이전트 제보 도구의 기기는 대량 게시에서 제외하며 숫자와 분류만 전송합니다.'],
@@ -126,7 +127,7 @@
     const head = '<div class="tbl-wrap"><table class="tbl sm-table"><thead><tr><th scope="col">' + esc(t('category')) + '</th><th scope="col" class="num">' + esc(t('count')) + '</th></tr></thead><tbody>';
     const posts = head + row('dNew', d.posts.animals) + row('dNewDeleted', d.posts.animalsDeleted) + row('dSightings', d.posts.sightings) +
       row('dPending', d.photos.pending) + row('dPendingOld', d.photos.pendingOver24h) + (typeof d.photos.held === 'number' ? row('dHeld', d.photos.held) + row('dHeldOld', d.photos.heldOver24h) : '') + row('dRejected', d.photos.rejected24h) +
-      row('dHeavy', d.heavy.devices) + row('dDup', d.duplicates.groups) + '</tbody></table></div>';
+      (typeof d.photos.macRejected24h === 'number' ? row('dMacRejected', d.photos.macRejected24h) : '') + row('dHeavy', d.heavy.devices) + row('dDup', d.duplicates.groups) + '</tbody></table></div>';
     const reports = head + REASONS.map(k => row(k, d.reports[k])).join('') + (d.reportsUnlisted ? row('dUnlisted', d.reportsUnlisted) : '') + '</tbody></table></div>';
     return '<section class="sm-section sm-daily"><h3>' + esc(t('dailyTitle')) + '</h3>' + (state === 'current' ? '' : '<p class="note" role="status">' + esc(t(state)) + '</p>') +
       '<p class="hint">' + esc(t('dailyWindow')) + ' ' + esc(date(d.since)) + ' – ' + esc(date(d.asOf)) + ' · Asia/Taipei</p>' +

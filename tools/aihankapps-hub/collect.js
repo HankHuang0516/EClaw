@@ -349,13 +349,17 @@ const STRAY_REASON_TEXT = { spam: '垃圾內容', obscene: '不雅內容', abuse
 const STRAY_SEVERE = ['obscene', 'abuse', 'threat', 'hate', 'unsafe_location', 'privacy'];
 const taipeiTime = ms => new Date(ms + 8 * 3600000).toISOString().slice(5, 16).replace('-', '/').replace('T', ' ');
 
-// The same thresholds as the hub's alerts (hub-data.js strayDailyAlerts).
+// The same thresholds as the hub's alerts (hub-data.js strayDailyAlerts). Photos the Mac worker judged sexual need no
+// second look (2026-12-14): they are listed only past STRAY_MAC_REJECTED_MAX a day, when the Mac may be misjudging.
+const STRAY_MAC_REJECTED_MAX = 3;
 function strayViolations(d) {
   const sum = keys => keys.reduce((n, k) => n + (d.reports[k] || 0), 0), out = [];
   const severe = sum(STRAY_SEVERE), general = sum(['spam', 'incorrect', 'other']);
+  const macRejected = d.photos.macRejected24h || 0, otherRejected = d.photos.rejected24h - macRejected;
   if (severe) out.push(`嚴重檢舉 ${severe} 件`);
   if (general) out.push(`檢舉 ${general} 件`);
-  if (d.photos.rejected24h) out.push(`照片沒通過審核 ${d.photos.rejected24h} 張`);
+  if (otherRejected) out.push(`照片沒通過審核 ${otherRejected} 張`);
+  if (macRejected > STRAY_MAC_REJECTED_MAX) out.push(`Mac 判斷是色情的照片 ${macRejected} 張（超過 ${STRAY_MAC_REJECTED_MAX} 張，Mac 可能判錯）`);
   if (d.photos.heldOver24h) out.push(`照片等 Mac 判斷超過一天 ${d.photos.heldOver24h} 張`);
   if (d.photos.pendingOver24h) out.push(`照片超過一天沒有自動審核結果 ${d.photos.pendingOver24h} 張`);
   if (d.heavy.devices) out.push(`大量張貼的裝置 ${d.heavy.devices} 個`);
@@ -375,7 +379,7 @@ function strayMailText(daily, error) {
     `檢舉：${total}` + (total ? '（' + Object.keys(STRAY_REASON_TEXT).filter(k => d.reports[k]).map(k => `${STRAY_REASON_TEXT[k]} ${d.reports[k]}`).join('、') + '）' : ''),
     `待審照片：${d.photos.pending}（超過一天沒有自動審核結果 ${d.photos.pendingOver24h}）`,
     ...(typeof d.photos.held === 'number' ? [`其中疑似色情、等 Mac 判斷：${d.photos.held}（超過一天 ${d.photos.heldOver24h}）`] : []),
-    `審核沒通過的照片：${d.photos.rejected24h}`,
+    `審核沒通過的照片：${d.photos.rejected24h}` + (typeof d.photos.macRejected24h === 'number' ? `（其中 Mac 判斷是色情 ${d.photos.macRejected24h}）` : ''),
     `張貼超過 ${d.heavy.threshold} 筆的裝置：${d.heavy.devices}` + (d.heavy.agentDevices ? `（agent 通報工具的 ${d.heavy.agentDevices} 個裝置不算）` : ''),
     `${d.duplicates.radiusM} 公尺內同類型重複標記：${d.duplicates.groups} 組`,
     '',
