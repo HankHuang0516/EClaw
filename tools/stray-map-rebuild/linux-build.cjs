@@ -6,6 +6,7 @@ const {manifests,seedLock,compareProduction}=require('./prepare-lock');
 const {applyReportAdminKey}=require('./report-admin-key.cjs');
 const {applyHubPhotoReview}=require('./hub-photo-review.cjs');
 const {applyPhoneRule,COMPILED_MODERATION_SHA256,PATCHED_MODERATION_SHA256}=require('./moderation-phone-rule.cjs');
+const {applyPhotoSafetyHold,applyPhotoReviewHold,COMPILED_PHOTO_SAFETY_SHA256,PATCHED_PHOTO_SAFETY_SHA256,COMPILED_PHOTO_REVIEW_QUEUE_SHA256,PATCHED_PHOTO_REVIEW_QUEUE_SHA256}=require('./photo-safety-hold.cjs');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),read=p=>JSON.parse(fs.readFileSync(p));
 const write=(root,name,value)=>fs.writeFileSync(path.join(root,name),JSON.stringify(value,null,2)+'\n',{mode:0o600});
 function commands(root,cwd,label,args){
@@ -58,6 +59,9 @@ function candidate(root,pilotRoot,contractFile){
     const moderation=path.join(target,'apps/api/dist/moderation.js');assert.ok(fs.lstatSync(moderation).isFile());
     const compiledModeration=fs.readFileSync(moderation);assert.equal(sha(compiledModeration),COMPILED_MODERATION_SHA256);
     const patchedModeration=Buffer.from(applyPhoneRule(compiledModeration.toString('utf8')),'utf8');assert.equal(sha(patchedModeration),PATCHED_MODERATION_SHA256);fs.writeFileSync(moderation,patchedModeration);
+    for(const[name,apply,from,to]of [['photoSafety.js',applyPhotoSafetyHold,COMPILED_PHOTO_SAFETY_SHA256,PATCHED_PHOTO_SAFETY_SHA256],['photoReviewQueue.js',applyPhotoReviewHold,COMPILED_PHOTO_REVIEW_QUEUE_SHA256,PATCHED_PHOTO_REVIEW_QUEUE_SHA256]]){
+        const file=path.join(target,'apps/api/dist',name),compiled=fs.readFileSync(file);assert.ok(fs.lstatSync(file).isFile());assert.equal(sha(compiled),from);
+        const patched=Buffer.from(apply(compiled.toString('utf8')),'utf8');assert.equal(sha(patched),to);fs.writeFileSync(file,patched);}
     const integration=path.join(target,'apps/api/integrations/stray-map-pilot');fs.mkdirSync(integration,{recursive:true});
     fs.writeFileSync(path.join(target,'apps/api/integrations/package.json'),JSON.stringify({type:'commonjs'})+'\n');
     for(const name of ['pilot.cjs','store.cjs'])fs.copyFileSync(path.join(pilotRoot,name),path.join(integration,name));
