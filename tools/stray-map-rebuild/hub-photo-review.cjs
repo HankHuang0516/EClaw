@@ -2,10 +2,13 @@
 // Photo review in the AiHankApps hub (Hank, 2026-12-13: 「去增強中樞頁面的浪浪地圖, 要有照片給人工審核的介面, 我可以直接在
 // 中樞上面作業, 舊的審核頁面可以移除」).
 //
-// The hub (EClaw backend/aihankapps-hub-stray-map-review.js) reviews through the App API's existing /v1/admin routes with
-// the service's ADMIN_TOKEN. What the App API needs for that, and what this change does to its entry
-// (apps/api/server.text-pilot.mjs):
+// The hub (EClaw backend/aihankapps-hub-stray-map-review.js) reviews through the App API's existing /v1/admin routes.
+// What the App API needs for that, and what this change does to its entry (apps/api/server.text-pilot.mjs):
 //
+//   - The hub signs its requests instead of sending a token (Hank, 2026-12-13: 「能統一走中樞密鑰就走 沒必要再額外多一把金
+//     鑰」): its Ed25519 key is derived from the hub's own secret, and the App API holds only the public half
+//     (HUB_REVIEW_PUBLIC_KEY), which grants nothing. A signature covers the method, the path with its query, the body
+//     and an expiry at most two minutes ahead, and is taken once. ADMIN_TOKEN works as before.
 //   - A photo the automatic check or a moderator turned down can be put back ("restore"): published again, approved,
 //     its pending deletion (7 days after the decision) cancelled, an open appeal on it closed as approved, and the person
 //     who posted it told the photo is up, as an approved appeal does. Only while the image is still kept, the record it
@@ -22,6 +25,9 @@
 // it changes has to be found exactly once.
 
 const HUB_URL = 'https://eclawbot.com/AiHankApps/hub/#app-stray-map';
+// The public half of the hub's review key, from publicKey() in EClaw backend/aihankapps-hub-stray-map-review.js. It
+// changes when the hub's secret (JWT_SECRET of the EClaw server) changes.
+const HUB_REVIEW_PUBLIC_KEY = 'CxdRGuA_Kus7MXY-2cqJCIlrwjeoxf9obR73ngTHQNA';
 const OLD_PAGES = Object.freeze(['/admin/photos', '/admin/photos/styles.css', '/admin/photos/app.js',
     '/admin/reports', '/admin/reports/styles.css', '/admin/reports/app.js']);
 const OLD_PAGE_IMPORTS = [
@@ -81,9 +87,66 @@ const RESTORE = [
     '',
 ].join('\n');
 
+const GUARD_FROM = [
+    '// ============================================================================',
+    '// Admin endpoints (G01/G02/G03). All require ADMIN_TOKEN in the',
+    '// `x-admin-token` header; the token is compared in constant time.',
+    '// ============================================================================',
+    'const adminToken = process.env["ADMIN_TOKEN"] ?? "";',
+    'const adminTokenOk = adminToken.length > 0;',
+    'function requireAdmin(request, reply) {',
+    '    if (!adminTokenOk) {',
+    '',
+].join('\n');
+
+function hubGuard(publicKey) {
+    return [
+        '// ============================================================================',
+        '// Admin endpoints (G01/G02/G03). All require ADMIN_TOKEN in the',
+        '// `x-admin-token` header (compared in constant time), or the AiHankApps',
+        '// hub\'s signature in `x-hub-signature`.',
+        '// ============================================================================',
+        'const adminToken = process.env["ADMIN_TOKEN"] ?? "";',
+        'const adminTokenOk = adminToken.length > 0;',
+        '// The AiHankApps hub signs its requests instead of sending a token (Hank, 2026-12-13: 「能統一走中樞密鑰就走 沒必要再額外',
+        '// 多一把金鑰」). Its key is derived from the hub\'s own secret; this server holds only the public half, which grants',
+        '// nothing. A signature covers the method, the address, the body and an expiry at most two minutes ahead, and is taken',
+        '// once. See tools/stray-map-rebuild/hub-photo-review.cjs in HankHuang0516/EClaw.',
+        `const HUB_REVIEW_KEY = createPublicKey({ key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from("${publicKey}", "base64url")]), format: "der", type: "spki" });`,
+        'const hubReviewTaken = new Map();',
+        'function hubSigned(request) {',
+        '    const signed = /^v1\\.(\\d{10})\\.([\\w-]{22})\\.([\\w-]{86})$/.exec(String(request.headers["x-hub-signature"]));',
+        '    const now = Math.floor(Date.now() / 1000);',
+        '    if (!signed || Number(signed[1]) < now || Number(signed[1]) > now + 120 || hubReviewTaken.has(signed[2]))',
+        '        return false;',
+        '    const body = request.body == null ? "" : JSON.stringify(request.body);',
+        '    const message = ["aihankapps-hub/stray-map-review/v1", request.method, request.url, signed[1], signed[2],',
+        '        createHash("sha256").update(body).digest("hex")].join("\\n");',
+        '    if (!verifySignature(null, Buffer.from(message), HUB_REVIEW_KEY, Buffer.from(signed[3], "base64url")))',
+        '        return false;',
+        '    for (const [nonce, expires] of hubReviewTaken)',
+        '        if (expires < now)',
+        '            hubReviewTaken.delete(nonce);',
+        '    hubReviewTaken.set(signed[2], Number(signed[1]));',
+        '    return true;',
+        '}',
+        'function requireAdmin(request, reply) {',
+        '    // A request that carries the hub\'s signature is judged by it alone.',
+        '    if (request.headers["x-hub-signature"] !== undefined) {',
+        '        if (hubSigned(request))',
+        '            return true;',
+        '        reply.status(401).send({ error: "admin_unauthorized" });',
+        '        return false;',
+        '    }',
+        '    if (!adminTokenOk) {',
+        '',
+    ].join('\n');
+}
+
 // [name, the text in the deployed entry, what it becomes]
 const REPLACEMENTS = Object.freeze([
-    ['old page imports', OLD_PAGE_IMPORTS, 'import { randomUUID } from "node:crypto";\n'],
+    ['old page imports', OLD_PAGE_IMPORTS, 'import { createHash, createPublicKey, randomUUID, verify as verifySignature } from "node:crypto";\n'],
+    ['admin guard', GUARD_FROM, hubGuard(HUB_REVIEW_PUBLIC_KEY)],
     ['report email', '請於 24 小時內到管理後台處理。', `請於 24 小時內到管理中樞處理：${HUB_URL}`],
     ['appeal email', '請於 3 個工作日內到管理後台處理。', `請於 3 個工作日內到管理中樞處理：${HUB_URL}`],
     ['list filter', '    status: z.enum(["pending", "approved", "rejected"]).default("pending"),\n',
@@ -146,12 +209,18 @@ function replaceOldPages(entry) {
     return out;
 }
 
-function applyHubPhotoReview(entry) {
+// hubPublicKey: only for a test entry, signed by a test key; a release carries HUB_REVIEW_PUBLIC_KEY.
+function applyHubPhotoReview(entry, { hubPublicKey = HUB_REVIEW_PUBLIC_KEY } = {}) {
     if (typeof entry !== 'string') throw new TypeError('HUB_PHOTO_REVIEW_ENTRY');
-    if (entry.includes('REVIEW_HUB_URL') || entry.includes('photo_not_restorable')) throw new Error('HUB_PHOTO_REVIEW_ALREADY_APPLIED');
+    if (typeof hubPublicKey !== 'string' || !/^[\w-]{43}$/.test(hubPublicKey) || Buffer.from(hubPublicKey, 'base64url').length !== 32) throw new Error('HUB_PHOTO_REVIEW_PUBLIC_KEY');
+    if (entry.includes('REVIEW_HUB_URL') || entry.includes('photo_not_restorable') || entry.includes('x-hub-signature')) throw new Error('HUB_PHOTO_REVIEW_ALREADY_APPLIED');
     if (entry.includes('node:crypto')) throw new Error('HUB_PHOTO_REVIEW_CRYPTO_IMPORT');
+    for (const name of ['createHash', 'createPublicKey', 'verifySignature', 'HUB_REVIEW_KEY', 'hubReviewTaken', 'hubSigned']) {
+        if (new RegExp(`\\b${name}\\b`).test(entry)) throw new Error(`HUB_PHOTO_REVIEW_NAME_TAKEN ${name}`);
+    }
     let out = entry;
-    for (const [name, from, to] of REPLACEMENTS) {
+    for (const [name, from, fixed] of REPLACEMENTS) {
+        const to = name === 'admin guard' ? hubGuard(hubPublicKey) : fixed;
         if (count(out, from) !== 1) throw new Error(`HUB_PHOTO_REVIEW_ANCHOR ${name}`);
         out = out.replace(from, () => to);
     }
@@ -160,6 +229,6 @@ function applyHubPhotoReview(entry) {
 
 // The deployed entry this was made for (release 49e539723, the phone rule) and what it turns into.
 const ENTRY_SHA256 = 'd8c52ccdaf605a114cd718efe74274dcda157e9dd90aaf987ba140c600a684b2';
-const PATCHED_ENTRY_SHA256 = '0a2670940bfe01fa09b52a5411356b55852987c1082d79e22c26a532986b30b1';
+const PATCHED_ENTRY_SHA256 = '418e1424c5b0a656df07fc331248afc2b4e98f813e75c75166ee0951f3d86500';
 
-module.exports = { applyHubPhotoReview, HUB_URL, OLD_PAGES, REPLACEMENTS, PAGE_HEADERS_START, ENTRY_SHA256, PATCHED_ENTRY_SHA256 };
+module.exports = { applyHubPhotoReview, hubGuard, HUB_URL, HUB_REVIEW_PUBLIC_KEY, OLD_PAGES, REPLACEMENTS, PAGE_HEADERS_START, ENTRY_SHA256, PATCHED_ENTRY_SHA256 };
