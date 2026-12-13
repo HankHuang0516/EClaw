@@ -8,6 +8,7 @@ const {applyHubPhotoReview}=require('./hub-photo-review.cjs');
 const {applyPhotoHoldReturn}=require('./photo-hold-return.cjs');
 const {applyPhoneRule,COMPILED_MODERATION_SHA256,PATCHED_MODERATION_SHA256}=require('./moderation-phone-rule.cjs');
 const {applyPhotoSafetyHold,applyPhotoReviewHold,COMPILED_PHOTO_SAFETY_SHA256,PATCHED_PHOTO_SAFETY_SHA256,COMPILED_PHOTO_REVIEW_QUEUE_SHA256,PATCHED_PHOTO_REVIEW_QUEUE_SHA256}=require('./photo-safety-hold.cjs');
+const {applyPhotoSafetyMac,applyPhotoReviewMac,applyPhotoMacReview,MAC_PHOTO_SAFETY_SHA256,MAC_PHOTO_REVIEW_QUEUE_SHA256}=require('./photo-mac-review.cjs');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex'),read=p=>JSON.parse(fs.readFileSync(p));
 const write=(root,name,value)=>fs.writeFileSync(path.join(root,name),JSON.stringify(value,null,2)+'\n',{mode:0o600});
 function commands(root,cwd,label,args){
@@ -60,16 +61,18 @@ function candidate(root,pilotRoot,contractFile){
     const moderation=path.join(target,'apps/api/dist/moderation.js');assert.ok(fs.lstatSync(moderation).isFile());
     const compiledModeration=fs.readFileSync(moderation);assert.equal(sha(compiledModeration),COMPILED_MODERATION_SHA256);
     const patchedModeration=Buffer.from(applyPhoneRule(compiledModeration.toString('utf8')),'utf8');assert.equal(sha(patchedModeration),PATCHED_MODERATION_SHA256);fs.writeFileSync(moderation,patchedModeration);
-    for(const[name,apply,from,to]of [['photoSafety.js',applyPhotoSafetyHold,COMPILED_PHOTO_SAFETY_SHA256,PATCHED_PHOTO_SAFETY_SHA256],['photoReviewQueue.js',applyPhotoReviewHold,COMPILED_PHOTO_REVIEW_QUEUE_SHA256,PATCHED_PHOTO_REVIEW_QUEUE_SHA256]]){
+    for(const[name,apply,from,to,mac,macTo]of [['photoSafety.js',applyPhotoSafetyHold,COMPILED_PHOTO_SAFETY_SHA256,PATCHED_PHOTO_SAFETY_SHA256,applyPhotoSafetyMac,MAC_PHOTO_SAFETY_SHA256],
+        ['photoReviewQueue.js',applyPhotoReviewHold,COMPILED_PHOTO_REVIEW_QUEUE_SHA256,PATCHED_PHOTO_REVIEW_QUEUE_SHA256,applyPhotoReviewMac,MAC_PHOTO_REVIEW_QUEUE_SHA256]]){
         const file=path.join(target,'apps/api/dist',name),compiled=fs.readFileSync(file);assert.ok(fs.lstatSync(file).isFile());assert.equal(sha(compiled),from);
-        const patched=Buffer.from(apply(compiled.toString('utf8')),'utf8');assert.equal(sha(patched),to);fs.writeFileSync(file,patched);}
+        const patched=Buffer.from(apply(compiled.toString('utf8')),'utf8');assert.equal(sha(patched),to);
+        const reviewed=Buffer.from(mac(patched.toString('utf8')),'utf8');assert.equal(sha(reviewed),macTo);fs.writeFileSync(file,reviewed);}
     const integration=path.join(target,'apps/api/integrations/stray-map-pilot');fs.mkdirSync(integration,{recursive:true});
     fs.writeFileSync(path.join(target,'apps/api/integrations/package.json'),JSON.stringify({type:'commonjs'})+'\n');
     for(const name of ['pilot.cjs','store.cjs'])fs.copyFileSync(path.join(pilotRoot,name),path.join(integration,name));
     fs.mkdirSync(path.join(target,'apps/api/integrations/stray-map-intake'));fs.copyFileSync(contractFile,path.join(target,'apps/api/integrations/stray-map-intake/contract.js'));
     const native=fs.readFileSync(path.join(source,'apps/api/dist/server.js'),'utf8'),anchor='const deviceIdSchema = z.uuid();';assert.equal(native.split(anchor).length,2);
     const boot='// NEW candidate extension; no identity binding is supplied or inferred. All pilot operations stay closed.\nconst pilot=await import("./integrations/stray-map-pilot/pilot.cjs");\nawait pilot.default.install(app,{pool});\n';
-    const entry=applyPhotoHoldReturn(applyHubPhotoReview(applyReportAdminKey(native.replace(/from "\.\//g,'from "./dist/').replace(anchor,boot+anchor))));fs.writeFileSync(path.join(target,'apps/api/server.text-pilot.mjs'),entry);
+    const entry=applyPhotoMacReview(applyPhotoHoldReturn(applyHubPhotoReview(applyReportAdminKey(native.replace(/from "\.\//g,'from "./dist/').replace(anchor,boot+anchor)))));fs.writeFileSync(path.join(target,'apps/api/server.text-pilot.mjs'),entry);
     commands(root,target,'linux-candidate-production-ci',['ci','--omit=dev','--ignore-scripts']);
     const inventory=[];function list(dir){for(const item of fs.readdirSync(dir,{withFileTypes:true})){const p=path.join(dir,item.name),relative=path.relative(target,p);
         if(item.isDirectory())list(p);else if(item.isSymbolicLink()){const real=fs.realpathSync(p);assert.ok(real.startsWith(target+'/'));inventory.push({path:relative,symlink:fs.readlinkSync(p)});}else{assert.ok(item.isFile());
