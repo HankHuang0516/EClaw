@@ -2,8 +2,8 @@
 /* Agent 動態（Hank 2026-12-13 選方向 A「指揮星系」）：總指揮在中心，Agent 在內環，平台與工具在外環。
    外環弧＝每週剩餘用量、紫色內弧＝復活進度（這週過了多少）、光條流速＝溝通頻率、衛星＝24 小時工作量；
    每個節點與連線都可以點，右側列出詳情、相關連線與最近動態。
-   資料是 /api/aihankapps/hub/data 裡 agents 來源附帶的快照（每小時由 Mac 收集一次，沒變就不送）：
-   這一頁不另外讀任何 API，也不自己計時重讀（Hank：「以最低成本走被動更新」）。
+   資料是 /api/aihankapps/hub/data 裡 agents 來源附帶的快照（Mac 有變動才送，幾分鐘內到；沒變動每小時送一次）：
+   這一頁不另外讀任何 API，也不自己計時重讀，跟著中樞整頁每 5 分鐘重讀（Hank：「以最低成本走被動更新」「中樞都要走被動式智慧更新」）。
    畫面只認節點的 kind：新的 Agent、平台、工具只是資料多一筆；新的 kind 沒有專屬畫法時用通用圓點。 */
 (function () {
   'use strict';
@@ -29,7 +29,7 @@
   const LINK = {
     dispatch: ['派工', 'ok'], assign: ['主力', 'gold'], standby: ['備用', 'rev'], verify: ['核對', 'ok'], approve: ['代按批准卡', 'dim'], report: ['回報', 'gold']
   };
-  const EVENT = { listed: '上架', skipped: '跳過', verified: '核對通過', failed: '核對不通過', approval: '批准', reconnect: '重新連線', undelivered: '未送達', merged: '合併', handover: '交接', status: '狀態', note: '備註' };
+  const EVENT = { listed: '上架', skipped: '跳過', verified: '核對通過', failed: '核對不通過', approval: '批准', reconnect: '重新連線', undelivered: '未送達', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
   const st = s => STATUS[s] || STATUS.unknown;
   const usageTone = u => (!u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : u.extraLeft > 0 ? 'rev' : 'bad');
 
@@ -199,7 +199,7 @@
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
       '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量</p></div>' +
-      '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>每小時從 Mac 收集一次，沒變就不送；這一頁不另外讀取</small></p></header>' +
+      '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p></header>' +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage">' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
