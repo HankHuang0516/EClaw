@@ -26,7 +26,7 @@
     ['signedOut', '登入已經過期。', 'Your sign-in has expired.', '登录已经过期。', 'ログインの有効期限が切れました。', '로그인이 만료되었습니다.'],
     ['refused', '管理中樞不接受這個請求：要用 EClaw 管理者帳號，在 eclawbot.com 的管理中樞頁面操作。', 'The hub refused this request: use an EClaw administrator account on the hub page at eclawbot.com.', '管理中枢不接受这个请求：要用 EClaw 管理员账号，在 eclawbot.com 的管理中枢页面操作。', 'ハブがこの要求を受け付けませんでした。eclawbot.com の管理ハブで EClaw 管理者アカウントを使ってください。', '허브가 이 요청을 거부했습니다. eclawbot.com 관리 허브에서 EClaw 관리자 계정으로 사용하세요.'],
     ['signIn', '重新登入', 'Sign in', '重新登录', 'ログイン', '로그인'],
-    ['nextWaiting', '有 {n} 張照片在等審核，先看「待審」。', '{n} photos are waiting; start with "Waiting".', '有 {n} 张照片在等审核，先看「待审」。', '{n} 枚の写真が審査待ちです。「審査待ち」から見てください。', '사진 {n}장이 검토를 기다립니다. "검토 대기"부터 보세요.'],
+    ['nextWaiting', '有 {n} 張照片在等自動審核，不用處理。', '{n} photos are waiting for the automatic check; nothing to do.', '有 {n} 张照片在等自动审核，不用处理。', '{n} 枚の写真が自動審査待ちです。対応は不要です。', '사진 {n}장이 자동 검토를 기다립니다. 처리할 필요는 없습니다.'],
     ['hintRejected', '沒通過的照片在判定 7 天後刪除，刪除前都能改成通過；自動判定可能誤判。', 'Turned-down photos are deleted 7 days after the decision and can be restored until then; the automatic check can be wrong.', '没通过的照片在判定 7 天后删除，删除前都能改成通过；自动判定可能误判。', '不承認の写真は判定の7日後に削除され、それまでは承認に変更できます。自動判定は誤ることがあります。', '미승인 사진은 판정 7일 후 삭제되며 그 전까지 승인으로 변경할 수 있습니다. 자동 판정은 틀릴 수 있습니다.'],
     ['nextNoneRejected', '目前沒有待審的照片或檢舉。沒通過的照片在刪除前都能到「沒通過」改成通過。', 'Nothing is waiting and no reports are open. Turned-down photos can be restored under "Turned down" until they are deleted.', '目前没有待审的照片或举报。没通过的照片在删除前都能到「没通过」改成通过。', '審査待ちの写真や未処理の通報はありません。不承認の写真は削除されるまで「不承認」で承認に変更できます。', '검토 대기 사진이나 처리할 신고가 없습니다. 미승인 사진은 삭제 전까지 "미승인"에서 승인으로 변경할 수 있습니다.'],
     ['nextReports', '有 {n} 件檢舉待處理。', '{n} reports are open.', '有 {n} 件举报待处理。', '未処理の通報が {n} 件あります。', '처리할 신고가 {n}건 있습니다.'],
@@ -41,7 +41,11 @@
     ['end', '這一類已經全部列出。', 'That is all of them.', '这一类已经全部列出。', 'これで全部です。', '모두 표시했습니다.'],
     ['more', '載入下一批', 'Load the next batch', '载入下一批', '次を読み込む', '다음 묶음 불러오기'],
     ['autoAdult', '自動判定疑似色情（{label} {pct}%）', 'The automatic check found it possibly sexual ({label} {pct}%)', '自动判定疑似色情（{label} {pct}%）', '自動判定で性的な内容の疑い（{label} {pct}%）', '자동 판정: 선정적 내용 의심({label} {pct}%)'],
-    ['autoHeld', '自動判定不確定，疑似色情（{label} {pct}%）・上傳於 {time}', 'The automatic check was unsure, possibly sexual ({label} {pct}%) · uploaded {time}', '自动判定不确定，疑似色情（{label} {pct}%）・上传于 {time}', '自動判定は保留、性的な内容の疑い（{label} {pct}%）・{time} にアップロード', '자동 판정 보류, 선정적 내용 의심({label} {pct}%) · {time} 업로드'],
+    ['autoHeld', '疑似色情，等 Mac 判斷（{label} {pct}%）・上傳於 {time}', 'Possibly sexual, waiting for the Mac to judge ({label} {pct}%) · uploaded {time}', '疑似色情，等 Mac 判断（{label} {pct}%）・上传于 {time}', '性的な内容の疑い、Mac の判定待ち（{label} {pct}%）・{time} にアップロード', '선정적 내용 의심, Mac 판정 대기({label} {pct}%) · {time} 업로드'],
+    // Decided by the Mac worker (tools/stray-map-photo-worker), with its one-line reason.
+    ['macApproved', 'Mac 判斷沒有色情・{time}', 'The Mac found nothing sexual · {time}', 'Mac 判断没有色情・{time}', 'Mac の判定：性的な内容なし・{time}', 'Mac 판정: 선정적 내용 없음 · {time}'],
+    ['macRejected', 'Mac 判斷是色情', 'The Mac judged it sexual', 'Mac 判断是色情', 'Mac の判定：性的な内容あり', 'Mac 판정: 선정적 내용'],
+    ['macNote', 'Mac：{note}', 'Mac: {note}', 'Mac：{note}', 'Mac：{note}', 'Mac: {note}'],
     ['autoFailed', '自動檢查讀不到這張照片', 'The automatic check could not read this photo', '自动检查读不到这张照片', '自動チェックでこの写真を読み込めませんでした', '자동 검사가 이 사진을 읽지 못했습니다'],
     ['autoOther', '自動判定沒通過', 'Turned down by the automatic check', '自动判定没通过', '自動判定で不承認', '자동 판정으로 미승인'],
     ['byModerator', '人工判定沒通過', 'Turned down by a moderator', '人工判定没通过', '手動判定で不承認', '수동 판정으로 미승인'],
@@ -458,12 +462,14 @@
     }
     function verdict(row) {
       if (st.tab === 'pending') {
-        // adult_content_uncertain (2026-12-13): the automatic check was unsure and left the photo for a person.
+        // adult_content_uncertain (2026-12-13): the automatic check found the photo possibly sexual and left it for the
+        // Mac worker, which decides it within minutes.
         const top = row.autoReason === HELD_REASON ? topScore(row) : null;
         return top ? t('autoHeld', { label: top.label, pct: top.pct, time: when(row.createdAt) }) : t('waitingSince', { time: when(row.createdAt) });
       }
-      if (st.tab === 'approved') return t('approvedAt', { time: when(row.reviewedAt || row.createdAt) });
+      if (st.tab === 'approved') return t(row.checkedBy === 'mac' ? 'macApproved' : 'approvedAt', { time: when(row.reviewedAt || row.createdAt) });
       if (row.removedBy === 'automatic') {
+        if (row.checkedBy === 'mac') return t('macRejected');
         if (row.autoReason === 'processing_failed') return t('autoFailed');
         const top = topScore(row);
         if ((row.autoReason === 'adult_or_sexual_content' || row.autoReason === HELD_REASON) && top) return t('autoAdult', top);
@@ -474,6 +480,7 @@
     function photoBody(row) {
       const bits = [];
       bits.push('<p class="smr-verdict">' + esc(verdict(row)) + '</p>');
+      if (st.tab !== 'pending' && row.checkedBy === 'mac' && row.workerNote) bits.push('<p class="smr-line">' + esc(t('macNote', { note: row.workerNote })) + '</p>');
       if (st.tab === 'rejected' && row.reviewerNote && !/^auto:/.test(row.reviewerNote) && row.removedBy !== 'automatic') bits.push('<p class="smr-line">' + esc(t('reasonNote', { note: row.reviewerNote })) + '</p>');
       const place = [messages.en['type_' + row.type] ? t('type_' + row.type) : '', [row.city, row.district].filter(Boolean).join('')].filter(Boolean).join('・');
       if (row.recordRemoved) bits.push('<p class="smr-line is-warn">' + esc(t('recordRemoved')) + '</p>');

@@ -17,7 +17,9 @@
 //   POST /stray-map/review/reports/<id>/decision  { action: dismiss | remove | remove_and_ban, note }
 //
 // Waiting photos are only the ones that belong to a record: a photo uploaded for a record that was never created is
-// shown on no map and is counted apart. Only what the review needs reaches the browser (no device ids, storage keys or
+// shown on no map and is counted apart. Since 2026-12-13 (Hank: 「疑似色情95%以上交給mac worker來判斷 不要人工審核」) the
+// photos the automatic check finds possibly sexual are decided by the Mac worker (tools/stray-map-photo-worker), which
+// signs with the same key; its decisions come with its one-line reason (checkedBy, workerNote). Only what the review needs reaches the browser (no device ids, storage keys or
 // source addresses), and images only from Flickr's photo host. A write whose answer did not arrive is reported as
 // REVIEW_OUTCOME_UNKNOWN and never sent again here: the page reads the photo's state again instead.
 
@@ -101,6 +103,9 @@ function photoRow(row) {
         attached: typeof row.animalId === 'string' && UUID.test(row.animalId), recordRemoved: row.recordRemoved === true,
         deletionAt: time(row.deletionAt), imageDeleted: row.imageDeleted === true,
         image: full, thumb: image(row.thumbnailUrl) || full, appeal,
+        // Decided by the Mac worker (tools/stray-map-photo-worker), with the one-line reason it gave.
+        checkedBy: typeof row.autoModerationModel === 'string' && row.autoModerationModel.startsWith('mac-worker:') ? 'mac' : null,
+        workerNote: text(row.workerNote, 200),
     };
 }
 
