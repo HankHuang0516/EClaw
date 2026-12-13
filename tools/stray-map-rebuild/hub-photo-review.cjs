@@ -13,7 +13,7 @@
 //   - The photo list can be narrowed to photos that belong to a record or to ones that do not (`attached=yes|no`):
 //     a photo uploaded for a report that was never created stays pending and nobody can see it, so it is not review
 //     work. The counts say how many of the pending photos are like that, and every photo says when its image will be
-//     deleted, or that it already was. A hidden photo is listed neither as waiting nor as approved, and the turned-down
+//     deleted, or that it already was, and whether the record it belongs to was removed. A hidden photo is listed neither as waiting nor as approved, and the turned-down
 //     count is the number of photos the turned-down list holds, so a count over a tab matches what the tab shows.
 //   - The old review pages (/admin/photos and /admin/reports, which asked for the token in the browser) are gone; their
 //     addresses send the browser to the hub. The emails about a new report or a photo appeal point there too.
@@ -91,7 +91,8 @@ const REPLACEMENTS = Object.freeze([
     ['list deletion', '              p.auto_moderation_completed_at, p.auto_moderation_last_error,\n',
         '              p.auto_moderation_completed_at, p.auto_moderation_last_error,\n'
         + '              (SELECT min(job.next_attempt_at) FROM deletion_jobs job WHERE job.target_id=p.id AND job.completed_at IS NULL) deletion_at,\n'
-        + '              EXISTS (SELECT 1 FROM deletion_jobs job WHERE job.target_id=p.id AND job.completed_at IS NOT NULL) image_deleted,\n'],
+        + '              EXISTS (SELECT 1 FROM deletion_jobs job WHERE job.target_id=p.id AND job.completed_at IS NOT NULL) image_deleted,\n'
+        + '              a.deleted_at IS NOT NULL record_removed,\n'],
     // The list and the counts above its tabs follow one rule: a hidden photo is neither waiting nor approved, and the
     // turned-down ones are the rejected photos their poster did not remove.
     ['list attached', "          AND ($1<>'rejected' OR p.removal_source IS DISTINCT FROM 'user')\n",
@@ -107,7 +108,8 @@ const REPLACEMENTS = Object.freeze([
     "              count(*) FILTER (WHERE moderation_status='rejected' AND removal_source IS DISTINCT FROM 'user')::int rejected\n"],
     ['list rows', '            autoModerationLastError: row.auto_moderation_last_error,\n',
         '            autoModerationLastError: row.auto_moderation_last_error,\n'
-        + '            deletionAt: row.deletion_at ? new Date(row.deletion_at).toISOString() : null, imageDeleted: row.image_deleted === true,\n'],
+        + '            deletionAt: row.deletion_at ? new Date(row.deletion_at).toISOString() : null, imageDeleted: row.image_deleted === true,\n'
+        + '            recordRemoved: row.record_removed === true,\n'],
     ['decision values', '    decision: z.enum(["approve", "reject", "hide"]),\n', '    decision: z.enum(["approve", "reject", "hide", "restore"]),\n'],
     ['decision note', '    if (value.decision !== "approve" && !value.note) {\n',
         '    if ((value.decision === "reject" || value.decision === "hide") && !value.note) {\n'],
@@ -158,6 +160,6 @@ function applyHubPhotoReview(entry) {
 
 // The deployed entry this was made for (release 49e539723, the phone rule) and what it turns into.
 const ENTRY_SHA256 = 'd8c52ccdaf605a114cd718efe74274dcda157e9dd90aaf987ba140c600a684b2';
-const PATCHED_ENTRY_SHA256 = '0b8c1d26c98e8f0a0c09b497f7967cc786228bc0d1dabbe60cae12ca88fc49ca';
+const PATCHED_ENTRY_SHA256 = '0a2670940bfe01fa09b52a5411356b55852987c1082d79e22c26a532986b30b1';
 
 module.exports = { applyHubPhotoReview, HUB_URL, OLD_PAGES, REPLACEMENTS, PAGE_HEADERS_START, ENTRY_SHA256, PATCHED_ENTRY_SHA256 };
