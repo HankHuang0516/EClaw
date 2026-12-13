@@ -657,7 +657,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(sm().map(a => [a.id, a.sev, a.app, a.rule])).toEqual([
             ['sm-report-severe', 'crit', 'stray-map', '浪浪地圖嚴重檢舉'], ['sm-report', 'warn', 'stray-map', '浪浪地圖檢舉'],
             ['sm-photo-rejected', 'warn', 'stray-map', '浪浪地圖照片沒通過審核'], ['sm-photo-backlog', 'warn', 'stray-map', '浪浪地圖照片自動審核卡住'],
-            ['sm-photo-held', 'warn', 'stray-map', '浪浪地圖照片等你審核超過一天'],
+            ['sm-photo-held', 'warn', 'stray-map', '浪浪地圖照片等 Mac 判斷超過一天'],
             ['sm-heavy', 'warn', 'stray-map', '浪浪地圖大量張貼'], ['sm-duplicates', 'info', 'stray-map', '浪浪地圖疑似重複標記']]);
         expect(sm()[0]).toMatchObject({ title: '浪浪地圖有 2 件嚴重檢舉', since: READ - 24 * H });
         expect(sm()[0].detail).toContain('騷擾／虐待 1 件、隱私問題 1 件');
@@ -665,9 +665,10 @@ describe('admin hub: the page reads the answer correctly', () => {
         // stuck automatic checks and photos left for Hank are told apart (2026-12-13)
         expect(sm()[3]).toMatchObject({ title: '浪浪地圖有 2 張照片超過一天沒有自動審核結果' });
         expect(sm()[3].detail).toContain('自動審核可能卡住');
-        expect(sm()[4]).toMatchObject({ title: '浪浪地圖有 1 張照片等你審核超過一天' });
-        expect(sm()[4].detail).toContain('現在等你決定的有 3 張，其中 1 張超過一天。在浪浪地圖頁的「照片審核」→「待審」決定通過或不通過');
-        expect(sm()[4].detail).not.toContain('卡住');
+        expect(sm()[4]).toMatchObject({ title: '浪浪地圖有 1 張照片等 Mac 判斷超過一天' });
+        expect(sm()[4].detail).toContain('疑似色情的照片交給 Mac 判斷，平常幾分鐘內就會通過或不通過。現在等 Mac 判斷的有 3 張，其中 1 張超過一天，Mac 判斷可能卡住。');
+        expect(sm()[4].detail).toContain('也可以在浪浪地圖頁的「照片審核」→「待審」直接決定');
+        expect(sm()[4].detail).not.toContain('等你');
         expect(sm()[5].detail).toContain('agent 通報工具的裝置（1 個）不算');
         // photos left for Hank today raise nothing yet; nor does a reading from a collector before held was counted
         for (const photos of [{ pending: 5, pendingOver24h: 2, held: 3, heldOver24h: 0, rejected24h: 3 }, { pending: 5, pendingOver24h: 2, rejected24h: 3 }]) {
@@ -1033,7 +1034,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(page.D.RULES.slice(13).map(r => [r[0], r[3]])).toEqual([['新的問題回饋', 'warn'], ['排程請你處理', 'crit'], ['已略過的類似警告', 'info'], ['拾光帳號空間快滿', 'warn'], ['拾光上傳被伺服器拒收', 'warn'],
             ['拾光 LINE 收件卡住', 'warn'], ['拾光 LINE 收件無法處理', 'warn'], ['拾光 LINE 收件失敗', 'warn'],
             ['浪浪地圖嚴重檢舉', 'crit'], ['浪浪地圖檢舉', 'warn'], ['浪浪地圖照片沒通過審核', 'warn'], ['浪浪地圖照片自動審核卡住', 'warn'], ['浪浪地圖大量張貼', 'warn'], ['浪浪地圖疑似重複標記', 'info'],
-            ['浪浪地圖照片等你審核超過一天', 'warn']]);
+            ['浪浪地圖照片等 Mac 判斷超過一天', 'warn']]);
         // once the schedule closes the escalation, it is gone
         // the page lists what needs Hank first, then severe, warning, information
         expect(page.D.byUrgency(page.D.ALERTS).slice(0, 3).map(a => a.ref)).toEqual(['rating-alpha', 'fb-timehut-line-L1', 'human-line-quota']);

@@ -134,7 +134,7 @@ describe('stray-map review: the server signs for the hub', () => {
             reviewerNote: 'auto:adult_or_sexual_content', hidden: true, removedBy: 'automatic', autoDecision: 'reject', autoReason: 'adult_or_sexual_content',
             autoScores: { porn: 0.91, sexy: 0.05, neutral: 0.02 }, sensitive: false, description: 'Orange cat', type: 'cat', city: '台北市', district: '大安區',
             openReports: 0, attached: true, recordRemoved: false, deletionAt: '2026-12-19T01:05:00.000Z', imageDeleted: false,
-            image: FLICKR(1), thumb: FLICKR(1).replace('_b.jpg', '_n.jpg'), appeal: null });
+            image: FLICKR(1), thumb: FLICKR(1).replace('_b.jpg', '_n.jpg'), appeal: null, checkedBy: null, workerNote: null });
         expect(second.image).toBeNull();
         expect(second.thumb).toBeNull();
         expect(second.attached).toBe(false);
@@ -144,6 +144,16 @@ describe('stray-map review: the server signs for the hub', () => {
         // the other tabs read every photo of their status
         await (await request(app)).get(API + '/photos?status=rejected');
         expect(String(fetchImpl.mock.calls[1][0])).toBe(ORIGIN + '/v1/admin/photos?status=rejected&limit=50&offset=0&attached=any');
+    });
+
+    test('a photo the Mac worker decided is marked so, with its one-line reason and nothing else of the audit log', () => {
+        const decided = review.photoRow(apiPhoto(5, { autoModerationModel: 'mac-worker:minimax-vision', workerNote: '一隻橘貓，只有動物' + 'x'.repeat(300) }));
+        expect(decided.checkedBy).toBe('mac');
+        expect(decided.workerNote).toBe(('一隻橘貓，只有動物' + 'x'.repeat(300)).slice(0, 200));
+        for (const extra of [{ autoModerationModel: 'mac-worker-like', workerNote: 5 }, { autoModerationModel: null }, { autoModerationModel: 'nsfwjs-mobilenet-v2-4.4.0' }]) {
+            const other = review.photoRow(apiPhoto(6, extra));
+            expect([other.checkedBy, other.workerNote]).toEqual([null, null]);
+        }
     });
 
     test('only Flickr photo addresses reach the page', () => {
@@ -635,11 +645,11 @@ describe('stray-map review page: what it shows', () => {
         const r = boot(api);
         await flush();
         expect(r.tab('pending').attrs['aria-pressed']).toBe('true');
-        expect(r.text()).toContain('有 1 張照片在等審核，先看「待審」。');
+        expect(r.text()).toContain('有 1 張照片在等自動審核，不用處理。');
         expect(r.text()).toContain('有 1 件檢舉待處理。其中 1 件已超過期限。');
         expect(r.text()).toContain('另有 7 張照片上傳後沒有建立紀錄，不會出現在地圖上，不用審。');
         // Sentences follow each other with no space in Chinese.
-        expect(r.$('.smr-next').textContent).toBe('有 1 張照片在等審核，先看「待審」。有 1 件檢舉待處理。其中 1 件已超過期限。');
+        expect(r.$('.smr-next').textContent).toBe('有 1 張照片在等自動審核，不用處理。有 1 件檢舉待處理。其中 1 件已超過期限。');
         expect(r.$$('.smr-desc')[0].textContent).toBe('<img src=x onerror=alert(1)>');
         expect(r.host.querySelectorAll('img').filter(img => !img.hasAttribute('data-smr-img')).length).toBe(0);
         r.click(r.tab('reports'));
@@ -658,7 +668,7 @@ describe('stray-map review page: what it shows', () => {
         await flush();
         expect(r.tab('pending').attrs['aria-pressed']).toBe('true');
         const lines = r.$$('.smr-verdict').map(p => p.textContent);
-        expect(lines[0]).toMatch(/^自動判定不確定，疑似色情（色情 81%）・上傳於 \S/);
+        expect(lines[0]).toMatch(/^疑似色情，等 Mac 判斷（色情 81%）・上傳於 \S/);
         expect(lines[1]).toMatch(/^等待審核・上傳於 \S/);          // nothing held it: the plain waiting line
         expect(lines[2]).toMatch(/^等待審核・上傳於 \S/);          // held, but no score came with it: nothing made up
         expect(r.text()).not.toMatch(/重試|稍後再試|再試一次/);
@@ -666,6 +676,33 @@ describe('stray-map review page: what it shows', () => {
         r.click(r.tab('rejected'));
         await flush();
         expect(r.text()).toContain('自動判定疑似色情（色情 84%）');
+    });
+
+    test('a photo the Mac worker decided says so, with the reason it gave', async () => {
+        const mac = { checkedBy: 'mac', autoReason: 'adult_or_sexual_content', reviewerNote: 'auto:adult_or_sexual_content' };
+        const api = fakeApi({
+            approved: [row(1, { status: 'approved', hidden: false, removedBy: null, reviewerNote: 'auto:safe_image', autoReason: 'safe_image', deletionAt: null,
+                checkedBy: 'mac', workerNote: '一隻橘貓，只有動物，沒有人' }), row(2, { status: 'approved', hidden: false, removedBy: null, deletionAt: null })],
+            rejected: [row(3, { ...mac, workerNote: '裸露的人，有裸露的私密部位' }), row(4, { ...mac, workerNote: null }), row(5)],
+            pending: [row(6, { status: 'pending', removedBy: null, hidden: false, reviewerNote: null, reviewedAt: null, deletionAt: null,
+                autoReason: 'adult_content_uncertain', checkedBy: 'mac', workerNote: '舊的判斷' })],
+        });
+        const r = boot(api);
+        await flush();
+        expect(r.$$('.smr-verdict').map(p => p.textContent)[0]).toMatch(/^疑似色情，等 Mac 判斷（色情 93%）・上傳於 \S/);
+        expect(r.text()).not.toContain('Mac：');
+        r.click(r.tab('approved'));
+        await flush();
+        let lines = r.$$('.smr-verdict').map(p => p.textContent);
+        expect(lines[0]).toMatch(/^Mac 判斷沒有色情・\S/);
+        expect(lines[1]).toMatch(/^已通過・\S/);
+        expect(r.$$('.smr-line').map(p => p.textContent)).toContain('Mac：一隻橘貓，只有動物，沒有人');
+        r.click(r.tab('rejected'));
+        await flush();
+        lines = r.$$('.smr-verdict').map(p => p.textContent);
+        expect(lines).toEqual(['Mac 判斷是色情', 'Mac 判斷是色情', '自動判定疑似色情（色情 93%）']);
+        expect(r.$$('.smr-line').map(p => p.textContent).filter(text => text.startsWith('Mac'))).toEqual(['Mac：裸露的人，有裸露的私密部位']);
+        expect(r.text()).not.toMatch(/重試|稍後再試|再試一次|等你/);
     });
 
     test('the states that stop the review say what is going on and what to do', async () => {
@@ -1074,8 +1111,8 @@ describe('stray-map review page: wording', () => {
     });
 
     test('sentences in a row are spaced in English and Korean, and not in Chinese or Japanese', async () => {
-        for (const [lang, expected] of [['en', '"Waiting". 1 reports are open. 1 of them are past due.'], ['ko', '보세요. 처리할 신고가 1건 있습니다. 그중 1건은 기한이 지났습니다.'],
-            ['ja', '見てください。未処理の通報が 1 件あります。うち 1 件は期限を過ぎています。'], ['zh-Hans', '先看「待审」。有 1 件举报待处理。其中 1 件已超过期限。']]) {
+        for (const [lang, expected] of [['en', 'nothing to do. 1 reports are open. 1 of them are past due.'], ['ko', '처리할 필요는 없습니다. 처리할 신고가 1건 있습니다. 그중 1건은 기한이 지났습니다.'],
+            ['ja', '対応は不要です。未処理の通報が 1 件あります。うち 1 件は期限を過ぎています。'], ['zh-Hans', '不用处理。有 1 件举报待处理。其中 1 件已超过期限。']]) {
             const api = fakeApi({ pending: [row(1, { status: 'pending', removedBy: null })],
                 reports: [{ id: ID(50), targetType: 'animal', reason: 'threat', details: null, status: 'open', createdAt: '2026-12-12T01:00:00.000Z',
                     dueAt: '2026-12-12T02:00:00.000Z', overdue: true, summary: null, removed: false, authorBanned: false, image: null }] });

@@ -108,9 +108,9 @@ describe('stray-map view: daily section', () => {
         expect(html).toContain('<th scope="row">威脅</th><td class="num">1</td>');
         expect(html).toContain('<th scope="row">其中理由不在名單內</th><td class="num">1</td>');
         expect(html).toContain('<th scope="row">超過一天沒有自動審核結果</th><td class="num">1</td>');
-        expect(html).toContain('<th scope="row">自動審核不確定、等你決定</th><td class="num">2</td>');
-        expect(html).toContain('<th scope="row">等你決定超過一天</th><td class="num">1</td>');
-        expect(render(load(), { smDaily: { ...daily({ photos: { pending: 4, pendingOver24h: 1, rejected24h: 2 } }), source: 'stray-map-daily' } })).not.toContain('自動審核不確定');
+        expect(html).toContain('<th scope="row">疑似色情、等 Mac 判斷</th><td class="num">2</td>');
+        expect(html).toContain('<th scope="row">等 Mac 判斷超過一天</th><td class="num">1</td>');
+        expect(render(load(), { smDaily: { ...daily({ photos: { pending: 4, pendingOver24h: 1, rejected24h: 2 } }), source: 'stray-map-daily' } })).not.toContain('等 Mac 判斷');
         expect(html).toContain('<th scope="row">張貼超過 10 筆的裝置</th><td class="num">1</td>');
         expect(html).toContain('統計區間（前 24 小時）');
     });
@@ -136,13 +136,13 @@ describe('浪浪地圖每日回報 mail', () => {
         expect(text).toContain('統計區間：12/10 06:19 – 12/11 06:19（台北時間，前 24 小時）');
         expect(text).toContain('新通報：12（其中已刪除 1）');
         expect(text).toContain('檢舉：4（垃圾內容 1、威脅 1、其他 2）');
-        expect(text).toContain('待審照片：4（超過一天沒有自動審核結果 1）\n其中自動審核不確定、等你審核：2（超過一天 1）\n');
-        expect(text).toContain('需要注意：嚴重檢舉 1 件、檢舉 3 件、照片沒通過審核 2 張、照片等你審核超過一天 1 張、照片超過一天沒有自動審核結果 1 張、大量張貼的裝置 1 個、疑似重複標記 1 組（提醒）');
+        expect(text).toContain('待審照片：4（超過一天沒有自動審核結果 1）\n其中疑似色情、等 Mac 判斷：2（超過一天 1）\n');
+        expect(text).toContain('需要注意：嚴重檢舉 1 件、檢舉 3 件、照片沒通過審核 2 張、照片等 Mac 判斷超過一天 1 張、照片超過一天沒有自動審核結果 1 張、大量張貼的裝置 1 個、疑似重複標記 1 組（提醒）');
         // held photos from today only are counted, not listed as needing attention (the hub card shows them)
-        expect(collect.strayMailText(daily({ photos: { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 0, rejected24h: 2 } }))).not.toContain('照片等你審核超過一天');
+        expect(collect.strayMailText(daily({ photos: { pending: 4, pendingOver24h: 1, held: 2, heldOver24h: 0, rejected24h: 2 } }))).not.toContain('照片等 Mac 判斷超過一天');
         const before = collect.strayMailText(daily({ photos: { pending: 4, pendingOver24h: 1, rejected24h: 2 } }));
         expect(before).toContain('待審照片：4（超過一天沒有自動審核結果 1）');
-        expect(before).not.toContain('等你審核');
+        expect(before).not.toContain('等 Mac 判斷');
         expect(collect.strayMailText(daily({ reports: zeroReports(), reportsUnlisted: 0, photos: { pending: 0, pendingOver24h: 0, held: 0, heldOver24h: 0, rejected24h: 0 },
             heavy: { devices: 0, threshold: 10, agentDevices: 0 }, duplicates: { groups: 0, records: 0, radiusM: 50, capped: false } }))).toContain('沒有達到違規門檻的項目。');
         expect(collect.strayMailText(null, 'no_result')).toContain('今天沒有讀到浪浪地圖的數字（no_result）');
