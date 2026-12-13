@@ -15,8 +15,10 @@
 // nothing here asks the hub for anything and nothing polls it. Two fingerprints decide what is sent:
 //   - the state the page shows (statuses, roles, who works where, the newest events, usage in 5 % steps): when it changes,
 //     it is sent within minutes. `node agents.js --check` (run every minute by a LaunchAgent, local files only, no
-//     network) prints CHANGED, and only then does the collection run (`aihankapps-hub-collect --only agents`).
-//   - everything else (counters, rates, the revive ring): rides along with the next state change, or once an hour.
+//     network) prints CHANGED, and only then does the collection run (`aihankapps-hub-collect --only agents`), at most
+//     every 5 minutes (the page reads its data every 5 minutes).
+//   - everything else (counters, rates, the revive ring, tab reconnects): rides along with the next state change, or
+//     once an hour.
 // An unchanged snapshot is neither imported nor mirrored. The mirror (a branch of the same private repo, written with
 // this Mac's own git login) lets the Muses read the same map without any new key.
 //
@@ -55,8 +57,10 @@ const RECONNECT = new Set(['ws-reload', 'session-reset', 'tab-hung-reopen', 'tab
 const TASK_WINDOW = 3 * DAY;
 // A Muse that reported being stuck shows as stuck until the commander answers it, for at most this long.
 const STUCK_MS = 6 * HOUR;
-// The watcher starts a collection at most this often; without a state change, a collection sends at most this often.
-const MIN_GAP = 2 * 60000, HEARTBEAT = 55 * 60000;
+// The watcher starts a collection at most this often (the hub page reads its data every 5 minutes, so sending more often
+// shows nothing sooner; 12/13 with 2 minutes it sent every 2 minutes while Dot merged and Muses reconnected); without a
+// state change, a collection sends at most this often.
+const MIN_GAP = 5 * 60000, HEARTBEAT = 55 * 60000;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
@@ -409,12 +413,13 @@ function strip(n) {
 // Everything but the time it was read: any difference at all.
 const fingerprint = snap => sha(JSON.stringify({ ...snap, asOf: 0 }));
 // Only what the page shows as state: statuses, roles, who works where, the newest events, usage in 5 % steps, what the
-// agents and platforms got done. Counters (a tool's clicks), rates, meta rows and the revive ring are left out.
+// agents and platforms got done. Counters (a tool's clicks), rates, meta rows, the revive ring and tab reconnects (they
+// come every few minutes and change nothing anyone acts on) are left out.
 function stateFingerprint(snap) {
   return sha(JSON.stringify({
     nodes: snap.nodes.map(n => [n.id, n.kind, n.label, n.role || '', n.status, n.group || '', n.usage ? Math.floor(n.usage.leftPct / 5) : null, n.work && n.kind !== 'tool' ? [n.work.done24h, n.work.active] : null]),
     links: snap.links.map(l => [l.from, l.to, l.kind, l.label || '']),
-    events: snap.events.slice(0, 12).map(e => [e.at, e.node, e.kind]),
+    events: snap.events.filter(e => e.kind !== 'reconnect').slice(0, 12).map(e => [e.at, e.node, e.kind]),
   }));
 }
 

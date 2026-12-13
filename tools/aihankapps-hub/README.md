@@ -80,8 +80,8 @@ missing native/external/QA/region classification, and `docs/stray-map-external-i
 中樞的「Agent 動態」頁畫的是總指揮、Dot、各個 Muse、上架平台和工具現在的狀態。`agents.js` 只讀這台 Mac 上已經有的狀態：Agent 工作總站的狀態檔和日誌、上架核對的結果、qa-playbook 的飛輪名單與各平台 state 分支、Dot 的 PR。快照裡只有標籤、狀態和數字，對話內容、帳號名稱、商品標題一律不放。
 
 **被動式智慧更新**（Hank：「中樞都要走被動式智慧更新 不要手動去部署浪費token」）：中樞不輪詢、頁面不另外讀取，也不經過模型。
-- 每分鐘一次 `node agents.js --check`：只讀本機檔案和已經抓下來的 git 資料，不連網路。畫面上會看到的狀態（誰在工作、誰卡住、誰在等批准、手上的派工、最新動態、用量每 5% 一格、上架件數）有變，才印出 `CHANGED`，接著跑一次 `--only agents`（抓 GitHub、匯入、鏡像）。兩次之間至少隔 2 分鐘，一陣忙碌只會送一次。
-- 只有計數、速率、復活進度變了，不另外送，跟著下一次狀態變化或整點那次一起送（每小時最多一次）；完全沒變就不送。
+- 每分鐘一次 `node agents.js --check`：只讀本機檔案和已經抓下來的 git 資料，不連網路。畫面上會看到的狀態（誰在工作、誰卡住、誰在等批准、手上的派工、最新動態、用量每 5% 一格、上架件數）有變，才印出 `CHANGED`，接著跑一次 `--only agents`（抓 GitHub、匯入、鏡像）。兩次之間至少隔 5 分鐘（頁面本來就每 5 分鐘重讀，送得更勤也不會更早看到），一陣忙碌只會送一次。
+- 只有計數、速率、復活進度、分頁重新連線變了，不另外送，跟著下一次狀態變化或整點那次一起送（每小時最多一次）；完全沒變就不送。
 - 在 Hank 的 Mac 上：`tw.aihankapps.hub-agents-watch` 這個 LaunchAgent 每分鐘執行一次 `aihankapps-hub-collect --if-agents-changed`。這個模式用整點那次留下的收集程式，不另外下載；main 合併後的新版在下一次整點收集時換上。
 - 派工紀錄：總指揮透過總站送給 Muse、裡面有派工編號（#N）的訊息，記成「派工」動態，Muse 節點也會顯示手上的派工。Muse 在主對話回覆說卡住，或回覆收到／完成總指揮派給它的那個 #N，記成「回報」動態。回覆卡住、總指揮還沒回的 Muse 顯示「卡住」（最多 6 小時）。從文字裡只取編號和固定清單裡的字，文字本身不收。
 - 工作檔在 `~/.local/share/aihankapps-hub-collector/agents/`：`agents-state.json`（上次看到與送出的指紋）、`reports.json`（Muse 回覆第一次被看到的時間，只存雜湊）、`dot-prs.json`、`claude-reading.json`（離線檢查要用的上一份）。

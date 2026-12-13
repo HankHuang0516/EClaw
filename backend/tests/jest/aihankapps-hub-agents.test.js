@@ -244,22 +244,28 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         expect((await check(5)).changed).toBe(false);
         expect((await collect(5)).skip).toMatch(/整點/);
 
+        // within the gap the check does not look; a tab reconnecting is not a state change either
+        log.push(JSON.stringify({ at: iso(NOW + 4 * 60000), ev: 'ws-reload', muse: 'muse-5' }));
+        expect(agents.MIN_GAP).toBe(5 * 60000);
+        expect(await check(8)).toEqual({ changed: false, why: 'gap' });
+        expect((await check(10)).changed).toBe(false);
+
         tabs = [tab('muse-5', { cards: 1 })];
-        expect(await check(6)).toEqual({ changed: false, why: 'gap' });
         const fetches = git.fetches, ghs = ghCalls;
-        expect((await check(8)).changed).toBe(true);
+        expect((await check(12)).changed).toBe(true);
         expect([git.fetches, ghCalls]).toEqual([fetches, ghs]);
-        const sent = await collect(8);
+        const sent = await collect(12);
         expect(byId(sent.value.agents)['muse-5'].status).toBe('waiting');
         expect(sent.afterImport()).toBeNull();
-        expect((await check(11)).changed).toBe(false);
+        expect(await check(14)).toEqual({ changed: false, why: 'gap' });
+        expect((await check(18)).changed).toBe(false);
 
         log.push(JSON.stringify({ at: iso(NOW - 25 * 60000), ev: 'click', muse: 'muse-5' }));
-        expect((await collect(20)).skip).toMatch(/整點/);
-        const beat = await collect(64);
+        expect((await collect(30)).skip).toMatch(/整點/);
+        const beat = await collect(72);
         expect(beat.value).toBeTruthy();
         beat.afterImport();
-        expect((await collect(65)).skip).toMatch(/整點/);
+        expect((await collect(73)).skip).toMatch(/整點/);
         fs.rmSync(workDir, { recursive: true, force: true });
     });
 
