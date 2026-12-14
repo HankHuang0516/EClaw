@@ -33,6 +33,9 @@
 // Dispatch records: the commander's messages through the console that name a dispatch (#N) become 派工 events, and a
 // Muse's reply in its main chat that is stuck, or that acknowledges or finishes a #N, becomes a 回報 event. Only the
 // number and a word from a fixed list are taken from the text; the text itself is never copied.
+//
+// Every line in the feed says what happened, why, and whether anyone has to act (Hank 2026-12-14: 「Agent 動態頁是給人
+// 看的，不清楚的說法都要改成白話（含原因、要不要處理）」). All of that wording is in EVENT_TEXT / describeEvent below.
 
 const fs = require('fs');
 const os = require('os');
@@ -61,6 +64,13 @@ const RUN_SPLITS = { 'fb+threads': [['threads-', 'Threads'], ['', 'FB']] };
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 const ACTIVE_MS = 15 * 60000;
 const RECONNECT = new Set(['ws-reload', 'session-reset', 'tab-hung-reopen', 'tab-reopen', 'stall-reload', 'reload', 'disconnect']);
+// Of those, the ones that reload or reopen the Muse's page (the rest only touch the console's own watching connection).
+const RELOADS = new Set(['ws-reload', 'stall-reload', 'reload', 'tab-hung-reopen', 'tab-reopen']);
+// How long after a reload its result line (ws-reload-result, logged 20–80 seconds after the page is back) still belongs
+// to it: a Muse with two tabs logs two reloads and two results, and after a console restart a reload gets none, so a
+// result goes to the oldest reload of that Muse still waiting, if it is this recent. An undelivered message's resend
+// (auto-resend) comes within FOLLOW_UP; after RESEND_WAIT without one, the commander has to resend.
+const RESULT_WINDOW = 5 * 60000, FOLLOW_UP = 15 * 60000, RESEND_WAIT = 10 * 60000;
 // A Muse's current dispatch is the last #N the commander sent it within this window.
 const TASK_WINDOW = 3 * DAY;
 // A Muse that reported being stuck shows as stuck until the commander answers it, for at most this long.
@@ -96,6 +106,75 @@ function readTail(file, bytes, read = fs.readFileSync) {
   try { const all = read(file, 'utf8'); return all.length > bytes ? all.slice(all.length - bytes) : all; } catch (_error) { return ''; }
 }
 
+// ── What the feed says (Hank 2026-12-14: 「Agent 動態頁是給人看的，不清楚的說法都要改成白話（含原因、要不要處理）」) ──
+// Every event line has three parts: text (what happened), why, and act (whether anyone has to do anything). act is one
+// of four, worded by the page: none 不用處理 (routine, or a false alarm), auto 總站已自動處理 (something went wrong and the
+// console already put it right), commander 總指揮處理中 (someone has to follow it up and the commander does: check,
+// answer, resend), hank 要 Hank (only Hank can: a password, his own confirmation, a payment).
+// The sentences are fixed; the only things filled in are agent names, numbers and words from fixed lists (the console's
+// log is read for a number or a yes/no, never copied). This table is the one place to change the wording.
+const ACTS = ['none', 'auto', 'commander', 'hank'];
+// After an undelivered message or a reload that should resend it: what became of the console's own resend.
+function resendNote(f) {
+  if (f.resend === 'sent') return ['已自動重送', 'auto'];
+  if (f.resend === 'failed') return ['自動重送也沒送到，要總指揮重送', 'commander'];
+  if (f.resend === 'unsure') return ['沒有重送（可能已經在畫面上），要總指揮確認', 'commander'];
+  return (f.age || 0) > RESEND_WAIT ? ['沒有自動重送，要總指揮重送', 'commander'] : [null, 'auto'];
+}
+const EVENT_TEXT = {
+  // The commander, through the console.
+  'dispatch-assign': { kind: 'dispatch', say: f => [`總指揮派工 #${f.num} 給 ${f.muse}`, '總指揮經工作總站交給它一份新工作', 'none'] },
+  'dispatch-release': { kind: 'dispatch', say: f => [`總指揮放行 #${f.num}，${f.muse} 可以往下做`, '它在等總指揮同意才能往下做', 'none'] },
+  'dispatch-note': { kind: 'dispatch', say: f => [`總指揮補充 #${f.num} 的做法給 ${f.muse}`, '派工後再補充做法、更正或回答它的問題', 'none'] },
+  // A Muse's reply in its main chat.
+  'report-stuck': { kind: 'report', say: f => [f.num ? `${f.muse} 回報 #${f.num} 卡住` : `${f.muse} 回報卡住`, '它在回覆裡說卡住、被擋下或被限流，停下來等指示', 'commander'] },
+  'report-done': { kind: 'report', say: f => [`${f.muse} 回報 #${f.num} 完成`, '派給它的工作做完了，等總指揮核對結果', 'commander'] },
+  'report-ack': { kind: 'report', say: f => [`${f.muse} 收到 #${f.num}`, '它回覆確認收到這份派工', 'none'] },
+  // A message that did not reach the Muse.
+  'undelivered': { kind: 'undelivered', say: f => { const [note, act] = resendNote(f); return [`${f.muse} 有一則訊息沒送到`, `Muse 畫面標「未確認送達」，它沒收到這則；${note ? '總站' + note : '總站約 90 秒後會自動重送一次'}`, act]; } },
+  // The console looking after a Muse's page (12/14 10:41 「muse-8 的分頁重新連線」 was a ws-reload of a page that was only idle).
+  'ws-reload': { kind: 'reconnect', say: f => {
+    const text = `總站自動重新整理了 ${f.muse} 的分頁`;
+    if (f.mode === 'fails') return [text, `總站連續 ${f.n} 次連不上 ${f.muse} 的即時連線，新訊息和批准卡會出不來，重新整理讓它重連${f.result === 'changed' ? '；重新整理後收到新訊息，已接回' : ''}`, 'auto'];
+    if (f.mode === 'stuck') return [text, `${f.muse} 按了允許後灰著${f.min ? ` ${f.min} 分鐘` : '好一陣子'}沒反應（回應沒傳回來），重新整理讓它接回`, 'auto'];
+    if (f.mode !== 'quiet') return [text, `總站覺得 ${f.muse} 的即時連線斷了，重新整理讓它重連`, 'auto'];
+    const head = `${f.muse} 已經${f.min ? ` ${f.min} 分鐘` : '好一陣子'}沒有任何動靜，總站以為斷線；`;
+    if (f.result === 'same') return [text, head + '重新整理後畫面一樣，它其實只是閒著', 'none'];
+    if (f.result === 'changed') return [text, head + '重新整理後出現新訊息，原本真的斷線，現在接回了', 'auto'];
+    return [text, head + ((f.age || 0) > RESULT_WINDOW ? '重新整理後沒有比對結果，不知道是不是誤判' : '還沒比對出是不是誤判'), 'auto'];
+  } },
+  'stall-reload': { kind: 'reconnect', say: f => {
+    const [note, act] = f.planned ? resendNote(f) : ['讀不到那則原文，沒辦法重送，要總指揮重送', 'commander'];
+    return [`總站重新整理了 ${f.muse} 的分頁`, `送給它的訊息一直停在「仍在傳送中」，它沒收到；${note ? (f.planned ? '重新整理後' : '') + note : '畫面回來後會自動重送'}`, act];
+  } },
+  'reload': { kind: 'reconnect', say: f => [`總指揮手動重新整理了 ${f.muse} 的分頁`, `總指揮在處理這個分頁的問題（重新整理前它${f.busy ? '在工作' : '閒著'}）`, 'commander'] },
+  'tab-hung-reopen': { kind: 'reconnect', say: f => [`總站替 ${f.muse} 重開了分頁`, `原本的分頁卡住${f.min ? ` ${f.min} 分鐘` : ''}沒有回應；對話存在 Muse 上，重開不會不見`, 'auto'] },
+  'tab-reopen': { kind: 'reconnect', say: f => [`總站替 ${f.muse} 重開了分頁`, '它的分頁不見超過 1 分鐘；對話存在 Muse 上，重開不會不見', 'auto'] },
+  'session-reset': { kind: 'reconnect', say: f => [`總站重接 ${f.muse} 分頁的監看連線`, '總站連續幾次讀不到這個分頁（分頁忙或卡住），先斷開再接；這是總站自己的連線，Muse 照常工作', 'auto'] },
+  'disconnect': { kind: 'reconnect', say: f => [`總站和 ${f.muse} 分頁的監看連線斷了一下`, '這是總站自己用來看分頁的連線，5 秒內自動接回；Muse 照常工作', 'auto'] },
+  // A platform's listing round (its run file on the state branch).
+  'run-listed': { kind: 'listed', say: f => [`${f.label} 上架 ${f.n} 件`, f.primary ? `${f.primary} 跑完這一輪上架排程` : '飛輪排程跑完這一輪', 'none'] },
+  'run-empty': { kind: 'skipped', say: f => [`${f.label} 這輪沒有上架`, '這一輪跑完了，但紀錄裡沒有上架任何商品', 'none'] },
+  'run-budget': { kind: 'skipped', say: f => [`${f.label} 這輪跳過，沒上架`, `${f.primary || '主力 Muse'} 這週用量照進度不夠用，飛輪規則先跳過這輪省用量`, 'none'] },
+  'run-skip': { kind: 'skipped', say: f => [`${f.label} 這輪跳過，沒上架`, '照飛輪規則跳過這一輪', 'none'] },
+  'run-none': { kind: 'skipped', say: f => [`${f.label} 這輪沒有上架`, '找不到可以上架的新商品', 'none'] },
+  'run-login': { kind: 'skipped', say: f => [`${f.label} 這輪沒有上架`, '平台顯示沒登入，上架不了；要重新登入（需要密碼時才找 Hank）', 'commander'] },
+  'run-blocked': { kind: 'skipped', say: f => [`${f.label} 這輪沒有上架`, '這一輪被擋下，上架不了', 'commander'] },
+  // Dot and the listing verifier.
+  'dot-merged': { kind: 'merged', say: f => [`Dot 的 PR #${f.num} 合併進 QA 分支`, `Dot 交來的一批「${f.queue}」做完並合併`, 'none'] },
+  'verify-passed': { kind: 'verified', say: f => [`上架核對：新核 ${f.items} 件全部通過`, '有新上架，核對工具讀回正式站比對價格、標題和照片，都對得上', 'none'] },
+  'verify-failed': { kind: 'failed', say: f => [`上架核對：新核 ${f.items} 件，${f.failed} 件沒通過`, '讀回正式站比對，有商品的價格、標題或照片跟上架紀錄對不上', 'commander'] },
+};
+const fit = s => (s.length > 120 ? s.slice(0, 119) + '…' : s);
+// One feed line's words: { kind, text, why, act }. `f` holds the names and numbers the sentence needs.
+function describeEvent(key, f = {}) {
+  const entry = EVENT_TEXT[key];
+  if (!entry) return { kind: 'note', text: fit(String(key)), why: '收集程式還沒有這種動態的說明', act: 'none' };
+  const [text, why, act] = entry.say(f);
+  return { kind: entry.kind, text: fit(text), why: fit(why), act: ACTS.includes(act) ? act : 'none' };
+}
+const eventOf = (at, node, key, f) => ({ at, node, ...describeEvent(key, f) });
+
 // ── Sources ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // A commander message that names a dispatch: its number and what it was, from fixed words only (never its text).
@@ -107,39 +186,73 @@ function dispatchOf(text) {
   if (!m) return null;
   return { num: Number(m[2]), how: /放行|同意/.test(head) ? 'release' : m[1] ? 'assign' : 'note' };
 }
-const DISPATCH_TEXT = {
-  assign: (n, muse) => `總指揮派工 #${n} 給 ${muse}`,
-  release: (n, muse) => `總指揮放行 #${n}（${muse}）`,
-  note: (n, muse) => `總指揮補充 #${n} 的做法給 ${muse}`,
-};
+// What a console line about a Muse's page says, as numbers and yes/no only (its detail text is never copied).
+function pageFacts(e) {
+  const detail = typeof e.detail === 'string' ? e.detail : '';
+  const num = re => { const m = detail.match(re); return m ? Number(m[1]) : null; };
+  if (e.ev === 'ws-reload') {
+    // 「跟 Muse 的即時連線連續 3 次連不上…」「15 分鐘沒收到 Muse 的即時訊框…」「按了允許，但卡 4 分鐘一直灰著…」
+    if (/連不上/.test(detail)) return { mode: 'fails', n: num(/連續\s*(\d+)\s*次/) || 3 };
+    if (/按了允許/.test(detail)) return { mode: 'stuck', min: num(/卡\s*(\d+)\s*分鐘/) };
+    if (/沒收到.*即時訊框/.test(detail)) return { mode: 'quiet', min: num(/^(\d+)\s*分鐘/) };
+    return { mode: 'other' };
+  }
+  if (e.ev === 'stall-reload') return { planned: /重送/.test(detail) && !/不重送/.test(detail) };
+  if (e.ev === 'tab-hung-reopen') return { min: num(/卡死\s*(\d+)\s*分鐘/) };
+  if (e.ev === 'reload') { const state = (detail.split('：')[1] || '').trim(); return { busy: state !== '' && !/閒置|idle|沒反應/i.test(state) }; }
+  return {};
+}
+// What became of the console's own resend (an auto-resend line).
+const resendOf = e => (e.ok === false || e.delivered === 'alert' ? 'failed' : /不重送/.test(String(e.detail || '')) ? 'unsure' : 'sent');
 
-// The console's own log: what it did for each Muse (approval clicks, sends, reconnects) and what the commander sent
-// through it. Counts, kinds and dispatch numbers only.
+// The console's own log: what it did for each Muse (approval clicks, sends, page reloads) and what the commander sent
+// through it. Counts, kinds and dispatch numbers only. A reload is read together with the line that tells how it went
+// (ws-reload-result: the page only was idle, or it really had stopped), and an undelivered message with the console's
+// resend (auto-resend), so a line says whether anyone still has to act.
 function consoleActivity(lines, now) {
-  const per = {}, events = [];
+  const per = {}, facts = [], open = {};
   let commanderAt = null;
-  const of = muse => per[muse] || (per[muse] = { clicks1h: 0, clicks24h: 0, sends1h: 0, reconnects24h: 0, undelivered24h: 0, lastAt: null, lastCommand: null, task: null, dispatches24h: 0 });
+  const of = muse => per[muse] || (per[muse] = { clicks1h: 0, clicks24h: 0, sends1h: 0, reloads24h: 0, idleReloads24h: 0, undelivered24h: 0, lastAt: null, lastCommand: null, task: null, dispatches24h: 0 });
   for (const raw of lines) {
     let e; try { e = JSON.parse(raw); } catch (_error) { continue; }
     const at = ms(e && e.at), muse = e && typeof e.muse === 'string' && /^[a-z]+-\d{1,2}$/.test(e.muse) ? e.muse : null;
     if (!at || at > now + 60000 || now - at > TASK_WINDOW || !muse) continue;
-    const p = of(muse), byCommander = e.ev === 'send' && e.by === 'cli';
+    const p = of(muse), byCommander = e.ev === 'send' && e.by === 'cli', o = open[muse] || (open[muse] = {});
     const d = byCommander ? dispatchOf(e.text) : null;
     if (d && (!p.task || at >= p.task.at)) p.task = { num: d.num, at };
     if (now - at > DAY) continue;
+    const add = (key, f = {}) => { const x = { at, muse, key, f: { muse, ...f } }; facts.push(x); return x; };
+    const followUp = x => (x && at >= x.at && at - x.at <= FOLLOW_UP ? x : null);
     if (e.ev === 'click') { p.clicks24h += 1; if (now - at <= HOUR) p.clicks1h += 1; p.lastAt = Math.max(p.lastAt || 0, at); }
     else if (e.ev === 'send') {
       if (now - at <= HOUR) p.sends1h += 1;
       p.lastAt = Math.max(p.lastAt || 0, at);
-      if (e.delivered === false) { p.undelivered24h += 1; events.push({ at, node: nodeId(muse), kind: 'undelivered', text: `${muse} 有一則訊息沒確認送達` }); }
       if (byCommander) {
         commanderAt = Math.max(commanderAt || 0, at);
         p.lastCommand = Math.max(p.lastCommand || 0, at);
-        if (d) { p.dispatches24h += 1; events.push({ at, node: nodeId(muse), kind: 'dispatch', text: DISPATCH_TEXT[d.how](d.num, muse) }); }
+        if (d) { p.dispatches24h += 1; add('dispatch-' + d.how, { num: d.num }); }
       }
     }
-    else if (RECONNECT.has(e.ev)) { p.reconnects24h += 1; events.push({ at, node: nodeId(muse), kind: 'reconnect', text: `${muse} 的分頁重新連線` }); }
+    // The page marks a message 「未確認送達」 (the console logs each one once; a send itself never says false).
+    else if (e.ev === 'undelivered') { p.undelivered24h += 1; o.resend = add('undelivered'); }
+    else if (e.ev === 'auto-resend') { const x = followUp(o.resend); if (x && !x.f.resend) x.f.resend = resendOf(e); }
+    else if (e.ev === 'ws-reload-result') {
+      o.reloads = (o.reloads || []).filter(x => at >= x.at && at - x.at <= RESULT_WINDOW);
+      const x = o.reloads.shift();
+      if (x) x.f.result = /訊息變了/.test(String(e.detail || '')) ? 'changed' : 'same';
+    }
+    else if (RECONNECT.has(e.ev)) {
+      const x = add(e.ev, pageFacts(e));
+      if (e.ev === 'ws-reload') (o.reloads || (o.reloads = [])).push(x);
+      if (e.ev === 'stall-reload' && x.f.planned) o.resend = x;
+    }
   }
+  for (const x of facts) {
+    if (!RELOADS.has(x.key)) continue;
+    per[x.muse].reloads24h += 1;
+    if (x.key === 'ws-reload' && x.f.mode === 'quiet' && x.f.result === 'same') per[x.muse].idleReloads24h += 1;
+  }
+  const events = facts.map(x => eventOf(x.at, nodeId(x.muse), x.key, { ...x.f, age: now - x.at }));
   return { per, events, commanderAt };
 }
 
@@ -157,11 +270,6 @@ function reportOf(text) {
   const head = stripRole(text).trim().slice(0, 120), m = head.match(/#(\d{1,4})(?!\d)/);
   return { kind: stuckIn(head) ? 'stuck' : (REPORT_WORDS.find(([, re]) => re.test(head)) || ['progress'])[0], num: m ? Number(m[1]) : null };
 }
-const REPORT_TEXT = {
-  stuck: (muse, n) => (n ? `${muse} 回報 #${n} 卡住` : `${muse} 回報卡住`),
-  done: (muse, n) => `${muse} 回報 #${n} 完成`,
-  ack: (muse, n) => `${muse} 收到 #${n}`,
-};
 // The console keeps only each Muse's last few messages, without times. The ledger remembers when each reply was first
 // seen here (to the minute, since the watcher looks every minute); what was already on screen the first time is
 // remembered without a time, so it never shows as new. Only a hash of the reply's first words, its kind and #N are kept.
@@ -403,6 +511,18 @@ function runCount(doc) {
   return null;
 }
 const runSkipped = doc => !!doc && typeof doc.status === 'string' && /^SKIPPED/.test(doc.status);
+// Why a round put nothing up, as one word from a fixed list (null: it ran as usual): SKIPPED_BUDGET, another SKIPPED_*,
+// NO_CANDIDATES, BLOCKED_LOGIN_* or another BLOCKED_* (the statuses the Muses write, 12/13–14).
+function runState(doc) {
+  const s = doc && typeof doc.status === 'string' ? doc.status : '';
+  if (/^SKIPPED_BUDGET/.test(s)) return 'budget';
+  if (/^SKIPPED/.test(s)) return 'skip';
+  if (/^NO_CANDIDATES/.test(s)) return 'none';
+  if (/^BLOCKED/.test(s)) return /LOGIN/.test(s) ? 'login' : 'blocked';
+  return null;
+}
+// Which sentence a round gets (EVENT_TEXT run-*).
+const runKey = r => (r.state ? 'run-' + r.state : r.skipped ? 'run-skip' : r.n > 0 ? 'run-listed' : 'run-empty');
 
 // ── Git (one fetch of the private repo, read with plumbing; the mirror is written the same way) ─────────────────
 
@@ -443,12 +563,12 @@ function platformRuns(git, branch, key, now) {
     const at = runStamp(name);
     if (!at || at > now + HOUR || now - at > DAY) continue;
     const doc = (() => { try { return JSON.parse(git.show(branch, `runs/${name}`) || 'null'); } catch (_error) { return null; } })();
-    const n = runCount(doc) || 0, skipped = runSkipped(doc);
+    const n = runCount(doc) || 0, skipped = runSkipped(doc), state = runState(doc);
     const part = (splits.find(([prefix]) => name.startsWith(prefix)) || ['', null])[1];
     out.rounds24h += 1; out.done24h += n; if (skipped) out.skipped24h += 1;
     if (part) out.parts[part] = (out.parts[part] || 0) + n;
     out.lastAt = Math.max(out.lastAt || 0, at);
-    out.runs.push({ at, n, skipped, part });
+    out.runs.push({ at, n, skipped, part, state });
   }
   return out;
 }
@@ -472,7 +592,7 @@ function verifierState(dir, now, read = fs.readFileSync) {
     if (!Number.isFinite(at) || now - at > DAY || at > now + 60000) continue;
     const [items, passed, failed] = [+m[4], +m[5], +m[6]];
     if (!items) continue;
-    events.push({ at, node: 'verifier', kind: failed ? 'failed' : 'verified', text: failed ? `上架核對：新核 ${items} 件，${failed} 件不通過` : `上架核對：新核 ${items} 件全部通過` });
+    events.push(eventOf(at, 'verifier', failed ? 'verify-failed' : 'verify-passed', { items, failed }));
   }
   if (!latest && !ranAt) return { status: 'unknown', events };
   const old = latest && Array.isArray(latest.previousFailures) ? latest.previousFailures.length : 0;
@@ -504,7 +624,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   const replies = reports.filter(r => r && r.at && now - r.at <= DAY && r.at <= now + 60000 && muses.has(r.muse));
   for (const r of replies) {
     const task = (act.per[r.muse] || {}).task;
-    if (r.kind === 'stuck' || ((r.kind === 'done' || r.kind === 'ack') && r.num && task && task.num === r.num)) events.push({ at: r.at, node: nodeId(r.muse), kind: 'report', text: REPORT_TEXT[r.kind](r.muse, r.num) });
+    if (r.kind === 'stuck' || ((r.kind === 'done' || r.kind === 'ack') && r.num && task && task.num === r.num)) events.push(eventOf(r.at, nodeId(r.muse), 'report-' + r.kind, { muse: r.muse, num: r.num }));
   }
 
   // Commander (the Claude session that dispatches and verifies).
@@ -525,7 +645,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     nodes.push({ id, kind: 'platform', label, role: `主力 ${p.primary || '—'}${p.standby ? `，備用 ${p.standby}${p.standbyReady ? '' : '（準備中）'}` : '，沒有備用'}`, status, group: '上架平台',
       work: { done24h: w.done24h, active: null, unit: '件', lastAt: w.lastAt },
       meta: [...Object.entries(w.parts).map(([k, n]) => [k, `${n} 件`]), ['24 小時輪次', `${w.rounds24h} 輪（省用量跳過 ${w.skipped24h}）`]].slice(0, 10) });
-    for (const r of w.runs) events.push({ at: r.at, node: id, kind: r.skipped ? 'skipped' : 'listed', text: r.skipped ? `${label} 省用量跳過一輪` : `${r.part || label} 上架 ${r.n} 件` });
+    for (const r of w.runs) events.push(eventOf(r.at, id, runKey(r), { label: r.part || label, n: r.n, primary: p.primary || null }));
   }
 
   for (const label of [...muses].sort(museOrder)) {
@@ -546,7 +666,9 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
       meta: [['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'],
         ...(task ? [['手上的派工', `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : []),
         ['待核准', `${awaitingApproval(pending, label)} 件`],
-        ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['重新連線（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
+        ['總站替它按的批准卡（24h）', `${a ? a.clicks24h : 0} 張`],
+        ['分頁被重新整理或重開（24h）', `${a ? a.reloads24h : 0} 次${a && a.idleReloads24h ? `，其中 ${a.idleReloads24h} 次只是閒著被誤判` : ''}`],
+        ['用量讀取時間', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
     links.push({ from: 'commander', to: id, kind: 'dispatch', perHour });
     for (const k of primaryOf) links.push({ from: id, to: platformIds[k], kind: 'assign', label: '主力' });
     for (const k of standbyOf) links.push({ from: id, to: platformIds[k], kind: 'standby', label: platforms[k].standbyReady ? '備用' : '備用（準備中）' });
@@ -560,7 +682,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
       meta: [['用量', '沒有上限'], ['待核准', `${awaitingApproval(pending, 'dot')} 件`], ['待審 PR', `${dot.work.open.length} 個`], ['24 小時合併', `${dot.work.merged.length} 批`]] });
     links.push({ from: 'commander', to: 'dot', kind: 'dispatch', perHour: dot.work.merged.filter(p => now - ms(p.mergedAt) <= HOUR).length });
     links.push({ from: 'dot', to: 'commander', kind: 'report', label: 'PR' });
-    for (const p of dot.work.merged.slice(0, 12)) events.push({ at: ms(p.mergedAt), node: 'dot', kind: 'merged', text: `Dot PR #${p.number} 合併進 QA 分支` });
+    for (const p of dot.work.merged.slice(0, 12)) events.push(eventOf(ms(p.mergedAt), 'dot', 'dot-merged', { num: p.number, queue: queue.label }));
   }
 
   // Tools.
@@ -686,7 +808,7 @@ async function checkAgents({ now = Date.now(), read = fs.readFileSync, git = mak
   return { changed: !seen || seen.state !== got.state };
 }
 
-module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, PENDING_MAX, CARD_WAIT, consoleActivity, dispatchOf, reportOf, updateReports, datedReports,
+module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, PENDING_MAX, CARD_WAIT, ACTS, EVENT_TEXT, describeEvent, consoleActivity, dispatchOf, reportOf, updateReports, datedReports,
   maskText, cleanLine, pendingKindOf, dispatchIn, updatePending, closeMergedRequests, pendingList, museStatus, dotStatus, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
 
 // `node agents.js --check`: prints CHANGED when the watcher should start a collection; prints nothing otherwise.

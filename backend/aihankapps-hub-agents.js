@@ -6,7 +6,10 @@
 // The snapshot is a small graph that the page draws without knowing any agent by name:
 //   nodes  — every thing on the map: { id, kind, label, role?, status, group?, usage?, revive?, work?, comm?, meta? }
 //   links  — who works with whom:     { from, to, kind, perHour?, label? }
-//   events — what just happened:      { at, node, kind, text }
+//   events — what just happened:      { at, node, kind, text, why?, act? }
+//            text says what happened, why the reason, act whether anyone has to act (Hank 2026-12-14: 「Agent 動態頁是給人看的，
+//            不清楚的說法都要改成白話（含原因、要不要處理）」): none 不用處理, auto 總站已自動處理, commander 總指揮處理中, hank 要 Hank.
+//            Snapshots from before that have neither, and still pass.
 // A new agent, platform or tool is a new node in the data; nothing here or in the page changes. Detail that only one
 // kind of node has goes into `meta` (label/value rows the page lists as they are). A new kind of node or link needs
 // one entry in the lists below and, if it should look different, a renderer in hub-agents.js (others fall back).
@@ -25,6 +28,7 @@ const KINDS = ['commander', 'agent', 'platform', 'tool'];
 const STATUSES = ['working', 'idle', 'waiting', 'stuck', 'offline', 'standby', 'resting', 'ok', 'warn', 'crit', 'unknown'];
 const LINK_KINDS = ['dispatch', 'assign', 'standby', 'verify', 'approve', 'report'];
 const EVENT_KINDS = ['listed', 'skipped', 'verified', 'failed', 'approval', 'reconnect', 'undelivered', 'merged', 'handover', 'status', 'note', 'dispatch', 'report'];
+const EVENT_ACTS = ['none', 'auto', 'commander', 'hank'];
 
 const MAX_NODES = 40, MAX_LINKS = 80, MAX_EVENTS = 40, MAX_META = 10, MAX_BYTES = 48 * 1024;
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -108,10 +112,11 @@ function validateAgents(value, collectedAt) {
     const events = value.events === undefined ? [] : value.events;
     if (!Array.isArray(events) || events.length > MAX_EVENTS) fail();
     const cleanEvents = events.map(e => {
-        if (!only(e, ['at', 'node', 'kind', 'text']) || !ids.has(e.node) || !EVENT_KINDS.includes(e.kind)) fail();
-        return { at: num(e.at, EARLIEST, asOf + HOUR_MS, { integer: true }), node: e.node, kind: e.kind, text: line(e.text, 120) };
+        if (!only(e, ['at', 'node', 'kind', 'text', 'why', 'act']) || !ids.has(e.node) || !EVENT_KINDS.includes(e.kind)) fail();
+        if (e.act !== undefined && !EVENT_ACTS.includes(e.act)) fail();
+        return strip({ at: num(e.at, EARLIEST, asOf + HOUR_MS, { integer: true }), node: e.node, kind: e.kind, text: line(e.text, 120), why: line(e.why, 120, true), act: e.act });
     });
     return { v: 1, asOf, nodes, links: cleanLinks, events: cleanEvents };
 }
 
-module.exports = { KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES, validateAgents };
+module.exports = { KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, EVENT_ACTS, MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES, validateAgents };

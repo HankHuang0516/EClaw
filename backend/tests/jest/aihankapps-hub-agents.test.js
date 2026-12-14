@@ -85,7 +85,8 @@ describe('collector', () => {
     };
     const logLines = [
         { at: new Date(NOW - 5 * 60000).toISOString(), ev: 'click', muse: 'muse-1', button: SECRET },
-        { at: new Date(NOW - 10 * 60000).toISOString(), ev: 'send', muse: 'muse-1', text: SECRET, delivered: false },
+        { at: new Date(NOW - 12 * 60000).toISOString(), ev: 'send', muse: 'muse-1', text: SECRET, delivered: 'working' },
+        { at: new Date(NOW - 10 * 60000).toISOString(), ev: 'undelivered', muse: 'muse-1', detail: 'Muse 標「未確認送達」，對方沒收到：' + SECRET },
         { at: new Date(NOW - 20 * 60000).toISOString(), ev: 'ws-reload', muse: 'muse-2', detail: SECRET },
         { at: new Date(NOW - 30 * HOUR).toISOString(), ev: 'click', muse: 'muse-1' }
     ].map(e => JSON.stringify(e)).concat(['not json']);
@@ -167,7 +168,7 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
             { at: iso(NOW - 2 * DAY), ev: 'send', by: 'cli', muse: 'muse-5', text: '【派工 #16】' }
         ].map(e => JSON.stringify(e));
         const act = agents.consoleActivity(lines, NOW);
-        expect(act.events.filter(e => e.kind === 'dispatch').map(e => e.text)).toEqual(['總指揮派工 #23 給 muse-7', '總指揮放行 #22（muse-4）', '總指揮補充 #24 的做法給 muse-8']);
+        expect(act.events.filter(e => e.kind === 'dispatch').map(e => e.text)).toEqual(['總指揮派工 #23 給 muse-7', '總指揮放行 #22，muse-4 可以往下做', '總指揮補充 #24 的做法給 muse-8']);
         expect(act.per['muse-8'].task).toEqual({ num: 24, at: NOW - 30 * 60000 });
         expect(act.per['muse-8'].lastCommand).toBe(NOW - 20 * 60000);
         expect(act.per['muse-5'].task.num).toBe(16);
@@ -540,5 +541,173 @@ describe('page module', () => {
         const r = p => Math.hypot(p.x - 50, p.y - 50);
         expect(r(pos.commander)).toBe(0);
         expect(r(pos['p-fb'])).toBeGreaterThan(r(pos['muse-1']));
+    });
+});
+
+describe('plain-language events: what happened, why, and whether anyone has to act (Hank 2026-12-14)', () => {
+    // Hank 12/14：「Agent 動態頁是給人看的，不清楚的說法都要改成白話（含原因、要不要處理）」 — 10:41 「muse-8 的分頁重新連線」 看不懂。
+    const MIN = 60000, DAY = 24 * HOUR;
+    const iso = t => new Date(t).toISOString();
+    const at = (min, o) => JSON.stringify({ at: iso(NOW - min * MIN), ...o });
+    const ACTS = ['none', 'auto', 'commander', 'hank'];
+    const QUIET = n => `${n} 分鐘沒收到 Muse 的即時訊框，另開連線聽 30 秒也是 0 則，新訊息和背景排程的核准卡不會出現 → 重新整理分頁（20 分鐘最多一次）`;
+    const SAME = '重新整理後最後一則訊息一樣 → 原本可能只是閒置（quiet，可能誤判）';
+    const CHANGED = '重新整理後最後一則訊息變了 → 原本確實沒在更新（quiet）：' + SECRET;
+    const tab = (label, extra = {}) => ({ label, agent: 'someone_gmail_' + label, alive: true, cards: 0, undelivered: [], stuckAllow: 0, state: '', recent: [], ...extra });
+
+    test('10:41 muse-8: a reload of a tab that was only idle says so, and that nobody has to do anything', () => {
+        const lines = [
+            at(30, { ev: 'ws-reload', muse: 'muse-8', detail: QUIET(15) }),
+            at(29, { ev: 'ws-reload-result', muse: 'muse-8', detail: SAME }),
+            at(20, { ev: 'ws-reload', muse: 'muse-7', detail: QUIET(12) }),
+            at(19, { ev: 'ws-reload-result', muse: 'muse-7', detail: CHANGED }),
+            at(10, { ev: 'ws-reload', muse: 'muse-6', detail: '跟 Muse 的即時連線連續 3 次連不上（Error during WebSocket handshake: Unexpected response code: 502），新訊息和背景排程的核准卡不會出現 → 重新整理分頁（20 分鐘最多一次）' }),
+            at(8, { ev: 'ws-reload', muse: 'muse-4', detail: '按了允許，但卡 4 分鐘一直灰著，新訊息和背景排程的核准卡不會出現 → 重新整理分頁（20 分鐘最多一次）' }),
+            at(2, { ev: 'ws-reload', muse: 'muse-5', detail: QUIET(20) })
+        ];
+        const { events, per } = agents.consoleActivity(lines, NOW);
+        const of = muse => events.find(e => e.node === muse);
+        expect(of('muse-8')).toEqual({ at: NOW - 30 * MIN, node: 'muse-8', kind: 'reconnect', text: '總站自動重新整理了 muse-8 的分頁',
+            why: 'muse-8 已經 15 分鐘沒有任何動靜，總站以為斷線；重新整理後畫面一樣，它其實只是閒著', act: 'none' });
+        expect(of('muse-7')).toMatchObject({ act: 'auto', why: 'muse-7 已經 12 分鐘沒有任何動靜，總站以為斷線；重新整理後出現新訊息，原本真的斷線，現在接回了' });
+        expect(of('muse-6')).toMatchObject({ act: 'auto', why: '總站連續 3 次連不上 muse-6 的即時連線，新訊息和批准卡會出不來，重新整理讓它重連' });
+        expect(of('muse-4')).toMatchObject({ act: 'auto', why: 'muse-4 按了允許後灰著 4 分鐘沒反應（回應沒傳回來），重新整理讓它接回' });
+        expect(of('muse-5')).toMatchObject({ act: 'auto', why: 'muse-5 已經 20 分鐘沒有任何動靜，總站以為斷線；還沒比對出是不是誤判' });
+        // the result line is folded into its reload, not a line of its own; nothing from the log's text is copied
+        expect(events).toHaveLength(5);
+        expect(JSON.stringify(events)).not.toContain(SECRET);
+        expect(per['muse-8']).toMatchObject({ reloads24h: 1, idleReloads24h: 1 });
+        expect(per['muse-7']).toMatchObject({ reloads24h: 1, idleReloads24h: 0 });
+    });
+
+    test('a Muse with two tabs gets each reload answered; a result never goes to a reload minutes older (12/14 muse-7, console restarts)', () => {
+        const seconds = (s, o) => JSON.stringify({ at: iso(NOW - 60 * MIN + s * 1000), ...o });
+        const lines = [
+            // 02:07:49 a reload whose result never came (the console restarted), then two tabs reloaded at once at 02:14:51
+            seconds(0, { ev: 'ws-reload', muse: 'muse-7', detail: QUIET(5) }),
+            seconds(422, { ev: 'ws-reload', muse: 'muse-7', detail: QUIET(5) }),
+            seconds(422, { ev: 'ws-reload', muse: 'muse-7', detail: QUIET(5) }),
+            seconds(442, { ev: 'ws-reload-result', muse: 'muse-7', detail: SAME }),
+            seconds(490, { ev: 'ws-reload-result', muse: 'muse-7', detail: SAME })
+        ];
+        const { events, per } = agents.consoleActivity(lines, NOW);
+        expect(events.map(e => [e.why, e.act])).toEqual([
+            ['muse-7 已經 5 分鐘沒有任何動靜，總站以為斷線；重新整理後沒有比對結果，不知道是不是誤判', 'auto'],
+            ['muse-7 已經 5 分鐘沒有任何動靜，總站以為斷線；重新整理後畫面一樣，它其實只是閒著', 'none'],
+            ['muse-7 已經 5 分鐘沒有任何動靜，總站以為斷線；重新整理後畫面一樣，它其實只是閒著', 'none']]);
+        expect(per['muse-7']).toMatchObject({ reloads24h: 3, idleReloads24h: 2 });
+    });
+
+    test('every kind of line in the feed comes in three parts, and the hub keeps them', () => {
+        const lines = [
+            at(200, { ev: 'send', by: 'cli', muse: 'muse-1', text: '【派工 #30】' + SECRET }),
+            at(190, { ev: 'send', by: 'cli', muse: 'muse-1', text: '派工 #30 第二階段放行' }),
+            at(180, { ev: 'send', by: 'cli', muse: 'muse-1', text: '派工 #30 補充：' + SECRET }),
+            at(170, { ev: 'undelivered', muse: 'muse-2', detail: 'Muse 標「未確認送達」，對方沒收到：' + SECRET }),
+            at(168, { ev: 'auto-resend', muse: 'muse-2', ok: true, delivered: 'working', text: SECRET }),
+            at(160, { ev: 'undelivered', muse: 'muse-3', detail: 'Muse 標「未確認送達」，對方沒收到：' + SECRET }),
+            at(150, { ev: 'stall-reload', muse: 'muse-4', detail: '叫到前面後仍「仍在傳送中」，重新整理分頁，畫面回來後重送：' + SECRET }),
+            at(149, { ev: 'auto-resend', muse: 'muse-4', ok: true, delivered: 'working', detail: '重新整理後重送', text: SECRET }),
+            at(140, { ev: 'stall-reload', muse: 'muse-5', detail: '叫到前面後仍「仍在傳送中」，重新整理分頁（讀不到原文，不重送）' }),
+            at(130, { ev: 'reload', by: 'cli', muse: 'muse-6', detail: '重新整理前狀態：閒置' }),
+            at(120, { ev: 'tab-hung-reopen', muse: 'muse-7', detail: 'muse-7 的分頁卡死 4 分鐘（Runtime.evaluate 逾時），已關掉卡死的分頁，用設定檔 Profile 7 另開新視窗（一小時最多 3 次）' }),
+            at(110, { ev: 'tab-reopen', muse: 'muse-8', detail: 'muse-8 的分頁不見超過 1 分鐘，重開設定檔 Profile 8（一小時最多 3 次）' }),
+            at(100, { ev: 'session-reset', muse: 'muse-1', detail: 'Runtime.evaluate 逾時' }),
+            at(90, { ev: 'disconnect', muse: 'muse-2', detail: '除錯連線斷了，5 秒內重連' }),
+            at(80, { ev: 'ws-reload', muse: 'muse-3', detail: QUIET(15) }),
+            at(79, { ev: 'ws-reload-result', muse: 'muse-3', detail: SAME })
+        ];
+        const files = { 'runs/20261213T010000Z.json': { status: 'PUBLISHED', items: [1, 2, 3] }, 'runs/20261213T003000Z.json': { status: 'SKIPPED_BUDGET: 9% / 30h > budget' },
+            'runs/20261212T233000Z.json': { status: 'NO_CANDIDATES' }, 'runs/20261212T223000Z.json': { status: 'BLOCKED_LOGIN_OUT', loginNote: SECRET }, 'runs/20261212T213000Z.json': { status: 'PUBLISHED', published: 0 } };
+        const git = { list: () => Object.keys(files).map(f => f.slice(5)), show: (b, f) => JSON.stringify(files[f]) };
+        const dcard = agents.platformRuns(git, 'wishlist/dcard-muse-state', 'dcard', NOW);
+        expect(dcard.runs.map(r => r.state)).toEqual([null, 'budget', 'none', 'login', null]);
+        const gate = ['2026-12-13 09:30:00 跑了核對，結束碼 0；新核 5 件：5 通過、0 不通過', '2026-12-13 09:40:00 跑了核對，結束碼 1；新核 4 件：2 通過、2 不通過'].join('\n');
+        const verifier = agents.verifierState('/nowhere', NOW, file => { if (file.endsWith('gate.log')) return gate; throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
+        const dot = { state: { state: 'READY' }, work: agents.dotWork([{ number: 401, state: 'MERGED', mergedAt: iso(NOW - 30 * MIN), createdAt: iso(NOW - HOUR) }], NOW) };
+        const reports = [{ muse: 'muse-1', at: NOW - 60 * MIN, kind: 'stuck', num: 30 }, { muse: 'muse-1', at: NOW - 50 * MIN, kind: 'done', num: 30 }, { muse: 'muse-1', at: NOW - 40 * MIN, kind: 'ack', num: 30 }];
+        const consoleState = { updatedAt: iso(NOW), tabs: ['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5', 'muse-6', 'muse-7', 'muse-8'].map(l => tab(l)), usage: {} };
+        const snap = agents.buildSnapshot({ now: NOW, consoleState, logLines: lines, roster: { platforms: { dcard: { primary: 'muse-3', standby: null, stateBranch: 'wishlist/dcard-muse-state' } } },
+            platformWork: { dcard }, dot, verifier: { ...verifier, status: 'warn' }, claude: null, commanderActiveAt: null, reports });
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        const kinds = new Set(snap.events.map(e => e.kind));
+        for (const k of ['dispatch', 'report', 'undelivered', 'reconnect', 'listed', 'skipped', 'merged', 'verified', 'failed']) expect(kinds).toContain(k);
+        for (const e of snap.events) {
+            expect(typeof e.text).toBe('string');
+            expect(typeof e.why).toBe('string');
+            expect(e.why.length).toBeGreaterThan(4);
+            expect(e.why.length).toBeLessThanOrEqual(120);
+            expect(ACTS).toContain(e.act);
+            expect(e.text).not.toMatch(/重新連線|有一則訊息沒確認送達/);
+        }
+        expect(JSON.stringify(snap)).not.toMatch(/SYNTHETIC|gmail|Runtime\.evaluate|Profile 7/);
+        const say = text => snap.events.find(e => e.text === text);
+        expect(say('muse-2 有一則訊息沒送到')).toMatchObject({ kind: 'undelivered', why: 'Muse 畫面標「未確認送達」，它沒收到這則；總站已自動重送', act: 'auto' });
+        expect(say('muse-3 有一則訊息沒送到')).toMatchObject({ why: 'Muse 畫面標「未確認送達」，它沒收到這則；總站沒有自動重送，要總指揮重送', act: 'commander' });
+        expect(say('總站重新整理了 muse-4 的分頁')).toMatchObject({ why: '送給它的訊息一直停在「仍在傳送中」，它沒收到；重新整理後已自動重送', act: 'auto' });
+        expect(say('總站重新整理了 muse-5 的分頁')).toMatchObject({ why: '送給它的訊息一直停在「仍在傳送中」，它沒收到；讀不到那則原文，沒辦法重送，要總指揮重送', act: 'commander' });
+        expect(say('總指揮手動重新整理了 muse-6 的分頁')).toMatchObject({ why: '總指揮在處理這個分頁的問題（重新整理前它閒著）', act: 'commander' });
+        expect(say('總站替 muse-7 重開了分頁')).toMatchObject({ why: '原本的分頁卡住 4 分鐘沒有回應；對話存在 Muse 上，重開不會不見', act: 'auto' });
+        expect(say('總站替 muse-8 重開了分頁')).toMatchObject({ why: '它的分頁不見超過 1 分鐘；對話存在 Muse 上，重開不會不見', act: 'auto' });
+        expect(say('總站重接 muse-1 分頁的監看連線')).toMatchObject({ act: 'auto' });
+        expect(say('總站和 muse-2 分頁的監看連線斷了一下')).toMatchObject({ why: '這是總站自己用來看分頁的連線，5 秒內自動接回；Muse 照常工作', act: 'auto' });
+        expect(say('總指揮派工 #30 給 muse-1')).toMatchObject({ why: '總指揮經工作總站交給它一份新工作', act: 'none' });
+        expect(say('muse-1 回報 #30 卡住')).toMatchObject({ why: '它在回覆裡說卡住、被擋下或被限流，停下來等指示', act: 'commander' });
+        expect(say('muse-1 回報 #30 完成')).toMatchObject({ why: '派給它的工作做完了，等總指揮核對結果', act: 'commander' });
+        expect(say('Dcard 上架 3 件')).toMatchObject({ kind: 'listed', why: 'muse-3 跑完這一輪上架排程', act: 'none' });
+        expect(snap.events.filter(e => e.node === 'p-dcard' && e.kind === 'skipped').map(e => [e.why, e.act])).toEqual([
+            ['muse-3 這週用量照進度不夠用，飛輪規則先跳過這輪省用量', 'none'],
+            ['找不到可以上架的新商品', 'none'],
+            ['平台顯示沒登入，上架不了；要重新登入（需要密碼時才找 Hank）', 'commander'],
+            ['這一輪跑完了，但紀錄裡沒有上架任何商品', 'none']]);
+        expect(say('上架核對：新核 4 件，2 件沒通過')).toMatchObject({ kind: 'failed', act: 'commander' });
+        expect(say('上架核對：新核 5 件全部通過')).toMatchObject({ kind: 'verified', act: 'none' });
+        expect(say('Dot 的 PR #401 合併進 QA 分支')).toMatchObject({ act: 'none' });
+        // the Muse's own detail rows, worded for a person
+        const m3 = snap.nodes.find(n => n.id === 'muse-3').meta;
+        expect(m3).toEqual(expect.arrayContaining([['分頁被重新整理或重開（24h）', '1 次，其中 1 次只是閒著被誤判'], ['總站替它按的批准卡（24h）', '0 張']]));
+        expect(m3.map(r => r[0])).not.toContain('重新連線（24h）');
+    });
+
+    test('an undelivered message waits for the console\'s own resend, then turns to the commander', () => {
+        const line = at(1, { ev: 'undelivered', muse: 'muse-2', detail: 'x' });
+        expect(agents.consoleActivity([line], NOW).events[0]).toMatchObject({ why: 'Muse 畫面標「未確認送達」，它沒收到這則；總站約 90 秒後會自動重送一次', act: 'auto' });
+        expect(agents.consoleActivity([line], NOW + 15 * MIN).events[0]).toMatchObject({ act: 'commander' });
+        const failed = agents.consoleActivity([line, at(0, { ev: 'auto-resend', muse: 'muse-2', ok: true, delivered: 'alert' })], NOW).events[0];
+        expect(failed).toMatchObject({ why: 'Muse 畫面標「未確認送達」，它沒收到這則；總站自動重送也沒送到，要總指揮重送', act: 'commander' });
+    });
+
+    test('the hub takes the reason and one of four answers, and nothing else', () => {
+        const ok = snapshot({ events: [{ at: NOW - HOUR, node: 'muse-1', kind: 'reconnect', text: '總站自動重新整理了 muse-1 的分頁', why: '它其實只是閒著', act: 'none' }] });
+        expect(validateAgents(ok, NOW)).toEqual(ok);
+        for (const act of ACTS) expect(validateAgents(snapshot({ events: [{ ...ok.events[0], act }] }), NOW).events[0].act).toBe(act);
+        expect(validateAgents(snapshot(), NOW).events[0]).toEqual({ at: NOW - HOUR, node: 'p-fb', kind: 'listed', text: 'FB 上架 3 件' }); // older snapshots still pass
+        for (const bad of [{ act: 'maybe' }, { act: 'Hank' }, { why: 'x'.repeat(121) }, { why: 'a\nb' }, { why: '' }, { who: 'Hank' }]) {
+            expect(refused(() => validateAgents(snapshot({ events: [{ ...ok.events[0], ...bad }] }), NOW))).toBe('IMPORT_AGENTS');
+        }
+    });
+
+    test('the page shows what happened, why, and a badge for whether anyone has to act', () => {
+        const window = {};
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        const aside = { innerHTML: '', classList: { add() {} } };
+        const el = { innerHTML: '', listeners: {}, addEventListener: (t, f) => { el.listeners[t] = f; }, removeEventListener() {}, querySelector: () => aside, querySelectorAll: () => [], contains: () => true };
+        const s = snapshot({ events: [
+            { at: NOW - 3 * MIN, node: 'muse-1', kind: 'reconnect', text: '總站自動重新整理了 muse-1 的分頁', why: 'muse-1 已經 15 分鐘沒有任何動靜，總站以為斷線；重新整理後畫面一樣，它其實只是閒著', act: 'none' },
+            { at: NOW - 2 * MIN, node: 'muse-1', kind: 'undelivered', text: 'muse-1 有一則訊息沒送到', why: ATTACK, act: 'commander' },
+            { at: NOW - MIN, node: 'muse-1', kind: 'report', text: 'muse-1 回報 #30 完成', why: '派給它的工作做完了', act: 'hank' },
+            { at: NOW - 30 * MIN, node: 'p-fb', kind: 'listed', text: 'FB 上架 3 件' }] });
+        window.HubAgents.mount(el, { data: { snapshot: s, importedAt: NOW } });
+        const feed = aside.innerHTML;
+        expect(feed).toContain('它其實只是閒著');
+        for (const word of ['不用處理', '總指揮處理中', '要 Hank']) expect(feed).toContain(word);
+        expect(feed).toContain('FB 上架 3 件'); // an older line without a reason still shows
+        expect(feed).not.toContain('<img');
+        expect(feed).not.toContain('重新連線');
+        expect(window.HubAgents.ACT).toEqual({ none: ['不用處理', 'dim'], auto: ['總站已自動處理', 'ok'], commander: ['總指揮處理中', 'gold'], hank: ['要 Hank', 'bad'] });
+        // the commander's line no longer says Slack (12/14 起派工走工作總站)
+        el.listeners.click({ target: { closest: () => ({ getAttribute: k => (k === 'data-ag' ? 'link' : '0') }) } });
+        expect(aside.innerHTML).toContain('工作總站');
+        expect(aside.innerHTML).not.toContain('Slack');
     });
 });

@@ -29,7 +29,10 @@
   const LINK = {
     dispatch: ['派工', 'ok'], assign: ['主力', 'gold'], standby: ['備用', 'rev'], verify: ['核對', 'ok'], approve: ['代按批准卡', 'dim'], report: ['回報', 'gold']
   };
-  const EVENT = { listed: '上架', skipped: '跳過', verified: '核對通過', failed: '核對不通過', approval: '批准', reconnect: '重新連線', undelivered: '未送達', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
+  // 動態的種類標籤（短）；每則動態的「發生什麼・為什麼・要不要處理」由 Mac 的收集程式寫好（tools/aihankapps-hub/agents.js 的 EVENT_TEXT）
+  const EVENT = { listed: '上架', skipped: '沒上架', verified: '核對通過', failed: '核對沒過', approval: '批准', reconnect: '分頁', undelivered: '沒送到', merged: 'Dot 合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
+  // 要不要處理：只有這四種（Hank 2026-12-14「不清楚的說法都要改成白話（含原因、要不要處理）」）
+  const ACT = { none: ['不用處理', 'dim'], auto: ['總站已自動處理', 'ok'], commander: ['總指揮處理中', 'gold'], hank: ['要 Hank', 'bad'] };
   const st = s => STATUS[s] || STATUS.unknown;
   const usageTone = u => (!u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : u.extraLeft > 0 ? 'rev' : 'bad');
 
@@ -139,7 +142,12 @@
   function feed(events, filter) {
     const list = events.filter(filter).slice(0, 12);
     if (!list.length) return '<p class="ag-empty">最近 24 小時沒有相關動態</p>';
-    return '<ol class="ag-feed">' + list.map(e => '<li><time>' + esc(day(e.at) === day(Date.now()) ? hhmm(e.at) : day(e.at) + ' ' + hhmm(e.at)) + '</time><span class="ag-ev k-' + esc(e.kind) + '">' + esc(EVENT[e.kind] || e.kind) + '</span><span>' + esc(e.text) + '</span></li>').join('') + '</ol>';
+    return '<ol class="ag-feed">' + list.map(e => {
+      const act = ACT[e.act];
+      return '<li><time>' + esc(day(e.at) === day(Date.now()) ? hhmm(e.at) : day(e.at) + ' ' + hhmm(e.at)) + '</time><span class="ag-ev k-' + esc(e.kind) + '">' + esc(EVENT[e.kind] || e.kind) + '</span>' +
+        '<div class="ag-evb"><span class="ag-evt">' + esc(e.text) + '</span>' +
+        (act || e.why ? '<span class="ag-evw">' + (act ? '<b class="ag-act t-' + act[1] + '">' + esc(act[0]) + '</b>' : '') + (e.why ? '<span>' + esc(e.why) + '</span>' : '') + '</span>' : '') + '</div></li>';
+    }).join('') + '</ol>';
   }
   function relations(snap, id) {
     const m = byId(snap), rows = [];
@@ -166,7 +174,7 @@
   }
   function linkDetail(snap, l) {
     const m = byId(snap), a = m[l.from] || {}, b = m[l.to] || {}, k = LINK[l.kind] || [l.kind, 'dim'];
-    const what = { dispatch: '總指揮在 Slack 派工、核對回報；數字是最近一小時這條線上的往來（工作總站代按的卡＋送出的訊息）。', assign: '這個 Agent 是這個平台的主力，每輪上架都由它做。', standby: '主力用量到交接線時，由這個 Agent 接手（飛輪規則 v2：每週 ≤5% 而且額外用量 <1 億）。', verify: '有新上架時，核對工具讀回正式站核對價格、標題與照片雜湊。', approve: '工作總站在 Muse 的分頁裡替它按批准卡；數字是最近一小時按了幾張。', report: 'Dot 的每一批測試都開 PR，由總指揮在 Mac 跑過、看過截圖再合併。' }[l.kind] || '';
+    const what = { dispatch: '總指揮經工作總站派工、核對回報；數字是最近一小時這條線上的往來（工作總站替它按的批准卡＋送出的訊息）。', assign: '這個 Agent 是這個平台的主力，每輪上架都由它做。', standby: '主力用量到交接線時，由這個 Agent 接手（飛輪規則 v2：每週 ≤5% 而且額外用量 <1 億）。', verify: '有新上架時，核對工具讀回正式站核對價格、標題與照片雜湊。', approve: '工作總站在 Muse 的分頁裡替它按批准卡；數字是最近一小時按了幾張。', report: 'Dot 的每一批測試都開 PR，由總指揮在 Mac 跑過、看過截圖再合併。' }[l.kind] || '';
     return head(a.label + ' → ' + b.label, what, k[0], k[1]) +
       '<div class="ag-stats">' + stat('種類', k[0]) + (l.perHour != null ? stat('最近一小時', l.perHour + ' 次') : '') + (l.label ? stat('標記', l.label) : '') + '</div>' +
       '<div class="ag-rels"><button type="button" class="ag-rel" data-ag="node" data-v="' + esc(a.id) + '">' + esc(a.label) + '</button><button type="button" class="ag-rel" data-ag="node" data-v="' + esc(b.id) + '">' + esc(b.label) + '</button></div>' +
@@ -185,7 +193,7 @@
     const listed = plats.reduce((s, p) => s + ((p.work && p.work.done24h) || 0), 0);
     return head('總覽', '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，衛星＝24 小時工作量。', agents.length + ' 個 Agent', 'ok') +
       '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('24 小時上架', num(listed) + ' 件') + '</div>' +
-      '<h4>最近動態</h4>' + feed(snap.events, () => true);
+      '<h4>最近動態<small>每則：發生什麼・要不要處理・為什麼</small></h4>' + feed(snap.events, () => true);
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
 
@@ -245,5 +253,5 @@
     return () => el.removeEventListener('click', onClick);
   }
 
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, EVENT, ACT, flowDur };
 })();
