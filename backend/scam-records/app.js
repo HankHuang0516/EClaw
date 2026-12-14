@@ -2,10 +2,11 @@
 'use strict';
 const view = document.querySelector('#view');
 const endpoint = '/scam-records/api';
+const statusLabel = t => t.classification==='confirmed'?'已確認':'疑似詐騙';
 const labels = { draft:'草稿',public:'公開中',withdrawn:'已下架' };
-const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請'};
-const fields = {platform:'平台',title:'標題',firstSeen:'首次發現日期',comparison:'對照摘要',basis:'判斷依據',handling:'處理方式',sourceUrls:'原始證據網址',images:'截圖',state:'狀態',appeals:'更正申請'};
-const errors = { ORIGIN:'請從這個網站的頁面操作。', INVALID:'內容有缺漏，或格式不符。', FORBIDDEN:'請先登入管理中樞，並確認有相應權限。', NOT_FOUND:'找不到這筆公開紀錄。', UNAVAILABLE:'目前讀不到資料，沒有確認儲存成功。', PRIVATE_TEXT:'內容含有連結、聯絡方式或可能識別個人的資料，請移除後再送。', STATE:'紀錄狀態已變更，請重新整理。', REVIEW_REQUIRED:'需要至少兩筆原始來源、一張遮蔽截圖，以及人工逐項確認。', IMAGE_LIMIT:'每筆草稿最多六張遮蔽截圖。', APPEAL_LIMIT:'這個時段的更正申請已達上限。', DUPLICATE:'同樣的更正申請已收到。' };
+const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請','appeal-upheld':'更正申請成立','appeal-note':'更正備註'};
+const fields = {platform:'平台',title:'標題',firstSeen:'首次發現日期',comparison:'對照摘要',basis:'判斷依據',handling:'處理方式',sourceUrls:'原始證據網址',accountName:'公開帳號名稱',accountUrl:'公開帳號連結',posts:'貼文證據',contacts:'公開聯絡方式',classification:'判斷狀態',images:'截圖',state:'狀態',appeals:'更正申請'};
+const errors = { ORIGIN:'請從這個網站的頁面操作。', INVALID:'內容有缺漏，或格式不符。', FORBIDDEN:'請先登入管理中樞，並確認有相應權限。', NOT_FOUND:'找不到這筆公開紀錄。', UNAVAILABLE:'目前讀不到資料，沒有確認儲存成功。', PRIVATE_TEXT:'內容含有不應公開的個人資料或密碼，請先遮蔽。', STATE:'紀錄狀態已變更，請重新整理。', REVIEW_REQUIRED:'需要至少兩筆原始來源、一張遮蔽截圖，以及人工逐項確認。', IMAGE_LIMIT:'每筆草稿最多六張遮蔽截圖。', APPEAL_LIMIT:'這個時段的更正申請已達上限。', DUPLICATE:'同樣的更正申請已收到。' };
 const topicNames = {mistaken:'紀錄有誤',compromised:'帳號曾被盜用',other:'其他更正'};
 const time = new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',dateStyle:'medium',timeStyle:'short'});
 const node = (tag,value,cls) => {
@@ -15,6 +16,8 @@ const node = (tag,value,cls) => {
     return element;
 };
 const link = (label,href,cls) => { const a=node('a',label,cls); a.href=href; return a; };
+const external = (title,url) => {const a=link(title,url);a.rel='noopener noreferrer nofollow';a.target='_blank';return a;};
+const account = t => t.accountUrl && t.accountName ? external(t.accountName,t.accountUrl) : node('span',t.accountName || '舊紀錄未列帳號');
 const jump = id => '#case/' + encodeURIComponent(id);
 const adminJump = id => '#manage/' + encodeURIComponent(id);
 function button(label,handler,cls) {
@@ -52,9 +55,9 @@ function submit(form,title,run) {
 }
 function box(title){const panel=node('section',undefined,'panel');panel.append(node('h2',title));return panel;}
 function card(t) {
-    const el=node('article',undefined,'card');
-    el.append(node('span','疑似手法・待查證','tag'),node('p',t.platform+' · 首次發現 '+t.firstSeen,'meta'),node('h3',t.title),
-        node('p',t.evidenceCount+' 則對照摘要','meta'),link('查看證據及處理方式',jump(t.id),'button secondary'));
+    const el=node('article',undefined,'card'), name=node('h3');name.append(account(t));
+    el.append(node('span',statusLabel(t),'tag'),node('p',t.platform+' · 首次發現 '+t.firstSeen,'meta'),name,
+        node('p',t.title),node('p',t.evidenceCount+' 則相關貼文','meta'),link('查看證據及處理方式',jump(t.id),'button secondary'));
     return el;
 }
 async function list() {
@@ -83,27 +86,44 @@ function showAppeal(t) {
 async function detail(id) {
     const {case:t}=await api('/cases/'+encodeURIComponent(id));const panel=box(t.title);
     panel.prepend(link('← 回案例列表','#'));
-    panel.append(node('p',t.platform+' · 首次發現 '+t.firstSeen,'meta'),node('span','疑似手法・待查證','tag'),node('h3','證據對照'));
+    const accountRow=node('p',undefined,'meta'); accountRow.append(t.platform+' · ',account(t),' · 首次發現 '+t.firstSeen);
+    panel.append(accountRow,node('span',statusLabel(t),'tag'),node('h3','同文對照'));
     const compare=node('div',undefined,'comparison');
-    const excerpts=t.comparison.map(x=>x.split(/\r?\n/).map(s=>s.trim()).filter(Boolean));
-    excerpts.forEach((lines,i)=>{
+    const posts=t.posts.length ? t.posts : (t.comparison||[]).map((text,i)=>({text,accountName:'舊紀錄摘要 '+(i+1)}));
+    const parts=posts.map(post=>post.text.match(/[^。！？!?\r\n]+[。！？!?]*|[。！？!?]+|\r?\n/g)||[]);
+    const normalize=fragment=>fragment.trim().replace(/[。！？!?]+$/u,'');
+    const sets=parts.map(lines=>new Set(lines.map(normalize).filter(Boolean)));
+    posts.forEach((post,i)=>{
         const pre=node('p',undefined,'sample');
-        lines.forEach((line,j)=>{
-            if(j)pre.append(document.createTextNode('\n'));
-            pre.append(excerpts.some((other,k)=>k!==i&&other.includes(line)) ? node('mark',line):document.createTextNode(line));
+        parts[i].forEach(fragment=>{
+            const sentence=normalize(fragment);
+            pre.append(sentence && sets.some((other,k)=>k!==i&&other.has(sentence)) ? node('mark',fragment):document.createTextNode(fragment));
         });
-        const item=node('section'); item.append(node('h3','貼文摘要 '+(i+1)),pre);compare.append(item);
+        const item=node('section'); item.append(node('h4',post.accountName));
+        if(post.url)item.append(external('查看原貼文',post.url));
+        item.append(pre);compare.append(item);
     });
-    panel.append(compare,node('p','相同句子以黃色標示。文字經遮蔽或改寫，同文不是定案。','meta'));
+    panel.append(compare,node('p','相同句子以黃色標示。原文涉及個人資料的部分會遮蔽。','meta'));
     if(t.images.length){
         const shots=node('div',undefined,'shots');
         for(const image of t.images){
             const figure=node('figure'),img=node('img');img.alt='已遮蔽的證據畫面'; img.loading='lazy';
             img.src=endpoint+'/cases/'+encodeURIComponent(t.id)+'/images/'+encodeURIComponent(image.id);
-            figure.append(img,node('figcaption','擷取：'+time.format(new Date(image.capturedAt))+'（台北時間）'));
+            const caption=node('figcaption','擷取：'+time.format(new Date(image.capturedAt))+'（台北時間）');
+            if(image.sourceUrl)caption.append(node('br'),external('原貼文連結',image.sourceUrl));
+            figure.append(img,caption);
             shots.append(figure);
         }
         panel.append(node('h3','證據截圖'),shots);
+    }
+    if(t.contacts.length){
+        const contacts=node('ul');
+        for(const contact of t.contacts){
+            const item=node('li');
+            item.append(contact.type==='link'?external(contact.value,contact.value):node('span','LINE ID：'+contact.value));
+            contacts.append(item);
+        }
+        panel.append(node('h3','貼文中公開的聯絡方式'),contacts);
     }
     panel.append(node('h3','判斷依據'),node('p',t.basis),node('p','審核：'+t.reviewer+' · '+time.format(new Date(t.reviewedAt))+'（台北時間）','meta'),
         node('h3','處理方式'),node('p',t.handling),button('如果你被列錯了：申請更正',()=>showAppeal(t),'secondary'));
@@ -119,7 +139,7 @@ function fileData(file) {
 async function manage(id) {
     const data=await api('/manage');
     const panel=box(id==='new'?'新增草稿':id?'編輯或審核紀錄':'管理反詐紀錄');
-    panel.append(link('管理首頁','#manage'),node('p','公開文章不含可識別帳號或聯絡方式。原始來源只留在管理端。','notice'));
+    panel.append(link('管理首頁','#manage'));
     if(!id){
         panel.append(link('建立草稿',adminJump('new'),'button'));
         for(const t of data.cases)panel.append(node('p',labels[t.state]||''),link(t.title,adminJump(t.id)));
@@ -134,14 +154,35 @@ async function manage(id) {
         const platform=field(form,'平台',{tag:'select',options:['Threads','Facebook','Instagram','其他'].map(x=>[x,x]),value:values.platform});
         const title=field(form,'標題',{max:100,value:values.title});
         const firstSeen=field(form,'首次發現日期',{type:'date',value:values.firstSeen});
-        const first=field(form,'對照摘要 A（不要填帳號）',{tag:'textarea',max:1200,value:values.comparison?.[0]});
-        const second=field(form,'對照摘要 B（不要填帳號）',{tag:'textarea',max:1200,value:values.comparison?.[1]});
-        const others=field(form,'其他對照摘要（每則以空白行分開，選填）',{tag:'textarea',max:5000,required:false,value:values.comparison?.slice(2).join('\n\n')});
+        const accountName=field(form,'公開帳號名稱',{max:100,value:values.accountName});
+        const accountUrl=field(form,'公開個人頁連結',{type:'url',max:500,value:values.accountUrl});
+        const classification=field(form,'判斷狀態',{tag:'select',options:[['suspected','疑似詐騙'],['confirmed','已確認']],value:values.classification});
+        const postFields=[], postsBox=node('div');
+        postsBox.append(node('h3','貼文證據'),node('p','保留貼文全文；請遮蔽姓名、電話、地址、證件號碼，以及受害者或其他無關人士的資料。'));
+        form.append(postsBox);
+        function addPost(value={}){
+            const group=node('fieldset'), index=postFields.length+1;
+            group.append(node('legend','貼文 '+index));
+            const name=field(group,'發文帳號名稱',{max:100,value:value.accountName});
+            const url=field(group,'貼文連結',{type:'url',max:500,value:value.url});
+            const text=field(group,'貼文全文（已遮蔽個資）',{tag:'textarea',max:12000,value:value.text});
+            const record={name,url,text};postFields.push(record);postsBox.append(group);
+            if(index>2) group.append(button('移除這則貼文',()=>{postFields.splice(postFields.indexOf(record),1);group.remove();addMore.disabled=false;},'secondary'));
+        }
+        const addMore=button('新增一則貼文',()=>{addPost();addMore.disabled=postFields.length>=6;},'secondary');
+        for (const value of values.posts || [{text:values.comparison?.[0],url:values.sourceUrls?.[0]},{text:values.comparison?.[1],url:values.sourceUrls?.[1]}]) addPost(value);
+        addMore.disabled=postFields.length>=6;
+        form.append(addMore);
+        const lines=value=>value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+        const contactIds=field(form,'對方公開的 LINE ID（每行一個，可留空）',{tag:'textarea',max:400,required:false,value:values.contacts?.filter(c=>c.type==='lineId').map(c=>c.value).join('\n')});
+        const contactLinks=field(form,'對方公開的 LINE 連結（每行一個，可留空）',{tag:'textarea',max:3100,required:false,value:values.contacts?.filter(c=>c.type==='link').map(c=>c.value).join('\n')});
         const basis=field(form,'判斷依據',{tag:'textarea',max:1500,value:values.basis});
         const handling=field(form,'處理方式',{tag:'textarea',max:1000,value:values.handling});
-        const sources=field(form,'原始證據網址（每行一個，僅管理端）',{tag:'textarea',max:3100,required:false,value:values.sourceUrls?.join('\n')});
         submit(form,'儲存草稿',async ()=>{
-            const payload={platform:platform.value,title:title.value,firstSeen:firstSeen.value,comparison:[first.value,second.value,...others.value.trim().split(/\n\s*\n/).filter(Boolean)],basis:basis.value,handling:handling.value,sourceUrls:sources.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)};
+            const payload={platform:platform.value,title:title.value,firstSeen:firstSeen.value,accountName:accountName.value,accountUrl:accountUrl.value,
+                classification:classification.value,posts:postFields.map(p=>({accountName:p.name.value,url:p.url.value,text:p.text.value})),
+                contacts:[...lines(contactIds.value).map(value=>({type:'lineId',value})),...lines(contactLinks.value).map(value=>({type:'link',value}))],
+                basis:basis.value,handling:handling.value};
             const result=await api('/manage'+(existing?'/'+encodeURIComponent(id):''),existing?'PUT':'POST',payload);
             if(result.id){location.hash=adminJump(result.id);}else{await route();view.prepend(node('p','草稿已儲存。','notice'));}
         });
@@ -149,15 +190,16 @@ async function manage(id) {
     }
     if(!existing)return panel;
     panel.append(node('h3','內部來源'));
-    for(const url of values.sourceUrls)panel.append(node('p',url));
+    const sourceUrls=values.posts?.map(p=>p.url)||values.sourceUrls||[];
+    for(const url of sourceUrls)panel.append(node('p',url));
     panel.append(node('h3','已上傳截圖'));
     for(const image of existing.images){
         panel.append(link(time.format(new Date(image.captured_at))+'（預覽遮蔽圖）',endpoint+'/manage/'+encodeURIComponent(id)+'/images/'+encodeURIComponent(image.id)),node('p',image.source_url,'meta'));
     }
-    if(editable && values.sourceUrls.length){
-        const form=node('form');const origin=field(form,'對應的原始證據',{tag:'select',options:values.sourceUrls.map(url=>[url,url])});
+    if(editable && values.posts?.length){
+        const form=node('form');const origin=field(form,'對應的原始證據',{tag:'select',options:sourceUrls.map(url=>[url,url])});
         const image=field(form,'選擇已遮蔽截圖',{type:'file'});image.accept='image/png,image/jpeg,image/webp';
-        const at=field(form,'擷取時間（台北時間）',{type:'datetime-local'}), ok=check(form,'已先遮蔽姓名、頭像、人臉、聯絡資料和其他可識別內容。');
+        const at=field(form,'擷取時間（台北時間）',{type:'datetime-local'}), ok=check(form,'已遮蔽真名、人臉、電話、地址、證件號碼，以及留言者、受害者、按讚者的姓名和頭像。');
         submit(form,'加入遮蔽截圖',async ()=>{
             const file=image.files?.[0];if(!file||file.size>1_100_000)throw new Error('請選擇小於 1.1 MB 的遮蔽圖片。');
             await api('/manage/'+encodeURIComponent(id)+'/images','POST',{image:await fileData(file),capturedAt:new Date(at.value+':00+08:00').toISOString(),redacted:ok.checked,sourceUrl:origin.value});
@@ -167,10 +209,11 @@ async function manage(id) {
     if(data.canReview && ['draft','public'].includes(existing.case.state)){
         const form=node('form'), publishing=existing.case.state==='draft';
         form.append(node('h3',publishing?'公開前逐項核對':'下架紀錄'));
-        const reviewed=publishing?check(form,'我已比對原始來源並逐張確認：公開文字、截圖及網址均不會暴露可識別資訊。'):null;
+        const reviewed=publishing?check(form,'我已比對公開原文，確認帳號和聯絡方式是對方自行公開，其他個人資料已在文字和截圖中遮蔽。'):null;
+        const confirmed=publishing && values.classification==='confirmed'?check(form,'我已核對足以確認的證據，不是只看貼文相同。'):null;
         const reason=publishing?null:field(form,'下架原因',{tag:'textarea',max:600});
         submit(form,publishing?'核准公開':'確認下架',async ()=>{
-            await api('/manage/'+encodeURIComponent(id)+'/review','POST',publishing?{action:'publish',redactionReviewed:reviewed.checked}:{action:'withdraw',reason:reason.value});
+            await api('/manage/'+encodeURIComponent(id)+'/review','POST',publishing?{action:'publish',redactionReviewed:reviewed.checked,confirmationReviewed:confirmed?.checked===true}:{action:'withdraw',reason:reason.value});
             await route();
         });panel.append(form);
     }
@@ -183,8 +226,9 @@ async function manage(id) {
             panel.append(node('p',time.format(new Date(appeal.at))+' · '+topicNames[appeal.topic]+'：'+appeal.reason));
             if(appeal.resolved_at){panel.append(node('p','已結案','meta'));continue;}
             const form=node('form'), reason=field(form,'核對結果',{tag:'textarea',max:600});
+            const verdict=field(form,'核對結果',{tag:'select',options:[['no','未成立'],['yes','成立並下架（記錄帳號可能被盜用）']]});
             submit(form,'更正申請結案',async ()=>{
-                await api('/manage/'+encodeURIComponent(id)+'/appeals/'+encodeURIComponent(appeal.id)+'/resolve','POST',{reason:reason.value});await route();
+                await api('/manage/'+encodeURIComponent(id)+'/appeals/'+encodeURIComponent(appeal.id)+'/resolve','POST',{reason:reason.value,upheld:verdict.value==='yes'});await route();
             });panel.append(form);
         }
     }

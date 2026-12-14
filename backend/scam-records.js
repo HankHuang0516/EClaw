@@ -36,7 +36,7 @@ function prepare(pool) {
     return prepared.get(pool);
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const caseKeys = ['platform','title','firstSeen','comparison','basis','handling','sourceUrls'];
+const caseKeys = ['platform','title','firstSeen','accountName','accountUrl','posts','contacts','classification','basis','handling'];
 function fail(http, code) { throw Object.assign(new Error(code), { http, code }); }
 function object(body, keys) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k=>!keys.includes(k))) fail(400,'INVALID');
@@ -55,30 +55,70 @@ function day(v) {
     if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0,10) !== v) fail(400,'INVALID');
     return v;
 }
-function source(v) {
+const forbiddenEvidence = /[A-Z][12]\d{8}|(?:\+886[\s-]?|0)9(?:[\s-]?\d){8}\b|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|\b(?:sk-|ghp_|github_pat_|wmcp_|Bearer\s+)[A-Za-z0-9_-]{8,}/iu;
+function evidenceText(value, max) {
+    const v = text(value,max,false);
+    if (forbiddenEvidence.test(v.normalize('NFKC'))) fail(400,'PRIVATE_TEXT');
+    return v;
+}
+const handle = /^[\p{L}\p{N}_.@-]{1,80}$/u;
+const blockedSegment = /^(?:login|l\.php|share|sharer|redirect|oauth|accounts|help|explore|settings)$/i;
+function socialUrl(v, use) {
     try {
         const u = new URL(v);
         if (typeof v !== 'string' || v.length > 500 || u.protocol !== 'https:' || u.username || u.password || u.port ||
-            !/^(?:www\.)?(?:threads\.(?:com|net)|facebook\.com|instagram\.com)$/i.test(u.hostname)) fail(400,'INVALID');
-        // Provenance for reviewers only; this service never fetches the originals.
-        return u.origin + u.pathname;
+            !/^(?:www\.)?(?:threads\.(?:com|net)|facebook\.com|instagram\.com)$/i.test(u.hostname) ||
+            /%(?:2f|5c|00|0a|0d)/i.test(u.pathname)) fail(400,'INVALID');
+        const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+        if (!parts.length || parts.some(x=>!handle.test(x)||blockedSegment.test(x))) fail(400,'INVALID');
+        const host = u.hostname.replace(/^www\./,'');
+        const valid = host.startsWith('threads.') ?
+            parts[0].startsWith('@') && (use==='profile' ? parts.length===1 : parts.length===3 && parts[1]==='post') :
+            host==='instagram.com' ?
+                (use==='profile' ? parts.length===1 && !/^(?:p|reel|stories)$/i.test(parts[0]) : parts.length===2 && /^(?:p|reel)$/.test(parts[0])) :
+                (use==='profile' ? parts.length===1 && (parts[0]!=='profile.php'||/^\d{1,30}$/.test(u.searchParams.get('id')||'')) :
+                    (parts.length===3 && parts[1]==='posts') || (parts.length===4 && parts[0]==='groups' && ['posts','permalink'].includes(parts[2])));
+        if (!valid) fail(400,'INVALID');
+        const path = '/'+parts.map(x=>encodeURIComponent(x).replace(/^%40/,'@')).join('/');
+        return u.origin + path + (host==='facebook.com' && path==='/profile.php' ? '?id='+u.searchParams.get('id') : '');
+    } catch { fail(400,'INVALID'); }
+}
+function contactUrl(v) {
+    try {
+        const u = new URL(v);
+        if (typeof v!=='string' || v.length>500 || u.protocol!=='https:' || u.username || u.password || u.port ||
+            !((u.hostname==='line.me' && /^\/ti\/p\/[~@%A-Za-z0-9_.-]+\/?$/.test(u.pathname)) ||
+                (u.hostname==='lin.ee' && /^\/[A-Za-z0-9_-]+\/?$/.test(u.pathname)))) fail(400,'INVALID');
+        return u.origin+u.pathname;
     } catch { fail(400,'INVALID'); }
 }
 function detailsOf(body) {
     object(body, caseKeys);
-    if (!PLATFORM.includes(body.platform) || !Array.isArray(body.comparison) || body.comparison.length < 2 || body.comparison.length > 6 ||
-        !Array.isArray(body.sourceUrls) || body.sourceUrls.length > 6) fail(400,'INVALID');
-    return {
-        platform:body.platform, title:text(body.title,100), firstSeen:day(body.firstSeen),
-        comparison:body.comparison.map(v=>text(v,1200)), basis:text(body.basis,1500),
-        handling:text(body.handling,1000), sourceUrls:[...new Set(body.sourceUrls.map(source))]
-    };
+    if (!PLATFORM.includes(body.platform) || !['suspected','confirmed'].includes(body.classification) ||
+        !Array.isArray(body.posts) || body.posts.length<2 || body.posts.length>6 ||
+        !Array.isArray(body.contacts) || body.contacts.length>6) fail(400,'INVALID');
+    const posts = body.posts.map(p=>{
+        object(p,['accountName','url','text']);
+        return {accountName:evidenceText(p.accountName,100),url:socialUrl(p.url,'post'),text:evidenceText(p.text,12000)};
+    });
+    if (new Set(posts.map(p=>p.url)).size!==posts.length) fail(400,'INVALID');
+    const contacts = body.contacts.map(c=>{
+        object(c,['type','value']);
+        if (c.type==='link') return {type:c.type,value:contactUrl(c.value)};
+        if (c.type!=='lineId' || !/^[A-Za-z0-9_.@-]{1,60}$/.test(c.value||'')) fail(400,'INVALID');
+        return {type:c.type,value:evidenceText(c.value,60)};
+    });
+    return {platform:body.platform,title:text(body.title,100),firstSeen:day(body.firstSeen),
+        accountName:evidenceText(body.accountName,100),accountUrl:socialUrl(body.accountUrl,'profile'),
+        posts,contacts,classification:body.classification,basis:text(body.basis,1500),handling:text(body.handling,1000)};
 }
 function publicView(row, detail = false) {
-    const { platform,title,firstSeen,comparison,basis,handling } = row.details;
-    const card = { id:row.id, platform,title,firstSeen,evidenceCount:comparison.length,classification:'suspected' };
-    return detail ? { ...card, comparison, basis, handling, reviewedAt:row.reviewed_at,
-        reviewer:row.review_actor === 'commander' ? '總指揮' : '網站管理者', images:(row.images || []).map(({id,capturedAt})=>({id,capturedAt})) } : card;
+    const {platform,title,firstSeen,accountName,accountUrl,posts,contacts,classification,comparison,basis,handling}=row.details;
+    const card = {id:row.id,platform,title,firstSeen,accountName,accountUrl,
+        evidenceCount:(posts || comparison || []).length,classification:classification || 'suspected'};
+    return detail ? {...card,posts:posts || [],comparison:posts ? undefined : comparison,contacts:contacts || [],basis,handling,
+        reviewedAt:row.reviewed_at,reviewer:row.review_actor==='commander'?'總指揮':'網站管理者',
+        images:(row.images || []).map(i=>({id:i.id,capturedAt:i.capturedAt,sourceUrl:posts ? i.sourceUrl : undefined}))} : card;
 }
 async function tx(pool, operation) {
     const client = await pool.connect();
@@ -150,7 +190,7 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
         const p = await openPool();
         const row = (await p.query(sameCase+" AND state='public'",[idOf(req.params.id)])).rows[0];
         if (!row) fail(404,'NOT_FOUND');
-        row.images = (await p.query('SELECT id,captured_at AS "capturedAt" FROM scam_record_images WHERE case_id=$1 ORDER BY captured_at,id',[row.id])).rows;
+        row.images = (await p.query('SELECT id,captured_at AS "capturedAt",source_url AS "sourceUrl" FROM scam_record_images WHERE case_id=$1 ORDER BY captured_at,id',[row.id])).rows;
         res.json({case:publicView(row,true)});
     }));
     r.get('/api/cases/:id/images/:image',guard(async (req,res)=>{
@@ -225,7 +265,7 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     m.post('/:id/images',guard(async (req,res)=>{
         const id = idOf(req.params.id), iid = crypto.randomUUID();
         object(req.body,['redacted','image','capturedAt','sourceUrl']);
-        const provenance = source(req.body.sourceUrl);
+        const provenance = socialUrl(req.body.sourceUrl,'post');
         if (req.body.redacted !== true || typeof req.body.image !== 'string' || req.body.image.length > 1_500_000 ||
             !/^[A-Za-z0-9+/]+={0,2}$/.test(req.body.image) || typeof req.body.capturedAt !== 'string') fail(400,'INVALID');
         const at = new Date(req.body.capturedAt);
@@ -241,7 +281,7 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
         await tx(p,async c=>{
             const draft = await find(c,id,true);
             if (draft.state !== 'draft') fail(409,'STATE');
-            if (!draft.details.sourceUrls.includes(provenance)) fail(400,'INVALID');
+            if (!draft.details.posts?.some(post=>post.url===provenance)) fail(400,'INVALID');
             if ((await c.query('SELECT id FROM scam_record_images WHERE case_id=$1 LIMIT 6',[id])).rows.length >= 6) fail(409,'IMAGE_LIMIT');
             await c.query('INSERT INTO scam_record_images(id,case_id,image,captured_at,source_url) VALUES ($1,$2,$3,$4,$5)',[iid,id,png,at,provenance]);
             await event(c,id,req.scamActor,'image-added',['images']);
@@ -250,14 +290,15 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     }));
     m.post('/:id/review',manager,guard(async (req,res)=>{
         const id = idOf(req.params.id), p = await openPool(), { action }=req.body || {};
-        object(req.body,['action','redactionReviewed','reason']);
+        object(req.body,['action','redactionReviewed','confirmationReviewed','reason']);
         await tx(p,async c=>{
             const row = await find(c,id,true);
             if (action==='publish') {
                 if (row.state!=='draft') fail(409,'STATE');
                 const captures=(await c.query('SELECT source_url FROM scam_record_images WHERE case_id=$1',[id])).rows;
-                if (req.body.redactionReviewed!==true || row.details.sourceUrls.length<2 || !captures.length ||
-                    captures.some(img=>!row.details.sourceUrls.includes(img.source_url))) fail(409,'REVIEW_REQUIRED');
+                if (req.body.redactionReviewed!==true || !row.details.posts || !captures.length ||
+                    (row.details.classification==='confirmed' && req.body.confirmationReviewed!==true) ||
+                    captures.some(img=>!row.details.posts.some(post=>post.url===img.source_url))) fail(409,'REVIEW_REQUIRED');
                 await c.query("UPDATE scam_record_cases SET state='public',review_actor=$2,reviewed_at=NOW(),changed_at=NOW() WHERE id=$1",[id,req.scamActor]);
                 await event(c,id,req.scamActor,'published',['state']);
             } else if (action==='withdraw') {
@@ -271,15 +312,25 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     }));
     m.post('/:id/appeals/:aid/resolve',manager,guard(async (req,res)=>{
         const id=idOf(req.params.id), aid=idOf(req.params.aid), p=await openPool();
-        object(req.body,['reason']);
+        object(req.body,['reason','upheld']);
         const reason=text(req.body.reason,600);
+        if (typeof req.body.upheld!=='boolean') fail(400,'INVALID');
         await inbox.prepare(p);
         await tx(p,async c=>{
-            await find(c,id,true);
+            const record=await find(c,id,true);
             const row=(await c.query('UPDATE scam_record_appeals SET resolved_at=NOW() WHERE id=$1 AND case_id=$2 AND resolved_at IS NULL RETURNING id',[aid,id])).rows[0];
             if(!row) fail(404,'NOT_FOUND');
             await c.query("UPDATE aihankapps_hub_notes SET state='done',updated_at=NOW() WHERE ref=$1",['human-scam-'+aid]);
-            await event(c,id,req.scamActor,'appeal-resolved',['appeals'],reason);
+            await event(c,id,req.scamActor,req.body.upheld?'appeal-upheld':'appeal-resolved',['appeals'],reason);
+            if (req.body.upheld) {
+                const withdrawal='更正申請成立，帳號可能被盜用。';
+                if (record.state==='public') {
+                    await c.query("UPDATE scam_record_cases SET state='withdrawn',changed_at=NOW() WHERE id=$1",[id]);
+                    await event(c,id,req.scamActor,'withdrawn',['state'],withdrawal);
+                } else {
+                    await event(c,id,req.scamActor,'appeal-note',['appeals'],withdrawal);
+                }
+            }
         });
         res.json({saved:true});
     }));

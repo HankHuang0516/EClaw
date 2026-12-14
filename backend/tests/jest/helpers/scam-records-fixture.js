@@ -7,14 +7,19 @@ const inbox=require('../../../aihankapps-hub-inbox');
 const id='10000000-0000-4000-8000-000000000001';
 const second='10000000-0000-4000-8000-000000000002';
 const imageId='20000000-0000-4000-8000-000000000001';
-const firstSource='https://www.threads.com/@synthetic/post/example-A';
-const secondSource='https://www.threads.com/@synthetic/post/example-B';
+const firstSource='https://www.threads.com/@qa-fake-shop-a/post/example-A';
+const secondSource='https://www.threads.com/@qa-fake-shop-b/post/example-B';
 const now=new Date('2026-12-14T08:00:00Z');
 const sample={
     platform:'Threads', title:'兩篇贈物文都要求先付運費', firstSeen:'2026-12-14',
-    comparison:['展示用假案例 A：贈送茶具。\n請先支付運費，才會安排寄送。','展示用假案例 B：贈送書籍。\n請先支付運費，才會安排寄送。'],
-    basis:'兩篇貼文使用相同的預付運費說明；沒有付款紀錄，不能以相同文案判定詐騙。',
-    handling:'先停止轉帳，保留交易證據，並向平台或 165 查證。',sourceUrls:[firstSource,secondSource]
+    accountName:'@qa-fake-shop-a',accountUrl:'https://www.threads.com/@qa-fake-shop-a',classification:'suspected',
+    posts:[
+        {accountName:'@qa-fake-shop-a',url:firstSource,text:'【展示資料】贈送茶具一組。請先支付運費，才會安排寄送。\n有意者請用貼文公開的 LINE 聯絡。'},
+        {accountName:'@qa-fake-shop-b',url:secondSource,text:'【展示資料】贈送書籍數本。請先支付運費，才會安排寄送。\n可寄送，暫不面交。'}
+    ],
+    basis:'兩個公開帳號張貼不同贈物，卻使用相同的預付運費說明。沒有付款紀錄，這是待查證的線索。',
+    handling:'Wishlist 已暫時撤下 2 件展示用刊登，避免訪客誤轉帳。',
+    contacts:[{type:'lineId',value:'qa.fake.line.demo'},{type:'link',value:'https://line.me/ti/p/~qa.fake.line.demo'}]
 };
 async function fakeImage(){
     const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="920" height="280"><rect width="920" height="280" rx="16" fill="#e2eee7"/><rect x="34" y="26" width="265" height="40" rx="10" fill="#22574e"/><text x="53" y="53" font-family="sans-serif" font-size="21" fill="white">SYNTHETIC EVIDENCE</text><rect x="34" y="99" width="640" height="28" fill="#f9fffb"/><text x="40" y="120" font-size="16" font-family="sans-serif">Example: freight must be paid before delivery.</text><rect x="35" y="159" width="650" height="21" rx="4" fill="#526568"/><rect x="35" y="199" width="420" height="21" rx="4" fill="#526568"/></svg>');
@@ -41,7 +46,7 @@ function fixture({png,origin='http://127.0.0.1:12345'}={}){
         if(matches(sql,/SELECT i.image/)) result=rows.images.filter(x=>x.case_id===a&&x.id===b&&rows.cases.some(t=>t.id===a&&t.state==='public'));
         else if(matches(sql,/SELECT .* FROM scam_record_cases WHERE id/)) result=rows.cases.filter(x=>x.id===a&&(!sql.includes("state='public'")||x.state==='public'));
         else if(matches(sql,/SELECT .* FROM scam_record_cases/)) result=rows.cases.filter(x=>!sql.includes("state='public'")||x.state==='public');
-        else if(matches(sql,/SELECT .* FROM scam_record_images/)) result=rows.images.filter(x=>x.case_id===a&&(!b||x.id===b)).map(x=>({...x,capturedAt:x.captured_at}));
+        else if(matches(sql,/SELECT .* FROM scam_record_images/)) result=rows.images.filter(x=>x.case_id===a&&(!b||x.id===b)).map(x=>({...x,capturedAt:x.captured_at,sourceUrl:x.source_url}));
         else if(matches(sql,/SELECT .* FROM scam_record_events/)) result=rows.events.filter(x=>x.case_id===a);
         else if(matches(sql,/SELECT .* FROM scam_record_appeals/)) result=rows.appeals.filter(x=>x.case_id===a&&(!b||x.topic===b&&x.reason===c));
         else if(matches(sql,/INSERT INTO scam_record_cases/)) rows.cases.push({id:a,state:'draft',details:JSON.parse(b),changed_at:now});

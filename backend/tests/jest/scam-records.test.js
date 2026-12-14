@@ -13,7 +13,7 @@ const muse=(req, f)=>req.set('Authorization','Bearer '+passcode(f.secret,'muse-5
 const manager=(req, f)=>req.set('Authorization','Bearer '+passcode(f.secret,'commander'));
 const appeal={topic:'compromised',reason:'這筆紀錄描述的情境有誤，請重新核對原始資料。'};
 
-test('anonymous list and detail project only redacted fields; drafts and images are gated', async()=>{
+test('public list and detail expose approved evidence; drafts and images are gated', async()=>{
     const f=setup(), a=await request(f.app);
     const list=await a.get(uri+'/cases').expect(200);
     expect(list.headers['x-robots-tag']).toBe('noindex, nofollow');
@@ -22,7 +22,11 @@ test('anonymous list and detail project only redacted fields; drafts and images 
     const detail=await a.get(uri+'/cases/'+id).expect(200);
     expect(detail.body.case.images.map(x=>x.id)).toEqual([imageId]);
     expect(detail.body.case.classification).toBe('suspected');
-    expect(JSON.stringify(detail.body)).not.toContain(firstSource);
+    expect(list.body.cases[0]).toMatchObject({accountName:sample.accountName,accountUrl:sample.accountUrl,evidenceCount:2});
+    expect(detail.body.case.posts).toEqual(sample.posts);
+    expect(detail.body.case.contacts).toEqual(sample.contacts);
+    expect(detail.body.case.images[0].sourceUrl).toBe(firstSource);
+    expect(JSON.stringify(detail.body)).not.toMatch(/review_actor|changed_at|appeals|captured_at|base64/);
     await a.get(uri+'/cases/'+second).expect(404);
     await a.get(uri+'/cases/'+second+'/images/'+imageId).expect(404);
     await a.get(uri+'/cases/'+id+'/images/'+imageId).expect('content-type',/image\/png/).expect(200);
@@ -76,8 +80,8 @@ test('appeal goes into one private alert without reason or contact; manager clos
     const p=await muse(a.get(uri+'/manage/'+id),f).expect(200);
     expect(p.body.appeals).toEqual([]);
     const resolve=uri+'/manage/'+id+'/appeals/'+aid+'/resolve';
-    await muse(a.post(resolve),f).send({reason:'經核對已回覆。'}).expect(403);
-    await admin(a.post(resolve)).send({reason:'經核對已回覆。'}).expect(200);
+    await muse(a.post(resolve),f).send({reason:'經核對已回覆。',upheld:false}).expect(403);
+    await admin(a.post(resolve)).send({reason:'經核對已回覆。',upheld:false}).expect(200);
     expect(f.rows().notes[0].state).toBe('done');
     expect(f.rows().events[0].action).toBe('appeal-resolved');
 });
@@ -89,4 +93,46 @@ test('alert write failure rolls back appeal and does not claim success',async()=
         expect(p.body).toEqual({error:'UNAVAILABLE'});
         expect(f.rows().appeals).toHaveLength(0);
     } finally {fixture.rejectAlert=false;}
+});
+
+test.each([
+    {accountUrl:'javascript:alert(1)'}, {accountUrl:'https://threads.com.evil.invalid/@qa'},
+    {accountUrl:'https://www.facebook.com/l.php?u=https://evil.invalid'},
+    {contacts:[{type:'link',value:'https://evil.invalid/switch'}]},
+    {posts:[sample.posts[0],sample.posts[0]]},
+    {posts:[{...sample.posts[0],text:'電話 0912-345-678' },sample.posts[1]]},
+    {posts:[{...sample.posts[0],text:'email qa@example.invalid' },sample.posts[1]]}
+])('invalid public evidence cannot be saved: %j',async patch=>{
+    const f=setup(),a=await request(f.app);
+    await admin(a.post(uri+'/manage')).send({...sample,...patch}).expect(400);
+    expect(f.rows().events).toHaveLength(0);
+});
+test('authorized profile and post URLs drop tracking and strip fragments',async()=>{
+    const f=setup(),a=await request(f.app);
+    const {body}=await admin(a.post(uri+'/manage')).send({...sample,accountUrl:sample.accountUrl+'/?utm_source=private#fragment',
+        posts:[{...sample.posts[0],url:firstSource+'?tracking=private#foo'},sample.posts[1]]}).expect(201);
+    const record=await admin(a.get(uri+'/manage/'+body.id)).expect(200);
+    expect(record.body.case.details.accountUrl).toBe(sample.accountUrl);
+    expect(record.body.case.details.posts[0].url).toBe(firstSource);
+});
+test('confirmed status requires independent manager attestation in addition to redaction',async()=>{
+    const f=setup(),a=await request(f.app);
+    const {body}=await muse(a.post(uri+'/manage'),f).send({...sample,classification:'confirmed'}).expect(201);
+    const path=uri+'/manage/'+body.id;
+    await muse(a.post(path+'/images'),f).send({redacted:true,image:img.toString('base64'),capturedAt:'2026-12-14T08:00:00Z',sourceUrl:firstSource}).expect(201);
+    await manager(a.post(path+'/review'),f).send({action:'publish',redactionReviewed:true}).expect(409);
+    await manager(a.post(path+'/review'),f).send({action:'publish',redactionReviewed:true,confirmationReviewed:true}).expect(200);
+    expect((await a.get(uri+'/cases/'+body.id).expect(200)).body.case.classification).toBe('confirmed');
+});
+test('upheld appeal atomically withdraws the whole case and its image with a possible compromise audit note',async()=>{
+    const f=setup(),a=await request(f.app);
+    await a.post(uri+'/cases/'+id+'/appeals').set('Origin',origin).send(appeal).expect(201);
+    const aid=f.rows().appeals[0].id;
+    await admin(a.post(uri+'/manage/'+id+'/appeals/'+aid+'/resolve')).send({reason:'原始帳號已提出可信的更正證據。',upheld:true}).expect(200);
+    await a.get(uri+'/cases/'+id).expect(404);
+    await a.get(uri+'/cases/'+id+'/images/'+imageId).expect(404);
+    expect((await a.get(uri+'/cases')).body.cases).toEqual([]);
+    expect(f.rows().events.map(e=>e.action)).toEqual(['appeal-upheld','withdrawn']);
+    expect(f.rows().events[1].reason).toContain('帳號可能被盜用');
+    expect(f.rows().notes[0].state).toBe('done');
 });

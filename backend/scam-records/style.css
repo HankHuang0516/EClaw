@@ -15,3 +15,5 @@ label{display:grid;gap:4px;margin:10px 0;font-weight:650}label.check{display:fle
 .actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.notice{border-left:4px solid #bb7640;padding:8px 12px;background:#fff3d9}.error{color:#912c21;font-weight:650}footer{border-top:1px solid var(--border);padding:4px 0 24px;margin-top:24px}
 dialog{width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);border:1px solid var(--border);border-radius:12px;padding:18px;color:var(--ink);overflow:auto}dialog::backdrop{background:#1028229c}
 @media(max-width:560px){main,footer{width:calc(100% - 24px)}.hero{margin:14px 0;padding:17px}.hero p{margin-bottom:0}.grid,.comparison{grid-template-columns:minmax(0,1fr)}}
+.comparison section{min-width:0}.comparison h4{margin:0;font-size:1rem;overflow-wrap:anywhere}.comparison a{display:inline-block;margin-bottom:8px}.sample{line-height:1.65}.panel>.tag{margin-bottom:12px}
+fieldset{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:8px}legend{font-weight:700}
