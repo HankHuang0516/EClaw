@@ -20,8 +20,8 @@
 //
 // Cost (Hank 2026-12-13: 「不要把成本轉嫁到後端」「以最低成本走被動更新」「中樞都要走被動式智慧更新 不要手動去部署浪費token」):
 // nothing here asks the hub for anything and nothing polls it. Two fingerprints decide what is sent:
-//   - the state the page shows (statuses, roles, who works where, the newest events, usage in 5 % steps) and what is
-//     pending: when it changes,
+//   - the state the page shows (statuses, roles, who works where, the newest events, usage in 5 % steps, extra tokens
+//     per 億 left or 5 % used) and what is pending: when it changes,
 //     it is sent within minutes. `node agents.js --check` (run every minute by a LaunchAgent, local files only, no
 //     network) prints CHANGED, and only then does the collection run (`aihankapps-hub-collect --only agents`), at most
 //     every 5 minutes (the page reads its data every 5 minutes).
@@ -402,13 +402,16 @@ const awaitingApproval = (pending, node) => pending.filter(p => p.node === node 
 // The Muse page's own status line: empty or 閒置 when it is idle, the step it is on while it works.
 const tabBusy = tab => typeof tab.state === 'string' && tab.state.trim() !== '' && !/閒置|idle|沒反應/i.test(tab.state);
 
+// Extra tokens it can go on with: the console's own rule (an amount it could not read counts as some left).
+const extraAvailable = u => !!u && u.hasExtra === true && (u.extraLeft == null || u.extraLeft > 0);
+
 function museStatus(tab, usage, act, now, standbyOnly, stuckReport) {
   if (!tab) return 'unknown';
   if (!tab.alive) return 'offline';
   if ((tab.undelivered || []).length || tab.stuckAllow > 0 || stuckReport) return 'stuck';
   if (tab.cards > 0) return 'waiting';
   if ((act && act.lastAt && now - act.lastAt <= ACTIVE_MS) || tabBusy(tab)) return 'working';
-  if (usage && usage.left <= 3 && !(usage.hasExtra && usage.extraLeft > 0)) return 'resting';
+  if (usage && usage.left <= 3 && !extraAvailable(usage)) return 'resting';
   return standbyOnly ? 'standby' : 'idle';
 }
 
@@ -421,14 +424,34 @@ function dotStatus(dot) {
   return 'idle';
 }
 
+// A Muse's newest usage reading. The console keeps two: its summary in state.json (rate, reset time, when it reaches 3 %)
+// and the readings it saved from the Muse's settings page in usage.json (hist; the last one is the newest, and only it
+// says whether the extra tokens expire). The extra-token fields come from whichever is newer; with no summary at all,
+// the saved reading alone.
+const lastSaved = entry => { const h = entry && Array.isArray(entry.hist) ? entry.hist : []; const r = h[h.length - 1]; return r && typeof r === 'object' ? r : null; };
+function usageReading(summary, saved) {
+  const last = lastSaved(saved);
+  if (!last) return summary || null;
+  if (!summary) return typeof last.left === 'number' ? last : null;
+  if ((ms(last.at) || 0) < (ms(summary.at) || 0)) return summary;
+  return { ...summary, hasExtra: last.hasExtra, extraLeft: last.extraLeft, extraUsed: last.extraUsed, extraNoExpiry: last.extraNoExpiry };
+}
+
 // Weekly usage → the node's usage block and how far the week has come back (the revive ring).
+// Extra tokens (Hank 2026-12-14「把額外剩餘用量資訊也標在中樞Agent 動態裡面」), only when the Muse has some:
+// extraLeft (tokens left, rounded to a whole token, since 「1.1 億」 read from the page is 110000000.00000001; null when
+// the page says there are some but not how many), extraUsedPct (how much of them is used) and extraNoExpiry.
 function museUsage(u, now) {
   if (!u || typeof u.left !== 'number') return {};
   const resetAt = ms(u.resetAt), lowAt = ms(u.at3);
   const usage = { leftPct: clamp(round(u.left, 0), 0, 100), resetAt: resetAt && resetAt > now - DAY && resetAt < now + 8 * DAY ? resetAt : null,
     perHour: typeof u.rate === 'number' && Number.isFinite(u.rate) ? clamp(round(u.rate, 2), 0, 100) : null,
     lowAt: lowAt && lowAt > now - DAY && lowAt < now + 8 * DAY ? lowAt : null };
-  if (u.hasExtra && Number.isSafeInteger(u.extraLeft) && u.extraLeft >= 0) usage.extraLeft = u.extraLeft;
+  if (u.hasExtra === true) {
+    usage.extraLeft = typeof u.extraLeft === 'number' && Number.isFinite(u.extraLeft) && u.extraLeft >= 0 && u.extraLeft <= 1e13 ? Math.round(u.extraLeft) : null;
+    if (typeof u.extraUsed === 'number' && Number.isFinite(u.extraUsed)) usage.extraUsedPct = clamp(round(u.extraUsed, 0), 0, 100);
+    if (u.extraNoExpiry === true) usage.extraNoExpiry = true;
+  }
   const revive = usage.resetAt ? { pct: clamp(round((now - (usage.resetAt - WEEK)) / WEEK * 100, 1), 0, 100), at: usage.resetAt } : undefined;
   return { usage, revive };
 }
@@ -540,7 +563,7 @@ function verifierState(dir, now, read = fs.readFileSync) {
 
 // ── Snapshot ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [], pending = [] }) {
+function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [], pending = [], savedUsage = null }) {
   const nodes = [], links = [], events = [];
   // A Muse can have two tabs open on the same chat; either one being busy counts.
   const tabs = new Map();
@@ -585,7 +608,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   }
 
   for (const label of [...muses].sort(museOrder)) {
-    const id = nodeId(label), tab = tabs.get(label), u = usageBy[label], a = act.per[label];
+    const id = nodeId(label), tab = tabs.get(label), u = usageReading(usageBy[label], savedUsage && savedUsage[label]), a = act.per[label];
     const primaryOf = Object.entries(platforms).filter(([, p]) => p.primary === label).map(([k]) => k);
     const standbyOf = Object.entries(platforms).filter(([, p]) => p.standby === label).map(([k]) => k);
     const task = a && a.task;
@@ -650,14 +673,19 @@ function strip(n) {
 
 // Everything but the time it was read: any difference at all (the mirror's pending included).
 const fingerprint = (snap, pending = []) => sha(JSON.stringify({ ...snap, asOf: 0, pending }));
-// Only what the page shows as state: statuses, roles, who works where, the newest events, usage in 5 % steps, what the
-// agents and platforms got done. Counters (a tool's clicks), rates, meta rows, the revive ring and tab reconnects (they
-// come every few minutes and change nothing anyone acts on) are left out. What is pending counts: a new question, card
-// or merge request goes out within minutes, and so does one being answered.
+// Extra tokens in coarse steps (12/14): a whole 億 (100 million) left, every 5 % used, whether any are left, whether
+// they expire. A Muse working on its extra tokens changes the exact number at every reading; only a step is a change.
+const EXTRA_STEP = 1e8;
+const extraStep = u => (!u || u.extraLeft === undefined ? null
+  : [u.extraLeft === null ? -1 : Math.floor(u.extraLeft / EXTRA_STEP), u.extraLeft !== 0, Math.floor((u.extraUsedPct || 0) / 5), u.extraNoExpiry === true]);
+// Only what the page shows as state: statuses, roles, who works where, the newest events, usage in 5 % steps (extra
+// tokens in the steps above), what the agents and platforms got done. Counters (a tool's clicks), rates, meta rows, the
+// revive ring and tab reconnects (they come every few minutes and change nothing anyone acts on) are left out. What is
+// pending counts: a new question, card or merge request goes out within minutes, and so does one being answered.
 function stateFingerprint(snap, pending = []) {
   return sha(JSON.stringify({
     pending: pending.map(p => [p.at, p.node, p.kind, p.dispatch || null]),
-    nodes: snap.nodes.map(n => [n.id, n.kind, n.label, n.role || '', n.status, n.group || '', n.usage ? Math.floor(n.usage.leftPct / 5) : null, n.work && n.kind !== 'tool' ? [n.work.done24h, n.work.active] : null]),
+    nodes: snap.nodes.map(n => [n.id, n.kind, n.label, n.role || '', n.status, n.group || '', n.usage ? [Math.floor(n.usage.leftPct / 5), extraStep(n.usage)] : null, n.work && n.kind !== 'tool' ? [n.work.done24h, n.work.active] : null]),
     links: snap.links.map(l => [l.from, l.to, l.kind, l.label || '']),
     events: snap.events.filter(e => e.kind !== 'reconnect').slice(0, 12).map(e => [e.at, e.node, e.kind]),
   }));
@@ -668,6 +696,7 @@ function stateFingerprint(snap, pending = []) {
 // same inputs when nothing changed, so they build the same state fingerprint.
 async function readSnapshot({ now, claude, read, git, gh, workDir, offline }) {
   const consoleState = readJson(path.join(DIRS.console, 'state.json'), read);
+  const savedUsage = readJson(path.join(DIRS.console, 'usage.json'), read);
   const logLines = readTail(path.join(DIRS.console, 'log.jsonl'), 2 * 1024 * 1024, read).split('\n').slice(1);
   // A failed fetch falls back to the refs already here (the offline check reads those too, so the two still agree).
   let roster = null, fetchError = null;
@@ -709,7 +738,7 @@ async function readSnapshot({ now, claude, read, git, gh, workDir, offline }) {
   if (!offline && gh) closeMergedRequests(waiting, gh);
   writeJson(pendingFile, waiting);
   const pending = pendingList(waiting);
-  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger), pending });
+  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger), pending, savedUsage });
   return { snapshot, pending, state: stateFingerprint(snapshot, pending), all: fingerprint(snapshot, pending) };
 }
 
@@ -743,7 +772,7 @@ async function checkAgents({ now = Date.now(), read = fs.readFileSync, git = mak
 }
 
 module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, PENDING_MAX, CARD_WAIT, consoleActivity, dispatchOf, reportOf, updateReports, datedReports,
-  maskText, cleanLine, pendingKindOf, dispatchIn, updatePending, closeMergedRequests, pendingList, museStatus, dotStatus, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
+  maskText, cleanLine, pendingKindOf, dispatchIn, updatePending, closeMergedRequests, pendingList, museStatus, dotStatus, usageReading, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
 
 // `node agents.js --check`: prints CHANGED when the watcher should start a collection; prints nothing otherwise.
 if (require.main === module && process.argv[2] === '--check') {

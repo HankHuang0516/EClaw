@@ -590,6 +590,146 @@ describe('pending for the cloud Duet, mirror only (Hank 2026-12-14)', () => {
     });
 });
 
+describe('extra tokens next to the weekly usage (Hank 2026-12-14「把額外剩餘用量資訊也標在中樞Agent 動態裡面」)', () => {
+    const MIN = 60000;
+    const iso = t => new Date(t).toISOString();
+    const tab = label => ({ label, agent: 'someone_gmail_' + label, alive: true, cards: 0, undelivered: [], stuckAllow: 0, state: '', recent: [] });
+    const byId = snap => Object.fromEntries(snap.nodes.map(n => [n.id, n]));
+    // Synthetic readings only. muse-1: weekly used up, on its extra tokens; muse-2: none; muse-3: an amount read as
+    // 「1.1 億」 (110000000.00000001); muse-4: has some, amount not read; muse-5: only in usage.json.
+    const summary = {
+        'muse-1': { at: iso(NOW - 2 * HOUR), left: 0, plan: '免費方案', hasExtra: true, extraLeft: 4250000000, extraUsed: 3, resetAt: iso(NOW + 3 * 24 * HOUR) },
+        'muse-2': { at: iso(NOW - HOUR), left: 50, hasExtra: false, extraLeft: null, extraUsed: null },
+        'muse-3': { at: iso(NOW - HOUR), left: 40, hasExtra: true, extraLeft: 1.1 * 1e8, extraUsed: 0 },
+        'muse-4': { at: iso(NOW - HOUR), left: 2, hasExtra: true, extraLeft: null, extraUsed: null }
+    };
+    const saved = {
+        // newer than the summary: its extra fields win, and only it says the tokens never expire
+        'muse-1': { lastTry: iso(NOW), hist: [{ at: iso(NOW - 3 * HOUR), left: 1, used: 99, hasExtra: false }, { at: iso(NOW - HOUR), left: 0, used: 100, hasExtra: true, extraUsed: 4, extraLeft: 4150000000, extraNoExpiry: true }] },
+        // older than the summary: the summary's extra fields stay
+        'muse-3': { hist: [{ at: iso(NOW - 5 * HOUR), left: 45, hasExtra: true, extraUsed: 0, extraLeft: 900000000, extraNoExpiry: true }] },
+        'muse-5': { hist: [{ at: iso(NOW - HOUR), left: 70, used: 30, plan: '免費方案', hasExtra: true, extraUsed: 0, extraLeft: 375000000, extraNoExpiry: true }] }
+    };
+    const consoleState = (usage = summary) => ({ updatedAt: iso(NOW - 5000), tabs: ['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5'].map(tab), usage });
+    const build = (opts = {}) => agents.buildSnapshot({ now: NOW, consoleState: consoleState(opts.summary), logLines: [], roster: null, platformWork: {}, dot: null, verifier: null, claude: null, commanderActiveAt: null, savedUsage: opts.saved === undefined ? saved : opts.saved });
+
+    test('a Muse with extra tokens carries what is left, how much is used and whether they expire; one without has none', () => {
+        const snap = build();
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        const by = byId(snap);
+        expect(by['muse-1'].usage).toMatchObject({ leftPct: 0, extraLeft: 4150000000, extraUsedPct: 4, extraNoExpiry: true });
+        expect(by['muse-1'].status).toBe('idle'); // weekly used up but extra tokens left: not resting
+        expect(Object.keys(by['muse-2'].usage).filter(k => /^extra/.test(k))).toEqual([]);
+        expect(by['muse-3'].usage).toMatchObject({ extraLeft: 110000000, extraUsedPct: 0 });
+        expect(by['muse-3'].usage.extraNoExpiry).toBeUndefined();
+        expect(by['muse-4'].usage.extraLeft).toBeNull();
+        expect(by['muse-4'].status).toBe('idle'); // the console counts an unread amount as some left
+        expect(by['muse-5'].usage).toMatchObject({ leftPct: 70, extraLeft: 375000000, extraUsedPct: 0, extraNoExpiry: true });
+        // without usage.json the summary alone still gives the extra tokens
+        expect(byId(build({ saved: null }))['muse-1'].usage).toMatchObject({ extraLeft: 4250000000, extraUsedPct: 3 });
+        expect(JSON.stringify(snap)).not.toMatch(/gmail|someone/);
+    });
+
+    test('the hub refuses extra-token fields that are not numbers in range or a plain true', () => {
+        const s = snapshot();
+        s.nodes[1].usage = { ...s.nodes[1].usage, extraUsedPct: 4, extraNoExpiry: true };
+        expect(validateAgents(s, NOW)).toEqual(s);
+        for (const bad of [{ extraUsedPct: 101 }, { extraUsedPct: '4' }, { extraNoExpiry: false }, { extraNoExpiry: 'yes' }, { extraLeft: 110000000.5 }, { extraSpent: 1 }]) {
+            const t = snapshot(); t.nodes[1].usage = { ...t.nodes[1].usage, ...bad };
+            expect(refused(() => validateAgents(t, NOW))).toBe('IMPORT_AGENTS');
+        }
+    });
+
+    test('the state fingerprint moves only per 億 left or 5 % used, not at every reading', () => {
+        const fp = (extraLeft, extraUsed, extraNoExpiry = true) => agents.stateFingerprint(build({ summary: {}, saved: { 'muse-1': { hist: [{ at: iso(NOW - HOUR), left: 0, used: 100, hasExtra: true, extraLeft, extraUsed, extraNoExpiry }] } } }));
+        const base = fp(4250000000, 3);
+        expect(fp(4210000000, 4)).toBe(base); // 42.1 億, 4 %: same steps
+        expect(fp(4200000000, 3)).toBe(base);
+        expect(fp(4190000000, 3)).not.toBe(base); // crossed 42 億
+        expect(fp(4250000000, 5)).not.toBe(base); // 5 % used
+        expect(fp(4250000000, 3, false)).not.toBe(base); // they expire now
+        expect(fp(50000000, 3)).toBe(fp(30000000, 3)); // under 1 億: no step until they run out
+        expect(fp(0, 3)).not.toBe(fp(30000000, 3));
+    });
+
+    test('the watcher sees no change for small readings, a change for a step, and the mirror carries the extra tokens', async () => {
+        const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
+        let reading = { at: iso(NOW - HOUR), left: 0, used: 100, hasExtra: true, extraLeft: 4250000000, extraUsed: 3, extraNoExpiry: true }, clock = NOW;
+        const read = (file, enc) => {
+            if (file.endsWith(path.join('muse-console', 'state.json'))) return JSON.stringify({ updatedAt: iso(clock - 5000), tabs: [tab('muse-1')], usage: {} });
+            if (file.endsWith(path.join('muse-console', 'usage.json'))) return JSON.stringify({ 'muse-1': { hist: [reading] } });
+            if (file.endsWith('log.jsonl')) return '\n';
+            throw Object.assign(new Error('ENOENT: ' + path.basename(file) + enc), { code: 'ENOENT' }); // no real files of this machine
+        };
+        const roster = { platforms: {} };
+        const mirrored = [];
+        const git = { ensure() {}, fetch() {}, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: (b, f, text) => { mirrored.push(JSON.parse(text)); return 'mirrored'; } };
+        const at = min => (clock = NOW + min * MIN);
+        const first = await agents.collectAgents({ now: at(0), read, git, gh: () => '[]', workDir, mirror: true });
+        expect(validateAgents(first.value.agents, NOW)).toEqual(first.value.agents);
+        first.afterImport();
+        expect(mirrored[0].nodes.find(n => n.id === 'muse-1').usage).toMatchObject({ leftPct: 0, extraLeft: 4250000000, extraUsedPct: 3, extraNoExpiry: true });
+
+        reading = { ...reading, at: iso(NOW + 5 * MIN), extraLeft: 4230000000, extraUsed: 4 };
+        expect((await agents.checkAgents({ now: at(6), read, git, workDir })).changed).toBe(false);
+        expect((await agents.collectAgents({ now: at(12), read, git, gh: () => '[]', workDir, mirror: true })).skip).toMatch(/整點/);
+        reading = { ...reading, at: iso(NOW + 20 * MIN), extraLeft: 4190000000 };
+        expect((await agents.checkAgents({ now: at(21), read, git, workDir })).changed).toBe(true);
+        const sent = await agents.collectAgents({ now: at(21), read, git, gh: () => '[]', workDir, mirror: true });
+        sent.afterImport();
+        expect(mirrored[1].nodes.find(n => n.id === 'muse-1').usage).toMatchObject({ extraLeft: 4190000000, extraUsedPct: 4 });
+        fs.rmSync(workDir, { recursive: true, force: true });
+    });
+
+    test('the page writes 億 the way the console does', () => {
+        const window = {};
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        const big = window.HubAgents.big;
+        expect([4200000000, 4250000000, 1000000000, 110000000, 1.1 * 1e8, 99999999, 99940000, 50000000, 12345, 0].map(big))
+            .toEqual(['42 億', '42.5 億', '10 億', '1.1 億', '1.1 億', '1 億', '9994 萬', '5000 萬', '1.2 萬', '0']);
+    });
+
+    test('the page puts the extra tokens under each Muse and in its detail; none for a Muse without them', () => {
+        const window = {};
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        const snap = build();
+        const aside = { innerHTML: '' };
+        const el = { innerHTML: '', listeners: {}, addEventListener: (t, f) => { el.listeners[t] = f; }, removeEventListener() {}, querySelector: s => (s === '.ag-detail' ? aside : { classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
+        window.HubAgents.mount(el, { data: { snapshot: snap, importedAt: NOW } });
+        const nameOf = id => { const rest = el.innerHTML.split('data-v="' + id + '"')[1] || ''; return rest.slice(rest.indexOf('<span class="ag-name')).split('</span>')[0]; };
+        expect(nameOf('muse-1')).toContain('<em class="ag-x t-rev on">＋41.5億</em>'); // weekly used up: solid tag
+        expect(nameOf('muse-3')).toContain('<em class="ag-x t-rev">＋1.1億</em>');
+        expect(nameOf('muse-4')).toContain('<em class="ag-x t-rev on">＋額外</em>');
+        expect(nameOf('muse-2')).not.toContain('ag-x');
+        // a spare tag beside the ring, used only where the one under the name would cover something (measured in the browser)
+        expect(el.innerHTML).toContain('<span class="ag-xt t-rev on" data-x="muse-1"');
+        expect(el.innerHTML).not.toMatch(/class="ag-xt[^"]*" data-x="muse-2"/);
+        // the overview lists every Muse's weekly and extra usage, the one way the narrow map shows them
+        const overview = aside.innerHTML;
+        expect(overview).toContain('用量：誰還能接工作');
+        expect(overview).toContain('<b>muse-1</b><span class="t-rev">每週 0%</span><span class="t-rev">額外 41.5 億（已用 4%）・正在用</span>');
+        expect(overview).toContain('<b>muse-2</b><span class="t-ok">每週 50%</span><span class="t-dim">額外 沒有</span>');
+        expect(overview).toContain('<b>muse-4</b><span class="t-rev">每週 2%</span><span class="t-rev">額外 有（讀不到剩多少）・正在用</span>');
+        expect(el.innerHTML).toContain('aria-label="muse-1，待命，每週剩 0%，額外符元 41.5 億（已用 4%）');
+        const open = id => { el.listeners.click({ target: { closest: () => ({ getAttribute: k => (k === 'data-ag' ? 'node' : id) }) } }); return aside.innerHTML; };
+        const d1 = open('muse-1');
+        expect(d1).toContain('<span>額外符元剩餘</span><b class="t-rev">41.5 億</b>');
+        expect(d1).toContain('已用 4%；不會過期；每週用完，接著用額外符元');
+        expect(d1).not.toContain('另有額外用量');
+        expect(open('muse-3')).toContain('<small>已用 0%</small>');
+        expect(open('muse-2')).not.toContain('額外符元');
+        // used up: red, and the weekly bar is red too
+        const out = snapshot(); out.nodes[1].usage = { leftPct: 0, extraLeft: 0, extraUsedPct: 100 };
+        const el2 = { ...el, innerHTML: '', listeners: {}, addEventListener: (t, f) => { el2.listeners[t] = f; } };
+        window.HubAgents.mount(el2, { data: { snapshot: out } });
+        expect(el2.innerHTML).toContain('<em class="ag-x t-bad">額外用完</em>');
+        expect(window.HubAgents.extraOf({ leftPct: 50, extraLeft: 375000000 })).toMatchObject({ on: false, out: false });
+        expect(window.HubAgents.extraOf({ leftPct: 50 })).toBeNull();
+        // the narrow map draws no extra tags (too crowded); the overview below it has them
+        const css = fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.css'), 'utf8');
+        expect(css).toMatch(/@container \(max-width:520px\)\{\s*[^}]*\.ag-name \.ag-x,\.ag-xt\{display:none\}/);
+    });
+});
 describe('page module', () => {
     const boot = () => {
         const window = {};
