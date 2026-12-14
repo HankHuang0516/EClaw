@@ -161,7 +161,7 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         const lines = [
             { at: iso(NOW - 50 * 60000), ev: 'send', by: 'cli', muse: 'muse-7', text: '（總站 Claude）【派工 #23】' + SECRET },
             { at: iso(NOW - 40 * 60000), ev: 'send', by: 'cli', muse: 'muse-4', text: '【派工 #22 第二階段放行｜總指揮】' + SECRET },
-            { at: iso(NOW - 30 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '（總站 Claude）開始：請照 #24 續做。' + SECRET },
+            { at: iso(NOW - 30 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '（總站 Claude）開始：請照派工 #24 續做。' + SECRET },
             { at: iso(NOW - 20 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '（總站 Claude）收到，' + SECRET },
             { at: iso(NOW - 10 * 60000), ev: 'send', muse: 'muse-8', text: '#99 not from the commander' },
             { at: iso(NOW - 2 * DAY), ev: 'send', by: 'cli', muse: 'muse-5', text: '【派工 #16】' }
@@ -173,6 +173,29 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         expect(act.per['muse-5'].task.num).toBe(16);
         expect(act.commanderAt).toBe(NOW - 20 * 60000);
         expect(JSON.stringify(act)).not.toContain(SECRET);
+    });
+
+    test('only 派工 #N names a dispatch: a pull request or thread number in a rule message does not (12/14)', () => {
+        const rule = '（總站 Claude）飛輪規則更新：qa-playbook PR #11 已合併，內容是每輪先讀 roster。';
+        const lines = [
+            { at: iso(NOW - 60 * 60000), ev: 'send', by: 'cli', muse: 'muse-2', text: '【派工 #26】Wishlist 代問' + SECRET },
+            { at: iso(NOW - 50 * 60000), ev: 'send', by: 'cli', muse: 'muse-4', text: '【派工 #25】中樞信箱' + SECRET },
+            ...['muse-2', 'muse-4', 'muse-5', 'muse-6'].map(muse => ({ at: iso(NOW - 20 * 60000), ev: 'send', by: 'cli', muse, text: rule })),
+            { at: iso(NOW - 10 * 60000), ev: 'send', by: 'cli', muse: 'muse-6', text: '想問派工 #16 旋轉拍賣的排程還要不要跑' },
+            { at: iso(NOW - 5 * 60000), ev: 'send', by: 'cli', muse: 'muse-5', text: '回讀 Slack #13 串，請照 #24 續做' }
+        ].map(e => JSON.stringify(e));
+        const act = agents.consoleActivity(lines, NOW);
+        expect(act.per['muse-2'].task).toEqual({ num: 26, at: NOW - 60 * 60000 });
+        expect(act.per['muse-4'].task).toEqual({ num: 25, at: NOW - 50 * 60000 });
+        expect(act.per['muse-5'].task).toBeNull();
+        expect(act.per['muse-6'].task).toEqual({ num: 16, at: NOW - 10 * 60000 });
+        expect(act.per['muse-2'].lastCommand).toBe(NOW - 20 * 60000);
+        expect(act.events.filter(e => e.kind === 'dispatch').map(e => e.text)).toEqual(['總指揮派工 #26 給 muse-2', '總指揮派工 #25 給 muse-4', '總指揮補充 #16 的做法給 muse-6']);
+        expect(agents.dispatchOf(rule)).toBeNull();
+        expect(agents.dispatchOf('派工#27 開工')).toEqual({ num: 27, how: 'note' });
+        expect(agents.dispatchOf('【派工 #22 第二階段放行】')).toEqual({ num: 22, how: 'release' });
+        const snap = agents.buildSnapshot({ now: NOW, consoleState: { tabs: [{ label: 'muse-2', alive: true, cards: 0, undelivered: [], stuckAllow: 0, recent: [] }], usage: {} }, logLines: lines, roster: null, platformWork: {}, dot: null, verifier: null, claude: null, commanderActiveAt: null });
+        expect(snap.nodes.find(n => n.id === 'muse-2').meta.find(m => m[0] === '手上的派工')[1]).toMatch(/^#26（/);
     });
 
     test('a Muse shows its dispatch, and a stuck reply shows as stuck until the commander answers it', () => {

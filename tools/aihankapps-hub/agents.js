@@ -99,12 +99,13 @@ function readTail(file, bytes, read = fs.readFileSync) {
 // ── Sources ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // A commander message that names a dispatch: its number and what it was, from fixed words only (never its text).
+// Only 「【派工 #N】」 or 「派工 #N」 names a dispatch (12/14): 「qa-playbook PR #11」「Slack #13 串」「請照 #24」 are not read
+// as one, so a rule message that mentions a pull request does not change the dispatch a Muse is shown working on.
 function dispatchOf(text) {
   if (typeof text !== 'string') return null;
-  const head = text.slice(0, 120);
-  const tagged = head.match(/【派工\s*#(\d{1,4})(?!\d)/), any = tagged || head.match(/#(\d{1,4})(?!\d)/);
-  if (!any) return null;
-  return { num: Number(any[1]), how: /放行|同意/.test(head) ? 'release' : tagged ? 'assign' : 'note' };
+  const head = text.slice(0, 120), m = head.match(/(【)?派工\s*#(\d{1,4})(?!\d)/);
+  if (!m) return null;
+  return { num: Number(m[2]), how: /放行|同意/.test(head) ? 'release' : m[1] ? 'assign' : 'note' };
 }
 const DISPATCH_TEXT = {
   assign: (n, muse) => `總指揮派工 #${n} 給 ${muse}`,
