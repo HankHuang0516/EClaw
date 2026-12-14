@@ -29,7 +29,7 @@
   const LINK = {
     dispatch: ['派工', 'ok'], assign: ['主力', 'gold'], standby: ['備用', 'rev'], verify: ['核對', 'ok'], approve: ['代按批准卡', 'dim'], report: ['回報', 'gold']
   };
-  const EVENT = { listed: '上架', skipped: '跳過', verified: '核對通過', failed: '核對不通過', approval: '批准', reconnect: '重新連線', undelivered: '未送達', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
+  const EVENT = { listed: '上架', skipped: '跳過一輪', verified: '核對通過', failed: '核對沒過', approval: '等批准', reconnect: '分頁修復', undelivered: '可能沒送到', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
   const st = s => STATUS[s] || STATUS.unknown;
   const usageTone = u => (!u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : u.extraLeft > 0 ? 'rev' : 'bad');
 

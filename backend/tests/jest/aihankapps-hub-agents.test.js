@@ -85,8 +85,12 @@ describe('collector', () => {
     };
     const logLines = [
         { at: new Date(NOW - 5 * 60000).toISOString(), ev: 'click', muse: 'muse-1', button: SECRET },
-        { at: new Date(NOW - 10 * 60000).toISOString(), ev: 'send', muse: 'muse-1', text: SECRET, delivered: false },
+        { at: new Date(NOW - 11 * 60000).toISOString(), ev: 'send', muse: 'muse-1', text: SECRET, delivered: 'working' },
+        { at: new Date(NOW - 10 * 60000).toISOString(), ev: 'undelivered', muse: 'muse-1', detail: SECRET },
         { at: new Date(NOW - 20 * 60000).toISOString(), ev: 'ws-reload', muse: 'muse-2', detail: SECRET },
+        { at: new Date(NOW - 25 * 60000).toISOString(), ev: 'tab-hung-reopen', muse: 'muse-2', detail: SECRET },
+        { at: new Date(NOW - 26 * 60000).toISOString(), ev: 'session-reset', muse: 'muse-2' },
+        { at: new Date(NOW - 27 * 60000).toISOString(), ev: 'disconnect', muse: 'muse-2' },
         { at: new Date(NOW - 30 * HOUR).toISOString(), ev: 'click', muse: 'muse-1' }
     ].map(e => JSON.stringify(e)).concat(['not json']);
     const roster = { platforms: { 'fb+threads': { primary: 'muse-1', standby: 'muse-4', standbyReady: true, stateBranch: 'wishlist/fb-threads-muse-state' }, carousell: { primary: 'muse-2', standby: null, stateBranch: 'wishlist/carousell-muse-state' } } };
@@ -107,6 +111,10 @@ describe('collector', () => {
         expect(by['p-fb-threads'].meta).toEqual(expect.arrayContaining([['FB', '3 件'], ['Threads', '2 件']]));
         expect(snap.links).toEqual(expect.arrayContaining([{ from: 'muse-4', to: 'p-fb-threads', kind: 'standby', label: '備用' }]));
         expect(snap.events.map(e => e.kind)).toEqual(expect.arrayContaining(['undelivered', 'reconnect', 'listed', 'skipped', 'merged']));
+        // a tab fix says what happened and whether anyone acts; an idle tab reloaded or the console's own link reconnecting is not listed
+        const fixes = snap.events.filter(e => e.kind === 'reconnect');
+        expect(fixes.map(e => e.text)).toEqual(['muse-2 的分頁卡死，總站關掉重開；對話不會丟，不用處理']);
+        expect(by['muse-2'].meta).toEqual(expect.arrayContaining([['分頁卡住被總站修好（24h）', '1 次']]));
     });
 
     test('copies no message text, account name or console note into the snapshot', () => {
@@ -211,11 +219,11 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         expect(by['muse-8'].meta).toEqual(expect.arrayContaining([['手上的派工', '#24（最後指示 07:00）']]));
         expect(by['muse-7'].status).toBe('working');
         expect(by['muse-6'].status).toBe('idle');
-        expect(snap.events.map(e => e.text)).toEqual(expect.arrayContaining(['muse-8 回報 #24 卡住', 'muse-7 收到 #23', '總指揮派工 #24 給 muse-8']));
+        expect(snap.events.map(e => e.text)).toEqual(expect.arrayContaining(['muse-8 回報 #24 卡住，等總指揮處理', 'muse-7 收到 #23', '總指揮派工 #24 給 muse-8']));
         expect(snap.events.map(e => e.node)).not.toContain('muse-9');
         // a later reply clears stuck; a finish of a #N the commander did not give it here is not a feed line
         expect(by['muse-6'].status).toBe('idle');
-        expect(snap.events.filter(e => e.node === 'muse-6').map(e => e.text)).toEqual(['muse-6 回報卡住']);
+        expect(snap.events.filter(e => e.node === 'muse-6').map(e => e.text)).toEqual(['muse-6 回報卡住，等總指揮處理']);
         expect(snap.nodes.filter(n => n.id === 'muse-7')).toHaveLength(1);
         const answered = byId(build([...logLines, JSON.stringify({ at: iso(NOW - 30 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '同意你執行這些指令' })]));
         expect(answered['muse-8'].status).toBe('working');
@@ -300,6 +308,80 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         const el = { innerHTML: '', addEventListener() {}, removeEventListener() {}, querySelector: () => ({ innerHTML: '', classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
         window.HubAgents.mount(el, { data: { snapshot: s, importedAt: NOW } });
         expect(el.innerHTML).toContain('有變動時 Mac 幾分鐘內送上來');
+    });
+});
+
+describe('a hung tab, a stuck message and an undelivered one say what really happened (12/14)', () => {
+    const iso = t => new Date(t).toISOString();
+    const MIN = 60000;
+    const feed = lines => {
+        const consoleState = { updatedAt: iso(NOW), tabs: ['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5', 'muse-6', 'muse-7'].map(label => ({ label, agent: 'x', alive: true, cards: 0, undelivered: [], stuckAllow: 0, recent: [] })), usage: {} };
+        const snap = agents.buildSnapshot({ now: NOW, consoleState, logLines: lines.map(e => JSON.stringify(e)), roster: null, platformWork: {}, dot: null, verifier: null, claude: null, commanderActiveAt: null });
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        expect(JSON.stringify(snap)).not.toContain(SECRET);
+        return snap.events.slice().sort((a, b) => a.at - b.at).map(e => [e.node, e.kind, e.text]);
+    };
+
+    test('a hung tab says how long it hung, from the console\'s own line, or no number at all', () => {
+        const events = feed([
+            { at: iso(NOW - 40 * MIN), ev: 'tab-hung-reopen', muse: 'muse-4', detail: 'muse-4 的分頁卡死 7 分鐘（Runtime.evaluate 逾時），已關掉卡死的分頁，用設定檔 Profile 6 另開新視窗（一小時最多 3 次）' },
+            { at: iso(NOW - 30 * MIN), ev: 'tab-hung-reopen', muse: 'muse-1', detail: SECRET }
+        ]);
+        expect(events).toEqual([
+            ['muse-4', 'reconnect', 'muse-4 的分頁卡死 7 分鐘，總站關掉重開；對話不會丟，不用處理'],
+            ['muse-1', 'reconnect', 'muse-1 的分頁卡死，總站關掉重開；對話不會丟，不用處理']
+        ]);
+    });
+
+    test('a message stuck in 仍在傳送中 says whether the console really resent it', () => {
+        const stall = (muse, t, text) => ({ at: iso(t), ev: 'stall-reload', muse, detail: text === null ? '叫到前面後仍「仍在傳送中」，重新整理分頁（讀不到原文，不重送）' : '叫到前面後仍「仍在傳送中」，重新整理分頁，畫面回來後重送：' + text });
+        const resend = (muse, t, extra) => ({ at: iso(t), ev: 'auto-resend', muse, detail: '重新整理後重送', text: SECRET, ...extra });
+        const events = feed([
+            stall('muse-1', NOW - 60 * MIN, SECRET), resend('muse-1', NOW - 59 * MIN, { ok: true, delivered: 'working' }),
+            stall('muse-2', NOW - 58 * MIN, null),
+            // the message text itself may say 不重送; only the console's own words count
+            stall('muse-3', NOW - 56 * MIN, SECRET + '不重送'), resend('muse-3', NOW - 55 * MIN, { ok: true, detail: '重新整理後那則已經在了（或超過 10 分鐘），不重送', text: undefined }),
+            stall('muse-4', NOW - 54 * MIN, SECRET), resend('muse-4', NOW - 53 * MIN, { ok: false, delivered: 'unknown' }),
+            stall('muse-5', NOW - 52 * MIN, SECRET), resend('muse-5', NOW - 51 * MIN, { ok: true, delivered: 'alert' }),
+            // no resend came: after 10 minutes the commander has to; before that the console still will
+            stall('muse-6', NOW - 30 * MIN, SECRET),
+            stall('muse-7', NOW - 2 * MIN, SECRET),
+            // a resend 20 minutes later is not this one's
+            stall('muse-1', NOW - 45 * MIN, SECRET), resend('muse-1', NOW - 25 * MIN, { ok: true, delivered: 'working' })
+        ]);
+        expect(events).toEqual([
+            ['muse-1', 'reconnect', '總站給 muse-1 的訊息卡在傳送中，已重新整理分頁並自動重送，不用處理'],
+            ['muse-2', 'reconnect', '總站給 muse-2 的訊息卡在傳送中，已重新整理分頁，但讀不到那則原文，沒辦法重送，要總指揮重送'],
+            ['muse-3', 'reconnect', '總站給 muse-3 的訊息卡在傳送中，已重新整理分頁；那則可能已經在畫面上，總站沒重送，要總指揮確認 muse-3 有收到'],
+            ['muse-4', 'reconnect', '總站給 muse-4 的訊息卡在傳送中，已重新整理分頁，自動重送也沒送到，要總指揮重送'],
+            ['muse-5', 'reconnect', '總站給 muse-5 的訊息卡在傳送中，已重新整理分頁，自動重送也沒送到，要總指揮重送'],
+            ['muse-1', 'reconnect', '總站給 muse-1 的訊息卡在傳送中，已重新整理分頁，但沒有自動重送，要總指揮重送'],
+            ['muse-6', 'reconnect', '總站給 muse-6 的訊息卡在傳送中，已重新整理分頁，但沒有自動重送，要總指揮重送'],
+            ['muse-7', 'reconnect', '總站給 muse-7 的訊息卡在傳送中，已重新整理分頁，畫面回來後會自動重送，先不用處理']
+        ]);
+    });
+
+    test('an undelivered message comes from the console\'s 未確認送達 line (a send line never says false), with what became of the resend', () => {
+        const lost = (muse, t) => ({ at: iso(t), ev: 'undelivered', muse, detail: 'Muse 標「未確認送達」，對方沒收到：' + SECRET });
+        const resend = (muse, t, extra) => ({ at: iso(t), ev: 'auto-resend', muse, text: SECRET, ...extra });
+        const events = feed([
+            { at: iso(NOW - 61 * MIN), ev: 'send', by: 'cli', muse: 'muse-1', text: SECRET, delivered: 'working' },
+            lost('muse-1', NOW - 60 * MIN), resend('muse-1', NOW - 58 * MIN, { ok: true, delivered: 'working' }),
+            lost('muse-2', NOW - 56 * MIN), resend('muse-2', NOW - 54 * MIN, { ok: false, detail: '讀不到原文' }),
+            lost('muse-3', NOW - 52 * MIN), resend('muse-3', NOW - 50 * MIN, { ok: true, delivered: 'alert' }),
+            lost('muse-4', NOW - 30 * MIN),
+            lost('muse-5', NOW - 3 * MIN)
+        ]);
+        expect(events).toEqual([
+            ['muse-1', 'undelivered', '總站送給 muse-1 的訊息沒送到（畫面標「未確認送達」），已自動重送，不用處理'],
+            ['muse-2', 'undelivered', '總站送給 muse-2 的訊息沒送到（畫面標「未確認送達」），總站沒辦法自動重送，要總指揮重送'],
+            ['muse-3', 'undelivered', '總站送給 muse-3 的訊息沒送到（畫面標「未確認送達」），自動重送也沒送到，要總指揮重送'],
+            ['muse-4', 'undelivered', '總站送給 muse-4 的訊息沒送到（畫面標「未確認送達」），總站沒有自動重送，要總指揮重送'],
+            ['muse-5', 'undelivered', '總站送給 muse-5 的訊息沒送到（畫面標「未確認送達」），總站約 90 秒後會自動重送，先不用處理']
+        ]);
+        // a resend after a reload for 仍在傳送中 is not the resend of an undelivered message, and the other way round
+        expect(feed([lost('muse-1', NOW - 20 * MIN), resend('muse-1', NOW - 19 * MIN, { ok: true, delivered: 'working', detail: '重新整理後重送' })]))
+            .toEqual([['muse-1', 'undelivered', '總站送給 muse-1 的訊息沒送到（畫面標「未確認送達」），總站沒有自動重送，要總指揮重送']]);
     });
 });
 
