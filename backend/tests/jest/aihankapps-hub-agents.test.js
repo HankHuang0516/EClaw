@@ -410,6 +410,15 @@ describe('pending for the cloud Duet, mirror only (Hank 2026-12-14)', () => {
         expect(agents.reportOf('派工 #25 已開工：如果推不上去就停下來回附原文，之後回報都在這裡。').kind).toBe('progress');
         expect(k('收到。已把新規則寫進蝦皮排程：沒有候選先找新店家；被頁數額度擋住在 runs 檔寫明擋在哪。')).toBeNull();
         expect(k('收到，但【卡住】：#26 建分支回 403。')).toBe('stuck');
+        expect(k('10:55 那一小時通報完成了，12 隻都建好了。 驗證：照片共 19 張，沒遇到 429 也沒遇到 422。')).toBeNull();
+        expect(agents.reportOf('10:55 那一小時通報完成了，12 隻都建好了。 驗證：照片共 19 張，沒遇到 429 也沒遇到 422。').kind).toBe('done');
+        expect(k('這小時又 429，沒碰到 422，照規則停 10 分鐘。')).toBe('stuck');
+        // an item read the old way leaves once its message, still on screen, no longer reads as pending
+        const report = '10:55 那一小時通報完成了，12 隻都建好了。 驗證：照片共 19 張，沒遇到 429 也沒遇到 422。';
+        const key = require('crypto').createHash('sha256').update(`m\nmuse-4\n${report.slice(0, 60)}`).digest('hex').slice(0, 16);
+        const old = { v: 1, items: { [key]: { node: 'muse-4', kind: 'stuck', text: report, at: NOW - 60000, last: NOW - 60000, src: 'muse' } } };
+        expect(agents.pendingList(agents.updatePending({ consoleState: { tabs: [tab('muse-4', { recent: [muse(report)] })] }, act: { per: {} }, ledger: old, now: NOW }))).toEqual([]);
+        expect(agents.pendingList(agents.updatePending({ consoleState: { tabs: [tab('muse-4')] }, act: { per: {} }, ledger: old, now: NOW }))).toHaveLength(1);
         expect(k('【完成】派工 #24，PR #10 已開、未 merge。')).toBe('done');
         expect(k('派工 #23 第一階段試做完成，只 dry-run、未寫入正式站。', { num: 23 })).toBe('done');
         expect(k('派工 #23 第一階段試做完成，只 dry-run、未寫入正式站。', { num: 5 })).toBeNull();
