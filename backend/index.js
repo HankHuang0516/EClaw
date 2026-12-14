@@ -47,6 +47,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
 const { createHermesHealthMonitor, hermesLog } = require('./hermes-health-check');
@@ -18318,10 +18319,11 @@ app.get('/api/official-borrow/status', async (req, res) => {
     const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && b.status !== 'disabled');
     const freeAvailable = freeBots.length > 0;
 
-    // Count available personal bots
+    // Count available personal bots (0 when the monthly plan is closed; see official-personal-borrow-flag.js)
+    const personalEnabled = personalBorrowFlag.isPersonalBorrowEnabled();
     const personalBots = Object.values(officialBots).filter(b => b.bot_type === 'personal');
-    const personalAvailable = personalBots.filter(b => b.status === 'available').length;
-    const personalTotal = personalBots.filter(b => b.status !== 'disabled').length;
+    const personalAvailable = personalEnabled ? personalBots.filter(b => b.status === 'available').length : 0;
+    const personalTotal = personalEnabled ? personalBots.filter(b => b.status !== 'disabled').length : 0;
 
     // Get bindings for this device
     let bindings = [];
@@ -18374,7 +18376,7 @@ app.get('/api/official-borrow/status', async (req, res) => {
     res.json({
         success: true,
         free: { available: freeAvailable },
-        personal: { available: personalAvailable, total: personalTotal },
+        personal: { available: personalAvailable, total: personalTotal, enabled: personalEnabled },
         paidSlots: paidSlots,
         usedSlots: usedPersonalSlots,
         availableSlots: paidSlots - usedPersonalSlots,
@@ -18709,6 +18711,7 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
 /**
  * POST /api/official-borrow/bind-personal
  * Bind a personal official bot to a device entity (requires subscription).
+ * Monthly plan closed by default (OFFICIAL_PERSONAL_BORROW_ENABLED): only an unused paid slot can still bind; else 410.
  * Body: { deviceId, deviceSecret, entityId }
  */
 app.post('/api/official-borrow/bind-personal', async (req, res) => {
@@ -18736,6 +18739,25 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
         return res.status(400).json({ success: false, error: 'Invalid entityId' });
     }
 
+    // Monthly plan closed: refuse before the override below unbinds anything, unless this device can
+    // still use a slot it already paid for (see official-personal-borrow-flag.js).
+    if (!personalBorrowFlag.isPersonalBorrowEnabled()) {
+        let reusableSlots = 0;
+        if (usePostgreSQL) {
+            const paidSlotsNow = await db.getPaidBorrowSlots(deviceId);
+            const personalKeys = Object.entries(officialBindingsCache).filter(([, b]) => {
+                if (b.device_id !== deviceId) return false;
+                const bot = officialBots[b.bot_id];
+                return bot && bot.bot_type === 'personal';
+            }).map(([key]) => key);
+            const freedByOverride = personalKeys.includes(getBindingCacheKey(deviceId, eId)) ? 1 : 0;
+            reusableSlots = paidSlotsNow - personalKeys.length + freedByOverride;
+        }
+        if (reusableSlots <= 0) {
+            return res.status(410).json(personalBorrowFlag.disabledPayload());
+        }
+    }
+
     // Override mode: auto-unbind if entity already has a binding
     const entity = device.entities[eId];
     if (entity && entity.isBound) {
@@ -18759,6 +18781,9 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
             // Has unused paid slot - bind without payment
             usedSlot = true;
             console.log(`[Borrow] Device ${deviceId} using paid slot (${currentPersonalBindings + 1}/${paidSlots})`);
+        } else if (!personalBorrowFlag.isPersonalBorrowEnabled()) {
+            // Monthly plan closed: only an already-paid, unused slot may still be used.
+            return res.status(410).json(personalBorrowFlag.disabledPayload());
         } else {
             // No available slots - payment required
             return res.status(402).json({
@@ -18891,6 +18916,7 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
  * POST /api/official-borrow/add-paid-slot
  * Increment paid_borrow_slots for a device after successful payment.
  * Called by client after Google Play / TapPay payment completes.
+ * Returns 410 personal_borrow_disabled while the monthly plan is closed (OFFICIAL_PERSONAL_BORROW_ENABLED).
  * Body: { deviceId, deviceSecret }
  */
 app.post('/api/official-borrow/add-paid-slot', async (req, res) => {
@@ -18907,6 +18933,10 @@ app.post('/api/official-borrow/add-paid-slot', async (req, res) => {
 
     if (!usePostgreSQL) {
         return res.status(500).json({ success: false, error: 'Database not available' });
+    }
+
+    if (!personalBorrowFlag.isPersonalBorrowEnabled()) {
+        return res.status(410).json(personalBorrowFlag.disabledPayload());
     }
 
     const newSlotCount = await db.incrementPaidBorrowSlots(deviceId);
@@ -21674,6 +21704,11 @@ app.post('/api/feedback', async (req, res) => {
 
         if (!message || !message.trim()) {
             return res.status(400).json({ success: false, message: "Message is required" });
+        }
+
+        // Monthly official bot plan closed: no new "rental demand" requests (they raised a hub alert each time).
+        if (category === 'rental_demand' && !personalBorrowFlag.isPersonalBorrowEnabled()) {
+            return res.status(410).json(personalBorrowFlag.disabledPayload());
         }
 
         const trimmedMessage = message.trim();
