@@ -64,11 +64,38 @@ const ACTIVE_MS = 15 * 60000;
 // 「10:41 重新連線 muse-8 的分頁重新連線」 said neither why nor whether it mattered). Only these are listed and counted.
 // ws-reload (no live frame for a while; 361 of 384 in a day turned out to be an idle tab), session-reset and disconnect
 // (the console's own debug link reconnecting in seconds) change nothing for the Muse, so they are not shown at all.
+// The console's own line is read for a number or a fixed phrase only, never copied: how long a tab hung comes from its
+// 「…的分頁卡死 N 分鐘…」 (no number when there is none, never a guessed one). A stall-reload is said by LOST below.
 const TAB_FIX = {
-  'tab-hung-reopen': muse => `${muse} 的分頁卡死 3 分鐘，總站關掉重開；對話不會丟，不用處理`,
+  'tab-hung-reopen': (muse, detail) => { const m = detail.match(/卡死\s*(\d{1,4})\s*分鐘/); return `${muse} 的分頁卡死${m ? ` ${Number(m[1])} 分鐘` : ''}，總站關掉重開；對話不會丟，不用處理`; },
   'tab-reopen': muse => `${muse} 的分頁不見了，總站重新打開；對話不會丟，不用處理`,
-  'stall-reload': muse => `總站給 ${muse} 的訊息卡在傳送中，已重新整理分頁並重送；${muse} 沒回應的話要再送一次`,
   reload: muse => `有人用指令手動重新整理 ${muse} 的分頁，不用處理`,
+};
+// A message the Muse did not get: the page marked it 「未確認送達」 (the console logs each one once as undelivered; a send
+// line never says false), or it stayed in 仍在傳送中 and the console reloaded the tab (stall-reload; the stuck message is
+// gone after that). Either way the console resends it by itself, minutes later (auto-resend: 「重新整理後…」 for a reload,
+// no such words for an undelivered one), and the line says what became of that resend, which tells whether the commander
+// still has to resend. A resend comes within FOLLOW_UP; after RESEND_WAIT without one, it is not coming.
+const FOLLOW_UP = 15 * 60000, RESEND_WAIT = 10 * 60000;
+const resendOf = e => {
+  const detail = String(e.detail || '');
+  if (e.ok === false) return /不重送|讀不到/.test(detail) ? 'skipped' : 'failed';
+  return e.delivered === 'alert' ? 'failed' : /不重送/.test(detail) ? 'unsure' : 'sent';
+};
+const LOST = {
+  undelivered: ({ muse, resend, waited }) => `總站送給 ${muse} 的訊息沒送到（畫面標「未確認送達」），` + (
+    resend === 'sent' ? '已自動重送，不用處理'
+      : resend === 'failed' ? '自動重送也沒送到，要總指揮重送'
+        : resend === 'skipped' ? '總站沒辦法自動重送，要總指揮重送'
+          : resend === 'unsure' ? `總站沒重送，要總指揮確認 ${muse} 有收到`
+            : waited ? '總站沒有自動重送，要總指揮重送' : '總站約 90 秒後會自動重送，先不用處理'),
+  'stall-reload': ({ muse, planned, resend, waited }) => `總站給 ${muse} 的訊息卡在傳送中，已重新整理分頁` + (
+    !planned ? '，但讀不到那則原文，沒辦法重送，要總指揮重送'
+      : resend === 'sent' ? '並自動重送，不用處理'
+        : resend === 'failed' ? '，自動重送也沒送到，要總指揮重送'
+          : resend === 'skipped' ? '，但沒辦法自動重送，要總指揮重送'
+            : resend === 'unsure' ? `；那則可能已經在畫面上，總站沒重送，要總指揮確認 ${muse} 有收到`
+              : waited ? '，但沒有自動重送，要總指揮重送' : '，畫面回來後會自動重送，先不用處理'),
 };
 // A Muse's current dispatch is the last #N the commander sent it within this window.
 const TASK_WINDOW = 3 * DAY;
@@ -125,7 +152,7 @@ const DISPATCH_TEXT = {
 // The console's own log: what it did for each Muse (approval clicks, sends, reconnects) and what the commander sent
 // through it. Counts, kinds and dispatch numbers only.
 function consoleActivity(lines, now) {
-  const per = {}, events = [];
+  const per = {}, events = [], waiting = {}, lost = [];
   let commanderAt = null;
   const of = muse => per[muse] || (per[muse] = { clicks1h: 0, clicks24h: 0, sends1h: 0, reconnects24h: 0, undelivered24h: 0, lastAt: null, lastCommand: null, task: null, dispatches24h: 0 });
   for (const raw of lines) {
@@ -140,15 +167,30 @@ function consoleActivity(lines, now) {
     else if (e.ev === 'send') {
       if (now - at <= HOUR) p.sends1h += 1;
       p.lastAt = Math.max(p.lastAt || 0, at);
-      if (e.delivered === false) { p.undelivered24h += 1; events.push({ at, node: nodeId(muse), kind: 'undelivered', text: `總站送給 ${muse} 的訊息沒確認它收到，可能要重送` }); }
       if (byCommander) {
         commanderAt = Math.max(commanderAt || 0, at);
         p.lastCommand = Math.max(p.lastCommand || 0, at);
         if (d) { p.dispatches24h += 1; events.push({ at, node: nodeId(muse), kind: 'dispatch', text: DISPATCH_TEXT[d.how](d.num, muse) }); }
       }
     }
-    else if (TAB_FIX[e.ev]) { p.reconnects24h += 1; events.push({ at, node: nodeId(muse), kind: 'reconnect', text: TAB_FIX[e.ev](muse) }); }
+    else if (e.ev === 'undelivered' || e.ev === 'stall-reload') {
+      const detail = typeof e.detail === 'string' ? e.detail : '';
+      // 「…重新整理分頁，畫面回來後重送：<the message>」 or 「…重新整理分頁（讀不到原文，不重送）」: only the words before the message count
+      const x = { at, ev: e.ev, kind: e.ev === 'undelivered' ? 'undelivered' : 'reconnect', muse, planned: /畫面回來後重送$/.test(detail.split('：')[0]), resend: null };
+      if (e.ev === 'undelivered') p.undelivered24h += 1; else p.reconnects24h += 1;
+      lost.push(x);
+      if (e.ev === 'undelivered' || x.planned) { const q = waiting[muse] || (waiting[muse] = { undelivered: [], 'stall-reload': [] }); q[e.ev].push(x); }
+    }
+    else if (e.ev === 'auto-resend') {
+      // the oldest message of this Muse still waiting for its resend, of the same kind, if it is this recent
+      const q = waiting[muse] && waiting[muse][/^重新整理後/.test(String(e.detail || '')) ? 'stall-reload' : 'undelivered'];
+      while (q && q.length && at - q[0].at > FOLLOW_UP) q.shift();
+      const x = q && q.length && at >= q[0].at ? q.shift() : null;
+      if (x) x.resend = resendOf(e);
+    }
+    else if (TAB_FIX[e.ev]) { p.reconnects24h += 1; events.push({ at, node: nodeId(muse), kind: 'reconnect', text: TAB_FIX[e.ev](muse, typeof e.detail === 'string' ? e.detail : '') }); }
   }
+  for (const x of lost) events.push({ at: x.at, node: nodeId(x.muse), kind: x.kind, text: LOST[x.ev]({ ...x, waited: now - x.at > RESEND_WAIT }) });
   return { per, events, commanderAt };
 }
 
