@@ -91,7 +91,12 @@ missing native/external/QA/region classification, and `docs/stray-map-external-i
 - 只有計數、速率、復活進度、分頁重新連線變了，不另外送，跟著下一次狀態變化或整點那次一起送（每小時最多一次）；完全沒變就不送。
 - 在 Hank 的 Mac 上：`tw.aihankapps.hub-agents-watch` 這個 LaunchAgent 每分鐘執行一次 `aihankapps-hub-collect --if-agents-changed`。這個模式用整點那次留下的收集程式，不另外下載；main 合併後的新版在下一次整點收集時換上。
 - 派工紀錄：總指揮透過總站送給 Muse、裡面有派工編號（#N）的訊息，記成「派工」動態，Muse 節點也會顯示手上的派工。Muse 在主對話回覆說卡住，或回覆收到／完成總指揮派給它的那個 #N，記成「回報」動態。回覆卡住、總指揮還沒回的 Muse 顯示「卡住」（最多 6 小時）。從文字裡只取編號和固定清單裡的字，文字本身不收。
-- 工作檔在 `~/.local/share/aihankapps-hub-collector/agents/`：`agents-state.json`（上次看到與送出的指紋）、`reports.json`（Muse 回覆第一次被看到的時間，只存雜湊）、`dot-prs.json`、`claude-reading.json`（離線檢查要用的上一份）。
+- **待處理清單 `pending`（2026-12-14，只進鏡像）**：雲端 Duet 要直接從 GitHub 讀到等總指揮處理的事，金鑰不離開這台 Mac。鏡像分支 `agents/hub-snapshot` 的 `hub-snapshot.json` 多一個頂層 `pending`，最多 30 筆、新的在前（超過就丟最舊的），每筆只有 `at`（毫秒）、`node`（muse-N／dot）、`kind`、`dispatch`（派工編號，沒有就省略）、`text`、`pr`（只有 merge-request 才有）。
+  - `kind`：`question`（Muse 或 Dot 問總指揮要不要、請決定／指示）、`approval`（批准卡在畫面上等了 2 分鐘以上沒被按，或 Dot 有確認卡）、`merge-request`（【請求 merge】，附 PR 網址）、`stuck`（【卡住】或說卡住、被擋；「如果被擋會停下來」「無卡住」這類條件句和否定句不算）、`handover`（【交接】）、`done`（【完成】，或說完成總指揮派給它的那個 #N）。
+  - `text` 是訊息的第一行，最多 120 字；金鑰、token、手機號碼、Email、帳號名稱、@帳號、網址的參數都先遮掉。不放對話全文。
+  - 什麼時候移掉：Muse 的訊息在畫面上後面出現我方的訊息，或總指揮之後透過總站送給那個 Muse 任何訊息；批准卡從畫面上消失；Dot 的話在我方下一則訊息之後；merge-request 的 PR 已合併或關閉（完整收集時用 `gh pr view` 查，每次最多 10 個）；不論哪種，兩天沒處理也移掉。
+  - pending 一有變化就算狀態變動，照上面的節奏（最快每 5 分鐘）送出。中樞那份快照不收這些文字，只在每個 Muse 和 Dot 節點多一列「待核准」：批准卡加 merge-request 的件數。
+- 工作檔在 `~/.local/share/aihankapps-hub-collector/agents/`：`agents-state.json`（上次看到與送出的指紋）、`reports.json`（Muse 回覆第一次被看到的時間，只存雜湊）、`pending.json`（待處理清單的帳本：第一次看到的時間與遮罩過的第一行，最多 100 筆）、`dot-prs.json`、`claude-reading.json`（離線檢查要用的上一份）。
 
 ## 上架警示板（`attention`，2026-11-12）
 
