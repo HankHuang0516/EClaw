@@ -195,12 +195,14 @@ function consoleActivity(lines, now) {
 }
 
 // A Muse's reply in its main chat: stuck, done or acknowledged, and the #N it names. Fixed words only.
-// Stuck is read sentence by sentence: 「無卡住」「推不上去會停下來」 (a condition or a denial) is not a stuck report, and
-// neither is a rule repeated back in an acknowledgement (「收到…被頁數額度擋住在 runs 檔寫明擋在哪」) unless it says 【卡住】.
+// Stuck is read sentence by sentence. A denial (「無卡住」「沒遇到 429」「沒被擋」) is taken out before looking, a condition
+// (「推不上去會停下來」「如果被擋就停」) makes the sentence not a stuck report, and neither is a rule repeated back in an
+// acknowledgement (「收到…被頁數額度擋住在 runs 檔寫明擋在哪」) unless it says 【卡住】.
 const STUCK_WORDS = /【卡住】|卡住|被.{0,12}擋|擋下|停下來|限流|(?:碰到|遇到|回|又)\s*429/;
-const NOT_STUCK = /如果|若|萬一|的話|會停|就停|才停|會回|就回|寫明|[無沒未]有?卡住|不(?:是|會)卡住|[沒未]有?被|不會被/;
+const DENIED = /[無沒未]有?(?:遇到|碰到)\s*4\d\d|沒有\s*4\d\d|[無沒未]有?卡住|不(?:是|會)卡住|(?:[沒未]有?|不會)被.{0,12}擋/g;
+const CONDITION = /如果|若|萬一|的話|會停|就停|才停|會回|就回|寫明/;
 const stuckIn = head => (/^\s*(?:【收到】|收到)/.test(head) ? /【卡住】/.test(head)
-  : head.split(/[。！!；;\n]/).some(x => STUCK_WORDS.test(x) && (/【卡住】/.test(x) || !NOT_STUCK.test(x))));
+  : head.split(/[。！!；;\n]/).some(x => /【卡住】/.test(x) || (!CONDITION.test(x) && STUCK_WORDS.test(x.replace(DENIED, '')))));
 const REPORT_WORDS = [['done', /【完成】|完成|做完|做好了/], ['ack', /【收到】|收到/]];
 const stripRole = text => String(text).replace(/^\s*(?:助理訊息|用戶訊息|你|Muse)\s*[：:]\s*/, '');
 function reportOf(text) {
@@ -303,7 +305,8 @@ const sameOpening = (a, b) => a.length >= 8 && b.length >= 8 && (a.startsWith(b)
 //   - what the console says a Muse waits on: while it says so (from when it first saw it). A message of the Muse's that
 //     such a wait already covers is not listed again from the Muse's messages (a merge request keeps its own item, with
 //     its pull request, in place of the wait).
-//   - a Muse's message: until a message of ours follows it on screen, or the commander sends that Muse anything later
+//   - a Muse's message: until a message of ours follows it on screen, or the commander sends that Muse anything later,
+//     or it is still on screen but no longer reads as pending (the reading was corrected)
 //   - an approval card (only from a console that does not report waits): while it is on screen, once it has waited CARD_WAIT
 //   - Dot: what Dot said after our last message (dotAfter), while it is there; its confirmation cards while any wait
 //   - a merge request: also until its pull request is merged or closed (looked up by the full collection only)
@@ -326,14 +329,16 @@ function updatePending({ consoleState, act, ledger, now }) {
     }
   }
   const coveredBy = (node, text) => { const o = opening(text); return [...waits.values()].find(v => v.node === node && sameOpening(v.opening, o)); };
-  const replaced = new Set(), covered = new Set();
+  const replaced = new Set(), covered = new Set(), onScreen = new Set();
   for (const t of museTabs) {
     const recent = Array.isArray(t.recent) ? t.recent : [], task = ((act.per || {})[t.label] || {}).task;
     recent.forEach((m, i) => {
       if (!m || m.role === 'user') return;
+      const key = sha(`m\n${t.label}\n${stripRole(m.text).trim().slice(0, 60)}`).slice(0, 16);
+      onScreen.add(key);
       const kind = pendingKindOf(m.text, task);
       if (!kind) return;
-      const key = sha(`m\n${t.label}\n${stripRole(m.text).trim().slice(0, 60)}`).slice(0, 16), wait = coveredBy(t.label, m.text);
+      const wait = coveredBy(t.label, m.text);
       if (recent.slice(i + 1).some(x => x && x.role === 'user')) answered.add(key);
       else if (wait && kind !== 'merge-request') covered.add(key);
       else { if (wait) replaced.add(wait); put(key, pendingItem(t.label, kind, m.text, 'muse')); }
@@ -367,7 +372,7 @@ function updatePending({ consoleState, act, ledger, now }) {
   for (const [key, it] of Object.entries(items)) {
     const lastCommand = it.src === 'muse' ? (((act.per || {})[it.node] || {}).lastCommand || 0) : 0;
     if (!it || answered.has(key) || covered.has(key) || !PENDING_KINDS.includes(it.kind) || now - (it.last || it.at || 0) > PENDING_KEEP
-      || (it.src !== 'muse' && !visible.has(key))) delete items[key];
+      || (it.src !== 'muse' && !visible.has(key)) || (it.src === 'muse' && onScreen.has(key) && !visible.has(key))) delete items[key];
     else if (it.closed || lastCommand > it.at) {
       if (visible.has(key)) items[key] = { ...it, closed: true };
       else delete items[key];
