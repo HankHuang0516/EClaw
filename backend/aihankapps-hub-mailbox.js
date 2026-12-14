@@ -17,6 +17,13 @@
 //   GET  /mailbox?since=<id|ISO time>                             your mail (duet-ro and the administrator: all)
 //   POST /mailbox/<id>/read                                       mark your own message read
 //
+// Unified issuing (派工 #28 P1, 2026-12-14): the work console issues passcodes so Hank never pastes one into a chat.
+//   POST /mailbox/enroll-codes { id }   console passcode or administrator session only → one-time code, 10 minutes,
+//                                       single use, only its hash is stored
+//   POST /mailbox/enroll { code }       no passcode; the code redeems that id's passcode, returned this once only
+// The console types the code into a muse's main chat (the code itself is not a key and expires); the muse redeems
+// it and keeps the passcode in a 600-permission file in its own workspace, never in chat, commits or logs.
+//
 // Mounted in aihankapps-hub.js before sameOriginApi and adminOnly: the passcode is the only credential, so agents
 // outside the browser can use it. Messages are append-only; read_at is the one field that ever changes.
 //
@@ -55,6 +62,10 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS aihankapps_hub_mailbox_digests (
         id BIGSERIAL PRIMARY KEY, last_message_id BIGINT NOT NULL,
         sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    // One-time enroll codes (派工 #28): only the hash is stored; used_at is set when redeemed, like read_at.
+    `CREATE TABLE IF NOT EXISTS aihankapps_hub_mailbox_enroll_codes (
+        id BIGSERIAL PRIMARY KEY, identity TEXT NOT NULL, code_hash TEXT NOT NULL UNIQUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expires_at TIMESTAMPTZ NOT NULL, used_at TIMESTAMPTZ)`,
 ];
 const preparations = new WeakMap();
 function prepare(pool) {
@@ -154,6 +165,36 @@ async function markRead(pool, id, to) {
         WHERE id = $1 AND to_id = $2 RETURNING id, read_at`, [id, to])).rows[0];
     if (!row) fail('MAILBOX_NOT_FOUND');
     return { id: Number(row.id), readAt: ms(row.read_at) };
+}
+
+// ---- unified issuing (派工 #28) ---------------------------------------------------------------------------------------
+// The console (or the administrator) issues a one-time code for one identity; whoever holds the code redeems that
+// identity's passcode, once. Only the code's hash is stored, so the table never holds a usable credential.
+const ENROLL_TTL_MS = 10 * 60000;
+const enrollHash = code => crypto.createHash('sha256').update(String(code)).digest('hex');
+
+async function issueEnrollCode(pool, id, { now = Date.now } = {}) {
+    if (!IDENTITIES.includes(id)) fail('MAILBOX_ENROLL_ID');
+    await prepare(pool);
+    const code = crypto.randomBytes(24).toString('base64url');
+    const expiresAt = new Date(now() + ENROLL_TTL_MS);
+    await pool.query('INSERT INTO aihankapps_hub_mailbox_enroll_codes (identity, code_hash, expires_at) VALUES ($1, $2, $3)',
+        [id, enrollHash(code), expiresAt]);
+    return { id, code, expiresAt: expiresAt.getTime() };
+}
+
+// Wrong, expired and already-used codes all answer the same way. The UPDATE claims the code atomically, so two
+// redeems of one code cannot both succeed.
+async function redeemEnrollCode(pool, secret, code, { now = Date.now, version = versionOf(), disabled = disabledOf() } = {}) {
+    if (typeof code !== 'string' || !code.trim() || code.length > 200) fail('MAILBOX_ENROLL_CODE');
+    await prepare(pool);
+    const row = (await pool.query(`UPDATE aihankapps_hub_mailbox_enroll_codes SET used_at = $2
+        WHERE code_hash = $1 AND used_at IS NULL AND expires_at > $2 RETURNING identity`,
+    [enrollHash(code.trim()), new Date(now())])).rows[0];
+    if (!row || disabled.has(row.identity)) fail('MAILBOX_ENROLL_CODE');
+    const issued = passcode(secret, row.identity, version);
+    if (!issued) fail('MAILBOX_ENROLL_CODE');
+    return { id: row.identity, passcode: issued };
 }
 
 // ---- digest mail --------------------------------------------------------------------------------------------------------
@@ -287,8 +328,36 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
         const read = await markRead(getPool(), Number(req.params.id), caller.id);
         res.json({ success: true, ...read });
     }));
+
+    // Unified issuing (派工 #28): only the console passcode or the administrator session issues a code.
+    router.post('/mailbox/enroll-codes', json, handler(async (req, res) => {
+        const caller = await who(req);
+        if (!caller) return failWith(res, 401, 'MAILBOX_UNAUTHORIZED');
+        if (!caller.admin && caller.id !== 'console') return failWith(res, 403, 'MAILBOX_ENROLL_FORBIDDEN');
+        const issued = await issueEnrollCode(getPool(), req.body && req.body.id, { now });
+        log.log('[AiHankAppsHub] mailbox enroll code issued for ' + issued.id + ' by ' + (caller.admin ? 'hank' : caller.id));
+        res.json({ success: true, ...issued });
+    }));
+
+    // Redeeming needs no passcode — the one-time code is the credential. Attempts are capped per address so the
+    // endpoint cannot be used to guess codes; the cap is generous next to a 10-minute, single-use code.
+    const enrollAttempts = new Map();
+    router.post('/mailbox/enroll', json, handler(async (req, res) => {
+        const at = now(), key = req.ip || 'unknown';
+        const recent = (enrollAttempts.get(key) || []).filter(t => at - t < 15 * 60000);
+        if (recent.length >= 60) return res.set('Retry-After', '900') && failWith(res, 429, 'MAILBOX_ENROLL_RATE_LIMIT');
+        recent.push(at); enrollAttempts.set(key, recent);
+        try {
+            const redeemed = await redeemEnrollCode(getPool(), secret, req.body && req.body.code, { now, version, disabled });
+            log.log('[AiHankAppsHub] mailbox passcode redeemed by ' + redeemed.id);
+            return res.json({ success: true, ...redeemed });
+        } catch (error) {
+            if (error.code === 'MAILBOX_ENROLL_CODE') return failWith(res, 401, error.code);
+            throw error;
+        }
+    }));
 }
 
-module.exports = { SCHEMA, IDENTITIES, TYPES, MUSE_TO_MUSE, READ_ONLY, BODY_MAX, PER_HOUR, DIGEST_INTERVAL_MS,
+module.exports = { SCHEMA, IDENTITIES, TYPES, MUSE_TO_MUSE, READ_ONLY, BODY_MAX, PER_HOUR, DIGEST_INTERVAL_MS, ENROLL_TTL_MS,
     prepare, passcode, identify, versionOf, disabledOf, validateMessage, sendMessage, listMessages, markRead,
-    digestText, maybeSendDigest, defaultDigestMail, mount };
+    issueEnrollCode, redeemEnrollCode, digestText, maybeSendDigest, defaultDigestMail, mount };
