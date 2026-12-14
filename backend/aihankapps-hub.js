@@ -8,7 +8,9 @@
  * authModule.authMiddleware + authModule.adminMiddleware (user_accounts.is_admin), unchanged. The page files live in
  * backend/aihankapps-hub/, outside public/, so the public static mount can never serve them. Two exceptions: GET of
  * /alerts and /alerts/<ID> also accepts the hub reader key (AIHANKAPPS_HUB_READ_KEY, see READER_PATH), and the hub
- * mailbox /mailbox accepts a passcode derived from JWT_SECRET (派工 #25, see aihankapps-hub-mailbox.js). The path is reserved in
+ * mailbox /mailbox accepts a passcode derived from JWT_SECRET (派工 #25, see aihankapps-hub-mailbox.js). The Wishlist
+ * gateway /gateway/wishlist/* accepts the same passcode from muse-1…muse-10 and dot only and forwards whitelisted
+ * Wishlist admin calls with a key only this server holds (派工 #28, see aihankapps-hub-gateway.js). The path is reserved in
  * index.js before anonymous pageview tracking and public static serving, like /AiHankApps/admin-demos.
  *
  * The repository is public: the page's code is visible there, its numbers are not. Nothing this module reads from the
@@ -47,6 +49,7 @@ const hubStore = require('./aihankapps-hub-store');
 const hubInbox = require('./aihankapps-hub-inbox');
 const hubQa = require('./aihankapps-hub-qa');
 const hubMailbox = require('./aihankapps-hub-mailbox');
+const hubGateway = require('./aihankapps-hub-gateway');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
 const PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
@@ -670,6 +673,11 @@ function createRouters(options) {
     hubMailbox.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: async req => (['GET', 'HEAD'].includes(req.method) || ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || ''))
             && await who(req) === 'admin' });
+    // 中樞代寫 Wishlist (派工 #28 P1): a muse's hub passcode forwards whitelisted Wishlist admin calls, the admin
+    // key added from this server's environment only; see aihankapps-hub-gateway.js. Mounted with the mailbox,
+    // before sameOriginApi and adminOnly — the passcode is the only credential.
+    hubGateway.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     api.use(sameOriginApi);
     // The public portfolio asks this to decide whether to show the entry. It answers everyone, and says nothing else.
     api.get('/access', async (req, res) => {

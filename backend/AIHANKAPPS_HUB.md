@@ -211,7 +211,7 @@ non-GET browser requests. Use a Simulator Manager GUI lease for that browser che
 
 Dispatch, reports and handovers between the muse workers, dot, the commander and the work console, kept in the hub's
 own append-only table `aihankapps_hub_messages` instead of Slack threads. First version: send, read your own mail,
-mark it read. No hub page tab, no wake-up, no passcode issuing yet.
+mark it read. No hub page tab, no wake-up. Passcode issuing arrived with 派工 #28 (see the gateway section below).
 
 Identity is a passcode derived from this server's own secret (`JWT_SECRET`), the same way the stray-map review
 derives its signing key — no new key variable:
@@ -251,6 +251,48 @@ backend's existing mail program instead: Resend with the already configured `RES
 `ADMIN_DEVICE_IDS` — no address in code, no new key or variable. Without `RESEND_API_KEY` or a verified
 administrator email the digest is skipped and sending is unaffected.
 
+## Wishlist gateway and unified issuing （中樞代寫 Wishlist＋統一發放， 派工 #28 P1, 2026-12-14)
+
+Hank's direction (2026-12-13): 「muse只需要一把中樞金鑰就能當所有 Hank專案的worker」「連wishlist 金鑰都可以merge到
+中樞金鑰中」; (2026-12-14) the key is issued uniformly by the work console. The muse workers used to each keep the
+Wishlist admin key in their own Secure Vault; now a muse presents only its hub passcode and the hub forwards the
+call, adding the admin key from this server's own environment. The key never leaves this server: an incoming
+`x-admin-key` is always dropped, and the key appears in no response and no log.
+
+Gateway route, mounted with the mailbox before `sameOriginApi` and `adminOnly`:
+
+- `ANY /api/aihankapps/hub/gateway/wishlist/<wishlist path>` forwards to `WISHLIST_API_BASE` (default
+  `https://wishlist-app-production.up.railway.app`) plus `<wishlist path>`, query string untouched — so in P2 a kit
+  tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-10` and `dot` only; `duet-ro`,
+  `console`, `commander` and the administrator session cannot use it (`403 GATEWAY_IDENTITY_FORBIDDEN`; a missing
+  or wrong passcode is `401 GATEWAY_UNAUTHORIZED`).
+- Only the method+path pairs the platform kits actually call are forwarded (inventoried 2026-12-14 from the
+  qa-playbook kit branches: the `source-lead-admin/records` reads, `save`/`publish`/`reopen`, photo upload and
+  binding, record history, and the `retail-price-admin` reads and writes — the list lives in
+  `aihankapps-hub-gateway.js` `WHITELIST`). Anything else answers `403 GATEWAY_PATH_FORBIDDEN`.
+- `x-admin-key` comes from `WISHLIST_ADMIN_API_KEY`; without it the gateway answers `503 GATEWAY_NOT_CONFIGURED`
+  and forwards nothing. Photo uploads are raw image bytes, at most 8 MB, forwarded untouched (the server's global
+  JSON parser skips `image/*`); a JSON body the global parser already read is re-serialised.
+- Rate limits keep the hub inside Wishlist's own ceiling: 200 requests per identity per 15 minutes, 450 in total
+  per 15 minutes (Wishlist's site-wide limit is 500), counted in memory on this one instance, passive, no timer.
+  Over the limit: `429 GATEWAY_RATE_LIMIT`. Every attempt appends one audit row to `aihankapps_hub_gateway_audit`
+  (identity, method, path, status, time — never the body).
+- Emergency off: `AIHANKAPPS_HUB_GATEWAY_DISABLED` is a comma list of identities refused (`403 GATEWAY_DISABLED`),
+  or `all`.
+
+Unified issuing, so Hank never pastes a passcode into a chat:
+
+- `POST /api/aihankapps/hub/mailbox/enroll-codes` `{ id }` — the `console` passcode or the administrator session
+  only. Returns a one-time code, valid 10 minutes, single use; only its SHA-256 hash is stored
+  (`aihankapps_hub_mailbox_enroll_codes`).
+- `POST /api/aihankapps/hub/mailbox/enroll` `{ code }` — no passcode; the code redeems that identity's passcode,
+  returned this once only. Wrong, expired and already-used codes all answer `401 MAILBOX_ENROLL_CODE`; attempts
+  are capped per address. The console types the code into a muse's main chat (the code itself is not a key and
+  expires); the muse keeps the redeemed passcode in a 600-permission file in its own workspace, never in chat,
+  commits or logs.
+
+P1 is the hub side only: the kit tools still call Wishlist directly until P2 switches their origin to the gateway.
+
 ## Rules the numbers follow
 
 - A day the source does not know is `null` and is drawn as a gap. Only live counters are zero-filled, and only from the day they started counting.
@@ -272,7 +314,8 @@ administrator email the digest is skipped and sending is unaffected.
 - `backend/scripts/aihankapps-hub-import.js` — the import step, run by the collector inside this server's container.
 - `backend/aihankapps-hub-inbox.js` — problem reports from every app and the alert schedule's notes (tables `aihankapps_hub_feedback`, `aihankapps_hub_notes`).
 - `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
-- `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`).
+- `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`); unified passcode issuing (派工 #28, table `aihankapps_hub_mailbox_enroll_codes`).
+- `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-10 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
