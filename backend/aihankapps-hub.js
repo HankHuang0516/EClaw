@@ -6,8 +6,9 @@
  *
  * Access: every byte of the page (HTML, scripts, styles) and every API answer except /access goes through the existing
  * authModule.authMiddleware + authModule.adminMiddleware (user_accounts.is_admin), unchanged. The page files live in
- * backend/aihankapps-hub/, outside public/, so the public static mount can never serve them. One exception: GET of
- * /alerts and /alerts/<ID> also accepts the hub reader key (AIHANKAPPS_HUB_READ_KEY, see READER_PATH). The path is reserved in
+ * backend/aihankapps-hub/, outside public/, so the public static mount can never serve them. Two exceptions: GET of
+ * /alerts and /alerts/<ID> also accepts the hub reader key (AIHANKAPPS_HUB_READ_KEY, see READER_PATH), and the hub
+ * mailbox /mailbox accepts a passcode derived from JWT_SECRET (派工 #25, see aihankapps-hub-mailbox.js). The path is reserved in
  * index.js before anonymous pageview tracking and public static serving, like /AiHankApps/admin-demos.
  *
  * The repository is public: the page's code is visible there, its numbers are not. Nothing this module reads from the
@@ -45,6 +46,7 @@ const vm = require('vm');
 const hubStore = require('./aihankapps-hub-store');
 const hubInbox = require('./aihankapps-hub-inbox');
 const hubQa = require('./aihankapps-hub-qa');
+const hubMailbox = require('./aihankapps-hub-mailbox');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
 const PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
@@ -660,7 +662,15 @@ function createRouters(options) {
 
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
-    api.use(privateHeaders, sameOriginApi);
+    api.use(privateHeaders);
+    // 中樞信箱 (派工 #25): mounted before sameOriginApi and adminOnly — a passcode derived from JWT_SECRET is the
+    // only credential (the administrator session reads all and writes authorization); see aihankapps-hub-mailbox.js.
+    // The administrator's session counts for a write only from the hub page itself (same rule as sameOriginApi), so
+    // another site cannot post an authorization in Hank's name with his cookie.
+    hubMailbox.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: async req => (['GET', 'HEAD'].includes(req.method) || ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || ''))
+            && await who(req) === 'admin' });
+    api.use(sameOriginApi);
     // The public portfolio asks this to decide whether to show the entry. It answers everyone, and says nothing else.
     api.get('/access', async (req, res) => {
         if (limited(req)) return res.status(429).set('Retry-After', '60').json({ success: false, admin: false });

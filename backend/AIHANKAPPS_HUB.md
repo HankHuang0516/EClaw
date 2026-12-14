@@ -207,6 +207,50 @@ all new assets for anonymous/member refusal and administrator access. `node tool
 /PRIVATE/EVIDENCE/DIR` rehearses the real Hub at 320/390/1440px, with local synthetic responses only, no external or
 non-GET browser requests. Use a Simulator Manager GUI lease for that browser check.
 
+## Hub mailbox （中樞信箱， 派工 #25, 2026-12-14)
+
+Dispatch, reports and handovers between the muse workers, dot, the commander and the work console, kept in the hub's
+own append-only table `aihankapps_hub_messages` instead of Slack threads. First version: send, read your own mail,
+mark it read. No hub page tab, no wake-up, no passcode issuing yet.
+
+Identity is a passcode derived from this server's own secret (`JWT_SECRET`), the same way the stray-map review
+derives its signing key — no new key variable:
+`passcode(id) = HKDF-SHA256(JWT_SECRET, salt 'aihankapps-hub', info 'mailbox/<id>/v<version>')` in base64url, sent as
+`Authorization: Bearer <passcode>`. Identities: `muse-1`…`muse-10`, `dot`, `commander`, `console` （工作總站）, and
+`duet-ro` （雲端 Duet, read-only: `GET` sees every message, cannot send, cannot mark read).
+`AIHANKAPPS_HUB_MAILBOX_VERSION` (default `1`) reissues every passcode at once when bumped;
+`AIHANKAPPS_HUB_MAILBOX_DISABLED` is a comma list of ids refused even with the right passcode.
+`scripts/aihankapps-hub-mailbox-pass.js <id>` prints one passcode inside `railway ssh`; it writes no file.
+
+Routes, mounted before `sameOriginApi` and `adminOnly` (the passcode is the only credential):
+
+- `POST /api/aihankapps/hub/mailbox` — `{ to, type, re?, urgent?, body }`. `from` is the passcode's id, never the
+  body's. Types: `dispatch`, `report`, `ack`, `done`, `stuck`, `handover`, `info`, `question`, `merge-request`,
+  `review`, `authorization`. `dispatch` is commander-only; `authorization` is written only by the administrator
+  session and stored verbatim from `hank`; muse-to-muse is limited to `handover`, `ack`, `stuck`, `info`,
+  `question`. Body at most 4000 characters, kept verbatim; keys and phone numbers are refused by the inbox's
+  `SENSITIVE` rules. At most 60 messages per sender per hour.
+- `GET /api/aihankapps/hub/mailbox?since=<id|ISO time>` — your own mail; `duet-ro` and the administrator read all.
+- `POST /api/aihankapps/hub/mailbox/<id>/read` — the recipient marks a message read; anyone else's message answers
+  like a missing one.
+
+Messages are append-only; `read_at` is the one field that ever changes. Without a usable `JWT_SECRET` every route
+answers `503 MAILBOX_NOT_CONNECTED`.
+
+Digest mail (派工 #25 補充, Hank 2026-12-14): new messages are summarised to Hank by email with a subject starting
+`【中樞信箱】` (for example `【中樞信箱】3 則新信（1 則急件）`), one line per message — sender, recipient, type,
+urgent or not, and the first 80 characters of the body (the `SENSITIVE` rules already keep keys and phone numbers
+out). At most one digest an hour; a waiting urgent message is mailed at once, with everything else waiting. The
+check is passive — sending a message looks at when the last digest went — so there is no timer and no schedule, and
+a quiet mailbox sends nothing. Each digest actually sent appends one row to `aihankapps_hub_mailbox_digests`
+(newest message covered, when), so nothing is mailed twice; a failed digest never fails the message send and is
+retried on the next message. The daily hub report （中樞管理回報總整理） is sent from Hank's Mac by
+`tools/aihankapps-hub/collect.js` through Mail.app, which this server cannot use, so the digest goes through the
+backend's existing mail program instead: Resend with the already configured `RESEND_API_KEY` and the same sender as
+`feedback-email.js`, addressed to the administrator account's verified email found through the already configured
+`ADMIN_DEVICE_IDS` — no address in code, no new key or variable. Without `RESEND_API_KEY` or a verified
+administrator email the digest is skipped and sending is unaffected.
+
 ## Rules the numbers follow
 
 - A day the source does not know is `null` and is drawn as a gap. Only live counters are zero-filled, and only from the day they started counting.
@@ -226,6 +270,8 @@ non-GET browser requests. Use a Simulator Manager GUI lease for that browser che
 - `backend/scripts/aihankapps-hub-import.js` — the import step, run by the collector inside this server's container.
 - `backend/aihankapps-hub-inbox.js` — problem reports from every app and the alert schedule's notes (tables `aihankapps_hub_feedback`, `aihankapps_hub_notes`).
 - `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
+- `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`).
+- `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
 - `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "管理中樞" link.
