@@ -23,8 +23,8 @@ const terminal = ['cancelled', 'accepted'];
 
 // The mock emulates statement shapes and commit/rollback visibility. SQL race guarantees are the conditional
 // UPDATE predicate and partial unique indexes; this mock serializes transactions but isn't a PostgreSQL test.
-function fakePool() {
-    let data = { tasks: [], events: [], mail: [] };
+function fakePool(initial = {}) {
+    let data = { tasks: [], events: [], mail: [], ...initial };
     let tail = Promise.resolve();
     const rows = values => ({ rows: structuredClone(values) });
     const empty = () => rows([]);
@@ -32,10 +32,14 @@ function fakePool() {
         sql = sql.replace(/\s+/g, ' ').trim();
         if (/^(CREATE|DROP TRIGGER|SELECT pg_advisory_xact_lock)/.test(sql)) return empty();
         const { tasks: board, events, mail } = state;
+        if (sql === "ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'P2' CHECK (priority IN ('P0', 'P1', 'P2', 'P3'))") {
+            for (const task of board) if (task.priority === undefined) task.priority = 'P2';
+            return empty();
+        }
         const item = board.find(task => task.id === args[0]);
         if (sql.startsWith('INSERT INTO aihankapps_hub_tasks ')) {
-            const [title, requirements, acceptance, kind, repo, createdBy] = args;
-            const task = { id: board.length + 1, title, requirements, acceptance, kind, repo, created_by: createdBy,
+            const [title, requirements, acceptance, kind, repo, createdBy, priority] = args;
+            const task = { id: board.length + 1, title, requirements, acceptance, kind, repo, priority, created_by: createdBy,
                 status: 'open', claimed_by: null, coder: null, pr_urls: [], merge_sha: null, evidence: null,
                 blocked_from: null, blocked_by: null, created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
             board.push(task);
@@ -52,12 +56,21 @@ function fakePool() {
         if (sql.startsWith('SELECT t.*,')) {
             const withEvents = task => {
                 const log = events.filter(event => event.task_id === task.id);
-                return { ...task, last_event_at: log.at(-1)?.at, events: log };
+                return { ...task, last_event_at: log.at(-1)?.at, events: log,
+                    blocked_reason: task.status === 'blocked'
+                        ? log.filter(event => event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note
+                        : null };
             };
             if (sql.includes('json_agg')) return rows(item ? [withEvents(item)] : []);
             const [status, actor] = args;
             return rows(board.filter(task => (!status || task.status === status) &&
-                (!actor || [task.claimed_by, task.coder, task.created_by].includes(actor))).map(withEvents));
+                (!actor || [task.claimed_by, task.coder, task.created_by].includes(actor)))
+                .sort((a, b) => {
+                    if (!sql.includes("ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END, t.updated_at DESC, t.id DESC")) {
+                        throw new Error('Expected priority/updated timestamp/id ordering');
+                    }
+                    return a.priority.localeCompare(b.priority) || b.updated_at - a.updated_at || b.id - a.id;
+                }).map(withEvents));
         }
         if (sql.startsWith('UPDATE aihankapps_hub_tasks')) {
             if (!item) return empty();
@@ -66,6 +79,11 @@ function fakePool() {
                 if (item.status !== 'open') return empty();
                 next.status = 'claimed';
                 next.claimed_by = args[1];
+            } else if (sql.startsWith('UPDATE aihankapps_hub_tasks t SET updated_at = $2')) {
+                item.updated_at = args[1];
+                const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
+                    event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
+                return rows([{ ...item, blocked_reason: reason }]);
             } else {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by] = args.slice(1);
             }
@@ -111,7 +129,7 @@ function fakePool() {
 }
 
 async function setup(options = {}) {
-    const pool = fakePool();
+    const pool = options.pool || fakePool();
     const app = express();
     const router = express.Router();
     const log = { error: jest.fn() };
@@ -399,6 +417,11 @@ test('live hub router admits Bearer writes before the generic same-origin gate a
     await client.get(API).set({ 'x-test-member': '1' }).expect(401);
     const read = await client.get(API).set({ 'x-test-admin': '1' }).expect(200);
     expect(read.body.tasks).toHaveLength(2);
+    await client.post(API + '/' + id + '/note').set({ 'x-test-admin': '1' }).send({ note: '不可寫入' }).expect(401);
+    await client.post(API + '/' + id + '/note').set(auth('admin')).send({ note: '同源管理員回報' }).expect(200);
+    await client.post(API + '/' + id + '/note').set(bearer(OWN)).send({ note: '接手 Muse 回報' }).expect(200);
+    const noted = await detail(client, id).expect(200);
+    expect(noted.body.events.slice(-2).map(event => event.actor)).toEqual(['admin', OWN]);
     expect(read.headers['cache-control']).toContain('no-store');
     await move(client, id, 'dot', 'blocked', { note: '尚未指派給 Dot' }).expect(409);
     await move(client, id, OWN, 'blocked', { note: '暫停驗證' }).expect(200);
@@ -410,8 +433,125 @@ test('live hub router admits Bearer writes before the generic same-origin gate a
     await move(client, id, OWN, 'awaiting_acceptance', { evidence: '已補充' }).expect(200);
     await move(client, id, 'admin', 'accepted').expect(200);
     await move(client, id, 'admin', 'cancelled').expect(200);
-    expect(pool.data.events.filter(event => event.actor === 'admin').map(event => event.to_status))
+    expect(pool.data.events.filter(event => event.actor === 'admin' && event.from_status !== event.to_status).map(event => event.to_status))
         .toEqual(['open', 'claimed', 'claimed', 'accepted', 'cancelled']);
     expect(pool.data.mail.filter(([sender]) => sender === 'hank').map(row => row.slice(1, 4)))
         .toEqual([[OWN, 'info', 'task:' + id], [OWN, 'info', 'task:' + id]]);
+});
+
+describe('V2 priority and same-status notes', () => {
+    const note = (client, id, actor, body) => client.post(API + '/' + id + '/note').set(auth(actor)).send(body);
+    test('existing P1 rows default to P2 without changing activity or resetting explicitly set priority', async () => {
+        const legacy = { id: 1, status: 'open', created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
+        const explicit = { ...legacy, id: 2, priority: 'P0' };
+        const event = { task_id: 1, actor: 'commander', from_status: null, to_status: 'open', at: new Date(EPOCH) };
+        const pool = fakePool({ tasks: [legacy, explicit], events: [event] });
+        const { client } = await setup({ pool });
+        const r = await detail(client, 1).expect(200);
+        expect(r.body.task).toMatchObject({ priority: 'P2', updatedAt: EPOCH, lastEventAt: EPOCH });
+        expect(r.body.events).toHaveLength(1);
+        expect((await detail(client, 2).expect(200)).body.task.priority).toBe('P0');
+        const secondPool = fakePool(pool.data); // second process/pool retries the migration
+        const again = await setup({ pool: secondPool });
+        expect((await detail(again.client, 2).expect(200)).body.task.priority).toBe('P0');
+        expect(secondPool.data.events).toHaveLength(1);
+    });
+
+    test.each(['P0', 'P1', 'P2', 'P3', undefined])('create permits priority %s', async priority => {
+        const { client } = await setup();
+        const r = await create(client, 'commander', { ...BODY, priority }).expect(201);
+        expect(r.body.task.priority).toBe(priority ?? 'P2');
+    });
+
+    test.each([null, false, 2, 'p1', 'P4', ' P2 ', []])('rejects invalid priority %j', async priority => {
+        const { client } = await setup();
+        const r = await create(client, 'commander', { ...BODY, priority }).expect(400);
+        expect(r.body.error).toBe('TASK_SHAPE');
+    });
+
+    test('lists P0 through P3 first, then newest updatedAt and id within priority', async () => {
+        const { client } = await setup();
+        for (const priority of ['P1', 'P3', 'P0', undefined, 'P0', 'P2']) {
+            await create(client, 'commander', { ...BODY, priority }).expect(201);
+        }
+        let r = await client.get(API).set(bearer(OWN)).expect(200);
+        expect(r.body.tasks.map(task => task.id)).toEqual([5, 3, 1, 6, 4, 2]);
+        await note(client, 3, 'commander', { note: '更新急件' }).expect(200);
+        r = await client.get(API).set(bearer(OWN)).expect(200);
+        expect(r.body.tasks.map(task => task.id)).toEqual([3, 5, 1, 6, 4, 2]);
+    });
+
+    test.each([...mailbox.IDENTITIES, 'admin'])('note policy for %s depends on assignment or supervisor role', async actor => {
+        const { client, pool } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        if (actor === 'dot') await move(client, 1, actor, 'blocked', { note: '未指派' }).expect(409);
+        if (actor === 'dot') await note(client, 1, actor, { note: '未指派' }).expect(403);
+        await move(client, 1, OWN, 'coding').expect(200);
+        const permitted = [OWN, 'dot', 'commander', 'admin'].includes(actor);
+        const r = await note(client, 1, actor, { note: '  假進度  ' }).expect(permitted ? 200 : 403);
+        if (permitted) {
+            expect(r.body.task).toMatchObject({ status: 'coding', priority: 'P2' });
+            expect(pool.data.events.at(-1)).toMatchObject({ actor, note: '假進度', from_status: 'coding', to_status: 'coding' });
+        } else expect(r.body.error).toBe('TASK_FORBIDDEN');
+        expect(pool.data.events).toHaveLength(permitted ? 4 : 3);
+        expect(pool.data.mail).toHaveLength(1);
+    });
+
+    test.each(['accepted', 'cancelled'])('closed task %s refuses notes without a side effect', async status => {
+        const { client, pool } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '本機驗證' }).expect(200);
+        await move(client, 1, 'commander', status).expect(200);
+        const before = structuredClone(pool.data);
+        expect((await note(client, 1, 'commander', { note: '不應寫入' }).expect(409)).body.error).toBe('TASK_TRANSITION');
+        expect(pool.data).toEqual(before);
+    });
+
+    test('note body only accepts a nonblank note field', async () => {
+        const { client } = await setup();
+        await create(client).expect(201);
+        for (const body of [{}, { note: '  \n' }, { note: 42 }, { note: '文', to: 'accepted' }]) {
+            expect((await note(client, 1, 'commander', body).expect(400)).body.error).toBe('TASK_SHAPE');
+        }
+        await note(client, 999, 'commander', { note: '查無任務' }).expect(404);
+        await client.post(API + '/1/note').set({ 'x-test-admin': '1', Origin: 'https://example.invalid' })
+            .send({ note: '非同源登入' }).expect(401);
+    });
+
+    test('secret-like notes are not stored, returned or logged, and length is measured in UTF-8 bytes', async () => {
+        const { client, pool, log } = await setup();
+        await create(client).expect(201);
+        for (const value of ['Bearer syntheticPlaceholder', 'wmcp_simulated', 'X'.repeat(32)]) {
+            const r = await note(client, 1, 'commander', { note: value }).expect(400);
+            expect(r.body).toEqual({ success: false, error: 'TASK_SECRET' });
+        }
+        expect((await note(client, 1, 'commander', { note: '漢'.repeat(2731) }).expect(400)).body.error).toBe('TASK_TEXT_LIMIT');
+        expect(pool.data.events).toHaveLength(1);
+        await note(client, 1, 'commander', { note: '漢'.repeat(2730) + 'ab' }).expect(200);
+        expect(pool.data.events).toHaveLength(2);
+        expect(pool.data.mail).toHaveLength(0);
+        expect(log.error).not.toHaveBeenCalled();
+    });
+
+    test('progress refreshes timing but the blocked reason remains the latest actual transition into blocked', async () => {
+        let clock = EPOCH;
+        const { client, pool } = await setup({ now: () => clock });
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '第一個原因' }).expect(200);
+        await move(client, 1, OWN, 'claimed').expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '第二個原因' }).expect(200);
+        clock = pool.data.events.at(-1).at.getTime() + tasks.STALE_MS + 1;
+        expect((await detail(client, 1).expect(200)).body.task).toMatchObject({ stale: true, blockedReason: '第二個原因' });
+        const r = await note(client, 1, OWN, { note: '處理進度' }).expect(200);
+        expect(r.body.task).toMatchObject({ status: 'blocked', stale: false, waitingFor: OWN, blockedReason: '第二個原因',
+            lastEventAt: EPOCH + 5, updatedAt: EPOCH + 5 });
+        expect((await detail(client, 1).expect(200)).body.task.blockedReason).toBe('第二個原因');
+        expect((await client.get(API).set(bearer(OWN)).expect(200)).body.tasks[0].blockedReason).toBe('第二個原因');
+        await move(client, 1, OWN, 'claimed').expect(200);
+        expect((await detail(client, 1).expect(200)).body.task.blockedReason).toBeNull();
+        expect(pool.data.mail).toHaveLength(0);
+    });
 });

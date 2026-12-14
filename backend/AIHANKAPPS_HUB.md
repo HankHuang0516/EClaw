@@ -309,7 +309,7 @@ P1 is the hub side only: the kit tools still call Wishlist directly until P2 swi
 
 ## 任務看板（P1）
 
-管理中樞的「任務看板」只給登入的管理者檢視。它依狀態顯示誰接了任務、目前在等誰、等了多久及 PR 連結；不提供建單或改狀態的按鈕。P1 不替 Muse 輪詢、接任務或排程。
+管理中樞的「任務看板」只開放已登入的管理者。桌機依七個步驟從左到右排列，手機用分頁看一欄；卡住的任務留在原欄，已取消預設隱藏，已結案預設只顯示最近 7 天。這些畫面篩選不會刪除歷史紀錄。點開任務可看需求、完成條件、驗證證據和歷程，也可留言。管理者能建任務、驗收、退回、確認取消或解除卡住；不能拖曳換欄。P1 不替 Muse 輪詢、接任務或排程。
 
 ### API 和身分
 
@@ -324,10 +324,11 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | `dot` | 可 | 不可 | 交付 PR、標記由 Dot 寫程式的任務卡住、解除自己標記的卡住 |
 | `duet-ro` | 可 | 不可 | 不可 |
 
-- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；新任務是 `open`。
-- `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手或寫程式的任務。`GET /tasks/:id` 回任務和事件。
+- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；`priority` 可填 `P0`／`P1`／`P2`／`P3`（預設 `P2`，舊任務同樣補 `P2`）；新任務是 `open`。
+- `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手或寫程式的任務。列表先以 `P0` 到 `P3` 排序，同優先順序再依最後更新時間由新到舊。`GET /tasks/:id` 回任務和事件；卡住的任務另帶原步驟與卡住原因。
 - `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
+- `POST /tasks/:id/note`：只接受 `{ note }`。接手的 Muse、該任務的寫程式者 Dot、總指揮與網站管理者可留言；其他身分回 `403 TASK_FORBIDDEN`。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
 
 ### 狀態流程
 
@@ -341,13 +342,13 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 已接 `claimed` 或驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據 | 請總指揮驗收 |
 | 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
-| 未結案 | `blocked`（卡住） | 接任務的 Muse 或Dot；附原因 | — |
+| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人是 Dot 時由 Dot 標記；附原因 | — |
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
-未列出的轉換回 `409 TASK_TRANSITION`。 PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件處於已接、寫程式中、審查中、驗證中或卡住，超過回 `409 TASK_LIMIT`。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回或解除卡住時也不能超過上限。
+未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件處於已接、寫程式中、審查中、驗證中或卡住，超過回 `409 TASK_LIMIT`。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回或解除卡住時也不能超過上限。
 
-狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。 要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
+狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 
 需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。沒有金鑰前綴的 40 或 64 位純十六進位值可當作證據；有金鑰前綴仍會擋下。看板不會開啟或抓取 PR 網址。
 
@@ -359,7 +360,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 - `backend/aihankapps-hub-inbox.js` — problem reports from every app and the alert schedule's notes (tables `aihankapps_hub_feedback`, `aihankapps_hub_notes`).
 - `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
 - `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`); unified passcode issuing (派工 #28, table `aihankapps_hub_mailbox_enroll_codes`).
-- `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務及只追加的事件；管理頁唯讀。
+- `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務、留言與只追加的事件；管理頁支援建單和驗收。
 - `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-10 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.

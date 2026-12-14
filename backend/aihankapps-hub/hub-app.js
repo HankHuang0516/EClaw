@@ -1335,7 +1335,7 @@
   }
   // 保留正在審查的 GIF 和已展開的歷史批次。審查期間，Timehut 警示與即時數字仍原地更新。
   // 浪浪地圖照片審核：放大看照片、勾選、送出中、選原因，或 10 分鐘內動過，背景都不重畫（hub-stray-map-review.js reviewing()）。
-  const isReviewingQa = () => !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  const isReviewingQa = () => !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
   const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;

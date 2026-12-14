@@ -5,7 +5,7 @@
   const statuses = [
     ['open', '待接'], ['claimed', '已接手'], ['coding', '寫程式中'],
     ['reviewing', '審查中'], ['verifying', '驗證中'], ['awaiting_acceptance', '等驗收'],
-    ['blocked', '卡住'], ['accepted', '已結案'], ['cancelled', '已取消']
+    ['accepted', '已結案']
   ];
   const endpoint = '/api/aihankapps/hub/tasks';
 
@@ -48,20 +48,28 @@
     }
   }
 
-  function card(task, now) {
-    const el = node('article', 'task-board-card' + (task.stale === true ? ' is-stale' : ''));
-    el.append(node('h3', '', task.title || '未命名任務'));
-    if (task.stale === true) el.append(node('span', 'task-board-badge', '超過 6 小時未更新'));
-    const meta = node('dl', 'task-board-meta');
-    const terminal = task.status === 'accepted' || task.status === 'cancelled';
-    const entries = [
-      ['接手', person(task.claimedBy, '還沒有人接手')],
-      ['在等誰', terminal ? '不需再等' : person(task.waitingFor, '未確認')],
-      [terminal ? '上次更新' : '已等', elapsed(task.lastEventAt, now)]
-    ];
-    for (const [label, value] of entries) meta.append(node('dt', '', label), node('dd', '', value));
-    el.append(meta);
-    const links = node('ul', 'task-board-links');
+  const actors = ['Muse 來接', 'Muse 規劃', 'Dot 寫', 'Muse 審查合併', 'Muse 實際驗證', '總指揮驗收', '完成'];
+  const kinds = { code: '程式', ops: '維運', verify: '驗證', other: '其他' };
+  const priorities = ['P0', 'P1', 'P2', 'P3'];
+  const labels = Object.fromEntries([...statuses, ['blocked', '卡住'], ['cancelled', '已取消']]);
+  const time = new Intl.DateTimeFormat('zh-TW', {timeZone:'Asia/Taipei', dateStyle:'short', timeStyle:'short'});
+  const errors = {
+    TASK_LIMIT:'這位 Muse 已有一件進行中的任務。', CODER_BUSY:'Dot 正在寫另一件任務。',
+    TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送',
+    TASK_TAKEN:'這件任務已有人接手。', TASK_NOT_FOUND:'找不到這件任務。', TASK_SHAPE:'有欄位缺漏或格式不符。',
+    TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。'
+  };
+  const button = (text, fn, style='btn') => {
+    const b = node('button', style, text);
+    b.type = 'button';
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const colOf = task => task.status === 'blocked' ? task.blockedFrom : task.status;
+  const priorityOf = t => priorities.includes(t.priority) ? t.priority : 'P2';
+
+  function links(task) {
+    const list = node('ul', 'task-board-links');
     for (const value of Array.isArray(task.prUrls) ? task.prUrls : []) {
       const url = reviewUrl(value);
       if (!url) continue;
@@ -71,63 +79,271 @@
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       li.append(link);
-      links.append(li);
+      list.append(li);
     }
-    if (links.childElementCount) el.append(links);
-    return el;
+    return list;
   }
 
-  function paint(board, tasks) {
-    const sections = document.createDocumentFragment();
-    const now = Date.now();
-    for (const [status, label] of statuses) {
-      const list = tasks.filter(task => task && task.status === status);
-      const col = node('section', 'task-board-column');
-      col.dataset.status = status;
-      const heading = node('h2', 'task-board-label', label);
-      heading.id = 'task-status-' + status;
-      heading.append(node('span', 'task-board-count', list.length + ' 件'));
-      col.setAttribute('aria-labelledby', heading.id);
-      col.append(heading);
-      if (!list.length) col.append(node('p', 'task-board-empty', '目前沒有任務'));
-      else for (const task of list) col.append(card(task, now));
-      sections.append(col);
+  function card(t, open) {
+    const p = priorityOf(t), i = statuses.findIndex(s => s[0] === colOf(t));
+    const el = node('article', 'task-board-card priority-' + p + (t.stale === true ? ' is-stale' : '') + (t.status === 'blocked' ? ' is-blocked' : ''));
+    const heading = node('h3');
+    if (open) {
+      const trigger = button(t.title || '未命名任務', e => open(t.id,e.currentTarget), 'task-title');
+      heading.append(trigger);
+      el.classList.add('is-interactive');
+      el.addEventListener('click', e => { if (!e.target.closest('button,a')) open(t.id,trigger); });
+    } else heading.textContent = t.title || '未命名任務';
+    const tags = node('div','task-tags');
+    tags.append(node('span','task-id','#' + t.id), node('span','task-priority',p), node('span','',kinds[t.kind] || '其他'));
+    el.append(tags, heading);
+    const members = [person(t.claimedBy,'還沒有人接手')];
+    if (t.coder) members.push(person(t.coder,''));
+    const age = elapsed(t.lastEventAt, Date.now());
+    const people = node('div','task-members');
+    for (const member of members) people.append(node('span','task-member',member));
+    el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
+    if (t.stale === true) el.append(node('span','task-board-badge','超過 6 小時沒動'));
+    if (t.status === 'blocked') el.append(node('p','task-reason','卡住：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
+    const progress = node('ol','task-progress');
+    progress.setAttribute('aria-label','任務進度');
+    for (const [j,s] of statuses.entries()) {
+      const step = node('li',j <= i ? 'reached' : '');
+      step.setAttribute('aria-label',s[1]);
+      step.title = s[1];
+      if (j === i) step.setAttribute('aria-current','step');
+      progress.append(step);
     }
-    board.replaceChildren(sections);
+    el.append(progress);
+    const pr = links(t);
+    if (pr.childElementCount) el.append(pr);
+    if (t.waitingFor) {
+      const waiting = node('div', 'task-card-footer');
+      waiting.append(node('span','task-wait','等 ' + person(t.waitingFor,'未確認')));
+      el.append(waiting);
+    }
+    return el;
   }
 
   function mount(el) {
     const controller = new AbortController();
-    const section = node('section', 'task-board');
-    const summary = node('header', 'task-board-summary');
-    summary.append(node('h1', '', '任務看板'),
-      node('p', '', '看看每件任務目前做到哪裡，以及下一步在等誰。這裡只能查看。'));
-    const status = node('p', 'task-board-message', '正在讀取任務…');
-    status.setAttribute('role', 'status');
-    const board = node('div', 'task-board-grid');
-    section.append(summary, status, board);
+    let tasks = [], selected = 'open', opener, detailSeq = 0;
+    const section = node('section','task-board'), summary = node('header','task-board-summary');
+    summary.append(node('h1','','任務看板'),node('p','','總指揮把任務放上來，Muse 自己接；寫程式交給 Dot，Muse 審查合併、實際驗證，最後交總指揮驗收。'));
+    const legend = node('aside','task-legend');
+    legend.setAttribute('aria-label', '分工');
+    legend.append(node('h2','','分工'));
+    ['總指揮：建任務、最後驗收','Muse：接任務、推進度、審查合併、實際驗證','Dot：寫程式、送 PR'].forEach(x=>legend.append(node('p','',x)));
+    const toolbar = node('div','task-toolbar'), search = node('input'), filter = node('select');
+    search.type='search'; search.placeholder='搜尋標題或任務編號'; search.setAttribute('aria-label',search.placeholder);
+    filter.setAttribute('aria-label','篩選任務');
+    const options=[['','全部任務'],['dot','Dot'],['blocked','卡住'],['stale','停滯超過 6 小時'],...Array.from({length:10},(_,i)=>['muse-'+(i+1),'Muse '+(i+1)+' 號'])];
+    for(const [value,label] of options) {const o=node('option','',label);o.value=value;filter.append(o);}
+    const cancelLabel=node('label','task-toggle'), cancelled=node('input');
+    cancelled.type='checkbox';
+    cancelLabel.append(cancelled,document.createTextNode('顯示已取消'));
+    toolbar.append(search,filter,cancelLabel,button('＋ 新任務',openCreate,'btn is-primary'));
+    const status=node('p','task-board-message','正在讀取任務…');
+    status.setAttribute('role','status');
+    const tabs=node('div','task-mobile-tabs'), board=node('div','task-board-grid');
+    tabs.setAttribute('role','group'); tabs.setAttribute('aria-label','任務階段');
+    const dialog=node('dialog','task-drawer');
+    dialog.addEventListener('close',()=>{++detailSeq; if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
+    section.append(summary,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
 
-    fetch(endpoint, { method: 'GET', credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
-      .then(async response => {
-        if (response.status === 401) throw new Error('登入已過期，登入後就能查看任務。');
-        if (response.status === 403) throw new Error('這個帳號沒有查看任務的權限。');
-        if (!response.ok) throw new Error('目前讀不到任務。');
-        const payload = await response.json();
-        if (!payload || payload.success !== true || !Array.isArray(payload.tasks)) throw new Error('目前讀不到任務。');
-        if (controller.signal.aborted) return;
-        status.textContent = payload.tasks.length ? '目前共 ' + payload.tasks.length + ' 件任務' : '目前還沒有任務。';
-        paint(board, payload.tasks);
-      })
-      .catch(error => {
-        if (!controller.signal.aborted) {
-          const allowed = ['登入已過期，登入後就能查看任務。', '這個帳號沒有查看任務的權限。'];
-          status.textContent = allowed.includes(error.message) ? error.message : '目前讀不到任務。';
-        }
+    async function api(path='', body) {
+      const response=await fetch(endpoint+path,{
+        method:body ? 'POST' : 'GET', credentials:'same-origin',cache:'no-store',signal:controller.signal,
+        ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
       });
+      const data=await response.json().catch(()=>null);
+      if(!response.ok || data?.success!==true) {
+        const errorCode=data?.code || data?.error?.code || data?.error;
+        throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
+      }
+      return data;
+    }
 
-    return () => controller.abort();
+    function paint() {
+      const activeStatuses=cancelled.checked?[...statuses,['cancelled','已取消']]:statuses;
+      if(!activeStatuses.some(([id])=>id===selected)) selected='open';
+      const q=search.value.trim().replace(/^#/,'').toLowerCase();
+      const f=filter.value;
+      const shown=tasks.filter(t=>{
+        if(t.status==='accepted' && Date.now()-t.updatedAt>7*86400000) return false;
+        if(t.status==='cancelled' && !cancelled.checked) return false;
+        if(q && !String(t.title||'').toLowerCase().includes(q) && !String(t.id).includes(q)) return false;
+        return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
+      });
+      status.textContent=shown.length?'顯示 '+shown.length+' 件任務':'沒有符合條件的任務。';
+      const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
+      for(const [i,[id,label]] of activeStatuses.entries()){
+        const list=shown.filter(t=>colOf(t)===id);
+        const stuck=list.filter(t=>t.status==='blocked').length;
+        const col=node('section','task-board-column');
+        col.dataset.status=id;
+        col.classList.toggle('mobile-current',id===selected);
+        const h=node('h2','task-board-label',i<7?(i+1)+'. '+label:label);
+        h.id='task-status-'+id;
+        const counts = node('span','task-board-count');
+        counts.append(node('span','',list.length+' 件'));
+        if (stuck) counts.append(node('span','task-blocked-count','卡住 '+stuck+' 件'));
+        h.append(counts);
+        col.setAttribute('aria-labelledby',h.id);
+        col.append(h,node('p','task-board-meta',actors[i] || ''));
+        for(const t of list) col.append(card(t,showDetail));
+        if(!list.length) col.append(node('p','task-board-empty','目前沒有任務'));
+        cols.append(col);
+        const tab=button(label+' '+list.length,e=>{
+          selected=id;
+          for(const b of tabs.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===e.currentTarget));
+          for(const c of board.children) c.classList.toggle('mobile-current',c.dataset.status===id);
+        },'task-mobile-tab');
+        tab.setAttribute('aria-pressed',String(id===selected));
+        tabItems.append(tab);
+      }
+      board.replaceChildren(cols);
+      tabs.replaceChildren(tabItems);
+    }
+    for(const [control,event] of [[search,'input'],[filter,'change'],[cancelled,'change']]) control.addEventListener(event,paint);
+    async function reload() {
+      const data=await api();
+      if(!Array.isArray(data.tasks)) throw new Error('目前讀不到任務。');
+      if(controller.signal.aborted) return;
+      tasks=data.tasks;
+      paint();
+    }
+
+    function shell(title, target) {
+      if(!dialog.open) opener=target;
+      const head=node('div','task-drawer-heading'), h=node('h2','',title), close=button('關閉',()=>dialog.close());
+      h.id='task-drawer-title';
+      dialog.setAttribute('aria-labelledby',h.id);
+      head.append(h,close);
+      const body=node('div','task-drawer-body');
+      dialog.replaceChildren(head,body);
+      if(!dialog.open) dialog.showModal();
+      close.focus();
+      return body;
+    }
+
+    function field(form,label,key,{multiline=false,required=false,values=[],value=''}={}) {
+      const wrapper=node('label','task-field',label), input=node(values.length?'select':multiline?'textarea':'input');
+      input.name=key;
+      input.required=required;
+      if(values.length) for(const [id,text] of values) {const o=node('option','',text);o.value=id;input.append(o);}
+      input.value=value;
+      if(multiline) {input.rows=3;input.maxLength=8192;}
+      wrapper.append(input);
+      form.append(wrapper);
+      return input;
+    }
+
+    function formAction(form,title,action) {
+      const warning=node('p','task-form-error');
+      warning.setAttribute('role','alert');
+      const submit=node('button','btn is-primary',title);
+      submit.type='submit';
+      form.append(warning,submit);
+      form.addEventListener('submit', async e=>{
+        e.preventDefault();
+        if(submit.disabled) return;
+        submit.disabled=true;
+        warning.textContent='';
+        try { await action(); } catch(error) {if(!controller.signal.aborted) warning.textContent=error.message;}
+        finally {submit.disabled=false;}
+      });
+      return warning;
+    }
+
+    function openCreate(e) {
+      const body=shell('新增任務',e.currentTarget), form=node('form','task-form');
+      const title=field(form,'標題','title',{required:true});
+      const req=field(form,'需求','requirements',{multiline:true,required:true});
+      const acc=field(form,'完成條件','acceptance',{multiline:true,required:true});
+      const repo=field(form,'程式庫（選填）','repo');
+      const kind=field(form,'類型','kind',{values:Object.entries(kinds),value:'code'});
+      const priority=field(form,'優先順序','priority',{values:priorities.map(p=>[p,p]),value:'P2'});
+      formAction(form,'建立任務',async()=>{
+        const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
+        if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
+        await api('',payload);
+        dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
+      });
+      body.append(form);
+      title.focus();
+    }
+
+    async function showDetail(id,target) {
+      const seq=++detailSeq, body=shell('任務 #'+id,target);
+      body.append(node('p','','正在讀取任務…'));
+      try {
+        const data=await api('/'+encodeURIComponent(id));
+        if(seq!==detailSeq || controller.signal.aborted || !dialog.open) return;
+        if(!data.task) throw new Error('找不到這件任務。');
+        dialog.querySelector('h2').textContent='#'+id+' '+data.task.title;
+        body.replaceChildren();
+        const t=data.task;
+        body.append(card(t));
+        const duplicate=body.querySelector('h3');
+        if(duplicate) duplicate.remove();
+        for(const [label,value] of [['需求',t.requirements],['完成條件',t.acceptance],['程式庫',t.repo],['合併版本',t.mergeSha],['驗證證據',t.evidence]]){
+          body.append(node('h3','',label),node('p','task-multiline',value||'未提供'));
+        }
+        body.append(node('h3','','任務紀錄'));
+        const history=node('ol','task-history');
+        for(const ev of Array.isArray(data.events)?data.events:[]){
+          const from=ev.fromStatus ?? ev.from_status, to=ev.toStatus ?? ev.to_status;
+          const note=ev.kind==='comment'||ev.kind==='note'||ev.eventType==='note'||(from!=null&&from===to);
+          const line=node('li',note?'is-comment':'');
+          const ts=typeof ev.at==='number'?ev.at:Date.parse(ev.at);
+          line.append(node('strong','',(note?'進度備註':'狀態變更')+'・'+person(ev.actor,'未確認')),
+            node('p','task-board-meta',Number.isFinite(ts)?time.format(ts)+'（台北時間）':'時間未確認'));
+          if(!note && to) line.append(node('p','',(from?labels[from]+' → ':'')+(labels[to]||'未確認')));
+          if(ev.note) line.append(node('p','task-multiline',ev.note));
+          history.append(line);
+        }
+        if(!history.childElementCount) history.append(node('li','','目前沒有紀錄'));
+        body.append(history);
+
+        const form=node('form','task-form');
+        const note=field(form,'新增進度備註','note',{multiline:true,required:true});
+        formAction(form,'儲存備註',async()=>{
+          if(!note.value.trim()) throw new Error('請輸入備註。');
+          await api('/'+encodeURIComponent(id)+'/note',{note:note.value.trim()});
+          await reload().catch(error=>{status.textContent=error.message;});
+          if(dialog.open && seq===detailSeq) await showDetail(id,opener);
+        });
+        if(!['accepted','cancelled'].includes(t.status)) body.append(form);
+
+        const actions=node('div','task-actions');
+        const action=(label,to,{reason=false,confirm=false}={})=>button(label,()=>{
+          const box=node('form','task-form task-transition'), title=node('h3','',label);
+          box.append(title);
+          if(confirm) box.append(node('p','','確定要取消這件任務嗎？'));
+          const reasonInput=reason?field(box,'原因','note',{multiline:true,required:true}):null;
+          box.append(button('返回',()=>box.remove()));
+          formAction(box,confirm?'確定取消':'確認變更',async()=>{
+            const note=reasonInput?.value.trim();
+            if(reason && !note) throw new Error('請填寫原因。');
+            await api('/'+encodeURIComponent(id)+'/transition',{to,...(note?{note}:{})});
+            await reload().catch(error=>{status.textContent=error.message;});
+            if(dialog.open && seq===detailSeq) await showDetail(id,opener);
+          });
+          body.querySelector('.task-transition')?.remove();
+          body.append(box);
+          (reasonInput || box.querySelector('button')).focus();
+        });
+        if(t.status==='awaiting_acceptance') actions.append(action('驗收結案','accepted'),action('退回','reopened',{reason:true}));
+        if(t.status==='blocked' && t.blockedFrom && labels[t.blockedFrom]) actions.append(action('解除卡住',t.blockedFrom));
+        if(!['accepted','cancelled'].includes(t.status)) actions.append(action('取消任務','cancelled',{confirm:true}));
+        if(actions.childElementCount) body.append(actions);
+      } catch(error) { if(seq===detailSeq && !controller.signal.aborted) body.replaceChildren(node('p','task-form-error',error.message)); }
+    }
+    reload().catch(error=>{if(!controller.signal.aborted) status.textContent=error.message;});
+    return ()=>{controller.abort();if(dialog.open) dialog.close();};
   }
 
-  window.HubTasks = { mount };
+  window.HubTasks={mount};
 })();
