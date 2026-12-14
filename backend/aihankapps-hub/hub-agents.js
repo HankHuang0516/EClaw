@@ -19,7 +19,13 @@
     const m = Math.round((Date.now() - t) / 60000);
     return m < 1 ? '剛剛' : m < 60 ? m + ' 分鐘前' : m < 1440 ? Math.round(m / 60) + ' 小時前' : Math.round(m / 1440) + ' 天前';
   };
-  const big = v => (v >= 1e8 ? Math.round(v / 1e7) / 10 + ' 億' : v >= 1e4 ? Math.round(v / 1e3) / 10 + ' 萬' : num(v));
+  // 大數字：億、萬到小數一位（6900000000 → 「69 億」）；差一點到 1 億、四捨五入會變成「10000 萬」的，寫成「1 億」
+  const big = v => {
+    if (v == null || !isFinite(v)) return '—';
+    if (v >= 1e8) return Math.round(v / 1e7) / 10 + ' 億';
+    if (v >= 1e4) { const w = Math.round(v / 1e3) / 10; return w >= 1e4 ? '1 億' : w + ' 萬'; }
+    return num(v);
+  };
 
   // 狀態 → [文字, 色票]；色票對應 hub-agents.css 的 --ag-* 變數
   const STATUS = {
@@ -31,7 +37,13 @@
   };
   const EVENT = { listed: '上架', skipped: '跳過一輪', verified: '核對通過', failed: '核對沒過', approval: '等批准', reconnect: '分頁修復', undelivered: '可能沒送到', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
   const st = s => STATUS[s] || STATUS.unknown;
-  const usageTone = u => (!u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : u.extraLeft > 0 ? 'rev' : 'bad');
+  // 額外符元（12/14 Hank「把額外剩餘用量資訊也標在中樞Agent 動態裡面」）：有才顯示（沒有額外符元的 Muse 不列這一項）。
+  // left 是剩幾個符元，null＝有但讀不到剩多少；每週剩 3% 以下（交接線）還有額外符元時，就是接著用額外符元（同工作總站的判斷）。
+  const extraOf = u => (!u || u.extraLeft === undefined ? null
+    : { left: u.extraLeft, used: u.extraUsedPct == null ? null : u.extraUsedPct, noExpiry: u.extraNoExpiry === true, out: u.extraLeft === 0, on: u.leftPct <= 3 && u.extraLeft !== 0 });
+  const extraShort = x => (x.out ? '額外用完' : '＋' + (x.left == null ? '額外' : big(x.left).replace(' ', '')));
+  const extraLine = x => '額外符元 ' + (x.out ? '用完' : x.left == null ? '有（讀不到剩多少）' : big(x.left)) + (x.used ? '（已用 ' + x.used + '%）' : '');
+  const usageTone = u => { const x = extraOf(u); return !u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : x && !x.out ? 'rev' : 'bad'; };
 
   // ---- 版面：從資料算位置（百分比座標，0–100） ----------------------------------------
   function layout(snap) {
@@ -101,7 +113,7 @@
     snap.nodes.forEach(n => { if (n.kind !== 'agent') return; if (n.status === 'working') c.working++; else if (n.status === 'waiting') c.waiting++; else if (n.status === 'stuck' || n.status === 'offline') c.stuck++; });
     return c;
   }
-  const aria = n => n.label + '，' + st(n.status)[0] + (n.usage ? '，每週剩 ' + n.usage.leftPct + '%' : '') + (n.work && n.work.done24h != null ? '，24 小時 ' + n.work.done24h + ' ' + (n.work.unit || '') : '') + '，點看詳情';
+  const aria = n => n.label + '，' + st(n.status)[0] + (n.usage ? '，每週剩 ' + n.usage.leftPct + '%' : '') + (extraOf(n.usage) ? '，' + extraLine(extraOf(n.usage)) : '') + (n.work && n.work.done24h != null ? '，24 小時 ' + n.work.done24h + ' ' + (n.work.unit || '') : '') + '，點看詳情';
 
   // ---- 連線：SVG 線＋可點的標籤 --------------------------------------------------------------------
   // 流速：每小時 0 次不流動；越多越快（1 次約 4 秒一圈，60 次約 0.7 秒）
@@ -131,8 +143,8 @@
   const linkName = (snap, l) => { const m = byId(snap); return (m[l.from] || {}).label + ' → ' + (m[l.to] || {}).label + '：' + (LINK[l.kind] || [l.kind])[0]; };
 
   // ---- 詳情 ----------------------------------------------------------------------------------------
-  function bar(label, pct, tone, note) {
-    return '<div class="ag-bar"><div class="ag-bar-h"><span>' + esc(label) + '</span><b class="t-' + tone + '">' + esc(pct == null ? '—' : Math.round(pct) + '%') + '</b></div>' +
+  function bar(label, pct, tone, note, shown) {
+    return '<div class="ag-bar"><div class="ag-bar-h"><span>' + esc(label) + '</span><b class="t-' + tone + '">' + esc(shown != null ? shown : pct == null ? '—' : Math.round(pct) + '%') + '</b></div>' +
       '<div class="ag-bar-t"><i class="b-' + tone + '" style="width:' + clamp(pct || 0, 0, 100) + '%"></i></div>' + (note ? '<small>' + esc(note) + '</small>' : '') + '</div>';
   }
   const stat = (k, v) => '<div class="ag-stat"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>';
@@ -152,7 +164,13 @@
   }
   function nodeDetail(snap, n) {
     const s = st(n.status), u = n.usage, rv = n.revive, w = n.work, bars = [], stats = [];
-    if (u) bars.push(bar('每週剩餘用量', u.leftPct, usageTone(u), [u.perHour != null ? '最近每小時用 ' + u.perHour + '%' : '', u.lowAt ? '照這速度約 ' + day(u.lowAt) + ' ' + hhmm(u.lowAt) + ' 到 3%' : '', u.extraLeft != null ? '另有額外用量 ' + big(u.extraLeft) : ''].filter(Boolean).join('；')));
+    if (u) bars.push(bar('每週剩餘用量', u.leftPct, usageTone(u), [u.perHour != null ? '最近每小時用 ' + u.perHour + '%' : '', u.lowAt ? '照這速度約 ' + day(u.lowAt) + ' ' + hhmm(u.lowAt) + ' 到 3%' : ''].filter(Boolean).join('；')));
+    const x = extraOf(u);
+    if (x) {
+      bars.push(bar('額外符元剩餘', x.out ? 0 : x.used != null ? 100 - x.used : 100, x.out ? 'bad' : 'rev',
+        [x.used != null ? '已用 ' + x.used + '%' : '', x.noExpiry ? '不會過期' : '', x.on ? (u.leftPct <= 0 ? '每週用完' : '每週剩 ' + u.leftPct + '%') + '，接著用額外符元' : '', x.out ? '額外符元也用完了' : ''].filter(Boolean).join('；'),
+        x.out ? '用完' : x.left == null ? '有' : big(x.left)));
+    }
     if (rv) bars.push(bar('復活進度（這週過了多少）', rv.pct, 'rev', rv.at ? '重設時間 ' + day(rv.at) + ' ' + hhmm(rv.at) : ''));
     if (w) {
       if (w.done24h != null) stats.push(stat('24 小時工作量', num(w.done24h) + ' ' + (w.unit || '')));
@@ -180,12 +198,21 @@
     });
     return head('飛輪：主力與備用輪替', '每個平台一個主力、一個備用。主力每週用量到 5% 而且額外用量剩不到 1 億時，備用進場接手；沒有備用的平台改成省用量跳輪。', '規則 v2', 'gold') + rows.join('');
   }
+  // 誰還能接工作：每個有用量的 Agent 一列，每週剩多少、額外符元剩多少（沒有就寫「沒有」）；點一列看那個 Agent
+  function usageTable(agents) {
+    const rows = agents.filter(n => n.usage).map(n => {
+      const u = n.usage, x = extraOf(u);
+      return '<button type="button" class="ag-use" data-ag="node" data-v="' + esc(n.id) + '"><b>' + esc(n.label) + '</b><span class="t-' + usageTone(u) + '">每週 ' + u.leftPct + '%</span>' +
+        '<span class="' + (x ? (x.out ? 't-bad' : 't-rev') : 't-dim') + '">' + (x ? esc(extraLine(x).replace('額外符元 ', '額外 ')) + (x.on ? '・正在用' : '') : '額外 沒有') + '</span></button>';
+    });
+    return rows.length ? '<h4>用量：誰還能接工作</h4><div class="ag-uses">' + rows.join('') + '</div>' : '';
+  }
   function overviewDetail(snap) {
     const c = counts(snap), agents = snap.nodes.filter(n => n.kind === 'agent'), plats = snap.nodes.filter(n => n.kind === 'platform');
     const listed = plats.reduce((s, p) => s + ((p.work && p.work.done24h) || 0), 0);
-    return head('總覽', '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，衛星＝24 小時工作量。', agents.length + ' 個 Agent', 'ok') +
+    return head('總覽', '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，衛星＝24 小時工作量，Muse 旁的「＋億」＝額外符元剩餘（實心＝每週用完、正在用；每個 Muse 的用量也列在下面的用量表）。', agents.length + ' 個 Agent', 'ok') +
       '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('24 小時上架', num(listed) + ' 件') + '</div>' +
-      '<h4>最近動態</h4>' + feed(snap.events, () => true);
+      usageTable(agents) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
 
@@ -195,10 +222,10 @@
     const nodes = snap.nodes.map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
       return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--d:' + (0.08 * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
-        (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(st(n.status)[0]) + '</i></span>' : '');
+        (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + '" data-x="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
-      '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量</p></div>' +
+      '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元</p></div>' +
       '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p></header>' +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage">' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
@@ -207,6 +234,50 @@
       flyChip(snap, pos) +
       '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' +
       (meta ? '<p class="ag-foot">' + meta + '</p>' : '') + '</section>';
+  }
+  // 名稱下方的額外符元：「＋69億」；接著用額外符元時（每週到交接線）改成實心的標籤，用完是紅字
+  const extraCls = x => (x.out ? 't-bad' : 't-rev') + (x.on ? ' on' : '');
+  function extraTag(n) {
+    const x = n.kind === 'agent' ? extraOf(n.usage) : null;
+    return x ? '<em class="ag-x ' + extraCls(x) + '">' + esc(extraShort(x)) + '</em>' : '';
+  }
+  // 同一個標籤的備用位置（圓環的左、右、上），名稱下方會壓到外圈節點或別的標籤時才用（見 settle）
+  function extraSpare(n, p) {
+    const x = n.kind === 'agent' ? extraOf(n.usage) : null;
+    return x ? '<span class="ag-xt ' + extraCls(x) + '" data-x="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%" aria-hidden="true" hidden>' + esc(extraShort(x)) + '</span>' : '';
+  }
+  // 額外符元的標籤擺在不壓到東西的地方（12/14）：先放名稱下方；那裡壓到節點、連線標籤或別的名稱時，依序試圓環朝中心的那側、
+  // 上方、外側，用第一個空的；都不空就不畫在星圖上（總覽的用量表一定有）。窄畫面（≤520px）星圖不畫這些標籤。
+  // 字的大小固定、畫面按比例縮放，所以掛載和視窗寬度改變時各量一次。
+  // 節點掛載時還在放大的動畫裡，它們的範圍用位置和大小算，不用畫面上量到的。
+  function settle(root) {
+    const stage = root.querySelector('.ag-stage');
+    if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
+    const S = stage.getBoundingClientRect();
+    if (!S.width) return;
+    const rect = (e, own) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, own }; };
+    const nodeBox = n => { const w = n.offsetWidth, h = n.offsetHeight, x = S.left + n.offsetLeft, y = S.top + n.offsetTop; return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, w }; };
+    const owner = e => { const l = e.closest('.ag-name'); return l ? l.getAttribute('data-x') : null; };
+    const taken = [...root.querySelectorAll('.ag-node')].map(n => nodeBox(n))
+      .concat([...root.querySelectorAll('.ag-chip, .ag-flychip, .ag-name b, .ag-name i')].map(e => rect(e, owner(e)))).filter(r => r.w > 0);
+    // a tag may touch its own name and status, nothing else; it stays inside the map
+    const free = (r, id) => r.w > 0 && r.l >= S.left && r.r <= S.right && r.t >= S.top && r.b <= S.bottom
+      && !taken.some(o => o.own !== id && r.l < o.r + 2 && o.l < r.r + 2 && r.t < o.b + 2 && o.t < r.b + 2);
+    root.querySelectorAll('.ag-xt').forEach(t => {
+      const id = t.getAttribute('data-x'), label = root.querySelector('.ag-name[data-x="' + id + '"]'), em = label && label.querySelector('.ag-x');
+      if (!em) return;
+      label.classList.remove('x-out'); t.hidden = true; t.classList.remove('s-l', 's-r', 's-u');
+      let at = rect(em, id);
+      if (!free(at, id)) {
+        const inward = parseFloat(t.style.left) > 50 ? 's-l' : 's-r';
+        const sides = [inward, 's-u', inward === 's-l' ? 's-r' : 's-l'];
+        t.hidden = false;
+        const side = sides.find(c => { t.classList.remove('s-l', 's-r', 's-u'); t.classList.add(c); return free(rect(t), id); });
+        // nowhere free (or a narrow map, where these tags are not drawn): not on the map; the overview lists it
+        if (side) { label.classList.add('x-out'); at = rect(t, id); } else { t.hidden = true; t.classList.remove('s-l', 's-r', 's-u'); label.classList.add('x-out'); return; }
+      }
+      taken.push(at);
+    });
   }
   // 飛輪標籤放在金色軌道上、頭兩個 Agent 中間，不壓到節點
   function flyChip(snap, pos) {
@@ -242,8 +313,11 @@
     };
     el.addEventListener('click', onClick);
     show('overview');
-    return () => el.removeEventListener('click', onClick);
+    settle(el);
+    const onResize = () => settle(el);
+    if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
+    return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
 
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf };
 })();

@@ -5,6 +5,8 @@
 //
 // The snapshot is a small graph that the page draws without knowing any agent by name:
 //   nodes  — every thing on the map: { id, kind, label, role?, status, group?, usage?, revive?, work?, comm?, meta? }
+//            usage: { leftPct, resetAt?, perHour?, lowAt?, extraLeft?, extraUsedPct?, extraNoExpiry? } (extra tokens only
+//            when the agent has some; extraLeft null when it has some but the amount was not read)
 //   links  — who works with whom:     { from, to, kind, perHour?, label? }
 //   events — what just happened:      { at, node, kind, text }
 // A new agent, platform or tool is a new node in the data; nothing here or in the page changes. Detail that only one
@@ -57,8 +59,11 @@ function node(n, collectedAt) {
     const out = { id: n.id, kind: n.kind, label: line(n.label, 40), role: line(n.role, 80, true), status: n.status, group: line(n.group, 40, true) };
     if (n.usage !== undefined) {
         const u = n.usage;
-        if (!only(u, ['leftPct', 'extraLeft', 'resetAt', 'perHour', 'lowAt'])) fail();
+        if (!only(u, ['leftPct', 'extraLeft', 'extraUsedPct', 'extraNoExpiry', 'resetAt', 'perHour', 'lowAt'])) fail();
+        // Extra tokens (12/14): what is left (null: some, amount not read), how much of them is used, and whether they never expire.
+        if (u.extraNoExpiry !== undefined && u.extraNoExpiry !== true) fail();
         out.usage = strip({ leftPct: num(u.leftPct, 0, 100), extraLeft: num(u.extraLeft, 0, 1e13, { optional: true, nullable: true, integer: true }),
+            extraUsedPct: num(u.extraUsedPct, 0, 100, { optional: true }), extraNoExpiry: u.extraNoExpiry,
             resetAt: time(u.resetAt, collectedAt, { optional: true, nullable: true }), perHour: num(u.perHour, 0, 100, { optional: true, nullable: true }),
             lowAt: time(u.lowAt, collectedAt, { optional: true, nullable: true }) });
     }
