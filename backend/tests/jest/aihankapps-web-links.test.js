@@ -10,6 +10,7 @@ const expected = {
   timehut: 'https://timehut.eclawbot.com/app/',
   'piggy-growth': 'https://hank-app01-save-money.netlify.app/',
   'stray-map': 'https://eclawbot.com/AiHankApps/stray-map/',
+  chinesewords: 'https://eclawbot.com/AiHankApps/chinesewords/',
 };
 
 function loadFunction(source, name, context = {}) {
