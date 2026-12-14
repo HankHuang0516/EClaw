@@ -60,7 +60,16 @@ const RUN_SPLITS = { 'fb+threads': [['threads-', 'Threads'], ['', 'FB']] };
 
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 const ACTIVE_MS = 15 * 60000;
-const RECONNECT = new Set(['ws-reload', 'session-reset', 'tab-hung-reopen', 'tab-reopen', 'stall-reload', 'reload', 'disconnect']);
+// Tab fixes the console made, in words a person reads on the page: what happened, and whether anyone has to act (12/14:
+// 「10:41 重新連線 muse-8 的分頁重新連線」 said neither why nor whether it mattered). Only these are listed and counted.
+// ws-reload (no live frame for a while; 361 of 384 in a day turned out to be an idle tab), session-reset and disconnect
+// (the console's own debug link reconnecting in seconds) change nothing for the Muse, so they are not shown at all.
+const TAB_FIX = {
+  'tab-hung-reopen': muse => `${muse} 的分頁卡死 3 分鐘，總站關掉重開；對話不會丟，不用處理`,
+  'tab-reopen': muse => `${muse} 的分頁不見了，總站重新打開；對話不會丟，不用處理`,
+  'stall-reload': muse => `總站給 ${muse} 的訊息卡在傳送中，已重新整理分頁並重送；${muse} 沒回應的話要再送一次`,
+  reload: muse => `有人用指令手動重新整理 ${muse} 的分頁，不用處理`,
+};
 // A Muse's current dispatch is the last #N the commander sent it within this window.
 const TASK_WINDOW = 3 * DAY;
 // A Muse that reported being stuck shows as stuck until the commander answers it, for at most this long.
@@ -131,14 +140,14 @@ function consoleActivity(lines, now) {
     else if (e.ev === 'send') {
       if (now - at <= HOUR) p.sends1h += 1;
       p.lastAt = Math.max(p.lastAt || 0, at);
-      if (e.delivered === false) { p.undelivered24h += 1; events.push({ at, node: nodeId(muse), kind: 'undelivered', text: `${muse} 有一則訊息沒確認送達` }); }
+      if (e.delivered === false) { p.undelivered24h += 1; events.push({ at, node: nodeId(muse), kind: 'undelivered', text: `總站送給 ${muse} 的訊息沒確認它收到，可能要重送` }); }
       if (byCommander) {
         commanderAt = Math.max(commanderAt || 0, at);
         p.lastCommand = Math.max(p.lastCommand || 0, at);
         if (d) { p.dispatches24h += 1; events.push({ at, node: nodeId(muse), kind: 'dispatch', text: DISPATCH_TEXT[d.how](d.num, muse) }); }
       }
     }
-    else if (RECONNECT.has(e.ev)) { p.reconnects24h += 1; events.push({ at, node: nodeId(muse), kind: 'reconnect', text: `${muse} 的分頁重新連線` }); }
+    else if (TAB_FIX[e.ev]) { p.reconnects24h += 1; events.push({ at, node: nodeId(muse), kind: 'reconnect', text: TAB_FIX[e.ev](muse) }); }
   }
   return { per, events, commanderAt };
 }
@@ -158,7 +167,7 @@ function reportOf(text) {
   return { kind: stuckIn(head) ? 'stuck' : (REPORT_WORDS.find(([, re]) => re.test(head)) || ['progress'])[0], num: m ? Number(m[1]) : null };
 }
 const REPORT_TEXT = {
-  stuck: (muse, n) => (n ? `${muse} 回報 #${n} 卡住` : `${muse} 回報卡住`),
+  stuck: (muse, n) => (n ? `${muse} 回報 #${n} 卡住，等總指揮處理` : `${muse} 回報卡住，等總指揮處理`),
   done: (muse, n) => `${muse} 回報 #${n} 完成`,
   ack: (muse, n) => `${muse} 收到 #${n}`,
 };
@@ -435,13 +444,13 @@ function verifierState(dir, now, read = fs.readFileSync) {
     if (!Number.isFinite(at) || now - at > DAY || at > now + 60000) continue;
     const [items, passed, failed] = [+m[4], +m[5], +m[6]];
     if (!items) continue;
-    events.push({ at, node: 'verifier', kind: failed ? 'failed' : 'verified', text: failed ? `上架核對：新核 ${items} 件，${failed} 件不通過` : `上架核對：新核 ${items} 件全部通過` });
+    events.push({ at, node: 'verifier', kind: failed ? 'failed' : 'verified', text: failed ? `上架核對：新檢查 ${items} 件，${failed} 件沒通過，要人工看` : `上架核對：新檢查 ${items} 件，全部通過` });
   }
   if (!latest && !ranAt) return { status: 'unknown', events };
   const old = latest && Array.isArray(latest.previousFailures) ? latest.previousFailures.length : 0;
   const c = (latest && latest.counts) || {};
   const status = exit && exit !== '0' && exit !== '1' ? 'crit' : (c.failed > 0 || old > 0) ? 'warn' : 'ok';
-  const meta = [['上次核對', ranAt ? taipeiTime(ranAt) : '—'], ['這次新核', `${c.items || 0} 件（${c.passed || 0} 通過、${c.failed || 0} 不通過）`], ['之前沒過、待人工看', `${old} 件`]];
+  const meta = [['上次核對', ranAt ? taipeiTime(ranAt) : '—'], ['這次新檢查', `${c.items || 0} 件（${c.passed || 0} 通過、${c.failed || 0} 不通過）`], ['之前沒過、待人工看', `${old} 件`]];
   return { status, lastAt: ranAt, failedOld: old, meta, events };
 }
 
@@ -488,7 +497,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     nodes.push({ id, kind: 'platform', label, role: `主力 ${p.primary || '—'}${p.standby ? `，備用 ${p.standby}${p.standbyReady ? '' : '（準備中）'}` : '，沒有備用'}`, status, group: '上架平台',
       work: { done24h: w.done24h, active: null, unit: '件', lastAt: w.lastAt },
       meta: [...Object.entries(w.parts).map(([k, n]) => [k, `${n} 件`]), ['24 小時輪次', `${w.rounds24h} 輪（省用量跳過 ${w.skipped24h}）`]].slice(0, 10) });
-    for (const r of w.runs) events.push({ at: r.at, node: id, kind: r.skipped ? 'skipped' : 'listed', text: r.skipped ? `${label} 省用量跳過一輪` : `${r.part || label} 上架 ${r.n} 件` });
+    for (const r of w.runs) events.push({ at: r.at, node: id, kind: r.skipped ? 'skipped' : 'listed', text: r.skipped ? `${label} 這輪為了省用量跳過，沒有上架，不用處理` : `${r.part || label} 上架 ${r.n} 件` });
   }
 
   for (const label of [...muses].sort(museOrder)) {
@@ -509,7 +518,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
       meta: [['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'],
         ...(task ? [['手上的派工', `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : []),
         ['待核准', `${awaitingApproval(pending, label)} 件`],
-        ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['重新連線（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
+        ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['分頁卡住被總站修好（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
     links.push({ from: 'commander', to: id, kind: 'dispatch', perHour });
     for (const k of primaryOf) links.push({ from: id, to: platformIds[k], kind: 'assign', label: '主力' });
     for (const k of standbyOf) links.push({ from: id, to: platformIds[k], kind: 'standby', label: platforms[k].standbyReady ? '備用' : '備用（準備中）' });

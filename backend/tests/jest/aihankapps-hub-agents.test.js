@@ -87,6 +87,9 @@ describe('collector', () => {
         { at: new Date(NOW - 5 * 60000).toISOString(), ev: 'click', muse: 'muse-1', button: SECRET },
         { at: new Date(NOW - 10 * 60000).toISOString(), ev: 'send', muse: 'muse-1', text: SECRET, delivered: false },
         { at: new Date(NOW - 20 * 60000).toISOString(), ev: 'ws-reload', muse: 'muse-2', detail: SECRET },
+        { at: new Date(NOW - 25 * 60000).toISOString(), ev: 'tab-hung-reopen', muse: 'muse-2', detail: SECRET },
+        { at: new Date(NOW - 26 * 60000).toISOString(), ev: 'session-reset', muse: 'muse-2' },
+        { at: new Date(NOW - 27 * 60000).toISOString(), ev: 'disconnect', muse: 'muse-2' },
         { at: new Date(NOW - 30 * HOUR).toISOString(), ev: 'click', muse: 'muse-1' }
     ].map(e => JSON.stringify(e)).concat(['not json']);
     const roster = { platforms: { 'fb+threads': { primary: 'muse-1', standby: 'muse-4', standbyReady: true, stateBranch: 'wishlist/fb-threads-muse-state' }, carousell: { primary: 'muse-2', standby: null, stateBranch: 'wishlist/carousell-muse-state' } } };
@@ -107,6 +110,10 @@ describe('collector', () => {
         expect(by['p-fb-threads'].meta).toEqual(expect.arrayContaining([['FB', '3 件'], ['Threads', '2 件']]));
         expect(snap.links).toEqual(expect.arrayContaining([{ from: 'muse-4', to: 'p-fb-threads', kind: 'standby', label: '備用' }]));
         expect(snap.events.map(e => e.kind)).toEqual(expect.arrayContaining(['undelivered', 'reconnect', 'listed', 'skipped', 'merged']));
+        // a tab fix says what happened and whether anyone acts; an idle tab reloaded or the console's own link reconnecting is not listed
+        const fixes = snap.events.filter(e => e.kind === 'reconnect');
+        expect(fixes.map(e => e.text)).toEqual(['muse-2 的分頁卡死 3 分鐘，總站關掉重開；對話不會丟，不用處理']);
+        expect(by['muse-2'].meta).toEqual(expect.arrayContaining([['分頁卡住被總站修好（24h）', '1 次']]));
     });
 
     test('copies no message text, account name or console note into the snapshot', () => {
@@ -211,11 +218,11 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         expect(by['muse-8'].meta).toEqual(expect.arrayContaining([['手上的派工', '#24（最後指示 07:00）']]));
         expect(by['muse-7'].status).toBe('working');
         expect(by['muse-6'].status).toBe('idle');
-        expect(snap.events.map(e => e.text)).toEqual(expect.arrayContaining(['muse-8 回報 #24 卡住', 'muse-7 收到 #23', '總指揮派工 #24 給 muse-8']));
+        expect(snap.events.map(e => e.text)).toEqual(expect.arrayContaining(['muse-8 回報 #24 卡住，等總指揮處理', 'muse-7 收到 #23', '總指揮派工 #24 給 muse-8']));
         expect(snap.events.map(e => e.node)).not.toContain('muse-9');
         // a later reply clears stuck; a finish of a #N the commander did not give it here is not a feed line
         expect(by['muse-6'].status).toBe('idle');
-        expect(snap.events.filter(e => e.node === 'muse-6').map(e => e.text)).toEqual(['muse-6 回報卡住']);
+        expect(snap.events.filter(e => e.node === 'muse-6').map(e => e.text)).toEqual(['muse-6 回報卡住，等總指揮處理']);
         expect(snap.nodes.filter(n => n.id === 'muse-7')).toHaveLength(1);
         const answered = byId(build([...logLines, JSON.stringify({ at: iso(NOW - 30 * 60000), ev: 'send', by: 'cli', muse: 'muse-8', text: '同意你執行這些指令' })]));
         expect(answered['muse-8'].status).toBe('working');
