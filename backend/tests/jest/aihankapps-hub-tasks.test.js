@@ -1,0 +1,388 @@
+/* global describe, test, expect, jest */
+'use strict';
+
+const express = require('express');
+const request = require('./helpers/local-supertest');
+const tasks = require('../../aihankapps-hub-tasks');
+const mailbox = require('../../aihankapps-hub-mailbox');
+const hub = require('../../aihankapps-hub');
+
+const SECRET = 'fake-only-jwt-secret-for-task-board-in-tests';
+const API = '/api/aihankapps/hub/tasks';
+const ORIGIN = 'https://eclawbot.com';
+const EPOCH = Date.parse('2026-12-14T07:00:00Z');
+const OWN = 'muse-1';
+const OTHER = 'muse-2';
+const PR = 'https://github.com/example/demo/pull/42';
+const SHA = '1234567890abcdef'.repeat(2) + '12345678';
+const BODY = { title: '測試看板', requirements: '新增測試', acceptance: '測試通過', kind: 'code' };
+const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, actor, '1') });
+const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
+const active = ['claimed', 'coding', 'reviewing', 'verifying', 'blocked'];
+const terminal = ['cancelled', 'accepted'];
+
+// The mock emulates statement shapes and commit/rollback visibility. SQL race guarantees are the conditional
+// UPDATE predicate and partial unique indexes; this mock serializes transactions but isn't a PostgreSQL test.
+function fakePool() {
+    let data = { tasks: [], events: [], mail: [] };
+    let tail = Promise.resolve();
+    const rows = values => ({ rows: structuredClone(values) });
+    const empty = () => rows([]);
+    const query = async (state, sql, args = []) => {
+        sql = sql.replace(/\s+/g, ' ').trim();
+        if (/^(CREATE|DROP TRIGGER|SELECT pg_advisory_xact_lock)/.test(sql)) return empty();
+        const { tasks: board, events, mail } = state;
+        const item = board.find(task => task.id === args[0]);
+        if (sql.startsWith('INSERT INTO aihankapps_hub_tasks ')) {
+            const [title, requirements, acceptance, kind, repo, createdBy] = args;
+            const task = { id: board.length + 1, title, requirements, acceptance, kind, repo, created_by: createdBy,
+                status: 'open', claimed_by: null, coder: null, pr_urls: [], merge_sha: null, evidence: null,
+                blocked_from: null, blocked_by: null, created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
+            board.push(task);
+            return rows([task]);
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_task_events')) {
+            const [taskId, actor, from, to, note] = args;
+            const at = new Date(EPOCH + events.length);
+            events.push({ id: events.length + 1, task_id: taskId, actor, from_status: from, to_status: to, note, at });
+            return rows([{ at }]);
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks')) return rows(item ? [item] : []);
+        if (sql.startsWith('SELECT 1 FROM aihankapps_hub_tasks')) return rows(item ? [{}] : []);
+        if (sql.startsWith('SELECT t.*,')) {
+            const withEvents = task => {
+                const log = events.filter(event => event.task_id === task.id);
+                return { ...task, last_event_at: log.at(-1)?.at, events: log };
+            };
+            if (sql.includes('json_agg')) return rows(item ? [withEvents(item)] : []);
+            const [status, actor] = args;
+            return rows(board.filter(task => (!status || task.status === status) &&
+                (!actor || [task.claimed_by, task.coder, task.created_by].includes(actor))).map(withEvents));
+        }
+        if (sql.startsWith('UPDATE aihankapps_hub_tasks')) {
+            if (!item) return empty();
+            const next = { ...item, updated_at: new Date(EPOCH + events.length) };
+            if (sql.includes("WHERE id = $1 AND status = 'open'")) {
+                if (item.status !== 'open') return empty();
+                next.status = 'claimed';
+                next.claimed_by = args[1];
+            } else {
+                [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by] = args.slice(1);
+            }
+            const conflicting = board.filter(other => other.id !== next.id);
+            if (active.includes(next.status) && next.claimed_by &&
+                conflicting.some(other => active.includes(other.status) && other.claimed_by === next.claimed_by)) {
+                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_muse' });
+            }
+            if (next.status === 'coding' && next.coder &&
+                conflicting.some(other => other.status === 'coding' && other.coder === next.coder)) {
+                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_coder' });
+            }
+            Object.assign(item, next);
+            return rows([item]);
+        }
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_messages')) return rows([{ n: mail.length }]);
+        if (sql.startsWith('INSERT INTO aihankapps_hub_messages')) {
+            mail.push(args);
+            return rows([{ id: mail.length, created_at: new Date(EPOCH) }]);
+        }
+        throw new Error('Unexpected task SQL');
+    };
+    return {
+        get data() { return data; },
+        query: (...args) => query(data, ...args),
+        async connect() {
+            const previous = tail;
+            let release;
+            tail = new Promise(resolve => { release = resolve; });
+            await previous;
+            let staged;
+            return {
+                async query(sql, args) {
+                    if (sql === 'BEGIN') { staged = structuredClone(data); return empty(); }
+                    if (sql === 'COMMIT') { data = staged; return empty(); }
+                    if (sql === 'ROLLBACK') { staged = null; return empty(); }
+                    return query(staged, sql, args);
+                },
+                release,
+            };
+        },
+    };
+}
+
+async function setup(options = {}) {
+    const pool = fakePool();
+    const app = express();
+    const router = express.Router();
+    const log = { error: jest.fn() };
+    tasks.mount(router, {
+        getPool: () => pool, secret: SECRET, version: '1',
+        isAdmin: async req => req.get('x-test-admin') === '1' &&
+            (['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN),
+        disabled: options.disabled || new Set(), now: options.now || (() => EPOCH),
+        isReady: options.isReady, sendMessage: options.sendMessage, log,
+    });
+    app.use('/api/aihankapps/hub', router);
+    return { client: await request(app), pool, log };
+}
+
+const create = (client, actor = 'commander', body = BODY) => client.post(API).set(auth(actor)).send(body);
+const claim = (client, id, actor = OWN) => client.post(API + '/' + id + '/claim').set(auth(actor));
+const move = (client, id, actor, to, extra = {}) => client.post(API + '/' + id + '/transition').set(auth(actor)).send({ to, ...extra });
+const detail = (client, id, actor = 'duet-ro') => client.get(API + '/' + id).set(auth(actor));
+
+describe('task board transition graph', () => {
+    const task = { kind: 'code', claimed_by: OWN, coder: 'dot', pr_urls: [], blocked_by: 'dot', blocked_from: 'coding' };
+    const rows = [
+        ['claimed', 'coding', OWN, 'coding', 'dispatch'],
+        ['coding', 'reviewing', 'dot', 'reviewing', 'review'],
+        ['reviewing', 'coding', OWN, 'coding', 'review'],
+        ['reviewing', 'verifying', OWN, 'verifying', null],
+        ['claimed', 'awaiting_acceptance', OWN, 'awaiting_acceptance', 'done'],
+        ['verifying', 'awaiting_acceptance', OWN, 'awaiting_acceptance', 'done'],
+        ['awaiting_acceptance', 'accepted', 'commander', 'accepted', 'info'],
+        ['awaiting_acceptance', 'reopened', 'commander', 'claimed', 'info'],
+        ['blocked', 'coding', 'dot', 'coding', null],
+        ['blocked', 'coding', 'commander', 'coding', null],
+    ];
+    const input = to => ({ to, note: '原因', evidence: '驗證', prUrl: PR, mergeSha: SHA });
+    test.each(rows)('%s → %s by %s', (from, to, actor, status, message) => {
+        const result = tasks.decideTransition({ ...task, status: from }, actor, input(to));
+        expect(result.next.status).toBe(status);
+        expect(result.message?.type ?? null).toBe(message);
+    });
+    test.each(tasks.STATUSES)('commander may cancel from %s', from => {
+        expect(tasks.decideTransition({ ...task, status: from }, 'commander', input('cancelled')).next.status).toBe('cancelled');
+    });
+    test.each(tasks.STATUSES.filter(from => !terminal.includes(from) && from !== 'blocked'))('Dot may block from %s', from => {
+        const { next } = tasks.decideTransition({ ...task, status: from }, 'dot', input('blocked'));
+        expect(next).toMatchObject({ status: 'blocked', blocked_from: from, blocked_by: 'dot' });
+    });
+    test('all unlisted state/role/target triples are refused', () => {
+        const actors = [OWN, OTHER, 'dot', 'console', 'commander', 'admin', 'duet-ro'];
+        const targets = [...tasks.STATUSES, 'reopened', 'anything'];
+        const allowed = new Set(rows.map(([from, to, actor]) => [from, to, actor].join('/')));
+        for (const from of tasks.STATUSES) {
+            allowed.add([from, 'cancelled', 'commander'].join('/'));
+            if (from !== 'blocked' && !terminal.includes(from)) {
+                for (const actor of [OWN, 'dot']) allowed.add([from, 'blocked', actor].join('/'));
+            }
+        }
+        for (const from of tasks.STATUSES) {
+            for (const to of targets) {
+                for (const actor of actors) {
+                    const key = [from, to, actor].join('/');
+                    if (!allowed.has(key)) expect(() => tasks.decideTransition({ ...task, status: from }, actor, input(to))).toThrow('TASK_TRANSITION');
+                }
+            }
+        }
+    });
+    test.each([
+        ['coding', 'reviewing', 'dot', 'prUrl'],
+        ['reviewing', 'coding', OWN, 'note'],
+        ['reviewing', 'verifying', OWN, 'mergeSha'],
+        ['claimed', 'awaiting_acceptance', OWN, 'evidence'],
+        ['verifying', 'awaiting_acceptance', OWN, 'evidence'],
+        ['awaiting_acceptance', 'reopened', 'commander', 'note'],
+        ['claimed', 'blocked', OWN, 'note'],
+    ])('%s → %s requires its evidence', (from, to, actor, missing) => {
+        expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), [missing]: null })).toThrow('TASK_TRANSITION');
+    });
+    test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
+        expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
+    });
+    test('event schema guards update, delete and truncate', () => {
+        expect(tasks.SCHEMA.join(' ')).toContain('BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_task_events');
+    });
+});
+
+describe('task board HTTP API with synthetic identities', () => {
+    test.each([...mailbox.IDENTITIES, 'admin'])('%s can read; only authorized identities can create or claim', async actor => {
+        const { client } = await setup();
+        await client.get(API).set(auth(actor)).expect(200);
+        const canCreate = ['commander', 'console', 'admin'].includes(actor);
+        await create(client, actor).expect(canCreate ? 201 : 403);
+        const created = await create(client).expect(201);
+        const id = created.body.task.id;
+        await detail(client, id, actor).expect(200);
+        const canClaim = actor.startsWith('muse-');
+        await claim(client, id, actor).expect(canClaim ? 200 : 403);
+        const canCancel = actor === 'commander';
+        await move(client, id, actor, 'cancelled').expect(canCancel ? 200 : 409);
+    });
+
+    test('anonymous, forged, disabled and cross-origin administrator requests are refused', async () => {
+        const { client } = await setup({ disabled: new Set(['muse-9']) });
+        await client.get(API).expect(401);
+        await client.get(API).set({ Authorization: 'Bearer fake' }).expect(401);
+        await client.get(API).set(bearer('muse-9')).expect(401);
+        await client.post(API).set({ 'x-test-admin': '1', Origin: 'https://example.invalid' }).send(BODY).expect(401);
+        await client.delete(API + '/1').set(bearer('commander')).expect(405);
+    });
+
+    test('only one simultaneous claim wins, with exactly one claim event', async () => {
+        const { client, pool } = await setup();
+        await create(client).expect(201);
+        const answers = await Promise.all([claim(client, 1), claim(client, 1, OTHER)]);
+        expect(answers.map(answer => answer.status).sort()).toEqual([200, 409]);
+        expect(answers.find(answer => answer.status === 409).body.error).toBe('TASK_TAKEN');
+        expect(pool.data.events.map(event => event.to_status)).toEqual(['open', 'claimed']);
+        expect(pool.data.tasks[0].claimed_by).toBe(answers.find(answer => answer.status === 200).body.task.claimedBy);
+    });
+
+    test('one Muse cannot claim two different tasks; awaiting acceptance frees the slot', async () => {
+        const { client } = await setup();
+        await create(client).expect(201);
+        await create(client).expect(201);
+        const answers = await Promise.all([claim(client, 1), claim(client, 2)]);
+        const refused = answers.find(answer => answer.status === 409);
+        const accepted = answers.find(answer => answer.status === 200);
+        expect(refused.body.error).toBe('TASK_LIMIT');
+        const id = accepted.body.task.id;
+        await move(client, id, OWN, 'awaiting_acceptance', { evidence: '本機畫面通過' }).expect(200);
+        await claim(client, id === 1 ? 2 : 1).expect(200);
+        const reopened = await move(client, id, 'commander', 'reopened', { note: '請補資料' }).expect(409);
+        expect(reopened.body.error).toBe('TASK_LIMIT');
+        const mine = await client.get(API + '?mine=1&status=claimed').set(bearer(OWN)).expect(200);
+        expect(mine.body.tasks.map(task => task.id)).toEqual([id === 1 ? 2 : 1]);
+    });
+
+    test('Dot has only one coding slot; review frees it and resume cannot exceed it', async () => {
+        const { client } = await setup();
+        await create(client).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await claim(client, 2, OTHER).expect(200);
+        const answers = await Promise.all([move(client, 1, OWN, 'coding'), move(client, 2, OTHER, 'coding')]);
+        expect(answers.find(answer => answer.status === 409).body.error).toBe('CODER_BUSY');
+        const won = answers.find(answer => answer.status === 200).body.task;
+        const lose = won.id === 1 ? 2 : 1;
+        await move(client, won.id, 'dot', 'blocked', { note: '等待本機' }).expect(200);
+        await move(client, lose, lose === 1 ? OWN : OTHER, 'coding').expect(200);
+        const blocked = await move(client, won.id, 'dot', 'coding').expect(409);
+        expect(blocked.body.error).toBe('CODER_BUSY');
+        await move(client, lose, 'dot', 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, won.id, 'commander', 'coding').expect(200);
+        const mine = await client.get(API + '?mine=1&status=coding').set(bearer('dot')).expect(200);
+        expect(mine.body.tasks.map(task => task.id)).toEqual([won.id]);
+    });
+
+    test('mail goes to the right role on dispatch, review, return, handoff, reopen and acceptance', async () => {
+        const sendMessage = jest.fn(async () => ({}));
+        const { client } = await setup({ sendMessage });
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);
+        await move(client, 1, 'dot', 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, OWN, 'coding', { note: '再補說明' }).expect(200);
+        await move(client, 1, 'dot', 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, OWN, 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '測試已通過' }).expect(200);
+        await move(client, 1, OWN, 'accepted').expect(409);
+        await move(client, 1, 'commander', 'reopened', { note: '補頁面截圖' }).expect(200);
+        await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '補了頁面截圖' }).expect(200);
+        await move(client, 1, 'commander', 'accepted').expect(200);
+        expect(sendMessage.mock.calls.map(([, from, mail]) => [from, mail.to, mail.type])).toEqual([
+            ['commander', 'dot', 'dispatch'], ['dot', OWN, 'review'], [OWN, 'dot', 'review'], ['dot', OWN, 'review'],
+            [OWN, 'commander', 'done'], ['commander', OWN, 'info'], [OWN, 'commander', 'done'], ['commander', OWN, 'info'],
+        ]);
+        expect(sendMessage.mock.calls.every(([, , mail]) => mail.re === 'task:1')).toBe(true);
+        const response = await detail(client, 1).expect(200);
+        expect(response.body.task).toMatchObject({ status: 'accepted', prUrls: [PR], mergeSha: SHA, evidence: '補了頁面截圖', waitingFor: null });
+        expect(response.body.events.map(event => event.toStatus)).toEqual([
+            'open', 'claimed', 'coding', 'reviewing', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance',
+            'claimed', 'awaiting_acceptance', 'accepted',
+        ]);
+        expect(response.body.events[8]).toMatchObject({ actor: 'commander', note: '補頁面截圖' });
+    });
+
+    test('default mailbox sender validates a dispatch and stores it within the transaction', async () => {
+        const { client, pool } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);
+        expect(pool.data.mail[0].slice(0, 4)).toEqual(['commander', 'dot', 'dispatch', 'task:1']);
+        expect(pool.data.events[2]).toMatchObject({ actor: OWN, to_status: 'coding' });
+    });
+
+    test('mailbox failure rolls back both state and event; error text is never returned or logged', async () => {
+        const sent = jest.fn(async () => { throw new Error('sensitive internal diagnostic'); });
+        const { client, log, pool } = await setup({ sendMessage: sent });
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        const res = await move(client, 1, OWN, 'coding').expect(503);
+        expect(res.body).toEqual({ success: false, error: 'TASK_UNAVAILABLE' });
+        expect(pool.data.events).toHaveLength(2);
+        expect(pool.data.tasks[0].status).toBe('claimed');
+        expect(log.error.mock.calls.flat().join(' ')).not.toContain('sensitive internal diagnostic');
+    });
+
+    test.each(['sk-syntheticValue', 'ghp_syntheticValue', 'github_pat_example',
+        'wmcp_example', 'Bearer syntheticPlaceholder', 'X'.repeat(32)])('rejects secret-like input without echo', async value => {
+        const { client, pool, log } = await setup();
+        for (const field of ['title', 'requirements', 'acceptance', 'repo']) {
+            const res = await create(client, 'commander', { ...BODY, [field]: value }).expect(400);
+            expect(res.body).toEqual({ success: false, error: 'TASK_SECRET' });
+        }
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        for (const field of ['note', 'evidence', 'prUrl']) {
+            const res = await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '驗證', [field]: value }).expect(400);
+            expect(res.body.error).toBe('TASK_SECRET');
+            expect(JSON.stringify(res.body)).not.toContain(value);
+        }
+        expect(pool.data.events).toHaveLength(2);
+        expect(log.error).not.toHaveBeenCalled();
+    });
+
+    test('each text limit counts UTF-8 bytes, not UTF-16 characters', async () => {
+        const { client } = await setup();
+        const value = '漢'.repeat(2731);
+        for (const field of ['requirements', 'acceptance']) {
+            const res = await create(client, 'commander', { ...BODY, [field]: value }).expect(400);
+            expect(res.body.error).toBe('TASK_TEXT_LIMIT');
+        }
+        await create(client, 'commander', { ...BODY, requirements: '漢'.repeat(2730) + 'ab' }).expect(201);
+        await claim(client, 1).expect(200);
+        for (const field of ['note', 'evidence']) {
+            const res = await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '驗證', [field]: value }).expect(400);
+            expect(res.body.error).toBe('TASK_TEXT_LIMIT');
+        }
+    });
+
+    test('staleness uses the latest event and is computed only on reads, never for closed tasks', async () => {
+        let clock = EPOCH;
+        const { client, pool } = await setup({ now: () => clock });
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        const lastEvent = pool.data.events.at(-1).at.getTime();
+        clock = lastEvent + tasks.STALE_MS;
+        expect((await detail(client, 1).expect(200)).body.task).toMatchObject({ stale: false, waitingFor: OWN, lastEventAt: lastEvent });
+        clock += 1;
+        expect((await detail(client, 1).expect(200)).body.task).toMatchObject({ stale: true, waitingFor: OWN, lastEventAt: lastEvent });
+        expect(pool.data.events).toHaveLength(2);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        expect((await detail(client, 1).expect(200)).body.task).toMatchObject({ stale: false, waitingFor: null });
+    });
+});
+
+test('live hub router admits Bearer writes before the generic same-origin gate and guards session writes', async () => {
+    const app = express();
+    const pool = fakePool();
+    const authMiddleware = (req, res, next) => req.get('x-test-admin') || req.get('x-test-member') ? next() : res.sendStatus(401);
+    const adminMiddleware = (req, res, next) => req.get('x-test-admin') ? next() : res.sendStatus(403);
+    const routers = hub.createRouters({ authMiddleware, adminMiddleware, getPool: () => pool, getAuthPool: () => pool,
+        isReady: () => true, mailboxSecret: SECRET, now: () => EPOCH });
+    app.use('/api/aihankapps/hub', routers.api);
+    const client = await request(app);
+    const created = await create(client).expect(201);
+    const id = created.body.task.id;
+    await claim(client, id).expect(200);
+    await create(client, 'admin').expect(201);
+    await client.post(API).set({ 'x-test-admin': '1' }).send(BODY).expect(401);
+    await client.post(API).set({ 'x-test-admin': '1', Origin: 'https://example.invalid' }).send(BODY).expect(401);
+    await client.get(API).set({ 'x-test-member': '1' }).expect(401);
+    const read = await client.get(API).set({ 'x-test-admin': '1' }).expect(200);
+    expect(read.body.tasks).toHaveLength(2);
+    expect(read.headers['cache-control']).toContain('no-store');
+});

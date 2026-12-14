@@ -14,7 +14,7 @@
 
 ## What it reads
 
-Read-only, aggregates only. Each database read runs in its own `BEGIN READ ONLY` transaction with `SET LOCAL statement_timeout = 8000`.
+The dashboard metrics are read-only aggregates; the task board has its own authenticated API below. Each database read runs in its own `BEGIN READ ONLY` transaction with `SET LOCAL statement_timeout = 8000`.
 
 | Source id | From | Gives |
 |---|---|---|
@@ -307,6 +307,50 @@ P1 is the hub side only: the kit tools still call Wishlist directly until P2 swi
 - Agent 動態 is read by people, not machines (2026-12-14). Every event line says, in plain Traditional Chinese, what happened, why, and whether anyone has to act (「…，不用處理」 or what to do). An event that changes nothing for anyone is not listed. A new event kind, or a new source of events, ships only with its plain label on the page (`EVENT` in `aihankapps-hub/hub-agents.js`) and its plain text with cause in the collector (`tools/aihankapps-hub/agents.js`), and a test that checks the text.
 - What a line says happened is read from the console's own log, never assumed: how long a tab hung is the number the console logged (no number when it logged none); a message the Muse did not get (the page's 「未確認送達」, logged as `undelivered`; a `send` line never says it was not delivered) or one stuck in 仍在傳送中 (`stall-reload`) says what became of the console's own resend (`auto-resend`): resent, resent and still not delivered, not resent, or not yet — and so whether the commander has to resend it.
 
+## 任務看板（P1）
+
+管理中樞的「任務看板」只給登入的管理者檢視。它依狀態顯示誰接了任務、目前在等誰、等了多久及 PR 連結；不提供建單或改狀態的按鈕。P1 不替 Muse 輪詢、接任務或排程。
+
+### API 和身分
+
+API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（`Authorization: Bearer <通行碼>`），管理者用既有登入。請勿把通行碼放進任務內容、網址或操作紀錄。此處的中樞通行碼不是前文只讀告警用的 reader key。
+
+| 身分 | 看列表及事件 | 建任務 | 改狀態 |
+|---|---|---|---|
+| `commander`（總指揮） | 可 | 可 | 驗收、退回、取消、解除卡住 |
+| `console` | 可 | 可 | 不可 |
+| 登入的網站管理者 | 可 | 可 | 不可 |
+| `muse-1`～`muse-10` | 可 | 不可 | 搶待接任務，處理自己接的任務；不能驗收 |
+| `dot` | 可 | 不可 | 交付 PR、標記任務卡住或解除自己標記的卡住 |
+| `duet-ro` | 可 | 不可 | 不可 |
+
+- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；新任務是 `open`。
+- `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手或寫程式的任務。`GET /tasks/:id` 回任務和事件。
+- `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
+- `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
+
+### 狀態流程
+
+| 原狀態 | 指令 `to`／結果 | 誰能做、要附什麼 | 中樞通知 |
+|---|---|---|---|
+| 待接 `open` | 用 `claim` → 已接 `claimed` | 有空的 Muse | — |
+| 已接 `claimed` | `coding`（寫程式中） | 接任務的 Muse；只限 `code`，寫程式的人固定是 Dot | 派工給 Dot |
+| 寫程式中 `coding` | `reviewing`（審查中） | Dot；附 PR 網址 | 請接任務的 Muse 審查 |
+| 審查中 `reviewing` | `coding`（退回重做） | 接任務的 Muse；附原因 | 通知 Dot |
+| 審查中 `reviewing` | `verifying`（驗證中） | 接任務的 Muse；附合併 SHA。看板只記錄，不會合併 PR | — |
+| 已接 `claimed` 或驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據 | 請總指揮驗收 |
+| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮 | 通知接任務的 Muse |
+| 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮；附退回原因 | 通知接任務的 Muse |
+| 未結案 | `blocked`（卡住） | 接任務的 Muse 或Dot；附原因 | — |
+| 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人或總指揮 | — |
+| 任一狀態 | `cancelled`（已取消） | 總指揮 | — |
+
+未列出的轉換回 `409 TASK_TRANSITION`。 PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件處於已接、寫程式中、審查中、驗證中或卡住，超過回 `409 TASK_LIMIT`。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回或解除卡住時也不能超過上限。
+
+狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。 要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
+
+需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。看板不會開啟或抓取 PR 網址。
+
 ## Files
 
 - `backend/aihankapps-hub.js` — access gate, page router, data API.
@@ -315,6 +359,7 @@ P1 is the hub side only: the kit tools still call Wishlist directly until P2 swi
 - `backend/aihankapps-hub-inbox.js` — problem reports from every app and the alert schedule's notes (tables `aihankapps_hub_feedback`, `aihankapps_hub_notes`).
 - `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
 - `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`); unified passcode issuing (派工 #28, table `aihankapps_hub_mailbox_enroll_codes`).
+- `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務及只追加的事件；管理頁唯讀。
 - `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-10 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.

@@ -1,0 +1,20 @@
+.task-board { min-width: 0; }
+.task-board-summary { margin-bottom: 14px; }
+.task-board-summary h1 { margin: 0 0 6px; }
+.task-board-summary p, .task-board-message { margin: 0; color: var(--muted, #637286); }
+.task-board-message { margin-bottom: 14px; }
+.task-board-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); gap: 14px; align-items: start; }
+.task-board-column { min-width: 0; padding: 12px; border: 1px solid var(--line, #d6dee8); border-radius: 12px; background: var(--card, #fff); }
+.task-board-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 12px; font-size: 17px; }
+.task-board-count { font-size: 12px; font-weight: normal; color: var(--muted, #637286); white-space: nowrap; }
+.task-board-card { padding: 12px; border: 1px solid var(--line, #d6dee8); border-radius: 9px; overflow-wrap: anywhere; }
+.task-board-card + .task-board-card { margin-top: 10px; }
+.task-board-card.is-stale { border-color: var(--warn, #ad6814); border-inline-start-width: 4px; }
+.task-board-card h3 { margin: 0 0 8px; font-size: 15px; }
+.task-board-badge { display: inline-block; margin: 0 0 8px; color: var(--warn, #92520d); font-weight: 700; font-size: 12px; }
+.task-board-meta { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 13px; }
+.task-board-meta dt { color: var(--muted, #637286); }
+.task-board-meta dd { margin: 0; }
+.task-board-links { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0; margin: 5px 0 0; list-style: none; }
+.task-board-links a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; }
+.task-board-empty { margin: 0; font-size: 13px; color: var(--muted, #637286); }

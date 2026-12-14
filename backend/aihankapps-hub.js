@@ -50,6 +50,7 @@ const hubInbox = require('./aihankapps-hub-inbox');
 const hubQa = require('./aihankapps-hub-qa');
 const hubMailbox = require('./aihankapps-hub-mailbox');
 const hubGateway = require('./aihankapps-hub-gateway');
+const hubTasks = require('./aihankapps-hub-tasks');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
 const PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
@@ -89,6 +90,8 @@ const PAGE_FILES = {
     'hub-eclaw.css': 'text/css; charset=utf-8',
     'hub-agents.js': 'text/javascript; charset=utf-8',
     'hub-agents.css': 'text/css; charset=utf-8',
+    'hub-tasks.js': 'text/javascript; charset=utf-8',
+    'hub-tasks.css': 'text/css; charset=utf-8',
     'eclaw-icon.png': 'image/png',
 };
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
@@ -678,6 +681,14 @@ function createRouters(options) {
     // before sameOriginApi and adminOnly — the passcode is the only credential.
     hubGateway.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
+    // 任務看板 (派工 #29): agent passcode or the same-origin administrator session.
+    hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: async req => {
+            const origin = req.get('origin');
+            const hubOrigin = ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin);
+            return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
+        },
+        now: options.now });
     api.use(sameOriginApi);
     // The public portfolio asks this to decide whether to show the entry. It answers everyone, and says nothing else.
     api.get('/access', async (req, res) => {
