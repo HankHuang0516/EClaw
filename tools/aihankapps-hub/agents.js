@@ -274,10 +274,15 @@ function updatePending({ consoleState, act, ledger, now }) {
     const cards = Math.max(Number(dot.needsHank) || 0, Array.isArray(dot.cards) ? dot.cards.length : 0);
     if (cards > 0) put('dot-cards', { node: 'dot', kind: 'approval', text: `Dot 有 ${cards} 張確認卡等著按`, src: 'dot' });
   }
+  // A handled item that is still on screen stays in the ledger as closed, so it is not taken for a new one next time.
   for (const [key, it] of Object.entries(items)) {
     const lastCommand = it.src === 'muse' ? (((act.per || {})[it.node] || {}).lastCommand || 0) : 0;
-    if (!it || answered.has(key) || it.closed || !PENDING_KINDS.includes(it.kind) || now - (it.last || it.at || 0) > PENDING_KEEP
-      || (it.src !== 'muse' && !visible.has(key)) || lastCommand > it.at) delete items[key];
+    if (!it || answered.has(key) || !PENDING_KINDS.includes(it.kind) || now - (it.last || it.at || 0) > PENDING_KEEP
+      || (it.src !== 'muse' && !visible.has(key))) delete items[key];
+    else if (it.closed || lastCommand > it.at) {
+      if (visible.has(key)) items[key] = { ...it, closed: true };
+      else delete items[key];
+    }
   }
   return { v: 1, items: Object.fromEntries(Object.entries(items).sort((a, b) => b[1].at - a[1].at).slice(0, PENDING_LEDGER_MAX)) };
 }

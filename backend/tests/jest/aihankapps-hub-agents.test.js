@@ -374,8 +374,22 @@ describe('pending for the cloud Duet, mirror only (Hank 2026-12-14)', () => {
         agents.closeMergedRequests(ledger, (cmd, args) => { calls.push(args.slice(0, 3)); return 'MERGED\n'; });
         expect(calls).toEqual([['pr', 'view', PR]]);
         expect(agents.pendingList(ledger)).toEqual([]);
-        const next = agents.updatePending({ consoleState: { tabs: [tab('muse-4', { recent: [muse(`【請求 merge】派工 #25 PR #5620 ${PR} 測試全過`)] })] }, act: { per: {} }, ledger, now: NOW + MIN });
-        expect(agents.pendingList(next)).toEqual([]);
+        // still on screen: it stays handled, round after round, and leaves the ledger once it scrolls off
+        const onScreen = { tabs: [tab('muse-4', { recent: [muse(`【請求 merge】派工 #25 PR #5620 ${PR} 測試全過`)] })] };
+        let next = ledger;
+        for (let i = 1; i <= 3; i += 1) {
+            next = agents.updatePending({ consoleState: onScreen, act: { per: {} }, ledger: next, now: NOW + i * MIN });
+            expect(agents.pendingList(next)).toEqual([]);
+        }
+        next = agents.updatePending({ consoleState: { tabs: [tab('muse-4')] }, act: { per: {} }, ledger: next, now: NOW + 4 * MIN });
+        expect(Object.keys(next.items)).toHaveLength(0);
+        // the same for a question the commander has answered through the console
+        const asked = { tabs: [tab('muse-6', { recent: [muse(QUESTION)] })] }, replied = { per: { 'muse-6': { lastCommand: NOW + 2 * MIN } } };
+        let q = agents.updatePending({ consoleState: asked, act: { per: {} }, ledger: null, now: NOW });
+        for (let i = 3; i <= 5; i += 1) {
+            q = agents.updatePending({ consoleState: asked, act: replied, ledger: q, now: NOW + i * MIN });
+            expect(agents.pendingList(q)).toEqual([]);
+        }
     });
 
     test('the hub gets counts only, the mirror gets pending, and a change in pending alone is sent', async () => {
