@@ -117,7 +117,7 @@
     el.append(progress);
     const pr = links(t);
     if (pr.childElementCount) el.append(pr);
-    if (t.waitingFor) {
+    if (t.waitingFor && !['accepted', 'cancelled'].includes(t.status)) {
       const waiting = node('div', 'task-card-footer');
       waiting.append(node('span','task-wait','等 ' + person(t.waitingFor,'未確認')));
       el.append(waiting);
@@ -289,7 +289,7 @@
         const duplicate=body.querySelector('h3');
         if(duplicate) duplicate.remove();
         for(const [label,value] of [['需求',t.requirements],['完成條件',t.acceptance],['程式庫',t.repo],['合併版本',t.mergeSha],['驗證證據',t.evidence]]){
-          body.append(node('h3','',label),node('p','task-multiline',value||'未提供'));
+          if (typeof value === 'string' && value.trim()) body.append(node('h3','',label),node('p','task-multiline',value));
         }
         body.append(node('h3','','任務紀錄'));
         const history=node('ol','task-history');
