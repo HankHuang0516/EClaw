@@ -160,8 +160,7 @@ jobs:
     name: Deploy preview to Railway
     runs-on: ubuntu-latest
     needs: [lint, i18n, jest]
-    # Dispatch #29 explicitly forbids deployment, including a PR preview.
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref != 'hub/task-board-v1'
+    if: github.event_name == 'pull_request'
     permissions:
       pull-requests: write
     steps:

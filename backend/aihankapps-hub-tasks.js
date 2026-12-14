@@ -43,7 +43,13 @@ const SCHEMA = [
 ];
 
 const isMuse = actor => /^muse-(?:[1-9]|10)$/.test(actor || '');
-const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}|[A-Za-z0-9]{32,}/i;
+const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+const bareEvidenceHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+function looksLikeSecret(value) {
+    // Explicit credential markers win even if the token that follows looks like a hash.
+    return secretPattern.test(value) || (value.match(/[A-Za-z0-9]{32,}/g) || [])
+        .some(token => !bareEvidenceHash.test(token));
+}
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const taskErrors = new Map(Object.entries({
     TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
@@ -59,7 +65,7 @@ function shape(body, names) {
 function safeText(value, { required = false, max = TEXT_MAX } = {}) {
     if ((value === undefined || value === null) && !required) return null;
     if (typeof value !== 'string' || CONTROL.test(value)) fail('TASK_SHAPE');
-    if (secretPattern.test(value)) fail('TASK_SECRET');
+    if (looksLikeSecret(value)) fail('TASK_SECRET');
     if (Buffer.byteLength(value, 'utf8') > max) fail('TASK_TEXT_LIMIT');
     const trimmed = value.trim();
     if (required && !trimmed) fail('TASK_SHAPE');
@@ -96,22 +102,23 @@ function decideTransition(task, actor, input) {
     const { to, note, evidence, prUrl, mergeSha } = input;
     const from = task.status;
     const owner = isMuse(actor) && actor === task.claimed_by;
-    const commander = actor === 'commander';
+    const maySupervise = actor === 'commander' || actor === 'admin';
+    const supervisorSender = actor === 'admin' ? 'hank' : actor;
     const next = { ...task, status: to };
-    const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, action });
+    const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
     let message = null;
 
-    if (to === 'cancelled' && commander) {
+    if (to === 'cancelled' && maySupervise) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
-    } else if (from === 'blocked' && to === task.blocked_from && (commander || actor === task.blocked_by)) {
+    } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
         // No new evidence here: restoring a blocked state is not a new workflow step.
-    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === 'dot') && note) {
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || (actor === 'dot' && task.coder === 'dot')) && note) {
         next.blocked_from = from;
         next.blocked_by = actor;
     } else if (from === 'claimed' && to === 'coding' && owner && task.kind === 'code') {
         next.coder = 'dot';
-        // The mailbox reserves dispatch to commander. The real initiating Muse remains in the event audit.
-        message = notice('commander', 'dot', 'dispatch', '看板有新的程式任務');
+        // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
+        message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
     } else if (from === 'coding' && to === 'reviewing' && actor === 'dot' && task.coder === 'dot' && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         message = notice('dot', task.claimed_by, 'review', '程式已送審');
@@ -122,11 +129,11 @@ function decideTransition(task, actor, input) {
     } else if (['claimed', 'verifying'].includes(from) && to === 'awaiting_acceptance' && owner && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
-    } else if (from === 'awaiting_acceptance' && to === 'accepted' && commander) {
-        message = notice('commander', task.claimed_by, 'info', '總指揮已驗收結案');
-    } else if (from === 'awaiting_acceptance' && to === 'reopened' && commander && note) {
+    } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
+        message = notice(supervisorSender, task.claimed_by, 'info', actor === 'admin' ? '管理者已驗收結案' : '總指揮已驗收結案');
+    } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
         next.status = 'claimed';
-        message = notice('commander', task.claimed_by, 'info', '驗收退回，原因請看任務紀錄');
+        message = notice(supervisorSender, task.claimed_by, 'info', '驗收退回，原因請看任務紀錄');
     } else {
         fail('TASK_TRANSITION');
     }
@@ -251,11 +258,11 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             next.blocked_from, next.blocked_by])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (message) {
-            const { fromId, to, type, action } = message;
+            const { fromId, to, type, body: mailBody } = message;
             try {
                 // A single transaction commits both the state/event and its mailbox receipt. Mail only references
                 // the task; requirements and evidence stay in the board and aren't sent through a digest.
-                await sendMessage(client, fromId, { to, type, re: 'task:' + id, body: action + '（任務 #' + id + '）' },
+                await sendMessage(client, fromId, { to, type, re: 'task:' + id, body: mailBody },
                     { now, alreadyPrepared: true });
             } catch (error) {
                 if (error.code === 'MAILBOX_RATE_LIMIT') fail('TASK_MAILBOX_BUSY');

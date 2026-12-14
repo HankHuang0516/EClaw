@@ -319,9 +319,9 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 |---|---|---|---|
 | `commander`（總指揮） | 可 | 可 | 驗收、退回、取消、解除卡住 |
 | `console` | 可 | 可 | 不可 |
-| 登入的網站管理者 | 可 | 可 | 不可 |
+| 登入的網站管理者 | 可 | 可 | 驗收、退回、取消、解除卡住（和總指揮相同） |
 | `muse-1`～`muse-10` | 可 | 不可 | 搶待接任務，處理自己接的任務；不能驗收 |
-| `dot` | 可 | 不可 | 交付 PR、標記任務卡住或解除自己標記的卡住 |
+| `dot` | 可 | 不可 | 交付 PR、標記由 Dot 寫程式的任務卡住、解除自己標記的卡住 |
 | `duet-ro` | 可 | 不可 | 不可 |
 
 - `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；新任務是 `open`。
@@ -334,22 +334,22 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 原狀態 | 指令 `to`／結果 | 誰能做、要附什麼 | 中樞通知 |
 |---|---|---|---|
 | 待接 `open` | 用 `claim` → 已接 `claimed` | 有空的 Muse | — |
-| 已接 `claimed` | `coding`（寫程式中） | 接任務的 Muse；只限 `code`，寫程式的人固定是 Dot | 派工給 Dot |
+| 已接 `claimed` | `coding`（寫程式中） | 接任務的 Muse；只限 `code`，寫程式的人固定是 Dot | 接任務的 Muse 寄 `info` 給 Dot |
 | 寫程式中 `coding` | `reviewing`（審查中） | Dot；附 PR 網址 | 請接任務的 Muse 審查 |
 | 審查中 `reviewing` | `coding`（退回重做） | 接任務的 Muse；附原因 | 通知 Dot |
 | 審查中 `reviewing` | `verifying`（驗證中） | 接任務的 Muse；附合併 SHA。看板只記錄，不會合併 PR | — |
 | 已接 `claimed` 或驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據 | 請總指揮驗收 |
-| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮 | 通知接任務的 Muse |
-| 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮；附退回原因 | 通知接任務的 Muse |
+| 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
+| 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
 | 未結案 | `blocked`（卡住） | 接任務的 Muse 或Dot；附原因 | — |
-| 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人或總指揮 | — |
-| 任一狀態 | `cancelled`（已取消） | 總指揮 | — |
+| 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
+| 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
 未列出的轉換回 `409 TASK_TRANSITION`。 PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件處於已接、寫程式中、審查中、驗證中或卡住，超過回 `409 TASK_LIMIT`。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回或解除卡住時也不能超過上限。
 
 狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。 要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 
-需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。看板不會開啟或抓取 PR 網址。
+需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。沒有金鑰前綴的 40 或 64 位純十六進位值可當作證據；有金鑰前綴仍會擋下。看板不會開啟或抓取 PR 網址。
 
 ## Files
 

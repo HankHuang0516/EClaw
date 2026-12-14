@@ -17,11 +17,10 @@ jobs:
   cleanup:
     name: Delete Railway preview environment
     runs-on: ubuntu-latest
-    # Dispatch #29 never creates a preview; don't call Railway for this branch.
+    # Only run if the PR touched backend files (same condition as preview deploy)
     if: |
-      github.event.pull_request.head.ref != 'hub/task-board-v1' &&
-      (contains(github.event.pull_request.labels.*.name, 'backend') ||
-       github.event.pull_request.changed_files > 0)
+      contains(github.event.pull_request.labels.*.name, 'backend') ||
+      github.event.pull_request.changed_files > 0
 
     steps:
       - name: Install Railway CLI

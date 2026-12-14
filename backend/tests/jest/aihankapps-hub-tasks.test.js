@@ -132,9 +132,9 @@ const move = (client, id, actor, to, extra = {}) => client.post(API + '/' + id +
 const detail = (client, id, actor = 'duet-ro') => client.get(API + '/' + id).set(auth(actor));
 
 describe('task board transition graph', () => {
-    const task = { kind: 'code', claimed_by: OWN, coder: 'dot', pr_urls: [], blocked_by: 'dot', blocked_from: 'coding' };
+    const task = { id: 1, kind: 'code', claimed_by: OWN, coder: 'dot', pr_urls: [], blocked_by: 'dot', blocked_from: 'coding' };
     const rows = [
-        ['claimed', 'coding', OWN, 'coding', 'dispatch'],
+        ['claimed', 'coding', OWN, 'coding', 'info'],
         ['coding', 'reviewing', 'dot', 'reviewing', 'review'],
         ['reviewing', 'coding', OWN, 'coding', 'review'],
         ['reviewing', 'verifying', OWN, 'verifying', null],
@@ -144,6 +144,9 @@ describe('task board transition graph', () => {
         ['awaiting_acceptance', 'reopened', 'commander', 'claimed', 'info'],
         ['blocked', 'coding', 'dot', 'coding', null],
         ['blocked', 'coding', 'commander', 'coding', null],
+        ['awaiting_acceptance', 'accepted', 'admin', 'accepted', 'info'],
+        ['awaiting_acceptance', 'reopened', 'admin', 'claimed', 'info'],
+        ['blocked', 'coding', 'admin', 'coding', null],
     ];
     const input = to => ({ to, note: '原因', evidence: '驗證', prUrl: PR, mergeSha: SHA });
     test.each(rows)('%s → %s by %s', (from, to, actor, status, message) => {
@@ -151,19 +154,20 @@ describe('task board transition graph', () => {
         expect(result.next.status).toBe(status);
         expect(result.message?.type ?? null).toBe(message);
     });
-    test.each(tasks.STATUSES)('commander may cancel from %s', from => {
-        expect(tasks.decideTransition({ ...task, status: from }, 'commander', input('cancelled')).next.status).toBe('cancelled');
+    test.each(tasks.STATUSES)('commander and admin may cancel from %s', from => {
+        for (const role of ['commander', 'admin']) expect(tasks.decideTransition({ ...task, status: from }, role, input('cancelled')).next.status).toBe('cancelled');
     });
     test.each(tasks.STATUSES.filter(from => !terminal.includes(from) && from !== 'blocked'))('Dot may block from %s', from => {
         const { next } = tasks.decideTransition({ ...task, status: from }, 'dot', input('blocked'));
         expect(next).toMatchObject({ status: 'blocked', blocked_from: from, blocked_by: 'dot' });
+        expect(() => tasks.decideTransition({ ...task, status: from, coder: null }, 'dot', input('blocked'))).toThrow('TASK_TRANSITION');
     });
     test('all unlisted state/role/target triples are refused', () => {
         const actors = [OWN, OTHER, 'dot', 'console', 'commander', 'admin', 'duet-ro'];
         const targets = [...tasks.STATUSES, 'reopened', 'anything'];
         const allowed = new Set(rows.map(([from, to, actor]) => [from, to, actor].join('/')));
         for (const from of tasks.STATUSES) {
-            allowed.add([from, 'cancelled', 'commander'].join('/'));
+            for (const actor of ['commander', 'admin']) allowed.add([from, 'cancelled', actor].join('/'));
             if (from !== 'blocked' && !terminal.includes(from)) {
                 for (const actor of [OWN, 'dot']) allowed.add([from, 'blocked', actor].join('/'));
             }
@@ -207,7 +211,7 @@ describe('task board HTTP API with synthetic identities', () => {
         await detail(client, id, actor).expect(200);
         const canClaim = actor.startsWith('muse-');
         await claim(client, id, actor).expect(canClaim ? 200 : 403);
-        const canCancel = actor === 'commander';
+        const canCancel = ['commander', 'admin'].includes(actor);
         await move(client, id, actor, 'cancelled').expect(canCancel ? 200 : 409);
     });
 
@@ -267,7 +271,7 @@ describe('task board HTTP API with synthetic identities', () => {
         expect(mine.body.tasks.map(task => task.id)).toEqual([won.id]);
     });
 
-    test('mail goes to the right role on dispatch, review, return, handoff, reopen and acceptance', async () => {
+    test('mail goes to the right role on assignment, review, return, handoff, reopen and acceptance', async () => {
         const sendMessage = jest.fn(async () => ({}));
         const { client } = await setup({ sendMessage });
         await create(client).expect(201);
@@ -283,9 +287,10 @@ describe('task board HTTP API with synthetic identities', () => {
         await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '補了頁面截圖' }).expect(200);
         await move(client, 1, 'commander', 'accepted').expect(200);
         expect(sendMessage.mock.calls.map(([, from, mail]) => [from, mail.to, mail.type])).toEqual([
-            ['commander', 'dot', 'dispatch'], ['dot', OWN, 'review'], [OWN, 'dot', 'review'], ['dot', OWN, 'review'],
+            [OWN, 'dot', 'info'], ['dot', OWN, 'review'], [OWN, 'dot', 'review'], ['dot', OWN, 'review'],
             [OWN, 'commander', 'done'], ['commander', OWN, 'info'], [OWN, 'commander', 'done'], ['commander', OWN, 'info'],
         ]);
+        expect(sendMessage.mock.calls[0][2].body).toBe(OWN + ' 把程式任務 #1 交給你，需求在看板');
         expect(sendMessage.mock.calls.every(([, , mail]) => mail.re === 'task:1')).toBe(true);
         const response = await detail(client, 1).expect(200);
         expect(response.body.task).toMatchObject({ status: 'accepted', prUrls: [PR], mergeSha: SHA, evidence: '補了頁面截圖', waitingFor: null });
@@ -296,12 +301,12 @@ describe('task board HTTP API with synthetic identities', () => {
         expect(response.body.events[8]).toMatchObject({ actor: 'commander', note: '補頁面截圖' });
     });
 
-    test('default mailbox sender validates a dispatch and stores it within the transaction', async () => {
+    test('default mailbox sender validates Muse info and stores it within the transaction', async () => {
         const { client, pool } = await setup();
         await create(client).expect(201);
         await claim(client, 1).expect(200);
         await move(client, 1, OWN, 'coding').expect(200);
-        expect(pool.data.mail[0].slice(0, 4)).toEqual(['commander', 'dot', 'dispatch', 'task:1']);
+        expect(pool.data.mail[0]).toEqual([OWN, 'dot', 'info', 'task:1', false, OWN + ' 把程式任務 #1 交給你，需求在看板']);
         expect(pool.data.events[2]).toMatchObject({ actor: OWN, to_status: 'coding' });
     });
 
@@ -318,7 +323,8 @@ describe('task board HTTP API with synthetic identities', () => {
     });
 
     test.each(['sk-syntheticValue', 'ghp_syntheticValue', 'github_pat_example',
-        'wmcp_example', 'Bearer syntheticPlaceholder', 'X'.repeat(32)])('rejects secret-like input without echo', async value => {
+        'wmcp_example', 'Bearer syntheticPlaceholder', 'X'.repeat(32), 'aZ7'.repeat(12),
+        'Bearer ' + SHA, 'ghp_' + SHA, 'f' + SHA, 'z' + SHA])('rejects secret-like input without echo', async value => {
         const { client, pool, log } = await setup();
         for (const field of ['title', 'requirements', 'acceptance', 'repo']) {
             const res = await create(client, 'commander', { ...BODY, [field]: value }).expect(400);
@@ -333,6 +339,15 @@ describe('task board HTTP API with synthetic identities', () => {
         }
         expect(pool.data.events).toHaveLength(2);
         expect(log.error).not.toHaveBeenCalled();
+    });
+
+    test.each([SHA, 'AB0192ef'.repeat(8)])('permits a bare commit or photo hash in evidence beside ordinary text', async hash => {
+        const { client } = await setup();
+        await create(client, 'commander', { ...BODY, requirements: '來源 (' + hash + ')' }).expect(201);
+        await claim(client, 1).expect(200);
+        const evidence = '驗證結果：' + hash;
+        const res = await move(client, 1, OWN, 'awaiting_acceptance', { evidence }).expect(200);
+        expect(res.body.task.evidence).toBe(evidence);
     });
 
     test('each text limit counts UTF-8 bytes, not UTF-16 characters', async () => {
@@ -385,4 +400,18 @@ test('live hub router admits Bearer writes before the generic same-origin gate a
     const read = await client.get(API).set({ 'x-test-admin': '1' }).expect(200);
     expect(read.body.tasks).toHaveLength(2);
     expect(read.headers['cache-control']).toContain('no-store');
+    await move(client, id, 'dot', 'blocked', { note: '尚未指派給 Dot' }).expect(409);
+    await move(client, id, OWN, 'blocked', { note: '暫停驗證' }).expect(200);
+    await client.post(API + '/' + id + '/transition')
+        .set({ 'x-test-admin': '1', Origin: 'https://example.invalid' }).send({ to: 'claimed' }).expect(401);
+    await move(client, id, 'admin', 'claimed').expect(200);
+    await move(client, id, OWN, 'awaiting_acceptance', { evidence: '已驗證' }).expect(200);
+    await move(client, id, 'admin', 'reopened', { note: '補充驗證結果' }).expect(200);
+    await move(client, id, OWN, 'awaiting_acceptance', { evidence: '已補充' }).expect(200);
+    await move(client, id, 'admin', 'accepted').expect(200);
+    await move(client, id, 'admin', 'cancelled').expect(200);
+    expect(pool.data.events.filter(event => event.actor === 'admin').map(event => event.to_status))
+        .toEqual(['open', 'claimed', 'claimed', 'accepted', 'cancelled']);
+    expect(pool.data.mail.filter(([sender]) => sender === 'hank').map(row => row.slice(1, 4)))
+        .toEqual([[OWN, 'info', 'task:' + id], [OWN, 'info', 'task:' + id]]);
 });
