@@ -130,9 +130,10 @@ function validateMessage(from, input) {
     return { from, to: input.to, type: input.type, re: clean(input.re, RE_MAX) || null, urgent: input.urgent === true, body: input.body };
 }
 
-async function sendMessage(pool, from, input, { now = Date.now } = {}) {
+async function sendMessage(pool, from, input, { now = Date.now, alreadyPrepared = false } = {}) {
     const m = validateMessage(from, input);
-    await prepare(pool);
+    // Task-board writes prepare on the pool and pass the already-open transaction client here.
+    if (!alreadyPrepared) await prepare(pool);
     const sent = (await pool.query('SELECT COUNT(*)::int AS n FROM aihankapps_hub_messages WHERE from_id = $1 AND created_at >= $2',
         [from, new Date(now() - 3600000)])).rows[0];
     if (sent && sent.n >= PER_HOUR) fail('MAILBOX_RATE_LIMIT');

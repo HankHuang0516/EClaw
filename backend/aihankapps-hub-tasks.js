@@ -1,0 +1,380 @@
+'use strict';
+
+const express = require('express');
+const mailbox = require('./aihankapps-hub-mailbox');
+
+const TASK_TABLE = 'aihankapps_hub_tasks';
+const EVENT_TABLE = 'aihankapps_hub_task_events';
+const MUSE_INDEX = 'aihankapps_hub_tasks_one_muse';
+const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
+const STATUSES = ['open', 'claimed', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'accepted', 'blocked', 'cancelled'];
+const KINDS = ['code', 'ops', 'verify', 'other'];
+const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+const DEFAULT_PRIORITY = 'P2';
+const ACTIVE = ['claimed', 'coding', 'reviewing', 'verifying', 'blocked'];
+const TERMINAL = ['accepted', 'cancelled'];
+const TEXT_MAX = 8 * 1024;
+const STALE_MS = 6 * 60 * 60 * 1000;
+const sqlList = values => values.map(value => "'" + value + "'").join(', ');
+const SCHEMA = [
+    `CREATE TABLE IF NOT EXISTS ${TASK_TABLE} (
+        id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, requirements TEXT NOT NULL, acceptance TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN (${sqlList(KINDS)})), repo TEXT,
+        status TEXT NOT NULL CHECK (status IN (${sqlList(STATUSES)})),
+        claimed_by TEXT, coder TEXT CHECK (coder IS NULL OR coder = 'dot'),
+        pr_urls TEXT[] NOT NULL DEFAULT '{}', merge_sha TEXT, evidence TEXT,
+        blocked_from TEXT, blocked_by TEXT, created_by TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    // A constant default fills existing P1 rows without touching their timestamps or event history.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT '${DEFAULT_PRIORITY}'
+        CHECK (priority IN (${sqlList(PRIORITIES)}))`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${MUSE_INDEX} ON ${TASK_TABLE} (claimed_by)
+        WHERE status IN (${sqlList(ACTIVE)}) AND claimed_by IS NOT NULL`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${CODER_INDEX} ON ${TASK_TABLE} (coder)
+        WHERE status = 'coding' AND coder IS NOT NULL`,
+    `CREATE TABLE IF NOT EXISTS ${EVENT_TABLE} (
+        id BIGSERIAL PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES ${TASK_TABLE}(id),
+        actor TEXT NOT NULL, from_status TEXT, to_status TEXT NOT NULL, note TEXT,
+        at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_events_task ON ${EVENT_TABLE} (task_id, id DESC)`,
+    `CREATE OR REPLACE FUNCTION aihankapps_hub_preserve_task_events() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Task events are append-only'; END;
+    $$`,
+    `DROP TRIGGER IF EXISTS aihankapps_hub_preserve_task_events ON ${EVENT_TABLE}`,
+    `CREATE TRIGGER aihankapps_hub_preserve_task_events BEFORE UPDATE OR DELETE OR TRUNCATE ON ${EVENT_TABLE}
+        FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_task_events()`,
+];
+
+const isMuse = actor => /^muse-(?:[1-9]|10)$/.test(actor || '');
+const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+const bareEvidenceHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+function looksLikeSecret(value) {
+    // Explicit credential markers win even if the token that follows looks like a hash.
+    return secretPattern.test(value) || (value.match(/[A-Za-z0-9]{32,}/g) || [])
+        .some(token => !bareEvidenceHash.test(token));
+}
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const taskErrors = new Map(Object.entries({
+    TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
+    TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409,
+    TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
+}));
+function fail(code) {
+    throw Object.assign(new Error(code), { code, status: taskErrors.get(code) });
+}
+function shape(body, names) {
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !names.includes(key))) fail('TASK_SHAPE');
+}
+function safeText(value, { required = false, max = TEXT_MAX } = {}) {
+    if ((value === undefined || value === null) && !required) return null;
+    if (typeof value !== 'string' || CONTROL.test(value)) fail('TASK_SHAPE');
+    if (looksLikeSecret(value)) fail('TASK_SECRET');
+    if (Buffer.byteLength(value, 'utf8') > max) fail('TASK_TEXT_LIMIT');
+    const trimmed = value.trim();
+    if (required && !trimmed) fail('TASK_SHAPE');
+    return trimmed || null;
+}
+function safePrUrl(value) {
+    const url = safeText(value, { max: 500 });
+    if (url && !/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/[1-9]\d*\/?$/i.test(url)) fail('TASK_SHAPE');
+    return url;
+}
+function newTask(actor, body) {
+    if (!['commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority']);
+    const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
+    if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
+    return {
+        title: safeText(body.title, { required: true, max: 512 }),
+        requirements: safeText(body.requirements, { required: true }),
+        acceptance: safeText(body.acceptance, { required: true }),
+        kind: body.kind, priority,
+        repo: safeText(body.repo, { max: 300 }),
+    };
+}
+function transitionInput(body) {
+    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence']);
+    if (!STATUSES.includes(body.to) && body.to !== 'reopened') fail('TASK_TRANSITION');
+    const note = safeText(body.note), evidence = safeText(body.evidence), prUrl = safePrUrl(body.prUrl);
+    const mergeSha = body.mergeSha == null ? null : body.mergeSha;
+    if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) fail('TASK_SHAPE');
+    return { to: body.to, note, evidence, prUrl, mergeSha };
+}
+
+// Decide without side effects; persistence below owns the concurrency and audit trail.
+function decideTransition(task, actor, input) {
+    const { to, note, evidence, prUrl, mergeSha } = input;
+    const from = task.status;
+    const owner = isMuse(actor) && actor === task.claimed_by;
+    const maySupervise = actor === 'commander' || actor === 'admin';
+    const supervisorSender = actor === 'admin' ? 'hank' : actor;
+    const next = { ...task, status: to };
+    const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
+    let message = null;
+
+    if (to === 'cancelled' && maySupervise) {
+        if (from === 'cancelled') return { next: task, message: null, unchanged: true };
+    } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
+        // No new evidence here: restoring a blocked state is not a new workflow step.
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || (actor === 'dot' && task.coder === 'dot')) && note) {
+        next.blocked_from = from;
+        next.blocked_by = actor;
+    } else if (from === 'claimed' && to === 'coding' && owner && task.kind === 'code') {
+        next.coder = 'dot';
+        // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
+        message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+    } else if (from === 'coding' && to === 'reviewing' && actor === 'dot' && task.coder === 'dot' && prUrl) {
+        next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        message = notice('dot', task.claimed_by, 'review', '程式已送審');
+    } else if (from === 'reviewing' && to === 'coding' && owner && note) {
+        message = notice(actor, 'dot', 'review', '審查退回，原因請看任務紀錄');
+    } else if (from === 'reviewing' && to === 'verifying' && owner && mergeSha) {
+        next.merge_sha = mergeSha;
+    } else if (['claimed', 'verifying'].includes(from) && to === 'awaiting_acceptance' && owner && evidence) {
+        next.evidence = evidence;
+        message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+    } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
+        message = notice(supervisorSender, task.claimed_by, 'info', actor === 'admin' ? '管理者已驗收結案' : '總指揮已驗收結案');
+    } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
+        next.status = 'claimed';
+        message = notice(supervisorSender, task.claimed_by, 'info', '驗收退回，原因請看任務紀錄');
+    } else {
+        fail('TASK_TRANSITION');
+    }
+    if (next.status !== 'blocked') {
+        next.blocked_from = null;
+        next.blocked_by = null;
+    }
+    return { next, message };
+}
+
+function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
+function waitingFor(task) {
+    if (TERMINAL.includes(task.status)) return null;
+    if (task.status === 'open') return 'muse';
+    if (task.status === 'awaiting_acceptance') return 'commander';
+    if (task.status === 'coding') return task.coder;
+    if (task.status === 'blocked') return task.blocked_by;
+    return task.claimed_by;
+}
+function present(task, now) {
+    const lastEventAt = isoMs(task.last_event_at ?? task.updated_at);
+    return {
+        id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
+        kind: task.kind, repo: task.repo, status: task.status, priority: task.priority, claimedBy: task.claimed_by, coder: task.coder,
+        prUrls: task.pr_urls, mergeSha: task.merge_sha, evidence: task.evidence,
+        createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
+        lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
+        waitingFor: waitingFor(task), blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
+        blockedReason: task.blocked_reason ?? null,
+    };
+}
+function presentEvent(row) {
+    return { taskId: Number(row.task_id), actor: row.actor, fromStatus: row.from_status,
+        toStatus: row.to_status, note: row.note, at: isoMs(row.at) };
+}
+
+async function transaction(pool, work) {
+    const client = await pool.connect();
+    let badConnection;
+    try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) { badConnection = rollbackError; }
+        throw error;
+    } finally {
+        client.release(badConnection);
+    }
+}
+
+const preparations = new WeakMap();
+function prepare(pool) {
+    if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
+    if (!preparations.has(pool)) {
+        // Serialize the lazy schema migration across processes. Trigger replacement is atomic.
+        const promise = transaction(pool, async client => {
+            await client.query('SELECT pg_advisory_xact_lock(29424729)');
+            for (const sql of SCHEMA) await client.query(sql);
+        }).catch(error => { preparations.delete(pool); throw error; });
+        preparations.set(pool, promise);
+    }
+    return preparations.get(pool);
+}
+
+function constraintError(error) {
+    if (error.code === '23505') {
+        if (error.constraint === MUSE_INDEX) fail('TASK_LIMIT');
+        if (error.constraint === CODER_INDEX) fail('CODER_BUSY');
+    }
+    throw error;
+}
+
+async function record(client, taskId, actor, from, to, note) {
+    const result = await client.query(`INSERT INTO ${EVENT_TABLE} (task_id, actor, from_status, to_status, note, at)
+        VALUES ($1, $2, $3, $4, $5, clock_timestamp()) RETURNING at`, [taskId, actor, from, to, note]);
+    return result.rows[0].at;
+}
+
+async function create(pool, actor, body, now) {
+    const input = newTask(actor, body);
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority)
+            VALUES ($1, $2, $3, $4, $5, 'open', $6, $7) RETURNING *`,
+        [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority])).rows[0];
+        task.last_event_at = await record(client, task.id, actor, null, 'open', null);
+        return present(task, now());
+    });
+}
+
+async function claim(pool, id, actor, now) {
+    if (!isMuse(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
+        const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
+            WHERE id = $1 AND status = 'open' RETURNING *`, [id, actor])).rows[0];
+        if (!task) {
+            const exists = (await client.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
+            if (!exists) fail('TASK_NOT_FOUND');
+            fail('TASK_TAKEN');
+        }
+        task.last_event_at = await record(client, task.id, actor, 'open', 'claimed', null);
+        return present(task, now());
+    }).catch(constraintError);
+}
+
+async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage) {
+    const input = transitionInput(body);
+    if (actor === 'duet-ro') fail('TASK_TRANSITION');
+    await prepare(pool);
+    if (sendMessage === mailbox.sendMessage) await mailbox.prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const { next, message, unchanged } = decideTransition(task, actor, input);
+        if (unchanged) return present(task, now());
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
+            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
+            next.blocked_from, next.blocked_by])).rows[0];
+        updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
+        if (updated.status === 'blocked') updated.blocked_reason = input.note;
+        if (message) {
+            const { fromId, to, type, body: mailBody } = message;
+            try {
+                // A single transaction commits both the state/event and its mailbox receipt. Mail only references
+                // the task; requirements and evidence stay in the board and aren't sent through a digest.
+                await sendMessage(client, fromId, { to, type, re: 'task:' + id, body: mailBody },
+                    { now, alreadyPrepared: true });
+            } catch (error) {
+                if (error.code === 'MAILBOX_RATE_LIMIT') fail('TASK_MAILBOX_BUSY');
+                throw error;
+            }
+        }
+        return present(updated, now());
+    }).catch(constraintError);
+}
+
+const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
+    SELECT note FROM ${EVENT_TABLE} WHERE task_id = t.id AND to_status = 'blocked'
+        AND from_status IS DISTINCT FROM to_status ORDER BY id DESC LIMIT 1
+) END AS blocked_reason`;
+
+async function addNote(pool, id, actor, body, now) {
+    // Deny identities that can never write a note without reading task data.
+    if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (!['commander', 'admin'].includes(actor) &&
+            !(isMuse(actor) && task.claimed_by === actor) &&
+            !(actor === 'dot' && task.coder === 'dot')) fail('TASK_FORBIDDEN');
+        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+        shape(body, ['note']);
+        const note = safeText(body.note, { required: true });
+        const at = await record(client, id, actor, task.status, task.status, note);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET updated_at = $2
+            WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, at])).rows[0];
+        return present({ ...updated, last_event_at: at }, now());
+    });
+}
+
+const READ_BASE = `SELECT t.*, (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
+    ${BLOCKED_REASON}`;
+async function list(pool, actor, query, now) {
+    const { status, mine } = query;
+    if ((status !== undefined && status !== '' && !STATUSES.includes(status)) ||
+        (mine !== undefined && mine !== '' && mine !== '1')) fail('TASK_SHAPE');
+    await prepare(pool);
+    const result = await pool.query(`${READ_BASE} FROM ${TASK_TABLE} t
+        WHERE ($1::text IS NULL OR t.status = $1)
+        AND ($2::text IS NULL OR $2 IN (t.claimed_by, t.coder, t.created_by))
+        ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
+            t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
+    const time = now();
+    return result.rows.map(task => present(task, time));
+}
+
+async function detail(pool, id, now) {
+    await prepare(pool);
+    const task = (await pool.query(`${READ_BASE},
+        (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM ${EVENT_TABLE} e WHERE e.task_id = t.id) AS events
+        FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
+    if (!task) fail('TASK_NOT_FOUND');
+    return { task: present(task, now()), events: task.events.map(presentEvent) };
+}
+
+function taskId(value) {
+    const id = Number(value);
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('TASK_NOT_FOUND');
+    return id;
+}
+
+function mount(router, { getPool, secret, isAdmin, isReady = () => true, version, disabled, now = Date.now,
+    sendMessage, log = console } = {}) {
+    const api = express.Router();
+    const parseJson = express.json({ limit: '120kb' });
+    const reply = (res, status, error) => res.status(status).json({ success: false, error });
+    const guard = work => async (req, res, next) => {
+        try { return await work(req, res, next); }
+        catch (error) {
+            if (taskErrors.has(error.code) && error.status === taskErrors.get(error.code)) return reply(res, error.status, error.code);
+            // Exception messages and DB detail can contain user text. Never print them or reflect input.
+            log.error('[AiHankAppsHub] task board request failed');
+            return reply(res, 503, 'TASK_UNAVAILABLE');
+        }
+    };
+    api.use(guard(async (req, res, next) => {
+        const header = req.get('authorization');
+        const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
+        const actor = match && mailbox.identify(secret, match[1], { version, disabled });
+        if (actor) req.taskActor = actor;
+        else if (await isAdmin?.(req)) req.taskActor = 'admin';
+        else fail('TASK_UNAUTHORIZED');
+        if (!isReady()) return reply(res, 503, 'TASK_UNAVAILABLE');
+        return next();
+    }));
+    api.use((req, res, next) => parseJson(req, res, error => {
+        if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'TASK_SHAPE');
+        return next();
+    }));
+    api.get('/', guard(async (req, res) => res.json({ success: true, tasks: await list(getPool(), req.taskActor, req.query, now) })));
+    api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now) })));
+    api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now) })));
+    api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now) })));
+    api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
+        req.body, now, sendMessage) })));
+    api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
+        req.taskActor, req.body, now) })));
+    api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));
+    router.use('/tasks', api);
+}
+
+module.exports = { SCHEMA, STATUSES, STALE_MS, prepare, decideTransition, mount };
