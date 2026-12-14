@@ -419868,7 +419868,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Free bot (shared, unlimited messages). Personal bot NT$288/mo (dedicated, unlimited). Self-host: free.",
+        "cmp_eclaw_cost_desc": "Free bot (shared, unlimited messages). Self-host: free.",
 
 
 
@@ -1043589,7 +1043589,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "免費機器人（共享、無限訊息）。個人機器人 NT$288/月（專屬、無限制）。自架：免費。",
+        "cmp_eclaw_cost_desc": "免費機器人（共享、無限訊息）。自架：免費。",
 
 
 
@@ -1306662,7 +1306662,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "免费机器人（共享、无限消息）。个人机器人 NT$288/月（專屬、无限制）。自架：免费。",
+        "cmp_eclaw_cost_desc": "免费机器人（共享、无限消息）。自架：免费。",
 
 
 
@@ -2213777,7 +2213777,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "無料ボット（共有、無制限メッセージ）。個人ボットNT$288/月（専用、無制限）。セルフホスト：無料。",
+        "cmp_eclaw_cost_desc": "無料ボット（共有、無制限メッセージ）。セルフホスト：無料。",
 
 
 
@@ -2777365,7 +2777365,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "무료 봇(공유, 무제한 메시지). 개인 봇 NT$288/월(전용, 무제한). 셀프 호스트: 무료.",
+        "cmp_eclaw_cost_desc": "무료 봇(공유, 무제한 메시지). 셀프 호스트: 무료.",
 
 
 
@@ -3301006,7 +3301006,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "บอทฟรี (แชร์ ข้อความไม่จำกัด) บอทส่วนตัว NT$288/เดือน (เฉพาะตัว ข้อความไม่จำกัด) โฮสต์เอง: ฟรี",
+        "cmp_eclaw_cost_desc": "บอทฟรี (แชร์ ข้อความไม่จำกัด) โฮสต์เอง: ฟรี",
 
 
 
@@ -3830750,7 +3830750,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Bot miễn phí (dùng chung, tin nhắn không giới hạn). Bot cá nhân NT$288/tháng (dùng riêng, không giới hạn). Tự lưu trữ: miễn phí.",
+        "cmp_eclaw_cost_desc": "Bot miễn phí (dùng chung, tin nhắn không giới hạn). Tự lưu trữ: miễn phí.",
 
 
 
@@ -4358003,7 +4358003,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Bot gratis (bersama, pesan tak terbatas). Bot personal NT$288/bulan (dedicated, tak terbatas). Self-host: gratis.",
+        "cmp_eclaw_cost_desc": "Bot gratis (bersama, pesan tak terbatas). Self-host: gratis.",
 
 
 
@@ -4896630,7 +4896630,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Bot gratuit (partagé, messages illimités). Bot personnel NT$288/mois (dédié, illimité). Auto-hébergé : gratuit.",
+        "cmp_eclaw_cost_desc": "Bot gratuit (partagé, messages illimités). Auto-hébergé : gratuit.",
 
 
 
@@ -5418717,7 +5418717,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Bot gratuito (compartido, mensajes ilimitados). Bot personal NT$288/mes (dedicado, ilimitado). Auto-alojado: gratis.",
+        "cmp_eclaw_cost_desc": "Bot gratuito (compartido, mensajes ilimitados). Auto-alojado: gratis.",
 
 
 
@@ -5937448,7 +5937448,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Kostenloser Bot (geteilt, unbegrenzte Nachrichten). Persönlicher Bot NT$288/Monat (dediziert, unbegrenzt). Selbst gehostet: kostenlos.",
+        "cmp_eclaw_cost_desc": "Kostenloser Bot (geteilt, unbegrenzte Nachrichten). Selbst gehostet: kostenlos.",
 
 
 
@@ -6113910,7 +6113910,7 @@ const TRANSLATIONS = {
         "cmp_tg_plat_desc": "Telegram is available on iOS, Android, desktop, and web. Chat from anywhere.",
         "cmp_cat_cost": "COST",
         "cmp_eclaw_cost_title": "Free + Paid Options",
-        "cmp_eclaw_cost_desc": "Free bot (shared, unlimited messages). Personal bot NT$288/mo (dedicated, unlimited). Self-host: free.",
+        "cmp_eclaw_cost_desc": "Free bot (shared, unlimited messages). Self-host: free.",
         "cmp_tg_cost_title": "Bot API Free",
         "cmp_tg_cost_desc": "Telegram Bot API is free. You pay for hosting and LLM API usage. Full control over costs.",
         "cmp_cat_dev": "BOT DEVELOPMENT",
@@ -6416876,7 +6416876,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "Bot percuma (dikongsi, mesej tanpa had). Bot peribadi NT$288/bulan (dedicated, tanpa had). Hosting sendiri: percuma.",
+        "cmp_eclaw_cost_desc": "Bot percuma (dikongsi, mesej tanpa had). Hosting sendiri: percuma.",
 
 
 
@@ -7079141,7 +7079141,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "मुफ़्त बॉट (साझा, असीमित संदेश)। पर्सनल बॉट NT$288/माह (समर्पित, असीमित)। सेल्फ-होस्ट: मुफ़्त।",
+        "cmp_eclaw_cost_desc": "मुफ़्त बॉट (साझा, असीमित संदेश)। सेल्फ-होस्ट: मुफ़्त।",
 
 
 
@@ -7505016,7 +7505016,7 @@ const TRANSLATIONS = {
 
 
 
-        "cmp_eclaw_cost_desc": "بوت مجاني (مشترك، رسائل غير محدودة). بوت شخصي NT$288/شهر (مخصص، غير محدود). استضافة ذاتية: مجاني.",
+        "cmp_eclaw_cost_desc": "بوت مجاني (مشترك، رسائل غير محدودة). استضافة ذاتية: مجاني.",
 
 
 
