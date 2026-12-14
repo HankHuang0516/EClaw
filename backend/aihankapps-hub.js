@@ -665,8 +665,11 @@ function createRouters(options) {
     api.use(privateHeaders);
     // 中樞信箱 (派工 #25): mounted before sameOriginApi and adminOnly — a passcode derived from JWT_SECRET is the
     // only credential (the administrator session reads all and writes authorization); see aihankapps-hub-mailbox.js.
+    // The administrator's session counts for a write only from the hub page itself (same rule as sameOriginApi), so
+    // another site cannot post an authorization in Hank's name with his cookie.
     hubMailbox.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: async req => await who(req) === 'admin' });
+        isAdmin: async req => (['GET', 'HEAD'].includes(req.method) || ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || ''))
+            && await who(req) === 'admin' });
     api.use(sameOriginApi);
     // The public portfolio asks this to decide whether to show the entry. It answers everyone, and says nothing else.
     api.get('/access', async (req, res) => {

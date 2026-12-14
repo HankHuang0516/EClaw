@@ -22,7 +22,7 @@
 //
 // Digest mail (派工 #25 補充, Hank 2026-12-14): new messages are summarised to Hank by email, subject starting
 // 【中樞信箱】, at most one mail an hour, except urgent messages go at once. Passive only: sending a message checks
-// when the last digest went and whether anything is waiting — no timer, no schedule. The daily hub report
+// when the last digest went and whether anything is waiting, and so does reading mail — no timer, no schedule. The daily hub report
 // （中樞管理回報總整理） is sent from Hank's Mac by tools/aihankapps-hub/collect.js through Mail.app, which this
 // server cannot use, so the digest goes through the backend's existing mail program (Resend, RESEND_API_KEY, the
 // same sender feedback-email.js uses) to the administrator account's verified email, looked up by the already
@@ -273,6 +273,9 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
         if (Object.keys(req.query).some(name => name !== 'since')) return failWith(res, 400, 'MAILBOX_SINCE');
         const all = caller.admin || caller.id === READ_ONLY;
         const messages = await listMessages(getPool(), { to: all ? null : caller.id, since: req.query.since });
+        // The same passive digest check on a read: a lone message sent within the hour still goes out once anyone
+        // reads their mail after the hour is up (the console reads every round), without a timer of its own.
+        await maybeSendDigest(getPool(), { now, sendMail: digestSender(), log });
         res.json({ success: true, as: caller.admin ? 'hank' : caller.id, messages });
     }));
 

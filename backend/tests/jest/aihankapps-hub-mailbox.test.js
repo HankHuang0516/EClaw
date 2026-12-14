@@ -267,6 +267,19 @@ expect(d.mails).toHaveLength(1);
 expect(d.mails[0].subject).toBe('【中樞信箱】2 則新信'); // the failed one is retried, not lost
 expect(pool.digests.map(r => r.last_message_id)).toEqual([2]);
 });
+test('reading mail also runs the check: a lone message within the hour goes out once someone reads after it', async () => {
+const d = digestApp();
+const { client} = await appWith({ now: d.now, sendDigestMail: d.sendDigestMail});
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '第一則'}).expect(200);
+d.advance(10 * 60000);
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '第二則'}).expect(200);
+await client.get(API).set(auth('commander')).expect(200);
+expect(d.mails).toHaveLength(1); // still within the hour
+d.advance(HOUR);
+await client.get(API).set(auth('commander')).expect(200);
+expect(d.mails).toHaveLength(2);
+expect(d.mails[1].body).toContain('#2 muse-4 → commander report：第二則');
+});
 test('no digest sender configured: sending still works and nothing is mailed', async () => {
 const { client, pool} = await appWith({ sendDigestMail: null});
 await send(client, 'muse-4', { to: 'commander', type: 'report', body: '照常寄信'}).expect(200);
