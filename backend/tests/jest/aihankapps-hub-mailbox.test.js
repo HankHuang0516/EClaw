@@ -2,7 +2,8 @@
 'use strict';
 /**
 * 中樞信箱 (hub mailbox, 派工 #25): passcode identity, type permissions, sensitive content, rate limit, own-mail-only,
-* and the read-only duet-ro identity. Everything here is synthetic; the secret is a fake.
+* the read-only duet-ro identity, and the digest mail to Hank (派工 #25 補充). Everything here is synthetic; the
+* secret is a fake and the digest sender is always a mock — no mail is ever really sent.
 */
 const express = require('express');
 const request = require('./helpers/local-supertest');
@@ -13,11 +14,12 @@ const API = '/api/aihankapps/hub/mailbox';
 const pass = id => mailbox.passcode(SECRET, id, '1');
 const auth = id => ({ Authorization: 'Bearer ' + pass(id)});
 
-// An in-memory stand-in for the one table, answering the module's four statement shapes.
+// An in-memory stand-in for the two tables, answering the module's statement shapes.
 function fakePool() {
 const rows = [];
+const digests = [];
 let nextId = 1;
-const pool = { rows};
+const pool = { rows, digests};
 pool.query = async (sql, values = []) => {
 if (/^CREATE/.test(sql.trim())) return { rows: []};
 if (sql.includes('SELECT COUNT(*)')) {
@@ -36,6 +38,17 @@ const row = rows.find(r => r.id === id && r.to_id === to);
 if (!row) return { rows: []};
 if (!row.read_at) row.read_at = new Date();
 return { rows: [{ id: row.id, read_at: row.read_at}]};
+}
+if (sql.includes('FROM aihankapps_hub_mailbox_digests')) {
+return { rows: digests.length ? [digests[digests.length - 1]] : []};
+}
+if (sql.includes('INSERT INTO aihankapps_hub_mailbox_digests')) {
+digests.push({ last_message_id: values[0], sent_at: values[1]});
+return { rows: []};
+}
+if (sql.includes('WHERE id > $1')) {
+const [watermark, limit] = values;
+return { rows: rows.filter(r => r.id > watermark).slice(0, limit)};
 }
 if (sql.includes('FROM aihankapps_hub_messages')) {
 const [to, sinceId, sinceAt, limit] = values;
@@ -56,6 +69,8 @@ secret: Object.hasOwn(options, 'secret')? options.secret: SECRET,
 isAdmin: async req => req.get('x-test-admin') === '1',
 version: '1',
 disabled: options.disabled || new Set(),
+now: options.now,
+sendDigestMail: Object.hasOwn(options, 'sendDigestMail')? options.sendDigestMail: null,
 log: { log: jest.fn(), error: jest.fn()},
 });
 app.use('/api/aihankapps/hub', router);
@@ -183,5 +198,80 @@ await client.post(API + '/1/read').set(auth('duet-ro')).expect(403);
 test('without a usable secret the mailbox is not connected', async () => {
 const { client} = await appWith({ secret: 'short'});
 await client.get(API).set(auth('muse-4')).expect(503);
+});
+});
+
+describe('digest mail to Hank （摘要信）', () => {
+const HOUR = 3600000;
+function digestApp() {
+let clock = Date.UTC(2026, 11, 14, 2, 0);
+const mails = [];
+const sendDigestMail = jest.fn(async mail => { mails.push(mail);});
+return { mails, sendDigestMail, now: () => clock, advance: ms => { clock += ms;}};
+}
+test('subject starts with 【中樞信箱】, counts urgent, one line per message with an 80-character preview', async () => {
+const d = digestApp();
+const { client, pool} = await appWith({ now: d.now, sendDigestMail: d.sendDigestMail});
+await send(client, 'commander', { to: 'muse-4', type: 'dispatch', urgent: true, body: '急'.repeat(100)}).expect(200);
+expect(d.mails).toHaveLength(1);
+expect(d.mails[0].subject).toBe('【中樞信箱】1 則新信（1 則急件）');
+expect(d.mails[0].body).toContain('- #1 commander → muse-4 dispatch（急件）：' + '急'.repeat(80) + '…');
+expect(pool.digests).toEqual([{ last_message_id: 1, sent_at: new Date(d.now())}]);
+// the pure text builder: no urgent part when nothing is urgent, newlines flattened
+const text = mailbox.digestText([{ id: 7, from: 'muse-4', to: 'commander', type: 'report', urgent: false, body: '第一行\n第二行'}]);
+expect(text.subject).toBe('【中樞信箱】1 則新信');
+expect(text.body).toContain('- #7 muse-4 → commander report：第一行 第二行');
+});
+test('at most one an hour: held messages ride the next digest after the hour, nothing mailed twice', async () => {
+const d = digestApp();
+const { client, pool} = await appWith({ now: d.now, sendDigestMail: d.sendDigestMail});
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '第一則'}).expect(200);
+expect(d.mails.map(m => m.subject)).toEqual(['【中樞信箱】1 則新信']);
+d.advance(10 * 60000);
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '第二則'}).expect(200);
+await send(client, 'muse-5', { to: 'commander', type: 'info', body: '第三則'}).expect(200);
+expect(d.mails).toHaveLength(1); // within the hour: no second mail
+d.advance(HOUR);
+await send(client, 'muse-4', { to: 'commander', type: 'done', body: '第四則'}).expect(200);
+expect(d.mails).toHaveLength(2);
+expect(d.mails[1].subject).toBe('【中樞信箱】3 則新信');
+expect(d.mails[1].body).toContain('#2');
+expect(d.mails[1].body).toContain('#4');
+expect(d.mails[1].body).not.toContain('#1'); // already mailed, never again
+expect(pool.digests.map(r => r.last_message_id)).toEqual([1, 4]);
+});
+test('an urgent message is mailed at once, inside the hour, with everything waiting', async () => {
+const d = digestApp();
+const { client} = await appWith({ now: d.now, sendDigestMail: d.sendDigestMail});
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '普通'}).expect(200);
+d.advance(5 * 60000);
+await send(client, 'muse-4', { to: 'commander', type: 'info', body: '也普通'}).expect(200);
+expect(d.mails).toHaveLength(1);
+await send(client, 'muse-4', { to: 'commander', type: 'stuck', urgent: true, body: '卡住了'}).expect(200);
+expect(d.mails).toHaveLength(2);
+expect(d.mails[1].subject).toBe('【中樞信箱】2 則新信（1 則急件）');
+expect(d.mails[1].body).toContain('#3 muse-4 → commander stuck（急件）：卡住了');
+});
+test('a failed digest never fails the message send, and the next message retries it', async () => {
+const d = digestApp();
+let fail = true;
+const sendDigestMail = jest.fn(async mail => { if (fail) throw new Error('smtp down'); d.mails.push(mail);});
+const { client, pool} = await appWith({ now: d.now, sendDigestMail});
+const sent = await send(client, 'commander', { to: 'muse-4', type: 'dispatch', body: '做事'}).expect(200);
+expect(sent.body.message.id).toBe(1);
+expect(pool.rows).toHaveLength(1); // the message itself is stored
+expect(pool.digests).toEqual([]); // watermark did not move
+fail = false;
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '收到'}).expect(200);
+expect(d.mails).toHaveLength(1);
+expect(d.mails[0].subject).toBe('【中樞信箱】2 則新信'); // the failed one is retried, not lost
+expect(pool.digests.map(r => r.last_message_id)).toEqual([2]);
+});
+test('no digest sender configured: sending still works and nothing is mailed', async () => {
+const { client, pool} = await appWith({ sendDigestMail: null});
+await send(client, 'muse-4', { to: 'commander', type: 'report', body: '照常寄信'}).expect(200);
+expect(pool.rows).toHaveLength(1);
+expect(pool.digests).toEqual([]);
+expect(mailbox.defaultDigestMail(() => pool, {})).toBeNull(); // no RESEND_API_KEY, no sender
 });
 });

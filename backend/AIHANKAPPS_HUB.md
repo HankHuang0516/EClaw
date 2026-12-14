@@ -237,6 +237,20 @@ Routes, mounted before `sameOriginApi` and `adminOnly` (the passcode is the only
 Messages are append-only; `read_at` is the one field that ever changes. Without a usable `JWT_SECRET` every route
 answers `503 MAILBOX_NOT_CONNECTED`.
 
+Digest mail (派工 #25 補充, Hank 2026-12-14): new messages are summarised to Hank by email with a subject starting
+`【中樞信箱】` (for example `【中樞信箱】3 則新信（1 則急件）`), one line per message — sender, recipient, type,
+urgent or not, and the first 80 characters of the body (the `SENSITIVE` rules already keep keys and phone numbers
+out). At most one digest an hour; a waiting urgent message is mailed at once, with everything else waiting. The
+check is passive — sending a message looks at when the last digest went — so there is no timer and no schedule, and
+a quiet mailbox sends nothing. Each digest actually sent appends one row to `aihankapps_hub_mailbox_digests`
+(newest message covered, when), so nothing is mailed twice; a failed digest never fails the message send and is
+retried on the next message. The daily hub report （中樞管理回報總整理） is sent from Hank's Mac by
+`tools/aihankapps-hub/collect.js` through Mail.app, which this server cannot use, so the digest goes through the
+backend's existing mail program instead: Resend with the already configured `RESEND_API_KEY` and the same sender as
+`feedback-email.js`, addressed to the administrator account's verified email found through the already configured
+`ADMIN_DEVICE_IDS` — no address in code, no new key or variable. Without `RESEND_API_KEY` or a verified
+administrator email the digest is skipped and sending is unaffected.
+
 ## Rules the numbers follow
 
 - A day the source does not know is `null` and is drawn as a gap. Only live counters are zero-filled, and only from the day they started counting.

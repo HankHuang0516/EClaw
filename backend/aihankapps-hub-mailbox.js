@@ -19,6 +19,16 @@
 //
 // Mounted in aihankapps-hub.js before sameOriginApi and adminOnly: the passcode is the only credential, so agents
 // outside the browser can use it. Messages are append-only; read_at is the one field that ever changes.
+//
+// Digest mail (派工 #25 補充, Hank 2026-12-14): new messages are summarised to Hank by email, subject starting
+// 【中樞信箱】, at most one mail an hour, except urgent messages go at once. Passive only: sending a message checks
+// when the last digest went and whether anything is waiting — no timer, no schedule. The daily hub report
+// （中樞管理回報總整理） is sent from Hank's Mac by tools/aihankapps-hub/collect.js through Mail.app, which this
+// server cannot use, so the digest goes through the backend's existing mail program (Resend, RESEND_API_KEY, the
+// same sender feedback-email.js uses) to the administrator account's verified email, looked up by the already
+// configured ADMIN_DEVICE_IDS — no address written in code, no new key or variable. A failed digest never fails
+// the message send; the watermark in aihankapps_hub_mailbox_digests only advances after a digest actually went,
+// so the next message retries it and nothing is mailed twice.
 
 const crypto = require('crypto');
 const express = require('express');
@@ -41,6 +51,10 @@ const SCHEMA = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), read_at TIMESTAMPTZ)`,
     'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_messages_to ON aihankapps_hub_messages (to_id, id)',
     'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_messages_from ON aihankapps_hub_messages (from_id, created_at DESC)',
+    // One row per digest mail actually sent: the newest message it covered, and when. Append-only, like the messages.
+    `CREATE TABLE IF NOT EXISTS aihankapps_hub_mailbox_digests (
+        id BIGSERIAL PRIMARY KEY, last_message_id BIGINT NOT NULL,
+        sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 ];
 const preparations = new WeakMap();
 function prepare(pool) {
@@ -142,9 +156,74 @@ async function markRead(pool, id, to) {
     return { id: Number(row.id), readAt: ms(row.read_at) };
 }
 
+// ---- digest mail --------------------------------------------------------------------------------------------------------
+// At most one digest an hour; a waiting urgent message goes at once. Checked passively when a message is sent.
+const DIGEST_INTERVAL_MS = 3600000, DIGEST_PREVIEW = 80;
+function digestText(messages) {
+    const urgent = messages.filter(m => m.urgent).length;
+    const subject = '【中樞信箱】' + messages.length + ' 則新信' + (urgent ? '（' + urgent + ' 則急件）' : '');
+    const lines = messages.map(m => {
+        const flat = String(m.body || '').replace(/\s+/g, ' ').trim();
+        const preview = flat.length > DIGEST_PREVIEW ? flat.slice(0, DIGEST_PREVIEW) + '…' : flat;
+        return '- #' + m.id + ' ' + m.from + ' → ' + m.to + ' ' + m.type + (m.urgent ? '（急件）' : '') + '：' + preview;
+    });
+    return { subject, body: subject + '\n\n' + lines.join('\n') + '\n' };
+}
+
+// Send one digest covering every message past the watermark, if the hour is up or any of them is urgent. Never
+// throws: a digest failure must not fail the message send that triggered the check, and the watermark only moves
+// after a digest actually went, so nothing is mailed twice and a failure is retried on the next message.
+async function maybeSendDigest(pool, { now = Date.now, sendMail, log = console } = {}) {
+    try {
+        if (typeof sendMail !== 'function') return { skipped: 'no_sender' };
+        await prepare(pool);
+        const last = (await pool.query('SELECT last_message_id, sent_at FROM aihankapps_hub_mailbox_digests ORDER BY id DESC LIMIT 1')).rows[0];
+        const watermark = last ? Number(last.last_message_id) : 0;
+        const rows = (await pool.query(`SELECT id, from_id, to_id, type, urgent, body FROM aihankapps_hub_messages
+            WHERE id > $1 ORDER BY id ASC LIMIT $2`, [watermark, PAGE])).rows;
+        if (!rows.length) return { skipped: 'no_new' };
+        const messages = rows.map(r => ({ id: Number(r.id), from: r.from_id, to: r.to_id, type: r.type, urgent: r.urgent === true, body: r.body }));
+        const lastAt = last ? ms(last.sent_at) : null;
+        if (!messages.some(m => m.urgent) && lastAt !== null && now() - lastAt < DIGEST_INTERVAL_MS) return { skipped: 'within_hour' };
+        await sendMail(digestText(messages));
+        await pool.query('INSERT INTO aihankapps_hub_mailbox_digests (last_message_id, sent_at) VALUES ($1, $2)',
+            [messages[messages.length - 1].id, new Date(now())]);
+        log.log('[AiHankAppsHub] mailbox digest: ' + messages.length + ' message(s) up to #' + messages[messages.length - 1].id);
+        return { sent: messages.length };
+    } catch (error) {
+        log.error('[AiHankAppsHub] mailbox digest failed:', error.message);
+        return { failed: error.message };
+    }
+}
+
+// The backend's existing mail program: Resend with the already configured RESEND_API_KEY and the same sender as
+// feedback-email.js. The recipient is the administrator account's verified email, found through the already
+// configured ADMIN_DEVICE_IDS — no address in code, no new key or variable. Null when mail is not configured.
+const DIGEST_FROM = 'EClawbot <noreply@twopiggyhavefun.uk>';
+function defaultDigestMail(getPool, env = process.env) {
+    if (!env.RESEND_API_KEY) return null;
+    return async ({ subject, body }) => {
+        const deviceIds = String(env.ADMIN_DEVICE_IDS || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (!deviceIds.length) throw new Error('MAILBOX_DIGEST_NO_RECIPIENT');
+        const row = (await getPool().query(`SELECT email FROM user_accounts
+            WHERE device_id = ANY($1) AND email_verified = TRUE AND email IS NOT NULL ORDER BY created_at ASC LIMIT 1`,
+        [deviceIds])).rows[0];
+        if (!row || !row.email) throw new Error('MAILBOX_DIGEST_NO_RECIPIENT');
+        const { Resend } = require('resend');
+        const result = await new Resend(env.RESEND_API_KEY).emails.send({ from: DIGEST_FROM, to: row.email, subject, text: body });
+        if (result && result.error) throw new Error('MAILBOX_DIGEST_SEND_FAILED');
+    };
+}
+
 // ---- routes -------------------------------------------------------------------------------------------------------------
 // isAdmin(req) answers whether the request carries the administrator session (the hub's own who()).
-function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date.now, log = console } = {}) {
+// sendDigestMail({ subject, body }) sends one digest; undefined uses the default Resend sender, null disables it.
+function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date.now, log = console, sendDigestMail } = {}) {
+    let digestMail = sendDigestMail;
+    const digestSender = () => {
+        if (digestMail === undefined) digestMail = defaultDigestMail(getPool);
+        return digestMail;
+    };
     const connected = typeof secret === 'string' && secret.trim().length >= SECRET_MIN;
     const failWith = (res, status, error) => res.status(status).json({ success: false, error });
     const parse = express.json({ limit: '32kb' });
@@ -183,6 +262,8 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
         if (caller.admin && (!req.body || req.body.type !== 'authorization')) return failWith(res, 403, 'MAILBOX_TYPE_FORBIDDEN');
         const sent = await sendMessage(getPool(), from, req.body, { now });
         log.log('[AiHankAppsHub] mailbox: ' + sent.from + ' → ' + sent.to + ' ' + sent.type + ' #' + sent.id);
+        // Passive digest check: at most one mail an hour, urgent at once. Never fails the send itself.
+        await maybeSendDigest(getPool(), { now, sendMail: digestSender(), log });
         res.json({ success: true, message: sent });
     }));
 
@@ -205,5 +286,6 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
     }));
 }
 
-module.exports = { SCHEMA, IDENTITIES, TYPES, MUSE_TO_MUSE, READ_ONLY, BODY_MAX, PER_HOUR, prepare, passcode, identify,
-    versionOf, disabledOf, validateMessage, sendMessage, listMessages, markRead, mount };
+module.exports = { SCHEMA, IDENTITIES, TYPES, MUSE_TO_MUSE, READ_ONLY, BODY_MAX, PER_HOUR, DIGEST_INTERVAL_MS,
+    prepare, passcode, identify, versionOf, disabledOf, validateMessage, sendMessage, listMessages, markRead,
+    digestText, maybeSendDigest, defaultDigestMail, mount };
