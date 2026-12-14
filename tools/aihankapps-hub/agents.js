@@ -8,12 +8,20 @@
 //   - the Muse flywheel roster and each platform's `*-muse-state` branch (one `git fetch` of a private repo)
 //   - Dot's pull requests into its QA base (one `gh pr list`)
 //   - the Claude usage reading the `claude-usage` source already keeps (passed in by collect.js)
-// Only labels, states and numbers leave: no message text, no account names, no listing titles, no keys. Event lines
-// are written here from fixed templates; nothing read from a file is copied into them.
+// Only labels, states and numbers go to the hub: no message text, no account names, no listing titles, no keys. Event
+// lines are written here from fixed templates; nothing read from a file is copied into them.
+//
+// The mirror also carries `pending` (Hank 2026-12-14: the cloud Duet reads what waits on the commander straight from
+// GitHub; the keys stay on this Mac): Muse questions, approval cards left unpressed, merge requests, stuck reports,
+// handovers and finished dispatches, at most 30, newest first, until they are answered or done. Each keeps only its
+// time, node, kind, dispatch number, the first line of the message (at most 120 characters, keys, tokens, phone
+// numbers, mail addresses, account names and URL queries masked) and, for a merge request, the pull request's address.
+// The hub gets none of that text, only how many wait on each node (待核准: approval cards plus merge requests).
 //
 // Cost (Hank 2026-12-13: 「不要把成本轉嫁到後端」「以最低成本走被動更新」「中樞都要走被動式智慧更新 不要手動去部署浪費token」):
 // nothing here asks the hub for anything and nothing polls it. Two fingerprints decide what is sent:
-//   - the state the page shows (statuses, roles, who works where, the newest events, usage in 5 % steps): when it changes,
+//   - the state the page shows (statuses, roles, who works where, the newest events, usage in 5 % steps) and what is
+//     pending: when it changes,
 //     it is sent within minutes. `node agents.js --check` (run every minute by a LaunchAgent, local files only, no
 //     network) prints CHANGED, and only then does the collection run (`aihankapps-hub-collect --only agents`), at most
 //     every 5 minutes (the page reads its data every 5 minutes).
@@ -61,6 +69,11 @@ const STUCK_MS = 6 * HOUR;
 // shows nothing sooner; 12/13 with 2 minutes it sent every 2 minutes while Dot merged and Muses reconnected); without a
 // state change, a collection sends at most this often.
 const MIN_GAP = 5 * 60000, HEARTBEAT = 55 * 60000;
+// Pending (mirror only): at most 30 out, 100 remembered, dropped after two days unanswered. An approval card counts only
+// once it has waited 2 minutes (the console presses most within seconds, and a card that comes and goes would make the
+// mirror flap). At most 10 pull requests are looked up per collection.
+const PENDING_MAX = 30, PENDING_LEDGER_MAX = 100, PENDING_KEEP = 2 * DAY, CARD_WAIT = 2 * 60000, PR_CHECKS = 10;
+const PENDING_KINDS = ['question', 'approval', 'merge-request', 'stuck', 'handover', 'done'];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
@@ -130,11 +143,18 @@ function consoleActivity(lines, now) {
 }
 
 // A Muse's reply in its main chat: stuck, done or acknowledged, and the #N it names. Fixed words only.
-const REPORT_WORDS = [['stuck', /【卡住】|卡住|被.{0,12}擋|擋下|停下來|限流|(?:碰到|遇到|回|又)\s*429/], ['done', /【完成】|完成|做完|做好了/], ['ack', /【收到】|收到/]];
+// Stuck is read sentence by sentence: 「無卡住」「推不上去會停下來」 (a condition or a denial) is not a stuck report, and
+// neither is a rule repeated back in an acknowledgement (「收到…被頁數額度擋住在 runs 檔寫明擋在哪」) unless it says 【卡住】.
+const STUCK_WORDS = /【卡住】|卡住|被.{0,12}擋|擋下|停下來|限流|(?:碰到|遇到|回|又)\s*429/;
+const NOT_STUCK = /如果|若|萬一|的話|會停|就停|才停|會回|就回|寫明|[無沒未]有?卡住|不(?:是|會)卡住|[沒未]有?被|不會被/;
+const stuckIn = head => (/^\s*(?:【收到】|收到)/.test(head) ? /【卡住】/.test(head)
+  : head.split(/[。！!；;\n]/).some(x => STUCK_WORDS.test(x) && (/【卡住】/.test(x) || !NOT_STUCK.test(x))));
+const REPORT_WORDS = [['done', /【完成】|完成|做完|做好了/], ['ack', /【收到】|收到/]];
+const stripRole = text => String(text).replace(/^\s*(?:助理訊息|用戶訊息|你|Muse)\s*[：:]\s*/, '');
 function reportOf(text) {
   if (typeof text !== 'string' || text.trim().length < 20) return null;
-  const head = text.trim().slice(0, 120), m = head.match(/#(\d{1,4})(?!\d)/);
-  return { kind: (REPORT_WORDS.find(([, re]) => re.test(head)) || ['progress'])[0], num: m ? Number(m[1]) : null };
+  const head = stripRole(text).trim().slice(0, 120), m = head.match(/#(\d{1,4})(?!\d)/);
+  return { kind: stuckIn(head) ? 'stuck' : (REPORT_WORDS.find(([, re]) => re.test(head)) || ['progress'])[0], num: m ? Number(m[1]) : null };
 }
 const REPORT_TEXT = {
   stuck: (muse, n) => (n ? `${muse} 回報 #${n} 卡住` : `${muse} 回報卡住`),
@@ -161,6 +181,124 @@ function updateReports(tabs, ledger, now) {
 }
 // The replies first seen after the ledger started (the ones with a time).
 const datedReports = ledger => Object.values((ledger && ledger.seen) || {}).filter(r => r && r.at);
+
+// ── Pending (what waits on the commander; mirror only) ─────────────────────────────────────────────────────────
+
+// The console's masking (keys, tokens, long random runs; a plain lowercase path is not a key), then phone numbers,
+// mail addresses, account names, @handles and URL queries.
+const isPlainPath = m => m.includes('/') && /^[a-z0-9_/-]+$/.test(m) && m.split('/').every(p => p.length < 40 && !/[0-9]{10,}/.test(p) && !/^[0-9a-f]{16,}$/.test(p) && (p.match(/[a-z][0-9]|[0-9][a-z]/g) || []).length < 6);
+function maskText(text) {
+  return String(text ?? '')
+    .replace(/\bhttps?:\/\/[^\s?#]+[?#]\S*/g, m => m.replace(/[?#].*$/, ''))
+    .replace(/BEGIN [A-Z ]*PRIVATE KEY/g, '[遮罩]')
+    .replace(/\b(sk|pk|rk)-[A-Za-z0-9_-]{12,}/g, '[遮罩]')
+    .replace(/\bxox[abpr]-[A-Za-z0-9-]{10,}/g, '[遮罩]')
+    .replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, '[遮罩]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [遮罩]')
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, '[遮罩]')
+    .replace(/\b(cookie|set-cookie|x-admin-key|api[_-]?key|token|secret|password|passwd)\b\s*[:=]\s*\S+/gi, '$1=[遮罩]')
+    .replace(/(?<![A-Za-z0-9])[A-Za-z0-9+/_-]{40,}={0,2}(?![A-Za-z0-9])/g, m => (isPlainPath(m) ? m : '[遮罩]'))
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[信箱]')
+    .replace(/[A-Za-z0-9._-]*_(?:gmail|yahoo|outlook|hotmail|icloud|proton|muse\.ai)(?:_[A-Za-z0-9._-]*)?/gi, '[帳號]')
+    .replace(/(?<![A-Za-z0-9])@[A-Za-z0-9._]{2,30}/g, '@[帳號]')
+    .replace(/(?:\+?886[-\s]?|(?<!\d)0)9\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)/g, '[電話]');
+}
+// The first line of a message, masked, at most 120 characters.
+function cleanLine(text) {
+  const first = stripRole(text).split('\n').map(x => x.trim()).find(Boolean) || '';
+  const line = maskText(first).replace(/\s+/g, ' ').trim();
+  return line.length > 120 ? line.slice(0, 119) + '…' : line;
+}
+
+const PR_URL = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+/;
+const QUESTION = /【問題】|【請示】|要不要|是否(?:要|需要|可以|同意)|請(?:你|總站|總指揮|Claude)?(?:決定|指示|確認|回覆|核准)|等(?:你|總站|總指揮|Hank)(?:的)?(?:指示|決定|回覆|確認|核准)|[？?]\s*$/;
+// What a Muse's (or Dot's) message asks of the commander, or null. `task`: the dispatch the commander last gave it.
+function pendingKindOf(text, task) {
+  if (typeof text !== 'string') return null;
+  const t = stripRole(text).trim();
+  if (t.length < 4) return null;
+  const head = t.slice(0, 160), r = reportOf(t);
+  if (/【請求\s*merge】|請求\s*merge/i.test(t)) return 'merge-request';
+  if (/【交接】/.test(head)) return 'handover';
+  if (/【卡住】/.test(head) || (r && r.kind === 'stuck')) return 'stuck';
+  if (/【完成】/.test(head)) return 'done';
+  if (QUESTION.test(t)) return 'question';
+  if (r && r.kind === 'done' && r.num && task && task.num === r.num) return 'done';
+  return null;
+}
+// The dispatch a message names: 「派工 #N」 first, else a #N that is not a pull request's or an issue's number.
+function dispatchIn(text) {
+  const head = stripRole(text).slice(0, 160);
+  const m = head.match(/派工\s*#(\d{1,4})(?!\d)/) || head.match(/(?<!PR\s?|pull\/|issues?\/|Issue\s?)#(\d{1,4})(?!\d)/i);
+  return m ? Number(m[1]) : null;
+}
+function pendingItem(node, kind, text, src) {
+  const dispatch = dispatchIn(text), pr = kind === 'merge-request' ? (stripRole(text).match(PR_URL) || [])[0] : null;
+  return { node, kind, ...(dispatch ? { dispatch } : {}), text: cleanLine(text) || '（沒有文字）', ...(pr ? { pr } : {}), src };
+}
+
+// The pending ledger (work file pending.json): every item remembers when it was first seen. Both the watcher's offline
+// check and the full collection update the same ledger, so they agree on what is pending.
+//   - a Muse's message: until a message of ours follows it on screen, or the commander sends that Muse anything later
+//   - an approval card: while it is on screen, once it has waited CARD_WAIT
+//   - Dot: what Dot said after our last message (dotAfter), while it is there; its confirmation cards while any wait
+//   - a merge request: also until its pull request is merged or closed (looked up by the full collection only)
+//   - anything: at most two days
+function updatePending({ consoleState, act, ledger, now }) {
+  const items = { ...((ledger && ledger.items) || {}) }, visible = new Set(), answered = new Set();
+  const put = (key, base) => { visible.add(key); items[key] = items[key] ? { ...items[key], kind: base.kind, text: base.text, last: now } : { ...base, at: base.at || now, last: now }; };
+  for (const t of ((consoleState && consoleState.tabs) || []).filter(x => x && /^muse-\d{1,2}$/.test(x.label))) {
+    const recent = Array.isArray(t.recent) ? t.recent : [], task = ((act.per || {})[t.label] || {}).task;
+    recent.forEach((m, i) => {
+      if (!m || m.role === 'user') return;
+      const kind = pendingKindOf(m.text, task);
+      if (!kind) return;
+      const key = sha(`m\n${t.label}\n${stripRole(m.text).trim().slice(0, 60)}`).slice(0, 16);
+      if (recent.slice(i + 1).some(x => x && x.role === 'user')) answered.add(key);
+      else put(key, pendingItem(t.label, kind, m.text, 'muse'));
+    });
+    const since = ms(t.cardSince);
+    if (t.cards > 0 && since && now - since >= CARD_WAIT) {
+      for (const c of Array.isArray(t.cardList) ? t.cardList : []) {
+        const title = String((c && c.title) || '').trim(), body = String((c && c.text) || '').trim();
+        put(sha(`c\n${t.label}\n${title}\n${body}`).slice(0, 16), { node: t.label, kind: 'approval', text: cleanLine(title && body ? `${title}：${body}` : title || body) || '批准卡', at: since, src: 'card' });
+      }
+    }
+  }
+  const dot = consoleState && consoleState.dot;
+  if (dot) {
+    for (const text of Array.isArray(dot.dotAfter) ? dot.dotAfter : []) {
+      const kind = pendingKindOf(text, null);
+      if (kind) put(sha(`d\n${stripRole(text).trim().slice(0, 60)}`).slice(0, 16), pendingItem('dot', kind, text, 'dot'));
+    }
+    const cards = Math.max(Number(dot.needsHank) || 0, Array.isArray(dot.cards) ? dot.cards.length : 0);
+    if (cards > 0) put('dot-cards', { node: 'dot', kind: 'approval', text: `Dot 有 ${cards} 張確認卡等著按`, src: 'dot' });
+  }
+  for (const [key, it] of Object.entries(items)) {
+    const lastCommand = it.src === 'muse' ? (((act.per || {})[it.node] || {}).lastCommand || 0) : 0;
+    if (!it || answered.has(key) || it.closed || !PENDING_KINDS.includes(it.kind) || now - (it.last || it.at || 0) > PENDING_KEEP
+      || (it.src !== 'muse' && !visible.has(key)) || lastCommand > it.at) delete items[key];
+  }
+  return { v: 1, items: Object.fromEntries(Object.entries(items).sort((a, b) => b[1].at - a[1].at).slice(0, PENDING_LEDGER_MAX)) };
+}
+// Merge requests whose pull request is merged or closed are marked closed (and leave with the next update).
+function closeMergedRequests(ledger, gh) {
+  let looked = 0;
+  for (const it of Object.values(ledger.items)) {
+    if (it.kind !== 'merge-request' || !it.pr || it.closed || looked >= PR_CHECKS) continue;
+    looked += 1;
+    try {
+      const state = String(gh('gh', ['pr', 'view', it.pr, '--json', 'state', '-q', '.state'], { encoding: 'utf8', timeout: 30000 })).trim();
+      if (state === 'MERGED' || state === 'CLOSED') it.closed = true;
+    } catch (_error) { /* looked up again next time */ }
+  }
+  return ledger;
+}
+// What the mirror carries: newest first, at most PENDING_MAX, only the agreed fields.
+const pendingList = ledger => Object.values((ledger && ledger.items) || {}).filter(it => it && !it.closed && PENDING_KINDS.includes(it.kind))
+  .sort((a, b) => b.at - a.at).slice(0, PENDING_MAX)
+  .map(it => ({ at: it.at, node: it.node, kind: it.kind, ...(it.dispatch ? { dispatch: it.dispatch } : {}), text: it.text, ...(it.kind === 'merge-request' && it.pr ? { pr: it.pr } : {}) }));
+const awaitingApproval = (pending, node) => pending.filter(p => p.node === node && (p.kind === 'approval' || p.kind === 'merge-request')).length;
 
 // The Muse page's own status line: empty or 閒置 when it is idle, the step it is on while it works.
 const tabBusy = tab => typeof tab.state === 'string' && tab.state.trim() !== '' && !/閒置|idle|沒反應/i.test(tab.state);
@@ -303,7 +441,7 @@ function verifierState(dir, now, read = fs.readFileSync) {
 
 // ── Snapshot ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [] }) {
+function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [], pending = [] }) {
   const nodes = [], links = [], events = [];
   // A Muse can have two tabs open on the same chat; either one being busy counts.
   const tabs = new Map();
@@ -333,7 +471,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   const dispatches24h = Object.values(act.per).reduce((s, p) => s + p.dispatches24h, 0);
   nodes.push({ id: 'commander', kind: 'commander', label: '總指揮', role: 'Claude：派工、核對、merge', status: cu.usage && cu.usage.leftPct <= 0 ? 'resting' : commanderWorking ? 'working' : 'idle',
     ...(cu.usage ? { usage: cu.usage } : {}), ...(cu.revive ? { revive: cu.revive } : {}),
-    meta: [['派工', 'Slack 記錄＋工作總站下指令'], ['24 小時派工指示', `${dispatches24h} 則`], ['最後動作', lastMove ? taipeiTime(lastMove) : '—']] });
+    meta: [['派工', '工作總站（12/14 起不用 Slack）'], ['24 小時派工指示', `${dispatches24h} 則`], ['最後動作', lastMove ? taipeiTime(lastMove) : '—']] });
 
   // Platforms first, so agents can point at them.
   const platformIds = {};
@@ -364,6 +502,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
       ...(usage ? { usage } : {}), ...(revive ? { revive } : {}), work: { done24h: done, active: tab ? tab.cards || 0 : null, unit: '件', lastAt: last }, comm: { perHour },
       meta: [['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'],
         ...(task ? [['手上的派工', `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : []),
+        ['待核准', `${awaitingApproval(pending, label)} 件`],
         ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['重新連線（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
     links.push({ from: 'commander', to: id, kind: 'dispatch', perHour });
     for (const k of primaryOf) links.push({ from: id, to: platformIds[k], kind: 'assign', label: '主力' });
@@ -375,7 +514,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     const queue = DOT_QUEUES[0];
     nodes.push({ id: 'dot', kind: 'agent', label: 'Dot', role: `${queue.label}（PR 進 QA 分支）`, status: dotStatus(dot.state), group: 'Dot',
       work: { done24h: dot.work.merged.length, active: dot.work.open.length, unit: '批', lastAt: dot.work.lastAt }, comm: { perHour: dot.work.merged.filter(p => now - ms(p.mergedAt) <= HOUR).length },
-      meta: [['用量', '沒有上限'], ['待審 PR', `${dot.work.open.length} 個`], ['24 小時合併', `${dot.work.merged.length} 批`]] });
+      meta: [['用量', '沒有上限'], ['待核准', `${awaitingApproval(pending, 'dot')} 件`], ['待審 PR', `${dot.work.open.length} 個`], ['24 小時合併', `${dot.work.merged.length} 批`]] });
     links.push({ from: 'commander', to: 'dot', kind: 'dispatch', perHour: dot.work.merged.filter(p => now - ms(p.mergedAt) <= HOUR).length });
     links.push({ from: 'dot', to: 'commander', kind: 'report', label: 'PR' });
     for (const p of dot.work.merged.slice(0, 12)) events.push({ at: ms(p.mergedAt), node: 'dot', kind: 'merged', text: `Dot PR #${p.number} 合併進 QA 分支` });
@@ -410,13 +549,15 @@ function strip(n) {
   return out;
 }
 
-// Everything but the time it was read: any difference at all.
-const fingerprint = snap => sha(JSON.stringify({ ...snap, asOf: 0 }));
+// Everything but the time it was read: any difference at all (the mirror's pending included).
+const fingerprint = (snap, pending = []) => sha(JSON.stringify({ ...snap, asOf: 0, pending }));
 // Only what the page shows as state: statuses, roles, who works where, the newest events, usage in 5 % steps, what the
 // agents and platforms got done. Counters (a tool's clicks), rates, meta rows, the revive ring and tab reconnects (they
-// come every few minutes and change nothing anyone acts on) are left out.
-function stateFingerprint(snap) {
+// come every few minutes and change nothing anyone acts on) are left out. What is pending counts: a new question, card
+// or merge request goes out within minutes, and so does one being answered.
+function stateFingerprint(snap, pending = []) {
   return sha(JSON.stringify({
+    pending: pending.map(p => [p.at, p.node, p.kind, p.dispatch || null]),
     nodes: snap.nodes.map(n => [n.id, n.kind, n.label, n.role || '', n.status, n.group || '', n.usage ? Math.floor(n.usage.leftPct / 5) : null, n.work && n.kind !== 'tool' ? [n.work.done24h, n.work.active] : null]),
     links: snap.links.map(l => [l.from, l.to, l.kind, l.label || '']),
     events: snap.events.filter(e => e.kind !== 'reconnect').slice(0, 12).map(e => [e.at, e.node, e.kind]),
@@ -464,8 +605,13 @@ async function readSnapshot({ now, claude, read, git, gh, workDir, offline }) {
   const ledgerFile = path.join(workDir, 'reports.json');
   const ledger = updateReports((consoleState && consoleState.tabs) || [], readJson(ledgerFile), now);
   writeJson(ledgerFile, ledger);
-  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger) });
-  return { snapshot, state: stateFingerprint(snapshot), all: fingerprint(snapshot) };
+  const pendingFile = path.join(workDir, 'pending.json');
+  const waiting = updatePending({ consoleState, act: consoleActivity(logLines, now), ledger: readJson(pendingFile), now });
+  if (!offline && gh) closeMergedRequests(waiting, gh);
+  writeJson(pendingFile, waiting);
+  const pending = pendingList(waiting);
+  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger), pending });
+  return { snapshot, pending, state: stateFingerprint(snapshot, pending), all: fingerprint(snapshot, pending) };
 }
 
 const stateFile = workDir => path.join(workDir, 'agents-state.json');
@@ -473,17 +619,17 @@ const stateFile = workDir => path.join(workDir, 'agents-state.json');
 async function collectAgents({ now = Date.now(), claude = null, read = fs.readFileSync, git = makeGit(), gh = execFileSync, workDir = DIRS.work, mirror = process.env.AIHANKAPPS_AGENTS_MIRROR === '1' } = {}) {
   const got = await readSnapshot({ now, claude, read, git, gh, workDir, offline: false });
   if (got.error) return { value: null, detail: got.error };
-  const { snapshot, state, all } = got;
+  const { snapshot, pending, state, all } = got;
   const saved = readJson(stateFile(workDir)) || {};
   writeJson(stateFile(workDir), { ...saved, seen: { state, at: now } });
   const sent = saved.sent || null;
   if (sent && sent.all === all) return { skip: '跟上次送的一樣，這次不匯入' };
   if (sent && sent.state === state && now - sent.at < HEARTBEAT) return { skip: '畫面上的狀態沒變（只有計數和時間），整點再一起送' };
-  const notes = [`${snapshot.nodes.length} 個節點、${snapshot.links.length} 條連線、${snapshot.events.length} 則事件`];
+  const notes = [`${snapshot.nodes.length} 個節點、${snapshot.links.length} 條連線、${snapshot.events.length} 則事件、${pending.length} 件待處理（只進鏡像）`];
   return { value: { agents: snapshot, notes }, afterImport() {
     writeJson(stateFile(workDir), { ...(readJson(stateFile(workDir)) || {}), sent: { state, all, at: now } });
     if (!mirror) return null;
-    try { return git.mirror(MIRROR_BRANCH, 'hub-snapshot.json', JSON.stringify(snapshot, null, 1) + '\n', `hub snapshot ${new Date(now).toISOString()}`); } catch (error) { return 'mirror failed: ' + String(error.message || error).slice(0, 120); }
+    try { return git.mirror(MIRROR_BRANCH, 'hub-snapshot.json', JSON.stringify({ ...snapshot, pending }, null, 1) + '\n', `hub snapshot ${new Date(now).toISOString()}`); } catch (error) { return 'mirror failed: ' + String(error.message || error).slice(0, 120); }
   } };
 }
 
@@ -497,7 +643,8 @@ async function checkAgents({ now = Date.now(), read = fs.readFileSync, git = mak
   return { changed: !seen || seen.state !== got.state };
 }
 
-module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, consoleActivity, dispatchOf, reportOf, updateReports, datedReports, museStatus, dotStatus, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
+module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, PENDING_MAX, CARD_WAIT, consoleActivity, dispatchOf, reportOf, updateReports, datedReports,
+  maskText, cleanLine, pendingKindOf, dispatchIn, updatePending, closeMergedRequests, pendingList, museStatus, dotStatus, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
 
 // `node agents.js --check`: prints CHANGED when the watcher should start a collection; prints nothing otherwise.
 if (require.main === module && process.argv[2] === '--check') {

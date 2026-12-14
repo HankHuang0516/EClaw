@@ -280,6 +280,143 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
     });
 });
 
+describe('pending for the cloud Duet, mirror only (Hank 2026-12-14)', () => {
+    const DAY = 24 * HOUR, MIN = 60000;
+    const iso = t => new Date(t).toISOString();
+    const tab = (label, extra = {}) => ({ label, agent: 'someone_gmail_' + label, alive: true, cards: 0, undelivered: [], stuckAllow: 0, state: '', recent: [], ...extra });
+    const muse = text => ({ role: 'assistant', text });
+    const ours = text => ({ role: 'user', text });
+    const PR = 'https://github.com/example/repo/pull/5620';
+    // Built at run time so no key- or phone-shaped literal sits in this public file.
+    const KEY = 'gh' + 'p_' + 'x7'.repeat(18), PHONE = '09' + '12-345-678';
+    const QUESTION = '派工 #16 狀況回報（只回報，未改排程或規則）：\n排程還在跑，上一輪已完成，無失敗、無卡住的執行中工作。要不要先停浪浪地圖省用量，等你指示，我先不動。';
+
+    test('reads what a message asks of the commander, and only that', () => {
+        const k = (text, task) => agents.pendingKindOf(text, task);
+        expect(k(QUESTION, { num: 16 })).toBe('question');
+        expect(agents.reportOf(QUESTION).kind).not.toBe('stuck');
+        expect(k(`【請求 merge】派工 #25 中樞信箱 API，PR #5620 ${PR} ，測試 12 過。`)).toBe('merge-request');
+        expect(k('【交接】派工 #16 每週用量剩 4%，旋轉拍賣排程已停（沒刪）。')).toBe('handover');
+        expect(k('照交接包做完第一輪，上架 3 件，皆 PUBLISHED。')).toBeNull();
+        expect(k('【卡住】#26 建分支推不上去：403 Resource not accessible。')).toBe('stuck');
+        expect(k('GitHub 又 429 了，照規則停 10 分鐘後再試一次。')).toBe('stuck');
+        // a condition or a denial is not stuck
+        expect(k('派工 #25 已開工：推不上去或被檢查擋下會停下來回附原文，之後回報都在這裡。', { num: 25 })).toBeNull();
+        expect(agents.reportOf('派工 #25 已開工：如果推不上去就停下來回附原文，之後回報都在這裡。').kind).toBe('progress');
+        expect(k('收到。已把新規則寫進蝦皮排程：沒有候選先找新店家；被頁數額度擋住在 runs 檔寫明擋在哪。')).toBeNull();
+        expect(k('收到，但【卡住】：#26 建分支回 403。')).toBe('stuck');
+        expect(k('【完成】派工 #24，PR #10 已開、未 merge。')).toBe('done');
+        expect(k('派工 #23 第一階段試做完成，只 dry-run、未寫入正式站。', { num: 23 })).toBe('done');
+        expect(k('派工 #23 第一階段試做完成，只 dry-run、未寫入正式站。', { num: 5 })).toBeNull();
+        expect(k('09:00 這小時通報完成 ✅ 成功 12 筆，無失敗，也沒有 429。', { num: 16 })).toBeNull();
+        expect(agents.dispatchIn('【完成】派工 #24，PR #10 已開')).toBe(24);
+        expect(agents.dispatchIn('PR #10 已開，請審')).toBeNull();
+        expect(agents.dispatchIn('收到 #26，開工')).toBe(26);
+    });
+
+    test('keeps the first line only, masked, at most 120 characters', () => {
+        const text = `卡在 ${KEY} 和 ${PHONE}，信箱 someone@example.com，帳號 someone_gmail_muse-6 與 someone-1_muse.ai_x-2，賣家 @seller_01，網址 https://x.example/a/b?token=abc#frag ，檔案 backend/tests/jest/aihankapps-hub-mailbox.test.js\n第二行 ${SECRET}`;
+        const line = agents.cleanLine(text);
+        for (const leak of [KEY, PHONE, '0912345678', 'someone@', 'gmail', 'muse.ai', 'seller_01', 'token=abc', 'frag', SECRET, '第二行']) expect(line).not.toContain(leak);
+        expect(line).toContain('backend/tests/jest/aihankapps-hub-mailbox');
+        expect(line).toContain('https://x.example/a/b');
+        expect(agents.cleanLine('助理訊息：' + '長'.repeat(200))).toHaveLength(120);
+        expect(agents.maskText('+886 912 345 678')).toBe('[電話]');
+        expect(agents.maskText('Bearer abcdefghijklmnopqrstuvwxyz')).toBe('Bearer [遮罩]');
+        expect(agents.maskText('Ab9'.repeat(15))).toBe('[遮罩]');
+    });
+
+    test('an item stays until it is answered, its card goes or two days pass', () => {
+        const card = { title: 'Shell 指令的批准要求', text: '允許 someone-1_muse.ai_x-2 與 api.example 分享資訊？', buttons: ['允許一次'] };
+        const state = (over = {}) => ({
+            tabs: [tab('muse-6', { recent: [muse(QUESTION)] }), tab('muse-6', { recent: [muse(QUESTION)] }),
+                tab('muse-4', { recent: [muse(`【請求 merge】派工 #25 ${PR}`), ours('收到，我來審。')] }),
+                tab('muse-2', { cards: 1, cardSince: NOW - MIN, cardList: [card] }), ...(over.tabs || [])],
+            dot: { state: 'READY', dotAfter: ['MiniMax 波形：雲端排程仍被執行權限擋下，未取得新的數據。', '例行：這小時沒事。'], needsHank: 1, cards: [] },
+            ...over.top });
+        const none = { per: {} };
+        const l1 = agents.updatePending({ consoleState: state(), act: none, ledger: null, now: NOW });
+        const p1 = agents.pendingList(l1);
+        expect(p1.map(p => [p.node, p.kind]).sort()).toEqual([['dot', 'approval'], ['dot', 'stuck'], ['muse-6', 'question']]);
+        expect(p1.find(p => p.node === 'muse-6')).toEqual({ at: NOW, node: 'muse-6', kind: 'question', dispatch: 16, text: '派工 #16 狀況回報（只回報，未改排程或規則）：' });
+        for (const p of p1) expect(Object.keys(p).every(k => ['at', 'node', 'kind', 'dispatch', 'text', 'pr'].includes(k))).toBe(true);
+
+        // the card counts once it has waited two minutes, from when it appeared
+        const l2 = agents.updatePending({ consoleState: state(), act: none, ledger: l1, now: NOW + agents.CARD_WAIT });
+        const approval = agents.pendingList(l2).find(p => p.node === 'muse-2');
+        expect(approval).toMatchObject({ at: NOW - MIN, kind: 'approval' });
+        expect(approval.text).not.toMatch(/muse\.ai|hank-muse/);
+        expect(agents.pendingList(l2).find(p => p.node === 'muse-6').at).toBe(NOW);
+
+        // the commander writes to muse-6, the card is pressed, Dot gets our next message
+        const after = { tabs: [], top: { tabs: [tab('muse-6', { recent: [muse(QUESTION)] }), tab('muse-2')], dot: { state: 'READY', dotAfter: [], needsHank: 0 } } };
+        const l3 = agents.updatePending({ consoleState: state(after), act: { per: { 'muse-6': { lastCommand: NOW + 3 * MIN } } }, ledger: l2, now: NOW + 4 * MIN });
+        expect(agents.pendingList(l3)).toEqual([]);
+
+        // an unanswered message that scrolled off stays, for two days
+        const l4 = agents.updatePending({ consoleState: { tabs: [tab('muse-6', { recent: [muse(QUESTION)] })] }, act: none, ledger: null, now: NOW });
+        const l5 = agents.updatePending({ consoleState: { tabs: [tab('muse-6', { recent: [] })] }, act: none, ledger: l4, now: NOW + DAY });
+        expect(agents.pendingList(l5)).toHaveLength(1);
+        expect(agents.pendingList(agents.updatePending({ consoleState: { tabs: [] }, act: none, ledger: l5, now: NOW + 2 * DAY + MIN }))).toEqual([]);
+    });
+
+    test('at most 30 go out, newest first; a merge request leaves once its pull request is merged', () => {
+        const items = {};
+        for (let i = 0; i < 40; i += 1) items['k' + i] = { node: 'muse-1', kind: 'question', text: 'q' + i, at: NOW - i * MIN, last: NOW, src: 'muse' };
+        const list = agents.pendingList({ v: 1, items });
+        expect(list).toHaveLength(agents.PENDING_MAX);
+        expect(list[0].text).toBe('q0');
+        expect(list[29].text).toBe('q29');
+
+        const ledger = agents.updatePending({ consoleState: { tabs: [tab('muse-4', { recent: [muse(`【請求 merge】派工 #25 PR #5620 ${PR} 測試全過`)] })] }, act: { per: {} }, ledger: null, now: NOW });
+        expect(agents.pendingList(ledger)).toEqual([{ at: NOW, node: 'muse-4', kind: 'merge-request', dispatch: 25, text: `【請求 merge】派工 #25 PR #5620 ${PR} 測試全過`, pr: PR }]);
+        const calls = [];
+        agents.closeMergedRequests(ledger, (cmd, args) => { calls.push(args.slice(0, 3)); return 'MERGED\n'; });
+        expect(calls).toEqual([['pr', 'view', PR]]);
+        expect(agents.pendingList(ledger)).toEqual([]);
+        const next = agents.updatePending({ consoleState: { tabs: [tab('muse-4', { recent: [muse(`【請求 merge】派工 #25 PR #5620 ${PR} 測試全過`)] })] }, act: { per: {} }, ledger, now: NOW + MIN });
+        expect(agents.pendingList(next)).toEqual([]);
+    });
+
+    test('the hub gets counts only, the mirror gets pending, and a change in pending alone is sent', async () => {
+        const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
+        const MR = `【請求 merge】派工 #25 ${PR} ，${KEY}`;
+        let tabs = [tab('muse-4', { recent: [muse(MR)] }), tab('muse-5')], clock = NOW;
+        const read = (file, enc) => {
+            if (file.endsWith(path.join('muse-console', 'state.json'))) return JSON.stringify({ updatedAt: iso(clock - 5000), tabs, usage: {}, dot: { state: 'READY', dotAfter: [] } });
+            if (file.endsWith('log.jsonl')) return '\n';
+            throw Object.assign(new Error('ENOENT: ' + path.basename(file) + enc), { code: 'ENOENT' }); // no real files of this machine
+        };
+        const roster = { platforms: { ruten: { primary: 'muse-5', standby: null, stateBranch: 'wishlist/ruten-muse-state' } } };
+        const mirrored = [];
+        const git = { ensure() {}, fetch() {}, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: (b, f, text) => { mirrored.push(JSON.parse(text)); return 'mirrored'; } };
+        const gh = (cmd, args) => (args[1] === 'view' ? 'OPEN' : '[]');
+        const at = min => (clock = NOW + min * MIN);
+        const collectAt = min => agents.collectAgents({ now: at(min), read, git, gh, workDir, mirror: true });
+
+        const first = await collectAt(0);
+        expect(first.value.agents.pending).toBeUndefined();
+        expect(validateAgents(first.value.agents, NOW)).toEqual(first.value.agents);
+        expect(JSON.stringify(first.value.agents)).not.toMatch(/請求|github\.com|x7x7/);
+        const m4 = first.value.agents.nodes.find(n => n.id === 'muse-4');
+        expect(m4.meta).toEqual(expect.arrayContaining([['待核准', '1 件']]));
+        expect(first.value.agents.nodes.find(n => n.id === 'muse-5').meta).toEqual(expect.arrayContaining([['待核准', '0 件']]));
+        first.afterImport();
+        expect(mirrored[0].pending).toEqual([{ at: NOW, node: 'muse-4', kind: 'merge-request', dispatch: 25, text: '【請求 merge】派工 #25 https://github.com/example/repo/pull/5620 ，[遮罩]', pr: PR }]);
+        expect(JSON.stringify(mirrored[0])).not.toContain(KEY);
+
+        // only pending changes: the commander answers muse-4 on screen
+        tabs = [tab('muse-4', { recent: [muse(MR), ours('審過了，已合併。')] }), tab('muse-5')];
+        expect((await agents.checkAgents({ now: at(6), read, git, workDir })).changed).toBe(true);
+        const sent = await collectAt(6);
+        expect(sent.value).toBeTruthy();
+        sent.afterImport();
+        expect(mirrored[1].pending).toEqual([]);
+        expect(sent.value.agents.nodes.find(n => n.id === 'muse-4').meta).toEqual(expect.arrayContaining([['待核准', '0 件']]));
+        fs.rmSync(workDir, { recursive: true, force: true });
+    });
+});
+
 describe('page module', () => {
     const boot = () => {
         const window = {};
