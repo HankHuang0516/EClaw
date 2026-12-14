@@ -1,4 +1,5 @@
 const safeEqual = require('./safe-equal');
+const personalBorrowFlag = require('./official-personal-borrow-flag');
 
 /**
  * Subscription Management Module
@@ -188,6 +189,10 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
 
             // Determine amount based on type
             const isBorrow = type === 'borrow';
+            // Monthly official bot plan closed: never charge for it (see official-personal-borrow-flag.js).
+            if (isBorrow && !personalBorrowFlag.isPersonalBorrowEnabled()) {
+                return res.status(410).json(personalBorrowFlag.disabledPayload());
+            }
             const amount = isBorrow ? BORROW_AMOUNT : SUBSCRIPTION_AMOUNT;
             const details = isBorrow ? 'EClawbot Official Bot Rental' : 'EClawbot Premium Subscription';
 

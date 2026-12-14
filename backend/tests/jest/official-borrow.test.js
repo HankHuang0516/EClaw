@@ -301,11 +301,12 @@ describe('POST /api/official-borrow/add-paid-slot', () => {
         expect(res.status).toBe(400);
     });
 
-    it('accepts request for new device (auto-creates)', async () => {
+    it('refuses a new paid slot while the monthly plan is closed (default)', async () => {
         const res = await post('/api/official-borrow/add-paid-slot')
             .send({ deviceId: 'nonexistent', deviceSecret: 'wrong' });
-        // Endpoint auto-creates device via getOrCreateDevice, so 200 is expected
-        expect([200, 400].includes(res.status)).toBe(true);
+        // Hank, 2026-12-14: the monthly personal bot is closed unless OFFICIAL_PERSONAL_BORROW_ENABLED=true
+        expect(res.status).toBe(410);
+        expect(res.body.error).toBe('personal_borrow_disabled');
     });
 });
 

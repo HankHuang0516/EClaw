@@ -2495,7 +2495,7 @@
                         <button class="btn btn-primary btn-block btn-sm" id="btnBindFree" onclick="bindFree()" disabled
                             data-i18n="borrow_btn_bind_free">Use Free Version</button>
                     </div>
-                    <div class="borrow-option" style="border-color:var(--warning);opacity:0.6;">
+                    <div class="borrow-option" id="borrowPersonalOption" style="border-color:var(--warning);opacity:0.6;">
                         <div class="borrow-option-header">
                             <span class="borrow-option-title" data-i18n="borrow_personal_title">Monthly Version</span>
                         </div>
@@ -5498,6 +5498,15 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
             btnFree.onclick = bindFree;
             if (btnPersonal) btnPersonal.onclick = bindPersonal;
 
+            // Monthly plan closed (Hank, 2026-12-14): hide it, except for a device that still has a
+            // personal binding or an unused paid slot, so paying users can still see and use what they bought.
+            const personalClosed = !!(borrowStatus.personal && borrowStatus.personal.enabled === false);
+            const hasPersonalBinding = (borrowStatus.bindings || []).some(b => b.botType === 'personal');
+            const personalCard = document.getElementById('borrowPersonalOption');
+            if (personalCard) personalCard.style.display = (!personalClosed || hasPersonalBinding || borrowStatus.availableSlots > 0) ? '' : 'none';
+            const costCompare = document.getElementById('costCompare');
+            if (costCompare) costCompare.style.display = personalClosed ? 'none' : '';
+
             // Free availability badge
             if (borrowStatus.free.available) {
                 freeAvail.textContent = i18n.t('borrow_free_available');
@@ -5556,7 +5565,11 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
 
             // Personal - handle sold-out with rental demand
             if (btnPersonal) {
-                if (borrowStatus.personal.available <= 0) {
+                if (personalClosed) {
+                    // No rental demand requests and no new purchases; only an already-paid slot can be used.
+                    btnPersonal.textContent = borrowStatus.availableSlots > 0 ? i18n.t('borrow_btn_rebind_free') : i18n.t('borrow_personal_sold_out');
+                    btnPersonal.disabled = !(borrowStatus.availableSlots > 0);
+                } else if (borrowStatus.personal.available <= 0) {
                     btnPersonal.textContent = i18n.t('borrow_btn_request_rental');
                     btnPersonal.disabled = false;
                     btnPersonal.onclick = showRentalDemandDialog;
