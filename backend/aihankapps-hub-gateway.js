@@ -16,8 +16,10 @@
 //
 // Rate limits keep the hub inside Wishlist's own ceiling: 200 requests per identity per 15 minutes, 450 in total
 // per 15 minutes (Wishlist's site-wide limit is 500). Counted in memory: one server instance, passive, no timer.
-// Every attempt appends one audit row (who, method, path, status, time — never the body) to
-// aihankapps_hub_gateway_audit. AIHANKAPPS_HUB_GATEWAY_DISABLED is a comma list of identities refused, or 'all'.
+// Authenticated attempts append one audit row (who, method, path, status, time — never the body) to
+// aihankapps_hub_gateway_audit. Requests with a missing or wrong passcode are only counted in memory, so an
+// outsider cannot flood the audit table. AIHANKAPPS_HUB_GATEWAY_DISABLED is a comma list of identities refused,
+// or 'all'.
 // Without WISHLIST_ADMIN_API_KEY the gateway answers 503 GATEWAY_NOT_CONFIGURED and forwards nothing.
 
 const express = require('express');
@@ -90,6 +92,7 @@ function createLimiter({ now = Date.now, perIdentity = PER_IDENTITY, total = TOT
 //   fetchImpl(url, init) → Response-like { status, headers.get(name), arrayBuffer() }; defaults to global fetch.
 function mount(router, { getPool, secret, version, disabled, env = process.env, fetchImpl, now = Date.now, log = console, limits } = {}) {
     const limiter = createLimiter({ now, ...(limits || {}) });
+    let unauthorizedCount = 0;
     const raw = express.raw({ type: () => true, limit: BODY_MAX });
     const failWith = (res, status, error) => res.status(status).json({ success: false, error });
 
@@ -112,7 +115,7 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
         const header = req.get('authorization');
         const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
         const identity = match ? mailbox.identify(secret, match[1], { version, disabled }) : null;
-        if (!identity) return answer(401, 'GATEWAY_UNAUTHORIZED');
+        if (!identity) { unauthorizedCount += 1; return failWith(res, 401, 'GATEWAY_UNAUTHORIZED'); }
         req.gatewayIdentity = identity;
         if (!ALLOWED.includes(identity)) return answer(403, 'GATEWAY_IDENTITY_FORBIDDEN');
         const off = disabledOf(env);
@@ -134,10 +137,13 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
             if (req.get('content-type')) headers['content-type'] = req.get('content-type');
             if (req.get('accept')) headers.accept = req.get('accept');
             // Photo bytes arrive raw (the server's global JSON parser skips image/*); a JSON body the global
-            // parser already read is re-serialised — same JSON, forwarded as application/json.
+            // parser already read is re-serialised — same JSON, forwarded as application/json. The headers tell
+            // an actually-sent empty {} or [] apart from the parser's default {} when no body was sent.
+            const sentJsonBody = /json/i.test(req.get('content-type') || '')
+                && (Number(req.get('content-length')) > 0 || Boolean(req.get('transfer-encoding')));
             let body;
             if (Buffer.isBuffer(req.body) && req.body.length) body = req.body;
-            else if (req.body && typeof req.body === 'object' && Object.keys(req.body).length) body = JSON.stringify(req.body);
+            else if (req.body && typeof req.body === 'object' && (Object.keys(req.body).length || sentJsonBody)) body = JSON.stringify(req.body);
             else if (typeof req.body === 'string' && req.body) body = req.body;
             let upstream;
             try {
@@ -156,6 +162,8 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
             return res.status(upstream.status).end(payload);
         });
     });
+
+    return { unauthorizedCount: () => unauthorizedCount };
 }
 
 module.exports = { SCHEMA, ALLOWED, WHITELIST, whitelisted, disabledOf, createLimiter, prepare, mount,

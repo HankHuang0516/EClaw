@@ -63,10 +63,11 @@ async function appWith(options = {}) {
     const router = express.Router();
     mailbox.mount(router, { getPool: () => pool, secret: SECRET, isAdmin: async req => req.get('x-test-admin') === '1',
         version: '1', disabled: new Set(), now: options.now, sendDigestMail: null, log });
-    gateway.mount(router, { getPool: () => pool, secret: SECRET, version: '1', disabled: new Set(),
+    const gatewayStats = gateway.mount(router, { getPool: () => pool, secret: SECRET, version: '1', disabled: new Set(),
         env, fetchImpl, now: options.now, log, limits: options.limits });
+    if (options.globalJsonParser) app.use(express.json());
     app.use(API, router);
-    return { client: await request(app), pool, calls, env, log };
+    return { client: await request(app), pool, calls, env, log, gatewayStats };
 }
 
 describe('gateway identity', () => {
@@ -92,13 +93,15 @@ describe('gateway identity', () => {
         expect(calls[0].url).toContain('/api/source-lead-admin/records?archiveItemId=SP1-2');
     });
 
-    test('missing or wrong passcode is refused and nothing is forwarded', async () => {
-        const { client, calls } = await appWith();
+    test('missing or wrong passcode is refused, counted in memory, and not audited', async () => {
+        const { client, calls, pool, gatewayStats } = await appWith();
         expect((await client.get(GW + '/api/source-lead-admin/records')).status).toBe(401);
         const wrong = await client.get(GW + '/api/source-lead-admin/records').set({ Authorization: 'Bearer not-a-passcode' });
         expect(wrong.status).toBe(401);
         expect(wrong.body.error).toBe('GATEWAY_UNAUTHORIZED');
         expect(calls).toHaveLength(0);
+        expect(pool.audit).toEqual([]);
+        expect(gatewayStats.unauthorizedCount()).toBe(2);
     });
 
     test('duet-ro, console and commander cannot use the gateway', async () => {
@@ -163,6 +166,15 @@ describe('gateway whitelist', () => {
         expect(Buffer.compare(calls[0].init.body, bytes)).toBe(0);
         expect(calls[0].init.headers['content-type']).toBe('image/jpeg');
         expect(calls[0].url).toContain('?sourcePhotoId=abc');
+    });
+
+    test('empty JSON object and array bodies are forwarded after the global parser', async () => {
+        const { client, calls } = await appWith({ globalJsonParser: true });
+        for (const sent of [{}, []]) {
+            const res = await client.post(GW + '/api/source-lead-admin/records/save').set(auth('muse-4')).send(sent);
+            expect(res.status).toBe(200);
+        }
+        expect(calls.map(call => call.init.body)).toEqual(['{}', '[]']);
     });
 });
 
