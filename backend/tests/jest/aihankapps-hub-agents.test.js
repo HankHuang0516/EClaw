@@ -344,6 +344,7 @@ describe('pending for the cloud Duet, mirror only (Hank 2026-12-14)', () => {
         expect(line).toContain('backend/tests/jest/aihankapps-hub-mailbox');
         expect(line).toContain('https://x.example/a/b');
         expect(agents.cleanLine('助理訊息：' + '長'.repeat(200))).toHaveLength(120);
+        expect([agents.cleanLine(undefined), agents.cleanLine(null)]).toEqual(['', '']);
         expect(agents.maskText('+886 912 345 678')).toBe('[電話]');
         expect(agents.maskText('Bearer abcdefghijklmnopqrstuvwxyz')).toBe('Bearer [遮罩]');
         expect(agents.maskText('Ab9'.repeat(15))).toBe('[遮罩]');
@@ -413,6 +414,50 @@ describe('pending for the cloud Duet, mirror only (Hank 2026-12-14)', () => {
             q = agents.updatePending({ consoleState: asked, act: replied, ledger: q, now: NOW + i * MIN });
             expect(agents.pendingList(q)).toEqual([]);
         }
+    });
+
+    test('what the console says a Muse waits on is listed once, from when it was first seen, until the console drops it', () => {
+        const RELEASE = '派工 #25 停在第 1 步，需要總指揮在主對話明說放行才能繼續。';
+        const MORNING = '早安，派工 #23 補正後仍在等總站核對放行第二階段。';
+        const morningFull = MORNING + '我先做了本地唯讀預檢，要不要我把第二階段的清單先備好？';
+        const wait = (kind, since, text, extra = {}) => ({ kind, since, text, ...extra });
+        // a Muse open in two tabs reports the same wait in both; the earlier time wins
+        const muse4 = since => tab('muse-4', { recent: [muse(RELEASE)], waits: [wait('permission', since, RELEASE)] });
+        const muse7 = tab('muse-7', { recent: [muse(morningFull)], waits: [wait('permission', NOW - 30 * MIN, MORNING.slice(0, 119) + '…')] });
+        const before = agents.updatePending({ consoleState: { tabs: [tab('muse-7', { recent: [muse(morningFull)] })] }, act: { per: {} }, ledger: null, now: NOW - 40 * MIN });
+        expect(agents.pendingList(before).map(p => p.kind)).toEqual(['question']);
+
+        const state = { tabs: [muse4(NOW - 5 * MIN), muse4(NOW - 9 * MIN), muse7, muse7,
+            tab('muse-2', { cards: 1, cardSince: NOW - 10 * MIN, cardList: [{ title: '批准卡', text: '允許執行' }], waits: [wait('card', NOW - 8 * MIN, '批准卡：允許執行')] }),
+            tab('muse-6', { waits: [wait('allow-stuck', NOW - 4 * MIN, `按了允許卡還是灰的，${PHONE}`)] }),
+            tab('muse-8', { waits: [wait('silent', NOW - 20 * MIN, '', { dispatch: 24 })] })] };
+        // an unrelated message the commander sends to muse-4 later does not close what the console still sees
+        const act = { per: { 'muse-4': { lastCommand: NOW - MIN } } };
+        const l1 = agents.updatePending({ consoleState: state, act, ledger: before, now: NOW });
+        const list = agents.pendingList(l1);
+        expect(list.map(p => [p.node, p.kind]).sort()).toEqual([['muse-2', 'approval'], ['muse-4', 'approval'], ['muse-6', 'approval'], ['muse-7', 'approval'], ['muse-8', 'stuck']]);
+        const by = Object.fromEntries(list.map(p => [p.node, p]));
+        expect(by['muse-4']).toEqual({ at: NOW - 9 * MIN, node: 'muse-4', kind: 'approval', dispatch: 25, text: RELEASE });
+        expect(by['muse-7']).toEqual({ at: NOW - 30 * MIN, node: 'muse-7', kind: 'approval', dispatch: 23, text: MORNING + '…' });
+        expect(by['muse-2']).toMatchObject({ at: NOW - 8 * MIN, text: '批准卡：允許執行' });
+        expect(by['muse-6'].text).not.toContain(PHONE);
+        expect(by['muse-8']).toMatchObject({ at: NOW - 20 * MIN, dispatch: 24, text: '派工 #24 送出 15 分鐘沒有回報，也沒有新推送' });
+
+        // the snapshot counts the approvals per Muse
+        const snap = agents.buildSnapshot({ now: NOW, consoleState: state, logLines: [], roster: null, platformWork: {}, dot: null, verifier: null, claude: null, commanderActiveAt: null, pending: list });
+        expect(snap.nodes.find(n => n.id === 'muse-7').meta).toEqual(expect.arrayContaining([['待核准', '1 件']]));
+        expect(snap.nodes.find(n => n.id === 'muse-8').meta).toEqual(expect.arrayContaining([['待核准', '0 件']]));
+
+        // the console stops reporting muse-4's wait: it leaves; the rest stay, still from when first seen
+        const later = { tabs: state.tabs.map(t => (t.label === 'muse-4' ? { ...t, waits: [] } : t)) };
+        const l2 = agents.updatePending({ consoleState: later, act, ledger: l1, now: NOW + 5 * MIN });
+        expect(agents.pendingList(l2).map(p => p.node).sort()).toEqual(['muse-2', 'muse-6', 'muse-7', 'muse-8']);
+        expect(agents.pendingList(l2).find(p => p.node === 'muse-7').at).toBe(NOW - 30 * MIN);
+
+        // a merge request keeps its own item (with its pull request) in place of the wait that covers it
+        const mr = `【請求 merge】派工 #25 ${PR} 需要總指揮核准`;
+        const l3 = agents.updatePending({ consoleState: { tabs: [tab('muse-4', { recent: [muse(mr)], waits: [wait('permission', NOW, mr)] })] }, act: { per: {} }, ledger: null, now: NOW });
+        expect(agents.pendingList(l3)).toEqual([{ at: NOW, node: 'muse-4', kind: 'merge-request', dispatch: 25, text: mr, pr: PR }]);
     });
 
     test('the hub gets counts only, the mirror gets pending, and a change in pending alone is sent', async () => {

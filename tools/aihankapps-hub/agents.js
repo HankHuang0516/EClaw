@@ -206,6 +206,7 @@ function maskText(text) {
 }
 // The first line of a message, masked, at most 120 characters.
 function cleanLine(text) {
+  if (text == null) return '';
   const first = stripRole(text).split('\n').map(x => x.trim()).find(Boolean) || '';
   const line = maskText(first).replace(/\s+/g, ' ').trim();
   return line.length > 120 ? line.slice(0, 119) + '…' : line;
@@ -238,26 +239,55 @@ function pendingItem(node, kind, text, src) {
   return { node, kind, ...(dispatch ? { dispatch } : {}), text: cleanLine(text) || '（沒有文字）', ...(pr ? { pr } : {}), src };
 }
 
+// What the console itself sees a Muse waiting on (each tab's `waits`, 12/14): its latest message waits for the commander
+// to release, allow or approve, or says a check stopped it (permission); a card unpressed for 2 minutes (card); a card
+// still grey 3 minutes after 允許 (allow-stuck); a dispatch sent 15 minutes ago with no reply and no new push (silent).
+const WAIT_KINDS = { permission: 'approval', card: 'approval', 'allow-stuck': 'approval', silent: 'stuck' };
+// Two texts are the same message when their openings agree (the console keeps only the first 120 characters).
+const opening = text => stripRole(text).replace(/[\s…]+/g, '').slice(0, 40);
+const sameOpening = (a, b) => a.length >= 8 && b.length >= 8 && (a.startsWith(b) || b.startsWith(a));
+
 // The pending ledger (work file pending.json): every item remembers when it was first seen. Both the watcher's offline
 // check and the full collection update the same ledger, so they agree on what is pending.
+//   - what the console says a Muse waits on: while it says so (from when it first saw it). A message of the Muse's that
+//     such a wait already covers is not listed again from the Muse's messages (a merge request keeps its own item, with
+//     its pull request, in place of the wait).
 //   - a Muse's message: until a message of ours follows it on screen, or the commander sends that Muse anything later
-//   - an approval card: while it is on screen, once it has waited CARD_WAIT
+//   - an approval card (only from a console that does not report waits): while it is on screen, once it has waited CARD_WAIT
 //   - Dot: what Dot said after our last message (dotAfter), while it is there; its confirmation cards while any wait
 //   - a merge request: also until its pull request is merged or closed (looked up by the full collection only)
 //   - anything: at most two days
 function updatePending({ consoleState, act, ledger, now }) {
   const items = { ...((ledger && ledger.items) || {}) }, visible = new Set(), answered = new Set();
   const put = (key, base) => { visible.add(key); items[key] = items[key] ? { ...items[key], kind: base.kind, text: base.text, last: now } : { ...base, at: base.at || now, last: now }; };
-  for (const t of ((consoleState && consoleState.tabs) || []).filter(x => x && /^muse-\d{1,2}$/.test(x.label))) {
+  const museTabs = ((consoleState && consoleState.tabs) || []).filter(x => x && /^muse-\d{1,2}$/.test(x.label));
+  // The console's waits, one per Muse, kind and opening (a Muse open in two tabs reports the same wait twice): the
+  // earliest time either tab first saw it.
+  const waits = new Map(), withWaits = new Set();
+  for (const t of museTabs) {
+    if (!Array.isArray(t.waits)) continue;
+    withWaits.add(t.label);
+    for (const w of t.waits) {
+      if (!w || !WAIT_KINDS[w.kind]) continue;
+      const text = String(w.text || '').trim(), key = sha(`w\n${t.label}\n${w.kind}\n${text.slice(0, 60)}`).slice(0, 16);
+      const since = ms(w.since) || now, seen = waits.get(key);
+      if (!seen || since < seen.since) waits.set(key, { node: t.label, w, text, since, opening: opening(text) });
+    }
+  }
+  const coveredBy = (node, text) => { const o = opening(text); return [...waits.values()].find(v => v.node === node && sameOpening(v.opening, o)); };
+  const replaced = new Set(), covered = new Set();
+  for (const t of museTabs) {
     const recent = Array.isArray(t.recent) ? t.recent : [], task = ((act.per || {})[t.label] || {}).task;
     recent.forEach((m, i) => {
       if (!m || m.role === 'user') return;
       const kind = pendingKindOf(m.text, task);
       if (!kind) return;
-      const key = sha(`m\n${t.label}\n${stripRole(m.text).trim().slice(0, 60)}`).slice(0, 16);
+      const key = sha(`m\n${t.label}\n${stripRole(m.text).trim().slice(0, 60)}`).slice(0, 16), wait = coveredBy(t.label, m.text);
       if (recent.slice(i + 1).some(x => x && x.role === 'user')) answered.add(key);
-      else put(key, pendingItem(t.label, kind, m.text, 'muse'));
+      else if (wait && kind !== 'merge-request') covered.add(key);
+      else { if (wait) replaced.add(wait); put(key, pendingItem(t.label, kind, m.text, 'muse')); }
     });
+    if (withWaits.has(t.label)) continue; // the console reports its cards among the waits
     const since = ms(t.cardSince);
     if (t.cards > 0 && since && now - since >= CARD_WAIT) {
       for (const c of Array.isArray(t.cardList) ? t.cardList : []) {
@@ -265,6 +295,13 @@ function updatePending({ consoleState, act, ledger, now }) {
         put(sha(`c\n${t.label}\n${title}\n${body}`).slice(0, 16), { node: t.label, kind: 'approval', text: cleanLine(title && body ? `${title}：${body}` : title || body) || '批准卡', at: since, src: 'card' });
       }
     }
+  }
+  for (const [key, v] of waits) {
+    if (replaced.has(v)) continue;
+    const d = Number.isInteger(Number(v.w.dispatch)) && Number(v.w.dispatch) > 0 && Number(v.w.dispatch) < 10000 ? Number(v.w.dispatch) : dispatchIn(v.text);
+    const text = cleanLine(v.text) || cleanLine(v.w.note) || (v.w.kind === 'silent' ? `派工${d ? ` #${d} ` : ''}送出 15 分鐘沒有回報，也沒有新推送` : '等總指揮處理');
+    put(key, { node: v.node, kind: WAIT_KINDS[v.w.kind], ...(d ? { dispatch: d } : {}), text, at: v.since, src: 'wait' });
+    items[key].at = Math.min(items[key].at, v.since);
   }
   const dot = consoleState && consoleState.dot;
   if (dot) {
@@ -278,7 +315,7 @@ function updatePending({ consoleState, act, ledger, now }) {
   // A handled item that is still on screen stays in the ledger as closed, so it is not taken for a new one next time.
   for (const [key, it] of Object.entries(items)) {
     const lastCommand = it.src === 'muse' ? (((act.per || {})[it.node] || {}).lastCommand || 0) : 0;
-    if (!it || answered.has(key) || !PENDING_KINDS.includes(it.kind) || now - (it.last || it.at || 0) > PENDING_KEEP
+    if (!it || answered.has(key) || covered.has(key) || !PENDING_KINDS.includes(it.kind) || now - (it.last || it.at || 0) > PENDING_KEEP
       || (it.src !== 'muse' && !visible.has(key))) delete items[key];
     else if (it.closed || lastCommand > it.at) {
       if (visible.has(key)) items[key] = { ...it, closed: true };
