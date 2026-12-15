@@ -11,6 +11,7 @@
 //   寫入紀錄歷史走閘道白名單 GET /gateway/wishlist/api/retail-price-admin/observations?productKey=（限流+稽核）
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
+const { safeUpdatedAtToISO } = require('./safe-date');
 
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS aihankapps_hub_retail_claims (
@@ -149,7 +150,7 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
         try {
             await prepare(getPool());
             const r = await getPool().query(
-                `SELECT product_key, source, result, by_id, expires_at, updated_at FROM aihankapps_hub_retail_memory
+                `SELECT product_key, source, result, by_id, expires_at, updated_at, updated_at::text AS cursor_ts FROM aihankapps_hub_retail_memory
                  WHERE expires_at > NOW() AND ($1::timestamptz IS NULL OR
                    (updated_at, product_key, source, result) > ($1, $2, $3, $4))
                  ORDER BY updated_at, product_key, source, result LIMIT $5`,
@@ -157,9 +158,9 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
             const rows = r.rows.slice(0, limit);
             const last = rows[rows.length - 1];
             return res.json({ success: true, items: rows.map(x => ({ productKey: x.product_key,
-                source: x.source, result: x.result, by: x.by_id, expiresAt: x.expires_at, updatedAt: x.updated_at })),
+                source: x.source, result: x.result, by: x.by_id, expiresAt: x.expires_at, updatedAt: safeUpdatedAtToISO(x) })),
                 nextCursor: r.rows.length > limit && last ? Buffer.from(JSON.stringify(
-                    [new Date(last.updated_at).toISOString(), last.product_key, last.source, last.result]))
+                    [last.cursor_ts, last.product_key, last.source, last.result]))
                     .toString('base64url') : null });
         } catch (e) { log.error('[AiHankAppsHub] retail memory read failed:', e.message); return fail(res, 500, 'RETAIL_FAILED'); }
     });

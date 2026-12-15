@@ -38,14 +38,15 @@ function fakePool(nowFn) {
         if (s.startsWith('INSERT INTO aihankapps_hub_retail_memory')) {
             const [product_key, source, result, by_id, expires_at] = v;
             const i = memory.findIndex(m => m.product_key === product_key && m.source === source && m.result === result);
-            const row = { product_key, source, result, by_id, expires_at, updated_at: new Date(nowFn()) };
+            const row = { product_key, source, result, by_id, expires_at, updated_at: new Date(nowFn()),
+            cursor_ts: '2026-12-15 07:00:00.123456+00' };
             if (i >= 0) memory[i] = row; else memory.push(row);
             return { rows: [] };
         }
         if (s.includes('FROM aihankapps_hub_retail_memory')) {
             const [after, pk, src, res, lim] = v;
-            const key = m => [m.updated_at.toISOString(), m.product_key, m.source, m.result].join('|');
-            const curKey = after ? [new Date(after).toISOString(), pk, src, res].join('|') : null;
+            const key = m => [m.cursor_ts, m.product_key, m.source, m.result].join('|');
+            const curKey = after ? [after, pk, src, res].join('|') : null;
             return { rows: memory.filter(m => m.expires_at > new Date(nowFn()) &&
                 (!curKey || key(m) > curKey)).sort((a, b) => key(a) < key(b) ? -1 : 1).slice(0, lim) };
         }
