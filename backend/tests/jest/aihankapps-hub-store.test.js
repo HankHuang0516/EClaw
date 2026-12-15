@@ -119,7 +119,7 @@ describe('admin hub store: service probes', () => {
 
         await probes.run();
         expect(probes.latest()).toEqual([{ id: 'a', name: 'A', apps: ['x'], ok: true, status: 200, ms: 80, at: T, info: null },
-            { id: 'b', name: 'B', apps: [], ok: false, status: 500, ms: 0, at: T + 80, info: null }]);
+            { id: 'b', name: 'B', apps: [], ok: false, status: 500, ms: 0, at: T + 80, info: null, failingSince: T + 80 }]);
         const created = pool.statements.filter(s => s.sql.includes('CREATE TABLE'));
         expect(created.map(s => first(s.sql))).toEqual(['CREATE TABLE IF NOT EXISTS aihankapps_hub_probes (', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_daily (',
             'CREATE TABLE IF NOT EXISTS aihankapps_hub_facts (', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_sources (', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_infra (']);
@@ -150,6 +150,30 @@ describe('admin hub store: service probes', () => {
         expect(probes.latest().map(s => s.everyMinutes)).toEqual([undefined, 180]);
         const slow = await store.probeOne(services[1], { fetchImpl: async (_u, init) => { expect(init.signal).toBeDefined(); return reply(200, null); }, now: () => t });
         expect(slow.ok).toBe(true);
+    });
+
+    // 2026-12-15: one failed check raised 沒有回應 (severe), usually while that back-end switched to a new deployment. The
+    // server now says since when a back-end has been failing, so the page can wait ninety seconds before it calls it down.
+    test('a failing back-end carries the time of the first failed check of its run, until a check passes', async () => {
+        const pool = writePool(), services = [{ id: 'a', name: 'A', apps: [], url: 'https://a.example/health' }, { id: 'b', name: 'B', apps: [], url: 'https://b.example/health' }];
+        const T = Date.UTC(2026, 11, 15, 8, 37);
+        let t = T, status = 503;
+        const probes = store.createProbes({ getPool: () => pool, fetchImpl: async url => reply(url.startsWith('https://a.') ? status : 200, null), now: () => t, services });
+        const a = () => { const x = probes.latest()[0]; return [x.ok, x.at, x.failingSince]; };
+        expect('failingSince' in probes.latest()[0]).toBe(false);            // not checked yet
+        await probes.run();
+        expect(a()).toEqual([false, T, T]);
+        t = T + 60000; await probes.run();
+        t = T + 120000; status = 0; await probes.run();                       // another kind of failure is the same run
+        expect(a()).toEqual([false, T + 120000, T]);
+        expect('failingSince' in probes.latest()[1]).toBe(false);            // a back-end that answers never has one
+        t = T + 180000; status = 200; await probes.run();
+        expect(a()).toEqual([true, T + 180000, undefined]);
+        t = T + 240000; status = 502; await probes.run();                     // the next failure starts a new run
+        expect(a()).toEqual([false, T + 240000, T + 240000]);
+        // what is recorded is unchanged: one check per round, failed or not
+        const rows = pool.statements.filter(x => x.sql.startsWith('INSERT INTO aihankapps_hub_probes'));
+        expect(rows.map(x => x.values[4].slice(0, 2))).toEqual([[1, 1], [1, 1], [1, 1], [0, 0], [1, 1]]);
     });
 
     test('rounds never overlap, and a database that cannot record costs the record, not the answer', async () => {

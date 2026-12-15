@@ -262,12 +262,13 @@
   }
   function syncLiveUi() {
     const p = $('#live-pill');
-    // 最近一次重讀沒連上伺服器：畫面是上一次讀到的數字。這是這個頁面的連線狀況，不算成來源的警示
-    const lost = S.live && D.ops.missedAt > 0;
-    p.classList.toggle('is-paused', !S.live || lost);
-    p.classList.toggle('is-lost', lost);
+    // 最近一次重讀沒連上伺服器（lost）：畫面是上一次讀到的數字。這是這個頁面的連線狀況，不算成來源的警示。
+    // 伺服器回了錯誤（failed，多半是它換版的那幾秒）：畫面也是上一次讀到的數字；連續讀不到滿 90 秒才發「營運數據讀不到」的警示
+    const read = S.live ? D.liveRead() : 'ok', lost = read === 'lost', failed = read === 'failed';
+    p.classList.toggle('is-paused', !S.live || lost || failed);
+    p.classList.toggle('is-lost', lost || failed);
     p.setAttribute('aria-pressed', String(S.live));
-    $('#live-text').textContent = !S.live ? '已暫停' : lost ? '連不上，稍後重讀' : '自動更新';
+    $('#live-text').textContent = !S.live ? '已暫停' : lost ? '連不上，稍後重讀' : failed ? '伺服器回錯誤，稍後重讀' : '自動更新';
     const b = $('#live-btn');
     if (b) b.innerHTML = S.live ? ico('pause') + '暫停' : ico('play') + '繼續';
   }
