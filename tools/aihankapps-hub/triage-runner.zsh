@@ -6,8 +6,11 @@
 #   1. Fetches triage.js, TRIAGE.md and the railway transport from EClaw's main branch (public); keeps the previous copy
 #      when GitHub cannot be reached.
 #   2. `triage.js pull`: imports 拾光AI雲端相簿's App and LINE problem reports into the hub (no model, no tokens).
-#   3. `triage.js pending`: the alerts nobody has judged yet, or whose judgement is due again. Nothing pending → done.
-#   4. Otherwise one headless Claude run (Sonnet) judges them by TRIAGE.md. It may only run triage.js and read a few log
+#   3. `triage.js sync` → `decide` → `card` (2026-12-15, alert cards phase 1): board states are written back into
+#      alert notes, the mechanical rules judge what they can, and EClaw/詐騙帝國/作品集內測 bug & feature reports
+#      become board cards — all without a model. The file state/cards-off turns sync and card off.
+#   4. `triage.js pending`: what is left. Nothing pending → done. Otherwise one headless Claude run (Sonnet)
+#      judges the rest by TRIAGE.md (only what the rules cannot judge and needs this Mac). It may only run triage.js and read a few log
 #      files: no other shell command, no file writes, no web, no MCP servers, no user settings (--setting-sources project).
 #   5. If the model cannot finish three runs in a row, this script itself raises a "needs you" alert in the hub, so a stuck
 #      schedule is seen where Hank looks, never only in this log.
@@ -24,7 +27,7 @@ WORK="$HOME/.local/share/aihankapps-hub-triage"
 LOGS="$HOME/Library/Logs/aihankapps-hub-triage"
 STATE="$WORK/state"
 RAW="https://raw.githubusercontent.com/HankHuang0516/EClaw/main"
-FILES=(tools/aihankapps-hub/triage.js tools/aihankapps-hub/TRIAGE.md tools/aihankapps-gifts/lib/adapters/transport.js)
+FILES=(tools/aihankapps-hub/triage.js tools/aihankapps-hub/alert-cards.js tools/aihankapps-hub/TRIAGE.md tools/aihankapps-gifts/lib/adapters/transport.js)
 MODEL="${AIHANKAPPS_TRIAGE_MODEL:-sonnet}"
 CLAUDE_SECONDS=1500
 
@@ -47,7 +50,7 @@ else
     mkdir -p "$NEXT/${f:h}"
     curl -fsS -m 60 --retry 2 -o "$NEXT/$f" "$RAW/$f" && [[ -s "$NEXT/$f" ]] || { ok=0; log "download failed: $f"; }
   done
-  if [[ $ok = 1 ]] && node --check "$NEXT/tools/aihankapps-hub/triage.js"; then rm -rf "$CODE" && mv "$NEXT" "$CODE"; else rm -rf "$NEXT"; fi
+  if [[ $ok = 1 ]] && node --check "$NEXT/tools/aihankapps-hub/triage.js" && node --check "$NEXT/tools/aihankapps-hub/alert-cards.js"; then rm -rf "$CODE" && mv "$NEXT" "$CODE"; else rm -rf "$NEXT"; fi
 fi
 TOOL="$CODE/tools/aihankapps-hub/triage.js"
 if [[ ! -f "$TOOL" || ! -f "$CODE/tools/aihankapps-hub/TRIAGE.md" ]]; then log "no copy of the triage tool yet"; exit 1; fi
@@ -71,7 +74,18 @@ if [[ -f "$STATE/signed-out-since" ]] && claude auth status 2>/dev/null | grep -
   log "the Claude CLI is signed in again: handoff released"
 fi
 
-# --- 3. what is due
+# --- 3. sync board cards back, judge by rule, open cards (no model); cards-off stops sync and card only
+if [[ -f "$STATE/cards-off" ]]; then
+  log "cards-off: sync and card skipped"
+else
+  log "sync: $(node "$TOOL" sync | tr -d '\n' | cut -c1-300)"
+fi
+log "decide: $(node "$TOOL" decide | tr -d '\n' | cut -c1-300)"
+if [[ ! -f "$STATE/cards-off" ]]; then
+  log "card: $(node "$TOOL" card | tr -d '\n' | cut -c1-300)"
+fi
+
+# --- 3b. what is left for a model
 PENDING="$(node "$TOOL" pending)"
 count="$(print -r -- "$PENDING" | num pending)"
 if [[ -z "$count" ]]; then
@@ -115,7 +129,10 @@ if [[ $code -ne 0 ]] && grep -q -i -E 'Failed to authenticate|OAuth session expi
 
 # --- 5. did it finish?
 AFTER="$(node "$TOOL" pending)"
-left="$(print -r -- "$AFTER" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const v=JSON.parse(s);console.log(v.success?v.alerts.filter(a=>a.reason==="new").length:"")}catch{console.log("")}})')"
+# Every pending alert counts, not only new ones: when the weekly quota ran out (2026-12-09, 12-12) the pending
+# list was rechecks and countermeasures, and counting only "new" logged success for hours without
+# ever raising the stuck notice.
+left="$(print -r -- "$AFTER" | num pending)"
 if [[ $signed_out = 0 && $code -eq 0 ]]; then
   # The CLI works again: the stand-in schedule is released and the request to sign in is taken back.
   rm -f "$WORK/handoff.json" "$STATE/signed-out-since"
@@ -141,14 +158,14 @@ fi
 if [[ "$left" = 0 ]]; then
   echo 0 > "$STATE/model-failures"
   if [[ -f "$STATE/raised-stuck" ]]; then node "$TOOL" resolve human-alert-schedule-stuck --note "排程恢復了：$(TZ=Asia/Taipei date '+%m/%d %H:%M') 這一輪把所有新警示都判斷完。" >/dev/null && rm -f "$STATE/raised-stuck"; fi
-  log "done; nothing new left"
+  log "done; nothing left pending"
   exit 0
 fi
 mf=$(( $(cat "$STATE/model-failures" 2>/dev/null || echo 0) + 1 )); echo $mf > "$STATE/model-failures"
-log "model left ${left:-?} new alerts unjudged ($mf in a row)"
+log "model left ${left:-?} alerts unjudged ($mf in a row)"
 if [[ $mf -ge 3 && ! -f "$STATE/raised-stuck" ]]; then
   node "$TOOL" raise alert-schedule-stuck --title "警示處理排程卡住了" \
     --ask "排程連續 $mf 輪沒辦法把新警示判斷完（最後一次結束代碼 $code）。請看這台 Mac 的 ~/Library/Logs/aihankapps-hub-triage/ 最新日誌，常見原因是 Claude 額度用完或登入失效。" \
-    --note "還沒判斷的新警示有 ${left:-?} 則；排程仍會每 15 分鐘再試。" && touch "$STATE/raised-stuck"
+    --note "還沒判斷的警示有 ${left:-?} 則（包含重看與對策）；排程仍會每 15 分鐘再試。" && touch "$STATE/raised-stuck"
 fi
 exit 1

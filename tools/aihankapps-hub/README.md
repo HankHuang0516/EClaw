@@ -114,12 +114,13 @@ Wishlist 的上架排程在這台 Mac 上維護一份「自己解不了的問題
 
 Hank：「確保排程可以自主處理判斷所有的警示問題 如果需要人為介入就讓排程發一個警示把詳情打上去 讓我看到需要我怎麼幫忙」。
 
-- `triage.js`：排程唯一能用的工具（`pending`、`show`、`note`、`raise`、`resolve`、`notes`、`acks`、`kick`、`pull`），每個子命令都經由 `railway ssh` 呼叫 EClaw 容器裡的 `backend/scripts/aihankapps-hub-alerts.js`／`aihankapps-hub-note.js`／`aihankapps-hub-import.js`。`pull` 用中樞金鑰檔（同 `timehut` 來源）讀拾光的 `GET /api/internal/feedback`（後端 1.0.119 起），App 與 LINE 的回報各自匯入。
+- `triage.js`：排程唯一能用的工具（`pending`、`show`、`note`、`raise`、`resolve`、`notes`、`acks`、`kick`、`pull`、`decide`、`card`、`sync`），每個子命令都經由 `railway ssh` 呼叫 EClaw 容器裡的 `backend/scripts/aihankapps-hub-alerts.js`／`aihankapps-hub-note.js`／`aihankapps-hub-import.js`。`pull` 用中樞金鑰檔（同 `timehut` 來源）讀拾光的 `GET /api/internal/feedback`（後端 1.0.119 起），App 與 LINE 的回報各自匯入。
 - 確認與對策（2026-11-13）：Hank 在中樞按「確認」、在旁邊寫的對策，排程都讀得到。每則待處理警示帶 `ack`（有沒有確認、對策文字）；還沒回覆的對策以 `reason: "plan"` 排在 `pending` 最前面，警示已解除的也一樣；`acks` 列出近期全部。排程寫了 note 之後才算回覆過。
 - `TRIAGE.md`：排程的判斷規則（每一類警示怎麼判斷、怎麼寫 note／ask）。要調整排程的行為就改這份，合併到 main 後下一輪自動生效。
 - `triage-runner.zsh`：裝成 `~/.local/bin/aihankapps-hub-triage`，由 `~/Library/LaunchAgents/tw.aihankapps.hub-triage.plist` 每 15 分鐘執行一次。沒有待處理的警示就不叫模型（不耗 token）。日誌在 `~/Library/Logs/aihankapps-hub-triage/`。
 - **CLI 登入失效時**（2026-11-22）：模型那一步若回「Failed to authenticate／OAuth session expired」，這不算「排程卡住」。腳本會把待判斷的清單交接出去（`~/.local/share/aihankapps-hub-triage/handoff.json`：`reason`、`since`、`at`、`pending`、`fp`），由在桌面 App 內執行、使用 App 自己登入的排程照同一份 `TRIAGE.md` 與 `triage.js` 代為判斷；失效超過一天才發一則 `human-claude-cli-login`，只請擁有者做一件事：在終端機執行 `claude`、輸入 `/login`。下一次模型跑成功就自動收回交接與那一則警示。
 - **Claude 用量讀數的備援**：`collect.js` 的 `claude-usage` 來源在 CLI 沒有方案資訊時，改讀 App 工作階段留下的 `~/.local/share/aihankapps-hub/claude-usage-reading.json`（`{ v: 1, at, windows: [{ id, label, usedPct, resetsAt }] }`，三小時內有效，只有百分比與重置時間）；同資料夾的 `claude-usage-state.json` 記 CLI 這次讀得到（`ok`）或讀不到（`no_plan`／`not_found`／`failed`）與起始時間。
+- **規則判＋開卡＋同步（2026-12-15 第一階段）**：每輪先 `sync`（看板卡狀態寫回警示 note，只在有開著的警示卡時讀看板）、再 `decide`（TRIAGE.md 能機械判斷的規則寫成程式直接判，不叫模型；沒變的 human 重看照原內容重寫刷新時間）、再 `card`（只有 EClaw、詐騙帝國、作品集內測的問題回饋判成 APP 錯誤或功能建議才開看板卡；拾光與帳號／付款／個資／刪資料硬擋不開卡；去重鍵＝通知 ID 去掉 @時間與 .原因碼，同時最多 2 張、每天最多 4 張；卡片只放遮罩後前 300 字節錄；用鑰匙圈 `tw.aihankapps.hub.console` 的 console 通行碼建卡，看板回 `TASK_SECRET` 就不開卡走原路），剩下規則判不了、要 Mac 的才叫 Sonnet。緊急關閉：放檔案 `~/.local/share/aihankapps-hub-triage/state/cards-off`，就不開卡、不同步（decide 照跑）。開卡紀錄快取在同資料夾 `cards.json`。警示卡不自動結案，由總指揮驗收；結論格式【警示結果】寫在卡片證據欄，`sync` 讀回。
 - 停用：`launchctl bootout gui/$(id -u)/tw.aihankapps.hub-triage`。立刻跑一次：`launchctl kickstart gui/$(id -u)/tw.aihankapps.hub-triage`。
 
 

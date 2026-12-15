@@ -69,6 +69,7 @@ else console.log(JSON.stringify({ success: true, pulled: true }));
         fs.writeFileSync(claude, `#!/bin/sh
 if [ "$1" = auth ]; then if [ "$(cat "${home}/claude-mode" 2>/dev/null)" = ok ]; then echo '{ "loggedIn": true }'; else echo '{ "loggedIn": false }'; fi; exit 0; fi
 if [ "$(cat "${home}/claude-mode" 2>/dev/null)" = ok ]; then echo '[]' > "${home}/pending.json"; echo judged; exit 0; fi
+if [ "$(cat "${home}/claude-mode" 2>/dev/null)" = quota ]; then echo "You've hit your weekly limit"; exit 1; fi
 echo "Failed to authenticate: OAuth session expired and could not be refreshed"; exit 1
 `);
         fs.chmodSync(claude, 0o755);
@@ -91,7 +92,7 @@ echo "Failed to authenticate: OAuth session expired and could not be refreshed";
     onMac('a route pin on this Mac is loaded for pull and for no other call; without one the runner behaves as before', () => {
         const w = world(); w.pending([]);
         expect(w.run().status).toBe(0);
-        expect(w.calls()).toEqual(['pull', 'pending']);
+        expect(w.calls()).toEqual(['pull', 'sync', 'decide', 'card', 'pending']);
         // the pin records which call loaded it
         const pin = path.join(w.home, '.local', 'share', 'timehut-route', 'pin.cjs'), loaded = path.join(w.home, 'pin-loaded.log');
         fs.mkdirSync(path.dirname(pin), { recursive: true });
@@ -99,7 +100,7 @@ echo "Failed to authenticate: OAuth session expired and could not be refreshed";
         w.pending(NEW);
         expect(w.run().status).toBe(0);
         expect(fs.readFileSync(loaded, 'utf8')).toBe('pull\n');
-        expect(w.calls().slice(2, 4)).toEqual(['pull', 'pending']);
+        expect(w.calls().slice(5, 10)).toEqual(['pull', 'sync', 'decide', 'card', 'pending']);
         expect(w.log()).toMatch(/pull: \{"success":true,"pulled":true\}/);
     });
 
@@ -175,5 +176,23 @@ echo "Failed to authenticate: OAuth session expired and could not be refreshed";
         w.pending([]);
         expect(w.run().status).toBe(0);
         expect(w.handoff()).toBeNull();
+    });
+
+    onMac('weekly quota exhausted with only rechecks pending still raises the stuck notice (2026-12-09/12 leak)', () => {
+        const w = world();
+        w.pending([{ id: 'chat-pending', reason: 'recheck-human' }, { id: 'fb-eclaw-1', reason: 'plan' }]);
+        w.mode('quota');
+        for (let i = 0; i < 3; i++) { expect(w.run().status).toBe(1); w.nextHour(); }
+        expect(w.log()).not.toContain('nothing new left');
+        expect(w.calls().filter(c => /^raise alert-schedule-stuck /.test(c)).length).toBe(1);
+    });
+
+    onMac('cards-off skips sync and card but decide still runs', () => {
+        const w = world(); w.pending([]);
+        fs.mkdirSync(path.join(w.work, 'state'), { recursive: true });
+        fs.writeFileSync(path.join(w.work, 'state', 'cards-off'), '');
+        expect(w.run().status).toBe(0);
+        expect(w.calls()).toEqual(['pull', 'decide', 'pending']);
+        expect(w.log()).toContain('cards-off');
     });
 });
