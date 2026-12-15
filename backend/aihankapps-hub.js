@@ -54,6 +54,7 @@ const hubMailbox = require('./aihankapps-hub-mailbox');
 const hubGateway = require('./aihankapps-hub-gateway');
 const hubTasks = require('./aihankapps-hub-tasks');
 const hubCommander = require('./aihankapps-hub-commander');
+const hubOps = require('./aihankapps-hub-ops');
 const hubRelay = require('./aihankapps-hub-relay');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
@@ -739,6 +740,10 @@ function createRouters(options) {
         return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
     };
     hubCommander.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, now: options.now });
+    // 營運摘要 (看板 #50, G2): usage for every muse plus console-ingested pace/verifier/Dot/schedules;
+    // administrator, commander, console and the current seat holder read, console alone writes.
+    hubOps.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, now: options.now });
     // 任務看板 (派工 #29): agent passcode or the same-origin administrator session. The seat holder
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
