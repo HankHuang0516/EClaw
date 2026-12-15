@@ -8,6 +8,7 @@ const WARNINGS={
     'unusually-cheap':'價格低得不合理','pressure':'催你快決定',
 };
 const statusLabel = () => '疑似詐騙';
+const comparisonHeading = hasShared => hasShared ? '同文對照' : '相同手法（摘要，原貼文已無法讀取）';
 const labels = { draft:'草稿',public:'公開中',withdrawn:'已下架' };
 const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖','image-deleted':'刪除遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請','appeal-upheld':'更正申請成立','appeal-note':'更正備註'};
 const fields = {platform:'平台',title:'標題',firstSeen:'首次發現日期',comparison:'對照摘要',basis:'判斷依據',handling:'處理方式',sourceUrls:'原始證據網址',accountName:'公開帳號名稱',accountUrl:'公開帳號連結',posts:'貼文證據',contacts:'公開聯絡方式',classification:'判斷狀態',lastSeen:'最近出現日期',flags:'警訊標籤',images:'截圖',state:'狀態',appeals:'更正申請'};
@@ -193,12 +194,13 @@ async function detail(id,params) {
     panel.prepend(back);
     panel.append(reportingButton());
     const accountRow=node('p',undefined,'meta'); accountRow.append(t.platform+' · ',account(t),' · 首次發現 '+t.firstSeen);
-    panel.append(accountRow,node('span',statusLabel(t),'tag '+t.classification),node('h3','同文對照'));
     const compare=node('div',undefined,'comparison');
     const posts=t.posts.length ? t.posts : (t.comparison||[]).map((text,i)=>({text,accountName:'舊紀錄摘要 '+(i+1)}));
     const parts=posts.map(post=>post.text.match(/[^。！？!?\r\n]+[。！？!?]*|[。！？!?]+|\r?\n/g)||[]);
     const normalize=fragment=>fragment.trim().replace(/[。！？!?]+$/u,'');
     const sets=parts.map(lines=>new Set(lines.map(normalize).filter(Boolean)));
+    const hasShared=sets.some((set,i)=>[...set].some(sentence=>sets.some((other,k)=>k!==i&&other.has(sentence))));
+    panel.append(accountRow,node('span',statusLabel(t),'tag '+t.classification),node('h3',comparisonHeading(hasShared)));
     posts.forEach((post,i)=>{
         const pre=node('p',undefined,'sample');
         parts[i].forEach(fragment=>{
@@ -209,7 +211,8 @@ async function detail(id,params) {
         if(post.url)item.append(external('查看原貼文',post.url));
         item.append(pre);compare.append(item);
     });
-    panel.append(compare,node('p','相同句子以黃色標示。原文涉及個人資料的部分會遮蔽。','meta'));
+    panel.append(compare);
+    if(hasShared)panel.append(node('p','相同句子以黃色標示。原文涉及個人資料的部分會遮蔽。','meta'));
     if(t.images.length){
         const shots=node('div',undefined,'shots');
         for(const image of t.images){
