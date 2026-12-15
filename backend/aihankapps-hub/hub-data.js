@@ -16,6 +16,9 @@
   const STORE_PARTS = { googleInstalls: 1, appleDownloads: 1, admobRevenue: 1, crashes: 1, anrs: 1 };
   const OPS_PARTS = { opsListed: 1, opsWork: 1 };
   const WISHLIST = 'weesh';
+  // 即時的讀取或健康檢查要連續失敗多久才算數（2026-12-15）。一次失敗多半是那個伺服器換版的幾秒鐘，下一次就好了；
+  // 以前一次就發嚴重警示，一天換版十幾次就誤報十幾次。
+  const DOWN_AFTER = 90 * 1000;
 
   // 指標定義。parts 是組成這個指標的原始數列；type：count 加總、level 取每日平均、ratio 由兩個指標相除。
   // good：1 越高越好、-1 越低越好。plat：可以依平台拆開的原始數列。
@@ -74,9 +77,11 @@
     MIN: MIN, HOUR: HOUR, DAY: DAY, TZ: TZ, METRICS: METRICS, GROUPS: GROUPS, PLATS: PLATS, WISHLIST: WISHLIST, idxOf: idxOf, idxOfIso: idxOfIso, dayT: dayT,
     T0: 0, today: 0, APPS: [], APP: {}, BYKEY: {}, CATS: [], sources: {}, latest: {}, eclaw: {},
     RAW: {}, opsDaily: {}, ALERTS: [], services: [], infra: [], accounts: [],
-    // hubAt、ops.at：這個頁面讀到那一份資料的時刻。ops.missedAt：最近一次重讀沒連上伺服器的時刻（讀到了就歸零）
-    hubAt: 0,
-    ops: { ok: false, at: 0, missedAt: 0, series: [], workers: [], status: null, listing: null, chat: null, workTotals: {}, cpuFreshness: null, updatedAt: {}, recent: null }
+    // hubAt、ops.at：這個頁面讀到那一份資料的時刻。ops.missedAt：最近一次重讀沒連上伺服器的時刻（伺服器有回答就歸零）。
+    // ops.failedSince、ops.failedAt：伺服器連續回錯誤的第一次與最近一次（讀到了就歸零）；ops.down：連續回錯誤滿 OPS_DOWN_AFTER，算讀不到。
+    // 伺服器替 AI 算警示時只讀這一輪、沒有下一次，讀不到它自己先重讀，再把 OPS_DOWN_AFTER 設成 0（aihankapps-hub.js createAlerts）。
+    hubAt: 0, OPS_DOWN_AFTER: DOWN_AFTER,
+    ops: { ok: false, at: 0, missedAt: 0, failedSince: 0, failedAt: 0, down: false, series: [], workers: [], status: null, listing: null, chat: null, workTotals: {}, cpuFreshness: null, updatedAt: {}, recent: null }
   };
   let ends = {};
 
@@ -85,10 +90,13 @@
     if (!res.ok) { const e = new Error('HTTP ' + res.status); e.status = res.status; throw e; }
     return res.json();
   }
-  // 營運數據的即時讀數。伺服器回了錯誤 → null：來源讀不到。根本沒連上（頁面剛從背景或睡眠回來、網路還沒好）→ NO_ANSWER：
-  // 那是這個頁面自己的狀況，不是來源停了，所以沿用手上那一份、記下沒連上，等下一次再讀（2026-11-27）。
+  // 營運數據的即時讀數。根本沒連上（頁面剛從背景或睡眠回來、網路還沒好）→ NO_ANSWER：那是這個頁面自己的狀況，不是來源停了，
+  // 所以沿用手上那一份、記下沒連上，等下一次再讀（2026-11-27）。伺服器回了錯誤 → null：來源這一次讀不到。
+  // 一次讀不到不算數（2026-12-15）：伺服器換版的那幾秒會回 503，下一次就讀得到，以前卻每次都發嚴重警示。現在沿用手上那一份、
+  // 記下第一次與最近一次，連續讀不到滿 D.OPS_DOWN_AFTER 才算來源讀不到（手上那一份放久了頁面每 30～60 秒重讀一次，所以是第一次失敗後 90～120 秒）。
+  // 兩次失敗隔了超過 OPS_FAIL_GAP_MAX：中間這個頁面沒有在讀（背景分頁、睡眠、暫停），那段時間不能算成來源停擺，重新起算。
   const NO_ANSWER = { noAnswer: true };
-  const OPS_COPY_MAX = 90 * 1000;
+  const OPS_COPY_MAX = 90 * 1000, OPS_FAIL_GAP_MAX = 5 * MIN;
   const readOpsLatest = () => getJson(OPS + '/latest').catch(e => (e && e.status ? null : NO_ANSWER));
 
   // ---- 套用伺服器的回答 -------------------------------------------------------
@@ -128,11 +136,11 @@
     ends = {};
   }
   function applyOps(catalog, latest) {
-    const o = D.ops;
+    const o = D.ops, t = Date.now();
     if (catalog && catalog.success) o.series = catalog.series || [];
-    if (latest === NO_ANSWER) { o.missedAt = Date.now(); return; }
+    if (latest === NO_ANSWER) { o.missedAt = t; return; }
     if (latest && latest.success) {
-      o.ok = true; o.at = Date.now(); o.missedAt = 0;
+      o.ok = true; o.at = t; o.missedAt = 0; o.failedSince = 0; o.failedAt = 0; o.down = false;
       o.status = latest.status || null;
       o.listing = latest.listing || null;
       o.chat = latest.chatPending || null;
@@ -140,7 +148,11 @@
       o.cpuFreshness = latest.cpuFreshness || null;
       o.updatedAt = latest.updatedAt || {};
       o.workers = ((o.status && o.status.workers) || []).map(w => Object.assign({}, w, { app: workerApp(w.id, w.name || workerNameOf(w.id)) }));
-    } else if (latest === null) o.ok = false;
+    } else if (latest === null) {
+      if (!o.failedSince || (!o.down && t - o.failedAt > OPS_FAIL_GAP_MAX)) o.failedSince = t;
+      o.failedAt = t; o.missedAt = 0;
+      if (t - o.failedSince >= D.OPS_DOWN_AFTER) { o.down = true; o.ok = false; }
+    }
   }
   const workIds = () => D.ops.series.filter(s => s.group === 'work').map(s => s.id);
   // The monitor's name for a worker, from its status or its catalog (both carry the monitor's label).
@@ -248,6 +260,8 @@
     await Promise.all([loadOpsDaily().catch(() => {}), loadOpsRecent().catch(() => {})]);
     computeAlerts(Date.now());
   };
+  // 最近一次重讀即時讀數的結果，給右上角「自動更新」那一顆：lost 沒連上伺服器、failed 伺服器回了錯誤（兩種都沿用手上那一份）、ok 讀到了
+  D.liveRead = () => (D.ops.missedAt > 0 ? 'lost' : D.ops.failedAt > 0 ? 'failed' : 'ok');
   D.opsSeries = opsSeries;
   D.bucketize = bucketize;
   D.workIds = workIds;
@@ -389,7 +403,7 @@
 
   // ---- 警示：全部由目前的數字算出來，條件解除就消失 ------------------------------
   const RULES = [
-    ['資料來源讀不到', '每一個資料來源', '後端讀取失敗', 'crit'],
+    ['資料來源讀不到', '每一個資料來源', '後端讀取失敗；營運數據的即時讀數要連續 90 秒以上讀不到才算', 'crit'],
     ['worker 沒有在執行', '每一個 AI worker', '監控回報程序不在線上', 'crit'],
     ['worker 狀態異常', '每一個 AI worker', '監控回報「異常」或「部分異常」', 'warn'],
     ['監控資料沒有更新', '營運數據', '超過 20 分鐘沒有新的讀數', 'warn'],
@@ -397,7 +411,7 @@
     ['買家詢問等待處理', 'Wishlist.ai', '聊聊待問大於 0', 'info'],
     ['商店報表超過一週沒更新', '商店報表', '報表產生時間距今超過 8 天', 'warn'],
     ['評分低於 4.0', '每一款 APP', 'Google Play 評分低於 4.0', 'warn'],
-    ['後台服務沒有回應', '每一個後台服務', '最近一次健康檢查失敗', 'crit'],
+    ['後台服務沒有回應', '每一個後台服務', '健康檢查連續失敗 90 秒以上；每幾小時才檢查一次的後台，最近一次失敗就算', 'crit'],
     ['後台數據超過一天沒更新', '遊戲伺服器、Wishlist 後台、Railway 後台資源', '上一次匯入距今超過 36 小時', 'warn'],
     ['後台空間快滿', '每一個有空間的後台服務', '用量超過 80%（95% 以上算嚴重）', 'warn'],
     ['後台部署失敗', '每一個後台服務', '最新一次部署失敗或執行中當掉', 'crit'],
@@ -609,7 +623,9 @@
       if (!D.sources[id].ok) add('src-' + id, 'crit', (SOURCE_LABEL[id] || id) + '讀不到', '這個來源的數字目前是空的；其他來源不受影響。', { rule: RULES[0][0], go: 'sources',
         source: '管理中樞資料 /api/aihankapps/hub/data（' + id + '）', basis: { sourceId: id, ok: false } });
     });
-    if (!o.ok) add('ops-down', 'crit', '營運數據讀不到', 'AI worker 與 Wishlist 的即時數字目前是空的。', { rule: RULES[0][0], go: 'sources', source: '營運數據 /api/aihankapps/ops/latest', basis: { opsOk: false } });
+    // 讀不到要連續滿 OPS_DOWN_AFTER 才發（applyOps 讀的時候記下每一次的時刻，這裡不看時鐘）；一次讀不到只在右上角提示。
+    if (o.down) add('ops-down', 'crit', '營運數據讀不到', 'AI worker 與 Wishlist 的即時數字目前是空的。', { rule: RULES[0][0], go: 'sources', since: o.failedSince, source: '營運數據 /api/aihankapps/ops/latest',
+      basis: { opsOk: false, firstFailedAt: o.failedSince, lastFailedAt: o.failedAt } });
     o.workers.forEach(w => {
       if (w.processOnline === false && !D.betweenRounds(w)) add('worker-off-' + w.id, 'crit', w.name + ' 沒有在執行', '監控回報這個 worker 的程序不在線上。', { rule: RULES[1][0], app: w.app, go: 'live',
         source: 'MiniMax worker 監控（營運數據 /api/aihankapps/ops/latest）', basis: workerBasis(w) });
@@ -656,8 +672,13 @@
         source: '商店報表 reports/data.js（googleRating）', basis: { appKey: k, rating: r.value, date: r.date || null } });
     });
     D.services.forEach(svc => {
-      if (svc.now && svc.now.ok === false) add('svc-down-' + svc.id, 'crit', svc.name + ' 沒有回應', '最近一次健康檢查' + (svc.now.status ? '回了 ' + svc.now.status : '連不上或逾時') + '。', { rule: RULES[8][0], apps: svc.apps, since: svc.now.at, go: 'live',
-        source: '後台服務檢查 /api/aihankapps/hub/services', basis: { serviceId: svc.id, ok: false, status: svc.now.status == null ? null : svc.now.status, ms: svc.now.ms == null ? null : svc.now.ms, checkedAt: svc.now.at || null } });
+      const c = svc.now;
+      if (!c || c.ok !== false) return;
+      // 一次檢查失敗不算數：這一串失敗從第一次（failingSince，伺服器記的）到最近一次滿 DOWN_AFTER 才發，表格上那一列照樣馬上顯示沒有回應。
+      // 每幾小時才問一次的後台等不到下一次，一次就發；回答裡沒有 failingSince 的（排程腳本只問一輪，失敗時它自己會再問一次）也是。
+      if (c.failingSince && !(c.everyMinutes > 1) && c.at - c.failingSince < DOWN_AFTER) return;
+      add('svc-down-' + svc.id, 'crit', svc.name + ' 沒有回應', '最近一次健康檢查' + (c.status ? '回了 ' + c.status : '連不上或逾時') + '。', { rule: RULES[8][0], apps: svc.apps, since: c.failingSince || c.at, go: 'live',
+        source: '後台服務檢查 /api/aihankapps/hub/services', basis: { serviceId: svc.id, ok: false, status: c.status == null ? null : c.status, ms: c.ms == null ? null : c.ms, checkedAt: c.at || null, firstFailedAt: c.failingSince || null } });
     });
     D.infra.forEach(row => {
       const v = row.volume, label = row.project + ' ' + row.name, st = row.deploy && row.deploy.status;
