@@ -460,6 +460,19 @@
       "webStatus": "開發中",
       "checkedAt": "2026-12-15T07:30:37.000Z",
       "webCheckedAt": "2026-12-15T07:30:37.000Z"
+    },
+    {
+      "name": "反詐觀察紀錄",
+      "iconText": "反詐",
+      "category": "公益",
+      "desc": "公開疑似詐騙帳號與證據的觀察紀錄（2026-12-15 上線）。",
+      "source": "Web",
+      "communityId": "scam-records",
+      "webUrl": "https://eclawbot.com/scam-records/",
+      "publicWeb": true,
+      "webStatus": "已公開",
+      "checkedAt": "2026-12-15T00:00:00.000Z",
+      "webCheckedAt": "2026-12-15T00:00:00.000Z"
     }
   ]
 }
