@@ -9,7 +9,7 @@
  * backend/aihankapps-hub/, outside public/, so the public static mount can never serve them. Two exceptions: GET of
  * /alerts and /alerts/<ID> also accepts the hub reader key (AIHANKAPPS_HUB_READ_KEY, see READER_PATH), and the hub
  * mailbox /mailbox accepts a passcode derived from JWT_SECRET (派工 #25, see aihankapps-hub-mailbox.js). The Wishlist
- * gateway /gateway/wishlist/* accepts the same passcode from muse-1…muse-10 and dot only and forwards whitelisted
+ * gateway /gateway/wishlist/* accepts the same passcode from muse-1…muse-30 and dot only and forwards whitelisted
  * Wishlist admin calls with a key only this server holds (派工 #28, see aihankapps-hub-gateway.js). The task board /tasks
  * and the read-only Wishlist relay answer /relay (聊聊代問, 2026-12-15, see aihankapps-hub-relay.js) accept that passcode
  * or the administrator session. The path is reserved in

@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { validateAgents, MAX_NODES } = require('../../aihankapps-hub-agents');
+const { validateAgents, MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES } = require('../../aihankapps-hub-agents');
 const store = require('../../aihankapps-hub-store');
 const agents = require('../../../tools/aihankapps-hub/agents');
 const collect = require('../../../tools/aihankapps-hub/collect');
@@ -137,7 +137,7 @@ describe('collector', () => {
         const read = (file, enc) => {
             if (file.endsWith('state.json')) return JSON.stringify(consoleState);
             if (file.endsWith('log.jsonl')) return '\n' + logLines.join('\n');
-            return fs.readFileSync(file, enc);
+            throw Object.assign(new Error('ENOENT: ' + path.basename(file) + enc), { code: 'ENOENT' }); // no real files of this machine
         };
         const git = { ensure() {}, fetch() {}, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: () => 'mirrored' };
         const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
@@ -730,6 +730,295 @@ describe('extra tokens next to the weekly usage (Hank 2026-12-14「把額外剩�
         expect(css).toMatch(/@container \(max-width:520px\)\{\s*[^}]*\.ag-name \.ag-x,\.ag-xt\{display:none\}/);
     });
 });
+describe('every Muse the console knows is on the map (2026-12-15「Agent 動態沒有 11 以上的 muse，把類似問題都一併修復」)', () => {
+    const MIN = 60000;
+    const iso = t => new Date(t).toISOString();
+    const tab = (label, extra = {}) => ({ label, agent: 'someone_gmail_' + label, alive: true, cards: 0, undelivered: [], stuckAllow: 0, state: '', recent: [], ...extra });
+    const byId = snap => Object.fromEntries(snap.nodes.map(n => [n.id, n]));
+    const muses = snap => snap.nodes.filter(n => n.group === 'Muse').map(n => n.label);
+    // The console has run for an hour and wrote its state five seconds ago: what it does not list is not open.
+    const looking = (tabs, extra = {}) => ({ updatedAt: iso(NOW - 5000), startedAt: iso(NOW - HOUR), tabs, usage: {}, ...extra });
+    const build = (consoleState, more = {}) => agents.buildSnapshot({ now: NOW, consoleState, logLines: [], roster: null, platformWork: {}, dot: null, verifier: null, claude: null, commanderActiveAt: null, ...more });
+    const ruten = { platforms: { ruten: { primary: 'muse-13', standby: 'muse-11', standbyReady: true, stateBranch: 'wishlist/ruten-muse-state' } } };
+    const noFile = (file, enc) => { throw Object.assign(new Error('ENOENT: ' + path.basename(file) + enc), { code: 'ENOENT' }); };
+
+    test('a Muse being signed up is on the map as 入職中 with when it began, and the console draws no line to it', () => {
+        const snap = build(looking([tab('muse-1')]), { joining: { 'muse-13': NOW - 20 * MIN }, known: ['muse-1', 'muse-13'] });
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        const by = byId(snap);
+        expect(by['muse-13']).toMatchObject({ kind: 'agent', label: 'muse-13', group: 'Muse', status: 'unknown', role: '入職中（12/13 09:40 開始）' });
+        expect(by['muse-13'].meta).toEqual([['入職開始', '12/13 09:40'], ['工作總站', '入職完成前不碰它的分頁']]);
+        expect(by['muse-13'].usage).toBeUndefined();
+        expect(snap.events).toEqual(expect.arrayContaining([{ at: NOW - 20 * MIN, node: 'muse-13', kind: 'status', text: 'muse-13 開始入職（註冊、綁定中），完成前工作總站不碰它的分頁' }]));
+        expect(snap.links).toEqual(expect.arrayContaining([{ from: 'commander', to: 'muse-13', kind: 'dispatch', perHour: 0 }, { from: 'console', to: 'muse-1', kind: 'approve', perHour: 0 }]));
+        expect(snap.links.filter(l => l.from === 'console' && l.to === 'muse-13')).toEqual([]);
+        expect(by['muse-1']).toMatchObject({ status: 'idle', role: '待命' });
+        // what it already has to do is said after 入職中; the sign-up wins over a tab the console still lists
+        const busy = byId(build(looking([tab('muse-1'), tab('muse-13')]), { joining: { 'muse-13': NOW - 20 * MIN }, roster: ruten }));
+        expect(busy['muse-13']).toMatchObject({ status: 'unknown', role: '入職中（12/13 09:40 開始）；露天 主力' });
+        // a start time that cannot be read (or lies in the future) is left out, and so is the feed line; one from days ago has no feed line
+        const undated = build(looking([]), { joining: { 'muse-13': null, 'muse-14': NOW + HOUR, 'muse-15': NOW - 3 * 24 * HOUR } });
+        expect(validateAgents(undated, NOW)).toEqual(undated);
+        expect(byId(undated)['muse-13']).toMatchObject({ status: 'unknown', role: '入職中', meta: [['入職開始', '—'], ['工作總站', '入職完成前不碰它的分頁']] });
+        expect(byId(undated)['muse-14'].role).toBe('入職中');
+        expect(byId(undated)['muse-15'].role).toBe('入職中（12/10 10:00 開始）');
+        expect(undated.events).toEqual([]);
+        // only muse-N names count
+        expect(muses(build(looking([]), { joining: { 'muse-?ab12': NOW, dot: NOW, 'muse-100': NOW, 'Muse-3': NOW, 'muse-7': NOW } }))).toEqual(['muse-7']);
+    });
+
+    test('a Muse the console opened before and has no tab for now is on the map as 分頁沒開', () => {
+        const known = ['muse-1', 'muse-2', 'muse-11'];
+        const snap = build(looking([tab('muse-1')]), { known, roster: ruten });
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        const by = byId(snap);
+        expect(by['muse-2']).toMatchObject({ status: 'offline', role: '分頁沒開' });
+        expect(by['muse-2'].meta[0]).toEqual(['分頁', '總站沒看到這個 Muse 的分頁']);
+        expect(by['muse-11']).toMatchObject({ status: 'offline', role: '分頁沒開；露天 備用' });
+        expect(by['muse-1']).toMatchObject({ status: 'idle', role: '待命' });
+        expect(by['muse-1'].meta.map(m => m[0])).not.toContain('分頁');
+        // the roster names muse-13: it is drawn too, though the console never opened it
+        expect(by['muse-13']).toMatchObject({ status: 'offline', role: '分頁沒開；露天 主力' });
+        // a tab the console cannot put a name to yet may be that Muse's: not called closed
+        const maybe = byId(build(looking([tab('muse-1'), tab('muse-?a1b2'), tab('muse-?c3d4')]), { known }));
+        expect(maybe['muse-2']).toMatchObject({ status: 'unknown', role: '分頁沒開，或還在載入、停在登入頁' });
+        expect(maybe['muse-2'].meta[0]).toEqual(['分頁', '總站沒看到；有 2 個分頁還認不出是誰的']);
+        expect(Object.keys(maybe).filter(id => id.includes('?'))).toEqual([]);
+        // the console just started, or stopped writing its state: it cannot say, so the Muse is unreadable and nothing more
+        for (const state of [looking([tab('muse-1')], { startedAt: iso(NOW - 30000) }), looking([tab('muse-1')], { updatedAt: iso(NOW - agents.CONSOLE_FRESH - MIN) }), null]) {
+            const unsure = byId(build(state, { known }));
+            expect(unsure['muse-2']).toMatchObject({ status: 'unknown', role: '待命' });
+            expect(unsure['muse-2'].meta.map(m => m[0])).not.toContain('分頁');
+        }
+    });
+
+    test('Muses are in number order, two digits after one', () => {
+        const snap = build(looking([tab('muse-10'), tab('muse-2'), tab('muse-1')], { usage: { 'muse-21': { left: 40, at: iso(NOW - HOUR) } } }), { known: ['muse-11', 'muse-9', 'muse-30', 'muse-3'], joining: { 'muse-12': NOW - HOUR } });
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        expect(muses(snap)).toEqual(['muse-1', 'muse-2', 'muse-3', 'muse-9', 'muse-10', 'muse-11', 'muse-12', 'muse-21', 'muse-30']);
+    });
+
+    test('only names and the start of a sign-up leave the console files; profile folders and browser ids stay on the Mac', () => {
+        const read = (file, enc) => {
+            if (file.endsWith(path.join('muse-console', 'onboarding.json'))) return JSON.stringify({ 'muse-13': { dir: '/Users/someone/' + SECRET + '/Folder 91', ctx: SECRET, since: iso(NOW - MIN) }, 'muse-14': {}, 'muse-?ab12': { since: iso(NOW) }, dot: { since: iso(NOW) } });
+            if (file.endsWith(path.join('muse-console', 'profiles.json'))) return JSON.stringify({ 'muse-1': 'Folder 92', 'muse-12': 'Folder 93 ' + SECRET, 'someone@example.com': 'Default', 'muse-100': 'Folder 99' });
+            return noFile(file, enc);
+        };
+        const got = agents.consoleRoster(read);
+        expect(got).toEqual({ joining: { 'muse-13': NOW - MIN, 'muse-14': null }, known: ['muse-1', 'muse-12'] });
+        expect(JSON.stringify(got)).not.toMatch(/SYNTHETIC|Folder|Default|someone/);
+        // no files, or files that are not what they should be: nobody
+        expect(agents.consoleRoster(noFile)).toEqual({ joining: {}, known: [] });
+        expect(agents.consoleRoster(() => '[1,2]')).toEqual({ joining: {}, known: [] });
+        expect(agents.consoleRoster(() => 'not json')).toEqual({ joining: {}, known: [] });
+    });
+
+    test('a sign-up starting or ending is a state change: the watcher sees it and the collection sends it', async () => {
+        const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
+        let onboarding = {}, profiles = { 'muse-5': 'Folder 94' }, tabs = [tab('muse-5')], clock = NOW;
+        const read = (file, enc) => {
+            if (file.endsWith(path.join('muse-console', 'state.json'))) return JSON.stringify({ updatedAt: iso(clock - 5000), startedAt: iso(NOW - HOUR), tabs, usage: {}, dot: { state: 'READY' } });
+            if (file.endsWith(path.join('muse-console', 'onboarding.json'))) return JSON.stringify(onboarding);
+            if (file.endsWith(path.join('muse-console', 'profiles.json'))) return JSON.stringify(profiles);
+            return noFile(file, enc);
+        };
+        const roster = { platforms: { ruten: { primary: 'muse-5', standby: null, stateBranch: 'wishlist/ruten-muse-state' } } };
+        const git = { ensure() {}, fetch() {}, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: () => 'mirrored' };
+        const at = min => (clock = NOW + min * MIN);
+        const check = min => agents.checkAgents({ now: at(min), read, git, workDir });
+        const collect = min => agents.collectAgents({ now: at(min), read, git, gh: () => '[]', workDir, mirror: false });
+
+        const first = await collect(0);
+        expect(muses(first.value.agents)).toEqual(['muse-5']);
+        first.afterImport();
+        expect((await check(6)).changed).toBe(false);
+
+        // cpm begins signing muse-13 up: the console notes it and lets go of its tab
+        onboarding = { 'muse-13': { dir: '/Users/someone/' + SECRET + '/Folder 91', ctx: SECRET, since: iso(NOW + 7 * MIN) } };
+        profiles = { ...profiles, 'muse-13': 'Folder 91' };
+        expect((await check(12)).changed).toBe(true);
+        const sent = await collect(12);
+        expect(validateAgents(sent.value.agents, at(12))).toEqual(sent.value.agents);
+        expect(muses(sent.value.agents)).toEqual(['muse-5', 'muse-13']);
+        expect(byId(sent.value.agents)['muse-13']).toMatchObject({ status: 'unknown', role: '入職中（12/13 10:07 開始）' });
+        expect(JSON.stringify(sent.value)).not.toMatch(/SYNTHETIC|Folder|someone/);
+        sent.afterImport();
+        // nothing new while it goes on: the start time is written as a clock time, so the minutes passing change nothing
+        expect((await check(18)).changed).toBe(false);
+        expect((await collect(40)).skip).toBeTruthy();
+
+        // done: the note is gone and its tab is read like any other
+        onboarding = {};
+        tabs = [tab('muse-5'), tab('muse-13')];
+        expect((await check(46)).changed).toBe(true);
+        const after = await collect(46);
+        expect(byId(after.value.agents)['muse-13']).toMatchObject({ status: 'idle', role: '待命' });
+        after.afterImport();
+        // and a tab that goes away later is a change as well
+        tabs = [tab('muse-5')];
+        expect((await check(52)).changed).toBe(true);
+        expect(byId((await collect(52)).value.agents)['muse-13']).toMatchObject({ status: 'offline', role: '分頁沒開' });
+        fs.rmSync(workDir, { recursive: true, force: true });
+    });
+
+    // A full house as the hub's sign-in list allows it (muse-1…muse-30): every Muse with a tab, a usage reading with extra
+    // tokens and a dispatch, five platforms each with a primary and a standby, Dot, both tools, and a full feed.
+    const fullHouse = (count, more = {}) => {
+        const labels = Array.from({ length: count }, (_, i) => 'muse-' + (i + 1));
+        const keys = Object.keys(agents.PLATFORM_LABELS);
+        const roster = { platforms: Object.fromEntries(keys.map((k, i) => [k, { primary: labels[i], standby: labels[i + keys.length], standbyReady: i % 2 === 0, stateBranch: 'wishlist/' + k + '-muse-state' }])) };
+        const usage = Object.fromEntries(labels.map((l, i) => [l, { at: iso(NOW - HOUR), left: (i * 7) % 101, plan: '免費方案', hasExtra: true, extraLeft: 4150000000 + i, extraUsed: (i * 3) % 101, extraNoExpiry: true,
+            resetAt: iso(NOW + 3 * 24 * HOUR + i * MIN), rate: 1.25, at3: iso(NOW + 10 * HOUR + i * MIN) }]));
+        const logLines = labels.flatMap((l, i) => [
+            { at: iso(NOW - (50 - i) * MIN), ev: 'send', by: 'cli', muse: l, text: '【派工 #' + (40 + i) + '】' + SECRET },
+            { at: iso(NOW - 3 * MIN), ev: 'click', muse: l, button: SECRET }
+        ]).map(e => JSON.stringify(e));
+        const platformWork = Object.fromEntries(keys.map((k, i) => [k, { done24h: 120 + i, rounds24h: 24, skipped24h: 2, lastAt: NOW - 20 * MIN, parts: { FB: 100, Threads: 20 + i },
+            runs: Array.from({ length: 12 }, (_, r) => ({ at: NOW - (r * 15 + i) * MIN, n: 3 + r, skipped: r % 5 === 4, part: null })) }]));
+        const prs = Array.from({ length: 12 }, (_, i) => ({ number: 400 + i, state: 'MERGED', mergedAt: iso(NOW - (i * 20 + 5) * MIN), createdAt: iso(NOW - (i * 20 + 30) * MIN) }));
+        return agents.buildSnapshot({ now: NOW, consoleState: looking(labels.map(l => tab(l)), { usage, dot: { state: 'READY', busy: true } }), logLines, roster, platformWork,
+            dot: { state: { state: 'READY', busy: true }, work: agents.dotWork(prs, NOW) }, verifier: { status: 'warn', lastAt: NOW - 4 * MIN, meta: [['上次核對', '09:56'], ['這次新檢查', '3 件（3 通過、0 不通過）'], ['之前沒過、待人工看', '2 件']], events: [] },
+            claude: { windows: [{ id: 'week-all', label: '每週', usedPct: 60, resetsAt: NOW + 3 * 24 * HOUR }] }, commanderActiveAt: NOW - MIN, ...more });
+    };
+    const bytes = snap => Buffer.byteLength(JSON.stringify(snap));
+    const cutRow = snap => (byId(snap).commander.meta.find(m => m[0] === agents.CUT_ROW) || [])[1];
+
+    test('the collector cuts to the same limits the hub refuses at', () => {
+        expect(agents.LIMITS).toMatchObject({ nodes: MAX_NODES, links: MAX_LINKS, events: MAX_EVENTS, bytes: MAX_BYTES });
+        const s = snapshot();
+        s.nodes[1].role = '字'.repeat(agents.LIMITS.role);
+        s.nodes[1].meta = Array.from({ length: agents.LIMITS.meta }, (_, i) => ['第' + i + '列', '值']);
+        expect(validateAgents(s, NOW)).toEqual(s);
+        const longer = snapshot(); longer.nodes[1].role = '字'.repeat(agents.LIMITS.role + 1);
+        expect(refused(() => validateAgents(longer, NOW))).toBe('IMPORT_AGENTS');
+        const more = snapshot(); more.nodes[1].meta = Array.from({ length: agents.LIMITS.meta + 1 }, (_, i) => ['第' + i + '列', '值']);
+        expect(refused(() => validateAgents(more, NOW))).toBe('IMPORT_AGENTS');
+        // a role too long for the hub (many platforms and a dispatch after 入職中) is cut to fit, with an ellipsis
+        const platforms = Object.fromEntries(Object.keys(agents.PLATFORM_LABELS).flatMap(k => [[k, { primary: 'muse-13', standby: null, stateBranch: 'x/' + k }], [k + '-two', { primary: null, standby: 'muse-13', standbyReady: true, stateBranch: 'x/' + k + '2' }]]));
+        const crowded = build(looking([]), { joining: { 'muse-13': NOW - 20 * MIN }, roster: { platforms } });
+        expect(validateAgents(crowded, NOW)).toEqual(crowded);
+        const role = byId(crowded)['muse-13'].role;
+        expect(role).toHaveLength(agents.LIMITS.role);
+        expect(role).toMatch(/^入職中（12\/13 09:40 開始）；FB＋Threads 主力.*…$/);
+    });
+
+    test('thirty Muses with Dot, five platforms and two tools fit: 39 of 40 nodes, 77 of 80 links, nothing left out', () => {
+        const snap = fullHouse(30);
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        expect(muses(snap)).toEqual(Array.from({ length: 30 }, (_, i) => 'muse-' + (i + 1)));
+        expect(snap.nodes).toHaveLength(39);
+        // 30 派工 + 30 代按 + 5 主力 + 5 備用 + 5 核對 + Dot 的 2 條
+        expect(snap.links).toHaveLength(77);
+        expect(snap.events).toHaveLength(MAX_EVENTS);
+        expect(cutRow(snap)).toBeUndefined();
+        // well under the 48 KB the hub takes, with every Muse carrying usage, extra tokens, a dispatch and six detail rows
+        expect(bytes(snap)).toBeGreaterThan(20 * 1024);
+        expect(bytes(snap)).toBeLessThan(36 * 1024);
+        // and with ten of them not readable (signing up, tab closed) it is smaller still
+        const mixed = fullHouse(20, { joining: Object.fromEntries([21, 22, 23, 24, 25].map(n => ['muse-' + n, NOW - n * MIN])), known: [26, 27, 28, 29, 30].map(n => 'muse-' + n) });
+        expect(validateAgents(mixed, NOW)).toEqual(mixed);
+        expect(muses(mixed)).toHaveLength(30);
+        expect(mixed.nodes).toHaveLength(39);
+        expect(byId(mixed)['muse-22'].status).toBe('unknown');
+        expect(byId(mixed)['muse-28'].status).toBe('offline');
+        expect(bytes(mixed)).toBeLessThan(bytes(snap));
+    });
+
+    test('over a limit, the snapshot is cut so the hub still takes it, and it says what was left out', () => {
+        // 33 Muses make 42 nodes: the two with the least to show go (idle, no platform, no dispatch; the highest numbers first)
+        const quiet = Array.from({ length: 33 }, (_, i) => tab('muse-' + (i + 1)));
+        const roster = { platforms: Object.fromEntries(Object.keys(agents.PLATFORM_LABELS).map((k, i) => [k, { primary: 'muse-' + (33 - i), standby: null, stateBranch: 'x/' + k }])) };
+        const over = build(looking(quiet, { dot: { state: 'READY' } }), { roster, dot: { state: { state: 'READY' }, work: agents.dotWork([], NOW) }, verifier: { status: 'ok', lastAt: NOW, meta: [], events: [] },
+            joining: { 'muse-27': NOW - 20 * MIN }, logLines: [JSON.stringify({ at: iso(NOW - 2 * HOUR), ev: 'send', by: 'cli', muse: 'muse-28', text: '【派工 #41】' })] });
+        expect(validateAgents(over, NOW)).toEqual(over);
+        expect(over.nodes).toHaveLength(MAX_NODES);
+        // muse-29…33 have a platform, muse-28 a dispatch, muse-27 is being signed up: muse-26 and muse-25 are the ones to go
+        expect(muses(over)).toEqual([...Array.from({ length: 24 }, (_, i) => 'muse-' + (i + 1)), 'muse-27', 'muse-28', 'muse-29', 'muse-30', 'muse-31', 'muse-32', 'muse-33']);
+        expect(cutRow(over)).toBe('Muse：muse-25、muse-26');
+        expect(over.links.some(l => l.to === 'muse-26' || l.from === 'muse-26')).toBe(false);
+
+        const full = fullHouse(30);
+        // nothing over: nothing touched
+        expect(agents.fitSnapshot(full)).toEqual(full);
+        // too many links: the console's 代按 lines nothing went over this hour go first, then the other 代按 lines; no Muse goes
+        const idle = { ...full, links: full.links.map((l, i) => (l.kind === 'approve' && i % 2 ? { ...l, perHour: 0 } : l)) };
+        const fewer = agents.fitSnapshot(idle, { ...agents.LIMITS, links: 60 });
+        expect(validateAgents(fewer, NOW)).toEqual(fewer);
+        expect(fewer.links).toHaveLength(60);
+        expect(fewer.nodes).toHaveLength(39);
+        expect(fewer.links.filter(l => l.kind === 'approve').every(l => l.perHour > 0)).toBe(true);
+        expect(fewer.links.filter(l => l.kind !== 'approve')).toEqual(full.links.filter(l => l.kind !== 'approve'));
+        expect(cutRow(fewer)).toBe('17 條連線');
+        // too many bytes: links nothing went over, the older events (down to the 12 the page lists at a time) and the Muses' detail rows go before any Muse does
+        const small = agents.fitSnapshot(full, { ...agents.LIMITS, bytes: 22 * 1024 });
+        expect(validateAgents(small, NOW)).toEqual(small);
+        expect(bytes(small)).toBeLessThanOrEqual(22 * 1024);
+        expect(muses(small)).toHaveLength(30);
+        expect(small.events).toHaveLength(12);
+        expect(small.events).toEqual(full.events.slice(0, 12));
+        expect(cutRow(small)).toMatch(/^較舊的 28 則事件；\d+ 個 Muse 的細項$/);
+        // the other nodes' detail rows go next, and then the events still left: no Muse goes while there is anything else to take
+        const fat = { ...full, nodes: full.nodes.map(n => (n.kind === 'platform' || n.kind === 'tool' ? { ...n, meta: Array.from({ length: agents.LIMITS.meta }, (_, i) => ['第 ' + i + ' 列', '很長的細項'.repeat(24)]) } : n)) };
+        // (as it is the hub would refuse it whole: it is over the size limit)
+        expect(bytes(fat)).toBeGreaterThan(MAX_BYTES);
+        expect(refused(() => validateAgents(fat, NOW))).toBe('IMPORT_AGENTS');
+        const whole = agents.fitSnapshot(fat);
+        expect(validateAgents(whole, NOW)).toEqual(whole);
+        expect(muses(whole)).toHaveLength(30);
+        const noRows = { ...fat, events: fat.events.slice(0, 12), nodes: fat.nodes.map(n => (n.group === 'Muse' ? Object.fromEntries(Object.entries(n).filter(([k]) => k !== 'meta')) : n)) };
+        const tight = bytes(noRows) - 1024;
+        const slim = agents.fitSnapshot(fat, { ...agents.LIMITS, bytes: tight });
+        expect(validateAgents(slim, NOW)).toEqual(slim);
+        expect(bytes(slim)).toBeLessThanOrEqual(tight);
+        expect(muses(slim)).toHaveLength(30);
+        expect(slim.nodes).toHaveLength(39);
+        expect(slim.events).toHaveLength(12);
+        expect(cutRow(slim)).toBe('較舊的 28 則事件；30 個 Muse 的細項；其他 1 個節點的細項');
+        expect(slim.nodes.filter(n => n.kind === 'platform' || n.kind === 'tool').filter(n => n.meta)).toHaveLength(6);
+        const rowless = { ...full, events: full.events.slice(0, 12), nodes: full.nodes.map(n => Object.fromEntries(Object.entries(n).filter(([k]) => k !== 'meta'))) };
+        const bare = agents.fitSnapshot(full, { ...agents.LIMITS, bytes: bytes(rowless) - 300 });
+        expect(validateAgents(bare, NOW)).toEqual(bare);
+        expect(bytes(bare)).toBeLessThanOrEqual(bytes(rowless) - 300);
+        expect(muses(bare)).toHaveLength(30);
+        expect(bare.events.length).toBeLessThan(12);
+        expect(bare.events).toEqual(full.events.slice(0, bare.events.length));
+        expect(bare.nodes.filter(n => n.id !== 'commander').some(n => n.meta)).toBe(false);
+        expect(cutRow(bare)).toMatch(/^較舊的 (29|3\d|40) 則事件；30 個 Muse 的細項；其他 \d 個節點的細項$/);
+        // smaller still: only then do Muses go, the ones holding a platform last, and the row names them
+        const least = bytes({ ...rowless, events: [] });
+        const tiny = agents.fitSnapshot(full, { ...agents.LIMITS, bytes: least - 6 * 1024 });
+        expect(validateAgents(tiny, NOW)).toEqual(tiny);
+        expect(bytes(tiny)).toBeLessThanOrEqual(least - 6 * 1024);
+        expect(muses(tiny).length).toBeLessThan(24);
+        expect(muses(tiny).length).toBeGreaterThan(5);
+        expect(tiny.events).toEqual([]);
+        expect(muses(tiny)).toEqual(expect.arrayContaining(['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5']));
+        expect(cutRow(tiny)).toMatch(/^Muse：muse-\d+、.* 等 \d+ 個；/);
+        expect(cutRow(tiny).length).toBeLessThanOrEqual(120);
+        // every other kind of node stays whatever the limit: a snapshot it cannot get under comes back as far as it got
+        const stuck = agents.fitSnapshot(full, { ...agents.LIMITS, nodes: 5 });
+        expect(muses(stuck)).toEqual([]);
+        expect(stuck.nodes).toHaveLength(9);
+    });
+
+    test('the collection\'s notes repeat what was left out', async () => {
+        const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
+        const profiles = Object.fromEntries(Array.from({ length: 34 }, (_, i) => ['muse-' + (i + 1), 'Folder ' + (i + 60)]));
+        const read = (file, enc) => {
+            if (file.endsWith(path.join('muse-console', 'state.json'))) return JSON.stringify(looking([tab('muse-1')], { dot: { state: 'READY' } }));
+            if (file.endsWith(path.join('muse-console', 'profiles.json'))) return JSON.stringify(profiles);
+            return noFile(file, enc);
+        };
+        const roster = { platforms: Object.fromEntries(Object.keys(agents.PLATFORM_LABELS).map(k => [k, { primary: 'muse-1', standby: null, stateBranch: 'x/' + k }])) };
+        const git = { ensure() {}, fetch() {}, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: () => 'mirrored' };
+        const got = await agents.collectAgents({ now: NOW, read, git, gh: () => '[]', workDir, mirror: false });
+        expect(validateAgents(got.value.agents, NOW)).toEqual(got.value.agents);
+        expect(got.value.agents.nodes).toHaveLength(MAX_NODES);
+        expect(got.value.notes).toHaveLength(2);
+        expect(got.value.notes[1]).toBe('超過中樞快照上限，沒送上去的：Muse：muse-33、muse-34');
+        fs.rmSync(workDir, { recursive: true, force: true });
+    });
+});
 describe('page module', () => {
     const boot = () => {
         const window = {};
@@ -771,5 +1060,180 @@ describe('page module', () => {
         const r = p => Math.hypot(p.x - 50, p.y - 50);
         expect(r(pos.commander)).toBe(0);
         expect(r(pos['p-fb'])).toBeGreaterThan(r(pos['muse-1']));
+    });
+
+    // However many agents (2026-12-15, Muses go up to 30): `count` agents (count − 1 Muses and Dot), five platforms
+    // and two tools. The statuses go round, one in seven being signed up.
+    const crowd = (count, outer = 7) => {
+        const labels = Array.from({ length: Math.max(0, count - 1) }, (_, i) => 'muse-' + (i + 1));
+        const nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' },
+            ...labels.map((l, i) => ({ id: l, kind: 'agent', label: l, group: 'Muse', status: ['working', 'idle', 'waiting', 'resting', 'stuck', 'offline', 'unknown'][i % 7],
+                ...(i % 7 === 6 ? { role: '入職中（12/13 09:40 開始）' } : { usage: { leftPct: (i * 13) % 101 } }) })),
+            ...(count ? [{ id: 'dot', kind: 'agent', label: 'Dot', status: 'working', work: { done24h: 14, unit: '批' } }] : []),
+            ...Array.from({ length: outer }, (_, i) => ({ id: 'o-' + i, kind: i < outer - 2 ? 'platform' : 'tool', label: '外環' + i, status: 'ok' }))];
+        const links = labels.map(l => ({ from: 'commander', to: l, kind: 'dispatch', perHour: 2 }))
+            .concat(labels.slice(0, Math.max(0, outer - 2)).map((l, i) => ({ from: l, to: 'o-' + i, kind: 'assign', label: '主力' })));
+        return { v: 1, asOf: NOW, nodes, links, events: [] };
+    };
+    const agentsOf = (s, pos) => s.nodes.filter(n => n.kind === 'agent').map(n => pos[n.id]);
+    const radius = p => Math.round(Math.hypot(p.x - 50, p.y - 50) * 100) / 100;
+
+    test('however many agents there are, no two nodes overlap and none leaves the map', () => {
+        const api = boot();
+        // free space between two nodes, in % of the map's side: circles by centre and radius, platforms as whole squares
+        const gap = (a, b) => {
+            if (a.square && b.square) return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) - (a.d + b.d) / 2;
+            if (!a.square && !b.square) return Math.hypot(a.x - b.x, a.y - b.y) - (a.d + b.d) / 2;
+            const [c, q] = a.square ? [b, a] : [a, b];
+            return Math.hypot(Math.max(Math.abs(c.x - q.x) - q.d / 2, 0), Math.max(Math.abs(c.y - q.y) - q.d / 2, 0)) - c.d / 2;
+        };
+        for (const [count, outer] of [[0, 7], [1, 7], [2, 7], [5, 7], [8, 7], [9, 7], [12, 7], [13, 7], [14, 7], [15, 6], [16, 7], [20, 7], [21, 7], [22, 7], [26, 7], [31, 7], [32, 7], [31, 8], [20, 12]]) {
+            const s = crowd(count, outer), pos = api.layout(s);
+            if (s.nodes.length <= MAX_NODES) expect(validateAgents(s, NOW)).toEqual(s);
+            const shapes = s.nodes.map(n => ({ id: n.id, ...pos[n.id], square: n.kind === 'platform' }));
+            let least = Infinity;
+            shapes.forEach((a, i) => {
+                expect(a.d).toBeGreaterThan(7.5);
+                expect(Math.min(a.x - a.d / 2, a.y - a.d / 2)).toBeGreaterThanOrEqual(0);
+                expect(Math.max(a.x + a.d / 2, a.y + a.d / 2)).toBeLessThanOrEqual(100);
+                shapes.slice(i + 1).forEach(b => { least = Math.min(least, gap(a, b)); });
+            });
+            // at least half a percent of the map between any two (3 px on a 600 px map)
+            expect([count, outer, least >= 0.45]).toEqual([count, outer, true]);
+            expect(radius(pos.commander)).toBe(0);
+        }
+    });
+
+    test('up to 13 agents the ring is as it was; from 14 the circles shrink to fit one ring, from 21 there are two rings', () => {
+        const api = boot();
+        const ringsOf = count => { const s = crowd(count), ag = agentsOf(s, api.layout(s)); return { ag, radii: [...new Set(ag.map(radius))], sizes: [...new Set(ag.map(p => Math.round(p.d * 100) / 100))] }; };
+        for (const count of [1, 5, 8]) expect(ringsOf(count)).toMatchObject({ radii: [26], sizes: [12] });
+        for (const count of [9, 11, 13]) expect(ringsOf(count)).toMatchObject({ radii: [30], sizes: [12] });
+        let last = 12.01;
+        for (const count of [14, 15, 16, 18, 20]) {
+            const r = ringsOf(count);
+            expect([r.radii.length, r.sizes.length]).toEqual([1, 1]);
+            expect(r.sizes[0]).toBeLessThan(last);
+            last = r.sizes[0];
+        }
+        expect(last).toBeGreaterThan(8.5); // twenty on one ring are still 8.9 % of the map across
+        for (const count of [21, 25, 31, 32]) {
+            const r = ringsOf(count), far = Math.max(...r.radii), near = Math.min(...r.radii);
+            expect([r.radii.length, r.sizes.length]).toEqual([2, 1]);
+            expect(r.sizes[0]).toBeGreaterThanOrEqual(9);
+            expect(r.sizes[0]).toBeLessThanOrEqual(10);
+            // the first ones (muse-1…) go round the outer ring in order, the rest round the inner one; the inner ring clears the commander
+            const out = r.ag.filter(p => radius(p) === far).length;
+            expect(r.ag.slice(0, out).every(p => radius(p) === far)).toBe(true);
+            expect(r.ag.slice(out).every(p => radius(p) === near)).toBe(true);
+            expect(out).toBeGreaterThan(count - out);
+            expect(near - r.sizes[0] / 2).toBeGreaterThan(21 / 2 + 1);
+        }
+        // the rings the layout is built from hold everyone, whatever the count
+        for (let count = 0; count <= 45; count++) expect(api.layout.rings(count).reduce((sum, g) => sum + g.n, 0)).toBe(count);
+    });
+
+    test('names sit under the node up to 8 agents and on the side facing the commander from 9', () => {
+        const api = boot();
+        const few = crowd(8);
+        for (const p of agentsOf(few, api.layout(few))) expect(p.cap).toEqual({ k: 't', ox: 0, oy: 0 });
+        const many = crowd(13), pos = api.layout(many), ring = agentsOf(many, pos);
+        for (const p of ring) {
+            // the anchor is just off the circle, straight towards the centre of the map
+            const reach = p.d / 2 + 0.6, toCentre = Math.hypot(50 - p.x, 50 - p.y);
+            expect(Math.hypot(p.cap.ox, p.cap.oy)).toBeCloseTo(reach, 5);
+            expect((p.cap.ox * (50 - p.x) + p.cap.oy * (50 - p.y)) / toCentre).toBeCloseTo(reach, 5);
+        }
+        const at = angle => ring.reduce((best, p) => (Math.abs(((p.a - angle + 540) % 360) - 180) < Math.abs(((best.a - angle + 540) % 360) - 180) ? p : best));
+        // top of the ring: under the node; right: to its left; bottom: above it; left: to its right; the diagonals by a corner
+        expect([-90, 0, 90, 180].map(a => at(a).cap.k)).toEqual(['t', 'r', 'b', 'l']);
+        expect([-45, 45, 135, -135].map(a => at(a).cap.k)).toEqual(['tr', 'br', 'bl', 'tl']);
+        // platforms and tools: under the box, or above it where under would leave the map
+        const outer = many.nodes.filter(n => n.kind === 'platform' || n.kind === 'tool').map(n => pos[n.id]);
+        expect(outer.some(p => p.y > 90)).toBe(true);
+        for (const p of outer) expect(p.cap).toEqual({ k: p.y > 90 ? 'b' : 't', ox: 0, oy: 0 });
+    });
+
+    test('thirty Muses and Dot are all drawn, each with its short name in its ring, and the map says how crowded it is', () => {
+        const api = boot(), s = crowd(31), el = fakeEl();
+        expect(validateAgents(s, NOW)).toEqual(s);
+        api.mount(el, { data: { snapshot: s, importedAt: NOW } });
+        for (const n of s.nodes) expect(el.innerHTML).toContain('data-v="' + n.id + '"');
+        for (let i = 1; i <= 30; i++) expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>M' + i + '</b>');
+        expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>Dot</b><i class="t-dim">14</i></span>');
+        expect(el.innerHTML).not.toContain('<text');
+        expect(el.innerHTML).toContain('<div class="ag-stage is-many is-tight is-rings2">');
+        // each node carries its size and each name the side it sits on and how soon it gets a place (stuck and offline first)
+        const pos = api.layout(s);
+        expect(el.innerHTML).toContain('data-v="muse-1" style="left:50.00%;top:' + pos['muse-1'].y.toFixed(2) + '%;--ag-d:' + pos['muse-1'].d.toFixed(2) + ';--d:0.04s"');
+        expect(el.innerHTML).toContain('<span class="ag-name nk-agent c-t" data-x="muse-1" data-c="t" data-k="2" style="left:50.00%;');
+        expect(el.innerHTML).toContain('data-x="muse-5" data-c="' + pos['muse-5'].cap.k + '" data-k="0"');
+        expect(el.innerHTML).toMatch(/data-x="o-0" data-c="[tb]" data-k="2"/);
+        const stage = count => { const e = fakeEl(); api.mount(e, { data: { snapshot: crowd(count) } }); return /<div class="ag-stage(?: [^"]*)?">/.exec(e.innerHTML)[0]; };
+        expect([8, 9, 13, 14, 20, 21].map(stage)).toEqual(['<div class="ag-stage">', '<div class="ag-stage is-many">', '<div class="ag-stage is-many">',
+            '<div class="ag-stage is-many is-tight">', '<div class="ag-stage is-many is-tight">', '<div class="ag-stage is-many is-tight is-rings2">']);
+        // the stylesheet has what those marks stand for
+        const css = fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.css'), 'utf8');
+        expect(css).toContain('.ag-agent{width:calc(var(--ag-d,12) * 1%)');
+        for (const k of ['b', 'l', 'r', 'tl', 'tr', 'bl', 'br']) expect(css).toContain('.ag-name.c-' + k + '{');
+        for (const k of ['at-tl', 'at-bl', 'at-br']) expect(css).toContain('.ag-flychip.' + k + '{');
+        expect(css).toContain('.ag-name.is-off,.ag-chip.is-off,.ag-name.no-nm b{display:none}');
+        expect(css).toContain('.is-rings2 .ag-name.nk-agent,.is-rings2 .ag-xt{display:none}');
+        expect(css).toMatch(/\.ag-stage-wrap\{[^}]*overflow-x:clip/);
+    });
+
+    test('a Muse being signed up or with its tab closed is drawn like any other, and its detail says which', () => {
+        const api = boot(), s = snapshot();
+        s.nodes.push({ id: 'muse-13', kind: 'agent', label: 'muse-13', role: '入職中（12/13 09:40 開始）', status: 'unknown', group: 'Muse', meta: [['入職開始', '12/13 09:40'], ['工作總站', '入職完成前不碰它的分頁']] },
+            { id: 'muse-11', kind: 'agent', label: 'muse-11', role: '分頁沒開；露天 備用', status: 'offline', group: 'Muse', usage: { leftPct: 40 }, meta: [['分頁', '總站沒看到這個 Muse 的分頁']] },
+            { id: 'muse-12', kind: 'agent', label: 'muse-12', role: '待命', status: 'resting', group: 'Muse', usage: { leftPct: 0 } });
+        expect(validateAgents(s, NOW)).toEqual(s);
+        const aside = { innerHTML: '' };
+        const el = { ...fakeEl(), querySelector: q => (q === '.ag-detail' ? aside : { classList: { add() {} } }) };
+        el.addEventListener = (t, f) => { el.listeners[t] = f; };
+        api.mount(el, { data: { snapshot: s, importedAt: NOW } });
+        const nameOf = id => { const rest = el.innerHTML.split('data-v="' + id + '"')[1] || ''; return rest.slice(rest.indexOf('<span class="ag-name')).split('</span>')[0]; };
+        const open = id => { el.listeners.click({ target: { closest: () => ({ getAttribute: k => (k === 'data-ag' ? 'node' : id) }) } }); return aside.innerHTML; };
+        expect(el.innerHTML).toContain('aria-label="muse-13，讀不到，點看詳情"');
+        expect(nameOf('muse-13')).toContain('<b>muse-13</b><i class="t-dim">讀不到</i>');
+        const signing = open('muse-13');
+        expect(signing).toContain('<h3>muse-13</h3></div><p class="ag-sub">入職中（12/13 09:40 開始）</p><span class="ag-tag t-dim">讀不到</span>');
+        expect(signing).toContain('入職完成前不碰它的分頁');
+        expect(nameOf('muse-11')).toContain('<b>muse-11</b><i class="t-bad">離線</i>');
+        expect(open('muse-11')).toContain('<p class="ag-sub">分頁沒開；露天 備用</p><span class="ag-tag t-bad">離線</span>');
+        // the open node clicked again goes back to the overview: it counts the closed one with 卡住／離線, and its usage list
+        // has every Muse, the one whose usage was never read too (a Muse missing from that list looks like a Muse missing)
+        const overview = open('muse-11');
+        expect(overview).toContain('<h3>總覽</h3>');
+        expect(overview).toContain('<div class="ag-stat"><span>卡住／離線</span><b>1</b></div>');
+        expect(overview).toContain('<b>muse-11</b><span class="t-ok">每週 40%</span>');
+        expect(overview).toContain('data-v="muse-13"><b>muse-13</b><span class="t-dim">每週 —</span><span class="t-dim">還沒讀到用量</span></button>');
+        expect((overview.match(/class="ag-use"/g) || []).length).toBe(4);
+        expect(overview).not.toContain('<b>FB</b><span class="t-dim">每週');
+        // the longest status is short beside the ring and whole where there is room and for screen readers
+        expect(nameOf('muse-12')).toContain('<i class="t-rev">充電中</i>');
+        expect(el.innerHTML).toContain('aria-label="muse-12，用量用完・充電中，每週剩 0%');
+        expect(open('muse-12')).toContain('<span class="ag-tag t-rev">用量用完・充電中</span>');
+    });
+
+    test('labels are kept only where they cover nothing: the first free place wins and later ones keep clear of earlier ones', () => {
+        const pick = boot().layout.pick;
+        const S = { left: 0, top: 0, right: 200, bottom: 200 };
+        const rect = (l, t, w, h) => ({ l, t, r: l + w, b: t + h });
+        const node = { x: 100, y: 100, rad: 20 }, plat = rect(150, 150, 30, 30);
+        expect(pick(S, [node, plat], [[rect(10, 10, 40, 12)]], 1)).toEqual([0]);
+        // on the circle: the second place is taken; on a node whichever place: nowhere (-1)
+        expect(pick(S, [node, plat], [[rect(90, 90, 40, 12), rect(10, 30, 40, 12)], [rect(95, 95, 10, 10), rect(155, 155, 10, 10)]], 1)).toEqual([1, -1]);
+        // a label may pass a circle its box does not reach: the corner at (121,121) is 29.7 from the centre, the one at (110,110) 14.1
+        expect(pick(S, [node], [[rect(121, 121, 30, 12)]], 1)).toEqual([0]);
+        expect(pick(S, [node], [[rect(110, 110, 30, 12)]], 1)).toEqual([-1]);
+        // nearer than the padding counts as covering: radius 20 and 1 of padding make 21 the nearest it may come
+        expect(pick(S, [node], [[rect(120.5, 94, 30, 12)], [rect(121, 94, 30, 12)]], 1)).toEqual([-1, 0]);
+        // nothing leaves the map
+        expect(pick(S, [], [[rect(-1, 10, 40, 12)], [rect(170, 10, 40, 12)], [rect(10, 195, 40, 12)], [rect(0, 0, 200, 200)]], 1)).toEqual([-1, -1, -1, 0]);
+        // what is kept stays; a later one that would touch it takes its next place; one with nowhere to go takes no room
+        expect(pick(S, [], [[rect(10, 10, 40, 12)], [rect(30, 15, 40, 12), rect(10, 22.5, 40, 12), rect(10, 40, 40, 12)], [rect(60, 10, 40, 12)], [rect(200, 0, 10, 10)], [rect(150, 0, 10, 10)]], 1)).toEqual([0, 2, 0, -1, 0]);
+        // a place with nothing in it (a label that is not shown) is passed over
+        expect(pick(S, [node], [[null, rect(10, 10, 40, 12)], [null]], 1)).toEqual([1, -1]);
     });
 });

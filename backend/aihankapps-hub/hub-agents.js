@@ -37,6 +37,10 @@
   };
   const EVENT = { listed: '上架', skipped: '跳過一輪', verified: '核對通過', failed: '核對沒過', approval: '等批准', reconnect: '分頁修復', undelivered: '可能沒送到', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
   const st = s => STATUS[s] || STATUS.unknown;
+  // 星圖上貼在圓旁邊的狀態字：太長的用短的（詳情和朗讀仍是完整的字）
+  const CAPTION = { resting: '充電中' };
+  // 字要收起來時誰先留：卡住、離線 → 等批准 → 工作中 → 其他
+  const TONE_RANK = { bad: 0, warn: 1, ok: 2, rev: 3, gold: 3, dim: 4 };
   // 額外符元（12/14 Hank「把額外剩餘用量資訊也標在中樞Agent 動態裡面」）：有才顯示（沒有額外符元的 Muse 不列這一項）。
   // left 是剩幾個符元，null＝有但讀不到剩多少；每週剩 3% 以下（交接線）還有額外符元時，就是接著用額外符元（同工作總站的判斷）。
   const extraOf = u => (!u || u.extraLeft === undefined ? null
@@ -45,27 +49,70 @@
   const extraLine = x => '額外符元 ' + (x.out ? '用完' : x.left == null ? '有（讀不到剩多少）' : big(x.left)) + (x.used ? '（已用 ' + x.used + '%）' : '');
   const usageTone = u => { const x = extraOf(u); return !u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : x && !x.out ? 'rev' : 'bad'; };
 
-  // ---- 版面：從資料算位置（百分比座標，0–100） ----------------------------------------
+  // ---- 版面：從資料算位置與大小（單位都是星圖邊長的百分比，0–100；不看畫面寬度） ----------------
+  // Agent 再多也不互相壓到（2026-12-15 回報「Agent 動態沒有 11 以上的 muse」，Muse 會開到 30 個）：
+  //   8 個以內一圈、半徑 26，9–13 個一圈、半徑 30（都照舊）；14–20 個還是一圈，圓隨數量縮小到剛好排得下；
+  //   21 個以上分內外兩圈（外圈從正上方順時針排前面的，內圈接著排），圓的大小取兩圈都排得下的最大值（最大 10）。
+  // Agent 的圓最外只到外圈方塊最靠內的角（R2 − 邊長×√2/2）之內，所以不會碰到平台和工具。
+  // 名稱和狀態的位置也在這裡定：8 個以內在圓的正下方（照舊）；9 個以上放在圓朝中心的那一側，
+  // 貼著圓（正上下左右的貼邊、斜角的貼角），才不會壓到同一圈的下一個圓。外圈方塊的字在方塊下方，
+  // 太靠星圖下緣的改放上方。字會不會壓到東西要量過才知道，那一步在 arrange。
+  const GEO = { cmd: 21, agent: 12, two: 10, box: 10.5, r2: 44, gap: 1, clear: 0.5, hub: 1.2, cap: 0.6 };
+  function agentRings(n) {
+    const edge = GEO.r2 - GEO.box * Math.SQRT1_2 - GEO.clear;
+    if (n <= 8) return [{ n, r: 26, d: GEO.agent }];
+    if (n <= 13) return [{ n, r: 30, d: GEO.agent }];
+    if (n <= 20) { const k = Math.sin(Math.PI / n), d = Math.min(GEO.agent, (2 * edge * k - GEO.gap) / (1 + k)); return [{ n, r: edge - d / 2, d }]; }
+    const fits = (r, d) => Math.floor(Math.PI / Math.asin(Math.min(1, (d + GEO.gap) / (2 * r))));
+    for (let t = GEO.two * 10; t >= 20; t--) {
+      const d = t / 10, rb = edge - d / 2, ra = rb - d - GEO.gap;
+      if (ra - d / 2 < GEO.cmd / 2 + GEO.hub) continue;
+      const nb = fits(rb, d), na = fits(ra, d);
+      if (na + nb < n) continue;
+      const outer = Math.max(n - na, Math.min(nb, Math.round(n * rb / (ra + rb))));
+      return [{ n: outer, r: rb, d }, { n: n - outer, r: ra, d, turn: 180 / Math.max(1, n - outer) }];
+    }
+    return [{ n, r: edge - 1, d: 2 }];
+  }
+  const CAP_SIDES = ['r', 'br', 'b', 'bl', 'l', 'tl', 't', 'tr'];
+  // 字貼在圓的哪一側：k 是貼的位置（t＝字在圓下方、b＝上方、l／r＝字的左／右邊貼著圓、tl 等＝字的那個角貼著圓），
+  // ox、oy 是斜角時從圓心到那個角的位移
+  function capOf(a, d, inward) {
+    if (!inward) return { k: 't', ox: 0, oy: 0 };
+    const rad = a * Math.PI / 180, reach = d / 2 + GEO.cap;
+    return { k: CAP_SIDES[((Math.round(a / 45) % 8) + 8) % 8], ox: -reach * Math.cos(rad), oy: -reach * Math.sin(rad) };
+  }
+  const stageOf = new WeakMap();
   function layout(snap) {
     const pos = {}, nodes = snap.nodes;
     const core = nodes.filter(n => n.kind === 'commander');
     const inner = nodes.filter(n => n.kind === 'agent');
     const outer = nodes.filter(n => n.kind !== 'commander' && n.kind !== 'agent');
-    core.forEach((n, i) => { pos[n.id] = { x: 50 + (i ? (i % 2 ? 9 : -9) : 0), y: 50, a: 0, ring: 0 }; });
-    const R1 = inner.length > 8 ? 30 : 26, R2 = 43;
-    inner.forEach((n, i) => { const a = -90 + (360 / Math.max(1, inner.length)) * i; pos[n.id] = at(a, R1, 1); });
+    core.forEach((n, i) => { pos[n.id] = { x: 50 + (i ? (i % 2 ? 9 : -9) : 0), y: 50, a: 0, ring: 0, d: GEO.cmd }; });
+    const rings = agentRings(inner.length), R2 = GEO.r2;
+    let done = 0;
+    rings.forEach(g => {
+      inner.slice(done, done + g.n).forEach((n, i) => { const a = -90 + (g.turn || 0) + (360 / Math.max(1, g.n)) * i; pos[n.id] = { ...at(a, g.r, 1), d: g.d, cap: capOf(a, g.d, inner.length > 8) }; });
+      done += g.n;
+    });
     // 外環：每個平台排在它主力 Agent 的方向附近，其餘（工具、沒主力的平台）補進空隙
     const owner = {};
     snap.links.forEach(l => { if (l.kind === 'assign' && pos[l.from] && owner[l.to] == null) owner[l.to] = pos[l.from].a; });
     const placed = [], free = [];
     outer.forEach(n => (owner[n.id] != null ? placed : free).push(n));
     const slots = Math.max(outer.length, 8), step = 360 / slots, taken = new Set();
+    const box = Math.min(GEO.box, (2 * R2 * Math.sin(Math.PI / slots) - GEO.gap) / Math.SQRT2);
     const near = a => { let best = 0, d = 1e9; for (let s = 0; s < slots; s++) { if (taken.has(s)) continue; const sa = -90 + step * s, dd = Math.abs(((a - sa + 540) % 360) - 180); if (dd < d) { d = dd; best = s; } } taken.add(best); return -90 + step * best; };
-    placed.forEach(n => { pos[n.id] = at(near(owner[n.id]), R2, 2); });
-    free.forEach(n => { pos[n.id] = at(near(90 + 30 * free.indexOf(n)), R2, 2); });
+    const put = (n, a) => { const p = at(a, R2, 2); pos[n.id] = { ...p, d: box, cap: { k: p.y + box / 2 + 3.5 > 100 ? 'b' : 't', ox: 0, oy: 0 } }; };
+    placed.forEach(n => put(n, near(owner[n.id])));
+    free.forEach(n => put(n, near(90 + 30 * free.indexOf(n))));
+    // 星圖要帶的記號（見 hub-agents.css）：9 個以上 is-many、14 個以上 is-tight、兩圈 is-rings2
+    stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
     return pos;
   }
   function at(a, r, ring) { const rad = a * Math.PI / 180; return { x: 50 + r * Math.cos(rad), y: 50 + r * Math.sin(rad), a, ring }; }
+  // 純計算的兩個部分掛在 layout 上，測試直接呼叫（不多佔一個全域名稱）
+  layout.rings = agentRings; layout.pick = pickSpots;
 
   // ---- 節點畫法（照 kind 註冊；沒註冊的用 generic） ----------------------------------------
   function ring(n) {
@@ -78,9 +125,9 @@
         '<circle cx="' + (60 + 54 * Math.cos(la)).toFixed(1) + '" cy="' + (60 + 54 * Math.sin(la)).toFixed(1) + '" r="3.2" class="ag-tick"/>' : '') +
       '<circle cx="60" cy="60" r="45" class="ag-track thin"/>' +
       (rv ? '<circle cx="60" cy="60" r="45" class="ag-rev" stroke-dasharray="' + (C2 * rPct / 100).toFixed(1) + ' ' + C2.toFixed(1) + '" transform="rotate(-90 60 60)"/>' : '') +
-      '<circle cx="60" cy="60" r="37" class="ag-core t-' + st(n.status)[1] + '"/>' +
-      '<text x="60" y="56" class="ag-t1">' + esc(short(n.label)) + '</text>' +
-      '<text x="60" y="76" class="ag-t2 t-' + usageTone(u) + '">' + (u ? u.leftPct + '%' : esc(n.work && n.work.done24h != null ? num(n.work.done24h) : '')) + '</text></svg>';
+      '<circle cx="60" cy="60" r="37" class="ag-core t-' + st(n.status)[1] + '"/></svg>' +
+      // 圓裡的兩行字（簡稱、每週剩餘）用一般文字疊在圓上：圓縮小時字不跟著縮到看不見（窄畫面只留簡稱）
+      '<span class="ag-nt" aria-hidden="true"><b>' + esc(short(n.label)) + '</b><i class="t-' + usageTone(u) + '">' + (u ? u.leftPct + '%' : esc(n.work && n.work.done24h != null ? num(n.work.done24h) : '')) + '</i></span>';
   }
   const short = label => { const m = /^muse-(\d+)$/i.exec(label); return m ? 'M' + m[1] : label.length > 6 ? label.slice(0, 6) : label; };
   function sats(n) {
@@ -136,7 +183,7 @@
       const f = l.kind === 'dispatch' ? 0.45 : 0.5, x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
       const text = l.kind === 'dispatch' ? (l.perHour ? l.perHour + '/時' : '') : (l.label || LINK[l.kind][0]);
       if (!text) return '';
-      return '<button type="button" class="ag-chip t-' + LINK[l.kind][1] + '" data-ag="link" data-v="' + i + '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%" aria-label="' + esc(linkName(snap, l)) + '，點看詳情">' + esc(text) + '</button>';
+      return '<button type="button" class="ag-chip t-' + LINK[l.kind][1] + '" data-ag="link" data-v="' + i + '" data-p="' + (l.kind === 'dispatch' ? 1e6 - Math.min(l.perHour || 0, 9e5) : l.kind === 'assign' ? 1e6 + 1 : 1e6 + 2) + '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%" aria-label="' + esc(linkName(snap, l)) + '，點看詳情">' + esc(text) + '</button>';
     }).join('');
   }
   const byId = snap => { const m = {}; snap.nodes.forEach(n => { m[n.id] = n; }); return m; };
@@ -198,12 +245,14 @@
     });
     return head('飛輪：主力與備用輪替', '每個平台一個主力、一個備用。主力每週用量到 5% 而且額外用量剩不到 1 億時，備用進場接手；沒有備用的平台改成省用量跳輪。', '規則 v2', 'gold') + rows.join('');
   }
-  // 誰還能接工作：每個有用量的 Agent 一列，每週剩多少、額外符元剩多少（沒有就寫「沒有」）；點一列看那個 Agent
+  // 誰還能接工作：每個有用量的 Agent 一列，每週剩多少、額外符元剩多少（沒有就寫「沒有」）；點一列看那個 Agent。
+  // 還沒讀到用量的 Muse（入職中、分頁還沒開過）也有一列，寫「還沒讀到用量」，這張表才是每個 Muse 都在（12/15）
   function usageTable(agents) {
-    const rows = agents.filter(n => n.usage).map(n => {
+    const rows = agents.filter(n => n.usage || n.group === 'Muse').map(n => {
       const u = n.usage, x = extraOf(u);
-      return '<button type="button" class="ag-use" data-ag="node" data-v="' + esc(n.id) + '"><b>' + esc(n.label) + '</b><span class="t-' + usageTone(u) + '">每週 ' + u.leftPct + '%</span>' +
-        '<span class="' + (x ? (x.out ? 't-bad' : 't-rev') : 't-dim') + '">' + (x ? esc(extraLine(x).replace('額外符元 ', '額外 ')) + (x.on ? '・正在用' : '') : '額外 沒有') + '</span></button>';
+      return '<button type="button" class="ag-use" data-ag="node" data-v="' + esc(n.id) + '"><b>' + esc(n.label) + '</b>' + (u ? '<span class="t-' + usageTone(u) + '">每週 ' + u.leftPct + '%</span>' +
+        '<span class="' + (x ? (x.out ? 't-bad' : 't-rev') : 't-dim') + '">' + (x ? esc(extraLine(x).replace('額外符元 ', '額外 ')) + (x.on ? '・正在用' : '') : '額外 沒有') + '</span>'
+        : '<span class="t-dim">每週 —</span><span class="t-dim">還沒讀到用量</span>') + '</button>';
     });
     return rows.length ? '<h4>用量：誰還能接工作</h4><div class="ag-uses">' + rows.join('') + '</div>' : '';
   }
@@ -221,13 +270,14 @@
     const pos = layout(snap);
     const nodes = snap.nodes.map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
-      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--d:' + (0.08 * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
-        (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + '" data-x="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
+      // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
+      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
+        (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + ' c-' + p.cap.k + '" data-x="' + esc(n.id) + '" data-c="' + p.cap.k + '" data-k="' + TONE_RANK[st(n.status)[1]] + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-r:' + (p.d / 2).toFixed(2) + 'cqw;--ox:' + p.cap.ox.toFixed(2) + 'cqw;--oy:' + p.cap.oy.toFixed(2) + 'cqw"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(CAPTION[n.status] || st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
       '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元</p></div>' +
       '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p></header>' +
-      '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage">' +
+      '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '">' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
       linkChips(snap, pos) + nodes +
@@ -244,7 +294,88 @@
   // 同一個標籤的備用位置（圓環的左、右、上），名稱下方會壓到外圈節點或別的標籤時才用（見 settle）
   function extraSpare(n, p) {
     const x = n.kind === 'agent' ? extraOf(n.usage) : null;
-    return x ? '<span class="ag-xt ' + extraCls(x) + '" data-x="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%" aria-hidden="true" hidden>' + esc(extraShort(x)) + '</span>' : '';
+    return x ? '<span class="ag-xt ' + extraCls(x) + '" data-x="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-r:' + (p.d / 2).toFixed(2) + 'cqw" aria-hidden="true" hidden>' + esc(extraShort(x)) + '</span>' : '';
+  }
+  // 星圖上的字量過才留（12/15）：名稱與狀態、連線上的小標籤、「⟳ 飛輪」，會壓到節點、壓到已經留下的字或超出星圖的，
+  // 先試別的擺法，都不行就收起來（詳情和總覽裡都還看得到），所以不管有幾個 Agent、畫面多寬，星圖上的東西不會互相蓋住。
+  //   Agent 的名稱＋狀態：卡住、等批准的先挑位置；放不下先收名稱（圓裡已經有簡稱），再不行整個收
+  //   平台、工具的字：方塊下方 → 上方 → 右邊 → 左邊，用第一個空的
+  //   「⟳ 飛輪」：原位（金色軌道上）放不下就移到星圖的角落（左上 → 左下 → 右下，用第一個空的）；它是看飛輪詳情的唯一入口，不收
+  //   連線上的小標籤：往來最多的先留
+  // 額外符元的標籤接著由 settle 放。節點的位置和大小不在這裡決定（layout 算好的，本來就不相疊）。
+  //
+  // pickSpots 是其中純計算的部分（不碰畫面）：照順序替每個項目挑第一個放得下的擺法。放得下＝整個在星圖裡，而且離每個不能壓的
+  // 東西、每個已經留下的框至少 pad。S：星圖的框（left、top、right、bottom）；fixed：不能壓的東西，圓 {x,y,rad} 或框 {l,t,r,b}；
+  // items：每個項目可用的擺法（框，喜歡的排前面；null＝那個擺法沒有東西）。回傳每個項目用第幾個擺法，-1＝都放不下（它不佔位置）。
+  function pickSpots(S, fixed, items, pad) {
+    const kept = fixed.slice();
+    const hits = (a, o) => (o.rad ? Math.hypot(Math.max(a.l, Math.min(o.x, a.r)) - o.x, Math.max(a.t, Math.min(o.y, a.b)) - o.y) < o.rad + pad
+      : a.l < o.r + pad && o.l < a.r + pad && a.t < o.b + pad && o.t < a.b + pad);
+    const free = a => !!a && a.l >= S.left && a.r <= S.right && a.t >= S.top && a.b <= S.bottom && !kept.some(o => hits(a, o));
+    return items.map(spots => { const k = spots.findIndex(free); if (k >= 0) kept.push(spots[k]); return k; });
+  }
+  const BOX_SIDES = ['t', 'b', 'l', 'r'], FLY_SPOTS = ['', 'at-tl', 'at-bl', 'at-br'];
+  function arrange(root, S) {
+    const PAD = 1;
+    const all = sel => [...root.querySelectorAll(sel)];
+    const box = els => {
+      const rs = els.map(e => e.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+      return rs.length ? { l: Math.min(...rs.map(r => r.left)), t: Math.min(...rs.map(r => r.top)), r: Math.max(...rs.map(r => r.right)), b: Math.max(...rs.map(r => r.bottom)) } : null;
+    };
+    const words = e => [...e.querySelectorAll('b, i')];
+    const sorted = (list, attr) => list.map((e, i) => [Number(e.getAttribute(attr)) || 0, i, e]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+    const agents = sorted(all('.ag-name.nk-agent'), 'data-k'), boxes = all('.ag-name.nk-box'), chips = sorted(all('.ag-chip'), 'data-p'), fly = root.querySelector('.ag-flychip');
+    const sideOf = (e, k) => { BOX_SIDES.forEach(c => e.classList.remove('c-' + c)); e.classList.add('c-' + k); };
+    const flyTo = k => { FLY_SPOTS.forEach(c => c && fly.classList.remove(c)); if (k) fly.classList.add(k); };
+    // 1. 全部回到原樣，再每種擺法整批換、整批量（一個東西的擺法不影響別的東西的位置，所以可以先量完再挑）
+    agents.concat(chips).forEach(e => e.classList.remove('is-off', 'no-nm'));
+    boxes.forEach(e => e.classList.remove('is-off'));
+    // 節點：圓用圓心和半徑，方塊用整個框（進場動畫中的節點還在放大，大小用版面上的，不用畫面上量到的）
+    const nodes = all('.ag-node').map(n => {
+      const r = n.getBoundingClientRect(), x = (r.left + r.right) / 2, y = (r.top + r.bottom) / 2, h = n.offsetWidth / 2;
+      return n.classList.contains('ag-plat') ? { l: x - h, t: y - h, r: x + h, b: y + h } : { x, y, rad: h };
+    }).filter(o => (o.rad || o.r - o.l) > 0);
+    const full = agents.map(e => box(words(e))), chipAt = chips.map(e => box([e]));
+    agents.forEach(e => e.classList.add('no-nm'));
+    const less = agents.map((e, i) => { const a = box(words(e)); return a && full[i] && a.b - a.t < full[i].b - full[i].t ? a : null; });
+    agents.forEach(e => e.classList.remove('no-nm'));
+    const sides = boxes.map(e => { const first = e.getAttribute('data-c') || 't'; return [first].concat(BOX_SIDES.filter(k => k !== first)); });
+    const boxAt = boxes.map(() => []);
+    BOX_SIDES.forEach((_, k) => { boxes.forEach((e, i) => sideOf(e, sides[i][k])); boxes.forEach((e, i) => boxAt[i].push(box(words(e)))); });
+    const flyAt = fly ? FLY_SPOTS.map(k => { flyTo(k); return box([fly]); }) : [];
+    // 2. 挑：Agent 的字 → 平台與工具的字 → 飛輪；它們都定了之後才輪到連線上的小標籤
+    const items = full.map((a, i) => [a, less[i]]).concat(boxAt, fly ? [flyAt] : []);
+    const got = pickSpots(S, nodes, items, PAD);
+    // 飛輪都放不下時留在左上角（不收），那個位置一樣算佔用
+    const flyGot = fly && got[got.length - 1] < 0 ? 1 : fly ? got[got.length - 1] : 0;
+    const kept = nodes.concat(items.map((spots, i) => (fly && i === items.length - 1 ? flyAt[flyGot] : spots[got[i]])).filter(Boolean));
+    const chipGot = pickSpots(S, kept, chipAt.map(a => [a]), PAD);
+    // 3. 照挑的結果擺
+    agents.forEach((e, i) => { if (full[i] && got[i]) e.classList.add(got[i] === 1 ? 'no-nm' : 'is-off'); });
+    boxes.forEach((e, i) => { const k = got[agents.length + i]; sideOf(e, sides[i][Math.max(k, 0)]); if (k < 0 && boxAt[i].some(Boolean)) e.classList.add('is-off'); });
+    if (fly) flyTo(FLY_SPOTS[flyGot]);
+    chips.forEach((e, i) => { if (chipAt[i] && chipGot[i] < 0) e.classList.add('is-off'); });
+  }
+  // 星圖的寬度變了（視窗縮放、捲軸出現）或字型載完（字寬會變）就重排一次；每個掛載點只留一個觀察器
+  const watching = new WeakMap();
+  let fontsHooked = false, lastRoot = null;
+  function watch(root, stage) {
+    lastRoot = root;
+    const fonts = window.document && window.document.fonts;
+    if (!fontsHooked && fonts && typeof fonts.addEventListener === 'function') { fontsHooked = true; fonts.addEventListener('loadingdone', () => { if (lastRoot) settle(lastRoot); }); }
+    const had = watching.get(root);
+    if (had && had.stage === stage) return;
+    if (had) had.observer.disconnect();
+    if (typeof window.ResizeObserver !== 'function') { watching.delete(root); return; }
+    let width = stage.getBoundingClientRect().width;
+    const observer = new window.ResizeObserver(() => {
+      if (stage.isConnected === false) { observer.disconnect(); if ((watching.get(root) || {}).stage === stage) watching.delete(root); return; }
+      const w = stage.getBoundingClientRect().width;
+      if (Math.abs(w - width) < 0.5) return;
+      width = w; settle(root);
+    });
+    observer.observe(stage);
+    watching.set(root, { stage, observer });
   }
   // 額外符元的標籤擺在不壓到東西的地方（12/14）：先放名稱下方；那裡壓到節點、連線標籤或別的名稱時，依序試圓環朝中心的那側、
   // 上方、外側，用第一個空的；都不空就不畫在星圖上（總覽的用量表一定有）。窄畫面（≤520px）星圖不畫這些標籤。
@@ -254,7 +385,9 @@
     const stage = root.querySelector('.ag-stage');
     if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
     const S = stage.getBoundingClientRect();
+    watch(root, stage);
     if (!S.width) return;
+    arrange(root, S);
     const rect = (e, own) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, own }; };
     const nodeBox = n => { const w = n.offsetWidth, h = n.offsetHeight, x = S.left + n.offsetLeft, y = S.top + n.offsetTop; return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, w }; };
     const owner = e => { const l = e.closest('.ag-name'); return l ? l.getAttribute('data-x') : null; };
@@ -272,7 +405,8 @@
         const inward = parseFloat(t.style.left) > 50 ? 's-l' : 's-r';
         const sides = [inward, 's-u', inward === 's-l' ? 's-r' : 's-l'];
         t.hidden = false;
-        const side = sides.find(c => { t.classList.remove('s-l', 's-r', 's-u'); t.classList.add(c); return free(rect(t), id); });
+        // beside the ring it may not sit on its own name either (the name is on the ring's inner side when there are many)
+        const side = sides.find(c => { t.classList.remove('s-l', 's-r', 's-u'); t.classList.add(c); return free(rect(t), ''); });
         // nowhere free (or a narrow map, where these tags are not drawn): not on the map; the overview lists it
         if (side) { label.classList.add('x-out'); at = rect(t, id); } else { t.hidden = true; t.classList.remove('s-l', 's-r', 's-u'); label.classList.add('x-out'); return; }
       }

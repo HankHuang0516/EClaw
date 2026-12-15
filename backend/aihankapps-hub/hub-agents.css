@@ -10,13 +10,14 @@
 .ag-legend{margin:0;font-size:12.5px;color:var(--ag-ink-2)}
 .ag-asof{margin:0;text-align:right;font-size:12.5px;color:var(--ag-ink-2);line-height:1.5}.ag-asof b{color:var(--ag-ok);font-family:var(--mono,ui-monospace,monospace)}
 .ag-body{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
-.ag-stage-wrap{flex:999 1 520px;min-width:0}
+/* 掃描光束是一個轉動的方框，轉到斜的時候四個角會超出星圖；橫向裁掉，窄畫面才不會多出左右捲動 */
+.ag-stage-wrap{flex:999 1 520px;min-width:0;overflow-x:clip}
 .ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
   background-size:auto,32px 32px,32px 32px}
 .ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
-.ag-orbit.o2{inset:7%;border:1px solid rgba(94,234,212,.16)}
-.ag-sweep{position:absolute;inset:7%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
+.ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16)}
+.ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
 .ag-orbit.fly{inset:24%;border:2px dashed rgba(251,191,36,.34);animation:ag-spin 40s linear infinite}
 .ag-links{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ag-ln{stroke-width:.45;stroke:currentColor;opacity:.42;vector-effect:non-scaling-stroke;stroke-width:2}
@@ -37,33 +38,49 @@
 .ag-cmd-t{position:relative;font-size:clamp(11px,2.4cqw,20px);color:var(--ag-hi);letter-spacing:.08em}
 .ag-cmd-s,.ag-cmd-u{position:relative;font:clamp(9px,1.35cqw,12px)/1.3 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
 .ag-cmd-u{font-weight:700}
-/* Agent */
-.ag-agent{width:12%;aspect-ratio:1/1;border-radius:50%}
+/* Agent：直徑由版面給（--ag-d，星圖邊長的百分比；Agent 多的時候會縮小） */
+.ag-agent{width:calc(var(--ag-d,12) * 1%);aspect-ratio:1/1;border-radius:50%}
 .ag-ring{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ag-track{fill:none;stroke:rgba(255,255,255,.1);stroke-width:7}.ag-track.thin{stroke:rgba(167,139,250,.15);stroke-width:3}
 .ag-arc{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round}
 .ag-tick{fill:var(--ag-bad)}
 .ag-rev{fill:none;stroke:var(--ag-rev);stroke-width:3;stroke-linecap:round;animation:ag-breathe 3s ease-in-out infinite}
 .ag-core{fill:#06101c;stroke:currentColor;stroke-width:2}
-.ag-t1{fill:var(--ag-hi);font:700 17px var(--mono,ui-monospace,monospace);text-anchor:middle}
-.ag-t2{fill:currentColor;font:600 15px var(--mono,ui-monospace,monospace);text-anchor:middle}
+/* 圓裡的簡稱和每週剩餘：字的大小跟著圓，但不小於 9px／8px（圓縮小或畫面窄時還看得見） */
+.ag-nt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;pointer-events:none;white-space:nowrap;overflow:hidden;border-radius:50%}
+.ag-nt b{font:700 clamp(9px,calc(var(--ag-d,12) * .142cqw),16px)/1.05 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
+.ag-nt i{font:600 clamp(8px,calc(var(--ag-d,12) * .125cqw),14px)/1.05 var(--mono,ui-monospace,monospace);font-style:normal}
+.ag-nt i:empty{display:none}
 .ag-ping{position:absolute;inset:4%;border-radius:50%;border:2px solid currentColor;opacity:0}
 .ag-ping.on{animation:ag-ping 2.2s ease-out infinite}
 .ag-sats{position:absolute;inset:0;animation:ag-spin 16s linear infinite;pointer-events:none}
 .ag-sats i{position:absolute;width:7%;height:7%;margin:-3.5% 0 0 -3.5%;border-radius:50%;background:var(--ag-ok);box-shadow:0 0 6px var(--ag-ok)}
 .s-bad .ag-sats i{background:var(--ag-bad);box-shadow:0 0 6px var(--ag-bad)}
 /* 平台與工具 */
-.ag-plat,.ag-tool,.ag-gen{width:10.5%;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
+.ag-plat,.ag-tool,.ag-gen{width:calc(var(--ag-d,10.5) * 1%);aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
   border:2px solid currentColor;background:linear-gradient(160deg,#0b1b2c,#050a12)}
 .ag-plat{border-radius:24%}.ag-tool,.ag-gen{border-radius:50%;background:#06101c}
 .ag-plat.s-ok,.ag-tool.s-ok{color:var(--ag-ok)}.ag-plat.s-warn,.ag-tool.s-warn{color:var(--ag-warn)}.ag-plat.s-bad,.ag-tool.s-bad{color:var(--ag-bad)}.ag-plat.s-dim,.ag-tool.s-dim,.ag-gen{color:var(--ag-dim)}
 .ag-plat b,.ag-tool b,.ag-gen b{position:relative;font-size:clamp(9px,1.5cqw,13px);line-height:1.15;color:var(--ag-hi);text-align:center;padding:0 6px}
-.ag-cnt{position:relative;font:700 clamp(11px,2cqw,17px)/1.1 var(--mono,ui-monospace,monospace);color:currentColor}.ag-cnt.sm{font-size:clamp(10px,1.6cqw,14px)}
+.ag-cnt{position:relative;font:700 clamp(11px,2cqw,17px)/1.1 var(--mono,ui-monospace,monospace);color:currentColor;white-space:nowrap}.ag-cnt.sm{display:block;padding:0;border:0;border-radius:0;font-size:clamp(10px,1.6cqw,14px)}
+.ag-tool b{word-break:keep-all;overflow-wrap:anywhere}
 .ag-unit{position:relative;font:clamp(8px,1.1cqw,10px)/1.1 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2)}
 .ag-scan{position:absolute;inset:0;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.45) 50deg,rgba(94,234,212,0) 52deg);animation:ag-spin 2.4s linear infinite}
-.ag-name{position:absolute;transform:translate(-50%,calc(6.6cqw + 2px));display:flex;flex-direction:column;align-items:center;pointer-events:none;white-space:nowrap;z-index:2}
+.ag-name{--ag-g:calc(.6cqw + 2px);position:absolute;transform:translate(-50%,calc(var(--ag-r,6cqw) + var(--ag-g)));display:flex;flex-direction:column;align-items:center;pointer-events:none;white-space:nowrap;z-index:2}
+/* 字貼在節點的哪一側（hub-agents.js 的 layout 決定，arrange 量過後可能換邊或收起來）：
+   t 下方、b 上方、l 字在右（左邊貼著節點）、r 字在左；tl／tr／bl／br＝字的那個角貼著圓朝中心的那一點（--ox、--oy） */
+.ag-name.c-b{transform:translate(-50%,calc(-100% - var(--ag-r,6cqw) - var(--ag-g)))}
+.ag-name.c-l{transform:translate(calc(var(--ag-r,6cqw) + var(--ag-g)),-50%);align-items:flex-start}
+.ag-name.c-r{transform:translate(calc(-100% - var(--ag-r,6cqw) - var(--ag-g)),-50%);align-items:flex-end}
+.ag-name.c-tl{transform:translate(calc(var(--ox) + 1px),calc(var(--oy) + 1px));align-items:flex-start}
+.ag-name.c-tr{transform:translate(calc(-100% + var(--ox) - 1px),calc(var(--oy) + 1px));align-items:flex-end}
+.ag-name.c-bl{transform:translate(calc(var(--ox) + 1px),calc(-100% + var(--oy) - 1px));align-items:flex-start}
+.ag-name.c-br{transform:translate(calc(-100% + var(--ox) - 1px),calc(-100% + var(--oy) - 1px));align-items:flex-end}
+.ag-name.is-off,.ag-chip.is-off,.ag-name.no-nm b{display:none}
 .ag-name b{font:600 clamp(9px,1.35cqw,12px)/1.2 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
-.ag-name i{font-style:normal;font-size:clamp(9px,1.25cqw,11.5px)}
+.ag-name i{font-style:normal;font-size:clamp(9px,1.25cqw,11.5px);line-height:1.3}
+/* 字會疊在連線上（貼在圓朝中心那一側時一定會）：加一圈底色的暈，線從字後面過也看得清楚 */
+.ag-name b,.ag-name i{text-shadow:0 0 2px var(--ag-bg),0 0 4px var(--ag-bg),0 0 7px var(--ag-bg)}
 /* 額外符元（名稱、狀態下面一行）：「＋42億」；每週用完、正在用額外符元時是實心標籤（字和框留 6px）。
    名稱下方會壓到東西時，hub-agents.js 的 settle 改用 .ag-xt 放在圓環旁邊（朝中心那側、上方或外側） */
 .ag-name .ag-x,.ag-xt{font:600 clamp(9px,1.25cqw,11.5px)/1.3 var(--mono,ui-monospace,monospace);font-style:normal;white-space:nowrap}
@@ -77,6 +94,11 @@
 .ag-chip::after,.ag-flychip::after{content:'';position:absolute;inset:-8px}
 .ag-flychip{position:absolute;transform:translate(-50%,-50%);padding:2px 10px;border-radius:999px;border:1px solid var(--ag-gold);background:#1a1405;color:#fde68a;font-size:clamp(10px,1.4cqw,12.5px);white-space:nowrap;z-index:3}
 .ag-flychip.is-sel{box-shadow:0 0 12px rgba(251,191,36,.7)}
+/* 金色軌道上放不下（會壓到 Agent）時，「⟳ 飛輪」移到星圖的角落（左上、左下、右下，hub-agents.js 的 arrange 挑空的） */
+.ag-flychip.at-tl,.ag-flychip.at-bl,.ag-flychip.at-br{transform:none}
+.ag-flychip.at-tl{left:8px!important;top:8px!important}
+.ag-flychip.at-bl{left:8px!important;top:auto!important;bottom:8px}
+.ag-flychip.at-br{left:auto!important;right:8px;top:auto!important;bottom:8px}
 /* 詳情 */
 .ag-detail{flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px}
 .ag-dh{display:flex;align-items:center;gap:10px}.ag-dh h3{margin:0;font-size:19px;color:var(--ag-hi)}
@@ -109,13 +131,31 @@
 .ag-uses{display:flex;flex-direction:column;gap:4px}
 .ag-use{display:grid;grid-template-columns:minmax(52px,auto) minmax(64px,auto) minmax(0,1fr);gap:8px;align-items:baseline;min-height:32px;padding:6px 8px;border:1px solid var(--ag-line);border-radius:6px;background:transparent;color:var(--ag-ink);font-size:12.5px;text-align:left}
 .ag-use b{font:600 12.5px var(--mono,ui-monospace,monospace);color:var(--ag-hi)}.ag-use span{font-family:var(--mono,ui-monospace,monospace);overflow-wrap:anywhere}
-.ag-name.nk-box{transform:translate(-50%,calc(5.25cqw + 2px))}.ag-name.nk-box b{display:none}
-/* 窄畫面：方塊放大、名稱移到下方，連線上的小標籤收起來（詳情裡都看得到） */
+.ag-name.nk-box{--ag-g:2px}.ag-name.nk-box b{display:none}
+/* 額外符元那一行掛在名稱＋狀態的外側、不佔它們的位置：它收起來（改放圓環旁邊或不畫）時，名稱和狀態不會跟著移動 */
+.ag-name .ag-x{position:absolute;top:100%;left:50%;transform:translateX(-50%)}
+.ag-name.c-l .ag-x,.ag-name.c-tl .ag-x{left:0;transform:none}
+.ag-name.c-r .ag-x,.ag-name.c-tr .ag-x{left:auto;right:0;transform:none}
+.ag-name.c-b .ag-x,.ag-name.c-bl .ag-x,.ag-name.c-br .ag-x{top:auto;bottom:100%;margin:0 0 1px}
+.ag-name.c-bl .ag-x{left:0;transform:none}
+.ag-name.c-br .ag-x{left:auto;right:0;transform:none}
+/* 額外符元在圓環旁邊的備用位置跟著圓的大小 */
+.ag-xt.s-l{transform:translate(calc(-100% - var(--ag-r,6cqw) - .4cqw),-50%)}.ag-xt.s-r{transform:translate(calc(var(--ag-r,6cqw) + .4cqw),-50%)}.ag-xt.s-u{transform:translate(-50%,calc(-100% - var(--ag-r,6cqw) - .4cqw))}
+/* Agent 多的時候（12/15）：9 個以上名稱改貼在圓朝中心的那一側；14 個以上圓會縮小，貼在旁邊的只留狀態（圓裡已經有簡稱）、
+   衛星收進圓邊；21 個以上分兩圈，圓旁邊不放字（狀態看圓的顏色，點圓看詳情），沒在按的代按線不畫（點到那條線時才畫） */
+.is-tight .ag-name.nk-agent b{display:none}
+.is-tight .ag-sats{inset:4%}
+.is-rings2 .ag-name.nk-agent,.is-rings2 .ag-xt{display:none}
+.is-rings2 .k-approve:not(.is-sel) .ag-ln:not(.flow),.is-rings2 .k-approve:not(.is-sel) .ag-ln:not(.flow)+.ag-hit{display:none}
+/* 窄畫面：名稱移到方塊下方，連線上的小標籤收起來（詳情裡都看得到）；Agent 9 個以上時圓旁邊不放名稱（圓裡有簡稱） */
 @container (max-width:520px){
   .ag-chip,.ag-name i,.ag-cmd-s,.ag-unit,.ag-plat b,.ag-tool b,.ag-name .ag-x,.ag-xt{display:none}
-  .ag-plat,.ag-tool,.ag-gen{width:12.5%}
-  .ag-name.nk-box{transform:translate(-50%,calc(6.25cqw + 2px))}.ag-name.nk-box b{display:block}
+  .ag-name.nk-box b{display:block}
+  .is-many .ag-name.nk-agent,.is-tight .ag-nt i{display:none}
+  .ag-cnt.sm{word-spacing:-.5em}
 }
+/* 更窄（手機 360 寬）：方塊只有三十幾 px，裡面的數字再小一號才不會被框切到 */
+@container (max-width:340px){.ag-nt i{display:none}.ag-cnt{font-size:10px}.ag-cnt.sm{font-size:9px}}
 @keyframes ag-spin{to{transform:rotate(360deg)}}
 @keyframes ag-dash{to{stroke-dashoffset:-24}}
 @keyframes ag-breathe{0%,100%{opacity:.55}50%{opacity:1}}
