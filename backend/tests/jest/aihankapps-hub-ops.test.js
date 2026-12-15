@@ -40,7 +40,10 @@ function fakePool() {
             data.ops.push(row); return rows([row]);
         }
         if (sql.startsWith('DELETE FROM aihankapps_hub_ops_ingest')) {
-            data.ops = data.ops.filter(r => r.at.getTime() >= args[0].getTime());
+            // Emulate: DELETE ... WHERE at < $1 AND id NOT IN (SELECT MAX(id) ... GROUP BY kind)
+            const latest = new Map();
+            for (const r of data.ops) latest.set(r.kind, Math.max(latest.get(r.kind) || 0, r.id));
+            data.ops = data.ops.filter(r => r.at.getTime() >= args[0].getTime() || latest.get(r.kind) === r.id);
             return rows([]);
         }
         if (sql.startsWith('SELECT payload, at FROM aihankapps_hub_ops_ingest')) {
@@ -77,9 +80,10 @@ async function setup() {
     ops.mount(router, { getPool: () => pool, secret: SECRET, version: '1', isAdmin,
         disabled: new Set(), now: () => EPOCH, log: { error: jest.fn() } });
     app.use(API, router);
+    // Production wiring: no getHolder passed — createRouter defaults to commander.currentHolder.
     app.use('/scam-records', scam.createRouter({ getPool: () => pool, isReady: () => true,
         isAdmin: async req => req.get('x-test-admin') === '1', secret: SECRET,
-        getHolder: () => commander.currentHolder(pool), log: { error: jest.fn() } }));
+        log: { error: jest.fn() } }));
     return { client: await request(app), pool };
 }
 const ingest = (client, actor, kind, body) =>
@@ -132,11 +136,25 @@ describe('ops summary', () => {
 
     test('oversize ingest body is 413 and old rows are pruned on write', async () => {
         const { client, pool } = await setup();
-        pool.data.ops.push({ id: 99, kind: 'dot', payload: { jobs: [] }, at: new Date(EPOCH - 25 * 3600000) });
+        pool.data.ops.push({ id: 1, kind: 'dot', payload: { jobs: [] }, at: new Date(EPOCH - 25 * 3600000) });
+        pool.data.ops.push({ id: 2, kind: 'dot', payload: { jobs: [] }, at: new Date(EPOCH) });
         await ingest(client, 'console', 'dot', { jobs: [{ title: 'x'.repeat(70000), status: 'done', at: EPOCH, reply: '' }] })
             .expect(413);
         await ingest(client, 'console', 'dot', { jobs: [] }).expect(201);
-        expect(pool.data.ops.some(r => r.id === 99)).toBe(false);
+        expect(pool.data.ops.some(r => r.id === 1)).toBe(false);
+        expect(pool.data.ops.some(r => r.id === 2)).toBe(true);
+    });
+
+    test('pruning keeps the latest row of each kind even past 24 hours', async () => {
+        const { client, pool } = await setup();
+        await ingest(client, 'console', 'schedules',
+            { schedules: [{ muse: 'muse-4', name: '蝦皮每小時', enabled: true, lastRunAt: EPOCH }] }).expect(201);
+        // 30 hours pass with schedules unchanged (console does not resend); another kind is written.
+        for (const r of pool.data.ops) r.at = new Date(EPOCH - 30 * 3600000);
+        await ingest(client, 'console', 'verifier', { at: EPOCH, passed: 1, failed: 0, reasons: [] }).expect(201);
+        const res = await client.get(API + '/ops/summary').set(auth('muse-5')).expect(200);
+        expect(res.body.summary.schedules.schedules[0]).toMatchObject({ muse: 'muse-4', enabled: true });
+        expect(res.body.summary.verifier).toMatchObject({ passed: 1, failed: 0 });
     });
 });
 
