@@ -1,8 +1,8 @@
 /* Agent 動態（方向 A：指揮星系）。這個畫面固定用深色儀表板，淺色主題下也一樣，讓光條看得清楚。 */
 .ag{--ag-bg:#04070d;--ag-panel:#060c16;--ag-ink:#dce7f5;--ag-ink-2:#8fa3bf;--ag-hi:#f1f7ff;--ag-line:rgba(143,163,191,.18);
   --ag-ok:#5eead4;--ag-warn:#fbbf24;--ag-bad:#fb7185;--ag-rev:#a78bfa;--ag-gold:#fbbf24;--ag-dim:#64748b;
-  margin:0 -4px;padding:18px clamp(12px,2.4vw,28px) 22px;border-radius:14px;color:var(--ag-ink);
-  background:var(--ag-bg) radial-gradient(circle at 40% 0%,rgba(45,212,191,.13),transparent 55%)}
+  margin:0;padding:18px clamp(12px,2.4vw,28px) 22px;border-radius:14px;color:var(--ag-ink);
+  overflow-x:clip;background:var(--ag-bg) radial-gradient(circle at 40% 0%,rgba(45,212,191,.13),transparent 55%)}
 .ag-none{padding:28px}.ag-none h2{margin:0 0 8px;color:var(--ag-hi)}.ag-none p{margin:0;color:var(--ag-ink-2);line-height:1.6}
 .ag-h{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
 .ag-h h2{margin:2px 0 4px;font-size:clamp(22px,3vw,32px);letter-spacing:.04em;color:var(--ag-hi)}
@@ -73,7 +73,7 @@
 .ag-xt{position:absolute;z-index:3;pointer-events:none;padding:0 6px;border-radius:999px;background:#06101c}
 .ag-xt[hidden]{display:none}
 .ag-xt.s-l{transform:translate(calc(-100% - 6.4cqw),-50%)}.ag-xt.s-r{transform:translate(6.4cqw,-50%)}.ag-xt.s-u{transform:translate(-50%,calc(-100% - 6.4cqw))}
-.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,11.5px)/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:2}
+.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,11.5px)/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:3}
 .ag-chip::after,.ag-flychip::after{content:'';position:absolute;inset:-8px}
 .ag-flychip{position:absolute;transform:translate(-50%,-50%);padding:2px 10px;border-radius:999px;border:1px solid var(--ag-gold);background:#1a1405;color:#fde68a;font-size:clamp(10px,1.4cqw,12.5px);white-space:nowrap;z-index:3}
 .ag-flychip.is-sel{box-shadow:0 0 12px rgba(251,191,36,.7)}
@@ -122,3 +122,47 @@
 @keyframes ag-ping{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}
 @keyframes ag-enter{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 @media (prefers-reduced-motion:reduce){.ag *{animation:none!important;transition:none!important}}
+
+/* 看板任務卡（#23）：小卡貼持有者節點旁；等驗收呼吸光圈、琥珀警示；任務流清單在星系下方 */
+.ag-tcard{position:absolute;transform:translate(-50%,-50%);z-index:4;display:flex;gap:4px;align-items:center;
+  padding:2px 7px;border-radius:8px;border:1.5px solid var(--ag-dim);background:rgba(6,16,28,.92);color:var(--ag-ink);
+  font:600 11px/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;animation:ag-tcard-in .7s both;animation-delay:calc(var(--i,0)*.12s)}
+.ag-tcard::after{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+.ag-tcard span{font-size:10px;color:var(--ag-ink-2)}
+.ag-ttail{font-style:normal;color:var(--ag-gold)}
+.ag-ttail[hidden]{display:none}
+.ag-tcard.tone-open{border-color:var(--ag-dim)}
+.ag-tcard.tone-claimed,.ag-tcard.tone-reviewing,.ag-tcard.tone-verifying{border-color:var(--ag-ok)}
+.ag-tcard.tone-coding{border-color:var(--ag-rev)}
+.ag-tcard.tone-awaiting{border-color:var(--ag-gold);animation:ag-tcard-in .7s both,ag-breathe 1.8s ease-in-out .7s infinite}
+.ag-tcard.tone-amber{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.35)}
+.ag-tcard.tone-blocked{border-color:var(--ag-bad);box-shadow:0 0 0 3px rgba(251,113,133,.3)}
+.ag-tcard.is-sel{outline:2px solid #fde68a;outline-offset:2px}
+.ag-tmore{position:absolute;transform:translate(-50%,-50%);z-index:4;padding:1px 6px;border-radius:8px;
+  border:1px dashed var(--ag-dim);background:rgba(6,16,28,.9);color:var(--ag-ink-2);font:600 10px/1.5 var(--mono,ui-monospace,monospace)}
+.ag-tfly{position:absolute;z-index:6;transform:translate(-50%,-50%);padding:2px 8px;border-radius:8px;pointer-events:none;
+  border:1.5px solid var(--ag-gold);background:rgba(6,16,28,.95);color:var(--ag-hi);font:700 11px/1.5 var(--mono,ui-monospace,monospace)}
+.ag-tflow{margin-top:16px;border-top:1px solid var(--ag-line);padding-top:12px}
+.ag-tflow-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ag-tflow h3{margin:0 0 10px;color:var(--ag-hi);font-size:17px}
+.ag-replay{position:absolute;right:10px;top:10px;z-index:7;padding:5px 14px;border-radius:8px;border:1.5px solid var(--ag-ok);background:transparent;color:var(--ag-ok);font-weight:700}
+.ag-trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:10px;
+  border:1.5px solid var(--ag-line);background:rgba(10,22,38,.75);color:var(--ag-ink);animation:ag-trow-in .5s both;min-width:0}
+.ag-trow.tone-awaiting{border-color:var(--ag-gold);animation:ag-trow-in .5s both,ag-breathe 1.8s ease-in-out .5s infinite}
+.ag-trow.tone-amber{border-color:#f59e0b;box-shadow:inset 3px 0 0 #f59e0b}
+.ag-trow.tone-blocked{border-color:var(--ag-bad)}
+.ag-tid{font-family:var(--mono,ui-monospace,monospace);color:var(--ag-hi);flex:none}
+.ag-ttitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-tholder,.ag-tstatus{flex:none;color:var(--ag-ink-2);font-size:12.5px}
+.ag-trail{display:flex;gap:3px;flex:none}
+.ag-trail i{width:14px;height:6px;border-radius:3px;background:rgba(143,163,191,.25)}
+.ag-trail i.done{background:var(--ag-ok)}
+.ag-trail i.now{background:var(--ag-gold);box-shadow:0 0 6px var(--ag-gold)}
+.ag-tclosed summary{cursor:pointer;color:var(--ag-ink-2);padding:6px 0}
+@media (max-width:520px){
+  .ag-tcard{font-size:10px;padding:1px 5px}.ag-tcard span{display:none}
+  .ag-trow{gap:7px;padding:8px 9px}.ag-tholder{display:none}.ag-trail i{width:9px}
+}
+
+@keyframes ag-tcard-in{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes ag-trow-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}

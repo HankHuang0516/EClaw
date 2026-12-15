@@ -713,7 +713,13 @@ function createRouters(options) {
     api.get('/services', (_req, res) => res.json({ success: true, checkedAt: (options.now || Date.now)(), services: probes.latest() }));
     api.get('/data', async (req, res) => {
         try {
-            res.json(await data.load({ fresh: req.query.fresh === '1' }));
+            // 看板 #23: task cards ride the agents share of this answer (no extra request, no new polling).
+            // This route is administrator-only and the administrator session can read /tasks, so attaching
+            // here cannot leak tasks to anyone who may not see them (see hubTasks.attachTasks).
+            const payload = JSON.parse(JSON.stringify(await data.load({ fresh: req.query.fresh === '1' })));
+            await hubTasks.attachTasks(payload, { canReadTasks: true,
+                load: () => hubTasks.loadCompact(getPool(), clock).catch(() => []) });
+            res.json(payload);
         } catch (error) {
             console.error('[AiHankAppsHub] data failed:', error.message);
             unavailable(res);
