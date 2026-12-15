@@ -11,7 +11,6 @@
 // gains the commander's board powers (see aihankapps-hub-tasks.js) but cannot change anyone's permissions
 // or flip the switch — only the administrator session flips it.
 
-const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
@@ -31,6 +30,13 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${HISTORY_TABLE} (
         id BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT NOW(), by TEXT NOT NULL,
         from_holder TEXT, to_holder TEXT, note TEXT)`,
+    // Handover history is append-only, like the task-board event table.
+    `CREATE OR REPLACE FUNCTION aihankapps_hub_preserve_commander_seat_history() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Commander seat history is append-only'; END;
+    $$`,
+    `DROP TRIGGER IF EXISTS aihankapps_hub_preserve_commander_seat_history ON ${HISTORY_TABLE}`,
+    `CREATE TRIGGER aihankapps_hub_preserve_commander_seat_history BEFORE UPDATE OR DELETE OR TRUNCATE ON ${HISTORY_TABLE}
+        FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_commander_seat_history()`,
     `CREATE TABLE IF NOT EXISTS ${COMMAND_TABLE} (
         id BIGSERIAL PRIMARY KEY, verb TEXT NOT NULL, args JSONB NOT NULL,
         state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'done', 'refused', 'failed')),
@@ -63,7 +69,7 @@ const errors = new Map(Object.entries({
     COMMANDER_SHAPE: 400, COMMANDER_SECRET: 400, COMMANDER_INELIGIBLE: 409,
     COMMANDER_CONFLICT: 409, COMMANDER_RATE_LIMIT: 429, COMMANDS_DISABLED: 423,
 }));
-function fail(code) { throw Object.assign(new Error(code), { code, status: errors.get(code) }); }
+function fail(code, reason) { throw Object.assign(new Error(code), { code, status: errors.get(code), reason }); }
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
@@ -87,8 +93,12 @@ function maskSecrets(value) {
         .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[遮罩]') // Google API key
         .replace(/\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b/g, '[遮罩]') // live payment keys
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[遮罩]') // JWT
-        .replace(/\bpassword\s*=\s*\S+/gi, 'password=[遮罩]')
-        .replace(/\b(?:sk-|ghp_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
+        .replace(/\b(password|token|secret|api_key|passcode)\s*[:=]\s*\S+/gi, '$1=[遮罩]')
+        .replace(/\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}/g, 'Basic [遮罩]')
+        .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[遮罩]') // Slack bot/app tokens
+        .replace(/\bxapp-[A-Za-z0-9-]{10,}/g, '[遮罩]')
+        .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[遮罩]') // AWS access key id
+        .replace(/\b(?:sk-|gh[pousr]_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
         .replace(/\b[A-Za-z0-9_-]{40,}\b/g, token => (/^[a-f0-9]{40}$/i.test(token) ? token : '[遮罩]'));
 }
 // Escalation text lands in the alert table, whose SENSITIVE rules refuse 40+ char tokens (a full SHA, a long
@@ -214,13 +224,18 @@ function eligible(usage) {
 }
 async function presentSeat(pool, row, now = Date.now) {
     const usage = row.holder ? await usageOf(pool, row.holder, now) : null;
+    // Queued commands from a previous holder stay queued (B): the executor refuses them before running,
+    // because a command it already picked up must be able to report its real result.
+    const stale = (await pool.query(`SELECT COUNT(*)::int AS n FROM ${COMMAND_TABLE}
+        WHERE state = 'queued' AND requested_by LIKE 'muse-%' AND requested_by IS DISTINCT FROM $1`,
+    [row.holder || null])).rows[0];
     const history = (await pool.query(`SELECT * FROM ${HISTORY_TABLE} ORDER BY id DESC LIMIT 5`)).rows
         .map(h => ({ at: isoMs(h.at), by: h.by, from: h.from_holder || null, to: h.to_holder || null, note: h.note || null }));
     return {
         holder: row.holder || null, since: isoMs(row.since), by: row.by || null,
         handbookVersion: row.handbook_version ?? null, handbookCurrent: row.handbook_current ?? null,
         version: row.version, commandsEnabled: row.commands_enabled === true,
-        eligible: row.holder ? eligible(usage) : null, usage, history,
+        eligible: row.holder ? eligible(usage) : null, usage, history, staleQueued: stale ? stale.n : 0,
     };
 }
 
@@ -236,10 +251,13 @@ async function setSeat(pool, actor, body, { now = Date.now, disabled = mailbox.d
         if (!eligible(await usageOf(pool, to, now))) fail('COMMANDER_INELIGIBLE');
         const read = (await pool.query(`SELECT version FROM ${READ_TABLE} WHERE muse = $1`, [to])).rows[0];
         handbookVersion = read ? read.version : null;
-        // Non-admin handover requires the next holder to have read the current handbook (shadow duty is
-        // confirmed by Claude by hand, not here — SPEC v1.3).
-        if (actor !== 'admin' && row.handbook_current != null &&
-            (handbookVersion === null || handbookVersion < row.handbook_current)) fail('COMMANDER_INELIGIBLE');
+        // Non-admin handover requires the next holder to have read exactly the current handbook version
+        // (shadow duty is confirmed by Claude by hand, not here — SPEC v1.3). With no current version set,
+        // nobody can have read it, so the handover is refused until commander/admin declares one.
+        if (actor !== 'admin') {
+            if (row.handbook_current == null) fail('COMMANDER_INELIGIBLE', '還沒設定目前手冊版本');
+            if (handbookVersion !== row.handbook_current) fail('COMMANDER_INELIGIBLE');
+        }
     }
     const updated = await transaction(pool, async client => {
         const seat = (await client.query(`UPDATE ${SEAT_TABLE} SET holder = $1, since = $2, by = $3,
@@ -247,11 +265,9 @@ async function setSeat(pool, actor, body, { now = Date.now, disabled = mailbox.d
         [to, to ? new Date(now()) : null, actor, handbookVersion])).rows[0];
         await client.query(`INSERT INTO ${HISTORY_TABLE} (at, by, from_holder, to_holder, note)
             VALUES ($1, $2, $3, $4, $5) RETURNING *`, [new Date(now()), actor, row.holder, to, note]);
-        if (row.holder && row.holder !== to) {
-            // The old holder's queued commands die with the handover.
-            await client.query(`UPDATE ${COMMAND_TABLE} SET state = 'refused', output = $2, completed_at = $3
-                WHERE requested_by = $1 AND state = 'queued'`, [row.holder, '已換人', new Date(now())]);
-        }
+        // The old holder's queued commands are NOT refused here (B): one may already be running on the
+        // executor, and refusing it would lose the real result. The executor checks the sender is still
+        // the holder before running each queued command and refuses stale ones itself.
         return seat;
     });
     return presentSeat(pool, updated, now);
@@ -272,12 +288,14 @@ async function markHandbook(pool, actor, body) {
     if (!isMuse(actor)) fail('COMMANDER_FORBIDDEN');
     if (!validVersion(body.version)) fail('COMMANDER_SHAPE');
     const seat = await seatRow(pool);
-    if (seat.handbook_current != null && body.version > seat.handbook_current) fail('COMMANDER_SHAPE');
+    // No current version declared: a self-reported read cannot be checked, so it is refused outright.
+    if (seat.handbook_current == null || body.version > seat.handbook_current) fail('COMMANDER_SHAPE');
     await prepare(pool);
+    // Store exactly the version read; a newer current version invalidates older reads at handover.
     const read = (await pool.query(`INSERT INTO ${READ_TABLE} (muse, version) VALUES ($1, $2)
-        ON CONFLICT (muse) DO UPDATE SET version = GREATEST(${READ_TABLE}.version, EXCLUDED.version), at = NOW()
+        ON CONFLICT (muse) DO UPDATE SET version = EXCLUDED.version, at = NOW()
         RETURNING muse, version`, [actor, body.version])).rows[0];
-    await pool.query(`UPDATE ${SEAT_TABLE} SET handbook_version = GREATEST(COALESCE(handbook_version, 0), $2)
+    await pool.query(`UPDATE ${SEAT_TABLE} SET handbook_version = $2
         WHERE id = 1 AND holder = $1 RETURNING *`, [actor, read.version]);
     return { muse: actor, version: read.version };
 }
@@ -409,16 +427,33 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     if (!['commander', 'console'].includes(actor)) fail('COMMANDER_FORBIDDEN');
     shape(body, ['kind', 'text', 'commandId']);
     if (body.kind !== 'commander-escalate') fail('COMMANDER_SHAPE');
-    if (!Number.isSafeInteger(body.commandId) || body.commandId < 1) fail('COMMANDER_SHAPE');
+    // commandId is a number from the executor; a pure-digit string is accepted too so both sides stay robust.
+    const commandId = typeof body.commandId === 'string' && /^\d+$/.test(body.commandId)
+        ? Number(body.commandId) : body.commandId;
+    if (!Number.isSafeInteger(commandId) || commandId < 1) fail('COMMANDER_SHAPE');
     if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 500 || CONTROL.test(body.text)) fail('COMMANDER_SHAPE');
     if (actor === 'console' && !(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
-    const command = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE id = $1`, [body.commandId])).rows[0];
+    const command = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE id = $1`, [commandId])).rows[0];
     if (!command || command.verb !== 'escalate') fail('COMMANDER_SHAPE');
-    const recent = (await pool.query(`SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes
-        WHERE ref LIKE 'human-commander-escalate-%' AND created_at >= $1`, [new Date(now() - HOUR_MS)])).rows[0];
-    if (recent.n >= LIMITS.escalate) fail('COMMANDER_RATE_LIMIT');
+    // One alert per command: the ref is derived from commandId, so an executor resend upserts the same
+    // note instead of writing a second one, and does not count against the hourly cap again.
+    const ref = 'human-commander-escalate-' + commandId;
     const masked = maskForAlert(body.text.trim());
-    const ref = 'human-commander-escalate-' + now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
+    const notesQuery = async (sql, args) => {
+        try { return await pool.query(sql, args); }
+        catch (error) {
+            // Fresh database: the alert table is created by the inbox on first write, so a missing table
+            // means zero alerts so far, not an outage.
+            if (error.code === '42P01') return { rows: [] };
+            throw error;
+        }
+    };
+    const existing = (await notesQuery('SELECT ref FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
+    if (!existing) {
+        const recent = (await notesQuery(`SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes
+            WHERE ref LIKE 'human-commander-escalate-%' AND created_at >= $1`, [new Date(now() - HOUR_MS)])).rows[0];
+        if (recent && recent.n >= LIMITS.escalate) fail('COMMANDER_RATE_LIMIT');
+    }
     try {
         await inbox.setNote(pool, { ref, state: 'human', title: '總指揮急件',
             note: masked, ask: masked, by: command.requested_by, standalone: true });
@@ -426,7 +461,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
         if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
         throw error;
     }
-    return { kind: body.kind, ref, text: masked, by: command.requested_by, commandId: body.commandId, createdAt: now() };
+    return { kind: body.kind, ref, text: masked, by: command.requested_by, commandId, createdAt: now() };
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
@@ -437,7 +472,10 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
         catch (error) {
-            if (errors.has(error.code) && error.status === errors.get(error.code)) return reply(res, error.status, error.code);
+            if (errors.has(error.code) && error.status === errors.get(error.code)) {
+                return res.status(error.status).json({ success: false, error: error.code,
+                    ...(error.reason ? { reason: error.reason } : {}) });
+            }
             log.error('[AiHankAppsHub] commander seat request failed');
             return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         }

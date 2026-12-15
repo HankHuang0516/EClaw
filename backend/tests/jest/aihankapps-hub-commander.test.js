@@ -15,7 +15,7 @@ const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, a
 const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
 
 // In-memory pool emulating only the commander module's statement shapes.
-function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
+function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
         commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [],
@@ -34,7 +34,7 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
             return rows(v === undefined ? [] : [{ version: v }]);
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_handbook_reads')) {
-            data.reads.set(args[0], Math.max(data.reads.get(args[0]) || 0, args[1]));
+            data.reads.set(args[0], args[1]); // stored read version is exactly what was reported
             return rows([{ muse: args[0], version: data.reads.get(args[0]) }]);
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_seat SET holder')) {
@@ -42,7 +42,7 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
             return rows([data.seat]);
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_seat SET handbook_version')) {
-            if (data.seat.holder === args[0]) data.seat.handbook_version = Math.max(data.seat.handbook_version || 0, args[1]);
+            if (data.seat.holder === args[0]) data.seat.handbook_version = args[1];
             return rows([data.seat]);
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_seat SET commands_enabled')) {
@@ -105,7 +105,16 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commands WHERE id')) {
             const c = data.commands.find(x => x.id === args[0]); return rows(c ? [c] : []);
         }
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_commands')) {
+            return rows([{ n: data.commands.filter(c => c.state === 'queued' && /^muse-/.test(c.requested_by) &&
+                c.requested_by !== data.seat.holder).length }]);
+        }
+        if (sql.startsWith('SELECT ref FROM aihankapps_hub_notes')) {
+            if (notesTableMissing && !data.notesTableCreated) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
+            const n = data.notes.find(x => x.ref === args[0]); return rows(n ? [{ ref: n.ref }] : []);
+        }
         if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes')) {
+            if (notesTableMissing && !data.notesTableCreated) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
             const since = args[0].getTime();
             return rows([{ n: data.notes.filter(n => n.created_at && n.created_at.getTime() >= since).length }]);
         }
@@ -125,7 +134,9 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
         if (sql.startsWith('INSERT INTO aihankapps_hub_notes')) {
             const note = { ref: args[0], app_id: args[1], state: args[2], title: args[3], note: args[4],
                 ask: args[5], standalone: args[6], by_who: args[7], created_at: new Date(EPOCH) };
-            data.notes.push(note);
+            data.notesTableCreated = true; // inbox prepare() creates the table on first write
+            const existing = data.notes.findIndex(n => n.ref === note.ref);
+            if (existing >= 0) data.notes[existing] = note; else data.notes.push(note); // ON CONFLICT (ref) upsert
             return rows([{ ref: note.ref, state: note.state, updated_at: new Date(EPOCH) }]);
         }
         throw new Error('unmocked SQL: ' + sql);
@@ -151,7 +162,7 @@ async function setup(options = {}) {
             (['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN),
         disabled: options.disabled || new Set(), now: options.now || (() => EPOCH),
         getHolder: () => commander.currentHolder(pool),
-        sendMessage: async (client, fromId, mail) => { pool.data.mail.push({ fromId, ...mail }); return {}; },
+        sendMessage: async (client, fromId, mail) => { mailbox.validateMessage(fromId, mail); pool.data.mail.push({ fromId, ...mail }); return {}; },
         log: { error: jest.fn() },
     });
     app.use(API, router);
@@ -173,6 +184,9 @@ describe('commander seat', () => {
         const { client } = await setup();
         await seatTo(client, 'muse-5', 'muse-5').expect(403);
         await seatTo(client, 'console', 'muse-5').expect(403);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 1 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 1 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 1 }).expect(200);
         const res = await seatTo(client, 'commander', 'muse-5').expect(200);
         expect(res.body.seat).toMatchObject({ holder: 'muse-5', by: 'commander', version: 1 });
         // Current holder hands over; extra tokens alone qualify.
@@ -195,6 +209,7 @@ describe('commander seat', () => {
     test('handbook read is recorded for the muse themself', async () => {
         const { client } = await setup();
         await client.post(API + '/seat/handbook').set(auth('commander')).send({ version: 1 }).expect(403);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 2 }).expect(200);
         await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 2 }).expect(200);
         const res = await seatTo(client, 'admin', 'muse-5').expect(200);
         expect(res.body.seat.handbookVersion).toBe(2);
@@ -358,11 +373,13 @@ describe('escalate alerts (v1.3)', () => {
             .send({ kind: 'commander-escalate', text: '急件', commandId }).expect(423);
         await enable(client).expect(200);
         for (let i = 0; i < 6; i++) {
+            const cmd = await sendCmd(client, 'muse-5', 'escalate', { text: '急件 ' + i }).expect(201);
             await client.post(API + '/alerts').set(auth('console'))
-                .send({ kind: 'commander-escalate', text: '急件 ' + i, commandId }).expect(201);
+                .send({ kind: 'commander-escalate', text: '急件 ' + i, commandId: cmd.body.command.id }).expect(201);
         }
+        const seventh = await sendCmd(client, 'muse-5', 'escalate', { text: '第七筆' }).expect(201);
         await client.post(API + '/alerts').set(auth('console'))
-            .send({ kind: 'commander-escalate', text: '第七筆', commandId }).expect(429);
+            .send({ kind: 'commander-escalate', text: '第七筆', commandId: seventh.body.command.id }).expect(429);
     });
 
     test('SHA, long paths and key prefixes are masked, not 503', async () => {
@@ -489,12 +506,12 @@ describe('review fixes 1-11 (v1.3)', () => {
         await seatTo(fresh.client, 'admin', 'muse-5').expect(200);
     });
 
-    test('seat changes are recorded; old holder queued commands are refused 已換人', async () => {
+    test('seat changes are recorded; old holder queued commands stay queued for the executor (B)', async () => {
         const { client, pool } = await seated();
         const cmd = await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
         await client.post(API + '/seat').set(auth('admin')).send({ to: 'muse-6', note: '交班' }).expect(200);
         expect(pool.data.commands.find(c => c.id === cmd.body.command.id))
-            .toMatchObject({ state: 'refused', output: '已換人' });
+            .toMatchObject({ state: 'queued', output: null });
         const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
         expect(seat.body.seat.history[0]).toMatchObject({ by: 'admin', from: 'muse-5', to: 'muse-6', note: '交班' });
     });
@@ -554,5 +571,107 @@ describe('board: holder self-acceptance, sender identity, revocation (3/4)', () 
         await seatTo(client, 'admin', 'muse-6').expect(200);
         await move(client, task.id, 'muse-5', 'accepted').expect(409); // powers revoked immediately
         await move(client, task.id, 'muse-6', 'accepted').expect(200);
+    });
+});
+
+describe('re-review fixes A-E', () => {
+    async function seatedWithEscalate(options) {
+        const ctx = await setup(options);
+        await seatTo(ctx.client, 'admin', 'muse-5').expect(200);
+        await enable(ctx.client).expect(200);
+        const cmd = await sendCmd(ctx.client, 'muse-5', 'escalate', { text: '急件' }).expect(201);
+        return { ...ctx, commandId: cmd.body.command.id };
+    }
+
+    test('A: holder seated, another muse submits for acceptance (real mailbox type rules)', async () => {
+        const { client, pool } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        pool.data.tasks.push({ id: 1, title: 't', requirements: 'r', acceptance: 'a', kind: 'code', repo: null,
+            priority: 'P2', status: 'claimed', claimed_by: 'muse-7', coder: null, pr_urls: [], merge_sha: null,
+            evidence: null, blocked_from: null, blocked_by: null, created_by: 'commander',
+            created_at: new Date(EPOCH), updated_at: new Date(EPOCH) });
+        await client.post(API + '/tasks/1/transition').set(auth('muse-7'))
+            .send({ to: 'awaiting_acceptance', evidence: '證據' }).expect(200);
+        expect(pool.data.mail.find(m => m.to === 'commander').type).toBe('done');
+        expect(pool.data.mail.find(m => m.to === 'muse-5').type).toBe('info'); // muse->muse cannot use done
+    });
+
+    test('B: handover does not refuse queued commands; seat reports stale queued count', async () => {
+        const { client, pool } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const cmd = await sendCmd(client, 'muse-5', 'pr.merge',
+            { repo: 'HankHuang0516/EClaw', number: 5660, head: 'abcdef123' }).expect(201);
+        await seatTo(client, 'admin', 'muse-6').expect(200);
+        expect(pool.data.commands[0]).toMatchObject({ state: 'queued', output: null });
+        const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
+        expect(seat.body.seat.staleQueued).toBe(1);
+        // The executor can still report the real result afterwards.
+        await client.post(API + '/commands/' + cmd.body.command.id + '/result').set(auth('console'))
+            .send({ state: 'refused', output: '送的人已不是現任' }).expect(200);
+    });
+
+    test('C: escalate commandId accepts a number or a pure-digit string', async () => {
+        const { client } = await seatedWithEscalate();
+        const cmd2 = await sendCmd(client, 'muse-5', 'escalate', { text: '第二筆' }).expect(201);
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId: String(cmd2.body.command.id) }).expect(201);
+        for (const bad of ['1.5', ' 1', '1 ', '-1', '', 'abc', 1.5, 0, true, null]) {
+            await client.post(API + '/alerts').set(auth('console'))
+                .send({ kind: 'commander-escalate', text: '急件', commandId: bad }).expect(400);
+        }
+    });
+
+    test('D: no current handbook version: non-admin handover 409, self-report 400', async () => {
+        const { client } = await setup();
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 1 }).expect(400);
+        const res = await seatTo(client, 'commander', 'muse-5').expect(409);
+        expect(res.body.reason).toContain('還沒設定目前手冊版本');
+        await seatTo(client, 'admin', 'muse-5').expect(200); // admin exempt
+        await seatTo(client, 'muse-5', 'muse-6').expect(409); // holder handover also blocked
+    });
+
+    test('D: read version must equal current exactly; a new current invalidates old reads', async () => {
+        const { client } = await setup();
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 999 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 999 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 2 }).expect(200);
+        await seatTo(client, 'commander', 'muse-5').expect(409); // read 999, current is 2
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 2 }).expect(200);
+        await seatTo(client, 'commander', 'muse-5').expect(200);
+    });
+
+    test('E: masking covers token/secret/api_key/passcode values, Slack bot, short GitHub, AWS, Basic', () => {
+        const masked = commander.maskSecrets([
+            'token=fakevalue123', 'secret: fakevalue456', 'api_key=fakevalue789', 'passcode: fakevalue000',
+            'xoxb-123456789012-abcdefghijkl', 'gho_' + 'F'.repeat(20), 'AKIA' + 'FAKE'.repeat(4),
+            'Authorization: Basic dXNlcjpwYXNzd29yZA==',
+        ].join(' '));
+        for (const leak of ['fakevalue123', 'fakevalue456', 'fakevalue789', 'fakevalue000',
+            'xoxb-123456789012', 'gho_FFFF', 'AKIAFAKE', 'dXNlcjpwYXNzd29yZA']) {
+            expect(masked).not.toContain(leak);
+        }
+    });
+
+    test('escalate on a fresh database (notes table missing) counts as zero, not 503', async () => {
+        const { client } = await seatedWithEscalate({ notesTableMissing: true });
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId: 1 }).expect(201);
+    });
+
+    test('escalate dedupes by commandId: a resend writes one alert', async () => {
+        const { client, pool, commandId } = await seatedWithEscalate();
+        const first = await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId }).expect(201);
+        const again = await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件重送', commandId }).expect(201);
+        expect(again.body.alert.ref).toBe(first.body.alert.ref);
+        expect(pool.data.notes).toHaveLength(1);
+    });
+
+    test('seat history table is append-only in the schema', () => {
+        const schema = commander.SCHEMA.join('\n');
+        expect(schema).toContain('aihankapps_hub_preserve_commander_seat_history');
+        expect(schema).toMatch(/BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_commander_seat_history/);
     });
 });

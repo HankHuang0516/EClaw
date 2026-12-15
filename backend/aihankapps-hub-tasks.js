@@ -139,7 +139,7 @@ function decideTransition(task, actor, input, holder = null) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
         // The seat holder is asked to accept too (unless they submitted it themself).
-        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'done', '驗證證據已附在看板，請驗收'));
+        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
         if (actor === task.claimed_by) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');

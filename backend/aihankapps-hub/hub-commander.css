@@ -77,3 +77,6 @@
   .commander-seat { padding: 12px; }
   .commander-switch { width: 100%; }
 }
+.commander-stale { margin: 0 0 14px; color: var(--ink-2); font-size: 13px; }
+.commander-stale:empty { display: none; }
+.commander-output-toggle { margin-top: 8px; color: var(--ink-2); font-size: 13px; cursor: pointer; min-height: 32px; }

@@ -119,7 +119,7 @@
     if (pr.childElementCount) el.append(pr);
     if (t.waitingFor && !['accepted', 'cancelled'].includes(t.status)) {
       const waiting = node('div', 'task-card-footer');
-      waiting.append(node('span','task-wait', t.waitingLabel ? '等：' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
+      waiting.append(node('span','task-wait', t.waitingLabel ? '等 ' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
       el.append(waiting);
     }
     return el;

@@ -17,7 +17,7 @@
   const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
   const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
   function person(id) {
-    if (!id) return '未確認';
+    if (!id) return '空席（Claude 代行）';
     if (id === 'admin') return '管理者';
     if (id === 'console') return '管理控制台';
     const match = /^muse-([1-9]\d?)$/.exec(id);
@@ -29,19 +29,39 @@
     const yi = value / 100000000;
     return '，額外符元剩 ' + (Number.isInteger(yi) ? yi : yi.toFixed(1)) + ' 億';
   }
-  // Argument summary for audit, masked the same shapes the server masks.
-  function argsSummary(args) {
-    let text = '';
-    try { text = JSON.stringify(args || {}); } catch (_) { text = ''; }
-    text = text
+  // Plain-language command summary for audit (masked first), never raw JSON.
+  function maskText(text) {
+    return String(text)
+      .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[遮罩]')
       .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{8,}/gi, 'Bearer [遮罩]')
+      .replace(/\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}/g, 'Basic [遮罩]')
       .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[遮罩]')
       .replace(/\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b/g, '[遮罩]')
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[遮罩]')
-      .replace(/\bpassword\s*=\s*\S+/gi, 'password=[遮罩]')
-      .replace(/\b(?:sk-|ghp_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
+      .replace(/\b(password|token|secret|api_key|passcode)\s*[:=]\s*\S+/gi, '$1=[遮罩]')
+      .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[遮罩]')
+      .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[遮罩]')
+      .replace(/\b(?:sk-|gh[pousr]_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
       .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, '[遮罩]');
-    return text.length > 160 ? text.slice(0, 160) + '…' : text;
+  }
+  const clip = text => { const t = maskText(text || ''); return t.length > 120 ? t.slice(0, 120) + '…' : t; };
+  function argsSummary(command) {
+    const args = command.args || {};
+    switch (command.verb) {
+      case 'muse.send': return '傳給 ' + person(args.to) + '：' + clip(args.text);
+      case 'muse.wake': return '叫醒 ' + person(args.to);
+      case 'muse.status': return '看 ' + person(args.to) + ' 的狀態';
+      case 'dot.send': return '傳給 dot：' + clip(args.title);
+      case 'dot.result': return '看 dot 的結果';
+      case 'pace.report': return '看上架節奏報告';
+      case 'pace.kick': return '推一下上架節奏';
+      case 'verifier.latest': return '看最新核對摘要';
+      case 'console.pending': return '看所有 Muse 在等什麼';
+      case 'kids.deploy': return '部署兒童 App ' + (args.app || '');
+      case 'pr.merge': return '合併 ' + String(args.repo || '').split('/').pop() + ' PR ' + args.number;
+      case 'escalate': return '急件找 Claude：' + clip(args.text);
+      default: return '指令';
+    }
   }
 
   async function api(path, body) {
@@ -61,11 +81,12 @@
     const status = node('p', 'commander-status', '正在讀取席位…');
     status.setAttribute('role', 'status');
     const history = node('ul', 'commander-history');
+    const stale = node('p', 'commander-stale');
     const list = node('ol', 'commander-commands');
     const more = node('button', 'btn commander-more', '看更多指令');
     more.type = 'button';
     more.hidden = true;
-    section.append(heading, status, history, list, more);
+    section.append(heading, status, history, stale, list, more);
     el.prepend(section);
     let disposed = false;
     let expanded = false;
@@ -74,12 +95,19 @@
       const item = node('li', 'commander-command is-' + command.state);
       const head = node('div', 'commander-command-head');
       head.append(
-        node('strong', '', '#' + command.id + ' ' + command.verb),
+        node('strong', '', '#' + command.id + ' ' + argsSummary(command)),
         node('span', 'commander-state', stateLabel[command.state] || '未確認'),
         node('span', 'commander-meta', person(command.by) + '・' + stamp(command.createdAt)),
       );
-      item.append(head, node('p', 'commander-args', argsSummary(command.args)));
-      if (command.output) item.append(node('pre', 'commander-output', command.output));
+      item.append(head);
+      if (command.output) {
+        // Result output starts collapsed on phones so the board stays in view; tap to open.
+        const details = node('details', 'commander-output-wrap');
+        details.open = window.innerWidth > 640;
+        details.append(node('summary', 'commander-output-toggle', '看結果'),
+          node('pre', 'commander-output', command.output));
+        item.append(details);
+      }
       return item;
     }
 
@@ -89,7 +117,7 @@
         if (disposed) return;
         const who = seat.holder
           ? '現任：總指揮 ' + person(seat.holder) + '，自 ' + stamp(seat.since) + '，由 ' + person(seat.by) + ' 交班'
-          : '席位空著，由 Claude 代行';
+          : '空席（Claude 代行）';
         const usage = seat.usage ? '；每週剩 ' + seat.usage.leftPct + '%' + extraLabel(seat.usage.extraLeft) : '';
         status.textContent = who + usage + '。指令佇列：' + (seat.commandsEnabled ? '開' : '關（指令會被拒絕）');
         const toggle = node('button', 'btn commander-switch', seat.commandsEnabled ? '關閉指令佇列' : '開啟指令佇列');
@@ -105,6 +133,8 @@
         history.replaceChildren(...(seat.history || []).map(entry => node('li', 'commander-history-item',
           stamp(entry.at) + '：' + person(entry.from) + ' → ' + person(entry.to) +
           '（' + person(entry.by) + ' 交班' + (entry.note ? '，' + entry.note : '') + '）')));
+        stale.textContent = seat.staleQueued > 0
+          ? '舊現任還在排隊的 ' + seat.staleQueued + ' 筆會由執行器拒絕。' : '';
         const shown = expanded ? commands : commands.slice(0, 5);
         list.replaceChildren(...shown.map(commandItem));
         if (!commands.length) list.append(node('li', 'commander-empty', '還沒有指令紀錄。'));
