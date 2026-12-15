@@ -170,8 +170,9 @@ task({ id: 27, status: 'reviewing', claimedBy: 'muse-1' })];
 const placed = A.placeTaskCards(items, nodes, W, () => ({ w: 91, h: 21 }));
 expect(placed).toHaveLength(2);
 const [a, b] = placed;
-// 框不相交，連可點範圍（上下 7px、左右 4px）也分開
-const hit = Math.abs(a.x - b.x) < (a.w + b.w) / 2 + 4 && Math.abs(a.y - b.y) < (a.h + b.h) / 2 + 7;
+// 框不相交，連可點範圍（至少 44×44，置中撐開）也分開
+const hit = Math.abs(a.x - b.x) < (Math.max(a.w, 44) + Math.max(b.w, 44)) / 2 &&
+Math.abs(a.y - b.y) < (Math.max(a.h, 44) + Math.max(b.h, 44)) / 2;
 expect(hit).toBe(false);
 });
 
@@ -221,7 +222,7 @@ const p = pos[n.id], x = p.x / 100 * W, y = p.y / 100 * W;
 const r = (n.kind === 'commander' ? 0.105 : n.kind === 'agent' ? 0.06 : W <= 520 ? 0.0625 : 0.0525) * W;
 const name = n.kind === 'commander' ? null
 : { l: x - (n.kind === 'agent' ? 24 : 20), r: x + (n.kind === 'agent' ? 24 : 20),
-t: y + r + 4, b: y + r + 4 + (n.kind === 'agent' ? 44 : 32) };
+t: y + r + 4, b: y + r + 4 + (W <= 520 ? 16 : n.kind === 'agent' ? 44 : 32) };
 return { id: n.id, kind: n.kind, x, y, r, name };
 });
 }
@@ -231,7 +232,7 @@ const fakeCardSize = (t, W) => W <= 520 ? { w: 36, h: 19 }
 const rectOf = c => ({ l: c.x - c.w / 2, r: c.x + c.w / 2, t: c.y - c.h / 2, b: c.y + c.h / 2 });
 const rectsHit = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
 
-[390, 768, 1280].forEach(W => {
+[366, 731, 780].forEach(W => {
 test('card placement at stage ' + W + ': no overlap, no node/name cover, nearest holder', () => {
 const nodes = fakeStage(W);
 const placed = A.placeTaskCards(FAKE_TASKS, nodes, W, t => fakeCardSize(t, W));
@@ -240,7 +241,7 @@ const cards = placed.filter(c => c.id != null), mores = placed.filter(c => c.mor
 const open = FAKE_TASKS.filter(t => t.status !== 'accepted');
 expect(cards.length + mores.reduce((s, c) => s + c.more, 0)).toBe(open.length);
 // 每節點上限：390 最多 2 張，768 以上 3 張
-const limit = W <= 520 ? 2 : 3;
+const limit = W <= 520 ? 2 : 3; // 366 窄版 2 張，731/780 寬版 3 張
 nodes.forEach(n => expect(cards.filter(c => c.holder === n.id).length).toBeLessThanOrEqual(limit));
 // (a) 任兩張小卡（含 +N）的框不相交
 placed.forEach((a, i) => placed.slice(i + 1).forEach(b => expect(rectsHit(rectOf(a), rectOf(b))).toBe(false)));
@@ -260,6 +261,152 @@ if (n.name) expect(rectsHit(rect, n.name)).toBe(false);
 const holder = nodes.find(n => n.id === c.holder);
 const dh = Math.hypot(c.x - holder.x, c.y - holder.y);
 nodes.forEach(n => { if (n.id !== c.holder) expect(dh).toBeLessThan(Math.hypot(c.x - n.x, c.y - n.y)); });
+});
+});
+});
+
+
+// 第三次驗收退回（12/15）：障礙標籤、+N 尾巴不丟、WebKit 切名稱、重播、可點 44、名稱間距 6px
+test('stage does not clip names on WebKit; only .ag clips horizontally', () => {
+const stage = /\.ag-stage\{[^}]*\}/.exec(css());
+expect(stage).not.toBeNull();
+expect(stage[0]).not.toContain('overflow:clip');
+expect(stage[0]).not.toContain('overflow-clip-margin');
+expect(/\.ag\{[^}]*overflow-x:clip/.test(css())).toBe(true);
+});
+
+test('task card click area is at least 44x44', () => {
+const after = /\.ag-tcard::after\{[^}]*\}/.exec(css());
+expect(after).not.toBeNull();
+expect(after[0]).toContain('max(100%,44px)');
+});
+
+test('replay button sits on the stage, not in the task flow header', () => {
+expect(A.taskFlowHtml([task({ id: 5, status: 'claimed', claimedBy: 'muse-1' })], NOW)).not.toContain('ag-replay');
+const snap = { v: 1, asOf: NOW, nodes: FAKE_NODES, links: [], events: [] };
+const html = A.pageHtml(snap, '', { visible: true, items: [task({ id: 5, status: 'claimed', claimedBy: 'muse-1' })] });
+const stageAt = html.indexOf('ag-stage'), replayAt = html.indexOf('ag-replay'), flowAt = html.indexOf('ag-tflow');
+expect(replayAt).toBeGreaterThan(stageAt);
+expect(replayAt).toBeLessThan(flowAt);
+});
+
+test('replay click always plays (never toggles back to overview)', () => {
+expect(A.clickAction(['replay', null], 'replay', null)).toBe('show');
+expect(A.clickAction(['node', 'muse-1'], 'node', 'muse-1')).toBe('overview');
+expect(A.clickAction(null, 'replay', null)).toBe('show');
+});
+
+test('replay plan: invisible until its turn, ends on the real card spot, starts on previous holder rim', () => {
+const nodes = fakeStage(366);
+const placed = A.placeTaskCards(FAKE_TASKS, nodes, 366, t => fakeCardSize(t, 366));
+const steps = [{ id: 23, at: NOW, from: 'open', to: 'claimed', fromHolder: 'commander', holder: 'muse-1' },
+{ id: 24, at: NOW, from: 'reviewing', to: 'awaiting_acceptance', fromHolder: 'muse-7', holder: 'commander' }];
+const plan = A.replayPlan(steps, placed, nodes);
+expect(plan).toHaveLength(2);
+plan.forEach((p, i) => {
+expect(p.fill).toBe('both');
+const spot = placed.find(c => c.id === steps[i].id) || placed.find(c => c.holder === steps[i].holder && c.more);
+expect(p.target.x).toBe(spot.x); expect(p.target.y).toBe(spot.y);
+const from = nodes.find(n => n.id === steps[i].fromHolder);
+expect(Math.abs(Math.hypot(p.from.x - from.x, p.from.y - from.y) - from.r)).toBeLessThan(0.6);
+});
+});
+
+test('+N becomes a tail on the last shown card and is never dropped (33x19 and 34x20)', () => {
+[366, 731, 780].forEach(W => {
+const nodes = fakeStage(W);
+[{ w: 33, h: 19 }, { w: 34, h: 20 }].forEach(size => {
+// 總指揮 3 張等驗收（366 只顯示 2 張，尾巴 +1）；muse-1 5 張（寬版 3 張＋尾巴 +2）
+const items = [23, 24, 25].map(id => task({ id, status: 'awaiting_acceptance', claimedBy: 'muse-7' }))
+.concat([31, 32, 33, 34, 35].map(id => task({ id, status: 'claimed', claimedBy: 'muse-1' })));
+const sizeOf = (t, more) => ({ w: size.w + (more ? 22 : 0), h: size.h });
+const placed = A.placeTaskCards(items, nodes, W, sizeOf, []);
+const shown = placed.filter(c => c.id != null);
+expect(shown.length + placed.reduce((s, c) => s + (c.more || 0), 0)).toBe(items.length);
+['commander', 'muse-1'].forEach(h => {
+const mine = shown.filter(c => c.holder === h);
+const tail = mine.filter(c => c.more);
+const badge = placed.filter(c => c.badge && c.holder === h);
+const total = h === 'commander' ? 3 : 5;
+if (mine.length === total) { expect(tail).toHaveLength(0); expect(badge).toHaveLength(0); }
+else if (mine.length) { expect(tail).toHaveLength(1); expect(badge).toHaveLength(0); }
+else expect(badge).toHaveLength(1);
+});
+});
+});
+});
+
+// 真實版面：總指揮＋內環 11 Agent＋外環 6；dispatch 11（8 條 perHour>0）、assign 4、standby 2；
+// 任務＝總指揮 3 張等驗收、7 個 Agent 各 1 張。障礙＝連線標籤（.ag-chip）與飛輪標籤（.ag-flychip）實際框。
+const REAL_NODES = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }]
+.concat(['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5', 'muse-6', 'muse-7', 'muse-8', 'muse-9', 'muse-10', 'dot']
+.map(id => ({ id, kind: 'agent', label: id, status: 'working' })))
+.concat([{ id: 'p-fb', kind: 'platform', label: 'FB＋Threads' }, { id: 'p-ruten', kind: 'platform', label: '露天' },
+{ id: 'p-dcard', kind: 'platform', label: 'Dcard' }, { id: 'p-rot', kind: 'platform', label: '旋轉拍賣' },
+{ id: 't-hub', kind: 'tool', label: 'Agent 工作總站' }, { id: 't-check', kind: 'tool', label: '上架核對' }]
+.map(n => ({ ...n, status: 'ok' })));
+const REAL_LINKS = REAL_NODES.filter(n => n.kind === 'agent')
+.map((n, i) => ({ from: 'commander', to: n.id, kind: 'dispatch', perHour: i < 8 ? 8 : 0 }))
+.concat([{ from: 'muse-1', to: 'p-fb', kind: 'assign', label: '主力' }, { from: 'muse-5', to: 'p-ruten', kind: 'assign', label: '主力' },
+{ from: 'muse-6', to: 'p-dcard', kind: 'assign', label: '主力' }, { from: 'muse-7', to: 'p-rot', kind: 'assign', label: '主力' },
+{ from: 'muse-4', to: 'p-fb', kind: 'standby', label: '備用' }, { from: 'muse-8', to: 'p-ruten', kind: 'standby', label: '備用' }]);
+const REAL_TASKS = [23, 24, 25].map(id => task({ id, status: 'awaiting_acceptance', claimedBy: 'muse-1' }))
+.concat(['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5', 'muse-6', 'muse-7']
+.map((h, i) => task({ id: 31 + i, status: i % 2 ? 'reviewing' : 'claimed', claimedBy: h })));
+function realStage(W) {
+const snap = { nodes: REAL_NODES, links: REAL_LINKS };
+const pos = A.layout(snap), nodes = A.stageNodes(snap, W);
+const obstacles = [];
+REAL_LINKS.forEach(l => {
+if (l.kind === 'dispatch' && !l.perHour) return;
+const a = pos[l.from], b = pos[l.to], f = l.kind === 'dispatch' ? 0.45 : 0.5;
+const x = (a.x + (b.x - a.x) * f) / 100 * W, y = (a.y + (b.y - a.y) * f) / 100 * W;
+obstacles.push({ l: x - 17, r: x + 17, t: y - 9, b: y + 9 });
+});
+// 飛輪標籤：頭兩個 Agent 中間、半徑 26%
+const agents = REAL_NODES.filter(n => n.kind === 'agent').map(n => pos[n.id]);
+const fa = (agents[0].a + agents[1].a) / 2 * Math.PI / 180;
+const fx = (50 + 26 * Math.cos(fa)) / 100 * W, fy = (50 + 26 * Math.sin(fa)) / 100 * W;
+obstacles.push({ l: fx - 28, r: fx + 28, t: fy - 11, b: fy + 11 });
+return { nodes, obstacles };
+}
+[366, 731, 780].forEach(W => {
+[{ w: 33, h: 19 }, { w: 34, h: 20 }].forEach(size => {
+test('real layout stage ' + W + ' card ' + size.w + 'x' + size.h + ': no circle/name6/chip/flychip cover, +N accounted', () => {
+const { nodes, obstacles } = realStage(W);
+const sizeOf = (t, more) => ({ w: size.w + (more ? 22 : 0), h: size.h });
+const placed = A.placeTaskCards(REAL_TASKS, nodes, W, sizeOf, obstacles);
+const shown = placed.filter(c => c.id != null);
+// 每張未結案：顯示，或算進看得到的 +N（尾巴/徽章）
+expect(shown.length + placed.reduce((s, c) => s + (c.more || 0), 0)).toBe(REAL_TASKS.length);
+const hidden = new Set(placed.hiddenObstacles || []);
+placed.forEach(c => {
+const rect = rectOf(c);
+nodes.forEach(n => {
+const nx = Math.max(rect.l, Math.min(n.x, rect.r)), ny = Math.max(rect.t, Math.min(n.y, rect.b));
+expect(Math.hypot(nx - n.x, ny - n.y)).toBeGreaterThanOrEqual(n.r - 0.5);
+if (n.name) { // 名稱至少 6px（光圈算進卡框，實作留更多）
+const gapX = Math.max(n.name.l - rect.r, rect.l - n.name.r);
+const gapY = Math.max(n.name.t - rect.b, rect.t - n.name.b);
+expect(Math.max(gapX, gapY)).toBeGreaterThanOrEqual(6 - 0.5);
+}
+});
+// 連線/飛輪標籤：不重疊，或那個標籤被收起來（hiddenObstacles）
+obstacles.forEach((o, i) => { if (rectsHit(rect, o)) expect(hidden.has(i)).toBe(true); });
+// 離持有者最近；徽章例外（只碰自己圓環邊、不碰別的節點/名稱/標籤）
+const holder = nodes.find(n => n.id === c.holder);
+const dh = Math.hypot(c.x - holder.x, c.y - holder.y);
+if (c.badge) {
+const nx = Math.max(rect.l, Math.min(holder.x, rect.r)), ny = Math.max(rect.t, Math.min(holder.y, rect.b));
+expect(Math.hypot(nx - holder.x, ny - holder.y)).toBeLessThanOrEqual(holder.r + 14);
+} else nodes.forEach(n => { if (n.id !== c.holder) expect(dh).toBeLessThan(Math.hypot(c.x - n.x, c.y - n.y)); });
+});
+// 可點範圍（44×44）互不相交
+shown.forEach((a, i) => shown.slice(i + 1).forEach(b => {
+const hit = Math.abs(a.x - b.x) < (Math.max(a.w, 44) + Math.max(b.w, 44)) / 2 - 0.5 &&
+Math.abs(a.y - b.y) < (Math.max(a.h, 44) + Math.max(b.h, 44)) / 2 - 0.5;
+expect(hit).toBe(false);
+}));
 });
 });
 });

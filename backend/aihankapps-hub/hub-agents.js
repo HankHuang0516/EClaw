@@ -267,95 +267,101 @@
   // 小卡之間不重疊（連可點範圍算）；找不到位置就少顯示、算進 +N，不排到別的節點旁邊。
   // 每節點上限：舞台 ≤520px 最多 2 張，較寬 3 張（其餘 +N）。
   const CARD_GAP = 5;
-  function placeTaskCards(items, nodes, W, sizeOf) {
+  // obstacles：連線標籤（.ag-chip）與飛輪標籤（.ag-flychip）的實際框（px）。小卡不可以疊在標籤上；
+  // 總指揮周圍一圈都是「N/時」真的避不開時小卡優先，被蓋到的標籤索引放進回傳的 hiddenObstacles，
+  // 前端把那個標籤收起來（display:none），不要兩個疊著畫。
+  // +N 不另外找位置：併進持有者最後一張顯示的小卡當尾巴（「#25 +2」，sizeOf(t, more) 給含尾巴寬度），
+  // 一張都放不下時在持有者自己圓環外緣放小數字徽章（badge）。每張未結案卡不是顯示、就是算進看得到的 +N。
+  // 可點範圍至少 44×44（CSS ::after 置中撐開），排位用含撐開部分的框互不相交；名稱間距至少 6px，
+  // 3px 光圈算在卡框內（所以卡邊離名稱框留 9px）。
+  function placeTaskCards(items, nodes, W, sizeOf, obstacles) {
+    const obs = obstacles || [];
     const byNode = {}; nodes.forEach(n => { byNode[n.id] = n; });
     const holderOf = t => (byNode[taskHolder(t)] ? taskHolder(t) : 'commander');
     const groups = {};
     (items || []).filter(isOpenTask).forEach(t => { const h = holderOf(t); (groups[h] || (groups[h] = [])).push(t); });
-    // 等驗收的先顯示；持有者照節點順序排（總指揮先），先排的先佔位置
     Object.values(groups).forEach(list => list.sort((a, b) =>
       (b.status === 'awaiting_acceptance') - (a.status === 'awaiting_acceptance')));
-    const limit = W <= 520 ? 2 : 3, placed = [], out = [];
+    const limit = W <= 520 ? 2 : 3, placed = [], out = [], hiddenObstacles = new Set();
     const rectHit = (a, b, ex, ey) => a.l < b.r + ex && b.l < a.r + ex && a.t < b.b + ey && b.t < a.b + ey;
-    function tryPlace(holder, w, h) {
+    const clickRect = (x, y, w, h) => { const cw = Math.max(w, 44), ch = Math.max(h, 44);
+      return { l: x - cw / 2, r: x + cw / 2, t: y - ch / 2, b: y + ch / 2 }; };
+    function tryPlace(holder, w, h, gap, badge) {
       let best = null;
-      for (let k = 0; k < 72; k++) {
-        const a = k * Math.PI / 36, dx = Math.cos(a), dy = Math.sin(a);
-        // 中心距離 = 半徑 + 固定間距 + 卡片在這個方向的半幅，卡片邊緣貼著圓外緣
-        const d = holder.r + CARD_GAP + Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2;
+      for (let k = 0; k < 144; k++) for (let extra = 0; extra <= 18; extra += 6) {
+        const a = k * Math.PI / 72, dx = Math.cos(a), dy = Math.sin(a);
+        // 中心沿圓外緣切線方向也可以偏一點，卡邊仍貼著圓（下面檢查最近距離）
+        const d = holder.r + (gap == null ? CARD_GAP : gap) + Math.abs(dx) * w / 2 + Math.abs(dy) * h / 2 + extra;
         const x = holder.x + dx * d, y = holder.y + dy * d;
         const rect = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
         if (rect.l < 1 || rect.r > W - 1 || rect.t < 1 || rect.b > W - 1) continue;
         let ok = true, clearance = 60;
         for (const n of nodes) {
-          // 離持有者一定比離任何其他節點近，才看得出卡是誰的
-          if (n.id !== holder.id && Math.hypot(x - n.x, y - n.y) <= d + 1) { ok = false; break; }
+          if (!badge && n.id !== holder.id && Math.hypot(x - n.x, y - n.y) <= d + 1) { ok = false; break; }
           const nx = Math.max(rect.l, Math.min(n.x, rect.r)), ny = Math.max(rect.t, Math.min(n.y, rect.b));
           const cd = Math.hypot(nx - n.x, ny - n.y);
-          if (cd < n.r + 2) { ok = false; break; }
+          if (cd < n.r + (n.id === holder.id && gap === 0 ? -0.5 : 2)) { ok = false; break; }
+          if (n.id === holder.id && cd > n.r + 14) { ok = false; break; }
           if (n.id !== holder.id) clearance = Math.min(clearance, cd - n.r);
-          if (n.name && rectHit(rect, n.name, 2, 2)) { ok = false; break; }
+          if (n.name && rectHit(rect, n.name, 9, 9)) { ok = false; break; }
         }
         if (!ok) continue;
-        // 小卡之間不重疊，可點範圍（::after 上下 7px、左右 4px）也算
-        if (placed.some(p => rectHit(rect, p.rect, 4, 7))) continue;
-        // 同樣放得下時：離其他東西越遠越好，其次朝外（總指揮朝下），位置穩定不亂跳
+        const click = clickRect(x, y, w, h);
+        // 徽章不可點，只要求看得見的框不疊到別的小卡；小卡的可點範圍（44×44）互不相交
+        if (badge ? placed.some(p => rectHit(rect, p.rect, 2, 2)) : placed.some(p => rectHit(click, p.click, 0, 0))) continue;
+        const hidden = [];
+        obs.forEach((o, i) => { if (rectHit(rect, o, 3, 3)) hidden.push(i); });
         const ox = holder.x - W / 2, oy = holder.y - W / 2, om = Math.hypot(ox, oy);
-        // Agent 朝外排；總指揮在中心，朝對角排（正上正下正左正右都正對著內環 Agent）
         const outward = om > 1 ? (dx * ox + dy * oy) / om : 1 - Math.abs(Math.abs(dx) - Math.abs(dy));
-        const score = Math.min(clearance, 30) + outward * 12;
-        if (!best || score > best.score) best = { x, y, rect, score };
+        const score = Math.min(clearance, 20) + outward * 25 - extra * 0.6 - hidden.length * 1000;
+        if (!best || score > best.score) best = { x, y, rect, click, score, hidden };
       }
       return best;
     }
-    // 輪流排：每位持有者先放第一張、再放第二張，先排的人不會把別人的位置全佔走
-    const queues = nodes.map(holder => ({ holder, list: groups[holder.id] || [], shown: [], more: 0 }));
-    for (let round = 0; round < limit; round++) {
-      queues.forEach(q => {
-        const t = q.list[round];
-        if (!t) return;
-        const size = sizeOf(t), spot = tryPlace(q.holder, size.w, size.h);
-        if (!spot) { q.more++; return; }
-        const entry = { id: t.id, holder: q.holder.id, x: spot.x, y: spot.y, w: size.w, h: size.h, task: t };
-        q.shown.push(entry); placed.push({ rect: spot.rect, entry }); out.push(entry);
-      });
-    }
+    // 等驗收的持有者先排完整組（總指揮的等驗收卡優先顯示），其餘照節點順序
+    const queues = nodes.map(holder => ({ holder, list: groups[holder.id] || [], shown: [], more: 0 }))
+      .sort((a, b) => (b.list.some(t => t.status === 'awaiting_acceptance')) - (a.list.some(t => t.status === 'awaiting_acceptance')));
+    const targetOf = q => Math.min(limit, q.list.length);
     queues.forEach(q => {
+      for (let round = 0; round < limit; round++) {
+        const t = q.list[round];
+        if (!t) continue;
+        // 最後一張要帶 +N 尾巴時，用含尾巴的寬度排位
+        const tail = round === targetOf(q) - 1 ? Math.max(0, q.list.length - targetOf(q)) : 0;
+        const size = sizeOf(t, tail), spot = tryPlace(q.holder, size.w, size.h);
+        if (!spot) { q.more++; continue; }
+        const entry = { id: t.id, holder: q.holder.id, x: spot.x, y: spot.y, w: size.w, h: size.h, more: tail, task: t };
+        spot.hidden.forEach(i => hiddenObstacles.add(i));
+        q.shown.push(entry); placed.push({ click: spot.click, rect: spot.rect, entry }); out.push(entry);
+      }
       q.more += Math.max(0, q.list.length - limit);
-      if (!q.more) return;
-      // +N 也要貼著持有者放得下；貼不下就疊在同持有者小卡旁（仍不蓋節點圓/名稱、離持有者最近）；
-      // 再不行才少顯示一張讓位置，但至少保留一張顯示，不會整組只剩 +N
-      let spot = tryPlace(q.holder, 34, 18) || stackSpot(q);
-      while (!spot && q.shown.length > 1) {
-        const dropped = q.shown.pop();
-        placed.splice(placed.findIndex(p => p.entry === dropped), 1);
-        out.splice(out.indexOf(dropped), 1);
-        q.more++;
-        spot = tryPlace(q.holder, 34, 18) || stackSpot(q);
+      // 尾巴數字可能比預估多（有卡放不下）：最後一張用正確尾巴寬度重排；重排不下就把那張也算進 +N，
+      // 換前一張帶尾巴，直到放得下或一張都不剩（改徽章）。+N 不可以被丟掉。
+      while (q.more > 0 && q.shown.length) {
+        const last = q.shown[q.shown.length - 1];
+        if (last.more === q.more) break;
+        const size = sizeOf(last.task, q.more);
+        if (size.w === last.w && size.h === last.h) { last.more = q.more; break; }
+        placed.splice(placed.findIndex(p => p.entry === last), 1);
+        out.splice(out.indexOf(last), 1);
+        const spot = tryPlace(q.holder, size.w, size.h);
+        if (!spot) { q.shown.pop(); q.more++; continue; }
+        last.x = spot.x; last.y = spot.y; last.w = size.w; last.h = size.h; last.more = q.more;
+        spot.hidden.forEach(i => hiddenObstacles.add(i));
+        placed.push({ click: spot.click, rect: spot.rect, entry: last }); out.push(last);
+        break;
       }
-      if (spot) {
-        const entry = { id: null, holder: q.holder.id, x: spot.x, y: spot.y, w: 34, h: 18, more: q.more };
-        placed.push({ rect: spot.rect, entry }); out.push(entry);
-      }
-    });
-    function stackSpot(q) {
-      for (const card of q.shown) {
-        const offsets = [[0, -(card.h / 2 + 17)], [0, card.h / 2 + 17], [-(card.w / 2 + 25), 0], [card.w / 2 + 25, 0]];
-        for (const [ox, oy] of offsets) {
-          const x = card.x + ox, y = card.y + oy;
-          const rect = { l: x - 17, r: x + 17, t: y - 9, b: y + 9 };
-          if (rect.l < 1 || rect.r > W - 1 || rect.t < 1 || rect.b > W - 1) continue;
-          const dh = Math.hypot(x - q.holder.x, y - q.holder.y);
-          const bad = nodes.some(n => {
-            if (n.id !== q.holder.id && Math.hypot(x - n.x, y - n.y) <= dh + 1) return true;
-            const nx = Math.max(rect.l, Math.min(n.x, rect.r)), ny = Math.max(rect.t, Math.min(n.y, rect.b));
-            return Math.hypot(nx - n.x, ny - n.y) < n.r + 2 || (n.name && rectHit(rect, n.name, 2, 2));
-          }) || placed.some(p => rectHit(rect, p.rect, 2, 2));
-          if (!bad) return { x, y, rect };
+      if (q.more > 0 && !q.shown.length) {
+        // 一張都放不下：持有者自己圓環外緣的小數字徽章（只碰自己圓環邊）
+        const spot = tryPlace(q.holder, 26, 18, 0, true) || tryPlace(q.holder, 26, 18, CARD_GAP, true);
+        if (spot) {
+          spot.hidden.forEach(i => hiddenObstacles.add(i));
+          const entry = { id: null, holder: q.holder.id, x: spot.x, y: spot.y, w: 26, h: 18, more: q.more, badge: true };
+          placed.push({ click: spot.click, rect: spot.rect, entry }); out.push(entry);
         }
       }
-      return null;
-    }
+    });
+    out.hiddenObstacles = [...hiddenObstacles];
     return out;
   }
   // 舞台幾何：節點中心/半徑照 CSS（總指揮 21%、Agent 12%、平台工具 10.5% 寬，窄版平台 12.5%）；
@@ -365,9 +371,10 @@
     return snap.nodes.map(n => {
       const p = pos[n.id], x = p.x / 100 * W, y = p.y / 100 * W;
       const r = (n.kind === 'commander' ? 0.105 : n.kind === 'agent' ? 0.06 : W <= 520 ? 0.0625 : 0.0525) * W;
+      // 窄版名稱下方只有名稱一行（狀態/額外符元 CSS 收起），寬版名稱＋狀態＋額外符元
       const name = n.kind === 'commander' ? null
         : (nameBoxes && nameBoxes[n.id]) || { l: x - (n.kind === 'agent' ? 24 : 20), r: x + (n.kind === 'agent' ? 24 : 20),
-            t: y + r + 4, b: y + r + 4 + (n.kind === 'agent' ? 44 : 32) };
+            t: y + r + 4, b: y + r + 4 + (W <= 520 ? 16 : n.kind === 'agent' ? 44 : 32) };
       return { id: n.id, kind: n.kind, x, y, r, name };
     });
   }
@@ -377,7 +384,7 @@
     return '<button type="button" class="ag-tcard tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) +
       '" data-holder="' + esc(holder) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) +
       '%;--i:' + i + ';visibility:hidden" aria-label="任務 #' + esc(t.id) + ' ' +
-      esc(TASK_LABEL[t.status] || t.status) + '，點看詳情"><b>#' + esc(t.id) + '</b><span>' + esc(TASK_LABEL[t.status] || t.status) + '</span></button>';
+      esc(TASK_LABEL[t.status] || t.status) + '，點看詳情"><b>#' + esc(t.id) + '</b><span>' + esc(TASK_LABEL[t.status] || t.status) + '</span><em class="ag-ttail" hidden></em></button>';
   }
   // 先把未結案小卡和每位持有者的 +N 都渲染出來（藏起來），mount 量到舞台寬與小卡實際大小後
   // 用 placeTaskCards 排位：顯示的定位、放不下的藏起來算進 +N。
@@ -391,35 +398,60 @@
   }
   function placeCards(el, snap, tasks) {
     const stage = el.querySelector('.ag-stage');
-    if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
+    if (!stage || typeof stage.getBoundingClientRect !== 'function') return [];
     const S = stage.getBoundingClientRect(), W = S.width;
     const cards = [...el.querySelectorAll('.ag-tcard')], mores = [...el.querySelectorAll('.ag-tmore')];
-    if (!W) { cards.forEach(c => { c.style.visibility = ''; }); return; }
+    if (!W) { cards.forEach(c => { c.style.visibility = ''; }); return []; }
     const nameBoxes = {};
     el.querySelectorAll('.ag-name').forEach(e => {
       const r = e.getBoundingClientRect();
       if (r.width) nameBoxes[e.getAttribute('data-x')] = { l: r.left - S.left, r: r.right - S.left, t: r.top - S.top, b: r.bottom - S.top };
     });
-    const sizeById = {};
-    cards.forEach(c => { c.style.display = ''; sizeById[c.getAttribute('data-v')] = { w: c.offsetWidth || 60, h: c.offsetHeight || 20 }; });
-    const placed = placeTaskCards(taskItems(tasks) || [], stageNodes(snap, W, nameBoxes), W,
-      t => sizeById[String(t.id)] || { w: 60, h: 20 });
-    const shownIds = new Set(placed.filter(c => c.id != null).map(c => String(c.id)));
+    // 連線/飛輪標籤是障礙：先把上次收起來的還原、量實際框（窄版 CSS 收起的不算），
+    // 排位避不開的標籤這次收起來（hiddenObstacles），小卡優先、不疊畫。
+    const chips = [...el.querySelectorAll('.ag-chip, .ag-flychip')];
+    chips.forEach(c => { c.style.display = ''; });
+    const chipEls = [], obstacles = [];
+    chips.forEach(c => {
+      const r = c.getBoundingClientRect();
+      if (r.width) { chipEls.push(c); obstacles.push({ l: r.left - S.left, r: r.right - S.left, t: r.top - S.top, b: r.bottom - S.top }); }
+    });
+    const cardById = {};
+    cards.forEach(c => { c.style.display = ''; cardById[c.getAttribute('data-v')] = c; });
+    const sizeCache = {};
+    const sizeOf = (t, more) => {
+      const key = t.id + ':' + (more || 0);
+      if (sizeCache[key]) return sizeCache[key];
+      const c = cardById[String(t.id)];
+      let size = { w: 60, h: 20 };
+      if (c) {
+        const tail = c.querySelector('.ag-ttail');
+        if (tail) { tail.textContent = more ? '+' + more : ''; tail.hidden = !more; }
+        size = { w: c.offsetWidth || 60, h: c.offsetHeight || 20 };
+        if (tail) { tail.textContent = ''; tail.hidden = true; }
+      }
+      return sizeCache[key] = size;
+    };
+    const placed = placeTaskCards(taskItems(tasks) || [], stageNodes(snap, W, nameBoxes), W, sizeOf, obstacles);
+    (placed.hiddenObstacles || []).forEach(i => { if (chipEls[i]) chipEls[i].style.display = 'none'; });
     cards.forEach(c => {
-      const spot = placed.find(p => String(p.id) === c.getAttribute('data-v'));
-      if (spot && shownIds.has(c.getAttribute('data-v'))) {
+      const spot = placed.find(p => p.id != null && String(p.id) === c.getAttribute('data-v'));
+      if (spot) {
         c.style.left = (spot.x / W * 100).toFixed(2) + '%'; c.style.top = (spot.y / W * 100).toFixed(2) + '%';
+        const tail = c.querySelector('.ag-ttail');
+        if (tail) { tail.textContent = spot.more ? '+' + spot.more : ''; tail.hidden = !spot.more; }
         c.style.visibility = '';
       } else c.style.display = 'none';
     });
     mores.forEach(m => {
-      const spot = placed.find(p => p.more && p.holder === m.getAttribute('data-holder'));
+      const spot = placed.find(p => p.badge && p.holder === m.getAttribute('data-holder'));
       if (spot) {
         m.textContent = '+' + spot.more;
         m.style.left = (spot.x / W * 100).toFixed(2) + '%'; m.style.top = (spot.y / W * 100).toFixed(2) + '%';
         m.style.visibility = '';
       } else m.style.visibility = 'hidden';
     });
+    return placed;
   }
   function taskRowHtml(t, now) {
     const tone = taskTone(t, now), step = TASK_STEPS.indexOf(t.status === 'blocked' ? 'claimed' : t.status);
@@ -435,8 +467,7 @@
     if (!items) return '<section class="ag-tflow"><h3>任務流</h3><p class="ag-empty">登入後可看任務</p></section>';
     const sorted = sortTaskFlow(items, now);
     const open = sorted.filter(isOpenTask), closed = sorted.filter(t => !isOpenTask(t));
-    return '<section class="ag-tflow"><div class="ag-tflow-h"><h3>任務流</h3>' +
-      '<button type="button" class="ag-replay" data-ag="replay">重播</button></div>' +
+    return '<section class="ag-tflow"><div class="ag-tflow-h"><h3>任務流</h3></div>' +
       (open.length ? open.map(t => taskRowHtml(t, now)).join('') : '<p class="ag-empty">目前沒有未結案任務</p>') +
       (closed.length ? '<details class="ag-tclosed"><summary>近 24 小時結案（' + closed.length + '）</summary>' +
         closed.map(t => taskRowHtml(t, now)).join('') + '</details>' : '') + '</section>';
@@ -471,6 +502,7 @@
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
       linkChips(snap, pos) + nodes + taskCardsHtml(tasks, pos, Date.now()) +
       flyChip(snap, pos) +
+      (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') +
       '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' + taskFlowHtml(tasks, Date.now()) +
       (meta ? '<p class="ag-foot">' + meta + '</p>' : '') + '</section>';
   }
@@ -528,6 +560,25 @@
     return '<section class="ag ag-none"><h2>Agent 動態</h2><p>還沒有收到 Agent 動態。Mac 上的收集工具每小時送一次；送到之後這裡會顯示總指揮、Dot、各個 Muse、上架平台與工具的即時狀態。</p></section>';
   }
 
+  // 同一個再點一次＝回總覽；重播例外，每按一次都要播
+  const clickAction = (sel, kind, v) => (kind !== 'replay' && sel && sel[0] === kind && sel[1] === v ? 'overview' : 'show');
+  // 重播計畫（純函式）：終點＝小卡實際顯示位置（沒顯示就飛到持有者的 +N 尾巴/徽章），
+  // 起點＝上一個持有者圓環朝目的地那一側的邊；輪到之前看不見（fill:'both'）。
+  function replayPlan(steps, placed, nodes) {
+    const byNode = {}; nodes.forEach(n => { byNode[n.id] = n; });
+    return (steps || []).map((step, i) => {
+      const spot = placed.find(c => c.id === step.id) ||
+        placed.find(c => c.holder === step.holder && c.more) ||
+        placed.find(c => c.holder === step.holder);
+      const holderNode = byNode[step.holder] || nodes[0];
+      const to = spot ? { x: spot.x, y: spot.y } : { x: holderNode.x, y: holderNode.y - holderNode.r - 16 };
+      const fromNode = byNode[step.fromHolder] || nodes[0];
+      const dx = to.x - fromNode.x, dy = to.y - fromNode.y, m = Math.hypot(dx, dy) || 1;
+      return { id: step.id, to: step.to, delay: i * 450, duration: 900, fill: 'both',
+        from: { x: fromNode.x + dx / m * fromNode.r, y: fromNode.y + dy / m * fromNode.r }, target: to };
+    });
+  }
+
   function mount(el, opts) {
     const data = (opts && opts.data) || (window.HubData && window.HubData.agents ? window.HubData.agents() : null);
     const snap = data && data.snapshot;
@@ -551,49 +602,43 @@
       const t = e.target && e.target.closest ? e.target.closest('[data-ag]') : null;
       if (!t || !el.contains(t)) return;
       const kind = t.getAttribute('data-ag'), v = t.getAttribute('data-v');
-      if (sel && sel[0] === kind && sel[1] === v) show('overview'); else show(kind, v);
+      if (clickAction(sel, kind, v) === 'overview') show('overview'); else show(kind, v);
     };
     el.addEventListener('click', onClick);
     show('overview');
-    placeCards(el, snap, data.tasks);
+    let cardSpots = placeCards(el, snap, data.tasks);
     settle(el);
     // 流動動畫：進頁重播最近 60 分鐘任務事件（小卡沿節點位置飛）；reduced-motion 直接停在終點不飛。
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     function replay() {
       if (reduced) return;
-      const stage = el.querySelector('.ag-stage'), pos = layout(snap);
+      const stage = el.querySelector('.ag-stage');
       if (!stage || typeof stage.appendChild !== 'function') return;
       const W = stage.clientWidth || 780, nodes = stageNodes(snap, W);
-      const anchorOf = holder => {
-        const spot = placeTaskCards([{ id: 0, status: 'claimed', assigned: holder, claimedBy: holder, coder: holder }],
-          nodes, W, () => ({ w: 56, h: 20 }))[0];
-        const n = nodes.find(x => x.id === holder) || nodes[0];
-        return spot || { x: n.x, y: n.y - n.r - 16 };
-      };
-      replaySteps(taskItems(data.tasks) || [], Date.now()).slice(-24).forEach((step, i) => {
+      const steps = replaySteps(taskItems(data.tasks) || [], Date.now()).slice(-24);
+      replayPlan(steps, cardSpots, nodes).forEach(step => {
         const card = el.querySelector('.ag-tcard[data-v="' + step.id + '"]');
-        // 沿上一個持有者 → 現在持有者的連線飛；起訖都貼持有者圓外緣，不停在中心蓋「總指揮」
-        const from = anchorOf(step.fromHolder), target = anchorOf(step.holder);
         const fly = window.document.createElement('span');
         fly.className = 'ag-tfly'; fly.textContent = '#' + step.id;
-        fly.style.left = (from.x / W * 100).toFixed(2) + '%'; fly.style.top = (from.y / W * 100).toFixed(2) + '%';
+        fly.style.left = (step.from.x / W * 100).toFixed(2) + '%'; fly.style.top = (step.from.y / W * 100).toFixed(2) + '%';
+        fly.style.opacity = '0';
         stage.appendChild(fly);
-        const dx = target.x - from.x, dy = target.y - from.y;
+        const dx = step.target.x - step.from.x, dy = step.target.y - step.from.y;
         if (typeof fly.animate === 'function') {
           fly.animate([{ transform: 'translate(-50%,-50%)', opacity: 0 },
             { transform: 'translate(calc(-50% + ' + dx * 0.6 + 'px), calc(-50% + ' + dy * 0.6 + 'px))', opacity: 1, offset: 0.6 },
             { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))', opacity: step.to === 'accepted' ? 0 : 1 }],
-            { duration: 900, delay: i * 450, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' })
+            { duration: step.duration, delay: step.delay, easing: 'cubic-bezier(.2,.8,.2,1)', fill: step.fill })
             .finished.then(() => fly.remove()).catch(() => fly.remove());
         } else fly.remove();
         if (card) card.classList.add('is-moved');
       });
     }
     replay();
-    const onResize = () => { placeCards(el, snap, data.tasks); settle(el); };
+    const onResize = () => { cardSpots = placeCards(el, snap, data.tasks); settle(el); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
 
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan };
 })();
