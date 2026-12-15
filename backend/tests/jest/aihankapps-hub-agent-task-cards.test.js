@@ -774,4 +774,41 @@ test('sixth review 5: task flow scroll-margin clears fixed top bar', () => {
 expect(/\.ag-tflow\{[^}]*scroll-margin-top:\s*60px/.test(css())).toBe(true);
 });
 
+// 第七次驗收退回（12/15，看板 #39）：A 落點邊距、B 還有N張捲動
+[334, 356, 374, 646, 699].forEach(W => {
+test('seventh review A stage ' + W + ' (15 agents): every replay landing margin >=20', () => {
+const { nodes } = real15Stage(W);
+REAL15_NODES.filter(n => n.kind === 'agent').forEach((holder, i) => {
+const items = [task({ id: 60 + i, status: 'reviewing', claimedBy: holder.id, coder: 'dot', events: [
+{ actor: 'dot', from: 'coding', to: 'reviewing', at: NOW - 20 * MIN }] })];
+const steps = A.replaySteps(items, NOW);
+const plan = A.replayPlan(steps, [], nodes, W);
+const h = nodes.find(n => n.id === holder.id);
+const gap = n => Math.hypot(plan[0].target.x - n.x, plan[0].target.y - n.y) - n.r;
+nodes.forEach(n => { if (n.id !== h.id)
+expect(gap(n) - gap(h)).toBeGreaterThanOrEqual(20 - 0.5); });
+});
+});
+});
+[304, 319].forEach(W => {
+test('seventh review A stage ' + W + ': landing is max-margin candidate, at least 12', () => {
+const { nodes } = real15Stage(W);
+REAL15_NODES.filter(n => n.kind === 'agent').forEach((holder, i) => {
+const items = [task({ id: 60 + i, status: 'reviewing', claimedBy: holder.id, coder: 'dot', events: [
+{ actor: 'dot', from: 'coding', to: 'reviewing', at: NOW - 20 * MIN }] })];
+const plan = A.replayPlan(A.replaySteps(items, NOW), [], nodes, W);
+const h = nodes.find(n => n.id === holder.id);
+const gap = n => Math.hypot(plan[0].target.x - n.x, plan[0].target.y - n.y) - n.r;
+let margin = Infinity;
+nodes.forEach(n => { if (n.id !== h.id) margin = Math.min(margin, gap(n) - gap(h)); });
+expect(margin).toBeGreaterThanOrEqual(12 - 0.5);
+});
+});
+});
+test('seventh review B: revealDetail scrolls when first row bottom beyond viewport-8', () => {
+const src = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-agents.js'), 'utf8');
+expect(src).toContain("querySelector('.ag-trow')");
+expect(/vh - 8/.test(src)).toBe(true);
+});
+
 });

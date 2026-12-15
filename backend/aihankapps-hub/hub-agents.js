@@ -874,12 +874,12 @@
       }
       if (!to) { // 中間步驟：目標圓環邊，且離目標比離任何其他節點近至少 20px（第五次驗收第 3 點）
         const base = Math.atan2(fromNode.y - holderNode.y, fromNode.x - holderNode.x);
-        // margin 是必須條件先過濾再打分（第六次驗收 2）：星系 >=334（390 寬）一律 >=20px，
-        // 更小找不到才允許 >=12px 取最大。
-        const req = (W || 780) >= 334 ? 20 : 12;
+        // 一律先篩 >=20（內部門檻 21 留 1px 餘裕，第七次驗收 A）；只有舞台 <334 且找不到
+        // 才取邊距最大（至少 12）。候選角度 2.5°、離環距離含 2/3px。
+        const req = 21;
         let best = null, bestAny = null;
-        for (let k = 0; k < 72; k++) for (const off of [14, 8, 20, 5, 26]) {
-          const a = base + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 36;
+        for (let k = 0; k < 144; k++) for (const off of [14, 8, 20, 5, 26, 2, 3, 11, 17]) {
+          const a = base + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 72;
           const x = holderNode.x + Math.cos(a) * (holderNode.r + off);
           const y = holderNode.y + Math.sin(a) * (holderNode.r + off);
           const gapH = off;
@@ -952,7 +952,12 @@
     const revealDetail = () => {
       if (!aside || typeof aside.getBoundingClientRect !== 'function') return;
       const r = aside.getBoundingClientRect(), vh = window.innerHeight || 800;
-      if (r.top < 64 || r.top > vh - 120) scrollToY(scrollY() + r.top - 64);
+      // 第一列底邊超出畫面就捲（第七次驗收 B），明細上緣捲到 y=64
+      const row = aside.querySelector ? aside.querySelector('.ag-trow') : null;
+      const rowBottom = row && typeof row.getBoundingClientRect === 'function'
+        ? row.getBoundingClientRect().bottom : null;
+      if (r.top < 64 || r.top > vh - 120 || (rowBottom !== null && rowBottom > vh - 8))
+        scrollToY(scrollY() + r.top - 64);
       if (typeof aside.focus === 'function') aside.focus({ preventScroll: true });
     };
     const goBack = () => {
