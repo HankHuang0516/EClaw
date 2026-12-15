@@ -52,9 +52,10 @@ const hubInbox = require('./aihankapps-hub-inbox');
 const hubQa = require('./aihankapps-hub-qa');
 const hubMailbox = require('./aihankapps-hub-mailbox');
 const hubGateway = require('./aihankapps-hub-gateway');
+const hubRetail = require('./aihankapps-hub-retail');
+const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
 const hubCommander = require('./aihankapps-hub-commander');
-const hubOps = require('./aihankapps-hub-ops');
 const hubRelay = require('./aihankapps-hub-relay');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
@@ -733,6 +734,10 @@ function createRouters(options) {
     // before sameOriginApi and adminOnly — the passcode is the only credential.
     hubGateway.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
+    // 原價查價共用（看板 #51）：領件鎖、查價記憶、寫入紀錄歷史；同通行碼，見 aihankapps-hub-retail.js。
+    hubRetail.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        env: options.gatewayEnv, now: options.now,
+        getHolder: () => hubCommander.currentHolder(getPool()) });
     // 總指揮席位 (看板 #38): seat, command queue and review records; same passcode/admin-session rule as the board.
     const hubAdmin = async req => {
         const origin = req.get('origin');
