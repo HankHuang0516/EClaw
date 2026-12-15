@@ -18,12 +18,13 @@ const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN 
 function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [],
+        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0,
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
         if (/^(CREATE|ALTER TABLE|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
+        if (sql.startsWith("SELECT nextval('aihankapps_hub_commander_chat_seq')")) return rows([{ seq: ++data.chatSeq }]);
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat WHERE')) return rows([data.seat]);
         if (sql.startsWith('SELECT detail, collected_at FROM aihankapps_hub_sources')) {
             if (!usage) return rows([]);
@@ -141,6 +142,47 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             const existing = data.notes.findIndex(n => n.ref === note.ref);
             if (existing >= 0) data.notes[existing] = note; else data.notes.push(note); // ON CONFLICT (ref) upsert
             return rows([{ ref: note.ref, state: note.state, updated_at: new Date(EPOCH) }]);
+        }
+
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_commander_chat WHERE author')) {
+            return rows([{ n: data.chat.filter(m => m.author === args[0] && m.created_at.getTime() >= args[1].getTime()).length }]);
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
+            const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
+                created_at: args[3], edited_at: null, seen_by: null, seen_at: null };
+            data.chat.push(m); return rows([m]);
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE seq')) {
+            return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE id')) {
+            const m = data.chat.find(x => x.id === args[0]); return rows(m ? [m] : []);
+        }
+        if (sql.startsWith('SELECT COALESCE(MAX(seq)')) {
+            return rows([{ seq: data.chat.reduce((mx, m) => Math.max(mx, m.seq), 0) }]);
+        }
+        if (sql.startsWith('SELECT msg_id, COUNT')) {
+            const counts = {};
+            for (const e of data.chatEdits) if (!args[0] || args[0].includes(e.msg_id)) counts[e.msg_id] = (counts[e.msg_id] || 0) + 1;
+            return rows(Object.entries(counts).map(([msg_id, n]) => ({ msg_id: Number(msg_id), n })));
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat_edits')) {
+            const e = { id: data.chatEdits.length + 1, msg_id: args[0], body: args[1], at: args[2] };
+            data.chatEdits.push(e); return rows([e]);
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat_edits')) {
+            return rows(data.chatEdits.filter(e => e.msg_id === args[0]));
+        }
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_chat SET body')) {
+            const m = data.chat.find(x => x.id === args[0]); if (!m) return rows([]);
+            Object.assign(m, { body: args[1], seq: args[2], edited_at: args[3], seen_by: null, seen_at: null });
+            return rows([m]);
+        }
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_chat SET seen_by')) {
+            const m = data.chat.find(x => x.id === args[0]); if (!m) return rows([]);
+            if (args.length > 4 && (m.edited_at ? m.edited_at.getTime() : null) !== (args[4] ? new Date(args[4]).getTime() : null)) return rows([]);
+            Object.assign(m, { seen_by: args[1], seen_at: args[2], seq: args[3] });
+            return rows([m]);
         }
         throw new Error('unmocked SQL: ' + sql);
     };
@@ -739,8 +781,8 @@ describe('third review: four small fixes', () => {
                     commandsEnabled: true, history: [], staleQueued: 0 } }
                 : { success: true, commands },
         });
-        const sandbox = { document: { createElement: tag => new El(tag) },
-            window: { innerWidth: 390, confirm: () => true }, fetch, console, Intl, Date };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} }, fetch, console, Intl, Date };
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');
@@ -771,5 +813,247 @@ describe('third review: four small fixes', () => {
         expect(res.body.handbook.version).toBe(3);
         const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
         expect(seat.body.seat.handbookVersion).toBe(3);
+    });
+});
+
+describe('commander chat (#43)', () => {
+    const chat = API + '/commander/chat';
+    async function seatedChat() {
+        const ctx = await setup();
+        await seatTo(ctx.client, 'admin', 'muse-5').expect(200);
+        return ctx;
+    }
+
+    test('read/write permissions: admin, commander, console(read), holder only', async () => {
+        const { client } = await seatedChat();
+        // Empty-seat / non-holder muse and dot cannot read or write.
+        await client.get(chat).set(auth('muse-6')).expect(403);
+        await client.post(chat).set(auth('muse-6')).send({ body: 'hi' }).expect(403);
+        await client.get(chat).set(auth('dot')).expect(403);
+        await client.post(chat).set(auth('dot')).send({ body: 'hi' }).expect(403);
+        await client.get(chat).expect(401);
+        // Console reads (wake-up poller) but does not write as a person.
+        await client.get(chat).set(auth('console')).expect(200);
+        await client.post(chat).set(auth('console')).send({ body: 'hi' }).expect(403);
+        const hank = await client.post(chat).set(auth('admin')).send({ body: '值班在嗎' }).expect(201);
+        expect(hank.body.message).toMatchObject({ author: 'hank', body: '值班在嗎', edited: false, versions: 1, seen: false });
+        const reply = await client.post(chat).set(auth('muse-5')).send({ body: '在，請說' }).expect(201);
+        expect(reply.body.message.author).toBe('muse-5');
+        const claude = await client.post(chat).set(auth('commander')).send({ body: '我在旁邊看' }).expect(201);
+        expect(claude.body.message.author).toBe('commander');
+        const list = await client.get(chat + '?since=0').set(auth('admin')).expect(200);
+        expect(list.body.messages.map(m => m.author)).toEqual(['hank', 'muse-5', 'commander']);
+        expect(list.body.holder).toBe('muse-5');
+        // Old holder loses access immediately after handover.
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 1 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 1 }).expect(200);
+        await seatTo(client, 'muse-5', 'muse-6').expect(200);
+        await client.get(chat).set(auth('muse-5')).expect(403);
+        await client.post(chat).set(auth('muse-5')).send({ body: '還在嗎' }).expect(403);
+        await client.get(chat).set(auth('muse-6')).expect(200);
+    });
+
+    test('empty seat: muse cannot write, hank message waits for next holder', async () => {
+        const { client } = await setup();
+        await client.post(chat).set(auth('muse-5')).send({ body: 'hi' }).expect(403);
+        await client.post(chat).set(auth('admin')).send({ body: '等下一位' }).expect(201);
+        const list = await client.get(chat).set(auth('console')).expect(200);
+        expect(list.body.holder).toBeNull();
+        expect(list.body.messages).toHaveLength(1);
+    });
+
+    test('only the author edits; old versions kept append-only; since picks up edits', async () => {
+        const { client, pool } = await seatedChat();
+        const first = await client.post(chat).set(auth('admin')).send({ body: '第一版' }).expect(201);
+        const id = first.body.message.id;
+        const seqBefore = first.body.message.seq;
+        await client.patch(chat + '/' + id).set(auth('muse-5')).send({ body: '別人改' }).expect(403);
+        await client.patch(chat + '/' + id).set(auth('commander')).send({ body: '別人改' }).expect(403);
+        await client.delete(chat + '/' + id).set(auth('admin')).expect(403); // no delete; withdraw by editing
+        const edited = await client.patch(chat + '/' + id).set(auth('admin')).send({ body: '第二版' }).expect(200);
+        expect(edited.body.message).toMatchObject({ body: '第二版', edited: true, versions: 2 });
+        expect(edited.body.message.seq).toBeGreaterThan(seqBefore);
+        // since=old seq returns the edited message (wake-up poller sees modifications).
+        const delta = await client.get(chat + '?since=' + seqBefore).set(auth('console')).expect(200);
+        expect(delta.body.messages.map(m => m.id)).toEqual([id]);
+        expect(delta.body.messages[0].body).toBe('第二版');
+        const history = await client.get(chat + '?history=' + id).set(auth('admin')).expect(200);
+        expect(history.body.versions.map(v => v.body)).toEqual(['第一版', '第二版']);
+        expect(pool.data.chatEdits).toHaveLength(1);
+        // Append-only is enforced in the schema, like seat history.
+        expect(commander.SCHEMA.join('\n')).toMatch(/commander_chat_edits[\s\S]*append-only/);
+        await client.get(chat + '?history=999').set(auth('admin')).expect(404);
+        await client.get(chat + '?since=-1').set(auth('admin')).expect(400);
+        await client.get(chat + '?bogus=1').set(auth('admin')).expect(400);
+    });
+
+    test('seen: holder marks read; an edit clears it until re-marked', async () => {
+        const { client } = await seatedChat();
+        const msg = await client.post(chat).set(auth('admin')).send({ body: '看一下' }).expect(201);
+        const id = msg.body.message.id;
+        await client.post(chat + '/' + id + '/seen').set(auth('admin')).send({}).expect(403);
+        await client.post(chat + '/' + id + '/seen').set(auth('muse-6')).send({}).expect(403);
+        const seen = await client.post(chat + '/' + id + '/seen').set(auth('muse-5')).send({}).expect(200);
+        expect(seen.body.message).toMatchObject({ seen: true, seenBy: 'muse-5' });
+        expect(seen.body.message.seq).toBeGreaterThan(msg.body.message.seq); // Hank polling sees the receipt
+        await client.patch(chat + '/' + id).set(auth('admin')).send({ body: '改過了' }).expect(200);
+        const list = await client.get(chat).set(auth('admin')).expect(200);
+        expect(list.body.messages[0].seen).toBe(false);
+        await client.post(chat + '/999/seen').set(auth('muse-5')).send({}).expect(404);
+    });
+
+    test('body shape, control characters and secret masking', async () => {
+        const { client } = await seatedChat();
+        await client.post(chat).set(auth('admin')).send({ body: '' }).expect(400);
+        await client.post(chat).set(auth('admin')).send({ body: 'x'.repeat(2001) }).expect(400);
+        await client.post(chat).set(auth('admin')).send({ body: 'hi', author: 'muse-5' }).expect(400);
+        const res = await client.post(chat).set(auth('admin'))
+            .send({ body: 'key 是 sk-fakefakefake1234\u0007 token=abc123fake' }).expect(201);
+        expect(res.body.message.body).not.toContain('sk-fakefakefake1234');
+        expect(res.body.message.body).not.toContain('abc123fake');
+        expect(res.body.message.body).not.toContain('\u0007');
+    });
+
+    test('hourly rate limits: hank 30, holder 60, commander 30', async () => {
+        const { client, pool } = await seatedChat();
+        for (let i = 0; i < 30; i++) await client.post(chat).set(auth('admin')).send({ body: 'm' + i }).expect(201);
+        await client.post(chat).set(auth('admin')).send({ body: 'over' }).expect(429);
+        // Seed the holder near the cap instead of sending 60 requests.
+        for (let i = 0; i < 59; i++) {
+            pool.data.chat.push({ id: 1000 + i, seq: 1000 + i, author: 'muse-5', body: 'x',
+                created_at: new Date(EPOCH), edited_at: null, seen_by: null, seen_at: null });
+        }
+        await client.post(chat).set(auth('muse-5')).send({ body: 'last' }).expect(201);
+        await client.post(chat).set(auth('muse-5')).send({ body: 'over' }).expect(429);
+        for (let i = 0; i < 30; i++) await client.post(chat).set(auth('commander')).send({ body: 'c' + i }).expect(201);
+        await client.post(chat).set(auth('commander')).send({ body: 'over' }).expect(429);
+    });
+
+    test('since paging: 250 messages read in two batches, none skipped', async () => {
+        const { client, pool } = await seatedChat();
+        for (let i = 1; i <= 250; i++) {
+            pool.data.chat.push({ id: i, seq: i, author: 'hank', body: 'm' + i,
+                created_at: new Date(EPOCH), edited_at: null, seen_by: null, seen_at: null });
+        }
+        pool.data.chatSeq = 250;
+        const first = await client.get(chat + '?since=0').set(auth('console')).expect(200);
+        expect(first.body.messages).toHaveLength(200);
+        expect(first.body.seq).toBe(200); // batch end, not table max: reader must not jump over 201-250
+        const second = await client.get(chat + '?since=' + first.body.seq).set(auth('console')).expect(200);
+        expect(second.body.messages).toHaveLength(50);
+        expect(second.body.seq).toBe(250);
+        const ids = [...first.body.messages, ...second.body.messages].map(m => m.id);
+        expect(new Set(ids).size).toBe(250);
+        const empty = await client.get(chat + '?since=250').set(auth('console')).expect(200);
+        expect(empty.body.messages).toHaveLength(0);
+        expect(empty.body.seq).toBe(250); // no rows: echo since, never go backwards
+    });
+
+    test('polling does not rebuild the chat while an edit is in progress', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute() {}
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) c.findAll(tag, out);
+                return out;
+            }
+        }
+        let pollFn = null;
+        const fetch = async url => ({
+            ok: true,
+            json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : url.includes('/commander/chat')
+                    ? { success: true, holder: 'muse-5', me: 'hank', seq: 1, messages: [
+                        { id: 1, seq: 1, author: 'hank', body: '原訊息', createdAt: EPOCH,
+                            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                    : { success: true, commands: [] },
+        });
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
+        vm.runInNewContext(source, sandbox);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+        const editBtn = root.findAll('button').find(b => b.textContent === '修改');
+        expect(editBtn).toBeTruthy();
+        editBtn.dispatch('click');
+        const editor = root.findAll('textarea').find(t => t.value === '原訊息');
+        expect(editor).toBeTruthy();
+        editor.value = '打到一半';
+        pollFn(); // 10s poll fires mid-edit
+        for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+        const after = root.findAll('textarea').find(t => t.value === '打到一半');
+        expect(after).toBe(editor); // same element, typed text and focus survive
+    });
+
+    test('chat box renders message text as plain text, never HTML', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute() {}
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const payload = '<img src=x onerror=alert(1)>';
+        const fetch = async url => ({
+            ok: true,
+            json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : url.includes('/commander/chat')
+                    ? { success: true, holder: 'muse-5', me: 'hank', seq: 1, messages: [
+                        { id: 1, seq: 1, author: 'hank', body: payload, createdAt: EPOCH,
+                            edited: true, editedAt: EPOCH, versions: 2, seen: true, seenBy: 'muse-5', seenAt: EPOCH }] }
+                    : { success: true, commands: [] },
+        });
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
+        vm.runInNewContext(source, sandbox);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+        expect(root.findAll('img')).toHaveLength(0); // payload stayed text
+        expect(root.textContent).toContain(payload);
+        expect(root.textContent).toContain('已編輯');
+        expect(root.textContent).toContain('已讀');
+        expect(root.textContent).toContain('跟值班總指揮說');
     });
 });
