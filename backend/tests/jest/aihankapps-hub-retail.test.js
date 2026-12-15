@@ -43,9 +43,11 @@ function fakePool(nowFn) {
             return { rows: [] };
         }
         if (s.includes('FROM aihankapps_hub_retail_memory')) {
-            const [after, lim] = v;
+            const [after, pk, src, res, lim] = v;
+            const key = m => [m.updated_at.toISOString(), m.product_key, m.source, m.result].join('|');
+            const curKey = after ? [new Date(after).toISOString(), pk, src, res].join('|') : null;
             return { rows: memory.filter(m => m.expires_at > new Date(nowFn()) &&
-                (!after || m.updated_at > after)).slice(0, lim) };
+                (!curKey || key(m) > curKey)).sort((a, b) => key(a) < key(b) ? -1 : 1).slice(0, lim) };
         }
         throw new Error('unexpected SQL: ' + s);
     };
@@ -152,6 +154,22 @@ describe('retail readers and pagination (review fixes)', () => {
             encodeURIComponent(page1.body.nextCursor)).set(auth('muse-2'));
         expect(page2.body.items.map(i => i.productKey)).toEqual(['P3']);
         expect(page2.body.nextCursor).toBeNull();
+    });
+    test('same-timestamp rows paginate without loss or duplicates', async () => {
+        const { client } = await appWith();
+        const exp = new Date(Date.parse('2026-12-15T15:00:00Z') + 86400000).toISOString();
+        await client.post(API + '/retail/memory').set(auth('console')).send({ items:
+            ['P1', 'P2', 'P3', 'P4', 'P5'].map(k => ({ productKey: k, source: 'momo',
+                result: 'not-found', expiresAt: exp })) });
+        const seen = []; let cursor = null;
+        for (let page = 0; page < 3; page++) {
+            const q = API + '/retail/memory?limit=2' + (cursor ? '&updatedAfter=' + cursor : '');
+            const r = await client.get(q).set(auth('muse-2'));
+            seen.push(...r.body.items.map(i => i.productKey));
+            cursor = r.body.nextCursor;
+        }
+        expect(seen.sort()).toEqual(['P1', 'P2', 'P3', 'P4', 'P5']);
+        expect(cursor).toBeNull();
     });
     test('GET/DELETE key shape checked', async () => {
         const { client } = await appWith();

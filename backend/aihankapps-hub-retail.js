@@ -137,18 +137,30 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
         if (!id) return fail(res, 401, 'RETAIL_UNAUTHORIZED');
         if (!(await readers(id))) return fail(res, 403, 'RETAIL_FORBIDDEN');
         const limit = Math.min(Math.max(Number(req.query.limit) || 2000, 1), 5000);
-        const after = req.query.updatedAfter ? new Date(req.query.updatedAfter) : null;
-        if (after && isNaN(after)) return fail(res, 400, 'RETAIL_MEMORY_SHAPE');
+        // 複合游標（第二次審查）：同時間戳跨頁不漏。updatedAfter 接受舊 ISO 或游標字串。
+        let cur = null;
+        if (req.query.updatedAfter) {
+            try { cur = JSON.parse(Buffer.from(String(req.query.updatedAfter), 'base64url').toString()); }
+            catch { const d = new Date(req.query.updatedAfter);
+                if (!isNaN(d)) cur = [d.toISOString(), '', '', '']; }
+            if (!Array.isArray(cur) || cur.length !== 4 || isNaN(new Date(cur[0])))
+                return fail(res, 400, 'RETAIL_MEMORY_SHAPE');
+        }
         try {
             await prepare(getPool());
             const r = await getPool().query(
                 `SELECT product_key, source, result, by_id, expires_at, updated_at FROM aihankapps_hub_retail_memory
-                 WHERE expires_at > NOW() AND ($1::timestamptz IS NULL OR updated_at > $1)
-                 ORDER BY updated_at, product_key, source LIMIT $2`, [after, limit + 1]);
+                 WHERE expires_at > NOW() AND ($1::timestamptz IS NULL OR
+                   (updated_at, product_key, source, result) > ($1, $2, $3, $4))
+                 ORDER BY updated_at, product_key, source, result LIMIT $5`,
+                cur ? [cur[0], cur[1], cur[2], cur[3], limit + 1] : [null, '', '', '', limit + 1]);
             const rows = r.rows.slice(0, limit);
+            const last = rows[rows.length - 1];
             return res.json({ success: true, items: rows.map(x => ({ productKey: x.product_key,
                 source: x.source, result: x.result, by: x.by_id, expiresAt: x.expires_at, updatedAt: x.updated_at })),
-                nextCursor: r.rows.length > limit ? rows[rows.length - 1].updated_at : null });
+                nextCursor: r.rows.length > limit && last ? Buffer.from(JSON.stringify(
+                    [new Date(last.updated_at).toISOString(), last.product_key, last.source, last.result]))
+                    .toString('base64url') : null });
         } catch (e) { log.error('[AiHankAppsHub] retail memory read failed:', e.message); return fail(res, 500, 'RETAIL_FAILED'); }
     });
 
