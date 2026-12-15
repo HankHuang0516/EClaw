@@ -340,7 +340,7 @@
       Math.max(rect.t, Math.min(n.y, rect.b)) - n.y) - n.r;
     // 候選沿持有者圓外緣每 2.5 度試；離持有者用圓邊到圓邊比（總指揮圓大、用圓心比吃虧，第四次驗收第 2 點）。
     // 障礙標籤：卡框或可點範圍蓋到就收起標籤（hiddenObstacles）；keep 的（飛輪）不收，排位必須避開可點範圍。
-    function tryPlace(holder, w, h, gap, maxExtra) {
+    function tryPlace(holder, w, h, gap, maxExtra, badge) {
       let best = null;
       for (let k = 0; k < 144; k++) for (let extra = 0; extra <= (maxExtra == null ? 18 : maxExtra); extra += 6) {
         const a = k * Math.PI / 72, dx = Math.cos(a), dy = Math.sin(a);
@@ -363,10 +363,11 @@
         if (!ok) continue;
         const click = clickRect(x, y, w, h);
         if (placed.some(p => rectHit(click, p.click, 0, 0))) continue;
-        // 可點範圍不能吃掉別的節點的點擊（第五次驗收 A/B：被吃面積不超過節點圓的 8%）
+        // 可點範圍不能擋住任何節點的點擊，含持有者自己（第六次驗收 1：不超過節點圓的 8%）；
+        // 徽章的可點範圍不碰任何別的圓。
         let eats = false;
         for (const n of nodes) {
-          if (n.id === holder.id) continue;
+          if (badge && n.id !== holder.id && edgeGap(click, n) < 0) { eats = true; break; }
           if (click.l > n.x + n.r || click.r < n.x - n.r || click.t > n.y + n.r || click.b < n.y - n.r) continue;
           let inside = 0, eaten = 0;
           for (let i = 0; i <= 20 && !eats; i++) for (let j = 0; j <= 20; j++) {
@@ -435,8 +436,8 @@
         }
         // 徽章帶第一張編號（「#23 +2」），任何寬度都看得出至少一張（第五次驗收第 2 點例外）
         const bw = more === 1 ? 34 : 54, bh = 20;
-        const spot = tryPlace(q.holder, bw, bh, 0) || tryPlace(q.holder, bw, bh, CARD_GAP) ||
-          tryPlace(q.holder, bw, bh, 2, 30);
+        const spot = tryPlace(q.holder, bw, bh, 0, 0, true) || tryPlace(q.holder, bw, bh, CARD_GAP, 0, true) ||
+          tryPlace(q.holder, bw, bh, 2, 30, true);
         if (spot) {
           add(q, { id: ids[0], holder: q.holder.id, x: spot.x, y: spot.y,
             w: bw, h: bh, more: more - 1, ids: ids.slice(1), badge: true }, spot);
@@ -846,7 +847,7 @@
   // 重播計畫（純函式，第四次驗收第 3 點）：每一步飛到「那一步之後拿著它的人」的圓環邊；
   // 只有該任務的最後一步落在現在的小卡上（沒顯示就飛到持有者的 +N 尾巴/徽章）；
   // 結案飛進總指揮中心、打勾、淡出。起點＝上一個持有者圓環朝目的地那一側的邊；輪到之前看不見（fill:'both'）。
-  function replayPlan(steps, placed, nodes) {
+  function replayPlan(steps, placed, nodes, W) {
     const byNode = {}; nodes.forEach(n => { byNode[n.id] = n; });
     const lastOf = {};
     (steps || []).forEach((step, i) => { lastOf[step.id] = i; });
@@ -865,15 +866,18 @@
       let to, check = false;
       if (step.to === 'accepted') { to = { x: holderNode.x, y: holderNode.y }; check = true; }
       else if (lastOf[step.id] === i) {
-        const spot = placed.find(c => c.id === step.id) ||
-          placed.find(c => c.holder === step.holder && c.more) ||
-          placed.find(c => c.holder === step.holder) ||
-          placed.find(c => c.overflow && (c.ids || []).includes(step.id));
+        const spot = placed.find(c => c.id === step.id && !c.overflow) ||
+          placed.find(c => c.holder === step.holder && c.more && !c.overflow) ||
+          placed.find(c => c.holder === step.holder && !c.overflow);
+        // 收進「還有 N 張」的卡飛到接手者節點邊，不飛按鈕舊位置（第六次驗收 4）
         to = spot ? { x: spot.x, y: spot.y } : null;
       }
       if (!to) { // 中間步驟：目標圓環邊，且離目標比離任何其他節點近至少 20px（第五次驗收第 3 點）
         const base = Math.atan2(fromNode.y - holderNode.y, fromNode.x - holderNode.x);
-        let best = null;
+        // margin 是必須條件先過濾再打分（第六次驗收 2）：星系 >=334（390 寬）一律 >=20px，
+        // 更小找不到才允許 >=12px 取最大。
+        const req = (W || 780) >= 334 ? 20 : 12;
+        let best = null, bestAny = null;
         for (let k = 0; k < 72; k++) for (const off of [14, 8, 20, 5, 26]) {
           const a = base + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 36;
           const x = holderNode.x + Math.cos(a) * (holderNode.r + off);
@@ -882,11 +886,12 @@
           let margin = Infinity;
           nodes.forEach(n => { if (n.id !== holderNode.id)
             margin = Math.min(margin, Math.hypot(x - n.x, y - n.y) - n.r - gapH); });
-          const score = Math.min(margin, 40) - Math.abs(a - base) * 8;
+          const score = -Math.abs(a - base) * 8 - Math.abs(off - 14);
+          if (!bestAny || margin > bestAny.margin) bestAny = { x, y, score, margin };
+          if (margin < req) continue;
           if (!best || score > best.score) best = { x, y, score, margin };
-          if (margin >= 20 && Math.abs(a - base) < 0.01 && off === 14) break;
         }
-        to = { x: best.x, y: best.y };
+        const pick = best || bestAny; to = { x: pick.x, y: pick.y };
       }
       if (step.to === 'accepted' && fromNode.id === 'commander') {
         return { id: step.id, to: step.to, delay: i * 450, duration: 900, fill: 'both', check,
@@ -1021,7 +1026,7 @@
       const all = replaySteps(items(), Date.now()).slice(-24);
       const steps = manual ? all : freshReplaySteps(all);
       markReplayed(all);
-      replayPlan(steps, cardSpots, nodes).forEach(step => {
+      replayPlan(steps, cardSpots, nodes, W).forEach(step => {
         const fly = doc.createElement('span');
         fly.className = 'ag-tfly';
         fly.innerHTML = '#' + esc(step.id) + (step.check

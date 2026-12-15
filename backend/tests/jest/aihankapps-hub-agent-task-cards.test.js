@@ -710,4 +710,68 @@ expect(/\.ag-tcard\.tone-amber\{[^}]*dashed/.test(c)).toBe(true);
 expect(/\.ag-replay\{[^}]*position:absolute/.test(c)).toBe(false);
 });
 
+// 第六次驗收退回（12/15，看板 #39）：A/B 含自己、落點 margin 硬條件、overflow 重播、scroll-margin
+[304, 319, 334, 356, 374, 699, 646].forEach(W => {
+test('sixth review 1 stage ' + W + ' (15 agents): no node eaten >8% incl own card/badge, badge click touches no other circle', () => {
+const { nodes, obstacles } = real15Stage(W);
+const placed = A.placeTaskCards(REAL15_TASKS, nodes, W, size2(W), obstacles)
+.filter(c => !c.overflow);
+expect(accountedIds(A.placeTaskCards(REAL15_TASKS, nodes, W, size2(W), obstacles))
+.sort((a, b) => a - b)).toEqual(REAL15_TASKS.map(t => t.id).sort((a, b) => a - b));
+nodes.forEach(n => {
+let inside = 0, eaten = 0;
+for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) {
+const x = n.x - n.r + 2 * n.r * i / 20, y = n.y - n.r + 2 * n.r * j / 20;
+if (Math.hypot(x - n.x, y - n.y) > n.r) continue;
+inside++;
+if (placed.some(c => Math.abs(x - c.x) <= Math.max(c.w, 44) / 2 &&
+Math.abs(y - c.y) <= Math.max(c.h, 44) / 2)) eaten++;
+}
+expect(inside ? eaten / inside : 0).toBeLessThanOrEqual(0.08);
+});
+placed.filter(c => c.badge).forEach(c => {
+const click = { l: c.x - Math.max(c.w, 44) / 2, r: c.x + Math.max(c.w, 44) / 2,
+t: c.y - Math.max(c.h, 44) / 2, b: c.y + Math.max(c.h, 44) / 2 };
+nodes.forEach(n => {
+if (n.id === c.holder) return;
+const nx = Math.max(click.l, Math.min(n.x, click.r)), ny = Math.max(click.t, Math.min(n.y, click.b));
+expect(Math.hypot(nx - n.x, ny - n.y)).toBeGreaterThanOrEqual(n.r - 0.5);
+});
+});
+});
+});
+
+test('sixth review 2/4: replay landing margin hard filter; overflow task flies to holder rim', () => {
+[334, 646].forEach(W => {
+const { nodes } = real15Stage(W);
+const items = [task({ id: 42, status: 'reviewing', claimedBy: 'muse-5', coder: 'dot', events: [
+{ actor: 'muse-5', from: 'claimed', to: 'coding', at: NOW - 30 * MIN },
+{ actor: 'dot', from: 'coding', to: 'reviewing', at: NOW - 20 * MIN }] })];
+const steps = A.replaySteps(items, NOW);
+const plan = A.replayPlan(steps, [{ id: null, holder: 'commander', x: 10, y: 10, w: 64, h: 20,
+more: 1, ids: [42], overflow: true, badge: true }], nodes, W);
+plan.forEach((p, i) => {
+const holder = nodes.find(n => n.id === steps[i].holder);
+const gap = n => Math.hypot(p.target.x - n.x, p.target.y - n.y) - n.r;
+nodes.forEach(n => { if (n.id !== holder.id)
+expect(gap(n) - gap(holder)).toBeGreaterThanOrEqual(20 - 0.5); });
+// overflow 不飛舊按鈕位置，飛持有者節點邊
+expect(Math.hypot(p.target.x - 10, p.target.y - 10)).toBeGreaterThan(50);
+});
+});
+const { nodes } = real15Stage(304);
+const items = [task({ id: 42, status: 'reviewing', claimedBy: 'muse-5', coder: 'dot', events: [
+{ actor: 'dot', from: 'coding', to: 'reviewing', at: NOW - 20 * MIN }] })];
+const steps = A.replaySteps(items, NOW);
+const plan = A.replayPlan(steps, [], nodes, 304);
+const holder = nodes.find(n => n.id === 'muse-5');
+const gap = n => Math.hypot(plan[0].target.x - n.x, plan[0].target.y - n.y) - n.r;
+nodes.forEach(n => { if (n.id !== holder.id)
+expect(gap(n) - gap(holder)).toBeGreaterThanOrEqual(12 - 0.5); });
+});
+
+test('sixth review 5: task flow scroll-margin clears fixed top bar', () => {
+expect(/\.ag-tflow\{[^}]*scroll-margin-top:\s*60px/.test(css())).toBe(true);
+});
+
 });
