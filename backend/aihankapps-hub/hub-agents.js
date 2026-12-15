@@ -363,6 +363,21 @@
         if (!ok) continue;
         const click = clickRect(x, y, w, h);
         if (placed.some(p => rectHit(click, p.click, 0, 0))) continue;
+        // 可點範圍不能吃掉別的節點的點擊（第五次驗收 A/B：被吃面積不超過節點圓的 8%）
+        let eats = false;
+        for (const n of nodes) {
+          if (n.id === holder.id) continue;
+          if (click.l > n.x + n.r || click.r < n.x - n.r || click.t > n.y + n.r || click.b < n.y - n.r) continue;
+          let inside = 0, eaten = 0;
+          for (let i = 0; i <= 10 && !eats; i++) for (let j = 0; j <= 10; j++) {
+            const px = n.x - n.r + 2 * n.r * i / 10, py = n.y - n.r + 2 * n.r * j / 10;
+            if (Math.hypot(px - n.x, py - n.y) > n.r) continue;
+            inside++;
+            if (px >= click.l && px <= click.r && py >= click.t && py <= click.b) eaten++;
+          }
+          if (inside && eaten / inside > 0.08) { eats = true; break; }
+        }
+        if (eats) continue;
         const hidden = [];
         let keepHit = false;
         obs.forEach((o, i) => {
@@ -376,25 +391,8 @@
       }
       return best;
     }
-    // 最後手段：數字圓點直接疊在持有者自己的圓環角上（只蓋自己的圓，不需要空位；第四次驗收第 1 點）。
-    // 挑離別的節點、名稱、標籤、已放小卡最遠的角度；這一條路保證每張卡都有交代。
-    function cornerSpot(holder, w, h) {
-      let best = null;
-      for (let k = 0; k < 72; k++) {
-        const a = k * Math.PI / 36, x = holder.x + Math.cos(a) * holder.r, y = holder.y + Math.sin(a) * holder.r;
-        const rect = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
-        if (rect.l < 0 || rect.r > W || rect.t < 0 || rect.b > W) continue;
-        let score = 0;
-        nodes.forEach(n => { if (n.id !== holder.id) score += Math.min(edgeGap(rect, n), 30);
-          if (n.name && rectHit(rect, n.name, 6, 6)) score -= 200; });
-        obs.forEach(o => { if (rectHit(rect, o, 0, 0)) score -= o.keep ? 200 : 20; });
-        placed.forEach(p => { if (rectHit(rect, p.rect, 0, 0)) score -= 200;
-          if (rectHit(clickRect(x, y, w, h), p.click, 0, 0)) score -= 500; });
-        if (!best || score > best.score) best = { x, y, rect, click: clickRect(x, y, w, h), score, hidden: [] };
-      }
-      return best || { x: holder.x, y: holder.y, rect: { l: holder.x - w / 2, r: holder.x + w / 2,
-        t: holder.y - h / 2, b: holder.y + h / 2 }, click: clickRect(holder.x, holder.y, w, h), hidden: [] };
-    }
+    // 放不下的不硬塞徽章（第五次驗收 A/B）：收進 overflow，最後在總指揮旁放一個「還有 N 張」按鈕。
+    const overflow = [];
     const queues = nodes.map(holder => ({ holder, list: groups[holder.id] || [], shown: [], hidden: [] }))
       .filter(q => q.list.length)
       .sort((a, b) => (b.list.some(t => t.status === 'awaiting_acceptance')) - (a.list.some(t => t.status === 'awaiting_acceptance')));
@@ -435,21 +433,51 @@
             last.more = 0; last.ids = []; add(q, last, back); }
           else { q.shown.splice(q.shown.indexOf(last), 1); q.hidden.unshift(last.task); continue; }
         }
-        const bw = more === 1 ? 34 : 26, bh = 20;
+        // 徽章帶第一張編號（「#23 +2」），任何寬度都看得出至少一張（第五次驗收第 2 點例外）
+        const bw = more === 1 ? 34 : 54, bh = 20;
         const spot = tryPlace(q.holder, bw, bh, 0) || tryPlace(q.holder, bw, bh, CARD_GAP) ||
           tryPlace(q.holder, bw, bh, 2, 30);
         if (spot) {
-          add(q, { id: more === 1 ? ids[0] : null, holder: q.holder.id, x: spot.x, y: spot.y,
-            w: bw, h: bh, more, ids, badge: true }, spot);
+          add(q, { id: ids[0], holder: q.holder.id, x: spot.x, y: spot.y,
+            w: bw, h: bh, more: more - 1, ids: ids.slice(1), badge: true }, spot);
           break;
         }
         if (q.shown.length) { const last = q.shown.pop(); drop(last); q.hidden.unshift(last.task); continue; }
-        const corner = cornerSpot(q.holder, bw, bh);
-        add(q, { id: more === 1 ? ids[0] : null, holder: q.holder.id, x: corner.x, y: corner.y,
-          w: bw, h: bh, more, ids, badge: true, corner: true }, corner);
+        overflow.push(...q.hidden.map(t => ({ task: t, holder: q.holder.id })));
         break;
       }
     });
+    if (overflow.length) {
+      const cmd = byNode.commander || nodes[0];
+      // 總指揮等驗收被收進來時，編號優先顯示（「#23 +2」）
+      const first = overflow.find(o => o.holder === 'commander' && o.task.status === 'awaiting_acceptance') || overflow[0];
+      const rest = overflow.filter(o => o !== first);
+      const labelId = first.holder === 'commander' && first.task.status === 'awaiting_acceptance' ? first.task.id : null;
+      const w = labelId != null ? 64 : 76, h = 20;
+      let spot = tryPlace(cmd, w, h) || tryPlace(cmd, w, h, 2, 30);
+      if (!spot) { // 總指揮圓環上找離別的節點/名稱/標籤最遠的角度（只碰自己的圓）
+        let best = null;
+        for (let k = 0; k < 72; k++) {
+          const a = k * Math.PI / 36, x = cmd.x + Math.cos(a) * cmd.r, y = cmd.y + Math.sin(a) * cmd.r;
+          const rect = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
+          if (rect.l < 0 || rect.r > W || rect.t < 0 || rect.b > W) continue;
+          let score = 0;
+          nodes.forEach(n => { if (n.id !== cmd.id) score += Math.min(edgeGap(rect, n), 30);
+            if (n.name && rectHit(rect, n.name, 6, 6)) score -= 500; });
+          obs.forEach(o => { if (rectHit(rect, o, 0, 0)) score -= o.keep ? 500 : 20; });
+          placed.forEach(p2 => { if (rectHit(rect, p2.rect, 0, 0)) score -= 500;
+            if (rectHit(clickRect(x, y, w, h), p2.click, 0, 0)) score -= 500; });
+          if (!best || score > best.score) best = { x, y, rect, click: clickRect(x, y, w, h), score, hidden: [] };
+        }
+        spot = best || { x: cmd.x, y: cmd.y - cmd.r, rect: { l: cmd.x - w / 2, r: cmd.x + w / 2,
+          t: cmd.y - cmd.r - h / 2, b: cmd.y - cmd.r + h / 2 }, click: clickRect(cmd.x, cmd.y - cmd.r, w, h), hidden: [] };
+      }
+      spot.hidden.forEach(i => hiddenObstacles.add(i));
+      const entry = { id: labelId, holder: 'commander', x: spot.x, y: spot.y, w, h,
+        more: labelId != null ? rest.length : overflow.length,
+        ids: (labelId != null ? rest : overflow).map(o => o.task.id), overflow: true, badge: true };
+      placed.push({ click: spot.click, rect: spot.rect, entry }); out.push(entry);
+    }
     out.hiddenObstacles = [...hiddenObstacles];
     return out;
   }
@@ -471,12 +499,17 @@
   const holderShort = id => { const m = /^muse-(\d+)$/.exec(id || ''); return m ? 'M' + m[1] : holderName(id); };
   // 任務流列不顯示開頭的【指定 …】（明細照樣完整標題），手機寬標題才看得到字
   const rowTitle = t => String(t.title || '').replace(/^【指定\s*[^】]*】\s*/, '');
+  // 狀態不只靠顏色（第五次驗收 E）：等驗收「驗」金、超時「超」橘虛線、卡住「卡」紅，關動畫也分得出來
+  const taskMark = (t, now) => { const tone = taskTone(t, now);
+    return tone === 'awaiting' ? '驗' : tone === 'blocked' ? '卡' : tone === 'amber' ? '超' : ''; };
+  const markHtml = (t, now) => { const m = taskMark(t, now);
+    return m ? '<i class="ag-tmark" aria-hidden="true">' + m + '</i>' : ''; };
   function taskCardHtml(t, holder, pos, i, now) {
     const p = pos[holder] || pos.commander || { x: 50, y: 50 }, tone = taskTone(t, now);
     return '<button type="button" class="ag-tcard tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) +
       '" data-holder="' + esc(holder) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) +
       '%;--i:' + i + ';visibility:hidden" aria-label="任務 #' + esc(t.id) + ' ' +
-      esc(TASK_LABEL[t.status] || t.status) + '，點看詳情"><b>#' + esc(t.id) + '</b><span>' + esc(TASK_LABEL[t.status] || t.status) + '</span><em class="ag-ttail" hidden></em></button>';
+      esc(TASK_LABEL[t.status] || t.status) + '，點看詳情"><b>#' + esc(t.id) + '</b>' + markHtml(t, now) + '<span>' + esc(TASK_LABEL[t.status] || t.status) + '</span><em class="ag-ttail" hidden></em></button>';
   }
   // 先把未結案小卡和每位持有者的 +N 都渲染出來（藏起來），mount 量到舞台寬與小卡實際大小後
   // 用 placeTaskCards 排位：顯示的定位、放不下的藏起來算進 +N。
@@ -488,7 +521,8 @@
       taskCardHtml(t, pos[taskHolder(t)] ? taskHolder(t) : 'commander', pos, i, now)).join('') +
       holders.map(h => '<button type="button" class="ag-tmore" data-ag="taskmore" data-v="' + esc(h) +
         '" data-holder="' + esc(h) + '" style="visibility:hidden" aria-label="' + esc(holderName(h)) +
-        '手上的任務，點看清單"></button>').join('');
+        '手上的任務，點看清單"></button>').join('') +
+      '<button type="button" class="ag-tmore ag-toverflow" data-ag="taskmore" data-v="overflow" data-holder="overflow" style="visibility:hidden" aria-label="星系上放不下的任務，點看清單"></button>';
   }
   // 排位在 settle() 之後（節點位置、名稱、標籤都定案才排；第四次驗收第 5 點）：
   // 名稱框只量看得到的字（arrange 收起的不算），連線/飛輪/＋N億標籤當障礙，
@@ -552,12 +586,17 @@
       } else c.style.display = 'none';
     });
     mores.forEach(m => {
-      const spot = placed.find(p => p.badge && p.holder === m.getAttribute('data-holder'));
+      const isOver = m.classList.contains('ag-toverflow');
+      const spot = placed.find(p => p.badge && (isOver ? p.overflow : !p.overflow && p.holder === m.getAttribute('data-holder')));
       if (spot) {
-        // 只代表 1 張時直接顯示 #編號、點了開那張；多張顯示 +N、點了列清單
-        m.textContent = spot.id != null ? '#' + spot.id : '+' + spot.more;
-        m.setAttribute('data-ag', spot.id != null ? 'task' : 'taskmore');
-        m.setAttribute('data-v', spot.id != null ? String(spot.id) : spot.holder);
+        // 徽章顯示第一張編號（「#23 +2」）；只代表 1 張點了開那張，多張點了列清單。
+        // 放不下的收進總指揮旁「還有 N 張」。
+        m.textContent = spot.overflow
+          ? (spot.id != null ? '#' + spot.id + ' +' + spot.more : '還有 ' + spot.more + ' 張')
+          : '#' + spot.id + (spot.more ? ' +' + spot.more : '');
+        if (m.dataset) m.dataset.ids = [spot.id, ...(spot.ids || [])].filter(x => x != null).join(',');
+        m.setAttribute('data-ag', !spot.more && spot.id != null ? 'task' : 'taskmore');
+        m.setAttribute('data-v', !spot.more && spot.id != null ? String(spot.id) : isOver ? 'overflow' : spot.holder);
         m.style.left = (spot.x / W * 100).toFixed(2) + '%'; m.style.top = (spot.y / W * 100).toFixed(2) + '%';
         m.style.visibility = '';
       } else m.style.visibility = 'hidden';
@@ -568,7 +607,7 @@
     const tone = taskTone(t, now), step = TASK_STEPS.indexOf(t.status === 'blocked' ? 'claimed' : t.status);
     const rail = TASK_STEPS.map((s, i) => '<i class="' + (i < step ? 'ag-done' : i === step ? 'ag-now' : '') + '" title="' + esc(TASK_LABEL[s]) + '"></i>').join('');
     return '<button type="button" class="ag-trow tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) + '">' +
-      '<b class="ag-tid">#' + esc(t.id) + '</b><span class="ag-ttitle">' + esc(rowTitle(t)) + '</span>' +
+      '<b class="ag-tid">#' + esc(t.id) + '</b>' + markHtml(t, now) + '<span class="ag-ttitle">' + esc(rowTitle(t)) + '</span>' +
       '<span class="ag-tholder">' + esc(holderShort(taskHolder(t))) + '</span>' +
       '<span class="ag-tstatus">' + esc(TASK_LABEL[t.status] || t.status) + '</span>' +
       '<span class="ag-trail" aria-hidden="true">' + rail + '</span></button>';
@@ -601,12 +640,27 @@
   // 徽章明細（第四次驗收第 2 點）：列出這個人手上有哪幾張，點一列看那張
   function taskMoreDetailHtml(holder, items, now) {
     const rows = sortTaskFlow((items || []).filter(isOpenTask), now);
-    return head(holderName(holder) + '手上的任務', '星系上放不下的卡收在這裡，點一列看詳情。', rows.length + ' 張', 'gold') +
+    return head(holder === 'overflow' ? '還有這些任務' : holderName(holder) + '手上的任務', '星系上放不下的卡收在這裡，點一列看詳情。', rows.length + ' 張', 'gold') +
       rows.map(t => taskRowHtml(t, now)).join('') +
       '<div class="ag-rels"><button type="button" class="ag-rel" data-ag="back">返回</button></div>';
   }
 
   // ---- 掛載 ------------------------------------------------------------------------------------------
+  // 星系上方總數（第五次驗收 E）：一眼看總共幾張，點了捲到任務流
+  function taskSummaryHtml(data, now) {
+    const items = taskItems(data);
+    if (!items) return '';
+    const open = items.filter(isOpenTask);
+    const n = f => open.filter(f).length;
+    const parts = ['任務 ' + open.length + ' 張'];
+    const aw = n(t => t.status === 'awaiting_acceptance'), bl = n(t => t.status === 'blocked'),
+      am = n(t => taskTone(t, now) === 'amber');
+    if (aw) parts.push('等驗收 ' + aw);
+    if (bl) parts.push('卡住 ' + bl);
+    if (am) parts.push('超時 ' + am);
+    return '<button type="button" class="ag-tsummary" data-ag="tflow" aria-label="任務總數，點了捲到任務流">' +
+      esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
+  }
   function html(snap, meta, tasks) {
     const pos = layout(snap);
     const nodes = snap.nodes.map((n, i) => {
@@ -617,13 +671,14 @@
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
       '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元</p></div>' +
-      '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p></header>' +
+      '<div class="ag-h-r"><p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p>' +
+      (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') + '</div></header>' +
+      taskSummaryHtml(tasks, Date.now()) +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '">' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
       linkChips(snap, pos) + nodes + taskCardsHtml(tasks, pos, Date.now()) +
       flyChip(snap, pos) +
-      (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') +
       '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' + taskFlowHtml(tasks, Date.now()) +
       (meta ? '<p class="ag-foot">' + meta + '</p>' : '') + '</section>';
   }
@@ -777,19 +832,45 @@
     (steps || []).forEach((step, i) => { lastOf[step.id] = i; });
     return (steps || []).map((step, i) => {
       const holderNode = byNode[step.holder] || nodes[0];
-      const fromNode = byNode[step.fromHolder] || nodes[0];
+      // 結案起點＝上一步持有者（第五次驗收第 3 點）：之前是等驗收在總指揮手上時，
+      // 用再上一步交給總指揮的人；都沒有就從總指揮圓環邊出發，不能原地出現。
+      let fromNode = byNode[step.fromHolder] || nodes[0];
+      if (step.to === 'accepted' && fromNode.id === 'commander') {
+        for (let j = i - 1; j >= 0; j--) {
+          if (steps[j].id !== step.id) continue;
+          if (steps[j].fromHolder && steps[j].fromHolder !== 'commander') { fromNode = byNode[steps[j].fromHolder] || fromNode; }
+          break;
+        }
+      }
       let to, check = false;
       if (step.to === 'accepted') { to = { x: holderNode.x, y: holderNode.y }; check = true; }
       else if (lastOf[step.id] === i) {
-        const spot = placed.find(c => c.id === step.id && !c.badge) ||
+        const spot = placed.find(c => c.id === step.id) ||
           placed.find(c => c.holder === step.holder && c.more) ||
-          placed.find(c => c.holder === step.holder);
+          placed.find(c => c.holder === step.holder) ||
+          placed.find(c => c.overflow && (c.ids || []).includes(step.id));
         to = spot ? { x: spot.x, y: spot.y } : null;
       }
-      if (!to) { // 中間步驟：那一步持有者圓環朝上一個持有者那一側的邊
-        const dx = fromNode.x - holderNode.x, dy = fromNode.y - holderNode.y, m = Math.hypot(dx, dy) || 1;
-        to = holderNode === fromNode ? { x: holderNode.x, y: holderNode.y - holderNode.r - 16 }
-          : { x: holderNode.x + dx / m * (holderNode.r + 14), y: holderNode.y + dy / m * (holderNode.r + 14) };
+      if (!to) { // 中間步驟：目標圓環邊，且離目標比離任何其他節點近至少 20px（第五次驗收第 3 點）
+        const base = Math.atan2(fromNode.y - holderNode.y, fromNode.x - holderNode.x);
+        let best = null;
+        for (let k = 0; k < 72; k++) for (const off of [14, 8, 20, 5, 26]) {
+          const a = base + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 36;
+          const x = holderNode.x + Math.cos(a) * (holderNode.r + off);
+          const y = holderNode.y + Math.sin(a) * (holderNode.r + off);
+          const gapH = off;
+          let margin = Infinity;
+          nodes.forEach(n => { if (n.id !== holderNode.id)
+            margin = Math.min(margin, Math.hypot(x - n.x, y - n.y) - n.r - gapH); });
+          const score = Math.min(margin, 40) - Math.abs(a - base) * 8;
+          if (!best || score > best.score) best = { x, y, score, margin };
+          if (margin >= 20 && Math.abs(a - base) < 0.01 && off === 14) break;
+        }
+        to = { x: best.x, y: best.y };
+      }
+      if (step.to === 'accepted' && fromNode.id === 'commander') {
+        return { id: step.id, to: step.to, delay: i * 450, duration: 900, fill: 'both', check,
+          from: { x: holderNode.x, y: holderNode.y - holderNode.r }, target: to };
       }
       const dx = to.x - fromNode.x, dy = to.y - fromNode.y, m = Math.hypot(dx, dy) || 1;
       return { id: step.id, to: step.to, delay: i * 450, duration: 900, fill: 'both', check,
@@ -820,8 +901,12 @@
     if (reduced) { const b = el.querySelector('.ag-replay'); if (b) b.style.display = 'none'; }
     let sel = null, returnPoint = null;
     const items = () => taskItems(data.tasks) || [];
-    const holderItems = holder => items().filter(t => isOpenTask(t) &&
-      (m[taskHolder(t)] ? taskHolder(t) : 'commander') === holder);
+    const holderItems = holder => {
+      if (holder === 'overflow') { const elx = el.querySelector('.ag-toverflow');
+        const ids = elx && elx.dataset && elx.dataset.ids ? elx.dataset.ids.split(',') : [];
+        return items().filter(t => ids.includes(String(t.id))); }
+      return items().filter(t => isOpenTask(t) && (m[taskHolder(t)] ? taskHolder(t) : 'commander') === holder);
+    };
     const show = (kind, v) => {
       el.querySelectorAll('.is-sel').forEach(x => x.classList.remove('is-sel'));
       if (kind === 'node' && m[v]) { aside.innerHTML = nodeDetail(snap, m[v]); mark('.ag-node[data-v="' + v + '"]'); }
@@ -868,6 +953,9 @@
       const kind = t.getAttribute('data-ag'), v = t.getAttribute('data-v');
       if (kind === 'replay') { if (!reduced) replay(true); return; } // 重播不換明細；減少動態時鈕已收起
       if (kind === 'back') { goBack(); return; }
+      if (kind === 'tflow') { const f = el.querySelector('.ag-tflow');
+        if (f && typeof f.scrollIntoView === 'function') f.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+        return; }
       if ((kind === 'task' || kind === 'taskmore') && typeof t.getBoundingClientRect === 'function') {
         returnPoint = { y: scrollY(), top: t.getBoundingClientRect().top,
           selector: (t.classList.contains('ag-trow') ? '.ag-trow' : t.classList.contains('ag-tmore') ? '.ag-tmore' : '.ag-tcard') +
@@ -878,13 +966,12 @@
     };
     el.addEventListener('click', onClick);
     // 還原：從看板返回（sessionStorage）優先，其次背景重畫前開著的明細
-    let restoreY = redrawY;
+    let restoreY = redrawY, fromBoard = false;
     try {
       const saved = JSON.parse(window.sessionStorage.getItem('hub-agents-return') || 'null');
       if (saved && Date.now() - saved.at < 30 * 60000) {
         if (saved.task != null) replayState.openTask = saved.task;
-        restoreY = saved.y;
-        window.sessionStorage.removeItem('hub-agents-return');
+        restoreY = saved.y; fromBoard = true; // 暫存等真的還原完才刪（第五次驗收第 7 點）
       }
     } catch (err) { /* 沒有 sessionStorage 就跳過 */ }
     if (replayState.openTask != null && items().some(t => String(t.id) === String(replayState.openTask))) {
@@ -894,7 +981,16 @@
     } else show('overview');
     settle(el);
     let cardSpots = placeCards(el, snap, data.tasks);
-    if (restoreY != null && Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);
+    if (fromBoard) {
+      // hub-app.js 換頁 render() 之後還會 scrollTo(0,0)，蓋掉這裡的還原：
+      // 等下一個畫格（它捲完）再還原，還原成功才刪暫存。
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          if (Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);
+          try { window.sessionStorage.removeItem('hub-agents-return'); } catch (err) { /* 略 */ }
+        });
+      } else if (Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);
+    } else if (restoreY != null && Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);
     // 流動動畫：進頁重播最近 60 分鐘任務事件；背景重畫只播新事件（replayState），
     // 手動按重播整段播；reduced-motion 直接停在終點不飛。
     function replay(manual) {

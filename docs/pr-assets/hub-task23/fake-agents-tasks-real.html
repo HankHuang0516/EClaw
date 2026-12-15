@@ -8,7 +8,7 @@
 // dispatch 11 條（8 條 perHour>0）、assign 4 條、standby 2 條；任務＝總指揮 3 張等驗收、7 個 Agent 各 1 張。
 // 只抄結構，數字一律假的。
 const now=Date.now(),M=60000;
-const agents=['muse-1','muse-2','muse-3','muse-4','muse-5','muse-6','muse-7','muse-8','muse-9','muse-10','dot'];
+const agents=['muse-1','muse-2','muse-3','muse-4','muse-5','muse-6','muse-7','muse-8','muse-9','muse-10','muse-11','muse-12','muse-13','muse-14','dot'];
 const nodes=[{id:'commander',kind:'commander',label:'總指揮',status:'working'}]
  .concat(agents.map((id,i)=>({id,kind:'agent',label:id,status:i%3?'working':'idle',
    usage:{leftPct:(i*13)%90,extraLeft:i%4?null:6700000000}})))
@@ -25,7 +25,7 @@ const ev=(actor,from,to,ago,note)=>({actor,from,to,at:now-ago*M,note:note||null}
 const items=[23,24,25].map((id,i)=>({id,title:'【指定 muse-1】中樞「Agent 動態」看板任務卡動畫等驗收範例 '+id,status:'awaiting_acceptance',assigned:null,
    claimedBy:'muse-1',coder:null,priority:'P1',updatedAt:now-(5+i)*M,lastEventAt:now-(5+i)*M,
    events:[ev('muse-1','claimed','awaiting_acceptance',5+i,'證據已附')]}))
- .concat(['muse-1','muse-2','muse-3','muse-4','muse-5','muse-6','muse-7'].map((h,i)=>({
+ .concat(agents.map((h,i)=>({
    id:31+i,title:'【指定 muse-10】進行中範例任務標題要夠長才看得出截斷 '+(31+i),status:i%2?'reviewing':'claimed',assigned:h,claimedBy:h,
    coder:i%2?'dot':null,priority:'P2',updatedAt:now-(10+i)*M,lastEventAt:now-(10+i)*M,
    events:[ev('commander',null,'open',50),ev(h,'open','claimed',40,'接了')]})));
