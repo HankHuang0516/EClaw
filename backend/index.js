@@ -309,6 +309,14 @@ app.use('/api/aihankapps/stray-map/feedback', (req, res) => {
         if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, saved: false, error: error ? 'unavailable' : 'not_found' });
     });
 });
+// Anti-scam cases: scoped parser, privacy headers and access checks before broad public middleware.
+app.use('/scam-records', cookieParser(), require('./scam-records').createRouter({
+    getPool: () => chatPool,
+    isReady: () => persistenceReady,
+    secret: process.env.JWT_SECRET,
+    isAdmin: async req => (await require('./aihankapps-hub').decide(authModule.authMiddleware, req)).pass &&
+        (await require('./aihankapps-hub').decide(authModule.adminMiddleware, req)).pass
+}));
 app.use(express.json({
     verify: (req, _res, buf) => {
         // Capture raw body for Discord signature verification
