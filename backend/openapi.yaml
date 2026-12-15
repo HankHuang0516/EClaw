@@ -470,6 +470,10 @@ paths:
     get:
       tags: [Health]
       summary: Health check
+      description: |
+        Also the deployment healthcheck (`railway.json` `healthcheckPath`). `status` is `ok` with 200. With 503 it is
+        `starting` while the server is still loading its data after a start (every other `/api` route answers 503
+        until then), or `unhealthy` when PostgreSQL is required but not in use or deliveries are severely stuck.
       operationId: getHealth
       responses:
         '200':
@@ -488,6 +492,16 @@ paths:
                     type: number
                   version:
                     type: string
+        '503':
+          description: Still loading its data (`starting`) or unhealthy (`unhealthy`); the body has the same shape as 200
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [starting, unhealthy]
 
   /api/version:
     get:

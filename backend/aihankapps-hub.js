@@ -446,16 +446,31 @@ const taipeiTime = ms => (Number.isFinite(ms) && ms > 0 ? new Date(ms + TAIPEI_O
 function defaultFetchOps(url) {
     return fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + url, { headers: { Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(8000) });
 }
-function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now = Date.now, pageDir = PAGE_DIR }) {
+// One failed read of the ops API says little: while a server is starting it answers 503 on every /api route for a few
+// seconds, and the next read is fine. The page waits for its following reads before it raises 營運數據讀不到 (hub-data.js,
+// OPS_DOWN_AFTER, 2026-12-15). This computation happens once, so it reads a second time itself after a short wait.
+const OPS_REREAD_WAIT_MS = 5000;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now = Date.now, pageDir = PAGE_DIR, wait = pause }) {
     let cache = null, pending = null;
     async function compute() {
         const at = now(), code = await fs.promises.readFile(path.join(pageDir, 'hub-data.js'), 'utf8');
         const reply = body => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) });
+        // A read that throws (nothing answered on loopback) counts as a failed answer. The page would call that its own
+        // connection and keep its copy until its next read; this computation has neither a copy nor a next read.
+        const askOps = async url => { try { return await fetchOps(url); } catch (_) { return { ok: false, status: 502, json: async () => ({}) }; } };
+        const readOps = async url => {
+            const first = await askOps(url);
+            if (first.ok) return first;
+            if (first.body && typeof first.body.cancel === 'function') Promise.resolve(first.body.cancel()).catch(() => {});
+            await wait(OPS_REREAD_WAIT_MS);
+            return askOps(url);
+        };
         const stub = async url => {
             if (url === '/api/aihankapps/hub/data') return reply(await loadHub());
             if (url === '/api/aihankapps/hub/services') return reply(latestServices());
             if (OPS_READS.has(url)) {
-                const res = await fetchOps(url);
+                const res = await readOps(url);
                 return { ok: res.ok, status: res.status, json: () => res.json() };
             }
             return { ok: false, status: 404, json: async () => ({}) };     // series etc. are not needed for alerts
@@ -463,6 +478,7 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
         const sandbox = { window: {}, fetch: stub, encodeURIComponent, Date: class extends Date { static now() { return at; } } };
         vm.runInNewContext(code, sandbox, { timeout: 2000, filename: 'hub-data.js' });
         const D = sandbox.window.HubData;
+        D.OPS_DOWN_AFTER = 0;       // the second read above was this computation's wait: a read that still fails counts at once
         await D.load();
         const rules = {};
         D.RULES.forEach(r => { rules[r[0]] = { scope: r[1], condition: r[2] }; });
@@ -595,7 +611,7 @@ function createRouters(options) {
     const unavailable = res => res.status(503).json({ success: false, error: 'Admin hub unavailable' });
     const clock = options.now || Date.now;
     const alerts = createAlerts({ loadHub: () => data.load(), latestServices: () => ({ success: true, checkedAt: clock(), services: probes.latest() }),
-        fetchOps: options.fetchOps, now: clock, pageDir });
+        fetchOps: options.fetchOps, wait: options.wait, now: clock, pageDir });
 
     // 'admin' | 'member' (signed in, not an administrator) | 'anonymous' | 'error'
     async function who(req) {
@@ -801,5 +817,5 @@ function createRouters(options) {
     return { page, api, data, probes, alerts };
 }
 
-module.exports = { createRouters, createData, createAlerts, ACCOUNT_APPS, privateHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
+module.exports = { createRouters, createData, createAlerts, pause, OPS_REREAD_WAIT_MS, ACCOUNT_APPS, privateHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
     dayIndex, isoDay, taipeiDay, PAGE_FILES, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY };

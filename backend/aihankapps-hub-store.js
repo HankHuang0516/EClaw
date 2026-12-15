@@ -137,7 +137,13 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
         try {
             const results = await Promise.all(services.filter(due).map(service => probeOne(service, { fetchImpl, now })));
             if (!results.length) return results;
-            for (const r of results) latest.set(r.id, r);
+            // failingSince: the first failed check of the run of failures a service is in. One failed check says little
+            // (usually that back-end switching to a new deployment), so the page raises 沒有回應 only once a run has lasted
+            // 90 seconds (hub-data.js); the table shows every answer at once, as before.
+            for (const r of results) {
+                const before = latest.get(r.id);
+                latest.set(r.id, r.ok ? r : { ...r, failingSince: (before && before.failingSince) || r.at });
+            }
             try { await store(results); lastError = ''; } catch (error) {
                 if (error.message !== lastError) console.error('[AiHankAppsHub] probe record failed:', error.message);
                 lastError = error.message;
@@ -155,7 +161,8 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
     return {
         run, prune,
         // What the page shows as "now": the last answer of each service, or ok: null before the first round.
-        latest: () => services.map(s => { const r = latest.get(s.id); return { id: s.id, name: s.name, apps: s.apps, ok: r ? r.ok : null, status: r ? r.status : null, ms: r ? r.ms : null, at: r ? r.at : null, info: r ? r.info : null, ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
+        latest: () => services.map(s => { const r = latest.get(s.id); return { id: s.id, name: s.name, apps: s.apps, ok: r ? r.ok : null, status: r ? r.status : null, ms: r ? r.ms : null, at: r ? r.at : null, info: r ? r.info : null,
+            ...(r && r.failingSince ? { failingSince: r.failingSince } : {}), ...(s.everyMinutes ? { everyMinutes: s.everyMinutes } : {}) }; }),
         start(options = {}) {
             if (scheduled) return scheduled;
             const cron = options.cron || require('node-cron');
