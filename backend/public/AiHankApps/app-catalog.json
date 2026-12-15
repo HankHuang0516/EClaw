@@ -438,6 +438,7 @@
     {
       "name": "國小認字寫字",
       "iconText": "認字",
+      "icon": "icons/store-chinesewords-decd3cf32eea.png",
       "category": "教育",
       "desc": "6～7 歲小朋友自己玩的認字遊戲：看筆順、照著寫、拼詞拼句、小測驗、故事書。Beta 先開放一年級上、下學期。",
       "source": "Web",
@@ -451,6 +452,7 @@
     {
       "name": "幼稚園ㄅㄆㄇ",
       "iconText": "ㄅㄆ",
+      "icon": "icons/store-bpmf-2e6428d36cf5.png",
       "category": "教育",
       "desc": "幼兒園小朋友自己玩的注音符號遊戲：看筆順、照著寫、聽聲音選符號，3D 黏土風。先開放第 1 關ㄅㄆㄇ。",
       "source": "Web",
