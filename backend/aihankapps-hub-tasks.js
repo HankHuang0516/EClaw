@@ -477,6 +477,47 @@ function taskId(value) {
     return id;
 }
 
+// ---- Agent 動態任務卡（看板 #23）: compact task data riding the /data agents share -------------------------
+// /data is administrator-only and /tasks accepts the administrator session or an agent passcode, so a /data
+// reader can always read tasks; attachTasks still refuses to attach titles without task-read permission.
+const assignedOf = title => {
+    const m = /【指定\s*(muse-\d+)】/.exec(String(title || ''));
+    return m ? m[1] : null;
+};
+const msOf = v => (v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(v) || null);
+function compactTask(row, events = []) {
+    const evs = (events || []).slice(-5).map(e => ({ actor: e.actor, from: e.from_status ?? e.from ?? null,
+        to: e.to_status ?? e.to, note: e.note || null, at: msOf(e.at) }));
+    return { id: Number(row.id), title: String(row.title || ''), status: row.status,
+        assigned: assignedOf(row.title), claimedBy: row.claimed_by || null, coder: row.coder || null,
+        priority: row.priority || DEFAULT_PRIORITY, updatedAt: msOf(row.updated_at),
+        lastEventAt: msOf(row.last_event_at) || (evs.length ? evs[evs.length - 1].at : msOf(row.updated_at)),
+        events: evs };
+}
+async function loadCompact(pool, now = Date.now) {
+    await prepare(pool);
+    const since = new Date(now() - 24 * 60 * 60 * 1000);
+    const rows = (await pool.query(`SELECT t.id, t.title, t.status, t.claimed_by, t.coder, t.priority, t.updated_at,
+        (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
+        (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM (
+            SELECT id, actor, from_status, to_status, note, at FROM ${EVENT_TABLE}
+            WHERE task_id = t.id ORDER BY id DESC LIMIT 5) e) AS events
+        FROM ${TASK_TABLE} t
+        WHERE t.status NOT IN ('accepted', 'cancelled') OR t.updated_at >= $1
+        ORDER BY t.updated_at DESC, t.id DESC LIMIT 100`, [since])).rows;
+    // events stay old→new (json_agg ORDER BY id); the detail view reverses for newest-first.
+    return rows.map(row => compactTask(row, row.events || []));
+}
+async function attachTasks(payload, { canReadTasks, load } = {}) {
+    const agents = payload && payload.sources && payload.sources.imports
+        && payload.sources.imports.collectors && payload.sources.imports.collectors.agents;
+    if (!agents) return payload;
+    if (!canReadTasks) { agents.tasks = { visible: false, items: [] }; return payload; }
+    try { agents.tasks = { visible: true, items: await load() }; }
+    catch { agents.tasks = { visible: true, error: true, items: [] }; }
+    return payload;
+}
+
 function mount(router, { getPool, secret, isAdmin, isReady = () => true, version, disabled, now = Date.now,
     sendMessage, getHolder = async () => null, log = console } = {}) {
     const api = express.Router();
@@ -547,4 +588,4 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
 }
 
 module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT,
-    prepare, decideTransition, present, mount };
+    prepare, decideTransition, present, mount, compactTask, loadCompact, attachTasks, assignedOf };

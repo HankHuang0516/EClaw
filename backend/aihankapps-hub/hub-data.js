@@ -865,7 +865,7 @@
   // Agent 動態快照（agents 來源，每小時由 Mac 送一次；hub-agents.js 畫）
   D.agents = function () {
     const c = ((D.sources.imports && D.sources.imports.collectors) || {}).agents;
-    return c && c.agents ? { snapshot: c.agents, collectedAt: c.collectedAt, importedAt: c.importedAt } : null;
+    return c && c.agents ? { snapshot: c.agents, collectedAt: c.collectedAt, importedAt: c.importedAt, tasks: c.tasks || null } : null;
   };
   D.quota = function () {
     const c = ((D.sources.imports && D.sources.imports.collectors) || {})['claude-usage'];
