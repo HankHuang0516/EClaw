@@ -8,7 +8,8 @@
 #   2. `triage.js pull`: imports 拾光AI雲端相簿's App and LINE problem reports into the hub (no model, no tokens).
 #   3. `triage.js sync` → `decide` → `card` (2026-12-15, alert cards phase 1): board states are written back into
 #      alert notes, the mechanical rules judge what they can, and EClaw/詐騙帝國/作品集內測 bug & feature reports
-#      become board cards — all without a model. The file state/cards-off turns sync and card off.
+#      become board cards — all without a model. state/cards-off turns sync and card off; state/decide-off
+#      turns decide off (the model then judges everything, as before).
 #   4. `triage.js pending`: what is left. Nothing pending → done. Otherwise one headless Claude run (Sonnet)
 #      judges the rest by TRIAGE.md (only what the rules cannot judge and needs this Mac). It may only run triage.js and read a few log
 #      files: no other shell command, no file writes, no web, no MCP servers, no user settings (--setting-sources project).
@@ -80,7 +81,11 @@ if [[ -f "$STATE/cards-off" ]]; then
 else
   log "sync: $(node "$TOOL" sync | tr -d '\n' | cut -c1-300)"
 fi
-log "decide: $(node "$TOOL" decide | tr -d '\n' | cut -c1-300)"
+if [[ -f "$STATE/decide-off" ]]; then
+  log "decide-off: decide skipped"
+else
+  log "decide: $(node "$TOOL" decide | tr -d '\n' | cut -c1-300)"
+fi
 if [[ ! -f "$STATE/cards-off" ]]; then
   log "card: $(node "$TOOL" card | tr -d '\n' | cut -c1-300)"
 fi
