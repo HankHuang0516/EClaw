@@ -11,6 +11,7 @@ const expected = {
   'piggy-growth': 'https://hank-app01-save-money.netlify.app/',
   'stray-map': 'https://eclawbot.com/AiHankApps/stray-map/',
   chinesewords: 'https://eclawbot.com/AiHankApps/chinesewords/',
+  bpmf: 'https://eclawbot.com/AiHankApps/bpmf/',
 };
 
 function loadFunction(source, name, context = {}) {
