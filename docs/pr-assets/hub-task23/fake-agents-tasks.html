@@ -1,0 +1,30 @@
+<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 動態任務卡假資料</title><link rel="stylesheet" href="backend/aihankapps-hub/hub-agents.css">
+<style>body{margin:0;background:#04070d;font-family:system-ui,sans-serif}</style></head>
+<body><div id="app"></div>
+<script src="backend/aihankapps-hub/hub-agents.js"></script>
+<script>
+const now=Date.now(),M=60000;
+const nodes=[{id:'commander',kind:'commander',label:'總指揮',status:'working'},
+ {id:'dot',kind:'agent',label:'dot',status:'working',usage:{leftPct:60}},
+ {id:'muse-1',kind:'agent',label:'muse-1',status:'working',usage:{leftPct:0,extraLeft:6800000000}},
+ {id:'muse-4',kind:'agent',label:'muse-4',status:'idle',usage:{leftPct:80}},
+ {id:'muse-7',kind:'agent',label:'muse-7',status:'working',usage:{leftPct:20}},
+ {id:'p-fb',kind:'platform',label:'FB',status:'ok',work:{done24h:120,unit:'件'}}];
+const links=[{from:'commander',to:'muse-1',kind:'dispatch',perHour:3},{from:'commander',to:'muse-7',kind:'dispatch',perHour:1},
+ {from:'muse-1',to:'p-fb',kind:'assign',label:'主力'}];
+const ev=(actor,from,to,ago,note)=>({actor,from,to,at:now-ago*M,note:note||null});
+const items=[
+ {id:23,title:'中樞 Agent 動態任務卡動畫',status:'claimed',assigned:'muse-1',claimedBy:'muse-1',coder:null,priority:'P1',updatedAt:now-5*M,lastEventAt:now-5*M,events:[ev('commander',null,'open',50),ev('muse-1','open','claimed',45,'接了')]},
+ {id:24,title:'等驗收的範例任務',status:'awaiting_acceptance',assigned:null,claimedBy:'muse-7',coder:null,priority:'P1',updatedAt:now-8*M,lastEventAt:now-8*M,events:[ev('muse-7','claimed','awaiting_acceptance',8,'證據已附')]},
+ {id:25,title:'待接太久琥珀範例',status:'open',assigned:'muse-4',claimedBy:null,coder:null,priority:'P2',updatedAt:now-45*M,lastEventAt:now-45*M,events:[ev('commander',null,'open',45)]},
+ {id:26,title:'Dot 寫程式中範例',status:'coding',assigned:null,claimedBy:'muse-1',coder:'dot',priority:'P1',updatedAt:now-15*M,lastEventAt:now-15*M,events:[ev('muse-1','claimed','coding',15)]},
+ {id:27,title:'審查中範例',status:'reviewing',assigned:null,claimedBy:'muse-1',coder:'dot',priority:'P2',updatedAt:now-20*M,lastEventAt:now-20*M,events:[ev('dot','coding','reviewing',20)]},
+ {id:28,title:'驗證太久琥珀範例',status:'verifying',assigned:null,claimedBy:'muse-7',coder:null,priority:'P2',updatedAt:now-80*M,lastEventAt:now-80*M,events:[ev('muse-7','reviewing','verifying',80)]},
+ {id:29,title:'卡住範例',status:'blocked',assigned:null,claimedBy:'muse-4',coder:null,priority:'P1',updatedAt:now-25*M,lastEventAt:now-25*M,events:[ev('muse-4','claimed','blocked',25,'等資料')]},
+ {id:30,title:'待接無指定範例',status:'open',assigned:null,claimedBy:null,coder:null,priority:'P3',updatedAt:now-3*M,lastEventAt:now-3*M,events:[ev('commander',null,'open',3)]},
+ {id:31,title:'已結案範例',status:'accepted',assigned:null,claimedBy:'muse-1',coder:null,priority:'P2',updatedAt:now-30*M,lastEventAt:now-30*M,events:[ev('commander','awaiting_acceptance','accepted',30)]},
+ {id:32,title:'第二張等驗收範例',status:'awaiting_acceptance',assigned:null,claimedBy:'muse-4',coder:null,priority:'P0',updatedAt:now-2*M,lastEventAt:now-2*M,events:[ev('muse-4','claimed','awaiting_acceptance',2)]}
+];
+window.HubAgents.mount(document.getElementById('app'),{data:{snapshot:{v:1,asOf:now,nodes,links,events:[]},importedAt:now,tasks:{visible:true,items}}});
+</script></body></html>
