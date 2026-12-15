@@ -214,13 +214,18 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
         const kind = cards.classifyFeedback(alert);
         if (kind === 'empty') return done('空白、亂碼或明顯測試的回報，沒有可以處理的內容。（' + at + ' 規則判斷）');
         if (kind === 'low-rating') return done('沒有文字的低分評價，沒有可以處理的內容。（' + at + ' 規則判斷）');
-        // Only an earlier report of the same type counts as the original, so a pair never closes each other
-        // and one of the group always stays (退回第 3 點).
+        // Might be account/payment/personal-data in other words: no card, no duplicate closing, the model
+        // reads it — the original route (三審第 1 點). Before the dup check on purpose.
+        if (kind === 'maybe-sensitive') return null;
+        // Only an earlier report of the same type and app counts as the original, so a pair never closes
+        // each other and one of the group always stays (退回第 3 點; 內測共用 type，看 app，三審第 5 點).
         const sinceOf = a => a.since || (a.basis && a.basis.receivedAt) || 0;
-        const dup = all.find(other => other.id !== id && other.type === type && other.quote && alert.quote
+        const dup = all.find(other => other.id !== id && other.type === type
+            && String(other.app || '') === String(alert.app || '') && other.quote && alert.quote
             && other.quote.trim() === alert.quote.trim() && !(other.triage && other.triage.state === 'done')
             && (sinceOf(other) < sinceOf(alert) || (sinceOf(other) === sinceOf(alert) && String(other.id) < id)));
-        if (dup && kind !== 'sensitive') return done('跟另一則還沒結案的回報重複（' + dup.id + '），在那一則處理就好。');
+        // Only the ID's last 8 characters: a full 詐騙帝國 UUID trips the hub's NOTE_SENSITIVE check.
+        if (dup && kind !== 'sensitive') return done('跟另一則還沒結案的回報重複（…' + String(dup.id).slice(-8) + '），在那一則處理就好。');
         if (kind === 'sensitive') {
             return human('問題回饋：帳號／付款／個資類', '這是帳號、付款、個資或刪除資料類的回報，要由你決定怎麼處理，排程不回覆使用者。', '收到一則帳號／付款／個資類回報（' + at + '），照規則直接交給你，不開看板卡。');
         }
@@ -236,7 +241,7 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
             }
             const what = kind === 'bug' ? 'APP 的錯誤' : '功能建議';
             return human('問題回饋：' + what, kind === 'bug' ? '這是 APP 的錯誤，需要修正並發新版。要處理的話，把這則的通知 ID 貼給 Claude 開工。' : '使用者建議新功能，要不要做由你決定。',
-                '規則判為「' + what + '」' + (basis.version ? '，回報版本 ' + basis.version : '') + '（' + at + '）。');
+                '規則判為「' + what + '」' + (cards.safeField(basis.version, 32) ? '，回報版本 ' + cards.safeField(basis.version, 32) : '') + '（' + at + '）。');
         }
         return null;
     }
@@ -269,12 +274,15 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
         // since is the latest check, not when it went down, so the 30-minute test alone never escalates:
         // a recheck means it has already waited 6 hours (退回第 4 點).
         const since = alert.since || now;
-        if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
         if (type === 'svc-down-timehut-public') {
+            // Both down is the same incident at any recheck (TRIAGE.md 明寫可以一直 auto): the server alert
+            // itself escalates to human, so this one must not claim the server is fine (三審第 4 點).
             const serverDown = all.some(other => other.type === 'svc-down-timehut');
-            if (serverDown && reason !== 'recheck-auto') return auto('和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。');
+            if (serverDown) return auto('和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。');
+            if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
             return human('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
         }
+        if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
         return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請到 Railway 看部署與日誌。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
     }
     if (/^deploy-/.test(type)) {
@@ -298,8 +306,11 @@ function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
         const recentCodes = Array.isArray(basis.recentCodes) ? basis.recentCodes : [];
         if (recentCodes.some(c => c && c.kind === 'stuck' && c.code !== 'FILE_TOO_LARGE')) return null;
         const ftl = recentCodes.find(c => c && c.code === 'FILE_TOO_LARGE');
-        const many = (basis.today || 0) >= 10 || (ftl && (ftl.count7d || 0) >= 10);
-        if (many) return human('拾光上傳一直被拒', '同一位用戶 2 小時內被拒 10 次以上，App 可能一直重送，請把通知 ID 貼給 Claude 查。', '檔案超過上限被拒的次數異常多（' + at + '）。');
+        // count7d is a 7-day count, not 2 hours: only today's count trips the threshold (三審第 6 點).
+        if ((basis.today || 0) >= 10) {
+            const week = ftl && typeof ftl.count7d === 'number' ? ftl.count7d : basis.week;
+            return human('拾光上傳一直被拒', '同一位用戶今天被拒 ' + basis.today + ' 次' + (typeof week === 'number' ? '（7 天內 ' + week + ' 次）' : '') + '，App 可能一直重送，請把通知 ID 貼給 Claude 查。', '檔案超過上限被拒的次數異常多（' + at + '）。');
+        }
         return auto('檔案超過上限（影片 1 GB、照片 200 MB），依 Hank 12/01 的決定不放寬；新版 App 選檔時就會提示。');
     }
     if (type === 'sm-report-severe') {
@@ -431,6 +442,11 @@ async function card(answer, now = Date.now(), options = {}) {
         const alert = eligible.find(a => a.id === skip.id);
         try {
             if (skip.reason === 'duplicate' && skip.taskId) {
+                // The card exists but its create response may have been lost: record it so sync reads it back.
+                if (!cache[cards.dedupeKey(alert.id)]) {
+                    cache[cards.dedupeKey(alert.id)] = { taskId: skip.taskId, alertId: alert.id, createdAt: now, status: 'open' };
+                    try { writeCardsCache(cache, options); } catch (_error) { /* sync can still adopt it from the board */ }
+                }
                 if (!(alert.triage && String(alert.triage.note || '').includes('看板 #' + skip.taskId))) {
                     writeNote(alert.id, { state: 'auto', note: '已開看板 #' + skip.taskId + ' 交給 muse 調查，結果會寫回這裡。' }, options);
                 }
@@ -475,26 +491,52 @@ async function sync(now = Date.now(), options = {}) {
     const answer = alerts(options);
     const byId = new Map(answer.alerts.map(a => [a.id, a]));
     const actions = [];
+    const seenKeys = new Set();
+    // The card's own words can trip the hub's NOTE_SENSITIVE check (a file path over 40 characters does):
+    // retry once in the same round with a fixed sentence that carries no card text (三審第 3 點).
+    const fixedDecision = (task, decision) => {
+        const n = task.id;
+        if (task.status === 'blocked' && decision.state === 'human') {
+            return { ...decision, ask: 'muse 在看板 #' + n + ' 卡住，需要你處理，原因在看板 #' + n + '。' };
+        }
+        if (decision.state === 'done') return { ...decision, note: '對策：看板 #' + n + ' 調查完成，結論在看板 #' + n + ' 的證據欄。' };
+        if (decision.state === 'human') {
+            return { ...decision, ask: '看板 #' + n + ' 調查後建議由你處理，內容在看板 #' + n + ' 的證據欄。', note: '看板 #' + n + ' 調查完成，建議由你處理。' };
+        }
+        return { ...decision, note: '看板 #' + n + ' 調查完成，會自己恢復或已在處理；內容在看板 #' + n + ' 的證據欄。' };
+    };
     for (const task of list.json.tasks.filter(cards.isAlertCard)) {
         const key = cards.cardKeyOf(task);
         let entry = cache[key];
+        // With a cache record, only that card counts; a second card with the same key must not overwrite it.
+        if (entry && entry.taskId && entry.taskId !== task.id) continue;
+        if (!entry && seenKeys.has(key)) continue;
+        seenKeys.add(key);
         const alert = (entry && byId.get(entry.alertId)) || answer.alerts.find(a => cards.dedupeKey(a.id) === key) || null;
-        if (!entry && alert) entry = cache[key] = { taskId: task.id, alertId: alert.id, status: task.status };
-        if (entry) { entry.status = task.status; entry.taskId = task.id; }
+        // Adopt a card the cache lost, as non-terminal until its write-back is settled (三審第 3 點).
+        if (!entry && alert) entry = cache[key] = { taskId: task.id, alertId: alert.id, status: 'open' };
         // The alert is gone from the current list (someone closed it): never write it back (退回第 7 點).
-        if (!alert) continue;
+        if (!alert) { if (entry) entry.status = task.status; continue; }
         const decision = cards.syncDecision(task, alert, now);
-        if (decision.action === 'none') continue;
+        // entry.status only becomes the board's status once the write-back succeeded, or this round
+        // plainly needs no write. A failed terminal write keeps the old status, so the next round
+        // reads the board and tries again instead of stopping forever (三審第 3 點).
+        if (decision.action === 'none') { if (entry) entry.status = task.status; continue; }
         // The same card state is written back once, however many rounds sync runs.
         const signature = task.status + '|' + decision.state + '|' + decision.note;
-        if (entry && entry.synced === signature) continue;
+        if (entry && entry.synced === signature) { entry.status = task.status; continue; }
         if (alert.triage && alert.triage.state === decision.state && alert.triage.note === decision.note) {
-            if (entry) entry.synced = signature;
+            if (entry) { entry.synced = signature; entry.status = task.status; }
             continue;
         }
         try {
-            writeNote(alert.id, decision, options);
-            if (entry) entry.synced = signature;
+            try {
+                writeNote(alert.id, decision, options);
+            } catch (error) {
+                if (!error || error.code !== 'NOTE_SENSITIVE') throw error;
+                writeNote(alert.id, fixedDecision(task, decision), options);
+            }
+            if (entry) { entry.synced = signature; entry.status = task.status; entry.taskId = task.id; }
             actions.push({ taskId: task.id, alertId: alert.id, action: decision.action, state: decision.state });
         } catch (error) {
             actions.push({ taskId: task.id, alertId: alert.id, action: 'error', error: error.code || 'SYNC_FAILED' });
