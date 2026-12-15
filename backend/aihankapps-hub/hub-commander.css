@@ -1,0 +1,60 @@
+/* 總指揮席位區 (看板 #38): seat holder, master switch, last 50 commands. */
+.commander-seat {
+  margin: 0 0 20px;
+  padding: 16px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 12px;
+  background: var(--card, #fff);
+  color: var(--text, #222);
+}
+.commander-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.commander-head h2 { margin: 0; font-size: 20px; }
+.commander-switch { min-height: 40px; }
+.commander-status { margin: 10px 0 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.commander-commands {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.commander-command {
+  padding: 10px 12px;
+  border: 1px solid var(--line, #ddd);
+  border-radius: 10px;
+  min-width: 0;
+}
+.commander-command-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.commander-state { font-weight: 700; }
+.commander-command.is-done .commander-state { color: #1a7f37; }
+.commander-command.is-refused .commander-state,
+.commander-command.is-failed .commander-state { color: #b3261e; }
+.commander-command.is-queued .commander-state { color: #8a6d00; }
+.commander-meta { opacity: .75; font-size: 13px; }
+.commander-output {
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, .12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  max-height: 180px;
+  overflow: auto;
+}
+.commander-empty { opacity: .75; }
+@media (max-width: 480px) {
+  .commander-seat { padding: 12px; }
+  .commander-switch { width: 100%; }
+}

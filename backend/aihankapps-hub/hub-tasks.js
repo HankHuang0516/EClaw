@@ -119,7 +119,7 @@
     if (pr.childElementCount) el.append(pr);
     if (t.waitingFor && !['accepted', 'cancelled'].includes(t.status)) {
       const waiting = node('div', 'task-card-footer');
-      waiting.append(node('span','task-wait','等 ' + person(t.waitingFor,'未確認')));
+      waiting.append(node('span','task-wait', t.waitingLabel ? '等：' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
       el.append(waiting);
     }
     return el;
@@ -151,6 +151,8 @@
     dialog.addEventListener('close',()=>{++detailSeq; if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
     section.append(summary,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
+    // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
+    const disposeCommander = window.HubCommander ? window.HubCommander.mount(el) : null;
 
     async function api(path='', body) {
       const response=await fetch(endpoint+path,{
@@ -342,7 +344,7 @@
       } catch(error) { if(seq===detailSeq && !controller.signal.aborted) body.replaceChildren(node('p','task-form-error',error.message)); }
     }
     reload().catch(error=>{if(!controller.signal.aborted) status.textContent=error.message;});
-    return ()=>{controller.abort();if(dialog.open) dialog.close();};
+    return ()=>{controller.abort();if(disposeCommander) disposeCommander();if(dialog.open) dialog.close();};
   }
 
   window.HubTasks={mount};
