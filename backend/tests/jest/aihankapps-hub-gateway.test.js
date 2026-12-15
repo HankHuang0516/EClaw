@@ -270,6 +270,20 @@ describe('unified issuing (enroll)', () => {
         expect(badId.status).toBe(400);
     });
 
+    test('muses past 10 can be issued codes and redeem them (12/15 muse-11 got MAILBOX_ENROLL_ID)', async () => {
+        const { client } = await appWith();
+        for (const id of ['muse-11', 'muse-30']) {
+            const issued = await client.post(API + '/mailbox/enroll-codes').set(auth('console')).send({ id });
+            expect(issued.status).toBe(200);
+            const redeemed = await client.post(API + '/mailbox/enroll').send({ code: issued.body.code });
+            expect(redeemed.body).toEqual({ success: true, id, passcode: pass(id) });
+        }
+        const tooHigh = await client.post(API + '/mailbox/enroll-codes').set(auth('console')).send({ id: 'muse-' + (mailbox.MUSE_MAX + 1) });
+        expect(tooHigh.status).toBe(400);
+        expect(tooHigh.body.error).toBe('MAILBOX_ENROLL_ID');
+        expect(gateway.ALLOWED).toContain('muse-11');
+    });
+
     test('expired and wrong codes are refused the same way', async () => {
         let clock = Date.now();
         const { client } = await appWith({ now: () => clock });

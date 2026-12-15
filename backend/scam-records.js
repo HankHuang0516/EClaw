@@ -6,7 +6,7 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const sharp = require('sharp');
 const inbox = require('./aihankapps-hub-inbox');
-const { identify } = require('./aihankapps-hub-mailbox');
+const { identify, MUSE_IDS } = require('./aihankapps-hub-mailbox');
 
 const PLATFORM = ['Threads', 'Facebook', 'Instagram', 'LINE', '其他'];
 const FLAGS = ['prepay-shipping','move-to-line','copied-post','unusually-cheap','pressure'];
@@ -268,7 +268,7 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     const authenticate = guard(async (req,res,next) => {
         const h = /^Bearer (\S+)$/i.exec(req.get('authorization') || '');
         const actor = h ? identify(secret,h[1]) : ((await isAdmin(req,res)) ? 'admin' : null);
-        if (!actor || !/^(?:admin|commander|muse-(?:10|[1-9]))$/.test(actor)) fail(403,'FORBIDDEN');
+        if (!actor || !(['admin','commander'].includes(actor) || MUSE_IDS.includes(actor))) fail(403,'FORBIDDEN');
         req.scamActor = actor; next();
     });
     const manager = guard(async (req,_res,next) => {

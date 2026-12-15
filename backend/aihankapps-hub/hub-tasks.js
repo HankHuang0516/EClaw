@@ -23,7 +23,7 @@
     if (id === 'admin') return '管理者';
     if (id === 'dot') return 'Dot';
     if (id === 'muse') return '一位 Muse 接手';
-    const match = /^muse-(10|[1-9])$/.exec(id);
+    const match = /^muse-([1-9]\d?)$/.exec(id);
     return match ? 'Muse ' + match[1] + ' 號' : '未確認';
   }
 
@@ -137,7 +137,7 @@
     const toolbar = node('div','task-toolbar'), search = node('input'), filter = node('select');
     search.type='search'; search.placeholder='搜尋標題或任務編號'; search.setAttribute('aria-label',search.placeholder);
     filter.setAttribute('aria-label','篩選任務');
-    const options=[['','全部任務'],['dot','Dot'],['blocked','卡住'],['stale','停滯超過 6 小時'],...Array.from({length:10},(_,i)=>['muse-'+(i+1),'Muse '+(i+1)+' 號'])];
+    const options=[['','全部任務'],['dot','Dot'],['blocked','卡住'],['stale','停滯超過 6 小時'],...Array.from({length:30},(_,i)=>['muse-'+(i+1),'Muse '+(i+1)+' 號'])];
     for(const [value,label] of options) {const o=node('option','',label);o.value=value;filter.append(o);}
     const cancelLabel=node('label','task-toggle'), cancelled=node('input');
     cancelled.type='checkbox';
