@@ -37,6 +37,7 @@ const {fixture,fakeImage,sample}=require('../../../backend/tests/jest/helpers/sc
     await p.getByLabel('公開個人頁連結').fill(sample.accountUrl);
     await p.getByLabel('標題',{exact:true}).fill(sample.title);
     await p.getByLabel('首次發現日期').fill(sample.firstSeen);
+    await p.getByLabel('最近出現日期').fill(sample.lastSeen);
     for(const [i,post] of sample.posts.entries()){
       await p.getByLabel('發文帳號名稱').nth(i).fill(post.accountName);
       await p.getByLabel('貼文連結',{exact:true}).nth(i).fill(post.url);

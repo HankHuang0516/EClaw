@@ -8,7 +8,9 @@ const sharp = require('sharp');
 const inbox = require('./aihankapps-hub-inbox');
 const { identify } = require('./aihankapps-hub-mailbox');
 
-const PLATFORM = ['Threads', 'Facebook', 'Instagram', '其他'];
+const PLATFORM = ['Threads', 'Facebook', 'Instagram', 'LINE', '其他'];
+const FLAGS = ['prepay-shipping','move-to-line','copied-post','unusually-cheap','pressure'];
+const STATES = ['suspected','confirmed'];
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS scam_record_cases (
         id UUID PRIMARY KEY, state TEXT NOT NULL CHECK (state IN ('draft','public','withdrawn')),
@@ -24,7 +26,14 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS scam_record_appeals (
         id UUID PRIMARY KEY, case_id UUID NOT NULL REFERENCES scam_record_cases(id),
         topic TEXT NOT NULL, reason TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT NOW(), resolved_at TIMESTAMPTZ)`,
-    `CREATE INDEX IF NOT EXISTS scam_record_appeals_case ON scam_record_appeals(case_id,at DESC)`
+    `CREATE INDEX IF NOT EXISTS scam_record_appeals_case ON scam_record_appeals(case_id,at DESC)`,
+    `CREATE TABLE IF NOT EXISTS scam_record_reports (
+        id UUID PRIMARY KEY, details JSONB NOT NULL, fingerprint TEXT NOT NULL,
+        image BYTEA, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        draft_id UUID REFERENCES scam_record_cases(id))`,
+    `CREATE INDEX IF NOT EXISTS scam_record_reports_fingerprint ON scam_record_reports(fingerprint,created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS scam_record_reports_created ON scam_record_reports(created_at DESC)`,
+    `CREATE INDEX IF NOT EXISTS scam_record_search_keys ON scam_record_cases USING GIN ((details->'searchKeys')) WHERE state='public'`
 ];
 const prepared = new WeakMap();
 function prepare(pool) {
@@ -36,7 +45,7 @@ function prepare(pool) {
     return prepared.get(pool);
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const caseKeys = ['platform','title','firstSeen','accountName','accountUrl','posts','contacts','classification','basis','handling'];
+const caseKeys = ['platform','title','firstSeen','accountName','accountUrl','posts','contacts','classification','basis','handling','lastSeen','flags'];
 function fail(http, code) { throw Object.assign(new Error(code), { http, code }); }
 function object(body, keys) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k=>!keys.includes(k))) fail(400,'INVALID');
@@ -67,16 +76,21 @@ function socialUrl(v, use) {
     try {
         const u = new URL(v);
         if (typeof v !== 'string' || v.length > 500 || u.protocol !== 'https:' || u.username || u.password || u.port ||
-            !/^(?:www\.)?(?:threads\.(?:com|net)|facebook\.com|instagram\.com)$/i.test(u.hostname) ||
+            !/^(?:(?:www\.)?(?:threads\.(?:com|net)|instagram\.com)|(?:(?:www|m)\.)?facebook\.com)$/i.test(u.hostname) ||
             /%(?:2f|5c|00|0a|0d)/i.test(u.pathname)) fail(400,'INVALID');
         const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
         if (!parts.length || parts.some(x=>!handle.test(x)||blockedSegment.test(x))) fail(400,'INVALID');
-        const host = u.hostname.replace(/^www\./,'');
+        const host = u.hostname.replace(/^(?:www|m)\./,'');
+        if (host==='facebook.com' && use==='post' && parts.length===1 && ['story.php','permalink.php'].includes(parts[0])) {
+            const story=u.searchParams.get('story_fbid'), profile=u.searchParams.get('id');
+            if (!/^[A-Za-z0-9]{1,100}$/.test(story||'') || !/^\d{1,30}$/.test(profile||'')) fail(400,'INVALID');
+            return 'https://www.facebook.com/permalink.php?story_fbid='+story+'&id='+profile;
+        }
         const valid = host.startsWith('threads.') ?
             parts[0].startsWith('@') && (use==='profile' ? parts.length===1 : parts.length===3 && parts[1]==='post') :
             host==='instagram.com' ?
                 (use==='profile' ? parts.length===1 && !/^(?:p|reel|stories)$/i.test(parts[0]) : parts.length===2 && /^(?:p|reel)$/.test(parts[0])) :
-                (use==='profile' ? parts.length===1 && (parts[0]!=='profile.php'||/^\d{1,30}$/.test(u.searchParams.get('id')||'')) :
+                (use==='profile' ? (parts.length===1 && !['story.php','permalink.php'].includes(parts[0].toLowerCase()) && (parts[0]!=='profile.php'||/^\d{1,30}$/.test(u.searchParams.get('id')||''))) || (parts.length===3 && parts[0]==='people' && /^\d{1,30}$/.test(parts[2])) :
                     (parts.length===3 && parts[1]==='posts') || (parts.length===4 && parts[0]==='groups' && ['posts','permalink'].includes(parts[2])));
         if (!valid) fail(400,'INVALID');
         const path = '/'+parts.map(x=>encodeURIComponent(x).replace(/^%40/,'@')).join('/');
@@ -92,9 +106,71 @@ function contactUrl(v) {
         return u.origin+u.pathname;
     } catch { fail(400,'INVALID'); }
 }
+const identifier = value => String(value || '').normalize('NFKC').trim().replace(/^@+/,'').toLowerCase();
+function normalizeSearch(value) {
+    if (typeof value!=='string' || !value.trim() || value.length>500 || /[\u0000-\u001f\u007f]/u.test(value)) return [];
+    const raw=value.trim().normalize('NFKC');
+    if (!/^(?:[a-z][a-z0-9+.-]*:|(?:(?:www|m)\.)?(?:threads\.(?:net|com)|facebook\.com|instagram\.com|line\.me|lin\.ee)\/)/i.test(raw)) {
+        return /[/\\?#]/u.test(raw)?[]:['name:'+identifier(raw)];
+    }
+    const url=/^https?:\/\//i.test(raw)?raw:'https://'+raw;
+    try {
+        const u=new URL(url);
+        if (u.protocol==='http:') u.protocol='https:';
+        const host=u.hostname.toLowerCase().replace(/^(?:www|m)\./,'').replace(/^threads\.net$/,'threads.com');
+        if (u.username || u.password || u.port) return [];
+        if (host==='line.me'||host==='lin.ee') {
+            const cleaned=new URL(contactUrl(u.href));
+            const handleId=host==='line.me' ? /^\/ti\/p\/[~@]([A-Za-z0-9_.@-]+)\/?$/i.exec(decodeURIComponent(cleaned.pathname))?.[1] : null;
+            return ['contact:'+host+decodeURIComponent(cleaned.pathname).replace(/\/$/,'').toLowerCase(),...(handleId?['line:'+identifier(handleId)]:[])];
+        }
+        for (const use of ['post','profile']) {
+            try {
+                const cleaned=new URL(socialUrl(u.href,use));
+                const pathname=decodeURIComponent(cleaned.pathname).toLowerCase();
+                const results=[use+':'+host+pathname+cleaned.search.toLowerCase()];
+                if(use==='post'&&host==='threads.com')results.push('profile:'+host+'/'+pathname.split('/')[1]);
+                if(use==='post'&&host==='facebook.com'&&pathname.split('/')[2]==='posts')results.push('profile:'+host+'/'+pathname.split('/')[1]);
+                return results;
+            } catch { /* Try the other supported URL shape. */ }
+        }
+    } catch { /* Unrecognized input does not match. */ }
+    return [];
+}
+function caseSearchKeys(d) {
+    return [...new Set([
+        ...[d.accountName,...(d.posts||[]).map(p=>p.accountName)].flatMap(name=>normalizeSearch(name)),
+        ...[d.accountUrl,...(d.posts||[]).map(p=>p.url)].flatMap(normalizeSearch),
+        ...(d.contacts||[]).flatMap(c=>c.type==='lineId'?['line:'+identifier(c.value),'name:'+identifier(c.value)]:normalizeSearch(c.value)),
+    ])];
+}
+function lookup(value) {
+    return normalizeSearch(value).flatMap(key=>key.startsWith('name:')?[key,'line:'+key.slice(5)]:[key]);
+}
+function filtersOf(params) {
+    object(params,['platform','flag','classification','sort']);
+    if ((params.platform!==undefined&&!PLATFORM.includes(params.platform)) ||
+        (params.flag!==undefined&&!FLAGS.includes(params.flag)) ||
+        (params.classification!==undefined&&!STATES.includes(params.classification)) ||
+        (params.sort!==undefined&&!['last','first'].includes(params.sort))) fail(400,'INVALID');
+    return [params.platform||null,params.flag||null,params.classification||null,params.sort==='first'?'first':'last'];
+}
+async function visibleCases(db, params, keys = null) {
+    const [platform,flag,classification,sort]=filtersOf(params);
+    if (keys && !keys.length) return [];
+    const order=sort==='first'?"details->>'firstSeen'":"COALESCE(details->>'lastSeen',details->>'firstSeen')";
+    const {rows}=await db.query(`SELECT id,details FROM scam_record_cases WHERE state='public'
+        AND ($1::text IS NULL OR details->>'platform'=$1)
+        AND ($2::text IS NULL OR COALESCE(details->'flags','[]'::jsonb) ? $2)
+        AND ($3::text IS NULL OR COALESCE(details->>'classification','suspected')=$3)
+        AND ($4::text[] IS NULL OR details->'searchKeys' ?| $4 OR NOT (details ? 'searchKeys'))
+        ORDER BY ${order} DESC NULLS LAST,reviewed_at DESC,id ${keys?'':'LIMIT 100'}`,
+    [platform,flag,classification,keys]);
+    return (keys ? rows.filter(row=>caseSearchKeys(row.details).some(key=>keys.includes(key))) : rows).slice(0,100).map(row=>publicView(row));
+}
 function detailsOf(body) {
     object(body, caseKeys);
-    if (!PLATFORM.includes(body.platform) || !['suspected','confirmed'].includes(body.classification) ||
+    if (!PLATFORM.includes(body.platform) || !STATES.includes(body.classification) ||
         !Array.isArray(body.posts) || body.posts.length<2 || body.posts.length>6 ||
         !Array.isArray(body.contacts) || body.contacts.length>6) fail(400,'INVALID');
     const posts = body.posts.map(p=>{
@@ -108,17 +184,42 @@ function detailsOf(body) {
         if (c.type!=='lineId' || !/^[A-Za-z0-9_.@-]{1,60}$/.test(c.value||'')) fail(400,'INVALID');
         return {type:c.type,value:evidenceText(c.value,60)};
     });
-    return {platform:body.platform,title:text(body.title,100),firstSeen:day(body.firstSeen),
-        accountName:evidenceText(body.accountName,100),accountUrl:socialUrl(body.accountUrl,'profile'),
+    const firstSeen=day(body.firstSeen), lastSeen=day(body.lastSeen);
+    if (lastSeen<firstSeen || !Array.isArray(body.flags) || body.flags.length>FLAGS.length ||
+        body.flags.some(flag=>!FLAGS.includes(flag))) fail(400,'INVALID');
+    const details={platform:body.platform,title:text(body.title,100),firstSeen,lastSeen,flags:[...new Set(body.flags)],
+        accountName:evidenceText(body.accountName,100),accountUrl:body.platform==='LINE'?contactUrl(body.accountUrl):socialUrl(body.accountUrl,'profile'),
         posts,contacts,classification:body.classification,basis:text(body.basis,1500),handling:text(body.handling,1000)};
+    return {...details,searchKeys:caseSearchKeys(details)};
 }
 function publicView(row, detail = false) {
     const {platform,title,firstSeen,accountName,accountUrl,posts,contacts,classification,comparison,basis,handling}=row.details;
-    const card = {id:row.id,platform,title,firstSeen,accountName,accountUrl,
+    const card = {id:row.id,platform,title,firstSeen,accountName,accountUrl,lastSeen:row.details.lastSeen || firstSeen,
+        flags:row.details.flags || [],lineIds:(contacts || []).filter(c=>c.type==='lineId').map(c=>c.value),
         evidenceCount:(posts || comparison || []).length,classification:classification || 'suspected'};
     return detail ? {...card,posts:posts || [],comparison:posts ? undefined : comparison,contacts:contacts || [],basis,handling,
         reviewedAt:row.reviewed_at,reviewer:row.review_actor==='commander'?'總指揮':'網站管理者',
         images:(row.images || []).map(i=>({id:i.id,capturedAt:i.capturedAt,sourceUrl:posts ? i.sourceUrl : undefined}))} : card;
+}
+function reportDetails(body) {
+    object(body,['platform','account','posts','description','image']);
+    if (!PLATFORM.includes(body.platform) || !Array.isArray(body.posts) || body.posts.length>6) fail(400,'INVALID');
+    let account=evidenceText(body.account,500);
+    if (/^https:\/\//i.test(account)) {
+        account=body.platform==='LINE'?contactUrl(account):socialUrl(account,'profile');
+    } else if (account.length>100 || /[\\/<>:]|^@+$/u.test(account)) fail(400,'INVALID');
+    return {platform:body.platform,account,posts:[...new Set(body.posts.map(v=>socialUrl(v,'post')))],
+        description:evidenceText(body.description,3000)};
+}
+async function safeImage(image) {
+    if (typeof image!=='string' || image.length>1_500_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) fail(400,'INVALID');
+    try {
+        const raster=sharp(Buffer.from(image,'base64'),{limitInputPixels:4_000_000,failOn:'error'});
+        if (!['jpeg','png','webp'].includes((await raster.metadata()).format)) fail(400,'INVALID');
+        const png=await raster.png().toBuffer(); // No EXIF/profile metadata, SVG or active formats.
+        if (png.length>2_000_000) fail(400,'INVALID');
+        return png;
+    } catch { fail(400,'INVALID'); }
 }
 async function tx(pool, operation) {
     const client = await pool.connect();
@@ -146,6 +247,10 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     const r = express.Router();
     const json = express.json({limit:'2mb'});
     const appealJson = express.json({limit:'12kb'});
+    const searchLimit=rateLimit({limit:30,windowMs:60_000,standardHeaders:'draft-8',legacyHeaders:false,
+        handler:(_req,res)=>res.status(429).json({error:'SEARCH_LIMIT'})});
+    const reportLimit=rateLimit({limit:3,windowMs:60*60_000,standardHeaders:'draft-8',legacyHeaders:false,
+        handler:(_req,res)=>res.status(429).json({error:'REPORT_LIMIT'})});
     const limited = rateLimit({limit:3,windowMs:60*60*1000,standardHeaders:'draft-8',legacyHeaders:false,
         handler:(_req,res)=>res.status(429).json({ error:'APPEAL_LIMIT' })});
     const guard = f => async (req,res,next) => {
@@ -181,10 +286,35 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     });
     r.get('/', (req,res) => req.originalUrl.split('?')[0].endsWith('/') ? res.sendFile(path.join(__dirname,'scam-records/index.html')) : res.redirect(308,'/scam-records/'));
     for (const file of ['style.css','app.js']) r.get('/'+file,(_req,res)=>res.sendFile(path.join(__dirname,'scam-records',file)));
-    r.get('/api/cases',guard(async (_req,res)=>{
-        const p = await openPool();
-        const { rows } = await p.query("SELECT id,details FROM scam_record_cases WHERE state='public' ORDER BY reviewed_at DESC,id LIMIT 100");
-        res.json({cases:rows.map(row=>publicView(row))});
+    r.get('/api/cases',guard(async (req,res)=>{
+        res.json({cases:await visibleCases(await openPool(),req.query)});
+    }));
+    // POST keeps private search terms out of access-log URLs and share links. No query storage or echo.
+    r.post('/api/search',searchLimit,express.json({limit:'2kb'}),guard(async (req,res)=>{
+        object(req.body,['q','filters']);
+        if (typeof req.body.q!=='string'||!req.body.q.trim()||req.body.q.length>500) fail(400,'INVALID');
+        res.json({cases:await visibleCases(await openPool(),req.body.filters??{},lookup(req.body.q))});
+    }));
+    r.post('/api/reports',reportLimit,json,guard(async (req,res)=>{
+        const details=reportDetails(req.body);
+        const image=req.body.image==null?null:await safeImage(req.body.image);
+        const id=crypto.randomUUID();
+        const fingerprint=crypto.createHash('sha256').update(JSON.stringify([
+            details.platform,normalizeSearch(details.account)[0]||identifier(details.account),
+            details.posts.map(v=>normalizeSearch(v)[0]||v).sort(),identifier(details.description).replace(/\s+/g,' '),
+        ])).digest('hex');
+        const p=await openPool();
+        await inbox.prepare(p);
+        await tx(p,async c=>{
+            await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['scam-report:'+fingerprint]);
+            const dupe=(await c.query("SELECT id FROM scam_record_reports WHERE fingerprint=$1 AND created_at > NOW()-INTERVAL '24 hours' LIMIT 1",[fingerprint])).rows[0];
+            if (dupe) return;
+            await c.query('INSERT INTO scam_record_reports(id,details,fingerprint,image) VALUES ($1,$2::jsonb,$3,$4)',[id,JSON.stringify(details),fingerprint,image]);
+            await c.query(`INSERT INTO aihankapps_hub_notes(ref,state,title,note,ask,standalone,by_who)
+                VALUES ($1,'auto','反詐紀錄收到待審回報',$2,NULL,TRUE,'scam-records')`,
+            ['human-scam-report-'+id,'回報編號：'+id+'。請到反詐紀錄管理頁查看。']);
+        });
+        res.status(201).json({received:true});
     }));
     r.get('/api/cases/:id',guard(async (req,res)=>{
         const p = await openPool();
@@ -224,10 +354,25 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     }));
     const m = express.Router();
     m.use(authenticate,json);
-    m.get('/',guard(async (_req,res)=>{
+    m.get('/',guard(async (req,res)=>{
         const p = await openPool();
         const { rows } = await p.query('SELECT id,state,details,changed_at FROM scam_record_cases ORDER BY changed_at DESC,id LIMIT 100');
-        res.json({cases:rows.map(r=>({id:r.id,state:r.state,title:r.details.title})),canReview:['admin','commander'].includes(_req.scamActor)});
+        const reports=(await p.query('SELECT id,details,created_at,draft_id FROM scam_record_reports ORDER BY created_at DESC,id LIMIT 100')).rows;
+        res.json({cases:rows.map(r=>({id:r.id,state:r.state,title:r.details.title})),
+            reports:reports.map(r=>({id:r.id,account:r.details.account,platform:r.details.platform,createdAt:r.created_at,draftId:r.draft_id})),
+            canReview:['admin','commander'].includes(req.scamActor)});
+    }));
+    m.get('/reports/:id',guard(async (req,res)=>{
+        const p=await openPool();
+        const row=(await p.query('SELECT id,details,created_at,draft_id,(image IS NOT NULL) AS has_image FROM scam_record_reports WHERE id=$1',[idOf(req.params.id)])).rows[0];
+        if (!row) fail(404,'NOT_FOUND');
+        res.json({report:{id:row.id,...row.details,createdAt:row.created_at,draftId:row.draft_id,hasImage:row.has_image}});
+    }));
+    m.get('/reports/:id/image',guard(async (req,res)=>{
+        const p=await openPool();
+        const row=(await p.query('SELECT image FROM scam_record_reports WHERE id=$1',[idOf(req.params.id)])).rows[0];
+        if (!row?.image) fail(404,'NOT_FOUND');
+        res.type('png').send(row.image);
     }));
     m.get('/:id',guard(async (req,res)=>{
         const p = await openPool(), id = idOf(req.params.id), row = await find(p,id);
@@ -237,10 +382,22 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
         res.json({case:row,events,appeals,images});
     }));
     m.post('/',guard(async (req,res)=>{
-        const details = detailsOf(req.body), id = crypto.randomUUID(), p = await openPool();
+        object(req.body,[...caseKeys,'reportId']);
+        const {reportId,...body}=req.body;
+        const details=detailsOf(body), id=crypto.randomUUID(), p=await openPool();
+        const fromReport=reportId!==undefined?idOf(reportId):null;
         await tx(p,async c=>{
+            if (fromReport) {
+                const report=(await c.query('SELECT draft_id FROM scam_record_reports WHERE id=$1 FOR UPDATE',[fromReport])).rows[0];
+                if (!report) fail(404,'NOT_FOUND');
+                if (report.draft_id) fail(409,'STATE');
+            }
             await c.query("INSERT INTO scam_record_cases(id,state,details) VALUES ($1,'draft',$2::jsonb)",[id,JSON.stringify(details)]);
-            await event(c,id,req.scamActor,'created',caseKeys);
+            await event(c,id,req.scamActor,'created',caseKeys,fromReport?'整理自待審回報 '+fromReport:null);
+            if (fromReport) {
+                await c.query('UPDATE scam_record_reports SET draft_id=$2 WHERE id=$1',[fromReport,id]);
+                await c.query("UPDATE aihankapps_hub_notes SET state='done',updated_at=NOW() WHERE ref=$1",['human-scam-report-'+fromReport]);
+            }
         });
         res.status(201).json({id,state:'draft'});
     }));
@@ -266,17 +423,10 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
         const id = idOf(req.params.id), iid = crypto.randomUUID();
         object(req.body,['redacted','image','capturedAt','sourceUrl']);
         const provenance = socialUrl(req.body.sourceUrl,'post');
-        if (req.body.redacted !== true || typeof req.body.image !== 'string' || req.body.image.length > 1_500_000 ||
-            !/^[A-Za-z0-9+/]+={0,2}$/.test(req.body.image) || typeof req.body.capturedAt !== 'string') fail(400,'INVALID');
-        const at = new Date(req.body.capturedAt);
+        if (req.body.redacted!==true || typeof req.body.capturedAt!=='string') fail(400,'INVALID');
+        const at=new Date(req.body.capturedAt);
         if (!Number.isFinite(at.getTime()) || at.getTime()>Date.now()+60000) fail(400,'INVALID');
-        let png;
-        try {
-            const raster = sharp(Buffer.from(req.body.image,'base64'),{limitInputPixels:4_000_000,failOn:'error'});
-            if (!['jpeg','png','webp'].includes((await raster.metadata()).format)) fail(400,'INVALID');
-            png = await raster.png().toBuffer(); // no EXIF/profile metadata or active formats
-        } catch { fail(400,'INVALID'); }
-        if (png.length>2_000_000) fail(400,'INVALID');
+        const png=await safeImage(req.body.image);
         const p = await openPool();
         await tx(p,async c=>{
             const draft = await find(c,id,true);
@@ -339,4 +489,4 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     r.use((error,_req,res,_next)=>res.status(error.status===413?413:400).json({error:'INVALID'}));
     return r;
 }
-module.exports = { createRouter, publicView, detailsOf, SCHEMA };
+module.exports = { createRouter, publicView, detailsOf, normalizeSearch, lookup, caseSearchKeys, SCHEMA };

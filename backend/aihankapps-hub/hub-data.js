@@ -813,7 +813,13 @@
     // 3. 排程自己發的「需要你處理」，以及對應的警示已經消失但還沒結案的
     Object.keys(notes).forEach(ref => {
       const n = notes[ref];
-      if (used[ref] || n.state !== 'human') return;
+      if (used[ref]) return;
+      if (n.state === 'auto' && n.standalone && ref.startsWith('human-scam-report-')) {
+        out.push({ id:'scam-report',sev:'info',title:'反詐紀錄：有新回報待審',detail:n.note,quote:null,ask:null,
+          app:null,apps:null,since:n.createdAt||null,go:null,ref,source:'反詐紀錄',basis:{ref} });
+        return;
+      }
+      if (n.state !== 'human') return;
       out.push({ id: 'human', sev: 'crit', title: '需要你處理：' + (n.title || ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
         app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
         basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });

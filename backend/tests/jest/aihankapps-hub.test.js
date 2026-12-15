@@ -493,6 +493,19 @@ describe('admin hub: the page reads the answer correctly', () => {
         return { D, calls, clock, net, day: iso => hub.dayIndex(iso) };
     }
 
+    test('pending scam reports use a content-free info alert and resolved ones disappear', async () => {
+        const {D}=await loadPage();
+        D.inbox={feedback:[],notes:[
+            {ref:'human-scam-report-fake-1',state:'auto',standalone:true,note:'回報編號：fake-1。'},
+            {ref:'human-scam-report-fake-2',state:'done',standalone:true,note:'回報編號：fake-2。'},
+            {ref:'human-unrelated-fake-3',state:'auto',standalone:true,note:'不相關分類。'},
+        ]};
+        D.computeAlerts(NOW);
+        expect(D.ALERTS.filter(a=>a.id==='scam-report')).toEqual([
+            expect.objectContaining({ref:'human-scam-report-fake-1',sev:'info',quote:null,detail:'回報編號：fake-1。'}),
+        ]);
+    });
+
     test('apps, metric windows and totals', async () => {
         const { D, calls, day } = await loadPage();
         expect(calls.slice(0, 3)).toEqual(['/api/aihankapps/hub/data', '/api/aihankapps/ops/catalog', '/api/aihankapps/ops/latest']);
