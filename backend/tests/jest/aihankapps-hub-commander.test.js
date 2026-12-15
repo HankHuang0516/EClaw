@@ -23,6 +23,7 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
+        if (sql.startsWith('DROP INDEX')) return rows([]); // task board verify-lane index swap (#49)
         if (/^(CREATE|ALTER TABLE|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
         if (sql.startsWith("SELECT nextval('aihankapps_hub_commander_chat_seq')")) return rows([{ seq: ++data.chatSeq }]);
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat WHERE')) return rows([data.seat]);

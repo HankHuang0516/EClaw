@@ -5,8 +5,20 @@ const mailbox = require('./aihankapps-hub-mailbox');
 
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
+const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
+// Pre-#49 index capped every active card at one per Muse. The verify lane is counted separately now:
+// the database keeps the one-main-card guarantee, while claim/reopen enforce the one-verify-card cap
+// in the transaction (the seat holder is exempt from that cap, which an index cannot know).
 const MUSE_INDEX = 'aihankapps_hub_tasks_one_muse';
+const MUSE_MAIN_INDEX = 'aihankapps_hub_tasks_one_muse_main';
 const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
+const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
+const ATTACHMENT_MAX_COUNT = 20;
+const ATTACHMENT_TYPES = {
+    'image/png': ['.png'],
+    'image/jpeg': ['.jpg', '.jpeg'],
+    'image/webp': ['.webp'],
+};
 const STATUSES = ['open', 'claimed', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'accepted', 'blocked', 'cancelled'];
 const KINDS = ['code', 'ops', 'verify', 'other'];
 const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
@@ -29,8 +41,9 @@ const SCHEMA = [
     // A constant default fills existing P1 rows without touching their timestamps or event history.
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT '${DEFAULT_PRIORITY}'
         CHECK (priority IN (${sqlList(PRIORITIES)}))`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${MUSE_INDEX} ON ${TASK_TABLE} (claimed_by)
-        WHERE status IN (${sqlList(ACTIVE)}) AND claimed_by IS NOT NULL`,
+    `DROP INDEX IF EXISTS ${MUSE_INDEX}`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${MUSE_MAIN_INDEX} ON ${TASK_TABLE} (claimed_by)
+        WHERE status IN (${sqlList(ACTIVE)}) AND claimed_by IS NOT NULL AND kind <> 'verify'`,
     `CREATE UNIQUE INDEX IF NOT EXISTS ${CODER_INDEX} ON ${TASK_TABLE} (coder)
         WHERE status = 'coding' AND coder IS NOT NULL`,
     `CREATE TABLE IF NOT EXISTS ${EVENT_TABLE} (
@@ -45,6 +58,16 @@ const SCHEMA = [
     `DROP TRIGGER IF EXISTS aihankapps_hub_preserve_task_events ON ${EVENT_TABLE}`,
     `CREATE TRIGGER aihankapps_hub_preserve_task_events BEFORE UPDATE OR DELETE OR TRUNCATE ON ${EVENT_TABLE}
         FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_task_events()`,
+    // Card screenshots live in the hub database itself: no new storage key, and the bytes are only
+    // ever served back with the fixed image Content-Type recorded after the magic-bytes check.
+    `CREATE TABLE IF NOT EXISTS ${ATTACHMENT_TABLE} (
+        id BIGSERIAL PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES ${TASK_TABLE}(id),
+        filename TEXT NOT NULL, mime TEXT NOT NULL CHECK (mime IN (${sqlList(Object.keys(ATTACHMENT_TYPES))})),
+        size INT NOT NULL CHECK (size > 0 AND size <= ${ATTACHMENT_MAX_BYTES}),
+        data BYTEA NOT NULL, uploaded_by TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_attachments_task ON ${ATTACHMENT_TABLE} (task_id, id)`,
 ];
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
@@ -60,6 +83,7 @@ const taskErrors = new Map(Object.entries({
     TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
     TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409,
     TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
+    TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
 }));
 function fail(code) {
     throw Object.assign(new Error(code), { code, status: taskErrors.get(code) });
@@ -128,6 +152,25 @@ function decideTransition(task, actor, input, holder = null) {
         next.coder = 'dot';
         // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
         message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+    } else if (from === 'coding' && ['reviewing', 'verifying', 'awaiting_acceptance'].includes(to) &&
+        (owner || maySupervise) && note) {
+        // Dot has delivered (PR pushed / delivery event) but cannot move the card itself (#49 gap 1):
+        // the assignee or the commander takes it over from coding, stating the delivery in the note.
+        if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (mergeSha) next.merge_sha = mergeSha;
+        if (to === 'awaiting_acceptance') {
+            next.evidence = evidence || note;
+            if (actor === task.claimed_by) {
+                message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+                if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收'));
+            } else if (task.claimed_by) {
+                message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已把任務轉等驗收');
+                if (holder && actor === holder) extraMessages.push(notice(actor, 'commander', 'info', '任務已轉等驗收'));
+            }
+        } else if (actor !== task.claimed_by && task.claimed_by) {
+            message = notice(supervisorSender, task.claimed_by, 'info',
+                supervisorName + '已把任務轉' + (to === 'reviewing' ? '審查中' : '驗證中'));
+        }
     } else if (from === 'coding' && to === 'reviewing' && actor === 'dot' && task.coder === 'dot' && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         message = notice('dot', task.claimed_by, 'review', '程式已送審');
@@ -217,7 +260,7 @@ function prepare(pool) {
 
 function constraintError(error) {
     if (error.code === '23505') {
-        if (error.constraint === MUSE_INDEX) fail('TASK_LIMIT');
+        if (error.constraint === MUSE_MAIN_INDEX || error.constraint === MUSE_INDEX) fail('TASK_LIMIT');
         if (error.constraint === CODER_INDEX) fail('CODER_BUSY');
     }
     throw error;
@@ -241,20 +284,31 @@ async function create(pool, actor, body, now, holder = null) {
     });
 }
 
-async function claim(pool, id, actor, now) {
+// One main card plus one verify card per Muse (#49 gap 2); the seat holder is exempt from the
+// verify cap. The advisory lock serializes one Muse's claims/reopens so the count cannot race.
+async function assertSlot(client, actor, kind, holder, excludeId = null) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
+    if (kind === 'verify' && actor === holder) return;
+    const rows = (await client.query(`SELECT kind FROM ${TASK_TABLE}
+        WHERE claimed_by = $1 AND status IN (${sqlList(ACTIVE)}) AND ($2::bigint IS NULL OR id <> $2)`,
+    [actor, excludeId])).rows;
+    if (rows.some(row => (row.kind === 'verify') === (kind === 'verify'))) fail('TASK_LIMIT');
+}
+
+async function claim(pool, id, actor, now, holder = null) {
     if (!isMuse(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
+        const open = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!open) fail('TASK_NOT_FOUND');
+        if (open.status !== 'open') fail('TASK_TAKEN');
+        await assertSlot(client, actor, open.kind, holder);
         // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
         const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
             WHERE id = $1 AND status = 'open' RETURNING *`, [id, actor])).rows[0];
-        if (!task) {
-            const exists = (await client.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
-            if (!exists) fail('TASK_NOT_FOUND');
-            fail('TASK_TAKEN');
-        }
+        if (!task) fail('TASK_TAKEN');
         task.last_event_at = await record(client, task.id, actor, 'open', 'claimed', null);
-        return present(task, now());
+        return present(task, now(), holder);
     }).catch(constraintError);
 }
 
@@ -268,6 +322,10 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         if (!task) fail('TASK_NOT_FOUND');
         const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
         if (unchanged) return present(task, now(), holder);
+        // Reopening moves a card back into the active lane, so the per-Muse caps apply again.
+        if (ACTIVE.includes(next.status) && !ACTIVE.includes(task.status) && next.claimed_by) {
+            await assertSlot(client, next.claimed_by, task.kind, holder, id);
+        }
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
             merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
@@ -315,6 +373,78 @@ async function addNote(pool, id, actor, body, now, holder = null) {
     });
 }
 
+function presentAttachment(row) {
+    return {
+        id: Number(row.id), taskId: Number(row.task_id), filename: row.filename, mime: row.mime,
+        size: Number(row.size), uploadedBy: row.uploaded_by, createdAt: isoMs(row.created_at),
+        url: '/api/aihankapps/hub/tasks/' + Number(row.task_id) + '/attachments/' + Number(row.id),
+    };
+}
+
+function isImageBytes(mime, data) {
+    if (mime === 'image/png') {
+        return data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    }
+    if (mime === 'image/jpeg') return data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    return data.length >= 12 && data.subarray(0, 4).toString('latin1') === 'RIFF' &&
+        data.subarray(8, 12).toString('latin1') === 'WEBP';
+}
+
+// Uploads arrive as raw image bytes (Content-Type image/png|jpeg|webp, filename in the query):
+// the production app mounts a global express.json() (100 kb) ahead of the hub router, so a base64
+// JSON body would be refused there before this router's parser ever ran.
+function attachmentInput(filenameValue, mime, data) {
+    const filename = safeText(filenameValue, { required: true, max: 255 });
+    if (/[/\\]/.test(filename) || filename === '.' || filename === '..') fail('TASK_SHAPE');
+    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) fail('TASK_ATTACHMENT_TYPE');
+    const dot = filename.lastIndexOf('.');
+    const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
+    if (!ATTACHMENT_TYPES[mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
+    if (!Buffer.isBuffer(data) || !data.length) fail('TASK_SHAPE');
+    if (data.length > ATTACHMENT_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
+    // The declared mime and extension are not trusted: HTML renamed to .png dies here.
+    if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
+    return { filename, mime, data };
+}
+
+async function addAttachment(pool, id, actor, upload, now, holder = null) {
+    if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (!['commander', 'admin'].includes(actor) && actor !== holder &&
+            !(isMuse(actor) && task.claimed_by === actor) &&
+            !(actor === 'dot' && task.coder === 'dot')) fail('TASK_FORBIDDEN');
+        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+        const input = attachmentInput(upload.filename, upload.mime, upload.data);
+        const count = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0].n;
+        if (count >= ATTACHMENT_MAX_COUNT) fail('TASK_ATTACHMENT_LIMIT');
+        const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
+        [id, input.filename, input.mime, input.data.length, input.data, actor])).rows[0];
+        return presentAttachment(row);
+    });
+}
+
+async function listAttachments(pool, id) {
+    await prepare(pool);
+    const task = (await pool.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
+    if (!task) fail('TASK_NOT_FOUND');
+    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at
+        FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 ORDER BY id`, [id])).rows;
+    return rows.map(presentAttachment);
+}
+
+async function getAttachment(pool, id, attachmentId) {
+    await prepare(pool);
+    const row = (await pool.query(`SELECT id, task_id, filename, mime, size, data, uploaded_by, created_at
+        FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND id = $2`, [id, attachmentId])).rows[0];
+    if (!row) fail('TASK_NOT_FOUND');
+    return { ...presentAttachment(row), data: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data) };
+}
+
 const READ_BASE = `SELECT t.*, (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
     ${BLOCKED_REASON}`;
 async function list(pool, actor, query, now, holder = null) {
@@ -337,7 +467,8 @@ async function detail(pool, id, now, holder = null) {
         (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM ${EVENT_TABLE} e WHERE e.task_id = t.id) AS events
         FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    return { task: present(task, now(), holder), events: task.events.map(presentEvent) };
+    return { task: present(task, now(), holder), events: task.events.map(presentEvent),
+        attachments: await listAttachments(pool, id) };
 }
 
 function taskId(value) {
@@ -350,6 +481,9 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     sendMessage, getHolder = async () => null, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '120kb' });
+    // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
+    // so screenshots reach this parser instead of dying at its 100 kb limit.
+    const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: '2mb' });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
@@ -370,14 +504,40 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         if (!isReady()) return reply(res, 503, 'TASK_UNAVAILABLE');
         return next();
     }));
-    api.use((req, res, next) => parseJson(req, res, error => {
-        if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'TASK_SHAPE');
-        return next();
-    }));
+    api.use((req, res, next) => {
+        const attachment = req.method === 'POST' && /^\/\d+\/attachments$/.test(req.path);
+        return (attachment ? parseAttachmentRaw : parseJson)(req, res, error => {
+            if (error) {
+                const tooLarge = error.type === 'entity.too.large';
+                return reply(res, tooLarge ? 413 : 400, tooLarge && attachment ? 'TASK_ATTACHMENT_SIZE' : 'TASK_SHAPE');
+            }
+            return next();
+        });
+    });
     api.get('/', guard(async (req, res) => res.json({ success: true, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
     api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
     api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now, await getHolder()) })));
-    api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now) })));
+    api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now, await getHolder()) })));
+    api.post('/:id/attachments', guard(async (req, res) => res.status(201).json({ success: true,
+        attachment: await addAttachment(getPool(), taskId(req.params.id), req.taskActor, {
+            filename: req.query.filename,
+            mime: String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(),
+            data: req.body,
+        }, now, await getHolder()) })));
+    api.get('/:id/attachments', guard(async (req, res) => res.json({ success: true,
+        attachments: await listAttachments(getPool(), taskId(req.params.id)) })));
+    api.get('/:id/attachments/:attachmentId', guard(async (req, res) => {
+        const attachment = await getAttachment(getPool(), taskId(req.params.id), taskId(req.params.attachmentId));
+        // Fixed image type from the magic-bytes check, never sniffed or executed as HTML.
+        res.set({
+            'Content-Type': attachment.mime,
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': "inline; filename*=UTF-8''" + encodeURIComponent(attachment.filename),
+            'Cache-Control': 'private, no-store',
+            'Content-Length': attachment.data.length,
+        });
+        return res.send(attachment.data);
+    }));
     api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
         req.body, now, sendMessage, await getHolder()) })));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
@@ -386,4 +546,5 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     router.use('/tasks', api);
 }
 
-module.exports = { SCHEMA, STATUSES, STALE_MS, prepare, decideTransition, present, mount };
+module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT,
+    prepare, decideTransition, present, mount };

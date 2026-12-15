@@ -342,6 +342,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 - `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
 - `POST /tasks/:id/note`：只接受 `{ note }`。接手的 Muse、該任務的寫程式者 Dot、總指揮與網站管理者可留言；其他身分回 `403 TASK_FORBIDDEN`。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
+- `POST /tasks/:id/attachments?filename=<檔名>`：直接送圖片原始位元組，`Content-Type` 用 `image/png`／`image/jpeg`／`image/webp`（不要用 base64 JSON——正式站全域 `express.json()` 上限 100 kb 會先擋下），只收 png／jpg／webp，單張 ≤2 MB、每張卡 ≤20 張；接手的 Muse、寫程式者 Dot、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
 
 ### 狀態流程
 
@@ -350,6 +351,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 待接 `open` | 用 `claim` → 已接 `claimed` | 有空的 Muse | — |
 | 已接 `claimed` | `coding`（寫程式中） | 接任務的 Muse；只限 `code`，寫程式的人固定是 Dot | 接任務的 Muse 寄 `info` 給 Dot |
 | 寫程式中 `coding` | `reviewing`（審查中） | Dot；附 PR 網址 | 請接任務的 Muse 審查 |
+| 寫程式中 `coding` | `reviewing`／`verifying`／`awaiting_acceptance` | Dot 已交件後，接任務的 Muse 或總指揮（管理者、值班席位現任相同）；附 `note` 說明交件，可另附 PR 網址、合併 SHA、驗證證據 | 總指揮轉的通知接任務的 Muse；接任務的 Muse 轉等驗收請總指揮驗收 |
 | 審查中 `reviewing` | `coding`（退回重做） | 接任務的 Muse；附原因 | 通知 Dot |
 | 審查中 `reviewing` | `verifying`（驗證中） | 接任務的 Muse；附合併 SHA。看板只記錄，不會合併 PR | — |
 | 已接 `claimed` 或驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據 | 請總指揮驗收 |
@@ -359,7 +361,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
-未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件處於已接、寫程式中、審查中、驗證中或卡住，超過回 `409 TASK_LIMIT`。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回或解除卡住時也不能超過上限。
+未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件非 `verify` 任務處於已接、寫程式中、審查中、驗證中或卡住，另外可再多掛一件 `verify` 任務（種類另計），超過回 `409 TASK_LIMIT`；值班席位現任不受 `verify` 那一張的限制（主任務上限照舊）。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回（`reopened`）回已接時也不能超過上限。
 
 狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 

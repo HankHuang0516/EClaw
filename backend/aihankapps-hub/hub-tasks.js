@@ -57,7 +57,9 @@
     TASK_LIMIT:'這位 Muse 已有一件進行中的任務。', CODER_BUSY:'Dot 正在寫另一件任務。',
     TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送',
     TASK_TAKEN:'這件任務已有人接手。', TASK_NOT_FOUND:'找不到這件任務。', TASK_SHAPE:'有欄位缺漏或格式不符。',
-    TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。'
+    TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。',
+    TASK_ATTACHMENT_TYPE:'只收 png、jpg、webp 圖片，而且內容要是真的圖片。',
+    TASK_ATTACHMENT_SIZE:'圖片太大，單張最多 2 MB。', TASK_ATTACHMENT_LIMIT:'這張卡的附件已達 20 張上限。'
   };
   const button = (text, fn, style='btn') => {
     const b = node('button', style, text);
@@ -292,6 +294,47 @@
         if(duplicate) duplicate.remove();
         for(const [label,value] of [['需求',t.requirements],['完成條件',t.acceptance],['程式庫',t.repo],['合併版本',t.mergeSha],['驗證證據',t.evidence]]){
           if (typeof value === 'string' && value.trim()) body.append(node('h3','',label),node('p','task-multiline',value));
+        }
+        const attachments=Array.isArray(data.attachments)?data.attachments:[];
+        body.append(node('h3','','附件截圖'+(attachments.length?'（'+attachments.length+' 張）':'')));
+        if(attachments.length){
+          const grid=node('div','task-attachments');
+          for(const attachment of attachments){
+            if(!Number.isSafeInteger(attachment.id)) continue;
+            const href=endpoint+'/'+encodeURIComponent(id)+'/attachments/'+encodeURIComponent(attachment.id);
+            const link=node('a','task-attachment');
+            link.href=href; link.target='_blank'; link.rel='noopener noreferrer';
+            link.title='點開看大圖：'+(attachment.filename||'附件');
+            const img=node('img');
+            img.src=href; img.alt=attachment.filename||'任務附件截圖'; img.loading='lazy';
+            link.append(img,node('span','',attachment.filename||'附件'));
+            grid.append(link);
+          }
+          body.append(grid);
+        } else body.append(node('p','task-board-meta','目前沒有附件。'));
+        if(!['accepted','cancelled'].includes(t.status)){
+          const uploadForm=node('form','task-form'), fileLabel=node('label','task-field','上傳截圖（png／jpg／webp，單張最多 2 MB）'),
+            file=node('input');
+          file.type='file'; file.accept='image/png,image/jpeg,image/webp';
+          fileLabel.append(file); uploadForm.append(fileLabel);
+          formAction(uploadForm,'上傳附件',async()=>{
+            const picked=file.files?.[0];
+            if(!picked) throw new Error('請先選一張截圖。');
+            if(picked.size>2*1024*1024) throw new Error(errors.TASK_ATTACHMENT_SIZE);
+            // Raw image bytes, not base64 JSON: the global JSON parser ahead of the hub
+            // router caps bodies at 100 kb and would refuse real screenshots.
+            const response=await fetch(endpoint+'/'+encodeURIComponent(id)+'/attachments?filename='+encodeURIComponent(picked.name),{
+              method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
+              headers:{'Content-Type':picked.type},body:picked
+            });
+            const data=await response.json().catch(()=>null);
+            if(!response.ok || data?.success!==true) {
+              const errorCode=data?.code || data?.error?.code || data?.error;
+              throw new Error(errors[errorCode] || '目前無法上傳附件。');
+            }
+            if(dialog.open && seq===detailSeq) await showDetail(id,opener);
+          });
+          body.append(uploadForm);
         }
         body.append(node('h3','','任務紀錄'));
         const history=node('ol','task-history');
