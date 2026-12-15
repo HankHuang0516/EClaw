@@ -162,6 +162,32 @@ describe('aihankapps-ops read API', () => {
             s2.close();
         } finally { server.close(); }
     });
+    test('router: a failing answer says since when this route has been failing (failingSince); a good read ends the run, a long gap starts a new one', async () => {
+        // 2026-12-15: the hub's alert answer reads once; this is the memory it judges a failed read by (90 s, like the page).
+        const clock = { t: 1000000 }, db = { down: true };
+        const pool = { query: async () => { if (db.down) throw new Error('connection refused'); return { rows: [], rowCount: 0 }; } };
+        const app = express(); app.use('/ops', ops.createRouter(() => pool, { now: () => clock.t }));
+        const server = await new Promise(resolve => { const s = http.createServer(app).listen(0, '127.0.0.1', () => resolve(s)); });
+        const get = async path => { const res = await fetch('http://127.0.0.1:' + server.address().port + '/ops' + path); return { status: res.status, body: await res.json() }; };
+        try {
+            expect(await get('/latest')).toEqual({ status: 503, body: { success: false, errorCode: 'OPS_UNAVAILABLE', failingSince: 1000000 } });
+            clock.t += 60000;
+            expect((await get('/latest')).body.failingSince).toBe(1000000);                // the same run, 60 s on
+            expect((await get('/catalog')).body.failingSince).toBe(clock.t);                // each route keeps its own
+            clock.t += ops.FAIL_GAP_MS + 1;
+            expect((await get('/latest')).body.failingSince).toBe(clock.t);                 // nothing read for over 5 minutes: a new run
+            db.down = false; clock.t += 1000;
+            expect((await get('/latest')).status).toBe(200);
+            db.down = true; clock.t += 1000;
+            const again = clock.t;
+            expect((await get('/latest')).body.failingSince).toBe(again);                   // a good read ended the run
+            expect((await get('/series?ids=wishlist.listed')).body.failingSince).toBe(again);
+            clock.t += 1000;
+            expect((await get('/series?ids=nope%20nope')).status).toBe(400);                // a refused query says nothing about the source
+            expect((await get('/series?ids=wishlist.listed')).body.failingSince).toBe(again);
+            expect(ops.FAIL_GAP_MS).toBe(5 * 60000);
+        } finally { server.close(); }
+    });
     test('collector: fetches with a named UA, stores points, and records errors without throwing', async () => {
         const store = { points: [], meta: {} }, urls = [];
         const pool = { query: async (sql, params) => {

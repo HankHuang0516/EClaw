@@ -141,7 +141,9 @@ function uploadEntries(value) {
     });
 }
 function alertSnapshot() {
-    const r = runRailway(HUB, containerScript('aihankapps-hub-alerts.js'), { timeoutMs: 60000 });
+    // The alerts script re-reads what keeps failing for up to 90 s before it reports it (2026-12-15), like triage.js and
+    // the collector: give it their 240 s.
+    const r = runRailway(HUB, containerScript('aihankapps-hub-alerts.js'), { timeoutMs: 240000 });
     if (!r.value || !r.value.success) throw new Error('QA_ALERTS_FAILED');
     const answer = r.value, replies = new Map(), seen = new Set(['']);
     let cursor = '', pages = 0, page;
