@@ -1242,7 +1242,8 @@ app.get(['/privacy-policy.html', '/privacy-policy'], (req, res) => {
 if (process.env.NODE_ENV !== 'test') {
     app.use('/api', (req, res, next) => {
         if (persistenceReady) return next();
-        // Allow health/version probes even during startup
+        // The health and version probes reach their own routes during startup. /api/version answers as usual;
+        // /api/health answers 503 `starting` itself until persistence is ready (evaluateStartupHealth below).
         if (req.path === '/health' || req.path === '/version') return next();
         res.status(503).json({ success: false, message: 'Server starting up — please retry in a few seconds' });
     });
@@ -8376,6 +8377,29 @@ app.get('/api/invite/clicks', async (req, res) => {
     }
 });
 
+// Startup readiness for the health probe (2026-12-15). Railway makes a new deployment active as soon as
+// healthcheckPath (/api/health, railway.json) answers 2xx. The probe used to pass as soon as PostgreSQL was connected,
+// a few seconds before the data was loaded; until persistenceReady the Startup gate answers 503 on every other /api
+// route, so each deploy handed live traffic to a server that could only refuse it. While persistence is loading the
+// probe now answers 503 `starting`, and Railway keeps the previous deployment serving until the data is in.
+// Jest never finishes the persistence layer (the Startup gate has the same exclusion); a test that wants the real
+// behaviour sets ENABLE_STARTUP_HEALTH_IN_TEST=1, like the rate limiter's switch.
+const startupHealthDisabled = () =>
+    process.env.NODE_ENV === 'test' && process.env.ENABLE_STARTUP_HEALTH_IN_TEST !== '1';
+
+function evaluateStartupHealth(ready, disabled = startupHealthDisabled()) {
+    return { ready: !!ready, starting: !disabled && !ready };
+}
+
+// One place decides the probe's answer, so the reasons for a 503 cannot hide each other. `unhealthy` keeps its meaning
+// and its label (Phase H1.5: severely stuck past the boot grace; or PostgreSQL required but not in use). `starting` is
+// the window where nothing is wrong, the data is just not loaded yet.
+function resolveHealthStatus({ starting, deliverySevere, persistenceSevere }) {
+    if (deliverySevere || persistenceSevere) return { httpStatus: 503, status: 'unhealthy' };
+    if (starting) return { httpStatus: 503, status: 'starting' };
+    return { httpStatus: 200, status: 'ok' };
+}
+
 app.get('/api/health', (req, res) => {
     // Phase H1.1: surface worst-case mq/dlq depth so ops can spot Hermes-style fan-out
     // before [回應超時] hits. Cheap O(entities) pass — devices is the in-memory map.
@@ -8407,8 +8431,9 @@ app.get('/api/health', (req, res) => {
         .map(s => ({ ...s, deviceId: s.deviceId ? s.deviceId.slice(0, 8) + '…' : null }));
 
     // Phase H1.5: classify severity so Railway healthcheck (healthcheckPath=/api/health,
-    // restartPolicyType=ON_FAILURE) can auto-restart a wedged daemon. Returns 503 only
-    // when at least one bot is severely stuck AND we're past the boot grace.
+    // restartPolicyType=ON_FAILURE) can auto-restart a wedged daemon. Severe only when
+    // enough bots are severely stuck AND we're past the boot grace; resolveHealthStatus
+    // (above) combines it with the other reasons for a 503.
     const uptimeMs = process.uptime() * 1000;
     const deliveryHealth = evaluateDeliveryHealth(stuckList, uptimeMs);
     const persistenceHealth = {
@@ -8417,16 +8442,23 @@ app.get('/api/health', (req, res) => {
         productionRequiresPostgresql: Boolean(isProductionRuntime() && process.env.DATABASE_URL),
     };
     const persistenceSevere = persistenceHealth.productionRequiresPostgresql && !usePostgreSQL;
-    const httpStatus = deliveryHealth.severe || persistenceSevere ? 503 : 200;
+    const startupHealth = evaluateStartupHealth(persistenceReady);
+    const { httpStatus, status } = resolveHealthStatus({
+        starting: startupHealth.starting,
+        deliverySevere: deliveryHealth.severe,
+        persistenceSevere,
+    });
 
     res.status(httpStatus).json({
-        status: deliveryHealth.severe || persistenceSevere ? 'unhealthy' : 'ok',
+        status,
         timestamp: Date.now(),
         build: SERVER_BUILD_TAG,
         uptime: process.uptime(),
         startedAt: SERVER_STARTED_AT.toISOString(),
         persistence: {
             ...persistenceHealth,
+            // false until initPersistence() has loaded everything; the probe answers 503 `starting` until then.
+            ready: startupHealth.ready,
             severe: persistenceSevere,
             reason: persistenceSevere
                 ? 'PostgreSQL persistence is required in production when DATABASE_URL is configured'
@@ -26614,6 +26646,8 @@ module.exports._SEVERE_STUCK_MS = SEVERE_STUCK_MS;
 module.exports._HEALTH_BOOT_GRACE_MS = HEALTH_BOOT_GRACE_MS;
 module.exports._SEVERE_STUCK_MIN_COUNT = SEVERE_STUCK_MIN_COUNT;
 module.exports._evaluateDeliveryHealth = evaluateDeliveryHealth;
+module.exports._evaluateStartupHealth = evaluateStartupHealth;
+module.exports._resolveHealthStatus = resolveHealthStatus;
 module.exports._ENTITY_HEARTBEAT_STALE_MS = ENTITY_HEARTBEAT_STALE_MS;
 module.exports._getEntityDaemonStatus = getEntityDaemonStatus;
 module.exports._hermesHealthMonitor = hermesHealthMonitor;
