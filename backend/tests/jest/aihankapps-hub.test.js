@@ -115,7 +115,7 @@ function mount(options = {}) {
     const pool = options.pool || fakePool();
     const routers = hub.createRouters({ authMiddleware, adminMiddleware, getPool: () => pool, getAuthPool: () => options.authPool || pool, isReady: () => state.ready,
         getDeviceStats: options.getDeviceStats || (() => ({ devices: 4, entities: 9, boundEntities: 6 })), now: () => state.clock, fetchImpl: options.fetchImpl, fetchOps: options.fetchOps,
-        wait: options.wait || (async () => {}),                      // the alerts answer reads a failed ops answer a second time; no test waits for real
+        wait: options.wait || (async () => {}),                      // the alerts answer itself never waits; no test waits for real
         portfolioDir: options.portfolioDir || portfolioFixture(), ...(options.pageDir ? { pageDir: options.pageDir } : {}), readKey: options.readKey });
     const slot = { page: routers.page };
     app.use('/AiHankApps/hub', hub.privateHeaders, (req, res) => slot.page(req, res, error => {
@@ -1482,41 +1482,110 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         const list = await as((await request(app)).get('/api/aihankapps/hub/alerts'), 'admin');
         expect(list.body.alerts.map(a => a.id)).toEqual(['store-stale@20261102-1639']);
     });
-    // 2026-12-15: the alerts answer is computed once, with no next read to wait for like the page has. What fails is asked a
-    // second time after five seconds, and only what still fails is reported.
+    // 2026-12-15 (second fix): the alerts answer and the operator script compute once; they have no earlier reads to count
+    // with like the page has. A failed read of ops/latest is judged by the run of failures it belongs to: the run the ops
+    // server itself remembers (failingSince in its failing answer), or, in the operator script, one it watches itself by
+    // reading again every 15 s. Either way it is 營運數據讀不到 only once the run has lasted 90 s, as on the page.
+    // 2026-12-15 18:31: the script ran in a container whose server was still loading its data. That server answers 503 on
+    // every /api route for several seconds; two reads five seconds apart both fell inside it, and a severe alert went out.
     const waiting = () => { const waits = []; return { waits, wait: async ms => { waits.push(ms); } }; };
-    // The ops answers, with the first `times` reads of /latest failing: the server answers 503, or nothing answers at all.
-    const flakyOps = (times, how) => {
+    // A clock the waits move: the operator script waits for real.
+    const ticking = (start = NOW) => { const c = { t: start, waits: [] }; c.now = () => c.t; c.wait = async ms => { c.waits.push(ms); c.t += ms; }; return c; };
+    const STARTING = { success: false, message: 'Server starting up — please retry in a few seconds' };
+    // ops/latest answers `failing(read number, url)` until it returns null; catalog and everything else answer normally.
+    // failing: { status, body } for an error answer, 'throws' for no answer at all.
+    const opsFailing = (failing, { catalogToo = false } = {}) => {
         const asked = [], good = opsWith([]);
         return { asked, latestReads: () => asked.filter(url => url.endsWith('/latest')).length, fetchOps: async url => {
             asked.push(url);
-            if (!url.endsWith('/latest') || asked.filter(u => u === url).length > times) return good(url);
-            if (how === 'throws') throw new TypeError('fetch failed');
-            return { ok: false, status: 503, json: async () => ({ success: false }) };
+            const bad = url.endsWith('/latest') || (catalogToo && url.endsWith('/catalog')) ? failing(asked.filter(u => u === url).length) : null;
+            if (!bad) return good(url);
+            if (bad === 'throws') throw new TypeError('fetch failed');
+            return { ok: false, status: bad.status || 503, json: async () => bad.body };
         } };
     };
-    test.each(['503', 'throws'])('one failed read of the ops API (%s) is read again after five seconds, and raises nothing when that read is fine', async how => {
-        const ops = flakyOps(1, how), { waits, wait } = waiting();
-        const { routers } = mount({ fetchOps: ops.fetchOps, wait });
-        const answer = await routers.alerts.load({ fresh: true });
-        expect(answer.alerts.map(a => a.id)).toEqual(['store-stale@20261102-1639']);
-        expect([ops.latestReads(), waits]).toEqual([2, [5000]]);
-        expect(hub.OPS_REREAD_WAIT_MS).toBe(5000);
+    const script = () => require('../../scripts/aihankapps-hub-alerts');
+    const runScript = (clock, fetchOps, more = {}) => script().compute({ pool: fakePool(), now: clock.now, wait: clock.wait, fetchOps, portfolioDir: portfolioFixture(), services: [],
+        probe: async () => { throw new Error('nothing to ask'); }, ...more });
+    const opsDown = answer => answer.alerts.find(a => a.type === 'ops-down') || null;
+
+    test('the rule is the page\'s own: 90 s, read every 15 s', () => {
+        const sandbox = { window: {}, fetch: async () => ({}), encodeURIComponent, Date };
+        vm.runInNewContext(fs.readFileSync(path.join(pageDir, 'hub-data.js'), 'utf8'), sandbox);
+        expect([hub.DOWN_AFTER_MS, sandbox.window.HubData.OPS_DOWN_AFTER, hub.WATCH_EVERY_MS]).toEqual([90000, 90000, 15000]);
+        // reads fall every 15 s after the first failure, the last when the run reaches 90 s, however long each one took
+        expect([hub.nextReadIn({ first: NOW, reads: 1, until: NOW + 90000, t: NOW + 8000 }), hub.nextReadIn({ first: NOW, reads: 6, until: NOW + 90000, t: NOW + 89999 }),
+            hub.nextReadIn({ first: NOW, reads: 2, until: NOW + 20000, t: NOW + 16000 }), hub.nextReadIn({ first: NOW, reads: 3, until: NOW + 90000, t: NOW + 99000 })]).toEqual([7000, 1, 4000, 0]);
     });
-    test.each(['503', 'throws'])('an ops API that fails the second read too (%s) is 營運數據讀不到, without waiting any longer', async how => {
-        const ops = flakyOps(2, how), { waits, wait } = waiting();
+    test('the operator script in a container whose server is still starting (2026-12-15 18:31) raises nothing: it reads again and the server answers', async () => {
+        const clock = ticking(), ops = opsFailing(() => (clock.t < NOW + 13000 ? { status: 503, body: STARTING } : null), { catalogToo: true });
+        const answer = await runScript(clock, ops.fetchOps);
+        expect(answer.alerts.map(a => a.id)).toEqual(['store-stale@20261102-1639']);
+        expect([ops.latestReads(), clock.waits]).toEqual([2, [15000]]);
+        expect(ops.asked.filter(url => url.endsWith('/catalog')).length).toBe(2);          // the catalog, refused in the same seconds, is read once more
+    });
+    test.each([['a starting server\'s 503', { status: 503, body: STARTING }], ['no answer at all', 'throws'], ['the ops server\'s own 503, failing since this read', 'self']])(
+        'the operator script reports 營運數據讀不到 once ops/latest has failed for 90 s (%s), with since its first failure', async (_name, how) => {
+            const clock = ticking();
+            const ops = opsFailing(() => (how === 'self' ? { status: 503, body: { success: false, errorCode: 'OPS_UNAVAILABLE', failingSince: clock.t } } : how));
+            const answer = await runScript(clock, ops.fetchOps);
+            expect(opsDown(answer)).toMatchObject({ id: 'ops-down', severity: 'crit', since: NOW, basis: { opsOk: false, firstFailedAt: NOW, lastFailedAt: NOW + 90000 } });
+            expect([ops.latestReads(), clock.waits, answer.computedAt]).toEqual([7, Array(6).fill(15000), NOW + 90000]);
+        });
+    test('the operator script trusts the ops server\'s memory: a run it says began 2 minutes ago is reported at once, one 60 s old after 30 s more', async () => {
+        const old = ticking(), early = opsFailing(() => ({ status: 503, body: { success: false, errorCode: 'OPS_UNAVAILABLE', failingSince: NOW - 120000 } }));
+        expect([opsDown(await runScript(old, early.fetchOps)).since, early.latestReads(), old.waits]).toEqual([NOW - 120000, 1, []]);
+        const recent = ticking(), later = opsFailing(() => ({ status: 503, body: { success: false, errorCode: 'OPS_UNAVAILABLE', failingSince: NOW - 60000 } }));
+        expect([opsDown(await runScript(recent, later.fetchOps)).since, later.latestReads(), recent.waits]).toEqual([NOW - 60000, 3, [15000, 15000]]);
+        // a failingSince that is not a time, or lies in the future, is not believed
+        for (const failingSince of ['soon', NOW + 3600000, -5]) {
+            const c = ticking(), o = opsFailing(() => ({ status: 503, body: { success: false, failingSince } }));
+            expect([opsDown(await runScript(c, o.fetchOps)).since, o.latestReads()]).toEqual([NOW, 7]);
+        }
+    });
+    test.each([['a starting server\'s 503', { status: 503, body: STARTING }], ['no answer at all', 'throws'], ['a run the ops server began 30 s ago', { status: 503, body: { success: false, failingSince: NOW - 30000 } }]])(
+        'the /alerts answer does not wait and raises nothing on one failed read: %s', async (_name, how) => {
+            const ops = opsFailing(() => how), { waits, wait } = waiting();
+            const { routers } = mount({ fetchOps: ops.fetchOps, wait });
+            const answer = await routers.alerts.load({ fresh: true });
+            expect([answer.alerts.map(a => a.id), ops.latestReads(), waits]).toEqual([['store-stale@20261102-1639'], 1, []]);
+        });
+    test('the /alerts answer reports 營運數據讀不到 when the ops server says its run has lasted 90 s, with that since', async () => {
+        const ops = opsFailing(() => ({ status: 503, body: { success: false, errorCode: 'OPS_UNAVAILABLE', failingSince: NOW - 90000 } })), { waits, wait } = waiting();
         const { routers } = mount({ fetchOps: ops.fetchOps, wait });
         const answer = await routers.alerts.load({ fresh: true });
         expect(answer.alerts.map(a => a.id)).toEqual(['ops-down', 'store-stale@20261102-1639']);
-        expect(answer.alerts[0]).toMatchObject({ type: 'ops-down', severity: 'crit', rule: '資料來源讀不到', since: NOW, basis: { opsOk: false, firstFailedAt: NOW, lastFailedAt: NOW } });
+        expect(answer.alerts[0]).toMatchObject({ type: 'ops-down', severity: 'crit', rule: '資料來源讀不到', since: NOW - 90000, basis: { opsOk: false, firstFailedAt: NOW - 90000, lastFailedAt: NOW } });
         expect(answer.alerts[0].condition).toMatch(/連續 90 秒以上/);
-        expect([ops.latestReads(), waits]).toEqual([2, [5000]]);                     // one second read, not a loop
+        expect([ops.latestReads(), waits]).toEqual([1, []]);
+    });
+    test('through the real ops server: the page\'s reads and the /alerts answer\'s own make one run, and one good read ends it', async () => {
+        const opsModule = require('../../aihankapps-ops');
+        const clock = { t: NOW }, db = { down: true };
+        const pool = { query: async () => { if (db.down) throw new Error('connection refused'); return { rows: [], rowCount: 0 }; } };
+        const opsApp = express(); opsApp.use('/api/aihankapps/ops', opsModule.createRouter(() => pool, { now: () => clock.t }));
+        const get = async url => { const r = await (await request(opsApp)).get(url); return { ok: r.status === 200, status: r.status, json: async () => r.body }; };
+        const { routers, state } = mount({ fetchOps: get });
+        const down = async () => opsDown(await routers.alerts.load({ fresh: true }));
+        expect(await down()).toBe(null);                                                 // the first failed read: a run of 0 s
+        clock.t = state.clock = NOW + 60000; expect((await get('/api/aihankapps/ops/latest')).status).toBe(503);   // the page reads
+        expect(await down()).toBe(null);                                                 // 60 s
+        clock.t = state.clock = NOW + 95000;
+        expect(await down()).toMatchObject({ since: NOW, basis: { firstFailedAt: NOW, lastFailedAt: NOW + 95000 } });
+        db.down = false; clock.t = state.clock = NOW + 100000;
+        expect(await down()).toBe(null);
+        // a failure long after the last one is a new run, not the old one going on
+        db.down = true; clock.t = state.clock = NOW + 100000 + 2 * 3600000;
+        expect(await down()).toBe(null);
     });
     test('an ops API that answers is read once and nothing waits', async () => {
-        const ops = flakyOps(0), { waits, wait } = waiting();
+        const ops = opsFailing(() => null), { waits, wait } = waiting();
         const { routers } = mount({ fetchOps: ops.fetchOps, wait });
         await routers.alerts.load({ fresh: true });
         expect([ops.asked.slice().sort(), waits]).toEqual([['/api/aihankapps/ops/catalog', '/api/aihankapps/ops/latest'], []]);
+        const clock = ticking(), same = opsFailing(() => null);
+        await runScript(clock, same.fetchOps);
+        expect([same.latestReads(), clock.waits]).toEqual([1, []]);
     });
     test('the alerts answer waits like the page for a back-end that fails one check', async () => {
         let wishlistUp = false;
@@ -1533,31 +1602,26 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         wishlistUp = true; state.clock = NOW + 180000; await routers.probes.run();
         expect([wishlist().ok, wishlist().failingSince, await down()]).toEqual([true, undefined, []]);
     });
-    test('the operator script computes the same alerts from inside the container, with one fresh check per service and a second when the first fails', async () => {
-        const script = require('../../scripts/aihankapps-hub-alerts');
-        const probed = [], { waits, wait } = waiting();
-        const answer = await script.compute({ pool: fakePool(), now: () => NOW, fetchOps: opsWith([]), portfolioDir: portfolioFixture(), wait,
-            services: [{ id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: [], url: 'https://example.invalid/health' }],
-            probe: async service => { probed.push(service.id); return { ok: false, status: 503, ms: 12, at: NOW }; } });
-        expect([probed, waits]).toEqual([['rebound', 'rebound'], [5000]]);
-        const ids = answer.alerts.map(a => a.id);
-        expect(ids).toContain('store-stale@20261102-1639');                 // the same alert, with the same ID, as the admin API gives
-        expect(answer.alerts.find(a => a.type === 'svc-down-rebound')).toMatchObject({ severity: 'crit', rule: '後台服務沒有回應' });
-        expect(answer.computedAt).toBe(NOW);
+    // The operator script's own service checks, the same way: a back-end that keeps failing for 90 s is 沒有回應.
+    const SERVICES = [{ id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: [], url: 'https://example.invalid/health' }, { id: 'summit', name: '巔峰之戰伺服器', apps: [], url: 'https://example.invalid/summit' }];
+    const probing = (clock, upAt) => {
+        const probed = [];
+        return { probed, probe: async service => { probed.push(service.id); return { ok: service.id === 'summit' || clock.t >= upAt, status: clock.t >= upAt ? 200 : 503, ms: 12, at: clock.t }; } };
+    };
+    test('the operator script computes the same alerts from inside the container; a back-end that keeps failing is 沒有回應 after 90 s, since its first failed check', async () => {
+        const clock = ticking(), p = probing(clock, Infinity);
+        const answer = await runScript(clock, opsWith([]), { services: SERVICES, probe: p.probe });
+        expect(answer.alerts.map(a => a.id)).toContain('store-stale@20261102-1639');      // the same alert, with the same ID, as the admin API gives
+        expect(answer.alerts.find(a => a.type === 'svc-down-rebound')).toMatchObject({ severity: 'crit', rule: '後台服務沒有回應', since: NOW,
+            basis: { serviceId: 'rebound', checkedAt: NOW + 90000, firstFailedAt: NOW } });
+        expect([p.probed.filter(id => id === 'rebound').length, p.probed.filter(id => id === 'summit').length, clock.waits]).toEqual([7, 1, Array(6).fill(15000)]);
+        expect(answer.computedAt).toBe(NOW + 90000);
     });
-    test('in the operator script a back-end that fails one check and answers the second raises nothing; one that answers is asked once', async () => {
-        const script = require('../../scripts/aihankapps-hub-alerts');
-        const services = [{ id: 'rebound', name: 'REBOUND 遊戲伺服器', apps: [], url: 'https://example.invalid/health' }, { id: 'summit', name: '巔峰之戰伺服器', apps: [], url: 'https://example.invalid/summit' }];
-        const probed = [], { waits, wait } = waiting();
-        const answer = await script.compute({ pool: fakePool(), now: () => NOW, fetchOps: opsWith([]), portfolioDir: portfolioFixture(), wait, services,
-            probe: async service => { probed.push(service.id); return { ok: service.id === 'summit' || probed.filter(id => id === 'rebound').length > 1, status: 200, ms: 12, at: NOW }; } });
-        expect([probed.slice().sort(), waits]).toEqual([['rebound', 'rebound', 'summit'], [5000]]);
+    test('in the operator script a back-end that is switching to a new deployment (failing 20 s) raises nothing; one that answers is asked once', async () => {
+        const clock = ticking(), p = probing(clock, NOW + 20000);
+        const answer = await runScript(clock, opsWith([]), { services: SERVICES, probe: p.probe });
         expect(answer.alerts.filter(a => a.type.startsWith('svc-down'))).toEqual([]);
-        // the ops API failing once inside the script is read again the same way
-        const ops = flakyOps(1, 'throws'), second = waiting();
-        const again = await script.compute({ pool: fakePool(), now: () => NOW, fetchOps: ops.fetchOps, portfolioDir: portfolioFixture(), wait: second.wait, services: [],
-            probe: async () => { throw new Error('nothing to ask'); } });
-        expect([again.alerts.map(a => a.id), ops.latestReads(), second.waits]).toEqual([['store-stale@20261102-1639'], 2, [5000]]);
+        expect([p.probed.slice().sort(), clock.waits]).toEqual([['rebound', 'rebound', 'rebound', 'summit'], [15000, 15000]]);
     });
     test('a back-end that sleeps is not asked by the operator script; its last scheduled check is read instead (2026-12-04)', async () => {
         const script = require('../../scripts/aihankapps-hub-alerts');

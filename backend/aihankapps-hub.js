@@ -443,45 +443,74 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
 // are computed by the page's own data layer (hub-data.js) from the hub answer and the public operations API; to give
 // exactly the same alerts, IDs and reasons, the server runs that same file in a sandbox with a stand-in fetch.
 // Only the hub answer, the latest service checks and the two public ops reads (catalog, latest) are reachable from it.
-const OPS_READS = new Set(['/api/aihankapps/ops/catalog', '/api/aihankapps/ops/latest']);
+const OPS_CATALOG = '/api/aihankapps/ops/catalog', OPS_LATEST = '/api/aihankapps/ops/latest';
 const ALERTS_CACHE_MS = 20 * 1000;
 const taipeiTime = ms => (Number.isFinite(ms) && ms > 0 ? new Date(ms + TAIPEI_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ') + ' (Asia/Taipei)' : null);
 function defaultFetchOps(url) {
     return fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + url, { headers: { Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(8000) });
 }
-// One failed read of the ops API says little: while a server is starting it answers 503 on every /api route for a few
-// seconds, and the next read is fine. The page waits for its following reads before it raises 營運數據讀不到 (hub-data.js,
-// OPS_DOWN_AFTER, 2026-12-15). This computation happens once, so it reads a second time itself after a short wait.
-const OPS_REREAD_WAIT_MS = 5000;
+// How long reads must keep failing before it counts as 營運數據讀不到 or 沒有回應: the page's own rule (hub-data.js
+// DOWN_AFTER, 2026-12-15; a test keeps the two equal). One failed read says little: a server switching to a new deployment
+// answers 503 on every /api route until its data is loaded (several seconds), and a read after that is fine.
+const DOWN_AFTER_MS = 90 * 1000;
+// A computation that is allowed to wait (the operator script) reads again this often after a failure, until a read works
+// or the run has lasted DOWN_AFTER_MS: the last read is made when the run reaches that length. Reads keep to that schedule
+// however long each one takes, so the whole wait is about DOWN_AFTER_MS. WATCH_READS bounds the loop even if the clock
+// does not move.
+const WATCH_EVERY_MS = 15 * 1000;
+const WATCH_READS = Math.ceil(DOWN_AFTER_MS / WATCH_EVERY_MS) + 2;
+const nextReadIn = ({ first, reads, until, t }) => Math.max(0, Math.min(first + reads * WATCH_EVERY_MS, until) - t);
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now = Date.now, pageDir = PAGE_DIR, wait = pause }) {
+const dropBody = res => { try { if (res && res.body && typeof res.body.cancel === 'function') Promise.resolve(res.body.cancel()).catch(() => {}); } catch (_) { /* nothing to free */ } };
+// This computation runs once and has no earlier reads of its own, unlike the page. A failed read of ops/latest is judged by
+// the run of failures it belongs to: the run the ops server itself remembers (failingSince in its failing answer, kept per
+// route across every reader, aihankapps-ops.js), or, when the answer carries none (a server still starting answers its own
+// 503, a loopback read can get no answer at all), a run that begins with this read. With `watch` (the operator script, which
+// can afford to wait) it then reads again every WATCH_EVERY_MS until a read works or the run has lasted DOWN_AFTER_MS; without
+// it (the /alerts answer, which must not hold a request for 90 seconds) the first answer stands. Either way hub-data's own
+// rule decides, with the run handed to it as the page's memory would be (ops.failedSince).
+function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now = Date.now, pageDir = PAGE_DIR, wait = pause, watch = false }) {
     let cache = null, pending = null;
+    // A read that throws (nothing answered on loopback) counts as a failed answer. The page would call that its own
+    // connection and keep its copy until its next read; this computation has neither a copy nor a next read.
+    const askOps = async url => { try { return await fetchOps(url); } catch (_) { return { ok: false, status: 502, json: async () => ({}) }; } };
+    async function readLatest() {
+        let first = 0;
+        for (let reads = 1; ; reads++) {
+            const t = now(), res = await askOps(OPS_LATEST);
+            if (res.ok) return { res };
+            let body = null;
+            try { body = await res.json(); } catch (_) { body = null; }
+            first = first || t;
+            const after = now(), told = Number(body && body.failingSince);
+            const since = Number.isFinite(told) && told > 0 && told <= after ? Math.min(told, first) : first;
+            if (!watch || after - since >= DOWN_AFTER_MS || reads >= WATCH_READS) return { res: { ok: false, status: res.status, json: async () => body || {} }, since };
+            await wait(nextReadIn({ first, reads, until: since + DOWN_AFTER_MS, t: after }));
+        }
+    }
     async function compute() {
-        const at = now(), code = await fs.promises.readFile(path.join(pageDir, 'hub-data.js'), 'utf8');
+        const code = await fs.promises.readFile(path.join(pageDir, 'hub-data.js'), 'utf8');
+        // Everything hub-data asks for, read first and side by side; then the computation's clock is set to the end of it.
+        const [hubAnswer, services, firstCatalog, latest] = await Promise.all([loadHub(), latestServices(), askOps(OPS_CATALOG), readLatest()]);
+        let catalog = firstCatalog;
+        // A catalog read that failed in the same seconds as a failed latest read this computation waited out is read once more.
+        if (!catalog.ok && watch && latest.res.ok) { dropBody(catalog); catalog = await askOps(OPS_CATALOG); }
+        if (!catalog.ok) dropBody(catalog);
+        const at = now();
         const reply = body => ({ ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) });
-        // A read that throws (nothing answered on loopback) counts as a failed answer. The page would call that its own
-        // connection and keep its copy until its next read; this computation has neither a copy nor a next read.
-        const askOps = async url => { try { return await fetchOps(url); } catch (_) { return { ok: false, status: 502, json: async () => ({}) }; } };
-        const readOps = async url => {
-            const first = await askOps(url);
-            if (first.ok) return first;
-            if (first.body && typeof first.body.cancel === 'function') Promise.resolve(first.body.cancel()).catch(() => {});
-            await wait(OPS_REREAD_WAIT_MS);
-            return askOps(url);
-        };
         const stub = async url => {
-            if (url === '/api/aihankapps/hub/data') return reply(await loadHub());
-            if (url === '/api/aihankapps/hub/services') return reply(latestServices());
-            if (OPS_READS.has(url)) {
-                const res = await readOps(url);
-                return { ok: res.ok, status: res.status, json: () => res.json() };
-            }
+            if (url === '/api/aihankapps/hub/data') return reply(hubAnswer);
+            if (url === '/api/aihankapps/hub/services') return reply(services);
+            if (url === OPS_CATALOG) return { ok: catalog.ok, status: catalog.status, json: () => catalog.json() };
+            if (url === OPS_LATEST) return { ok: latest.res.ok, status: latest.res.status, json: () => latest.res.json() };
             return { ok: false, status: 404, json: async () => ({}) };     // series etc. are not needed for alerts
         };
         const sandbox = { window: {}, fetch: stub, encodeURIComponent, Date: class extends Date { static now() { return at; } } };
         vm.runInNewContext(code, sandbox, { timeout: 2000, filename: 'hub-data.js' });
         const D = sandbox.window.HubData;
-        D.OPS_DOWN_AFTER = 0;       // the second read above was this computation's wait: a read that still fails counts at once
+        // The run this failed read belongs to, as the page would remember it (hub-data.js applyOps): it is down only once the
+        // run has lasted D.OPS_DOWN_AFTER, and its `since` is the run's first failure.
+        if (!latest.res.ok) { D.ops.failedSince = latest.since; D.ops.failedAt = at; }
         await D.load();
         const rules = {};
         D.RULES.forEach(r => { rules[r[0]] = { scope: r[1], condition: r[2] }; });
@@ -830,5 +859,5 @@ function createRouters(options) {
     return { page, api, data, probes, alerts };
 }
 
-module.exports = { createRouters, createData, createAlerts, pause, OPS_REREAD_WAIT_MS, ACCOUNT_APPS, privateHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
+module.exports = { createRouters, createData, createAlerts, pause, DOWN_AFTER_MS, WATCH_EVERY_MS, WATCH_READS, nextReadIn, ACCOUNT_APPS, privateHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
     dayIndex, isoDay, taipeiDay, PAGE_FILES, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY };

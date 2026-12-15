@@ -79,7 +79,8 @@
     RAW: {}, opsDaily: {}, ALERTS: [], services: [], infra: [], accounts: [],
     // hubAt、ops.at：這個頁面讀到那一份資料的時刻。ops.missedAt：最近一次重讀沒連上伺服器的時刻（伺服器有回答就歸零）。
     // ops.failedSince、ops.failedAt：伺服器連續回錯誤的第一次與最近一次（讀到了就歸零）；ops.down：連續回錯誤滿 OPS_DOWN_AFTER，算讀不到。
-    // 伺服器替 AI 算警示時只讀這一輪、沒有下一次，讀不到它自己先重讀，再把 OPS_DOWN_AFTER 設成 0（aihankapps-hub.js createAlerts）。
+    // 伺服器替 AI 算警示時只讀這一輪、沒有前面的讀數：讀不到時把這一串失敗的第一次（營運數據伺服器自己記的 failingSince，或排程腳本自己重讀得到的）
+    // 先放進 ops.failedSince，一樣要滿 OPS_DOWN_AFTER 才算讀不到（aihankapps-hub.js createAlerts）。
     hubAt: 0, OPS_DOWN_AFTER: DOWN_AFTER,
     ops: { ok: false, at: 0, missedAt: 0, failedSince: 0, failedAt: 0, down: false, series: [], workers: [], status: null, listing: null, chat: null, workTotals: {}, cpuFreshness: null, updatedAt: {}, recent: null }
   };

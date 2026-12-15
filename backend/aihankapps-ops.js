@@ -463,34 +463,46 @@ function limited(req) {
     return ++rate.count > 120;
 }
 
-function createRouter(getPool) {
+// A run of failed reads (2026-12-15). One failed answer says little: the database busy for a moment, a server about to be
+// replaced. The admin hub calls the live numbers unreadable (營運數據讀不到) only once reads have failed for 90 seconds; a
+// page counts that itself, but the hub's alert answer reads once and has nothing to count with. So this server remembers,
+// per route, when its current run of failures began, and every failing answer says so (failingSince, epoch ms). The first
+// answer that works ends the run. Two failures more than FAIL_GAP_MS apart are not one run: nothing was read in between.
+const FAIL_GAP_MS = 5 * 60000;
+
+function createRouter(getPool, { now = Date.now } = {}) {
     const router = express.Router();
     router.use((req, res, next) => {
         if (limited(req)) return res.status(429).set('Retry-After', '60').json({ success: false, errorCode: 'RATE_LIMIT' });
         res.set('Cache-Control', 'public, max-age=30');
         next();
     });
-    const withPool = handler => async (req, res) => {
+    const failing = new Map();      // route → { since, at } of its current run of failed reads
+    const withPool = (route, handler) => async (req, res) => {
         try {
             const pool = getPool();
             await prepare(pool);
             await handler(pool, req, res);
+            if (res.statusCode < 400) failing.delete(route);     // a refused query (400) says nothing about the source
         } catch (error) {
+            const t = now(), run = failing.get(route);
+            const since = run && t - run.at <= FAIL_GAP_MS ? run.since : t;
+            failing.set(route, { since, at: t });
             console.error('[AiHankAppsOps] read failed:', error.message);
-            res.status(503).set('Cache-Control', 'no-store').json({ success: false, errorCode: 'OPS_UNAVAILABLE' });
+            res.status(503).set('Cache-Control', 'no-store').json({ success: false, errorCode: 'OPS_UNAVAILABLE', failingSince: since });
         }
     };
-    router.get('/catalog', withPool(async (pool, _req, res) => {
+    router.get('/catalog', withPool('catalog', async (pool, _req, res) => {
         const meta = await getMeta(pool), counts = await countPoints(pool);
         res.json({ success: true, schemaVersion: 1, timeZone: TIME_ZONE, rawKeepDays: RAW_KEEP_DAYS, series: catalogFrom(meta),
             coverage: { minute: counts.m || null, hour: counts.h || null }, updatedAt: meta.__updatedAt || {} });
     }));
-    router.get('/latest', withPool(async (pool, _req, res) => {
+    router.get('/latest', withPool('latest', async (pool, _req, res) => {
         const meta = await getMeta(pool), observation = await observation7d(pool);
         res.json({ success: true, schemaVersion: 1, timeZone: TIME_ZONE, status: meta.latestStatus || null, cpuFreshness: meta.cpuFreshness || null,
             listing: meta.listingSummary || null, chatPending: meta.chatPending || null, workTotals: meta.workTotals || null, observation7d: observation, updatedAt: meta.__updatedAt || {} });
     }));
-    router.get('/series', withPool(async (pool, req, res) => {
+    router.get('/series', withPool('series', async (pool, req, res) => {
         const parsed = parseSeriesQuery(req.query);
         if (parsed.error) return res.status(400).set('Cache-Control', 'no-store').json({ success: false, errorCode: parsed.error });
         const meta = await getMeta(pool);
@@ -500,4 +512,4 @@ function createRouter(getPool) {
     return router;
 }
 
-module.exports = { createRouter, startCollector, createCollector, prepare, observation7d, cpuPoints, workPoints, workSummary, listingPoints, chatPendingPoint, statusSnapshot, catalogFrom, parseSeriesQuery, readSeries, upsertPoints, rollupHours, STATIC_SERIES, RAW_KEEP_DAYS, OUTBOUND_UA };
+module.exports = { createRouter, FAIL_GAP_MS, startCollector, createCollector, prepare, observation7d, cpuPoints, workPoints, workSummary, listingPoints, chatPendingPoint, statusSnapshot, catalogFrom, parseSeriesQuery, readSeries, upsertPoints, rollupHours, STATIC_SERIES, RAW_KEEP_DAYS, OUTBOUND_UA };

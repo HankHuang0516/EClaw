@@ -4,11 +4,12 @@
 // clear and leave the rest for a person (Hank, 2026-11-12: "讓現成的排程來處理…自癒的警示 讓警示越來越少").
 //
 // Read-only. No HTTP API is added and no session is created: the script loads the same data the hub's own answer is
-// built from (this service's database, read-only queries), asks each back-end's public health address once (a second
-// time when the first fails), and reads the public ops answers over loopback from the running server. Two things live only in the running server's memory
-// and are not reproduced: the EClaw device count (no alert depends on it) and the minute-by-minute service checks
-// (replaced by the one fresh check made here). Back-ends that sleep when unused (2026-12-04) are not asked: this
-// script runs every 15 minutes, and each ask would wake them; their last scheduled check is read from the probe table.
+// built from (this service's database, read-only queries), asks each back-end's public health address (again, for up to
+// 90 seconds, while it keeps failing), and reads the public ops answers over loopback from the running server. Two things
+// live only in the running server's memory and are not reproduced: the EClaw device count (no alert depends on it) and
+// the minute-by-minute service checks (replaced by the fresh checks made here). Back-ends that sleep when unused
+// (2026-12-04) are not asked: this script runs every 15 minutes, and each ask would wake them; their last scheduled check
+// is read from the probe table.
 //
 //   node backend/scripts/aihankapps-hub-alerts.js          every active alert
 //   node backend/scripts/aihankapps-hub-alerts.js --brief  id, type, severity, title and since only
@@ -31,19 +32,32 @@ async function lastRecorded(pool, service) {
 }
 
 // One failed check says little: usually that back-end is switching to a new deployment and answers again seconds later.
-// The running server's checks wait for the following minutes before the page raises 沒有回應 (hub-data.js, 2026-12-15);
-// this script has one round, so it asks a second time after a short wait before it reports a failure.
-const RECHECK_WAIT_MS = 5000;
+// The page raises 沒有回應 only once a run of failed checks has lasted 90 seconds (hub-data.js, 2026-12-15). This script
+// has no earlier checks to count with, so a back-end whose check fails is asked again every WATCH_EVERY_MS until it answers
+// or the run has lasted that long; the answer carries the run (failingSince, at) and hub-data's rule decides. Two checks a
+// few seconds apart (2026-12-15's first fix) were shorter than a deploy. The live numbers are read the same way
+// (createAlerts with watch), side by side with the checks, so the script waits at most about 90 seconds in all.
+async function check(service, { pool, probe, fetchImpl, now, wait }) {
+    if (service.everyMinutes) return lastRecorded(pool, service);
+    let r, first = 0;
+    for (let reads = 1; reads <= hub.WATCH_READS; reads++) {
+        if (reads > 1) await wait(hub.nextReadIn({ first, reads: reads - 1, until: first + hub.DOWN_AFTER_MS, t: now() }));
+        r = await probe(service, { fetchImpl, now });
+        if (r.ok) break;
+        first = first || r.at;
+        if (r.at - first >= hub.DOWN_AFTER_MS) break;
+    }
+    return { id: service.id, name: service.name, apps: service.apps, ok: r.ok, status: r.status, ms: r.ms, at: r.at, info: r.info === undefined ? null : r.info,
+        ...(r.ok ? {} : { failingSince: first }) };
+}
 
 async function compute({ pool, now = Date.now, fetchImpl = fetch, fetchOps, services = store.SERVICES, probe = store.probeOne, portfolioDir, wait = hub.pause } = {}) {
     const data = hub.createData({ getPool: () => pool, getAuthPool: () => pool, now, ...(portfolioDir ? { portfolioDir } : {}) });
-    const checked = await Promise.all(services.map(async service => {
-        if (service.everyMinutes) return lastRecorded(pool, service);
-        let r = await probe(service, { fetchImpl, now });
-        if (!r.ok) { await wait(RECHECK_WAIT_MS); r = await probe(service, { fetchImpl, now }); }
-        return { id: service.id, name: service.name, apps: service.apps, ok: r.ok, status: r.status, ms: r.ms, at: r.at, info: r.info === undefined ? null : r.info };
-    }));
-    const alerts = hub.createAlerts({ loadHub: () => data.load(), latestServices: () => ({ success: true, checkedAt: now(), services: checked }), now, wait, ...(fetchOps ? { fetchOps } : {}) });
+    const latestServices = async () => {
+        const checked = await Promise.all(services.map(service => check(service, { pool, probe, fetchImpl, now, wait })));
+        return { success: true, checkedAt: now(), services: checked };
+    };
+    const alerts = hub.createAlerts({ loadHub: () => data.load(), latestServices, now, wait, watch: true, ...(fetchOps ? { fetchOps } : {}) });
     return alerts.load({ fresh: true });
 }
 
