@@ -10,7 +10,9 @@
  * /alerts and /alerts/<ID> also accepts the hub reader key (AIHANKAPPS_HUB_READ_KEY, see READER_PATH), and the hub
  * mailbox /mailbox accepts a passcode derived from JWT_SECRET (派工 #25, see aihankapps-hub-mailbox.js). The Wishlist
  * gateway /gateway/wishlist/* accepts the same passcode from muse-1…muse-10 and dot only and forwards whitelisted
- * Wishlist admin calls with a key only this server holds (派工 #28, see aihankapps-hub-gateway.js). The path is reserved in
+ * Wishlist admin calls with a key only this server holds (派工 #28, see aihankapps-hub-gateway.js). The task board /tasks
+ * and the read-only Wishlist relay answer /relay (聊聊代問, 2026-12-15, see aihankapps-hub-relay.js) accept that passcode
+ * or the administrator session. The path is reserved in
  * index.js before anonymous pageview tracking and public static serving, like /AiHankApps/admin-demos.
  *
  * The repository is public: the page's code is visible there, its numbers are not. Nothing this module reads from the
@@ -51,6 +53,7 @@ const hubQa = require('./aihankapps-hub-qa');
 const hubMailbox = require('./aihankapps-hub-mailbox');
 const hubGateway = require('./aihankapps-hub-gateway');
 const hubTasks = require('./aihankapps-hub-tasks');
+const hubRelay = require('./aihankapps-hub-relay');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
 const PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
@@ -699,6 +702,16 @@ function createRouters(options) {
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     // 任務看板 (派工 #29): agent passcode or the same-origin administrator session.
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: async req => {
+            const origin = req.get('origin');
+            const hubOrigin = ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin);
+            return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
+        },
+        now: options.now });
+    // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
+    // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
+    // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.
+    hubRelay.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: async req => {
             const origin = req.get('origin');
             const hubOrigin = ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin);

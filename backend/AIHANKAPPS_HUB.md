@@ -6,6 +6,7 @@
 
 - The page (HTML, scripts, styles) and `GET /api/aihankapps/hub/data` pass through the existing `authModule.authMiddleware` and `authModule.adminMiddleware` (`user_accounts.is_admin`), unchanged. No account or role is added; the one extra credential is the read-only hub reader key below.
 - **Hub reader key** (Hank, 2026-12-10: 「我要你自己找問題就是不要人為介入」). So that a Claude Code cloud session can look up an alert and the problem report behind it by itself, without an administrator's browser session (which expires after 7 days), `GET`/`HEAD` of `/api/aihankapps/hub/alerts` and `/api/aihankapps/hub/alerts/<ID>` also accept `Authorization: Bearer <key>`, where the key is the Railway variable `AIHANKAPPS_HUB_READ_KEY` (at least 32 characters, no spaces; unset means no key). It gets exactly the answers an administrator gets on those two paths and nothing else: the page, `/data`, `/services`, `/accounts`, `/access` (still `admin: false`) and every write keep the administrator session. Each use is logged as `[AiHankAppsHub] reader key: GET /alerts/<ID>`. The key is kept only in that Railway variable and in the cloud environment's network secret for `eclawbot.com`, never in a file or the repository; changing the variable rotates it, removing it revokes it.
+- **Agent passcode** (the hub mailbox passcode, see *Hub mailbox*). The mailbox, the Wishlist gateway and the task board are mounted before the same-origin gate and the administrator check and accept `Authorization: Bearer <passcode>`. Since 2026-12-15 so does `GET`/`HEAD /api/aihankapps/hub/relay`, a read-only and reduced view of the Wishlist relay (聊聊代問) for agents; see *聊聊代問給 agent 讀* below. A passcode opens nothing else: the page, `/data`, `/services`, `/accounts` and `/alerts` do not accept it.
 - `/AiHankApps/hub` is reserved in `index.js` before anonymous pageview tracking and the public static mount, like `/AiHankApps/admin-demos`. The page files live in `backend/aihankapps-hub/`, outside `public/`, and only the names in `PAGE_FILES` are served. Nothing falls through to a public file.
 - An anonymous browser opening the page is redirected to `/portal/?return_to=%2FAiHankApps%2Fhub%2F` (the login page honours exactly that path). A signed-in account that is not an administrator gets a plain 403 page. Scripts, styles and the API get 401/403 JSON. While the server is starting everything answers 503.
 - The public portfolio shows a "管理中樞" shortcut to everyone (Hank, 2026-11-11). Following it without a session leads to the login page and back; a non-administrator gets the 403 page. `GET /api/aihankapps/hub/access` still answers everyone with `{ success, admin }` and nothing else, for scripts; the portfolio no longer asks it.
@@ -134,7 +135,7 @@ One import carries at most 190 accounts and 44 KB: the most recently active keep
 
 Hank asked on 2026-11-30 for every relay conversation to be in the hub as a smart table (「能把全部代問的對話紀錄放到中樞 做一個智慧表格」). A relay (代問) is a buyer asking, inside Wishlist, about an outside source; on a Facebook group post one of our pages comments on it, and since 2026-11-30 (Wishlist Web 2.0.861) an item from 露天, Dcard, 旋轉拍賣 or 蝦皮 is asked on its own page from our account on that platform (露天's 問與答, a Dcard comment, or the 旋轉拍賣／蝦皮 chat). The seller's reply is passed back. The collector's `wishlist-relay` source (`DETAIL` in `tools/aihankapps-hub/backends.js`) reads every `SourceLeadInquiry` inside the Wishlist container in one read-only question and imports one fact per room (`wlRelay` + a 10-character code) plus one `wlRelayMeta`, every hour. `backend/aihankapps-hub/hub-relay.js` draws them on the Weesh page in the 代問紀錄 fold: totals, where every room stands (only opened, buyer still drafting, waiting for approval, approved and waiting to be sent, waiting for the seller, replied, needs review, cancelled, not relayed), 智慧洞察 (refused comments, sellers who have not answered in two days, approvals or sends that are late, replies the buyer has not read, the reply rate), a searchable, filterable and sortable table, and the whole conversation of one room in time order.
 
-**This source carries conversation text.** That is the record Hank asked for, so unlike every other source it brings the words over: the buyer's questions (asked, revised, asked again) and the seller's replies, each up to 500 characters, plus the item name and the original post's public link (Facebook group posts and 旋轉拍賣, 露天, Dcard and 蝦皮 item pages only, without the query string). The identity is the Facebook page, or for a platform only its name (`ruten`, `dcard`, `carousell`, `shopee`): the server keeps an opaque account code and no account name is imported. The buyer is shown the same way as in 帳戶智慧數據庫: display name, the sign-in address masked inside the database, and the account's code, so a QA mark made in either table applies to both. Never read or sent: the buyer's full address or phone, the room and account numbers (the codes are hashes), request and reservation IDs, payload and route hashes, receipt references. The collector's test (`wishlist-relay: one fact per relay room`) holds the script to this. These facts only reach the admin-only hub; they are never written to git, logs or tests (the tests use synthetic text).
+**This source carries conversation text.** That is the record Hank asked for, so unlike every other source it brings the words over: the buyer's questions (asked, revised, asked again) and the seller's replies, each up to 500 characters, plus the item name and the original post's public link (Facebook group posts and 旋轉拍賣, 露天, Dcard and 蝦皮 item pages only, without the query string). The identity is the Facebook page, or for a platform only its name (`ruten`, `dcard`, `carousell`, `shopee`): the server keeps an opaque account code and no account name is imported. The buyer is shown the same way as in 帳戶智慧數據庫: display name, the sign-in address masked inside the database, and the account's code, so a QA mark made in either table applies to both. Never read or sent: the buyer's full address or phone, the room and account numbers (the codes are hashes), request and reservation IDs, payload and route hashes, receipt references. The collector's test (`wishlist-relay: one fact per relay room`) holds the script to this. These facts reach the admin-only hub in full. Since 2026-12-15 a reduced view of them also answers an agent that presents its hub passcode (*聊聊代問給 agent 讀* below): no buyer name, sign-in address, account code or post link, and phone numbers, email addresses and link tokens inside the text are masked. They are never written to git, logs or tests (the tests use synthetic text).
 
 On the operator's Mac the relay tool (`fb-manual-pipeline-20261021/tools/relay.cjs`, outside this repository) also keeps who approved a room (Hank, or the relay schedule's own judgment since 2026-11-30), why a room was left alone, and the exact comment that was posted. Every time it writes its queue it saves `~/.local/share/aihankapps-hub/relay-decisions.json` (room number → those items), and the collector adds them to each fact as `d` by room code. Without that file the server's records are still imported and the page says the decisions are missing.
 
@@ -362,6 +363,146 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 
 需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。沒有金鑰前綴的 40 或 64 位純十六進位值可當作證據；有金鑰前綴仍會擋下。看板不會開啟或抓取 PR 網址。
 
+## 聊聊代問給 agent 讀（中樞通行碼，2026-12-15）
+
+Hank 2026-12-15：「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」。在這之前，agent 的中樞通行碼讀不到任何代問資訊：待問數量只在公開的 `/api/aihankapps/ops/latest`（`chatPending`），代問房只在管理者登入的 `/data`。每小時查「聊聊待問」的 agent 只好直接讀另一台主機的監控，名稱解析不到就回報「無法確認」。現在同一把通行碼可以讀一個唯讀答案；資料都是這台伺服器已經有的，讀取時不會再去連別的主機。
+
+### API 和身分
+
+`GET /api/aihankapps/hub/relay`（也接受 `HEAD`），可帶 `?limit=`（1 到 200 的整數，預設 50）。
+
+```sh
+curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer $HUB_PASSCODE"
+```
+
+- 憑證和任務看板相同：中樞通行碼（`Authorization: Bearer <通行碼>`；每個身分都能讀，包含唯讀的 `duet-ro`），或從中樞頁面本身來的管理者登入。沒有憑證、通行碼錯、通行碼被停用或換版（`AIHANKAPPS_HUB_MAILBOX_DISABLED`、`AIHANKAPPS_HUB_MAILBOX_VERSION`，和信箱同一套），都回 `401 RELAY_UNAUTHORIZED`（和信箱相同）。通行碼不會因此多開其他路徑：`/data`、`/services`、`/accounts`、`/alerts` 和頁面都不收通行碼。
+- 掛在 `sameOriginApi` 和 `adminOnly` 之前（`aihankapps-hub.js`，緊接任務看板）。
+- 只讀：整個讀取是一個 `BEGIN READ ONLY` 交易裡的幾個 `SELECT`，不建表、不寫入；還不存在的資料表當作沒有資料。`GET`、`HEAD` 以外的方法回 `405 RELAY_METHOD`。
+- 每次用通行碼讀取，伺服器日誌在回答的當下留一行 `[AiHankAppsHub] relay read: <身分> <方法> <狀態碼> <時間>`，不記查詢參數，也不記回傳內容。用日誌而不是閘道那種稽核表，是因為這個端點不寫資料庫。管理者登入的讀取和 401 沒有身分可記，不留這一行。
+- 其他錯誤：`400 RELAY_LIMIT`（`limit` 不是 1 到 200 的整數）、`400 RELAY_QUERY`（帶了 `limit` 以外的參數）、`404 RELAY_NOT_FOUND`（`/relay` 底下沒有子路徑）、`503 RELAY_UNAVAILABLE`（伺服器啟動中或資料庫讀不到）。
+
+### 回傳範例（全部是假資料）
+
+```json
+{
+  "success": true,
+  "as": "dot",
+  "generatedAt": 1797318000000,
+  "generatedAtTaipei": "2026-12-15 15:00 (Asia/Taipei)",
+  "pending": { "pendingCount": 1, "needApproval": 1, "approvedWaitingSend": 0, "observedAt": 1797317400000, "observedAtTaipei": "2026-12-15 14:50 (Asia/Taipei)", "fetchedAt": 1797317460000, "stale": false, "hasPending": true },
+  "roomsMeta": {
+    "asOf": 1797316740000,
+    "asOfTaipei": "2026-12-15 14:39 (Asia/Taipei)",
+    "decisionsAt": 1797316200000,
+    "stale": false,
+    "total": 2,
+    "dropped": 0,
+    "returned": 2,
+    "limit": 50,
+    "byStatus": { "review": 0, "approval": 1, "sending": 0, "waiting": 0, "replied": 1, "drafting": 0, "opened": 0, "cancelled": 0, "ignored": 0, "other": 0 }
+  },
+  "rooms": [
+    {
+      "ref": "0a1b2c3d4e",
+      "item": "範例商品 積木一盒",
+      "platform": "facebook",
+      "status": "approval",
+      "statusLabel": "等待核准",
+      "attention": false,
+      "testBuyer": false,
+      "issue": null,
+      "waitingSince": 1797315480000,
+      "waitingMinutes": 42,
+      "unreadReplies": 0,
+      "times": { "openedAt": 1797307200000, "askedAt": 1797315480000, "consentAt": 1797315540000, "approvedAt": null, "sentAt": null, "repliedAt": null, "cancelledAt": null, "ignoredAt": null, "updatedAt": 1797315540000 },
+      "questions": [
+        { "at": 1797315480000, "kind": "ask", "text": "請問台北可以面交嗎？我的電話 [已遮蔽電話]" }
+      ],
+      "replies": [],
+      "trimmed": 0
+    },
+    {
+      "ref": "1f2e3d4c5b",
+      "item": "範例商品 繪本三本",
+      "platform": "shopee",
+      "status": "replied",
+      "statusLabel": "賣家已回覆",
+      "attention": false,
+      "testBuyer": false,
+      "issue": null,
+      "waitingSince": null,
+      "waitingMinutes": null,
+      "unreadReplies": 0,
+      "times": { "openedAt": 1797145200000, "askedAt": 1797145200000, "consentAt": 1797145260000, "approvedAt": 1797148800000, "sentAt": 1797156000000, "repliedAt": 1797300000000, "cancelledAt": null, "ignoredAt": null, "updatedAt": 1797300000000 },
+      "questions": [
+        { "at": 1797145200000, "kind": "ask", "text": "請問書況如何" }
+      ],
+      "replies": [
+        { "at": 1797300000000, "text": "九成新，沒有畫記" }
+      ],
+      "trimmed": 0
+    }
+  ]
+}
+```
+
+時間都是毫秒；`generatedAt` 是伺服器回答的時間，要算「多久以前」拿它來減。
+
+### `pending`：待問數量
+
+和 `/api/aihankapps/ops/latest` 的 `chatPending` 是同一筆（資料表 `aihankapps_ops_meta`；伺服器每小時第 4、34 分向監控讀一次），多了 `stale` 和 `hasPending`：
+
+| 情況 | `stale` | `hasPending` | 數量 |
+|---|---|---|---|
+| 觀測在 2.5 小時內 | `false` | `true`（有待問）或 `false`（這次觀測數到 0 則） | 這次觀測的數字 |
+| 觀測超過 2.5 小時 | `true` | `null` | 最後一次觀測到的舊數字，不代表現在 |
+| 從來沒有觀測到 | `null` | `null` | 全部 `null` |
+
+`hasPending` 是 `null` 就回報「無法確認」，不可以當成「沒有待問」；只有當下的觀測數到 0 才會是 `false`。三個數量只要有一個大於 0 就是 `true`。觀測時間比伺服器時鐘晚超過 5 分鐘，同樣當成 `stale`。
+
+### `rooms`：代問房
+
+來源是收集工具 `wishlist-relay` 每小時匯入的那份「Wishlist.ai 代問紀錄」（見上面 *Weesh 代問紀錄*），和管理頁畫的是同一批資料列。狀態的判斷和用字照管理頁（`aihankapps-hub/hub-relay.js` 的 `STATUSES`、`statusOf`、`enrich`）；測試把頁面那支程式和這裡並排執行，逐間比對。
+
+| 欄位 | 內容 |
+|---|---|
+| `ref` | 房的代號（房間編號雜湊的前 10 碼） |
+| `item` | 商品標題 |
+| `platform` | 原貼文在哪個平台：`facebook`、`carousell`、`ruten`、`dcard`、`shopee`；不知道是 `null`。不回網址 |
+| `status`、`statusLabel` | 目前狀態，見下表 |
+| `attention` | 管理頁的「需要注意」：需要檢查、等賣家超過 2 天、等核准或等送出超過 3 小時、賣家回覆後買家超過 1 天沒讀 |
+| `testBuyer` | 買家是 QA 測試帳號（收集工具的標記、代問工具的標記，或管理頁的名稱與信箱規則）。管理者在瀏覽器手動加的 QA 標記只存在那個瀏覽器，這裡不知道 |
+| `issue` | `held`（留言在社團待審核）、`rejected`（留言或平台訊息被拒絕）；沒有是 `null` |
+| `waitingSince`、`waitingMinutes` | 目前這一步從什麼時候開始等、等了幾分鐘：等賣家從最後一次留言算，等核准從買家最後一次提問算，等送出從核准算；其他狀態是 `null` |
+| `unreadReplies` | 賣家的回覆裡買家還沒讀的則數 |
+| `times` | 各步驟的時間，還沒發生的是 `null`：`openedAt` 開房、`askedAt` 買家最後一次寫問題、`consentAt` 買家同意把問題送給賣家、`approvedAt` 核准（決定不代問的房是 `null`）、`sentAt` 最後一次在原貼文留言或送出訊息、`repliedAt` 賣家最後一次回覆、`cancelledAt` 買家取消、`ignoredAt` 決定不代問、`updatedAt` 最近更新 |
+| `questions` | 買家的問題，依時間排列：`at`、`kind`（`ask` 提問、`revise` 修改、`reopen` 重新提問）、`text` |
+| `replies` | 賣家的回覆，依時間排列：`at`、`text` |
+| `trimmed` | 對話太長時，最早被縮短或略過的段數；0 表示完整 |
+
+| `status` | `statusLabel` | 意思 |
+|---|---|---|
+| `review` | 需要檢查 | 留言被拒絕、在社團待審核，或需要人工確認，還沒送到賣家 |
+| `approval` | 等待核准 | 買家送出了問題，等核准代問 |
+| `sending` | 已核准，等送出 | 核准了，還沒在原貼文留言 |
+| `waiting` | 等賣家回覆 | 留言了，賣家還沒回 |
+| `replied` | 賣家已回覆 | 賣家回覆了最後一次留言 |
+| `drafting` | 買家還沒送出 | 買家寫了問題，還沒按送出 |
+| `opened` | 只開了代問房 | 還沒寫問題 |
+| `cancelled` | 買家已取消 | 買家取消，或在送出途中要求取消 |
+| `ignored` | 不代問 | 代問工具的紀錄是不代問 |
+| `other` | 其他 | 以上都不是 |
+
+前三種（`review`、`approval`、`sending`）是等我們處理的，排在最前面，其餘依最近更新排。`roomsMeta.total` 和 `byStatus` 一律算全部代問房，不受 `limit` 影響；一次匯入最多 150 間，所以 `?limit=200` 拿得到全部。
+
+`roomsMeta`：`asOf` 是收集工具讀 Wishlist 的時間；`decisionsAt` 是代問工具核准紀錄的時間，`null` 表示這次沒有核准紀錄（這時已核准的房可能仍顯示「等待核准」，`testBuyer` 也少了代問工具那個來源）；`stale` 是 `asOf` 超過 2.5 小時，`null` 表示從來沒有匯入過，這時空的 `rooms` 不代表沒有代問房；`dropped` 是收集工具因為資料量上限略過的間數。`pending` 和 `rooms` 是兩個各自更新的來源，短時間內數字可能對不上。
+
+### 不回什麼
+
+- 買家的帳號代號、顯示名稱、遮蔽過的登入信箱或電話。它們只在伺服器內用來算 `testBuyer`。
+- 原貼文的網址（只回平台）、我們在原貼文留言的原文、核准備註與不代問的原因、是誰核准的。
+- 問題、回覆和商品標題是買家與賣家自己寫的字。回傳前會遮蔽其中的電話（`[已遮蔽電話]`）、電子郵件（`[已遮蔽信箱]`）、網址的查詢參數與帳密段（`?[已遮蔽參數]`），以及像金鑰的長字串（`[已遮蔽字串]`）。這是盡力而為：用國字寫的號碼、通訊軟體的帳號認不出來，長得像電話的編號（例如 0 開頭的 10 碼）也會被一起遮掉。所以這些文字只用來判斷要不要處理，不要轉貼到別處。
+
 ## Files
 
 - `backend/aihankapps-hub.js` — access gate, page router, data API.
@@ -372,12 +513,13 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 - `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`); unified passcode issuing (派工 #28, table `aihankapps_hub_mailbox_enroll_codes`).
 - `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務、留言與只追加的事件；管理頁支援建單和驗收。
 - `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-10 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
+- `backend/aihankapps-hub-relay.js` — 聊聊代問給 agent 讀 (2026-12-15): `GET /relay`, the pending count and the relay rooms reduced for a hub passcode; read-only, no table of its own.
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
 - `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "管理中樞" link.
 - `tools/aihankapps-hub/` — the operator's collector and the back-end read scripts, and the alert schedule (`triage.js`, `TRIAGE.md`, `triage-runner.zsh`); see its README.
-- `backend/tests/jest/aihankapps-hub.test.js`, `aihankapps-hub-store.test.js`, `aihankapps-hub-inbox.test.js`, `aihankapps-hub-triage.test.js`, plus a real-server block in `admin-auth.test.js`.
+- `backend/tests/jest/aihankapps-hub.test.js`, `aihankapps-hub-store.test.js`, `aihankapps-hub-inbox.test.js`, `aihankapps-hub-triage.test.js`, `aihankapps-hub-relay.test.js`, plus a real-server block in `admin-auth.test.js`.
 
 ## Adding a source
 

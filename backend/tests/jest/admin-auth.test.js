@@ -453,6 +453,18 @@ describe('AiHankApps admin hub — real server wiring', () => {
         expect([401, 503]).toContain(res.status);
         expect(res.headers['content-type']).toMatch(/application\/json/);
     });
+
+    // 聊聊代問 for agents (2026-12-15, aihankapps-hub-relay.js) answers a hub passcode; without one it says nothing, ready or not.
+    it('gives the relay read to nobody without a hub passcode or the administrator session', async () => {
+        const url = '/api/aihankapps/hub/relay';
+        const attempts = [() => get(url), () => get(url).set('Cookie', cookie), () => get(url).set('Authorization', 'Bearer not-a-passcode'),
+            () => get(url + '?limit=1').set('Origin', 'https://eclawbot.com'), () => post(url).send({})];
+        for (const attempt of attempts) {
+            const res = await attempt();
+            expect([res.status, res.body]).toEqual([401, { success: false, error: 'RELAY_UNAUTHORIZED' }]);
+            expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
+        }
+    });
 });
 
 // ════════════════════════════════════════════════════════════════
