@@ -92,7 +92,12 @@
     const more = node('button', 'btn commander-more', '看更多指令');
     more.type = 'button';
     more.hidden = true;
-    section.append(heading, status, history, stale, list, more);
+    // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
+    const ops = node('div', 'commander-ops');
+    ops.append(node('h3', 'commander-ops-title', '營運摘要'));
+    const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
+    ops.append(opsBody);
+    section.append(heading, status, ops, history, stale, list, more);
     el.prepend(section);
     let disposed = false;
     let expanded = false;
@@ -154,8 +159,49 @@
         if (!disposed) status.textContent = '總指揮席位讀取失敗，請重新整理';
       }
     }
+    function opsLines(summary) {
+      const lines = [];
+      const muses = (summary.usage && summary.usage.muses) || [];
+      lines.push(muses.length
+        ? '用量：' + muses.map(m => person(m.id) + ' 每週剩 ' + m.leftPct + '%' +
+            (m.resetAt ? '（' + stamp(m.resetAt) + ' 重設）' : '') + extraLabel(m.extraLeft)).join('；')
+        : '用量：尚無資料');
+      const pace = summary.listingPace;
+      lines.push(pace && pace.platforms.length
+        ? '上架速度：' + pace.platforms.map(p => p.platform + ' 近 1 小時 ' + p.last1h + ' 件、6 小時 ' +
+            p.last6h + ' 件、24 小時 ' + p.last24h + ' 件（最後一輪 ' + stamp(p.lastRunAt) + '）').join('；')
+        : '上架速度：尚無資料');
+      const verifier = summary.verifier;
+      lines.push(verifier
+        ? '核對結果：通過 ' + verifier.passed + ' 件、不通過 ' + verifier.failed + ' 件（' + stamp(verifier.at) + '）' +
+            (verifier.reasons && verifier.reasons.length ? '，原因：' + verifier.reasons.join('；') : '')
+        : '核對結果：尚無資料');
+      const dot = summary.dot;
+      if (dot && dot.jobs.length) {
+        for (const job of dot.jobs) {
+          lines.push('Dot：' + job.title + '（' + job.status + '，' + stamp(job.at) + '）' +
+            (job.reply ? ' ' + clip(job.reply) : ''));
+        }
+      } else lines.push('Dot：尚無資料');
+      const schedules = summary.schedules;
+      lines.push(schedules && schedules.schedules.length
+        ? '排程：' + schedules.schedules.map(s => person(s.muse) + ' ' + s.name + ' ' +
+            (s.enabled ? '啟用' : '停用') + '（最後跑 ' + stamp(s.lastRunAt) + '）').join('；')
+        : '排程：尚無資料');
+      return lines;
+    }
+    async function renderOps() {
+      try {
+        const { summary } = await api('/ops/summary');
+        if (disposed) return;
+        opsBody.replaceChildren(...opsLines(summary).map(line => node('p', 'commander-ops-line', line)));
+      } catch (_) {
+        if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
+      }
+    }
     more.addEventListener('click', () => { expanded = true; render(); });
     render();
+    renderOps();
     return () => { disposed = true; section.remove(); };
   }
 
