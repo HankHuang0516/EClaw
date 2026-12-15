@@ -289,3 +289,20 @@ test('public wording uses only the fixed suspected label and select options neve
         expect(new Set(pairs.map(p=>p[1])).size).toBe(pairs.length);
     }
 });
+test('comparison heading follows shared sentences and keeps fixed suspected wording',()=>{
+    const fs=require('node:fs'), path=require('node:path');
+    const app=fs.readFileSync(path.join(__dirname,'../../scam-records/app.js'),'utf8');
+    const css=fs.readFileSync(path.join(__dirname,'../../scam-records/style.css'),'utf8');
+    // Shared sentence across posts -> verbatim comparison; none -> summary heading.
+    expect(app).toContain("const comparisonHeading = hasShared => hasShared ? '同文對照' : '相同手法（摘要，原貼文已無法讀取）';");
+    expect(app).toContain('const hasShared=sets.some((set,i)=>[...set].some(sentence=>sets.some((other,k)=>k!==i&&other.has(sentence))));');
+    expect(app).toContain("node('h3',comparisonHeading(hasShared))");
+    expect(app).not.toContain("node('h3','同文對照')");
+    // Yellow-highlight note only when something is actually highlighted.
+    expect(app).toContain("if(hasShared)panel.append(node('p','相同句子以黃色標示。原文涉及個人資料的部分會遮蔽。','meta'));");
+    // Wording guard stays intact: headings add no standalone label.
+    expect('同文對照相同手法（摘要，原貼文已無法讀取）').not.toContain('詐騙');
+    expect(app).toContain("const statusLabel = () => '疑似詐騙';");
+    // Narrow screens: sort field spans both filter columns.
+    expect(css).toContain('@media(max-width:560px){.filter{grid-template-columns:repeat(2,minmax(0,1fr))}.filter label:last-child{grid-column:span 2}');
+});
