@@ -12,9 +12,11 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
-  // 狀態 → 色票（agents.css 的 --pa-*）；字要收起來時誰先留：卡住、離線 → 等核准 → 工作中 → 其他
-  const TONE = { working: 'ok', idle: 'dim', waiting: 'warn', stuck: 'bad', offline: 'bad', standby: 'rev', resting: 'rev', ok: 'ok', warn: 'warn', crit: 'bad', unknown: 'dim' };
-  const RANK = { bad: 0, warn: 1, ok: 2, rev: 3, dim: 4 };
+  // 狀態 → 色票（agents.css 的 --pa-*）。圖例（index.html 的 .pa-legend）每一格就是一種色票，列出用這個色票的所有狀態；
+  // 離線（off）跟卡住分開：灰藍虛線框，不是紅色（總指揮 2026-12-15 驗收：外人分不出紅色是卡住還是離線）。
+  // 字要收起來時誰先留：卡住、異常 → 等核准、離線 → 工作中 → 其他
+  const TONE = { working: 'ok', idle: 'dim', waiting: 'warn', stuck: 'bad', offline: 'off', standby: 'rev', resting: 'rev', ok: 'ok', warn: 'warn', crit: 'bad', unknown: 'dim' };
+  const RANK = { bad: 0, warn: 1, off: 1, ok: 2, rev: 3, dim: 4 };
   const LINK_TONE = { dispatch: 'ok', assign: 'gold', standby: 'rev', verify: 'ok', approve: 'dim', report: 'gold' };
   const EVENT_TONE = { listed: 'ok', verified: 'ok', merged: 'ok', done: 'ok', failed: 'warn', skipped: 'dim', stuck: 'bad', dispatch: 'rev', ack: 'rev', joined: 'rev', repaired: 'dim' };
   const tone = s => TONE[s] || 'dim';
@@ -303,7 +305,7 @@
     return { tick, first: tick() };
   }
 
-  window.PublicAgents = { API, GAP, layout, agentRings, pickSpots, sentence, nameOf, when, stageHtml, feedHtml, start };
+  window.PublicAgents = { API, GAP, TONE, layout, agentRings, pickSpots, sentence, nameOf, when, stageHtml, feedHtml, start };
   // ?lang=en 這類網址直接用那個語言（給分享連結和截圖）
   const wanted = /[?&]lang=([A-Za-z-]{2,5})/.exec(window.location && window.location.search || '');
   if (wanted) I.setLocale(wanted[1]);

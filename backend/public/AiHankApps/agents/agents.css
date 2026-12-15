@@ -24,9 +24,9 @@ a:focus-visible,select:focus-visible{outline:3px solid #408d71;outline-offset:3p
 .pa-map-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:12px}
 .pa-asof{margin:0;color:var(--muted);font-size:12.5px}
 /* 星圖的深色卡 */
-.pa-dark{--pa-bg:#04070d;--pa-ink:#dce7f5;--pa-ink-2:#8fa3bf;--pa-hi:#f1f7ff;--pa-ok:#5eead4;--pa-warn:#fbbf24;--pa-bad:#fb7185;--pa-rev:#a78bfa;--pa-gold:#fbbf24;--pa-dim:#64748b;
+.pa-dark{--pa-bg:#04070d;--pa-ink:#dce7f5;--pa-ink-2:#8fa3bf;--pa-hi:#f1f7ff;--pa-ok:#5eead4;--pa-warn:#fbbf24;--pa-bad:#fb7185;--pa-rev:#a78bfa;--pa-gold:#fbbf24;--pa-dim:#64748b;--pa-off:#93c5fd;
   border-radius:14px;padding:clamp(12px,2.4vw,20px);color:var(--pa-ink);background:var(--pa-bg) radial-gradient(circle at 40% 0%,rgba(45,212,191,.13),transparent 55%);overflow:hidden}
-.pa-dark .t-ok{color:var(--pa-ok)}.pa-dark .t-warn{color:var(--pa-warn)}.pa-dark .t-bad{color:var(--pa-bad)}.pa-dark .t-rev{color:var(--pa-rev)}.pa-dark .t-gold{color:var(--pa-gold)}.pa-dark .t-dim{color:var(--pa-dim)}
+.pa-dark .t-ok{color:var(--pa-ok)}.pa-dark .t-warn{color:var(--pa-warn)}.pa-dark .t-bad{color:var(--pa-bad)}.pa-dark .t-rev{color:var(--pa-rev)}.pa-dark .t-gold{color:var(--pa-gold)}.pa-dark .t-dim{color:var(--pa-dim)}.pa-dark .t-off{color:var(--pa-off)}
 #pa-stage{min-height:120px}
 .pa-stage{position:relative;width:min(100%,760px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);background-size:auto,32px 32px,32px 32px}
@@ -48,6 +48,8 @@ a:focus-visible,select:focus-visible{outline:3px solid #408d71;outline-offset:3p
 /* Agent：直徑由版面給（--pa-d，星圖邊長的百分比） */
 .pa-agent{width:calc(var(--pa-d,12) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid currentColor;background:#06101c;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px -2px currentColor}
 .pa-agent.s-ok{color:var(--pa-ok)}.pa-agent.s-warn{color:var(--pa-warn)}.pa-agent.s-bad{color:var(--pa-bad)}.pa-agent.s-rev{color:var(--pa-rev)}.pa-agent.s-dim{color:var(--pa-dim)}
+/* 離線：灰藍、虛線框、不發光（跟卡住的紅色實線分得開） */
+.pa-node.s-off{color:var(--pa-off);border-style:dashed;box-shadow:none}
 .pa-short{position:relative;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:var(--pa-sfs,clamp(9px,calc(var(--pa-d,12) * .15cqw),16px));line-height:1;color:var(--pa-hi);white-space:nowrap}
 .no-short .pa-short{display:none}
 .pa-ping{position:absolute;inset:-2px;border-radius:50%;border:2px solid currentColor;opacity:0;pointer-events:none}
@@ -88,7 +90,10 @@ a:focus-visible,select:focus-visible{outline:3px solid #408d71;outline-offset:3p
 /* 圖例 */
 .pa-legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:14px 0 0;padding:0;list-style:none;font-size:12.5px;color:#46525b}
 .pa-legend li{display:inline-flex;align-items:center;gap:8px}
-.pa-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c)}
+.pa-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:currentColor}
+.pa-dot.k-ok{color:#2f9d86}.pa-dot.k-warn{color:#c7861d}.pa-dot.k-bad{color:#c2503f}.pa-dot.k-rev{color:#7b62d6}.pa-dot.k-dim{color:#8a949c}
+.pa-dot.k-off{width:12px;height:12px;background:none;border:2px dashed #4f7fb8}
+.pa-or{margin:0 4px;color:#8a949c}
 .pa-dot.flow{width:22px;height:0;border-radius:0;border-top:2px dashed #2f9d86;background:none}
 /* 最近動態 */
 .pa-feed{list-style:none;margin:12px 0 0;padding:0}

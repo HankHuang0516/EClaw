@@ -184,6 +184,26 @@ describe('drawing', () => {
         expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
     });
 
+    // 總指揮 2026-12-15 驗收：星圖上寫「離線」（紅字）但圖例沒有離線，外人分不出紅色是卡住還是離線。
+    // 圖例每一格是一種色票，列出用這個色票的所有狀態：每個狀態剛好出現一次、格子的色票就是狀態在星圖上的色票、各格色票都不同。
+    test('the legend names every status the map can show, in the colour the map uses, and offline is not the colour of stuck', () => {
+        const { PA } = page();
+        const items = [...read('index.html').matchAll(/<li><span class="pa-dot k-(\w+)"[^>]*><\/span>(.*?)<\/li>/g)].map(m => ({ tone: m[1], statuses: [...m[2].matchAll(/data-i18n="agents_public_st_(\w+)"/g)].map(x => x[1]) }));
+        const listed = items.flatMap(i => i.statuses);
+        expect(listed.slice().sort()).toEqual(pub.STATUSES.slice().sort());
+        for (const item of items) for (const status of item.statuses) expect([status, PA.TONE[status]]).toEqual([status, item.tone]);
+        expect(new Set(items.map(i => i.tone)).size).toBe(items.length);
+        expect(PA.TONE.offline).not.toBe(PA.TONE.stuck);
+        // 星圖上的離線節點和字用自己的色票
+        const html = PA.stageHtml({ nodes: [{ id: 'commander', kind: 'commander', name: '總指揮', status: 'working' }, { id: 'muse-1', kind: 'agent', name: 'Muse 1', status: 'offline' }, { id: 'muse-2', kind: 'agent', name: 'Muse 2', status: 'stuck' }], links: [] });
+        expect(html).toMatch(/pa-agent s-off/);
+        expect(html).toMatch(/<i class="t-off">離線<\/i>/);
+        expect(html).toMatch(/pa-agent s-bad/);
+        const css = read('agents.css');
+        expect(css).toMatch(/\.pa-node\.s-off\{[^}]*border-style:dashed/);
+        expect(css).toMatch(/\.pa-dot\.k-off\{[^}]*dashed/);
+    });
+
     test('relative time: minutes within the hour, hours up to six, then the clock', () => {
         const { PA, I } = page();
         expect(PA.when(NOW - 20000, NOW)).toBe(I.t('agents_public_ago_now'));
