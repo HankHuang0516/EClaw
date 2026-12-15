@@ -227,12 +227,12 @@
     return '<section class="ag" aria-label="Agent 動態">' +
       '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元</p></div>' +
       '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p></header>' +
-      '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage">' +
+      '<div class="ag-body"><div class="ag-stage-wrap">' + zoomBar() + '<div class="ag-zoom"><div class="ag-view"><div class="ag-stage">' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
       linkChips(snap, pos) + nodes +
       flyChip(snap, pos) +
-      '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' +
+      '</div></div></div></div><aside class="ag-detail" aria-live="polite"></aside></div>' +
       (meta ? '<p class="ag-foot">' + meta + '</p>' : '') + '</section>';
   }
   // 名稱下方的額外符元：「＋69億」；接著用額外符元時（每週到交接線）改成實心的標籤，用完是紅字
@@ -285,6 +285,137 @@
     const a = ring.length > 1 ? (ring[0].a + ring[1].a) / 2 : ring.length ? ring[0].a + 30 : -60, p = at(a, 26, 1);
     return '<button type="button" class="ag-flychip" data-ag="fly" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%" aria-label="飛輪：主力和備用輪替，點看詳情">⟳ 飛輪</button>';
   }
+  // ---- 放大縮小（12/15 Hank「Agent 動態加上可以在畫面放大縮小 看細節」） ------------------------------------
+  // 放大是把星圖重新畫大，不是把截圖拉大：舞台變成框的 z 倍寬（hub-agents.css 的 --agz），節點、連線拉開，字的上限也跟著放大
+  // （--agt，比星圖慢一點），所以字變大、還是清楚的，擠在一起的標籤也分開；窄畫面放大到夠寬時，原本收起來的連線標籤、狀態字也會出現。
+  // 外框大小不變，放大後在框裡拖曳（觸控用一指滑）移動。方法：星圖上方的 －／100%／＋、Ctrl 或 ⌘＋滾輪、觸控板或兩指捏合。
+  // 倍數和看的位置記在這一頁，中樞每 5 分鐘整頁重讀時接著用；不另外計時。
+  const Z_MIN = 1, Z_MAX = 4, Z_STEP = 1.5;
+  const zoomView = { z: 1, fx: 0.5, fy: 0.5 }; // fx, fy：框中心對到星圖的哪裡（0–1）
+  // 以框裡 (px, py) 那一點為中心換倍數，回傳新倍數和捲動位置：那一點畫的東西留在原地
+  function zoomAt(z, next, left, top, px, py, w, h) {
+    const z2 = clamp(next, Z_MIN, Z_MAX), k = z2 / z;
+    return { z: z2, left: clamp((left + px) * k - px, 0, w * z2 - w), top: clamp((top + py) * k - py, 0, h * z2 - h) };
+  }
+  // 字的上限放大得比星圖慢一點（225% 時字約 184%）：字變大，原本擠在一起的標籤也會分開
+  const zoomText = z => Math.round(Math.pow(z, 0.75) * 1000) / 1000;
+  const zoomStep = (z, dir) => {
+    const next = dir > 0 ? z * Z_STEP : z / Z_STEP;
+    return clamp(Math.abs(next - 1) < 0.05 ? 1 : next, Z_MIN, Z_MAX);
+  };
+  function zoomBar() {
+    return '<div class="ag-ztools"><span class="ag-zhint">也可以 Ctrl／⌘＋滾輪、兩指捏合；放大後拖曳移動</span><div class="ag-zbar" role="group" aria-label="星圖放大縮小">' +
+      '<button type="button" data-agz="out" aria-label="縮小">－</button><button type="button" data-agz="reset" class="ag-zpct" aria-label="回到原本大小">100%</button>' +
+      '<button type="button" data-agz="in" aria-label="放大">＋</button></div></div>';
+  }
+  function zoomable(el) {
+    const view = el.querySelector('.ag-view'), stage = el.querySelector('.ag-stage'), bar = el.querySelector('.ag-zbar');
+    const none = { dispose() {}, refit() {} };
+    if (!view || !stage || !bar || typeof view.addEventListener !== 'function') return none;
+    const box = () => ({ w: view.clientWidth, h: view.clientHeight });
+    const paint = () => {
+      const z = zoomView.z;
+      stage.style.setProperty('--agz', String(z));
+      stage.style.setProperty('--agt', String(zoomText(z)));
+      view.classList.toggle('is-zoomed', z > 1);
+      bar.querySelector('[data-agz="reset"]').textContent = Math.round(z * 100) + '%';
+      bar.querySelector('[data-agz="out"]').disabled = z <= Z_MIN;
+      bar.querySelector('[data-agz="in"]').disabled = z >= Z_MAX;
+    };
+    const remember = () => {
+      const { w, h } = box();
+      if (!w || !h) return;
+      zoomView.fx = (view.scrollLeft + w / 2) / (w * zoomView.z);
+      zoomView.fy = (view.scrollTop + h / 2) / (h * zoomView.z);
+    };
+    const go = (next, px, py) => {
+      const { w, h } = box();
+      if (!w || !h) return;
+      const r = zoomAt(zoomView.z, next, view.scrollLeft, view.scrollTop, px == null ? w / 2 : px, py == null ? h / 2 : py, w, h);
+      zoomView.z = r.z; paint();
+      view.scrollLeft = r.left; view.scrollTop = r.top;
+      remember();
+    };
+    // 掛載與視窗大小改變時：照記下的倍數畫，框中心對回原本看的地方
+    const refit = () => {
+      const { w, h } = box();
+      paint();
+      if (!w || !h) return;
+      view.scrollLeft = zoomView.fx * w * zoomView.z - w / 2;
+      view.scrollTop = zoomView.fy * h * zoomView.z - h / 2;
+    };
+    const at = e => { const r = view.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const onBar = e => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-agz]') : null;
+      if (!b || b.disabled) return;
+      const k = b.getAttribute('data-agz');
+      go(k === 'reset' ? 1 : zoomStep(zoomView.z, k === 'in' ? 1 : -1));
+      settle(el);
+    };
+    // Ctrl／⌘＋滾輪（Chrome 的觸控板捏合也是這個）：以游標為中心；沒按 Ctrl／⌘ 的滾輪照常捲動
+    const onWheel = e => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const [px, py] = at(e), dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      go(zoomView.z * Math.exp(-clamp(dy, -100, 100) * 0.0025), px, py);
+      settle(el);
+    };
+    // 兩指捏合（手機、平板）：兩指中點下的東西跟著手指走
+    let pinch = null;
+    const two = e => { const r = view.getBoundingClientRect(), a = e.touches[0], b = e.touches[1];
+      return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
+    const onTouchStart = e => {
+      if (e.touches.length !== 2) return;
+      const t = two(e), { w, h } = box();
+      if (!t.d || !w) return;
+      pinch = { d: t.d, z: zoomView.z, fx: (view.scrollLeft + t.x) / (w * zoomView.z), fy: (view.scrollTop + t.y) / (h * zoomView.z) };
+    };
+    const onTouchMove = e => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const t = two(e), { w, h } = box();
+      zoomView.z = clamp(pinch.z * t.d / pinch.d, Z_MIN, Z_MAX); paint();
+      view.scrollLeft = pinch.fx * w * zoomView.z - t.x; view.scrollTop = pinch.fy * h * zoomView.z - t.y;
+    };
+    const onTouchEnd = e => { if (pinch && e.touches.length < 2) { pinch = null; remember(); settle(el); } };
+    // Safari 的觸控板捏合
+    let g0 = null;
+    const onGesture = e => {
+      if (pinch) return;
+      e.preventDefault();
+      if (e.type === 'gesturestart') g0 = zoomView.z;
+      else if (e.type === 'gesturechange' && g0 != null) { const [px, py] = at(e); go(g0 * e.scale, px, py); }
+      else { g0 = null; settle(el); }
+    };
+    // 滑鼠拖曳移動：移動超過 5px 才算拖曳，放開後那一下不算點擊（不會開到節點詳情）
+    let drag = null, swallow = false;
+    const onDown = e => {
+      swallow = false;
+      if (e.pointerType !== 'mouse' || e.button !== 0 || zoomView.z <= 1) return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: view.scrollLeft, top: view.scrollTop, moved: false };
+    };
+    const onMove = e => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 5) return;
+        drag.moved = true; view.classList.add('is-drag');
+        if (view.setPointerCapture) view.setPointerCapture(drag.id);
+      }
+      view.scrollLeft = drag.left - dx; view.scrollTop = drag.top - dy;
+    };
+    const onUp = () => { if (drag && drag.moved) { swallow = true; view.classList.remove('is-drag'); remember(); } drag = null; };
+    const onClickCapture = e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } };
+    const on = [[bar, 'click', onBar], [view, 'wheel', onWheel, { passive: false }], [view, 'touchstart', onTouchStart, { passive: true }],
+      [view, 'touchmove', onTouchMove, { passive: false }], [view, 'touchend', onTouchEnd], [view, 'touchcancel', onTouchEnd],
+      [view, 'gesturestart', onGesture], [view, 'gesturechange', onGesture], [view, 'gestureend', onGesture],
+      [view, 'pointerdown', onDown], [view, 'pointermove', onMove], [view, 'pointerup', onUp], [view, 'pointercancel', onUp],
+      [view, 'click', onClickCapture, true], [view, 'scroll', () => { if (!pinch && g0 == null) remember(); }, { passive: true }]];
+    on.forEach(([t, type, f, o]) => t.addEventListener(type, f, o));
+    refit();
+    return { refit, dispose() { on.forEach(([t, type, f, o]) => t.removeEventListener(type, f, o)); } };
+  }
+
   function emptyHtml() {
     return '<section class="ag ag-none"><h2>Agent 動態</h2><p>還沒有收到 Agent 動態。Mac 上的收集工具每小時送一次；送到之後這裡會顯示總指揮、Dot、各個 Muse、上架平台與工具的即時狀態。</p></section>';
   }
@@ -313,11 +444,12 @@
     };
     el.addEventListener('click', onClick);
     show('overview');
+    const zoom = zoomable(el);
     settle(el);
-    const onResize = () => settle(el);
+    const onResize = () => { zoom.refit(); settle(el); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
-    return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
+    return () => { el.removeEventListener('click', onClick); zoom.dispose(); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
 
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, zoomAt, zoomStep, zoomText, zoomView };
 })();
