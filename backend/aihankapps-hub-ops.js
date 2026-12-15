@@ -110,7 +110,7 @@ async function ingest(pool, actor, kind, body, { now = Date.now } = {}) {
     const row = (await pool.query(`INSERT INTO ${OPS_TABLE} (kind, payload, at) VALUES ($1, $2::jsonb, $3) RETURNING *`,
         [kind, JSON.stringify(payload), new Date(now())])).rows[0];
     // Keep the latest per kind plus the last 24 hours; older rows go on every write.
-    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE at < $1`, [new Date(now() - KEEP_MS)]);
+    await pool.query(`DELETE FROM ${OPS_TABLE} WHERE at < $1 AND id NOT IN (SELECT MAX(id) FROM ${OPS_TABLE} GROUP BY kind)`, [new Date(now() - KEEP_MS)]);
     return { kind, at: isoMs(row.at) };
 }
 
