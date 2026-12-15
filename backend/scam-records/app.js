@@ -9,7 +9,7 @@ const WARNINGS={
 };
 const statusLabel = t => t.classification==='confirmed'?'詐騙':'疑似詐騙';
 const labels = { draft:'草稿',public:'公開中',withdrawn:'已下架' };
-const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請','appeal-upheld':'更正申請成立','appeal-note':'更正備註'};
+const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖','image-deleted':'刪除遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請','appeal-upheld':'更正申請成立','appeal-note':'更正備註'};
 const fields = {platform:'平台',title:'標題',firstSeen:'首次發現日期',comparison:'對照摘要',basis:'判斷依據',handling:'處理方式',sourceUrls:'原始證據網址',accountName:'公開帳號名稱',accountUrl:'公開帳號連結',posts:'貼文證據',contacts:'公開聯絡方式',classification:'判斷狀態',lastSeen:'最近出現日期',flags:'警訊標籤',images:'截圖',state:'狀態',appeals:'更正申請'};
 const errors = { SEARCH_LIMIT:'搜尋太頻繁，請一分鐘後再查。', REPORT_LIMIT:'這個時段的回報已達上限，請一小時後再試。', ORIGIN:'請從這個網站的頁面操作。', INVALID:'內容有缺漏，或格式不符。', FORBIDDEN:'請先登入管理中樞，並確認有相應權限。', NOT_FOUND:'找不到這筆公開紀錄。', UNAVAILABLE:'目前讀不到資料，沒有確認儲存成功。', PRIVATE_TEXT:'內容含有不應公開的個人資料或密碼，請先遮蔽。', STATE:'紀錄狀態已變更，請重新整理。', REVIEW_REQUIRED:'需要至少兩筆原始來源、一張遮蔽截圖，以及人工逐項確認。', IMAGE_LIMIT:'每筆草稿最多六張遮蔽截圖。', APPEAL_LIMIT:'這個時段的更正申請已達上限。', DUPLICATE:'同樣的更正申請已收到。' };
 const topicNames = {mistaken:'紀錄有誤',compromised:'帳號曾被盜用',other:'其他更正'};

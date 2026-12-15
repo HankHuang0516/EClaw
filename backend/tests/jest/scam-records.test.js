@@ -61,6 +61,36 @@ test('muse creates a draft, edits and adds a metadata-stripped image; only manag
     await a.get(uri+'/cases/'+target+'/images/'+added.body.id).expect(404);
     expect(f.rows().events.map(e=>e.action)).toEqual(['created','edited','image-added','published','withdrawn']);
 });
+test('only manager deletes a draft evidence image, with audit; public image deletion is refused',async()=>{
+    const f=setup(), a=await request(f.app);
+    const created=await muse(a.post(uri+'/manage'),f).send(sample).expect(201);
+    const target=created.body.id, url=uri+'/manage/'+target;
+    const payload={redacted:true,image:img.toString('base64'),capturedAt:'2026-12-14T08:00:00Z',sourceUrl:firstSource};
+    const first=await muse(a.post(url+'/images'),f).send(payload).expect(201);
+    const secondImg=await muse(a.post(url+'/images'),f).send(payload).expect(201);
+    // Non-manager (muse) and anonymous cannot delete; image stays.
+    await muse(a.delete(url+'/images/'+first.body.id),f).expect(403);
+    await a.delete(url+'/images/'+first.body.id).expect(403);
+    expect(f.rows().images.map(x=>x.id)).toContain(first.body.id);
+    // Commander deletes one draft image; audit event records actor and image id.
+    await manager(a.delete(url+'/images/'+first.body.id),f).expect(200,{deleted:true,id:first.body.id});
+    expect(f.rows().images.map(x=>x.id)).not.toContain(first.body.id);
+    await manager(a.get(url+'/images/'+first.body.id),f).expect(404);
+    // Admin deletes the other draft image; repeat deletion is 404 without another audit event.
+    await admin(a.delete(url+'/images/'+secondImg.body.id)).expect(200);
+    await admin(a.delete(url+'/images/'+secondImg.body.id)).expect(404);
+    const deletions=f.rows().events.filter(e=>e.action==='image-deleted');
+    expect(deletions.map(e=>[e.actor,e.changed,e.reason])).toEqual([
+        ['commander',['images'],'刪除草稿證據圖 '+first.body.id],
+        ['admin',['images'],'刪除草稿證據圖 '+secondImg.body.id]
+    ]);
+    // Once public, deletion is refused and the public image remains available.
+    await manager(a.delete(uri+'/manage/'+id+'/images/'+imageId),f).expect(409);
+    await admin(a.delete(uri+'/manage/'+id+'/images/'+imageId)).expect(409);
+    await a.get(uri+'/cases/'+id+'/images/'+imageId).expect(200);
+    expect(f.rows().images.map(x=>x.id)).toContain(imageId);
+    expect(f.rows().events.filter(e=>e.case_id===id&&e.action==='image-deleted')).toHaveLength(0);
+});
 test.each(['加入 LINE ID：測試用值','電子郵件是 qa@example.invalid','https://example.invalid','請致電 0912-345-678'])(
     'draft guard rejects contact material before writes: %s', async input=>{
         const f=setup(), a=await request(f.app);
