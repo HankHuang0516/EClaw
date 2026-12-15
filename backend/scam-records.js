@@ -7,6 +7,7 @@ const { rateLimit } = require('express-rate-limit');
 const sharp = require('sharp');
 const inbox = require('./aihankapps-hub-inbox');
 const { identify, MUSE_IDS } = require('./aihankapps-hub-mailbox');
+const commander = require('./aihankapps-hub-commander');
 
 const PLATFORM = ['Threads', 'Facebook', 'Instagram', 'LINE', '其他'];
 const FLAGS = ['prepay-shipping','move-to-line','copied-post','unusually-cheap','pressure'];
@@ -243,7 +244,7 @@ async function find(db,id,locked = false) {
     return row;
 }
 
-function createRouter({ getPool,isReady,isAdmin,secret,getHolder = async () => null, origins = ['https://eclawbot.com','https://www.eclawbot.com'], log = console }) {
+function createRouter({ getPool,isReady,isAdmin,secret,getHolder = () => commander.currentHolder(getPool()), origins = ['https://eclawbot.com','https://www.eclawbot.com'], log = console }) {
     const r = express.Router();
     const json = express.json({limit:'2mb'});
     const appealJson = express.json({limit:'12kb'});
