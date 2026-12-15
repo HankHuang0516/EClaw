@@ -15,19 +15,19 @@ const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, a
 const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
 
 // In-memory pool emulating only the commander module's statement shapes.
-function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 } } } = {}) {
+function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
-        seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(), notes: [],
+        seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
+        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [],
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
-        if (/^(CREATE|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory)/.test(sql)) return rows([]);
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat')) return rows([data.seat]);
-        if (sql.startsWith('SELECT detail FROM aihankapps_hub_sources')) {
+        if (/^(CREATE|ALTER TABLE|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat WHERE')) return rows([data.seat]);
+        if (sql.startsWith('SELECT detail, collected_at FROM aihankapps_hub_sources')) {
             if (!usage) return rows([]);
-            return rows([{ detail: { agents: { nodes: Object.entries(usage).map(([label, u]) => ({ id: label, label, usage: u })) } } }]);
+            return rows([{ collected_at: collectedAt, detail: { agents: { nodes: Object.entries(usage).map(([label, u]) => ({ id: label, label, usage: u })) } } }]);
         }
         if (sql.startsWith('SELECT version FROM aihankapps_hub_commander_handbook_reads')) {
             const v = data.reads.get(args[0]);
@@ -70,6 +70,12 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commands ORDER BY')) {
             return rows(data.commands.slice(-50).reverse());
         }
+        if (sql.startsWith("UPDATE aihankapps_hub_commands SET state = 'refused'")) {
+            for (const c of data.commands) if (c.requested_by === args[0] && c.state === 'queued') {
+                c.state = 'refused'; c.output = args[1]; c.completed_at = args[2];
+            }
+            return rows([]);
+        }
         if (sql.startsWith('UPDATE aihankapps_hub_commands SET state')) {
             const cmd = data.commands.find(c => c.id === args[0] && c.state === 'queued');
             if (!cmd) return rows([]);
@@ -88,9 +94,37 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
         if (sql.startsWith('SELECT * FROM aihankapps_hub_reviews')) {
             return rows(data.reviews.filter(r => r.repo === args[0] && r.pr === args[1]).slice().reverse());
         }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_seat_history')) {
+            const h = { id: data.history.length + 1, at: args[0], by: args[1], from_holder: args[2], to_holder: args[3], note: args[4] };
+            data.history.push(h); return rows([h]);
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat_history')) return rows(data.history.slice(-5).reverse());
+        if (sql.startsWith('UPDATE aihankapps_hub_commander_seat SET handbook_current')) {
+            data.seat.handbook_current = args[0]; return rows([data.seat]);
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commands WHERE id')) {
+            const c = data.commands.find(x => x.id === args[0]); return rows(c ? [c] : []);
+        }
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes')) {
+            const since = args[0].getTime();
+            return rows([{ n: data.notes.filter(n => n.created_at && n.created_at.getTime() >= since).length }]);
+        }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks')) {
+            const t = data.tasks.find(x => x.id === args[0]); return rows(t ? [t] : []);
+        }
+        if (sql.startsWith('UPDATE aihankapps_hub_tasks SET status')) {
+            const t = data.tasks.find(x => x.id === args[0]);
+            [t.status, t.coder, t.pr_urls, t.merge_sha, t.evidence, t.blocked_from, t.blocked_by] = args.slice(1);
+            return rows([t]);
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_task_events')) {
+            const at = new Date(EPOCH + data.events.length);
+            data.events.push({ task_id: args[0], actor: args[1], from_status: args[2], to_status: args[3], note: args[4], at });
+            return rows([{ at }]);
+        }
         if (sql.startsWith('INSERT INTO aihankapps_hub_notes')) {
             const note = { ref: args[0], app_id: args[1], state: args[2], title: args[3], note: args[4],
-                ask: args[5], standalone: args[6], by_who: args[7] };
+                ask: args[5], standalone: args[6], by_who: args[7], created_at: new Date(EPOCH) };
             data.notes.push(note);
             return rows([{ ref: note.ref, state: note.state, updated_at: new Date(EPOCH) }]);
         }
@@ -107,8 +141,18 @@ async function setup(options = {}) {
         getPool: () => pool, secret: SECRET, version: '1',
         isAdmin: async req => req.get('x-test-admin') === '1' &&
             (['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN),
-        disabled: options.disabled || new Set(), now: options.now || (() => EPOCH),
+        ...(options.omitDisabled ? {} : { disabled: options.disabled || new Set() }),
+        now: options.now || (() => EPOCH),
         log: { error: jest.fn(), log: jest.fn() },
+    });
+    tasks.mount(router, {
+        getPool: () => pool, secret: SECRET, version: '1',
+        isAdmin: async req => req.get('x-test-admin') === '1' &&
+            (['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN),
+        disabled: options.disabled || new Set(), now: options.now || (() => EPOCH),
+        getHolder: () => commander.currentHolder(pool),
+        sendMessage: async (client, fromId, mail) => { pool.data.mail.push({ fromId, ...mail }); return {}; },
+        log: { error: jest.fn() },
     });
     app.use(API, router);
     return { client: await request(app), pool };
@@ -192,8 +236,8 @@ describe('command queue', () => {
     test('hourly limits: 30 total, 4 deploy, 6 merge, 2 pace.kick', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
-        for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'main' }).expect(201);
-        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'main' }).expect(429);
+        for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
+        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
         for (let i = 0; i < 6; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
         await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 9, head: 'abcdef123' }).expect(429);
         for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
@@ -262,12 +306,12 @@ describe('board permissions for the holder', () => {
         expect(tasks.decideTransition(awaiting, 'commander', input('accepted')).next.status).toBe('accepted');
     });
 
-    test('awaiting acceptance shows the holder as 總指揮（muse-N）', () => {
+    test('awaiting acceptance shows the holder as 總指揮 Muse N 號', () => {
         const shown = tasks.present({ ...task, status: 'awaiting_acceptance', priority: 'P1',
             pr_urls: ['https://github.com/HankHuang0516/EClaw/pull/5660'],
             created_at: EPOCH, updated_at: EPOCH }, EPOCH, 'muse-5');
         expect(shown.waitingFor).toBe('muse-5');
-        expect(shown.waitingLabel).toBe('總指揮（muse-5）');
+        expect(shown.waitingLabel).toBe('總指揮 Muse 5 號');
         // Executor merge checks read the implementer and PR URL off the card (v1.2).
         expect(shown.claimedBy).toBe('muse-2');
         expect(shown).toHaveProperty('coder');
@@ -275,22 +319,240 @@ describe('board permissions for the holder', () => {
     });
 });
 
-describe('escalate alerts (v1.2)', () => {
-    test('holder, commander and console write a masked commander-escalate hub alert; others 403', async () => {
+describe('escalate alerts (v1.3)', () => {
+    async function escalateCommand(client) {
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const cmd = await sendCmd(client, 'muse-5', 'escalate', { text: '急件' }).expect(201);
+        return cmd.body.command.id;
+    }
+    test('only console/commander write, commandId required, by comes from the command record', async () => {
         const { client, pool } = await setup();
-        await seatTo(client, 'commander', 'muse-5').expect(200);
-        await client.post(API + '/alerts').set(auth('muse-6')).send({ text: '急件' }).expect(403);
-        await client.post(API + '/alerts').set(auth('muse-5')).send({ text: 'x'.repeat(501) }).expect(400);
-        await client.post(API + '/alerts').set(auth('muse-5')).send({ kind: 'other', text: '急件' }).expect(400);
+        const commandId = await escalateCommand(client);
+        // Holder must go through the escalate verb, not POST /alerts directly.
+        await client.post(API + '/alerts').set(auth('muse-5'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId }).expect(403);
+        await client.post(API + '/alerts').set(auth('muse-6'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId }).expect(403);
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件' }).expect(400); // no commandId
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId: 9999 }).expect(400);
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId, by: 'muse-9' }).expect(400); // by not accepted
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'other', text: '急件', commandId }).expect(400);
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: 'x'.repeat(501), commandId }).expect(400);
         const res = await client.post(API + '/alerts').set(auth('console'))
-            .send({ kind: 'commander-escalate', text: '需要 Claude 看：Bearer <redacted>' }).expect(201);
-        expect(res.body.alert).toMatchObject({ kind: 'commander-escalate', by: 'console' });
+            .send({ kind: 'commander-escalate', text: '需要 Claude 看', commandId }).expect(201);
+        expect(res.body.alert.by).toBe('muse-5'); // from the command, not the request
+        expect(pool.data.notes[0]).toMatchObject({ state: 'human', standalone: true, by_who: 'muse-5' });
+    });
+
+    test('switch off: console escalate 423; hourly cap 6 then 429', async () => {
+        const { client } = await setup();
+        const commandId = await escalateCommand(client);
+        await client.post(API + '/seat/switch').set(auth('admin')).send({ enabled: false }).expect(200);
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '急件', commandId }).expect(423);
+        await enable(client).expect(200);
+        for (let i = 0; i < 6; i++) {
+            await client.post(API + '/alerts').set(auth('console'))
+                .send({ kind: 'commander-escalate', text: '急件 ' + i, commandId }).expect(201);
+        }
+        await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '第七筆', commandId }).expect(429);
+    });
+
+    test('SHA, long paths and key prefixes are masked, not 503', async () => {
+        const { client, pool } = await setup();
+        const commandId = await escalateCommand(client);
+        const sha = 'a1b2c3d4e5'.repeat(4);
+        const res = await client.post(API + '/alerts').set(auth('console')).send({
+            kind: 'commander-escalate', commandId,
+            text: 'head ' + sha + ' 在 /Users/hank/some/very/long/path/to/the/file.js，鑰匙 sk-livefake123456789 與 Bearer abcdefghijklmnop',
+        }).expect(201);
+        expect(res.body.alert.text).not.toContain(sha);
+        expect(res.body.alert.text).not.toContain('/Users/hank/some/very/long/path');
+        expect(res.body.alert.text).not.toContain('sk-livefake');
         expect(res.body.alert.text).not.toContain('abcdefghijklmnop');
-        expect(pool.data.notes).toHaveLength(1);
-        expect(pool.data.notes[0]).toMatchObject({ state: 'human', standalone: true, by_who: 'console' });
-        expect(pool.data.notes[0].ref).toMatch(/^human-commander-escalate-/);
-        expect(pool.data.notes[0].ask).not.toContain('abcdefghijklmnop');
-        await client.post(API + '/alerts').set(auth('muse-5')).send({ text: '現任急件' }).expect(201);
-        await client.post(API + '/alerts').set(auth('commander')).send({ text: '總指揮急件' }).expect(201);
+        expect(pool.data.notes[0].ask).toBe(res.body.alert.text);
+    });
+});
+
+describe('review fixes 1-11 (v1.3)', () => {
+    async function seated() {
+        const ctx = await setup();
+        await seatTo(ctx.client, 'admin', 'muse-5').expect(200);
+        await enable(ctx.client).expect(200);
+        return ctx;
+    }
+
+    test('1: prototype verbs cannot bypass the whitelist', async () => {
+        const { client, pool } = await seated();
+        for (const verb of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+            await sendCmd(client, 'muse-5', verb, {}).expect(400);
+        }
+        expect(pool.data.commands).toHaveLength(0);
+    });
+
+    test('5: disabled muse with usage cannot sit; default disabled list comes from the environment', async () => {
+        const { client } = await setup({ disabled: new Set(['muse-8']) });
+        await seatTo(client, 'admin', 'muse-8').expect(409); // has usage, but disabled
+        process.env.AIHANKAPPS_HUB_MAILBOX_DISABLED = 'muse-8';
+        try {
+            const env = await setup({ omitDisabled: true });
+            await seatTo(env.client, 'admin', 'muse-8').expect(409);
+        } finally { delete process.env.AIHANKAPPS_HUB_MAILBOX_DISABLED; }
+    });
+
+    test('6: current handbook version gates non-admin handover; self-report above current 400', async () => {
+        const { client } = await setup();
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ current: 3 }).expect(403);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 3 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 4 }).expect(400);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 2 }).expect(200);
+        await seatTo(client, 'commander', 'muse-6').expect(409); // read v2, current is v3
+        await seatTo(client, 'admin', 'muse-6').expect(200); // admin exempt
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 3 }).expect(200);
+        await seatTo(client, 'muse-6', 'muse-5').expect(200); // holder handover, read current
+        const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
+        expect(seat.body.seat.handbookCurrent).toBe(3);
+    });
+
+    test('9/10: pr.merge card optional; kids.deploy branch optional but must be the default', async () => {
+        const { client } = await seated();
+        const merged = await sendCmd(client, 'muse-5', 'pr.merge',
+            { repo: 'HankHuang0516/EClaw', number: 1, head: 'abcdef123', card: 38 }).expect(201);
+        expect(merged.body.command.args.card).toBe(38);
+        await sendCmd(client, 'muse-5', 'pr.merge',
+            { repo: 'HankHuang0516/EClaw', number: 1, head: 'abcdef123', card: 0 }).expect(400);
+        await sendCmd(client, 'muse-5', 'pr.merge',
+            { repo: 'HankHuang0516/EClaw', number: 1, head: 'abcdef123', card: '38' }).expect(400);
+        const deploy = await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'chinesewords' }).expect(201);
+        expect(deploy.body.command.args.branch).toBe('art/b-impl');
+        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'chinesewords', branch: 'main' }).expect(400);
+        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
+        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'art/b-impl' }).expect(400);
+    });
+
+    test('11: control characters in result output become spaces, newline/tab kept', async () => {
+        const { client } = await seated();
+        const cmd = await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        const res = await client.post(API + '/commands/' + cmd.body.command.id + '/result').set(auth('console'))
+            .send({ state: 'done', output: 'a\u001b[31mred\u0007\n\tb' }).expect(200);
+        expect(res.body.command.output).toBe('a [31mred \n\tb');
+        const cmd2 = await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        await client.post(API + '/commands/' + cmd2.body.command.id + '/result').set(auth('console'))
+            .send({ state: 'queued', output: 'x' }).expect(400); // bad state value
+    });
+
+    test('extra fields and __proto__ in args are refused; reviews by cannot be supplied', async () => {
+        const { client } = await seated();
+        await sendCmd(client, 'muse-5', 'pace.report', { extra: 1 }).expect(400);
+        await client.post(API + '/commands').set(auth('muse-5')).set('Content-Type', 'application/json')
+            .send('{"verb":"pace.report","args":{"__proto__":{"polluted":true}}}').expect(400);
+        expect({}.polluted).toBeUndefined();
+        await client.post(API + '/reviews').set(auth('muse-9')).send({
+            repo: 'HankHuang0516/EClaw', pr: 1, head: 'a'.repeat(40), verdict: 'ship', by: 'commander',
+        }).expect(400);
+    });
+
+    test('commands older than an hour do not count toward the cap', async () => {
+        let clock = EPOCH;
+        const { client } = await setup({ now: () => clock });
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
+        await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(429);
+        clock = EPOCH + 3600001;
+        await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
+    });
+
+    test('masking covers Google keys, live payment keys, JWT, PEM and password=', () => {
+        const masked = commander.maskSecrets([
+            'AIza' + 'A'.repeat(35), 'sk_live_' + 'B'.repeat(24), 'rk_live_' + 'C'.repeat(24),
+            'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart',
+            '-----BEGIN RSA PRIVATE KEY-----\nabc123\n-----END RSA PRIVATE KEY-----',
+            'password=hunter2secret',
+        ].join(' '));
+        for (const leak of ['AIza', 'sk_live_', 'rk_live_', 'eyJhbGci', 'PRIVATE KEY', 'hunter2secret']) {
+            expect(masked).not.toContain(leak);
+        }
+    });
+
+    test('usage snapshot older than 2 hours counts as unreadable', async () => {
+        const stale = await setup({ collectedAt: new Date(EPOCH - 2 * 3600000 - 1) });
+        await seatTo(stale.client, 'admin', 'muse-5').expect(409);
+        const fresh = await setup({ collectedAt: new Date(EPOCH - 2 * 3600000 + 60000) });
+        await seatTo(fresh.client, 'admin', 'muse-5').expect(200);
+    });
+
+    test('seat changes are recorded; old holder queued commands are refused 已換人', async () => {
+        const { client, pool } = await seated();
+        const cmd = await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        await client.post(API + '/seat').set(auth('admin')).send({ to: 'muse-6', note: '交班' }).expect(200);
+        expect(pool.data.commands.find(c => c.id === cmd.body.command.id))
+            .toMatchObject({ state: 'refused', output: '已換人' });
+        const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
+        expect(seat.body.seat.history[0]).toMatchObject({ by: 'admin', from: 'muse-5', to: 'muse-6', note: '交班' });
+    });
+
+    test('dot and duet-ro are refused on every write endpoint', async () => {
+        const { client } = await seated();
+        for (const actor of ['dot', 'duet-ro']) {
+            await seatTo(client, actor, 'muse-6').expect(403);
+            await client.post(API + '/seat/handbook').set(auth(actor)).send({ version: 1 }).expect(403);
+            await client.post(API + '/seat/switch').set(auth(actor)).send({ enabled: false }).expect(403);
+            await sendCmd(client, actor, 'pace.report', {}).expect(403);
+            await client.get(API + '/commands?state=queued').set(auth(actor)).expect(403);
+            await client.post(API + '/commands/1/result').set(auth(actor)).send({ state: 'done', output: 'x' }).expect(403);
+            await client.get(API + '/commands?mine=1').set(auth(actor)).expect(403);
+            await client.get(API + '/commands?recent=50').set(auth(actor)).expect(403);
+            await client.post(API + '/alerts').set(auth(actor))
+                .send({ kind: 'commander-escalate', text: '急件', commandId: 1 }).expect(403);
+            await client.post(API + '/reviews').set(auth(actor)).send({
+                repo: 'HankHuang0516/EClaw', pr: 1, head: 'a'.repeat(40), verdict: 'ship',
+            }).expect(403);
+            await client.get(API + '/reviews?repo=HankHuang0516/EClaw&pr=1').set(auth(actor)).expect(403);
+        }
+    });
+});
+
+describe('board: holder self-acceptance, sender identity, revocation (3/4)', () => {
+    function seedTask(pool, claimedBy) {
+        const task = { id: pool.data.tasks.length + 1, title: 't', requirements: 'r', acceptance: 'a',
+            kind: 'code', repo: null, priority: 'P2', status: 'awaiting_acceptance', claimed_by: claimedBy,
+            coder: null, pr_urls: [], merge_sha: null, evidence: 'e', blocked_from: null, blocked_by: null,
+            created_by: 'commander', created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
+        pool.data.tasks.push(task);
+        return task;
+    }
+    const move = (client, id, actor, to, extra = {}) =>
+        client.post(API + '/tasks/' + id + '/transition').set(auth(actor)).send({ to, ...extra });
+
+    test('holder cannot accept or reopen own card (full request); notices use holder identity', async () => {
+        const { client, pool } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        const own = seedTask(pool, 'muse-5');
+        await move(client, own.id, 'muse-5', 'accepted').expect(403);
+        await move(client, own.id, 'muse-5', 'reopened', { note: '退回' }).expect(403);
+        const other = seedTask(pool, 'muse-2');
+        await move(client, other.id, 'muse-5', 'accepted').expect(200);
+        expect(pool.data.mail.at(-1).fromId).toBe('muse-5'); // not commander
+        expect(pool.data.mail.at(-1).body).toContain('總指揮（muse-5）');
+    });
+
+    test('awaiting-acceptance notice also goes to the holder; replaced holder loses board powers at once', async () => {
+        const { client, pool } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        const task = seedTask(pool, 'muse-2');
+        task.status = 'claimed';
+        await move(client, task.id, 'muse-2', 'awaiting_acceptance', { evidence: '證據' }).expect(200);
+        expect(pool.data.mail.map(m => m.to).sort()).toEqual(['commander', 'muse-5']);
+        await seatTo(client, 'admin', 'muse-6').expect(200);
+        await move(client, task.id, 'muse-5', 'accepted').expect(409); // powers revoked immediately
+        await move(client, task.id, 'muse-6', 'accepted').expect(200);
     });
 });

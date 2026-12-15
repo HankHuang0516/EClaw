@@ -1,11 +1,12 @@
-/* 總指揮席位區 (看板 #38): seat holder, master switch, last 50 commands. */
+/* 總指揮席位區 (看板 #38): seat holder, master switch, handovers, last 50 commands.
+   Colours come from the hub theme variables so dark mode stays readable. */
 .commander-seat {
   margin: 0 0 20px;
   padding: 16px;
-  border: 1px solid var(--line, #ddd);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--card, #fff);
-  color: var(--text, #222);
+  background: var(--panel);
+  color: var(--ink);
 }
 .commander-head {
   display: flex;
@@ -15,8 +16,17 @@
   flex-wrap: wrap;
 }
 .commander-head h2 { margin: 0; font-size: 20px; }
-.commander-switch { min-height: 40px; }
+.commander-switch { min-height: 40px; color: var(--ink); }
 .commander-status { margin: 10px 0 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.commander-history {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+}
 .commander-commands {
   display: grid;
   gap: 10px;
@@ -26,8 +36,9 @@
 }
 .commander-command {
   padding: 10px 12px;
-  border: 1px solid var(--line, #ddd);
+  border: 1px solid var(--line);
   border-radius: 10px;
+  background: var(--panel-2);
   min-width: 0;
 }
 .commander-command-head {
@@ -37,23 +48,31 @@
   flex-wrap: wrap;
 }
 .commander-state { font-weight: 700; }
-.commander-command.is-done .commander-state { color: #1a7f37; }
+.commander-command.is-done .commander-state { color: var(--ok-ink); }
 .commander-command.is-refused .commander-state,
-.commander-command.is-failed .commander-state { color: #b3261e; }
-.commander-command.is-queued .commander-state { color: #8a6d00; }
-.commander-meta { opacity: .75; font-size: 13px; }
+.commander-command.is-failed .commander-state { color: var(--crit-ink); }
+.commander-command.is-queued .commander-state { color: var(--warn-ink); }
+.commander-meta { color: var(--ink-3); font-size: 13px; }
+.commander-args {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
 .commander-output {
   margin: 8px 0 0;
   padding: 8px;
   border-radius: 8px;
-  background: rgba(127, 127, 127, .12);
+  background: var(--hover);
+  color: var(--ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 13px;
   max-height: 180px;
   overflow: auto;
 }
-.commander-empty { opacity: .75; }
+.commander-empty { color: var(--ink-3); }
+.commander-more { margin-top: 10px; color: var(--ink); }
 @media (max-width: 480px) {
   .commander-seat { padding: 12px; }
   .commander-switch { width: 100%; }

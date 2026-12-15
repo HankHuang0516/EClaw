@@ -109,10 +109,13 @@ function decideTransition(task, actor, input, holder = null) {
     const from = task.status;
     const owner = isMuse(actor) && actor === task.claimed_by;
     const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
-    const supervisorSender = actor === 'admin' ? 'hank' : actor === holder && actor !== 'commander' ? 'commander' : actor;
+    // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
+    const supervisorSender = actor === 'admin' ? 'hank' : actor;
+    const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
     const next = { ...task, status: to };
     const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
     let message = null;
+    const extraMessages = [];
 
     if (to === 'cancelled' && maySupervise) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
@@ -135,11 +138,15 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (['claimed', 'verifying'].includes(from) && to === 'awaiting_acceptance' && owner && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+        // The seat holder is asked to accept too (unless they submitted it themself).
+        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'done', '驗證證據已附在看板，請驗收'));
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
-        message = notice(supervisorSender, task.claimed_by, 'info', actor === 'admin' ? '管理者已驗收結案' : '總指揮已驗收結案');
+        if (actor === task.claimed_by) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
+        if (actor === task.claimed_by) fail('TASK_FORBIDDEN');
         next.status = 'claimed';
-        message = notice(supervisorSender, task.claimed_by, 'info', '驗收退回，原因請看任務紀錄');
+        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
         fail('TASK_TRANSITION');
     }
@@ -147,7 +154,7 @@ function decideTransition(task, actor, input, holder = null) {
         next.blocked_from = null;
         next.blocked_by = null;
     }
-    return { next, message };
+    return { next, message, messages: message ? [message, ...extraMessages] : extraMessages };
 }
 
 function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
@@ -168,7 +175,7 @@ function present(task, now, holder = null) {
         createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
         lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
         waitingFor: waitingFor(task, holder),
-        waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮（' + holder + '）' : '總指揮') : null,
+        waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
         blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
         blockedReason: task.blocked_reason ?? null,
     };
@@ -259,7 +266,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        const { next, message, unchanged } = decideTransition(task, actor, input, holder);
+        const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
         if (unchanged) return present(task, now(), holder);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
             merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, updated_at = clock_timestamp()
@@ -267,7 +274,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
             next.blocked_from, next.blocked_by])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
-        if (message) {
+        for (const message of messages) {
             const { fromId, to, type, body: mailBody } = message;
             try {
                 // A single transaction commits both the state/event and its mailbox receipt. Mail only references
