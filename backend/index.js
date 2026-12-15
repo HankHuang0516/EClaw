@@ -1953,7 +1953,7 @@ app.get('/api/help', (req, res) => {
         dream_buddy_ads: ['dream buddy ads', 'dream-buddy reward', '夢話夥伴廣告', '梦话伙伴广告'],
         paper_beta_feedback: ['paper beta feedback', 'paper-beta-feedback', '紙上彈兵回饋', '纸上弹兵反馈'],
         taaze_demo_share: ['taaze demo', 'taaze-demo', 'demo share', 'demo 分享', '示範分享'],
-        aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据'],
+        aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据', 'wishlist relay', '聊聊代問', '聊聊代问'],
         stray_map_web: ['stray map', 'stray-map', '浪浪地圖', '浪浪地图', '動物通報', '动物通报'],
         dot_progress: ['dot progress', 'dot-progress', 'dot 專案進度', '專案進度', '待決策', 'pending decision', '催進度', 'push progress', 'work timeline', 'work interval', '歷史時程表', '历史时程表', '工作時程', 'gantt', 'schedule', 'planned schedule', '甘特圖', '甘特图', '預計排程', '预计排程'],
         messaging:  ['speakto','broadcast','發訊','reply','transform','message','send','私訊','廣播','メッセージ','送信','메시지','전송','ส่งข้อความ','ข้อความ','ส่ง','gửi tin nhắn','tin nhắn','gửi','phát sóng','kirım pesan','pesan','mengirim','envoyer message','diffusion','enviar mensaje','transmitir','hantar mesej','mesej','menghantar'],
@@ -2058,6 +2058,7 @@ app.get('/api/help', (req, res) => {
             { title: 'Private original operation GIF scoped to batch (admin session only, no storage credentials; omitted batch means legacy01)', curl: `curl -s "${apiBase}/api/aihankapps/hub/qa/timehut/media/01?batch=BATCH_ID_FROM_REVIEW" --cookie /LOCAL/PORTAL_COOKIE_FILE --output review.gif` },
             { title: 'Account sign-ups per app: total, new in 7 and 30 days; status connected | not_connected | none (counts only, admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/accounts" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Whether the current session is an administrator who can open the hub (answers everyone with { admin: true|false } and nothing else)', curl: `curl -s "${apiBase}/api/aihankapps/hub/access" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Wishlist 聊聊代問 (relay) for agents, read-only: pending { pendingCount, needApproval, approvedWaitingSend, observedAt, stale, hasPending } (hasPending null = the count is stale or was never observed: report 無法確認, not 沒有待問) and rooms (code, item, status, step times, buyer questions, seller replies; no buyer identity or post link, and phone numbers and email addresses in the text are masked); ?limit=1-200, default 50 (hub agent passcode: Authorization: Bearer $HUB_PASSCODE, or the admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/relay" -H "Authorization: Bearer $HUB_PASSCODE"` },
             { title: 'Public operations data the hub also reads: worker status and the Wishlist listing summary', curl: `curl -s "${apiBase}/api/aihankapps/ops/latest"` },
             { title: 'Public operations series (ids from /api/aihankapps/ops/catalog; step minute|hour|day|month)', curl: `curl -s "${apiBase}/api/aihankapps/ops/series?ids=wishlist.listed,cpu.total.core&step=hour"` }
         ],
