@@ -70,6 +70,10 @@ function fixture({png,origin='http://127.0.0.1:12345'}={}){
         else if(matches(sql,/UPDATE scam_record_cases SET state='withdrawn'/)) rows.cases.find(x=>x.id===a).state='withdrawn';
         else if(matches(sql,/INSERT INTO scam_record_events/)) rows.events.push({case_id:a,actor:b,action:c,changed:d,reason:e,at:now});
         else if(matches(sql,/INSERT INTO scam_record_images/)) rows.images.push({id:a,case_id:b,image:c,captured_at:d,source_url:e});
+        else if(matches(sql,/DELETE FROM scam_record_images/)){
+            const found=rows.images.find(x=>x.case_id===a&&x.id===b);
+            if(found){rows.images=rows.images.filter(x=>x!==found);result=[{id:found.id}];}
+        }
         else if(matches(sql,/INSERT INTO scam_record_appeals/)) rows.appeals.push({id:a,case_id:b,topic:c,reason:d,at:now});
         else if(matches(sql,/UPDATE scam_record_appeals/)){
             const found=rows.appeals.find(x=>x.id===a&&x.case_id===b&&!x.resolved_at);

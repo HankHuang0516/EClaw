@@ -438,6 +438,17 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
         });
         res.status(201).json({id:iid});
     }));
+    m.delete('/:id/images/:image',manager,guard(async (req,res)=>{
+        const id = idOf(req.params.id), iid = idOf(req.params.image), p = await openPool();
+        await tx(p,async c=>{
+            const row = await find(c,id,true);
+            if (row.state !== 'draft') fail(409,'STATE');
+            const deleted = (await c.query('DELETE FROM scam_record_images WHERE case_id=$1 AND id=$2 RETURNING id',[id,iid])).rows[0];
+            if (!deleted) fail(404,'NOT_FOUND');
+            await event(c,id,req.scamActor,'image-deleted',['images'],'刪除草稿證據圖 '+iid);
+        });
+        res.json({deleted:true,id:iid});
+    }));
     m.post('/:id/review',manager,guard(async (req,res)=>{
         const id = idOf(req.params.id), p = await openPool(), { action }=req.body || {};
         object(req.body,['action','redactionReviewed','confirmationReviewed','reason']);
