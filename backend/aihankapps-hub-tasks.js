@@ -81,8 +81,8 @@ function safePrUrl(value) {
     if (url && !/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/[1-9]\d*\/?$/i.test(url)) fail('TASK_SHAPE');
     return url;
 }
-function newTask(actor, body) {
-    if (!['commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+function newTask(actor, body, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
     shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority']);
     const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
     if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
@@ -104,15 +104,18 @@ function transitionInput(body) {
 }
 
 // Decide without side effects; persistence below owns the concurrency and audit trail.
-function decideTransition(task, actor, input) {
+function decideTransition(task, actor, input, holder = null) {
     const { to, note, evidence, prUrl, mergeSha } = input;
     const from = task.status;
     const owner = isMuse(actor) && actor === task.claimed_by;
-    const maySupervise = actor === 'commander' || actor === 'admin';
+    const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
+    // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
+    const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
     const next = { ...task, status: to };
     const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
     let message = null;
+    const extraMessages = [];
 
     if (to === 'cancelled' && maySupervise) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
@@ -135,11 +138,15 @@ function decideTransition(task, actor, input) {
     } else if (['claimed', 'verifying'].includes(from) && to === 'awaiting_acceptance' && owner && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+        // The seat holder is asked to accept too (unless they submitted it themself).
+        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
-        message = notice(supervisorSender, task.claimed_by, 'info', actor === 'admin' ? '管理者已驗收結案' : '總指揮已驗收結案');
+        if (actor === task.claimed_by) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
+        if (actor === task.claimed_by) fail('TASK_FORBIDDEN');
         next.status = 'claimed';
-        message = notice(supervisorSender, task.claimed_by, 'info', '驗收退回，原因請看任務紀錄');
+        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
         fail('TASK_TRANSITION');
     }
@@ -147,19 +154,19 @@ function decideTransition(task, actor, input) {
         next.blocked_from = null;
         next.blocked_by = null;
     }
-    return { next, message };
+    return { next, message, messages: message ? [message, ...extraMessages] : extraMessages };
 }
 
 function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
-function waitingFor(task) {
+function waitingFor(task, holder = null) {
     if (TERMINAL.includes(task.status)) return null;
     if (task.status === 'open') return 'muse';
-    if (task.status === 'awaiting_acceptance') return 'commander';
+    if (task.status === 'awaiting_acceptance') return holder || 'commander';
     if (task.status === 'coding') return task.coder;
     if (task.status === 'blocked') return task.blocked_by;
     return task.claimed_by;
 }
-function present(task, now) {
+function present(task, now, holder = null) {
     const lastEventAt = isoMs(task.last_event_at ?? task.updated_at);
     return {
         id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
@@ -167,7 +174,9 @@ function present(task, now) {
         prUrls: task.pr_urls, mergeSha: task.merge_sha, evidence: task.evidence,
         createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
         lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
-        waitingFor: waitingFor(task), blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
+        waitingFor: waitingFor(task, holder),
+        waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
+        blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
         blockedReason: task.blocked_reason ?? null,
     };
 }
@@ -220,15 +229,15 @@ async function record(client, taskId, actor, from, to, note) {
     return result.rows[0].at;
 }
 
-async function create(pool, actor, body, now) {
-    const input = newTask(actor, body);
+async function create(pool, actor, body, now, holder = null) {
+    const input = newTask(actor, body, holder);
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority)
             VALUES ($1, $2, $3, $4, $5, 'open', $6, $7) RETURNING *`,
         [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority])).rows[0];
         task.last_event_at = await record(client, task.id, actor, null, 'open', null);
-        return present(task, now());
+        return present(task, now(), holder);
     });
 }
 
@@ -249,7 +258,7 @@ async function claim(pool, id, actor, now) {
     }).catch(constraintError);
 }
 
-async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage) {
+async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage, holder = null) {
     const input = transitionInput(body);
     if (actor === 'duet-ro') fail('TASK_TRANSITION');
     await prepare(pool);
@@ -257,15 +266,15 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        const { next, message, unchanged } = decideTransition(task, actor, input);
-        if (unchanged) return present(task, now());
+        const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
+        if (unchanged) return present(task, now(), holder);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
             merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
             next.blocked_from, next.blocked_by])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
-        if (message) {
+        for (const message of messages) {
             const { fromId, to, type, body: mailBody } = message;
             try {
                 // A single transaction commits both the state/event and its mailbox receipt. Mail only references
@@ -277,7 +286,7 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
                 throw error;
             }
         }
-        return present(updated, now());
+        return present(updated, now(), holder);
     }).catch(constraintError);
 }
 
@@ -286,14 +295,14 @@ const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
         AND from_status IS DISTINCT FROM to_status ORDER BY id DESC LIMIT 1
 ) END AS blocked_reason`;
 
-async function addNote(pool, id, actor, body, now) {
+async function addNote(pool, id, actor, body, now, holder = null) {
     // Deny identities that can never write a note without reading task data.
     if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        if (!['commander', 'admin'].includes(actor) &&
+        if (!['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             !(actor === 'dot' && task.coder === 'dot')) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
@@ -302,13 +311,13 @@ async function addNote(pool, id, actor, body, now) {
         const at = await record(client, id, actor, task.status, task.status, note);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET updated_at = $2
             WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, at])).rows[0];
-        return present({ ...updated, last_event_at: at }, now());
+        return present({ ...updated, last_event_at: at }, now(), holder);
     });
 }
 
 const READ_BASE = `SELECT t.*, (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
     ${BLOCKED_REASON}`;
-async function list(pool, actor, query, now) {
+async function list(pool, actor, query, now, holder = null) {
     const { status, mine } = query;
     if ((status !== undefined && status !== '' && !STATUSES.includes(status)) ||
         (mine !== undefined && mine !== '' && mine !== '1')) fail('TASK_SHAPE');
@@ -319,16 +328,16 @@ async function list(pool, actor, query, now) {
         ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
             t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
     const time = now();
-    return result.rows.map(task => present(task, time));
+    return result.rows.map(task => present(task, time, holder));
 }
 
-async function detail(pool, id, now) {
+async function detail(pool, id, now, holder = null) {
     await prepare(pool);
     const task = (await pool.query(`${READ_BASE},
         (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM ${EVENT_TABLE} e WHERE e.task_id = t.id) AS events
         FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    return { task: present(task, now()), events: task.events.map(presentEvent) };
+    return { task: present(task, now(), holder), events: task.events.map(presentEvent) };
 }
 
 function taskId(value) {
@@ -338,7 +347,7 @@ function taskId(value) {
 }
 
 function mount(router, { getPool, secret, isAdmin, isReady = () => true, version, disabled, now = Date.now,
-    sendMessage, log = console } = {}) {
+    sendMessage, getHolder = async () => null, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '120kb' });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
@@ -365,16 +374,16 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'TASK_SHAPE');
         return next();
     }));
-    api.get('/', guard(async (req, res) => res.json({ success: true, tasks: await list(getPool(), req.taskActor, req.query, now) })));
-    api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now) })));
-    api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now) })));
+    api.get('/', guard(async (req, res) => res.json({ success: true, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
+    api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
+    api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now) })));
     api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
-        req.body, now, sendMessage) })));
+        req.body, now, sendMessage, await getHolder()) })));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
-        req.taskActor, req.body, now) })));
+        req.taskActor, req.body, now, await getHolder()) })));
     api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));
     router.use('/tasks', api);
 }
 
-module.exports = { SCHEMA, STATUSES, STALE_MS, prepare, decideTransition, mount };
+module.exports = { SCHEMA, STATUSES, STALE_MS, prepare, decideTransition, present, mount };
