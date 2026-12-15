@@ -505,6 +505,20 @@ curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer 
 - 原貼文的網址（只回平台）、我們在原貼文留言的原文、核准備註與不代問的原因、是誰核准的。
 - 問題、回覆和商品標題是買家與賣家自己寫的字。回傳前會遮蔽其中的電話（`[已遮蔽電話]`）、電子郵件（`[已遮蔽信箱]`）、網址的查詢參數與帳密段（`?[已遮蔽參數]`），以及像金鑰的長字串（`[已遮蔽字串]`）。這是盡力而為：用國字寫的號碼、通訊軟體的帳號認不出來，長得像電話的編號（例如 0 開頭的 10 碼）也會被一起遮掉。所以這些文字只用來判斷要不要處理，不要轉貼到別處。
 
+## 公開版 Agent 動態（2026-12-15）
+
+Hank：「把APP作品集內的dot專案進度移除 然後把Agent動態移到APP作品集的層級並公開展示，不洩漏任何私密信息」「公開版 Agent 動態上，平台名稱要照實寫，反正對方不知道我的MUSE帳號」。
+
+- 頁面 `/AiHankApps/agents/`（作品集首頁的「Agent 動態」入口；原本的 dot 專案進度入口拿掉了，舊網址 `/AiHankApps/dot-progress/` 302 回作品集首頁，`/api/dot-progress` 照舊）。不用登入。星圖畫風沿用中樞的指揮星系，但檔案是自己的一份（`backend/public/AiHankApps/agents/`），沒有右側明細，也不連到看板或中樞。
+- 端點 `GET /api/aihankapps/agents/public`，不用登入。從中樞收到的快照（`aihankapps_hub_sources` 的 `agents`）**照白名單重建一個新物件**，不是把快照刪掉幾個欄位：
+  - 節點只有 `id`、`kind`、`name`、`status`、`perHour`。名稱：總指揮、Dot、Muse 1…N（只寫號碼，`muse-N` 以外的 Agent 寫 Agent）；平台照實寫（FB、Threads、FB＋Threads、Dcard、露天、蝦皮、旋轉拍賣，不在表上的寫「上架平台」）；工具只有表上的有名字（工作總站、上架核對），其他寫「工具」。
+  - 連線只有 `from`、`to`、`kind`、`perHour`。
+  - 事件只有對得上固定句型的才留下（上架了 N 件、這輪跳過、檢查了 N 件全部通過／M 件待複查、合併了 N 個 PR、派工給、回報完成／卡住、收到派工、開始入職、分頁已自動修復），句子只放名稱和數字；時間取整到分鐘；對不上的整則丟掉（訊息沒送到、批准卡、交接、備註、0 件……）。
+  - 不公開：用量、額外符元、明細、派工與任務編號和標題、事件原文、PR 和檔名、任何自由文字、IP、主機名稱、部署編號。
+  - 記憶體快取 60 秒（同時多個請求只讀一次資料庫）；讀不到時回上一份好的，沒有就 `503 AGENTS_UNAVAILABLE`、`no-store`，記錄只寫錯誤代碼。沒有排程、沒有新表、不輪詢。整份答案有上限（節點 40、連線 80、事件 20、16 KB），超過先丟最舊的事件，再丟次要的連線。
+- 頁面一分鐘最多讀一次端點；分頁看不到時不讀，回到畫面且離上次超過一分鐘才讀。尊重 `prefers-reduced-motion`。字離框至少 6px：星圖上的名稱由 `agents.js` 量過才留（換邊、只留一行或收起來），圓裡的字放不下會縮小。
+- 加新平台、新工具或新事件種類：改 `backend/aihankapps-public-agents.js` 的 `PLATFORMS`／`TOOLS`／`SAY`，同時改頁面的 `agents/i18n.js`（14 種語言）並同步到 `public/shared/i18n.js`，`aihankapps-public-agents*.test.js` 會檢查兩邊一字不差、沒有自由文字。
+
 ## Files
 
 - `backend/aihankapps-hub.js` — access gate, page router, data API.
@@ -519,9 +533,11 @@ curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer 
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
-- `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "管理中樞" link.
+- `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "Agent 動態" and "管理中樞" links.
+- `backend/aihankapps-public-agents.js` — 公開版 Agent 動態: the public endpoint (whitelist rebuild, 60 s cache) and the old dot-progress page redirect.
+- `backend/public/AiHankApps/agents/` — the public page: `index.html`, `agents.css`, `agents.js`, `i18n.js` (14 languages, mirrored in `public/shared/i18n.js`).
 - `tools/aihankapps-hub/` — the operator's collector and the back-end read scripts, and the alert schedule (`triage.js`, `TRIAGE.md`, `triage-runner.zsh`); see its README.
-- `backend/tests/jest/aihankapps-hub.test.js`, `aihankapps-hub-store.test.js`, `aihankapps-hub-inbox.test.js`, `aihankapps-hub-triage.test.js`, `aihankapps-hub-relay.test.js`, plus a real-server block in `admin-auth.test.js`.
+- `backend/tests/jest/aihankapps-hub.test.js`, `aihankapps-hub-store.test.js`, `aihankapps-hub-inbox.test.js`, `aihankapps-hub-triage.test.js`, `aihankapps-hub-relay.test.js`, `aihankapps-public-agents.test.js`, `aihankapps-public-agents-page.test.js`, plus a real-server block in `admin-auth.test.js`.
 
 ## Adding a source
 
