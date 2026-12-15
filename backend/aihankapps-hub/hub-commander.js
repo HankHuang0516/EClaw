@@ -193,6 +193,7 @@
     }
     async function pollChat() {
       if (disposed || document.visibilityState !== 'visible') return;
+      if (editingId !== null) return; // never rebuild under an in-progress edit (typed text + focus)
       try {
         const data = await api('/commander/chat?since=' + chatSeq);
         if (disposed) return;
