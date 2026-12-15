@@ -73,7 +73,7 @@
 .ag-xt{position:absolute;z-index:3;pointer-events:none;padding:0 6px;border-radius:999px;background:#06101c}
 .ag-xt[hidden]{display:none}
 .ag-xt.s-l{transform:translate(calc(-100% - 6.4cqw),-50%)}.ag-xt.s-r{transform:translate(6.4cqw,-50%)}.ag-xt.s-u{transform:translate(-50%,calc(-100% - 6.4cqw))}
-.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,11.5px)/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:2}
+.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,11.5px)/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:3}
 .ag-chip::after,.ag-flychip::after{content:'';position:absolute;inset:-8px}
 .ag-flychip{position:absolute;transform:translate(-50%,-50%);padding:2px 10px;border-radius:999px;border:1px solid var(--ag-gold);background:#1a1405;color:#fde68a;font-size:clamp(10px,1.4cqw,12.5px);white-space:nowrap;z-index:3}
 .ag-flychip.is-sel{box-shadow:0 0 12px rgba(251,191,36,.7)}

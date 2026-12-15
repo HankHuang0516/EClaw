@@ -153,4 +153,29 @@ const steps = A.replaySteps(items, NOW);
 expect(steps.map(s => s.fromHolder)).toEqual(['commander', 'commander', 'muse-1', 'dot', 'muse-1']);
 expect(steps.map(s => s.holder)).toEqual(['commander', 'muse-1', 'dot', 'muse-1', 'commander']);
 });
+
+// 12/15 小修：同節點兩張小卡互相重疊、蓋住持有者的名稱/用量標籤（＋68億）
+test('cards on one node stack vertically with click-area spacing, never side by side', () => {
+const pos = { commander: { x: 50, y: 50, ring: 0 }, 'muse-1': { x: 50, y: 24, ring: 1 },
+'muse-2': { x: 72.5, y: 37, ring: 1 }, 'muse-7': { x: 27.5, y: 37, ring: 1 }, 'p-fb': { x: 93, y: 50, ring: 2 } };
+const items = [task({ id: 23, status: 'claimed', claimedBy: 'muse-1' }),
+task({ id: 27, status: 'reviewing', claimedBy: 'muse-1' })];
+const placed = A.taskCardPositions(items, pos, NOW);
+expect(placed).toHaveLength(2);
+// 卡寬約 90px：水平錯開必然重疊；垂直間距至少卡高+可點範圍（36px）
+expect(placed[0].sx).toBe(placed[1].sx);
+expect(Math.abs(placed[0].sy - placed[1].sy)).toBeGreaterThanOrEqual(38);
+});
+
+test('cards avoid the holder name/usage label zone below the node', () => {
+const pos = { commander: { x: 50, y: 50, ring: 0 }, 'muse-1': { x: 76, y: 50, ring: 1 }, 'p-fb': { x: 93, y: 50, ring: 2 } };
+const items = [23, 27].map(id => task({ id, status: 'claimed', claimedBy: 'muse-1' }));
+const placed = A.taskCardPositions(items, pos, NOW);
+placed.forEach(c => {
+// 卡中心換算成 %（舞台寬上限 780px，sy px → %）；名稱+狀態+＋億標籤在節點下方約 r..r+7%
+const cx = c.x + c.sx / 7.8, cy = c.y + c.sy / 7.8;
+const inLabel = Math.abs(cx - 76) < 8 && cy > 55 && cy < 63;
+expect(inLabel).toBe(false);
+});
+});
 });

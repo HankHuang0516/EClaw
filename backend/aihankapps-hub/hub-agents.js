@@ -261,9 +261,12 @@
     }));
     return steps.sort((a, b) => a.at - b.at);
   }
-  // 小卡錨點：節點圓外側、避開相鄰節點與名稱，往最空的方向排（12/15 驗收：不可疊在節點上蓋字）。
+  // 小卡錨點：節點圓外側、避開相鄰節點與名稱/用量標籤，往最空的方向排（12/15 驗收：不可疊在節點上蓋字）。
   // 半徑（%）：總指揮 21% 寬、Agent 12%、平台/工具 10.5%；卡片半寬約 5.5%、半高約 2.5%。
+  // 疊排一律垂直（12/15 小修）：錨點在節點下方時沿切線疊會變水平並排，卡寬約 90px > 間距而互相重疊；
+  // 垂直間距 40px ≥ 卡高＋可點範圍（36px），任何錨點方向都不重疊。
   const NODE_R = [10.5, 6, 5.25];
+  const CARD_STEP = 40; // px，垂直疊排間距
   function taskAnchor(holder, pos, stack) {
     const p = pos[holder] || pos.commander || { x: 50, y: 50, ring: 0 };
     const dist = (NODE_R[p.ring || 0] || 6) + 6.5, n = Math.max(1, stack || 1);
@@ -271,22 +274,23 @@
     for (let k = 0; k < 24; k++) {
       const a = k * Math.PI / 12, dx = Math.cos(a), dy = Math.sin(a);
       const x = p.x + dx * dist, y = p.y + dy * dist;
-      // 疊排沿垂直方向展開（每張間距 36px，約 9% @390 / 4.6% @780，取 6% 估算範圍）
+      // 垂直疊排範圍（每張 40px，約 10% @390 / 5% @780，取 6% 估算）
       const ext = (n - 1) / 2 * 6;
       let score = 0;
-      if (x - 5.5 - Math.abs(dy) * ext < 0 || x + 5.5 + Math.abs(dy) * ext > 100) score -= 50;
-      if (y - 2.5 - Math.abs(dx) * ext < 0 || y + 2.5 + Math.abs(dx) * ext > 100) score -= 50;
+      if (x - 5.5 < 0 || x + 5.5 > 100) score -= 50;
+      if (y - 2.5 - ext < 0 || y + 2.5 + ext > 100) score -= 50;
       Object.entries(pos).forEach(([id, q]) => {
         const r = NODE_R[q.ring || 0] || 6;
         for (let i = 0; i < n; i++) {
-          const off = (i - (n - 1) / 2) * 6;
-          const cx = x - dy * off, cy = y + dx * off;
+          const cx = x, cy = y + (i - (n - 1) / 2) * 6;
           const d = Math.hypot(cx - q.x, cy - q.y);
-          if (id === holder) { if (d <= r) score -= 100; continue; }
-          score += Math.min(d - r, 12);
-          if (d < r + 4) score -= 40;
-          // 名稱在節點下方（總指揮名稱在圓內，不算）
-          if (q.ring !== 0 && Math.abs(cx - q.x) < 7 && cy > q.y + r - 1 && cy < q.y + r + 6) score -= 25;
+          if (id === holder) { if (d <= r) score -= 100; }
+          else {
+            score += Math.min(d - r, 12);
+            if (d < r + 4) score -= 40;
+          }
+          // 名稱＋狀態＋用量標籤（＋億）在節點下方，持有者自己的也要避（總指揮名稱在圓內，不算）
+          if (q.ring !== 0 && Math.abs(cx - q.x) < 8 && cy > q.y + r - 1 && cy < q.y + r + 8) score -= 60;
         }
       });
       if (!best || score > best.score) best = { x, y, dx, dy, score };
@@ -299,12 +303,12 @@
       const slots = g.shown.length + (g.more ? 1 : 0);
       const a = taskAnchor(holder, pos, slots);
       g.shown.forEach((t, i) => {
-        const off = (i - (slots - 1) / 2) * 36; // px，沿垂直方向疊，可點範圍 32px 不互蓋
-        out.push({ id: t.id, holder, x: a.x, y: a.y, sx: -a.dy * off, sy: a.dx * off, task: t });
+        const off = (i - (slots - 1) / 2) * CARD_STEP;
+        out.push({ id: t.id, holder, x: a.x, y: a.y, sx: 0, sy: off, task: t });
       });
       if (g.more) {
-        const off = (g.shown.length - (slots - 1) / 2) * 36;
-        out.push({ id: null, holder, x: a.x, y: a.y, sx: -a.dy * off, sy: a.dx * off, more: g.more });
+        const off = (g.shown.length - (slots - 1) / 2) * CARD_STEP;
+        out.push({ id: null, holder, x: a.x, y: a.y, sx: 0, sy: off, more: g.more });
       }
     });
     return out;
@@ -402,7 +406,7 @@
     const nodeBox = n => { const w = n.offsetWidth, h = n.offsetHeight, x = S.left + n.offsetLeft, y = S.top + n.offsetTop; return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, w }; };
     const owner = e => { const l = e.closest('.ag-name'); return l ? l.getAttribute('data-x') : null; };
     const taken = [...root.querySelectorAll('.ag-node')].map(n => nodeBox(n))
-      .concat([...root.querySelectorAll('.ag-chip, .ag-flychip, .ag-name b, .ag-name i')].map(e => rect(e, owner(e)))).filter(r => r.w > 0);
+      .concat([...root.querySelectorAll('.ag-chip, .ag-flychip, .ag-name b, .ag-name i, .ag-tcard, .ag-tmore')].map(e => rect(e, owner(e)))).filter(r => r.w > 0);
     // a tag may touch its own name and status, nothing else; it stays inside the map
     const free = (r, id) => r.w > 0 && r.l >= S.left && r.r <= S.right && r.t >= S.top && r.b <= S.bottom
       && !taken.some(o => o.own !== id && r.l < o.r + 2 && o.l < r.r + 2 && r.t < o.b + 2 && o.t < r.b + 2);
