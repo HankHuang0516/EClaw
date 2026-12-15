@@ -9,7 +9,7 @@
 // sent as `Authorization: Bearer <passcode>`. The version is AIHANKAPPS_HUB_MAILBOX_VERSION (default 1); bumping it
 // reissues every passcode at once. AIHANKAPPS_HUB_MAILBOX_DISABLED is a comma list of ids refused even with the
 // right passcode. scripts/aihankapps-hub-mailbox-pass.js prints one id's passcode inside `railway ssh`.
-// Identities: muse-1…muse-10, dot, commander, console (工作總站), duet-ro (雲端 Duet, read-only: GET sees every
+// Identities: muse-1…muse-30 (MUSE_MAX), dot, commander, console (工作總站), duet-ro (雲端 Duet, read-only: GET sees every
 // message, cannot send, cannot mark read). The administrator session reads everything and is the only writer of
 // `authorization` messages, stored verbatim from `hank`.
 //
@@ -41,7 +41,10 @@ const crypto = require('crypto');
 const express = require('express');
 const { sensitive } = require('./aihankapps-hub-inbox');
 
-const IDENTITIES = [...Array.from({ length: 10 }, (_, i) => 'muse-' + (i + 1)), 'dot', 'commander', 'console', 'duet-ro'];
+// 12/15 muse-11 onboarding hit MAILBOX_ENROLL_ID: the muse roster grows (cpm opens new ones), so keep headroom.
+const MUSE_MAX = 30;
+const MUSE_IDS = Array.from({ length: MUSE_MAX }, (_, i) => 'muse-' + (i + 1));
+const IDENTITIES = [...MUSE_IDS, 'dot', 'commander', 'console', 'duet-ro'];
 const READ_ONLY = 'duet-ro';
 const TYPES = ['dispatch', 'report', 'ack', 'done', 'stuck', 'handover', 'info', 'question', 'merge-request', 'review', 'authorization'];
 // muse to muse is a handover channel, not a dispatch channel.
@@ -359,6 +362,6 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
     }));
 }
 
-module.exports = { SCHEMA, IDENTITIES, TYPES, MUSE_TO_MUSE, READ_ONLY, BODY_MAX, PER_HOUR, DIGEST_INTERVAL_MS, ENROLL_TTL_MS,
+module.exports = { SCHEMA, IDENTITIES, MUSE_MAX, MUSE_IDS, TYPES, MUSE_TO_MUSE, READ_ONLY, BODY_MAX, PER_HOUR, DIGEST_INTERVAL_MS, ENROLL_TTL_MS,
     prepare, passcode, identify, versionOf, disabledOf, validateMessage, sendMessage, listMessages, markRead,
     issueEnrollCode, redeemEnrollCode, digestText, maybeSendDigest, defaultDigestMail, mount };

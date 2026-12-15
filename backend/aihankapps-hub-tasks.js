@@ -47,7 +47,7 @@ const SCHEMA = [
         FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_task_events()`,
 ];
 
-const isMuse = actor => /^muse-(?:[1-9]|10)$/.test(actor || '');
+const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
 const bareEvidenceHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 function looksLikeSecret(value) {
