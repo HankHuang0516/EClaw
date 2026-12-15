@@ -601,6 +601,20 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.comparable('crashes', day('2026-11-08'))).toBe(false);   // no data at all
     });
 
+    test('a one-off CPU freshness blip is not ops-stale; CPU samples stopped for 10 minutes are', async () => {
+        const at = Date.parse('2026-11-05T00:00:00Z');
+        const page = async cpu => (await loadPage({ at, latest: { success: true, status: { workers: [] }, listing: null, chatPending: { pendingCount: 0 },
+            workTotals: { totals: {} }, cpuFreshness: cpu, updatedAt: { latestStatus: new Date(at - 60000).toISOString() } } })).D;
+        const stale = D => { D.computeAlerts(at); return D.ALERTS.filter(a => a.id === 'ops-stale'); };
+        // 12/13 11:27: the sampler was 30 s behind at the one moment the monitor was asked; readings kept coming.
+        expect(stale(await page({ dataFresh: false, checkedAt: at, latestObservedAt: at - 30000 }))).toEqual([]);
+        const stopped = stale(await page({ dataFresh: false, checkedAt: at, latestObservedAt: at - 15 * 60000 }));
+        expect(stopped).toHaveLength(1);
+        expect(stopped[0].text || stopped[0].detail || JSON.stringify(stopped[0])).toContain('CPU 取樣停在 15 分鐘前');
+        expect(stale(await page({ dataFresh: false }))).toHaveLength(1);      // no sample time at all still counts
+        expect(stale(await page({ dataFresh: true, checkedAt: at, latestObservedAt: at - 1000 }))).toEqual([]);
+    });
+
     test('alerts come from the numbers and clear with them', async () => {
         const quiet = await loadPage();
         quiet.D.computeAlerts(NOW);

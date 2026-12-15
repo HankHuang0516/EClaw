@@ -621,8 +621,14 @@
       }
     });
     const seen = Date.parse(o.updatedAt.latestStatus || '') || 0;
-    if (o.ok && ((seen && opsAsOf - seen > 20 * MIN) || (o.cpuFreshness && o.cpuFreshness.dataFresh === false))) {
-      add('ops-stale', 'warn', '監控資料沒有更新', '上一次收到 worker 讀數是 ' + (seen ? Math.round((opsAsOf - seen) / MIN) + ' 分鐘前' : '很久以前') + '。', { rule: RULES[3][0], since: seen || null, go: 'live', start: seen || null,
+    // dataFresh=false 只代表監控那一刻的 5 秒取樣晚了 20 秒以上；Mac 忙一下就會發生（12/06 22:07、12/13 11:27 都是一次就恢復）。
+    // CPU 取樣真的停了超過 10 分鐘（或不知道最後取樣時間）才算沒更新。
+    const cf = o.cpuFreshness, cpuSeen = cf && Number(cf.latestObservedAt) || 0;
+    const cpuStale = !!(cf && cf.dataFresh === false && (!cpuSeen || (Number(cf.checkedAt) || opsAsOf) - cpuSeen > 10 * MIN));
+    if (o.ok && ((seen && opsAsOf - seen > 20 * MIN) || cpuStale)) {
+      add('ops-stale', 'warn', '監控資料沒有更新', (seen && opsAsOf - seen > 20 * MIN || !cpuStale
+        ? '上一次收到 worker 讀數是 ' + (seen ? Math.round((opsAsOf - seen) / MIN) + ' 分鐘前' : '很久以前') + '。'
+        : 'CPU 取樣' + (cpuSeen ? '停在 ' + Math.round(((Number(cf.checkedAt) || opsAsOf) - cpuSeen) / MIN) + ' 分鐘前' : '沒有時間紀錄') + '，worker 讀數照常進來。'), { rule: RULES[3][0], since: seen || null, go: 'live', start: seen || null,
         source: '營運數據 /api/aihankapps/ops/latest', basis: { latestStatusAt: seen || null, minutesAgo: seen ? Math.round((opsAsOf - seen) / MIN) : null, cpuDataFresh: o.cpuFreshness ? o.cpuFreshness.dataFresh : null } });
     }
     const l = o.listing;
