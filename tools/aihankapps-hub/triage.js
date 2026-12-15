@@ -18,6 +18,9 @@
 //   node triage.js acks               what Hank confirmed on the page, and the countermeasures (對策) he wrote
 //   node triage.js kick <job>          restart one of this Mac's own hub jobs (collector, collector-hourly, report-watchdog)
 //   node triage.js pull                read 拾光AI雲端相簿's App and LINE problem reports and import them (no model needed)
+//   node triage.js decide              judge every due alert the mechanical rules can judge, without a model (2026-12-15)
+//   node triage.js card                open board cards for EClaw/詐騙帝國/作品集內測 bug & feature reports (alert-cards.js)
+//   node triage.js sync                write board card states back into the alerts' notes (only while a card is open)
 //
 // Output is one JSON line. Nothing here deletes data, deploys, pushes, sends messages or changes settings.
 const fs = require('fs');
@@ -25,6 +28,10 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { runRailway, shellFor } = require('../aihankapps-gifts/lib/adapters/transport');
+// The old runner on the Mac downloads only triage.js/TRIAGE.md/transport.js: a missing alert-cards.js must not
+// break the old subcommands (退回第 1 點). decide/card/sync then report { skipped: 'no-alert-cards' }.
+let cards = null;
+try { cards = require('./alert-cards'); } catch (_error) { cards = null; }
 
 const HUB = { project: 'Clawdbot', projectId: '844a6139-9b8f-43d6-a698-f97db1fa05c0', environment: 'production', service: 'eclaw' };
 const HUB_APP_DIRS = ['/app/backend', '/app'];
@@ -159,6 +166,386 @@ function kick(name, { spawn = spawnSync } = {}) {
     return { kicked: JOBS[name] };
 }
 
+
+// ---- decide: the mechanical rules, in code (評估 3.1 A 類) --------------------------------------------------------
+// What TRIAGE.md can judge without reading a log or understanding a sentence is judged here, so the model is only
+// woken for the rest. Returns null when the rule needs a model (or a board card), else the note to write.
+function taipeiClock(now) {
+    const d = new Date(now + 8 * 3600000), p = n => String(n).padStart(2, '0');
+    return p(d.getUTCMonth() + 1) + '/' + p(d.getUTCDate()) + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+}
+const WORKER_AUTO_CODES = ['minimax_quota_exhausted', 'model_timeout', 'media_download_failed', 'model_bad_answer', 'heartbeat_or_poll_not_current', 'server_poll_failed'];
+function decideRule(alert, reason, all = [], now = Date.now(), context = {}) {
+    const type = String(alert.type || ''), id = String(alert.id || ''), basis = alert.basis || {};
+    const at = taipeiClock(now);
+    const auto = note => ({ state: 'auto', note });
+    const done = note => ({ state: 'done', note });
+    const human = (title, ask, note) => ({ state: 'human', title, ask, note });
+    // Hank's countermeasure on the listing board: the platform muse does it now, not the listing schedule.
+    if (reason === 'plan') {
+        if (/^attention-/.test(type)) {
+            const plan = String((alert.ack && alert.ack.plan) || '').replace(/\s+/g, ' ').slice(0, 120);
+            return auto('已讀到對策：' + plan + '。這是上架排程的警示，對策由總指揮轉給負責那個平台的 muse。');
+        }
+        return null;
+    }
+    // An unchanged human item due again: the alert is still here, so rewrite the same judgement to refresh the
+    // recheck time instead of waking a model to say the same thing (評估 4.4 第 2 點).
+    if (reason === 'recheck-human' && type === 'human') return null;   // confirm it is really still there: the model
+    if (reason === 'recheck-human' && alert.triage && alert.triage.ask && alert.triage.note) {
+        return human(String(alert.title || '').replace(/^需要你處理：/, '') || '需要你處理', alert.triage.ask, alert.triage.note);
+    }
+    if (type.startsWith('feedback-')) {
+        if (!cards) return null;
+        if (type === 'feedback-eclaw-health') {
+            // Real shape: fb-eclaw-health-e<N>@<YYYYMMDD>, a new ID every Taipei day, since = latest report in
+            // 24h. "Still there tomorrow" can only be seen in yesterday's note for the same entity (退回第 9 點).
+            const m = id.match(/^fb-eclaw-health-(e\d+)@(\d{4})(\d{2})(\d{2})$/);
+            if (!m || !Array.isArray(context.notes)) return null;   // cannot check yesterday: the model judges
+            const prev = new Date(Date.UTC(+m[2], +m[3] - 1, +m[4]) - 24 * HOUR);
+            const prevId = 'fb-eclaw-health-' + m[1] + '@' + prev.getUTCFullYear()
+                + String(prev.getUTCMonth() + 1).padStart(2, '0') + String(prev.getUTCDate()).padStart(2, '0');
+            const yesterday = context.notes.some(n => n && (n.ref === prevId || n.id === prevId))
+                || all.some(other => other.id === prevId);
+            return yesterday
+                ? human('EClaw 被動健康檢查連續失敗', '實體 #' + m[1].slice(1) + ' 的 bot 通道已經連續兩天自我修復失敗，請看是哪個 bridge 掛掉（callback 失效），或把這個實體停用。', '被動健康檢查昨天（' + prevId + '）和今天都有，自我修復沒有成功。')
+                : auto('EClaw 被動健康檢查會繼續自我修復，明天還在的話再請你處理。（' + at + '）');
+        }
+        const kind = cards.classifyFeedback(alert);
+        if (kind === 'empty') return done('空白、亂碼或明顯測試的回報，沒有可以處理的內容。（' + at + ' 規則判斷）');
+        if (kind === 'low-rating') return done('沒有文字的低分評價，沒有可以處理的內容。（' + at + ' 規則判斷）');
+        // Might be account/payment/personal-data in other words: no card, no duplicate closing, the model
+        // reads it — the original route (三審第 1 點). Before the dup check on purpose.
+        if (kind === 'maybe-sensitive') return null;
+        // Only an earlier report of the same type and app counts as the original, so a pair never closes
+        // each other and one of the group always stays (退回第 3 點; 內測共用 type，看 app，三審第 5 點).
+        const sinceOf = a => a.since || (a.basis && a.basis.receivedAt) || 0;
+        const dup = all.find(other => other.id !== id && other.type === type
+            && String(other.app || '') === String(alert.app || '') && other.quote && alert.quote
+            && other.quote.trim() === alert.quote.trim() && !(other.triage && other.triage.state === 'done')
+            && (sinceOf(other) < sinceOf(alert) || (sinceOf(other) === sinceOf(alert) && String(other.id) < id)));
+        // Only the ID's last 8 characters: a full 詐騙帝國 UUID trips the hub's NOTE_SENSITIVE check.
+        if (dup && kind !== 'sensitive') return done('跟另一則還沒結案的回報重複（…' + String(dup.id).slice(-8) + '），在那一則處理就好。');
+        if (kind === 'sensitive') {
+            return human('問題回饋：帳號／付款／個資類', '這是帳號、付款、個資或刪除資料類的回報，要由你決定怎麼處理，排程不回覆使用者。', '收到一則帳號／付款／個資類回報（' + at + '），照規則直接交給你，不開看板卡。');
+        }
+        if (kind === 'bug' || kind === 'feature') {
+            if (cards.cardEligible(alert) && reason === 'new') return null;   // the card step takes it
+            // A card is already open for this alert: refresh the same auto note, do not re-judge it human
+            // at the 6-hour recheck (退回第 8 點). No cache record, or cards-off: the original route.
+            const entry = context.cardsCache && context.cardsCache[cards.dedupeKey(id)];
+            if (reason !== 'new' && entry && entry.taskId && !cards.TERMINAL_STATUSES.includes(entry.status) && !context.cardsOff) {
+                const note = alert.triage && String(alert.triage.note || '').includes('看板 #' + entry.taskId)
+                    ? alert.triage.note : '已開看板 #' + entry.taskId + ' 交給 muse 調查，結果會寫回這裡。';
+                return auto(note);
+            }
+            const what = kind === 'bug' ? 'APP 的錯誤' : '功能建議';
+            return human('問題回饋：' + what, kind === 'bug' ? '這是 APP 的錯誤，需要修正並發新版。要處理的話，把這則的通知 ID 貼給 Claude 開工。' : '使用者建議新功能，要不要做由你決定。',
+                '規則判為「' + what + '」' + (cards.safeField(basis.version, 32) ? '，回報版本 ' + cards.safeField(basis.version, 32) : '') + '（' + at + '）。');
+        }
+        return null;
+    }
+    if (/^worker-(off|bad)-/.test(type)) {
+        const code = (id.split('.')[1] || '').split('@')[0];
+        if (code === 'worker_auth_problem') return human('worker 金鑰或登入被拒', '這個 worker 的金鑰或登入被拒，要重新設定。', type + ' 從 ' + taipeiClock(alert.since || now) + ' 起是 worker_auth_problem。');
+        if (WORKER_AUTO_CODES.includes(code)) {
+            return reason === 'recheck-auto' ? null   // still there after 6 hours: the model reads it
+                : auto('這個 worker 會自己重試（' + code + '），不用處理。（' + at + '）');
+        }
+        if (/^worker-off-/.test(type)) {
+            return reason === 'recheck-auto'
+                ? human('worker 還沒恢復', '這個 worker 從 ' + taipeiClock(alert.since || now) + ' 起停著，hub-heal 重啟後還沒恢復，請看是哪裡卡住。', '重看時 ' + type + ' 還在（' + at + '）。')
+                : auto('hub-heal 會在下一個整點後重啟這個 worker。（' + at + '）');
+        }
+        return null;
+    }
+    if (/^collector-stale-feedback-/.test(type)) return null;   // read the triage log first: the model (TRIAGE.md)
+    if (type === 'collector-stale-railway' || /^collector-stale-/.test(type) || type === 'store-stale') {
+        if (reason === 'recheck-auto') return null;   // read the log first: that is the model's job
+        const job = type === 'collector-stale-railway' ? 'collector-hourly' : type === 'store-stale' ? 'report-watchdog' : 'collector';
+        return { state: 'auto', kick: job, note: '已重新執行 ' + job + '，下次檢查會確認。（' + at + '）' };
+    }
+    if (type === 'ops-stale' || type === 'ops-down' || /^src-/.test(type)) {
+        return reason === 'recheck-auto'
+            ? human('營運數據來源還沒恢復', type + ' 從 ' + taipeiClock(alert.since || now) + ' 起還沒恢復，請看是哪個來源壞了。', '重看時 ' + type + ' 還在（' + at + '）。')
+            : auto('多半是暫時性的，下次檢查再確認。（' + at + '）');
+    }
+    if (/^svc-down-/.test(type)) {
+        // since is the latest check, not when it went down, so the 30-minute test alone never escalates:
+        // a recheck means it has already waited 6 hours (退回第 4 點).
+        const since = alert.since || now;
+        if (type === 'svc-down-timehut-public') {
+            // Both down is the same incident at any recheck (TRIAGE.md 明寫可以一直 auto): the server alert
+            // itself escalates to human, so this one must not claim the server is fine (三審第 4 點).
+            const serverDown = all.some(other => other.type === 'svc-down-timehut');
+            if (serverDown) return auto('和 svc-down-timehut 同一件事，伺服器恢復後會一起解除。');
+            if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
+            return human('拾光新網址沒有回應', '拾光新網址從 ' + taipeiClock(since) + ' 起沒有回應，伺服器自己的網址正常：新版 App 和網站會打不開。請把這則 ID 貼給 Claude。退路是到 Cloudflare 把 timehut 這筆 DNS 改成灰雲（DNS only），新網址就直接連到 Railway；改之前先確認 Railway 那張憑證還沒過期。', '新網址沒有回應，伺服器自己的網址正常（' + at + '）。');
+        }
+        if (reason !== 'recheck-auto' && now - since < 30 * 60000) return auto('這個服務剛沒有回應（' + taipeiClock(since) + ' 起），先等下次檢查。（' + at + '）');
+        return human('後台服務沒有回應', type.replace(/^svc-down-/, '') + ' 從 ' + taipeiClock(since) + ' 起沒有回應，請到 Railway 看部署與日誌。', type + ' 超過 30 分鐘沒有回應（' + at + '）。');
+    }
+    if (/^deploy-/.test(type)) {
+        return human('部署失敗', '有服務部署失敗，請到 Railway 看是哪個服務、什麼狀態。', type + ' 部署失敗（' + at + '），詳情在中樞這則警示。');
+    }
+    if (/^space-/.test(type)) {
+        const pct = typeof basis.percent === 'number' ? basis.percent
+            : typeof basis.ratio === 'number' ? basis.ratio * 100
+            : Number((String(alert.detail || '').match(/(\d+(?:\.\d+)?)\s*%/) || [])[1]);
+        if (!Number.isFinite(pct)) return null;
+        return pct >= 90
+            ? human('空間快用完', '空間已用 ' + Math.round(pct) + '%，請決定要加到多少。', type + ' 已用 ' + Math.round(pct) + '%（' + at + '）。')
+            : auto('還有空間（已用 ' + Math.round(pct) + '%）；到 90% 會再請你處理。（' + at + '）');
+    }
+    if (type === 'listing-rate' || type === 'chat-pending') {
+        return reason === 'new' ? auto('由各自的排程處理，不用另外處理。（' + at + '）') : null;
+    }
+    if (/^th-refused-/.test(type) && id.includes('.FILE_TOO_LARGE')) {
+        // Real basis: today/week counts and recentCodes [{code, kind, count7d, lastAt}] (last 2 hours).
+        // Another stuck code in the same alert is not this rule's to judge (退回第 9 點).
+        const recentCodes = Array.isArray(basis.recentCodes) ? basis.recentCodes : [];
+        if (recentCodes.some(c => c && c.kind === 'stuck' && c.code !== 'FILE_TOO_LARGE')) return null;
+        const ftl = recentCodes.find(c => c && c.code === 'FILE_TOO_LARGE');
+        // count7d is a 7-day count, not 2 hours: only today's count trips the threshold (三審第 6 點).
+        if ((basis.today || 0) >= 10) {
+            const week = ftl && typeof ftl.count7d === 'number' ? ftl.count7d : basis.week;
+            return human('拾光上傳一直被拒', '同一位用戶今天被拒 ' + basis.today + ' 次' + (typeof week === 'number' ? '（7 天內 ' + week + ' 次）' : '') + '，App 可能一直重送，請把通知 ID 貼給 Claude 查。', '檔案超過上限被拒的次數異常多（' + at + '）。');
+        }
+        return auto('檔案超過上限（影片 1 GB、照片 200 MB），依 Hank 12/01 的決定不放寬；新版 App 選檔時就會提示。');
+    }
+    if (type === 'sm-report-severe') {
+        return human('浪浪地圖：嚴重檢舉', '請到中樞浪浪地圖頁的「照片審核」→「檢舉」看這幾件，決定移除內容或停權；這類檢舉 App Store 要求要及時處理。', '浪浪地圖有嚴重檢舉待處理（' + at + '）。');
+    }
+    if (['sm-report', 'sm-photo-rejected', 'sm-heavy', 'sm-duplicates'].includes(type)) {
+        const extra = type === 'sm-report' ? '在中樞浪浪地圖頁的「照片審核」→「檢舉」處理。'
+            : type === 'sm-photo-rejected' ? '自動審核讀不了的照片不一定有問題，在中樞浪浪地圖頁的「照片審核」→「沒通過」查看，判錯的在刪除前（判定 7 天後）改成通過。' : '';
+        return done('已列在今天的中樞管理回報總整理信；排程不能審核內容。明天的新讀數會是新的通知。' + extra);
+    }
+    if (type === 'sm-photo-backlog') {
+        return reason === 'recheck-auto'
+            ? human('浪浪地圖照片沒有審核結果', '浪浪地圖有照片超過一天沒有自動審核結果，自動審核可能卡住；可以先在中樞浪浪地圖頁的「照片審核」→「待審」人工審，也請把通知 ID 貼給 Claude 查審核 worker。', '重看時照片審核積壓還在（' + at + '）。')
+            : auto('自動照片審核會繼續處理，明天的讀數還有就請你看。（' + at + '）');
+    }
+    if (/^rating-/.test(type)) {
+        return auto('評分是累積結果，排程沒辦法改變；有新的一星評論時會再提出。（' + at + '）');
+    }
+    return null;
+}
+
+function writeNote(ref, decision, options) {
+    const request = { action: 'set', ref, state: decision.state, note: decision.note, by: 'alert-schedule' };
+    if (decision.ask) request.ask = decision.ask;
+    if (decision.title) request.title = decision.title;
+    return remote('aihankapps-hub-note.js', request, options);
+}
+
+function decide(answer, now = Date.now(), options = {}) {
+    if (!cards) return { decided: 0, left: 0, decisions: [], remaining: [], skipped: 'no-alert-cards' };
+    if (decideOff(options)) return { decided: 0, left: 0, decisions: [], remaining: [], skipped: 'decide-off' };
+    const context = { cardsCache: readCardsCache(options), cardsOff: cardsOff(options), notes: options.notes };
+    // The health rule needs yesterday's notes; fetch them once, only when such an alert is due.
+    if (!Array.isArray(context.notes) && answer.alerts.some(a => a.type === 'feedback-eclaw-health' && due(a, now))) {
+        try { context.notes = remote('aihankapps-hub-note.js', { action: 'list', all: true }, options).notes || []; }
+        catch (_error) { context.notes = undefined; }   // cannot check: health returns null for the model
+    }
+    const decided = [], left = [];
+    for (const alert of answer.alerts) {
+        const reason = due(alert, now);
+        if (!reason) continue;
+        const decision = decideRule(alert, reason, answer.alerts, now, context);
+        if (!decision) { left.push({ id: alert.id, reason }); continue; }
+        try {
+            if (decision.kick) kick(decision.kick, options);
+            writeNote(alert.id, decision, options);
+            decided.push({ id: alert.id, state: decision.state });
+        } catch (error) {
+            left.push({ id: alert.id, reason, error: error.code || 'DECIDE_FAILED' });
+        }
+    }
+    return { decided: decided.length, left: left.length, decisions: decided, remaining: left };
+}
+
+// ---- card + sync: the board side ---------------------------------------------------------------------------------
+const BOARD_TASKS_URL = 'https://eclawbot.com/api/aihankapps/hub/tasks';
+function stateDir(options = {}) {
+    return options.stateDir || process.env.AIHANKAPPS_TRIAGE_STATE_DIR
+        || path.join(os.homedir(), '.local', 'share', 'aihankapps-hub-triage', 'state');
+}
+function cardsOff(options = {}) {
+    try { return fs.existsSync(path.join(stateDir(options), 'cards-off')); } catch (_error) { return false; }
+}
+// Emergency stop for the rules alone (退回第 14 點): cards-off stops card+sync, decide-off stops decide.
+function decideOff(options = {}) {
+    try { return fs.existsSync(path.join(stateDir(options), 'decide-off')); } catch (_error) { return false; }
+}
+function readCardsCache(options = {}) {
+    try {
+        const value = JSON.parse(fs.readFileSync(path.join(stateDir(options), 'cards.json'), 'utf8'));
+        return value && typeof value === 'object' ? value : {};
+    } catch (_error) { return {}; }
+}
+function writeCardsCache(cache, options = {}) {
+    const dir = stateDir(options);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'cards.json');
+    fs.writeFileSync(file + '.tmp', JSON.stringify(cache, null, 2) + '\n', { mode: 0o600 });
+    fs.renameSync(file + '.tmp', file);
+}
+// The console passcode lives in this Mac's keychain (tw.aihankapps.hub.console); a chmod-600 file is the fallback.
+// It is never printed, logged or put in a card.
+function readConsolePasscode({ spawn = spawnSync, file } = {}) {
+    try {
+        const r = spawn('/usr/bin/security', ['find-generic-password', '-a', 'console', '-s', 'tw.aihankapps.hub.console', '-w'], { encoding: 'utf8', timeout: 20000 });
+        const value = String((r && r.stdout) || '').trim();
+        if (r && r.status === 0 && value && !/\s/.test(value)) return value;
+    } catch (_error) { /* fall through to the file */ }
+    const passcodeFile = file || process.env.AIHANKAPPS_HUB_CONSOLE_PASSCODE_FILE
+        || path.join(os.homedir(), '.config', 'aihankapps-hub', 'console-passcode');
+    let stat;
+    try { stat = fs.lstatSync(passcodeFile); } catch (_error) { return null; }
+    if (!stat.isFile() || (stat.mode & 0o077) !== 0) return null;
+    const value = fs.readFileSync(passcodeFile, 'utf8').trim();
+    return value && !/\s/.test(value) && value.length <= 256 ? value : null;
+}
+async function boardFetch(method, suffix, body, { fetchImpl = fetch, passcode, boardBase = BOARD_TASKS_URL } = {}) {
+    const res = await fetchImpl(boardBase + suffix, {
+        method, headers: { Authorization: 'Bearer ' + passcode, 'Content-Type': 'application/json', Accept: 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        redirect: 'error', signal: AbortSignal.timeout(30000),
+    });
+    let json = null;
+    try { json = await res.json(); } catch (_error) { json = null; }
+    return { status: res.status, json };
+}
+
+async function card(answer, now = Date.now(), options = {}) {
+    if (!cards) return { cards: 0, skipped: 'no-alert-cards', created: [], remaining: [] };
+    if (cardsOff(options)) return { cards: 0, skipped: 'cards-off', created: [], remaining: [] };
+    const eligible = answer.alerts.filter(a => due(a, now) === 'new' && cards.cardEligible(a));
+    if (!eligible.length) return { cards: 0, created: [], remaining: [] };
+    const passcode = options.passcode || readConsolePasscode(options);
+    if (!passcode) return { cards: 0, reason: 'no-console-passcode', created: [], remaining: eligible.map(a => a.id) };
+    let list;
+    try { list = await boardFetch('GET', '', undefined, { ...options, passcode }); }
+    catch (_error) { return { cards: 0, reason: 'board-unreadable', created: [], remaining: eligible.map(a => a.id) }; }
+    if (list.status !== 200 || !list.json || !Array.isArray(list.json.tasks)) {
+        return { cards: 0, reason: 'board-unreadable', created: [], remaining: eligible.map(a => a.id) };
+    }
+    const plan = cards.planCards(eligible, list.json.tasks, now);
+    const cache = readCardsCache(options);
+    const created = [], remaining = [];
+    const fallbackHuman = (alert, why) => writeNote(alert.id, {
+        state: 'human', title: '問題回饋：' + (cards.classifyFeedback(alert) === 'feature' ? '功能建議' : 'APP 錯誤'),
+        ask: why, note: '規則判為問題回饋（' + taipeiClock(now) + '），這次沒有開看板卡，照原路交給你。',
+    }, options);
+    for (const skip of plan.skipped) {
+        const alert = eligible.find(a => a.id === skip.id);
+        try {
+            if (skip.reason === 'duplicate' && skip.taskId) {
+                // The card exists but its create response may have been lost: record it so sync reads it back.
+                if (!cache[cards.dedupeKey(alert.id)]) {
+                    cache[cards.dedupeKey(alert.id)] = { taskId: skip.taskId, alertId: alert.id, createdAt: now, status: 'open' };
+                    try { writeCardsCache(cache, options); } catch (_error) { /* sync can still adopt it from the board */ }
+                }
+                if (!(alert.triage && String(alert.triage.note || '').includes('看板 #' + skip.taskId))) {
+                    writeNote(alert.id, { state: 'auto', note: '已開看板 #' + skip.taskId + ' 交給 muse 調查，結果會寫回這裡。' }, options);
+                }
+            } else if (skip.reason === 'open-cap' || skip.reason === 'daily-cap') {
+                fallbackHuman(alert, '警示卡已達上限（同時 2 張、每天 4 張），請把這則通知 ID 貼給 Claude 開工，或等卡片結案。');
+            } else remaining.push(skip.id);
+        } catch (_error) { remaining.push(skip.id); }
+    }
+    for (const { alert, card: body } of plan.create) {
+        let res;
+        try { res = await boardFetch('POST', '', body, { ...options, passcode }); }
+        catch (_error) { remaining.push(alert.id); continue; }   // one network error must not lose the rest
+        if ((res.status === 200 || res.status === 201) && res.json && res.json.task && res.json.task.id) {
+            const taskId = res.json.task.id;
+            cache[cards.dedupeKey(alert.id)] = { taskId, alertId: alert.id, createdAt: now, status: 'open' };
+            // Persist before the note: if the note write fails, sync still knows this card (退回第 11 點).
+            try { writeCardsCache(cache, options); } catch (_error) { /* the note below still names the card */ }
+            created.push({ id: alert.id, taskId });
+            try { writeNote(alert.id, { state: 'auto', note: '已開看板 #' + taskId + ' 交給 muse 調查，結果會寫回這裡。' }, options); }
+            catch (_error) { remaining.push(alert.id); }
+        } else if (res.status === 400 && res.json && res.json.error === 'TASK_SECRET') {
+            // The board refused the text: do not open a card, go the original route.
+            try { fallbackHuman(alert, '這則回饋的內容過不了看板的安全檢查，沒有開卡，請把通知 ID 貼給 Claude 開工。'); }
+            catch (_error) { remaining.push(alert.id); }
+        } else remaining.push(alert.id);
+    }
+    return { cards: created.length, created, remaining };
+}
+
+async function sync(now = Date.now(), options = {}) {
+    if (!cards) return { synced: 0, skipped: 'no-alert-cards', actions: [] };
+    if (cardsOff(options)) return { synced: 0, skipped: 'cards-off', actions: [] };
+    const cache = readCardsCache(options);
+    const openEntries = Object.entries(cache).filter(([, v]) => v && !cards.TERMINAL_STATUSES.includes(v.status));
+    if (!openEntries.length) return { synced: 0, reason: 'no-open-cards', actions: [] };   // the board is only read while a card is open
+    const passcode = options.passcode || readConsolePasscode(options);
+    if (!passcode) return { synced: 0, reason: 'no-console-passcode', actions: [] };
+    let list;
+    try { list = await boardFetch('GET', '', undefined, { ...options, passcode }); }
+    catch (_error) { return { synced: 0, reason: 'board-unreadable', actions: [] }; }
+    if (list.status !== 200 || !list.json || !Array.isArray(list.json.tasks)) return { synced: 0, reason: 'board-unreadable', actions: [] };
+    const answer = alerts(options);
+    const byId = new Map(answer.alerts.map(a => [a.id, a]));
+    const actions = [];
+    const seenKeys = new Set();
+    // The card's own words can trip the hub's NOTE_SENSITIVE check (a file path over 40 characters does):
+    // retry once in the same round with a fixed sentence that carries no card text (三審第 3 點).
+    const fixedDecision = (task, decision) => {
+        const n = task.id;
+        if (task.status === 'blocked' && decision.state === 'human') {
+            return { ...decision, ask: 'muse 在看板 #' + n + ' 卡住，需要你處理，原因在看板 #' + n + '。' };
+        }
+        if (decision.state === 'done') return { ...decision, note: '對策：看板 #' + n + ' 調查完成，結論在看板 #' + n + ' 的證據欄。' };
+        if (decision.state === 'human') {
+            return { ...decision, ask: '看板 #' + n + ' 調查後建議由你處理，內容在看板 #' + n + ' 的證據欄。', note: '看板 #' + n + ' 調查完成，建議由你處理。' };
+        }
+        return { ...decision, note: '看板 #' + n + ' 調查完成，會自己恢復或已在處理；內容在看板 #' + n + ' 的證據欄。' };
+    };
+    for (const task of list.json.tasks.filter(cards.isAlertCard)) {
+        const key = cards.cardKeyOf(task);
+        let entry = cache[key];
+        // With a cache record, only that card counts; a second card with the same key must not overwrite it.
+        if (entry && entry.taskId && entry.taskId !== task.id) continue;
+        if (!entry && seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const alert = (entry && byId.get(entry.alertId)) || answer.alerts.find(a => cards.dedupeKey(a.id) === key) || null;
+        // Adopt a card the cache lost, as non-terminal until its write-back is settled (三審第 3 點).
+        if (!entry && alert) entry = cache[key] = { taskId: task.id, alertId: alert.id, status: 'open' };
+        // The alert is gone from the current list (someone closed it): never write it back (退回第 7 點).
+        if (!alert) { if (entry) entry.status = task.status; continue; }
+        const decision = cards.syncDecision(task, alert, now);
+        // entry.status only becomes the board's status once the write-back succeeded, or this round
+        // plainly needs no write. A failed terminal write keeps the old status, so the next round
+        // reads the board and tries again instead of stopping forever (三審第 3 點).
+        if (decision.action === 'none') { if (entry) entry.status = task.status; continue; }
+        // The same card state is written back once, however many rounds sync runs.
+        const signature = task.status + '|' + decision.state + '|' + decision.note;
+        if (entry && entry.synced === signature) { entry.status = task.status; continue; }
+        if (alert.triage && alert.triage.state === decision.state && alert.triage.note === decision.note) {
+            if (entry) { entry.synced = signature; entry.status = task.status; }
+            continue;
+        }
+        try {
+            try {
+                writeNote(alert.id, decision, options);
+            } catch (error) {
+                if (!error || error.code !== 'NOTE_SENSITIVE') throw error;
+                writeNote(alert.id, fixedDecision(task, decision), options);
+            }
+            if (entry) { entry.synced = signature; entry.status = task.status; entry.taskId = task.id; }
+            actions.push({ taskId: task.id, alertId: alert.id, action: decision.action, state: decision.state });
+        } catch (error) {
+            actions.push({ taskId: task.id, alertId: alert.id, action: 'error', error: error.code || 'SYNC_FAILED' });
+        }
+    }
+    writeCardsCache(cache, options);
+    return { synced: actions.filter(a => a.action !== 'error').length, actions };
+}
+
 async function main(argv = process.argv.slice(2), options = {}) {
     const [command, target] = argv;
     switch (command) {
@@ -184,7 +571,10 @@ async function main(argv = process.argv.slice(2), options = {}) {
         case 'notes': return remote('aihankapps-hub-note.js', { action: 'list', ...(argv.includes('--all') ? { all: true } : {}) }, options);
         case 'kick': return kick(target, options);
         case 'pull': return pull(options);
-        default: fail('USAGE', 'pending | show <ID> | note <ID> --state … --note … [--ask …] | raise <slug> … | resolve <ID> --note … | notes | acks | kick <job> | pull');
+        case 'decide': return decide(alerts(options), Date.now(), options);
+        case 'card': return card(alerts(options), Date.now(), options);
+        case 'sync': return sync(Date.now(), options);
+        default: fail('USAGE', 'pending | show <ID> | note <ID> --state … --note … [--ask …] | raise <slug> … | resolve <ID> --note … | notes | acks | kick <job> | pull | decide | card | sync');
     }
 }
 
@@ -195,4 +585,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { HUB, JOBS, RECHECK, PLAN_DAYS, TIMEHUT_FEEDBACK_URL, containerScript, due, brief, pending, noteRequest, wireFailure, pull, kick, main };
+module.exports = { HUB, JOBS, RECHECK, PLAN_DAYS, TIMEHUT_FEEDBACK_URL, BOARD_TASKS_URL, containerScript, due, brief, pending, noteRequest, wireFailure, pull, kick, decideRule, decide, card, sync, cardsOff, decideOff, readConsolePasscode, main };
