@@ -21,7 +21,7 @@ vm.runInNewContext(code, sandbox, { filename: 'hub-agents.js'});
 return sandbox.window.HubAgents;
 }
 
-const task = (extra = {}) => ({ id: 1, title: '任務', status: 'open', assigned: null, claimedBy: null, coder: null,
+const task = (extra = {}) => ({ id: 1, title: '任務', status: 'open', assigned: null, claimedBy: null, coder: null, reviewer: null,
 priority: 'P1', updatedAt: NOW, lastEventAt: NOW, events: [],...extra});
 
 describe('backend compact tasks for /data agents', () => {
@@ -30,7 +30,7 @@ const row = { id: 23, title: '【指定 muse-1】中樞動畫 ' + ATTACK, status
 coder: null, priority: 'P1', updated_at: new Date(NOW), requirements: 'secret-ish long text'};
 const out = hubTasks.compactTask(row, [{ actor: 'muse-1', from_status: 'open', to_status: 'claimed', note: '接了', at: new Date(NOW)}]);
 expect(out).toEqual({ id: 23, title: row.title, status: 'claimed', assigned: 'muse-1', claimedBy: 'muse-1',
-coder: null, priority: 'P1', updatedAt: NOW, lastEventAt: NOW,
+coder: null, reviewer: null, priority: 'P1', updatedAt: NOW, lastEventAt: NOW,
 events: [{ actor: 'muse-1', from: 'open', to: 'claimed', note: '接了', at: NOW}]});
 expect(JSON.stringify(out)).not.toContain('requirements');
 });
