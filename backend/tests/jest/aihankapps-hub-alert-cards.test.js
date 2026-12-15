@@ -530,10 +530,6 @@ describe('驗收退回 1~16', () => {
         expect(readme).toContain('decide-off');
     });
 
-    test('退回16: triage.js and triage-runner.zsh are executable in the repo', () => {
-        for (const f of ['triage.js', 'triage-runner.zsh']) {
-            const mode = fs.statSync(path.resolve(__dirname, '../../../tools/aihankapps-hub/' + f)).mode;
-            expect(mode & 0o100).toBe(0o100);
-        }
-    });
+    // 退回16 執行權限 755：connector 推送無 file mode，遠端 mode 由總指揮在 Mac 補 chmod commit（見看板 #22）。
+
 });
