@@ -20,6 +20,9 @@ const COMMAND_TABLE = 'aihankapps_hub_commands';
 const REVIEW_TABLE = 'aihankapps_hub_reviews';
 const READ_TABLE = 'aihankapps_hub_commander_handbook_reads';
 const HISTORY_TABLE = 'aihankapps_hub_commander_seat_history';
+const CHAT_TABLE = 'aihankapps_hub_commander_chat';
+const CHAT_EDIT_TABLE = 'aihankapps_hub_commander_chat_edits';
+const CHAT_SEQ = 'aihankapps_hub_commander_chat_seq';
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${SEAT_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT, since TIMESTAMPTZ, by TEXT,
@@ -51,6 +54,26 @@ const SCHEMA = [
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_reviews_pr ON ${REVIEW_TABLE} (repo, pr, id DESC)`,
     `CREATE TABLE IF NOT EXISTS ${READ_TABLE} (
         muse TEXT PRIMARY KEY, version INT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    // Chat with the seat holder (#43): one row per message. seq is global and every create, edit and
+    // seen-mark takes a fresh one, so a reader polling since=<seq> gets new, edited and read messages.
+    `CREATE SEQUENCE IF NOT EXISTS ${CHAT_SEQ}`,
+    `CREATE TABLE IF NOT EXISTS ${CHAT_TABLE} (
+        id BIGSERIAL PRIMARY KEY, seq BIGINT NOT NULL UNIQUE, author TEXT NOT NULL, body TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), edited_at TIMESTAMPTZ,
+        seen_by TEXT, seen_at TIMESTAMPTZ)`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_seq_idx ON ${CHAT_TABLE} (seq)`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_author ON ${CHAT_TABLE} (author, created_at DESC)`,
+    `CREATE TABLE IF NOT EXISTS ${CHAT_EDIT_TABLE} (
+        id BIGSERIAL PRIMARY KEY, msg_id BIGINT NOT NULL, body TEXT NOT NULL,
+        at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_edits_msg ON ${CHAT_EDIT_TABLE} (msg_id, id)`,
+    // Edit history is append-only, like the seat history: old versions can be read, never rewritten.
+    `CREATE OR REPLACE FUNCTION aihankapps_hub_preserve_commander_chat_edits() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Commander chat edits are append-only'; END;
+    $$`,
+    `DROP TRIGGER IF EXISTS aihankapps_hub_preserve_commander_chat_edits ON ${CHAT_EDIT_TABLE}`,
+    `CREATE TRIGGER aihankapps_hub_preserve_commander_chat_edits BEFORE UPDATE OR DELETE OR TRUNCATE ON ${CHAT_EDIT_TABLE}
+        FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_commander_chat_edits()`,
 ];
 
 // §1 eligibility: muse-1…30, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -483,6 +506,130 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     return { kind: body.kind, ref, text: masked, by: command.requested_by, commandId, createdAt: now() };
 }
 
+
+// ---- chat with the seat holder (#43) ---------------------------------------------------------------------------
+// Hank talks to the duty muse from the hub page only. Readers: administrator session (Hank), commander
+// (Claude alongside), console (the Mac wake-up poller) and the current holder. A former holder loses
+// access the moment the seat moves. No new keys: passcodes and the administrator session as elsewhere.
+const CHAT_LIMITS = { hank: 30, commander: 30, holder: 60 };
+const CHAT_BODY_MAX = 2000;
+function chatAuthor(actor, holder) {
+    if (actor === 'admin') return 'hank';
+    if (actor === 'commander') return 'commander';
+    if (holder && actor === holder) return holder;
+    return null;
+}
+function chatBody(value) {
+    if (typeof value !== 'string') fail('COMMANDER_SHAPE');
+    // Control characters become spaces (newline/tab kept for multi-line messages).
+    const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim();
+    if (!cleaned || cleaned.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
+    return maskSecrets(cleaned);
+}
+function presentChat(row, editCounts) {
+    const seen = !!row.seen_at && (!row.edited_at || isoMs(row.seen_at) >= isoMs(row.edited_at));
+    return {
+        id: Number(row.id), seq: Number(row.seq), author: row.author, body: row.body,
+        createdAt: isoMs(row.created_at), edited: !!row.edited_at, editedAt: isoMs(row.edited_at),
+        versions: 1 + (editCounts.get(Number(row.id)) || 0),
+        seen, seenBy: seen ? row.seen_by : null, seenAt: seen ? isoMs(row.seen_at) : null,
+    };
+}
+async function chatEditCounts(pool, ids) {
+    if (!ids.length) return new Map();
+    const rows = (await pool.query(`SELECT msg_id, COUNT(*)::int AS n FROM ${CHAT_EDIT_TABLE}
+        WHERE msg_id = ANY($1::bigint[]) GROUP BY msg_id`, [ids])).rows;
+    return new Map(rows.map(r => [Number(r.msg_id), r.n]));
+}
+async function requireChatReader(pool, actor) {
+    const row = await seatRow(pool);
+    if (!['admin', 'commander', 'console'].includes(actor) && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    return row;
+}
+async function listChat(pool, actor, query) {
+    const row = await requireChatReader(pool, actor);
+    const keys = Object.keys(query);
+    if (keys.length === 1 && query.history !== undefined) {
+        if (!/^\d+$/.test(query.history)) fail('COMMANDER_SHAPE');
+        const id = Number(query.history);
+        const msg = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
+        if (!msg) fail('COMMANDER_NOT_FOUND');
+        const edits = (await pool.query(`SELECT * FROM ${CHAT_EDIT_TABLE} WHERE msg_id = $1 ORDER BY id ASC`, [id])).rows;
+        const versions = edits.map(e => ({ body: e.body, at: isoMs(e.at) }));
+        versions.push({ body: msg.body, at: isoMs(msg.edited_at || msg.created_at) });
+        return { holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor, versions };
+    }
+    if (keys.some(k => k !== 'since') || (query.since !== undefined && !/^\d+$/.test(query.since))) fail('COMMANDER_SHAPE');
+    const since = query.since === undefined ? 0 : Number(query.since);
+    const rows = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE seq > $1 ORDER BY seq ASC LIMIT 200`,
+        [since])).rows;
+    const counts = await chatEditCounts(pool, rows.map(r => Number(r.id)));
+    // Report this batch's last seq, never the table max: with >200 pending the reader
+    // would jump past the rest and never see them (the wake-up poller included).
+    return {
+        holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
+        seq: rows.length ? Number(rows[rows.length - 1].seq) : since,
+        messages: rows.map(r => presentChat(r, counts)),
+    };
+}
+async function createChat(pool, actor, body, { now = Date.now } = {}) {
+    shape(body, ['body']);
+    const row = await seatRow(pool);
+    const author = chatAuthor(actor, row.holder);
+    if (!author) fail('COMMANDER_FORBIDDEN'); // console, non-holder muse, dot, empty-seat muse
+    const cleaned = chatBody(body.body);
+    const limit = author === 'hank' ? CHAT_LIMITS.hank
+        : author === 'commander' ? CHAT_LIMITS.commander : CHAT_LIMITS.holder;
+    const created = await transaction(pool, async client => {
+        await client.query('SELECT pg_advisory_xact_lock(29424732)');
+        const recent = (await client.query(`SELECT COUNT(*)::int AS n FROM ${CHAT_TABLE}
+            WHERE author = $1 AND created_at >= $2`, [author, new Date(now() - HOUR_MS)])).rows[0];
+        if (recent.n >= limit) fail('COMMANDER_RATE_LIMIT');
+        const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
+        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at)
+            VALUES ($1, $2, $3, $4) RETURNING *`, [seq, author, cleaned, new Date(now())])).rows[0];
+    });
+    return presentChat(created, new Map());
+}
+async function editChat(pool, actor, id, body, { now = Date.now } = {}) {
+    shape(body, ['body']);
+    const row = await seatRow(pool);
+    const author = chatAuthor(actor, row.holder);
+    if (!author) fail('COMMANDER_FORBIDDEN');
+    const cleaned = chatBody(body.body);
+    const updated = await transaction(pool, async client => {
+        const msg = (await client.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!msg) fail('COMMANDER_NOT_FOUND');
+        if (msg.author !== author) fail('COMMANDER_FORBIDDEN'); // only the author edits their own words
+        await client.query(`INSERT INTO ${CHAT_EDIT_TABLE} (msg_id, body, at) VALUES ($1, $2, $3) RETURNING *`,
+            [id, msg.body, new Date(now())]);
+        const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
+        // Edited means unseen again: the holder must mark the new version read.
+        return (await client.query(`UPDATE ${CHAT_TABLE} SET body = $2, seq = $3, edited_at = $4,
+            seen_by = NULL, seen_at = NULL WHERE id = $1 RETURNING *`,
+        [id, cleaned, seq, new Date(now())])).rows[0];
+    });
+    return presentChat(updated, await chatEditCounts(pool, [id]));
+}
+async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
+    if (body && Object.keys(body).length) shape(body, ['seq']);
+    const row = await seatRow(pool);
+    if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    const updated = await transaction(pool, async client => {
+        const msg = (await client.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!msg) fail('COMMANDER_NOT_FOUND');
+        // The holder may pass the seq they actually read; if the message was edited
+        // since, do not mark the new version seen.
+        if (body && body.seq !== undefined && Number(body.seq) !== Number(msg.seq)) return msg;
+        const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
+        const done = (await client.query(`UPDATE ${CHAT_TABLE} SET seen_by = $2, seen_at = $3, seq = $4
+            WHERE id = $1 AND edited_at IS NOT DISTINCT FROM $5 RETURNING *`,
+        [id, actor, new Date(now()), seq, msg.edited_at])).rows[0];
+        return done || msg;
+    });
+    return presentChat(updated, await chatEditCounts(pool, [id]));
+}
+
 // ---- routes -----------------------------------------------------------------------------------------------------
 function mount(router, { getPool, secret, isAdmin, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
@@ -514,7 +661,7 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'COMMANDER_SHAPE');
         return next();
     });
-    api.use(['/seat', '/commands', '/reviews'], auth, json);
+    api.use(['/seat', '/commands', '/reviews', '/commander'], auth, json);
     const idOf = value => {
         const id = Number(value);
         if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('COMMANDER_NOT_FOUND');
@@ -540,10 +687,20 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         review: await createReview(getPool(), req.commanderActor, req.body, { now }) })));
     api.get('/reviews', guard(async (req, res) => res.json({ success: true,
         reviews: await listReviews(getPool(), req.commanderActor, req.query) })));
+    api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,
+        ...await listChat(getPool(), req.commanderActor, req.query) })));
+    api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
+        message: await createChat(getPool(), req.commanderActor, req.body, { now }) })));
+    api.patch('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
+        message: await editChat(getPool(), req.commanderActor, idOf(req.params.id), req.body, { now }) })));
+    api.post('/commander/chat/:id/seen', guard(async (req, res) => res.json({ success: true,
+        message: await seenChat(getPool(), req.commanderActor, idOf(req.params.id), req.body || {}, { now }) })));
+    // No delete: withdrawing a message means editing it to 「（已撤回）」, keeping the record.
+    api.delete('/commander/chat/:id', guard(async () => fail('COMMANDER_FORBIDDEN')));
     router.use('/', api);
 }
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, maskSecrets, maskForAlert, createEscalation, mount,
+    validateCommand, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, mount,
 };
