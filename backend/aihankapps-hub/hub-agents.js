@@ -216,8 +216,106 @@
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
 
+  // ---- 看板任務卡（看板 #23）：小卡貼持有者節點旁，任務流清單在星系下方 ------------------------------
+  // 資料跟著 /data 的 agents 份一起來（後端附帶，管理者才讀得到 /data）；沒有任務資料就只顯示登入提示，
+  // 不另外打 /tasks、不新增輪詢。標題與事件一律 esc() 當文字。
+  const TASK_LABEL = { open: '待接', claimed: '已接手', coding: '寫程式中', reviewing: '審查中', verifying: '驗證中',
+    awaiting_acceptance: '等驗收', accepted: '已結案', blocked: '卡住', cancelled: '已取消' };
+  const TASK_STEPS = ['open', 'claimed', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'accepted'];
+  const taskItems = data => (!data ? null : Array.isArray(data) ? data : data.visible ? (data.items || []) : null);
+  const isOpenTask = t => t && !['accepted', 'cancelled'].includes(t.status);
+  function taskHolder(t, status) {
+    const s = status || t.status;
+    if (s === 'open') return t.assigned || 'commander';
+    if (s === 'coding') return t.coder || 'dot';
+    if (s === 'awaiting_acceptance' || s === 'accepted' || s === 'cancelled') return 'commander';
+    return t.claimedBy || t.assigned || 'commander';
+  }
+  function taskTone(t, now) {
+    const at = t.lastEventAt || t.updatedAt || now;
+    if (t.status === 'awaiting_acceptance') return 'awaiting';
+    if (t.status === 'blocked') return 'blocked';
+    if (t.status === 'open' && now - at > 30 * 60000) return 'amber';
+    if (['reviewing', 'verifying'].includes(t.status) && now - at > HOUR) return 'amber';
+    return t.status;
+  }
+  function groupTaskCards(items) {
+    const groups = {};
+    (items || []).filter(isOpenTask).forEach(t => {
+      const h = taskHolder(t);
+      (groups[h] || (groups[h] = { shown: [], more: 0, all: [] })).all.push(t);
+    });
+    Object.values(groups).forEach(g => { g.shown = g.all.slice(0, 3); g.more = Math.max(0, g.all.length - 3); });
+    return groups;
+  }
+  function sortTaskFlow(items, now) {
+    const rank = t => (!isOpenTask(t) ? 3 : t.status === 'awaiting_acceptance' ? 0 : taskTone(t, now) === 'amber' ? 1 : 2);
+    return [...(items || [])].sort((a, b) => rank(a) - rank(b) || (b.lastEventAt || b.updatedAt || 0) - (a.lastEventAt || a.updatedAt || 0));
+  }
+  // 最近 60 分鐘的任務事件依時間序重播：每一步小卡飛到該狀態的持有者；結案飛進中心。
+  function replaySteps(items, now) {
+    const steps = [];
+    (items || []).forEach(t => (t.events || []).forEach(e => {
+      if (e.at && now - e.at <= HOUR && e.at <= now) steps.push({ id: t.id, at: e.at, from: e.from, to: e.to, holder: taskHolder(t, e.to) });
+    }));
+    return steps.sort((a, b) => a.at - b.at);
+  }
+  const holderName = id => (id === 'commander' ? '總指揮' : id === 'dot' ? 'Dot' : id || '—');
+  function taskCardHtml(t, x, y, i, now) {
+    const tone = taskTone(t, now);
+    return '<button type="button" class="ag-tcard tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) +
+      '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%;--i:' + i + '" aria-label="任務 #' + esc(t.id) + ' ' +
+      esc(TASK_LABEL[t.status] || t.status) + '，點看詳情"><b>#' + esc(t.id) + '</b><span>' + esc(TASK_LABEL[t.status] || t.status) + '</span></button>';
+  }
+  function taskCardsHtml(data, pos, now) {
+    const items = taskItems(data);
+    if (!items) return '';
+    const groups = groupTaskCards(items);
+    return Object.entries(groups).map(([holder, g]) => {
+      const p = pos[holder] || pos.commander || { x: 50, y: 50 };
+      const dir = p.x >= 50 ? 1 : -1;
+      const cards = g.shown.map((t, i) => taskCardHtml(t, clamp(p.x + dir * 7.5, 4, 96), clamp(p.y - 4 + i * 4.6, 3, 97), i, now)).join('');
+      const more = g.more ? '<span class="ag-tmore" style="left:' + clamp(p.x + dir * 7.5, 4, 96).toFixed(2) + '%;top:' +
+        clamp(p.y - 4 + g.shown.length * 4.6, 3, 97).toFixed(2) + '%">+' + g.more + '</span>' : '';
+      return cards + more;
+    }).join('');
+  }
+  function taskRowHtml(t, now) {
+    const tone = taskTone(t, now), step = TASK_STEPS.indexOf(t.status === 'blocked' ? 'claimed' : t.status);
+    const rail = TASK_STEPS.map((s, i) => '<i class="' + (i < step ? 'done' : i === step ? 'now' : '') + '" title="' + esc(TASK_LABEL[s]) + '"></i>').join('');
+    return '<button type="button" class="ag-trow tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) + '">' +
+      '<b class="ag-tid">#' + esc(t.id) + '</b><span class="ag-ttitle">' + esc(t.title) + '</span>' +
+      '<span class="ag-tholder">' + esc(holderName(taskHolder(t))) + '</span>' +
+      '<span class="ag-tstatus">' + esc(TASK_LABEL[t.status] || t.status) + '</span>' +
+      '<span class="ag-trail" aria-hidden="true">' + rail + '</span></button>';
+  }
+  function taskFlowHtml(data, now) {
+    const items = taskItems(data);
+    if (!items) return '<section class="ag-tflow"><h3>任務流</h3><p class="ag-empty">登入後可看任務</p></section>';
+    const sorted = sortTaskFlow(items, now);
+    const open = sorted.filter(isOpenTask), closed = sorted.filter(t => !isOpenTask(t));
+    return '<section class="ag-tflow"><div class="ag-tflow-h"><h3>任務流</h3>' +
+      '<button type="button" class="ag-replay" data-ag="replay">重播</button></div>' +
+      (open.length ? open.map(t => taskRowHtml(t, now)).join('') : '<p class="ag-empty">目前沒有未結案任務</p>') +
+      (closed.length ? '<details class="ag-tclosed"><summary>近 24 小時結案（' + closed.length + '）</summary>' +
+        closed.map(t => taskRowHtml(t, now)).join('') + '</details>' : '') + '</section>';
+  }
+  function taskDetailHtml(t, now) {
+    const tone = taskTone(t, now);
+    const events = [...(t.events || [])].slice(-5).reverse();
+    return head('#' + t.id + ' ' + t.title, '接手：' + holderName(t.claimedBy) + (t.coder ? '・寫程式：' + holderName(t.coder) : '') +
+      (t.assigned ? '・指定：' + holderName(t.assigned) : '') + '・優先 ' + (t.priority || 'P2'),
+      TASK_LABEL[t.status] || t.status, tone === 'awaiting' ? 'gold' : tone === 'amber' || tone === 'blocked' ? 'warn' : 'ok') +
+      '<h4>最近事件</h4>' + (events.length ? '<ol class="ag-feed">' + events.map(e => '<li><time>' + esc(hhmm(e.at)) + '</time>' +
+        '<span class="ag-ev">' + esc(TASK_LABEL[e.to] || e.to || '') + '</span><span>' + esc(holderName(e.actor)) +
+        (e.note ? '：' + esc(String(e.note).split('\n')[0].slice(0, 120)) : '') + '</span></li>').join('') + '</ol>'
+        : '<p class="ag-empty">還沒有事件</p>') +
+      '<div class="ag-rels"><a class="ag-rel" href="#tasks">到任務看板看這張卡</a>' +
+      '<button type="button" class="ag-rel" data-ag="back">返回</button></div>';
+  }
+
   // ---- 掛載 ------------------------------------------------------------------------------------------
-  function html(snap, meta) {
+  function html(snap, meta, tasks) {
     const pos = layout(snap);
     const nodes = snap.nodes.map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
@@ -230,9 +328,9 @@
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage">' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
-      linkChips(snap, pos) + nodes +
+      linkChips(snap, pos) + nodes + taskCardsHtml(tasks, pos, Date.now()) +
       flyChip(snap, pos) +
-      '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' +
+      '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' + taskFlowHtml(tasks, Date.now()) +
       (meta ? '<p class="ag-foot">' + meta + '</p>' : '') + '</section>';
   }
   // 名稱下方的額外符元：「＋69億」；接著用額外符元時（每週到交接線）改成實心的標籤，用完是紅字
@@ -293,7 +391,7 @@
     const data = (opts && opts.data) || (window.HubData && window.HubData.agents ? window.HubData.agents() : null);
     const snap = data && data.snapshot;
     if (!snap || !Array.isArray(snap.nodes) || !snap.nodes.length) { el.innerHTML = emptyHtml(); return () => {}; }
-    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '');
+    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null);
     const aside = el.querySelector('.ag-detail'), m = byId(snap);
     let sel = null;
     const show = (kind, v) => {
@@ -301,6 +399,9 @@
       if (kind === 'node' && m[v]) { aside.innerHTML = nodeDetail(snap, m[v]); mark('.ag-node[data-v="' + v + '"]'); }
       else if (kind === 'link' && snap.links[+v]) { aside.innerHTML = linkDetail(snap, snap.links[+v]); mark('.ag-link[data-link="' + (+v) + '"]'); }
       else if (kind === 'fly') { aside.innerHTML = flywheelDetail(snap); mark('.ag-flychip'); }
+      else if (kind === 'task') { const t = (taskItems(data.tasks) || []).find(x => String(x.id) === String(v));
+        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now()); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap); }
+      else if (kind === 'back' || kind === 'replay') { aside.innerHTML = overviewDetail(snap); if (kind === 'replay') replay(); }
       else aside.innerHTML = overviewDetail(snap);
       sel = [kind, v];
     };
@@ -314,10 +415,36 @@
     el.addEventListener('click', onClick);
     show('overview');
     settle(el);
+    // 流動動畫：進頁重播最近 60 分鐘任務事件（小卡沿節點位置飛）；reduced-motion 直接停在終點不飛。
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    function replay() {
+      if (reduced) return;
+      const stage = el.querySelector('.ag-stage'), pos = layout(snap);
+      if (!stage || typeof stage.appendChild !== 'function') return;
+      replaySteps(taskItems(data.tasks) || [], Date.now()).slice(-24).forEach((step, i) => {
+        const card = el.querySelector('.ag-tcard[data-v="' + step.id + '"]');
+        const target = pos[step.holder] || pos.commander;
+        if (!target) return;
+        const fly = document.createElement('span');
+        fly.className = 'ag-tfly'; fly.textContent = '#' + step.id;
+        fly.style.left = '50%'; fly.style.top = '50%';
+        stage.appendChild(fly);
+        const dx = (target.x - 50) / 100 * stage.clientWidth, dy = (target.y - 50) / 100 * stage.clientHeight;
+        if (typeof fly.animate === 'function') {
+          fly.animate([{ transform: 'translate(-50%,-50%)', opacity: 0 },
+            { transform: 'translate(calc(-50% + ' + dx * 0.6 + 'px), calc(-50% + ' + dy * 0.6 + 'px))', opacity: 1, offset: 0.6 },
+            { transform: 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))', opacity: step.to === 'accepted' ? 0 : 1 }],
+            { duration: 900, delay: i * 450, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' })
+            .finished.then(() => fly.remove()).catch(() => fly.remove());
+        } else fly.remove();
+        if (card) card.classList.add('is-moved');
+      });
+    }
+    replay();
     const onResize = () => settle(el);
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
 
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, taskCardsHtml, taskFlowHtml, taskDetailHtml };
 })();
