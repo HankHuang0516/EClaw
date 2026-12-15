@@ -29,10 +29,10 @@ const items=[23,24,25].map((id,i)=>({id,title:'【指定 muse-1】中樞「Agent
    id:31+i,title:'【指定 muse-10】進行中範例任務標題要夠長才看得出截斷 '+(31+i),status:i%2?'reviewing':'claimed',assigned:h,claimedBy:h,
    coder:i%2?'dot':null,priority:'P2',updatedAt:now-(10+i)*M,lastEventAt:now-(10+i)*M,
    events:[ev('commander',null,'open',50),ev(h,'open','claimed',40,'接了')]})));
-items.push({id:42,title:'【指定 muse-5】多段重播範例：接手寫程式審查到等驗收',status:'awaiting_acceptance',assigned:'muse-5',
+items.push({id:46,title:'【指定 muse-5】多段重播範例：接手寫程式審查到等驗收',status:'awaiting_acceptance',assigned:'muse-5',
  claimedBy:'muse-5',coder:'dot',priority:'P1',updatedAt:now-20*M,lastEventAt:now-20*M,
  events:[ev('muse-5','open','claimed',50),ev('muse-5','claimed','coding',40),ev('dot','coding','reviewing',30),ev('muse-5','reviewing','awaiting_acceptance',20)]});
-items.push({id:40,title:'結案範例：飛進中心打勾',status:'accepted',assigned:null,claimedBy:'muse-2',coder:null,
+items.push({id:47,title:'結案範例：飛進中心打勾',status:'accepted',assigned:null,claimedBy:'muse-2',coder:null,
  priority:'P2',updatedAt:now-10*M,lastEventAt:now-10*M,events:[ev('commander','awaiting_acceptance','accepted',10)]});
 window.HubAgents.mount(document.getElementById('app'),{data:{snapshot:{v:1,asOf:now,nodes,links,events:[]},importedAt:now,tasks:{visible:true,items}}});
 </script></body></html>

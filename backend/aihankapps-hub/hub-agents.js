@@ -369,13 +369,13 @@
           if (n.id === holder.id) continue;
           if (click.l > n.x + n.r || click.r < n.x - n.r || click.t > n.y + n.r || click.b < n.y - n.r) continue;
           let inside = 0, eaten = 0;
-          for (let i = 0; i <= 10 && !eats; i++) for (let j = 0; j <= 10; j++) {
-            const px = n.x - n.r + 2 * n.r * i / 10, py = n.y - n.r + 2 * n.r * j / 10;
+          for (let i = 0; i <= 20 && !eats; i++) for (let j = 0; j <= 20; j++) {
+            const px = n.x - n.r + 2 * n.r * i / 20, py = n.y - n.r + 2 * n.r * j / 20;
             if (Math.hypot(px - n.x, py - n.y) > n.r) continue;
             inside++;
             if (px >= click.l && px <= click.r && py >= click.t && py <= click.b) eaten++;
           }
-          if (inside && eaten / inside > 0.08) { eats = true; break; }
+          if (inside && eaten / inside > 0.04) { eats = true; break; }
         }
         if (eats) continue;
         const hidden = [];
@@ -454,24 +454,39 @@
       const rest = overflow.filter(o => o !== first);
       const labelId = first.holder === 'commander' && first.task.status === 'awaiting_acceptance' ? first.task.id : null;
       const w = labelId != null ? 64 : 76, h = 20;
-      let spot = tryPlace(cmd, w, h) || tryPlace(cmd, w, h, 2, 30);
-      if (!spot) { // 總指揮圓環上找離別的節點/名稱/標籤最遠的角度（只碰自己的圓）
+      let spot = null;
+      { // 總指揮旁找位置：含總指揮在內，任何節點被吃點擊 <=8%（量測取樣更細，門檻留一半）
         let best = null;
-        for (let k = 0; k < 72; k++) {
-          const a = k * Math.PI / 36, x = cmd.x + Math.cos(a) * cmd.r, y = cmd.y + Math.sin(a) * cmd.r;
+        for (let dist = cmd.r + 12; dist <= cmd.r + 84; dist += 6) for (let k = 0; k < 72; k++) {
+          const a = k * Math.PI / 36, x = cmd.x + Math.cos(a) * dist, y = cmd.y + Math.sin(a) * dist;
           const rect = { l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2 };
           if (rect.l < 0 || rect.r > W || rect.t < 0 || rect.b > W) continue;
-          let score = 0;
-          nodes.forEach(n => { if (n.id !== cmd.id) score += Math.min(edgeGap(rect, n), 30);
-            if (n.name && rectHit(rect, n.name, 6, 6)) score -= 500; });
-          obs.forEach(o => { if (rectHit(rect, o, 0, 0)) score -= o.keep ? 500 : 20; });
-          placed.forEach(p2 => { if (rectHit(rect, p2.rect, 0, 0)) score -= 500;
-            if (rectHit(clickRect(x, y, w, h), p2.click, 0, 0)) score -= 500; });
-          if (!best || score > best.score) best = { x, y, rect, click: clickRect(x, y, w, h), score, hidden: [] };
+          const click = clickRect(x, y, w, h);
+          let ok = true, score = -dist;
+          for (const n of nodes) {
+            if (n.id !== cmd.id && edgeGap(rect, n) < 2) { ok = false; break; }
+            if (n.name && rectHit(rect, n.name, 6, 6)) { ok = false; break; }
+            if (click.l > n.x + n.r || click.r < n.x - n.r || click.t > n.y + n.r || click.b < n.y - n.r) continue;
+            let inside = 0, eaten = 0;
+            for (let i = 0; i <= 20; i++) for (let j = 0; j <= 20; j++) {
+              const px = n.x - n.r + 2 * n.r * i / 20, py = n.y - n.r + 2 * n.r * j / 20;
+              if (Math.hypot(px - n.x, py - n.y) > n.r) continue;
+              inside++; if (px >= click.l && px <= click.r && py >= click.t && py <= click.b) eaten++;
+            }
+            if (inside && eaten / inside > 0.04) { ok = false; break; }
+          }
+          if (!ok) continue;
+          if (obs.some(o => o.keep && rectHit(rect, o, 0, 0))) continue;
+          obs.forEach(o => { if (rectHit(rect, o, 0, 0)) score -= 20; });
+          if (placed.some(p2 => rectHit(rect, p2.rect, 0, 0) || rectHit(click, p2.click, 0, 0))) continue;
+          if (!best || score > best.score) best = { x, y, rect, click, score, hidden: [] };
         }
-        spot = best || { x: cmd.x, y: cmd.y - cmd.r, rect: { l: cmd.x - w / 2, r: cmd.x + w / 2,
-          t: cmd.y - cmd.r - h / 2, b: cmd.y - cmd.r + h / 2 }, click: clickRect(cmd.x, cmd.y - cmd.r, w, h), hidden: [] };
+        spot = best;
       }
+      if (!spot) spot = tryPlace(cmd, w, h, 2, 30) ||
+        { x: cmd.x, y: cmd.y - cmd.r - 24, rect: { l: cmd.x - w / 2, r: cmd.x + w / 2,
+          t: cmd.y - cmd.r - 24 - h / 2, b: cmd.y - cmd.r - 24 + h / 2 },
+          click: clickRect(cmd.x, cmd.y - cmd.r - 24, w, h), hidden: [] };
       spot.hidden.forEach(i => hiddenObstacles.add(i));
       const entry = { id: labelId, holder: 'commander', x: spot.x, y: spot.y, w, h,
         more: labelId != null ? rest.length : overflow.length,
@@ -597,7 +612,12 @@
         if (m.dataset) m.dataset.ids = [spot.id, ...(spot.ids || [])].filter(x => x != null).join(',');
         m.setAttribute('data-ag', !spot.more && spot.id != null ? 'task' : 'taskmore');
         m.setAttribute('data-v', !spot.more && spot.id != null ? String(spot.id) : isOver ? 'overflow' : spot.holder);
-        m.style.left = (spot.x / W * 100).toFixed(2) + '%'; m.style.top = (spot.y / W * 100).toFixed(2) + '%';
+        if (spot.overflow) { // 「還有 N 張」放星系外總數那一列，零重疊、不吃任何節點點擊
+          const sum = el.querySelector('.ag-tsummary');
+          if (sum && sum.parentNode && typeof sum.parentNode.insertBefore === 'function') {
+            sum.parentNode.insertBefore(m, sum.nextSibling); m.classList.add('is-out');
+          } else { m.style.left = (spot.x / W * 100).toFixed(2) + '%'; m.style.top = (spot.y / W * 100).toFixed(2) + '%'; }
+        } else { m.style.left = (spot.x / W * 100).toFixed(2) + '%'; m.style.top = (spot.y / W * 100).toFixed(2) + '%'; }
         m.style.visibility = '';
       } else m.style.visibility = 'hidden';
     });

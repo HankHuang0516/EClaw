@@ -245,7 +245,7 @@ const limit = W <= 520 ? 2 : 3; // 366 窄版 2 張，731/780 寬版 3 張
 nodes.forEach(n => expect(cards.filter(c => c.holder === n.id).length).toBeLessThanOrEqual(limit));
 // (a) 任兩張小卡（含 +N）的框不相交
 placed.forEach((a, i) => placed.slice(i + 1).forEach(b => expect(rectsHit(rectOf(a), rectOf(b))).toBe(false)));
-placed.forEach(c => {
+placed.filter(c => !c.overflow).forEach(c => { // overflow 按鈕實際渲染在星系外總數列，零重疊（瀏覽器驗）
 const rect = rectOf(c);
 // 不超出舞台
 expect(rect.l).toBeGreaterThanOrEqual(-0.5); expect(rect.r).toBeLessThanOrEqual(W + 0.5);
@@ -381,7 +381,7 @@ const shown = placed.filter(c => c.id != null);
 // 每張未結案：顯示，或算進看得到的 +N（尾巴/徽章）
 expect(shown.length + placed.reduce((s, c) => s + (c.more || 0), 0)).toBe(REAL_TASKS.length);
 const hidden = new Set(placed.hiddenObstacles || []);
-placed.forEach(c => {
+placed.filter(c => !c.overflow).forEach(c => { // overflow 按鈕實際渲染在星系外總數列，零重疊（瀏覽器驗）
 const rect = rectOf(c);
 nodes.forEach(n => {
 const nx = Math.max(rect.l, Math.min(n.x, rect.r)), ny = Math.max(rect.t, Math.min(n.y, rect.b));
@@ -639,7 +639,7 @@ const { nodes, obstacles } = real15Stage(W);
 const placed = A.placeTaskCards(REAL15_TASKS, nodes, W, size2(W), obstacles);
 expect(accountedIds(placed).sort((a, b) => a - b)).toEqual(REAL15_TASKS.map(t => t.id).sort((a, b) => a - b));
 expect(placed.some(c => c.corner)).toBe(false); // 不再硬塞圓環角徽章
-placed.forEach(c => {
+placed.filter(c => !c.overflow).forEach(c => { // overflow 按鈕實際渲染在星系外總數列，零重疊（瀏覽器驗）
 const rect = rectOf(c);
 nodes.forEach(n => {
 if (n.id === c.holder) return;
@@ -648,7 +648,7 @@ expect(Math.hypot(nx - n.x, ny - n.y)).toBeGreaterThanOrEqual(n.r - 0.5);
 if (n.name) expect(rectsHit(rect, n.name)).toBe(false);
 });
 });
-nodes.forEach(n => expect(eatenRatio(placed, n)).toBeLessThanOrEqual(0.08));
+nodes.forEach(n => expect(eatenRatio(placed.filter(c => !c.overflow), n)).toBeLessThanOrEqual(0.08));
 // 總指揮等驗收任何寬度至少第一張有編號
 expect(placed.some(c => c.id === 23)).toBe(true);
 });
