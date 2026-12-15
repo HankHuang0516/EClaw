@@ -258,3 +258,34 @@ test('image validation and alert write failure cannot create a partial report',a
         expect(f.rows().reports).toHaveLength(0);
     } finally {fixture.rejectAlert=false;}
 });
+test('public wording uses only the fixed suspected label and select options never repeat',()=>{
+    const fs=require('node:fs'), path=require('node:path');
+    const app=fs.readFileSync(path.join(__dirname,'../../scam-records/app.js'),'utf8');
+    const css=fs.readFileSync(path.join(__dirname,'../../scam-records/style.css'),'utf8');
+    expect(app).not.toContain('已確認');
+    // Compound terms are allowed; stripping them must leave no standalone old label.
+    // Dynamic拼字 never forms the compound, so it is caught here too.
+    const stripped=['疑似詐騙','詐騙黑名單','詐騙紀錄'].reduce((text,term)=>text.split(term).join(''),app);
+    expect(stripped).not.toContain('詐騙');
+    expect(app).toContain("const statusLabel = () => '疑似詐騙';");
+    expect(app).not.toContain("field(filter,'狀態'");
+    expect(app).not.toContain('全部狀態');
+    expect(app).toContain("options:[['suspected','疑似詐騙（一般）'],['confirmed','疑似詐騙（紅字，公開前要核對證據）']]");
+    expect(css).toMatch(/\.filter\{display:grid;grid-template-columns:repeat\(3,/);
+    // Every literal options:[...] list (public filters and forms) has unique values and labels.
+    const lists=[];
+    for(const match of app.matchAll(/options:\[/g)){
+        let depth=0,end=match.index+'options:'.length;
+        for(;end<app.length;end++){
+            if(app[end]==='[')depth++;
+            else if(app[end]===']'&&--depth===0)break;
+        }
+        lists.push(app.slice(match.index,end+1));
+    }
+    expect(lists.length).toBeGreaterThan(0);
+    for(const list of lists){
+        const pairs=[...list.matchAll(/\['([^']*)','([^']*)'\]/g)].map(m=>[m[1],m[2]]);
+        expect(new Set(pairs.map(p=>p[0])).size).toBe(pairs.length);
+        expect(new Set(pairs.map(p=>p[1])).size).toBe(pairs.length);
+    }
+});

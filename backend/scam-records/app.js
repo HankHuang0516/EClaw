@@ -7,7 +7,7 @@ const WARNINGS={
     'prepay-shipping':'要先付運費','move-to-line':'引導加 LINE','copied-post':'同一篇文多個帳號貼',
     'unusually-cheap':'價格低得不合理','pressure':'催你快決定',
 };
-const statusLabel = t => t.classification==='confirmed'?'疑似詐騙':'疑似詐騙';
+const statusLabel = () => '疑似詐騙';
 const labels = { draft:'草稿',public:'公開中',withdrawn:'已下架' };
 const actions = {created:'建立草稿',edited:'更新草稿','image-added':'新增遮蔽截圖','image-deleted':'刪除遮蔽截圖',published:'公開',withdrawn:'下架','appeal-resolved':'結束更正申請','appeal-upheld':'更正申請成立','appeal-note':'更正備註'};
 const fields = {platform:'平台',title:'標題',firstSeen:'首次發現日期',comparison:'對照摘要',basis:'判斷依據',handling:'處理方式',sourceUrls:'原始證據網址',accountName:'公開帳號名稱',accountUrl:'公開帳號連結',posts:'貼文證據',contacts:'公開聯絡方式',classification:'判斷狀態',lastSeen:'最近出現日期',flags:'警訊標籤',images:'截圖',state:'狀態',appeals:'更正申請'};
@@ -28,7 +28,7 @@ const listScroll=new Map();
 window.history.scrollRestoration='manual';
 function filterParams(q) {
     const result={};
-    for(const [key,allowed] of Object.entries({platform:PLATFORMS,flag:Object.keys(WARNINGS),classification:['suspected','confirmed'],sort:['first']})){
+    for(const [key,allowed] of Object.entries({platform:PLATFORMS,flag:Object.keys(WARNINGS),sort:['first']})){
         if(allowed.includes(q.get(key)))result[key]=q.get(key);
     }
     return result;
@@ -137,10 +137,9 @@ async function list(params) {
     const filter=node('form',undefined,'filter');
     const platform=field(filter,'平台',{tag:'select',options:[['','全部平台'],...PLATFORMS.map(x=>[x,x])],value:params.platform||'',required:false});
     const flag=field(filter,'警訊',{tag:'select',options:[['','全部警訊'],...Object.entries(WARNINGS)],value:params.flag||'',required:false});
-    const classification=field(filter,'狀態',{tag:'select',options:[['','全部狀態'],['suspected','疑似詐騙'],['confirmed','疑似詐騙']],value:params.classification||'',required:false});
     const sort=field(filter,'排序',{tag:'select',options:[['last','最近出現'],['first','首次發現']],value:params.sort||'last',required:false});
     const apply=()=>{
-        const next=filterParams(new URLSearchParams({platform:platform.value,flag:flag.value,classification:classification.value,sort:sort.value}));
+        const next=filterParams(new URLSearchParams({platform:platform.value,flag:flag.value,sort:sort.value}));
         pendingScroll=0;
         if(queryString(next)===queryString(params))route();else location.hash=listHash(next);
     };
@@ -304,7 +303,7 @@ async function manage(id, query) {
         form.append(flagField);
         const accountName=field(form,'公開帳號名稱',{max:100,value:values.accountName});
         const accountUrl=field(form,'公開個人頁連結',{type:'url',max:500,value:values.accountUrl});
-        const classification=field(form,'判斷狀態',{tag:'select',options:[['suspected','疑似詐騙'],['confirmed','疑似詐騙']],value:values.classification});
+        const classification=field(form,'判斷狀態',{tag:'select',options:[['suspected','疑似詐騙（一般）'],['confirmed','疑似詐騙（紅字，公開前要核對證據）']],value:values.classification});
         const postFields=[], postsBox=node('div');
         postsBox.append(node('h3','貼文證據'),node('p','保留貼文全文；請遮蔽姓名、電話、地址、證件號碼，以及受害者或其他無關人士的資料。'));
         form.append(postsBox);
