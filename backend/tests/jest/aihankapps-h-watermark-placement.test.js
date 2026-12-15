@@ -28,7 +28,10 @@ function fakeElement(tagName) {
     className: '',
     textContent: '',
     classes: [],
-    classList: { add(name) { this.owner.classes.push(name); } },
+    classList: {
+        add(name) { this.owner.classes.push(name); },
+        remove(name) { this.owner.classes = this.owner.classes.filter(item => item !== name); },
+    },
     style: { setProperty(name, value) { properties[name] = value; }, properties },
     appendChild(child) { this.children.push(child); return child; },
     setAttribute(name, value) { this.attributes[name] = String(value); },
@@ -85,6 +88,17 @@ describe('AiHankApps H watermark placement', () => {
       expect(parseFloat(tight[0])).toBeLessThan(16);
       expect(parseFloat(tight[1])).toBeLessThanOrEqual(8);
       expect(parseFloat(tight[2])).toBeLessThanOrEqual(8);
+    }
+  });
+
+  test('an APP without an icon image gets its text icon (認字小路 is the first such card)', () => {
+    const createIcon = createIconFromPage();
+    const noImage = inlineAppList().filter(app => !app.icon);
+    expect(noImage.length).toBeGreaterThan(0);
+    for (const app of noImage) {
+      const icon = createIcon(app);
+      expect(icon.textContent).toBe(app.iconText || app.name.slice(0, 2));
+      expect(icon.children).toEqual([]);
     }
   });
 
