@@ -209,6 +209,16 @@
       "officialUrl": null,
       "webUrl": "https://eclawbot.com/AiHankApps/bpmf/",
       "status": "entry-and-platform-reviewed"
+    },
+    {
+      "id": "scam-records",
+      "name": "反詐觀察紀錄",
+      "publicGoogle": false,
+      "publicApple": false,
+      "introUrl": null,
+      "officialUrl": null,
+      "webUrl": "https://eclawbot.com/scam-records/",
+      "status": "entry-and-platform-reviewed"
     }
   ]
 }

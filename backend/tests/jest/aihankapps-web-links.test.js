@@ -12,6 +12,7 @@ const expected = {
   'stray-map': 'https://eclawbot.com/AiHankApps/stray-map/',
   chinesewords: 'https://eclawbot.com/AiHankApps/chinesewords/',
   bpmf: 'https://eclawbot.com/AiHankApps/bpmf/',
+  'scam-records': 'https://eclawbot.com/scam-records/',
 };
 
 function loadFunction(source, name, context = {}) {
