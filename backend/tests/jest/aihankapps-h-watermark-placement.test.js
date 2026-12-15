@@ -91,10 +91,10 @@ describe('AiHankApps H watermark placement', () => {
     }
   });
 
-  test('an APP without an icon image gets its text icon (國小認字寫字 is the first such card)', () => {
+  test('an APP without an icon image gets its text icon', () => {
     const createIcon = createIconFromPage();
-    const noImage = inlineAppList().filter(app => !app.icon);
-    expect(noImage.length).toBeGreaterThan(0);
+    // 12/16 起作品集每款都有圖示檔；用一張沒有圖示的假卡片確認文字圖示的退路還在。
+    const noImage = [...inlineAppList().filter(app => !app.icon), { name: '沒有圖示的測試卡', iconText: '測試' }];
     for (const app of noImage) {
       const icon = createIcon(app);
       expect(icon.textContent).toBe(app.iconText || app.name.slice(0, 2));

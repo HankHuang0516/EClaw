@@ -61,6 +61,36 @@ test('muse creates a draft, edits and adds a metadata-stripped image; only manag
     await a.get(uri+'/cases/'+target+'/images/'+added.body.id).expect(404);
     expect(f.rows().events.map(e=>e.action)).toEqual(['created','edited','image-added','published','withdrawn']);
 });
+test('only manager deletes a draft evidence image, with audit; public image deletion is refused',async()=>{
+    const f=setup(), a=await request(f.app);
+    const created=await muse(a.post(uri+'/manage'),f).send(sample).expect(201);
+    const target=created.body.id, url=uri+'/manage/'+target;
+    const payload={redacted:true,image:img.toString('base64'),capturedAt:'2026-12-14T08:00:00Z',sourceUrl:firstSource};
+    const first=await muse(a.post(url+'/images'),f).send(payload).expect(201);
+    const secondImg=await muse(a.post(url+'/images'),f).send(payload).expect(201);
+    // Non-manager (muse) and anonymous cannot delete; image stays.
+    await muse(a.delete(url+'/images/'+first.body.id),f).expect(403);
+    await a.delete(url+'/images/'+first.body.id).expect(403);
+    expect(f.rows().images.map(x=>x.id)).toContain(first.body.id);
+    // Commander deletes one draft image; audit event records actor and image id.
+    await manager(a.delete(url+'/images/'+first.body.id),f).expect(200,{deleted:true,id:first.body.id});
+    expect(f.rows().images.map(x=>x.id)).not.toContain(first.body.id);
+    await manager(a.get(url+'/images/'+first.body.id),f).expect(404);
+    // Admin deletes the other draft image; repeat deletion is 404 without another audit event.
+    await admin(a.delete(url+'/images/'+secondImg.body.id)).expect(200);
+    await admin(a.delete(url+'/images/'+secondImg.body.id)).expect(404);
+    const deletions=f.rows().events.filter(e=>e.action==='image-deleted');
+    expect(deletions.map(e=>[e.actor,e.changed,e.reason])).toEqual([
+        ['commander',['images'],'刪除草稿證據圖 '+first.body.id],
+        ['admin',['images'],'刪除草稿證據圖 '+secondImg.body.id]
+    ]);
+    // Once public, deletion is refused and the public image remains available.
+    await manager(a.delete(uri+'/manage/'+id+'/images/'+imageId),f).expect(409);
+    await admin(a.delete(uri+'/manage/'+id+'/images/'+imageId)).expect(409);
+    await a.get(uri+'/cases/'+id+'/images/'+imageId).expect(200);
+    expect(f.rows().images.map(x=>x.id)).toContain(imageId);
+    expect(f.rows().events.filter(e=>e.case_id===id&&e.action==='image-deleted')).toHaveLength(0);
+});
 test.each(['加入 LINE ID：測試用值','電子郵件是 qa@example.invalid','https://example.invalid','請致電 0912-345-678'])(
     'draft guard rejects contact material before writes: %s', async input=>{
         const f=setup(), a=await request(f.app);
@@ -227,4 +257,52 @@ test('image validation and alert write failure cannot create a partial report',a
         await reporting(a,tip).expect(503,{error:'UNAVAILABLE'});
         expect(f.rows().reports).toHaveLength(0);
     } finally {fixture.rejectAlert=false;}
+});
+test('public wording uses only the fixed suspected label and select options never repeat',()=>{
+    const fs=require('node:fs'), path=require('node:path');
+    const app=fs.readFileSync(path.join(__dirname,'../../scam-records/app.js'),'utf8');
+    const css=fs.readFileSync(path.join(__dirname,'../../scam-records/style.css'),'utf8');
+    expect(app).not.toContain('已確認');
+    // Compound terms are allowed; stripping them must leave no standalone old label.
+    // Dynamic拼字 never forms the compound, so it is caught here too.
+    const stripped=['疑似詐騙','詐騙黑名單','詐騙紀錄'].reduce((text,term)=>text.split(term).join(''),app);
+    expect(stripped).not.toContain('詐騙');
+    expect(app).toContain("const statusLabel = () => '疑似詐騙';");
+    expect(app).not.toContain("field(filter,'狀態'");
+    expect(app).not.toContain('全部狀態');
+    expect(app).toContain("options:[['suspected','疑似詐騙（一般）'],['confirmed','疑似詐騙（紅字，公開前要核對證據）']]");
+    expect(css).toMatch(/\.filter\{display:grid;grid-template-columns:repeat\(3,/);
+    // Every literal options:[...] list (public filters and forms) has unique values and labels.
+    const lists=[];
+    for(const match of app.matchAll(/options:\[/g)){
+        let depth=0,end=match.index+'options:'.length;
+        for(;end<app.length;end++){
+            if(app[end]==='[')depth++;
+            else if(app[end]===']'&&--depth===0)break;
+        }
+        lists.push(app.slice(match.index,end+1));
+    }
+    expect(lists.length).toBeGreaterThan(0);
+    for(const list of lists){
+        const pairs=[...list.matchAll(/\['([^']*)','([^']*)'\]/g)].map(m=>[m[1],m[2]]);
+        expect(new Set(pairs.map(p=>p[0])).size).toBe(pairs.length);
+        expect(new Set(pairs.map(p=>p[1])).size).toBe(pairs.length);
+    }
+});
+test('comparison heading follows shared sentences and keeps fixed suspected wording',()=>{
+    const fs=require('node:fs'), path=require('node:path');
+    const app=fs.readFileSync(path.join(__dirname,'../../scam-records/app.js'),'utf8');
+    const css=fs.readFileSync(path.join(__dirname,'../../scam-records/style.css'),'utf8');
+    // Shared sentence across posts -> verbatim comparison; none -> summary heading.
+    expect(app).toContain("const comparisonHeading = hasShared => hasShared ? '同文對照' : '相同手法（摘要，原貼文已無法讀取）';");
+    expect(app).toContain('const hasShared=sets.some((set,i)=>[...set].some(sentence=>sets.some((other,k)=>k!==i&&other.has(sentence))));');
+    expect(app).toContain("node('h3',comparisonHeading(hasShared))");
+    expect(app).not.toContain("node('h3','同文對照')");
+    // Yellow-highlight note only when something is actually highlighted.
+    expect(app).toContain("if(hasShared)panel.append(node('p','相同句子以黃色標示。原文涉及個人資料的部分會遮蔽。','meta'));");
+    // Wording guard stays intact: headings add no standalone label.
+    expect('同文對照相同手法（摘要，原貼文已無法讀取）').not.toContain('詐騙');
+    expect(app).toContain("const statusLabel = () => '疑似詐騙';");
+    // Narrow screens: sort field spans both filter columns.
+    expect(css).toContain('@media(max-width:560px){.filter{grid-template-columns:repeat(2,minmax(0,1fr))}.filter label:last-child{grid-column:span 2}');
 });

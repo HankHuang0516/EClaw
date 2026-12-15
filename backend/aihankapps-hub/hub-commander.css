@@ -1,0 +1,183 @@
+/* 總指揮席位區 (看板 #38): seat holder, master switch, handovers, last 50 commands.
+   Colours come from the hub theme variables so dark mode stays readable. */
+.commander-seat {
+  margin: 0 0 20px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.commander-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.commander-head h2 { margin: 0; font-size: 20px; }
+.commander-switch { min-height: 40px; color: var(--ink); }
+.commander-status { margin: 10px 0 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.commander-history {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-2);
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+}
+.commander-commands {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.commander-command {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  min-width: 0;
+}
+.commander-command-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.commander-state { font-weight: 700; }
+.commander-command.is-done .commander-state { color: var(--ok-ink); }
+.commander-command.is-refused .commander-state,
+.commander-command.is-failed .commander-state { color: var(--crit-ink); }
+.commander-command.is-queued .commander-state { color: var(--warn-ink); }
+.commander-meta { color: var(--ink-3); font-size: 13px; }
+.commander-args {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.commander-output {
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  max-height: 180px;
+  overflow: auto;
+}
+.commander-empty { color: var(--ink-3); }
+.commander-more { margin-top: 10px; color: var(--ink); }
+@media (max-width: 480px) {
+  .commander-seat { padding: 12px; }
+  .commander-switch { width: 100%; }
+}
+.commander-stale { margin: 0 0 14px; color: var(--ink-2); font-size: 13px; }
+.commander-stale:empty { display: none; }
+.commander-output-toggle { margin-top: 8px; color: var(--ink-2); font-size: 13px; cursor: pointer; min-height: 32px; }
+
+/* 營運摘要 (看板 #50) */
+.commander-ops {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--ink);
+  min-width: 0;
+}
+
+/* 跟值班總指揮說 (#43): Hank right, duty muse left, Claude grey small text. */
+.commander-chat { margin: 0 0 18px; }
+.commander-chat-title { margin: 0 0 10px; font-size: 16px; }
+.commander-chat-list {
+  display: grid;
+  gap: 10px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.commander-chat-msg { max-width: 82%; min-width: 0; }
+.commander-chat-msg.is-hank { justify-self: end; text-align: right; }
+.commander-chat-msg.is-holder { justify-self: start; }
+.commander-chat-msg.is-claude { justify-self: center; max-width: 92%; text-align: center; }
+.commander-chat-meta { color: var(--ink-3); font-size: 12px; margin-bottom: 3px; }
+.commander-chat-body {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.is-hank .commander-chat-body { background: var(--hover); }
+.is-claude .commander-chat-body {
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  text-align: center;
+  padding: 2px 8px;
+}
+.commander-chat-foot {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.is-hank .commander-chat-foot { justify-content: flex-end; }
+.commander-chat-edited,
+.commander-chat-edit {
+  border: none;
+  background: none;
+  padding: 4px 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  min-height: 28px;
+}
+.commander-chat-seen { color: var(--ok-ink); }
+.commander-chat-versions {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  text-align: left;
+}
+.commander-chat-version { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.commander-chat-version:last-child { margin-bottom: 0; }
+.commander-chat-note { margin: 8px 0 0; color: var(--ink-2); font-size: 13px; }
+.commander-chat-note:empty { display: none; }
+.commander-chat-form { display: flex; gap: 10px; margin-top: 10px; align-items: flex-end; }
+.commander-chat-input {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.commander-chat-send { min-height: 44px; color: var(--ink); flex: none; }
+.commander-chat-actions { display: flex; gap: 10px; margin-top: 8px; }
+@media (max-width: 480px) {
+  .commander-chat-msg { max-width: 92%; }
+  .commander-chat-list { padding: 10px; max-height: 360px; }
+}

@@ -1,0 +1,58 @@
+#!/usr/bin/env node
+'use strict';
+
+// hub-task — muse 從雲端操作中樞任務看板的小指令（看板 #49）。
+// 用法：
+//   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>
+// 通行碼讀 ~/.aihankapps-hub/passcode（不印出、不進參數列）；上傳送圖片原始位元組，
+// 檔名放 ?filename=，Content-Type 依副檔名。HUB_TASK_BASE 可改指向本機測試服務。
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const MAX_BYTES = 2 * 1024 * 1024;
+
+function fail(message) {
+    console.error('hub-task: ' + message);
+    process.exit(1);
+}
+
+function attach(taskId, file) {
+    if (!/^\d+$/.test(taskId || '')) fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>');
+    const filename = path.basename(file || '');
+    const mime = TYPES[path.extname(filename).toLowerCase()];
+    if (!mime) fail('只收 png／jpg／webp：' + filename);
+    let stat;
+    try { stat = fs.statSync(file); } catch (_) { fail('讀不到檔案：' + file); }
+    if (!stat.isFile() || stat.size === 0) fail('檔案是空的：' + file);
+    if (stat.size > MAX_BYTES) fail('圖片太大，單張最多 2 MB：' + filename);
+    const passcodeFile = process.env.HUB_TASK_PASSCODE_FILE ||
+        path.join(os.homedir(), '.aihankapps-hub', 'passcode');
+    const passcode = fs.readFileSync(passcodeFile, 'utf8').trim();
+    const base = (process.env.HUB_TASK_BASE || 'https://eclawbot.com').replace(/\/$/, '');
+    const url = base + '/api/aihankapps/hub/tasks/' + taskId + '/attachments?filename=' + encodeURIComponent(filename);
+    // The passcode goes through curl's stdin config, never argv (visible in ps) or logs.
+    const config = [
+        'silent', 'show-error', 'fail-with-body',
+        'request = "POST"',
+        'header = "Authorization: Bearer ' + passcode + '"',
+        'header = "Content-Type: ' + mime + '"',
+        'data-binary = "@' + file.replace(/"/g, '\\"') + '"',
+        'url = "' + url + '"',
+    ].join('\n') + '\n';
+    const result = spawnSync('curl', ['-K', '-'], { input: config, encoding: 'utf8' });
+    if (result.error) fail('curl 執行失敗：' + result.error.message);
+    let body = null;
+    try { body = JSON.parse(result.stdout); } catch (_) { /* reported below */ }
+    if (result.status !== 0 || !body || body.success !== true) {
+        fail('上傳失敗（curl ' + result.status + '）：' + ((body && body.error) || result.stderr.trim() || '未知錯誤'));
+    }
+    const a = body.attachment;
+    console.log('已附到看板 #' + taskId + '：' + a.filename + '（' + a.mime + '，' + a.size + ' bytes）' + a.url);
+}
+
+const [command, ...args] = process.argv.slice(2);
+if (command === 'attach' && args.length === 2) attach(args[0], args[1]);
+else fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>');

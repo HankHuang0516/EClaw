@@ -1,0 +1,343 @@
+/* global document, window, fetch */
+(function () {
+  'use strict';
+
+  // 總指揮席位區 (看板 #38): who sits in the commander seat, since when, recent handovers, the last 50
+  // commands and their results, and the master switch (administrator session only — the server refuses
+  // anyone else). Plain words only: no status codes or internal identity names on screen.
+  const endpoint = '/api/aihankapps/hub';
+
+  function node(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+  const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
+  const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
+  const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
+  function person(id) {
+    if (!id) return '空席（Claude 代行）';
+    if (id === 'admin') return '管理者';
+    if (id === 'console') return '管理控制台';
+    const match = /^muse-([1-9]\d?)$/.exec(id);
+    return match ? 'Muse ' + match[1] + ' 號' : 'Claude';
+  }
+  // Extra tokens in 億, e.g. 1200000000 → 「12 億」.
+  function extraLabel(value) {
+    if (typeof value !== 'number') return '';
+    const yi = value / 100000000;
+    return '，額外符元剩 ' + (Number.isInteger(yi) ? yi : yi.toFixed(1)) + ' 億';
+  }
+  // Plain-language command summary for audit (masked first), never raw JSON.
+  function maskText(text) {
+    return String(text)
+      .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[遮罩]')
+      .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{8,}/gi, 'Bearer [遮罩]')
+      .replace(/\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}/g, 'Basic [遮罩]')
+      .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[遮罩]')
+      .replace(/\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b/g, '[遮罩]')
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[遮罩]')
+      .replace(/(["']?)([A-Za-z0-9_-]*?(?:password|token|secret|api_key|passcode))\1(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}\]]+)/gi,
+        (match, quote, name, separator, value) => {
+          // JSON spelling and prefixed names (access_token) mask too; a percentage is usage, not a secret.
+          if (/^\d+(?:\.\d+)?%$/.test(value.replace(/^["']|["']$/g, ''))) return match;
+          const masked = /^["']/.test(value) ? value[0] + '[遮罩]' + value[0] : '[遮罩]';
+          return quote + name + quote + separator + masked;
+        })
+      .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[遮罩]')
+      .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[遮罩]')
+      .replace(/\b(?:sk-|gh[pousr]_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
+      .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, '[遮罩]');
+  }
+  const clip = text => { const t = maskText(text || ''); return t.length > 120 ? t.slice(0, 120) + '…' : t; };
+  function argsSummary(command) {
+    const args = command.args || {};
+    switch (command.verb) {
+      case 'muse.send': return '傳給 ' + person(args.to) + '：' + clip(args.text);
+      case 'muse.wake': return '叫醒 ' + person(args.to);
+      case 'muse.status': return '看 ' + person(args.to) + '的狀態';
+      case 'dot.send': return '傳給 dot：' + clip(args.title);
+      case 'dot.result': return '看 dot 的結果';
+      case 'pace.report': return '看上架節奏報告';
+      case 'pace.kick': return '推一下上架節奏';
+      case 'verifier.latest': return '看最新核對摘要';
+      case 'console.pending': return '看所有 Muse 在等什麼';
+      case 'kids.deploy': return '部署兒童 App ' + (args.app || '');
+      case 'pr.merge': return '合併 ' + String(args.repo || '').split('/').pop() + ' PR ' + args.number;
+      case 'escalate': return '急件找 Claude：' + clip(args.text);
+      default: return '指令';
+    }
+  }
+
+  async function api(path, body, method) {
+    const response = await fetch(endpoint + path, {
+      method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
+      ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.success !== true) throw new Error('讀取失敗，請重新整理');
+    return data;
+  }
+
+  function mount(el) {
+    const section = node('section', 'commander-seat');
+    const heading = node('header', 'commander-head');
+    heading.append(node('h2', '', '總指揮席位'));
+    const status = node('p', 'commander-status', '正在讀取席位…');
+    status.setAttribute('role', 'status');
+    const history = node('ul', 'commander-history');
+    const stale = node('p', 'commander-stale');
+    const list = node('ol', 'commander-commands');
+    const more = node('button', 'btn commander-more', '看更多指令');
+    more.type = 'button';
+    more.hidden = true;
+    // 跟值班總指揮說 (#43): Hank talks to the duty muse here; Claude's notes are grey small text.
+    // Everything renders through textContent — message text is never HTML.
+    const chatBox = node('div', 'commander-chat');
+    const chatTitle = node('h3', 'commander-chat-title', '跟值班總指揮說');
+    const chatList = node('div', 'commander-chat-list');
+    chatList.setAttribute('aria-live', 'polite');
+    const chatNote = node('p', 'commander-chat-note');
+    chatNote.setAttribute('role', 'status');
+    const chatForm = node('div', 'commander-chat-form');
+    const chatInput = node('textarea', 'commander-chat-input');
+    chatInput.setAttribute('rows', '2');
+    chatInput.setAttribute('maxlength', '2000');
+    chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
+    const chatSend = node('button', 'btn commander-chat-send', '送出');
+    chatSend.type = 'button';
+    chatForm.append(chatInput, chatSend);
+    chatBox.append(chatTitle, chatList, chatNote, chatForm);
+    // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
+    const ops = node('div', 'commander-ops');
+    ops.append(node('h3', 'commander-ops-title', '營運摘要'));
+    const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
+    ops.append(opsBody);
+    section.append(heading, status, ops, chatBox, history, stale, list, more);
+    el.prepend(section);
+    const chatMessages = new Map();
+    let chatSeq = 0;
+    let chatHolder = undefined; // undefined = not read yet; null = empty seat
+    let chatMe = 'hank';
+    let editingId = null;
+
+    function chatAuthorLabel(author) {
+      if (author === 'hank') return 'Hank';
+      if (author === 'commander') return 'Claude';
+      return '總指揮 ' + person(author);
+    }
+    function chatItem(message) {
+      const side = message.author === 'hank' ? 'is-hank'
+        : message.author === 'commander' ? 'is-claude' : 'is-holder';
+      const item = node('div', 'commander-chat-msg ' + side);
+      const meta = node('div', 'commander-chat-meta',
+        chatAuthorLabel(message.author) + '・' + stamp(message.createdAt));
+      item.append(meta);
+      if (editingId === message.id) {
+        const editor = node('textarea', 'commander-chat-input');
+        editor.value = message.body;
+        editor.setAttribute('rows', '2');
+        editor.setAttribute('maxlength', '2000');
+        const save = node('button', 'btn commander-chat-save', '儲存');
+        save.type = 'button';
+        const cancel = node('button', 'btn commander-chat-cancel', '取消');
+        cancel.type = 'button';
+        save.addEventListener('click', async () => {
+          save.disabled = true;
+          try {
+            const data = await api('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
+            chatMessages.set(data.message.id, data.message);
+            chatSeq = Math.max(chatSeq, data.message.seq);
+            editingId = null;
+            renderChat();
+          } catch (_) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; }
+        });
+        cancel.addEventListener('click', () => { editingId = null; renderChat(); });
+        const row = node('div', 'commander-chat-actions');
+        row.append(save, cancel);
+        item.append(editor, row);
+        return item;
+      }
+      item.append(node('p', 'commander-chat-body', message.body));
+      const foot = node('div', 'commander-chat-foot');
+      if (message.edited) {
+        const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
+        editedBtn.type = 'button';
+        const versionsBox = node('div', 'commander-chat-versions');
+        versionsBox.hidden = true;
+        editedBtn.addEventListener('click', async () => {
+          if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
+          try {
+            const data = await api('/commander/chat?history=' + message.id);
+            versionsBox.replaceChildren(...data.versions.map(v =>
+              node('p', 'commander-chat-version', stamp(v.at) + '：' + v.body)));
+            versionsBox.hidden = false;
+          } catch (_) { chatNote.textContent = '版本讀取失敗，請再試一次'; }
+        });
+        foot.append(editedBtn);
+        item.append(foot, versionsBox);
+      }
+      if (message.seen) foot.append(node('span', 'commander-chat-seen', '已讀'));
+      if (message.author === chatMe) {
+        const editBtn = node('button', 'commander-chat-edit', '修改');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', () => { editingId = message.id; renderChat(); });
+        foot.append(editBtn);
+      }
+      if (foot.children.length && !message.edited) item.append(foot);
+      return item;
+    }
+    function renderChat() {
+      const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
+      chatList.replaceChildren(...ordered.map(chatItem));
+      if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
+      chatInput.setAttribute('placeholder', chatHolder === null
+        ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
+      chatList.scrollTop = chatList.scrollHeight;
+    }
+    async function pollChat() {
+      if (disposed || document.visibilityState !== 'visible') return;
+      if (editingId !== null) return; // never rebuild under an in-progress edit (typed text + focus)
+      try {
+        const data = await api('/commander/chat?since=' + chatSeq);
+        if (disposed) return;
+        chatHolder = data.holder;
+        chatMe = data.me || chatMe;
+        for (const message of data.messages) chatMessages.set(message.id, message);
+        chatSeq = Math.max(chatSeq, data.seq || 0);
+        renderChat();
+      } catch (_) { /* seat render already reports hub read failures */ }
+    }
+    chatSend.addEventListener('click', async () => {
+      const body = chatInput.value.trim();
+      if (!body) return;
+      chatSend.disabled = true;
+      try {
+        const data = await api('/commander/chat', { body });
+        chatMessages.set(data.message.id, data.message);
+        chatSeq = Math.max(chatSeq, data.message.seq);
+        chatInput.value = '';
+        chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
+        renderChat();
+      } catch (_) { chatNote.textContent = '送出失敗，請再試一次'; }
+      chatSend.disabled = false;
+    });
+    let disposed = false;
+    let expanded = false;
+    const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
+
+    function commandItem(command) {
+      const item = node('li', 'commander-command is-' + command.state);
+      const head = node('div', 'commander-command-head');
+      head.append(
+        node('strong', '', '#' + command.id + ' ' + argsSummary(command)),
+        node('span', 'commander-state', stateLabel[command.state] || '未確認'),
+        node('span', 'commander-meta', person(command.by) + '・' + stamp(command.createdAt)),
+      );
+      item.append(head);
+      if (command.output) {
+        // Result output starts collapsed on phones so the board stays in view; tap to open.
+        const details = node('details', 'commander-output-wrap');
+        details.open = opened.has(command.id) || window.innerWidth > 640;
+        details.addEventListener('toggle', () => {
+          if (details.open) opened.add(command.id); else opened.delete(command.id);
+        });
+        details.append(node('summary', 'commander-output-toggle', '看結果'),
+          node('pre', 'commander-output', command.output));
+        item.append(details);
+      }
+      return item;
+    }
+
+    async function render() {
+      try {
+        const [{ seat }, { commands }] = await Promise.all([api('/seat'), api('/commands?recent=50')]);
+        if (disposed) return;
+        const who = seat.holder
+          ? '現任：總指揮 ' + person(seat.holder) + '，自 ' + stamp(seat.since) + '，由 ' + person(seat.by) + ' 交班'
+          : '空席（Claude 代行）';
+        const usage = seat.usage ? '；每週剩 ' + seat.usage.leftPct + '%' + extraLabel(seat.usage.extraLeft) : '';
+        status.textContent = who + usage + '。指令佇列：' + (seat.commandsEnabled ? '開' : '關（指令會被拒絕）');
+        const toggle = node('button', 'btn commander-switch', seat.commandsEnabled ? '關閉指令佇列' : '開啟指令佇列');
+        toggle.type = 'button';
+        toggle.addEventListener('click', async () => {
+          // Opening the queue lets the seat holder drive the Mac executor — confirm first.
+          if (!seat.commandsEnabled && !window.confirm('確定要開啟指令佇列？現任總指揮的指令會開始被執行。')) return;
+          toggle.disabled = true;
+          try { await api('/seat/switch', { enabled: !seat.commandsEnabled }); await render(); }
+          catch (_) { status.textContent = '總開關切換失敗（只有管理者能切）'; toggle.disabled = false; }
+        });
+        heading.replaceChildren(node('h2', '', '總指揮席位'), toggle);
+        history.replaceChildren(...(seat.history || []).map(entry => node('li', 'commander-history-item',
+          stamp(entry.at) + '：' + person(entry.from) + ' → ' + person(entry.to) +
+          '（' + person(entry.by) + ' 交班' + (entry.note ? '，' + entry.note : '') + '）')));
+        stale.textContent = seat.staleQueued > 0
+          ? '舊現任還在排隊的 ' + seat.staleQueued + ' 筆會由執行器拒絕。' : '';
+        const shown = expanded ? commands : commands.slice(0, 5);
+        list.replaceChildren(...shown.map(commandItem));
+        if (!commands.length) list.append(node('li', 'commander-empty', '還沒有指令紀錄。'));
+        more.hidden = expanded || commands.length <= 5;
+        more.textContent = '看更多指令（共 ' + commands.length + ' 筆）';
+      } catch (_) {
+        if (!disposed) status.textContent = '總指揮席位讀取失敗，請重新整理';
+      }
+    }
+    more.addEventListener('click', () => { expanded = true; render(); });
+    render();
+    function opsLines(summary) {
+      const lines = [];
+      const muses = (summary.usage && summary.usage.muses) || [];
+      lines.push(muses.length
+        ? '用量：' + muses.map(m => person(m.id) + ' 每週剩 ' + m.leftPct + '%' +
+            (m.resetAt ? '（' + stamp(m.resetAt) + ' 重設）' : '') + extraLabel(m.extraLeft)).join('；')
+        : '用量：尚無資料');
+      const pace = summary.listingPace;
+      lines.push(pace && pace.platforms.length
+        ? '上架速度：' + pace.platforms.map(p => p.platform + ' 近 1 小時 ' + p.last1h + ' 件、6 小時 ' +
+            p.last6h + ' 件、24 小時 ' + p.last24h + ' 件（最後一輪 ' + stamp(p.lastRunAt) + '）').join('；')
+        : '上架速度：尚無資料');
+      const verifier = summary.verifier;
+      lines.push(verifier
+        ? '核對結果：通過 ' + verifier.passed + ' 件、不通過 ' + verifier.failed + ' 件（' + stamp(verifier.at) + '）' +
+            (verifier.reasons && verifier.reasons.length ? '，原因：' + verifier.reasons.join('；') : '')
+        : '核對結果：尚無資料');
+      const dot = summary.dot;
+      if (dot && dot.jobs.length) {
+        for (const job of dot.jobs) {
+          lines.push('Dot：' + job.title + '（' + job.status + '，' + stamp(job.at) + '）' +
+            (job.reply ? ' ' + clip(job.reply) : ''));
+        }
+      } else lines.push('Dot：尚無資料');
+      const schedules = summary.schedules;
+      lines.push(schedules && schedules.schedules.length
+        ? '排程：' + schedules.schedules.map(s => person(s.muse) + ' ' + s.name + ' ' +
+            (s.enabled ? '啟用' : '停用') + '（最後跑 ' + stamp(s.lastRunAt) + '）').join('；')
+        : '排程：尚無資料');
+      return lines;
+    }
+    async function renderOps() {
+      try {
+        const { summary } = await api('/ops/summary');
+        if (disposed) return;
+        opsBody.replaceChildren(...opsLines(summary).map(line => node('p', 'commander-ops-line', line)));
+      } catch (_) {
+        if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
+      }
+    }
+    renderOps();
+    pollChat();
+    // Poll only while the page is visible; a background tab stays quiet.
+    const chatTimer = window.setInterval(pollChat, 10000);
+    const onVisible = () => { if (document.visibilityState === 'visible') pollChat(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      disposed = true;
+      window.clearInterval(chatTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      section.remove();
+    };
+  }
+
+  window.HubCommander = { mount };
+})();

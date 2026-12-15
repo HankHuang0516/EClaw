@@ -228,7 +228,7 @@ mark it read. No hub page tab, no wake-up. Passcode issuing arrived with 派工 
 Identity is a passcode derived from this server's own secret (`JWT_SECRET`), the same way the stray-map review
 derives its signing key — no new key variable:
 `passcode(id) = HKDF-SHA256(JWT_SECRET, salt 'aihankapps-hub', info 'mailbox/<id>/v<version>')` in base64url, sent as
-`Authorization: Bearer <passcode>`. Identities: `muse-1`…`muse-10`, `dot`, `commander`, `console` （工作總站）, and
+`Authorization: Bearer <passcode>`. Identities: `muse-1`…`muse-30`, `dot`, `commander`, `console` （工作總站）, and
 `duet-ro` （雲端 Duet, read-only: `GET` sees every message, cannot send, cannot mark read).
 `AIHANKAPPS_HUB_MAILBOX_VERSION` (default `1`) reissues every passcode at once when bumped;
 `AIHANKAPPS_HUB_MAILBOX_DISABLED` is a comma list of ids refused even with the right passcode.
@@ -275,7 +275,7 @@ Gateway route, mounted with the mailbox before `sameOriginApi` and `adminOnly`:
 
 - `ANY /api/aihankapps/hub/gateway/wishlist/<wishlist path>` forwards to `WISHLIST_API_BASE` (default
   `https://wishlist-app-production.up.railway.app`) plus `<wishlist path>`, query string untouched — so in P2 a kit
-  tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-10` and `dot` only; `duet-ro`,
+  tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-30` and `dot` only; `duet-ro`,
   `console`, `commander` and the administrator session cannot use it (`403 GATEWAY_IDENTITY_FORBIDDEN`; a missing
   or wrong passcode is `401 GATEWAY_UNAUTHORIZED`).
 - Only the method+path pairs the platform kits actually call are forwarded (inventoried 2026-12-14 from the
@@ -333,7 +333,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | `commander`（總指揮） | 可 | 可 | 驗收、退回、取消、解除卡住 |
 | `console` | 可 | 可 | 不可 |
 | 登入的網站管理者 | 可 | 可 | 驗收、退回、取消、解除卡住（和總指揮相同） |
-| `muse-1`～`muse-10` | 可 | 不可 | 搶待接任務，處理自己接的任務；不能驗收 |
+| `muse-1`～`muse-30` | 可 | 不可 | 搶待接任務，處理自己接的任務；不能驗收 |
 | `dot` | 可 | 不可 | 交付 PR、標記由 Dot 寫程式的任務卡住、解除自己標記的卡住 |
 | `duet-ro` | 可 | 不可 | 不可 |
 
@@ -342,6 +342,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 - `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
 - `POST /tasks/:id/note`：只接受 `{ note }`。接手的 Muse、該任務的寫程式者 Dot、總指揮與網站管理者可留言；其他身分回 `403 TASK_FORBIDDEN`。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
+- `POST /tasks/:id/attachments?filename=<檔名>`：直接送圖片原始位元組，`Content-Type` 用 `image/png`／`image/jpeg`／`image/webp`（不要用 base64 JSON——正式站全域 `express.json()` 上限 100 kb 會先擋下），只收 png／jpg／webp，單張 ≤2 MB、每張卡 ≤20 張；接手的 Muse、寫程式者 Dot、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
 
 ### 狀態流程
 
@@ -350,6 +351,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 待接 `open` | 用 `claim` → 已接 `claimed` | 有空的 Muse | — |
 | 已接 `claimed` | `coding`（寫程式中） | 接任務的 Muse；只限 `code`，寫程式的人固定是 Dot | 接任務的 Muse 寄 `info` 給 Dot |
 | 寫程式中 `coding` | `reviewing`（審查中） | Dot；附 PR 網址 | 請接任務的 Muse 審查 |
+| 寫程式中 `coding` | `reviewing`／`verifying`／`awaiting_acceptance` | Dot 已交件後，接任務的 Muse 或總指揮（管理者、值班席位現任相同）；附 `note` 說明交件，可另附 PR 網址、合併 SHA、驗證證據 | 總指揮轉的通知接任務的 Muse；接任務的 Muse 轉等驗收請總指揮驗收 |
 | 審查中 `reviewing` | `coding`（退回重做） | 接任務的 Muse；附原因 | 通知 Dot |
 | 審查中 `reviewing` | `verifying`（驗證中） | 接任務的 Muse；附合併 SHA。看板只記錄，不會合併 PR | — |
 | 已接 `claimed` 或驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據 | 請總指揮驗收 |
@@ -359,7 +361,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
-未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件處於已接、寫程式中、審查中、驗證中或卡住，超過回 `409 TASK_LIMIT`。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回或解除卡住時也不能超過上限。
+未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件非 `verify` 任務處於已接、寫程式中、審查中、驗證中或卡住，另外可再多掛一件 `verify` 任務（種類另計），超過回 `409 TASK_LIMIT`；值班席位現任不受 `verify` 那一張的限制（主任務上限照舊）。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回（`reopened`）回已接時也不能超過上限。
 
 狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 
@@ -505,6 +507,20 @@ curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer 
 - 原貼文的網址（只回平台）、我們在原貼文留言的原文、核准備註與不代問的原因、是誰核准的。
 - 問題、回覆和商品標題是買家與賣家自己寫的字。回傳前會遮蔽其中的電話（`[已遮蔽電話]`）、電子郵件（`[已遮蔽信箱]`）、網址的查詢參數與帳密段（`?[已遮蔽參數]`），以及像金鑰的長字串（`[已遮蔽字串]`）。這是盡力而為：用國字寫的號碼、通訊軟體的帳號認不出來，長得像電話的編號（例如 0 開頭的 10 碼）也會被一起遮掉。所以這些文字只用來判斷要不要處理，不要轉貼到別處。
 
+## 公開版 Agent 動態（2026-12-15）
+
+Hank：「把APP作品集內的dot專案進度移除 然後把Agent動態移到APP作品集的層級並公開展示，不洩漏任何私密信息」「公開版 Agent 動態上，平台名稱要照實寫，反正對方不知道我的MUSE帳號」。
+
+- 頁面 `/AiHankApps/agents/`（作品集首頁的「Agent 動態」入口；原本的 dot 專案進度入口拿掉了，舊網址 `/AiHankApps/dot-progress/` 302 回作品集首頁，`/api/dot-progress` 照舊）。不用登入。星圖畫風沿用中樞的指揮星系，但檔案是自己的一份（`backend/public/AiHankApps/agents/`），沒有右側明細，也不連到看板或中樞。
+- 端點 `GET /api/aihankapps/agents/public`，不用登入。從中樞收到的快照（`aihankapps_hub_sources` 的 `agents`）**照白名單重建一個新物件**，不是把快照刪掉幾個欄位：
+  - 節點只有 `id`、`kind`、`name`、`status`、`perHour`。名稱：總指揮、Dot、Muse 1…N（只寫號碼，`muse-N` 以外的 Agent 寫 Agent）；平台照實寫（FB、Threads、FB＋Threads、Dcard、露天、蝦皮、旋轉拍賣，不在表上的寫「上架平台」）；工具只有表上的有名字（工作總站、上架核對），其他寫「工具」。
+  - 連線只有 `from`、`to`、`kind`、`perHour`。
+  - 事件只有對得上固定句型的才留下（上架了 N 件、這輪跳過、檢查了 N 件全部通過／M 件待複查、合併了 N 個 PR、派工給、回報完成／卡住、收到派工、開始入職、分頁已自動修復），句子只放名稱和數字；時間取整到分鐘；對不上的整則丟掉（訊息沒送到、批准卡、交接、備註、0 件……）。
+  - 不公開：用量、額外符元、明細、派工與任務編號和標題、事件原文、PR 和檔名、任何自由文字、IP、主機名稱、部署編號。
+  - 記憶體快取 60 秒（同時多個請求只讀一次資料庫）；讀不到時回上一份好的，沒有就 `503 AGENTS_UNAVAILABLE`、`no-store`，記錄只寫錯誤代碼。沒有排程、沒有新表、不輪詢。整份答案有上限（節點 40、連線 80、事件 20、16 KB），超過先丟最舊的事件，再丟次要的連線。
+- 頁面一分鐘最多讀一次端點；分頁看不到時不讀，回到畫面且離上次超過一分鐘才讀。尊重 `prefers-reduced-motion`。字離框至少 6px：星圖上的名稱由 `agents.js` 量過才留（換邊、只留一行或收起來），圓裡的字放不下會縮小。
+- 加新平台、新工具或新事件種類：改 `backend/aihankapps-public-agents.js` 的 `PLATFORMS`／`TOOLS`／`SAY`，同時改頁面的 `agents/i18n.js`（14 種語言）並同步到 `public/shared/i18n.js`，`aihankapps-public-agents*.test.js` 會檢查兩邊一字不差、沒有自由文字。
+
 ## Files
 
 - `backend/aihankapps-hub.js` — access gate, page router, data API.
@@ -514,14 +530,16 @@ curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer 
 - `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
 - `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`); unified passcode issuing (派工 #28, table `aihankapps_hub_mailbox_enroll_codes`).
 - `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務、留言與只追加的事件；管理頁支援建單和驗收。
-- `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-10 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
+- `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-30 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
 - `backend/aihankapps-hub-relay.js` — 聊聊代問給 agent 讀 (2026-12-15): `GET /relay`, the pending count and the relay rooms reduced for a hub passcode; read-only, no table of its own.
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
-- `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "管理中樞" link.
+- `backend/public/AiHankApps/index.html` — the portfolio's shortcut row carries the "Agent 動態" and "管理中樞" links.
+- `backend/aihankapps-public-agents.js` — 公開版 Agent 動態: the public endpoint (whitelist rebuild, 60 s cache) and the old dot-progress page redirect.
+- `backend/public/AiHankApps/agents/` — the public page: `index.html`, `agents.css`, `agents.js`, `i18n.js` (14 languages, mirrored in `public/shared/i18n.js`).
 - `tools/aihankapps-hub/` — the operator's collector and the back-end read scripts, and the alert schedule (`triage.js`, `TRIAGE.md`, `triage-runner.zsh`); see its README.
-- `backend/tests/jest/aihankapps-hub.test.js`, `aihankapps-hub-store.test.js`, `aihankapps-hub-inbox.test.js`, `aihankapps-hub-triage.test.js`, `aihankapps-hub-relay.test.js`, plus a real-server block in `admin-auth.test.js`.
+- `backend/tests/jest/aihankapps-hub.test.js`, `aihankapps-hub-store.test.js`, `aihankapps-hub-inbox.test.js`, `aihankapps-hub-triage.test.js`, `aihankapps-hub-relay.test.js`, `aihankapps-public-agents.test.js`, `aihankapps-public-agents-page.test.js`, plus a real-server block in `admin-auth.test.js`.
 
 ## Adding a source
 

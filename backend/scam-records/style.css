@@ -18,10 +18,10 @@ dialog{width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);border:1p
 .comparison section{min-width:0}.comparison h4{margin:0;font-size:1rem;overflow-wrap:anywhere}.comparison a{display:inline-block;margin-bottom:8px}.sample{line-height:1.65}.panel>.tag{margin-bottom:12px}
 fieldset{min-width:0;margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:8px}legend{font-weight:700}
 .lookup{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}.lookup label,.filter label{margin:0}.lookup input{min-height:48px}
-.filter{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.filter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
 .list-tools,.card-top,.help-links{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
-.card-top{justify-content:space-between;margin-top:0}.tag.confirmed{background:#f9e3dc;color:#8c2d22}.platform{color:var(--muted);font-weight:650}.line-id{margin:8px 0;font-size:.92rem;overflow-wrap:anywhere}
+.card-top{justify-content:space-between;margin-top:0}.tag.confirmed{background:#fde8e8;color:#c40000;border:1px solid #c40000}.platform{color:var(--muted);font-weight:650}.line-id{margin:8px 0;font-size:.92rem;overflow-wrap:anywhere}
 .warning-tags{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:6px 0 12px}.warning-tags li{color:#583917;background:#fff1ce;border:1px solid #d5ab68;padding:3px 8px;border-radius:999px;font-size:.88rem;max-width:100%}
 .case-method{margin:4px 0 8px}.safety-tips{padding:14px;background:#f6f9f3;border:1px solid var(--border);border-radius:9px;margin:14px 0}
 #case-results{margin-top:18px}.back-link{display:block;margin:0 0 12px}.panel>.back-link~button{margin:2px 0 12px}.flags-form{display:flex;flex-wrap:wrap;gap:4px 12px}.flags-form label span{font-weight:500}
-@media(max-width:560px){.filter{grid-template-columns:repeat(2,minmax(0,1fr))}.lookup{grid-template-columns:minmax(0,1fr) auto}.list-tools>:last-child{flex:1}}
+@media(max-width:560px){.filter{grid-template-columns:repeat(2,minmax(0,1fr))}.filter label:last-child{grid-column:span 2}.lookup{grid-template-columns:minmax(0,1fr) auto}.list-tools>:last-child{flex:1}}

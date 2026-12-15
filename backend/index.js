@@ -19,6 +19,7 @@ const appPortfolioCommunity = require('./app-portfolio-community');
 const aihankappsOps = require('./aihankapps-ops');
 const { setAiHankAppsCacheHeaders } = require('./aihankapps-cache-policy');
 const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
+const aihankappsPublicAgents = require('./aihankapps-public-agents');
 const feedbackModule = require('./device-feedback');
 const chatIntegrity = require('./chat-integrity');
 const communitySsr = require('./community-ssr');
@@ -428,6 +429,8 @@ app.get(/^\/AiHankApps$/, (_req, res) => {
 });
 // Retire this project's public demo and its /mission static alias before either static mount.
 app.use(retireFraudEmpireDemo);
+// 作品集不再放 dot 專案進度（Hank 2026-12-15）：舊網址 /AiHankApps/dot-progress/ 回作品集首頁；/api/dot-progress 照舊。
+app.use(aihankappsPublicAgents.redirectDotProgress);
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
     lastModified: true,
@@ -1953,7 +1956,7 @@ app.get('/api/help', (req, res) => {
         dream_buddy_ads: ['dream buddy ads', 'dream-buddy reward', '夢話夥伴廣告', '梦话伙伴广告'],
         paper_beta_feedback: ['paper beta feedback', 'paper-beta-feedback', '紙上彈兵回饋', '纸上弹兵反馈'],
         taaze_demo_share: ['taaze demo', 'taaze-demo', 'demo share', 'demo 分享', '示範分享'],
-        aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据', 'wishlist relay', '聊聊代問', '聊聊代问'],
+        aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据', 'wishlist relay', '聊聊代問', '聊聊代问', 'agent 動態', 'agent 动态', 'public agents', 'agent activity'],
         stray_map_web: ['stray map', 'stray-map', '浪浪地圖', '浪浪地图', '動物通報', '动物通报'],
         dot_progress: ['dot progress', 'dot-progress', 'dot 專案進度', '專案進度', '待決策', 'pending decision', '催進度', 'push progress', 'work timeline', 'work interval', '歷史時程表', '历史时程表', '工作時程', 'gantt', 'schedule', 'planned schedule', '甘特圖', '甘特图', '預計排程', '预计排程'],
         messaging:  ['speakto','broadcast','發訊','reply','transform','message','send','私訊','廣播','メッセージ','送信','메시지','전송','ส่งข้อความ','ข้อความ','ส่ง','gửi tin nhắn','tin nhắn','gửi','phát sóng','kirım pesan','pesan','mengirim','envoyer message','diffusion','enviar mensaje','transmitir','hantar mesej','mesej','menghantar'],
@@ -2044,6 +2047,7 @@ app.get('/api/help', (req, res) => {
             { title: 'Read animals marked by Stray Map users for a map area (anonymous; exact positions, as the App shows them; at most 1000 per area, partial:true when an area holds more), one animal\'s detail, and the records this browser marked (GET /me/animals with X-Device-Id); DELETE /animals/:id removes one of your own; POST /reports reports a record, photo or comment as the App does (targetType, targetId, reason, optional details; hidden only from the reporter\'s own device id)', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/app/animals?west=121.4&south=24.9&east=121.7&north=25.2"` },
         ],
         aihankapps_hub: [
+            { title: 'Public Agent 動態 (no login; rebuilt from a whitelist of the hub snapshot: code names 總指揮 / Dot / Muse N, real platform names, listed tool names else 工具, statuses, links, per-hour counts and fixed-sentence events with names and numbers only; cached 60 s; page /AiHankApps/agents/)', curl: `curl -s "${apiBase}/api/aihankapps/agents/public"` },
             { title: 'AiHankApps 管理中樞 page (existing admin portal session only; an anonymous browser is sent to sign in, a non-admin account gets 403)', curl: `curl -s "${apiBase}/AiHankApps/hub/" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Daily aggregates behind the hub: store report, portfolio traffic, EClawbot and 夢話夥伴 usage, EClaw payments, back-end uptime, the game-server/Wishlist counts and Stray Map retained-map snapshot an operator imported (external tips remain unconnected), and Railway service resources: traffic in/out, CPU, memory, space, deployments (admin session; read-only, counts only), plus inbox: the last 30 days of problem reports from every app (EClawbot, 詐騙帝國, portfolio beta feedback, 拾光AI雲端相簿 App/LINE) with their text, and the alert schedule\'s notes', curl: `curl -s "${apiBase}/api/aihankapps/hub/data" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Latest health check of each back-end the hub watches (checked by this server once a minute; admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/services" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
@@ -26142,6 +26146,9 @@ app.use('/api/app-portfolio', appPortfolioCommunity.createRouter(() => chatPool)
 app.use('/api/aihankapps/ops', aihankappsOps.createRouter(() => chatPool));
 if (process.env.AIHANKAPPS_OPS_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsOps.startCollector(() => chatPool);
 app.use('/api/dot-progress', require('./dot-progress').createRouter(() => chatPool, authModule));
+// 公開版 Agent 動態（Hank 2026-12-15）：作品集 /AiHankApps/agents/ 讀的公開唯讀端點，不用登入；照白名單從中樞那份快照重組，
+// 記憶體快取 60 秒（aihankapps-public-agents.js）。
+app.use('/api/aihankapps/agents', aihankappsPublicAgents.createRouter({ getPool: () => chatPool }));
 app.use('/api/taaze-demo-share', taazeDemoRouters.adminRouter);
 
 /**
