@@ -189,6 +189,16 @@
       "officialUrl": null,
       "webUrl": null,
       "status": "development-status-only"
+    },
+    {
+      "id": "chinesewords",
+      "name": "認字小路",
+      "publicGoogle": false,
+      "publicApple": false,
+      "introUrl": null,
+      "officialUrl": null,
+      "webUrl": "https://eclawbot.com/AiHankApps/chinesewords/",
+      "status": "entry-and-platform-reviewed"
     }
   ]
 }

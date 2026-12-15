@@ -100,7 +100,8 @@ try {
     await page.locator('#trend-chart').focus(); await page.keyboard.press('Escape');
     if (!await page.locator('#app-picker').evaluate(element => element.open)) await page.locator('#app-picker > summary').click();
     await page.locator('#clear-apps').click();
-    const options = await page.locator('#app-options .legend-button').evaluateAll(elements => elements.map((element, index) => ({ index, id: element.dataset.appId, title: element.title, text: element.textContent?.trim() })));
+    // Match on the name span: an APP without an icon gets a one-letter fallback span in front of its name.
+    const options = await page.locator('#app-options .legend-button').evaluateAll(elements => elements.map((element, index) => ({ index, id: element.dataset.appId, title: element.title, text: (element.querySelector('span:not(.icon-fallback)') || element).textContent?.trim() })));
     const option = options.find(item => item.id === app.id || item.title === app.name || item.text === app.name);
     if (!option) { checks.allAppSeries.push({ ...app, error: 'No exact APP picker match' }); continue; }
     await page.locator('#app-options .legend-button').nth(option.index).click();
