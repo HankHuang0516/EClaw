@@ -30,14 +30,18 @@ function fakePool(initial = {}) {
     const empty = () => rows([]);
     const query = async (state, sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
-        if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock)/.test(sql)) return empty();
+        if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock|DO \$\$|ALTER TABLE aihankapps_hub_tasks DROP CONSTRAINT)/.test(sql)) return empty();
         const { tasks: board, events, mail, attachments } = state;
+        if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS reviewer')) {
+            for (const task of board) if (task.reviewer === undefined) task.reviewer = null;
+            return empty();
+        }
         if (sql === "ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'P2' CHECK (priority IN ('P0', 'P1', 'P2', 'P3'))") {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
         }
         if (sql.startsWith('SELECT kind FROM aihankapps_hub_tasks')) {
-            return rows(board.filter(task => task.claimed_by === args[0] && active.includes(task.status) &&
+            return rows(board.filter(task => (task.claimed_by === args[0] || task.coder === args[0]) && active.includes(task.status) &&
                 (args[1] == null || task.id !== args[1])).map(task => ({ kind: task.kind })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
@@ -58,9 +62,9 @@ function fakePool(initial = {}) {
         }
         const item = board.find(task => task.id === args[0]);
         if (sql.startsWith('INSERT INTO aihankapps_hub_tasks ')) {
-            const [title, requirements, acceptance, kind, repo, createdBy, priority] = args;
+            const [title, requirements, acceptance, kind, repo, createdBy, priority, coder, reviewer] = args;
             const task = { id: board.length + 1, title, requirements, acceptance, kind, repo, priority, created_by: createdBy,
-                status: 'open', claimed_by: null, coder: null, pr_urls: [], merge_sha: null, evidence: null,
+                status: 'open', claimed_by: null, coder: coder ?? null, reviewer: reviewer ?? null, pr_urls: [], merge_sha: null, evidence: null,
                 blocked_from: null, blocked_by: null, created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
             board.push(task);
             return rows([task]);
@@ -84,7 +88,7 @@ function fakePool(initial = {}) {
             if (sql.includes('json_agg')) return rows(item ? [withEvents(item)] : []);
             const [status, actor] = args;
             return rows(board.filter(task => (!status || task.status === status) &&
-                (!actor || [task.claimed_by, task.coder, task.created_by].includes(actor)))
+                (!actor || [task.claimed_by, task.coder, task.reviewer, task.created_by].includes(actor)))
                 .sort((a, b) => {
                     if (!sql.includes("ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END, t.updated_at DESC, t.id DESC")) {
                         throw new Error('Expected priority/updated timestamp/id ordering');
@@ -105,7 +109,7 @@ function fakePool(initial = {}) {
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
             } else {
-                [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by] = args.slice(1);
+                [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
             if (active.includes(next.status) && next.claimed_by && next.kind !== 'verify' &&
@@ -738,5 +742,121 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         expect((await upload(client, 1, OWN, shot(big)).expect(413)).body.error).toBe('TASK_ATTACHMENT_SIZE');
         for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT; i++) await upload(client, 1, OWN, shot()).expect(201);
         expect((await upload(client, 1, OWN, shot()).expect(409)).body.error).toBe('TASK_ATTACHMENT_LIMIT');
+    });
+});
+
+describe('#62 muse coder / muse reviewer roles', () => {
+    const CODER = 'muse-8';
+    const REVIEWER = 'muse-10';
+    const roleBody = { ...BODY, coder: CODER, reviewer: REVIEWER };
+
+    test('create carries explicit coder/reviewer and parses the requirements first line', async () => {
+        const { client } = await setup();
+        const explicit = await create(client, 'commander', roleBody).expect(201);
+        expect(explicit.body.task).toMatchObject({ coder: CODER, reviewer: REVIEWER, waitingFor: CODER });
+        const parsed = await create(client, 'commander', { ...BODY,
+            requirements: '寫：muse-8（自己寫、自己開 PR）｜審：muse-10（另一個 muse）\n做事' }).expect(201);
+        expect(parsed.body.task).toMatchObject({ coder: CODER, reviewer: REVIEWER });
+        const plain = await create(client).expect(201);
+        expect(plain.body.task).toMatchObject({ coder: null, reviewer: null, waitingFor: 'muse' });
+        const dotReviewer = await create(client, 'commander', { ...BODY, coder: 'dot', reviewer: REVIEWER }).expect(201);
+        expect(dotReviewer.body.task).toMatchObject({ coder: 'dot', reviewer: REVIEWER });
+    });
+
+    test.each([
+        { coder: CODER }, // muse coder without a reviewer could self-review
+        { coder: CODER, reviewer: CODER },
+        { coder: 'muse-99', reviewer: REVIEWER },
+        { coder: 'hank', reviewer: REVIEWER },
+        { reviewer: 'dot' },
+        { coder: CODER, reviewer: REVIEWER, kind: 'other' },
+    ])('create refuses invalid roles %j', async extra => {
+        const { client } = await setup();
+        expect((await create(client, 'commander', { ...BODY, ...extra }).expect(400)).body.error).toBe('TASK_SHAPE');
+    });
+
+    test('full muse-write muse-review flow with role notices and waitingFor', async () => {
+        const sendMessage = jest.fn(async () => ({}));
+        const { client } = await setup({ sendMessage });
+        await create(client, 'commander', roleBody).expect(201);
+        // Only the designated coder may claim; the reviewer claiming would blur the roles.
+        expect((await claim(client, 1, REVIEWER).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        await claim(client, 1, CODER).expect(200);
+        expect((await detail(client, 1).expect(200)).body.task.waitingFor).toBe(CODER);
+        // Coder cannot skip coding/review straight to awaiting acceptance.
+        await move(client, 1, CODER, 'awaiting_acceptance', { evidence: '跳過審查' }).expect(409);
+        await move(client, 1, REVIEWER, 'coding').expect(409);
+        await move(client, 1, CODER, 'coding').expect(200);
+        // Coder cannot take over their own card past the reviewer (#49 takeover is dot-only).
+        await move(client, 1, CODER, 'verifying', { note: '自己轉驗證' }).expect(409);
+        await move(client, 1, CODER, 'awaiting_acceptance', { note: '自己轉等驗收' }).expect(409);
+        const reviewing = await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        expect(reviewing.body.task).toMatchObject({ status: 'reviewing', waitingFor: REVIEWER, prUrls: [PR] });
+        // Self-review and third parties are refused; only the reviewer moves it on.
+        await move(client, 1, CODER, 'verifying', { mergeSha: SHA }).expect(409);
+        await move(client, 1, CODER, 'coding', { note: '自己退回' }).expect(409);
+        await move(client, 1, OTHER, 'verifying', { mergeSha: SHA }).expect(409);
+        await move(client, 1, 'commander', 'verifying', { mergeSha: SHA }).expect(409);
+        const returned = await move(client, 1, REVIEWER, 'coding', { note: '補測試' }).expect(200);
+        expect(returned.body.task.waitingFor).toBe(CODER);
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        const verifying = await move(client, 1, REVIEWER, 'verifying', { mergeSha: SHA }).expect(200);
+        expect(verifying.body.task).toMatchObject({ status: 'verifying', waitingFor: CODER, mergeSha: SHA });
+        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: '審的人附證據' }).expect(409);
+        await move(client, 1, CODER, 'awaiting_acceptance', { evidence: '本機測試通過' }).expect(200);
+        await move(client, 1, 'commander', 'accepted').expect(200);
+        expect(sendMessage.mock.calls.map(([, from, mail]) => [from, mail.to, mail.type])).toEqual([
+            [CODER, REVIEWER, 'info'], [REVIEWER, CODER, 'info'], [CODER, REVIEWER, 'info'],
+            [CODER, 'commander', 'done'], ['commander', CODER, 'info'],
+        ]);
+    });
+
+    test('muse coder counts as the one card; reviewer does not occupy a slot', async () => {
+        const { client } = await setup();
+        await create(client, 'commander', roleBody).expect(201);
+        await create(client).expect(201);
+        await create(client, 'commander', { ...BODY, coder: 'muse-3', reviewer: REVIEWER }).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        // The coder already holds one main card, so a second claim hits TASK_LIMIT.
+        expect((await claim(client, 2, CODER).expect(409)).body.error).toBe('TASK_LIMIT');
+        // Reviewing card 1 does not block the reviewer from claiming their own main card.
+        await claim(client, 2, REVIEWER).expect(200);
+        // A second designated-coder card for the same muse cannot be claimed while the first is active.
+        await create(client, 'commander', roleBody).expect(201);
+        expect((await claim(client, 4, CODER).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 1, CODER, 'coding').expect(200);
+        await claim(client, 3, 'muse-3').expect(200);
+        await move(client, 3, 'muse-3', 'coding').expect(200); // different coder, no CODER_BUSY
+    });
+
+    test('reviewer may note and attach; unspecified roles keep the dot flow unchanged', async () => {
+        const { client } = await setup();
+        await create(client, 'commander', roleBody).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await client.post(API + '/1/note').set(bearer(REVIEWER)).send({ note: '審查中留言' }).expect(200);
+        await client.post(API + '/1/note').set(bearer(OTHER)).send({ note: '路人留言' }).expect(403);
+        const mine = await client.get(API + '?mine=1').set(bearer(REVIEWER)).expect(200);
+        expect(mine.body.tasks.map(task => task.id)).toEqual([1]);
+        // Old flow: no roles, assignee reviews dot's PR.
+        await create(client).expect(201);
+        await claim(client, 2, OWN).expect(200);
+        await move(client, 2, OWN, 'coding').expect(200);
+        await move(client, 2, 'dot', 'reviewing', { prUrl: PR }).expect(200);
+        expect((await detail(client, 2).expect(200)).body.task).toMatchObject({ coder: 'dot', reviewer: null, waitingFor: OWN });
+        await move(client, 2, OWN, 'verifying', { mergeSha: SHA }).expect(200);
+    });
+
+    test('schema widening is rerun-safe and keeps existing rows', async () => {
+        const legacy = { id: 1, title: '舊卡', requirements: 'x', acceptance: 'y', kind: 'code', repo: null,
+            priority: 'P1', status: 'coding', claimed_by: OWN, coder: 'dot', pr_urls: [], merge_sha: null,
+            evidence: null, blocked_from: null, blocked_by: null, created_by: 'commander',
+            created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
+        const pool = fakePool({ tasks: [legacy], events: [] });
+        const first = await setup({ pool });
+        expect((await detail(first.client, 1).expect(200)).body.task).toMatchObject({ coder: 'dot', reviewer: null });
+        const second = await setup({ pool: fakePool(pool.data) });
+        expect((await detail(second.client, 1).expect(200)).body.task).toMatchObject({ coder: 'dot', reviewer: null });
+        expect(tasks.SCHEMA.join(' ')).toContain('ADD COLUMN IF NOT EXISTS reviewer');
+        expect(tasks.SCHEMA.join(' ')).toContain('DROP CONSTRAINT IF EXISTS aihankapps_hub_tasks_coder_check');
     });
 });

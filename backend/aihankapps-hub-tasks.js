@@ -33,7 +33,8 @@ const SCHEMA = [
         id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, requirements TEXT NOT NULL, acceptance TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN (${sqlList(KINDS)})), repo TEXT,
         status TEXT NOT NULL CHECK (status IN (${sqlList(STATUSES)})),
-        claimed_by TEXT, coder TEXT CHECK (coder IS NULL OR coder = 'dot'),
+        claimed_by TEXT, coder TEXT CHECK (coder IS NULL OR coder = 'dot' OR coder ~ '^muse-[0-9]+$'),
+        reviewer TEXT CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$'),
         pr_urls TEXT[] NOT NULL DEFAULT '{}', merge_sha TEXT, evidence TEXT,
         blocked_from TEXT, blocked_by TEXT, created_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -41,6 +42,17 @@ const SCHEMA = [
     // A constant default fills existing P1 rows without touching their timestamps or event history.
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT '${DEFAULT_PRIORITY}'
         CHECK (priority IN (${sqlList(PRIORITIES)}))`,
+    // #62: a muse may be the designated coder, reviewed by another muse. Widen the old
+    // coder='dot' check and add reviewer; both steps are rerun-safe on existing data.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS reviewer TEXT
+        CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$')`,
+    `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
+    `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${TASK_TABLE}_coder_roles_check') THEN
+            ALTER TABLE ${TASK_TABLE} ADD CONSTRAINT ${TASK_TABLE}_coder_roles_check
+                CHECK (coder IS NULL OR coder = 'dot' OR coder ~ '^muse-[0-9]+$');
+        END IF;
+    END $$`,
     `DROP INDEX IF EXISTS ${MUSE_INDEX}`,
     `CREATE UNIQUE INDEX IF NOT EXISTS ${MUSE_MAIN_INDEX} ON ${TASK_TABLE} (claimed_by)
         WHERE status IN (${sqlList(ACTIVE)}) AND claimed_by IS NOT NULL AND kind <> 'verify'`,
@@ -105,17 +117,38 @@ function safePrUrl(value) {
     if (url && !/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/[1-9]\d*\/?$/i.test(url)) fail('TASK_SHAPE');
     return url;
 }
+// #62 roles: explicit coder/reviewer fields win; otherwise the requirements first line may say
+// 「寫：muse-N｜審：muse-M」 (parenthetical notes after each id are allowed). Unspecified keeps the
+// old behaviour: coder resolves to dot at claimed→coding and the assignee reviews.
+function parseRoles(requirements) {
+    const firstLine = String(requirements || '').split('\n', 1)[0];
+    const coder = /(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/.exec(firstLine);
+    const reviewer = /(?:^|[｜|])\s*審：\s*(muse-\d+)/.exec(firstLine);
+    return { coder: coder ? coder[1] : undefined, reviewer: reviewer ? reviewer[1] : undefined };
+}
 function newTask(actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority']);
+    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer']);
     const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
     if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
+    const requirements = safeText(body.requirements, { required: true });
+    const parsed = parseRoles(requirements);
+    const coder = body.coder === undefined ? parsed.coder : body.coder;
+    const reviewer = body.reviewer === undefined ? parsed.reviewer : body.reviewer;
+    if (coder !== undefined && coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
+    if (reviewer !== undefined && reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    // Roles only make sense on code cards; a muse coder must name a different muse to review,
+    // so nobody can review their own work by omission.
+    if ((coder || reviewer) && body.kind !== 'code') fail('TASK_SHAPE');
+    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
     return {
         title: safeText(body.title, { required: true, max: 512 }),
-        requirements: safeText(body.requirements, { required: true }),
+        requirements,
         acceptance: safeText(body.acceptance, { required: true }),
         kind: body.kind, priority,
         repo: safeText(body.repo, { max: 300 }),
+        coder: coder || null, reviewer: reviewer || null,
     };
 }
 function transitionInput(body) {
@@ -132,6 +165,15 @@ function decideTransition(task, actor, input, holder = null) {
     const { to, note, evidence, prUrl, mergeSha } = input;
     const from = task.status;
     const owner = isMuse(actor) && actor === task.claimed_by;
+    // #62 roles: an unspecified coder is dot (old behaviour); an unspecified reviewer is the assignee.
+    const coder = task.coder || (task.kind === 'code' ? 'dot' : null);
+    const museCoder = coder !== null && coder !== 'dot';
+    const reviewer = task.reviewer || task.claimed_by;
+    const isCoder = actor === coder;
+    const isReviewer = isMuse(actor) && actor === reviewer && actor !== coder;
+    // muse→muse mail cannot use 'review' (mailbox MUSE_TO_MUSE), so role notices use info there.
+    const roleNotice = (fromId, recipient, action) =>
+        notice(fromId, recipient, isMuse(fromId) && isMuse(recipient) ? 'info' : 'review', action);
     const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
     // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
@@ -145,15 +187,20 @@ function decideTransition(task, actor, input, holder = null) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
     } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
         // No new evidence here: restoring a blocked state is not a new workflow step.
-    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || (actor === 'dot' && task.coder === 'dot')) && note) {
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder) && note) {
         next.blocked_from = from;
         next.blocked_by = actor;
-    } else if (from === 'claimed' && to === 'coding' && owner && task.kind === 'code') {
-        next.coder = 'dot';
-        // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
-        message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+    } else if (from === 'claimed' && to === 'coding' && task.kind === 'code' &&
+        (museCoder ? isCoder : owner)) {
+        next.coder = coder;
+        if (!museCoder) {
+            // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
+            message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+        }
     } else if (from === 'coding' && ['reviewing', 'verifying', 'awaiting_acceptance'].includes(to) &&
-        (owner || maySupervise) && note) {
+        // #49 takeover stays for dot-coded cards; a muse coder cannot take over their own card
+        // past the reviewer, only a supervisor can.
+        ((owner && !museCoder) || maySupervise) && note) {
         // Dot has delivered (PR pushed / delivery event) but cannot move the card itself (#49 gap 1):
         // the assignee or the commander takes it over from coding, stating the delivery in the note.
         if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
@@ -171,23 +218,28 @@ function decideTransition(task, actor, input, holder = null) {
             message = notice(supervisorSender, task.claimed_by, 'info',
                 supervisorName + '已把任務轉' + (to === 'reviewing' ? '審查中' : '驗證中'));
         }
-    } else if (from === 'coding' && to === 'reviewing' && actor === 'dot' && task.coder === 'dot' && prUrl) {
+    } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
-        message = notice('dot', task.claimed_by, 'review', '程式已送審');
-    } else if (from === 'reviewing' && to === 'coding' && owner && note) {
-        message = notice(actor, 'dot', 'review', '審查退回，原因請看任務紀錄');
-    } else if (from === 'reviewing' && to === 'verifying' && owner && mergeSha) {
+        if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
+    } else if (from === 'reviewing' && to === 'coding' && isReviewer && note) {
+        message = roleNotice(actor, coder, '審查退回，原因請看任務紀錄');
+    } else if (from === 'reviewing' && to === 'verifying' && isReviewer && mergeSha) {
         next.merge_sha = mergeSha;
-    } else if (['claimed', 'verifying'].includes(from) && to === 'awaiting_acceptance' && owner && evidence) {
+    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence &&
+        (museCoder ? isCoder : owner)) {
+        next.evidence = evidence;
+        message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收'));
+    } else if (from === 'claimed' && to === 'awaiting_acceptance' && owner && !museCoder && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
         // The seat holder is asked to accept too (unless they submitted it themself).
         if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
-        if (actor === task.claimed_by) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
-        if (actor === task.claimed_by) fail('TASK_FORBIDDEN');
+        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN');
         next.status = 'claimed';
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
@@ -203,9 +255,12 @@ function decideTransition(task, actor, input, holder = null) {
 function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
 function waitingFor(task, holder = null) {
     if (TERMINAL.includes(task.status)) return null;
-    if (task.status === 'open') return 'muse';
+    const museCoder = task.coder && task.coder !== 'dot' ? task.coder : null;
+    if (task.status === 'open') return museCoder || 'muse';
     if (task.status === 'awaiting_acceptance') return holder || 'commander';
     if (task.status === 'coding') return task.coder;
+    if (task.status === 'reviewing') return task.reviewer || task.claimed_by;
+    if (task.status === 'claimed' || task.status === 'verifying') return museCoder || task.claimed_by;
     if (task.status === 'blocked') return task.blocked_by;
     return task.claimed_by;
 }
@@ -213,7 +268,7 @@ function present(task, now, holder = null) {
     const lastEventAt = isoMs(task.last_event_at ?? task.updated_at);
     return {
         id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
-        kind: task.kind, repo: task.repo, status: task.status, priority: task.priority, claimedBy: task.claimed_by, coder: task.coder,
+        kind: task.kind, repo: task.repo, status: task.status, priority: task.priority, claimedBy: task.claimed_by, coder: task.coder, reviewer: task.reviewer ?? null,
         prUrls: task.pr_urls, mergeSha: task.merge_sha, evidence: task.evidence,
         createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
         lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
@@ -276,9 +331,10 @@ async function create(pool, actor, body, now, holder = null) {
     const input = newTask(actor, body, holder);
     await prepare(pool);
     return transaction(pool, async client => {
-        const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority)
-            VALUES ($1, $2, $3, $4, $5, 'open', $6, $7) RETURNING *`,
-        [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority])).rows[0];
+        const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer)
+            VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
+        [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority,
+            input.coder, input.reviewer])).rows[0];
         task.last_event_at = await record(client, task.id, actor, null, 'open', null);
         return present(task, now(), holder);
     });
@@ -289,8 +345,9 @@ async function create(pool, actor, body, now, holder = null) {
 async function assertSlot(client, actor, kind, holder, excludeId = null) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
+    // #62: being the designated coder counts as that muse's one card; being reviewer does not.
     const rows = (await client.query(`SELECT kind FROM ${TASK_TABLE}
-        WHERE claimed_by = $1 AND status IN (${sqlList(ACTIVE)}) AND ($2::bigint IS NULL OR id <> $2)`,
+        WHERE (claimed_by = $1 OR coder = $1) AND status IN (${sqlList(ACTIVE)}) AND ($2::bigint IS NULL OR id <> $2)`,
     [actor, excludeId])).rows;
     if (rows.some(row => (row.kind === 'verify') === (kind === 'verify'))) fail('TASK_LIMIT');
 }
@@ -302,6 +359,7 @@ async function claim(pool, id, actor, now, holder = null) {
         const open = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!open) fail('TASK_NOT_FOUND');
         if (open.status !== 'open') fail('TASK_TAKEN');
+        if (open.coder && open.coder !== 'dot' && open.coder !== actor) fail('TASK_FORBIDDEN');
         await assertSlot(client, actor, open.kind, holder);
         // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
         const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
@@ -325,11 +383,14 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         // Reopening moves a card back into the active lane, so the per-Muse caps apply again.
         if (ACTIVE.includes(next.status) && !ACTIVE.includes(task.status) && next.claimed_by) {
             await assertSlot(client, next.claimed_by, task.kind, holder, id);
+            if (next.coder && next.coder !== 'dot' && next.coder !== next.claimed_by) {
+                await assertSlot(client, next.coder, task.kind, holder, id);
+            }
         }
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
-            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, updated_at = clock_timestamp()
+            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
-            next.blocked_from, next.blocked_by])).rows[0];
+            next.blocked_from, next.blocked_by, next.reviewer ?? null])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
         for (const message of messages) {
@@ -362,7 +423,7 @@ async function addNote(pool, id, actor, body, now, holder = null) {
         if (!task) fail('TASK_NOT_FOUND');
         if (!['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
-            !(actor === 'dot' && task.coder === 'dot')) fail('TASK_FORBIDDEN');
+            actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
         shape(body, ['note']);
         const note = safeText(body.note, { required: true });
@@ -415,7 +476,7 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         if (!task) fail('TASK_NOT_FOUND');
         if (!['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
-            !(actor === 'dot' && task.coder === 'dot')) fail('TASK_FORBIDDEN');
+            actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
         const input = attachmentInput(upload.filename, upload.mime, upload.data);
         const count = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0].n;
@@ -454,7 +515,7 @@ async function list(pool, actor, query, now, holder = null) {
     await prepare(pool);
     const result = await pool.query(`${READ_BASE} FROM ${TASK_TABLE} t
         WHERE ($1::text IS NULL OR t.status = $1)
-        AND ($2::text IS NULL OR $2 IN (t.claimed_by, t.coder, t.created_by))
+        AND ($2::text IS NULL OR $2 IN (t.claimed_by, t.coder, t.reviewer, t.created_by))
         ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
             t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
     const time = now();
@@ -490,6 +551,7 @@ function compactTask(row, events = []) {
         to: e.to_status ?? e.to, note: e.note || null, at: msOf(e.at) }));
     return { id: Number(row.id), title: String(row.title || ''), status: row.status,
         assigned: assignedOf(row.title), claimedBy: row.claimed_by || null, coder: row.coder || null,
+        reviewer: row.reviewer || null,
         priority: row.priority || DEFAULT_PRIORITY, updatedAt: msOf(row.updated_at),
         lastEventAt: msOf(row.last_event_at) || (evs.length ? evs[evs.length - 1].at : msOf(row.updated_at)),
         events: evs };
@@ -497,7 +559,7 @@ function compactTask(row, events = []) {
 async function loadCompact(pool, now = Date.now) {
     await prepare(pool);
     const since = new Date(now() - 24 * 60 * 60 * 1000);
-    const rows = (await pool.query(`SELECT t.id, t.title, t.status, t.claimed_by, t.coder, t.priority, t.updated_at,
+    const rows = (await pool.query(`SELECT t.id, t.title, t.status, t.claimed_by, t.coder, t.reviewer, t.priority, t.updated_at,
         (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
         (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM (
             SELECT id, actor, from_status, to_status, note, at FROM ${EVENT_TABLE}

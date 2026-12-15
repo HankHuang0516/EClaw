@@ -4,6 +4,10 @@
 // hub-task — muse 從雲端操作中樞任務看板的小指令（看板 #49）。
 // 用法：
 //   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>
+//   node tools/aihankapps-hub/hub-task.js create <任務.json>
+// create 的 JSON 檔格式同建卡 API：title、requirements、acceptance、kind（code／ops／verify／other），
+// 可選 repo、priority、coder（'dot' 或 'muse-N'）、reviewer（'muse-M'，不可與 coder 相同）；
+// requirements 第一行寫「寫：muse-N｜審：muse-M」也可，伺服器會解析（欄位優先）。
 // 通行碼讀 ~/.aihankapps-hub/passcode（不印出、不進參數列）；上傳送圖片原始位元組，
 // 檔名放 ?filename=，Content-Type 依副檔名。HUB_TASK_BASE 可改指向本機測試服務。
 const fs = require('fs');
@@ -17,6 +21,41 @@ const MAX_BYTES = 2 * 1024 * 1024;
 function fail(message) {
     console.error('hub-task: ' + message);
     process.exit(1);
+}
+
+function passcodeAndBase() {
+    const passcodeFile = process.env.HUB_TASK_PASSCODE_FILE ||
+        path.join(os.homedir(), '.aihankapps-hub', 'passcode');
+    return {
+        passcode: fs.readFileSync(passcodeFile, 'utf8').trim(),
+        base: (process.env.HUB_TASK_BASE || 'https://eclawbot.com').replace(/\/$/, ''),
+    };
+}
+
+function create(file) {
+    let body;
+    try { body = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { fail('讀不到或不是 JSON：' + file); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('任務檔要是 JSON 物件：' + file);
+    const { passcode, base } = passcodeAndBase();
+    // The passcode goes through curl's stdin config, never argv (visible in ps) or logs.
+    const config = [
+        'silent', 'show-error', 'fail-with-body',
+        'request = "POST"',
+        'header = "Authorization: Bearer ' + passcode + '"',
+        'header = "Content-Type: application/json"',
+        'data-binary = "@' + file.replace(/"/g, '\\"') + '"',
+        'url = "' + base + '/api/aihankapps/hub/tasks"',
+    ].join('\n') + '\n';
+    const result = spawnSync('curl', ['-K', '-'], { input: config, encoding: 'utf8' });
+    if (result.error) fail('curl 執行失敗：' + result.error.message);
+    let parsed = null;
+    try { parsed = JSON.parse(result.stdout); } catch (_) { /* reported below */ }
+    if (result.status !== 0 || !parsed || parsed.success !== true) {
+        fail('建卡失敗（curl ' + result.status + '）：' + ((parsed && parsed.error) || result.stderr.trim() || '未知錯誤'));
+    }
+    const t = parsed.task;
+    console.log('已建看板 #' + t.id + '：' + t.title + '（' + t.status +
+        (t.coder ? '，寫 ' + t.coder : '') + (t.reviewer ? '，審 ' + t.reviewer : '') + '）');
 }
 
 function attach(taskId, file) {
@@ -55,4 +94,5 @@ function attach(taskId, file) {
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'attach' && args.length === 2) attach(args[0], args[1]);
-else fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>');
+else if (command === 'create' && args.length === 1) create(args[0]);
+else fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>｜hub-task create <任務.json>');

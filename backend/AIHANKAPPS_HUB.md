@@ -337,33 +337,34 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | `dot` | 可 | 不可 | 交付 PR、標記由 Dot 寫程式的任務卡住、解除自己標記的卡住 |
 | `duet-ro` | 可 | 不可 | 不可 |
 
-- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；`priority` 可填 `P0`／`P1`／`P2`／`P3`（預設 `P2`，舊任務同樣補 `P2`）；新任務是 `open`。
-- `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手或寫程式的任務。列表先以 `P0` 到 `P3` 排序，同優先順序再依最後更新時間由新到舊。`GET /tasks/:id` 回任務和事件；卡住的任務另帶原步驟與卡住原因。
+- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；`priority` 可填 `P0`／`P1`／`P2`／`P3`（預設 `P2`，舊任務同樣補 `P2`）；新任務是 `open`。`code` 卡可指定寫的人 `coder`（`dot` 或 `muse-N`）與審的人 `reviewer`（`muse-M`，不可與 coder 相同；coder 是 muse 時必須指定 reviewer，伺服器擋自審），或在 `requirements` 第一行寫「寫：muse-N｜審：muse-M」由伺服器解析（欄位優先）；沒指定時維持舊行為（coder 是 Dot、審是接手的 Muse）。`hub-task create <任務.json>` 讀同格式的 JSON 檔建卡。
+- `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手、寫程式或審查的任務。列表先以 `P0` 到 `P3` 排序，同優先順序再依最後更新時間由新到舊。`GET /tasks/:id` 回任務和事件；卡住的任務另帶原步驟與卡住原因。
 - `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
-- `POST /tasks/:id/note`：只接受 `{ note }`。接手的 Muse、該任務的寫程式者 Dot、總指揮與網站管理者可留言；其他身分回 `403 TASK_FORBIDDEN`。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
-- `POST /tasks/:id/attachments?filename=<檔名>`：直接送圖片原始位元組，`Content-Type` 用 `image/png`／`image/jpeg`／`image/webp`（不要用 base64 JSON——正式站全域 `express.json()` 上限 100 kb 會先擋下），只收 png／jpg／webp，單張 ≤2 MB、每張卡 ≤20 張；接手的 Muse、寫程式者 Dot、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
+- `POST /tasks/:id/note`：只接受 `{ note }`。接手的 Muse、該任務的寫程式者（Dot 或 muse）、審查者、總指揮與網站管理者可留言；其他身分回 `403 TASK_FORBIDDEN`。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
+- `POST /tasks/:id/attachments?filename=<檔名>`：直接送圖片原始位元組，`Content-Type` 用 `image/png`／`image/jpeg`／`image/webp`（不要用 base64 JSON——正式站全域 `express.json()` 上限 100 kb 會先擋下），只收 png／jpg／webp，單張 ≤2 MB、每張卡 ≤20 張；接手的 Muse、寫程式者（Dot 或 muse）、審查者、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
 
 ### 狀態流程
 
 | 原狀態 | 指令 `to`／結果 | 誰能做、要附什麼 | 中樞通知 |
 |---|---|---|---|
 | 待接 `open` | 用 `claim` → 已接 `claimed` | 有空的 Muse | — |
-| 已接 `claimed` | `coding`（寫程式中） | 接任務的 Muse；只限 `code`，寫程式的人固定是 Dot | 接任務的 Muse 寄 `info` 給 Dot |
-| 寫程式中 `coding` | `reviewing`（審查中） | Dot；附 PR 網址 | 請接任務的 Muse 審查 |
-| 寫程式中 `coding` | `reviewing`／`verifying`／`awaiting_acceptance` | Dot 已交件後，接任務的 Muse 或總指揮（管理者、值班席位現任相同）；附 `note` 說明交件，可另附 PR 網址、合併 SHA、驗證證據 | 總指揮轉的通知接任務的 Muse；接任務的 Muse 轉等驗收請總指揮驗收 |
-| 審查中 `reviewing` | `coding`（退回重做） | 接任務的 Muse；附原因 | 通知 Dot |
-| 審查中 `reviewing` | `verifying`（驗證中） | 接任務的 Muse；附合併 SHA。看板只記錄，不會合併 PR | — |
-| 已接 `claimed` 或驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據 | 請總指揮驗收 |
+| 已接 `claimed` | `coding`（寫程式中） | 只限 `code`。coder 是 Dot（或未指定）時由接任務的 Muse 轉；coder 是 muse 時由那個 muse 自己轉（也只有他能接這張卡） | coder 是 Dot 時接任務的 Muse 寄 `info` 給 Dot |
+| 寫程式中 `coding` | `reviewing`（審查中） | coder（Dot 或 muse）；附 PR 網址 | 通知 reviewer（未指定時是接任務的 Muse） |
+| 寫程式中 `coding` | `reviewing`／`verifying`／`awaiting_acceptance` | Dot 已交件後，接任務的 Muse 或總指揮（管理者、值班席位現任相同）接手；coder 是 muse 時只有總指揮能接手，coder 不能跳過 reviewer。附 `note` 說明交件，可另附 PR 網址、合併 SHA、驗證證據 | 總指揮轉的通知接任務的 Muse；接任務的 Muse 轉等驗收請總指揮驗收 |
+| 審查中 `reviewing` | `coding`（退回重做） | reviewer（未指定時是接任務的 Muse），不能是 coder 本人；附原因 | 通知 coder |
+| 審查中 `reviewing` | `verifying`（驗證中） | reviewer，不能是 coder 本人；附合併 SHA。看板只記錄，不會合併 PR | — |
+| 已接 `claimed` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據。coder 是 muse 的卡不能從已接跳過寫程式與審查 | 請總指揮驗收 |
+| 驗證中 `verifying` | `awaiting_acceptance`（等驗收） | coder 是 muse 時由 coder 附驗證證據；coder 是 Dot 時由接任務的 Muse | 請總指揮驗收 |
 | 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
-| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人是 Dot 時由 Dot 標記；附原因 | — |
+| 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因 | — |
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
-未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件非 `verify` 任務處於已接、寫程式中、審查中、驗證中或卡住，另外可再多掛一件 `verify` 任務（種類另計），超過回 `409 TASK_LIMIT`；值班席位現任不受 `verify` 那一張的限制（主任務上限照舊）。Dot 同時只寫一件，超過回 `409 CODER_BUSY`。退回（`reopened`）回已接時也不能超過上限。
+未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。一個 Muse 同時最多有一件非 `verify` 任務處於已接、寫程式中、審查中、驗證中或卡住，另外可再多掛一件 `verify` 任務（種類另計），超過回 `409 TASK_LIMIT`；值班席位現任不受 `verify` 那一張的限制（主任務上限照舊）。Dot 同時只寫一件，超過回 `409 CODER_BUSY`；muse 當 coder 時那張卡算他的一件（同樣回 `409 TASK_LIMIT`），當 reviewer 不佔名額。退回（`reopened`）回已接時也不能超過上限。
 
-狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色，已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
+狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色（審查中是 reviewer、寫程式中與驗證中是 coder），已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 
 需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。沒有金鑰前綴的 40 或 64 位純十六進位值可當作證據；有金鑰前綴仍會擋下。看板不會開啟或抓取 PR 網址。
 

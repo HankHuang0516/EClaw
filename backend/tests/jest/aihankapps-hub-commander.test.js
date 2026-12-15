@@ -24,7 +24,7 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
         if (sql.startsWith('DROP INDEX')) return rows([]); // task board verify-lane index swap (#49)
-        if (/^(CREATE|ALTER TABLE|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
+        if (/^(CREATE|ALTER TABLE|DO \$\$|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
         if (sql.startsWith("SELECT nextval('aihankapps_hub_commander_chat_seq')")) return rows([{ seq: ++data.chatSeq }]);
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat WHERE')) return rows([data.seat]);
         if (sql.startsWith('SELECT detail, collected_at FROM aihankapps_hub_sources')) {
@@ -128,7 +128,7 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         }
         if (sql.startsWith('UPDATE aihankapps_hub_tasks SET status')) {
             const t = data.tasks.find(x => x.id === args[0]);
-            [t.status, t.coder, t.pr_urls, t.merge_sha, t.evidence, t.blocked_from, t.blocked_by] = args.slice(1);
+            [t.status, t.coder, t.pr_urls, t.merge_sha, t.evidence, t.blocked_from, t.blocked_by, t.reviewer] = args.slice(1);
             return rows([t]);
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_events')) {
