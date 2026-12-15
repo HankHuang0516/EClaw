@@ -70,9 +70,9 @@
     }
   }
 
-  async function api(path, body) {
+  async function api(path, body, method) {
     const response = await fetch(endpoint + path, {
-      method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store',
+      method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     const data = await response.json().catch(() => null);
@@ -92,13 +92,137 @@
     const more = node('button', 'btn commander-more', '看更多指令');
     more.type = 'button';
     more.hidden = true;
+    // 跟值班總指揮說 (#43): Hank talks to the duty muse here; Claude's notes are grey small text.
+    // Everything renders through textContent — message text is never HTML.
+    const chatBox = node('div', 'commander-chat');
+    const chatTitle = node('h3', 'commander-chat-title', '跟值班總指揮說');
+    const chatList = node('div', 'commander-chat-list');
+    chatList.setAttribute('aria-live', 'polite');
+    const chatNote = node('p', 'commander-chat-note');
+    chatNote.setAttribute('role', 'status');
+    const chatForm = node('div', 'commander-chat-form');
+    const chatInput = node('textarea', 'commander-chat-input');
+    chatInput.setAttribute('rows', '2');
+    chatInput.setAttribute('maxlength', '2000');
+    chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
+    const chatSend = node('button', 'btn commander-chat-send', '送出');
+    chatSend.type = 'button';
+    chatForm.append(chatInput, chatSend);
+    chatBox.append(chatTitle, chatList, chatNote, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
     const ops = node('div', 'commander-ops');
     ops.append(node('h3', 'commander-ops-title', '營運摘要'));
     const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
     ops.append(opsBody);
-    section.append(heading, status, ops, history, stale, list, more);
+    section.append(heading, status, ops, chatBox, history, stale, list, more);
     el.prepend(section);
+    const chatMessages = new Map();
+    let chatSeq = 0;
+    let chatHolder = undefined; // undefined = not read yet; null = empty seat
+    let chatMe = 'hank';
+    let editingId = null;
+
+    function chatAuthorLabel(author) {
+      if (author === 'hank') return 'Hank';
+      if (author === 'commander') return 'Claude';
+      return '總指揮 ' + person(author);
+    }
+    function chatItem(message) {
+      const side = message.author === 'hank' ? 'is-hank'
+        : message.author === 'commander' ? 'is-claude' : 'is-holder';
+      const item = node('div', 'commander-chat-msg ' + side);
+      const meta = node('div', 'commander-chat-meta',
+        chatAuthorLabel(message.author) + '・' + stamp(message.createdAt));
+      item.append(meta);
+      if (editingId === message.id) {
+        const editor = node('textarea', 'commander-chat-input');
+        editor.value = message.body;
+        editor.setAttribute('rows', '2');
+        editor.setAttribute('maxlength', '2000');
+        const save = node('button', 'btn commander-chat-save', '儲存');
+        save.type = 'button';
+        const cancel = node('button', 'btn commander-chat-cancel', '取消');
+        cancel.type = 'button';
+        save.addEventListener('click', async () => {
+          save.disabled = true;
+          try {
+            const data = await api('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
+            chatMessages.set(data.message.id, data.message);
+            chatSeq = Math.max(chatSeq, data.message.seq);
+            editingId = null;
+            renderChat();
+          } catch (_) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; }
+        });
+        cancel.addEventListener('click', () => { editingId = null; renderChat(); });
+        const row = node('div', 'commander-chat-actions');
+        row.append(save, cancel);
+        item.append(editor, row);
+        return item;
+      }
+      item.append(node('p', 'commander-chat-body', message.body));
+      const foot = node('div', 'commander-chat-foot');
+      if (message.edited) {
+        const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
+        editedBtn.type = 'button';
+        const versionsBox = node('div', 'commander-chat-versions');
+        versionsBox.hidden = true;
+        editedBtn.addEventListener('click', async () => {
+          if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
+          try {
+            const data = await api('/commander/chat?history=' + message.id);
+            versionsBox.replaceChildren(...data.versions.map(v =>
+              node('p', 'commander-chat-version', stamp(v.at) + '：' + v.body)));
+            versionsBox.hidden = false;
+          } catch (_) { chatNote.textContent = '版本讀取失敗，請再試一次'; }
+        });
+        foot.append(editedBtn);
+        item.append(foot, versionsBox);
+      }
+      if (message.seen) foot.append(node('span', 'commander-chat-seen', '已讀'));
+      if (message.author === chatMe) {
+        const editBtn = node('button', 'commander-chat-edit', '修改');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', () => { editingId = message.id; renderChat(); });
+        foot.append(editBtn);
+      }
+      if (foot.children.length && !message.edited) item.append(foot);
+      return item;
+    }
+    function renderChat() {
+      const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
+      chatList.replaceChildren(...ordered.map(chatItem));
+      if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
+      chatInput.setAttribute('placeholder', chatHolder === null
+        ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
+      chatList.scrollTop = chatList.scrollHeight;
+    }
+    async function pollChat() {
+      if (disposed || document.visibilityState !== 'visible') return;
+      if (editingId !== null) return; // never rebuild under an in-progress edit (typed text + focus)
+      try {
+        const data = await api('/commander/chat?since=' + chatSeq);
+        if (disposed) return;
+        chatHolder = data.holder;
+        chatMe = data.me || chatMe;
+        for (const message of data.messages) chatMessages.set(message.id, message);
+        chatSeq = Math.max(chatSeq, data.seq || 0);
+        renderChat();
+      } catch (_) { /* seat render already reports hub read failures */ }
+    }
+    chatSend.addEventListener('click', async () => {
+      const body = chatInput.value.trim();
+      if (!body) return;
+      chatSend.disabled = true;
+      try {
+        const data = await api('/commander/chat', { body });
+        chatMessages.set(data.message.id, data.message);
+        chatSeq = Math.max(chatSeq, data.message.seq);
+        chatInput.value = '';
+        chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
+        renderChat();
+      } catch (_) { chatNote.textContent = '送出失敗，請再試一次'; }
+      chatSend.disabled = false;
+    });
     let disposed = false;
     let expanded = false;
     const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
@@ -159,6 +283,8 @@
         if (!disposed) status.textContent = '總指揮席位讀取失敗，請重新整理';
       }
     }
+    more.addEventListener('click', () => { expanded = true; render(); });
+    render();
     function opsLines(summary) {
       const lines = [];
       const muses = (summary.usage && summary.usage.muses) || [];
@@ -199,10 +325,18 @@
         if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
       }
     }
-    more.addEventListener('click', () => { expanded = true; render(); });
-    render();
     renderOps();
-    return () => { disposed = true; section.remove(); };
+    pollChat();
+    // Poll only while the page is visible; a background tab stays quiet.
+    const chatTimer = window.setInterval(pollChat, 10000);
+    const onVisible = () => { if (document.visibilityState === 'visible') pollChat(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      disposed = true;
+      window.clearInterval(chatTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      section.remove();
+    };
   }
 
   window.HubCommander = { mount };
