@@ -773,3 +773,134 @@ describe('page module', () => {
         expect(r(pos['p-fb'])).toBeGreaterThan(r(pos['muse-1']));
     });
 });
+
+describe('zoom in and out to read the details (Hank 2026-12-15「Agent 動態加上可以在畫面放大縮小 看細節」)', () => {
+    const SRC = path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js');
+    const CSS = path.resolve(__dirname, '../../aihankapps-hub/hub-agents.css');
+    const boot = () => {
+        const window = {};
+        vm.runInNewContext(fs.readFileSync(SRC, 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        return window.HubAgents;
+    };
+    // A page with just enough of the DOM: the zoom frame (.ag-view, 600×600 on screen at 100,50), the map and the toolbar.
+    const page = () => {
+        const target = extra => {
+            const t = { L: {}, addEventListener(type, f) { (t.L[type] = t.L[type] || []).push(f); },
+                removeEventListener(type, f) { t.L[type] = (t.L[type] || []).filter(x => x !== f); },
+                fire(type, ev) { (t.L[type] || []).forEach(f => f(ev)); }, ...extra };
+            return t;
+        };
+        const button = k => ({ disabled: false, textContent: '', getAttribute: () => k, closest() { return this; } });
+        const buttons = { out: button('out'), reset: button('reset'), in: button('in') };
+        const bar = target({ querySelector: s => buttons[/data-agz="(\w+)"/.exec(s)[1]] });
+        const css = {}, cls = new Set();
+        const stage = { style: { setProperty: (k, v) => { css[k] = v; } }, getBoundingClientRect: () => ({ width: 0 }) };
+        const view = target({ clientWidth: 600, clientHeight: 600, scrollLeft: 0, scrollTop: 0, getBoundingClientRect: () => ({ left: 100, top: 50 }), setPointerCapture() {},
+            classList: { toggle: (c, on) => (on ? cls.add(c) : cls.delete(c)), add: c => cls.add(c), remove: c => cls.delete(c) } });
+        const el = { innerHTML: '', L: {}, addEventListener(type, f) { el.L[type] = f; }, removeEventListener(type) { delete el.L[type]; }, querySelectorAll: () => [], contains: () => true,
+            querySelector: s => (s === '.ag-view' ? view : s === '.ag-stage' ? stage : s === '.ag-zbar' ? bar : { innerHTML: '', classList: { add() {} } }) };
+        const press = k => bar.fire('click', { target: buttons[k] });
+        return { el, view, bar, buttons, css, cls, press };
+    };
+    const ev = extra => ({ preventDefault: jest.fn(), stopPropagation: jest.fn(), ...extra });
+
+    test('zooming keeps what is under the pointer where it is, between 100% and 400%', () => {
+        const { zoomAt, zoomStep } = boot();
+        // at 2× scrolled to (300, 200), the pointer at (150, 90) of a 600×600 frame, zoom to 3×
+        const r = zoomAt(2, 3, 300, 200, 150, 90, 600, 600);
+        expect(r.z).toBe(3);
+        expect((r.left + 150) / 3).toBeCloseTo((300 + 150) / 2, 9);
+        expect((r.top + 90) / 3).toBeCloseTo((200 + 90) / 2, 9);
+        expect(zoomAt(1, 0.5, 0, 0, 10, 10, 600, 600)).toEqual({ z: 1, left: 0, top: 0 });
+        expect(zoomAt(3, 9, 0, 0, 0, 0, 600, 600).z).toBe(4);
+        // never scrolled past the map's edge
+        const edge = zoomAt(4, 2, 1800, 1800, 600, 600, 600, 600);
+        expect(edge.left).toBeLessThanOrEqual(600 * 2 - 600);
+        expect(zoomStep(1, 1)).toBe(1.5);
+        expect(zoomStep(1.5, -1)).toBe(1);
+        expect(zoomStep(3.375, 1)).toBe(4);
+        expect(zoomStep(1, -1)).toBe(1);
+    });
+
+    test('the toolbar, Ctrl/⌘ + wheel, a two-finger pinch and dragging all work, and a drag is not a click', () => {
+        const api = boot(), p = page();
+        const dispose = api.mount(p.el, { data: { snapshot: snapshot(), importedAt: NOW } });
+        expect(p.css['--agz']).toBe('1');
+        expect(p.buttons.reset.textContent).toBe('100%');
+        expect(p.buttons.out.disabled).toBe(true);
+        expect(p.cls.has('is-zoomed')).toBe(false);
+
+        p.press('in');
+        expect(p.css['--agz']).toBe('1.5');
+        expect(Number(p.css['--agt'])).toBeCloseTo(Math.pow(1.5, 0.75), 3);
+        expect(p.buttons.reset.textContent).toBe('150%');
+        expect(p.cls.has('is-zoomed')).toBe(true);
+        expect(p.view.scrollLeft).toBeCloseTo(150, 9); // the middle of the map stays in the middle
+
+        const plain = ev({ deltaY: -100, clientX: 100, clientY: 50 });
+        p.view.fire('wheel', plain);
+        expect(plain.preventDefault).not.toHaveBeenCalled(); // a plain wheel scrolls the page as before
+        expect(api.zoomView.z).toBe(1.5);
+        const before = (p.view.scrollLeft + 0) / 1.5;
+        const ctrl = ev({ ctrlKey: true, deltaY: -100, deltaMode: 0, clientX: 100, clientY: 50 });
+        p.view.fire('wheel', ctrl);
+        expect(ctrl.preventDefault).toHaveBeenCalled();
+        expect(api.zoomView.z).toBeCloseTo(1.5 * Math.exp(0.25), 9);
+        expect((p.view.scrollLeft + 0) / api.zoomView.z).toBeCloseTo(before, 9);
+
+        // drag 40px to the left with the mouse: the map moves with it, and letting go does not open a node
+        const left0 = p.view.scrollLeft;
+        p.view.fire('pointerdown', ev({ pointerType: 'mouse', button: 0, pointerId: 1, clientX: 400, clientY: 300 }));
+        p.view.fire('pointermove', ev({ pointerId: 1, clientX: 360, clientY: 300 }));
+        expect(p.view.scrollLeft).toBe(left0 + 40);
+        p.view.fire('pointerup', ev({ pointerId: 1 }));
+        const afterDrag = ev();
+        p.view.fire('click', afterDrag);
+        expect(afterDrag.stopPropagation).toHaveBeenCalled();
+        const realClick = ev();
+        p.view.fire('pointerdown', ev({ pointerType: 'mouse', button: 0, pointerId: 2, clientX: 400, clientY: 300 }));
+        p.view.fire('pointerup', ev({ pointerId: 2 }));
+        p.view.fire('click', realClick);
+        expect(realClick.stopPropagation).not.toHaveBeenCalled(); // a click that did not move still opens the node
+
+        // two fingers spread from 100px apart to 200px apart: twice the size, capped at 400%
+        const z0 = api.zoomView.z, t = (x1, x2) => ({ touches: [{ clientX: x1, clientY: 300 }, { clientX: x2, clientY: 300 }] });
+        p.view.fire('touchstart', ev(t(350, 450)));
+        const move = ev(t(300, 500));
+        p.view.fire('touchmove', move);
+        expect(move.preventDefault).toHaveBeenCalled();
+        expect(api.zoomView.z).toBeCloseTo(Math.min(4, z0 * 2), 9);
+        p.view.fire('touchend', ev({ touches: [] }));
+
+        // the hub redraws the whole page every 5 minutes: the zoom carries over
+        dispose();
+        expect((p.view.L.wheel || []).length + (p.bar.L.click || []).length).toBe(0);
+        const again = page();
+        api.mount(again.el, { data: { snapshot: snapshot(), importedAt: NOW } });
+        expect(Number(again.css['--agz'])).toBeCloseTo(api.zoomView.z, 9);
+        expect(again.cls.has('is-zoomed')).toBe(true);
+        again.press('reset');
+        expect(again.css['--agz']).toBe('1');
+        expect(again.cls.has('is-zoomed')).toBe(false);
+    });
+
+    test('the page has the toolbar above the map, and the map\'s text grows with the zoom', () => {
+        const api = boot(), el = page().el;
+        api.mount(el, { data: { snapshot: snapshot(), importedAt: NOW } });
+        expect(el.innerHTML).toMatch(/class="ag-ztools".*data-agz="out".*data-agz="reset".*data-agz="in".*<div class="ag-zoom"><div class="ag-view"><div class="ag-stage">/);
+        const css = fs.readFileSync(CSS, 'utf8');
+        expect(css).toMatch(/\.ag-stage\{[^}]*width:calc\(100% \* var\(--agz,1\)\)/);
+        // every font size that follows the map's width has its upper bound times the text zoom (or zooming would not make it bigger)
+        const clamps = css.match(/clamp\([^()]*cqw,[^;]*?\)\)?/g) || [];
+        expect(clamps.length).toBeGreaterThan(5);
+        for (const c of clamps) expect(c).toMatch(/cqw,calc\([\d.]+px \* var\(--agt,1\)\)/);
+        // at 100% nothing is cut off at the frame (the bottom names hang below the map as before); zoomed, the frame scrolls
+        expect(css).not.toMatch(/\.ag-view\{[^}]*overflow:hidden/);
+        expect(css).toMatch(/\.ag-view\.is-zoomed\{[^}]*overflow:auto/);
+        // the text grows, a little slower than the map, so crowded labels move apart
+        const { zoomText } = api;
+        expect(zoomText(1)).toBe(1);
+        expect(zoomText(2.25)).toBeGreaterThan(1.5);
+        expect(zoomText(2.25)).toBeLessThan(2.25);
+    });
+});

@@ -11,9 +11,23 @@
 .ag-asof{margin:0;text-align:right;font-size:12.5px;color:var(--ag-ink-2);line-height:1.5}.ag-asof b{color:var(--ag-ok);font-family:var(--mono,ui-monospace,monospace)}
 .ag-body{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
 .ag-stage-wrap{flex:999 1 520px;min-width:0}
-.ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
+.ag-stage{position:relative;width:calc(100% * var(--agz,1));aspect-ratio:1/1;container-type:inline-size;
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
   background-size:auto,32px 32px,32px 32px}
+/* 放大縮小（12/15）：.ag-zoom 是固定大小的框，放大後 .ag-view 在框裡捲動（100% 時不裁切，邊上的名字照舊露出框外）；
+   舞台寬＝框寬 × --agz，跟著星圖寬度變的字上限乘 --agt（hub-agents.js 設，比 --agz 長得慢一點：字變大、標籤之間也拉開）。
+   工具列在星圖上方，不蓋到任何節點 */
+.ag-ztools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px 10px;width:min(100%,780px);margin:0 auto 8px}
+.ag-zhint{flex:1 1 200px;min-width:0;font-size:12px;line-height:1.4;color:var(--ag-ink-2)}
+.ag-zbar{display:flex;gap:4px}
+.ag-zbar button{min-width:44px;height:36px;padding:0 10px;border-radius:8px;border:1px solid rgba(94,234,212,.4);background:#06101c;color:var(--ag-hi);font:600 16px/1 var(--mono,ui-monospace,monospace)}
+.ag-zbar .ag-zpct{min-width:64px;font-size:12.5px;color:var(--ag-ok)}
+.ag-zbar button:disabled{opacity:.38;cursor:default}
+.ag-zoom{position:relative;width:min(100%,780px);margin:0 auto}
+.ag-view{width:100%;aspect-ratio:1/1;touch-action:pan-x pan-y;border-radius:12px}
+.ag-view.is-zoomed{overflow:auto;cursor:grab;user-select:none;-webkit-user-select:none;overscroll-behavior:contain;
+  box-shadow:inset 0 0 0 1px rgba(94,234,212,.28);scrollbar-width:thin;scrollbar-color:rgba(94,234,212,.4) transparent}
+.ag-view.is-drag{cursor:grabbing}
 .ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
 .ag-orbit.o2{inset:7%;border:1px solid rgba(94,234,212,.16)}
 .ag-sweep{position:absolute;inset:7%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
@@ -34,8 +48,8 @@
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;z-index:3;box-shadow:0 0 28px rgba(94,234,212,.25)}
 .ag-radar{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.28) 40deg,rgba(94,234,212,0) 42deg);animation:ag-spin 3.2s linear infinite}
 .ag-cmd-ring{position:absolute;border-radius:50%}.ag-cmd-ring.a{inset:6%;border:1px dashed rgba(94,234,212,.5);animation:ag-spin 14s linear infinite}.ag-cmd-ring.b{inset:14%;border:1px dotted rgba(251,191,36,.5);animation:ag-spin 9s linear infinite reverse}
-.ag-cmd-t{position:relative;font-size:clamp(11px,2.4cqw,20px);color:var(--ag-hi);letter-spacing:.08em}
-.ag-cmd-s,.ag-cmd-u{position:relative;font:clamp(9px,1.35cqw,12px)/1.3 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
+.ag-cmd-t{position:relative;font-size:clamp(11px,2.4cqw,calc(20px * var(--agt,1)));color:var(--ag-hi);letter-spacing:.08em}
+.ag-cmd-s,.ag-cmd-u{position:relative;font:clamp(9px,1.35cqw,calc(12px * var(--agt,1)))/1.3 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
 .ag-cmd-u{font-weight:700}
 /* Agent */
 .ag-agent{width:12%;aspect-ratio:1/1;border-radius:50%}
@@ -57,25 +71,25 @@
   border:2px solid currentColor;background:linear-gradient(160deg,#0b1b2c,#050a12)}
 .ag-plat{border-radius:24%}.ag-tool,.ag-gen{border-radius:50%;background:#06101c}
 .ag-plat.s-ok,.ag-tool.s-ok{color:var(--ag-ok)}.ag-plat.s-warn,.ag-tool.s-warn{color:var(--ag-warn)}.ag-plat.s-bad,.ag-tool.s-bad{color:var(--ag-bad)}.ag-plat.s-dim,.ag-tool.s-dim,.ag-gen{color:var(--ag-dim)}
-.ag-plat b,.ag-tool b,.ag-gen b{position:relative;font-size:clamp(9px,1.5cqw,13px);line-height:1.15;color:var(--ag-hi);text-align:center;padding:0 6px}
-.ag-cnt{position:relative;font:700 clamp(11px,2cqw,17px)/1.1 var(--mono,ui-monospace,monospace);color:currentColor}.ag-cnt.sm{font-size:clamp(10px,1.6cqw,14px)}
-.ag-unit{position:relative;font:clamp(8px,1.1cqw,10px)/1.1 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2)}
+.ag-plat b,.ag-tool b,.ag-gen b{position:relative;font-size:clamp(9px,1.5cqw,calc(13px * var(--agt,1)));line-height:1.15;color:var(--ag-hi);text-align:center;padding:0 6px}
+.ag-cnt{position:relative;font:700 clamp(11px,2cqw,calc(17px * var(--agt,1)))/1.1 var(--mono,ui-monospace,monospace);color:currentColor}.ag-cnt.sm{font-size:clamp(10px,1.6cqw,calc(14px * var(--agt,1)))}
+.ag-unit{position:relative;font:clamp(8px,1.1cqw,calc(10px * var(--agt,1)))/1.1 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2)}
 .ag-scan{position:absolute;inset:0;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.45) 50deg,rgba(94,234,212,0) 52deg);animation:ag-spin 2.4s linear infinite}
 .ag-name{position:absolute;transform:translate(-50%,calc(6.6cqw + 2px));display:flex;flex-direction:column;align-items:center;pointer-events:none;white-space:nowrap;z-index:2}
-.ag-name b{font:600 clamp(9px,1.35cqw,12px)/1.2 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
-.ag-name i{font-style:normal;font-size:clamp(9px,1.25cqw,11.5px)}
+.ag-name b{font:600 clamp(9px,1.35cqw,calc(12px * var(--agt,1)))/1.2 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
+.ag-name i{font-style:normal;font-size:clamp(9px,1.25cqw,calc(11.5px * var(--agt,1)))}
 /* 額外符元（名稱、狀態下面一行）：「＋42億」；每週用完、正在用額外符元時是實心標籤（字和框留 6px）。
    名稱下方會壓到東西時，hub-agents.js 的 settle 改用 .ag-xt 放在圓環旁邊（朝中心那側、上方或外側） */
-.ag-name .ag-x,.ag-xt{font:600 clamp(9px,1.25cqw,11.5px)/1.3 var(--mono,ui-monospace,monospace);font-style:normal;white-space:nowrap}
+.ag-name .ag-x,.ag-xt{font:600 clamp(9px,1.25cqw,calc(11.5px * var(--agt,1)))/1.3 var(--mono,ui-monospace,monospace);font-style:normal;white-space:nowrap}
 .ag-name .ag-x{margin-top:1px}
 .ag-name .ag-x.on,.ag-xt.on{padding:0 6px;border:1px solid currentColor;border-radius:999px;background:#1a1433}
 .ag-name.x-out .ag-x{display:none}
 .ag-xt{position:absolute;z-index:3;pointer-events:none;padding:0 6px;border-radius:999px;background:#06101c}
 .ag-xt[hidden]{display:none}
 .ag-xt.s-l{transform:translate(calc(-100% - 6.4cqw),-50%)}.ag-xt.s-r{transform:translate(6.4cqw,-50%)}.ag-xt.s-u{transform:translate(-50%,calc(-100% - 6.4cqw))}
-.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,11.5px)/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:2}
+.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,calc(11.5px * var(--agt,1)))/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:2}
 .ag-chip::after,.ag-flychip::after{content:'';position:absolute;inset:-8px}
-.ag-flychip{position:absolute;transform:translate(-50%,-50%);padding:2px 10px;border-radius:999px;border:1px solid var(--ag-gold);background:#1a1405;color:#fde68a;font-size:clamp(10px,1.4cqw,12.5px);white-space:nowrap;z-index:3}
+.ag-flychip{position:absolute;transform:translate(-50%,-50%);padding:2px 10px;border-radius:999px;border:1px solid var(--ag-gold);background:#1a1405;color:#fde68a;font-size:clamp(10px,1.4cqw,calc(12.5px * var(--agt,1)));white-space:nowrap;z-index:3}
 .ag-flychip.is-sel{box-shadow:0 0 12px rgba(251,191,36,.7)}
 /* 詳情 */
 .ag-detail{flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px}
