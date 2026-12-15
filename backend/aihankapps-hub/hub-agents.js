@@ -252,33 +252,78 @@
     const rank = t => (!isOpenTask(t) ? 3 : t.status === 'awaiting_acceptance' ? 0 : taskTone(t, now) === 'amber' ? 1 : 2);
     return [...(items || [])].sort((a, b) => rank(a) - rank(b) || (b.lastEventAt || b.updatedAt || 0) - (a.lastEventAt || a.updatedAt || 0));
   }
-  // 最近 60 分鐘的任務事件依時間序重播：每一步小卡飛到該狀態的持有者；結案飛進中心。
+  // 最近 60 分鐘的任務事件依時間序重播：每一步小卡從上一個持有者飛到新持有者（只有派工從總指揮出發）。
   function replaySteps(items, now) {
     const steps = [];
     (items || []).forEach(t => (t.events || []).forEach(e => {
-      if (e.at && now - e.at <= HOUR && e.at <= now) steps.push({ id: t.id, at: e.at, from: e.from, to: e.to, holder: taskHolder(t, e.to) });
+      if (e.at && now - e.at <= HOUR && e.at <= now) steps.push({ id: t.id, at: e.at, from: e.from, to: e.to,
+        fromHolder: e.from ? taskHolder(t, e.from) : 'commander', holder: taskHolder(t, e.to) });
     }));
     return steps.sort((a, b) => a.at - b.at);
   }
+  // 小卡錨點：節點圓外側、避開相鄰節點與名稱，往最空的方向排（12/15 驗收：不可疊在節點上蓋字）。
+  // 半徑（%）：總指揮 21% 寬、Agent 12%、平台/工具 10.5%；卡片半寬約 5.5%、半高約 2.5%。
+  const NODE_R = [10.5, 6, 5.25];
+  function taskAnchor(holder, pos, stack) {
+    const p = pos[holder] || pos.commander || { x: 50, y: 50, ring: 0 };
+    const dist = (NODE_R[p.ring || 0] || 6) + 6.5, n = Math.max(1, stack || 1);
+    let best = null;
+    for (let k = 0; k < 24; k++) {
+      const a = k * Math.PI / 12, dx = Math.cos(a), dy = Math.sin(a);
+      const x = p.x + dx * dist, y = p.y + dy * dist;
+      // 疊排沿垂直方向展開（每張間距 36px，約 9% @390 / 4.6% @780，取 6% 估算範圍）
+      const ext = (n - 1) / 2 * 6;
+      let score = 0;
+      if (x - 5.5 - Math.abs(dy) * ext < 0 || x + 5.5 + Math.abs(dy) * ext > 100) score -= 50;
+      if (y - 2.5 - Math.abs(dx) * ext < 0 || y + 2.5 + Math.abs(dx) * ext > 100) score -= 50;
+      Object.entries(pos).forEach(([id, q]) => {
+        const r = NODE_R[q.ring || 0] || 6;
+        for (let i = 0; i < n; i++) {
+          const off = (i - (n - 1) / 2) * 6;
+          const cx = x - dy * off, cy = y + dx * off;
+          const d = Math.hypot(cx - q.x, cy - q.y);
+          if (id === holder) { if (d <= r) score -= 100; continue; }
+          score += Math.min(d - r, 12);
+          if (d < r + 4) score -= 40;
+          // 名稱在節點下方（總指揮名稱在圓內，不算）
+          if (q.ring !== 0 && Math.abs(cx - q.x) < 7 && cy > q.y + r - 1 && cy < q.y + r + 6) score -= 25;
+        }
+      });
+      if (!best || score > best.score) best = { x, y, dx, dy, score };
+    }
+    return best;
+  }
+  function taskCardPositions(items, pos, now) {
+    const groups = groupTaskCards(items), out = [];
+    Object.entries(groups).forEach(([holder, g]) => {
+      const slots = g.shown.length + (g.more ? 1 : 0);
+      const a = taskAnchor(holder, pos, slots);
+      g.shown.forEach((t, i) => {
+        const off = (i - (slots - 1) / 2) * 36; // px，沿垂直方向疊，可點範圍 32px 不互蓋
+        out.push({ id: t.id, holder, x: a.x, y: a.y, sx: -a.dy * off, sy: a.dx * off, task: t });
+      });
+      if (g.more) {
+        const off = (g.shown.length - (slots - 1) / 2) * 36;
+        out.push({ id: null, holder, x: a.x, y: a.y, sx: -a.dy * off, sy: a.dx * off, more: g.more });
+      }
+    });
+    return out;
+  }
   const holderName = id => (id === 'commander' ? '總指揮' : id === 'dot' ? 'Dot' : id || '—');
-  function taskCardHtml(t, x, y, i, now) {
-    const tone = taskTone(t, now);
+  function taskCardHtml(c, i, now) {
+    const t = c.task, tone = taskTone(t, now);
     return '<button type="button" class="ag-tcard tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) +
-      '" style="left:' + x.toFixed(2) + '%;top:' + y.toFixed(2) + '%;--i:' + i + '" aria-label="任務 #' + esc(t.id) + ' ' +
+      '" style="left:' + c.x.toFixed(2) + '%;top:' + c.y.toFixed(2) + '%;--i:' + i +
+      ';--sx:' + c.sx.toFixed(1) + 'px;--sy:' + c.sy.toFixed(1) + 'px" aria-label="任務 #' + esc(t.id) + ' ' +
       esc(TASK_LABEL[t.status] || t.status) + '，點看詳情"><b>#' + esc(t.id) + '</b><span>' + esc(TASK_LABEL[t.status] || t.status) + '</span></button>';
   }
   function taskCardsHtml(data, pos, now) {
     const items = taskItems(data);
     if (!items) return '';
-    const groups = groupTaskCards(items);
-    return Object.entries(groups).map(([holder, g]) => {
-      const p = pos[holder] || pos.commander || { x: 50, y: 50 };
-      const dir = p.x >= 50 ? 1 : -1;
-      const cards = g.shown.map((t, i) => taskCardHtml(t, clamp(p.x + dir * 7.5, 4, 96), clamp(p.y - 4 + i * 4.6, 3, 97), i, now)).join('');
-      const more = g.more ? '<span class="ag-tmore" style="left:' + clamp(p.x + dir * 7.5, 4, 96).toFixed(2) + '%;top:' +
-        clamp(p.y - 4 + g.shown.length * 4.6, 3, 97).toFixed(2) + '%">+' + g.more + '</span>' : '';
-      return cards + more;
-    }).join('');
+    return taskCardPositions(items, pos, now).map((c, i) => c.more
+      ? '<span class="ag-tmore" style="left:' + c.x.toFixed(2) + '%;top:' + c.y.toFixed(2) +
+        '%;--sx:' + c.sx.toFixed(1) + 'px;--sy:' + c.sy.toFixed(1) + 'px">+' + c.more + '</span>'
+      : taskCardHtml(c, i, now)).join('');
   }
   function taskRowHtml(t, now) {
     const tone = taskTone(t, now), step = TASK_STEPS.indexOf(t.status === 'blocked' ? 'claimed' : t.status);
@@ -423,13 +468,14 @@
       if (!stage || typeof stage.appendChild !== 'function') return;
       replaySteps(taskItems(data.tasks) || [], Date.now()).slice(-24).forEach((step, i) => {
         const card = el.querySelector('.ag-tcard[data-v="' + step.id + '"]');
-        const target = pos[step.holder] || pos.commander;
+        // 沿上一個持有者 → 現在持有者的連線飛；終點是持有者圓外的小卡錨點，不停在中心蓋「總指揮」
+        const from = taskAnchor(step.fromHolder, pos, 1), target = taskAnchor(step.holder, pos, 1);
         if (!target) return;
-        const fly = document.createElement('span');
+        const fly = window.document.createElement('span');
         fly.className = 'ag-tfly'; fly.textContent = '#' + step.id;
-        fly.style.left = '50%'; fly.style.top = '50%';
+        fly.style.left = from.x.toFixed(2) + '%'; fly.style.top = from.y.toFixed(2) + '%';
         stage.appendChild(fly);
-        const dx = (target.x - 50) / 100 * stage.clientWidth, dy = (target.y - 50) / 100 * stage.clientHeight;
+        const dx = (target.x - from.x) / 100 * stage.clientWidth, dy = (target.y - from.y) / 100 * stage.clientHeight;
         if (typeof fly.animate === 'function') {
           fly.animate([{ transform: 'translate(-50%,-50%)', opacity: 0 },
             { transform: 'translate(calc(-50% + ' + dx * 0.6 + 'px), calc(-50% + ' + dy * 0.6 + 'px))', opacity: 1, offset: 0.6 },
@@ -446,5 +492,5 @@
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
 
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, taskCardsHtml, taskFlowHtml, taskDetailHtml };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, taskAnchor, taskCardPositions, taskCardsHtml, taskFlowHtml, taskDetailHtml };
 })();

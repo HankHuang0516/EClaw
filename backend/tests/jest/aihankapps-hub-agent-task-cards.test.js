@@ -114,4 +114,43 @@ test('no task data → login hint, no cards', () => {
 expect(A.taskFlowHtml(null, NOW)).toContain('登入後可看任務');
 expect(A.taskCardsHtml(null, {}, NOW)).toBe('');
 });
+
+// 驗收退回修（12/15）：列跑位、小卡蓋節點、重播路線
+const css = () => fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-agents.css'), 'utf8');
+
+test('task flow rows do not use the galaxy node enter animation (translate -50%,-50%)', () => {
+const trow = /\.ag-trow\{[^}]*\}/.exec(css());
+expect(trow).not.toBeNull();
+expect(trow[0]).not.toContain('ag-enter');
+});
+
+test('task cards sit outside the holder node circle', () => {
+// commander r=10.5% (21% wide), agent r=6% (12%), platform r=5.25% (10.5%); card centre must clear the circle
+const pos = { commander: { x: 50, y: 50, ring: 0 }, 'muse-1': { x: 76, y: 50, ring: 1 }, 'p-fb': { x: 93, y: 50, ring: 2 } };
+const items = [24, 30, 32].map(id => task({ id, status: 'awaiting_acceptance', claimedBy: 'muse-7'}))
+.concat([23, 27].map(id => task({ id, status: 'claimed', claimedBy: 'muse-1'})));
+const placed = A.taskCardPositions(items, pos, NOW);
+expect(placed).toHaveLength(5);
+const radius = { commander: 10.5, 'muse-1': 6, 'p-fb': 5.25 };
+placed.forEach(c => {
+Object.entries(pos).forEach(([id, p]) => {
+expect(Math.hypot(c.x - p.x, c.y - p.y)).toBeGreaterThan(radius[id]);
+});
+expect(c.x).toBeGreaterThanOrEqual(0); expect(c.x).toBeLessThanOrEqual(100);
+expect(c.y).toBeGreaterThanOrEqual(0); expect(c.y).toBeLessThanOrEqual(100);
+});
+});
+
+test('replay steps start from the previous holder, only dispatch starts at commander', () => {
+const items = [task({ id: 9, status: 'awaiting_acceptance', claimedBy: 'muse-1', coder: 'dot', events: [
+{ actor: 'commander', from: null, to: 'open', at: NOW - 50 * MIN},
+{ actor: 'muse-1', from: 'open', to: 'claimed', at: NOW - 40 * MIN},
+{ actor: 'muse-1', from: 'claimed', to: 'coding', at: NOW - 30 * MIN},
+{ actor: 'dot', from: 'coding', to: 'reviewing', at: NOW - 20 * MIN},
+{ actor: 'muse-1', from: 'reviewing', to: 'awaiting_acceptance', at: NOW - 10 * MIN},
+]})];
+const steps = A.replaySteps(items, NOW);
+expect(steps.map(s => s.fromHolder)).toEqual(['commander', 'commander', 'muse-1', 'dot', 'muse-1']);
+expect(steps.map(s => s.holder)).toEqual(['commander', 'muse-1', 'dot', 'muse-1', 'commander']);
+});
 });
