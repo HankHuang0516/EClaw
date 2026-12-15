@@ -81,6 +81,17 @@
 .commander-stale:empty { display: none; }
 .commander-output-toggle { margin-top: 8px; color: var(--ink-2); font-size: 13px; cursor: pointer; min-height: 32px; }
 
+/* 營運摘要 (看板 #50) */
+.commander-ops {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--ink);
+  min-width: 0;
+}
+
 /* 跟值班總指揮說 (#43): Hank right, duty muse left, Claude grey small text. */
 .commander-chat { margin: 0 0 18px; }
 .commander-chat-title { margin: 0 0 10px; font-size: 16px; }
