@@ -493,6 +493,19 @@ describe('admin hub: the page reads the answer correctly', () => {
         return { D, calls, clock, net, day: iso => hub.dayIndex(iso) };
     }
 
+    test('pending scam reports use a content-free info alert and resolved ones disappear', async () => {
+        const {D}=await loadPage();
+        D.inbox={feedback:[],notes:[
+            {ref:'human-scam-report-fake-1',state:'auto',standalone:true,note:'回報編號：fake-1。'},
+            {ref:'human-scam-report-fake-2',state:'done',standalone:true,note:'回報編號：fake-2。'},
+            {ref:'human-unrelated-fake-3',state:'auto',standalone:true,note:'不相關分類。'},
+        ]};
+        D.computeAlerts(NOW);
+        expect(D.ALERTS.filter(a=>a.id==='scam-report')).toEqual([
+            expect.objectContaining({ref:'human-scam-report-fake-1',sev:'info',quote:null,detail:'回報編號：fake-1。'}),
+        ]);
+    });
+
     test('apps, metric windows and totals', async () => {
         const { D, calls, day } = await loadPage();
         expect(calls.slice(0, 3)).toEqual(['/api/aihankapps/hub/data', '/api/aihankapps/ops/catalog', '/api/aihankapps/ops/latest']);
@@ -586,6 +599,20 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.compareStart('installs')).toBe(day('2026-10-26'));       // the later of the two stores' first days
         expect(D.compareStart('ctr')).toBe(day('2026-11-08'));
         expect(D.comparable('crashes', day('2026-11-08'))).toBe(false);   // no data at all
+    });
+
+    test('a one-off CPU freshness blip is not ops-stale; CPU samples stopped for 10 minutes are', async () => {
+        const at = Date.parse('2026-11-05T00:00:00Z');
+        const page = async cpu => (await loadPage({ at, latest: { success: true, status: { workers: [] }, listing: null, chatPending: { pendingCount: 0 },
+            workTotals: { totals: {} }, cpuFreshness: cpu, updatedAt: { latestStatus: new Date(at - 60000).toISOString() } } })).D;
+        const stale = D => { D.computeAlerts(at); return D.ALERTS.filter(a => a.id === 'ops-stale'); };
+        // 12/13 11:27: the sampler was 30 s behind at the one moment the monitor was asked; readings kept coming.
+        expect(stale(await page({ dataFresh: false, checkedAt: at, latestObservedAt: at - 30000 }))).toEqual([]);
+        const stopped = stale(await page({ dataFresh: false, checkedAt: at, latestObservedAt: at - 15 * 60000 }));
+        expect(stopped).toHaveLength(1);
+        expect(stopped[0].text || stopped[0].detail || JSON.stringify(stopped[0])).toContain('CPU 取樣停在 15 分鐘前');
+        expect(stale(await page({ dataFresh: false }))).toHaveLength(1);      // no sample time at all still counts
+        expect(stale(await page({ dataFresh: true, checkedAt: at, latestObservedAt: at - 1000 }))).toEqual([]);
     });
 
     test('alerts come from the numbers and clear with them', async () => {

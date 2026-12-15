@@ -621,8 +621,14 @@
       }
     });
     const seen = Date.parse(o.updatedAt.latestStatus || '') || 0;
-    if (o.ok && ((seen && opsAsOf - seen > 20 * MIN) || (o.cpuFreshness && o.cpuFreshness.dataFresh === false))) {
-      add('ops-stale', 'warn', '監控資料沒有更新', '上一次收到 worker 讀數是 ' + (seen ? Math.round((opsAsOf - seen) / MIN) + ' 分鐘前' : '很久以前') + '。', { rule: RULES[3][0], since: seen || null, go: 'live', start: seen || null,
+    // dataFresh=false 只代表監控那一刻的 5 秒取樣晚了 20 秒以上；Mac 忙一下就會發生（12/06 22:07、12/13 11:27 都是一次就恢復）。
+    // CPU 取樣真的停了超過 10 分鐘（或不知道最後取樣時間）才算沒更新。
+    const cf = o.cpuFreshness, cpuSeen = cf && Number(cf.latestObservedAt) || 0;
+    const cpuStale = !!(cf && cf.dataFresh === false && (!cpuSeen || (Number(cf.checkedAt) || opsAsOf) - cpuSeen > 10 * MIN));
+    if (o.ok && ((seen && opsAsOf - seen > 20 * MIN) || cpuStale)) {
+      add('ops-stale', 'warn', '監控資料沒有更新', (seen && opsAsOf - seen > 20 * MIN || !cpuStale
+        ? '上一次收到 worker 讀數是 ' + (seen ? Math.round((opsAsOf - seen) / MIN) + ' 分鐘前' : '很久以前') + '。'
+        : 'CPU 取樣' + (cpuSeen ? '停在 ' + Math.round(((Number(cf.checkedAt) || opsAsOf) - cpuSeen) / MIN) + ' 分鐘前' : '沒有時間紀錄') + '，worker 讀數照常進來。'), { rule: RULES[3][0], since: seen || null, go: 'live', start: seen || null,
         source: '營運數據 /api/aihankapps/ops/latest', basis: { latestStatusAt: seen || null, minutesAgo: seen ? Math.round((opsAsOf - seen) / MIN) : null, cpuDataFresh: o.cpuFreshness ? o.cpuFreshness.dataFresh : null } });
     }
     const l = o.listing;
@@ -813,7 +819,13 @@
     // 3. 排程自己發的「需要你處理」，以及對應的警示已經消失但還沒結案的
     Object.keys(notes).forEach(ref => {
       const n = notes[ref];
-      if (used[ref] || n.state !== 'human') return;
+      if (used[ref]) return;
+      if (n.state === 'auto' && n.standalone && ref.startsWith('human-scam-report-')) {
+        out.push({ id:'scam-report',sev:'info',title:'反詐紀錄：有新回報待審',detail:n.note,quote:null,ask:null,
+          app:null,apps:null,since:n.createdAt||null,go:null,ref,source:'反詐紀錄',basis:{ref} });
+        return;
+      }
+      if (n.state !== 'human') return;
       out.push({ id: 'human', sev: 'crit', title: '需要你處理：' + (n.title || ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
         app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
         basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
