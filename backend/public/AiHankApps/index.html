@@ -1005,6 +1005,18 @@
     "webStatus": "開發中",
     "checkedAt": "2026-12-15T07:30:37.000Z",
     "webCheckedAt": "2026-12-15T07:30:37.000Z"
+  },
+  {
+    "name": "反詐觀察紀錄",
+    "iconText": "反詐",
+    "category": "公益",
+    "desc": "查找公開的可疑交易案例、查看證據與警訊，也能回報或申請更正。",
+    "source": "Web",
+    "communityId": "scam-records",
+    "webUrl": "https://eclawbot.com/scam-records/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "releaseDate": "2026-12-15"
   }
 ];
 
@@ -1206,6 +1218,7 @@
         meta.className = 'meta';
         const developing = app.webStatus === '開發中' || Boolean((app.googlePackage || app.iosId) && !app.publicGoogle && !app.publicApple);
         meta.textContent = `${app.category} ・ ${app.source}${developing ? ' ・ 開發中' : ''}`;
+        if (app.releaseDate) meta.textContent += ` ・ 上線日 ${app.releaseDate}`;
 
         textWrap.appendChild(title);
         textWrap.appendChild(meta);
