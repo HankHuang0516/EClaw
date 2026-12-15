@@ -342,7 +342,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 - `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
 - `POST /tasks/:id/note`：只接受 `{ note }`。接手的 Muse、該任務的寫程式者 Dot、總指揮與網站管理者可留言；其他身分回 `403 TASK_FORBIDDEN`。已結案或取消回 `409 TASK_TRANSITION`。留言只追加事件（前後狀態相同），不推進流程、不寄信；和其他文字一樣受 8 KB 與金鑰檢查限制。
-- `POST /tasks/:id/attachments`：JSON `{ filename, mime, base64 }`，只收 png／jpg／webp，單張 ≤2 MB、每張卡 ≤20 張；接手的 Muse、寫程式者 Dot、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
+- `POST /tasks/:id/attachments?filename=<檔名>`：直接送圖片原始位元組，`Content-Type` 用 `image/png`／`image/jpeg`／`image/webp`（不要用 base64 JSON——正式站全域 `express.json()` 上限 100 kb 會先擋下），只收 png／jpg／webp，單張 ≤2 MB、每張卡 ≤20 張；接手的 Muse、寫程式者 Dot、總指揮、網站管理者與值班席位現任可上傳，其他身分回 `403 TASK_FORBIDDEN`，已結案或取消回 `409 TASK_TRANSITION`。伺服器以 magic bytes 驗證真的是宣告的圖片（偽裝成圖片的 HTML 回 `400 TASK_ATTACHMENT_TYPE`），過大回 `413 TASK_ATTACHMENT_SIZE`，超過張數回 `409 TASK_ATTACHMENT_LIMIT`。附件存在中樞自己的資料庫，不用新的金鑰。`GET /tasks/:id/attachments` 列明細（不含圖片內容），`GET /tasks/:id/attachments/:attachmentId` 回圖片本體，限已登入／持有通行碼、看得到這張卡的人；回應 Content-Type 固定為驗證過的圖片類型並帶 `X-Content-Type-Options: nosniff`，不會被當成 HTML 執行。卡片明細（`GET /tasks/:id`）另帶 `attachments` 明細，中樞頁面顯示縮圖、點開看大圖，也可直接上傳。
 
 ### 狀態流程
 

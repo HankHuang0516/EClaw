@@ -1,4 +1,4 @@
-/* global document, window, FileReader */
+/* global document, window */
 (function () {
   'use strict';
 
@@ -321,13 +321,17 @@
             const picked=file.files?.[0];
             if(!picked) throw new Error('請先選一張截圖。');
             if(picked.size>2*1024*1024) throw new Error(errors.TASK_ATTACHMENT_SIZE);
-            const base64=await new Promise((resolve,reject)=>{
-              const reader=new FileReader();
-              reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');
-              reader.onerror=()=>reject(new Error('讀不到這個檔案。'));
-              reader.readAsDataURL(picked);
+            // Raw image bytes, not base64 JSON: the global JSON parser ahead of the hub
+            // router caps bodies at 100 kb and would refuse real screenshots.
+            const response=await fetch(endpoint+'/'+encodeURIComponent(id)+'/attachments?filename='+encodeURIComponent(picked.name),{
+              method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
+              headers:{'Content-Type':picked.type},body:picked
             });
-            await api('/'+encodeURIComponent(id)+'/attachments',{filename:picked.name,mime:picked.type,base64});
+            const data=await response.json().catch(()=>null);
+            if(!response.ok || data?.success!==true) {
+              const errorCode=data?.code || data?.error?.code || data?.error;
+              throw new Error(errors[errorCode] || '目前無法上傳附件。');
+            }
             if(dialog.open && seq===detailSeq) await showDetail(id,opener);
           });
           body.append(uploadForm);

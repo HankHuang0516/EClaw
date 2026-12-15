@@ -162,6 +162,8 @@ async function setup(options = {}) {
         isReady: options.isReady, sendMessage: options.sendMessage, log,
         getHolder: async () => options.holder || null,
     });
+    // Simulate backend/index.js: a default express.json() (100 kb) mounted ahead of the hub router.
+    if (options.globalJson) app.use(express.json());
     app.use('/api/aihankapps/hub', router);
     return { client: await request(app), pool, log };
 }
@@ -647,9 +649,10 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake-png-body')]);
     const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('fake-jpeg-body')]);
     const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([16, 0, 0, 0]), Buffer.from('WEBPfake-webp')]);
-    const upload = (client, id, actor, body) => client.post(API + '/' + id + '/attachments').set(auth(actor)).send(body);
-    const shot = (bytes = png, filename = 'shot.png', mime = 'image/png') =>
-        ({ filename, mime, base64: bytes.toString('base64') });
+    const upload = (client, id, actor, body) => client
+        .post(API + '/' + id + '/attachments?filename=' + encodeURIComponent(body.filename))
+        .set(auth(actor)).set('Content-Type', body.mime).send(body.bytes);
+    const shot = (bytes = png, filename = 'shot.png', mime = 'image/png') => ({ filename, mime, bytes });
 
     async function claimedCard(options) {
         const setupResult = await setup(options);
@@ -697,7 +700,7 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         expect((await upload(client, 1, OWN, shot()).expect(409)).body.error).toBe('TASK_TRANSITION');
     });
 
-    test('disguised HTML, wrong mime or extension, bad base64 and path filenames are refused', async () => {
+    test('disguised HTML, wrong mime or extension, empty body and path filenames are refused', async () => {
         const { client, pool } = await claimedCard();
         const html = Buffer.from('<html><script>alert(1)</script></html>');
         const cases = [
@@ -705,14 +708,27 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             [shot(png, 'shot.gif', 'image/gif'), 'TASK_ATTACHMENT_TYPE'],
             [shot(png, 'shot.jpg', 'image/png'), 'TASK_ATTACHMENT_TYPE'],
             [shot(jpeg, 'shot.png', 'image/png'), 'TASK_ATTACHMENT_TYPE'],
-            [{ filename: 'shot.png', mime: 'image/png', base64: 'not base64!' }, 'TASK_SHAPE'],
+            [shot(Buffer.alloc(0)), 'TASK_SHAPE'],
             [shot(png, '../shot.png'), 'TASK_SHAPE'],
-            [{ ...shot(), extra: true }, 'TASK_SHAPE'],
+            [shot(png, 'shot.png', 'application/json'), 'TASK_ATTACHMENT_TYPE'],
         ];
         for (const [body, error] of cases) {
             expect((await upload(client, 1, OWN, body).expect(400)).body.error).toBe(error);
         }
         expect(pool.data.attachments).toHaveLength(0);
+    });
+
+    test('raw upload survives a global express.json() ahead of the hub router (production index.js shape)', async () => {
+        const { client } = await claimedCard({ globalJson: true });
+        const big = Buffer.alloc(Math.floor(1.5 * 1024 * 1024));
+        png.copy(big);
+        const created = await upload(client, 1, OWN, shot(big)).expect(201);
+        expect(created.body.attachment.size).toBe(big.length);
+        const tooBig = Buffer.alloc(tasks.ATTACHMENT_MAX_BYTES + 1);
+        png.copy(tooBig);
+        expect((await upload(client, 1, OWN, shot(tooBig)).expect(413)).body.error).toBe('TASK_ATTACHMENT_SIZE');
+        expect((await upload(client, 1, OWN, shot(jpeg, 'shot.png', 'image/png')).expect(400)).body.error)
+            .toBe('TASK_ATTACHMENT_TYPE');
     });
 
     test('an image over 2 MB is refused with 413 and the 21st attachment hits the per-card cap', async () => {

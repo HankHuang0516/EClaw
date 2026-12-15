@@ -390,26 +390,24 @@ function isImageBytes(mime, data) {
         data.subarray(8, 12).toString('latin1') === 'WEBP';
 }
 
-function attachmentInput(body) {
-    shape(body, ['filename', 'mime', 'base64']);
-    const filename = safeText(body.filename, { required: true, max: 255 });
+// Uploads arrive as raw image bytes (Content-Type image/png|jpeg|webp, filename in the query):
+// the production app mounts a global express.json() (100 kb) ahead of the hub router, so a base64
+// JSON body would be refused there before this router's parser ever ran.
+function attachmentInput(filenameValue, mime, data) {
+    const filename = safeText(filenameValue, { required: true, max: 255 });
     if (/[/\\]/.test(filename) || filename === '.' || filename === '..') fail('TASK_SHAPE');
-    if (typeof body.mime !== 'string' || !ATTACHMENT_TYPES[body.mime]) fail('TASK_ATTACHMENT_TYPE');
+    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) fail('TASK_ATTACHMENT_TYPE');
     const dot = filename.lastIndexOf('.');
     const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
-    if (!ATTACHMENT_TYPES[body.mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
-    if (typeof body.base64 !== 'string' || !body.base64) fail('TASK_SHAPE');
-    if (body.base64.length > Math.ceil(ATTACHMENT_MAX_BYTES / 3) * 4 + 4) fail('TASK_ATTACHMENT_SIZE');
-    if (body.base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body.base64)) fail('TASK_SHAPE');
-    const data = Buffer.from(body.base64, 'base64');
-    if (!data.length || data.toString('base64') !== body.base64) fail('TASK_SHAPE');
+    if (!ATTACHMENT_TYPES[mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
+    if (!Buffer.isBuffer(data) || !data.length) fail('TASK_SHAPE');
     if (data.length > ATTACHMENT_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
     // The declared mime and extension are not trusted: HTML renamed to .png dies here.
-    if (!isImageBytes(body.mime, data)) fail('TASK_ATTACHMENT_TYPE');
-    return { filename, mime: body.mime, data };
+    if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
+    return { filename, mime, data };
 }
 
-async function addAttachment(pool, id, actor, body, now, holder = null) {
+async function addAttachment(pool, id, actor, upload, now, holder = null) {
     if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
@@ -419,7 +417,7 @@ async function addAttachment(pool, id, actor, body, now, holder = null) {
             !(isMuse(actor) && task.claimed_by === actor) &&
             !(actor === 'dot' && task.coder === 'dot')) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
-        const input = attachmentInput(body);
+        const input = attachmentInput(upload.filename, upload.mime, upload.data);
         const count = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0].n;
         if (count >= ATTACHMENT_MAX_COUNT) fail('TASK_ATTACHMENT_LIMIT');
         const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by)
@@ -483,8 +481,9 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     sendMessage, getHolder = async () => null, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '120kb' });
-    // A 2 MB image is about 2.8 MB of base64; only the attachment upload gets the larger body.
-    const parseAttachmentJson = express.json({ limit: '3mb' });
+    // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
+    // so screenshots reach this parser instead of dying at its 100 kb limit.
+    const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: '2mb' });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
@@ -507,7 +506,7 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     }));
     api.use((req, res, next) => {
         const attachment = req.method === 'POST' && /^\/\d+\/attachments$/.test(req.path);
-        return (attachment ? parseAttachmentJson : parseJson)(req, res, error => {
+        return (attachment ? parseAttachmentRaw : parseJson)(req, res, error => {
             if (error) {
                 const tooLarge = error.type === 'entity.too.large';
                 return reply(res, tooLarge ? 413 : 400, tooLarge && attachment ? 'TASK_ATTACHMENT_SIZE' : 'TASK_SHAPE');
@@ -520,7 +519,11 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now, await getHolder()) })));
     api.post('/:id/attachments', guard(async (req, res) => res.status(201).json({ success: true,
-        attachment: await addAttachment(getPool(), taskId(req.params.id), req.taskActor, req.body, now, await getHolder()) })));
+        attachment: await addAttachment(getPool(), taskId(req.params.id), req.taskActor, {
+            filename: req.query.filename,
+            mime: String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(),
+            data: req.body,
+        }, now, await getHolder()) })));
     api.get('/:id/attachments', guard(async (req, res) => res.json({ success: true,
         attachments: await listAttachments(getPool(), taskId(req.params.id)) })));
     api.get('/:id/attachments/:attachmentId', guard(async (req, res) => {
