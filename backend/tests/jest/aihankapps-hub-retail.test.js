@@ -38,12 +38,14 @@ function fakePool(nowFn) {
         if (s.startsWith('INSERT INTO aihankapps_hub_retail_memory')) {
             const [product_key, source, result, by_id, expires_at] = v;
             const i = memory.findIndex(m => m.product_key === product_key && m.source === source && m.result === result);
-            const row = { product_key, source, result, by_id, expires_at };
+            const row = { product_key, source, result, by_id, expires_at, updated_at: new Date(nowFn()) };
             if (i >= 0) memory[i] = row; else memory.push(row);
             return { rows: [] };
         }
         if (s.includes('FROM aihankapps_hub_retail_memory')) {
-            return { rows: memory.filter(m => m.expires_at > new Date(nowFn())) };
+            const [after, lim] = v;
+            return { rows: memory.filter(m => m.expires_at > new Date(nowFn()) &&
+                (!after || m.updated_at > after)).slice(0, lim) };
         }
         throw new Error('unexpected SQL: ' + s);
     };
@@ -59,8 +61,7 @@ async function appWith(options = {}) {
         arrayBuffer: async () => Buffer.from(JSON.stringify({ records: [{ id: 'r1', status: 'expired' }] })) }; };
     const app = express(), router = express.Router();
     retail.mount(router, { getPool: () => pool, secret: SECRET, version: '1', disabled: new Set(),
-        env: { WISHLIST_ADMIN_API_KEY: 'fake-key', AIHANKAPPS_RETAIL_MUSE: 'muse-2' },
-        fetchImpl, now, log: { error: jest.fn() } });
+        env: { AIHANKAPPS_RETAIL_MUSE: 'muse-2' }, now, getHolder: async () => 'muse-9', log: { error: jest.fn() } });
     app.use(API, router);
     return { client: await request(app), pool, calls, advance: ms => { t += ms; } };
 }
@@ -125,15 +126,36 @@ describe('retail memory', () => {
     });
 });
 
-describe('retail records history', () => {
-    test('read-only proxy with server key; key never in response', async () => {
-        const { client, calls } = await appWith();
-        const r = await client.get(API + '/retail/records/P1').set(auth('muse-2'));
-        expect(r.status).toBe(200);
-        expect(r.body.records[0].status).toBe('expired');
-        expect(calls[0].url).toContain('/api/retail-price-admin/records/P1/history');
-        expect(calls[0].init.headers['x-admin-key']).toBe('fake-key');
-        expect(JSON.stringify(r.body)).not.toContain('fake-key');
-        expect((await client.get(API + '/retail/records/P1').set(auth('duet-ro'))).status).toBe(403);
+describe('retail readers and pagination (review fixes)', () => {
+    test('memory read limited to retail muse/commander/console/seat holder', async () => {
+        const { client } = await appWith();
+        const exp = new Date(Date.parse('2026-12-15T15:00:00Z') + 86400000).toISOString();
+        await client.post(API + '/retail/memory').set(auth('console'))
+            .send({ productKey: 'P1', source: 'momo', result: 'not-found', expiresAt: exp });
+        for (const id of ['muse-2', 'commander', 'console', 'muse-9'])
+            expect((await client.get(API + '/retail/memory').set(auth(id))).status).toBe(200);
+        for (const id of ['muse-3', 'dot', 'duet-ro'])
+            expect((await client.get(API + '/retail/memory').set(auth(id))).status).toBe(403);
+    });
+    test('memory limit + updatedAfter + nextCursor', async () => {
+        const { client, advance } = await appWith();
+        const exp = new Date(Date.parse('2026-12-15T15:00:00Z') + 86400000).toISOString();
+        for (const k of ['P1', 'P2', 'P3']) {
+            await client.post(API + '/retail/memory').set(auth('console'))
+                .send({ productKey: k, source: 'momo', result: 'not-found', expiresAt: exp });
+            advance(1000);
+        }
+        const page1 = await client.get(API + '/retail/memory?limit=2').set(auth('muse-2'));
+        expect(page1.body.items).toHaveLength(2);
+        expect(page1.body.nextCursor).toBeTruthy();
+        const page2 = await client.get(API + '/retail/memory?limit=2&updatedAfter=' +
+            encodeURIComponent(page1.body.nextCursor)).set(auth('muse-2'));
+        expect(page2.body.items.map(i => i.productKey)).toEqual(['P3']);
+        expect(page2.body.nextCursor).toBeNull();
+    });
+    test('GET/DELETE key shape checked', async () => {
+        const { client } = await appWith();
+        expect((await client.get(API + '/retail/claims/bad%20key').set(auth('muse-2'))).status).toBe(400);
+        expect((await client.delete(API + '/retail/claims/bad%20key').set(auth('muse-2'))).status).toBe(400);
     });
 });

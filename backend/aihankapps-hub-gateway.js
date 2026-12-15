@@ -45,6 +45,7 @@ const WHITELIST = [
     ['POST', new RegExp('^/api/source-lead-admin/records/' + UUID + '/photos$')],
     ['GET', new RegExp('^/api/source-lead-admin/records/' + UUID + '/history$')],
     ['GET', /^\/api\/retail-price-admin\/(candidates|pending-evaluations|evaluations|coverage|capacity|msrp-table)$/],
+    ['GET', /^\/api\/retail-price-admin\/observations$/],
     ['POST', /^\/api\/retail-price-admin\/(observations|evaluate)$/],
     ['POST', new RegExp('^/api/retail-price-admin/observations/' + UUID + '/expire$')],
 ];

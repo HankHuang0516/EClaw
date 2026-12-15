@@ -124,7 +124,7 @@ describe('gateway whitelist', () => {
             ['delete', '/api/source-lead-admin/records/save'],
             ['get', '/api/admin/users'],
             ['post', '/api/source-lead-admin/records/' + RECORD + '/photos/extra'],
-            ['get', '/api/retail-price-admin/observations'],
+            ['delete', '/api/retail-price-admin/observations'],
         ];
         for (const [method, path] of cases) {
             const res = await client[method](GW + path).set(auth('muse-1')).send({});
@@ -150,6 +150,7 @@ describe('gateway whitelist', () => {
             ['GET', '/api/retail-price-admin/coverage'],
             ['GET', '/api/retail-price-admin/capacity'],
             ['GET', '/api/retail-price-admin/msrp-table'],
+            ['GET', '/api/retail-price-admin/observations'],
             ['POST', '/api/retail-price-admin/observations'],
             ['POST', '/api/retail-price-admin/evaluate'],
             ['POST', '/api/retail-price-admin/observations/' + RECORD + '/expire'],

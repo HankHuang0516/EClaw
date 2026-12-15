@@ -735,7 +735,8 @@ function createRouters(options) {
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     // 原價查價共用（看板 #51）：領件鎖、查價記憶、寫入紀錄歷史；同通行碼，見 aihankapps-hub-retail.js。
     hubRetail.mount(api, { getPool, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
+        env: options.gatewayEnv, now: options.now,
+        getHolder: () => hubCommander.currentHolder(getPool()) });
     // 總指揮席位 (看板 #38): seat, command queue and review records; same passcode/admin-session rule as the board.
     const hubAdmin = async req => {
         const origin = req.get('origin');

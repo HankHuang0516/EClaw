@@ -8,7 +8,7 @@
 //   GET    /retail/claims/:key       查持有者（過期視同無人）
 //   POST   /retail/memory            {productKey, source, result, expiresAt}  只限 console 與現任查價 muse
 //   GET    /retail/memory            未到期清單（查價 muse/commander/console）
-//   GET    /retail/records/:key      經閘道讀 Wishlist 該件所有原價紀錄（含過期/撤銷），唯讀
+//   寫入紀錄歷史走閘道白名單 GET /gateway/wishlist/api/retail-price-admin/observations?productKey=（限流+稽核）
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 
@@ -37,7 +37,7 @@ const retailMuse = env => String((env && env.AIHANKAPPS_RETAIL_MUSE) || 'muse-2'
 const isMuse = id => mailbox.MUSE_IDS.includes(id);
 const keyOk = k => typeof k === 'string' && k.length >= 1 && k.length <= 200 && !/[\s\x00-\x1f]/.test(k);
 
-function mount(router, { getPool, secret, version, disabled, env = process.env, fetchImpl, now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, version, disabled, env = process.env, now = Date.now, log = console, getHolder } = {}) {
     const fail = (res, status, error, extra) => res.status(status).json({ success: false, error, ...(extra || {}) });
     const who = req => {
         const m = /^Bearer\s+(\S+)$/i.exec(String(req.get('authorization') || '').trim());
@@ -49,7 +49,9 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
         return true;
     };
     const claimants = id => isMuse(id) || id === 'dot' || id === 'console' || id === 'commander';
-    const readers = id => isMuse(id) || id === 'commander' || id === 'console' || id === 'dot';
+    // 讀記憶/紀錄限現任查價 muse、commander、console、值班席位現任（審查修2）
+    const readers = async id => id === retailMuse(env) || id === 'commander' || id === 'console' ||
+        (getHolder && id === await getHolder().catch(() => null));
     const json = express.json({ limit: '64kb' });
 
     router.post('/retail/claims', json, async (req, res) => {
@@ -80,7 +82,8 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
 
     router.get('/retail/claims/:key', async (req, res) => {
         const id = who(req);
-        if (!guard(res, id, readers)) return;
+        if (!guard(res, id, claimants)) return;
+        if (!keyOk(req.params.key)) return fail(res, 400, 'RETAIL_KEY_SHAPE');
         try {
             await prepare(getPool());
             const r = await getPool().query(
@@ -94,6 +97,7 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
     router.delete('/retail/claims/:key', async (req, res) => {
         const id = who(req);
         if (!guard(res, id, claimants)) return;
+        if (!keyOk(req.params.key)) return fail(res, 400, 'RETAIL_KEY_SHAPE');
         try {
             await prepare(getPool());
             const holders = id === 'console' ? ['console', 'mac'] : [id];
@@ -130,29 +134,23 @@ function mount(router, { getPool, secret, version, disabled, env = process.env, 
 
     router.get('/retail/memory', async (req, res) => {
         const id = who(req);
-        if (!guard(res, id, readers)) return;
+        if (!id) return fail(res, 401, 'RETAIL_UNAUTHORIZED');
+        if (!(await readers(id))) return fail(res, 403, 'RETAIL_FORBIDDEN');
+        const limit = Math.min(Math.max(Number(req.query.limit) || 2000, 1), 5000);
+        const after = req.query.updatedAfter ? new Date(req.query.updatedAfter) : null;
+        if (after && isNaN(after)) return fail(res, 400, 'RETAIL_MEMORY_SHAPE');
         try {
             await prepare(getPool());
             const r = await getPool().query(
-                `SELECT product_key, source, result, by_id, expires_at FROM aihankapps_hub_retail_memory
-                 WHERE expires_at > NOW() ORDER BY product_key, source`, []);
-            return res.json({ success: true, items: r.rows.map(x => ({ productKey: x.product_key,
-                source: x.source, result: x.result, by: x.by_id, expiresAt: x.expires_at })) });
+                `SELECT product_key, source, result, by_id, expires_at, updated_at FROM aihankapps_hub_retail_memory
+                 WHERE expires_at > NOW() AND ($1::timestamptz IS NULL OR updated_at > $1)
+                 ORDER BY updated_at, product_key, source LIMIT $2`, [after, limit + 1]);
+            const rows = r.rows.slice(0, limit);
+            return res.json({ success: true, items: rows.map(x => ({ productKey: x.product_key,
+                source: x.source, result: x.result, by: x.by_id, expiresAt: x.expires_at, updatedAt: x.updated_at })),
+                nextCursor: r.rows.length > limit ? rows[rows.length - 1].updated_at : null });
         } catch (e) { log.error('[AiHankAppsHub] retail memory read failed:', e.message); return fail(res, 500, 'RETAIL_FAILED'); }
     });
 
-    router.get('/retail/records/:key', async (req, res) => {
-        const id = who(req);
-        if (!guard(res, id, readers)) return;
-        const adminKey = env.WISHLIST_ADMIN_API_KEY;
-        if (!adminKey) return fail(res, 503, 'RETAIL_NOT_CONFIGURED');
-        const base = String(env.WISHLIST_API_BASE || 'https://wishlist-app-production.up.railway.app').replace(/\/+$/, '');
-        const url = base + '/api/retail-price-admin/records/' + encodeURIComponent(req.params.key) + '/history';
-        try {
-            const upstream = await (fetchImpl || fetch)(url, { method: 'GET', headers: { 'x-admin-key': adminKey } });
-            const body = Buffer.from(await upstream.arrayBuffer());
-            return res.status(upstream.status).type(upstream.headers.get('content-type') || 'application/json').send(body);
-        } catch (e) { log.error('[AiHankAppsHub] retail records failed:', e.message); return fail(res, 502, 'RETAIL_UPSTREAM'); }
-    });
 }
 module.exports = { mount, SCHEMA, prepare, retailMuse };
