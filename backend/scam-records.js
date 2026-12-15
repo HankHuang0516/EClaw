@@ -243,7 +243,7 @@ async function find(db,id,locked = false) {
     return row;
 }
 
-function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://eclawbot.com','https://www.eclawbot.com'], log = console }) {
+function createRouter({ getPool,isReady,isAdmin,secret,getHolder = async () => null, origins = ['https://eclawbot.com','https://www.eclawbot.com'], log = console }) {
     const r = express.Router();
     const json = express.json({limit:'2mb'});
     const appealJson = express.json({limit:'12kb'});
@@ -273,6 +273,15 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
     });
     const manager = guard(async (req,_res,next) => {
         if (!['admin','commander'].includes(req.scamActor)) fail(403,'FORBIDDEN');
+        next();
+    });
+    // Draft evidence images (看板 #50): the current duty muse may delete too — draft only (the route
+    // still refuses non-draft with 409) and the event log records who deleted. Published stays manager-only.
+    const managerOrHolder = guard(async (req,_res,next) => {
+        if (['admin','commander'].includes(req.scamActor)) return next();
+        let holder = null;
+        try { holder = await getHolder(); } catch (_) { holder = null; }
+        if (!holder || req.scamActor !== holder) fail(403,'FORBIDDEN');
         next();
     });
     r.use((req,res,next) => {
@@ -438,7 +447,7 @@ function createRouter({ getPool,isReady,isAdmin,secret, origins = ['https://ecla
         });
         res.status(201).json({id:iid});
     }));
-    m.delete('/:id/images/:image',manager,guard(async (req,res)=>{
+    m.delete('/:id/images/:image',managerOrHolder,guard(async (req,res)=>{
         const id = idOf(req.params.id), iid = idOf(req.params.image), p = await openPool();
         await tx(p,async c=>{
             const row = await find(c,id,true);
