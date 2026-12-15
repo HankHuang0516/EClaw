@@ -228,7 +228,7 @@ mark it read. No hub page tab, no wake-up. Passcode issuing arrived with 派工 
 Identity is a passcode derived from this server's own secret (`JWT_SECRET`), the same way the stray-map review
 derives its signing key — no new key variable:
 `passcode(id) = HKDF-SHA256(JWT_SECRET, salt 'aihankapps-hub', info 'mailbox/<id>/v<version>')` in base64url, sent as
-`Authorization: Bearer <passcode>`. Identities: `muse-1`…`muse-10`, `dot`, `commander`, `console` （工作總站）, and
+`Authorization: Bearer <passcode>`. Identities: `muse-1`…`muse-30`, `dot`, `commander`, `console` （工作總站）, and
 `duet-ro` （雲端 Duet, read-only: `GET` sees every message, cannot send, cannot mark read).
 `AIHANKAPPS_HUB_MAILBOX_VERSION` (default `1`) reissues every passcode at once when bumped;
 `AIHANKAPPS_HUB_MAILBOX_DISABLED` is a comma list of ids refused even with the right passcode.
@@ -275,7 +275,7 @@ Gateway route, mounted with the mailbox before `sameOriginApi` and `adminOnly`:
 
 - `ANY /api/aihankapps/hub/gateway/wishlist/<wishlist path>` forwards to `WISHLIST_API_BASE` (default
   `https://wishlist-app-production.up.railway.app`) plus `<wishlist path>`, query string untouched — so in P2 a kit
-  tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-10` and `dot` only; `duet-ro`,
+  tool only swaps its origin. Identity is the mailbox passcode, `muse-1`…`muse-30` and `dot` only; `duet-ro`,
   `console`, `commander` and the administrator session cannot use it (`403 GATEWAY_IDENTITY_FORBIDDEN`; a missing
   or wrong passcode is `401 GATEWAY_UNAUTHORIZED`).
 - Only the method+path pairs the platform kits actually call are forwarded (inventoried 2026-12-14 from the
@@ -333,7 +333,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | `commander`（總指揮） | 可 | 可 | 驗收、退回、取消、解除卡住 |
 | `console` | 可 | 可 | 不可 |
 | 登入的網站管理者 | 可 | 可 | 驗收、退回、取消、解除卡住（和總指揮相同） |
-| `muse-1`～`muse-10` | 可 | 不可 | 搶待接任務，處理自己接的任務；不能驗收 |
+| `muse-1`～`muse-30` | 可 | 不可 | 搶待接任務，處理自己接的任務；不能驗收 |
 | `dot` | 可 | 不可 | 交付 PR、標記由 Dot 寫程式的任務卡住、解除自己標記的卡住 |
 | `duet-ro` | 可 | 不可 | 不可 |
 
@@ -514,7 +514,7 @@ curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer 
 - `backend/aihankapps-hub-stray-map-review.js` — 浪浪地圖照片審核: the hub's calls to the Stray Map App API, with the key held here.
 - `backend/aihankapps-hub-mailbox.js` — 中樞信箱 (派工 #25): passcode-identified messages between the muse workers, dot, the commander, the console and duet-ro (table `aihankapps_hub_messages`); unified passcode issuing (派工 #28, table `aihankapps_hub_mailbox_enroll_codes`).
 - `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務、留言與只追加的事件；管理頁支援建單和驗收。
-- `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-10 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
+- `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-30 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
 - `backend/aihankapps-hub-relay.js` — 聊聊代問給 agent 讀 (2026-12-15): `GET /relay`, the pending count and the relay rooms reduced for a hub passcode; read-only, no table of its own.
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.

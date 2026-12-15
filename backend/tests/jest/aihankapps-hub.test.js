@@ -1464,7 +1464,8 @@ describe('admin hub: notification IDs and the alert lookup', () => {
         const write = await bearer((await request(app)).post('/api/aihankapps/hub/acks')).set('origin', 'https://eclawbot.com').send({ ref: 'store-stale@20261102-1639', title: 'x' });
         expect(write.status).toBe(401);
         expect((await bearer((await request(app)).delete('/api/aihankapps/hub/mutes/feedback-eclaw-health')).set('origin', 'https://eclawbot.com')).status).toBe(401);
-        expect((await bearer((await request(app)).post('/api/aihankapps/hub/alerts')).set('origin', 'https://eclawbot.com')).status).toBe(405);
+        // POST /alerts is the commander-escalate sink (#38 v1.2): passcode identities only, the reader key gets 401.
+        expect((await bearer((await request(app)).post('/api/aihankapps/hub/alerts')).set('origin', 'https://eclawbot.com')).status).toBe(401);
         expect((await bearer((await request(app)).get('/AiHankApps/hub/hub-app.js'))).status).toBe(401);
         // and it waits for the server to be ready like everything else
         state.ready = false;

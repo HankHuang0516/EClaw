@@ -1,7 +1,7 @@
 'use strict';
 
 // 總指揮席位 (看板 #38, 2026-12-15): any eligible muse can sit in the commander seat. Spec: qa-playbook
-// commander/seat docs/commander/SPEC.md v1 (+v1.1). This module is the hub side only (§2): the seat row,
+// commander/seat docs/commander/SPEC.md v1 (+v1.1, v1.2 executor alignment). This module is the hub side only (§2): the seat row,
 // the command queue the Mac executor drains, and the review records its merge checks read. Endpoint names,
 // fields and status codes follow the spec; the executor and handbook live elsewhere.
 //
@@ -11,8 +11,10 @@
 // gains the commander's board powers (see aihankapps-hub-tasks.js) but cannot change anyone's permissions
 // or flip the switch — only the administrator session flips it.
 
+const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
+const inbox = require('./aihankapps-hub-inbox');
 
 const SEAT_TABLE = 'aihankapps_hub_commander_seat';
 const COMMAND_TABLE = 'aihankapps_hub_commands';
@@ -218,19 +220,23 @@ async function setSwitch(pool, actor, body) {
     return presentSeat(pool, row);
 }
 
+// v1.2 executor fields, exactly: { id, verb, args, by, createdAt, state, output }.
 function presentCommand(row) {
     return {
-        id: Number(row.id), verb: row.verb, args: row.args, state: row.state,
-        requestedBy: row.requested_by, createdAt: isoMs(row.created_at),
-        output: row.output ?? null, completedAt: isoMs(row.completed_at),
+        id: Number(row.id), verb: row.verb, args: row.args, by: row.requested_by,
+        createdAt: isoMs(row.created_at), state: row.state, output: row.output ?? null,
     };
+}
+// Only an explicit true opens the queue; an unreadable seat row counts as off (v1.2).
+async function commandsEnabled(pool) {
+    try { return (await seatRow(pool)).commands_enabled === true; } catch (_) { return false; }
 }
 
 async function createCommand(pool, actor, body, { now = Date.now } = {}) {
     const input = validateCommand(body);
     const row = await seatRow(pool);
     if (actor !== 'commander' && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
-    if (row.commands_enabled !== true) fail('COMMANDS_DISABLED');
+    if (!(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
     const counts = (await pool.query(`SELECT verb, COUNT(*)::int AS n FROM ${COMMAND_TABLE}
         WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
     const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
@@ -252,19 +258,19 @@ async function listCommands(pool, actor, query) {
         if (actor !== 'console') fail('COMMANDER_FORBIDDEN');
         const rows = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE state = $1 ORDER BY id ASC LIMIT 50`,
             ['queued'])).rows;
-        return rows.map(presentCommand);
+        return { commands: rows.map(presentCommand), commandsEnabled: await commandsEnabled(pool) };
     }
     if (keys.length === 1 && query.mine === '1') {
         const row = await seatRow(pool);
         if (actor !== 'commander' && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
         const rows = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} WHERE requested_by = $1
             ORDER BY id DESC LIMIT 50`, [actor])).rows;
-        return rows.map(presentCommand);
+        return { commands: rows.map(presentCommand), commandsEnabled: row.commands_enabled === true };
     }
     if (keys.length === 1 && query.recent === '50') {
         if (actor !== 'admin') fail('COMMANDER_FORBIDDEN');
         const rows = (await pool.query(`SELECT * FROM ${COMMAND_TABLE} ORDER BY id DESC LIMIT 50`)).rows;
-        return rows.map(presentCommand);
+        return { commands: rows.map(presentCommand), commandsEnabled: await commandsEnabled(pool) };
     }
     fail('COMMANDER_SHAPE');
 }
@@ -288,7 +294,7 @@ async function commandResult(pool, actor, id, body, { now = Date.now } = {}) {
 function presentReview(row) {
     return {
         id: Number(row.id), repo: row.repo, pr: row.pr, head: row.head, verdict: row.verdict,
-        note: row.note ?? null, reviewer: row.reviewer, createdAt: isoMs(row.created_at),
+        note: row.note ?? null, by: row.reviewer, createdAt: isoMs(row.created_at),
     };
 }
 async function createReview(pool, actor, body, { now = Date.now } = {}) {
@@ -296,7 +302,7 @@ async function createReview(pool, actor, body, { now = Date.now } = {}) {
     shape(body, ['repo', 'pr', 'head', 'verdict', 'note']);
     if (typeof body.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(body.repo)) fail('COMMANDER_SHAPE');
     if (!Number.isSafeInteger(body.pr) || body.pr < 1) fail('COMMANDER_SHAPE');
-    if (typeof body.head !== 'string' || !/^[0-9a-f]{7,40}$/i.test(body.head)) fail('COMMANDER_SHAPE');
+    if (typeof body.head !== 'string' || !/^[0-9a-f]{40}$/i.test(body.head)) fail('COMMANDER_SHAPE'); // full SHA (v1.2); executor compares
     if (!['ship', 'fix'].includes(body.verdict)) fail('COMMANDER_SHAPE');
     const note = text(body.note, { max: 2000 });
     await prepare(pool);
@@ -312,8 +318,25 @@ async function listReviews(pool, actor, query) {
     if (typeof query.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(query.repo) ||
         !Number.isSafeInteger(pr) || pr < 1 || Object.keys(query).some(k => !['repo', 'pr'].includes(k))) fail('COMMANDER_SHAPE');
     const rows = (await pool.query(`SELECT * FROM ${REVIEW_TABLE} WHERE repo = $1 AND pr = $2
-        ORDER BY id DESC LIMIT 50`, [query.repo, pr])).rows;
+        ORDER BY id DESC`, [query.repo, pr])).rows; // every record for the PR; the executor matches head
     return rows.map(presentReview);
+}
+
+// v1.2 escalate sink: POST /alerts (kind commander-escalate). Holder, commander or console write; the text is
+// secret-masked on the server and lands as a standalone "human" hub alert (aihankapps_hub_notes), the same
+// severe-alert channel the alert schedule uses, so Hank and the patrol both see it.
+async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
+    const row = await seatRow(pool);
+    if (!['commander', 'console'].includes(actor) && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    shape(body, ['text', 'kind', 'type']);
+    const kind = body.kind ?? body.type ?? 'commander-escalate';
+    if (kind !== 'commander-escalate') fail('COMMANDER_SHAPE');
+    if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 500 || CONTROL.test(body.text)) fail('COMMANDER_SHAPE');
+    const masked = maskSecrets(body.text.trim()).replace(/\b09\d{2}[- ]?\d{3}[- ]?\d{3}\b/g, '[遮罩]');
+    const ref = 'human-commander-escalate-' + now().toString(36) + '-' + crypto.randomBytes(3).toString('hex');
+    await inbox.setNote(pool, { ref, state: 'human', title: '總指揮急件（commander-escalate）',
+        note: masked, ask: masked, by: actor, standalone: true });
+    return { kind, ref, text: masked, by: actor, createdAt: now() };
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
@@ -360,7 +383,10 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     api.post('/commands', guard(async (req, res) => res.status(201).json({ success: true,
         command: await createCommand(getPool(), req.commanderActor, req.body, { now }) })));
     api.get('/commands', guard(async (req, res) => res.json({ success: true,
-        commands: await listCommands(getPool(), req.commanderActor, req.query) })));
+        ...await listCommands(getPool(), req.commanderActor, req.query) })));
+    // POST only: GET /alerts stays the administrator/reader alert list mounted later in aihankapps-hub.js.
+    api.post('/alerts', auth, json, guard(async (req, res) => res.status(201).json({ success: true,
+        alert: await createEscalation(getPool(), req.commanderActor, req.body, { now }) })));
     api.post('/commands/:id/result', guard(async (req, res) => res.json({ success: true,
         command: await commandResult(getPool(), req.commanderActor, idOf(req.params.id), req.body, { now }) })));
     api.post('/reviews', guard(async (req, res) => res.status(201).json({ success: true,
@@ -372,5 +398,5 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, maskSecrets, mount,
+    validateCommand, maskSecrets, createEscalation, mount,
 };

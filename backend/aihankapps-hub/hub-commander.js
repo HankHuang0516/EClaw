@@ -60,7 +60,7 @@
           head.append(
             node('strong', '', '#' + command.id + ' ' + command.verb),
             node('span', 'commander-state', stateLabel[command.state] || command.state),
-            node('span', 'commander-meta', command.requestedBy + '・' + stamp(command.createdAt)),
+            node('span', 'commander-meta', command.by + '・' + stamp(command.createdAt)),
           );
           item.append(head);
           if (command.output) item.append(node('pre', 'commander-output', command.output));

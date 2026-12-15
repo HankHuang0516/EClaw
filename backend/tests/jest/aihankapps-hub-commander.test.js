@@ -18,7 +18,7 @@ const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN 
 function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 } } } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(),
+        commands: [], reviews: [], reads: new Map(), notes: [],
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
@@ -86,7 +86,13 @@ function fakePool({ usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6':
             return rows([review]);
         }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_reviews')) {
-            return rows(data.reviews.filter(r => r.repo === args[0] && r.pr === args[1]).slice(-50).reverse());
+            return rows(data.reviews.filter(r => r.repo === args[0] && r.pr === args[1]).slice().reverse());
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_notes')) {
+            const note = { ref: args[0], app_id: args[1], state: args[2], title: args[3], note: args[4],
+                ask: args[5], standalone: args[6], by_who: args[7] };
+            data.notes.push(note);
+            return rows([{ ref: note.ref, state: note.state, updated_at: new Date(EPOCH) }]);
         }
         throw new Error('unmocked SQL: ' + sql);
     };
@@ -204,7 +210,11 @@ describe('command queue', () => {
         const id = created.body.command.id;
         await client.get(API + '/commands?state=queued').set(auth('muse-5')).expect(403);
         const queued = await client.get(API + '/commands?state=queued').set(auth('console')).expect(200);
+        expect(queued.body.commandsEnabled).toBe(true); // v1.2: switch rides along for the executor
         expect(queued.body.commands.map(c => c.id)).toEqual([id]);
+        expect(Object.keys(queued.body.commands[0]).sort()).toEqual(
+            ['args', 'by', 'createdAt', 'id', 'output', 'state', 'verb']); // v1.2 executor fields, exactly
+        expect(queued.body.commands[0].by).toBe('muse-5');
         await client.post(API + '/commands/' + id + '/result').set(auth('muse-5'))
             .send({ state: 'done', output: 'ok' }).expect(403);
         await client.post(API + '/commands/' + id + '/result').set(auth('console'))
@@ -226,11 +236,12 @@ describe('command queue', () => {
 describe('reviews', () => {
     test('any muse or commander writes with identity stored; executor reads', async () => {
         const { client } = await setup();
-        const body = { repo: 'HankHuang0516/EClaw', pr: 5639, head: 'abcdef123', verdict: 'ship', note: '可上線' };
+        const body = { repo: 'HankHuang0516/EClaw', pr: 5639, head: 'a'.repeat(40), verdict: 'ship', note: '可上線' };
         await client.post(API + '/reviews').set(auth('console')).send(body).expect(403);
         await client.post(API + '/reviews').set(auth('muse-9')).send({ ...body, verdict: 'maybe' }).expect(400);
+        await client.post(API + '/reviews').set(auth('muse-9')).send({ ...body, head: 'abcdef123' }).expect(400); // full SHA only
         const created = await client.post(API + '/reviews').set(auth('muse-9')).send(body).expect(201);
-        expect(created.body.review).toMatchObject({ reviewer: 'muse-9', verdict: 'ship' });
+        expect(created.body.review).toMatchObject({ by: 'muse-9', verdict: 'ship', head: 'a'.repeat(40) });
         await client.get(API + '/reviews?repo=HankHuang0516/EClaw&pr=5639').set(auth('muse-9')).expect(403);
         const list = await client.get(API + '/reviews?repo=HankHuang0516/EClaw&pr=5639').set(auth('console')).expect(200);
         expect(list.body.reviews).toHaveLength(1);
@@ -252,9 +263,34 @@ describe('board permissions for the holder', () => {
     });
 
     test('awaiting acceptance shows the holder as 總指揮（muse-N）', () => {
-        const shown = tasks.present({ ...task, status: 'awaiting_acceptance', priority: 'P1', pr_urls: [],
+        const shown = tasks.present({ ...task, status: 'awaiting_acceptance', priority: 'P1',
+            pr_urls: ['https://github.com/HankHuang0516/EClaw/pull/5660'],
             created_at: EPOCH, updated_at: EPOCH }, EPOCH, 'muse-5');
         expect(shown.waitingFor).toBe('muse-5');
         expect(shown.waitingLabel).toBe('總指揮（muse-5）');
+        // Executor merge checks read the implementer and PR URL off the card (v1.2).
+        expect(shown.claimedBy).toBe('muse-2');
+        expect(shown).toHaveProperty('coder');
+        expect(shown.prUrls).toEqual(['https://github.com/HankHuang0516/EClaw/pull/5660']);
+    });
+});
+
+describe('escalate alerts (v1.2)', () => {
+    test('holder, commander and console write a masked commander-escalate hub alert; others 403', async () => {
+        const { client, pool } = await setup();
+        await seatTo(client, 'commander', 'muse-5').expect(200);
+        await client.post(API + '/alerts').set(auth('muse-6')).send({ text: '急件' }).expect(403);
+        await client.post(API + '/alerts').set(auth('muse-5')).send({ text: 'x'.repeat(501) }).expect(400);
+        await client.post(API + '/alerts').set(auth('muse-5')).send({ kind: 'other', text: '急件' }).expect(400);
+        const res = await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '需要 Claude 看：Bearer <redacted>' }).expect(201);
+        expect(res.body.alert).toMatchObject({ kind: 'commander-escalate', by: 'console' });
+        expect(res.body.alert.text).not.toContain('abcdefghijklmnop');
+        expect(pool.data.notes).toHaveLength(1);
+        expect(pool.data.notes[0]).toMatchObject({ state: 'human', standalone: true, by_who: 'console' });
+        expect(pool.data.notes[0].ref).toMatch(/^human-commander-escalate-/);
+        expect(pool.data.notes[0].ask).not.toContain('abcdefghijklmnop');
+        await client.post(API + '/alerts').set(auth('muse-5')).send({ text: '現任急件' }).expect(201);
+        await client.post(API + '/alerts').set(auth('commander')).send({ text: '總指揮急件' }).expect(201);
     });
 });
