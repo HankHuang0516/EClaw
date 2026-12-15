@@ -24,17 +24,37 @@ const terminal = ['cancelled', 'accepted'];
 // The mock emulates statement shapes and commit/rollback visibility. SQL race guarantees are the conditional
 // UPDATE predicate and partial unique indexes; this mock serializes transactions but isn't a PostgreSQL test.
 function fakePool(initial = {}) {
-    let data = { tasks: [], events: [], mail: [], ...initial };
+    let data = { tasks: [], events: [], mail: [], attachments: [], ...initial };
     let tail = Promise.resolve();
     const rows = values => ({ rows: structuredClone(values) });
     const empty = () => rows([]);
     const query = async (state, sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
-        if (/^(CREATE|DROP TRIGGER|SELECT pg_advisory_xact_lock)/.test(sql)) return empty();
-        const { tasks: board, events, mail } = state;
+        if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock)/.test(sql)) return empty();
+        const { tasks: board, events, mail, attachments } = state;
         if (sql === "ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT 'P2' CHECK (priority IN ('P0', 'P1', 'P2', 'P3'))") {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
+        }
+        if (sql.startsWith('SELECT kind FROM aihankapps_hub_tasks')) {
+            return rows(board.filter(task => task.claimed_by === args[0] && active.includes(task.status) &&
+                (args[1] == null || task.id !== args[1])).map(task => ({ kind: task.kind })));
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
+            const [taskId, filename, mime, size, bytes, uploadedBy] = args;
+            const row = { id: attachments.length + 1, task_id: taskId, filename, mime, size,
+                data: bytes, uploaded_by: uploadedBy, created_at: new Date(EPOCH) };
+            attachments.push(row);
+            const { data: _bytes, ...meta } = row;
+            return rows([meta]);
+        }
+        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_task_attachments')) {
+            return rows([{ n: attachments.filter(row => row.task_id === args[0]).length }]);
+        }
+        if (sql.includes('FROM aihankapps_hub_task_attachments')) {
+            const found = attachments.filter(row => row.task_id === args[0] &&
+                (args[1] === undefined || row.id === args[1]));
+            return rows(sql.includes(', data,') ? found : found.map(({ data: _bytes, ...meta }) => meta));
         }
         const item = board.find(task => task.id === args[0]);
         if (sql.startsWith('INSERT INTO aihankapps_hub_tasks ')) {
@@ -88,9 +108,10 @@ function fakePool(initial = {}) {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
-            if (active.includes(next.status) && next.claimed_by &&
-                conflicting.some(other => active.includes(other.status) && other.claimed_by === next.claimed_by)) {
-                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_muse' });
+            if (active.includes(next.status) && next.claimed_by && next.kind !== 'verify' &&
+                conflicting.some(other => active.includes(other.status) && other.claimed_by === next.claimed_by &&
+                    other.kind !== 'verify')) {
+                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_muse_main' });
             }
             if (next.status === 'coding' && next.coder &&
                 conflicting.some(other => other.status === 'coding' && other.coder === next.coder)) {
@@ -139,7 +160,10 @@ async function setup(options = {}) {
             (['GET', 'HEAD'].includes(req.method) || req.get('origin') === ORIGIN),
         disabled: options.disabled || new Set(), now: options.now || (() => EPOCH),
         isReady: options.isReady, sendMessage: options.sendMessage, log,
+        getHolder: async () => options.holder || null,
     });
+    // Simulate backend/index.js: a default express.json() (100 kb) mounted ahead of the hub router.
+    if (options.globalJson) app.use(express.json());
     app.use('/api/aihankapps/hub', router);
     return { client: await request(app), pool, log };
 }
@@ -154,6 +178,16 @@ describe('task board transition graph', () => {
     const rows = [
         ['claimed', 'coding', OWN, 'coding', 'info'],
         ['coding', 'reviewing', 'dot', 'reviewing', 'review'],
+        // #49 gap 1: after Dot delivers, the assignee or the commander takes the card over from coding.
+        ['coding', 'reviewing', OWN, 'reviewing', null],
+        ['coding', 'verifying', OWN, 'verifying', null],
+        ['coding', 'awaiting_acceptance', OWN, 'awaiting_acceptance', 'done'],
+        ['coding', 'reviewing', 'commander', 'reviewing', 'info'],
+        ['coding', 'verifying', 'commander', 'verifying', 'info'],
+        ['coding', 'awaiting_acceptance', 'commander', 'awaiting_acceptance', 'info'],
+        ['coding', 'reviewing', 'admin', 'reviewing', 'info'],
+        ['coding', 'verifying', 'admin', 'verifying', 'info'],
+        ['coding', 'awaiting_acceptance', 'admin', 'awaiting_acceptance', 'info'],
         ['reviewing', 'coding', OWN, 'coding', 'review'],
         ['reviewing', 'verifying', OWN, 'verifying', null],
         ['claimed', 'awaiting_acceptance', OWN, 'awaiting_acceptance', 'done'],
@@ -201,6 +235,9 @@ describe('task board transition graph', () => {
     });
     test.each([
         ['coding', 'reviewing', 'dot', 'prUrl'],
+        ['coding', 'reviewing', OWN, 'note'],
+        ['coding', 'verifying', 'commander', 'note'],
+        ['coding', 'awaiting_acceptance', OWN, 'note'],
         ['reviewing', 'coding', OWN, 'note'],
         ['reviewing', 'verifying', OWN, 'mergeSha'],
         ['claimed', 'awaiting_acceptance', OWN, 'evidence'],
@@ -553,5 +590,153 @@ describe('V2 priority and same-status notes', () => {
         await move(client, 1, OWN, 'claimed').expect(200);
         expect((await detail(client, 1).expect(200)).body.task.blockedReason).toBeNull();
         expect(pool.data.mail).toHaveLength(0);
+    });
+});
+
+describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
+    const verifyBody = { ...BODY, kind: 'verify' };
+
+    test('assignee and commander can take a coding card to reviewing, verifying or awaiting acceptance with a note', async () => {
+        const { client } = await setup();
+        // Dot codes one card at a time, so each takeover frees the coder slot for the next card.
+        for (const actor of [OWN, OTHER, 'muse-3']) {
+            await create(client).expect(201);
+            const id = actor === OWN ? 1 : actor === OTHER ? 2 : 3;
+            await claim(client, id, actor).expect(200);
+        }
+        await move(client, 1, OWN, 'coding').expect(200);
+        await move(client, 1, OTHER, 'reviewing', { note: 'Dot 已交件' }).expect(409);
+        await move(client, 1, OWN, 'reviewing').expect(409);
+        const reviewing = await move(client, 1, OWN, 'reviewing', { note: 'Dot 已推 PR，接手審查', prUrl: PR }).expect(200);
+        expect(reviewing.body.task).toMatchObject({ status: 'reviewing', prUrls: [PR] });
+        await move(client, 2, OTHER, 'coding').expect(200);
+        const verifying = await move(client, 2, 'commander', 'verifying', { note: 'Dot 已交件，總指揮轉驗證' }).expect(200);
+        expect(verifying.body.task.status).toBe('verifying');
+        await move(client, 3, 'muse-3', 'coding').expect(200);
+        const awaiting = await move(client, 3, 'muse-3', 'awaiting_acceptance', { note: 'Dot 已交件，本機驗證通過' }).expect(200);
+        expect(awaiting.body.task).toMatchObject({ status: 'awaiting_acceptance', evidence: 'Dot 已交件，本機驗證通過' });
+    });
+
+    test('verify cards count separately: one main plus one verify, a second of either lane is refused', async () => {
+        const { client } = await setup();
+        await create(client).expect(201);
+        await create(client, 'commander', verifyBody).expect(201);
+        await create(client, 'commander', verifyBody).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await claim(client, 2).expect(200);
+        expect((await claim(client, 3).expect(409)).body.error).toBe('TASK_LIMIT');
+        expect((await claim(client, 4).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 2, OWN, 'awaiting_acceptance', { evidence: '驗證完成' }).expect(200);
+        await claim(client, 3).expect(200);
+        expect((await move(client, 2, 'commander', 'reopened', { note: '再驗一次' }).expect(409)).body.error).toBe('TASK_LIMIT');
+    });
+
+    test('the seat holder is exempt from the verify cap but not from the main cap', async () => {
+        const { client } = await setup({ holder: OWN });
+        for (let i = 0; i < 3; i++) await create(client, 'commander', verifyBody).expect(201);
+        await create(client).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1).expect(200);
+        await claim(client, 2).expect(200);
+        await claim(client, 3).expect(200);
+        await claim(client, 4).expect(200);
+        expect((await claim(client, 5).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '驗證完成' }).expect(200);
+        await move(client, 1, 'commander', 'reopened', { note: '再驗一次' }).expect(200);
+    });
+
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake-png-body')]);
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('fake-jpeg-body')]);
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([16, 0, 0, 0]), Buffer.from('WEBPfake-webp')]);
+    const upload = (client, id, actor, body) => client
+        .post(API + '/' + id + '/attachments?filename=' + encodeURIComponent(body.filename))
+        .set(auth(actor)).set('Content-Type', body.mime).send(body.bytes);
+    const shot = (bytes = png, filename = 'shot.png', mime = 'image/png') => ({ filename, mime, bytes });
+
+    async function claimedCard(options) {
+        const setupResult = await setup(options);
+        await create(setupResult.client).expect(201);
+        await claim(setupResult.client, 1).expect(200);
+        return setupResult;
+    }
+
+    test('attachments upload, list, show in detail and download with a fixed image type and nosniff', async () => {
+        const { client } = await claimedCard();
+        const created = await upload(client, 1, OWN, shot()).expect(201);
+        expect(created.body.attachment).toMatchObject({ id: 1, taskId: 1, filename: 'shot.png',
+            mime: 'image/png', size: png.length, uploadedBy: OWN,
+            url: '/api/aihankapps/hub/tasks/1/attachments/1' });
+        await upload(client, 1, 'commander', shot(jpeg, 'a.jpg', 'image/jpeg')).expect(201);
+        await upload(client, 1, 'admin', shot(webp, 'b.webp', 'image/webp')).expect(201);
+        const listed = await client.get(API + '/1/attachments').set(bearer('duet-ro')).expect(200);
+        expect(listed.body.attachments.map(row => row.mime)).toEqual(['image/png', 'image/jpeg', 'image/webp']);
+        expect((await detail(client, 1).expect(200)).body.attachments).toHaveLength(3);
+        const binary = await client.get(API + '/1/attachments/1').set(bearer('duet-ro'))
+            .buffer(true).parse((res, callback) => {
+                const chunks = [];
+                res.on('data', chunk => chunks.push(chunk));
+                res.on('end', () => callback(null, Buffer.concat(chunks)));
+            }).expect(200);
+        expect(binary.headers['content-type']).toContain('image/png');
+        expect(binary.headers['x-content-type-options']).toBe('nosniff');
+        expect(binary.body.equals(png)).toBe(true);
+        await client.get(API + '/1/attachments/1').expect(401);
+        await client.get(API + '/2/attachments/1').set(bearer(OWN)).expect(404);
+        await client.get(API + '/99/attachments').set(bearer(OWN)).expect(404);
+    });
+
+    test('only the assignee, the coder, the commander, the admin or the seat holder may upload', async () => {
+        const { client } = await claimedCard();
+        for (const actor of [OTHER, 'duet-ro', 'console', 'dot']) {
+            expect((await upload(client, 1, actor, shot()).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        }
+        await move(client, 1, OWN, 'coding').expect(200);
+        await upload(client, 1, 'dot', shot()).expect(201);
+        const holderSetup = await claimedCard({ holder: OTHER });
+        await upload(holderSetup.client, 1, OTHER, shot()).expect(201);
+        await upload(client, 99, OWN, shot()).expect(404);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        expect((await upload(client, 1, OWN, shot()).expect(409)).body.error).toBe('TASK_TRANSITION');
+    });
+
+    test('disguised HTML, wrong mime or extension, empty body and path filenames are refused', async () => {
+        const { client, pool } = await claimedCard();
+        const html = Buffer.from('<html><script>alert(1)</script></html>');
+        const cases = [
+            [shot(html), 'TASK_ATTACHMENT_TYPE'],
+            [shot(png, 'shot.gif', 'image/gif'), 'TASK_ATTACHMENT_TYPE'],
+            [shot(png, 'shot.jpg', 'image/png'), 'TASK_ATTACHMENT_TYPE'],
+            [shot(jpeg, 'shot.png', 'image/png'), 'TASK_ATTACHMENT_TYPE'],
+            [shot(Buffer.alloc(0)), 'TASK_SHAPE'],
+            [shot(png, '../shot.png'), 'TASK_SHAPE'],
+            [shot(png, 'shot.png', 'application/json'), 'TASK_ATTACHMENT_TYPE'],
+        ];
+        for (const [body, error] of cases) {
+            expect((await upload(client, 1, OWN, body).expect(400)).body.error).toBe(error);
+        }
+        expect(pool.data.attachments).toHaveLength(0);
+    });
+
+    test('raw upload survives a global express.json() ahead of the hub router (production index.js shape)', async () => {
+        const { client } = await claimedCard({ globalJson: true });
+        const big = Buffer.alloc(Math.floor(1.5 * 1024 * 1024));
+        png.copy(big);
+        const created = await upload(client, 1, OWN, shot(big)).expect(201);
+        expect(created.body.attachment.size).toBe(big.length);
+        const tooBig = Buffer.alloc(tasks.ATTACHMENT_MAX_BYTES + 1);
+        png.copy(tooBig);
+        expect((await upload(client, 1, OWN, shot(tooBig)).expect(413)).body.error).toBe('TASK_ATTACHMENT_SIZE');
+        expect((await upload(client, 1, OWN, shot(jpeg, 'shot.png', 'image/png')).expect(400)).body.error)
+            .toBe('TASK_ATTACHMENT_TYPE');
+    });
+
+    test('an image over 2 MB is refused with 413 and the 21st attachment hits the per-card cap', async () => {
+        const { client } = await claimedCard();
+        const big = Buffer.alloc(tasks.ATTACHMENT_MAX_BYTES + 1);
+        png.copy(big);
+        expect((await upload(client, 1, OWN, shot(big)).expect(413)).body.error).toBe('TASK_ATTACHMENT_SIZE');
+        for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT; i++) await upload(client, 1, OWN, shot()).expect(201);
+        expect((await upload(client, 1, OWN, shot()).expect(409)).body.error).toBe('TASK_ATTACHMENT_LIMIT');
     });
 });
