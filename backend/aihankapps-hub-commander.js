@@ -85,6 +85,15 @@ function text(value, { required = false, max }) {
     if (required && !trimmed) fail('COMMANDER_SHAPE');
     return trimmed || null;
 }
+// key=value / key: value, the JSON spelling ("access_token": "…"), and prefixed names
+// (access_token, client_secret). A digits-plus-percent value is a usage figure, not a secret.
+const KEY_VALUE = /(["']?)([A-Za-z0-9_-]*?(?:password|token|secret|api_key|passcode))\1(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}\]]+)/gi;
+function maskKeyValue(match, quote, name, separator, value) {
+    const bare = value.replace(/^["']|["']$/g, '');
+    if (/^\d+(?:\.\d+)?%$/.test(bare)) return match;
+    const masked = /^["']/.test(value) ? value[0] + '[遮罩]' + value[0] : '[遮罩]';
+    return quote + name + quote + separator + masked;
+}
 // Result output comes from the executor; mask key-shaped strings before storing or showing them.
 function maskSecrets(value) {
     return String(value)
@@ -93,7 +102,7 @@ function maskSecrets(value) {
         .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[遮罩]') // Google API key
         .replace(/\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b/g, '[遮罩]') // live payment keys
         .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[遮罩]') // JWT
-        .replace(/\b(password|token|secret|api_key|passcode)\s*[:=]\s*\S+/gi, '$1=[遮罩]')
+        .replace(KEY_VALUE, maskKeyValue)
         .replace(/\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}/g, 'Basic [遮罩]')
         .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[遮罩]') // Slack bot/app tokens
         .replace(/\bxapp-[A-Za-z0-9-]{10,}/g, '[遮罩]')
@@ -291,10 +300,15 @@ async function markHandbook(pool, actor, body) {
     // No current version declared: a self-reported read cannot be checked, so it is refused outright.
     if (seat.handbook_current == null || body.version > seat.handbook_current) fail('COMMANDER_SHAPE');
     await prepare(pool);
-    // Store exactly the version read; a newer current version invalidates older reads at handover.
+    // The read record only moves forward: reporting an older version never moves it back. The one
+    // exception is reporting exactly the current version, which is stored as-is — handover requires
+    // an exact match, so a record left above a lowered current version must be correctable.
     const read = (await pool.query(`INSERT INTO ${READ_TABLE} (muse, version) VALUES ($1, $2)
-        ON CONFLICT (muse) DO UPDATE SET version = EXCLUDED.version, at = NOW()
-        RETURNING muse, version`, [actor, body.version])).rows[0];
+        ON CONFLICT (muse) DO UPDATE SET
+            version = CASE WHEN EXCLUDED.version = $3 THEN EXCLUDED.version
+                ELSE GREATEST(${READ_TABLE}.version, EXCLUDED.version) END,
+            at = CASE WHEN EXCLUDED.version >= ${READ_TABLE}.version THEN NOW() ELSE ${READ_TABLE}.at END
+        RETURNING muse, version`, [actor, body.version, seat.handbook_current])).rows[0];
     await pool.query(`UPDATE ${SEAT_TABLE} SET handbook_version = $2
         WHERE id = 1 AND holder = $1 RETURNING *`, [actor, read.version]);
     return { muse: actor, version: read.version };
@@ -448,12 +462,17 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
             throw error;
         }
     };
-    const existing = (await notesQuery('SELECT ref FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
-    if (!existing) {
-        const recent = (await notesQuery(`SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes
-            WHERE ref LIKE 'human-commander-escalate-%' AND created_at >= $1`, [new Date(now() - HOUR_MS)])).rows[0];
-        if (recent && recent.n >= LIMITS.escalate) fail('COMMANDER_RATE_LIMIT');
+    const existing = (await notesQuery('SELECT ref, note, by_who, created_at FROM aihankapps_hub_notes WHERE ref = $1',
+        [ref])).rows[0];
+    if (existing) {
+        // Resend of the same commandId: return the original alert untouched — never update its
+        // content and never reopen one that was already handled.
+        return { kind: body.kind, ref, text: existing.note, by: existing.by_who || command.requested_by,
+            commandId, createdAt: isoMs(existing.created_at) ?? now() };
     }
+    const recent = (await notesQuery(`SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes
+        WHERE ref LIKE 'human-commander-escalate-%' AND created_at >= $1`, [new Date(now() - HOUR_MS)])).rows[0];
+    if (recent && recent.n >= LIMITS.escalate) fail('COMMANDER_RATE_LIMIT');
     try {
         await inbox.setNote(pool, { ref, state: 'human', title: '總指揮急件',
             note: masked, ask: masked, by: command.requested_by, standalone: true });

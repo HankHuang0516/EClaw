@@ -38,7 +38,13 @@
       .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[遮罩]')
       .replace(/\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b/g, '[遮罩]')
       .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[遮罩]')
-      .replace(/\b(password|token|secret|api_key|passcode)\s*[:=]\s*\S+/gi, '$1=[遮罩]')
+      .replace(/(["']?)([A-Za-z0-9_-]*?(?:password|token|secret|api_key|passcode))\1(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}\]]+)/gi,
+        (match, quote, name, separator, value) => {
+          // JSON spelling and prefixed names (access_token) mask too; a percentage is usage, not a secret.
+          if (/^\d+(?:\.\d+)?%$/.test(value.replace(/^["']|["']$/g, ''))) return match;
+          const masked = /^["']/.test(value) ? value[0] + '[遮罩]' + value[0] : '[遮罩]';
+          return quote + name + quote + separator + masked;
+        })
       .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[遮罩]')
       .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[遮罩]')
       .replace(/\b(?:sk-|gh[pousr]_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
@@ -50,7 +56,7 @@
     switch (command.verb) {
       case 'muse.send': return '傳給 ' + person(args.to) + '：' + clip(args.text);
       case 'muse.wake': return '叫醒 ' + person(args.to);
-      case 'muse.status': return '看 ' + person(args.to) + ' 的狀態';
+      case 'muse.status': return '看 ' + person(args.to) + '的狀態';
       case 'dot.send': return '傳給 dot：' + clip(args.title);
       case 'dot.result': return '看 dot 的結果';
       case 'pace.report': return '看上架節奏報告';
@@ -90,6 +96,7 @@
     el.prepend(section);
     let disposed = false;
     let expanded = false;
+    const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
 
     function commandItem(command) {
       const item = node('li', 'commander-command is-' + command.state);
@@ -103,7 +110,10 @@
       if (command.output) {
         // Result output starts collapsed on phones so the board stays in view; tap to open.
         const details = node('details', 'commander-output-wrap');
-        details.open = window.innerWidth > 640;
+        details.open = opened.has(command.id) || window.innerWidth > 640;
+        details.addEventListener('toggle', () => {
+          if (details.open) opened.add(command.id); else opened.delete(command.id);
+        });
         details.append(node('summary', 'commander-output-toggle', '看結果'),
           node('pre', 'commander-output', command.output));
         item.append(details);

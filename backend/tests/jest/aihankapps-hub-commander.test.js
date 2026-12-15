@@ -34,7 +34,9 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             return rows(v === undefined ? [] : [{ version: v }]);
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_handbook_reads')) {
-            data.reads.set(args[0], args[1]); // stored read version is exactly what was reported
+            // Mirrors the SQL: only forward, except reporting exactly the current version ($3) stores as-is.
+            const stored = data.reads.get(args[0]);
+            data.reads.set(args[0], stored === undefined || args[1] === args[2] ? args[1] : Math.max(stored, args[1]));
             return rows([{ muse: args[0], version: data.reads.get(args[0]) }]);
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_seat SET holder')) {
@@ -109,9 +111,10 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             return rows([{ n: data.commands.filter(c => c.state === 'queued' && /^muse-/.test(c.requested_by) &&
                 c.requested_by !== data.seat.holder).length }]);
         }
-        if (sql.startsWith('SELECT ref FROM aihankapps_hub_notes')) {
+        if (sql.startsWith('SELECT ref') && sql.includes('FROM aihankapps_hub_notes')) {
             if (notesTableMissing && !data.notesTableCreated) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
-            const n = data.notes.find(x => x.ref === args[0]); return rows(n ? [{ ref: n.ref }] : []);
+            const n = data.notes.find(x => x.ref === args[0]);
+            return rows(n ? [{ ref: n.ref, note: n.note, ask: n.ask, by_who: n.by_who, state: n.state, created_at: n.created_at }] : []);
         }
         if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes')) {
             if (notesTableMissing && !data.notesTableCreated) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
@@ -673,5 +676,100 @@ describe('re-review fixes A-E', () => {
         const schema = commander.SCHEMA.join('\n');
         expect(schema).toContain('aihankapps_hub_preserve_commander_seat_history');
         expect(schema).toMatch(/BEFORE UPDATE OR DELETE OR TRUNCATE ON aihankapps_hub_commander_seat_history/);
+    });
+});
+
+describe('third review: four small fixes', () => {
+    test('1: escalate resend returns the original alert, never updates or reopens it', async () => {
+        const { client, pool } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const cmd = await sendCmd(client, 'muse-5', 'escalate', { text: '急件' }).expect(201);
+        const commandId = cmd.body.command.id;
+        const first = await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '原本的急件', commandId }).expect(201);
+        pool.data.notes[0].state = 'done'; // already handled
+        const again = await client.post(API + '/alerts').set(auth('console'))
+            .send({ kind: 'commander-escalate', text: '重送改過的內容', commandId }).expect(201);
+        expect(again.body.alert).toMatchObject({ ref: first.body.alert.ref, text: '原本的急件' });
+        expect(pool.data.notes).toHaveLength(1);
+        expect(pool.data.notes[0]).toMatchObject({ note: '原本的急件', state: 'done' });
+    });
+
+    test('2: masking covers JSON and prefixed key names, but not a percentage value', () => {
+        const masked = commander.maskSecrets([
+            '{"access_token": "fakejsonvalue1", "client_secret": "fakejsonvalue2", "token": "fakejsonvalue3"}',
+            'access_token=fakeprefix1 client_secret: fakeprefix2 my_password=fakeprefix3',
+        ].join(' '));
+        for (const leak of ['fakejsonvalue1', 'fakejsonvalue2', 'fakejsonvalue3',
+            'fakeprefix1', 'fakeprefix2', 'fakeprefix3']) {
+            expect(masked).not.toContain(leak);
+        }
+        const usage = 'token: 62% 用量 62% "token": "62%" access_token=62%';
+        expect(commander.maskSecrets(usage)).toBe(usage);
+    });
+
+    test('3: status summary has no stray space; opened result stays open after "more"', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false;
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute() {}
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+        }
+        const commands = [{ id: 1, verb: 'muse.status', args: { to: 'muse-6' }, by: 'muse-5',
+            createdAt: EPOCH, state: 'done', output: '結果一' }];
+        for (let id = 2; id <= 6; id++) commands.push({ id, verb: 'pace.report', args: {}, by: 'muse-5',
+            createdAt: EPOCH, state: 'done', output: '結果 ' + id });
+        const fetch = async url => ({
+            ok: true,
+            json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: true, history: [], staleQueued: 0 } }
+                : { success: true, commands },
+        });
+        const sandbox = { document: { createElement: tag => new El(tag) },
+            window: { innerWidth: 390, confirm: () => true }, fetch, console, Intl, Date };
+        const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
+        vm.runInNewContext(source, sandbox);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
+        await flush();
+        const section = root.children[0];
+        const list = section.children.find(el => el.className === 'commander-commands');
+        const more = section.children.find(el => el.className.includes('commander-more'));
+        expect(list.children).toHaveLength(5);
+        expect(list.children[0].textContent).toContain('看 Muse 6 號的狀態');
+        expect(list.children[0].textContent).not.toContain('號 的');
+        const details = list.children[0].children.find(el => el.tagName === 'details');
+        details.open = true;
+        details.dispatch('toggle');
+        more.dispatch('click');
+        await flush();
+        expect(list.children).toHaveLength(6);
+        expect(list.children[0].children.find(el => el.tagName === 'details').open).toBe(true);
+    });
+
+    test('4: holder reporting an older handbook version does not move their read record back', async () => {
+        const { client } = await setup();
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 3 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 3 }).expect(200);
+        await seatTo(client, 'commander', 'muse-5').expect(200);
+        const res = await client.post(API + '/seat/handbook').set(auth('muse-5')).send({ version: 2 }).expect(200);
+        expect(res.body.handbook.version).toBe(3);
+        const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
+        expect(seat.body.seat.handbookVersion).toBe(3);
     });
 });
