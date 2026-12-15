@@ -91,7 +91,7 @@ describe('AiHankApps H watermark placement', () => {
     }
   });
 
-  test('an APP without an icon image gets its text icon (認字小路 is the first such card)', () => {
+  test('an APP without an icon image gets its text icon (國小認字寫字 is the first such card)', () => {
     const createIcon = createIconFromPage();
     const noImage = inlineAppList().filter(app => !app.icon);
     expect(noImage.length).toBeGreaterThan(0);
