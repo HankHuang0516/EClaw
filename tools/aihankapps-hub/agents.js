@@ -33,6 +33,15 @@
 // Dispatch records: the commander's messages through the console that name a dispatch (#N) become 派工 events, and a
 // Muse's reply in its main chat that is stuck, or that acknowledges or finishes a #N, becomes a 回報 event. Only the
 // number and a word from a fixed list are taken from the text; the text itself is never copied.
+//
+// Who is on the map (2026-12-15「Agent 動態沒有 11 以上的 muse，把類似問題都一併修復」): every Muse the console knows,
+// not only the ones whose tab it can read this minute. A Muse being signed up (cpm) is in the console's onboarding.json
+// and the console lets go of its tab until that is done, so it used to be missing from the map for as long as it took;
+// so was a Muse whose tab was closed before its usage was ever read. Now a Muse in onboarding.json is a node that says
+// 入職中, and one in profiles.json (every Muse the console ever opened a window for) with no tab says 分頁沒開. Only the
+// keys (muse-N) and the time the signing up began are read; the profile folder names in those files stay on this Mac.
+// The hub refuses a snapshot over its limits whole (LIMITS below), so one that would be over is cut down here first,
+// and says what it left out.
 
 const fs = require('fs');
 const os = require('os');
@@ -110,13 +119,29 @@ const MIN_GAP = 5 * 60000, HEARTBEAT = 55 * 60000;
 // mirror flap). At most 10 pull requests are looked up per collection.
 const PENDING_MAX = 30, PENDING_LEDGER_MAX = 100, PENDING_KEEP = 2 * DAY, CARD_WAIT = 2 * 60000, PR_CHECKS = 10;
 const PENDING_KINDS = ['question', 'approval', 'merge-request', 'stuck', 'handover', 'done'];
+// The most the hub takes (backend/aihankapps-hub-agents.js: MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES, a role of 80
+// characters). A snapshot over any of them is refused whole and the page keeps the last one it took, so fitSnapshot
+// cuts one down to these before it is sent. They are written here, not read from the validator, on purpose: to raise
+// one, raise the validator's first, let that deploy, and only then raise it here (a test holds these at or under the
+// validator's, so the collector can never send more than the deployed hub accepts).
+const LIMITS = { nodes: 40, links: 80, events: 40, bytes: 48 * 1024, role: 80, meta: 10 };
+// A Muse with no tab is said to have its tab closed only when the console has looked: its state file is this fresh, and
+// it has been running this long (a console that only just started has not found its tabs yet; said too early, every Muse
+// would show as 離線 for the minutes until the next state change is sent).
+const CONSOLE_FRESH = 10 * 60000, CONSOLE_WARMUP = 2 * 60000;
+// Detail rows fitSnapshot reads back: the one a Muse being signed up has, the one a Muse with a dispatch has, and the one
+// it writes on the commander's node to say what it left out.
+const JOIN_ROW = '入職開始', TASK_ROW = '手上的派工', CUT_ROW = '快照放不下，沒送上來的';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 const ms = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.round(t) : null; };
 const nodeId = label => String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^(?![a-z])/, 'n-').slice(0, 32);
+const isMuse = label => typeof label === 'string' && /^muse-\d{1,2}$/.test(label);
+const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 const museOrder = (a, b) => (Number((a.match(/\d+/) || [0])[0]) - Number((b.match(/\d+/) || [0])[0])) || a.localeCompare(b);
 const taipeiTime = t => new Date(t + 8 * HOUR).toISOString().slice(11, 16);
+const taipeiDay = t => new Date(t + 8 * HOUR).toISOString().slice(5, 16).replace('-', '/').replace('T', ' ');
 const taipeiStamp = (t, now) => { const d = new Date(t + 8 * HOUR).toISOString(); return (d.slice(0, 10) === new Date(now + 8 * HOUR).toISOString().slice(0, 10) ? '' : d.slice(5, 10).replace('-', '/') + ' ') + d.slice(11, 16); };
 const sha = text => crypto.createHash('sha256').update(text).digest('hex');
 
@@ -563,7 +588,9 @@ function verifierState(dir, now, read = fs.readFileSync) {
 
 // ── Snapshot ───────────────────────────────────────────────────────────────────────────────────────────────────
 
-function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [], pending = [], savedUsage = null }) {
+// `joining`: the Muses being signed up, label → when that began; `known`: the labels of every Muse the console ever opened
+// a window for (see consoleRoster).
+function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier, claude, commanderActiveAt, reports = [], pending = [], savedUsage = null, joining = {}, known = [] }) {
   const nodes = [], links = [], events = [];
   // A Muse can have two tabs open on the same chat; either one being busy counts.
   const tabs = new Map();
@@ -576,6 +603,15 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   const platforms = (roster && roster.platforms) || {};
   const muses = new Set([...tabs.keys(), ...Object.keys(usageBy).filter(k => /^muse-\d{1,2}$/.test(k))]);
   for (const p of Object.values(platforms)) for (const k of ['primary', 'standby']) if (typeof p[k] === 'string' && /^muse-\d{1,2}$/.test(p[k])) muses.add(p[k]);
+  // And every Muse the console knows without a tab it can read: the ones being signed up and the ones it opened before.
+  const signing = new Map(Object.entries(joining || {}).filter(([label]) => isMuse(label)));
+  for (const label of [...signing.keys(), ...(known || [])]) if (isMuse(label)) muses.add(label);
+  // What the console can say about a Muse it has no tab for. It has looked when its state file is fresh and it has run
+  // long enough to find its tabs. A tab it has not put a name to yet (still loading, or stopped at the sign-in page) may
+  // be that Muse's, so with one of those around the Muse is not called closed.
+  const consoleAt = consoleState && ms(consoleState.updatedAt), consoleSince = consoleState && ms(consoleState.startedAt);
+  const looked = !!consoleAt && now - consoleAt <= CONSOLE_FRESH && (!consoleSince || now - consoleSince >= CONSOLE_WARMUP);
+  const unnamed = ((consoleState && consoleState.tabs) || []).filter(x => x && typeof x.label === 'string' && x.label.startsWith('muse-?')).length;
   const act = consoleActivity(logLines, now);
   events.push(...act.events);
   // A line in the feed for every stuck reply, and for one that acknowledges or finishes the dispatch the commander gave
@@ -612,7 +648,15 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     const primaryOf = Object.entries(platforms).filter(([, p]) => p.primary === label).map(([k]) => k);
     const standbyOf = Object.entries(platforms).filter(([, p]) => p.standby === label).map(([k]) => k);
     const task = a && a.task;
-    const role = [...primaryOf.map(k => `${PLATFORM_LABELS[k] || k} 主力`), ...standbyOf.map(k => `${PLATFORM_LABELS[k] || k} 備用`), ...(task ? [`派工 #${task.num}`] : [])].join('、') || '待命';
+    const duties = [...primaryOf.map(k => `${PLATFORM_LABELS[k] || k} 主力`), ...standbyOf.map(k => `${PLATFORM_LABELS[k] || k} 備用`), ...(task ? [`派工 #${task.num}`] : [])].join('、');
+    // Being signed up (the console leaves its tab alone until that is done), or no tab though the console has looked.
+    // The hub knows no status for either, so each takes the nearest one it has and says which in its role: 讀不到 for a
+    // Muse being signed up or one whose tab may be among the unnamed ones, 離線 for one whose tab is not open.
+    const isJoining = signing.has(label), joinedAt = isJoining ? ms(signing.get(label)) : null;
+    const since = joinedAt && joinedAt <= now + 60000 ? taipeiDay(joinedAt) : null;
+    const closed = !tab && !isJoining && looked;
+    const absent = isJoining ? `入職中${since ? `（${since} 開始）` : ''}` : closed ? (unnamed ? '分頁沒開，或還在載入、停在登入頁' : '分頁沒開') : '';
+    const role = clip(absent ? absent + (duties ? '；' + duties : '') : duties || '待命', LIMITS.role);
     const { usage, revive } = museUsage(u, now);
     const done = primaryOf.reduce((s, k) => s + ((platformWork[k] || {}).done24h || 0), 0);
     const last = Math.max(0, ...primaryOf.map(k => (platformWork[k] || {}).lastAt || 0)) || null;
@@ -620,12 +664,16 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     // Stuck while its newest reply says so and the commander has not answered since.
     const lastReply = replies.filter(r => r.muse === label).sort((x, y) => y.at - x.at)[0];
     const stuckReport = !!lastReply && lastReply.kind === 'stuck' && now - lastReply.at <= STUCK_MS && lastReply.at > ((a && a.lastCommand) || 0);
-    nodes.push({ id, kind: 'agent', label, role, status: museStatus(tab, u, a, now, !primaryOf.length && standbyOf.length > 0 && !task, stuckReport), group: 'Muse',
+    const status = isJoining || (closed && unnamed) ? 'unknown' : closed ? 'offline' : museStatus(tab, u, a, now, !primaryOf.length && standbyOf.length > 0 && !task, stuckReport);
+    const taskRow = task ? [[TASK_ROW, `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : [];
+    nodes.push({ id, kind: 'agent', label, role, status, group: 'Muse',
       ...(usage ? { usage } : {}), ...(revive ? { revive } : {}), work: { done24h: done, active: tab ? tab.cards || 0 : null, unit: '件', lastAt: last }, comm: { perHour },
-      meta: [['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'],
-        ...(task ? [['手上的派工', `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : []),
-        ['待核准', `${awaitingApproval(pending, label)} 件`],
-        ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['分頁卡住被總站修好（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
+      meta: isJoining ? [[JOIN_ROW, since || '—'], ['工作總站', '入職完成前不碰它的分頁'], ...taskRow]
+        : [...(closed ? [['分頁', unnamed ? `總站沒看到；有 ${unnamed} 個分頁還認不出是誰的` : '總站沒看到這個 Muse 的分頁']] : []),
+          ['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'], ...taskRow,
+          ['待核准', `${awaitingApproval(pending, label)} 件`],
+          ['總站代按（24h）', `${a ? a.clicks24h : 0} 張卡`], ['分頁卡住被總站修好（24h）', `${a ? a.reconnects24h : 0} 次`], ['用量讀於', u && ms(u.at) ? taipeiTime(ms(u.at)) : '—']] });
+    if (isJoining && joinedAt && joinedAt <= now + 60000 && now - joinedAt <= DAY) events.push({ at: joinedAt, node: id, kind: 'status', text: `${label} 開始入職（註冊、綁定中），完成前工作總站不碰它的分頁` });
     links.push({ from: 'commander', to: id, kind: 'dispatch', perHour });
     for (const k of primaryOf) links.push({ from: id, to: platformIds[k], kind: 'assign', label: '主力' });
     for (const k of standbyOf) links.push({ from: id, to: platformIds[k], kind: 'standby', label: platforms[k].standbyReady ? '備用' : '備用（準備中）' });
@@ -643,13 +691,12 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   }
 
   // Tools.
-  const consoleAt = consoleState && ms(consoleState.updatedAt);
   if (consoleState) {
     const clicks1h = Object.values(act.per).reduce((s, p) => s + p.clicks1h, 0), clicks24h = Object.values(act.per).reduce((s, p) => s + p.clicks24h, 0);
     nodes.push({ id: 'console', kind: 'tool', label: 'Agent 工作總站', role: '替 Muse 按批准卡、看分頁、讀用量', status: consoleAt && now - consoleAt <= 10 * 60000 ? 'ok' : 'crit', group: '工具',
       work: { done24h: clicks24h, unit: '張', lastAt: consoleAt }, comm: { perHour: clicks1h },
       meta: [['常駐程式', consoleAt && now - consoleAt <= 10 * 60000 ? '運作中' : '沒有回應'], ['看著的分頁', `${tabs.size} 個`]] });
-    for (const label of muses) links.push({ from: 'console', to: nodeId(label), kind: 'approve', perHour: (act.per[label] || {}).clicks1h || 0 });
+    for (const label of muses) if (!signing.has(label)) links.push({ from: 'console', to: nodeId(label), kind: 'approve', perHour: (act.per[label] || {}).clicks1h || 0 });
   }
   if (verifier && verifier.status !== 'unknown') {
     nodes.push({ id: 'verifier', kind: 'tool', label: '上架核對', role: '每 5 分鐘看 state 分支，有新上架才讀回核對', status: verifier.status, group: '工具',
@@ -659,8 +706,8 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   }
 
   const ids = new Set(nodes.map(n => n.id));
-  const cleanEvents = events.filter(e => e.at && ids.has(e.node) && e.at <= now + HOUR).sort((a, b) => b.at - a.at).slice(0, 40);
-  return { v: 1, asOf: now, nodes: nodes.map(strip), links: links.filter(l => ids.has(l.from) && ids.has(l.to)), events: cleanEvents };
+  const cleanEvents = events.filter(e => e.at && ids.has(e.node) && e.at <= now + HOUR).sort((a, b) => b.at - a.at).slice(0, LIMITS.events);
+  return fitSnapshot({ v: 1, asOf: now, nodes: nodes.map(strip), links: links.filter(l => ids.has(l.from) && ids.has(l.to)), events: cleanEvents });
 }
 function strip(n) {
   const out = {};
@@ -669,6 +716,69 @@ function strip(n) {
     out[k] = v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) : v;
   }
   return out;
+}
+
+// The hub refuses a snapshot over its limits whole, and its page then keeps showing the last one it took. So one that
+// would be over is cut down here, the parts the page loses least by going first, and the commander's node says what
+// was left out (the collection's notes repeat it):
+//   links  — 代按批准卡 lines nothing went over this hour, then the other 代按 lines, then 核對 lines
+//   events — the oldest, down to the 12 the page lists at a time
+//   nodes  — Muses only, the one the page loses least by first: unreadable (the console cannot say), out of usage, idle,
+//            being signed up, then the rest (working, waiting, stuck, tab not open), and last the ones with a platform
+//            or a dispatch; among equals the highest number first
+//   bytes  — no Muse goes while there is anything else to take: links nothing went over, the older events, every
+//            node's detail rows (the Muses' first, then the other nodes' from the last one back) and the events still
+//            left all go before the first Muse does
+// No node but a Muse is ever left out, so a snapshot whose other nodes alone are over a limit comes back still over it.
+function fitSnapshot(snap, limits = LIMITS) {
+  let nodes = snap.nodes, links = snap.links, events = snap.events;
+  const out = { muses: [], links: 0, events: 0, rows: 0, others: 0 };
+  const onDuty = new Set(links.filter(l => l.kind === 'assign' || l.kind === 'standby').map(l => l.from));
+  const hasRow = (n, name) => (n.meta || []).some(r => r[0] === name);
+  const keep = n => (onDuty.has(n.id) || hasRow(n, TASK_ROW) ? 9 : hasRow(n, JOIN_ROW) ? 4 : { unknown: 1, resting: 2, idle: 3, standby: 3 }[n.status] || 5);
+  // the Muses in the order they would go
+  const order = nodes.filter(n => n.kind === 'agent' && n.group === 'Muse').sort((a, b) => keep(a) - keep(b) || museOrder(b.label, a.label)).map(n => n.id);
+  const turn = new Map(order.map((id, i) => [id, i]));
+  const said = () => [
+    out.muses.length ? `Muse：${[...out.muses].sort(museOrder).slice(0, 6).join('、')}${out.muses.length > 6 ? ` 等 ${out.muses.length} 個` : ''}` : '',
+    out.links ? `${out.links} 條連線` : '', out.events ? `較舊的 ${out.events} 則事件` : '', out.rows ? `${out.rows} 個 Muse 的細項` : '',
+    out.others ? `其他 ${out.others} 個節點的細項` : '',
+  ].filter(Boolean).join('；');
+  const built = () => {
+    const text = clip(said(), 120);
+    return { ...snap, nodes: text ? nodes.map(n => (n.id === 'commander' ? { ...n, meta: [...(n.meta || []).slice(0, limits.meta - 1), [CUT_ROW, text]] } : n)) : nodes, links, events };
+  };
+  const dropLink = (kind, idle) => {
+    const at = links.reduce((best, l, i) => (l.kind !== kind || (idle && l.perHour) || (best >= 0 && (turn.get(links[best].to) ?? 99) <= (turn.get(l.to) ?? 99)) ? best : i), -1);
+    if (at < 0) return false;
+    links = links.filter((_, i) => i !== at); out.links += 1;
+    return true;
+  };
+  const dropEvent = floor => { if (events.length <= floor) return false; events = events.slice(0, -1); out.events += 1; return true; };
+  const dropRows = () => {
+    const muse = order.find(x => (nodes.find(n => n.id === x) || {}).meta);
+    const other = muse ? null : [...nodes].reverse().find(n => n.meta && n.meta.length);
+    const id = muse || (other && other.id);
+    if (!id) return false;
+    nodes = nodes.map(n => (n.id === id ? Object.fromEntries(Object.entries(n).filter(([k]) => k !== 'meta')) : n));
+    if (muse) out.rows += 1; else out.others += 1;
+    return true;
+  };
+  const dropMuse = () => {
+    const id = order.shift();
+    if (!id) return false;
+    out.muses.push(nodes.find(n => n.id === id).label);
+    nodes = nodes.filter(n => n.id !== id); links = links.filter(l => l.from !== id && l.to !== id); events = events.filter(e => e.node !== id);
+    return true;
+  };
+  for (;;) {
+    const done = nodes.length > limits.nodes ? !dropMuse()
+      : links.length > limits.links ? !(dropLink('approve', true) || dropLink('approve') || dropLink('verify') || dropMuse())
+        : events.length > limits.events ? !dropEvent(limits.events)
+          : Buffer.byteLength(JSON.stringify(built())) > limits.bytes ? !(dropLink('approve', true) || dropEvent(12) || dropRows() || dropEvent(0) || dropMuse())
+            : true;
+    if (done) return built();
+  }
 }
 
 // Everything but the time it was read: any difference at all (the mirror's pending included).
@@ -689,6 +799,17 @@ function stateFingerprint(snap, pending = []) {
     links: snap.links.map(l => [l.from, l.to, l.kind, l.label || '']),
     events: snap.events.filter(e => e.kind !== 'reconnect').slice(0, 12).map(e => [e.at, e.node, e.kind]),
   }));
+}
+
+// Who the console knows besides the tabs it reads: the Muses being signed up (its onboarding.json, written by cpm and
+// emptied when the signing up is done: label → when it began) and every Muse it ever opened a window for (the keys of
+// its profiles.json). Only the labels and that one time leave this function: the profile folder names and browser
+// context ids those files also hold stay on this Mac.
+function consoleRoster(read = fs.readFileSync) {
+  const file = name => { const doc = readJson(path.join(DIRS.console, name), read); return doc && typeof doc === 'object' && !Array.isArray(doc) ? doc : {}; };
+  const joining = {};
+  for (const [label, entry] of Object.entries(file('onboarding.json'))) if (isMuse(label)) joining[label] = ms(entry && entry.since);
+  return { joining, known: Object.keys(file('profiles.json')).filter(isMuse) };
 }
 
 // Reads everything and builds the snapshot. `offline`: local files and the git refs already fetched only (no fetch,
@@ -738,7 +859,7 @@ async function readSnapshot({ now, claude, read, git, gh, workDir, offline }) {
   if (!offline && gh) closeMergedRequests(waiting, gh);
   writeJson(pendingFile, waiting);
   const pending = pendingList(waiting);
-  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger), pending, savedUsage });
+  const snapshot = buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot, verifier: verifierState(DIRS.verifier, now, read), claude, commanderActiveAt, reports: datedReports(ledger), pending, savedUsage, ...consoleRoster(read) });
   return { snapshot, pending, state: stateFingerprint(snapshot, pending), all: fingerprint(snapshot, pending) };
 }
 
@@ -754,6 +875,8 @@ async function collectAgents({ now = Date.now(), claude = null, read = fs.readFi
   if (sent && sent.all === all) return { skip: '跟上次送的一樣，這次不匯入' };
   if (sent && sent.state === state && now - sent.at < HEARTBEAT) return { skip: '畫面上的狀態沒變（只有計數和時間），整點再一起送' };
   const notes = [`${snapshot.nodes.length} 個節點、${snapshot.links.length} 條連線、${snapshot.events.length} 則事件、${pending.length} 件待處理（只進鏡像）`];
+  const cut = ((snapshot.nodes.find(n => n.id === 'commander') || {}).meta || []).find(r => r[0] === CUT_ROW);
+  if (cut) notes.push(`超過中樞快照上限，沒送上去的：${cut[1]}`);
   return { value: { agents: snapshot, notes }, afterImport() {
     writeJson(stateFile(workDir), { ...(readJson(stateFile(workDir)) || {}), sent: { state, all, at: now } });
     if (!mirror) return null;
@@ -771,7 +894,7 @@ async function checkAgents({ now = Date.now(), read = fs.readFileSync, git = mak
   return { changed: !seen || seen.state !== got.state };
 }
 
-module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, PENDING_MAX, CARD_WAIT, consoleActivity, dispatchOf, reportOf, updateReports, datedReports,
+module.exports = { DOT_QUEUES, PLATFORM_LABELS, RUN_SPLITS, MIRROR_BRANCH, MIN_GAP, HEARTBEAT, PENDING_MAX, CARD_WAIT, LIMITS, CONSOLE_FRESH, CONSOLE_WARMUP, CUT_ROW, consoleRoster, fitSnapshot, consoleActivity, dispatchOf, reportOf, updateReports, datedReports,
   maskText, cleanLine, pendingKindOf, dispatchIn, updatePending, closeMergedRequests, pendingList, museStatus, dotStatus, usageReading, museUsage, claudeUsage, runStamp, runCount, platformRuns, dotWork, verifierState, buildSnapshot, fingerprint, stateFingerprint, makeGit, collectAgents, checkAgents };
 
 // `node agents.js --check`: prints CHANGED when the watcher should start a collection; prints nothing otherwise.
