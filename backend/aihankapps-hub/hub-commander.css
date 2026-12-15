@@ -80,3 +80,25 @@
 .commander-stale { margin: 0 0 14px; color: var(--ink-2); font-size: 13px; }
 .commander-stale:empty { display: none; }
 .commander-output-toggle { margin-top: 8px; color: var(--ink-2); font-size: 13px; cursor: pointer; min-height: 32px; }
+/* 營運摘要 (看板 #50) */
+.commander-ops {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+  color: var(--ink);
+  min-width: 0;
+}
+.commander-ops-title { margin: 0 0 8px; font-size: 16px; }
+.commander-ops-line {
+  margin: 0 0 6px;
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.commander-ops-line:last-child { margin-bottom: 0; }
+@media (max-width: 480px) {
+  .commander-ops { padding: 10px; }
+}
