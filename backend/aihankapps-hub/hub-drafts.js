@@ -7,6 +7,7 @@
   const PREFIX = 'hub-draft:';
   let identity = null;
   const sources = new Set(); // which surfaces verified this identity (commander/tasks)
+  const forbiddenSources = new Set(); // identity-read surfaces that answered 403 pre-verification
   const memory = new Map(); // `${identity}:${key}` -> value（憑證樣式只在這裡）
   const bindings = []; // { input, key, fallback }
 
@@ -64,7 +65,7 @@
     const stored = get(binding.key);
     if (stored) binding.input.value = stored;
   }
-  // Chat calls Hank 'hank', the board list called the same admin 'admin': one person, one identity.
+  // 管理者只有一個帳號，故以 hank 為草稿身分（對話端回 hank、看板端回 admin 是同一人）。
   const normalize = id => (id === 'admin' ? 'hank' : id);
   function prune() { // drop bindings whose input left the page (remounts would pile up)
     for (let i = bindings.length - 1; i >= 0; i--) {
@@ -75,32 +76,62 @@
   function verify(rawId, source) {
     if (!rawId || typeof rawId !== 'string') return;
     const id = normalize(rawId);
+    if (source) forbiddenSources.delete(source);
     prune();
     if (identity === id) { if (source) sources.add(source); bindings.forEach(restore); return; }
     sources.clear(); if (source) sources.add(source);
+    forbiddenSources.clear();
     const pending = identity ? null : new Map(memory); // typed before verification
     // First verify after a page reload: keep this identity's stored drafts so they restore;
     // other identities' drafts are wiped. On a switch, the previous identity is wiped too.
     clearStored(pending ? id : null);
     identity = id;
     if (pending) for (const [key, value] of pending) set(key.slice(1), value);
-    // Open inputs must not keep the previous identity's text: reset, then restore own draft.
-    bindings.forEach(binding => { binding.input.value = binding.fallback || ''; restore(binding); });
+    // Open inputs must not keep the previous identity's text (nor refill an editor's
+    // original message body): blank them, then restore own draft.
+    bindings.forEach(binding => { binding.input.value = ''; restore(binding); });
   }
-  // 登出／401／403：草稿全清，輸入框回到原本內容。
+  // 登出／401／兩區皆失權：草稿全清，輸入框清空（編輯框不得填回舊訊息全文）。
   function clear() {
     clearStored();
     identity = null;
     sources.clear();
+    forbiddenSources.clear();
     prune();
-    bindings.forEach(binding => { binding.input.value = binding.fallback || ''; });
+    bindings.forEach(binding => { binding.input.value = ''; });
   }
-  // 403 on one surface's identity read (e.g. chat poll for a muse who is not the holder)
-  // must not wipe drafts while another surface still verifies the same identity.
-  // Only when no verified surface remains is the identity treated as lost.
+  // 單一區域失權只清自己的東西：對話區鍵 commander-*、看板區鍵 task-*。
+  const AREA_PREFIX = { commander: 'commander-', tasks: 'task-' };
+  function clearArea(source) {
+    const prefix = AREA_PREFIX[source];
+    if (!prefix || !identity) return;
+    try {
+      const doomed = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && key.startsWith(PREFIX + identity + ':' + prefix)) doomed.push(key);
+      }
+      doomed.forEach(key => sessionStorage.removeItem(key));
+    } catch (_) { /* 忽略 */ }
+    for (const key of [...memory.keys()]) if (key.startsWith(identity + ':' + prefix)) memory.delete(key);
+    prune();
+    bindings.forEach(binding => { if (binding.key.startsWith(prefix)) binding.input.value = ''; });
+  }
+  // 403 on one surface's identity read (e.g. handover: chat lost, board still readable)
+  // clears that surface's drafts/editors immediately and leaves the other surface alone.
+  // Only when both surfaces are forbidden is the identity treated as lost (full clear).
   function forbidden(source) {
-    if (source) sources.delete(source);
-    if (!sources.size) clear();
+    if (!identity) {
+      // Not verified yet (e.g. right after reload): one surface's 403 is expected for a
+      // non-holder muse and must not wipe stored drafts before the other surface verifies.
+      // Only when both identity-read surfaces answer 403 is the identity treated as lost.
+      if (source) forbiddenSources.add(source);
+      if (forbiddenSources.has('commander') && forbiddenSources.has('tasks')) clear();
+      return;
+    }
+    if (source) { sources.delete(source); forbiddenSources.add(source); }
+    clearArea(source);
+    if (forbiddenSources.has('commander') && forbiddenSources.has('tasks')) clear();
   }
   function bind(input, key, fallback) {
     prune();

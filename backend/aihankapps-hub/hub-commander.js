@@ -91,7 +91,9 @@
     const data = await response.json().catch(() => null);
     if (response.status === 401) drafts.clear();
     else if (response.status === 403 && !body && /^\/commander\/chat(\?|$)/.test(path)) drafts.forbidden('commander');
-    if (!response.ok || !data || data.success !== true) throw new Error('讀取失敗，請重新整理');
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
     return data;
   }
 
@@ -224,7 +226,8 @@
     }
     async function pollChat() {
       if (disposed || document.visibilityState !== 'visible') return;
-      if (editingId !== null) return; // never rebuild under an in-progress edit (typed text + focus)
+      // Permission polling continues while editing (handover must be noticed); a successful
+      // poll just does not rebuild under the in-progress edit (typed text + focus survive).
       try {
         const data = await api('/commander/chat?since=' + chatSeq);
         if (disposed) return;
@@ -233,8 +236,17 @@
         drafts.verify(data.me, 'commander');
         for (const message of data.messages) chatMessages.set(message.id, message);
         chatSeq = Math.max(chatSeq, data.seq || 0);
-        renderChat();
-      } catch (_) { /* seat render already reports hub read failures */ }
+        if (editingId === null) renderChat();
+      } catch (error) {
+        if (error && (error.status === 401 || error.status === 403)) {
+          // Chat area lost (401 full clear / 403 area clear already ran in api()):
+          // drop loaded messages and any open editor at once, board area untouched.
+          chatMessages.clear();
+          chatSeq = 0;
+          editingId = null;
+          renderChat();
+        }
+      }
     }
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
