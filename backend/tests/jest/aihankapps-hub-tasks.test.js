@@ -41,8 +41,10 @@ function fakePool(initial = {}) {
             return empty();
         }
         if (sql.startsWith('SELECT kind FROM aihankapps_hub_tasks')) {
-            return rows(board.filter(task => (task.claimed_by === args[0] || task.coder === args[0]) && active.includes(task.status) &&
-                (args[1] == null || task.id !== args[1])).map(task => ({ kind: task.kind })));
+            // In hand only: claimed by the Muse, or coding with the Muse as coder (Dot-coding cards wait on Dot).
+            return rows(board.filter(task => (args[1] == null || task.id !== args[1]) &&
+                ((task.status === 'claimed' && task.claimed_by === args[0]) ||
+                    (task.status === 'coding' && (task.coder ?? task.claimed_by) === args[0]))).map(task => ({ kind: task.kind })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
             const [taskId, filename, mime, size, bytes, uploadedBy] = args;
@@ -116,14 +118,10 @@ function fakePool(initial = {}) {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
-            if (active.includes(next.status) && next.claimed_by && next.kind !== 'verify' &&
-                conflicting.some(other => active.includes(other.status) && other.claimed_by === next.claimed_by &&
-                    other.kind !== 'verify')) {
-                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_muse_main' });
-            }
-            if (next.status === 'coding' && next.coder &&
-                conflicting.some(other => other.status === 'coding' && other.coder === next.coder)) {
-                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_coder' });
+            // 12/17: only Dot keeps a database-enforced single coding card; Muse slots are checked at claim.
+            if (next.status === 'coding' && next.coder === 'dot' &&
+                conflicting.some(other => other.status === 'coding' && other.coder === 'dot')) {
+                throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_dot_coder' });
             }
             Object.assign(item, next);
             return rows([item]);
@@ -297,7 +295,7 @@ describe('task board HTTP API with synthetic identities', () => {
         expect(pool.data.tasks[0].claimed_by).toBe(answers.find(answer => answer.status === 200).body.task.claimedBy);
     });
 
-    test('one Muse cannot claim two different tasks; awaiting acceptance frees the slot', async () => {
+    test('one Muse cannot claim two different tasks; awaiting acceptance frees the slot; returned work is accepted', async () => {
         const { client } = await setup();
         await create(client).expect(201);
         await create(client).expect(201);
@@ -308,10 +306,13 @@ describe('task board HTTP API with synthetic identities', () => {
         const id = accepted.body.task.id;
         await move(client, id, OWN, 'awaiting_acceptance', { evidence: '本機畫面通過' }).expect(200);
         await claim(client, id === 1 ? 2 : 1).expect(200);
-        const reopened = await move(client, id, 'commander', 'reopened', { note: '請補資料' }).expect(409);
-        expect(reopened.body.error).toBe('TASK_LIMIT');
+        // 12/17: a reopened card comes back even though the Muse took new work meanwhile (refusing would strand it).
+        await move(client, id, 'commander', 'reopened', { note: '請補資料' }).expect(200);
         const mine = await client.get(API + '?mine=1&status=claimed').set(bearer(OWN)).expect(200);
-        expect(mine.body.tasks.map(task => task.id)).toEqual([id === 1 ? 2 : 1]);
+        expect(mine.body.tasks.map(task => task.id).sort()).toEqual([1, 2]);
+        // With two in hand it still cannot claim a third.
+        await create(client).expect(201);
+        expect((await claim(client, 3).expect(409)).body.error).toBe('TASK_LIMIT');
     });
 
     test('Dot has only one coding slot; review frees it and resume cannot exceed it', async () => {
@@ -637,7 +638,7 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         expect((await claim(client, 4).expect(409)).body.error).toBe('TASK_LIMIT');
         await move(client, 2, OWN, 'awaiting_acceptance', { evidence: '驗證完成' }).expect(200);
         await claim(client, 3).expect(200);
-        expect((await move(client, 2, 'commander', 'reopened', { note: '再驗一次' }).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 2, 'commander', 'reopened', { note: '再驗一次' }).expect(200); // returned work is accepted
     });
 
     test('the seat holder is exempt from the verify cap but not from the main cap', async () => {
@@ -831,6 +832,42 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await move(client, 1, CODER, 'coding').expect(200);
         await claim(client, 3, 'muse-3').expect(200);
         await move(client, 3, 'muse-3', 'coding').expect(200); // different coder, no CODER_BUSY
+    });
+
+    test('slot counts cards in hand only: reviewing, Dot coding and blocked free it; fixes come back anyway (12/17)', async () => {
+        const { client } = await setup();
+        await create(client, 'commander', roleBody).expect(201);               // 1: CODER writes
+        await create(client).expect(201);                                       // 2: plain code card
+        await create(client).expect(201);                                       // 3: plain code card
+        await claim(client, 1, CODER).expect(200);
+        expect((await claim(client, 2, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // claimed = in hand
+        await move(client, 1, CODER, 'coding').expect(200);
+        expect((await claim(client, 2, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // coding itself = in hand
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await claim(client, 2, CODER).expect(200);                                            // waiting on reviewer: free
+        // The reviewer asks for a fix: card 1 comes back to coding although CODER holds card 2.
+        await move(client, 1, REVIEWER, 'coding', { note: '補測試' }).expect(200);
+        expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');
+        // Handing card 2 to Dot (coder dot) frees CODER; Dot itself still writes one at a time.
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 2, CODER, 'coding').expect(200);
+        await claim(client, 3, CODER).expect(200);
+        expect((await move(client, 3, CODER, 'coding').expect(409)).body.error).toBe('CODER_BUSY');
+        await move(client, 3, CODER, 'blocked', { note: '等 Dot' }).expect(200);
+        await create(client).expect(201);
+        await claim(client, 4, CODER).expect(200);                                            // blocked: free
+    });
+
+    test('lanes: an ops line in hand does not block a code card; one per lane (12/17)', async () => {
+        const { client } = await setup();
+        await create(client, 'commander', { ...BODY, kind: 'other' }).expect(201);   // 1: ops line, stays claimed
+        await create(client).expect(201);                                               // 2: code
+        await create(client, 'commander', { ...BODY, kind: 'ops' }).expect(201);     // 3: ops
+        await create(client).expect(201);                                               // 4: code
+        await claim(client, 1, CODER).expect(200);
+        await claim(client, 2, CODER).expect(200);
+        expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // ops and other share a lane
+        expect((await claim(client, 4, CODER).expect(409)).body.error).toBe('TASK_LIMIT');
     });
 
     test('reviewer may note and attach; unspecified roles keep the dot flow unchanged', async () => {
