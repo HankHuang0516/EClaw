@@ -81,16 +81,36 @@
 .commander-stale:empty { display: none; }
 .commander-output-toggle { margin-top: 8px; color: var(--ink-2); font-size: 13px; cursor: pointer; min-height: 32px; }
 
-/* 營運摘要 (看板 #50) */
+/* 營運摘要 (看板 #50): 預設收合 (Hank #74, 看板 #99)，只留標題列。 */
 .commander-ops {
   margin: 0 0 14px;
-  padding: 12px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel-2);
   color: var(--ink);
   min-width: 0;
 }
+.commander-ops-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.commander-ops-title { font-size: 16px; font-weight: 700; }
+.commander-ops-chevron { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.commander-ops-body { padding: 0 0 12px; }
+.commander-ops-body[hidden] { display: none; }
 
 /* 跟值班總指揮說 (#43): Hank right, duty muse left, Claude grey small text. */
 .commander-chat { margin: 0 0 18px; }

@@ -135,10 +135,26 @@
     chatForm.append(chatInput, chatSend);
     chatBox.append(chatTitle, chatList, chatNote, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
+    // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
+    // only the title row shows; the toggle expands the full summary in place.
+    // No state is remembered, so a refresh returns to collapsed.
     const ops = node('div', 'commander-ops');
-    ops.append(node('h3', 'commander-ops-title', '營運摘要'));
+    const opsToggle = node('button', 'commander-ops-toggle');
+    opsToggle.type = 'button';
+    opsToggle.setAttribute('aria-expanded', 'false');
+    opsToggle.setAttribute('aria-controls', 'commander-ops-body');
+    const opsChevron = node('span', 'commander-ops-chevron', '▸ 展開');
+    opsToggle.append(node('span', 'commander-ops-title', '營運摘要'), opsChevron);
     const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
-    ops.append(opsBody);
+    opsBody.id = 'commander-ops-body';
+    opsBody.hidden = true;
+    opsToggle.addEventListener('click', () => {
+      const expanded = opsToggle.getAttribute('aria-expanded') === 'true';
+      opsToggle.setAttribute('aria-expanded', String(!expanded));
+      opsBody.hidden = expanded;
+      opsChevron.textContent = expanded ? '▸ 展開' : '▾ 收合';
+    });
+    ops.append(opsToggle, opsBody);
     section.append(heading, status, ops, chatBox, history, stale, list, more);
     el.prepend(section);
     const chatMessages = new Map();
