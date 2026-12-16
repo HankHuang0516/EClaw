@@ -167,6 +167,12 @@
     tabs.setAttribute('role','group'); tabs.setAttribute('aria-label','任務階段');
     const dialog=node('dialog','task-drawer');
     dialog.addEventListener('close',()=>{++detailSeq; if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
+    // #83 點背景關閉（Esc 與關閉按鈕本來就有）；點視窗內容不關。
+    dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
+    // 失權清除：關閉任務卡視窗並清空內容，任務詳情不留在隱藏的 dialog 裡；
+    // detailSeq 遞增作廢進行中的詳情請求，晚到的舊回應不會把內容寫回。
+    const closeTask=()=>{ ++detailSeq; if(dialog.open) dialog.close(); dialog.replaceChildren(); };
+    const offClear=drafts.onClear ? drafts.onClear(closeTask) : null;
     section.append(summary,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
@@ -179,7 +185,7 @@
       });
       const data=await response.json().catch(()=>null);
       if(response.status===401) drafts.clear();
-      else if(response.status===403 && !body && path==='') drafts.forbidden('tasks');
+      else if(response.status===403 && !body && path==='') { closeTask(); drafts.forbidden('tasks'); }
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error;
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
@@ -303,7 +309,7 @@
       title.focus();
     }
 
-    async function showDetail(id,target) {
+    async function showDetail(id,target,readOnly=false) {
       const seq=++detailSeq, body=shell('任務 #'+id,target);
       body.append(node('p','','正在讀取任務…'));
       try {
@@ -316,6 +322,17 @@
         body.append(card(t));
         const duplicate=body.querySelector('h3');
         if(duplicate) duplicate.remove();
+        // #83 摘要列：狀態／coder／reviewer／waitingFor 一眼看清（唯讀彈窗也一樣）。
+        const events=Array.isArray(data.events)?data.events:[];
+        const last=events[events.length-1];
+        body.append(node('p','task-detail-meta',
+          '狀態：'+(labels[t.status]||'未確認')+
+          '｜寫：'+person(t.coder,'未指定')+
+          '｜審：'+person(t.reviewer,'未指定')+
+          (t.waitingFor&&!['accepted','cancelled'].includes(t.status)
+            ?'｜等：'+(t.waitingLabel||person(t.waitingFor,'未確認')):'')+
+          (last?'｜最近事件：'+person(last.actor,'未確認')+' '+
+            excerpt(last.note||labels[last.toStatus??last.to_status]||'狀態變更'):'') ));
         for(const [label,value] of [['需求',t.requirements],['完成條件',t.acceptance],['程式庫',t.repo],['合併版本',t.mergeSha],['驗證證據',t.evidence]]){
           if (typeof value === 'string' && value.trim()) body.append(node('h3','',label),node('p','task-multiline',value));
         }
@@ -336,7 +353,7 @@
           }
           body.append(grid);
         } else body.append(node('p','task-board-meta','目前沒有附件。'));
-        if(!['accepted','cancelled'].includes(t.status)){
+        if(!readOnly&&!['accepted','cancelled'].includes(t.status)){
           const uploadForm=node('form','task-form'), fileLabel=node('label','task-field','上傳截圖（png／jpg／webp，單張最多 2 MB）'),
             file=node('input');
           file.type='file'; file.accept='image/png,image/jpeg,image/webp';
@@ -395,7 +412,7 @@
           await reload().catch(error=>{status.textContent=error.message;});
           if(dialog.open && seq===detailSeq) await showDetail(id,opener);
         });
-        if(!['accepted','cancelled'].includes(t.status)) body.append(form);
+        if(!readOnly&&!['accepted','cancelled'].includes(t.status)) body.append(form);
 
         const actions=node('div','task-actions');
         const action=(label,to,{reason=false,confirm=false}={})=>button(label,()=>{
@@ -421,11 +438,18 @@
         if(t.status==='awaiting_acceptance') actions.append(action('驗收結案','accepted'),action('退回','reopened',{reason:true}));
         if(t.status==='blocked' && t.blockedFrom && labels[t.blockedFrom]) actions.append(action('解除卡住',t.blockedFrom));
         if(!['accepted','cancelled'].includes(t.status)) actions.append(action('取消任務','cancelled',{confirm:true}));
-        if(actions.childElementCount) body.append(actions);
+        if(!readOnly&&actions.childElementCount) body.append(actions);
       } catch(error) { if(seq===detailSeq && !controller.signal.aborted) body.replaceChildren(node('p','task-form-error',error.message)); }
     }
     reload().catch(error=>{if(!controller.signal.aborted) status.textContent=error.message;});
-    return ()=>{controller.abort();if(disposeCommander) disposeCommander();if(dialog.open) dialog.close();};
+    // #83 對話框引用任務卡：重用同一任務卡視窗、唯讀呈現（不新增寫入操作，
+    // 權限照既有 GET /tasks/:id，未授權讀不到內容）。
+    const openTask=(id,target)=>{ if(Number.isSafeInteger(id)&&id>0) showDetail(id,target,true); };
+    window.HubTasks.openTask=openTask;
+    window.HubTasks.isTaskOpen=()=>dialog.open;
+    window.HubTasks.closeTask=closeTask;
+    return ()=>{controller.abort();if(offClear) offClear();if(disposeCommander) disposeCommander();closeTask();
+      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;}};
   }
 
   window.HubTasks={mount};
