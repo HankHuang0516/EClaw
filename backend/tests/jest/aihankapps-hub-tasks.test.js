@@ -54,8 +54,9 @@ function fakePool(initial = {}) {
             const { data: _bytes, ...meta } = row;
             return rows([meta]);
         }
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_task_attachments')) {
-            return rows([{ n: attachments.filter(row => row.task_id === args[0]).length }]);
+        if (sql.startsWith('SELECT COUNT(*)::int AS n')) {
+            const mine = attachments.filter(row => row.task_id === args[0]);
+            return rows([{ n: mine.length, total: mine.reduce((sum, row) => sum + row.size, 0) }]);
         }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
             const found = attachments.filter(row => row.task_id === args[0] &&
