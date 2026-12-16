@@ -364,6 +364,11 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
+      opsLoaded = false; // Dot必修:看板先401共用失權也要清已載入摘要
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
       if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
       renderChat(true);
     }) : null;
