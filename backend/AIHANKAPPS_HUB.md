@@ -351,21 +351,24 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 |---|---|---|---|
 | 待接 `open` | 用 `claim` → 已接 `claimed` | 有空的 Muse | — |
 | 已接 `claimed` | `coding`（寫程式中） | 只限 `code`。coder 是 Dot（或未指定）時由接任務的 Muse 轉；coder 是 muse 時由那個 muse 自己轉（也只有他能接這張卡） | coder 是 Dot 時接任務的 Muse 寄 `info` 給 Dot |
-| 寫程式中 `coding` | `reviewing`（審查中） | coder（Dot 或 muse）；附 PR 網址 | 通知 reviewer（未指定時是接任務的 Muse） |
+| 寫程式中 `coding` | `reviewing`（審查中＝PR 已送、等合併） | coder（Dot 或 muse）；附 PR 網址。送出後寫的人就不佔名額，可以馬上接下一張 | 通知 reviewer（未指定時是接任務的 Muse） |
 | 寫程式中 `coding` | `reviewing`／`verifying`／`awaiting_acceptance` | Dot 已交件後，接任務的 Muse 或總指揮（管理者、值班席位現任相同）接手；coder 是 muse 時只有總指揮能接手，coder 不能跳過 reviewer。附 `note` 說明交件，可另附 PR 網址、合併 SHA、驗證證據 | 總指揮轉的通知接任務的 Muse；接任務的 Muse 轉等驗收請總指揮驗收 |
-| 審查中 `reviewing` | `coding`（退回重做） | reviewer（未指定時是接任務的 Muse），不能是 coder 本人；附原因 | 通知 coder |
-| 審查中 `reviewing` | `verifying`（驗證中） | reviewer，不能是 coder 本人；附合併 SHA。看板只記錄，不會合併 PR | — |
+| 審查中 `reviewing` | `coding`（合併前退回重做） | reviewer（未指定時是接任務的 Muse），不能是 coder 本人；附原因 | 通知 coder |
+| 審查中 `reviewing` | `verifying`（驗證中＝合併後 E2E） | reviewer（驗的人），不能是 coder 本人；或合併它的總指揮（管理者、值班席位現任相同）。附合併 SHA。看板只記錄，不會合併 PR | 總指揮轉的通知驗的人做 E2E |
+| 驗證中 `verifying` | `coding`（E2E 退回） | 驗的人（reviewer）或總指揮；附原因。不看名額，修好照樣送 PR、合併、再驗 | 通知 coder |
 | 已接 `claimed` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據。coder 是 muse 的卡不能從已接跳過寫程式與審查 | 請總指揮驗收 |
-| 驗證中 `verifying` | `awaiting_acceptance`（等驗收） | coder 是 muse 時由 coder 附驗證證據；coder 是 Dot 時由接任務的 Muse | 請總指揮驗收 |
+| 驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 驗的人（reviewer）附 E2E 證據；舊做法 coder 是 muse 時由 coder、coder 是 Dot 時由接任務的 Muse 也可以 | 請總指揮驗收 |
 | 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `reopened` → 已接 `claimed` | 總指揮或管理者；附退回原因 | 通知接任務的 Muse |
 | 未結案 | `blocked`（卡住） | 接任務的 Muse，或寫程式的人（Dot 或 muse）標記；附原因 | — |
 | 卡住 `blocked` | 回到被卡住前的狀態 | 原標記人、總指揮或管理者 | — |
 | 任一狀態 | `cancelled`（已取消） | 總指揮或管理者 | — |
 
+12/17 起的流程（Hank：「我想把PR代碼給另一個Agent審查換成，PR綠燈直接merge再給另一個Agent直接e2e測試驗證檢查功能性/UI/UX問題」「即使功能有異常被退，那也可以一起完成merge」）：寫的人送 PR 轉審查中後就去接下一張；檢查全綠由值班直接合併（合併前不再要求另一個 agent 的代碼審查）；合併後驗的人（需求第一行「寫：muse-N｜驗：muse-M」，`審：` 同義）轉驗證中做 E2E（功能、UI/UX，附截圖），過了轉等驗收，沒過退回寫程式中，修好的 PR 一樣綠燈就合併再驗。
+
 未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。名額只算正在動手的卡：Muse 已接（`claimed`），或自己是寫程式的人且在寫程式中（`coding`）；審查中、驗證中、卡住、Dot 在寫的卡都是在等別人，不佔名額，當審的人也不佔。寫程式（`code`）、營運（`ops`／`other`）、驗證（`verify`）三條線各一個名額，接新卡（claim）時同一條線已有一件在手上回 `409 TASK_LIMIT`；值班席位現任不受驗證線的限制。退回（`reopened`）、審查要求修正、解除卡住這些退回來的工作一律收，不受名額限制。Dot 同時只寫一件，超過回 `409 CODER_BUSY`（資料庫唯一索引 `aihankapps_hub_tasks_one_dot_coder`）。（2026-12-17 起；之前是一人一件進行中、審查中也算。退回舊版前，要先把同一個 Muse 多出來的進行中卡移出進行中狀態，否則舊版重建唯一索引會失敗。）
 
-狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色（審查中是 reviewer、寫程式中與驗證中是 coder），已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
+狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色（12/17 起審查中是值班席位現任或總指揮＝等合併、驗證中是驗的人 reviewer、寫程式中是 coder），已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 
 需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。沒有金鑰前綴的 40 或 64 位純十六進位值可當作證據；有金鑰前綴仍會擋下。看板不會開啟或抓取 PR 網址。
 

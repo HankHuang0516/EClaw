@@ -268,7 +268,7 @@
   // ---- 看板任務卡（看板 #23）：小卡貼持有者節點旁，任務流清單在星系下方 ------------------------------
   // 資料跟著 /data 的 agents 份一起來（後端附帶，管理者才讀得到 /data）；沒有任務資料就只顯示登入提示，
   // 不另外打 /tasks、不新增輪詢。標題與事件一律 esc() 當文字。
-  const TASK_LABEL = { open: '待接', claimed: '已接手', coding: '寫程式中', reviewing: '審查中', verifying: '驗證中',
+  const TASK_LABEL = { open: '待接', claimed: '已接手', coding: '寫程式中', reviewing: '等合併', verifying: '驗證中',
     awaiting_acceptance: '等驗收', accepted: '已結案', blocked: '卡住', cancelled: '已取消' };
   const TASK_STEPS = ['open', 'claimed', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'accepted'];
   const taskItems = data => (!data ? null : Array.isArray(data) ? data : data.visible && !data.error ? (data.items || []) : null);
