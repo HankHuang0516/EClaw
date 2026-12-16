@@ -56,8 +56,12 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         if (sql.startsWith('SELECT verb, COUNT')) {
             const since = args[0].getTime();
             const counts = {};
-            for (const c of data.commands) if (c.created_at.getTime() >= since) counts[c.verb] = (counts[c.verb] || 0) + 1;
-            return rows(Object.entries(counts).map(([verb, n]) => ({ verb, n })));
+            for (const c of data.commands) if (c.created_at.getTime() >= since) {
+                const entry = counts[c.verb] || (counts[c.verb] = { n: 0, oldest: c.created_at });
+                entry.n += 1;
+                if (c.created_at < entry.oldest) entry.oldest = c.created_at;
+            }
+            return rows(Object.entries(counts).map(([verb, e]) => ({ verb, n: e.n, oldest: e.oldest })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commands')) {
             const cmd = { id: data.commands.length + 1, verb: args[0], args: JSON.parse(args[1]), state: 'queued',
@@ -118,10 +122,12 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             const n = data.notes.find(x => x.ref === args[0]);
             return rows(n ? [{ ref: n.ref, note: n.note, ask: n.ask, by_who: n.by_who, state: n.state, created_at: n.created_at }] : []);
         }
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes')) {
+        if (sql.startsWith('SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_notes')) {
             if (notesTableMissing && !data.notesTableCreated) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
             const since = args[0].getTime();
-            return rows([{ n: data.notes.filter(n => n.created_at && n.created_at.getTime() >= since).length }]);
+            const recent = data.notes.filter(n => n.created_at && n.created_at.getTime() >= since);
+            return rows([{ n: recent.length,
+                oldest: recent.length ? new Date(Math.min(...recent.map(n => n.created_at.getTime()))) : null }]);
         }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks')) {
             const t = data.tasks.find(x => x.id === args[0]); return rows(t ? [t] : []);
@@ -145,8 +151,10 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             return rows([{ ref: note.ref, state: note.state, updated_at: new Date(EPOCH) }]);
         }
 
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_commander_chat WHERE author')) {
-            return rows([{ n: data.chat.filter(m => m.author === args[0] && m.created_at.getTime() >= args[1].getTime()).length }]);
+        if (sql.startsWith('SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_commander_chat WHERE author')) {
+            const recent = data.chat.filter(m => m.author === args[0] && m.created_at.getTime() >= args[1].getTime());
+            return rows([{ n: recent.length,
+                oldest: recent.length ? new Date(Math.min(...recent.map(m => m.created_at.getTime()))) : null }]);
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
@@ -298,7 +306,10 @@ describe('command queue', () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
         for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
-        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
+        const limited = await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
+        expect(limited.body.detail).toMatchObject({ reason: 'rate_limit', scope: 'kids.deploy', remaining: 0 });
+        expect(limited.body.detail.nextAvailableAt).toBeGreaterThan(EPOCH);
+        expect(limited.headers['retry-after']).toBeDefined();
         for (let i = 0; i < 20; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
         await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 99, head: 'abcdef123' }).expect(429);
         for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
@@ -1889,5 +1900,31 @@ describe('commander chat (#43)', () => {
         expect(b.root.textContent).not.toContain('舊訊息全文');
         expect(b.chatInput.value).toBe('');
         expect(b.store.size).toBe(0);
+    });
+});
+
+describe('#103 COMMANDER_SHAPE detail', () => {
+    test('extra fields, missing fields, wrong types and long text name the field', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const extra = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: 'hi', bogus: 1 }).expect(400);
+        expect(extra.body.error).toBe('COMMANDER_SHAPE');
+        expect(extra.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['bogus'],
+            allowedFields: ['to', 'text'] });
+        const missing = await sendCmd(client, 'muse-5', 'muse.send', { text: 'hi' }).expect(400);
+        expect(missing.body.detail).toMatchObject({ field: 'to', reason: 'missing_field' });
+        const wrongType = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: 42 }).expect(400);
+        expect(wrongType.body.detail).toMatchObject({ field: 'text', reason: 'wrong_type', actualType: 'number' });
+        const long = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: '字'.repeat(2001) }).expect(400);
+        expect(long.body.detail).toMatchObject({ field: 'text', reason: 'text_too_long', length: 2001, maxLength: 2000 });
+        const control = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: 'ab\u0001cd' }).expect(400);
+        expect(control.body.detail).toMatchObject({ field: 'text', reason: 'control_character', position: 2, category: 'U+0001' });
+        expect(JSON.stringify(control.body)).not.toContain('abcd');
+        const verb = await client.post(API + '/commands').set(auth('muse-5'))
+            .send({ verb: 'muse.explode', args: {} }).expect(400);
+        expect(verb.body.detail).toMatchObject({ field: 'verb', reason: 'invalid_value' });
+        expect(verb.body.detail.allowedValues).toContain('muse.send');
+        expect(verb.body.detail.example).toEqual({ verb: 'muse.send', args: { to: 'muse-1', text: '…' } });
     });
 });
