@@ -75,6 +75,10 @@ function fakePool(initial = {}) {
             events.push({ id: events.length + 1, task_id: taskId, actor, from_status: from, to_status: to, note, at });
             return rows([{ at }]);
         }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_task_events')) {
+            const found = events.filter(event => event.task_id === args[0] && event.id === args[1]);
+            return rows(found);
+        }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks')) return rows(item ? [item] : []);
         if (sql.startsWith('SELECT 1 FROM aihankapps_hub_tasks')) return rows(item ? [{}] : []);
         if (sql.startsWith('SELECT t.*,')) {
@@ -858,5 +862,24 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await detail(second.client, 1).expect(200)).body.task).toMatchObject({ coder: 'dot', reviewer: null });
         expect(tasks.SCHEMA.join(' ')).toContain('ADD COLUMN IF NOT EXISTS reviewer');
         expect(tasks.SCHEMA.join(' ')).toContain('DROP CONSTRAINT IF EXISTS aihankapps_hub_tasks_coder_check');
+    });
+});
+
+describe('#70 event quote IDs', () => {
+    test('detail events carry stable id; single event readable by ID; wrong task 404', async () => {
+        const { client } = await setup();
+        const created = await create(client).expect(201);
+        const id = created.body.task.id;
+        await claim(client, id).expect(200);
+        await client.post(API + '/' + id + '/note').set(auth(OWN)).send({ note: '這則留言要引用' }).expect(200);
+        const res = await detail(client, id, 'commander').expect(200);
+        const ev = res.body.events.find(e => e.note === '這則留言要引用');
+        expect(Number.isSafeInteger(ev.id)).toBe(true);
+        const single = await client.get(API + '/' + id + '/events/' + ev.id).set(auth('commander')).expect(200);
+        expect(single.body.event).toMatchObject({ id: ev.id, taskId: id, note: '這則留言要引用' });
+        await client.get(API + '/' + id + '/events/999').set(auth('commander')).expect(404);
+        const other = await create(client).expect(201);
+        await client.get(API + '/' + other.body.task.id + '/events/' + ev.id).set(auth('commander')).expect(404);
+        await client.get(API + '/' + id + '/events/' + ev.id).expect(401);
     });
 });

@@ -1040,6 +1040,90 @@ describe('commander chat (#43)', () => {
         expect(after).toBe(editor); // same element, typed text and focus survive
     });
 
+    test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
+        const { client } = await seatedChat();
+        const msg = await client.post(chat).set(auth('admin')).send({ body: '引用我' }).expect(201);
+        const id = msg.body.message.id;
+        await client.patch(chat + '/' + id).set(auth('admin')).send({ body: '引用我（改過）' }).expect(200);
+        for (const who of ['admin', 'commander', 'console', 'muse-5']) {
+            const res = await client.get(chat + '/' + id).set(auth(who)).expect(200);
+            expect(res.body.message).toMatchObject({ id, body: '引用我（改過）', edited: true });
+        }
+        await client.get(chat + '/' + id).set(auth('muse-6')).expect(403);
+        await client.get(chat + '/' + id).set(auth('dot')).expect(403);
+        await client.get(chat + '/' + id).expect(401);
+        await client.get(chat + '/999').set(auth('admin')).expect(404);
+    });
+
+    test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        const copied = [];
+        const fetch = async url => ({
+            ok: true,
+            json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : url.includes('/commander/chat')
+                    ? { success: true, holder: 'muse-5', me: 'hank', seq: 11, messages: [
+                        { id: 11, seq: 11, author: 'hank', body: '這則要引用', createdAt: EPOCH,
+                            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                    : { success: true, commands: [] },
+        });
+        const sandbox = { document: { createElement: tag => new El(tag),
+                createTextNode: text => { const e = new El('#text'); e._text = text; return e; },
+                visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            navigator: { clipboard: { writeText: async text => copied.push(text) } },
+            localStorage: { getItem: k => store.get(k) ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
+        vm.runInNewContext(source, sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const idBtn = root.findAll('button').find(b => b.textContent === '#11');
+        expect(idBtn).toBeTruthy(); // stable ID visible on the message
+        idBtn.dispatch('click');
+        await flush();
+        expect(copied).toEqual(['📌 中樞訊息 #11: 這則要引用']);
+        expect(root.textContent).toContain('已複製引用');
+        // Type a draft, then simulate a full refresh by remounting from scratch.
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        expect(input).toBeTruthy();
+        input.value = '打到一半還沒送';
+        input.dispatch('input');
+        const root2 = new El('div');
+        sandbox.window.HubCommander.mount(root2);
+        await flush();
+        const restored = root2.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        expect(restored.value).toBe('打到一半還沒送'); // refresh must not clear typing
+    });
+
     test('chat box renders message text as plain text, never HTML', async () => {
         const fs = require('fs');
         const path = require('path');

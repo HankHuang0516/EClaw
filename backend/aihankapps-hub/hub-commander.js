@@ -1,4 +1,4 @@
-/* global document, window, fetch */
+/* global document, window, fetch, navigator, localStorage */
 (function () {
   'use strict';
 
@@ -13,6 +13,22 @@
     if (text != null) el.textContent = text;
     return el;
   }
+  // #70 引用：沿用 EClaw 聊天 quoteToChat 的格式（📌 來源: 摘要），不貼全文；
+  // 穩定 ID 讓 Claude 憑 ID 用 API 查全文。複製失敗時把引用字串顯示出來手動複製。
+  const excerpt = text => { const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  async function copyQuote(text, note) {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      note.textContent = '已複製引用：' + text;
+    } catch (_) { note.textContent = '沒辦法自動複製，請手動複製這串：' + text; }
+  }
+  // #70 草稿：打字內容存 localStorage，任何刷新／重畫／整頁重新整理後都還在，送出才清。
+  const draftStore = {
+    get(key) { try { return localStorage.getItem(key) || ''; } catch (_) { return ''; } },
+    set(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (_) {} },
+  };
   const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
   const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
   const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
@@ -102,6 +118,9 @@
     chatNote.setAttribute('role', 'status');
     const chatForm = node('div', 'commander-chat-form');
     const chatInput = node('textarea', 'commander-chat-input');
+    chatInput.id = 'commander-chat-input';
+    chatInput.value = draftStore.get('hub-commander-chat-draft');
+    chatInput.addEventListener('input', () => draftStore.set('hub-commander-chat-draft', chatInput.value));
     chatInput.setAttribute('rows', '2');
     chatInput.setAttribute('maxlength', '2000');
     chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
@@ -131,12 +150,21 @@
       const side = message.author === 'hank' ? 'is-hank'
         : message.author === 'commander' ? 'is-claude' : 'is-holder';
       const item = node('div', 'commander-chat-msg ' + side);
-      const meta = node('div', 'commander-chat-meta',
-        chatAuthorLabel(message.author) + '・' + stamp(message.createdAt));
+      const meta = node('div', 'commander-chat-meta');
+      const idBtn = node('button', 'commander-chat-id', '#' + message.id);
+      idBtn.type = 'button';
+      idBtn.title = '複製引用（中樞訊息 #' + message.id + '），貼給 Claude 就能查這則';
+      idBtn.setAttribute('aria-label', idBtn.title);
+      idBtn.addEventListener('click', () =>
+        copyQuote('📌 中樞訊息 #' + message.id + ': ' + excerpt(message.body), chatNote));
+      meta.append(idBtn, node('span', '', chatAuthorLabel(message.author) + '・' + stamp(message.createdAt)));
       item.append(meta);
       if (editingId === message.id) {
         const editor = node('textarea', 'commander-chat-input');
-        editor.value = message.body;
+        editor.id = 'commander-chat-edit-' + message.id;
+        editor.value = draftStore.get('hub-commander-chat-edit-' + message.id) || message.body;
+        editor.addEventListener('input', () =>
+          draftStore.set('hub-commander-chat-edit-' + message.id, editor.value));
         editor.setAttribute('rows', '2');
         editor.setAttribute('maxlength', '2000');
         const save = node('button', 'btn commander-chat-save', '儲存');
@@ -150,10 +178,12 @@
             chatMessages.set(data.message.id, data.message);
             chatSeq = Math.max(chatSeq, data.message.seq);
             editingId = null;
+            draftStore.set('hub-commander-chat-edit-' + message.id, '');
             renderChat();
           } catch (_) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; }
         });
-        cancel.addEventListener('click', () => { editingId = null; renderChat(); });
+        cancel.addEventListener('click', () => { editingId = null;
+          draftStore.set('hub-commander-chat-edit-' + message.id, ''); renderChat(); });
         const row = node('div', 'commander-chat-actions');
         row.append(save, cancel);
         item.append(editor, row);
@@ -218,6 +248,7 @@
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
+        draftStore.set('hub-commander-chat-draft', '');
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat();
       } catch (_) { chatNote.textContent = '送出失敗，請再試一次'; }

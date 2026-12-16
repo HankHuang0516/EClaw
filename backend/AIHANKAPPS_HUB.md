@@ -563,3 +563,12 @@ Network path check (2026-11-30, monitor 1.12.0): the Timehut workers on the Mac 
 ### 值班看 Agent 動態（12/16）
 
 `GET /api/aihankapps/hub/commander/agents`：跟中樞對話同一批人可讀（管理者、總指揮、console、現任值班 muse），唯讀，回 `{ agents, collectedAt }`（就是頁面 Agent 動態用的那份快照，只有標籤、狀態、數字）。換班後前一位立刻讀不到。原因：Agent 動態原本只放在管理者才讀得到的 `/data` 裡，值班 muse 的通行碼讀不到（Hank 12/16「這個必須要讓值班的指揮可以看到」）。
+
+### 中樞引用 ID（看板 #70，12/16）
+
+Hank 中樞訊息 #11／#14：每則對話掛穩定 ID、照 EClaw 引用格式（`📌 來源: 摘要`）點按複製，Claude 只拿 ID 查全文，不用複製整段。
+
+- 對話欄：每則顯示 `#<id>` 按鈕，複製 `📌 中樞訊息 #<id>: <摘要>`；`GET /api/aihankapps/hub/commander/chat/<id>` 回該則全文，權限與讀列表相同（管理者、總指揮、console、現任值班），不放寬。
+- 任務看板卡片：`#<id>` 按鈕複製 `📌 看板 #<id>: <標題摘要>`，全文照舊 `GET /api/aihankapps/hub/tasks/<id>`。
+- 任務子卡留言：每則紀錄顯示 `留言 #<eventId>` 按鈕，複製 `📌 看板 #<id> 留言 #<eventId>: <摘要>`；詳情 events 每則帶穩定 `id`，`GET /api/aihankapps/hub/tasks/<id>/events/<eventId>` 回該則全文，權限與讀任務詳情相同。
+- 打字草稿：對話欄、看板留言／退回原因／新任務的未送出內容存瀏覽器 localStorage，背景刷新不重畫正在打字的頁面、整頁重新整理後草稿還在，送出才清。

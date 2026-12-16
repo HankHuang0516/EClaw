@@ -1,4 +1,4 @@
-/* global document, window */
+/* global document, window, navigator, localStorage */
 (function () {
   'use strict';
 
@@ -16,6 +16,22 @@
     return el;
   }
 
+  // #70 引用：沿用 EClaw 聊天 quoteToChat 格式（📌 來源: 摘要），穩定 ID 憑 API 查全文。
+  const excerpt = text => { const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  function copyQuote(text, btn) {
+    const done = ok => { const old = btn.textContent;
+      btn.textContent = ok ? '已複製' : '請手動複製：' + text;
+      window.setTimeout(() => { btn.textContent = old; }, ok ? 1600 : 6000); };
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
+    else done(false);
+  }
+  // #70 草稿：留言／原因／新任務打到一半，刷新或整頁重新整理都不清掉，送出才清。
+  const draftStore = {
+    get(key) { try { return localStorage.getItem(key) || ''; } catch (_) { return ''; } },
+    set(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (_) {} },
+  };
   function person(id, fallback) {
     if (!id) return fallback;
     if (id === 'commander') return '總指揮';
@@ -97,7 +113,10 @@
       el.addEventListener('click', e => { if (!e.target.closest('button,a')) open(t.id,trigger); });
     } else heading.textContent = t.title || '未命名任務';
     const tags = node('div','task-tags');
-    tags.append(node('span','task-id','#' + t.id), node('span','task-priority',p), node('span','',kinds[t.kind] || '其他'));
+    const idBtn = button('#' + t.id, e => copyQuote('📌 看板 #' + t.id + ': ' + excerpt(t.title), e.currentTarget), 'task-id task-quote-id');
+    idBtn.title = '複製引用（看板 #' + t.id + '），貼給 Claude 就能查這張卡';
+    idBtn.setAttribute('aria-label', idBtn.title);
+    tags.append(idBtn, node('span','task-priority',p), node('span','',kinds[t.kind] || '其他'));
     el.append(tags, heading);
     const members = [person(t.claimedBy,'還沒有人接手')];
     if (t.coder) members.push(person(t.coder,''));
@@ -266,6 +285,11 @@
       const title=field(form,'標題','title',{required:true});
       const req=field(form,'需求','requirements',{multiline:true,required:true});
       const acc=field(form,'完成條件','acceptance',{multiline:true,required:true});
+      for(const [input,key] of [[title,'title'],[req,'requirements'],[acc,'acceptance']]){
+        input.id='task-create-'+key;
+        input.value=draftStore.get('hub-task-create-draft-'+key);
+        input.addEventListener('input',()=>draftStore.set('hub-task-create-draft-'+key,input.value));
+      }
       const repo=field(form,'程式庫（選填）','repo');
       const kind=field(form,'類型','kind',{values:Object.entries(kinds),value:'code'});
       const priority=field(form,'優先順序','priority',{values:priorities.map(p=>[p,p]),value:'P2'});
@@ -273,6 +297,7 @@
         const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
         if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
         await api('',payload);
+        for(const key of ['title','requirements','acceptance']) draftStore.set('hub-task-create-draft-'+key,'');
         dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
       });
       body.append(form);
@@ -343,8 +368,15 @@
           const note=ev.kind==='comment'||ev.kind==='note'||ev.eventType==='note'||(from!=null&&from===to);
           const line=node('li',note?'is-comment':'');
           const ts=typeof ev.at==='number'?ev.at:Date.parse(ev.at);
-          line.append(node('strong','',(note?'進度備註':'狀態變更')+'・'+person(ev.actor,'未確認')),
-            node('p','task-board-meta',Number.isFinite(ts)?time.format(ts)+'（台北時間）':'時間未確認'));
+          line.append(node('strong','',(note?'進度備註':'狀態變更')+'・'+person(ev.actor,'未確認')));
+          if (Number.isSafeInteger(ev.id)) {
+            const evBtn = button('留言 #' + ev.id, e => copyQuote(
+              '📌 看板 #' + id + ' 留言 #' + ev.id + ': ' + excerpt(ev.note || ''), e.currentTarget), 'task-quote-id');
+            evBtn.title = '複製引用（看板 #' + id + ' 留言 #' + ev.id + '），貼給 Claude 就能查這則';
+            evBtn.setAttribute('aria-label', evBtn.title);
+            line.append(evBtn);
+          }
+          line.append(node('p','task-board-meta',Number.isFinite(ts)?time.format(ts)+'（台北時間）':'時間未確認'));
           if(!note && to) line.append(node('p','',(from?labels[from]+' → ':'')+(labels[to]||'未確認')));
           if(ev.note) line.append(node('p','task-multiline',ev.note));
           history.append(line);
@@ -354,9 +386,13 @@
 
         const form=node('form','task-form');
         const note=field(form,'新增進度備註','note',{multiline:true,required:true});
+        note.id='task-note-'+id;
+        note.value=draftStore.get('hub-task-note-draft-'+id);
+        note.addEventListener('input',()=>draftStore.set('hub-task-note-draft-'+id,note.value));
         formAction(form,'儲存備註',async()=>{
           if(!note.value.trim()) throw new Error('請輸入備註。');
           await api('/'+encodeURIComponent(id)+'/note',{note:note.value.trim()});
+          draftStore.set('hub-task-note-draft-'+id,'');
           await reload().catch(error=>{status.textContent=error.message;});
           if(dialog.open && seq===detailSeq) await showDetail(id,opener);
         });
@@ -368,11 +404,15 @@
           box.append(title);
           if(confirm) box.append(node('p','','確定要取消這件任務嗎？'));
           const reasonInput=reason?field(box,'原因','note',{multiline:true,required:true}):null;
+          if(reasonInput){reasonInput.id='task-reason-'+id+'-'+to;
+            reasonInput.value=draftStore.get('hub-task-reason-draft-'+id+'-'+to);
+            reasonInput.addEventListener('input',()=>draftStore.set('hub-task-reason-draft-'+id+'-'+to,reasonInput.value));}
           box.append(button('返回',()=>box.remove()));
           formAction(box,confirm?'確定取消':'確認變更',async()=>{
             const note=reasonInput?.value.trim();
             if(reason && !note) throw new Error('請填寫原因。');
             await api('/'+encodeURIComponent(id)+'/transition',{to,...(note?{note}:{})});
+            if(reason) draftStore.set('hub-task-reason-draft-'+id+'-'+to,'');
             await reload().catch(error=>{status.textContent=error.message;});
             if(dialog.open && seq===detailSeq) await showDetail(id,opener);
           });

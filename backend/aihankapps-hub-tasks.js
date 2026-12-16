@@ -279,7 +279,7 @@ function present(task, now, holder = null) {
     };
 }
 function presentEvent(row) {
-    return { taskId: Number(row.task_id), actor: row.actor, fromStatus: row.from_status,
+    return { id: Number(row.id), taskId: Number(row.task_id), actor: row.actor, fromStatus: row.from_status,
         toStatus: row.to_status, note: row.note, at: isoMs(row.at) };
 }
 
@@ -532,6 +532,14 @@ async function detail(pool, id, now, holder = null) {
         attachments: await listAttachments(pool, id) };
 }
 
+// #70: 子卡留言憑 ID 查全文；權限與讀任務詳情相同（已登入的看板讀者），不放寬。
+async function getEvent(pool, id, eventId) {
+    const row = (await pool.query(`SELECT * FROM ${EVENT_TABLE} WHERE task_id = $1 AND id = $2`,
+        [id, eventId])).rows[0];
+    if (!row) fail('TASK_NOT_FOUND');
+    return presentEvent(row);
+}
+
 function taskId(value) {
     const id = Number(value);
     if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('TASK_NOT_FOUND');
@@ -619,6 +627,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     });
     api.get('/', guard(async (req, res) => res.json({ success: true, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
     api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
+    api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
+        event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
     api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now, await getHolder()) })));
     api.post('/:id/attachments', guard(async (req, res) => res.status(201).json({ success: true,
