@@ -441,10 +441,17 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         }
         let claimedBy = task.claimed_by;
         if (task.status !== 'open' && input.coder && input.coder !== 'dot' && claimedBy !== input.coder) {
-            await assertSlot(client, input.coder, task.kind, holder, id);
+            // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
+            // non-active state) hands claimedBy over without the TASK_LIMIT check.
+            if (ACTIVE.includes(task.status)) await assertSlot(client, input.coder, task.kind, holder, id);
             claimedBy = input.coder;
         }
-        const blockedBy = task.blocked_by && task.blocked_by === task.coder && claimedBy !== task.blocked_by
+        // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
+        // (dot-coded cards are blocked by their assignee, not by coder='dot') or the old coder —
+        // so waitingFor and unblock rights move to the new coder together.
+        const blockedBy = task.blocked_by &&
+            (task.blocked_by === task.claimed_by || task.blocked_by === task.coder) &&
+            claimedBy !== task.blocked_by
             ? claimedBy : task.blocked_by;
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET coder = $2, reviewer = $3, claimed_by = $4,
             blocked_by = $5, updated_at = clock_timestamp() WHERE id = $1 RETURNING *`,

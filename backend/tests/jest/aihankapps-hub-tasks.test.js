@@ -978,6 +978,35 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await patch(client, 1, HOLDER, body).expect(400);
     });
 
+    test('reassigning a blocked dot card moves blockedBy/waitingFor and unblock rights to the new coder', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'dot', reviewer: HOLDER }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'blocked', { note: '等外部' }).expect(200);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', blockedBy: 'muse-2', waitingFor: 'muse-2' });
+        await move(client, 1, 'muse-8', 'claimed').expect(409);
+        await move(client, 1, 'muse-2', 'claimed').expect(200);
+    });
+
+    test('awaiting_acceptance reassigns to a busy muse without TASK_LIMIT; reviewing still checks the slot', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'coding').expect(200);
+        await move(client, 1, 'muse-8', 'reviewing', { prUrl: PR }).expect(200);
+        // muse-2 already holds a claimed card.
+        await create(client, 'commander', { ...BODY, coder: 'muse-2', reviewer: HOLDER }).expect(201);
+        await claim(client, 2, 'muse-2').expect(200);
+        // reviewing is ACTIVE: reassigning to the busy muse is refused.
+        expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 1, HOLDER, 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, 'muse-8', 'awaiting_acceptance', { evidence: '驗證通過' }).expect(200);
+        // awaiting_acceptance occupies no slot: the same reassign now succeeds.
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', status: 'awaiting_acceptance' });
+    });
+
     test('accepted/cancelled cards cannot be patched', async () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
