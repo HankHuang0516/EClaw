@@ -276,10 +276,11 @@
       if (foot.children.length && !message.edited) item.append(foot);
       return item;
     }
-    function renderChat() {
+    function renderChat(force) {
       // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
-      // 新訊息等視窗關閉後下一輪輪詢再畫。
-      if (window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) {
+      // 新訊息等視窗關閉後下一輪輪詢再畫。失權清除（force）例外：舊訊息必須
+      // 立刻從畫面消失，不能因彈窗開著就留著（Dot 安全審必修）。
+      if (!force && window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) {
         return;
       }
       const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
@@ -306,10 +307,13 @@
         if (error && (error.status === 401 || error.status === 403)) {
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
+          // The task popup (opened from a chat reference) closes and empties too,
+          // and the redraw is forced so no old message stays behind it.
           chatMessages.clear();
           chatSeq = 0;
           editingId = null;
-          renderChat();
+          if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+          renderChat(true);
         }
       }
     }
@@ -337,7 +341,8 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
-      renderChat();
+      if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+      renderChat(true);
     }) : null;
     let expanded = false;
     const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open

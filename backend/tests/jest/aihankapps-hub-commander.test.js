@@ -1799,5 +1799,95 @@ describe('commander chat (#43)', () => {
         expect(tasksSource).toContain('showDetail(id,target,true)');
         expect(tasksSource).toContain('e.target===dialog');
         expect(tasksSource).toContain('task-detail-meta');
+        // Loss path empties the dialog instead of leaving task details in hidden DOM.
+        expect(tasksSource).toContain('dialog.replaceChildren()');
+        expect(tasksSource).toContain('window.HubTasks.closeTask=closeTask');
+    });
+
+    test('#83 task popup open: 401/403 loss still clears old messages, draft and popup', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        async function scenario(lostStatus) {
+            const store = new Map();
+            let pollFn = null;
+            let lost = false;
+            const fetch = async url => (lost && url.includes('/commander/chat'))
+                ? { ok: false, status: lostStatus, json: async () => ({ success: false }) }
+                : { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                    ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                        commandsEnabled: false, history: [], staleQueued: 0 } }
+                    : url.includes('/commander/chat')
+                        ? { success: true, holder: 'muse-5', me: 'muse-5', seq: 1, messages: [
+                            { id: 1, seq: 1, author: 'muse-5', body: '看板 #83 舊訊息全文', createdAt: EPOCH,
+                                edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                        : { success: true, commands: [] } };
+            const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+                window: { innerWidth: 390, confirm: () => true,
+                    setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+                sessionStorage: { getItem: k => store.get(k) ?? null,
+                    get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                    setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+                fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+            // Task popup opens after messages render: normal polls must not rebuild,
+            // but loss must force-clear.
+            let taskOpen = false;
+            let closeCalls = 0;
+            sandbox.window.HubTasks = { openTask: () => {}, isTaskOpen: () => taskOpen,
+                closeTask: () => { closeCalls++; taskOpen = false; } };
+            const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+            const root = new El('div');
+            sandbox.window.HubCommander.mount(root);
+            await flush();
+            const drafts = sandbox.window.HubDrafts;
+            drafts.verify('muse-5', 'tasks');
+            drafts.set('task-note-83', '看板草稿');
+            const chatInput = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+            chatInput.value = '對話草稿'; chatInput.dispatch('input');
+            expect(root.textContent).toContain('舊訊息全文');
+            taskOpen = true; // reader opened the task popup from the reference
+            lost = true;
+            pollFn();
+            await flush();
+            return { root, store, chatInput, closeCalls: () => closeCalls, taskOpen: () => taskOpen };
+        }
+        // 403 chat loss with popup open: old message gone from DOM, popup closed,
+        // chat draft cleared, board draft (still authorized) untouched.
+        const a = await scenario(403);
+        expect(a.closeCalls()).toBeGreaterThan(0);
+        expect(a.taskOpen()).toBe(false);
+        expect(a.root.textContent).not.toContain('舊訊息全文');
+        expect(a.chatInput.value).toBe('');
+        expect(a.store.get('hub-draft:muse-5:task-note-83')).toBe('看板草稿');
+        expect([...a.store.keys()].filter(k => k.includes(':commander-'))).toEqual([]);
+        // 401 full loss with popup open: everything cleared, nothing restored.
+        const b = await scenario(401);
+        expect(b.closeCalls()).toBeGreaterThan(0);
+        expect(b.taskOpen()).toBe(false);
+        expect(b.root.textContent).not.toContain('舊訊息全文');
+        expect(b.chatInput.value).toBe('');
+        expect(b.store.size).toBe(0);
     });
 });

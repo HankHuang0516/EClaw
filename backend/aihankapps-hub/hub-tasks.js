@@ -169,6 +169,10 @@
     dialog.addEventListener('close',()=>{++detailSeq; if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
     // #83 點背景關閉（Esc 與關閉按鈕本來就有）；點視窗內容不關。
     dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
+    // 失權清除：關閉任務卡視窗並清空內容，任務詳情不留在隱藏的 dialog 裡；
+    // detailSeq 遞增作廢進行中的詳情請求，晚到的舊回應不會把內容寫回。
+    const closeTask=()=>{ ++detailSeq; if(dialog.open) dialog.close(); dialog.replaceChildren(); };
+    const offClear=drafts.onClear ? drafts.onClear(closeTask) : null;
     section.append(summary,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
@@ -181,7 +185,7 @@
       });
       const data=await response.json().catch(()=>null);
       if(response.status===401) drafts.clear();
-      else if(response.status===403 && !body && path==='') drafts.forbidden('tasks');
+      else if(response.status===403 && !body && path==='') { closeTask(); drafts.forbidden('tasks'); }
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error;
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
@@ -443,8 +447,9 @@
     const openTask=(id,target)=>{ if(Number.isSafeInteger(id)&&id>0) showDetail(id,target,true); };
     window.HubTasks.openTask=openTask;
     window.HubTasks.isTaskOpen=()=>dialog.open;
-    return ()=>{controller.abort();if(disposeCommander) disposeCommander();if(dialog.open) dialog.close();
-      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;}};
+    window.HubTasks.closeTask=closeTask;
+    return ()=>{controller.abort();if(offClear) offClear();if(disposeCommander) disposeCommander();closeTask();
+      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;}};
   }
 
   window.HubTasks={mount};
