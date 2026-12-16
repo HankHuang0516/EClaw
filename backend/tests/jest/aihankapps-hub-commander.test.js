@@ -150,7 +150,8 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
-                created_at: args[3], edited_at: null, seen_by: null, seen_at: null };
+                created_at: args[3], edited_at: null, seen_by: null, seen_at: null,
+                image: args[4] || null, image_type: args[5] || null };
             data.chat.push(m); return rows([m]);
         }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE seq')) {
@@ -1042,6 +1043,48 @@ describe('commander chat (#43)', () => {
         for (let i = 0; i < 8; i++) await new Promise(setImmediate);
         const after = root.findAll('textarea').find(t => t.value === '打到一半');
         expect(after).toBe(editor); // same element, typed text and focus survive
+    });
+
+    test('#93 pasted image: image-only send, readers fetch bytes, others 403, headers safe', async () => {
+        const { client } = await seatedChat();
+        const png = Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3]);
+        const msg = await client.post(chat).set(auth('admin'))
+            .send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
+        expect(msg.body.message.image).toEqual({ type: 'image/png', size: png.length });
+        expect(JSON.stringify(msg.body)).not.toContain(png.toString('base64')); // list never carries bytes
+        const id = msg.body.message.id;
+        for (const who of ['admin', 'commander', 'console', 'muse-5']) {
+            const res = await client.get(chat + '/' + id + '/image').set(auth(who)).buffer(true).expect(200);
+            expect(res.headers['content-type']).toMatch(/image\/png/);
+            expect(res.headers['x-content-type-options']).toBe('nosniff');
+            expect(res.headers['content-security-policy']).toContain('sandbox');
+            expect(Buffer.from(res.body)).toEqual(png);
+        }
+        await client.get(chat + '/' + id + '/image').set(auth('muse-6')).expect(403);
+        await client.get(chat + '/' + id + '/image').set(auth('dot')).expect(403);
+        await client.get(chat + '/' + id + '/image').expect(401);
+        const text = await client.post(chat).set(auth('admin')).send({ body: '純文字還行' }).expect(201);
+        expect(text.body.message.image).toBeNull();
+        await client.get(chat + '/' + text.body.message.id + '/image').set(auth('admin')).expect(404);
+    });
+
+    test('#93 image validation: non-image, svg, type mismatch, bad base64, oversize all 400', async () => {
+        const { client } = await seatedChat();
+        const b64 = buf => buf.toString('base64');
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: b64(Buffer.from('not an image')) } }).expect(400);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/svg+xml', data: b64(Buffer.from('<svg onload=alert(1)>')) } }).expect(400);
+        const png = Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/jpeg', data: b64(png) } }).expect(400); // declared type must match magic
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: '!!!not-base64!!!' } }).expect(400);
+        const big = Buffer.concat([png, Buffer.alloc(commander.CHAT_IMAGE_MAX)]);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: b64(big) } }).expect(413); // over the JSON cap
+        await client.post(chat).set(auth('admin')).send({ body: '',
+            image: { type: 'image/png', data: b64(png), name: '../../evil.png' } }).expect(400); // no filename field
     });
 
     test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {

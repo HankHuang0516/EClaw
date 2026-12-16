@@ -1,4 +1,4 @@
-/* global document, window, fetch, navigator */
+/* global document, window, fetch, navigator, URL, FileReader */
 (function () {
   'use strict';
 
@@ -133,7 +133,10 @@
     const chatSend = node('button', 'btn commander-chat-send', '送出');
     chatSend.type = 'button';
     chatForm.append(chatInput, chatSend);
-    chatBox.append(chatTitle, chatList, chatNote, chatForm);
+    // #93 Ctrl+V 貼圖：預覽可移除，送出時才上傳；草稿只存文字，圖片不進 sessionStorage。
+    const chatPreview = node('div', 'commander-chat-preview');
+    chatPreview.hidden = true;
+    chatBox.append(chatTitle, chatList, chatNote, chatPreview, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
     const ops = node('div', 'commander-ops');
     ops.append(node('h3', 'commander-ops-title', '營運摘要'));
@@ -201,7 +204,14 @@
         item.append(editor, row);
         return item;
       }
-      item.append(node('p', 'commander-chat-body', message.body));
+      if (message.image) {
+        const img = node('img', 'commander-chat-image');
+        img.src = endpoint + '/commander/chat/' + message.id + '/image';
+        img.alt = '訊息附圖';
+        img.setAttribute('loading', 'lazy');
+        item.append(img);
+      }
+      if (message.body) item.append(node('p', 'commander-chat-body', message.body));
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
         const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
@@ -258,20 +268,75 @@
           chatMessages.clear();
           chatSeq = 0;
           editingId = null;
+          clearPendingImage();
           renderChat();
         }
       }
     }
+    const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
+    const CHAT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    let pendingImage = null; // { file, url }
+    function clearPendingImage() {
+      if (pendingImage) URL.revokeObjectURL(pendingImage.url);
+      pendingImage = null;
+      chatPreview.hidden = true;
+      chatPreview.replaceChildren();
+    }
+    function showPendingImage(file) {
+      clearPendingImage();
+      const url = URL.createObjectURL(file);
+      pendingImage = { file, url };
+      const img = node('img', 'commander-chat-preview-img');
+      img.src = url;
+      img.alt = '待送出的圖片預覽';
+      const remove = node('button', 'btn commander-chat-preview-remove', '移除圖片');
+      remove.type = 'button';
+      remove.addEventListener('click', () => { clearPendingImage(); chatNote.textContent = ''; });
+      chatPreview.append(img, remove);
+      chatPreview.hidden = false;
+    }
+    chatInput.addEventListener('paste', event => {
+      const items = event.clipboardData && event.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.kind !== 'file') continue;
+        event.preventDefault();
+        const file = item.getAsFile();
+        if (!file || !CHAT_IMAGE_TYPES.includes(file.type)) {
+          chatNote.textContent = '只能貼上 PNG、JPEG、GIF 或 WebP 圖片';
+          return;
+        }
+        if (file.size > CHAT_IMAGE_MAX) {
+          chatNote.textContent = '圖片太大了，上限 3MB';
+          return;
+        }
+        showPendingImage(file);
+        chatNote.textContent = '已貼上圖片，送出前可以移除';
+        return;
+      }
+    });
+    function readImageBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+        reader.onerror = () => reject(new Error('read failed'));
+        reader.readAsDataURL(file);
+      });
+    }
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
-      if (!body) return;
+      if (!body && !pendingImage) return;
       chatSend.disabled = true;
       try {
-        const data = await chatApi('/commander/chat', { body });
+        const payload = { body };
+        if (pendingImage) payload.image = { type: pendingImage.file.type,
+          data: await readImageBase64(pendingImage.file) };
+        const data = await chatApi('/commander/chat', payload);
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
         drafts.set('commander-chat', '');
+        clearPendingImage();
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat();
       } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
@@ -286,6 +351,7 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
+      clearPendingImage();
       renderChat();
     }) : null;
     let expanded = false;

@@ -187,3 +187,10 @@
   font-size: 12px; font-weight: 700; cursor: pointer; min-height: 32px;
 }
 .commander-chat-id:hover { color: var(--ink); }
+
+/* #93 貼圖預覽與訊息圖片：寬度不超出泡泡，手機 390 不橫向溢出。 */
+.commander-chat-image { display: block; max-width: 100%; max-height: 320px; border-radius: 12px; margin-bottom: 6px; }
+.commander-chat-preview { display: flex; gap: 10px; align-items: center; margin-top: 10px; min-width: 0; }
+.commander-chat-preview[hidden] { display: none; }
+.commander-chat-preview-img { max-width: 160px; max-height: 120px; border-radius: 10px; border: 1px solid var(--line); }
+.commander-chat-preview-remove { min-height: 40px; color: var(--ink); flex: none; }

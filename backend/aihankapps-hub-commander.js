@@ -60,7 +60,9 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${CHAT_TABLE} (
         id BIGSERIAL PRIMARY KEY, seq BIGINT NOT NULL UNIQUE, author TEXT NOT NULL, body TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), edited_at TIMESTAMPTZ,
-        seen_by TEXT, seen_at TIMESTAMPTZ)`,
+        seen_by TEXT, seen_at TIMESTAMPTZ, image BYTEA, image_type TEXT)`,
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS image BYTEA`,
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS image_type TEXT`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_seq_idx ON ${CHAT_TABLE} (seq)`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_author ON ${CHAT_TABLE} (author, created_at DESC)`,
     `CREATE TABLE IF NOT EXISTS ${CHAT_EDIT_TABLE} (
@@ -526,6 +528,25 @@ function chatBody(value) {
     if (!cleaned || cleaned.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
     return maskSecrets(cleaned);
 }
+// #93 pasted image: one per message, stored as bytes in the chat row. Type comes from the
+// magic bytes only (declared type and any filename are never trusted); SVG is refused because
+// it can carry script. Served back only to chat readers, nosniff + sandboxed CSP, never executed.
+const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
+function chatImage(value) {
+    if (value === undefined || value === null) return null;
+    shape(value, ['type', 'data']);
+    if (typeof value.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.data)
+        || value.data.length % 4 !== 0) fail('COMMANDER_SHAPE');
+    const bytes = Buffer.from(value.data, 'base64');
+    if (!bytes.length || bytes.length > CHAT_IMAGE_MAX) fail('COMMANDER_SHAPE');
+    const type = bytes.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])) ? 'image/png'
+        : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg'
+        : bytes.subarray(0, 6).toString('ascii') === 'GIF87a' || bytes.subarray(0, 6).toString('ascii') === 'GIF89a' ? 'image/gif'
+        : bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP' ? 'image/webp'
+        : null;
+    if (!type || (value.type !== undefined && value.type !== type)) fail('COMMANDER_SHAPE');
+    return { bytes, type };
+}
 function presentChat(row, editCounts) {
     const seen = !!row.seen_at && (!row.edited_at || isoMs(row.seen_at) >= isoMs(row.edited_at));
     return {
@@ -533,6 +554,7 @@ function presentChat(row, editCounts) {
         createdAt: isoMs(row.created_at), edited: !!row.edited_at, editedAt: isoMs(row.edited_at),
         versions: 1 + (editCounts.get(Number(row.id)) || 0),
         seen, seenBy: seen ? row.seen_by : null, seenAt: seen ? isoMs(row.seen_at) : null,
+        image: row.image ? { type: row.image_type, size: row.image.length } : null,
     };
 }
 async function chatEditCounts(pool, ids) {
@@ -590,11 +612,12 @@ async function readChat(pool, actor, id) {
     return presentChat(msg, await chatEditCounts(pool, [id]));
 }
 async function createChat(pool, actor, body, { now = Date.now } = {}) {
-    shape(body, ['body']);
+    shape(body, ['body', 'image']);
     const row = await seatRow(pool);
     const author = chatAuthor(actor, row.holder);
     if (!author) fail('COMMANDER_FORBIDDEN'); // console, non-holder muse, dot, empty-seat muse
-    const cleaned = chatBody(body.body);
+    const image = chatImage(body.image);
+    const cleaned = image && !(typeof body.body === 'string' && body.body.trim()) ? '' : chatBody(body.body);
     const limit = author === 'hank' ? CHAT_LIMITS.hank
         : author === 'commander' ? CHAT_LIMITS.commander : CHAT_LIMITS.holder;
     const created = await transaction(pool, async client => {
@@ -603,8 +626,9 @@ async function createChat(pool, actor, body, { now = Date.now } = {}) {
             WHERE author = $1 AND created_at >= $2`, [author, new Date(now() - HOUR_MS)])).rows[0];
         if (recent.n >= limit) fail('COMMANDER_RATE_LIMIT');
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
-        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at)
-            VALUES ($1, $2, $3, $4) RETURNING *`, [seq, author, cleaned, new Date(now())])).rows[0];
+        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at, image, image_type)
+            VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [seq, author, cleaned, new Date(now()), image ? image.bytes : null, image ? image.type : null])).rows[0];
     });
     return presentChat(created, new Map());
 }
@@ -647,10 +671,18 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
     return presentChat(updated, await chatEditCounts(pool, [id]));
 }
 
+async function readChatImage(pool, actor, id) {
+    await requireChatReader(pool, actor);
+    const msg = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
+    if (!msg || !msg.image) fail('COMMANDER_NOT_FOUND');
+    return { bytes: msg.image, type: msg.image_type };
+}
+
 // ---- routes -----------------------------------------------------------------------------------------------------
 function mount(router, { getPool, secret, isAdmin, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '32kb' });
+    const parseChatJson = express.json({ limit: '5mb' }); // #93: base64 image up to 3MB
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
@@ -674,7 +706,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         if (!isReady()) return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         return next();
     });
-    const json = (req, res, next) => parseJson(req, res, error => {
+    const json = (req, res, next) => (req.method === 'POST' && req.path === '/commander/chat'
+        ? parseChatJson : parseJson)(req, res, error => {
         if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'COMMANDER_SHAPE');
         return next();
     });
@@ -710,6 +743,13 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
         message: await createChat(getPool(), req.commanderActor, req.body, { now }) })));
+    api.get('/commander/chat/:id/image', guard(async (req, res) => {
+        const image = await readChatImage(getPool(), req.commanderActor, idOf(req.params.id));
+        res.set({ 'Content-Type': image.type, 'Content-Length': image.bytes.length,
+            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="chat-image"' });
+        return res.end(image.bytes);
+    }));
     api.get('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
         message: await readChat(getPool(), req.commanderActor, idOf(req.params.id)) })));
     api.patch('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
@@ -723,5 +763,5 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, mount,
+    validateCommand, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
 };
