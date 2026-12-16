@@ -122,6 +122,17 @@
     return data;
   }
 
+  async function apiRaw(path, file) {
+    const response = await fetch(endpoint + path, { method: 'POST', credentials: 'same-origin',
+      cache: 'no-store', headers: { 'Content-Type': file.type }, body: file });
+    const data = await response.json().catch(() => null);
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403) chatEpoch++;
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
+    return data;
+  }
   function mount(el) {
     const section = node('section', 'commander-seat');
     const heading = node('header', 'commander-head');
@@ -361,23 +372,19 @@
         return;
       }
     });
-    function readImageBase64(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-        reader.onerror = () => reject(new Error('read failed'));
-        reader.readAsDataURL(file);
-      });
-    }
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
       if (!body && !pendingImage) return;
+      // Dot #93-2: capture epoch+pending identity; loss/dispose/remove during the
+      // async send must not let the old flow post or write back.
+      const epoch = chatEpoch;
+      const pending = pendingImage;
       chatSend.disabled = true;
       try {
-        const payload = { body };
-        if (pendingImage) payload.image = { type: pendingImage.file.type,
-          data: await readImageBase64(pendingImage.file) };
-        const data = await chatApi('/commander/chat', payload);
+        const data = pending
+          ? await apiRaw('/commander/chat/image?body=' + encodeURIComponent(body), pending.file)
+          : await chatApi('/commander/chat', { body });
+        if (epoch !== chatEpoch || disposed || pendingImage !== pending) return;
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
@@ -516,6 +523,7 @@
       chatSeq = 0;
       editingId = null;
       opened.clear();
+      clearPendingImage();
       chatList.replaceChildren();
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);

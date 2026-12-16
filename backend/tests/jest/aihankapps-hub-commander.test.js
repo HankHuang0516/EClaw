@@ -223,6 +223,7 @@ async function setup(options = {}) {
         sendMessage: async (client, fromId, mail) => { mailbox.validateMessage(fromId, mail); pool.data.mail.push({ fromId, ...mail }); return {}; },
         log: { error: jest.fn() },
     });
+    app.use(express.json({ limit: '100kb' })); // production global parser (Dot #93-1)
     app.use(API, router);
     return { client: await request(app), pool };
 }
@@ -1108,17 +1109,17 @@ describe('commander chat (#43)', () => {
         }
         const big = validPng(commander.CHAT_IMAGE_MAX + 8);
         await client.post(chat).set(auth('admin')).send({ body: 'x',
-            image: { type: 'image/png', data: b64(big) } }).expect(400); // over 3MB: shape cap, under 5mb JSON
+            image: { type: 'image/png', data: b64(big) } }).expect(413); // global JSON cap (Dot #93-1)
         await client.post(chat).set(auth('admin')).send({ body: '',
             image: { type: 'image/png', data: b64(png), name: '../../evil.png' } }).expect(400); // no filename field
     });
 
     test('#93 large images pass the chat parser; other endpoints keep 32kb; list selects no bytes', async () => {
         const { client, pool } = await seatedChat();
-        for (const size of [100 * 1024, commander.CHAT_IMAGE_MAX - 1024]) {
+        for (const size of [100 * 1024, 2 * 1024 * 1024]) {
             const png = validPng(size);
-            const msg = await client.post(chat).set(auth('admin'))
-                .send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
+            const msg = await client.post(chat + '/image').set(auth('admin'))
+                .set('Content-Type', 'image/png').send(png).expect(201); // raw skips global JSON cap
             expect(msg.body.message.image).toEqual({ type: 'image/png', size });
             const res = await client.get(chat + '/' + msg.body.message.id + '/image')
                 .set(auth('admin')).buffer(true).expect(200);
@@ -1130,7 +1131,7 @@ describe('commander chat (#43)', () => {
         pool.data.queries.length = 0;
         const list = await client.get(chat).set(auth('admin')).expect(200);
         expect(list.body.messages.filter(m => m.image).map(m => m.image.size))
-            .toEqual([100 * 1024, commander.CHAT_IMAGE_MAX - 1024]);
+            .toEqual([100 * 1024, 2 * 1024 * 1024]);
         const chatQueries = pool.data.queries.filter(q => q.includes('FROM aihankapps_hub_commander_chat '));
         expect(chatQueries.length).toBeGreaterThan(0);
         for (const q of chatQueries) {
@@ -1138,6 +1139,19 @@ describe('commander chat (#43)', () => {
             expect(q).not.toMatch(/SELECT image[, ]/); // bytes only via the image endpoint
             expect(q).toContain('octet_length(image) AS image_size');
         }
+    }, 60000);
+
+    test('#93 raw image endpoint: mismatch 400, oversize 413, body text kept', async () => {
+        const { client } = await seatedChat();
+        const png = validPng(200 * 1024);
+        const msg = await client.post(chat + '/image?body=' + encodeURIComponent('附圖說明')).set(auth('admin'))
+            .set('Content-Type', 'image/png').send(png).expect(201);
+        expect(msg.body.message.body).toBe('附圖說明');
+        expect(msg.body.message.image.size).toBe(200 * 1024);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'image/jpeg')
+            .send(validPng()).expect(400);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'image/png')
+            .send(validPng(commander.CHAT_IMAGE_MAX + 8)).expect(413);
     }, 60000);
 
     test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
