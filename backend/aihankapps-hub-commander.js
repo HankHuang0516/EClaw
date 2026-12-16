@@ -546,6 +546,16 @@ async function requireChatReader(pool, actor) {
     if (!['admin', 'commander', 'console'].includes(actor) && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     return row;
 }
+// Agent 動態 for the duty desk (Hank 2026-12-16: 「中樞的 Agent 動態上面有需留意的 總指揮都要去看」「這個必須要讓值班的指揮可以看到」).
+// The page draws it from the administrator-only /data answer, so the duty muse's passcode never saw it. Same readers
+// as the chat (administrator, commander, console, current holder), read-only, the snapshot as validated on import
+// (labels, states, numbers only); a former holder loses it with the seat.
+async function readAgents(pool, actor) {
+    await requireChatReader(pool, actor);
+    const row = (await pool.query("SELECT detail, collected_at FROM aihankapps_hub_sources WHERE id = 'agents'")).rows[0];
+    const agents = row && row.detail && row.detail.agents;
+    return { agents: agents || null, collectedAt: row ? isoMs(row.collected_at) : null };
+}
 async function listChat(pool, actor, query) {
     const row = await requireChatReader(pool, actor);
     const keys = Object.keys(query);
@@ -687,6 +697,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         review: await createReview(getPool(), req.commanderActor, req.body, { now }) })));
     api.get('/reviews', guard(async (req, res) => res.json({ success: true,
         reviews: await listReviews(getPool(), req.commanderActor, req.query) })));
+    api.get('/commander/agents', guard(async (req, res) => res.json({ success: true,
+        ...await readAgents(getPool(), req.commanderActor) })));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,

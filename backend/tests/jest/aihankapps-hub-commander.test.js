@@ -817,6 +817,39 @@ describe('third review: four small fixes', () => {
     });
 });
 
+describe('Agent 動態 for the duty desk (12/16)', () => {
+    const agents = API + '/commander/agents';
+    test('holder, commander, console and admin read the snapshot; other muses, dot and anonymous do not', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        for (const who of ['muse-5', 'commander', 'console', 'admin']) {
+            const res = await client.get(agents).set(auth(who)).expect(200);
+            expect(res.body.agents.nodes.map(n => n.id)).toContain('muse-5');
+            expect(typeof res.body.collectedAt).toBe('number');
+        }
+        await client.get(agents).set(auth('muse-6')).expect(403);
+        await client.get(agents).set(auth('dot')).expect(403);
+        await client.get(agents).expect(401);
+        await client.post(agents).set(auth('muse-5')).send({}).expect(404);
+    });
+
+    test('former holder loses it with the seat', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 1 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 1 }).expect(200);
+        await seatTo(client, 'muse-5', 'muse-6').expect(200);
+        await client.get(agents).set(auth('muse-5')).expect(403);
+        await client.get(agents).set(auth('muse-6')).expect(200);
+    });
+
+    test('no snapshot yet: null, not an error', async () => {
+        const { client } = await setup({ usage: null });
+        const res = await client.get(agents).set(auth('commander')).expect(200);
+        expect(res.body).toMatchObject({ success: true, agents: null, collectedAt: null });
+    });
+});
+
 describe('commander chat (#43)', () => {
     const chat = API + '/commander/chat';
     async function seatedChat() {
