@@ -24,6 +24,25 @@
       note.textContent = '已複製引用：' + text;
     } catch (_) { note.textContent = '沒辦法自動複製，請手動複製這串：' + text; }
   }
+  // #83 任務卡引用：看板 #N／任務卡 #N 與裸 #N 都可點（對話最常見寫法）。
+  // 裸 #N 靠前後文排除非任務卡：前面貼著英數字（如 cw#61）或 Hank/PR/訊息/留言/cw
+  // 直接帶 # 時不算，後面接 % 或小數不算。有前綴的引用不受 guard 影響
+  // （「Hank 看板 #83」是合法引用）。
+  function taskRefs(text) {
+    const source = String(text || '');
+    const refs = [];
+    const pattern = /(?:看板|任務卡|任務|卡片|board)\s*#([1-9]\d{0,5})(?![\d%])(?!\.\d)|#([1-9]\d{0,5})(?![\d%])(?!\.\d)/gi;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      if (match[2] != null) {
+        const before = source.slice(Math.max(0, match.index - 16), match.index);
+        if (/[A-Za-z0-9]$/.test(before)) continue;
+        if (/(?:中樞訊息|訊息|留言|Hank|PR|cw)\s*$/i.test(before)) continue;
+      }
+      refs.push({ id: Number(match[1] || match[2]), index: match.index, length: match[0].length });
+    }
+    return refs;
+  }
   // #70 草稿：身分隔離的分頁暫存（hub-drafts.js），驗證成功後才還原。
   const drafts = window.HubDrafts;
   const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
@@ -173,6 +192,28 @@
       return data;
     }
 
+    // #83：對話裡的任務卡引用變可點擊按鈕，開看板既有任務卡視窗（唯讀）；
+    // 其餘文字照舊 textContent，不經 HTML。
+    function richText(text) {
+      const source = String(text || '');
+      const parts = [];
+      let at = 0;
+      for (const ref of taskRefs(source)) {
+        if (ref.index > at) parts.push(node('span', '', source.slice(at, ref.index)));
+        const btn = node('button', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
+        btn.type = 'button';
+        btn.title = '開啟看板 #' + ref.id + ' 任務卡';
+        btn.setAttribute('aria-label', btn.title);
+        btn.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(ref.id, btn);
+          else chatNote.textContent = '任務卡視窗目前打不開，請重新整理';
+        });
+        parts.push(btn);
+        at = ref.index + ref.length;
+      }
+      if (at < source.length) parts.push(node('span', '', source.slice(at)));
+      return parts;
+    }
     function chatAuthorLabel(author) {
       if (author === 'hank') return 'Hank';
       if (author === 'commander') return 'Claude';
@@ -219,7 +260,9 @@
         item.append(editor, row);
         return item;
       }
-      item.append(node('p', 'commander-chat-body', message.body));
+      const bodyEl = node('p', 'commander-chat-body');
+      bodyEl.append(...richText(message.body));
+      item.append(bodyEl);
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
         const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
@@ -230,8 +273,11 @@
           if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
           try {
             const data = await chatApi('/commander/chat?history=' + message.id);
-            versionsBox.replaceChildren(...data.versions.map(v =>
-              node('p', 'commander-chat-version', stamp(v.at) + '：' + v.body)));
+            versionsBox.replaceChildren(...data.versions.map(v => {
+              const line = node('p', 'commander-chat-version', stamp(v.at) + '：');
+              line.append(...richText(v.body));
+              return line;
+            }));
             versionsBox.hidden = false;
           } catch (error) { if (!error || !error.stale) chatNote.textContent = '版本讀取失敗，請再試一次'; }
         });
@@ -248,7 +294,13 @@
       if (foot.children.length && !message.edited) item.append(foot);
       return item;
     }
-    function renderChat() {
+    function renderChat(force) {
+      // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
+      // 新訊息等視窗關閉後下一輪輪詢再畫。失權清除（force）例外：舊訊息必須
+      // 立刻從畫面消失，不能因彈窗開著就留著（Dot 安全審必修）。
+      if (!force && window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) {
+        return;
+      }
       const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
       chatList.replaceChildren(...ordered.map(chatItem));
       if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
@@ -271,12 +323,20 @@
         if (editingId === null) renderChat();
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
+      opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
+          // The task popup (opened from a chat reference) closes and empties too,
+          // and the redraw is forced so no old message stays behind it.
           chatMessages.clear();
           chatSeq = 0;
           editingId = null;
-          renderChat();
+          if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+          renderChat(true);
         }
       }
     }
@@ -304,12 +364,8 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
-      opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
-      opsBody.textContent = '正在讀取營運摘要…';
-      opsBody.hidden = true;
-      opsToggle.setAttribute('aria-expanded', 'false');
-      opsChevron.textContent = '▸ 展開';
-      renderChat();
+      if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+      renderChat(true);
     }) : null;
     let expanded = false;
     const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
@@ -433,5 +489,5 @@
     };
   }
 
-  window.HubCommander = { mount };
+  window.HubCommander = { mount, taskRefs };
 })();
