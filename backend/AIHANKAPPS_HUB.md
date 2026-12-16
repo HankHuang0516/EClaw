@@ -559,3 +559,7 @@ Anonymous: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Accept:
 The Timehut APP page includes ten privately stored operation GIFs with per-item comments, immutable response history and current C1–C7 coverage. See [AIHANKAPPS_HUB_QA.md](AIHANKAPPS_HUB_QA.md) for the admin/same-origin API, operator bridge, hourly feedback workflow and release-integration boundary. These add one narrow append-only HTTP write; the earlier descriptions of mutes/acks as the only writes are historical.
 
 Network path check (2026-11-30, monitor 1.12.0): the Timehut workers on the Mac reroute around an ISP block by themselves, so they can all be green while phones on the same line cannot reach the server. The monitor reports that path as worker `timehut-user-path` (coverage `network_path_check`); its issue `user_path_blocked` is a red (`crit`) alert in plain words, and `route_check_stale` / `route_check_unavailable` say the check itself stopped. It never raises `worker-off-*`, since there is no process.
+
+### 值班看 Agent 動態（12/16）
+
+`GET /api/aihankapps/hub/commander/agents`：跟中樞對話同一批人可讀（管理者、總指揮、console、現任值班 muse），唯讀，回 `{ agents, collectedAt }`（就是頁面 Agent 動態用的那份快照，只有標籤、狀態、數字）。換班後前一位立刻讀不到。原因：Agent 動態原本只放在管理者才讀得到的 `/data` 裡，值班 muse 的通行碼讀不到（Hank 12/16「這個必須要讓值班的指揮可以看到」）。
