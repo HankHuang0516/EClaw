@@ -112,6 +112,8 @@ function fakePool(initial = {}) {
                 const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
+            } else if (sql.includes('SET coder = $2, reviewer = $3, claimed_by = $4')) {
+                [next.coder, next.reviewer, next.claimed_by, next.blocked_by] = args.slice(1);
             } else {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer] = args.slice(1);
             }
@@ -908,5 +910,78 @@ describe('#70 event quote IDs', () => {
         // The list carries the verified identity the draft store keys on.
         const list = await client.get(API).set(auth(OWN)).expect(200);
         expect(list.body.me).toBe(OWN);
+    });
+});
+
+describe('#92 holder role sync (PATCH coder/reviewer)', () => {
+    const HOLDER = 'muse-10';
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    const note = (client, id, actor) => client.post(API + '/' + id + '/note').set(auth(actor)).send({ note: '留言' });
+
+    test('holder reassigns coder on an open card: waitingFor follows, new coder claims/notes, old coder blocked', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2', reason: '改派避免閒置' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: null, waitingFor: 'muse-2' });
+        await claim(client, 1, 'muse-8').expect(403);
+        await claim(client, 1, 'muse-2').expect(200);
+        await note(client, 1, 'muse-2').expect(200);
+        await note(client, 1, 'muse-8').expect(403);
+        // the sync event carries actor, old/new values and the reason
+        const sync = (await detail(client, 1, 'commander').expect(200)).body.events
+            .find(e => e.note && e.note.includes('欄位同步'));
+        expect(sync.actor).toBe(HOLDER);
+        expect(sync.note).toContain('coder: muse-8→muse-2');
+        expect(sync.note).toContain('改派避免閒置');
+    });
+
+    test('holder reassigns a claimed card: claimedBy moves, old coder cannot note or transition', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', waitingFor: 'muse-2' });
+        await note(client, 1, 'muse-8').expect(403);
+        await move(client, 1, 'muse-8', 'coding').expect(409);
+        await move(client, 1, 'muse-2', 'coding').expect(200);
+    });
+
+    test('changing reviewer while reviewing moves waitingFor to the new reviewer', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'coding').expect(200);
+        await move(client, 1, 'muse-8', 'reviewing', { prUrl: PR }).expect(200);
+        const res = await patch(client, 1, HOLDER, { reviewer: HOLDER }).expect(200);
+        expect(res.body.task).toMatchObject({ reviewer: HOLDER, waitingFor: HOLDER });
+        await move(client, 1, 'muse-9', 'coding', { note: '舊審退回' }).expect(409);
+    });
+
+    test('general muse cannot patch fields; commander/console/admin can', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        expect((await patch(client, 1, 'muse-8', { coder: 'muse-2' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await patch(client, 1, OTHER, { reviewer: 'muse-3' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
+        await patch(client, 1, 'console', { coder: 'muse-3' }).expect(200);
+        await patch(client, 1, 'admin', { coder: 'muse-4' }).expect(200);
+    });
+
+    test.each([
+        { coder: 'hank' }, { coder: 'muse-99' }, { reviewer: 'dot' },
+        { coder: HOLDER }, // coder === reviewer (self-review)
+        { coder: 'muse-2', reviewer: null }, // muse coder without reviewer
+        { title: 'x' }, {},
+    ])('invalid role patch %j is refused', async body => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await patch(client, 1, HOLDER, body).expect(400);
+    });
+
+    test('accepted/cancelled cards cannot be patched', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_TRANSITION');
     });
 });

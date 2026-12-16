@@ -409,6 +409,54 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     }).catch(constraintError);
 }
 
+
+// #92 role sync: the seat holder (and the existing commander/console/admin identities) may reassign
+// coder/reviewer on a live card. waitingFor is derived in present(), so updating the fields is enough
+// for it to follow the status (open→coder, reviewing→reviewer, awaiting→holder). A muse coder taking
+// over a claimed card also becomes claimed_by, so the new coder can note/transition and the old coder
+// loses both rights at once; on an open card claimed_by stays null and the new coder claims normally.
+function roleUpdateInput(task, actor, body, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, ['coder', 'reviewer', 'reason']);
+    if (body.coder === undefined && body.reviewer === undefined) fail('TASK_SHAPE');
+    if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+    const coder = body.coder === undefined ? task.coder : body.coder;
+    const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
+    if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
+    if (reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    if ((coder || reviewer) && task.kind !== 'code') fail('TASK_SHAPE');
+    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
+    return { coder, reviewer, reason: safeText(body.reason) };
+}
+
+async function updateRoles(pool, id, actor, body, now, holder = null) {
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const input = roleUpdateInput(task, actor, body, holder);
+        if (input.coder === task.coder && input.reviewer === (task.reviewer ?? null)) {
+            return present(task, now(), holder);
+        }
+        let claimedBy = task.claimed_by;
+        if (task.status !== 'open' && input.coder && input.coder !== 'dot' && claimedBy !== input.coder) {
+            await assertSlot(client, input.coder, task.kind, holder, id);
+            claimedBy = input.coder;
+        }
+        const blockedBy = task.blocked_by && task.blocked_by === task.coder && claimedBy !== task.blocked_by
+            ? claimedBy : task.blocked_by;
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET coder = $2, reviewer = $3, claimed_by = $4,
+            blocked_by = $5, updated_at = clock_timestamp() WHERE id = $1 RETURNING *`,
+        [id, input.coder, input.reviewer, claimedBy, blockedBy])).rows[0];
+        const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
+            ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') +
+            (input.reason ? ' 原因：' + input.reason : '');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        return present(updated, now(), holder);
+    }).catch(constraintError);
+}
+
 const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
     SELECT note FROM ${EVENT_TABLE} WHERE task_id = t.id AND to_status = 'blocked'
         AND from_status IS DISTINCT FROM to_status ORDER BY id DESC LIMIT 1
@@ -653,6 +701,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     }));
     api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
         req.body, now, sendMessage, await getHolder()) })));
+    api.patch('/:id', guard(async (req, res) => res.json({ success: true, task: await updateRoles(getPool(), taskId(req.params.id),
+        req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
         req.taskActor, req.body, now, await getHolder()) })));
     api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));
@@ -660,4 +710,4 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
 }
 
 module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT,
-    prepare, decideTransition, present, mount, compactTask, loadCompact, attachTasks, assignedOf };
+    prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, compactTask, loadCompact, attachTasks, assignedOf };
