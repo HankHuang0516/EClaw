@@ -6,6 +6,7 @@
   // 驗證成功後才還原；登出／換身分／401／403 清掉；像憑證的字只留記憶體、不落盤。
   const PREFIX = 'hub-draft:';
   let identity = null;
+  const sources = new Set(); // which surfaces verified this identity (commander/tasks)
   const memory = new Map(); // `${identity}:${key}` -> value（憑證樣式只在這裡）
   const bindings = []; // { input, key, fallback }
 
@@ -58,10 +59,20 @@
     const stored = get(binding.key);
     if (stored) binding.input.value = stored;
   }
+  // Chat calls Hank 'hank', the board list called the same admin 'admin': one person, one identity.
+  const normalize = id => (id === 'admin' ? 'hank' : id);
+  function prune() { // drop bindings whose input left the page (remounts would pile up)
+    for (let i = bindings.length - 1; i >= 0; i--) {
+      if (bindings[i].input.isConnected === false) bindings.splice(i, 1);
+    }
+  }
   // Called only with an identity the server just verified (chat `me` / tasks list `me`).
-  function verify(id) {
-    if (!id || typeof id !== 'string') return;
-    if (identity === id) { bindings.forEach(restore); return; }
+  function verify(rawId, source) {
+    if (!rawId || typeof rawId !== 'string') return;
+    const id = normalize(rawId);
+    prune();
+    if (identity === id) { if (source) sources.add(source); bindings.forEach(restore); return; }
+    sources.clear(); if (source) sources.add(source);
     const pending = identity ? null : new Map(memory); // typed before verification
     clearStored(); // 換身分：前一位的草稿不留、不還原
     identity = id;
@@ -72,9 +83,19 @@
   function clear() {
     clearStored();
     identity = null;
+    sources.clear();
+    prune();
     bindings.forEach(binding => { binding.input.value = binding.fallback || ''; });
   }
+  // 403 on one surface's identity read (e.g. chat poll for a muse who is not the holder)
+  // must not wipe drafts while another surface still verifies the same identity.
+  // Only when no verified surface remains is the identity treated as lost.
+  function forbidden(source) {
+    if (source) sources.delete(source);
+    if (!sources.size) clear();
+  }
   function bind(input, key, fallback) {
+    prune();
     const binding = { input, key, fallback: fallback || '' };
     bindings.push(binding);
     input.value = binding.fallback;
@@ -83,5 +104,5 @@
     return input;
   }
 
-  window.HubDrafts = { verify, clear, bind, get, set, looksCredential };
+  window.HubDrafts = { verify, clear, forbidden, bind, get, set, looksCredential };
 })();

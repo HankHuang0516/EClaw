@@ -89,7 +89,8 @@
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     const data = await response.json().catch(() => null);
-    if (response.status === 401 || response.status === 403) drafts.clear();
+    if (response.status === 401) drafts.clear();
+    else if (response.status === 403 && !body && /^\/commander\/chat(\?|$)/.test(path)) drafts.forbidden('commander');
     if (!response.ok || !data || data.success !== true) throw new Error('讀取失敗，請重新整理');
     return data;
   }
@@ -229,7 +230,7 @@
         if (disposed) return;
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
-        drafts.verify(data.me);
+        drafts.verify(data.me, 'commander');
         for (const message of data.messages) chatMessages.set(message.id, message);
         chatSeq = Math.max(chatSeq, data.seq || 0);
         renderChat();

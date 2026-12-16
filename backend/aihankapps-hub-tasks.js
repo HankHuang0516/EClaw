@@ -625,7 +625,7 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
             return next();
         });
     });
-    api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
+    api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
     api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
     api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));

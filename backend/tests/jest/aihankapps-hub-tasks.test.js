@@ -883,6 +883,13 @@ describe('#70 event quote IDs', () => {
         await client.get(API + '/' + id + '/events/' + ev.id).expect(401);
     });
 
+    test('#70 board list me is hank for admin (same identity as chat), others unchanged', async () => {
+        const { client } = await setup();
+        expect((await client.get(API).set(auth('admin')).expect(200)).body.me).toBe('hank');
+        expect((await client.get(API).set(auth('commander')).expect(200)).body.me).toBe('commander');
+        expect((await client.get(API).set(auth(OWN)).expect(200)).body.me).toBe(OWN);
+    });
+
     test('#70 role matrix: task detail and single event share the same read permission', async () => {
         const { client } = await setup();
         const created = await create(client).expect(201);

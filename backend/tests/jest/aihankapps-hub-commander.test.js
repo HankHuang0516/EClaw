@@ -1112,6 +1112,46 @@ describe('commander chat (#43)', () => {
         expect(drafts.get('commander-chat')).toBe('');
     });
 
+    test('#70 drafts: hank/admin are one identity, chat 403 keeps board draft, 401 clears all', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map();
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const sandbox = { window: {}, sessionStorage, console };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        const drafts = sandbox.window.HubDrafts;
+        const mk = () => ({ value: '', listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } });
+        const input = mk();
+        drafts.bind(input, 'task-note-70');
+        drafts.verify('hank', 'commander'); // chat poll identity
+        input.value = 'Hank 的草稿'; input.listeners.input();
+        drafts.verify('admin', 'tasks'); // board list identity for the same person
+        drafts.verify('hank', 'commander');
+        drafts.verify('admin', 'tasks');
+        expect(drafts.get('task-note-70')).toBe('Hank 的草稿');
+        const remount = mk();
+        drafts.bind(remount, 'task-note-70');
+        expect(remount.value).toBe('Hank 的草稿'); // restored after remount
+        // Board identity still valid, chat poll 403 (not holder): board draft survives.
+        drafts.forbidden('commander');
+        expect(drafts.get('task-note-70')).toBe('Hank 的草稿');
+        // Switching to another muse still clears.
+        drafts.verify('muse-6', 'tasks');
+        expect(drafts.get('task-note-70')).toBe('');
+        expect(store.size).toBe(0);
+        // 401 path (drafts.clear) wipes everything.
+        const input2 = mk();
+        drafts.bind(input2, 'task-note-70');
+        input2.value = '第二份'; input2.listeners.input();
+        expect(store.size).toBe(1);
+        drafts.clear();
+        expect(store.size).toBe(0);
+        expect(input2.value).toBe('');
+    });
+
     test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {
         const fs = require('fs');
         const path = require('path');

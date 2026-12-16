@@ -178,7 +178,8 @@
         ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
       });
       const data=await response.json().catch(()=>null);
-      if(response.status===401 || response.status===403) drafts.clear();
+      if(response.status===401) drafts.clear();
+      else if(response.status===403 && !body && path==='') drafts.forbidden('tasks');
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error;
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
@@ -232,7 +233,7 @@
       const data=await api();
       if(!Array.isArray(data.tasks)) throw new Error('目前讀不到任務。');
       if(controller.signal.aborted) return;
-      drafts.verify(data.me);
+      drafts.verify(data.me, 'tasks');
       tasks=data.tasks;
       paint();
     }
@@ -351,7 +352,7 @@
               headers:{'Content-Type':picked.type},body:picked
             });
             const data=await response.json().catch(()=>null);
-            if(response.status===401 || response.status===403) drafts.clear();
+            if(response.status===401) drafts.clear();
             if(!response.ok || data?.success!==true) {
               const errorCode=data?.code || data?.error?.code || data?.error;
               throw new Error(errors[errorCode] || '目前無法上傳附件。');

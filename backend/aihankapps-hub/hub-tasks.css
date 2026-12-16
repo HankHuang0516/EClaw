@@ -78,6 +78,6 @@
 .task-attachment{display:grid;gap:4px;padding:6px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel-2);color:var(--ink);font-size:12px;text-decoration:none;overflow-wrap:anywhere}
 .task-attachment img{display:block;width:100%;height:96px;object-fit:cover;border-radius:5px;background:var(--panel)}
 .task-attachment:hover{text-decoration:underline}
-.task-quote-id{border:1px solid var(--line-2);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700;cursor:pointer;min-height:24px;margin-inline-start:6px}
+.task-quote-id{border:1px solid var(--line-2);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700;cursor:pointer;min-height:32px;margin-inline-start:6px}
 .task-quote-id:hover{color:var(--ink)}
 .task-tags .task-quote-id{margin-inline-start:0}
