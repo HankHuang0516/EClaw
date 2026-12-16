@@ -24,7 +24,8 @@ pool.query = async (sql, values = []) => {
 if (/^CREATE/.test(sql.trim())) return { rows: []};
 if (sql.includes('SELECT COUNT(*)')) {
 const [from, since] = values;
-return { rows: [{ n: rows.filter(r => r.from_id === from && r.created_at >= since).length}]};
+const recent = rows.filter(r => r.from_id === from && r.created_at >= since);
+return { rows: [{ n: recent.length, oldest: recent.length ? new Date(Math.min(...recent.map(r => r.created_at.getTime()))) : null}]};
 }
 if (sql.includes('INSERT INTO aihankapps_hub_messages')) {
 const [from_id, to_id, type, re, urgent, body] = values;
@@ -169,6 +170,9 @@ await send(client, 'muse-4', { to: 'commander', type: 'info', body: '第 ' + (i 
 }
 const over = await send(client, 'muse-4', { to: 'commander', type: 'info', body: '第 61 則'}).expect(429);
 expect(over.body.error).toBe('MAILBOX_RATE_LIMIT');
+expect(over.body.detail).toMatchObject({ reason: 'rate_limit', limit: mailbox.PER_HOUR, remaining: 0 });
+expect(over.body.detail.nextAvailableAt).toBeGreaterThan(Date.now());
+expect(over.headers['retry-after']).toBeDefined();
 await send(client, 'muse-5', { to: 'commander', type: 'info', body: '別人不受影響'}).expect(200);
 });
 });
