@@ -19,6 +19,7 @@ const BODY = { title: '測試看板', requirements: '新增測試', acceptance: 
 const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, actor, '1') });
 const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN } : bearer(actor);
 const active = ['claimed', 'coding', 'reviewing', 'verifying', 'blocked'];
+const slot = ['claimed', 'coding', 'verifying', 'blocked']; // #103: reviewing holds no slot
 const terminal = ['cancelled', 'accepted'];
 
 // The mock emulates statement shapes and commit/rollback visibility. SQL race guarantees are the conditional
@@ -40,9 +41,10 @@ function fakePool(initial = {}) {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
         }
-        if (sql.startsWith('SELECT kind FROM aihankapps_hub_tasks')) {
-            return rows(board.filter(task => (task.claimed_by === args[0] || task.coder === args[0]) && active.includes(task.status) &&
-                (args[1] == null || task.id !== args[1])).map(task => ({ kind: task.kind })));
+        if (sql.startsWith('SELECT id, title, kind, status FROM aihankapps_hub_tasks')) {
+            return rows(board.filter(task => (task.claimed_by === args[0] || task.coder === args[0]) && slot.includes(task.status) &&
+                (args[1] == null || task.id !== args[1]))
+                .map(task => ({ id: task.id, title: task.title, kind: task.kind, status: task.status })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
             const [taskId, filename, mime, size, bytes, uploadedBy] = args;
@@ -118,8 +120,8 @@ function fakePool(initial = {}) {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
-            if (active.includes(next.status) && next.claimed_by && next.kind !== 'verify' &&
-                conflicting.some(other => active.includes(other.status) && other.claimed_by === next.claimed_by &&
+            if (slot.includes(next.status) && next.claimed_by && next.kind !== 'verify' &&
+                conflicting.some(other => slot.includes(other.status) && other.claimed_by === next.claimed_by &&
                     other.kind !== 'verify')) {
                 throw Object.assign(new Error('unique'), { code: '23505', constraint: 'aihankapps_hub_tasks_one_muse_main' });
             }
@@ -130,7 +132,7 @@ function fakePool(initial = {}) {
             Object.assign(item, next);
             return rows([item]);
         }
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_messages')) return rows([{ n: mail.length }]);
+        if (sql.startsWith('SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_messages')) return rows([{ n: mail.length, oldest: null }]);
         if (sql.startsWith('INSERT INTO aihankapps_hub_messages')) {
             mail.push(args);
             return rows([{ id: mail.length, created_at: new Date(EPOCH) }]);
@@ -229,7 +231,13 @@ describe('task board transition graph', () => {
         const targets = [...tasks.STATUSES, 'reopened', 'anything'];
         const allowed = new Set(rows.map(([from, to, actor]) => [from, to, actor].join('/')));
         for (const from of tasks.STATUSES) {
-            for (const actor of ['commander', 'admin']) allowed.add([from, 'cancelled', actor].join('/'));
+            for (const actor of ['commander', 'admin']) {
+                allowed.add([from, 'cancelled', actor].join('/'));
+                // #103: supervisors may also move reviewing/verifying straight to awaiting.
+                if (['reviewing', 'verifying'].includes(from)) {
+                    allowed.add([from, 'awaiting_acceptance', actor].join('/'));
+                }
+            }
             if (from !== 'blocked' && !terminal.includes(from)) {
                 for (const actor of [OWN, 'dot']) allowed.add([from, 'blocked', actor].join('/'));
             }
@@ -238,7 +246,14 @@ describe('task board transition graph', () => {
             for (const to of targets) {
                 for (const actor of actors) {
                     const key = [from, to, actor].join('/');
-                    if (!allowed.has(key)) expect(() => tasks.decideTransition({ ...task, status: from }, actor, input(to))).toThrow('TASK_TRANSITION');
+                    if (!allowed.has(key)) {
+                        // #103: reviewing/verifying → awaiting is holder-only, so a non-holder
+                        // muse/dot/console is refused 403 TASK_FORBIDDEN, not a bare 409.
+                        const holderOnly = ['reviewing', 'verifying'].includes(from) && to === 'awaiting_acceptance' &&
+                            !['commander', 'admin'].includes(actor) && !(from === 'verifying' && actor === OWN);
+                        expect(() => tasks.decideTransition({ ...task, status: from }, actor, input(to)))
+                            .toThrow(holderOnly ? 'TASK_FORBIDDEN' : 'TASK_TRANSITION');
+                    }
                 }
             }
         }
@@ -808,7 +823,8 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
         const verifying = await move(client, 1, REVIEWER, 'verifying', { mergeSha: SHA }).expect(200);
         expect(verifying.body.task).toMatchObject({ status: 'verifying', waitingFor: CODER, mergeSha: SHA });
-        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: '審的人附證據' }).expect(409);
+        // #103: verifying → awaiting is the coder's or the holder's move; the reviewer gets 403.
+        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: '審的人附證據' }).expect(403);
         await move(client, 1, CODER, 'awaiting_acceptance', { evidence: '本機測試通過' }).expect(200);
         await move(client, 1, 'commander', 'accepted').expect(200);
         expect(sendMessage.mock.calls.map(([, from, mail]) => [from, mail.to, mail.type])).toEqual([
@@ -989,7 +1005,7 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await move(client, 1, 'muse-2', 'claimed').expect(200);
     });
 
-    test('awaiting_acceptance reassigns to a busy muse without TASK_LIMIT; reviewing still checks the slot', async () => {
+    test('awaiting_acceptance and reviewing reassign to a busy muse without TASK_LIMIT (#103)', async () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
         await claim(client, 1, 'muse-8').expect(200);
@@ -998,8 +1014,10 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         // muse-2 already holds a claimed card.
         await create(client, 'commander', { ...BODY, coder: 'muse-2', reviewer: HOLDER }).expect(201);
         await claim(client, 2, 'muse-2').expect(200);
-        // reviewing is ACTIVE: reassigning to the busy muse is refused.
-        expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_LIMIT');
+        // #103: reviewing holds no slot, so reassigning to the busy muse succeeds too.
+        const reviewingPatch = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(reviewingPatch.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', status: 'reviewing' });
+        await patch(client, 1, HOLDER, { coder: 'muse-8' }).expect(200);
         await move(client, 1, HOLDER, 'verifying', { mergeSha: SHA }).expect(200);
         await move(client, 1, 'muse-8', 'awaiting_acceptance', { evidence: '驗證通過' }).expect(200);
         // awaiting_acceptance occupies no slot: the same reassign now succeeds.
@@ -1012,5 +1030,119 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
         await move(client, 1, 'commander', 'cancelled').expect(200);
         expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_TRANSITION');
+    });
+});
+
+describe('#103 holder direct-to-awaiting, structured 409, reviewing holds no slot', () => {
+    const HOLDER = 'muse-10';
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    async function reviewingCard(client, coder = 'muse-8', reviewer = 'muse-9') {
+        await create(client, 'commander', { ...BODY, coder, reviewer }).expect(201);
+        await claim(client, 1, coder).expect(200);
+        await move(client, 1, coder, 'coding').expect(200);
+        await move(client, 1, coder, 'reviewing', { prUrl: PR }).expect(200);
+    }
+
+    test('holder moves reviewing → awaiting with evidence; waitingFor and event follow', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        const res = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: '審查通過，測試 200/200' }).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'awaiting_acceptance', waitingFor: HOLDER, evidence: '審查通過，測試 200/200' });
+        const event = pool.data.events.at(-1);
+        expect(event).toMatchObject({ actor: HOLDER, from_status: 'reviewing', to_status: 'awaiting_acceptance' });
+        expect(event.note).toContain('證據：審查通過，測試 200/200');
+    });
+
+    test('holder moves verifying → awaiting with evidence', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        await move(client, 1, 'muse-9', 'verifying', { mergeSha: SHA }).expect(200);
+        const res = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: '上線實測通過' }).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'awaiting_acceptance', waitingFor: HOLDER });
+    });
+
+    test('non-holder muse and reviewer get 403 with whoCanTransition', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        for (const actor of ['muse-9', OTHER, 'muse-8']) {
+            const res = await move(client, 1, actor, 'awaiting_acceptance', { evidence: 'x' }).expect(403);
+            expect(res.body.error).toBe('TASK_FORBIDDEN');
+            expect(res.body.detail).toMatchObject({ currentStatus: 'reviewing', targetStatus: 'awaiting_acceptance',
+                reason: 'holder_only', whoCanTransition: HOLDER });
+        }
+    });
+
+    test('holder who is the coder or claimedBy cannot skip review', async () => {
+        const { client } = await setup({ holder: 'muse-8' });
+        await reviewingCard(client);
+        const res = await move(client, 1, 'muse-8', 'awaiting_acceptance', { evidence: '自己審自己' }).expect(403);
+        expect(res.body.detail.reason).toBe('holder_is_coder_or_owner');
+    });
+
+    test('missing evidence is a 409 naming the missing field and example', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        const res = await move(client, 1, HOLDER, 'awaiting_acceptance', {}).expect(409);
+        expect(res.body.error).toBe('TASK_TRANSITION');
+        expect(res.body.detail).toMatchObject({ currentStatus: 'reviewing', targetStatus: 'awaiting_acceptance',
+            reason: 'missing_fields', missingFields: ['evidence'], waitingFor: 'muse-9' });
+        expect(res.body.detail.example).toEqual({ to: 'awaiting_acceptance', evidence: '…' });
+        expect(res.body.detail.allowedTransitions).toContain('awaiting_acceptance');
+    });
+
+    test('open/accepted/cancelled cannot jump to awaiting; 409 lists allowed transitions', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client).expect(201);
+        const open = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
+        expect(open.body.detail).toMatchObject({ currentStatus: 'open', reason: 'transition_not_allowed' });
+        expect(open.body.detail.allowedTransitions).toEqual(['claimed', 'blocked', 'cancelled']);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        const cancelled = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
+        expect(cancelled.body.detail.allowedTransitions).toEqual([]);
+    });
+
+    test('TASK_LIMIT 409 carries the occupying card id, title and status', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, title: '佔名額的卡' }).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        const res = await claim(client, 2, OWN).expect(409);
+        expect(res.body.error).toBe('TASK_LIMIT');
+        expect(res.body.detail).toMatchObject({ reason: 'slot_occupied', actor: OWN,
+            occupyingTasks: [{ id: 1, title: '佔名額的卡', status: 'claimed' }] });
+    });
+
+    test('reviewing holds no slot: coder claims the next card; return to coding re-checks', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        await create(client, 'commander', { ...BODY, title: '下一張' }).expect(201);
+        await claim(client, 2, 'muse-8').expect(200); // reviewing card 1 does not block
+        // Reviewer returns card 1 to coding while the coder holds card 2: 409 naming card 2.
+        const res = await move(client, 1, 'muse-9', 'coding', { note: '退回補測試' }).expect(409);
+        expect(res.body.error).toBe('TASK_LIMIT');
+        expect(res.body.detail.occupyingTasks).toEqual([{ id: 2, title: '下一張', status: 'claimed' }]);
+        expect((await detail(client, 1).expect(200)).body.task.status).toBe('reviewing');
+    });
+
+    test('blocked still occupies the slot', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        await move(client, 1, OWN, 'blocked', { note: '等外部回覆' }).expect(200);
+        const res = await claim(client, 2, OWN).expect(409);
+        expect(res.body.detail.occupyingTasks).toEqual([{ id: 1, title: BODY.title, status: 'blocked' }]);
+    });
+
+    test('coding reassign to a busy muse still hits TASK_LIMIT with the occupying card', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'coding').expect(200);
+        await create(client, 'commander', { ...BODY, coder: 'muse-2', reviewer: 'muse-9' }).expect(201);
+        await claim(client, 2, 'muse-2').expect(200);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409);
+        expect(res.body.error).toBe('TASK_LIMIT');
+        expect(res.body.detail.occupyingTasks[0]).toMatchObject({ id: 2, status: 'claimed' });
     });
 });

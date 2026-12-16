@@ -92,21 +92,54 @@ const errors = new Map(Object.entries({
     COMMANDER_SHAPE: 400, COMMANDER_SECRET: 400, COMMANDER_INELIGIBLE: 409,
     COMMANDER_CONFLICT: 409, COMMANDER_RATE_LIMIT: 429, COMMANDS_DISABLED: 423,
 }));
-function fail(code, reason) { throw Object.assign(new Error(code), { code, status: errors.get(code), reason }); }
+function fail(code, reason, detail) {
+    throw Object.assign(new Error(code), { code, status: errors.get(code), reason, detail });
+}
+// #103: COMMANDER_SHAPE says which fields are extra/missing/wrong-typed, the allowed fields and
+// an example shape — never echoing the submitted values.
+function shapeFail(detail) { fail('COMMANDER_SHAPE', undefined, detail); }
+function fieldFail(field, reason, extra = {}) {
+    shapeFail({ field, reason, example: { [field]: '…' }, ...extra });
+}
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
 function shape(body, names) {
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !names.includes(k))) fail('COMMANDER_SHAPE');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        shapeFail({ reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
+            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
+    }
+    const extraFields = Object.keys(body).filter(k => !names.includes(k));
+    if (extraFields.length) {
+        shapeFail({ reason: 'extra_fields', extraFields, allowedFields: names,
+            example: Object.fromEntries(names.map(name => [name, '…'])) });
+    }
 }
-function text(value, { required = false, max }) {
+function text(value, { required = false, max, field = null }) {
     if ((value === undefined || value === null) && !required) return null;
-    if (typeof value !== 'string' || CONTROL.test(value) || value.length > max) fail('COMMANDER_SHAPE');
+    if (typeof value !== 'string') {
+        fieldFail(field, value == null ? 'missing_field' : 'wrong_type',
+            { actualType: value === null ? 'null' : typeof value, maxLength: max });
+    }
+    const control = CONTROL.exec(value);
+    if (control) {
+        fieldFail(field, 'control_character', { position: control.index,
+            category: 'U+' + control[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0'), maxLength: max });
+    }
+    if (value.length > max) fieldFail(field, 'text_too_long', { length: value.length, maxLength: max });
     if (secretPattern.test(value)) fail('COMMANDER_SECRET');
     const trimmed = value.trim();
-    if (required && !trimmed) fail('COMMANDER_SHAPE');
+    if (required && !trimmed) fieldFail(field, 'missing_field', { maxLength: max });
     return trimmed || null;
+}
+function museField(value, field = 'to') {
+    if (value === undefined || value === null) fieldFail(field, 'missing_field', { example: { [field]: 'muse-1' } });
+    if (!isMuse(value)) {
+        fieldFail(field, 'invalid_value', { allowedValues: 'muse-1…muse-' + mailbox.MUSE_MAX,
+            example: { [field]: 'muse-1' } });
+    }
+    return value;
 }
 // key=value / key: value, the JSON spelling ("access_token": "…"), and prefixed names
 // (access_token, client_secret). A digits-plus-percent value is a usage figure, not a secret.
@@ -145,25 +178,27 @@ function maskForAlert(value) {
 // ---- command verbs (§3 + v1.1 console.pending / escalate; board.list is deliberately not a verb) ----
 const museArg = args => {
     shape(args, ['to']);
-    if (!isMuse(args.to)) fail('COMMANDER_SHAPE');
-    return { to: args.to };
+    return { to: museField(args.to) };
 };
 const noArgs = args => { shape(args ?? {}, []); return {}; };
 const VERBS = Object.assign(Object.create(null), {
     'muse.send': args => {
         shape(args, ['to', 'text']);
-        if (!isMuse(args.to)) fail('COMMANDER_SHAPE');
-        return { to: args.to, text: text(args.text, { required: true, max: 2000 }) };
+        return { to: museField(args.to), text: text(args.text, { required: true, max: 2000, field: 'text' }) };
     },
     'muse.wake': museArg,
     'muse.status': museArg,
     'dot.send': args => {
         shape(args, ['title', 'text']);
-        return { title: text(args.title, { required: true, max: 80 }), text: text(args.text, { required: true, max: 4000 }) };
+        return { title: text(args.title, { required: true, max: 80, field: 'title' }),
+            text: text(args.text, { required: true, max: 4000, field: 'text' }) };
     },
     'dot.result': args => {
         shape(args, ['run']);
-        if (typeof args.run !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(args.run)) fail('COMMANDER_SHAPE');
+        if (typeof args.run !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(args.run)) {
+            fieldFail('run', args.run == null ? 'missing_field' : 'invalid_value',
+                { pattern: '^[A-Za-z0-9._-]{1,100}$', example: { run: 'run-1' } });
+        }
         return { run: args.run };
     },
     'pace.report': noArgs,
@@ -172,29 +207,50 @@ const VERBS = Object.assign(Object.create(null), {
     'console.pending': noArgs,
     'kids.deploy': args => {
         shape(args, ['app', 'branch']);
-        if (!Object.hasOwn(KIDS_BRANCH, args.app)) fail('COMMANDER_SHAPE');
+        if (!Object.hasOwn(KIDS_BRANCH, args.app)) {
+            fieldFail('app', args.app == null ? 'missing_field' : 'invalid_value',
+                { allowedValues: Object.keys(KIDS_BRANCH), example: { app: 'chinesewords' } });
+        }
         // Branch is optional; when given it must be the app's default — no deploying arbitrary branches.
-        if (args.branch !== undefined && args.branch !== KIDS_BRANCH[args.app]) fail('COMMANDER_SHAPE');
+        if (args.branch !== undefined && args.branch !== KIDS_BRANCH[args.app]) {
+            fieldFail('branch', 'invalid_value', { allowedValues: [KIDS_BRANCH[args.app]],
+                example: { app: args.app, branch: KIDS_BRANCH[args.app] } });
+        }
         return { app: args.app, branch: KIDS_BRANCH[args.app] };
     },
     'pr.merge': args => {
         shape(args, ['repo', 'number', 'head', 'card']);
-        if (!MERGE_REPOS.includes(args.repo)) fail('COMMANDER_SHAPE');
-        if (!Number.isSafeInteger(args.number) || args.number < 1) fail('COMMANDER_SHAPE');
-        if (typeof args.head !== 'string' || !/^[0-9a-f]{9}$/i.test(args.head)) fail('COMMANDER_SHAPE');
-        if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) fail('COMMANDER_SHAPE');
+        if (!MERGE_REPOS.includes(args.repo)) {
+            fieldFail('repo', args.repo == null ? 'missing_field' : 'invalid_value',
+                { allowedValues: MERGE_REPOS, example: { repo: MERGE_REPOS[0] } });
+        }
+        if (!Number.isSafeInteger(args.number) || args.number < 1) {
+            fieldFail('number', args.number == null ? 'missing_field' : 'wrong_type',
+                { actualType: typeof args.number, example: { number: 1 } });
+        }
+        if (typeof args.head !== 'string' || !/^[0-9a-f]{9}$/i.test(args.head)) {
+            fieldFail('head', args.head == null ? 'missing_field' : 'invalid_value',
+                { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
+        }
+        if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) {
+            fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
+        }
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(),
             ...(args.card === undefined ? {} : { card: args.card }) };
     },
     escalate: args => {
         shape(args, ['text']);
-        return { text: text(args.text, { required: true, max: 500 }) };
+        return { text: text(args.text, { required: true, max: 500, field: 'text' }) };
     },
 });
 function validateCommand(body) {
     shape(body, ['verb', 'args']);
     // hasOwn, not truthiness: 'constructor'/'toString' must not reach a prototype member.
-    if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) fail('COMMANDER_SHAPE');
+    if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) {
+        fieldFail('verb', body.verb == null ? 'missing_field' : 'invalid_value',
+            { allowedValues: Object.keys(VERBS),
+                example: { verb: 'muse.send', args: { to: 'muse-1', text: '…' } } });
+    }
     const check = VERBS[body.verb];
     return { verb: body.verb, args: check(body.args ?? {}) };
 }
@@ -273,7 +329,7 @@ async function presentSeat(pool, row, now = Date.now) {
 
 async function setSeat(pool, actor, body, { now = Date.now, disabled = mailbox.disabledOf() } = {}) {
     shape(body, ['to', 'note']);
-    const note = text(body.note, { max: 500 });
+    const note = text(body.note, { max: 500, field: 'note' });
     const row = await seatRow(pool);
     if (!['admin', 'commander'].includes(actor) && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     const to = body.to ?? null;
@@ -359,6 +415,13 @@ async function commandsEnabled(pool) {
     try { return (await seatRow(pool)).commands_enabled === true; } catch (_) { return false; }
 }
 
+// #103: a 429 says how much is left (0) and when the oldest entry leaves the window.
+function rateLimitDetail(scope, limit, used, oldestMs, nowMs, windowMs = HOUR_MS) {
+    return { reason: 'rate_limit', scope, limit, used, remaining: Math.max(0, limit - used),
+        nextAvailableAt: oldestMs == null ? null : oldestMs + windowMs,
+        retryAfterSeconds: oldestMs == null ? null
+            : Math.max(0, Math.ceil((oldestMs + windowMs - nowMs) / 1000)) };
+}
 async function createCommand(pool, actor, body, { now = Date.now } = {}) {
     const input = validateCommand(body);
     const row = await seatRow(pool);
@@ -367,14 +430,24 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
     // Count and insert in one locked transaction so parallel requests cannot both pass the cap.
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424731)');
-        const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n FROM ${COMMAND_TABLE}
-            WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
+        const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n, MIN(created_at) AS oldest
+            FROM ${COMMAND_TABLE} WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
         const total = counts.reduce((sum, r) => sum + r.n, 0);
-        if (total >= LIMITS.total ||
-            (input.verb === 'kids.deploy' && (byVerb['kids.deploy'] || 0) >= LIMITS.deploy) ||
-            (input.verb === 'pr.merge' && (byVerb['pr.merge'] || 0) >= LIMITS.merge) ||
-            (input.verb === 'pace.kick' && (byVerb['pace.kick'] || 0) >= LIMITS.paceKick)) fail('COMMANDER_RATE_LIMIT');
+        const verbLimit = { 'kids.deploy': LIMITS.deploy, 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick }[input.verb];
+        if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
+            const row = counts.find(r => r.verb === input.verb);
+            fail('COMMANDER_RATE_LIMIT', undefined,
+                rateLimitDetail(input.verb, verbLimit, byVerb[input.verb], isoMs(row && row.oldest), now()));
+        }
+        if (total >= LIMITS.total) {
+            const oldest = counts.reduce((min, r) => {
+                const at = isoMs(r.oldest);
+                return at !== null && (min === null || at < min) ? at : min;
+            }, null);
+            fail('COMMANDER_RATE_LIMIT', undefined,
+                rateLimitDetail('total', LIMITS.total, total, oldest, now()));
+        }
         return (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at)
             VALUES ($1, $2::jsonb, $3, $4) RETURNING *`,
         [input.verb, JSON.stringify(input.args), actor, new Date(now())])).rows[0];
@@ -434,11 +507,22 @@ function presentReview(row) {
 async function createReview(pool, actor, body, { now = Date.now } = {}) {
     if (!isMuse(actor) && actor !== 'commander') fail('COMMANDER_FORBIDDEN');
     shape(body, ['repo', 'pr', 'head', 'verdict', 'note']);
-    if (typeof body.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(body.repo)) fail('COMMANDER_SHAPE');
-    if (!Number.isSafeInteger(body.pr) || body.pr < 1) fail('COMMANDER_SHAPE');
-    if (typeof body.head !== 'string' || !/^[0-9a-f]{40}$/i.test(body.head)) fail('COMMANDER_SHAPE'); // full SHA (v1.2); executor compares
-    if (!['ship', 'fix'].includes(body.verdict)) fail('COMMANDER_SHAPE');
-    const note = text(body.note, { max: 2000 });
+    if (typeof body.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(body.repo)) {
+        fieldFail('repo', body.repo == null ? 'missing_field' : 'invalid_value',
+            { pattern: 'owner/repo', example: { repo: 'HankHuang0516/EClaw' } });
+    }
+    if (!Number.isSafeInteger(body.pr) || body.pr < 1) {
+        fieldFail('pr', body.pr == null ? 'missing_field' : 'wrong_type', { actualType: typeof body.pr, example: { pr: 1 } });
+    }
+    if (typeof body.head !== 'string' || !/^[0-9a-f]{40}$/i.test(body.head)) { // full SHA (v1.2); executor compares
+        fieldFail('head', body.head == null ? 'missing_field' : 'invalid_value',
+            { pattern: '^[0-9a-f]{40}$', example: { head: 'a'.repeat(40) } });
+    }
+    if (!['ship', 'fix'].includes(body.verdict)) {
+        fieldFail('verdict', body.verdict == null ? 'missing_field' : 'invalid_value',
+            { allowedValues: ['ship', 'fix'], example: { verdict: 'ship' } });
+    }
+    const note = text(body.note, { max: 2000, field: 'note' });
     await prepare(pool);
     const created = (await pool.query(`INSERT INTO ${REVIEW_TABLE} (repo, pr, head, verdict, note, reviewer, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
@@ -493,9 +577,12 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
         return { kind: body.kind, ref, text: existing.note, by: existing.by_who || command.requested_by,
             commandId, createdAt: isoMs(existing.created_at) ?? now() };
     }
-    const recent = (await notesQuery(`SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes
+    const recent = (await notesQuery(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_notes
         WHERE ref LIKE 'human-commander-escalate-%' AND created_at >= $1`, [new Date(now() - HOUR_MS)])).rows[0];
-    if (recent && recent.n >= LIMITS.escalate) fail('COMMANDER_RATE_LIMIT');
+    if (recent && recent.n >= LIMITS.escalate) {
+        fail('COMMANDER_RATE_LIMIT', undefined,
+            rateLimitDetail('escalate', LIMITS.escalate, recent.n, isoMs(recent.oldest), now()));
+    }
     try {
         await inbox.setNote(pool, { ref, state: 'human', title: '總指揮急件',
             note: masked, ask: masked, by: command.requested_by, standalone: true });
@@ -520,10 +607,16 @@ function chatAuthor(actor, holder) {
     return null;
 }
 function chatBody(value) {
-    if (typeof value !== 'string') fail('COMMANDER_SHAPE');
+    if (typeof value !== 'string') {
+        fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
+            { actualType: value === null ? 'null' : typeof value, maxLength: CHAT_BODY_MAX });
+    }
     // Control characters become spaces (newline/tab kept for multi-line messages).
     const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim();
-    if (!cleaned || cleaned.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
+    if (!cleaned) fieldFail('body', 'missing_field', { maxLength: CHAT_BODY_MAX });
+    if (cleaned.length > CHAT_BODY_MAX) {
+        fieldFail('body', 'text_too_long', { length: cleaned.length, maxLength: CHAT_BODY_MAX });
+    }
     return maskSecrets(cleaned);
 }
 function presentChat(row, editCounts) {
@@ -599,9 +692,12 @@ async function createChat(pool, actor, body, { now = Date.now } = {}) {
         : author === 'commander' ? CHAT_LIMITS.commander : CHAT_LIMITS.holder;
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424732)');
-        const recent = (await client.query(`SELECT COUNT(*)::int AS n FROM ${CHAT_TABLE}
+        const recent = (await client.query(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM ${CHAT_TABLE}
             WHERE author = $1 AND created_at >= $2`, [author, new Date(now() - HOUR_MS)])).rows[0];
-        if (recent.n >= limit) fail('COMMANDER_RATE_LIMIT');
+        if (recent.n >= limit) {
+            fail('COMMANDER_RATE_LIMIT', undefined,
+                rateLimitDetail('chat:' + author, limit, recent.n, isoMs(recent.oldest), now()));
+        }
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
         return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at)
             VALUES ($1, $2, $3, $4) RETURNING *`, [seq, author, cleaned, new Date(now())])).rows[0];
@@ -656,8 +752,12 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         try { return await work(req, res, next); }
         catch (error) {
             if (errors.has(error.code) && error.status === errors.get(error.code)) {
+                if (error.detail && error.detail.retryAfterSeconds != null) {
+                    res.set('Retry-After', String(error.detail.retryAfterSeconds));
+                }
                 return res.status(error.status).json({ success: false, error: error.code,
-                    ...(error.reason ? { reason: error.reason } : {}) });
+                    ...(error.reason ? { reason: error.reason } : {}),
+                    ...(error.detail ? { detail: error.detail } : {}) });
             }
             log.error('[AiHankAppsHub] commander seat request failed');
             return reply(res, 503, 'COMMANDER_UNAVAILABLE');
@@ -675,7 +775,11 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         return next();
     });
     const json = (req, res, next) => parseJson(req, res, error => {
-        if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'COMMANDER_SHAPE');
+        if (error) {
+            return res.status(error.type === 'entity.too.large' ? 413 : 400).json({ success: false,
+                error: 'COMMANDER_SHAPE',
+                detail: { reason: error.type === 'entity.too.large' ? 'body_too_large' : 'invalid_json' } });
+        }
         return next();
     });
     api.use(['/seat', '/commands', '/reviews', '/commander'], auth, json);
