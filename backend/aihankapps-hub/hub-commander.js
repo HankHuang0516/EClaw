@@ -148,11 +148,13 @@
     const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
     opsBody.id = 'commander-ops-body';
     opsBody.hidden = true;
+    let opsLoaded = false; // Dot 必修: collapsed summary must not preload ops data
     opsToggle.addEventListener('click', () => {
       const expanded = opsToggle.getAttribute('aria-expanded') === 'true';
       opsToggle.setAttribute('aria-expanded', String(!expanded));
       opsBody.hidden = expanded;
       opsChevron.textContent = expanded ? '▸ 展開' : '▾ 收合';
+      if (!expanded && !opsLoaded) { opsLoaded = true; renderOps(); }
     });
     ops.append(opsToggle, opsBody);
     section.append(heading, status, ops, chatBox, history, stale, list, more);
@@ -302,6 +304,11 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
+      opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
       renderChat();
     }) : null;
     let expanded = false;
@@ -397,15 +404,15 @@
       return lines;
     }
     async function renderOps() {
+      const epoch = chatEpoch;
       try {
         const { summary } = await api('/ops/summary');
-        if (disposed) return;
+        if (disposed || epoch !== chatEpoch) return; // 401 後晚回舊資料不得寫回
         opsBody.replaceChildren(...opsLines(summary).map(line => node('p', 'commander-ops-line', line)));
       } catch (_) {
         if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
       }
     }
-    renderOps();
     pollChat();
     // Poll only while the page is visible; a background tab stays quiet.
     const chatTimer = window.setInterval(pollChat, 10000);

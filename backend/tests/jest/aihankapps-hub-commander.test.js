@@ -1750,7 +1750,8 @@ describe('營運摘要預設收合 (Hank #74, 看板 #99)', () => {
             }
         }
         const summary = { usage: { muses: [] }, listingPace: null, verifier: null, dot: null, schedules: null };
-        const fetch = async url => ({
+        const fetched = [];
+        const fetch = async url => { fetched.push(url); return ({
             ok: true,
             json: async () => url.endsWith('/ops/summary')
                 ? { success: true, summary }
@@ -1758,7 +1759,7 @@ describe('營運摘要預設收合 (Hank #74, 看板 #99)', () => {
                     ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
                         commandsEnabled: true, history: [], staleQueued: 0 } }
                     : { success: true, commands: [], messages: [] },
-        });
+        }); };
         const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
                 addEventListener() {}, removeEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
@@ -1782,6 +1783,7 @@ describe('營運摘要預設收合 (Hank #74, 看板 #99)', () => {
         expect(body.hidden).toBe(true); // first paint collapsed, data load does not expand it
         expect(toggle.textContent).toContain('營運摘要');
         expect(toggle.textContent).toContain('展開');
+        expect(fetched.some(u => u.endsWith('/ops/summary'))).toBe(false);
 
         toggle.dispatch('click');
         expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -1789,6 +1791,9 @@ describe('營運摘要預設收合 (Hank #74, 看板 #99)', () => {
         expect(toggle.textContent).toContain('收合');
 
         toggle.dispatch('click');
+        await flush();
+        expect(fetched.filter(u => u.endsWith('/ops/summary')).length).toBe(1);
+        expect(body.textContent).toContain('用量');
         expect(toggle.getAttribute('aria-expanded')).toBe('false');
         expect(body.hidden).toBe(true);
 
