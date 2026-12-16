@@ -60,7 +60,9 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${CHAT_TABLE} (
         id BIGSERIAL PRIMARY KEY, seq BIGINT NOT NULL UNIQUE, author TEXT NOT NULL, body TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), edited_at TIMESTAMPTZ,
-        seen_by TEXT, seen_at TIMESTAMPTZ)`,
+        seen_by TEXT, seen_at TIMESTAMPTZ, image BYTEA, image_type TEXT)`,
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS image BYTEA`,
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS image_type TEXT`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_seq_idx ON ${CHAT_TABLE} (seq)`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_author ON ${CHAT_TABLE} (author, created_at DESC)`,
     `CREATE TABLE IF NOT EXISTS ${CHAT_EDIT_TABLE} (
@@ -93,54 +95,21 @@ const errors = new Map(Object.entries({
     COMMANDER_SHAPE: 400, COMMANDER_SECRET: 400, COMMANDER_INELIGIBLE: 409,
     COMMANDER_CONFLICT: 409, COMMANDER_RATE_LIMIT: 429, COMMANDS_DISABLED: 423,
 }));
-function fail(code, reason, detail) {
-    throw Object.assign(new Error(code), { code, status: errors.get(code), reason, detail });
-}
-// #103: COMMANDER_SHAPE says which fields are extra/missing/wrong-typed, the allowed fields and
-// an example shape — never echoing the submitted values.
-function shapeFail(detail) { fail('COMMANDER_SHAPE', undefined, detail); }
-function fieldFail(field, reason, extra = {}) {
-    shapeFail({ field, reason, example: { [field]: '…' }, ...extra });
-}
+function fail(code, reason) { throw Object.assign(new Error(code), { code, status: errors.get(code), reason }); }
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
 function shape(body, names) {
-    if (!body || typeof body !== 'object' || Array.isArray(body)) {
-        shapeFail({ reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
-            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
-    }
-    const extraFields = Object.keys(body).filter(k => !names.includes(k));
-    if (extraFields.length) {
-        shapeFail({ reason: 'extra_fields', extraFields, allowedFields: names,
-            example: Object.fromEntries(names.map(name => [name, '…'])) });
-    }
+    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !names.includes(k))) fail('COMMANDER_SHAPE');
 }
-function text(value, { required = false, max, field = null }) {
+function text(value, { required = false, max }) {
     if ((value === undefined || value === null) && !required) return null;
-    if (typeof value !== 'string') {
-        fieldFail(field, value == null ? 'missing_field' : 'wrong_type',
-            { actualType: value === null ? 'null' : typeof value, maxLength: max });
-    }
-    const control = CONTROL.exec(value);
-    if (control) {
-        fieldFail(field, 'control_character', { position: control.index,
-            category: 'U+' + control[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0'), maxLength: max });
-    }
-    if (value.length > max) fieldFail(field, 'text_too_long', { length: value.length, maxLength: max });
+    if (typeof value !== 'string' || CONTROL.test(value) || value.length > max) fail('COMMANDER_SHAPE');
     if (secretPattern.test(value)) fail('COMMANDER_SECRET');
     const trimmed = value.trim();
-    if (required && !trimmed) fieldFail(field, 'missing_field', { maxLength: max });
+    if (required && !trimmed) fail('COMMANDER_SHAPE');
     return trimmed || null;
-}
-function museField(value, field = 'to') {
-    if (value === undefined || value === null) fieldFail(field, 'missing_field', { example: { [field]: 'muse-1' } });
-    if (!isMuse(value)) {
-        fieldFail(field, 'invalid_value', { allowedValues: 'muse-1…muse-' + mailbox.MUSE_MAX,
-            example: { [field]: 'muse-1' } });
-    }
-    return value;
 }
 // key=value / key: value, the JSON spelling ("access_token": "…"), and prefixed names
 // (access_token, client_secret). A digits-plus-percent value is a usage figure, not a secret.
@@ -179,27 +148,25 @@ function maskForAlert(value) {
 // ---- command verbs (§3 + v1.1 console.pending / escalate; board.list is deliberately not a verb) ----
 const museArg = args => {
     shape(args, ['to']);
-    return { to: museField(args.to) };
+    if (!isMuse(args.to)) fail('COMMANDER_SHAPE');
+    return { to: args.to };
 };
 const noArgs = args => { shape(args ?? {}, []); return {}; };
 const VERBS = Object.assign(Object.create(null), {
     'muse.send': args => {
         shape(args, ['to', 'text']);
-        return { to: museField(args.to), text: text(args.text, { required: true, max: 2000, field: 'text' }) };
+        if (!isMuse(args.to)) fail('COMMANDER_SHAPE');
+        return { to: args.to, text: text(args.text, { required: true, max: 2000 }) };
     },
     'muse.wake': museArg,
     'muse.status': museArg,
     'dot.send': args => {
         shape(args, ['title', 'text']);
-        return { title: text(args.title, { required: true, max: 80, field: 'title' }),
-            text: text(args.text, { required: true, max: 4000, field: 'text' }) };
+        return { title: text(args.title, { required: true, max: 80 }), text: text(args.text, { required: true, max: 4000 }) };
     },
     'dot.result': args => {
         shape(args, ['run']);
-        if (typeof args.run !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(args.run)) {
-            fieldFail('run', args.run == null ? 'missing_field' : 'invalid_value',
-                { pattern: '^[A-Za-z0-9._-]{1,100}$', example: { run: 'run-1' } });
-        }
+        if (typeof args.run !== 'string' || !/^[A-Za-z0-9._-]{1,100}$/.test(args.run)) fail('COMMANDER_SHAPE');
         return { run: args.run };
     },
     'pace.report': noArgs,
@@ -208,50 +175,29 @@ const VERBS = Object.assign(Object.create(null), {
     'console.pending': noArgs,
     'kids.deploy': args => {
         shape(args, ['app', 'branch']);
-        if (!Object.hasOwn(KIDS_BRANCH, args.app)) {
-            fieldFail('app', args.app == null ? 'missing_field' : 'invalid_value',
-                { allowedValues: Object.keys(KIDS_BRANCH), example: { app: 'chinesewords' } });
-        }
+        if (!Object.hasOwn(KIDS_BRANCH, args.app)) fail('COMMANDER_SHAPE');
         // Branch is optional; when given it must be the app's default — no deploying arbitrary branches.
-        if (args.branch !== undefined && args.branch !== KIDS_BRANCH[args.app]) {
-            fieldFail('branch', 'invalid_value', { allowedValues: [KIDS_BRANCH[args.app]],
-                example: { app: args.app, branch: KIDS_BRANCH[args.app] } });
-        }
+        if (args.branch !== undefined && args.branch !== KIDS_BRANCH[args.app]) fail('COMMANDER_SHAPE');
         return { app: args.app, branch: KIDS_BRANCH[args.app] };
     },
     'pr.merge': args => {
         shape(args, ['repo', 'number', 'head', 'card']);
-        if (!MERGE_REPOS.includes(args.repo)) {
-            fieldFail('repo', args.repo == null ? 'missing_field' : 'invalid_value',
-                { allowedValues: MERGE_REPOS, example: { repo: MERGE_REPOS[0] } });
-        }
-        if (!Number.isSafeInteger(args.number) || args.number < 1) {
-            fieldFail('number', args.number == null ? 'missing_field' : 'wrong_type',
-                { actualType: typeof args.number, example: { number: 1 } });
-        }
-        if (typeof args.head !== 'string' || !/^[0-9a-f]{9}$/i.test(args.head)) {
-            fieldFail('head', args.head == null ? 'missing_field' : 'invalid_value',
-                { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
-        }
-        if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) {
-            fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
-        }
+        if (!MERGE_REPOS.includes(args.repo)) fail('COMMANDER_SHAPE');
+        if (!Number.isSafeInteger(args.number) || args.number < 1) fail('COMMANDER_SHAPE');
+        if (typeof args.head !== 'string' || !/^[0-9a-f]{9}$/i.test(args.head)) fail('COMMANDER_SHAPE');
+        if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) fail('COMMANDER_SHAPE');
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(),
             ...(args.card === undefined ? {} : { card: args.card }) };
     },
     escalate: args => {
         shape(args, ['text']);
-        return { text: text(args.text, { required: true, max: 500, field: 'text' }) };
+        return { text: text(args.text, { required: true, max: 500 }) };
     },
 });
 function validateCommand(body) {
     shape(body, ['verb', 'args']);
     // hasOwn, not truthiness: 'constructor'/'toString' must not reach a prototype member.
-    if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) {
-        fieldFail('verb', body.verb == null ? 'missing_field' : 'invalid_value',
-            { allowedValues: Object.keys(VERBS),
-                example: { verb: 'muse.send', args: { to: 'muse-1', text: '…' } } });
-    }
+    if (typeof body.verb !== 'string' || !Object.hasOwn(VERBS, body.verb)) fail('COMMANDER_SHAPE');
     const check = VERBS[body.verb];
     return { verb: body.verb, args: check(body.args ?? {}) };
 }
@@ -330,7 +276,7 @@ async function presentSeat(pool, row, now = Date.now) {
 
 async function setSeat(pool, actor, body, { now = Date.now, disabled = mailbox.disabledOf() } = {}) {
     shape(body, ['to', 'note']);
-    const note = text(body.note, { max: 500, field: 'note' });
+    const note = text(body.note, { max: 500 });
     const row = await seatRow(pool);
     if (!['admin', 'commander'].includes(actor) && actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     const to = body.to ?? null;
@@ -416,13 +362,6 @@ async function commandsEnabled(pool) {
     try { return (await seatRow(pool)).commands_enabled === true; } catch (_) { return false; }
 }
 
-// #103: a 429 says how much is left (0) and when the oldest entry leaves the window.
-function rateLimitDetail(scope, limit, used, oldestMs, nowMs, windowMs = HOUR_MS) {
-    return { reason: 'rate_limit', scope, limit, used, remaining: Math.max(0, limit - used),
-        nextAvailableAt: oldestMs == null ? null : oldestMs + windowMs,
-        retryAfterSeconds: oldestMs == null ? null
-            : Math.max(0, Math.ceil((oldestMs + windowMs - nowMs) / 1000)) };
-}
 async function createCommand(pool, actor, body, { now = Date.now } = {}) {
     const input = validateCommand(body);
     const row = await seatRow(pool);
@@ -431,24 +370,14 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
     // Count and insert in one locked transaction so parallel requests cannot both pass the cap.
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424731)');
-        const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n, MIN(created_at) AS oldest
-            FROM ${COMMAND_TABLE} WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
+        const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n FROM ${COMMAND_TABLE}
+            WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
         const total = counts.reduce((sum, r) => sum + r.n, 0);
-        const verbLimit = { 'kids.deploy': LIMITS.deploy, 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick }[input.verb];
-        if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
-            const row = counts.find(r => r.verb === input.verb);
-            fail('COMMANDER_RATE_LIMIT', undefined,
-                rateLimitDetail(input.verb, verbLimit, byVerb[input.verb], isoMs(row && row.oldest), now()));
-        }
-        if (total >= LIMITS.total) {
-            const oldest = counts.reduce((min, r) => {
-                const at = isoMs(r.oldest);
-                return at !== null && (min === null || at < min) ? at : min;
-            }, null);
-            fail('COMMANDER_RATE_LIMIT', undefined,
-                rateLimitDetail('total', LIMITS.total, total, oldest, now()));
-        }
+        if (total >= LIMITS.total ||
+            (input.verb === 'kids.deploy' && (byVerb['kids.deploy'] || 0) >= LIMITS.deploy) ||
+            (input.verb === 'pr.merge' && (byVerb['pr.merge'] || 0) >= LIMITS.merge) ||
+            (input.verb === 'pace.kick' && (byVerb['pace.kick'] || 0) >= LIMITS.paceKick)) fail('COMMANDER_RATE_LIMIT');
         return (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at)
             VALUES ($1, $2::jsonb, $3, $4) RETURNING *`,
         [input.verb, JSON.stringify(input.args), actor, new Date(now())])).rows[0];
@@ -508,22 +437,11 @@ function presentReview(row) {
 async function createReview(pool, actor, body, { now = Date.now } = {}) {
     if (!isMuse(actor) && actor !== 'commander') fail('COMMANDER_FORBIDDEN');
     shape(body, ['repo', 'pr', 'head', 'verdict', 'note']);
-    if (typeof body.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(body.repo)) {
-        fieldFail('repo', body.repo == null ? 'missing_field' : 'invalid_value',
-            { pattern: 'owner/repo', example: { repo: 'HankHuang0516/EClaw' } });
-    }
-    if (!Number.isSafeInteger(body.pr) || body.pr < 1) {
-        fieldFail('pr', body.pr == null ? 'missing_field' : 'wrong_type', { actualType: typeof body.pr, example: { pr: 1 } });
-    }
-    if (typeof body.head !== 'string' || !/^[0-9a-f]{40}$/i.test(body.head)) { // full SHA (v1.2); executor compares
-        fieldFail('head', body.head == null ? 'missing_field' : 'invalid_value',
-            { pattern: '^[0-9a-f]{40}$', example: { head: 'a'.repeat(40) } });
-    }
-    if (!['ship', 'fix'].includes(body.verdict)) {
-        fieldFail('verdict', body.verdict == null ? 'missing_field' : 'invalid_value',
-            { allowedValues: ['ship', 'fix'], example: { verdict: 'ship' } });
-    }
-    const note = text(body.note, { max: 2000, field: 'note' });
+    if (typeof body.repo !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(body.repo)) fail('COMMANDER_SHAPE');
+    if (!Number.isSafeInteger(body.pr) || body.pr < 1) fail('COMMANDER_SHAPE');
+    if (typeof body.head !== 'string' || !/^[0-9a-f]{40}$/i.test(body.head)) fail('COMMANDER_SHAPE'); // full SHA (v1.2); executor compares
+    if (!['ship', 'fix'].includes(body.verdict)) fail('COMMANDER_SHAPE');
+    const note = text(body.note, { max: 2000 });
     await prepare(pool);
     const created = (await pool.query(`INSERT INTO ${REVIEW_TABLE} (repo, pr, head, verdict, note, reviewer, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
@@ -578,12 +496,9 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
         return { kind: body.kind, ref, text: existing.note, by: existing.by_who || command.requested_by,
             commandId, createdAt: isoMs(existing.created_at) ?? now() };
     }
-    const recent = (await notesQuery(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_notes
+    const recent = (await notesQuery(`SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes
         WHERE ref LIKE 'human-commander-escalate-%' AND created_at >= $1`, [new Date(now() - HOUR_MS)])).rows[0];
-    if (recent && recent.n >= LIMITS.escalate) {
-        fail('COMMANDER_RATE_LIMIT', undefined,
-            rateLimitDetail('escalate', LIMITS.escalate, recent.n, isoMs(recent.oldest), now()));
-    }
+    if (recent && recent.n >= LIMITS.escalate) fail('COMMANDER_RATE_LIMIT');
     try {
         await inbox.setNote(pool, { ref, state: 'human', title: '總指揮急件',
             note: masked, ask: masked, by: command.requested_by, standalone: true });
@@ -608,18 +523,51 @@ function chatAuthor(actor, holder) {
     return null;
 }
 function chatBody(value) {
-    if (typeof value !== 'string') {
-        fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
-            { actualType: value === null ? 'null' : typeof value, maxLength: CHAT_BODY_MAX });
-    }
+    if (typeof value !== 'string') fail('COMMANDER_SHAPE');
     // Control characters become spaces (newline/tab kept for multi-line messages).
     const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim();
-    if (!cleaned) fieldFail('body', 'missing_field', { maxLength: CHAT_BODY_MAX });
-    if (cleaned.length > CHAT_BODY_MAX) {
-        fieldFail('body', 'text_too_long', { length: cleaned.length, maxLength: CHAT_BODY_MAX });
-    }
+    if (!cleaned || cleaned.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
     return maskSecrets(cleaned);
 }
+// #93 pasted image: one per message, stored as bytes in the chat row. Type comes from the
+// magic bytes only (declared type and any filename are never trusted); SVG is refused because
+// it can carry script. Served back only to chat readers, nosniff + sandboxed CSP, never executed.
+const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
+function chatImage(value) {
+    if (value === undefined || value === null) return null;
+    shape(value, ['type', 'data']);
+    if (typeof value.data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.data)
+        || value.data.length % 4 !== 0) fail('COMMANDER_SHAPE');
+    return chatImageBytes(Buffer.from(value.data, 'base64'), value.type);
+}
+// Raw bytes path (Dot #93-1): production mounts a global express.json() (100kb) ahead of
+// the hub router, so base64 JSON dies there for normal-size pastes. Raw image bodies skip
+// that parser; declared type still must match magic bytes.
+function chatImageBytes(bytes, declaredType) {
+    if (!Buffer.isBuffer(bytes)) fail('COMMANDER_SHAPE');
+    if (!bytes.length || bytes.length > CHAT_IMAGE_MAX) fail('COMMANDER_SHAPE');
+    const type = bytes.subarray(0, 8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a])) ? 'image/png'
+        : bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? 'image/jpeg'
+        : bytes.subarray(0, 6).toString('ascii') === 'GIF87a' || bytes.subarray(0, 6).toString('ascii') === 'GIF89a' ? 'image/gif'
+        : bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP' ? 'image/webp'
+        : null;
+    if (!type || (declaredType !== undefined && declaredType !== type)) fail('COMMANDER_SHAPE');
+    // Minimal structure beyond the magic bytes, so truncated headers are refused
+    // instead of stored as broken images (#93 review).
+    const structured = type === 'image/png'
+        ? bytes.length >= 33 && bytes.readUInt32BE(8) === 13 && bytes.subarray(12, 16).toString('ascii') === 'IHDR'
+        : type === 'image/jpeg'
+        ? bytes.length >= 4 && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9
+        : type === 'image/gif'
+        ? bytes.length >= 14 && bytes[bytes.length - 1] === 0x3b
+        : bytes.length >= 20 && bytes.readUInt32LE(4) === bytes.length - 8
+            && ['VP8 ', 'VP8L', 'VP8X'].includes(bytes.subarray(12, 16).toString('ascii'));
+    if (!structured) fail('COMMANDER_SHAPE');
+    return { bytes, type };
+}
+// Explicit columns everywhere except the image endpoint: polling must never load
+// image BYTEA (up to 3MB each) just to report its size (#93 review).
+const CHAT_COLUMNS = 'id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size';
 function presentChat(row, editCounts) {
     const seen = !!row.seen_at && (!row.edited_at || isoMs(row.seen_at) >= isoMs(row.edited_at));
     return {
@@ -627,6 +575,7 @@ function presentChat(row, editCounts) {
         createdAt: isoMs(row.created_at), edited: !!row.edited_at, editedAt: isoMs(row.edited_at),
         versions: 1 + (editCounts.get(Number(row.id)) || 0),
         seen, seenBy: seen ? row.seen_by : null, seenAt: seen ? isoMs(row.seen_at) : null,
+        image: row.image_size ? { type: row.image_type, size: Number(row.image_size) } : null,
     };
 }
 async function chatEditCounts(pool, ids) {
@@ -656,16 +605,16 @@ async function listChat(pool, actor, query) {
     if (keys.length === 1 && query.history !== undefined) {
         if (!/^\d+$/.test(query.history)) fail('COMMANDER_SHAPE');
         const id = Number(query.history);
-        const msg = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
+        const msg = (await pool.query(`SELECT body, created_at, edited_at FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
         if (!msg) fail('COMMANDER_NOT_FOUND');
-        const edits = (await pool.query(`SELECT * FROM ${CHAT_EDIT_TABLE} WHERE msg_id = $1 ORDER BY id ASC`, [id])).rows;
+        const edits = (await pool.query(`SELECT body, at FROM ${CHAT_EDIT_TABLE} WHERE msg_id = $1 ORDER BY id ASC`, [id])).rows;
         const versions = edits.map(e => ({ body: e.body, at: isoMs(e.at) }));
         versions.push({ body: msg.body, at: isoMs(msg.edited_at || msg.created_at) });
         return { holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor, versions };
     }
     if (keys.some(k => k !== 'since') || (query.since !== undefined && !/^\d+$/.test(query.since))) fail('COMMANDER_SHAPE');
     const since = query.since === undefined ? 0 : Number(query.since);
-    const rows = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE seq > $1 ORDER BY seq ASC LIMIT 200`,
+    const rows = (await pool.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} WHERE seq > $1 ORDER BY seq ASC LIMIT 200`,
         [since])).rows;
     const counts = await chatEditCounts(pool, rows.map(r => Number(r.id)));
     // Report this batch's last seq, never the table max: with >200 pending the reader
@@ -679,31 +628,34 @@ async function listChat(pool, actor, query) {
 // #70: Claude 只拿 ID 就查得到該則全文。權限與讀列表相同，不放寬。
 async function readChat(pool, actor, id) {
     await requireChatReader(pool, actor);
-    const msg = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
+    const msg = (await pool.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
     if (!msg) fail('COMMANDER_NOT_FOUND');
     return presentChat(msg, await chatEditCounts(pool, [id]));
 }
-async function createChat(pool, actor, body, { now = Date.now } = {}) {
-    shape(body, ['body']);
+async function createChat(pool, actor, body, { now = Date.now, imageBytes = null } = {}) {
+    shape(body, ['body', 'image']);
     const row = await seatRow(pool);
     const author = chatAuthor(actor, row.holder);
     if (!author) fail('COMMANDER_FORBIDDEN'); // console, non-holder muse, dot, empty-seat muse
-    const cleaned = chatBody(body.body);
+    const image = imageBytes ? chatImageBytes(imageBytes.bytes, imageBytes.type) : chatImage(body.image);
+    const cleaned = image && !(typeof body.body === 'string' && body.body.trim()) ? '' : chatBody(body.body);
     const limit = author === 'hank' ? CHAT_LIMITS.hank
         : author === 'commander' ? CHAT_LIMITS.commander : CHAT_LIMITS.holder;
     const created = await transaction(pool, async client => {
         await client.query('SELECT pg_advisory_xact_lock(29424732)');
-        const recent = (await client.query(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM ${CHAT_TABLE}
+        const recent = (await client.query(`SELECT COUNT(*)::int AS n FROM ${CHAT_TABLE}
             WHERE author = $1 AND created_at >= $2`, [author, new Date(now() - HOUR_MS)])).rows[0];
-        if (recent.n >= limit) {
-            fail('COMMANDER_RATE_LIMIT', undefined,
-                rateLimitDetail('chat:' + author, limit, recent.n, isoMs(recent.oldest), now()));
-        }
+        if (recent.n >= limit) fail('COMMANDER_RATE_LIMIT');
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
-        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at)
-            VALUES ($1, $2, $3, $4) RETURNING *`, [seq, author, cleaned, new Date(now())])).rows[0];
+        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at, image, image_type)
+            VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${CHAT_COLUMNS}`,
+            [seq, author, cleaned, new Date(now()), image ? image.bytes : null, image ? image.type : null])).rows[0];
     });
     return presentChat(created, new Map());
+}
+async function createChatImage(pool, actor, bodyText, bytes, declaredType, { now = Date.now } = {}) {
+    if (typeof bodyText !== 'string' || bodyText.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
+    return createChat(pool, actor, { body: bodyText }, { now, imageBytes: { bytes, type: declaredType } });
 }
 async function editChat(pool, actor, id, body, { now = Date.now } = {}) {
     shape(body, ['body']);
@@ -712,7 +664,7 @@ async function editChat(pool, actor, id, body, { now = Date.now } = {}) {
     if (!author) fail('COMMANDER_FORBIDDEN');
     const cleaned = chatBody(body.body);
     const updated = await transaction(pool, async client => {
-        const msg = (await client.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        const msg = (await client.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!msg) fail('COMMANDER_NOT_FOUND');
         if (msg.author !== author) fail('COMMANDER_FORBIDDEN'); // only the author edits their own words
         await client.query(`INSERT INTO ${CHAT_EDIT_TABLE} (msg_id, body, at) VALUES ($1, $2, $3) RETURNING *`,
@@ -720,7 +672,7 @@ async function editChat(pool, actor, id, body, { now = Date.now } = {}) {
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
         // Edited means unseen again: the holder must mark the new version read.
         return (await client.query(`UPDATE ${CHAT_TABLE} SET body = $2, seq = $3, edited_at = $4,
-            seen_by = NULL, seen_at = NULL WHERE id = $1 RETURNING *`,
+            seen_by = NULL, seen_at = NULL WHERE id = $1 RETURNING ${CHAT_COLUMNS}`,
         [id, cleaned, seq, new Date(now())])).rows[0];
     });
     return presentChat(updated, await chatEditCounts(pool, [id]));
@@ -730,35 +682,40 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
     const row = await seatRow(pool);
     if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
     const updated = await transaction(pool, async client => {
-        const msg = (await client.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        const msg = (await client.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!msg) fail('COMMANDER_NOT_FOUND');
         // The holder may pass the seq they actually read; if the message was edited
         // since, do not mark the new version seen.
         if (body && body.seq !== undefined && Number(body.seq) !== Number(msg.seq)) return msg;
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
         const done = (await client.query(`UPDATE ${CHAT_TABLE} SET seen_by = $2, seen_at = $3, seq = $4
-            WHERE id = $1 AND edited_at IS NOT DISTINCT FROM $5 RETURNING *`,
+            WHERE id = $1 AND edited_at IS NOT DISTINCT FROM $5 RETURNING ${CHAT_COLUMNS}`,
         [id, actor, new Date(now()), seq, msg.edited_at])).rows[0];
         return done || msg;
     });
     return presentChat(updated, await chatEditCounts(pool, [id]));
 }
 
+async function readChatImage(pool, actor, id) {
+    await requireChatReader(pool, actor);
+    const msg = (await pool.query(`SELECT image, image_type FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
+    if (!msg || !msg.image) fail('COMMANDER_NOT_FOUND');
+    return { bytes: msg.image, type: msg.image_type };
+}
+
 // ---- routes -----------------------------------------------------------------------------------------------------
 function mount(router, { getPool, secret, isAdmin, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '32kb' });
+    const parseChatJson = express.json({ limit: '5mb' }); // #93 legacy base64 path
+    const parseChatRaw = express.raw({ type: ['image/png','image/jpeg','image/gif','image/webp'], limit: '3mb' });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
         catch (error) {
             if (errors.has(error.code) && error.status === errors.get(error.code)) {
-                if (error.detail && error.detail.retryAfterSeconds != null) {
-                    res.set('Retry-After', String(error.detail.retryAfterSeconds));
-                }
                 return res.status(error.status).json({ success: false, error: error.code,
-                    ...(error.reason ? { reason: error.reason } : {}),
-                    ...(error.detail ? { detail: error.detail } : {}) });
+                    ...(error.reason ? { reason: error.reason } : {}) });
             }
             log.error('[AiHankAppsHub] commander seat request failed');
             return reply(res, 503, 'COMMANDER_UNAVAILABLE');
@@ -775,12 +732,12 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         if (!isReady()) return reply(res, 503, 'COMMANDER_UNAVAILABLE');
         return next();
     });
-    const json = (req, res, next) => parseJson(req, res, error => {
-        if (error) {
-            return res.status(error.type === 'entity.too.large' ? 413 : 400).json({ success: false,
-                error: 'COMMANDER_SHAPE',
-                detail: { reason: error.type === 'entity.too.large' ? 'body_too_large' : 'invalid_json' } });
-        }
+    // api.use(['/commander', ...]) strips the mount prefix, so inside this
+    // middleware the chat POST is req.path '/chat', not '/commander/chat' (#93 review:
+    // the full-path check never matched and real images hit the 32kb cap).
+    const json = (req, res, next) => (req.method === 'POST' && req.path === '/chat'
+        ? parseChatJson : parseJson)(req, res, error => {
+        if (error) return reply(res, error.type === 'entity.too.large' ? 413 : 400, 'COMMANDER_SHAPE');
         return next();
     });
     api.use(['/seat', '/commands', '/reviews', '/commander'], auth, json);
@@ -815,6 +772,19 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
         message: await createChat(getPool(), req.commanderActor, req.body, { now }) })));
+    api.post('/commander/chat/image', (req, res, next) => parseChatRaw(req, res, error =>
+        error ? reply(res, error.type === 'entity.too.large' ? 413 : 400, 'COMMANDER_SHAPE') : next()),
+        guard(async (req, res) => res.status(201).json({ success: true,
+            message: await createChatImage(getPool(), req.commanderActor,
+                typeof req.query.body === 'string' ? req.query.body : '', req.body,
+                String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(), { now }) })));
+    api.get('/commander/chat/:id/image', guard(async (req, res) => {
+        const image = await readChatImage(getPool(), req.commanderActor, idOf(req.params.id));
+        res.set({ 'Content-Type': image.type, 'Content-Length': image.bytes.length,
+            'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="chat-image"' });
+        return res.end(image.bytes);
+    }));
     api.get('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
         message: await readChat(getPool(), req.commanderActor, idOf(req.params.id)) })));
     api.patch('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
@@ -828,5 +798,5 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, mount,
+    validateCommand, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
 };
