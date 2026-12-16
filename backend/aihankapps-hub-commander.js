@@ -610,10 +610,12 @@ function chatAuthor(actor, holder) {
     return null;
 }
 function chatBody(value) {
-    if (typeof value !== 'string') fail('COMMANDER_SHAPE');
+    if (typeof value !== 'string') fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
+        { actualType: value === null ? 'null' : typeof value, maxLength: CHAT_BODY_MAX });
     // Control characters become spaces (newline/tab kept for multi-line messages).
     const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim();
-    if (!cleaned || cleaned.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
+    if (!cleaned) fieldFail('body', 'missing_field', { maxLength: CHAT_BODY_MAX });
+    if (cleaned.length > CHAT_BODY_MAX) fieldFail('body', 'text_too_long', { length: cleaned.length, maxLength: CHAT_BODY_MAX });
     return maskSecrets(cleaned);
 }
 // #93 pasted image: one per message, stored as bytes in the chat row. Type comes from the
@@ -867,9 +869,10 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     api.post('/commander/chat/image', (req, res, next) => parseChatRaw(req, res, error =>
         error ? reply(res, error.type === 'entity.too.large' ? 413 : 400, 'COMMANDER_SHAPE') : next()),
         guard(async (req, res) => res.status(201).json({ success: true,
-            message: await (async () => { const nl = req.body.indexOf(10);
+            message: await (async () => { if (!Buffer.isBuffer(req.body)) fieldFail('image', 'wrong_type', {}); const nl = req.body.indexOf(10);
                 if (nl < 0 || nl > 65536) fail('COMMANDER_SHAPE');
                 let meta; try { meta = JSON.parse(req.body.subarray(0, nl).toString('utf8')); } catch { fail('COMMANDER_SHAPE'); }
+                if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fieldFail('image', 'wrong_type', {});
                 return createChatImage(getPool(), req.commanderActor, meta.body, req.body.subarray(nl + 1), meta.type, { now }); })() })));
     api.get('/commander/chat/:id/image', guard(async (req, res) => {
         const image = await readChatImage(getPool(), req.commanderActor, idOf(req.params.id));

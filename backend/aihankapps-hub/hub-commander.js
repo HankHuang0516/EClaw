@@ -127,7 +127,7 @@
       cache: 'no-store', headers: { 'Content-Type': file.type }, body: file });
     const data = await response.json().catch(() => null);
     if (response.status === 401) { chatEpoch++; drafts.clear(); }
-    else if (response.status === 403) chatEpoch++;
+    else if (response.status === 403) { chatEpoch++; document.dispatchEvent(new Event('hub-chat-forbidden')); }
     if (!response.ok || !data || data.success !== true) {
       const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
     }
@@ -398,6 +398,8 @@
     let disposed = false;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; chatInput.value = ''; drafts.set('commander-chat', ''); clearPendingImage(); renderChat(true); };
+    document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;
       if (disposed) return;
