@@ -83,7 +83,7 @@
     return { k: CAP_SIDES[((Math.round(a / 45) % 8) + 8) % 8], ox: -reach * Math.cos(rad), oy: -reach * Math.sin(rad) };
   }
   const stageOf = new WeakMap();
-  function layout(snap) {
+  function layout(snap, holder) {
     const pos = {}, nodes = snap.nodes;
     const core = nodes.filter(n => n.kind === 'commander');
     const inner = nodes.filter(n => n.kind === 'agent');
@@ -107,6 +107,17 @@
     placed.forEach(n => put(n, near(owner[n.id])));
     free.forEach(n => put(n, near(90 + 30 * free.indexOf(n))));
     // 星圖要帶的記號（見 hub-agents.css）：9 個以上 is-many、14 個以上 is-tight、兩圈 is-rings2
+    // 值班總指揮 holder 置中（Hank #52，看板 #102）：holder 節點移到正中間，
+    // 原中心 commander 節點移到 holder 原本的環上位置（縮到環上大小），不重疊。
+    // holder 空席/不在節點清單/commander 不在：維持原版面。
+    const hn = holder && nodes.find(n => n.id === holder && n.kind === 'agent');
+    const cn = core[0];
+    if (hn && cn && pos[hn.id] && pos[cn.id]) {
+      const hp = pos[hn.id];
+      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: hp.d, cap: { k: 't', ox: 0, oy: 0 }, holder: true };
+      pos[cn.id] = { ...hp, d: hp.d };
+      pos.centerHolder = hn.id;
+    }
     stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
     return pos;
   }
@@ -499,8 +510,8 @@
   }
   // 舞台幾何：節點中心/半徑照 layout() 算出來的直徑（Agent 多時圓會縮小、半徑跟著 layout）；
   // 名稱框有量到就用量到的（mount 傳入），沒量到用名稱＋狀態＋額外符元的約略大小（圓下方）。
-  function stageNodes(snap, W, nameBoxes) {
-    const pos = layout(snap);
+  function stageNodes(snap, W, nameBoxes, holder) {
+    const pos = layout(snap, holder);
     return snap.nodes.map(n => {
       const p = pos[n.id], x = p.x / 100 * W, y = p.y / 100 * W;
       const r = p.d / 2 / 100 * W;
@@ -543,7 +554,7 @@
   // 排位在 settle() 之後（節點位置、名稱、標籤都定案才排；第四次驗收第 5 點）：
   // 名稱框只量看得到的字（arrange 收起的不算），連線/飛輪/＋N億標籤當障礙，
   // 同一個星系寬度排幾次位置都一樣（不量進場動畫中的小卡）。
-  function placeCards(el, snap, tasks) {
+  function placeCards(el, snap, tasks, holder) {
     const stage = el.querySelector('.ag-stage');
     if (!stage || typeof stage.getBoundingClientRect !== 'function') return [];
     const S = stage.getBoundingClientRect(), W = S.width;
@@ -589,7 +600,7 @@
       }
       return sizeCache[key] = size;
     };
-    const placed = placeTaskCards(taskItems(tasks) || [], stageNodes(snap, W, nameBoxes), W, sizeOf, obstacles);
+    const placed = placeTaskCards(taskItems(tasks) || [], stageNodes(snap, W, nameBoxes, holder), W, sizeOf, obstacles);
     (placed.hiddenObstacles || []).forEach(i => { const c = chipEls[i];
       if (c) { c.style.display = 'none'; if (c.dataset) c.dataset.agHidden = '1'; } });
     cards.forEach(c => {
@@ -682,12 +693,12 @@
     return '<button type="button" class="ag-tsummary" data-ag="tflow" aria-label="任務總數，點了捲到任務流">' +
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
   }
-  function html(snap, meta, tasks) {
-    const pos = layout(snap);
+  function html(snap, meta, tasks, holder) {
+    const pos = layout(snap, holder);
     const nodes = snap.nodes.map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
       // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
-      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
+      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
         (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + ' c-' + p.cap.k + '" data-x="' + esc(n.id) + '" data-c="' + p.cap.k + '" data-k="' + TONE_RANK[st(n.status)[1]] + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-r:' + (p.d / 2).toFixed(2) + 'cqw;--ox:' + p.cap.ox.toFixed(2) + 'cqw;--oy:' + p.cap.oy.toFixed(2) + 'cqw"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(CAPTION[n.status] || st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
@@ -910,6 +921,40 @@
   const markReplayed = steps => { (steps || []).forEach(s => replayState.played.add(stepKey(s)));
     if (replayState.played.size > 500) replayState.played = new Set([...replayState.played].slice(-250)); };
 
+
+  // 值班 holder 置中動畫（#102）：模組層級記住上次 holder，背景重畫拿到新 holder 才播；
+  // 初次載入直接置中（一致性：一眼看到誰值班），holder 沒變不重播。空席/不在清單維持原版面。
+  const seatState = { holder: undefined };
+  function applyPos(el, snap, pos) {
+    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; } });
+    el.querySelectorAll('.ag-name, .ag-xt').forEach(n => { const p = pos[n.getAttribute('data-x')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; } });
+    el.querySelectorAll('.ag-link').forEach(g => {
+      const l = snap.links[+g.getAttribute('data-link')]; if (!l) return;
+      const a = pos[l.from], b = pos[l.to]; if (!a || !b) return;
+      g.querySelectorAll('line').forEach(ln => { ln.setAttribute('x1', a.x); ln.setAttribute('y1', a.y); ln.setAttribute('x2', b.x); ln.setAttribute('y2', b.y); });
+    });
+    el.querySelectorAll('.ag-chip').forEach(c => {
+      const l = snap.links[+c.getAttribute('data-v')]; if (!l) return;
+      const a = pos[l.from], b = pos[l.to]; if (!a || !b) return;
+      const f = l.kind === 'dispatch' ? 0.45 : 0.5;
+      c.style.left = (a.x + (b.x - a.x) * f) + '%'; c.style.top = (a.y + (b.y - a.y) * f) + '%';
+    });
+  }
+  function animateHolder(el, snap, fromHolder, toHolder, done) {
+    const from = layout(snap, fromHolder), to = layout(snap, toHolder);
+    const ids = snap.nodes.map(n => n.id).filter(id => from[id] && to[id] && (from[id].x !== to[id].x || from[id].y !== to[id].y));
+    if (!ids.length || typeof window.requestAnimationFrame !== 'function') { applyPos(el, snap, to); if (done) done(); return; }
+    const t0 = Date.now(), dur = 900;
+    const frame = () => {
+      const k = Math.min(1, (Date.now() - t0) / dur), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      const pos = {};
+      snap.nodes.forEach(n => { const a = from[n.id], b = to[n.id]; if (a && b) pos[n.id] = { ...b, x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e }; });
+      applyPos(el, snap, pos);
+      if (k < 1) window.requestAnimationFrame(frame); else if (done) done();
+    };
+    applyPos(el, snap, from);
+    window.requestAnimationFrame(frame);
+  }
   function mount(el, opts) {
     const data = (opts && opts.data) || (window.HubData && window.HubData.agents ? window.HubData.agents() : null);
     const snap = data && data.snapshot;
@@ -919,7 +964,10 @@
     const scrollToY = y => { if (typeof window.scrollTo === 'function') window.scrollTo(0, Math.max(0, y)); };
     // 背景重畫（同一個掛載點本來就是 Agent 動態）：記住捲動位置，重畫後還原（第四次驗收第 7、8 點）
     const redrawY = el.querySelector && el.querySelector('.ag-stage') ? scrollY() : null;
-    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null);
+    let holder = (opts && opts.holder !== undefined) ? opts.holder
+      : data.holder !== undefined ? data.holder : snap.holder !== undefined ? snap.holder : seatState.holder;
+    const prevHolder = seatState.holder;
+    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder);
     const aside = el.querySelector('.ag-detail'), m = byId(snap);
     if (aside && typeof aside.setAttribute === 'function') aside.setAttribute('tabindex', '-1');
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1010,7 +1058,7 @@
       show('taskmore', replayState.openHolder);
     } else show('overview');
     settle(el);
-    let cardSpots = placeCards(el, snap, data.tasks);
+    let cardSpots = placeCards(el, snap, data.tasks, holder);
     if (fromBoard) {
       // hub-app.js 換頁 render() 之後還會 scrollTo(0,0)，蓋掉這裡的還原：
       // 等下一個畫格（它捲完）再還原，還原成功才刪暫存。
@@ -1027,7 +1075,7 @@
       if (reduced) return;
       const stage = el.querySelector('.ag-stage');
       if (!stage || typeof stage.appendChild !== 'function') return;
-      const W = stage.clientWidth || 780, nodes = stageNodes(snap, W);
+      const W = stage.clientWidth || 780, nodes = stageNodes(snap, W, null, holder);
       const all = replaySteps(items(), Date.now()).slice(-24);
       const steps = manual ? all : freshReplaySteps(all);
       markReplayed(all);
@@ -1050,9 +1098,26 @@
       });
     }
     replay(false);
-    const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks); };
+    // holder 換人動畫：已知 holder 且與上次不同才播；未知就讀既有 /seat（唯讀、呈現層），
+    // 拿到後若與畫面不同就動畫移至正中間。讀不到/空席/不在清單：維持原版面不出錯。
+    const settleHolder = next => {
+      const changed = next !== holder;
+      seatState.holder = next;
+      if (!changed) return;
+      const from = holder; holder = next;
+      el.querySelectorAll('.ag-node').forEach(n => n.classList.toggle('is-holder', n.getAttribute('data-v') === next));
+      if (reduced) { applyPos(el, snap, layout(snap, next)); settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); return; }
+      animateHolder(el, snap, from, next, () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); });
+    };
+    if (holder !== undefined) {
+      if (prevHolder !== undefined && prevHolder !== holder && !reduced) {
+        animateHolder(el, snap, prevHolder, holder, () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); });
+      }
+      seatState.holder = holder;
+    }
+    const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, rowTitle };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, rowTitle, animateHolder, seatState };
 })();

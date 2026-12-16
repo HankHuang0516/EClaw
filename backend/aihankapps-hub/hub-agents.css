@@ -31,7 +31,7 @@
 .ag-node{position:absolute;transform:translate(-50%,-50%);padding:0;border:0;background:transparent;color:var(--ag-ink);z-index:2;animation:ag-enter .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s)}
 .ag-node.is-sel{filter:drop-shadow(0 0 12px rgba(94,234,212,.75))}
 /* 總指揮 */
-.ag-cmd{width:21%;aspect-ratio:1/1;border-radius:50%;border:2px solid var(--ag-ok);background:radial-gradient(circle,rgba(45,212,191,.32),#06101c 70%);
+.ag-cmd{width:calc(var(--ag-d,21) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid var(--ag-ok);background:radial-gradient(circle,rgba(45,212,191,.32),#06101c 70%);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;z-index:3;box-shadow:0 0 28px rgba(94,234,212,.25)}
 .ag-radar{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.28) 40deg,rgba(94,234,212,0) 42deg);animation:ag-spin 3.2s linear infinite}
 .ag-cmd-ring{position:absolute;border-radius:50%}.ag-cmd-ring.a{inset:6%;border:1px dashed rgba(94,234,212,.5);animation:ag-spin 14s linear infinite}.ag-cmd-ring.b{inset:14%;border:1px dotted rgba(251,191,36,.5);animation:ag-spin 9s linear infinite reverse}
@@ -218,3 +218,6 @@
 
 .ag-toverflow.is-out{position:static;transform:none;margin-left:8px;min-height:44px;padding:6px 12px}
 .ag-toverflow.is-out::after{display:none}
+/* 值班總指揮 holder 置中（Hank #52）：金色光暈標示現任 */
+.ag-node.is-holder{filter:drop-shadow(0 0 14px rgba(250,204,21,.85));z-index:3}
+

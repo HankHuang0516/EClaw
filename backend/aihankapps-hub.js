@@ -796,6 +796,13 @@ function createRouters(options) {
             const payload = JSON.parse(JSON.stringify(await data.load({ fresh: req.query.fresh === '1' })));
             await hubTasks.attachTasks(payload, { canReadTasks: true,
                 load: () => hubTasks.loadCompact(getPool(), clock) });
+            // 看板 #102: seat holder rides the same answer so Agent 動態 can center the holder
+            // node (presentation only; no extra request, no new polling). Failure = no holder.
+            try {
+                const agentsShare = payload.sources && payload.sources.imports
+                    && payload.sources.imports.collectors && payload.sources.imports.collectors.agents;
+                if (agentsShare) agentsShare.holder = await hubCommander.currentHolder(getPool());
+            } catch (_) { /* holder unknown: page keeps the normal layout */ }
             res.json(payload);
         } catch (error) {
             console.error('[AiHankAppsHub] data failed:', error.message);
