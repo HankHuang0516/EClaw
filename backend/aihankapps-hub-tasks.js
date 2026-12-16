@@ -18,7 +18,8 @@ const MUSE_MAIN_INDEX = 'aihankapps_hub_tasks_one_muse_main';
 const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
 const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
 const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
-const ATTACHMENT_MAX_COUNT = 20;
+const ATTACHMENT_MAX_COUNT = 60;
+const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
 const ATTACHMENT_TYPES = {
     'image/png': ['.png'],
     'image/jpeg': ['.jpg', '.jpeg'],
@@ -601,9 +602,14 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
         const input = attachmentInput(upload.filename, upload.mime, upload.data);
-        const count = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0].n;
-        if (count >= ATTACHMENT_MAX_COUNT) {
-            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_limit', limit: ATTACHMENT_MAX_COUNT, current: count });
+        const usage = (await client.query(
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0];
+        if (usage.n >= ATTACHMENT_MAX_COUNT) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_limit', limit: ATTACHMENT_MAX_COUNT, current: usage.n });
+        }
+        if (Number(usage.total) + input.data.length > ATTACHMENT_MAX_TOTAL_BYTES) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_total_limit', limit: ATTACHMENT_MAX_TOTAL_BYTES,
+                current: Number(usage.total) });
         }
         const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by)
             VALUES ($1, $2, $3, $4, $5, $6)
