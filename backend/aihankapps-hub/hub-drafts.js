@@ -17,7 +17,10 @@
       || /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/.test(text)
       || /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[A-Za-z0-9_-]{8,}/.test(text)
       || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)
-      // A lone long mixed-case+digit token (hub passcodes are 43 chars) is treated as a credential.
+      // Hub passcodes are issued as exactly 43-char Base64URL (32 bytes, mailbox passcode()).
+      // Any 43-char Base64URL run anywhere in the text — embedded in words or next to
+      // punctuation — is treated as a credential and never stored.
+      || /[A-Za-z0-9_-]{43}/.test(text)
       || text.split(/\s+/).some(word => /^[A-Za-z0-9_-]{32,}$/.test(word)
         && /[a-z]/.test(word) && /[A-Z]/.test(word) && /\d/.test(word));
   }
@@ -31,12 +34,14 @@
       else sessionStorage.removeItem(storageKey(key));
     } catch (_) { /* 存不了就只留記憶體 */ }
   }
-  function clearStored() {
+  // Clear stored drafts; with keepId, that identity's session drafts survive (page reload:
+  // the first verify must restore them, not wipe them before restoring).
+  function clearStored(keepId) {
     try {
       const doomed = [];
       for (let i = 0; i < sessionStorage.length; i++) {
         const key = sessionStorage.key(i);
-        if (key && key.startsWith(PREFIX)) doomed.push(key);
+        if (key && key.startsWith(PREFIX) && !(keepId && key.startsWith(PREFIX + keepId + ':'))) doomed.push(key);
       }
       doomed.forEach(key => sessionStorage.removeItem(key));
     } catch (_) { /* 忽略 */ }
@@ -74,10 +79,13 @@
     if (identity === id) { if (source) sources.add(source); bindings.forEach(restore); return; }
     sources.clear(); if (source) sources.add(source);
     const pending = identity ? null : new Map(memory); // typed before verification
-    clearStored(); // 換身分：前一位的草稿不留、不還原
+    // First verify after a page reload: keep this identity's stored drafts so they restore;
+    // other identities' drafts are wiped. On a switch, the previous identity is wiped too.
+    clearStored(pending ? id : null);
     identity = id;
     if (pending) for (const [key, value] of pending) set(key.slice(1), value);
-    bindings.forEach(restore);
+    // Open inputs must not keep the previous identity's text: reset, then restore own draft.
+    bindings.forEach(binding => { binding.input.value = binding.fallback || ''; restore(binding); });
   }
   // 登出／401／403：草稿全清，輸入框回到原本內容。
   function clear() {

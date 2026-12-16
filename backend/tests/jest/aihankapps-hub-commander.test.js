@@ -1099,7 +1099,7 @@ describe('commander chat (#43)', () => {
         // Identity switch: old draft is cleared and not restored for the next identity.
         drafts.verify('muse-6');
         expect(store.size).toBe(0);
-        expect(input.value).toBe('正常草稿'); // visible text untouched, stored draft gone
+        expect(input.value).toBe(''); // open input cleared too, old text not left for next identity
         const input2 = { value: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
         drafts.bind(input2, 'commander-chat');
         expect(input2.value).toBe(''); // not restored across identities
@@ -1150,6 +1150,114 @@ describe('commander chat (#43)', () => {
         drafts.clear();
         expect(store.size).toBe(0);
         expect(input2.value).toBe('');
+    });
+
+    test('#70 drafts: full reload (new verifier) restores, embedded 43-char passcode never stored, switch resets open input', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map();
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const load = () => { // a fresh verifier each time, like a full page reload
+            const sandbox = { window: {}, sessionStorage, console };
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+            return sandbox.window.HubDrafts;
+        };
+        const mk = () => ({ value: '', listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } });
+        // Before reload: Hank drafts on the board, another identity's draft also sits in storage.
+        let drafts = load();
+        const input = mk();
+        drafts.bind(input, 'task-note-70');
+        drafts.verify('hank', 'tasks');
+        input.value = '重載後還要在'; input.listeners.input();
+        store.set('hub-draft:muse-6:task-note-70', '別人的草稿');
+        // Full reload: new verifier, same sessionStorage. First verify must not wipe own draft;
+        // both endpoints on the same page report the same account id ('hank').
+        drafts = load();
+        const reloaded = mk();
+        drafts.bind(reloaded, 'task-note-70');
+        drafts.verify('hank', 'commander'); // chat endpoint me
+        drafts.verify('hank', 'tasks'); // board endpoint me, same account
+        expect(reloaded.value).toBe('重載後還要在');
+        expect(store.get('hub-draft:hank:task-note-70')).toBe('重載後還要在');
+        expect(store.has('hub-draft:muse-6:task-note-70')).toBe(false); // other identity wiped
+        // Issued passcode shape: exactly 43-char Base64URL, embedded in text/punctuation,
+        // even all-lowercase/digits — memory only, never sessionStorage.
+        const code = 'a1-_'.repeat(10) + 'xyz'; // 43 chars, no uppercase
+        expect(code).toHaveLength(43);
+        for (const text of ['看這個' + code + '不要外流', '(' + code + ')。', 'x' + code]) {
+            reloaded.value = text; reloaded.listeners.input();
+            expect([...store.values()].join(' ')).not.toContain(code);
+            expect(drafts.get('task-note-70')).toBe(text); // memory only
+        }
+        // Switch identity: open input resets to fallback, stored draft gone.
+        const editor = mk();
+        drafts.bind(editor, 'commander-chat-edit-1', '原訊息');
+        editor.value = '改到一半'; editor.listeners.input();
+        drafts.verify('muse-6', 'tasks');
+        expect(editor.value).toBe('原訊息');
+        expect(reloaded.value).toBe('');
+        expect(store.size).toBe(0);
+    });
+
+    test('#70 drafts: actual 401 on chat poll clears open input and stored draft (logout flow)', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        let pollFn = null;
+        let expired = false;
+        const fetch = async url => expired
+            ? { ok: false, status: 401, json: async () => ({ success: false }) }
+            : { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : url.includes('/commander/chat')
+                    ? { success: true, holder: 'muse-5', me: 'hank', seq: 1, messages: [] }
+                    : { success: true, commands: [] } };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        input.value = '登出前打的'; input.dispatch('input');
+        expect(store.size).toBe(1);
+        expired = true; // session expires; next poll hits the real 401 path
+        pollFn();
+        await flush();
+        expect(input.value).toBe(''); // open input cleared
+        expect(store.size).toBe(0); // stored draft cleared
     });
 
     test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {

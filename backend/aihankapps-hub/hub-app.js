@@ -1333,6 +1333,9 @@
   // 登入過期或權限被收回：不留著舊數字，直接說明並給登入的連結
   function stop(error) {
     started = false;
+    // 登入過期／權限被收回（身分失效）：草稿全清（含已開的輸入框），不留給下一位。
+    // 一般動作的 403 不走 stop()，不會誤清（#70）。
+    if (error && (error.status === 401 || error.status === 403) && window.HubDrafts) window.HubDrafts.clear();
     V.destroyAll();
     $('#filters').hidden = true;
     $('#nav').innerHTML = '';

@@ -1043,6 +1043,12 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("p.classList.toggle('is-lost', lost || failed);");
             expect(app).toContain('(D.hubAt || Date.now()) - q.at > QUOTA_STALE');
         });
+        test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
+            const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
+            const body = app.slice(app.indexOf('function stop(error) {'), app.indexOf('const isTyping'));
+            expect(body).toContain("error.status === 401 || error.status === 403");
+            expect(body).toContain('window.HubDrafts.clear()');
+        });
     });
 
     // 2026-12-15: 營運數據讀不到 (severe) was raised with nothing wrong. Each deploy handed traffic to the new server a few
