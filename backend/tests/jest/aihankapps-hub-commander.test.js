@@ -18,11 +18,12 @@ const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN 
 function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0,
+        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0, queries: [],
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
+        data.queries.push(sql);
         if (sql.startsWith('DROP INDEX')) return rows([]); // task board verify-lane index swap (#49)
         if (/^(CREATE|ALTER TABLE|DO \$\$|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
         if (sql.startsWith("SELECT nextval('aihankapps_hub_commander_chat_seq')")) return rows([{ seq: ++data.chatSeq }]);
@@ -148,17 +149,27 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_commander_chat WHERE author')) {
             return rows([{ n: data.chat.filter(m => m.author === args[0] && m.created_at.getTime() >= args[1].getTime()).length }]);
         }
+        const chatRow = m => { const { image, ...rest } = m;
+            return { ...rest, image_size: image ? image.length : null }; };
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
                 created_at: args[3], edited_at: null, seen_by: null, seen_at: null,
                 image: args[4] || null, image_type: args[5] || null };
-            data.chat.push(m); return rows([m]);
+            data.chat.push(m); return rows([chatRow(m)]);
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE seq')) {
-            return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
+        if (sql.startsWith('SELECT id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size FROM aihankapps_hub_commander_chat WHERE seq')) {
+            return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200).map(chatRow));
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE id')) {
-            const m = data.chat.find(x => x.id === args[0]); return rows(m ? [m] : []);
+        if (sql.startsWith('SELECT image, image_type FROM aihankapps_hub_commander_chat WHERE id')) {
+            const m = data.chat.find(x => x.id === args[0]);
+            return rows(m ? [{ image: m.image, image_type: m.image_type }] : []);
+        }
+        if (sql.startsWith('SELECT body, created_at, edited_at FROM aihankapps_hub_commander_chat WHERE id')) {
+            const m = data.chat.find(x => x.id === args[0]);
+            return rows(m ? [{ body: m.body, created_at: m.created_at, edited_at: m.edited_at }] : []);
+        }
+        if (sql.startsWith('SELECT id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size FROM aihankapps_hub_commander_chat WHERE id')) {
+            const m = data.chat.find(x => x.id === args[0]); return rows(m ? [chatRow(m)] : []);
         }
         if (sql.startsWith('SELECT COALESCE(MAX(seq)')) {
             return rows([{ seq: data.chat.reduce((mx, m) => Math.max(mx, m.seq), 0) }]);
@@ -172,19 +183,19 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             const e = { id: data.chatEdits.length + 1, msg_id: args[0], body: args[1], at: args[2] };
             data.chatEdits.push(e); return rows([e]);
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat_edits')) {
-            return rows(data.chatEdits.filter(e => e.msg_id === args[0]));
+        if (sql.startsWith('SELECT body, at FROM aihankapps_hub_commander_chat_edits')) {
+            return rows(data.chatEdits.filter(e => e.msg_id === args[0]).map(e => ({ body: e.body, at: e.at })));
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_chat SET body')) {
             const m = data.chat.find(x => x.id === args[0]); if (!m) return rows([]);
             Object.assign(m, { body: args[1], seq: args[2], edited_at: args[3], seen_by: null, seen_at: null });
-            return rows([m]);
+            return rows([chatRow(m)]);
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_chat SET seen_by')) {
             const m = data.chat.find(x => x.id === args[0]); if (!m) return rows([]);
             if (args.length > 4 && (m.edited_at ? m.edited_at.getTime() : null) !== (args[4] ? new Date(args[4]).getTime() : null)) return rows([]);
             Object.assign(m, { seen_by: args[1], seen_at: args[2], seq: args[3] });
-            return rows([m]);
+            return rows([chatRow(m)]);
         }
         throw new Error('unmocked SQL: ' + sql);
     };
@@ -1045,9 +1056,16 @@ describe('commander chat (#43)', () => {
         expect(after).toBe(editor); // same element, typed text and focus survive
     });
 
+    const validPng = (size = 33) => {
+        const head = Buffer.alloc(33);
+        Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(head);
+        head.writeUInt32BE(13, 8); head.write('IHDR', 12, 'ascii');
+        return Buffer.concat([head, Buffer.alloc(Math.max(0, size - 33), 7)]);
+    };
+
     test('#93 pasted image: image-only send, readers fetch bytes, others 403, headers safe', async () => {
         const { client } = await seatedChat();
-        const png = Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3]);
+        const png = validPng();
         const msg = await client.post(chat).set(auth('admin'))
             .send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
         expect(msg.body.message.image).toEqual({ type: 'image/png', size: png.length });
@@ -1075,17 +1093,52 @@ describe('commander chat (#43)', () => {
             image: { type: 'image/png', data: b64(Buffer.from('not an image')) } }).expect(400);
         await client.post(chat).set(auth('admin')).send({ body: 'x',
             image: { type: 'image/svg+xml', data: b64(Buffer.from('<svg onload=alert(1)>')) } }).expect(400);
-        const png = Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
+        const png = validPng();
         await client.post(chat).set(auth('admin')).send({ body: 'x',
             image: { type: 'image/jpeg', data: b64(png) } }).expect(400); // declared type must match magic
         await client.post(chat).set(auth('admin')).send({ body: 'x',
             image: { type: 'image/png', data: '!!!not-base64!!!' } }).expect(400);
-        const big = Buffer.concat([png, Buffer.alloc(commander.CHAT_IMAGE_MAX)]);
+        // Truncated headers (magic only) are refused, not stored as broken images.
+        for (const [type, bytes] of [['image/png', png.subarray(0, 8)],
+            ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff])],
+            ['image/gif', Buffer.from('GIF89a')],
+            ['image/webp', Buffer.from('RIFFxxxxWEBP')]]) {
+            await client.post(chat).set(auth('admin')).send({ body: 'x',
+                image: { type, data: b64(bytes) } }).expect(400);
+        }
+        const big = validPng(commander.CHAT_IMAGE_MAX + 8);
         await client.post(chat).set(auth('admin')).send({ body: 'x',
-            image: { type: 'image/png', data: b64(big) } }).expect(413); // over the JSON cap
+            image: { type: 'image/png', data: b64(big) } }).expect(400); // over 3MB: shape cap, under 5mb JSON
         await client.post(chat).set(auth('admin')).send({ body: '',
             image: { type: 'image/png', data: b64(png), name: '../../evil.png' } }).expect(400); // no filename field
     });
+
+    test('#93 large images pass the chat parser; other endpoints keep 32kb; list selects no bytes', async () => {
+        const { client, pool } = await seatedChat();
+        for (const size of [100 * 1024, commander.CHAT_IMAGE_MAX - 1024]) {
+            const png = validPng(size);
+            const msg = await client.post(chat).set(auth('admin'))
+                .send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
+            expect(msg.body.message.image).toEqual({ type: 'image/png', size });
+            const res = await client.get(chat + '/' + msg.body.message.id + '/image')
+                .set(auth('admin')).buffer(true).expect(200);
+            expect(Buffer.from(res.body)).toEqual(png); // bytes round-trip identical
+        }
+        // Other endpoints were not widened: a big payload still hits the 32kb cap.
+        await client.post(API + '/commands').set(auth('admin'))
+            .send({ verb: 'x', args: { blob: 'a'.repeat(100 * 1024) } }).expect(413);
+        pool.data.queries.length = 0;
+        const list = await client.get(chat).set(auth('admin')).expect(200);
+        expect(list.body.messages.filter(m => m.image).map(m => m.image.size))
+            .toEqual([100 * 1024, commander.CHAT_IMAGE_MAX - 1024]);
+        const chatQueries = pool.data.queries.filter(q => q.includes('FROM aihankapps_hub_commander_chat '));
+        expect(chatQueries.length).toBeGreaterThan(0);
+        for (const q of chatQueries) {
+            expect(q).not.toContain('SELECT *');
+            expect(q).not.toMatch(/SELECT image[, ]/); // bytes only via the image endpoint
+            expect(q).toContain('octet_length(image) AS image_size');
+        }
+    }, 60000);
 
     test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
         const { client } = await seatedChat();
