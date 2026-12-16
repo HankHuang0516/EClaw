@@ -44,7 +44,7 @@ const SCHEMA = [
         claimed_by TEXT, coder TEXT CHECK (coder IS NULL OR coder = 'dot' OR coder ~ '^muse-[0-9]+$'),
         reviewer TEXT CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$'),
         pr_urls TEXT[] NOT NULL DEFAULT '{}', merge_sha TEXT, evidence TEXT,
-        blocked_from TEXT, blocked_by TEXT, created_by TEXT NOT NULL,
+        blocked_from TEXT, blocked_by TEXT, submitted_by TEXT, submitted_coder TEXT, created_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
     // A constant default fills existing P1 rows without touching their timestamps or event history.
@@ -54,6 +54,10 @@ const SCHEMA = [
     // coder='dot' check and add reviewer; both steps are rerun-safe on existing data.
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS reviewer TEXT
         CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$')`,
+    // #92 Dot 必修: who submitted this round for acceptance, kept apart from claimed_by/coder so a
+    // role reassign in awaiting_acceptance cannot erase the self-acceptance guard's identity.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_by TEXT`,
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_coder TEXT`,
     `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
     `DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${TASK_TABLE}_coder_roles_check') THEN
@@ -184,6 +188,10 @@ function decideTransition(task, actor, input, holder = null) {
     const roleNotice = (fromId, recipient, action) =>
         notice(fromId, recipient, isMuse(fromId) && isMuse(recipient) ? 'info' : 'review', action);
     const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
+    // Nobody accepts/reopens their own submission — including after a role reassign overwrote
+    // claimed_by/coder, which is why the submitter identity is stored separately (#92).
+    const ownSubmission = actor === task.claimed_by || actor === coder ||
+        actor === task.submitted_by || actor === task.submitted_coder;
     // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
     const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
@@ -268,7 +276,7 @@ function decideTransition(task, actor, input, holder = null) {
         message = toCoder('E2E 驗證退回，原因請看任務紀錄');
     } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
         // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
-        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN');
+        if (ownSubmission) fail('TASK_FORBIDDEN');
         message = toCoder('驗收退回修正，原因請看任務紀錄');
     } else if (from === 'reviewing' && to === 'awaiting_acceptance' && evidence && mergeSha && (isReviewer || maySupervise)) {
         // Merged and already verified end to end in one go.
@@ -284,10 +292,10 @@ function decideTransition(task, actor, input, holder = null) {
         // The seat holder is asked to accept too (unless they submitted it themself).
         if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
-        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        if (ownSubmission) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
-        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN');
+        if (ownSubmission) fail('TASK_FORBIDDEN');
         next.status = 'claimed';
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
@@ -296,6 +304,16 @@ function decideTransition(task, actor, input, holder = null) {
     if (next.status !== 'blocked') {
         next.blocked_from = null;
         next.blocked_by = null;
+    }
+    if (next.status === 'awaiting_acceptance' && from !== 'awaiting_acceptance' && from !== 'blocked') {
+        // Record this round's submitter identity (the assignee/coder the guard checks), apart from
+        // claimed_by/coder themselves: a later reassign must not let the submitter accept their own card.
+        // Restoring from blocked keeps the original submission; it is not a new round.
+        next.submitted_by = task.claimed_by;
+        next.submitted_coder = coder;
+    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed'].includes(next.status)) {
+        next.submitted_by = null;
+        next.submitted_coder = null;
     }
     return { next, message, messages: message ? [message, ...extraMessages] : extraMessages };
 }
@@ -325,6 +343,7 @@ function present(task, now, holder = null) {
         waitingFor: waitingFor(task, holder),
         waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
         blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
+        submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
         blockedReason: task.blocked_reason ?? null,
     };
 }
@@ -434,9 +453,11 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
         // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
-            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9, updated_at = clock_timestamp()
+            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9,
+            submitted_by = $10, submitted_coder = $11, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
-            next.blocked_from, next.blocked_by, next.reviewer ?? null])).rows[0];
+            next.blocked_from, next.blocked_by, next.reviewer ?? null,
+            next.submitted_by ?? null, next.submitted_coder ?? null])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
         for (const message of messages) {
@@ -451,6 +472,67 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
                 throw error;
             }
         }
+        return present(updated, now(), holder);
+    }).catch(constraintError);
+}
+
+// #92 role sync: the seat holder (and the existing commander/console/admin identities) may reassign
+// coder/reviewer on a live card. waitingFor is derived in present(), so updating the fields is enough
+// for it to follow the status (open/claimed→coder, awaiting→holder). A muse coder taking
+// over a claimed card also becomes claimed_by, so the new coder can note/transition and the old coder
+// loses both rights at once; on an open card claimed_by stays null and the new coder claims normally.
+function roleUpdateInput(task, actor, body, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, ['coder', 'reviewer', 'reason']);
+    if (body.coder === undefined && body.reviewer === undefined) fail('TASK_SHAPE');
+    if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+    const coder = body.coder === undefined ? task.coder : body.coder;
+    const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
+    if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
+    if (reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    if ((coder || reviewer) && task.kind !== 'code') fail('TASK_SHAPE');
+    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
+    return { coder, reviewer, reason: safeText(body.reason) };
+}
+
+async function updateRoles(pool, id, actor, body, now, holder = null) {
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const input = roleUpdateInput(task, actor, body, holder);
+        if (input.coder === task.coder && input.reviewer === (task.reviewer ?? null)) {
+            return present(task, now(), holder);
+        }
+        let claimedBy = task.claimed_by;
+        if (task.status !== 'open' && input.coder && input.coder !== 'dot' && claimedBy !== input.coder) {
+            // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
+            // non-active state) hands claimedBy over without the TASK_LIMIT check.
+            if (ACTIVE.includes(task.status)) await assertSlot(client, input.coder, task.kind, holder, id);
+            claimedBy = input.coder;
+        }
+        // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
+        // (dot-coded cards are blocked by their assignee, not by coder='dot') or the old coder —
+        // so waitingFor and unblock rights move to the new coder together.
+        const blockedBy = task.blocked_by &&
+            (task.blocked_by === task.claimed_by || task.blocked_by === task.coder) &&
+            claimedBy !== task.blocked_by
+            ? claimedBy : task.blocked_by;
+        // A card already awaiting acceptance before submitted_* existed has no stored submitter:
+        // pin the current claimed_by/coder now, before this reassign overwrites them (#92 Dot 必修).
+        const awaiting = task.status === 'awaiting_acceptance';
+        const submittedBy = task.submitted_by ?? (awaiting ? task.claimed_by : null);
+        const submittedCoder = task.submitted_coder ??
+            (awaiting ? (task.coder || (task.kind === 'code' ? 'dot' : null)) : null);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET coder = $2, reviewer = $3, claimed_by = $4,
+            blocked_by = $5, submitted_by = $6, submitted_coder = $7, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`,
+        [id, input.coder, input.reviewer, claimedBy, blockedBy, submittedBy, submittedCoder])).rows[0];
+        const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
+            ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') +
+            (input.reason ? ' 原因：' + input.reason : '');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
         return present(updated, now(), holder);
     }).catch(constraintError);
 }
@@ -701,6 +783,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     }));
     api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
         req.body, now, sendMessage, await getHolder()) })));
+    api.patch('/:id', guard(async (req, res) => res.json({ success: true, task: await updateRoles(getPool(), taskId(req.params.id),
+        req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
         req.taskActor, req.body, now, await getHolder()) })));
     api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));
@@ -708,4 +792,4 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
 }
 
 module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT,
-    prepare, decideTransition, present, mount, compactTask, loadCompact, attachTasks, assignedOf };
+    prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, compactTask, loadCompact, attachTasks, assignedOf };
