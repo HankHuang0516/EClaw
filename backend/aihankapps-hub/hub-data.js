@@ -796,6 +796,7 @@
   }
   D.ack = (ref, title, plan) => send('POST', API + '/acks', Object.assign({ ref: ref, title: title }, plan ? { plan: plan } : {}));
   D.unack = ref => send('DELETE', API + '/acks/' + encodeURIComponent(ref));
+  D.decisionReply = (id, answer) => send('POST', API + '/decisions/' + encodeURIComponent(id) + '/reply', { answer: answer });
   D.mute = (type, label, sampleRef) => send('POST', API + '/mutes', { type: type, label: label, sampleRef: sampleRef });
   D.unmute = type => send('DELETE', API + '/mutes/' + encodeURIComponent(type));
   // 畫面上的順序：要 Hank 處理的排最前面，接著是嚴重、警告、資訊；同一級維持算出來的順序
@@ -814,6 +815,16 @@
   const triageOf = n => (n ? { state: n.state, label: D.TRIAGE[n.state], note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
+    // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。
+    (inbox.decisions || []).forEach(d => {
+      if (!d || d.status !== 'open') return;
+      out.push({ id: 'decision-' + d.id, sev: 'crit', title: '待 Hank 裁決：' + d.title,
+        detail: d.question + (d.options ? ' ' + d.options : '') + '（看板 #' + d.taskId + '）',
+        quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: '在這則警示直接留言回答，回答會鏈結回看板 #' + d.taskId + '。', ask: d.question, by: d.createdBy || null, at: d.updatedAt || d.createdAt || null },
+        rule: '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks',
+        ref: 'decision-' + d.id, source: '待裁決警示（看板 #' + d.taskId + '）', decision: d,
+        basis: { decisionId: d.id, taskId: d.taskId, createdAt: d.createdAt || null } });
+    });
     (inbox.notes || []).forEach(n => { if (n && n.ref) notes[n.ref] = n; });
     const used = {};
     // 1. 排程的判斷附在已經算出來的警示上；需要 Hank 的那則升成嚴重，標題寫明
