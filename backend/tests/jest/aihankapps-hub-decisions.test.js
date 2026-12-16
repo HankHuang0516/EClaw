@@ -7,12 +7,18 @@ const pool = {
 rows, events,
 async query(sql, params = []) {
 if (/CREATE|INSERT INTO aihankapps_hub_decisions \(task_id, title, question, options, question_key, created_by\)\s+SELECT/.test(sql)) return { rows: []};
-if (/SELECT id, status FROM aihankapps_hub_tasks/.test(sql)) return { rows: params[0] === 15? [{ id: 15, status: 'awaiting_acceptance'}]: []};
+if (/SELECT id, status FROM aihankapps_hub_tasks/.test(sql)) return { rows: [15,119].includes(params[0])? [{ id: params[0], status: 'reviewing'}]: []};
+if (/UPDATE aihankapps_hub_decisions SET status='decided'/.test(sql)) {
+const row = rows.find(r => r.task_id === params[0] && r.question_key === params[1] && r.status === 'open');
+if (!row) return { rows: []};
+row.status = 'decided'; row.answer = params[2]; row.meta = JSON.parse(params[3]); row.answered_at = new Date();
+return { rows: [row]};
+}
 if (/INSERT INTO aihankapps_hub_decisions/.test(sql)) {
-const [task_id, title, question, options, question_key, created_by] = params;
+const [task_id, title, question, options, question_key, created_by, meta] = params; const kind = meta ? 'protected-pr' : 'decision';
 let row = rows.find(r => r.task_id === task_id && r.question_key === question_key && r.status === 'open');
-if (row) { row.title = title; row.options = options;}
-else { row = { id: rows.length + 1, task_id, title, question, options, question_key, created_by, status: 'open', answer: null, created_at: new Date(), updated_at: new Date(), answered_at: null}; rows.push(row);}
+if (row) { row.title = title; row.question = question; row.options = options; if (meta) row.meta = JSON.parse(meta);}
+else { row = { id: rows.length + 1, task_id, title, question, options, question_key, created_by, kind: kind || 'decision', meta: meta ? JSON.parse(meta) : null, status: 'open', answer: null, created_at: new Date(), updated_at: new Date(), answered_at: null}; rows.push(row);}
 return { rows: [row]};
 }
 if (/FROM aihankapps_hub_decisions d/.test(sql)) {
@@ -58,5 +64,20 @@ expect(pool.events[0][0]).toBe(15);
 expect(pool.events[0][2]).toContain('續跑');
 expect(pool.events[0][2]).toContain('#alerts');
 await expect(decisions.replyDecision(pool, d.id, { answer: '再答'})).rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED'});
+});
+
+test('protected-pr: dedupe same head, head change updates, merge closes, non-protected skipped', async () => {
+const pool = fakePool();
+const base = { taskId: 119, pr: 5730, head: '458803ceb', protectedFiles: ['backend/aihankapps-hub.js'], reason: '執行器第6條', waitingFor: 'dot', queue: 1 };
+const a = await decisions.protectedPrAlert(pool, 'console', base);
+const b = await decisions.protectedPrAlert(pool, 'console', base);
+expect(b.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
+expect(a.question).toContain('458803ceb'); expect(a.meta.sendToDot).toBe(true);
+const c = await decisions.protectedPrAlert(pool, 'console', { ...base, head: 'abcdef123', waitingFor: 'mac', queue: 2 });
+expect(c.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
+expect(c.meta.head).toBe('abcdef123'); expect(c.meta.sendToDot).toBe(false);
+expect(await decisions.protectedPrAlert(pool, 'console', { ...base, protectedFiles: [] })).toMatchObject({ skipped: true });
+const closed = await decisions.protectedPrAlert(pool, 'console', { ...base, status: 'merged' });
+expect(closed.status).toBe('decided'); expect(pool.events.length).toBeGreaterThan(0);
 });
 });

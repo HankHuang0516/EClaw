@@ -16,6 +16,8 @@ question_key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open' CHECK (status IN
 created_by TEXT NOT NULL, answer TEXT, answered_at TIMESTAMPTZ,
 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 `CREATE UNIQUE INDEX IF NOT EXISTS ${TABLE}_open_unique ON ${TABLE} (task_id, question_key) WHERE status = 'open'`,
+`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'decision'`,
+`ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS meta JSONB`,
 ];
 const preparations = new WeakMap();
 function prepare(pool) {
@@ -57,7 +59,9 @@ options: r.options || null, status: r.status, createdBy: r.created_by, answer: r
 createdAt: r.created_at? new Date(r.created_at).getTime(): null,
 updatedAt: r.updated_at? new Date(r.updated_at).getTime(): null,
 answeredAt: r.answered_at? new Date(r.answered_at).getTime(): null,
-taskUrl: '/AiHankApps/hub/#tasks', alertUrl: '/AiHankApps/hub/#alerts'});
+taskUrl: '/AiHankApps/hub/#tasks', alertUrl: '/AiHankApps/hub/#alerts', kind: r.kind || 'decision', meta: r.meta || null,
+waitingSince: r.created_at? new Date(r.created_at).getTime(): null,
+overdue: r.status === 'open' && r.created_at && Date.now() - new Date(r.created_at).getTime() > 3600000});
 
 async function createDecision(pool, actor, input) {
 const d = validateCreate(input);
@@ -106,6 +110,52 @@ if (client!== pool && client.release) client.release();
 }
 }
 
+// Hank #96: 受保護檔 PR 被擋（執行器第6條／須 Dot+Mac）當下建 #alerts 警示，不空轉。
+// 觸發點：執行器/值班判定被擋時 POST /decisions/protected-pr（同卡同 PR 一則，head 變更新同一則）。
+const WAITING = ['dot', 'mac', 'coder'];
+function validateProtected(input) {
+if (!input || typeof input !== 'object' || Array.isArray(input)) fail('DECISION_SHAPE', 400);
+if (Object.keys(input).some(k => !['taskId','pr','head','protectedFiles','reason','waitingFor','queue','status'].includes(k))) fail('DECISION_SHAPE', 400);
+const taskId = Number(input.taskId), pr = Number(input.pr);
+const head = clean(input.head, 40).toLowerCase();
+const files = Array.isArray(input.protectedFiles) ? input.protectedFiles.map(f => clean(f, 200)).filter(Boolean).slice(0, 20) : [];
+const reason = clean(input.reason, 500), waitingFor = WAITING.includes(input.waitingFor) ? input.waitingFor : 'dot';
+const queue = Number.isSafeInteger(Number(input.queue)) && Number(input.queue) >= 1 ? Number(input.queue) : 1;
+const status = ['blocked','merged','cancelled'].includes(input.status) ? input.status : 'blocked';
+if (!Number.isSafeInteger(taskId) || taskId < 1 || !Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{9,40}$/.test(head) || !reason) fail('DECISION_SHAPE', 400);
+if (sensitive(reason + ' ' + files.join(' '))) fail('DECISION_SENSITIVE', 400);
+return { taskId, pr, head, files, reason, waitingFor, queue, status };
+}
+async function protectedPrAlert(pool, actor, input) {
+const d = validateProtected(input);
+// 非受保護 PR 綠燈直合不誤發。
+if (!d.files.length) return { skipped: true, reason: 'not-protected' };
+await prepare(pool);
+const task = (await pool.query('SELECT id, status FROM aihankapps_hub_tasks WHERE id = $1', [d.taskId])).rows[0];
+if (!task) fail('DECISION_TASK_NOT_FOUND', 404);
+const key = questionKey('protected-pr-' + d.pr);
+const waitingLabel = { dot: 'Dot 複審', mac: 'Mac 合併', coder: '寫的人修必修' }[d.waitingFor];
+const title = '受保護檔 PR 被擋：#' + d.pr;
+const question = '看板 #' + d.taskId + ' PR #' + d.pr + ' head ' + d.head.slice(0, 9) +
+' 受保護檔 ' + d.files.join('、') + '；被擋原因：' + d.reason + '；目前等：' + waitingLabel +
+'；佇列第 ' + d.queue + '（同檔只送排第一，其餘排隊不平行送 Dot）；等待起算見建立時間。警示不放寬受保護路徑、不授權 pr.merge。';
+const meta = { pr: d.pr, head: d.head, protectedFiles: d.files, reason: d.reason, waitingFor: d.waitingFor, queue: d.queue, sendToDot: d.queue === 1 };
+if (d.status !== 'blocked') {
+const row = (await pool.query(`UPDATE ${TABLE} SET status='decided', answer=$3, answered_at=NOW(), updated_at=NOW(), meta=$4::jsonb
+WHERE task_id=$1 AND question_key=$2 AND status='open' RETURNING *`,
+[d.taskId, key, d.status === 'merged' ? 'PR 已合併，警示關閉' : '卡已取消，警示關閉', JSON.stringify(meta)])).rows[0];
+if (row) await pool.query(`INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status, note) VALUES ($1,$2,$3,$3,$4)`,
+[d.taskId, actor, task.status, '受保護 PR #' + d.pr + ' 警示關閉（' + d.status + '）：/AiHankApps/hub/#alerts decision #' + row.id]);
+return row ? present(row) : { skipped: true, reason: 'no-open-alert' };
+}
+const row = (await pool.query(`INSERT INTO ${TABLE} (task_id, title, question, options, question_key, created_by, kind, meta)
+VALUES ($1,$2,$3,$4,$5,$6,'protected-pr',$7::jsonb)
+ON CONFLICT (task_id, question_key) WHERE status = 'open'
+DO UPDATE SET title=EXCLUDED.title, question=EXCLUDED.question, options=EXCLUDED.options, meta=EXCLUDED.meta, updated_at=NOW()
+RETURNING *`, [d.taskId, title, question, '下一手：' + waitingLabel + '；逾 1 小時未推進升級提醒值班。', key, actor, JSON.stringify(meta)])).rows[0];
+return present(row);
+}
+
 function mount(router, { getPool, secret, isAdmin, isReady = () => true, version, disabled, log = console} = {}) {
 const api = express.Router();
 const reply = (res, status, error) => res.status(status).json({ success: false, error});
@@ -134,6 +184,13 @@ const actor = actorOf(req);
 if (!actor &&!(await isAdmin?.(req))) return reply(res, 401, 'DECISION_UNAUTHORIZED');
 return res.json({ success: true, decisions: await listDecisions(getPool())});
 }));
+api.post('/protected-pr', guard(async (req, res) => {
+const actor = actorOf(req);
+if (!actor || actor === 'duet-ro') return reply(res, 403, 'DECISION_FORBIDDEN');
+if (!isReady()) return reply(res, 503, 'DECISION_UNAVAILABLE');
+try { return res.status(201).json({ success: true, decision: await protectedPrAlert(getPool(), actor, req.body) }); }
+catch (error) { if (!error.code) log.error('[AiHankAppsHub] protected-pr alert failed, notify duty'); throw error; }
+}));
 api.post('/:id/reply', guard(async (req, res) => {
 // Hank 本人（管理者 session）才能裁決；muse 通行碼一律拒絕，不能偽造 Hank 回答。
 if (!(await isAdmin?.(req))) return reply(res, 403, 'DECISION_FORBIDDEN');
@@ -144,4 +201,4 @@ return res.json({ success: true, decision: await replyDecision(getPool(), id, re
 router.use('/decisions', api);
 }
 
-module.exports = { SCHEMA, prepare, validateCreate, questionKey, createDecision, listDecisions, replyDecision, mount};
+module.exports = { SCHEMA, prepare, validateCreate, validateProtected, questionKey, createDecision, listDecisions, replyDecision, protectedPrAlert, mount};
