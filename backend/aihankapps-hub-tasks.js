@@ -6,14 +6,20 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
-// Pre-#49 index capped every active card at one per Muse. The verify lane is counted separately now:
-// the database keeps the one-main-card guarantee, while claim/reopen enforce the one-verify-card cap
-// in the transaction (the seat holder is exempt from that cap, which an index cannot know).
+// Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
+// claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
+// someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
+// claiming new work under a per-Muse advisory lock. Returned work (reopen, fix, unblock) is always accepted.
+// The old unique indexes (one active card per Muse, one coding card per coder) are dropped; only Dot keeps
+// a database-enforced single coding card. Rolling back to older code re-creates the old indexes and fails
+// while any Muse holds two active cards: move the extras out of the active states before rolling back.
 const MUSE_INDEX = 'aihankapps_hub_tasks_one_muse';
 const MUSE_MAIN_INDEX = 'aihankapps_hub_tasks_one_muse_main';
 const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
+const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
 const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
-const ATTACHMENT_MAX_COUNT = 20;
+const ATTACHMENT_MAX_COUNT = 60;
+const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
 const ATTACHMENT_TYPES = {
     'image/png': ['.png'],
     'image/jpeg': ['.jpg', '.jpeg'],
@@ -24,6 +30,8 @@ const KINDS = ['code', 'ops', 'verify', 'other'];
 const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 const DEFAULT_PRIORITY = 'P2';
 const ACTIVE = ['claimed', 'coding', 'reviewing', 'verifying', 'blocked'];
+const HANDS_ON = ['claimed', 'coding'];
+const laneOf = kind => (kind === 'verify' ? 'verify' : kind === 'code' ? 'code' : 'ops');
 const TERMINAL = ['accepted', 'cancelled'];
 const TEXT_MAX = 8 * 1024;
 const STALE_MS = 6 * 60 * 60 * 1000;
@@ -36,7 +44,7 @@ const SCHEMA = [
         claimed_by TEXT, coder TEXT CHECK (coder IS NULL OR coder = 'dot' OR coder ~ '^muse-[0-9]+$'),
         reviewer TEXT CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$'),
         pr_urls TEXT[] NOT NULL DEFAULT '{}', merge_sha TEXT, evidence TEXT,
-        blocked_from TEXT, blocked_by TEXT, created_by TEXT NOT NULL,
+        blocked_from TEXT, blocked_by TEXT, submitted_by TEXT, submitted_coder TEXT, created_by TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
     // A constant default fills existing P1 rows without touching their timestamps or event history.
@@ -46,6 +54,10 @@ const SCHEMA = [
     // coder='dot' check and add reviewer; both steps are rerun-safe on existing data.
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS reviewer TEXT
         CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$')`,
+    // #92 Dot 必修: who submitted this round for acceptance, kept apart from claimed_by/coder so a
+    // role reassign in awaiting_acceptance cannot erase the self-acceptance guard's identity.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_by TEXT`,
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_coder TEXT`,
     `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
     `DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${TASK_TABLE}_coder_roles_check') THEN
@@ -54,10 +66,10 @@ const SCHEMA = [
         END IF;
     END $$`,
     `DROP INDEX IF EXISTS ${MUSE_INDEX}`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${MUSE_MAIN_INDEX} ON ${TASK_TABLE} (claimed_by)
-        WHERE status IN (${sqlList(ACTIVE)}) AND claimed_by IS NOT NULL AND kind <> 'verify'`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${CODER_INDEX} ON ${TASK_TABLE} (coder)
-        WHERE status = 'coding' AND coder IS NOT NULL`,
+    `DROP INDEX IF EXISTS ${MUSE_MAIN_INDEX}`,
+    `DROP INDEX IF EXISTS ${CODER_INDEX}`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${DOT_CODER_INDEX} ON ${TASK_TABLE} (coder)
+        WHERE status = 'coding' AND coder = 'dot'`,
     `CREATE TABLE IF NOT EXISTS ${EVENT_TABLE} (
         id BIGSERIAL PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES ${TASK_TABLE}(id),
         actor TEXT NOT NULL, from_status TEXT, to_status TEXT NOT NULL, note TEXT,
@@ -123,7 +135,8 @@ function safePrUrl(value) {
 function parseRoles(requirements) {
     const firstLine = String(requirements || '').split('\n', 1)[0];
     const coder = /(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/.exec(firstLine);
-    const reviewer = /(?:^|[｜|])\s*審：\s*(muse-\d+)/.exec(firstLine);
+    // 12/17 merge-then-E2E: 「驗：muse-M」 names the same role as 「審：」 — the agent who tests it after the merge.
+    const reviewer = /(?:^|[｜|])\s*(?:審|驗)：\s*(muse-\d+)/.exec(firstLine);
     return { coder: coder ? coder[1] : undefined, reviewer: reviewer ? reviewer[1] : undefined };
 }
 function newTask(actor, body, holder = null) {
@@ -175,9 +188,30 @@ function decideTransition(task, actor, input, holder = null) {
     const roleNotice = (fromId, recipient, action) =>
         notice(fromId, recipient, isMuse(fromId) && isMuse(recipient) ? 'info' : 'review', action);
     const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
+    // Nobody accepts/reopens their own submission — including after a role reassign overwrote
+    // claimed_by/coder, which is why the submitter identity is stored separately (#92).
+    const ownSubmission = actor === task.claimed_by || actor === coder ||
+        actor === task.submitted_by || actor === task.submitted_coder;
     // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
     const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
+    // 12/17 (Hank：「整個流程必須考慮到各種場景 盡量放寬限制 必須要提高任務結案效率」): everyone on the card — assignee,
+    // writer, verifier, the seat — can move it along; the console (the executor, right after it merges) can hand a
+    // merged card to the verifier.
+    const worker = owner || isCoder || isReviewer;
+    const workerSender = isMuse(actor) || actor === 'dot' ? actor : supervisorSender;
+    const actorName = actor === 'console' ? '工作總站（合併後自動）' : worker && !maySupervise ? actor : supervisorName;
+    const toCoder = action => (!coder || coder === actor ? null
+        : isMuse(actor) || actor === 'dot' ? roleNotice(actor, coder, action) : notice(supervisorSender, coder, 'info', supervisorName + action));
+    const submitted = () => {
+        // Evidence in: ask the seat to accept (from a worker), or tell the assignee (from a supervisor).
+        if (worker && !(maySupervise && !owner && !isCoder && !isReviewer)) {
+            message = notice(workerSender, 'commander', 'done', '驗證證據已附在看板，請驗收');
+            if (holder && holder !== actor) extraMessages.push(notice(workerSender, holder, 'info', '驗證證據已附在看板，請驗收'));
+        } else if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已把任務轉等驗收');
+        }
+    };
     const next = { ...task, status: to };
     const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
     let message = null;
@@ -187,15 +221,16 @@ function decideTransition(task, actor, input, holder = null) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
     } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
         // No new evidence here: restoring a blocked state is not a new workflow step.
-    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder) && note) {
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor)) && note) {
         next.blocked_from = from;
         next.blocked_by = actor;
     } else if (from === 'claimed' && to === 'coding' && task.kind === 'code' &&
-        (museCoder ? isCoder : owner)) {
+        ((museCoder ? isCoder : owner) || maySupervise)) {
         next.coder = coder;
         if (!museCoder) {
             // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
-            message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+            const fromId = owner ? actor : supervisorSender;
+            message = { fromId, to: 'dot', type: 'info', body: (owner ? actor : supervisorName) + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
         }
     } else if (from === 'coding' && ['reviewing', 'verifying', 'awaiting_acceptance'].includes(to) &&
         // #49 takeover stays for dot-coded cards; a muse coder cannot take over their own card
@@ -221,25 +256,46 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
-    } else if (from === 'reviewing' && to === 'coding' && isReviewer && note) {
-        message = roleNotice(actor, coder, '審查退回，原因請看任務紀錄');
-    } else if (from === 'reviewing' && to === 'verifying' && isReviewer && mergeSha) {
+    } else if (from === 'reviewing' && to === 'coding' && (worker || maySupervise) && note && coder) {
+        message = toCoder('審查退回，原因請看任務紀錄');
+    } else if (['claimed', 'coding', 'reviewing'].includes(from) && to === 'verifying' && mergeSha &&
+        (worker || maySupervise || actor === 'console')) {
+        // 12/17 (Hank：「PR綠燈直接merge再給另一個Agent直接e2e測試驗證」): reviewing means "PR sent, waiting for the merge".
+        // Once merged, the card goes straight to verifying in one step from wherever it lagged (claimed, coding or
+        // reviewing — the step-by-step walk kept hitting 409), and the verifier tests it end to end.
         next.merge_sha = mergeSha;
-    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence &&
-        (museCoder ? isCoder : owner)) {
+        if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (from === 'claimed' && task.kind === 'code') next.coder = coder;
+        const verifier = isMuse(reviewer) && reviewer !== coder ? reviewer : null;
+        const sender = actor === 'console' ? 'console' : workerSender;
+        if (verifier && verifier !== actor) message = notice(sender, verifier, 'info', actorName + '：已合併，輪到你做完整 E2E 驗證（功能、UI/UX、各尺寸、回歸，附截圖）');
+        else if (!verifier && (holder || 'commander') !== actor) message = notice(sender, holder || 'commander', 'info', '已合併，這張卡還沒有另一個驗的人，請指定（需求第一行「驗：muse-M」或改派）');
+    } else if (from === 'verifying' && to === 'coding' && (worker || maySupervise) && note && coder) {
+        // E2E found a problem: back to the writer (no slot check — returned work is always accepted); the fix goes
+        // through the same PR → merge → verify loop.
+        message = toCoder('E2E 驗證退回，原因請看任務紀錄');
+    } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
+        // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
+        if (ownSubmission) fail('TASK_FORBIDDEN');
+        message = toCoder('驗收退回修正，原因請看任務紀錄');
+    } else if (from === 'reviewing' && to === 'awaiting_acceptance' && evidence && mergeSha && (isReviewer || maySupervise)) {
+        // Merged and already verified end to end in one go.
+        next.merge_sha = mergeSha;
         next.evidence = evidence;
-        message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
-        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收'));
+        submitted();
+    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence && (worker || maySupervise)) {
+        next.evidence = evidence;
+        submitted();
     } else if (from === 'claimed' && to === 'awaiting_acceptance' && owner && !museCoder && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
         // The seat holder is asked to accept too (unless they submitted it themself).
         if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
     } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
-        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        if (ownSubmission) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
     } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
-        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN');
+        if (ownSubmission) fail('TASK_FORBIDDEN');
         next.status = 'claimed';
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
@@ -248,6 +304,16 @@ function decideTransition(task, actor, input, holder = null) {
     if (next.status !== 'blocked') {
         next.blocked_from = null;
         next.blocked_by = null;
+    }
+    if (next.status === 'awaiting_acceptance' && from !== 'awaiting_acceptance' && from !== 'blocked') {
+        // Record this round's submitter identity (the assignee/coder the guard checks), apart from
+        // claimed_by/coder themselves: a later reassign must not let the submitter accept their own card.
+        // Restoring from blocked keeps the original submission; it is not a new round.
+        next.submitted_by = task.claimed_by;
+        next.submitted_coder = coder;
+    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed'].includes(next.status)) {
+        next.submitted_by = null;
+        next.submitted_coder = null;
     }
     return { next, message, messages: message ? [message, ...extraMessages] : extraMessages };
 }
@@ -259,8 +325,10 @@ function waitingFor(task, holder = null) {
     if (task.status === 'open') return museCoder || 'muse';
     if (task.status === 'awaiting_acceptance') return holder || 'commander';
     if (task.status === 'coding') return task.coder;
-    if (task.status === 'reviewing') return task.reviewer || task.claimed_by;
-    if (task.status === 'claimed' || task.status === 'verifying') return museCoder || task.claimed_by;
+    // 12/17: reviewing = PR sent, waiting for the merge (the seat); verifying = the verifier's E2E after the merge.
+    if (task.status === 'reviewing') return holder || 'commander';
+    if (task.status === 'verifying') return task.reviewer && task.reviewer !== museCoder ? task.reviewer : museCoder || task.claimed_by;
+    if (task.status === 'claimed') return museCoder || task.claimed_by;
     if (task.status === 'blocked') return task.blocked_by;
     return task.claimed_by;
 }
@@ -275,6 +343,7 @@ function present(task, now, holder = null) {
         waitingFor: waitingFor(task, holder),
         waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
         blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
+        submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
         blockedReason: task.blocked_reason ?? null,
     };
 }
@@ -316,7 +385,7 @@ function prepare(pool) {
 function constraintError(error) {
     if (error.code === '23505') {
         if (error.constraint === MUSE_MAIN_INDEX || error.constraint === MUSE_INDEX) fail('TASK_LIMIT');
-        if (error.constraint === CODER_INDEX) fail('CODER_BUSY');
+        if (error.constraint === CODER_INDEX || error.constraint === DOT_CODER_INDEX) fail('CODER_BUSY');
     }
     throw error;
 }
@@ -340,16 +409,17 @@ async function create(pool, actor, body, now, holder = null) {
     });
 }
 
-// One main card plus one verify card per Muse (#49 gap 2); the seat holder is exempt from the
-// verify cap. The advisory lock serializes one Muse's claims/reopens so the count cannot race.
+// One card in hand per lane (code, ops/other, verify); the seat holder is exempt from the verify cap.
+// In hand = claimed by this Muse, or coding with this Muse as the coder (a card Dot is coding waits on Dot).
+// Being reviewer never counts. The advisory lock serializes one Muse's claims so the count cannot race.
 async function assertSlot(client, actor, kind, holder, excludeId = null) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
-    // #62: being the designated coder counts as that muse's one card; being reviewer does not.
     const rows = (await client.query(`SELECT kind FROM ${TASK_TABLE}
-        WHERE (claimed_by = $1 OR coder = $1) AND status IN (${sqlList(ACTIVE)}) AND ($2::bigint IS NULL OR id <> $2)`,
+        WHERE status IN (${sqlList(HANDS_ON)}) AND ($2::bigint IS NULL OR id <> $2)
+            AND ((status = 'claimed' AND claimed_by = $1) OR (status = 'coding' AND COALESCE(coder, claimed_by) = $1))`,
     [actor, excludeId])).rows;
-    if (rows.some(row => (row.kind === 'verify') === (kind === 'verify'))) fail('TASK_LIMIT');
+    if (rows.some(row => laneOf(row.kind) === laneOf(kind))) fail('TASK_LIMIT');
 }
 
 async function claim(pool, id, actor, now, holder = null) {
@@ -380,17 +450,14 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         if (!task) fail('TASK_NOT_FOUND');
         const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
         if (unchanged) return present(task, now(), holder);
-        // Reopening moves a card back into the active lane, so the per-Muse caps apply again.
-        if (ACTIVE.includes(next.status) && !ACTIVE.includes(task.status) && next.claimed_by) {
-            await assertSlot(client, next.claimed_by, task.kind, holder, id);
-            if (next.coder && next.coder !== 'dot' && next.coder !== next.claimed_by) {
-                await assertSlot(client, next.coder, task.kind, holder, id);
-            }
-        }
+        // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
+        // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
-            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9, updated_at = clock_timestamp()
+            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9,
+            submitted_by = $10, submitted_coder = $11, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
-            next.blocked_from, next.blocked_by, next.reviewer ?? null])).rows[0];
+            next.blocked_from, next.blocked_by, next.reviewer ?? null,
+            next.submitted_by ?? null, next.submitted_coder ?? null])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
         if (updated.status === 'blocked') updated.blocked_reason = input.note;
         for (const message of messages) {
@@ -409,10 +476,9 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     }).catch(constraintError);
 }
 
-
 // #92 role sync: the seat holder (and the existing commander/console/admin identities) may reassign
 // coder/reviewer on a live card. waitingFor is derived in present(), so updating the fields is enough
-// for it to follow the status (open→coder, reviewing→reviewer, awaiting→holder). A muse coder taking
+// for it to follow the status (open/claimed→coder, awaiting→holder). A muse coder taking
 // over a claimed card also becomes claimed_by, so the new coder can note/transition and the old coder
 // loses both rights at once; on an open card claimed_by stays null and the new coder claims normally.
 function roleUpdateInput(task, actor, body, holder = null) {
@@ -453,9 +519,16 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
             (task.blocked_by === task.claimed_by || task.blocked_by === task.coder) &&
             claimedBy !== task.blocked_by
             ? claimedBy : task.blocked_by;
+        // A card already awaiting acceptance before submitted_* existed has no stored submitter:
+        // pin the current claimed_by/coder now, before this reassign overwrites them (#92 Dot 必修).
+        const awaiting = task.status === 'awaiting_acceptance';
+        const submittedBy = task.submitted_by ?? (awaiting ? task.claimed_by : null);
+        const submittedCoder = task.submitted_coder ??
+            (awaiting ? (task.coder || (task.kind === 'code' ? 'dot' : null)) : null);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET coder = $2, reviewer = $3, claimed_by = $4,
-            blocked_by = $5, updated_at = clock_timestamp() WHERE id = $1 RETURNING *`,
-        [id, input.coder, input.reviewer, claimedBy, blockedBy])).rows[0];
+            blocked_by = $5, submitted_by = $6, submitted_coder = $7, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`,
+        [id, input.coder, input.reviewer, claimedBy, blockedBy, submittedBy, submittedCoder])).rows[0];
         const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
             ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') +
             (input.reason ? ' 原因：' + input.reason : '');
@@ -534,8 +607,10 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
         const input = attachmentInput(upload.filename, upload.mime, upload.data);
-        const count = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0].n;
-        if (count >= ATTACHMENT_MAX_COUNT) fail('TASK_ATTACHMENT_LIMIT');
+        const usage = (await client.query(
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0];
+        if (usage.n >= ATTACHMENT_MAX_COUNT) fail('TASK_ATTACHMENT_LIMIT');
+        if (Number(usage.total) + input.data.length > ATTACHMENT_MAX_TOTAL_BYTES) fail('TASK_ATTACHMENT_LIMIT');
         const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by)
             VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
