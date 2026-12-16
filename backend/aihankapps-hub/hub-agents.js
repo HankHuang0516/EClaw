@@ -115,7 +115,27 @@
     if (hn && cn && pos[hn.id] && pos[cn.id]) {
       const hp = pos[hn.id];
       pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: hp.d, cap: { k: 't', ox: 0, oy: 0 }, holder: true };
-      pos[cn.id] = { ...hp, d: hp.d };
+      // 總指揮不塞進 muse 環（#102 退回：正式 14 muse 時外圈與鄰居疊、卡片標籤蓋節點）：
+      // 縮到 muse 的 85%，在環內找與所有節點外圈至少隔 1.2 的空位（優先上方、離中心適中）；
+      // 找不到才退回 holder 原位並再縮小。卡片排位用同一個 d，標籤不蓋節點。
+      const cd = Math.max(6, hp.d * 0.85);
+      let best = null;
+      for (let x = 14; x <= 86; x += 2) for (let y = 14; y <= 86; y += 2) {
+        let clear = 99;
+        for (const n of nodes) {
+          if (n.id === cn.id) continue;
+          const q = pos[n.id]; if (!q) continue;
+          const rr = (n.kind === 'platform' || n.kind === 'tool') ? q.d * Math.SQRT1_2 : q.d / 2;
+          clear = Math.min(clear, Math.hypot(x - q.x, y - q.y) - rr - cd / 2);
+        }
+        if (clear < 1.2) continue;
+        const dc = Math.hypot(x - 50, y - 50);
+        const score = Math.min(clear, 6) * 2 - Math.abs(dc - 18) * 0.35 - Math.max(0, y - 50) * 0.25;
+        if (!best || score > best.score) best = { x, y, score };
+      }
+      pos[cn.id] = best
+        ? { x: best.x, y: best.y, a: 0, ring: 0, d: cd, cap: { k: 't', ox: 0, oy: 0 }, displaced: true }
+        : { ...hp, d: hp.d * 0.7, displaced: true };
       pos.centerHolder = hn.id;
     }
     stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
@@ -698,7 +718,7 @@
     const nodes = snap.nodes.map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
       // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
-      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
+      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + (p.displaced ? ' is-displaced' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
         (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + ' c-' + p.cap.k + '" data-x="' + esc(n.id) + '" data-c="' + p.cap.k + '" data-k="' + TONE_RANK[st(n.status)[1]] + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-r:' + (p.d / 2).toFixed(2) + 'cqw;--ox:' + p.cap.ox.toFixed(2) + 'cqw;--oy:' + p.cap.oy.toFixed(2) + 'cqw"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(CAPTION[n.status] || st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
@@ -926,8 +946,8 @@
   // 初次載入直接置中（一致性：一眼看到誰值班），holder 沒變不重播。空席/不在清單維持原版面。
   const seatState = { holder: undefined };
   function applyPos(el, snap, pos) {
-    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; } });
-    el.querySelectorAll('.ag-name, .ag-xt').forEach(n => { const p = pos[n.getAttribute('data-x')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; } });
+    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) n.style.setProperty('--ag-d', p.d); n.classList.toggle('is-displaced', !!p.displaced); } });
+    el.querySelectorAll('.ag-name, .ag-xt').forEach(n => { const p = pos[n.getAttribute('data-x')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) n.style.setProperty('--ag-d', p.d); n.classList.toggle('is-displaced', !!p.displaced); } });
     el.querySelectorAll('.ag-link').forEach(g => {
       const l = snap.links[+g.getAttribute('data-link')]; if (!l) return;
       const a = pos[l.from], b = pos[l.to]; if (!a || !b) return;
