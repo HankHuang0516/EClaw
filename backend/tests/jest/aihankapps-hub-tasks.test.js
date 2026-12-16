@@ -32,6 +32,13 @@ function fakePool(initial = {}) {
         sql = sql.replace(/\s+/g, ' ').trim();
         if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock|DO \$\$|ALTER TABLE aihankapps_hub_tasks DROP CONSTRAINT)/.test(sql)) return empty();
         const { tasks: board, events, mail, attachments } = state;
+        if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS submitted_')) {
+            for (const task of board) {
+                if (task.submitted_by === undefined) task.submitted_by = null;
+                if (task.submitted_coder === undefined) task.submitted_coder = null;
+            }
+            return empty();
+        }
         if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS reviewer')) {
             for (const task of board) if (task.reviewer === undefined) task.reviewer = null;
             return empty();
@@ -69,7 +76,7 @@ function fakePool(initial = {}) {
             const [title, requirements, acceptance, kind, repo, createdBy, priority, coder, reviewer] = args;
             const task = { id: board.length + 1, title, requirements, acceptance, kind, repo, priority, created_by: createdBy,
                 status: 'open', claimed_by: null, coder: coder ?? null, reviewer: reviewer ?? null, pr_urls: [], merge_sha: null, evidence: null,
-                blocked_from: null, blocked_by: null, created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
+                blocked_from: null, blocked_by: null, submitted_by: null, submitted_coder: null, created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
             board.push(task);
             return rows([task]);
         }
@@ -116,8 +123,11 @@ function fakePool(initial = {}) {
                 const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
+            } else if (sql.includes('SET coder = $2, reviewer = $3, claimed_by = $4')) {
+                [next.coder, next.reviewer, next.claimed_by, next.blocked_by, next.submitted_by, next.submitted_coder] = args.slice(1);
             } else {
-                [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer] = args.slice(1);
+                [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer,
+                    next.submitted_by, next.submitted_coder] = args.slice(1);
             }
             const conflicting = board.filter(other => other.id !== next.id);
             // 12/17: only Dot keeps a database-enforced single coding card; Muse slots are checked at claim.
@@ -1006,6 +1016,172 @@ describe('#70 event quote IDs', () => {
         // The list carries the verified identity the draft store keys on.
         const list = await client.get(API).set(auth(OWN)).expect(200);
         expect(list.body.me).toBe(OWN);
+    });
+});
+
+describe('#92 holder role sync (PATCH coder/reviewer)', () => {
+    const HOLDER = 'muse-10';
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    const note = (client, id, actor) => client.post(API + '/' + id + '/note').set(auth(actor)).send({ note: '留言' });
+
+    test('holder reassigns coder on an open card: waitingFor follows, new coder claims/notes, old coder blocked', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2', reason: '改派避免閒置' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: null, waitingFor: 'muse-2' });
+        await claim(client, 1, 'muse-8').expect(403);
+        await claim(client, 1, 'muse-2').expect(200);
+        await note(client, 1, 'muse-2').expect(200);
+        await note(client, 1, 'muse-8').expect(403);
+        // the sync event carries actor, old/new values and the reason
+        const sync = (await detail(client, 1, 'commander').expect(200)).body.events
+            .find(e => e.note && e.note.includes('欄位同步'));
+        expect(sync.actor).toBe(HOLDER);
+        expect(sync.note).toContain('coder: muse-8→muse-2');
+        expect(sync.note).toContain('改派避免閒置');
+    });
+
+    test('holder reassigns a claimed card: claimedBy moves, old coder cannot note or transition', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', waitingFor: 'muse-2' });
+        await note(client, 1, 'muse-8').expect(403);
+        await move(client, 1, 'muse-8', 'coding').expect(409);
+        await move(client, 1, 'muse-2', 'coding').expect(200);
+    });
+
+    test('changing reviewer while reviewing keeps waitingFor on the seat (12/17 merge flow)', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'coding').expect(200);
+        await move(client, 1, 'muse-8', 'reviewing', { prUrl: PR }).expect(200);
+        const res = await patch(client, 1, HOLDER, { reviewer: HOLDER }).expect(200);
+        expect(res.body.task).toMatchObject({ reviewer: HOLDER, waitingFor: HOLDER }); // reviewing waits on the seat
+        await move(client, 1, 'muse-9', 'coding', { note: '舊審退回' }).expect(409);
+    });
+
+    test('general muse cannot patch fields; commander/console/admin can', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        expect((await patch(client, 1, 'muse-8', { coder: 'muse-2' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await patch(client, 1, OTHER, { reviewer: 'muse-3' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
+        await patch(client, 1, 'console', { coder: 'muse-3' }).expect(200);
+        await patch(client, 1, 'admin', { coder: 'muse-4' }).expect(200);
+    });
+
+    test.each([
+        { coder: 'hank' }, { coder: 'muse-99' }, { reviewer: 'dot' },
+        { coder: HOLDER }, // coder === reviewer (self-review)
+        { coder: 'muse-2', reviewer: null }, // muse coder without reviewer
+        { title: 'x' }, {},
+    ])('invalid role patch %j is refused', async body => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await patch(client, 1, HOLDER, body).expect(400);
+    });
+
+    test('reassigning a blocked dot card moves blockedBy/waitingFor and unblock rights to the new coder', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'dot', reviewer: HOLDER }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'blocked', { note: '等外部' }).expect(200);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', blockedBy: 'muse-2', waitingFor: 'muse-2' });
+        await move(client, 1, 'muse-8', 'claimed').expect(409);
+        await move(client, 1, 'muse-2', 'claimed').expect(200);
+    });
+
+    test('awaiting_acceptance reassigns to a busy muse without TASK_LIMIT; reviewing still checks the slot', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await claim(client, 1, 'muse-8').expect(200);
+        await move(client, 1, 'muse-8', 'coding').expect(200);
+        await move(client, 1, 'muse-8', 'reviewing', { prUrl: PR }).expect(200);
+        // muse-2 already holds a claimed card.
+        await create(client, 'commander', { ...BODY, coder: 'muse-2', reviewer: HOLDER }).expect(201);
+        await claim(client, 2, 'muse-2').expect(200);
+        // reviewing is ACTIVE: reassigning to the busy muse is refused.
+        expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 1, HOLDER, 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, 'muse-8', 'awaiting_acceptance', { evidence: '驗證通過' }).expect(200);
+        // awaiting_acceptance occupies no slot: the same reassign now succeeds.
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', status: 'awaiting_acceptance' });
+    });
+
+    test('accepted/cancelled cards cannot be patched', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_TRANSITION');
+    });
+
+    test('Dot 必修: reassigning in awaiting_acceptance keeps the original submitter barred from self-acceptance', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        // The holder themself coded and submitted this card.
+        await create(client, 'commander', { ...BODY, coder: HOLDER, reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await move(client, 1, HOLDER, 'coding').expect(200);
+        await move(client, 1, HOLDER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'muse-9', 'verifying', { mergeSha: SHA }).expect(200);
+        const submitted = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'E2E 通過' }).expect(200);
+        expect(submitted.body.task).toMatchObject({ submittedBy: HOLDER, submittedCoder: HOLDER });
+        // Self-acceptance is already barred before any reassign.
+        await move(client, 1, HOLDER, 'accepted').expect(403);
+        // Reassigning coder/claimedBy away must not launder the submitter identity.
+        const res = await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2',
+            submittedBy: HOLDER, submittedCoder: HOLDER, status: 'awaiting_acceptance' });
+        expect((await move(client, 1, HOLDER, 'accepted').expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await move(client, 1, HOLDER, 'reopened', { note: '自己退回' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        // Someone who did not submit can still accept.
+        await move(client, 1, 'commander', 'accepted').expect(200);
+    });
+
+    test('Dot 必修: legacy awaiting card without submitted_* pins the submitter on first reassign', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: HOLDER, reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await move(client, 1, HOLDER, 'coding').expect(200);
+        await move(client, 1, HOLDER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'muse-9', 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'E2E 通過' }).expect(200);
+        // Simulate a card that reached awaiting_acceptance before submitted_* existed.
+        pool.data.tasks[0].submitted_by = null;
+        pool.data.tasks[0].submitted_coder = null;
+        const res = await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ claimedBy: 'muse-2', submittedBy: HOLDER, submittedCoder: HOLDER });
+        await move(client, 1, HOLDER, 'accepted').expect(403);
+        await move(client, 1, 'commander', 'accepted').expect(200);
+    });
+
+    test('Dot 第2次必修: legacy card blocked from awaiting pins submitter on reassign, still barred after unblock', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: HOLDER, reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await move(client, 1, HOLDER, 'coding').expect(200);
+        await move(client, 1, HOLDER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'muse-9', 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'E2E 通過' }).expect(200);
+        // Legacy card: reached awaiting before submitted_* existed, then went blocked.
+        pool.data.tasks[0].submitted_by = null;
+        pool.data.tasks[0].submitted_coder = null;
+        pool.data.tasks[0].status = 'blocked';
+        pool.data.tasks[0].blocked_from = 'awaiting_acceptance';
+        pool.data.tasks[0].blocked_by = HOLDER;
+        // Reassign while blocked must pin the original submitter before overwriting claimed_by/coder.
+        const res = await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ claimedBy: 'muse-2', status: 'blocked',
+            submittedBy: HOLDER, submittedCoder: HOLDER });
+        // Unblocking back to awaiting must not lose the pin: self-acceptance stays barred.
+        await move(client, 1, 'muse-2', 'awaiting_acceptance').expect(200);
+        expect((await move(client, 1, HOLDER, 'accepted').expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await move(client, 1, HOLDER, 'reopened', { note: '自己退回' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        await move(client, 1, 'commander', 'accepted').expect(200);
     });
 });
 
