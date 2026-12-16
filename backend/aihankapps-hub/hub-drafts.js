@@ -10,6 +10,7 @@
   const forbiddenSources = new Set(); // identity-read surfaces that answered 403 pre-verification
   const memory = new Map(); // `${identity}:${key}` -> value（憑證樣式只在這裡）
   const bindings = []; // { input, key, fallback }
+  const clearListeners = []; // 全頁失權（401）通知：對話區清訊息＋作廢進行中請求
 
   function looksCredential(value) {
     const text = String(value || '');
@@ -106,6 +107,8 @@
     bindings.forEach(binding => { binding.input.value = ''; restore(binding); });
   }
   // 登出／401／兩區皆失權：草稿全清，輸入框清空（編輯框不得填回舊訊息全文）。
+  // 不論 401 從哪一區先到（看板或對話），都通知對話區清已載入訊息並作廢
+  // 進行中的舊請求，晚回的舊 200 不得把訊息寫回畫面。單區 403 不走這裡。
   function clear() {
     clearStored();
     identity = null;
@@ -113,7 +116,9 @@
     forbiddenSources.clear();
     prune();
     bindings.forEach(binding => { binding.input.value = ''; });
+    clearListeners.forEach(fn => { try { fn(); } catch (_) { /* 忽略 */ } });
   }
+  function onClear(fn) { if (typeof fn === 'function') clearListeners.push(fn); }
   function clearArea(source) {
     const prefix = AREA_PREFIX[source];
     if (!prefix || !identity) return;
@@ -155,5 +160,5 @@
     return input;
   }
 
-  window.HubDrafts = { verify, clear, forbidden, bind, get, set, looksCredential };
+  window.HubDrafts = { verify, clear, forbidden, bind, get, set, looksCredential, onClear };
 })();

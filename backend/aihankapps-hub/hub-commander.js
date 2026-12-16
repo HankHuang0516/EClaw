@@ -278,6 +278,16 @@
       chatSend.disabled = false;
     });
     let disposed = false;
+    // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
+    // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
+    if (drafts.onClear) drafts.onClear(() => {
+      chatEpoch++;
+      if (disposed) return;
+      chatMessages.clear();
+      chatSeq = 0;
+      editingId = null;
+      renderChat();
+    });
     let expanded = false;
     const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
 
