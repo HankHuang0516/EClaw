@@ -130,7 +130,8 @@ function safePrUrl(value) {
 function parseRoles(requirements) {
     const firstLine = String(requirements || '').split('\n', 1)[0];
     const coder = /(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/.exec(firstLine);
-    const reviewer = /(?:^|[｜|])\s*審：\s*(muse-\d+)/.exec(firstLine);
+    // 12/17 merge-then-E2E: 「驗：muse-M」 names the same role as 「審：」 — the agent who tests it after the merge.
+    const reviewer = /(?:^|[｜|])\s*(?:審|驗)：\s*(muse-\d+)/.exec(firstLine);
     return { coder: coder ? coder[1] : undefined, reviewer: reviewer ? reviewer[1] : undefined };
 }
 function newTask(actor, body, holder = null) {
@@ -185,6 +186,23 @@ function decideTransition(task, actor, input, holder = null) {
     // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
     const supervisorSender = actor === 'admin' ? 'hank' : actor;
     const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
+    // 12/17 (Hank：「整個流程必須考慮到各種場景 盡量放寬限制 必須要提高任務結案效率」): everyone on the card — assignee,
+    // writer, verifier, the seat — can move it along; the console (the executor, right after it merges) can hand a
+    // merged card to the verifier.
+    const worker = owner || isCoder || isReviewer;
+    const workerSender = isMuse(actor) || actor === 'dot' ? actor : supervisorSender;
+    const actorName = actor === 'console' ? '工作總站（合併後自動）' : worker && !maySupervise ? actor : supervisorName;
+    const toCoder = action => (!coder || coder === actor ? null
+        : isMuse(actor) || actor === 'dot' ? roleNotice(actor, coder, action) : notice(supervisorSender, coder, 'info', supervisorName + action));
+    const submitted = () => {
+        // Evidence in: ask the seat to accept (from a worker), or tell the assignee (from a supervisor).
+        if (worker && !(maySupervise && !owner && !isCoder && !isReviewer)) {
+            message = notice(workerSender, 'commander', 'done', '驗證證據已附在看板，請驗收');
+            if (holder && holder !== actor) extraMessages.push(notice(workerSender, holder, 'info', '驗證證據已附在看板，請驗收'));
+        } else if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已把任務轉等驗收');
+        }
+    };
     const next = { ...task, status: to };
     const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
     let message = null;
@@ -194,15 +212,16 @@ function decideTransition(task, actor, input, holder = null) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
     } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
         // No new evidence here: restoring a blocked state is not a new workflow step.
-    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder) && note) {
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor)) && note) {
         next.blocked_from = from;
         next.blocked_by = actor;
     } else if (from === 'claimed' && to === 'coding' && task.kind === 'code' &&
-        (museCoder ? isCoder : owner)) {
+        ((museCoder ? isCoder : owner) || maySupervise)) {
         next.coder = coder;
         if (!museCoder) {
             // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
-            message = { fromId: actor, to: 'dot', type: 'info', body: actor + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+            const fromId = owner ? actor : supervisorSender;
+            message = { fromId, to: 'dot', type: 'info', body: (owner ? actor : supervisorName) + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
         }
     } else if (from === 'coding' && ['reviewing', 'verifying', 'awaiting_acceptance'].includes(to) &&
         // #49 takeover stays for dot-coded cards; a muse coder cannot take over their own card
@@ -228,15 +247,36 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
-    } else if (from === 'reviewing' && to === 'coding' && isReviewer && note) {
-        message = roleNotice(actor, coder, '審查退回，原因請看任務紀錄');
-    } else if (from === 'reviewing' && to === 'verifying' && isReviewer && mergeSha) {
+    } else if (from === 'reviewing' && to === 'coding' && (worker || maySupervise) && note && coder) {
+        message = toCoder('審查退回，原因請看任務紀錄');
+    } else if (['claimed', 'coding', 'reviewing'].includes(from) && to === 'verifying' && mergeSha &&
+        (worker || maySupervise || actor === 'console')) {
+        // 12/17 (Hank：「PR綠燈直接merge再給另一個Agent直接e2e測試驗證」): reviewing means "PR sent, waiting for the merge".
+        // Once merged, the card goes straight to verifying in one step from wherever it lagged (claimed, coding or
+        // reviewing — the step-by-step walk kept hitting 409), and the verifier tests it end to end.
         next.merge_sha = mergeSha;
-    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence &&
-        (museCoder ? isCoder : owner)) {
+        if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (from === 'claimed' && task.kind === 'code') next.coder = coder;
+        const verifier = isMuse(reviewer) && reviewer !== coder ? reviewer : null;
+        const sender = actor === 'console' ? 'console' : workerSender;
+        if (verifier && verifier !== actor) message = notice(sender, verifier, 'info', actorName + '：已合併，輪到你做完整 E2E 驗證（功能、UI/UX、各尺寸、回歸，附截圖）');
+        else if (!verifier && (holder || 'commander') !== actor) message = notice(sender, holder || 'commander', 'info', '已合併，這張卡還沒有另一個驗的人，請指定（需求第一行「驗：muse-M」或改派）');
+    } else if (from === 'verifying' && to === 'coding' && (worker || maySupervise) && note && coder) {
+        // E2E found a problem: back to the writer (no slot check — returned work is always accepted); the fix goes
+        // through the same PR → merge → verify loop.
+        message = toCoder('E2E 驗證退回，原因請看任務紀錄');
+    } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
+        // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
+        if (actor === task.claimed_by || actor === coder) fail('TASK_FORBIDDEN');
+        message = toCoder('驗收退回修正，原因請看任務紀錄');
+    } else if (from === 'reviewing' && to === 'awaiting_acceptance' && evidence && mergeSha && (isReviewer || maySupervise)) {
+        // Merged and already verified end to end in one go.
+        next.merge_sha = mergeSha;
         next.evidence = evidence;
-        message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
-        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收'));
+        submitted();
+    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence && (worker || maySupervise)) {
+        next.evidence = evidence;
+        submitted();
     } else if (from === 'claimed' && to === 'awaiting_acceptance' && owner && !museCoder && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
@@ -266,8 +306,10 @@ function waitingFor(task, holder = null) {
     if (task.status === 'open') return museCoder || 'muse';
     if (task.status === 'awaiting_acceptance') return holder || 'commander';
     if (task.status === 'coding') return task.coder;
-    if (task.status === 'reviewing') return task.reviewer || task.claimed_by;
-    if (task.status === 'claimed' || task.status === 'verifying') return museCoder || task.claimed_by;
+    // 12/17: reviewing = PR sent, waiting for the merge (the seat); verifying = the verifier's E2E after the merge.
+    if (task.status === 'reviewing') return holder || 'commander';
+    if (task.status === 'verifying') return task.reviewer && task.reviewer !== museCoder ? task.reviewer : museCoder || task.claimed_by;
+    if (task.status === 'claimed') return museCoder || task.claimed_by;
     if (task.status === 'blocked') return task.blocked_by;
     return task.claimed_by;
 }

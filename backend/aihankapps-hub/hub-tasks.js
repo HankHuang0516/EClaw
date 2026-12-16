@@ -4,7 +4,7 @@
 
   const statuses = [
     ['open', '待接'], ['claimed', '已接手'], ['coding', '寫程式中'],
-    ['reviewing', '審查中'], ['verifying', '驗證中'], ['awaiting_acceptance', '等驗收'],
+    ['reviewing', '等合併'], ['verifying', '驗證中'], ['awaiting_acceptance', '等驗收'],
     ['accepted', '已結案']
   ];
   const endpoint = '/api/aihankapps/hub/tasks';

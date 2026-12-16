@@ -205,6 +205,35 @@ describe('task board transition graph', () => {
         ['awaiting_acceptance', 'accepted', 'admin', 'accepted', 'info'],
         ['awaiting_acceptance', 'reopened', 'admin', 'claimed', 'info'],
         ['blocked', 'coding', 'admin', 'coding', null],
+        // 12/17 merge-then-E2E, relaxed: everyone on the card and the seat move it along; console after merging.
+        ['claimed', 'coding', 'commander', 'coding', 'info'],
+        ['claimed', 'coding', 'admin', 'coding', 'info'],
+        ['claimed', 'verifying', OWN, 'verifying', null],
+        ['claimed', 'verifying', 'dot', 'verifying', 'info'],
+        ['claimed', 'verifying', 'commander', 'verifying', 'info'],
+        ['claimed', 'verifying', 'admin', 'verifying', 'info'],
+        ['claimed', 'verifying', 'console', 'verifying', 'info'],
+        ['coding', 'verifying', 'dot', 'verifying', 'info'],
+        ['coding', 'verifying', 'console', 'verifying', 'info'],
+        ['reviewing', 'verifying', 'dot', 'verifying', 'info'],
+        ['reviewing', 'verifying', 'commander', 'verifying', 'info'],
+        ['reviewing', 'verifying', 'admin', 'verifying', 'info'],
+        ['reviewing', 'verifying', 'console', 'verifying', 'info'],
+        ['reviewing', 'coding', 'dot', 'coding', null],
+        ['reviewing', 'coding', 'commander', 'coding', 'info'],
+        ['reviewing', 'coding', 'admin', 'coding', 'info'],
+        ['reviewing', 'awaiting_acceptance', OWN, 'awaiting_acceptance', 'done'],
+        ['reviewing', 'awaiting_acceptance', 'commander', 'awaiting_acceptance', 'info'],
+        ['reviewing', 'awaiting_acceptance', 'admin', 'awaiting_acceptance', 'info'],
+        ['verifying', 'coding', OWN, 'coding', 'review'],
+        ['verifying', 'coding', 'dot', 'coding', null],
+        ['verifying', 'coding', 'commander', 'coding', 'info'],
+        ['verifying', 'coding', 'admin', 'coding', 'info'],
+        ['verifying', 'awaiting_acceptance', 'dot', 'awaiting_acceptance', 'done'],
+        ['verifying', 'awaiting_acceptance', 'commander', 'awaiting_acceptance', 'info'],
+        ['verifying', 'awaiting_acceptance', 'admin', 'awaiting_acceptance', 'info'],
+        ['awaiting_acceptance', 'coding', 'commander', 'coding', 'info'],
+        ['awaiting_acceptance', 'coding', 'admin', 'coding', 'info'],
     ];
     const input = to => ({ to, note: '原因', evidence: '驗證', prUrl: PR, mergeSha: SHA });
     test.each(rows)('%s → %s by %s', (from, to, actor, status, message) => {
@@ -242,7 +271,7 @@ describe('task board transition graph', () => {
     test.each([
         ['coding', 'reviewing', 'dot', 'prUrl'],
         ['coding', 'reviewing', OWN, 'note'],
-        ['coding', 'verifying', 'commander', 'note'],
+        ['coding', 'verifying', 'commander', 'note,mergeSha'],   // 12/17: either a takeover note or a merge SHA
         ['coding', 'awaiting_acceptance', OWN, 'note'],
         ['reviewing', 'coding', OWN, 'note'],
         ['reviewing', 'verifying', OWN, 'mergeSha'],
@@ -251,7 +280,7 @@ describe('task board transition graph', () => {
         ['awaiting_acceptance', 'reopened', 'commander', 'note'],
         ['claimed', 'blocked', OWN, 'note'],
     ])('%s → %s requires its evidence', (from, to, actor, missing) => {
-        expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), [missing]: null })).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition({ ...task, status: from }, actor, { ...input(to), ...Object.fromEntries(missing.split(',').map(k => [k, null])) })).toThrow('TASK_TRANSITION');
     });
     test.each(['ops', 'verify', 'other'])('%s tasks cannot enter coding', kind => {
         expect(() => tasks.decideTransition({ ...task, kind, status: 'claimed' }, OWN, input('coding'))).toThrow('TASK_TRANSITION');
@@ -796,24 +825,54 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await move(client, 1, CODER, 'verifying', { note: '自己轉驗證' }).expect(409);
         await move(client, 1, CODER, 'awaiting_acceptance', { note: '自己轉等驗收' }).expect(409);
         const reviewing = await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
-        expect(reviewing.body.task).toMatchObject({ status: 'reviewing', waitingFor: REVIEWER, prUrls: [PR] });
-        // Self-review and third parties are refused; only the reviewer moves it on.
-        await move(client, 1, CODER, 'verifying', { mergeSha: SHA }).expect(409);
-        await move(client, 1, CODER, 'coding', { note: '自己退回' }).expect(409);
+        expect(reviewing.body.task).toMatchObject({ status: 'reviewing', waitingFor: 'commander', prUrls: [PR] });   // 12/17: waiting for the merge
+        // 12/17 relaxed: people on the card move it along; third parties are still refused.
         await move(client, 1, OTHER, 'verifying', { mergeSha: SHA }).expect(409);
-        await move(client, 1, 'commander', 'verifying', { mergeSha: SHA }).expect(409);
+        await move(client, 1, OTHER, 'coding', { note: '路人退回' }).expect(409);
         const returned = await move(client, 1, REVIEWER, 'coding', { note: '補測試' }).expect(200);
         expect(returned.body.task.waitingFor).toBe(CODER);
         await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
         const verifying = await move(client, 1, REVIEWER, 'verifying', { mergeSha: SHA }).expect(200);
-        expect(verifying.body.task).toMatchObject({ status: 'verifying', waitingFor: CODER, mergeSha: SHA });
-        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: '審的人附證據' }).expect(409);
-        await move(client, 1, CODER, 'awaiting_acceptance', { evidence: '本機測試通過' }).expect(200);
+        expect(verifying.body.task).toMatchObject({ status: 'verifying', waitingFor: REVIEWER, mergeSha: SHA });
+        await move(client, 1, OTHER, 'awaiting_acceptance', { evidence: '別人附證據' }).expect(409);
+        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: '正式站 E2E 通過，截圖附在卡上' }).expect(200);
         await move(client, 1, 'commander', 'accepted').expect(200);
         expect(sendMessage.mock.calls.map(([, from, mail]) => [from, mail.to, mail.type])).toEqual([
             [CODER, REVIEWER, 'info'], [REVIEWER, CODER, 'info'], [CODER, REVIEWER, 'info'],
-            [CODER, 'commander', 'done'], ['commander', CODER, 'info'],
+            [REVIEWER, 'commander', 'done'], ['commander', CODER, 'info'],
         ]);
+    });
+
+    test('merge then E2E (12/17): the seat moves a merged card to verifying, the verifier returns or passes it', async () => {
+        const sendMessage = jest.fn(async () => ({}));
+        const { client } = await setup({ sendMessage });
+        await create(client, 'commander', roleBody).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'commander', 'verifying').expect(409);                     // needs the merge SHA
+        await move(client, 1, OTHER, 'verifying', { mergeSha: SHA }).expect(409);
+        const merged = await move(client, 1, 'commander', 'verifying', { mergeSha: SHA }).expect(200);
+        expect(merged.body.task).toMatchObject({ status: 'verifying', waitingFor: REVIEWER, mergeSha: SHA });
+        // E2E failed: anyone on the card or the seat returns it, with a reason; the coder's slot is not checked.
+        await move(client, 1, OTHER, 'coding', { note: '路人退回' }).expect(409);
+        await move(client, 1, REVIEWER, 'coding').expect(409);
+        const back = await move(client, 1, REVIEWER, 'coding', { note: '手機版按鈕被裁掉，截圖在卡上' }).expect(200);
+        expect(back.body.task).toMatchObject({ status: 'coding', waitingFor: CODER });
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, REVIEWER, 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, 'commander', 'coding', { note: '值班看了也不行' }).expect(200);
+        expect(sendMessage.mock.calls.map(([, from, mail]) => [from, mail.to, mail.type])).toEqual([
+            [CODER, REVIEWER, 'info'], ['commander', REVIEWER, 'info'], [REVIEWER, CODER, 'info'],
+            [CODER, REVIEWER, 'info'], ['commander', CODER, 'info'],
+        ]);
+    });
+
+    test('「驗：muse-M」 names the verifier like 「審：」 (12/17)', async () => {
+        const { client } = await setup();
+        const body = { ...BODY, requirements: `寫：${CODER}｜驗：${REVIEWER}\n新增測試` };
+        const made = await create(client, 'commander', body).expect(201);
+        expect(made.body.task.reviewer).toBe(REVIEWER);
     });
 
     test('muse coder counts as the one card; reviewer does not occupy a slot', async () => {
@@ -883,7 +942,7 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await claim(client, 2, OWN).expect(200);
         await move(client, 2, OWN, 'coding').expect(200);
         await move(client, 2, 'dot', 'reviewing', { prUrl: PR }).expect(200);
-        expect((await detail(client, 2).expect(200)).body.task).toMatchObject({ coder: 'dot', reviewer: null, waitingFor: OWN });
+        expect((await detail(client, 2).expect(200)).body.task).toMatchObject({ coder: 'dot', reviewer: null, waitingFor: 'commander' });   // 12/17: waiting for the merge
         await move(client, 2, OWN, 'verifying', { mergeSha: SHA }).expect(200);
     });
 
