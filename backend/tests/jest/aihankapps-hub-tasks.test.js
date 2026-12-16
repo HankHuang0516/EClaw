@@ -882,4 +882,24 @@ describe('#70 event quote IDs', () => {
         await client.get(API + '/' + other.body.task.id + '/events/' + ev.id).set(auth('commander')).expect(404);
         await client.get(API + '/' + id + '/events/' + ev.id).expect(401);
     });
+
+    test('#70 role matrix: task detail and single event share the same read permission', async () => {
+        const { client } = await setup();
+        const created = await create(client).expect(201);
+        const id = created.body.task.id;
+        await claim(client, id).expect(200);
+        await client.post(API + '/' + id + '/note').set(auth(OWN)).send({ note: '矩陣留言' }).expect(200);
+        const ev = (await detail(client, id, 'commander').expect(200)).body.events.find(e => e.note === '矩陣留言');
+        // Board reading is by design open to every signed-in identity; both endpoints must agree.
+        for (const who of ['commander', 'console', 'admin', OWN, OTHER, 'dot']) {
+            await detail(client, id, who).expect(200);
+            const single = await client.get(API + '/' + id + '/events/' + ev.id).set(auth(who)).expect(200);
+            expect(single.body.event).toMatchObject({ id: ev.id, taskId: id });
+        }
+        await detail(client, id, null).expect(401);
+        await client.get(API + '/' + id + '/events/' + ev.id).expect(401);
+        // The list carries the verified identity the draft store keys on.
+        const list = await client.get(API).set(auth(OWN)).expect(200);
+        expect(list.body.me).toBe(OWN);
+    });
 });

@@ -1,4 +1,4 @@
-/* global document, window, fetch, navigator, localStorage */
+/* global document, window, fetch, navigator */
 (function () {
   'use strict';
 
@@ -24,11 +24,8 @@
       note.textContent = '已複製引用：' + text;
     } catch (_) { note.textContent = '沒辦法自動複製，請手動複製這串：' + text; }
   }
-  // #70 草稿：打字內容存 localStorage，任何刷新／重畫／整頁重新整理後都還在，送出才清。
-  const draftStore = {
-    get(key) { try { return localStorage.getItem(key) || ''; } catch (_) { return ''; } },
-    set(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (_) {} },
-  };
+  // #70 草稿：身分隔離的分頁暫存（hub-drafts.js），驗證成功後才還原。
+  const drafts = window.HubDrafts;
   const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
   const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
   const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
@@ -92,6 +89,7 @@
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     const data = await response.json().catch(() => null);
+    if (response.status === 401 || response.status === 403) drafts.clear();
     if (!response.ok || !data || data.success !== true) throw new Error('讀取失敗，請重新整理');
     return data;
   }
@@ -119,8 +117,7 @@
     const chatForm = node('div', 'commander-chat-form');
     const chatInput = node('textarea', 'commander-chat-input');
     chatInput.id = 'commander-chat-input';
-    chatInput.value = draftStore.get('hub-commander-chat-draft');
-    chatInput.addEventListener('input', () => draftStore.set('hub-commander-chat-draft', chatInput.value));
+    drafts.bind(chatInput, 'commander-chat');
     chatInput.setAttribute('rows', '2');
     chatInput.setAttribute('maxlength', '2000');
     chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
@@ -162,9 +159,7 @@
       if (editingId === message.id) {
         const editor = node('textarea', 'commander-chat-input');
         editor.id = 'commander-chat-edit-' + message.id;
-        editor.value = draftStore.get('hub-commander-chat-edit-' + message.id) || message.body;
-        editor.addEventListener('input', () =>
-          draftStore.set('hub-commander-chat-edit-' + message.id, editor.value));
+        drafts.bind(editor, 'commander-chat-edit-' + message.id, message.body);
         editor.setAttribute('rows', '2');
         editor.setAttribute('maxlength', '2000');
         const save = node('button', 'btn commander-chat-save', '儲存');
@@ -178,12 +173,12 @@
             chatMessages.set(data.message.id, data.message);
             chatSeq = Math.max(chatSeq, data.message.seq);
             editingId = null;
-            draftStore.set('hub-commander-chat-edit-' + message.id, '');
+            drafts.set('commander-chat-edit-' + message.id, '');
             renderChat();
           } catch (_) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; }
         });
         cancel.addEventListener('click', () => { editingId = null;
-          draftStore.set('hub-commander-chat-edit-' + message.id, ''); renderChat(); });
+          drafts.set('commander-chat-edit-' + message.id, ''); renderChat(); });
         const row = node('div', 'commander-chat-actions');
         row.append(save, cancel);
         item.append(editor, row);
@@ -234,6 +229,7 @@
         if (disposed) return;
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
+        drafts.verify(data.me);
         for (const message of data.messages) chatMessages.set(message.id, message);
         chatSeq = Math.max(chatSeq, data.seq || 0);
         renderChat();
@@ -248,7 +244,7 @@
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
-        draftStore.set('hub-commander-chat-draft', '');
+        drafts.set('commander-chat', '');
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat();
       } catch (_) { chatNote.textContent = '送出失敗，請再試一次'; }

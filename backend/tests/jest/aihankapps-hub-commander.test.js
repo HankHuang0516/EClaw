@@ -784,6 +784,8 @@ describe('third review: four small fixes', () => {
         });
         const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} }, fetch, console, Intl, Date };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');
@@ -1023,6 +1025,8 @@ describe('commander chat (#43)', () => {
             window: { innerWidth: 390, confirm: () => true,
                 setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');
@@ -1053,6 +1057,59 @@ describe('commander chat (#43)', () => {
         await client.get(chat + '/' + id).set(auth('dot')).expect(403);
         await client.get(chat + '/' + id).expect(401);
         await client.get(chat + '/999').set(auth('admin')).expect(404);
+    });
+
+    test('#70 former holder with same passcode reads single message 403 after handover', async () => {
+        const { client } = await seatedChat();
+        const msg = await client.post(chat).set(auth('admin')).send({ body: '換班後還讀得到嗎' }).expect(201);
+        const id = msg.body.message.id;
+        await client.get(chat + '/' + id).set(auth('muse-5')).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 1 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 1 }).expect(200);
+        await seatTo(client, 'muse-5', 'muse-6').expect(200);
+        await client.get(chat + '/' + id).set(auth('muse-5')).expect(403); // same passcode, no longer holder
+        await client.get(chat + '/' + id).set(auth('muse-6')).expect(200);
+    });
+
+    test('#70 drafts: identity-isolated session storage, switch/logout clears, credentials never stored', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map();
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const sandbox = { window: {}, sessionStorage, console };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        const drafts = sandbox.window.HubDrafts;
+        const input = { value: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
+        drafts.bind(input, 'commander-chat');
+        input.value = '驗證前打的'; input.listeners.input();
+        expect(store.size).toBe(0); // nothing stored before identity is verified
+        drafts.verify('hank');
+        expect([...store.keys()]).toEqual(['hub-draft:hank:commander-chat']);
+        expect(input.value).toBe('驗證前打的');
+        // Mistyped credential stays in memory only, never in browser storage.
+        const fakePasscode = 'Ab3' + 'xY9'.repeat(13) + 'z'; // 43-char token shape, not a real credential
+        input.value = '誤貼 ' + fakePasscode; input.listeners.input();
+        expect([...store.values()].join(' ')).not.toContain(fakePasscode);
+        expect(drafts.get('commander-chat')).toContain(fakePasscode); // memory only
+        input.value = '正常草稿'; input.listeners.input();
+        expect([...store.values()]).toEqual(['正常草稿']);
+        // Identity switch: old draft is cleared and not restored for the next identity.
+        drafts.verify('muse-6');
+        expect(store.size).toBe(0);
+        expect(input.value).toBe('正常草稿'); // visible text untouched, stored draft gone
+        const input2 = { value: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
+        drafts.bind(input2, 'commander-chat');
+        expect(input2.value).toBe(''); // not restored across identities
+        // Logout / 401 / 403 path clears everything.
+        input2.value = '第二位草稿'; input2.listeners.input();
+        expect(store.size).toBe(1);
+        drafts.clear();
+        expect(store.size).toBe(0);
+        expect(input2.value).toBe('');
+        expect(drafts.get('commander-chat')).toBe('');
     });
 
     test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {
@@ -1097,9 +1154,12 @@ describe('commander chat (#43)', () => {
                 visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
             navigator: { clipboard: { writeText: async text => copied.push(text) } },
-            localStorage: { getItem: k => store.get(k) ?? null,
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
                 setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
@@ -1163,6 +1223,8 @@ describe('commander chat (#43)', () => {
         const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');

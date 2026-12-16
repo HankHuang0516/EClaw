@@ -96,6 +96,7 @@ const PAGE_FILES = {
     'hub-eclaw.css': 'text/css; charset=utf-8',
     'hub-agents.js': 'text/javascript; charset=utf-8',
     'hub-agents.css': 'text/css; charset=utf-8',
+    'hub-drafts.js': 'text/javascript; charset=utf-8',
     'hub-tasks.js': 'text/javascript; charset=utf-8',
     'hub-tasks.css': 'text/css; charset=utf-8',
     'hub-commander.js': 'text/javascript; charset=utf-8',

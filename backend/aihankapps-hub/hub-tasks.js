@@ -1,4 +1,4 @@
-/* global document, window, navigator, localStorage */
+/* global document, window, navigator */
 (function () {
   'use strict';
 
@@ -27,11 +27,8 @@
       navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
     else done(false);
   }
-  // #70 草稿：留言／原因／新任務打到一半，刷新或整頁重新整理都不清掉，送出才清。
-  const draftStore = {
-    get(key) { try { return localStorage.getItem(key) || ''; } catch (_) { return ''; } },
-    set(key, value) { try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (_) {} },
-  };
+  // #70 草稿：身分隔離的分頁暫存（hub-drafts.js），驗證成功後才還原。
+  const drafts = window.HubDrafts;
   function person(id, fallback) {
     if (!id) return fallback;
     if (id === 'commander') return '總指揮';
@@ -181,6 +178,7 @@
         ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
       });
       const data=await response.json().catch(()=>null);
+      if(response.status===401 || response.status===403) drafts.clear();
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error;
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
@@ -234,6 +232,7 @@
       const data=await api();
       if(!Array.isArray(data.tasks)) throw new Error('目前讀不到任務。');
       if(controller.signal.aborted) return;
+      drafts.verify(data.me);
       tasks=data.tasks;
       paint();
     }
@@ -287,8 +286,7 @@
       const acc=field(form,'完成條件','acceptance',{multiline:true,required:true});
       for(const [input,key] of [[title,'title'],[req,'requirements'],[acc,'acceptance']]){
         input.id='task-create-'+key;
-        input.value=draftStore.get('hub-task-create-draft-'+key);
-        input.addEventListener('input',()=>draftStore.set('hub-task-create-draft-'+key,input.value));
+        drafts.bind(input,'task-create-'+key);
       }
       const repo=field(form,'程式庫（選填）','repo');
       const kind=field(form,'類型','kind',{values:Object.entries(kinds),value:'code'});
@@ -297,7 +295,7 @@
         const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
         if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
         await api('',payload);
-        for(const key of ['title','requirements','acceptance']) draftStore.set('hub-task-create-draft-'+key,'');
+        for(const key of ['title','requirements','acceptance']) drafts.set('task-create-'+key,'');
         dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
       });
       body.append(form);
@@ -353,6 +351,7 @@
               headers:{'Content-Type':picked.type},body:picked
             });
             const data=await response.json().catch(()=>null);
+            if(response.status===401 || response.status===403) drafts.clear();
             if(!response.ok || data?.success!==true) {
               const errorCode=data?.code || data?.error?.code || data?.error;
               throw new Error(errors[errorCode] || '目前無法上傳附件。');
@@ -387,12 +386,11 @@
         const form=node('form','task-form');
         const note=field(form,'新增進度備註','note',{multiline:true,required:true});
         note.id='task-note-'+id;
-        note.value=draftStore.get('hub-task-note-draft-'+id);
-        note.addEventListener('input',()=>draftStore.set('hub-task-note-draft-'+id,note.value));
+        drafts.bind(note,'task-note-'+id);
         formAction(form,'儲存備註',async()=>{
           if(!note.value.trim()) throw new Error('請輸入備註。');
           await api('/'+encodeURIComponent(id)+'/note',{note:note.value.trim()});
-          draftStore.set('hub-task-note-draft-'+id,'');
+          drafts.set('task-note-'+id,'');
           await reload().catch(error=>{status.textContent=error.message;});
           if(dialog.open && seq===detailSeq) await showDetail(id,opener);
         });
@@ -405,14 +403,13 @@
           if(confirm) box.append(node('p','','確定要取消這件任務嗎？'));
           const reasonInput=reason?field(box,'原因','note',{multiline:true,required:true}):null;
           if(reasonInput){reasonInput.id='task-reason-'+id+'-'+to;
-            reasonInput.value=draftStore.get('hub-task-reason-draft-'+id+'-'+to);
-            reasonInput.addEventListener('input',()=>draftStore.set('hub-task-reason-draft-'+id+'-'+to,reasonInput.value));}
+            drafts.bind(reasonInput,'task-reason-'+id+'-'+to);}
           box.append(button('返回',()=>box.remove()));
           formAction(box,confirm?'確定取消':'確認變更',async()=>{
             const note=reasonInput?.value.trim();
             if(reason && !note) throw new Error('請填寫原因。');
             await api('/'+encodeURIComponent(id)+'/transition',{to,...(note?{note}:{})});
-            if(reason) draftStore.set('hub-task-reason-draft-'+id+'-'+to,'');
+            if(reason) drafts.set('task-reason-'+id+'-'+to,'');
             await reload().catch(error=>{status.textContent=error.message;});
             if(dialog.open && seq===detailSeq) await showDetail(id,opener);
           });
