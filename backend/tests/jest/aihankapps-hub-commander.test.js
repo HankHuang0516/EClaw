@@ -1721,4 +1721,61 @@ describe('commander chat (#43)', () => {
         expect(root.textContent).toContain('已讀');
         expect(root.textContent).toContain('跟值班總指揮說');
     });
+
+    test('#83 task refs: context formats clickable, plain # numbers not misjudged', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const body = '【回報 看板 #86】完成，任務卡 #83 開工，#93「貼圖」改派；' +
+            '中樞訊息 #62、PR #5697、用量剩 11%、看板 #83 留言 #12、Hank #62：「原文」都不算。';
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'hank', seq: 1, messages: [
+                    { id: 62, seq: 1, author: 'muse-5', body, createdAt: EPOCH,
+                        edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                : { success: true, commands: [] } });
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        expect(sandbox.window.HubCommander.taskRefs(body).map(r => r.id)).toEqual([86, 83, 93, 83]);
+        const opened = [];
+        sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+        const refs = root.findAll('button').filter(b => b.className === 'commander-task-ref');
+        expect(refs.map(b => b.textContent)).toEqual(['看板 #86', '任務卡 #83', '#93', '看板 #83']);
+        expect(root.textContent).toContain(body); // full text preserved around buttons
+        refs[1].dispatch('click');
+        expect(opened).toEqual([83]);
+        // Read-only popup wiring lives in hub-tasks: backdrop close + no write controls.
+        const tasksSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-tasks.js'), 'utf8');
+        expect(tasksSource).toContain('showDetail(id,target,true)');
+        expect(tasksSource).toContain('e.target===dialog');
+        expect(tasksSource).toContain('task-detail-meta');
+    });
 });

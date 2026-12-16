@@ -187,3 +187,11 @@
   font-size: 12px; font-weight: 700; cursor: pointer; min-height: 32px;
 }
 .commander-chat-id:hover { color: var(--ink); }
+/* #83 對話中的任務卡引用：可點擊開任務卡視窗 */
+.commander-task-ref {
+  border: none; background: none; padding: 2px 2px; margin: 0;
+  color: var(--accent, #1f6350); font: inherit; font-weight: 700;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  min-height: 32px; overflow-wrap: anywhere;
+}
+.commander-task-ref:hover { text-decoration-thickness: 2px; }
