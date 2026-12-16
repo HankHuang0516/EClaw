@@ -285,8 +285,9 @@ Gateway route, mounted with the mailbox before `sameOriginApi` and `adminOnly`:
 - `x-admin-key` comes from `WISHLIST_ADMIN_API_KEY`; without it the gateway answers `503 GATEWAY_NOT_CONFIGURED`
   and forwards nothing. Photo uploads are raw image bytes, at most 8 MB, forwarded untouched (the server's global
   JSON parser skips `image/*`); a JSON body the global parser already read is re-serialised, including `{}` and `[]`.
-- Rate limits keep the hub inside Wishlist's own ceiling: 200 requests per identity per 15 minutes, 450 in total
-  per 15 minutes (Wishlist's site-wide limit is 500), counted in memory on this one instance, passive, no timer.
+- Rate limits keep the hub inside Wishlist's own ceiling: 600 requests per identity per 15 minutes, 3000 in total
+  per 15 minutes (the forwarded x-admin-key is metered in Wishlist's admin budget of 6000 per 15 minutes, not the
+  public 500/IP bucket; 12/16 the old 450 total stopped every muse's listing runs with GATEWAY_RATE_LIMIT), counted in memory on this one instance, passive, no timer.
   Over the limit: `429 GATEWAY_RATE_LIMIT`. Authenticated attempts append one audit row to
   `aihankapps_hub_gateway_audit` (identity, method, path, status, time — never the body); requests with a missing
   or wrong passcode (`401`) are only counted in memory, so outsiders cannot flood the audit table.

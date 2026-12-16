@@ -297,3 +297,26 @@ describe('unified issuing (enroll)', () => {
         expect(wrong.body.error).toBe(expired.body.error);
     });
 });
+
+describe('gateway default limits (12/16 GATEWAY_RATE_LIMIT stopped every muse listing run)', () => {
+    // The gateway forwards with x-admin-key, which Wishlist meters in its admin budget (6000 per 15 minutes,
+    // server/src/middleware/websiteRateLimits.ts ADMIN_REQUEST_LIMIT), not the public 500/IP bucket. The old
+    // 450 total was sized for the public bucket and starved twelve muses listing through the gateway at once.
+    const WISHLIST_ADMIN_BUDGET = 6000;
+    test('total leaves half the Wishlist admin budget to the Mac tools and still carries the whole team', () => {
+        expect(gateway.WINDOW_MS).toBe(15 * 60000);
+        expect(gateway.TOTAL).toBeLessThanOrEqual(WISHLIST_ADMIN_BUDGET / 2);
+        expect(gateway.TOTAL).toBeGreaterThanOrEqual(3000);
+    });
+    test('one muse cannot take the whole team allowance, but one listing round fits easily', () => {
+        expect(gateway.PER_IDENTITY).toBeGreaterThanOrEqual(400);
+        expect(gateway.PER_IDENTITY).toBeLessThanOrEqual(gateway.TOTAL / 4);
+    });
+    test('the default limiter lets 1000 calls from nine muses through inside one window (the old 450 total refused them)', () => {
+        let clock = 0;
+        const limiter = gateway.createLimiter({ now: () => clock });
+        let ok = 0;
+        for (let i = 0; i < 1000; i += 1) if (limiter.take('muse-' + ((i % 9) + 1))) ok += 1;
+        expect(ok).toBe(1000);
+    });
+});

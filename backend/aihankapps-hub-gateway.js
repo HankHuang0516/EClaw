@@ -14,8 +14,9 @@
 // 403 GATEWAY_PATH_FORBIDDEN. Identities: muse-1…muse-30 (mailbox.MUSE_IDS) and dot only — duet-ro, console, commander and the
 // administrator session cannot use the gateway. Photo uploads are raw image bytes (max 8 MB) forwarded untouched.
 //
-// Rate limits keep the hub inside Wishlist's own ceiling: 200 requests per identity per 15 minutes, 450 in total
-// per 15 minutes (Wishlist's site-wide limit is 500). Counted in memory: one server instance, passive, no timer.
+// Rate limits keep the hub inside Wishlist's own ceiling: 600 requests per identity per 15 minutes, 3000 in total
+// per 15 minutes. The gateway forwards with x-admin-key, which Wishlist meters in its own admin budget (6000 per
+// 15 minutes, websiteRateLimits.ts ADMIN_REQUEST_LIMIT), not the public 500/IP bucket; half stays for the Mac tools. Counted in memory: one server instance, passive, no timer.
 // Authenticated attempts append one audit row (who, method, path, status, time — never the body) to
 // aihankapps_hub_gateway_audit. Requests with a missing or wrong passcode are only counted in memory, so an
 // outsider cannot flood the audit table. AIHANKAPPS_HUB_GATEWAY_DISABLED is a comma list of identities refused,
@@ -28,7 +29,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const ALLOWED = [...mailbox.MUSE_IDS, 'dot'];
 const DEFAULT_BASE = 'https://wishlist-app-production.up.railway.app';
 const BODY_MAX = '8mb';
-const WINDOW_MS = 15 * 60000, PER_IDENTITY = 200, TOTAL = 450;
+const WINDOW_MS = 15 * 60000, PER_IDENTITY = 600, TOTAL = 3000;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 // The Wishlist admin calls the platform kits actually make (qa-playbook branches wishlist/ruten-kit-20261212,
