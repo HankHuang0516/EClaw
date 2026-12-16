@@ -80,7 +80,12 @@ function prepare(pool) {
     return preparations.get(pool);
 }
 
-function fail(code) { const error = new Error(code); error.code = code; throw error; }
+function fail(code, detail) {
+    const error = new Error(code);
+    error.code = code;
+    error.detail = detail;
+    throw error;
+}
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const clean = (value, max) => (typeof value === 'string' ? value.replace(CONTROL, ' ').trim().slice(0, max) : '');
 const ms = value => { const t = value instanceof Date ? value.getTime() : typeof value === 'number' ? value : Date.parse(value); return Number.isFinite(t) ? t : null; };
@@ -119,8 +124,18 @@ function bearer(req) {
 // { to, type, re?, urgent?, body } from `from` ('hank' only for the administrator's authorization). The body is kept
 // verbatim (an authorization is Hank's own words); keys and phone numbers are refused by the inbox's SENSITIVE rules.
 function validateMessage(from, input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) fail('MAILBOX_SHAPE');
-    if (Object.keys(input).some(k => !['to', 'type', 're', 'urgent', 'body'].includes(k))) fail('MAILBOX_SHAPE');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        fail('MAILBOX_SHAPE', { reason: 'body_must_be_object',
+            actualType: Array.isArray(input) ? 'array' : typeof input,
+            allowedFields: ['to', 'type', 're', 'urgent', 'body'],
+            example: { to: 'muse-1', type: 'info', body: '…' } });
+    }
+    const extraFields = Object.keys(input).filter(k => !['to', 'type', 're', 'urgent', 'body'].includes(k));
+    if (extraFields.length) {
+        fail('MAILBOX_SHAPE', { reason: 'extra_fields', extraFields,
+            allowedFields: ['to', 'type', 're', 'urgent', 'body'],
+            example: { to: 'muse-1', type: 'info', body: '…' } });
+    }
     if (![...IDENTITIES, 'hank'].includes(input.to)) fail('MAILBOX_TO');
     if (!TYPES.includes(input.type)) fail('MAILBOX_TYPE');
     if (input.type === 'dispatch' && from !== 'commander') fail('MAILBOX_TYPE_FORBIDDEN');
@@ -128,7 +143,15 @@ function validateMessage(from, input) {
     if (isMuse(from) && isMuse(input.to) && !MUSE_TO_MUSE.includes(input.type)) fail('MAILBOX_TYPE_FORBIDDEN');
     if (input.urgent !== undefined && typeof input.urgent !== 'boolean') fail('MAILBOX_SHAPE');
     if (input.re !== undefined && input.re !== null && typeof input.re !== 'string') fail('MAILBOX_SHAPE');
-    if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > BODY_MAX) fail('MAILBOX_BODY');
+    if (typeof input.body !== 'string' || !input.body.trim()) {
+        fail('MAILBOX_BODY', { field: 'body', reason: input.body == null ? 'missing_field' : 'wrong_type',
+            actualType: input.body === null ? 'null' : typeof input.body, maxLength: BODY_MAX,
+            example: { body: '…' } });
+    }
+    if (input.body.length > BODY_MAX) {
+        fail('MAILBOX_BODY', { field: 'body', reason: 'text_too_long',
+            length: input.body.length, maxLength: BODY_MAX });
+    }
     if (sensitive(input.body)) fail('MAILBOX_SENSITIVE');
     return { from, to: input.to, type: input.type, re: clean(input.re, RE_MAX) || null, urgent: input.urgent === true, body: input.body };
 }
@@ -137,9 +160,18 @@ async function sendMessage(pool, from, input, { now = Date.now, alreadyPrepared 
     const m = validateMessage(from, input);
     // Task-board writes prepare on the pool and pass the already-open transaction client here.
     if (!alreadyPrepared) await prepare(pool);
-    const sent = (await pool.query('SELECT COUNT(*)::int AS n FROM aihankapps_hub_messages WHERE from_id = $1 AND created_at >= $2',
-        [from, new Date(now() - 3600000)])).rows[0];
-    if (sent && sent.n >= PER_HOUR) fail('MAILBOX_RATE_LIMIT');
+    const sent = (await pool.query(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest
+        FROM aihankapps_hub_messages WHERE from_id = $1 AND created_at >= $2`,
+    [from, new Date(now() - 3600000)])).rows[0];
+    if (sent && sent.n >= PER_HOUR) {
+        // #103: 429 carries remaining + when the oldest message leaves the hourly window.
+        const oldestMs = ms(sent.oldest);
+        const nextAvailableAt = oldestMs === null ? null : oldestMs + 3600000;
+        fail('MAILBOX_RATE_LIMIT', { reason: 'rate_limit', scope: 'mailbox:' + from, limit: PER_HOUR,
+            used: sent.n, remaining: 0, nextAvailableAt,
+            retryAfterSeconds: nextAvailableAt === null ? 3600
+                : Math.max(0, Math.ceil((nextAvailableAt - now()) / 1000)) });
+    }
     const row = (await pool.query(`INSERT INTO aihankapps_hub_messages (from_id, to_id, type, re, urgent, body)
         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, created_at`, [m.from, m.to, m.type, m.re, m.urgent, m.body])).rows[0];
     return { id: Number(row.id), from: m.from, to: m.to, type: m.type, re: m.re, urgent: m.urgent, createdAt: ms(row.created_at) };
@@ -270,7 +302,8 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
         return digestMail;
     };
     const connected = typeof secret === 'string' && secret.trim().length >= SECRET_MIN;
-    const failWith = (res, status, error) => res.status(status).json({ success: false, error });
+    const failWith = (res, status, error, detail) => res.status(status).json(
+        { success: false, error, ...(detail ? { detail } : {}) });
     const parse = express.json({ limit: '32kb' });
     const json = (req, res, next) => parse(req, res, error => (error ? failWith(res, 400, 'MAILBOX_SHAPE') : next()));
 
@@ -289,9 +322,13 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
             } catch (error) {
                 const code = error.code || '';
                 if (code === 'MAILBOX_NOT_FOUND') return failWith(res, 404, code);
-                if (code === 'MAILBOX_RATE_LIMIT') return res.set('Retry-After', '3600') && failWith(res, 429, code);
-                if (code === 'MAILBOX_TYPE_FORBIDDEN') return failWith(res, 403, code);
-                if (/^MAILBOX_/.test(code)) return failWith(res, 400, code);
+                if (code === 'MAILBOX_RATE_LIMIT') {
+                    const retry = error.detail && error.detail.retryAfterSeconds;
+                    return res.set('Retry-After', String(retry == null ? 3600 : retry)) &&
+                        failWith(res, 429, code, error.detail);
+                }
+                if (code === 'MAILBOX_TYPE_FORBIDDEN') return failWith(res, 403, code, error.detail);
+                if (/^MAILBOX_/.test(code)) return failWith(res, 400, code, error.detail);
                 log.error('[AiHankAppsHub] mailbox failed:', error.message);
                 return failWith(res, 503, 'MAILBOX_UNAVAILABLE');
             }
@@ -349,7 +386,14 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
     router.post('/mailbox/enroll', json, handler(async (req, res) => {
         const at = now(), key = req.ip || 'unknown';
         const recent = (enrollAttempts.get(key) || []).filter(t => at - t < 15 * 60000);
-        if (recent.length >= 60) return res.set('Retry-After', '900') && failWith(res, 429, 'MAILBOX_ENROLL_RATE_LIMIT');
+        if (recent.length >= 60) {
+            const nextAvailableAt = Math.min(...recent) + 15 * 60000;
+            return res.set('Retry-After', String(Math.max(0, Math.ceil((nextAvailableAt - at) / 1000)))) &&
+                failWith(res, 429, 'MAILBOX_ENROLL_RATE_LIMIT',
+                    { reason: 'rate_limit', scope: 'mailbox-enroll', limit: 60, used: recent.length,
+                        remaining: 0, nextAvailableAt,
+                        retryAfterSeconds: Math.max(0, Math.ceil((nextAvailableAt - at) / 1000)) });
+        }
         recent.push(at); enrollAttempts.set(key, recent);
         try {
             const redeemed = await redeemEnrollCode(getPool(), secret, req.body && req.body.code, { now, version, disabled });

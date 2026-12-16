@@ -105,19 +105,56 @@ const taskErrors = new Map(Object.entries({
     TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
     TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
 }));
-function fail(code) {
-    throw Object.assign(new Error(code), { code, status: taskErrors.get(code) });
+function fail(code, detail) {
+    throw Object.assign(new Error(code), { code, status: taskErrors.get(code), detail });
 }
+// #103: shape errors name the offending fields and the allowed shape, without echoing values.
 function shape(body, names) {
-    if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !names.includes(key))) fail('TASK_SHAPE');
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        fail('TASK_SHAPE', { reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
+            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
+    }
+    const extraFields = Object.keys(body).filter(key => !names.includes(key));
+    if (extraFields.length) {
+        fail('TASK_SHAPE', { reason: 'extra_fields', extraFields, allowedFields: names,
+            example: Object.fromEntries(names.map(name => [name, '…'])) });
+    }
 }
-function safeText(value, { required = false, max = TEXT_MAX } = {}) {
+function allowedTransitions(task) {
+    const byStatus = {
+        open: ['claimed', 'blocked', 'cancelled'],
+        claimed: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        verifying: ['coding', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        awaiting_acceptance: ['accepted', 'coding', 'reopened', 'blocked', 'cancelled'],
+        blocked: [task.blocked_from, 'cancelled'].filter(Boolean),
+        accepted: [], cancelled: [],
+    };
+    return byStatus[task.status] || [];
+}
+// #103: every 409 says where the card is, where it was headed, why it was refused, what is
+// missing (with an example shape), who can move it next, and which transitions are allowed.
+function transitionDetail(task, to, reason, holder = null, extra = {}) {
+    return { currentStatus: task.status, targetStatus: to, reason,
+        waitingFor: waitingFor(task, holder), allowedTransitions: allowedTransitions(task), ...extra };
+}
+function safeText(value, { required = false, max = TEXT_MAX, field = null } = {}) {
     if ((value === undefined || value === null) && !required) return null;
-    if (typeof value !== 'string' || CONTROL.test(value)) fail('TASK_SHAPE');
+    if (typeof value !== 'string') {
+        fail('TASK_SHAPE', { reason: value == null ? 'missing_field' : 'wrong_type', field,
+            actualType: value === null ? 'null' : typeof value, example: { [field || 'text']: '…' } });
+    }
+    const control = CONTROL.exec(value);
+    if (control) {
+        fail('TASK_SHAPE', { reason: 'control_character', field, position: control.index,
+            category: 'U+' + control[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0') });
+    }
     if (looksLikeSecret(value)) fail('TASK_SECRET');
-    if (Buffer.byteLength(value, 'utf8') > max) fail('TASK_TEXT_LIMIT');
+    const bytes = Buffer.byteLength(value, 'utf8');
+    if (bytes > max) fail('TASK_TEXT_LIMIT', { reason: 'text_too_long', field, length: value.length, bytes, maxBytes: max });
     const trimmed = value.trim();
-    if (required && !trimmed) fail('TASK_SHAPE');
+    if (required && !trimmed) fail('TASK_SHAPE', { reason: 'missing_field', field, example: { [field || 'text']: '…' } });
     return trimmed || null;
 }
 function safePrUrl(value) {
@@ -162,8 +199,14 @@ function newTask(actor, body, holder = null) {
 }
 function transitionInput(body) {
     shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence']);
-    if (!STATUSES.includes(body.to) && body.to !== 'reopened') fail('TASK_TRANSITION');
-    const note = safeText(body.note), evidence = safeText(body.evidence), prUrl = safePrUrl(body.prUrl);
+    if (!STATUSES.includes(body.to) && body.to !== 'reopened') {
+        fail('TASK_TRANSITION', { reason: 'unknown_status',
+            targetStatus: typeof body.to === 'string' && /^[a-z_]{1,30}$/.test(body.to) ? body.to : null,
+            allowedTransitions: [...STATUSES, 'reopened'],
+            example: { to: 'awaiting_acceptance', evidence: '…' } });
+    }
+    const note = safeText(body.note, { field: 'note' }), evidence = safeText(body.evidence, { field: 'evidence' }),
+        prUrl = safePrUrl(body.prUrl);
     const mergeSha = body.mergeSha == null ? null : body.mergeSha;
     if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) fail('TASK_SHAPE');
     return { to: body.to, note, evidence, prUrl, mergeSha };
@@ -291,7 +334,23 @@ function decideTransition(task, actor, input, holder = null) {
         next.status = 'claimed';
         message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
     } else {
-        fail('TASK_TRANSITION');
+        // #103: name the missing field when the move itself is a known one, instead of a bare 409.
+        const required = {
+            'reviewing>coding': 'note', 'reviewing>verifying': 'mergeSha',
+            'claimed>verifying': 'mergeSha', 'coding>verifying': 'mergeSha',
+            'claimed>awaiting_acceptance': 'evidence', 'verifying>awaiting_acceptance': 'evidence',
+            'reviewing>awaiting_acceptance': evidence ? 'mergeSha' : 'evidence',
+            'awaiting_acceptance>reopened': 'note', 'awaiting_acceptance>coding': 'note',
+            'verifying>coding': 'note',
+            'coding>reviewing': isCoder || actor === 'dot' ? 'prUrl' : 'note',
+            'coding>awaiting_acceptance': 'note',
+        }[from + '>' + to] || (to === 'blocked' && !TERMINAL.includes(from) ? 'note' : null);
+        const values = { note, evidence, prUrl, mergeSha };
+        if (required && !values[required]) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: [required], example: { to, [required]: '…' } }));
+        }
+        fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder));
     }
     if (next.status !== 'blocked') {
         next.blocked_from = null;
@@ -365,8 +424,12 @@ function prepare(pool) {
 
 function constraintError(error) {
     if (error.code === '23505') {
-        if (error.constraint === MUSE_MAIN_INDEX || error.constraint === MUSE_INDEX) fail('TASK_LIMIT');
-        if (error.constraint === CODER_INDEX || error.constraint === DOT_CODER_INDEX) fail('CODER_BUSY');
+        if (error.constraint === MUSE_MAIN_INDEX || error.constraint === MUSE_INDEX) {
+            fail('TASK_LIMIT', { reason: 'slot_occupied', hint: '名額已被另一張進行中卡佔用，重讀看板確認佔名額卡號' });
+        }
+        if (error.constraint === CODER_INDEX || error.constraint === DOT_CODER_INDEX) {
+            fail('CODER_BUSY', { reason: 'coder_busy', hint: '該 coder 已有一張 coding 卡，重讀看板確認卡號' });
+        }
     }
     throw error;
 }
@@ -396,11 +459,15 @@ async function create(pool, actor, body, now, holder = null) {
 async function assertSlot(client, actor, kind, holder, excludeId = null) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
-    const rows = (await client.query(`SELECT kind FROM ${TASK_TABLE}
+    const rows = (await client.query(`SELECT id, title, kind, status FROM ${TASK_TABLE}
         WHERE status IN (${sqlList(HANDS_ON)}) AND ($2::bigint IS NULL OR id <> $2)
             AND ((status = 'claimed' AND claimed_by = $1) OR (status = 'coding' AND COALESCE(coder, claimed_by) = $1))`,
     [actor, excludeId])).rows;
-    if (rows.some(row => laneOf(row.kind) === laneOf(kind))) fail('TASK_LIMIT');
+    const occupying = rows.filter(row => laneOf(row.kind) === laneOf(kind));
+    if (occupying.length) {
+        fail('TASK_LIMIT', { reason: 'slot_occupied', actor, kind,
+            occupyingTasks: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })) });
+    }
 }
 
 async function claim(pool, id, actor, now, holder = null) {
@@ -409,13 +476,19 @@ async function claim(pool, id, actor, now, holder = null) {
     return transaction(pool, async client => {
         const open = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!open) fail('TASK_NOT_FOUND');
-        if (open.status !== 'open') fail('TASK_TAKEN');
-        if (open.coder && open.coder !== 'dot' && open.coder !== actor) fail('TASK_FORBIDDEN');
+        if (open.status !== 'open') {
+            fail('TASK_TAKEN', transitionDetail(open, 'claimed', 'already_claimed', holder,
+                { claimedBy: open.claimed_by }));
+        }
+        if (open.coder && open.coder !== 'dot' && open.coder !== actor) {
+            fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'designated_coder_only', holder,
+                { whoCanTransition: open.coder }));
+        }
         await assertSlot(client, actor, open.kind, holder);
         // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
         const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
             WHERE id = $1 AND status = 'open' RETURNING *`, [id, actor])).rows[0];
-        if (!task) fail('TASK_TAKEN');
+        if (!task) fail('TASK_TAKEN', { currentStatus: open.status, targetStatus: 'claimed', reason: 'already_claimed' });
         task.last_event_at = await record(client, task.id, actor, 'open', 'claimed', null);
         return present(task, now(), holder);
     }).catch(constraintError);
@@ -470,7 +543,9 @@ async function addNote(pool, id, actor, body, now, holder = null) {
         if (!['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
-        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+        if (TERMINAL.includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        }
         shape(body, ['note']);
         const note = safeText(body.note, { required: true });
         const at = await record(client, id, actor, task.status, task.status, note);
@@ -523,12 +598,19 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         if (!['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
-        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+        if (TERMINAL.includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        }
         const input = attachmentInput(upload.filename, upload.mime, upload.data);
         const usage = (await client.query(
             `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0];
-        if (usage.n >= ATTACHMENT_MAX_COUNT) fail('TASK_ATTACHMENT_LIMIT');
-        if (Number(usage.total) + input.data.length > ATTACHMENT_MAX_TOTAL_BYTES) fail('TASK_ATTACHMENT_LIMIT');
+        if (usage.n >= ATTACHMENT_MAX_COUNT) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_limit', limit: ATTACHMENT_MAX_COUNT, current: usage.n });
+        }
+        if (Number(usage.total) + input.data.length > ATTACHMENT_MAX_TOTAL_BYTES) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_total_limit', limit: ATTACHMENT_MAX_TOTAL_BYTES,
+                current: Number(usage.total) });
+        }
         const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by)
             VALUES ($1, $2, $3, $4, $5, $6)
             RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
@@ -643,11 +725,12 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
     // so screenshots reach this parser instead of dying at its 100 kb limit.
     const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: '2mb' });
-    const reply = (res, status, error) => res.status(status).json({ success: false, error });
+    const reply = (res, status, error, detail) => res.status(status).json(
+        { success: false, error, ...(detail ? { detail } : {}) });
     const guard = work => async (req, res, next) => {
         try { return await work(req, res, next); }
         catch (error) {
-            if (taskErrors.has(error.code) && error.status === taskErrors.get(error.code)) return reply(res, error.status, error.code);
+            if (taskErrors.has(error.code) && error.status === taskErrors.get(error.code)) return reply(res, error.status, error.code, error.detail);
             // Exception messages and DB detail can contain user text. Never print them or reflect input.
             log.error('[AiHankAppsHub] task board request failed');
             return reply(res, 503, 'TASK_UNAVAILABLE');

@@ -40,11 +40,12 @@ function fakePool(initial = {}) {
             for (const task of board) if (task.priority === undefined) task.priority = 'P2';
             return empty();
         }
-        if (sql.startsWith('SELECT kind FROM aihankapps_hub_tasks')) {
+        if (sql.startsWith('SELECT id, title, kind, status FROM aihankapps_hub_tasks')) {
             // In hand only: claimed by the Muse, or coding with the Muse as coder (Dot-coding cards wait on Dot).
             return rows(board.filter(task => (args[1] == null || task.id !== args[1]) &&
                 ((task.status === 'claimed' && task.claimed_by === args[0]) ||
-                    (task.status === 'coding' && (task.coder ?? task.claimed_by) === args[0]))).map(task => ({ kind: task.kind })));
+                    (task.status === 'coding' && (task.coder ?? task.claimed_by) === args[0])))
+                .map(task => ({ id: task.id, title: task.title, kind: task.kind, status: task.status })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
             const [taskId, filename, mime, size, bytes, uploadedBy] = args;
@@ -127,7 +128,7 @@ function fakePool(initial = {}) {
             Object.assign(item, next);
             return rows([item]);
         }
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_messages')) return rows([{ n: mail.length }]);
+        if (sql.startsWith('SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_messages')) return rows([{ n: mail.length, oldest: null }]);
         if (sql.startsWith('INSERT INTO aihankapps_hub_messages')) {
             mail.push(args);
             return rows([{ id: mail.length, created_at: new Date(EPOCH) }]);
@@ -1005,5 +1006,61 @@ describe('#70 event quote IDs', () => {
         // The list carries the verified identity the draft store keys on.
         const list = await client.get(API).set(auth(OWN)).expect(200);
         expect(list.body.me).toBe(OWN);
+    });
+});
+
+describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () => {
+    const HOLDER = 'muse-10';
+    async function reviewingCard(client, coder = 'muse-8', reviewer = 'muse-9') {
+        await create(client, 'commander', { ...BODY, coder, reviewer }).expect(201);
+        await claim(client, 1, coder).expect(200);
+        await move(client, 1, coder, 'coding').expect(200);
+        await move(client, 1, coder, 'reviewing', { prUrl: PR }).expect(200);
+    }
+
+    test('missing evidence is a 409 naming the missing field and example', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        const res = await move(client, 1, HOLDER, 'awaiting_acceptance', {}).expect(409);
+        expect(res.body.error).toBe('TASK_TRANSITION');
+        expect(res.body.detail).toMatchObject({ currentStatus: 'reviewing', targetStatus: 'awaiting_acceptance',
+            reason: 'missing_fields', missingFields: ['evidence'], waitingFor: HOLDER });
+        expect(res.body.detail.example).toEqual({ to: 'awaiting_acceptance', evidence: '…' });
+        expect(res.body.detail.allowedTransitions).toContain('awaiting_acceptance');
+    });
+
+    test('open/cancelled cannot jump to awaiting; 409 lists allowed transitions', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client).expect(201);
+        const open = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
+        expect(open.body.detail).toMatchObject({ currentStatus: 'open', reason: 'transition_not_allowed' });
+        expect(open.body.detail.allowedTransitions).toEqual(['claimed', 'blocked', 'cancelled']);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        const cancelled = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'x' }).expect(409);
+        expect(cancelled.body.detail.allowedTransitions).toEqual([]);
+    });
+
+    test('TASK_LIMIT 409 carries the occupying card id, title and status', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, title: '佔名額的卡' }).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        const res = await claim(client, 2, OWN).expect(409);
+        expect(res.body.error).toBe('TASK_LIMIT');
+        expect(res.body.detail).toMatchObject({ reason: 'slot_occupied', actor: OWN,
+            occupyingTasks: [{ id: 1, title: '佔名額的卡', status: 'claimed' }] });
+    });
+
+    test('unknown status and extra fields name the allowed shape without echoing values', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client).expect(201);
+        const unknown = await move(client, 1, OWN, 'done').expect(409);
+        expect(unknown.body.detail).toMatchObject({ reason: 'unknown_status', targetStatus: 'done' });
+        expect(unknown.body.detail.allowedTransitions).toContain('awaiting_acceptance');
+        const extra = await client.post(API + '/1/transition').set(auth(OWN))
+            .send({ to: 'blocked', note: 'x', bogus: 'secret-value' }).expect(400);
+        expect(extra.body.error).toBe('TASK_SHAPE');
+        expect(extra.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['bogus'] });
+        expect(JSON.stringify(extra.body)).not.toContain('secret-value');
     });
 });
