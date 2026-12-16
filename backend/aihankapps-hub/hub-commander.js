@@ -83,14 +83,20 @@
     }
   }
 
+  // 失權代號：401／對話 403 時遞增，作廢更早送出、晚到的舊請求（輪詢／送出／編輯），
+  // 它們回 200 也不得把已清掉的訊息寫回畫面。
+  let chatEpoch = 0;
   async function api(path, body, method) {
     const response = await fetch(endpoint + path, {
       method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     const data = await response.json().catch(() => null);
-    if (response.status === 401) drafts.clear();
-    else if (response.status === 403 && !body && /^\/commander\/chat(\?|$)/.test(path)) drafts.forbidden('commander');
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403 && /^\/commander\/chat(\/|\?|$)/.test(path)) {
+      chatEpoch++;
+      if (!body && /^\/commander\/chat(\?|$)/.test(path)) drafts.forbidden('commander');
+    }
     if (!response.ok || !data || data.success !== true) {
       const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
     }
@@ -140,6 +146,14 @@
     let chatHolder = undefined; // undefined = not read yet; null = empty seat
     let chatMe = 'hank';
     let editingId = null;
+    // Chat requests carry the epoch they started in; a response from before a loss
+    // (epoch bumped by a 401/chat 403) is stale and dropped, never written back.
+    async function chatApi(path, body, method) {
+      const epoch = chatEpoch;
+      const data = await api(path, body, method);
+      if (epoch !== chatEpoch) { const error = new Error('stale'); error.stale = true; throw error; }
+      return data;
+    }
 
     function chatAuthorLabel(author) {
       if (author === 'hank') return 'Hank';
@@ -172,13 +186,13 @@
         save.addEventListener('click', async () => {
           save.disabled = true;
           try {
-            const data = await api('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
+            const data = await chatApi('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
             chatMessages.set(data.message.id, data.message);
             chatSeq = Math.max(chatSeq, data.message.seq);
             editingId = null;
             drafts.set('commander-chat-edit-' + message.id, '');
             renderChat();
-          } catch (_) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; }
+          } catch (error) { if (!error || !error.stale) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; } }
         });
         cancel.addEventListener('click', () => { editingId = null;
           drafts.set('commander-chat-edit-' + message.id, ''); renderChat(); });
@@ -197,11 +211,11 @@
         editedBtn.addEventListener('click', async () => {
           if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
           try {
-            const data = await api('/commander/chat?history=' + message.id);
+            const data = await chatApi('/commander/chat?history=' + message.id);
             versionsBox.replaceChildren(...data.versions.map(v =>
               node('p', 'commander-chat-version', stamp(v.at) + '：' + v.body)));
             versionsBox.hidden = false;
-          } catch (_) { chatNote.textContent = '版本讀取失敗，請再試一次'; }
+          } catch (error) { if (!error || !error.stale) chatNote.textContent = '版本讀取失敗，請再試一次'; }
         });
         foot.append(editedBtn);
         item.append(foot, versionsBox);
@@ -229,7 +243,7 @@
       // Permission polling continues while editing (handover must be noticed); a successful
       // poll just does not rebuild under the in-progress edit (typed text + focus survive).
       try {
-        const data = await api('/commander/chat?since=' + chatSeq);
+        const data = await chatApi('/commander/chat?since=' + chatSeq);
         if (disposed) return;
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
@@ -253,14 +267,14 @@
       if (!body) return;
       chatSend.disabled = true;
       try {
-        const data = await api('/commander/chat', { body });
+        const data = await chatApi('/commander/chat', { body });
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
         drafts.set('commander-chat', '');
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat();
-      } catch (_) { chatNote.textContent = '送出失敗，請再試一次'; }
+      } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
       chatSend.disabled = false;
     });
     let disposed = false;

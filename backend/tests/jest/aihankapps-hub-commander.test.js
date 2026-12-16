@@ -1157,7 +1157,8 @@ describe('commander chat (#43)', () => {
         const fs = require('fs');
         const path = require('path');
         const vm = require('vm');
-        const store = new Map([['hub-draft:muse-8:task-note-70', '競態也不能丟']]);
+        const store = new Map([['hub-draft:muse-8:task-note-70', '競態也不能丟'],
+            ['hub-draft:muse-8:commander-chat', '失權區舊草稿']]);
         const sessionStorage = { getItem: k => store.get(k) ?? null,
             get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
             setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
@@ -1170,12 +1171,18 @@ describe('commander chat (#43)', () => {
         // Reload: chat poll 403 arrives first (non-holder muse), board list not back yet.
         let drafts = load();
         const input = mk();
+        const chatInput = mk();
         drafts.bind(input, 'task-note-70');
+        drafts.bind(chatInput, 'commander-chat');
         drafts.forbidden('commander');
         expect(store.get('hub-draft:muse-8:task-note-70')).toBe('競態也不能丟'); // not wiped pre-verification
         drafts.verify('muse-8', 'tasks'); // board verifies the same identity afterwards
-        expect(input.value).toBe('競態也不能丟'); // restored
+        expect(input.value).toBe('競態也不能丟'); // authorized area restored
         expect(drafts.get('task-note-70')).toBe('競態也不能丟');
+        // Forbidden mark survives first verify: lost area's old draft neither restored nor kept.
+        expect(chatInput.value).toBe('');
+        expect(drafts.get('commander-chat')).toBe('');
+        expect(store.has('hub-draft:muse-8:commander-chat')).toBe(false);
         // Both identity-read surfaces 403 before any verification: identity lost, drafts cleared.
         drafts = load();
         const input2 = mk();
@@ -1374,6 +1381,82 @@ describe('commander chat (#43)', () => {
         expect(b.editor.value).toBe('');
         expect(b.root.textContent).not.toContain('舊訊息全文');
         expect(b.store.size).toBe(0);
+    });
+
+    test('#70 stale chat response after 403 does not write messages back, board draft unaffected', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        let pollFn = null;
+        let mode = 'ok'; // ok -> hang (old request in flight) -> lost (403)
+        let releaseStale = null;
+        const msg = body => ({ id: 1, seq: 1, author: 'muse-5', body, createdAt: EPOCH,
+            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null });
+        const fetch = async url => {
+            if (url.includes('/commander/chat')) {
+                if (mode === 'hang') return new Promise(resolve => { releaseStale = () => resolve(
+                    { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                        me: 'muse-5', seq: 1, messages: [msg('晚到的舊訊息')] }) }); });
+                if (mode === 'lost') return { ok: false, status: 403, json: async () => ({ success: false }) };
+                return { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                    me: 'muse-5', seq: 1, messages: [msg('原訊息')] }) };
+            }
+            return { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : { success: true, commands: [] } };
+        };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        expect(root.textContent).toContain('原訊息');
+        const drafts = sandbox.window.HubDrafts;
+        drafts.verify('muse-5', 'tasks'); // board still authorized
+        drafts.set('task-note-70', '看板草稿');
+        mode = 'hang';
+        pollFn(); // old poll goes out and hangs
+        await flush();
+        mode = 'lost';
+        pollFn(); // newer poll 403s first: chat cleared, epoch bumped
+        await flush();
+        expect(root.textContent).not.toContain('原訊息');
+        releaseStale(); // old 200 arrives after the loss
+        await flush();
+        expect(root.textContent).not.toContain('晚到的舊訊息'); // stale response dropped
+        expect(root.textContent).toContain('還沒有訊息');
+        expect(store.get('hub-draft:muse-5:task-note-70')).toBe('看板草稿'); // board unaffected
+        expect(drafts.get('task-note-70')).toBe('看板草稿');
     });
 
     test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {

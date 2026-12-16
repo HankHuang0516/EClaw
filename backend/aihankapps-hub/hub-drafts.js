@@ -48,11 +48,17 @@
     } catch (_) { /* 忽略 */ }
     memory.clear();
   }
+  // 單一區域失權只清自己的東西：對話區鍵 commander-*、看板區鍵 task-*。
+  const AREA_PREFIX = { commander: 'commander-', tasks: 'task-' };
+  const areaOf = key => Object.keys(AREA_PREFIX).find(area => key.startsWith(AREA_PREFIX[area]));
+  const areaForbidden = key => { const area = areaOf(key); return !!area && forbiddenSources.has(area); };
   function get(key) {
+    if (areaForbidden(key)) return ''; // 失權區草稿不還原、不讀回
     if (!identity) return memory.get(':' + key) || '';
     return memory.get(identity + ':' + key) || sessionGet(key);
   }
   function set(key, value) {
+    if (areaForbidden(key)) return; // 失權區不再存草稿，直到該區重新驗證
     const text = String(value || '');
     if (!identity) { // 尚未驗證：只留記憶體，驗證後再決定要不要落盤
       if (text) memory.set(':' + key, text); else memory.delete(':' + key);
@@ -78,14 +84,22 @@
     const id = normalize(rawId);
     if (source) forbiddenSources.delete(source);
     prune();
-    if (identity === id) { if (source) sources.add(source); bindings.forEach(restore); return; }
+    if (identity === id) {
+      if (source) sources.add(source);
+      // Keep other surfaces' forbidden marks: only restore areas still authorized.
+      forbiddenSources.forEach(area => clearArea(area));
+      bindings.forEach(restore);
+      return;
+    }
     sources.clear(); if (source) sources.add(source);
-    forbiddenSources.clear();
+    // Do not drop forbidden marks here: on reload the chat 403 can arrive before the
+    // board verify, and that area's stored draft must be deleted, not restored.
     const pending = identity ? null : new Map(memory); // typed before verification
     // First verify after a page reload: keep this identity's stored drafts so they restore;
     // other identities' drafts are wiped. On a switch, the previous identity is wiped too.
     clearStored(pending ? id : null);
     identity = id;
+    forbiddenSources.forEach(area => clearArea(area)); // delete lost areas' drafts pre-restore
     if (pending) for (const [key, value] of pending) set(key.slice(1), value);
     // Open inputs must not keep the previous identity's text (nor refill an editor's
     // original message body): blank them, then restore own draft.
@@ -100,8 +114,6 @@
     prune();
     bindings.forEach(binding => { binding.input.value = ''; });
   }
-  // 單一區域失權只清自己的東西：對話區鍵 commander-*、看板區鍵 task-*。
-  const AREA_PREFIX = { commander: 'commander-', tasks: 'task-' };
   function clearArea(source) {
     const prefix = AREA_PREFIX[source];
     if (!prefix || !identity) return;
