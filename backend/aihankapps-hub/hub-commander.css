@@ -194,3 +194,12 @@
 .commander-chat-preview[hidden] { display: none; }
 .commander-chat-preview-img { max-width: 160px; max-height: 120px; border-radius: 10px; border: 1px solid var(--line); }
 .commander-chat-preview-remove { min-height: 40px; color: var(--ink); flex: none; }
+
+/* #83 對話中的任務卡引用：可點擊開任務卡視窗 */
+.commander-task-ref {
+  border: none; background: none; padding: 2px 2px; margin: 0;
+  color: var(--accent, #1f6350); font: inherit; font-weight: 700;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+  min-height: 32px; overflow-wrap: anywhere;
+}
+.commander-task-ref:hover { text-decoration-thickness: 2px; }

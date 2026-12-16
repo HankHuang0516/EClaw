@@ -306,17 +306,17 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-5', 'escalate', { text: '需要 Claude 看' }).expect(201);
     });
 
-    test('hourly limits: 30 total, 4 deploy, 6 merge, 2 pace.kick', async () => {
+    test('hourly limits: 60 total, 4 deploy, 20 merge, 2 pace.kick', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
         for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
         await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
-        for (let i = 0; i < 6; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
-        await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 9, head: 'abcdef123' }).expect(429);
+        for (let i = 0; i < 20; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
+        await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 99, head: 'abcdef123' }).expect(429);
         for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
         await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(429);
-        // Fill to the 30/hour total with a cheap verb.
-        while (pool.data.commands.length < 30) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        // Fill to the 60/hour total with a cheap verb.
+        while (pool.data.commands.length < 60) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
         await sendCmd(client, 'muse-5', 'pace.report', {}).expect(429);
     });
 
@@ -1816,5 +1816,174 @@ describe('commander chat (#43)', () => {
         expect(root.textContent).toContain('已編輯');
         expect(root.textContent).toContain('已讀');
         expect(root.textContent).toContain('跟值班總指揮說');
+    });
+
+    test('#83 task refs: context formats clickable, plain # numbers not misjudged', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const body = '【回報 看板 #86】完成，任務卡 #83 開工，#93「貼圖」改派；' +
+            '中樞訊息 #62、PR #5697、用量剩 11%、看板 #83 留言 #12、Hank #62：「原文」都不算。';
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'hank', seq: 1, messages: [
+                    { id: 62, seq: 1, author: 'muse-5', body, createdAt: EPOCH,
+                        edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                : { success: true, commands: [] } });
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        expect(sandbox.window.HubCommander.taskRefs(body).map(r => r.id)).toEqual([86, 83, 93, 83]);
+        // Bare #N is clickable; non-task contexts are not.
+        const refsOf = s => sandbox.window.HubCommander.taskRefs(s).map(r => r.id);
+        expect(refsOf('#83 開工了')).toEqual([83]);
+        expect(refsOf('#83、#84')).toEqual([83, 84]);
+        expect(refsOf('（#83）')).toEqual([83]);
+        expect(refsOf('看板 #83、#84')).toEqual([83, 84]);
+        expect(refsOf('Hank #62')).toEqual([]);
+        expect(refsOf('Hank #62「原文」')).toEqual([]);
+        expect(refsOf('PR #5708')).toEqual([]);
+        expect(refsOf('訊息 #72')).toEqual([]);
+        expect(refsOf('中樞訊息 #72')).toEqual([]);
+        expect(refsOf('留言 #12')).toEqual([]);
+        expect(refsOf('cw#61')).toEqual([]);
+        expect(refsOf('cw #61')).toEqual([]);
+        expect(refsOf('用量剩 83%')).toEqual([]);
+        expect(refsOf('#83%')).toEqual([]);
+        expect(refsOf('#83.5')).toEqual([]);
+        // Guard must not block prefixed refs after a keyword.
+        expect(refsOf('Hank 看板 #83 說要改')).toEqual([83]);
+        expect(refsOf('訊息 看板 #83 提到')).toEqual([83]);
+        expect(refsOf('PR 看板 #83 已開')).toEqual([83]);
+        expect(refsOf('留言 看板 #83 補充')).toEqual([83]);
+        const opened = [];
+        sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        for (let i = 0; i < 8; i++) await new Promise(setImmediate);
+        const refs = root.findAll('button').filter(b => b.className === 'commander-task-ref');
+        expect(refs.map(b => b.textContent)).toEqual(['看板 #86', '任務卡 #83', '#93', '看板 #83']);
+        expect(root.textContent).toContain(body); // full text preserved around buttons
+        refs[1].dispatch('click');
+        expect(opened).toEqual([83]);
+        // Read-only popup wiring lives in hub-tasks: backdrop close + no write controls.
+        const tasksSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-tasks.js'), 'utf8');
+        expect(tasksSource).toContain('showDetail(id,target,true)');
+        expect(tasksSource).toContain('e.target===dialog');
+        expect(tasksSource).toContain('task-detail-meta');
+        // Loss path empties the dialog instead of leaving task details in hidden DOM.
+        expect(tasksSource).toContain('dialog.replaceChildren()');
+        expect(tasksSource).toContain('window.HubTasks.closeTask=closeTask');
+    });
+
+    test('#83 task popup open: 401/403 loss still clears old messages, draft and popup', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        async function scenario(lostStatus) {
+            const store = new Map();
+            let pollFn = null;
+            let lost = false;
+            const fetch = async url => (lost && url.includes('/commander/chat'))
+                ? { ok: false, status: lostStatus, json: async () => ({ success: false }) }
+                : { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                    ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                        commandsEnabled: false, history: [], staleQueued: 0 } }
+                    : url.includes('/commander/chat')
+                        ? { success: true, holder: 'muse-5', me: 'muse-5', seq: 1, messages: [
+                            { id: 1, seq: 1, author: 'muse-5', body: '看板 #83 舊訊息全文', createdAt: EPOCH,
+                                edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                        : { success: true, commands: [] } };
+            const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+                window: { innerWidth: 390, confirm: () => true,
+                    setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+                sessionStorage: { getItem: k => store.get(k) ?? null,
+                    get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                    setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+                fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+            // Task popup opens after messages render: normal polls must not rebuild,
+            // but loss must force-clear.
+            let taskOpen = false;
+            let closeCalls = 0;
+            sandbox.window.HubTasks = { openTask: () => {}, isTaskOpen: () => taskOpen,
+                closeTask: () => { closeCalls++; taskOpen = false; } };
+            const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+            const root = new El('div');
+            sandbox.window.HubCommander.mount(root);
+            await flush();
+            const drafts = sandbox.window.HubDrafts;
+            drafts.verify('muse-5', 'tasks');
+            drafts.set('task-note-83', '看板草稿');
+            const chatInput = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+            chatInput.value = '對話草稿'; chatInput.dispatch('input');
+            expect(root.textContent).toContain('舊訊息全文');
+            taskOpen = true; // reader opened the task popup from the reference
+            lost = true;
+            pollFn();
+            await flush();
+            return { root, store, chatInput, closeCalls: () => closeCalls, taskOpen: () => taskOpen };
+        }
+        // 403 chat loss with popup open: old message gone from DOM, popup closed,
+        // chat draft cleared, board draft (still authorized) untouched.
+        const a = await scenario(403);
+        expect(a.closeCalls()).toBeGreaterThan(0);
+        expect(a.taskOpen()).toBe(false);
+        expect(a.root.textContent).not.toContain('舊訊息全文');
+        expect(a.chatInput.value).toBe('');
+        expect(a.store.get('hub-draft:muse-5:task-note-83')).toBe('看板草稿');
+        expect([...a.store.keys()].filter(k => k.includes(':commander-'))).toEqual([]);
+        // 401 full loss with popup open: everything cleared, nothing restored.
+        const b = await scenario(401);
+        expect(b.closeCalls()).toBeGreaterThan(0);
+        expect(b.taskOpen()).toBe(false);
+        expect(b.root.textContent).not.toContain('舊訊息全文');
+        expect(b.chatInput.value).toBe('');
+        expect(b.store.size).toBe(0);
     });
 });

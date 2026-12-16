@@ -83,7 +83,8 @@ const SCHEMA = [
 const MIN_LEFT_PCT = 30;
 const MIN_EXTRA_LEFT = 1_000_000_000;
 const HOUR_MS = 3600000;
-const LIMITS = { total: 30, deploy: 4, merge: 6, paceKick: 2, escalate: 6 };
+// 12/17（Hank：「必須要加快合併的速度」「盡量放寬限制」）：綠燈直接合併後 merge 6→20、總數 30→60。
+const LIMITS = { total: 60, deploy: 4, merge: 20, paceKick: 2, escalate: 6 };
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
 const OUTPUT_MAX = 4000;
