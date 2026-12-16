@@ -302,7 +302,7 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-5', 'escalate', { text: '需要 Claude 看' }).expect(201);
     });
 
-    test('hourly limits: 30 total, 4 deploy, 6 merge, 2 pace.kick', async () => {
+    test('hourly limits: 60 total, 4 deploy, 20 merge, 2 pace.kick', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
         for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
@@ -310,12 +310,12 @@ describe('command queue', () => {
         expect(limited.body.detail).toMatchObject({ reason: 'rate_limit', scope: 'kids.deploy', remaining: 0 });
         expect(limited.body.detail.nextAvailableAt).toBeGreaterThan(EPOCH);
         expect(limited.headers['retry-after']).toBeDefined();
-        for (let i = 0; i < 6; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
-        await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 9, head: 'abcdef123' }).expect(429);
+        for (let i = 0; i < 20; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
+        await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 99, head: 'abcdef123' }).expect(429);
         for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
         await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(429);
-        // Fill to the 30/hour total with a cheap verb.
-        while (pool.data.commands.length < 30) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        // Fill to the 60/hour total with a cheap verb.
+        while (pool.data.commands.length < 60) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
         await sendCmd(client, 'muse-5', 'pace.report', {}).expect(429);
     });
 
