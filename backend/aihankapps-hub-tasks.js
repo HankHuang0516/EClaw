@@ -6,12 +6,17 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
-// Pre-#49 index capped every active card at one per Muse. The verify lane is counted separately now:
-// the database keeps the one-main-card guarantee, while claim/reopen enforce the one-verify-card cap
-// in the transaction (the seat holder is exempt from that cap, which an index cannot know).
+// Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
+// claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
+// someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
+// claiming new work under a per-Muse advisory lock. Returned work (reopen, fix, unblock) is always accepted.
+// The old unique indexes (one active card per Muse, one coding card per coder) are dropped; only Dot keeps
+// a database-enforced single coding card. Rolling back to older code re-creates the old indexes and fails
+// while any Muse holds two active cards: move the extras out of the active states before rolling back.
 const MUSE_INDEX = 'aihankapps_hub_tasks_one_muse';
 const MUSE_MAIN_INDEX = 'aihankapps_hub_tasks_one_muse_main';
 const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
+const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
 const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
 const ATTACHMENT_MAX_COUNT = 20;
 const ATTACHMENT_TYPES = {
@@ -24,6 +29,8 @@ const KINDS = ['code', 'ops', 'verify', 'other'];
 const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 const DEFAULT_PRIORITY = 'P2';
 const ACTIVE = ['claimed', 'coding', 'reviewing', 'verifying', 'blocked'];
+const HANDS_ON = ['claimed', 'coding'];
+const laneOf = kind => (kind === 'verify' ? 'verify' : kind === 'code' ? 'code' : 'ops');
 const TERMINAL = ['accepted', 'cancelled'];
 const TEXT_MAX = 8 * 1024;
 const STALE_MS = 6 * 60 * 60 * 1000;
@@ -54,10 +61,10 @@ const SCHEMA = [
         END IF;
     END $$`,
     `DROP INDEX IF EXISTS ${MUSE_INDEX}`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${MUSE_MAIN_INDEX} ON ${TASK_TABLE} (claimed_by)
-        WHERE status IN (${sqlList(ACTIVE)}) AND claimed_by IS NOT NULL AND kind <> 'verify'`,
-    `CREATE UNIQUE INDEX IF NOT EXISTS ${CODER_INDEX} ON ${TASK_TABLE} (coder)
-        WHERE status = 'coding' AND coder IS NOT NULL`,
+    `DROP INDEX IF EXISTS ${MUSE_MAIN_INDEX}`,
+    `DROP INDEX IF EXISTS ${CODER_INDEX}`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${DOT_CODER_INDEX} ON ${TASK_TABLE} (coder)
+        WHERE status = 'coding' AND coder = 'dot'`,
     `CREATE TABLE IF NOT EXISTS ${EVENT_TABLE} (
         id BIGSERIAL PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES ${TASK_TABLE}(id),
         actor TEXT NOT NULL, from_status TEXT, to_status TEXT NOT NULL, note TEXT,
@@ -316,7 +323,7 @@ function prepare(pool) {
 function constraintError(error) {
     if (error.code === '23505') {
         if (error.constraint === MUSE_MAIN_INDEX || error.constraint === MUSE_INDEX) fail('TASK_LIMIT');
-        if (error.constraint === CODER_INDEX) fail('CODER_BUSY');
+        if (error.constraint === CODER_INDEX || error.constraint === DOT_CODER_INDEX) fail('CODER_BUSY');
     }
     throw error;
 }
@@ -340,16 +347,17 @@ async function create(pool, actor, body, now, holder = null) {
     });
 }
 
-// One main card plus one verify card per Muse (#49 gap 2); the seat holder is exempt from the
-// verify cap. The advisory lock serializes one Muse's claims/reopens so the count cannot race.
+// One card in hand per lane (code, ops/other, verify); the seat holder is exempt from the verify cap.
+// In hand = claimed by this Muse, or coding with this Muse as the coder (a card Dot is coding waits on Dot).
+// Being reviewer never counts. The advisory lock serializes one Muse's claims so the count cannot race.
 async function assertSlot(client, actor, kind, holder, excludeId = null) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
-    // #62: being the designated coder counts as that muse's one card; being reviewer does not.
     const rows = (await client.query(`SELECT kind FROM ${TASK_TABLE}
-        WHERE (claimed_by = $1 OR coder = $1) AND status IN (${sqlList(ACTIVE)}) AND ($2::bigint IS NULL OR id <> $2)`,
+        WHERE status IN (${sqlList(HANDS_ON)}) AND ($2::bigint IS NULL OR id <> $2)
+            AND ((status = 'claimed' AND claimed_by = $1) OR (status = 'coding' AND COALESCE(coder, claimed_by) = $1))`,
     [actor, excludeId])).rows;
-    if (rows.some(row => (row.kind === 'verify') === (kind === 'verify'))) fail('TASK_LIMIT');
+    if (rows.some(row => laneOf(row.kind) === laneOf(kind))) fail('TASK_LIMIT');
 }
 
 async function claim(pool, id, actor, now, holder = null) {
@@ -380,13 +388,8 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         if (!task) fail('TASK_NOT_FOUND');
         const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
         if (unchanged) return present(task, now(), holder);
-        // Reopening moves a card back into the active lane, so the per-Muse caps apply again.
-        if (ACTIVE.includes(next.status) && !ACTIVE.includes(task.status) && next.claimed_by) {
-            await assertSlot(client, next.claimed_by, task.kind, holder, id);
-            if (next.coder && next.coder !== 'dot' && next.coder !== next.claimed_by) {
-                await assertSlot(client, next.coder, task.kind, holder, id);
-            }
-        }
+        // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
+        // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
             merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
