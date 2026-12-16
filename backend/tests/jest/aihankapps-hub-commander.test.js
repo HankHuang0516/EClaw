@@ -1891,3 +1891,86 @@ describe('commander chat (#43)', () => {
         expect(b.store.size).toBe(0);
     });
 });
+
+describe('營運摘要預設收合 (Hank #74, 看板 #99)', () => {
+    test('collapsed on mount; toggle expands/collapses with aria-expanded; remount collapses again', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false;
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(name, value) { this.attrs[name] = value; }
+            getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            find(cls) {
+                if (this.className.split(' ').includes(cls)) return this;
+                for (const kid of this.children) { const hit = kid.find && kid.find(cls); if (hit) return hit; }
+                return null;
+            }
+        }
+        const summary = { usage: { muses: [] }, listingPace: null, verifier: null, dot: null, schedules: null };
+        const fetched = [];
+        const fetch = async url => { fetched.push(url); return ({
+            ok: true,
+            json: async () => url.endsWith('/ops/summary')
+                ? { success: true, summary }
+                : url.endsWith('/seat')
+                    ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                        commandsEnabled: true, history: [], staleQueued: 0 } }
+                    : { success: true, commands: [], messages: [] },
+        }); };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
+                addEventListener() {}, removeEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
+        const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
+        vm.runInNewContext(source, sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const toggle = root.find('commander-ops-toggle');
+        const body = root.find('commander-ops-body');
+        expect(toggle).toBeTruthy();
+        expect(toggle.tagName).toBe('button'); // native button: focus + Enter/Space
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(toggle.getAttribute('aria-controls')).toBe('commander-ops-body');
+        expect(body.id).toBe('commander-ops-body');
+        expect(body.hidden).toBe(true); // first paint collapsed, data load does not expand it
+        expect(toggle.textContent).toContain('營運摘要');
+        expect(toggle.textContent).toContain('展開');
+        expect(fetched.some(u => u.endsWith('/ops/summary'))).toBe(false);
+
+        toggle.dispatch('click');
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(body.hidden).toBe(false);
+        expect(toggle.textContent).toContain('收合');
+
+        toggle.dispatch('click');
+        await flush();
+        expect(fetched.filter(u => u.endsWith('/ops/summary')).length).toBe(1);
+        expect(body.textContent).toContain('用量');
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(body.hidden).toBe(true);
+
+        // Refresh = fresh mount: back to collapsed, nothing remembered.
+        const root2 = new El('div');
+        sandbox.window.HubCommander.mount(root2);
+        await flush();
+        expect(root2.find('commander-ops-toggle').getAttribute('aria-expanded')).toBe('false');
+        expect(root2.find('commander-ops-body').hidden).toBe(true);
+    });
+});
