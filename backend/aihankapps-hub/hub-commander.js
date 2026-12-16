@@ -154,10 +154,28 @@
     chatForm.append(chatInput, chatSend);
     chatBox.append(chatTitle, chatList, chatNote, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
+    // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
+    // only the title row shows; the toggle expands the full summary in place.
+    // No state is remembered, so a refresh returns to collapsed.
     const ops = node('div', 'commander-ops');
-    ops.append(node('h3', 'commander-ops-title', '營運摘要'));
+    const opsToggle = node('button', 'commander-ops-toggle');
+    opsToggle.type = 'button';
+    opsToggle.setAttribute('aria-expanded', 'false');
+    opsToggle.setAttribute('aria-controls', 'commander-ops-body');
+    const opsChevron = node('span', 'commander-ops-chevron', '▸ 展開');
+    opsToggle.append(node('span', 'commander-ops-title', '營運摘要'), opsChevron);
     const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
-    ops.append(opsBody);
+    opsBody.id = 'commander-ops-body';
+    opsBody.hidden = true;
+    let opsLoaded = false; // Dot 必修: collapsed summary must not preload ops data
+    opsToggle.addEventListener('click', () => {
+      const expanded = opsToggle.getAttribute('aria-expanded') === 'true';
+      opsToggle.setAttribute('aria-expanded', String(!expanded));
+      opsBody.hidden = expanded;
+      opsChevron.textContent = expanded ? '▸ 展開' : '▾ 收合';
+      if (!expanded && !opsLoaded) { opsLoaded = true; renderOps(); }
+    });
+    ops.append(opsToggle, opsBody);
     section.append(heading, status, ops, chatBox, history, stale, list, more);
     el.prepend(section);
     const chatMessages = new Map();
@@ -305,6 +323,11 @@
         if (editingId === null) renderChat();
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
+      opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
           // The task popup (opened from a chat reference) closes and empties too,
@@ -341,6 +364,11 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
+      opsLoaded = false; // Dot必修:看板先401共用失權也要清已載入摘要
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
       if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
       renderChat(true);
     }) : null;
@@ -437,15 +465,15 @@
       return lines;
     }
     async function renderOps() {
+      const epoch = chatEpoch;
       try {
         const { summary } = await api('/ops/summary');
-        if (disposed) return;
+        if (disposed || epoch !== chatEpoch) return; // 401 後晚回舊資料不得寫回
         opsBody.replaceChildren(...opsLines(summary).map(line => node('p', 'commander-ops-line', line)));
       } catch (_) {
         if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
       }
     }
-    renderOps();
     pollChat();
     // Poll only while the page is visible; a background tab stays quiet.
     const chatTimer = window.setInterval(pollChat, 10000);
