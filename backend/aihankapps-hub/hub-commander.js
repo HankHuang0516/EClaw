@@ -24,16 +24,21 @@
       note.textContent = '已複製引用：' + text;
     } catch (_) { note.textContent = '沒辦法自動複製，請手動複製這串：' + text; }
   }
-  // #83 任務卡引用：只認有上下文的格式（看板 #N／任務卡 #N／#N「標題」通知格式），
-  // 一般 #數字（訊息 ID、PR 號、百分比、留言 #N）不誤判成任務卡。
+  // #83 任務卡引用：看板 #N／任務卡 #N 與裸 #N 都可點（對話最常見寫法）。
+  // 裸 #N 靠前後文排除非任務卡：前面貼著英數字（如 cw#61）或 Hank/PR/訊息/留言/cw
+  // 直接帶 # 時不算，後面接 % 或小數不算。有前綴的引用不受 guard 影響
+  // （「Hank 看板 #83」是合法引用）。
   function taskRefs(text) {
     const source = String(text || '');
     const refs = [];
-    const pattern = /(?:看板|任務卡|任務|卡片|board)\s*#([1-9]\d{0,5})(?!\d)|#([1-9]\d{0,5})(?=「)/gi;
+    const pattern = /(?:看板|任務卡|任務|卡片|board)\s*#([1-9]\d{0,5})(?![\d%])(?!\.\d)|#([1-9]\d{0,5})(?![\d%])(?!\.\d)/gi;
     let match;
     while ((match = pattern.exec(source)) !== null) {
-      const before = source.slice(Math.max(0, match.index - 16), match.index);
-      if (/(?:中樞訊息|訊息|留言|Hank|PR)\s*$/.test(before)) continue;
+      if (match[2] != null) {
+        const before = source.slice(Math.max(0, match.index - 16), match.index);
+        if (/[A-Za-z0-9]$/.test(before)) continue;
+        if (/(?:中樞訊息|訊息|留言|Hank|PR|cw)\s*$/i.test(before)) continue;
+      }
       refs.push({ id: Number(match[1] || match[2]), index: match.index, length: match[0].length });
     }
     return refs;

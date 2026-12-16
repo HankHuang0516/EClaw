@@ -1762,6 +1762,28 @@ describe('commander chat (#43)', () => {
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
         vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
         expect(sandbox.window.HubCommander.taskRefs(body).map(r => r.id)).toEqual([86, 83, 93, 83]);
+        // Bare #N is clickable; non-task contexts are not.
+        const refsOf = s => sandbox.window.HubCommander.taskRefs(s).map(r => r.id);
+        expect(refsOf('#83 開工了')).toEqual([83]);
+        expect(refsOf('#83、#84')).toEqual([83, 84]);
+        expect(refsOf('（#83）')).toEqual([83]);
+        expect(refsOf('看板 #83、#84')).toEqual([83, 84]);
+        expect(refsOf('Hank #62')).toEqual([]);
+        expect(refsOf('Hank #62「原文」')).toEqual([]);
+        expect(refsOf('PR #5708')).toEqual([]);
+        expect(refsOf('訊息 #72')).toEqual([]);
+        expect(refsOf('中樞訊息 #72')).toEqual([]);
+        expect(refsOf('留言 #12')).toEqual([]);
+        expect(refsOf('cw#61')).toEqual([]);
+        expect(refsOf('cw #61')).toEqual([]);
+        expect(refsOf('用量剩 83%')).toEqual([]);
+        expect(refsOf('#83%')).toEqual([]);
+        expect(refsOf('#83.5')).toEqual([]);
+        // Guard must not block prefixed refs after a keyword.
+        expect(refsOf('Hank 看板 #83 說要改')).toEqual([83]);
+        expect(refsOf('訊息 看板 #83 提到')).toEqual([83]);
+        expect(refsOf('PR 看板 #83 已開')).toEqual([83]);
+        expect(refsOf('留言 看板 #83 補充')).toEqual([83]);
         const opened = [];
         sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
         const root = new El('div');
