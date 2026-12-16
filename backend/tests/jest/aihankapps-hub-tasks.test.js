@@ -1157,4 +1157,29 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await move(client, 1, HOLDER, 'accepted').expect(403);
         await move(client, 1, 'commander', 'accepted').expect(200);
     });
+
+    test('Dot 第2次必修: legacy card blocked from awaiting pins submitter on reassign, still barred after unblock', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: HOLDER, reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, HOLDER).expect(200);
+        await move(client, 1, HOLDER, 'coding').expect(200);
+        await move(client, 1, HOLDER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'muse-9', 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: 'E2E 通過' }).expect(200);
+        // Legacy card: reached awaiting before submitted_* existed, then went blocked.
+        pool.data.tasks[0].submitted_by = null;
+        pool.data.tasks[0].submitted_coder = null;
+        pool.data.tasks[0].status = 'blocked';
+        pool.data.tasks[0].blocked_from = 'awaiting_acceptance';
+        pool.data.tasks[0].blocked_by = HOLDER;
+        // Reassign while blocked must pin the original submitter before overwriting claimed_by/coder.
+        const res = await patch(client, 1, 'commander', { coder: 'muse-2' }).expect(200);
+        expect(res.body.task).toMatchObject({ claimedBy: 'muse-2', status: 'blocked',
+            submittedBy: HOLDER, submittedCoder: HOLDER });
+        // Unblocking back to awaiting must not lose the pin: self-acceptance stays barred.
+        await move(client, 1, 'muse-2', 'awaiting_acceptance').expect(200);
+        expect((await move(client, 1, HOLDER, 'accepted').expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await move(client, 1, HOLDER, 'reopened', { note: '自己退回' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        await move(client, 1, 'commander', 'accepted').expect(200);
+    });
 });

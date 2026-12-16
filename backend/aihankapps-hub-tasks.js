@@ -311,6 +311,14 @@ function decideTransition(task, actor, input, holder = null) {
         // Restoring from blocked keeps the original submission; it is not a new round.
         next.submitted_by = task.claimed_by;
         next.submitted_coder = coder;
+    } else if ((next.status === 'blocked' && from === 'awaiting_acceptance') ||
+        (next.status === 'awaiting_acceptance' && from === 'blocked' && task.blocked_from === 'awaiting_acceptance')) {
+        // Legacy card with no stored submitter (#92 Dot 第2次必修): pin claimed_by/coder while they
+        // still name the submitter — entering blocked, and again on restore in case it was blocked
+        // before submitted_* existed. Never overwrite an existing pin (a reassign while blocked
+        // already pinned the original; claimed_by/coder by then name someone else).
+        if (task.submitted_by == null) next.submitted_by = task.claimed_by;
+        if (task.submitted_coder == null) next.submitted_coder = coder;
     } else if (from === 'awaiting_acceptance' && ['coding', 'claimed'].includes(next.status)) {
         next.submitted_by = null;
         next.submitted_coder = null;
@@ -521,7 +529,10 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
             ? claimedBy : task.blocked_by;
         // A card already awaiting acceptance before submitted_* existed has no stored submitter:
         // pin the current claimed_by/coder now, before this reassign overwrites them (#92 Dot 必修).
-        const awaiting = task.status === 'awaiting_acceptance';
+        // Same for a legacy card blocked from awaiting_acceptance (Dot 第2次必修): it returns to
+        // awaiting on unblock, so the pin must happen here while claimed_by/coder are still original.
+        const awaiting = task.status === 'awaiting_acceptance' ||
+            (task.status === 'blocked' && task.blocked_from === 'awaiting_acceptance');
         const submittedBy = task.submitted_by ?? (awaiting ? task.claimed_by : null);
         const submittedCoder = task.submitted_coder ??
             (awaiting ? (task.coder || (task.kind === 'code' ? 'dot' : null)) : null);
