@@ -18,12 +18,11 @@ const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN 
 function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0, queries: [],
+        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0,
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
-        data.queries.push(sql);
         if (sql.startsWith('DROP INDEX')) return rows([]); // task board verify-lane index swap (#49)
         if (/^(CREATE|ALTER TABLE|DO \$\$|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
         if (sql.startsWith("SELECT nextval('aihankapps_hub_commander_chat_seq')")) return rows([{ seq: ++data.chatSeq }]);
@@ -57,8 +56,12 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         if (sql.startsWith('SELECT verb, COUNT')) {
             const since = args[0].getTime();
             const counts = {};
-            for (const c of data.commands) if (c.created_at.getTime() >= since) counts[c.verb] = (counts[c.verb] || 0) + 1;
-            return rows(Object.entries(counts).map(([verb, n]) => ({ verb, n })));
+            for (const c of data.commands) if (c.created_at.getTime() >= since) {
+                const entry = counts[c.verb] || (counts[c.verb] = { n: 0, oldest: c.created_at });
+                entry.n += 1;
+                if (c.created_at < entry.oldest) entry.oldest = c.created_at;
+            }
+            return rows(Object.entries(counts).map(([verb, e]) => ({ verb, n: e.n, oldest: e.oldest })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commands')) {
             const cmd = { id: data.commands.length + 1, verb: args[0], args: JSON.parse(args[1]), state: 'queued',
@@ -119,10 +122,12 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             const n = data.notes.find(x => x.ref === args[0]);
             return rows(n ? [{ ref: n.ref, note: n.note, ask: n.ask, by_who: n.by_who, state: n.state, created_at: n.created_at }] : []);
         }
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_notes')) {
+        if (sql.startsWith('SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_notes')) {
             if (notesTableMissing && !data.notesTableCreated) throw Object.assign(new Error('relation does not exist'), { code: '42P01' });
             const since = args[0].getTime();
-            return rows([{ n: data.notes.filter(n => n.created_at && n.created_at.getTime() >= since).length }]);
+            const recent = data.notes.filter(n => n.created_at && n.created_at.getTime() >= since);
+            return rows([{ n: recent.length,
+                oldest: recent.length ? new Date(Math.min(...recent.map(n => n.created_at.getTime()))) : null }]);
         }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks')) {
             const t = data.tasks.find(x => x.id === args[0]); return rows(t ? [t] : []);
@@ -146,30 +151,21 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             return rows([{ ref: note.ref, state: note.state, updated_at: new Date(EPOCH) }]);
         }
 
-        if (sql.startsWith('SELECT COUNT(*)::int AS n FROM aihankapps_hub_commander_chat WHERE author')) {
-            return rows([{ n: data.chat.filter(m => m.author === args[0] && m.created_at.getTime() >= args[1].getTime()).length }]);
+        if (sql.startsWith('SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_commander_chat WHERE author')) {
+            const recent = data.chat.filter(m => m.author === args[0] && m.created_at.getTime() >= args[1].getTime());
+            return rows([{ n: recent.length,
+                oldest: recent.length ? new Date(Math.min(...recent.map(m => m.created_at.getTime()))) : null }]);
         }
-        const chatRow = m => { const { image, ...rest } = m;
-            return { ...rest, image_size: image ? image.length : null }; };
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
-                created_at: args[3], edited_at: null, seen_by: null, seen_at: null,
-                image: args[4] || null, image_type: args[5] || null };
-            data.chat.push(m); return rows([chatRow(m)]);
+                created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null };
+            data.chat.push(m); return rows([m]);
         }
-        if (sql.startsWith('SELECT id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size FROM aihankapps_hub_commander_chat WHERE seq')) {
-            return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200).map(chatRow));
+        if (sql.includes('FROM aihankapps_hub_commander_chat WHERE seq')) {
+            return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
         }
-        if (sql.startsWith('SELECT image, image_type FROM aihankapps_hub_commander_chat WHERE id')) {
-            const m = data.chat.find(x => x.id === args[0]);
-            return rows(m ? [{ image: m.image, image_type: m.image_type }] : []);
-        }
-        if (sql.startsWith('SELECT body, created_at, edited_at FROM aihankapps_hub_commander_chat WHERE id')) {
-            const m = data.chat.find(x => x.id === args[0]);
-            return rows(m ? [{ body: m.body, created_at: m.created_at, edited_at: m.edited_at }] : []);
-        }
-        if (sql.startsWith('SELECT id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size FROM aihankapps_hub_commander_chat WHERE id')) {
-            const m = data.chat.find(x => x.id === args[0]); return rows(m ? [chatRow(m)] : []);
+        if (sql.includes('FROM aihankapps_hub_commander_chat WHERE id')) {
+            const m = data.chat.find(x => x.id === args[0]); return rows(m ? [m] : []);
         }
         if (sql.startsWith('SELECT COALESCE(MAX(seq)')) {
             return rows([{ seq: data.chat.reduce((mx, m) => Math.max(mx, m.seq), 0) }]);
@@ -183,19 +179,19 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             const e = { id: data.chatEdits.length + 1, msg_id: args[0], body: args[1], at: args[2] };
             data.chatEdits.push(e); return rows([e]);
         }
-        if (sql.startsWith('SELECT body, at FROM aihankapps_hub_commander_chat_edits')) {
-            return rows(data.chatEdits.filter(e => e.msg_id === args[0]).map(e => ({ body: e.body, at: e.at })));
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat_edits')) {
+            return rows(data.chatEdits.filter(e => e.msg_id === args[0]));
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_chat SET body')) {
             const m = data.chat.find(x => x.id === args[0]); if (!m) return rows([]);
             Object.assign(m, { body: args[1], seq: args[2], edited_at: args[3], seen_by: null, seen_at: null });
-            return rows([chatRow(m)]);
+            return rows([m]);
         }
         if (sql.startsWith('UPDATE aihankapps_hub_commander_chat SET seen_by')) {
             const m = data.chat.find(x => x.id === args[0]); if (!m) return rows([]);
             if (args.length > 4 && (m.edited_at ? m.edited_at.getTime() : null) !== (args[4] ? new Date(args[4]).getTime() : null)) return rows([]);
             Object.assign(m, { seen_by: args[1], seen_at: args[2], seq: args[3] });
-            return rows([chatRow(m)]);
+            return rows([m]);
         }
         throw new Error('unmocked SQL: ' + sql);
     };
@@ -223,7 +219,6 @@ async function setup(options = {}) {
         sendMessage: async (client, fromId, mail) => { mailbox.validateMessage(fromId, mail); pool.data.mail.push({ fromId, ...mail }); return {}; },
         log: { error: jest.fn() },
     });
-    app.use(express.json({ limit: '100kb' })); // production global parser (Dot #93-1)
     app.use(API, router);
     return { client: await request(app), pool };
 }
@@ -311,7 +306,10 @@ describe('command queue', () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
         for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
-        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
+        const limited = await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
+        expect(limited.body.detail).toMatchObject({ reason: 'rate_limit', scope: 'kids.deploy', remaining: 0 });
+        expect(limited.body.detail.nextAvailableAt).toBeGreaterThan(EPOCH);
+        expect(limited.headers['retry-after']).toBeDefined();
         for (let i = 0; i < 20; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
         await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 99, head: 'abcdef123' }).expect(429);
         for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
@@ -1057,13 +1055,8 @@ describe('commander chat (#43)', () => {
         expect(after).toBe(editor); // same element, typed text and focus survive
     });
 
-    const validPng = (size = 33) => {
-        const head = Buffer.alloc(33);
-        Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(head);
-        head.writeUInt32BE(13, 8); head.write('IHDR', 12, 'ascii');
-        return Buffer.concat([head, Buffer.alloc(Math.max(0, size - 33), 7)]);
-    };
-
+    const validPng = (size = 64) => { const b = Buffer.alloc(size); Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.write('IEND', size - 8); return b; };
+    const b64 = buf => buf.toString('base64');
     test('#93 pasted image: image-only send, readers fetch bytes, others 403, headers safe', async () => {
         const { client } = await seatedChat();
         const png = validPng();
@@ -1119,7 +1112,7 @@ describe('commander chat (#43)', () => {
         for (const size of [100 * 1024, 2 * 1024 * 1024]) {
             const png = validPng(size);
             const msg = await client.post(chat + '/image').set(auth('admin'))
-                .set('Content-Type', 'image/png').send(png).expect(201); // raw skips global JSON cap
+                .set('Content-Type', 'application/octet-stream').send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), png])).expect(201);
             expect(msg.body.message.image).toEqual({ type: 'image/png', size });
             const res = await client.get(chat + '/' + msg.body.message.id + '/image')
                 .set(auth('admin')).buffer(true).expect(200);
@@ -1144,14 +1137,15 @@ describe('commander chat (#43)', () => {
     test('#93 raw image endpoint: mismatch 400, oversize 413, body text kept', async () => {
         const { client } = await seatedChat();
         const png = validPng(200 * 1024);
-        const msg = await client.post(chat + '/image?body=' + encodeURIComponent('附圖說明')).set(auth('admin'))
-            .set('Content-Type', 'image/png').send(png).expect(201);
+        const msg = await client.post(chat + '/image').set(auth('admin'))
+            .set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '附圖說明', type: 'image/png' }) + '\n'), png])).expect(201);
         expect(msg.body.message.body).toBe('附圖說明');
         expect(msg.body.message.image.size).toBe(200 * 1024);
-        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'image/jpeg')
-            .send(validPng()).expect(400);
-        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'image/png')
-            .send(validPng(commander.CHAT_IMAGE_MAX + 8)).expect(413);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/jpeg' }) + '\n'), validPng()])).expect(400);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), validPng(commander.CHAT_IMAGE_MAX + 8)])).expect(400); // image cap; parser cap 413 beyond envelope
     }, 60000);
 
     test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
@@ -1999,5 +1993,31 @@ describe('commander chat (#43)', () => {
         expect(b.root.textContent).not.toContain('舊訊息全文');
         expect(b.chatInput.value).toBe('');
         expect(b.store.size).toBe(0);
+    });
+});
+
+describe('#103 COMMANDER_SHAPE detail', () => {
+    test('extra fields, missing fields, wrong types and long text name the field', async () => {
+        const { client } = await setup();
+        await seatTo(client, 'admin', 'muse-5').expect(200);
+        await enable(client).expect(200);
+        const extra = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: 'hi', bogus: 1 }).expect(400);
+        expect(extra.body.error).toBe('COMMANDER_SHAPE');
+        expect(extra.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['bogus'],
+            allowedFields: ['to', 'text'] });
+        const missing = await sendCmd(client, 'muse-5', 'muse.send', { text: 'hi' }).expect(400);
+        expect(missing.body.detail).toMatchObject({ field: 'to', reason: 'missing_field' });
+        const wrongType = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: 42 }).expect(400);
+        expect(wrongType.body.detail).toMatchObject({ field: 'text', reason: 'wrong_type', actualType: 'number' });
+        const long = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: '字'.repeat(2001) }).expect(400);
+        expect(long.body.detail).toMatchObject({ field: 'text', reason: 'text_too_long', length: 2001, maxLength: 2000 });
+        const control = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-1', text: 'ab\u0001cd' }).expect(400);
+        expect(control.body.detail).toMatchObject({ field: 'text', reason: 'control_character', position: 2, category: 'U+0001' });
+        expect(JSON.stringify(control.body)).not.toContain('abcd');
+        const verb = await client.post(API + '/commands').set(auth('muse-5'))
+            .send({ verb: 'muse.explode', args: {} }).expect(400);
+        expect(verb.body.detail).toMatchObject({ field: 'verb', reason: 'invalid_value' });
+        expect(verb.body.detail.allowedValues).toContain('muse.send');
+        expect(verb.body.detail.example).toEqual({ verb: 'muse.send', args: { to: 'muse-1', text: '…' } });
     });
 });

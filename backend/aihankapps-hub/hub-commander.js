@@ -382,7 +382,7 @@
       chatSend.disabled = true;
       try {
         const data = pending
-          ? await apiRaw('/commander/chat/image?body=' + encodeURIComponent(body), pending.file)
+          ? await apiRaw('/commander/chat/image', new Blob([JSON.stringify({ body, type: pending.file.type }) + '\n', pending.file], { type: 'application/octet-stream' }))
           : await chatApi('/commander/chat', { body });
         if (epoch !== chatEpoch || disposed || pendingImage !== pending) return;
         chatMessages.set(data.message.id, data.message);
