@@ -118,7 +118,16 @@
     bindings.forEach(binding => { binding.input.value = ''; });
     clearListeners.forEach(fn => { try { fn(); } catch (_) { /* 忽略 */ } });
   }
-  function onClear(fn) { if (typeof fn === 'function') clearListeners.push(fn); }
+  // 註冊回傳解除函式：掛載者卸載時必須呼叫，否則舊監聽器抓著已卸載
+  // 區域的資料不放（失權時又直接 return，舊訊息留在分頁記憶體）。
+  function onClear(fn) {
+    if (typeof fn !== 'function') return () => {};
+    clearListeners.push(fn);
+    return () => {
+      const i = clearListeners.indexOf(fn);
+      if (i >= 0) clearListeners.splice(i, 1);
+    };
+  }
   function clearArea(source) {
     const prefix = AREA_PREFIX[source];
     if (!prefix || !identity) return;
@@ -160,5 +169,6 @@
     return input;
   }
 
-  window.HubDrafts = { verify, clear, forbidden, bind, get, set, looksCredential, onClear };
+  window.HubDrafts = { verify, clear, forbidden, bind, get, set, looksCredential, onClear,
+    clearListenerCount: () => clearListeners.length };
 })();

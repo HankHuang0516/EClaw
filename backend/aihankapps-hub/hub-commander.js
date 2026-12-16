@@ -280,14 +280,14 @@
     let disposed = false;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
-    if (drafts.onClear) drafts.onClear(() => {
+    const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;
       if (disposed) return;
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
       renderChat();
-    });
+    }) : null;
     let expanded = false;
     const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
 
@@ -397,6 +397,13 @@
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       disposed = true;
+      chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
+      if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
+      chatMessages.clear(); // 舊訊息不留在分頁記憶體
+      chatSeq = 0;
+      editingId = null;
+      opened.clear();
+      chatList.replaceChildren();
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);
       section.remove();

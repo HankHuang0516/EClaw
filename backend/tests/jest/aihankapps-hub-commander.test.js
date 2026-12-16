@@ -1536,6 +1536,67 @@ describe('commander chat (#43)', () => {
         expect(root.textContent).toContain('還沒有訊息');
     });
 
+    test('#70 repeated mount/unmount does not pile up clear listeners or keep old messages', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            remove() {}
+        }
+        const store = new Map();
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'muse-5', seq: 1, messages: [
+                    { id: 1, seq: 1, author: 'muse-5', body: '卸載後不該留的舊訊息', createdAt: EPOCH,
+                        edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                : { success: true, commands: [] } });
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
+                addEventListener() {}, removeEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const drafts = sandbox.window.HubDrafts;
+        expect(drafts.clearListenerCount()).toBe(0);
+        for (let i = 0; i < 5; i++) {
+            const root = new El('div');
+            const unmount = sandbox.window.HubCommander.mount(root);
+            await flush();
+            expect(root.textContent).toContain('卸載後不該留的舊訊息');
+            expect(drafts.clearListenerCount()).toBe(1); // one live mount, one listener
+            unmount();
+            expect(drafts.clearListenerCount()).toBe(0); // listener released on unmount
+            expect(root.textContent).not.toContain('卸載後不該留的舊訊息'); // messages dropped
+        }
+        // Loss after unmounts: nothing stale is notified or retained.
+        const root = new El('div');
+        const unmount = sandbox.window.HubCommander.mount(root);
+        await flush();
+        drafts.clear(); // full-page loss while mounted
+        await flush();
+        expect(root.textContent).not.toContain('卸載後不該留的舊訊息');
+        unmount();
+        expect(drafts.clearListenerCount()).toBe(0);
+        expect(root.textContent).not.toContain('卸載後不該留的舊訊息');
+    });
+
     test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {
         const fs = require('fs');
         const path = require('path');
