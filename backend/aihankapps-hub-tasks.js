@@ -318,6 +318,12 @@ function decideTransition(task, actor, input, holder = null) {
         next.merge_sha = mergeSha;
         next.evidence = evidence;
         submitted();
+    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence &&
+        task.reviewer && task.reviewer !== coder && task.reviewer !== task.claimed_by &&
+        !(isReviewer || maySupervise)) {
+        // #106 防自轉：有另一位驗的人時，寫的人/接手者/其他 muse 不能自己轉等驗收，
+        // 只有 reviewer 或值班（maySupervise）能轉。錯誤沿用 409 TASK_TRANSITION。
+        fail('TASK_TRANSITION');
     } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence && (worker || maySupervise)) {
         next.evidence = evidence;
         submitted();
