@@ -784,6 +784,8 @@ describe('third review: four small fixes', () => {
         });
         const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} }, fetch, console, Intl, Date };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');
@@ -1023,6 +1025,8 @@ describe('commander chat (#43)', () => {
             window: { innerWidth: 390, confirm: () => true,
                 setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');
@@ -1038,6 +1042,631 @@ describe('commander chat (#43)', () => {
         for (let i = 0; i < 8; i++) await new Promise(setImmediate);
         const after = root.findAll('textarea').find(t => t.value === '打到一半');
         expect(after).toBe(editor); // same element, typed text and focus survive
+    });
+
+    test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
+        const { client } = await seatedChat();
+        const msg = await client.post(chat).set(auth('admin')).send({ body: '引用我' }).expect(201);
+        const id = msg.body.message.id;
+        await client.patch(chat + '/' + id).set(auth('admin')).send({ body: '引用我（改過）' }).expect(200);
+        for (const who of ['admin', 'commander', 'console', 'muse-5']) {
+            const res = await client.get(chat + '/' + id).set(auth(who)).expect(200);
+            expect(res.body.message).toMatchObject({ id, body: '引用我（改過）', edited: true });
+        }
+        await client.get(chat + '/' + id).set(auth('muse-6')).expect(403);
+        await client.get(chat + '/' + id).set(auth('dot')).expect(403);
+        await client.get(chat + '/' + id).expect(401);
+        await client.get(chat + '/999').set(auth('admin')).expect(404);
+    });
+
+    test('#70 former holder with same passcode reads single message 403 after handover', async () => {
+        const { client } = await seatedChat();
+        const msg = await client.post(chat).set(auth('admin')).send({ body: '換班後還讀得到嗎' }).expect(201);
+        const id = msg.body.message.id;
+        await client.get(chat + '/' + id).set(auth('muse-5')).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('commander')).send({ current: 1 }).expect(200);
+        await client.post(API + '/seat/handbook').set(auth('muse-6')).send({ version: 1 }).expect(200);
+        await seatTo(client, 'muse-5', 'muse-6').expect(200);
+        await client.get(chat + '/' + id).set(auth('muse-5')).expect(403); // same passcode, no longer holder
+        await client.get(chat + '/' + id).set(auth('muse-6')).expect(200);
+    });
+
+    test('#70 drafts: identity-isolated session storage, switch/logout clears, credentials never stored', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map();
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const sandbox = { window: {}, sessionStorage, console };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        const drafts = sandbox.window.HubDrafts;
+        const input = { value: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
+        drafts.bind(input, 'commander-chat');
+        input.value = '驗證前打的'; input.listeners.input();
+        expect(store.size).toBe(0); // nothing stored before identity is verified
+        drafts.verify('hank');
+        expect([...store.keys()]).toEqual(['hub-draft:hank:commander-chat']);
+        expect(input.value).toBe('驗證前打的');
+        // Mistyped credential stays in memory only, never in browser storage.
+        const fakePasscode = 'Ab3' + 'xY9'.repeat(13) + 'z'; // 43-char token shape, not a real credential
+        input.value = '誤貼 ' + fakePasscode; input.listeners.input();
+        expect([...store.values()].join(' ')).not.toContain(fakePasscode);
+        expect(drafts.get('commander-chat')).toContain(fakePasscode); // memory only
+        input.value = '正常草稿'; input.listeners.input();
+        expect([...store.values()]).toEqual(['正常草稿']);
+        // Identity switch: old draft is cleared and not restored for the next identity.
+        drafts.verify('muse-6');
+        expect(store.size).toBe(0);
+        expect(input.value).toBe(''); // open input cleared too, old text not left for next identity
+        const input2 = { value: '', listeners: {}, addEventListener(type, fn) { this.listeners[type] = fn; } };
+        drafts.bind(input2, 'commander-chat');
+        expect(input2.value).toBe(''); // not restored across identities
+        // Logout / 401 / 403 path clears everything.
+        input2.value = '第二位草稿'; input2.listeners.input();
+        expect(store.size).toBe(1);
+        drafts.clear();
+        expect(store.size).toBe(0);
+        expect(input2.value).toBe('');
+        expect(drafts.get('commander-chat')).toBe('');
+    });
+
+    test('#70 drafts: hank/admin are one identity, chat 403 keeps board draft, 401 clears all', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map();
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const sandbox = { window: {}, sessionStorage, console };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        const drafts = sandbox.window.HubDrafts;
+        const mk = () => ({ value: '', listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } });
+        const input = mk();
+        drafts.bind(input, 'task-note-70');
+        drafts.verify('hank', 'commander'); // chat poll identity
+        input.value = 'Hank 的草稿'; input.listeners.input();
+        drafts.verify('admin', 'tasks'); // board list identity for the same person
+        expect([...store.keys()]).toEqual(['hub-draft:hank:task-note-70']); // admin draft identity fixed to hank
+        drafts.verify('hank', 'commander');
+        drafts.verify('admin', 'tasks');
+        expect(drafts.get('task-note-70')).toBe('Hank 的草稿');
+        const remount = mk();
+        drafts.bind(remount, 'task-note-70');
+        expect(remount.value).toBe('Hank 的草稿'); // restored after remount
+        // Board identity still valid, chat poll 403 (not holder): board draft survives.
+        drafts.forbidden('commander');
+        expect(drafts.get('task-note-70')).toBe('Hank 的草稿');
+        // Switching to another muse still clears.
+        drafts.verify('muse-6', 'tasks');
+        expect(drafts.get('task-note-70')).toBe('');
+        expect(store.size).toBe(0);
+        // 401 path (drafts.clear) wipes everything.
+        const input2 = mk();
+        drafts.bind(input2, 'task-note-70');
+        input2.value = '第二份'; input2.listeners.input();
+        expect(store.size).toBe(1);
+        drafts.clear();
+        expect(store.size).toBe(0);
+        expect(input2.value).toBe('');
+    });
+
+    test('#70 drafts: reload race — chat 403 before board verify keeps draft, both 403 clears', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map([['hub-draft:muse-8:task-note-70', '競態也不能丟'],
+            ['hub-draft:muse-8:commander-chat', '失權區舊草稿']]);
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const load = () => { // fresh verifier, like a full page reload
+            const sandbox = { window: {}, sessionStorage, console };
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+            return sandbox.window.HubDrafts;
+        };
+        const mk = () => ({ value: '', listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } });
+        // Reload: chat poll 403 arrives first (non-holder muse), board list not back yet.
+        let drafts = load();
+        const input = mk();
+        const chatInput = mk();
+        drafts.bind(input, 'task-note-70');
+        drafts.bind(chatInput, 'commander-chat');
+        drafts.forbidden('commander');
+        expect(store.get('hub-draft:muse-8:task-note-70')).toBe('競態也不能丟'); // not wiped pre-verification
+        drafts.verify('muse-8', 'tasks'); // board verifies the same identity afterwards
+        expect(input.value).toBe('競態也不能丟'); // authorized area restored
+        expect(drafts.get('task-note-70')).toBe('競態也不能丟');
+        // Forbidden mark survives first verify: lost area's old draft neither restored nor kept.
+        expect(chatInput.value).toBe('');
+        expect(drafts.get('commander-chat')).toBe('');
+        expect(store.has('hub-draft:muse-8:commander-chat')).toBe(false);
+        // Both identity-read surfaces 403 before any verification: identity lost, drafts cleared.
+        drafts = load();
+        const input2 = mk();
+        drafts.bind(input2, 'task-note-70');
+        drafts.forbidden('commander');
+        expect(store.size).toBe(1);
+        drafts.forbidden('tasks');
+        expect(store.size).toBe(0);
+    });
+
+    test('#70 drafts: full reload (new verifier) restores, embedded 43-char passcode never stored, switch resets open input', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        const store = new Map();
+        const sessionStorage = { getItem: k => store.get(k) ?? null,
+            get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+            setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) };
+        const load = () => { // a fresh verifier each time, like a full page reload
+            const sandbox = { window: {}, sessionStorage, console };
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+            return sandbox.window.HubDrafts;
+        };
+        const mk = () => ({ value: '', listeners: {}, addEventListener(t, fn) { this.listeners[t] = fn; } });
+        // Before reload: Hank drafts on the board, another identity's draft also sits in storage.
+        let drafts = load();
+        const input = mk();
+        drafts.bind(input, 'task-note-70');
+        drafts.verify('hank', 'tasks');
+        input.value = '重載後還要在'; input.listeners.input();
+        store.set('hub-draft:muse-6:task-note-70', '別人的草稿');
+        // Full reload: new verifier, same sessionStorage. First verify must not wipe own draft;
+        // both endpoints on the same page report the same account id ('hank').
+        drafts = load();
+        const reloaded = mk();
+        drafts.bind(reloaded, 'task-note-70');
+        drafts.verify('hank', 'commander'); // chat endpoint me
+        drafts.verify('hank', 'tasks'); // board endpoint me, same account
+        expect(reloaded.value).toBe('重載後還要在');
+        expect(store.get('hub-draft:hank:task-note-70')).toBe('重載後還要在');
+        expect(store.has('hub-draft:muse-6:task-note-70')).toBe(false); // other identity wiped
+        // Issued passcode shape: exactly 43-char Base64URL, embedded in text/punctuation,
+        // even all-lowercase/digits — memory only, never sessionStorage.
+        const code = 'a1-_'.repeat(10) + 'xyz'; // 43 chars, no uppercase
+        expect(code).toHaveLength(43);
+        for (const text of ['看這個' + code + '不要外流', '(' + code + ')。', 'x' + code]) {
+            reloaded.value = text; reloaded.listeners.input();
+            expect([...store.values()].join(' ')).not.toContain(code);
+            expect(drafts.get('task-note-70')).toBe(text); // memory only
+        }
+        // Switch identity: open editor blanked (never refilled with the old message), draft gone.
+        const editor = mk();
+        drafts.bind(editor, 'commander-chat-edit-1', '原訊息');
+        editor.value = '改到一半'; editor.listeners.input();
+        drafts.verify('muse-6', 'tasks');
+        expect(editor.value).toBe('');
+        expect(reloaded.value).toBe('');
+        expect(store.size).toBe(0);
+    });
+
+    test('#70 drafts: actual 401 on chat poll clears open input and stored draft (logout flow)', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        let pollFn = null;
+        let expired = false;
+        const fetch = async url => expired
+            ? { ok: false, status: 401, json: async () => ({ success: false }) }
+            : { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : url.includes('/commander/chat')
+                    ? { success: true, holder: 'muse-5', me: 'hank', seq: 1, messages: [] }
+                    : { success: true, commands: [] } };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        input.value = '登出前打的'; input.dispatch('input');
+        expect(store.size).toBe(1);
+        expired = true; // session expires; next poll hits the real 401 path
+        pollFn();
+        await flush();
+        expect(input.value).toBe(''); // open input cleared
+        expect(store.size).toBe(0); // stored draft cleared
+    });
+
+    test('#70 editing handover: chat 403 clears chat area only, board draft stays; 401 leaves no old message', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        async function scenario(lostStatus) {
+            const store = new Map();
+            let pollFn = null;
+            let lost = false;
+            const fetch = async url => (lost && url.includes('/commander/chat'))
+                ? { ok: false, status: lostStatus, json: async () => ({ success: false }) }
+                : { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                    ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                        commandsEnabled: false, history: [], staleQueued: 0 } }
+                    : url.includes('/commander/chat')
+                        ? { success: true, holder: 'muse-5', me: 'muse-5', seq: 1, messages: [
+                            { id: 1, seq: 1, author: 'muse-5', body: '舊訊息全文', createdAt: EPOCH,
+                                edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                        : { success: true, commands: [] } };
+            const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+                window: { innerWidth: 390, confirm: () => true,
+                    setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+                sessionStorage: { getItem: k => store.get(k) ?? null,
+                    get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                    setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+                fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+            vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+            const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+            const root = new El('div');
+            sandbox.window.HubCommander.mount(root);
+            await flush();
+            const drafts = sandbox.window.HubDrafts;
+            drafts.verify('muse-5', 'tasks'); // board still readable for the same identity
+            drafts.set('task-note-70', '看板草稿');
+            const chatInput = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+            chatInput.value = '對話草稿'; chatInput.dispatch('input');
+            root.findAll('button').find(b => b.textContent === '修改').dispatch('click');
+            const editor = root.findAll('textarea').find(t => t.id === 'commander-chat-edit-1');
+            expect(editor.value).toBe('舊訊息全文');
+            editor.value = '改到一半'; editor.dispatch('input');
+            lost = true; // handover / session loss while editing; permission poll must still run
+            pollFn();
+            await flush();
+            return { root, store, editor, chatInput, drafts };
+        }
+        // Chat 403, board still authorized: chat drafts/editor/loaded messages cleared at once,
+        // board draft untouched.
+        const a = await scenario(403);
+        expect(a.editor.value).toBe('');
+        expect(a.chatInput.value).toBe('');
+        expect(a.root.textContent).not.toContain('舊訊息全文');
+        expect(a.root.textContent).not.toContain('改到一半');
+        expect(a.store.get('hub-draft:muse-5:task-note-70')).toBe('看板草稿');
+        expect([...a.store.keys()].filter(k => k.includes(':commander-'))).toEqual([]);
+        expect(a.drafts.get('task-note-70')).toBe('看板草稿');
+        // 401 full clear: editor must not be refilled with the old message body.
+        const b = await scenario(401);
+        expect(b.editor.value).toBe('');
+        expect(b.root.textContent).not.toContain('舊訊息全文');
+        expect(b.store.size).toBe(0);
+    });
+
+    test('#70 stale chat response after 403 does not write messages back, board draft unaffected', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        let pollFn = null;
+        let mode = 'ok'; // ok -> hang (old request in flight) -> lost (403)
+        let releaseStale = null;
+        const msg = body => ({ id: 1, seq: 1, author: 'muse-5', body, createdAt: EPOCH,
+            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null });
+        const fetch = async url => {
+            if (url.includes('/commander/chat')) {
+                if (mode === 'hang') return new Promise(resolve => { releaseStale = () => resolve(
+                    { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                        me: 'muse-5', seq: 1, messages: [msg('晚到的舊訊息')] }) }); });
+                if (mode === 'lost') return { ok: false, status: 403, json: async () => ({ success: false }) };
+                return { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                    me: 'muse-5', seq: 1, messages: [msg('原訊息')] }) };
+            }
+            return { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : { success: true, commands: [] } };
+        };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        expect(root.textContent).toContain('原訊息');
+        const drafts = sandbox.window.HubDrafts;
+        drafts.verify('muse-5', 'tasks'); // board still authorized
+        drafts.set('task-note-70', '看板草稿');
+        mode = 'hang';
+        pollFn(); // old poll goes out and hangs
+        await flush();
+        mode = 'lost';
+        pollFn(); // newer poll 403s first: chat cleared, epoch bumped
+        await flush();
+        expect(root.textContent).not.toContain('原訊息');
+        releaseStale(); // old 200 arrives after the loss
+        await flush();
+        expect(root.textContent).not.toContain('晚到的舊訊息'); // stale response dropped
+        expect(root.textContent).toContain('還沒有訊息');
+        expect(store.get('hub-draft:muse-5:task-note-70')).toBe('看板草稿'); // board unaffected
+        expect(drafts.get('task-note-70')).toBe('看板草稿');
+    });
+
+    test('#70 board 401 first, stale chat 200 later: old messages do not come back', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        // Board 401 paths (list + attachment upload) must route through the unified
+        // full clear, which notifies the chat area — not just wipe board drafts.
+        const tasksSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-tasks.js'), 'utf8');
+        expect(tasksSource.match(/response\.status===401\) drafts\.clear\(\)/g)).toHaveLength(2);
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        let pollFn = null;
+        let mode = 'ok'; // ok -> hang (old chat request in flight)
+        let releaseStale = null;
+        const msg = body => ({ id: 1, seq: 1, author: 'muse-5', body, createdAt: EPOCH,
+            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null });
+        const fetch = async url => {
+            if (url.includes('/commander/chat')) {
+                if (mode === 'hang') return new Promise(resolve => { releaseStale = () => resolve(
+                    { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                        me: 'muse-5', seq: 1, messages: [msg('晚到的舊訊息')] }) }); });
+                return { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                    me: 'muse-5', seq: 1, messages: [msg('原訊息')] }) };
+            }
+            return { ok: true, status: 200, json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : { success: true, commands: [] } };
+        };
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        expect(root.textContent).toContain('原訊息');
+        const drafts = sandbox.window.HubDrafts;
+        drafts.verify('muse-5', 'tasks');
+        drafts.set('task-note-70', '看板草稿');
+        mode = 'hang';
+        pollFn(); // old chat poll goes out and hangs
+        await flush();
+        drafts.clear(); // board 401 arrives first: unified full-page loss
+        await flush();
+        expect(root.textContent).not.toContain('原訊息'); // chat messages cleared at once
+        expect(store.get('hub-draft:muse-5:task-note-70')).toBeUndefined(); // full clear
+        releaseStale(); // old chat 200 arrives after the 401
+        await flush();
+        expect(root.textContent).not.toContain('晚到的舊訊息'); // stale response dropped
+        expect(root.textContent).toContain('還沒有訊息');
+    });
+
+    test('#70 repeated mount/unmount does not pile up clear listeners or keep old messages', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            remove() {}
+        }
+        const store = new Map();
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'muse-5', seq: 1, messages: [
+                    { id: 1, seq: 1, author: 'muse-5', body: '卸載後不該留的舊訊息', createdAt: EPOCH,
+                        edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                : { success: true, commands: [] } });
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
+                addEventListener() {}, removeEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const drafts = sandbox.window.HubDrafts;
+        expect(drafts.clearListenerCount()).toBe(0);
+        for (let i = 0; i < 5; i++) {
+            const root = new El('div');
+            const unmount = sandbox.window.HubCommander.mount(root);
+            await flush();
+            expect(root.textContent).toContain('卸載後不該留的舊訊息');
+            expect(drafts.clearListenerCount()).toBe(1); // one live mount, one listener
+            unmount();
+            expect(drafts.clearListenerCount()).toBe(0); // listener released on unmount
+            expect(root.textContent).not.toContain('卸載後不該留的舊訊息'); // messages dropped
+        }
+        // Loss after unmounts: nothing stale is notified or retained.
+        const root = new El('div');
+        const unmount = sandbox.window.HubCommander.mount(root);
+        await flush();
+        drafts.clear(); // full-page loss while mounted
+        await flush();
+        expect(root.textContent).not.toContain('卸載後不該留的舊訊息');
+        unmount();
+        expect(drafts.clearListenerCount()).toBe(0);
+        expect(root.textContent).not.toContain('卸載後不該留的舊訊息');
+    });
+
+    test('#70 chat shows stable ID, copies quote, draft survives a refresh (remount)', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false; this.value = '';
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+        }
+        const store = new Map();
+        const copied = [];
+        const fetch = async url => ({
+            ok: true,
+            json: async () => url.endsWith('/seat')
+                ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                    commandsEnabled: false, history: [], staleQueued: 0 } }
+                : url.includes('/commander/chat')
+                    ? { success: true, holder: 'muse-5', me: 'hank', seq: 11, messages: [
+                        { id: 11, seq: 11, author: 'hank', body: '這則要引用', createdAt: EPOCH,
+                            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null }] }
+                    : { success: true, commands: [] },
+        });
+        const sandbox = { document: { createElement: tag => new El(tag),
+                createTextNode: text => { const e = new El('#text'); e._text = text; return e; },
+                visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
+            navigator: { clipboard: { writeText: async text => copied.push(text) } },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
+        const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
+        vm.runInNewContext(source, sandbox);
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const idBtn = root.findAll('button').find(b => b.textContent === '#11');
+        expect(idBtn).toBeTruthy(); // stable ID visible on the message
+        idBtn.dispatch('click');
+        await flush();
+        expect(copied).toEqual(['📌 中樞訊息 #11: 這則要引用']);
+        expect(root.textContent).toContain('已複製引用');
+        // Type a draft, then simulate a full refresh by remounting from scratch.
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        expect(input).toBeTruthy();
+        input.value = '打到一半還沒送';
+        input.dispatch('input');
+        const root2 = new El('div');
+        sandbox.window.HubCommander.mount(root2);
+        await flush();
+        const restored = root2.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        expect(restored.value).toBe('打到一半還沒送'); // refresh must not clear typing
     });
 
     test('chat box renders message text as plain text, never HTML', async () => {
@@ -1079,6 +1708,8 @@ describe('commander chat (#43)', () => {
         const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const draftsSource = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
+        vm.runInNewContext(draftsSource, sandbox);
         const source = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
         vm.runInNewContext(source, sandbox);
         const root = new El('div');

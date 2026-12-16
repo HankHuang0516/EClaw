@@ -1043,6 +1043,12 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("p.classList.toggle('is-lost', lost || failed);");
             expect(app).toContain('(D.hubAt || Date.now()) - q.at > QUOTA_STALE');
         });
+        test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
+            const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
+            const body = app.slice(app.indexOf('function stop(error) {'), app.indexOf('const isTyping'));
+            expect(body).toContain("error.status === 401 || error.status === 403");
+            expect(body).toContain('window.HubDrafts.clear()');
+        });
     });
 
     // 2026-12-15: 營運數據讀不到 (severe) was raised with nothing wrong. Each deploy handed traffic to the new server a few
@@ -1671,14 +1677,14 @@ describe('admin hub: how it is wired in', () => {
         const html = fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8');
         expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
         const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-path-20261130', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', 'hub-agents.js', 'hub-tasks.js', 'hub-commander.js', 'hub-app.js']);
+        expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-path-20261130', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', 'hub-agents.js', 'hub-drafts.js', 'hub-tasks.js', 'hub-commander.js', 'hub-app.js']);
         expect(scripts.every(m => m[2] === '')).toBe(true);                               // no inline script: the policy would block it
         expect(html).not.toMatch(/\son[a-z]+\s*=/i);
         expect(html).not.toContain('<style');
         expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1])).toEqual([
             'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', 'hub-agents.css', 'hub-tasks.css', 'hub-commander.css']);
         // the page asks only its own API and the public operations API, on this origin
-        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', 'hub-agents.js', 'hub-tasks.js', 'hub-commander.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
+        const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', 'hub-agents.js', 'hub-drafts.js', 'hub-tasks.js', 'hub-commander.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
         expect(pageJs).not.toMatch(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
         expect(pageJs).not.toMatch(/\beval\(|new Function\(|document\.write\(/);
         expect(hub.CONTENT_SECURITY_POLICY).toContain("script-src 'self'");

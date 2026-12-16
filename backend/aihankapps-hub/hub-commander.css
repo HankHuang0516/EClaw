@@ -181,3 +181,9 @@
   .commander-chat-msg { max-width: 92%; }
   .commander-chat-list { padding: 10px; max-height: 360px; }
 }
+.commander-chat-id {
+  border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);
+  border-radius: 999px; padding: 1px 8px; margin-right: 6px;
+  font-size: 12px; font-weight: 700; cursor: pointer; min-height: 32px;
+}
+.commander-chat-id:hover { color: var(--ink); }

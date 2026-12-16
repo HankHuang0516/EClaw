@@ -1,4 +1,4 @@
-/* global document, window, fetch */
+/* global document, window, fetch, navigator */
 (function () {
   'use strict';
 
@@ -13,6 +13,19 @@
     if (text != null) el.textContent = text;
     return el;
   }
+  // #70 引用：沿用 EClaw 聊天 quoteToChat 的格式（📌 來源: 摘要），不貼全文；
+  // 穩定 ID 讓 Claude 憑 ID 用 API 查全文。複製失敗時把引用字串顯示出來手動複製。
+  const excerpt = text => { const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  async function copyQuote(text, note) {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      note.textContent = '已複製引用：' + text;
+    } catch (_) { note.textContent = '沒辦法自動複製，請手動複製這串：' + text; }
+  }
+  // #70 草稿：身分隔離的分頁暫存（hub-drafts.js），驗證成功後才還原。
+  const drafts = window.HubDrafts;
   const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
   const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
   const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
@@ -70,13 +83,23 @@
     }
   }
 
+  // 失權代號：401／對話 403 時遞增，作廢更早送出、晚到的舊請求（輪詢／送出／編輯），
+  // 它們回 200 也不得把已清掉的訊息寫回畫面。
+  let chatEpoch = 0;
   async function api(path, body, method) {
     const response = await fetch(endpoint + path, {
       method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
     const data = await response.json().catch(() => null);
-    if (!response.ok || !data || data.success !== true) throw new Error('讀取失敗，請重新整理');
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403 && /^\/commander\/chat(\/|\?|$)/.test(path)) {
+      chatEpoch++;
+      if (!body && /^\/commander\/chat(\?|$)/.test(path)) drafts.forbidden('commander');
+    }
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
     return data;
   }
 
@@ -102,6 +125,8 @@
     chatNote.setAttribute('role', 'status');
     const chatForm = node('div', 'commander-chat-form');
     const chatInput = node('textarea', 'commander-chat-input');
+    chatInput.id = 'commander-chat-input';
+    drafts.bind(chatInput, 'commander-chat');
     chatInput.setAttribute('rows', '2');
     chatInput.setAttribute('maxlength', '2000');
     chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
@@ -121,6 +146,14 @@
     let chatHolder = undefined; // undefined = not read yet; null = empty seat
     let chatMe = 'hank';
     let editingId = null;
+    // Chat requests carry the epoch they started in; a response from before a loss
+    // (epoch bumped by a 401/chat 403) is stale and dropped, never written back.
+    async function chatApi(path, body, method) {
+      const epoch = chatEpoch;
+      const data = await api(path, body, method);
+      if (epoch !== chatEpoch) { const error = new Error('stale'); error.stale = true; throw error; }
+      return data;
+    }
 
     function chatAuthorLabel(author) {
       if (author === 'hank') return 'Hank';
@@ -131,12 +164,19 @@
       const side = message.author === 'hank' ? 'is-hank'
         : message.author === 'commander' ? 'is-claude' : 'is-holder';
       const item = node('div', 'commander-chat-msg ' + side);
-      const meta = node('div', 'commander-chat-meta',
-        chatAuthorLabel(message.author) + '・' + stamp(message.createdAt));
+      const meta = node('div', 'commander-chat-meta');
+      const idBtn = node('button', 'commander-chat-id', '#' + message.id);
+      idBtn.type = 'button';
+      idBtn.title = '複製引用（中樞訊息 #' + message.id + '），貼給 Claude 就能查這則';
+      idBtn.setAttribute('aria-label', idBtn.title);
+      idBtn.addEventListener('click', () =>
+        copyQuote('📌 中樞訊息 #' + message.id + ': ' + excerpt(message.body), chatNote));
+      meta.append(idBtn, node('span', '', chatAuthorLabel(message.author) + '・' + stamp(message.createdAt)));
       item.append(meta);
       if (editingId === message.id) {
         const editor = node('textarea', 'commander-chat-input');
-        editor.value = message.body;
+        editor.id = 'commander-chat-edit-' + message.id;
+        drafts.bind(editor, 'commander-chat-edit-' + message.id, message.body);
         editor.setAttribute('rows', '2');
         editor.setAttribute('maxlength', '2000');
         const save = node('button', 'btn commander-chat-save', '儲存');
@@ -146,14 +186,16 @@
         save.addEventListener('click', async () => {
           save.disabled = true;
           try {
-            const data = await api('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
+            const data = await chatApi('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
             chatMessages.set(data.message.id, data.message);
             chatSeq = Math.max(chatSeq, data.message.seq);
             editingId = null;
+            drafts.set('commander-chat-edit-' + message.id, '');
             renderChat();
-          } catch (_) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; }
+          } catch (error) { if (!error || !error.stale) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; } }
         });
-        cancel.addEventListener('click', () => { editingId = null; renderChat(); });
+        cancel.addEventListener('click', () => { editingId = null;
+          drafts.set('commander-chat-edit-' + message.id, ''); renderChat(); });
         const row = node('div', 'commander-chat-actions');
         row.append(save, cancel);
         item.append(editor, row);
@@ -169,11 +211,11 @@
         editedBtn.addEventListener('click', async () => {
           if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
           try {
-            const data = await api('/commander/chat?history=' + message.id);
+            const data = await chatApi('/commander/chat?history=' + message.id);
             versionsBox.replaceChildren(...data.versions.map(v =>
               node('p', 'commander-chat-version', stamp(v.at) + '：' + v.body)));
             versionsBox.hidden = false;
-          } catch (_) { chatNote.textContent = '版本讀取失敗，請再試一次'; }
+          } catch (error) { if (!error || !error.stale) chatNote.textContent = '版本讀取失敗，請再試一次'; }
         });
         foot.append(editedBtn);
         item.append(foot, versionsBox);
@@ -198,32 +240,54 @@
     }
     async function pollChat() {
       if (disposed || document.visibilityState !== 'visible') return;
-      if (editingId !== null) return; // never rebuild under an in-progress edit (typed text + focus)
+      // Permission polling continues while editing (handover must be noticed); a successful
+      // poll just does not rebuild under the in-progress edit (typed text + focus survive).
       try {
-        const data = await api('/commander/chat?since=' + chatSeq);
+        const data = await chatApi('/commander/chat?since=' + chatSeq);
         if (disposed) return;
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
+        drafts.verify(data.me, 'commander');
         for (const message of data.messages) chatMessages.set(message.id, message);
         chatSeq = Math.max(chatSeq, data.seq || 0);
-        renderChat();
-      } catch (_) { /* seat render already reports hub read failures */ }
+        if (editingId === null) renderChat();
+      } catch (error) {
+        if (error && (error.status === 401 || error.status === 403)) {
+          // Chat area lost (401 full clear / 403 area clear already ran in api()):
+          // drop loaded messages and any open editor at once, board area untouched.
+          chatMessages.clear();
+          chatSeq = 0;
+          editingId = null;
+          renderChat();
+        }
+      }
     }
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
       if (!body) return;
       chatSend.disabled = true;
       try {
-        const data = await api('/commander/chat', { body });
+        const data = await chatApi('/commander/chat', { body });
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
+        drafts.set('commander-chat', '');
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat();
-      } catch (_) { chatNote.textContent = '送出失敗，請再試一次'; }
+      } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
       chatSend.disabled = false;
     });
     let disposed = false;
+    // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
+    // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
+    const offClear = drafts.onClear ? drafts.onClear(() => {
+      chatEpoch++;
+      if (disposed) return;
+      chatMessages.clear();
+      chatSeq = 0;
+      editingId = null;
+      renderChat();
+    }) : null;
     let expanded = false;
     const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
 
@@ -333,6 +397,13 @@
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       disposed = true;
+      chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
+      if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
+      chatMessages.clear(); // 舊訊息不留在分頁記憶體
+      chatSeq = 0;
+      editingId = null;
+      opened.clear();
+      chatList.replaceChildren();
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);
       section.remove();

@@ -1024,6 +1024,10 @@
   }
   function render(soft, background) {
     const el = $('#view'), fk = focusKey();
+    // #70: 重畫前記住正在打字的內容與游標，重畫後還原（草稿另存 localStorage，整頁刷新也在）。
+    const active = document.activeElement;
+    const typingState = fk && fk[0] === '#' && active && 'value' in active
+      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
     const go = () => {
       // A review can open during the delayed redraw.
       if (background && isReviewingQa()) {
@@ -1050,7 +1054,11 @@
       el.classList.remove('is-stale');
       VIEW[S.view](el);
       tickAgo();
-      if (fk) { const f = $(fk); if (f) f.focus({ preventScroll: true }); }
+      if (fk) { const f = $(fk); if (f) { f.focus({ preventScroll: true });
+        if (typingState && 'value' in f) {
+          if (f.value !== typingState.value) f.value = typingState.value;
+          try { f.setSelectionRange(typingState.start, typingState.end); } catch (_) {}
+        } } }
     };
     clearTimeout(render.t);
     if (soft) { el.classList.add('is-stale'); render.t = setTimeout(go, 130); } else go();
@@ -1325,6 +1333,9 @@
   // 登入過期或權限被收回：不留著舊數字，直接說明並給登入的連結
   function stop(error) {
     started = false;
+    // 登入過期／權限被收回（身分失效）：草稿全清（含已開的輸入框），不留給下一位。
+    // 一般動作的 403 不走 stop()，不會誤清（#70）。
+    if (error && (error.status === 401 || error.status === 403) && window.HubDrafts) window.HubDrafts.clear();
     V.destroyAll();
     $('#filters').hidden = true;
     $('#nav').innerHTML = '';
@@ -1336,7 +1347,13 @@
   }
   // 保留正在審查的 GIF 和已展開的歷史批次。審查期間，Timehut 警示與即時數字仍原地更新。
   // 浪浪地圖照片審核：放大看照片、勾選、送出中、選原因，或 10 分鐘內動過，背景都不重畫（hub-stray-map-review.js reviewing()）。
-  const isReviewingQa = () => !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  // #70: 正在任何輸入框打字（對話欄／看板留言／搜尋）時，背景刷新不重畫整頁，
+  // 不吃掉未送出內容、不搶焦點；重畫欠著，等離開輸入框後 30 秒計時再補。
+  const isTyping = () => { const a = document.activeElement;
+    return !!(a && a.closest && a.closest('#view') &&
+      (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable ||
+       (a.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(a.type)))); };
+  const isReviewingQa = () => isTyping() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
   const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;

@@ -582,6 +582,13 @@ async function listChat(pool, actor, query) {
         messages: rows.map(r => presentChat(r, counts)),
     };
 }
+// #70: Claude 只拿 ID 就查得到該則全文。權限與讀列表相同，不放寬。
+async function readChat(pool, actor, id) {
+    await requireChatReader(pool, actor);
+    const msg = (await pool.query(`SELECT * FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
+    if (!msg) fail('COMMANDER_NOT_FOUND');
+    return presentChat(msg, await chatEditCounts(pool, [id]));
+}
 async function createChat(pool, actor, body, { now = Date.now } = {}) {
     shape(body, ['body']);
     const row = await seatRow(pool);
@@ -703,6 +710,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
         message: await createChat(getPool(), req.commanderActor, req.body, { now }) })));
+    api.get('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
+        message: await readChat(getPool(), req.commanderActor, idOf(req.params.id)) })));
     api.patch('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
         message: await editChat(getPool(), req.commanderActor, idOf(req.params.id), req.body, { now }) })));
     api.post('/commander/chat/:id/seen', guard(async (req, res) => res.json({ success: true,
