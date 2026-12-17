@@ -95,4 +95,25 @@ describe('sim executor guards (#144)', () => {
         expect(failed).toHaveLength(1);
         expect(failed[0].error).toBe('boom');
     });
+    test('claim marks queued -> running once, console only', async () => {
+        const cmd = { id: 9, verb: 'sim.run', args: good, state: 'queued', requested_by: 'muse-4',
+            created_at: new Date(), output: null, completed_at: null };
+        const query = async (sql, args = []) => {
+            sql = sql.replace(/\s+/g, ' ').trim();
+            if (/^(CREATE|ALTER|DO|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP)/.test(sql)) return { rows: [] };
+            if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat')) {
+                return { rows: [{ id: 1, holder: 'muse-4', commands_enabled: true, version: 1 }] };
+            }
+            if (sql.startsWith("UPDATE aihankapps_hub_commands SET state = 'running'")) {
+                if (cmd.state !== 'queued') return { rows: [] };
+                cmd.state = 'running'; return { rows: [{ ...cmd }] };
+            }
+            if (sql.startsWith('SELECT 1 FROM aihankapps_hub_commands')) return { rows: [{}] };
+            throw new Error('unmocked SQL: ' + sql);
+        };
+        const pool = { query, connect: async () => ({ query, release: () => {} }) };
+        await expect(commander.claimCommand(pool, 'muse-4', 9)).rejects.toThrow('COMMANDER_FORBIDDEN');
+        expect((await commander.claimCommand(pool, 'console', 9)).state).toBe('running');
+        await expect(commander.claimCommand(pool, 'console', 9)).rejects.toThrow('COMMANDER_CONFLICT');
+    });
 });
