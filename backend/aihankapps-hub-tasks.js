@@ -762,9 +762,12 @@ async function addNote(pool, id, actor, body, now, holder = null) {
                 [String(id)])).rows[0];
             } catch { simExecutor = false; }
         }
-        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder &&
-            !(isMuse(actor) && task.claimed_by === actor) &&
-            actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
+        // #165: any authenticated muse (and dot) may note any non-terminal card, so a cross-card
+        // coordinator can notify the participants without being one. Only the note is relaxed:
+        // claim/transition/PATCH/attachments keep their participant rules, console keeps its
+        // sim.run scope above, and duet-ro (read-only) was already refused at the top.
+        if (!simExecutor && !isMuse(actor) && actor !== 'dot' &&
+            !['commander', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }

@@ -575,21 +575,51 @@ describe('V2 priority and same-status notes', () => {
         expect(r.body.tasks.map(task => task.id)).toEqual([3, 5, 1, 6, 4, 2]);
     });
 
-    test.each([...mailbox.IDENTITIES, 'admin'])('note policy for %s depends on assignment or supervisor role', async actor => {
+    test.each([...mailbox.IDENTITIES, 'admin'])('note policy for %s: any authenticated muse or dot may note a non-terminal card (#165)', async actor => {
         const { client, pool } = await setup();
         await create(client).expect(201);
         await claim(client, 1).expect(200);
         if (actor === 'dot') await move(client, 1, actor, 'blocked', { note: '未指派' }).expect(409);
-        if (actor === 'dot') await note(client, 1, actor, { note: '未指派' }).expect(403);
+        // #165: dot is not this card's coder yet, but an authenticated identity may still note it.
+        if (actor === 'dot') await note(client, 1, actor, { note: '跨卡通知' }).expect(200);
         await move(client, 1, OWN, 'coding').expect(200);
-        const permitted = [OWN, 'dot', 'commander', 'admin'].includes(actor);
+        // Only console (sim.run scope) and duet-ro (read-only) stay refused.
+        const permitted = !['console', 'duet-ro'].includes(actor);
         const r = await note(client, 1, actor, { note: '  假進度  ' }).expect(permitted ? 200 : 403);
         if (permitted) {
             expect(r.body.task).toMatchObject({ status: 'coding', priority: 'P2' });
             expect(pool.data.events.at(-1)).toMatchObject({ actor, note: '假進度', from_status: 'coding', to_status: 'coding' });
         } else expect(r.body.error).toBe('TASK_FORBIDDEN');
-        expect(pool.data.events).toHaveLength(permitted ? 4 : 3);
+        expect(pool.data.events).toHaveLength(permitted ? (actor === 'dot' ? 5 : 4) : 3);
         expect(pool.data.mail).toHaveLength(1);
+    });
+
+    test('#165 non-participant muse notes a card and reads back its own actor; other writes stay refused', async () => {
+        const { client, pool } = await setup();
+        await create(client, 'commander', { ...BODY, requirements: '寫：muse-3｜驗：muse-11\n跨卡留言' }).expect(201);
+        await claim(client, 1, 'muse-3').expect(200);
+        // muse-12 is neither coder, reviewer nor claimedBy: the note now lands (#165).
+        await note(client, 1, 'muse-12', { note: 'BUILD 已換版，請驗的人重跑 E2E' }).expect(200);
+        const read = await detail(client, 1).expect(200);
+        expect(read.body.events.at(-1)).toMatchObject({ actor: 'muse-12', note: 'BUILD 已換版，請驗的人重跑 E2E' });
+        // Only the note was relaxed: PATCH roles and pr-url still refuse a non-participant.
+        expect((await client.patch(API + '/1').set(bearer('muse-12')).send({ reviewer: 'muse-12' }).expect(403)).body.error)
+            .toBe('TASK_FORBIDDEN');
+        await move(client, 1, 'muse-3', 'coding').expect(200);
+        await move(client, 1, 'muse-3', 'reviewing', { prUrl: PR }).expect(200);
+        expect((await client.post(API + '/1/pr-url').set(bearer('muse-12')).send({ prUrl: PR }).expect(403)).body.error)
+            .toBe('TASK_FORBIDDEN');
+        // Transition stays refused for a non-participant (evidence return is 403, #138).
+        await move(client, 1, 'commander', 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, 'muse-11', 'awaiting_acceptance', { evidence: 'E2E 逐條通過' }).expect(200);
+        expect((await move(client, 1, 'muse-12', 'verifying', { note: '證據不足' }).expect(403)).body.error)
+            .toBe('TASK_FORBIDDEN');
+        // Unauthenticated note is still 401, and a closed card still refuses notes with 409.
+        await client.post(API + '/1/note').send({ note: '未驗證' }).expect(401);
+        await move(client, 1, 'commander', 'accepted').expect(200);
+        const before = structuredClone(pool.data);
+        expect((await note(client, 1, 'muse-12', { note: '結案後留言' }).expect(409)).body.error).toBe('TASK_TRANSITION');
+        expect(pool.data).toEqual(before);
     });
 
     test.each(['accepted', 'cancelled'])('closed task %s refuses notes without a side effect', async status => {
@@ -953,7 +983,7 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await create(client, 'commander', roleBody).expect(201);
         await claim(client, 1, CODER).expect(200);
         await client.post(API + '/1/note').set(bearer(REVIEWER)).send({ note: '審查中留言' }).expect(200);
-        await client.post(API + '/1/note').set(bearer(OTHER)).send({ note: '路人留言' }).expect(403);
+        await client.post(API + '/1/note').set(bearer(OTHER)).send({ note: '路人留言' }).expect(200); // #165: any authenticated muse may note
         const mine = await client.get(API + '?mine=1').set(bearer(REVIEWER)).expect(200);
         expect(mine.body.tasks.map(task => task.id)).toEqual([1]);
         // Old flow: no roles, assignee reviews dot's PR.
@@ -1039,7 +1069,7 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         await claim(client, 1, 'muse-8').expect(403);
         await claim(client, 1, 'muse-2').expect(200);
         await note(client, 1, 'muse-2').expect(200);
-        await note(client, 1, 'muse-8').expect(403);
+        await note(client, 1, 'muse-8').expect(200); // #165: old coder may still note, just not claim/transition
         // the sync event carries actor, old/new values and the reason
         const sync = (await detail(client, 1, 'commander').expect(200)).body.events
             .find(e => e.note && e.note.includes('欄位同步'));
@@ -1048,13 +1078,13 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         expect(sync.note).toContain('改派避免閒置');
     });
 
-    test('holder reassigns a claimed card: claimedBy moves, old coder cannot note or transition', async () => {
+    test('holder reassigns a claimed card: claimedBy moves, old coder may note (#165) but cannot transition', async () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
         await claim(client, 1, 'muse-8').expect(200);
         const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
         expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', waitingFor: 'muse-2' });
-        await note(client, 1, 'muse-8').expect(403);
+        await note(client, 1, 'muse-8').expect(200); // #165
         await move(client, 1, 'muse-8', 'coding').expect(409);
         await move(client, 1, 'muse-2', 'coding').expect(200);
     });
@@ -1508,7 +1538,7 @@ describe('#141 non-code cards can name a reviewer (checker)', () => {
         await claim(client, 1, CHECKER).expect(403); // checker may not claim and self-verify
         await claim(client, 1, EXEC).expect(200);
         await note(client, 1, CHECKER).expect(200); // the #136 403 is fixed
-        await note(client, 1, OTHER).expect(403);
+        await note(client, 1, OTHER).expect(200); // #165: cross-card note allowed
         const handed = await move(client, 1, EXEC, 'verifying', { note: '做完了，請核對' }).expect(200);
         expect(handed.body.task).toMatchObject({ status: 'verifying', waitingFor: CHECKER });
         await move(client, 1, EXEC, 'awaiting_acceptance', { evidence: '自己說過' }).expect(409);
