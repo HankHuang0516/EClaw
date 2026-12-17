@@ -1,7 +1,8 @@
 /* global describe, test, expect */
 'use strict';
 
-// #144 sim.run counterexamples: validation boundary, lease, stop switch, env stripping.
+// #144 sim.run counterexamples: validation boundary, supervised sim-manager run, pixel tap,
+// iOS back, fixed mobile-mcp install, env stripping.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -45,27 +46,51 @@ describe('sim executor guards (#144)', () => {
         expect(() => sim.toolCall({ action: 'shell' }, 'dev')).toThrow('SIM_ACTION_FORBIDDEN');
         expect(sim.toolCall({ action: 'screenshot' }, 'dev').name).toBe('mobile_take_screenshot');
     });
-    test('lease conflict, expiry steal, owner-only release', () => {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sim-lease-'));
-        const leasePath = path.join(dir, 'lease.json');
-        expect(sim.acquireLease(leasePath, 'a', 1000, 1000).ok).toBe(true);
-        expect(sim.acquireLease(leasePath, 'b', 1000, 1500).ok).toBe(false); // conflict
-        expect(sim.acquireLease(leasePath, 'b', 1000, 2500).ok).toBe(true); // expired: timeout release
-        sim.releaseLease(leasePath, 'a'); // not owner: no-op
-        expect(fs.existsSync(leasePath)).toBe(true);
-        sim.releaseLease(leasePath, 'b');
-        expect(fs.existsSync(leasePath)).toBe(false);
+    test('supervised sim-manager run argv (no lease subcommand)', () => {
+        expect(sim.simManagerArgs('ios', 'card-144-cmd-9', '/repo', 120, ['node', 'x.js']))
+            .toEqual(['run', 'ios', '--session', 'card-144-cmd-9', '--project', '/repo', '--boot',
+                '--budget-seconds', '420', '--', 'node', 'x.js']);
+        expect(sim.simManagerArgs('android', 's', '/repo', 600, [])[8]).toBe('900');
+    });
+    test('tap converts 0..1 to pixels; iOS back is a left-edge swipe, Android BACK', () => {
+        const screen = { width: 400, height: 800 };
+        expect(sim.toolCall({ action: 'tap', x: 0.5, y: 0.25 }, 'dev', 'ios', screen).arguments)
+            .toEqual({ device: 'dev', x: 200, y: 200 });
+        expect(() => sim.toolCall({ action: 'tap', x: 0.5, y: 0.5 }, 'dev', 'ios', null))
+            .toThrow('SIM_SCREEN_UNKNOWN');
+        const iosBack = sim.toolCall({ action: 'back' }, 'dev', 'ios', screen);
+        expect(iosBack.name).toBe('mobile_swipe_on_screen');
+        expect(iosBack.arguments).toMatchObject({ direction: 'right', x: 2 });
+        expect(sim.toolCall({ action: 'back' }, 'dev', 'android', screen).arguments.button).toBe('BACK');
+        expect(sim.parseScreenSize({ content: [{ type: 'text', text: '{"width":390,"height":844}' }] }))
+            .toEqual({ width: 390, height: 844 });
+    });
+    test('fixed mobile-mcp install, never npx @latest', () => {
+        expect(sim.MCP_BIN).toContain(path.join('.local', 'share', 'mobile-mcp'));
+        expect(sim.MCP_BIN).not.toContain('npx');
+        const src = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub-sim-executor.js'), 'utf8');
+        expect(src).not.toContain('@latest');
+        expect(src).not.toContain("'lease'");
     });
     test('mcp env strips credentials', () => {
         const env = sim.mcpEnv({ PATH: '/usr/bin', HUB_PASSCODE: 'x', API_KEY: 'y', AUTH_TOKEN: 'z' });
         expect(env.PATH).toBe('/usr/bin');
         expect(Object.keys(env).some(k => /passcode|key|token/i.test(k))).toBe(false);
     });
+    test('runSteps fetches screen size before a tap', async () => {
+        const seen = [];
+        const results = await sim.runSteps([{ action: 'tap', x: 0.5, y: 0.5 }], 'dev', 'ios',
+            async call => { seen.push(call); return call.name === 'mobile_get_screen_size'
+                ? { content: [{ type: 'text', text: '{"width":400,"height":800}' }] } : { content: [] }; },
+            Date.now() + 10000);
+        expect(results[0].ok).toBe(true);
+        expect(seen[1].arguments).toEqual({ device: 'dev', x: 200, y: 400 });
+    });
     test('runSteps stops on timeout and on error', async () => {
         const call = async () => ({ content: [] });
-        const timed = await sim.runSteps([{ action: 'screenshot' }], 'dev', call, Date.now() - 1);
+        const timed = await sim.runSteps([{ action: 'screenshot' }], 'dev', 'ios', call, Date.now() - 1);
         expect(timed[0]).toMatchObject({ ok: false, error: 'SIM_TIMEOUT' });
-        const failed = await sim.runSteps([{ action: 'screenshot' }, { action: 'back' }], 'dev',
+        const failed = await sim.runSteps([{ action: 'screenshot' }, { action: 'back' }], 'dev', 'android',
             async () => { throw new Error('boom'); }, Date.now() + 10000);
         expect(failed).toHaveLength(1);
         expect(failed[0].error).toBe('boom');
