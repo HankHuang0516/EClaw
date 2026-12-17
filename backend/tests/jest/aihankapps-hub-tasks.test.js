@@ -1413,3 +1413,63 @@ describe('#138 return to verifying when acceptance evidence is too thin', () => 
         expect((await detail(client, 1).expect(200)).body.task.status).toBe('accepted');
     });
 });
+
+describe('#141 non-code cards can name a reviewer (checker)', () => {
+    const EXEC = 'muse-8';
+    const CHECKER = 'muse-13';
+    const HOLDER = 'muse-10';
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    const note = (client, id, actor) => client.post(API + '/' + id + '/note').set(auth(actor)).send({ note: '核對留言' });
+    const nonCode = kind => ({ title: '核對卡', requirements: '執行：' + EXEC + '｜核對：' + CHECKER + '\n做事',
+        acceptance: '核對通過', kind });
+
+    test.each(['verify', 'ops', 'other'])('%s card: 核對 parsed to reviewer, read back, PATCH reassigns', async kind => {
+        const { client } = await setup({ holder: HOLDER });
+        const made = await create(client, 'commander', nonCode(kind)).expect(201);
+        expect(made.body.task).toMatchObject({ kind, coder: null, reviewer: CHECKER, status: 'open' });
+        const shown = await detail(client, 1, 'commander').expect(200);
+        expect(shown.body.task.reviewer).toBe(CHECKER);
+        const res = await patch(client, 1, HOLDER, { reviewer: 'muse-9' }).expect(200);
+        expect(res.body.task).toMatchObject({ reviewer: 'muse-9', coder: null });
+        // explicit reviewer field also works on non-code; coder on non-code stays refused
+        await create(client, 'commander', { ...nonCode(kind), requirements: '做事', reviewer: CHECKER }).expect(201);
+        await create(client, 'commander', { ...nonCode(kind), coder: EXEC, reviewer: CHECKER }).expect(400);
+    });
+
+    test('checker notes, executor hands over, checker submits / returns evidence (#138 rules)', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', nonCode('verify')).expect(201);
+        await claim(client, 1, CHECKER).expect(403); // checker may not claim and self-verify
+        await claim(client, 1, EXEC).expect(200);
+        await note(client, 1, CHECKER).expect(200); // the #136 403 is fixed
+        await note(client, 1, OTHER).expect(403);
+        const handed = await move(client, 1, EXEC, 'verifying', { note: '做完了，請核對' }).expect(200);
+        expect(handed.body.task).toMatchObject({ status: 'verifying', waitingFor: CHECKER });
+        await move(client, 1, EXEC, 'awaiting_acceptance', { evidence: '自己說過' }).expect(409);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '逐條核對通過' }).expect(200);
+        await move(client, 1, CHECKER, 'verifying').expect(400); // missing-items note required (#138)
+        const back = await move(client, 1, CHECKER, 'verifying', { note: '缺：截圖' }).expect(200);
+        expect(back.body.task).toMatchObject({ status: 'verifying', waitingFor: CHECKER });
+        await move(client, 1, CHECKER, 'claimed', { note: '第 2 條不符，退回執行者' }).expect(200);
+        await move(client, 1, EXEC, 'verifying').expect(200);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '補齊，逐條通過' }).expect(200);
+    });
+
+    test('counterexamples: reviewer=executor, forged identity, accepted card, unauthorized', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', nonCode('ops')).expect(201);
+        await claim(client, 1, EXEC).expect(200);
+        await patch(client, 1, HOLDER, { reviewer: EXEC }).expect(400); // checker = claimed executor
+        await patch(client, 1, OTHER, { reviewer: 'muse-9' }).expect(403);
+        const forged = await client.post(API + '/1/transition').set(auth(OTHER))
+            .send({ to: 'verifying', actor: CHECKER }).expect(400);
+        expect(forged.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['actor'] });
+        await move(client, 1, EXEC, 'verifying').expect(200);
+        await move(client, 1, OTHER, 'awaiting_acceptance', { evidence: '路人' }).expect(409);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '核對通過' }).expect(200);
+        await move(client, 1, HOLDER, 'accepted').expect(200);
+        await note(client, 1, CHECKER).expect(409);
+        await move(client, 1, CHECKER, 'verifying', { note: '缺證據' }).expect(409);
+        expect((await detail(client, 1, 'commander').expect(200)).body.task.status).toBe('accepted');
+    });
+});

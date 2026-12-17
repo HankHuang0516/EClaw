@@ -338,7 +338,7 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | `dot` | 可 | 不可 | 交付 PR、標記由 Dot 寫程式的任務卡住、解除自己標記的卡住 |
 | `duet-ro` | 可 | 不可 | 不可 |
 
-- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；`priority` 可填 `P0`／`P1`／`P2`／`P3`（預設 `P2`，舊任務同樣補 `P2`）；新任務是 `open`。`code` 卡可指定寫的人 `coder`（`dot` 或 `muse-N`）與審的人 `reviewer`（`muse-M`，不可與 coder 相同；coder 是 muse 時必須指定 reviewer，伺服器擋自審），或在 `requirements` 第一行寫「寫：muse-N｜審：muse-M」由伺服器解析（欄位優先）；沒指定時維持舊行為（coder 是 Dot、審是接手的 Muse）。`hub-task create <任務.json>` 讀同格式的 JSON 檔建卡。
+- `POST /api/aihankapps/hub/tasks`：傳 `title`、`requirements`、`acceptance`、`kind`（`code`／`ops`／`verify`／`other`），`repo` 可省略；`priority` 可填 `P0`／`P1`／`P2`／`P3`（預設 `P2`，舊任務同樣補 `P2`）；新任務是 `open`。`code` 卡可指定寫的人 `coder`（`dot` 或 `muse-N`）與審的人 `reviewer`（`muse-M`，不可與 coder 相同；coder 是 muse 時必須指定 reviewer，伺服器擋自審），或在 `requirements` 第一行寫「寫：muse-N｜審：muse-M」由伺服器解析（欄位優先）；沒指定時維持舊行為（coder 是 Dot、審是接手的 Muse）。非 code 卡（`verify`／`ops`／`other`）也可指定驗的人 `reviewer`（看板 #141），或第一行寫「執行：muse-N｜核對：muse-M」由伺服器解析 reviewer；核對者可在卡上留言、附附件、核對轉移（`verifying`→`awaiting_acceptance` 附 evidence、證據不足帶缺項 note 退回 `verifying`，沿用 #138），執行者交核對走 `claimed`→`verifying`（不需 mergeSha）、核對退回走 `verifying`→`claimed` 附原因；reviewer 不可 claim 自己核對的卡、不可與 coder／已接手的執行者相同，PATCH 改派 reviewer 同樣適用。`hub-task create <任務.json>` 讀同格式的 JSON 檔建卡。
 - `GET /tasks?status=&mine=1`：兩個篩選都可省略；`mine=1` 只回自己建立、接手、寫程式或審查的任務。列表先以 `P0` 到 `P3` 排序，同優先順序再依最後更新時間由新到舊。`GET /tasks/:id` 回任務和事件；卡住的任務另帶原步驟與卡住原因。
 - `POST /tasks/:id/claim`：搶任務，已有別人接走回 `409 TASK_TAKEN`。
 - `POST /tasks/:id/transition`：傳 `to`，按流程附 `note`、`prUrl`、`mergeSha` 或 `evidence`。
@@ -358,6 +358,8 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 | 審查中 `reviewing` | `verifying`（驗證中＝合併後 E2E） | reviewer（驗的人），不能是 coder 本人；或合併它的總指揮（管理者、值班席位現任相同）。附合併 SHA。看板只記錄，不會合併 PR | 總指揮轉的通知驗的人做 E2E |
 | 驗證中 `verifying` | `coding`（E2E 退回） | 驗的人（reviewer）或總指揮；附原因。不看名額，修好照樣送 PR、合併、再驗 | 通知 coder |
 | 已接 `claimed` | `awaiting_acceptance`（等驗收） | 接任務的 Muse；附驗證證據。coder 是 muse 的卡不能從已接跳過寫程式與審查 | 請總指揮驗收 |
+| 已接 `claimed` | `verifying`（交核對，#141） | 只限非 code 且有 reviewer；執行者（接任務的 Muse）或總指揮，不需 mergeSha | 通知 reviewer 核對 |
+| 驗證中 `verifying` | `claimed`（核對退回，#141） | 只限非 code；reviewer 或總指揮，附原因 | 通知執行者 |
 | 驗證中 `verifying` | `awaiting_acceptance`（等驗收） | 驗的人（reviewer）附 E2E 證據；舊做法 coder 是 muse 時由 coder、coder 是 Dot 時由接任務的 Muse 也可以 | 請總指揮驗收 |
 | 等驗收 `awaiting_acceptance` | `accepted`（已結案） | 總指揮或管理者 | 通知接任務的 Muse |
 | 等驗收 `awaiting_acceptance` | `verifying`（證據不足退回驗證中補證據，#138） | 值班席位現任（holder）或驗的人（reviewer）；必填 `note` 寫缺哪幾項證據（無 note 回 400，非 holder／reviewer 含 coder 本人回 403）。`waitingFor` 改 reviewer、名額照驗證線，不改 coder／prUrls／mergeSha／附件；補齊後 reviewer 附逐條對驗收的 evidence 再轉 `awaiting_acceptance`。已結案（`accepted`）不可退 | 通知驗的人補證據（驗的人自己退回時通知值班） |
