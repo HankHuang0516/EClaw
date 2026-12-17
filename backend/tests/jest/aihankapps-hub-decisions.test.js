@@ -80,4 +80,11 @@ expect(await decisions.protectedPrAlert(pool, 'console', { ...base, protectedFil
 const closed = await decisions.protectedPrAlert(pool, 'console', { ...base, status: 'merged' });
 expect(closed.status).toBe('decided'); expect(pool.events.length).toBeGreaterThan(0);
 });
+
+test('listDecisions is read-only: no INSERT/UPDATE/DELETE on read path', async () => {
+const sqls = [];
+const pool = { async query(sql) { sqls.push(sql); return { rows: [] }; } };
+await decisions.listDecisions(pool);
+expect(sqls.some(sql => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql))).toBe(false);
+});
 });

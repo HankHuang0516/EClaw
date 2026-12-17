@@ -20,11 +20,23 @@ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL D
 `ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS meta JSONB`,
 ];
 const preparations = new WeakMap();
+const schemaPreparations = new WeakMap();
+// 唯讀路徑（/data、GET /decisions）只建表、不寫資料列：中樞讀資料只能唯讀。
+function prepareSchema(pool) {
+if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
+if (!schemaPreparations.has(pool)) {
+const promise = (async () => { for (const sql of SCHEMA) await pool.query(sql); })()
+.catch(error => { schemaPreparations.delete(pool); throw error; });
+schemaPreparations.set(pool, promise);
+}
+return schemaPreparations.get(pool);
+}
+// 寫入路徑（POST 建立/回答/受保護警示）才補種 #15 待裁決。
 function prepare(pool) {
 if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
 if (!preparations.has(pool)) {
 const promise = (async () => {
-for (const sql of SCHEMA) await pool.query(sql);
+await prepareSchema(pool);
 // #119 驗收 3: 現有待裁決先補上 #15（原價查價 3/6 未達標，續跑或結案）。
 await pool.query(`INSERT INTO ${TABLE} (task_id, title, question, options, question_key, created_by)
 SELECT 15, '原價查價續跑或結案', '原價查價 3/6 未達標，要續跑還是結案？',
@@ -76,7 +88,7 @@ RETURNING *`, [d.taskId, d.title, d.question, d.options, questionKey(d.question)
 return present(row);
 }
 async function listDecisions(pool) {
-await prepare(pool);
+await prepareSchema(pool);
 const rows = (await pool.query(`SELECT * FROM ${TABLE}
 WHERE status = 'open' OR answered_at >= NOW() - INTERVAL '30 days'
 ORDER BY (status = 'open') DESC, created_at ASC LIMIT 200`)).rows;
@@ -201,4 +213,4 @@ return res.json({ success: true, decision: await replyDecision(getPool(), id, re
 router.use('/decisions', api);
 }
 
-module.exports = { SCHEMA, prepare, validateCreate, validateProtected, questionKey, createDecision, listDecisions, replyDecision, protectedPrAlert, mount};
+module.exports = { SCHEMA, prepare, prepareSchema, validateCreate, validateProtected, questionKey, createDecision, listDecisions, replyDecision, protectedPrAlert, mount};
