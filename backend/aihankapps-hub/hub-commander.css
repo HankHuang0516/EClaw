@@ -93,15 +93,8 @@
 }
 
 /* 跟值班總指揮說 (#43): Hank right, duty muse left, Claude grey small text. */
-.commander-chat { margin: 0 0 18px; max-width: 100%; box-sizing: border-box; }
-.commander-chat-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-}
+.commander-chat { margin: 0 0 18px; }
 .commander-chat-title { margin: 0 0 10px; font-size: 16px; }
-.commander-chat-reset-size {
-  border: none; background: none; padding: 4px 0; margin-bottom: 10px;
-  color: var(--ink-2); font-size: 12px; cursor: pointer; min-height: 32px; flex: none;
-}
 .commander-chat-list {
   display: grid;
   gap: 10px;
@@ -111,30 +104,6 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel-2);
-  box-sizing: border-box;
-}
-/* Hank #102 (看板 #129): new-message pill, only while scrolled up. */
-.commander-chat-new {
-  display: block; margin: 8px auto 0; padding: 6px 16px; min-height: 36px;
-  border: 1px solid var(--line); border-radius: 999px;
-  background: var(--panel); color: var(--ink); font: inherit; font-size: 13px;
-  font-weight: 700; cursor: pointer;
-}
-.commander-chat-new[hidden] { display: none; }
-/* Hank #104 (看板 #129): drag handle under the message area; corner = width. */
-.commander-chat-resize {
-  position: relative; display: flex; align-items: center; justify-content: center;
-  height: 22px; margin-top: 4px; border-radius: 8px; color: var(--ink-3);
-  cursor: ns-resize; touch-action: none; user-select: none; -webkit-user-select: none;
-}
-.commander-chat-resize:hover, .commander-chat-resize:focus-visible {
-  background: var(--hover); color: var(--ink-2); outline: none;
-}
-.commander-chat-resize-grip { font-size: 14px; line-height: 1; pointer-events: none; }
-.commander-chat-resize-corner {
-  position: absolute; right: 2px; bottom: 0; width: 28px; height: 22px;
-  display: flex; align-items: flex-end; justify-content: flex-end;
-  font-size: 12px; line-height: 1; cursor: nwse-resize; touch-action: none;
 }
 .commander-chat-msg { max-width: 82%; min-width: 0; }
 .commander-chat-msg.is-hank { justify-self: end; text-align: right; }
@@ -234,3 +203,5 @@
   min-height: 32px; overflow-wrap: anywhere;
 }
 .commander-task-ref:hover { text-decoration-thickness: 2px; }
+
+.commander-ops-toggle { min-height: 44px; display: flex; align-items: center; width: 100%; }
