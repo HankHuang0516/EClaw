@@ -163,8 +163,16 @@ function safeText(value, { required = false, max = TEXT_MAX, field = null } = {}
 }
 function safePrUrl(value) {
     const url = safeText(value, { max: 500 });
-    if (url && !/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/[1-9]\d*\/?$/i.test(url)) fail('TASK_SHAPE');
-    return url;
+    if (url && !/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/[1-9]\d*\/?$/i.test(url)) {
+        fail('TASK_SHAPE', { reason: 'invalid_pr_url', field: 'prUrl',
+            example: { prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' } });
+    }
+    // One canonical shape (no trailing slash) so re-sending the same PR dedupes (#135).
+    return url ? url.replace(/\/$/, '') : url;
+}
+function prUrlRepo(url) {
+    const match = /^https:\/\/github\.com\/([a-z\d_.-]+\/[a-z\d_.-]+)\/pull\/[1-9]\d*$/i.exec(url || '');
+    return match ? match[1] : null;
 }
 // #62 roles: explicit coder/reviewer fields win; otherwise the requirements first line may say
 // 「寫：muse-N｜審：muse-M」 (parenthetical notes after each id are allowed). Unspecified keeps the
@@ -410,7 +418,11 @@ function present(task, now, holder = null) {
     return {
         id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
         kind: task.kind, repo: task.repo, status: task.status, priority: task.priority, claimedBy: task.claimed_by, coder: task.coder, reviewer: task.reviewer ?? null,
-        prUrls: task.pr_urls, mergeSha: task.merge_sha, evidence: task.evidence,
+        // #135: prUrls stays the plain ordered list (old links kept for traceability);
+        // the last entry is the current PR, also surfaced as currentPrUrl for patrols.
+        prUrls: task.pr_urls, currentPrUrl: Array.isArray(task.pr_urls) && task.pr_urls.length
+            ? task.pr_urls[task.pr_urls.length - 1] : null,
+        mergeSha: task.merge_sha, evidence: task.evidence,
         createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
         lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
         waitingFor: waitingFor(task, holder),
@@ -561,6 +573,52 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         }
         return present(updated, now(), holder);
     }).catch(constraintError);
+}
+
+// #135: a replacement PR opened while the card sits in reviewing could not be attached
+// (re-sending the reviewing transition 409s), so patrols had to recognise cards by PR title.
+// This attaches a prUrl without touching status, waitingFor or slots: only the coder, the
+// seat holder, commander or admin, only while reviewing, only a well-formed GitHub PR URL
+// whose repo matches the card's repo (a card without a repo accepts any repo — there is
+// nothing to match against, and the event log still records who attached what).
+// Re-sending the same URL is idempotent; old links stay, the newly attached one is last
+// (= current, see present().currentPrUrl). This grants no transition or PATCH rights.
+async function addPrUrl(pool, id, actor, body, now, holder = null) {
+    shape(body, ['prUrl']);
+    const prUrl = safePrUrl(body.prUrl);
+    if (!prUrl) {
+        fail('TASK_SHAPE', { reason: 'missing_field', field: 'prUrl',
+            example: { prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' } });
+    }
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const coder = task.coder || (task.kind === 'code' ? 'dot' : null);
+        if (actor !== coder && actor !== holder && !['commander', 'admin'].includes(actor)) {
+            fail('TASK_FORBIDDEN', transitionDetail(task, task.status, 'pr_url_attach_forbidden', holder,
+                { whoCanAttach: [coder, holder, 'commander', 'admin'].filter(Boolean) }));
+        }
+        if (TERMINAL.includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        }
+        if (task.status !== 'reviewing') {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'pr_url_attach_requires_reviewing', holder,
+                { hint: '補掛 prUrl 只在審查中；寫程式中請照常轉審查中並帶 prUrl' }));
+        }
+        if (task.repo && prUrlRepo(prUrl).toLowerCase() !== String(task.repo).trim().toLowerCase()) {
+            fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
+                example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
+        }
+        const existing = (Array.isArray(task.pr_urls) ? task.pr_urls : [])
+            .map(url => String(url).replace(/\/$/, ''));
+        if (existing.includes(prUrl)) return present(task, now(), holder);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET pr_urls = $2, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, [...existing, prUrl]])).rows[0];
+        updated.last_event_at = await record(client, id, actor, task.status, task.status,
+            '補掛現行 PR：' + prUrl);
+        return present(updated, now(), holder);
+    });
 }
 
 // #92 role sync: the seat holder (and the existing commander/console/admin identities) may reassign
@@ -888,9 +946,11 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
         req.taskActor, req.body, now, await getHolder()) })));
+    api.post('/:id/pr-url', guard(async (req, res) => res.json({ success: true, task: await addPrUrl(getPool(), taskId(req.params.id),
+        req.taskActor, req.body, now, await getHolder()) })));
     api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));
     router.use('/tasks', api);
 }
 
 module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT,
-    prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, compactTask, loadCompact, attachTasks, assignedOf };
+    prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };
