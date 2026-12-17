@@ -823,7 +823,7 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseChatJson = express.json({ limit: '5mb' });
     const parseChatRaw = express.raw({ type: 'application/octet-stream', limit: '3211264' });
@@ -848,7 +848,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     const auth = guard(async (req, res, next) => {
         const header = req.get('authorization');
         const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
-        const actor = match && mailbox.identify(secret, match[1], { version, disabled });
+        const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
+            || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null); // 看板 #121: session actor, same role limits (chat/seat unchanged)
         if (actor) req.commanderActor = actor;
         else if (await isAdmin?.(req)) req.commanderActor = 'admin';
         else fail('COMMANDER_UNAUTHORIZED');

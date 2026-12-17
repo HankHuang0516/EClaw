@@ -1419,7 +1419,18 @@
   // 看板 #121: show who is signed in when it is a passcode session (identity only, never the passcode).
   fetch('/api/aihankapps/hub/passcode/me', { credentials: 'same-origin' })
     .then(r => (r.ok ? r.json() : null))
-    .then(me => { if (me && me.identity) { const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity; } })
+    .then(me => {
+      if (!me || !me.identity) return;
+      const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity;
+      const out = $('#passcode-logout');
+      if (out) {
+        out.hidden = false;
+        out.addEventListener('click', async () => {
+          try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ }
+          location.href = '/AiHankApps/hub/login';
+        });
+      }
+    })
     .catch(() => {});
   document.documentElement.setAttribute('data-density', S.density);
   $('#kbd-hint').textContent = MOD === '⌘' ? '⌘K' : 'Ctrl K';

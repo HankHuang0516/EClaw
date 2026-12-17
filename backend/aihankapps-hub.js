@@ -745,6 +745,15 @@ function createRouters(options) {
     passcodeLogin.mount(api);
     api.use(async (req, res, next) => {
         const id = passcodeLogin.identityOf(req);
+        if (id && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !req.path.startsWith('/passcode/')) {
+            // Cookie-authenticated writes: same-origin only (CSRF), and audited like other management writes.
+            const origin = req.get('origin');
+            if (origin && !['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin)
+                && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+                return res.status(403).json({ success: false, error: 'Same-origin access required' });
+            }
+            passcodeLogin.audit(req, id, 'management_api', req.method + ' ' + req.path);
+        }
         if (id && hubPasscodeLogin.isForbiddenForPasscode(req.path, req.method)) {
             await passcodeLogin.audit(req, id, 'passcode_forbidden', req.method + ' ' + req.path);
             return res.status(403).json({ success: false, error: 'Passcode session cannot use this route', identity: id });
@@ -774,20 +783,21 @@ function createRouters(options) {
         return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
     };
     hubCommander.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, now: options.now });
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now });
     // 營運摘要 (看板 #50, G2): usage for every muse plus console-ingested pace/verifier/Dot/schedules;
     // administrator, commander, console and the current seat holder read, console alone writes.
     hubOps.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, now: options.now });
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), now: options.now });
     // 任務看板 (派工 #29): agent passcode or the same-origin administrator session. The seat holder
     // additionally holds the commander's board powers (create/assign/accept/reopen/cancel/note).
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
-        isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
         now: options.now });
     // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
     // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
     // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.
     hubRelay.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        sessionIdentity: req => passcodeLogin.identityOf(req),
         isAdmin: async req => {
             const origin = req.get('origin');
             const hubOrigin = ['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin);

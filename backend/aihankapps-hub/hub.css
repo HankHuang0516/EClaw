@@ -552,7 +552,9 @@ td.att em{font-variant-numeric:tabular-nums}
   .side-apps{display:none}
   .brand-name,.f-r,#help-btn{display:none}
   .search-btn{flex:0 0 auto;margin-left:auto;padding:0 9px}
-  .search-btn span,.search-btn kbd,.admin span{display:none}
+  .search-btn span,.search-btn kbd{display:none}
+  .admin span{display:inline} /* 看板 #121: identity stays visible on phones */
+  .admin{font-size:11px;padding:0 8px}
   .top-r{margin-left:0}
   .admin{padding:0 9px}
 }
