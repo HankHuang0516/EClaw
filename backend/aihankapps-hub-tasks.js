@@ -181,7 +181,9 @@ function parseRoles(requirements) {
     const firstLine = String(requirements || '').split('\n', 1)[0];
     const coder = /(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/.exec(firstLine);
     // 12/17 merge-then-E2E: 「驗：muse-M」 names the same role as 「審：」 — the agent who tests it after the merge.
-    const reviewer = /(?:^|[｜|])\s*(?:審|驗)：\s*(muse-\d+)/.exec(firstLine);
+    // #141: non-code cards name the same role 「核對：muse-M」 (e.g. 「執行：muse-8｜核對：muse-13」);
+    // the executor is whoever claims the card, so 執行 is not stored as coder.
+    const reviewer = /(?:^|[｜|])\s*(?:審|驗|核對)：\s*(muse-\d+)/.exec(firstLine);
     return { coder: coder ? coder[1] : undefined, reviewer: reviewer ? reviewer[1] : undefined };
 }
 function newTask(actor, body, holder = null) {
@@ -195,9 +197,10 @@ function newTask(actor, body, holder = null) {
     const reviewer = body.reviewer === undefined ? parsed.reviewer : body.reviewer;
     if (coder !== undefined && coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
     if (reviewer !== undefined && reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
-    // Roles only make sense on code cards; a muse coder must name a different muse to review,
-    // so nobody can review their own work by omission.
-    if ((coder || reviewer) && body.kind !== 'code') fail('TASK_SHAPE');
+    // #141: coder only makes sense on code cards, but every kind may name a reviewer (驗的人)
+    // so the checker can note/attach/transition on verify/ops/other cards too. A muse coder
+    // must name a different muse to review, so nobody can review their own work by omission.
+    if (coder && body.kind !== 'code') fail('TASK_SHAPE');
     if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
     if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
     return {
@@ -307,6 +310,19 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
+    } else if (from === 'claimed' && to === 'verifying' && task.kind !== 'code' && task.reviewer &&
+        (owner || maySupervise)) {
+        // #141: a non-code executor hands the card to its checker (no mergeSha — nothing merged);
+        // waitingFor follows the status to the reviewer.
+        if (task.reviewer !== actor) message = notice(actor, task.reviewer, 'info',
+            actorName + '：已交核對，請逐條核對附證據');
+    } else if (from === 'verifying' && to === 'claimed' && task.kind !== 'code' &&
+        (isReviewer || maySupervise) && note) {
+        // #141: the checker found a problem on a non-code card — back to the executor (claimed),
+        // the non-code counterpart of verifying→coding.
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(actor, task.claimed_by, 'info', actorName + '：核對退回，原因請看任務紀錄');
+        }
     } else if (from === 'reviewing' && to === 'coding' && (worker || maySupervise) && note && coder) {
         message = toCoder('審查退回，原因請看任務紀錄');
     } else if (['claimed', 'coding', 'reviewing'].includes(from) && to === 'verifying' && mergeSha &&
@@ -344,6 +360,12 @@ function decideTransition(task, actor, input, holder = null) {
             message = notice(actor, reviewer, 'info', actorName + '：證據不足退回驗證中，缺項請看任務紀錄');
         } else if (holder && holder !== actor) {
             message = notice(actor, holder, 'info', actor + '：證據不足退回驗證中補證據，缺項請看任務紀錄');
+        }
+    } else if (from === 'awaiting_acceptance' && to === 'claimed' && maySupervise && note && !coder) {
+        // #141: acceptance return on a non-code card goes back to the executor, not to coding.
+        if (ownSubmission) fail('TASK_FORBIDDEN');
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回修正，原因請看任務紀錄');
         }
     } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
         // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
@@ -545,6 +567,11 @@ async function claim(pool, id, actor, now, holder = null) {
             fail('TASK_TAKEN', transitionDetail(open, 'claimed', 'already_claimed', holder,
                 { claimedBy: open.claimed_by }));
         }
+        if (open.reviewer && open.reviewer === actor) {
+            // #141: the checker may not claim (and then self-verify) their own card.
+            fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'reviewer_cannot_claim', holder,
+                { whoCanTransition: 'muse（驗的人 ' + open.reviewer + ' 除外）' }));
+        }
         if (open.coder && open.coder !== 'dot' && open.coder !== actor) {
             fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'designated_coder_only', holder,
                 { whoCanTransition: open.coder }));
@@ -655,8 +682,11 @@ function roleUpdateInput(task, actor, body, holder = null) {
     const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
     if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
     if (reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
-    if ((coder || reviewer) && task.kind !== 'code') fail('TASK_SHAPE');
+    // #141: reviewer may be (re)assigned on any kind; coder stays code-only, and the checker
+    // may not be the executor who already claimed the card.
+    if (coder && task.kind !== 'code') fail('TASK_SHAPE');
     if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (reviewer && task.claimed_by && reviewer === task.claimed_by) fail('TASK_SHAPE');
     if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
     return { coder, reviewer, reason: safeText(body.reason) };
 }

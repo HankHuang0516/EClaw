@@ -118,7 +118,9 @@
     tags.append(idBtn, node('span','task-priority',p), node('span','',kinds[t.kind] || '其他')); if(t.id===61) tags.append(node('span','task-priority','例行/週期'));
     el.append(tags, heading);
     const members = [person(t.claimedBy,'還沒有人接手')];
-    if (t.coder) members.push(person(t.coder,''));
+    if (t.coder && t.coder !== t.claimedBy) members.push(person(t.coder,''));
+    // #141: show the checker on every kind (驗的人), not only code cards.
+    if (t.reviewer && t.reviewer !== t.claimedBy) members.push('驗 ' + person(t.reviewer,''));
     const age = elapsed(t.lastEventAt, Date.now());
     const people = node('div','task-members');
     for (const member of members) people.append(node('span','task-member',member));
@@ -394,8 +396,9 @@
         const last=events[events.length-1];
         body.append(node('p','task-detail-meta',
           '狀態：'+(labels[t.status]||'未確認')+
-          '｜寫：'+person(t.coder,'未指定')+
-          '｜審：'+person(t.reviewer,'未指定')+
+          (t.kind==='code'
+            ? '｜寫：'+person(t.coder,'未指定')+'｜審：'+person(t.reviewer,'未指定')
+            : '｜執行：'+person(t.claimedBy,'未指定')+'｜核對：'+person(t.reviewer,'未指定'))+
           (t.waitingFor&&!['accepted','cancelled'].includes(t.status)
             ?'｜等：'+(t.waitingLabel||person(t.waitingFor,'未確認')):'')+
           (last?'｜最近事件：'+person(last.actor,'未確認')+' '+
