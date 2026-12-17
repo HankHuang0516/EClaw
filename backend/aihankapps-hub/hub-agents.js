@@ -694,6 +694,7 @@
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
   }
   function html(snap, meta, tasks, holder) {
+    snap.holder=holder;
     const pos = layout(snap, holder);
     const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
