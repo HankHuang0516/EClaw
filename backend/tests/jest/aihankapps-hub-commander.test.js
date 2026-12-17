@@ -158,13 +158,13 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
-                created_at: args[3], edited_at: null, seen_by: null, seen_at: null };
+                created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null };
             data.chat.push(m); return rows([m]);
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE seq')) {
+        if (sql.includes('FROM aihankapps_hub_commander_chat WHERE seq')) {
             return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE id')) {
+        if (sql.includes('FROM aihankapps_hub_commander_chat WHERE id')) {
             const m = data.chat.find(x => x.id === args[0]); return rows(m ? [m] : []);
         }
         if (sql.startsWith('SELECT COALESCE(MAX(seq)')) {
@@ -1070,6 +1070,91 @@ describe('commander chat (#43)', () => {
         expect(after).toBe(editor); // same element, typed text and focus survive
     });
 
+    const validPng = (size = 64) => { const b = Buffer.alloc(size); Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.write('IEND', size - 8); return b; };
+    const b64 = buf => buf.toString('base64');
+    test('#93 pasted image: image-only send, readers fetch bytes, others 403, headers safe', async () => {
+        const { client } = await seatedChat();
+        const png = validPng();
+        const msg = await client.post(chat).set(auth('admin'))
+            .send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
+        expect(msg.body.message.image).toEqual({ type: 'image/png', size: png.length });
+        expect(JSON.stringify(msg.body)).not.toContain(png.toString('base64')); // list never carries bytes
+        const id = msg.body.message.id;
+        for (const who of ['admin', 'commander', 'console', 'muse-5']) {
+            const res = await client.get(chat + '/' + id + '/image').set(auth(who)).buffer(true).expect(200);
+            expect(res.headers['content-type']).toMatch(/image\/png/);
+            expect(res.headers['x-content-type-options']).toBe('nosniff');
+            expect(res.headers['content-security-policy']).toContain('sandbox');
+            expect(Buffer.from(res.body)).toEqual(png);
+        }
+        await client.get(chat + '/' + id + '/image').set(auth('muse-6')).expect(403);
+        await client.get(chat + '/' + id + '/image').set(auth('dot')).expect(403);
+        await client.get(chat + '/' + id + '/image').expect(401);
+        const text = await client.post(chat).set(auth('admin')).send({ body: '純文字還行' }).expect(201);
+        expect(text.body.message.image).toBeNull();
+        await client.get(chat + '/' + text.body.message.id + '/image').set(auth('admin')).expect(404);
+    });
+
+    test('#93 image validation: non-image, svg, type mismatch, bad base64, oversize all 400', async () => {
+        const { client } = await seatedChat();
+        const b64 = buf => buf.toString('base64');
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: b64(Buffer.from('not an image')) } }).expect(400);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/svg+xml', data: b64(Buffer.from('<svg onload=alert(1)>')) } }).expect(400);
+        const png = validPng();
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/jpeg', data: b64(png) } }).expect(400); // declared type must match magic
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: '!!!not-base64!!!' } }).expect(400);
+        // Truncated headers (magic only) are refused, not stored as broken images.
+        for (const [type, bytes] of [['image/png', png.subarray(0, 8)],
+            ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff])],
+            ['image/gif', Buffer.from('GIF89a')],
+            ['image/webp', Buffer.from('RIFFxxxxWEBP')]]) {
+            await client.post(chat).set(auth('admin')).send({ body: 'x',
+                image: { type, data: b64(bytes) } }).expect(400);
+        }
+        const big = validPng(commander.CHAT_IMAGE_MAX + 8);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: b64(big) } }).expect(413); // global JSON cap (Dot #93-1)
+        await client.post(chat).set(auth('admin')).send({ body: '',
+            image: { type: 'image/png', data: b64(png), name: '../../evil.png' } }).expect(400); // no filename field
+    });
+
+    test('#93 large images pass the chat parser; other endpoints keep 32kb; list selects no bytes', async () => {
+        const { client, pool } = await seatedChat();
+        for (const size of [100 * 1024, 2 * 1024 * 1024]) {
+            const png = validPng(size);
+            const msg = await client.post(chat + '/image').set(auth('admin'))
+                .set('Content-Type', 'application/octet-stream').send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), png])).expect(201);
+            expect(msg.body.message.image).toEqual({ type: 'image/png', size });
+            const res = await client.get(chat + '/' + msg.body.message.id + '/image')
+                .set(auth('admin')).buffer(true).expect(200);
+            expect(Buffer.from(res.body)).toEqual(png); // bytes round-trip identical
+        }
+        // Other endpoints were not widened: a big payload still hits the 32kb cap.
+        await client.post(API + '/commands').set(auth('admin'))
+            .send({ verb: 'x', args: { blob: 'a'.repeat(100 * 1024) } }).expect(413);
+        const list = await client.get(chat).set(auth('admin')).expect(200);
+        expect(list.body.messages.filter(m => m.image).map(m => m.image.size))
+            .toEqual([100 * 1024, 2 * 1024 * 1024]);
+    }, 60000);
+
+    test('#93 raw image endpoint: mismatch 400, oversize 413, body text kept', async () => {
+        const { client } = await seatedChat();
+        const png = validPng(200 * 1024);
+        const msg = await client.post(chat + '/image').set(auth('admin'))
+            .set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '附圖說明', type: 'image/png' }) + '\n'), png])).expect(201);
+        expect(msg.body.message.body).toBe('附圖說明');
+        expect(msg.body.message.image.size).toBe(200 * 1024);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/jpeg' }) + '\n'), validPng()])).expect(400);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), validPng(commander.CHAT_IMAGE_MAX + 8)])).expect(400); // image cap; parser cap 413 beyond envelope
+    }, 60000);
+
     test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
         const { client } = await seatedChat();
         const msg = await client.post(chat).set(auth('admin')).send({ body: '引用我' }).expect(201);
@@ -1677,7 +1762,7 @@ describe('commander chat (#43)', () => {
         const root = new El('div');
         sandbox.window.HubCommander.mount(root);
         await flush();
-        const idBtn = root.findAll('button').find(b => b.textContent === '#11');
+        const idBtn = root.findAll('button').find(b => b.textContent === '訊息 #11');
         expect(idBtn).toBeTruthy(); // stable ID visible on the message
         idBtn.dispatch('click');
         await flush();
@@ -1828,6 +1913,129 @@ describe('commander chat (#43)', () => {
         // Loss path empties the dialog instead of leaving task details in hidden DOM.
         expect(tasksSource).toContain('dialog.replaceChildren()');
         expect(tasksSource).toContain('window.HubTasks.closeTask=closeTask');
+    });
+
+    test('#129 scroll kept on refresh, 訊息 label vs task ref, resizable chat box', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false;
+                this.value = ''; this.style = {}; this.scrollTop = 0;
+                this.scrollHeight = 1000; this.clientHeight = 300; this.clientWidth = 600;
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type, event) { (this.listeners[type] || []).forEach(fn => fn(event || {})); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+            byClass(cls, out = []) {
+                if (this.className === cls) out.push(this);
+                for (const c of this.children) if (c.byClass) c.byClass(cls, out);
+                return out;
+            }
+        }
+        const msg = (id, body) => ({ id, seq: id, author: 'muse-5', body, createdAt: EPOCH,
+            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null });
+        let messages = [msg(100, '任務 #100 在這裡'), msg(101, '第二則')];
+        let pollFn = null;
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'hank',
+                    seq: messages.length ? messages[messages.length - 1].id : 0, messages }
+                : { success: true, commands: [] } });
+        const store = new Map();
+        const local = new Map();
+        const docListeners = {};
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
+                addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); },
+                removeEventListener: (t, fn) => {
+                    docListeners[t] = (docListeners[t] || []).filter(f => f !== fn); } },
+            window: { innerWidth: 390, innerHeight: 800, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {},
+                localStorage: { getItem: k => local.get(k) ?? null,
+                    setItem: (k, v) => local.set(k, v), removeItem: k => local.delete(k) } },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const opened = [];
+        sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const list = root.byClass('commander-chat-list')[0];
+        const newBtn = root.byClass('commander-chat-new')[0];
+        // Message label is distinguishable; body task #100 is still a task ref.
+        const labels = root.byClass('commander-chat-id').map(b => b.textContent);
+        expect(labels).toEqual(['訊息 #100', '訊息 #101']);
+        const refs = root.byClass('commander-task-ref');
+        expect(refs.map(b => b.textContent)).toEqual(['任務 #100']);
+        refs[0].dispatch('click');
+        expect(opened).toEqual([100]);
+        // Scrolled up + draft typed: a poll with a new message keeps both.
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        input.value = '草稿不要吃掉'; input.dispatch('input');
+        list.scrollTop = 200;
+        messages = [...messages, msg(102, '新訊息來了')];
+        pollFn(); await flush();
+        expect(list.scrollTop).toBe(200);
+        expect(newBtn.hidden).toBe(false);
+        expect(input.value).toBe('草稿不要吃掉');
+        // Clicking the pill is what goes to the bottom.
+        list.scrollHeight = 1100;
+        newBtn.dispatch('click');
+        expect(list.scrollTop).toBe(1100);
+        expect(newBtn.hidden).toBe(true);
+        // Near the bottom, the next message auto-scrolls.
+        list.scrollTop = 780; // 1100-780-300 = 20 <= 80
+        messages = [...messages, msg(103, '又一則')];
+        pollFn(); await flush();
+        expect(list.scrollTop).toBe(1100);
+        expect(newBtn.hidden).toBe(true);
+        // Resize: drag handle down 120px from the 300px fake height.
+        list.scrollTop = 250;
+        const handle = root.byClass('commander-chat-resize')[0];
+        handle.dispatch('pointerdown', { button: 0, clientX: 100, clientY: 500, target: handle, preventDefault() {} });
+        (docListeners.pointermove || []).forEach(fn => fn({ clientX: 100, clientY: 620 }));
+        (docListeners.pointerup || []).forEach(fn => fn({}));
+        expect(list.style.height).toBe('420px');
+        expect(list.scrollTop).toBe(250); // resize does not reset scroll
+        expect(input.value).toBe('草稿不要吃掉');
+        expect(JSON.parse(local.get('hub-commander-chat-size'))).toEqual({ h: 420, w: null });
+        // Remount (refresh) restores the remembered size.
+        const root2 = new El('div');
+        sandbox.window.HubCommander.mount(root2);
+        await flush();
+        expect(root2.byClass('commander-chat-list')[0].style.height).toBe('420px');
+        // Reset button clears back to default and forgets the size.
+        root2.byClass('commander-chat-reset-size')[0].dispatch('click');
+        expect(root2.byClass('commander-chat-list')[0].style.height).toBe('');
+        expect(local.has('hub-commander-chat-size')).toBe(false);
+        // Corner drag resizes width too, clamped to the section width.
+        const handle2 = root2.byClass('commander-chat-resize')[0];
+        const corner = root2.byClass('commander-chat-resize-corner')[0];
+        handle2.dispatch('pointerdown', { button: 0, clientX: 500, clientY: 500, target: corner, preventDefault() {} });
+        (docListeners.pointermove || []).forEach(fn => fn({ clientX: 100, clientY: 500 }));
+        (docListeners.pointerup || []).forEach(fn => fn({}));
+        const box2 = root2.byClass('commander-chat')[0];
+        expect(box2.style.width).toBe('260px'); // 600-400 clamped at min 260
     });
 
     test('#83 task popup open: 401/403 loss still clears old messages, draft and popup', async () => {

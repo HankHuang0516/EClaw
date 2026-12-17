@@ -975,9 +975,12 @@
     // 確認與對策：還沒確認時是一個輸入框加按鈕（有寫字，按鈕就變成「確認，送出對策」）；確認後顯示對策與排程有沒有讀到
     const draft = S.plans[a.ref] || '', answered = acked && a.ack.plan && tr && tr.at && a.ack.planAt && tr.at >= a.ack.planAt;
     const plan = acked && a.ack.plan ? '<p class="al-pv"><b>你的對策</b><span>' + esc(a.ack.plan) + '</span><span class="muted">' + (answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
-    const ackUi = acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
+    const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
+      '<button type="button" class="btn is-primary" data-act="al-decision-reply" data-v="' + esc(a.decision.id) + '" data-ref="' + esc(a.ref) + '">送出裁決</button>' +
+      '<a class="btn" href="#tasks">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
+    const ackUi = decisionUi || (acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
       : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
-        '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>';
+        '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>');
     return '<article class="al al-' + (acked ? 'acked' : 'firing') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + ask + quote + triage + plan + members + '</div></div>' +
       '<div class="al-w"><span class="al-s as-' + (acked ? 'acked' : 'firing') + '">' + (acked ? '已確認' : '觸發中') + '</span><span class="muted">規則：' + esc(a.rule) + '</span>' + (a.since ? '<span class="muted">開始於 <span data-ago="' + a.since + '"></span></span>' : '') +
       (acked && a.ack.at ? '<span class="muted">確認於 <span data-ago="' + a.ack.at + '"></span></span>' : '') + '</div>' +
@@ -1276,6 +1279,12 @@
       el.disabled = true;
       D.ack(v, el.dataset.title || '', plan).then(() => { delete S.plans[v]; toast(plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
     },
+    'al-decision-reply': (v, el) => {
+      const answer = String(S.plans[el.dataset.ref] || '').trim();
+      if (!answer) { toast('先寫裁決回答'); return; }
+      el.disabled = true;
+      D.decisionReply(v, answer).then(() => { delete S.plans[el.dataset.ref]; toast('裁決已送出，已鏈結回任務卡'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    },
     'al-unack': (v, el) => {
       el.disabled = true;
       D.unack(v).then(() => { toast('已取消確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
@@ -1313,6 +1322,7 @@
     'stage': el => { S.stage = el.value; renderAppsTable(); },
     'col': el => { S.cols[el.value] = el.checked; store.set('cols', S.cols); renderAppsTable(); },
     'app-check': el => { if (el.checked) S.apps.add(el.value); else S.apps.delete(el.value); render(true); },
+    'al-decision': el => { S.plans['decision-' + el.dataset.v] = el.value; },
     'al-plan': el => { S.plans[el.dataset.v] = el.value; const b = el.closest('.al-ack') && el.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b) b.textContent = ACK_LABEL(el.value); },
     'apps-q': el => { const q = el.value.trim().toLowerCase(); $$('#pop .menu-row[data-k]').forEach(r => { r.hidden = !!q && r.dataset.k.indexOf(q) < 0; }); },
     'pal-q': el => palRender(el.value)
@@ -1465,6 +1475,11 @@
     parseHash();
     render();
   }
+  // 看板 #121: show who is signed in when it is a passcode session (identity only, never the passcode).
+  fetch('/api/aihankapps/hub/passcode/me', { credentials: 'same-origin' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(me => { if (me && me.identity) { const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity; } })
+    .catch(() => {});
   document.documentElement.setAttribute('data-density', S.density);
   $('#kbd-hint').textContent = MOD === '⌘' ? '⌘K' : 'Ctrl K';
   applyTheme();

@@ -55,8 +55,10 @@ const hubGateway = require('./aihankapps-hub-gateway');
 const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
+const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
+const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 
 const PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
@@ -101,6 +103,7 @@ const PAGE_FILES = {
     'hub-tasks.css': 'text/css; charset=utf-8',
     'hub-commander.js': 'text/javascript; charset=utf-8',
     'hub-commander.css': 'text/css; charset=utf-8',
+    'hub-passcode-login.js': 'text/javascript; charset=utf-8',
     'eclaw-icon.png': 'image/png',
 };
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
@@ -109,6 +112,13 @@ const CONTENT_SECURITY_POLICY = [
     "worker-src 'none'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' https://fonts.googleapis.com",
     "style-src-attr 'unsafe-inline'", 'font-src https://fonts.gstatic.com', "img-src 'self' data: https:", "connect-src 'self'",
 ].join('; ');
+const PASSCODE_LOGIN_PAGE = '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<meta name="robots" content="noindex"><title>管理中樞登入 · AiHankApps</title></head><body><main><h1>管理中樞</h1>'
+    + '<p>用中樞通行碼登入，或用 EClaw 管理者帳號登入。</p>'
+    + '<form id="passcode-login"><label>中樞通行碼 <input id="passcode-input" type="password" autocomplete="current-password" required></label>'
+    + '<button type="submit">登入</button><p id="passcode-msg" role="status"></p></form>'
+    + '<p><a href="' + LOGIN_URL + '">用管理者帳號登入</a></p></main>'
+    + '<script src="hub-passcode-login.js"></script></body></html>';
 const FORBIDDEN_PAGE = '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="robots" content="noindex"><title>管理中樞 · AiHankApps</title></head><body><main><h1>這個帳號沒有管理者權限</h1>'
     + '<p>管理中樞只開放給 EClaw 管理者。</p><p><a href="/AiHankApps/">回到 APP 作品集</a></p></main></body></html>';
@@ -413,8 +423,14 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         let inbox = { feedback: [], notes: [], mutes: [], acks: [], days: hubInbox.FEEDBACK_DAYS };
         await section('inbox', async () => {
             await hubInbox.prepare(getPool());
-            const read = await readOnly(getPool(), query => hubInbox.readInbox(query, { now: generatedAt, appIds: new Set(apps.map(app => app.id)) }));
-            inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days };
+            const read = await readOnly(getPool(), async query => {
+                const inboxRead = await hubInbox.readInbox(query, { now: generatedAt, appIds: new Set(apps.map(app => app.id)) });
+                // 待裁決警示與 inbox 同一唯讀交易讀（不建表、不另開連線）。
+                inboxRead.decisions = await hubDecisions.listDecisions(query).catch(() => []);
+                return inboxRead;
+            });
+            inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days,
+                decisions: read.decisions || [] };
             return { partial: read.partial };
         });
 
@@ -651,6 +667,8 @@ function createRouters(options) {
     const alerts = createAlerts({ loadHub: () => data.load(), latestServices: () => ({ success: true, checkedAt: clock(), services: probes.latest() }),
         fetchOps: options.fetchOps, wait: options.wait, now: clock, pageDir });
 
+    const passcodeLogin = hubPasscodeLogin.create({ getPool,
+        secret: options.mailboxSecret || options.strayMapSigningSecret, now: clock });
     // 'admin' | 'member' (signed in, not an administrator) | 'anonymous' | 'error'
     async function who(req) {
         const auth = await decide(authMiddleware, req);
@@ -694,10 +712,16 @@ function createRouters(options) {
     page.use(privateHeaders, ready, readOnlySameOrigin);
     page.use(async (req, res, next) => {
         const visitor = await who(req);
-        if (visitor === 'admin') return next();
+        if (visitor === 'admin' || passcodeLogin.identityOf(req)) {
+            if (req.method === 'GET' && req.path === '/login') return res.redirect(302, req.baseUrl + '/');
+            return next();
+        }
+        // Passcode login page (看板 #121): the form and its script are the only public page files.
+        if (req.method === 'GET' && req.path === '/login') return res.status(200).type('html').send(PASSCODE_LOGIN_PAGE);
+        if (req.method === 'GET' && req.path === '/hub-passcode-login.js') return next();
         // Someone opening the page in a browser is sent to sign in, or told plainly; scripts and styles just get the status.
         const navigating = req.method === 'GET' && (req.path === '/' || req.path === '/index.html') && /text\/html/.test(req.get('accept') || '');
-        if (visitor === 'anonymous') return navigating ? res.redirect(302, LOGIN_URL) : res.status(401).json({ success: false, error: 'Not authenticated' });
+        if (visitor === 'anonymous') return navigating ? res.redirect(302, req.baseUrl + '/login') : res.status(401).json({ success: false, error: 'Not authenticated' });
         if (visitor === 'member') return navigating ? res.status(403).type('html').send(FORBIDDEN_PAGE) : res.status(403).json({ success: false, error: 'Admin access required' });
         return unavailable(res);
     });
@@ -723,6 +747,17 @@ function createRouters(options) {
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
     api.use(privateHeaders);
+    // 看板 #121: passcode login/logout/me/audit, before adminOnly. A passcode session may then use the
+    // management API below, except the forbidden paths (enroll-codes, seat/switch, own permissions).
+    passcodeLogin.mount(api);
+    api.use(async (req, res, next) => {
+        const id = passcodeLogin.identityOf(req);
+        if (id && hubPasscodeLogin.isForbiddenForPasscode(req.path, req.method)) {
+            await passcodeLogin.audit(req, id, 'passcode_forbidden', req.method + ' ' + req.path);
+            return res.status(403).json({ success: false, error: 'Passcode session cannot use this route', identity: id });
+        }
+        return next();
+    });
     // 中樞信箱 (派工 #25): mounted before sameOriginApi and adminOnly — a passcode derived from JWT_SECRET is the
     // only credential (the administrator session reads all and writes authorization); see aihankapps-hub-mailbox.js.
     // The administrator's session counts for a write only from the hub page itself (same rule as sameOriginApi), so
@@ -756,6 +791,9 @@ function createRouters(options) {
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
         now: options.now });
+    // 待 Hank 裁決警示 (看板 #119, Hank #94): passcode creates, admin (Hank) alone replies.
+    hubDecisions.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin });
     // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
     // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
     // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.
@@ -771,7 +809,8 @@ function createRouters(options) {
     api.get('/access', async (req, res) => {
         if (limited(req)) return res.status(429).set('Retry-After', '60').json({ success: false, admin: false });
         const admin = isReady() && await who(req) === 'admin';
-        res.json({ success: true, admin });
+        const identity = admin ? null : passcodeLogin.identityOf(req);
+        res.json(identity ? { success: true, admin, identity } : { success: true, admin });
     });
     // Everything below needs the administrator session, except that the hub reader key may read the alerts (see READER_PATH).
     const readKey = readerKey(options.readKey);
@@ -780,6 +819,14 @@ function createRouters(options) {
     api.use((req, res, next) => {
         if (['GET', 'HEAD'].includes(req.method) && READER_PATH.test(req.path) && readerKeyMatches(req, readKey)) {
             console.log(`[AiHankAppsHub] reader key: ${req.method} ${req.path}`);
+            return ready(req, res, next);
+        }
+        const passcodeId = passcodeLogin.identityOf(req);
+        if (passcodeId) {
+            req.hubIdentity = passcodeId;
+            if (!['GET', 'HEAD'].includes(req.method)) {
+                passcodeLogin.audit(req, passcodeId, 'management_api', req.method + ' ' + req.path);
+            }
             return ready(req, res, next);
         }
         return adminOnly(req, res, next);

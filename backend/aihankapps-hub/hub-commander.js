@@ -1,4 +1,4 @@
-/* global document, window, fetch, navigator */
+/* global document, window, fetch, navigator, URL */
 (function () {
   'use strict';
 
@@ -122,6 +122,17 @@
     return data;
   }
 
+  async function apiRaw(path, file) {
+    const response = await fetch(endpoint + path, { method: 'POST', credentials: 'same-origin',
+      cache: 'no-store', headers: { 'Content-Type': file.type }, body: file });
+    const data = await response.json().catch(() => null);
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403) { chatEpoch++; document.dispatchEvent(new window.Event('hub-chat-forbidden')); }
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
+    return data;
+  }
   function mount(el) {
     const section = node('section', 'commander-seat');
     const heading = node('header', 'commander-head');
@@ -137,9 +148,30 @@
     // 跟值班總指揮說 (#43): Hank talks to the duty muse here; Claude's notes are grey small text.
     // Everything renders through textContent — message text is never HTML.
     const chatBox = node('div', 'commander-chat');
+    const chatHead = node('div', 'commander-chat-head');
     const chatTitle = node('h3', 'commander-chat-title', '跟值班總指揮說');
+    // Hank #104 (看板 #129): reset for the resizable chat box (handle below the list).
+    const chatResetSize = node('button', 'commander-chat-reset-size', '回復預設大小');
+    chatResetSize.type = 'button';
+    chatHead.append(chatTitle, chatResetSize);
     const chatList = node('div', 'commander-chat-list');
     chatList.setAttribute('aria-live', 'polite');
+    // Hank #102 (看板 #129): shown only when a new message arrives while the
+    // reader is scrolled up; clicking it is what scrolls to the bottom.
+    const chatNewBtn = node('button', 'commander-chat-new', '有新訊息 ↓');
+    chatNewBtn.type = 'button';
+    chatNewBtn.hidden = true;
+    // Hank #104: drag handle for the chat box itself — vertical drag resizes
+    // the message area height, the corner grip also resizes the box width.
+    const chatResize = node('div', 'commander-chat-resize');
+    chatResize.setAttribute('role', 'separator');
+    chatResize.setAttribute('aria-label', '拖曳調整對話框大小（上下調高度，右下角可調寬度，雙擊回復預設）');
+    chatResize.setAttribute('tabindex', '0');
+    const chatResizeGrip = node('span', 'commander-chat-resize-grip', '⠿');
+    chatResizeGrip.setAttribute('aria-hidden', 'true');
+    const chatResizeCorner = node('span', 'commander-chat-resize-corner', '◢');
+    chatResizeCorner.setAttribute('aria-hidden', 'true');
+    chatResize.append(chatResizeGrip, chatResizeCorner);
     const chatNote = node('p', 'commander-chat-note');
     chatNote.setAttribute('role', 'status');
     const chatForm = node('div', 'commander-chat-form');
@@ -152,7 +184,8 @@
     const chatSend = node('button', 'btn commander-chat-send', '送出');
     chatSend.type = 'button';
     chatForm.append(chatInput, chatSend);
-    chatBox.append(chatTitle, chatList, chatNote, chatForm);
+    const chatPreview = node('div', 'commander-chat-preview'); chatPreview.hidden = true;
+    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatPreview, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
     // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
     // only the title row shows; the toggle expands the full summary in place.
@@ -179,6 +212,93 @@
     section.append(heading, status, ops, chatBox, history, stale, list, more);
     el.prepend(section);
     const chatMessages = new Map();
+    // Hank #102/#104 (看板 #129): scroll + size state. Near-bottom readers
+    // follow new messages; scrolled-up readers keep their exact scrollTop.
+    const nearBottom = () =>
+      chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight <= 80;
+    function scrollChatBottom() {
+      chatList.scrollTop = chatList.scrollHeight;
+      chatNewBtn.hidden = true;
+    }
+    chatNewBtn.addEventListener('click', scrollChatBottom);
+    chatList.addEventListener('scroll', () => { if (nearBottom()) chatNewBtn.hidden = true; });
+    // Resizable chat box: height (message area) + width (whole box), clamped
+    // inside the section/viewport, remembered in localStorage, resettable.
+    // Resizing never touches the draft, focus or scrollTop.
+    const sizeKey = 'hub-commander-chat-size';
+    const clampSize = (h, w) => {
+      const maxH = Math.max(220, Math.min(900, (window.innerHeight || 800) * 0.8));
+      const maxW = Math.max(260, section.clientWidth || window.innerWidth || 1280);
+      return {
+        h: h == null ? null : Math.round(Math.min(maxH, Math.max(180, h))),
+        w: w == null ? null : Math.round(Math.min(maxW, Math.max(260, w))),
+      };
+    };
+    let chatSize = { h: null, w: null };
+    function applyChatSize(save) {
+      const top = chatList.scrollTop;
+      if (!chatList.style) chatList.style = {};
+      if (!chatBox.style) chatBox.style = {};
+      chatList.style.height = chatSize.h == null ? '' : chatSize.h + 'px';
+      chatList.style.maxHeight = chatSize.h == null ? '' : 'none';
+      chatBox.style.width = chatSize.w == null ? '' : chatSize.w + 'px';
+      chatList.scrollTop = top;
+      if (save) {
+        try {
+          if (chatSize.h == null && chatSize.w == null) window.localStorage.removeItem(sizeKey);
+          else window.localStorage.setItem(sizeKey, JSON.stringify(chatSize));
+        } catch (_) { /* storage unavailable: size just is not remembered */ }
+      }
+    }
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(sizeKey) || 'null');
+      if (saved) chatSize = clampSize(
+        typeof saved.h === 'number' ? saved.h : null,
+        typeof saved.w === 'number' ? saved.w : null);
+    } catch (_) { /* no saved size */ }
+    applyChatSize(false);
+    function resetChatSize() { chatSize = { h: null, w: null }; applyChatSize(true); }
+    chatResetSize.addEventListener('click', resetChatSize);
+    chatResize.addEventListener('dblclick', resetChatSize);
+    chatResize.addEventListener('pointerdown', event => {
+      if (event.button != null && event.button !== 0) return;
+      const corner = event.target === chatResizeCorner;
+      const startX = event.clientX || 0;
+      const startY = event.clientY || 0;
+      const startH = chatSize.h != null ? chatSize.h : (chatList.clientHeight || 420);
+      const startW = chatSize.w != null ? chatSize.w : (chatBox.clientWidth || section.clientWidth || 600);
+      if (event.preventDefault) event.preventDefault();
+      const move = e => {
+        chatSize = clampSize(startH + ((e.clientY || 0) - startY),
+          corner ? startW + ((e.clientX || 0) - startX) : chatSize.w);
+        applyChatSize(false);
+      };
+      const up = () => {
+        if (document.removeEventListener) {
+          document.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', up);
+        }
+        applyChatSize(true);
+      };
+      if (document.addEventListener) {
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up);
+        document.addEventListener('pointercancel', up);
+      }
+    });
+    chatResize.addEventListener('keydown', event => {
+      const step = event.shiftKey ? 40 : 16;
+      const curH = chatSize.h != null ? chatSize.h : (chatList.clientHeight || 420);
+      const curW = chatSize.w != null ? chatSize.w : (chatBox.clientWidth || 600);
+      if (event.key === 'ArrowDown') chatSize = clampSize(curH + step, chatSize.w);
+      else if (event.key === 'ArrowUp') chatSize = clampSize(curH - step, chatSize.w);
+      else if (event.key === 'ArrowRight') chatSize = clampSize(chatSize.h, curW + step);
+      else if (event.key === 'ArrowLeft') chatSize = clampSize(chatSize.h, curW - step);
+      else return;
+      if (event.preventDefault) event.preventDefault();
+      applyChatSize(true);
+    });
     let chatSeq = 0;
     let chatHolder = undefined; // undefined = not read yet; null = empty seat
     let chatMe = 'hank';
@@ -224,7 +344,9 @@
         : message.author === 'commander' ? 'is-claude' : 'is-holder';
       const item = node('div', 'commander-chat-msg ' + side);
       const meta = node('div', 'commander-chat-meta');
-      const idBtn = node('button', 'commander-chat-id', '#' + message.id);
+      // Hank #102 (看板 #129): never a bare "#100" — that reads as task card
+      // #100. The label says 訊息 #100; body task refs (#100) stay clickable.
+      const idBtn = node('button', 'commander-chat-id', '訊息 #' + message.id);
       idBtn.type = 'button';
       idBtn.title = '複製引用（中樞訊息 #' + message.id + '），貼給 Claude 就能查這則';
       idBtn.setAttribute('aria-label', idBtn.title);
@@ -260,9 +382,8 @@
         item.append(editor, row);
         return item;
       }
-      const bodyEl = node('p', 'commander-chat-body');
-      bodyEl.append(...richText(message.body));
-      item.append(bodyEl);
+      if (message.image) { const img = node('img', 'commander-chat-image'); img.src = endpoint + '/commander/chat/' + message.id + '/image'; img.alt = '訊息附圖'; img.setAttribute('loading', 'lazy'); item.append(img); }
+      if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
         const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
@@ -294,19 +415,30 @@
       if (foot.children.length && !message.edited) item.append(foot);
       return item;
     }
-    function renderChat(force) {
+    function renderChat(force, opts) {
       // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
       // 新訊息等視窗關閉後下一輪輪詢再畫。失權清除（force）例外：舊訊息必須
       // 立刻從畫面消失，不能因彈窗開著就留著（Dot 安全審必修）。
       if (!force && window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) {
         return;
       }
+      // Hank #102 (看板 #129): rebuilding the list must not reset the Y
+      // scroll. Only stick to the bottom when the reader already was near
+      // it, just sent a message (opts.stick), or this is the first paint;
+      // otherwise restore scrollTop exactly and flag new arrivals.
+      const firstPaint = !chatList.children || chatList.children.length === 0;
+      const stick = force || firstPaint || (opts && opts.stick) || nearBottom();
+      const prevTop = chatList.scrollTop;
       const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
       chatList.replaceChildren(...ordered.map(chatItem));
       if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
       chatInput.setAttribute('placeholder', chatHolder === null
         ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
-      chatList.scrollTop = chatList.scrollHeight;
+      if (stick) scrollChatBottom();
+      else {
+        chatList.scrollTop = prevTop;
+        if (opts && opts.hasNew) chatNewBtn.hidden = false;
+      }
     }
     async function pollChat() {
       if (disposed || document.visibilityState !== 'visible') return;
@@ -318,9 +450,14 @@
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
         drafts.verify(data.me, 'commander');
-        for (const message of data.messages) chatMessages.set(message.id, message);
+        const knownMax = chatMessages.size ? Math.max(...chatMessages.keys()) : 0;
+        let hasNew = false;
+        for (const message of data.messages) {
+          if (message.id > knownMax && knownMax > 0) hasNew = true;
+          chatMessages.set(message.id, message);
+        }
         chatSeq = Math.max(chatSeq, data.seq || 0);
-        if (editingId === null) renderChat();
+        if (editingId === null) renderChat(false, { hasNew });
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
       opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
@@ -340,24 +477,70 @@
         }
       }
     }
+    const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
+    const CHAT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    let pendingImage = null; // { file, url }
+    function clearPendingImage() {
+      if (pendingImage) URL.revokeObjectURL(pendingImage.url);
+      pendingImage = null;
+      chatPreview.hidden = true;
+      chatPreview.replaceChildren();
+    }
+    function showPendingImage(file) {
+      clearPendingImage();
+      const url = URL.createObjectURL(file);
+      pendingImage = { file, url };
+      const img = node('img', 'commander-chat-preview-img');
+      img.src = url;
+      img.alt = '待送出的圖片預覽';
+      const remove = node('button', 'btn commander-chat-preview-remove', '移除圖片');
+      remove.type = 'button';
+      remove.addEventListener('click', () => { clearPendingImage(); chatNote.textContent = ''; });
+      chatPreview.append(img, remove);
+      chatPreview.hidden = false;
+    }
+    chatInput.addEventListener('paste', event => {
+      const items = event.clipboardData && event.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.kind !== 'file') continue;
+        event.preventDefault();
+        const file = item.getAsFile();
+        if (!file || !CHAT_IMAGE_TYPES.includes(file.type)) {
+          chatNote.textContent = '只能貼上 PNG、JPEG、GIF 或 WebP 圖片';
+          return;
+        }
+        if (file.size > CHAT_IMAGE_MAX) {
+          chatNote.textContent = '圖片太大了，上限 3MB';
+          return;
+        }
+        showPendingImage(file);
+        chatNote.textContent = '已貼上圖片，送出前可以移除';
+        return;
+      }
+    });
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
-      if (!body) return;
+      if (!body && !pendingImage) return;
+      const epoch = chatEpoch; const pending = pendingImage;
       chatSend.disabled = true;
       try {
-        const data = await chatApi('/commander/chat', { body });
+        const data = pending ? await apiRaw('/commander/chat/image', new Blob([JSON.stringify({ body, type: pending.file.type }) + '\n', pending.file], { type: 'application/octet-stream' })) : await chatApi('/commander/chat', { body });
+        if (epoch !== chatEpoch || disposed || pendingImage !== pending) return;
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
-        drafts.set('commander-chat', '');
+        drafts.set('commander-chat', ''); clearPendingImage();
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
-        renderChat();
+        renderChat(false, { stick: true }); // own send always goes to bottom
       } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
       chatSend.disabled = false;
     });
     let disposed = false;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; chatInput.value = ''; drafts.set('commander-chat', ''); clearPendingImage(); renderChat(true); };
+    document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;
       if (disposed) return;

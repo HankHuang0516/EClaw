@@ -145,7 +145,8 @@
 
   function mount(el) {
     const controller = new AbortController();
-    let tasks = [], selected = 'open', opener, detailSeq = 0;
+    let tasks = [], selected = 'open', opener, detailSeq = 0, schedQ = '', schedFilter = 'all';
+    const schedOpen = new Set();
     const section = node('section','task-board'), summary = node('header','task-board-summary');
     summary.append(node('h1','','任務看板'),node('p','','總指揮把任務放上來，Muse 自己接；寫程式交給 Dot，Muse 審查合併、實際驗證，最後交總指揮驗收。'));
     const legend = node('aside','task-legend');
@@ -174,6 +175,66 @@
     const closeTask=()=>{ ++detailSeq; if(dialog.open) dialog.close(); dialog.replaceChildren(); };
     const offClear=drafts.onClear ? drafts.onClear(closeTask) : null;
     const schedule=node('section','task-schedule'); schedule.setAttribute('aria-label','排程任務');
+    // #133 EClaw 同款排程 UI：參考 portal/shared/style.css .card/.toggle-switch/--primary/--radius-pill。
+    const schedHead=node('div','task-schedule-head');
+    schedHead.append(node('h2','','排程任務'),node('span','task-schedule-note','狀態唯讀（中樞無啟停 API，不做假開關）'));
+    const schedTools=node('div','task-schedule-tools');
+    const schedSearch=node('input','task-schedule-search'); schedSearch.type='search';
+    schedSearch.placeholder='搜尋排程名稱或編號'; schedSearch.setAttribute('aria-label',schedSearch.placeholder);
+    schedSearch.addEventListener('input',()=>{schedQ=schedSearch.value.trim().toLowerCase();paintSchedule();});
+    const schedFilters=node('div','task-schedule-filters'); schedFilters.setAttribute('role','group'); schedFilters.setAttribute('aria-label','篩選排程狀態');
+    for(const [value,label] of [['all','全部'],['on','啟用'],['off','停用'],['stale','停滯']]){
+      const b=button(label,()=>{schedFilter=value;for(const x of schedFilters.children)x.setAttribute('aria-pressed',String(x===b));paintSchedule();},'task-schedule-filter');
+      b.dataset.filter=value; b.setAttribute('aria-pressed',String(value==='all')); schedFilters.append(b);}
+    schedTools.append(schedSearch,schedFilters);
+    const schedList=node('div','task-schedule-grid');
+    schedule.append(schedHead,schedTools,schedList);
+    const SCHEDULE=[[29,'每30分鐘'],[30,'每小時'],[36,'每小時'],[60,'每小時'],[77,'每2小時'],[15,'每2小時'],[35,'未知（已結案仍在跑）'],[108,'每小時']];
+    function paintSchedule(){
+      const items=SCHEDULE.map(([sid,freq])=>{const t=tasks.find(x=>x.id===sid);
+        const off=sid===15; const stale=!!(t&&t.stale);
+        return {sid,freq,t,off,stale,name:t?t.title:('#'+sid+' 排程'),owner:t?(t.claimedBy||'未知'):'未知',
+          state:off?'停用/收尾':stale?'停滯':t?(labels[t.status]||t.status):'未知'};});
+      for(const name of ['FB上架線','Threads上架線','Dcard上架線','蝦皮上架線'])
+        items.push({sid:null,freq:'未知',t:null,off:false,stale:false,name,owner:'未知',state:'未知（無常駐卡）'});
+      const shown=items.filter(it=>{
+        if(schedFilter==='on'&&it.off)return false;
+        if(schedFilter==='off'&&!it.off)return false;
+        if(schedFilter==='stale'&&!it.stale)return false;
+        return !schedQ||it.name.toLowerCase().includes(schedQ)||String(it.sid||'').includes(schedQ.replace(/^#/,''));});
+      schedList.replaceChildren();
+      if(!shown.length){schedList.append(node('p','task-board-empty','沒有符合條件的排程'));return;}
+      for(const it of shown){
+        const key=it.sid?('#'+it.sid):it.name;
+        const el=node('article','task-schedule-card'+(it.off?' is-off':'')+(it.stale?' is-stale':''));
+        el.tabIndex=0; el.setAttribute('aria-label',key+' '+it.name+' '+it.state);
+        const top=node('div','task-schedule-top');
+        const icon=node('span','task-schedule-icon'); icon.setAttribute('aria-hidden','true');
+        icon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+        const title=node('h3','task-schedule-name',(it.sid?'#'+it.sid+' ':'')+it.name);
+        const pill=node('span','task-schedule-pill '+(it.off?'is-off':it.stale?'is-stale':'is-on'),it.state);
+        const sw=node('span','task-schedule-switch'+(it.off?'':' is-on')); sw.setAttribute('aria-hidden','true');
+        sw.append(node('span','task-schedule-knob'));
+        top.append(icon,title,pill,sw);
+        const meta=node('dl','task-schedule-meta');
+        for(const [k,v] of [['負責',it.owner],['頻率',it.freq],['下次','未知'],['上一輪結果','未知（看卡上回報）']]){
+          const d=node('div'); d.append(node('dt','',k),node('dd','',v)); meta.append(d);}
+        const actions=node('div','task-schedule-actions');
+        const detail=node('div','task-schedule-detail');
+        detail.hidden=!schedOpen.has(key);
+        detail.append(node('p','',it.t?('看板狀態：'+(labels[it.t.status]||it.t.status)+'｜上次更新：'+elapsed(it.t.lastEventAt,Date.now())+(it.stale?'｜⚠ 超過 6 小時沒動':'')+'｜啟停唯讀，中樞無安全 API'):'無常駐看板卡，欄位未知；啟停唯讀，中樞無安全 API'));
+        const toggle=button(detail.hidden?'展開詳情':'收合詳情',()=>{
+          detail.hidden=!detail.hidden;
+          if(detail.hidden)schedOpen.delete(key);else schedOpen.add(key);
+          toggle.textContent=detail.hidden?'展開詳情':'收合詳情';
+          toggle.setAttribute('aria-expanded',String(!detail.hidden));},'task-schedule-toggle');
+        toggle.setAttribute('aria-expanded',String(!detail.hidden));
+        actions.append(toggle);
+        if(it.t)actions.append(button('看卡 #'+it.sid,e=>showDetail(it.t.id,e.currentTarget),'task-schedule-link'));
+        el.append(top,meta,detail,actions);
+        schedList.append(el);
+      }
+    }
     section.append(summary,schedule,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
@@ -206,13 +267,7 @@
         return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
       status.textContent=shown.length?'顯示 '+shown.length+' 件任務':'沒有符合條件的任務。';
-      const SCHEDULE=[[29,'每30分鐘'],[30,'每小時'],[36,'每小時'],[60,'每小時'],[77,'每2小時'],[15,'每2小時（已停用/收尾）'],[35,'露天第四條（已結案仍在跑）'],[108,'露天第四條重啟（每小時）']];
-      const SCHEDULE_IDS=SCHEDULE.map(([id])=>id);
-      schedule.replaceChildren(node('h2','','排程任務'));
-      for(const [sid,freq] of SCHEDULE){const t=tasks.find(x=>x.id===sid);const row=node('p','task-schedule-row');
-        row.textContent=t?('#'+sid+' '+t.title+'｜負責 '+(t.claimedBy||'未知')+'｜頻率 '+freq+'｜狀態 '+(labels[t.status]||t.status)+(t.stale?'｜⚠停滯':'')+'｜下次：未知｜上一輪結果：未知（看卡上回報）'):('#'+sid+' '+freq+'｜未知（卡不在清單）');
-        if(t){const b=button('看卡 #'+sid,()=>showDetail(t.id),'task-schedule-link');row.append(' ',b);}
-        schedule.append(row);} for(const name of ['FB上架線','Threads上架線','Dcard上架線','蝦皮上架線']){const row=node('p','task-schedule-row');row.textContent=name+'｜負責：未知｜頻率：未知｜下次：未知｜上一輪結果：未知（無常駐卡）';schedule.append(row);}
+      paintSchedule();
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
         const list=shown.filter(t=>colOf(t)===id);

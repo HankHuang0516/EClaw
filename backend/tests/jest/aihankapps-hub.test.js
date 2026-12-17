@@ -68,7 +68,7 @@ function fakePool(overrides = {}) {
         probesRecent: [{ service: 'eclaw', at: new Date(Math.floor(NOW / 300000) * 300000), checks: 5, failures: 1, ms_total: 400 }],
         probesDaily: [{ service: 'eclaw', day: '2026-11-10', checks: 100, failures: 5, ms_total: 9500 }, { service: 'eclaw', day: '2026-10-01', checks: 10, failures: 10, ms_total: 0 }],
         // problem reports and the alert schedule's notes (aihankapps-hub-inbox.js)
-        regclass: [{ t: 'present' }], eclawFeedback: [], fraudItems: [], betaItems: [], hubFeedback: [], hubNotes: [], hubMutes: [], hubAcks: [],
+        regclass: [{ t: 'present' }], eclawFeedback: [], fraudItems: [], betaItems: [], hubFeedback: [], hubNotes: [], hubMutes: [], hubAcks: [], hubDecisions: [],
         ...overrides,
     };
     const pool = { log: [], params: {}, released: 0, connected: 0, direct: [] };
@@ -76,7 +76,7 @@ function fakePool(overrides = {}) {
     const pick = key => { if (tables[key] instanceof Error) throw tables[key]; return { rows: tables[key] }; };
     const answer = (sql, values) => {
         if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
-        const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
+        const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
             : sql.includes('MIN(day)') ? 'trafficFirst' : sql.includes('FROM app_portfolio_traffic_daily') ? 'trafficRows'
             : sql.includes('FROM app_portfolio_likes') ? 'likes' : sql.includes('FROM app_portfolio_comments') ? 'comments' : sql.includes('FROM app_portfolio_beta_feedback') ? 'beta'
@@ -133,12 +133,13 @@ describe('admin hub: who gets in', () => {
         const { app, stats } = mount();
         for (const url of ['/AiHankApps/hub/', '/AiHankApps/hub', '/AiHankApps/hub/index.html']) {
             const res = await browser((await request(app)).get(url));
+            // 看板 #121: anonymous navigation is sent to the passcode login page, none of the page data.
             expect(res.status).toBe(302);
-            expect(res.headers.location).toBe('/portal/?return_to=%2FAiHankApps%2Fhub%2F');
+            expect(res.headers.location).toBe('/AiHankApps/hub/login');
+            expect(res.text).not.toContain('hub-app.js');
             expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
-            expect(res.text).not.toContain('管理中樞');
         }
-        for (const file of Object.keys(hub.PAGE_FILES).filter(name => name !== 'index.html')) {
+        for (const file of Object.keys(hub.PAGE_FILES).filter(name => name !== 'index.html' && name !== 'hub-passcode-login.js')) {
             const res = await (await request(app)).get('/AiHankApps/hub/' + file);
             expect(res.status).toBe(401);
             expect(res.body).toEqual({ success: false, error: 'Not authenticated' });
@@ -1714,7 +1715,10 @@ describe('admin hub: how it is wired in', () => {
         // following it without signing in leads to the sign-in page, which comes back here
         const { app } = mount();
         const res = await browser((await request(app)).get('/AiHankApps/hub/'));
-        expect([res.status, res.headers.location]).toEqual([302, hub.LOGIN_URL]);
+        expect(res.status).toBe(302); expect(res.headers.location).toBe('/AiHankApps/hub/login');
+        const loginPage = await browser((await request(app)).get('/AiHankApps/hub/login'));
+        expect(loginPage.status).toBe(200); expect(loginPage.text).toContain('id="passcode-login"');
+        expect(loginPage.text).not.toContain('hub-app.js');
         expect(hub.LOGIN_URL).toBe('/portal/?return_to=%2FAiHankApps%2Fhub%2F');
     });
 });
