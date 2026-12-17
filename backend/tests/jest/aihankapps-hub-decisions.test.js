@@ -66,6 +66,35 @@ expect(pool.events[0][2]).toContain('#alerts');
 await expect(decisions.replyDecision(pool, d.id, { answer: '再答'})).rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED'});
 });
 
+test('commander close (12/17「讓值班自己決定」): closes with reason on card, no double close, shape checked', async () => {
+const pool = fakePool();
+const d = await decisions.createDecision(pool, 'commander', { taskId: 15, title: '續跑或結案', question: '原價查價要續跑還是結案？'});
+await expect(decisions.closeDecision(pool, d.id, 'commander', { note: '' })).rejects.toMatchObject({ code: 'DECISION_SHAPE'});
+await expect(decisions.closeDecision(pool, d.id, 'commander', { note: 'x', extra: 1 })).rejects.toMatchObject({ code: 'DECISION_SHAPE'});
+await expect(decisions.closeDecision(pool, d.id, 'commander', { note: 'key sk-abcdefghijklmnop' })).rejects.toMatchObject({ code: 'DECISION_SENSITIVE'});
+const r = await decisions.closeDecision(pool, d.id, 'commander', { note: '6 輪完成條件全達，結案' });
+expect(r.status).toBe('decided');
+expect(r.answer).toBe('值班決定（commander）：6 輪完成條件全達，結案');
+expect(pool.events).toHaveLength(1);
+expect(pool.events[0][0]).toBe(15);
+expect(pool.events[0][1]).toBe('commander');
+expect(pool.events[0][3]).toContain('待裁決警示由值班結案：6 輪完成條件全達');
+expect(pool.events[0][3]).toContain('decision #' + d.id);
+await expect(decisions.closeDecision(pool, d.id, 'commander', { note: '再結一次' })).rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED'});
+await expect(decisions.replyDecision(pool, d.id, { answer: '續跑' })).rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED'});
+});
+test('list hides open decisions whose card is accepted/cancelled; #15 seed only once ever', async () => {
+const seen = [];
+const query = async (sql, values) => { seen.push([sql, values]); return /to_regclass/.test(sql) ? { rows: [{ t: 'x' }] } : { rows: [] }; };
+await decisions.listDecisions(query);
+expect(seen[1][0]).toMatch(/status = 'open' AND NOT EXISTS \(SELECT 1 FROM aihankapps_hub_tasks t\s+WHERE t\.id = aihankapps_hub_decisions\.task_id AND t\.status IN \('accepted', 'cancelled'\)\)/);
+const sqls = [];
+const pool = { query: async (sql, values) => { sqls.push(sql); return { rows: [] }; } };
+await decisions.prepare(pool);
+const seed = sqls.find(x => /SELECT 15/.test(x));
+expect(seed).toMatch(/AND NOT EXISTS \(SELECT 1 FROM aihankapps_hub_decisions WHERE task_id = 15 AND question_key = \$1\)/);
+});
+
 test('protected-pr: dedupe same head, head change updates, merge closes, non-protected skipped', async () => {
 const pool = fakePool();
 const base = { taskId: 119, pr: 5730, head: '458803ceb', protectedFiles: ['backend/aihankapps-hub.js'], reason: '執行器第6條', queue: 1 };
