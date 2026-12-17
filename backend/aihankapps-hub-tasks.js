@@ -127,7 +127,7 @@ function shape(body, names) {
 function allowedTransitions(task) {
     const byStatus = {
         open: ['claimed', 'blocked', 'cancelled'],
-        claimed: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        claimed: ['coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         verifying: ['coding', 'awaiting_acceptance', 'blocked', 'cancelled'],
@@ -310,6 +310,23 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
+    } else if (from === 'claimed' && to === 'reviewing' && (owner || isCoder || maySupervise)) {
+        // #167: a designated takeover (e.g. a Dot tracking card claimed by a muse who is not the
+        // coder) may attach the PR and go straight to reviewing, instead of a meaningless
+        // claimed→coding hop that dispatch never asked for. The reviewer alone may not do this
+        // for the writer, and a PR URL is mandatory so reviewing always names what awaits merge.
+        if (!prUrl) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['prUrl'], example: { to, prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' },
+                    hint: 'claimed 直接轉審查中必須帶 prUrl；還沒有 PR 就先轉 coding' }));
+        }
+        if (task.repo && prUrlRepo(prUrl).toLowerCase() !== String(task.repo).trim().toLowerCase()) {
+            fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
+                example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
+        }
+        next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (task.kind === 'code') next.coder = coder;
+        if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
     } else if (from === 'claimed' && to === 'verifying' && task.kind !== 'code' && task.reviewer &&
         (owner || maySupervise)) {
         // #141: a non-code executor hands the card to its checker (no mergeSha — nothing merged);
@@ -414,7 +431,10 @@ function decideTransition(task, actor, input, holder = null) {
             fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
                 { missingFields: [required], example: { to, [required]: '…' } }));
         }
-        fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder));
+        fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder,
+            from === 'claimed' && to === 'reviewing'
+                ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
+                : {}));
     }
     if (next.status !== 'blocked') {
         next.blocked_from = null;
