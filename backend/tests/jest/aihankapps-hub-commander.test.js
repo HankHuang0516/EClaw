@@ -317,21 +317,23 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-6', 'alert.resolve', { id: 'fb-eclaw-1557', note: 'x' }).expect(403);
     });
 
-    test('hourly limits: 60 total, 4 deploy, 20 merge, 2 pace.kick', async () => {
+    test('hourly limits: 60 total, 20 merge, 2 pace.kick; kids.deploy unlimited and not counted (12/17)', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
-        for (let i = 0; i < 4; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
-        const limited = await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(429);
-        expect(limited.body.detail).toMatchObject({ reason: 'rate_limit', scope: 'kids.deploy', remaining: 0 });
+        for (let i = 0; i < 8; i++) await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'bpmf', branch: 'bpmf/main' }).expect(201);
+        for (let i = 0; i < 20; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
+        const limited = await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 99, head: 'abcdef123' }).expect(429);
+        expect(limited.body.detail).toMatchObject({ reason: 'rate_limit', scope: 'pr.merge', remaining: 0 });
         expect(limited.body.detail.nextAvailableAt).toBeGreaterThan(EPOCH);
         expect(limited.headers['retry-after']).toBeDefined();
-        for (let i = 0; i < 20; i++) await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: i + 1, head: 'abcdef123' }).expect(201);
-        await sendCmd(client, 'muse-5', 'pr.merge', { repo: 'HankHuang0516/EClaw', number: 99, head: 'abcdef123' }).expect(429);
         for (let i = 0; i < 2; i++) await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(201);
         await sendCmd(client, 'muse-5', 'pace.kick', {}).expect(429);
-        // Fill to the 60/hour total with a cheap verb.
-        while (pool.data.commands.length < 60) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        // Fill to the 60/hour total with a cheap verb; the 8 deploys do not count toward it.
+        const counted = () => pool.data.commands.filter(c => c.verb !== 'kids.deploy').length;
+        while (counted() < 60) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
         await sendCmd(client, 'muse-5', 'pace.report', {}).expect(429);
+        // A full total still lets a deploy through.
+        await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'chinesewords' }).expect(201);
     });
 
     test('queued/result are console-only; output is capped and secrets masked', async () => {
