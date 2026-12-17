@@ -173,7 +173,8 @@
     // detailSeq 遞增作廢進行中的詳情請求，晚到的舊回應不會把內容寫回。
     const closeTask=()=>{ ++detailSeq; if(dialog.open) dialog.close(); dialog.replaceChildren(); };
     const offClear=drafts.onClear ? drafts.onClear(closeTask) : null;
-    section.append(summary,toolbar,status,tabs,board,legend,dialog);
+    const schedule=node('section','task-schedule'); schedule.setAttribute('aria-label','排程任務');
+    section.append(summary,schedule,toolbar,status,tabs,board,legend,dialog);
     el.replaceChildren(section);
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
     const disposeCommander = window.HubCommander ? window.HubCommander.mount(el) : null;
@@ -205,6 +206,11 @@
         return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
       status.textContent=shown.length?'顯示 '+shown.length+' 件任務':'沒有符合條件的任務。';
+      const SCHEDULE_IDS=[29,30,36,60,77,15];
+      schedule.replaceChildren(node('h2','','排程任務'));
+      for(const sid of SCHEDULE_IDS){const t=tasks.find(x=>x.id===sid);const row=node('p','task-schedule-row');
+        row.textContent=t?('#'+sid+' '+t.title+'｜負責 '+(t.claimedBy||'未知')+'｜狀態 '+(labels[t.status]||t.status)+'｜頻率/下次/上一輪：未知（看卡上回報）'):('#'+sid+' 未知（卡不在清單）');
+        schedule.append(row);}
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
         const list=shown.filter(t=>colOf(t)===id);
@@ -220,7 +226,9 @@
         h.append(counts);
         col.setAttribute('aria-labelledby',h.id);
         col.append(h,node('p','task-board-meta',actors[i] || ''));
-        for(const t of list) col.append(card(t,showDetail));
+        const visible=(id==='accepted'||id==='cancelled')?list.slice(0,10):list;
+        for(const t of visible) col.append(card(t,showDetail));
+        if(visible.length<list.length) col.append(node('p','task-board-empty','只顯示最近 10 件，共 '+list.length+' 件，搜尋可找舊卡'));
         if(!list.length) col.append(node('p','task-board-empty','目前沒有任務'));
         cols.append(col);
         const tab=button(label+' '+list.length,e=>{
