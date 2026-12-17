@@ -197,6 +197,11 @@ describe('task board transition graph', () => {
     const task = { id: 1, kind: 'code', claimed_by: OWN, coder: 'dot', pr_urls: [], blocked_by: 'dot', blocked_from: 'coding' };
     const rows = [
         ['claimed', 'coding', OWN, 'coding', 'info'],
+        // #167: claimed may attach a PR and go straight to reviewing (assignee/coder/seat).
+        ['claimed', 'reviewing', OWN, 'reviewing', null],
+        ['claimed', 'reviewing', 'dot', 'reviewing', 'review'],
+        ['claimed', 'reviewing', 'commander', 'reviewing', 'review'],
+        ['claimed', 'reviewing', 'admin', 'reviewing', 'review'],
         ['coding', 'reviewing', 'dot', 'reviewing', 'review'],
         // #49 gap 1: after Dot delivers, the assignee or the commander takes the card over from coding.
         ['coding', 'reviewing', OWN, 'reviewing', null],
@@ -295,6 +300,7 @@ describe('task board transition graph', () => {
         ['reviewing', 'coding', OWN, 'note'],
         ['reviewing', 'verifying', OWN, 'mergeSha'],
         ['claimed', 'awaiting_acceptance', OWN, 'evidence'],
+        ['claimed', 'reviewing', OWN, 'prUrl'],
         ['verifying', 'awaiting_acceptance', OWN, 'evidence'],
         ['awaiting_acceptance', 'reopened', 'commander', 'note'],
         ['claimed', 'blocked', OWN, 'note'],
@@ -619,6 +625,40 @@ describe('V2 priority and same-status notes', () => {
         await move(client, 1, 'commander', 'accepted').expect(200);
         const before = structuredClone(pool.data);
         expect((await note(client, 1, 'muse-12', { note: '結案後留言' }).expect(409)).body.error).toBe('TASK_TRANSITION');
+        expect(pool.data).toEqual(before);
+    });
+
+    test('#167 claimed card goes straight to reviewing with a PR; counterexamples stay refused', async () => {
+        const { client, pool } = await setup({ holder: 'muse-10' });
+        // Dot tracking card: coder dot, designated takeover muse-7, verifier muse-11.
+        await create(client, 'commander', { ...BODY, repo: 'example/demo',
+            requirements: '寫：dot｜驗：muse-11\nDot PR 追蹤' }).expect(201);
+        await claim(client, 1, 'muse-7').expect(200);
+        // No PR URL: refused, and the error names the missing field and the next step.
+        const noPr = await move(client, 1, 'muse-7', 'reviewing', { note: '掛 PR' }).expect(409);
+        expect(noPr.body.error).toBe('TASK_TRANSITION');
+        expect(noPr.body.detail.missingFields).toEqual(['prUrl']);
+        expect(noPr.body.detail.hint).toContain('prUrl');
+        // Reviewer and non-participant may not do it for the writer.
+        const byReviewer = await move(client, 1, 'muse-11', 'reviewing', { prUrl: PR }).expect(409);
+        expect(byReviewer.body.detail.hint).toContain('不能代轉');
+        await move(client, 1, 'muse-12', 'reviewing', { prUrl: PR }).expect(409);
+        // PR from another repo is refused.
+        expect((await move(client, 1, 'muse-7', 'reviewing',
+            { prUrl: 'https://github.com/other/repo/pull/9' }).expect(400)).body.detail.reason).toBe('pr_repo_mismatch');
+        // Unauthenticated is still 401.
+        await client.post(API + '/1/transition').send({ to: 'reviewing', prUrl: PR }).expect(401);
+        // The takeover attaches the PR and lands in reviewing, waiting on the seat.
+        const reviewing = await move(client, 1, 'muse-7', 'reviewing', { prUrl: PR, note: 'Dot PR 已開' }).expect(200);
+        expect(reviewing.body.task).toMatchObject({ status: 'reviewing', prUrls: [PR], currentPrUrl: PR,
+            waitingFor: 'muse-10', coder: 'dot', claimedBy: 'muse-7' });
+        const read = await detail(client, 1).expect(200);
+        expect(read.body.task.prUrls).toEqual([PR]);
+        expect(read.body.events.at(-1)).toMatchObject({ actor: 'muse-7', fromStatus: 'claimed', toStatus: 'reviewing' });
+        // A closed card cannot be moved to reviewing.
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        const before = structuredClone(pool.data);
+        await move(client, 1, 'muse-7', 'reviewing', { prUrl: PR }).expect(409);
         expect(pool.data).toEqual(before);
     });
 
