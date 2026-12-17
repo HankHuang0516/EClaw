@@ -5,10 +5,12 @@
 // 用法：
 //   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>
 //   node tools/aihankapps-hub/hub-task.js create <任務.json>
-//   node tools/aihankapps-hub/hub-task.js pr-url <任務編號> <GitHub PR 網址>  （審查中補掛換掉的新 PR，看板 #135）
+//   node tools/aihankapps-hub/hub-task.js pr-url <任務編號> <GitHub PR 網址>  （審查中／驗證中／等驗收補掛新 PR 或第二支 PR，看板 #135／#143）
 // create 的 JSON 檔格式同建卡 API：title、requirements、acceptance、kind（code／ops／verify／other），
-// 可選 repo、priority、coder（'dot' 或 'muse-N'）、reviewer（'muse-M'，不可與 coder 相同）；
-// requirements 第一行寫「寫：muse-N｜審：muse-M」也可，伺服器會解析（欄位優先）。
+// 可選 repo、priority、coder（'dot' 或 'muse-N'，只限 code 卡）、reviewer（'muse-M'，
+// 不可與 coder 相同；非 code 卡也可設，核對者可留言／轉狀態，看板 #141）；
+// requirements 第一行寫「寫：muse-N｜審：muse-M」也可，非 code 卡寫「執行：muse-N｜核對：muse-M」，
+// 伺服器會解析 reviewer（欄位優先）。
 // 通行碼讀 ~/.aihankapps-hub/passcode（不印出、不進參數列）；上傳送圖片原始位元組，
 // 檔名放 ?filename=，Content-Type 依副檔名。HUB_TASK_BASE 可改指向本機測試服務。
 const fs = require('fs');

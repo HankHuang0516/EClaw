@@ -166,6 +166,8 @@
     generic(n) { return '<b>' + esc(n.label) + '</b>'; }
   };
   const SHAPE = { commander: 'ag-cmd', agent: 'ag-agent', platform: 'ag-plat', tool: 'ag-tool' };
+  // 總攬四個數字（Agent 總數在 overviewDetail 的標籤）跟公開頁同一套算法（看板 #131）：公開端點的
+  // overviewOf() 照同一規則數公開節點，同步測試把兩邊放在同一份快照上對數字。改這裡要一起改那邊。
   function counts(snap) {
     const c = { working: 0, waiting: 0, stuck: 0 };
     snap.nodes.forEach(n => { if (n.kind !== 'agent') return; if (n.status === 'working') c.working++; else if (n.status === 'waiting') c.waiting++; else if (n.status === 'stuck' || n.status === 'offline') c.stuck++; });
@@ -237,7 +239,7 @@
     }
     if (n.comm) stats.push(stat('溝通頻率', n.comm.perHour + ' 次／時'));
     (n.meta || []).forEach(r => stats.push(stat(r[0], r[1])));
-    return head(n.label, n.role || '', s[0], s[1]) + bars.join('') + (stats.length ? '<div class="ag-stats">' + stats.join('') + '</div>' : '') +
+    return head(n.label, (n.role||'')+(snap.holder===n.id?' 總指揮/值班':''), s[0], s[1]) + bars.join('') + (stats.length ? '<div class="ag-stats">' + stats.join('') + '</div>' : '') +
       relations(snap, n.id) + '<h4>相關動態</h4>' + feed(snap.events, e => e.node === n.id);
   }
   function linkDetail(snap, l) {
@@ -267,11 +269,14 @@
     });
     return rows.length ? '<h4>用量：誰還能接工作</h4><div class="ag-uses">' + rows.join('') + '</div>' : '';
   }
-  function overviewDetail(snap) {
+  function overviewDetail(snap, holder) {
     const c = counts(snap), agents = snap.nodes.filter(n => n.kind === 'agent'), plats = snap.nodes.filter(n => n.kind === 'platform');
     const listed = plats.reduce((s, p) => s + ((p.work && p.work.done24h) || 0), 0);
+    // 值班 holder 跟公開頁同一個（#131）：holder 在節點清單裡才寫代號，空席/不在清單寫「空席」，
+    // 跟星圖合併圓的判定一致（layout）。24 小時上架與用量表只在中樞，公開頁不帶（私密）。
+    const hn = holder && agents.find(n => n.id === holder);
     return head('總覽', '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，衛星＝24 小時工作量，Muse 旁的「＋億」＝額外符元剩餘（實心＝每週用完、正在用；每個 Muse 的用量也列在下面的用量表）。', agents.length + ' 個 Agent', 'ok') +
-      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('24 小時上架', num(listed) + ' 件') + '</div>' +
+      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + stat('24 小時上架', num(listed) + ' 件') + '</div>' +
       usageTable(agents) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
@@ -694,6 +699,7 @@
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
   }
   function html(snap, meta, tasks, holder) {
+    snap.holder=holder;
     const pos = layout(snap, holder);
     const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
@@ -986,10 +992,10 @@
       else if (kind === 'link' && snap.links[+v]) { aside.innerHTML = linkDetail(snap, snap.links[+v]); mark('.ag-link[data-link="' + (+v) + '"]'); }
       else if (kind === 'fly') { aside.innerHTML = flywheelDetail(snap); mark('.ag-flychip'); }
       else if (kind === 'task') { const t = items().find(x => String(x.id) === String(v));
-        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now()); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap); }
+        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now()); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder); }
       else if (kind === 'taskmore') { aside.innerHTML = taskMoreDetailHtml(v, holderItems(v), Date.now());
         mark('.ag-tmore[data-holder="' + v + '"]'); }
-      else aside.innerHTML = overviewDetail(snap);
+      else aside.innerHTML = overviewDetail(snap, holder);
       sel = [kind, v];
       // 開著的任務明細記在模組層級：背景重畫、從看板返回後還開著（那張任務還在的話）
       replayState.openTask = kind === 'task' ? v : null;
@@ -1119,5 +1125,5 @@
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, rowTitle, animateHolder, seatState };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
 })();

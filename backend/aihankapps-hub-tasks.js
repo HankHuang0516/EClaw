@@ -131,7 +131,7 @@ function allowedTransitions(task) {
         coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         verifying: ['coding', 'awaiting_acceptance', 'blocked', 'cancelled'],
-        awaiting_acceptance: ['accepted', 'coding', 'reopened', 'blocked', 'cancelled'],
+        awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
         blocked: [task.blocked_from, 'cancelled'].filter(Boolean),
         accepted: [], cancelled: [],
     };
@@ -181,7 +181,9 @@ function parseRoles(requirements) {
     const firstLine = String(requirements || '').split('\n', 1)[0];
     const coder = /(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/.exec(firstLine);
     // 12/17 merge-then-E2E: 「驗：muse-M」 names the same role as 「審：」 — the agent who tests it after the merge.
-    const reviewer = /(?:^|[｜|])\s*(?:審|驗)：\s*(muse-\d+)/.exec(firstLine);
+    // #141: non-code cards name the same role 「核對：muse-M」 (e.g. 「執行：muse-8｜核對：muse-13」);
+    // the executor is whoever claims the card, so 執行 is not stored as coder.
+    const reviewer = /(?:^|[｜|])\s*(?:審|驗|核對)：\s*(muse-\d+)/.exec(firstLine);
     return { coder: coder ? coder[1] : undefined, reviewer: reviewer ? reviewer[1] : undefined };
 }
 function newTask(actor, body, holder = null) {
@@ -195,9 +197,10 @@ function newTask(actor, body, holder = null) {
     const reviewer = body.reviewer === undefined ? parsed.reviewer : body.reviewer;
     if (coder !== undefined && coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
     if (reviewer !== undefined && reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
-    // Roles only make sense on code cards; a muse coder must name a different muse to review,
-    // so nobody can review their own work by omission.
-    if ((coder || reviewer) && body.kind !== 'code') fail('TASK_SHAPE');
+    // #141: coder only makes sense on code cards, but every kind may name a reviewer (驗的人)
+    // so the checker can note/attach/transition on verify/ops/other cards too. A muse coder
+    // must name a different muse to review, so nobody can review their own work by omission.
+    if (coder && body.kind !== 'code') fail('TASK_SHAPE');
     if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
     if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
     return {
@@ -307,6 +310,19 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
+    } else if (from === 'claimed' && to === 'verifying' && task.kind !== 'code' && task.reviewer &&
+        (owner || maySupervise)) {
+        // #141: a non-code executor hands the card to its checker (no mergeSha — nothing merged);
+        // waitingFor follows the status to the reviewer.
+        if (task.reviewer !== actor) message = notice(actor, task.reviewer, 'info',
+            actorName + '：已交核對，請逐條核對附證據');
+    } else if (from === 'verifying' && to === 'claimed' && task.kind !== 'code' &&
+        (isReviewer || maySupervise) && note) {
+        // #141: the checker found a problem on a non-code card — back to the executor (claimed),
+        // the non-code counterpart of verifying→coding.
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(actor, task.claimed_by, 'info', actorName + '：核對退回，原因請看任務紀錄');
+        }
     } else if (from === 'reviewing' && to === 'coding' && (worker || maySupervise) && note && coder) {
         message = toCoder('審查退回，原因請看任務紀錄');
     } else if (['claimed', 'coding', 'reviewing'].includes(from) && to === 'verifying' && mergeSha &&
@@ -325,6 +341,32 @@ function decideTransition(task, actor, input, holder = null) {
         // E2E found a problem: back to the writer (no slot check — returned work is always accepted); the fix goes
         // through the same PR → merge → verify loop.
         message = toCoder('E2E 驗證退回，原因請看任務紀錄');
+    } else if (from === 'awaiting_acceptance' && to === 'verifying') {
+        // #138: evidence too thin to accept — the seat holder or the verifier sends the card back
+        // to verifying to collect the missing proof, instead of it sitting in awaiting_acceptance
+        // (where only accepted/coding were reachable). The note must name the missing evidence.
+        // waitingFor follows the status (reviewer), the verify lane holds no coder slot, and
+        // coder/prUrls/mergeSha/attachments/evidence are untouched. The coder may not use this
+        // to bounce their own card, and nobody else may either.
+        if (actor !== holder && !isReviewer) {
+            fail('TASK_FORBIDDEN', transitionDetail(task, to, 'evidence_return_forbidden', holder,
+                { whoCanTransition: [holder, task.reviewer].filter(Boolean) }));
+        }
+        if (!note) {
+            fail('TASK_SHAPE', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['note'], example: { to, note: '缺：逐條 E2E 截圖…' } }));
+        }
+        if (reviewer && reviewer !== actor) {
+            message = notice(actor, reviewer, 'info', actorName + '：證據不足退回驗證中，缺項請看任務紀錄');
+        } else if (holder && holder !== actor) {
+            message = notice(actor, holder, 'info', actor + '：證據不足退回驗證中補證據，缺項請看任務紀錄');
+        }
+    } else if (from === 'awaiting_acceptance' && to === 'claimed' && maySupervise && note && !coder) {
+        // #141: acceptance return on a non-code card goes back to the executor, not to coding.
+        if (ownSubmission) fail('TASK_FORBIDDEN');
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回修正，原因請看任務紀錄');
+        }
     } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
         // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
         if (ownSubmission) fail('TASK_FORBIDDEN');
@@ -392,7 +434,7 @@ function decideTransition(task, actor, input, holder = null) {
         // already pinned the original; claimed_by/coder by then name someone else).
         if (task.submitted_by == null) next.submitted_by = task.claimed_by;
         if (task.submitted_coder == null) next.submitted_coder = coder;
-    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed'].includes(next.status)) {
+    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed', 'verifying'].includes(next.status)) {
         next.submitted_by = null;
         next.submitted_coder = null;
     }
@@ -525,6 +567,11 @@ async function claim(pool, id, actor, now, holder = null) {
             fail('TASK_TAKEN', transitionDetail(open, 'claimed', 'already_claimed', holder,
                 { claimedBy: open.claimed_by }));
         }
+        if (open.reviewer && open.reviewer === actor) {
+            // #141: the checker may not claim (and then self-verify) their own card.
+            fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'reviewer_cannot_claim', holder,
+                { whoCanTransition: 'muse（驗的人 ' + open.reviewer + ' 除外）' }));
+        }
         if (open.coder && open.coder !== 'dot' && open.coder !== actor) {
             fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'designated_coder_only', holder,
                 { whoCanTransition: open.coder }));
@@ -575,14 +622,16 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     }).catch(constraintError);
 }
 
-// #135: a replacement PR opened while the card sits in reviewing could not be attached
-// (re-sending the reviewing transition 409s), so patrols had to recognise cards by PR title.
-// This attaches a prUrl without touching status, waitingFor or slots: only the coder, the
-// seat holder, commander or admin, only while reviewing, only a well-formed GitHub PR URL
-// whose repo matches the card's repo (a card without a repo accepts any repo — there is
-// nothing to match against, and the event log still records who attached what).
-// Re-sending the same URL is idempotent; old links stay, the newly attached one is last
-// (= current, see present().currentPrUrl). This grants no transition or PATCH rights.
+// #135/#143: a replacement or second PR opened after the card left coding could not be
+// attached (re-sending the reviewing transition 409s; #140's second PR arrived while
+// verifying), so patrols had to recognise cards by PR title. This attaches a prUrl without
+// touching status, waitingFor, coder/reviewer, mergeSha or slots: only the coder, the seat
+// holder, commander or admin, only while reviewing/verifying/awaiting_acceptance, only a
+// well-formed GitHub PR URL whose repo matches the card's repo (a card without a repo
+// accepts any repo — there is nothing to match against, and the event log still records
+// who attached what). Links are de-duplicated; the newly attached one moves last
+// (= current, see present().currentPrUrl), re-sending the current one is idempotent.
+// This grants no transition or PATCH rights.
 async function addPrUrl(pool, id, actor, body, now, holder = null) {
     shape(body, ['prUrl']);
     const prUrl = safePrUrl(body.prUrl);
@@ -602,19 +651,21 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
-        if (task.status !== 'reviewing') {
-            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'pr_url_attach_requires_reviewing', holder,
-                { hint: '補掛 prUrl 只在審查中；寫程式中請照常轉審查中並帶 prUrl' }));
+        if (!['reviewing', 'verifying', 'awaiting_acceptance'].includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status,
+                'pr_url_attach_requires_reviewing_or_later', holder,
+                { allowedStatuses: ['reviewing', 'verifying', 'awaiting_acceptance'],
+                    hint: '補掛 prUrl 只在審查中／驗證中／等驗收；寫程式中請照常轉審查中並帶 prUrl' }));
         }
         if (task.repo && prUrlRepo(prUrl).toLowerCase() !== String(task.repo).trim().toLowerCase()) {
             fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
                 example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
         }
-        const existing = (Array.isArray(task.pr_urls) ? task.pr_urls : [])
-            .map(url => String(url).replace(/\/$/, ''));
-        if (existing.includes(prUrl)) return present(task, now(), holder);
+        const existing = [...new Set((Array.isArray(task.pr_urls) ? task.pr_urls : [])
+            .map(url => String(url).replace(/\/$/, '')))];
+        if (existing.at(-1) === prUrl) return present(task, now(), holder);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET pr_urls = $2, updated_at = clock_timestamp()
-            WHERE id = $1 RETURNING *`, [id, [...existing, prUrl]])).rows[0];
+            WHERE id = $1 RETURNING *`, [id, [...existing.filter(url => url !== prUrl), prUrl]])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, task.status,
             '補掛現行 PR：' + prUrl);
         return present(updated, now(), holder);
@@ -635,8 +686,11 @@ function roleUpdateInput(task, actor, body, holder = null) {
     const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
     if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
     if (reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
-    if ((coder || reviewer) && task.kind !== 'code') fail('TASK_SHAPE');
+    // #141: reviewer may be (re)assigned on any kind; coder stays code-only, and the checker
+    // may not be the executor who already claimed the card.
+    if (coder && task.kind !== 'code') fail('TASK_SHAPE');
     if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (reviewer && task.claimed_by && reviewer === task.claimed_by) fail('TASK_SHAPE');
     if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
     return { coder, reviewer, reason: safeText(body.reason) };
 }
