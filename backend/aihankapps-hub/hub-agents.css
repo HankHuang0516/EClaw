@@ -231,4 +231,4 @@
 
 .ag-name.nk-agent b{display:block!important;visibility:visible!important;opacity:1!important}
 
-.is-many .ag-name.nk-agent,.is-rings2 .ag-name.nk-agent{display:flex!important}
+.ag-name.is-holder-name{display:flex!important;z-index:9}
