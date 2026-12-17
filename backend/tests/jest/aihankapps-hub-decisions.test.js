@@ -6,8 +6,24 @@ const rows = [], events = [];
 const pool = {
 rows, events,
 async query(sql, params = []) {
+if (/to_regclass/.test(sql)) return { rows: [{ t: 'aihankapps_hub_decisions'}]};
 if (/CREATE|INSERT INTO aihankapps_hub_decisions \(task_id, title, question, options, question_key, created_by\)\s+SELECT/.test(sql)) return { rows: []};
-if (/SELECT id, status FROM aihankapps_hub_tasks/.test(sql)) return { rows: [15,119].includes(params[0])? [{ id: params[0], status: 'reviewing'}]: []};
+if (/SELECT id, status FROM aihankapps_hub_tasks/.test(sql)) return { rows: [15,119,120].includes(params[0])? [{ id: params[0], status: 'coding'}]: []};
+if (/FROM aihankapps_hub_decisions WHERE task_id/.test(sql)) {
+const want = /status = 'decided'/.test(sql) ? 'decided' : 'open';
+const found = rows.filter(r => r.task_id === params[0] && r.question_key === params[1] && r.status === want);
+return { rows: found.length ? [found[found.length - 1]] : []};
+}
+if (/UPDATE aihankapps_hub_decisions SET title =/.test(sql)) {
+const row = rows.find(r => r.id === params[0]);
+row.title = params[1]; row.question = params[2]; row.options = params[3]; row.meta = JSON.parse(params[4]);
+row.status = params[5]; row.answer = params[6]; if (params[5] === 'decided') row.answered_at = new Date();
+row.updated_at = new Date(); return { rows: [row]};
+}
+if (/UPDATE aihankapps_hub_decisions SET meta =/.test(sql)) {
+const row = rows.find(r => r.id === params[0]); row.meta = JSON.parse(params[1]); row.updated_at = new Date();
+return { rows: [row]};
+}
 if (/UPDATE aihankapps_hub_decisions SET status='decided'/.test(sql)) {
 const row = rows.find(r => r.task_id === params[0] && r.question_key === params[1] && r.status === 'open');
 if (!row) return { rows: []};
@@ -15,6 +31,13 @@ row.status = 'decided'; row.answer = params[2]; row.meta = JSON.parse(params[3])
 return { rows: [row]};
 }
 if (/INSERT INTO aihankapps_hub_decisions/.test(sql)) {
+if (params[6] === 'mac-escalation') {
+const [task_id, title, question, options, question_key, created_by, kind, meta, status, answer] = params;
+let row = rows.find(r => r.task_id === task_id && r.question_key === question_key && r.status === 'open');
+if (row) { row.title = title; row.question = question; row.options = options; row.meta = JSON.parse(meta); row.status = status; row.answer = answer; }
+else { row = { id: rows.length + 1, task_id, title, question, options, question_key, created_by, kind, meta: JSON.parse(meta), status, answer, created_at: new Date(), updated_at: new Date(), answered_at: status === 'decided' ? new Date() : null}; rows.push(row);}
+return { rows: [row]};
+}
 const [task_id, title, question, options, question_key, created_by, meta] = params; const kind = meta ? 'protected-pr' : 'decision';
 let row = rows.find(r => r.task_id === task_id && r.question_key === question_key && r.status === 'open');
 if (row) { row.title = title; row.question = question; row.options = options; if (meta) row.meta = JSON.parse(meta);}
@@ -88,5 +111,113 @@ await decisions.listDecisions(pool);
 expect(sqls.every(sql => /^\s*SELECT\b/i.test(sql))).toBe(true);
 const missing = { async query() { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; } };
 await expect(decisions.listDecisions(missing)).resolves.toEqual([]);
+});
+
+const macBase = { taskId: 120, escalationId: 4242, title: '合併受保護 PR', reason: '值班不能自己合併受保護路徑', action: 'Mac 合併 PR 並帶卡號' };
+
+test('mac-escalation: create shows all fields, dedupe same task+escalation, content update same row', async () => {
+const pool = fakePool();
+const a = await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+expect(a.kind).toBe('mac-escalation'); expect(a.status).toBe('open');
+expect(a.macStatus).toBe('sent'); expect(a.escalationId).toBe('4242'); expect(a.waitingFor).toBe('mac');
+expect(a.question).toContain('看板 #120'); expect(a.question).toContain('急件 #4242');
+expect(a.question).toContain('為什麼值班不能自己做'); expect(a.question).toContain('要 Mac 做什麼');
+expect(a.question).toContain('目前等：Mac'); expect(a.alertUrl).toContain('#alerts');
+expect(pool.events).toHaveLength(1); expect(pool.events[0][1]).toBe('muse-10');
+const b = await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+expect(b.id).toBe(a.id); expect(pool.rows).toHaveLength(1); expect(pool.events).toHaveLength(1);
+const c = await decisions.macEscalationAlert(pool, 'commander', { ...macBase, action: 'Mac 合併 PR 並回報 mergeSha' });
+expect(c.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
+expect(c.question).toContain('mergeSha'); expect(pool.events).toHaveLength(2);
+});
+
+test('mac-escalation: muse/commander cannot forge Mac status, attempt traced on card', async () => {
+const pool = fakePool();
+const a = await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+await expect(decisions.macEscalationAlert(pool, 'muse-4', { taskId: 120, escalationId: 4242, status: 'done', note: '假裝完成' }))
+.rejects.toMatchObject({ code: 'DECISION_FORBIDDEN', status: 403 });
+await expect(decisions.macEscalationAlert(pool, 'commander', { taskId: 120, escalationId: 4242, status: 'received' }))
+.rejects.toMatchObject({ code: 'DECISION_FORBIDDEN' });
+await expect(decisions.macEscalationAlert(pool, 'duet-ro', macBase)).rejects.toMatchObject({ code: 'DECISION_FORBIDDEN' });
+expect(pool.rows[0].status).toBe('open'); expect(pool.rows[0].meta.macStatus).toBe('sent');
+const traces = pool.events.filter(e => String(e[3]).includes('DECISION_FORBIDDEN'));
+expect(traces).toHaveLength(2); expect(traces[0][1]).toBe('muse-4');
+expect(a.id).toBe(pool.rows[0].id);
+});
+
+test('mac-escalation: console received/processing/returned sync to card, done auto-closes with conclusion', async () => {
+const pool = fakePool();
+const a = await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+const r = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: '4242', status: 'received' });
+expect(r.id).toBe(a.id); expect(r.macStatus).toBe('received'); expect(r.waitingFor).toBe('mac');
+const again = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'received' });
+expect(again.id).toBe(a.id);
+const eventsAfterDup = pool.events.length;
+const proc = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'processing' });
+expect(proc.macStatus).toBe('processing'); expect(pool.events.length).toBe(eventsAfterDup + 1);
+const ret = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'returned', note: '缺 CI 證據' });
+expect(ret.status).toBe('open'); expect(ret.waitingFor).toBe('duty'); expect(ret.question).toContain('缺 CI 證據');
+const resent = await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+expect(resent.id).toBe(a.id); expect(resent.macStatus).toBe('sent'); expect(resent.waitingFor).toBe('mac');
+const done = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'done', note: '已合併 abc1234' });
+expect(done.status).toBe('decided'); expect(done.answer).toContain('已合併');
+expect(pool.rows).toHaveLength(1);
+const last = pool.events[pool.events.length - 1];
+expect(last[1]).toBe('console'); expect(String(last[3])).toContain('警示自動關閉'); expect(String(last[3])).toContain('#alerts');
+const doneAgain = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'done' });
+expect(doneAgain.id).toBe(a.id); expect(doneAgain.status).toBe('decided'); expect(pool.rows).toHaveLength(1);
+await expect(decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'received' }))
+.rejects.toMatchObject({ code: 'DECISION_MAC_ESCALATION_CLOSED', status: 409 });
+expect(pool.rows[0].status).toBe('decided');
+});
+
+test('mac-escalation: Hank reply syncs to card but does not close; only Mac done closes', async () => {
+const pool = fakePool();
+const a = await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+const r = await decisions.replyDecision(pool, a.id, { answer: '先合併這張' });
+expect(r.status).toBe('open'); expect(r.meta.hankReply).toBe('先合併這張');
+const hankEvent = pool.events.find(e => String(e[2]).includes('先合併這張')); // reply 事件 actor 在 SQL 寫死 hank，params 為 [taskId, status, note]
+expect(hankEvent).toBeTruthy(); expect(String(hankEvent[2])).toContain('先合併這張');
+const done = await decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 4242, status: 'done', note: '完成' });
+expect(done.status).toBe('decided'); expect(done.meta.hankReply).toBe('先合併這張');
+});
+
+test('mac-escalation: failures are explicit and traced, never silently sent', async () => {
+const pool = fakePool();
+await expect(decisions.macEscalationAlert(pool, 'muse-10', { ...macBase, reason: 'key sk-abcdefghijklmnop' }))
+.rejects.toMatchObject({ code: 'DECISION_SENSITIVE' });
+expect(pool.rows).toHaveLength(0);
+expect(pool.events).toHaveLength(1);
+expect(String(pool.events[0][3])).toContain('未當已送出');
+expect(String(pool.events[0][3])).not.toContain('sk-abcdefghijklmnop');
+await expect(decisions.macEscalationAlert(pool, 'console', { taskId: 120, escalationId: 9999, status: 'received' }))
+.rejects.toMatchObject({ code: 'DECISION_MAC_ESCALATION_NOT_FOUND', status: 404 });
+await expect(decisions.macEscalationAlert(pool, 'muse-10', { ...macBase, taskId: 999 }))
+.rejects.toMatchObject({ code: 'DECISION_TASK_NOT_FOUND' });
+await expect(decisions.macEscalationAlert(pool, 'muse-10', { ...macBase, waitingFor: 'hank' }))
+.rejects.toMatchObject({ code: 'DECISION_SHAPE' });
+await expect(decisions.macEscalationAlert(pool, 'muse-10', { ...macBase, escalationId: 'bad id!' }))
+.rejects.toMatchObject({ code: 'DECISION_SHAPE' });
+const broken = fakePool();
+const orig = broken.query.bind(broken);
+broken.query = async (sql, params) => {
+if (/INSERT INTO aihankapps_hub_decisions/.test(sql)) throw new Error('db down');
+return orig(sql, params);
+};
+await expect(decisions.macEscalationAlert(broken, 'muse-10', macBase))
+.rejects.toMatchObject({ code: 'DECISION_MAC_ESCALATION_FAILED', status: 503 });
+expect(broken.rows).toHaveLength(0);
+expect(broken.events.some(e => String(e[3]).includes('DECISION_MAC_ESCALATION_FAILED'))).toBe(true);
+});
+
+test('mac-escalation: overdue alert carries escalation reminder and next step', async () => {
+const pool = fakePool();
+await decisions.macEscalationAlert(pool, 'muse-10', macBase);
+pool.rows[0].created_at = new Date(Date.now() - 2 * 3600000);
+const listed = await decisions.listDecisions(pool);
+const mac = listed.find(d => d.kind === 'mac-escalation');
+expect(mac.overdue).toBe(true); expect(mac.waitingFor).toBe('mac');
+expect(mac.escalation).toContain('逾時升級'); expect(mac.escalation).toContain('下一手');
+expect(mac.escalation).toContain('值班與 Mac');
 });
 });
