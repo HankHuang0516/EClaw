@@ -24,7 +24,7 @@ function app(pool, now) {
     mod.mount(a);
     a.use((req, res, next) => {
         const id = mod.identityOf(req);
-        if (id && login.isForbiddenForPasscode(req.path)) return res.status(403).json({ success: false, identity: id });
+        if (id && login.isForbiddenForPasscode(req.path, req.method)) return res.status(403).json({ success: false, identity: id });
         return next();
     });
     a.get('/data', (req, res) => {
@@ -81,5 +81,15 @@ describe('passcode login (#121)', () => {
         const a = app(fakePool());
         const r = await supertest(a).post('/passcode/login').set('Origin', 'https://evil.example').send({ passcode: pass('muse-9') });
         expect(r.status).toBe(403);
+    });
+    test('Hank-only writes stay closed to a passcode session; reading them stays open (Mac review)', () => {
+        for (const [method, path] of [['POST', '/acks'], ['DELETE', '/acks/some-ref'], ['POST', '/mutes'], ['DELETE', '/mutes/x'],
+            ['POST', '/qa/timehut/comments'], ['POST', '/stray-map/review/photos/1/decision'], ['POST', '/stray-map/review/appeals/2/decision'],
+            ['post', '/stray-map/review/reports/3/decision'], ['GET', '/seat'], ['POST', '/mailbox/enroll-codes']]) {
+            expect([method, path, login.isForbiddenForPasscode(path, method)]).toEqual([method, path, true]);
+        }
+        for (const [method, path] of [['GET', '/data'], ['GET', '/alerts'], ['GET', '/stray-map/review/photos'], ['HEAD', '/acks'], ['POST', '/tasks/1/note']]) {
+            expect([method, path, login.isForbiddenForPasscode(path, method)]).toEqual([method, path, false]);
+        }
     });
 });

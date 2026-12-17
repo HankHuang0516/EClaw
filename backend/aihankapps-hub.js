@@ -745,7 +745,7 @@ function createRouters(options) {
     passcodeLogin.mount(api);
     api.use(async (req, res, next) => {
         const id = passcodeLogin.identityOf(req);
-        if (id && hubPasscodeLogin.isForbiddenForPasscode(req.path)) {
+        if (id && hubPasscodeLogin.isForbiddenForPasscode(req.path, req.method)) {
             await passcodeLogin.audit(req, id, 'passcode_forbidden', req.method + ' ' + req.path);
             return res.status(403).json({ success: false, error: 'Passcode session cannot use this route', identity: id });
         }

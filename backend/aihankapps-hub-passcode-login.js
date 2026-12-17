@@ -58,7 +58,19 @@ const FORBIDDEN = [
     /^\/seat(\/|$)/,                          // seat + master switch (/seat/switch)
     /^\/passcode\/(permissions|role|identity)(\/|$)/, // change own permissions (no such route; stay closed)
 ];
-const isForbiddenForPasscode = path => FORBIDDEN.some(re => re.test(path || ''));
+// Writes that are Hank's own answers or reach outside the hub stay with the administrator session (Mac review of 看板 #121):
+// alert confirmations and countermeasures (/acks) are shown and read by the tools as Hank's word; mutes hide alerts from him;
+// 拾光 (Timehut) review comments are his batch review; stray-map photo/appeal/report decisions change the public map.
+// Reading them stays open.
+const HANK_ONLY_WRITES = [
+    /^\/acks(\/|$)/,
+    /^\/mutes(\/|$)/,
+    /^\/qa\/timehut(\/|$)/,
+    /^\/stray-map\/review(\/|$)/,
+];
+const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
+const isForbiddenForPasscode = (path, method = 'GET') => FORBIDDEN.some(re => re.test(path || ''))
+    || (!READ_METHODS.includes(String(method).toUpperCase()) && HANK_ONLY_WRITES.some(re => re.test(path || '')));
 
 function create({ getPool, secret, now = Date.now, version, disabled } = {}) {
     const revoked = new Map(); // jti -> exp
