@@ -112,8 +112,9 @@ function mcpEnv(env = process.env) {
 // mobile_open_url still reports ok (#681/#701 screenshots were the FRE page, not the target).
 // Before the first Android open, set Chrome's testing flags via adb (fixed argv, no user input,
 // serial only from sim-manager's env): --disable-fre skips the welcome/sign-in flow. The debug-app
-// selection is what lets Chrome read /data/local/tmp/chrome-command-line. Best effort: the open
-// step still verifies the landing screen below and fails honestly if FRE is still showing.
+// selection is what lets Chrome read /data/local/tmp/chrome-command-line. Best effort only:
+// on the shared Play-image emulator the adb flags do not take effect (Mac selftest 急件714),
+// so closing FRE relies on tapping the skip button in verifyAndroidOpen below, not on adb.
 function adbBin(env = process.env) {
     if (env.ADB_BIN) return env.ADB_BIN;
     const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
@@ -177,14 +178,29 @@ function elementCenter(element) {
     return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
 }
 
+// Shared emulator: listing elements often fails the first time with 'no XML content found'
+// (Mac selftest 急件714, twice); waiting 1.5s and retrying succeeds within 2 tries. Every
+// element read goes through here: retry that error up to 3 times, other errors fail at once.
+async function listElements(device, call, deadline, sleep) {
+    for (let retry = 0; ; retry++) {
+        if (deadline && Date.now() > deadline) throw new Error('SIM_TIMEOUT');
+        let out; let error = null;
+        try {
+            out = await call({ name: MCP_TOOLS.elements, arguments: { device } });
+            error = toolError(out);
+        } catch (e) { error = String(e.message || e); }
+        if (!error) return out;
+        if (!/no XML content found/i.test(error) || retry >= 3) throw new Error(error);
+        await sleep(1500);
+    }
+}
+
 async function verifyAndroidOpen(step, device, call, deadline, sleep) {
     let dismissed = false;
     let reopened = false;
     for (let attempt = 0; attempt < 5; attempt++) {
         if (Date.now() > deadline) throw new Error('SIM_TIMEOUT');
-        const out = await call({ name: MCP_TOOLS.elements, arguments: { device } });
-        const error = toolError(out);
-        if (error) throw new Error(error);
+        const out = await listElements(device, call, deadline, sleep);
         const { texts, elements } = parseElements(out);
         const labels = elements.map(e => [e.text, e.label, e.name, e.value].filter(Boolean).join(' '));
         const fre = FRE_MARKERS.test(texts.join('\n')) || labels.some(label => FRE_MARKERS.test(label));
@@ -240,7 +256,9 @@ async function runSteps(steps, device, platform, call, deadline, { sleep = ms =>
                 screen = parseScreenSize(sizeOut);
                 if (!screen) throw new Error('SIM_SCREEN_UNKNOWN');
             }
-            const out = await call(toolCall(step, device, platform, screen));
+            const out = step.action === 'elements'
+                ? await listElements(device, call, deadline, sleep)
+                : await call(toolCall(step, device, platform, screen));
             const error = toolError(out);
             if (error) throw new Error(error);
             if (step.action === 'open' && platform === 'android') {
@@ -427,6 +445,6 @@ if (require.main === module) {
 }
 
 module.exports = { MCP_TOOLS, MCP_BIN, toolCall, parseScreenSize, deviceFor, imageKind, toolError,
-    adbBin, androidChromePrepArgs, prepareAndroidChrome, parseElements, verifyAndroidOpen,
+    adbBin, androidChromePrepArgs, prepareAndroidChrome, parseElements, listElements, verifyAndroidOpen,
     mcpEnv, runSteps, startMcp,
     simManagerArgs, runChild, runOnce };

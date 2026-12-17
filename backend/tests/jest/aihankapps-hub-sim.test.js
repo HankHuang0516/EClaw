@@ -195,6 +195,40 @@ describe('android Chrome first-run (#144 return 2)', () => {
         expect(results[0]).toMatchObject({ ok: false, error: 'SIM_ANDROID_CHROME_FIRST_RUN' });
     });
 
+    test('no XML content found retries after 1.5s, in elements step and open verify', async () => {
+        const noXml = { isError: true, content: [{ type: 'text', text: 'no XML content found' }] };
+        const sleeps = [];
+        const sleep = async ms => { sleeps.push(ms); };
+        let n = 0;
+        const results = await sim.runSteps([{ action: 'elements' }], 'Pixel_8', 'android',
+            async () => (++n < 3 ? noXml : page), Date.now() + 10000, { sleep });
+        expect(results[0].ok).toBe(true);
+        expect(n).toBe(3);
+        expect(sleeps).toEqual([1500, 1500]);
+        // Open verification reads elements through the same retry.
+        const queue = [noXml, fre, page, page];
+        const opened = await sim.runSteps(
+            [{ action: 'open', url: 'https://example.com/' }], 'Pixel_8', 'android',
+            async call => call.name === 'mobile_list_elements_on_screen' ? queue.shift() : { content: [] },
+            Date.now() + 10000, { sleep });
+        expect(opened[0].ok).toBe(true);
+    });
+
+    test('no XML still failing after 3 retries is a failed step; other errors do not retry', async () => {
+        const noXml = { isError: true, content: [{ type: 'text', text: 'no XML content found' }] };
+        let n = 0;
+        const results = await sim.runSteps([{ action: 'elements' }], 'Pixel_8', 'android',
+            async () => { n++; return noXml; }, Date.now() + 10000, noSleep);
+        expect(results[0]).toMatchObject({ ok: false, error: 'no XML content found' });
+        expect(n).toBe(4); // first try + 3 retries
+        let m = 0;
+        const other = await sim.runSteps([{ action: 'elements' }], 'Pixel_8', 'android',
+            async () => { m++; return { isError: true, content: [{ type: 'text', text: 'Device not found' }] }; },
+            Date.now() + 10000, noSleep);
+        expect(other[0].ok).toBe(false);
+        expect(m).toBe(1);
+    });
+
     test('ios open does not run Android FRE verification', async () => {
         const calls = [];
         const results = await sim.runSteps(
