@@ -1107,7 +1107,9 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         // reviewing is ACTIVE: reassigning to the busy muse is refused.
         expect((await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(409)).body.error).toBe('TASK_LIMIT');
         await move(client, 1, HOLDER, 'verifying', { mergeSha: SHA }).expect(200);
-        await move(client, 1, 'muse-8', 'awaiting_acceptance', { evidence: '驗證通過' }).expect(200);
+        // #106 防自轉（#5725）：有另一位驗的人時寫的人不能自己轉等驗收，由驗的人（這裡是值班）轉。
+        await move(client, 1, 'muse-8', 'awaiting_acceptance', { evidence: '驗證通過' }).expect(409);
+        await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: '驗證通過' }).expect(200);
         // awaiting_acceptance occupies no slot: the same reassign now succeeds.
         const res = await patch(client, 1, HOLDER, { coder: 'muse-2' }).expect(200);
         expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', status: 'awaiting_acceptance' });

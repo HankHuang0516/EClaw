@@ -302,6 +302,21 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-5', 'escalate', { text: '需要 Claude 看' }).expect(201);
     });
 
+    test('alert verbs (v1.7): list, raise and resolve hub alerts through the executor', async () => {
+        const { client } = await seated();
+        await enable(client).expect(200);
+        await sendCmd(client, 'muse-5', 'alert.list', {}).expect(201);
+        await sendCmd(client, 'muse-5', 'alert.list', { all: true }).expect(400);
+        await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card15-decision', title: '請決定 #15', ask: 'A／B／C' }).expect(201);
+        await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'Bad Slug', title: 't', ask: 'a' }).expect(400);
+        await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card15-decision', title: '請決定 #15' }).expect(400);
+        await sendCmd(client, 'muse-5', 'alert.resolve', { id: 'fb-eclaw-1557', note: 'Hank 中樞對話 #86 說撤掉' }).expect(201);
+        await sendCmd(client, 'muse-5', 'alert.resolve', { id: 'fb-eclaw-1557' }).expect(400);
+        await sendCmd(client, 'muse-5', 'alert.resolve', { id: 'attention-retail-chrome-disconnected@20261215-0246', note: 'Chrome 已重連' }).expect(201);
+        await sendCmd(client, 'muse-5', 'alert.resolve', { id: '../acks', note: 'x' }).expect(400);
+        await sendCmd(client, 'muse-6', 'alert.resolve', { id: 'fb-eclaw-1557', note: 'x' }).expect(403);
+    });
+
     test('hourly limits: 60 total, 4 deploy, 20 merge, 2 pace.kick', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
