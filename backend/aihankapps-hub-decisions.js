@@ -38,10 +38,12 @@ if (!preparations.has(pool)) {
 const promise = (async () => {
 await prepareSchema(pool);
 // #119 驗收 3: 現有待裁決先補上 #15（原價查價 3/6 未達標，續跑或結案）。
+// 12/17：只補一次；結案過（Hank 回答或值班結案）就不再補，不然每次重新部署又冒出一則一樣的。
 await pool.query(`INSERT INTO ${TABLE} (task_id, title, question, options, question_key, created_by)
 SELECT 15, '原價查價續跑或結案', '原價查價 3/6 未達標，要續跑還是結案？',
 '選項：續跑／結案。建議：由 Hank 裁決後值班照辦。', $1, 'commander'
 WHERE EXISTS (SELECT 1 FROM aihankapps_hub_tasks WHERE id = 15)
+AND NOT EXISTS (SELECT 1 FROM ${TABLE} WHERE task_id = 15 AND question_key = $1)
 ON CONFLICT (task_id, question_key) WHERE status = 'open' DO NOTHING`,
 [questionKey('原價查價 3/6 未達標，要續跑還是結案？')]);
 })().catch(error => { preparations.delete(pool); throw error;});
@@ -89,18 +91,51 @@ return present(row);
 }
 async function listDecisions(poolOrQuery) {
 // 唯讀：不建表、不寫入；表尚未由寫入路徑建立時回空清單。
+// 12/17：卡已結案或取消，還開著的待裁決就不用再問（decision-1：值班照完成條件結案 #15 後，警示還一直掛著）。
 // /data 路徑傳入唯讀交易的 query，與 inbox 同一交易讀，不另開連線、不走 pool.query。
 const query = typeof poolOrQuery === 'function' ? poolOrQuery : (sql, values) => poolOrQuery.query(sql, values);
 try {
 const reg = (await query('SELECT to_regclass($1) AS t', [TABLE])).rows[0];
 if (!reg || !reg.t) return [];
 const rows = (await query(`SELECT id, task_id, title, question, options, status, created_by, answer, answered_at, created_at, updated_at, kind, meta FROM ${TABLE}
-WHERE status = 'open' OR answered_at >= NOW() - INTERVAL '30 days'
+WHERE (status = 'open' AND NOT EXISTS (SELECT 1 FROM aihankapps_hub_tasks t
+WHERE t.id = ${TABLE}.task_id AND t.status IN ('accepted', 'cancelled')))
+OR answered_at >= NOW() - INTERVAL '30 days'
 ORDER BY (status = 'open') DESC, created_at ASC LIMIT 200`)).rows;
 return rows.map(present);
 } catch (error) {
 if (error && (error.code === '42P01' || error.code === '42703')) return [];
 throw error;
+}
+}
+// 12/17 Hank：「讓值班自己決定」：值班（commander 通行碼，經執行器 alert.resolve）可以自己結案待裁決警示，
+// 理由寫進任務卡事件；Hank 已回答的不能改（409）。錢、金鑰、拾光這類由執行器先擋，不走到這裡。
+async function closeDecision(pool, id, actor, input) {
+const note = clean(input && input.note, 1000);
+if (!note || Object.keys(input || {}).some(k => k !== 'note')) fail('DECISION_SHAPE', 400);
+if (sensitive(note)) fail('DECISION_SENSITIVE', 400);
+await prepare(pool);
+const client = typeof pool.connect === 'function' ? await pool.connect() : pool;
+try {
+if (client !== pool) await client.query('BEGIN');
+const row = (await client.query(`SELECT d.*, t.status AS task_status FROM ${TABLE} d
+JOIN aihankapps_hub_tasks t ON t.id = d.task_id WHERE d.id = $1 FOR UPDATE OF d`, [id])).rows[0];
+if (!row) fail('DECISION_NOT_FOUND', 404);
+if (row.status !== 'open') fail('DECISION_ALREADY_DECIDED', 409);
+const answer = '值班決定（' + actor + '）：' + note;
+const updated = (await client.query(`UPDATE ${TABLE} SET status = 'decided', answer = $2,
+answered_at = NOW(), updated_at = NOW() WHERE id = $1 RETURNING *`, [id, answer])).rows[0];
+await client.query(`INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status, note)
+VALUES ($1, $2, $3, $3, $4)`, [row.task_id, actor, row.task_status,
+'待裁決警示由值班結案：' + note + '\n（警示 /AiHankApps/hub/#alerts，decision #' + id + '；問題：' + row.question + '）']);
+await client.query('UPDATE aihankapps_hub_tasks SET updated_at = NOW() WHERE id = $1', [row.task_id]);
+if (client !== pool) await client.query('COMMIT');
+return present(updated);
+} catch (error) {
+if (client !== pool) { try { await client.query('ROLLBACK'); } catch (_) { /* keep original */ } }
+throw error;
+} finally {
+if (client !== pool && client.release) client.release();
 }
 }
 async function replyDecision(pool, id, input) {
@@ -196,6 +231,16 @@ const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim
 return match? mailbox.identify(secret, match[1], { version, disabled}): null;
 };
 api.use(express.json({ limit: '16kb'}));
+// 12/17：值班（commander 通行碼）或 Hank 結案待裁決警示；muse 通行碼一律 403。
+api.post('/:id/close', guard(async (req, res) => {
+const actor = actorOf(req);
+const admin = actor ? false : !!(await isAdmin?.(req));
+if (actor !== 'commander' && !admin) return reply(res, 403, 'DECISION_FORBIDDEN');
+if (!isReady()) return reply(res, 503, 'DECISION_UNAVAILABLE');
+const id = Number(req.params.id);
+if (!Number.isSafeInteger(id) || id < 1) return reply(res, 400, 'DECISION_SHAPE');
+return res.json({ success: true, decision: await closeDecision(getPool(), id, admin ? 'hank' : 'commander', req.body) });
+}));
 api.post('/', guard(async (req, res) => {
 const actor = actorOf(req);
 if (!actor || actor === 'duet-ro') return reply(res, 403, 'DECISION_FORBIDDEN');
@@ -224,4 +269,4 @@ return res.json({ success: true, decision: await replyDecision(getPool(), id, re
 router.use('/decisions', api);
 }
 
-module.exports = { SCHEMA, prepare, prepareSchema, validateCreate, validateProtected, questionKey, createDecision, listDecisions, replyDecision, protectedPrAlert, mount};
+module.exports = { SCHEMA, prepare, prepareSchema, validateCreate, validateProtected, questionKey, createDecision, listDecisions, replyDecision, closeDecision, protectedPrAlert, mount};
