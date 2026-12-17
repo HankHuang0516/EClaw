@@ -801,12 +801,22 @@ function attachmentInput(filenameValue, mime, data) {
 }
 
 async function addAttachment(pool, id, actor, upload, now, holder = null) {
-    if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        if (!['commander', 'admin'].includes(actor) && actor !== holder &&
+        // #144: console (Mac executor) may attach sim.run screenshots only to the card named
+        // in a queued sim.run command; no blanket console upload right.
+        let simExecutor = false;
+        if (actor === 'console') {
+            try {
+                simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
+                    WHERE verb = 'sim.run' AND state = 'queued' AND args->>'card' = $1 LIMIT 1`,
+                [String(id)])).rows[0];
+            } catch { simExecutor = false; }
+        }
+        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) {

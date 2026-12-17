@@ -86,7 +86,7 @@ const HOUR_MS = 3600000;
 // 12/17（Hank：「必須要加快合併的速度」「盡量放寬限制」）：綠燈直接合併後 merge 6→20、總數 30→60。
 // 12/17 16:3x（Hank：「部署上限調成無限 用CI跟conflict自己阻擋」）：kids.deploy 不設每小時上限、也不算進總數。
 //   擋重複的是執行器：同一款 App 前一個部署 PR 還開著就不開新的；部署 PR 照常要 CI 綠、能合併才合。
-const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6 };
+const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6 };
 const UNCOUNTED_VERBS = new Set(['kids.deploy']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
@@ -190,6 +190,78 @@ const noArgs = args => { shape(args ?? {}, []); return {}; };
 const ALERT_SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 // Alert ids look like attention-<slug>@20261213-0042 (the '@' stamp); the executor also takes a unique tail of one.
 const ALERT_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{2,119}$/;
+
+// #144 sim.run: cloud muse -> hub queue -> Mac executor leases a test simulator and runs mobile-mcp.
+// Validation is the security boundary: fixed actions, allowlisted hosts only, no shell/app/login/payment.
+const SIM_HOSTS = ['eclawbot.com', 'example.com'];
+const SIM_ACTIONS = ['open', 'screenshot', 'elements', 'tap', 'type', 'scroll', 'back'];
+const SIM_FORBIDDEN_TEXT = /password|passcode|passwd|secret|token|api[_-]?key|信用卡|付款|支付|登入|密碼|金鑰|拾光|otp|驗證碼|login|sign[-_]?in|checkout|\/pay\b/i;
+function simStep(step, index) {
+    const field = 'steps[' + index + ']';
+    if (!step || typeof step !== 'object' || Array.isArray(step)) fieldFail(field, 'wrong_type', {});
+    if (!SIM_ACTIONS.includes(step.action)) {
+        fieldFail(field + '.action', step.action == null ? 'missing_field' : 'invalid_value',
+            { allowedValues: SIM_ACTIONS, example: { action: 'screenshot' } });
+    }
+    if (step.action === 'open') {
+        shape(step, ['action', 'url']);
+        let url;
+        try { url = new URL(step.url); } catch { fieldFail(field + '.url', 'invalid_value', { allowedValues: SIM_HOSTS }); }
+        if (url.protocol !== 'https:' || !SIM_HOSTS.includes(url.hostname) || url.username || url.password) {
+            fieldFail(field + '.url', 'invalid_value', { allowedValues: SIM_HOSTS, example: { url: 'https://eclawbot.com/' } });
+        }
+        if (SIM_FORBIDDEN_TEXT.test(url.pathname + url.search)) fieldFail(field + '.url', 'invalid_value', {});
+        return { action: 'open', url: url.href };
+    }
+    if (step.action === 'tap') {
+        shape(step, ['action', 'x', 'y']);
+        for (const axis of ['x', 'y']) {
+            if (typeof step[axis] !== 'number' || !(step[axis] >= 0 && step[axis] <= 1)) {
+                fieldFail(field + '.' + axis, 'invalid_value', { example: { [axis]: 0.5 } });
+            }
+        }
+        return { action: 'tap', x: step.x, y: step.y };
+    }
+    if (step.action === 'type') {
+        shape(step, ['action', 'text']);
+        const value = text(step.text, { required: true, max: 100, field: field + '.text' });
+        if (SIM_FORBIDDEN_TEXT.test(value)) fail('COMMANDER_SECRET');
+        return { action: 'type', text: value };
+    }
+    if (step.action === 'scroll') {
+        shape(step, ['action', 'direction']);
+        if (!['up', 'down'].includes(step.direction)) {
+            fieldFail(field + '.direction', 'invalid_value', { allowedValues: ['up', 'down'] });
+        }
+        return { action: 'scroll', direction: step.direction };
+    }
+    shape(step, ['action']);
+    return { action: step.action };
+}
+function simArgs(args) {
+    shape(args, ['card', 'platform', 'steps', 'timeoutSec', 'idempotencyKey']);
+    if (!Number.isSafeInteger(args.card) || args.card < 1) {
+        fieldFail('card', args.card == null ? 'missing_field' : 'wrong_type', { example: { card: 144 } });
+    }
+    if (!['ios', 'android'].includes(args.platform)) {
+        fieldFail('platform', args.platform == null ? 'missing_field' : 'invalid_value',
+            { allowedValues: ['ios', 'android'], example: { platform: 'ios' } });
+    }
+    if (!Array.isArray(args.steps) || args.steps.length < 1 || args.steps.length > 12) {
+        fieldFail('steps', 'invalid_value', { example: { steps: [{ action: 'screenshot' }] } });
+    }
+    const timeoutSec = args.timeoutSec === undefined ? 180 : args.timeoutSec;
+    if (!Number.isSafeInteger(timeoutSec) || timeoutSec < 30 || timeoutSec > 600) {
+        fieldFail('timeoutSec', 'invalid_value', { example: { timeoutSec: 180 } });
+    }
+    if (typeof args.idempotencyKey !== 'string' || !/^[A-Za-z0-9._-]{8,80}$/.test(args.idempotencyKey)) {
+        fieldFail('idempotencyKey', args.idempotencyKey == null ? 'missing_field' : 'invalid_value',
+            { pattern: '^[A-Za-z0-9._-]{8,80}$', example: { idempotencyKey: 'sim-144-1' } });
+    }
+    return { card: args.card, platform: args.platform, steps: args.steps.map(simStep),
+        timeoutSec, idempotencyKey: args.idempotencyKey };
+}
+
 const VERBS = Object.assign(Object.create(null), {
     'muse.send': args => {
         shape(args, ['to', 'text']);
@@ -210,6 +282,7 @@ const VERBS = Object.assign(Object.create(null), {
         }
         return { run: args.run };
     },
+    'sim.run': simArgs,
     'pace.report': noArgs,
     'pace.kick': noArgs,
     'verifier.latest': noArgs,
@@ -465,7 +538,7 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
         const counted = counts.filter(r => !UNCOUNTED_VERBS.has(r.verb));
         const total = counted.reduce((sum, r) => sum + r.n, 0);
-        const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick }[input.verb];
+        const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim }[input.verb];
         if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
             const row = counts.find(r => r.verb === input.verb);
             fail('COMMANDER_RATE_LIMIT', undefined,
@@ -478,6 +551,15 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
             }, null);
             fail('COMMANDER_RATE_LIMIT', undefined,
                 rateLimitDetail('total', LIMITS.total, total, oldest, now()));
+        }
+        if (input.verb === 'sim.run') {
+            const existing = (await client.query(`SELECT * FROM ${COMMAND_TABLE}
+                WHERE verb = 'sim.run' AND requested_by = $1 AND args->>'idempotencyKey' = $2
+                ORDER BY id ASC LIMIT 1`, [actor, input.args.idempotencyKey])).rows[0];
+            if (existing) {
+                if (JSON.stringify(existing.args) !== JSON.stringify(input.args)) fail('COMMANDER_CONFLICT');
+                return existing;
+            }
         }
         return (await client.query(`INSERT INTO ${COMMAND_TABLE} (verb, args, requested_by, created_at)
             VALUES ($1, $2::jsonb, $3, $4) RETURNING *`,
@@ -928,5 +1010,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
+    validateCommand, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
 };
