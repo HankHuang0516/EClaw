@@ -502,7 +502,7 @@
           body.append(box);
           (reasonInput || box.querySelector('button')).focus();
         });
-        if(t.status==='awaiting_acceptance') actions.append(action('驗收結案','accepted'),action('退回','reopened',{reason:true}));
+        if(t.status==='awaiting_acceptance') actions.append(action('驗收結案','accepted'),action('退回驗證中補證據','verifying',{reason:true}),action('退回','reopened',{reason:true}));
         if(t.status==='blocked' && t.blockedFrom && labels[t.blockedFrom]) actions.append(action('解除卡住',t.blockedFrom));
         if(!['accepted','cancelled'].includes(t.status)) actions.append(action('取消任務','cancelled',{confirm:true}));
         if(!readOnly&&actions.childElementCount) body.append(actions);

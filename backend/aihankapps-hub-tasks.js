@@ -131,7 +131,7 @@ function allowedTransitions(task) {
         coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         verifying: ['coding', 'awaiting_acceptance', 'blocked', 'cancelled'],
-        awaiting_acceptance: ['accepted', 'coding', 'reopened', 'blocked', 'cancelled'],
+        awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
         blocked: [task.blocked_from, 'cancelled'].filter(Boolean),
         accepted: [], cancelled: [],
     };
@@ -325,6 +325,26 @@ function decideTransition(task, actor, input, holder = null) {
         // E2E found a problem: back to the writer (no slot check — returned work is always accepted); the fix goes
         // through the same PR → merge → verify loop.
         message = toCoder('E2E 驗證退回，原因請看任務紀錄');
+    } else if (from === 'awaiting_acceptance' && to === 'verifying') {
+        // #138: evidence too thin to accept — the seat holder or the verifier sends the card back
+        // to verifying to collect the missing proof, instead of it sitting in awaiting_acceptance
+        // (where only accepted/coding were reachable). The note must name the missing evidence.
+        // waitingFor follows the status (reviewer), the verify lane holds no coder slot, and
+        // coder/prUrls/mergeSha/attachments/evidence are untouched. The coder may not use this
+        // to bounce their own card, and nobody else may either.
+        if (actor !== holder && !isReviewer) {
+            fail('TASK_FORBIDDEN', transitionDetail(task, to, 'evidence_return_forbidden', holder,
+                { whoCanTransition: [holder, task.reviewer].filter(Boolean) }));
+        }
+        if (!note) {
+            fail('TASK_SHAPE', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['note'], example: { to, note: '缺：逐條 E2E 截圖…' } }));
+        }
+        if (reviewer && reviewer !== actor) {
+            message = notice(actor, reviewer, 'info', actorName + '：證據不足退回驗證中，缺項請看任務紀錄');
+        } else if (holder && holder !== actor) {
+            message = notice(actor, holder, 'info', actor + '：證據不足退回驗證中補證據，缺項請看任務紀錄');
+        }
     } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
         // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
         if (ownSubmission) fail('TASK_FORBIDDEN');
@@ -392,7 +412,7 @@ function decideTransition(task, actor, input, holder = null) {
         // already pinned the original; claimed_by/coder by then name someone else).
         if (task.submitted_by == null) next.submitted_by = task.claimed_by;
         if (task.submitted_coder == null) next.submitted_coder = coder;
-    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed'].includes(next.status)) {
+    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed', 'verifying'].includes(next.status)) {
         next.submitted_by = null;
         next.submitted_coder = null;
     }

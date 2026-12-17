@@ -248,6 +248,8 @@ describe('task board transition graph', () => {
         ['verifying', 'awaiting_acceptance', 'admin', 'awaiting_acceptance', 'info'],
         ['awaiting_acceptance', 'coding', 'commander', 'coding', 'info'],
         ['awaiting_acceptance', 'coding', 'admin', 'coding', 'info'],
+        // #138: the verifier (here the assignee, no explicit reviewer) returns thin evidence.
+        ['awaiting_acceptance', 'verifying', OWN, 'verifying', null],
     ];
     const input = to => ({ to, note: '原因', evidence: '驗證', prUrl: PR, mergeSha: SHA });
     test.each(rows)('%s → %s by %s', (from, to, actor, status, message) => {
@@ -277,7 +279,10 @@ describe('task board transition graph', () => {
             for (const to of targets) {
                 for (const actor of actors) {
                     const key = [from, to, actor].join('/');
-                    if (!allowed.has(key)) expect(() => tasks.decideTransition({ ...task, status: from }, actor, input(to))).toThrow('TASK_TRANSITION');
+                    // #138: awaiting→verifying by a non-holder/non-reviewer is a 403, covered below.
+                    if (from === 'awaiting_acceptance' && to === 'verifying' && actor !== OWN) {
+                        expect(() => tasks.decideTransition({ ...task, status: from }, actor, input(to))).toThrow('TASK_FORBIDDEN');
+                    } else if (!allowed.has(key)) expect(() => tasks.decideTransition({ ...task, status: from }, actor, input(to))).toThrow('TASK_TRANSITION');
                 }
             }
         }
@@ -1333,5 +1338,78 @@ describe('#135 attach a replacement prUrl while reviewing', () => {
         await move(client, 1, CODER, 'coding').expect(200);
         await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
         await attach(client, 1, CODER, 'https://github.com/anyone/anything/pull/7').expect(200);
+    });
+});
+
+describe('#138 return to verifying when acceptance evidence is too thin', () => {
+    const CODER = 'muse-8';
+    const REVIEWER = 'muse-13';
+    const HOLDER = 'muse-10';
+
+    async function awaitingCard(client) {
+        await create(client, 'commander',
+            { ...BODY, repo: 'example/demo', coder: CODER, reviewer: REVIEWER }).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, HOLDER, 'verifying', { mergeSha: SHA }).expect(200);
+        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: '程式實查通過' }).expect(200);
+    }
+
+    test('holder returns it: waitingFor=reviewer, coder/prUrls/mergeSha/evidence kept, missing items logged and mailed', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        await awaitingCard(client);
+        const res = await move(client, 1, HOLDER, 'verifying',
+            { note: '缺：逐條 E2E 截圖（360/390/1280）、舊功能回歸' }).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'verifying', waitingFor: REVIEWER, coder: CODER,
+            reviewer: REVIEWER, prUrls: [PR], mergeSha: SHA, evidence: '程式實查通過' });
+        const shown = await detail(client, 1).expect(200);
+        expect(shown.body.events.at(-1)).toMatchObject({ actor: HOLDER, fromStatus: 'awaiting_acceptance',
+            toStatus: 'verifying', note: '缺：逐條 E2E 截圖（360/390/1280）、舊功能回歸' });
+        expect(pool.data.mail.at(-1).slice(0, 3)).toEqual([HOLDER, REVIEWER, 'info']);
+    });
+
+    test('reviewer returns it, supplements evidence, and only the reviewer re-submits', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await awaitingCard(client);
+        const back = await move(client, 1, REVIEWER, 'verifying', { note: '缺：手機尺寸截圖' }).expect(200);
+        expect(back.body.task).toMatchObject({ status: 'verifying', waitingFor: REVIEWER });
+        // The coder cannot use the return to self-submit for acceptance (#106 guard still applies).
+        await move(client, 1, CODER, 'awaiting_acceptance', { evidence: '我補好了' }).expect(409);
+        const again = await move(client, 1, REVIEWER, 'awaiting_acceptance',
+            { evidence: '逐條對驗收：360/390/1280 截圖附卡、回歸通過、console 0' }).expect(200);
+        expect(again.body.task).toMatchObject({ status: 'awaiting_acceptance', waitingFor: HOLDER,
+            evidence: '逐條對驗收：360/390/1280 截圖附卡、回歸通過、console 0' });
+    });
+
+    test('missing note is 400 for holder and reviewer, and changes nothing', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await awaitingCard(client);
+        const noNote = await move(client, 1, HOLDER, 'verifying').expect(400);
+        expect(noNote.body.detail).toMatchObject({ reason: 'missing_fields', missingFields: ['note'] });
+        await move(client, 1, REVIEWER, 'verifying', { note: '   ' }).expect(400);
+        expect((await detail(client, 1).expect(200)).body.task.status).toBe('awaiting_acceptance');
+    });
+
+    test('counterexamples: coder, other muse and non-holder supervisor 403; forged identity fields 400', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await awaitingCard(client);
+        for (const actor of [CODER, OTHER, 'commander', 'admin']) {
+            const res = await move(client, 1, actor, 'verifying', { note: '缺截圖' }).expect(403);
+            expect(res.body.error).toBe('TASK_FORBIDDEN');
+        }
+        const forged = await client.post(API + '/1/transition').set(auth(CODER))
+            .send({ to: 'verifying', note: '缺截圖', actor: REVIEWER }).expect(400);
+        expect(forged.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['actor'] });
+        expect((await detail(client, 1).expect(200)).body.task.status).toBe('awaiting_acceptance');
+    });
+
+    test('an accepted card cannot be returned to verifying', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await awaitingCard(client);
+        await move(client, 1, HOLDER, 'accepted').expect(200);
+        await move(client, 1, HOLDER, 'verifying', { note: '缺截圖' }).expect(409);
+        await move(client, 1, REVIEWER, 'verifying', { note: '缺截圖' }).expect(409);
+        expect((await detail(client, 1).expect(200)).body.task.status).toBe('accepted');
     });
 });
