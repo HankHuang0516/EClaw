@@ -184,6 +184,9 @@ const museArg = args => {
     return { to: museField(args.to) };
 };
 const noArgs = args => { shape(args ?? {}, []); return {}; };
+const ALERT_SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
+// Alert ids look like attention-<slug>@20261213-0042 (the '@' stamp); the executor also takes a unique tail of one.
+const ALERT_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{2,119}$/;
 const VERBS = Object.assign(Object.create(null), {
     'muse.send': args => {
         shape(args, ['to', 'text']);
@@ -244,6 +247,27 @@ const VERBS = Object.assign(Object.create(null), {
     escalate: args => {
         shape(args, ['text']);
         return { text: text(args.text, { required: true, max: 500, field: 'text' }) };
+    },
+    // v1.7 (12/17, Hank: relax what the seat escalates only for lack of access): GET /alerts is admin-only, so the
+    // seat read, raised and closed hub alerts only by escalating to Mac. The Mac executor now does those three itself.
+    'alert.list': noArgs,
+    'alert.raise': args => {
+        shape(args, ['slug', 'title', 'ask', 'note']);
+        if (typeof args.slug !== 'string' || !ALERT_SLUG.test(args.slug)) {
+            fieldFail('slug', args.slug == null ? 'missing_field' : 'invalid_value',
+                { pattern: ALERT_SLUG.source, example: { slug: 'card15-decision' } });
+        }
+        const note = text(args.note, { max: 300, field: 'note' });
+        return { slug: args.slug, title: text(args.title, { required: true, max: 80, field: 'title' }),
+            ask: text(args.ask, { required: true, max: 600, field: 'ask' }), ...(note ? { note } : {}) };
+    },
+    'alert.resolve': args => {
+        shape(args, ['id', 'note']);
+        if (typeof args.id !== 'string' || !ALERT_ID.test(args.id)) {
+            fieldFail('id', args.id == null ? 'missing_field' : 'invalid_value',
+                { pattern: ALERT_ID.source, example: { id: 'human-card15-decision' } });
+        }
+        return { id: args.id, note: text(args.note, { required: true, max: 300, field: 'note' }) };
     },
 });
 function validateCommand(body) {
