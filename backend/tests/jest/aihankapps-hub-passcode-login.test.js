@@ -134,5 +134,6 @@ describe('passcode session on board/chat APIs (#121 E2E return)', () => {
         expect(fs.readFileSync(path.join(page, 'hub-app.js'), 'utf8')).toContain('/passcode/logout');
         const css = fs.readFileSync(path.join(page, 'hub.css'), 'utf8');
         expect(css).not.toMatch(/\.admin span\{display:none\}/);
+        expect(css).toMatch(/@media \(max-width:560px\)\{[\s\S]*?\.brand-sub,#quota,#theme-btn\{display:none\}/);
     });
 });
