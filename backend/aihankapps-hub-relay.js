@@ -228,7 +228,7 @@ function limitOf(value) {
 // mount(router, { getPool, readOnly, secret, isAdmin, isReady, version, disabled, now, log })
 //   readOnly(pool, run): the hub's read-only transaction (aihankapps-hub.js). secret: the JWT_SECRET the mailbox
 //   passcodes derive from. isAdmin(req): whether the request carries the administrator session.
-function mount(router, { getPool, readOnly, secret, isAdmin, isReady = () => true, version, disabled, now = Date.now, log = console } = {}) {
+function mount(router, { getPool, readOnly, secret, isAdmin, sessionIdentity, isReady = () => true, version, disabled, now = Date.now, log = console } = {}) {
     if (typeof getPool !== 'function' || typeof readOnly !== 'function') throw new Error('Hub relay read requires getPool and readOnly');
     const api = express.Router();
     // Every answer leaves through here. A passcode read is recorded as it is answered, so a caller that hangs up early is
@@ -248,7 +248,8 @@ function mount(router, { getPool, readOnly, secret, isAdmin, isReady = () => tru
         try {
             const header = req.get('authorization');
             const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
-            actor = match ? mailbox.identify(secret, match[1], { version, disabled }) : null;
+            actor = (match ? mailbox.identify(secret, match[1], { version, disabled }) : null)
+                || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null);
             if (!actor && !(typeof isAdmin === 'function' && await isAdmin(req))) return reply(req, res, 401, 'RELAY_UNAUTHORIZED');
         } catch (error) {
             return failed(req, res, 'the credential could not be checked', error);
