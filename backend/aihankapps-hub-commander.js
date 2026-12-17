@@ -573,7 +573,7 @@ async function listReviews(pool, actor, query) {
 async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     await prepare(pool);
     if (!['commander', 'console'].includes(actor)) fail('COMMANDER_FORBIDDEN');
-    shape(body, ['kind', 'text', 'commandId']);
+    shape(body, ['kind', 'text', 'commandId', 'title', 'taskId', 'pr', 'head']);
     if (body.kind !== 'commander-escalate') fail('COMMANDER_SHAPE');
     // commandId is a number from the executor; a pure-digit string is accepted too so both sides stay robust.
     const commandId = typeof body.commandId === 'string' && /^\d+$/.test(body.commandId)
@@ -598,10 +598,25 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
     };
     const existing = (await notesQuery('SELECT ref, note, by_who, created_at FROM aihankapps_hub_notes WHERE ref = $1',
         [ref])).rows[0];
+    // #120 標題直接寫要做什麼（例「請 Mac 合併：看板 #120 EClaw#5756」）；未給 title 就取內文第一句。
+    const taskId = Number.isSafeInteger(body.taskId) && body.taskId >= 1 ? body.taskId : null;
+    const pr = Number.isSafeInteger(body.pr) && body.pr >= 1 ? body.pr : null;
+    const head = typeof body.head === 'string' && /^[0-9a-f]{9,40}$/i.test(body.head) ? body.head.toLowerCase() : null;
+    const givenTitle = typeof body.title === 'string' && body.title.trim() && body.title.length <= 120 && !CONTROL.test(body.title)
+        ? maskForAlert(body.title.trim()) : null;
+    const title = givenTitle || (pr ? '請 Mac 合併：' + (taskId ? '看板 #' + taskId + ' ' : '') + 'EClaw#' + pr
+        : maskForAlert(body.text.trim().split(/[。\n]/)[0].slice(0, 80)) || '請 Mac 處理急件 #' + commandId);
+    const detail = masked + (taskId ? '；看板 #' + taskId + '（/AiHankApps/hub/#tasks）' : '') +
+        (pr ? '；PR EClaw#' + pr + (head ? ' head ' + head.slice(0, 9) : '') : '') +
+        '；急件編號 ' + commandId + '；目前等：Mac（工作總站）';
     if (existing) {
-        // Resend of the same commandId: return the original alert untouched — never update its
-        // content and never reopen one that was already handled.
-        return { kind: body.kind, ref, text: existing.note, by: existing.by_who || command.requested_by,
+        // Resend/update of the same commandId: update the same alert, never a second one,
+        // and never reopen one that was already handled (done).
+        const stateRow = (await notesQuery('SELECT state FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
+        if (!stateRow || stateRow.state !== 'done') {
+            await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: detail, by: command.requested_by, standalone: true });
+        }
+        return { kind: body.kind, ref, title, text: detail, by: existing.by_who || command.requested_by,
             commandId, createdAt: isoMs(existing.created_at) ?? now() };
     }
     const recent = (await notesQuery(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_notes
@@ -611,13 +626,13 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
             rateLimitDetail('escalate', LIMITS.escalate, recent.n, isoMs(recent.oldest), now()));
     }
     try {
-        await inbox.setNote(pool, { ref, state: 'human', title: '總指揮急件',
-            note: masked, ask: masked, by: command.requested_by, standalone: true });
+        await inbox.setNote(pool, { ref, state: 'human', title,
+            note: detail, ask: detail, by: command.requested_by, standalone: true });
     } catch (error) {
         if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
         throw error;
     }
-    return { kind: body.kind, ref, text: masked, by: command.requested_by, commandId, createdAt: now() };
+    return { kind: body.kind, ref, title, text: detail, by: command.requested_by, commandId, createdAt: now() };
 }
 
 

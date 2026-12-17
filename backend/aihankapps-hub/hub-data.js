@@ -820,7 +820,7 @@
     (inbox.decisions || []).forEach(d => {
       if (!d || d.status !== 'open') return;
       const mac = d.kind === 'mac-escalation';
-      out.push({ id: 'decision-' + d.id, sev: 'crit', title: (mac ? '交 Mac 急件：' : '待 Hank 裁決：') + d.title,
+      out.push({ id: 'decision-' + d.id, sev: 'crit', title: (mac || d.kind === 'protected-pr') ? d.title : '待 Hank 裁決：' + d.title,
         detail: d.question + (d.options ? ' ' + d.options : '') + (d.escalation ? ' ' + d.escalation : '') + '（看板 #' + d.taskId + '）',
         quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: mac
           ? 'Mac 狀態會同步回看板 #' + d.taskId + '；Hank 在此留言會鏈結回卡，警示等 Mac 處理完自動關閉。'
@@ -831,6 +831,8 @@
     });
     (inbox.notes || []).forEach(n => { if (n && n.ref) notes[n.ref] = n; });
     const used = {};
+    // #120 一急件一警示：decision 已連結既有 human-commander-escalate note，該 note 不再另顯示一則。
+    (inbox.decisions || []).forEach(d => { if (d && d.status === 'open' && d.meta && d.meta.escalationRef) used[d.meta.escalationRef] = true; });
     // 1. 排程的判斷附在已經算出來的警示上；需要 Hank 的那則升成嚴重，標題寫明
     out.forEach(a => {
       const n = notes[a.ref];

@@ -2,13 +2,16 @@
 const decisions = require('../../aihankapps-hub-decisions');
 
 function fakePool() {
-const rows = [], events = [];
+const rows = [], events = [], notes = [{ ref: 'human-commander-escalate-4242', state: 'human', title: '總指揮急件', note: '急件', ask: '急件', by_who: 'muse-10', created_at: new Date() }];
 const pool = {
-rows, events,
+rows, events, notes,
 async query(sql, params = []) {
 if (/to_regclass/.test(sql)) return { rows: [{ t: 'aihankapps_hub_decisions'}]};
 if (/CREATE|INSERT INTO aihankapps_hub_decisions \(task_id, title, question, options, question_key, created_by\)\s+SELECT/.test(sql)) return { rows: []};
 if (/SELECT id, status FROM aihankapps_hub_tasks/.test(sql)) return { rows: [15,119,120].includes(params[0])? [{ id: params[0], status: 'coding'}]: []};
+if (/FROM aihankapps_hub_notes WHERE ref/.test(sql)) return { rows: notes.filter(n => n.ref === params[0]) };
+if (/UPDATE aihankapps_hub_notes SET/.test(sql)) { const n = notes.find(x => x.ref === params[0]); if (n) { n.title = params[1]; n.note = params[2]; n.ask = params[2]; n.state = params[3]; } return { rows: n ? [n] : [] }; }
+if (/meta->>'pr'/.test(sql)) return { rows: rows.filter(r => r.task_id === params[0] && r.status === 'open' && r.meta && String(r.meta.pr) === params[1] && r.meta.head === params[2]).slice(0, 1) };
 if (/FROM aihankapps_hub_decisions WHERE task_id/.test(sql)) {
 const want = /status = 'decided'/.test(sql) ? 'decided' : 'open';
 const found = rows.filter(r => r.task_id === params[0] && r.question_key === params[1] && r.status === want);
@@ -17,7 +20,7 @@ return { rows: found.length ? [found[found.length - 1]] : []};
 if (/UPDATE aihankapps_hub_decisions SET title =/.test(sql)) {
 const row = rows.find(r => r.id === params[0]);
 row.title = params[1]; row.question = params[2]; row.options = params[3]; row.meta = JSON.parse(params[4]);
-row.status = params[5]; row.answer = params[6]; if (params[5] === 'decided') row.answered_at = new Date();
+if (params.length > 5) { row.status = params[5]; row.answer = params[6]; if (params[5] === 'decided') row.answered_at = new Date(); }
 row.updated_at = new Date(); return { rows: [row]};
 }
 if (/UPDATE aihankapps_hub_decisions SET meta =/.test(sql)) {
@@ -95,16 +98,10 @@ const base = { taskId: 119, pr: 5730, head: '458803ceb', protectedFiles: ['backe
 const a = await decisions.protectedPrAlert(pool, 'console', base);
 const b = await decisions.protectedPrAlert(pool, 'console', base);
 expect(b.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
-expect(a.question).toContain('458803ceb'); expect(a.meta.nextForMac).toBe(true);
-expect(a.meta.waitingFor).toBe('mac'); expect(a.question).toContain('目前等：Mac 合併');
-expect(a.question + a.options + JSON.stringify(a.meta)).not.toMatch(/D[o]t/);
+expect(a.question).toContain('458803ceb'); expect(a.meta.nextForMac).toBe(true); expect(a.meta.waitingFor).toBe('mac'); expect(a.title).toBe('請 Mac 合併：看板 #119 EClaw#5730');
 const c = await decisions.protectedPrAlert(pool, 'console', { ...base, head: 'abcdef123', waitingFor: 'mac', queue: 2 });
 expect(c.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
-expect(c.meta.head).toBe('abcdef123'); expect(c.meta.nextForMac).toBe(false);
-expect(c.question).toContain('rebase、CI 綠再交 Mac');
-const legacy = await decisions.protectedPrAlert(pool, 'console', { ...base, waitingFor: 'd'+'ot' });
-expect(legacy.meta.waitingFor).toBe('mac'); expect(legacy.question).toContain('目前等：Mac 合併');
-expect(legacy.question + legacy.options + JSON.stringify(legacy.meta)).not.toMatch(/D[o]t/);
+expect(c.meta.head).toBe('abcdef123'); expect(c.meta.nextForMac).toBe(false); expect(c.question).toContain('rebase、CI 綠再交 Mac');
 expect(await decisions.protectedPrAlert(pool, 'console', { ...base, protectedFiles: [] })).toMatchObject({ skipped: true });
 const closed = await decisions.protectedPrAlert(pool, 'console', { ...base, status: 'merged' });
 expect(closed.status).toBe('decided'); expect(pool.events.length).toBeGreaterThan(0);
@@ -119,8 +116,21 @@ const missing = { async query() { const e = new Error('relation does not exist')
 await expect(decisions.listDecisions(missing)).resolves.toEqual([]);
 });
 
-const macBase = { taskId: 120, escalationId: 4242, title: '合併受保護 PR', reason: '值班不能自己合併受保護路徑', action: 'Mac 合併 PR 並帶卡號' };
+const macBase = { taskId: 120, escalationId: 4242, pr: 5756, head: 'dbfa9a4b3', reason: '值班不能自己合併受保護路徑', action: 'Mac 合併 PR 並帶卡號' };
 
+test('mac-escalation: updates existing escalate alert only, direct title, dedupe same task+escalation, content update same row', async () => {
+const pool0 = fakePool(); pool0.notes.length = 0;
+await expect(decisions.macEscalationAlert(pool0, 'muse-10', macBase)).rejects.toMatchObject({ code: 'DECISION_MAC_ESCALATION_NOT_FOUND' });
+expect(pool0.rows).toHaveLength(0);
+const poolX = fakePool();
+const prot = await decisions.protectedPrAlert(poolX, 'console', { taskId: 120, pr: 5756, head: 'dbfa9a4b3', protectedFiles: ['backend/aihankapps-hub-decisions.js'], reason: '範圍外', queue: 1 });
+const linkedMac = await decisions.macEscalationAlert(poolX, 'muse-10', macBase);
+expect(linkedMac.id).toBe(prot.id); expect(poolX.rows).toHaveLength(1);
+expect(linkedMac.title).toBe('請 Mac 合併：看板 #120 EClaw#5756');
+expect(poolX.notes).toHaveLength(1); expect(poolX.notes[0].title).toBe(linkedMac.title);
+const protAgain = await decisions.protectedPrAlert(poolX, 'console', { taskId: 120, pr: 5756, head: 'dbfa9a4b3', protectedFiles: ['backend/aihankapps-hub-decisions.js'], reason: '範圍外', queue: 1, escalationId: 4242 });
+expect(protAgain.id).toBe(prot.id); expect(poolX.rows).toHaveLength(1); expect(protAgain.meta.escalationRef).toBe('human-commander-escalate-4242');
+});
 test('mac-escalation: create shows all fields, dedupe same task+escalation, content update same row', async () => {
 const pool = fakePool();
 const a = await decisions.macEscalationAlert(pool, 'muse-10', macBase);

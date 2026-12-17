@@ -3,8 +3,8 @@
 建立：值班/執行者用中樞通行碼 POST /decisions（同卡同問題冪等去重，更新同步）。
 回答：只有管理者 session（Hank）POST /decisions/:id/reply，muse 通行碼一律 403，不能偽造。
 回答同交易寫入任務卡事件（actor=hank，原文+時間+警示連結）並關閉警示。
-看板 #120 (Hank #100): 交 Mac 急件同步上 #alerts。POST /decisions/mac-escalation 建/更新同一則
-（同卡同急件編號去重）；Mac 狀態 received/processing/done/returned 只有 console（Mac 工作總站）
+看板 #120 (Hank #100): 交 Mac 急件同步上 #alerts。POST /decisions/mac-escalation 只冪等更新既有急件警示（human-commander-escalate-<commandId>），
+找不到既有急件明確錯誤、不得另建第二則；受保護 PR 與急件同卡同 PR 同 head 只留一則；Mac 狀態 received/processing/done/returned 只有 console（Mac 工作總站）
 通行碼能寫，muse 不能偽造 Mac，done 自動關閉；每次狀態同步寫回任務卡事件，建/更新失敗在卡上
 留痕並回明確錯誤、不當已送出。警示不放寬受保護路徑、不授權 pr.merge/付款/刪除/對外發文。 */
 const express = require('express');
@@ -150,14 +150,12 @@ if (client!== pool && client.release) client.release();
 }
 }
 
-// Hank #96: 受保護檔 PR 被擋（執行器第6條／須 Mac 合併）當下建 #alerts 警示，不空轉。
-// 看板 #134: 舊安全審已撤除，預設等 Mac 合併；舊呼叫端傳的舊等待值一律正規化為 'mac'，
-// 既有 open 警示在下次同卡同 PR 更新時 meta/question 一併換新，不另做資料遷移、不偽造留言。
+// Hank #96: 受保護檔 PR 被擋（執行器第6條／須交 Mac）當下建 #alerts 警示，不空轉。
 // 觸發點：執行器/值班判定被擋時 POST /decisions/protected-pr（同卡同 PR 一則，head 變更新同一則）。
 const WAITING = ['mac', 'coder'];
 function validateProtected(input) {
 if (!input || typeof input !== 'object' || Array.isArray(input)) fail('DECISION_SHAPE', 400);
-if (Object.keys(input).some(k => !['taskId','pr','head','protectedFiles','reason','waitingFor','queue','status'].includes(k))) fail('DECISION_SHAPE', 400);
+if (Object.keys(input).some(k => !['taskId','pr','head','protectedFiles','reason','waitingFor','queue','status','escalationId','commandId'].includes(k))) fail('DECISION_SHAPE', 400);
 const taskId = Number(input.taskId), pr = Number(input.pr);
 const head = clean(input.head, 40).toLowerCase();
 const files = Array.isArray(input.protectedFiles) ? input.protectedFiles.map(f => clean(f, 200)).filter(Boolean).slice(0, 20) : [];
@@ -166,7 +164,10 @@ const queue = Number.isSafeInteger(Number(input.queue)) && Number(input.queue) >
 const status = ['blocked','merged','cancelled'].includes(input.status) ? input.status : 'blocked';
 if (!Number.isSafeInteger(taskId) || taskId < 1 || !Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{9,40}$/.test(head) || !reason) fail('DECISION_SHAPE', 400);
 if (sensitive(reason + ' ' + files.join(' '))) fail('DECISION_SENSITIVE', 400);
-return { taskId, pr, head, files, reason, waitingFor, queue, status };
+const rawEsc = input.escalationId !== undefined ? input.escalationId : input.commandId;
+const escalationId = rawEsc === undefined ? null : String(rawEsc);
+if (escalationId !== null && !/^\d+$/.test(escalationId)) fail('DECISION_SHAPE', 400);
+return { taskId, pr, head, files, reason, waitingFor, queue, status, escalationId };
 }
 async function protectedPrAlert(pool, actor, input) {
 const d = validateProtected(input);
@@ -177,11 +178,11 @@ const task = (await pool.query('SELECT id, status FROM aihankapps_hub_tasks WHER
 if (!task) fail('DECISION_TASK_NOT_FOUND', 404);
 const key = questionKey('protected-pr-' + d.pr);
 const waitingLabel = { mac: 'Mac 合併', coder: '寫的人修必修' }[d.waitingFor];
-const title = '受保護檔 PR 被擋：#' + d.pr;
+const title = '請 Mac 合併：看板 #' + d.taskId + ' EClaw#' + d.pr;
 const question = '看板 #' + d.taskId + ' PR #' + d.pr + ' head ' + d.head.slice(0, 9) +
 ' 受保護檔 ' + d.files.join('、') + '；被擋原因：' + d.reason + '；目前等：' + waitingLabel +
 '；佇列第 ' + d.queue + '（同檔照順序合併，後面的等前面合併後 rebase、CI 綠再交 Mac）；等待起算見建立時間。警示不放寬受保護路徑、不授權 pr.merge。';
-const meta = { pr: d.pr, head: d.head, protectedFiles: d.files, reason: d.reason, waitingFor: d.waitingFor, queue: d.queue, nextForMac: d.queue === 1 };
+const meta = { pr: d.pr, head: d.head, protectedFiles: d.files, reason: d.reason, waitingFor: d.waitingFor, queue: d.queue, nextForMac: d.queue === 1, escalationId: d.escalationId, escalationRef: d.escalationId ? 'human-commander-escalate-' + d.escalationId : null };
 if (d.status !== 'blocked') {
 const row = (await pool.query(`UPDATE ${TABLE} SET status='decided', answer=$3, answered_at=NOW(), updated_at=NOW(), meta=$4::jsonb
 WHERE task_id=$1 AND question_key=$2 AND status='open' RETURNING *`,
@@ -189,6 +190,14 @@ WHERE task_id=$1 AND question_key=$2 AND status='open' RETURNING *`,
 if (row) await pool.query(`INSERT INTO aihankapps_hub_task_events (task_id, actor, from_status, to_status, note) VALUES ($1,$2,$3,$3,$4)`,
 [d.taskId, actor, task.status, '受保護 PR #' + d.pr + ' 警示關閉（' + d.status + '）：/AiHankApps/hub/#alerts decision #' + row.id]);
 return row ? present(row) : { skipped: true, reason: 'no-open-alert' };
+}
+// #120 去重：同卡同 PR 同 head 已有急件警示列，只更新同一則，不另建受保護警示。
+const linked = (await pool.query(`SELECT * FROM ${TABLE} WHERE task_id = $1 AND status = 'open' AND meta->>'pr' = $2 AND meta->>'head' = $3 ORDER BY id ASC LIMIT 1`, [d.taskId, String(d.pr), d.head])).rows[0];
+if (linked) {
+const mergedMeta = { ...(linked.meta || {}), ...meta, escalationId: meta.escalationId || (linked.meta || {}).escalationId || null, escalationRef: meta.escalationRef || (linked.meta || {}).escalationRef || null, macStatus: (linked.meta || {}).macStatus || null };
+const row = (await pool.query(`UPDATE ${TABLE} SET title = $2, question = $3, options = $4, meta = $5::jsonb, updated_at = NOW() WHERE id = $1 RETURNING *`,
+[linked.id, title, question, '下一手：' + waitingLabel + '；逾 1 小時未推進升級提醒值班。', JSON.stringify(mergedMeta)])).rows[0];
+return present(row);
 }
 const row = (await pool.query(`INSERT INTO ${TABLE} (task_id, title, question, options, question_key, created_by, kind, meta)
 VALUES ($1,$2,$3,$4,$5,$6,'protected-pr',$7::jsonb)
@@ -208,7 +217,7 @@ const MAC_WAITING = { sent: 'mac', received: 'mac', processing: 'mac', returned:
 const MAC_WAITING_LABEL = { mac: 'Mac（工作總站）', duty: '值班' };
 function validateMac(input) {
 if (!input || typeof input !== 'object' || Array.isArray(input)) fail('DECISION_SHAPE', 400);
-if (Object.keys(input).some(k => !['taskId','escalationId','commandId','title','reason','action','waitingFor','status','note'].includes(k))) fail('DECISION_SHAPE', 400);
+if (Object.keys(input).some(k => !['taskId','escalationId','commandId','title','reason','action','waitingFor','status','note','pr','head'].includes(k))) fail('DECISION_SHAPE', 400);
 const taskId = Number(input.taskId);
 const rawId = input.escalationId !== undefined ? input.escalationId : input.commandId;
 const escalationId = Number.isSafeInteger(rawId) && rawId >= 1 ? String(rawId)
@@ -216,10 +225,13 @@ const escalationId = Number.isSafeInteger(rawId) && rawId >= 1 ? String(rawId)
 const status = input.status === undefined ? 'sent' : input.status;
 const title = clean(input.title, 200), reason = clean(input.reason, 1000), action = clean(input.action, 1000);
 const note = clean(input.note, 1000) || null;
-if (!Number.isSafeInteger(taskId) || taskId < 1 || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(escalationId) ||
+if (!Number.isSafeInteger(taskId) || taskId < 1 || !/^\d+$/.test(escalationId) ||
 !['sent', ...MAC_STATUSES].includes(status) || (input.waitingFor !== undefined && input.waitingFor !== 'mac')) fail('DECISION_SHAPE', 400);
 if (sensitive(title + ' ' + reason + ' ' + action + ' ' + (note || ''))) fail('DECISION_SENSITIVE', 400);
-return { taskId, escalationId, status, title, reason, action, note };
+const pr = input.pr === undefined ? null : Number(input.pr);
+const head = input.head === undefined ? null : clean(input.head, 40).toLowerCase();
+if ((pr !== null && (!Number.isSafeInteger(pr) || pr < 1)) || (head !== null && !/^[0-9a-f]{9,40}$/.test(head))) fail('DECISION_SHAPE', 400);
+return { taskId, escalationId, status, title, reason, action, note, pr, head };
 }
 async function macEscalationInner(pool, actor, input) {
 if (!actor || actor === 'duet-ro') fail('DECISION_FORBIDDEN', 403);
@@ -232,7 +244,17 @@ if (client !== pool) await client.query('BEGIN');
 const task = (await client.query('SELECT id, status FROM aihankapps_hub_tasks WHERE id = $1', [d.taskId])).rows[0];
 if (!task) fail('DECISION_TASK_NOT_FOUND', 404);
 const key = questionKey('mac-escalation-' + d.escalationId);
-const existing = (await client.query(`SELECT * FROM ${TABLE} WHERE task_id = $1 AND question_key = $2 AND status = 'open'`, [d.taskId, key])).rows[0];
+const escalationRef = 'human-commander-escalate-' + d.escalationId;
+// #120 改範圍：急件本來就有一則 human-commander-escalate 警示；找不到就明確錯誤，不得偷建第二則。
+let noteRow = null;
+try { noteRow = (await client.query('SELECT ref, state, title, note, ask, by_who, created_at FROM aihankapps_hub_notes WHERE ref = $1', [escalationRef])).rows[0]; }
+catch (error) { if (!error || error.code !== '42P01') throw error; }
+if (!noteRow) fail('DECISION_MAC_ESCALATION_NOT_FOUND', 404);
+let existing = (await client.query(`SELECT * FROM ${TABLE} WHERE task_id = $1 AND question_key = $2 AND status = 'open'`, [d.taskId, key])).rows[0];
+if (!existing && d.pr && d.head) {
+// 受保護 PR 警示先建、同卡同 PR 同 head：更新同一則，不新增。
+existing = (await client.query(`SELECT * FROM ${TABLE} WHERE task_id = $1 AND status = 'open' AND meta->>'pr' = $2 AND meta->>'head' = $3 ORDER BY id ASC LIMIT 1`, [d.taskId, String(d.pr), d.head])).rows[0] || null;
+}
 if (!existing && MAC_STATUSES.includes(d.status)) {
 // 已處理完的急件：done 重送冪等回同一則已關警示；其他 Mac 狀態不得把已關警示重開。
 const closed = (await client.query(`SELECT * FROM ${TABLE} WHERE task_id = $1 AND question_key = $2 AND status = 'decided' ORDER BY id DESC LIMIT 1`, [d.taskId, key])).rows[0];
@@ -242,9 +264,9 @@ fail('DECISION_MAC_ESCALATION_CLOSED', 409);
 }
 if (!(d.title && d.reason && d.action)) fail('DECISION_MAC_ESCALATION_NOT_FOUND', 404);
 }
-if (!existing && !(d.title && d.reason && d.action)) fail('DECISION_SHAPE', 400);
+if ((!existing || !(existing.meta && existing.meta.macStatus)) && d.status === 'sent' && !(d.reason && d.action)) fail('DECISION_SHAPE', 400);
 const oldMeta = (existing && existing.meta) || {};
-const title = d.title || existing.title, reason = d.reason || oldMeta.reason || '', action = d.action || oldMeta.action || '';
+const title = d.title || (existing && existing.meta && existing.meta.macStatus ? existing.title : null) || (d.pr ? '請 Mac 合併：看板 #' + d.taskId + ' EClaw#' + d.pr : '請 Mac 處理：看板 #' + d.taskId + ' 急件 #' + d.escalationId), reason = d.reason || oldMeta.reason || '', action = d.action || oldMeta.action || '';
 const note = d.note || oldMeta.note || null;
 const changed = !existing || oldMeta.macStatus !== d.status || title !== existing.title ||
 reason !== (oldMeta.reason || '') || action !== (oldMeta.action || '') || (d.note && d.note !== (oldMeta.note || null));
@@ -253,11 +275,11 @@ if (client !== pool) await client.query('COMMIT');
 return present(existing);
 }
 const waitingFor = MAC_WAITING[d.status];
-const meta = { escalationId: d.escalationId, reason, action, macStatus: d.status, waitingFor, note,
+const meta = { ...(oldMeta || {}), escalationId: d.escalationId, escalationRef, pr: d.pr || oldMeta.pr || null, head: d.head || oldMeta.head || null, reason, action, macStatus: d.status, waitingFor, note,
 sentBy: oldMeta.sentBy || actor, statusBy: MAC_STATUSES.includes(d.status) ? actor : oldMeta.statusBy || null,
 statusAt: new Date().toISOString(), hankReply: oldMeta.hankReply || null, hankReplyAt: oldMeta.hankReplyAt || null };
 const question = '看板 #' + d.taskId + '（/AiHankApps/hub/#tasks）交 Mac 急件 #' + d.escalationId +
-'；為什麼值班不能自己做：' + reason + '；要 Mac 做什麼：' + action + '；目前狀態：' + MAC_LABEL[d.status] +
+(meta.pr ? '；PR EClaw#' + meta.pr + (meta.head ? ' head ' + String(meta.head).slice(0, 9) : '') : '') + '；為什麼值班不能自己做：' + reason + '；要 Mac 做什麼：' + action + '；目前狀態：' + MAC_LABEL[d.status] +
 (note ? '；備註/結論：' + note : '') + '；目前等：' + (waitingFor ? MAC_WAITING_LABEL[waitingFor] : '無（已處理完）') +
 '；送出時間/等待起算見建立時間，逾 1 小時未處理完升級提醒值班與 Mac。' +
 '警示不放寬受保護路徑、不授權 pr.merge、不授權付款/刪除/對外發文。';
@@ -280,8 +302,11 @@ meta = EXCLUDED.meta, status = EXCLUDED.status, answer = EXCLUDED.answer,
 answered_at = EXCLUDED.answered_at, updated_at = NOW()
 RETURNING *`, [d.taskId, title, question, options, key, actor, 'mac-escalation', JSON.stringify(meta), done ? 'decided' : 'open', answer])).rows[0];
 }
+// 同步既有急件警示本身（同一則）：標題直接寫要做什麼；done 關閉、returned 等值班。
+await client.query(`UPDATE aihankapps_hub_notes SET title = $2, note = $3, ask = $3, state = $4, updated_at = NOW() WHERE ref = $1`,
+[escalationRef, title.slice(0, 120), question.slice(0, 1000), done ? 'done' : 'human']);
 const eventNote = (!existing && d.status === 'sent'
-? '交 Mac 急件 #' + d.escalationId + ' 警示已建立（' + MAC_LABEL[d.status] + '）：' + title
+? '交 Mac 急件 #' + d.escalationId + ' 警示已連結既有急件警示（' + MAC_LABEL[d.status] + '）：' + title
 : '交 Mac 急件 #' + d.escalationId + ' 狀態同步：' + MAC_LABEL[d.status] + (note ? '；備註/結論：' + note : '') +
 (done ? '；警示自動關閉，卡上保留警示連結與結論' : '')) +
 '（警示 /AiHankApps/hub/#alerts，decision #' + row.id + '；看板 #' + d.taskId + '）';
