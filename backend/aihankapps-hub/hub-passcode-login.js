@@ -1,3 +1,4 @@
+/* global document, location */
 /* 看板 #121: passcode login form shown to anonymous hub visitors. The passcode is posted once to
    /api/aihankapps/hub/passcode/login and never stored in the page, URL or local storage. */
 (function () {

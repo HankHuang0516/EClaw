@@ -795,7 +795,8 @@ function createRouters(options) {
     api.get('/access', async (req, res) => {
         if (limited(req)) return res.status(429).set('Retry-After', '60').json({ success: false, admin: false });
         const admin = isReady() && await who(req) === 'admin';
-        res.json({ success: true, admin, identity: admin ? 'admin' : passcodeLogin.identityOf(req) });
+        const identity = admin ? null : passcodeLogin.identityOf(req);
+        res.json(identity ? { success: true, admin, identity } : { success: true, admin });
     });
     // Everything below needs the administrator session, except that the hub reader key may read the alerts (see READER_PATH).
     const readKey = readerKey(options.readKey);
