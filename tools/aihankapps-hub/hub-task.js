@@ -5,7 +5,7 @@
 // 用法：
 //   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>
 //   node tools/aihankapps-hub/hub-task.js create <任務.json>
-//   node tools/aihankapps-hub/hub-task.js pr-url <任務編號> <GitHub PR 網址>  （審查中補掛換掉的新 PR，看板 #135）
+//   node tools/aihankapps-hub/hub-task.js pr-url <任務編號> <GitHub PR 網址>  （審查中／驗證中／等驗收補掛新 PR 或第二支 PR，看板 #135／#143）
 // create 的 JSON 檔格式同建卡 API：title、requirements、acceptance、kind（code／ops／verify／other），
 // 可選 repo、priority、coder（'dot' 或 'muse-N'，只限 code 卡）、reviewer（'muse-M'，
 // 不可與 coder 相同；非 code 卡也可設，核對者可留言／轉狀態，看板 #141）；

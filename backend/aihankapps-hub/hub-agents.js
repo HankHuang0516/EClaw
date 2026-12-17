@@ -239,7 +239,7 @@
     }
     if (n.comm) stats.push(stat('溝通頻率', n.comm.perHour + ' 次／時'));
     (n.meta || []).forEach(r => stats.push(stat(r[0], r[1])));
-    return head(n.label, n.role || '', s[0], s[1]) + bars.join('') + (stats.length ? '<div class="ag-stats">' + stats.join('') + '</div>' : '') +
+    return head(n.label, (n.role||'')+(snap.holder===n.id?' 總指揮/值班':''), s[0], s[1]) + bars.join('') + (stats.length ? '<div class="ag-stats">' + stats.join('') + '</div>' : '') +
       relations(snap, n.id) + '<h4>相關動態</h4>' + feed(snap.events, e => e.node === n.id);
   }
   function linkDetail(snap, l) {
