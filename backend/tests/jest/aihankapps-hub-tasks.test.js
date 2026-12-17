@@ -1316,14 +1316,14 @@ describe('#135 attach a replacement prUrl while reviewing', () => {
         expect((await detail(client, 1).expect(200)).body.task.prUrls).toEqual([PR]);
     });
 
-    test('only while reviewing: coding and terminal cards are refused', async () => {
+    test('not before reviewing: coding and terminal cards are refused', async () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander',
             { ...BODY, repo: 'example/demo', coder: CODER, reviewer: REVIEWER }).expect(201);
         await claim(client, 1, CODER).expect(200);
         await move(client, 1, CODER, 'coding').expect(200);
         const early = await attach(client, 1, CODER, NEW_PR).expect(409);
-        expect(early.body.detail).toMatchObject({ reason: 'pr_url_attach_requires_reviewing',
+        expect(early.body.detail).toMatchObject({ reason: 'pr_url_attach_requires_reviewing_or_later',
             currentStatus: 'coding' });
         await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
         await move(client, 1, 'commander', 'cancelled').expect(200);
@@ -1338,6 +1338,72 @@ describe('#135 attach a replacement prUrl while reviewing', () => {
         await move(client, 1, CODER, 'coding').expect(200);
         await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
         await attach(client, 1, CODER, 'https://github.com/anyone/anything/pull/7').expect(200);
+    });
+});
+
+describe('#143 attach prUrl while verifying / awaiting acceptance (multi-PR cards)', () => {
+    const CODER = 'muse-8';
+    const REVIEWER = 'muse-13';
+    const HOLDER = 'muse-10';
+    const SECOND_PR = 'https://github.com/example/demo/pull/105';
+    const attach = (client, id, actor, prUrl) =>
+        client.post(API + '/' + id + '/pr-url').set(auth(actor)).send({ prUrl });
+
+    async function verifyingCard(client) {
+        await create(client, 'commander',
+            { ...BODY, repo: 'example/demo', coder: CODER, reviewer: REVIEWER }).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'commander', 'verifying', { mergeSha: SHA }).expect(200);
+    }
+
+    test('verifying: second PR appends, current moves, status/coder/reviewer/mergeSha unchanged', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await verifyingCard(client);
+        const res = await attach(client, 1, CODER, SECOND_PR).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'verifying', coder: CODER, reviewer: REVIEWER,
+            mergeSha: SHA, prUrls: [PR, SECOND_PR], currentPrUrl: SECOND_PR });
+        const shown = await detail(client, 1).expect(200);
+        expect(shown.body.task).toMatchObject({ status: 'verifying', mergeSha: SHA });
+        const last = shown.body.events.at(-1);
+        expect(last).toMatchObject({ actor: CODER, fromStatus: 'verifying', toStatus: 'verifying',
+            note: '補掛現行 PR：' + SECOND_PR });
+    });
+
+    test('awaiting_acceptance: holder/commander may attach; re-attaching an older link makes it current again', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await verifyingCard(client);
+        await attach(client, 1, CODER, SECOND_PR).expect(200);
+        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: 'E2E 全過' }).expect(200);
+        const third = 'https://github.com/example/demo/pull/106';
+        const res = await attach(client, 1, HOLDER, third).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'awaiting_acceptance',
+            prUrls: [PR, SECOND_PR, third], currentPrUrl: third, mergeSha: SHA });
+        // De-duplicated: attaching an already-listed link moves it last instead of duplicating it.
+        const again = await attach(client, 1, 'commander', PR + '/').expect(200);
+        expect(again.body.task.prUrls).toEqual([SECOND_PR, third, PR]);
+        expect(again.body.task.currentPrUrl).toBe(PR);
+        // Re-sending the current link stays idempotent (no new event).
+        const before = (await detail(client, 1).expect(200)).body.events.length;
+        await attach(client, 1, CODER, PR).expect(200);
+        expect((await detail(client, 1).expect(200)).body.events.length).toBe(before);
+    });
+
+    test('counterexamples in verifying: reviewer/other 403, bad format 400, accepted 409', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await verifyingCard(client);
+        expect((await attach(client, 1, REVIEWER, SECOND_PR).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await attach(client, 1, OTHER, SECOND_PR).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        const bad = await attach(client, 1, CODER, 'https://example.com/pull/105').expect(400);
+        expect(bad.body.detail).toMatchObject({ reason: 'invalid_pr_url', field: 'prUrl' });
+        const mismatch = await attach(client, 1, CODER, 'https://github.com/other/repo/pull/105').expect(400);
+        expect(mismatch.body.detail).toMatchObject({ reason: 'pr_repo_mismatch', expectedRepo: 'example/demo' });
+        expect((await detail(client, 1).expect(200)).body.task.prUrls).toEqual([PR]);
+        await move(client, 1, REVIEWER, 'awaiting_acceptance', { evidence: 'E2E 全過' }).expect(200);
+        await move(client, 1, HOLDER, 'accepted').expect(200);
+        const closed = await attach(client, 1, CODER, SECOND_PR).expect(409);
+        expect(closed.body.detail).toMatchObject({ reason: 'terminal_task', currentStatus: 'accepted' });
     });
 });
 
