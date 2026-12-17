@@ -87,3 +87,38 @@
 .task-schedule{padding:10px 12px;margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);max-height:40dvh;overflow-y:auto}
 .task-schedule h2{font-size:15px;margin:0 0 6px}
 .task-schedule-row{font-size:13px;margin:4px 0;overflow-wrap:anywhere}
+
+/* #133 EClaw 同款排程卡（portal style.css: radius12/pill20/primary #6C63FF/toggle 44x24） */
+.task-schedule{max-height:none;overflow:visible}
+.task-schedule-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.task-schedule-note{font-size:12px;color:var(--ink-3)}
+.task-schedule-tools{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 10px}
+.task-schedule-search{flex:1 1 180px;min-width:0;min-height:40px;padding:6px 10px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel);color:var(--ink);font:inherit}
+.task-schedule-filters{display:flex;flex-wrap:wrap;gap:6px}
+.task-schedule-filter{min-height:40px;padding:4px 14px;border:1px solid var(--line-2);border-radius:20px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit}
+.task-schedule-filter[aria-pressed=true]{background:#6C63FF;border-color:#6C63FF;color:#fff;font-weight:700}
+.task-schedule-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px;max-height:52dvh;overflow-y:auto;padding:2px}
+.task-schedule-card{border:1px solid var(--line-2);border-radius:12px;background:var(--panel);padding:12px;box-shadow:0 1px 3px #0002;overflow-wrap:anywhere;transition:border-color .15s,box-shadow .15s,transform .15s}
+.task-schedule-card:hover{border-color:#6C63FF;box-shadow:0 4px 14px #6C63FF33;transform:translateY(-1px)}
+.task-schedule-card:focus,.task-schedule-card:focus-visible,.task-schedule-filter:focus-visible,.task-schedule-search:focus-visible,.task-schedule-toggle:focus-visible,.task-schedule-link:focus-visible{outline:2px solid #6C63FF;outline-offset:2px}
+.task-schedule-card.is-off{opacity:.72}
+.task-schedule-card.is-stale{border-color:#ac7b16;background:color-mix(in srgb,#eeb423 12%,var(--panel))}
+.task-schedule-top{display:flex;align-items:center;gap:8px}
+.task-schedule-icon{display:inline-flex;flex:none;width:34px;height:34px;align-items:center;justify-content:center;border-radius:10px;background:#6C63FF22;color:#6C63FF}
+.task-schedule-name{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.35}
+.task-schedule-pill{flex:none;border-radius:20px;padding:2px 10px;font-size:11px;font-weight:700;background:#398b8222;color:#1f6b62;border:1px solid #398b82}
+.task-schedule-pill.is-off{background:var(--panel-2);color:var(--ink-3);border-color:var(--line-2)}
+.task-schedule-pill.is-stale{background:#eeb42333;color:#7a5600;border-color:#ac7b16}
+.task-schedule-switch{position:relative;flex:none;width:44px;height:24px;border-radius:12px;background:var(--line-2)}
+.task-schedule-switch.is-on{background:#6C63FF}
+.task-schedule-knob{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .3s}
+.task-schedule-switch.is-on .task-schedule-knob{transform:translateX(20px)}
+.task-schedule-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:10px 0 0}
+.task-schedule-meta div{min-width:0}
+.task-schedule-meta dt{font-size:11px;color:var(--ink-3)}
+.task-schedule-meta dd{margin:1px 0 0;font-size:13px;font-weight:600}
+.task-schedule-detail{margin-top:10px;padding:8px 10px;border-radius:8px;background:var(--panel-2);font-size:12px;line-height:1.55}
+.task-schedule-detail p{margin:0}
+.task-schedule-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.task-schedule-toggle,.task-schedule-link{min-height:40px;padding:4px 12px;border:1px solid var(--line-2);border-radius:20px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
+.task-schedule-toggle:hover,.task-schedule-link:hover{border-color:#6C63FF;color:#6C63FF}
