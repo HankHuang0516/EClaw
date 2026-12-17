@@ -27,7 +27,7 @@ function fakePool() {
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
-        if (/^(CREATE|ALTER TABLE|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
+        if (/^(CREATE|ALTER TABLE|DO \$\$|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP TRIGGER)/.test(sql)) return rows([]);
         if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat WHERE')) return rows([data.seat]);
         if (sql.startsWith('SELECT detail, collected_at FROM aihankapps_hub_sources')) {
             return rows([{ collected_at: new Date(EPOCH), detail: { agents: { nodes: [
