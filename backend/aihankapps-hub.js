@@ -55,6 +55,7 @@ const hubGateway = require('./aihankapps-hub-gateway');
 const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
+const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
@@ -422,8 +423,14 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         let inbox = { feedback: [], notes: [], mutes: [], acks: [], days: hubInbox.FEEDBACK_DAYS };
         await section('inbox', async () => {
             await hubInbox.prepare(getPool());
-            const read = await readOnly(getPool(), query => hubInbox.readInbox(query, { now: generatedAt, appIds: new Set(apps.map(app => app.id)) }));
-            inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days };
+            const read = await readOnly(getPool(), async query => {
+                const inboxRead = await hubInbox.readInbox(query, { now: generatedAt, appIds: new Set(apps.map(app => app.id)) });
+                // 待裁決警示與 inbox 同一唯讀交易讀（不建表、不另開連線）。
+                inboxRead.decisions = await hubDecisions.listDecisions(query).catch(() => []);
+                return inboxRead;
+            });
+            inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days,
+                decisions: read.decisions || [] };
             return { partial: read.partial };
         });
 
@@ -784,6 +791,9 @@ function createRouters(options) {
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
         now: options.now });
+    // 待 Hank 裁決警示 (看板 #119, Hank #94): passcode creates, admin (Hank) alone replies.
+    hubDecisions.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin });
     // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
     // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
     // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.
