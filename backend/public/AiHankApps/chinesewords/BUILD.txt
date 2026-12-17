@@ -1,2 +1,2 @@
-source: chinesewords-web art/b-impl cc96ff6e1
-built: 2026-12-17 08:44 +0800
+source: chinesewords-web art/b-impl b6f201c35
+built: 2026-12-17 09:23 +0800
