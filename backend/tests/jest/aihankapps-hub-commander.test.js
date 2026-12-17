@@ -158,13 +158,13 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
-                created_at: args[3], edited_at: null, seen_by: null, seen_at: null };
+                created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null };
             data.chat.push(m); return rows([m]);
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE seq')) {
+        if (sql.includes('FROM aihankapps_hub_commander_chat WHERE seq')) {
             return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
         }
-        if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_chat WHERE id')) {
+        if (sql.includes('FROM aihankapps_hub_commander_chat WHERE id')) {
             const m = data.chat.find(x => x.id === args[0]); return rows(m ? [m] : []);
         }
         if (sql.startsWith('SELECT COALESCE(MAX(seq)')) {
@@ -1069,6 +1069,99 @@ describe('commander chat (#43)', () => {
         const after = root.findAll('textarea').find(t => t.value === '打到一半');
         expect(after).toBe(editor); // same element, typed text and focus survive
     });
+
+    const validPng = (size = 64) => { const b = Buffer.alloc(size); Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]).copy(b); b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.write('IEND', size - 8); return b; };
+    const b64 = buf => buf.toString('base64');
+    test('#93 pasted image: image-only send, readers fetch bytes, others 403, headers safe', async () => {
+        const { client } = await seatedChat();
+        const png = validPng();
+        const msg = await client.post(chat).set(auth('admin'))
+            .send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
+        expect(msg.body.message.image).toEqual({ type: 'image/png', size: png.length });
+        expect(JSON.stringify(msg.body)).not.toContain(png.toString('base64')); // list never carries bytes
+        const id = msg.body.message.id;
+        for (const who of ['admin', 'commander', 'console', 'muse-5']) {
+            const res = await client.get(chat + '/' + id + '/image').set(auth(who)).buffer(true).expect(200);
+            expect(res.headers['content-type']).toMatch(/image\/png/);
+            expect(res.headers['x-content-type-options']).toBe('nosniff');
+            expect(res.headers['content-security-policy']).toContain('sandbox');
+            expect(Buffer.from(res.body)).toEqual(png);
+        }
+        await client.get(chat + '/' + id + '/image').set(auth('muse-6')).expect(403);
+        await client.get(chat + '/' + id + '/image').set(auth('dot')).expect(403);
+        await client.get(chat + '/' + id + '/image').expect(401);
+        const text = await client.post(chat).set(auth('admin')).send({ body: '純文字還行' }).expect(201);
+        expect(text.body.message.image).toBeNull();
+        await client.get(chat + '/' + text.body.message.id + '/image').set(auth('admin')).expect(404);
+    });
+
+    test('#93 image validation: non-image, svg, type mismatch, bad base64, oversize all 400', async () => {
+        const { client } = await seatedChat();
+        const b64 = buf => buf.toString('base64');
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: b64(Buffer.from('not an image')) } }).expect(400);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/svg+xml', data: b64(Buffer.from('<svg onload=alert(1)>')) } }).expect(400);
+        const png = validPng();
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/jpeg', data: b64(png) } }).expect(400); // declared type must match magic
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: '!!!not-base64!!!' } }).expect(400);
+        // Truncated headers (magic only) are refused, not stored as broken images.
+        for (const [type, bytes] of [['image/png', png.subarray(0, 8)],
+            ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff])],
+            ['image/gif', Buffer.from('GIF89a')],
+            ['image/webp', Buffer.from('RIFFxxxxWEBP')]]) {
+            await client.post(chat).set(auth('admin')).send({ body: 'x',
+                image: { type, data: b64(bytes) } }).expect(400);
+        }
+        const big = validPng(commander.CHAT_IMAGE_MAX + 8);
+        await client.post(chat).set(auth('admin')).send({ body: 'x',
+            image: { type: 'image/png', data: b64(big) } }).expect(413); // global JSON cap (Dot #93-1)
+        await client.post(chat).set(auth('admin')).send({ body: '',
+            image: { type: 'image/png', data: b64(png), name: '../../evil.png' } }).expect(400); // no filename field
+    });
+
+    test('#93 large images pass the chat parser; other endpoints keep 32kb; list selects no bytes', async () => {
+        const { client, pool } = await seatedChat();
+        for (const size of [100 * 1024, 2 * 1024 * 1024]) {
+            const png = validPng(size);
+            const msg = await client.post(chat + '/image').set(auth('admin'))
+                .set('Content-Type', 'application/octet-stream').send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), png])).expect(201);
+            expect(msg.body.message.image).toEqual({ type: 'image/png', size });
+            const res = await client.get(chat + '/' + msg.body.message.id + '/image')
+                .set(auth('admin')).buffer(true).expect(200);
+            expect(Buffer.from(res.body)).toEqual(png); // bytes round-trip identical
+        }
+        // Other endpoints were not widened: a big payload still hits the 32kb cap.
+        await client.post(API + '/commands').set(auth('admin'))
+            .send({ verb: 'x', args: { blob: 'a'.repeat(100 * 1024) } }).expect(413);
+        pool.data.queries.length = 0;
+        const list = await client.get(chat).set(auth('admin')).expect(200);
+        expect(list.body.messages.filter(m => m.image).map(m => m.image.size))
+            .toEqual([100 * 1024, 2 * 1024 * 1024]);
+        const chatQueries = pool.data.queries.filter(q => q.includes('FROM aihankapps_hub_commander_chat '));
+        expect(chatQueries.length).toBeGreaterThan(0);
+        for (const q of chatQueries) {
+            expect(q).not.toContain('SELECT *');
+            expect(q).not.toMatch(/SELECT image[, ]/); // bytes only via the image endpoint
+            expect(q).toContain('octet_length(image) AS image_size');
+        }
+    }, 60000);
+
+    test('#93 raw image endpoint: mismatch 400, oversize 413, body text kept', async () => {
+        const { client } = await seatedChat();
+        const png = validPng(200 * 1024);
+        const msg = await client.post(chat + '/image').set(auth('admin'))
+            .set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '附圖說明', type: 'image/png' }) + '\n'), png])).expect(201);
+        expect(msg.body.message.body).toBe('附圖說明');
+        expect(msg.body.message.image.size).toBe(200 * 1024);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/jpeg' }) + '\n'), validPng()])).expect(400);
+        await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), validPng(commander.CHAT_IMAGE_MAX + 8)])).expect(400); // image cap; parser cap 413 beyond envelope
+    }, 60000);
 
     test('#70 single message by ID: readers only, edited body, 404 for missing', async () => {
         const { client } = await seatedChat();
