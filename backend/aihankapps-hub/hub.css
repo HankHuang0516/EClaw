@@ -573,7 +573,11 @@ td.att em{font-variant-numeric:tabular-nums}
   .admin{padding:0 9px}
 }
 @media (max-width:560px){
-  .top{gap:8px}
+  .top{gap:6px;padding-left:10px;padding-right:10px}
+  /* 看板 #121: identity + logout must fit 360/390; drop secondary header items first */
+  .brand-sub,#quota,#theme-btn{display:none}
+  .top-r{gap:4px;min-width:0}
+  .admin{flex:none;white-space:nowrap}
   .brand-sub{font-size:15px;padding-left:8px}
   .live-pill span{display:none}
   .live-pill{padding:0 9px}
