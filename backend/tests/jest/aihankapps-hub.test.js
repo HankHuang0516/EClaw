@@ -368,7 +368,8 @@ describe('admin hub: the data answer', () => {
         // (2026-11-13), whose text is read by the inbox queries alone, and never with device secrets, logs, e-mail or addresses
         const isInbox = sql => /FROM (feedback|fraud_app_feedback_reports|app_portfolio_beta_feedback|aihankapps_hub_feedback|aihankapps_hub_notes|aihankapps_hub_acks)\b/.test(sql) && /ORDER BY/.test(sql);
         const inboxSql = pool.log.filter(isInbox), rest = pool.log.filter(sql => !isInbox(sql));
-        expect(inboxSql).toHaveLength(7);
+        // 8th: the decisions list checks (EXISTS only, no text selected) whether a Mac escalation's note is done (2026-12-17)
+        expect(inboxSql).toHaveLength(8);
         expect(rest.join('\n')).not.toMatch(/SELECT \*|\b(email|device_secret|password_hash|nickname|content|description|prompt|visitor_hash|ua|referer|ip)\b|(?<!::)\btext\b/);
         expect(inboxSql.join('\n')).not.toMatch(/SELECT \*|\b(email|device_id|device_secret|password_hash|log_snapshot|device_state|debug_result|ai_diagnosis|submission_id|payload_hash|visitor_hash|ua|referer|ip)\b/);
         expect(pool.params.trafficRows).toEqual([START]);
