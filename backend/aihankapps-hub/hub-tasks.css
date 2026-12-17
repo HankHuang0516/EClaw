@@ -82,3 +82,8 @@
 .task-quote-id:hover{color:var(--ink)}
 .task-tags .task-quote-id{margin-inline-start:0}
 .task-detail-meta{margin:6px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+
+.task-board-column{max-height:70dvh;overflow-y:auto}
+.task-schedule{padding:10px 12px;margin:12px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel-2);max-height:40dvh;overflow-y:auto}
+.task-schedule h2{font-size:15px;margin:0 0 6px}
+.task-schedule-row{font-size:13px;margin:4px 0;overflow-wrap:anywhere}
