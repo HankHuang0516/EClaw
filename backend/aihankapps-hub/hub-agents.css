@@ -227,4 +227,4 @@
 .ag-cmd.is-displaced .ag-cmd-s{display:none}
 .ag-cmd.is-displaced .ag-cmd-t{font-size:clamp(9px,1.7cqw,15px);white-space:nowrap}
 
-.ag-name.is-holder-name b{display:block!important}
+.ag-name.no-nm b,.ag-name.nk-box b{display:block!important}
