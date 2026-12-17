@@ -42,10 +42,20 @@ const SCHEMA = [
         FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_commander_seat_history()`,
     `CREATE TABLE IF NOT EXISTS ${COMMAND_TABLE} (
         id BIGSERIAL PRIMARY KEY, verb TEXT NOT NULL, args JSONB NOT NULL,
-        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'done', 'refused', 'failed')),
+        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued', 'running', 'done', 'refused', 'failed')),
         requested_by TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         output TEXT, completed_at TIMESTAMPTZ)`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commands_state ON ${COMMAND_TABLE} (state, id)`,
+    // #144: claim marks a command running before the Mac executor runs it; widen the state check
+    // on tables created before 'running' existed.
+    `DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${COMMAND_TABLE}_state_check'
+            AND pg_get_constraintdef(oid) NOT LIKE '%running%') THEN
+            ALTER TABLE ${COMMAND_TABLE} DROP CONSTRAINT ${COMMAND_TABLE}_state_check;
+            ALTER TABLE ${COMMAND_TABLE} ADD CONSTRAINT ${COMMAND_TABLE}_state_check
+                CHECK (state IN ('queued', 'running', 'done', 'refused', 'failed'));
+        END IF;
+    END $$`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commands_created ON ${COMMAND_TABLE} (created_at DESC)`,
     `CREATE TABLE IF NOT EXISTS ${REVIEW_TABLE} (
         id BIGSERIAL PRIMARY KEY, repo TEXT NOT NULL, pr INT NOT NULL, head TEXT NOT NULL,
@@ -592,6 +602,20 @@ async function listCommands(pool, actor, query) {
     fail('COMMANDER_SHAPE');
 }
 
+// #144: the runner claims a queued command (queued -> running) before running it, so the Mac
+// executor's 60s sweep and a second runner cannot both take the same sim.run. Console only.
+async function claimCommand(pool, actor, id) {
+    if (actor !== 'console') fail('COMMANDER_FORBIDDEN');
+    if (!(await commandsEnabled(pool))) fail('COMMANDS_DISABLED');
+    await prepare(pool);
+    const updated = (await pool.query(`UPDATE ${COMMAND_TABLE} SET state = 'running'
+        WHERE id = $1 AND state = 'queued' RETURNING *`, [id])).rows[0];
+    if (!updated) {
+        const exists = (await pool.query(`SELECT 1 FROM ${COMMAND_TABLE} WHERE id = $1`, [id])).rows[0];
+        fail(exists ? 'COMMANDER_CONFLICT' : 'COMMANDER_NOT_FOUND');
+    }
+    return presentCommand(updated);
+}
 async function commandResult(pool, actor, id, body, { now = Date.now } = {}) {
     if (actor !== 'console') fail('COMMANDER_FORBIDDEN');
     shape(body, ['state', 'output']);
@@ -602,7 +626,7 @@ async function commandResult(pool, actor, id, body, { now = Date.now } = {}) {
     const output = body.output.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ');
     await prepare(pool);
     const updated = (await pool.query(`UPDATE ${COMMAND_TABLE} SET state = $2, output = $3, completed_at = $4
-        WHERE id = $1 AND state = 'queued' RETURNING *`,
+        WHERE id = $1 AND state IN ('queued', 'running') RETURNING *`,
     [id, body.state, maskSecrets(output), new Date(now())])).rows[0];
     if (!updated) {
         const exists = (await pool.query(`SELECT 1 FROM ${COMMAND_TABLE} WHERE id = $1`, [id])).rows[0];
@@ -992,6 +1016,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     // POST only: GET /alerts stays the administrator/reader alert list mounted later in aihankapps-hub.js.
     api.post('/alerts', auth, json, guard(async (req, res) => res.status(201).json({ success: true,
         alert: await createEscalation(getPool(), req.commanderActor, req.body, { now }) })));
+    api.post('/commands/:id/claim', guard(async (req, res) => res.json({ success: true,
+        command: await claimCommand(getPool(), req.commanderActor, idOf(req.params.id)) })));
     api.post('/commands/:id/result', guard(async (req, res) => res.json({ success: true,
         command: await commandResult(getPool(), req.commanderActor, idOf(req.params.id), req.body, { now }) })));
     api.post('/reviews', guard(async (req, res) => res.status(201).json({ success: true,
@@ -1032,5 +1058,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
+    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
 };
