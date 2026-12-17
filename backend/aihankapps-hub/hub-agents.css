@@ -221,3 +221,8 @@
 /* 值班總指揮 holder 置中（Hank #52）：金色光暈標示現任 */
 .ag-node.is-holder{filter:drop-shadow(0 0 14px rgba(250,204,21,.85));z-index:3}
 
+
+/* #102 退回：總指揮讓位時縮小、收起副字，不與 muse 外圈/卡片標籤相疊 */
+.ag-cmd.is-displaced{box-shadow:0 0 10px rgba(94,234,212,.18)}
+.ag-cmd.is-displaced .ag-cmd-s{display:none}
+.ag-cmd.is-displaced .ag-cmd-t{font-size:clamp(9px,1.7cqw,15px);white-space:nowrap}

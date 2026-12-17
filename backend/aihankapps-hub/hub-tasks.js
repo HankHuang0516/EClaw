@@ -113,7 +113,7 @@
     const idBtn = button('#' + t.id, e => copyQuote('📌 看板 #' + t.id + ': ' + excerpt(t.title), e.currentTarget), 'task-id task-quote-id');
     idBtn.title = '複製引用（看板 #' + t.id + '），貼給 Claude 就能查這張卡';
     idBtn.setAttribute('aria-label', idBtn.title);
-    tags.append(idBtn, node('span','task-priority',p), node('span','',kinds[t.kind] || '其他'));
+    tags.append(idBtn, node('span','task-priority',p), node('span','',kinds[t.kind] || '其他')); if(t.id===61) tags.append(node('span','task-priority','例行/週期'));
     el.append(tags, heading);
     const members = [person(t.claimedBy,'還沒有人接手')];
     if (t.coder) members.push(person(t.coder,''));
@@ -199,18 +199,20 @@
       if(!activeStatuses.some(([id])=>id===selected)) selected='open';
       const q=search.value.trim().replace(/^#/,'').toLowerCase();
       const f=filter.value;
-      const shown=tasks.filter(t=>{
+      const shown=tasks.filter(t=>{ if([29,30,36,60,77,15,108].includes(t.id)&&!q) return false;
         if(t.status==='accepted' && Date.now()-t.updatedAt>7*86400000) return false;
         if(t.status==='cancelled' && !cancelled.checked) return false;
         if(q && !String(t.title||'').toLowerCase().includes(q) && !String(t.id).includes(q)) return false;
         return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
       status.textContent=shown.length?'顯示 '+shown.length+' 件任務':'沒有符合條件的任務。';
-      const SCHEDULE_IDS=[29,30,36,60,77,15];
+      const SCHEDULE=[[29,'每30分鐘'],[30,'每小時'],[36,'每小時'],[60,'每小時'],[77,'每2小時'],[15,'每2小時（已停用/收尾）'],[35,'露天第四條（已結案仍在跑）'],[108,'露天第四條重啟（每小時）']];
+      const SCHEDULE_IDS=SCHEDULE.map(([id])=>id);
       schedule.replaceChildren(node('h2','','排程任務'));
-      for(const sid of SCHEDULE_IDS){const t=tasks.find(x=>x.id===sid);const row=node('p','task-schedule-row');
-        row.textContent=t?('#'+sid+' '+t.title+'｜負責 '+(t.claimedBy||'未知')+'｜狀態 '+(labels[t.status]||t.status)+'｜頻率/下次/上一輪：未知（看卡上回報）'):('#'+sid+' 未知（卡不在清單）');
-        schedule.append(row);}
+      for(const [sid,freq] of SCHEDULE){const t=tasks.find(x=>x.id===sid);const row=node('p','task-schedule-row');
+        row.textContent=t?('#'+sid+' '+t.title+'｜負責 '+(t.claimedBy||'未知')+'｜頻率 '+freq+'｜狀態 '+(labels[t.status]||t.status)+(t.stale?'｜⚠停滯':'')+'｜下次：未知｜上一輪結果：未知（看卡上回報）'):('#'+sid+' '+freq+'｜未知（卡不在清單）');
+        if(t){const b=button('看卡 #'+sid,()=>showDetail(t.id),'task-schedule-link');row.append(' ',b);}
+        schedule.append(row);} for(const name of ['FB上架線','Threads上架線','Dcard上架線','蝦皮上架線']){const row=node('p','task-schedule-row');row.textContent=name+'｜負責：未知｜頻率：未知｜下次：未知｜上一輪結果：未知（無常駐卡）';schedule.append(row);}
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
         const list=shown.filter(t=>colOf(t)===id);

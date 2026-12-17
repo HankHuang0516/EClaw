@@ -114,8 +114,8 @@
     const cn = core[0];
     if (hn && cn && pos[hn.id] && pos[cn.id]) {
       const hp = pos[hn.id];
-      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: hp.d, cap: { k: 't', ox: 0, oy: 0 }, holder: true };
-      pos[cn.id] = { ...hp, d: hp.d };
+      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, cap: { k: 't', ox: 0, oy: 0 }, holder: true, merged: true };
+      pos[cn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, mergedInto: hn.id };
       pos.centerHolder = hn.id;
     }
     stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
@@ -695,10 +695,10 @@
   }
   function html(snap, meta, tasks, holder) {
     const pos = layout(snap, holder);
-    const nodes = snap.nodes.map((n, i) => {
+    const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
       // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
-      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
+      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + (p.displaced ? ' is-displaced' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
         (n.kind !== 'commander' ? '<span class="ag-name nk-' + (n.kind === 'agent' ? 'agent' : 'box') + ' c-' + p.cap.k + '" data-x="' + esc(n.id) + '" data-c="' + p.cap.k + '" data-k="' + TONE_RANK[st(n.status)[1]] + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-r:' + (p.d / 2).toFixed(2) + 'cqw;--ox:' + p.cap.ox.toFixed(2) + 'cqw;--oy:' + p.cap.oy.toFixed(2) + 'cqw"><b>' + esc(n.label) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(CAPTION[n.status] || st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
     }).join('');
     return '<section class="ag" aria-label="Agent 動態">' +
@@ -926,8 +926,8 @@
   // 初次載入直接置中（一致性：一眼看到誰值班），holder 沒變不重播。空席/不在清單維持原版面。
   const seatState = { holder: undefined };
   function applyPos(el, snap, pos) {
-    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; } });
-    el.querySelectorAll('.ag-name, .ag-xt').forEach(n => { const p = pos[n.getAttribute('data-x')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; } });
+    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) n.style.setProperty('--ag-d', p.d); n.classList.toggle('is-displaced', !!p.displaced); } });
+    el.querySelectorAll('.ag-name, .ag-xt').forEach(n => { const p = pos[n.getAttribute('data-x')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) n.style.setProperty('--ag-d', p.d); n.classList.toggle('is-displaced', !!p.displaced); } });
     el.querySelectorAll('.ag-link').forEach(g => {
       const l = snap.links[+g.getAttribute('data-link')]; if (!l) return;
       const a = pos[l.from], b = pos[l.to]; if (!a || !b) return;
