@@ -1677,7 +1677,7 @@ describe('commander chat (#43)', () => {
         const root = new El('div');
         sandbox.window.HubCommander.mount(root);
         await flush();
-        const idBtn = root.findAll('button').find(b => b.textContent === '#11');
+        const idBtn = root.findAll('button').find(b => b.textContent === '訊息 #11');
         expect(idBtn).toBeTruthy(); // stable ID visible on the message
         idBtn.dispatch('click');
         await flush();
@@ -1828,6 +1828,129 @@ describe('commander chat (#43)', () => {
         // Loss path empties the dialog instead of leaving task details in hidden DOM.
         expect(tasksSource).toContain('dialog.replaceChildren()');
         expect(tasksSource).toContain('window.HubTasks.closeTask=closeTask');
+    });
+
+    test('#129 scroll kept on refresh, 訊息 label vs task ref, resizable chat box', async () => {
+        const fs = require('fs');
+        const path = require('path');
+        const vm = require('vm');
+        class El {
+            constructor(tag) {
+                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.open = false;
+                this.value = ''; this.style = {}; this.scrollTop = 0;
+                this.scrollHeight = 1000; this.clientHeight = 300; this.clientWidth = 600;
+            }
+            set textContent(value) { this._text = value; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...kids) { this.children.push(...kids); }
+            prepend(kid) { this.children.unshift(kid); }
+            replaceChildren(...kids) { this.children = kids; }
+            setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+            dispatch(type, event) { (this.listeners[type] || []).forEach(fn => fn(event || {})); }
+            remove() {}
+            findAll(tag, out = []) {
+                if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out);
+                return out;
+            }
+            byClass(cls, out = []) {
+                if (this.className === cls) out.push(this);
+                for (const c of this.children) if (c.byClass) c.byClass(cls, out);
+                return out;
+            }
+        }
+        const msg = (id, body) => ({ id, seq: id, author: 'muse-5', body, createdAt: EPOCH,
+            edited: false, editedAt: null, versions: 1, seen: false, seenBy: null, seenAt: null });
+        let messages = [msg(100, '任務 #100 在這裡'), msg(101, '第二則')];
+        let pollFn = null;
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
+                commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'hank',
+                    seq: messages.length ? messages[messages.length - 1].id : 0, messages }
+                : { success: true, commands: [] } });
+        const store = new Map();
+        const local = new Map();
+        const docListeners = {};
+        const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
+                addEventListener: (t, fn) => { (docListeners[t] ||= []).push(fn); },
+                removeEventListener: (t, fn) => {
+                    docListeners[t] = (docListeners[t] || []).filter(f => f !== fn); } },
+            window: { innerWidth: 390, innerHeight: 800, confirm: () => true,
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {},
+                localStorage: { getItem: k => local.get(k) ?? null,
+                    setItem: (k, v) => local.set(k, v), removeItem: k => local.delete(k) } },
+            sessionStorage: { getItem: k => store.get(k) ?? null,
+                get length() { return store.size; }, key: i => [...store.keys()][i] ?? null,
+                setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        const opened = [];
+        sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
+        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const list = root.byClass('commander-chat-list')[0];
+        const newBtn = root.byClass('commander-chat-new')[0];
+        // Message label is distinguishable; body task #100 is still a task ref.
+        const labels = root.byClass('commander-chat-id').map(b => b.textContent);
+        expect(labels).toEqual(['訊息 #100', '訊息 #101']);
+        const refs = root.byClass('commander-task-ref');
+        expect(refs.map(b => b.textContent)).toEqual(['任務 #100']);
+        refs[0].dispatch('click');
+        expect(opened).toEqual([100]);
+        // Scrolled up + draft typed: a poll with a new message keeps both.
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        input.value = '草稿不要吃掉'; input.dispatch('input');
+        list.scrollTop = 200;
+        messages = [...messages, msg(102, '新訊息來了')];
+        pollFn(); await flush();
+        expect(list.scrollTop).toBe(200);
+        expect(newBtn.hidden).toBe(false);
+        expect(input.value).toBe('草稿不要吃掉');
+        // Clicking the pill is what goes to the bottom.
+        list.scrollHeight = 1100;
+        newBtn.dispatch('click');
+        expect(list.scrollTop).toBe(1100);
+        expect(newBtn.hidden).toBe(true);
+        // Near the bottom, the next message auto-scrolls.
+        list.scrollTop = 780; // 1100-780-300 = 20 <= 80
+        messages = [...messages, msg(103, '又一則')];
+        pollFn(); await flush();
+        expect(list.scrollTop).toBe(1100);
+        expect(newBtn.hidden).toBe(true);
+        // Resize: drag handle down 120px from the 300px fake height.
+        list.scrollTop = 250;
+        const handle = root.byClass('commander-chat-resize')[0];
+        handle.dispatch('pointerdown', { button: 0, clientX: 100, clientY: 500, target: handle, preventDefault() {} });
+        (docListeners.pointermove || []).forEach(fn => fn({ clientX: 100, clientY: 620 }));
+        (docListeners.pointerup || []).forEach(fn => fn({}));
+        expect(list.style.height).toBe('420px');
+        expect(list.scrollTop).toBe(250); // resize does not reset scroll
+        expect(input.value).toBe('草稿不要吃掉');
+        expect(JSON.parse(local.get('hub-commander-chat-size'))).toEqual({ h: 420, w: null });
+        // Remount (refresh) restores the remembered size.
+        const root2 = new El('div');
+        sandbox.window.HubCommander.mount(root2);
+        await flush();
+        expect(root2.byClass('commander-chat-list')[0].style.height).toBe('420px');
+        // Reset button clears back to default and forgets the size.
+        root2.byClass('commander-chat-reset-size')[0].dispatch('click');
+        expect(root2.byClass('commander-chat-list')[0].style.height).toBe('');
+        expect(local.has('hub-commander-chat-size')).toBe(false);
+        // Corner drag resizes width too, clamped to the section width.
+        const handle2 = root2.byClass('commander-chat-resize')[0];
+        const corner = root2.byClass('commander-chat-resize-corner')[0];
+        handle2.dispatch('pointerdown', { button: 0, clientX: 500, clientY: 500, target: corner, preventDefault() {} });
+        (docListeners.pointermove || []).forEach(fn => fn({ clientX: 100, clientY: 500 }));
+        (docListeners.pointerup || []).forEach(fn => fn({}));
+        const box2 = root2.byClass('commander-chat')[0];
+        expect(box2.style.width).toBe('260px'); // 600-400 clamped at min 260
     });
 
     test('#83 task popup open: 401/403 loss still clears old messages, draft and popup', async () => {
