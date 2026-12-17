@@ -13,11 +13,19 @@
 //   links  — { from, to, kind, perHour? }
 //   events — { at, kind, who?, to?, n?, m?, text }: one of the fixed sentences in SAY, filled with the names above and
 //            numbers only. An event that does not fit one is dropped.
+//   overview — { agents, working, waiting, stuck }: the same four counts the hub's 總覽 shows (stuck counts
+//            stuck + offline agents), computed here from the public nodes so both places read one number.
+//            The hub's other overview rows (24 小時上架, the usage table) stay hub-only: work counts and
+//            usage are private (below), so they are not part of the shared overview.
+//   holder — the duty holder's public id ('muse-N' or 'dot') or null (empty seat, holder not on the map, or
+//            no commander node to merge with). Only the code name the map already shows; no seat history,
+//            no since/by, nothing else of the seat row. Both places draw the one merged centre circle (#130).
 //   at, asOf — to the minute.
 // Never in it: weekly usage, extra tokens, the revive ring, roles, groups, detail rows, work counts, dispatch or task
 // numbers, titles, pull request or file names, any text from the snapshot, hosts, addresses, deployment ids.
 //
-// Cost (Hank 2026-12-13「不要把成本轉嫁到後端」): no table, no timer, no polling. One SELECT of one row at most once a minute
+// Cost (Hank 2026-12-13「不要把成本轉嫁到後端」): no table, no timer, no polling. One SELECT (the agents row, with the
+// seat holder read in the same statement) at most once a minute
 // per server (the answer is kept in memory for TTL_MS; readers at the same moment share one read), and a public
 // one-minute cache header. The page reads it at most once a minute, and not while its tab is hidden.
 //
@@ -142,9 +150,33 @@ function fit(out, limits) {
     return out;
 }
 
-// The public answer for a stored snapshot (anything else: the empty answer).
-function publicAgents(snapshot, limits = LIMITS) {
-    const empty = { v: 1, asOf: null, nodes: [], links: [], events: [] };
+// The shared overview counts, from public nodes only. The hub page counts its raw snapshot with the same
+// rule (counts() in hub-agents.js); a sync test holds the two to the same numbers on the same snapshot.
+function overviewOf(nodes) {
+    const o = { agents: 0, working: 0, waiting: 0, stuck: 0 };
+    for (const n of nodes || []) {
+        if (!n || n.kind !== 'agent') continue;
+        o.agents++;
+        if (n.status === 'working') o.working++;
+        else if (n.status === 'waiting') o.waiting++;
+        else if (n.status === 'stuck' || n.status === 'offline') o.stuck++;
+    }
+    return o;
+}
+
+// The holder as the public page may show it: its public id, only when that agent and the commander are both
+// on the map (the merged centre circle needs both, as on the hub). Anything else — empty seat, a holder
+// that is not a shown muse/dot, free text — is null, never copied through.
+function holderOf(holder, nodes) {
+    if (typeof holder !== 'string' || !/^(?:dot|muse-[1-9]\d?)$/.test(holder)) return null;
+    const shown = new Set((nodes || []).map(n => n && n.id));
+    return shown.has(holder) && shown.has('commander') ? holder : null;
+}
+
+// The public answer for a stored snapshot (anything else: the empty answer). `holder` is the seat holder's
+// raw id as stored (or null); only holderOf() of it ever leaves.
+function publicAgents(snapshot, limits = LIMITS, holder = null) {
+    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), nodes: [], links: [], events: [] };
     if (!isObj(snapshot) || !Array.isArray(snapshot.nodes)) return empty;
     const asOf = toMinute(snapshot.asOf);
     const pubOf = new Map(), taken = new Set(), seq = { agent: 0, platform: 0, tool: 0 };
@@ -191,19 +223,36 @@ function publicAgents(snapshot, limits = LIMITS) {
     }
     events.sort((a, b) => b.at - a.at);
 
-    return fit({ v: 1, asOf, nodes, links: kept, events: events.slice(0, limits.events) }, limits);
+    // Overview and holder are settled after fit(): if the byte limit dropped a node, the counts and the
+    // merged circle must describe the map that is actually shown, not the one before trimming.
+    const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes), nodes, links: kept, events: events.slice(0, limits.events) }, limits);
+    out.overview = overviewOf(out.nodes);
+    out.holder = holderOf(holder, out.nodes);
+    return out;
 }
 
-// One SELECT in a read-only transaction with a time limit (the hub reads the same way).
+// One SELECT in a read-only transaction with a time limit (the hub reads the same way): the agents row and,
+// in the same statement, the seat holder (the hub's /data attaches the same holder to its agents answer, so
+// both places merge the same centre circle). Only the holder id is read of the seat row. A database where
+// the seat table does not exist yet falls back to the agents row alone (holder null), never to no answer.
 async function readStored(pool) {
     if (!pool || typeof pool.connect !== 'function') throw new Error('POOL_UNAVAILABLE');
     const client = await pool.connect();
     try {
         await client.query('BEGIN READ ONLY');
         await client.query('SET LOCAL statement_timeout = ' + QUERY_TIMEOUT_MS);
-        const result = await client.query("SELECT detail->'agents' AS agents FROM aihankapps_hub_sources WHERE id = 'agents'");
+        await client.query('SAVEPOINT agents_read');
+        let result;
+        try {
+            result = await client.query("SELECT detail->'agents' AS agents, (SELECT holder FROM aihankapps_hub_commander_seat WHERE id = 1) AS holder FROM aihankapps_hub_sources WHERE id = 'agents'");
+        } catch (error) {
+            if (!error || error.code !== '42P01') throw error;
+            await client.query('ROLLBACK TO SAVEPOINT agents_read');
+            result = await client.query("SELECT detail->'agents' AS agents FROM aihankapps_hub_sources WHERE id = 'agents'");
+        }
         await client.query('COMMIT');
-        return result.rows && result.rows[0] ? result.rows[0].agents : null;
+        const row = result.rows && result.rows[0];
+        return row ? { snapshot: row.agents, holder: row.holder || null } : { snapshot: null, holder: null };
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         throw error;
@@ -221,9 +270,9 @@ function createRouter({ getPool, now = Date.now, ttlMs = TTL_MS, limits = LIMITS
         if (reading) return reading;
         reading = (async () => {
             try {
-                let snapshot = null;
-                try { snapshot = await readStored(getPool()); } catch (error) { if (!error || error.code !== '42P01') throw error; }
-                kept = { status: 200, body: { success: true, ...publicAgents(snapshot, limits) } };
+                let stored = { snapshot: null, holder: null };
+                try { stored = await readStored(getPool()); } catch (error) { if (!error || error.code !== '42P01') throw error; }
+                kept = { status: 200, body: { success: true, ...publicAgents(stored.snapshot, limits, stored.holder) } };
             } catch (error) {
                 log.error('[AiHankAppsPublicAgents] read failed:', error && error.code ? error.code : 'error');
                 if (!kept || kept.status !== 200) kept = { status: 503, body: { success: false, errorCode: 'AGENTS_UNAVAILABLE' } };
@@ -252,4 +301,4 @@ function redirectDotProgress(req, res, next) {
     return res.redirect(302, '/AiHankApps/');
 }
 
-module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, publicAgents, createRouter, redirectDotProgress };
+module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, overviewOf, holderOf, publicAgents, createRouter, redirectDotProgress };

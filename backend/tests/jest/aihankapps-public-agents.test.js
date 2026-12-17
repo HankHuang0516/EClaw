@@ -39,7 +39,7 @@ const ENUMS = new Set([...pub.KINDS, ...pub.STATUSES, ...pub.LINK_KINDS, ...pub.
 function freeText(out) {
     return strings(out).filter(([key, s]) => {
         if (key === 'kind' || key === 'status') return !ENUMS.has(s);
-        if (key === 'id' || key === 'from' || key === 'to' || key === 'who') return !PUBLIC_ID.test(s);
+        if (key === 'id' || key === 'from' || key === 'to' || key === 'who' || key === 'holder') return !PUBLIC_ID.test(s);
         if (key === 'name') return !NAMES.has(s) && !/^Muse [1-9]\d?$/.test(s);
         if (key === 'text') return !SENTENCES.some(re => re.test(s));
         return true;
@@ -51,7 +51,8 @@ describe('public answer is rebuilt from a whitelist', () => {
         const snap = rich();
         expect(validateAgents(snap, NOW)).toEqual(snap); // the hub would take this snapshot as it is
         const out = pub.publicAgents(snap);
-        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'links', 'nodes', 'v']);
+        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'v']);
+        expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'waiting', 'working']);
         for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour']).toEqual(expect.arrayContaining(Object.keys(n)));
         for (const l of out.links) expect(['from', 'to', 'kind', 'perHour']).toEqual(expect.arrayContaining(Object.keys(l)));
         for (const e of out.events) expect(['at', 'kind', 'who', 'to', 'n', 'm', 'text']).toEqual(expect.arrayContaining(Object.keys(e)));
@@ -260,14 +261,14 @@ describe('endpoint', () => {
     });
 
     test('no snapshot yet (no row, an empty row, or no table yet) is an empty but valid answer', async () => {
-        const empty = { success: true, v: 1, asOf: null, nodes: [], links: [], events: [] };
+        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] };
         for (const answer of [() => ({ rows: [] }), () => ({ rows: [{ agents: null }] }), () => { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }]) {
             const res = await request(appWith(fakePool(answer))).get('/api/aihankapps/agents/public');
             expect(res.status).toBe(200);
             expect(res.body).toEqual(empty);
         }
-        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, nodes: [], links: [], events: [] });
-        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, nodes: [], links: [], events: [] });
+        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] });
+        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] });
     });
 
     test('keeps the answer in memory for 60 seconds; readers at the same moment share one read', async () => {

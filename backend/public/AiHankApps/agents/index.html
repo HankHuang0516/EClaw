@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="AiHankApps 的 AI agent 團隊即時動態：只公開代號、狀態和次數。">
   <title>Agent 動態｜AiHankApps</title>
-  <link rel="stylesheet" href="agents.css?v=1d5aaa985017c661">
-  <script src="i18n.js?v=1d5aaa985017c661" defer></script>
-  <script src="agents.js?v=1d5aaa985017c661" defer></script>
+  <link rel="stylesheet" href="agents.css?v=19fcdb30cd3919b8">
+  <script src="i18n.js?v=19fcdb30cd3919b8" defer></script>
+  <script src="agents.js?v=19fcdb30cd3919b8" defer></script>
 </head>
 <body>
   <header class="pa-top">
@@ -23,6 +23,7 @@
     </section>
     <section class="pa-panel" aria-labelledby="pa-map-title">
       <div class="pa-map-head"><h2 id="pa-map-title" data-i18n="agents_public_map_title">現在誰在做什麼</h2><p id="pa-asof" class="pa-asof" role="status" aria-live="polite">讀取中…</p></div>
+      <div id="pa-overview" class="pa-overview" aria-live="polite"></div>
       <div class="pa-dark"><div id="pa-stage"></div></div>
       <ul class="pa-legend">
         <li><span class="pa-dot k-ok" aria-hidden="true"></span><span><span data-i18n="agents_public_st_working">工作中</span><span class="pa-or" aria-hidden="true">/</span><span data-i18n="agents_public_st_ok">正常</span></span></li>
