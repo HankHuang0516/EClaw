@@ -1,6 +1,8 @@
 /* 公開版 Agent 動態（Hank 2026-12-15「把Agent動態移到APP作品集的層級並公開展示，不洩漏任何私密信息」）。
    畫風沿用中樞的「指揮星系」：總指揮在中心，Agent 在內環，上架平台與工具在外環，光條流速＝每小時往來次數。
-   這一頁是自己的一份（中樞的 hub-agents.js 不動），拿掉了右側明細和看板連結：只畫公開端點給的代號、狀態、連線和次數，
+   這一頁是自己的一份（中樞的 hub-agents.js 不動），拿掉了右側明細和看板連結：只畫公開端點給的代號、狀態、連線和次數；
+   總攬四個數字和值班 holder 跟中樞同一份（看板 #131：端點的 overview/holder，中樞總覽同一套算法，holder 合併成
+   正中間一個圓，同 #130；用量和 24 小時上架不進這一頁），
    最近動態是固定句型（名稱和數字），每種語言都由 kind、who、to、n、m 自己組。
    讀取：/api/aihankapps/agents/public，一分鐘最多一次；分頁看不到時不讀，回到畫面、離上次超過一分鐘才讀。 */
 (function (window, document) {
@@ -100,6 +102,15 @@
     const free = [];
     outer.forEach(n => (owner[n.id] != null ? put(n, near(owner[n.id])) : free.push(n)));
     free.forEach((n, i) => put(n, near(90 + 30 * i)));
+    // 值班 holder 與總指揮合併成正中間一個圓（#130，中樞同一畫法）：holder 移到中心、總指揮併入不另畫；
+    // holder 空席/不在清單/沒有總指揮節點：維持原版面（總指揮在中心）。
+    const hn = snap.holder && nodes.find(n => n.id === snap.holder && n.kind === 'agent');
+    const cn = nodes.find(n => n.kind === 'commander');
+    if (hn && cn && pos[hn.id] && pos[cn.id]) {
+      pos[hn.id] = { x: 50, y: 50, a: 0, d: GEO.cmd, dn: inner.length ? roomy : 30, holder: true, merged: true };
+      pos[cn.id] = { x: 50, y: 50, a: 0, d: GEO.cmd, mergedInto: hn.id };
+      pos.centerHolder = hn.id;
+    }
     pos.__stage = (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : '');
     return pos;
   }
@@ -128,10 +139,12 @@
     }).join('');
     const nodes = snap.nodes.map((n, i) => {
       const p = pos[n.id];
-      if (!p) return '';
+      if (!p || p.mergedInto) return '';
       const t = tone(n.status), style = 'left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--pa-d:' + p.d.toFixed(2) + (p.dn ? ';--pa-dn:' + p.dn.toFixed(2) : '') + ';--i:' + (Math.min(0.08, 1.6 / snap.nodes.length) * i).toFixed(2) + 's';
-      if (n.kind === 'commander') {
-        return '<div class="pa-node pa-cmd" style="' + style + '"><span class="pa-radar"></span><b>' + esc(nameOf(n)) + '</b><span class="pa-cmd-s">' + esc(I.t('agents_public_commander_sub', { n: working })) + '</span></div>';
+      if (n.kind === 'commander' || p.holder) {
+        // 合併圓（#130）：holder 的代號＋總指揮，一個圓；沒有 holder 時就是總指揮自己的圓
+        const title = p.holder ? nameOf(n) + '・' + I.t('agents_public_name_commander') : nameOf(n);
+        return '<div class="pa-node pa-cmd' + (p.holder ? ' is-holder' : '') + '" style="' + style + '"><span class="pa-radar"></span><b>' + esc(title) + '</b><span class="pa-cmd-s">' + esc(I.t('agents_public_commander_sub', { n: working })) + '</span></div>';
       }
       const shape = n.kind === 'agent' ? 'pa-agent' : n.kind === 'platform' ? 'pa-plat' : 'pa-tool';
       const inside = n.kind === 'agent' ? '<span class="pa-ping' + (n.status === 'working' ? ' on' : '') + '"></span><b class="pa-short">' + esc(shortOf(n)) + '</b>' : (GLYPH[n.kind] || '');
@@ -144,7 +157,29 @@
       '<svg class="pa-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + lines + '</svg>' + chips + nodes + '</div>';
   }
   function membersHtml(snap) {
-    return snap.nodes.map(n => '<li>' + esc(nameOf(n)) + '：' + esc(status(n.status)) + (n.perHour != null ? '，' + esc(I.t('agents_public_per_hour', { n: n.perHour })) : '') + '</li>').join('');
+    return snap.nodes.map(n => '<li>' + esc(nameOf(n)) + (snap.holder === n.id ? '・' + esc(I.t('agents_public_name_commander')) : '') + '：' + esc(status(n.status)) + (n.perHour != null ? '，' + esc(I.t('agents_public_per_hour', { n: n.perHour })) : '') + '</li>').join('');
+  }
+  // 總攬（#131）：跟中樞總覽同一組四個數字——Agent 總數、工作中、等核准、卡住／離線。數字以端點算好的
+  // overview 為準（同一份資料、同一套算法）；端點還沒給（舊快取）時照同一規則自己數，不顯示假數字。
+  function overviewOf(snap) {
+    const o = snap.overview;
+    if (o && ['agents', 'working', 'waiting', 'stuck'].every(k => typeof o[k] === 'number')) return o;
+    const c = { agents: 0, working: 0, waiting: 0, stuck: 0 };
+    (snap.nodes || []).forEach(n => {
+      if (n.kind !== 'agent') return;
+      c.agents++;
+      if (n.status === 'working') c.working++;
+      else if (n.status === 'waiting') c.waiting++;
+      else if (n.status === 'stuck' || n.status === 'offline') c.stuck++;
+    });
+    return c;
+  }
+  function overviewHtml(snap) {
+    const o = overviewOf(snap);
+    const stat = (label, n) => '<span class="pa-stat"><b>' + esc(n) + '</b><span>' + esc(label) + '</span></span>';
+    return stat(I.t('agents_public_name_agent'), o.agents) + stat(I.t('agents_public_st_working'), o.working) +
+      stat(I.t('agents_public_st_waiting'), o.waiting) +
+      stat(I.t('agents_public_st_stuck') + '／' + I.t('agents_public_st_offline'), o.stuck);
   }
   function feedHtml(snap, now) {
     const byId = {};
@@ -251,7 +286,7 @@
     const o = opts || {};
     const fetchImpl = o.fetch || window.fetch.bind(window), now = o.now || Date.now, every = o.setInterval || window.setInterval.bind(window);
     const $ = id => document.getElementById(id);
-    const els = { stage: $('pa-stage'), members: $('pa-members'), feed: $('pa-feed'), asof: $('pa-asof'), language: $('pa-language') };
+    const els = { stage: $('pa-stage'), members: $('pa-members'), feed: $('pa-feed'), asof: $('pa-asof'), language: $('pa-language'), overview: $('pa-overview') };
     let data = null, last = -Infinity, busy = false, failed = false, observed = null;
     const hidden = () => document.visibilityState === 'hidden';
     function showStatus() {
@@ -263,7 +298,7 @@
       I.apply();
       showStatus();
       if (!data) return;
-      const snap = { nodes: data.nodes || [], links: data.links || [], events: data.events || [] };
+      const snap = { nodes: data.nodes || [], links: data.links || [], events: data.events || [], holder: data.holder || null, overview: data.overview || null };
       if (els.stage) {
         els.stage.innerHTML = snap.nodes.length ? stageHtml(snap) : '<p class="pa-none">' + esc(I.t('agents_public_empty')) + '</p>';
         const stage = els.stage.querySelector ? els.stage.querySelector('.pa-stage') : null;
@@ -275,6 +310,7 @@
           observed.observe(stage);
         }
       }
+      if (els.overview) els.overview.innerHTML = snap.nodes.length ? overviewHtml(snap) : '';
       if (els.members) els.members.innerHTML = membersHtml(snap);
       if (els.feed) els.feed.innerHTML = feedHtml(snap, now());
     }
@@ -305,7 +341,7 @@
     return { tick, first: tick() };
   }
 
-  window.PublicAgents = { API, GAP, TONE, layout, agentRings, pickSpots, sentence, nameOf, when, stageHtml, feedHtml, start };
+  window.PublicAgents = { API, GAP, TONE, layout, agentRings, pickSpots, sentence, nameOf, when, stageHtml, overviewOf, overviewHtml, feedHtml, start };
   // ?lang=en 這類網址直接用那個語言（給分享連結和截圖）
   const wanted = /[?&]lang=([A-Za-z-]{2,5})/.exec(window.location && window.location.search || '');
   if (wanted) I.setLocale(wanted[1]);
