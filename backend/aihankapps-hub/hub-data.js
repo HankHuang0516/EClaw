@@ -816,17 +816,23 @@
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
     // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。
+    // 看板 #120: 交 Mac 急件同一管道上警示，標題/規則寫明等 Mac，逾時升級文字由後端 present 帶入。
     (inbox.decisions || []).forEach(d => {
       if (!d || d.status !== 'open') return;
-      out.push({ id: 'decision-' + d.id, sev: 'crit', title: '待 Hank 裁決：' + d.title,
-        detail: d.question + (d.options ? ' ' + d.options : '') + '（看板 #' + d.taskId + '）',
-        quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: '在這則警示直接留言回答，回答會鏈結回看板 #' + d.taskId + '。', ask: d.question, by: d.createdBy || null, at: d.updatedAt || d.createdAt || null },
-        rule: '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks',
-        ref: 'decision-' + d.id, source: '待裁決警示（看板 #' + d.taskId + '）', decision: d,
+      const mac = d.kind === 'mac-escalation';
+      out.push({ id: 'decision-' + d.id, sev: 'crit', title: (mac || d.kind === 'protected-pr') ? d.title : '待 Hank 裁決：' + d.title,
+        detail: d.question + (d.options ? ' ' + d.options : '') + (d.escalation ? ' ' + d.escalation : '') + '（看板 #' + d.taskId + '）',
+        quote: null, ask: d.question, triage: { state: 'human', label: D.TRIAGE.human, note: mac
+          ? 'Mac 狀態會同步回看板 #' + d.taskId + '；Hank 在此留言會鏈結回卡，警示等 Mac 處理完自動關閉。'
+          : '在這則警示直接留言回答，回答會鏈結回看板 #' + d.taskId + '。', ask: d.question, by: d.createdBy || null, at: d.updatedAt || d.createdAt || null },
+        rule: mac ? '交 Mac 急件' : '待 Hank 裁決', app: null, apps: null, since: d.createdAt || null, go: 'tasks',
+        ref: 'decision-' + d.id, source: (mac ? '交 Mac 急件警示（看板 #' : '待裁決警示（看板 #') + d.taskId + '）', decision: d,
         basis: { decisionId: d.id, taskId: d.taskId, createdAt: d.createdAt || null } });
     });
     (inbox.notes || []).forEach(n => { if (n && n.ref) notes[n.ref] = n; });
     const used = {};
+    // #120 一急件一警示：decision 已連結既有 human-commander-escalate note，該 note 不再另顯示一則。
+    (inbox.decisions || []).forEach(d => { if (d && d.status === 'open' && d.meta && d.meta.escalationRef) used[d.meta.escalationRef] = true; });
     // 1. 排程的判斷附在已經算出來的警示上；需要 Hank 的那則升成嚴重，標題寫明
     out.forEach(a => {
       const n = notes[a.ref];
