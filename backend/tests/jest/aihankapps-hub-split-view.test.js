@@ -1,0 +1,69 @@
+'use strict';
+// 看板 #132：管理中樞頁雙頁模式開關。
+// 沿用網頁板設定（portal/settings.html）的頁面模式契約：
+// 同一個 localStorage 鍵 'eclaw-view-mode'（single/split）、僅限桌面版 ≥1200px、
+// 窄螢幕藏開關；雙頁為兩個 pane 並排（網頁板 workspace.html 的 iframe 做法）。
+const fs = require('fs');
+const path = require('path');
+
+const read = rel => fs.readFileSync(path.resolve(__dirname, rel), 'utf8');
+const html = read('../../aihankapps-hub/index.html');
+const css = read('../../aihankapps-hub/hub.css');
+const app = read('../../aihankapps-hub/hub-app.js');
+const hub = read('../../aihankapps-hub.js');
+
+describe('hub split view toggle (board #132)', () => {
+    test('screen-plus icon button sits right after the theme button with pressed state', () => {
+        const themeAt = html.indexOf('id="theme-btn"');
+        const splitAt = html.indexOf('id="split-btn"');
+        expect(themeAt).toBeGreaterThan(-1);
+        expect(splitAt).toBeGreaterThan(themeAt);
+        // 深淺色 icon 旁邊：兩顆按鈕之間沒有其他按鈕
+        expect(html.slice(html.indexOf('</button>', themeAt), html.lastIndexOf('<button', splitAt))).not.toContain('<button');
+        expect(html).toContain('data-act="split-toggle"');
+        expect(html).toContain('aria-pressed="false"');
+        expect(html).toContain('aria-label="啟用雙頁面"');
+        expect(html).toContain('僅限桌面版 ≥1200px');
+        // 電腦螢幕中間一個 + 號
+        expect(html).toContain('<symbol id="i-screen-plus"');
+        expect(html).toContain('href="#i-screen-plus"');
+    });
+
+    test('reuses the portal view-mode key and the >=1200px desktop gate', () => {
+        expect(app).toContain("const SPLIT_KEY = 'eclaw-view-mode'");
+        expect(app).toContain("localStorage.getItem(SPLIT_KEY) === 'split'");
+        expect(app).toContain("splitWanted ? 'split' : 'single'");
+        expect(app).toContain('window.innerWidth >= 1200');
+        // <1200px 藏開關（照 settings displayCard），偏好保留、放大自動恢復
+        expect(css).toContain('@media (max-width:1199px){#split-btn{display:none}}');
+        expect(app).toContain('splitEligible() !== lastSplitEligible');
+    });
+
+    test('second pane is a same-origin hub iframe that cannot recurse', () => {
+        expect(app).toContain("pane.src = location.pathname + '?hubPane=split' + location.hash");
+        expect(app).toContain("get('hubPane') === 'split'");
+        expect(app).toContain('!splitEmbedded && window.innerWidth >= 1200');
+        expect(css).toContain('body.hub-embedded #split-btn{display:none}');
+        expect(css).toContain('body.hub-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)');
+        expect(css).toContain('.hub-split-pane{position:sticky');
+        // CSP 要放行同源 iframe，否則 default-src 'none' 會擋掉第二頁
+        expect(hub).toContain("\"frame-src 'self'\"");
+        expect(hub).toContain("\"frame-ancestors 'self'\"");
+    });
+
+    test('toggling preserves scroll, draft and focus by not re-rendering', () => {
+        expect(app).toContain("'split-toggle': toggleSplit");
+        expect(app).toContain('applySplit(true)');
+        expect(app).toContain('.commander-chat-list');
+        expect(app).toContain('window.scrollTo(0, y)');
+        const toggle = app.slice(app.indexOf('function toggleSplit()'), app.indexOf("window.addEventListener('storage'"));
+        expect(toggle).not.toContain('render(');
+        expect(toggle).toContain('if (!splitEligible()) return;');
+    });
+
+    test('mode and theme stay in sync across panes via storage events', () => {
+        expect(app).toContain("window.addEventListener('storage'");
+        expect(app).toContain('e.key === SPLIT_KEY');
+        expect(app).toContain("e.key === 'hub.theme'");
+    });
+});

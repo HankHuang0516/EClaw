@@ -1099,6 +1099,51 @@
     $('#theme-ico').setAttribute('href', isDark() ? '#i-sun' : '#i-moon');
   }
   function toggleTheme() { S.theme = isDark() ? 'light' : 'dark'; store.set('theme', S.theme); applyTheme(); }
+  // ---- 雙頁模式（看板 #132）------------------------------------------------------
+  // 沿用網頁板設定（portal/settings.html）的頁面模式：同一個 localStorage 鍵
+  // 'eclaw-view-mode'（'single'／'split'）、僅限桌面版 ≥1200px，窄螢幕藏開關且不啟用。
+  // 網頁板的雙頁是 workspace.html 兩個 iframe pane 並排；中樞頁同理在右邊加第二個
+  // 中樞 pane（?hubPane=split 防遞迴），左頁不重載、不重畫，捲動／草稿／焦點／分頁原樣保留。
+  const SPLIT_KEY = 'eclaw-view-mode';
+  const splitEmbedded = new URLSearchParams(location.search).get('hubPane') === 'split';
+  let splitWanted = false;
+  try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
+  const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
+  function syncSplitUi() {
+    const b = $('#split-btn'); if (!b) return;
+    const on = document.body.classList.contains('hub-split');
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', on ? '回到單頁模式' : '啟用雙頁面');
+    b.title = on ? '回到單頁模式（僅限桌面版 ≥1200px）' : '啟用雙頁面（僅限桌面版 ≥1200px）';
+  }
+  function applySplit(preserve) {
+    const y = window.scrollY;
+    const scrollers = preserve ? $$('.shell .side, .shell .commander-chat-list, .shell .task-board-column').map(el => [el, el.scrollTop]) : [];
+    const on = splitWanted && splitEligible();
+    let pane = $('#hub-split-pane');
+    if (on && !pane) {
+      pane = document.createElement('iframe');
+      pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
+      pane.src = location.pathname + '?hubPane=split' + location.hash;
+      $('.shell').after(pane);
+    }
+    if (!on && pane) pane.remove();
+    document.body.classList.toggle('hub-split', on);
+    document.body.classList.toggle('hub-embedded', splitEmbedded);
+    syncSplitUi();
+    if (preserve) { scrollers.forEach(([el, top]) => { el.scrollTop = top; }); window.scrollTo(0, y); }
+  }
+  function toggleSplit() {
+    if (!splitEligible()) return;
+    splitWanted = !document.body.classList.contains('hub-split');
+    try { localStorage.setItem(SPLIT_KEY, splitWanted ? 'split' : 'single'); } catch (e) { /* 存不了就不存 */ }
+    applySplit(true);
+  }
+  // 另一頁（或網頁板設定）改了模式／主題，這頁跟著換，不用重新整理
+  window.addEventListener('storage', e => {
+    if (e.key === SPLIT_KEY) { splitWanted = e.newValue === 'split'; applySplit(true); }
+    if (e.key === 'hub.theme' && e.newValue) { try { S.theme = JSON.parse(e.newValue); } catch (err) { return; } applyTheme(); }
+  });
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
     const h = (location.hash || '').replace(/^#/, '');
@@ -1147,6 +1192,7 @@
     Object.keys(M).filter(D.anyData).forEach(k => items.push({ g: '指標', t: '在總覽看「' + M[k].name + '」', k: k + ' ' + M[k].note, ic: 'kpi', run: () => { S.metric = k; S.breakdown = 'total'; go('overview'); } }));
     RANGES.forEach((r, i) => items.push({ g: '操作', t: '時間範圍：' + r[2], k: 'range ' + r[0], ic: 'cal', hint: String(i + 1), run: () => setRange(r[0]) }));
     items.push({ g: '操作', t: isDark() ? '切換成淺色' : '切換成深色', k: 'theme dark light 主題 深色 淺色', ic: isDark() ? 'sun' : 'moon', hint: 't', run: toggleTheme });
+    if (splitEligible()) items.push({ g: '操作', t: document.body.classList.contains('hub-split') ? '回到單頁模式' : '啟用雙頁面', k: 'split dual page 雙頁 單頁 頁面模式', ic: 'screen-plus', run: toggleSplit });
     items.push({ g: '操作', t: S.compare ? '關閉「對比前一期」' : '開啟「對比前一期」', k: 'compare 比較', ic: 'flat', hint: 'c', run: () => setCompare(!S.compare) });
     items.push({ g: '操作', t: S.live ? '暫停自動更新' : '繼續自動更新', k: 'pause live 即時 自動', ic: S.live ? 'pause' : 'play', hint: 'p', run: toggleLive });
     items.push({ g: '操作', t: '現在就重新讀取資料', k: 'refresh reload 重新整理 更新', ic: 'live', hint: 'r', run: refreshAll });
@@ -1198,7 +1244,7 @@
   // ---- 事件 ----------------------------------------------------------------------
   const soft = fn => v => { fn(v); render(true); };
   const ACT = {
-    'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
+    'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'split-toggle': toggleSplit, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
     'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
     'pop-range': (v, el) => openPop(el, '<div class="menu" role="listbox" aria-label="時間範圍">' + RANGES.map((r, i) => '<button type="button" class="menu-row" role="option" aria-selected="' + (!S.custom && S.range === r[0]) + '" data-act="set-range" data-v="' + r[0] + '">' + ico('check', 'ck') + '<span>' + r[2] + '</span><em><kbd>' + (i + 1) + '</kbd></em></button>').join('') + '<div class="menu-foot">自訂範圍：在任何一張走勢圖上拖曳選取</div></div>'),
     'pop-apps': (v, el) => openPop(el, '<div class="menu"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="f-apps-q" data-bind="apps-q" placeholder="搜尋 APP" autocomplete="off"></label><div class="menu-cats">' + D.CATS.map(c => '<button type="button" data-act="cat-pick" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div><div class="menu-list">' +
@@ -1320,10 +1366,13 @@
   window.addEventListener('hashchange', () => { if (!started) return; parseHash(); closePop(); closeOverlay(); render(); window.scrollTo(0, 0); });
   // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
   let lastWidth = window.innerWidth;
+  let lastSplitEligible = splitEligible();
   window.addEventListener('resize', () => {
     if (window.innerWidth === lastWidth) { const p = $('#pop'); if (!p.hidden) p.style.maxHeight = Math.max(180, window.innerHeight - p.getBoundingClientRect().top - 16) + 'px'; return; }
     lastWidth = window.innerWidth;
     closePop();
+    // 跨過 1200px 斷點才套用／收起雙頁：縮小不啟用（偏好保留），放大回來自動恢復
+    if (splitEligible() !== lastSplitEligible) { lastSplitEligible = splitEligible(); applySplit(true); }
   });
   window.addEventListener('scroll', () => { lastInput = Date.now(); }, { passive: true });
   if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', applyTheme); }
@@ -1419,5 +1468,6 @@
   document.documentElement.setAttribute('data-density', S.density);
   $('#kbd-hint').textContent = MOD === '⌘' ? '⌘K' : 'Ctrl K';
   applyTheme();
+  applySplit(false);
   boot();
 })();

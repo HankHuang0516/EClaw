@@ -92,6 +92,20 @@ kbd{font:11px/1.4 var(--mono);padding:1px 5px;border:1px solid var(--line-2);bor
 @keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 55%,transparent)}70%{box-shadow:0 0 0 7px transparent}100%{box-shadow:0 0 0 0 transparent}}
 .icon-btn{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--ink-2)}
 .icon-btn:hover{background:var(--hover);color:var(--ink)}
+.icon-btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent)}
+/* 雙頁模式（看板 #132）：與網頁板設定同為桌面版 ≥1200px 才啟用，窄螢幕藏開關（照 settings 的 displayCard 行為） */
+@media (max-width:1199px){#split-btn{display:none}}
+body.hub-embedded #split-btn{display:none}
+body.hub-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+body.hub-split .top{grid-column:1/-1}
+body.hub-split .shell{display:block;max-width:none;margin:0;min-width:0}
+body.hub-split .side{position:static;max-height:none;overflow:visible;padding:8px 0 0}
+body.hub-split .nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+body.hub-split .nav::-webkit-scrollbar{display:none}
+body.hub-split .nav-i{flex:none;height:32px}
+body.hub-split .nav-c{margin-left:0}
+body.hub-split .side-apps{display:none}
+.hub-split-pane{position:sticky;top:calc(env(safe-area-inset-top,0px) + 52px);width:100%;height:calc(100dvh - 52px - env(safe-area-inset-top,0px));border:0;border-left:1px solid var(--line);background:var(--bg)}
 .admin{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px 0 9px;border-radius:99px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:500;white-space:nowrap}
 
 /* ---- 骨架 ---- */
