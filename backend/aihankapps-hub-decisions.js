@@ -92,6 +92,7 @@ return present(row);
 async function listDecisions(poolOrQuery) {
 // 唯讀：不建表、不寫入；表尚未由寫入路徑建立時回空清單。
 // 12/17：卡已結案或取消，還開著的待裁決就不用再問（decision-1：值班照完成條件結案 #15 後，警示還一直掛著）。
+// 交 Mac 急件：Mac 用 triage 結案只會把急件那則（human-commander-escalate-N）標成 done，這裡跟著不列，不會一直掛著。
 // /data 路徑傳入唯讀交易的 query，與 inbox 同一交易讀，不另開連線、不走 pool.query。
 const query = typeof poolOrQuery === 'function' ? poolOrQuery : (sql, values) => poolOrQuery.query(sql, values);
 try {
@@ -99,7 +100,9 @@ const reg = (await query('SELECT to_regclass($1) AS t', [TABLE])).rows[0];
 if (!reg || !reg.t) return [];
 const rows = (await query(`SELECT id, task_id, title, question, options, status, created_by, answer, answered_at, created_at, updated_at, kind, meta FROM ${TABLE}
 WHERE (status = 'open' AND NOT EXISTS (SELECT 1 FROM aihankapps_hub_tasks t
-WHERE t.id = ${TABLE}.task_id AND t.status IN ('accepted', 'cancelled')))
+WHERE t.id = ${TABLE}.task_id AND t.status IN ('accepted', 'cancelled'))
+AND NOT (kind = 'mac-escalation' AND EXISTS (SELECT 1 FROM aihankapps_hub_notes n
+WHERE n.ref = ${TABLE}.meta->>'escalationRef' AND n.state = 'done')))
 OR answered_at >= NOW() - INTERVAL '30 days'
 ORDER BY (status = 'open') DESC, created_at ASC LIMIT 200`)).rows;
 return rows.map(present);
@@ -122,6 +125,8 @@ const row = (await client.query(`SELECT d.*, t.status AS task_status FROM ${TABL
 JOIN aihankapps_hub_tasks t ON t.id = d.task_id WHERE d.id = $1 FOR UPDATE OF d`, [id])).rows[0];
 if (!row) fail('DECISION_NOT_FOUND', 404);
 if (row.status !== 'open') fail('DECISION_ALREADY_DECIDED', 409);
+// 交 Mac 急件只有 Mac（console 通行碼回報 done）或 Hank 能關，值班不能自己關（#120：muse 不能偽造 Mac 處理完）
+if (row.kind === 'mac-escalation' && actor !== 'hank') fail('DECISION_FORBIDDEN', 403);
 const answer = '值班決定（' + actor + '）：' + note;
 const updated = (await client.query(`UPDATE ${TABLE} SET status = 'decided', answer = $2,
 answered_at = NOW(), updated_at = NOW() WHERE id = $1 RETURNING *`, [id, answer])).rows[0];

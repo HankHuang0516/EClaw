@@ -83,11 +83,21 @@ expect(pool.events[0][3]).toContain('decision #' + d.id);
 await expect(decisions.closeDecision(pool, d.id, 'commander', { note: '再結一次' })).rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED'});
 await expect(decisions.replyDecision(pool, d.id, { answer: '續跑' })).rejects.toMatchObject({ code: 'DECISION_ALREADY_DECIDED'});
 });
+test('commander cannot close a mac-escalation decision (only Mac/Hank)', async () => {
+const pool = fakePool();
+const d = await decisions.createDecision(pool, 'commander', { taskId: 15, title: 't', question: '交 Mac？'});
+pool.rows[0].kind = 'mac-escalation';
+await expect(decisions.closeDecision(pool, d.id, 'commander', { note: '自己關掉急件' })).rejects.toMatchObject({ code: 'DECISION_FORBIDDEN', status: 403 });
+expect(pool.rows[0].status).toBe('open');
+const r = await decisions.closeDecision(pool, d.id, 'hank', { note: 'Hank 撤回這件急件' });
+expect(r.status).toBe('decided');
+});
 test('list hides open decisions whose card is accepted/cancelled; #15 seed only once ever', async () => {
 const seen = [];
 const query = async (sql, values) => { seen.push([sql, values]); return /to_regclass/.test(sql) ? { rows: [{ t: 'x' }] } : { rows: [] }; };
 await decisions.listDecisions(query);
 expect(seen[1][0]).toMatch(/status = 'open' AND NOT EXISTS \(SELECT 1 FROM aihankapps_hub_tasks t\s+WHERE t\.id = aihankapps_hub_decisions\.task_id AND t\.status IN \('accepted', 'cancelled'\)\)/);
+expect(seen[1][0]).toMatch(/AND NOT \(kind = 'mac-escalation' AND EXISTS \(SELECT 1 FROM aihankapps_hub_notes n\s+WHERE n\.ref = aihankapps_hub_decisions\.meta->>'escalationRef' AND n\.state = 'done'\)\)/);
 const sqls = [];
 const pool = { query: async (sql, values) => { sqls.push(sql); return { rows: [] }; } };
 await decisions.prepare(pool);
