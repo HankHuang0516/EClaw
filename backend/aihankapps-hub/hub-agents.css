@@ -230,3 +230,5 @@
 .ag-name.no-nm b,.ag-name.nk-box b{display:block!important}
 
 .ag-name.nk-agent b{display:block!important;visibility:visible!important;opacity:1!important}
+
+.ag-name.is-holder-name{display:flex!important;z-index:9}
