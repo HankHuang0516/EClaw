@@ -85,17 +85,19 @@
 
   function links(task) {
     const list = node('ul', 'task-board-links');
-    for (const value of Array.isArray(task.prUrls) ? task.prUrls : []) {
+    const values = (Array.isArray(task.prUrls) ? task.prUrls : []).filter(value => reviewUrl(value));
+    values.forEach((value, index) => {
       const url = reviewUrl(value);
-      if (!url) continue;
       const li = node('li');
-      const link = node('a', '', '看程式變更 #' + url.pathname.split('/')[4]);
+      // #135: old PR links stay for traceability; the last one is the current PR.
+      const link = node('a', '', '看程式變更 #' + url.pathname.split('/')[4] +
+        (values.length > 1 && index === values.length - 1 ? '（現行）' : ''));
       link.href = url.origin + url.pathname;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       li.append(link);
       list.append(li);
-    }
+    });
     return list;
   }
 

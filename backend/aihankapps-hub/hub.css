@@ -460,8 +460,9 @@ td.att em{font-variant-numeric:tabular-nums}
 .al:last-child{border-bottom:0;padding-bottom:2px}
 .al-m{display:flex;align-items:flex-start;gap:12px;min-width:0}
 .al-t{min-width:0;display:grid;gap:2px}
-.al-t h3{font:700 14px/1.4 var(--font)}
-.al-t p{font-size:12px;color:var(--ink-3)}
+.al-t>*{min-width:0}
+.al-t h3{font:700 14px/1.4 var(--font);overflow-wrap:anywhere}
+.al-t p{font-size:12px;color:var(--ink-3);overflow-wrap:anywhere}
 .al-q{margin:4px 0 0;padding:6px 10px;border-left:3px solid var(--line);background:var(--panel-2);border-radius:0 6px 6px 0;font-size:12px;line-height:1.55;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
 .al-ask{margin-top:4px;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
 .al-ask b{display:block;font-size:11px;color:var(--crit-ink);letter-spacing:.02em}
@@ -573,7 +574,11 @@ td.att em{font-variant-numeric:tabular-nums}
   .admin{padding:0 9px}
 }
 @media (max-width:560px){
-  .top{gap:8px}
+  .top{gap:6px;padding-left:10px;padding-right:10px}
+  /* 看板 #121: identity + logout must fit 360/390; drop secondary header items first */
+  .brand-sub,#quota,#theme-btn{display:none}
+  .top-r{gap:4px;min-width:0}
+  .admin{flex:none;white-space:nowrap}
   .brand-sub{font-size:15px;padding-left:8px}
   .live-pill span{display:none}
   .live-pill{padding:0 9px}
