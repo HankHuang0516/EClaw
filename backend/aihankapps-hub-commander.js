@@ -600,7 +600,7 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
             throw error;
         }
     };
-    const existing = (await notesQuery('SELECT ref, note, by_who, created_at FROM aihankapps_hub_notes WHERE ref = $1',
+    const existing = (await notesQuery('SELECT ref, note, title, state, by_who, created_at FROM aihankapps_hub_notes WHERE ref = $1',
         [ref])).rows[0];
     // #120 標題直接寫要做什麼（例「請 Mac 合併：看板 #120 EClaw#5756」）；未給 title 就取內文第一句。
     const taskId = Number.isSafeInteger(body.taskId) && body.taskId >= 1 ? body.taskId : null;
@@ -610,17 +610,24 @@ async function createEscalation(pool, actor, body, { now = Date.now } = {}) {
         ? maskForAlert(body.title.trim()) : null;
     const title = givenTitle || (pr ? '請 Mac 合併：' + (taskId ? '看板 #' + taskId + ' ' : '') + 'EClaw#' + pr
         : maskForAlert(body.text.trim().split(/[。\n]/)[0].slice(0, 80)) || '請 Mac 處理急件 #' + commandId);
-    const detail = masked + (taskId ? '；看板 #' + taskId + '（/AiHankApps/hub/#tasks）' : '') +
+    const hasMeta = Boolean(givenTitle || taskId || pr || head);
+    const detail = hasMeta ? masked + (taskId ? '；看板 #' + taskId + '（/AiHankApps/hub/#tasks）' : '') +
         (pr ? '；PR EClaw#' + pr + (head ? ' head ' + head.slice(0, 9) : '') : '') +
-        '；急件編號 ' + commandId + '；目前等：Mac（工作總站）';
+        '；急件編號 ' + commandId + '；目前等：Mac（工作總站）' : masked;
     if (existing) {
-        // Resend/update of the same commandId: update the same alert, never a second one,
-        // and never reopen one that was already handled (done).
-        const stateRow = (await notesQuery('SELECT state FROM aihankapps_hub_notes WHERE ref = $1', [ref])).rows[0];
-        if (!stateRow || stateRow.state !== 'done') {
-            await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: detail, by: command.requested_by, standalone: true });
+        // Resend of the same commandId: one alert only. Without new meta return the original
+        // untouched (never update/reopen); with meta update the same alert unless already done.
+        const handled = existing.state === 'done';
+        if (hasMeta && !handled) {
+            try {
+                await inbox.setNote(pool, { ref, state: 'human', title, note: detail, ask: detail, by: command.requested_by, standalone: true });
+            } catch (error) {
+                if (typeof error.code === 'string' && error.code.startsWith('NOTE_')) fail('COMMANDER_SHAPE');
+                throw error;
+            }
         }
-        return { kind: body.kind, ref, title, text: detail, by: existing.by_who || command.requested_by,
+        return { kind: body.kind, ref, title: hasMeta && !handled ? title : (existing.title || title),
+            text: hasMeta && !handled ? detail : existing.note, by: existing.by_who || command.requested_by,
             commandId, createdAt: isoMs(existing.created_at) ?? now() };
     }
     const recent = (await notesQuery(`SELECT COUNT(*)::int AS n, MIN(created_at) AS oldest FROM aihankapps_hub_notes
