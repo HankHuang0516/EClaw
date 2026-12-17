@@ -797,12 +797,14 @@ function attachmentInput(filenameValue, mime, data) {
 }
 
 async function addAttachment(pool, id, actor, upload, now, holder = null) {
-    if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    // #144: the Mac executor (console) attaches sim.run screenshots to the card named in the queued
+    // command; console already runs merges, and attachments stay image-only/size-capped below.
+    if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        if (!['commander', 'admin'].includes(actor) && actor !== holder &&
+        if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) {
