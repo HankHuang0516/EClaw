@@ -234,3 +234,5 @@
   min-height: 32px; overflow-wrap: anywhere;
 }
 .commander-task-ref:hover { text-decoration-thickness: 2px; }
+
+.commander-ops-toggle { min-height: 44px; display: flex; align-items: center; width: 100%; }
