@@ -127,7 +127,7 @@
       cache: 'no-store', headers: { 'Content-Type': file.type }, body: file });
     const data = await response.json().catch(() => null);
     if (response.status === 401) { chatEpoch++; drafts.clear(); }
-    else if (response.status === 403) { chatEpoch++; document.dispatchEvent(new Event('hub-chat-forbidden')); }
+    else if (response.status === 403) { chatEpoch++; document.dispatchEvent(new window.Event('hub-chat-forbidden')); }
     if (!response.ok || !data || data.success !== true) {
       const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
     }
