@@ -327,12 +327,17 @@ function decideTransition(task, actor, input, holder = null) {
         next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
         if (task.kind === 'code') next.coder = coder;
         if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
-    } else if (from === 'claimed' && to === 'verifying' && task.kind !== 'code' && task.reviewer &&
-        (owner || maySupervise)) {
-        // #141: a non-code executor hands the card to its checker (no mergeSha — nothing merged);
-        // waitingFor follows the status to the reviewer.
-        if (task.reviewer !== actor) message = notice(actor, task.reviewer, 'info',
+    } else if (['claimed', 'coding'].includes(from) && to === 'verifying' && task.kind !== 'code' &&
+        (owner || isReviewer || maySupervise)) {
+        // #141/#173: a non-code card goes to its checker with no mergeSha — nothing was merged,
+        // so requiring one (the code-card rule) only produced missing_fields 409s (#172). The
+        // executor, the checker themself, or the seat may make this move; waitingFor follows
+        // the status to the reviewer.
+        if (mergeSha) next.merge_sha = mergeSha;
+        if (task.reviewer && task.reviewer !== actor) message = notice(actor, task.reviewer, 'info',
             actorName + '：已交核對，請逐條核對附證據');
+        else if (isReviewer && task.claimed_by && task.claimed_by !== actor) message = notice(actor, task.claimed_by, 'info',
+            actorName + '：核對中');
     } else if (from === 'verifying' && to === 'claimed' && task.kind !== 'code' &&
         (isReviewer || maySupervise) && note) {
         // #141: the checker found a problem on a non-code card — back to the executor (claimed),
@@ -402,6 +407,14 @@ function decideTransition(task, actor, input, holder = null) {
     } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence && (worker || maySupervise)) {
         next.evidence = evidence;
         submitted();
+    } else if (['claimed', 'coding'].includes(from) && to === 'awaiting_acceptance' && task.kind !== 'code' &&
+        evidence && (owner || isReviewer || maySupervise)) {
+        // #173: on a non-code card the checker who verified the work (or the executor, or the
+        // seat) submits it for acceptance straight from claimed/coding with the evidence —
+        // before this only the executor could, so a passed check still 409'd (#172). Code
+        // cards keep the anti-self-submit rules below untouched.
+        next.evidence = evidence;
+        submitted();
     } else if (from === 'claimed' && to === 'awaiting_acceptance' && owner && !museCoder && evidence) {
         next.evidence = evidence;
         message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
@@ -418,13 +431,15 @@ function decideTransition(task, actor, input, holder = null) {
         // #103: name the missing field when the move itself is a known one, instead of a bare 409.
         const required = {
             'reviewing>coding': 'note', 'reviewing>verifying': 'mergeSha',
-            'claimed>verifying': 'mergeSha', 'coding>verifying': 'mergeSha',
+            // #173: mergeSha is a code-card requirement; non-code verifying needs none.
+            'claimed>verifying': task.kind === 'code' ? 'mergeSha' : null,
+            'coding>verifying': task.kind === 'code' ? 'mergeSha' : null,
             'claimed>awaiting_acceptance': 'evidence', 'verifying>awaiting_acceptance': 'evidence',
             'reviewing>awaiting_acceptance': evidence ? 'mergeSha' : 'evidence',
             'awaiting_acceptance>reopened': 'note', 'awaiting_acceptance>coding': 'note',
             'verifying>coding': 'note',
             'coding>reviewing': isCoder || actor === 'dot' ? 'prUrl' : 'note',
-            'coding>awaiting_acceptance': 'note',
+            'coding>awaiting_acceptance': task.kind !== 'code' && isReviewer && !owner && !maySupervise ? 'evidence' : 'note',
         }[from + '>' + to] || (to === 'blocked' && !TERMINAL.includes(from) ? 'note' : null);
         const values = { note, evidence, prUrl, mergeSha };
         if (required && !values[required]) {
