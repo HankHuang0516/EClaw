@@ -1609,3 +1609,67 @@ describe('#141 non-code cards can name a reviewer (checker)', () => {
         expect((await detail(client, 1, 'commander').expect(200)).body.task.status).toBe('accepted');
     });
 });
+
+describe('#173 non-code claimed/coding submit and verifying without mergeSha', () => {
+    const EXEC = 'muse-13';
+    const CHECKER = 'muse-5';
+    const HOLDER = 'muse-10';
+    const nonCode = kind => ({ title: '核對卡', requirements: '執行：' + EXEC + '｜核對：' + CHECKER + '\n做事',
+        acceptance: '核對通過', kind });
+
+    test.each(['ops', 'verify', 'other'])('%s: checker submits claimed card with evidence (#172)', async kind => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', nonCode(kind)).expect(201);
+        await claim(client, 1, EXEC).expect(200);
+        await move(client, 1, CHECKER, 'awaiting_acceptance').expect(409); // evidence required
+        await move(client, 1, OTHER, 'awaiting_acceptance', { evidence: '路人' }).expect(409);
+        await move(client, 1, OTHER, 'verifying').expect(409);
+        const done = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '逐條核對通過' }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', evidence: '逐條核對通過', waitingFor: HOLDER });
+        await move(client, 1, HOLDER, 'accepted').expect(200);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '結案卡' }).expect(409);
+        await move(client, 1, CHECKER, 'verifying').expect(409);
+    });
+
+    test('verifying needs no mergeSha on non-code; executor and seat can also submit', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', nonCode('verify')).expect(201);
+        await claim(client, 1, EXEC).expect(200);
+        const checking = await move(client, 1, CHECKER, 'verifying').expect(200); // no mergeSha
+        expect(checking.body.task).toMatchObject({ status: 'verifying', waitingFor: CHECKER, mergeSha: null });
+        await move(client, 1, CHECKER, 'claimed', { note: '退回' }).expect(200);
+        await move(client, 1, EXEC, 'awaiting_acceptance', { evidence: '執行者附證據' }).expect(200);
+        await move(client, 1, HOLDER, 'claimed', { note: '驗收退回' }).expect(200);
+        const bySeat = await move(client, 1, HOLDER, 'awaiting_acceptance', { evidence: '值班附證據' }).expect(200);
+        expect(bySeat.body.task).toMatchObject({ status: 'awaiting_acceptance', evidence: '值班附證據' });
+        // no reviewer named: executor still hands to verifying without mergeSha
+        await create(client, 'commander', { title: '雜事', requirements: '做事', acceptance: '完成', kind: 'other' }).expect(201);
+        await claim(client, 2, EXEC).expect(200);
+        await move(client, 2, EXEC, 'verifying').expect(200);
+    });
+
+    test('coding non-code: checker/seat submit with evidence, counterexamples refused', () => {
+        const base = { id: 1, kind: 'ops', status: 'coding', claimed_by: EXEC, coder: null, reviewer: CHECKER, pr_urls: [] };
+        const input = extra => ({ to: 'awaiting_acceptance', note: null, evidence: '證據', prUrl: null, mergeSha: null, ...extra });
+        expect(tasks.decideTransition(base, CHECKER, input(), HOLDER).next).toMatchObject({ status: 'awaiting_acceptance', evidence: '證據' });
+        expect(tasks.decideTransition(base, HOLDER, input(), HOLDER).next.status).toBe('awaiting_acceptance');
+        expect(tasks.decideTransition({ ...base, status: 'claimed' }, CHECKER, input(), HOLDER).next.status).toBe('awaiting_acceptance');
+        expect(() => tasks.decideTransition(base, CHECKER, input({ evidence: null }), HOLDER)).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition(base, OTHER, input(), HOLDER)).toThrow('TASK_TRANSITION');
+        expect(() => tasks.decideTransition({ ...base, status: 'accepted' }, CHECKER, input(), HOLDER)).toThrow('TASK_TRANSITION');
+        // verifying from coding without mergeSha, checker included
+        const verify = { to: 'verifying', note: null, evidence: null, prUrl: null, mergeSha: null };
+        expect(tasks.decideTransition(base, CHECKER, verify, HOLDER).next.status).toBe('verifying');
+        expect(() => tasks.decideTransition(base, OTHER, verify, HOLDER)).toThrow('TASK_TRANSITION');
+    });
+
+    test('code cards unchanged: muse coder/reviewer cannot self-submit from claimed', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, requirements: '寫：muse-3｜驗：' + CHECKER }).expect(201);
+        await claim(client, 1, 'muse-3').expect(200);
+        await move(client, 1, 'muse-3', 'awaiting_acceptance', { evidence: '自己轉' }).expect(409);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '驗的人代轉' }).expect(409);
+        await move(client, 1, CHECKER, 'verifying').expect(409); // code still needs mergeSha
+        await move(client, 1, 'muse-3', 'verifying').expect(409);
+    });
+});
