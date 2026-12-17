@@ -91,14 +91,20 @@ await expect(decisions.replyDecision(pool, d.id, { answer: '再答'})).rejects.t
 
 test('protected-pr: dedupe same head, head change updates, merge closes, non-protected skipped', async () => {
 const pool = fakePool();
-const base = { taskId: 119, pr: 5730, head: '458803ceb', protectedFiles: ['backend/aihankapps-hub.js'], reason: '執行器第6條', waitingFor: 'dot', queue: 1 };
+const base = { taskId: 119, pr: 5730, head: '458803ceb', protectedFiles: ['backend/aihankapps-hub.js'], reason: '執行器第6條', queue: 1 };
 const a = await decisions.protectedPrAlert(pool, 'console', base);
 const b = await decisions.protectedPrAlert(pool, 'console', base);
 expect(b.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
-expect(a.question).toContain('458803ceb'); expect(a.meta.sendToDot).toBe(true);
+expect(a.question).toContain('458803ceb'); expect(a.meta.nextForMac).toBe(true);
+expect(a.meta.waitingFor).toBe('mac'); expect(a.question).toContain('目前等：Mac 合併');
+expect(a.question + a.options + JSON.stringify(a.meta)).not.toMatch(/D[o]t/);
 const c = await decisions.protectedPrAlert(pool, 'console', { ...base, head: 'abcdef123', waitingFor: 'mac', queue: 2 });
 expect(c.id).toBe(a.id); expect(pool.rows).toHaveLength(1);
-expect(c.meta.head).toBe('abcdef123'); expect(c.meta.sendToDot).toBe(false);
+expect(c.meta.head).toBe('abcdef123'); expect(c.meta.nextForMac).toBe(false);
+expect(c.question).toContain('rebase、CI 綠再交 Mac');
+const legacy = await decisions.protectedPrAlert(pool, 'console', { ...base, waitingFor: 'd'+'ot' });
+expect(legacy.meta.waitingFor).toBe('mac'); expect(legacy.question).toContain('目前等：Mac 合併');
+expect(legacy.question + legacy.options + JSON.stringify(legacy.meta)).not.toMatch(/D[o]t/);
 expect(await decisions.protectedPrAlert(pool, 'console', { ...base, protectedFiles: [] })).toMatchObject({ skipped: true });
 const closed = await decisions.protectedPrAlert(pool, 'console', { ...base, status: 'merged' });
 expect(closed.status).toBe('decided'); expect(pool.events.length).toBeGreaterThan(0);

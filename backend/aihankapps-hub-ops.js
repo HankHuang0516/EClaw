@@ -152,7 +152,7 @@ async function summary(pool, actor, { now = Date.now } = {}) {
 }
 
 // ---- routes -----------------------------------------------------------------------------------------------------
-function mount(router, { getPool, secret, isAdmin, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version = mailbox.versionOf(), disabled = mailbox.disabledOf(), now = Date.now, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: BODY_MAX });
     const reply = (res, status, error) => res.status(status).json({ success: false, error });
@@ -169,7 +169,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     const auth = guard(async (req, res, next) => {
         const header = req.get('authorization');
         const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
-        const actor = match && mailbox.identify(secret, match[1], { version, disabled });
+        const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
+            || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null);
         if (actor) req.opsActor = actor;
         else if (await isAdmin?.(req)) req.opsActor = 'admin';
         else fail('OPS_UNAUTHORIZED');
