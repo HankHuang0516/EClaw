@@ -58,6 +58,9 @@ const SCHEMA = [
     // role reassign in awaiting_acceptance cannot erase the self-acceptance guard's identity.
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_by TEXT`,
     `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_coder TEXT`,
+    // 12/18 急件 938: a long-running routine card (例行：每 2 小時巡社團、每天 10:05 排程) stays claimed
+    // forever, so it must not hold the Muse's lane slot; the seat holder marks it with PATCH { routine }.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS routine BOOLEAN NOT NULL DEFAULT false`,
     `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
     `DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${TASK_TABLE}_coder_roles_check') THEN
@@ -506,6 +509,7 @@ function present(task, now, holder = null) {
         waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
         blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
         submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
+        routine: task.routine === true,
         blockedReason: task.blocked_reason ?? null,
     };
 }
@@ -577,13 +581,15 @@ async function create(pool, actor, body, now, holder = null) {
 
 // One card in hand per lane (code, ops/other, verify); the seat holder is exempt from the verify cap.
 // In hand = claimed by this Muse, or coding with this Muse as the coder (a card Dot is coding waits on Dot).
-// Being reviewer never counts. The advisory lock serializes one Muse's claims so the count cannot race.
+// Being reviewer never counts, and neither does a routine (例行) card. The advisory lock serializes
+// one Muse's claims so the count cannot race.
 async function assertSlot(client, actor, kind, holder, excludeId = null) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
     const rows = (await client.query(`SELECT id, title, kind, status FROM ${TASK_TABLE}
         WHERE status IN (${sqlList(HANDS_ON)}) AND ($2::bigint IS NULL OR id <> $2)
-            AND ((status = 'claimed' AND claimed_by = $1) OR (status = 'coding' AND COALESCE(coder, claimed_by) = $1))`,
+            AND ((status = 'claimed' AND claimed_by = $1) OR (status = 'coding' AND COALESCE(coder, claimed_by) = $1))
+            AND NOT COALESCE(routine, false)`,
     [actor, excludeId])).rows;
     const occupying = rows.filter(row => laneOf(row.kind) === laneOf(kind));
     if (occupying.length) {
@@ -611,7 +617,8 @@ async function claim(pool, id, actor, now, holder = null) {
             fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'designated_coder_only', holder,
                 { whoCanTransition: open.coder }));
         }
-        await assertSlot(client, actor, open.kind, holder);
+        // A routine card never occupies a slot, so claiming one needs no free slot either.
+        if (!open.routine) await assertSlot(client, actor, open.kind, holder);
         // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
         const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
             WHERE id = $1 AND status = 'open' RETURNING *`, [id, actor])).rows[0];
@@ -743,7 +750,7 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         if (task.status !== 'open' && input.coder && input.coder !== 'dot' && claimedBy !== input.coder) {
             // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
             // non-active state) hands claimedBy over without the TASK_LIMIT check.
-            if (ACTIVE.includes(task.status)) await assertSlot(client, input.coder, task.kind, holder, id);
+            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, input.coder, task.kind, holder, id);
             claimedBy = input.coder;
         }
         // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
@@ -772,6 +779,27 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
         return present(updated, now(), holder);
     }).catch(constraintError);
+}
+
+// 12/18 急件 938: the seat holder (or Mac console/admin) marks a long-running routine card so it stops
+// holding the Muse's lane slot. Only the flag changes; status, roles and history stay as they are.
+async function setRoutine(pool, id, actor, body, now, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, ['routine', 'reason']);
+    if (typeof body.routine !== 'boolean') fail('TASK_SHAPE');
+    const reason = safeText(body.reason);
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        if ((task.routine === true) === body.routine) return present(task, now(), holder);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET routine = $2, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, body.routine])).rows[0];
+        const note = (body.routine ? '標成例行卡：不佔名額' : '取消例行卡：照常佔名額') + (reason ? ' 原因：' + reason : '');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        return present(updated, now(), holder);
+    });
 }
 
 const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
@@ -1055,8 +1083,11 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     }));
     api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
         req.body, now, sendMessage, await getHolder()) })));
-    api.patch('/:id', guard(async (req, res) => res.json({ success: true, task: await updateRoles(getPool(), taskId(req.params.id),
-        req.taskActor, req.body, now, await getHolder()) })));
+    api.patch('/:id', guard(async (req, res) => {
+        const routine = req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, 'routine');
+        return res.json({ success: true, task: await (routine ? setRoutine : updateRoles)(getPool(), taskId(req.params.id),
+            req.taskActor, req.body, now, await getHolder()) });
+    }));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
         req.taskActor, req.body, now, await getHolder()) })));
     api.post('/:id/pr-url', guard(async (req, res) => res.json({ success: true, task: await addPrUrl(getPool(), taskId(req.params.id),

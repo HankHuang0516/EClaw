@@ -39,6 +39,10 @@ function fakePool(initial = {}) {
             }
             return empty();
         }
+        if (sql === 'ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS routine BOOLEAN NOT NULL DEFAULT false') {
+            for (const task of board) if (task.routine === undefined) task.routine = false;
+            return empty();
+        }
         if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS reviewer')) {
             for (const task of board) if (task.reviewer === undefined) task.reviewer = null;
             return empty();
@@ -49,7 +53,9 @@ function fakePool(initial = {}) {
         }
         if (sql.startsWith('SELECT id, title, kind, status FROM aihankapps_hub_tasks')) {
             // In hand only: claimed by the Muse, or coding with the Muse as coder (Dot-coding cards wait on Dot).
-            return rows(board.filter(task => (args[1] == null || task.id !== args[1]) &&
+            // 12/18 急件 938: routine cards hold no slot — only when the real SQL says so.
+            const skipRoutine = sql.includes('AND NOT COALESCE(routine, false)');
+            return rows(board.filter(task => (args[1] == null || task.id !== args[1]) && !(skipRoutine && task.routine) &&
                 ((task.status === 'claimed' && task.claimed_by === args[0]) ||
                     (task.status === 'coding' && (task.coder ?? task.claimed_by) === args[0])))
                 .map(task => ({ id: task.id, title: task.title, kind: task.kind, status: task.status })));
@@ -75,7 +81,7 @@ function fakePool(initial = {}) {
         if (sql.startsWith('INSERT INTO aihankapps_hub_tasks ')) {
             const [title, requirements, acceptance, kind, repo, createdBy, priority, coder, reviewer] = args;
             const task = { id: board.length + 1, title, requirements, acceptance, kind, repo, priority, created_by: createdBy,
-                status: 'open', claimed_by: null, coder: coder ?? null, reviewer: reviewer ?? null, pr_urls: [], merge_sha: null, evidence: null,
+                status: 'open', claimed_by: null, coder: coder ?? null, reviewer: reviewer ?? null, routine: false, pr_urls: [], merge_sha: null, evidence: null,
                 blocked_from: null, blocked_by: null, submitted_by: null, submitted_coder: null, created_at: new Date(EPOCH), updated_at: new Date(EPOCH) };
             board.push(task);
             return rows([task]);
@@ -123,6 +129,8 @@ function fakePool(initial = {}) {
                 const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
+            } else if (sql.includes('SET routine = $2')) {
+                next.routine = args[1];
             } else if (sql.includes('SET pr_urls = $2')) {
                 next.pr_urls = args[1];
             } else if (sql.includes('SET coder = $2, reviewer = $3, claimed_by = $4')) {
@@ -1016,6 +1024,34 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await claim(client, 2, CODER).expect(200);
         expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // ops and other share a lane
         expect((await claim(client, 4, CODER).expect(409)).body.error).toBe('TASK_LIMIT');
+    });
+
+    test('routine (例行) card holds no ops slot; only the seat may mark it (12/18 急件 938)', async () => {
+        const { client } = await setup({ holder: 'muse-10' });
+        const routine = (id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+        await create(client, 'commander', { ...BODY, kind: 'other' }).expect(201);   // 1: 每 2 小時巡社團，一直掛著
+        await create(client, 'commander', { ...BODY, kind: 'other' }).expect(201);   // 2: 每天 10:05 排程
+        await create(client, 'commander', { ...BODY, kind: 'ops' }).expect(201);     // 3: 一般營運卡
+        await claim(client, 1, CODER).expect(200);
+        expect((await claim(client, 2, CODER).expect(409)).body.error).toBe('TASK_LIMIT');
+        // Only the seat holder / commander / console / admin may mark; the worker itself may not.
+        expect((await routine(1, CODER, { routine: true }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await routine(1, 'muse-10', { routine: 'yes' }).expect(400)).body.error).toBe('TASK_SHAPE');
+        expect((await routine(1, 'muse-10', { routine: true, coder: null }).expect(400)).body.error).toBe('TASK_SHAPE');
+        const marked = (await routine(1, 'muse-10', { routine: true, reason: '每 2 小時心跳' }).expect(200)).body.task;
+        expect(marked).toMatchObject({ id: 1, status: 'claimed', claimedBy: CODER, routine: true });
+        const log = (await detail(client, 1).expect(200)).body.events || (await detail(client, 1)).body.task.events;
+        expect(JSON.stringify(log)).toContain('標成例行卡：不佔名額 原因：每 2 小時心跳');
+        await claim(client, 2, CODER).expect(200);                                       // the routine card no longer blocks
+        expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // card 2 is a normal ops card
+        // A routine card can be claimed even when the lane is full, and unmarking makes it count again.
+        await create(client, 'commander', { ...BODY, kind: 'other' }).expect(201);   // 4
+        await routine(4, 'commander', { routine: true }).expect(200);
+        await claim(client, 4, CODER).expect(200);
+        await routine(1, 'muse-10', { routine: false }).expect(200);
+        expect((await detail(client, 1).expect(200)).body.task.routine).toBe(false);
+        await move(client, 2, CODER, 'awaiting_acceptance', { evidence: '做完了' }).expect(200);
+        expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // card 1 counts again
     });
 
     test('reviewer may note and attach; unspecified roles keep the dot flow unchanged', async () => {
