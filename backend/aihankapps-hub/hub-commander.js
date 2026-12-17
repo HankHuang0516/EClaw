@@ -1,4 +1,4 @@
-/* global document, window, fetch, navigator, URL, FileReader */
+/* global document, window, fetch, navigator, URL */
 (function () {
   'use strict';
 
@@ -163,15 +163,31 @@
     const chatSend = node('button', 'btn commander-chat-send', '送出');
     chatSend.type = 'button';
     chatForm.append(chatInput, chatSend);
-    // #93 Ctrl+V 貼圖：預覽可移除，送出時才上傳；草稿只存文字，圖片不進 sessionStorage。
-    const chatPreview = node('div', 'commander-chat-preview');
-    chatPreview.hidden = true;
+    const chatPreview = node('div', 'commander-chat-preview'); chatPreview.hidden = true;
     chatBox.append(chatTitle, chatList, chatNote, chatPreview, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
+    // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
+    // only the title row shows; the toggle expands the full summary in place.
+    // No state is remembered, so a refresh returns to collapsed.
     const ops = node('div', 'commander-ops');
-    ops.append(node('h3', 'commander-ops-title', '營運摘要'));
+    const opsToggle = node('button', 'commander-ops-toggle');
+    opsToggle.type = 'button';
+    opsToggle.setAttribute('aria-expanded', 'false');
+    opsToggle.setAttribute('aria-controls', 'commander-ops-body');
+    const opsChevron = node('span', 'commander-ops-chevron', '▸ 展開');
+    opsToggle.append(node('span', 'commander-ops-title', '營運摘要'), opsChevron);
     const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
-    ops.append(opsBody);
+    opsBody.id = 'commander-ops-body';
+    opsBody.hidden = true;
+    let opsLoaded = false; // Dot 必修: collapsed summary must not preload ops data
+    opsToggle.addEventListener('click', () => {
+      const expanded = opsToggle.getAttribute('aria-expanded') === 'true';
+      opsToggle.setAttribute('aria-expanded', String(!expanded));
+      opsBody.hidden = expanded;
+      opsChevron.textContent = expanded ? '▸ 展開' : '▾ 收合';
+      if (!expanded && !opsLoaded) { opsLoaded = true; renderOps(); }
+    });
+    ops.append(opsToggle, opsBody);
     section.append(heading, status, ops, chatBox, history, stale, list, more);
     el.prepend(section);
     const chatMessages = new Map();
@@ -256,13 +272,7 @@
         item.append(editor, row);
         return item;
       }
-      if (message.image) {
-        const img = node('img', 'commander-chat-image');
-        img.src = endpoint + '/commander/chat/' + message.id + '/image';
-        img.alt = '訊息附圖';
-        img.setAttribute('loading', 'lazy');
-        item.append(img);
-      }
+      if (message.image) { const img = node('img', 'commander-chat-image'); img.src = endpoint + '/commander/chat/' + message.id + '/image'; img.alt = '訊息附圖'; img.setAttribute('loading', 'lazy'); item.append(img); }
       if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
@@ -296,7 +306,12 @@
       return item;
     }
     function renderChat(force) {
-      if (!force && window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) return;
+      // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
+      // 新訊息等視窗關閉後下一輪輪詢再畫。失權清除（force）例外：舊訊息必須
+      // 立刻從畫面消失，不能因彈窗開著就留著（Dot 安全審必修）。
+      if (!force && window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) {
+        return;
+      }
       const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
       chatList.replaceChildren(...ordered.map(chatItem));
       if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
@@ -319,12 +334,18 @@
         if (editingId === null) renderChat();
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
+      opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
+          // The task popup (opened from a chat reference) closes and empties too,
+          // and the redraw is forced so no old message stays behind it.
           chatMessages.clear();
           chatSeq = 0;
           editingId = null;
-          clearPendingImage();
           if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
           renderChat(true);
         }
@@ -375,21 +396,15 @@
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
       if (!body && !pendingImage) return;
-      // Dot #93-2: capture epoch+pending identity; loss/dispose/remove during the
-      // async send must not let the old flow post or write back.
-      const epoch = chatEpoch;
-      const pending = pendingImage;
+      const epoch = chatEpoch; const pending = pendingImage;
       chatSend.disabled = true;
       try {
-        const data = pending
-          ? await apiRaw('/commander/chat/image', new Blob([JSON.stringify({ body, type: pending.file.type }) + '\n', pending.file], { type: 'application/octet-stream' }))
-          : await chatApi('/commander/chat', { body });
+        const data = pending ? await apiRaw('/commander/chat/image', new Blob([JSON.stringify({ body, type: pending.file.type }) + '\n', pending.file], { type: 'application/octet-stream' })) : await chatApi('/commander/chat', { body });
         if (epoch !== chatEpoch || disposed || pendingImage !== pending) return;
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
-        drafts.set('commander-chat', '');
-        clearPendingImage();
+        drafts.set('commander-chat', ''); clearPendingImage();
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat();
       } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
@@ -406,7 +421,11 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
-      clearPendingImage();
+      opsLoaded = false; // Dot必修:看板先401共用失權也要清已載入摘要
+      opsBody.textContent = '正在讀取營運摘要…';
+      opsBody.hidden = true;
+      opsToggle.setAttribute('aria-expanded', 'false');
+      opsChevron.textContent = '▸ 展開';
       if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
       renderChat(true);
     }) : null;
@@ -503,15 +522,15 @@
       return lines;
     }
     async function renderOps() {
+      const epoch = chatEpoch;
       try {
         const { summary } = await api('/ops/summary');
-        if (disposed) return;
+        if (disposed || epoch !== chatEpoch) return; // 401 後晚回舊資料不得寫回
         opsBody.replaceChildren(...opsLines(summary).map(line => node('p', 'commander-ops-line', line)));
       } catch (_) {
         if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
       }
     }
-    renderOps();
     pollChat();
     // Poll only while the page is visible; a background tab stays quiet.
     const chatTimer = window.setInterval(pollChat, 10000);
@@ -525,7 +544,6 @@
       chatSeq = 0;
       editingId = null;
       opened.clear();
-      clearPendingImage();
       chatList.replaceChildren();
       window.clearInterval(chatTimer);
       document.removeEventListener('visibilitychange', onVisible);

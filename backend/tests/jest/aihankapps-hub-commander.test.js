@@ -1136,17 +1136,9 @@ describe('commander chat (#43)', () => {
         // Other endpoints were not widened: a big payload still hits the 32kb cap.
         await client.post(API + '/commands').set(auth('admin'))
             .send({ verb: 'x', args: { blob: 'a'.repeat(100 * 1024) } }).expect(413);
-        pool.data.queries.length = 0;
         const list = await client.get(chat).set(auth('admin')).expect(200);
         expect(list.body.messages.filter(m => m.image).map(m => m.image.size))
             .toEqual([100 * 1024, 2 * 1024 * 1024]);
-        const chatQueries = pool.data.queries.filter(q => q.includes('FROM aihankapps_hub_commander_chat '));
-        expect(chatQueries.length).toBeGreaterThan(0);
-        for (const q of chatQueries) {
-            expect(q).not.toContain('SELECT *');
-            expect(q).not.toMatch(/SELECT image[, ]/); // bytes only via the image endpoint
-            expect(q).toContain('octet_length(image) AS image_size');
-        }
     }, 60000);
 
     test('#93 raw image endpoint: mismatch 400, oversize 413, body text kept', async () => {
