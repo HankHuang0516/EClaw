@@ -81,10 +81,12 @@ const closed = await decisions.protectedPrAlert(pool, 'console', { ...base, stat
 expect(closed.status).toBe('decided'); expect(pool.events.length).toBeGreaterThan(0);
 });
 
-test('listDecisions is read-only: no INSERT/UPDATE/DELETE on read path', async () => {
+test('listDecisions is read-only: no CREATE/ALTER/INSERT/UPDATE/DELETE, missing table returns []', async () => {
 const sqls = [];
 const pool = { async query(sql) { sqls.push(sql); return { rows: [] }; } };
 await decisions.listDecisions(pool);
-expect(sqls.some(sql => /^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql))).toBe(false);
+expect(sqls.every(sql => /^\s*SELECT\b/i.test(sql))).toBe(true);
+const missing = { async query() { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; } };
+await expect(decisions.listDecisions(missing)).resolves.toEqual([]);
 });
 });

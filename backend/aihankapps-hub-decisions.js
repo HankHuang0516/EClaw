@@ -21,7 +21,7 @@ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL D
 ];
 const preparations = new WeakMap();
 const schemaPreparations = new WeakMap();
-// 唯讀路徑（/data、GET /decisions）只建表、不寫資料列：中樞讀資料只能唯讀。
+// 建表只在寫入路徑（prepare 經此）；唯讀路徑完全不呼叫。
 function prepareSchema(pool) {
 if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
 if (!schemaPreparations.has(pool)) {
@@ -88,11 +88,16 @@ RETURNING *`, [d.taskId, d.title, d.question, d.options, questionKey(d.question)
 return present(row);
 }
 async function listDecisions(pool) {
-await prepareSchema(pool);
-const rows = (await pool.query(`SELECT * FROM ${TABLE}
+// 唯讀：不建表、不寫入；表尚未由寫入路徑建立時回空清單。
+try {
+const rows = (await pool.query(`SELECT id, task_id, title, question, options, status, created_by, answer, answered_at, created_at, updated_at, kind, meta FROM ${TABLE}
 WHERE status = 'open' OR answered_at >= NOW() - INTERVAL '30 days'
 ORDER BY (status = 'open') DESC, created_at ASC LIMIT 200`)).rows;
 return rows.map(present);
+} catch (error) {
+if (error && (error.code === '42P01' || error.code === '42703')) return [];
+throw error;
+}
 }
 async function replyDecision(pool, id, input) {
 const answer = clean(input && input.answer, 2000);
