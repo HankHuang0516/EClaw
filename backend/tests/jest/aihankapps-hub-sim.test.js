@@ -117,3 +117,28 @@ describe('sim executor guards (#144)', () => {
         await expect(commander.claimCommand(pool, 'console', 9)).rejects.toThrow('COMMANDER_CONFLICT');
     });
 });
+
+describe('sim runner Mac fixes (#144 return)', () => {
+    test('android device is the AVD name, never the emulator serial', () => {
+        const env = { SIM_MANAGER_AVD: 'Pixel_8_API_35', SIM_MANAGER_SERIAL: 'emulator-5568',
+            SIM_MANAGER_UDID: 'UDID-1' };
+        expect(sim.deviceFor('android', env)).toBe('Pixel_8_API_35');
+        expect(sim.deviceFor('ios', env)).toBe('UDID-1');
+        expect(sim.deviceFor('android', { SIM_MANAGER_SERIAL: 'emulator-5568' })).toBeUndefined();
+    });
+    test('screenshot kind sniffs JPEG bytes over any label', () => {
+        const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]);
+        const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+        expect(sim.imageKind(jpeg, 'image/png')).toEqual({ type: 'image/jpeg', ext: '.jpg' });
+        expect(sim.imageKind(png, 'image/jpeg')).toEqual({ type: 'image/png', ext: '.png' });
+    });
+    test('isError tool result is a failed step, not ok', async () => {
+        const results = await sim.runSteps([{ action: 'screenshot' }, { action: 'back' }],
+            'Pixel_8', 'android',
+            async () => ({ isError: true, content: [{ type: 'text', text: 'Device not found' }] }),
+            Date.now() + 10000);
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ ok: false, error: 'Device not found' });
+        expect(sim.toolError({ content: [] })).toBeNull();
+    });
+});

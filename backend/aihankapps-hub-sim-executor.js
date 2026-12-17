@@ -3,7 +3,8 @@
 // #144 Mac runner for sim.run (mac-interfaces.md): claim the queued command (queued -> running),
 // then run THIS file as a child of the supervised `sim-manager run <platform> --session ... --project
 // ... --boot -- <argv>` (there is no sim-manager lease subcommand; sim-manager lends and takes back
-// the machine itself). The child reads the device from SIM_MANAGER_UDID / SIM_MANAGER_SERIAL and
+// the machine itself). The child reads the device from SIM_MANAGER_UDID (ios) / SIM_MANAGER_AVD
+// (android AVD name, NOT the emulator-XXXX serial: mobile-mcp says Device not found for serials) and
 // drives the Mac's fixed mobile-mcp install (never runtime npx). The hub passcode is read from
 // its file here and never passed to mobile-mcp (env stripped), never logged. Stop switch:
 // commandsEnabled=false from the queue response means do not run anything. Mac-side steps (executor
@@ -69,6 +70,33 @@ function parseScreenSize(out) {
     return null;
 }
 
+// Android: mobile-mcp wants the AVD name (SIM_MANAGER_AVD), not the emulator-XXXX serial
+// (SIM_MANAGER_SERIAL) -- every step fails 'Device not found' with the serial (Mac 實跑 #654).
+function deviceFor(platform, env = process.env) {
+    return platform === 'ios' ? env.SIM_MANAGER_UDID : env.SIM_MANAGER_AVD;
+}
+
+// mobile-mcp screenshots are JPEG bytes; declaring PNG gets the upload refused by the hub's
+// magic-byte check and fails the whole command (Mac 實跑). Sniff the bytes, trust no label.
+function imageKind(data, mimeType) {
+    if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) {
+        return { type: 'image/jpeg', ext: '.jpg' };
+    }
+    if (data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+        return { type: 'image/png', ext: '.png' };
+    }
+    if (mimeType === 'image/jpeg') return { type: 'image/jpeg', ext: '.jpg' };
+    return { type: 'image/png', ext: '.png' };
+}
+
+// A tool result with isError is a failed step, not ok (Mac 實跑: Device not found was recorded ok).
+function toolError(out) {
+    if (!out || !out.isError) return null;
+    const texts = Array.isArray(out.content)
+        ? out.content.filter(c => c.type === 'text').map(c => c.text) : [];
+    return texts.join(' ').slice(0, 500) || 'SIM_TOOL_ERROR';
+}
+
 // Strip anything credential-shaped before spawning mobile-mcp / sim-manager.
 function mcpEnv(env = process.env) {
     const clean = {};
@@ -90,10 +118,15 @@ async function runSteps(steps, device, platform, call, deadline) {
         }
         try {
             if ((step.action === 'tap' || (step.action === 'back' && platform === 'ios')) && !screen) {
-                screen = parseScreenSize(await call({ name: SCREEN_TOOL, arguments: { device } }));
+                const sizeOut = await call({ name: SCREEN_TOOL, arguments: { device } });
+                const sizeError = toolError(sizeOut);
+                if (sizeError) throw new Error(sizeError);
+                screen = parseScreenSize(sizeOut);
                 if (!screen) throw new Error('SIM_SCREEN_UNKNOWN');
             }
             const out = await call(toolCall(step, device, platform, screen));
+            const error = toolError(out);
+            if (error) throw new Error(error);
             results.push({ action: step.action, ok: true, result: out });
         } catch (error) {
             results.push({ action: step.action, ok: false, error: String(error.message || error) });
@@ -136,7 +169,7 @@ function startMcp(spawnFn = spawn, bin = MCP_BIN) {
 }
 
 // Supervised sim-manager run argv (mac-interfaces.md §1): sim-manager borrows/returns the machine;
-// the child gets it via SIM_MANAGER_UDID (ios) / SIM_MANAGER_SERIAL (android). Budget covers queue
+// the child gets it via SIM_MANAGER_UDID (ios) / SIM_MANAGER_AVD (android). Budget covers queue
 // + boot + steps, capped at sim-manager's 2400s.
 function simManagerArgs(platform, session, project, timeoutSec, childArgv) {
     const budget = Math.min(2400, timeoutSec + 300);
@@ -159,7 +192,7 @@ async function hub(base, passcode, method, route, body, raw) {
 
 // Child mode: runs inside `sim-manager run`, device from the environment sim-manager set.
 async function runChild(job, { passcode, startMcpFn = startMcp, env = process.env, now = Date.now } = {}) {
-    const device = job.args.platform === 'ios' ? env.SIM_MANAGER_UDID : env.SIM_MANAGER_SERIAL;
+    const device = deviceFor(job.args.platform, env);
     if (!device) throw new Error('SIM_NO_DEVICE');
     const mcp = startMcpFn();
     try {
@@ -171,15 +204,30 @@ async function runChild(job, { passcode, startMcpFn = startMcp, env = process.en
             const image = r.ok && r.result && Array.isArray(r.result.content)
                 ? r.result.content.find(c => c.type === 'image' && c.data) : null;
             if (!image) continue;
+            const data = Buffer.from(image.data, 'base64');
+            const kind = imageKind(data, image.mimeType);
             const up = await hub(job.base, passcode, 'POST',
-                '/api/aihankapps/hub/tasks/' + job.args.card + '/attachments?filename=sim-' + job.commandId + '-' + i + '.png',
-                undefined, { type: 'image/png', data: Buffer.from(image.data, 'base64') });
+                '/api/aihankapps/hub/tasks/' + job.args.card + '/attachments?filename=sim-' + job.commandId + '-' + i + kind.ext,
+                undefined, { type: kind.type, data });
             attachments.push(up.attachment ? up.attachment.id : up.id);
             delete r.result; r.attachment = attachments[attachments.length - 1];
         }
         const failed = results.some(r => !r.ok);
+        // /commands results are holder-only; the verifier reads the card. Post the result as a
+        // card note while the command is still running (console note right is scoped to the
+        // card named in a queued/running sim.run, same as attachments). Best effort: a note
+        // failure is recorded in the command output, never masks the run result.
+        let noteError = null;
+        try {
+            const lines = results.map((r, i) => (i + 1) + '. ' + r.action + ' ' +
+                (r.ok ? 'ok' + (r.attachment ? ' 附件' + r.attachment : '') : '失敗 ' + String(r.error || '').slice(0, 300)));
+            await hub(job.base, passcode, 'POST', '/api/aihankapps/hub/tasks/' + job.args.card + '/note',
+                { note: commander.maskSecrets('【sim.run #' + job.commandId + ' ' + job.args.platform + ' ' +
+                    (failed ? '失敗' : '完成') + '】\n' + lines.join('\n') +
+                    (attachments.length ? '\n截圖附件：' + attachments.join(', ') : '')).slice(0, 3500) });
+        } catch (error) { noteError = String(error.message || error).slice(0, 200); }
         const output = commander.maskSecrets(JSON.stringify(
-            { platform: job.args.platform, card: job.args.card, attachments, results })).slice(0, 3900);
+            { platform: job.args.platform, card: job.args.card, attachments, noteError, results })).slice(0, 3900);
         await hub(job.base, passcode, 'POST', '/api/aihankapps/hub/commands/' + job.commandId + '/result',
             { state: failed ? 'failed' : 'done', output });
         return { ran: 1, commandId: job.commandId, attachments, failed };
@@ -227,6 +275,11 @@ async function runOnce({ base = 'https://eclawbot.com', passcode, passcodeFile, 
             // Child posts its own result on success; only report here if it never got to (75 yielded,
             // 124 sim-manager timeout, other = spawn/boot failure). A 409 means the child did report.
             try {
+                await hub(base, passcode, 'POST', '/api/aihankapps/hub/tasks/' + args.card + '/note',
+                    { note: commander.maskSecrets('【sim.run #' + command.id + ' ' + args.platform +
+                        ' 失敗】sim-manager exit ' + code + ' ' + err).slice(0, 3500) });
+            } catch (_) { /* card note is best effort; command result below still posts */ }
+            try {
                 await hub(base, passcode, 'POST', '/api/aihankapps/hub/commands/' + command.id + '/result',
                     { state: 'failed', output: commander.maskSecrets(
                         'sim.run failed: sim-manager exit ' + code + ' ' + err).slice(0, 3900) });
@@ -251,5 +304,6 @@ if (require.main === module) {
         .catch(error => { console.error(String(error.message || error)); process.exit(1); });
 }
 
-module.exports = { MCP_TOOLS, MCP_BIN, toolCall, parseScreenSize, mcpEnv, runSteps, startMcp,
+module.exports = { MCP_TOOLS, MCP_BIN, toolCall, parseScreenSize, deviceFor, imageKind, toolError,
+    mcpEnv, runSteps, startMcp,
     simManagerArgs, runChild, runOnce };
