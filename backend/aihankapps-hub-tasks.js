@@ -875,7 +875,7 @@ async function attachTasks(payload, { canReadTasks, load } = {}) {
     return payload;
 }
 
-function mount(router, { getPool, secret, isAdmin, isReady = () => true, version, disabled, now = Date.now,
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version, disabled, now = Date.now,
     sendMessage, getHolder = async () => null, log = console } = {}) {
     const api = express.Router();
     const parseJson = express.json({ limit: '120kb' });
@@ -896,7 +896,8 @@ function mount(router, { getPool, secret, isAdmin, isReady = () => true, version
     api.use(guard(async (req, res, next) => {
         const header = req.get('authorization');
         const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
-        const actor = match && mailbox.identify(secret, match[1], { version, disabled });
+        const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
+            || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null); // 看板 #121: passcode session = same actor/role as its Bearer passcode
         if (actor) req.taskActor = actor;
         else if (await isAdmin?.(req)) req.taskActor = 'admin';
         else fail('TASK_UNAUTHORIZED');

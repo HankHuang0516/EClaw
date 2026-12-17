@@ -93,3 +93,46 @@ describe('passcode login (#121)', () => {
         }
     });
 });
+
+describe('passcode session on board/chat APIs (#121 E2E return)', () => {
+    const tasks = require('../../aihankapps-hub-tasks');
+    const commander = require('../../aihankapps-hub-commander');
+    function boardApp(holder) {
+        const pool = { query: async sql => ({ rows: /aihankapps_hub_commander_seat/.test(sql) && holder
+            ? [{ holder, since: null, by: null, handbook_version: null, version: 1, commands_enabled: true }] : [] }),
+            connect: async () => ({ query: async () => ({ rows: [] }), release() {} }) };
+        const a = express();
+        const mod = login.create({ getPool: () => fakePool(), secret: SECRET });
+        mod.mount(a);
+        const sessionIdentity = req => mod.identityOf(req);
+        tasks.mount(a, { getPool: () => pool, secret: SECRET, isAdmin: async () => false, sessionIdentity });
+        commander.mount(a, { getPool: () => pool, secret: SECRET, isAdmin: async () => false, sessionIdentity });
+        return a;
+    }
+    test('session reads the board (not 401); anonymous still 401', async () => {
+        const a = boardApp(null);
+        expect((await supertest(a).get('/tasks')).status).toBe(401);
+        const ok = await supertest(a).post('/passcode/login').send({ passcode: pass('muse-9') });
+        const r = await supertest(a).get('/tasks').set('Cookie', cookieOf(ok));
+        expect(r.status).toBe(200); expect(r.body.me).toBe('muse-9'); expect(r.body.tasks).toEqual([]);
+    });
+    test('session chat: holder reads, non-holder gets 403 not 401 (role not widened)', async () => {
+        const holderApp = boardApp('muse-9');
+        const ok = await supertest(holderApp).post('/passcode/login').send({ passcode: pass('muse-9') });
+        const chat = await supertest(holderApp).get('/commander/chat').set('Cookie', cookieOf(ok));
+        expect(chat.status).toBe(200); expect(chat.body.me).toBe('muse-9');
+        const otherApp = boardApp('muse-10');
+        const ok2 = await supertest(otherApp).post('/passcode/login').send({ passcode: pass('muse-9') });
+        const denied = await supertest(otherApp).get('/commander/chat').set('Cookie', cookieOf(ok2));
+        expect(denied.status).toBe(403); expect(denied.body.error).toBe('COMMANDER_FORBIDDEN');
+        expect((await supertest(otherApp).get('/commander/chat')).status).toBe(401);
+    });
+    test('logout UI and phone identity are in the page assets', () => {
+        const fs = require('fs'), path = require('path');
+        const page = path.join(__dirname, '../../aihankapps-hub');
+        expect(fs.readFileSync(path.join(page, 'index.html'), 'utf8')).toContain('id="passcode-logout"');
+        expect(fs.readFileSync(path.join(page, 'hub-app.js'), 'utf8')).toContain('/passcode/logout');
+        const css = fs.readFileSync(path.join(page, 'hub.css'), 'utf8');
+        expect(css).not.toMatch(/\.admin span\{display:none\}/);
+    });
+});
