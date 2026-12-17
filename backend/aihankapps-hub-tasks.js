@@ -807,12 +807,12 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         // #144: console (Mac executor) may attach sim.run screenshots only to the card named
-        // in a queued sim.run command; no blanket console upload right.
+        // in a queued/running sim.run command; no blanket console upload right.
         let simExecutor = false;
         if (actor === 'console') {
             try {
                 simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
-                    WHERE verb = 'sim.run' AND state = 'queued' AND args->>'card' = $1 LIMIT 1`,
+                    WHERE verb = 'sim.run' AND state IN ('queued', 'running') AND args->>'card' = $1 LIMIT 1`,
                 [String(id)])).rows[0];
             } catch { simExecutor = false; }
         }
