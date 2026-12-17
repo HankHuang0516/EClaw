@@ -1,0 +1,119 @@
+/* global describe, test, expect */
+'use strict';
+
+// #144 sim.run counterexamples: validation boundary, supervised sim-manager run, pixel tap,
+// iOS back, fixed mobile-mcp install, env stripping.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const commander = require('../../aihankapps-hub-commander');
+const sim = require('../../aihankapps-hub-sim-executor');
+
+const good = { card: 144, platform: 'ios', timeoutSec: 120, idempotencyKey: 'sim-144-a',
+    steps: [{ action: 'open', url: 'https://eclawbot.com/AiHankApps/hub/' }, { action: 'screenshot' },
+        { action: 'elements' }, { action: 'tap', x: 0.5, y: 0.5 }, { action: 'type', text: 'hello' },
+        { action: 'scroll', direction: 'down' }, { action: 'back' }] };
+const validate = args => commander.validateCommand({ verb: 'sim.run', args });
+
+describe('sim.run validation (#144)', () => {
+    test('accepts allowlisted steps and normalizes', () => {
+        const out = validate(good);
+        expect(out.verb).toBe('sim.run');
+        expect(out.args.steps).toHaveLength(7);
+        expect(out.args.timeoutSec).toBe(120);
+    });
+    test.each([
+        ['arbitrary shell field', { ...good, shell: 'rm -rf /' }],
+        ['arbitrary app field', { ...good, app: 'com.example.bank' }],
+        ['arbitrary domain', { ...good, steps: [{ action: 'open', url: 'https://evil.example.org/' }] }],
+        ['http not https', { ...good, steps: [{ action: 'open', url: 'http://eclawbot.com/' }] }],
+        ['login path', { ...good, steps: [{ action: 'open', url: 'https://eclawbot.com/login' }] }],
+        ['shell action', { ...good, steps: [{ action: 'shell' }] }],
+        ['tap out of bounds', { ...good, steps: [{ action: 'tap', x: 2, y: 0.5 }] }],
+        ['password text', { ...good, steps: [{ action: 'type', text: 'my password is x' }] }],
+        ['payment text', { ...good, steps: [{ action: 'type', text: '付款 100' }] }],
+        ['too many steps', { ...good, steps: Array(13).fill({ action: 'screenshot' }) }],
+        ['timeout too long', { ...good, timeoutSec: 9999 }],
+        ['bad platform', { ...good, platform: 'windows' }],
+        ['missing idempotency key', { ...good, idempotencyKey: undefined }],
+    ])('rejects %s', (_name, args) => {
+        expect(() => validate(args)).toThrow();
+    });
+});
+
+describe('sim executor guards (#144)', () => {
+    test('tool whitelist refuses unknown actions', () => {
+        expect(() => sim.toolCall({ action: 'shell' }, 'dev')).toThrow('SIM_ACTION_FORBIDDEN');
+        expect(sim.toolCall({ action: 'screenshot' }, 'dev').name).toBe('mobile_take_screenshot');
+    });
+    test('supervised sim-manager run argv (no lease subcommand)', () => {
+        expect(sim.simManagerArgs('ios', 'card-144-cmd-9', '/repo', 120, ['node', 'x.js']))
+            .toEqual(['run', 'ios', '--session', 'card-144-cmd-9', '--project', '/repo', '--boot',
+                '--budget-seconds', '420', '--', 'node', 'x.js']);
+        expect(sim.simManagerArgs('android', 's', '/repo', 600, [])[8]).toBe('900');
+    });
+    test('tap converts 0..1 to pixels; iOS back is a left-edge swipe, Android BACK', () => {
+        const screen = { width: 400, height: 800 };
+        expect(sim.toolCall({ action: 'tap', x: 0.5, y: 0.25 }, 'dev', 'ios', screen).arguments)
+            .toEqual({ device: 'dev', x: 200, y: 200 });
+        expect(() => sim.toolCall({ action: 'tap', x: 0.5, y: 0.5 }, 'dev', 'ios', null))
+            .toThrow('SIM_SCREEN_UNKNOWN');
+        const iosBack = sim.toolCall({ action: 'back' }, 'dev', 'ios', screen);
+        expect(iosBack.name).toBe('mobile_swipe_on_screen');
+        expect(iosBack.arguments).toMatchObject({ direction: 'right', x: 2 });
+        expect(sim.toolCall({ action: 'back' }, 'dev', 'android', screen).arguments.button).toBe('BACK');
+        expect(sim.parseScreenSize({ content: [{ type: 'text', text: '{"width":390,"height":844}' }] }))
+            .toEqual({ width: 390, height: 844 });
+    });
+    test('fixed mobile-mcp install, never npx @latest', () => {
+        expect(sim.MCP_BIN).toContain(path.join('.local', 'share', 'mobile-mcp'));
+        expect(sim.MCP_BIN).not.toContain('npx');
+        const src = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub-sim-executor.js'), 'utf8');
+        expect(src).not.toContain('@latest');
+        expect(src).not.toContain("'lease'");
+    });
+    test('mcp env strips credentials', () => {
+        const env = sim.mcpEnv({ PATH: '/usr/bin', HUB_PASSCODE: 'x', API_KEY: 'y', AUTH_TOKEN: 'z' });
+        expect(env.PATH).toBe('/usr/bin');
+        expect(Object.keys(env).some(k => /passcode|key|token/i.test(k))).toBe(false);
+    });
+    test('runSteps fetches screen size before a tap', async () => {
+        const seen = [];
+        const results = await sim.runSteps([{ action: 'tap', x: 0.5, y: 0.5 }], 'dev', 'ios',
+            async call => { seen.push(call); return call.name === 'mobile_get_screen_size'
+                ? { content: [{ type: 'text', text: '{"width":400,"height":800}' }] } : { content: [] }; },
+            Date.now() + 10000);
+        expect(results[0].ok).toBe(true);
+        expect(seen[1].arguments).toEqual({ device: 'dev', x: 200, y: 400 });
+    });
+    test('runSteps stops on timeout and on error', async () => {
+        const call = async () => ({ content: [] });
+        const timed = await sim.runSteps([{ action: 'screenshot' }], 'dev', 'ios', call, Date.now() - 1);
+        expect(timed[0]).toMatchObject({ ok: false, error: 'SIM_TIMEOUT' });
+        const failed = await sim.runSteps([{ action: 'screenshot' }, { action: 'back' }], 'dev', 'android',
+            async () => { throw new Error('boom'); }, Date.now() + 10000);
+        expect(failed).toHaveLength(1);
+        expect(failed[0].error).toBe('boom');
+    });
+    test('claim marks queued -> running once, console only', async () => {
+        const cmd = { id: 9, verb: 'sim.run', args: good, state: 'queued', requested_by: 'muse-4',
+            created_at: new Date(), output: null, completed_at: null };
+        const query = async (sql, args = []) => {
+            sql = sql.replace(/\s+/g, ' ').trim();
+            if (/^(CREATE|ALTER|DO|INSERT INTO aihankapps_hub_commander_seat \(id\)|SELECT pg_advisory|BEGIN|COMMIT|ROLLBACK|DROP)/.test(sql)) return { rows: [] };
+            if (sql.startsWith('SELECT * FROM aihankapps_hub_commander_seat')) {
+                return { rows: [{ id: 1, holder: 'muse-4', commands_enabled: true, version: 1 }] };
+            }
+            if (sql.startsWith("UPDATE aihankapps_hub_commands SET state = 'running'")) {
+                if (cmd.state !== 'queued') return { rows: [] };
+                cmd.state = 'running'; return { rows: [{ ...cmd }] };
+            }
+            if (sql.startsWith('SELECT 1 FROM aihankapps_hub_commands')) return { rows: [{}] };
+            throw new Error('unmocked SQL: ' + sql);
+        };
+        const pool = { query, connect: async () => ({ query, release: () => {} }) };
+        await expect(commander.claimCommand(pool, 'muse-4', 9)).rejects.toThrow('COMMANDER_FORBIDDEN');
+        expect((await commander.claimCommand(pool, 'console', 9)).state).toBe('running');
+        await expect(commander.claimCommand(pool, 'console', 9)).rejects.toThrow('COMMANDER_CONFLICT');
+    });
+});
