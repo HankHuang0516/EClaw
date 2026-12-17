@@ -622,14 +622,16 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
     }).catch(constraintError);
 }
 
-// #135: a replacement PR opened while the card sits in reviewing could not be attached
-// (re-sending the reviewing transition 409s), so patrols had to recognise cards by PR title.
-// This attaches a prUrl without touching status, waitingFor or slots: only the coder, the
-// seat holder, commander or admin, only while reviewing, only a well-formed GitHub PR URL
-// whose repo matches the card's repo (a card without a repo accepts any repo — there is
-// nothing to match against, and the event log still records who attached what).
-// Re-sending the same URL is idempotent; old links stay, the newly attached one is last
-// (= current, see present().currentPrUrl). This grants no transition or PATCH rights.
+// #135/#143: a replacement or second PR opened after the card left coding could not be
+// attached (re-sending the reviewing transition 409s; #140's second PR arrived while
+// verifying), so patrols had to recognise cards by PR title. This attaches a prUrl without
+// touching status, waitingFor, coder/reviewer, mergeSha or slots: only the coder, the seat
+// holder, commander or admin, only while reviewing/verifying/awaiting_acceptance, only a
+// well-formed GitHub PR URL whose repo matches the card's repo (a card without a repo
+// accepts any repo — there is nothing to match against, and the event log still records
+// who attached what). Links are de-duplicated; the newly attached one moves last
+// (= current, see present().currentPrUrl), re-sending the current one is idempotent.
+// This grants no transition or PATCH rights.
 async function addPrUrl(pool, id, actor, body, now, holder = null) {
     shape(body, ['prUrl']);
     const prUrl = safePrUrl(body.prUrl);
@@ -649,19 +651,21 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
-        if (task.status !== 'reviewing') {
-            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'pr_url_attach_requires_reviewing', holder,
-                { hint: '補掛 prUrl 只在審查中；寫程式中請照常轉審查中並帶 prUrl' }));
+        if (!['reviewing', 'verifying', 'awaiting_acceptance'].includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status,
+                'pr_url_attach_requires_reviewing_or_later', holder,
+                { allowedStatuses: ['reviewing', 'verifying', 'awaiting_acceptance'],
+                    hint: '補掛 prUrl 只在審查中／驗證中／等驗收；寫程式中請照常轉審查中並帶 prUrl' }));
         }
         if (task.repo && prUrlRepo(prUrl).toLowerCase() !== String(task.repo).trim().toLowerCase()) {
             fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
                 example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
         }
-        const existing = (Array.isArray(task.pr_urls) ? task.pr_urls : [])
-            .map(url => String(url).replace(/\/$/, ''));
-        if (existing.includes(prUrl)) return present(task, now(), holder);
+        const existing = [...new Set((Array.isArray(task.pr_urls) ? task.pr_urls : [])
+            .map(url => String(url).replace(/\/$/, '')))];
+        if (existing.at(-1) === prUrl) return present(task, now(), holder);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET pr_urls = $2, updated_at = clock_timestamp()
-            WHERE id = $1 RETURNING *`, [id, [...existing, prUrl]])).rows[0];
+            WHERE id = $1 RETURNING *`, [id, [...existing.filter(url => url !== prUrl), prUrl]])).rows[0];
         updated.last_event_at = await record(client, id, actor, task.status, task.status,
             '補掛現行 PR：' + prUrl);
         return present(updated, now(), holder);
@@ -797,14 +801,22 @@ function attachmentInput(filenameValue, mime, data) {
 }
 
 async function addAttachment(pool, id, actor, upload, now, holder = null) {
-    // #144: the Mac executor (console) attaches sim.run screenshots to the card named in the queued
-    // command; console already runs merges, and attachments stay image-only/size-capped below.
     if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder &&
+        // #144: console (Mac executor) may attach sim.run screenshots only to the card named
+        // in a queued sim.run command; no blanket console upload right.
+        let simExecutor = false;
+        if (actor === 'console') {
+            try {
+                simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
+                    WHERE verb = 'sim.run' AND state = 'queued' AND args->>'card' = $1 LIMIT 1`,
+                [String(id)])).rows[0];
+            } catch { simExecutor = false; }
+        }
+        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) {

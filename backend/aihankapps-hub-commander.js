@@ -84,7 +84,10 @@ const MIN_LEFT_PCT = 30;
 const MIN_EXTRA_LEFT = 1_000_000_000;
 const HOUR_MS = 3600000;
 // 12/17（Hank：「必須要加快合併的速度」「盡量放寬限制」）：綠燈直接合併後 merge 6→20、總數 30→60。
-const LIMITS = { total: 60, deploy: 4, merge: 20, paceKick: 2, escalate: 6, sim: 6 };
+// 12/17 16:3x（Hank：「部署上限調成無限 用CI跟conflict自己阻擋」）：kids.deploy 不設每小時上限、也不算進總數。
+//   擋重複的是執行器：同一款 App 前一個部署 PR 還開著就不開新的；部署 PR 照常要 CI 綠、能合併才合。
+const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6 };
+const UNCOUNTED_VERBS = new Set(['kids.deploy']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
 const OUTPUT_MAX = 4000;
@@ -279,6 +282,7 @@ const VERBS = Object.assign(Object.create(null), {
         }
         return { run: args.run };
     },
+    'sim.run': simArgs,
     'pace.report': noArgs,
     'pace.kick': noArgs,
     'verifier.latest': noArgs,
@@ -316,7 +320,6 @@ const VERBS = Object.assign(Object.create(null), {
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(),
             ...(args.card === undefined ? {} : { card: args.card }) };
     },
-    'sim.run': simArgs,
     escalate: args => {
         shape(args, ['text']);
         return { text: text(args.text, { required: true, max: 500, field: 'text' }) };
@@ -533,15 +536,16 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
         const counts = (await client.query(`SELECT verb, COUNT(*)::int AS n, MIN(created_at) AS oldest
             FROM ${COMMAND_TABLE} WHERE created_at >= $1 GROUP BY verb`, [new Date(now() - HOUR_MS)])).rows;
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
-        const total = counts.reduce((sum, r) => sum + r.n, 0);
-        const verbLimit = { 'kids.deploy': LIMITS.deploy, 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim }[input.verb];
+        const counted = counts.filter(r => !UNCOUNTED_VERBS.has(r.verb));
+        const total = counted.reduce((sum, r) => sum + r.n, 0);
+        const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim }[input.verb];
         if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
             const row = counts.find(r => r.verb === input.verb);
             fail('COMMANDER_RATE_LIMIT', undefined,
                 rateLimitDetail(input.verb, verbLimit, byVerb[input.verb], isoMs(row && row.oldest), now()));
         }
-        if (total >= LIMITS.total) {
-            const oldest = counts.reduce((min, r) => {
+        if (!UNCOUNTED_VERBS.has(input.verb) && total >= LIMITS.total) {
+            const oldest = counted.reduce((min, r) => {
                 const at = isoMs(r.oldest);
                 return at !== null && (min === null || at < min) ? at : min;
             }, null);
