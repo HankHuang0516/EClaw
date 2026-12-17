@@ -68,7 +68,7 @@ function fakePool(overrides = {}) {
         probesRecent: [{ service: 'eclaw', at: new Date(Math.floor(NOW / 300000) * 300000), checks: 5, failures: 1, ms_total: 400 }],
         probesDaily: [{ service: 'eclaw', day: '2026-11-10', checks: 100, failures: 5, ms_total: 9500 }, { service: 'eclaw', day: '2026-10-01', checks: 10, failures: 10, ms_total: 0 }],
         // problem reports and the alert schedule's notes (aihankapps-hub-inbox.js)
-        regclass: [{ t: 'present' }], eclawFeedback: [], fraudItems: [], betaItems: [], hubFeedback: [], hubNotes: [], hubMutes: [], hubAcks: [],
+        regclass: [{ t: 'present' }], eclawFeedback: [], fraudItems: [], betaItems: [], hubFeedback: [], hubNotes: [], hubMutes: [], hubAcks: [], hubDecisions: [],
         ...overrides,
     };
     const pool = { log: [], params: {}, released: 0, connected: 0, direct: [] };
@@ -76,7 +76,7 @@ function fakePool(overrides = {}) {
     const pick = key => { if (tables[key] instanceof Error) throw tables[key]; return { rows: tables[key] }; };
     const answer = (sql, values) => {
         if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
-        const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
+        const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
             : sql.includes('MIN(day)') ? 'trafficFirst' : sql.includes('FROM app_portfolio_traffic_daily') ? 'trafficRows'
             : sql.includes('FROM app_portfolio_likes') ? 'likes' : sql.includes('FROM app_portfolio_comments') ? 'comments' : sql.includes('FROM app_portfolio_beta_feedback') ? 'beta'

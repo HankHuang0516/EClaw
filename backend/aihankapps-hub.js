@@ -414,9 +414,14 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         let inbox = { feedback: [], notes: [], mutes: [], acks: [], days: hubInbox.FEEDBACK_DAYS };
         await section('inbox', async () => {
             await hubInbox.prepare(getPool());
-            const read = await readOnly(getPool(), query => hubInbox.readInbox(query, { now: generatedAt, appIds: new Set(apps.map(app => app.id)) }));
+            const read = await readOnly(getPool(), async query => {
+                const inboxRead = await hubInbox.readInbox(query, { now: generatedAt, appIds: new Set(apps.map(app => app.id)) });
+                // 待裁決警示與 inbox 同一唯讀交易讀（不建表、不另開連線）。
+                inboxRead.decisions = await hubDecisions.listDecisions(query).catch(() => []);
+                return inboxRead;
+            });
             inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days,
-                decisions: await hubDecisions.listDecisions(getPool()).catch(() => []) };
+                decisions: read.decisions || [] };
             return { partial: read.partial };
         });
 

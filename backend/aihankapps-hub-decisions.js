@@ -87,10 +87,14 @@ DO UPDATE SET title = EXCLUDED.title, options = EXCLUDED.options, updated_at = N
 RETURNING *`, [d.taskId, d.title, d.question, d.options, questionKey(d.question), actor])).rows[0];
 return present(row);
 }
-async function listDecisions(pool) {
+async function listDecisions(poolOrQuery) {
 // 唯讀：不建表、不寫入；表尚未由寫入路徑建立時回空清單。
+// /data 路徑傳入唯讀交易的 query，與 inbox 同一交易讀，不另開連線、不走 pool.query。
+const query = typeof poolOrQuery === 'function' ? poolOrQuery : (sql, values) => poolOrQuery.query(sql, values);
 try {
-const rows = (await pool.query(`SELECT id, task_id, title, question, options, status, created_by, answer, answered_at, created_at, updated_at, kind, meta FROM ${TABLE}
+const reg = (await query('SELECT to_regclass($1) AS t', [TABLE])).rows[0];
+if (!reg || !reg.t) return [];
+const rows = (await query(`SELECT id, task_id, title, question, options, status, created_by, answer, answered_at, created_at, updated_at, kind, meta FROM ${TABLE}
 WHERE status = 'open' OR answered_at >= NOW() - INTERVAL '30 days'
 ORDER BY (status = 'open') DESC, created_at ASC LIMIT 200`)).rows;
 return rows.map(present);
