@@ -459,12 +459,14 @@
         chatSeq = Math.max(chatSeq, data.seq || 0);
         if (editingId === null) renderChat(false, { hasNew });
       } catch (error) {
-        if (error && (error.status === 401)) {
+        if (error && (error.status === 401 || error.status === 403)) {
+          if (error.status === 401) {
       opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
       opsBody.textContent = '正在讀取營運摘要…';
       opsBody.hidden = true;
       opsToggle.setAttribute('aria-expanded', 'false');
       opsChevron.textContent = '▸ 展開';
+          }
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
           // The task popup (opened from a chat reference) closes and empties too,
