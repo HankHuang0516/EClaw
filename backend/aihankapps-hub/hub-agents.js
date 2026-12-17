@@ -114,28 +114,8 @@
     const cn = core[0];
     if (hn && cn && pos[hn.id] && pos[cn.id]) {
       const hp = pos[hn.id];
-      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: hp.d, cap: { k: 't', ox: 0, oy: 0 }, holder: true };
-      // 總指揮不塞進 muse 環（#102 退回：正式 14 muse 時外圈與鄰居疊、卡片標籤蓋節點）：
-      // 縮到 muse 的 85%，在環內找與所有節點外圈至少隔 1.2 的空位（優先上方、離中心適中）；
-      // 找不到才退回 holder 原位並再縮小。卡片排位用同一個 d，標籤不蓋節點。
-      const cd = Math.max(6, hp.d * 0.85);
-      let best = null;
-      for (let x = 14; x <= 86; x += 2) for (let y = 14; y <= 86; y += 2) {
-        let clear = 99;
-        for (const n of nodes) {
-          if (n.id === cn.id) continue;
-          const q = pos[n.id]; if (!q) continue;
-          const rr = (n.kind === 'platform' || n.kind === 'tool') ? q.d * Math.SQRT1_2 : q.d / 2;
-          clear = Math.min(clear, Math.hypot(x - q.x, y - q.y) - rr - cd / 2);
-        }
-        if (clear < 1.2) continue;
-        const dc = Math.hypot(x - 50, y - 50);
-        const score = Math.min(clear, 6) * 2 - Math.abs(dc - 18) * 0.35 - Math.max(0, y - 50) * 0.25;
-        if (!best || score > best.score) best = { x, y, score };
-      }
-      pos[cn.id] = best
-        ? { x: best.x, y: best.y, a: 0, ring: 0, d: cd, cap: { k: 't', ox: 0, oy: 0 }, displaced: true }
-        : { ...hp, d: hp.d * 0.7, displaced: true };
+      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, cap: { k: 't', ox: 0, oy: 0 }, holder: true, merged: true };
+      pos[cn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, mergedInto: hn.id };
       pos.centerHolder = hn.id;
     }
     stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
@@ -715,7 +695,7 @@
   }
   function html(snap, meta, tasks, holder) {
     const pos = layout(snap, holder);
-    const nodes = snap.nodes.map((n, i) => {
+    const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
       // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
       return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + (p.displaced ? ' is-displaced' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)) + '">' + draw(n, snap) + '</button>' +
