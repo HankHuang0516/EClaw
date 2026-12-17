@@ -5,6 +5,7 @@
 // 用法：
 //   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>
 //   node tools/aihankapps-hub/hub-task.js create <任務.json>
+//   node tools/aihankapps-hub/hub-task.js pr-url <任務編號> <GitHub PR 網址>  （審查中補掛換掉的新 PR，看板 #135）
 // create 的 JSON 檔格式同建卡 API：title、requirements、acceptance、kind（code／ops／verify／other），
 // 可選 repo、priority、coder（'dot' 或 'muse-N'）、reviewer（'muse-M'，不可與 coder 相同）；
 // requirements 第一行寫「寫：muse-N｜審：muse-M」也可，伺服器會解析（欄位優先）。
@@ -92,7 +93,34 @@ function attach(taskId, file) {
     console.log('已附到看板 #' + taskId + '：' + a.filename + '（' + a.mime + '，' + a.size + ' bytes）' + a.url);
 }
 
+function prUrl(taskId, url) {
+    if (!/^\d+$/.test(taskId || '') || !url) fail('用法：hub-task pr-url <任務編號> <GitHub PR 網址>');
+    const { passcode, base } = passcodeAndBase();
+    const body = JSON.stringify({ prUrl: url });
+    // The passcode goes through curl's stdin config, never argv (visible in ps) or logs.
+    const config = [
+        'silent', 'show-error', 'fail-with-body',
+        'request = "POST"',
+        'header = "Authorization: Bearer ' + passcode + '"',
+        'header = "Content-Type: application/json"',
+        'data-binary = "' + body.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"',
+        'url = "' + base + '/api/aihankapps/hub/tasks/' + taskId + '/pr-url"',
+    ].join('\n') + '\n';
+    const result = spawnSync('curl', ['-K', '-'], { input: config, encoding: 'utf8' });
+    if (result.error) fail('curl 執行失敗：' + result.error.message);
+    let parsed = null;
+    try { parsed = JSON.parse(result.stdout); } catch (_) { /* reported below */ }
+    if (result.status !== 0 || !parsed || parsed.success !== true) {
+        const detail = parsed && parsed.detail && parsed.detail.reason;
+        fail('補掛失敗（curl ' + result.status + '）：' + ((parsed && parsed.error) || result.stderr.trim() || '未知錯誤') +
+            (detail ? '（' + detail + '）' : ''));
+    }
+    console.log('已補掛到看板 #' + taskId + '：現行 PR ' + parsed.task.currentPrUrl +
+        '（狀態 ' + parsed.task.status + '，共 ' + parsed.task.prUrls.length + ' 個連結）');
+}
+
 const [command, ...args] = process.argv.slice(2);
 if (command === 'attach' && args.length === 2) attach(args[0], args[1]);
 else if (command === 'create' && args.length === 1) create(args[0]);
-else fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>｜hub-task create <任務.json>');
+else if (command === 'pr-url' && args.length === 2) prUrl(args[0], args[1]);
+else fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>｜hub-task create <任務.json>｜hub-task pr-url <任務編號> <GitHub PR 網址>');

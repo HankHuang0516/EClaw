@@ -123,6 +123,8 @@ function fakePool(initial = {}) {
                 const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
+            } else if (sql.includes('SET pr_urls = $2')) {
+                next.pr_urls = args[1];
             } else if (sql.includes('SET coder = $2, reviewer = $3, claimed_by = $4')) {
                 [next.coder, next.reviewer, next.claimed_by, next.blocked_by, next.submitted_by, next.submitted_coder] = args.slice(1);
             } else {
@@ -1240,5 +1242,96 @@ describe('#103 structured 409/400 detail (409/429/COMMANDER_SHAPE說明)', () =>
         expect(extra.body.error).toBe('TASK_SHAPE');
         expect(extra.body.detail).toMatchObject({ reason: 'extra_fields', extraFields: ['bogus'] });
         expect(JSON.stringify(extra.body)).not.toContain('secret-value');
+    });
+});
+
+describe('#135 attach a replacement prUrl while reviewing', () => {
+    const CODER = 'muse-8';
+    const REVIEWER = 'muse-13';
+    const HOLDER = 'muse-10';
+    const NEW_PR = 'https://github.com/example/demo/pull/43';
+    const attach = (client, id, actor, prUrl) =>
+        client.post(API + '/' + id + '/pr-url').set(auth(actor)).send({ prUrl });
+
+    async function reviewingCard(client, extra = {}) {
+        await create(client, 'commander',
+            { ...BODY, repo: 'example/demo', coder: CODER, reviewer: REVIEWER, ...extra }).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+    }
+
+    test('coder attaches the new PR: links grow, current moves, status/waitingFor stay, event logged', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        const res = await attach(client, 1, CODER, NEW_PR).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'reviewing', waitingFor: HOLDER,
+            prUrls: [PR, NEW_PR], currentPrUrl: NEW_PR });
+        const shown = await detail(client, 1).expect(200);
+        expect(shown.body.task.prUrls).toEqual([PR, NEW_PR]);
+        const notes = shown.body.events.map(event => event.note).filter(Boolean);
+        expect(notes).toContain('補掛現行 PR：' + NEW_PR);
+        const last = shown.body.events.at(-1);
+        expect(last).toMatchObject({ actor: CODER, fromStatus: 'reviewing', toStatus: 'reviewing' });
+    });
+
+    test('re-sending the same URL (even with a trailing slash) is idempotent', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        await attach(client, 1, CODER, NEW_PR).expect(200);
+        const before = (await detail(client, 1).expect(200)).body.events.length;
+        const again = await attach(client, 1, CODER, NEW_PR + '/').expect(200);
+        expect(again.body.task.prUrls).toEqual([PR, NEW_PR]);
+        expect((await detail(client, 1).expect(200)).body.events.length).toBe(before);
+    });
+
+    test('seat holder, commander and admin may attach on the coder\'s behalf', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        await attach(client, 1, HOLDER, NEW_PR).expect(200);
+        await attach(client, 1, 'commander', 'https://github.com/example/demo/pull/44').expect(200);
+        const res = await attach(client, 1, 'admin', 'https://github.com/example/demo/pull/45').expect(200);
+        expect(res.body.task.currentPrUrl).toBe('https://github.com/example/demo/pull/45');
+        expect(res.body.task.prUrls).toHaveLength(4);
+    });
+
+    test('counterexamples: reviewer/other muse 403, bad format and repo mismatch 400 with reasons', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await reviewingCard(client);
+        expect((await attach(client, 1, REVIEWER, NEW_PR).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await attach(client, 1, OTHER, NEW_PR).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await attach(client, 1, 'duet-ro', NEW_PR).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        const bad = await attach(client, 1, CODER, 'https://example.com/pull/43').expect(400);
+        expect(bad.body.detail).toMatchObject({ reason: 'invalid_pr_url', field: 'prUrl' });
+        const mismatch = await attach(client, 1, CODER, 'https://github.com/other/repo/pull/43').expect(400);
+        expect(mismatch.body.detail).toMatchObject({ reason: 'pr_repo_mismatch', expectedRepo: 'example/demo' });
+        const missing = await client.post(API + '/1/pr-url').set(auth(CODER)).send({}).expect(400);
+        expect(missing.body.detail).toMatchObject({ reason: 'missing_field', field: 'prUrl' });
+        // None of the refused attempts changed the card.
+        expect((await detail(client, 1).expect(200)).body.task.prUrls).toEqual([PR]);
+    });
+
+    test('only while reviewing: coding and terminal cards are refused', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander',
+            { ...BODY, repo: 'example/demo', coder: CODER, reviewer: REVIEWER }).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        const early = await attach(client, 1, CODER, NEW_PR).expect(409);
+        expect(early.body.detail).toMatchObject({ reason: 'pr_url_attach_requires_reviewing',
+            currentStatus: 'coding' });
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await move(client, 1, 'commander', 'cancelled').expect(200);
+        const closed = await attach(client, 1, CODER, NEW_PR).expect(409);
+        expect(closed.body.detail).toMatchObject({ reason: 'terminal_task', currentStatus: 'cancelled' });
+    });
+
+    test('a card without a repo accepts any repo; repo match is case-insensitive', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, coder: CODER, reviewer: REVIEWER }).expect(201);
+        await claim(client, 1, CODER).expect(200);
+        await move(client, 1, CODER, 'coding').expect(200);
+        await move(client, 1, CODER, 'reviewing', { prUrl: PR }).expect(200);
+        await attach(client, 1, CODER, 'https://github.com/anyone/anything/pull/7').expect(200);
     });
 });
