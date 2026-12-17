@@ -131,16 +131,18 @@ if (client!== pool && client.release) client.release();
 }
 }
 
-// Hank #96: 受保護檔 PR 被擋（執行器第6條／須 Dot+Mac）當下建 #alerts 警示，不空轉。
+// Hank #96: 受保護檔 PR 被擋（執行器第6條／須 Mac 合併）當下建 #alerts 警示，不空轉。
+// 看板 #134: 舊安全審已撤除，預設等 Mac 合併；舊呼叫端傳的舊等待值一律正規化為 'mac'，
+// 既有 open 警示在下次同卡同 PR 更新時 meta/question 一併換新，不另做資料遷移、不偽造留言。
 // 觸發點：執行器/值班判定被擋時 POST /decisions/protected-pr（同卡同 PR 一則，head 變更新同一則）。
-const WAITING = ['dot', 'mac', 'coder'];
+const WAITING = ['mac', 'coder'];
 function validateProtected(input) {
 if (!input || typeof input !== 'object' || Array.isArray(input)) fail('DECISION_SHAPE', 400);
 if (Object.keys(input).some(k => !['taskId','pr','head','protectedFiles','reason','waitingFor','queue','status'].includes(k))) fail('DECISION_SHAPE', 400);
 const taskId = Number(input.taskId), pr = Number(input.pr);
 const head = clean(input.head, 40).toLowerCase();
 const files = Array.isArray(input.protectedFiles) ? input.protectedFiles.map(f => clean(f, 200)).filter(Boolean).slice(0, 20) : [];
-const reason = clean(input.reason, 500), waitingFor = WAITING.includes(input.waitingFor) ? input.waitingFor : 'dot';
+const reason = clean(input.reason, 500), waitingFor = WAITING.includes(input.waitingFor) ? input.waitingFor : 'mac';
 const queue = Number.isSafeInteger(Number(input.queue)) && Number(input.queue) >= 1 ? Number(input.queue) : 1;
 const status = ['blocked','merged','cancelled'].includes(input.status) ? input.status : 'blocked';
 if (!Number.isSafeInteger(taskId) || taskId < 1 || !Number.isSafeInteger(pr) || pr < 1 || !/^[0-9a-f]{9,40}$/.test(head) || !reason) fail('DECISION_SHAPE', 400);
@@ -155,12 +157,12 @@ await prepare(pool);
 const task = (await pool.query('SELECT id, status FROM aihankapps_hub_tasks WHERE id = $1', [d.taskId])).rows[0];
 if (!task) fail('DECISION_TASK_NOT_FOUND', 404);
 const key = questionKey('protected-pr-' + d.pr);
-const waitingLabel = { dot: 'Dot 複審', mac: 'Mac 合併', coder: '寫的人修必修' }[d.waitingFor];
+const waitingLabel = { mac: 'Mac 合併', coder: '寫的人修必修' }[d.waitingFor];
 const title = '受保護檔 PR 被擋：#' + d.pr;
 const question = '看板 #' + d.taskId + ' PR #' + d.pr + ' head ' + d.head.slice(0, 9) +
 ' 受保護檔 ' + d.files.join('、') + '；被擋原因：' + d.reason + '；目前等：' + waitingLabel +
-'；佇列第 ' + d.queue + '（同檔只送排第一，其餘排隊不平行送 Dot）；等待起算見建立時間。警示不放寬受保護路徑、不授權 pr.merge。';
-const meta = { pr: d.pr, head: d.head, protectedFiles: d.files, reason: d.reason, waitingFor: d.waitingFor, queue: d.queue, sendToDot: d.queue === 1 };
+'；佇列第 ' + d.queue + '（同檔照順序合併，後面的等前面合併後 rebase、CI 綠再交 Mac）；等待起算見建立時間。警示不放寬受保護路徑、不授權 pr.merge。';
+const meta = { pr: d.pr, head: d.head, protectedFiles: d.files, reason: d.reason, waitingFor: d.waitingFor, queue: d.queue, nextForMac: d.queue === 1 };
 if (d.status !== 'blocked') {
 const row = (await pool.query(`UPDATE ${TABLE} SET status='decided', answer=$3, answered_at=NOW(), updated_at=NOW(), meta=$4::jsonb
 WHERE task_id=$1 AND question_key=$2 AND status='open' RETURNING *`,
