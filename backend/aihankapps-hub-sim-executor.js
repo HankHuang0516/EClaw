@@ -13,7 +13,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const commander = require('./aihankapps-hub-commander');
 
 const MCP_BIN = process.env.MOBILE_MCP_BIN ||
@@ -108,7 +108,139 @@ function mcpEnv(env = process.env) {
     return clean;
 }
 
-async function runSteps(steps, device, platform, call, deadline) {
+// Android Chrome first-run (FRE): a fresh AVD lands open on "Make Chrome your own" and
+// mobile_open_url still reports ok (#681/#701 screenshots were the FRE page, not the target).
+// Before the first Android open, set Chrome's testing flags via adb (fixed argv, no user input,
+// serial only from sim-manager's env): --disable-fre skips the welcome/sign-in flow. The debug-app
+// selection is what lets Chrome read /data/local/tmp/chrome-command-line. Best effort only:
+// on the shared Play-image emulator the adb flags do not take effect (Mac selftest 急件714),
+// so closing FRE relies on tapping the skip button in verifyAndroidOpen below, not on adb.
+function adbBin(env = process.env) {
+    if (env.ADB_BIN) return env.ADB_BIN;
+    const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
+    return sdk ? path.join(sdk, 'platform-tools', 'adb') : 'adb';
+}
+
+function androidChromePrepArgs(serial) {
+    return [
+        ['-s', serial, 'shell', 'am', 'set-debug-app', '--persistent', 'com.android.chrome'],
+        ['-s', serial, 'shell',
+            "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"],
+        ['-s', serial, 'shell', 'pm', 'grant', 'com.android.chrome', 'android.permission.POST_NOTIFICATIONS'],
+        ['-s', serial, 'shell', 'am', 'force-stop', 'com.android.chrome'],
+    ];
+}
+
+async function prepareAndroidChrome(env = process.env, execFileFn = execFile) {
+    const serial = env.SIM_MANAGER_SERIAL;
+    if (!serial) return { ok: false, reason: 'no_serial' };
+    const bin = adbBin(env);
+    const failures = [];
+    for (const args of androidChromePrepArgs(serial)) {
+        try {
+            await new Promise((resolve, reject) => {
+                execFileFn(bin, args, { env: mcpEnv(env), timeout: 15000 },
+                    error => error ? reject(error) : resolve());
+            });
+        } catch (error) { failures.push(String(error.message || error).slice(0, 200)); }
+    }
+    return failures.length ? { ok: false, reason: 'adb_failed', failures } : { ok: true };
+}
+
+// Landing verification for Android open: read the element list, and if Chrome FRE is showing,
+// tap its skip/no-account button (coordinates from the element list, pixels), then re-open the
+// target once FRE is gone (the original intent is lost behind FRE). Still FRE after that is a
+// failed open (SIM_ANDROID_CHROME_FIRST_RUN), never a false ok.
+const FRE_MARKERS = /make chrome your own|welcome to chrome|sign in to chrome|use without an account/i;
+const FRE_DISMISS = /use without an account|no thanks|not now|skip|continue without/i;
+
+function parseElements(out) {
+    const texts = out && Array.isArray(out.content)
+        ? out.content.filter(c => c.type === 'text').map(c => c.text) : [];
+    const elements = [];
+    for (const text of texts) {
+        const start = text.indexOf('[');
+        if (start < 0) continue;
+        try {
+            const parsed = JSON.parse(text.slice(start));
+            if (Array.isArray(parsed)) elements.push(...parsed);
+        } catch (_) { /* not a JSON element list */ }
+    }
+    return { texts, elements };
+}
+
+function elementCenter(element) {
+    const rect = element && (element.coordinates || element.rect);
+    if (!rect) return null;
+    const x = Number(rect.x); const y = Number(rect.y);
+    const width = Number(rect.width || 0); const height = Number(rect.height || 0);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
+}
+
+// Shared emulator: listing elements often fails the first time with 'no XML content found'
+// (Mac selftest 急件714, twice); waiting 1.5s and retrying succeeds within 2 tries. Every
+// element read goes through here: retry that error up to 3 times, other errors fail at once.
+async function listElements(device, call, deadline, sleep) {
+    for (let retry = 0; ; retry++) {
+        if (deadline && Date.now() > deadline) throw new Error('SIM_TIMEOUT');
+        let out; let error = null;
+        try {
+            out = await call({ name: MCP_TOOLS.elements, arguments: { device } });
+            error = toolError(out);
+        } catch (e) { error = String(e.message || e); }
+        if (!error) return out;
+        if (!/no XML content found/i.test(error) || retry >= 3) throw new Error(error);
+        await sleep(1500);
+    }
+}
+
+async function verifyAndroidOpen(step, device, call, deadline, sleep) {
+    let dismissed = false;
+    let reopened = false;
+    for (let attempt = 0; attempt < 5; attempt++) {
+        if (Date.now() > deadline) throw new Error('SIM_TIMEOUT');
+        const out = await listElements(device, call, deadline, sleep);
+        const { texts, elements } = parseElements(out);
+        const labels = elements.map(e => [e.text, e.label, e.name, e.value].filter(Boolean).join(' '));
+        const fre = FRE_MARKERS.test(texts.join('\n')) || labels.some(label => FRE_MARKERS.test(label));
+        if (!fre) {
+            if (dismissed && !reopened) {
+                reopened = true;
+                const again = await call(toolCall(step, device, 'android', null));
+                const againError = toolError(again);
+                if (againError) throw new Error(againError);
+                await sleep(1000);
+                continue;
+            }
+            return;
+        }
+        const target = elements.find((e, i) => FRE_DISMISS.test(labels[i]) && elementCenter(e));
+        if (target) {
+            const center = elementCenter(target);
+            const tapOut = await call({ name: MCP_TOOLS.tap,
+                arguments: { device, x: center.x, y: center.y } });
+            const tapError = toolError(tapOut);
+            if (tapError) throw new Error(tapError);
+            dismissed = true;
+            await sleep(1000);
+            continue;
+        }
+        if (!reopened) {
+            reopened = true;
+            const again = await call(toolCall(step, device, 'android', null));
+            const againError = toolError(again);
+            if (againError) throw new Error(againError);
+            await sleep(1000);
+            continue;
+        }
+        throw new Error('SIM_ANDROID_CHROME_FIRST_RUN');
+    }
+    throw new Error('SIM_ANDROID_CHROME_FIRST_RUN');
+}
+
+
+async function runSteps(steps, device, platform, call, deadline, { sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
     const results = [];
     let screen = null;
     for (const step of steps) {
@@ -124,9 +256,15 @@ async function runSteps(steps, device, platform, call, deadline) {
                 screen = parseScreenSize(sizeOut);
                 if (!screen) throw new Error('SIM_SCREEN_UNKNOWN');
             }
-            const out = await call(toolCall(step, device, platform, screen));
+            const out = step.action === 'elements'
+                ? await listElements(device, call, deadline, sleep)
+                : await call(toolCall(step, device, platform, screen));
             const error = toolError(out);
             if (error) throw new Error(error);
+            if (step.action === 'open' && platform === 'android') {
+                await sleep(1000); // let Chrome settle before reading the landing screen
+                await verifyAndroidOpen(step, device, call, deadline, sleep);
+            }
             results.push({ action: step.action, ok: true, result: out });
         } catch (error) {
             results.push({ action: step.action, ok: false, error: String(error.message || error) });
@@ -191,9 +329,11 @@ async function hub(base, passcode, method, route, body, raw) {
 }
 
 // Child mode: runs inside `sim-manager run`, device from the environment sim-manager set.
-async function runChild(job, { passcode, startMcpFn = startMcp, env = process.env, now = Date.now } = {}) {
+async function runChild(job, { passcode, startMcpFn = startMcp, env = process.env, now = Date.now, prepareFn = prepareAndroidChrome } = {}) {
     const device = deviceFor(job.args.platform, env);
     if (!device) throw new Error('SIM_NO_DEVICE');
+    const chromePrep = job.args.platform === 'android' && job.args.steps.some(step => step.action === 'open')
+        ? await prepareFn(env) : null;
     const mcp = startMcpFn();
     try {
         await mcp.init();
@@ -227,7 +367,7 @@ async function runChild(job, { passcode, startMcpFn = startMcp, env = process.en
                     (attachments.length ? '\n截圖附件：' + attachments.join(', ') : '')).slice(0, 3500) });
         } catch (error) { noteError = String(error.message || error).slice(0, 200); }
         const output = commander.maskSecrets(JSON.stringify(
-            { platform: job.args.platform, card: job.args.card, attachments, noteError, results })).slice(0, 3900);
+            { platform: job.args.platform, card: job.args.card, attachments, chromePrep, noteError, results })).slice(0, 3900);
         await hub(job.base, passcode, 'POST', '/api/aihankapps/hub/commands/' + job.commandId + '/result',
             { state: failed ? 'failed' : 'done', output });
         return { ran: 1, commandId: job.commandId, attachments, failed };
@@ -305,5 +445,6 @@ if (require.main === module) {
 }
 
 module.exports = { MCP_TOOLS, MCP_BIN, toolCall, parseScreenSize, deviceFor, imageKind, toolError,
+    adbBin, androidChromePrepArgs, prepareAndroidChrome, parseElements, listElements, verifyAndroidOpen,
     mcpEnv, runSteps, startMcp,
     simManagerArgs, runChild, runOnce };

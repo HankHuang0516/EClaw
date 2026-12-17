@@ -142,3 +142,100 @@ describe('sim runner Mac fixes (#144 return)', () => {
         expect(sim.toolError({ content: [] })).toBeNull();
     });
 });
+
+describe('android Chrome first-run (#144 return 2)', () => {
+    const elementsOut = elements => ({ content: [{ type: 'text',
+        text: 'Found these elements on screen: ' + JSON.stringify(elements) }] });
+    const fre = elementsOut([
+        { type: 'TextView', text: 'Make Chrome your own', coordinates: { x: 40, y: 200, width: 400, height: 60 } },
+        { type: 'Button', text: 'Use without an account', coordinates: { x: 40, y: 900, width: 400, height: 80 } },
+    ]);
+    const page = elementsOut([
+        { type: 'TextView', text: 'Example Domain', coordinates: { x: 40, y: 200, width: 400, height: 60 } },
+    ]);
+    const noSleep = { sleep: async () => {} };
+
+    test('adb prep is fixed argv with disable-fre, serial from env only', async () => {
+        const seen = [];
+        const out = await sim.prepareAndroidChrome(
+            { SIM_MANAGER_SERIAL: 'emulator-5568', ANDROID_HOME: '/sdk' },
+            (bin, args, opts, cb) => { seen.push([bin, args]); cb(null); });
+        expect(out).toEqual({ ok: true });
+        expect(seen[0][0]).toBe(path.join('/sdk', 'platform-tools', 'adb'));
+        expect(seen.map(([, args]) => args.join(' ')).join('\n')).toContain('--disable-fre');
+        expect(seen.every(([, args]) => args[0] === '-s' && args[1] === 'emulator-5568')).toBe(true);
+        expect(await sim.prepareAndroidChrome({}, () => { throw new Error('must not run'); }))
+            .toEqual({ ok: false, reason: 'no_serial' });
+    });
+
+    test('open landing on FRE taps skip, re-opens, then verifies the page', async () => {
+        const calls = [];
+        const queue = [fre, page, page];
+        const results = await sim.runSteps(
+            [{ action: 'open', url: 'https://example.com/' }], 'Pixel_8', 'android',
+            async call => {
+                calls.push(call);
+                return call.name === 'mobile_list_elements_on_screen' ? queue.shift() : { content: [] };
+            },
+            Date.now() + 10000, noSleep);
+        expect(results[0].ok).toBe(true);
+        expect(calls.map(c => c.name)).toEqual(['mobile_open_url', 'mobile_list_elements_on_screen',
+            'mobile_click_on_screen_at_coordinates', 'mobile_list_elements_on_screen',
+            'mobile_open_url', 'mobile_list_elements_on_screen']);
+        expect(calls[2].arguments).toEqual({ device: 'Pixel_8', x: 240, y: 940 });
+    });
+
+    test('open still on FRE after dismiss+reopen is a failed step, not ok', async () => {
+        const results = await sim.runSteps(
+            [{ action: 'open', url: 'https://example.com/' }, { action: 'screenshot' }],
+            'Pixel_8', 'android',
+            async call => call.name === 'mobile_list_elements_on_screen' ? fre : { content: [] },
+            Date.now() + 10000, noSleep);
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({ ok: false, error: 'SIM_ANDROID_CHROME_FIRST_RUN' });
+    });
+
+    test('no XML content found retries after 1.5s, in elements step and open verify', async () => {
+        const noXml = { isError: true, content: [{ type: 'text', text: 'no XML content found' }] };
+        const sleeps = [];
+        const sleep = async ms => { sleeps.push(ms); };
+        let n = 0;
+        const results = await sim.runSteps([{ action: 'elements' }], 'Pixel_8', 'android',
+            async () => (++n < 3 ? noXml : page), Date.now() + 10000, { sleep });
+        expect(results[0].ok).toBe(true);
+        expect(n).toBe(3);
+        expect(sleeps).toEqual([1500, 1500]);
+        // Open verification reads elements through the same retry.
+        const queue = [noXml, fre, page, page];
+        const opened = await sim.runSteps(
+            [{ action: 'open', url: 'https://example.com/' }], 'Pixel_8', 'android',
+            async call => call.name === 'mobile_list_elements_on_screen' ? queue.shift() : { content: [] },
+            Date.now() + 10000, { sleep });
+        expect(opened[0].ok).toBe(true);
+    });
+
+    test('no XML still failing after 3 retries is a failed step; other errors do not retry', async () => {
+        const noXml = { isError: true, content: [{ type: 'text', text: 'no XML content found' }] };
+        let n = 0;
+        const results = await sim.runSteps([{ action: 'elements' }], 'Pixel_8', 'android',
+            async () => { n++; return noXml; }, Date.now() + 10000, noSleep);
+        expect(results[0]).toMatchObject({ ok: false, error: 'no XML content found' });
+        expect(n).toBe(4); // first try + 3 retries
+        let m = 0;
+        const other = await sim.runSteps([{ action: 'elements' }], 'Pixel_8', 'android',
+            async () => { m++; return { isError: true, content: [{ type: 'text', text: 'Device not found' }] }; },
+            Date.now() + 10000, noSleep);
+        expect(other[0].ok).toBe(false);
+        expect(m).toBe(1);
+    });
+
+    test('ios open does not run Android FRE verification', async () => {
+        const calls = [];
+        const results = await sim.runSteps(
+            [{ action: 'open', url: 'https://example.com/' }], 'UDID-1', 'ios',
+            async call => { calls.push(call.name); return { content: [] }; },
+            Date.now() + 10000, noSleep);
+        expect(results[0].ok).toBe(true);
+        expect(calls).toEqual(['mobile_open_url']);
+    });
+});
