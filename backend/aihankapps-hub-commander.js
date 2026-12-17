@@ -183,7 +183,8 @@ const museArg = args => {
 };
 const noArgs = args => { shape(args ?? {}, []); return {}; };
 const ALERT_SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
-const ALERT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,119}$/;
+// Alert ids look like attention-<slug>@20261213-0042 (the '@' stamp); the executor also takes a unique tail of one.
+const ALERT_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{2,119}$/;
 const VERBS = Object.assign(Object.create(null), {
     'muse.send': args => {
         shape(args, ['to', 'text']);
