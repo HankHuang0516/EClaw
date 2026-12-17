@@ -1,4 +1,4 @@
-/* global document, window, fetch, navigator */
+/* global document, window, fetch, navigator, URL */
 (function () {
   'use strict';
 
@@ -122,6 +122,17 @@
     return data;
   }
 
+  async function apiRaw(path, file) {
+    const response = await fetch(endpoint + path, { method: 'POST', credentials: 'same-origin',
+      cache: 'no-store', headers: { 'Content-Type': file.type }, body: file });
+    const data = await response.json().catch(() => null);
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403) { chatEpoch++; document.dispatchEvent(new window.Event('hub-chat-forbidden')); }
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
+    return data;
+  }
   function mount(el) {
     const section = node('section', 'commander-seat');
     const heading = node('header', 'commander-head');
@@ -173,7 +184,8 @@
     const chatSend = node('button', 'btn commander-chat-send', '送出');
     chatSend.type = 'button';
     chatForm.append(chatInput, chatSend);
-    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatForm);
+    const chatPreview = node('div', 'commander-chat-preview'); chatPreview.hidden = true;
+    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatPreview, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
     // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
     // only the title row shows; the toggle expands the full summary in place.
@@ -370,9 +382,8 @@
         item.append(editor, row);
         return item;
       }
-      const bodyEl = node('p', 'commander-chat-body');
-      bodyEl.append(...richText(message.body));
-      item.append(bodyEl);
+      if (message.image) { const img = node('img', 'commander-chat-image'); img.src = endpoint + '/commander/chat/' + message.id + '/image'; img.alt = '訊息附圖'; img.setAttribute('loading', 'lazy'); item.append(img); }
+      if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
         const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
@@ -466,16 +477,60 @@
         }
       }
     }
+    const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
+    const CHAT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+    let pendingImage = null; // { file, url }
+    function clearPendingImage() {
+      if (pendingImage) URL.revokeObjectURL(pendingImage.url);
+      pendingImage = null;
+      chatPreview.hidden = true;
+      chatPreview.replaceChildren();
+    }
+    function showPendingImage(file) {
+      clearPendingImage();
+      const url = URL.createObjectURL(file);
+      pendingImage = { file, url };
+      const img = node('img', 'commander-chat-preview-img');
+      img.src = url;
+      img.alt = '待送出的圖片預覽';
+      const remove = node('button', 'btn commander-chat-preview-remove', '移除圖片');
+      remove.type = 'button';
+      remove.addEventListener('click', () => { clearPendingImage(); chatNote.textContent = ''; });
+      chatPreview.append(img, remove);
+      chatPreview.hidden = false;
+    }
+    chatInput.addEventListener('paste', event => {
+      const items = event.clipboardData && event.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.kind !== 'file') continue;
+        event.preventDefault();
+        const file = item.getAsFile();
+        if (!file || !CHAT_IMAGE_TYPES.includes(file.type)) {
+          chatNote.textContent = '只能貼上 PNG、JPEG、GIF 或 WebP 圖片';
+          return;
+        }
+        if (file.size > CHAT_IMAGE_MAX) {
+          chatNote.textContent = '圖片太大了，上限 3MB';
+          return;
+        }
+        showPendingImage(file);
+        chatNote.textContent = '已貼上圖片，送出前可以移除';
+        return;
+      }
+    });
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
-      if (!body) return;
+      if (!body && !pendingImage) return;
+      const epoch = chatEpoch; const pending = pendingImage;
       chatSend.disabled = true;
       try {
-        const data = await chatApi('/commander/chat', { body });
+        const data = pending ? await apiRaw('/commander/chat/image', new Blob([JSON.stringify({ body, type: pending.file.type }) + '\n', pending.file], { type: 'application/octet-stream' })) : await chatApi('/commander/chat', { body });
+        if (epoch !== chatEpoch || disposed || pendingImage !== pending) return;
         chatMessages.set(data.message.id, data.message);
         chatSeq = Math.max(chatSeq, data.message.seq);
         chatInput.value = '';
-        drafts.set('commander-chat', '');
+        drafts.set('commander-chat', ''); clearPendingImage();
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat(false, { stick: true }); // own send always goes to bottom
       } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
@@ -484,6 +539,8 @@
     let disposed = false;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; chatInput.value = ''; drafts.set('commander-chat', ''); clearPendingImage(); renderChat(true); };
+    document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;
       if (disposed) return;
