@@ -16,7 +16,7 @@
       body: JSON.stringify({ passcode: input.value }),
     }).then(function (res) {
       input.value = '';
-      if (res.ok) { location.reload(); return; }
+      if (res.ok) { location.href = '/AiHankApps/hub/'; return; }
       msg.textContent = res.status === 429 ? '嘗試太多次，請稍後再試。' : '通行碼不正確。';
     }).catch(function () { input.value = ''; msg.textContent = '連不上伺服器，請再試一次。'; });
   });

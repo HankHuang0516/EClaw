@@ -705,12 +705,16 @@ function createRouters(options) {
     page.use(privateHeaders, ready, readOnlySameOrigin);
     page.use(async (req, res, next) => {
         const visitor = await who(req);
-        if (visitor === 'admin' || passcodeLogin.identityOf(req)) return next();
-        // Anonymous navigation gets the passcode login form (看板 #121); its script is the one public page file.
+        if (visitor === 'admin' || passcodeLogin.identityOf(req)) {
+            if (req.method === 'GET' && req.path === '/login') return res.redirect(302, req.baseUrl + '/');
+            return next();
+        }
+        // Passcode login page (看板 #121): the form and its script are the only public page files.
+        if (req.method === 'GET' && req.path === '/login') return res.status(200).type('html').send(PASSCODE_LOGIN_PAGE);
         if (req.method === 'GET' && req.path === '/hub-passcode-login.js') return next();
         // Someone opening the page in a browser is sent to sign in, or told plainly; scripts and styles just get the status.
         const navigating = req.method === 'GET' && (req.path === '/' || req.path === '/index.html') && /text\/html/.test(req.get('accept') || '');
-        if (visitor === 'anonymous') return navigating ? res.status(401).type('html').send(PASSCODE_LOGIN_PAGE) : res.status(401).json({ success: false, error: 'Not authenticated' });
+        if (visitor === 'anonymous') return navigating ? res.redirect(302, req.baseUrl + '/login') : res.status(401).json({ success: false, error: 'Not authenticated' });
         if (visitor === 'member') return navigating ? res.status(403).type('html').send(FORBIDDEN_PAGE) : res.status(403).json({ success: false, error: 'Admin access required' });
         return unavailable(res);
     });

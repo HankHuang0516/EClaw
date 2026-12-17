@@ -133,10 +133,10 @@ describe('admin hub: who gets in', () => {
         const { app, stats } = mount();
         for (const url of ['/AiHankApps/hub/', '/AiHankApps/hub', '/AiHankApps/hub/index.html']) {
             const res = await browser((await request(app)).get(url));
-            // 看板 #121: anonymous navigation gets the passcode login form, none of the page data.
-            expect(res.status).toBe(401);
-            expect(res.text).toContain('id="passcode-login"');
-            expect(res.text).toContain('/portal/?return_to=%2FAiHankApps%2Fhub%2F');
+            // 看板 #121: anonymous navigation is sent to the passcode login page, none of the page data.
+            expect(res.status).toBe(302);
+            expect(res.headers.location).toBe('/AiHankApps/hub/login');
+            expect(res.text).not.toContain('hub-app.js');
             expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
         }
         for (const file of Object.keys(hub.PAGE_FILES).filter(name => name !== 'index.html' && name !== 'hub-passcode-login.js')) {
@@ -1715,7 +1715,10 @@ describe('admin hub: how it is wired in', () => {
         // following it without signing in leads to the sign-in page, which comes back here
         const { app } = mount();
         const res = await browser((await request(app)).get('/AiHankApps/hub/'));
-        expect(res.status).toBe(401); expect(res.text).toContain('id="passcode-login"');
+        expect(res.status).toBe(302); expect(res.headers.location).toBe('/AiHankApps/hub/login');
+        const loginPage = await browser((await request(app)).get('/AiHankApps/hub/login'));
+        expect(loginPage.status).toBe(200); expect(loginPage.text).toContain('id="passcode-login"');
+        expect(loginPage.text).not.toContain('hub-app.js');
         expect(hub.LOGIN_URL).toBe('/portal/?return_to=%2FAiHankApps%2Fhub%2F');
     });
 });

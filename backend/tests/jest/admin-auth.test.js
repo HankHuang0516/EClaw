@@ -420,9 +420,9 @@ describe('AiHankApps admin hub — real server wiring', () => {
     it('gives an anonymous visitor no page, no script and no data', async () => {
         for (const url of ['/AiHankApps/hub', '/AiHankApps/hub/', '/AiHankApps/hub/index.html']) {
             const res = await get(url).set('Accept', 'text/html');
-            // 302 to the sign-in page once the server is ready; 503 while it is still starting. Never the page.
+            // 302 to the passcode login page (board #121), or 503 while starting. Never the page.
             expect([302, 503]).toContain(res.status);
-            if (res.status === 302) expect(res.headers.location).toBe('/portal/?return_to=%2FAiHankApps%2Fhub%2F');
+            if (res.status === 302) expect(res.headers.location).toBe('/AiHankApps/hub/login');
             expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
             for (const marker of pageMarkers) expect(res.text || '').not.toContain(marker);
         }

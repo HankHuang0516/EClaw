@@ -207,10 +207,11 @@ describe('hub relay read: inside the live hub router', () => {
         for (const other of ['/data', '/services', '/accounts', '/alerts', '/qa/timehut', '/relay-other', '/']) {
             await client.get('/api/aihankapps/hub' + other).set(bearer('dot')).expect(401);
         }
-        // Nor the page: a script gets the status, a browser is sent to sign in.
+        // Nor the page: a script gets the status, a browser is sent to the passcode login page (board #121).
         await client.get('/AiHankApps/hub/hub-relay.js').set(bearer('dot')).expect(401);
         const navigation = await client.get('/AiHankApps/hub/').set({ ...bearer('dot'), Accept: 'text/html' }).redirects(0).expect(302);
-        expect(navigation.headers.location).toMatch(/^\/portal\//);
+        expect(navigation.headers.location).toBe('/AiHankApps/hub/login');
+        expect(navigation.text).not.toContain('hub-app.js');
         expect(pool.connected).toBe(0);
     });
 
