@@ -746,12 +746,23 @@ const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
 
 async function addNote(pool, id, actor, body, now, holder = null) {
     // Deny identities that can never write a note without reading task data.
-    if (!isMuse(actor) && !['dot', 'commander', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
     await prepare(pool);
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
-        if (!['commander', 'admin'].includes(actor) && actor !== holder &&
+        // #144: console (Mac sim runner) may note the sim.run result only on the card named in
+        // a queued/running sim.run command (/commands results are holder-only, the verifier
+        // reads the card); no blanket console note right. Same scope as attachments.
+        let simExecutor = false;
+        if (actor === 'console') {
+            try {
+                simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
+                    WHERE verb = 'sim.run' AND state IN ('queued', 'running') AND args->>'card' = $1 LIMIT 1`,
+                [String(id)])).rows[0];
+            } catch { simExecutor = false; }
+        }
+        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder &&
             !(isMuse(actor) && task.claimed_by === actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) {
