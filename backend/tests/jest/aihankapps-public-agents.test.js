@@ -225,6 +225,24 @@ describe('tasks are masked before they leave the backend (#197)', () => {
         expect(full.tasks.items).toHaveLength(100);
         expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
     });
+
+    test('看板 #197：超過任務位元組上限時先丟最舊的已結案卡，未結案卡全數保留，closedTotal 是輸入的已結案總數', () => {
+        const open = Array.from({ length: 10 }, (_, i) => ({ id: 200 + i, title: '標題'.repeat(20), status: 'coding',
+            updatedAt: NOW - i * MIN, lastEventAt: NOW - i * MIN,
+            events: [{ actor: 'muse-1', from: null, to: 'coding', note: '說明'.repeat(60), at: NOW - i * MIN }] }));
+        const closed = Array.from({ length: 10 }, (_, i) => ({ id: 100 + i, title: '標題'.repeat(20), status: 'accepted',
+            updatedAt: NOW - (10 + i) * MIN, lastEventAt: NOW - (10 + i) * MIN,
+            events: [{ actor: 'muse-1', from: null, to: 'accepted', note: '說明'.repeat(60), at: NOW - (10 + i) * MIN }] }));
+        const small = { nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 9000 };
+        const out = pub.publicAgents(rich(), small, undefined, [...open, ...closed]);
+        expect(Buffer.byteLength(JSON.stringify(out.tasks))).toBeLessThanOrEqual(9000);
+        // 10 張未結案全數保留（最舊的未結卡 #119 類也不先丟），被丟的只會是已結案卡
+        expect(out.tasks.items.filter(t => t.status !== 'accepted')).toHaveLength(10);
+        expect(out.tasks.items.length).toBeLessThan(20);
+        expect(out.tasks.closedTotal).toBe(10);
+        // 沒有已結案卡時不附 closedTotal，空答案形狀不變
+        expect(pub.publicAgents(rich(), small, undefined, open).tasks.closedTotal).toBeUndefined();
+    });
 });
 
 describe('events are fixed sentences: numbers and the names above only', () => {
