@@ -1318,8 +1318,8 @@
     if (reduced) { const b = el.querySelector('.ag-replay'); if (b) b.style.display = 'none'; }
     let sel = null, returnPoint = null;
     // 宇宙 3D 軌道狀態（看板 #230）：orbit 是整幅星圖目前轉的角度；reduced-motion 時凍結在 0；
-    // holder 換人動畫進行時軌道先停，等動畫播完再接著轉；dead 是掛載點卸載後停掉 rAF／定時器。
-    let orbit = 0, suppressClick = false, holderAnimating = false, dead = false;
+    // holder 換人動畫進行時軌道先停，等動畫播完再接著轉；dead 是掛載點卸載後停掉 rAF。
+    let orbit = 0, suppressClickUntil = 0, holderAnimating = false, dead = false;
     const items = () => taskItems(data.tasks) || [];
     const holderItems = holder => {
       if (holder === 'overflow') { const elx = el.querySelector('.ag-toverflow');
@@ -1386,7 +1386,11 @@
       returnPoint = null;
     };
     const onClick = e => {
-      if (suppressClick) { suppressClick = false; return; } // 剛拖曳完的那一下點按不算點節點
+      if (suppressClickUntil) {
+        const afterDrag = Date.now() <= suppressClickUntil;
+        suppressClickUntil = 0;
+        if (afterDrag) return; // 剛拖曳完的那一下點按不算點節點
+      }
       const board = e.target && e.target.closest ? e.target.closest('a[href="#tasks"]') : null;
       if (board && board.tagName === 'A' && el.contains(board)) {
         // 去看板前記下位置與開著的任務；瀏覽器返回時還原、不重播
@@ -1473,7 +1477,7 @@
     const stage = el.querySelector('.ag-stage');
     const ORBIT_DEG_PER_MS = 360 / 360000; // 6 分鐘一圈
     const agentCount = snap.nodes.filter(n => n.kind === 'agent').length;
-    let lastT = 0, orbitRaf = 0, orbitTimer = 0, dragState = null;
+    let lastT = null, lastLayoutAt = null, orbitRaf = null, dragState = null;
     const paint = () => {
       if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
       const r = stage.getBoundingClientRect();
@@ -1519,10 +1523,16 @@
     };
     const tick = t => {
       if (dead) return;
-      const now = typeof t === 'number' ? t : Date.now();
-      if (lastT && !dragState && !holderAnimating) orbit = (orbit + (now - lastT) * ORBIT_DEG_PER_MS) % 360;
+      const now = t;
+      if (lastT !== null && !dragState && !holderAnimating) orbit = (orbit + (now - lastT) * ORBIT_DEG_PER_MS) % 360;
       lastT = now;
       if (!holderAnimating) applyOrbit();
+      if (lastLayoutAt === null) lastLayoutAt = now;
+      else if (!holderAnimating && now - lastLayoutAt >= 3000) {
+        lastLayoutAt = now;
+        settle(el);
+        cardSpots = placeCards(el, snap, data.tasks, holder, orbit);
+      }
       if (typeof window.requestAnimationFrame === 'function') orbitRaf = window.requestAnimationFrame(tick);
     };
     const angleOfEvent = e => {
@@ -1545,15 +1555,12 @@
       dragState.moved += Math.hypot(e.clientX - dragState.x, e.clientY - dragState.y);
       dragState.x = e.clientX; dragState.y = e.clientY;
       orbit = ((orbit + d) % 360 + 360) % 360;
-      lastT = Date.now();
+      lastT = null;
       applyOrbit();
     };
     const onPointerUp = () => {
       if (!dragState) return;
-      if (dragState.moved > 6) {
-        suppressClick = true;
-        if (typeof window.setTimeout === 'function') window.setTimeout(() => { suppressClick = false; }, 500);
-      }
+      if (dragState.moved > 6) suppressClickUntil = Date.now() + 500;
       dragState = null;
       stage.classList.remove('is-drag');
     };
@@ -1561,7 +1568,7 @@
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (typeof e.preventDefault === 'function') e.preventDefault();
       orbit = ((orbit + (e.key === 'ArrowLeft' ? -15 : 15)) % 360 + 360) % 360;
-      lastT = Date.now();
+      lastT = null;
       applyOrbit();
     };
     if (stage) {
@@ -1580,9 +1587,6 @@
     paint();
     if (!reduced && typeof window.requestAnimationFrame === 'function') {
       orbitRaf = window.requestAnimationFrame(tick);
-      if (typeof window.setInterval === 'function') {
-        orbitTimer = window.setInterval(() => { if (dead) return; settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); }, 3000);
-      }
     }
     // holder 換人動畫：已知 holder 且與上次不同才播；未知就讀既有 /seat（唯讀、呈現層），
     // 拿到後若與畫面不同就動畫移至正中間。讀不到/空席/不在清單：維持原版面不出錯。
@@ -1605,8 +1609,7 @@
     const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); paint(); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { dead = true;
-      if (typeof window.cancelAnimationFrame === 'function' && orbitRaf) window.cancelAnimationFrame(orbitRaf);
-      if (typeof window.clearInterval === 'function' && orbitTimer) window.clearInterval(orbitTimer);
+      if (typeof window.cancelAnimationFrame === 'function' && orbitRaf !== null) window.cancelAnimationFrame(orbitRaf);
       el.removeEventListener('click', onClick);
       if (stage) {
         stage.removeEventListener('pointerdown', onPointerDown);
