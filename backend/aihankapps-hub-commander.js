@@ -353,7 +353,12 @@ const VERBS = Object.assign(Object.create(null), {
     // zips or stayed as .b64 text. The seat now sends assets.decode: the Mac executor decodes the PR's "<name>.b64"
     // files under `prefix` into real binaries and pushes them back to the PR's own branch (never a base branch).
     'assets.decode': args => {
-        shape(args, ['repo', 'number', 'head', 'prefix', 'card']);
+        // 12/19 (escalation 1383): `all: true` decodes every .b64 under `prefix` in the PR's head commit, including ones
+        // already merged into the base (cw#203 merged 1,678 undecoded files); the executor skips folders the app reads as .b64.
+        shape(args, ['repo', 'number', 'head', 'prefix', 'card', 'all']);
+        if (args.all !== undefined && typeof args.all !== 'boolean') {
+            fieldFail('all', 'wrong_type', { actualType: typeof args.all, example: { all: true } });
+        }
         if (!MERGE_REPOS.includes(args.repo)) {
             fieldFail('repo', args.repo == null ? 'missing_field' : 'invalid_value',
                 { allowedValues: MERGE_REPOS, example: { repo: MERGE_REPOS[1] } });
@@ -375,7 +380,7 @@ const VERBS = Object.assign(Object.create(null), {
             fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
         }
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(), prefix: args.prefix,
-            ...(args.card === undefined ? {} : { card: args.card }) };
+            ...(args.card === undefined ? {} : { card: args.card }), ...(args.all === true ? { all: true } : {}) };
     },
     'alert.resolve': args => {
         shape(args, ['id', 'note']);

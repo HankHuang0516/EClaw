@@ -326,6 +326,9 @@ describe('command queue', () => {
         const ok = { repo: 'HankHuang0516/chinesewords-web', number: 210, head: 'abc123def', prefix: 'public/art/nani-g1-a-l01/' };
         await sendCmd(client, 'muse-5', 'assets.decode', ok).expect(201);
         await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, card: 210 }).expect(201);
+        const all = await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, card: 211, all: true }).expect(201);
+        expect(JSON.stringify(all.body)).toContain('"all":true');
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, all: 'yes' }).expect(400);
         for (const prefix of ['src/app/', '../public/', 'public/../src/', '/public/art/', undefined]) {
             await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, prefix }).expect(400);
         }
