@@ -35,6 +35,8 @@
 //            renderer uses on the hub (batteryOf in agents-constellation.js; a sync test holds the two to
 //            the same number on the same snapshot). Only { pct, muses, counted, missing, extraMissing }
 //            leaves: no per-muse usage, no token totals. pct null when no muse's usage could be read.
+//            battery.history (看板 #229) is the recorded series of that same aggregate % (see below):
+//            { firstAt, points24h, points7d }, each point [at, pct] only — still no per-muse anything.
 //   at, asOf — to the minute.
 // Never in it: individual weekly usage, individual extra tokens, the revive ring, roles, groups, detail rows,
 // work counts, dispatch or task numbers, titles, pull request or file names, any text from the snapshot,
@@ -48,6 +50,10 @@
 // per server (the answer is kept in memory for TTL_MS; readers at the same moment share one read), and a public
 // one-minute cache header. The page reads it at most once a minute, and not while its tab is hidden.
 // A failed task read only breaks the task-flow block ({ visible: true, error: true, items: [] }), never the map.
+// 看板 #229 adds one small table and one 15-minute recorder for the battery history (below): the public
+// answer's history read rides the same one-minute refresh (one more SELECT in the same transaction;
+// a missing table or a failed read only means history null, never a broken map), and the recorder writes
+// at most one row per snapshot version (INSERT ... ON CONFLICT DO NOTHING) plus a 7-day prune per tick.
 //
 // The old portfolio page /AiHankApps/dot-progress/ now goes back to the portfolio home (redirectDotProgress);
 // /api/dot-progress stays as it is.
@@ -216,6 +222,121 @@ function batteryOf(nodes) {
         muses: muses.length, counted: rows.length, missing: muses.length - rows.length, extraMissing };
 }
 
+// ---- 總電量歷史序列（看板 #229，#224 後續）-------------------------------------------------------
+// #224 的明細趨勢圖因快照沒有歷史序列、誠實標資料不足未做；這裡補齊。後端每 15 分鐘記一筆總電量 pct
+// （只記 batteryOf 的彙總 %，不記個別 muse 用量、不記 token 總量），保留 7 天；公開頁與中樞共用同一份
+// 序列畫 24 小時／7 天趨勢圖（共用渲染器的 batteryTrendHtml），圖與序列數字一致。
+//   記一筆的時間點是快照的 asOf（資料本身的時間，不是寫入時間）：同一份快照重讀不會多記一筆
+//   （at 是主鍵，INSERT ... ON CONFLICT DO NOTHING）；快照沒變時序列就是平的，那是真實資料，不是補零。
+//   序列開始前、表還沒建立、讀不到：一律 history null，畫面誠實標資料不足，不編造、不回填。
+//   點數上限：24 小時最多 48 點、7 天最多 96 點（等距抽樣，首尾一定保留），公開答案的位元組上限
+//   不含歷史（跟任務流一樣走自己的上限），一整份答案最多約 16KB（地圖）＋3.5KB（歷史）。
+const BATTERY_HISTORY_TABLE = 'aihankapps_hub_battery_history';
+const HISTORY_RETENTION_MS = 7 * 24 * 3600000;
+const HISTORY_INTERVAL_MS = 15 * 60 * 1000;
+const HISTORY_POINTS = Object.freeze({ day: 48, week: 96 });
+
+async function prepareBatteryHistory(pool) {
+    if (!pool || typeof pool.query !== 'function') throw new Error('POOL_UNAVAILABLE');
+    await pool.query(`CREATE TABLE IF NOT EXISTS ${BATTERY_HISTORY_TABLE} (at TIMESTAMPTZ PRIMARY KEY, pct NUMERIC(4,1) NOT NULL CHECK (pct >= 0 AND pct <= 100))`);
+}
+
+// Rows the history SELECT returns, in any shape the driver gives them (pg returns NUMERIC as a string
+// and TIMESTAMPTZ as a Date): keep only finite [at, pct] pairs, sorted, de-duplicated, never from the future.
+function parseHistoryPoint(row) {
+    if (!isObj(row)) return null;
+    const at = row.at instanceof Date ? row.at.getTime()
+        : typeof row.at === 'number' ? row.at
+        : typeof row.at === 'string' ? Date.parse(row.at) : NaN;
+    const raw = row.pct;
+    const pct = typeof raw === 'string' ? Number(raw) : finNum(raw);
+    if (!Number.isFinite(at) || !Number.isFinite(pct) || pct < 0 || pct > 100) return null;
+    return { at, pct: Math.round(pct * 10) / 10 };
+}
+// Even stride over the sorted points, first and last always kept (so the chart's ends are the real ends).
+function downsampleHistory(points, max) {
+    const list = (Array.isArray(points) ? points : []).map(p => [p.at, p.pct]);
+    if (list.length <= max) return list;
+    const out = [list[0]], step = (list.length - 1) / (max - 1);
+    for (let i = 1; i < max - 1; i++) out.push(list[Math.round(i * step)]);
+    out.push(list[list.length - 1]);
+    return out;
+}
+// Rows (oldest first) → the served shape, or null when there is nothing recorded yet.
+// nowMs is the reader's clock: points after it are dropped, never shown as if they already happened.
+function buildBatteryHistory(rows, nowMs) {
+    const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    const seen = new Set(), points = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+        const p = parseHistoryPoint(row);
+        if (!p || p.at > now || p.at < now - HISTORY_RETENTION_MS || seen.has(p.at)) continue;
+        seen.add(p.at);
+        points.push(p);
+    }
+    points.sort((a, b) => a.at - b.at);
+    if (!points.length) return null;
+    const inRange = ms => points.filter(p => p.at >= now - ms);
+    return { firstAt: points[0].at,
+        points24h: downsampleHistory(inRange(24 * 3600000), HISTORY_POINTS.day),
+        points7d: downsampleHistory(inRange(HISTORY_RETENTION_MS), HISTORY_POINTS.week) };
+}
+// The history SELECT on an already-open client (readStored's transaction, or any caller that owns one).
+async function readBatteryHistoryRows(client, now = Date.now) {
+    const result = await client.query(`SELECT at, pct FROM ${BATTERY_HISTORY_TABLE} WHERE at >= to_timestamp($1 / 1000.0) ORDER BY at ASC`,
+        [now() - HISTORY_RETENTION_MS]);
+    return buildBatteryHistory(result.rows, now());
+}
+// Pool-level read for callers without a transaction (the hub's /data attaches the same series):
+// a missing table or any failure is null, never a throw — the page then says 資料不足.
+async function readBatteryHistory(pool, now = Date.now) {
+    if (!pool || typeof pool.connect !== 'function') return null;
+    let client;
+    try { client = await pool.connect(); }
+    catch { return null; }
+    try { return await readBatteryHistoryRows(client, now); }
+    catch { return null; }
+    finally { client.release(); }
+}
+// One recording tick: read the stored snapshot, compute the same aggregate %, store one point at the
+// snapshot's asOf (deduped by the primary key), prune points older than 7 days. Nothing readable
+// (no snapshot, no battery, no asOf) records nothing and is not an error — the series just stays empty.
+async function recordBatteryPoint(pool, now = Date.now) {
+    if (!pool || typeof pool.connect !== 'function') throw new Error('POOL_UNAVAILABLE');
+    await prepareBatteryHistory(pool);
+    const client = await pool.connect();
+    try {
+        const result = await client.query("SELECT detail->'agents' AS agents FROM aihankapps_hub_sources WHERE id = 'agents'");
+        const row = result.rows && result.rows[0];
+        const snap = row ? row.agents : null;
+        const asOf = isObj(snap) && Number.isFinite(snap.asOf) ? snap.asOf : null;
+        const { pct } = batteryOf(Array.isArray(snap && snap.nodes) ? snap.nodes : []);
+        if (pct == null || asOf == null) return { recorded: false, reason: pct == null ? 'no-battery' : 'no-asof' };
+        await client.query(`INSERT INTO ${BATTERY_HISTORY_TABLE} (at, pct) VALUES (to_timestamp($1 / 1000.0), $2) ON CONFLICT (at) DO NOTHING`,
+            [asOf, pct]);
+        await client.query(`DELETE FROM ${BATTERY_HISTORY_TABLE} WHERE at < to_timestamp($1 / 1000.0)`, [now() - HISTORY_RETENTION_MS]);
+        return { recorded: true, at: asOf, pct };
+    } finally { client.release(); }
+}
+// The 15-minute recorder (started once from backend/index.js, next to the ops collector). One tick right
+// away so the first point lands within seconds of a deploy, then every interval. A failed tick only logs;
+// the next tick retries. Returns a stop function. The timer is unref'd so it never holds the process open.
+function startBatteryHistoryRecorder(getPool, { now = Date.now, intervalMs = HISTORY_INTERVAL_MS,
+    setIntervalImpl = setInterval, clearIntervalImpl = clearInterval, log = console } = {}) {
+    if (typeof getPool !== 'function') throw new Error('Battery history recorder needs getPool');
+    let stopped = false, running = null;
+    const tick = () => {
+        if (stopped || running) return;
+        running = (async () => {
+            try { await recordBatteryPoint(getPool(), now); }
+            catch (error) { log.error('[AiHankAppsBatteryHistory] record failed:', error && error.code ? error.code : 'error'); }
+        })().finally(() => { running = null; });
+    };
+    tick();
+    const timer = setIntervalImpl(tick, intervalMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    return () => { stopped = true; if (timer != null) clearIntervalImpl(timer); };
+}
+
 // The public id and name of a stored node, or null when it is not shown.
 function identify(n, seq, taken) {
     let id, name;
@@ -311,8 +432,10 @@ function holderOf(holder, nodes) {
 // The public answer for a stored snapshot (anything else: the empty answer). `holder` is the seat holder's
 // raw id as stored (or null); only holderOf() of it ever leaves. `tasks` is the compact task list as
 // loadCompact returns it (or { error: true } when that read failed); only publicTasks() of it ever leaves.
-function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null) {
-    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), battery: batteryOf([]), nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
+// `history` is the battery series as readBatteryHistory returns it (or null); it rides outside the map's
+// byte budget like the tasks (its own point caps keep it small), so a long series never trims the map.
+function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null, history = null) {
+    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), battery: { ...batteryOf([]), history: null }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
     if (!isObj(snapshot) || !Array.isArray(snapshot.nodes)) return empty;
     const asOf = toMinute(snapshot.asOf);
     const pubOf = new Map(), taken = new Set(), seq = { agent: 0, platform: 0, tool: 0 };
@@ -371,6 +494,7 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null) {
     out.overview = overviewOf(out.nodes);
     out.holder = holderOf(holder, out.nodes);
     out.tasks = publicTasks(tasks, limits);
+    out.battery.history = history || null;
     return out;
 }
 
@@ -380,7 +504,9 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null) {
 // the seat table does not exist yet falls back to the agents row alone (holder null), never to no answer.
 // The compact task list is read alongside (same one-minute cache): the hub's /data attaches the same list
 // to its agents share, so both places read one source. A failed task read is reported as { error: true }
-// and only breaks the task-flow block, never the map.
+// and only breaks the task-flow block, never the map. The battery history (看板 #229) is read in the same
+// transaction, behind its own savepoint (see readStored): a missing table or a failed read only means
+// history null, never a broken map.
 async function readStored(pool, now, loadTasks) {
     if (!pool || typeof pool.connect !== 'function') throw new Error('POOL_UNAVAILABLE');
     const client = await pool.connect();
@@ -396,12 +522,24 @@ async function readStored(pool, now, loadTasks) {
             await client.query('ROLLBACK TO SAVEPOINT agents_read');
             result = await client.query("SELECT detail->'agents' AS agents FROM aihankapps_hub_sources WHERE id = 'agents'");
         }
+        // The battery history rides the same read (看板 #229): one more SELECT in this transaction, behind
+        // its own savepoint — a table that does not exist yet (or any failure) only means history null,
+        // never a broken map. It is read even when there is no snapshot: the series is historical.
+        let history = null;
+        try {
+            await client.query('SAVEPOINT battery_history_read');
+            history = await readBatteryHistoryRows(client, now);
+            await client.query('RELEASE SAVEPOINT battery_history_read');
+        } catch (error) {
+            await client.query('ROLLBACK TO SAVEPOINT battery_history_read').catch(() => {});
+            history = null;
+        }
         await client.query('COMMIT');
         const row = result.rows && result.rows[0];
         const stored = row ? { snapshot: row.agents, holder: row.holder || null } : { snapshot: null, holder: null };
         let tasks = null;
         try { tasks = await loadTasks(pool, now); } catch (error) { tasks = { error: true }; }
-        return { ...stored, tasks };
+        return { ...stored, tasks, history };
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         throw error;
@@ -420,9 +558,9 @@ function createRouter({ getPool, now = Date.now, ttlMs = TTL_MS, limits = LIMITS
         if (reading) return reading;
         reading = (async () => {
             try {
-                let stored = { snapshot: null, holder: null, tasks: null };
+                let stored = { snapshot: null, holder: null, tasks: null, history: null };
                 try { stored = await readStored(getPool(), now, loadTasks); } catch (error) { if (!error || error.code !== '42P01') throw error; }
-                kept = { status: 200, body: { success: true, ...publicAgents(stored.snapshot, limits, stored.holder, stored.tasks) } };
+                kept = { status: 200, body: { success: true, ...publicAgents(stored.snapshot, limits, stored.holder, stored.tasks, stored.history) } };
             } catch (error) {
                 log.error('[AiHankAppsPublicAgents] read failed:', error && error.code ? error.code : 'error');
                 if (!kept || kept.status !== 200) kept = { status: 503, body: { success: false, errorCode: 'AGENTS_UNAVAILABLE' } };
@@ -451,4 +589,5 @@ function redirectDotProgress(req, res, next) {
     return res.redirect(302, '/AiHankApps/');
 }
 
-module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, batteryOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress };
+module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, batteryOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress,
+    BATTERY_HISTORY_TABLE, HISTORY_RETENTION_MS, HISTORY_INTERVAL_MS, HISTORY_POINTS, prepareBatteryHistory, recordBatteryPoint, readBatteryHistory, buildBatteryHistory, downsampleHistory, startBatteryHistoryRecorder };

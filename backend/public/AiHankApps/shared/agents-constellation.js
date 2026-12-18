@@ -6,6 +6,8 @@
    額外符元本來就不在公開資料裡所以不畫，總覽不列 24 小時上架，任務明細不連回看板，圖例與說明只寫公開頁
    上真的畫得出來的東西。例外是右上角總電量（看板 #199，Hank #161）：後端用同一公式彙總全體 muse 的
    當週額度＋額外 token，只送總電量%與計數，兩處同位置同數字，公開明細不含個別 muse 用量。
+   趨勢圖（看板 #229）是同一個例外：後端記的總電量%序列（每點只有時間＋總%，不含個別用量），兩處同一份、
+   同一張純 SVG 折線；序列開始前誠實標資料不足。
    兩處的版面、節點／連線／總覽／任務流區塊與位置由同一套 layout/html 算。
    外環弧＝每週剩餘用量、紫色內弧＝復活進度（這週過了多少）、光條流速＝溝通頻率、衛星＝24 小時工作量；
    每個節點與連線都可以點，右側列出詳情、相關連線與最近動態。
@@ -166,6 +168,59 @@
       }
     }
     return { nextResetAt, lastResetAt, fastest, rateCount, counted: rows.length, hoursLeft, hoursTo20 };
+  }
+
+  // ---- 總電量趨勢圖（看板 #229，#224 後續）---------------------------------------------------------
+  // 後端每 15 分鐘記一筆總電量%（保留 7 天），這裡只畫後端給的彙總序列：每點只有 [時間, %]，不含個別
+  // muse 用量。純 SVG 折線（數據圖表，不是裝飾動畫：沒有幾何形狀組件、沒有動畫），兩處共用同一函式，
+  // 所以中樞與公開頁同圖同數字。縱軸按該區間的最低／最高%縮放（留 2% 邊距，至少 5% 跨度），軸標寫明
+  // 最低／最高%，不靠預設 0–100 把變化壓平、也不無標度放大；橫軸是該區間的起訖時間。圖下的摘要行
+  // （筆數、最低／最高／最新%與時間）直接從同一組點算，圖與數字不可能不一致。
+  // 資料不足誠實標示，不編造：序列還沒讀到、區間內 0 筆、只有 1 筆，各有不同的說明。
+  const TREND_RANGES = { day: ['近 24 小時', 24 * HOUR], week: ['近 7 天', 7 * 24 * HOUR] };
+  const trendPoints = (history, range) => {
+    if (!history || typeof history !== 'object') return null;
+    const pts = history[range === 'day' ? 'points24h' : 'points7d'];
+    if (!Array.isArray(pts)) return null;
+    return pts.filter(p => Array.isArray(p) && p.length === 2 && isFinite(p[0]) && isFinite(p[1])
+      && p[1] >= 0 && p[1] <= 100).map(p => ({ at: p[0], pct: p[1] }));
+  };
+  const trendTime = t => day(t) + ' ' + hhmm(t);
+  function batteryTrendHtml(history, range, asOf) {
+    const label = TREND_RANGES[range][0], span = TREND_RANGES[range][1];
+    const pts = trendPoints(history, range);
+    if (pts == null) return '<p class="ag-note">資料不足（歷史序列讀不到，不編造）</p>';
+    if (!pts.length) return '<p class="ag-note">資料不足（這個區間還沒有記錄，不編造）' +
+      (history.firstAt ? '序列從 ' + esc(trendTime(history.firstAt)) + ' 開始。' : '') + '</p>';
+    if (pts.length === 1) return '<p class="ag-note">資料不足（這個區間只有 1 筆：' + pts[0].pct + '%（' +
+      esc(trendTime(pts[0].at)) + '），至少 2 筆才能畫趨勢，不編造）</p>';
+    const end = asOf || pts[pts.length - 1].at, start = end - span;
+    const lo = Math.max(0, Math.floor(Math.min.apply(null, pts.map(p => p.pct)) - 2));
+    const hi = Math.min(100, Math.max(lo + 5, Math.ceil(Math.max.apply(null, pts.map(p => p.pct)) + 2)));
+    const x = at => 8 + clamp((at - start) / span, 0, 1) * 264;
+    const y = pct => 58 - (pct - lo) / (hi - lo) * 46;
+    const line = pts.map(p => x(p.at).toFixed(1) + ',' + y(p.pct).toFixed(1)).join(' ');
+    const minP = pts.reduce((a, p) => (p.pct < a.pct ? p : a), pts[0]);
+    const maxP = pts.reduce((a, p) => (p.pct > a.pct ? p : a), pts[0]);
+    const last = pts[pts.length - 1];
+    const summary = '共 ' + pts.length + ' 筆・最低 ' + minP.pct + '%（' + trendTime(minP.at) + '）・最高 ' +
+      maxP.pct + '%（' + trendTime(maxP.at) + '）・最新 ' + last.pct + '%（' + trendTime(last.at) + '）';
+    // 縱軸標在圖的兩端：最高在上、最低在下（圖底上方），橫軸起訖時間在最下一行；圖下摘要行與圖用同一組點。
+    return '<svg class="ag-trend-svg" viewBox="0 0 280 88" role="img" aria-label="' + esc(label + '總電量趨勢：' + summary) + '">' +
+      '<title>' + esc(label + '總電量趨勢：' + summary) + '</title>' +
+      '<text class="ag-trend-lab" x="8" y="9">' + esc('最高 ' + maxP.pct + '%') + '</text>' +
+      '<polyline class="ag-trend-line" points="' + line + '"/>' +
+      '<text class="ag-trend-lab" x="8" y="70">' + esc('最低 ' + minP.pct + '%') + '</text>' +
+      '<text class="ag-trend-lab" x="8" y="84">' + esc(trendTime(start)) + '</text>' +
+      '<text class="ag-trend-lab" x="272" y="84" text-anchor="end">' + esc(trendTime(end)) + '</text></svg>' +
+      '<p class="ag-note">' + esc(summary) + '</p>';
+  }
+  function batteryTrendSection(history, asOf) {
+    const tone = batteryTone(history && history.points7d && history.points7d.length
+      ? history.points7d[history.points7d.length - 1][1] : null);
+    return '<h4>趨勢（近 24 小時／7 天）</h4>' +
+      '<div class="ag-trend t-' + tone + '"><h5>近 24 小時</h5>' + batteryTrendHtml(history, 'day', asOf) + '</div>' +
+      '<div class="ag-trend t-' + tone + '"><h5>近 7 天</h5>' + batteryTrendHtml(history, 'week', asOf) + '</div>';
   }
 
   // ---- 版面：從資料算位置與大小（單位都是星圖邊長的百分比，0–100；不看畫面寬度） ----------------
@@ -429,7 +484,7 @@
     '額外池大小由剩餘量與已用%推回（剩餘 ÷（1 − 已用%））；當週額度等值不寫死，取全體 muse 額外池大小的中位數，' +
     '新增/移除 muse、額度重置、池大小改變都會自動重算。沒有任何額外池資料時，電量就是當週剩餘%的平均。' +
     '讀不到用量的 muse 不計入（下面有計數），額外剩多少讀不到的 muse 額外部分不計入，不編造數字。';
-  function batteryDetail(snap, battery, mode) {
+  function batteryDetail(snap, battery, mode, history) {
     const pub = mode === 'public';
     const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct), shown = batteryShown(pct);
     const stats = [stat('總電量', pct == null ? '讀不到' : shown + '%（' + batteryLabel(pct) + '）'),
@@ -442,9 +497,10 @@
       stats.push(stat('額外池大小合計', big(battery.extraCapTotal) + ' token'));
       stats.push(stat('當週額度等值', battery.weeklyUnit == null ? '無額外池資料，以當週%平均計' : big(battery.weeklyUnit) + ' token（額外池中位數）'));
     }
-    // 預估／重置／趨勢（#224 多做清單）：算得出來才顯示數字，算不出來誠實標資料不足，不編造。
-    // 公開頁節點沒有 usage（個別速率與重置時間不外洩），預估與重置只在中樞明細；趨勢兩處都沒有
-    // 歷史序列可畫，一律誠實標示。消耗最快只在中樞，公開只總量。
+    // 預估／重置／趨勢（#224 多做清單、#229 趨勢）：算得出來才顯示數字，算不出來誠實標資料不足，不編造。
+    // 公開頁節點沒有 usage（個別速率與重置時間不外洩），預估與重置只在中樞明細；趨勢是後端記的彙總
+    // 序列（battery.history：公開端點給的；中樞是 /data 附帶的 batteryHistory），兩處同一份、同一張圖。
+    // 消耗最快只在中樞，公開只總量。
     const fc = batteryForecast(snap.nodes, battery, snap.asOf);
     if (fc.hoursLeft != null) {
       stats.push(stat('預估可用', durText(fc.hoursLeft) + '（約可用到 ' + day(snap.asOf + fc.hoursLeft * HOUR) + ' ' + hhmm(snap.asOf + fc.hoursLeft * HOUR) + '）'));
@@ -457,7 +513,6 @@
     else if (!pub) stats.push(stat('下次重置', '資料不足（快照沒有重置時間）'));
     if (fc.lastResetAt) stats.push(stat('上次重置', day(fc.lastResetAt) + ' ' + hhmm(fc.lastResetAt)));
     if (!pub && fc.fastest) stats.push(stat('消耗最快', fc.fastest.label + '（每小時約 ' + fc.fastest.perHour + '%）'));
-    stats.push(stat('趨勢（近 24 小時／7 天）', '資料不足（快照沒有歷史序列，無法繪製，不編造）'));
     stats.push(stat('資料時間', day(snap.asOf) + ' ' + hhmm(snap.asOf) + '（' + ago(snap.asOf) + '）'));
     let rows = '';
     if (!pub && battery && battery.perMuse && battery.perMuse.length) {
@@ -474,7 +529,7 @@
       pct == null ? '讀不到' : shown + '%', tone) +
       (pct == null ? '' : bar('總電量', shown, tone, tone === 'crit' ? '危急：全體 muse 的當週額度與額外 token 都快用完了'
         : tone === 'low' ? '低電量：全體 muse 的當週額度與額外 token 剩不多' : '')) +
-      '<div class="ag-stats">' + stats.join('') + '</div>' + rows;
+      '<div class="ag-stats">' + stats.join('') + '</div>' + batteryTrendSection(history, snap.asOf) + rows;
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
 
@@ -1181,6 +1236,9 @@
     const prevHolder = seatState.holder;
     el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder, mode, data.battery);
     const batt = data.battery !== undefined ? data.battery : batteryOf(snap.nodes);
+    // 趨勢圖的序列（看板 #229）：公開頁吃公開端點 battery.history，中樞吃 /data 附帶的 batteryHistory，
+    // 同一份序列、同一張圖；兩邊都沒有就 null，明細誠實標資料不足。
+    const battHistory = (data && data.batteryHistory) || (batt && batt.history) || null;
     const aside = el.querySelector('.ag-detail'), m = byId(snap);
     if (aside && typeof aside.setAttribute === 'function') aside.setAttribute('tabindex', '-1');
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1198,7 +1256,7 @@
       if (kind === 'node' && m[v]) { aside.innerHTML = nodeDetail(snap, m[v]); mark('.ag-node[data-v="' + v + '"]'); }
       else if (kind === 'link' && snap.links[+v]) { aside.innerHTML = linkDetail(snap, snap.links[+v]); mark('.ag-link[data-link="' + (+v) + '"]'); }
       else if (kind === 'fly') { aside.innerHTML = flywheelDetail(snap); mark('.ag-flychip'); }
-      else if (kind === 'battery') { aside.innerHTML = batteryDetail(snap, batt, mode); mark('.ag-batt'); }
+      else if (kind === 'battery') { aside.innerHTML = batteryDetail(snap, batt, mode, battHistory); mark('.ag-batt'); }
       else if (kind === 'task') { const t = items().find(x => String(x.id) === String(v));
         if (t) { aside.innerHTML = taskDetailHtml(t, Date.now(), mode); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder, mode); }
       else if (kind === 'taskmore') { aside.innerHTML = taskMoreDetailHtml(v, holderItems(v), Date.now());
@@ -1333,5 +1391,5 @@
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, batteryTrendHtml, batteryTrendSection, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
 })();

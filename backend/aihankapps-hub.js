@@ -55,6 +55,7 @@ const hubGateway = require('./aihankapps-hub-gateway');
 const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
+const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
@@ -853,11 +854,18 @@ function createRouters(options) {
                 load: () => hubTasks.loadCompact(getPool(), clock) });
             // 看板 #102: seat holder rides the same answer so Agent 動態 can center the holder
             // node (presentation only; no extra request, no new polling). Failure = no holder.
+            // 看板 #229: the battery history series rides the same answer (one aggregate % per point,
+            // no per-muse usage — the same series the public endpoint serves, so both pages draw the
+            // same trend chart with the same numbers). Failure = no history; the page says 資料不足.
             try {
                 const agentsShare = payload.sources && payload.sources.imports
                     && payload.sources.imports.collectors && payload.sources.imports.collectors.agents;
-                if (agentsShare) agentsShare.holder = await hubCommander.currentHolder(getPool());
-            } catch (_) { /* holder unknown: page keeps the normal layout */ }
+                if (agentsShare) {
+                    agentsShare.holder = await hubCommander.currentHolder(getPool());
+                    const batteryHistory = await publicAgents.readBatteryHistory(getPool(), clock);
+                    if (batteryHistory) agentsShare.batteryHistory = batteryHistory;
+                }
+            } catch (_) { /* holder/history unknown: page keeps the normal layout */ }
             res.json(payload);
         } catch (error) {
             console.error('[AiHankAppsHub] data failed:', error.message);

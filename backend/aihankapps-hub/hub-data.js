@@ -882,7 +882,9 @@
   // Agent 動態快照（agents 來源，每小時由 Mac 送一次；共用渲染器 public/AiHankApps/shared/agents-constellation.js 畫）
   D.agents = function () {
     const c = ((D.sources.imports && D.sources.imports.collectors) || {}).agents;
-    return c && c.agents ? { snapshot: c.agents, collectedAt: c.collectedAt, importedAt: c.importedAt, tasks: c.tasks || null, holder: c.holder !== undefined ? c.holder : null } : null;
+    return c && c.agents ? { snapshot: c.agents, collectedAt: c.collectedAt, importedAt: c.importedAt, tasks: c.tasks || null, holder: c.holder !== undefined ? c.holder : null,
+      // 總電量歷史序列（看板 #229）：/data 附帶的彙總序列，跟公開端點同一份；沒有就 null，畫面誠實標資料不足。
+      batteryHistory: c.batteryHistory || null } : null;
   };
   D.quota = function () {
     const c = ((D.sources.imports && D.sources.imports.collectors) || {})['claude-usage'];

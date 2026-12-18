@@ -90,7 +90,7 @@ describe('public answer is rebuilt from a whitelist', () => {
         expect(Object.keys(out).sort()).toEqual(['asOf', 'battery', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
         expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'waiting', 'working']);
         // 總電量（看板 #199）：只有彙總 % 與計數，個別用量與 token 總量都不在裡面
-        expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'missing', 'muses', 'pct']);
+        expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'history', 'missing', 'muses', 'pct']);
         for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour']).toEqual(expect.arrayContaining(Object.keys(n)));
         for (const l of out.links) expect(['from', 'to', 'kind', 'perHour']).toEqual(expect.arrayContaining(Object.keys(l)));
         for (const e of out.events) expect(['at', 'kind', 'who', 'to', 'n', 'm', 'text']).toEqual(expect.arrayContaining(Object.keys(e)));
@@ -351,8 +351,10 @@ describe('size', () => {
     test('over its own limit it drops old events, then idle links, then the last nodes, and still says nothing free', () => {
         const limits = { nodes: 30, links: 50, events: 10, bytes: 3000, tasks: 100, taskBytes: 128 * 1024 };
         const out = pub.publicAgents(largest(), limits, undefined, tasks());
-        const { tasks: taskBlock, ...map } = out;
-        expect(Buffer.byteLength(JSON.stringify(map))).toBeLessThanOrEqual(3000);
+        // the battery history rides outside the map's byte budget like the tasks (its own point caps
+        // keep it small), so the map is measured without it; a full history stays under ~3.5KB on its own
+        const { tasks: taskBlock, battery: { history, ...battery }, ...map } = out;
+        expect(Buffer.byteLength(JSON.stringify({ ...map, battery }))).toBeLessThanOrEqual(3000);
         expect(Buffer.byteLength(JSON.stringify(taskBlock))).toBeLessThanOrEqual(128 * 1024);
         expect(out.nodes.length).toBeLessThanOrEqual(30);
         expect(out.nodes[0].id).toBe('commander');
@@ -427,14 +429,14 @@ describe('endpoint', () => {
     });
 
     test('no snapshot yet (no row, an empty row, or no table yet) is an empty but valid answer', async () => {
-        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
+        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0, history: null }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
         for (const answer of [() => ({ rows: [] }), () => ({ rows: [{ agents: null }] }), () => { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }]) {
             const res = await request(appWith(fakePool(answer))).get('/api/aihankapps/agents/public');
             expect(res.status).toBe(200);
             expect(res.body).toEqual(empty);
         }
-        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
-        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
+        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0, history: null }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
+        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0, history: null }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
     });
 
     test('keeps the answer in memory for 60 seconds; readers at the same moment share one read', async () => {
@@ -559,15 +561,233 @@ describe('fleet battery aggregate (#199)', () => {
         expect(pub.batteryOf([muse('muse-1', { leftPct: 40 }), muse('muse-2', { leftPct: 80 })]).pct).toBe(60);
         expect(pub.batteryOf([])).toEqual({ pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 });
         expect(pub.batteryOf([muse('muse-1', null)]).pct).toBeNull();
-        expect(pub.publicAgents(null).battery).toEqual({ pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 });
+        expect(pub.publicAgents(null).battery).toEqual({ pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0, history: null });
     });
 
     test('only the aggregate leaves: no per-muse usage or token totals in the public answer', () => {
         const out = pub.publicAgents(rich(), undefined, undefined, tasks());
-        expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'missing', 'muses', 'pct']);
+        expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'history', 'missing', 'muses', 'pct']);
         const text = JSON.stringify(out);
         expect(text).not.toContain('6900000000'); // a muse's extraLeft never appears
         expect(text).not.toContain('"extraLeft"');
         expect(text).not.toContain('"leftPct"');
+    });
+});
+
+describe('battery history (board 229)', () => {
+    // An in-memory stand-in for the history table: rows are { at: Date, pct } (pg returns NUMERIC as
+    // a string and TIMESTAMPTZ as a Date, so the read path hands those shapes back on purpose).
+    function historyPool(snap, seed = []) {
+        const rows = seed.map(r => ({ at: new Date(r.at), pct: r.pct }));
+        const calls = { create: 0, insert: 0, del: 0 };
+        const client = {
+            query: async (sql, values) => {
+                if (/FROM aihankapps_hub_sources/i.test(sql)) return { rows: [{ agents: snap }] };
+                if (/^INSERT INTO aihankapps_hub_battery_history/i.test(sql)) {
+                    calls.insert++;
+                    const at = new Date(values[0]);
+                    if (!rows.some(r => r.at.getTime() === at.getTime())) rows.push({ at, pct: values[1] });
+                    return { rows: [] };
+                }
+                if (/^DELETE FROM aihankapps_hub_battery_history/i.test(sql)) {
+                    calls.del++;
+                    for (let i = rows.length - 1; i >= 0; i--) if (rows[i].at.getTime() < values[0]) rows.splice(i, 1);
+                    return { rows: [] };
+                }
+                if (/^SELECT at, pct FROM aihankapps_hub_battery_history/i.test(sql)) {
+                    return { rows: rows.filter(r => r.at.getTime() >= values[0]).map(r => ({ at: r.at, pct: String(r.pct) })) };
+                }
+                return { rows: [] };
+            },
+            release() {},
+        };
+        const pool = { rows, calls, connect: async () => client,
+            query: async sql => {
+                if (/CREATE TABLE IF NOT EXISTS aihankapps_hub_battery_history/i.test(sql)) { calls.create++; return { rows: [] }; }
+                return { rows: [] };
+            } };
+        return pool;
+    }
+    const snapAt = asOf => ({ v: 1, asOf, nodes: [
+        { id: 'commander', kind: 'commander', label: '總指揮', status: 'working' },
+        { id: 'muse-1', kind: 'agent', label: 'Muse 1', status: 'working', group: 'Muse', usage: { leftPct: 80, extraLeft: 1000, extraUsedPct: 0 } },
+        { id: 'muse-2', kind: 'agent', label: 'Muse 2', status: 'working', group: 'Muse', usage: { leftPct: 60, extraLeft: 1000, extraUsedPct: 0 } },
+    ], links: [], events: [] });
+    // weeklyUnit = median(1000,1000) = 1000; pct = 100*((0.8+0.6)*1000 + 2000) / (2*1000 + 2000) = 85
+    const PCT = 85;
+    const flush = async () => { for (let i = 0; i < 3; i++) await new Promise(r => setImmediate(r)); };
+
+    test('buildBatteryHistory: sorts, dedupes, drops invalid and future points, splits 24h/7d', () => {
+        expect(pub.batteryOf(snapAt(NOW).nodes).pct).toBe(PCT);
+        const rows = [
+            { at: new Date(NOW - 2 * HOUR), pct: '80' },
+            { at: new Date(NOW - 26 * HOUR), pct: 70 },
+            { at: new Date(NOW - 2 * HOUR), pct: 80 }, // duplicate time: kept once
+            { at: new Date(NOW - HOUR), pct: 90.25 },
+            { at: new Date(NOW + HOUR), pct: 99 }, // future: never shown as if it happened
+            { at: 'not-a-date', pct: 50 },
+            { at: new Date(NOW - 3 * HOUR), pct: 101 },
+            { at: new Date(NOW - 3 * HOUR), pct: 'xx' },
+            { at: new Date(NOW - 8 * 24 * HOUR), pct: 10 }, // older than 7 days: out of both ranges
+        ];
+        const h = pub.buildBatteryHistory(rows, NOW);
+        expect(h.firstAt).toBe(NOW - 26 * HOUR);
+        expect(h.points24h).toEqual([[NOW - 2 * HOUR, 80], [NOW - HOUR, 90.3]]);
+        expect(h.points7d).toEqual([[NOW - 26 * HOUR, 70], [NOW - 2 * HOUR, 80], [NOW - HOUR, 90.3]]);
+        expect(pub.buildBatteryHistory([], NOW)).toBeNull();
+        expect(pub.buildBatteryHistory([{ at: new Date(NOW), pct: 101 }], NOW)).toBeNull();
+    });
+
+    test('downsampleHistory: keeps first and last, caps the points', () => {
+        const pts = Array.from({ length: 200 }, (_, i) => ({ at: NOW - (199 - i) * MIN, pct: 50 + (i % 10) }));
+        const day = pub.downsampleHistory(pts, 48);
+        expect(day).toHaveLength(48);
+        expect(day[0]).toEqual([pts[0].at, pts[0].pct]);
+        expect(day[47]).toEqual([pts[199].at, pts[199].pct]);
+        expect(pub.downsampleHistory(pts.slice(0, 10), 48)).toHaveLength(10);
+        const week = pub.buildBatteryHistory(pts.map(p => ({ at: new Date(p.at), pct: p.pct })), NOW);
+        expect(week.points7d).toHaveLength(96);
+        expect(week.points24h).toHaveLength(48);
+    });
+
+    test('recordBatteryPoint: one row per snapshot version, prune older than 7 days, nothing invented', async () => {
+        const pool = historyPool(snapAt(NOW));
+        const first = await pub.recordBatteryPoint(pool, () => NOW);
+        expect(first).toEqual({ recorded: true, at: NOW, pct: PCT });
+        expect(pool.calls.create).toBe(1);
+        expect(pool.rows).toHaveLength(1);
+        // the same snapshot again: ON CONFLICT, no duplicate row
+        await pub.recordBatteryPoint(pool, () => NOW + 15 * MIN);
+        expect(pool.rows).toHaveLength(1);
+        expect(pool.calls.insert).toBe(2);
+        // a newer snapshot (usage moved): a second point
+        const moved = snapAt(NOW + HOUR);
+        moved.nodes[1].usage.leftPct = 40;
+        const pool2 = historyPool(moved, [{ at: NOW, pct: PCT }]);
+        const second = await pub.recordBatteryPoint(pool2, () => NOW + HOUR);
+        expect(second.recorded).toBe(true);
+        expect(pool2.rows).toHaveLength(2);
+        // an 8-day-old point is pruned on the next tick
+        const pool3 = historyPool(snapAt(NOW), [{ at: NOW - 8 * 24 * HOUR, pct: 50 }]);
+        await pub.recordBatteryPoint(pool3, () => NOW);
+        expect(pool3.rows).toHaveLength(1);
+        expect(pool3.rows[0].pct).toBe(PCT);
+        expect(pool3.calls.del).toBe(1);
+        // nothing readable records nothing and is not an error
+        const noBattery = { v: 1, asOf: NOW, nodes: [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }], links: [], events: [] };
+        expect(await pub.recordBatteryPoint(historyPool(noBattery), () => NOW)).toEqual({ recorded: false, reason: 'no-battery' });
+        expect(await pub.recordBatteryPoint(historyPool(null), () => NOW)).toEqual({ recorded: false, reason: 'no-battery' });
+        const noAsOf = snapAt(NOW); delete noAsOf.asOf;
+        expect(await pub.recordBatteryPoint(historyPool(noAsOf), () => NOW)).toEqual({ recorded: false, reason: 'no-asof' });
+    });
+
+    test('readBatteryHistory: the served shape from pg-shaped rows; a missing table is null, not a throw', async () => {
+        const pool = historyPool(snapAt(NOW), [
+            { at: NOW - 2 * HOUR, pct: 80 }, { at: NOW - HOUR, pct: 85 }]);
+        const h = await pub.readBatteryHistory(pool, () => NOW);
+        expect(h).toEqual({ firstAt: NOW - 2 * HOUR, points24h: [[NOW - 2 * HOUR, 80], [NOW - HOUR, 85]], points7d: [[NOW - 2 * HOUR, 80], [NOW - HOUR, 85]] });
+        const missing = { connect: async () => ({ query: async () => { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }, release() {} }) };
+        expect(await pub.readBatteryHistory(missing, () => NOW)).toBeNull();
+        const broken = { connect: async () => { throw new Error('connect ECONNREFUSED'); } };
+        expect(await pub.readBatteryHistory(broken, () => NOW)).toBeNull();
+        expect(await pub.readBatteryHistory(null, () => NOW)).toBeNull();
+    });
+
+    test('publicAgents: history rides the answer, survives the byte-limit trim, stays small and aggregate-only', () => {
+        const history = { firstAt: NOW - 7 * 24 * HOUR,
+            points24h: Array.from({ length: 48 }, (_, i) => [NOW - (47 - i) * 30 * MIN, 80]),
+            points7d: Array.from({ length: 96 }, (_, i) => [NOW - (95 - i) * 105 * MIN, 80]) };
+        const out = pub.publicAgents(rich(), undefined, undefined, tasks(), history);
+        expect(out.battery.history).toEqual(history);
+        // a huge map trims nodes/links/events but the history is still there, whole
+        const limits = { nodes: 30, links: 50, events: 10, bytes: 3000, tasks: 100, taskBytes: 128 * 1024 };
+        const trimmed = pub.publicAgents(rich(), limits, undefined, tasks(), history);
+        expect(trimmed.battery.history).toEqual(history);
+        expect(Buffer.byteLength(JSON.stringify(history))).toBeLessThanOrEqual(4096);
+        expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(pub.LIMITS.bytes + 4096);
+        // points are [time, %] pairs only: no per-muse key can hide in them
+        expect(JSON.stringify(out.battery.history)).not.toContain('leftPct');
+        expect(JSON.stringify(out.battery.history)).not.toContain('extraLeft');
+        expect(out.battery.history.points24h.every(p => p.length === 2 && p.every(Number.isFinite))).toBe(true);
+        expect(pub.publicAgents(rich()).battery.history).toBeNull();
+    });
+
+    test('endpoint: the history rides the public answer; a failed history read only clears history', async () => {
+        const historyRows = [{ at: new Date(NOW - 2 * HOUR), pct: '80' }, { at: new Date(NOW - HOUR), pct: '85' }];
+        const pool = { reads: 0, taskReads: 0, sql: [] };
+        pool.connect = async () => ({
+            query: async sql => {
+                pool.sql.push(sql);
+                if (/^SELECT/i.test(sql)) {
+                    if (/FROM aihankapps_hub_battery_history/i.test(sql)) return { rows: historyRows };
+                    if (/FROM aihankapps_hub_sources/i.test(sql)) { pool.reads += 1; return { rows: [{ agents: snapAt(NOW) }] }; }
+                    return { rows: [] };
+                }
+                return { rows: [] };
+            },
+            release() {},
+        });
+        pool.query = async sql => {
+            pool.sql.push(sql);
+            if (/FROM aihankapps_hub_tasks/i.test(sql)) { pool.taskReads += 1; return { rows: [] }; }
+            return { rows: [] };
+        };
+        const app = express();
+        app.use('/api/aihankapps/agents', pub.createRouter({ getPool: () => pool, log: { error() {} }, now: () => NOW }));
+        const res = await request(app).get('/api/aihankapps/agents/public');
+        expect(res.status).toBe(200);
+        expect(res.body.battery.pct).toBe(PCT);
+        expect(res.body.battery.history).toEqual({ firstAt: NOW - 2 * HOUR,
+            points24h: [[NOW - 2 * HOUR, 80], [NOW - HOUR, 85]], points7d: [[NOW - 2 * HOUR, 80], [NOW - HOUR, 85]] });
+        expect(JSON.stringify(res.body.battery.history)).not.toContain('leftPct');
+        // the history read shares the one-minute cache: no second read within the minute
+        await request(app).get('/api/aihankapps/agents/public');
+        expect(pool.reads).toBe(1);
+
+        const failing = { connect: async () => ({
+            query: async sql => {
+                if (/FROM aihankapps_hub_battery_history/i.test(sql)) { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }
+                if (/^SELECT/i.test(sql)) return { rows: [{ agents: snapAt(NOW) }] };
+                return { rows: [] };
+            },
+            release() {},
+        }), query: async () => ({ rows: [] }) };
+        const app2 = express();
+        app2.use('/api/aihankapps/agents', pub.createRouter({ getPool: () => failing, log: { error() {} }, now: () => NOW }));
+        const res2 = await request(app2).get('/api/aihankapps/agents/public');
+        expect(res2.status).toBe(200);
+        expect(res2.body.battery.history).toBeNull();
+        expect(res2.body.nodes.length).toBeGreaterThan(0);
+    });
+
+    test('startBatteryHistoryRecorder: one tick on start, every 15 minutes, stops cleanly, never re-enters', async () => {
+        const pool = historyPool(snapAt(NOW));
+        let cb = null, cleared = false;
+        const stop = pub.startBatteryHistoryRecorder(() => pool, { now: () => NOW,
+            setIntervalImpl: (fn, ms) => { cb = fn; expect(ms).toBe(pub.HISTORY_INTERVAL_MS); return 'timer-1'; },
+            clearIntervalImpl: id => { expect(id).toBe('timer-1'); cleared = true; },
+            log: { error() {} } });
+        await flush();
+        expect(pool.rows).toHaveLength(1); // the tick on start already recorded
+        cb(); await flush();
+        expect(pool.rows).toHaveLength(1); // same snapshot: no duplicate
+        stop();
+        expect(cleared).toBe(true);
+
+        // a slow tick is not re-entered
+        let release;
+        const gate = new Promise(r => { release = r; });
+        const slow = { connects: 0,
+            connect: async () => { slow.connects++; await gate; return { query: async () => ({ rows: [] }), release() {} }; },
+            query: async () => ({ rows: [] }) };
+        let cb2 = null;
+        pub.startBatteryHistoryRecorder(() => slow, { now: () => NOW,
+            setIntervalImpl: (fn, ms) => { cb2 = fn; return 'timer-2'; },
+            clearIntervalImpl: () => {}, log: { error() {} } });
+        await flush();
+        expect(slow.connects).toBe(1);
+        cb2(); await flush();
+        expect(slow.connects).toBe(1); // still the first tick: no second record started
+        release(); await flush();
     });
 });
