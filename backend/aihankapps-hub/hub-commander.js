@@ -504,7 +504,7 @@
       // while sending still worked. A data: URL is allowed; keep the File
       // itself for the raw upload, and keep remove/send usable if reading
       // the preview fails.
-      const reader = new FileReader();
+      const reader = new window.FileReader();
       reader.onload = () => { if (pendingImage === pending) img.src = reader.result; };
       reader.onerror = () => { if (pendingImage === pending) chatNote.textContent = '圖片預覽失敗，但仍可送出或移除'; };
       reader.readAsDataURL(file);
