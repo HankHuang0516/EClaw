@@ -320,6 +320,20 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-6', 'alert.resolve', { id: 'fb-eclaw-1557', note: 'x' }).expect(403);
     });
 
+    test('assets.decode: seat asks Mac to turn a PR\'s .b64 files into binaries; only safe repos and asset folders (12/18)', async () => {
+        const { client } = await seated();
+        await enable(client).expect(200);
+        const ok = { repo: 'HankHuang0516/chinesewords-web', number: 210, head: 'abc123def', prefix: 'public/art/nani-g1-a-l01/' };
+        await sendCmd(client, 'muse-5', 'assets.decode', ok).expect(201);
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, card: 210 }).expect(201);
+        for (const prefix of ['src/app/', '../public/', 'public/../src/', '/public/art/', undefined]) {
+            await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, prefix }).expect(400);
+        }
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'someone/else' }).expect(400);
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, head: 'main' }).expect(400);
+        await sendCmd(client, 'muse-6', 'assets.decode', ok).expect(403);
+    });
+
     test('hourly limits: 60 total, 20 merge, 2 pace.kick; kids.deploy unlimited and not counted (12/17)', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);

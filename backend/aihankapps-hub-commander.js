@@ -347,6 +347,34 @@ const VERBS = Object.assign(Object.create(null), {
         return { slug: args.slug, title: text(args.title, { required: true, max: 80, field: 'title' }),
             ask: text(args.ask, { required: true, max: 600, field: 'ask' }), ...(note ? { note } : {}) };
     },
+    // 12/18 (escalation 1248): muse's GitHub connector cannot push binaries, so audio/art/screenshots went to Mac as
+    // zips or stayed as .b64 text. The seat now sends assets.decode: the Mac executor decodes the PR's "<name>.b64"
+    // files under `prefix` into real binaries and pushes them back to the PR's own branch (never a base branch).
+    'assets.decode': args => {
+        shape(args, ['repo', 'number', 'head', 'prefix', 'card']);
+        if (!MERGE_REPOS.includes(args.repo)) {
+            fieldFail('repo', args.repo == null ? 'missing_field' : 'invalid_value',
+                { allowedValues: MERGE_REPOS, example: { repo: MERGE_REPOS[1] } });
+        }
+        if (!Number.isSafeInteger(args.number) || args.number < 1) {
+            fieldFail('number', args.number == null ? 'missing_field' : 'wrong_type',
+                { actualType: typeof args.number, example: { number: 1 } });
+        }
+        if (typeof args.head !== 'string' || !/^[0-9a-f]{9}$/i.test(args.head)) {
+            fieldFail('head', args.head == null ? 'missing_field' : 'invalid_value',
+                { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
+        }
+        const prefixRe = /^(public|docs|assets|src\/assets)\/[A-Za-z0-9_./@+-]{0,200}$/;
+        if (typeof args.prefix !== 'string' || !prefixRe.test(args.prefix) || /(^|\/)\.\.?(\/|$)/.test(args.prefix)) {
+            fieldFail('prefix', args.prefix == null ? 'missing_field' : 'invalid_value',
+                { pattern: prefixRe.source, example: { prefix: 'public/art/nani-g1-a-l01/' } });
+        }
+        if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) {
+            fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
+        }
+        return { repo: args.repo, number: args.number, head: args.head.toLowerCase(), prefix: args.prefix,
+            ...(args.card === undefined ? {} : { card: args.card }) };
+    },
     'alert.resolve': args => {
         shape(args, ['id', 'note']);
         if (typeof args.id !== 'string' || !ALERT_ID.test(args.id)) {
