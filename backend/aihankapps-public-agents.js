@@ -144,10 +144,7 @@ function maskTask(row, ordinal = 0) {
         updatedAt: toMinute(t.updatedAt), lastEventAt: toMinute(t.lastEventAt), events };
 }
 // 讀不到任務（loadCompact 失敗）只壞任務流那一欄：{ error: true }；沒有任務就是空清單。
-// 超過任務位元組上限時，先丟最舊的已結案卡（未結案卡絕對不先丟）：清單照更新時間新到舊排，
-// 舊端在尾；看板 #197：舊寫法從尾端 pop，先丟到最舊的未結卡 #119。closedTotal 是 loadCompact
-// 回傳清單裡的已結案總數（只在 >0 時附上，空答案形狀不變），供「近 24 小時結案」顯示。
-const CLOSED_STATUSES = ['accepted', 'cancelled'];
+// 超過任務位元組上限時，從最久沒更新的那一端開始丟（清單照更新時間新到舊排）。
 function publicTasks(tasks, limits = LIMITS) {
     if (isObj(tasks) && tasks.error === true) return { visible: true, error: true, items: [] };
     const rows = Array.isArray(tasks) ? tasks : [];
@@ -159,14 +156,8 @@ function publicTasks(tasks, limits = LIMITS) {
         seen.set(digits, ordinal + 1);
         return maskTask(row, ordinal);
     });
-    const closedTotal = rows.slice(0, limits.tasks).filter(r => isObj(r) && CLOSED_STATUSES.includes(r.status)).length;
     const out = { visible: true, items };
-    if (closedTotal > 0) out.closedTotal = closedTotal;
-    while (size(out) > limits.taskBytes && out.items.length) {
-        let idx = -1;
-        for (let i = out.items.length - 1; i >= 0; i--) if (CLOSED_STATUSES.includes(out.items[i].status)) { idx = i; break; }
-        if (idx < 0) out.items.pop(); else out.items.splice(idx, 1);
-    }
+    while (size(out) > limits.taskBytes && out.items.length) out.items.pop();
     return out;
 }
 
