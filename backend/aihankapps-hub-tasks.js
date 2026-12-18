@@ -703,9 +703,13 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
         const coder = task.coder || (task.kind === 'code' ? 'dot' : null);
         // 12/18 escalate-1014: the second PR of a multi-PR card (title「看板 #N」) kept missing prUrls after the
         // first one merged; the console now attaches it itself, so it may attach like the seat can.
-        if (actor !== coder && actor !== holder && !['commander', 'console', 'admin'].includes(actor)) {
+        // 12/18 escalate-1190: #61's claimer (coder unset, so it resolved to dot) could not attach the PR it opened
+        // itself; the claimer may attach too. The reviewer still may not: whoever verifies does not add code to
+        // the card it verifies.
+        const claimer = isMuse(task.claimed_by) ? task.claimed_by : null;
+        if (actor !== coder && actor !== claimer && actor !== holder && !['commander', 'console', 'admin'].includes(actor)) {
             fail('TASK_FORBIDDEN', transitionDetail(task, task.status, 'pr_url_attach_forbidden', holder,
-                { whoCanAttach: [coder, holder, 'commander', 'console', 'admin'].filter(Boolean) }));
+                { whoCanAttach: [...new Set([coder, claimer, holder, 'commander', 'console', 'admin'].filter(Boolean))] }));
         }
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
@@ -910,8 +914,11 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
                 [String(id)])).rows[0];
             } catch { simExecutor = false; }
         }
-        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder &&
-            !(isMuse(actor) && task.claimed_by === actor) &&
+        // 12/18 escalate-1190: like notes (#165), any muse may attach evidence to a non-terminal card —
+        // the seat asks cross-card evaluators (#159 muse-8 re-scoring #57) for screenshots, and the holder
+        // had to re-upload them by hand. Count/size limits still apply; dot keeps its coder rule, console
+        // its sim.run scope, duet-ro stays read-only.
+        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder && !isMuse(actor) &&
             actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
