@@ -11,7 +11,9 @@
    每個節點與連線都可以點，右側列出詳情、相關連線與最近動態。
    資料是 /api/aihankapps/hub/data 裡 agents 來源附帶的快照（Mac 有變動才送，幾分鐘內到；沒變動每小時送一次）：
    這一頁不另外讀任何 API，也不自己計時重讀，跟著中樞整頁每 5 分鐘重讀（Hank：「以最低成本走被動更新」「中樞都要走被動式智慧更新」）。
-   畫面只認節點的 kind：新的 Agent、平台、工具只是資料多一筆；新的 kind 沒有專屬畫法時用通用圓點。 */
+   畫面只認節點的 kind：新的 Agent、平台、工具只是資料多一筆；新的 kind 沒有專屬畫法時用通用圓點。
+   宇宙 3D 背景（看板 #230，Hank #183/#187）：Canvas 星空在星圖之下、整幅星圖以中心為軸慢速繞行、
+   空白處可拖曳旋轉視角；中心恆星是總指揮＋值班合併的單一圓圈，值班換人時身分跟著換。 */
 (function () {
   'use strict';
 
@@ -168,6 +170,69 @@
     return { nextResetAt, lastResetAt, fastest, rateCount, counted: rows.length, hoursLeft, hoursTo20 };
   }
 
+  // ---- 宇宙 3D（看板 #230，Hank #183/#187）-----------------------------------------------------------
+  // 繞中心旋轉一點（星圖座標 0–100，中心 50,50）：軌道角度、星空視差、拖曳都用同一套算法。
+  function rotatePoint(x, y, deg) {
+    const rad = (deg || 0) * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+    return { x: 50 + (x - 50) * c - (y - 50) * s, y: 50 + (x - 50) * s + (y - 50) * c };
+  }
+  // 拖曳角度差：-180–180 之間最短的那一邊（跨 ±180 時不繞遠路）。
+  const dragDelta = (from, to) => { let d = (to - from) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; };
+  // 中心恆星是誰（純查詢，值班換人時跟著換）：holder 在節點清單裡且總指揮也在時，
+  // 恆星就是 holder 那顆（總指揮合併進去）；空席／不在清單／沒有總指揮時恆星就是總指揮自己。
+  function centerStar(snap, holder) {
+    const nodes = (snap && snap.nodes) || [];
+    const cmd = nodes.find(n => n.kind === 'commander');
+    const hn = holder && nodes.find(n => n.id === holder && n.kind === 'agent');
+    return { centerId: hn ? hn.id : (cmd ? cmd.id : null),
+      commanderId: cmd ? cmd.id : null, holderId: hn ? hn.id : null,
+      commanderLabel: cmd ? cmd.label : null, holderLabel: hn ? hn.label : null,
+      emptySeat: !hn, merged: !!(hn && cmd) };
+  }
+  // 星空的星星：固定種子、固定顆數，兩處畫同一片星空；圖層 1–3 轉速不同（視差）。
+  function mulberry32(seed) { let a = seed >>> 0; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const SPACE_SEED = 0xA6E17;
+  function spaceStars(count) {
+    const rnd = mulberry32(SPACE_SEED), stars = [], n = Math.max(0, Math.min(count || 0, 400));
+    for (let i = 0; i < n; i++) {
+      const layer = 1 + (i % 3);
+      stars.push({ x: rnd() * 100, y: rnd() * 100, r: (0.5 + rnd() * 0.9) * (layer === 3 ? 1.5 : layer === 2 ? 1.1 : 0.8), layer, a: 0.35 + rnd() * 0.5 });
+    }
+    return stars;
+  }
+  const SPACE_STARS = spaceStars(150);
+  // 宇宙背景：Canvas 畫星空＋星雲光暈，不引入 WebGL 套件。星星三層視差繞中心慢轉，
+  // 星雲跟著角度以 0.2 倍速轉；角度由掛載點的軌道角度帶，reduced-motion 時角度固定、只畫一張靜態星空。
+  // canvas 不存在／沒有 2d 時靜默跳過（畫面其餘部分照舊）。
+  function paintSpace(canvas, deg, w, h) {
+    if (!canvas || typeof canvas.getContext !== 'function' || !w || !h) return false;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+    const cw = Math.round(w * Math.min(dpr, 2)), ch = Math.round(h * Math.min(dpr, 2));
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    const s = cw / 100; // 1% 星圖邊長＝幾個 px（星圖是正方形，寬高同值）
+    ctx.clearRect(0, 0, cw, ch);
+    const neb = (x, y, r, color) => { const p = rotatePoint(x, y, (deg || 0) * 0.2);
+      const g = ctx.createRadialGradient(p.x * s, p.y * s, 0, p.x * s, p.y * s, r * s);
+      g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch); };
+    neb(28, 22, 42, 'rgba(45,212,191,0.07)');
+    neb(74, 78, 46, 'rgba(167,139,250,0.06)');
+    const cg = ctx.createRadialGradient(50 * s, 50 * s, 0, 50 * s, 50 * s, 26 * s);
+    cg.addColorStop(0, 'rgba(94,234,212,0.08)'); cg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = cg; ctx.fillRect(0, 0, cw, ch);
+    for (const st of SPACE_STARS) {
+      const speed = st.layer === 1 ? 0.25 : st.layer === 2 ? 0.5 : 1;
+      const p = rotatePoint(st.x, st.y, (deg || 0) * speed);
+      ctx.globalAlpha = st.a;
+      ctx.fillStyle = '#dce7f5';
+      ctx.beginPath(); ctx.arc(p.x * s, p.y * s, st.r * (cw / 780), 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    return true;
+  }
+
   // ---- 版面：從資料算位置與大小（單位都是星圖邊長的百分比，0–100；不看畫面寬度） ----------------
   // Agent 再多也不互相壓到（2026-12-15 回報「Agent 動態沒有 11 以上的 muse」，Muse 會開到 30 個）：
   //   8 個以內一圈、半徑 26，9–13 個一圈、半徑 30（都照舊）；14–20 個還是一圈，圓隨數量縮小到剛好排得下；
@@ -202,7 +267,10 @@
     return { k: CAP_SIDES[((Math.round(a / 45) % 8) + 8) % 8], ox: -reach * Math.cos(rad), oy: -reach * Math.sin(rad) };
   }
   const stageOf = new WeakMap();
-  function layout(snap, holder) {
+  // orbitDeg：整幅星圖以中心為軸轉的角度（看板 #230 慢速繞行）。Agent 環與外環跟著同一角度走，
+  // 相對位置不變；中心恆星不動。預設 0，舊呼叫不用改。
+  function layout(snap, holder, orbitDeg) {
+    const rot = orbitDeg || 0;
     const pos = {}, nodes = snap.nodes;
     const core = nodes.filter(n => n.kind === 'commander');
     const inner = nodes.filter(n => n.kind === 'agent');
@@ -211,7 +279,7 @@
     const rings = agentRings(inner.length), R2 = GEO.r2;
     let done = 0;
     rings.forEach(g => {
-      inner.slice(done, done + g.n).forEach((n, i) => { const a = -90 + (g.turn || 0) + (360 / Math.max(1, g.n)) * i; pos[n.id] = { ...at(a, g.r, 1), d: g.d, cap: capOf(a, g.d, inner.length > 8) }; });
+      inner.slice(done, done + g.n).forEach((n, i) => { const a = -90 + (g.turn || 0) + (360 / Math.max(1, g.n)) * i + rot; pos[n.id] = { ...at(a, g.r, 1), d: g.d, cap: capOf(a, g.d, inner.length > 8) }; });
       done += g.n;
     });
     // 外環：每個平台排在它主力 Agent 的方向附近，其餘（工具、沒主力的平台）補進空隙
@@ -221,10 +289,10 @@
     outer.forEach(n => (owner[n.id] != null ? placed : free).push(n));
     const slots = Math.max(outer.length, 8), step = 360 / slots, taken = new Set();
     const box = Math.min(GEO.box, (2 * R2 * Math.sin(Math.PI / slots) - GEO.gap) / Math.SQRT2);
-    const near = a => { let best = 0, d = 1e9; for (let s = 0; s < slots; s++) { if (taken.has(s)) continue; const sa = -90 + step * s, dd = Math.abs(((a - sa + 540) % 360) - 180); if (dd < d) { d = dd; best = s; } } taken.add(best); return -90 + step * best; };
+    const near = a => { let best = 0, d = 1e9; for (let s = 0; s < slots; s++) { if (taken.has(s)) continue; const sa = -90 + step * s + rot, dd = Math.abs(((a - sa + 540) % 360) - 180); if (dd < d) { d = dd; best = s; } } taken.add(best); return -90 + step * best + rot; };
     const put = (n, a) => { const p = at(a, R2, 2); pos[n.id] = { ...p, d: box, cap: { k: p.y + box / 2 + 3.5 > 100 ? 'b' : 't', ox: 0, oy: 0 } }; };
     placed.forEach(n => put(n, near(owner[n.id])));
-    free.forEach(n => put(n, near(90 + 30 * free.indexOf(n))));
+    free.forEach(n => put(n, near(90 + 30 * free.indexOf(n) + rot)));
     // 星圖要帶的記號（見 agents-constellation.css）：9 個以上 is-many、14 個以上 is-tight、兩圈 is-rings2
     // 值班總指揮 holder 置中（Hank #52，看板 #102）：holder 節點移到正中間，
     // 原中心 commander 節點移到 holder 原本的環上位置（縮到環上大小），不重疊。
@@ -237,6 +305,10 @@
       pos[cn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, mergedInto: hn.id };
       pos.centerHolder = hn.id;
     }
+    // 中心恆星只有一顆（看板 #230 第 1 條）：總指揮有多個 commander 節點時，只留第一個當恆星，
+    // 其餘的合併進中心圓、不另外畫圈；有 holder 時全部合併進 holder 的中心圓。
+    const centerId = (hn && cn) ? hn.id : (cn ? cn.id : null);
+    if (centerId) core.forEach(n => { if (n.id !== centerId && pos[n.id]) pos[n.id] = { ...pos[n.id], mergedInto: centerId }; });
     stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
     return pos;
   }
@@ -712,8 +784,8 @@
   }
   // 舞台幾何：節點中心/半徑照 layout() 算出來的直徑（Agent 多時圓會縮小、半徑跟著 layout）；
   // 名稱框有量到就用量到的（mount 傳入），沒量到用名稱＋狀態＋額外符元的約略大小（圓下方）。
-  function stageNodes(snap, W, nameBoxes, holder) {
-    const pos = layout(snap, holder);
+  function stageNodes(snap, W, nameBoxes, holder, orbitDeg) {
+    const pos = layout(snap, holder, orbitDeg);
     return snap.nodes.map(n => {
       const p = pos[n.id], x = p.x / 100 * W, y = p.y / 100 * W;
       const r = p.d / 2 / 100 * W;
@@ -756,7 +828,7 @@
   // 排位在 settle() 之後（節點位置、名稱、標籤都定案才排；第四次驗收第 5 點）：
   // 名稱框只量看得到的字（arrange 收起的不算），連線/飛輪/＋N億標籤當障礙，
   // 同一個星系寬度排幾次位置都一樣（不量進場動畫中的小卡）。
-  function placeCards(el, snap, tasks, holder) {
+  function placeCards(el, snap, tasks, holder, orbitDeg) {
     const stage = el.querySelector('.ag-stage');
     if (!stage || typeof stage.getBoundingClientRect !== 'function') return [];
     const S = stage.getBoundingClientRect(), W = S.width;
@@ -802,7 +874,7 @@
       }
       return sizeCache[key] = size;
     };
-    const placed = placeTaskCards(taskItems(tasks) || [], stageNodes(snap, W, nameBoxes, holder), W, sizeOf, obstacles);
+    const placed = placeTaskCards(taskItems(tasks) || [], stageNodes(snap, W, nameBoxes, holder, orbitDeg), W, sizeOf, obstacles);
     (placed.hiddenObstacles || []).forEach(i => { const c = chipEls[i];
       if (c) { c.style.display = 'none'; if (c.dataset) c.dataset.agHidden = '1'; } });
     cards.forEach(c => {
@@ -917,7 +989,8 @@
       '<div class="ag-h-r">' + batteryHtml(batt) + '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>' + (pub ? '有變動時幾分鐘內更新，沒變動每小時送一次；畫面每分鐘重讀' : '有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀') + '</small></p>' +
       (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') + '</div></header>' +
       taskSummaryHtml(tasks, Date.now()) +
-      '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '">' +
+      '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '" tabindex="0" aria-label="Agent 動態星圖">' +
+      '<canvas class="ag-space" aria-hidden="true"></canvas>' +
       '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
       linkChips(snap, pos) + nodes + taskCardsHtml(tasks, pos, Date.now()) +
@@ -1151,8 +1224,8 @@
       c.style.left = (a.x + (b.x - a.x) * f) + '%'; c.style.top = (a.y + (b.y - a.y) * f) + '%';
     });
   }
-  function animateHolder(el, snap, fromHolder, toHolder, done) {
-    const from = layout(snap, fromHolder), to = layout(snap, toHolder);
+  function animateHolder(el, snap, fromHolder, toHolder, done, orbitDeg) {
+    const from = layout(snap, fromHolder, orbitDeg), to = layout(snap, toHolder, orbitDeg);
     const ids = snap.nodes.map(n => n.id).filter(id => from[id] && to[id] && (from[id].x !== to[id].x || from[id].y !== to[id].y));
     if (!ids.length || typeof window.requestAnimationFrame !== 'function') { applyPos(el, snap, to); if (done) done(); return; }
     const t0 = Date.now(), dur = 900;
@@ -1186,6 +1259,9 @@
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) { const b = el.querySelector('.ag-replay'); if (b) b.style.display = 'none'; }
     let sel = null, returnPoint = null;
+    // 宇宙 3D 軌道狀態（看板 #230）：orbit 是整幅星圖目前轉的角度；reduced-motion 時凍結在 0；
+    // holder 換人動畫進行時軌道先停，等動畫播完再接著轉；dead 是掛載點卸載後停掉 rAF／定時器。
+    let orbit = 0, suppressClick = false, holderAnimating = false, dead = false;
     const items = () => taskItems(data.tasks) || [];
     const holderItems = holder => {
       if (holder === 'overflow') { const elx = el.querySelector('.ag-toverflow');
@@ -1210,6 +1286,25 @@
       replayState.openHolder = kind === 'taskmore' ? v : null;
     };
     const mark = s => { const x = el.querySelector(s); if (x) x.classList.add('is-sel'); };
+    // 值班換人：中心恆星的身分跟著換，不等整頁重讀（看板 #230 第 1 條）。中心圓的 aria、
+    // 名稱後綴、總覽的值班列與點開的詳情都從新的 holder 算；snap.holder 也同步，詳情才不會寫舊人。
+    const refreshHolderMarks = next => {
+      snap.holder = next;
+      el.querySelectorAll('.ag-node').forEach(n => {
+        const id = n.getAttribute('data-v'), on = id === next, node = m[id];
+        n.classList.toggle('is-holder', on);
+        if (node && typeof n.setAttribute === 'function') n.setAttribute('aria-label', aria(node) + (on ? ' 總指揮/值班' : ''));
+      });
+      el.querySelectorAll('.ag-name').forEach(nm => {
+        const id = nm.getAttribute('data-x'), node = m[id];
+        if (!node) return;
+        const on = id === next, b = nm.querySelector('b');
+        nm.classList.toggle('is-holder-name', on);
+        if (b) b.textContent = node.label + (on ? ' 總指揮/值班' : '');
+      });
+      if (sel && sel[0] === 'overview') show('overview');
+      else if (sel && sel[0] === 'node') show('node', sel[1]);
+    };
     // 明細標題帶進畫面（讓開 52px 頂列）；已經在畫面內就不捲，畫面不亂跳
     const revealDetail = () => {
       if (!aside || typeof aside.getBoundingClientRect !== 'function') return;
@@ -1233,6 +1328,7 @@
       returnPoint = null;
     };
     const onClick = e => {
+      if (suppressClick) { suppressClick = false; return; } // 剛拖曳完的那一下點按不算點節點
       const board = e.target && e.target.closest ? e.target.closest('a[href="#tasks"]') : null;
       if (board && board.tagName === 'A' && el.contains(board)) {
         // 去看板前記下位置與開著的任務；瀏覽器返回時還原、不重播
@@ -1289,7 +1385,7 @@
       if (reduced) return;
       const stage = el.querySelector('.ag-stage');
       if (!stage || typeof stage.appendChild !== 'function') return;
-      const W = stage.clientWidth || 780, nodes = stageNodes(snap, W, null, holder);
+      const W = stage.clientWidth || 780, nodes = stageNodes(snap, W, null, holder, orbit);
       const all = replaySteps(items(), Date.now()).slice(-24);
       const steps = manual ? all : freshReplaySteps(all);
       markReplayed(all);
@@ -1312,6 +1408,124 @@
       });
     }
     replay(false);
+    // ---- 宇宙 3D：星空畫布＋全景慢速繞行＋拖曳旋轉（看板 #230，Hank #183/#187）------------------
+    // 軌道：整幅星圖以中心為軸慢轉（360 度／6 分鐘），節點、連線、標籤、飛輪標籤跟著同一角度走，
+    // 相對位置不變；每 3 秒重排一次名稱與任務小卡（邊界與重疊跟著轉）。reduced-motion 時不轉、
+    // 不綁拖曳，畫面靜止但完整可讀、可點。畫布與節點位置每幀由同一個角度算，兩處同一套。
+    const stage = el.querySelector('.ag-stage');
+    const ORBIT_DEG_PER_MS = 360 / 360000; // 6 分鐘一圈
+    const agentCount = snap.nodes.filter(n => n.kind === 'agent').length;
+    let lastT = 0, orbitRaf = 0, orbitTimer = 0, dragState = null;
+    const paint = () => {
+      if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
+      const r = stage.getBoundingClientRect();
+      if (r.width > 0) paintSpace(stage.querySelector('.ag-space'), orbit, r.width, r.height);
+    };
+    // 名稱貼在哪一側跟著角度走：Agent 9 個以上時字貼在圓朝中心的那一側，轉到哪一邊就換到哪一邊；
+    // 平台／工具的字照舊只在上下兩邊（太靠下緣放上方）。
+    const syncCaps = pos => {
+      el.querySelectorAll('.ag-name').forEach(nm => {
+        const id = nm.getAttribute('data-x'), p = pos[id], node = m[id];
+        if (!p || !node || typeof nm.classList === 'undefined') return;
+        const cap = node.kind === 'agent'
+          ? (p.holder ? { k: 't', ox: 0, oy: 0 } : capOf(p.a, p.d, agentCount > 8)) // 置中恆星的名字一直在圓下方
+          : { k: p.y + p.d / 2 + 3.5 > 100 ? 'b' : 't', ox: 0, oy: 0 };
+        const cur = 'c-' + cap.k;
+        if (!nm.classList.contains(cur)) {
+          nm.classList.remove('c-t', 'c-b', 'c-l', 'c-r', 'c-tl', 'c-tr', 'c-bl', 'c-br');
+          nm.classList.add(cur);
+        }
+        if (nm.style && typeof nm.style.setProperty === 'function') {
+          nm.style.setProperty('--ox', cap.ox.toFixed(2) + 'cqw');
+          nm.style.setProperty('--oy', cap.oy.toFixed(2) + 'cqw');
+        }
+      });
+    };
+    // 飛輪標籤跟著 Agent 環轉（被 arrange 移到角落時位置由 CSS 固定，不動它）。
+    const moveFlyChip = pos => {
+      const fly = el.querySelector('.ag-flychip');
+      if (!fly || fly.classList.contains('at-tl') || fly.classList.contains('at-bl') || fly.classList.contains('at-br')) return;
+      const ring = snap.nodes.filter(n => n.kind === 'agent').map(n => pos[n.id]).filter(Boolean);
+      if (!ring.length) return;
+      const a = ring.length > 1 ? (ring[0].a + ring[1].a) / 2 : ring[0].a + 30;
+      const rad = a * Math.PI / 180;
+      fly.style.left = (50 + 26 * Math.cos(rad)).toFixed(2) + '%';
+      fly.style.top = (50 + 26 * Math.sin(rad)).toFixed(2) + '%';
+    };
+    const applyOrbit = () => {
+      const pos = layout(snap, holder, orbit);
+      applyPos(el, snap, pos);
+      syncCaps(pos);
+      moveFlyChip(pos);
+      paint();
+    };
+    const tick = t => {
+      if (dead) return;
+      const now = typeof t === 'number' ? t : Date.now();
+      if (lastT && !dragState && !holderAnimating) orbit = (orbit + (now - lastT) * ORBIT_DEG_PER_MS) % 360;
+      lastT = now;
+      if (!holderAnimating) applyOrbit();
+      if (typeof window.requestAnimationFrame === 'function') orbitRaf = window.requestAnimationFrame(tick);
+    };
+    const angleOfEvent = e => {
+      const r = stage.getBoundingClientRect();
+      return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI;
+    };
+    const onPointerDown = e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('[data-ag], button, a')) return; // 點節點／標籤時不拖曳
+      dragState = { last: angleOfEvent(e), x: e.clientX, y: e.clientY, moved: 0 };
+      stage.classList.add('is-drag');
+      if (e.pointerId !== undefined && typeof stage.setPointerCapture === 'function') {
+        try { stage.setPointerCapture(e.pointerId); } catch (err) { /* 指標不在舞台上 */ }
+      }
+    };
+    const onPointerMove = e => {
+      if (!dragState) return;
+      const a = angleOfEvent(e), d = dragDelta(dragState.last, a);
+      dragState.last = a;
+      dragState.moved += Math.hypot(e.clientX - dragState.x, e.clientY - dragState.y);
+      dragState.x = e.clientX; dragState.y = e.clientY;
+      orbit = ((orbit + d) % 360 + 360) % 360;
+      lastT = Date.now();
+      applyOrbit();
+    };
+    const onPointerUp = () => {
+      if (!dragState) return;
+      if (dragState.moved > 6) {
+        suppressClick = true;
+        if (typeof window.setTimeout === 'function') window.setTimeout(() => { suppressClick = false; }, 500);
+      }
+      dragState = null;
+      stage.classList.remove('is-drag');
+    };
+    const onStageKey = e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      orbit = ((orbit + (e.key === 'ArrowLeft' ? -15 : 15)) % 360 + 360) % 360;
+      lastT = Date.now();
+      applyOrbit();
+    };
+    if (stage) {
+      stage.setAttribute('tabindex', '0');
+      stage.setAttribute('aria-label', reduced ? 'Agent 動態星圖' : 'Agent 動態星圖，拖曳空白處可旋轉視角，左右方向鍵也可以旋轉');
+      if (!reduced) {
+        const lg = el.querySelector('.ag-legend');
+        if (lg) lg.textContent += '・拖曳空白處可旋轉視角';
+        stage.addEventListener('pointerdown', onPointerDown);
+        stage.addEventListener('pointermove', onPointerMove);
+        stage.addEventListener('pointerup', onPointerUp);
+        stage.addEventListener('pointercancel', onPointerUp);
+        stage.addEventListener('keydown', onStageKey);
+      }
+    }
+    paint();
+    if (!reduced && typeof window.requestAnimationFrame === 'function') {
+      orbitRaf = window.requestAnimationFrame(tick);
+      if (typeof window.setInterval === 'function') {
+        orbitTimer = window.setInterval(() => { if (dead) return; settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); }, 3000);
+      }
+    }
     // holder 換人動畫：已知 holder 且與上次不同才播；未知就讀既有 /seat（唯讀、呈現層），
     // 拿到後若與畫面不同就動畫移至正中間。讀不到/空席/不在清單：維持原版面不出錯。
     const settleHolder = next => {
@@ -1319,19 +1533,31 @@
       seatState.holder = next;
       if (!changed) return;
       const from = holder; holder = next;
-      el.querySelectorAll('.ag-node').forEach(n => n.classList.toggle('is-holder', n.getAttribute('data-v') === next));
-      if (reduced) { applyPos(el, snap, layout(snap, next)); settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); return; }
-      animateHolder(el, snap, from, next, () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); });
+      refreshHolderMarks(next);
+      if (reduced) { applyPos(el, snap, layout(snap, next, orbit)); settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); return; }
+      holderAnimating = true;
+      animateHolder(el, snap, from, next, () => { holderAnimating = false; settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); }, orbit);
     };
     if (holder !== undefined) {
       if (prevHolder !== undefined && prevHolder !== holder && !reduced) {
-        animateHolder(el, snap, prevHolder, holder, () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); });
+        animateHolder(el, snap, prevHolder, holder, () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); }, orbit);
       }
       seatState.holder = holder;
     }
-    const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder); };
+    const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); paint(); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
-    return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
+    return () => { dead = true;
+      if (typeof window.cancelAnimationFrame === 'function' && orbitRaf) window.cancelAnimationFrame(orbitRaf);
+      if (typeof window.clearInterval === 'function' && orbitTimer) window.clearInterval(orbitTimer);
+      el.removeEventListener('click', onClick);
+      if (stage) {
+        stage.removeEventListener('pointerdown', onPointerDown);
+        stage.removeEventListener('pointermove', onPointerMove);
+        stage.removeEventListener('pointerup', onPointerUp);
+        stage.removeEventListener('pointercancel', onPointerUp);
+        stage.removeEventListener('keydown', onStageKey);
+      }
+      if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState, rotatePoint, dragDelta, centerStar, spaceStars, paintSpace };
 })();
