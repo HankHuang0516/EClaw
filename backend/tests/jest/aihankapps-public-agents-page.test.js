@@ -64,7 +64,7 @@ return window.HubAgents;
 function page({ search = ''} = {}) {
 const element = id => ({ id, innerHTML: '', textContent: '', value: '', on: {},
 addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f);},
-removeEventListener() {}, setAttribute() {}, focus() {},
+removeEventListener() {}, setAttribute() {}, focus() {}, contains: () => true,
 querySelector: () => null, querySelectorAll: () => []});
 const els = {};
 ['pa-agents', 'pa-status'].forEach(id => { els[id] = element(id);});
@@ -414,7 +414,7 @@ expect(detail).toContain('照目前速度低於 20%');
 expect(detail).toContain('下次重置');
 expect(detail).toContain('消耗最快');
 expect(detail).toContain('趨勢（近 24 小時／7 天）');
-expect(detail).toContain('資料不足（快照沒有歷史序列，無法繪製，不編造）');
+expect(detail).toContain('資料不足（歷史序列讀不到，不編造）');
 // 公開明細：只有總量，預估誠實標資料不足，不出現個別速率/重置/最快
 const pubBattery = { pct: battery.pct, muses: 2, counted: 2, missing: 0, extraMissing: 0 };
 const pubSnap = { v: 1, asOf: NOW, nodes: nodes.map(n => ({ ...n, usage: undefined })), links: [], events: [] };
@@ -434,5 +434,135 @@ expect(fc.hoursLeft).toBeNull();
 const detail = H.batteryDetail({ v: 1, asOf: NOW, nodes, links: [], events: [] }, battery, 'hub');
 expect(detail).toContain('資料不足（快照沒有消耗速率，不編造）');
 expect(detail).not.toContain('約可用到');
+});
+});
+
+describe('battery trend (board 229)', () => {
+// Taipei time the renderer prints (day() + hhmm()): '12/15 19:30' for NOW.
+const tt = t => { const d = new Date(t + 8 * HOUR);
+return String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + String(d.getUTCDate()).padStart(2, '0') + ' ' +
+String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0'); };
+const hist = (dayPts, weekPts, firstAt) => ({ firstAt: firstAt ?? (weekPts[0] ? weekPts[0][0] : null), points24h: dayPts, points7d: weekPts });
+const three = () => hist([[NOW - 20 * HOUR, 80], [NOW - 10 * HOUR, 75], [NOW - HOUR, 82]],
+[[NOW - 6 * 24 * HOUR, 70], [NOW - 20 * HOUR, 80], [NOW - 10 * HOUR, 75], [NOW - HOUR, 82]], NOW - 6 * 24 * HOUR);
+const lineOf = html => {
+const m = html.match(/<polyline class="ag-trend-line" points="([^"]+)"/);
+return m ? m[1].split(' ').map(p => p.split(',').map(Number)) : null;
+};
+
+test('the chart is drawn from the served numbers: line, axis labels and summary all match the series', () => {
+const H = hub();
+const h = three();
+for (const range of ['day', 'week']) {
+const html = H.batteryTrendHtml(h, range, NOW);
+const pts = range === 'day' ? h.points24h : h.points7d;
+const line = lineOf(html);
+expect(line).not.toBeNull();
+expect(line).toHaveLength(pts.length);
+// x grows with time, y falls as % rises (the highest % is the topmost point)
+for (let i = 1; i < pts.length; i++) expect(line[i][0]).toBeGreaterThan(line[i - 1][0]);
+const ys = Object.fromEntries(pts.map((p, i) => [p[1], line[i][1]]));
+expect(ys[Math.max(...pts.map(p => p[1]))]).toBeLessThan(ys[Math.min(...pts.map(p => p[1]))]);
+// the summary line is computed from the same points: counts, min, max, latest
+expect(html).toContain('共 ' + pts.length + ' 筆');
+expect(html).toContain('最低 ' + Math.min(...pts.map(p => p[1])) + '%');
+expect(html).toContain('最高 ' + Math.max(...pts.map(p => p[1])) + '%');
+expect(html).toContain('最新 ' + pts[pts.length - 1][1] + '%');
+// the axis carries the range's own start/end times
+expect(html).toContain(tt(NOW - (range === 'day' ? 24 * HOUR : 7 * 24 * HOUR)));
+expect(html).toContain(tt(NOW));
+}
+// the two ranges use their own arrays: 3 points in 24h, 4 in 7d
+expect(H.batteryTrendHtml(h, 'day', NOW)).toContain('共 3 筆');
+expect(H.batteryTrendHtml(h, 'week', NOW)).toContain('共 4 筆');
+});
+
+test('insufficient data is honest and specific: no series, empty range, a single point', () => {
+const H = hub();
+expect(H.batteryTrendHtml(null, 'day', NOW)).toContain('資料不足（歷史序列讀不到，不編造）');
+expect(H.batteryTrendHtml(undefined, 'week', NOW)).toContain('資料不足（歷史序列讀不到，不編造）');
+const empty = hist([], [], NOW - 2 * HOUR);
+expect(H.batteryTrendHtml(empty, 'day', NOW)).toContain('資料不足（這個區間還沒有記錄，不編造）');
+expect(H.batteryTrendHtml(empty, 'day', NOW)).toContain('序列從 ' + tt(NOW - 2 * HOUR) + ' 開始');
+expect(H.batteryTrendHtml(hist([], [], null), 'week', NOW)).not.toContain('序列從');
+const one = hist([[NOW - HOUR, 82]], [[NOW - HOUR, 82]]);
+expect(H.batteryTrendHtml(one, 'day', NOW)).toContain('資料不足（這個區間只有 1 筆：82%（' + tt(NOW - HOUR) + '），至少 2 筆才能畫趨勢，不編造）');
+expect(lineOf(H.batteryTrendHtml(one, 'day', NOW))).toBeNull();
+// malformed points never draw a line
+expect(H.batteryTrendHtml({ points24h: [['x', 80], [NOW, 101], [NOW, -1]], points7d: [] }, 'day', NOW))
+.toContain('資料不足（這個區間還沒有記錄，不編造）');
+});
+
+test('hub and public show the identical trend section for the same series; public leaks nothing', () => {
+const H = hub();
+const h = three();
+const nodes = [
+{ id: 'muse-1', kind: 'agent', label: 'Muse 1', group: 'Muse', status: 'working',
+usage: { leftPct: 50, extraLeft: 500, extraUsedPct: 50, perHour: 2, resetAt: NOW + 3 * 24 * HOUR } },
+{ id: 'muse-2', kind: 'agent', label: 'Muse 2', group: 'Muse', status: 'working',
+usage: { leftPct: 100, extraLeft: 1000, extraUsedPct: 0, perHour: 1, resetAt: NOW + 5 * 24 * HOUR } },
+];
+const snap = { v: 1, asOf: NOW, nodes, links: [], events: [] };
+const battery = H.batteryOf(nodes);
+const grab = html => { const s = html.indexOf('<h4>趨勢'); const e = html.indexOf('<h4>各 muse 明細</h4>', s); return e < 0 ? html.slice(s) : html.slice(s, e); };
+const hubDetail = H.batteryDetail(snap, battery, 'hub', h);
+const pubBattery = { pct: battery.pct, muses: 2, counted: 2, missing: 0, extraMissing: 0, history: h };
+const pubSnap = { v: 1, asOf: NOW, nodes: nodes.map(n => ({ ...n, usage: undefined })), links: [], events: [] };
+const pubDetail = H.batteryDetail(pubSnap, pubBattery, 'public', h);
+expect(grab(hubDetail)).toBe(grab(pubDetail));
+expect(pubDetail).toContain('<polyline class="ag-trend-line"');
+expect(pubDetail).not.toContain('muse-1');
+expect(pubDetail).not.toContain('muse-2');
+expect(pubDetail).not.toContain('每週 50%');
+expect(pubDetail).not.toContain('70 億');
+expect(pubDetail).toContain('趨勢（近 24 小時／7 天）');
+// no history at all: both places still say 資料不足, never a chart
+expect(H.batteryDetail(snap, battery, 'hub')).toContain('資料不足（歷史序列讀不到，不編造）');
+expect(H.batteryDetail(pubSnap, { ...pubBattery, history: null }, 'public')).toContain('資料不足（歷史序列讀不到，不編造）');
+});
+
+test('the trend is a static SVG: no animation anywhere, and it scales with the detail column', () => {
+const H = hub();
+const html = H.batteryTrendHtml(three(), 'day', NOW);
+expect(html).toContain('<svg class="ag-trend-svg" viewBox="0 0 280 88" role="img"');
+expect(html).not.toContain('<animate');
+expect(html).not.toContain('animation');
+const css = readShared('agents-constellation.css');
+expect(css).toContain('.ag-trend-svg{display:block;width:100%;height:auto');
+expect(css).toContain('.ag-trend-line{fill:none;stroke:currentColor');
+expect(css).not.toMatch(/\.ag-trend[^{]*\{[^}]*animation/);
+expect(css).not.toContain('ag-trend-pulse');
+});
+
+test('the public page passes battery.history through, and opening the battery shows the chart', async () => {
+const { PA, H, els } = page();
+const body = { success: true, ...pub.publicAgents(cleanSnap(), undefined, null, tasks()) };
+body.battery.history = three();
+expect(PA.adapt(body).battery.history).toEqual(three());
+await PA.start({ fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(body) }), now: () => NOW, setInterval: () => 0 }).first;
+expect(els['pa-agents'].innerHTML).toContain('class="ag-batt');
+const btn = { getAttribute: k => (k === 'data-ag' ? 'battery' : null), classList: { contains: () => false, add() {}, remove() {} } };
+els['pa-agents'].on.click[0]({ target: { closest: sel => (sel === '[data-ag]' ? btn : null) } });
+expect(els['pa-detail'].innerHTML).toContain('<h4>趨勢（近 24 小時／7 天）</h4>');
+expect(els['pa-detail'].innerHTML).toContain('<polyline class="ag-trend-line"');
+expect(els['pa-detail'].innerHTML).toContain('共 3 筆');
+expect(els['pa-detail'].innerHTML).not.toContain('muse-1');
+});
+
+test('hub-data.js passes the /data batteryHistory through to the shared renderer', () => {
+const window = {};
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-data.js'), 'utf8'),
+{ window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, Map, isFinite, console });
+const D = window.HubData;
+const h = three();
+const snap = cleanSnap();
+D.sources = { imports: { collectors: { agents: { agents: snap, collectedAt: NOW, importedAt: NOW,
+holder: 'muse-2', tasks: { visible: true, items: [] }, batteryHistory: h } } } };
+const data = D.agents();
+expect(data.batteryHistory).toEqual(h);
+expect(data.snapshot).toBe(snap);
+expect(data.holder).toBe('muse-2');
+D.sources.imports.collectors.agents.batteryHistory = undefined;
+expect(D.agents().batteryHistory).toBeNull();
 });
 });

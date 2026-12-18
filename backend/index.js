@@ -26149,6 +26149,8 @@ app.use('/api/dot-progress', require('./dot-progress').createRouter(() => chatPo
 // 公開版 Agent 動態（Hank 2026-12-15）：作品集 /AiHankApps/agents/ 讀的公開唯讀端點，不用登入；照白名單從中樞那份快照重組，
 // 記憶體快取 60 秒（aihankapps-public-agents.js）。
 app.use('/api/aihankapps/agents', aihankappsPublicAgents.createRouter({ getPool: () => chatPool }));
+// 總電量歷史序列（看板 #229）：每 15 分鐘記一筆總電量%，保留 7 天，供兩處趨勢圖共用；AIHANKAPPS_BATTERY_HISTORY_COLLECTOR=0 只供 API、不記錄。
+if (process.env.AIHANKAPPS_BATTERY_HISTORY_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsPublicAgents.startBatteryHistoryRecorder(() => chatPool);
 app.use('/api/taaze-demo-share', taazeDemoRouters.adminRouter);
 
 /**

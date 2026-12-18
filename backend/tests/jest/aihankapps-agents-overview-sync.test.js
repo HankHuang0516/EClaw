@@ -16,6 +16,7 @@ const request = require('supertest');
 const pub = require('../../aihankapps-public-agents');
 
 const NOW = Date.UTC(2026, 11, 17, 5, 0, 0);
+const HOUR = 3600000;
 const SECRET = 'SECRET_TASK_TITLE_do_not_copy';
 const snap = () => ({
     v: 1, asOf: NOW,
@@ -158,7 +159,7 @@ for (const word of ['usage', 'leftPct', 'extraLeft', 'done24h', SECRET, 'group',
 test('empty and usage-less snapshots do not crash and count zero the same way', async () => {
         expect(pub.publicAgents(null, undefined, 'muse-2'))
             .toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 },
-                battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 },
+                battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0, history: null },
 nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
         const { PA, H } = page();
 const { PA: PA2, els } = page();
@@ -194,7 +195,7 @@ expect(withSeat.body.tasks).toEqual({ visible: true, items: [] }); // the fake p
         expect(noSeat.body.holder).toBeNull();
         expect(noSeat.body.nodes.length).toBeGreaterThan(0); // the map survives; only the merged circle is off
         expect(noSeat.body.tasks).toEqual({ visible: true, items: [] });
-expect(selects).toBe(3); // snapshot (42P01) + fallback snapshot + loadCompact's prepare advisory lock
+expect(selects).toBe(4); // snapshot (42P01) + fallback snapshot + battery history + loadCompact's prepare advisory lock
 expect(pools[1].taskReads).toBe(1); // the task list rides its own pool.query read
     });
 });
@@ -206,7 +207,7 @@ describe('#199 battery sync', () => {
         const hubBatt = H.batteryOf(s.nodes);
         const answer = pub.publicAgents(s, undefined, 'muse-2', tasks());
         expect(answer.battery.pct).toBe(hubBatt.pct);
-        expect(answer.battery).toEqual({ pct: hubBatt.pct, muses: 4, counted: 3, missing: 1, extraMissing: 0 });
+        expect(answer.battery).toEqual({ pct: hubBatt.pct, muses: 4, counted: 3, missing: 1, extraMissing: 0, history: null });
         // by hand: only muse-1 has a known pool (7e9, cap = left), so weeklyUnit = 7e9;
         // pct = 100*((0.23+0+0.4)*7e9 + 7e9) / (3*7e9 + 7e9) = 100*1.63/4 = 40.8 (40.75 rounds to 40.8)
         expect(hubBatt.pct).toBe(40.8);
@@ -247,5 +248,47 @@ describe('#199 battery sync', () => {
         expect(pub.publicAgents(s).battery.pct).toBeNull();
         expect(H.batteryHtml(H.batteryOf(s.nodes))).toContain('讀不到');
         expect(H.batteryHtml(null)).toContain('讀不到');
+    });
+});
+
+describe('#229 battery trend sync', () => {
+    const history = { firstAt: NOW - 6 * 24 * HOUR,
+        points24h: [[NOW - 20 * HOUR, 42], [NOW - 10 * HOUR, 38], [NOW - HOUR, 41]],
+        points7d: [[NOW - 6 * 24 * HOUR, 55], [NOW - 20 * HOUR, 42], [NOW - 10 * HOUR, 38], [NOW - HOUR, 41]] };
+
+    test('the 24h/7d trend is the same chart and numbers on the hub and the public page', () => {
+        const H = hub();
+        const s = snap(); // hub snapshot: real per-muse usage in, trend out
+        const answer = pub.publicAgents(s, undefined, 'muse-2', tasks(), history);
+        expect(answer.battery.history).toEqual(history);
+        expect(answer.battery.pct).toBe(H.batteryOf(s.nodes).pct);
+        const hubDetail = H.batteryDetail(s, H.batteryOf(s.nodes), 'hub', history);
+        const { PA } = page();
+        const pubSnap = PA.adapt(answer).snapshot;
+        const pubDetail = H.batteryDetail(pubSnap, answer.battery, 'public', answer.battery.history);
+        // the trend section is byte-identical on both sides (same series, same renderer, same asOf)
+        const grab = html => { const start = html.indexOf('<h4>趨勢'); const end = html.indexOf('<h4>各 muse 明細</h4>', start); return end < 0 ? html.slice(start) : html.slice(start, end); };
+        expect(grab(pubDetail)).toBe(grab(hubDetail));
+        expect(grab(hubDetail)).toContain('<polyline class="ag-trend-line"');
+        // the chart's numbers are the series' numbers: min 38, max 55, latest 41
+        expect(grab(hubDetail)).toContain('最低 38%');
+        expect(grab(hubDetail)).toContain('最高 55%');
+        expect(grab(hubDetail)).toContain('最新 41%');
+        // the public side still carries no individual usage anywhere
+        expect(JSON.stringify(answer.battery.history)).not.toContain('7000000000');
+        expect(pubDetail).not.toContain('muse-1');
+        expect(pubDetail).not.toContain('每週 23%');
+    });
+
+    test('no history yet: both places say 資料不足 with the same words, never a chart', () => {
+        const H = hub();
+        const s = snap();
+        const answer = pub.publicAgents(s, undefined, 'muse-2', tasks());
+        expect(answer.battery.history).toBeNull();
+        expect(H.batteryDetail(s, H.batteryOf(s.nodes), 'hub', answer.battery.history))
+            .toContain('資料不足（歷史序列讀不到，不編造）');
+        const { PA } = page();
+        expect(H.batteryDetail(PA.adapt(answer).snapshot, answer.battery, 'public', answer.battery.history))
+            .toContain('資料不足（歷史序列讀不到，不編造）');
     });
 });
