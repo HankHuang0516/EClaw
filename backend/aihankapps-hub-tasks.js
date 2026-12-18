@@ -693,9 +693,11 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         const coder = task.coder || (task.kind === 'code' ? 'dot' : null);
-        if (actor !== coder && actor !== holder && !['commander', 'admin'].includes(actor)) {
+        // 12/18 escalate-1014: the second PR of a multi-PR card (title「看板 #N」) kept missing prUrls after the
+        // first one merged; the console now attaches it itself, so it may attach like the seat can.
+        if (actor !== coder && actor !== holder && !['commander', 'console', 'admin'].includes(actor)) {
             fail('TASK_FORBIDDEN', transitionDetail(task, task.status, 'pr_url_attach_forbidden', holder,
-                { whoCanAttach: [coder, holder, 'commander', 'admin'].filter(Boolean) }));
+                { whoCanAttach: [coder, holder, 'commander', 'console', 'admin'].filter(Boolean) }));
         }
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
