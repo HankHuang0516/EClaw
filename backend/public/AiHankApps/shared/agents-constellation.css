@@ -250,5 +250,13 @@
 .ag-batt.t-low{color:#fb923c;border-color:rgba(251,146,60,.65)}
 .ag-batt.t-crit{color:#f87171;border-color:rgba(248,113,113,.85);box-shadow:0 0 0 1px rgba(248,113,113,.35)}
 .ag-batt.t-dim{color:var(--ag-dim)}
+/* 總電量趨勢圖（看板 #229）：純 SVG 折線，靜態、無動畫；寬度跟著明細欄走（viewBox 等比縮放），
+   360/390/1280 都不溢出。線色跟最新電量的分級走（.t-ok 等本來就有的分級色），軸標用次要文字色。 */
+.ag-trend{margin:2px 0 0}
+.ag-trend h5{margin:2px 0 4px;font-size:12px;font-weight:600;color:var(--ag-ink-2)}
+.ag-trend-svg{display:block;width:100%;height:auto;min-width:0}
+.ag-trend-line{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.ag-trend-lab{fill:var(--ag-ink-2);font-size:9px;font-family:var(--mono,ui-monospace,monospace)}
+.ag-trend .ag-note{margin:4px 0 8px;font-size:12px;line-height:1.6;color:var(--ag-ink-2)}
 .t-low{color:#fb923c}.t-crit{color:#f87171}
 .b-low{background:#fb923c}.b-crit{background:#f87171}
