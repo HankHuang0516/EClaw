@@ -12,13 +12,9 @@
 .ag-body{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
 /* 掃描光束是一個轉動的方框，轉到斜的時候四個角會超出星圖；橫向裁掉，窄畫面才不會多出左右捲動 */
 .ag-stage-wrap{flex:999 1 520px;min-width:0;overflow-x:clip}
-.ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;touch-action:pan-y;
+.ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
   background-size:auto,32px 32px,32px 32px}
-.ag-stage:focus-visible{outline:2px solid #fde68a;outline-offset:3px}
-/* 宇宙 3D（看板 #230）：星空畫布在節點之下、不接事件；可拖曳旋轉時才顯示抓手游標（減少動態時不轉、也不顯示） */
-.ag-space{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-@media (prefers-reduced-motion:no-preference){.ag-stage{cursor:grab}.ag-stage.is-drag{cursor:grabbing}}
 .ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
 .ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16)}
 .ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
@@ -254,5 +250,13 @@
 .ag-batt.t-low{color:#fb923c;border-color:rgba(251,146,60,.65)}
 .ag-batt.t-crit{color:#f87171;border-color:rgba(248,113,113,.85);box-shadow:0 0 0 1px rgba(248,113,113,.35)}
 .ag-batt.t-dim{color:var(--ag-dim)}
+/* 總電量趨勢圖（看板 #229）：純 SVG 折線，靜態、無動畫；寬度跟著明細欄走（viewBox 等比縮放），
+   360/390/1280 都不溢出。線色跟最新電量的分級走（.t-ok 等本來就有的分級色），軸標用次要文字色。 */
+.ag-trend{margin:2px 0 0}
+.ag-trend h5{margin:2px 0 4px;font-size:12px;font-weight:600;color:var(--ag-ink-2)}
+.ag-trend-svg{display:block;width:100%;height:auto;min-width:0}
+.ag-trend-line{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.ag-trend-lab{fill:var(--ag-ink-2);font-size:9px;font-family:var(--mono,ui-monospace,monospace)}
+.ag-trend .ag-note{margin:4px 0 8px;font-size:12px;line-height:1.6;color:var(--ag-ink-2)}
 .t-low{color:#fb923c}.t-crit{color:#f87171}
 .b-low{background:#fb923c}.b-crit{background:#f87171}
