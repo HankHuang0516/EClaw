@@ -259,6 +259,34 @@
       return data;
     }
 
+    // #243: upload HubPhoto-prepared JPEGs as task attachments, one by one.
+    // Already-uploaded photos are consumed so a failure retry ("重新傳送")
+    // never duplicates them; the rest stay selected with the draft text.
+    async function uploadPhotos(id, photo) {
+      if (photo.processing()) throw new Error('照片還在處理中，處理好再送出。');
+      const ready = photo.ready();
+      let sent = 0;
+      try {
+        for (const item of ready) {
+          const response = await fetch(endpoint + '/' + encodeURIComponent(id) +
+            '/attachments?filename=' + encodeURIComponent(item.name), {
+            method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: controller.signal,
+            headers: { 'Content-Type': 'image/jpeg' }, body: item.blob
+          });
+          const data = await response.json().catch(() => null);
+          if(response.status===401) drafts.clear();
+          if (!response.ok || data?.success !== true) {
+            const errorCode = data?.code || data?.error?.code || data?.error;
+            throw new Error(errors[errorCode] || '照片上傳失敗，文字和剩下的照片都還在，按原按鈕重新傳送。');
+          }
+          sent++;
+        }
+      } finally {
+        photo.consume(sent);
+      }
+      return sent;
+    }
+
     function paint() {
       const activeStatuses=cancelled.checked?[...statuses,['cancelled','已取消']]:statuses;
       if(!activeStatuses.some(([id])=>id===selected)) selected='open';
@@ -367,10 +395,19 @@
       const repo=field(form,'程式庫（選填）','repo');
       const kind=field(form,'類型','kind',{values:Object.entries(kinds),value:'code'});
       const priority=field(form,'優先順序','priority',{values:priorities.map(p=>[p,p]),value:'P2'});
+      const photo=window.HubPhoto.create({maxBytes:2*1024*1024,maxCount:10});
+      photo.bindPaste(req); photo.bindPaste(acc);
+      form.append(photo.el);
+      let createdId=null; // photo retry must not create a second card
       formAction(form,'建立任務',async()=>{
-        const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
-        if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
-        await api('',payload);
+        if(!createdId){
+          const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
+          if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
+          const data=await api('',payload);
+          createdId=data.task?.id;
+          if(photo.ready().length && !Number.isSafeInteger(createdId)) throw new Error('任務已建立，但讀不到卡號，照片還在上面，請到卡片裡加照片。');
+        }
+        if(photo.ready().length) await uploadPhotos(createdId,photo);
         for(const key of ['title','requirements','acceptance']) drafts.set('task-create-'+key,'');
         dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
       });
@@ -424,26 +461,12 @@
           body.append(grid);
         } else body.append(node('p','task-board-meta','目前沒有附件。'));
         if(!readOnly&&!['accepted','cancelled'].includes(t.status)){
-          const uploadForm=node('form','task-form'), fileLabel=node('label','task-field','上傳截圖（png／jpg／webp，單張最多 2 MB）'),
-            file=node('input');
-          file.type='file'; file.accept='image/png,image/jpeg,image/webp';
-          fileLabel.append(file); uploadForm.append(fileLabel);
-          formAction(uploadForm,'上傳附件',async()=>{
-            const picked=file.files?.[0];
-            if(!picked) throw new Error('請先選一張截圖。');
-            if(picked.size>2*1024*1024) throw new Error(errors.TASK_ATTACHMENT_SIZE);
-            // Raw image bytes, not base64 JSON: the global JSON parser ahead of the hub
-            // router caps bodies at 100 kb and would refuse real screenshots.
-            const response=await fetch(endpoint+'/'+encodeURIComponent(id)+'/attachments?filename='+encodeURIComponent(picked.name),{
-              method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
-              headers:{'Content-Type':picked.type},body:picked
-            });
-            const data=await response.json().catch(()=>null);
-            if(response.status===401) drafts.clear();
-            if(!response.ok || data?.success!==true) {
-              const errorCode=data?.code || data?.error?.code || data?.error;
-              throw new Error(errors[errorCode] || '目前無法上傳附件。');
-            }
+          const uploadForm=node('form','task-form');
+          const uploadPhoto=window.HubPhoto.create({maxBytes:2*1024*1024,maxCount:10});
+          uploadForm.append(node('p','task-board-meta','加照片到這張卡（自動轉 JPEG、單張最多 2 MB）'),uploadPhoto.el);
+          formAction(uploadForm,'上傳照片',async()=>{
+            if(!uploadPhoto.ready().length) throw new Error('請先選照片，或看照片旁邊的說明。');
+            await uploadPhotos(id,uploadPhoto);
             if(dialog.open && seq===detailSeq) await showDetail(id,opener);
           });
           body.append(uploadForm);
@@ -472,12 +495,20 @@
         body.append(history);
 
         const form=node('form','task-form');
-        const note=field(form,'新增進度備註','note',{multiline:true,required:true});
+        const note=field(form,'新增進度備註（可只加照片）','note',{multiline:true});
         note.id='task-note-'+id;
         drafts.bind(note,'task-note-'+id);
+        const notePhoto=window.HubPhoto.create({maxBytes:2*1024*1024,maxCount:10});
+        notePhoto.bindPaste(note);
+        form.append(notePhoto.el);
+        let notePosted=false; // photo retry must not post the note twice
         formAction(form,'儲存備註',async()=>{
-          if(!note.value.trim()) throw new Error('請輸入備註。');
-          await api('/'+encodeURIComponent(id)+'/note',{note:note.value.trim()});
+          if(!notePosted){
+            if(!note.value.trim() && !notePhoto.ready().length) throw new Error('請輸入備註或選照片。');
+            if(note.value.trim()) await api('/'+encodeURIComponent(id)+'/note',{note:note.value.trim()});
+            notePosted=true;
+          }
+          if(notePhoto.ready().length) await uploadPhotos(id,notePhoto);
           drafts.set('task-note-'+id,'');
           await reload().catch(error=>{status.textContent=error.message;});
           if(dialog.open && seq===detailSeq) await showDetail(id,opener);

@@ -184,8 +184,10 @@
     const chatSend = node('button', 'btn commander-chat-send', '送出');
     chatSend.type = 'button';
     chatForm.append(chatInput, chatSend);
-    const chatPreview = node('div', 'commander-chat-preview'); chatPreview.hidden = true;
-    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatPreview, chatForm);
+    // #243: shared add-photos picker (album/camera, file pick, drag-drop, paste).
+    const chatPhoto = window.HubPhoto.create({ maxBytes: 2 * 1024 * 1024, maxCount: 10 });
+    chatPhoto.bindPaste(chatInput);
+    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatPhoto.el, chatForm);
     // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
     // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
     // only the title row shows; the toggle expands the full summary in place.
@@ -479,77 +481,57 @@
         }
       }
     }
-    const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
-    const CHAT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-    let pendingImage = null; // { file }
-    function clearPendingImage() {
-      pendingImage = null;
-      chatPreview.hidden = true;
-      chatPreview.replaceChildren();
-    }
-    function showPendingImage(file) {
-      clearPendingImage();
-      const pending = { file };
-      pendingImage = pending;
-      const img = node('img', 'commander-chat-preview-img');
-      img.alt = '待送出的圖片預覽';
-      const remove = node('button', 'btn commander-chat-preview-remove', '移除圖片');
-      remove.type = 'button';
-      remove.addEventListener('click', () => { clearPendingImage(); chatNote.textContent = ''; });
-      chatPreview.append(img, remove);
-      chatPreview.hidden = false;
-      // Hank #151/#152: the hub page CSP is img-src 'self' data: https: — a
-      // blob: object URL preview is blocked there (it only worked in the
-      // local mirror without CSP), so the preview silently never showed
-      // while sending still worked. A data: URL is allowed; keep the File
-      // itself for the raw upload, and keep remove/send usable if reading
-      // the preview fails.
-      const reader = new window.FileReader();
-      reader.onload = () => { if (pendingImage === pending) img.src = reader.result; };
-      reader.onerror = () => { if (pendingImage === pending) chatNote.textContent = '圖片預覽失敗，但仍可送出或移除'; };
-      reader.readAsDataURL(file);
-    }
-    chatInput.addEventListener('paste', event => {
-      const items = event.clipboardData && event.clipboardData.items;
-      if (!items) return;
-      for (const item of items) {
-        if (item.kind !== 'file') continue;
-        event.preventDefault();
-        const file = item.getAsFile();
-        if (!file || !CHAT_IMAGE_TYPES.includes(file.type)) {
-          chatNote.textContent = '只能貼上 PNG、JPEG、GIF 或 WebP 圖片';
-          return;
-        }
-        if (file.size > CHAT_IMAGE_MAX) {
-          chatNote.textContent = '圖片太大了，上限 3MB';
-          return;
-        }
-        showPendingImage(file);
-        chatNote.textContent = '已貼上圖片，送出前可以移除';
-        return;
-      }
-    });
+    // #243: photos are converted to JPEG <=2MB by HubPhoto before upload;
+    // the server still checks magic bytes and its own 3MB cap. Multiple
+    // photos go as consecutive image messages (text rides the first) so
+    // every photo is attached to a message and survives refresh. A failure
+    // keeps the text and the not-yet-sent photos for "重新傳送".
     chatSend.addEventListener('click', async () => {
       const body = chatInput.value.trim();
-      if (!body && !pendingImage) return;
-      const epoch = chatEpoch; const pending = pendingImage;
+      const ready = chatPhoto.ready();
+      if (chatPhoto.processing()) { chatNote.textContent = '照片還在處理中，處理好再送出'; return; }
+      if (!body && !ready.length) {
+        if (chatPhoto.failed().length) chatNote.textContent = '選的照片沒有準備好的，請看照片旁邊的說明或移除後重新選';
+        return;
+      }
+      const epoch = chatEpoch;
       chatSend.disabled = true;
+      let sent = 0;
       try {
-        const data = pending ? await apiRaw('/commander/chat/image', new Blob([JSON.stringify({ body, type: pending.file.type }) + '\n', pending.file], { type: 'application/octet-stream' })) : await chatApi('/commander/chat', { body });
-        if (epoch !== chatEpoch || disposed || pendingImage !== pending) return;
-        chatMessages.set(data.message.id, data.message);
-        chatSeq = Math.max(chatSeq, data.message.seq);
+        if (!ready.length) {
+          const data = await chatApi('/commander/chat', { body });
+          if (epoch !== chatEpoch || disposed) return;
+          chatMessages.set(data.message.id, data.message);
+          chatSeq = Math.max(chatSeq, data.message.seq);
+        } else {
+          for (const [index, item] of ready.entries()) {
+            const data = await apiRaw('/commander/chat/image',
+              new Blob([JSON.stringify({ body: index === 0 ? body : '', type: 'image/jpeg' }) + '\n', item.blob],
+                { type: 'application/octet-stream' }));
+            if (epoch !== chatEpoch || disposed) return;
+            chatMessages.set(data.message.id, data.message);
+            chatSeq = Math.max(chatSeq, data.message.seq);
+            sent++;
+          }
+        }
         chatInput.value = '';
-        drafts.set('commander-chat', ''); clearPendingImage();
+        drafts.set('commander-chat', '');
+        chatPhoto.consume(sent);
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat(false, { stick: true }); // own send always goes to bottom
-      } catch (error) { if (!error || !error.stale) chatNote.textContent = '送出失敗，請再試一次'; }
+      } catch (error) {
+        chatPhoto.consume(sent);
+        if (sent > 0) { chatInput.value = ''; drafts.set('commander-chat', ''); }
+        if (!error || !error.stale) chatNote.textContent = sent > 0
+          ? '已送出 ' + sent + ' 張，剩下的照片還在上面，按「送出」重新傳送'
+          : '送出失敗，文字和照片都還在，按「送出」重新傳送';
+      }
       chatSend.disabled = false;
     });
     let disposed = false;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
-    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; chatInput.value = ''; drafts.set('commander-chat', ''); clearPendingImage(); renderChat(true); };
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
     document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;
