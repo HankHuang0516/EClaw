@@ -1404,6 +1404,10 @@ describe('#135 attach a replacement prUrl while reviewing', () => {
         const res = await attach(client, 1, 'admin', 'https://github.com/example/demo/pull/45').expect(200);
         expect(res.body.task.currentPrUrl).toBe('https://github.com/example/demo/pull/45');
         expect(res.body.task.prUrls).toHaveLength(4);
+        // 12/18 escalate-1014: the console attaches a second PR whose title names the card
+        const byConsole = await attach(client, 1, 'console', 'https://github.com/example/demo/pull/46').expect(200);
+        expect(byConsole.body.task.currentPrUrl).toBe('https://github.com/example/demo/pull/46');
+        expect(byConsole.body.task.prUrls).toHaveLength(5);
     });
 
     test('counterexamples: reviewer/other muse 403, bad format and repo mismatch 400 with reasons', async () => {
