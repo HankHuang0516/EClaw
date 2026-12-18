@@ -206,7 +206,9 @@
       // 圓裡的兩行字（簡稱、每週剩餘）用一般文字疊在圓上：圓縮小時字不跟著縮到看不見（窄畫面只留簡稱）
       '<span class="ag-nt" aria-hidden="true"><b>' + esc(short(n.label)) + '</b><i class="t-' + usageTone(u) + '">' + (u ? u.leftPct + '%' : esc(n.work && n.work.done24h != null ? num(n.work.done24h) : '')) + '</i></span>';
   }
-  const short = label => { const m = /^muse-(\d+)$/i.exec(label); return m ? 'M' + m[1] : label.length > 6 ? label.slice(0, 6) : label; };
+  // 看板 #197：公開頁節點標籤是「Muse 10」形式（中樞是 muse-10），兩種都要認成 M10；
+  // 只認 muse-10 時「Muse 10」長度 >6 會被切成「Muse 1」，Muse 10-16 與中心 holder 全撞名。
+  const short = label => { const m = /^muse[\s-]?(\d+)$/i.exec(label); return m ? 'M' + m[1] : label.length > 6 ? label.slice(0, 6) : label; };
   function sats(n) {
     const w = n.work || {}, k = w.done24h ? clamp(Math.ceil(w.done24h / 8), 1, 6) : 0;
     let h = '';
@@ -776,9 +778,12 @@
       (taskError(data) ? '任務讀不到（後端讀取失敗），稍後重讀再看' : '登入後可看任務') + '</p></section>';
     const sorted = sortTaskFlow(items, now);
     const open = sorted.filter(isOpenTask), closed = sorted.filter(t => !isOpenTask(t));
+    // 看板 #197：公開端點附 closedTotal（loadCompact 回傳的已結案總數）時用它——被位元組上限
+    // 丟掉的已結案卡仍計入；中樞資料無此欄位時維持原算法。
+    const closedCount = (data && typeof data.closedTotal === 'number') ? data.closedTotal : closed.length;
     return '<section class="ag-tflow"><div class="ag-tflow-h"><h3>任務流</h3></div>' +
       (open.length ? open.map(t => taskRowHtml(t, now)).join('') : '<p class="ag-empty">目前沒有未結案任務</p>') +
-      (closed.length ? '<details class="ag-tclosed"><summary>近 24 小時結案（' + closed.length + '）</summary>' +
+      (closed.length ? '<details class="ag-tclosed"><summary>近 24 小時結案（' + closedCount + '）</summary>' +
         closed.map(t => taskRowHtml(t, now)).join('') + '</details>' : '') + '</section>';
   }
   function taskDetailHtml(t, now, mode) {
