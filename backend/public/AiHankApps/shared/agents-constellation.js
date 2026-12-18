@@ -112,8 +112,61 @@
       extraCapTotal: rows.reduce((s, r) => s + r.extraCap, 0),
       perMuse: rows };
   }
-  const batteryTone = pct => (pct == null ? 'dim' : pct > 30 ? 'ok' : pct > 10 ? 'warn' : 'bad');
-  const batteryLabel = pct => (pct == null ? '讀不到' : pct > 30 ? '充足' : pct > 10 ? '要留意' : '低電量');
+  // 手機電量分級（看板 #224，Hank #175）：以畫面顯示的整數%判級，數字、填充寬度、顏色、狀態字
+  // 永遠同一級，不會出現「50% 卻是綠色」這種不一致。門檻：>50 充足（綠）、21–50 留意（黃）、
+  // 11–20 低電量（橘）、≤10 危急（紅）；讀不到 dim。狀態字一直顯示，不只靠顏色（色盲可辨）。
+  const batteryShown = pct => (pct == null ? null : Math.round(clamp(pct, 0, 100)));
+  const batteryTone = pct => { const s = batteryShown(pct);
+    return s == null ? 'dim' : s > 50 ? 'ok' : s > 20 ? 'warn' : s > 10 ? 'low' : 'crit'; };
+  const batteryLabel = pct => { const s = batteryShown(pct);
+    return s == null ? '讀不到' : s > 50 ? '充足' : s > 20 ? '留意' : s > 10 ? '低電量' : '危急'; };
+  const BATTERY_LEVELS = '分級（照顯示的整數%）：51–100% 充足（綠）・21–50% 留意（黃）・11–20% 低電量（橘）・0–10% 危急（紅）。';
+  const durText = hours => {
+    if (hours == null || !isFinite(hours) || hours < 0) return '—';
+    if (hours < 1) return '約 ' + Math.max(1, Math.round(hours * 60)) + ' 分鐘';
+    if (hours < 48) return '約 ' + (Math.round(hours * 10) / 10) + ' 小時';
+    const d = Math.floor(hours / 24), h = Math.round(hours - d * 24);
+    return '約 ' + d + ' 天' + (h ? ' ' + h + ' 小時' : '');
+  };
+  // 預估與重置（看板 #224 多做清單）：只用快照裡真的有的欄位——各 muse usage.perHour（每小時消耗的
+  // 當週%）與 usage.resetAt。公開頁節點沒有 usage，這裡自然算不出來，明細誠實標資料不足，不編造。
+  // 方法：總消耗速率＝Σ(perHour/100 × 當週額度等值)（無額外池資料時改用%空間：平均 perHour 對平均剩%）；
+  // 剩餘等值÷速率＝約可用時數。誤差：速率只涵蓋有 perHour 的 muse，未涵蓋者假設不消耗，預估偏樂觀；
+  // 實際消耗隨工作量變動，且先到重置時額度會回復、預估不跨重置。
+  function batteryForecast(nodes, battery, asOf) {
+    const byId = {};
+    (nodes || []).filter(isMuse).forEach(n => { byId[n.id] = n; });
+    const rows = battery && battery.perMuse ? battery.perMuse : [];
+    const unit = battery ? battery.weeklyUnit : null;
+    let nextResetAt = null, lastResetAt = null, fastest = null, rateSum = 0, rateCount = 0;
+    for (const r of rows) {
+      const u = (byId[r.id] || {}).usage || {};
+      const reset = fin(u.resetAt);
+      if (reset != null) {
+        if (asOf && reset > asOf) nextResetAt = nextResetAt == null ? reset : Math.min(nextResetAt, reset);
+        else lastResetAt = lastResetAt == null ? reset : Math.max(lastResetAt, reset);
+      }
+      const perHour = fin(u.perHour);
+      if (perHour != null && perHour > 0) {
+        rateCount++;
+        rateSum += unit ? perHour / 100 * unit : perHour;
+        if (!fastest || perHour > fastest.perHour) fastest = { id: r.id, label: r.label, perHour };
+      }
+    }
+    let hoursLeft = null, hoursTo20 = null;
+    if (battery && battery.pct != null && rows.length && rateSum > 0) {
+      let remain, total, rate = rateSum;
+      if (unit) {
+        remain = rows.reduce((s, r) => s + r.leftPct / 100 * unit + r.extraLeft, 0);
+        total = rows.reduce((s, r) => s + unit + r.extraCap, 0);
+      } else { remain = battery.pct; total = 100; rate = rateSum / rateCount; }
+      if (total > 0 && rate > 0) {
+        hoursLeft = remain / rate;
+        hoursTo20 = Math.max(0, (remain - 0.2 * total) / rate);
+      }
+    }
+    return { nextResetAt, lastResetAt, fastest, rateCount, counted: rows.length, hoursLeft, hoursTo20 };
+  }
 
   // ---- 版面：從資料算位置與大小（單位都是星圖邊長的百分比，0–100；不看畫面寬度） ----------------
   // Agent 再多也不互相壓到（2026-12-15 回報「Agent 動態沒有 11 以上的 muse」，Muse 會開到 30 個）：
@@ -355,21 +408,22 @@
       '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
       (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
   }
-  // 右上角電量鈕（看板 #199）：電量圖示＋%，兩處同位置同數字；點了開明細（batteryDetail），
-  // 懸停 title 先看一句摘要。讀不到就寫「讀不到」，不畫假的填充。
+  // 右上角電量鈕（看板 #199＋#224 手機電量樣式）：電池外框＋正極頭，內部填充寬度與顯示的整數%
+  // 嚴格成比例（內寬 23 單位 × 整數%），旁邊整數%＋狀態字一直顯示，不只靠顏色；兩處同位置同數字，
+  // 點了開明細（batteryDetail），懸停 title 先看一句摘要。讀不到就寫「讀不到」，不畫假的填充。
+  // 低電量／危急用靜態邊框加強，不閃爍（#224：醒目但不嚇人、reduced-motion 也不必特別處理）。
   function batteryHtml(battery) {
-    const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct);
-    const fill = pct == null ? 0 : clamp(pct, 0, 100);
+    const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct), shown = batteryShown(pct);
     const tip = pct == null ? '總電量讀不到（用量資料還沒讀到）'
-      : '總電量 ' + Math.round(pct) + '%（' + batteryLabel(pct) + '）：全體 muse 當週額度＋額外 token 換算，點看明細';
+      : '總電量 ' + shown + '%（' + batteryLabel(pct) + '）：全體 muse 當週額度＋額外 token 換算，點看明細';
     return '<button type="button" class="ag-batt t-' + tone + '" data-ag="battery" title="' + esc(tip) + '"' +
       ' aria-label="' + esc(tip) + '">' +
       '<svg class="ag-batt-ic" viewBox="0 0 34 18" aria-hidden="true">' +
       '<rect x="1" y="2" width="28" height="14" rx="3.5" class="ag-batt-shell"/>' +
-      (pct == null ? '' : '<rect x="3.5" y="4.5" width="' + (23 * fill / 100).toFixed(1) + '" height="9" rx="1.8" class="ag-batt-fill b-' + tone + '"/>') +
+      (pct == null ? '' : '<rect x="3.5" y="4.5" width="' + (23 * shown / 100).toFixed(2) + '" height="9" rx="1.8" class="ag-batt-fill b-' + tone + '" data-pct="' + shown + '"/>') +
       '<rect x="30.5" y="6" width="2.8" height="6" rx="1.2" class="ag-batt-cap"/></svg>' +
-      '<b>' + (pct == null ? '讀不到' : Math.round(pct) + '%') + '</b>' +
-      (tone === 'bad' ? '<em>低電量</em>' : '') + '</button>';
+      '<b>' + (pct == null ? '讀不到' : shown + '%') + '</b>' +
+      (pct == null ? '' : '<em>' + batteryLabel(pct) + '</em>') + '</button>';
   }
   const BATTERY_FORMULA = '換算方式：電量% ＝ 100 × Σ（當週剩% × 當週額度等值 ＋ 額外剩餘 token）÷ Σ（當週額度等值 ＋ 額外池大小）。' +
     '額外池大小由剩餘量與已用%推回（剩餘 ÷（1 − 已用%））；當週額度等值不寫死，取全體 muse 額外池大小的中位數，' +
@@ -377,8 +431,8 @@
     '讀不到用量的 muse 不計入（下面有計數），額外剩多少讀不到的 muse 額外部分不計入，不編造數字。';
   function batteryDetail(snap, battery, mode) {
     const pub = mode === 'public';
-    const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct);
-    const stats = [stat('總電量', pct == null ? '讀不到' : Math.round(pct) + '%（' + batteryLabel(pct) + '）'),
+    const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct), shown = batteryShown(pct);
+    const stats = [stat('總電量', pct == null ? '讀不到' : shown + '%（' + batteryLabel(pct) + '）'),
       stat('計入的 muse', (battery ? battery.counted : 0) + ' / ' + (battery ? battery.muses : 0) + ' 位')];
     if (battery && battery.missing) stats.push(stat('用量讀不到', battery.missing + ' 位（不計入）'));
     if (battery && battery.extraMissing) stats.push(stat('額外讀不到', battery.extraMissing + ' 位（額外不計入）'));
@@ -388,6 +442,22 @@
       stats.push(stat('額外池大小合計', big(battery.extraCapTotal) + ' token'));
       stats.push(stat('當週額度等值', battery.weeklyUnit == null ? '無額外池資料，以當週%平均計' : big(battery.weeklyUnit) + ' token（額外池中位數）'));
     }
+    // 預估／重置／趨勢（#224 多做清單）：算得出來才顯示數字，算不出來誠實標資料不足，不編造。
+    // 公開頁節點沒有 usage（個別速率與重置時間不外洩），預估與重置只在中樞明細；趨勢兩處都沒有
+    // 歷史序列可畫，一律誠實標示。消耗最快只在中樞，公開只總量。
+    const fc = batteryForecast(snap.nodes, battery, snap.asOf);
+    if (fc.hoursLeft != null) {
+      stats.push(stat('預估可用', durText(fc.hoursLeft) + '（約可用到 ' + day(snap.asOf + fc.hoursLeft * HOUR) + ' ' + hhmm(snap.asOf + fc.hoursLeft * HOUR) + '）'));
+      stats.push(stat('照目前速度低於 20%', shown != null && shown <= 20 ? '已低於 20%'
+        : durText(fc.hoursTo20) + '後（約 ' + day(snap.asOf + fc.hoursTo20 * HOUR) + ' ' + hhmm(snap.asOf + fc.hoursTo20 * HOUR) + '）'));
+    } else {
+      stats.push(stat('預估可用', pub ? '資料不足（公開頁不帶個別消耗速率，不編造）' : '資料不足（快照沒有消耗速率，不編造）'));
+    }
+    if (fc.nextResetAt) stats.push(stat('下次重置', day(fc.nextResetAt) + ' ' + hhmm(fc.nextResetAt) + '（倒數 ' + durText((fc.nextResetAt - snap.asOf) / HOUR) + '）'));
+    else if (!pub) stats.push(stat('下次重置', '資料不足（快照沒有重置時間）'));
+    if (fc.lastResetAt) stats.push(stat('上次重置', day(fc.lastResetAt) + ' ' + hhmm(fc.lastResetAt)));
+    if (!pub && fc.fastest) stats.push(stat('消耗最快', fc.fastest.label + '（每小時約 ' + fc.fastest.perHour + '%）'));
+    stats.push(stat('趨勢（近 24 小時／7 天）', '資料不足（快照沒有歷史序列，無法繪製，不編造）'));
     stats.push(stat('資料時間', day(snap.asOf) + ' ' + hhmm(snap.asOf) + '（' + ago(snap.asOf) + '）'));
     let rows = '';
     if (!pub && battery && battery.perMuse && battery.perMuse.length) {
@@ -397,9 +467,13 @@
         '<span>' + (r.extraState === 'known' ? '額外 ' + big(r.extraLeft) + '／池 ' + big(r.extraCap) + (r.extraUsedPct != null ? '（已用 ' + r.extraUsedPct + '%）' : '（已用%讀不到）')
           : r.extraState === 'unread' ? '額外 讀不到（不計入）' : '額外 沒有') + '</span></button>').join('') + '</div>';
     }
-    return head('總電量', BATTERY_FORMULA + (pub ? '公開頁只顯示總電量與計數，不顯示個別 muse 用量。' : ''),
-      pct == null ? '讀不到' : Math.round(pct) + '%', tone) +
-      (pct == null ? '' : bar('總電量', pct, tone, tone === 'bad' ? '低電量：全體 muse 的當週額度與額外 token 都快用完了' : '')) +
+    const fcNote = fc.hoursLeft == null ? ''
+      : '預估方法：以各 muse 每小時消耗的當週%換算總速率，剩餘等值÷速率；速率涵蓋 ' + fc.rateCount + ' / ' + fc.counted +
+        ' 位，未涵蓋者假設不消耗，預估偏樂觀；實際消耗隨工作量變動，先到重置時額度會回復，預估不跨重置。';
+    return head('總電量', BATTERY_FORMULA + BATTERY_LEVELS + fcNote + (pub ? '公開頁只顯示總電量與計數，不顯示個別 muse 用量。' : ''),
+      pct == null ? '讀不到' : shown + '%', tone) +
+      (pct == null ? '' : bar('總電量', shown, tone, tone === 'crit' ? '危急：全體 muse 的當週額度與額外 token 都快用完了'
+        : tone === 'low' ? '低電量：全體 muse 的當週額度與額外 token 剩不多' : '')) +
       '<div class="ag-stats">' + stats.join('') + '</div>' + rows;
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
@@ -1259,5 +1333,5 @@
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
 })();
