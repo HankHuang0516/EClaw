@@ -1699,6 +1699,25 @@ describe('#173 non-code claimed/coding submit and verifying without mergeSha', (
         expect(() => tasks.decideTransition(base, OTHER, verify, HOLDER)).toThrow('TASK_TRANSITION');
     });
 
+    test('checker sending back a claimed non-code card gets a hint: just leave a note (12/18 #182)', () => {
+        const base = { id: 1, kind: 'verify', status: 'claimed', claimed_by: EXEC, coder: null, reviewer: CHECKER, pr_urls: [] };
+        const input = to => ({ to, note: '截圖沒附卡', evidence: null, prUrl: null, mergeSha: null });
+        for (const [status, to] of [['claimed', 'coding'], ['coding', 'claimed'], ['claimed', 'reopened']]) {
+            let err;
+            try { tasks.decideTransition({ ...base, status }, CHECKER, input(to), HOLDER); } catch (e) { err = e; }
+            expect(err && err.code).toBe('TASK_TRANSITION');
+            expect(err.detail.hint).toMatch(/留言寫清楚缺什麼/);
+        }
+        // others keep the bare refusal (no checker hint)
+        let other;
+        try { tasks.decideTransition(base, OTHER, input('coding'), HOLDER); } catch (e) { other = e; }
+        expect(other && other.detail && other.detail.hint).toBeUndefined();
+        // code cards: no checker hint
+        let code;
+        try { tasks.decideTransition({ ...base, kind: 'code', coder: 'muse-3' }, CHECKER, input('claimed'), HOLDER); } catch (e) { code = e; }
+        expect(code && code.detail && code.detail.hint).toBeUndefined();
+    });
+
     test('code cards unchanged: muse coder/reviewer cannot self-submit from claimed', async () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, requirements: '寫：muse-3｜驗：' + CHECKER }).expect(201);
