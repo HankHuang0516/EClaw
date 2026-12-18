@@ -4,7 +4,9 @@
    backend/public/AiHankApps/shared/agents-constellation.js + agents-constellation.css，不各維護複本。
    mode 'hub'（預設）顯示真實內容；mode 'public' 只吃公開端點給的遮蔽後資料：用量／復活／24 小時工作量／
    額外符元本來就不在公開資料裡所以不畫，總覽不列 24 小時上架，任務明細不連回看板，圖例與說明只寫公開頁
-   上真的畫得出來的東西。兩處的版面、節點／連線／總覽／任務流區塊與位置由同一套 layout/html 算。
+   上真的畫得出來的東西。例外是右上角總電量（看板 #199，Hank #161）：後端用同一公式彙總全體 muse 的
+   當週額度＋額外 token，只送總電量%與計數，兩處同位置同數字，公開明細不含個別 muse 用量。
+   兩處的版面、節點／連線／總覽／任務流區塊與位置由同一套 layout/html 算。
    外環弧＝每週剩餘用量、紫色內弧＝復活進度（這週過了多少）、光條流速＝溝通頻率、衛星＝24 小時工作量；
    每個節點與連線都可以點，右側列出詳情、相關連線與最近動態。
    資料是 /api/aihankapps/hub/data 裡 agents 來源附帶的快照（Mac 有變動才送，幾分鐘內到；沒變動每小時送一次）：
@@ -55,6 +57,63 @@
   const extraShort = x => (x.out ? '額外用完' : '＋' + (x.left == null ? '額外' : big(x.left).replace(' ', '')));
   const extraLine = x => '額外符元 ' + (x.out ? '用完' : x.left == null ? '有（讀不到剩多少）' : big(x.left)) + (x.used ? '（已用 ' + x.used + '%）' : '');
   const usageTone = u => { const x = extraOf(u); return !u ? 'dim' : u.leftPct > 30 ? 'ok' : u.leftPct > 10 ? 'warn' : x && !x.out ? 'rev' : 'bad'; };
+
+  // ---- 右上角總電量（看板 #199，Hank #161「全部 muse 的額外 token＋當週 token 換算成的 %，要智慧調整」）----
+  // 公式（中樞與公開頁同一套算法、同一份快照，數字才會一樣；公開端點在後端用同一公式彙總，
+  // 只送總電量與計數，不送個別 muse 用量，見 aihankapps-public-agents.js 的 batteryOf，同步測試對數字）：
+  //   計入的 muse＝kind agent 且 group 'Muse' 或 id muse-N，且 usage.leftPct 讀得到（0–100）。
+  //   每位 muse 的額外池大小 extraCap：extraLeft 與 extraUsedPct 都讀得到且已用 <100% 時
+  //     extraCap = extraLeft ÷ (1 − extraUsedPct/100)（已用 0% 時池大小就是剩餘量）；
+  //     只讀得到 extraLeft 時 extraCap = extraLeft（池大小的下限，已用比例讀不到）；
+  //     extraLeft 讀不到（null＝有額外但剩多少沒讀到）或已用 100%（池大小推不回來）時，
+  //     這位 muse 的額外不計入分子也不計入分母，記 extraMissing；沒有 extraLeft 欄位＝沒有額外池（0）。
+  //   當週額度的等值 weeklyUnit（智慧調整，不寫死）：全體 muse 已知 extraCap（>0）的中位數——
+  //     一位 muse 一週的額度，約等於一位 muse 額外池的典型大小；新增/移除 muse、額外池變大變小，
+  //     中位數跟著重算。沒有任何已知 extraCap 時，電量就是當週剩餘 % 的平均。
+  //   電量% = 100 × Σ(leftPct/100 × weeklyUnit ＋ extraLeft) ÷ Σ(weeklyUnit ＋ extraCap)
+  //     （extraLeft/extraCap 只算計入額外的 muse；沒計入的兩邊都不算）。
+  //   一位 muse 都讀不到用量時 pct＝null，畫面顯示「讀不到」，不編造。
+  const isMuse = n => !!n && n.kind === 'agent' && (n.group === 'Muse' || /^muse-\d+$/.test(n.id || ''));
+  const fin = v => (typeof v === 'number' && isFinite(v) ? v : null);
+  function batteryOf(nodes) {
+    const muses = (nodes || []).filter(isMuse);
+    const rows = [];
+    let extraMissing = 0;
+    for (const n of muses) {
+      const u = n.usage, leftPct = u ? fin(u.leftPct) : null;
+      if (leftPct == null || leftPct < 0 || leftPct > 100) continue;
+      let extraLeft = 0, extraCap = 0, extraState = 'none';
+      if (u.extraLeft !== undefined) {
+        const left = fin(u.extraLeft), used = fin(u.extraUsedPct);
+        if (left != null && left >= 0 && (used == null || (used >= 0 && used < 100))) {
+          extraLeft = left;
+          extraCap = used != null && used > 0 ? left / (1 - used / 100) : left;
+          extraState = 'known';
+        } else { extraState = 'unread'; extraMissing++; }
+      }
+      rows.push({ id: n.id, label: n.label, leftPct, extraLeft, extraCap, extraState,
+        extraUsedPct: fin(u.extraUsedPct) });
+    }
+    const caps = rows.map(r => r.extraCap).filter(c => c > 0).sort((a, b) => a - b);
+    const weeklyUnit = caps.length ? (caps.length % 2 ? caps[(caps.length - 1) / 2]
+      : (caps[caps.length / 2 - 1] + caps[caps.length / 2]) / 2) : null;
+    let pct = null;
+    if (rows.length && weeklyUnit == null) pct = rows.reduce((s, r) => s + r.leftPct, 0) / rows.length;
+    else if (rows.length) {
+      const numSum = rows.reduce((s, r) => s + r.leftPct / 100 * weeklyUnit + r.extraLeft, 0);
+      const denSum = rows.reduce((s, r) => s + weeklyUnit + r.extraCap, 0);
+      pct = denSum > 0 ? 100 * numSum / denSum : null;
+    }
+    return { pct: pct == null ? null : Math.round(pct * 10) / 10,
+      muses: muses.length, counted: rows.length, missing: muses.length - rows.length, extraMissing,
+      weeklyUnit,
+      weeklyAvgPct: rows.length ? Math.round(rows.reduce((s, r) => s + r.leftPct, 0) / rows.length * 10) / 10 : null,
+      extraLeftTotal: rows.reduce((s, r) => s + r.extraLeft, 0),
+      extraCapTotal: rows.reduce((s, r) => s + r.extraCap, 0),
+      perMuse: rows };
+  }
+  const batteryTone = pct => (pct == null ? 'dim' : pct > 30 ? 'ok' : pct > 10 ? 'warn' : 'bad');
+  const batteryLabel = pct => (pct == null ? '讀不到' : pct > 30 ? '充足' : pct > 10 ? '要留意' : '低電量');
 
   // ---- 版面：從資料算位置與大小（單位都是星圖邊長的百分比，0–100；不看畫面寬度） ----------------
   // Agent 再多也不互相壓到（2026-12-15 回報「Agent 動態沒有 11 以上的 muse」，Muse 會開到 30 個）：
@@ -293,6 +352,53 @@
     return head('總覽', sub, agents.length + ' 個 Agent', 'ok') +
       '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
       (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
+  }
+  // 右上角電量鈕（看板 #199）：電量圖示＋%，兩處同位置同數字；點了開明細（batteryDetail），
+  // 懸停 title 先看一句摘要。讀不到就寫「讀不到」，不畫假的填充。
+  function batteryHtml(battery) {
+    const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct);
+    const fill = pct == null ? 0 : clamp(pct, 0, 100);
+    const tip = pct == null ? '總電量讀不到（用量資料還沒讀到）'
+      : '總電量 ' + Math.round(pct) + '%（' + batteryLabel(pct) + '）：全體 muse 當週額度＋額外 token 換算，點看明細';
+    return '<button type="button" class="ag-batt t-' + tone + '" data-ag="battery" title="' + esc(tip) + '"' +
+      ' aria-label="' + esc(tip) + '">' +
+      '<svg class="ag-batt-ic" viewBox="0 0 34 18" aria-hidden="true">' +
+      '<rect x="1" y="2" width="28" height="14" rx="3.5" class="ag-batt-shell"/>' +
+      (pct == null ? '' : '<rect x="3.5" y="4.5" width="' + (23 * fill / 100).toFixed(1) + '" height="9" rx="1.8" class="ag-batt-fill b-' + tone + '"/>') +
+      '<rect x="30.5" y="6" width="2.8" height="6" rx="1.2" class="ag-batt-cap"/></svg>' +
+      '<b>' + (pct == null ? '讀不到' : Math.round(pct) + '%') + '</b>' +
+      (tone === 'bad' ? '<em>低電量</em>' : '') + '</button>';
+  }
+  const BATTERY_FORMULA = '換算方式：電量% ＝ 100 × Σ（當週剩% × 當週額度等值 ＋ 額外剩餘 token）÷ Σ（當週額度等值 ＋ 額外池大小）。' +
+    '額外池大小由剩餘量與已用%推回（剩餘 ÷（1 − 已用%））；當週額度等值不寫死，取全體 muse 額外池大小的中位數，' +
+    '新增/移除 muse、額度重置、池大小改變都會自動重算。沒有任何額外池資料時，電量就是當週剩餘%的平均。' +
+    '讀不到用量的 muse 不計入（下面有計數），額外剩多少讀不到的 muse 額外部分不計入，不編造數字。';
+  function batteryDetail(snap, battery, mode) {
+    const pub = mode === 'public';
+    const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct);
+    const stats = [stat('總電量', pct == null ? '讀不到' : Math.round(pct) + '%（' + batteryLabel(pct) + '）'),
+      stat('計入的 muse', (battery ? battery.counted : 0) + ' / ' + (battery ? battery.muses : 0) + ' 位')];
+    if (battery && battery.missing) stats.push(stat('用量讀不到', battery.missing + ' 位（不計入）'));
+    if (battery && battery.extraMissing) stats.push(stat('額外讀不到', battery.extraMissing + ' 位（額外不計入）'));
+    if (!pub && battery && battery.counted) {
+      stats.push(stat('當週剩餘平均', battery.weeklyAvgPct + '%'));
+      stats.push(stat('額外剩餘合計', big(battery.extraLeftTotal) + ' token'));
+      stats.push(stat('額外池大小合計', big(battery.extraCapTotal) + ' token'));
+      stats.push(stat('當週額度等值', battery.weeklyUnit == null ? '無額外池資料，以當週%平均計' : big(battery.weeklyUnit) + ' token（額外池中位數）'));
+    }
+    stats.push(stat('資料時間', day(snap.asOf) + ' ' + hhmm(snap.asOf) + '（' + ago(snap.asOf) + '）'));
+    let rows = '';
+    if (!pub && battery && battery.perMuse && battery.perMuse.length) {
+      rows = '<h4>各 muse 明細</h4><div class="ag-uses">' + battery.perMuse.map(r =>
+        '<button type="button" class="ag-use" data-ag="node" data-v="' + esc(r.id) + '"><b>' + esc(r.label) + '</b>' +
+        '<span>每週 ' + r.leftPct + '%</span>' +
+        '<span>' + (r.extraState === 'known' ? '額外 ' + big(r.extraLeft) + '／池 ' + big(r.extraCap) + (r.extraUsedPct != null ? '（已用 ' + r.extraUsedPct + '%）' : '（已用%讀不到）')
+          : r.extraState === 'unread' ? '額外 讀不到（不計入）' : '額外 沒有') + '</span></button>').join('') + '</div>';
+    }
+    return head('總電量', BATTERY_FORMULA + (pub ? '公開頁只顯示總電量與計數，不顯示個別 muse 用量。' : ''),
+      pct == null ? '讀不到' : Math.round(pct) + '%', tone) +
+      (pct == null ? '' : bar('總電量', pct, tone, tone === 'bad' ? '低電量：全體 muse 的當週額度與額外 token 都快用完了' : '')) +
+      '<div class="ag-stats">' + stats.join('') + '</div>' + rows;
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
 
@@ -714,9 +820,11 @@
     return '<button type="button" class="ag-tsummary" data-ag="tflow" aria-label="任務總數，點了捲到任務流">' +
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
   }
-  function html(snap, meta, tasks, holder, mode) {
+  function html(snap, meta, tasks, holder, mode, battery) {
     snap.holder=holder;
     const pub = mode === 'public';
+    // 總電量（看板 #199）：中樞由快照節點現算；公開頁吃後端彙總的 battery（個別用量不在公開資料裡）。
+    const batt = battery !== undefined ? battery : batteryOf(snap.nodes);
     const pos = layout(snap, holder);
     const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
@@ -727,7 +835,7 @@
     // 圖例與更新說明只寫該模式畫面上真的有的東西：公開頁沒有用量弧／復活弧／衛星／額外符元，畫面每分鐘重讀。
     return '<section class="ag" aria-label="Agent 動態">' +
       '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">' + (pub ? '光條流速＝溝通頻率' : '外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元') + '</p></div>' +
-      '<div class="ag-h-r"><p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>' + (pub ? '有變動時幾分鐘內更新，沒變動每小時送一次；畫面每分鐘重讀' : '有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀') + '</small></p>' +
+      '<div class="ag-h-r">' + batteryHtml(batt) + '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>' + (pub ? '有變動時幾分鐘內更新，沒變動每小時送一次；畫面每分鐘重讀' : '有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀') + '</small></p>' +
       (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') + '</div></header>' +
       taskSummaryHtml(tasks, Date.now()) +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '">' +
@@ -992,7 +1100,8 @@
     let holder = (opts && opts.holder !== undefined) ? opts.holder
       : data.holder !== undefined ? data.holder : snap.holder !== undefined ? snap.holder : seatState.holder;
     const prevHolder = seatState.holder;
-    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder, mode);
+    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder, mode, data.battery);
+    const batt = data.battery !== undefined ? data.battery : batteryOf(snap.nodes);
     const aside = el.querySelector('.ag-detail'), m = byId(snap);
     if (aside && typeof aside.setAttribute === 'function') aside.setAttribute('tabindex', '-1');
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1010,6 +1119,7 @@
       if (kind === 'node' && m[v]) { aside.innerHTML = nodeDetail(snap, m[v]); mark('.ag-node[data-v="' + v + '"]'); }
       else if (kind === 'link' && snap.links[+v]) { aside.innerHTML = linkDetail(snap, snap.links[+v]); mark('.ag-link[data-link="' + (+v) + '"]'); }
       else if (kind === 'fly') { aside.innerHTML = flywheelDetail(snap); mark('.ag-flychip'); }
+      else if (kind === 'battery') { aside.innerHTML = batteryDetail(snap, batt, mode); mark('.ag-batt'); }
       else if (kind === 'task') { const t = items().find(x => String(x.id) === String(v));
         if (t) { aside.innerHTML = taskDetailHtml(t, Date.now(), mode); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder, mode); }
       else if (kind === 'taskmore') { aside.innerHTML = taskMoreDetailHtml(v, holderItems(v), Date.now());
@@ -1144,5 +1254,5 @@
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { el.removeEventListener('click', onClick); if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, rowTitle, animateHolder, seatState };
 })();
