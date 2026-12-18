@@ -824,7 +824,11 @@ function presentChat(row, editCounts) {
         createdAt: isoMs(row.created_at), edited: !!row.edited_at, editedAt: isoMs(row.edited_at),
         versions: 1 + (editCounts.get(Number(row.id)) || 0),
         seen, seenBy: seen ? row.seen_by : null, seenAt: seen ? isoMs(row.seen_at) : null,
-        image: row.image_size ? { type: row.image_type, size: Number(row.image_size) } : null,
+        // Rows from SELECT */RETURNING * carry the BYTEA itself, not image_size
+        // (seen/edit/read paths) — derive the size so image never reads null
+        // there and a poll cannot wash a shown image away (Hank #151).
+        image: (row.image_size || (row.image && row.image.length))
+            ? { type: row.image_type, size: Number(row.image_size || row.image.length) } : null,
     };
 }
 async function chatEditCounts(pool, ids) {
@@ -930,7 +934,7 @@ async function editChat(pool, actor, id, body, { now = Date.now } = {}) {
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
         // Edited means unseen again: the holder must mark the new version read.
         return (await client.query(`UPDATE ${CHAT_TABLE} SET body = $2, seq = $3, edited_at = $4,
-            seen_by = NULL, seen_at = NULL WHERE id = $1 RETURNING *`,
+            seen_by = NULL, seen_at = NULL WHERE id = $1 RETURNING ${CHAT_COLUMNS}`,
         [id, cleaned, seq, new Date(now())])).rows[0];
     });
     return presentChat(updated, await chatEditCounts(pool, [id]));
@@ -947,7 +951,7 @@ async function seenChat(pool, actor, id, body = {}, { now = Date.now } = {}) {
         if (body && body.seq !== undefined && Number(body.seq) !== Number(msg.seq)) return msg;
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
         const done = (await client.query(`UPDATE ${CHAT_TABLE} SET seen_by = $2, seen_at = $3, seq = $4
-            WHERE id = $1 AND edited_at IS NOT DISTINCT FROM $5 RETURNING *`,
+            WHERE id = $1 AND edited_at IS NOT DISTINCT FROM $5 RETURNING ${CHAT_COLUMNS}`,
         [id, actor, new Date(now()), seq, msg.edited_at])).rows[0];
         return done || msg;
     });
