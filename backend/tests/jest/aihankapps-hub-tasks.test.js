@@ -1500,6 +1500,16 @@ describe('#143 attach prUrl while verifying / awaiting acceptance (multi-PR card
         expect((await detail(client, 1).expect(200)).body.events.length).toBe(before);
     });
 
+    test('a PR from another repo of the same owner attaches (12/18 escalate-1158: kids card + its EClaw PR)', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await verifyingCard(client);
+        const sameOwner = 'https://github.com/example/site/pull/5836';
+        const ok = await attach(client, 1, 'console', sameOwner).expect(200);
+        expect(ok.body.task.prUrls).toEqual([PR, sameOwner]);
+        // A different owner is still refused.
+        expect((await attach(client, 1, 'console', 'https://github.com/other/demo/pull/7').expect(400)).body.detail.reason).toBe('pr_repo_mismatch');
+    });
+
     test('counterexamples in verifying: reviewer/other 403, bad format 400, accepted 409', async () => {
         const { client } = await setup({ holder: HOLDER });
         await verifyingCard(client);

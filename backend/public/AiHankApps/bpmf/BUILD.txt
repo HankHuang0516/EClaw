@@ -1,2 +1,2 @@
-source: chinesewords-web bpmf/main abbe3a319
-built: 2026-12-18 12:22 +0800
+source: chinesewords-web bpmf/main 94bf81316
+built: 2026-12-18 16:06 +0800

@@ -177,6 +177,14 @@ function prUrlRepo(url) {
     const match = /^https:\/\/github\.com\/([a-z\d_.-]+\/[a-z\d_.-]+)\/pull\/[1-9]\d*$/i.exec(url || '');
     return match ? match[1] : null;
 }
+// 12/18 escalate-1158: a kids-app card (repo chinesewords-web) also needs its EClaw PR (sitemap, deploy folder);
+// attaching it was refused 400 pr_repo_mismatch, so the console's title autolink kept failing and the patrol kept
+// listing it. A PR from another repo of the same owner is part of the same work; another owner is still a mistake.
+function prRepoAllowed(prUrl, taskRepo) {
+    if (!taskRepo) return true;
+    const pr = String(prUrlRepo(prUrl) || '').toLowerCase(), want = String(taskRepo).trim().toLowerCase();
+    return pr === want || (pr.split('/')[0] !== '' && pr.split('/')[0] === want.split('/')[0]);
+}
 // #62 roles: explicit coder/reviewer fields win; otherwise the requirements first line may say
 // 「寫：muse-N｜審：muse-M」 (parenthetical notes after each id are allowed). Unspecified keeps the
 // old behaviour: coder resolves to dot at claimed→coding and the assignee reviews.
@@ -323,7 +331,7 @@ function decideTransition(task, actor, input, holder = null) {
                 { missingFields: ['prUrl'], example: { to, prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' },
                     hint: 'claimed 直接轉審查中必須帶 prUrl；還沒有 PR 就先轉 coding' }));
         }
-        if (task.repo && prUrlRepo(prUrl).toLowerCase() !== String(task.repo).trim().toLowerCase()) {
+        if (!prRepoAllowed(prUrl, task.repo)) {
             fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
                 example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
         }
@@ -708,7 +716,7 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
                 { allowedStatuses: ['reviewing', 'verifying', 'awaiting_acceptance'],
                     hint: '補掛 prUrl 只在審查中／驗證中／等驗收；寫程式中請照常轉審查中並帶 prUrl' }));
         }
-        if (task.repo && prUrlRepo(prUrl).toLowerCase() !== String(task.repo).trim().toLowerCase()) {
+        if (!prRepoAllowed(prUrl, task.repo)) {
             fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
                 example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
         }
