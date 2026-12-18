@@ -1,5 +1,7 @@
 /**
  * Agent 動態: the snapshot's contract (backend/aihankapps-hub-agents.js), how it rides the existing import and /data
+ * Page renderer moved by 看板 #197: backend/aihankapps-hub/hub-agents.js -> backend/public/AiHankApps/shared/agents-constellation.js
+ * (shared by the hub page and the public page; same window.HubAgents API, same classes and strings).
  * answer, the Mac collector (tools/aihankapps-hub/agents.js) and the page module. Synthetic data only.
  */
 /* global describe, test, expect */
@@ -304,7 +306,7 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         const s = snapshot({ events: [{ at: NOW - 60000, node: 'muse-1', kind: 'dispatch', text: '總指揮派工 #23 給 muse-1' }, { at: NOW - 30000, node: 'muse-1', kind: 'report', text: 'muse-1 回報 #23 卡住' }] });
         expect(validateAgents(s, NOW)).toEqual(s);
         const window = {};
-        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
         const el = { innerHTML: '', addEventListener() {}, removeEventListener() {}, querySelector: () => ({ innerHTML: '', classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
         window.HubAgents.mount(el, { data: { snapshot: s, importedAt: NOW } });
         expect(el.innerHTML).toContain('有變動時 Mac 幾分鐘內送上來');
@@ -683,7 +685,7 @@ describe('extra tokens next to the weekly usage (Hank 2026-12-14「把額外剩�
 
     test('the page writes 億 the way the console does', () => {
         const window = {};
-        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
         const big = window.HubAgents.big;
         expect([4200000000, 4250000000, 1000000000, 110000000, 1.1 * 1e8, 99999999, 99940000, 50000000, 12345, 0].map(big))
             .toEqual(['42 億', '42.5 億', '10 億', '1.1 億', '1.1 億', '1 億', '9994 萬', '5000 萬', '1.2 萬', '0']);
@@ -691,7 +693,7 @@ describe('extra tokens next to the weekly usage (Hank 2026-12-14「把額外剩�
 
     test('the page puts the extra tokens under each Muse and in its detail; none for a Muse without them', () => {
         const window = {};
-        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
         const snap = build();
         const aside = { innerHTML: '' };
         const el = { innerHTML: '', listeners: {}, addEventListener: (t, f) => { el.listeners[t] = f; }, removeEventListener() {}, querySelector: s => (s === '.ag-detail' ? aside : { classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
@@ -726,7 +728,7 @@ describe('extra tokens next to the weekly usage (Hank 2026-12-14「把額外剩�
         expect(window.HubAgents.extraOf({ leftPct: 50, extraLeft: 375000000 })).toMatchObject({ on: false, out: false });
         expect(window.HubAgents.extraOf({ leftPct: 50 })).toBeNull();
         // the narrow map draws no extra tags (too crowded); the overview below it has them
-        const css = fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.css'), 'utf8');
+        const css = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.css'), 'utf8');
         expect(css).toMatch(/@container \(max-width:520px\)\{\s*[^}]*\.ag-name \.ag-x,\.ag-xt\{display:none\}/);
     });
 });
@@ -1022,7 +1024,7 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
 describe('page module', () => {
     const boot = () => {
         const window = {};
-        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+        vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
         return window.HubAgents;
     };
     const fakeEl = () => {
@@ -1040,7 +1042,7 @@ describe('page module', () => {
         expect(typeof el.listeners.click).toBe('function');
         dispose();
         expect(el.listeners.click).toBeUndefined();
-        const src = fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8');
+        const src = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8');
         expect(src).not.toMatch(/\bfetch\(|setInterval\(|setTimeout\(|XMLHttpRequest/);
     });
 
@@ -1173,7 +1175,7 @@ describe('page module', () => {
         expect([8, 9, 13, 14, 20, 21].map(stage)).toEqual(['<div class="ag-stage">', '<div class="ag-stage is-many">', '<div class="ag-stage is-many">',
             '<div class="ag-stage is-many is-tight">', '<div class="ag-stage is-many is-tight">', '<div class="ag-stage is-many is-tight is-rings2">']);
         // the stylesheet has what those marks stand for
-        const css = fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.css'), 'utf8');
+        const css = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.css'), 'utf8');
         expect(css).toContain('.ag-agent{width:calc(var(--ag-d,12) * 1%)');
         for (const k of ['b', 'l', 'r', 'tl', 'tr', 'bl', 'br']) expect(css).toContain('.ag-name.c-' + k + '{');
         for (const k of ['at-tl', 'at-bl', 'at-br']) expect(css).toContain('.ag-flychip.' + k + '{');

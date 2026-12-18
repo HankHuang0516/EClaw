@@ -1,7 +1,8 @@
 'use strict';
 
 // 公開版 Agent 動態 (Hank 2026-12-15「把APP作品集內的dot專案進度移除 然後把Agent動態移到APP作品集的層級並公開展示，不洩漏任何
-// 私密信息」, and 「公開版 Agent 動態上，平台名稱要照實寫」).
+// 私密信息」, and 「公開版 Agent 動態上，平台名稱要照實寫」；看板 #197 Hank #159 更正 #131：兩邊 Agent 動態圖
+// 100% 長得一樣，公開頁只是把工作流卡資訊亂碼遮蔽）。
 //
 // GET /api/aihankapps/agents/public, no sign-in. It reads the one row the hub's Agent 動態 already comes from
 // (aihankapps_hub_sources, id 'agents', detail.agents; its shape is in aihankapps-hub-agents.js) and builds a new object
@@ -20,14 +21,26 @@
 //   holder — the duty holder's public id ('muse-N' or 'dot') or null (empty seat, holder not on the map, or
 //            no commander node to merge with). Only the code name the map already shows; no seat history,
 //            no since/by, nothing else of the seat row. Both places draw the one merged centre circle (#130).
+//   tasks  — the task flow, masked (看板 #197): the same compact tasks the hub's /data attaches to its
+//            agents share (hubTasks.loadCompact), each item rebuilt by maskTask() before it leaves here:
+//            id → same-length gibberish that is unique within this answer but carries no real number;
+//            title and every event note → same-length gibberish (only length, spaces and the broad kind of
+//            each character survive, so the layout does not move); actor/claimedBy/coder/assigned/reviewer
+//            stay only when they are a public code name (commander, dot, muse-N), anything else is masked
+//            the same way. Status, priority and times stay (they are not work content). The page renders
+//            them with the same shared renderer as the hub (backend/public/AiHankApps/shared/
+//            agents-constellation.js), so the map, overview and task flow sit in the same places.
 //   at, asOf — to the minute.
 // Never in it: weekly usage, extra tokens, the revive ring, roles, groups, detail rows, work counts, dispatch or task
 // numbers, titles, pull request or file names, any text from the snapshot, hosts, addresses, deployment ids.
+// A task's real number, title, note (which may hold a PR link) or non-public actor never appears here:
+// maskTask() is the only way a task reaches the answer, and a test holds that no real task string survives.
 //
 // Cost (Hank 2026-12-13「不要把成本轉嫁到後端」): no table, no timer, no polling. One SELECT (the agents row, with the
-// seat holder read in the same statement) at most once a minute
+// seat holder read in the same statement) plus the compact task read, at most once a minute
 // per server (the answer is kept in memory for TTL_MS; readers at the same moment share one read), and a public
 // one-minute cache header. The page reads it at most once a minute, and not while its tab is hidden.
+// A failed task read only breaks the task-flow block ({ visible: true, error: true, items: [] }), never the map.
 //
 // The old portfolio page /AiHankApps/dot-progress/ now goes back to the portfolio home (redirectDotProgress);
 // /api/dot-progress stays as it is.
@@ -41,7 +54,7 @@ const QUERY_TIMEOUT_MS = 5000;
 // What is read of the stored snapshot (the hub's own limits; anything past them is not looked at) and the public
 // answer's own limits. A snapshot at the hub's limits fits as it is (a test holds that).
 const READ = Object.freeze({ nodes: 40, links: 80, events: 40 });
-const LIMITS = Object.freeze({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024 });
+const LIMITS = Object.freeze({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
 
 const KINDS = Object.freeze(['commander', 'agent', 'platform', 'tool']);
 const STATUSES = Object.freeze(['working', 'idle', 'waiting', 'stuck', 'offline', 'standby', 'resting', 'ok', 'warn', 'crit', 'unknown']);
@@ -79,6 +92,66 @@ const numberIn = (text, re) => { const m = typeof text === 'string' ? re.exec(te
 const spaced = s => s.replace(/([㐀-鿿])(?=[A-Za-z0-9])/g, '$1 ').replace(/([A-Za-z0-9])(?=[㐀-鿿])/g, '$1 ');
 function sentence(kind, names) {
     return spaced(SAY[kind].replace(/\{(who|to|n|m)\}/g, (_, k) => String(names[k])));
+}
+
+// ---- 任務流遮蔽（看板 #197）-----------------------------------------------------------
+// 公開頁要有任務流區塊（跟中樞同一版面），但卡號、標題、需求／留言、PR 連結、指派細節不能離開後端。
+// 遮蔽在這裡做、一次做完：公開答案裡只有亂碼，任何真實卡資訊都不進 JSON、HTML 或 JS。
+// 亂碼只保留版面需要的東西：字元數（同長度才不會改排版）、空格（不斷行）、字元大類（數字／拉丁／其他，
+// 寬度才對得上）。內容不可讀、不可還原：同一個字在不同位置可能變成不同亂碼，亂碼也對不回原文。
+//   數字 → '•' 類小點（跟數字同寬）；拉丁字母 → '×'；其他（含中文、標點）→ '※'；空格 → 空格。
+// 卡號是例外：同一份答案裡每張卡的亂碼卡號必須不同（渲染器拿它當 key 找卡、排位、開明細），
+// 又不能是真的號碼。做法是「同位數裡的第幾張」：把該位數的卡依出現順序編 0、1、2…，
+// 用十個小點字（MASK_DIGITS）寫成同位數的十進位。只洩漏「同位數裡第幾張」，不含真實卡號。
+const MASK_DIGITS = Object.freeze(['•', '◦', '·', '∙', '⋅', '․', '°', '¤', '∗', '⁃']);
+const MASK_LETTER = '×', MASK_OTHER = '※';
+const MASKED_RE = /^[•◦·∙⋅․°¤∗⁃×※ ]*$/;
+const TASK_STATUSES = Object.freeze(['open', 'claimed', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'accepted', 'blocked', 'cancelled']);
+const PRIORITIES = Object.freeze(['P0', 'P1', 'P2', 'P3']);
+// 公開頁上可以出現的身分：地圖上本來就有的代號。其他身分（admin、console、duet-ro……）一樣遮掉。
+const PUBLIC_IDENTITY = /^(?:commander|dot|muse-[1-9]\d?)$/;
+const maskChar = c => c === ' ' ? ' ' : /[0-9]/.test(c) ? MASK_DIGITS[0] : /[A-Za-z]/.test(c) ? MASK_LETTER : MASK_OTHER;
+const maskText = s => typeof s !== 'string' ? '' : Array.from(s).map(maskChar).join('');
+const maskWho = v => (typeof v === 'string' && PUBLIC_IDENTITY.test(v) ? v : (typeof v === 'string' && v ? maskText(v) : null));
+const maskId = (id, ordinal) => {
+    const digits = String(Number.isSafeInteger(id) && id > 0 ? id : 1).length;
+    let n = ordinal % (10 ** digits), out = '';
+    for (let i = 0; i < digits; i++) { out = MASK_DIGITS[n % 10] + out; n = Math.floor(n / 10); }
+    return out;
+};
+const firstLine = (s, max) => String(s).split('\n')[0].slice(0, max);
+// 一張 compact 任務 → 公開版（ordinal 是同位數裡第幾張，見 maskId）。
+function maskTask(row, ordinal = 0) {
+    const t = isObj(row) ? row : {};
+    const events = (Array.isArray(t.events) ? t.events : []).slice(-5).map(e => {
+        const ev = isObj(e) ? e : {};
+        return { actor: maskWho(ev.actor), from: typeof ev.from === 'string' && TASK_STATUSES.includes(ev.from) ? ev.from : null,
+            to: typeof ev.to === 'string' && TASK_STATUSES.includes(ev.to) ? ev.to : null,
+            note: typeof ev.note === 'string' ? maskText(firstLine(ev.note, 120)) : null,
+            at: toMinute(ev.at) };
+    });
+    return { id: maskId(Number(t.id), ordinal), title: maskText(String(t.title || '')),
+        status: TASK_STATUSES.includes(t.status) ? t.status : 'open',
+        assigned: maskWho(t.assigned), claimedBy: maskWho(t.claimedBy), coder: maskWho(t.coder), reviewer: maskWho(t.reviewer),
+        priority: PRIORITIES.includes(t.priority) ? t.priority : 'P2',
+        updatedAt: toMinute(t.updatedAt), lastEventAt: toMinute(t.lastEventAt), events };
+}
+// 讀不到任務（loadCompact 失敗）只壞任務流那一欄：{ error: true }；沒有任務就是空清單。
+// 超過任務位元組上限時，從最久沒更新的那一端開始丟（清單照更新時間新到舊排）。
+function publicTasks(tasks, limits = LIMITS) {
+    if (isObj(tasks) && tasks.error === true) return { visible: true, error: true, items: [] };
+    const rows = Array.isArray(tasks) ? tasks : [];
+    const seen = new Map();
+    const items = rows.slice(0, limits.tasks).map(row => {
+        const id = Number(isObj(row) ? row.id : NaN);
+        const digits = String(Number.isSafeInteger(id) && id > 0 ? id : 1).length;
+        const ordinal = seen.get(digits) || 0;
+        seen.set(digits, ordinal + 1);
+        return maskTask(row, ordinal);
+    });
+    const out = { visible: true, items };
+    while (size(out) > limits.taskBytes && out.items.length) out.items.pop();
+    return out;
 }
 
 // The public id and name of a stored node, or null when it is not shown.
@@ -151,7 +224,7 @@ function fit(out, limits) {
 }
 
 // The shared overview counts, from public nodes only. The hub page counts its raw snapshot with the same
-// rule (counts() in hub-agents.js); a sync test holds the two to the same numbers on the same snapshot.
+// rule (counts() in agents-constellation.js); a sync test holds the two to the same numbers on the same snapshot.
 function overviewOf(nodes) {
     const o = { agents: 0, working: 0, waiting: 0, stuck: 0 };
     for (const n of nodes || []) {
@@ -174,9 +247,10 @@ function holderOf(holder, nodes) {
 }
 
 // The public answer for a stored snapshot (anything else: the empty answer). `holder` is the seat holder's
-// raw id as stored (or null); only holderOf() of it ever leaves.
-function publicAgents(snapshot, limits = LIMITS, holder = null) {
-    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), nodes: [], links: [], events: [] };
+// raw id as stored (or null); only holderOf() of it ever leaves. `tasks` is the compact task list as
+// loadCompact returns it (or { error: true } when that read failed); only publicTasks() of it ever leaves.
+function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null) {
+    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
     if (!isObj(snapshot) || !Array.isArray(snapshot.nodes)) return empty;
     const asOf = toMinute(snapshot.asOf);
     const pubOf = new Map(), taken = new Set(), seq = { agent: 0, platform: 0, tool: 0 };
@@ -225,9 +299,12 @@ function publicAgents(snapshot, limits = LIMITS, holder = null) {
 
     // Overview and holder are settled after fit(): if the byte limit dropped a node, the counts and the
     // merged circle must describe the map that is actually shown, not the one before trimming.
+    // Tasks ride their own byte budget (publicTasks), outside the map's: a long task list must never
+    // trim nodes, links or events off the map.
     const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes), nodes, links: kept, events: events.slice(0, limits.events) }, limits);
     out.overview = overviewOf(out.nodes);
     out.holder = holderOf(holder, out.nodes);
+    out.tasks = publicTasks(tasks, limits);
     return out;
 }
 
@@ -235,7 +312,10 @@ function publicAgents(snapshot, limits = LIMITS, holder = null) {
 // in the same statement, the seat holder (the hub's /data attaches the same holder to its agents answer, so
 // both places merge the same centre circle). Only the holder id is read of the seat row. A database where
 // the seat table does not exist yet falls back to the agents row alone (holder null), never to no answer.
-async function readStored(pool) {
+// The compact task list is read alongside (same one-minute cache): the hub's /data attaches the same list
+// to its agents share, so both places read one source. A failed task read is reported as { error: true }
+// and only breaks the task-flow block, never the map.
+async function readStored(pool, now, loadTasks) {
     if (!pool || typeof pool.connect !== 'function') throw new Error('POOL_UNAVAILABLE');
     const client = await pool.connect();
     try {
@@ -252,7 +332,10 @@ async function readStored(pool) {
         }
         await client.query('COMMIT');
         const row = result.rows && result.rows[0];
-        return row ? { snapshot: row.agents, holder: row.holder || null } : { snapshot: null, holder: null };
+        const stored = row ? { snapshot: row.agents, holder: row.holder || null } : { snapshot: null, holder: null };
+        let tasks = null;
+        try { tasks = await loadTasks(pool, now); } catch (error) { tasks = { error: true }; }
+        return { ...stored, tasks };
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         throw error;
@@ -261,7 +344,8 @@ async function readStored(pool) {
     }
 }
 
-function createRouter({ getPool, now = Date.now, ttlMs = TTL_MS, limits = LIMITS, log = console } = {}) {
+function createRouter({ getPool, now = Date.now, ttlMs = TTL_MS, limits = LIMITS, log = console,
+    loadTasks = (pool, at) => require('./aihankapps-hub-tasks').loadCompact(pool, at) } = {}) {
     if (typeof getPool !== 'function') throw new Error('Public agents need getPool');
     let kept = null, keptAt = 0, reading = null;
     // The answer of the last minute; a failed read keeps the last good answer, or says unavailable (no detail).
@@ -270,9 +354,9 @@ function createRouter({ getPool, now = Date.now, ttlMs = TTL_MS, limits = LIMITS
         if (reading) return reading;
         reading = (async () => {
             try {
-                let stored = { snapshot: null, holder: null };
-                try { stored = await readStored(getPool()); } catch (error) { if (!error || error.code !== '42P01') throw error; }
-                kept = { status: 200, body: { success: true, ...publicAgents(stored.snapshot, limits, stored.holder) } };
+                let stored = { snapshot: null, holder: null, tasks: null };
+                try { stored = await readStored(getPool(), now, loadTasks); } catch (error) { if (!error || error.code !== '42P01') throw error; }
+                kept = { status: 200, body: { success: true, ...publicAgents(stored.snapshot, limits, stored.holder, stored.tasks) } };
             } catch (error) {
                 log.error('[AiHankAppsPublicAgents] read failed:', error && error.code ? error.code : 'error');
                 if (!kept || kept.status !== 200) kept = { status: 503, body: { success: false, errorCode: 'AGENTS_UNAVAILABLE' } };
@@ -301,4 +385,4 @@ function redirectDotProgress(req, res, next) {
     return res.redirect(302, '/AiHankApps/');
 }
 
-module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, overviewOf, holderOf, publicAgents, createRouter, redirectDotProgress };
+module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress };

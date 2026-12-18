@@ -1,7 +1,8 @@
 /**
- * 看板 #131: the public page /AiHankApps/agents/ and the hub's Agent 動態 show the same overview and the
- * same duty holder, from the same stored snapshot + seat row. The hub's private overview rows (24 小時上架,
- * the usage table) and the task flow stay hub-only: nothing of them reaches the public answer or page.
+ * 看板 #197（更正 #131）: the public page /AiHankApps/agents/ and the hub's Agent 動態 show the same overview and
+ * the same duty holder, from the same stored snapshot + seat row, through the same shared renderer. The hub's
+ * private overview rows (24 小時上架, the usage table) stay hub-only; the task flow is on both pages, with the
+ * public side's card info masked at the server before it leaves the backend.
  * Synthetic data only.
  */
 /* global describe, test, expect */
@@ -15,6 +16,7 @@ const request = require('supertest');
 const pub = require('../../aihankapps-public-agents');
 
 const NOW = Date.UTC(2026, 11, 17, 5, 0, 0);
+const SECRET = 'SECRET_TASK_TITLE_do_not_copy';
 const snap = () => ({
     v: 1, asOf: NOW,
     nodes: [
@@ -28,30 +30,43 @@ const snap = () => ({
     ],
     links: [{ from: 'commander', to: 'muse-2', kind: 'dispatch', perHour: 3 }, { from: 'muse-1', to: 'p-fb', kind: 'assign' }],
     events: [{ at: NOW - 60000, node: 'p-fb', kind: 'listed', text: 'FB 上架 3 件' }],
-    // Task-flow shaped baggage on the stored side must never cross to the public answer.
-    tasks: [{ id: 131, title: 'SECRET_TASK_TITLE', status: 'coding', claimedBy: 'muse-2' }],
 });
-
-function hub() {
-    const window = {};
-    vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8'),
-        { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
-    return window.HubAgents;
-}
-function page() {
-    const document = { readyState: 'loading', visibilityState: 'visible', title: '', documentElement: {}, getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} };
-    const window = { document, location: { search: '' }, fetch: () => { throw new Error('no fetch in test'); }, setInterval: () => 0 };
-    const ctx = vm.createContext({ window, document });
-    const dir = path.join(__dirname, '../../public/AiHankApps/agents');
-    vm.runInContext(fs.readFileSync(path.join(dir, 'i18n.js'), 'utf8'), ctx);
-    vm.runInContext(fs.readFileSync(path.join(dir, 'agents.js'), 'utf8'), ctx);
-    return window.PublicAgents;
+function tasks() {
+    return [
+        { id: 197, title: SECRET + ' Agent 動態兩處 100% 同圖', status: 'coding', assigned: 'muse-2', claimedBy: 'muse-2', coder: 'muse-2', reviewer: 'muse-10', priority: 'P1',
+            updatedAt: NOW - 60000, lastEventAt: NOW - 60000,
+            events: [{ actor: 'muse-2', from: 'claimed', to: 'coding', note: '收到，開始做。PR https://github.com/HankHuang0516/EClaw/pull/999', at: NOW - 60000 }] },
+    ];
 }
 const plain = v => JSON.parse(JSON.stringify(v));
 
-describe('#131 overview sync', () => {
+// The shared renderer (one copy, loaded by both the hub and the public page).
+function hub() {
+    const window = {};
+    vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'),
+        { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+    return window.HubAgents;
+}
+// The public page: the same shared renderer plus its thin loader.
+function page() {
+    const element = id => ({ id, innerHTML: '', textContent: '', value: '', on: {},
+        addEventListener(type, f) { (this.on[type] = this.on[type] || []).push(f); },
+        removeEventListener() {}, setAttribute() {}, focus() {},
+        querySelector: () => null, querySelectorAll: () => [] });
+    const els = { 'pa-agents': element('pa-agents'), 'pa-status': element('pa-status') };
+    els['pa-detail'] = element('pa-detail');
+    els['pa-agents'].querySelector = sel => (sel === '.ag-detail' ? els['pa-detail'] : null);
+    const document = { readyState: 'loading', visibilityState: 'visible', title: '', documentElement: {}, getElementById: id => els[id] || null, querySelectorAll: () => [], addEventListener: () => {} };
+    const window = { document, location: { search: '' }, fetch: () => { throw new Error('no fetch in test'); }, setInterval: () => 0, addEventListener: () => {} };
+    const ctx = vm.createContext({ window, document });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), ctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/agents/agents.js'), 'utf8'), ctx);
+    return { PA: window.PublicAgents, H: window.HubAgents, els };
+}
+
+describe('#197 overview sync', () => {
     test('the same four overview numbers on the hub, in the public answer and on the public page', () => {
-        const s = snap(), out = pub.publicAgents(s, undefined, 'muse-2');
+        const s = snap(), out = pub.publicAgents(s, undefined, 'muse-2', tasks());
         const c = hub().counts(s);
         expect(out.overview).toEqual({ agents: 5, working: 1, waiting: 1, stuck: 2 }); // stuck + offline
         expect({ working: c.working, waiting: c.waiting, stuck: c.stuck })
@@ -62,84 +77,111 @@ describe('#131 overview sync', () => {
         expect(hubOverview).toContain('<span>等批准</span><b>1</b>');
         expect(hubOverview).toContain('<span>卡住／離線</span><b>2</b>');
         expect(hubOverview).toContain('muse-2 總指揮/值班');
-        const PA = page();
-        const html = PA.overviewHtml(plain(out));
-        for (const n of [5, 1, 1, 2]) expect(html).toContain('<b>' + n + '</b>');
-        // A page handed an older answer without overview counts the same way itself, never fake numbers.
-        const { overview, ...older } = plain(out);
-        expect(plain(PA.overviewOf(older))).toEqual(out.overview);
+        expect(hubOverview).toContain('24 小時上架');
+        // The public page renders the same overview through the same function, in public mode.
+        const { PA, H } = page();
+        const pubOverview = H.overviewDetail(PA.adapt(plain(out)).snapshot, 'muse-2', 'public');
+        for (const row of ['5 個 Agent', '<span>工作中</span><b>1</b>', '<span>等批准</span><b>1</b>', '<span>卡住／離線</span><b>2</b>'])
+            expect(pubOverview).toContain(row);
+        expect(pubOverview).toContain('Muse 2 總指揮/值班');
+        expect(pubOverview).not.toContain('24 小時上架');
+        expect(pubOverview).not.toContain('用量表');
     });
 
     test('one merged centre circle for the holder in both places (#130), commander not drawn twice', () => {
-        const s = snap(), out = plain(pub.publicAgents(s, undefined, 'muse-2'));
+        const s = snap(), out = plain(pub.publicAgents(s, undefined, 'muse-2', tasks()));
         expect(out.holder).toBe('muse-2');
         const hubPos = hub().layout(s, 'muse-2');
         expect(hubPos.centerHolder).toBe('muse-2');
         expect(hubPos['muse-2']).toMatchObject({ x: 50, y: 50, holder: true, merged: true });
         expect(hubPos.commander.mergedInto).toBe('muse-2');
-        const PA = page();
-        const pos = PA.layout(out);
+        const { PA, H } = page();
+        const pos = H.layout(PA.adapt(out).snapshot, 'muse-2');
         expect(pos.centerHolder).toBe('muse-2');
         expect(pos['muse-2']).toMatchObject({ x: 50, y: 50, holder: true, merged: true });
         expect(pos.commander.mergedInto).toBe('muse-2');
-        const stage = PA.stageHtml(out);
-        expect((stage.match(/pa-node pa-cmd/g) || []).length).toBe(1);
-        expect(stage).toContain('Muse 2・總指揮');
+        const hubStage = H.pageHtml(s, '', { visible: true, items: tasks() }, 'muse-2');
+        const pubStage = H.pageHtml(PA.adapt(out).snapshot, '', out.tasks, 'muse-2', 'public');
+for (const stage of [hubStage, pubStage]) expect((stage.match(/ag-node ag-agent [^"]*is-holder/g) || []).length).toBe(1);
+expect(hubStage).toContain('muse-2 總指揮/值班');
+expect(pubStage).toContain('Muse 2 總指揮/值班');
     });
 
     test('empty seat, holder not on the map and free-text holder all fall back the same way', () => {
-        const s = snap(), PA = page();
+        const s = snap(), { PA, H } = page();
         for (const holder of [null, undefined, '', 'muse-99', 'someone_gmail_muse-2', '總指揮', 42]) {
-            const out = plain(pub.publicAgents(s, undefined, holder));
+            const out = plain(pub.publicAgents(s, undefined, holder, tasks()));
             expect([holder, out.holder]).toEqual([holder, null]);
-            expect(PA.layout(out).centerHolder).toBeUndefined();
-            expect((PA.stageHtml(out).match(/pa-node pa-cmd/g) || []).length).toBe(1);
-            expect(PA.stageHtml(out)).toContain('<b>總指揮</b>');
+            expect(H.layout(PA.adapt(out).snapshot, null).centerHolder).toBeUndefined();
+            const stage = H.pageHtml(PA.adapt(out).snapshot, '', out.tasks, null, 'public');
+expect((stage.match(/ag-node ag-cmd/g) || []).length).toBe(1);
+expect(stage).toContain('<b class="ag-cmd-t">總指揮</b>');
         }
         expect(hub().overviewDetail(s, null)).toContain('<span>值班</span><b>空席</b>');
         expect(hub().overviewDetail(s, 'muse-99')).toContain('<span>值班</span><b>空席</b>');
         // No commander node: no merged circle anywhere, holder is not shown half-merged.
         const noCmd = snap(); noCmd.nodes = noCmd.nodes.filter(n => n.kind !== 'commander'); noCmd.links = [];
-        expect(pub.publicAgents(noCmd, undefined, 'muse-2').holder).toBeNull();
+        expect(pub.publicAgents(noCmd, undefined, 'muse-2', tasks()).holder).toBeNull();
         expect(hub().layout(noCmd, 'muse-2').centerHolder).toBeUndefined();
     });
 
-    test('counterexamples: no usage, work counts or task flow in the public answer or page', () => {
-        const out = pub.publicAgents(snap(), undefined, 'muse-2');
+    test('the task flow crosses to the public side masked only: no real title, note, PR or card number anywhere', () => {
+        const out = pub.publicAgents(snap(), undefined, 'muse-2', tasks());
         const text = JSON.stringify(out);
-        for (const word of ['usage', 'leftPct', 'extraLeft', 'done24h', 'tasks', 'SECRET_TASK_TITLE', 'claimedBy', 'coding', 'group', 'label'])
+for (const word of ['usage', 'leftPct', 'extraLeft', 'done24h', SECRET, 'group', 'label', 'github.com', 'pull/999'])
             expect([word, text.includes(word)]).toEqual([word, false]);
-        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'v']);
-        const dir = path.join(__dirname, '../../public/AiHankApps/agents');
-        for (const name of ['agents.js', 'index.html']) {
-            const file = fs.readFileSync(path.join(dir, name), 'utf8');
-            expect(file).not.toMatch(/任務流|ag-tflow|taskFlow|#tasks/);
-        }
-        // The hub keeps its task flow and private overview rows; #131 did not move or copy them.
-        const hubJs = fs.readFileSync(path.resolve(__dirname, '../../aihankapps-hub/hub-agents.js'), 'utf8');
-        expect(hubJs).toContain('function taskFlowHtml');
+        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
+        expect(out.tasks.visible).toBe(true);
+        expect(out.tasks.items).toHaveLength(1);
+        expect(out.tasks.items[0].id).not.toBe(197);
+        expect(out.tasks.items[0].id.length).toBe(3); // same length, so the layout does not shift
+        expect(out.tasks.items[0].title).not.toContain('Agent 動態');
+        expect(out.tasks.items[0].title.length).toBe(tasks()[0].title.length);
+        // Masked ids are unique within one answer (the renderer uses them as placement keys).
+        const many = pub.publicAgents(snap(), undefined, 'muse-2', [1, 2, 3, 10, 11, 100].map(id => ({ id, title: 't' + id, status: 'open', events: [] })));
+        const ids = many.tasks.items.map(t => t.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        // The public page shows the flow with masked cards; the hub shows the same flow with real cards.
+        const { PA, H } = page();
+        const pubHtml = H.pageHtml(PA.adapt(plain(out)).snapshot, '', out.tasks, 'muse-2', 'public');
+        expect(pubHtml).toContain('ag-tflow');
+        expect(pubHtml).toContain('任務流');
+        expect(pubHtml).not.toContain(SECRET);
+        expect(pubHtml).not.toContain('github.com');
+        const hubHtml = H.pageHtml(snap(), '', { visible: true, items: tasks() }, 'muse-2');
+        expect(hubHtml).toContain('ag-tflow');
+        expect(hubHtml).toContain(SECRET);
+        expect(hubHtml).toContain('#197');
         expect(hub().overviewDetail(snap(), 'muse-2')).toContain('24 小時上架');
     });
 
-    test('empty and usage-less snapshots do not crash and count zero the same way', () => {
+test('empty and usage-less snapshots do not crash and count zero the same way', async () => {
         expect(pub.publicAgents(null, undefined, 'muse-2'))
-            .toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] });
-        const PA = page();
-        expect(PA.overviewHtml({ nodes: [] })).toContain('<b>0</b>');
-        expect(PA.stageHtml({ nodes: [], links: [], holder: 'muse-2' })).not.toContain('pa-cmd');
+            .toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 },
+nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
+        const { PA, H } = page();
+const { PA: PA2, els } = page();
+await PA2.start({ fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true, ...pub.publicAgents(null) }) }), now: () => NOW, setInterval: () => 0 }).first;
+const empty = els['pa-agents'].innerHTML;
+expect(empty).toContain('還沒有收到 Agent 動態');
+        expect(H.overviewDetail({ v: 1, asOf: NOW, nodes: [], links: [], events: [] }, null, 'public')).toContain('<b>0</b>');
     });
 
     test('endpoint: holder rides the same SELECT; a missing seat table falls back to holder null', async () => {
-        const appWith = answer => {
-            const pool = { connect: async () => ({ query: async sql => (/^SELECT/i.test(sql) ? answer(sql) : { rows: [] }), release() {} }) };
-            const app = express();
-            app.use('/api/aihankapps/agents', pub.createRouter({ getPool: () => pool, log: { error() {} } }));
-            return app;
-        };
+const pools = [];
+const appWith = answer => {
+const pool = { taskReads: 0, connect: async () => ({ query: async sql => (/^SELECT/i.test(sql) ? answer(sql) : { rows: [] }), release() {} }),
+query: async sql => { if (/FROM aihankapps_hub_tasks/i.test(sql)) pool.taskReads += 1; return { rows: [] }; } };
+pools.push(pool);
+const app = express();
+app.use('/api/aihankapps/agents', pub.createRouter({ getPool: () => pool, log: { error() {} } }));
+return app;
+};
         const withSeat = await request(appWith(() => ({ rows: [{ agents: snap(), holder: 'muse-2' }] }))).get('/api/aihankapps/agents/public');
         expect(withSeat.status).toBe(200);
         expect(withSeat.body.holder).toBe('muse-2');
         expect(withSeat.body.overview).toEqual({ agents: 5, working: 1, waiting: 1, stuck: 2 });
+expect(withSeat.body.tasks).toEqual({ visible: true, items: [] }); // the fake pool has no task rows
 
         let selects = 0;
         const noSeat = await request(appWith(sql => {
@@ -150,6 +192,8 @@ describe('#131 overview sync', () => {
         expect(noSeat.status).toBe(200);
         expect(noSeat.body.holder).toBeNull();
         expect(noSeat.body.nodes.length).toBeGreaterThan(0); // the map survives; only the merged circle is off
-        expect(selects).toBe(2);
+        expect(noSeat.body.tasks).toEqual({ visible: true, items: [] });
+expect(selects).toBe(3); // snapshot (42P01) + fallback snapshot + loadCompact's prepare advisory lock
+expect(pools[1].taskReads).toBe(1); // the task list rides its own pool.query read
     });
 });

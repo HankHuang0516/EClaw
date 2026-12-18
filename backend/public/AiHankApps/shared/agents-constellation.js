@@ -1,5 +1,10 @@
 /* global window */
 /* Agent 動態（Hank 2026-12-13 選方向 A「指揮星系」）：總指揮在中心，Agent 在內環，平台與工具在外環。
+   共用渲染框架（看板 #197）：中樞頁（/AiHankApps/hub/#agents）與公開頁（/AiHankApps/agents/）載入同一份
+   backend/public/AiHankApps/shared/agents-constellation.js + agents-constellation.css，不各維護複本。
+   mode 'hub'（預設）顯示真實內容；mode 'public' 只吃公開端點給的遮蔽後資料：用量／復活／24 小時工作量／
+   額外符元本來就不在公開資料裡所以不畫，總覽不列 24 小時上架，任務明細不連回看板，圖例與說明只寫公開頁
+   上真的畫得出來的東西。兩處的版面、節點／連線／總覽／任務流區塊與位置由同一套 layout/html 算。
    外環弧＝每週剩餘用量、紫色內弧＝復活進度（這週過了多少）、光條流速＝溝通頻率、衛星＝24 小時工作量；
    每個節點與連線都可以點，右側列出詳情、相關連線與最近動態。
    資料是 /api/aihankapps/hub/data 裡 agents 來源附帶的快照（Mac 有變動才送，幾分鐘內到；沒變動每小時送一次）：
@@ -27,7 +32,7 @@
     return num(v);
   };
 
-  // 狀態 → [文字, 色票]；色票對應 hub-agents.css 的 --ag-* 變數
+  // 狀態 → [文字, 色票]；色票對應 agents-constellation.css 的 --ag-* 變數
   const STATUS = {
     working: ['工作中', 'ok'], idle: ['待命', 'dim'], waiting: ['等批准', 'warn'], stuck: ['卡住', 'bad'], offline: ['離線', 'bad'],
     standby: ['備用待命', 'rev'], resting: ['用量用完・充電中', 'rev'], ok: ['正常', 'ok'], warn: ['要留意', 'warn'], crit: ['異常', 'bad'], unknown: ['讀不到', 'dim']
@@ -35,7 +40,9 @@
   const LINK = {
     dispatch: ['派工', 'ok'], assign: ['主力', 'gold'], standby: ['備用', 'rev'], verify: ['核對', 'ok'], approve: ['代按批准卡', 'dim'], report: ['回報', 'gold']
   };
-  const EVENT = { listed: '上架', skipped: '跳過一輪', verified: '核對通過', failed: '核對沒過', approval: '等批准', reconnect: '分頁修復', undelivered: '可能沒送到', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報' };
+  const EVENT = { listed: '上架', skipped: '跳過一輪', verified: '核對通過', failed: '核對沒過', approval: '等批准', reconnect: '分頁修復', undelivered: '可能沒送到', merged: '合併', handover: '交接', status: '狀態', note: '備註', dispatch: '派工', report: '回報',
+    // 公開端點派生的種類（中樞收集器不寫這些，公開事件才有）：同一張標籤，兩邊動態列的字一樣。
+    done: '回報完成', stuck: '回報卡住', ack: '收到派工', joined: '開始入職', repaired: '分頁修復' };
   const st = s => STATUS[s] || STATUS.unknown;
   // 星圖上貼在圓旁邊的狀態字：太長的用短的（詳情和朗讀仍是完整的字）
   const CAPTION = { resting: '充電中' };
@@ -106,7 +113,7 @@
     const put = (n, a) => { const p = at(a, R2, 2); pos[n.id] = { ...p, d: box, cap: { k: p.y + box / 2 + 3.5 > 100 ? 'b' : 't', ox: 0, oy: 0 } }; };
     placed.forEach(n => put(n, near(owner[n.id])));
     free.forEach(n => put(n, near(90 + 30 * free.indexOf(n))));
-    // 星圖要帶的記號（見 hub-agents.css）：9 個以上 is-many、14 個以上 is-tight、兩圈 is-rings2
+    // 星圖要帶的記號（見 agents-constellation.css）：9 個以上 is-many、14 個以上 is-tight、兩圈 is-rings2
     // 值班總指揮 holder 置中（Hank #52，看板 #102）：holder 節點移到正中間，
     // 原中心 commander 節點移到 holder 原本的環上位置（縮到環上大小），不重疊。
     // holder 空席/不在節點清單/commander 不在：維持原版面。
@@ -155,11 +162,15 @@
         (n.usage ? '<span class="ag-cmd-u t-' + usageTone(n.usage) + '">剩 ' + n.usage.leftPct + '%</span>' : '');
     },
     agent(n) { return '<span class="ag-ping t-' + st(n.status)[1] + (n.status === 'working' ? ' on' : '') + '" aria-hidden="true"></span>' + sats(n) + ring(n); },
-    platform(n) {
+    platform(n, snap, mode) {
+      // 公開頁沒有工作量資料：只有名稱（有數字會是「— ／24h」，不要畫出來）。
+      if (mode === 'public') return '<b>' + esc(n.label) + '</b>';
       const w = n.work || {};
       return '<b>' + esc(n.label) + '</b><span class="ag-cnt">' + num(w.done24h) + '</span><span class="ag-unit">' + esc(w.unit || '') + '／24h</span>';
     },
-    tool(n) {
+    tool(n, snap, mode) {
+      // 公開頁沒有工作量／最近一次資料：只有名稱。
+      if (mode === 'public') return '<span class="ag-scan" aria-hidden="true"></span><b>' + esc(n.label) + '</b>';
       const w = n.work || {};
       return '<span class="ag-scan" aria-hidden="true"></span><b>' + esc(n.label) + '</b>' + (w.done24h != null ? '<span class="ag-cnt sm">' + big(w.done24h) + '</span>' : '<span class="ag-unit">' + esc(hhmm(w.lastAt)) + '</span>');
     },
@@ -269,15 +280,19 @@
     });
     return rows.length ? '<h4>用量：誰還能接工作</h4><div class="ag-uses">' + rows.join('') + '</div>' : '';
   }
-  function overviewDetail(snap, holder) {
+  function overviewDetail(snap, holder, mode) {
     const c = counts(snap), agents = snap.nodes.filter(n => n.kind === 'agent'), plats = snap.nodes.filter(n => n.kind === 'platform');
     const listed = plats.reduce((s, p) => s + ((p.work && p.work.done24h) || 0), 0);
     // 值班 holder 跟公開頁同一個（#131）：holder 在節點清單裡才寫代號，空席/不在清單寫「空席」，
-    // 跟星圖合併圓的判定一致（layout）。24 小時上架與用量表只在中樞，公開頁不帶（私密）。
+    // 跟星圖合併圓的判定一致（layout）。24 小時上架與用量表只在中樞，公開頁不帶（私密）：公開模式
+    // 不列 24 小時上架（公開資料沒有這個數，寫 0 件是假數字），說明只寫公開頁上真的畫得出來的東西。
     const hn = holder && agents.find(n => n.id === holder);
-    return head('總覽', '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，衛星＝24 小時工作量，Muse 旁的「＋億」＝額外符元剩餘（實心＝每週用完、正在用；每個 Muse 的用量也列在下面的用量表）。', agents.length + ' 個 Agent', 'ok') +
-      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + stat('24 小時上架', num(listed) + ' 件') + '</div>' +
-      usageTable(agents) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
+    const pub = mode === 'public';
+    const sub = pub ? '點任何節點、連線或「⟳ 飛輪」看詳情。光條流速＝溝通頻率。'
+      : '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，衛星＝24 小時工作量，Muse 旁的「＋億」＝額外符元剩餘（實心＝每週用完、正在用；每個 Muse 的用量也列在下面的用量表）。';
+    return head('總覽', sub, agents.length + ' 個 Agent', 'ok') +
+      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
+      (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
   }
   const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
 
@@ -660,7 +675,7 @@
       (closed.length ? '<details class="ag-tclosed"><summary>近 24 小時結案（' + closed.length + '）</summary>' +
         closed.map(t => taskRowHtml(t, now)).join('') + '</details>' : '') + '</section>';
   }
-  function taskDetailHtml(t, now) {
+  function taskDetailHtml(t, now, mode) {
     const tone = taskTone(t, now);
     const events = [...(t.events || [])].slice(-5).reverse();
     return head('#' + t.id + ' ' + t.title, '接手：' + holderName(t.claimedBy) + (t.coder ? '・寫程式：' + holderName(t.coder) : '') +
@@ -670,7 +685,8 @@
         '<span class="ag-ev">' + esc(TASK_LABEL[e.to] || e.to || '') + '</span><span>' + esc(holderName(e.actor)) +
         (e.note ? '：' + esc(String(e.note).split('\n')[0].slice(0, 120)) : '') + '</span></li>').join('') + '</ol>'
         : '<p class="ag-empty">還沒有事件</p>') +
-      '<div class="ag-rels"><a class="ag-rel" href="#tasks">到任務看板看這張卡</a>' +
+      // 公開頁沒有看板可連：只有返回（公開明細裡的標題與留言本來就是後端遮蔽過的亂碼）。
+      '<div class="ag-rels">' + (mode === 'public' ? '' : '<a class="ag-rel" href="#tasks">到任務看板看這張卡</a>') +
       '<button type="button" class="ag-rel" data-ag="back">返回</button></div>';
   }
 
@@ -698,18 +714,20 @@
     return '<button type="button" class="ag-tsummary" data-ag="tflow" aria-label="任務總數，點了捲到任務流">' +
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
   }
-  function html(snap, meta, tasks, holder) {
+  function html(snap, meta, tasks, holder, mode) {
     snap.holder=holder;
+    const pub = mode === 'public';
     const pos = layout(snap, holder);
     const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
       const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic;
       // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
-      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + (p.displaced ? ' is-displaced' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)+(p.holder?' 總指揮/值班':'')) + '">' + draw(n, snap) + '</button>' +
+      return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + (p.displaced ? ' is-displaced' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's" aria-label="' + esc(aria(n)+(p.holder?' 總指揮/值班':'')) + '">' + draw(n, snap, mode) + '</button>' +
         (n.kind !== 'commander' ? '<span class="ag-name '+(p.holder?'is-holder-name ':'')+'nk-' + (n.kind === 'agent' ? 'agent' : 'box') + ' c-' + p.cap.k + '" data-x="' + esc(n.id) + '" data-c="' + p.cap.k + '" data-k="' + TONE_RANK[st(n.status)[1]] + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-r:' + (p.d / 2).toFixed(2) + 'cqw;--ox:' + p.cap.ox.toFixed(2) + 'cqw;--oy:' + p.cap.oy.toFixed(2) + 'cqw"><b>' + esc(n.label + (p.holder ? ' 總指揮/值班' : '')) + '</b><i class="t-' + st(n.status)[1] + '">' + esc(CAPTION[n.status] || st(n.status)[0]) + '</i>' + extraTag(n) + '</span>' + extraSpare(n, p) : '');
     }).join('');
+    // 圖例與更新說明只寫該模式畫面上真的有的東西：公開頁沒有用量弧／復活弧／衛星／額外符元，畫面每分鐘重讀。
     return '<section class="ag" aria-label="Agent 動態">' +
-      '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元</p></div>' +
-      '<div class="ag-h-r"><p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀</small></p>' +
+      '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">' + (pub ? '光條流速＝溝通頻率' : '外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・衛星＝24 小時工作量・＋億＝額外符元') + '</p></div>' +
+      '<div class="ag-h-r"><p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>' + (pub ? '有變動時幾分鐘內更新，沒變動每小時送一次；畫面每分鐘重讀' : '有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀') + '</small></p>' +
       (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') + '</div></header>' +
       taskSummaryHtml(tasks, Date.now()) +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '">' +
@@ -855,8 +873,8 @@
     const a = ring.length > 1 ? (ring[0].a + ring[1].a) / 2 : ring.length ? ring[0].a + 30 : -60, p = at(a, 26, 1);
     return '<button type="button" class="ag-flychip" data-ag="fly" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%" aria-label="飛輪：主力和備用輪替，點看詳情">⟳ 飛輪</button>';
   }
-  function emptyHtml() {
-    return '<section class="ag ag-none"><h2>Agent 動態</h2><p>還沒有收到 Agent 動態。Mac 上的收集工具每小時送一次；送到之後這裡會顯示總指揮、Dot、各個 Muse、上架平台與工具的即時狀態。</p></section>';
+  function emptyHtml(mode) {
+    return '<section class="ag ag-none"><h2>Agent 動態</h2><p>還沒有收到 Agent 動態。' + (mode === 'public' ? '收集工具每小時送一次；' : 'Mac 上的收集工具每小時送一次；') + '送到之後這裡會顯示總指揮、Dot、各個 Muse、上架平台與工具的即時狀態。</p></section>';
   }
 
   // 同一個再點一次＝回總覽；重播例外，每按一次都要播
@@ -963,8 +981,9 @@
   }
   function mount(el, opts) {
     const data = (opts && opts.data) || (window.HubData && window.HubData.agents ? window.HubData.agents() : null);
+    const mode = (opts && opts.mode) || 'hub';
     const snap = data && data.snapshot;
-    if (!snap || !Array.isArray(snap.nodes) || !snap.nodes.length) { el.innerHTML = emptyHtml(); return () => {}; }
+    if (!snap || !Array.isArray(snap.nodes) || !snap.nodes.length) { el.innerHTML = emptyHtml(mode); return () => {}; }
     const doc = window.document;
     const scrollY = () => (typeof window.scrollY === 'number' ? window.scrollY : 0);
     const scrollToY = y => { if (typeof window.scrollTo === 'function') window.scrollTo(0, Math.max(0, y)); };
@@ -973,7 +992,7 @@
     let holder = (opts && opts.holder !== undefined) ? opts.holder
       : data.holder !== undefined ? data.holder : snap.holder !== undefined ? snap.holder : seatState.holder;
     const prevHolder = seatState.holder;
-    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder);
+    el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder, mode);
     const aside = el.querySelector('.ag-detail'), m = byId(snap);
     if (aside && typeof aside.setAttribute === 'function') aside.setAttribute('tabindex', '-1');
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -992,10 +1011,10 @@
       else if (kind === 'link' && snap.links[+v]) { aside.innerHTML = linkDetail(snap, snap.links[+v]); mark('.ag-link[data-link="' + (+v) + '"]'); }
       else if (kind === 'fly') { aside.innerHTML = flywheelDetail(snap); mark('.ag-flychip'); }
       else if (kind === 'task') { const t = items().find(x => String(x.id) === String(v));
-        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now()); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder); }
+        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now(), mode); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder, mode); }
       else if (kind === 'taskmore') { aside.innerHTML = taskMoreDetailHtml(v, holderItems(v), Date.now());
         mark('.ag-tmore[data-holder="' + v + '"]'); }
-      else aside.innerHTML = overviewDetail(snap, holder);
+      else aside.innerHTML = overviewDetail(snap, holder, mode);
       sel = [kind, v];
       // 開著的任務明細記在模組層級：背景重畫、從看板返回後還開著（那張任務還在的話）
       replayState.openTask = kind === 'task' ? v : null;
@@ -1028,7 +1047,7 @@
       const board = e.target && e.target.closest ? e.target.closest('a[href="#tasks"]') : null;
       if (board && board.tagName === 'A' && el.contains(board)) {
         // 去看板前記下位置與開著的任務；瀏覽器返回時還原、不重播
-        try { window.sessionStorage.setItem('hub-agents-return', JSON.stringify(
+        try { window.sessionStorage.setItem('agents-constellation-return', JSON.stringify(
           { y: scrollY(), task: replayState.openTask, at: Date.now() })); } catch (err) { /* 私密模式等 */ }
         return;
       }
@@ -1052,7 +1071,7 @@
     // 還原：從看板返回（sessionStorage）優先，其次背景重畫前開著的明細
     let restoreY = redrawY, fromBoard = false;
     try {
-      const saved = JSON.parse(window.sessionStorage.getItem('hub-agents-return') || 'null');
+      const saved = JSON.parse(window.sessionStorage.getItem('agents-constellation-return') || 'null');
       if (saved && Date.now() - saved.at < 30 * 60000) {
         if (saved.task != null) replayState.openTask = saved.task;
         restoreY = saved.y; fromBoard = true; // 暫存等真的還原完才刪（第五次驗收第 7 點）
@@ -1071,7 +1090,7 @@
       if (typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => {
           if (Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);
-          try { window.sessionStorage.removeItem('hub-agents-return'); } catch (err) { /* 略 */ }
+          try { window.sessionStorage.removeItem('agents-constellation-return'); } catch (err) { /* 略 */ }
         });
       } else if (Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);
     } else if (restoreY != null && Math.abs(scrollY() - restoreY) > 2) scrollToY(restoreY);

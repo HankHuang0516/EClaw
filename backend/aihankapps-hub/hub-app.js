@@ -1008,7 +1008,7 @@
   }
 
   // ---- 繪製 ----------------------------------------------------------------------
-  // Agent 動態（hub-agents.js）：資料跟著 /data 一起來，這一頁不另外讀取
+  // Agent 動態（共用渲染器 shared/agents-constellation.js）：資料跟著 /data 一起來，這一頁不另外讀取
   function viewAgents(el) {
     if (window.HubAgents) disposeAgents = window.HubAgents.mount(el);
     else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';

@@ -15,9 +15,9 @@ const MIN = 60000, HOUR = 3600000;
 const ATTACK = '<img src=x onerror="alert(1)">';
 
 function page() {
-const code = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-agents.js'), 'utf8');
+const code = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'AiHankApps', 'shared', 'agents-constellation.js'), 'utf8');
 const sandbox = { window: {}, Date, Intl, console};
-vm.runInNewContext(code, sandbox, { filename: 'hub-agents.js'});
+vm.runInNewContext(code, sandbox, { filename: 'agents-constellation.js'});
 return sandbox.window.HubAgents;
 }
 
@@ -116,7 +116,7 @@ expect(A.taskCardsHtml(null, {}, NOW)).toBe('');
 });
 
 // 驗收退回修（12/15）：列跑位、小卡蓋節點、重播路線
-const css = () => fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-agents.css'), 'utf8');
+const css = () => fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'AiHankApps', 'shared', 'agents-constellation.css'), 'utf8');
 
 test('task flow rows do not use the galaxy node enter animation (translate -50%,-50%)', () => {
 const trow = /\.ag-trow\{[^}]*\}/.exec(css());
@@ -679,10 +679,10 @@ nodes.forEach(n => { if (n.id !== holder.id) expect(gap(n) - gap(holder)).toBeGr
 });
 
 test('fifth review 7: return restore waits a frame and clears storage only after restoring', () => {
-const src = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-agents.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'AiHankApps', 'shared', 'agents-constellation.js'), 'utf8');
 expect(src).toContain('requestAnimationFrame');
 const rafAt = src.indexOf('requestAnimationFrame');
-expect(src.indexOf("removeItem('hub-agents-return')")).toBeGreaterThan(rafAt);
+expect(src.indexOf("removeItem('agents-constellation-return')")).toBeGreaterThan(rafAt);
 });
 
 test('fifth review C/D/E: replay in header row, summary counts, status marks', () => {
@@ -806,7 +806,7 @@ expect(margin).toBeGreaterThanOrEqual(12 - 0.5);
 });
 });
 test('seventh review B: revealDetail scrolls when first row bottom beyond viewport-8', () => {
-const src = fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-agents.js'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'AiHankApps', 'shared', 'agents-constellation.js'), 'utf8');
 expect(src).toContain("querySelector('.ag-trow')");
 expect(/vh - 8/.test(src)).toBe(true);
 });
