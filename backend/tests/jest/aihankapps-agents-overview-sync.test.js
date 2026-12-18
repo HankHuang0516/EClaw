@@ -130,7 +130,7 @@ expect(stage).toContain('<b class="ag-cmd-t">總指揮</b>');
         const text = JSON.stringify(out);
 for (const word of ['usage', 'leftPct', 'extraLeft', 'done24h', SECRET, 'group', 'label', 'github.com', 'pull/999'])
             expect([word, text.includes(word)]).toEqual([word, false]);
-        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
+        expect(Object.keys(out).sort()).toEqual(['asOf', 'battery', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
         expect(out.tasks.visible).toBe(true);
         expect(out.tasks.items).toHaveLength(1);
         expect(out.tasks.items[0].id).not.toBe(197);
@@ -158,6 +158,7 @@ for (const word of ['usage', 'leftPct', 'extraLeft', 'done24h', SECRET, 'group',
 test('empty and usage-less snapshots do not crash and count zero the same way', async () => {
         expect(pub.publicAgents(null, undefined, 'muse-2'))
             .toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 },
+                battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 },
 nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
         const { PA, H } = page();
 const { PA: PA2, els } = page();
@@ -195,5 +196,56 @@ expect(withSeat.body.tasks).toEqual({ visible: true, items: [] }); // the fake p
         expect(noSeat.body.tasks).toEqual({ visible: true, items: [] });
 expect(selects).toBe(3); // snapshot (42P01) + fallback snapshot + loadCompact's prepare advisory lock
 expect(pools[1].taskReads).toBe(1); // the task list rides its own pool.query read
+    });
+});
+
+describe('#199 battery sync', () => {
+    test('the same battery % on the hub, in the public answer and on the public page', () => {
+        const H = hub();
+        const s = snap(); // muse-1 weekly 23% + extra 7e9 (no used%), muse-2 unread, muse-3 0%, muse-4 40%
+        const hubBatt = H.batteryOf(s.nodes);
+        const answer = pub.publicAgents(s, undefined, 'muse-2', tasks());
+        expect(answer.battery.pct).toBe(hubBatt.pct);
+        expect(answer.battery).toEqual({ pct: hubBatt.pct, muses: 4, counted: 3, missing: 1, extraMissing: 0 });
+        // by hand: only muse-1 has a known pool (7e9, cap = left), so weeklyUnit = 7e9;
+        // pct = 100*((0.23+0+0.4)*7e9 + 7e9) / (3*7e9 + 7e9) = 100*1.63/4 = 40.8 (40.75 rounds to 40.8)
+        expect(hubBatt.pct).toBe(40.8);
+        const shown = Math.round(hubBatt.pct) + '%';
+        const hubHtml = H.pageHtml(s, '', { visible: true, items: [] }, 'muse-2', 'hub');
+        const pubHtml = H.pageHtml({ v: 1, asOf: NOW, nodes: answer.nodes.map(n => ({ ...n, label: n.name })),
+            links: answer.links, events: [] }, '', answer.tasks, answer.holder, 'public', answer.battery);
+        for (const html of [hubHtml, pubHtml]) {
+            expect(html).toContain('class="ag-batt');
+            expect(html).toContain('<b>' + shown + '</b>');
+        }
+        // the public answer and page carry no individual usage
+        expect(JSON.stringify(answer)).not.toContain('7000000000');
+        expect(pubHtml).not.toContain('23%');
+    });
+
+    test('battery detail: hub lists every muse, public only the aggregate', () => {
+        const H = hub();
+        const s = snap();
+        const hubDetail = H.batteryDetail(s, H.batteryOf(s.nodes), 'hub');
+        expect(hubDetail).toContain('muse-1');
+        expect(hubDetail).toContain('每週 23%');
+        expect(hubDetail).toContain('換算方式');
+        const answer = pub.publicAgents(s, undefined, null, tasks());
+        const pubDetail = H.batteryDetail(s, answer.battery, 'public');
+        expect(pubDetail).toContain('總電量');
+        expect(pubDetail).toContain('換算方式');
+        expect(pubDetail).not.toContain('muse-1');
+        expect(pubDetail).not.toContain('23%');
+        expect(pubDetail).not.toContain('70 億');
+    });
+
+    test('nothing read: both places say 讀不到, never an invented %', () => {
+        const H = hub();
+        const s = snap();
+        s.nodes.forEach(n => { delete n.usage; });
+        expect(H.batteryOf(s.nodes).pct).toBeNull();
+        expect(pub.publicAgents(s).battery.pct).toBeNull();
+        expect(H.batteryHtml(H.batteryOf(s.nodes))).toContain('讀不到');
+        expect(H.batteryHtml(null)).toContain('讀不到');
     });
 });

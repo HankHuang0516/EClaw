@@ -30,9 +30,16 @@
 //            the same way. Status, priority and times stay (they are not work content). The page renders
 //            them with the same shared renderer as the hub (backend/public/AiHankApps/shared/
 //            agents-constellation.js), so the map, overview and task flow sit in the same places.
+//   battery — the fleet battery (看板 #199, Hank #161): one aggregate % over every muse's weekly quota
+//            plus extra tokens, computed here from the stored snapshot with the same formula the shared
+//            renderer uses on the hub (batteryOf in agents-constellation.js; a sync test holds the two to
+//            the same number on the same snapshot). Only { pct, muses, counted, missing, extraMissing }
+//            leaves: no per-muse usage, no token totals. pct null when no muse's usage could be read.
 //   at, asOf — to the minute.
-// Never in it: weekly usage, extra tokens, the revive ring, roles, groups, detail rows, work counts, dispatch or task
-// numbers, titles, pull request or file names, any text from the snapshot, hosts, addresses, deployment ids.
+// Never in it: individual weekly usage, individual extra tokens, the revive ring, roles, groups, detail rows,
+// work counts, dispatch or task numbers, titles, pull request or file names, any text from the snapshot,
+// hosts, addresses, deployment ids. The one usage-derived number that leaves is the aggregate battery %
+// above (Hank #161 asked for it on both pages, same place, same number).
 // A task's real number, title, note (which may hold a PR link) or non-public actor never appears here:
 // maskTask() is the only way a task reaches the answer, and a test holds that no real task string survives.
 //
@@ -154,6 +161,52 @@ function publicTasks(tasks, limits = LIMITS) {
     return out;
 }
 
+// ---- 總電量彙總（看板 #199）-------------------------------------------------------------------
+// 全體 muse 當週額度＋額外 token 換算成一個 %，公式與共用渲染器的 batteryOf 完全相同
+// （agents-constellation.js 有完整說明；同步測試把兩邊放在同一份快照上對數字，改一邊要改另一邊）：
+//   計入的 muse＝kind agent 且 group 'Muse' 或 id muse-N，且 usage.leftPct 讀得到（0–100）。
+//   額外池大小 extraCap：extraLeft 與 extraUsedPct 都讀得到且已用 <100% 時
+//     extraCap = extraLeft ÷ (1 − extraUsedPct/100)；只讀得到 extraLeft 時 extraCap = extraLeft（下限）；
+//     extraLeft 讀不到（null）或已用 100% 時這位 muse 的額外不計入，記 extraMissing；
+//     沒有 extraLeft 欄位＝沒有額外池（0）。
+//   當週額度等值 weeklyUnit＝已知 extraCap（>0）的中位數（智慧調整，不寫死；新增/移除 muse、
+//     額度重置、池大小改變自動重算）；沒有已知 extraCap 時電量＝當週剩餘% 平均。
+//   電量% = 100 × Σ(leftPct/100 × weeklyUnit ＋ extraLeft) ÷ Σ(weeklyUnit ＋ extraCap)。
+//   一位都讀不到時 pct＝null（畫面顯示「讀不到」），不編造。
+// 只回彙總：{ pct, muses, counted, missing, extraMissing }。個別 muse 用量、token 總量都不出後端。
+const finNum = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+function batteryOf(nodes) {
+    const muses = (Array.isArray(nodes) ? nodes : []).filter(n => isObj(n) && n.kind === 'agent' &&
+        (n.group === 'Muse' || /^muse-\d+$/.test(typeof n.id === 'string' ? n.id : '')));
+    const rows = [];
+    let extraMissing = 0;
+    for (const n of muses) {
+        const u = isObj(n.usage) ? n.usage : null, leftPct = u ? finNum(u.leftPct) : null;
+        if (leftPct == null || leftPct < 0 || leftPct > 100) continue;
+        let extraLeft = 0, extraCap = 0;
+        if (u.extraLeft !== undefined) {
+            const left = finNum(u.extraLeft), used = finNum(u.extraUsedPct);
+            if (left != null && left >= 0 && (used == null || (used >= 0 && used < 100))) {
+                extraLeft = left;
+                extraCap = used != null && used > 0 ? left / (1 - used / 100) : left;
+            } else extraMissing++;
+        }
+        rows.push({ leftPct, extraLeft, extraCap });
+    }
+    const caps = rows.map(r => r.extraCap).filter(c => c > 0).sort((a, b) => a - b);
+    const weeklyUnit = caps.length ? (caps.length % 2 ? caps[(caps.length - 1) / 2]
+        : (caps[caps.length / 2 - 1] + caps[caps.length / 2]) / 2) : null;
+    let pct = null;
+    if (rows.length && weeklyUnit == null) pct = rows.reduce((s, r) => s + r.leftPct, 0) / rows.length;
+    else if (rows.length) {
+        const numSum = rows.reduce((s, r) => s + r.leftPct / 100 * weeklyUnit + r.extraLeft, 0);
+        const denSum = rows.reduce((s, r) => s + weeklyUnit + r.extraCap, 0);
+        pct = denSum > 0 ? 100 * numSum / denSum : null;
+    }
+    return { pct: pct == null ? null : Math.round(pct * 10) / 10,
+        muses: muses.length, counted: rows.length, missing: muses.length - rows.length, extraMissing };
+}
+
 // The public id and name of a stored node, or null when it is not shown.
 function identify(n, seq, taken) {
     let id, name;
@@ -250,7 +303,7 @@ function holderOf(holder, nodes) {
 // raw id as stored (or null); only holderOf() of it ever leaves. `tasks` is the compact task list as
 // loadCompact returns it (or { error: true } when that read failed); only publicTasks() of it ever leaves.
 function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null) {
-    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
+    const empty = { v: 1, asOf: null, holder: null, overview: overviewOf([]), battery: batteryOf([]), nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
     if (!isObj(snapshot) || !Array.isArray(snapshot.nodes)) return empty;
     const asOf = toMinute(snapshot.asOf);
     const pubOf = new Map(), taken = new Set(), seq = { agent: 0, platform: 0, tool: 0 };
@@ -301,7 +354,11 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null) {
     // merged circle must describe the map that is actually shown, not the one before trimming.
     // Tasks ride their own byte budget (publicTasks), outside the map's: a long task list must never
     // trim nodes, links or events off the map.
-    const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes), nodes, links: kept, events: events.slice(0, limits.events) }, limits);
+    // 總電量算全體 muse（跟中樞同一份快照、同一公式），不因位元組上限裁掉節點而變：
+    // 它是艦隊總量，不是畫面上剩下節點的總量。只帶彙總，個別用量不出後端（見 batteryOf）。
+    // 放在 fit 之前算，位元組上限把電量欄位一起算進去。
+    const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes),
+        battery: batteryOf(snapshot.nodes), nodes, links: kept, events: events.slice(0, limits.events) }, limits);
     out.overview = overviewOf(out.nodes);
     out.holder = holderOf(holder, out.nodes);
     out.tasks = publicTasks(tasks, limits);
@@ -385,4 +442,4 @@ function redirectDotProgress(req, res, next) {
     return res.redirect(302, '/AiHankApps/');
 }
 
-module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress };
+module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, batteryOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress };

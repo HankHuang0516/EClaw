@@ -22,7 +22,9 @@
     const links = (b.links || []).map(l => ({ from: l.from, to: l.to, kind: l.kind, perHour: l.perHour }));
     const events = (b.events || []).map(e => ({ at: e.at, node: e.who || e.to || null, kind: e.kind, text: e.text }));
     return { snapshot: { v: 1, asOf: b.asOf, nodes, links, events },
-      tasks: b.tasks || { visible: true, items: [] }, holder: b.holder || null, importedAt: null };
+      tasks: b.tasks || { visible: true, items: [] }, holder: b.holder || null,
+      // 總電量（看板 #199）：後端彙總的總%與計數原樣過（個別用量不在公開答案裡）。
+      battery: b.battery || null, importedAt: null };
   }
 
   // ---- 讀取與更新 ---------------------------------------------------------------------------------------------
