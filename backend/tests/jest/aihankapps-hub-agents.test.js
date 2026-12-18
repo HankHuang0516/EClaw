@@ -1164,16 +1164,16 @@ describe('page module', () => {
         for (let i = 1; i <= 30; i++) expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>M' + i + '</b>');
         expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>Dot</b><i class="t-dim">14</i></span>');
         expect(el.innerHTML).not.toContain('<text');
-        expect(el.innerHTML).toContain('<div class="ag-stage is-many is-tight is-rings2" tabindex="0" aria-label="Agent 動態星圖">');
+        expect(el.innerHTML).toContain('<div class="ag-stage is-many is-tight is-rings2">');
         // each node carries its size and each name the side it sits on and how soon it gets a place (stuck and offline first)
         const pos = api.layout(s);
         expect(el.innerHTML).toContain('data-v="muse-1" style="left:50.00%;top:' + pos['muse-1'].y.toFixed(2) + '%;--ag-d:' + pos['muse-1'].d.toFixed(2) + ';--d:0.04s"');
         expect(el.innerHTML).toContain('<span class="ag-name nk-agent c-t" data-x="muse-1" data-c="t" data-k="2" style="left:50.00%;');
         expect(el.innerHTML).toContain('data-x="muse-5" data-c="' + pos['muse-5'].cap.k + '" data-k="0"');
         expect(el.innerHTML).toMatch(/data-x="o-0" data-c="[tb]" data-k="2"/);
-        const stage = count => { const e = fakeEl(); api.mount(e, { data: { snapshot: crowd(count) } }); return /<div class="ag-stage(?: [^"]*)?"[^>]*>/.exec(e.innerHTML)[0]; };
-        expect([8, 9, 13, 14, 20, 21].map(stage)).toEqual(['<div class="ag-stage" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many" tabindex="0" aria-label="Agent 動態星圖">',
-            '<div class="ag-stage is-many is-tight" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many is-tight" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many is-tight is-rings2" tabindex="0" aria-label="Agent 動態星圖">']);
+        const stage = count => { const e = fakeEl(); api.mount(e, { data: { snapshot: crowd(count) } }); return /<div class="ag-stage(?: [^"]*)?">/.exec(e.innerHTML)[0]; };
+        expect([8, 9, 13, 14, 20, 21].map(stage)).toEqual(['<div class="ag-stage">', '<div class="ag-stage is-many">', '<div class="ag-stage is-many">',
+            '<div class="ag-stage is-many is-tight">', '<div class="ag-stage is-many is-tight">', '<div class="ag-stage is-many is-tight is-rings2">']);
         // the stylesheet has what those marks stand for
         const css = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.css'), 'utf8');
         expect(css).toContain('.ag-agent{width:calc(var(--ag-d,12) * 1%)');
