@@ -1757,3 +1757,57 @@ describe('#173 non-code claimed/coding submit and verifying without mergeSha', (
         await move(client, 1, 'muse-3', 'verifying').expect(409);
     });
 });
+
+describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy null reviewer, non-code send-back via coding', () => {
+    const HOLDER = 'muse-11';
+    const UI = { ...BODY, repo: 'example/demo', requirements: '照共用設計手冊\n寫：muse-2｜驗：muse-10\n做事' };
+
+    test('roles on line 2 are stored; a role on line 4 is not a role', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        const made = await create(client, 'commander', UI).expect(201);
+        expect(made.body.task).toMatchObject({ coder: 'muse-2', reviewer: 'muse-10' });
+        const far = await create(client, 'commander', { ...UI, requirements: 'a\nb\nc\n寫：muse-2｜驗：muse-10' }).expect(201);
+        expect(far.body.task).toMatchObject({ coder: null, reviewer: null });
+    });
+
+    test('#229: card stored without a reviewer — the verifier named in requirements submits, the card keeps it', async () => {
+        const { client, pool } = await setup({ holder: HOLDER });
+        await create(client, 'commander', UI).expect(201);
+        await claim(client, 1, 'muse-2').expect(200);
+        await move(client, 1, 'muse-2', 'verifying', { mergeSha: SHA, prUrl: PR }).expect(200);
+        // what #229 looked like: created before the fix, 寫程式 dot, no reviewer
+        pool.data.tasks[0].reviewer = null;
+        pool.data.tasks[0].coder = null;
+        expect((await detail(client, 1, 'commander').expect(200)).body.task.waitingFor).toBe('muse-10');
+        await move(client, 1, 'muse-2', 'awaiting_acceptance', { evidence: '自己說過' }).expect(409); // #106 still holds
+        await move(client, 1, OTHER === 'muse-2' ? 'muse-3' : OTHER, 'awaiting_acceptance', { evidence: '路人' }).expect(409);
+        const done = await move(client, 1, 'muse-10', 'awaiting_acceptance', { evidence: '完整 E2E 通過' }).expect(200);
+        expect(done.body.task).toMatchObject({ status: 'awaiting_acceptance', reviewer: 'muse-10' });
+    });
+
+    test('non-code: the checker\'s 「退回修」 sent as coding goes back to the executor; the 409 lists claimed', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { title: '核對卡', requirements: '執行：muse-27｜核對：muse-18\n做事', acceptance: '核對通過', kind: 'other' }).expect(201);
+        await claim(client, 1, 'muse-27').expect(200);
+        await move(client, 1, 'muse-27', 'verifying', { note: '做完了' }).expect(200);
+        const refused = await move(client, 1, 'muse-3', 'coding', { note: '路人' }).expect(409);
+        expect(refused.body.detail.allowedTransitions).toEqual(['claimed', 'awaiting_acceptance', 'blocked', 'cancelled']);
+        const noNote = await move(client, 1, 'muse-18', 'coding');
+        expect([400, 409]).toContain(noNote.status);
+        const back = await move(client, 1, 'muse-18', 'coding', { note: '第 6 條筆誤：上2、下2' }).expect(200);
+        expect(back.body.task).toMatchObject({ status: 'claimed', waitingFor: 'muse-27' });
+        await move(client, 1, 'muse-27', 'verifying', { note: '已更正' }).expect(200);
+        await move(client, 1, 'muse-18', 'awaiting_acceptance', { evidence: '逐條核對通過' }).expect(200);
+    });
+
+    test('code cards keep verifying→coding (allowed list unchanged)', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', UI).expect(201);
+        await claim(client, 1, 'muse-2').expect(200);
+        await move(client, 1, 'muse-2', 'verifying', { mergeSha: SHA, prUrl: PR }).expect(200);
+        const refused = await move(client, 1, 'muse-3', 'coding', { note: '路人' }).expect(409);
+        expect(refused.body.detail.allowedTransitions).toEqual(['coding', 'awaiting_acceptance', 'blocked', 'cancelled']);
+        const back = await move(client, 1, 'muse-10', 'coding', { note: 'E2E 第 3 條失敗' }).expect(200);
+        expect(back.body.task).toMatchObject({ status: 'coding', waitingFor: 'muse-2' });
+    });
+});

@@ -353,6 +353,18 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-5', 'kids.deploy', { app: 'chinesewords' }).expect(201);
     });
 
+    test('muse.send has its own 80/hour and does not use up the 60 total (12/19)', async () => {
+        const { client, pool } = await seated();
+        await enable(client).expect(200);
+        for (let i = 0; i < 80; i++) await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-6', text: '第 ' + i + ' 則' }).expect(201);
+        const limited = await sendCmd(client, 'muse-5', 'muse.send', { to: 'muse-6', text: '第 81 則' }).expect(429);
+        expect(limited.body.detail).toMatchObject({ reason: 'rate_limit', scope: 'muse.send', remaining: 0 });
+        const counted = () => pool.data.commands.filter(c => !['kids.deploy', 'muse.send'].includes(c.verb)).length;
+        expect(counted()).toBe(0);
+        while (counted() < 60) await sendCmd(client, 'muse-5', 'pace.report', {}).expect(201);
+        await sendCmd(client, 'muse-5', 'pace.report', {}).expect(429);
+    });
+
     test('queued/result are console-only; output is capped and secrets masked', async () => {
         const { client } = await seated();
         await enable(client).expect(200);
