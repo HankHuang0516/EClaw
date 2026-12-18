@@ -1184,6 +1184,30 @@ describe('page module', () => {
         expect(css).toMatch(/\.ag-stage-wrap\{[^}]*overflow-x:clip/);
     });
 
+    test('看板 #197：公開模式節點圓內標籤「Muse 10」–「Muse 16」是 M10–M16，不是全截成「Muse 1」', () => {
+        const api = boot(), s = snapshot();
+        s.nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' },
+            ...[10, 11, 12, 13, 14, 15, 16].map(i => ({ id: 'muse-' + i, kind: 'agent', label: 'Muse ' + i, status: 'working' }))];
+        s.links = [];
+        const el = fakeEl();
+        api.mount(el, { data: { snapshot: s, importedAt: NOW }, mode: 'public' });
+        for (let i = 10; i <= 16; i++) expect(el.innerHTML).toContain('<b>M' + i + '</b>');
+        expect(el.innerHTML).not.toContain('<b>Muse 1</b>');
+        // 中樞形式不變：muse-10 仍是 M10
+        const hub = fakeEl();
+        api.mount(hub, { data: { snapshot: { ...s, nodes: s.nodes.map(n => (n.kind === 'agent' ? { ...n, label: n.id } : n)) }, importedAt: NOW } });
+        for (let i = 10; i <= 16; i++) expect(hub.innerHTML).toContain('<b>M' + i + '</b>');
+    });
+
+    test('看板 #197：任務流「近 24 小時結案」用公開端點的 closedTotal，不只算畫面上的已結案卡', () => {
+        const api = boot();
+        const open = { id: '••1', title: '未結', status: 'coding', assigned: null, claimedBy: null, coder: null, reviewer: null, priority: 'P2', updatedAt: NOW, lastEventAt: NOW, events: [] };
+        const closed = { ...open, id: '••2', title: '已結', status: 'accepted' };
+        const html = api.taskFlowHtml({ visible: true, items: [open, closed], closedTotal: 62 }, NOW);
+        expect(html).toContain('近 24 小時結案（62）');
+        expect(api.taskFlowHtml({ visible: true, items: [open, closed] }, NOW)).toContain('近 24 小時結案（1）');
+    });
+
     test('a Muse being signed up or with its tab closed is drawn like any other, and its detail says which', () => {
         const api = boot(), s = snapshot();
         s.nodes.push({ id: 'muse-13', kind: 'agent', label: 'muse-13', role: '入職中（12/13 09:40 開始）', status: 'unknown', group: 'Muse', meta: [['入職開始', '12/13 09:40'], ['工作總站', '入職完成前不碰它的分頁']] },
