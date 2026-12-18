@@ -1318,8 +1318,8 @@
     if (reduced) { const b = el.querySelector('.ag-replay'); if (b) b.style.display = 'none'; }
     let sel = null, returnPoint = null;
     // 宇宙 3D 軌道狀態（看板 #230）：orbit 是整幅星圖目前轉的角度；reduced-motion 時凍結在 0；
-    // holder 換人動畫進行時軌道先停，等動畫播完再接著轉；dead 是掛載點卸載後停掉 rAF。
-    let orbit = 0, suppressClickUntil = 0, holderAnimating = false, dead = false;
+    // holder 換人動畫進行時軌道先停，等動畫播完再接著轉；dead 是掛載點卸載後停掉 rAF／定時器。
+    let orbit = 0, suppressUntil = 0, holderAnimating = false, dead = false;
     const items = () => taskItems(data.tasks) || [];
     const holderItems = holder => {
       if (holder === 'overflow') { const elx = el.querySelector('.ag-toverflow');
@@ -1386,11 +1386,7 @@
       returnPoint = null;
     };
     const onClick = e => {
-      if (suppressClickUntil) {
-        const afterDrag = Date.now() <= suppressClickUntil;
-        suppressClickUntil = 0;
-        if (afterDrag) return; // 剛拖曳完的那一下點按不算點節點
-      }
+      if (Date.now() < suppressUntil) { suppressUntil = 0; return; } // 剛拖曳完的那一下點按不算點節點
       const board = e.target && e.target.closest ? e.target.closest('a[href="#tasks"]') : null;
       if (board && board.tagName === 'A' && el.contains(board)) {
         // 去看板前記下位置與開著的任務；瀏覽器返回時還原、不重播
@@ -1477,7 +1473,7 @@
     const stage = el.querySelector('.ag-stage');
     const ORBIT_DEG_PER_MS = 360 / 360000; // 6 分鐘一圈
     const agentCount = snap.nodes.filter(n => n.kind === 'agent').length;
-    let lastT = null, lastLayoutAt = null, orbitRaf = null, dragState = null;
+    let lastT = 0, lastPlace = 0, orbitRaf = 0, dragState = null;
     const paint = () => {
       if (!stage || typeof stage.getBoundingClientRect !== 'function') return;
       const r = stage.getBoundingClientRect();
@@ -1523,16 +1519,12 @@
     };
     const tick = t => {
       if (dead) return;
-      const now = t;
-      if (lastT !== null && !dragState && !holderAnimating) orbit = (orbit + (now - lastT) * ORBIT_DEG_PER_MS) % 360;
+      const now = typeof t === 'number' ? t : Date.now();
+      if (lastT && !dragState && !holderAnimating) orbit = (orbit + (now - lastT) * ORBIT_DEG_PER_MS) % 360;
       lastT = now;
       if (!holderAnimating) applyOrbit();
-      if (lastLayoutAt === null) lastLayoutAt = now;
-      else if (!holderAnimating && now - lastLayoutAt >= 3000) {
-        lastLayoutAt = now;
-        settle(el);
-        cardSpots = placeCards(el, snap, data.tasks, holder, orbit);
-      }
+      // 每 3 秒重排一次名稱與任務小卡：跟著同一幀走，不另開計時器。
+      if (now - lastPlace >= 3000) { lastPlace = now; settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); }
       if (typeof window.requestAnimationFrame === 'function') orbitRaf = window.requestAnimationFrame(tick);
     };
     const angleOfEvent = e => {
@@ -1555,12 +1547,12 @@
       dragState.moved += Math.hypot(e.clientX - dragState.x, e.clientY - dragState.y);
       dragState.x = e.clientX; dragState.y = e.clientY;
       orbit = ((orbit + d) % 360 + 360) % 360;
-      lastT = null;
+      lastT = Date.now();
       applyOrbit();
     };
     const onPointerUp = () => {
       if (!dragState) return;
-      if (dragState.moved > 6) suppressClickUntil = Date.now() + 500;
+      if (dragState.moved > 6) suppressUntil = Date.now() + 500; // 剛拖曳完 500ms 內的點按不算點節點
       dragState = null;
       stage.classList.remove('is-drag');
     };
@@ -1568,13 +1560,12 @@
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (typeof e.preventDefault === 'function') e.preventDefault();
       orbit = ((orbit + (e.key === 'ArrowLeft' ? -15 : 15)) % 360 + 360) % 360;
-      lastT = null;
+      lastT = Date.now();
       applyOrbit();
     };
     if (stage) {
-      stage.setAttribute('tabindex', '0');
-      stage.setAttribute('aria-label', reduced ? 'Agent 動態星圖' : 'Agent 動態星圖，拖曳空白處可旋轉視角，左右方向鍵也可以旋轉');
-      if (!reduced) {
+      // tabindex 與 aria-label 已由 html() 直接寫在 stage 開標籤上，這裡不再重設。
+      if (!reduced && typeof stage.addEventListener === 'function') {
         const lg = el.querySelector('.ag-legend');
         if (lg) lg.textContent += '・拖曳空白處可旋轉視角';
         stage.addEventListener('pointerdown', onPointerDown);
@@ -1609,9 +1600,9 @@
     const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); paint(); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { dead = true;
-      if (typeof window.cancelAnimationFrame === 'function' && orbitRaf !== null) window.cancelAnimationFrame(orbitRaf);
+      if (typeof window.cancelAnimationFrame === 'function' && orbitRaf) window.cancelAnimationFrame(orbitRaf);
       el.removeEventListener('click', onClick);
-      if (stage) {
+      if (stage && typeof stage.removeEventListener === 'function') {
         stage.removeEventListener('pointerdown', onPointerDown);
         stage.removeEventListener('pointermove', onPointerMove);
         stage.removeEventListener('pointerup', onPointerUp);

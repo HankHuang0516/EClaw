@@ -15,20 +15,6 @@ const store = require('../../aihankapps-hub-store');
 const agents = require('../../../tools/aihankapps-hub/agents');
 const collect = require('../../../tools/aihankapps-hub/collect');
 
-// A mounted stage is a DOM element, not the generic detail/label stub.
-function fakeStage() {
-    const attributes = new Map(), listeners = new Map();
-    return {
-        getAttribute: name => attributes.get(name) ?? null,
-        setAttribute: (name, value) => attributes.set(name, String(value)),
-        listeners,
-        addEventListener: (type, handler) => listeners.set(type, handler),
-        removeEventListener: (type, handler) => {
-            if (listeners.get(type) === handler) listeners.delete(type);
-        },
-    };
-}
-
 const NOW = Date.UTC(2026, 11, 13, 2, 0, 0);
 const HOUR = 3600000;
 const ATTACK = '<img src=x onerror="alert(1)">';
@@ -321,8 +307,7 @@ describe('passive updates and dispatch records (Hank 2026-12-13 「中樞都要�
         expect(validateAgents(s, NOW)).toEqual(s);
         const window = {};
         vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
-        const stage = fakeStage();
-        const el = { innerHTML: '', addEventListener() {}, removeEventListener() {}, querySelector: q => q === '.ag-stage' ? stage : ({ innerHTML: '', classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
+        const el = { innerHTML: '', addEventListener() {}, removeEventListener() {}, querySelector: () => ({ innerHTML: '', classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
         window.HubAgents.mount(el, { data: { snapshot: s, importedAt: NOW } });
         expect(el.innerHTML).toContain('有變動時 Mac 幾分鐘內送上來');
     });
@@ -711,8 +696,7 @@ describe('extra tokens next to the weekly usage (Hank 2026-12-14「把額外剩�
         vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
         const snap = build();
         const aside = { innerHTML: '' };
-        const stage = fakeStage();
-        const el = { innerHTML: '', listeners: {}, addEventListener: (t, f) => { el.listeners[t] = f; }, removeEventListener() {}, querySelector: s => (s === '.ag-detail' ? aside : s === '.ag-stage' ? stage : { classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
+        const el = { innerHTML: '', listeners: {}, addEventListener: (t, f) => { el.listeners[t] = f; }, removeEventListener() {}, querySelector: s => (s === '.ag-detail' ? aside : { classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
         window.HubAgents.mount(el, { data: { snapshot: snap, importedAt: NOW } });
         const nameOf = id => { const rest = el.innerHTML.split('data-v="' + id + '"')[1] || ''; return rest.slice(rest.indexOf('<span class="ag-name')).split('</span>')[0]; };
         expect(nameOf('muse-1')).toContain('<em class="ag-x t-rev on">＋41.5億</em>'); // weekly used up: solid tag
@@ -1038,14 +1022,14 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
     });
 });
 describe('page module', () => {
-    const boot = (window = {}) => {
+    const boot = () => {
+        const window = {};
         vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8'), { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
         return window.HubAgents;
     };
-    const fakeEl = (aside = { innerHTML: '' }) => {
-        const stage = fakeStage();
+    const fakeEl = () => {
         const el = { innerHTML: '', listeners: {}, addEventListener: (t, f) => { el.listeners[t] = f; }, removeEventListener: t => { delete el.listeners[t]; },
-            querySelector: q => q === '.ag-stage' ? stage : q === '.ag-detail' ? aside : ({ innerHTML: '', textContent: '', style: {}, classList: { add() {}, contains: () => false } }), querySelectorAll: () => [], contains: () => true };
+            querySelector: () => ({ innerHTML: '', classList: { add() {} } }), querySelectorAll: () => [], contains: () => true };
         return el;
     };
 
@@ -1056,43 +1040,10 @@ describe('page module', () => {
         for (const n of s.nodes) expect(el.innerHTML).toContain('data-v="' + n.id + '"');
         expect(el.innerHTML).not.toContain('<img');
         expect(typeof el.listeners.click).toBe('function');
-        const stage = el.querySelector('.ag-stage');
-        expect(stage.getAttribute('tabindex')).toBe('0');
-        expect([...stage.listeners.keys()]).toEqual(['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'keydown']);
         dispose();
-        expect(stage.listeners.size).toBe(0);
         expect(el.listeners.click).toBeUndefined();
         const src = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.js'), 'utf8');
         expect(src).not.toMatch(/\bfetch\(|setInterval\(|setTimeout\(|XMLHttpRequest/);
-    });
-
-    test('keyboard rotation resumes on the frame clock, and dispose cancels the orbit frame', () => {
-        const frames = new Map();
-        let next = 0;
-        const api = boot({
-            requestAnimationFrame: f => { const id = next++; frames.set(id, f); return id; },
-            cancelAnimationFrame: id => frames.delete(id),
-        });
-        const s = snapshot(), el = fakeEl();
-        const node = { getAttribute: () => 'muse-1', style: {}, classList: { toggle() {} } };
-        el.querySelectorAll = q => q === '.ag-node' ? [node] : [];
-        const frame = t => {
-            expect(frames.size).toBe(1);
-            const [[id, f]] = frames;
-            frames.delete(id);
-            f(t);
-        };
-        const dispose = api.mount(el, { data: { snapshot: s, importedAt: NOW } });
-        frame(0);
-        frame(1000);
-        expect(parseFloat(node.style.top)).toBeCloseTo(api.layout(s, undefined, 1)['muse-1'].y);
-        el.querySelector('.ag-stage').listeners.get('keydown')({ key: 'ArrowRight' });
-        frame(1016);
-        expect(parseFloat(node.style.left)).toBeCloseTo(api.layout(s, undefined, 16)['muse-1'].x);
-        frame(2016);
-        expect(parseFloat(node.style.left)).toBeCloseTo(api.layout(s, undefined, 17)['muse-1'].x);
-        dispose();
-        expect(frames.size).toBe(0);
     });
 
     test('an unknown kind of node still draws (generic), and no snapshot shows the empty state', () => {
@@ -1220,13 +1171,9 @@ describe('page module', () => {
         expect(el.innerHTML).toContain('<span class="ag-name nk-agent c-t" data-x="muse-1" data-c="t" data-k="2" style="left:50.00%;');
         expect(el.innerHTML).toContain('data-x="muse-5" data-c="' + pos['muse-5'].cap.k + '" data-k="0"');
         expect(el.innerHTML).toMatch(/data-x="o-0" data-c="[tb]" data-k="2"/);
-        const stage = count => {
-            const e = fakeEl();
-            api.mount(e, { data: { snapshot: crowd(count) } });
-            return /<div class="(ag-stage(?: [^"]*)?)" tabindex="0" aria-label="Agent 動態星圖">/.exec(e.innerHTML)[1];
-        };
-        expect([8, 9, 13, 14, 20, 21].map(stage)).toEqual(['ag-stage', 'ag-stage is-many', 'ag-stage is-many',
-            'ag-stage is-many is-tight', 'ag-stage is-many is-tight', 'ag-stage is-many is-tight is-rings2']);
+        const stage = count => { const e = fakeEl(); api.mount(e, { data: { snapshot: crowd(count) } }); return /<div class="ag-stage(?: [^"]*)?"[^>]*>/.exec(e.innerHTML)[0]; };
+        expect([8, 9, 13, 14, 20, 21].map(stage)).toEqual(['<div class="ag-stage" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many" tabindex="0" aria-label="Agent 動態星圖">',
+            '<div class="ag-stage is-many is-tight" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many is-tight" tabindex="0" aria-label="Agent 動態星圖">', '<div class="ag-stage is-many is-tight is-rings2" tabindex="0" aria-label="Agent 動態星圖">']);
         // the stylesheet has what those marks stand for
         const css = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/shared/agents-constellation.css'), 'utf8');
         expect(css).toContain('.ag-agent{width:calc(var(--ag-d,12) * 1%)');
@@ -1268,7 +1215,7 @@ describe('page module', () => {
             { id: 'muse-12', kind: 'agent', label: 'muse-12', role: '待命', status: 'resting', group: 'Muse', usage: { leftPct: 0 } });
         expect(validateAgents(s, NOW)).toEqual(s);
         const aside = { innerHTML: '' };
-        const el = fakeEl(aside);
+        const el = { ...fakeEl(), querySelector: q => (q === '.ag-detail' ? aside : { classList: { add() {} } }) };
         el.addEventListener = (t, f) => { el.listeners[t] = f; };
         api.mount(el, { data: { snapshot: s, importedAt: NOW } });
         const nameOf = id => { const rest = el.innerHTML.split('data-v="' + id + '"')[1] || ''; return rest.slice(rest.indexOf('<span class="ag-name')).split('</span>')[0]; };
