@@ -1,3 +1,4 @@
+/* global document, window */
 // Shared "add photos" picker for the hub page (board #243, Hank #193).
 // One component for commander chat, task creation and task notes: a >=56px
 // button, album/camera on phones (accept image/*, no forced capture),
