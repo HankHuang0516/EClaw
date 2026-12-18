@@ -14,3 +14,5 @@
 .hub-photo-remove { min-height: 44px; color: var(--ink); flex: none; margin-left: auto; }
 .hub-photo-status { margin: 8px 0 0; color: var(--ink-2); font-size: 13px; }
 .hub-photo-status:empty { display: none; }
+/* Drawer .btn rule (44px) must not shrink the photo button below 56px (#243 E2E). */
+.task-drawer button.btn.hub-photo-button { min-height: 56px; }

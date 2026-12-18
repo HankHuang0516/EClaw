@@ -25,6 +25,7 @@ describe('hub add-photos picker (#243)', () => {
         expect(js).toContain('bindPaste');
         expect(js).toContain("'drop'");
         expect(css).toMatch(/\.hub-photo-button \{[^}]*min-height: 56px/);
+        expect(css).toContain('.task-drawer button.btn.hub-photo-button { min-height: 56px; }');
     });
 
     test('all three places mount the picker and keep drafts on failure', () => {
@@ -38,6 +39,7 @@ describe('hub add-photos picker (#243)', () => {
         expect(tasks).toContain('createdId');
         expect(tasks).toContain('notePosted');
         expect(tasks).toContain('uploadPhotos');
+        expect(tasks).toContain('createPhoto'); // chosen photos survive drawer close/reopen
     });
 
     test('page loads picker assets and server allowlist serves them', () => {

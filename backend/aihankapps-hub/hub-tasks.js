@@ -151,6 +151,7 @@
     const controller = new AbortController();
     let tasks = [], selected = 'open', opener, detailSeq = 0, schedQ = '', schedFilter = 'all';
     const schedOpen = new Set();
+    let createPhoto=null, createCreatedId=null;
     const section = node('section','task-board'), summary = node('header','task-board-summary');
     summary.append(node('h1','','任務看板'),node('p','','總指揮把任務放上來，Muse 自己接；寫程式交給 Dot，Muse 審查合併、實際驗證，最後交總指揮驗收。'));
     const legend = node('aside','task-legend');
@@ -395,19 +396,23 @@
       const repo=field(form,'程式庫（選填）','repo');
       const kind=field(form,'類型','kind',{values:Object.entries(kinds),value:'code'});
       const priority=field(form,'優先順序','priority',{values:priorities.map(p=>[p,p]),value:'P2'});
-      const photo=window.HubPhoto.create({maxBytes:2*1024*1024,maxCount:10});
+      // #243 E2E: chosen photos survive closing/reopening the create drawer,
+      // like the text draft; cleared only after a successful create+upload.
+      if(!createPhoto) createPhoto=window.HubPhoto.create({maxBytes:2*1024*1024,maxCount:10});
+      const photo=createPhoto;
       photo.bindPaste(req); photo.bindPaste(acc);
       form.append(photo.el);
-      let createdId=null; // photo retry must not create a second card
+      let createdId=createCreatedId; // photo retry must not create a second card
       formAction(form,'建立任務',async()=>{
         if(!createdId){
           const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
           if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
           const data=await api('',payload);
-          createdId=data.task?.id;
+          createdId=data.task?.id; createCreatedId=createdId;
           if(photo.ready().length && !Number.isSafeInteger(createdId)) throw new Error('任務已建立，但讀不到卡號，照片還在上面，請到卡片裡加照片。');
         }
         if(photo.ready().length) await uploadPhotos(createdId,photo);
+        photo.clear(); createCreatedId=null;
         for(const key of ['title','requirements','acceptance']) drafts.set('task-create-'+key,'');
         dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
       });
