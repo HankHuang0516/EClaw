@@ -1,0 +1,234 @@
+/* Agent 動態（方向 A：指揮星系）。這個畫面固定用深色儀表板，淺色主題下也一樣，讓光條看得清楚。 */
+.ag{--ag-bg:#04070d;--ag-panel:#060c16;--ag-ink:#dce7f5;--ag-ink-2:#8fa3bf;--ag-hi:#f1f7ff;--ag-line:rgba(143,163,191,.18);
+  --ag-ok:#5eead4;--ag-warn:#fbbf24;--ag-bad:#fb7185;--ag-rev:#a78bfa;--ag-gold:#fbbf24;--ag-dim:#64748b;
+  margin:0;padding:18px clamp(12px,2.4vw,28px) 22px;border-radius:14px;color:var(--ag-ink);
+  overflow-x:clip;background:var(--ag-bg) radial-gradient(circle at 40% 0%,rgba(45,212,191,.13),transparent 55%)}
+.ag-none{padding:28px}.ag-none h2{margin:0 0 8px;color:var(--ag-hi)}.ag-none p{margin:0;color:var(--ag-ink-2);line-height:1.6}
+.ag-h{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:12px}
+.ag-h h2{margin:2px 0 4px;font-size:clamp(22px,3vw,32px);letter-spacing:.04em;color:var(--ag-hi)}
+.ag-kicker{margin:0;font:600 11px/1.2 var(--mono,ui-monospace,monospace);letter-spacing:.22em;color:var(--ag-ok)}
+.ag-legend{margin:0;font-size:12.5px;color:var(--ag-ink-2)}
+.ag-asof{margin:0;text-align:right;font-size:12.5px;color:var(--ag-ink-2);line-height:1.5}.ag-asof b{color:var(--ag-ok);font-family:var(--mono,ui-monospace,monospace)}
+.ag-body{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+/* 掃描光束是一個轉動的方框，轉到斜的時候四個角會超出星圖；橫向裁掉，窄畫面才不會多出左右捲動 */
+.ag-stage-wrap{flex:999 1 520px;min-width:0;overflow-x:clip}
+.ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
+  background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
+  background-size:auto,32px 32px,32px 32px}
+.ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
+.ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16)}
+.ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
+.ag-orbit.fly{inset:24%;border:2px dashed rgba(251,191,36,.34);animation:ag-spin 40s linear infinite}
+.ag-links{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ag-ln{stroke-width:.45;stroke:currentColor;opacity:.42;vector-effect:non-scaling-stroke;stroke-width:2}
+.ag-ln.flow{stroke-dasharray:6 6;opacity:.85;animation:ag-dash 2s linear infinite}
+.k-standby .ag-ln{stroke-dasharray:2 5;opacity:.6}.k-approve .ag-ln{opacity:.22}.k-verify .ag-ln{stroke-dasharray:1 4}
+.ag-hit{stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:stroke}
+.ag-link.is-sel .ag-ln{opacity:1;stroke-width:3.5;filter:drop-shadow(0 0 4px currentColor)}
+.t-ok{color:var(--ag-ok)}.t-warn{color:var(--ag-warn)}.t-bad{color:var(--ag-bad)}.t-rev{color:var(--ag-rev)}.t-gold{color:var(--ag-gold)}.t-dim{color:var(--ag-dim)}
+.ag button{font-family:inherit;cursor:pointer}
+.ag button:focus-visible{outline:2px solid #fde68a;outline-offset:3px}
+.ag-node{position:absolute;transform:translate(-50%,-50%);padding:0;border:0;background:transparent;color:var(--ag-ink);z-index:2;animation:ag-enter .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s)}
+.ag-node.is-sel{filter:drop-shadow(0 0 12px rgba(94,234,212,.75))}
+/* 總指揮 */
+.ag-cmd{width:calc(var(--ag-d,21) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid var(--ag-ok);background:radial-gradient(circle,rgba(45,212,191,.32),#06101c 70%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;z-index:3;box-shadow:0 0 28px rgba(94,234,212,.25)}
+.ag-radar{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.28) 40deg,rgba(94,234,212,0) 42deg);animation:ag-spin 3.2s linear infinite}
+.ag-cmd-ring{position:absolute;border-radius:50%}.ag-cmd-ring.a{inset:6%;border:1px dashed rgba(94,234,212,.5);animation:ag-spin 14s linear infinite}.ag-cmd-ring.b{inset:14%;border:1px dotted rgba(251,191,36,.5);animation:ag-spin 9s linear infinite reverse}
+.ag-cmd-t{position:relative;font-size:clamp(11px,2.4cqw,20px);color:var(--ag-hi);letter-spacing:.08em}
+.ag-cmd-s,.ag-cmd-u{position:relative;font:clamp(9px,1.35cqw,12px)/1.3 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
+.ag-cmd-u{font-weight:700}
+/* Agent：直徑由版面給（--ag-d，星圖邊長的百分比；Agent 多的時候會縮小） */
+.ag-agent{width:calc(var(--ag-d,12) * 1%);aspect-ratio:1/1;border-radius:50%}
+.ag-ring{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.ag-track{fill:none;stroke:rgba(255,255,255,.1);stroke-width:7}.ag-track.thin{stroke:rgba(167,139,250,.15);stroke-width:3}
+.ag-arc{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round}
+.ag-tick{fill:var(--ag-bad)}
+.ag-rev{fill:none;stroke:var(--ag-rev);stroke-width:3;stroke-linecap:round;animation:ag-breathe 3s ease-in-out infinite}
+.ag-core{fill:#06101c;stroke:currentColor;stroke-width:2}
+/* 圓裡的簡稱和每週剩餘：字的大小跟著圓，但不小於 9px／8px（圓縮小或畫面窄時還看得見） */
+.ag-nt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;pointer-events:none;white-space:nowrap;overflow:hidden;border-radius:50%}
+.ag-nt b{font:700 clamp(9px,calc(var(--ag-d,12) * .142cqw),16px)/1.05 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
+.ag-nt i{font:600 clamp(8px,calc(var(--ag-d,12) * .125cqw),14px)/1.05 var(--mono,ui-monospace,monospace);font-style:normal}
+.ag-nt i:empty{display:none}
+.ag-ping{position:absolute;inset:4%;border-radius:50%;border:2px solid currentColor;opacity:0}
+.ag-ping.on{animation:ag-ping 2.2s ease-out infinite}
+.ag-sats{position:absolute;inset:0;animation:ag-spin 16s linear infinite;pointer-events:none}
+.ag-sats i{position:absolute;width:7%;height:7%;margin:-3.5% 0 0 -3.5%;border-radius:50%;background:var(--ag-ok);box-shadow:0 0 6px var(--ag-ok)}
+.s-bad .ag-sats i{background:var(--ag-bad);box-shadow:0 0 6px var(--ag-bad)}
+/* 平台與工具 */
+.ag-plat,.ag-tool,.ag-gen{width:calc(var(--ag-d,10.5) * 1%);aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
+  border:2px solid currentColor;background:linear-gradient(160deg,#0b1b2c,#050a12)}
+.ag-plat{border-radius:24%}.ag-tool,.ag-gen{border-radius:50%;background:#06101c}
+.ag-plat.s-ok,.ag-tool.s-ok{color:var(--ag-ok)}.ag-plat.s-warn,.ag-tool.s-warn{color:var(--ag-warn)}.ag-plat.s-bad,.ag-tool.s-bad{color:var(--ag-bad)}.ag-plat.s-dim,.ag-tool.s-dim,.ag-gen{color:var(--ag-dim)}
+.ag-plat b,.ag-tool b,.ag-gen b{position:relative;font-size:clamp(9px,1.5cqw,13px);line-height:1.15;color:var(--ag-hi);text-align:center;padding:0 6px}
+.ag-cnt{position:relative;font:700 clamp(11px,2cqw,17px)/1.1 var(--mono,ui-monospace,monospace);color:currentColor;white-space:nowrap}.ag-cnt.sm{display:block;padding:0;border:0;border-radius:0;font-size:clamp(10px,1.6cqw,14px)}
+.ag-tool b{word-break:keep-all;overflow-wrap:anywhere}
+.ag-unit{position:relative;font:clamp(8px,1.1cqw,10px)/1.1 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2)}
+.ag-scan{position:absolute;inset:0;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.45) 50deg,rgba(94,234,212,0) 52deg);animation:ag-spin 2.4s linear infinite}
+.ag-name{--ag-g:calc(.6cqw + 2px);position:absolute;transform:translate(-50%,calc(var(--ag-r,6cqw) + var(--ag-g)));display:flex;flex-direction:column;align-items:center;pointer-events:none;white-space:nowrap;z-index:2}
+/* 字貼在節點的哪一側（agents-constellation.js 的 layout 決定，arrange 量過後可能換邊或收起來）：
+   t 下方、b 上方、l 字在右（左邊貼著節點）、r 字在左；tl／tr／bl／br＝字的那個角貼著圓朝中心的那一點（--ox、--oy） */
+.ag-name.c-b{transform:translate(-50%,calc(-100% - var(--ag-r,6cqw) - var(--ag-g)))}
+.ag-name.c-l{transform:translate(calc(var(--ag-r,6cqw) + var(--ag-g)),-50%);align-items:flex-start}
+.ag-name.c-r{transform:translate(calc(-100% - var(--ag-r,6cqw) - var(--ag-g)),-50%);align-items:flex-end}
+.ag-name.c-tl{transform:translate(calc(var(--ox) + 1px),calc(var(--oy) + 1px));align-items:flex-start}
+.ag-name.c-tr{transform:translate(calc(-100% + var(--ox) - 1px),calc(var(--oy) + 1px));align-items:flex-end}
+.ag-name.c-bl{transform:translate(calc(var(--ox) + 1px),calc(-100% + var(--oy) - 1px));align-items:flex-start}
+.ag-name.c-br{transform:translate(calc(-100% + var(--ox) - 1px),calc(-100% + var(--oy) - 1px));align-items:flex-end}
+.ag-name.is-off,.ag-chip.is-off,.ag-name.no-nm b{display:none}
+.ag-name b{font:600 clamp(9px,1.35cqw,12px)/1.2 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
+.ag-name i{font-style:normal;font-size:clamp(9px,1.25cqw,11.5px);line-height:1.3}
+/* 字會疊在連線上（貼在圓朝中心那一側時一定會）：加一圈底色的暈，線從字後面過也看得清楚 */
+.ag-name b,.ag-name i{text-shadow:0 0 2px var(--ag-bg),0 0 4px var(--ag-bg),0 0 7px var(--ag-bg)}
+/* 額外符元（名稱、狀態下面一行）：「＋42億」；每週用完、正在用額外符元時是實心標籤（字和框留 6px）。
+   名稱下方會壓到東西時，agents-constellation.js 的 settle 改用 .ag-xt 放在圓環旁邊（朝中心那側、上方或外側） */
+.ag-name .ag-x,.ag-xt{font:600 clamp(9px,1.25cqw,11.5px)/1.3 var(--mono,ui-monospace,monospace);font-style:normal;white-space:nowrap}
+.ag-name .ag-x{margin-top:1px}
+.ag-name .ag-x.on,.ag-xt.on{padding:0 6px;border:1px solid currentColor;border-radius:999px;background:#1a1433}
+.ag-name.x-out .ag-x{display:none}
+.ag-xt{position:absolute;z-index:3;pointer-events:none;padding:0 6px;border-radius:999px;background:#06101c}
+.ag-xt[hidden]{display:none}
+.ag-xt.s-l{transform:translate(calc(-100% - 6.4cqw),-50%)}.ag-xt.s-r{transform:translate(6.4cqw,-50%)}.ag-xt.s-u{transform:translate(-50%,calc(-100% - 6.4cqw))}
+.ag-chip{position:absolute;transform:translate(-50%,-50%);padding:1px 7px;border-radius:999px;border:1px solid currentColor;background:#06101c;font:600 clamp(9px,1.3cqw,11.5px)/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;z-index:3}
+.ag-chip::after,.ag-flychip::after{content:'';position:absolute;inset:-8px}
+.ag-flychip{position:absolute;transform:translate(-50%,-50%);padding:2px 10px;border-radius:999px;border:1px solid var(--ag-gold);background:#1a1405;color:#fde68a;font-size:clamp(10px,1.4cqw,12.5px);white-space:nowrap;z-index:3}
+.ag-flychip.is-sel{box-shadow:0 0 12px rgba(251,191,36,.7)}
+/* 金色軌道上放不下（會壓到 Agent）時，「⟳ 飛輪」移到星圖的角落（左上、左下、右下，agents-constellation.js 的 arrange 挑空的） */
+.ag-flychip.at-tl,.ag-flychip.at-bl,.ag-flychip.at-br{transform:none}
+.ag-flychip.at-tl{left:8px!important;top:8px!important}
+.ag-flychip.at-bl{left:8px!important;top:auto!important;bottom:8px}
+.ag-flychip.at-br{left:auto!important;right:8px;top:auto!important;bottom:8px}
+/* 詳情 */
+.ag-detail{flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px}
+.ag-dh{display:flex;align-items:center;gap:10px}.ag-dh h3{margin:0;font-size:19px;color:var(--ag-hi)}
+.ag-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}.ag-dot.big{width:12px;height:12px}
+.ag-sub{margin:0;font-size:13px;line-height:1.55;color:var(--ag-ink-2)}
+.ag-tag{align-self:flex-start;font-size:12px;border:1px solid currentColor;border-radius:999px;padding:2px 10px}
+.ag-bar{display:flex;flex-direction:column;gap:4px}
+.ag-bar-h{display:flex;justify-content:space-between;font-size:12.5px;color:#c5d3e6}.ag-bar-h b{font-family:var(--mono,ui-monospace,monospace)}
+.ag-bar-t{height:8px;border-radius:4px;background:rgba(143,163,191,.15);overflow:hidden}
+.ag-bar-t i{display:block;height:100%;min-width:6px;border-radius:4px;transition:width 1.2s}
+.b-ok{background:var(--ag-ok)}.b-warn{background:var(--ag-warn)}.b-bad{background:var(--ag-bad)}.b-rev{background:var(--ag-rev)}.b-dim{background:var(--ag-dim)}
+.ag-bar small{font-size:12px;color:var(--ag-ink-2);line-height:1.45}
+.ag-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ag-stat{border:1px solid var(--ag-line);border-radius:6px;padding:6px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ag-stat span{font-size:11.5px;color:var(--ag-ink-2)}.ag-stat b{font-size:13px;font-weight:500;color:var(--ag-hi);overflow-wrap:anywhere}
+.ag-rels{display:flex;flex-wrap:wrap;gap:6px}
+.ag-rel{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:6px;border:1px solid rgba(94,234,212,.35);background:transparent;color:var(--ag-ink);font-size:12.5px}
+.ag-rel em{font-style:normal;color:var(--ag-ok);font-family:var(--mono,ui-monospace,monospace)}
+.ag-detail h4{margin:4px 0 0;padding-top:10px;border-top:1px solid var(--ag-line);font-size:12px;font-weight:500;color:var(--ag-ink-2)}
+.ag-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto}
+.ag-feed li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:8px;align-items:baseline;font-size:12.5px;line-height:1.45}
+.ag-feed time{font-family:var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
+.ag-ev{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid var(--ag-line);color:var(--ag-ink-2);white-space:nowrap}
+.ag-ev.k-listed,.ag-ev.k-verified,.ag-ev.k-merged{color:var(--ag-ok);border-color:rgba(94,234,212,.4)}.ag-ev.k-failed,.ag-ev.k-undelivered{color:var(--ag-bad);border-color:rgba(251,113,133,.45)}.ag-ev.k-skipped,.ag-ev.k-reconnect{color:var(--ag-warn);border-color:rgba(251,191,36,.4)}.ag-ev.k-dispatch{color:var(--ag-rev);border-color:rgba(167,139,250,.45)}.ag-ev.k-report{color:var(--ag-hi);border-color:rgba(220,231,245,.35)}.ag-ev.k-done{color:var(--ag-ok);border-color:rgba(94,234,212,.4)}.ag-ev.k-stuck{color:var(--ag-bad);border-color:rgba(251,113,133,.45)}.ag-ev.k-ack,.ag-ev.k-joined{color:var(--ag-rev);border-color:rgba(167,139,250,.45)}.ag-ev.k-repaired{color:var(--ag-warn);border-color:rgba(251,191,36,.4)}
+.ag-empty{margin:0;font-size:12.5px;color:var(--ag-ink-2)}
+.ag-fly{display:grid;grid-template-columns:minmax(64px,auto) minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--ag-line)}
+.ag-fly b{color:var(--ag-hi)}.ag-fly i{font-style:normal;color:var(--ag-gold)}
+.ag-foot{margin:10px 0 0;font-size:12px;color:var(--ag-ink-2)}
+/* 總覽的用量表：每個 Agent 一列（名稱、每週剩、額外符元），點一列看那個 Agent；字和框留 6px 以上 */
+.ag-uses{display:flex;flex-direction:column;gap:4px}
+.ag-use{display:grid;grid-template-columns:minmax(52px,auto) minmax(64px,auto) minmax(0,1fr);gap:8px;align-items:baseline;min-height:32px;padding:6px 8px;border:1px solid var(--ag-line);border-radius:6px;background:transparent;color:var(--ag-ink);font-size:12.5px;text-align:left}
+.ag-use b{font:600 12.5px var(--mono,ui-monospace,monospace);color:var(--ag-hi)}.ag-use span{font-family:var(--mono,ui-monospace,monospace);overflow-wrap:anywhere}
+.ag-name.nk-box{--ag-g:2px}.ag-name.nk-box b{display:none}
+/* 額外符元那一行掛在名稱＋狀態的外側、不佔它們的位置：它收起來（改放圓環旁邊或不畫）時，名稱和狀態不會跟著移動 */
+.ag-name .ag-x{position:absolute;top:100%;left:50%;transform:translateX(-50%)}
+.ag-name.c-l .ag-x,.ag-name.c-tl .ag-x{left:0;transform:none}
+.ag-name.c-r .ag-x,.ag-name.c-tr .ag-x{left:auto;right:0;transform:none}
+.ag-name.c-b .ag-x,.ag-name.c-bl .ag-x,.ag-name.c-br .ag-x{top:auto;bottom:100%;margin:0 0 1px}
+.ag-name.c-bl .ag-x{left:0;transform:none}
+.ag-name.c-br .ag-x{left:auto;right:0;transform:none}
+/* 額外符元在圓環旁邊的備用位置跟著圓的大小 */
+.ag-xt.s-l{transform:translate(calc(-100% - var(--ag-r,6cqw) - .4cqw),-50%)}.ag-xt.s-r{transform:translate(calc(var(--ag-r,6cqw) + .4cqw),-50%)}.ag-xt.s-u{transform:translate(-50%,calc(-100% - var(--ag-r,6cqw) - .4cqw))}
+/* Agent 多的時候（12/15）：9 個以上名稱改貼在圓朝中心的那一側；14 個以上圓會縮小，貼在旁邊的只留狀態（圓裡已經有簡稱）、
+   衛星收進圓邊；21 個以上分兩圈，圓旁邊不放字（狀態看圓的顏色，點圓看詳情），沒在按的代按線不畫（點到那條線時才畫） */
+.is-tight .ag-name.nk-agent b{display:none}
+.is-tight .ag-sats{inset:4%}
+.is-rings2 .ag-name.nk-agent,.is-rings2 .ag-xt{display:none}
+.is-rings2 .k-approve:not(.is-sel) .ag-ln:not(.flow),.is-rings2 .k-approve:not(.is-sel) .ag-ln:not(.flow)+.ag-hit{display:none}
+/* 窄畫面：名稱移到方塊下方，連線上的小標籤收起來（詳情裡都看得到）；Agent 9 個以上時圓旁邊不放名稱（圓裡有簡稱） */
+@container (max-width:520px){
+  .ag-chip,.ag-name i,.ag-cmd-s,.ag-unit,.ag-plat b,.ag-tool b,.ag-name .ag-x,.ag-xt{display:none}
+  .ag-name.nk-box b{display:block}
+  .is-many .ag-name.nk-agent,.is-tight .ag-nt i{display:none}
+  .ag-cnt.sm{word-spacing:-.5em}
+}
+/* 更窄（手機 360 寬）：方塊只有三十幾 px，裡面的數字再小一號才不會被框切到 */
+@container (max-width:340px){.ag-nt i{display:none}.ag-cnt{font-size:10px}.ag-cnt.sm{font-size:9px}}
+@keyframes ag-spin{to{transform:rotate(360deg)}}
+@keyframes ag-dash{to{stroke-dashoffset:-24}}
+@keyframes ag-breathe{0%,100%{opacity:.55}50%{opacity:1}}
+@keyframes ag-ping{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}
+@keyframes ag-enter{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@media (prefers-reduced-motion:reduce){.ag *{animation:none!important;transition:none!important}.ag-replay{display:none}}
+
+/* 看板任務卡（#23）：小卡貼持有者節點旁；等驗收呼吸光圈、琥珀警示；任務流清單在星系下方 */
+.ag-tcard{position:absolute;transform:translate(-50%,-50%);z-index:4;display:flex;gap:4px;align-items:center;
+  padding:2px 7px;border-radius:8px;border:1.5px solid var(--ag-dim);background:rgba(6,16,28,.92);color:var(--ag-ink);
+  font:600 11px/1.5 var(--mono,ui-monospace,monospace);white-space:nowrap;animation:ag-tcard-in .7s both;animation-delay:calc(var(--i,0)*.12s)}
+.ag-tcard::after{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+.ag-tcard span{font-size:10px;color:var(--ag-ink-2)}
+.ag-ttail{font-style:normal;color:var(--ag-gold)}
+.ag-ttail[hidden]{display:none}
+.ag-tcard.tone-open{border-color:var(--ag-dim)}
+.ag-tcard.tone-claimed,.ag-tcard.tone-reviewing,.ag-tcard.tone-verifying{border-color:var(--ag-ok)}
+.ag-tcard.tone-coding{border-color:var(--ag-rev)}
+.ag-tcard.tone-awaiting{border-color:var(--ag-gold);animation:ag-tcard-in .7s both,ag-halo 1.8s ease-in-out .7s infinite}
+.ag-tcard.tone-amber{border-color:#f59e0b;border-style:dashed;box-shadow:0 0 0 3px rgba(245,158,11,.35)}
+.ag-tcard.tone-blocked{border-color:var(--ag-bad);box-shadow:0 0 0 3px rgba(251,113,133,.3)}
+.ag-tcard.is-sel{outline:2px solid #fde68a;outline-offset:2px}
+.ag-tmore{position:absolute;transform:translate(-50%,-50%);z-index:4;padding:1px 6px;border-radius:8px;
+  border:1px dashed var(--ag-dim);background:rgba(6,16,28,.9);color:var(--ag-ink-2);font:600 10px/1.5 var(--mono,ui-monospace,monospace)}
+.ag-tmore::after{content:'';position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+.ag-tfly{position:absolute;z-index:6;transform:translate(-50%,-50%);padding:2px 8px;border-radius:8px;pointer-events:none;
+  border:1.5px solid var(--ag-gold);background:rgba(6,16,28,.95);color:var(--ag-hi);font:700 11px/1.5 var(--mono,ui-monospace,monospace)}
+.ag-tflow{scroll-margin-top:60px;margin-top:16px;border-top:1px solid var(--ag-line);padding-top:12px}
+.ag-tflow-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ag-tflow h3{margin:0 0 10px;color:var(--ag-hi);font-size:17px}
+.ag-h-r{display:flex;align-items:flex-end;gap:10px}
+.ag-tsummary{display:inline-block;margin:0 0 8px;padding:6px 12px;min-height:44px;border-radius:8px;border:1.5px solid var(--ag-line,#334155);background:transparent;color:inherit;font-weight:700;text-align:left}
+.ag-tmark{font-style:normal;font-size:11px;line-height:1;padding:2px 3px;border-radius:4px;background:var(--ag-gold);color:#1a1200;font-weight:800}
+.tone-amber .ag-tmark{background:#f59e0b}
+.tone-blocked .ag-tmark{background:#ef4444;color:#fff}
+.ag-replay{min-height:44px;white-space:nowrap;flex:none;padding:5px 14px;border-radius:8px;border:1.5px solid var(--ag-ok);background:rgba(6,16,28,.85);color:var(--ag-ok);font-weight:700}
+.ag-trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:10px;
+  border:1.5px solid var(--ag-line);background:rgba(10,22,38,.75);color:var(--ag-ink);animation:ag-trow-in .5s both;min-width:0}
+.ag-trow.tone-awaiting{border-color:var(--ag-gold);box-shadow:0 0 0 2px rgba(251,191,36,.35)}
+.ag-trow.tone-amber{border-color:#f59e0b;border-style:dashed;box-shadow:inset 3px 0 0 #f59e0b}
+.ag-trow.tone-blocked{border-color:var(--ag-bad)}
+.ag-tid{font-family:var(--mono,ui-monospace,monospace);color:var(--ag-hi);flex:none}
+.ag-ttitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-tholder,.ag-tstatus{flex:none;color:var(--ag-ink-2);font-size:12.5px}
+.ag-trail{display:flex;gap:3px;flex:none}
+.ag-trail i{width:14px;height:6px;border-radius:3px;background:rgba(143,163,191,.25)}
+.ag-trail i.ag-done{background:var(--ag-ok)}
+.ag-trail i.ag-now{background:var(--ag-gold);box-shadow:0 0 6px var(--ag-gold)}
+.ag-tclosed summary{cursor:pointer;color:var(--ag-ink-2);padding:6px 0}
+@media (max-width:520px){
+  .ag-tcard{font-size:10px;padding:1px 5px}.ag-tcard span{display:none}
+  .ag-trow{gap:6px;padding:8px 9px}.ag-tstatus{display:none}.ag-trail{gap:2px}.ag-trail i{width:7px}
+  .ag-tholder{font:600 11px var(--mono,ui-monospace,monospace)}
+}
+
+@keyframes ag-tcard-in{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes ag-trow-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@keyframes ag-halo{0%,100%{box-shadow:0 0 0 2px rgba(251,191,36,.25)}50%{box-shadow:0 0 0 6px rgba(251,191,36,.55)}}
+.ag-tcheck{width:11px;height:11px;vertical-align:-1px;color:var(--ag-ok)}
+
+.ag-toverflow.is-out{position:static;transform:none;margin-left:8px;min-height:44px;padding:6px 12px}
+.ag-toverflow.is-out::after{display:none}
+/* 值班總指揮 holder 置中（Hank #52）：金色光暈標示現任 */
+.ag-node.is-holder{filter:drop-shadow(0 0 14px rgba(250,204,21,.85));z-index:3}
+
+
+/* #102 退回：總指揮讓位時縮小、收起副字，不與 muse 外圈/卡片標籤相疊 */
+.ag-cmd.is-displaced{box-shadow:0 0 10px rgba(94,234,212,.18)}
+.ag-cmd.is-displaced .ag-cmd-s{display:none}
+.ag-cmd.is-displaced .ag-cmd-t{font-size:clamp(9px,1.7cqw,15px);white-space:nowrap}
+
+.ag-name.no-nm b,.ag-name.nk-box b{display:block!important}
+
+.ag-name.nk-agent b{display:block!important;visibility:visible!important;opacity:1!important}
+
+.ag-name.is-holder-name{display:flex!important;z-index:9}

@@ -879,7 +879,7 @@
     return st;
   };
   // Claude 訂閱方案的用量（右上角的電池）：收集工具在 Mac 上用 CLI 的本機指令讀，不呼叫模型
-  // Agent 動態快照（agents 來源，每小時由 Mac 送一次；hub-agents.js 畫）
+  // Agent 動態快照（agents 來源，每小時由 Mac 送一次；共用渲染器 public/AiHankApps/shared/agents-constellation.js 畫）
   D.agents = function () {
     const c = ((D.sources.imports && D.sources.imports.collectors) || {}).agents;
     return c && c.agents ? { snapshot: c.agents, collectedAt: c.collectedAt, importedAt: c.importedAt, tasks: c.tasks || null, holder: c.holder !== undefined ? c.holder : null } : null;

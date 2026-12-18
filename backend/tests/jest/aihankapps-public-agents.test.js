@@ -2,6 +2,8 @@
  * 公開版 Agent 動態 (Hank 2026-12-15「把APP作品集內的dot專案進度移除 然後把Agent動態移到APP作品集的層級並公開展示，不洩漏任何私密信息」
  * 「公開版 Agent 動態上，平台名稱要照實寫」): the public answer is rebuilt from a whitelist, never the hub's snapshot with
  * fields taken out. Synthetic data only; every private-looking value here is made up.
+ * 看板 #197: the answer also carries the task flow, masked server-side (maskTask): no real card number, title,
+ * note or PR link survives; the masked strings keep only length, spaces and the broad kind of each character.
  */
 /* global describe, test, expect */
 'use strict';
@@ -16,6 +18,32 @@ const { validateAgents, MAX_NODES, MAX_LINKS, MAX_EVENTS } = require('../../aiha
 const collector = require('../../../tools/aihankapps-hub/agents');
 
 const { NOW, MIN, HOUR, SECRET, ACCOUNTS, rich } = require('./__fixtures__/public-agents-snapshot');
+const SECRET_TASK_TITLE = 'SECRET_TASK_TITLE_do_not_copy';
+// Compact tasks shaped like hubTasks.loadCompact returns them, with private-looking content everywhere.
+// Titles carry the real 【指定 muse-N】 prefix, as board-created tasks do (compactTask derives
+// assigned from it; the renderer strips it for the flow rows).
+function tasks() {
+    return [
+        { id: 197, title: '【指定 muse-2】Agent 動態兩處 100% 同圖，公開頁工作流卡資訊亂碼遮蔽（Hank #159，#131 後續）', status: 'coding',
+            assigned: 'muse-2', claimedBy: 'muse-2', coder: 'muse-2', reviewer: 'muse-10', priority: 'P1',
+            updatedAt: NOW - 5 * MIN, lastEventAt: NOW - MIN,
+            events: [
+                { actor: 'muse-2', from: 'claimed', to: 'coding', note: '收到，開始做。PR 見 https://github.com/HankHuang0516/EClaw/pull/999 ，不要外洩 ' + SECRET, at: NOW - MIN },
+                { actor: 'admin', from: null, to: 'claimed', note: '指派給 muse-2：' + SECRET, at: NOW - 5 * MIN },
+            ] },
+        { id: 131, title: '【指定 muse-5】' + SECRET_TASK_TITLE, status: 'reviewing', assigned: 'muse-5', claimedBy: 'muse-5', coder: 'dot',
+            reviewer: 'muse-2', priority: 'P2', updatedAt: NOW - HOUR, lastEventAt: NOW - 30 * MIN, events: [] },
+        { id: 42, title: '【指定 muse-9】修復 ' + ACCOUNTS[0] + ' 的登入', status: 'awaiting_acceptance', assigned: 'muse-9', claimedBy: 'muse-9',
+            coder: 'muse-9', reviewer: 'muse-10', priority: 'P0', updatedAt: NOW - 2 * HOUR, lastEventAt: NOW - 2 * HOUR,
+            events: [{ actor: 'muse-9', from: 'verifying', to: 'awaiting_acceptance', note: 'E2E 通過，見 PR #123', at: NOW - 2 * HOUR }] },
+    ];
+}
+// The same tasks as the database returns them to loadCompact (snake_case columns, no assigned).
+function taskRows() {
+    return tasks().map(t => ({ id: t.id, title: t.title, status: t.status, claimed_by: t.claimedBy, coder: t.coder,
+        reviewer: t.reviewer, priority: t.priority, updated_at: t.updatedAt, last_event_at: t.lastEventAt,
+        events: (t.events || []).map(e => ({ actor: e.actor, from_status: e.from, to_status: e.to, note: e.note, at: e.at })) }));
+}
 
 // Every string in a value, with the key it sits under.
 function strings(value, key = '', out = []) {
@@ -35,13 +63,21 @@ const SENTENCES = [
 ].map(s => new RegExp('^' + s + '$'));
 const ENUMS = new Set([...pub.KINDS, ...pub.STATUSES, ...pub.LINK_KINDS, ...pub.EVENT_KINDS]);
 
-// Every string the public answer holds is one of: a fixed word, a public id, a fixed name, a fixed sentence.
+// Every string the public answer holds is one of: a fixed word, a public id, a fixed name, a fixed sentence,
+// a task status/priority, a public code name, or a masked string (mask glyphs and spaces only).
+const MASKED = v => pub.MASKED_RE.test(v);
+const IDENTITY = /^(?:commander|dot|muse-[1-9]\d?)$/;
 function freeText(out) {
     return strings(out).filter(([key, s]) => {
-        if (key === 'kind' || key === 'status') return !ENUMS.has(s);
-        if (key === 'id' || key === 'from' || key === 'to' || key === 'who' || key === 'holder') return !PUBLIC_ID.test(s);
+        if (key === 'kind' || key === 'status') return !ENUMS.has(s) && !pub.TASK_STATUSES.includes(s);
+        if (key === 'id') return !PUBLIC_ID.test(s) && !MASKED(s);
+        if (key === 'from' || key === 'to') return !PUBLIC_ID.test(s) && !pub.TASK_STATUSES.includes(s);
+        if (key === 'who' || key === 'holder') return !PUBLIC_ID.test(s);
         if (key === 'name') return !NAMES.has(s) && !/^Muse [1-9]\d?$/.test(s);
         if (key === 'text') return !SENTENCES.some(re => re.test(s));
+        if (key === 'title' || key === 'note') return !MASKED(s);
+        if (key === 'actor' || key === 'assigned' || key === 'claimedBy' || key === 'coder' || key === 'reviewer') return !IDENTITY.test(s) && !MASKED(s);
+        if (key === 'priority') return !['P0', 'P1', 'P2', 'P3'].includes(s);
         return true;
     });
 }
@@ -50,31 +86,38 @@ describe('public answer is rebuilt from a whitelist', () => {
     test('only kind, name, status, links and per-hour counts; nothing else of the snapshot', () => {
         const snap = rich();
         expect(validateAgents(snap, NOW)).toEqual(snap); // the hub would take this snapshot as it is
-        const out = pub.publicAgents(snap);
-        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'v']);
+        const out = pub.publicAgents(snap, undefined, undefined, tasks());
+        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
         expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'waiting', 'working']);
         for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour']).toEqual(expect.arrayContaining(Object.keys(n)));
         for (const l of out.links) expect(['from', 'to', 'kind', 'perHour']).toEqual(expect.arrayContaining(Object.keys(l)));
         for (const e of out.events) expect(['at', 'kind', 'who', 'to', 'n', 'm', 'text']).toEqual(expect.arrayContaining(Object.keys(e)));
+        expect(Object.keys(out.tasks).sort()).toEqual(['items', 'visible']);
+        expect(out.tasks.visible).toBe(true);
+        expect(out.tasks.items).toHaveLength(3);
+        for (const t of out.tasks.items) expect(Object.keys(t).sort()).toEqual(['assigned', 'claimedBy', 'coder', 'events', 'id', 'lastEventAt', 'priority', 'reviewer', 'status', 'title', 'updatedAt']);
+        for (const t of out.tasks.items) for (const e of t.events) expect(Object.keys(e).sort()).toEqual(['actor', 'at', 'from', 'note', 'to']);
         const text = JSON.stringify(out);
         for (const word of ['usage', 'leftPct', 'extra', 'revive', 'meta', 'role', 'label', 'group', 'work', 'done24h', 'comm', 'lastAt', 'resetAt'])
             expect([word, text.includes('"' + word + '"')]).toEqual([word, false]);
     });
 
     test('no free text from the snapshot reaches it: every string is a fixed word, a public id, a fixed name or a fixed sentence', () => {
-        const out = pub.publicAgents(rich());
+        const out = pub.publicAgents(rich(), undefined, undefined, tasks());
         expect(freeText(out)).toEqual([]);
         const text = JSON.stringify(out);
         expect(text).not.toContain(SECRET);
-        for (const leak of ['#', '免費方案', '19:2', 'QA 分支', 'example.test', 'fake-host', '備用（準備中）', '主力', '沒有上限', '"console"', '"verifier"', 'relay-watch', 'p-new-market'])
+        for (const leak of ['#', '免費方案', '19:2', 'QA 分支', 'example.test', 'fake-host', '備用（準備中）', '主力', '沒有上限', '"console"', '"verifier"', 'relay-watch', 'p-new-market',
+            SECRET_TASK_TITLE, 'Hank #159', '#131', 'github.com', 'pull/999', 'EClaw', 'PR #123', '指派給', '不要外洩', '收到，開始做', 'E2E 通過'])
             expect([leak, text.includes(leak)]).toEqual([leak, false]);
     });
 
     test('no Muse account, mail address, handle or profile name, in any form', () => {
-        const text = JSON.stringify(pub.publicAgents(rich()));
+        const text = JSON.stringify(pub.publicAgents(rich(), undefined, undefined, tasks()));
         for (const account of ACCOUNTS) expect([account, text.includes(account)]).toEqual([account, false]);
         expect(text).not.toMatch(/@/);
-        expect(text).not.toMatch(/[A-Za-z0-9]_[A-Za-z0-9]/);
+        // (no underscore check here: task statuses such as awaiting_acceptance carry one; freeText above
+        // already holds every string to a fixed word, a code name or a mask)
         expect(text).not.toMatch(/gmail|yahoo|outlook|hotmail|icloud|proton|muse\.ai|Profile/i);
         // a Muse is its number only, whatever its label says
         const m3 = pub.publicAgents(rich()).nodes.find(n => n.id === 'muse-3');
@@ -109,6 +152,76 @@ describe('public answer is rebuilt from a whitelist', () => {
         expect(out.links[1]).toEqual({ from: 'commander', to: 'muse-2', kind: 'dispatch' });
         expect(out.links.find(l => l.kind === 'report')).toEqual({ from: 'dot', to: 'commander', kind: 'report' });
         expect(out.links.filter(l => l.from === 'tool-1' || l.to === 'tool-1')).toEqual([]);
+    });
+});
+
+describe('tasks are masked before they leave the backend (#197)', () => {
+    test('no real card number, title, note or PR link survives; masked ids are unique and keep their length', () => {
+        const out = pub.publicAgents(rich(), undefined, undefined, tasks());
+        const masked = out.tasks.items;
+        expect(masked.map(t => t.id)).toHaveLength(3);
+        // same digit count, different gibberish: #197 and #131 must not collide, #42 is shorter
+        expect(masked.map(t => t.id.length)).toEqual([3, 3, 2]);
+        expect(new Set(masked.map(t => t.id)).size).toBe(3);
+        for (const t of masked) expect(pub.MASKED_RE.test(t.id)).toBe(true);
+        // titles keep their length (so the layout does not move) and nothing else
+        const real = tasks();
+        masked.forEach((t, i) => {
+            expect([...t.title].length).toBe([...real[i].title].length);
+            expect(pub.MASKED_RE.test(t.title)).toBe(true);
+        });
+        // code names stay (they are already on the map); any other actor is masked, never copied
+        expect(masked[0].claimedBy).toBe('muse-2');
+        expect(masked[0].coder).toBe('muse-2');
+        expect(masked[0].reviewer).toBe('muse-10');
+        expect(masked[1].coder).toBe('dot');
+        expect(masked[0].events[0].actor).toBe('muse-2');
+        expect(masked[0].events[1].actor).toBe('×××××');
+        expect(masked[0].events[0].from).toBe('claimed');
+        expect(masked[0].events[0].to).toBe('coding');
+        // the PR link inside the note is masked with the rest of the note, same length
+        expect(masked[0].events[0].note).toBe(pub.maskText(tasks()[0].events[0].note));
+        expect(masked[2].events[0].note).toBe(pub.maskText('E2E 通過，見 PR #123'));
+        // status, priority and times are not work content: they stay
+        expect(masked.map(t => [t.status, t.priority])).toEqual([['coding', 'P1'], ['reviewing', 'P2'], ['awaiting_acceptance', 'P0']]);
+        expect(masked[0].updatedAt % MIN).toBe(0);
+        expect(masked[0].lastEventAt).toBe(NOW - MIN - NOW % MIN);
+        expect(freeText(out)).toEqual([]);
+    });
+
+    test('a note is masked to its first line, at most 120 characters, like the hub detail shows', () => {
+        const long = '第一行' + '字'.repeat(150) + '\n第二行 ' + SECRET;
+        const one = pub.maskTask({ id: 7, title: 't', status: 'open', events: [{ actor: 'muse-1', from: null, to: 'open', note: long, at: NOW }] });
+        expect(one.events[0].note.length).toBe(120);
+        expect(one.events[0].note).not.toContain(SECRET);
+        expect(pub.MASKED_RE.test(one.events[0].note)).toBe(true);
+        expect(pub.maskTask({ id: 7, title: '', status: 'secret-status', priority: 'P9', events: [{ actor: 'hank', from: 'nope', to: 'coding', note: null, at: 'soon' }] }))
+            .toMatchObject({ status: 'open', priority: 'P2', events: [{ actor: '××××', from: null, to: 'coding', note: null, at: null }] });
+    });
+
+    test('no tasks, or a failed task read, still answers the map (the task block alone says so)', () => {
+        expect(pub.publicAgents(rich()).tasks).toEqual({ visible: true, items: [] });
+        expect(pub.publicAgents(rich(), undefined, undefined, null).tasks).toEqual({ visible: true, items: [] });
+        expect(pub.publicAgents(rich(), undefined, undefined, { error: true }).tasks).toEqual({ visible: true, error: true, items: [] });
+        expect(pub.publicAgents(rich(), undefined, undefined, 'nope').tasks).toEqual({ visible: true, items: [] });
+    });
+
+    test('the task list has its own byte budget: over it the oldest-updated tasks go, never the map', () => {
+        const many = Array.from({ length: 100 }, (_, i) => ({ id: 1000 + i, title: '標題'.repeat(20), status: 'coding',
+            updatedAt: NOW - i * MIN, lastEventAt: NOW - i * MIN,
+            events: [{ actor: 'muse-1', from: null, to: 'coding', note: '說明'.repeat(60), at: NOW - i * MIN }] }));
+        const small = { nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 2000 };
+        const out = pub.publicAgents(rich(), small, undefined, many);
+        expect(Buffer.byteLength(JSON.stringify(out.tasks))).toBeLessThanOrEqual(2000);
+        expect(out.nodes.length).toBeGreaterThan(0);
+        expect(out.tasks.items.length).toBeGreaterThan(0);
+        expect(out.tasks.items.length).toBeLessThan(100);
+        // the survivors are the most recently updated (the tail of the list went first)
+        expect(out.tasks.items[0].title).toBe(pub.maskText('標題'.repeat(20)));
+        const full = pub.publicAgents(rich(), undefined, undefined, many);
+        expect(Buffer.byteLength(JSON.stringify(full.tasks))).toBeLessThanOrEqual(pub.LIMITS.taskBytes);
+        expect(full.tasks.items).toHaveLength(100);
+        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
     });
 });
 
@@ -212,13 +325,15 @@ describe('size', () => {
         expect(out.nodes).toHaveLength(MAX_NODES);
         expect(out.links).toHaveLength(MAX_LINKS);
         expect(out.events).toHaveLength(pub.LIMITS.events);
-        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024 });
+        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
     });
 
     test('over its own limit it drops old events, then idle links, then the last nodes, and still says nothing free', () => {
-        const limits = { nodes: 30, links: 50, events: 10, bytes: 3000 };
-        const out = pub.publicAgents(largest(), limits);
-        expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(3000);
+        const limits = { nodes: 30, links: 50, events: 10, bytes: 3000, tasks: 100, taskBytes: 128 * 1024 };
+        const out = pub.publicAgents(largest(), limits, undefined, tasks());
+        const { tasks: taskBlock, ...map } = out;
+        expect(Buffer.byteLength(JSON.stringify(map))).toBeLessThanOrEqual(3000);
+        expect(Buffer.byteLength(JSON.stringify(taskBlock))).toBeLessThanOrEqual(128 * 1024);
         expect(out.nodes.length).toBeLessThanOrEqual(30);
         expect(out.nodes[0].id).toBe('commander');
         const ids = new Set(out.nodes.map(n => n.id));
@@ -235,54 +350,88 @@ describe('size', () => {
 
 describe('endpoint', () => {
     // A pool the hub's read-only helper can use: BEGIN READ ONLY, SET LOCAL, the SELECT, COMMIT.
-    function fakePool(answer) {
-        const pool = { reads: 0, sql: [] };
+    // pool.query answers the compact task read (the default loadTasks path); reads counts only the
+    // agents-row SELECT, taskReads only the task SELECT.
+    function fakePool(answer, taskRows = []) {
+        const pool = { reads: 0, taskReads: 0, sql: [] };
         pool.connect = async () => ({
             query: async (sql, values) => {
                 pool.sql.push(sql);
-                if (/^SELECT/i.test(sql)) { pool.reads += 1; return answer(sql, values); }
+                if (/^SELECT/i.test(sql)) {
+                    if (/FROM aihankapps_hub_sources/i.test(sql)) pool.reads += 1;
+                    return answer(sql, values);
+                }
                 return { rows: [] };
             },
             release() {},
         });
+        pool.query = async (sql, values) => {
+            pool.sql.push(sql);
+            if (/FROM aihankapps_hub_tasks/i.test(sql)) { pool.taskReads += 1; return { rows: taskRows }; }
+            return { rows: [] };
+        };
         return pool;
     }
     const appWith = (pool, opts = {}) => { const app = express(); app.use('/api/aihankapps/agents', pub.createRouter({ getPool: () => pool, log: { error() {} }, ...opts })); return app; };
 
     test('answers without sign-in, from the one stored row, with a public one-minute cache header', async () => {
-        const pool = fakePool(() => ({ rows: [{ agents: rich() }] }));
+        const pool = fakePool(() => ({ rows: [{ agents: rich() }] }), taskRows());
         const res = await request(appWith(pool)).get('/api/aihankapps/agents/public');
         expect(res.status).toBe(200);
         expect(res.headers['cache-control']).toBe('public, max-age=60');
-        expect(res.body).toEqual({ success: true, ...pub.publicAgents(rich()) });
+        expect(res.body).toEqual({ success: true, ...pub.publicAgents(rich(), undefined, undefined, tasks()) });
         expect(pool.sql.find(s => /^SELECT/i.test(s))).toMatch(/FROM aihankapps_hub_sources WHERE id = 'agents'/);
         expect(pool.sql[0]).toBe('BEGIN READ ONLY');
+        expect(pool.taskReads).toBe(1);
         expect(freeText(res.body).filter(([k]) => k !== 'success')).toEqual([]);
     });
 
+    test('the default task reader is the hub board compact reader, masked before it leaves', async () => {
+        const pool = fakePool(() => ({ rows: [{ agents: rich() }] }), taskRows());
+        const res = await request(appWith(pool)).get('/api/aihankapps/agents/public');
+        expect(res.status).toBe(200);
+        expect(res.body.tasks.items).toHaveLength(3);
+        expect(res.body.tasks.items.map(t => t.id.length)).toEqual([3, 3, 2]);
+        const text = JSON.stringify(res.body.tasks);
+        for (const leak of [SECRET_TASK_TITLE, 'Hank #159', 'github.com', 'pull/999', SECRET]) expect(text).not.toContain(leak);
+    });
+
+    test('a failed task read only breaks the task block, never the map', async () => {
+        const pool = fakePool(() => ({ rows: [{ agents: rich() }] }));
+        const app = express();
+        app.use('/api/aihankapps/agents', pub.createRouter({ getPool: () => pool, log: { error() {} }, loadTasks: async () => { throw new Error('tasks down'); } }));
+        const res = await request(app).get('/api/aihankapps/agents/public');
+        expect(res.status).toBe(200);
+        expect(res.body.nodes.length).toBeGreaterThan(0);
+        expect(res.body.tasks).toEqual({ visible: true, error: true, items: [] });
+    });
+
     test('no snapshot yet (no row, an empty row, or no table yet) is an empty but valid answer', async () => {
-        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] };
+        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
         for (const answer of [() => ({ rows: [] }), () => ({ rows: [{ agents: null }] }), () => { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }]) {
             const res = await request(appWith(fakePool(answer))).get('/api/aihankapps/agents/public');
             expect(res.status).toBe(200);
             expect(res.body).toEqual(empty);
         }
-        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] });
-        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [] });
+        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
+        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
     });
 
     test('keeps the answer in memory for 60 seconds; readers at the same moment share one read', async () => {
         let t = NOW;
-        const pool = fakePool(() => ({ rows: [{ agents: rich() }] }));
+        const pool = fakePool(() => ({ rows: [{ agents: rich() }] }), taskRows());
         const app = appWith(pool, { now: () => t });
         await Promise.all(Array.from({ length: 5 }, () => request(app).get('/api/aihankapps/agents/public')));
         expect(pool.reads).toBe(1);
+        expect(pool.taskReads).toBe(1);
         t += 59 * 1000;
         await request(app).get('/api/aihankapps/agents/public');
         expect(pool.reads).toBe(1);
+        expect(pool.taskReads).toBe(1);
         t += 2 * 1000;
         await request(app).get('/api/aihankapps/agents/public');
         expect(pool.reads).toBe(2);
+        expect(pool.taskReads).toBe(2);
         expect(pub.TTL_MS).toBe(60000);
     });
 

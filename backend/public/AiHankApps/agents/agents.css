@@ -1,126 +1,25 @@
-/* 公開版 Agent 動態：外框是作品集的紙色版面（同營運數據頁），星圖沿用中樞「指揮星系」的深色畫風（自己的一份，class 都是 pa-）。
-   有框的字離框至少 6px；星圖上的字由 agents.js 量過才留，不壓到東西、離深色卡的邊至少 6px。 */
+/* 公開版 Agent 動態：外框是作品集的紙色版面（同營運數據頁），星圖沿用中樞「指揮星系」的深色畫風，
+   由共用檔案 backend/public/AiHankApps/shared/agents-constellation.css 畫（看板 #197，兩邊同一份）。
+   這裡只留作品集外框（頂列、版面、附註）的樣式。 */
 :root{--paper:#f1ede6;--card:#fefcf9;--ink:#142b31;--muted:#6b757e;--leaf:#23634f;--line:#e7e3dc;--shadow:0 5px 18px #615b4610}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;color:var(--ink);font-family:"Noto Sans TC",sans-serif;font-size:14px;line-height:1.6;background:radial-gradient(ellipse at 80% 0%,#f7f5ee 0%,transparent 45%),radial-gradient(ellipse at 5% 95%,#eae4d9,transparent 45%),var(--paper)}
 a{color:inherit;text-decoration:none}
-a:focus-visible,select:focus-visible{outline:3px solid #408d71;outline-offset:3px}
+a:focus-visible{outline:3px solid #408d71;outline-offset:3px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .pa-top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:16px;min-height:60px;padding:8px clamp(14px,4vw,38px);border-bottom:1px solid #d8d6cd;background:#f6f3eccf;backdrop-filter:blur(14px)}
 .pa-brand{display:flex;align-items:center;gap:12px;white-space:nowrap;font-family:"Noto Serif TC",serif;font-size:14px}
 .pa-mark{font:700 28px/1 Georgia,"Noto Serif TC",serif;color:#16483e}
-.pa-lang{margin-left:auto}
-.pa-lang select{min-height:36px;padding:6px 30px 6px 10px;border:1px solid #d9d6ce;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:13px;max-width:44vw}
-.pa-back{white-space:nowrap;font-size:13px;color:var(--leaf);font-weight:600}
+.pa-back{margin-left:auto;white-space:nowrap;font-size:13px;color:var(--leaf);font-weight:600}
 .pa-shell{width:min(1080px,calc(100% - 32px));margin:0 auto;padding-bottom:40px}
-.pa-heading{padding:30px 4px 18px}
-.pa-kicker{margin:0;font:600 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.22em;color:var(--leaf)}
-.pa-heading h1{margin:8px 0 10px;font-family:"Noto Serif TC",serif;font-size:clamp(28px,4.6vw,40px);line-height:1.35;color:#16483e}
-.pa-lead{margin:0;max-width:760px;color:#46525b;font-size:15px;line-height:1.8}
-.pa-panel{border:1px solid #eae5dc;border-radius:16px;background:var(--card);box-shadow:var(--shadow);padding:clamp(14px,2.4vw,22px)}
-.pa-panel+.pa-panel{margin-top:16px}
-.pa-panel h2{margin:0;font-family:"Noto Serif TC",serif;font-size:clamp(19px,2.6vw,24px);line-height:1.3}
-.pa-map-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px;margin-bottom:12px}
-.pa-asof{margin:0;color:var(--muted);font-size:12.5px}
-/* 星圖的深色卡 */
-.pa-dark{--pa-bg:#04070d;--pa-ink:#dce7f5;--pa-ink-2:#8fa3bf;--pa-hi:#f1f7ff;--pa-ok:#5eead4;--pa-warn:#fbbf24;--pa-bad:#fb7185;--pa-rev:#a78bfa;--pa-gold:#fbbf24;--pa-dim:#64748b;--pa-off:#93c5fd;
-  border-radius:14px;padding:clamp(12px,2.4vw,20px);color:var(--pa-ink);background:var(--pa-bg) radial-gradient(circle at 40% 0%,rgba(45,212,191,.13),transparent 55%);overflow:hidden}
-.pa-dark .t-ok{color:var(--pa-ok)}.pa-dark .t-warn{color:var(--pa-warn)}.pa-dark .t-bad{color:var(--pa-bad)}.pa-dark .t-rev{color:var(--pa-rev)}.pa-dark .t-gold{color:var(--pa-gold)}.pa-dark .t-dim{color:var(--pa-dim)}.pa-dark .t-off{color:var(--pa-off)}
-.pa-overview{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.pa-overview:empty{display:none}
-.pa-stat{display:inline-flex;align-items:baseline;gap:6px;border:1px solid #eae5dc;border-radius:999px;padding:4px 12px;font-size:13px;color:var(--muted)}
-.pa-stat b{font-size:16px;color:inherit;font-variant-numeric:tabular-nums}
-#pa-stage{min-height:120px}
-.pa-stage{position:relative;width:min(100%,760px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
-  background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);background-size:auto,32px 32px,32px 32px}
-.pa-none{margin:0;padding:32px 12px;text-align:center;color:var(--pa-ink-2)}
-.pa-orbit{position:absolute;border-radius:50%;pointer-events:none}
-.pa-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16)}
-.pa-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:pa-spin 7s linear infinite}
-.pa-links{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.pa-ln{stroke:currentColor;stroke-width:2;opacity:.42;vector-effect:non-scaling-stroke}
-.pa-ln.flow{stroke-dasharray:6 6;opacity:.85;animation:pa-dash 2s linear infinite}
-.pa-ln.k-standby{stroke-dasharray:2 5;opacity:.6}.pa-ln.k-approve{opacity:.2}.pa-ln.k-verify{stroke-dasharray:1 4}
-.pa-node{position:absolute;transform:translate(-50%,-50%);z-index:2;color:var(--pa-ink);animation:pa-enter .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--i,0s)}
-/* 總指揮 */
-.pa-cmd{width:calc(var(--pa-d,21) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid var(--pa-ok);background:radial-gradient(circle,rgba(45,212,191,.32),#06101c 70%);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;z-index:3;box-shadow:0 0 28px rgba(94,234,212,.25)}
-.pa-radar{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.28) 40deg,rgba(94,234,212,0) 42deg);animation:pa-spin 3.2s linear infinite}
-.pa-cmd b{position:relative;max-width:74%;font-size:clamp(12px,2.4cqw,20px);line-height:1.2;color:var(--pa-hi);letter-spacing:.06em;text-align:center;overflow-wrap:normal}
-.pa-cmd-s{position:relative;font:clamp(10px,1.4cqw,12px)/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--pa-ink-2);white-space:nowrap}
-/* Agent：直徑由版面給（--pa-d，星圖邊長的百分比） */
-.pa-agent{width:calc(var(--pa-d,12) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid currentColor;background:#06101c;display:flex;align-items:center;justify-content:center;box-shadow:0 0 12px -2px currentColor}
-.pa-agent.s-ok{color:var(--pa-ok)}.pa-agent.s-warn{color:var(--pa-warn)}.pa-agent.s-bad{color:var(--pa-bad)}.pa-agent.s-rev{color:var(--pa-rev)}.pa-agent.s-dim{color:var(--pa-dim)}
-/* 離線：灰藍、虛線框、不發光（跟卡住的紅色實線分得開） */
-.pa-node.s-off{color:var(--pa-off);border-style:dashed;box-shadow:none}
-.pa-short{position:relative;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:700;font-size:var(--pa-sfs,clamp(9px,calc(var(--pa-d,12) * .15cqw),16px));line-height:1;color:var(--pa-hi);white-space:nowrap}
-.no-short .pa-short{display:none}
-.pa-ping{position:absolute;inset:-2px;border-radius:50%;border:2px solid currentColor;opacity:0;pointer-events:none}
-.pa-ping.on{animation:pa-ping 2.2s ease-out infinite}
-/* 平台（圓角方塊）與工具（圓）：裡面只有圖形，名稱在外面 */
-.pa-plat,.pa-tool{width:calc(var(--pa-d,10.5) * 1%);aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;border:2px solid currentColor;background:linear-gradient(160deg,#0b1b2c,#050a12)}
-.pa-plat{border-radius:24%}.pa-tool{border-radius:50%;background:#06101c}
-.pa-plat.s-ok,.pa-tool.s-ok{color:var(--pa-ok)}.pa-plat.s-warn,.pa-tool.s-warn{color:var(--pa-warn)}.pa-plat.s-bad,.pa-tool.s-bad{color:var(--pa-bad)}.pa-plat.s-rev,.pa-tool.s-rev{color:var(--pa-rev)}.pa-plat.s-dim,.pa-tool.s-dim{color:var(--pa-dim)}
-.pa-plat svg,.pa-tool svg{width:46%;height:46%;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-/* 名稱和狀態：貼在節點旁邊（agents.js 的 layout 決定一開始放哪一側，arrange 量過後可能換邊、只留一行或收起來） */
-.pa-name{--pa-g:calc(.6cqw + 3px);position:absolute;transform:translate(-50%,calc(var(--pa-r,6cqw) + var(--pa-g)));display:flex;flex-direction:column;align-items:center;pointer-events:none;white-space:nowrap;z-index:2}
-.pa-name.c-b{transform:translate(-50%,calc(-100% - var(--pa-r,6cqw) - var(--pa-g)))}
-.pa-name.c-l{transform:translate(calc(var(--pa-r,6cqw) + var(--pa-g)),-50%);align-items:flex-start}
-.pa-name.c-r{transform:translate(calc(-100% - var(--pa-r,6cqw) - var(--pa-g)),-50%);align-items:flex-end}
-.pa-name.c-ts{transform:translate(calc(0px - var(--pa-r,6cqw)),calc(var(--pa-r,6cqw) + var(--pa-g)));align-items:flex-start}
-.pa-name.c-te{transform:translate(calc(-100% + var(--pa-r,6cqw)),calc(var(--pa-r,6cqw) + var(--pa-g)));align-items:flex-end}
-.pa-name.c-bs{transform:translate(calc(0px - var(--pa-r,6cqw)),calc(-100% - var(--pa-r,6cqw) - var(--pa-g)));align-items:flex-start}
-.pa-name.c-be{transform:translate(calc(-100% + var(--pa-r,6cqw)),calc(-100% - var(--pa-r,6cqw) - var(--pa-g)));align-items:flex-end}
-.pa-name.c-tl{transform:translate(calc(var(--ox) + 2px),calc(var(--oy) + 2px));align-items:flex-start}
-.pa-name.c-tr{transform:translate(calc(-100% + var(--ox) - 2px),calc(var(--oy) + 2px));align-items:flex-end}
-.pa-name.c-bl{transform:translate(calc(var(--ox) + 2px),calc(-100% + var(--oy) - 2px));align-items:flex-start}
-.pa-name.c-br{transform:translate(calc(-100% + var(--ox) - 2px),calc(-100% + var(--oy) - 2px));align-items:flex-end}
-.pa-name.is-off,.pa-chip.is-off,.pa-name.no-nm b,.pa-name.no-st i,.pa-cmd.no-sub .pa-cmd-s{display:none}
-.pa-name b{font:600 clamp(10px,1.4cqw,12.5px)/1.25 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--pa-hi)}
-.pa-name.nk-box b{font-family:"Noto Sans TC",sans-serif}
-.pa-name i{font-style:normal;font-size:clamp(10px,1.3cqw,12px);line-height:1.3}
-.pa-name b,.pa-name i{text-shadow:0 0 2px var(--pa-bg),0 0 4px var(--pa-bg),0 0 7px var(--pa-bg)}
-.pa-chip{position:absolute;transform:translate(-50%,-50%);padding:7px 9px;border-radius:999px;border:1px solid var(--pa-ok);background:#06101c;color:var(--pa-ok);font:600 11px/1 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap;z-index:2;pointer-events:none}
-/* Agent 多的時候：14 個以上圓縮小，圓旁邊只留狀態（圓裡有簡稱）；兩圈時圓旁邊不放字 */
-.is-tight .pa-name.nk-agent b{display:none}
-.is-rings2 .pa-name.nk-agent{display:none}
-/* 窄的星圖：連線上的次數、總指揮的第二行收起來；Agent 9 個以上時圓旁邊不放字（圓裡有簡稱，顏色就是狀態） */
-@container (max-width:520px){
-  .pa-chip,.pa-cmd-s{display:none}
-  .pa-cmd{width:calc(var(--pa-dn,var(--pa-d,21)) * 1%)}
-  .is-many .pa-name.nk-agent{display:none}
-}
-/* 圖例 */
-.pa-legend{display:flex;flex-wrap:wrap;gap:8px 18px;margin:14px 0 0;padding:0;list-style:none;font-size:12.5px;color:#46525b}
-.pa-legend li{display:inline-flex;align-items:center;gap:8px}
-.pa-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:currentColor}
-.pa-dot.k-ok{color:#2f9d86}.pa-dot.k-warn{color:#c7861d}.pa-dot.k-bad{color:#c2503f}.pa-dot.k-rev{color:#7b62d6}.pa-dot.k-dim{color:#8a949c}
-.pa-dot.k-off{width:12px;height:12px;background:none;border:2px dashed #4f7fb8}
-.pa-or{margin:0 4px;color:#8a949c}
-.pa-dot.flow{width:22px;height:0;border-radius:0;border-top:2px dashed #2f9d86;background:none}
-/* 最近動態 */
-.pa-feed{list-style:none;margin:12px 0 0;padding:0}
-.pa-feed li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:10px 2px;border-bottom:1px solid var(--line);font-size:14px;line-height:1.6}
-.pa-feed li:last-child{border-bottom:0}
-.pa-feed time{color:var(--muted);font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.pa-ev{width:9px;height:9px;border-radius:50%;background:currentColor;transform:translateY(-1px)}
-.pa-ev.t-ok{color:#2f9d86}.pa-ev.t-warn{color:#c7861d}.pa-ev.t-bad{color:#c2503f}.pa-ev.t-rev{color:#7b62d6}.pa-ev.t-dim{color:#8a949c}
-.pa-feed .pa-feed-empty{display:block;color:var(--muted)}
+.pa-status{margin:14px 4px 0;color:var(--muted);font-size:12.5px}
+.pa-status:empty{display:none}
 .pa-note{margin:18px 4px 0;color:var(--muted);font-size:12.5px;line-height:1.7}
 @media (max-width:560px){
   .pa-top{gap:10px}
   .pa-brand-text{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .pa-mark{font-size:26px}
-  .pa-lang select{max-width:42vw}
   .pa-back{font-size:12px;line-height:1.3;white-space:normal;text-align:end;max-width:32vw}
-  .pa-heading{padding:22px 2px 14px}
-  .pa-lead{font-size:14px}
-  .pa-feed li{grid-template-columns:auto minmax(0,1fr);row-gap:0}
-  .pa-feed time{grid-column:2}
 }
-@keyframes pa-spin{to{transform:rotate(360deg)}}
-@keyframes pa-dash{to{stroke-dashoffset:-24}}
-@keyframes pa-ping{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}
-@keyframes pa-enter{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
