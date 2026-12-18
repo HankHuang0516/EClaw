@@ -752,6 +752,19 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         expect(awaiting.body.task).toMatchObject({ status: 'awaiting_acceptance', evidence: 'Dot 已交件，本機驗證通過' });
     });
 
+    test('escalate-1190: the claimer (not the coder) may attach its own second PR to the card (#61)', async () => {
+        const { client } = await setup();
+        await create(client).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        await move(client, 1, OWN, 'coding').expect(200);            // coder resolves to dot; OWN stays the claimer
+        await move(client, 1, OWN, 'reviewing', { note: '接手送審', prUrl: PR }).expect(200);
+        const second = PR.replace(/\d+$/, '190');
+        const r = await client.post(API + '/1/pr-url').set(bearer(OWN)).send({ prUrl: second }).expect(200);
+        expect(r.body.task.prUrls).toEqual([PR, second]);
+        const refused = await client.post(API + '/1/pr-url').set(bearer(OTHER)).send({ prUrl: second }).expect(403);
+        expect(refused.body.detail.whoCanAttach).toEqual(expect.arrayContaining(['dot', OWN, 'commander']));
+    });
+
     test('verify cards count separately: one main plus one verify, a second of either lane is refused', async () => {
         const { client } = await setup();
         await create(client).expect(201);
@@ -821,11 +834,13 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         await client.get(API + '/99/attachments').set(bearer(OWN)).expect(404);
     });
 
-    test('only the assignee, the coder, the commander, the admin or the seat holder may upload', async () => {
+    test('any muse, the coder, the commander, the admin or the seat holder may upload (escalate-1190)', async () => {
         const { client } = await claimedCard();
-        for (const actor of [OTHER, 'duet-ro', 'console', 'dot']) {
+        for (const actor of ['duet-ro', 'console', 'dot']) {
             expect((await upload(client, 1, actor, shot()).expect(403)).body.error).toBe('TASK_FORBIDDEN');
         }
+        // A cross-card evaluator (not claimer, coder or reviewer) attaches its evidence itself, like a #165 note.
+        await upload(client, 1, OTHER, shot()).expect(201);
         await move(client, 1, OWN, 'coding').expect(200);
         await upload(client, 1, 'dot', shot()).expect(201);
         const holderSetup = await claimedCard({ holder: OTHER });
