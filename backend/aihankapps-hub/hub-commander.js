@@ -481,25 +481,33 @@
     }
     const CHAT_IMAGE_MAX = 3 * 1024 * 1024;
     const CHAT_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-    let pendingImage = null; // { file, url }
+    let pendingImage = null; // { file }
     function clearPendingImage() {
-      if (pendingImage) URL.revokeObjectURL(pendingImage.url);
       pendingImage = null;
       chatPreview.hidden = true;
       chatPreview.replaceChildren();
     }
     function showPendingImage(file) {
       clearPendingImage();
-      const url = URL.createObjectURL(file);
-      pendingImage = { file, url };
+      const pending = { file };
+      pendingImage = pending;
       const img = node('img', 'commander-chat-preview-img');
-      img.src = url;
       img.alt = '待送出的圖片預覽';
       const remove = node('button', 'btn commander-chat-preview-remove', '移除圖片');
       remove.type = 'button';
       remove.addEventListener('click', () => { clearPendingImage(); chatNote.textContent = ''; });
       chatPreview.append(img, remove);
       chatPreview.hidden = false;
+      // Hank #151/#152: the hub page CSP is img-src 'self' data: https: — a
+      // blob: object URL preview is blocked there (it only worked in the
+      // local mirror without CSP), so the preview silently never showed
+      // while sending still worked. A data: URL is allowed; keep the File
+      // itself for the raw upload, and keep remove/send usable if reading
+      // the preview fails.
+      const reader = new window.FileReader();
+      reader.onload = () => { if (pendingImage === pending) img.src = reader.result; };
+      reader.onerror = () => { if (pendingImage === pending) chatNote.textContent = '圖片預覽失敗，但仍可送出或移除'; };
+      reader.readAsDataURL(file);
     }
     chatInput.addEventListener('paste', event => {
       const items = event.clipboardData && event.clipboardData.items;
