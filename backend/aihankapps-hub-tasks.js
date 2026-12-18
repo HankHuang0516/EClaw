@@ -133,7 +133,9 @@ function allowedTransitions(task) {
         claimed: ['coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
         reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
-        verifying: ['coding', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        // 12/19 escalate-1309: a non-code card goes back to its executor as claimed (#141), not coding — the 409
+        // used to list coding here, so checkers (muse-18, muse-25) kept retrying coding.
+        verifying: [task.kind === 'code' ? 'coding' : 'claimed', 'awaiting_acceptance', 'blocked', 'cancelled'],
         awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
         blocked: [task.blocked_from, 'cancelled'].filter(Boolean),
         accepted: [], cancelled: [],
@@ -188,14 +190,24 @@ function prRepoAllowed(prUrl, taskRepo) {
 // #62 roles: explicit coder/reviewer fields win; otherwise the requirements first line may say
 // 「寫：muse-N｜審：muse-M」 (parenthetical notes after each id are allowed). Unspecified keeps the
 // old behaviour: coder resolves to dot at claimed→coding and the assignee reviews.
+// 12/19 escalate-1309: UI cards put 「照共用設計手冊」 on the first line (design handbook rule), which pushed
+// 「寫：muse-2｜驗：muse-10」 to line 2 — #229 was stored with no reviewer, so the verifier's E2E pass 409'd twice.
+// Roles are read from the first three lines; the first line that names a role wins.
+const ROLE_LINES = 3;
 function parseRoles(requirements) {
-    const firstLine = String(requirements || '').split('\n', 1)[0];
-    const coder = /(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/.exec(firstLine);
+    const lines = String(requirements || '').split('\n', ROLE_LINES);
+    const find = re => { for (const line of lines) { const m = re.exec(line); if (m) return m[1]; } return undefined; };
     // 12/17 merge-then-E2E: 「驗：muse-M」 names the same role as 「審：」 — the agent who tests it after the merge.
     // #141: non-code cards name the same role 「核對：muse-M」 (e.g. 「執行：muse-8｜核對：muse-13」);
     // the executor is whoever claims the card, so 執行 is not stored as coder.
-    const reviewer = /(?:^|[｜|])\s*(?:審|驗|核對)：\s*(muse-\d+)/.exec(firstLine);
-    return { coder: coder ? coder[1] : undefined, reviewer: reviewer ? reviewer[1] : undefined };
+    return { coder: find(/(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/), reviewer: find(/(?:^|[｜|])\s*(?:審|驗|核對)：\s*(muse-\d+)/) };
+}
+// Cards created before the line-2 fix kept reviewer null although the requirements name one: read it from there
+// (never the writer), and the next transition stores it, so the card heals itself.
+function withNamedRoles(task) {
+    if (!task || task.reviewer) return task;
+    const named = parseRoles(task.requirements).reviewer;
+    return named && named !== task.coder ? { ...task, reviewer: named } : task;
 }
 function newTask(actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
@@ -240,6 +252,7 @@ function transitionInput(body) {
 
 // Decide without side effects; persistence below owns the concurrency and audit trail.
 function decideTransition(task, actor, input, holder = null) {
+    task = withNamedRoles(task);
     const { to, note, evidence, prUrl, mergeSha } = input;
     const from = task.status;
     const owner = isMuse(actor) && actor === task.claimed_by;
@@ -353,6 +366,13 @@ function decideTransition(task, actor, input, holder = null) {
         (isReviewer || maySupervise) && note) {
         // #141: the checker found a problem on a non-code card — back to the executor (claimed),
         // the non-code counterpart of verifying→coding.
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(actor, task.claimed_by, 'info', actorName + '：核對退回，原因請看任務紀錄');
+        }
+    } else if (from === 'verifying' && to === 'coding' && task.kind !== 'code' && (isReviewer || maySupervise) && note) {
+        // 12/19 escalate-1309: checkers say 「退回修」 and send coding; on a non-code card that means back to the
+        // executor — same move as verifying→claimed above, instead of a 409.
+        next.status = 'claimed';
         if (task.claimed_by && task.claimed_by !== actor) {
             message = notice(actor, task.claimed_by, 'info', actorName + '：核對退回，原因請看任務紀錄');
         }
@@ -496,6 +516,7 @@ function decideTransition(task, actor, input, holder = null) {
 
 function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
 function waitingFor(task, holder = null) {
+    task = withNamedRoles(task);
     if (TERMINAL.includes(task.status)) return null;
     const museCoder = task.coder && task.coder !== 'dot' ? task.coder : null;
     if (task.status === 'open') return museCoder || 'muse';

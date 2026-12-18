@@ -96,8 +96,10 @@ const HOUR_MS = 3600000;
 // 12/17（Hank：「必須要加快合併的速度」「盡量放寬限制」）：綠燈直接合併後 merge 6→20、總數 30→60。
 // 12/17 16:3x（Hank：「部署上限調成無限 用CI跟conflict自己阻擋」）：kids.deploy 不設每小時上限、也不算進總數。
 //   擋重複的是執行器：同一款 App 前一個部署 PR 還開著就不開新的；部署 PR 照常要 CI 綠、能合併才合。
-const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6 };
-const UNCOUNTED_VERBS = new Set(['kids.deploy']);
+// 12/19（Hank 12/17「盡量放寬限制」；12/18 起 29 位 muse、派工一次配完）：傳話 muse.send 自己一個額度 80，不算進總數，
+//   跟 Mac 執行器一樣（執行器的總數本來就不算傳話），傳話多的時候合併、求助不會被擠掉。
+const LIMITS = { total: 60, merge: 20, paceKick: 2, escalate: 6, sim: 6, museSend: 80 };
+const UNCOUNTED_VERBS = new Set(['kids.deploy', 'muse.send']);
 const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadable, not evidence of eligibility
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
 const OUTPUT_MAX = 4000;
@@ -580,7 +582,7 @@ async function createCommand(pool, actor, body, { now = Date.now } = {}) {
         const byVerb = Object.fromEntries(counts.map(r => [r.verb, r.n]));
         const counted = counts.filter(r => !UNCOUNTED_VERBS.has(r.verb));
         const total = counted.reduce((sum, r) => sum + r.n, 0);
-        const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim }[input.verb];
+        const verbLimit = { 'pr.merge': LIMITS.merge, 'pace.kick': LIMITS.paceKick, 'sim.run': LIMITS.sim, 'muse.send': LIMITS.museSend }[input.verb];
         if (verbLimit !== undefined && (byVerb[input.verb] || 0) >= verbLimit) {
             const row = counts.find(r => r.verb === input.verb);
             fail('COMMANDER_RATE_LIMIT', undefined,
