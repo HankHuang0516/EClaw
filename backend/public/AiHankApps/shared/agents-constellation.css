@@ -12,9 +12,13 @@
 .ag-body{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
 /* 掃描光束是一個轉動的方框，轉到斜的時候四個角會超出星圖；橫向裁掉，窄畫面才不會多出左右捲動 */
 .ag-stage-wrap{flex:999 1 520px;min-width:0;overflow-x:clip}
-.ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;
+.ag-stage{position:relative;width:min(100%,780px);aspect-ratio:1/1;margin:0 auto;container-type:inline-size;touch-action:pan-y;
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
   background-size:auto,32px 32px,32px 32px}
+.ag-stage:focus-visible{outline:2px solid #fde68a;outline-offset:3px}
+/* 宇宙 3D（看板 #230）：星空畫布在節點之下、不接事件；可拖曳旋轉時才顯示抓手游標（減少動態時不轉、也不顯示） */
+.ag-space{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+@media (prefers-reduced-motion:no-preference){.ag-stage{cursor:grab}.ag-stage.is-drag{cursor:grabbing}}
 .ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
 .ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16)}
 .ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
