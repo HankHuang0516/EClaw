@@ -87,8 +87,10 @@ describe('public answer is rebuilt from a whitelist', () => {
         const snap = rich();
         expect(validateAgents(snap, NOW)).toEqual(snap); // the hub would take this snapshot as it is
         const out = pub.publicAgents(snap, undefined, undefined, tasks());
-        expect(Object.keys(out).sort()).toEqual(['asOf', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
+        expect(Object.keys(out).sort()).toEqual(['asOf', 'battery', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
         expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'waiting', 'working']);
+        // 總電量（看板 #199）：只有彙總 % 與計數，個別用量與 token 總量都不在裡面
+        expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'missing', 'muses', 'pct']);
         for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour']).toEqual(expect.arrayContaining(Object.keys(n)));
         for (const l of out.links) expect(['from', 'to', 'kind', 'perHour']).toEqual(expect.arrayContaining(Object.keys(l)));
         for (const e of out.events) expect(['at', 'kind', 'who', 'to', 'n', 'm', 'text']).toEqual(expect.arrayContaining(Object.keys(e)));
@@ -425,14 +427,14 @@ describe('endpoint', () => {
     });
 
     test('no snapshot yet (no row, an empty row, or no table yet) is an empty but valid answer', async () => {
-        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
+        const empty = { success: true, v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } };
         for (const answer of [() => ({ rows: [] }), () => ({ rows: [{ agents: null }] }), () => { const e = new Error('relation does not exist'); e.code = '42P01'; throw e; }]) {
             const res = await request(appWith(fakePool(answer))).get('/api/aihankapps/agents/public');
             expect(res.status).toBe(200);
             expect(res.body).toEqual(empty);
         }
-        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
-        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
+        expect(pub.publicAgents({ v: 1, nodes: 'nope' })).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
+        expect(pub.publicAgents(undefined)).toEqual({ v: 1, asOf: null, holder: null, overview: { agents: 0, working: 0, waiting: 0, stuck: 0 }, battery: { pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 }, nodes: [], links: [], events: [], tasks: { visible: true, items: [] } });
     });
 
     test('keeps the answer in memory for 60 seconds; readers at the same moment share one read', async () => {
@@ -522,5 +524,50 @@ describe('portfolio: Dot 專案進度 is gone, Agent 動態 takes its place', ()
         const withOld = Object.keys(scope._t).filter(lang => scope._t[lang].dot_progress_entry);
         expect(withOld.sort()).toEqual(['ar', 'de', 'en', 'es', 'fr', 'hi', 'id', 'ja', 'ko', 'ms', 'th', 'vi', 'zh', 'zh-CN']);
         for (const lang of withOld) expect([lang, typeof scope._t[lang].agents_public_entry]).toEqual([lang, 'string']);
+    });
+});
+
+describe('fleet battery aggregate (#199)', () => {
+    const muse = (id, usage) => ({ id, kind: 'agent', label: id, status: 'working', group: 'Muse', ...(usage ? { usage } : {}) });
+
+    test('formula: weekly quota weighted by the median extra pool, extra by its real size', () => {
+        // muse-1: weekly 50%, extra 800 left of a 1000 pool (20% used). muse-2: weekly 100%, extra 500/500.
+        // weeklyUnit = median(1000, 500) = 750. pct = 100*(0.5*750+800 + 1*750+500) / (750+1000 + 750+500) = 80.8
+        const nodes = [muse('muse-1', { leftPct: 50, extraLeft: 800, extraUsedPct: 20 }),
+            muse('muse-2', { leftPct: 100, extraLeft: 500, extraUsedPct: 0 }),
+            muse('muse-3', null), // usage not read yet: not counted, never invented
+            { id: 'dot', kind: 'agent', label: 'Dot', status: 'idle', usage: { leftPct: 100, extraLeft: 999999999 } },
+            { id: 'commander', kind: 'commander', label: '總指揮', status: 'working', usage: { leftPct: 100 } }];
+        expect(pub.batteryOf(nodes)).toEqual({ pct: 80.8, muses: 3, counted: 2, missing: 1, extraMissing: 0 });
+    });
+
+    test('smart adjustment: adding a muse, a reset, and missing extra data all recompute', () => {
+        const one = [muse('muse-1', { leftPct: 0, extraLeft: 100, extraUsedPct: 50 })]; // cap 200, W 200
+        expect(pub.batteryOf(one).pct).toBe(25); // (0 + 100) / (200 + 200)
+        const reset = [muse('muse-1', { leftPct: 100, extraLeft: 100, extraUsedPct: 50 })];
+        expect(pub.batteryOf(reset).pct).toBe(75); // weekly reset refills its half
+        const two = [...one, muse('muse-2', { leftPct: 100 })]; // new muse, no extra pool
+        expect(pub.batteryOf(two)).toMatchObject({ muses: 2, counted: 2, missing: 0 });
+        expect(pub.batteryOf(two).pct).toBe(50); // (0+100 + 200+0) / (200+200 + 200+0)
+        const unread = [muse('muse-1', { leftPct: 40, extraLeft: null }),
+            muse('muse-2', { leftPct: 80, extraLeft: 0, extraUsedPct: 100 })];
+        // extra unread / exhausted: extra counts on neither side; no known pool -> weekly average
+        expect(pub.batteryOf(unread)).toEqual({ pct: 60, muses: 2, counted: 2, missing: 0, extraMissing: 2 });
+    });
+
+    test('no extra pools at all: the battery is the weekly average; nothing read: pct null', () => {
+        expect(pub.batteryOf([muse('muse-1', { leftPct: 40 }), muse('muse-2', { leftPct: 80 })]).pct).toBe(60);
+        expect(pub.batteryOf([])).toEqual({ pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 });
+        expect(pub.batteryOf([muse('muse-1', null)]).pct).toBeNull();
+        expect(pub.publicAgents(null).battery).toEqual({ pct: null, muses: 0, counted: 0, missing: 0, extraMissing: 0 });
+    });
+
+    test('only the aggregate leaves: no per-muse usage or token totals in the public answer', () => {
+        const out = pub.publicAgents(rich(), undefined, undefined, tasks());
+        expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'missing', 'muses', 'pct']);
+        const text = JSON.stringify(out);
+        expect(text).not.toContain('6900000000'); // a muse's extraLeft never appears
+        expect(text).not.toContain('"extraLeft"');
+        expect(text).not.toContain('"leftPct"');
     });
 });
