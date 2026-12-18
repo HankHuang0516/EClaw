@@ -40,7 +40,8 @@ function snap(extraCommanders) {
     events: [] };
 }
 
-const centreButtons = html => (html.match(/<button type="button" class="ag-node[^>]*style="left:50\.00%;top:50\.00%/g) || []);
+// 注意：正則要收到整個開標籤（含 aria-label）才驗得到「總指揮/值班」；只收到 style 一半會永遠驗不到。
+const centreButtons = html => (html.match(/<button type="button" class="ag-node[^>]*style="left:50\.00%;top:50\.00%[^>]*>/g) || []);
 const cmdButtons = html => (html.match(/class="ag-node ag-cmd/g) || []).length;
 const close = (a, b) => Math.abs(a - b) < 0.01;
 
