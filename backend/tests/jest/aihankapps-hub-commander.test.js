@@ -31,6 +31,9 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             if (!usage) return rows([]);
             return rows([{ collected_at: collectedAt, detail: { agents: { nodes: Object.entries(usage).map(([label, u]) => ({ id: label, label, usage: u })) } } }]);
         }
+        if (sql.startsWith('SELECT muse, version, at FROM aihankapps_hub_commander_handbook_reads')) {
+            return rows([...data.reads.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([muse, version]) => ({ muse, version, at: new Date() })));
+        }
         if (sql.startsWith('SELECT version FROM aihankapps_hub_commander_handbook_reads')) {
             const v = data.reads.get(args[0]);
             return rows(v === undefined ? [] : [{ version: v }]);
@@ -510,6 +513,10 @@ describe('review fixes 1-11 (v1.3)', () => {
         await seatTo(client, 'muse-6', 'muse-5').expect(200); // holder handover, read current
         const seat = await client.get(API + '/seat').set(auth('admin')).expect(200);
         expect(seat.body.seat.handbookCurrent).toBe(3);
+        // standby readers: the console reads who has read which version
+        const reads = seat.body.seat.handbookReads.map(r => [r.muse, r.version]);
+        expect(reads).toEqual([['muse-5', 3], ['muse-6', 2]]);
+        expect(typeof seat.body.seat.handbookReads[0].at).toBe('number');
     });
 
     test('9/10: pr.merge card optional; kids.deploy branch optional but must be the default', async () => {
