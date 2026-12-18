@@ -1547,7 +1547,7 @@
       dragState.moved += Math.hypot(e.clientX - dragState.x, e.clientY - dragState.y);
       dragState.x = e.clientX; dragState.y = e.clientY;
       orbit = ((orbit + d) % 360 + 360) % 360;
-      lastT = Date.now();
+      lastT = 0; // 下一幀重新取 rAF 時間，不用 Date.now() 的 epoch 基準。
       applyOrbit();
     };
     const onPointerUp = () => {
@@ -1560,7 +1560,7 @@
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       if (typeof e.preventDefault === 'function') e.preventDefault();
       orbit = ((orbit + (e.key === 'ArrowLeft' ? -15 : 15)) % 360 + 360) % 360;
-      lastT = Date.now();
+      lastT = 0; // 下一幀重新取 rAF 時間，不用 Date.now() 的 epoch 基準。
       applyOrbit();
     };
     if (stage) {

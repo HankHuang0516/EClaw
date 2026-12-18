@@ -231,3 +231,71 @@ describe('the space canvas (board 230 #2/#6)', () => {
     expect(js).toContain('prefers-reduced-motion: reduce');
   });
 });
+
+describe.each(['hub', 'public'])('orbit frame clock (%s)', mode => {
+  function mountOrbit() {
+    const callbacks = new Map(), events = new Map();
+    let nextFrame = 1;
+    const browser = {
+      requestAnimationFrame(fn) { const id = nextFrame++; callbacks.set(id, fn); return id; },
+      cancelAnimationFrame(id) { callbacks.delete(id); },
+    };
+    class EpochDate extends Date {
+      static now() { return NOW; }
+    }
+    vm.runInNewContext(readShared('agents-constellation.js'), {window: browser, Date: EpochDate});
+    const H = browser.HubAgents, s = snap();
+    const satellite = {style: {}, classList: {toggle() {}}, getAttribute: () => 'muse-1'};
+    const stage = {
+      getBoundingClientRect: () => ({left: 0, top: 0, width: 0, height: 0}),
+      addEventListener(type, fn) { events.set(type, fn); },
+      removeEventListener(type) { events.delete(type); },
+      classList: {add() {}, remove() {}},
+    };
+    const detail = {innerHTML: ''};
+    const el = {
+      querySelector: selector => selector === '.ag-stage' ? stage : selector === '.ag-detail' ? detail : null,
+      querySelectorAll: selector => selector === '.ag-node' ? [satellite] : [],
+      addEventListener() {}, removeEventListener() {},
+    };
+    const dispose = H.mount(el, {mode, holder: null, data: {snapshot: s}});
+    function frame(time) {
+      const [[id, fn]] = callbacks;
+      callbacks.delete(id);
+      fn(time);
+    }
+    function expectAngle(degrees) {
+      const p = H.layout(s, null, degrees)['muse-1'];
+      expect(parseFloat(satellite.style.left)).toBeCloseTo(p.x, 5);
+      expect(parseFloat(satellite.style.top)).toBeCloseTo(p.y, 5);
+    }
+    return {frame, expectAngle, events, dispose};
+  }
+
+  test('left and right turn exactly 15 degrees across the next frame', () => {
+    const {frame, expectAngle, events, dispose} = mountOrbit();
+    frame(1000);
+    events.get('keydown')({key: 'ArrowRight'});
+    frame(1016);
+    expectAngle(15);
+    events.get('keydown')({key: 'ArrowLeft'});
+    frame(1032);
+    expectAngle(0);
+    frame(2032);
+    expectAngle(1);
+    dispose();
+  });
+
+  test('quick drag and release between frames turns 90 degrees with no after-jump', () => {
+    const {frame, expectAngle, events, dispose} = mountOrbit();
+    frame(1000);
+    events.get('pointerdown')({button: 0, clientX: 0, clientY: -50});
+    events.get('pointermove')({clientX: 50, clientY: 0});
+    events.get('pointerup')();
+    frame(1016);
+    expectAngle(90);
+    frame(2016);
+    expectAngle(91);
+    dispose();
+  });
+});
