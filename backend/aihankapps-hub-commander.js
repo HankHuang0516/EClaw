@@ -432,11 +432,15 @@ async function presentSeat(pool, row, now = Date.now) {
     [row.holder || null])).rows[0];
     const history = (await pool.query(`SELECT * FROM ${HISTORY_TABLE} ORDER BY id DESC LIMIT 5`)).rows
         .map(h => ({ at: isoMs(h.at), by: h.by, from: h.from_holder || null, to: h.to_holder || null, note: h.note || null }));
+    // Who has read which handbook version, so the console can keep standby readers of the current version
+    // (12/18: an automatic handover failed because no eligible muse had read v4).
+    const handbookReads = (await pool.query(`SELECT muse, version, at FROM ${READ_TABLE} ORDER BY muse`)).rows
+        .map(r => ({ muse: r.muse, version: r.version, at: isoMs(r.at) }));
     return {
         holder: row.holder || null, since: isoMs(row.since), by: row.by || null,
         handbookVersion: row.handbook_version ?? null, handbookCurrent: row.handbook_current ?? null,
         version: row.version, commandsEnabled: row.commands_enabled === true,
-        eligible: row.holder ? eligible(usage) : null, usage, history, staleQueued: stale ? stale.n : 0,
+        eligible: row.holder ? eligible(usage) : null, usage, history, handbookReads, staleQueued: stale ? stale.n : 0,
     };
 }
 
