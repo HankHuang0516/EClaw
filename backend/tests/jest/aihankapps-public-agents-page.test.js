@@ -330,3 +330,109 @@ const html = H.pageHtml(cleanSnap(), '', { visible: true, items: []}, null, 'pub
 expect(html).toContain('12/15 19:30');
 });
 });
+
+describe('battery like a phone (board 224)', () => {
+const batt = pct => ({ pct, muses: 2, counted: 2, missing: 0, extraMissing: 0 });
+const fillOf = html => {
+const m = html.match(/ag-batt-fill b-(\w+)" data-pct="(\d+)"/);
+const w = html.match(/<rect x="3.5" y="4.5" width="([\d.]+)"/);
+return m && w ? { tone: m[1], shown: Number(m[2]), width: Number(w[1]) } : null;
+};
+
+test('fill width is strictly proportional to the shown integer % (0/10/25/50/75/100 measured)', () => {
+const H = hub();
+for (const pct of [0, 10, 25, 50, 75, 100]) {
+const html = H.batteryHtml(batt(pct));
+const f = fillOf(html);
+expect(f).not.toBeNull();
+expect(f.shown).toBe(pct);
+expect(Math.abs(f.width - 23 * pct / 100)).toBeLessThan(0.01);
+expect(html).toContain('<b>' + pct + '%</b>');
+}
+// 小數%：填充跟顯示的整數走，不會數字與填充不一致
+const f = fillOf(H.batteryHtml(batt(56.4)));
+expect(f.shown).toBe(56);
+expect(Math.abs(f.width - 23 * 56 / 100)).toBeLessThan(0.01);
+});
+
+test('levels cross 50/20/10 with matching colour class and status text (not colour alone)', () => {
+const H = hub();
+const cases = [[100, 'ok', '充足'], [51, 'ok', '充足'], [50, 'warn', '留意'], [21, 'warn', '留意'],
+[20, 'low', '低電量'], [11, 'low', '低電量'], [10, 'crit', '危急'], [0, 'crit', '危急']];
+for (const [pct, tone, label] of cases) {
+expect(H.batteryTone(pct)).toBe(tone);
+expect(H.batteryLabel(pct)).toBe(label);
+const html = H.batteryHtml(batt(pct));
+expect(html).toContain('class="ag-batt t-' + tone + '"');
+expect(html).toContain('<em>' + label + '</em>');
+expect(fillOf(html).tone).toBe(tone);
+}
+});
+
+test('unreadable battery shows no fill and no invented %; CSS colours every level and never flashes', () => {
+const H = hub();
+const html = H.batteryHtml({ pct: null, muses: 2, counted: 0, missing: 2, extraMissing: 0 });
+expect(html).toContain('讀不到');
+expect(html).not.toContain('ag-batt-fill');
+const css = readShared('agents-constellation.css');
+for (const tone of ['ok', 'warn', 'low', 'crit']) {
+expect(css).toMatch(new RegExp('\\.ag-batt-fill\\.b-' + tone + '\\{fill:#[0-9a-f]{6}\\}'));
+}
+expect(css).not.toContain('ag-batt-pulse');
+expect(css).not.toMatch(/\.ag-batt[^{]*\{[^}]*animation/);
+});
+
+test('hub and public show the identical battery button for the same aggregate', () => {
+const H = hub();
+const snap = cleanSnap();
+const pubHtml = H.pageHtml(snap, '', { visible: true, items: []}, null, 'public', batt(56.4));
+const hubHtml = H.pageHtml(snap, '', { visible: true, items: []}, null, 'hub', batt(56.4));
+const grab = h => h.match(/<button type="button" class="ag-batt[\s\S]*?<\/button>/)[0];
+expect(grab(pubHtml)).toBe(grab(hubHtml));
+});
+
+test('forecast/reset/fastest from real snapshot fields; public detail leaks none and says so', () => {
+const H = hub();
+const nodes = [
+{ id: 'muse-1', kind: 'agent', label: 'Muse 1', group: 'Muse', status: 'working',
+usage: { leftPct: 50, extraLeft: 500, extraUsedPct: 50, perHour: 2, resetAt: NOW + 3 * 24 * HOUR } },
+{ id: 'muse-2', kind: 'agent', label: 'Muse 2', group: 'Muse', status: 'working',
+usage: { leftPct: 100, extraLeft: 1000, extraUsedPct: 0, perHour: 1, resetAt: NOW + 5 * 24 * HOUR } },
+];
+const battery = H.batteryOf(nodes);
+// weeklyUnit = median(1000,1000)=1000; remain=(500+500)+(1000+1000)=3000; rate=20+10=30/h
+const fc = H.batteryForecast(nodes, battery, NOW);
+expect(fc.hoursLeft).toBeCloseTo(100, 5);
+expect(fc.hoursTo20).toBeCloseTo((3000 - 0.2 * 4000) / 30, 5);
+expect(fc.nextResetAt).toBe(NOW + 3 * 24 * HOUR);
+expect(fc.fastest.label).toBe('Muse 1');
+const snap = { v: 1, asOf: NOW, nodes, links: [], events: [] };
+const detail = H.batteryDetail(snap, battery, 'hub');
+expect(detail).toContain('預估可用');
+expect(detail).toContain('約可用到');
+expect(detail).toContain('照目前速度低於 20%');
+expect(detail).toContain('下次重置');
+expect(detail).toContain('消耗最快');
+expect(detail).toContain('趨勢（近 24 小時／7 天）');
+expect(detail).toContain('資料不足（快照沒有歷史序列，無法繪製，不編造）');
+// 公開明細：只有總量，預估誠實標資料不足，不出現個別速率/重置/最快
+const pubBattery = { pct: battery.pct, muses: 2, counted: 2, missing: 0, extraMissing: 0 };
+const pubSnap = { v: 1, asOf: NOW, nodes: nodes.map(n => ({ ...n, usage: undefined })), links: [], events: [] };
+const pubDetail = H.batteryDetail(pubSnap, pubBattery, 'public');
+expect(pubDetail).toContain('資料不足（公開頁不帶個別消耗速率，不編造）');
+expect(pubDetail).not.toContain('消耗最快');
+expect(pubDetail).not.toContain('下次重置');
+expect(pubDetail).not.toContain('perHour');
+});
+
+test('no rate data: forecast is null and detail says 資料不足 instead of inventing hours', () => {
+const H = hub();
+const nodes = [{ id: 'muse-1', kind: 'agent', label: 'Muse 1', group: 'Muse', status: 'working', usage: { leftPct: 80 } }];
+const battery = H.batteryOf(nodes);
+const fc = H.batteryForecast(nodes, battery, NOW);
+expect(fc.hoursLeft).toBeNull();
+const detail = H.batteryDetail({ v: 1, asOf: NOW, nodes, links: [], events: [] }, battery, 'hub');
+expect(detail).toContain('資料不足（快照沒有消耗速率，不編造）');
+expect(detail).not.toContain('約可用到');
+});
+});
