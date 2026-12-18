@@ -449,10 +449,17 @@ function decideTransition(task, actor, input, holder = null) {
             fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
                 { missingFields: [required], example: { to, [required]: '…' } }));
         }
+        // 12/18 #182: the checker found the executor's evidence short while the non-code card was
+        // still claimed and tried claimed→coding to send it back — 409 with no hint, so it handed the
+        // card to the seat. There is nothing to move: the card is already with the executor.
+        const checkerSendBack = task.kind !== 'code' && isReviewer && !owner && !maySupervise &&
+            ['claimed', 'coding'].includes(from) && ['coding', 'claimed', 'reopened', 'open'].includes(to);
         fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder,
             from === 'claimed' && to === 'reviewing'
                 ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
-                : {}));
+                : checkerSendBack
+                    ? { hint: '卡還在執行者手上，核對退回不用轉狀態：留言寫清楚缺什麼，執行者補完你再核對；核對通過就直接轉 awaiting_acceptance 並帶 evidence' }
+                    : {}));
     }
     if (next.status !== 'blocked') {
         next.blocked_from = null;
