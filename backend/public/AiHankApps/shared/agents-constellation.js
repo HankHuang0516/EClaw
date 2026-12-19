@@ -301,7 +301,7 @@
   // 貼著圓（正上下左右的貼邊、斜角的貼角），才不會壓到同一圈的下一個圓。外圈方塊的字在方塊下方，
   // 太靠星圖下緣的改放上方。字會不會壓到東西要量過才知道，那一步在 arrange。
   const GEO = { cmd: 36, agent: 12, two: 10, box: 10.5, r2: 44, gap: 1, clear: 0.5, hub: 1.2, cap: 0.6 };
-  // 星座圖軌道（看板 #289，Hank #233／#235）：中心太陽大球（直徑 36，約一般 Agent 中檔 12 的 3 倍），
+  // 星座圖軌道（看板 #289，Hank #233／#235）：中心太陽大球（直徑上限 36，約一般 Agent 中檔 12 的 3 倍），
   // Agent 沿 4–5 條不同傾角／朝向的橢圓軌道交叉環繞。單環／外環 5 條（傾角 0.85–0.95、朝向每 36° 一條），
   // 內環只用較平的 3 條（傾角 ≥0.94），否則內環 Agent 貼中心太近、收縮迴圈會把球壓到看不見。
   // rf：軌道半徑係數（環半徑 × rf）。同半徑、只差傾角的橢圓是互相內含、不交叉；
@@ -551,12 +551,22 @@
     // holder 空席/不在節點清單/commander 不在：維持原版面。
     const hn = holder && nodes.find(n => n.id === holder && n.kind === 'agent');
     const cn = core[0];
+    // 中心球面直徑比（看板 #289 退回第 1 項）：球面都是外框的 62%（.ag-sphere inset 19%），
+    // 球面比＝外框比＝中心 d／一般 Agent 平均 d。收縮迴圈只壓 Agent、不動中心，31 顆時平均 d
+    // 被壓到 8.36、比值衝到 4.31；所以中心 d 跟著實際平均走（3 × 平均 d，上限 36）：
+    // 小星座維持 36 太陽，大星座中心跟著縮。只縮中心、不動 Agent——間隙只會變大，不生重疊；
+    // 收縮迴圈與內環下限仍按 36 留間隙，保守不變。平均不含中心 holder 本人。
+    const ringDs = inner.filter(n => !(hn && n.id === hn.id)).map(n => pos[n.id] && pos[n.id].d).filter(d => typeof d === 'number');
+    const meanD = ringDs.length ? ringDs.reduce((a, b) => a + b, 0) / ringDs.length : null;
+    const centerD = meanD == null ? GEO.cmd : Math.min(GEO.cmd, 3 * meanD);
     if (hn && cn && pos[hn.id] && pos[cn.id]) {
       const hp = pos[hn.id];
-      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, z: 3, cap: { k: 't', ox: 0, oy: 0 }, holder: true, merged: true };
-      pos[cn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, mergedInto: hn.id };
+      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: centerD, z: 3, cap: { k: 't', ox: 0, oy: 0 }, holder: true, merged: true };
+      pos[cn.id] = { x: 50, y: 50, a: 0, ring: 0, d: centerD, mergedInto: hn.id };
       pos.centerHolder = hn.id;
     }
+    // 沒有 holder 時總指揮自己就是中心：同樣按實際平均縮（小星座仍是 36）。
+    if (!hn && cn && pos[cn.id]) pos[cn.id].d = centerD;
     // 中心恆星只有一顆（看板 #230 第 1 條）：總指揮有多個 commander 節點時，只留第一個當恆星，
     // 其餘的合併進中心圓、不另外畫圈；有 holder 時全部合併進 holder 的中心圓。
     const centerId = (hn && cn) ? hn.id : (cn ? cn.id : null);
@@ -905,10 +915,14 @@
     const pub = mode === 'public';
     const who = id => (id == null ? null : pub ? (PUBLIC_WHO.test(id) ? holderShort(id) : null) : holderShort(id));
     const parts = [TASK_LABEL[t.status] || t.status];
-    const w = who(t.coder), v = who(t.reviewer);
-    if (w) parts.push('寫：' + w);
-    if (v) parts.push('驗：' + v);
-    if (!t.coder && t.assigned) { const a = who(t.assigned); if (a) parts.push('指定：' + a); }
+    // 公開版簡述只留狀態類泛稱與時間（看板 #289 退回第 3 項）：不顯示寫／驗／指定／下一步等誰。
+    // 中樞版照常完整（狀態・寫／驗・指定・最新進展・下一步等誰）。
+    if (!pub) {
+      const w = who(t.coder), v = who(t.reviewer);
+      if (w) parts.push('寫：' + w);
+      if (v) parts.push('驗：' + v);
+      if (!t.coder && t.assigned) { const a = who(t.assigned); if (a) parts.push('指定：' + a); }
+    }
     const evs = Array.isArray(t.events) ? t.events : [];
     const last = evs.length ? evs[evs.length - 1] : null;
     if (pub) {
@@ -921,8 +935,10 @@
       if (last.note) bits.push(String(last.note).split('\n')[0].slice(0, 120));
       parts.push('最新：' + bits.join(' '));
     } else parts.push('還沒有事件');
-    const wait = taskWaiting(t, holder), wn = wait ? who(wait) : null;
-    if (wn) parts.push('下一步等 ' + wn);
+    if (!pub) {
+      const wait = taskWaiting(t, holder), wn = wait ? who(wait) : null;
+      if (wn) parts.push('下一步等 ' + wn);
+    }
     return parts.join('・');
   }
   function groupTaskCards(items) {
@@ -1290,8 +1306,12 @@
   function taskDetailHtml(t, now, mode, holder) {
     const tone = taskTone(t, now);
     const events = [...(t.events || [])].slice(-5).reverse();
-    return head('#' + t.id + ' ' + t.title, '接手：' + holderName(t.claimedBy) + (t.coder ? '・寫程式：' + holderName(t.coder) : '') +
-      (t.assigned ? '・指定：' + holderName(t.assigned) : '') + '・優先 ' + (t.priority || 'P2'),
+    // 公開版明細不顯示接手／寫程式／指定對象（#289 退回第 3 項：公開頁工作流資訊不得外洩）；
+    // 事件的 actor／留言本來就是後端遮蔽過的亂碼，照常顯示。中樞版照常完整。
+    const sub = mode === 'public' ? '優先 ' + (t.priority || 'P2')
+      : '接手：' + holderName(t.claimedBy) + (t.coder ? '・寫程式：' + holderName(t.coder) : '') +
+      (t.assigned ? '・指定：' + holderName(t.assigned) : '') + '・優先 ' + (t.priority || 'P2');
+    return head('#' + t.id + ' ' + t.title, sub,
       TASK_LABEL[t.status] || t.status, tone === 'awaiting' ? 'gold' : tone === 'amber' || tone === 'blocked' ? 'warn' : 'ok') +
       '<h4>狀況簡述</h4><p class="ag-sum">' + esc(taskSummary(t, now, mode, holder)) + '</p>' +
       '<h4>最近事件</h4>' + (events.length ? '<ol class="ag-feed">' + events.map(e => '<li><time>' + esc(hhmm(e.at)) + '</time>' +
@@ -1529,15 +1549,24 @@
     return { matched: true, stageH: wr.height, asideH: wr.height, bottomDelta: 0 };
   }
   // overviewMeasure：靜態量測（沒有瀏覽器時用 CSS 數值算，三尺寸 360/390/1280）：
-  //   邊距 pad = clamp(12px, 2.4vw, 28px)；並排門檻＝舞台最小 520＋間隙 18＋總攬最小 300；
+  //   邊距 pad = clamp(12px, 2.4vw, 28px)；內容寬 bodyW 上限 1024——兩個頁面在 1280 視窗下
+  //   實量皆約此寬（公開 .pa-shell 1080；中樞 .shell 1600＋側欄 208＋間隙 20，main 約 1020），
+  //   舞台不是全寬 1224，stageH 780 的舊估是錯的（瀏覽器實量舞台寬 706）。
+  //   並排門檻＝舞台最小 520＋間隙 18＋總攬最小 300；
   //   舞台寬＝並排時 min(780, flex 分配後)、堆疊時 min(內容寬, 780)，高＝寬（aspect-ratio 1/1）；
-  //   總攬固定段高 436 ＝ aside padding 32 ＋ gap 40（5 段 4 個間隙）＋ 標頭 24 ＋ 統計 151（5 格 3 列）
-  //   ＋ 用量 160（表頭 28＋表體 132）＋ 最近動態標頭 29；feed 每列 24px（12.5px×1.45 行高＋gap 6）。
-  //   改版前：feed 上限 12 筆、max-height 340 → 可視 12 列；改版後並排 feed 高＝舞台高−436、
-  //   堆疊 feed max-height 400，上限 20 筆。
-  const OV_FIXED_H = 436, OV_ROW_H = 24, FEED_SLICE = 20, FEED_SLICE_BEFORE = 12, FEED_MAX_STACKED = 400;
+  //   總攬固定段高 440 ＝ aside padding 32 ＋ gap 50（6 段 5 個間隙）＋ 標頭 32 ＋ 統計 187
+  //   （2 欄 3 列，值班格長標籤換行）＋ 用量 111（max-height 104＋內距／邊框）＋ 最近動態標頭 29；
+  //   實量（1280 中樞）：aside 706 − feed 269 ＝ 437。feed 每列佔位 72px ＝ 列高 64
+  //   （padding 18＋標題行 19＋行間距 6＋簡述 18＋邊框 3）＋ 列間距 8；標題 flex-basis:0
+  //   與編號／持有人同行才收得成 2 行（見 CSS .ag-ofeed），否則標題會被內容寬撐到獨佔一行、
+  //   列高變 121px。舊模型（固定段 380、列高 72 算成列高而非佔位）高估 feed，實量只有 2 列。
+  //   改版前（#240 簡述列未收合，約 139–147px／列）：muse-10 退回實量 1280 完整 2 列、
+  //   360/390 完整 3 列（rowsBefore 以此為基準）；更早事件 feed 時代是 12 列／288px。
+  //   改版後並排 feed 高＝舞台高−440、堆疊 feed max-height 400，上限 20 筆。
+  //   模型以中樞計（有用量表）；公開頁無用量表，feed 更長、約多 1–2 列。
+  const OV_FIXED_H = 440, OV_ROW_H = 72, FEED_SLICE = 20, FEED_MAX_STACKED = 400;
   function overviewMeasure(vw) {
-    const pad = Math.min(28, Math.max(12, vw * 0.024)), bodyW = vw - 2 * pad;
+    const pad = Math.min(28, Math.max(12, vw * 0.024)), bodyW = Math.min(vw - 2 * pad, 1024);
     const stacked = bodyW < 520 + 18 + 300;
     let stageW, asideW;
     if (stacked) { stageW = Math.min(bodyW, 780); asideW = bodyW; }
@@ -1549,7 +1578,7 @@
     const feedH = stacked ? FEED_MAX_STACKED : Math.max(0, stageH - OV_FIXED_H);
     const rows = Math.min(FEED_SLICE, Math.floor(feedH / OV_ROW_H));
     return { vw, pad, bodyW, stacked, stageW: Math.round(stageW), asideW: Math.round(asideW),
-      stageH: Math.round(stageH), feedH: Math.round(feedH), rows, rowsBefore: FEED_SLICE_BEFORE,
+      stageH: Math.round(stageH), feedH: Math.round(feedH), rows, rowsBefore: stacked ? 3 : 2,
       bottomDelta: stacked ? null : 0 };
   }
   // 說明浮窗開／關（純操作，mount 的事件接線用）：hover/focus 顯示、click 釘住（data-pinned）、再點／點外／Esc 關閉。

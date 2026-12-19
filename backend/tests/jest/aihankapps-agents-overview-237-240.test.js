@@ -56,7 +56,7 @@ describe('#237 overview column', () => {
     });
 
     test('usage table scrolls inside a fixed height with a sticky header', () => {
-        expect(cssRule('.ag-uses')).toMatch(/max-height:\s*160px/);
+        expect(cssRule('.ag-uses')).toMatch(/max-height:\s*104px/);
         expect(cssRule('.ag-uses')).toMatch(/overflow-y:\s*auto/);
         const h = cssRule('.ag-detail .ag-uses-h');
         expect(h).toMatch(/position:\s*sticky/);
@@ -122,15 +122,16 @@ describe('#237 overview column', () => {
         for (const m of [m360, m390]) {
             expect(m.stacked).toBe(true);
             expect(m.bottomDelta).toBeNull();
-            expect(m.rows).toBe(16);
+            expect(m.rows).toBe(5);
             expect(m.rows).toBeGreaterThan(m.rowsBefore);
+            expect(m.rowsBefore).toBe(3);
         }
         expect(m1280.stacked).toBe(false);
-        expect(m1280.stageH).toBe(780);
+        expect(m1280.stageH).toBe(706);
         expect(m1280.bottomDelta).toBe(0);
-        expect(m1280.rows).toBe(14);
+        expect(m1280.rows).toBe(3);
         expect(m1280.rows).toBeGreaterThan(m1280.rowsBefore);
-        expect(m1280.rowsBefore).toBe(12);
+        expect(m1280.rowsBefore).toBe(2);
     });
 
     test('alignAside: same row sets the aside to the stage height (bottomDelta 0); stacked clears it', () => {
@@ -204,19 +205,55 @@ describe('#240 task summary in recent activity', () => {
         expect(s).not.toContain('合併');
     });
 
-    test('public summary: status and public holders only, no note text, no masked gibberish, no internal ids', () => {
-        const t = { id: '•••', title: '××××', status: 'coding', assigned: 'muse-2', claimedBy: 'muse-2', coder: 'muse-2', reviewer: '×××',
+    test('public summary: status and latest time only, never who writes/verifies/is assigned/waited on (board 289 rework #3)', () => {
+        const t = { id: '•••', title: '××××', status: 'coding', assigned: 'muse-2', claimedBy: 'muse-2', coder: 'muse-2', reviewer: 'muse-10',
             priority: 'P1', updatedAt: NOW, lastEventAt: NOW - MIN,
             events: [{ actor: '×××', from: 'claimed', to: 'coding', note: '××××××××', at: NOW - MIN }] };
         const s = A.taskSummary(t, NOW, 'public', 'muse-2');
         expect(s).toContain('寫程式中');
-        expect(s).toContain('寫：M2');
+        expect(s).toContain('最新：12/19 11:59 有進展');
+        expect(s).not.toContain('寫：');
         expect(s).not.toContain('驗：');
+        expect(s).not.toContain('指定：');
+        expect(s).not.toContain('下一步等');
+        expect(s).not.toContain('M2');
+        expect(s).not.toContain('M10');
+        expect(s).not.toContain('muse-2');
+        expect(s).not.toContain('muse-10');
         expect(s).not.toContain('×');
         expect(s).not.toContain('※');
         expect(s).not.toContain('•');
         expect(s).not.toContain(SECRET);
         expect(s).not.toContain('github.com');
+        // 沒有事件時也一樣：只有狀態＋「還沒有事件」，不編人。
+        const s2 = A.taskSummary({ ...t, events: [] }, NOW, 'public', 'muse-2');
+        expect(s2).toContain('寫程式中');
+        expect(s2).toContain('還沒有事件');
+        expect(s2).not.toContain('寫：');
+        expect(s2).not.toContain('下一步等');
+        // 中樞版同一筆照常完整。
+        const h = A.taskSummary(t, NOW, 'hub', 'muse-2');
+        expect(h).toContain('寫：M2');
+        expect(h).toContain('驗：M10');
+        expect(h).toContain('下一步等 M2');
+    });
+
+    test('public body carries none of the workflow markers （寫：/驗：/指定：/下一步等） (board 289 rework #3)', () => {
+        const masked = { id: '•••', title: '×'.repeat(40), status: 'verifying', assigned: 'muse-2', claimedBy: 'muse-2', coder: 'muse-2', reviewer: 'muse-10',
+            priority: 'P1', updatedAt: NOW, lastEventAt: NOW - MIN,
+            events: [{ actor: '×××', from: 'coding', to: 'verifying', note: '××××××', at: NOW - MIN }] };
+        for (const html of [A.overviewDetail(snap(), 'muse-2', 'public', [masked]),
+            A.taskFlowHtml([masked], NOW, 'public', 'muse-2'),
+            A.taskDetailHtml(masked, NOW, 'public', 'muse-2')]) {
+            for (const mark of ['寫：', '驗：', '指定：', '下一步等']) expect(html).not.toContain(mark);
+            expect(html).not.toContain('M10');
+            expect(html).not.toContain('muse-10');
+        }
+        // 中樞版同一筆照常完整。
+        const hub = A.overviewDetail(snap(), 'muse-2', 'hub', [masked]);
+        expect(hub).toContain('寫：M2');
+        expect(hub).toContain('驗：M10');
+        expect(hub).toContain('下一步等 M10');
     });
 
     test('task row carries the summary (hover title has the full text, long text is clamped with …)', () => {
@@ -336,10 +373,17 @@ describe('#240 overview feed is per-task summaries (not the event list)', () => 
         expect(detail).toContain('新進展');
     });
 
-    test('overview feed container scrolls like the old event feed; summaries clamp to two lines', () => {
+    test('overview feed container scrolls like the old event feed; summaries clamp to two lines (one line in the overview feed, board 289 rework #2)', () => {
         expect(cssRule('.ag-ofeed')).toMatch(/max-height:\s*400px/);
         expect(cssRule('.ag-ofeed')).toMatch(/flex:\s*1 1 auto/);
         expect(cssRule('.ag-detail.is-matched .ag-ofeed')).toMatch(/max-height:\s*none/);
         expect(cssRule('.ag-tsum')).toMatch(/-webkit-line-clamp:\s*2/);
+        expect(cssRule('.ag-ofeed .ag-tsum')).toMatch(/-webkit-line-clamp:\s*1/);
+        expect(cssRule('.ag-ofeed .ag-trail')).toMatch(/display:\s*none/);
+        // 續修（瀏覽器實量）：總覽列收成 2 行——標題 flex-basis:0 與編號／持有人同行、
+        // 狀態晶片隱藏（簡述開頭就是狀態泛稱）、列間距 6px；列高 64px、佔位 72px。
+        expect(cssRule('.ag-ofeed .ag-ttitle')).toMatch(/flex:\s*1 1 0/);
+        expect(cssRule('.ag-ofeed .ag-tstatus')).toMatch(/display:\s*none/);
+        expect(cssRule('.ag-ofeed .ag-trow')).toMatch(/gap:\s*6px/);
     });
 });

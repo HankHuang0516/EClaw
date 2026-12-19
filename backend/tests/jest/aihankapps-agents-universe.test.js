@@ -602,6 +602,41 @@ describe('constellation: multiple crossing orbits, sun centre, info on the ball 
     expect(cmdBtn).not.toContain('ag-sphere');
   });
 
+  test('sphere ratio stays ~3x when crowded: centre sun follows the mean agent ball (board 289 rework #1)', () => {
+    const H = hub();
+    const ratioOf = (count, doneFn, holder) => {
+      const s = agentSnap(count, doneFn);
+      const pos = plain(H.layout(s, holder || null, 0));
+      const centreId = holder || 'commander';
+      const agents = s.nodes.filter(n => n.kind === 'agent' && n.id !== centreId);
+      const mean = agents.reduce((a, n) => a + pos[n.id].d, 0) / agents.length;
+      return pos[centreId].d / mean;
+    };
+    // 球面都是外框的 62%（.ag-sphere inset 19%），球面比＝外框比＝中心 d／Agent 平均 d。
+    // 舊版 31 顆時比值 4.31（36／8.36）；修後實際資料與各檔位混搭都落在 2.8–3.2。
+    for (const count of [1, 4, 11, 16, 21, 30, 31]) {
+      const r = ratioOf(count);
+      expect(r).toBeGreaterThanOrEqual(2.8);
+      expect(r).toBeLessThanOrEqual(3.2);
+    }
+    // 全大檔且人多時同樣約 3 倍（收縮迴圈把平均壓小，中心跟著縮）。
+    for (const count of [16, 21, 30, 31]) {
+      const r = ratioOf(count, () => 100);
+      expect(r).toBeGreaterThanOrEqual(2.8);
+      expect(r).toBeLessThanOrEqual(3.2);
+    }
+    // 全大檔且人少時，中心上限 36 不再放大：比值只會比 3 小、不會超過 3.2（舊版問題是比值偏大）。
+    for (const count of [1, 2, 4]) {
+      const r = ratioOf(count, () => 100);
+      expect(r).toBeLessThanOrEqual(3.2);
+    }
+    // 有 holder 時中心是 holder 球，同樣約 3 倍；小星座維持 36 太陽。
+    const rHolder = ratioOf(30, () => 100, 'muse-1');
+    expect(rHolder).toBeGreaterThanOrEqual(2.8);
+    expect(rHolder).toBeLessThanOrEqual(3.2);
+    expect(plain(H.layout(agentSnap(4), null, 0)).commander.d).toBe(36);
+  });
+
   test('merged holder ball is sun-coloured too: with a holder in seat, the centre ball carries the same gold gradient (board 289 #235 A)', () => {
     const H = hub();
     const s = agentSnap(4);
