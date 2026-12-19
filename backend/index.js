@@ -26141,6 +26141,14 @@ function authenticateDeviceOrBot({ deviceId, deviceSecret, botSecret, entityId }
 }
 
 app.use('/api/app-portfolio', appPortfolioCommunity.createRouter(() => chatPool));
+// Anonymous kids-app event measurement + src attribution (#383): POST /events
+// (strict field whitelist, UUID dedupe kept 7 days, daily aggregates) and
+// passcode-gated GET read-back (Railway variable AIHANKAPPS_KIDS_EVENTS_READ_KEY;
+// unset = no read access). pay_success counts are self-reported confirmations,
+// not verified payments. See backend/kids-events.js.
+app.use('/api/aihankapps/kids-events', require('./kids-events').createRouter(() => chatPool, {
+    readKey: process.env.AIHANKAPPS_KIDS_EVENTS_READ_KEY,
+}));
 // AiHankApps 營運數據 page (/AiHankApps/ops/): read API plus the collector that keeps a copy of the public
 // worker-monitor and Wishlist listing-report numbers. AIHANKAPPS_OPS_COLLECTOR=0 serves the API without collecting.
 app.use('/api/aihankapps/ops', aihankappsOps.createRouter(() => chatPool));
