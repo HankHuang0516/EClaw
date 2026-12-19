@@ -761,11 +761,24 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
 // for it to follow the status (open/claimed→coder, awaiting→holder). A muse coder taking
 // over a claimed card also becomes claimed_by, so the new coder can note/transition and the old coder
 // loses both rights at once; on an open card claimed_by stays null and the new coder claims normally.
+// 12/19 急件 1539：非程式卡（例行、營運、驗證）沒有 coder，已接的人用完額度時值班換不了執行的人
+//   （PATCH coder 一律 400 TASK_SHAPE，claimedBy 留在舊人，新人 claim 被擋、或兩邊各跑一份）。
+//   → 非程式卡可帶 assignee：已接（或之後狀態）的卡把 claimedBy 換給新的 muse，舊人失去轉狀態的權限；
+//   程式卡照舊用 coder。待接的卡不用換（hub-task assign 叫指定的人接就好）。
 function roleUpdateInput(task, actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
-    shape(body, ['coder', 'reviewer', 'reason']);
-    if (body.coder === undefined && body.reviewer === undefined) fail('TASK_SHAPE');
+    shape(body, ['coder', 'reviewer', 'assignee', 'reason']);
+    if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) fail('TASK_SHAPE');
     if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+    let assignee;
+    if (body.assignee !== undefined) {
+        if (!isMuse(body.assignee)) fail('TASK_SHAPE', { reason: 'wrong_type', field: 'assignee', example: { assignee: 'muse-26' } });
+        if (task.kind === 'code' || body.coder !== undefined) {
+            fail('TASK_SHAPE', { reason: 'use_coder_for_code', field: 'assignee', example: { coder: body.assignee } });
+        }
+        if (task.status === 'open') fail('TASK_SHAPE', { reason: 'assignee_needs_claimed', field: 'assignee' });
+        assignee = body.assignee;
+    }
     const coder = body.coder === undefined ? task.coder : body.coder;
     const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
     if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
@@ -774,9 +787,9 @@ function roleUpdateInput(task, actor, body, holder = null) {
     // may not be the executor who already claimed the card.
     if (coder && task.kind !== 'code') fail('TASK_SHAPE');
     if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
-    if (reviewer && task.claimed_by && reviewer === task.claimed_by) fail('TASK_SHAPE');
+    if (reviewer && (assignee || task.claimed_by) && reviewer === (assignee || task.claimed_by)) fail('TASK_SHAPE');
     if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
-    return { coder, reviewer, reason: safeText(body.reason) };
+    return { coder, reviewer, assignee, reason: safeText(body.reason) };
 }
 
 async function updateRoles(pool, id, actor, body, now, holder = null) {
@@ -785,15 +798,17 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         const input = roleUpdateInput(task, actor, body, holder);
-        if (input.coder === task.coder && input.reviewer === (task.reviewer ?? null)) {
+        if (input.coder === task.coder && input.reviewer === (task.reviewer ?? null) &&
+            (!input.assignee || input.assignee === task.claimed_by)) {
             return present(task, now(), holder);
         }
         let claimedBy = task.claimed_by;
-        if (task.status !== 'open' && input.coder && input.coder !== 'dot' && claimedBy !== input.coder) {
+        const takeover = input.assignee || (input.coder !== 'dot' ? input.coder : null);
+        if (task.status !== 'open' && takeover && claimedBy !== takeover) {
             // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
             // non-active state) hands claimedBy over without the TASK_LIMIT check.
-            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, input.coder, task.kind, holder, id);
-            claimedBy = input.coder;
+            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, takeover, task.kind, holder, id);
+            claimedBy = takeover;
         }
         // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
         // (dot-coded cards are blocked by their assignee, not by coder='dot') or the old coder —
@@ -817,6 +832,7 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         [id, input.coder, input.reviewer, claimedBy, blockedBy, submittedBy, submittedCoder])).rows[0];
         const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
             ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') +
+            (input.assignee ? ' 執行: ' + (task.claimed_by || '無') + '→' + input.assignee : '') +
             (input.reason ? ' 原因：' + input.reason : '');
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
         return present(updated, now(), holder);
