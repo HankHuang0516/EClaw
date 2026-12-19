@@ -2239,86 +2239,127 @@ describe('#103 COMMANDER_SHAPE detail', () => {
     });
 });
 
-describe('營運摘要預設收合 (Hank #74, 看板 #99)', () => {
-    test('collapsed on mount; toggle expands/collapses with aria-expanded; remount collapses again', async () => {
-        const fs = require('fs');
-        const path = require('path');
-        const vm = require('vm');
-        class El {
-            constructor(tag) {
-                this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
-                this.className = ''; this._text = ''; this.hidden = false; this.open = false;
-            }
-            set textContent(value) { this._text = value; this.children = []; }
-            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
-            append(...kids) { this.children.push(...kids); }
-            prepend(kid) { this.children.unshift(kid); }
-            replaceChildren(...kids) { this.children = kids; }
-            setAttribute(name, value) { this.attrs[name] = value; }
-            getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
-            addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-            dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
-            remove() {}
-            find(cls) {
-                if (this.className.split(' ').includes(cls)) return this;
-                for (const kid of this.children) { const hit = kid.find && kid.find(cls); if (hit) return hit; }
-                return null;
-            }
+describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const vm = require('vm');
+    class El {
+        constructor(tag) {
+            this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+            this.className = ''; this._text = ''; this.hidden = false; this.open = false;
         }
-        const summary = { usage: { muses: [] }, listingPace: null, verifier: null, dot: null, schedules: null };
+        set textContent(value) { this._text = value; this.children = []; }
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+        append(...kids) { this.children.push(...kids); }
+        prepend(kid) { this.children.unshift(kid); }
+        replaceChildren(...kids) { this.children = kids; }
+        setAttribute(name, value) { this.attrs[name] = value; }
+        getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+        addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+        dispatch(type) { (this.listeners[type] || []).forEach(fn => fn()); }
+        remove() {}
+        find(cls) {
+            if (this.className.split(' ').includes(cls)) return this;
+            for (const kid of this.children) { const hit = kid.find && kid.find(cls); if (hit) return hit; }
+            return null;
+        }
+        tags() { return [this.tagName, ...this.children.flatMap(c => c.tags())]; }
+    }
+    function load(messages) {
         const fetched = [];
         const fetch = async url => { fetched.push(url); return ({
             ok: true,
-            json: async () => url.endsWith('/ops/summary')
-                ? { success: true, summary }
+            json: async () => url.includes('/commander/chat')
+                ? { success: true, holder: 'muse-5', me: 'hank', seq: 99, messages }
                 : url.endsWith('/seat')
                     ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null,
                         commandsEnabled: true, history: [], staleQueued: 0 } }
-                    : { success: true, commands: [], messages: [] },
+                    : { success: true, commands: [] },
         }); };
         const sandbox = { document: { createElement: tag => new El(tag), visibilityState: 'visible',
                 addEventListener() {}, removeEventListener() {} },
             window: { innerWidth: 390, confirm: () => true, setInterval: () => 1, clearInterval: () => {} },
             fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
-        const draftsSource = fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8');
-        vm.runInNewContext(draftsSource, sandbox);
-        vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
-        const source = fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8');
-        vm.runInNewContext(source, sandbox);
-        const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-drafts.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-photo.js'), 'utf8'), sandbox);
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', '..', 'aihankapps-hub', 'hub-commander.js'), 'utf8'), sandbox);
+        return { sandbox, fetched };
+    }
+    const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
+    const report = (id, at, body) => ({ id, author: 'muse-5', body, createdAt: at, seq: id });
 
+    test('latest report wins, two sections in order, no ops summary anywhere', async () => {
+        const now = Date.now();
+        const messages = [
+            report(1, now - 2 * 60 * 60 * 1000,
+                '【每小時回報】舊的\nHank 交代事項：\n- 舊事項\n要問 Hank：無'),
+            report(2, now - 5 * 60 * 1000,
+                '【每小時回報】2026-12-19 21:00｜在職總指揮：muse-5\n' +
+                'Hank 交代事項：\n- 事項一已送驗收。\n- 事項二進行中。\n' +
+                '要問 Hank：\n- 方案 A／B 請選一。'),
+            report(3, now - 60 * 1000, '一般訊息，不是回報'),
+        ];
+        const { sandbox, fetched } = load(messages);
         const root = new El('div');
         sandbox.window.HubCommander.mount(root);
         await flush();
-        const toggle = root.find('commander-ops-toggle');
-        const body = root.find('commander-ops-body');
-        expect(toggle).toBeTruthy();
-        expect(toggle.tagName).toBe('button'); // native button: focus + Enter/Space
-        expect(toggle.getAttribute('aria-expanded')).toBe('false');
-        expect(toggle.getAttribute('aria-controls')).toBe('commander-ops-body');
-        expect(body.id).toBe('commander-ops-body');
-        expect(body.hidden).toBe(true); // first paint collapsed, data load does not expand it
-        expect(toggle.textContent).toContain('營運摘要');
-        expect(toggle.textContent).toContain('展開');
-        expect(fetched.some(u => u.endsWith('/ops/summary'))).toBe(false);
+        const hourly = root.find('commander-hourly');
+        expect(hourly).toBeTruthy();
+        expect(hourly.textContent).toContain('在職總指揮每小時任務回報');
+        expect(hourly.textContent).toContain('在職總指揮：muse-5');
+        expect(hourly.textContent).toContain('事項一已送驗收');
+        expect(hourly.textContent).not.toContain('舊事項');
+        expect(hourly.textContent.indexOf('Hank 交代事項'))
+            .toBeLessThan(hourly.textContent.indexOf('要問 Hank'));
+        expect(hourly.textContent).not.toContain('已超過 1 小時');
+        expect(root.textContent).not.toContain('營運摘要');
+        expect(root.find('commander-ops')).toBeNull();
+        expect(fetched.some(u => u.includes('/ops/summary'))).toBe(false);
+    });
 
-        toggle.dispatch('click');
-        expect(toggle.getAttribute('aria-expanded')).toBe('true');
-        expect(body.hidden).toBe(false);
-        expect(toggle.textContent).toContain('收合');
-
-        toggle.dispatch('click');
+    test('no questions renders 要問 Hank：無; no report renders 尚無每小時回報', async () => {
+        const { sandbox } = load([report(1, Date.now(),
+            '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：無')]);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
         await flush();
-        expect(fetched.filter(u => u.endsWith('/ops/summary')).length).toBe(1);
-        expect(body.textContent).toContain('用量');
-        expect(toggle.getAttribute('aria-expanded')).toBe('false');
-        expect(body.hidden).toBe(true);
+        expect(root.find('commander-hourly').textContent).toContain('要問 Hank：無');
 
-        // Refresh = fresh mount: back to collapsed, nothing remembered.
+        const empty = load([]);
         const root2 = new El('div');
-        sandbox.window.HubCommander.mount(root2);
+        empty.sandbox.window.HubCommander.mount(root2);
         await flush();
-        expect(root2.find('commander-ops-toggle').getAttribute('aria-expanded')).toBe('false');
-        expect(root2.find('commander-ops-body').hidden).toBe(true);
+        expect(root2.find('commander-hourly').textContent).toContain('尚無每小時回報');
+    });
+
+    test('fixture F1/F2: reversed sections invalid; stale only after 60 minutes', () => {
+        const { sandbox } = load([]);
+        const parse = sandbox.window.HubCommander.hourlyReport;
+        const now = 1797687600000;
+        const reversed = [report(1, now,
+            '【每小時回報】21:00｜在職總指揮：muse-5\n要問 Hank：\n- 方案請選一。\nHank 交代事項：\n- 事項一。')];
+        expect(parse(reversed, now).valid).toBe(false);
+        const good = at => [report(1, at,
+            '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：無')];
+        expect(parse(good(now), now).valid).toBe(true);
+        expect(parse(good(now - 60 * 60 * 1000), now).stale).toBe(false);
+        expect(parse(good(now - 61 * 60 * 1000), now).stale).toBe(true);
+        expect(parse([], now)).toBeNull();
+    });
+
+    test('stale report is marked, and report text never becomes HTML or links', async () => {
+        const messages = [report(1, Date.now() - 61 * 60 * 1000,
+            '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n' +
+            '- <img src=x onerror=alert(1)> https://example.com/a 看板 #315\n要問 Hank：無')];
+        const { sandbox } = load(messages);
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const hourly = root.find('commander-hourly');
+        expect(hourly.textContent).toContain('已超過 1 小時未更新');
+        expect(hourly.textContent).toContain('<img src=x onerror=alert(1)>');
+        expect(hourly.tags()).not.toContain('img');
+        expect(hourly.tags()).not.toContain('a');
+        expect(hourly.tags()).not.toContain('button');
     });
 });

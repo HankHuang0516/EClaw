@@ -133,6 +133,44 @@
     }
     return data;
   }
+
+  // 在職總指揮每小時任務回報 (看板 #315, Hank #256): the duty holder posts one
+  // 【每小時回報】 message in the commander chat each hour; this block shows the
+  // latest one. Two fixed sections, order never swapped: Hank 交代事項 first,
+  // then 要問 Hank (「要問 Hank：無」 when there is nothing to ask). A report
+  // whose sections are reversed or missing is invalid and never rendered as if
+  // it were fine. Older than one hour is marked stale, never shown as latest.
+  function hourlyReport(messages, now) {
+    const reports = (messages || []).filter(m => m && typeof m.body === 'string' &&
+      m.body.trim().startsWith('【每小時回報】'));
+    if (!reports.length) return null;
+    const message = reports.reduce((a, b) => ((b.id || 0) > (a.id || 0) ? b : a));
+    const lines = message.body.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const taskAt = lines.findIndex(line => /^Hank\s*交代事項\s*[：:]/.test(line));
+    const askAt = lines.findIndex(line => /^要問\s*Hank\s*[：:]/.test(line));
+    if (taskAt < 0 || askAt < 0 || askAt < taskAt) return { message, valid: false };
+    const bullets = (from, to) => {
+      const items = [];
+      for (const line of lines.slice(from, to)) {
+        const text = line.replace(/^(?:Hank\s*交代事項|要問\s*Hank)\s*[：:]\s*/, '');
+        if (!text || text === '無') continue;
+        const bullet = /^[-・•*]\s*(.+)$/.exec(text) || /^\d+[.、)]\s*(.+)$/.exec(text);
+        if (bullet) items.push(bullet[1].trim());
+        else if (items.length) items[items.length - 1] += text;
+        else items.push(text);
+      }
+      return items;
+    };
+    const holderMatch = /在職總指揮\s*[：:]\s*([^\s｜|]+)/.exec(lines[0] || '');
+    const at = typeof message.createdAt === 'number' ? message.createdAt : 0;
+    return {
+      message, valid: true, at,
+      holder: holderMatch ? holderMatch[1] : person(message.author),
+      tasks: bullets(taskAt, askAt),
+      questions: bullets(askAt, lines.length),
+      stale: at > 0 && (now || Date.now()) - at > 60 * 60 * 1000,
+    };
+  }
   function mount(el) {
     const section = node('section', 'commander-seat');
     const heading = node('header', 'commander-head');
@@ -188,30 +226,15 @@
     const chatPhoto = window.HubPhoto.create({ maxBytes: 2 * 1024 * 1024, maxCount: 10 });
     chatPhoto.bindPaste(chatInput);
     chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatPhoto.el, chatForm);
-    // 營運摘要 (看板 #50): usage, listing pace, verifier, Dot and schedules. textContent only.
-    // Hank #74 (看板 #99): collapsed by default on every page load / refresh —
-    // only the title row shows; the toggle expands the full summary in place.
-    // No state is remembered, so a refresh returns to collapsed.
-    const ops = node('div', 'commander-ops');
-    const opsToggle = node('button', 'commander-ops-toggle');
-    opsToggle.type = 'button';
-    opsToggle.setAttribute('aria-expanded', 'false');
-    opsToggle.setAttribute('aria-controls', 'commander-ops-body');
-    const opsChevron = node('span', 'commander-ops-chevron', '▸ 展開');
-    opsToggle.append(node('span', 'commander-ops-title', '營運摘要'), opsChevron);
-    const opsBody = node('div', 'commander-ops-body', '正在讀取營運摘要…');
-    opsBody.id = 'commander-ops-body';
-    opsBody.hidden = true;
-    let opsLoaded = false; // Dot 必修: collapsed summary must not preload ops data
-    opsToggle.addEventListener('click', () => {
-      const expanded = opsToggle.getAttribute('aria-expanded') === 'true';
-      opsToggle.setAttribute('aria-expanded', String(!expanded));
-      opsBody.hidden = expanded;
-      opsChevron.textContent = expanded ? '▸ 展開' : '▾ 收合';
-      if (!expanded && !opsLoaded) { opsLoaded = true; renderOps(); }
-    });
-    ops.append(opsToggle, opsBody);
-    section.append(heading, status, ops, chatBox, history, stale, list, more);
+    // 在職總指揮每小時任務回報 (看板 #315): latest 【每小時回報】 chat message,
+    // rendered with textContent only — no links, no task-ref buttons, nothing
+    // for link enhancement to decorate.
+    const hourly = node('div', 'commander-hourly');
+    const hourlyTitle = node('h3', 'commander-hourly-title', '在職總指揮每小時任務回報');
+    const hourlyMeta = node('p', 'commander-hourly-meta', '正在讀取每小時回報…');
+    const hourlyBody = node('div', 'commander-hourly-body');
+    hourly.append(hourlyTitle, hourlyMeta, hourlyBody);
+    section.append(heading, status, hourly, chatBox, history, stale, list, more);
     el.prepend(section);
     const chatMessages = new Map();
     // Hank #102/#104 (看板 #129): scroll + size state. Near-bottom readers
@@ -417,6 +440,35 @@
       if (foot.children.length && !message.edited) item.append(foot);
       return item;
     }
+
+    function renderHourly() {
+      const report = hourlyReport([...chatMessages.values()], Date.now());
+      if (!report) {
+        hourlyMeta.textContent = '尚無每小時回報';
+        hourlyBody.replaceChildren();
+        return;
+      }
+      if (!report.valid) {
+        hourlyMeta.textContent = '最新一則每小時回報格式不正確（兩段順序須先 Hank 交代事項、後要問 Hank）';
+        hourlyBody.replaceChildren();
+        return;
+      }
+      hourlyMeta.textContent = '回報時間：' + stamp(report.at) + '｜在職總指揮：' + report.holder +
+        (report.stale ? '｜上次回報 ' + stamp(report.at) + '，已超過 1 小時未更新' : '');
+      const sectionList = (label, items) => {
+        const wrap = node('div', 'commander-hourly-section');
+        wrap.append(node('p', 'commander-hourly-label', label + (items.length ? '：' : '：無')));
+        if (items.length) {
+          const ul = node('ul', 'commander-hourly-list');
+          ul.append(...items.map(item => node('li', '', item)));
+          wrap.append(ul);
+        }
+        return wrap;
+      };
+      hourlyBody.replaceChildren(
+        sectionList('Hank 交代事項', report.tasks),
+        sectionList('要問 Hank', report.questions));
+    }
     function renderChat(force, opts) {
       // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
       // 新訊息等視窗關閉後下一輪輪詢再畫。失權清除（force）例外：舊訊息必須
@@ -441,6 +493,7 @@
         chatList.scrollTop = prevTop;
         if (opts && opts.hasNew) chatNewBtn.hidden = false;
       }
+      renderHourly();
     }
     async function pollChat() {
       if (disposed || document.visibilityState !== 'visible') return;
@@ -460,15 +513,9 @@
         }
         chatSeq = Math.max(chatSeq, data.seq || 0);
         if (editingId === null) renderChat(false, { hasNew });
+        else renderHourly();
       } catch (error) {
         if (error && (error.status === 401 || error.status === 403)) {
-          if (error.status === 401) {
-      opsLoaded = false; // 401 全頁失權:清掉已載入營運摘要,收合回預設
-      opsBody.textContent = '正在讀取營運摘要…';
-      opsBody.hidden = true;
-      opsToggle.setAttribute('aria-expanded', 'false');
-      opsChevron.textContent = '▸ 展開';
-          }
           // Chat area lost (401 full clear / 403 area clear already ran in api()):
           // drop loaded messages and any open editor at once, board area untouched.
           // The task popup (opened from a chat reference) closes and empties too,
@@ -539,11 +586,6 @@
       chatMessages.clear();
       chatSeq = 0;
       editingId = null;
-      opsLoaded = false; // Dot必修:看板先401共用失權也要清已載入摘要
-      opsBody.textContent = '正在讀取營運摘要…';
-      opsBody.hidden = true;
-      opsToggle.setAttribute('aria-expanded', 'false');
-      opsChevron.textContent = '▸ 展開';
       if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
       renderChat(true);
     }) : null;
@@ -608,47 +650,6 @@
     }
     more.addEventListener('click', () => { expanded = true; render(); });
     render();
-    function opsLines(summary) {
-      const lines = [];
-      const muses = (summary.usage && summary.usage.muses) || [];
-      lines.push(muses.length
-        ? '用量：' + muses.map(m => person(m.id) + ' 每週剩 ' + m.leftPct + '%' +
-            (m.resetAt ? '（' + stamp(m.resetAt) + ' 重設）' : '') + extraLabel(m.extraLeft)).join('；')
-        : '用量：尚無資料');
-      const pace = summary.listingPace;
-      lines.push(pace && pace.platforms.length
-        ? '上架速度：' + pace.platforms.map(p => p.platform + ' 近 1 小時 ' + p.last1h + ' 件、6 小時 ' +
-            p.last6h + ' 件、24 小時 ' + p.last24h + ' 件（最後一輪 ' + stamp(p.lastRunAt) + '）').join('；')
-        : '上架速度：尚無資料');
-      const verifier = summary.verifier;
-      lines.push(verifier
-        ? '核對結果：通過 ' + verifier.passed + ' 件、不通過 ' + verifier.failed + ' 件（' + stamp(verifier.at) + '）' +
-            (verifier.reasons && verifier.reasons.length ? '，原因：' + verifier.reasons.join('；') : '')
-        : '核對結果：尚無資料');
-      const dot = summary.dot;
-      if (dot && dot.jobs.length) {
-        for (const job of dot.jobs) {
-          lines.push('Dot：' + job.title + '（' + job.status + '，' + stamp(job.at) + '）' +
-            (job.reply ? ' ' + clip(job.reply) : ''));
-        }
-      } else lines.push('Dot：尚無資料');
-      const schedules = summary.schedules;
-      lines.push(schedules && schedules.schedules.length
-        ? '排程：' + schedules.schedules.map(s => person(s.muse) + ' ' + s.name + ' ' +
-            (s.enabled ? '啟用' : '停用') + '（最後跑 ' + stamp(s.lastRunAt) + '）').join('；')
-        : '排程：尚無資料');
-      return lines;
-    }
-    async function renderOps() {
-      const epoch = chatEpoch;
-      try {
-        const { summary } = await api('/ops/summary');
-        if (disposed || epoch !== chatEpoch) return; // 401 後晚回舊資料不得寫回
-        opsBody.replaceChildren(...opsLines(summary).map(line => node('p', 'commander-ops-line', line)));
-      } catch (_) {
-        if (!disposed) opsBody.textContent = '營運摘要讀取失敗（現任總指揮、管理者與 Claude 可讀）';
-      }
-    }
     pollChat();
     // Poll only while the page is visible; a background tab stays quiet.
     const chatTimer = window.setInterval(pollChat, 10000);
@@ -669,5 +670,5 @@
     };
   }
 
-  window.HubCommander = { mount, taskRefs };
+  window.HubCommander = { mount, taskRefs, hourlyReport };
 })();
