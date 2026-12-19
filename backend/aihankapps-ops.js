@@ -500,7 +500,10 @@ function createRouter(getPool, { now = Date.now } = {}) {
     router.get('/latest', withPool('latest', async (pool, _req, res) => {
         const meta = await getMeta(pool), observation = await observation7d(pool);
         res.json({ success: true, schemaVersion: 1, timeZone: TIME_ZONE, status: meta.latestStatus || null, cpuFreshness: meta.cpuFreshness || null,
-            listing: meta.listingSummary || null, chatPending: meta.chatPending || null, workTotals: meta.workTotals || null, observation7d: observation, updatedAt: meta.__updatedAt || {} });
+            listing: meta.listingSummary || null, chatPending: meta.chatPending || null, workTotals: meta.workTotals || null, observation7d: observation, updatedAt: meta.__updatedAt || {},
+            // 12/19 ops-stale@20261219-1157：頁面拿裝置的時鐘比伺服器寫入的時刻，裝置睡醒才處理到舊回應（或時鐘不準）就誤報；
+            // 回答時附伺服器自己的時鐘，頁面「多久沒更新」用同一個時鐘比
+            serverNow: now() });
     }));
     router.get('/series', withPool('series', async (pool, req, res) => {
         const parsed = parseSeriesQuery(req.query);

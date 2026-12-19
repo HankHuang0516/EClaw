@@ -82,7 +82,7 @@
     // 伺服器替 AI 算警示時只讀這一輪、沒有前面的讀數：讀不到時把這一串失敗的第一次（營運數據伺服器自己記的 failingSince，或排程腳本自己重讀得到的）
     // 先放進 ops.failedSince，一樣要滿 OPS_DOWN_AFTER 才算讀不到（aihankapps-hub.js createAlerts）。
     hubAt: 0, OPS_DOWN_AFTER: DOWN_AFTER,
-    ops: { ok: false, at: 0, missedAt: 0, failedSince: 0, failedAt: 0, down: false, series: [], workers: [], status: null, listing: null, chat: null, workTotals: {}, cpuFreshness: null, updatedAt: {}, recent: null }
+    ops: { ok: false, at: 0, serverAt: 0, missedAt: 0, failedSince: 0, failedAt: 0, down: false, series: [], workers: [], status: null, listing: null, chat: null, workTotals: {}, cpuFreshness: null, updatedAt: {}, recent: null }
   };
   let ends = {};
 
@@ -142,6 +142,7 @@
     if (latest === NO_ANSWER) { o.missedAt = t; return; }
     if (latest && latest.success) {
       o.ok = true; o.at = t; o.missedAt = 0; o.failedSince = 0; o.failedAt = 0; o.down = false;
+      o.serverAt = Number(latest.serverNow) || 0;   // 伺服器回答那一刻的時鐘（12/19：比「多久沒更新」用，見 computeAlerts）
       o.status = latest.status || null;
       o.listing = latest.listing || null;
       o.chat = latest.chatPending || null;
@@ -638,15 +639,19 @@
       }
     });
     const seen = Date.parse(o.updatedAt.latestStatus || '') || 0;
+    // 12/19 Hank 貼來 ops-stale@20261219-1157：那段時間伺服器每 5 分鐘都收到讀數、CPU 取樣沒有斷，是頁面自己算出來的。
+    //   seen 是伺服器寫入的時刻，opsAsOf 是這台裝置收到回答的時刻：兩個時鐘不同，裝置睡醒後才處理到睡前的回答、或裝置時鐘快了，差就會超過 20 分鐘。
+    //   → 伺服器有附它回答時的時鐘（serverNow）就用它比；舊伺服器沒附才退回 opsAsOf。
+    const opsLag = seen ? (o.serverAt ? Math.max(0, o.serverAt - seen) : opsAsOf - seen) : 0;
     // dataFresh=false 只代表監控那一刻的 5 秒取樣晚了 20 秒以上；Mac 忙一下就會發生（12/06 22:07、12/13 11:27 都是一次就恢復）。
     // CPU 取樣真的停了超過 10 分鐘（或不知道最後取樣時間）才算沒更新。
     const cf = o.cpuFreshness, cpuSeen = cf && Number(cf.latestObservedAt) || 0;
     const cpuStale = !!(cf && cf.dataFresh === false && (!cpuSeen || (Number(cf.checkedAt) || opsAsOf) - cpuSeen > 10 * MIN));
-    if (o.ok && ((seen && opsAsOf - seen > 20 * MIN) || cpuStale)) {
-      add('ops-stale', 'warn', '監控資料沒有更新', (seen && opsAsOf - seen > 20 * MIN || !cpuStale
-        ? '上一次收到 worker 讀數是 ' + (seen ? Math.round((opsAsOf - seen) / MIN) + ' 分鐘前' : '很久以前') + '。'
+    if (o.ok && ((seen && opsLag > 20 * MIN) || cpuStale)) {
+      add('ops-stale', 'warn', '監控資料沒有更新', (seen && opsLag > 20 * MIN || !cpuStale
+        ? '上一次收到 worker 讀數是 ' + (seen ? Math.round(opsLag / MIN) + ' 分鐘前' : '很久以前') + '。'
         : 'CPU 取樣' + (cpuSeen ? '停在 ' + Math.round(((Number(cf.checkedAt) || opsAsOf) - cpuSeen) / MIN) + ' 分鐘前' : '沒有時間紀錄') + '，worker 讀數照常進來。'), { rule: RULES[3][0], since: seen || null, go: 'live', start: seen || null,
-        source: '營運數據 /api/aihankapps/ops/latest', basis: { latestStatusAt: seen || null, minutesAgo: seen ? Math.round((opsAsOf - seen) / MIN) : null, cpuDataFresh: o.cpuFreshness ? o.cpuFreshness.dataFresh : null } });
+        source: '營運數據 /api/aihankapps/ops/latest', basis: { latestStatusAt: seen || null, minutesAgo: seen ? Math.round(opsLag / MIN) : null, cpuDataFresh: o.cpuFreshness ? o.cpuFreshness.dataFresh : null } });
     }
     const l = o.listing;
     if (l && l.targetPerHour != null && l.perHour24h != null && l.perHour24h < l.targetPerHour) {
