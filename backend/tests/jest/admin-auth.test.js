@@ -462,7 +462,7 @@ describe('AiHankApps admin hub — real server wiring', () => {
         for (const attempt of attempts) {
             const res = await attempt();
             expect([res.status, res.body]).toEqual([401, { success: false, error: 'RELAY_UNAUTHORIZED' }]);
-            expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
+            expect(res.headers['cache-control']).toBe('private, no-store, max-age=0');   // 12/19 API 回應拿掉 no-transform 讓 gzip 生效（頁面照舊帶）
         }
     });
 });

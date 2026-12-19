@@ -332,6 +332,10 @@ const VERBS = Object.assign(Object.create(null), {
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(),
             ...(args.card === undefined ? {} : { card: args.card }) };
     },
+    // 12/19 (escalation 1472): muse's GitHub connector cannot push a merge commit (it only ever has one parent), so a PR
+    // that conflicts with its base stayed CONFLICTING and went to Mac every time. pr.update: the Mac executor merges the
+    // base into the PR's own branch (never a base branch; JSON unioned by id, tests/docs unioned, code conflicts refused).
+    'pr.update': args => VERBS['pr.merge'](args),
     escalate: args => {
         shape(args, ['text']);
         return { text: text(args.text, { required: true, max: 500, field: 'text' }) };
@@ -1085,7 +1089,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         const image = await readChatImage(getPool(), req.commanderActor, idOf(req.params.id));
         res.set({ 'Content-Type': image.type, 'Content-Length': image.bytes.length,
             'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox",
-            'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline; filename="chat-image"' });
+            // 12/19 (cost): a chat image never changes once posted; let the reader's own browser keep it (still private, never
+            // a shared cache) instead of downloading the same ~0.5 MB again on every chat refresh (22 times in 12 minutes).
+            'Cache-Control': 'private, max-age=604800, immutable', 'Content-Disposition': 'inline; filename="chat-image"' });
         return res.end(image.bytes);
     }));
     api.get('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,

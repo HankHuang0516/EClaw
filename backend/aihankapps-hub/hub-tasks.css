@@ -122,3 +122,7 @@
 .task-schedule-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .task-schedule-toggle,.task-schedule-link{min-height:40px;padding:4px 12px;border:1px solid var(--line-2);border-radius:20px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit;font-size:13px}
 .task-schedule-toggle:hover,.task-schedule-link:hover{border-color:#6C63FF;color:#6C63FF}
+
+/* #290 智慧連結 */
+.hub-smart-link{overflow-wrap:anywhere;word-break:break-word;padding:2px 0}
+.task-multiline .hub-smart-link{text-decoration:underline;text-underline-offset:2px}

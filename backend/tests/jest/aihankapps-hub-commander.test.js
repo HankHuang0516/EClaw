@@ -337,6 +337,20 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-6', 'assets.decode', ok).expect(403);
     });
 
+    test('pr.update: seat asks Mac to merge the base into a conflicting PR branch; same checks as pr.merge (12/19)', async () => {
+        const { client } = await seated();
+        await enable(client).expect(200);
+        const ok = { repo: 'HankHuang0516/chinesewords-web', number: 216, head: 'abc123def' };
+        await sendCmd(client, 'muse-5', 'pr.update', ok).expect(201);
+        const withCard = await sendCmd(client, 'muse-5', 'pr.update', { ...ok, card: 220 }).expect(201);
+        expect(JSON.stringify(withCard.body)).toContain('"card":220');
+        await sendCmd(client, 'muse-5', 'pr.update', { ...ok, repo: 'someone/else' }).expect(400);
+        await sendCmd(client, 'muse-5', 'pr.update', { ...ok, head: 'main' }).expect(400);
+        await sendCmd(client, 'muse-5', 'pr.update', { ...ok, number: 0 }).expect(400);
+        await sendCmd(client, 'muse-5', 'pr.update', { ...ok, branch: 'art/b-impl' }).expect(400);
+        await sendCmd(client, 'muse-6', 'pr.update', ok).expect(403);
+    });
+
     test('hourly limits: 60 total, 20 merge, 2 pace.kick; kids.deploy unlimited and not counted (12/17)', async () => {
         const { client, pool } = await seated();
         await enable(client).expect(200);
