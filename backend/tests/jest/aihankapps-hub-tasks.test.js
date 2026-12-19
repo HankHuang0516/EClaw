@@ -77,6 +77,16 @@ function fakePool(initial = {}) {
                 (args[1] === undefined || row.id === args[1]));
             return rows(sql.includes(', data,') ? found : found.map(({ data: _bytes, ...meta }) => meta));
         }
+        if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks WHERE created_by = $1 AND title = $2')) {
+            // 12/19 escalate 1761: idempotent create. Only pools built with { dedupe: true } model it, so the
+            // older tests that create the same BODY twice on purpose keep getting two cards.
+            if (!state.dedupe) return empty();
+            if (!sql.includes("status NOT IN ('accepted', 'cancelled')") || !sql.includes("interval '10 minutes'")) throw new Error('Expected open-card 10-minute duplicate window');
+            const [actor, title, requirements] = args;
+            return rows(board.filter(task => task.created_by === actor && task.title === title &&
+                (task.requirements ?? null) === (requirements ?? null) && !['accepted', 'cancelled'].includes(task.status))
+                .sort((a, b) => b.id - a.id).slice(0, 1));
+        }
         const item = board.find(task => task.id === args[0]);
         if (sql.startsWith('INSERT INTO aihankapps_hub_tasks ')) {
             const [title, requirements, acceptance, kind, repo, createdBy, priority, coder, reviewer] = args;
@@ -1872,5 +1882,28 @@ describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy n
         expect(refused.body.detail.allowedTransitions).toEqual(['coding', 'awaiting_acceptance', 'blocked', 'cancelled']);
         const back = await move(client, 1, 'muse-10', 'coding', { note: 'E2E 第 3 條失敗' }).expect(200);
         expect(back.body.task).toMatchObject({ status: 'coding', waitingFor: 'muse-2' });
+    });
+});
+
+describe('idempotent create (12/19 escalate 1761: #333-#336 created 4 times 2 seconds apart)', () => {
+    test('same creator, title and requirements while open returns the existing card; a closed one or a different body makes a new card', async () => {
+        const { client, pool } = await setup({ pool: fakePool({ dedupe: true }) });
+        const first = await create(client);
+        expect(first.status).toBe(201);
+        const again = await create(client);
+        expect(again.status).toBe(200);
+        expect(again.body).toMatchObject({ success: true, duplicate: true, task: { id: first.body.task.id } });
+        expect(again.body.hint).toMatch(/沒有另建/);
+        expect(pool.data.tasks).toHaveLength(1);
+        expect(pool.data.events).toHaveLength(1);
+        const other = await create(client, 'commander', { ...BODY, requirements: BODY.requirements + '（另一段）' });
+        expect(other.status).toBe(201);
+        expect(other.body.task.id).not.toBe(first.body.task.id);
+        const otherActor = await create(client, 'admin');
+        expect(otherActor.status).toBe(201);
+        pool.data.tasks.find(task => task.id === first.body.task.id).status = 'cancelled';
+        const afterCancel = await create(client);
+        expect(afterCancel.status).toBe(201);
+        expect(pool.data.tasks).toHaveLength(4);
     });
 });
