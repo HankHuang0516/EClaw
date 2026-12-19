@@ -58,9 +58,15 @@
     }
   }
 
-  // 1-4: link copy / shorten / type+domain+expiry / broken handling
+  // 1-4: link copy / shorten / type+domain+expiry / broken handling.
+  // Scope: ONLY links inside card comment/note content
+  // (.task-history .task-multiline). Interface links — header, top bar,
+  // card title rows, bottom nav, buttons, panel — are never touched
+  // (Hank #243: enhancement polluted the whole UI).
+  var LINK_SCOPE = '.task-history .task-multiline a[href]:not([data-hub293])';
   function enhanceLinks(root) {
-    (root || document).querySelectorAll('a[href]:not([data-hub293])').forEach(function (a) {
+    (root || document).querySelectorAll(LINK_SCOPE).forEach(function (a) {
+      if (a.closest('header, nav, button, #hub293-nav, #hub293-panel, .task-attachments')) return;
       a.dataset.hub293 = '1';
       var href = a.href, text = a.textContent.trim();
       if (text.length > 48 && /^https?:/.test(text)) { a.title = href; a.textContent = shorten(text); }
