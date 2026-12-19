@@ -125,7 +125,7 @@
     if (!root.querySelectorAll) return;
     root.querySelectorAll('a[href]').forEach(function (a) {
       if (a.dataset.hubCopy || a.classList.contains('hub-link-all')) return;
-      if (!/^https?:/i.test(a.href)) return;
+      var raw=a.getAttribute('href')||''; if (!/^https?:/i.test(raw)) return;
       if (a.closest && a.closest('header,nav,.brand')) return;
       a.dataset.hubCopy = '1';
       var btn = document.createElement('button');
