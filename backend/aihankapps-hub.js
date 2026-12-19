@@ -103,6 +103,7 @@ const PAGE_FILES = {
     'hub-commander.js': 'text/javascript; charset=utf-8',
     'hub-commander.css': 'text/css; charset=utf-8',
     'hub-photo.js': 'text/javascript; charset=utf-8',
+    'hub-linkify.js': 'text/javascript; charset=utf-8',
     'hub-photo.css': 'text/css; charset=utf-8',
     'hub-passcode-login.js': 'text/javascript; charset=utf-8',
     'eclaw-icon.png': 'image/png',

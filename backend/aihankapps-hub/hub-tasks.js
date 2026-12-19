@@ -427,7 +427,7 @@
         const data=await api('/'+encodeURIComponent(id));
         if(seq!==detailSeq || controller.signal.aborted || !dialog.open) return;
         if(!data.task) throw new Error('找不到這件任務。');
-        dialog.querySelector('h2').textContent='#'+id+' '+data.task.title;
+        const h2=dialog.querySelector('h2'); h2.replaceChildren(); window.HubLinkify.linkify(h2,'#'+id+' '+data.task.title);
         body.replaceChildren();
         const t=data.task;
         body.append(card(t));
@@ -446,7 +446,7 @@
           (last?'｜最近事件：'+person(last.actor,'未確認')+' '+
             excerpt(last.note||labels[last.toStatus??last.to_status]||'狀態變更'):'') ));
         for(const [label,value] of [['需求',t.requirements],['完成條件',t.acceptance],['程式庫',t.repo],['合併版本',t.mergeSha],['驗證證據',t.evidence]]){
-          if (typeof value === 'string' && value.trim()) body.append(node('h3','',label),node('p','task-multiline',value));
+          if (typeof value === 'string' && value.trim()) body.append(node('h3','',label),window.HubLinkify.paragraph('task-multiline',value));
         }
         const attachments=Array.isArray(data.attachments)?data.attachments:[];
         body.append(node('h3','','附件截圖'+(attachments.length?'（'+attachments.length+' 張）':'')));
@@ -493,7 +493,7 @@
           }
           line.append(node('p','task-board-meta',Number.isFinite(ts)?time.format(ts)+'（台北時間）':'時間未確認'));
           if(!note && to) line.append(node('p','',(from?labels[from]+' → ':'')+(labels[to]||'未確認')));
-          if(ev.note) line.append(node('p','task-multiline',ev.note));
+          if(ev.note) line.append(window.HubLinkify.paragraph('task-multiline',ev.note));
           history.append(line);
         }
         if(!history.childElementCount) history.append(node('li','','目前沒有紀錄'));
