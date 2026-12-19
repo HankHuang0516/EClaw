@@ -81,8 +81,8 @@
 .commander-stale:empty { display: none; }
 .commander-output-toggle { margin-top: 8px; color: var(--ink-2); font-size: 13px; cursor: pointer; min-height: 32px; }
 
-/* 營運摘要 (看板 #50) */
-.commander-ops {
+/* 在職總指揮每小時任務回報 (看板 #315) */
+.commander-hourly {
   margin: 0 0 14px;
   padding: 12px;
   border: 1px solid var(--line);
@@ -90,7 +90,14 @@
   background: var(--panel-2);
   color: var(--ink);
   min-width: 0;
+  overflow-wrap: anywhere;
 }
+.commander-hourly-title { margin: 0 0 6px; font-size: 16px; }
+.commander-hourly-meta { margin: 0 0 8px; color: var(--ink-2); font-size: 13px; }
+.commander-hourly-section { margin: 0 0 8px; min-width: 0; }
+.commander-hourly-section:last-child { margin-bottom: 0; }
+.commander-hourly-label { margin: 0 0 4px; font-weight: 700; }
+.commander-hourly-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.6; }
 
 /* 跟值班總指揮說 (#43): Hank right, duty muse left, Claude grey small text. */
 .commander-chat { margin: 0 0 18px; max-width: 100%; box-sizing: border-box; }
@@ -235,4 +242,3 @@
 }
 .commander-task-ref:hover { text-decoration-thickness: 2px; }
 
-.commander-ops-toggle { min-height: 44px; display: flex; align-items: center; width: 100%; }
