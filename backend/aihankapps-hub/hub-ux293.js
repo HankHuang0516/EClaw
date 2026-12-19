@@ -84,9 +84,18 @@
       blocked: list.filter(function (t) { return t.status === 'blocked'; }).length
     };
   }
+  // Canonical HubDrafts key for a field. Commander/task fields MUST use the
+  // same keys their own modules use (commander-chat, task-note-<id>, ...)
+  // so a draft saved here is the draft those modules restore/clear on send.
+  function draftKeyFor(id, name, placeholder, pathname) {
+    if (id === 'commander-chat-input') return 'commander-chat';
+    if (/^(commander-chat-edit-|task-create-|task-note-|task-reason-)/.test(id || '')) return id;
+    return 'ux293:' + (pathname || '') + ':' + (id || name || placeholder || 'field');
+  }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { linkType: linkType, shorten: shorten, brokenReason: brokenReason,
-      safeHref: safeHref, isUserWrite: isUserWrite, searchTasks: searchTasks, inboxCounts: inboxCounts };
+      safeHref: safeHref, isUserWrite: isUserWrite, searchTasks: searchTasks, inboxCounts: inboxCounts,
+      draftKeyFor: draftKeyFor };
     return;
   }
 
@@ -164,6 +173,10 @@
       .then(function (data) {
         if (data && Array.isArray(data.tasks)) {
           tasksCache = data.tasks; tasksCacheAt = Date.now(); tasksMe = data.me || tasksMe;
+          // Verified identity from the tasks API: without this, HubDrafts
+          // keeps typed drafts in memory only and nothing reaches
+          // sessionStorage until another module happens to verify.
+          if (data.me && window.HubDrafts) window.HubDrafts.verify(data.me, 'tasks');
         }
         return tasksCache || [];
       })
@@ -294,9 +307,11 @@
   }
 
   // 9: draft autosave via HubDrafts (#70 sessionStorage + identity key).
-  // Commander/task fields are already bound by their own modules; binding
-  // them again here was the bug (a second localStorage copy that never
-  // restored and never cleared after send). Only bind other text fields.
+  // Commander/chat, task note and create-card fields are bound HERE with
+  // their canonical HubDrafts keys (muse-8 E2E: keyboard input in the
+  // commander box left no sessionStorage draft and reload restored
+  // nothing). Same key as the owning module, so send-clear/restore agree;
+  // never a second localStorage copy (legacy copies purged below).
   function purgeLegacyDrafts() {
     try {
       var doomed = [];
@@ -312,9 +327,11 @@
     (root || document).querySelectorAll(
       'textarea:not([data-hub293-draft]), input[type="text"]:not([data-hub293-draft])'
     ).forEach(function (field) {
-      if (field.closest('#hub293-panel, .commander-seat, .task-board')) return;
+      if (field.closest('#hub293-panel')) return;
+      if (/^(hub293-q|pal-q|apps-q|f-apps-q)$/.test(field.id || '')) return; // search boxes
+      if (/password|passcode|token|secret/i.test((field.id || '') + ' ' + (field.name || '') + ' ' + (field.autocomplete || ''))) return;
       field.dataset.hub293Draft = '1';
-      var key = 'ux293:' + location.pathname + ':' + (field.id || field.name || field.placeholder || 'field');
+      var key = draftKeyFor(field.id, field.name, field.placeholder, location.pathname);
       window.HubDrafts.bind(field, key, field.value);
       // Programmatic clear after a successful send fires no input event:
       // if the field was typed in and then emptied by the app, drop the draft.
@@ -372,6 +389,7 @@
       progress(1);
       return orig.apply(null, args).then(function (res) {
         progress(-1);
+        if (res.status === 401 && window.HubDrafts) window.HubDrafts.clear();
         if (userWrite) toast(res.ok ? '已送出' : '送出失敗（' + res.status + '），草稿已保留',
           res.ok ? null : function () { lastGestureAt = Date.now(); window.fetch.apply(null, args); });
         return res;
@@ -389,7 +407,16 @@
     recent.unshift({ href: location.href, title: document.title });
     LS.set('recent', recent.slice(0, 30));
   }
-  function init() { purgeLegacyDrafts(); enhanceLinks(); drafts(); bottomNav(); recordRecent(); }
+  function init() {
+    purgeLegacyDrafts(); enhanceLinks(); drafts(); bottomNav(); recordRecent();
+    loadTasks(); // verify identity early so drafts land in sessionStorage
+    document.addEventListener('click', function (ev) {
+      var t = ev.target && ev.target.closest && ev.target.closest('button, a');
+      if (t && window.HubDrafts && (/logout/i.test(t.dataset.act || '') || (t.textContent || '').trim() === '登出')) {
+        window.HubDrafts.clear();
+      }
+    }, true);
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   new MutationObserver(function () { enhanceLinks(); drafts(); }).observe(document.documentElement, { childList: true, subtree: true });
   window.Hub293 = { toast: toast, panel: panel, enhanceLinks: enhanceLinks };

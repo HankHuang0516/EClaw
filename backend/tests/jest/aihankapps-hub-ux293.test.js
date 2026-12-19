@@ -38,3 +38,12 @@ describe('hub ux293 muse-8 return fixes', () => {
     expect(m.searchTasks(tasks, '<b>zzz</b>')).toHaveLength(0);
   });
 });
+describe('hub ux293 draft wiring (#293 item 9)', () => {
+  test('commander/task fields use canonical HubDrafts keys', () => {
+    expect(m.draftKeyFor('commander-chat-input')).toBe('commander-chat');
+    expect(m.draftKeyFor('commander-chat-edit-7')).toBe('commander-chat-edit-7');
+    expect(m.draftKeyFor('task-note-293')).toBe('task-note-293');
+    expect(m.draftKeyFor('task-create-title')).toBe('task-create-title');
+    expect(m.draftKeyFor('task-reason-293-blocked')).toBe('task-reason-293-blocked');
+  });
+});
