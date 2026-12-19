@@ -41,7 +41,7 @@
     return a;
   }
   // 依序辨識：程式碼區塊/行內程式碼（不轉）、Markdown 連結、HTML 連結、裸網址。
-  var PATTERN = /(```[\s\S]*?```|`[^`\n]+`)|\[([^\]\n]+)\]\(([^)\s]+)\)|<a\s+[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】\u3400-\u9fff\uf900-\ufaff]+|www\.[^\s<>"'，。、；：！？「」『』【】\u3400-\u9fff\uf900-\ufaff]+|\/(?:api\/aihankapps\/hub|AiHankApps)[^\s<>"'，。、；：！？「」『』【】\u3400-\u9fff\uf900-\ufaff]*|#[A-Za-z][\w-]*)/gi;
+  var PATTERN = /(```[\s\S]*?```|`[^`\n]+`)|\[([^\]\n]+)\]\(([^)\s]+)\)|<a\s+[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>|(https?:\/\/[^\s<>"'，。、；：！？「」『』【】（）《》〈〉\u3400-\u9fff\uf900-\ufaff]+|www\.[^\s<>"'，。、；：！？「」『』【】（）《》〈〉\u3400-\u9fff\uf900-\ufaff]+|\/(?:api\/aihankapps\/hub|AiHankApps)[^\s<>"'，。、；：！？「」『』【】（）《》〈〉\u3400-\u9fff\uf900-\ufaff]*|#[A-Za-z][\w-]*)/gi;
   function appendText(parent, text) {
     if (text) parent.appendChild(document.createTextNode(text));
   }
