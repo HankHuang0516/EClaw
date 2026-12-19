@@ -760,3 +760,10 @@ th[data-tip]{cursor:help}
 .q-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;font-size:13px}
 .q-list li em{grid-column:1/-1;font-style:normal;font-size:12px;color:var(--ink-3)}
 @media (max-width:380px){.quota{padding:0 7px;gap:4px}}
+
+/* #292 全站連結：長連結換行不塞空格、點擊範圍足夠、複製鈕不互擋 */
+.hub-link-all{overflow-wrap:anywhere;word-break:break-all;padding:.12em .05em;border-radius:.25em}
+.hub-link-all:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.hub-link-copy{margin-left:.35em;padding:.28em .6em;min-height:2rem;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:.82em;cursor:pointer;vertical-align:baseline}
+.hub-link-copy:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.hub-link-expiring{text-decoration-style:dotted}
