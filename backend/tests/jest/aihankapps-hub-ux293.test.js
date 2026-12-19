@@ -47,3 +47,13 @@ describe('hub ux293 draft wiring (#293 item 9)', () => {
     expect(m.draftKeyFor('task-reason-293-blocked')).toBe('task-reason-293-blocked');
   });
 });
+describe('hub ux293 item 6 cross-device merge', () => {
+  test('union by href, local first, capped', () => {
+    const local = [{ href: '#a', title: 'A' }, { href: '#b', title: 'B' }];
+    const remote = [{ href: '#b', title: 'B2' }, { href: '#c', title: 'C' }];
+    expect(m.mergeItems(local, remote)).toEqual([
+      { href: '#a', title: 'A' }, { href: '#b', title: 'B' }, { href: '#c', title: 'C' }]);
+    expect(m.mergeItems(null, null)).toEqual([]);
+    expect(m.mergeItems(Array.from({ length: 40 }, (_, i) => ({ href: '#' + i })), [])).toHaveLength(30);
+  });
+});

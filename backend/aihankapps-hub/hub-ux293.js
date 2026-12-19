@@ -6,7 +6,8 @@
    - Drafts go through HubDrafts (#70): sessionStorage only, keyed by the
      verified identity, cleared on logout/401. Legacy localStorage drafts
      from the first batch are purged on load. Cross-device sync of
-     recent/pins still needs a backend API (next batch); they stay local.
+     recent/pins sync across devices via /prefs (per identity), with
+   localStorage as cache/offline merge source.
    - Fetch toasts only fire for user-initiated writes. Background,
      polling and automatic writes never toast (opt-out header below). */
 (function () {
@@ -92,10 +93,21 @@
     if (/^(commander-chat-edit-|task-create-|task-note-|task-reason-)/.test(id || '')) return id;
     return 'ux293:' + (pathname || '') + ':' + (id || name || placeholder || 'field');
   }
+  // Cross-device merge: union by href, local order first (most recent
+  // local activity wins), then remote-only items, capped at 30.
+  function mergeItems(local, remote) {
+    var seen = {}, out = [];
+    (local || []).concat(remote || []).forEach(function (it) {
+      if (!it || !it.href || seen[it.href]) return;
+      seen[it.href] = 1;
+      out.push({ href: it.href, title: it.title || '' });
+    });
+    return out.slice(0, 30);
+  }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { linkType: linkType, shorten: shorten, brokenReason: brokenReason,
       safeHref: safeHref, isUserWrite: isUserWrite, searchTasks: searchTasks, inboxCounts: inboxCounts,
-      draftKeyFor: draftKeyFor };
+      draftKeyFor: draftKeyFor, mergeItems: mergeItems };
     return;
   }
 
@@ -183,6 +195,35 @@
       })
       .catch(function () { return tasksCache || []; });
   }
+  // 6: recent/pins cross-device sync. localStorage is the cache; the
+  // per-identity /prefs API is the shared copy. Writes are silent
+  // background sync (never toast). Offline/401: local cache still works.
+  var prefsSyncing = false;
+  function savePrefs() {
+    fetch('/api/aihankapps/hub/prefs', {
+      method: 'PUT', credentials: 'same-origin', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-Hub293-Silent': '1' },
+      body: JSON.stringify({ recent: LS.get('recent', []), pins: LS.get('pins', []) })
+    }).catch(function () {});
+  }
+  function syncPrefs(done) {
+    if (prefsSyncing) { if (done) done(); return; }
+    prefsSyncing = true;
+    fetch('/api/aihankapps/hub/prefs', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        prefsSyncing = false;
+        if (data && data.prefs) {
+          var recent = mergeItems(LS.get('recent', []), data.prefs.recent);
+          var pins = mergeItems(LS.get('pins', []), data.prefs.pins);
+          LS.set('recent', recent); LS.set('pins', pins);
+          if (JSON.stringify(recent) !== JSON.stringify(data.prefs.recent || [])
+              || JSON.stringify(pins) !== JSON.stringify(data.prefs.pins || [])) savePrefs();
+        }
+        if (done) done();
+      })
+      .catch(function () { prefsSyncing = false; if (done) done(); });
+  }
   function panel() {
     var p = document.getElementById('hub293-panel');
     if (p) { p.remove(); return; }
@@ -206,7 +247,7 @@
     var recentBox = el('div'); recentBox.id = 'hub293-recent';
     p.append(head, q, results, el('h3', '', '收藏/釘選'), pinsBox,
       el('h3', '', '最近看過'), recentBox,
-      el('p', 'hub293-note', '收藏/最近目前只存在這台裝置，跨裝置同步待後端批次。'));
+      el('p', 'hub293-note', '收藏/最近會依登入身分跨裝置同步（本機快取離線可用）。'));
     document.body.appendChild(p);
 
     function list(box, items) {
@@ -220,13 +261,18 @@
         pin.onclick = function () {
           var ps = LS.get('pins', []);
           if (!ps.some(function (x) { return x.href === it.href; })) ps.unshift({ href: it.href, title: it.title });
-          LS.set('pins', ps.slice(0, 30)); toast('已釘選');
+          LS.set('pins', ps.slice(0, 30)); savePrefs(); toast('已釘選');
         };
         row.append(a, pin); box.appendChild(row);
       });
     }
     list(pinsBox, LS.get('pins', []));
     list(recentBox, LS.get('recent', []));
+    syncPrefs(function () {
+      if (!p.isConnected) return;
+      list(pinsBox, LS.get('pins', []));
+      list(recentBox, LS.get('recent', []));
+    });
 
     function refreshBadges() {
       return loadTasks().then(function (tasks) {
@@ -494,10 +540,13 @@
     var recent = LS.get('recent', []).filter(function (x) { return x.href !== location.href; });
     recent.unshift({ href: location.href, title: document.title });
     LS.set('recent', recent.slice(0, 30));
+    // No savePrefs here: init syncPrefs merges remote first, then saves,
+    // so a fresh device cannot overwrite the shared copy with local-only.
   }
   function init() {
     purgeLegacyDrafts(); enhanceLinks(); drafts(); bottomNav(); recordRecent();
     loadTasks(); // verify identity early so drafts land in sessionStorage
+    syncPrefs();
     document.addEventListener('click', function (ev) {
       var t = ev.target && ev.target.closest && ev.target.closest('button, a');
       if (t && (/logout/i.test(t.dataset.act || '') || (t.textContent || '').trim() === '登出')) {

@@ -55,6 +55,7 @@ const hubGateway = require('./aihankapps-hub-gateway');
 const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
+const hubPrefs = require('./aihankapps-hub-prefs');
 const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
@@ -833,6 +834,9 @@ function createRouters(options) {
     // 待 Hank 裁決警示 (看板 #119, Hank #94): passcode creates, admin (Hank) alone replies.
     hubDecisions.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin });
+    // 看板 #293 item 6 backend batch: recent/pins cross-device sync, per identity.
+    hubPrefs.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
     // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
     // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
     // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.
