@@ -125,6 +125,7 @@
     if (!root.querySelectorAll) return;
     root.querySelectorAll('a[href]').forEach(function (a) {
       if (a.dataset.hubCopy || a.classList.contains('hub-link-all')) return;
+      if (!/^https?:/i.test(a.href)) return;
       a.dataset.hubCopy = '1';
       var btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'hub-link-copy'; btn.textContent = '複製';
