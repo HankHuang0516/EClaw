@@ -336,6 +336,22 @@ const VERBS = Object.assign(Object.create(null), {
     // that conflicts with its base stayed CONFLICTING and went to Mac every time. pr.update: the Mac executor merges the
     // base into the PR's own branch (never a base branch; JSON unioned by id, tests/docs unioned, code conflicts refused).
     'pr.update': args => VERBS['pr.merge'](args),
+    // 12/20 (observer): the seat escalated to Mac every time it had a process-review row to record ("代記值班": 13 rows,
+    // 3 escalations in one hour). review.add: the Mac executor appends one row to the handbook's process-review.md itself.
+    'review.add': args => {
+        shape(args, ['symptom', 'cause', 'fix', 'check', 'status', 'card']);
+        const out = {};
+        for (const field of ['symptom', 'cause', 'fix', 'check']) out[field] = text(args[field], { required: true, max: 600, field });
+        const status = text(args.status, { max: 60, field: 'status' });
+        if (status) out.status = status;
+        if (args.card !== undefined) {
+            if (!Number.isSafeInteger(args.card) || args.card < 1) {
+                fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
+            }
+            out.card = args.card;
+        }
+        return out;
+    },
     escalate: args => {
         shape(args, ['text']);
         return { text: text(args.text, { required: true, max: 500, field: 'text' }) };

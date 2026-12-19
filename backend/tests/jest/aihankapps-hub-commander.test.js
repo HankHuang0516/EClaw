@@ -337,6 +337,22 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-6', 'assets.decode', ok).expect(403);
     });
 
+    test('review.add: seat records its own process-review row instead of escalating to Mac (12/20)', async () => {
+        const { client } = await seated();
+        await enable(client).expect(200);
+        const ok = { symptom: '卡 #218 合好後 2 小時沒人送合併', cause: 'pr.update 合好就結束', fix: '帶 card 的 pr.update 排定自動合併', check: '巡檢不再列' };
+        const r = await sendCmd(client, 'muse-5', 'review.add', ok).expect(201);
+        expect(JSON.stringify(r.body)).toContain('review.add');
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, status: '已上線', card: 218 }).expect(201);
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, check: undefined }).expect(400);
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, fix: 'x'.repeat(601) }).expect(400);
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, cause: '第一行\n第二行' }).expect(201);   // 換行由 Mac 執行器併成表格的一行
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, cause: 'a\u0007b' }).expect(400);
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, card: '218' }).expect(400);
+        await sendCmd(client, 'muse-5', 'review.add', { ...ok, extra: 1 }).expect(400);
+        await sendCmd(client, 'muse-6', 'review.add', ok).expect(403);
+    });
+
     test('pr.update: seat asks Mac to merge the base into a conflicting PR branch; same checks as pr.merge (12/19)', async () => {
         const { client } = await seated();
         await enable(client).expect(200);
