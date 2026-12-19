@@ -1141,32 +1141,32 @@ describe('page module', () => {
 
     test('up to 13 agents the ring is as it was; from 14 the circles shrink to fit one ring, from 21 there are two rings', () => {
         const api = boot();
-        // 太陽系透視（看板 #289）：畫面是橢圓，半徑與直徑只在軌道面（把 y 除以 TILT 解壓）上才均匀；
-        // 直徑還按遠近（中檔 12 × 0.9–1.1）與每顆最緊的關係縮，不再是全環同一個數。
-        const tilt = api.perspective.tilt;
-        const planeRadius = p => Math.round(Math.hypot(p.x - 50, (p.y - 50) / tilt) * 100) / 100;
-        const ringsOf = count => { const s = crowd(count), ag = agentsOf(s, api.layout(s)); return { ag, radii: [...new Set(ag.map(planeRadius))], sizes: ag.map(p => Math.round(p.d * 100) / 100) }; };
-        // 13 顆以下：直徑只差在遠近（中檔 12 × 0.9–1.1）；環頂那顆保持完整的遠側尺寸 10.8，
-        // 環底那顆接近完整的近側尺寸 13.2（中間的可能被方塊斜角關係略縮，不單調）
+        // 多軌道（看板 #289）：每顆 Agent 有自己的軌道（傾角／朝向／半徑係數 rf），半徑只在自己的軌道面上才均匀——
+        // 直接用 pos.orad（環半徑 × rf）比，不再用單一 TILT 把畫面 y 解壓。直徑還按遠近（中檔 12 × 0.9–1.1）與每顆最緊的關係縮。
+        const ringsOf = count => { const s = crowd(count), ag = agentsOf(s, api.layout(s)); return { ag, radii: [...new Set(ag.map(p => Math.round(p.orad * 100) / 100))].sort((a, b) => a - b), sizes: ag.map(p => Math.round(p.d * 100) / 100) }; };
+        // 13 顆以下：單環半徑 30（中心太陽 36 的下限：r·0.89 ≥ 18＋大檔半徑＋間隙），rf 讓同一環有 30／30.6 兩種軌道半徑；
+        // 直徑只差在遠近（中檔 12 × 0.9–1.1）；環頂那顆保持完整的遠側尺寸 10.8，環底那顆接近完整的近側尺寸 13.2
         for (const count of [1, 5, 8]) {
             const r = ringsOf(count);
-            expect(r.radii).toEqual([26]);
+            expect(r.radii).toEqual(count === 1 ? [30] : [30, 30.6]);
             expect(r.sizes.every(d => d >= 10.8 && d <= 13.2)).toBe(true);
             expect(Math.min(...r.sizes)).toBe(10.8);
             if (count > 1) expect(Math.max(...r.sizes)).toBeGreaterThanOrEqual(13.1);
         }
         for (const count of [9, 11, 13]) {
             const r = ringsOf(count);
-            expect(r.radii).toEqual([30]);
+            expect(r.radii).toEqual([30, 30.6]);
             expect(r.sizes.every(d => d >= 10.8 && d <= 13.2)).toBe(true);
             expect(Math.min(...r.sizes)).toBe(10.8);
             expect(Math.max(...r.sizes)).toBeGreaterThanOrEqual(13.1);
         }
-        // 14–20 一環：顆數愈多，最大與最小直徑都愈小；20 顆仍在 8.5% 以上
+        // 14–20 一環：顆數愈多，最大與最小直徑都愈小；20 顆仍在 8.5% 以上。軌道半徑最多兩種（環半徑 × rf 1.00／1.02）
         let lastMax = 13.21, lastMin = 10.81;
         for (const count of [14, 15, 16, 18, 20]) {
-            const r = ringsOf(count);
-            expect(r.radii.length).toEqual(1);
+            const r = ringsOf(count), R = api.layout.rings(count)[0].r;
+            expect(r.radii.length).toBeLessThanOrEqual(2);
+            expect(Math.min(...r.radii)).toBeCloseTo(R, 2);
+            expect(Math.max(...r.radii)).toBeLessThanOrEqual(R * 1.02 + 0.01);
             const mx = Math.max(...r.sizes), mn = Math.min(...r.sizes);
             expect(mx).toBeLessThan(lastMax);
             expect(mn).toBeLessThan(lastMin);
@@ -1174,17 +1174,21 @@ describe('page module', () => {
         }
         expect(lastMax).toBeGreaterThan(8.5); // twenty on one ring are still over 8.5 % of the map across
         for (const count of [21, 25, 31, 32]) {
-            const r = ringsOf(count), far = Math.max(...r.radii), near = Math.min(...r.radii);
-            expect(r.radii.length).toEqual(2);
-            // 兩圈、直徑在可讀範圍內（7.5% 下限見上一個測試）、愈深愈大
+            const r = ringsOf(count);
+            // 兩圈：外環 33.35／34.02、內環 24.55／24.80（環半徑 × rf）；直徑在可讀範圍內（7.5% 下限見上一個測試）
+            expect(r.radii).toEqual([24.55, 24.8, 33.35, 34.02]);
             expect(Math.min(...r.sizes)).toBeGreaterThan(7.5);
             expect(Math.max(...r.sizes)).toBeLessThanOrEqual(13.2);
             // the first ones (muse-1…) go round the outer ring in order, the rest round the inner one; the inner ring clears the commander
-            const out = r.ag.filter(p => planeRadius(p) === far).length;
-            expect(r.ag.slice(0, out).every(p => planeRadius(p) === far)).toBe(true);
-            expect(r.ag.slice(out).every(p => planeRadius(p) === near)).toBe(true);
+            const isOuter = p => p.orad >= 33;
+            const out = r.ag.filter(isOuter).length;
+            expect(r.ag.slice(0, out).every(isOuter)).toBe(true);
+            expect(r.ag.slice(out).every(p => !isOuter(p))).toBe(true);
             expect(out).toBeGreaterThan(count - out);
-            expect(near - Math.max(...r.sizes) / 2).toBeGreaterThan(21 / 2 + 1);
+            // 內環每顆離中心太陽（直徑 36）至少留 1% 間隙——收縮迴圈的保證，逐顆驗
+            for (const p of r.ag.filter(p => !isOuter(p))) {
+                expect(Math.hypot(p.x - 50, p.y - 50) - 36 / 2 - p.d / 2).toBeGreaterThanOrEqual(1 - 0.01);
+            }
         }
         // the rings the layout is built from hold everyone, whatever the count
         for (let count = 0; count <= 45; count++) expect(api.layout.rings(count).reduce((sum, g) => sum + g.n, 0)).toBe(count);
@@ -1206,9 +1210,14 @@ describe('page module', () => {
         expect([-90, 0, 90, 180].map(a => at(a).cap.k)).toEqual(['t', 'r', 'b', 'l']);
         expect([-45, 45, 135, -135].map(a => at(a).cap.k)).toEqual(['tr', 'br', 'bl', 'tl']);
         // platforms and tools: under the box, or above it where under would leave the map
+        // （字在下方的條件是 y＋半邊＋3.5 ≤ 100；方塊格錯半格＋外推後本輪沒有貼底的方塊，全是 't'）
         const outer = many.nodes.filter(n => n.kind === 'platform' || n.kind === 'tool').map(n => pos[n.id]);
-        expect(outer.some(p => p.y > 90)).toBe(true);
-        for (const p of outer) expect(p.cap).toEqual({ k: p.y > 90 ? 'b' : 't', ox: 0, oy: 0 });
+        for (const p of outer) expect(p.cap).toEqual({ k: p.y + p.d / 2 + 3.5 > 100 ? 'b' : 't', ox: 0, oy: 0 });
+        // 外環 12 個方塊時有貼底的（格子密、y > 90），那顆的字在上方
+        const many12 = crowd(13, 12), pos12 = api.layout(many12);
+        const outer12 = many12.nodes.filter(n => n.kind === 'platform' || n.kind === 'tool').map(n => pos12[n.id]);
+        expect(outer12.some(p => p.y > 90)).toBe(true);
+        expect(outer12.some(p => p.cap.k === 'b')).toBe(true);
     });
 
     test('thirty Muses and Dot are all drawn, each with its short name in its ring, and the map says how crowded it is', () => {
@@ -1217,7 +1226,7 @@ describe('page module', () => {
         api.mount(el, { data: { snapshot: s, importedAt: NOW } });
         for (const n of s.nodes) expect(el.innerHTML).toContain('data-v="' + n.id + '"');
         for (let i = 1; i <= 30; i++) expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>M' + i + '</b>');
-        expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>Dot</b><i class="t-dim">14</i></span>');
+        expect(el.innerHTML).toContain('<span class="ag-nt" aria-hidden="true"><b>Dot</b><i class="nt-u t-dim"></i><i class="nt-c t-dim">14件</i><i class="nt-s t-ok">工作中</i></span>');
         expect(el.innerHTML).not.toContain('<text');
         expect(el.innerHTML).toContain('<div class="ag-stage is-many is-tight is-rings2" tabindex="0" aria-label="Agent 動態星圖">');
         // each node carries its size and each name the side it sits on and how soon it gets a place (stuck and offline first)

@@ -300,7 +300,42 @@
   // 名稱和狀態的位置也在這裡定：8 個以內在圓的正下方（照舊）；9 個以上放在圓朝中心的那一側，
   // 貼著圓（正上下左右的貼邊、斜角的貼角），才不會壓到同一圈的下一個圓。外圈方塊的字在方塊下方，
   // 太靠星圖下緣的改放上方。字會不會壓到東西要量過才知道，那一步在 arrange。
-  const GEO = { cmd: 21, agent: 12, two: 10, box: 10.5, r2: 44, gap: 1, clear: 0.5, hub: 1.2, cap: 0.6 };
+  const GEO = { cmd: 36, agent: 12, two: 10, box: 10.5, r2: 44, gap: 1, clear: 0.5, hub: 1.2, cap: 0.6 };
+  // 星座圖軌道（看板 #289，Hank #233／#235）：中心太陽大球（直徑 36，約一般 Agent 中檔 12 的 3 倍），
+  // Agent 沿 4–5 條不同傾角／朝向的橢圓軌道交叉環繞。單環／外環 5 條（傾角 0.85–0.95、朝向每 36° 一條），
+  // 內環只用較平的 3 條（傾角 ≥0.94），否則內環 Agent 貼中心太近、收縮迴圈會把球壓到看不見。
+  // rf：軌道半徑係數（環半徑 × rf）。同半徑、只差傾角的橢圓是互相內含、不交叉；
+  // 半徑差 2% 讓相鄰軌道互相穿出（數值驗過：單環 7/10 對交叉、內環 1/3；外環傾角全同，全等橢圓只靠朝向不同就 10/10 交叉）。
+  // 外環 rf 只到 1.02：再大就貼到方塊，方塊角會把外環 Agent 壓到 7.5% 以下。
+  // 軌道面位置 → 畫面：先按朝向 rot 旋轉、再按傾角 tilt 壓 y；遠點恆在畫面上方（y 最小）、近點在下方，
+  // 所以深度仍可用畫面 y（depthOf）判斷，前後分層與舊版同一套。
+  const ORBITS = [
+    { tilt: 0.95, rot: 0, rf: 1.00 }, { tilt: 0.90, rot: 36, rf: 1.02 }, { tilt: 0.92, rot: 72, rf: 1.00 },
+    { tilt: 0.89, rot: 108, rf: 1.02 }, { tilt: 0.94, rot: 144, rf: 1.00 },
+  ];
+  // 雙環外環只用平軌道（傾角 0.95）：跨環在上下方貼最近時，垂直間距是 t外·R外 − t內·R內，
+  // 外環傾角一低就只剩約 7%，球被壓到 7.5% 以下；朝向不同照樣交叉，視覺不靠傾角差。
+  const OUTER_ORBITS = [
+    { tilt: 0.95, rot: 0, rf: 1.00 }, { tilt: 0.95, rot: 36, rf: 1.02 }, { tilt: 0.95, rot: 72, rf: 1.00 },
+    { tilt: 0.95, rot: 108, rf: 1.02 }, { tilt: 0.95, rot: 144, rf: 1.00 },
+  ];
+  const INNER_ORBITS = [
+    { tilt: 0.95, rot: 0, rf: 1.00 }, { tilt: 0.94, rot: 60, rf: 1.01 }, { tilt: 0.95, rot: 120, rf: 1.00 },
+  ];
+  const INNER_TILT_MIN = 0.94;
+  // 軌道分配：按節點 id 雜湊取模（快照契約不動，不新增軌道欄位），中樞／公開同一算法、同一張圖。
+  function orbitOf(id, n) {
+    const m = n || ORBITS.length;
+    let h = 0; const s = String(id);
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return h % m;
+  }
+  // 軌道面角 a（度）＋環半徑 r → 畫面座標（星圖邊長百分比）
+  function orbitPoint(a, r, o) {
+    const rad = a * Math.PI / 180, u = r * Math.cos(rad), v = r * Math.sin(rad);
+    const rr = o.rot * Math.PI / 180, cr = Math.cos(rr), sr = Math.sin(rr);
+    return { x: 50 + u * cr - v * sr, y: 50 + (u * sr + v * cr) * o.tilt };
+  }
   // 太陽系透視（看板 #289）：軌道面傾斜——畫面 y 壓縮 TILT；遠近縮放——遠側（畫面上方）SCALE_FAR、
   // 近側（畫面下方）SCALE_NEAR，線性內插。TILT 取 0.95：方塊格子與 Agent 格子都從 -90° 起算，步長
   // 接近的組合會讓某個方塊斜壓在非主力的 Agent 身上（31 顆時只差 2.4°）；再壓下去，那對的間隙就
@@ -320,23 +355,29 @@
     if (n && typeof n.tier === 'number' && isFinite(n.tier)) return tiers[clamp(Math.round(n.tier), 0, 2)];
     return tiers[1];
   }
-  // 球體高光朝向中心恆星：節點在軌道角 a 上時，中心在 a+180° 方向；畫面 y 已壓縮，方向向量跟著壓。
+  // 球體高光朝向中心恆星：畫面座標直接算（軌道有朝向時，軌道面角推不出畫面方向）。
   // 回傳高光中心在節點框內的百分比（50% 為圓心，偏移 22% 讓亮面落在朝中心的那一側）。
-  function lightOf(a) {
-    const rad = (a || 0) * Math.PI / 180, x = -Math.cos(rad), y = -TILT * Math.sin(rad), m = Math.hypot(x, y) || 1;
-    return { x: 50 + 22 * x / m, y: 50 + 22 * y / m };
+  function lightOf(x, y) {
+    const dx = 50 - x, dy = 50 - y, m = Math.hypot(dx, dy) || 1;
+    return { x: 50 + 22 * dx / m, y: 50 + 22 * dy / m };
   }
   // 節點是否發熱發紅（看板 #289 決策 3）：status stuck／offline。任務 blocked 不改節點 status，不另列條件。
   const isHot = n => !!n && (n.status === 'stuck' || n.status === 'offline');
   function agentRings(n) {
-    const edge = GEO.r2 - GEO.box * Math.SQRT1_2 - GEO.clear;
-    if (n <= 8) return [{ n, r: 26, d: GEO.agent }];
+    // 外環半徑上限 edge：方塊半邊（不是半對角線——實際碰方塊由 layout 收縮迴圈按方塊框再縮，這裡只定環大小）
+    // 再扣 clear 與一個 gap，留出外環 Agent 與方塊間的空隙。中心太陽 36 讓內環半徑下限變緊：
+    // 內環橢圓離中心最近處是 ra × 內環最小傾角（0.94），必須 ≥ 中心半徑 18 ＋ Agent 半徑 ＋ gap。
+    const edge = GEO.r2 - GEO.box / 2 - GEO.clear - GEO.gap;
+    // 單環半徑 30（不是 32）：環再大就貼到外環方塊，方塊角會把 Agent 壓到 7.5% 以下；
+    // 中心太陽 36 的下限是 r·0.89 ≥ 18＋d/2＋1（大檔 15.4 → r ≥ 30.0），30 剛好站得住。
+    if (n <= 8) return [{ n, r: 30, d: GEO.agent }];
     if (n <= 13) return [{ n, r: 30, d: GEO.agent }];
-    if (n <= 20) { const k = Math.sin(Math.PI / n), d = Math.min(GEO.agent, (2 * edge * k - GEO.gap) / (1 + k)); return [{ n, r: edge - d / 2, d }]; }
+    // 14–20 一環：半徑上限另外取 36（不是 37.25），同樣是留給方塊角的空隙
+    if (n <= 20) { const e1 = 36, k = Math.sin(Math.PI / n), d = Math.min(GEO.agent, (2 * e1 * k - GEO.gap) / (1 + k)); return [{ n, r: e1 - d / 2, d }]; }
     const fits = (r, d) => Math.floor(Math.PI / Math.asin(Math.min(1, (d + GEO.gap) / (2 * r))));
     for (let t = GEO.two * 10; t >= 20; t--) {
       const d = t / 10, rb = edge - d / 2, ra = rb - d - GEO.gap;
-      if (ra - d / 2 < GEO.cmd / 2 + GEO.hub) continue;
+      if (ra * INNER_TILT_MIN - d / 2 < GEO.cmd / 2 + GEO.gap) continue;
       const nb = fits(rb, d), na = fits(ra, d);
       if (na + nb < n) continue;
       const outer = Math.max(n - na, Math.min(nb, Math.round(n * rb / (ra + rb))));
@@ -353,6 +394,7 @@
     return { k: CAP_SIDES[((Math.round(a / 45) % 8) + 8) % 8], ox: -reach * Math.cos(rad), oy: -reach * Math.sin(rad) };
   }
   const stageOf = new WeakMap();
+  const innerOffCache = new WeakMap();
   // orbitDeg：整幅星圖以中心為軸轉的角度（看板 #230 慢速繞行）。Agent 環與外環跟著同一角度走，
   // 相對位置不變；中心恆星不動。預設 0，舊呼叫不用改。
   function layout(snap, holder, orbitDeg) {
@@ -361,19 +403,64 @@
     const core = nodes.filter(n => n.kind === 'commander');
     const inner = nodes.filter(n => n.kind === 'agent');
     const outer = nodes.filter(n => n.kind !== 'commander' && n.kind !== 'agent');
-    core.forEach((n, i) => { pos[n.id] = { x: 50 + (i ? (i % 2 ? 9 : -9) : 0), y: 50, a: 0, ring: 0, d: GEO.cmd }; });
+    core.forEach((n, i) => { pos[n.id] = { x: 50 + (i ? (i % 2 ? 9 : -9) : 0), y: 50, a: 0, ring: 0, d: GEO.cmd, z: 3 }; });
     const many = inner.length >= 21;
     const rings = agentRings(inner.length), R2 = GEO.r2;
-    // Agent：先算軌道面位置（平面），再投影到傾斜畫面；直徑＝大小檔 × 遠近縮放，再按最緊關係縮。
+    // 內環錯位角（雙環時）：內外環在上下方（畫面 y 方向）會貼最近——傾角把垂直間距壓到
+    // t外·R外 − t內·R內，只剩約 7%，錯半格不夠；試 0–內環步長，取 rot=0 時跨環畫面距離最小者最大。
+    // 只跟快照有關（節點 id→傾角、環大小），WeakMap 快取，轉動時不重算、不抖動。
+    let innerOff = 0;
+    if (rings.length > 1) {
+      const cached = innerOffCache.get(snap);
+      if (cached !== undefined) innerOff = cached;
+      else {
+        const no = rings[0].n, ni = rings[1].n, ro = rings[0].r, ri = rings[1].r;
+        const stepO = 360 / no, stepI = 360 / ni;
+        const outerOrb = inner.slice(0, no).map(n => OUTER_ORBITS[orbitOf(n.id, OUTER_ORBITS.length)]);
+        const innerOrb = inner.slice(no).map(n => INNER_ORBITS[orbitOf(n.id, INNER_ORBITS.length)]);
+        const outerRad = outerOrb.map(o => ro * (o.rf || 1));
+        const innerRad = innerOrb.map(o => ri * (o.rf || 1));
+        const scr = (th, r, o) => orbitPoint(th - o.rot, r, o);
+        let bestOff = 0, bestMin = -1;
+        for (let off = 0; off < stepI; off += 1) {
+          let mn = Infinity;
+          for (let i = 0; i < no; i++) for (let j = 0; j < ni; j++) {
+            const a = scr(-90 + i * stepO, outerRad[i], outerOrb[i]), b = scr(-90 + off + j * stepI, innerRad[j], innerOrb[j]);
+            mn = Math.min(mn, Math.hypot(a.x - b.x, a.y - b.y));
+          }
+          if (mn > bestMin) { bestMin = mn; bestOff = off; }
+        }
+        innerOff = bestOff;
+        innerOffCache.set(snap, innerOff);
+      }
+    }
+    // Agent：環內等距排（X,Y）面角 θ（內環錯半格，跟外環交錯），軌道由 id 雜湊分；
+    // 軌道面角 oa = θ − 軌道朝向，畫面位置由 (θ, 傾角) 定：x = 50 + r·cosθ，y = 50 + r·sinθ·tilt。
+    // 同環 θ 等距 → 平面弦距有下限（收縮迴圈按畫面距離再縮）；傾角只壓 y，不動 θ 的間距。
     const agents = [];
+    const orbitList = [];
     let done = 0;
-    rings.forEach(g => {
-      inner.slice(done, done + g.n).forEach((n, i) => {
-        const a = -90 + (g.turn || 0) + (360 / Math.max(1, g.n)) * i + rot;
-        const p = at(a, g.r, 1), y = projectY(p.y), depth = depthOf(y);
-        agents.push({ n, a, x: p.x, y, depth, scale: scaleOf(depth), tier: sizeTier(n, many) });
+    rings.forEach((g, gi) => {
+      const set = (rings.length > 1 && gi === 1) ? INNER_ORBITS : (rings.length > 1 ? OUTER_ORBITS : ORBITS);
+      const members = inner.slice(done, done + g.n);
+      members.forEach((n, i) => {
+        const theta = -90 + (gi === 1 ? innerOff : 0) + (360 / Math.max(1, g.n)) * i + rot;
+        const orbit = orbitOf(n.id, set.length);
+        agents.push({ n, oa: theta - set[orbit].rot, orbit, ringR: g.r * (set[orbit].rf || 1), set, tier: sizeTier(n, many) });
       });
       done += g.n;
+    });
+    // 軌道線：只畫真的有 Agent 的軌道
+    agents.forEach(ap => {
+      const o = ap.set[ap.orbit];
+      if (!orbitList.some(e => e.r === ap.ringR && e.tilt === o.tilt && e.rot === o.rot))
+        orbitList.push({ r: ap.ringR, tilt: o.tilt, rot: o.rot });
+    });
+    agents.forEach(ap => {
+      const orb = ap.set[ap.orbit];
+      const p = orbitPoint(ap.oa, ap.ringR, orb), depth = depthOf(p.y);
+      const sa = Math.atan2(p.y - 50, p.x - 50) * 180 / Math.PI;
+      Object.assign(ap, { a: sa, x: p.x, y: p.y, depth, scale: scaleOf(depth) });
     });
     // 外環：每個平台排在它主力 Agent 的方向附近，其餘（工具、沒主力的平台）補進空隙
     const angleOf = {};
@@ -383,10 +470,49 @@
     const placed = [], free = [];
     outer.forEach(n => (owner[n.id] != null ? placed : free).push(n));
     const slots = Math.max(outer.length, 8), step = 360 / slots, taken = new Set();
-    const box = Math.min(GEO.box, (2 * R2 * Math.sin(Math.PI / slots) - GEO.gap) / Math.SQRT2);
-    const near = a => { let best = 0, d = 1e9; for (let s = 0; s < slots; s++) { if (taken.has(s)) continue; const sa = -90 + step * s + rot, dd = Math.abs(((a - sa + 540) % 360) - 180); if (dd < d) { d = dd; best = s; } } taken.add(best); return -90 + step * best + rot; };
+    // 方塊環半徑 45.4（不是 GEO.r2 的 44）：方塊半邊 5.25＋Agent 半徑 3.9＋間隙 1＝10.15，44−33.35 只剩 10.65，
+    // 方塊角斜對著 Agent 時邊距只剩 3.6%，Agent 被壓到 5.2%；外推 1.4% 後邊距回到 4.9% 以上（d ≥ 7.8）。
+    // 方塊格已錯半格，方塊不在正對角方向，最外只到 97.2%（22.5° 格），不出舞台。
+    const BOX_R = 45.4;
+    const box = Math.min(GEO.box, (2 * BOX_R * Math.sin(Math.PI / slots) - GEO.gap) / Math.SQRT2);
+    // 方塊格從半格起算（-90°＋半步）：Agent 格從 -90° 起算、步長 360/n，兩格對齊時方塊會正好落在某顆 Agent 的正外側，
+    // 方塊角（半對角線 7.4%）離 Agent 只剩 2–3%，收縮迴圈把那顆壓到 3–6%；錯半格後最近的 Agent 也隔 20° 以上，邊距回到 7% 以上。
+    const slot0 = -90 + step / 2;
+    // 方塊放哪格：不只看離主人最近——要看那格離所有 Agent 有多遠（方塊角離 Agent 近，收縮迴圈會把 Agent 壓小）。
+    // 用 rot=0 的畫面位置算邊距（角度差與 rot 無關，同一快照每次排位相同，轉動時方塊不跳格）。
+    const agents0 = agents.map(ap => orbitPoint(ap.oa - rot, ap.ringR, ap.set[ap.orbit]));
+    const boxAt = sa => { const p = at(sa, BOX_R, 2); return { x: p.x, y: projectY(p.y) }; };
+    const edgeToAgents = bp => {
+      let mn = Infinity;
+      for (const a of agents0) {
+        const e = Math.hypot(Math.max(Math.abs(a.x - bp.x) - box / 2, 0), Math.max(Math.abs(a.y - bp.y) - box / 2, 0));
+        if (e < mn) mn = e;
+      }
+      return mn;
+    };
+    const near = a => {
+      const target0 = a - rot;
+      let best = -1, bestEdge = -1, bestDd = 1e9;
+      for (let s = 0; s < slots; s++) {
+        if (taken.has(s)) continue;
+        const sa0 = slot0 + step * s;
+        const dd = Math.abs(((target0 - sa0 + 540) % 360) - 180);
+        if (dd > 67.5) continue; // 離主人太遠不考慮（1.5 格內）
+        const e = edgeToAgents(boxAt(sa0));
+        if (e > bestEdge + 1e-9 || (Math.abs(e - bestEdge) <= 1e-9 && dd < bestDd)) { best = s; bestEdge = e; bestDd = dd; }
+      }
+      if (best < 0) { // 附近格子都被佔了：退回最近的空格
+        for (let s = 0; s < slots; s++) {
+          if (taken.has(s)) continue;
+          const dd = Math.abs(((target0 - (slot0 + step * s) + 540) % 360) - 180);
+          if (dd < bestDd) { bestDd = dd; best = s; }
+        }
+      }
+      taken.add(best);
+      return slot0 + step * best + rot;
+    };
     const boxes = [];
-    const put = (n, a) => { const p = at(a, R2, 2); boxes.push({ n, a, x: p.x, y: projectY(p.y) }); };
+    const put = (n, a) => { const p = at(a, BOX_R, 2); boxes.push({ n, a, x: p.x, y: projectY(p.y) }); };
     placed.forEach(n => put(n, near(owner[n.id])));
     free.forEach(n => put(n, near(90 + 30 * free.indexOf(n) + rot)));
     // 每顆節點的直徑＝大小檔 × 遠近縮放，再按它自己最緊的一對關係縮（只縮擠到的那顆，不拖累全環）。
@@ -409,10 +535,11 @@
     }
     agents.forEach((ap, i) => {
       const d = Math.max(dd[i], 0.2);
-      // 名稱貼在朝中心的那一側：用畫面角度（y 已壓縮），不是軌道面角度，字才真的指著中心。
-      const sa = Math.atan2(ap.y - 50, ap.x - 50) * 180 / Math.PI;
-      pos[ap.n.id] = { x: ap.x, y: ap.y, a: ap.a, ring: 1, d, depth: ap.depth,
-        z: ap.depth >= 0.5 ? 3 : 2, cap: capOf(sa, d, inner.length > 8) };
+      // 名稱貼在朝中心的那一側：用畫面角度（a 已是畫面角），字才真的指著中心。
+      // z 前後分群：遠側（上半）在中心球之下（z 2）、近側（下半）在中心球之上（z 5），前半段軌道線在兩者之間（z 4）。
+      pos[ap.n.id] = { x: ap.x, y: ap.y, a: ap.a, oa: ap.oa, orbit: ap.orbit,
+        otilt: ap.set[ap.orbit].tilt, orot: ap.set[ap.orbit].rot, orad: ap.ringR, ring: 1, d, depth: ap.depth,
+        z: ap.depth >= 0.5 ? 5 : 2, cap: capOf(ap.a, d, inner.length > 8) };
     });
     boxes.forEach(b => {
       pos[b.n.id] = { x: b.x, y: b.y, a: b.a, ring: 2, d: box,
@@ -426,7 +553,7 @@
     const cn = core[0];
     if (hn && cn && pos[hn.id] && pos[cn.id]) {
       const hp = pos[hn.id];
-      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, cap: { k: 't', ox: 0, oy: 0 }, holder: true, merged: true };
+      pos[hn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, z: 3, cap: { k: 't', ox: 0, oy: 0 }, holder: true, merged: true };
       pos[cn.id] = { x: 50, y: 50, a: 0, ring: 0, d: GEO.cmd, mergedInto: hn.id };
       pos.centerHolder = hn.id;
     }
@@ -434,6 +561,7 @@
     // 其餘的合併進中心圓、不另外畫圈；有 holder 時全部合併進 holder 的中心圓。
     const centerId = (hn && cn) ? hn.id : (cn ? cn.id : null);
     if (centerId) core.forEach(n => { if (n.id !== centerId && pos[n.id]) pos[n.id] = { ...pos[n.id], mergedInto: centerId }; });
+    pos.orbits = orbitList;
     stageOf.set(pos, (inner.length > 8 ? ' is-many' : '') + (inner.length > 13 ? ' is-tight' : '') + (rings.length > 1 ? ' is-rings2' : ''));
     return pos;
   }
@@ -442,10 +570,22 @@
   layout.rings = agentRings; layout.pick = pickSpots;
 
   // ---- 節點畫法（照 kind 註冊；沒註冊的用 generic） ----------------------------------------
-  function ring(n) {
+  // 球上資訊（看板 #289，Hank #235）：簡稱＋每週剩%／每小時數＋完成數＋狀態短字，直接寫在球裡，不做徽章。
+  //   中樞：剩23% ／ 24h 9件·⌀2.6（有用量時）或 ⌀2.6/h（無用量時）／ 狀態短字。
+  //   公開：沒有用量／24h 總數，不假裝有——⌀2/h ／ 狀態短字。
+  //   空行不畫（CSS :empty 藏），窄畫面／多節點時 CSS 先藏完成數行與狀態行，只留簡稱＋每週剩%／每小時數。
+  function ring(n, mode) {
     const u = n.usage, rv = n.revive, C1 = 2 * Math.PI * 54, C2 = 2 * Math.PI * 45;
     const uPct = u ? clamp(u.leftPct, 0, 100) : 0, rPct = rv ? clamp(rv.pct, 0, 100) : 0;
     const line = 3, la = (-90 + 360 * line / 100) * Math.PI / 180;
+    const w = n.work || {};
+    const dph = (typeof w.donePerHour === 'number' && isFinite(w.donePerHour)) ? Math.round(w.donePerHour * 10) / 10 : null;
+    const perHour = dph != null ? '⌀' + dph + '/h' : '';
+    const pub = mode === 'public';
+    const lineU = pub ? perHour : (u ? '剩' + u.leftPct + '%' : perHour);
+    const lineC = pub ? '' : (w.done24h != null && dph != null ? num(w.done24h) + '件·⌀' + dph
+      : w.done24h != null ? num(w.done24h) + '件' : perHour);
+    const lineS = CAPTION[n.status] || st(n.status)[0];
     return '<svg viewBox="0 0 120 120" class="ag-ring" aria-hidden="true">' +
       '<circle cx="60" cy="60" r="54" class="ag-track"/>' +
       (u ? '<circle cx="60" cy="60" r="54" class="ag-arc t-' + usageTone(u) + '" stroke-dasharray="' + (C1 * uPct / 100).toFixed(1) + ' ' + C1.toFixed(1) + '" transform="rotate(-90 60 60)"/>' +
@@ -456,8 +596,8 @@
       // 球體光影（看板 #289）：徑向漸層蓋在核心圓上（亮面／暗面／高光），高光位置由 --lx／--ly 定、
       // 朝向中心恆星（html／applyPos 按節點角度算）；卡住發熱時 .is-hot 改成紅色漸層（見 CSS）。
       '<span class="ag-sphere" aria-hidden="true"></span>' +
-      // 圓裡的兩行字（簡稱、每週剩餘）用一般文字疊在圓上：圓縮小時字不跟著縮到看不見（窄畫面只留簡稱）
-      '<span class="ag-nt" aria-hidden="true"><b>' + esc(short(n.label)) + '</b><i class="t-' + usageTone(u) + '">' + (u ? u.leftPct + '%' : esc(n.work && n.work.done24h != null ? num(n.work.done24h) : '')) + '</i></span>';
+      // 圓裡的字（簡稱、每週剩餘／每小時數、完成數、狀態短字）：圓縮小時字不跟著縮到看不見（窄畫面／多節點時只留簡稱＋第二行）
+      '<span class="ag-nt" aria-hidden="true"><b>' + esc(short(n.label)) + '</b><i class="nt-u t-' + usageTone(u) + '">' + esc(lineU) + '</i><i class="nt-c t-dim">' + esc(lineC) + '</i><i class="nt-s t-' + st(n.status)[1] + '">' + esc(lineS) + '</i></span>';
   }
   // 看板 #197：公開頁節點標籤是「Muse 10」形式（中樞是 muse-10），兩種都要認成 M10；
   // 只認 muse-10 時「Muse 10」長度 >6 會被切成「Muse 1」，Muse 10-16 與中心 holder 全撞名。
@@ -481,7 +621,7 @@
         '<b class="ag-cmd-t">' + esc(n.label) + '</b><span class="ag-cmd-s">' + c.working + ' 工作・' + c.waiting + ' 等待・' + c.stuck + ' 卡住</span>' +
         (n.usage ? '<span class="ag-cmd-u t-' + usageTone(n.usage) + '">剩 ' + n.usage.leftPct + '%</span>' : '');
     },
-    agent(n) { return '<span class="ag-ping t-' + st(n.status)[1] + (n.status === 'working' ? ' on' : '') + '" aria-hidden="true"></span>' + sats(n) + ring(n); },
+    agent(n, snap, mode) { return '<span class="ag-ping t-' + st(n.status)[1] + (n.status === 'working' ? ' on' : '') + '" aria-hidden="true"></span>' + sats(n) + ring(n, mode); },
     platform(n, snap, mode) {
       // 公開頁沒有工作量資料：只有名稱（有數字會是「— ／24h」，不要畫出來）。
       if (mode === 'public') return '<b>' + esc(n.label) + '</b>';
@@ -539,8 +679,9 @@
       '<div class="ag-bar-t"><i class="b-' + tone + '" style="width:' + clamp(pct || 0, 0, 100) + '%"></i></div>' + (note ? '<small>' + esc(note) + '</small>' : '') + '</div>';
   }
   const stat = (k, v) => '<div class="ag-stat"><span>' + esc(k) + '</span><b>' + esc(v) + '</b></div>';
+  // 最近動態 feed：最多顯示 20 筆（#237 改版前 12 筆；總攬省下的高度給最近動態，見 overviewMeasure）。
   function feed(events, filter) {
-    const list = events.filter(filter).slice(0, 12);
+    const list = events.filter(filter).slice(0, 20);
     if (!list.length) return '<p class="ag-empty">最近 24 小時沒有相關動態</p>';
     return '<ol class="ag-feed">' + list.map(e => '<li><time>' + esc(day(e.at) === day(Date.now()) ? hhmm(e.at) : day(e.at) + ' ' + hhmm(e.at)) + '</time><span class="ag-ev k-' + esc(e.kind) + '">' + esc(EVENT[e.kind] || e.kind) + '</span><span>' + esc(e.text) + '</span></li>').join('') + '</ol>';
   }
@@ -596,6 +737,7 @@
   }
   // 誰還能接工作：每個有用量的 Agent 一列，每週剩多少、額外符元剩多少（沒有就寫「沒有」）；點一列看那個 Agent。
   // 還沒讀到用量的 Muse（入職中、分頁還沒開過）也有一列，寫「還沒讀到用量」，這張表才是每個 Muse 都在（12/15）
+  // #237：表體固定高度內部捲動（.ag-uses max-height＋overflow-y:auto），表頭 h4 sticky 不被捲走。
   function usageTable(agents) {
     const rows = agents.filter(n => n.usage || n.group === 'Muse').map(n => {
       const u = n.usage, x = extraOf(u);
@@ -603,9 +745,24 @@
         '<span class="' + (x ? (x.out ? 't-bad' : 't-rev') : 't-dim') + '">' + (x ? esc(extraLine(x).replace('額外符元 ', '額外 ')) + (x.on ? '・正在用' : '') : '額外 沒有') + '</span>'
         : '<span class="t-dim">每週 —</span><span class="t-dim">還沒讀到用量</span>') + '</button>';
     });
-    return rows.length ? '<h4>用量：誰還能接工作</h4><div class="ag-uses">' + rows.join('') + '</div>' : '';
+    return rows.length ? '<div class="ag-uses"><h4 class="ag-uses-h">用量：誰還能接工作</h4>' + rows.join('') + '</div>' : '';
   }
-  function overviewDetail(snap, holder, mode) {
+  // 總覽「最近動態」（Hank #240 補做）：不再是快照事件 feed，改成每筆未結案任務的完整狀況簡述
+  // （重用 taskRowHtml／taskSummary：狀態・寫／驗是誰・最新進展或卡點・下一步等誰；沒有的欄位不編）。
+  // 按最近動態時間排序（lastEventAt desc；沒有事件的任務排後面，仍顯示「還沒有事件」），上限 20 筆
+  // （與舊事件 feed 上限一致）。沒有任務資料（未登入等）時回 null，呼叫端沿用舊事件 feed；
+  // 有資料但無未結案任務時顯示任務流同一句空狀態。節點／連線詳情的相關動態仍用 feed()，不動。
+  function overviewFeedHtml(tasks, now, mode, holder) {
+    const items = taskItems(tasks);
+    if (!items) return null;
+    const open = items.filter(isOpenTask);
+    if (!open.length) return '<p class="ag-empty">目前沒有未結案任務</p>';
+    const at = t => { const evs = Array.isArray(t.events) ? t.events : [];
+      return evs.length ? (t.lastEventAt || evs[evs.length - 1].at || t.updatedAt || 0) : 0; };
+    const sorted = [...open].sort((a, b) => at(b) - at(a));
+    return '<div class="ag-ofeed">' + sorted.slice(0, 20).map(t => taskRowHtml(t, now, mode, holder)).join('') + '</div>';
+  }
+  function overviewDetail(snap, holder, mode, tasks) {
     const c = counts(snap), agents = snap.nodes.filter(n => n.kind === 'agent'), plats = snap.nodes.filter(n => n.kind === 'platform');
     const listed = plats.reduce((s, p) => s + ((p.work && p.work.done24h) || 0), 0);
     // 值班 holder 跟公開頁同一個（#131）：holder 在節點清單裡才寫代號，空席/不在清單寫「空席」，
@@ -615,9 +772,12 @@
     const pub = mode === 'public';
     const sub = pub ? '點任何節點、連線或「⟳ 飛輪」看詳情。光條流速＝溝通頻率，小衛星＝平均每小時完成數，紅色發熱＝卡住。'
       : '點任何節點、連線或「⟳ 飛輪」看詳情。外環＝每週剩餘用量，紫色內弧＝復活進度，光條流速＝溝通頻率，小衛星＝平均每小時完成數，紅色發熱＝卡住，Muse 旁的「＋億」＝額外符元剩餘（實心＝每週用完、正在用；每個 Muse 的用量也列在下面的用量表）。';
-    return head('總覽', sub, agents.length + ' 個 Agent', 'ok') +
+    // #237：總覽說明不常駐佔位，改成右上角浮窗（hover/focus 顯示、click 釘住）；標籤併進標題列省一行，
+    // 省下的高度給最近動態（見 overviewMeasure）。
+    const ofeed = overviewFeedHtml(tasks, Date.now(), mode, holder);
+    return head('總覽', '', agents.length + ' 個 Agent', 'ok', { id: 'ag-tip-overview', text: sub }, true) +
       '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
-      (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + feed(snap.events, () => true);
+      (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + (ofeed == null ? feed(snap.events, () => true) : ofeed);
   }
   // 右上角電量鈕（看板 #199＋#224 手機電量樣式）：電池外框＋正極頭，內部填充寬度與顯示的整數%
   // 嚴格成比例（內寬 23 單位 × 整數%），旁邊整數%＋狀態字一直顯示，不只靠顏色；兩處同位置同數字，
@@ -687,7 +847,14 @@
         : tone === 'low' ? '低電量：全體 muse 的當週額度與額外 token 剩不多' : '')) +
       '<div class="ag-stats">' + stats.join('') + '</div>' + batteryTrendSection(history, snap.asOf) + rows;
   }
-  const head = (title, sub, tag, tone) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3></div>' + (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '') + '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>';
+  // head：明細標題列。tip 有值時（目前只有總覽）說明不常駐佔位，改成右上角浮窗觸發鈕＋role=tooltip；
+  // compact 時標籤併進標題列（省一行，高度讓給最近動態）。預設輸出與舊版完全相同。
+  const head = (title, sub, tag, tone, tip, compact) => '<div class="ag-dh"><span class="ag-dot big t-' + tone + '"></span><h3>' + esc(title) + '</h3>' +
+    (compact ? '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>' : '') +
+    (tip ? '<button type="button" class="ag-info" aria-expanded="false" aria-controls="' + esc(tip.id) + '" aria-describedby="' + esc(tip.id) + '">說明</button>' : '') + '</div>' +
+    (tip ? '<div class="ag-tip" id="' + esc(tip.id) + '" role="tooltip" hidden>' + esc(tip.text) + '</div>'
+      : (sub ? '<p class="ag-sub">' + esc(sub) + '</p>' : '')) +
+    (compact ? '' : '<span class="ag-tag t-' + tone + '">' + esc(tag) + '</span>');
 
   // ---- 看板任務卡（看板 #23）：小卡貼持有者節點旁，任務流清單在星系下方 ------------------------------
   // 資料跟著 /data 的 agents 份一起來（後端附帶，管理者才讀得到 /data）；沒有任務資料就只顯示登入提示，
@@ -712,6 +879,51 @@
     if (t.status === 'open' && now - at > 30 * 60000) return 'amber';
     if (['reviewing', 'verifying'].includes(t.status) && now - at > HOUR) return 'amber';
     return t.status;
+  }
+  // ---- 任務狀況簡述（Hank #240）---------------------------------------------------------------
+  // 下一步等誰：照後端 present() 的 waitingFor 規則（aihankapps-hub-tasks.js），只用 compact 任務
+  // 已有的欄位推導。compact 任務沒有 blockedBy／prUrls／mergeSha：卡住任務的等誰、PR／合併資訊
+  // 沒有欄位可推就不寫、不編（最新留言提到 PR 時，留言原文裡自然帶著）。
+  function taskWaiting(t, holder) {
+    if (!t || ['accepted', 'cancelled'].includes(t.status)) return null;
+    const coder = t.coder && t.coder !== 'dot' ? t.coder : null;
+    if (t.status === 'open') return coder || 'muse';
+    if (t.status === 'awaiting_acceptance') return holder || 'commander';
+    if (t.status === 'coding') return t.coder || null;
+    if (t.status === 'reviewing') return holder || 'commander';
+    if (t.status === 'verifying') return (t.reviewer && t.reviewer !== coder) ? t.reviewer : coder || t.claimedBy || null;
+    if (t.status === 'claimed') return coder || t.claimedBy || null;
+    if (t.status === 'blocked') return null; // blockedBy 不在 compact 任務裡
+    return t.claimedBy || null;
+  }
+  // 公開頁只出公開身分（後端 PUBLIC_IDENTITY 同一規則）：commander／dot／muse-N；其他一律省略，不出遮蔽字。
+  const PUBLIC_WHO = /^(?:commander|dot|muse-[1-9]\d?)$/;
+  // 每筆任務的全部動態狀況簡述（純文字，呼叫端 esc）：狀態・寫／驗是誰・最新進展（最新事件：誰＋轉態＋留言首行 120 字）
+  // ・下一步等誰；沒有的欄位就不出現對應句子。公開模式：不含留言原文（遮蔽後是亂碼字），只寫最新事件時間。
+  function taskSummary(t, now, mode, holder) {
+    if (!t) return '';
+    const pub = mode === 'public';
+    const who = id => (id == null ? null : pub ? (PUBLIC_WHO.test(id) ? holderShort(id) : null) : holderShort(id));
+    const parts = [TASK_LABEL[t.status] || t.status];
+    const w = who(t.coder), v = who(t.reviewer);
+    if (w) parts.push('寫：' + w);
+    if (v) parts.push('驗：' + v);
+    if (!t.coder && t.assigned) { const a = who(t.assigned); if (a) parts.push('指定：' + a); }
+    const evs = Array.isArray(t.events) ? t.events : [];
+    const last = evs.length ? evs[evs.length - 1] : null;
+    if (pub) {
+      if (last && last.at) parts.push('最新：' + day(last.at) + ' ' + hhmm(last.at) + ' 有進展');
+      else parts.push('還沒有事件');
+    } else if (last) {
+      const bits = [];
+      if (last.actor) bits.push(holderName(last.actor));
+      if (last.from || last.to) bits.push((last.from ? (TASK_LABEL[last.from] || last.from) + '→' : '') + (TASK_LABEL[last.to] || last.to || ''));
+      if (last.note) bits.push(String(last.note).split('\n')[0].slice(0, 120));
+      parts.push('最新：' + bits.join(' '));
+    } else parts.push('還沒有事件');
+    const wait = taskWaiting(t, holder), wn = wait ? who(wait) : null;
+    if (wn) parts.push('下一步等 ' + wn);
+    return parts.join('・');
   }
   function groupTaskCards(items) {
     const groups = {};
@@ -1048,16 +1260,20 @@
     });
     return placed;
   }
-  function taskRowHtml(t, now) {
+  function taskRowHtml(t, now, mode, holder) {
     const tone = taskTone(t, now), step = TASK_STEPS.indexOf(t.status === 'blocked' ? 'claimed' : t.status);
     const rail = TASK_STEPS.map((s, i) => '<i class="' + (i < step ? 'ag-done' : i === step ? 'ag-now' : '') + '" title="' + esc(TASK_LABEL[s]) + '"></i>').join('');
+    // #240：第二行是狀況簡述（狀態・寫／驗・最新進展・下一步等誰）；太長在列表上收成兩行，
+    // title 屬性 hover 看全文，點進去看明細（taskDetailHtml 有完整簡述＋最近事件）。
+    const sum = taskSummary(t, now, mode, holder);
     return '<button type="button" class="ag-trow tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) + '">' +
       '<b class="ag-tid">#' + esc(t.id) + '</b>' + markHtml(t, now) + '<span class="ag-ttitle">' + esc(rowTitle(t)) + '</span>' +
       '<span class="ag-tholder">' + esc(holderShort(taskHolder(t))) + '</span>' +
       '<span class="ag-tstatus">' + esc(TASK_LABEL[t.status] || t.status) + '</span>' +
-      '<span class="ag-trail" aria-hidden="true">' + rail + '</span></button>';
+      '<span class="ag-trail" aria-hidden="true">' + rail + '</span>' +
+      '<span class="ag-tsum" title="' + esc(sum) + '">' + esc(sum.length > 90 ? sum.slice(0, 90) + '…' : sum) + '</span></button>';
   }
-  function taskFlowHtml(data, now) {
+  function taskFlowHtml(data, now, mode, holder) {
     const items = taskItems(data);
     if (!items) return '<section class="ag-tflow"><h3>任務流</h3><p class="ag-empty">' +
       (taskError(data) ? '任務讀不到（後端讀取失敗），稍後重讀再看' : '登入後可看任務') + '</p></section>';
@@ -1067,16 +1283,17 @@
     // 丟掉的已結案卡仍計入；中樞資料無此欄位時維持原算法。
     const closedCount = (data && typeof data.closedTotal === 'number') ? data.closedTotal : closed.length;
     return '<section class="ag-tflow"><div class="ag-tflow-h"><h3>任務流</h3></div>' +
-      (open.length ? open.map(t => taskRowHtml(t, now)).join('') : '<p class="ag-empty">目前沒有未結案任務</p>') +
+      (open.length ? open.map(t => taskRowHtml(t, now, mode, holder)).join('') : '<p class="ag-empty">目前沒有未結案任務</p>') +
       (closed.length ? '<details class="ag-tclosed"><summary>近 24 小時結案（' + closedCount + '）</summary>' +
-        closed.map(t => taskRowHtml(t, now)).join('') + '</details>' : '') + '</section>';
+        closed.map(t => taskRowHtml(t, now, mode, holder)).join('') + '</details>' : '') + '</section>';
   }
-  function taskDetailHtml(t, now, mode) {
+  function taskDetailHtml(t, now, mode, holder) {
     const tone = taskTone(t, now);
     const events = [...(t.events || [])].slice(-5).reverse();
     return head('#' + t.id + ' ' + t.title, '接手：' + holderName(t.claimedBy) + (t.coder ? '・寫程式：' + holderName(t.coder) : '') +
       (t.assigned ? '・指定：' + holderName(t.assigned) : '') + '・優先 ' + (t.priority || 'P2'),
       TASK_LABEL[t.status] || t.status, tone === 'awaiting' ? 'gold' : tone === 'amber' || tone === 'blocked' ? 'warn' : 'ok') +
+      '<h4>狀況簡述</h4><p class="ag-sum">' + esc(taskSummary(t, now, mode, holder)) + '</p>' +
       '<h4>最近事件</h4>' + (events.length ? '<ol class="ag-feed">' + events.map(e => '<li><time>' + esc(hhmm(e.at)) + '</time>' +
         '<span class="ag-ev">' + esc(TASK_LABEL[e.to] || e.to || '') + '</span><span>' + esc(holderName(e.actor)) +
         (e.note ? '：' + esc(String(e.note).split('\n')[0].slice(0, 120)) : '') + '</span></li>').join('') + '</ol>'
@@ -1087,10 +1304,10 @@
   }
 
   // 徽章明細（第四次驗收第 2 點）：列出這個人手上有哪幾張，點一列看那張
-  function taskMoreDetailHtml(holder, items, now) {
+  function taskMoreDetailHtml(holder, items, now, mode, seatHolder) {
     const rows = sortTaskFlow((items || []).filter(isOpenTask), now);
     return head(holder === 'overflow' ? '還有這些任務' : holderName(holder) + '手上的任務', '星系上放不下的卡收在這裡，點一列看詳情。', rows.length + ' 張', 'gold') +
-      rows.map(t => taskRowHtml(t, now)).join('') +
+      rows.map(t => taskRowHtml(t, now, mode, seatHolder)).join('') +
       '<div class="ag-rels"><button type="button" class="ag-rel" data-ag="back">返回</button></div>';
   }
 
@@ -1117,7 +1334,7 @@
     const batt = battery !== undefined ? battery : batteryOf(snap.nodes);
     const pos = layout(snap, holder);
     const nodes = snap.nodes.filter(n => !(pos[n.id] && pos[n.id].mergedInto)).map((n, i) => {
-      const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic, light = n.kind === 'agent' ? lightOf(p.a) : null;
+      const p = pos[n.id], draw = RENDER[n.kind] || RENDER.generic, light = n.kind === 'agent' ? lightOf(p.x, p.y) : null;
       // --ag-d：這個節點的直徑（星圖邊長的百分比）；進場動畫一個接一個（--d），節點多的時候縮短間隔，整輪不超過 1.7 秒
       // z-index：透視前後排序（近 3／遠 2，任務小卡 4 一定在上）；--lx／--ly：球體高光朝向中心恆星；is-hot：卡住發熱
       return '<button type="button" class="ag-node ' + (SHAPE[n.kind] || 'ag-gen') + ' s-' + st(n.status)[1] + (p.holder ? ' is-holder' : '') + (p.displaced ? ' is-displaced' : '') + (n.kind !== 'commander' && isHot(n) ? ' is-hot' : '') + '" data-ag="node" data-v="' + esc(n.id) + '" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%;--ag-d:' + p.d.toFixed(2) + ';--d:' + (Math.min(0.08, 1.7 / snap.nodes.length) * i).toFixed(2) + 's' + (p.z != null ? ';z-index:' + p.z : '') + (light ? ';--lx:' + light.x.toFixed(1) + '%;--ly:' + light.y.toFixed(1) + '%' : '') + '" aria-label="' + esc(aria(n)+(p.holder?' 總指揮/值班':'')) + '">' + draw(n, snap, mode) + '</button>' +
@@ -1132,11 +1349,11 @@
       taskSummaryHtml(tasks, Date.now()) +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '" tabindex="0" aria-label="Agent 動態星圖">' +
       '<canvas class="ag-space" aria-hidden="true"></canvas>' +
-      '<span class="ag-orbit o2" aria-hidden="true"></span><span class="ag-sweep" aria-hidden="true"></span><span class="ag-orbit fly" aria-hidden="true"></span>' +
+      orbitSvg(pos, 'back') + '<span class="ag-sweep" aria-hidden="true"></span>' +
       '<svg class="ag-links" viewBox="0 0 100 100" preserveAspectRatio="none">' + linkSvg(snap, pos) + '</svg>' +
-      linkChips(snap, pos) + nodes + taskCardsHtml(tasks, pos, Date.now()) +
+      linkChips(snap, pos) + nodes + orbitSvg(pos, 'front') + taskCardsHtml(tasks, pos, Date.now()) +
       flyChip(snap, pos) +
-      '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' + taskFlowHtml(tasks, Date.now()) +
+      '</div></div><aside class="ag-detail" aria-live="polite"></aside></div>' + taskFlowHtml(tasks, Date.now(), mode, holder) +
       (meta ? '<p class="ag-foot">' + meta + '</p>' : '') + '</section>';
   }
   // 名稱下方的額外符元：「＋69億」；接著用額外符元時（每週到交接線）改成實心的標籤，用完是紅字
@@ -1242,6 +1459,7 @@
     const S = stage.getBoundingClientRect();
     watch(root, stage);
     if (!S.width) return;
+    alignAside(root); // #237：總攬欄與星圖同高（堆疊時清掉）
     arrange(root, S);
     const rect = (e, own) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, own }; };
     const nodeBox = n => { const w = n.offsetWidth, h = n.offsetHeight, x = S.left + n.offsetLeft, y = S.top + n.offsetTop; return { l: x - w / 2, t: y - h / 2, r: x + w / 2, b: y + h / 2, w }; };
@@ -1268,17 +1486,90 @@
       taken.push(at);
     });
   }
-  // 飛輪標籤放在金色軌道上、頭兩個 Agent 中間，不壓到節點
+  // 軌道線分前後兩層（看板 #289，Hank #233）：遠半（畫面上半）在中心球之下、近半（下半）在中心球之上、
+  // 前方節點之下（z：後層 1 ＜中心 3 ＜前層 4 ＜近側節點 5）。遠近只看畫面 y（軌道傾斜後遠點恆在上半），
+  // 所以用水平線 y=50 切一半 clip 即可，不用按每條軌道算弧。
+  function orbitSvg(pos, side) {
+    const list = pos.orbits || [];
+    if (!list.length) return '';
+    const ell = list.map(o => '<ellipse cx="50" cy="50" rx="' + o.r.toFixed(2) + '" ry="' + (o.r * o.tilt).toFixed(2) + '" transform="rotate(' + o.rot + ' 50 50)"/>').join('');
+    const y = side === 'back' ? 0 : 50;
+    return '<svg class="ag-orbits ' + side + '" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="ag-orb-' + side + '"><rect x="0" y="' + y + '" width="100" height="50"/></clipPath></defs><g clip-path="url(#ag-orb-' + side + ')">' + ell + '</g></svg>';
+  }
+  // 飛輪標籤放在第一條軌道的頭兩個 Agent 中間，不壓到節點
   function flyChip(snap, pos) {
-    const ring = snap.nodes.filter(n => n.kind === 'agent').map(n => pos[n.id]);
-    const a = ring.length > 1 ? (ring[0].a + ring[1].a) / 2 : ring.length ? ring[0].a + 30 : -60, p = at(a, 26, 1);
-    return '<button type="button" class="ag-flychip" data-ag="fly" style="left:' + p.x.toFixed(2) + '%;top:' + projectY(p.y).toFixed(2) + '%" aria-label="飛輪：主力和備用輪替，點看詳情">⟳ 飛輪</button>';
+    const ring = snap.nodes.filter(n => n.kind === 'agent').map(n => pos[n.id]).filter(Boolean);
+    const oa = id => (typeof id === 'number' ? id : -90);
+    const a = ring.length > 1 ? (oa(ring[0].oa) + oa(ring[1].oa)) / 2 : ring.length ? oa(ring[0].oa) + 30 : -60;
+    const o = (pos.orbits && pos.orbits[0]) || { r: 26, tilt: TILT, rot: 0 };
+    const p = orbitPoint(a, o.r, o);
+    return '<button type="button" class="ag-flychip" data-ag="fly" style="left:' + p.x.toFixed(2) + '%;top:' + p.y.toFixed(2) + '%" aria-label="飛輪：主力和備用輪替，點看詳情">⟳ 飛輪</button>';
   }
   function emptyHtml(mode) {
     return '<section class="ag ag-none"><h2>Agent 動態</h2><p>還沒有收到 Agent 動態。' + (mode === 'public' ? '收集工具每小時送一次；' : 'Mac 上的收集工具每小時送一次；') + '送到之後這裡會顯示總指揮、Dot、各個 Muse、上架平台與工具的即時狀態。</p></section>';
   }
 
-  // 同一個再點一次＝回總覽；重播例外，每按一次都要播
+  // ---- 總攬與星圖同高、說明浮窗（Hank #237）---------------------------------------------------------
+  // alignAside：並排時把右側總攬欄高度設成星圖框高度（底邊齊平）；堆疊時清掉、高度隨內容。
+  // .ag-detail 用 border-box，style.height 就是含 padding/border 的總高，對齊才準。量不到框就回 null、不動畫面。
+  function alignAside(root) {
+    if (!root || typeof root.querySelector !== 'function') return null;
+    const wrap = root.querySelector('.ag-stage-wrap'), aside = root.querySelector('.ag-detail');
+    if (!wrap || !aside || typeof wrap.getBoundingClientRect !== 'function' || typeof aside.getBoundingClientRect !== 'function') return null;
+    if (!aside.style || !aside.classList) return null;
+    const wr = wrap.getBoundingClientRect(), ar = aside.getBoundingClientRect();
+    if (!wr.width || !ar.width) return null;
+    if (Math.abs(wr.top - ar.top) > 1) {
+      if (aside.style.height) aside.style.height = '';
+      if (typeof aside.classList.remove === 'function') aside.classList.remove('is-matched');
+      return { matched: false, stageH: wr.height, asideH: null, bottomDelta: null };
+    }
+    aside.style.height = wr.height + 'px';
+    if (typeof aside.classList.add === 'function') aside.classList.add('is-matched');
+    return { matched: true, stageH: wr.height, asideH: wr.height, bottomDelta: 0 };
+  }
+  // overviewMeasure：靜態量測（沒有瀏覽器時用 CSS 數值算，三尺寸 360/390/1280）：
+  //   邊距 pad = clamp(12px, 2.4vw, 28px)；並排門檻＝舞台最小 520＋間隙 18＋總攬最小 300；
+  //   舞台寬＝並排時 min(780, flex 分配後)、堆疊時 min(內容寬, 780)，高＝寬（aspect-ratio 1/1）；
+  //   總攬固定段高 436 ＝ aside padding 32 ＋ gap 40（5 段 4 個間隙）＋ 標頭 24 ＋ 統計 151（5 格 3 列）
+  //   ＋ 用量 160（表頭 28＋表體 132）＋ 最近動態標頭 29；feed 每列 24px（12.5px×1.45 行高＋gap 6）。
+  //   改版前：feed 上限 12 筆、max-height 340 → 可視 12 列；改版後並排 feed 高＝舞台高−436、
+  //   堆疊 feed max-height 400，上限 20 筆。
+  const OV_FIXED_H = 436, OV_ROW_H = 24, FEED_SLICE = 20, FEED_SLICE_BEFORE = 12, FEED_MAX_STACKED = 400;
+  function overviewMeasure(vw) {
+    const pad = Math.min(28, Math.max(12, vw * 0.024)), bodyW = vw - 2 * pad;
+    const stacked = bodyW < 520 + 18 + 300;
+    let stageW, asideW;
+    if (stacked) { stageW = Math.min(bodyW, 780); asideW = bodyW; }
+    else {
+      const wrapW = 520 + (bodyW - 18 - 520 - 300) * 999 / 1000;
+      stageW = Math.min(wrapW, 780); asideW = bodyW - 18 - wrapW;
+    }
+    const stageH = stageW;
+    const feedH = stacked ? FEED_MAX_STACKED : Math.max(0, stageH - OV_FIXED_H);
+    const rows = Math.min(FEED_SLICE, Math.floor(feedH / OV_ROW_H));
+    return { vw, pad, bodyW, stacked, stageW: Math.round(stageW), asideW: Math.round(asideW),
+      stageH: Math.round(stageH), feedH: Math.round(feedH), rows, rowsBefore: FEED_SLICE_BEFORE,
+      bottomDelta: stacked ? null : 0 };
+  }
+  // 說明浮窗開／關（純操作，mount 的事件接線用）：hover/focus 顯示、click 釘住（data-pinned）、再點／點外／Esc 關閉。
+  function tipShow(btn, tip, pin) {
+    if (!btn || !tip) return false;
+    if (tip.hidden !== undefined) tip.hidden = false;
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', 'true');
+    if (btn.classList && typeof btn.classList.add === 'function') btn.classList.add('is-open');
+    if (pin && typeof btn.setAttribute === 'function') btn.setAttribute('data-pinned', '1');
+    return true;
+  }
+  function tipHide(btn, tip) {
+    if (!btn || !tip) return false;
+    if (tip.hidden !== undefined) tip.hidden = true;
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', 'false');
+    if (btn.classList && typeof btn.classList.remove === 'function') btn.classList.remove('is-open');
+    if (typeof btn.removeAttribute === 'function') btn.removeAttribute('data-pinned');
+    else if (btn.attrs) delete btn.attrs['data-pinned'];
+    return true;
+  }
   const clickAction = (sel, kind, v) => (kind !== 'replay' && sel && sel[0] === kind && sel[1] === v ? 'overview' : 'show');
   // 重播計畫（純函式，第四次驗收第 3 點）：每一步飛到「那一步之後拿著它的人」的圓環邊；
   // 只有該任務的最後一步落在現在的小卡上（沒顯示就飛到持有者的 +N 尾巴/徽章）；
@@ -1312,9 +1603,11 @@
         const base = Math.atan2(fromNode.y - holderNode.y, fromNode.x - holderNode.x);
         // 一律先篩 >=20（內部門檻 21 留 1px 餘裕，第七次驗收 A）；只有舞台 <334 且找不到
         // 才取邊距最大（至少 12）。候選角度 2.5°、離環距離含 2/3px。
+        // 候選含 1／0（#289 太陽中心球 36 後內側變緊，圓環邊本身也是合法落點；分數仍偏好 14，0 只在
+        // 沒有候選過 21 時以最大邊距勝出）。
         const req = 21;
         let best = null, bestAny = null;
-        for (let k = 0; k < 144; k++) for (const off of [14, 8, 20, 5, 26, 2, 3, 11, 17]) {
+        for (let k = 0; k < 144; k++) for (const off of [14, 8, 20, 5, 26, 2, 3, 11, 17, 1, 0]) {
           const a = base + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * Math.PI / 72;
           const x = holderNode.x + Math.cos(a) * (holderNode.r + off);
           const y = holderNode.y + Math.sin(a) * (holderNode.r + off);
@@ -1351,7 +1644,7 @@
   // 初次載入直接置中（一致性：一眼看到誰值班），holder 沒變不重播。空席/不在清單維持原版面。
   const seatState = { holder: undefined };
   function applyPos(el, snap, pos) {
-    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) { n.style.setProperty('--ag-d', p.d); if (p.z != null) n.style.zIndex = p.z; const l = lightOf(p.a); n.style.setProperty('--lx', l.x.toFixed(1) + '%'); n.style.setProperty('--ly', l.y.toFixed(1) + '%'); } n.classList.toggle('is-displaced', !!p.displaced); } });
+    el.querySelectorAll('.ag-node').forEach(n => { const p = pos[n.getAttribute('data-v')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) { n.style.setProperty('--ag-d', p.d); if (p.z != null) n.style.zIndex = p.z; const l = lightOf(p.x, p.y); n.style.setProperty('--lx', l.x.toFixed(1) + '%'); n.style.setProperty('--ly', l.y.toFixed(1) + '%'); } n.classList.toggle('is-displaced', !!p.displaced); } });
     el.querySelectorAll('.ag-name, .ag-xt').forEach(n => { const p = pos[n.getAttribute('data-x')]; if (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; if (n.style.setProperty) n.style.setProperty('--ag-d', p.d); n.classList.toggle('is-displaced', !!p.displaced); } });
     el.querySelectorAll('.ag-link').forEach(g => {
       const l = snap.links[+g.getAttribute('data-link')]; if (!l) return;
@@ -1420,11 +1713,12 @@
       else if (kind === 'fly') { aside.innerHTML = flywheelDetail(snap); mark('.ag-flychip'); }
       else if (kind === 'battery') { aside.innerHTML = batteryDetail(snap, batt, mode, battHistory); mark('.ag-batt'); }
       else if (kind === 'task') { const t = items().find(x => String(x.id) === String(v));
-        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now(), mode); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder, mode); }
-      else if (kind === 'taskmore') { aside.innerHTML = taskMoreDetailHtml(v, holderItems(v), Date.now());
+        if (t) { aside.innerHTML = taskDetailHtml(t, Date.now(), mode, holder); mark('.ag-tcard[data-v="' + v + '"]'); } else aside.innerHTML = overviewDetail(snap, holder, mode, taskItems(data.tasks)); }
+      else if (kind === 'taskmore') { aside.innerHTML = taskMoreDetailHtml(v, holderItems(v), Date.now(), mode, holder);
         mark('.ag-tmore[data-holder="' + v + '"]'); }
-      else aside.innerHTML = overviewDetail(snap, holder, mode);
+      else aside.innerHTML = overviewDetail(snap, holder, mode, taskItems(data.tasks));
       sel = [kind, v];
+      alignAside(el); // 明細換了內容也重新對齊（#237：總攬欄與星圖同高）
       // 開著的任務明細記在模組層級：背景重畫、從看板返回後還開著（那張任務還在的話）
       replayState.openTask = kind === 'task' ? v : null;
       replayState.openHolder = kind === 'taskmore' ? v : null;
@@ -1497,6 +1791,28 @@
       if (kind === 'task' || kind === 'taskmore') revealDetail();
     };
     el.addEventListener('click', onClick);
+    // 說明浮窗（Hank #237）：hover/focus 顯示、移開/失焦隱藏、click 釘住／再點關閉、點外關閉、Esc 關閉。
+    // 浮窗在 aside 裡，每次 show() 重畫後按鈕會換新，事件用委派（不綁在按鈕本體上）。
+    const tipPair = () => { const b = el.querySelector('.ag-info'); if (!b) return null; const tip = el.querySelector('.ag-tip'); return tip ? { btn: b, tip } : null; };
+    const tipPinned = p => p.btn.getAttribute && p.btn.getAttribute('data-pinned') === '1';
+    const tipTarget = e => (e.target && e.target.closest ? e.target.closest('.ag-info') : null);
+    const onTipOver = e => { const p = tipPair(); if (!p) return;
+      if (e.type === 'mouseover' && tipTarget(e)) tipShow(p.btn, p.tip);
+      else if (e.type === 'mouseout' && tipTarget(e) && !tipPinned(p)) tipHide(p.btn, p.tip); };
+    const onTipFocus = e => { const p = tipPair(); if (!p) return; if (tipTarget(e)) tipShow(p.btn, p.tip); };
+    const onTipBlur = e => { const p = tipPair(); if (!p || tipPinned(p)) return; if (tipTarget(e)) tipHide(p.btn, p.tip); };
+    const onTipClick = e => { const p = tipPair(); if (!p) return;
+      if (tipTarget(e)) { if (tipPinned(p)) tipHide(p.btn, p.tip); else tipShow(p.btn, p.tip, true); return; }
+      if (tipPinned(p) && !(e.target && e.target.closest && e.target.closest('.ag-tip'))) tipHide(p.btn, p.tip); };
+    const onTipKey = e => { if (e.key !== 'Escape') return; const p = tipPair(); if (p) tipHide(p.btn, p.tip); };
+    const onTipDocClick = e => { const p = tipPair(); if (!p || !tipPinned(p)) return;
+      if (el.contains && !el.contains(e.target)) tipHide(p.btn, p.tip); };
+    el.addEventListener('mouseover', onTipOver);
+    el.addEventListener('mouseout', onTipOver);
+    el.addEventListener('focusin', onTipFocus);
+    el.addEventListener('focusout', onTipBlur);
+    el.addEventListener('keydown', onTipKey);
+    if (doc && typeof doc.addEventListener === 'function') doc.addEventListener('click', onTipDocClick);
     // 還原：從看板返回（sessionStorage）優先，其次背景重畫前開著的明細
     let restoreY = redrawY, fromBoard = false;
     try {
@@ -1585,16 +1901,18 @@
         }
       });
     };
-    // 飛輪標籤跟著 Agent 環轉（被 arrange 移到角落時位置由 CSS 固定，不動它）。
+    // 飛輪標籤跟著第一條軌道轉（被 arrange 移到角落時位置由 CSS 固定，不動它）。
     const moveFlyChip = pos => {
       const fly = el.querySelector('.ag-flychip');
       if (!fly || fly.classList.contains('at-tl') || fly.classList.contains('at-bl') || fly.classList.contains('at-br')) return;
       const ring = snap.nodes.filter(n => n.kind === 'agent').map(n => pos[n.id]).filter(Boolean);
       if (!ring.length) return;
-      const a = ring.length > 1 ? (ring[0].a + ring[1].a) / 2 : ring[0].a + 30;
-      const rad = a * Math.PI / 180;
-      fly.style.left = (50 + 26 * Math.cos(rad)).toFixed(2) + '%';
-      fly.style.top = (50 + 26 * TILT * Math.sin(rad)).toFixed(2) + '%';
+      const oa = v => (typeof v === 'number' ? v : -90);
+      const a = ring.length > 1 ? (oa(ring[0].oa) + oa(ring[1].oa)) / 2 : oa(ring[0].oa) + 30;
+      const o = (pos.orbits && pos.orbits[0]) || { r: 26, tilt: TILT, rot: 0 };
+      const p = orbitPoint(a, o.r, o);
+      fly.style.left = p.x.toFixed(2) + '%';
+      fly.style.top = p.y.toFixed(2) + '%';
     };
     const applyOrbit = () => {
       const pos = layout(snap, holder, orbit);
@@ -1688,6 +2006,12 @@
     return () => { dead = true;
       if (typeof window.cancelAnimationFrame === 'function' && orbitRaf) window.cancelAnimationFrame(orbitRaf);
       el.removeEventListener('click', onClick);
+      el.removeEventListener('mouseover', onTipOver);
+      el.removeEventListener('mouseout', onTipOver);
+      el.removeEventListener('focusin', onTipFocus);
+      el.removeEventListener('focusout', onTipBlur);
+      el.removeEventListener('keydown', onTipKey);
+      if (doc && typeof doc.removeEventListener === 'function') doc.removeEventListener('click', onTipDocClick);
       if (stage && typeof stage.removeEventListener === 'function') {
         stage.removeEventListener('pointerdown', onPointerDown);
         stage.removeEventListener('pointermove', onPointerMove);
@@ -1697,5 +2021,5 @@
       }
       if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, batteryTrendHtml, batteryTrendSection, taskHolder, taskTone, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, nodeDetail, rowTitle, animateHolder, seatState, rotatePoint, dragDelta, centerStar, spaceStars, paintSpace, sizeTier, satCount, sats, isHot, perspective: { tilt: TILT, far: SCALE_FAR, near: SCALE_NEAR } };
+  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, batteryTrendHtml, batteryTrendSection, taskHolder, taskTone, taskWaiting, taskSummary, taskRowHtml, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, overviewFeedHtml, overviewMeasure, alignAside, tipShow, tipHide, nodeDetail, rowTitle, animateHolder, seatState, rotatePoint, dragDelta, centerStar, spaceStars, paintSpace, sizeTier, satCount, sats, isHot, orbitOf, orbitPoint, orbits: ORBITS, outerOrbits: OUTER_ORBITS, innerOrbits: INNER_ORBITS, perspective: { tilt: TILT, far: SCALE_FAR, near: SCALE_NEAR } };
 })();
