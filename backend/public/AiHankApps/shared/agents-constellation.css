@@ -16,6 +16,21 @@
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
   background-size:auto,32px 32px,32px 32px}
 .ag-stage:focus-visible{outline:2px solid #fde68a;outline-offset:3px}
+/* 手機直立原子（看板 #311 修復）：舞台高大於寬（1/1.8），球與標籤隨之放大；名稱在手機上重新顯示
+   （.is-rings2 與 @container 的 .is-many 規則本來在手機上藏掉 Agent 名稱、只留球裡的簡稱——
+   直立舞台面積夠，名稱改回顯示，擺不下的由 arrange() 收起；字 11px，目標圖同級可讀）。
+   :not(.is-off) 不可少：這條 (0,5,0) 蓋過 .ag-name.is-off (0,2,0)，不排除它會讓 arrange() 收起的
+   名字全部重新顯示、中心疊成一團（2026-12-19 實測：28/31 被標 is-off 卻仍顯示）。 */
+.ag-stage.is-portrait{aspect-ratio:1/1.8}
+.ag-stage.is-portrait .ag-name.nk-agent:not(.is-off){display:flex}
+.ag-stage.is-portrait .ag-name.nk-agent:not(.is-off) b{display:block;font-size:clamp(11px,3.3cqw,12px)}
+/* 球裡的字手機上只留簡稱一行（M16）：第二行「剩 N%」在 13px 球上比球寬、左右鄰球的字互疊，
+   還壓到太陽下的「M11 總指揮／值班」；用量狀態仍由外圈細弧看，剩 10% 以下的紅字在圓旁名稱處留著
+   （.ag-low，目標圖同款：M5 剩 2%），點球看詳情也有。電腦版不動。 */
+.ag-stage.is-portrait .ag-nt i.nt-u{display:none}
+/* 太陽下的 holder 名稱（M11 總指揮／值班）手機上加深色圓角底：它約 110px 寬、貼著內圈球的字，
+   目標圖同款是深色藥丸底，字與鄰球的字有明確邊界才讀得清；只蓋軌道線，不壓球（內圈球頂離名稱底緣尚有空隙）。電腦版不動。 */
+.ag-stage.is-portrait .ag-name.is-holder-name{background:rgba(4,7,13,.88);border-radius:999px;padding:2px 8px}
 /* 宇宙 3D（看板 #230）：星空畫布在節點之下、不接事件；可拖曳旋轉時才顯示抓手游標（減少動態時不轉、也不顯示） */
 .ag-space{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){.ag-stage{cursor:grab}.ag-stage.is-drag{cursor:grabbing}}
@@ -29,6 +44,15 @@
 .ag-links{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ag-ln{stroke-width:.45;stroke:currentColor;opacity:.42;vector-effect:non-scaling-stroke;stroke-width:2}
 .ag-ln.flow{stroke-dasharray:6 6;opacity:.85;animation:ag-dash 2s linear infinite}
+/* 光束上的光點（看板 #311）：金光點往外＝派工、催（dispatch 線），藍光點往內＝回報（report 線）；
+   沿著連線走（SMIL animateMotion，dur＝flowDur＝光束流速）；沒有頻率的線不畫點、不編造。 */
+.ag-fdot{fill:currentColor;pointer-events:none}
+.ag-fdot.out{fill:#fbbf24}
+.ag-fdot.in{fill:#60a5fa}
+/* 搭檔虛線弧（看板 #311 驗收 4）：同一張卡寫程式和驗證的兩位之間的溝通弧，中樞頁才畫（公開頁不畫）；
+   二次貝茲虛線、淡紫；軌道線一樣的 SVG 疊層（節點之下、不接事件）。 */
+.ag-pairs{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.ag-pair{fill:none;stroke:rgba(167,139,250,.55);stroke-width:.45;stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
 .k-standby .ag-ln{stroke-dasharray:2 5;opacity:.6}.k-approve .ag-ln{opacity:.22}.k-verify .ag-ln{stroke-dasharray:1 4}
 .ag-hit{stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:stroke}
 .ag-link.is-sel .ag-ln{opacity:1;stroke-width:3.5;filter:drop-shadow(0 0 4px currentColor)}
@@ -51,6 +75,12 @@
 .ag-ring{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ag-track{fill:none;stroke:rgba(255,255,255,.1);stroke-width:7}.ag-track.thin{stroke:rgba(167,139,250,.15);stroke-width:3}
 .ag-arc{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round}
+/* 每週剩餘用量外圈細弧（看板 #311 驗收 3）：渲染器 .ag-arc 上的 u- 色階，從正上方順時針；淡白＝夠、黃＝剩 30% 以下、
+   紅＝剩 10% 以下。細弧（2.5）不是舊的 7 粗弧，色階只看 leftPct（見 usageArcTone）。太陽球同一組（.ag-sunring 裡面）。 */
+.ag-arc.u-pale,.ag-arc.u-yell,.ag-arc.u-red{stroke-width:2.5}
+.ag-arc.u-pale{color:#e2e8f0}.ag-arc.u-yell{color:#facc15}.ag-arc.u-red{color:#f87171}
+/* 太陽外圈的細弧（看板 #311 驗收 3）：.ag-cmd 裡面的 SVG，absolute 疊在太陽球上（.ag-cmd 是 flex 欄，不 absolute 會佔位）。 */
+.ag-sunring{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .ag-tick{fill:var(--ag-bad)}
 .ag-rev{fill:none;stroke:var(--ag-rev);stroke-width:3;stroke-linecap:round;animation:ag-breathe 3s ease-in-out infinite}
 .ag-core{fill:#06101c;stroke:currentColor;stroke-width:2}
@@ -64,17 +94,31 @@
 .ag-sats{position:absolute;inset:0;animation:ag-spin 16s linear infinite;pointer-events:none}
 .ag-sats i{position:absolute;width:7%;height:7%;margin:-3.5% 0 0 -3.5%;border-radius:50%;background:var(--ag-ok);box-shadow:0 0 6px var(--ag-ok)}
 .s-bad .ag-sats i{background:var(--ag-bad);box-shadow:0 0 6px var(--ag-bad)}
+/* 有環的＝Dot（看板 #311 驗收 7）：橢圓環繞著球，像土星環（微斜）；Dot 沒有用量上限，不畫用量弧。
+   環是裝飾，比球框寬 14%——間距量測以節點按鈕框（星球＋用量弧）為準，環不算進圈裡。 */
+.ag-ringed{position:absolute;left:-14%;top:50%;width:128%;height:34%;transform:translateY(-50%) rotate(-18deg);border:2px solid rgba(220,231,245,.65);border-radius:50%;pointer-events:none}
 /* 球體光影（看板 #289）：徑向漸層蓋在核心圓上（inset 19% ≈ 核心圓直徑 62%），亮面在朝中心恆星的那一側
    （--lx／--ly 由渲染器按節點角度算），暗面在對側；卡住發熱時整顆改成紅色漸層＋熱光暈緩慢脈動。
    reduced-motion 下 ag-heat 動畫被全域規則停掉，只剩靜態紅色，仍一眼認得出。 */
 .ag-sphere{position:absolute;inset:19%;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),rgba(255,255,255,.34),rgba(255,255,255,.06) 42%,rgba(0,0,0,.42) 78%)}
+/* 工作種類的球色（看板 #311）：同一類工作同一個顏色（藍＝寫程式、綠＝驗證審查、黃＝上架營運、紫＝美術影片、灰＝閒著），
+   高光方向跟著 --lx／--ly（朝中心恆星）。放在 holder 太陽色與 is-hot 紅色之前，那兩者在後面優先；
+   美術影片目前沒有資料來源對應的種類，規則先留著、沒有節點會用到。 */
+.ag-node.wk-coding .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#93c5fd,#2563eb 45%,#1e3a8a 80%)}
+.ag-node.wk-verify .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#86efac,#16a34a 45%,#14532d 80%)}
+.ag-node.wk-ops .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#fde68a,#d97706 45%,#78350f 80%)}
+.ag-node.wk-art .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#d8b4fe,#9333ea 45%,#581c87 80%)}
+.ag-node.wk-idle .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#cbd5e1,#64748b 45%,#334155 80%)}
 /* 合併後的 holder 球也是太陽色（看板 #289，Hank #235 A）：有 holder 時 commander 被合併、不渲染 .ag-cmd，
    太陽色只寫在 .ag-cmd 上永遠不會出現；holder 球的 .ag-sphere 改成同一組太陽色漸層（球心 35%/35%）。
    放在 .is-hot 規則之前，卡住發熱的紅色仍優先；光暈沿用 .ag-node.is-holder 的金色 drop-shadow。 */
 .ag-node.is-holder .ag-sphere{background:radial-gradient(circle at 35% 35%, #fef3c7, #fbbf24 45%, #ea580c 78%, #7c2d12)}
 .ag-node.is-hot{border-radius:50%;box-shadow:0 0 18px rgba(248,113,113,.55);animation:ag-heat 3s ease-in-out infinite}
 .ag-node.is-hot .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#fecdd3,#f43f5e 45%,#7f1d2e 80%)}
+/* 用量用完充電中（看板 #311 驗收 4）：整顆球變暗，紫弧（.ag-rev，渲染器 revive 環）照常顯示「這週過了多少」；
+   名字不跟著暗（.ag-name 是按鈕的兄弟，不是子層）。卡住發熱的不是充電中，兩者狀態互斥。 */
+.ag-node.is-dim{opacity:.55}
 /* 平台與工具 */
 .ag-plat,.ag-tool,.ag-gen{width:calc(var(--ag-d,10.5) * 1%);aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
   border:2px solid currentColor;background:linear-gradient(160deg,#0b1b2c,#050a12)}
@@ -98,6 +142,9 @@
 .ag-name.is-off,.ag-chip.is-off,.ag-name.no-nm b{display:none}
 .ag-name b{font:600 clamp(9px,1.35cqw,12px)/1.2 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
 .ag-name i{font-style:normal;font-size:clamp(9px,1.25cqw,11.5px);line-height:1.3}
+/* 剩 10% 以下的名字旁「剩 N%」（看板 #311 驗收 3）：紅色粗字，跟著名字走；窄畫面名稱的 i 行本來收起來，
+   這一行例外留著（見下方 @container），紅弧＋剩幾 % 兩處都看得到。 */
+.ag-name .ag-low{color:var(--ag-bad);font-weight:700}
 /* 字會疊在連線上（貼在圓朝中心那一側時一定會）：加一圈底色的暈，線從字後面過也看得清楚 */
 .ag-name b,.ag-name i{text-shadow:0 0 2px var(--ag-bg),0 0 4px var(--ag-bg),0 0 7px var(--ag-bg)}
 /* 額外符元（名稱、狀態下面一行）：「＋42億」；每週用完、正在用額外符元時是實心標籤（字和框留 6px）。
@@ -196,6 +243,7 @@
 /* 窄畫面：名稱移到方塊下方，連線上的小標籤收起來（詳情裡都看得到）；Agent 9 個以上時圓旁邊不放名稱（圓裡有簡稱） */
 @container (max-width:520px){
   .ag-chip,.ag-name i,.ag-cmd-s,.ag-unit,.ag-plat b,.ag-tool b,.ag-name .ag-x,.ag-xt{display:none}
+  .ag-name .ag-low{display:block}
   .ag-name.nk-box b{display:block}
   .is-many .ag-name.nk-agent,.is-tight .ag-nt i.nt-c,.is-tight .ag-nt i.nt-s{display:none}
   .ag-cnt.sm{word-spacing:-.5em}
@@ -208,7 +256,7 @@
 @keyframes ag-breathe{0%,100%{opacity:.55}50%{opacity:1}}
 @keyframes ag-ping{0%{transform:scale(1);opacity:.6}100%{transform:scale(1.5);opacity:0}}
 @keyframes ag-enter{from{opacity:0;transform:translate(-50%,-50%) scale(.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
-@media (prefers-reduced-motion:reduce){.ag *{animation:none!important;transition:none!important}.ag-replay{display:none}}
+@media (prefers-reduced-motion:reduce){.ag *{animation:none!important;transition:none!important}.ag-replay{display:none}.ag-fdot{display:none}}
 
 /* 看板任務卡（#23）：小卡貼持有者節點旁；等驗收呼吸光圈、琥珀警示；任務流清單在星系下方 */
 .ag-tcard{position:absolute;transform:translate(-50%,-50%);z-index:4;display:flex;gap:4px;align-items:center;
@@ -233,7 +281,7 @@
 .ag-tflow{scroll-margin-top:60px;margin-top:16px;border-top:1px solid var(--ag-line);padding-top:12px}
 .ag-tflow-h{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .ag-tflow h3{margin:0 0 10px;color:var(--ag-hi);font-size:17px}
-.ag-h-r{display:flex;align-items:flex-end;gap:10px}
+.ag-h-r{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px}
 .ag-tsummary{display:inline-block;margin:0 0 8px;padding:6px 12px;min-height:44px;border-radius:8px;border:1.5px solid var(--ag-line,#334155);background:transparent;color:inherit;font-weight:700;text-align:left}
 .ag-tmark{font-style:normal;font-size:11px;line-height:1;padding:2px 3px;border-radius:4px;background:var(--ag-gold);color:#1a1200;font-weight:800}
 .tone-amber .ag-tmark{background:#f59e0b}
@@ -300,6 +348,11 @@
 .ag-batt.t-low{color:#fb923c;border-color:rgba(251,146,60,.65)}
 .ag-batt.t-crit{color:#f87171;border-color:rgba(248,113,113,.85);box-shadow:0 0 0 1px rgba(248,113,113,.35)}
 .ag-batt.t-dim{color:var(--ag-dim)}
+/* 右上角總電量＋下一行的「撐不撐得到重設」（看板 #311 驗收 5）：電池鈕本身兩處一字不差（見 batteryHtml 測試），
+   verdict 行放在鈕下面的 .ag-batt-w 裡，不進鈕裡。這個區塊不加 animation（公開頁測試禁 .ag-batt* 規則帶 animation）。 */
+.ag-batt-w{display:flex;flex-direction:column;align-items:flex-end;gap:2px}
+.ag-batt-v{margin:0;font-size:11.5px;line-height:1.4;color:var(--ag-ink-2);text-align:right}
+.ag-batt-v.t-ok{color:#4ade80}.ag-batt-v.t-bad{color:#f87171}
 /* 總電量趨勢圖（看板 #229）：純 SVG 折線，靜態、無動畫；寬度跟著明細欄走（viewBox 等比縮放），
    360/390/1280 都不溢出。線色跟最新電量的分級走（.t-ok 等本來就有的分級色），軸標用次要文字色。 */
 .ag-trend{margin:2px 0 0}
