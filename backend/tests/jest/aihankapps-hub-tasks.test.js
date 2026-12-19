@@ -135,6 +135,7 @@ function fakePool(initial = {}) {
                 next.pr_urls = args[1];
             } else if (sql.includes('SET coder = $2, reviewer = $3, claimed_by = $4')) {
                 [next.coder, next.reviewer, next.claimed_by, next.blocked_by, next.submitted_by, next.submitted_coder] = args.slice(1);
+                if (args.length > 7) next.requirements = args[7];
             } else {
                 [next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence, next.blocked_from, next.blocked_by, next.reviewer,
                     next.submitted_by, next.submitted_coder] = args.slice(1);
@@ -1261,12 +1262,48 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         [{ assignee: 'muse-26' }, 'code', 'claimed'],          // 程式卡用 coder
         [{ assignee: 'dot' }, 'other', 'claimed'],
         [{ assignee: 'muse-5' }, 'other', 'claimed'],           // 跟核對的人同一個
-        [{ assignee: 'muse-26' }, 'other', 'open'],            // 待接用 hub-task assign
+        [{ assignee: 'muse-5' }, 'other', 'open'],              // 待接也不能指定成核對的人
     ])('invalid assignee %j on %s/%s is refused', async (body, kind, status) => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, kind, ...(kind === 'code' ? { coder: 'muse-8' } : {}), reviewer: 'muse-5' }).expect(201);
         if (status === 'claimed') await claim(client, 1, kind === 'code' ? 'muse-8' : 'muse-13').expect(200);
         expect((await patch(client, 1, HOLDER, body).expect(400)).body.error).toBe('TASK_SHAPE');
+    });
+
+    test('12/19 急件 1557：改派時需求前三行的寫／驗／指定跟著改；欄位一樣但文字是舊人也會改寫', async () => {
+        const pool = fakePool();
+        const { client } = await setup({ holder: HOLDER, pool });
+        const requirements = '照共用設計手冊\n寫：muse-10（前端）｜驗：muse-12｜指定：muse-10\n內文提到 寫：muse-10 不動';
+        await create(client, 'commander', { ...BODY, requirements }).expect(201);
+        const res = await patch(client, 1, HOLDER, { coder: 'muse-24', reason: 'muse-10 每週剩 0%' }).expect(200);
+        expect(res.body.task).toMatchObject({ coder: 'muse-24', reviewer: 'muse-12', claimedBy: null, waitingFor: 'muse-24' });
+        expect(res.body.task.requirements).toBe('照共用設計手冊\n寫：muse-24（前端）｜驗：muse-12｜指定：muse-24\n內文提到 寫：muse-10 不動');
+        const ev = (await detail(client, 1, 'commander').expect(200)).body.events.find(e => e.note && e.note.includes('已同步'));
+        expect(ev.note).toContain('muse-10 每週剩 0%');
+        // 急件 1557 以前改派的卡：欄位已經是新人、文字還是舊人 → 同樣的 PATCH 也會把文字改寫
+        await create(client, 'commander', { ...BODY, requirements: '寫：muse-10｜驗：muse-12｜指定：muse-10' }).expect(201);
+        pool.data.tasks[1].coder = 'muse-24';
+        const healed = await patch(client, 2, HOLDER, { coder: 'muse-24' }).expect(200);
+        expect(healed.body.task.requirements).toBe('寫：muse-24｜驗：muse-12｜指定：muse-24');
+        // 已經一致就什麼都不做（不記事件）
+        const before = (await detail(client, 2, 'commander').expect(200)).body.events.length;
+        await patch(client, 2, HOLDER, { coder: 'muse-24' }).expect(200);
+        expect((await detail(client, 2, 'commander').expect(200)).body.events.length).toBe(before);
+    });
+
+    test('12/19 急件 1557：待接的非程式卡用 assignee 改指定的人（只改文字、不佔名額），沒有指定的補在第一行', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, kind: 'other', requirements: '執行：muse-13｜核對：muse-5\n每小時上架', reviewer: 'muse-5' }).expect(201);
+        const res = await patch(client, 1, HOLDER, { assignee: 'muse-26', reason: 'muse-13 離線' }).expect(200);
+        expect(res.body.task).toMatchObject({ status: 'open', claimedBy: null, waitingFor: 'muse-26' });
+        expect(res.body.task.requirements).toBe('執行：muse-26｜核對：muse-5\n每小時上架');
+        const ev = (await detail(client, 1, 'commander').expect(200)).body.events.find(e => e.note && e.note.includes('指定: muse-13→muse-26'));
+        expect(ev.note).toContain('muse-13 離線');
+        await claim(client, 1, 'muse-26').expect(200);
+        await create(client, 'commander', { ...BODY, kind: 'other', requirements: '盤點素材' }).expect(201);
+        const added = await patch(client, 2, HOLDER, { assignee: 'muse-7' }).expect(200);
+        expect(added.body.task.requirements).toBe('指定：muse-7｜盤點素材');
+        expect(added.body.task.waitingFor).toBe('muse-7');
     });
 
     test('accepted/cancelled cards cannot be patched', async () => {

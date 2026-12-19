@@ -202,6 +202,28 @@ function parseRoles(requirements) {
     // the executor is whoever claims the card, so 執行 is not stored as coder.
     return { coder: find(/(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/), reviewer: find(/(?:^|[｜|])\s*(?:審|驗|核對)：\s*(muse-\d+)/) };
 }
+// 12/19 急件 1557：改派只改欄位，需求前三行的「寫：／驗：／指定：」還是舊人（需求建卡後改不了），巡檢、muse、值班照文字
+//   讀到舊人——#302 改派 muse-24 後，巡檢照「指定：muse-10」報「指定給用量用完的人」55 分鐘，值班也沒辦法消掉。
+//   → 改派時把前三行裡的角色同步改寫成欄位現在的人：只換 muse 代號，其他字不動；非程式卡沒有指定的人就在第一行前面補上。
+const EXECUTOR_RE = /((?:^|[｜|])\s*(?:指定|執行)[：:]\s*)(muse-\d+)/;
+function namedExecutor(requirements) {
+    for (const line of String(requirements || '').split('\n', ROLE_LINES)) { const m = EXECUTOR_RE.exec(line); if (m) return m[2]; }
+    return null;
+}
+function syncRoleLines(requirements, { coder, reviewer, executor }) {
+    const lines = String(requirements || '').split('\n');
+    const n = Math.min(ROLE_LINES, lines.length);
+    const swap = (line, re, who) => (who ? line.replace(re, (m, pre) => pre + who) : line);
+    let hasExecutor = false;
+    for (let i = 0; i < n; i++) {
+        let line = swap(lines[i], /((?:^|[｜|])\s*寫[：:]\s*)(?:dot|muse-\d+)/, coder);
+        line = swap(line, /((?:^|[｜|])\s*(?:審|驗|核對)[：:]\s*)muse-\d+/, reviewer);
+        if (EXECUTOR_RE.test(line)) hasExecutor = true;
+        lines[i] = swap(line, EXECUTOR_RE, executor);
+    }
+    if (executor && !hasExecutor) lines[0] = `指定：${executor}｜${lines[0]}`;
+    return lines.join('\n');
+}
 // Cards created before the line-2 fix kept reviewer null although the requirements name one: read it from there
 // (never the writer), and the next transition stores it, so the card heals itself.
 function withNamedRoles(task) {
@@ -519,7 +541,7 @@ function waitingFor(task, holder = null) {
     task = withNamedRoles(task);
     if (TERMINAL.includes(task.status)) return null;
     const museCoder = task.coder && task.coder !== 'dot' ? task.coder : null;
-    if (task.status === 'open') return museCoder || 'muse';
+    if (task.status === 'open') return museCoder || (task.kind !== 'code' && namedExecutor(task.requirements)) || 'muse';
     if (task.status === 'awaiting_acceptance') return holder || 'commander';
     if (task.status === 'coding') return task.coder;
     // 12/17: reviewing = PR sent, waiting for the merge (the seat); verifying = the verifier's E2E after the merge.
@@ -764,7 +786,7 @@ async function addPrUrl(pool, id, actor, body, now, holder = null) {
 // 12/19 急件 1539：非程式卡（例行、營運、驗證）沒有 coder，已接的人用完額度時值班換不了執行的人
 //   （PATCH coder 一律 400 TASK_SHAPE，claimedBy 留在舊人，新人 claim 被擋、或兩邊各跑一份）。
 //   → 非程式卡可帶 assignee：已接（或之後狀態）的卡把 claimedBy 換給新的 muse，舊人失去轉狀態的權限；
-//   程式卡照舊用 coder。待接的卡不用換（hub-task assign 叫指定的人接就好）。
+//   程式卡照舊用 coder。待接的卡帶 assignee 只改需求第一行的「指定：」（急件 1557），由指定的人自己 claim。
 function roleUpdateInput(task, actor, body, holder = null) {
     if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
     shape(body, ['coder', 'reviewer', 'assignee', 'reason']);
@@ -776,8 +798,7 @@ function roleUpdateInput(task, actor, body, holder = null) {
         if (task.kind === 'code' || body.coder !== undefined) {
             fail('TASK_SHAPE', { reason: 'use_coder_for_code', field: 'assignee', example: { coder: body.assignee } });
         }
-        if (task.status === 'open') fail('TASK_SHAPE', { reason: 'assignee_needs_claimed', field: 'assignee' });
-        assignee = body.assignee;
+        assignee = body.assignee;   // 待接的卡只改指定的人（需求第一行），已接之後 claimedBy 跟著換
     }
     const coder = body.coder === undefined ? task.coder : body.coder;
     const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
@@ -798,8 +819,12 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
         const input = roleUpdateInput(task, actor, body, holder);
+        const executor = input.assignee || (task.kind === 'code' && input.coder && input.coder !== 'dot' ? input.coder : null);
+        const requirements = syncRoleLines(task.requirements, { coder: input.coder, reviewer: input.reviewer, executor });
+        // 欄位沒變、文字也已經跟欄位一致才是什麼都不做；欄位一樣但文字還是舊人（急件 1557 以前改派的卡）照樣改寫
         if (input.coder === task.coder && input.reviewer === (task.reviewer ?? null) &&
-            (!input.assignee || input.assignee === task.claimed_by)) {
+            (!input.assignee || input.assignee === task.claimed_by || (task.status === 'open' && input.assignee === namedExecutor(task.requirements))) &&
+            requirements === task.requirements) {
             return present(task, now(), holder);
         }
         let claimedBy = task.claimed_by;
@@ -827,12 +852,15 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         const submittedCoder = task.submitted_coder ??
             (awaiting ? (task.coder || (task.kind === 'code' ? 'dot' : null)) : null);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET coder = $2, reviewer = $3, claimed_by = $4,
-            blocked_by = $5, submitted_by = $6, submitted_coder = $7, updated_at = clock_timestamp()
+            blocked_by = $5, submitted_by = $6, submitted_coder = $7, requirements = $8, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`,
-        [id, input.coder, input.reviewer, claimedBy, blockedBy, submittedBy, submittedCoder])).rows[0];
+        [id, input.coder, input.reviewer, claimedBy, blockedBy, submittedBy, submittedCoder, requirements])).rows[0];
+        const who = task.status === 'open'
+            ? (input.assignee ? ' 指定: ' + (namedExecutor(task.requirements) || '無') + '→' + input.assignee : '')
+            : (input.assignee ? ' 執行: ' + (task.claimed_by || '無') + '→' + input.assignee : '');
         const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
-            ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') +
-            (input.assignee ? ' 執行: ' + (task.claimed_by || '無') + '→' + input.assignee : '') +
+            ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') + who +
+            (requirements !== task.requirements ? '（需求前三行的寫／驗／指定已同步）' : '') +
             (input.reason ? ' 原因：' + input.reason : '');
         updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
         return present(updated, now(), holder);
