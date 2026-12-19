@@ -1498,3 +1498,9 @@
   applySplit(false);
   boot();
 })();
+
+/* #293 ux helpers: loaded dynamically so index.html script/style lists stay stable */
+(function () {
+  var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hub-ux293.css'; document.head.appendChild(l);
+  var s = document.createElement('script'); s.src = 'hub-ux293.js'; document.body.appendChild(s);
+})();
