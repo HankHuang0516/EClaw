@@ -121,7 +121,20 @@
     });
     node.parentNode.replaceChild(frag, node);
   }
+  function addNativeCopy(root) {
+    if (!root.querySelectorAll) return;
+    root.querySelectorAll('a[href]').forEach(function (a) {
+      if (a.dataset.hubCopy || a.classList.contains('hub-link-all')) return;
+      a.dataset.hubCopy = '1';
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'hub-link-copy'; btn.textContent = '複製';
+      btn.setAttribute('aria-label', '複製連結：' + a.href);
+      btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); copyText(a.href, btn); });
+      if (a.parentNode) a.parentNode.insertBefore(btn, a.nextSibling);
+    });
+  }
   function scan(root) {
+    addNativeCopy(root);
     if (!root || !document.createTreeWalker) return;
     var walker = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */, {
       acceptNode: function (node) {
