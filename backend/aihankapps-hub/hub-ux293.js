@@ -177,6 +177,7 @@
           // keeps typed drafts in memory only and nothing reaches
           // sessionStorage until another module happens to verify.
           if (data.me && window.HubDrafts) window.HubDrafts.verify(data.me, 'tasks');
+          if (data.me) flushFallbackDrafts();
         }
         return tasksCache || [];
       })
@@ -322,6 +323,49 @@
       doomed.forEach(function (k) { localStorage.removeItem(k); });
     } catch (e) {}
   }
+
+  // Fallback draft store (muse-8 formal E2E, 2nd return): when the chat
+  // surface answers 403 (non-holder session), HubDrafts marks the whole
+  // commander area forbidden and set() silently drops typed text, so the
+  // visible commander box saved nothing to sessionStorage and reload
+  // restored nothing. This identity-keyed sessionStorage fallback keeps
+  // only text the current verified identity typed into a visible field:
+  // restored only for the same identity, cleared on send/401/logout.
+  var fallbackPending = {}; // key -> value typed before identity known
+  var fallbackFields = []; // {field, key}
+  function fallbackKey(key) { return 'hub293-draft:' + tasksMe + ':' + key; }
+  function fallbackSave(key, value) {
+    if (!tasksMe) { if (value) fallbackPending[key] = value; else delete fallbackPending[key]; return; }
+    try {
+      if (value && !(window.HubDrafts && window.HubDrafts.looksCredential(value))) {
+        sessionStorage.setItem(fallbackKey(key), value);
+      } else sessionStorage.removeItem(fallbackKey(key));
+    } catch (e) {}
+  }
+  function fallbackRestore(entry) {
+    if (!tasksMe || entry.field.value) return;
+    try {
+      var v = sessionStorage.getItem(fallbackKey(entry.key));
+      if (v) entry.field.value = v;
+    } catch (e) {}
+  }
+  function flushFallbackDrafts() {
+    Object.keys(fallbackPending).forEach(function (key) { fallbackSave(key, fallbackPending[key]); });
+    fallbackPending = {};
+    fallbackFields = fallbackFields.filter(function (e) { return e.field.isConnected; });
+    fallbackFields.forEach(fallbackRestore);
+  }
+  function clearFallbackDrafts() {
+    fallbackPending = {};
+    try {
+      var doomed = [];
+      for (var i = 0; i < sessionStorage.length; i++) {
+        var k = sessionStorage.key(i);
+        if (k && k.indexOf('hub293-draft:') === 0) doomed.push(k);
+      }
+      doomed.forEach(function (k) { sessionStorage.removeItem(k); });
+    } catch (e) {}
+  }
   function drafts(root) {
     if (!window.HubDrafts) return;
     (root || document).querySelectorAll(
@@ -336,16 +380,26 @@
       // Programmatic clear after a successful send fires no input event:
       // if the field was typed in and then emptied by the app, drop the draft.
       var typed = false;
-      field.addEventListener('input', function () { typed = field.value !== ''; });
+      var entry = { field: field, key: key };
+      fallbackFields.push(entry);
+      fallbackRestore(entry);
+      field.addEventListener('input', function () {
+        typed = field.value !== '';
+        fallbackSave(key, field.value);
+      });
       var form = field.closest('form');
       if (form) form.addEventListener('submit', function () {
         setTimeout(function () {
-          if (!field.value) { window.HubDrafts.set(key, ''); typed = false; }
+          if (!field.value) { window.HubDrafts.set(key, ''); fallbackSave(key, ''); typed = false; }
         }, 600);
       });
       var watcher = setInterval(function () {
         if (!field.isConnected) { clearInterval(watcher); return; }
-        if (typed && field.value === '') { window.HubDrafts.set(key, ''); typed = false; }
+        // A 403 area-clear blanks bound fields after restore; re-restore
+        // from the fallback (manual delete clears the fallback first, so
+        // deleted text never resurrects).
+        if (!field.value) fallbackRestore(entry);
+        if (typed && field.value === '') { window.HubDrafts.set(key, ''); fallbackSave(key, ''); typed = false; }
       }, 800);
     });
   }
@@ -389,7 +443,7 @@
       progress(1);
       return orig.apply(null, args).then(function (res) {
         progress(-1);
-        if (res.status === 401 && window.HubDrafts) window.HubDrafts.clear();
+        if (res.status === 401) { if (window.HubDrafts) window.HubDrafts.clear(); clearFallbackDrafts(); }
         if (userWrite) toast(res.ok ? '已送出' : '送出失敗（' + res.status + '），草稿已保留',
           res.ok ? null : function () { lastGestureAt = Date.now(); window.fetch.apply(null, args); });
         return res;
@@ -412,8 +466,9 @@
     loadTasks(); // verify identity early so drafts land in sessionStorage
     document.addEventListener('click', function (ev) {
       var t = ev.target && ev.target.closest && ev.target.closest('button, a');
-      if (t && window.HubDrafts && (/logout/i.test(t.dataset.act || '') || (t.textContent || '').trim() === '登出')) {
-        window.HubDrafts.clear();
+      if (t && (/logout/i.test(t.dataset.act || '') || (t.textContent || '').trim() === '登出')) {
+        if (window.HubDrafts) window.HubDrafts.clear();
+        clearFallbackDrafts();
       }
     }, true);
   }
