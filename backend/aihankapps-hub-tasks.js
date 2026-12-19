@@ -697,6 +697,27 @@ async function claim(pool, id, actor, now, holder = null) {
     }).catch(constraintError);
 }
 
+// 12/20 卡點 #216：需求寫了要截圖，卡上卻 0 個附件就交件。值班判讀後才退回 verifying 補附件，
+// 這張卡多停了 1.5 小時。12/19 有 10 張以上同樣情形（#216、#269、#282、#285、#286、#287、#300、#308…），
+// 每次多停 0.5～1.5 小時。→ 交件（轉 awaiting_acceptance）時就擋下：需求或驗收寫到截圖、卡上 0 個附件、
+// evidence 也沒附件連結，回 409 並說明怎麼上傳。截圖附在別張卡上，就在 evidence 貼附件連結；
+// 確定不用截圖，就在 evidence 寫「免截圖：理由」。
+const SHOT_WANTED = /截圖|screenshot/i;
+const SHOT_WAIVED = /(?:免|不用|不需要?|無需)截圖/;
+const SHOT_LINKED = /\/attachments\/\d+|附件\s*#?\s*\d{2,}/;
+async function requireScreenshots(client, task, next, holder) {
+    const asked = `${task.requirements || ''}\n${task.acceptance || ''}`;
+    if (!SHOT_WANTED.test(asked) || SHOT_WAIVED.test(asked)) return;
+    const evidence = String(next.evidence || '');
+    if (SHOT_LINKED.test(evidence) || SHOT_WAIVED.test(evidence)) return;
+    const usage = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [task.id])).rows[0];
+    if (Number(usage && usage.n) > 0) return;
+    fail('TASK_TRANSITION', transitionDetail(task, 'awaiting_acceptance', 'screenshots_not_attached', holder, {
+        missingFields: ['attachments'],
+        hint: `需求寫到截圖，卡上附件 0 張：先 POST /api/aihankapps/hub/tasks/${task.id}/attachments 上傳截圖（PNG／JPEG／WebP，單檔 2 MB 內），再帶 evidence 交件；截圖附在別張卡就在 evidence 貼附件連結；確定不用截圖在 evidence 寫「免截圖：理由」`,
+    }));
+}
+
 async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage, holder = null) {
     const input = transitionInput(body);
     if (actor === 'duet-ro') fail('TASK_TRANSITION');
@@ -707,6 +728,9 @@ async function transition(pool, id, actor, body, now, sendMessage = mailbox.send
         if (!task) fail('TASK_NOT_FOUND');
         const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
         if (unchanged) return present(task, now(), holder);
+        if (next.status === 'awaiting_acceptance' && !['awaiting_acceptance', 'blocked'].includes(task.status)) {
+            await requireScreenshots(client, task, next, holder);
+        }
         // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
         // refusing it would strand the card. Only claiming new work checks the slot.
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,

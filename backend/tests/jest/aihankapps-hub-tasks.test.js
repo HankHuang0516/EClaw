@@ -1907,3 +1907,45 @@ describe('idempotent create (12/19 escalate 1761: #333-#336 created 4 times 2 se
         expect(pool.data.tasks).toHaveLength(4);
     });
 });
+
+describe('12/20 卡點 #216：需求寫了要截圖、卡上 0 個附件，交件就擋（12/19 有 10 張以上被值班退回補附件）', () => {
+    const EXEC = 'muse-13';
+    const CHECKER = 'muse-5';
+    const HOLDER = 'muse-10';
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('fake-png-body')]);
+    const upload = (client, id, actor) => client.post(API + '/' + id + '/attachments?filename=shot.png')
+        .set(auth(actor)).set('Content-Type', 'image/png').send(png);
+    const card = requirements => ({ title: '驗證卡', requirements: '執行：' + EXEC + '｜核對：' + CHECKER + '\n' + requirements,
+        acceptance: '核對通過', kind: 'verify' });
+
+    test('需求要截圖：沒附件、沒連結 → 409 並說怎麼上傳；上傳後、貼別張卡的附件連結、寫免截圖都放行', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', card('三尺寸截圖貼中樞附件連結')).expect(201);
+        await claim(client, 1, EXEC).expect(200);
+        const refused = await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '截圖在 /tmp/shots/a.png' }).expect(409);
+        expect(refused.body.detail).toMatchObject({ reason: 'screenshots_not_attached', targetStatus: 'awaiting_acceptance',
+            missingFields: ['attachments'] });
+        expect(refused.body.detail.hint).toMatch(/\/api\/aihankapps\/hub\/tasks\/1\/attachments/);
+        expect(refused.body.detail.hint).toMatch(/免截圖/);
+        await upload(client, 1, EXEC).expect(201);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '逐條核對通過，截圖見附件' }).expect(200);
+
+        await create(client, 'commander', card('附截圖')).expect(201);
+        await claim(client, 2, EXEC).expect(200);
+        await move(client, 2, CHECKER, 'awaiting_acceptance', { evidence: '截圖：/api/aihankapps/hub/tasks/1/attachments/1' }).expect(200);
+
+        await create(client, 'commander', card('附截圖（UI 沒變就免）')).expect(201);
+        await claim(client, 3, EXEC).expect(200);
+        await move(client, 3, CHECKER, 'awaiting_acceptance', { evidence: '只改資料檔，免截圖：畫面沒變' }).expect(200);
+    });
+
+    test('需求沒寫截圖、或寫「不用截圖」：照舊放行', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', card('核對數字')).expect(201);
+        await claim(client, 1, EXEC).expect(200);
+        await move(client, 1, CHECKER, 'awaiting_acceptance', { evidence: '數字全對' }).expect(200);
+        await create(client, 'commander', card('核對數字，不用截圖')).expect(201);
+        await claim(client, 2, EXEC).expect(200);
+        await move(client, 2, CHECKER, 'awaiting_acceptance', { evidence: '數字全對' }).expect(200);
+    });
+});
