@@ -1150,8 +1150,11 @@
   });
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
-    const h = (location.hash || '').replace(/^#/, '');
+    const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
     if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (VIEWS.some(v => v[0] === h)) { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
+    // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
+    // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
+    if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';
   }
 
   // ---- 浮層：選單、搜尋、說明 ---------------------------------------------------
