@@ -11,3 +11,30 @@ describe('hub ux293 link helpers', () => {
     expect(m.brokenReason({ getAttribute: () => '/ok', dataset: {}, href: 'https://x.test/ok' })).toBe('');
   });
 });
+describe('hub ux293 muse-8 return fixes', () => {
+  test('background writes never toast, user writes do', () => {
+    expect(m.isUserWrite('POST', '/api/aihankapps/hub/tasks/1/note', false, 100)).toBe(true);
+    expect(m.isUserWrite('POST', '/api/aihankapps/hub/tasks/1/note', false, 60000)).toBe(false);
+    expect(m.isUserWrite('POST', '/api/aihankapps/hub/alerts/read', false, 100)).toBe(false);
+    expect(m.isUserWrite('PUT', '/api/aihankapps/hub/presence', false, 100)).toBe(false);
+    expect(m.isUserWrite('POST', '/api/x', true, 100)).toBe(false);
+    expect(m.isUserWrite('GET', '/api/x', false, 100)).toBe(false);
+  });
+  test('safeHref blocks javascript:', () => {
+    expect(m.safeHref('javascript:alert(1)')).toBe('#');
+    expect(m.safeHref('https://x.test/a')).toBe('https://x.test/a');
+    expect(m.safeHref('#tasks')).toBe('#tasks');
+  });
+  const tasks = [
+    { id: 293, title: 'UX fix', status: 'blocked', waitingFor: 'muse-7', lastEventAt: 200, prUrls: ['https://github.com/a/b/pull/1'] },
+    { id: 1, title: 'other', status: 'awaiting_acceptance', waitingFor: 'hank', lastEventAt: 50 }
+  ];
+  test('inbox counts from real task list', () => {
+    expect(m.inboxCounts(tasks, 'muse-7', 100)).toEqual({ unread: 1, hank: 1, acceptance: 1, blocked: 1 });
+  });
+  test('search covers id, title and PR links', () => {
+    expect(m.searchTasks(tasks, '293')).toHaveLength(1);
+    expect(m.searchTasks(tasks, 'pull/1')).toHaveLength(1);
+    expect(m.searchTasks(tasks, '<b>zzz</b>')).toHaveLength(0);
+  });
+});

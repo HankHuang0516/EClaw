@@ -1,7 +1,14 @@
 /* global window, document, localStorage, navigator, location, MutationObserver */
 /* Hub UX improvements (#293): link tools, search, recent/pins, inbox,
-   mobile nav, draft autosave, toast/skeleton. No credentials are stored:
-   drafts skip password fields and credential-looking values. */
+   mobile nav, draft autosave, toast/skeleton.
+   Security notes (muse-8 return fixes):
+   - All user/API text is rendered with textContent, never innerHTML.
+   - Drafts go through HubDrafts (#70): sessionStorage only, keyed by the
+     verified identity, cleared on logout/401. Legacy localStorage drafts
+     from the first batch are purged on load. Cross-device sync of
+     recent/pins still needs a backend API (next batch); they stay local.
+   - Fetch toasts only fire for user-initiated writes. Background,
+     polling and automatic writes never toast (opt-out header below). */
 (function () {
   'use strict';
   var LS = { get: function (k, d) { try { var v = localStorage.getItem('hub293.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -35,16 +42,65 @@
     if (exp && exp < Date.now()) return '連結已到期';
     return '';
   }
+  // Only http(s), hash and same-site relative hrefs may be rendered as links.
+  function safeHref(href) {
+    var h = String(href || '');
+    if (/^https?:\/\//i.test(h) || h.charAt(0) === '#' || h.charAt(0) === '/') return h;
+    return '#';
+  }
+  // Background/polling/automatic writes must not toast. A write counts as
+  // user-initiated only when a real gesture happened just before it and the
+  // URL is not a known background endpoint. Callers can also opt out with
+  // header 'X-Hub293-Silent: 1' (stripped before the request is sent).
+  var BACKGROUND_URL = /\/(read|seen|ack|heartbeat|poll|telemetry|presence|mark-read|last-seen)(\/|\?|$)/i;
+  function isUserWrite(method, url, silent, gestureAgeMs) {
+    if (!method || method === 'GET' || method === 'HEAD') return false;
+    if (silent) return false;
+    if (BACKGROUND_URL.test(String(url || ''))) return false;
+    return gestureAgeMs != null && gestureAgeMs >= 0 && gestureAgeMs <= 2000;
+  }
+  function taskText(t) {
+    return [t.id, '#' + t.id, t.title, t.requirements, t.acceptance, t.status,
+      t.waitingFor, t.claimedBy, t.coder, t.reviewer,
+      (t.prUrls || []).join(' '), t.currentPrUrl].filter(Boolean).join(' ');
+  }
+  function searchTasks(tasks, needle) {
+    var n = String(needle || '').trim().toLowerCase();
+    if (!n) return [];
+    return (tasks || []).filter(function (t) {
+      return taskText(t).toLowerCase().indexOf(n) >= 0;
+    }).slice(0, 30).map(function (t) {
+      return { href: '#tasks', title: '#' + t.id + ' ' + (t.title || '') + '（' + (t.status || '') + '）', taskId: t.id };
+    });
+  }
+  // Inbox counts come from the real task list, never from page text.
+  function inboxCounts(tasks, me, seenAt) {
+    var list = tasks || [];
+    var mine = function (t) { return me && t.waitingFor === me; };
+    return {
+      unread: list.filter(function (t) { return mine(t) && (t.lastEventAt || 0) > (seenAt || 0); }).length,
+      hank: list.filter(function (t) { return /^(hank|admin|commander)$/.test(t.waitingFor || ''); }).length,
+      acceptance: list.filter(function (t) { return t.status === 'awaiting_acceptance'; }).length,
+      blocked: list.filter(function (t) { return t.status === 'blocked'; }).length
+    };
+  }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { linkType: linkType, shorten: shorten, brokenReason: brokenReason };
+    module.exports = { linkType: linkType, shorten: shorten, brokenReason: brokenReason,
+      safeHref: safeHref, isUserWrite: isUserWrite, searchTasks: searchTasks, inboxCounts: inboxCounts };
     return;
   }
 
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
   function toast(msg, retry) {
     var box = document.getElementById('hub293-toasts');
-    if (!box) { box = document.createElement('div'); box.id = 'hub293-toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
-    var t = document.createElement('div'); t.className = 'hub293-toast'; t.textContent = msg;
-    if (retry) { var b = document.createElement('button'); b.type = 'button'; b.textContent = '重試'; b.onclick = function () { t.remove(); retry(); }; t.appendChild(b); }
+    if (!box) { box = el('div'); box.id = 'hub293-toasts'; box.setAttribute('aria-live', 'polite'); document.body.appendChild(box); }
+    var t = el('div', 'hub293-toast', msg);
+    if (retry) { var b = el('button', '', '重試'); b.type = 'button'; b.onclick = function () { t.remove(); retry(); }; t.appendChild(b); }
     box.appendChild(t); setTimeout(function () { t.remove(); }, retry ? 10000 : 3500);
   }
   function copy(text) {
@@ -57,6 +113,12 @@
       ta.remove();
     }
   }
+  function skeleton(container, rows) {
+    container.textContent = '';
+    container.setAttribute('aria-busy', 'true');
+    for (var i = 0; i < (rows || 3); i++) container.appendChild(el('div', 'hub293-skeleton'));
+  }
+  function unskeleton(container) { container.removeAttribute('aria-busy'); }
 
   // 1-4: link copy / shorten / type+domain+expiry / broken handling.
   // Scope: ONLY links inside card comment/note content
@@ -71,22 +133,20 @@
       var href = a.href, text = a.textContent.trim();
       if (text.length > 48 && /^https?:/.test(text)) { a.title = href; a.textContent = shorten(text); }
       var reason = brokenReason(a);
-      var meta = document.createElement('span'); meta.className = 'hub293-linkmeta';
+      var meta = el('span', 'hub293-linkmeta');
       var exp = expiryOf(a);
       meta.textContent = ' ' + linkType(href) + (domainOf(href) ? ' · ' + domainOf(href) : '')
         + (exp ? ' · 到期 ' + new Date(exp).toLocaleString() + (exp - Date.now() < 864e5 && exp > Date.now() ? '（快到期）' : '') : '');
       if (exp && exp - Date.now() < 864e5) meta.classList.add('is-warn');
       a.after(meta);
-      var btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'hub293-copy'; btn.textContent = '複製';
-      btn.setAttribute('aria-label', '複製連結');
+      var btn = el('button', 'hub293-copy', '複製');
+      btn.type = 'button'; btn.setAttribute('aria-label', '複製連結');
       btn.onclick = function (ev) { ev.preventDefault(); ev.stopPropagation(); copy(href); };
       meta.after(btn);
       if (reason) {
         a.classList.add('hub293-broken'); a.setAttribute('aria-disabled', 'true');
-        var note = document.createElement('span'); note.className = 'hub293-broken-note';
-        note.textContent = ' ' + reason + ' ';
-        var fix = document.createElement('button'); fix.type = 'button'; fix.textContent = '回報/重新取得';
+        var note = el('span', 'hub293-broken-note', ' ' + reason + ' ');
+        var fix = el('button', '', '回報/重新取得'); fix.type = 'button';
         fix.onclick = function () { toast('已記錄失效連結，請重新整理或聯絡值班重新取得'); location.reload(); };
         note.appendChild(fix); btn.after(note);
         a.addEventListener('click', function (ev) { ev.preventDefault(); toast(reason); });
@@ -94,107 +154,231 @@
     });
   }
 
-  // 5-7: search + recent/pins + inbox panel
+  // 5-7: search + recent/pins + inbox panel. Search and inbox counts use
+  // the hub tasks API (real card list), falling back to DOM hits offline.
+  var tasksCache = null, tasksCacheAt = 0, tasksMe = null;
+  function loadTasks() {
+    if (tasksCache && Date.now() - tasksCacheAt < 30000) return Promise.resolve(tasksCache);
+    return fetch('/api/aihankapps/hub/tasks', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (data && Array.isArray(data.tasks)) {
+          tasksCache = data.tasks; tasksCacheAt = Date.now(); tasksMe = data.me || tasksMe;
+        }
+        return tasksCache || [];
+      })
+      .catch(function () { return tasksCache || []; });
+  }
   function panel() {
     var p = document.getElementById('hub293-panel');
     if (p) { p.remove(); return; }
-    p = document.createElement('section'); p.id = 'hub293-panel'; p.setAttribute('aria-label', '搜尋與收件匣');
-    var recent = LS.get('recent', []), pins = LS.get('pins', []);
-    var bodyText = document.body.innerText || '';
-    var counts = { '未讀': (bodyText.match(/未讀/g) || []).length, '等 Hank': (bodyText.match(/等\s*Hank|waitingFor[^\n]*hank/gi) || []).length,
-      '等驗收': (bodyText.match(/等驗收|awaiting_acceptance/g) || []).length, '卡住': (bodyText.match(/卡住|blocked/g) || []).length };
-    p.innerHTML = '<div class="hub293-panel-head"><strong>搜尋 / 等我處理</strong>'
-      + Object.keys(counts).map(function (k) { return '<button type="button" data-q="' + k + '">' + k + ' <span class="hub293-badge">' + counts[k] + '</span></button>'; }).join('')
-      + '<button type="button" id="hub293-close" aria-label="關閉">×</button></div>'
-      + '<input id="hub293-q" type="search" placeholder="搜卡號、標題、留言、連結、PR" aria-label="全站搜尋">'
-      + '<div id="hub293-results"></div>'
-      + '<h3>收藏/釘選</h3><div id="hub293-pins"></div><h3>最近看過</h3><div id="hub293-recent"></div>';
+    p = el('section'); p.id = 'hub293-panel'; p.setAttribute('aria-label', '搜尋與收件匣');
+    var head = el('div', 'hub293-panel-head');
+    head.appendChild(el('strong', '', '搜尋 / 等我處理'));
+    var filters = [['unread', '未讀'], ['hank', '等 Hank'], ['acceptance', '等驗收'], ['blocked', '卡住']];
+    var badges = {};
+    filters.forEach(function (f) {
+      var b = el('button', '', f[1] + ' '); b.type = 'button'; b.dataset.filter = f[0];
+      var badge = el('span', 'hub293-badge', '…');
+      badges[f[0]] = badge; b.appendChild(badge); head.appendChild(b);
+    });
+    var close = el('button', '', '×'); close.type = 'button'; close.setAttribute('aria-label', '關閉');
+    close.onclick = function () { p.remove(); };
+    head.appendChild(close);
+    var q = el('input'); q.id = 'hub293-q'; q.type = 'search';
+    q.placeholder = '搜卡號、標題、留言、連結、PR'; q.setAttribute('aria-label', '全站搜尋');
+    var results = el('div'); results.id = 'hub293-results';
+    var pinsBox = el('div'); pinsBox.id = 'hub293-pins';
+    var recentBox = el('div'); recentBox.id = 'hub293-recent';
+    p.append(head, q, results, el('h3', '', '收藏/釘選'), pinsBox,
+      el('h3', '', '最近看過'), recentBox,
+      el('p', 'hub293-note', '收藏/最近目前只存在這台裝置，跨裝置同步待後端批次。'));
     document.body.appendChild(p);
-    var list = function (el, items) {
-      el.innerHTML = items.length ? '' : '<p>（空）</p>';
+
+    function list(box, items) {
+      box.textContent = '';
+      if (!items.length) { box.appendChild(el('p', '', '（空）')); return; }
       items.forEach(function (it) {
-        var row = document.createElement('div');
-        var a = document.createElement('a'); a.href = it.href; a.textContent = shorten(it.title || it.href, 60);
-        var pin = document.createElement('button'); pin.type = 'button'; pin.textContent = '釘選';
-        pin.onclick = function () { var ps = LS.get('pins', []); if (!ps.some(function (x) { return x.href === it.href; })) ps.unshift(it); LS.set('pins', ps.slice(0, 30)); toast('已釘選'); };
-        row.append(a, pin); el.appendChild(row);
+        var row = el('div');
+        var a = el('a', '', shorten(it.title || it.href, 60));
+        a.href = safeHref(it.href);
+        var pin = el('button', '', '釘選'); pin.type = 'button';
+        pin.onclick = function () {
+          var ps = LS.get('pins', []);
+          if (!ps.some(function (x) { return x.href === it.href; })) ps.unshift({ href: it.href, title: it.title });
+          LS.set('pins', ps.slice(0, 30)); toast('已釘選');
+        };
+        row.append(a, pin); box.appendChild(row);
       });
-    };
-    list(p.querySelector('#hub293-pins'), pins);
-    list(p.querySelector('#hub293-recent'), recent);
-    p.querySelector('#hub293-close').onclick = function () { p.remove(); };
-    var q = p.querySelector('#hub293-q'), results = p.querySelector('#hub293-results');
-    function search() {
-      var needle = q.value.trim().toLowerCase(); results.innerHTML = '';
-      if (!needle) return;
-      var seen = {}, hits = [];
-      document.querySelectorAll('a[href], [data-task-id], article, li, .card, tr').forEach(function (el) {
-        var t = (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
-        if (!t || t.toLowerCase().indexOf(needle) < 0) return;
-        var a = el.tagName === 'A' ? el : el.querySelector('a[href]');
-        var href = a ? a.href : location.href.split('#')[0] + '#' + (el.id || '');
-        if (seen[href + t.slice(0, 40)]) return; seen[href + t.slice(0, 40)] = 1;
-        hits.push({ href: href, title: t.slice(0, 120) });
-      });
-      list(results, hits.slice(0, 30));
-      if (!hits.length) results.innerHTML = '<p>找不到「' + needle + '」</p>';
     }
-    q.addEventListener('input', search);
-    p.querySelectorAll('[data-q]').forEach(function (b) { b.onclick = function () { q.value = b.dataset.q.replace('等 Hank', 'Hank'); search(); }; });
+    list(pinsBox, LS.get('pins', []));
+    list(recentBox, LS.get('recent', []));
+
+    function refreshBadges() {
+      return loadTasks().then(function (tasks) {
+        var counts = inboxCounts(tasks, tasksMe, LS.get('seenAt', 0));
+        Object.keys(badges).forEach(function (k) { badges[k].textContent = String(counts[k]); });
+        return tasks;
+      });
+    }
+    skeleton(results, 3);
+    refreshBadges().then(function () { unskeleton(results); results.textContent = ''; });
+
+    function showTasks(tasks, emptyText) {
+      unskeleton(results);
+      if (!tasks.length) { results.textContent = ''; results.appendChild(el('p', '', emptyText)); return; }
+      list(results, tasks.map(function (t) {
+        return { href: '#tasks', title: '#' + t.id + ' ' + (t.title || '') + '（' + (t.status || '') + '）' };
+      }));
+    }
+    head.querySelectorAll('[data-filter]').forEach(function (b) {
+      b.onclick = function () {
+        skeleton(results, 3);
+        loadTasks().then(function (tasks) {
+          var f = b.dataset.filter, seenAt = LS.get('seenAt', 0);
+          var picked = tasks.filter(function (t) {
+            if (f === 'unread') return tasksMe && t.waitingFor === tasksMe && (t.lastEventAt || 0) > seenAt;
+            if (f === 'hank') return /^(hank|admin|commander)$/.test(t.waitingFor || '');
+            if (f === 'acceptance') return t.status === 'awaiting_acceptance';
+            return t.status === 'blocked';
+          });
+          if (f === 'unread') { LS.set('seenAt', Date.now()); refreshBadges(); }
+          showTasks(picked, '目前沒有這類卡片');
+        });
+      };
+    });
+
+    var searchSeq = 0;
+    function search() {
+      var needle = q.value.trim(), seq = ++searchSeq;
+      if (!needle) { results.textContent = ''; return; }
+      skeleton(results, 3);
+      loadTasks().then(function (tasks) {
+        if (seq !== searchSeq) return;
+        var hits = searchTasks(tasks, needle);
+        // DOM hits cover loaded comments/links the list API does not carry.
+        var seen = {};
+        hits.forEach(function (h) { seen[h.title] = 1; });
+        document.querySelectorAll('.task-history .task-multiline, a[href]').forEach(function (node) {
+          if (node.closest('#hub293-panel, #hub293-nav')) return;
+          var t = (node.innerText || node.textContent || '').trim().replace(/\s+/g, ' ');
+          if (!t || t.toLowerCase().indexOf(needle.toLowerCase()) < 0) return;
+          var a = node.tagName === 'A' ? node : node.querySelector('a[href]');
+          var title = t.slice(0, 120);
+          if (seen[title]) return; seen[title] = 1;
+          hits.push({ href: a ? a.href : location.href.split('#')[0] + '#tasks', title: title });
+        });
+        unskeleton(results);
+        if (!hits.length) {
+          results.textContent = '';
+          results.appendChild(el('p', '', '找不到「' + needle + '」'));
+          return;
+        }
+        list(results, hits.slice(0, 30));
+      });
+    }
+    var debounce = null;
+    q.addEventListener('input', function () { clearTimeout(debounce); debounce = setTimeout(search, 200); });
     q.focus();
   }
 
   // 8: mobile bottom nav
   function bottomNav() {
     if (document.getElementById('hub293-nav')) return;
-    var nav = document.createElement('nav'); nav.id = 'hub293-nav'; nav.setAttribute('aria-label', '手機導覽');
+    var nav = el('nav'); nav.id = 'hub293-nav'; nav.setAttribute('aria-label', '手機導覽');
     [['對話', '#commander'], ['看板', '#tasks'], ['警示', '#alerts'], ['動態', '#overview']].forEach(function (it) {
-      var a = document.createElement('a'); a.href = it[1]; a.textContent = it[0]; nav.appendChild(a);
+      var a = el('a', '', it[0]); a.href = it[1]; nav.appendChild(a);
     });
-    var s = document.createElement('button'); s.type = 'button'; s.textContent = '搜尋/收件匣'; s.onclick = panel; nav.appendChild(s);
+    var s = el('button', '', '搜尋/收件匣'); s.type = 'button'; s.onclick = panel; nav.appendChild(s);
     document.body.appendChild(nav);
   }
 
-  // 9: draft autosave (skip password + credential-looking)
-  function credentialLike(v) { return /(passcode|password|token|secret|api[_-]?key)\s*[:=]/i.test(v) || /[A-Za-z0-9_-]{43}/.test(v); }
-  function drafts(root) {
-    (root || document).querySelectorAll('textarea:not([data-hub293-draft]), input[type="text"]:not([data-hub293-draft])').forEach(function (el) {
-      el.dataset.hub293Draft = '1';
-      var key = 'draft:' + location.pathname + ':' + (el.id || el.name || el.placeholder || 'field');
-      var saved = LS.get(key, '');
-      if (saved && !el.value) el.value = saved;
-      el.addEventListener('input', function () { if (!credentialLike(el.value)) LS.set(key, el.value); });
-      var form = el.closest('form');
-      if (form && !form.dataset.hub293Draft) {
-        form.dataset.hub293Draft = '1';
-        form.addEventListener('submit', function () {
-          setTimeout(function () { if (!el.value) LS.set(key, ''); }, 500);
-        });
+  // 9: draft autosave via HubDrafts (#70 sessionStorage + identity key).
+  // Commander/task fields are already bound by their own modules; binding
+  // them again here was the bug (a second localStorage copy that never
+  // restored and never cleared after send). Only bind other text fields.
+  function purgeLegacyDrafts() {
+    try {
+      var doomed = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('hub293.draft') === 0) doomed.push(k);
       }
+      doomed.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) {}
+  }
+  function drafts(root) {
+    if (!window.HubDrafts) return;
+    (root || document).querySelectorAll(
+      'textarea:not([data-hub293-draft]), input[type="text"]:not([data-hub293-draft])'
+    ).forEach(function (field) {
+      if (field.closest('#hub293-panel, .commander-seat, .task-board')) return;
+      field.dataset.hub293Draft = '1';
+      var key = 'ux293:' + location.pathname + ':' + (field.id || field.name || field.placeholder || 'field');
+      window.HubDrafts.bind(field, key, field.value);
+      // Programmatic clear after a successful send fires no input event:
+      // if the field was typed in and then emptied by the app, drop the draft.
+      var typed = false;
+      field.addEventListener('input', function () { typed = field.value !== ''; });
+      var form = field.closest('form');
+      if (form) form.addEventListener('submit', function () {
+        setTimeout(function () {
+          if (!field.value) { window.HubDrafts.set(key, ''); typed = false; }
+        }, 600);
+      });
+      var watcher = setInterval(function () {
+        if (!field.isConnected) { clearInterval(watcher); return; }
+        if (typed && field.value === '') { window.HubDrafts.set(key, ''); typed = false; }
+      }, 800);
     });
   }
 
-  // 10: fetch progress skeleton + success/failure toast with retry
-  var inflight = 0;
+  // 10: fetch progress + skeleton, success/failure toast with retry.
+  // Toasts only for user-initiated writes (see isUserWrite); background
+  // and polling writes stay silent, failures included (no auto-retry UI
+  // for requests the user never made).
+  var inflight = 0, lastGestureAt = -1e9;
+  ['pointerdown', 'keydown', 'submit'].forEach(function (type) {
+    document.addEventListener(type, function () { lastGestureAt = Date.now(); }, true);
+  });
   function progress(delta) {
     inflight = Math.max(0, inflight + delta);
     var bar = document.getElementById('hub293-progress');
-    if (!bar) { bar = document.createElement('div'); bar.id = 'hub293-progress'; bar.setAttribute('role', 'progressbar'); document.body.appendChild(bar); }
+    if (!bar) {
+      bar = el('div'); bar.id = 'hub293-progress';
+      bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', '載入中');
+      document.body.appendChild(bar);
+    }
     bar.hidden = inflight === 0;
+    document.body.setAttribute('aria-busy', inflight > 0 ? 'true' : 'false');
   }
   if (window.fetch && !window.__hub293Fetch) {
     window.__hub293Fetch = true;
     var orig = window.fetch.bind(window);
     window.fetch = function () {
-      var args = arguments, method = ((args[1] && args[1].method) || 'GET').toUpperCase();
+      var args = Array.prototype.slice.call(arguments);
+      var input = args[0], init = args[1] || {};
+      var method = (init.method || (input && input.method) || 'GET').toUpperCase();
+      var url = typeof input === 'string' ? input : (input && input.url) || '';
+      var silent = false;
+      try {
+        var headers = new Headers(init.headers || (input && input.headers) || undefined);
+        if (headers.get('x-hub293-silent')) {
+          silent = true; headers.delete('x-hub293-silent');
+          init = Object.assign({}, init, { headers: headers }); args[1] = init;
+        }
+      } catch (e) {}
+      var userWrite = isUserWrite(method, url, silent, Date.now() - lastGestureAt);
       progress(1);
       return orig.apply(null, args).then(function (res) {
         progress(-1);
-        if (method !== 'GET') toast(res.ok ? '已送出' : '送出失敗（' + res.status + '），草稿已保留', res.ok ? null : function () { window.fetch.apply(null, args); });
+        if (userWrite) toast(res.ok ? '已送出' : '送出失敗（' + res.status + '），草稿已保留',
+          res.ok ? null : function () { lastGestureAt = Date.now(); window.fetch.apply(null, args); });
         return res;
       }, function (err) {
         progress(-1);
-        if (method !== 'GET') toast('送出失敗，草稿已保留', function () { window.fetch.apply(null, args); });
+        if (userWrite) toast('送出失敗，草稿已保留',
+          function () { lastGestureAt = Date.now(); window.fetch.apply(null, args); });
         throw err;
       });
     };
@@ -205,7 +389,7 @@
     recent.unshift({ href: location.href, title: document.title });
     LS.set('recent', recent.slice(0, 30));
   }
-  function init() { enhanceLinks(); drafts(); bottomNav(); recordRecent(); }
+  function init() { purgeLegacyDrafts(); enhanceLinks(); drafts(); bottomNav(); recordRecent(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   new MutationObserver(function () { enhanceLinks(); drafts(); }).observe(document.documentElement, { childList: true, subtree: true });
   window.Hub293 = { toast: toast, panel: panel, enhanceLinks: enhanceLinks };
