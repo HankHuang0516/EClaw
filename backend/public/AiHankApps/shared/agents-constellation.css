@@ -69,6 +69,10 @@
    reduced-motion 下 ag-heat 動畫被全域規則停掉，只剩靜態紅色，仍一眼認得出。 */
 .ag-sphere{position:absolute;inset:19%;border-radius:50%;pointer-events:none;
   background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),rgba(255,255,255,.34),rgba(255,255,255,.06) 42%,rgba(0,0,0,.42) 78%)}
+/* 合併後的 holder 球也是太陽色（看板 #289，Hank #235 A）：有 holder 時 commander 被合併、不渲染 .ag-cmd，
+   太陽色只寫在 .ag-cmd 上永遠不會出現；holder 球的 .ag-sphere 改成同一組太陽色漸層（球心 35%/35%）。
+   放在 .is-hot 規則之前，卡住發熱的紅色仍優先；光暈沿用 .ag-node.is-holder 的金色 drop-shadow。 */
+.ag-node.is-holder .ag-sphere{background:radial-gradient(circle at 35% 35%, #fef3c7, #fbbf24 45%, #ea580c 78%, #7c2d12)}
 .ag-node.is-hot{border-radius:50%;box-shadow:0 0 18px rgba(248,113,113,.55);animation:ag-heat 3s ease-in-out infinite}
 .ag-node.is-hot .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#fecdd3,#f43f5e 45%,#7f1d2e 80%)}
 /* 平台與工具 */

@@ -602,6 +602,19 @@ describe('constellation: multiple crossing orbits, sun centre, info on the ball 
     expect(cmdBtn).not.toContain('ag-sphere');
   });
 
+  test('merged holder ball is sun-coloured too: with a holder in seat, the centre ball carries the same gold gradient (board 289 #235 A)', () => {
+    const H = hub();
+    const s = agentSnap(4);
+    const html = H.pageHtml(s, '', { visible: true, items: [] }, 'muse-1', 'hub');
+    expect(cmdButtons(html)).toBe(0); // commander merged into the holder, no .ag-cmd renders at all
+    const holderBtn = (html.match(/<button[^>]*is-holder[^>]*>([\s\S]*?)<\/button>/) || [])[1] || '';
+    expect(holderBtn).toContain('ag-sphere');
+    const css = readShared('agents-constellation.css');
+    expect(css).toMatch(/\.ag-node\.is-holder \.ag-sphere\{[^}]*radial-gradient\(circle at 35% 35%, #fef3c7, #fbbf24 45%, #ea580c 78%, #7c2d12\)/);
+    // a stuck holder still runs hot red: the is-hot rule must come after the holder-sun rule
+    expect(css.indexOf('.ag-node.is-hot .ag-sphere')).toBeGreaterThan(css.indexOf('.ag-node.is-holder .ag-sphere'));
+  });
+
   test('ball info: hub shows weekly left, 24h count, per-hour and status; public shows per-hour and status, never weekly left', () => {
     const H = hub();
     const s = snap();
