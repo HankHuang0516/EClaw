@@ -85,8 +85,9 @@ const ok = body => Promise.resolve({ ok: true, status: 200, json: () => Promise.
 describe('files', () => {
 test('the page is its own three files plus the shared renderer and styles; every asset URL carries the hash of the current assets', () => {
 expect(fs.readdirSync(DIR).sort()).toEqual(['agents.css', 'agents.js', 'index.html']);
-expect(fs.readdirSync(SHARED).sort()).toEqual(['agents-constellation.css', 'agents-constellation.js']);
-const assets = ['../shared/agents-constellation.css', 'agents.css', '../shared/agents-constellation.js', 'agents.js'];
+// 看板 #311：3D 原子式宇宙星圖（agents-universe.js）跟渲染器同一份、兩頁共用
+expect(fs.readdirSync(SHARED).sort()).toEqual(['agents-constellation.css', 'agents-constellation.js', 'agents-universe.js']);
+const assets = ['../shared/agents-constellation.css', 'agents.css', '../shared/agents-constellation.js', '../shared/agents-universe.js', 'agents.js'];
 const hash = crypto.createHash('sha256');
 for (const name of assets.slice().sort()) {
 hash.update(name).update('\0');
@@ -100,6 +101,7 @@ expect(urls.sort()).toEqual(assets.map(name => `${name}?v=${version}`).sort());
 test('the hub loads the same shared files (one copy, no drift)', () => {
 const html = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/index.html'), 'utf8');
 expect(html).toContain('<script src="../shared/agents-constellation.js"></script>');
+expect(html).toContain('<script src="../shared/agents-universe.js"></script>');
 expect(html).toContain('<link rel="stylesheet" href="../shared/agents-constellation.css">');
 expect(html).not.toContain('hub-agents.js');
 expect(html).not.toContain('hub-agents.css');

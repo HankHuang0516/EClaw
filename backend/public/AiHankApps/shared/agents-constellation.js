@@ -2030,9 +2030,32 @@
       }
       seatState.holder = holder;
     }
+    // 看板 #311（Hank 12/19 15:38 確認第四版目標圖，23:3x「你可以親自做嗎」）：星圖改成 3D 原子式宇宙（shared/agents-universe.js，
+    //   畫法照目標圖原始碼移植）。舊的平面星圖還在頁面裡（任務流、明細、測試沿用），有畫布能力的瀏覽器只是不顯示它；
+    //   上架線、任務卡、最近動態照目標圖放在星圖下面的清單（任務流、明細欄）。
+    let uniDispose = null;
+    const U = window.HubUniverse, wrap0 = el.querySelector('.ag-stage-wrap'), root0 = el.querySelector('.ag');
+    if (U && typeof U.mount === 'function' && wrap0 && root0 && typeof window.CanvasRenderingContext2D === 'function' && doc && typeof doc.createElement === 'function') {
+      const agentsList = snap.nodes.filter(n => n.kind === 'agent');
+      const box = doc.createElement('div');
+      box.className = 'ag-uni';
+      box.innerHTML = U.legendHtml(mode) +
+        '<div class="ag-uni-stage"><canvas class="ag-uni-sky" role="img" aria-label="Agent 3D 星圖：中間的太陽是總指揮／值班，' + agentsList.length + ' 位 agent 是繞著太陽轉的星球。點星球看詳情，下面的按鈕也可以選。"></canvas></div>' +
+        '<p class="ag-uni-hint">拖曳星圖：左右轉方向（電腦版上下改俯角）。點星球看詳情（用量、重設時間、額外符元），點右上角電池看全體用量明細和趨勢圖。</p>' +
+        '<div class="ag-uni-keys" aria-label="星球清單">' + agentsList.map(n => '<button type="button" data-uni="' + esc(n.id) + '">' + esc(n.label || n.id) + '</button>').join('') + '</div>';
+      wrap0.insertBefore(box, wrap0.firstChild);
+      root0.classList.add('ag-has-uni');
+      const reveal = () => { if (aside && typeof aside.scrollIntoView === 'function' && aside.getBoundingClientRect().top > (window.innerHeight || 800) - 80) aside.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); };
+      const canvasEl = box.querySelector('canvas');
+      uniDispose = U.mount(canvasEl, { data, mode, holder,
+        onPick: id => { show('node', m[id] ? id : 'commander'); reveal(); },
+        onBattery: () => { show('battery'); reveal(); } });
+      box.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('[data-uni]') : null; if (b) { show('node', b.getAttribute('data-uni')); reveal(); } });
+    }
     const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); paint(); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     return () => { dead = true;
+      if (uniDispose) { try { uniDispose(); } catch (err) { /* 略 */ } }
       if (typeof window.cancelAnimationFrame === 'function' && orbitRaf) window.cancelAnimationFrame(orbitRaf);
       el.removeEventListener('click', onClick);
       el.removeEventListener('mouseover', onTipOver);
