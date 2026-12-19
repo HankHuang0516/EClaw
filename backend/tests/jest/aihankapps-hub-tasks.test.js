@@ -1243,6 +1243,32 @@ describe('#92 holder role sync (PATCH coder/reviewer)', () => {
         expect(res.body.task).toMatchObject({ coder: 'muse-2', claimedBy: 'muse-2', status: 'awaiting_acceptance' });
     });
 
+    test('12/19 急件 1539：非程式的例行卡用 assignee 換執行的人；舊人不能再轉狀態', async () => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, kind: 'other', reviewer: 'muse-5' }).expect(201);
+        await claim(client, 1, 'muse-13').expect(200);
+        expect((await patch(client, 1, HOLDER, { coder: 'muse-26' }).expect(400)).body.error).toBe('TASK_SHAPE');
+        const res = await patch(client, 1, HOLDER, { assignee: 'muse-26', reason: 'muse-13 剩 3%' }).expect(200);
+        expect(res.body.task).toMatchObject({ claimedBy: 'muse-26', coder: null, waitingFor: 'muse-26' });
+        await move(client, 1, 'muse-13', 'blocked', { note: '舊人' }).expect(409);
+        await move(client, 1, 'muse-26', 'blocked', { note: '新人' }).expect(200);
+        const sync = (await detail(client, 1, 'commander').expect(200)).body.events
+            .find(e => e.note && e.note.includes('執行: muse-13→muse-26'));
+        expect(sync.note).toContain('muse-13 剩 3%');
+    });
+
+    test.each([
+        [{ assignee: 'muse-26' }, 'code', 'claimed'],          // 程式卡用 coder
+        [{ assignee: 'dot' }, 'other', 'claimed'],
+        [{ assignee: 'muse-5' }, 'other', 'claimed'],           // 跟核對的人同一個
+        [{ assignee: 'muse-26' }, 'other', 'open'],            // 待接用 hub-task assign
+    ])('invalid assignee %j on %s/%s is refused', async (body, kind, status) => {
+        const { client } = await setup({ holder: HOLDER });
+        await create(client, 'commander', { ...BODY, kind, ...(kind === 'code' ? { coder: 'muse-8' } : {}), reviewer: 'muse-5' }).expect(201);
+        if (status === 'claimed') await claim(client, 1, kind === 'code' ? 'muse-8' : 'muse-13').expect(200);
+        expect((await patch(client, 1, HOLDER, body).expect(400)).body.error).toBe('TASK_SHAPE');
+    });
+
     test('accepted/cancelled cards cannot be patched', async () => {
         const { client } = await setup({ holder: HOLDER });
         await create(client, 'commander', { ...BODY, coder: 'muse-8', reviewer: HOLDER }).expect(201);
