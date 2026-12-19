@@ -1,3 +1,4 @@
+/* global window, document, localStorage, navigator, location, MutationObserver */
 /* Hub UX improvements (#293): link tools, search, recent/pins, inbox,
    mobile nav, draft autosave, toast/skeleton. No credentials are stored:
    drafts skip password fields and credential-looking values. */
