@@ -332,6 +332,10 @@ const VERBS = Object.assign(Object.create(null), {
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(),
             ...(args.card === undefined ? {} : { card: args.card }) };
     },
+    // 12/19 (escalation 1472): muse's GitHub connector cannot push a merge commit (it only ever has one parent), so a PR
+    // that conflicts with its base stayed CONFLICTING and went to Mac every time. pr.update: the Mac executor merges the
+    // base into the PR's own branch (never a base branch; JSON unioned by id, tests/docs unioned, code conflicts refused).
+    'pr.update': args => VERBS['pr.merge'](args),
     escalate: args => {
         shape(args, ['text']);
         return { text: text(args.text, { required: true, max: 500, field: 'text' }) };
