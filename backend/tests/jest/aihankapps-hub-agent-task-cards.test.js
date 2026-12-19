@@ -493,7 +493,9 @@ nodes.forEach(n => expect(Math.abs(n.r - pos[n.id].d / 2 / 100 * 646)).toBeLessT
 });
 
 test('fourth review: multi-step replay flies to each step holder, last lands on card, accepted checks at center', () => {
-const { nodes, obstacles } = realStage2(366);
+// 桌面寬 646：總指揮的等驗收卡放得下（#289 太陽中心球 36 後，366／406 寬放不下、卡 42 進 overflow，
+// 那一路徑由第六次驗收「overflow 飛持有者節點邊」覆蓋；這裡驗「最後一步落在卡上」）。
+const { nodes, obstacles } = realStage2(646);
 const items = [task({ id: 42, status: 'awaiting_acceptance', claimedBy: 'muse-5', coder: 'dot', events: [
 { actor: 'muse-5', from: 'open', to: 'claimed', at: NOW - 50 * MIN },
 { actor: 'muse-5', from: 'claimed', to: 'coding', at: NOW - 40 * MIN },
@@ -505,7 +507,7 @@ const items = [task({ id: 42, status: 'awaiting_acceptance', claimedBy: 'muse-5'
 ]})];
 const steps = A.replaySteps(items, NOW);
 expect(steps).toHaveLength(5); // 留言（from=to）不重播
-const placed = A.placeTaskCards(items, nodes, 366, size2(366), obstacles);
+const placed = A.placeTaskCards(items, nodes, 646, size2(646), obstacles);
 const plan = A.replayPlan(steps, placed, nodes);
 const near = (p, id) => { const n = nodes.find(x => x.id === id);
 return Math.hypot(p.target.x - n.x, p.target.y - n.y); };

@@ -127,23 +127,41 @@ describe('slow orbit (board 230 #3)', () => {
     const a = plain(H.layout(s, 'muse-2', 0));
     const b = plain(H.layout(s, 'muse-2', 90));
     const ids = ['dot', 'muse-1', 'muse-2', 'muse-3', 'p-fb', 'console'];
-    // 太陽系透視（看板 #289）：畫面 y 壓縮 TILT，所以畫面半徑／畫面距離會隨轉角變；軌道面上的
-    // 半徑與兩兩距離不變——把畫面 y 解壓（除以 TILT）還原成平面座標再比（舊版直接比畫面距離）。
+    // 多軌道（看板 #289）：每顆 Agent 有自己的軌道（傾角／朝向／半徑存在 pos 上），不再是同一傾斜平面——
+    // 把畫面座標按那顆自己的軌道解回軌道面再比：半徑不變、軌道面角正好多 90°。方塊仍在單一傾斜平面（TILT 解壓）。
     const tilt = H.perspective.tilt;
-    const plane = p => ({ x: p.x, y: 50 + (p.y - 50) / tilt });
+    const planeOf = (p, orbit) => {
+      const rad = orbit.rot * Math.PI / 180, u1 = p.x - 50, v1 = (p.y - 50) / orbit.tilt;
+      return { x: 50 + u1 * Math.cos(rad) + v1 * Math.sin(rad), y: 50 - u1 * Math.sin(rad) + v1 * Math.cos(rad) };
+    };
     for (const id of ids) {
-      const pa = plane(a[id]), pb = plane(b[id]);
-      const ra = Math.hypot(pa.x - 50, pa.y - 50);
-      const rb = Math.hypot(pb.x - 50, pb.y - 50);
-      expect(close(ra, rb)).toBe(true);
-      const r = H.rotatePoint(pa.x, pa.y, 90);
-      expect(close(r.x, pb.x) && close(r.y, pb.y)).toBe(true);
+      if (id === 'muse-2') continue; // holder 在中心，不轉
+      const pa = a[id], pb = b[id];
+      if (pa.ring === 1) {
+        const orbitA = { tilt: pa.otilt, rot: pa.orot }, orbitB = { tilt: pb.otilt, rot: pb.orot };
+        const qa = planeOf(pa, orbitA), qb = planeOf(pb, orbitB);
+        expect(close(Math.hypot(qa.x - 50, qa.y - 50), pa.orad)).toBe(true);
+        expect(close(Math.hypot(qb.x - 50, qb.y - 50), pb.orad)).toBe(true);
+        expect(close(pa.orad, pb.orad)).toBe(true);
+        const angA = Math.atan2(qa.y - 50, qa.x - 50) * 180 / Math.PI;
+        const angB = Math.atan2(qb.y - 50, qb.x - 50) * 180 / Math.PI;
+        expect(close(((angB - angA + 540) % 360) - 180, 90)).toBe(true);
+      } else {
+        const plane = p => ({ x: p.x, y: 50 + (p.y - 50) / tilt });
+        const qa = plane(pa), qb = plane(pb);
+        expect(close(Math.hypot(qa.x - 50, qa.y - 50), Math.hypot(qb.x - 50, qb.y - 50))).toBe(true);
+        const r = H.rotatePoint(qa.x, qa.y, 90);
+        expect(close(r.x, qb.x) && close(r.y, qb.y)).toBe(true);
+      }
     }
-    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
-      const pa = plane(a[ids[i]]), pb = plane(a[ids[j]]), qa = plane(b[ids[i]]), qb = plane(b[ids[j]]);
-      const da = Math.hypot(pa.x - pb.x, pa.y - pb.y);
-      const db = Math.hypot(qa.x - qb.x, qa.y - qb.y);
-      expect(close(da, db)).toBe(true);
+    // 同一軌道上的兩顆，軌道面角差不變（剛性旋轉）；不同軌道沒有同一平面，不直接比畫面距離
+    const agents = ids.filter(id => id !== 'muse-2' && a[id].ring === 1);
+    for (let i = 0; i < agents.length; i++) for (let j = i + 1; j < agents.length; j++) {
+      const x = agents[i], y = agents[j];
+      if (a[x].orbit !== a[y].orbit) continue;
+      const dA = ((a[x].oa - a[y].oa + 540) % 360) - 180;
+      const dB = ((b[x].oa - b[y].oa + 540) % 360) - 180;
+      expect(close(dA, dB)).toBe(true);
     }
     // the centre star does not move
     expect([b['muse-2'].x, b['muse-2'].y]).toEqual([50, 50]);
@@ -335,24 +353,29 @@ describe('solar-system perspective (board 289 #1/#2)', () => {
     expect(H.sizeTier({ work: {} }, false)).toBe(12);
   });
 
-  test('perspective: the orbit is an ellipse (y compressed by TILT), far nodes smaller and behind, near nodes bigger and in front', () => {
+  test('perspective: each agent sits on its own tilted orbit ellipse, far nodes smaller and behind, near nodes bigger and in front', () => {
     const H = hub();
     const s = agentSnap(4);
     const pos = plain(H.layout(s, null, 0));
-    const top = pos['muse-1'], right = pos['muse-2'], bottom = pos['muse-3'], left = pos['muse-4'];
-    // 4 顆在環頂（-90°）、右（0°）、底（90°）、左（180°）：橢圓——頂底 y 離中心是 r*TILT，左右 x 離中心是 r
-    expect(close(top.y, 50 - 26 * H.perspective.tilt)).toBe(true);
-    expect(close(bottom.y, 50 + 26 * H.perspective.tilt)).toBe(true);
-    expect(close(right.x, 50 + 26)).toBe(true);
-    expect(close(left.x, 50 - 26)).toBe(true);
-    // 遠近：頂部遠（小、z=2），底部近（大、z=3）；左右在中間深度，直徑介於頂底之間
+    const agents = ['muse-1', 'muse-2', 'muse-3', 'muse-4'].map(id => pos[id]);
+    // 每顆在自己的軌道橢圓上：按那顆的傾角／朝向解回軌道面，半徑＝軌道半徑（環半徑 × rf）
+    const planeRadius = p => {
+      const rad = p.orot * Math.PI / 180, u1 = p.x - 50, v1 = (p.y - 50) / p.otilt;
+      const u = u1 * Math.cos(rad) + v1 * Math.sin(rad), v = -u1 * Math.sin(rad) + v1 * Math.cos(rad);
+      return Math.hypot(u, v);
+    };
+    for (const p of agents) expect(close(planeRadius(p), p.orad)).toBe(true);
+    // 遠近：畫面最上方的遠（小、z=2，在太陽之下），最下方的近（大、z=5，在太陽之上）；y 仍是深度
+    const top = agents.reduce((a, b) => (a.y < b.y ? a : b));
+    const bottom = agents.reduce((a, b) => (a.y > b.y ? a : b));
+    expect(top.y).toBeLessThan(50);
+    expect(bottom.y).toBeGreaterThan(50);
     expect(top.d).toBeLessThan(bottom.d);
     expect(top.z).toBe(2);
-    expect(bottom.z).toBe(3);
+    expect(bottom.z).toBe(5);
+    expect(top.depth).toBeLessThan(0.5);
+    expect(bottom.depth).toBeGreaterThanOrEqual(0.5);
     expect(top.depth).toBeLessThan(bottom.depth);
-    expect(right.d).toBeGreaterThan(top.d);
-    expect(right.d).toBeLessThan(bottom.d);
-    expect(right.z).toBe(3);
   });
 
   test('size order: large > medium > small on the same ring', () => {
@@ -387,10 +410,11 @@ describe('solar-system perspective (board 289 #1/#2)', () => {
   test('CSS: orbit rings are ellipses, the sphere gradient and the heat styles exist, reduced-motion stops the pulse', () => {
     const H = hub();
     const css = readShared('agents-constellation.css');
-    // 軌道圈的 y 壓縮必須與渲染器 TILT 同值，否則圈與節點軌道對不上
-    const m = css.match(/\.ag-orbit\.o2\{[^}]*scale:1 ([0-9.]+)/);
-    expect(m).not.toBeNull();
-    expect(parseFloat(m[1])).toBeCloseTo(H.perspective.tilt, 5);
+    // 軌道線是前後兩層 SVG 橢圓（.ag-orbits），不是舊的單一 .ag-orbit 圈；橢圓無填充、細線、不接事件，後層在太陽之下、前層在太陽之上
+    expect(css).toContain('.ag-orbits{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}');
+    expect(css).toMatch(/\.ag-orbits ellipse\{[^}]*fill:none;stroke:rgba\(94,234,212,.20\)/);
+    expect(css).toMatch(/\.ag-orbits\.back\{z-index:1\}/);
+    expect(css).toMatch(/\.ag-orbits\.front\{z-index:4\}/);
     expect(css).toContain('.ag-sphere{position:absolute;inset:19%');
     expect(css).toContain('radial-gradient(circle at var(--lx');
     expect(css).toContain('.ag-node.is-hot');
@@ -444,8 +468,7 @@ describe('stuck nodes run hot red (board 289 #3)', () => {
   });
 });
 
-describe('mini-satellites are average hourly completions (board 289 #4)', () => {
-  test('satCount maps donePerHour to 0–6 satellites, rounding half up, null means unreadable', () => {
+describe('mini-satellites are average hourly completions (board 289 #4)', () => {  test('satCount maps donePerHour to 0–6 satellites, rounding half up, null means unreadable', () => {
     const H = hub();
     const n = v => ({ work: { donePerHour: v } });
     expect(H.satCount(n(0))).toBe(0);
@@ -499,5 +522,152 @@ describe('mini-satellites are average hourly completions (board 289 #4)', () => 
     const m2 = s.nodes.find(n => n.id === 'muse-2');
     m2.work = {};
     expect(H.nodeDetail(s, m2)).toContain('讀不到');
+  });
+});
+
+describe('constellation: multiple crossing orbits, sun centre, info on the ball (board 289 #233/#235)', () => {
+  function agentSnap(count, doneFn) {
+    const nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }];
+    for (let i = 0; i < count; i++) {
+      nodes.push({ id: 'muse-' + (i + 1), kind: 'agent', label: 'muse-' + (i + 1), status: 'working', group: 'Muse',
+        work: { done24h: doneFn ? doneFn(i) : 9, unit: '件' } });
+    }
+    return { v: 1, asOf: NOW, nodes, links: [], events: [] };
+  }
+  // 把畫面座標按某條軌道的傾角／朝向解回軌道面，再量到中心的距離
+  const planeRadius = (p, o) => {
+    const rad = o.rot * Math.PI / 180, u1 = p.x - 50, v1 = (p.y - 50) / o.tilt;
+    const u = u1 * Math.cos(rad) + v1 * Math.sin(rad), v = -u1 * Math.sin(rad) + v1 * Math.cos(rad);
+    return Math.hypot(u, v);
+  };
+
+  test('orbitOf: deterministic by node id, same on both pages, spread over 4+ orbits', () => {
+    const H = hub();
+    expect(typeof H.orbitOf).toBe('function');
+    expect(Array.isArray(H.orbits) && H.orbits.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i <= 10; i++) {
+      expect(H.orbitOf('muse-' + i)).toBe(H.orbitOf('muse-' + i));
+      expect(H.orbitOf('muse-' + i)).toBeGreaterThanOrEqual(0);
+      expect(H.orbitOf('muse-' + i)).toBeLessThan(H.orbits.length);
+    }
+    const used = new Set(Array.from({ length: 10 }, (_, i) => H.orbitOf('muse-' + (i + 1))));
+    expect(used.size).toBeGreaterThanOrEqual(4);
+    // 軌道定義本身：至少兩種傾角、至少兩種朝向，否則畫不出交叉
+    expect(new Set(H.orbits.map(o => o.tilt)).size).toBeGreaterThanOrEqual(2);
+    expect(new Set(H.orbits.map(o => o.rot)).size).toBeGreaterThanOrEqual(2);
+  });
+
+  test('every agent sits on its own orbit ellipse, and the ellipses cross each other', () => {
+    const H = hub();
+    expect(typeof H.orbitOf).toBe('function');
+    const s = agentSnap(10);
+    const pos = plain(H.layout(s, null, 0));
+    const R = H.layout.rings(10)[0].r; // 單環半徑（10 顆：30）
+    for (let i = 1; i <= 10; i++) {
+      const o = H.orbits[H.orbitOf('muse-' + i)];
+      const r = planeRadius(pos['muse-' + i], o);
+      // 單環半徑 R × 各軌道的半徑係數 rf（1.00 或 1.02）
+      expect(Math.abs(r - pos['muse-' + i].orad)).toBeLessThan(0.6);
+      expect(Math.abs(r - R * (o.rf || 1))).toBeLessThan(0.6);
+    }
+    // 交叉：兩條軌道橢圓互相穿過——取樣後一條在另一條內外各有點（軌道 0／1 是強交叉對，數值驗過約 106/74）
+    const pt = (o, a) => { const RR = R * (o.rf || 1), rad = a * Math.PI / 180, u = RR * Math.cos(rad), v = RR * Math.sin(rad);
+      const rr = o.rot * Math.PI / 180;
+      return { x: 50 + u * Math.cos(rr) - v * Math.sin(rr), y: 50 + (u * Math.sin(rr) + v * Math.cos(rr)) * o.tilt }; };
+    const inside = (p, o) => planeRadius(p, o) < R * (o.rf || 1);
+    const [o0, o1] = H.orbits;
+    let inCount = 0, outCount = 0;
+    for (let a = 0; a < 360; a += 5) { if (inside(pt(o0, a), o1)) inCount++; else outCount++; }
+    expect(inCount).toBeGreaterThan(0);
+    expect(outCount).toBeGreaterThan(0);
+    let inCount2 = 0, outCount2 = 0;
+    for (let a = 0; a < 360; a += 5) { if (inside(pt(o1, a), o0)) inCount2++; else outCount2++; }
+    expect(inCount2).toBeGreaterThan(0);
+    expect(outCount2).toBeGreaterThan(0);
+  });
+
+  test('the centre sun is 36 across, 3.0x a mid agent ball, gold gradient, no extra sphere layer', () => {
+    const H = hub();
+    const s = agentSnap(4);
+    const pos = plain(H.layout(s, null, 0));
+    expect(pos.commander.d).toBe(36);
+    expect(pos.commander.d / 12).toBe(3);
+    const css = readShared('agents-constellation.css');
+    expect(css).toMatch(/\.ag-cmd\{[^}]*--ag-d,36/);
+    expect(css).toContain('#fbbf24');
+    expect(css).toContain('#ea580c');
+    expect(css).toMatch(/\.ag-cmd\{[^}]*radial-gradient\(circle at 35% 35%, #fef3c7, #fbbf24 45%, #ea580c 78%, #7c2d12\)/);
+    const html = H.pageHtml(s, '', { visible: true, items: [] }, null, 'hub');
+    const cmdBtn = (html.match(/<button[^>]*class="ag-node ag-cmd[^>]*>([\s\S]*?)<\/button>/) || [])[1] || '';
+    expect(cmdBtn).not.toContain('ag-sphere');
+  });
+
+  test('ball info: hub shows weekly left, 24h count, per-hour and status; public shows per-hour and status, never weekly left', () => {
+    const H = hub();
+    const s = snap();
+    const m1 = s.nodes.find(n => n.id === 'muse-1');
+    m1.work.donePerHour = 2.6;
+    const btn = (html, id) => (html.match(new RegExp('<button[^>]*data-v="' + id + '"[^>]*>([\\s\\S]*?)</button>')) || [])[1] || '';
+    const hubBtn = btn(H.pageHtml(s, '', { visible: true, items: [] }, null, 'hub'), 'muse-1');
+    expect(hubBtn).toContain('剩23%');
+    expect(hubBtn).toContain('9件');
+    expect(hubBtn).toContain('2.6');
+    expect(hubBtn).toContain('工作中');
+    const pubBtn = btn(H.pageHtml(s, '', { visible: true, items: [] }, null, 'public'), 'muse-1');
+    expect(pubBtn).not.toContain('剩');
+    expect(pubBtn).toContain('2.6');
+    expect(pubBtn).toContain('工作中');
+  });
+
+  test('depth layers: far agents under the sun, the front orbit line over the sun but under near agents', () => {
+    const H = hub();
+    const s = agentSnap(4);
+    const pos = plain(H.layout(s, null, 0));
+    const agents = ['muse-1', 'muse-2', 'muse-3', 'muse-4'].map(id => pos[id]);
+    const top = agents.reduce((a, b) => (a.y < b.y ? a : b));
+    const bottom = agents.reduce((a, b) => (a.y > b.y ? a : b));
+    expect(top.depth).toBeLessThan(0.5);
+    expect(bottom.depth).toBeGreaterThanOrEqual(0.5);
+    expect(top.z).toBeLessThan(3);
+    expect(bottom.z).toBeGreaterThan(3);
+    expect(pos.commander.z).toBe(3);
+    const html = H.pageHtml(s, '', { visible: true, items: [] }, null, 'hub');
+    expect(html).toContain('ag-orbits back');
+    expect(html).toContain('ag-orbits front');
+    const css = readShared('agents-constellation.css');
+    expect(css).toMatch(/\.ag-orbits\.back\{[^}]*z-index:1/);
+    expect(css).toMatch(/\.ag-orbits\.front\{[^}]*z-index:4/);
+  });
+
+  test('click: with 30 large agents and the 36 sun, no agent centre hides under the sun circle; the sun and balls are circular hit areas', () => {
+    const H = hub();
+    const s = agentSnap(30, () => 100);
+    const pos = plain(H.layout(s, null, 0));
+    for (let i = 1; i <= 30; i++) {
+      const p = pos['muse-' + i];
+      expect(Math.hypot(p.x - 50, p.y - 50)).toBeGreaterThan((36 + p.d) / 2 + 0.4);
+    }
+    const css = readShared('agents-constellation.css');
+    expect(css).toMatch(/\.ag-cmd\{[^}]*border-radius:50%/);
+    expect(css).toMatch(/\.ag-agent\{[^}]*border-radius:50%/);
+  });
+
+  test('orbit lines follow the layout: back/front svgs carry one ellipse per used orbit, rx/ry match its tilt', () => {
+    const H = hub();
+    const s = agentSnap(10);
+    const html = H.pageHtml(s, '', { visible: true, items: [] }, null, 'hub');
+    const back = (html.match(/<svg class="ag-orbits back"[^>]*>([\s\S]*?)<\/svg>/) || [])[1] || '';
+    const front = (html.match(/<svg class="ag-orbits front"[^>]*>([\s\S]*?)<\/svg>/) || [])[1] || '';
+    const ellipses = [...back.matchAll(/<ellipse[^>]*rx="([\d.]+)" ry="([\d.]+)" transform="rotate\(([\d.]+) 50 50\)"/g)];
+    expect(ellipses.length).toBeGreaterThanOrEqual(4);
+    expect(front).toContain('<ellipse');
+    for (const [, rx, ry, rot] of ellipses) {
+      const o = H.orbits.find(o => o.rot === parseFloat(rot));
+      expect(o).toBeDefined();
+      expect(parseFloat(ry) / parseFloat(rx)).toBeCloseTo(o.tilt, 2);
+    }
+    // 前後兩層是同一組軌道（同一 rx／rot），只差 clip 的一半
+    const frontRx = [...front.matchAll(/rx="([\d.]+)"/g)].map(m => m[1]).sort();
+    expect(frontRx).toEqual(ellipses.map(m => m[1]).sort());
   });
 });

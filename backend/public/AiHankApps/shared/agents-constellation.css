@@ -19,11 +19,13 @@
 /* 宇宙 3D（看板 #230）：星空畫布在節點之下、不接事件；可拖曳旋轉時才顯示抓手游標（減少動態時不轉、也不顯示） */
 .ag-space{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){.ag-stage{cursor:grab}.ag-stage.is-drag{cursor:grabbing}}
-.ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
-.ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16);scale:1 .95}
 .ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite;scale:1 .95}
-.ag-orbit.fly{inset:24%;border:2px dashed rgba(251,191,36,.34);animation:ag-spin 40s linear infinite;scale:1 .95}
-/* 軌道面傾斜（看板 #289）：軌道圈用 scale 屬性壓 y（與渲染器 TILT 同值 0.95），與 ag-spin 的 transform 動畫不衝突，仍是獨立的 transform 屬性 */
+/* 軌道線（看板 #289）：前後兩層 SVG 橢圓（渲染器 orbitSvg 產），後半在中心太陽之下、前半在太陽之上但在前方節點之下 */
+.ag-orbits{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.ag-orbits ellipse{fill:none;stroke:rgba(94,234,212,.20);stroke-width:.35;vector-effect:non-scaling-stroke}
+.ag-orbits.back{z-index:1}
+.ag-orbits.front{z-index:4}
+.ag-orbits.front ellipse{stroke:rgba(94,234,212,.28)}
 .ag-links{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ag-ln{stroke-width:.45;stroke:currentColor;opacity:.42;vector-effect:non-scaling-stroke;stroke-width:2}
 .ag-ln.flow{stroke-dasharray:6 6;opacity:.85;animation:ag-dash 2s linear infinite}
@@ -35,13 +37,14 @@
 .ag button:focus-visible{outline:2px solid #fde68a;outline-offset:3px}
 .ag-node{position:absolute;transform:translate(-50%,-50%);padding:0;border:0;background:transparent;color:var(--ag-ink);z-index:2;animation:ag-enter .9s cubic-bezier(.2,.8,.2,1) both;animation-delay:var(--d,0s)}
 .ag-node.is-sel{filter:drop-shadow(0 0 12px rgba(94,234,212,.75))}
-/* 總指揮 */
-.ag-cmd{width:calc(var(--ag-d,21) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid var(--ag-ok);background:radial-gradient(circle,rgba(45,212,191,.32),#06101c 70%);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;z-index:3;box-shadow:0 0 28px rgba(94,234,212,.25)}
-.ag-radar{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(94,234,212,0),rgba(94,234,212,.28) 40deg,rgba(94,234,212,0) 42deg);animation:ag-spin 3.2s linear infinite}
-.ag-cmd-ring{position:absolute;border-radius:50%}.ag-cmd-ring.a{inset:6%;border:1px dashed rgba(94,234,212,.5);animation:ag-spin 14s linear infinite}.ag-cmd-ring.b{inset:14%;border:1px dotted rgba(251,191,36,.5);animation:ag-spin 9s linear infinite reverse}
-.ag-cmd-t{position:relative;font-size:clamp(11px,2.4cqw,20px);color:var(--ag-hi);letter-spacing:.08em}
-.ag-cmd-s,.ag-cmd-u{position:relative;font:clamp(9px,1.35cqw,12px)/1.3 var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
+/* 總指揮——太陽（看板 #289，Hank #233／#235）：直徑 36（一般 Agent 中檔 12 的 3 倍），金黃／橙黃徑向漸層＋暖色光暈的 3D 球體；
+   不另加 .ag-sphere 亮面層（漸層本身就是立體感）。亮面在 35%/35%，字在亮處要深色＋描邊才看得清。 */
+.ag-cmd{width:calc(var(--ag-d,36) * 1%);aspect-ratio:1/1;border-radius:50%;border:2px solid #fbbf24;background:radial-gradient(circle at 35% 35%, #fef3c7, #fbbf24 45%, #ea580c 78%, #7c2d12);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;overflow:hidden;z-index:3;box-shadow:0 0 34px rgba(251,191,36,.45),0 0 12px rgba(234,88,12,.35)}
+.ag-radar{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(251,191,36,0),rgba(251,191,36,.30) 40deg,rgba(251,191,36,0) 42deg);animation:ag-spin 3.2s linear infinite}
+.ag-cmd-ring{position:absolute;border-radius:50%}.ag-cmd-ring.a{inset:6%;border:1px dashed rgba(251,191,36,.55);animation:ag-spin 14s linear infinite}.ag-cmd-ring.b{inset:14%;border:1px dotted rgba(251,191,36,.5);animation:ag-spin 9s linear infinite reverse}
+.ag-cmd-t{position:relative;font-size:clamp(11px,2.4cqw,20px);color:#451a03;letter-spacing:.08em;text-shadow:0 0 6px rgba(254,243,199,.8)}
+.ag-cmd-s,.ag-cmd-u{position:relative;font:clamp(9px,1.35cqw,12px)/1.3 var(--mono,ui-monospace,monospace);color:#ffedd5;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7),0 0 6px rgba(0,0,0,.5)}
 .ag-cmd-u{font-weight:700}
 /* Agent：直徑由版面給（--ag-d，星圖邊長的百分比；Agent 多的時候會縮小） */
 .ag-agent{width:calc(var(--ag-d,12) * 1%);aspect-ratio:1/1;border-radius:50%}
@@ -53,8 +56,8 @@
 .ag-core{fill:#06101c;stroke:currentColor;stroke-width:2}
 /* 圓裡的簡稱和每週剩餘：字的大小跟著圓，但不小於 9px／8px（圓縮小或畫面窄時還看得見） */
 .ag-nt{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;pointer-events:none;white-space:nowrap;overflow:hidden;border-radius:50%}
-.ag-nt b{font:700 clamp(9px,calc(var(--ag-d,12) * .142cqw),16px)/1.05 var(--mono,ui-monospace,monospace);color:var(--ag-hi)}
-.ag-nt i{font:600 clamp(8px,calc(var(--ag-d,12) * .125cqw),14px)/1.05 var(--mono,ui-monospace,monospace);font-style:normal}
+.ag-nt b{font:700 clamp(9px,calc(var(--ag-d,12) * .142cqw),16px)/1.05 var(--mono,ui-monospace,monospace);color:var(--ag-hi);text-shadow:0 0 2px rgba(0,0,0,.85),0 0 4px rgba(0,0,0,.6)}
+.ag-nt i{font:600 clamp(8px,calc(var(--ag-d,12) * .125cqw),14px)/1.05 var(--mono,ui-monospace,monospace);font-style:normal;text-shadow:0 0 2px rgba(0,0,0,.85),0 0 4px rgba(0,0,0,.6)}
 .ag-nt i:empty{display:none}
 .ag-ping{position:absolute;inset:4%;border-radius:50%;border:2px solid currentColor;opacity:0}
 .ag-ping.on{animation:ag-ping 2.2s ease-out infinite}
@@ -112,7 +115,17 @@
 .ag-flychip.at-bl{left:8px!important;top:auto!important;bottom:8px}
 .ag-flychip.at-br{left:auto!important;right:8px;top:auto!important;bottom:8px}
 /* 詳情 */
-.ag-detail{flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px}
+.ag-detail{flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px;position:relative;box-sizing:border-box}
+/* #237：並排時總攬欄與星圖同高（JS 設高度＋is-matched，見 alignAside），內容超高時欄內捲動；最近動態 feed 伸展吃掉剩餘高度 */
+.ag-detail.is-matched{overflow:auto}
+.ag-detail.is-matched .ag-feed{max-height:none}
+.ag-detail.is-matched .ag-ofeed{max-height:none}
+.ag-dh .ag-tag{margin-left:6px}
+/* #237 說明浮窗：觸發鈕在標題列右側，浮窗定位在總攬欄右上角、不超出欄寬 */
+.ag-info{margin-left:auto;flex:none;min-height:32px;padding:2px 10px;border-radius:999px;border:1px solid rgba(94,234,212,.35);background:transparent;color:var(--ag-ink-2);font-size:12px}
+.ag-info[aria-expanded="true"]{color:var(--ag-hi);border-color:var(--ag-ok)}
+.ag-tip{position:absolute;top:54px;right:12px;z-index:20;max-width:min(320px,calc(100% - 24px));padding:10px 12px;border:1px solid rgba(94,234,212,.4);border-radius:8px;background:#0b1b2c;color:var(--ag-ink);font-size:12.5px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.ag-tip[hidden]{display:none}
 .ag-dh{display:flex;align-items:center;gap:10px}.ag-dh h3{margin:0;font-size:19px;color:var(--ag-hi)}
 .ag-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}.ag-dot.big{width:12px;height:12px}
 .ag-sub{margin:0;font-size:13px;line-height:1.55;color:var(--ag-ink-2)}
@@ -130,7 +143,9 @@
 .ag-rel{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:6px;border:1px solid rgba(94,234,212,.35);background:transparent;color:var(--ag-ink);font-size:12.5px}
 .ag-rel em{font-style:normal;color:var(--ag-ok);font-family:var(--mono,ui-monospace,monospace)}
 .ag-detail h4{margin:4px 0 0;padding-top:10px;border-top:1px solid var(--ag-line);font-size:12px;font-weight:500;color:var(--ag-ink-2)}
-.ag-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:340px;overflow:auto}
+.ag-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;flex:1 1 auto;min-height:96px;max-height:400px;overflow:auto}
+/* #240 補做：總覽最近動態改成 per-task 簡述列（taskRowHtml），容器與舊事件 feed 同樣的伸展／捲動規則 */
+.ag-ofeed{display:flex;flex-direction:column;flex:1 1 auto;min-height:96px;max-height:400px;overflow:auto}
 .ag-feed li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:8px;align-items:baseline;font-size:12.5px;line-height:1.45}
 .ag-feed time{font-family:var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
 .ag-ev{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid var(--ag-line);color:var(--ag-ink-2);white-space:nowrap}
@@ -140,7 +155,9 @@
 .ag-fly b{color:var(--ag-hi)}.ag-fly i{font-style:normal;color:var(--ag-gold)}
 .ag-foot{margin:10px 0 0;font-size:12px;color:var(--ag-ink-2)}
 /* 總覽的用量表：每個 Agent 一列（名稱、每週剩、額外符元），點一列看那個 Agent；字和框留 6px 以上 */
-.ag-uses{display:flex;flex-direction:column;gap:4px}
+/* #237：表體固定高度內部捲動（不把總攬或整頁撐長），表頭 sticky 不被捲走 */
+.ag-uses{display:flex;flex-direction:column;gap:4px;max-height:160px;overflow-y:auto;border-top:1px solid var(--ag-line);padding-top:6px}
+.ag-detail .ag-uses-h{position:sticky;top:0;z-index:1;background:#060c16;margin:0;padding:8px 2px 6px;border-top:0}
 .ag-use{display:grid;grid-template-columns:minmax(52px,auto) minmax(64px,auto) minmax(0,1fr);gap:8px;align-items:baseline;min-height:32px;padding:6px 8px;border:1px solid var(--ag-line);border-radius:6px;background:transparent;color:var(--ag-ink);font-size:12.5px;text-align:left}
 .ag-use b{font:600 12.5px var(--mono,ui-monospace,monospace);color:var(--ag-hi)}.ag-use span{font-family:var(--mono,ui-monospace,monospace);overflow-wrap:anywhere}
 .ag-name.nk-box{--ag-g:2px}.ag-name.nk-box b{display:none}
@@ -163,11 +180,11 @@
 @container (max-width:520px){
   .ag-chip,.ag-name i,.ag-cmd-s,.ag-unit,.ag-plat b,.ag-tool b,.ag-name .ag-x,.ag-xt{display:none}
   .ag-name.nk-box b{display:block}
-  .is-many .ag-name.nk-agent,.is-tight .ag-nt i{display:none}
+  .is-many .ag-name.nk-agent,.is-tight .ag-nt i.nt-c,.is-tight .ag-nt i.nt-s{display:none}
   .ag-cnt.sm{word-spacing:-.5em}
 }
 /* 更窄（手機 360 寬）：方塊只有三十幾 px，裡面的數字再小一號才不會被框切到 */
-@container (max-width:340px){.ag-nt i{display:none}.ag-cnt{font-size:10px}.ag-cnt.sm{font-size:9px}}
+@container (max-width:340px){.ag-nt i.nt-c,.ag-nt i.nt-s{display:none}.ag-cnt{font-size:10px}.ag-cnt.sm{font-size:9px}}
 @keyframes ag-heat{0%,100%{box-shadow:0 0 12px rgba(248,113,113,.4)}50%{box-shadow:0 0 26px rgba(248,113,113,.75)}}
 @keyframes ag-spin{to{transform:rotate(360deg)}}
 @keyframes ag-dash{to{stroke-dashoffset:-24}}
@@ -205,8 +222,11 @@
 .tone-amber .ag-tmark{background:#f59e0b}
 .tone-blocked .ag-tmark{background:#ef4444;color:#fff}
 .ag-replay{min-height:44px;white-space:nowrap;flex:none;padding:5px 14px;border-radius:8px;border:1.5px solid var(--ag-ok);background:rgba(6,16,28,.85);color:var(--ag-ok);font-weight:700}
-.ag-trow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:10px;
+.ag-trow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%;text-align:left;margin:0 0 8px;padding:9px 12px;border-radius:10px;
   border:1.5px solid var(--ag-line);background:rgba(10,22,38,.75);color:var(--ag-ink);animation:ag-trow-in .5s both;min-width:0}
+/* #240：任務狀況簡述第二行，兩行收合（hover 看 title 全文、點進明細看完整簡述） */
+.ag-tsum{flex:1 1 100%;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.5;color:var(--ag-ink-2);text-align:left}
+.ag-sum{margin:0;font-size:13px;line-height:1.6;color:var(--ag-ink)}
 .ag-trow.tone-awaiting{border-color:var(--ag-gold);box-shadow:0 0 0 2px rgba(251,191,36,.35)}
 .ag-trow.tone-amber{border-color:#f59e0b;border-style:dashed;box-shadow:inset 3px 0 0 #f59e0b}
 .ag-trow.tone-blocked{border-color:var(--ag-bad)}

@@ -271,7 +271,7 @@ const api = PA.start({ fetch, now: () => t, setInterval: (f, ms) => { tick = f; 
 await api.first;
 expect(calls).toEqual([['/api/aihankapps/agents/public', { credentials: 'omit', headers: { Accept: 'application/json'}}]]);
 expect(every).toBeLessThanOrEqual(60000);
-expect(els['pa-detail'].innerHTML).toContain('Muse 5 在露天上架了 10 件');
+expect(els['pa-detail'].innerHTML).toContain('ag-ofeed'); // 總覽最近動態已改成 per-task 簡述（#240 補做），不再是事件文字
 expect(els['pa-agents'].innerHTML).toContain('任務流');
 t += 30000; tick();
 t += 29999; tick();
