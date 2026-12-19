@@ -39,6 +39,12 @@ describe('alert notes: what the schedule may write', () => {
         expect(code({ ...ok, note: '金鑰是 ' + 'a'.repeat(48) })).toBe('NOTE_SENSITIVE');
         expect(code({ ...ok, note: '請打 0912-345-678' })).toBe('NOTE_SENSITIVE');
         expect(code({ ...ok, note: 'token sk-ABCDEFGHIJKLMNOP' })).toBe('NOTE_SENSITIVE');
+        // 12/19 Hank #260: ordinary links pass (checked part by part); a long random segment in a link still does not
+        expect(code({ ...ok, note: '成片 https://eclawbot.com/api/aihankapps/hub/tasks/282/attachments/2600' })).toBe('accepted');
+        expect(code({ ...ok, note: 'https://github.com/HankHuang0516/chinesewords-web/pull/249 與 https://eclawbot.com/AiHankApps/chinesewords/b/20261219-2134/promo.mp4' })).toBe('accepted');
+        expect(code({ ...ok, note: 'https://muse.example/files/' + 'aB3xK9'.repeat(8) })).toBe('NOTE_SENSITIVE');
+        expect(code({ ...ok, note: 'https://eclawbot.com/x?sig=' + 'Zq81Lw'.repeat(8) })).toBe('NOTE_SENSITIVE');
+        expect(code({ ...ok, note: 'https://eclawbot.com/x 金鑰是 ' + 'a'.repeat(48) })).toBe('NOTE_SENSITIVE');
         // a standalone note needs a readable slug and a title
         expect(code({ ref: 'human-line-quota', state: 'human', note: '本月已用 70%', ask: '請決定是否升級方案' })).toBe('NOTE_TITLE_REQUIRED');
         expect(code({ ref: 'human-Line Quota', state: 'human', note: 'x', ask: 'y', title: 't' })).toBe('NOTE_REF');

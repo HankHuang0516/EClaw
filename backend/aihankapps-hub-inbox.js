@@ -105,7 +105,12 @@ function passiveHealth(rows) {
 
 // Notes and reports must not carry secrets or phone numbers: they are shown on a page and kept in a table.
 const SENSITIVE = [/[A-Za-z0-9_\-+/]{40,}={0,2}/, /\b09\d{2}[- ]?\d{3}[- ]?\d{3}\b/, /\b(?:sk|pk|rk|ghp|gho|xox[abp])[-_][A-Za-z0-9]{12,}/i, /BEGIN [A-Z ]*PRIVATE KEY/];
-const sensitive = text => SENSITIVE.some(re => re.test(text));
+// 12/19 Hank #260: a decision alert must lead with a link to the result, but the 40-character rule read a whole link
+// as one token (eclawbot.com/api/aihankapps/hub/tasks/282/attachments/2600 and any GitHub PR link did), so every alert
+// with a link failed NOTE_SENSITIVE. Links are now checked part by part (path segments, query values): a long random
+// segment such as a signed file token still counts, an ordinary path does not.
+const linkParts = text => String(text).replace(/https?:\/\/[^\s<>"'）」]+/g, url => url.split(/[/?&=#]/).join(' '));
+const sensitive = text => SENSITIVE.some(re => re.test(linkParts(text)));
 
 // ---- reading (inside the hub answer's read-only transaction) ---------------------------------------------------------
 async function exists(query, table) {
