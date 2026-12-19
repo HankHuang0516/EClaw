@@ -164,6 +164,17 @@ describe('admin hub: who gets in', () => {
         expect(stats.publicRequests).toBe(0);
     });
 
+    test('12/19：資料夾裡的 hub-*.js／hub-*.css 自動登記，不用改中樞主程式；其他檔名不收', () => {
+        const files = hub.registerPageAssets({ 'index.html': 'text/html; charset=utf-8', 'hub-app.js': 'x' },
+            ['hub-new-thing.js', 'hub-new-thing.css', 'hub-app.js', 'hub-old.js.bak', 'hub-x.test.js', 'Hub-Upper.js', 'other.js', 'hub-.png', 'hub-a.json']);
+        expect(files).toEqual({ 'index.html': 'text/html; charset=utf-8', 'hub-app.js': 'x',
+            'hub-new-thing.css': 'text/css; charset=utf-8', 'hub-new-thing.js': 'text/javascript; charset=utf-8' });
+        // 實際資料夾裡每個 hub-*.js／css 都已登記（不管有沒有寫在清單裡）
+        for (const name of fs.readdirSync(pageDir).filter(n => /^hub-[a-z0-9-]+\.(js|css)$/.test(n))) {
+            expect([name, hub.PAGE_FILES[name]]).toEqual([name, name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8']);
+        }
+    });
+
     test('an administrator gets the page and every file it needs, privately', async () => {
         const { app } = mount();
         const page = await browser(as((await request(app)).get('/AiHankApps/hub/'), 'admin'));
