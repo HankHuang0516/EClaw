@@ -580,6 +580,15 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
 }
 
 // ---- access -----------------------------------------------------------------------------------------------------------
+// 12/19 (cost): `no-transform` makes compression() skip the response, so every hub API reply went out uncompressed: the
+// board list is ~1 MB per call and the Mac tools read it about twice a minute (eclaw sent 7.45 GB/day, ~$11/month on
+// Railway). API JSON keeps private + no-store (never cached anywhere) but drops no-transform so gzip applies; pages keep it.
+function apiHeaders(req, res, next) {
+    privateHeaders(req, res, () => {
+        res.set('Cache-Control', 'private, no-store, max-age=0');
+        next();
+    });
+}
 function privateHeaders(_req, res, next) {
     res.set({
         'Cache-Control': 'private, no-store, no-transform, max-age=0',
@@ -749,7 +758,7 @@ function createRouters(options) {
 
     // ---- the API: /api/aihankapps/hub/ ----
     const api = express.Router();
-    api.use(privateHeaders);
+    api.use(apiHeaders);
     // 看板 #121: passcode login/logout/me/audit, before adminOnly. A passcode session may then use the
     // management API below, except the forbidden paths (enroll-codes, seat/switch, own permissions).
     passcodeLogin.mount(api);
@@ -958,5 +967,5 @@ function createRouters(options) {
     return { page, api, data, probes, alerts };
 }
 
-module.exports = { createRouters, createData, createAlerts, pause, DOWN_AFTER_MS, WATCH_EVERY_MS, WATCH_READS, nextReadIn, ACCOUNT_APPS, privateHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
+module.exports = { createRouters, createData, createAlerts, pause, DOWN_AFTER_MS, WATCH_EVERY_MS, WATCH_READS, nextReadIn, ACCOUNT_APPS, privateHeaders, apiHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
     dayIndex, isoDay, taipeiDay, PAGE_FILES, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY };

@@ -225,7 +225,7 @@ describe('admin hub: who gets in', () => {
             const req = (await request(app)).get('/api/aihankapps/hub/access');
             const res = await (who ? as(req, who) : req);
             expect([who, res.status, res.body]).toEqual([who, 200, { success: true, admin }]);
-            expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
+            expect(res.headers['cache-control']).toBe('private, no-store, max-age=0');
         }
         expect((await as((await request(app)).get('/api/aihankapps/hub/access'), 'admin').set('x-test-admin-db', 'down')).body.admin).toBe(false);
         expect(pool.connected).toBe(0);                      // answering does not read any data
@@ -258,7 +258,7 @@ describe('admin hub: service checks', () => {
         const ask = async who => as((await request(app)).get('/api/aihankapps/hub/services'), who);
         expect([(await (await request(app)).get('/api/aihankapps/hub/services')).status, (await ask('member')).status]).toEqual([401, 403]);
         const before = await ask('admin');
-        expect([before.status, before.headers['cache-control']]).toEqual([200, 'private, no-store, no-transform, max-age=0']);
+        expect([before.status, before.headers['cache-control']]).toEqual([200, 'private, no-store, max-age=0']);
         expect(before.body).toEqual({ success: true, checkedAt: NOW, services: hubStore.SERVICES.map(x => ({ id: x.id, name: x.name, apps: x.apps, ok: null, status: null, ms: null, at: null, info: null, ...(x.everyMinutes ? { everyMinutes: x.everyMinutes } : {}) })) });
         await routers.probes.run();
         const after = await ask('admin');
@@ -275,7 +275,7 @@ describe('admin hub: the data answer', () => {
         const { app } = mount();
         const res = await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
         expect(res.status).toBe(200);
-        expect(res.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
+        expect(res.headers['cache-control']).toBe('private, no-store, max-age=0');
         const body = res.body, s = body.daily.series;
         expect([body.success, body.schemaVersion, body.generatedAt, body.timeZone, body.today]).toEqual([true, 1, NOW, 'Asia/Taipei', TODAY]);
         expect(body.daily).toMatchObject({ start: START, days: hub.HISTORY_DAYS });
@@ -2245,3 +2245,19 @@ describe('admin hub: the API\'s only writes (以後略過類似警告, 確認與
     });
 });
 
+describe('admin hub API responses are compressed (12/19 cost)', () => {
+    test('API JSON drops no-transform so gzip applies; pages keep it', async () => {
+        const compression = require('compression');
+        const big = { tasks: Array.from({ length: 400 }, (_, i) => ({ id: i, requirements: '寫：muse-1｜驗：muse-2｜照共用設計手冊'.repeat(4) })) };
+        const app = express();
+        app.use(compression());
+        app.get('/api', hub.apiHeaders, (_req, res) => res.json(big));
+        app.get('/page', hub.privateHeaders, (_req, res) => res.json(big));
+        const api = await (await request(app)).get('/api').set('Accept-Encoding', 'gzip');
+        expect(api.headers['content-encoding']).toBe('gzip');
+        expect(api.headers['cache-control']).toBe('private, no-store, max-age=0');
+        const page = await (await request(app)).get('/page').set('Accept-Encoding', 'gzip');
+        expect(page.headers['content-encoding']).toBeUndefined();
+        expect(page.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
+    });
+});
