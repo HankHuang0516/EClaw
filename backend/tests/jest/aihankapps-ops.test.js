@@ -177,7 +177,9 @@ describe('aihankapps-ops read API', () => {
             clock.t += ops.FAIL_GAP_MS + 1;
             expect((await get('/latest')).body.failingSince).toBe(clock.t);                 // nothing read for over 5 minutes: a new run
             db.down = false; clock.t += 1000;
-            expect((await get('/latest')).status).toBe(200);
+            const ok = await get('/latest');
+            expect(ok.status).toBe(200);
+            expect(ok.body.serverNow).toBe(clock.t);                                       // 12/19：頁面用伺服器的時鐘比「多久沒更新」
             db.down = true; clock.t += 1000;
             const again = clock.t;
             expect((await get('/latest')).body.failingSince).toBe(again);                   // a good read ended the run

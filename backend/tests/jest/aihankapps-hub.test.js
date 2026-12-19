@@ -1028,6 +1028,27 @@ describe('admin hub: the page reads the answer correctly', () => {
             await D.refreshData(false);
             expect(calls).not.toContain('/api/aihankapps/ops/latest');
         });
+        // 2026-12-19: Hank pasted ops-stale@20261219-1157. The server had a reading every five minutes and the CPU samples had no gap;
+        // the page compared the time this device handled the answer (asleep in between, or a clock running fast) with the server's write time.
+        test('the age is judged on the server clock when the answer carries it, whatever this device clock says', async () => {
+            const seen = T0 - 60000;
+            const latest = { success: true, status: { workers: [] }, cpuFreshness: { dataFresh: true }, updatedAt: { latestStatus: new Date(seen).toISOString() }, serverNow: seen + 2 * 60000 };
+            const { D, clock } = await loadPage({ at: T0, latest });
+            // the answer was given two minutes after the reading, but this device handles it 30 minutes later (asleep, or its clock is fast)
+            clock.t = T0 + 30 * 60000;
+            await D.refreshLive();
+            expect([D.ops.at, D.ops.serverAt]).toEqual([clock.t, seen + 2 * 60000]);
+            expect(ids(D)).not.toContain('ops-stale');
+            // the server itself says the reading is 25 minutes old: that is a stopped source, reported with the server's age
+            latest.serverNow = seen + 25 * 60000;
+            await D.refreshLive();
+            expect(D.ALERTS.find(a => a.id === 'ops-stale').basis).toMatchObject({ latestStatusAt: seen, minutesAgo: 25 });
+            // an older server without serverNow: the page falls back to the time it read the answer
+            delete latest.serverNow;
+            await D.refreshLive();
+            expect(D.ops.serverAt).toBe(0);
+            expect(D.ALERTS.find(a => a.id === 'ops-stale').basis).toMatchObject({ minutesAgo: 31 });
+        });
         test('a first load that gets no answer for the live numbers says it could not connect, and raises nothing', async () => {
             const { D, clock } = await loadPage({ at: T0, first: 'offline' });
             expect([ids(D), D.ops.ok, D.ops.missedAt, D.liveRead()]).toEqual([[], false, T0, 'lost']);
