@@ -39,6 +39,7 @@ describe('#290 hub linkify', () => {
     expect(render(L, El, '`https://code.example.com`')).not.toContain('[https');
     expect(render(L, El, '/api/aihankapps/hub/tasks/1/attachments/2')).toContain('[/api/aihankapps/hub/tasks/1/attachments/2||]');
     expect(render(L, El, 'a@example.com')).not.toContain('[');
+    expect(render(L, El, 'https://example.com/x（說明）')).toContain('[https://example.com/x|');
   });
   test('hub-tasks 需求/留言/標題接上 linkify', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-tasks.js'), 'utf8');
