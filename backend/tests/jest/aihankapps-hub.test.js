@@ -1678,12 +1678,12 @@ describe('admin hub: how it is wired in', () => {
         for (const file of Object.keys(hub.PAGE_FILES)) expect(fs.existsSync(path.join(pageDir, file))).toBe(true);
         const html = fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8');
         expect(html).toContain('<meta name="robots" content="noindex,nofollow">');
-        const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter(m => !m[1].includes('hub-ux293.js')); // #293 module asserted in its own test
+        const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
         expect(scripts.map(m => /src="([^"]+)"/.exec(m[1])[1])).toEqual(['/AiHankApps/ops/ops-view.js?v=hub-path-20261130', 'hub-wishlist-i18n.js', 'hub-wishlist-ops.js', 'hub-data.js', 'hub-charts.js', 'hub-timehut.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-weesh.js', 'hub-relay.js', 'hub-eclaw-i18n.js', 'hub-eclaw.js', 'hub-qa-i18n.js', 'hub-qa.js', '../shared/agents-constellation.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-tasks.js', 'hub-commander.js', 'hub-app.js']);
         expect(scripts.every(m => m[2] === '')).toBe(true);                               // no inline script: the policy would block it
         expect(html).not.toMatch(/\son[a-z]+\s*=/i);
         expect(html).not.toContain('<style');
-        expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1]).filter(h => h !== 'hub-ux293.css')).toEqual([ // #293 stylesheet asserted in its own test
+        expect([...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m => m[1])).toEqual([
             'https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap', 'hub.css', 'hub-qa.css', 'hub-eclaw.css', 'hub-wishlist-ops.css', 'hub-stray-map.css', 'hub-stray-map-review.css', '../shared/agents-constellation.css', 'hub-tasks.css', 'hub-commander.css', 'hub-photo.css']);
         // the page asks only its own API and the public operations API, on this origin
         const pageJs = ['hub-data.js', 'hub-app.js', 'hub-charts.js', 'hub-timehut.js', 'hub-weesh.js', 'hub-relay.js', 'hub-stray-map.js', 'hub-stray-map-review.js', 'hub-eclaw.js', 'hub-eclaw-i18n.js', 'hub-qa.js', 'hub-qa-i18n.js', '../public/AiHankApps/shared/agents-constellation.js', 'hub-drafts.js', 'hub-photo.js', 'hub-linkify.js', 'hub-tasks.js', 'hub-commander.js'].map(f => fs.readFileSync(path.join(pageDir, f), 'utf8')).join('\n');
