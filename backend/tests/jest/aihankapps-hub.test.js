@@ -1057,6 +1057,19 @@ describe('admin hub: the page reads the answer correctly', () => {
             // zero firing shows the existing empty state instead of falling back to all
             expect(app).toContain("all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。'");
         });
+        test('#301 re-entering the alerts page resets the filter to firing, in-page redraws do not', () => {
+            const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
+            const body = app.slice(app.indexOf('function parseHash() {'), app.indexOf('// ---- 浮層'));
+            // entering #alerts from another view resets to the firing default (Hank #239:
+            // 切全部 → 總覽 → 重新進入警示 must not stay on 全部)
+            expect(body).toContain("const h = (location.hash || '').replace(/^#/, ''), prev = S.view;");
+            expect(body).toContain("if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';");
+            // the reset lives only in parseHash (route entry), never in render/viewAlerts,
+            // so manual switching and polling redraws inside the page keep the chosen filter
+            expect(app.split("S.alertFilter = 'firing'").length - 1).toBe(1);
+            const view = app.slice(app.indexOf('function viewAlerts(el) {'), app.indexOf('// ---- 資料來源'));
+            expect(view).not.toContain("S.alertFilter =");
+        });
         test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
             const body = app.slice(app.indexOf('function stop(error) {'), app.indexOf('const isTyping'));
