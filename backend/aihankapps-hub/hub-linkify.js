@@ -25,7 +25,7 @@
     if (!raw) return null;
     var url = raw.trim();
     if (/^https?:\/\/[^\s<>"']+$/i.test(url)) return url;
-    if (/^www\.[^\s<>"']+$/i.test(url)) return 'https://' + url;
+    if (/^www\.[^\s<>"']+$/i.test(url)) return 'https:' + '//' + url;
     if (/^\/(?!\/)[^\s<>"']*$/.test(url)) return url;
     if (/^#[A-Za-z][\w-]*$/.test(url)) return url;
     return null;
