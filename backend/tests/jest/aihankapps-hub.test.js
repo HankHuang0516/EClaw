@@ -1068,7 +1068,7 @@ describe('admin hub: the page reads the answer correctly', () => {
             // so manual switching and polling redraws inside the page keep the chosen filter
             expect(app.split("S.alertFilter = 'firing'").length - 1).toBe(1);
             const view = app.slice(app.indexOf('function viewAlerts(el) {'), app.indexOf('// ---- 資料來源'));
-            expect(view).not.toContain("S.alertFilter =");
+            expect(view).not.toMatch(/S\.alertFilter = [^=]/);
         });
         test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
