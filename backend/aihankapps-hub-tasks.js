@@ -624,10 +624,21 @@ async function record(client, taskId, actor, from, to, note) {
     return result.rows[0].at;
 }
 
+// 12/19 21:3x (commander escalate 1761): #333-#336 and #337-#340 were the same card created 3-4 times
+// 2-3 seconds apart (identical title and requirements) - the client retried a create the server had
+// already done. Creating is now idempotent: the same creator, title and requirements while that card
+// is still open and under 10 minutes old returns the existing card (duplicate: true) instead of a new one.
+const DUPLICATE_WINDOW = '10 minutes';
 async function create(pool, actor, body, now, holder = null) {
     const input = newTask(actor, body, holder);
     await prepare(pool);
     return transaction(pool, async client => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-create:' + actor]);
+        const same = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE created_by = $1 AND title = $2
+            AND requirements IS NOT DISTINCT FROM $3 AND status NOT IN (${sqlList(TERMINAL)})
+            AND created_at > clock_timestamp() - interval '${DUPLICATE_WINDOW}' ORDER BY id DESC LIMIT 1`,
+        [actor, input.title, input.requirements])).rows[0];
+        if (same) return { ...present(same, now(), holder), duplicate: true };
         const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer)
             VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
         [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority,
@@ -1148,7 +1159,12 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
     api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
-    api.post('/', guard(async (req, res) => res.status(201).json({ success: true, task: await create(getPool(), req.taskActor, req.body, now, await getHolder()) })));
+    api.post('/', guard(async (req, res) => {
+        const { duplicate, ...task } = await create(getPool(), req.taskActor, req.body, now, await getHolder());
+        if (!duplicate) return res.status(201).json({ success: true, task });
+        return res.status(200).json({ success: true, task, duplicate: true,
+            hint: '10 分鐘內你建過同標題、同需求、還開著的卡，沒有另建，回的是原本那張（#' + task.id + '）' });
+    }));
     api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now, await getHolder()) })));
     api.post('/:id/attachments', guard(async (req, res) => res.status(201).json({ success: true,
         attachment: await addAttachment(getPool(), taskId(req.params.id), req.taskActor, {
