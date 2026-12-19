@@ -326,5 +326,43 @@ async function importFeedback(pool, envelope, { appIds } = {}) {
     return { source: clean.source, received: clean.items.length, added };
 }
 
+
+// 看板 #384：兩款兒童 App 家長頁意見回饋（免登入公開收件，#297 推薦 A）。
+// 只收分類、文字、選填聯絡方式與自動附的 App/BUILD/route/viewport；不收孩子姓名、進度、裝置識別碼。
+const PARENT_FEEDBACK_APPS = { chinesewords: 'chinesewords', bpmf: 'bpmf' };
+const PARENT_FEEDBACK_CATEGORIES = ['內容錯誤', '聲音', '操作', '建議', '其他'];
+function validateParentFeedback(input) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) fail('FEEDBACK_SHAPE');
+    if (Object.keys(input).some(k => !['app', 'category', 'message', 'contact', 'build', 'route', 'viewport', 'website', 'clientId'].includes(k))) fail('FEEDBACK_SHAPE');
+    // 蜜罐命中：假裝成功、不進清單（回傳 null 由路由照常回成功）。
+    if (typeof input.website === 'string' && input.website.trim()) return null;
+    if (!Object.prototype.hasOwnProperty.call(PARENT_FEEDBACK_APPS, input.app)) fail('FEEDBACK_APP');
+    if (!PARENT_FEEDBACK_CATEGORIES.includes(input.category)) fail('FEEDBACK_CATEGORY');
+    if (typeof input.message !== 'string' || !input.message.trim() || input.message.trim().length > 1000) fail('FEEDBACK_MESSAGE');
+    if (input.contact !== undefined && (typeof input.contact !== 'string' || input.contact.trim().length > 120)) fail('FEEDBACK_CONTACT');
+    if (typeof input.clientId !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(input.clientId)) fail('FEEDBACK_ID');
+    const route = clean(input.route, 80), viewport = clean(input.viewport, 20);
+    return {
+        app: PARENT_FEEDBACK_APPS[input.app], category: input.category,
+        message: clean(input.message, 1000), contact: clean(input.contact, 120) || null,
+        build: clean(input.build, 80) || null,
+        channel: [route, viewport].filter(Boolean).join(' ').slice(0, 80) || null,
+        clientId: input.clientId,
+    };
+}
+
+async function submitParentFeedback(pool, input) {
+    const item = validateParentFeedback(input);
+    if (!item) return { received: true, stored: false };
+    await prepare(pool);
+    // clientId 去重：同一則背景重送只進一筆。
+    const r = await pool.query(`INSERT INTO aihankapps_hub_feedback (source, ext_id, app_id, channel, category, message, version, reporter, has_image, created_at)
+        VALUES ('parent-web', $1, $2, $3, $4, $5, $6, $7, FALSE, NOW())
+        ON CONFLICT (source, ext_id) DO NOTHING RETURNING ext_id`,
+    [item.clientId, item.app, item.channel, item.category, item.message, item.build, item.contact]);
+    return { received: true, stored: r.rows.length > 0 };
+}
+
 module.exports = { SCHEMA, FEEDBACK_DAYS, NOTE_STATES, IMPORT_SOURCES, prepare, readInbox, validateNote, setNote, listNotes, validateFeedbackEnvelope, importFeedback, sensitive,
-    validateMute, setMute, removeMute, UNMUTABLE, validateAck, setAck, removeAck, ACK_DAYS, PLAN_MAX };
+    validateMute, setMute, removeMute, UNMUTABLE, validateAck, setAck, removeAck, ACK_DAYS, PLAN_MAX,
+    validateParentFeedback, submitParentFeedback, PARENT_FEEDBACK_CATEGORIES };
