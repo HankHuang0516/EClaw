@@ -424,7 +424,7 @@ describe('spacing floor and portrait atom (board 311 #2)', () => {
     expect(H.bestOrbitOffset(s, null, null, opts)).toBeGreaterThanOrEqual(0);
   });
 
-  test('portrait: at most 2 planets per orbit plane, and the frame is the landscape frame turned 90 degrees', () => {
+  test('portrait: at most 2 planets per orbit plane (board 311 fix: no 90 degree turn)', () => {
     const H = hub(), s = crowded(), t = crowdedTasks();
     const port = plain(H.layout(s, null, 0, t, { portrait: true, gapPct: 20 / 336 * 100 }));
     // 同一種工作在手機上切成每面最多 2 顆。
@@ -439,20 +439,145 @@ describe('spacing floor and portrait atom (board 311 #2)', () => {
     expect(port.orbits.length).toBeGreaterThanOrEqual(3);
   });
 
-  test('portrait post-step is a rigid 90 degree turn (no tasks: same orbit table, right end goes to the bottom)', () => {
+  test('portrait is a tall atom, not a 90 degree turn (board 311 fix)', () => {
     const H = hub(), s = crowded();
-    const land = plain(H.layout(s, null, 0, null));
     const port = plain(H.layout(s, null, 0, null, { portrait: true }));
+    // 舞台是直立的：高寬比 1.8（pos.ar），軌道視覺比 tilt×ar > 1.3，明顯直立（舊做法轉 90° 在方形舞台上
+    // 視覺上幾乎等於沒轉，獨立驗證不通過，已刪）。
+    expect(port.ar).toBeCloseTo(1.8, 5);
+    expect(H.portraitAr).toBeCloseTo(1.8, 5);
+    expect(port.orbits.length).toBeGreaterThanOrEqual(1);
+    for (const o of port.orbits) expect(o.tilt * port.ar).toBeGreaterThan(1.3);
+    // 不是剛性旋轉：直立版面與橫向版面至少有一顆位置差超過 1%（貪心重排）。
+    const land = plain(H.layout(s, null, 0, null));
+    let diff = 0;
     for (const n of s.nodes) {
       if (!port[n.id] || !land[n.id] || typeof land[n.id].d !== 'number') continue;
-      expect(port[n.id].x).toBeCloseTo(50 - (land[n.id].y - 50), 5);
-      expect(port[n.id].y).toBeCloseTo(50 + (land[n.id].x - 50), 5);
-      expect(port[n.id].d).toBeCloseTo(land[n.id].d, 5);
+      const rx = 50 - (land[n.id].y - 50), ry = 50 + (land[n.id].x - 50);
+      diff = Math.max(diff, Math.hypot(port[n.id].x - rx, port[n.id].y - ry));
     }
-    // 兩兩距離不變（剛性旋轉，間隙與收縮結果原樣保留）。
-    const d = (p, a, b) => Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y);
-    expect(d(port, 'muse-1', 'muse-2')).toBeCloseTo(d(land, 'muse-1', 'muse-2'), 5);
-    expect(d(port, 'muse-1', 'commander')).toBeCloseTo(d(land, 'muse-1', 'commander'), 5);
+    expect(diff).toBeGreaterThan(1);
+  });
+
+  // 31 顆 Agent（接近正式站 21:13 快照的量體：31 muse＋6 方塊＋值班 holder）：合成資料，數值全是編造的。
+  function bigSnap() {
+    const nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }];
+    for (let i = 1; i <= 31; i++) {
+      const done = i % 5 === 0 ? 0 : i % 3 === 0 ? 45 : 9;
+      const n = { id: 'muse-' + i, kind: 'agent', label: 'muse-' + i, status: 'working', group: 'Muse',
+        usage: { leftPct: 10 + (i * 7) % 80 }, work: { done24h: done, donePerHour: done / 24, unit: '件' } };
+      if (i === 3) n.status = 'stuck';
+      if (i === 5) n.status = 'resting';
+      if (i === 1) n.comm = { perHour: 6 };
+      if (i === 2) n.comm = { perHour: 3 };
+      nodes.push(n);
+    }
+    nodes.push({ id: 'p-fb', kind: 'platform', label: 'FB', status: 'ok', work: { done24h: 12, unit: '件' } });
+    nodes.push({ id: 'p-dcard', kind: 'platform', label: 'Dcard', status: 'ok', work: { done24h: 8, unit: '件' } });
+    nodes.push({ id: 'p-ruten', kind: 'platform', label: '露天', status: 'ok', work: { done24h: 4, unit: '件' } });
+    nodes.push({ id: 'p-carousell', kind: 'platform', label: '旋轉', status: 'ok', work: { done24h: 2, unit: '件' } });
+    nodes.push({ id: 'console', kind: 'tool', label: '工作總站', status: 'ok', work: { done24h: 210, unit: '張' } });
+    nodes.push({ id: 'verifier', kind: 'tool', label: '驗證器', status: 'ok', work: { done24h: 40, unit: '件' } });
+    return { v: 1, asOf: NOW, nodes,
+      links: [
+        { from: 'commander', to: 'muse-1', kind: 'dispatch', perHour: 3 },
+        { from: 'muse-2', to: 'commander', kind: 'report', perHour: 2 },
+        { from: 'commander', to: 'muse-4', kind: 'dispatch' },
+        { from: 'muse-1', to: 'p-fb', kind: 'assign' },
+        { from: 'muse-7', to: 'p-fb', kind: 'assign' },
+        { from: 'muse-12', to: 'p-dcard', kind: 'assign' },
+      ], events: [] };
+  }
+  function bigTasks() {
+    return { visible: true, items: [
+      { id: 't-951', title: '寫程式 A', status: 'coding', coder: 'muse-1', reviewer: 'muse-2' },
+      { id: 't-952', title: '等合併的修復', status: 'reviewing', coder: 'muse-4', reviewer: 'muse-2' },
+      { id: 't-953', title: '自己寫自己驗', status: 'coding', coder: 'muse-6', reviewer: 'muse-6' },
+      { id: 't-954', title: '驗證', status: 'verifying', coder: 'muse-8', reviewer: 'muse-9' },
+    ] };
+  }
+
+  test('portrait: 31 agents keep readable spheres at 336 wide (board 311 fix)', () => {
+    const H = hub(), s = bigSnap(), t = bigTasks();
+    const port = plain(H.layout(s, 'muse-11', 0, t, { portrait: true, gapPct: 20 / 336 * 100 }));
+    // 球面＝外框的 62%（.ag-sphere inset 19%）；舊版方形舞台＋等距環：平均 6.6px、最小 3.0px，
+    // 這個測試在舊版上失敗（反例），新版通過。
+    const ds = Object.entries(port).filter(([id, p]) => p && typeof p.d === 'number' && p.ring === 1 && !p.mergedInto)
+      .map(([, p]) => p.d);
+    expect(ds.length).toBe(30);
+    const mean = ds.reduce((a, b) => a + b, 0) / ds.length, min = Math.min(...ds);
+    expect(mean * 0.62 / 100 * 336).toBeGreaterThanOrEqual(11);
+    expect(min * 0.62 / 100 * 336).toBeGreaterThanOrEqual(6.5);
+    expect(H.minGapPx(port, 336).minPx).toBeGreaterThanOrEqual(20 - 1e-6);
+    expect(port['muse-11'].d / mean).toBeCloseTo(3, 1);
+    expect(port.ar).toBeCloseTo(1.8, 5);
+    expect(port.orbits.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('portrait: idle sits outermost (8-node and 22-node)', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const p8 = plain(H.layout(s, null, 0, t, { portrait: true, gapPct: 20 / 336 * 100 }));
+    expect(p8['muse-3'].orad).toBeGreaterThan(p8['muse-1'].orad);
+    expect(p8['muse-5'].orad).toBeGreaterThan(p8['muse-2'].orad);
+    const nodes22 = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }];
+    for (let i = 1; i <= 22; i++) {
+      nodes22.push({ id: 'muse-' + i, kind: 'agent', label: 'muse-' + i, status: 'working', group: 'Muse',
+        work: { done24h: 9, unit: '件' } });
+    }
+    const s22 = { v: 1, asOf: NOW, nodes: nodes22, links: [], events: [] };
+    const t22 = { visible: true, items: [{ id: 't-911', title: '寫程式', status: 'coding', coder: 'muse-1', reviewer: 'muse-2' }] };
+    const p22 = plain(H.layout(s22, null, 0, t22, { portrait: true, gapPct: 20 / 336 * 100 }));
+    expect(p22['muse-22'].orad).toBeGreaterThan(p22['muse-1'].orad);
+  });
+
+  test('portrait: same orbit, the chattier planet sits closer to the sun (8-node)', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const port = plain(H.layout(s, null, 0, t, { portrait: true, gapPct: 20 / 336 * 100 }));
+    expect(port['muse-1'].orbit).toBe(port['muse-6'].orbit);
+    expect(port['muse-1'].orad).toBeLessThan(port['muse-6'].orad);
+  });
+
+  test('portrait: stage carries is-portrait, stylesheet makes it tall and shows names', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const html = H.pageHtml(s, '', t, null, 'hub', undefined, { portrait: true });
+    expect(html).toContain('ag-stage is-portrait');
+    const css = readShared('agents-constellation.css');
+    expect(css).toContain('.ag-stage.is-portrait{aspect-ratio:1/1.8}');
+    expect(css).toContain('.ag-stage.is-portrait .ag-name.nk-agent:not(.is-off){display:flex}');
+    // :not(.is-off) 不可少：沒有它，這條 (0,5,0) 蓋過 .ag-name.is-off (0,2,0)，arrange() 收起的
+    // 名字全部重新顯示、中心疊成一團（2026-12-19 實測：28/31 被標 is-off 卻仍顯示）。
+    expect(css).not.toContain('.ag-stage.is-portrait .ag-name.nk-agent{display:flex}');
+  });
+
+  test('portrait: the in-sphere second line (nt-u, 剩%) is hidden, only the short code stays', () => {
+    // 13px 球上「M16／剩 98%」兩行比球寬、左右鄰球的字互疊，還壓到太陽下的 holder 名稱；
+    // 用量狀態仍由外圈細弧看，剩 10% 以下的紅字在圓旁名稱處留著（目標圖同款）。
+    const css = readShared('agents-constellation.css');
+    expect(css).toContain('.ag-stage.is-portrait .ag-nt i.nt-u{display:none}');
+  });
+
+  test('portrait: the holder name under the sun sits on a dark pill (target image)', () => {
+    // 太陽下的「M11 總指揮／值班」約 110px 寬、貼著內圈球的字，目標圖同款是深色藥丸底；
+    // 只蓋軌道線，不壓球。電腦版不動（規則限 is-portrait）。
+    const css = readShared('agents-constellation.css');
+    expect(css).toContain('.ag-stage.is-portrait .ag-name.is-holder-name{background:rgba(4,7,13,.88);border-radius:999px;padding:2px 8px}');
+  });
+
+  test('portrait: agent names beside the ball are short (M1), desktop keeps the full label', () => {
+    const H = hub(), s = snap(), t = tasks();
+    // 目標圖寫法：M16、M5 剩 2% ＋10億、M11 總指揮／值班——全名 muse-16 在 334px 舞台上約 55px 寬、
+    // 31 顆一擺就互疊；簡稱約 22px，擺不下的仍由 arrange() 收起。
+    const port = H.pageHtml(s, '', t, null, 'hub', undefined, { portrait: true });
+    expect(nameSpan(port, 'muse-1')).toContain('<b>M1</b>');
+    expect(nameSpan(port, 'muse-1')).not.toContain('<b>muse-1</b>');
+    expect(nameSpan(port, 'muse-6')).toContain('<b>M6</b>');
+    // Dot 不是 muse-N：簡稱不動它；方塊（FB／工作總站）也不縮寫。
+    expect(nameSpan(port, 'dot')).toContain('<b>Dot</b>');
+    expect(nameSpan(port, 'p-fb')).toContain('<b>FB</b>');
+    // 電腦版照舊用全名。
+    const desk = H.pageHtml(s, '', t, null, 'hub');
+    expect(nameSpan(desk, 'muse-1')).toContain('<b>muse-1</b>');
+    expect(nameSpan(desk, 'muse-1')).not.toContain('<b>M1</b>');
   });
 });
 

@@ -16,6 +16,21 @@
   background:radial-gradient(circle,rgba(15,40,60,.55) 0%,rgba(4,7,13,0) 62%),linear-gradient(rgba(94,234,212,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(94,234,212,.04) 1px,transparent 1px);
   background-size:auto,32px 32px,32px 32px}
 .ag-stage:focus-visible{outline:2px solid #fde68a;outline-offset:3px}
+/* 手機直立原子（看板 #311 修復）：舞台高大於寬（1/1.8），球與標籤隨之放大；名稱在手機上重新顯示
+   （.is-rings2 與 @container 的 .is-many 規則本來在手機上藏掉 Agent 名稱、只留球裡的簡稱——
+   直立舞台面積夠，名稱改回顯示，擺不下的由 arrange() 收起；字 11px，目標圖同級可讀）。
+   :not(.is-off) 不可少：這條 (0,5,0) 蓋過 .ag-name.is-off (0,2,0)，不排除它會讓 arrange() 收起的
+   名字全部重新顯示、中心疊成一團（2026-12-19 實測：28/31 被標 is-off 卻仍顯示）。 */
+.ag-stage.is-portrait{aspect-ratio:1/1.8}
+.ag-stage.is-portrait .ag-name.nk-agent:not(.is-off){display:flex}
+.ag-stage.is-portrait .ag-name.nk-agent:not(.is-off) b{display:block;font-size:clamp(11px,3.3cqw,12px)}
+/* 球裡的字手機上只留簡稱一行（M16）：第二行「剩 N%」在 13px 球上比球寬、左右鄰球的字互疊，
+   還壓到太陽下的「M11 總指揮／值班」；用量狀態仍由外圈細弧看，剩 10% 以下的紅字在圓旁名稱處留著
+   （.ag-low，目標圖同款：M5 剩 2%），點球看詳情也有。電腦版不動。 */
+.ag-stage.is-portrait .ag-nt i.nt-u{display:none}
+/* 太陽下的 holder 名稱（M11 總指揮／值班）手機上加深色圓角底：它約 110px 寬、貼著內圈球的字，
+   目標圖同款是深色藥丸底，字與鄰球的字有明確邊界才讀得清；只蓋軌道線，不壓球（內圈球頂離名稱底緣尚有空隙）。電腦版不動。 */
+.ag-stage.is-portrait .ag-name.is-holder-name{background:rgba(4,7,13,.88);border-radius:999px;padding:2px 8px}
 /* 宇宙 3D（看板 #230）：星空畫布在節點之下、不接事件；可拖曳旋轉時才顯示抓手游標（減少動態時不轉、也不顯示） */
 .ag-space{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){.ag-stage{cursor:grab}.ag-stage.is-drag{cursor:grabbing}}
