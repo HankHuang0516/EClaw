@@ -152,6 +152,46 @@ expect(b.centerHolder).toBe('muse-2');
 expect(JSON.stringify(pubSnap)).not.toMatch(/usage|revive|done24h|leftPct|extra/);
 });
 
+test('adapt carries the rounded per-hour count and the size bucket, so hub and public draw the same satellites (#289)', () => {
+// one-decimal averages as the collector writes them; the public integer is their rounding,
+// so Math.round(donePerHour) clamped to 0..6 is the same count on both sides
+const snap = { v: 1, asOf: NOW,
+nodes: [
+{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working'},
+{ id: 'muse-1', kind: 'agent', label: 'muse-1', status: 'working', group: 'Muse', work: { done24h: 48, donePerHour: 2, unit: '件'}, comm: { perHour: 2}},
+{ id: 'muse-2', kind: 'agent', label: 'muse-2', status: 'idle', group: 'Muse', work: { done24h: 10, donePerHour: 0.4, unit: '件'}},
+{ id: 'muse-3', kind: 'agent', label: 'muse-3', status: 'idle', group: 'Muse', work: { done24h: 173, donePerHour: 7.2, unit: '件'}},
+{ id: 'muse-4', kind: 'agent', label: 'muse-4', status: 'idle', group: 'Muse', work: { done24h: 0, donePerHour: 0, unit: '件'}},
+{ id: 'muse-5', kind: 'agent', label: 'muse-5', status: 'idle', group: 'Muse'},
+{ id: 'dot', kind: 'agent', label: 'Dot', status: 'working', group: 'Dot', work: { done24h: 154, donePerHour: 6.4, unit: '批'}, comm: { perHour: 1}},
+], links: [], events: []};
+const adapted = page().PA.adapt(pub.publicAgents(snap)).snapshot;
+const by = Object.fromEntries(adapted.nodes.map(n => [n.id, n]));
+expect(by['muse-1'].work).toEqual({ donePerHour: 2 });
+expect(by['muse-1'].tier).toBe(2);
+expect(by['muse-2'].work).toEqual({ donePerHour: 0 });
+expect(by['muse-2'].tier).toBe(1);
+expect(by['muse-3'].work).toEqual({ donePerHour: 7 });
+expect(by['muse-3'].tier).toBe(2);
+expect(by['muse-4'].work).toEqual({ donePerHour: 0 });
+expect(by['muse-4'].tier).toBe(0);
+expect(by['muse-5'].work).toBeUndefined();
+expect(by['muse-5'].tier).toBeUndefined();
+expect(by.dot.work).toEqual({ donePerHour: 6 });
+expect(by.dot.tier).toBe(2);
+// the satellite count is Math.round(donePerHour) clamped to 0..6: the hub's 1-decimal value and the
+// public integer round to the same count, and a node without one has none on either side
+const sats = n => (n.work && n.work.donePerHour != null ? Math.min(6, Math.max(0, Math.round(n.work.donePerHour))) : 0);
+for (const node of snap.nodes) {
+if (node.kind !== 'agent') continue;
+expect([node.id, sats(by[node.id])]).toEqual([node.id, sats(node)]);
+}
+// and the 1-decimal value and done24h never reach the adapted snapshot
+expect(JSON.stringify(adapted)).not.toContain('"done24h"');
+expect(JSON.stringify(adapted)).not.toContain('7.2');
+expect(JSON.stringify(adapted)).not.toContain('6.4');
+});
+
 test('the same four overview numbers; the hub-only 24h row stays hub-only', () => {
 const H = hub();
 const snap = cleanSnap();

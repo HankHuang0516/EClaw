@@ -7,7 +7,11 @@
 // GET /api/aihankapps/agents/public, no sign-in. It reads the one row the hub's Agent 動態 already comes from
 // (aihankapps_hub_sources, id 'agents', detail.agents; its shape is in aihankapps-hub-agents.js) and builds a new object
 // from a whitelist. Nothing of the stored snapshot is passed on as it is, and no text of it is ever copied:
-//   nodes  — { id, kind, name, status, perHour? }
+//   nodes  — { id, kind, name, status, perHour?, donePerHour?, tier? }
+//            donePerHour is the whole-number hourly average (看板 #289: the collector's one-decimal average,
+//            rounded here; the same kind of 「次數」 as comm.perHour), tier the size bucket from work.done24h
+//            (0: none done in 24h, 1: 1–29, 2: 30 or more). The one-decimal value and done24h itself stay
+//            hub-only. If the duty officer does not agree to publishing these two, mask them again.
 //            id and name come from fixed rules: 總指揮, Dot, Muse N (the number only, whatever the label says), the
 //            platforms by the PLATFORMS table (real names, as Hank decided), the tools by the TOOLS table; any other
 //            platform is 上架平台, any other tool 工具, any other agent Agent. kind and status from fixed lists.
@@ -42,6 +46,10 @@
 // work counts, dispatch or task numbers, titles, pull request or file names, any text from the snapshot,
 // hosts, addresses, deployment ids. The one usage-derived number that leaves is the aggregate battery %
 // above (Hank #161 asked for it on both pages, same place, same number).
+// The exceptions are the two count-like numbers on a node (看板 #289): donePerHour, the hourly average as a
+// whole number, and tier, a three-bucket size from done24h — both coarser than the counts they come from, and
+// neither carries the one-decimal value or done24h itself. If the duty officer does not agree to publishing
+// them, mask them again (drop the two fields from the node below).
 // A task's real number, title, note (which may hold a PR link) or non-public actor never appears here:
 // maskTask() is the only way a task reaches the answer, and a test holds that no real task string survives.
 //
@@ -99,6 +107,10 @@ const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
 const toMinute = t => (typeof t === 'number' && Number.isFinite(t) && t > 0 ? Math.floor(t / MINUTE) * MINUTE : null);
 const count = (v, max = 10000) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v) : undefined);
+// work.done24h as a three-bucket size (看板 #289, Agent 節點才有——球體大小是 Agent 的概念，平台／工具沒有球體):
+// 0 done in 24h → 0 (small), 1–29 → 1 (medium), 30 or more → 2 (large). No done24h read → no tier;
+// the renderer then falls back to medium.
+const tierOf = d => (typeof d === 'number' && Number.isFinite(d) ? (d >= 30 ? 2 : d >= 1 ? 1 : 0) : undefined);
 // A number written in the collector's fixed line, e.g. 「露天 上架 10 件」: digits only, never any word around them.
 const numberIn = (text, re) => { const m = typeof text === 'string' ? re.exec(text) : null; return m ? m.slice(1).map(Number) : null; };
 // A space between Chinese and Latin letters or digits (「Muse 5 在露天上架了 10 件」).
@@ -448,6 +460,13 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null, hi
         const node = { id: who.id, kind: n.kind, name: who.name, status: STATUSES.includes(n.status) ? n.status : 'unknown' };
         const perHour = isObj(n.comm) ? count(n.comm.perHour) : undefined;
         if (perHour !== undefined) node.perHour = perHour;
+        // 看板 #289: the hourly average as a whole number (count() rounds, like the link perHour above:
+        // 2.6 → 3, 0.4 → 0; null or unread → no field) and the size bucket from done24h.
+        // tier 只給 Agent 節點（球體大小是 Agent 的概念）；平台／工具沒有球體，不帶 tier。
+        const donePerHour = isObj(n.work) ? count(n.work.donePerHour) : undefined;
+        if (donePerHour !== undefined) node.donePerHour = donePerHour;
+        const tier = n.kind === 'agent' ? tierOf(isObj(n.work) ? n.work.done24h : undefined) : undefined;
+        if (tier !== undefined) node.tier = tier;
         pubOf.set(n.id, node);
         nodes.push(node);
     }

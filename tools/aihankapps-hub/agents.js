@@ -667,7 +667,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
     const status = isJoining || (closed && unnamed) ? 'unknown' : closed ? 'offline' : museStatus(tab, u, a, now, !primaryOf.length && standbyOf.length > 0 && !task, stuckReport);
     const taskRow = task ? [[TASK_ROW, `#${task.num}（最後指示 ${taipeiStamp(task.at, now)}）`]] : [];
     nodes.push({ id, kind: 'agent', label, role, status, group: 'Muse',
-      ...(usage ? { usage } : {}), ...(revive ? { revive } : {}), work: { done24h: done, active: tab ? tab.cards || 0 : null, unit: '件', lastAt: last }, comm: { perHour },
+      ...(usage ? { usage } : {}), ...(revive ? { revive } : {}), work: { done24h: done, donePerHour: Math.round(done / 24 * 10) / 10, active: tab ? tab.cards || 0 : null, unit: '件', lastAt: last }, comm: { perHour },
       meta: isJoining ? [[JOIN_ROW, since || '—'], ['工作總站', '入職完成前不碰它的分頁'], ...taskRow]
         : [...(closed ? [['分頁', unnamed ? `總站沒看到；有 ${unnamed} 個分頁還認不出是誰的` : '總站沒看到這個 Muse 的分頁']] : []),
           ['方案', u && typeof u.plan === 'string' && u.plan.length <= 20 ? u.plan : '—'], ...taskRow,
@@ -683,7 +683,7 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   if (dot) {
     const queue = DOT_QUEUES[0];
     nodes.push({ id: 'dot', kind: 'agent', label: 'Dot', role: `${queue.label}（PR 進 QA 分支）`, status: dotStatus(dot.state), group: 'Dot',
-      work: { done24h: dot.work.merged.length, active: dot.work.open.length, unit: '批', lastAt: dot.work.lastAt }, comm: { perHour: dot.work.merged.filter(p => now - ms(p.mergedAt) <= HOUR).length },
+      work: { done24h: dot.work.merged.length, donePerHour: Math.round(dot.work.merged.length / 24 * 10) / 10, active: dot.work.open.length, unit: '批', lastAt: dot.work.lastAt }, comm: { perHour: dot.work.merged.filter(p => now - ms(p.mergedAt) <= HOUR).length },
       meta: [['用量', '沒有上限'], ['待核准', `${awaitingApproval(pending, 'dot')} 件`], ['待審 PR', `${dot.work.open.length} 個`], ['24 小時合併', `${dot.work.merged.length} 批`]] });
     links.push({ from: 'commander', to: 'dot', kind: 'dispatch', perHour: dot.work.merged.filter(p => now - ms(p.mergedAt) <= HOUR).length });
     links.push({ from: 'dot', to: 'commander', kind: 'report', label: 'PR' });
