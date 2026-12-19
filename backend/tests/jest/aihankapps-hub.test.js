@@ -1045,6 +1045,18 @@ describe('admin hub: the page reads the answer correctly', () => {
             expect(app).toContain("p.classList.toggle('is-lost', lost || failed);");
             expect(app).toContain('(D.hubAt || Date.now()) - q.at > QUOTA_STALE');
         });
+        test('#301 alerts page defaults to the firing filter, not all, and does not remember the last filter', () => {
+            const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
+            expect(app).toContain("alertFilter: 'firing'");
+            expect(app).not.toContain("alertFilter: 'all'");
+            expect(app).not.toContain("store.get('alertFilter'");
+            expect(app).not.toContain("store.set('alertFilter'");
+            // manual switching still offers all/firing/acked with counts, aria-pressed follows S.alertFilter via seg()
+            expect(app).toContain("seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])");
+            expect(app).toContain("'al-filter': v => { S.alertFilter = v; render(); }");
+            // zero firing shows the existing empty state instead of falling back to all
+            expect(app).toContain("all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。'");
+        });
         test('#70 shared page stop() on 401/403 clears drafts (identity lost, not general actions)', () => {
             const app = fs.readFileSync(path.join(pageDir, 'hub-app.js'), 'utf8');
             const body = app.slice(app.indexOf('function stop(error) {'), app.indexOf('const isTyping'));

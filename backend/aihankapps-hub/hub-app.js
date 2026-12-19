@@ -54,7 +54,8 @@
     kpi: 'installs', kpiView: 'chart', revView: 'chart',
     live: true, win: store.get('win', '24h'),
     sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
-    alertFilter: 'all', plans: {}, theme: store.get('theme', 'auto'), retApp: null
+    // Hank #239: 警示頁默認篩選「觸發中」不是「全部」；不存 store，重新整理/重新進入都回到觸發中
+    alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null
   };
   if (!RANGES.some(r => r[0] === S.range)) S.range = '30d';
   if (!LIVE_WIN[S.win]) S.win = '24h';
