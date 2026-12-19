@@ -1,4 +1,4 @@
-/* global window, document, localStorage, navigator, location, MutationObserver */
+/* global window, document, localStorage, sessionStorage, navigator, location, MutationObserver */
 /* Hub UX improvements (#293): link tools, search, recent/pins, inbox,
    mobile nav, draft autosave, toast/skeleton.
    Security notes (muse-8 return fixes):
