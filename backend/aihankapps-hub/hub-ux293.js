@@ -344,6 +344,7 @@
   }
   function fallbackRestore(entry) {
     if (!tasksMe || entry.field.value) return;
+    if (entry.suppressUntil && Date.now() < entry.suppressUntil) return;
     try {
       var v = sessionStorage.getItem(fallbackKey(entry.key));
       if (v) entry.field.value = v;
@@ -380,26 +381,59 @@
       // Programmatic clear after a successful send fires no input event:
       // if the field was typed in and then emptied by the app, drop the draft.
       var typed = false;
-      var entry = { field: field, key: key };
+      var entry = { field: field, key: key, suppressUntil: 0, pendingSendUntil: 0 };
       fallbackFields.push(entry);
       fallbackRestore(entry);
+      // Send-clear (muse-8 formal E2E, 3rd return): after send the app
+      // blanks the field programmatically (no input event). The watcher
+      // used to fallbackRestore FIRST, so the typed&&empty clear check
+      // never fired and the sent text resurrected ~1s later, sessionStorage
+      // kept the draft and reload restored it again. Now: a typed field
+      // emptied without an input event is a send-clear -- drop both draft
+      // stores and suppress restore for a window. Manual delete fires
+      // input (typed=false, fallback already cleared), so it never
+      // resurrects either. A 403 area-clear blanks a RESTORED field
+      // (typed=false), which still re-restores from the fallback.
+      function clearDraftAfterSend() {
+        entry.suppressUntil = Date.now() + 10000;
+        window.HubDrafts.set(key, '');
+        fallbackSave(key, '');
+        typed = false;
+      }
       field.addEventListener('input', function () {
         typed = field.value !== '';
+        if (typed) entry.suppressUntil = 0; // fresh typing ends suppression
         fallbackSave(key, field.value);
       });
+      // Detect send gestures (submit button / form submit / Enter) and,
+      // once the app has blanked the field, clear immediately instead of
+      // waiting for the watcher. If the send fails the text stays and
+      // the draft is kept.
+      function watchSendClear() {
+        if (!field.value) return;
+        // A restored draft has typed=false (no input event this page
+        // load), so send-clear must not depend on typed: the gesture
+        // itself marks the next blanking as a send, not a 403 clear.
+        entry.pendingSendUntil = Date.now() + 5000;
+        [300, 1000, 2500].forEach(function (ms) {
+          setTimeout(function () { if (!field.value) clearDraftAfterSend(); }, ms);
+        });
+      }
       var form = field.closest('form');
-      if (form) form.addEventListener('submit', function () {
-        setTimeout(function () {
-          if (!field.value) { window.HubDrafts.set(key, ''); fallbackSave(key, ''); typed = false; }
-        }, 600);
+      if (form) form.addEventListener('submit', watchSendClear, true);
+      var scope = form || field.closest('section, article, li, div') || document;
+      scope.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest && ev.target.closest('button, [type="submit"], [role="button"]');
+        if (!btn) return;
+        if (btn.type === 'submit' || /送出|發送|傳送|留言|建立|新增|send|submit|post/i.test(btn.textContent || '')) watchSendClear();
+      }, true);
+      field.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' && !ev.shiftKey) watchSendClear();
       });
       var watcher = setInterval(function () {
         if (!field.isConnected) { clearInterval(watcher); return; }
-        // A 403 area-clear blanks bound fields after restore; re-restore
-        // from the fallback (manual delete clears the fallback first, so
-        // deleted text never resurrects).
+        if (field.value === '' && (typed || Date.now() < entry.pendingSendUntil)) { clearDraftAfterSend(); return; }
         if (!field.value) fallbackRestore(entry);
-        if (typed && field.value === '') { window.HubDrafts.set(key, ''); fallbackSave(key, ''); typed = false; }
       }, 800);
     });
   }
