@@ -111,6 +111,22 @@ const PAGE_FILES = {
     'hub-linkify-all.js': 'text/javascript; charset=utf-8',
     'eclaw-icon.png': 'image/png',
 };
+// 12/19 巡檢：每加一個中樞前端檔，都要在上面登記一行；這個檔（中樞主程式）不在執行器第 8 條「直接上線範圍」，
+//   前端 PR 只因為這一行就轉 Mac 合併——24 小時內 3 張（EClaw#5871、#5880、#5878）。
+//   → 資料夾裡的 hub-*.js／hub-*.css 載入時自動登記，型別照副檔名；一樣要登入才拿得到（頁面路由前的驗證照舊），
+//   檔名只收小寫英數和連字號，備份檔（.bak）、測試檔（.test.js）不會被登記。
+const PAGE_ASSET_RE = /^hub-[a-z0-9-]+\.(js|css)$/;
+const PAGE_ASSET_TYPES = { js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' };
+function registerPageAssets(files, names) {
+    for (const name of [...names].sort()) {
+        const m = PAGE_ASSET_RE.exec(name);
+        if (m && !Object.prototype.hasOwnProperty.call(files, name)) files[name] = PAGE_ASSET_TYPES[m[1]];
+    }
+    return files;
+}
+try { registerPageAssets(PAGE_FILES, fs.readdirSync(PAGE_DIR)); } catch (error) {
+    console.error('[AiHankAppsHub] page dir unreadable, serving the listed files only:', error.message);
+}
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
 const CONTENT_SECURITY_POLICY = [
     "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'self'", "frame-src 'self'", "form-action 'none'",
@@ -970,4 +986,4 @@ function createRouters(options) {
 }
 
 module.exports = { createRouters, createData, createAlerts, pause, DOWN_AFTER_MS, WATCH_EVERY_MS, WATCH_READS, nextReadIn, ACCOUNT_APPS, privateHeaders, apiHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
-    dayIndex, isoDay, taipeiDay, PAGE_FILES, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY };
+    dayIndex, isoDay, taipeiDay, PAGE_FILES, registerPageAssets, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY };
