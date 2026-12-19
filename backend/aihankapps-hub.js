@@ -105,6 +105,7 @@ const PAGE_FILES = {
     'hub-photo.js': 'text/javascript; charset=utf-8',
     'hub-photo.css': 'text/css; charset=utf-8',
     'hub-passcode-login.js': 'text/javascript; charset=utf-8',
+    'hub-linkify-all.js': 'text/javascript; charset=utf-8',
     'eclaw-icon.png': 'image/png',
 };
 // Scripts and styles only from this path; inline style attributes are needed for bar widths the page computes.
