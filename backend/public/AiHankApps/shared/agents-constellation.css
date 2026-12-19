@@ -20,9 +20,10 @@
 .ag-space{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @media (prefers-reduced-motion:no-preference){.ag-stage{cursor:grab}.ag-stage.is-drag{cursor:grabbing}}
 .ag-orbit{position:absolute;border-radius:50%;pointer-events:none}
-.ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16)}
-.ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite}
-.ag-orbit.fly{inset:24%;border:2px dashed rgba(251,191,36,.34);animation:ag-spin 40s linear infinite}
+.ag-orbit.o2{inset:6%;border:1px solid rgba(94,234,212,.16);scale:1 .95}
+.ag-sweep{position:absolute;inset:6%;border-radius:50%;pointer-events:none;background:conic-gradient(from 0deg,rgba(94,234,212,0) 0deg,rgba(94,234,212,.12) 36deg,rgba(94,234,212,0) 37deg);animation:ag-spin 7s linear infinite;scale:1 .95}
+.ag-orbit.fly{inset:24%;border:2px dashed rgba(251,191,36,.34);animation:ag-spin 40s linear infinite;scale:1 .95}
+/* 軌道面傾斜（看板 #289）：軌道圈用 scale 屬性壓 y（與渲染器 TILT 同值 0.95），與 ag-spin 的 transform 動畫不衝突，仍是獨立的 transform 屬性 */
 .ag-links{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .ag-ln{stroke-width:.45;stroke:currentColor;opacity:.42;vector-effect:non-scaling-stroke;stroke-width:2}
 .ag-ln.flow{stroke-dasharray:6 6;opacity:.85;animation:ag-dash 2s linear infinite}
@@ -60,6 +61,13 @@
 .ag-sats{position:absolute;inset:0;animation:ag-spin 16s linear infinite;pointer-events:none}
 .ag-sats i{position:absolute;width:7%;height:7%;margin:-3.5% 0 0 -3.5%;border-radius:50%;background:var(--ag-ok);box-shadow:0 0 6px var(--ag-ok)}
 .s-bad .ag-sats i{background:var(--ag-bad);box-shadow:0 0 6px var(--ag-bad)}
+/* 球體光影（看板 #289）：徑向漸層蓋在核心圓上（inset 19% ≈ 核心圓直徑 62%），亮面在朝中心恆星的那一側
+   （--lx／--ly 由渲染器按節點角度算），暗面在對側；卡住發熱時整顆改成紅色漸層＋熱光暈緩慢脈動。
+   reduced-motion 下 ag-heat 動畫被全域規則停掉，只剩靜態紅色，仍一眼認得出。 */
+.ag-sphere{position:absolute;inset:19%;border-radius:50%;pointer-events:none;
+  background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),rgba(255,255,255,.34),rgba(255,255,255,.06) 42%,rgba(0,0,0,.42) 78%)}
+.ag-node.is-hot{border-radius:50%;box-shadow:0 0 18px rgba(248,113,113,.55);animation:ag-heat 3s ease-in-out infinite}
+.ag-node.is-hot .ag-sphere{background:radial-gradient(circle at var(--lx,35%) var(--ly,35%),#fecdd3,#f43f5e 45%,#7f1d2e 80%)}
 /* 平台與工具 */
 .ag-plat,.ag-tool,.ag-gen{width:calc(var(--ag-d,10.5) * 1%);aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
   border:2px solid currentColor;background:linear-gradient(160deg,#0b1b2c,#050a12)}
@@ -160,6 +168,7 @@
 }
 /* 更窄（手機 360 寬）：方塊只有三十幾 px，裡面的數字再小一號才不會被框切到 */
 @container (max-width:340px){.ag-nt i{display:none}.ag-cnt{font-size:10px}.ag-cnt.sm{font-size:9px}}
+@keyframes ag-heat{0%,100%{box-shadow:0 0 12px rgba(248,113,113,.4)}50%{box-shadow:0 0 26px rgba(248,113,113,.75)}}
 @keyframes ag-spin{to{transform:rotate(360deg)}}
 @keyframes ag-dash{to{stroke-dashoffset:-24}}
 @keyframes ag-breathe{0%,100%{opacity:.55}50%{opacity:1}}

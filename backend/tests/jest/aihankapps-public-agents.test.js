@@ -91,7 +91,7 @@ describe('public answer is rebuilt from a whitelist', () => {
         expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'waiting', 'working']);
         // 總電量（看板 #199）：只有彙總 % 與計數，個別用量與 token 總量都不在裡面
         expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'history', 'missing', 'muses', 'pct']);
-        for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour']).toEqual(expect.arrayContaining(Object.keys(n)));
+        for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour', 'donePerHour', 'tier']).toEqual(expect.arrayContaining(Object.keys(n)));
         for (const l of out.links) expect(['from', 'to', 'kind', 'perHour']).toEqual(expect.arrayContaining(Object.keys(l)));
         for (const e of out.events) expect(['at', 'kind', 'who', 'to', 'n', 'm', 'text']).toEqual(expect.arrayContaining(Object.keys(e)));
         expect(Object.keys(out.tasks).sort()).toEqual(['items', 'visible']);
@@ -121,9 +121,9 @@ describe('public answer is rebuilt from a whitelist', () => {
         // (no underscore check here: task statuses such as awaiting_acceptance carry one; freeText above
         // already holds every string to a fixed word, a code name or a mask)
         expect(text).not.toMatch(/gmail|yahoo|outlook|hotmail|icloud|proton|muse\.ai|Profile/i);
-        // a Muse is its number only, whatever its label says
+        // a Muse is its number only, whatever its label says; its size bucket comes from its 24h count (12 → 中)
         const m3 = pub.publicAgents(rich()).nodes.find(n => n.id === 'muse-3');
-        expect(m3).toEqual({ id: 'muse-3', kind: 'agent', name: 'Muse 3', status: 'waiting', perHour: 2 });
+        expect(m3).toEqual({ id: 'muse-3', kind: 'agent', name: 'Muse 3', status: 'waiting', perHour: 2, tier: 1 });
     });
 
     test('names: 總指揮, Dot, Muse N; platforms as they are; tools from the table, anything else 工具 / 上架平台', () => {
@@ -141,6 +141,41 @@ describe('public answer is rebuilt from a whitelist', () => {
         expect(out.nodes.find(n => n.id === 'agent-1')).toEqual({ id: 'agent-1', kind: 'agent', name: 'Agent', status: 'ok' });
         expect(out.nodes.filter(n => n.id === 'muse-5')).toHaveLength(1); // muse-05 is the same Muse 5: shown once
         expect(freeText(out)).toEqual([]);
+    });
+
+    test('donePerHour is the rounded integer count and tier is the done24h size bucket (#289)', () => {
+        const s = { v: 1, asOf: NOW, nodes: [
+            { id: 'muse-1', kind: 'agent', label: 'muse-1', status: 'working', work: { done24h: 62, donePerHour: 2.6 } },
+            { id: 'muse-2', kind: 'agent', label: 'muse-2', status: 'idle', work: { done24h: 10, donePerHour: 0.4 } },
+            { id: 'muse-3', kind: 'agent', label: 'muse-3', status: 'idle', work: { done24h: 0, donePerHour: null } },
+            { id: 'muse-4', kind: 'agent', label: 'muse-4', status: 'idle', work: { done24h: 1 } },
+            { id: 'muse-5', kind: 'agent', label: 'muse-5', status: 'idle', work: { done24h: 29, donePerHour: 1.2 } },
+            { id: 'muse-6', kind: 'agent', label: 'muse-6', status: 'idle', work: { done24h: 30, donePerHour: 1.3 } },
+            { id: 'muse-7', kind: 'agent', label: 'muse-7', status: 'idle' },
+            { id: 'muse-8', kind: 'agent', label: 'muse-8', status: 'idle', work: { lastAt: NOW } },
+            { id: 'dot', kind: 'agent', label: 'Dot', status: 'working', work: { done24h: 3, donePerHour: 0.1 } },
+            { id: 'p-fb', kind: 'platform', label: 'FB', status: 'ok', work: { done24h: 18, donePerHour: 2.6 } },
+            { id: 'console', kind: 'tool', label: '工作總站', status: 'ok', work: { done24h: 210, donePerHour: 5.5 } },
+        ], links: [], events: [] };
+        const out = pub.publicAgents(s);
+        const by = Object.fromEntries(out.nodes.map(n => [n.id, n]));
+        expect(by['muse-1']).toEqual({ id: 'muse-1', kind: 'agent', name: 'Muse 1', status: 'working', donePerHour: 3, tier: 2 });
+        expect(by['muse-2']).toEqual({ id: 'muse-2', kind: 'agent', name: 'Muse 2', status: 'idle', donePerHour: 0, tier: 1 });
+        expect(by['muse-3']).toEqual({ id: 'muse-3', kind: 'agent', name: 'Muse 3', status: 'idle', tier: 0 });
+        expect(by['muse-4']).toEqual({ id: 'muse-4', kind: 'agent', name: 'Muse 4', status: 'idle', tier: 1 });
+        expect(by['muse-5']).toEqual({ id: 'muse-5', kind: 'agent', name: 'Muse 5', status: 'idle', donePerHour: 1, tier: 1 });
+        expect(by['muse-6']).toEqual({ id: 'muse-6', kind: 'agent', name: 'Muse 6', status: 'idle', donePerHour: 1, tier: 2 });
+        expect(by['muse-7']).toEqual({ id: 'muse-7', kind: 'agent', name: 'Muse 7', status: 'idle' });
+        expect(by['muse-8']).toEqual({ id: 'muse-8', kind: 'agent', name: 'Muse 8', status: 'idle' });
+        expect(by.dot).toEqual({ id: 'dot', kind: 'agent', name: 'Dot', status: 'working', donePerHour: 0, tier: 1 });
+        // tier 只給 Agent 節點（球體大小是 Agent 的概念）：平台／工具有 done24h 也不帶 tier
+        expect(by['p-fb']).toEqual({ id: 'p-fb', kind: 'platform', name: 'FB', status: 'ok', donePerHour: 3 });
+        expect(by['t-console']).toEqual({ id: 't-console', kind: 'tool', name: '工作總站', status: 'ok', donePerHour: 6 });
+        // the 1-decimal value and done24h itself never leave: only the rounded integer and the 3-bucket tier
+        const text = JSON.stringify(out);
+        expect(text).not.toContain('"done24h"');
+        expect(text).not.toContain('2.6');
+        for (const n of out.nodes) if (n.donePerHour !== undefined) expect(Number.isInteger(n.donePerHour)).toBe(true);
     });
 
     test('statuses, link kinds and counts come from fixed lists and numbers only', () => {

@@ -10,13 +10,16 @@
   const GAP = 60000, TICK = 15000;
 
   // 公開答案 → 共用渲染器要的形狀（跟 HubData.agents() 回的一樣）：
-  // 節點 label＝公開名稱，comm.perHour＝公開 perHour；事件 node＝who 或 to（誰的動態就掛誰身上）；
+  // 節點 label＝公開名稱，comm.perHour＝公開 perHour；work.donePerHour＝公開的整數每小時完成數（小衛星顆數），
+  // tier＝球體大小檔（頂層欄位；沒有時渲染器預設中檔）；事件 node＝who 或 to（誰的動態就掛誰身上）；
   // 任務流照端點給的遮蔽版原樣過（不拆、不改，卡號是亂碼 key）。
   function adapt(body) {
     const b = body || {};
     const nodes = (b.nodes || []).map(n => {
       const node = { id: n.id, kind: n.kind, label: n.name, status: n.status };
       if (n.perHour != null) node.comm = { perHour: n.perHour };
+      if (n.donePerHour != null) node.work = { donePerHour: n.donePerHour };
+      if (n.tier != null) node.tier = n.tier;
       return node;
     });
     const links = (b.links || []).map(l => ({ from: l.from, to: l.to, kind: l.kind, perHour: l.perHour }));

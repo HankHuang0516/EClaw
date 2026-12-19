@@ -40,6 +40,19 @@ describe('snapshot contract', () => {
         expect(clean).toEqual(snapshot());
     });
 
+    test('work.donePerHour is the one-decimal 24-hour average; anything else in work is refused (#289)', () => {
+        const ok = snapshot(); ok.nodes[1].work.donePerHour = 1.5;
+        expect(validateAgents(ok, NOW)).toEqual(ok);
+        const nul = snapshot(); nul.nodes[1].work.donePerHour = null;
+        expect(validateAgents(nul, NOW)).toEqual(nul);
+        for (const bad of ['1.5', -0.1, 1000001, NaN]) {
+            const s = snapshot(); s.nodes[1].work.donePerHour = bad;
+            expect(refused(() => validateAgents(s, NOW))).toBe('IMPORT_AGENTS');
+        }
+        const extra = snapshot(); extra.nodes[1].work.unlisted = 1;
+        expect(refused(() => validateAgents(extra, NOW))).toBe('IMPORT_AGENTS');
+    });
+
     test.each([
         ['an unknown top-level key', s => { s.extra = 1; }],
         ['an unknown node key (no free-form fields)', s => { s.nodes[1].conversation = 'hello'; }],
@@ -117,6 +130,26 @@ describe('collector', () => {
         const fixes = snap.events.filter(e => e.kind === 'reconnect');
         expect(fixes.map(e => e.text)).toEqual(['muse-2 的分頁卡死，總站關掉重開；對話不會丟，不用處理']);
         expect(by['muse-2'].meta).toEqual(expect.arrayContaining([['分頁卡住被總站修好（24h）', '1 次']]));
+    });
+
+    test('work.donePerHour is the 24-hour average to one decimal: muse 48 → 2.0, Dot 3 merges → 0.1, none → 0.0 (#289)', () => {
+        const platformWork48 = { 'fb+threads': { done24h: 48, rounds24h: 24, skipped24h: 0, lastAt: NOW - HOUR, parts: {}, runs: [] } };
+        const dot3 = { state: consoleState.dot, work: agents.dotWork([
+            { number: 1, state: 'MERGED', mergedAt: new Date(NOW - HOUR).toISOString(), createdAt: new Date(NOW - 2 * HOUR).toISOString() },
+            { number: 2, state: 'MERGED', mergedAt: new Date(NOW - 2 * HOUR).toISOString(), createdAt: new Date(NOW - 3 * HOUR).toISOString() },
+            { number: 3, state: 'MERGED', mergedAt: new Date(NOW - 3 * HOUR).toISOString(), createdAt: new Date(NOW - 4 * HOUR).toISOString() },
+        ], NOW) };
+        const snap = agents.buildSnapshot({ now: NOW, consoleState, logLines, roster, platformWork: platformWork48, dot: dot3,
+            verifier: { status: 'ok', lastAt: NOW - HOUR, meta: [], events: [] }, claude: null, commanderActiveAt: null });
+        expect(validateAgents(snap, NOW)).toEqual(snap);
+        const by = Object.fromEntries(snap.nodes.map(n => [n.id, n]));
+        expect(by['muse-1'].work).toMatchObject({ done24h: 48, donePerHour: 2 });
+        expect(by.dot.work).toMatchObject({ done24h: 3, donePerHour: 0.1 });
+        // muse-2's platform has no runs in this snapshot: 0 done, 0.0 per hour — still present, never invented
+        expect(by['muse-2'].work).toMatchObject({ done24h: 0, donePerHour: 0 });
+        // platforms and tools carry no donePerHour: the satellites only read agent nodes
+        expect(by['p-fb-threads'].work.donePerHour).toBeUndefined();
+        expect(by.console.work.donePerHour).toBeUndefined();
     });
 
     test('copies no message text, account name or console note into the snapshot', () => {
@@ -1108,28 +1141,50 @@ describe('page module', () => {
 
     test('up to 13 agents the ring is as it was; from 14 the circles shrink to fit one ring, from 21 there are two rings', () => {
         const api = boot();
-        const ringsOf = count => { const s = crowd(count), ag = agentsOf(s, api.layout(s)); return { ag, radii: [...new Set(ag.map(radius))], sizes: [...new Set(ag.map(p => Math.round(p.d * 100) / 100))] }; };
-        for (const count of [1, 5, 8]) expect(ringsOf(count)).toMatchObject({ radii: [26], sizes: [12] });
-        for (const count of [9, 11, 13]) expect(ringsOf(count)).toMatchObject({ radii: [30], sizes: [12] });
-        let last = 12.01;
+        // 太陽系透視（看板 #289）：畫面是橢圓，半徑與直徑只在軌道面（把 y 除以 TILT 解壓）上才均匀；
+        // 直徑還按遠近（中檔 12 × 0.9–1.1）與每顆最緊的關係縮，不再是全環同一個數。
+        const tilt = api.perspective.tilt;
+        const planeRadius = p => Math.round(Math.hypot(p.x - 50, (p.y - 50) / tilt) * 100) / 100;
+        const ringsOf = count => { const s = crowd(count), ag = agentsOf(s, api.layout(s)); return { ag, radii: [...new Set(ag.map(planeRadius))], sizes: ag.map(p => Math.round(p.d * 100) / 100) }; };
+        // 13 顆以下：直徑只差在遠近（中檔 12 × 0.9–1.1）；環頂那顆保持完整的遠側尺寸 10.8，
+        // 環底那顆接近完整的近側尺寸 13.2（中間的可能被方塊斜角關係略縮，不單調）
+        for (const count of [1, 5, 8]) {
+            const r = ringsOf(count);
+            expect(r.radii).toEqual([26]);
+            expect(r.sizes.every(d => d >= 10.8 && d <= 13.2)).toBe(true);
+            expect(Math.min(...r.sizes)).toBe(10.8);
+            if (count > 1) expect(Math.max(...r.sizes)).toBeGreaterThanOrEqual(13.1);
+        }
+        for (const count of [9, 11, 13]) {
+            const r = ringsOf(count);
+            expect(r.radii).toEqual([30]);
+            expect(r.sizes.every(d => d >= 10.8 && d <= 13.2)).toBe(true);
+            expect(Math.min(...r.sizes)).toBe(10.8);
+            expect(Math.max(...r.sizes)).toBeGreaterThanOrEqual(13.1);
+        }
+        // 14–20 一環：顆數愈多，最大與最小直徑都愈小；20 顆仍在 8.5% 以上
+        let lastMax = 13.21, lastMin = 10.81;
         for (const count of [14, 15, 16, 18, 20]) {
             const r = ringsOf(count);
-            expect([r.radii.length, r.sizes.length]).toEqual([1, 1]);
-            expect(r.sizes[0]).toBeLessThan(last);
-            last = r.sizes[0];
+            expect(r.radii.length).toEqual(1);
+            const mx = Math.max(...r.sizes), mn = Math.min(...r.sizes);
+            expect(mx).toBeLessThan(lastMax);
+            expect(mn).toBeLessThan(lastMin);
+            lastMax = mx; lastMin = mn;
         }
-        expect(last).toBeGreaterThan(8.5); // twenty on one ring are still 8.9 % of the map across
+        expect(lastMax).toBeGreaterThan(8.5); // twenty on one ring are still over 8.5 % of the map across
         for (const count of [21, 25, 31, 32]) {
             const r = ringsOf(count), far = Math.max(...r.radii), near = Math.min(...r.radii);
-            expect([r.radii.length, r.sizes.length]).toEqual([2, 1]);
-            expect(r.sizes[0]).toBeGreaterThanOrEqual(9);
-            expect(r.sizes[0]).toBeLessThanOrEqual(10);
+            expect(r.radii.length).toEqual(2);
+            // 兩圈、直徑在可讀範圍內（7.5% 下限見上一個測試）、愈深愈大
+            expect(Math.min(...r.sizes)).toBeGreaterThan(7.5);
+            expect(Math.max(...r.sizes)).toBeLessThanOrEqual(13.2);
             // the first ones (muse-1…) go round the outer ring in order, the rest round the inner one; the inner ring clears the commander
-            const out = r.ag.filter(p => radius(p) === far).length;
-            expect(r.ag.slice(0, out).every(p => radius(p) === far)).toBe(true);
-            expect(r.ag.slice(out).every(p => radius(p) === near)).toBe(true);
+            const out = r.ag.filter(p => planeRadius(p) === far).length;
+            expect(r.ag.slice(0, out).every(p => planeRadius(p) === far)).toBe(true);
+            expect(r.ag.slice(out).every(p => planeRadius(p) === near)).toBe(true);
             expect(out).toBeGreaterThan(count - out);
-            expect(near - r.sizes[0] / 2).toBeGreaterThan(21 / 2 + 1);
+            expect(near - Math.max(...r.sizes) / 2).toBeGreaterThan(21 / 2 + 1);
         }
         // the rings the layout is built from hold everyone, whatever the count
         for (let count = 0; count <= 45; count++) expect(api.layout.rings(count).reduce((sum, g) => sum + g.n, 0)).toBe(count);
@@ -1167,7 +1222,8 @@ describe('page module', () => {
         expect(el.innerHTML).toContain('<div class="ag-stage is-many is-tight is-rings2" tabindex="0" aria-label="Agent 動態星圖">');
         // each node carries its size and each name the side it sits on and how soon it gets a place (stuck and offline first)
         const pos = api.layout(s);
-        expect(el.innerHTML).toContain('data-v="muse-1" style="left:50.00%;top:' + pos['muse-1'].y.toFixed(2) + '%;--ag-d:' + pos['muse-1'].d.toFixed(2) + ';--d:0.04s"');
+        expect(el.innerHTML).toContain('data-v="muse-1" style="left:50.00%;top:' + pos['muse-1'].y.toFixed(2) + '%;--ag-d:' + pos['muse-1'].d.toFixed(2) + ';--d:0.04s;z-index:2;--lx:');
+        // 太陽系透視（看板 #289）：按鈕 style 在 --d 之後還帶 z-index（前後排序）與 --lx／--ly（球體高光朝中心）
         expect(el.innerHTML).toContain('<span class="ag-name nk-agent c-t" data-x="muse-1" data-c="t" data-k="2" style="left:50.00%;');
         expect(el.innerHTML).toContain('data-x="muse-5" data-c="' + pos['muse-5'].cap.k + '" data-k="0"');
         expect(el.innerHTML).toMatch(/data-x="o-0" data-c="[tb]" data-k="2"/);

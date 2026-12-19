@@ -7,6 +7,8 @@
 //   nodes  — every thing on the map: { id, kind, label, role?, status, group?, usage?, revive?, work?, comm?, meta? }
 //            usage: { leftPct, resetAt?, perHour?, lowAt?, extraLeft?, extraUsedPct?, extraNoExpiry? } (extra tokens only
 //            when the agent has some; extraLeft null when it has some but the amount was not read)
+//            work: { done24h?, donePerHour?, active?, unit?, lastAt? } (donePerHour: the 24-hour average to one
+//            decimal; the public page rounds it to a whole number, so the decimal never leaves the hub)
 //   links  — who works with whom:     { from, to, kind, perHour?, label? }
 //   events — what just happened:      { at, node, kind, text }
 // A new agent, platform or tool is a new node in the data; nothing here or in the page changes. Detail that only one
@@ -73,8 +75,8 @@ function node(n, collectedAt) {
     }
     if (n.work !== undefined) {
         const w = n.work;
-        if (!only(w, ['done24h', 'active', 'unit', 'lastAt'])) fail();
-        out.work = strip({ done24h: num(w.done24h, 0, 1e6, { optional: true, nullable: true, integer: true }), active: num(w.active, 0, 1e6, { optional: true, nullable: true, integer: true }),
+        if (!only(w, ['done24h', 'donePerHour', 'active', 'unit', 'lastAt'])) fail();
+        out.work = strip({ done24h: num(w.done24h, 0, 1e6, { optional: true, nullable: true, integer: true }), donePerHour: num(w.donePerHour, 0, 1e6, { optional: true, nullable: true }), active: num(w.active, 0, 1e6, { optional: true, nullable: true, integer: true }),
             unit: line(w.unit, 8, true), lastAt: time(w.lastAt, collectedAt, { optional: true, nullable: true }) });
     }
     if (n.comm !== undefined) {
