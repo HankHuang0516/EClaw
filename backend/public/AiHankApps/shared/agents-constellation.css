@@ -150,6 +150,19 @@
 .ag-feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;flex:1 1 auto;min-height:96px;max-height:400px;overflow:auto}
 /* #240 補做：總覽最近動態改成 per-task 簡述列（taskRowHtml），容器與舊事件 feed 同樣的伸展／捲動規則 */
 .ag-ofeed{display:flex;flex-direction:column;flex:1 1 auto;min-height:96px;max-height:400px;overflow:auto}
+/* #289 退回第 2 項：總覽最近動態列收合——進度軌留給任務流／明細看，簡述收成一行
+   （hover 看 title 全文、點列看明細完整簡述），總攬欄高度不變（底邊仍與星圖齊平），高度從欄內部騰出來。
+   續修（瀏覽器實量）：列在 251px 欄寬裡本來換成 4 行（編號／標題／持有人／簡述各佔一行，
+   列高 121px），完整可視只有 2 列，模型舊估 72px／5 列是錯的。收成 2 行：標題與編號／
+   持有人同行——標題 flex-basis:0 才會先縮不先換行；狀態晶片不重複顯示（簡述開頭就是狀態
+   泛稱；窄版早已隱藏，見下方 @media）；列間距 6px。列高 64px（padding 18＋標題行 19＋
+   行間距 6＋簡述 18＋邊框 3），佔位 72px；1280 中樞完整 3 列、公開 6 列（無用量表），
+   360/390 完整 5 列。 */
+.ag-ofeed .ag-trail{display:none}
+.ag-ofeed .ag-tsum{-webkit-line-clamp:1}
+.ag-ofeed .ag-trow{gap:6px}
+.ag-ofeed .ag-ttitle{flex:1 1 0}
+.ag-ofeed .ag-tstatus{display:none}
 .ag-feed li{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:8px;align-items:baseline;font-size:12.5px;line-height:1.45}
 .ag-feed time{font-family:var(--mono,ui-monospace,monospace);color:var(--ag-ink-2);white-space:nowrap}
 .ag-ev{font-size:11px;padding:0 6px;border-radius:4px;border:1px solid var(--ag-line);color:var(--ag-ink-2);white-space:nowrap}
@@ -159,8 +172,8 @@
 .ag-fly b{color:var(--ag-hi)}.ag-fly i{font-style:normal;color:var(--ag-gold)}
 .ag-foot{margin:10px 0 0;font-size:12px;color:var(--ag-ink-2)}
 /* 總覽的用量表：每個 Agent 一列（名稱、每週剩、額外符元），點一列看那個 Agent；字和框留 6px 以上 */
-/* #237：表體固定高度內部捲動（不把總攬或整頁撐長），表頭 sticky 不被捲走 */
-.ag-uses{display:flex;flex-direction:column;gap:4px;max-height:160px;overflow-y:auto;border-top:1px solid var(--ag-line);padding-top:6px}
+/* #237：表體固定高度內部捲動（不把總攬或整頁撐長），表頭 sticky 不被捲走；#289 退回第 2 項：160→104，騰出的高度給最近動態 */
+.ag-uses{display:flex;flex-direction:column;gap:4px;max-height:104px;overflow-y:auto;border-top:1px solid var(--ag-line);padding-top:6px}
 .ag-detail .ag-uses-h{position:sticky;top:0;z-index:1;background:#060c16;margin:0;padding:8px 2px 6px;border-top:0}
 .ag-use{display:grid;grid-template-columns:minmax(52px,auto) minmax(64px,auto) minmax(0,1fr);gap:8px;align-items:baseline;min-height:32px;padding:6px 8px;border:1px solid var(--ag-line);border-radius:6px;background:transparent;color:var(--ag-ink);font-size:12.5px;text-align:left}
 .ag-use b{font:600 12.5px var(--mono,ui-monospace,monospace);color:var(--ag-hi)}.ag-use span{font-family:var(--mono,ui-monospace,monospace);overflow-wrap:anywhere}
