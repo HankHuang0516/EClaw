@@ -1,0 +1,607 @@
+/**
+ * Agent 動態 3D 宇宙視角（看板 #311，Hank 確認的第四版目標圖）。
+ * Synthetic data only; every private-looking value here is made up.
+ */
+/* global describe, test, expect */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const SHARED = path.join(__dirname, '../../public/AiHankApps/shared');
+const readShared = name => fs.readFileSync(path.join(SHARED, name), 'utf8');
+const plain = v => JSON.parse(JSON.stringify(v));
+const NOW = 1766000000000;
+const HOUR = 3600000;
+
+function hub() {
+  const window = {};
+  vm.runInNewContext(readShared('agents-constellation.js'),
+    { window, Intl, Date, Math, JSON, Object, Array, Number, String, Set, isFinite });
+  return window.HubAgents;
+}
+
+// 8 個 Agent（7 muse＋Dot）：coding 2、verify 2、ops 1、idle 2（其一卡住、其一充電中），夠分四種軌道面。
+function snap() {
+  return { v: 1, asOf: NOW,
+    nodes: [
+      { id: 'commander', kind: 'commander', label: '總指揮', status: 'working' },
+      { id: 'dot', kind: 'agent', label: 'Dot', status: 'working', group: 'Dot', work: { done24h: 3, unit: '批' } },
+      { id: 'muse-1', kind: 'agent', label: 'muse-1', status: 'working', group: 'Muse',
+        usage: { leftPct: 23 }, work: { done24h: 45, unit: '件' }, comm: { perHour: 6 } },
+      { id: 'muse-2', kind: 'agent', label: 'muse-2', status: 'waiting', group: 'Muse',
+        usage: { leftPct: 8 }, work: { done24h: 9, unit: '件' }, comm: { perHour: 3 } },
+      { id: 'muse-3', kind: 'agent', label: 'muse-3', status: 'stuck', group: 'Muse',
+        usage: { leftPct: 0 }, work: { done24h: 0, unit: '件' } },
+      { id: 'muse-4', kind: 'agent', label: 'muse-4', status: 'working', group: 'Muse',
+        usage: { leftPct: 45 }, work: { done24h: 12, unit: '件' } },
+      { id: 'muse-5', kind: 'agent', label: 'muse-5', status: 'resting', group: 'Muse',
+        usage: { leftPct: 0 }, work: { done24h: 5, unit: '件' } },
+      { id: 'muse-6', kind: 'agent', label: 'muse-6', status: 'working', group: 'Muse',
+        work: { done24h: 2, unit: '件' } },
+      { id: 'muse-7', kind: 'agent', label: 'muse-7', status: 'working', group: 'Muse',
+        work: { done24h: 18, unit: '件' } },
+      { id: 'p-fb', kind: 'platform', label: 'FB', status: 'ok', work: { done24h: 12, unit: '件' } },
+      { id: 'console', kind: 'tool', label: '工作總站', status: 'ok', work: { done24h: 210, unit: '張' } },
+    ],
+    links: [
+      { from: 'commander', to: 'muse-1', kind: 'dispatch', perHour: 3 },
+      { from: 'muse-2', to: 'commander', kind: 'report', perHour: 2 },
+      { from: 'commander', to: 'muse-4', kind: 'dispatch' },
+      { from: 'muse-1', to: 'p-fb', kind: 'assign' },
+      { from: 'muse-7', to: 'p-fb', kind: 'assign' },
+    ],
+    events: [] };
+}
+
+// t-901 coding（muse-1 寫、muse-2 驗）、t-902 reviewing（muse-4 寫、muse-2 驗）、
+// t-903 已結案（不算）、t-904 coding（muse-6 自己寫自己驗——不成對，不畫搭檔弧）。
+function tasks() {
+  return { visible: true, items: [
+    { id: 't-901', title: '寫一個小功能', status: 'coding', coder: 'muse-1', reviewer: 'muse-2' },
+    { id: 't-902', title: '等合併的修復', status: 'reviewing', coder: 'muse-4', reviewer: 'muse-2' },
+    { id: 't-903', title: '已結案的舊卡', status: 'accepted', coder: 'muse-6', reviewer: 'muse-1' },
+    { id: 't-904', title: '自己寫自己驗', status: 'coding', coder: 'muse-6', reviewer: 'muse-6' },
+  ] };
+}
+const node = (s, id) => s.nodes.find(n => n.id === id);
+const btn = (html, id) => (html.match(new RegExp('<button[^>]*data-v="' + id + '"[^>]*>')) || [''])[0];
+// 整顆按鈕（含球裡的弧／衛星／環）：開標籤只驗得到 class，內容要收到 </button> 才驗得到。
+const btnFull = (html, id) => (html.match(new RegExp('<button[^>]*data-v="' + id + '"[^>]*>([\\s\\S]*?)</button>')) || ['', ''])[0];
+const nameSpan = (html, id) => (html.match(new RegExp('<span class="ag-name[^>]*data-x="' + id + '"[^>]*>[\\s\\S]*?</span>')) || [''])[0];
+
+describe('work kind from cards and lines (board 311 #1)', () => {
+  test('workKindOf: coding card blue, reviewer green, assign line gold, nothing grey; coding beats verify', () => {
+    const H = hub(), s = snap(), t = tasks();
+    expect(H.workKindOf(node(s, 'muse-1'), t, s)).toBe('coding');
+    expect(H.workKindOf(node(s, 'muse-6'), t, s)).toBe('coding');
+    expect(H.workKindOf(node(s, 'muse-2'), t, s)).toBe('verify');
+    expect(H.workKindOf(node(s, 'muse-4'), t, s)).toBe('verify');
+    expect(H.workKindOf(node(s, 'muse-7'), t, s)).toBe('ops');
+    expect(H.workKindOf(node(s, 'muse-3'), t, s)).toBe('idle');
+    expect(H.workKindOf(node(s, 'muse-5'), t, s)).toBe('idle');
+    expect(H.workKindOf(node(s, 'dot'), t, s)).toBe('idle');
+    // muse-1 同時是 t-903（已結案）的 reviewer：結案卡不算，仍是 coding；沒有卡時只剩上架線推導
+    //（muse-1 是 p-fb 的主力 → ops），沒有線也沒有卡的 muse-3 才是 idle。
+    expect(H.workKindOf(node(s, 'muse-1'), null, s)).toBe('ops');
+    expect(H.workKindOf(node(s, 'muse-3'), null, s)).toBe('idle');
+    expect(H.workKindOf(node(s, 'muse-1'), { visible: true, items: [] }, s)).toBe('ops');
+    expect(H.kindModeOn(t)).toBe(true);
+    expect(H.kindModeOn(null)).toBe(false);
+    expect(H.kindModeOn({ visible: true, items: [] })).toBe(false);
+    expect(H.kindModeOn({ visible: true, items: [tasks().items[2]] })).toBe(false);
+  });
+
+  test('same kind shares one tilted orbit plane; idle sits on the outermost ring', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const pos = plain(H.layout(s, null, 0, t));
+    // 同一種工作：同一個軌道編號、同一組傾角／朝向。
+    expect(pos['muse-1'].orbit).toBe(pos['muse-6'].orbit);
+    expect([pos['muse-1'].otilt, pos['muse-1'].orot]).toEqual([pos['muse-6'].otilt, pos['muse-6'].orot]);
+    expect(pos['muse-2'].orbit).toBe(pos['muse-4'].orbit);
+    expect(pos['muse-2'].orbit).not.toBe(pos['muse-1'].orbit);
+    expect(pos['muse-7'].orbit).not.toBe(pos['muse-1'].orbit);
+    expect(pos['muse-7'].orbit).not.toBe(pos['muse-2'].orbit);
+    // 四種工作至少佔三個不同的軌道面（像原子，不是同一平面）。
+    const planes = new Set(['muse-1', 'muse-2', 'muse-7', 'muse-3'].map(id => pos[id].orbit));
+    expect(planes.size).toBeGreaterThanOrEqual(3);
+    // 閒著的在最外圈：單環時閒著的半徑 ×1.06，比同環寫程式的大。
+    expect(pos['muse-3'].orad).toBeGreaterThan(pos['muse-1'].orad);
+    expect(pos['muse-5'].orad).toBeGreaterThan(pos['muse-2'].orad);
+  });
+
+  test('no tasks: layout is exactly the legacy id-hash layout (old view untouched)', () => {
+    const H = hub(), s = snap();
+    const a = plain(H.layout(s, null)), b = plain(H.layout(s, null, 0, null));
+    for (const n of s.nodes) {
+      if (a[n.id] && b[n.id]) {
+        expect([b[n.id].x, b[n.id].y, b[n.id].d]).toEqual([a[n.id].x, a[n.id].y, a[n.id].d]);
+      }
+    }
+    expect(H.layout(s, null, 0, null)['muse-1'].orbit).toBe(H.orbitOf('muse-1', H.orbits.length));
+  });
+
+  test('idle outermost with two rings: idle agents sort onto the outer ring', () => {
+    const H = hub();
+    const nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }];
+    for (let i = 1; i <= 22; i++) {
+      nodes.push({ id: 'muse-' + i, kind: 'agent', label: 'muse-' + i, status: 'working', group: 'Muse',
+        work: { done24h: 9, unit: '件' } });
+    }
+    const s = { v: 1, asOf: NOW, nodes, links: [], events: [] };
+    const t = { visible: true, items: [
+      { id: 't-911', title: '寫程式', status: 'coding', coder: 'muse-1', reviewer: 'muse-2' },
+    ] };
+    const pos = plain(H.layout(s, null, 0, t));
+    // 22 顆分兩圈；只有 muse-22 閒著（沒有卡、沒有線），它必須在外圈（半徑比寫程式的 muse-1 大）。
+    expect(H.workKindOf(node(s, 'muse-22'), t, s)).toBe('idle');
+    expect(pos['muse-22'].orad).toBeGreaterThan(pos['muse-1'].orad);
+  });
+});
+
+describe('planet size is the 24h workload (board 311 default 1)', () => {
+  test('sizeBucket: done24h buckets, tier parity for the public page, default middle', () => {
+    const H = hub();
+    expect(H.sizeBucket({ work: { done24h: 45 } })).toBe('大');
+    expect(H.sizeBucket({ work: { done24h: 30 } })).toBe('大');
+    expect(H.sizeBucket({ work: { done24h: 29 } })).toBe('中');
+    expect(H.sizeBucket({ work: { done24h: 9 } })).toBe('中');
+    expect(H.sizeBucket({ work: { done24h: 1 } })).toBe('中');
+    expect(H.sizeBucket({ work: { done24h: 0 } })).toBe('小');
+    // 公開頁只有 tier：同一組分檔，tier 2/1/0 對大／中／小。
+    expect(H.sizeBucket({ tier: 2 })).toBe('大');
+    expect(H.sizeBucket({ tier: 1 })).toBe('中');
+    expect(H.sizeBucket({ tier: 0 })).toBe('小');
+    expect(H.sizeBucket({})).toBe('中');
+    expect(H.sizeBucket({ work: { donePerHour: 2.6 } })).toBe('中');
+    expect(H.SIZE_FORMULA).toContain('大 ≥30 件、中 1–29 件、小 0 件');
+    expect(H.SIZE_FORMULA).toContain('tier');
+  });
+
+  test('nodeDetail says the kind and the size bucket with the formula', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const d1 = H.nodeDetail(s, node(s, 'muse-1'), t);
+    expect(d1).toContain('在做哪類工作');
+    expect(d1).toContain('寫程式');
+    expect(d1).toContain('球體大小');
+    expect(d1).toContain('大');
+    expect(d1).toContain('24 小時工作量');
+    expect(H.nodeDetail(s, node(s, 'muse-2'), t)).toContain('驗證審查');
+    expect(H.nodeDetail(s, node(s, 'muse-7'), t)).toContain('上架營運');
+    // muse-3 卡住：種類列寫「卡住（發熱）」，不是閒著；閒著寫在沒卡住的 muse-5 身上。
+    expect(H.nodeDetail(s, node(s, 'muse-3'), t)).toContain('卡住（發熱）');
+    expect(H.nodeDetail(s, node(s, 'muse-5'), t)).toContain('閒著');
+    expect(H.nodeDetail(s, node(s, 'muse-3'), t)).toContain('小');
+  });
+});
+
+describe('distance from the sun is last-hour contact (board 311 default 3)', () => {
+  test('commPerHour / maxCommPerHour / commRadiusFactor: more contact, closer to the sun', () => {
+    const H = hub(), s = snap();
+    expect(H.commPerHour(node(s, 'muse-1'))).toBe(6);
+    expect(H.commPerHour(node(s, 'muse-2'))).toBe(3);
+    // 沒有 comm 欄位就是讀不到（null），不是 0 次；半徑係數把它當 0 次算。
+    expect(H.commPerHour(node(s, 'muse-4'))).toBeNull();
+    expect(H.maxCommPerHour(s.nodes)).toBe(6);
+    expect(H.commRadiusFactor(node(s, 'muse-1'), 6)).toBeLessThan(H.commRadiusFactor(node(s, 'muse-2'), 6));
+    expect(H.commRadiusFactor(node(s, 'muse-2'), 6)).toBeLessThan(H.commRadiusFactor(node(s, 'muse-4'), 6));
+    expect(H.commRadiusFactor(node(s, 'muse-4'), 6)).toBe(1);
+    expect(H.commRadiusFactor(node(s, 'muse-1'), 0)).toBe(1);
+  });
+
+  test('layout: same orbit, the chattier planet sits closer to the sun', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const pos = plain(H.layout(s, null, 0, t));
+    // muse-1（6 次／時）與 muse-6（0 次）同是 coding、同一個軌道面：聯絡多的離太陽近。
+    expect(pos['muse-1'].orbit).toBe(pos['muse-6'].orbit);
+    expect(pos['muse-1'].orad).toBeLessThan(pos['muse-6'].orad);
+    expect(H.nodeDetail(s, node(s, 'muse-1'), t)).toContain('（離太陽越近＝聯絡越多）');
+  });
+});
+
+describe('weekly usage arc, charging, low-usage names (board 311 #3/#4)', () => {
+  test('usageArcTone: pale over 30, yellow 11–30, red 10 and under; unreadable is null', () => {
+    const H = hub();
+    expect(H.usageArcTone({ leftPct: 45 })).toBe('pale');
+    expect(H.usageArcTone({ leftPct: 31 })).toBe('pale');
+    expect(H.usageArcTone({ leftPct: 30 })).toBe('yell');
+    expect(H.usageArcTone({ leftPct: 11 })).toBe('yell');
+    expect(H.usageArcTone({ leftPct: 10 })).toBe('red');
+    expect(H.usageArcTone({ leftPct: 0 })).toBe('red');
+    expect(H.usageArcTone({})).toBeNull();
+    expect(H.usageArcTone(null)).toBeNull();
+  });
+
+  test('isCharging follows the existing resting determination, not a bare zero', () => {
+    const H = hub(), s = snap();
+    expect(H.isCharging(node(s, 'muse-5'))).toBe(true); // resting
+    expect(H.isCharging(node(s, 'muse-1'))).toBe(false);
+    // muse-3 每週剩 0% 但狀態是 stuck（卡住發熱）：不是充電中，紅色優先。
+    expect(H.isCharging(node(s, 'muse-3'))).toBe(false);
+    expect(H.isCharging(null)).toBe(false);
+    expect(H.nodeDetail(s, node(s, 'muse-5'), tasks())).toContain('充電中');
+  });
+
+  test('isRinged: only Dot has a ring', () => {
+    const H = hub(), s = snap();
+    expect(H.isRinged(node(s, 'dot'))).toBe(true);
+    expect(H.isRinged(node(s, 'muse-1'))).toBe(false);
+    expect(H.isRinged(node(s, 'commander'))).toBe(false);
+  });
+
+  test('namePriority: stuck, charging, low, Dot, then everyone else', () => {
+    const H = hub(), s = snap();
+    expect(H.namePriority(node(s, 'muse-3'))).toBe(0); // stuck
+    expect(H.namePriority(node(s, 'muse-5'))).toBe(1); // resting / charging
+    expect(H.namePriority(node(s, 'muse-2'))).toBe(2); // leftPct 8
+    expect(H.namePriority(node(s, 'dot'))).toBe(3);
+    expect(H.namePriority(node(s, 'muse-1'))).toBe(4); // leftPct 23, general
+    expect(H.namePriority(node(s, 'muse-4'))).toBe(4);
+    expect(H.namePriority(node(s, 'p-fb'))).toBe(2); // platforms keep the old tone rank
+    expect(H.namePriority(null)).toBe(4);
+  });
+
+  test('pageHtml: usage arc tones, sun arc, Dot ring without an arc, low tag, dimmed charging', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const html = H.pageHtml(s, '', t, null, 'hub');
+    // 用量弧：muse-1 黃（剩 23%，11–30）、muse-2 紅（剩 8%，≤10）、muse-3 紅（剩 0%，在各自的球裡）。
+    expect(btnFull(html, 'muse-1')).toContain('ag-arc u-yell');
+    expect(btnFull(html, 'muse-2')).toContain('ag-arc u-red');
+    expect(btnFull(html, 'muse-3')).toContain('ag-arc u-red');
+    // Dot 有環、沒有用量弧（Dot 沒有用量）。
+    expect(btnFull(html, 'dot')).toContain('ag-ringed');
+    expect(btnFull(html, 'dot')).not.toContain('ag-arc');
+    // 剩 10% 以下的名字旁寫剩幾 %；夠用的不寫；卡住的寫卡住、不寫剩幾 %。
+    expect(nameSpan(html, 'muse-2')).toContain('ag-low');
+    expect(nameSpan(html, 'muse-2')).toContain('剩 8%');
+    expect(nameSpan(html, 'muse-1')).not.toContain('ag-low');
+    expect(nameSpan(html, 'muse-3')).not.toContain('ag-low');
+    // 充電中的球變暗、名字寫充電中；卡住的發熱紅、不變暗。
+    expect(btn(html, 'muse-5')).toContain('is-dim');
+    expect(btn(html, 'muse-5')).not.toContain('is-hot');
+    expect(btn(html, 'muse-3')).toContain('is-hot');
+    expect(btn(html, 'muse-3')).not.toContain('is-dim');
+    expect(nameSpan(html, 'muse-5')).toContain('充電中');
+    // 太陽沒有用量就不畫弧；有用量就畫同一組細弧。
+    expect(html).not.toContain('ag-sunring');
+    const s2 = plain(s);
+    node(s2, 'commander').usage = { leftPct: 45 };
+    const html2 = H.pageHtml(s2, '', t, null, 'hub');
+    expect(html2).toContain('ag-sunring');
+    expect(btnFull(html2, 'commander')).toContain('ag-arc u-pale');
+  });
+
+  test('pageHtml public-shaped data: no usage arc, no low tag, no sun arc, no dimming', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const pub = plain(s);
+    pub.nodes.forEach(n => { delete n.usage; });
+    const html = H.pageHtml(pub, '', t, null, 'public');
+    expect(html).not.toContain('ag-arc');
+    expect(html).not.toContain('ag-low');
+    expect(html).not.toContain('ag-sunring');
+    // 充電中是狀態（resting），不是用量數字：公開頁沒有用量也照樣變暗、寫充電中。
+    expect(btn(html, 'muse-5')).toContain('is-dim');
+    expect(nameSpan(html, 'muse-5')).toContain('充電中');
+    // 但種類顏色兩處一致（同一份 workKindOf）。
+    expect(btn(html, 'muse-1')).toContain('wk-coding');
+    expect(btn(html, 'muse-2')).toContain('wk-verify');
+  });
+
+  test('pageHtml: kind colours on the balls; hot balls stay red, not kind-coloured', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const html = H.pageHtml(s, '', t, null, 'hub');
+    expect(btn(html, 'muse-1')).toContain('wk-coding');
+    expect(btn(html, 'muse-6')).toContain('wk-coding');
+    expect(btn(html, 'muse-2')).toContain('wk-verify');
+    expect(btn(html, 'muse-4')).toContain('wk-verify');
+    expect(btn(html, 'muse-7')).toContain('wk-ops');
+    expect(btn(html, 'muse-5')).toContain('wk-idle');
+    expect(btn(html, 'dot')).toContain('wk-idle');
+    expect(btn(html, 'muse-3')).not.toMatch(/wk-/);
+    // 沒有卡時不掛種類色（舊版面不動）。
+    const plainHtml = H.pageHtml(s, '', { visible: true, items: [] }, null, 'hub');
+    expect(plainHtml).not.toMatch(/wk-/);
+  });
+});
+
+describe('pair arcs and flow dots (board 311 #4, default 3)', () => {
+  test('pairArcs: one dashed arc per open card coder+reviewer; same person, missing node, closed card give none', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const arcs = H.pairArcs(s, t);
+    expect(arcs.map(a => a.task).sort()).toEqual(['t-901', 't-902']);
+    expect(arcs.find(a => a.task === 't-901')).toEqual({ from: 'muse-1', to: 'muse-2', task: 't-901' });
+    expect(H.pairArcs(s, null)).toEqual([]);
+    expect(H.pairArcs(s, { visible: true, items: [] })).toEqual([]);
+    // reviewer 不在節點清單上：不成對。
+    const t2 = { visible: true, items: [{ id: 't-921', title: '驗的人不在圖上', status: 'coding', coder: 'muse-1', reviewer: 'muse-99' }] };
+    expect(H.pairArcs(s, t2)).toEqual([]);
+  });
+
+  test('pageHtml: pair arcs on the hub page only, never on the public page', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const hubHtml = H.pageHtml(s, '', t, null, 'hub');
+    expect(hubHtml).toContain('class="ag-pairs"');
+    expect((hubHtml.match(/class="ag-pair"/g) || []).length).toBe(2);
+    expect(hubHtml).toContain('data-task="t-901"');
+    expect(hubHtml).toContain('data-task="t-902"');
+    const pubHtml = H.pageHtml(s, '', t, null, 'public');
+    expect(pubHtml).not.toContain('ag-pairs');
+    expect(pubHtml).not.toContain('ag-pair');
+  });
+
+  test('flow dots: gold out on dispatch, blue in on report, only when the line has a frequency', () => {
+    const H = hub(), s = snap(), t = tasks();
+    const html = H.pageHtml(s, '', t, null, 'hub');
+    // commander→muse-1 dispatch 3 次／時：金點往外，速度跟光條同一公式。
+    expect(html).toContain('<circle r="1.1" class="ag-fdot out"><animateMotion dur="' + H.flowDur(3) + '"');
+    // muse-2→commander report 2 次／時：藍點往內。
+    expect(html).toContain('<circle r="1.1" class="ag-fdot in"><animateMotion dur="' + H.flowDur(2) + '"');
+    // commander→muse-4 dispatch 沒有次數：線不流動、也沒有光點。
+    const dots = (html.match(/class="ag-fdot/g) || []).length;
+    expect(dots).toBe(2);
+    // assign 線不是派工／回報：沒有光點。
+    expect(H.flowDur(0)).toBeNull();
+    expect(H.flowDur(3)).toBe('1.33s');
+    expect(H.flowDur(2)).toBe('1.55s');
+  });
+});
+
+describe('legend (board 311)', () => {
+  test('legendHtml: hub five lines, public four, public leaves out arcs and extra tokens', () => {
+    const H = hub();
+    const hubLg = H.legendHtml(false), pubLg = H.legendHtml(true);
+    for (const lg of [hubLg, pubLg]) {
+      expect(lg).toContain('太陽＝總指揮／值班');
+      expect(lg).toContain('星球大小＝24 小時工作量');
+      expect(lg).toContain('藍＝寫程式、綠＝驗證審查、黃＝上架營運、紫＝美術影片、灰＝閒著、紅色發熱＝卡住');
+      expect(lg).toContain('同一類工作同一個傾斜的軌道面（像原子）');
+      expect(lg).toContain('離太陽越近＝近 1 小時跟總指揮聯絡越多');
+      expect(lg).toContain('小衛星＝平均每小時完成數');
+      expect(lg).toContain('右上角電池＝全體 muse 剩多少用量（含額外符元）');
+    }
+    expect(hubLg).toContain('星球之間的虛線弧＝同一張卡寫程式和驗證的兩位在溝通');
+    expect(hubLg).toContain('星球、太陽外圈的細弧＝每週剩餘用量');
+    expect(hubLg).toContain('＋N億＝還有額外符元');
+    expect(pubLg).not.toContain('虛線弧');
+    expect(pubLg).not.toContain('細弧');
+    expect(pubLg).not.toContain('＋N億');
+    expect(hubLg.split('<br>').length).toBe(5);
+    expect(pubLg.split('<br>').length).toBe(4);
+  });
+
+  test('pageHtml: the legend keeps its line breaks (not flattened to plain text)', () => {
+    const H = hub(), s = snap();
+    const html = H.pageHtml(s, '', tasks(), null, 'hub');
+    expect(html).toContain('<p class="ag-legend">太陽＝總指揮／值班；星球大小＝24 小時工作量');
+    expect(html).toContain('<br>同一類工作同一個傾斜的軌道面');
+    expect(H.pageHtml(s, '', tasks(), null, 'public')).toContain('太陽＝總指揮／值班；星球大小＝24 小時工作量');
+  });
+});
+
+describe('spacing floor and portrait atom (board 311 #2)', () => {
+  // 10 顆 Agent 擠一圈：夠擠，間隙約束才有意義。
+  function crowded() {
+    const nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }];
+    for (let i = 1; i <= 10; i++) {
+      nodes.push({ id: 'muse-' + i, kind: 'agent', label: 'muse-' + i, status: 'working', group: 'Muse',
+        usage: { leftPct: 50 }, work: { done24h: 9, unit: '件' } });
+    }
+    return { v: 1, asOf: NOW, nodes, links: [], events: [] };
+  }
+  function crowdedTasks() {
+    return { visible: true, items: [
+      { id: 't-931', title: '寫程式 A', status: 'coding', coder: 'muse-1', reviewer: 'muse-2' },
+      { id: 't-932', title: '寫程式 B', status: 'coding', coder: 'muse-3', reviewer: 'muse-4' },
+      { id: 't-933', title: '驗證', status: 'verifying', coder: 'muse-5', reviewer: 'muse-6' },
+    ] };
+  }
+
+  test('spacingOf/minGapPx: desktop 780 wide keeps at least 14px, phone 336 wide keeps at least 20px', () => {
+    const H = hub(), s = crowded(), t = crowdedTasks();
+    const desk = plain(H.layout(s, null, 0, t, { gapPct: 14 / 780 * 100 }));
+    // 浮點誤差容許 1e-6 px（%→px 換算的捨入）；真正留的餘量是目標 14px 對下限 12px 的 2px。
+    expect(H.minGapPx(desk, 780).minPx).toBeGreaterThanOrEqual(14 - 1e-6);
+    const phone = plain(H.layout(s, null, 0, t, { portrait: true, gapPct: 20 / 336 * 100 }));
+    expect(H.minGapPx(phone, 336).minPx).toBeGreaterThanOrEqual(20 - 1e-6);
+    const sp = H.spacingOf(desk);
+    expect(Array.isArray(sp.pair) && sp.pair.length).toBe(2);
+    expect(sp.minPct).toBeGreaterThan(0);
+  });
+
+  test('bestOrbitOffset: the least-crowded angle, ties take the smallest angle', () => {
+    const H = hub(), s = crowded(), t = crowdedTasks();
+    const opts = { gapPct: 14 / 780 * 100 };
+    const best = H.bestOrbitOffset(s, null, t, opts);
+    expect(best).toBeGreaterThanOrEqual(0);
+    expect(best).toBeLessThan(360);
+    expect(best % 5).toBe(0);
+    const atBest = H.spacingOf(plain(H.layout(s, null, best, t, opts))).minPct;
+    const atZero = H.spacingOf(plain(H.layout(s, null, 0, t, opts))).minPct;
+    expect(atBest).toBeGreaterThanOrEqual(atZero - 1e-9);
+    // 沒有卡時 mount 不挑角度（kindModeOn 才調 bestOrbitOffset）；函式本身對舊版面也算得出一個角，
+    // 只是不用——這裡不釘它（橢圓傾角讓間隙隨角度變，不一定是 0）。
+    expect(H.bestOrbitOffset(s, null, null, opts)).toBeGreaterThanOrEqual(0);
+  });
+
+  test('portrait: at most 2 planets per orbit plane, and the frame is the landscape frame turned 90 degrees', () => {
+    const H = hub(), s = crowded(), t = crowdedTasks();
+    const port = plain(H.layout(s, null, 0, t, { portrait: true, gapPct: 20 / 336 * 100 }));
+    // 同一種工作在手機上切成每面最多 2 顆。
+    const byOrbit = {};
+    for (const n of s.nodes) {
+      if (n.kind !== 'agent' || !port[n.id]) continue;
+      byOrbit[port[n.id].orbit] = (byOrbit[port[n.id].orbit] || 0) + 1;
+    }
+    expect(Math.max(...Object.values(byOrbit))).toBeLessThanOrEqual(2);
+    expect(Object.keys(byOrbit).length).toBeGreaterThanOrEqual(3);
+    // 手機版仍有多條傾斜軌道面（不是同一平面）。
+    expect(port.orbits.length).toBeGreaterThanOrEqual(3);
+  });
+
+  test('portrait post-step is a rigid 90 degree turn (no tasks: same orbit table, right end goes to the bottom)', () => {
+    const H = hub(), s = crowded();
+    const land = plain(H.layout(s, null, 0, null));
+    const port = plain(H.layout(s, null, 0, null, { portrait: true }));
+    for (const n of s.nodes) {
+      if (!port[n.id] || !land[n.id] || typeof land[n.id].d !== 'number') continue;
+      expect(port[n.id].x).toBeCloseTo(50 - (land[n.id].y - 50), 5);
+      expect(port[n.id].y).toBeCloseTo(50 + (land[n.id].x - 50), 5);
+      expect(port[n.id].d).toBeCloseTo(land[n.id].d, 5);
+    }
+    // 兩兩距離不變（剛性旋轉，間隙與收縮結果原樣保留）。
+    const d = (p, a, b) => Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y);
+    expect(d(port, 'muse-1', 'muse-2')).toBeCloseTo(d(land, 'muse-1', 'muse-2'), 5);
+    expect(d(port, 'muse-1', 'commander')).toBeCloseTo(d(land, 'muse-1', 'commander'), 5);
+  });
+});
+
+describe('battery verdict: will it last until reset (board 311 default 6)', () => {
+  function battSnap(leftPct) {
+    const s = snap();
+    node(s, 'muse-1').usage = { leftPct, resetAt: NOW + 48 * HOUR };
+    return s;
+  }
+  function history(pts) { return { points24h: pts }; }
+  test('no history, one point, under an hour of history: honest not-enough-data', () => {
+    const H = hub(), s = battSnap(50), batt = H.batteryOf(s.nodes);
+    expect(H.batteryVerdict(s.nodes, batt, null, NOW)).toEqual({ ok: null, text: '資料不足（歷史序列讀不到，不編造）' });
+    expect(H.batteryVerdict(s.nodes, batt, history([[NOW, 80]]), NOW).text).toContain('只有 1 筆');
+    expect(H.batteryVerdict(s.nodes, batt, history([[NOW - 30 * 60000, 80], [NOW, 79]]), NOW).text).toContain('不足 1 小時');
+  });
+  test('falling slowly: lasts; falling fast: does not; flat or rising: lasts', () => {
+    const H = hub();
+    const slow = battSnap(50), slowBatt = H.batteryOf(slow.nodes);
+    const vSlow = H.batteryVerdict(slow.nodes, slowBatt, history([[NOW - 24 * HOUR, 80], [NOW - 12 * HOUR, 78], [NOW, 76]]), NOW);
+    expect(vSlow.ok).toBe(true);
+    expect(vSlow.text).toContain('撐得到');
+    expect(vSlow.text).toContain('重設');
+    const fast = battSnap(20), fastBatt = H.batteryOf(fast.nodes);
+    const vFast = H.batteryVerdict(fast.nodes, fastBatt, history([[NOW - 24 * HOUR, 80], [NOW, 40]]), NOW);
+    expect(vFast.ok).toBe(false);
+    expect(vFast.text).toContain('撐不到');
+    const flat = battSnap(50), flatBatt = H.batteryOf(flat.nodes);
+    const vFlat = H.batteryVerdict(flat.nodes, flatBatt, history([[NOW - 24 * HOUR, 60], [NOW, 60]]), NOW);
+    expect(vFlat.ok).toBe(true);
+    expect(vFlat.text).toContain('沒有下降');
+  });
+  test('no reset time: honest not-enough-data, never invented', () => {
+    const H = hub(), s = snap();
+    const batt = H.batteryOf(s.nodes);
+    const v = H.batteryVerdict(s.nodes, batt, history([[NOW - 24 * HOUR, 80], [NOW, 76]]), NOW);
+    expect(v.ok).toBeNull();
+    expect(v.text).toContain('沒有重置時間');
+  });
+  test('pageHtml: the verdict line sits under the battery button, never inside it', () => {
+    const H = hub(), s = battSnap(50);
+    const html = H.pageHtml(s, '', tasks(), null, 'hub', undefined,
+      { history: history([[NOW - 24 * HOUR, 80], [NOW, 76]]) });
+    expect(html).toContain('<p class="ag-batt-v t-ok">照目前速度撐得到');
+    const grab = h => h.match(/<button type="button" class="ag-batt[\s\S]*?<\/button>/)[0];
+    expect(grab(html)).not.toContain('ag-batt-v');
+    expect(grab(html)).not.toContain('撐得到');
+    // 沒有歷史時：同一位置寫資料不足。
+    const html2 = H.pageHtml(s, '', tasks(), null, 'hub');
+    expect(html2).toContain('<p class="ag-batt-v t-dim">資料不足（歷史序列讀不到，不編造）</p>');
+  });
+});
+
+describe('stylesheet for the 311 drawing (board 311)', () => {
+  test('kind sphere colours, dimming, Dot ring, thin arcs, sun ring, flow dots, pair arcs, battery verdict, low tag', () => {
+    const css = readShared('agents-constellation.css');
+    for (const rule of ['.ag-node.wk-coding .ag-sphere', '.ag-node.wk-verify .ag-sphere', '.ag-node.wk-ops .ag-sphere',
+      '.ag-node.wk-art .ag-sphere', '.ag-node.wk-idle .ag-sphere', '.ag-node.is-dim', '.ag-ringed',
+      '.ag-arc.u-pale', '.ag-arc.u-yell', '.ag-arc.u-red', '.ag-sunring', '.ag-fdot.out', '.ag-fdot.in',
+      '.ag-pairs', '.ag-pair', '.ag-batt-w', '.ag-batt-v', '.ag-name .ag-low']) {
+      expect(css).toContain(rule);
+    }
+    expect(css).toMatch(/\.ag-arc\.u-pale[^{]*\{[^}]*stroke-width:2\.5/);
+    // 種類色在 holder 太陽色之前，太陽色在卡住紅色之前（後寫的優先）。
+    expect(css.indexOf('.ag-node.wk-coding .ag-sphere')).toBeLessThan(css.indexOf('.ag-node.is-holder .ag-sphere'));
+    expect(css.indexOf('.ag-node.is-holder .ag-sphere')).toBeLessThan(css.indexOf('.ag-node.is-hot .ag-sphere'));
+    // 光點在 reduced-motion 下藏起來（SMIL 不受 animation:none 管）。
+    expect(css).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]*?\.ag-fdot\{display:none\}/);
+    // 電池區塊不帶 animation（公開頁測試也禁 .ag-batt* 規則帶 animation）。
+    expect(css).not.toContain('ag-batt-pulse');
+    expect(css).not.toMatch(/\.ag-batt[^{]*\{[^}]*animation/);
+  });
+});
+
+describe('mount: pitch keys, vertical drag, first frame, reduced motion (board 311 #11)', () => {
+  function mount311({ mode = 'hub', taskList = null, reduced = false } = {}) {
+    const callbacks = new Map(), events = new Map();
+    let nextFrame = 1;
+    const browser = {
+      requestAnimationFrame(fn) { const id = nextFrame++; callbacks.set(id, fn); return id; },
+      cancelAnimationFrame(id) { callbacks.delete(id); },
+      matchMedia: () => ({ matches: reduced }),
+    };
+    class EpochDate extends Date { static now() { return NOW; } }
+    vm.runInNewContext(readShared('agents-constellation.js'), { window: browser, Date: EpochDate });
+    const H = browser.HubAgents, s = snap();
+    const satellite = { style: {}, classList: { toggle() {} }, getAttribute: () => 'muse-1' };
+    const stage = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }),
+      addEventListener(type, fn) { events.set(type, fn); },
+      removeEventListener(type) { events.delete(type); },
+      classList: { add() {}, remove() {} },
+    };
+    const detail = { innerHTML: '' };
+    const el = {
+      querySelector: selector => selector === '.ag-stage' ? stage : selector === '.ag-detail' ? detail : null,
+      querySelectorAll: selector => selector === '.ag-node' ? [satellite] : [],
+      addEventListener() {}, removeEventListener() {},
+    };
+    const data = { snapshot: s };
+    if (taskList) data.tasks = taskList;
+    const dispose = H.mount(el, { mode, holder: null, data });
+    function frame(time) {
+      const [[id, fn]] = callbacks;
+      callbacks.delete(id);
+      fn(time);
+    }
+    return { H, s, frame, events, dispose, satellite, callbacks };
+  }
+  const tiltPos = (H, s, tiltK) => H.layout(s, null, 0, null, { tiltK })['muse-1'];
+
+  test('ArrowDown makes the view rounder, ArrowUp makes it flatter', () => {
+    const { H, s, frame, events, satellite, dispose } = mount311();
+    frame(1000);
+    events.get('keydown')({ key: 'ArrowDown' });
+    expect(parseFloat(satellite.style.top)).toBeCloseTo(tiltPos(H, s, 1.05).y, 5);
+    events.get('keydown')({ key: 'ArrowUp' });
+    expect(parseFloat(satellite.style.top)).toBeCloseTo(tiltPos(H, s, 1).y, 5);
+    dispose();
+  });
+
+  test('a mostly-vertical drag changes pitch instead of turning; a horizontal drag still turns', () => {
+    const { H, s, frame, events, satellite, dispose } = mount311();
+    frame(1000);
+    events.get('pointerdown')({ button: 0, clientX: 0, clientY: -50 });
+    events.get('pointermove')({ clientX: 0, clientY: 50 });
+    events.get('pointerup')();
+    // 往下拉 100px：俯角 ＋0.02，角度不動（還在 0°）。
+    expect(parseFloat(satellite.style.top)).toBeCloseTo(tiltPos(H, s, 1.02).y, 5);
+    expect(parseFloat(satellite.style.left)).toBeCloseTo(tiltPos(H, s, 1.02).x, 5);
+    dispose();
+  });
+
+  test('with open cards, the first frame is the least-crowded angle', () => {
+    const { H, s, frame, satellite, dispose } = mount311({ taskList: tasks() });
+    const expected = H.bestOrbitOffset(s, null, tasks(), { portrait: false, gapPct: 14 / 756 * 100, tiltK: 1 });
+    frame(1000);
+    const p = H.layout(s, null, expected, tasks(), { portrait: false, gapPct: 14 / 756 * 100, tiltK: 1 })['muse-1'];
+    expect(parseFloat(satellite.style.left)).toBeCloseTo(p.x, 5);
+    expect(parseFloat(satellite.style.top)).toBeCloseTo(p.y, 5);
+    dispose();
+  });
+
+  test('reduced motion: no animation frame is queued, the first frame is still laid out', () => {
+    const { H, s, satellite, callbacks, dispose } = mount311({ reduced: true });
+    expect(callbacks.size).toBe(0);
+    const p = H.layout(s, null, 0)['muse-1'];
+    expect(parseFloat(satellite.style.left)).toBeCloseTo(p.x, 5);
+    expect(parseFloat(satellite.style.top)).toBeCloseTo(p.y, 5);
+    dispose();
+  });
+});
