@@ -310,3 +310,37 @@
 .ag-trend .ag-note{margin:4px 0 8px;font-size:12px;line-height:1.6;color:var(--ag-ink-2)}
 .t-low{color:#fb923c}.t-crit{color:#f87171}
 .b-low{background:#fb923c}.b-crit{background:#f87171}
+/* 看板 #311：3D 原子式宇宙星圖（shared/agents-universe.js；照 Hank 12/19 確認的第四版目標圖）。舊平面星圖不顯示、圖例換成目標圖那一套；星圖整寬，明細欄放下面 */
+.ag-has-uni .ag-legend{display:none}
+.ag-has-uni .ag-stage-wrap>.ag-stage{display:none}
+.ag-has-uni .ag-stage-wrap{flex-basis:100%;overflow-x:visible}
+.ag-uni{color:#e6ecf8;font-family:-apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif}
+.ag-uni-legend{display:flex;flex-wrap:wrap;gap:8px 22px;line-height:1.45;margin:0 0 14px;padding:0;list-style:none;font-size:13.5px;color:#c4cde0}
+.ag-uni-legend li{display:flex;align-items:center;gap:8px}
+.ag-uni .sw{width:14px;height:14px;border-radius:50%;flex:none;display:inline-block}
+.ag-uni .sw.sun{background:radial-gradient(circle at 40% 40%,#fff3c4,#ffb52e 55%,#e8630f);box-shadow:0 0 8px #ffb52e}
+.ag-uni .sw.big{background:radial-gradient(circle at 35% 35%,#f2e2c4,#92603a 70%,#2b1a0e)}
+.ag-uni .sw.moon{width:7px;height:7px;background:#b8b8c0}
+.ag-uni .sw.hot{background:radial-gradient(circle at 40% 40%,#ffd060,#e2421a 55%,#4a0904);box-shadow:0 0 9px #ff4a1c}
+.ag-uni-legend .colors{flex-wrap:wrap;gap:4px 12px}
+.ag-uni-legend .colors span{display:inline-flex;align-items:center;gap:5px}
+.ag-uni .c{width:11px;height:11px;border-radius:50%;display:inline-block}
+.ag-uni .c.code{background:#6eaaff}.ag-uni .c.verify{background:#5ae196}.ag-uni .c.ops{background:#ffc864}.ag-uni .c.art{background:#e68ce6}.ag-uni .c.idle{background:#969eaf}
+.ag-uni-legend .colors .sw.hot{width:11px;height:11px}
+.ag-uni .sw.orb{background:none;border:1.5px solid rgba(110,170,255,.7);transform:rotate(-35deg) scaleY(.45)}
+.ag-uni .sw.near{background:radial-gradient(circle,#ffd27a 0 3px,transparent 3.5px),radial-gradient(circle,transparent 5px,rgba(150,190,255,.6) 5.5px 6.5px,transparent 7px)}
+.ag-uni .sw.beam{height:4px;width:18px;border-radius:3px;background:linear-gradient(90deg,#ffc46e,#6eaaff);box-shadow:0 0 6px rgba(255,196,110,.7)}
+.ag-uni .sw.pair{height:0;width:18px;border-radius:0;border-top:2px dashed rgba(170,255,215,.8)}
+.ag-uni .sw.ring{background:radial-gradient(circle at 40% 40%,#dbe8ff,#5b86c9 70%);box-shadow:0 0 0 2px #04060c,0 0 0 3.5px rgba(214,226,255,.6);width:10px;height:10px;margin:0 2px}
+.ag-uni .sw.use{background:none;border:1.5px solid rgba(255,255,255,.1);border-top-color:rgba(238,242,255,.55);border-right-color:rgba(238,242,255,.55);box-sizing:border-box}
+.ag-uni .sw.use.low{border-width:2px;border-top-color:#ffce5c;border-right-color:rgba(255,255,255,.1);box-shadow:0 0 5px rgba(255,206,92,.5)}
+.ag-uni .sw.rest{background:#2c3140;border:2px solid rgba(255,255,255,.14);border-top-color:#be8cff;border-right-color:#be8cff;border-bottom-color:#be8cff;box-sizing:border-box}
+.ag-uni .sw.batt{width:20px;height:10px;border-radius:2px;border:1.5px solid #6edc8c;background:linear-gradient(90deg,#6edc8c 58%,transparent 58%) content-box;padding:1.5px;box-sizing:border-box}
+.ag-uni .gold{color:#ffce78;font-weight:600}.ag-uni .blue{color:#82d7ff;font-weight:600}
+.ag-uni-stage{position:relative;border-radius:18px;overflow:hidden;background:#04060c;box-shadow:inset 0 0 0 1px rgba(140,170,230,.14)}
+.ag-uni-sky{display:block;width:100%}
+.ag-uni-hint{margin:10px 2px 0;font-size:12.5px;color:#8e9ab2}
+.ag-uni-keys{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ag-uni-keys:focus-within{position:static;width:auto;height:auto;clip:auto;display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ag-uni-keys button{font:inherit;font-size:12px;padding:4px 10px;border-radius:999px;border:1px solid rgba(140,170,230,.35);background:rgba(8,12,24,.8);color:#e6ecf8;min-height:32px}
+@media (max-width:640px){.ag-uni-legend{font-size:12.5px;gap:6px 14px}}
