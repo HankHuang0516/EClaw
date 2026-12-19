@@ -35,12 +35,19 @@ const SETTINGS_HELP_CANONICAL_LOCALES = new Set(['en', 'zh']);
 const SETTINGS_HELP_STUB_LOCALES = new Set(['zh-TW']);
 const COVERAGE_STUB_LOCALES = new Set(['zh-TW']);
 
+// Kids apps (國小認字寫字, 幼稚園ㄅㄆㄇ) are deployed as minified Vite bundles under
+// AiHankApps/<app>/b/<version>/. They ship their own strings and never use this
+// i18n dictionary; the minifier sometimes names a helper `tt`, so LOCAL_T_CALL_RE
+// read `tt("svg")` as an i18n key and blocked the deploy PR (EClaw#5881, 12/19).
+const KIDS_BUILD_RE = /[\\/]AiHankApps[\\/](?:chinesewords|bpmf)[\\/]b[\\/]/;
+
 function walk(dir, exts) {
     const out = [];
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         if (entry.name.startsWith('.')) continue;
         if (entry.name === 'node_modules') continue;
         const full = path.join(dir, entry.name);
+        if (KIDS_BUILD_RE.test(full + path.sep)) continue;
         if (entry.isDirectory()) {
             out.push(...walk(full, exts));
         } else if (exts.some(ext => entry.name.endsWith(ext))) {
