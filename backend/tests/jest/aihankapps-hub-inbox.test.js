@@ -226,3 +226,28 @@ describe('confirmations and countermeasures (確認，我知道了／確認，�
         expect(pool.tx.find(q => q.sql.includes('FROM aihankapps_hub_acks')).values).toEqual([new Date(NOW - inbox.ACK_DAYS * 86400000)]);
     });
 });
+
+describe('parent feedback (#384)', () => {
+    const good = { app: 'chinesewords', category: '內容錯誤', message: '第1課有個字寫錯', contact: '',
+        build: 'abc1234', route: '#/parent', viewport: '390x844', website: '', clientId: 'fb-test-1234' };
+    test('valid submission is stored once, resend dedupes by clientId', async () => {
+        const pool = recordingPool({ 'INSERT INTO aihankapps_hub_feedback': [{ ext_id: 'fb-test-1234' }] });
+        await expect(inbox.submitParentFeedback(pool, good)).resolves.toEqual({ received: true, stored: true });
+        const insert = pool.direct.find(q => q.sql.includes('INSERT INTO aihankapps_hub_feedback'));
+        expect(insert.sql).toContain('ON CONFLICT (source, ext_id) DO NOTHING');
+        expect(insert.values).toContain('chinesewords');
+    });
+    test('honeypot pretends success and stores nothing', async () => {
+        const pool = recordingPool();
+        await expect(inbox.submitParentFeedback(pool, { ...good, website: 'spam' }))
+            .resolves.toEqual({ received: true, stored: false });
+        expect(pool.direct).toEqual([]);
+    });
+    test('abuse shapes are refused whole', () => {
+        for (const bad of [
+            { ...good, app: 'other' }, { ...good, category: '廣告' }, { ...good, message: '  ' },
+            { ...good, message: 'x'.repeat(1001) }, { ...good, contact: 'x'.repeat(121) },
+            { ...good, clientId: 'x' }, { ...good, childName: 'nope' },
+        ]) expect(() => inbox.validateParentFeedback(bad)).toThrow(/^FEEDBACK_/);
+    });
+});

@@ -848,6 +848,29 @@ function createRouters(options) {
             return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
         },
         now: options.now });
+    // 看板 #384：兩款兒童 App 家長頁意見回饋公開收件（免登入；同源 Origin、頻率限制、
+    // 長度/分類白名單/蜜罐/去重在 hubInbox.submitParentFeedback）。掛在 sameOriginApi/adminOnly 之前。
+    const feedbackRates = new Map();
+    api.post('/feedback', express.json({ limit: '8kb' }), async (req, res) => {
+        if (!['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || '')
+            && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.get('origin') || '')) {
+            return res.status(403).json({ success: false, error: 'Same-origin access required' });
+        }
+        const now = Date.now();
+        const key = crypto.createHash('sha256').update(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').digest('hex');
+        const rate = feedbackRates.get(key);
+        if (!rate || rate.until <= now) feedbackRates.set(key, { count: 1, until: now + 60000 });
+        else if (++rate.count > 5) return res.status(429).set('Retry-After', '60').json({ success: false, error: 'FEEDBACK_RATE' });
+        try {
+            const result = await hubInbox.submitParentFeedback(getPool(), req.body);
+            data.invalidate(); alerts.invalidate();
+            res.json({ success: true, ...result });
+        } catch (error) {
+            if (/^FEEDBACK_/.test(error.code || '')) return res.status(400).json({ success: false, error: error.code });
+            console.error('[AiHankAppsHub] parent feedback failed:', error.message);
+            return unavailable(res);
+        }
+    });
     api.use(sameOriginApi);
     // The public portfolio asks this to decide whether to show the entry. It answers everyone, and says nothing else.
     api.get('/access', async (req, res) => {
