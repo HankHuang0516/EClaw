@@ -366,6 +366,10 @@
     let chatHolder = undefined; // undefined = not read yet; null = empty seat
     let chatMe = 'hank';
     let editingId = null;
+    // #482: reuse unchanged message DOM across polls so attached images are not
+    // re-created (and re-fetched) every 10s; signature covers edit/seen/quote.
+    const chatItemCache = new Map(); // id -> { sig, el }
+    let knownAppVersion = null;
     // Chat requests carry the epoch they started in; a response from before a loss
     // (epoch bumped by a 401/chat 403) is stale and dropped, never written back.
     async function chatApi(path, body, method) {
@@ -552,7 +556,21 @@
         (firstPaint ? !restore : nearBottom());
       const prevTop = restore ? savedChatScroll.top : chatList.scrollTop;
       const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
-      chatList.replaceChildren(...ordered.map(chatItem));
+      if (force) chatItemCache.clear();
+      const live = new Set();
+      const items = ordered.map(message => {
+        live.add(message.id);
+        const sig = JSON.stringify([message.seq, message.editedAt, message.seen, message.body,
+          message.image && message.image.size, message.quote && message.quote.id,
+          editingId === message.id, chatMe]);
+        const hit = chatItemCache.get(message.id);
+        if (hit && hit.sig === sig) return hit.el;
+        const el = chatItem(message);
+        chatItemCache.set(message.id, { sig, el });
+        return el;
+      });
+      for (const id of [...chatItemCache.keys()]) if (!live.has(id)) chatItemCache.delete(id);
+      chatList.replaceChildren(...items);
       if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
       chatInput.setAttribute('placeholder', chatHolder === null
         ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
@@ -574,6 +592,13 @@
       try {
         const data = await chatApi('/commander/chat?since=' + chatSeq);
         if (disposed) return;
+        // #482: server deployed a new version — refresh stale pages, but never
+        // while editing or with unsent input (keep old version so a later poll retries).
+        if (data.appVersion) {
+          if (knownAppVersion && data.appVersion !== knownAppVersion
+              && editingId === null && !chatInput.value.trim()) { window.location.reload(); return; }
+          if (!knownAppVersion) knownAppVersion = data.appVersion;
+        }
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
         drafts.verify(data.me, 'commander');

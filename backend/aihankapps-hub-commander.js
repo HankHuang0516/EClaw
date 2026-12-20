@@ -12,6 +12,7 @@
 // or flip the switch — only the administrator session flips it.
 
 const express = require('express');
+const crypto = require('crypto');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
 
@@ -24,6 +25,8 @@ const CHAT_TABLE = 'aihankapps_hub_commander_chat';
 const CHAT_EDIT_TABLE = 'aihankapps_hub_commander_chat_edits';
 const CHAT_SEQ = 'aihankapps_hub_commander_chat_seq';
 const HOURLY_TABLE = 'aihankapps_hub_commander_hourly';
+// #482: deploy version for stale-page reload; commit env when present, else boot id (changes every deploy/restart).
+const APP_VERSION = process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || ('boot-' + Date.now().toString(36));
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${SEAT_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT, since TIMESTAMPTZ, by TEXT,
@@ -1005,7 +1008,7 @@ async function listChat(pool, actor, query) {
         const edits = (await pool.query(`SELECT * FROM ${CHAT_EDIT_TABLE} WHERE msg_id = $1 ORDER BY id ASC`, [id])).rows;
         const versions = edits.map(e => ({ body: e.body, at: isoMs(e.at) }));
         versions.push({ body: msg.body, at: isoMs(msg.edited_at || msg.created_at) });
-        return { holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor, versions };
+        return { holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor, appVersion: APP_VERSION, versions };
     }
     if (keys.some(k => k !== 'since') || (query.since !== undefined && !/^\d+$/.test(query.since))) fail('COMMANDER_SHAPE');
     const since = query.since === undefined ? 0 : Number(query.since);
@@ -1015,7 +1018,7 @@ async function listChat(pool, actor, query) {
     // Report this batch's last seq, never the table max: with >200 pending the reader
     // would jump past the rest and never see them (the wake-up poller included).
     return {
-        holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
+        holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor, appVersion: APP_VERSION,
         seq: rows.length ? Number(rows[rows.length - 1].seq) : since,
         messages: rows.map(r => presentChat(r, counts)),
     };
@@ -1231,13 +1234,22 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
                 return createChatImage(getPool(), req.commanderActor, meta.body, req.body.subarray(nl + 1), meta.type, { now, quoteId: meta.quoteId }); })() })));
     api.get('/commander/chat/:id/image', guard(async (req, res) => {
         const id = idOf(req.params.id);
-        const image = req.query.size === 'thumb' ? await readChatThumb(getPool(), req.commanderActor, id)
+        // #482: stale pages embed the bare URL in <img> (Sec-Fetch-Dest: image) — serve the thumb there;
+        // opening the original is a navigation (document) and explicit size keeps its old meaning.
+        const wantThumb = req.query.size === 'thumb'
+            || (req.query.size === undefined && req.get('sec-fetch-dest') === 'image');
+        const image = wantThumb ? await readChatThumb(getPool(), req.commanderActor, id)
             : await readChatImage(getPool(), req.commanderActor, id);
+        const etag = '"' + (wantThumb ? 'thumb' : 'full') + '-' + id + '-'
+            + crypto.createHash('sha256').update(image.bytes).digest('hex').slice(0, 32) + '"';
+        res.set({ ETag: etag, 'Cache-Control': 'private, max-age=604800, immutable' });
+        const inm = req.get('if-none-match');
+        if (inm && inm.split(',').map(v => v.trim().replace(/^W\//, '')).includes(etag)) return res.status(304).end();
         res.set({ 'Content-Type': image.type, 'Content-Length': image.bytes.length,
             'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox",
             // 12/19 (cost): a chat image never changes once posted; let the reader's own browser keep it (still private, never
             // a shared cache) instead of downloading the same ~0.5 MB again on every chat refresh (22 times in 12 minutes).
-            'Cache-Control': 'private, max-age=604800, immutable', 'Content-Disposition': 'inline; filename="chat-image"' });
+            'Content-Disposition': 'inline; filename="chat-image"' });
         return res.end(image.bytes);
     }));
     api.get('/commander/chat/:id', guard(async (req, res) => res.json({ success: true,
