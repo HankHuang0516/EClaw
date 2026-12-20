@@ -767,3 +767,49 @@ th[data-tip]{cursor:help}
 .hub-link-copy{margin-left:.35em;padding:.28em .6em;min-height:2rem;border:1px solid currentColor;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:.82em;cursor:pointer;vertical-align:baseline}
 .hub-link-copy:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .hub-link-expiring{text-decoration-style:dotted}
+
+/* ---- 兒童 App 遊玩量（#431）---- */
+.kids-app{padding:12px 0;border-top:1px solid var(--line)}
+.kids-app:first-of-type{border-top:0}
+.kids-app-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.kids-app-h b{font-size:16px}
+.kids-tag{font-size:12px;color:var(--ink-3)}
+.kids-upd{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.kids-tbl td:first-child{white-space:normal}
+.kids-tbl td.num{font-weight:700}
+.kids-nodata{margin-top:10px;padding:14px 16px;border:1px dashed var(--line-2);border-radius:10px;background:var(--panel-2);font-size:14px;line-height:1.7}
+.kids-nodata b{font-size:15px}
+.kids-trend{padding-top:12px;border-top:1px solid var(--line)}
+.kids-trend-h{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.kids-trend-h b{font-size:16px}
+.kids-trend-h .tag{font-size:12px;color:var(--ink-3)}
+.kids-ctls{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}
+.kids-ctl{display:flex;align-items:center;gap:8px}
+.kids-ctl-l{font-size:12px;color:var(--ink-3)}
+.kids-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;font-size:12.5px;color:var(--ink-2)}
+.kids-lg{display:inline-flex;align-items:center;gap:6px}
+.kids-sw{display:inline-block;width:22px;height:0;border-top:3px solid var(--ink-3)}
+.kids-sw-dash{border-top-style:dashed;opacity:.7}
+.kids-sw-none{border-top:3px dashed var(--ink-3)}
+.kids-chart{width:100%;height:auto;display:block;margin-top:12px}
+.kids-chart-m{display:none}
+.kids-chart:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.kids-grid{stroke:var(--line);stroke-width:1}
+.kids-tick{fill:var(--ink-3);font-size:12.5px}
+.kids-cap{margin-top:10px;font-size:12.5px;line-height:1.8;color:var(--ink-3)}
+.kids-up{color:var(--ok-ink);font-weight:700}
+.kids-down{color:var(--crit-ink);font-weight:700}
+.kids-flat{font-weight:700}
+.kids-note{padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;line-height:1.8;color:var(--ink-3)}
+.kids-note b{color:var(--ink-2)}
+@media (max-width:640px){
+  .kids-chart-d{display:none}
+  .kids-chart-m{display:block}
+  .kids-tick{font-size:11.5px}
+  .kids-ctls{gap:10px}
+  .kids-legend{gap:10px}
+  .kids-upd{margin-left:0;width:100%}
+  .kids-tbl{font-size:13px}
+  .kids-tbl th,.kids-tbl td{padding:8px 4px}
+  .kids-ctls .seg button{min-height:44px;padding:6px 14px;font-size:12.5px}
+}

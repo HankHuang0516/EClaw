@@ -55,6 +55,10 @@ function fakePool(overrides = {}) {
         chat: [{ day: '2026-11-10', messages: 7, devices: 3 }],
         dreamFirst: [{ first: '2026-11-01' }], dreamJobs: [{ day: '2026-11-09', jobs: 5, completed: 4, failed: 1, devices: 2 }], dreamAds: [{ day: '2026-11-09', n: 3 }],
         tappay: [{ day: '2026-11-09', n: 1, twd: 150 }], topups: [{ day: '2026-11-09', n: 2, usd: 18 }],
+        // 兒童 App 事件（#431）：國小從 2026-11-09 開始有紀錄，ㄅㄆㄇ還沒有任何事件
+        kidsRows: [{ day: '2026-11-09', app: 'chinesewords', event: 'app_open', n: '10' }, { day: '2026-11-09', app: 'chinesewords', event: 'first_complete', n: '1' }, { day: '2026-11-09', app: 'chinesewords', event: 'return', n: '2' },
+            { day: '2026-11-10', app: 'chinesewords', event: 'app_open', n: '12' }, { day: '2026-11-10', app: 'chinesewords', event: 'first_complete', n: '2' }, { day: '2026-11-10', app: 'chinesewords', event: 'return', n: '5' }],
+        kidsFirst: [{ app: 'chinesewords', first: '2026-11-09' }],
         hubDaily: [{ app_id: 'alpha', metric: 'activeUsers', day: '2026-11-08', value: 4 }, { app_id: 'alpha', metric: 'activeUsers', day: '2026-11-09', value: 6 },
             { app_id: 'alpha', metric: 'bogus', day: '2026-11-09', value: 9 }, { app_id: 'ghost', metric: 'plays', day: '2026-11-09', value: 9 }],
         hubFacts: [{ app_id: 'alpha', key: 'playersTotal', value: { label: '玩家總數', value: 12, unit: '人', order: 10 }, source: 'rebound', observed_at: new Date(NOW - 3600000) },
@@ -78,6 +82,7 @@ function fakePool(overrides = {}) {
         if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
         const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
+            : sql.includes('FROM kids_event_daily') ? (sql.includes('GROUP BY day') ? 'kidsRows' : 'kidsFirst')
             : sql.includes('MIN(day)') ? 'trafficFirst' : sql.includes('FROM app_portfolio_traffic_daily') ? 'trafficRows'
             : sql.includes('FROM app_portfolio_likes') ? 'likes' : sql.includes('FROM app_portfolio_comments') ? 'comments' : sql.includes('FROM app_portfolio_beta_feedback') ? 'beta'
                 : sql.includes('FROM fraud_app_feedback_reports') ? 'feedback' : sql.includes('FROM user_accounts') && sql.includes('GROUP BY') ? 'signups' : sql.includes('FROM user_accounts') ? 'users'
@@ -290,7 +295,7 @@ describe('admin hub: the data answer', () => {
         const body = res.body, s = body.daily.series;
         expect([body.success, body.schemaVersion, body.generatedAt, body.timeZone, body.today]).toEqual([true, 1, NOW, 'Asia/Taipei', TODAY]);
         expect(body.daily).toMatchObject({ start: START, days: hub.HISTORY_DAYS });
-        expect(Object.values(body.sources).map(x => x.ok)).toEqual(new Array(12).fill(true));
+        expect(Object.values(body.sources).map(x => x.ok)).toEqual(new Array(13).fill(true));
 
         // catalog: only what the portfolio already shows, with unsafe values dropped
         expect(body.apps.map(a => a.id)).toEqual(['alpha', 'com.example.beta', 'gamma']);
@@ -365,11 +370,11 @@ describe('admin hub: the data answer', () => {
     test('every database read is read-only, time-limited, and gives its connection back', async () => {
         const { app, pool } = mount();
         await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
-        expect(pool.connected).toBe(10);
-        expect(pool.released).toBe(10);
-        expect(pool.log.filter(sql => sql === 'BEGIN READ ONLY')).toHaveLength(10);
-        expect(pool.log.filter(sql => sql === 'SET LOCAL statement_timeout = 8000')).toHaveLength(10);
-        expect(pool.log.filter(sql => sql === 'COMMIT')).toHaveLength(10);
+        expect(pool.connected).toBe(11);
+        expect(pool.released).toBe(11);
+        expect(pool.log.filter(sql => sql === 'BEGIN READ ONLY')).toHaveLength(11);
+        expect(pool.log.filter(sql => sql === 'SET LOCAL statement_timeout = 8000')).toHaveLength(11);
+        expect(pool.log.filter(sql => sql === 'COMMIT')).toHaveLength(11);
         expect(pool.log.join('\n')).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/);
         // outside those transactions only the hub's own tables are prepared, once
         expect(pool.direct.map(sql => sql.split('(')[0].trim())).toEqual(['aihankapps_hub_probes', 'aihankapps_hub_daily', 'aihankapps_hub_facts', 'aihankapps_hub_sources', 'aihankapps_hub_infra'].map(t => 'CREATE TABLE IF NOT EXISTS ' + t)
@@ -396,7 +401,7 @@ describe('admin hub: the data answer', () => {
         const res = await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
         expect(res.status).toBe(200);
         const ok = Object.fromEntries(Object.entries(res.body.sources).map(([id, value]) => [id, value.ok]));
-        expect(ok).toEqual({ catalog: true, store: false, traffic: true, community: true, feedback: true, eclaw: true, eclawChat: false, dreambuddy: false, eclawPayments: true, imports: true, services: true, inbox: true });
+        expect(ok).toEqual({ catalog: true, store: false, traffic: true, community: true, feedback: true, eclaw: true, eclawChat: false, dreambuddy: false, eclawPayments: true, kidsEvents: true, imports: true, services: true, inbox: true });
         expect(res.body.sources.eclawChat).toEqual({ ok: false });            // no error text leaves the server
         expect(res.body.daily.series.googleInstalls).toBeUndefined();
         expect(res.body.daily.series.eclawMessages).toBeUndefined();
@@ -425,17 +430,17 @@ describe('admin hub: the data answer', () => {
         const chatScans = () => pool.log.filter(sql => sql.includes('FROM chat_messages')).length;
         const [a, b] = await Promise.all([routers.data.load(), routers.data.load()]);
         expect(a).toBe(b);
-        expect([pool.connected, chatScans()]).toEqual([10, 1]);
+        expect([pool.connected, chatScans()]).toEqual([11, 1]);
         state.clock = NOW + 119000;
         expect(await routers.data.load()).toBe(a);
-        expect(pool.connected).toBe(10);
+        expect(pool.connected).toBe(11);
         const forced = await routers.data.load({ fresh: true });               // rebuilt, but the chat rows are still fresh enough
         expect(forced).not.toBe(a);
-        expect([pool.connected, chatScans()]).toEqual([19, 1]);
+        expect([pool.connected, chatScans()]).toEqual([21, 1]);
         expect(forced.daily.series.eclawMessages.eclawbot.v.at(-1)).toBe(7);
         state.clock = NOW + 10 * 60000 + 1000;
         await routers.data.load();
-        expect([pool.connected, chatScans()]).toEqual([29, 2]);
+        expect([pool.connected, chatScans()]).toEqual([32, 2]);
     });
 
     test('the small pieces: days, daily slots, report and catalog parsing', () => {
@@ -459,6 +464,68 @@ describe('admin hub: the data answer', () => {
         expect(() => hub.appsFromCatalog({ apps: 'x' })).toThrow('CATALOG_SHAPE');
         const [app] = hub.appsFromCatalog({ apps: [{ communityId: 'x', name: 'X', icon: 'icons/a b.png', googlePackage: 'p', googleUrl: 'ftp://x', aliases: 'one two', officialUrl: 'https://x.example/' }] });
         expect(app).toMatchObject({ icon: null, aliases: 'one two', mono: 'X', links: { official: 'https://x.example/' }, platforms: [{ key: 'android', url: null, public: false }] });
+    });
+});
+
+describe('admin hub: kids events section (#431)', () => {
+    test('aggregates the last 30 days per app and metric; days before an app started are null, not zero', async () => {
+        const { app } = mount();
+        const res = await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
+        expect(res.status).toBe(200);
+        const k = res.body.kidsEvents;
+        expect(k.generatedAt).toBe(NOW);
+        expect(k.startedAt).toBe('2026-11-09');
+        expect(k.days).toHaveLength(30);
+        expect([k.days[0], k.days[29]]).toEqual(['2026-10-12', TODAY]);
+        const cw = k.apps.chinesewords;
+        expect(cw.hasData).toBe(true);
+        expect([cw.startedAt, cw.updatedAt, cw.lastDay]).toEqual(['2026-11-09', NOW, '2026-11-10']);
+        expect(cw.totals).toEqual({ plays: { today: 12, d7: 22, d30: 22 }, completes: { today: 2, d7: 3, d30: 3 }, returns: { today: 5, d7: 7, d30: 7 } });
+        expect(cw.daily.plays.slice(0, 28).every(v => v === null)).toBe(true);   // before recording began: unknown, not zero
+        expect(cw.daily.plays.slice(28)).toEqual([10, 12]);
+        expect(cw.daily.completes.slice(28)).toEqual([1, 2]);
+        expect(cw.daily.returns.slice(28)).toEqual([2, 5]);
+        const bpmf = k.apps.bpmf;
+        expect(bpmf.hasData).toBe(false);
+        expect([bpmf.startedAt, bpmf.updatedAt, bpmf.lastDay]).toEqual([null, null, null]);
+        expect(bpmf.totals).toEqual({ plays: { today: null, d7: null, d30: null }, completes: { today: null, d7: null, d30: null }, returns: { today: null, d7: null, d30: null } });
+        expect(bpmf.daily.plays.every(v => v === null)).toBe(true);
+        expect(res.body.sources.kidsEvents).toMatchObject({ ok: true, startedAt: '2026-11-09' });
+    });
+
+    test('buildKidsEvents ignores other apps and other events, and sums a window only over known days', () => {
+        const k = hub.buildKidsEvents({ rows: [
+            { day: '2026-11-10', app: 'chinesewords', event: 'app_open', n: '3' }, { day: '2026-11-10', app: 'chinesewords', event: 'app_open', n: 4 },
+            { day: '2026-11-10', app: 'other', event: 'app_open', n: 99 }, { day: '2026-11-10', app: 'chinesewords', event: 'pay_success', n: 7 },
+            { day: '2026-11-10', app: 'chinesewords', event: 'app_open', n: 'x' }, { day: '2026-10-01', app: 'chinesewords', event: 'app_open', n: 50 }],
+        firsts: [{ app: 'chinesewords', first: '2026-11-10' }], since: '2026-10-12', generatedAt: NOW });
+        expect(k.apps.chinesewords.daily.plays.slice(28)).toEqual([null, 7]);   // 11-09 還沒開始記錄：未知；11-10 有 3 + 4
+        expect(k.apps.chinesewords.totals.plays).toEqual({ today: 7, d7: 7, d30: 7 });
+        expect(k.apps.chinesewords.daily.plays.slice(0, 28).every(v => v === null)).toBe(true);
+    });
+
+    test('a missing kids_event_daily table is "no data yet", not a failed section', async () => {
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const pool = fakePool({ kidsRows: new Error('relation "kids_event_daily" does not exist'), kidsFirst: new Error('relation "kids_event_daily" does not exist') });
+        const { app } = mount({ pool });
+        const res = await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
+        expect(res.status).toBe(200);
+        expect(res.body.sources.kidsEvents.ok).toBe(true);
+        expect(res.body.kidsEvents.apps.chinesewords.hasData).toBe(false);
+        expect(res.body.kidsEvents.apps.bpmf.hasData).toBe(false);
+        expect(JSON.stringify(res.body)).not.toMatch(/does not exist/);
+    });
+
+    test('a kidsEvents read failure only takes that section down', async () => {
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        const pool = fakePool({ kidsRows: new Error('statement timeout') });
+        const { app } = mount({ pool });
+        const res = await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
+        expect(res.status).toBe(200);
+        expect(res.body.sources.kidsEvents).toEqual({ ok: false });
+        expect(res.body.kidsEvents).toBeNull();
+        expect(res.body.daily.series.introViews.alpha.v).toEqual([0, 4, 0]);
+        expect(JSON.stringify(res.body)).not.toMatch(/statement timeout/);
     });
 });
 
@@ -522,6 +589,16 @@ describe('admin hub: the page reads the answer correctly', () => {
         ]);
     });
 
+    test('kids events section (#431): the page reads D.kidsEvents, the freshness row, and the unreadable alert', async () => {
+        const page = await loadPage({});
+        expect(page.D.kidsEvents.apps.chinesewords.totals.plays.today).toBe(12);
+        expect(page.D.kidsEvents.apps.bpmf.hasData).toBe(false);
+        expect(page.D.sourceRows().find(r => r.name === '兒童 App 遊玩量')).toMatchObject({ state: 'ok', note: '自 11/9 起' });
+        const down = await loadPage({ pool: fakePool({ kidsRows: new Error('statement timeout') }) });
+        expect(down.D.kidsEvents).toBeNull();
+        expect(down.D.sourceRows().find(r => r.name === '兒童 App 遊玩量').state).toBe('crit');
+        expect(down.D.ALERTS.filter(a => a.id === 'src-kidsEvents').map(a => a.title)).toEqual(['兒童 App 遊玩量讀不到']);
+    });
     test('apps, metric windows and totals', async () => {
         const { D, calls, day } = await loadPage();
         expect(calls.slice(0, 3)).toEqual(['/api/aihankapps/hub/data', '/api/aihankapps/ops/catalog', '/api/aihankapps/ops/latest']);
@@ -1430,7 +1507,7 @@ describe('admin hub: the page reads the answer correctly', () => {
         expect(D.ALERTS.map(a => a.id)).toContain('ops-down');
         const rows = D.sourceRows();
         expect(rows.find(r => r.name === '營運數據').state).toBe('crit');
-        expect(rows.filter(r => r.state === 'ok').map(r => r.name)).toEqual(['商店報表', '作品集流量', '作品集互動', 'EClaw 帳號', 'EClaw 對話', '夢話夥伴後台', '問題回饋', '問題回饋與排程判斷', 'EClaw 付款', '後台服務檢查', 'REBOUND 遊戲伺服器']);
+        expect(rows.filter(r => r.state === 'ok').map(r => r.name)).toEqual(['商店報表', '作品集流量', '作品集互動', 'EClaw 帳號', 'EClaw 對話', '夢話夥伴後台', '問題回饋', '問題回饋與排程判斷', 'EClaw 付款', '兒童 App 遊玩量', '後台服務檢查', 'REBOUND 遊戲伺服器']);
         expect(rows.filter(r => r.state === 'none').map(r => r.name)).toEqual(['活字戰紀伺服器', 'Wishlist.ai 後台', '浪浪地圖通報統計', '浪浪地圖每日違規與通報', 'Wishlist.ai 帳戶明細', 'Wishlist.ai 代問紀錄', 'Railway 後台資源', '時光相簿伺服器', '上架警示板', 'Claude 用量', 'Agent 動態', '拾光 APP 內問題回饋', '拾光 LINE 問題回饋', 'Discord 問題回報', '其他 APP 的使用紀錄', '商店的內購金額']);
         // the per-account source says how often it runs and, once imported, exactly what it carries (not "counts only")
         expect(rows.find(r => r.name === 'Wishlist.ai 帳戶明細')).toMatchObject({ freq: '每小時', cover: 'Wishlist.ai', note: '還沒有匯入過' });

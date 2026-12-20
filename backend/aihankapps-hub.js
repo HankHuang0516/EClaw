@@ -26,6 +26,9 @@
  *   - user_accounts and chat_messages (EClawbot sign-ups, messages and active devices per Taipei day);
  *   - dream_buddy_inference_jobs / dream_buddy_ad_transactions (夢話夥伴 conversations, devices, rewarded ads);
  *   - tappay_transactions and topup_orders (EClawbot payments: count and amount per Taipei day);
+ *   - kids_event_daily (#431): the anonymous kids-app events #383 collects
+ *     (app_open / first_complete / return per app and Taipei day) — counts
+ *     only, read server-side so no read key ever reaches the browser;
  *   - the hub's own tables, see aihankapps-hub-store.js: service probes (is each back-end answering, how fast) and
  *     daily counts an operator's collector imports from the game servers and other back-ends;
  *   - problem reports and the alert schedule's notes, see aihankapps-hub-inbox.js: the text of each recent report
@@ -287,6 +290,56 @@ function accountRows(apps, eclaw, facts, sources) {
     });
 }
 
+// ---- 兒童 App 遊玩量 (#431) -----------------------------------------------------------------------------------------
+// 國小認字寫字與ㄅㄆㄇ的匿名事件（#383 收進 kids_event_daily），由中樞後端
+// 直接讀彙總：不經讀回金鑰、不進瀏覽器、不收個資。一個 App 還沒有任何
+// 事件的那天是「還沒開始記錄」(null)，不是 0；開始記錄之後沒有事件列的
+// 那天是 0。表還不存在（從來沒有事件進來過）也不是錯誤：兩個 App 都是
+// 「尚未有資料」。
+const KIDS_EVENTS_DAYS = 30;
+const KIDS_APPS = ['chinesewords', 'bpmf'];
+const KIDS_EVENTS = { plays: 'app_open', completes: 'first_complete', returns: 'return' };
+// rows: { day, app, event, n } 已經按 (day, app, event) 加總；firsts: { app, first } 每個 App 第一次有事件的那天。
+// 回傳 { generatedAt, startedAt, days, apps: { <app>: { hasData, startedAt, updatedAt, lastDay, totals, daily } } }。
+// totals 是 { plays, completes, returns } × { today, d7, d30 }；daily 是三個指標各 30 個逐日值（null = 那天還沒開始記錄）。
+function buildKidsEvents({ rows, firsts, since, generatedAt }) {
+    const days = [];
+    for (let i = 0; i < KIDS_EVENTS_DAYS; i++) days.push(isoDay(dayIndex(since) + i));
+    const started = {};
+    for (const row of firsts || []) if (typeof row.app === 'string' && ISO_DAY.test(row.first || '')) started[row.app] = row.first;
+    const apps = {};
+    for (const app of KIDS_APPS) {
+        const first = started[app] || null, hasData = first !== null;
+        const daily = {};
+        for (const metric of Object.keys(KIDS_EVENTS)) {
+            const values = new Array(KIDS_EVENTS_DAYS).fill(null);
+            // 開始記錄之後，沒有列的那天是 0（那天沒有事件進來）；開始記錄之前是未知，留 null。
+            if (hasData) for (let i = 0; i < KIDS_EVENTS_DAYS; i++) if (days[i] >= first) values[i] = 0;
+            daily[metric] = values;
+        }
+        apps[app] = { hasData, startedAt: first, updatedAt: hasData ? generatedAt : null, lastDay: null,
+            totals: { plays: { today: null, d7: null, d30: null }, completes: { today: null, d7: null, d30: null }, returns: { today: null, d7: null, d30: null } }, daily };
+    }
+    const byEvent = Object.fromEntries(Object.entries(KIDS_EVENTS).map(([metric, event]) => [event, metric]));
+    for (const row of rows || []) {
+        const metric = byEvent[row.event], app = apps[row.app];
+        if (!metric || !app) continue;
+        const i = dayIndex(row.day) - dayIndex(since);
+        if (!ISO_DAY.test(row.day || '') || i < 0 || i >= KIDS_EVENTS_DAYS) continue;
+        const n = Number(row.n);
+        if (!Number.isFinite(n) || n < 0) continue;
+        app.daily[metric][i] = (app.daily[metric][i] || 0) + n;
+        if (!app.lastDay || row.day > app.lastDay) app.lastDay = row.day;
+    }
+    const sumKnown = (values, from) => { let sum = 0, known = false; for (let i = from; i < KIDS_EVENTS_DAYS; i++) if (values[i] != null) { sum += values[i]; known = true; } return known ? sum : null; };
+    for (const app of Object.values(apps)) for (const metric of Object.keys(KIDS_EVENTS)) {
+        const values = app.daily[metric];
+        app.totals[metric] = { today: sumKnown(values, KIDS_EVENTS_DAYS - 1), d7: sumKnown(values, KIDS_EVENTS_DAYS - 7), d30: sumKnown(values, 0) };
+    }
+    const startedAt = Object.values(started).sort()[0] || null;
+    return { generatedAt, startedAt, days, apps };
+}
+
 function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, portfolioDir = PORTFOLIO_DIR }) {
     let cache = null, pending = null, chatCache = null;
 
@@ -296,6 +349,7 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         const daily = createDaily(startIndex, HISTORY_DAYS);
         const sources = {}, latest = { rating: {}, reviews: {}, likes: {}, comments: {}, betaFeedback: {}, feedback: {}, facts: {} };
         let services = [], infra = [];
+        let kidsEvents = null;
         const eclaw = { users: null, devices: null };
         let apps = [];
         const section = async (id, run) => {
@@ -425,6 +479,26 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
             return {};
         }));
 
+        // 兒童 App 遊玩量 (#431)：國小認字寫字與ㄅㄆㄇ的匿名事件（#383 收進
+        // kids_event_daily），由中樞後端直接讀彙總，不經讀回金鑰、不進瀏覽器。
+        // 讀不到只讓這個 section 缺失，不拖垮整個 hub/data。
+        await section('kidsEvents', () => readOnly(getPool(), async query => {
+            const since = isoDay(dayIndex(today) - KIDS_EVENTS_DAYS + 1);
+            let rows, firsts;
+            try {
+                rows = (await query(`SELECT day::text AS day, app, event, SUM(count)::bigint AS n FROM kids_event_daily WHERE day >= $1::date AND event IN ('app_open', 'first_complete', 'return') GROUP BY day, app, event ORDER BY day`, [since])).rows;
+                firsts = (await query('SELECT app, MIN(day)::text AS first FROM kids_event_daily GROUP BY app')).rows;
+            } catch (error) {
+                // The table is created by the kids-events receiver on its
+                // first event; before that there is simply no data yet, not a
+                // failure: both apps read as "尚未有資料".
+                if (/relation "kids_event_daily" does not exist/.test(error.message)) { rows = []; firsts = []; }
+                else throw error;
+            }
+            kidsEvents = buildKidsEvents({ rows, firsts, since, generatedAt });
+            return { generatedAt: kidsEvents.generatedAt, startedAt: kidsEvents.startedAt };
+        }));
+
         // The hub's own tables are created on first use, so a server that has not recorded a probe yet still answers.
         const ownTables = hubStore.prepare(getPool()).catch(() => null);
 
@@ -474,7 +548,7 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
 
         const accounts = accountRows(apps, eclaw, latest.facts, sources);
         return { success: true, schemaVersion: 1, generatedAt, timeZone: TIME_ZONE, today, apps,
-            daily: { start, days: HISTORY_DAYS, series: daily.toJSON() }, latest, eclaw, services, infra, accounts, inbox, sources };
+            daily: { start, days: HISTORY_DAYS, series: daily.toJSON() }, latest, eclaw, services, infra, accounts, inbox, kidsEvents, sources };
     }
 
     return {
@@ -1022,4 +1096,4 @@ function createRouters(options) {
 }
 
 module.exports = { createRouters, createData, createAlerts, pause, DOWN_AFTER_MS, WATCH_EVERY_MS, WATCH_READS, nextReadIn, ACCOUNT_APPS, privateHeaders, apiHeaders, appsFromCatalog, parseReport, createDaily, readOnly, decide,
-    dayIndex, isoDay, taipeiDay, PAGE_FILES, registerPageAssets, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY };
+    dayIndex, isoDay, taipeiDay, PAGE_FILES, registerPageAssets, LOGIN_URL, HISTORY_DAYS, CHAT_DAYS, CONTENT_SECURITY_POLICY, buildKidsEvents, KIDS_EVENTS_DAYS };
