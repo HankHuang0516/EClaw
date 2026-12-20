@@ -1329,6 +1329,10 @@
     if (e.key === SPLIT_KEY) { splitWanted = e.newValue === 'split'; applySplit(true); }
     if (e.key === 'hub.theme' && e.newValue) { try { S.theme = JSON.parse(e.newValue); } catch (err) { return; } applyTheme(); }
   });
+  // 看板 #498：離開一個 view 前記住它的捲動位置，返回（瀏覽器返回或點導覽）時
+  // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
+  const viewScroll = {};
+  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
   function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
   function parseHash() {
     const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
@@ -1560,7 +1564,15 @@
         break;
     }
   });
-  window.addEventListener('hashchange', () => { if (!started) return; parseHash(); closePop(); closeOverlay(); render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => {
+    if (!started) return;
+    viewScroll[viewKey()] = window.scrollY;
+    parseHash(); closePop(); closeOverlay(); render();
+    const y = viewScroll[viewKey()] || 0;
+    window.scrollTo(0, y);
+    // 非同步掛載的 view（看板）第一幀高度可能還不夠，再還原一次避免被夾到較小位置
+    if (y && window.requestAnimationFrame) requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
+  });
   // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
   let lastWidth = window.innerWidth;
   let lastSplitEligible = splitEligible();
