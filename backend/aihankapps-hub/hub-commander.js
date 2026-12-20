@@ -105,6 +105,12 @@
   // 失權代號：401／對話 403 時遞增，作廢更早送出、晚到的舊請求（輪詢／送出／編輯），
   // 它們回 200 也不得把已清掉的訊息寫回畫面。
   let chatEpoch = 0;
+  // Hank #309 (看板 #445): the whole hub page redraws in the background
+  // (data refresh / alert change), which remounts this chat. Remember the
+  // reader's scroll across remounts at module level: a scrolled-up reader
+  // gets their exact position back (plus the new-message pill if messages
+  // arrived meanwhile); only a reader who was at the bottom follows.
+  let savedChatScroll = null; // { top, nearBottom, maxId }
   async function api(path, body, method) {
     const response = await fetch(endpoint + path, {
       method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
@@ -247,7 +253,15 @@
       chatNewBtn.hidden = true;
     }
     chatNewBtn.addEventListener('click', scrollChatBottom);
-    chatList.addEventListener('scroll', () => { if (nearBottom()) chatNewBtn.hidden = true; });
+    function rememberChatScroll() {
+      if (!chatMessages.size) return;
+      savedChatScroll = { top: chatList.scrollTop, nearBottom: nearBottom(),
+        maxId: Math.max(...chatMessages.keys()) };
+    }
+    chatList.addEventListener('scroll', () => {
+      if (nearBottom()) chatNewBtn.hidden = true;
+      rememberChatScroll();
+    });
     // Resizable chat box: height (message area) + width (whole box), clamped
     // inside the section/viewport, remembered in localStorage, resettable.
     // Resizing never touches the draft, focus or scrollTop.
@@ -491,21 +505,31 @@
       }
       // Hank #102 (看板 #129): rebuilding the list must not reset the Y
       // scroll. Only stick to the bottom when the reader already was near
-      // it, just sent a message (opts.stick), or this is the first paint;
-      // otherwise restore scrollTop exactly and flag new arrivals.
+      // it or just sent a message (opts.stick); otherwise restore
+      // scrollTop exactly and flag new arrivals. Hank #309 (看板 #445):
+      // first paint after a remount (background page redraw) is not an
+      // exception — restore the remembered position when the reader was
+      // scrolled up; only a first-ever paint (nothing remembered) or a
+      // reader who was at the bottom starts at the latest message.
       const firstPaint = !chatList.children || chatList.children.length === 0;
-      const stick = force || firstPaint || (opts && opts.stick) || nearBottom();
-      const prevTop = chatList.scrollTop;
+      const restore = firstPaint && savedChatScroll && !savedChatScroll.nearBottom;
+      const stick = force || (opts && opts.stick) ||
+        (firstPaint ? !restore : nearBottom());
+      const prevTop = restore ? savedChatScroll.top : chatList.scrollTop;
       const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
       chatList.replaceChildren(...ordered.map(chatItem));
       if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
       chatInput.setAttribute('placeholder', chatHolder === null
         ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
+      if (force) savedChatScroll = null; // auth loss: forget position too
       if (stick) scrollChatBottom();
       else {
         chatList.scrollTop = prevTop;
-        if (opts && opts.hasNew) chatNewBtn.hidden = false;
+        const arrivedWhileAway = restore && ordered.length &&
+          ordered[ordered.length - 1].id > savedChatScroll.maxId;
+        if ((opts && opts.hasNew) || arrivedWhileAway) chatNewBtn.hidden = false;
       }
+      rememberChatScroll();
       renderHourly();
     }
     async function pollChat() {
@@ -683,6 +707,7 @@
     const onVisible = () => { if (document.visibilityState === 'visible') { pollChat(); pollHourly(); } };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      rememberChatScroll(); // #445: next mount restores the reader's place
       disposed = true;
       chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
       if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
