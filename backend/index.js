@@ -23547,6 +23547,13 @@ app.post('/api/device/tts', async (req, res) => {
 // Prune old notifications daily
 setInterval(() => notifModule.pruneOldNotifications(), 24 * 60 * 60 * 1000).unref();
 
+// #476: daily retention cleanup (server_logs 90 days, usage_snapshots 30 days, batched)
+setInterval(() => {
+    require('./retention-cleanup').pruneOldRows(chatPool)
+        .then(counts => console.log('[Retention] pruned', counts))
+        .catch(err => console.error('[Retention] prune failed:', err.message));
+}, 24 * 60 * 60 * 1000).unref();
+
 // ============================================
 // WEB PUSH NOTIFICATIONS (VAPID)
 // ============================================
