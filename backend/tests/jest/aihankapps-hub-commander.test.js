@@ -2437,6 +2437,26 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         expect(parse([], now)).toBeNull();
     });
 
+    test('real duty shape: 的事項/的問題 headings and holder without colon parse', () => {
+        const { sandbox } = load([]);
+        const parse = sandbox.window.HubCommander.hourlyReport;
+        const now = 1797687600000;
+        const real = [report(273, now - 61 * 60 * 1000,
+            '【每小時回報】23:30｜在職總指揮 muse-11\nHank 交代的事項：\n- 事項一。\n- 事項二。\n- 事項三。\n要問 Hank 的問題：\n- 問題一？\n- 問題二？')];
+        const r = parse(real, now);
+        expect(r.valid).toBe(true);
+        expect(r.holder).toBe('muse-11');
+        expect(r.tasks).toEqual(['事項一。', '事項二。', '事項三。']);
+        expect(r.questions).toEqual(['問題一？', '問題二？']);
+        expect(r.stale).toBe(true);
+        const none = [report(274, now,
+            '【每小時回報】｜在職總指揮 muse-11\nHank 交代的事項：\n- 事項一。\n要問 Hank 的問題：無')];
+        expect(parse(none, now).questions).toEqual([]);
+        const reversed = [report(275, now,
+            '【每小時回報】｜在職總指揮 muse-11\n要問 Hank 的問題：\n- 問題一？\nHank 交代的事項：\n- 事項一。')];
+        expect(parse(reversed, now).valid).toBe(false);
+    });
+
     test('stale report is marked, and report text never becomes HTML or links', async () => {
         const messages = [report(1, Date.now() - 61 * 60 * 1000,
             '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n' +
