@@ -23544,15 +23544,33 @@ app.post('/api/device/tts', async (req, res) => {
     });
 });
 
+// #484: cleanups run ~10 minutes after startup, then daily. A 24h-only interval may
+// never fire when deploys restart the server more often than once a day.
+const { scheduleDailyCleanup } = require('./retention-cleanup');
+
 // Prune old notifications daily
-setInterval(() => notifModule.pruneOldNotifications(), 24 * 60 * 60 * 1000).unref();
+scheduleDailyCleanup(() => {
+    notifModule.pruneOldNotifications()
+        .catch(err => console.error('[Retention] notification prune failed:', err.message));
+});
 
 // #476: daily retention cleanup (server_logs 90 days, usage_snapshots 30 days, batched)
-setInterval(() => {
-    require('./retention-cleanup').pruneOldRows(chatPool)
-        .then(counts => console.log('[Retention] pruned', counts))
-        .catch(err => console.error('[Retention] prune failed:', err.message));
-}, 24 * 60 * 60 * 1000).unref();
+// #484: plus database over 80% of DB_CAPACITY_BYTES -> oldest 20% of the same tables.
+scheduleDailyCleanup(async () => {
+    const retention = require('./retention-cleanup');
+    try {
+        const counts = await retention.pruneOldRows(chatPool);
+        console.log('[Retention] pruned', counts);
+        const capacity = await retention.pruneIfOverCapacity(chatPool);
+        if (capacity.skipped === 'capacity_unset') {
+            console.log('[Retention] capacity check skipped: DB_CAPACITY_BYTES unset');
+        } else if (!capacity.skipped) {
+            console.log('[Retention] capacity pruned', capacity);
+        }
+    } catch (err) {
+        console.error('[Retention] prune failed:', err.message);
+    }
+});
 
 // ============================================
 // WEB PUSH NOTIFICATIONS (VAPID)
