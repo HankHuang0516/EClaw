@@ -407,7 +407,14 @@
         item.append(editor, row);
         return item;
       }
-      if (message.image) { const img = node('img', 'commander-chat-image'); img.src = endpoint + '/commander/chat/' + message.id + '/image'; img.alt = '訊息附圖'; img.setAttribute('loading', 'lazy'); item.append(img); }
+      // 12/20 (cost): the list shows a small preview (?size=thumb, ~1/10 of the bytes); tapping it opens the original in a new tab
+      if (message.image) {
+        const full = endpoint + '/commander/chat/' + message.id + '/image';
+        const link = node('a', 'commander-chat-image-link');
+        link.href = full; link.target = '_blank'; link.rel = 'noopener'; link.title = '點開看原圖';
+        const img = node('img', 'commander-chat-image'); img.src = full + '?size=thumb'; img.alt = '訊息附圖（點開看原圖）'; img.setAttribute('loading', 'lazy');
+        link.append(img); item.append(link);
+      }
       if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
