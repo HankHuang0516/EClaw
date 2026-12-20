@@ -54,7 +54,7 @@ function fakePool(overrides = {}) {
         users: [{ total: 12, verified: 9, premium: 1, new7d: 1, new30d: 3 }], signups: [{ day: '2026-11-09', n: 2 }],
         chat: [{ day: '2026-11-10', messages: 7, devices: 3 }],
         dreamFirst: [{ first: '2026-11-01' }], dreamJobs: [{ day: '2026-11-09', jobs: 5, completed: 4, failed: 1, devices: 2 }], dreamAds: [{ day: '2026-11-09', n: 3 }],
-        tappay: [{ day: '2026-11-09', n: 1, twd: 150 }], topups: [{ day: '2026-11-09', n: 2, twd: 180 }],
+        tappay: [{ day: '2026-11-09', n: 1, twd: 150 }], topups: [{ day: '2026-11-09', n: 2, usd: 18 }],
         hubDaily: [{ app_id: 'alpha', metric: 'activeUsers', day: '2026-11-08', value: 4 }, { app_id: 'alpha', metric: 'activeUsers', day: '2026-11-09', value: 6 },
             { app_id: 'alpha', metric: 'bogus', day: '2026-11-09', value: 9 }, { app_id: 'ghost', metric: 'plays', day: '2026-11-09', value: 9 }],
         hubFacts: [{ app_id: 'alpha', key: 'playersTotal', value: { label: '玩家總數', value: 12, unit: '人', order: 10 }, source: 'rebound', observed_at: new Date(NOW - 3600000) },
@@ -338,9 +338,10 @@ describe('admin hub: the data answer', () => {
             s.dreamActiveDevices.dreambuddy.v.at(-2), s.dreamAds.dreambuddy.v.at(-2)]).toEqual([0, 5, 4, 1, 2, 3]);
         expect(body.sources.dreambuddy.startedAt).toBe('2026-11-01');
 
-        // EClawbot payments: successful card payments plus paid, unrefunded top-ups, zero from the window's start
+        // EClawbot payments (#452): formal card payments in TWD plus formal
+        // top-ups in USD (separate series, never added as TWD)
         expect(s.eclawPurchases.eclawbot.v).toHaveLength(hub.HISTORY_DAYS);
-        expect([s.eclawPurchases.eclawbot.v.slice(-3), s.eclawPaidTwd.eclawbot.v.slice(-3)]).toEqual([[0, 3, 0], [0, 330, 0]]);
+        expect([s.eclawPurchases.eclawbot.v.slice(-3), s.eclawPaidTwd.eclawbot.v.slice(-3), s.eclawPaidUsd.eclawbot.v.slice(-3)]).toEqual([[0, 3, 0], [0, 150, 0], [0, 18, 0]]);
 
         // imported back-end counts: catalog apps and known metrics only, under an x. prefix; facts carry where they came from
         expect(s['x.activeUsers']).toEqual({ alpha: { o: at('2026-11-08'), v: [4, 6] } });
@@ -373,8 +374,8 @@ describe('admin hub: the data answer', () => {
         // outside those transactions only the hub's own tables are prepared, once
         expect(pool.direct.map(sql => sql.split('(')[0].trim())).toEqual(['aihankapps_hub_probes', 'aihankapps_hub_daily', 'aihankapps_hub_facts', 'aihankapps_hub_sources', 'aihankapps_hub_infra'].map(t => 'CREATE TABLE IF NOT EXISTS ' + t)
             .concat(['CREATE TABLE IF NOT EXISTS aihankapps_hub_feedback', 'CREATE INDEX IF NOT EXISTS idx_aihankapps_hub_feedback_created ON aihankapps_hub_feedback', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_notes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_mutes', 'CREATE TABLE IF NOT EXISTS aihankapps_hub_acks']));
-        expect(pool.log.join('\n')).toMatch(/FROM tappay_transactions WHERE status = 'success' AND currency = 'TWD'/);
-        expect(pool.log.join('\n')).toMatch(/FROM topup_orders WHERE status = 'paid' AND refunded_at IS NULL AND amount_twd > 0/);
+        expect(pool.log.join('\n')).toMatch(/FROM tappay_transactions WHERE status = 'success' AND currency = 'TWD' AND tappay_response -> 'payment' ->> 'formal' = 'true'/);
+        expect(pool.log.join('\n')).toMatch(/FROM topup_orders WHERE status = 'paid' AND refunded_at IS NULL AND amount_twd > 0 AND \(external_raw -> 'payment' ->> 'formal' = 'true'/);
         // nothing personal is selected: counts and days only — except the problem reports Hank asked to read as alerts
         // (2026-11-13), whose text is read by the inbox queries alone, and never with device secrets, logs, e-mail or addresses
         const isInbox = sql => /FROM (feedback|fraud_app_feedback_reports|app_portfolio_beta_feedback|aihankapps_hub_feedback|aihankapps_hub_notes|aihankapps_hub_acks)\b/.test(sql) && /ORDER BY/.test(sql);

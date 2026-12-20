@@ -62,6 +62,7 @@ const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
+const { TAPPAY_FORMAL_SQL, TOPUP_FORMAL_SQL } = require('./payment-formality');
 
 const PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
 const PORTFOLIO_DIR = path.join(__dirname, 'public', 'AiHankApps');
@@ -402,17 +403,25 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
             return { startedAt: first || null };
         }));
 
-        // EClawbot payments: card payments that succeeded and wallet top-ups that were paid and not refunded.
+        // EClawbot payments: formal payments only (#452). Sandbox/test/promo/
+        // unverified and historical rows without a formal record never count.
+        // TapPay amounts are TWD; topup_orders.amount_twd is misnamed USD
+        // (wallet tiers price in USD), so top-ups feed a separate USD series.
         await section('eclawPayments', () => readOnly(getAuthPool(), async query => {
             const since = [taipeiMidnight(start)];
-            const paid = (await query("SELECT (created_at AT TIME ZONE 'Asia/Taipei')::date::text AS day, COUNT(*)::int AS n, COALESCE(SUM(amount), 0)::float8 AS twd FROM tappay_transactions WHERE status = 'success' AND currency = 'TWD' AND created_at >= $1 GROUP BY 1", since)).rows
-                .concat((await query("SELECT (paid_at AT TIME ZONE 'Asia/Taipei')::date::text AS day, COUNT(*)::int AS n, COALESCE(SUM(amount_twd), 0)::float8 AS twd FROM topup_orders WHERE status = 'paid' AND refunded_at IS NULL AND amount_twd > 0 AND paid_at >= $1 GROUP BY 1", since)).rows);
-            for (const row of paid) {
+            const card = (await query(`SELECT (created_at AT TIME ZONE 'Asia/Taipei')::date::text AS day, COUNT(*)::int AS n, COALESCE(SUM(amount), 0)::float8 AS twd FROM tappay_transactions WHERE status = 'success' AND currency = 'TWD' AND ${TAPPAY_FORMAL_SQL} AND created_at >= $1 GROUP BY 1`, since)).rows;
+            const topups = (await query(`SELECT (paid_at AT TIME ZONE 'Asia/Taipei')::date::text AS day, COUNT(*)::int AS n, COALESCE(SUM(amount_twd), 0)::float8 AS usd FROM topup_orders WHERE status = 'paid' AND refunded_at IS NULL AND amount_twd > 0 AND ${TOPUP_FORMAL_SQL} AND paid_at >= $1 GROUP BY 1`, since)).rows;
+            for (const row of card) {
                 daily.add('eclawPurchases', ECLAW_APP, row.day, row.n);
                 daily.add('eclawPaidTwd', ECLAW_APP, row.day, row.twd);
             }
+            for (const row of topups) {
+                daily.add('eclawPurchases', ECLAW_APP, row.day, row.n);
+                daily.add('eclawPaidUsd', ECLAW_APP, row.day, row.usd);
+            }
             daily.fill('eclawPurchases', ECLAW_APP, start, today);
             daily.fill('eclawPaidTwd', ECLAW_APP, start, today);
+            daily.fill('eclawPaidUsd', ECLAW_APP, start, today);
             return {};
         }));
 
