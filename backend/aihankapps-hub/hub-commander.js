@@ -222,10 +222,26 @@
     const chatSend = node('button', 'btn commander-chat-send', '送出');
     chatSend.type = 'button';
     chatForm.append(chatInput, chatSend);
+    // #442: structured quote — picking 引用 on a message arms quoteId for the
+    // next send; the bar shows author + excerpt and can be cancelled.
+    const chatQuoteBar = node('div', 'commander-chat-quote-bar');
+    chatQuoteBar.hidden = true;
+    const chatQuoteText = node('span', 'commander-chat-quote-bar-text');
+    const chatQuoteCancel = node('button', 'commander-chat-quote-cancel', '取消引用');
+    chatQuoteCancel.type = 'button';
+    chatQuoteBar.append(chatQuoteText, chatQuoteCancel);
+    let pendingQuote = null;
+    function setPendingQuote(quote) {
+      pendingQuote = quote;
+      chatQuoteBar.hidden = !quote;
+      if (quote) chatQuoteText.textContent = '引用 訊息 #' + quote.id + '・' +
+        chatAuthorLabel(quote.author) + '：' + excerpt(quote.body);
+    }
+    chatQuoteCancel.addEventListener('click', () => setPendingQuote(null));
     // #243: shared add-photos picker (album/camera, file pick, drag-drop, paste).
     const chatPhoto = window.HubPhoto.create({ maxBytes: 2 * 1024 * 1024, maxCount: 10 });
     chatPhoto.bindPaste(chatInput);
-    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatPhoto.el, chatForm);
+    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatQuoteBar, chatPhoto.el, chatForm);
     // 在職總指揮每小時任務回報 (看板 #315): latest 【每小時回報】 chat message,
     // rendered with textContent only — no links, no task-ref buttons, nothing
     // for link enhancement to decorate.
@@ -416,6 +432,13 @@
         const img = node('img', 'commander-chat-image'); img.src = full + '?size=thumb'; img.alt = '訊息附圖（點開看原圖）'; img.setAttribute('loading', 'lazy');
         link.append(img); item.append(link);
       }
+      if (message.quote) {
+        const quoteEl = node('div', 'commander-chat-quote');
+        quoteEl.append(node('span', 'commander-chat-quote-meta',
+          '引用 訊息 #' + message.quote.id + '・' + chatAuthorLabel(message.quote.author)));
+        quoteEl.append(node('span', 'commander-chat-quote-excerpt', message.quote.excerpt || ''));
+        item.append(quoteEl);
+      }
       if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
       const foot = node('div', 'commander-chat-foot');
       if (message.edited) {
@@ -439,6 +462,11 @@
         item.append(foot, versionsBox);
       }
       if (message.seen) foot.append(node('span', 'commander-chat-seen', '已讀'));
+      const quoteBtn = node('button', 'commander-chat-quote-btn', '引用');
+      quoteBtn.type = 'button';
+      quoteBtn.title = '引用這則訊息回覆';
+      quoteBtn.addEventListener('click', () => { setPendingQuote(message); chatInput.focus(); });
+      foot.append(quoteBtn);
       if (message.author === chatMe) {
         const editBtn = node('button', 'commander-chat-edit', '修改');
         editBtn.type = 'button';
@@ -559,14 +587,14 @@
       let sent = 0;
       try {
         if (!ready.length) {
-          const data = await chatApi('/commander/chat', { body });
+          const data = await chatApi('/commander/chat', pendingQuote ? { body, quoteId: pendingQuote.id } : { body });
           if (epoch !== chatEpoch || disposed) return;
           chatMessages.set(data.message.id, data.message);
           chatSeq = Math.max(chatSeq, data.message.seq);
         } else {
           for (const [index, item] of ready.entries()) {
             const data = await apiRaw('/commander/chat/image',
-              new Blob([JSON.stringify({ body: index === 0 ? body : '', type: 'image/jpeg' }) + '\n', item.blob],
+              new Blob([JSON.stringify({ body: index === 0 ? body : '', type: 'image/jpeg', ...(index === 0 && pendingQuote ? { quoteId: pendingQuote.id } : {}) }) + '\n', item.blob],
                 { type: 'application/octet-stream' }));
             if (epoch !== chatEpoch || disposed) return;
             chatMessages.set(data.message.id, data.message);
@@ -576,6 +604,7 @@
         }
         chatInput.value = '';
         drafts.set('commander-chat', '');
+        setPendingQuote(null);
         chatPhoto.consume(sent);
         chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
         renderChat(false, { stick: true }); // own send always goes to bottom
@@ -591,7 +620,7 @@
     let disposed = false;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
-    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
     document.addEventListener('hub-chat-forbidden', onForbidden);
     const offClear = drafts.onClear ? drafts.onClear(() => {
       chatEpoch++;

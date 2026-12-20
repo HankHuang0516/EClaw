@@ -161,7 +161,7 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_commander_chat (')) {
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
-                created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null };
+                created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null, quote_id: args[6] || null, quote_author: args[7] || null, quote_excerpt: args[8] || null };
             data.chat.push(m); return rows([m]);
         }
         if (sql.includes("body ~ '^\\s*【每小時回報】'")) {
@@ -1004,6 +1004,24 @@ describe('commander chat (#43)', () => {
         expect(JSON.stringify(res.body)).not.toContain('一般訊息');
         expect(JSON.stringify(res.body)).not.toContain('假的');
         await client.get(chat).set(auth('muse-6')).expect(403);
+    });
+
+    test('#442 structured quote: quoteId stored and returned, plain/old messages quote null', async () => {
+        const { client } = await seatedChat();
+        const first = await client.post(chat).set(auth('admin')).send({ body: '先不動' }).expect(201);
+        expect(first.body.message.quote).toBeNull();
+        const quoted = await client.post(chat).set(auth('muse-5'))
+            .send({ body: '收到，照這則', quoteId: first.body.message.id }).expect(201);
+        expect(quoted.body.message.quote).toEqual(
+            { id: first.body.message.id, author: 'hank', excerpt: '先不動' });
+        const list = await client.get(chat + '?since=0').set(auth('console')).expect(200);
+        expect(list.body.messages[0].quote).toBeNull();
+        expect(list.body.messages[1].quote).toEqual(
+            { id: first.body.message.id, author: 'hank', excerpt: '先不動' });
+        const one = await client.get(chat + '/' + quoted.body.message.id).set(auth('admin')).expect(200);
+        expect(one.body.message.quote.id).toBe(first.body.message.id);
+        await client.post(chat).set(auth('admin')).send({ body: 'x', quoteId: 99999 }).expect(404);
+        await client.post(chat).set(auth('admin')).send({ body: 'x', quoteId: '1' }).expect(400);
     });
 
     test('empty seat: muse cannot write, hank message waits for next holder', async () => {

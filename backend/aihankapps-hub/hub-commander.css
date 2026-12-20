@@ -245,3 +245,13 @@
 }
 .commander-task-ref:hover { text-decoration-thickness: 2px; }
 
+
+/* #442 structured quote */
+.commander-chat-quote { display: grid; gap: 2px; max-width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 6px 10px; border-inline-start: 3px solid var(--line-2); background: var(--panel-2); border-radius: 8px; text-align: left; overflow-wrap: anywhere; }
+.commander-chat-quote-meta { color: var(--ink-3); font-size: 12px; font-weight: 700; }
+.commander-chat-quote-excerpt { color: var(--ink-2); font-size: 13px; white-space: pre-wrap; }
+.commander-chat-quote-bar { display: flex; gap: 10px; align-items: center; margin-top: 10px; padding: 6px 10px; border-inline-start: 3px solid var(--line-2); background: var(--panel-2); border-radius: 8px; overflow-wrap: anywhere; }
+.commander-chat-quote-bar[hidden] { display: none; }
+.commander-chat-quote-bar-text { flex: 1; min-width: 0; color: var(--ink-2); font-size: 13px; }
+.commander-chat-quote-cancel, .commander-chat-quote-btn { border: 0; background: none; color: var(--ink-3); cursor: pointer; font-size: 12px; min-height: 32px; padding: 2px 6px; }
+.commander-chat-quote-cancel:hover, .commander-chat-quote-btn:hover { color: var(--ink); }
