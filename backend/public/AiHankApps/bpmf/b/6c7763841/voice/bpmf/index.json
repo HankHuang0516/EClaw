@@ -1,5 +1,5 @@
 {
- "version": "bpmf-592fix1",
+ "version": "bpmf-644fix1",
  "files": {
   "爸爸": "bpmf/bpmf-0001.mp3.b64",
   "蘋果": "bpmf/bpmf-0002.mp3.b64",
@@ -9,7 +9,7 @@
   "兔子": "bpmf/bpmf-0006.mp3.b64",
   "大象": "bpmf/bpmf-0007.mp3.b64",
   "烏龜": "bpmf/bpmf-0008.mp3.b64",
-  "小貓": "bpmf/bpmf-0009.mp3.b64",
+  "小貓": "bpmf/bpmf-0009.mp3",
   "葉子": "bpmf/bpmf-0010.mp3.b64",
   "老師": "bpmf/bpmf-0011.mp3.b64",
   "喝水": "bpmf/bpmf-0012.mp3.b64",
