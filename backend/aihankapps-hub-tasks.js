@@ -17,7 +17,8 @@ const MUSE_INDEX = 'aihankapps_hub_tasks_one_muse';
 const MUSE_MAIN_INDEX = 'aihankapps_hub_tasks_one_muse_main';
 const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
 const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
-const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
+const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024; // stored size cap, checked after WebP conversion (#476)
+const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024; // raw upload cap before conversion
 const ATTACHMENT_MAX_COUNT = 60;
 const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
 const ATTACHMENT_TYPES = {
@@ -992,10 +993,30 @@ function attachmentInput(filenameValue, mime, data) {
     const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
     if (!ATTACHMENT_TYPES[mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
     if (!Buffer.isBuffer(data) || !data.length) fail('TASK_SHAPE');
-    if (data.length > ATTACHMENT_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
+    if (data.length > ATTACHMENT_UPLOAD_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
     // The declared mime and extension are not trusted: HTML renamed to .png dies here.
     if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
     return { filename, mime, data };
+}
+
+// #476: screenshots are stored compressed. PNG/JPEG go through sharp to WebP quality 80 and
+// the WebP bytes are kept only when smaller; conversion failure or a larger result keeps the
+// original file untouched. The 2 MB cap applies to what is stored, so it is checked here,
+// after conversion. Old attachments are not converted (awaiting a separate decision).
+let sharpImpl = null;
+async function compressAttachment(input, sharpFn) {
+    let stored = input;
+    if (input.mime === 'image/png' || input.mime === 'image/jpeg') {
+        try {
+            const sharp = sharpFn || (sharpImpl || (sharpImpl = require('sharp')));
+            const webp = await sharp(input.data).webp({ quality: 80 }).toBuffer();
+            if (webp.length < input.data.length && isImageBytes('image/webp', webp)) {
+                stored = { filename: input.filename.replace(/\.[^.]+$/, '.webp'), mime: 'image/webp', data: webp };
+            }
+        } catch { /* conversion failed: store the original */ }
+    }
+    if (stored.data.length > ATTACHMENT_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
+    return stored;
 }
 
 async function addAttachment(pool, id, actor, upload, now, holder = null) {
@@ -1023,7 +1044,7 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
-        const input = attachmentInput(upload.filename, upload.mime, upload.data);
+        const input = await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
         const usage = (await client.query(
             `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0];
         if (usage.n >= ATTACHMENT_MAX_COUNT) {
@@ -1146,7 +1167,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     const parseJson = express.json({ limit: '120kb' });
     // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
     // so screenshots reach this parser instead of dying at its 100 kb limit.
-    const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: '2mb' });
+    const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: ATTACHMENT_UPLOAD_MAX_BYTES });
     const reply = (res, status, error, detail) => res.status(status).json(
         { success: false, error, ...(detail ? { detail } : {}) });
     const guard = work => async (req, res, next) => {
@@ -1225,5 +1246,6 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/tasks', api);
 }
 
-module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_MAX_COUNT,
+module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT,
+    attachmentInput, compressAttachment,
     prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };
