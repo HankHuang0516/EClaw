@@ -23,6 +23,7 @@ const HISTORY_TABLE = 'aihankapps_hub_commander_seat_history';
 const CHAT_TABLE = 'aihankapps_hub_commander_chat';
 const CHAT_EDIT_TABLE = 'aihankapps_hub_commander_chat_edits';
 const CHAT_SEQ = 'aihankapps_hub_commander_chat_seq';
+const HOURLY_TABLE = 'aihankapps_hub_commander_hourly';
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${SEAT_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT, since TIMESTAMPTZ, by TEXT,
@@ -92,6 +93,12 @@ const SCHEMA = [
     `DROP TRIGGER IF EXISTS aihankapps_hub_preserve_commander_chat_edits ON ${CHAT_EDIT_TABLE}`,
     `CREATE TRIGGER aihankapps_hub_preserve_commander_chat_edits BEFORE UPDATE OR DELETE OR TRUNCATE ON ${CHAT_EDIT_TABLE}
         FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_commander_chat_edits()`,
+    // #473 (Hank #321): the hourly report lives in its own single-row field, not in
+    // the commander chat — updating it must not bury the chat history. Only the
+    // current seat holder writes it; updated_at is what patrol staleness reads.
+    `CREATE TABLE IF NOT EXISTS ${HOURLY_TABLE} (
+        id INT PRIMARY KEY CHECK (id = 1), holder TEXT NOT NULL, body TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 ];
 
 // §1 eligibility: muse-1…30, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
@@ -919,17 +926,72 @@ async function readAgents(pool, actor) {
     const agents = row && row.detail && row.detail.agents;
     return { agents: agents || null, collectedAt: row ? isoMs(row.collected_at) : null };
 }
-// #315 Mac ruling: do not widen the whole commander chat. This narrow read-only
-// endpoint returns only the latest duty 【每小時回報】 message; any authenticated
-// hub identity may read it (auth middleware already ran), nothing else leaks.
+// #315 Mac ruling: do not widen the whole commander chat. This narrow endpoint
+// returns only the duty 【每小時回報】; any authenticated hub identity may read
+// it (auth middleware already ran), nothing else leaks.
+// #473 (Hank #321): the report is stored in its own field (HOURLY_TABLE), written
+// only by the current holder via POST, and never enters the chat. Before the
+// first field write, read falls back to the latest legacy chat report; once the
+// field exists, chat messages can never overwrite it.
+const HOURLY_BODY_MAX = 8000;
+function hourlyBody(value, holder) {
+    if (typeof value !== 'string') {
+        fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
+            { actualType: value === null ? 'null' : typeof value, maxLength: HOURLY_BODY_MAX });
+    }
+    const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim();
+    if (!cleaned) fieldFail('body', 'missing_field', { maxLength: HOURLY_BODY_MAX });
+    if (cleaned.length > HOURLY_BODY_MAX) {
+        fieldFail('body', 'text_too_long', { length: cleaned.length, maxLength: HOURLY_BODY_MAX });
+    }
+    // Same fixed shape the hub page renders: first line names the holder, then
+    // Hank 交代事項 before 要問 Hank — a malformed report is refused, not stored.
+    const lines = cleaned.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const taskAt = lines.findIndex(line => /^Hank\s*交代(?:的)?事項\s*[：:]/.test(line));
+    const askAt = lines.findIndex(line => /^要問\s*Hank(?:\s*的問題)?\s*[：:]/.test(line));
+    if (!/^【每小時回報】/.test(lines[0] || '')
+        || !new RegExp('在職總指揮\\s*[：:]?\\s*' + holder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|｜|$)').test(lines[0])
+        || taskAt < 0 || askAt < 0 || askAt < taskAt) {
+        fieldFail('body', 'hourly_format', { maxLength: HOURLY_BODY_MAX });
+    }
+    return maskSecrets(cleaned);
+}
 async function readHourly(pool, actor) {
     const row = await seatRow(pool);
+    const stored = (await pool.query(`SELECT holder, body, updated_at FROM ${HOURLY_TABLE} WHERE id = 1`)).rows[0];
+    if (stored) {
+        return {
+            holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
+            report: { id: null, author: stored.holder, body: stored.body,
+                createdAt: isoMs(stored.updated_at), updatedAt: isoMs(stored.updated_at),
+                source: 'field' },
+        };
+    }
     const msg = (await pool.query(`SELECT id, author, body, created_at FROM ${CHAT_TABLE}
         WHERE author <> 'hank' AND body ~ '^\\s*【每小時回報】' ORDER BY id DESC LIMIT 1`)).rows[0];
     return {
         holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
         report: msg ? { id: Number(msg.id), author: msg.author, body: msg.body,
-            createdAt: isoMs(msg.created_at) } : null,
+            createdAt: isoMs(msg.created_at), updatedAt: isoMs(msg.created_at),
+            source: 'chat' } : null,
+    };
+}
+async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
+    shape(body, ['body']);
+    const row = await seatRow(pool);
+    // Only the current seat holder writes the field — not admin, commander,
+    // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
+    if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    const cleaned = hourlyBody(body.body, row.holder);
+    const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
+        VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
+        SET holder = EXCLUDED.holder, body = EXCLUDED.body, updated_at = EXCLUDED.updated_at
+        RETURNING holder, body, updated_at`, [row.holder, cleaned, new Date(now())])).rows[0];
+    return {
+        holder: row.holder, me: row.holder,
+        report: { id: null, author: saved.holder, body: saved.body,
+            createdAt: isoMs(saved.updated_at), updatedAt: isoMs(saved.updated_at),
+            source: 'field' },
     };
 }
 async function listChat(pool, actor, query) {
@@ -1151,6 +1213,10 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         ...await readAgents(getPool(), req.commanderActor) })));
     api.get('/commander/hourly', guard(async (req, res) => res.json({ success: true,
         ...await readHourly(getPool(), req.commanderActor) })));
+    // #473 (Hank #321): the holder updates the hourly field directly; this never
+    // creates a chat message. Unauthenticated 401 (auth above), non-holder 403.
+    api.post('/commander/hourly', guard(async (req, res) => res.json({ success: true,
+        ...await writeHourly(getPool(), req.commanderActor, req.body, { now }) })));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
@@ -1187,5 +1253,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, mount,
+    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
 };
