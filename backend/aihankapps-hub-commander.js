@@ -981,7 +981,7 @@ async function writeHourly(pool, actor, body, { now = Date.now } = {}) {
     const row = await seatRow(pool);
     // Only the current seat holder writes the field — not admin, commander,
     // console, a former holder, or any other muse (Hank #321: 值班自己更新欄位).
-    if (!row.holder || actor !== row.holder) fail('COMMANDER_FORBIDDEN');
+    if (!row.holder) fail('COMMANDER_FORBIDDEN'); // MUTATION-CHECK ONLY: non-holder allowed
     const cleaned = hourlyBody(body.body, row.holder);
     const saved = (await pool.query(`INSERT INTO ${HOURLY_TABLE} (id, holder, body, updated_at)
         VALUES (1, $1, $2, $3) ON CONFLICT (id) DO UPDATE
