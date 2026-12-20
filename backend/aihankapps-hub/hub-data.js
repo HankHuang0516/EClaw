@@ -78,7 +78,7 @@
   const D = {
     MIN: MIN, HOUR: HOUR, DAY: DAY, TZ: TZ, METRICS: METRICS, GROUPS: GROUPS, PLATS: PLATS, WISHLIST: WISHLIST, idxOf: idxOf, idxOfIso: idxOfIso, dayT: dayT,
     T0: 0, today: 0, APPS: [], APP: {}, BYKEY: {}, CATS: [], sources: {}, latest: {}, eclaw: {},
-    RAW: {}, opsDaily: {}, ALERTS: [], services: [], infra: [], accounts: [],
+    RAW: {}, opsDaily: {}, ALERTS: [], services: [], infra: [], accounts: [], kidsEvents: null,
     // hubAt、ops.at：這個頁面讀到那一份資料的時刻。ops.missedAt：最近一次重讀沒連上伺服器的時刻（伺服器有回答就歸零）。
     // ops.failedSince、ops.failedAt：伺服器連續回錯誤的第一次與最近一次（讀到了就歸零）；ops.down：連續回錯誤滿 OPS_DOWN_AFTER，算讀不到。
     // 伺服器替 AI 算警示時只讀這一輪、沒有前面的讀數：讀不到時把這一串失敗的第一次（營運數據伺服器自己記的 failingSince，或排程腳本自己重讀得到的）
@@ -122,6 +122,7 @@
     D.services = (hub.services || []).map(svc => Object.assign({ now: (D.services.find(old => old.id === svc.id) || {}).now || null }, svc));
     D.infra = Array.isArray(hub.infra) ? hub.infra : [];
     D.accounts = Array.isArray(hub.accounts) ? hub.accounts : [];
+    D.kidsEvents = hub.kidsEvents || null;
     D.inbox = hub.inbox && Array.isArray(hub.inbox.feedback) ? hub.inbox : { feedback: [], notes: [], mutes: [], acks: [], days: 30 };
     const start = idxOfIso(hub.daily.start);
     D.histStart = start;
@@ -524,7 +525,7 @@
   };
   const durText = ms => (ms >= HOUR ? Math.floor(ms / HOUR) + ' 小時' + (ms % HOUR >= MIN ? ' ' + Math.floor(ms % HOUR / MIN) + ' 分' : '') : Math.floor(ms / MIN) + ' 分鐘');
   const TIMEHUT = 'timehut', gbText = v => (v >= 1024 ** 4 ? (v / 1024 ** 4).toFixed(2) + ' TB' : v >= 1024 ** 3 ? (v / 1024 ** 3).toFixed(2) + ' GB' : Math.round(v / 1024 ** 2) + ' MB');
-  const SOURCE_LABEL = { catalog: 'APP 目錄', store: '商店報表', traffic: '作品集流量', community: '作品集互動', feedback: '問題回饋', eclaw: 'EClaw 帳號', eclawChat: 'EClaw 對話', dreambuddy: '夢話夥伴後台', eclawPayments: 'EClaw 付款', imports: '匯入的後台數據', services: '後台服務檢查', inbox: '問題回饋與排程判斷' };
+  const SOURCE_LABEL = { catalog: 'APP 目錄', store: '商店報表', traffic: '作品集流量', community: '作品集互動', feedback: '問題回饋', eclaw: 'EClaw 帳號', eclawChat: 'EClaw 對話', dreambuddy: '夢話夥伴後台', eclawPayments: 'EClaw 付款', kidsEvents: '兒童 App 遊玩量', imports: '匯入的後台數據', services: '後台服務檢查', inbox: '問題回饋與排程判斷' };
   // 排程型 worker（例如每小時跑一輪）兩輪之間本來就沒有程式在跑；監控會把它標成 scheduled_between_rounds
   D.betweenRounds = w => w.processOnline === false && w.coverage === 'scheduled_between_rounds';
   // 監控回報的問題代碼（監控 1.7.0 起有時間）→ 白話。越前面越具體；監控只給代碼和時間，不給錯誤原文
@@ -931,6 +932,7 @@
         note: s.inbox && s.inbox.partial && s.inbox.partial.length ? '讀不到：' + s.inbox.partial.join('、') : '只有管理者看得到回報內容' },
       { name: '營運數據', gives: 'AI worker 的 CPU、記憶體、完成件數；Wishlist 上架數、公開可見數、聊聊待問', cover: 'Wishlist.ai、時光相簿、夢話夥伴', freq: '每 5 到 30 分鐘', last: opsSeen, state: o.ok ? 'ok' : 'crit', note: '與公開的「營運數據」頁同一份資料' },
       { name: 'EClaw 付款', gives: '刷卡成功與儲值付款的筆數與金額', cover: 'EClawbot', freq: '即時', last: s.eclawPayments && s.eclawPayments.ok ? D.T0 : null, state: state('eclawPayments'), note: '不含失敗與已退款' },
+      { name: '兒童 App 遊玩量', gives: '國小認字寫字與ㄅㄆㄇ的遊玩量、完成量、回訪量（匿名事件 #383 的每日彙總）', cover: '國小認字寫字、ㄅㄆㄇ', freq: '即時', last: s.kidsEvents && s.kidsEvents.ok ? D.T0 : null, state: state('kidsEvents'), note: s.kidsEvents && s.kidsEvents.startedAt ? '自 ' + iso(idxOfIso(s.kidsEvents.startedAt)) + ' 起' : '還沒有紀錄' },
       { name: '後台服務檢查', gives: '每個後台有沒有回應、回應時間、可用率', cover: D.services.length + ' 個後台服務', freq: '每分鐘（會睡眠的遊戲後台每 3 小時）', last: D.services.reduce((m, svc) => Math.max(m, (svc.now && svc.now.at) || 0), 0) || null, state: state('services'), note: '由 EClaw 主站去問各後台公開的健康檢查網址' }
     ].concat(Object.keys(COLLECTORS).map(id => {
       const c = collectors[id], stale = c && D.T0 - c.collectedAt > 36 * HOUR;

@@ -20,6 +20,12 @@
   const RANGES = [['7d', 7, '過去 7 天', '7 天'], ['30d', 30, '過去 30 天', '30 天'], ['90d', 90, '過去 90 天', '90 天'], ['1y', 364, '過去 1 年', '1 年']];
   const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源']];
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
+  // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
+  const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
+  const KIDS_METRICS = [['plays', '遊玩量'], ['completes', '完成量'], ['returns', '回訪量']];
+  const KIDS_RANGES = [['7d', '近 7 天'], ['30d', '近 30 天']];
+  const KIDS_MA = { '7d': 3, '30d': 7 };
+  const KIDS_COLORS = { chinesewords: 'var(--s1)', bpmf: 'var(--s3)' };
   // 單一 APP 頁的指標磚：有資料的前六項，照這個順序
   const APP_TILE_ORDER = ['installs', 'active', 'newUsers', 'plays', 'revenue', 'iap', 'purchases', 'intro', 'clicks', 'listed', 'aiwork', 'messages', 'mailClaimed', 'mailSent', 'netIn', 'netOut', 'ctr', 'crashes'];
   const KPI_KEYS = ['installs', 'newUsers', 'active', 'plays', 'messages', 'revenue', 'iap', 'purchases', 'intro', 'clicks', 'ctr', 'listed', 'aiwork', 'mailSent', 'mailClaimed', 'netIn', 'netOut', 'crashes'];
@@ -55,8 +61,11 @@
     live: true, win: store.get('win', '24h'),
     sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
     // Hank #239: 警示頁默認篩選「觸發中」不是「全部」；不存 store，重新整理/重新進入都回到觸發中
-    alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null
+    alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null,
+    kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d')
   };
+  if (!KIDS_METRICS.some(m => m[0] === S.kidsMetric)) S.kidsMetric = 'plays';
+  if (!KIDS_RANGES.some(r => r[0] === S.kidsRange)) S.kidsRange = '30d';
   if (!RANGES.some(r => r[0] === S.range)) S.range = '30d';
   if (!LIVE_WIN[S.win]) S.win = '24h';
   const CH = {};          // 有名字的圖表（複製 CSV 用）
@@ -477,12 +486,184 @@
       (unknown.length ? '<p class="muted acc-none">還沒確認有沒有帳號：' + unknown.map(r => esc(short(r)) + '（' + esc(r.note || '') + '）').join('、') + '</p>' : '');
     return '<section class="card ' + (cls || 'c-12') + '">' + cardHead('帳號註冊人數', '只計有帳號註冊功能的 APP；只有數量，不含任何帳號資料') + body + tail + '</section>';
   }
+  // ---- 兒童 App 遊玩量（#431）----------------------------------------------------
+  // 位置：總覽「績效指標」tiles 正下方，全寬卡（c-12），照「帳號註冊人數」全寬卡既有模式。
+  // 數字全部來自 D.kidsEvents（後端在 hub/data 讀 kids_event_daily 彙總）；這裡不產生任何數字。
+  // 口徑：遊玩量＝app_open 開啟次數；完成量＝first_complete 首次完成次數；回訪量＝return 回訪次數（D1/D7/D30 合計）。
+  // 沒有唯一識別，畫面一律寫「次數」，不寫「人數」。pay_success 是家長自行申報確認，主表不顯示。
+  const kidsDays = k => (k && Array.isArray(k.days) ? k.days : []);
+  const kidsSlice = (values, range) => (Array.isArray(values) ? values.slice(Math.max(0, values.length - (range === '7d' ? 7 : 30))) : null);
+  const kidsSeries = (k, appId, metric, range) => {
+    const a = k && k.apps && k.apps[appId];
+    return a && a.daily ? kidsSlice(a.daily[metric], range) : null;
+  };
+  // 內部缺口：前後都有資料、唯獨這天是 null 的日子（開頭尚未開始記錄的 null 段不算缺口）。
+  function kidsGaps(values) {
+    const gaps = [];
+    for (let i = 0; i < values.length; i++) {
+      if (values[i] !== null) continue;
+      let before = false, after = false;
+      for (let j = 0; j < i; j++) if (values[j] != null) { before = true; break; }
+      for (let j = i + 1; j < values.length; j++) if (values[j] != null) { after = true; break; }
+      if (before && after) gaps.push(i);
+    }
+    return gaps;
+  }
+  const kidsSeg = (act, cur, items, label) => '<div class="kids-ctl"><span class="kids-ctl-l">' + esc(label) + '</span><div class="seg" role="group" aria-label="' + esc(label) + '">' +
+    items.map(it => '<button type="button" data-act="' + act + '" data-v="' + it[0] + '" aria-pressed="' + (cur === it[0]) + '">' + it[1] + '</button>').join('') + '</div></div>';
+  const kidsTrendWord = t => (t.dir > 0 ? ['上升 ↗', 'kids-up'] : t.dir < 0 ? ['下降 ↘', 'kids-down'] : ['持平 →', 'kids-flat']);
+  function kidsTrendSvg(k, metric, range, compact) {
+    const days = kidsSlice(kidsDays(k), range), n = days.length, maWin = KIDS_MA[range];
+    if (!n) return '';
+    const W = compact ? 360 : 1000, H = compact ? 300 : 380;
+    const m = compact ? { l: 46, r: 8, t: 18, b: 28 } : { l: 64, r: 16, t: 24, b: 32 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const data = {};
+    let hi = 0;
+    for (const [id] of KIDS_APPS) {
+      const v = kidsSeries(k, id, metric, range);
+      if (!v || !v.some(x => x != null)) continue;
+      const ma = V.kidsMovingAverage(v, maWin);
+      data[id] = { v: v, ma: ma };
+      for (const x of v.concat(ma)) if (x != null && x > hi) hi = x;
+    }
+    const niceMax = v => { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
+    const max = niceMax(hi);
+    const ticks = compact ? [0, max / 2, max] : [0, max / 4, max / 2, max * 3 / 4, max];
+    const X = i => m.l + (n <= 1 ? pw / 2 : i * pw / (n - 1));
+    const Y = v => m.t + ph * (1 - v / max);
+    const fDay = iso => iso.slice(5, 7) + '/' + iso.slice(8, 10);
+    const linePath = vals => { let d = '', pen = false; for (let i = 0; i < n; i++) { const v = vals[i]; if (v == null) { pen = false; continue; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; } return d; };
+    let s = '';
+    for (const t of ticks) {
+      const y = Math.round(Y(t)) + 0.5;
+      s += '<line x1="' + m.l + '" y1="' + y + '" x2="' + (m.l + pw) + '" y2="' + y + '" class="kids-grid"/>';
+      s += '<text x="' + (m.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" class="kids-tick">' + V.fmtInt(t) + '</text>';
+    }
+    const xPick = compact ? [0, Math.floor((n - 1) / 3), Math.floor(2 * (n - 1) / 3), n - 1] : (() => { const out = [], step = Math.max(1, Math.ceil(n / 7)); for (let i = 0; i < n; i += step) out.push(i); if (out[out.length - 1] !== n - 1) out.push(n - 1); return out; })();
+    for (const i of [...new Set(xPick)]) {
+      s += '<text x="' + X(i).toFixed(1) + '" y="' + (m.t + ph + 18) + '" text-anchor="' + (i === n - 1 ? 'end' : 'middle') + '" class="kids-tick">' + fDay(days[i]) + '</text>';
+    }
+    for (const [id] of KIDS_APPS) {
+      const d = data[id];
+      if (!d) continue;
+      const color = KIDS_COLORS[id], lp = linePath(d.v), mp = linePath(d.ma);
+      if (lp) s += '<path d="' + lp + '" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+      if (mp) s += '<path d="' + mp + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-dasharray="7 6" opacity="0.7"/>';
+      for (let i = 0; i < n; i++) if (d.v[i] != null) s += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(d.v[i]).toFixed(1) + '" r="' + (compact ? 3 : 4) + '" fill="var(--panel)" stroke="' + color + '" stroke-width="2"/>';
+    }
+    // 缺口標示：虛線圈＋短虛線；第一個缺口加「M/D 無資料」文字，其餘只畫圈（caption 會列出全部缺口日期）。
+    let labeled = false;
+    for (const [id] of KIDS_APPS) {
+      const d = data[id];
+      if (!d) continue;
+      for (const gi of kidsGaps(d.v)) {
+        let cy = d.ma[gi] != null ? Y(d.ma[gi]) : null;
+        if (cy == null) {
+          let a = null, b = null;
+          for (let j = gi - 1; j >= 0; j--) if (d.v[j] != null) { a = d.v[j]; break; }
+          for (let j = gi + 1; j < n; j++) if (d.v[j] != null) { b = d.v[j]; break; }
+          cy = a != null && b != null ? Y((a + b) / 2) : a != null ? Y(a) : b != null ? Y(b) : Y(max / 2);
+        }
+        const cx = X(gi);
+        if (!labeled) {
+          const ty = Math.max(m.t + 12, cy - 32);
+          s += '<text x="' + cx.toFixed(1) + '" y="' + ty.toFixed(1) + '" text-anchor="middle" class="kids-tick">' + fDay(days[gi]) + ' 無資料</text>';
+          s += '<line x1="' + cx.toFixed(1) + '" y1="' + (ty + 6).toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + (cy - 8).toFixed(1) + '" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="3 3"/>';
+          labeled = true;
+        }
+        s += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="5" fill="none" stroke="var(--ink-3)" stroke-width="2" stroke-dasharray="3 3"/>';
+      }
+    }
+    return s;
+  }
+  function kidsTrendHtml() {
+    const k = D.kidsEvents;
+    if (!k) return '';
+    const metric = S.kidsMetric, range = S.kidsRange, maWin = KIDS_MA[range];
+    const mName = KIDS_METRICS.find(x => x[0] === metric)[1], rName = KIDS_RANGES.find(x => x[0] === range)[1];
+    const days = kidsSlice(kidsDays(k), range);
+    const cwV = kidsSeries(k, 'chinesewords', metric, range);
+    const cwMa = cwV ? V.kidsMovingAverage(cwV, maWin) : null;
+    const cwTrend = cwMa ? V.kidsTrend(cwMa) : null;
+    const gaps = cwV ? kidsGaps(cwV) : [];
+    const gapDates = gaps.map(i => days[i].slice(5).replace('-', '/'));
+    const bpmf = k.apps.bpmf, bpmfV = kidsSeries(k, 'bpmf', metric, range);
+    const bpmfMa = bpmfV ? V.kidsMovingAverage(bpmfV, maWin) : null;
+    const bpmfTrend = bpmfMa ? V.kidsTrend(bpmfMa) : null;
+    const trendText = t => {
+      const w = kidsTrendWord(t)[0];
+      if (t.dir > 0) return w + '（國小' + mName + ' ' + maWin + ' 日移動平均由 ' + V.fmtInt(Math.round(t.first)) + ' 升至 ' + V.fmtInt(Math.round(t.last)) + '）';
+      if (t.dir < 0) return w + '（國小' + mName + ' ' + maWin + ' 日移動平均由 ' + V.fmtInt(Math.round(t.first)) + ' 降至 ' + V.fmtInt(Math.round(t.last)) + '）';
+      return w + '（國小' + mName + ' ' + maWin + ' 日移動平均維持在約 ' + V.fmtInt(Math.round(t.last)) + '）';
+    };
+    const trendHtml = t => { const w = kidsTrendWord(t); return '<span class="' + w[1] + '">' + w[0] + '</span>' + trendText(t).slice(w[0].length); };
+    let cap = rName + '趨勢：' + (cwTrend ? trendHtml(cwTrend) : '資料不足，無法判斷趨勢');
+    if (gapDates.length) cap += '。' + gapDates.join('、') + ' 無資料：當日點留空，移動平均以其餘可用日計算，不補 0';
+    if (!bpmf.hasData) cap += '。ㄅㄆㄇ尚未送出事件，趨勢線留空，補齊上線後才出現';
+    else if (bpmfTrend) cap += '。ㄅㄆㄇ趨勢：' + trendText(bpmfTrend).replace('國小', 'ㄅㄆㄇ');
+    const aria = '國小' + mName + rName + '逐日趨勢圖：' + (cwTrend ? trendText(cwTrend) : '資料不足，無法判斷趨勢') + (bpmf.hasData ? '；ㄅㄆㄇ趨勢：' + (bpmfTrend ? trendText(bpmfTrend).replace('國小', 'ㄅㄆㄇ') : '資料不足，無法判斷趨勢') : '；ㄅㄆㄇ尚未有資料');
+    const sw = (color, dash) => '<i class="kids-sw' + (dash ? ' kids-sw-dash' : '') + '" style="border-top-color:' + color + '"></i>';
+    const legend = '<span class="kids-lg">' + sw(KIDS_COLORS.chinesewords) + '國小認字寫字（逐日）</span>' +
+      '<span class="kids-lg">' + sw(KIDS_COLORS.chinesewords, true) + '國小 ' + maWin + ' 日移動平均（趨勢）</span>' +
+      (bpmf.hasData
+        ? '<span class="kids-lg">' + sw(KIDS_COLORS.bpmf) + 'ㄅㄆㄇ（逐日）</span><span class="kids-lg">' + sw(KIDS_COLORS.bpmf, true) + 'ㄅㄆㄇ ' + maWin + ' 日移動平均（趨勢）</span>'
+        : '<span class="kids-lg"><i class="kids-sw kids-sw-none"></i>ㄅㄆㄇ：尚未有資料</span>');
+    return '<div class="kids-ctls">' + kidsSeg('kids-metric', metric, KIDS_METRICS, '指標') + kidsSeg('kids-range', range, KIDS_RANGES, '期間') + '</div>' +
+      '<div class="kids-legend">' + legend + '</div>' +
+      '<svg class="kids-chart kids-chart-d" viewBox="0 0 1000 380" role="img" tabindex="0" aria-label="' + esc(aria) + '" xmlns="http://www.w3.org/2000/svg">' + kidsTrendSvg(k, metric, range, false) + '</svg>' +
+      '<svg class="kids-chart kids-chart-m" viewBox="0 0 360 300" role="img" tabindex="0" aria-label="' + esc(aria) + '" xmlns="http://www.w3.org/2000/svg">' + kidsTrendSvg(k, metric, range, true) + '</svg>' +
+      '<p class="kids-cap">' + cap + '</p>';
+  }
+  function mountKidsTrend() {
+    const host = $('#kids-trend');
+    if (host) host.innerHTML = kidsTrendHtml();
+  }
+  function kidsSwitch(act, v) {
+    if (act === 'kids-metric' && KIDS_METRICS.some(m => m[0] === v)) { S.kidsMetric = v; store.set('kidsMetric', v); }
+    if (act === 'kids-range' && KIDS_RANGES.some(r => r[0] === v)) { S.kidsRange = v; store.set('kidsRange', v); }
+    mountKidsTrend();
+    const b = $('[data-act="' + act + '"][data-v="' + v + '"]');
+    if (b) b.focus({ preventScroll: true });
+  }
+  function kidsAppHtml(k, appId, appName, noDataNote) {
+    const a = k.apps[appId];
+    const lastDay = k.days[k.days.length - 1];
+    const upd = a.hasData && a.updatedAt
+      ? '最後更新：' + V.fStamp(a.updatedAt) + '（台北時間）' + (a.startedAt && a.startedAt > k.days[0] ? '・資料自 ' + a.startedAt.slice(5).replace('-', '/') + ' 起' : '') + (a.lastDay && a.lastDay < lastDay ? '・最新事件 ' + a.lastDay.slice(5).replace('-', '/') : '')
+      : '最後更新：—';
+    let body;
+    if (!a.hasData) {
+      body = '<div class="kids-nodata"><b>尚未有資料</b><br><span class="muted">' + esc(noDataNote) + '</span></div>';
+    } else {
+      const row = (label, t) => '<tr><td>' + label + '</td><td class="num">' + num(t.today) + '</td><td class="num">' + num(t.d7) + '</td><td class="num">' + num(t.d30) + '</td></tr>';
+      body = '<div class="tbl-wrap"><table class="tbl kids-tbl"><thead><tr><th>指標</th><th class="num">今日</th><th class="num">近 7 天</th><th class="num">近 30 天</th></tr></thead><tbody>' +
+        row('遊玩量（開啟次數）', a.totals.plays) + row('完成量（首次完成次數）', a.totals.completes) + row('回訪量（回訪次數）', a.totals.returns) + '</tbody></table></div>';
+    }
+    return '<div class="kids-app"><div class="kids-app-h"><b>' + esc(appName) + '</b><span class="kids-tag">' + appId + '</span><span class="kids-upd">' + esc(upd) + '</span></div>' + body + '</div>';
+  }
+  function kidsEventsCardHtml(cls) {
+    const k = D.kidsEvents;
+    const head = cardHead('兒童 App 遊玩量', '國小認字寫字與ㄅㄆㄇ的匿名使用事件（#383），每日彙總・台北時間');
+    if (!k) {
+      // 讀不到：不猜數字、不補 0；畫面寫「正在重新讀取…」，中樞每 5 分鐘自動重讀。
+      return '<section class="card ' + (cls || 'c-12') + '" id="kids-events">' + head + '<p class="empty">正在重新讀取…<br><span class="muted">兒童 App 遊玩量的數字暫時讀不到，系統會自動重新讀取。</span></p></section>';
+    }
+    return '<section class="card ' + (cls || 'c-12') + '" id="kids-events">' + head +
+      kidsAppHtml(k, 'chinesewords', '國小認字寫字', '國小認字寫字尚未送出事件，不是 0。事件開始送出後，這裡會出現表格。') +
+      kidsAppHtml(k, 'bpmf', 'ㄅㄆㄇ', 'ㄅㄆㄇ尚未送出事件（待補齊前端事件），不是 0。補齊上線後，這裡會出現與國小相同的表格。') +
+      '<div class="kids-trend"><div class="kids-trend-h"><b>智慧趨勢線圖</b><span class="tag">逐日資料點＋移動平均</span></div><div id="kids-trend"></div></div>' +
+      '<p class="kids-note"><b>口徑：</b>遊玩量＝app_open 開啟次數（同一瀏覽器每日去重一次）；完成量＝first_complete 首次完成次數（一台裝置一生只計一次）；回訪量＝return 回訪次數（D1／D7／D30 分桶合計）。<br>' +
+      '<b>不是人數：</b>無裝置唯一識別，數字是事件次數，不是人數；同一人在不同瀏覽器／裝置會重複計。<br>' +
+      '<b>若讀不到：</b>顯示原因，不顯示假 0。pay_success 為家長自行申報確認，非驗證付款，主表不顯示。</p></section>';
+  }
   function viewOverview(el) {
     const apps = selApps(), keys = Object.keys(M).filter(D.anyData);
     if (keys.indexOf(S.metric) < 0) S.metric = keys[0] || 'installs';
     el.innerHTML = head('總覽', '所有 APP 現在的狀況，以及這段期間的表現。') + nowStripHtml() + tilesHtml(TILE_KEYS, apps) +
+      '<div class="grid">' + kidsEventsCardHtml('c-12') + '</div>' +
       '<div class="grid">' + explorerHtml('c-8', keys) + rankHtml(S.metric, 'c-4') + '</div>' + multiplesHtml(apps) + '<div class="grid">' + alertsCardHtml() + freshCardHtml() + '</div><div class="grid">' + accountsCardHtml('c-12') + '</div>';
-    mountNow(el); mountTiles(el, apps); mountExplorer(el, apps); mountMultiples(el);
+    mountNow(el); mountTiles(el, apps); mountKidsTrend(); mountExplorer(el, apps); mountMultiples(el);
   }
 
   // ---- 後台服務：有沒有回應、多快、可用率 --------------------------------------
@@ -1275,6 +1456,8 @@
     'kpi-view': soft(v => { S.kpiView = v; }),
     'rev-view': soft(v => { S.revView = v; }),
     'sort': v => { const c = COLS.find(x => x.k === v); S.sort = S.sort.key === v ? { key: v, dir: -S.sort.dir } : { key: v, dir: c.m || c.x ? -1 : 1 }; renderAppsTable(); const b = $('[data-act="sort"][data-v="' + v + '"]'); if (b) b.focus(); },
+    'kids-metric': v => kidsSwitch('kids-metric', v),
+    'kids-range': v => kidsSwitch('kids-range', v),
     'density': v => { S.density = v; store.set('density', v); document.documentElement.setAttribute('data-density', v); $$('[data-act="density"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); },
     'open-app': v => go('app-' + v),
     'al-filter': v => { S.alertFilter = v; render(); },

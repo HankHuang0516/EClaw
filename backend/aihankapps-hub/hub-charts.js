@@ -149,6 +149,34 @@
     return out;
   }
 
+  // ---- 兒童 App 趨勢（#431）：移動平均與趨勢方向。純函式，不碰 DOM。----
+  // values：逐日值，null = 那天沒有資料（不補 0）；window：平均取最近幾天。
+  // 回傳與 values 等長的陣列：視窗內有可用值才有平均，否則 null。
+  // 開頭不足 window 天時以現有日數平均，不拿還沒開始記錄的日子墊數。
+  function kidsMovingAverage(values, window) {
+    const out = new Array(values.length).fill(null);
+    for (let i = 0; i < values.length; i++) {
+      let sum = 0, n = 0;
+      for (let j = Math.max(0, i - window + 1); j <= i; j++) {
+        const v = values[j];
+        if (typeof v === 'number' && Number.isFinite(v)) { sum += v; n++; }
+      }
+      if (n) out[i] = sum / n;
+    }
+    return out;
+  }
+  // 趨勢方向：比較移動平均第一個與最後一個可用值；差不到 5% 算持平。
+  // 可用點不到兩個、或首末都在同一點時無法判斷，回傳 null。
+  // 首值為 0 時不除以零：末值 > 0 是上升，末值也是 0 是持平。
+  function kidsTrend(ma) {
+    let first = null, last = null, seen = 0;
+    for (const v of ma) if (typeof v === 'number' && Number.isFinite(v)) { if (first == null) first = v; last = v; seen++; }
+    if (seen < 2 || first == null || last == null) return null;
+    if (first === 0) return { dir: last > 0 ? 1 : 0, first: first, last: last };
+    const pct = (last - first) / Math.abs(first);
+    return { dir: pct >= 0.05 ? 1 : pct <= -0.05 ? -1 : 0, first: first, last: last };
+  }
+
   // ---- 提示框（整頁共用一個）-----------------------------------------------
   let tipEl = null;
   function tipNode() { return tipEl || (tipEl = document.getElementById('tip')); }
@@ -607,6 +635,7 @@
     S: S, H: H, fmt: fmt, F: F, fmtInt: fmtInt, axisFmt: axisFmt, textW: textW, downsample: downsample,
     fTime: fTime, fClock: fClock, fDate: fDate, fDateDow: fDateDow, fStamp: fStamp, fBucket: fBucket, fAgo: fAgo, fDur: fDur, fIso: fIso,
     timeChart: timeChart, legend: legend, dataTable: dataTable, csv: csv, spark: spark,
+    kidsMovingAverage: kidsMovingAverage, kidsTrend: kidsTrend,
     tipShow: tipShow, tipAt: tipAt, tipHide: tipHide, tipLines: tipLines,
     unpinAll() { charts.forEach(c => c.unpin()); },
     destroyAll() { Array.from(charts).forEach(c => c.destroy()); tipHide(); }
