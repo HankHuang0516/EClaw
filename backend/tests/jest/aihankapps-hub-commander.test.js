@@ -18,7 +18,7 @@ const auth = actor => actor === 'admin' ? { 'x-test-admin': '1', Origin: ORIGIN 
 function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80, extraLeft: 0 }, 'muse-6': { leftPct: 10, extraLeft: 2000000000 }, 'muse-7': { leftPct: 10, extraLeft: 0 }, 'muse-8': { leftPct: 90, extraLeft: 0 } }, collectedAt = new Date(EPOCH) } = {}) {
     const data = {
         seat: { id: 1, holder: null, since: null, by: null, handbook_version: null, handbook_current: null, version: 0, commands_enabled: false },
-        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0,
+        commands: [], reviews: [], reads: new Map(), notes: [], history: [], tasks: [], events: [], mail: [], chat: [], chatEdits: [], chatSeq: 0, hourly: null,
     };
     const rows = values => ({ rows: structuredClone(values) });
     const query = async (sql, args = []) => {
@@ -163,6 +163,13 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
             const m = { id: data.chat.length + 1, seq: args[0], author: args[1], body: args[2],
                 created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null, quote_id: args[6] || null, quote_author: args[7] || null, quote_excerpt: args[8] || null };
             data.chat.push(m); return rows([m]);
+        }
+        if (sql.startsWith('SELECT holder, body, updated_at FROM aihankapps_hub_commander_hourly')) {
+            return rows(data.hourly ? [data.hourly] : []);
+        }
+        if (sql.startsWith('INSERT INTO aihankapps_hub_commander_hourly')) {
+            data.hourly = { holder: args[0], body: args[1], updated_at: args[2] };
+            return rows([data.hourly]);
         }
         if (sql.includes("body ~ '^\\s*【每小時回報】'")) {
             const hit = data.chat.filter(m => m.author !== 'hank' && /^\s*【每小時回報】/.test(m.body))
@@ -1004,6 +1011,43 @@ describe('commander chat (#43)', () => {
         expect(JSON.stringify(res.body)).not.toContain('一般訊息');
         expect(JSON.stringify(res.body)).not.toContain('假的');
         await client.get(chat).set(auth('muse-6')).expect(403);
+    });
+
+    test('#473 hourly field: only current holder writes, never enters chat, field beats legacy chat', async () => {
+        const { client, pool } = await seatedChat(); // holder muse-5
+        const hourly = API + '/commander/hourly';
+        const report = '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 欄位事項。\n要問 Hank：無';
+        // Unauthenticated 401; non-holder muse, admin, commander, console all 403.
+        await client.post(hourly).send({ body: report }).expect(401);
+        for (const actor of ['muse-6', 'admin', 'commander', 'console']) {
+            await client.post(hourly).set(auth(actor)).send({ body: report }).expect(403);
+        }
+        expect(pool.data.hourly).toBeNull();
+        // Legacy chat report is the fallback before the first field write.
+        await client.post(chat).set(auth('muse-5'))
+            .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 舊對話事項。\n要問 Hank：無' }).expect(201);
+        const legacy = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(legacy.body.report).toMatchObject({ source: 'chat' });
+        expect(legacy.body.report.body).toContain('舊對話事項');
+        // Holder writes the field: chat does not grow.
+        const chatBefore = pool.data.chat.length;
+        const written = await client.post(hourly).set(auth('muse-5')).send({ body: report }).expect(200);
+        expect(written.body.report).toMatchObject({ source: 'field', author: 'muse-5', id: null });
+        expect(written.body.report.updatedAt).toBe(EPOCH);
+        expect(pool.data.chat.length).toBe(chatBefore);
+        // A newer chat report can never overwrite the stored field.
+        await client.post(chat).set(auth('muse-5'))
+            .send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 蓋不掉事項。\n要問 Hank：無' }).expect(201);
+        const after = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(after.body.report).toMatchObject({ source: 'field' });
+        expect(after.body.report.body).toContain('欄位事項');
+        expect(after.body.report.body).not.toContain('蓋不掉事項');
+        // Malformed reports are refused, field unchanged.
+        await client.post(hourly).set(auth('muse-5'))
+            .send({ body: '【每小時回報】｜在職總指揮：muse-5\n要問 Hank：無\nHank 交代事項：\n- 順序錯。' }).expect(400);
+        await client.post(hourly).set(auth('muse-5'))
+            .send({ body: '【每小時回報】｜在職總指揮：muse-6\nHank 交代事項：\n- 冒名。\n要問 Hank：無' }).expect(400);
+        expect(pool.data.hourly.body).toContain('欄位事項');
     });
 
     test('#442 structured quote: quoteId stored and returned, plain/old messages quote null', async () => {

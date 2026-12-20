@@ -140,9 +140,11 @@
     return data;
   }
 
-  // 在職總指揮每小時任務回報 (看板 #315, Hank #256): the duty holder posts one
-  // 【每小時回報】 message in the commander chat each hour; this block shows the
-  // latest one. Two fixed sections, order never swapped: Hank 交代事項 first,
+  // 在職總指揮每小時任務回報 (看板 #315, Hank #256; #473, Hank #321): the duty
+  // holder updates the hourly field via POST /commander/hourly — it no longer
+  // enters the commander chat. This block reads GET /commander/hourly (the stored
+  // field; legacy chat report only as pre-first-write fallback). Two fixed
+  // sections, order never swapped: Hank 交代事項 first,
   // then 要問 Hank (「要問 Hank：無」 when there is nothing to ask). A report
   // whose sections are reversed or missing is invalid and never rendered as if
   // it were fine. Older than one hour is marked stale, never shown as latest.
@@ -150,7 +152,10 @@
     const reports = (messages || []).filter(m => m && typeof m.body === 'string' &&
       m.body.trim().startsWith('【每小時回報】'));
     if (!reports.length) return null;
-    const message = reports.reduce((a, b) => ((b.id || 0) > (a.id || 0) ? b : a));
+    const stampOf = m => (typeof m.updatedAt === 'number' ? m.updatedAt
+      : typeof m.createdAt === 'number' ? m.createdAt : 0);
+    const message = reports.reduce((a, b) => (stampOf(b) > stampOf(a)
+      || (stampOf(b) === stampOf(a) && (b.id || 0) > (a.id || 0)) ? b : a));
     const lines = message.body.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     const taskAt = lines.findIndex(line => /^Hank\s*交代(?:的)?事項\s*[：:]/.test(line));
     const askAt = lines.findIndex(line => /^要問\s*Hank(?:\s*的問題)?\s*[：:]/.test(line));
@@ -168,7 +173,9 @@
       return items;
     };
     const holderMatch = /在職總指揮\s*[：:]?\s*([^\s｜|]+)/.exec(lines[0] || '');
-    const at = typeof message.createdAt === 'number' ? message.createdAt : 0;
+    // #473: staleness reads the field's updatedAt (chat fallback sets it too).
+    const at = typeof message.updatedAt === 'number' ? message.updatedAt
+      : typeof message.createdAt === 'number' ? message.createdAt : 0;
     return {
       message, valid: true, at,
       holder: holderMatch ? holderMatch[1] : person(message.author),
