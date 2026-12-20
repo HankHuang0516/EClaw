@@ -237,6 +237,7 @@
     section.append(heading, status, hourly, chatBox, history, stale, list, more);
     el.prepend(section);
     const chatMessages = new Map();
+    let hourlyMessage = null; let hourlyError = null; let hourlyLoaded = false;
     // Hank #102/#104 (看板 #129): scroll + size state. Near-bottom readers
     // follow new messages; scrolled-up readers keep their exact scrollTop.
     const nearBottom = () =>
@@ -449,9 +450,14 @@
     }
 
     function renderHourly() {
-      const report = hourlyReport([...chatMessages.values()], Date.now());
+      if (hourlyError) {
+        hourlyMeta.textContent = '每小時回報讀取失敗（' + hourlyError + '），請重新整理；不是尚無回報';
+        hourlyBody.replaceChildren();
+        return;
+      }
+      const report = hourlyReport(hourlyMessage ? [hourlyMessage] : [], Date.now());
       if (!report) {
-        hourlyMeta.textContent = '尚無每小時回報';
+        hourlyMeta.textContent = hourlyLoaded ? '尚無每小時回報' : '正在讀取每小時回報…';
         hourlyBody.replaceChildren();
         return;
       }
@@ -656,17 +662,31 @@
       }
     }
     more.addEventListener('click', () => { expanded = true; render(); });
+    async function pollHourly() {
+      if (disposed || document.visibilityState !== 'visible') return;
+      try {
+        const data = await api('/commander/hourly');
+        if (disposed) return;
+        hourlyMessage = data.report || null; hourlyError = null; hourlyLoaded = true;
+      } catch (error) {
+        if (disposed) return;
+        hourlyError = error && error.status ? 'HTTP ' + error.status : '連線失敗';
+        hourlyLoaded = true;
+      }
+      renderHourly();
+    }
     render();
+    pollHourly();
     pollChat();
     // Poll only while the page is visible; a background tab stays quiet.
-    const chatTimer = window.setInterval(pollChat, 10000);
-    const onVisible = () => { if (document.visibilityState === 'visible') pollChat(); };
+    const chatTimer = window.setInterval(() => { pollChat(); pollHourly(); }, 10000);
+    const onVisible = () => { if (document.visibilityState === 'visible') { pollChat(); pollHourly(); } };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       disposed = true;
       chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
       if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
-      chatMessages.clear(); // 舊訊息不留在分頁記憶體
+      chatMessages.clear(); hourlyMessage = null; // 舊訊息不留在分頁記憶體
       chatSeq = 0;
       editingId = null;
       opened.clear();
