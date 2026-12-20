@@ -36,6 +36,7 @@
     int: big,
     full: fmtInt,
     money: v => 'NT$' + (Math.abs(v) < 100 ? trimNum(v) : big(v)),   // 金額很小的時候保留到分
+    usd: v => 'US$' + (Math.abs(v) < 100 ? trimNum(v) : big(v)),
     cpu: v => v.toFixed(1) + '%',
     mem: v => (v >= 1073741824 ? (v / 1073741824).toFixed(2) + ' GB' : fmtInt(v / 1048576) + ' MB'),
     // 資料量，單位 MB：1 GB 以上寫 GB
