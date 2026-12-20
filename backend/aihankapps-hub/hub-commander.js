@@ -146,13 +146,13 @@
     if (!reports.length) return null;
     const message = reports.reduce((a, b) => ((b.id || 0) > (a.id || 0) ? b : a));
     const lines = message.body.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    const taskAt = lines.findIndex(line => /^Hank\s*交代事項\s*[：:]/.test(line));
-    const askAt = lines.findIndex(line => /^要問\s*Hank\s*[：:]/.test(line));
+    const taskAt = lines.findIndex(line => /^Hank\s*交代(?:的)?事項\s*[：:]/.test(line));
+    const askAt = lines.findIndex(line => /^要問\s*Hank(?:\s*的問題)?\s*[：:]/.test(line));
     if (taskAt < 0 || askAt < 0 || askAt < taskAt) return { message, valid: false };
     const bullets = (from, to) => {
       const items = [];
       for (const line of lines.slice(from, to)) {
-        const text = line.replace(/^(?:Hank\s*交代事項|要問\s*Hank)\s*[：:]\s*/, '');
+        const text = line.replace(/^(?:Hank\s*交代(?:的)?事項|要問\s*Hank(?:\s*的問題)?)\s*[：:]\s*/, '');
         if (!text || text === '無') continue;
         const bullet = /^[-・•*]\s*(.+)$/.exec(text) || /^\d+[.、)]\s*(.+)$/.exec(text);
         if (bullet) items.push(bullet[1].trim());
@@ -161,7 +161,7 @@
       }
       return items;
     };
-    const holderMatch = /在職總指揮\s*[：:]\s*([^\s｜|]+)/.exec(lines[0] || '');
+    const holderMatch = /在職總指揮\s*[：:]?\s*([^\s｜|]+)/.exec(lines[0] || '');
     const at = typeof message.createdAt === 'number' ? message.createdAt : 0;
     return {
       message, valid: true, at,
