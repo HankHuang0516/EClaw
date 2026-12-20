@@ -164,6 +164,11 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
                 created_at: args[3], edited_at: null, seen_by: null, seen_at: null, image: args[4] || null, image_type: args[5] || null, image_size: args[4] ? args[4].length : null };
             data.chat.push(m); return rows([m]);
         }
+        if (sql.includes("body ~ '^\\s*【每小時回報】'")) {
+            const hit = data.chat.filter(m => m.author !== 'hank' && /^\s*【每小時回報】/.test(m.body))
+                .sort((a, b) => b.id - a.id)[0];
+            return rows(hit ? [hit] : []);
+        }
         if (sql.includes('FROM aihankapps_hub_commander_chat WHERE seq')) {
             return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
         }
@@ -982,6 +987,23 @@ describe('commander chat (#43)', () => {
         await client.get(chat).set(auth('muse-5')).expect(403);
         await client.post(chat).set(auth('muse-5')).send({ body: '還在嗎' }).expect(403);
         await client.get(chat).set(auth('muse-6')).expect(200);
+    });
+
+    test('#315 hourly narrow endpoint: any signed-in identity reads only latest duty report, chat stays closed', async () => {
+        const { client } = await seatedChat();
+        const hourly = API + '/commander/hourly';
+        await client.get(hourly).expect(401);
+        const none = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(none.body).toMatchObject({ success: true, holder: 'muse-5', report: null });
+        await client.post(chat).set(auth('admin')).send({ body: '【每小時回報】假的\nHank 交代事項：\n- 不算\n要問 Hank：無' }).expect(201);
+        await client.post(chat).set(auth('muse-5')).send({ body: '一般訊息' }).expect(201);
+        await client.post(chat).set(auth('muse-5')).send({ body: '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- 事項一。\n要問 Hank：無' }).expect(201);
+        const res = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(res.body.report.body).toContain('事項一');
+        expect(res.body.report).not.toHaveProperty('image');
+        expect(JSON.stringify(res.body)).not.toContain('一般訊息');
+        expect(JSON.stringify(res.body)).not.toContain('假的');
+        await client.get(chat).set(auth('muse-6')).expect(403);
     });
 
     test('empty seat: muse cannot write, hank message waits for next holder', async () => {
@@ -2314,9 +2336,17 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         }
         tags() { return [this.tagName, ...this.children.flatMap(c => c.tags())]; }
     }
-    function load(messages) {
+    function load(messages, opts = {}) {
         const fetched = [];
-        const fetch = async url => { fetched.push(url); return ({
+        const fetch = async url => { fetched.push(url);
+            if (url.includes('/commander/hourly')) {
+                if (opts.hourlyStatus) return { ok: false, status: opts.hourlyStatus,
+                    json: async () => ({ success: false, error: 'COMMANDER_FORBIDDEN' }) };
+                const reports = messages.filter(m => m.body.trim().startsWith('【每小時回報】'));
+                return { ok: true, status: 200, json: async () => ({ success: true, holder: 'muse-5',
+                    report: reports.length ? reports[reports.length - 1] : null }) };
+            }
+            return ({
             ok: true,
             json: async () => url.includes('/commander/chat')
                 ? { success: true, holder: 'muse-5', me: 'hank', seq: 99, messages }
@@ -2364,6 +2394,7 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         expect(root.textContent).not.toContain('營運摘要');
         expect(root.find('commander-ops')).toBeNull();
         expect(fetched.some(u => u.includes('/ops/summary'))).toBe(false);
+        expect(fetched.some(u => u.includes('/commander/hourly'))).toBe(true);
     });
 
     test('no questions renders 要問 Hank：無; no report renders 尚無每小時回報', async () => {
@@ -2379,6 +2410,16 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         empty.sandbox.window.HubCommander.mount(root2);
         await flush();
         expect(root2.find('commander-hourly').textContent).toContain('尚無每小時回報');
+    });
+
+    test('hourly read failure shows reason, never 尚無每小時回報', async () => {
+        const { sandbox } = load([], { hourlyStatus: 403 });
+        const root = new El('div');
+        sandbox.window.HubCommander.mount(root);
+        await flush();
+        const text = root.find('commander-hourly').textContent;
+        expect(text).toContain('讀取失敗（HTTP 403）');
+        expect(text).not.toContain('尚無每小時回報');
     });
 
     test('fixture F1/F2: reversed sections invalid; stale only after 60 minutes', () => {

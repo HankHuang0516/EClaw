@@ -911,6 +911,19 @@ async function readAgents(pool, actor) {
     const agents = row && row.detail && row.detail.agents;
     return { agents: agents || null, collectedAt: row ? isoMs(row.collected_at) : null };
 }
+// #315 Mac ruling: do not widen the whole commander chat. This narrow read-only
+// endpoint returns only the latest duty 【每小時回報】 message; any authenticated
+// hub identity may read it (auth middleware already ran), nothing else leaks.
+async function readHourly(pool, actor) {
+    const row = await seatRow(pool);
+    const msg = (await pool.query(`SELECT id, author, body, created_at FROM ${CHAT_TABLE}
+        WHERE author <> 'hank' AND body ~ '^\\s*【每小時回報】' ORDER BY id DESC LIMIT 1`)).rows[0];
+    return {
+        holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor,
+        report: msg ? { id: Number(msg.id), author: msg.author, body: msg.body,
+            createdAt: isoMs(msg.created_at) } : null,
+    };
+}
 async function listChat(pool, actor, query) {
     const row = await requireChatReader(pool, actor);
     const keys = Object.keys(query);
@@ -1116,6 +1129,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         reviews: await listReviews(getPool(), req.commanderActor, req.query) })));
     api.get('/commander/agents', guard(async (req, res) => res.json({ success: true,
         ...await readAgents(getPool(), req.commanderActor) })));
+    api.get('/commander/hourly', guard(async (req, res) => res.json({ success: true,
+        ...await readHourly(getPool(), req.commanderActor) })));
     api.get('/commander/chat', guard(async (req, res) => res.json({ success: true,
         ...await listChat(getPool(), req.commanderActor, req.query) })));
     api.post('/commander/chat', guard(async (req, res) => res.status(201).json({ success: true,
@@ -1152,5 +1167,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
-    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, mount,
+    validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, mount,
 };
