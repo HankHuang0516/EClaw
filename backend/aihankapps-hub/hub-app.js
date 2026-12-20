@@ -1571,7 +1571,7 @@
     const y = viewScroll[viewKey()] || 0;
     window.scrollTo(0, y);
     // 非同步掛載的 view（看板）第一幀高度可能還不夠，再還原一次避免被夾到較小位置
-    if (y && window.requestAnimationFrame) requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
+    if (y && window.requestAnimationFrame) window.requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
   });
   // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
   let lastWidth = window.innerWidth;
