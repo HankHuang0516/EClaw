@@ -70,9 +70,15 @@ const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${CHAT_TABLE} (
         id BIGSERIAL PRIMARY KEY, seq BIGINT NOT NULL UNIQUE, author TEXT NOT NULL, body TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), edited_at TIMESTAMPTZ,
-        seen_by TEXT, seen_at TIMESTAMPTZ, image BYTEA, image_type TEXT)`,
+        seen_by TEXT, seen_at TIMESTAMPTZ, image BYTEA, image_type TEXT,
+        quote_id BIGINT, quote_author TEXT, quote_excerpt TEXT)`,
     `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS image BYTEA`,
     `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS image_type TEXT`,
+    // #442: structured quote (Hank #307) — snapshot id/author/excerpt so the duty
+    // side can identify the quoted message from the API alone.
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS quote_id BIGINT`,
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS quote_author TEXT`,
+    `ALTER TABLE ${CHAT_TABLE} ADD COLUMN IF NOT EXISTS quote_excerpt TEXT`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_seq_idx ON ${CHAT_TABLE} (seq)`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_commander_chat_author ON ${CHAT_TABLE} (author, created_at DESC)`,
     `CREATE TABLE IF NOT EXISTS ${CHAT_EDIT_TABLE} (
@@ -875,7 +881,7 @@ function chatImageBytes(bytes, declaredType) {
 }
 // Explicit columns everywhere except the image endpoint: polling must never load
 // image BYTEA (up to 3MB each) just to report its size (#93 review).
-const CHAT_COLUMNS = 'id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size';
+const CHAT_COLUMNS = 'id, seq, author, body, created_at, edited_at, seen_by, seen_at, image_type, octet_length(image) AS image_size, quote_id, quote_author, quote_excerpt';
 function presentChat(row, editCounts) {
     const seen = !!row.seen_at && (!row.edited_at || isoMs(row.seen_at) >= isoMs(row.edited_at));
     return {
@@ -888,6 +894,8 @@ function presentChat(row, editCounts) {
         // there and a poll cannot wash a shown image away (Hank #151).
         image: (row.image_size || (row.image && row.image.length))
             ? { type: row.image_type, size: Number(row.image_size || row.image.length) } : null,
+        quote: row.quote_id ? { id: Number(row.quote_id), author: row.quote_author || null,
+            excerpt: row.quote_excerpt || '' } : null,
     };
 }
 async function chatEditCounts(pool, ids) {
@@ -958,12 +966,14 @@ async function readChat(pool, actor, id) {
     return presentChat(msg, await chatEditCounts(pool, [id]));
 }
 async function createChat(pool, actor, body, { now = Date.now, imageBytes = null } = {}) {
-    shape(body, ['body', 'image']);
+    shape(body, ['body', 'image', 'quoteId']);
     const row = await seatRow(pool);
     const author = chatAuthor(actor, row.holder);
     if (!author) fail('COMMANDER_FORBIDDEN'); // console, non-holder muse, dot, empty-seat muse
     const image = imageBytes ? chatImageBytes(imageBytes.bytes, imageBytes.type) : chatImage(body.image);
     const cleaned = image && !(typeof body.body === 'string' && body.body.trim()) ? '' : chatBody(body.body);
+    const quoteId = body.quoteId === undefined || body.quoteId === null ? null : body.quoteId;
+    if (quoteId !== null && (!Number.isInteger(quoteId) || quoteId <= 0)) fail('COMMANDER_SHAPE');
     const limit = author === 'hank' ? CHAT_LIMITS.hank
         : author === 'commander' ? CHAT_LIMITS.commander : CHAT_LIMITS.holder;
     const created = await transaction(pool, async client => {
@@ -974,16 +984,26 @@ async function createChat(pool, actor, body, { now = Date.now, imageBytes = null
             fail('COMMANDER_RATE_LIMIT', undefined,
                 rateLimitDetail('chat:' + author, limit, recent.n, isoMs(recent.oldest), now()));
         }
+        let quote = null;
+        if (quoteId !== null) {
+            const target = (await client.query(`SELECT id, author, body, image_type FROM ${CHAT_TABLE} WHERE id = $1`,
+                [quoteId])).rows[0];
+            if (!target) fail('COMMANDER_NOT_FOUND');
+            const text = String(target.body || '').replace(/\s+/g, ' ').trim();
+            quote = { id: Number(target.id), author: target.author,
+                excerpt: text ? text.slice(0, 160) : (target.image_type ? '[圖片]' : '') };
+        }
         const seq = (await client.query(`SELECT nextval('${CHAT_SEQ}') AS seq`)).rows[0].seq;
-        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at, image, image_type)
-            VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${CHAT_COLUMNS}`,
-            [seq, author, cleaned, new Date(now()), image ? image.bytes : null, image ? image.type : null])).rows[0];
+        return (await client.query(`INSERT INTO ${CHAT_TABLE} (seq, author, body, created_at, image, image_type, quote_id, quote_author, quote_excerpt)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${CHAT_COLUMNS}`,
+            [seq, author, cleaned, new Date(now()), image ? image.bytes : null, image ? image.type : null,
+                quote ? quote.id : null, quote ? quote.author : null, quote ? quote.excerpt : null])).rows[0];
     });
     return presentChat(created, new Map());
 }
-async function createChatImage(pool, actor, bodyText, bytes, declaredType, { now = Date.now } = {}) {
+async function createChatImage(pool, actor, bodyText, bytes, declaredType, { now = Date.now, quoteId = null } = {}) {
     if (typeof bodyText !== 'string' || bodyText.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
-    return createChat(pool, actor, { body: bodyText }, { now, imageBytes: { bytes, type: declaredType } });
+    return createChat(pool, actor, { body: bodyText, quoteId }, { now, imageBytes: { bytes, type: declaredType } });
 }
 // 12/20 (cost; Hank: 「同意讓你去…壓縮」): the chat list showed every pasted photo at full size (~0.3–0.5 MB each) and one
 // reader's browser pulled 224 of them (75 MB) in 18 minutes on 12/20 02:27. The list now asks for ?size=thumb: a WebP that fits
@@ -1142,7 +1162,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
                 if (nl < 0 || nl > 65536) fail('COMMANDER_SHAPE');
                 let meta; try { meta = JSON.parse(req.body.subarray(0, nl).toString('utf8')); } catch { fail('COMMANDER_SHAPE'); }
                 if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fieldFail('image', 'wrong_type', {});
-                return createChatImage(getPool(), req.commanderActor, meta.body, req.body.subarray(nl + 1), meta.type, { now }); })() })));
+                return createChatImage(getPool(), req.commanderActor, meta.body, req.body.subarray(nl + 1), meta.type, { now, quoteId: meta.quoteId }); })() })));
     api.get('/commander/chat/:id/image', guard(async (req, res) => {
         const id = idOf(req.params.id);
         const image = req.query.size === 'thumb' ? await readChatThumb(getPool(), req.commanderActor, id)
