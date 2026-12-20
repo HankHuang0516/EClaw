@@ -972,6 +972,33 @@ async function createChatImage(pool, actor, bodyText, bytes, declaredType, { now
     if (typeof bodyText !== 'string' || bodyText.length > CHAT_BODY_MAX) fail('COMMANDER_SHAPE');
     return createChat(pool, actor, { body: bodyText }, { now, imageBytes: { bytes, type: declaredType } });
 }
+// 12/20 (cost; Hank: 「同意讓你去…壓縮」): the chat list showed every pasted photo at full size (~0.3–0.5 MB each) and one
+// reader's browser pulled 224 of them (75 MB) in 18 minutes on 12/20 02:27. The list now asks for ?size=thumb: a WebP that fits
+// 640×640 (twice the 320 px the list draws), made once per message with sharp and kept in memory — a posted image never changes.
+// Opening the picture still gets the original bytes. If sharp cannot read it, the original is served as before.
+const THUMB_MAX = 640;
+const THUMB_QUALITY = 72;
+const THUMB_CACHE_MAX = 200;
+const thumbCache = new Map();
+async function chatThumb(id, image) {
+    let out = image;
+    try {
+        const sharp = require('sharp');
+        const bytes = await sharp(image.bytes, { limitInputPixels: 50e6 }).rotate()
+            .resize(THUMB_MAX, THUMB_MAX, { fit: 'inside', withoutEnlargement: true })
+            .webp({ quality: THUMB_QUALITY }).toBuffer();
+        if (bytes.length < image.bytes.length) out = { bytes, type: 'image/webp' };
+    } catch { /* not decodable by sharp: keep the original */ }
+    thumbCache.set(id, out);
+    if (thumbCache.size > THUMB_CACHE_MAX) thumbCache.delete(thumbCache.keys().next().value);
+    return out;
+}
+async function readChatThumb(pool, actor, id) {
+    await requireChatReader(pool, actor);
+    const hit = thumbCache.get(id);
+    if (hit) { thumbCache.delete(id); thumbCache.set(id, hit); return hit; }
+    return chatThumb(id, await readChatImage(pool, actor, id));
+}
 async function readChatImage(pool, actor, id) {
     await requireChatReader(pool, actor);
     const msg = (await pool.query(`SELECT image, image_type FROM ${CHAT_TABLE} WHERE id = $1`, [id])).rows[0];
@@ -1102,7 +1129,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
                 if (!meta || typeof meta !== 'object' || Array.isArray(meta)) fieldFail('image', 'wrong_type', {});
                 return createChatImage(getPool(), req.commanderActor, meta.body, req.body.subarray(nl + 1), meta.type, { now }); })() })));
     api.get('/commander/chat/:id/image', guard(async (req, res) => {
-        const image = await readChatImage(getPool(), req.commanderActor, idOf(req.params.id));
+        const id = idOf(req.params.id);
+        const image = req.query.size === 'thumb' ? await readChatThumb(getPool(), req.commanderActor, id)
+            : await readChatImage(getPool(), req.commanderActor, id);
         res.set({ 'Content-Type': image.type, 'Content-Length': image.bytes.length,
             'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox",
             // 12/19 (cost): a chat image never changes once posted; let the reader's own browser keep it (still private, never

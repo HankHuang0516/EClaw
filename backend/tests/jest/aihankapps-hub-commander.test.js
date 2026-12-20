@@ -1165,6 +1165,39 @@ describe('commander chat (#43)', () => {
         await client.get(chat + '/' + text.body.message.id + '/image').set(auth('admin')).expect(404);
     });
 
+    test('12/20 cost: ?size=thumb serves a small WebP made once, same reader rules; the original stays the full bytes', async () => {
+        const sharp = require('sharp');
+        const big = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 200, g: 120, b: 40 } } })
+            .composite([{ input: await sharp({ create: { width: 300, height: 200, channels: 3, background: { r: 10, g: 90, b: 200 } } }).png().toBuffer(), left: 200, top: 150 }])
+            .png({ compressionLevel: 0 }).toBuffer();
+        const { client } = await seatedChat();
+        // big pastes go the raw path the page uses (production's global JSON parser is 100 kb)
+        const msg = await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), big])).expect(201);
+        const id = msg.body.message.id;
+        const full = await client.get(chat + '/' + id + '/image').set(auth('admin')).buffer(true).expect(200);
+        expect(Buffer.from(full.body)).toEqual(big);
+        const thumb = await client.get(chat + '/' + id + '/image?size=thumb').set(auth('commander')).buffer(true).expect(200);
+        expect(thumb.headers['content-type']).toMatch(/image\/webp/);
+        expect(thumb.headers['cache-control']).toContain('immutable');
+        expect(thumb.headers['content-security-policy']).toContain('sandbox');
+        const tb = Buffer.from(thumb.body);
+        expect(tb.length * 10).toBeLessThan(big.length);
+        const m = await sharp(tb).metadata();
+        expect([m.width, m.height]).toEqual([640, 480]);
+        expect(big.length).toBeLessThan(3 * 1024 * 1024);
+        const again = await client.get(chat + '/' + id + '/image?size=thumb').set(auth('console')).buffer(true).expect(200);
+        expect(Buffer.from(again.body)).toEqual(tb);
+        await client.get(chat + '/' + id + '/image?size=thumb').set(auth('muse-6')).expect(403);
+        await client.get(chat + '/' + id + '/image?size=thumb').expect(401);
+        // something sharp cannot decode (the tiny test PNG): the original bytes, unchanged
+        const png = validPng();
+        const small = await client.post(chat).set(auth('admin')).send({ body: '', image: { type: 'image/png', data: png.toString('base64') } }).expect(201);
+        const st = await client.get(chat + '/' + small.body.message.id + '/image?size=thumb').set(auth('admin')).buffer(true).expect(200);
+        expect(Buffer.from(st.body)).toEqual(png);
+        expect(st.headers['content-type']).toMatch(/image\/png/);
+    }, 60000);
+
     test('#93 Hank #151/#152: seen/single-read keep image; preview uses data URL not blob (CSP img-src)', async () => {
         const { client } = await seatedChat();
         const png = validPng();
