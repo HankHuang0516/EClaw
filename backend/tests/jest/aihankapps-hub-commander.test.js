@@ -1282,6 +1282,46 @@ describe('commander chat (#43)', () => {
         expect(st.headers['content-type']).toMatch(/image\/png/);
     }, 60000);
 
+    test('#482 stale-page image dest, ETag 304, poll appVersion', async () => {
+        const sharp = require('sharp');
+        const big = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 40, g: 160, b: 90 } } })
+            .composite([{ input: await sharp({ create: { width: 300, height: 200, channels: 3, background: { r: 220, g: 30, b: 30 } } }).png().toBuffer(), left: 100, top: 100 }])
+            .png({ compressionLevel: 0 }).toBuffer();
+        const { client } = await seatedChat();
+        const msg = await client.post(chat + '/image').set(auth('admin')).set('Content-Type', 'application/octet-stream')
+            .send(Buffer.concat([Buffer.from(JSON.stringify({ body: '', type: 'image/png' }) + '\n'), big])).expect(201);
+        const id = msg.body.message.id;
+        // old page <img> bare URL -> thumb, smaller than original
+        const asImg = await client.get(chat + '/' + id + '/image').set(auth('admin')).set('Sec-Fetch-Dest', 'image').buffer(true).expect(200);
+        expect(asImg.headers['content-type']).toMatch(/image\/webp/);
+        expect(Buffer.from(asImg.body).length).toBeLessThan(big.length);
+        expect(asImg.headers.etag).toMatch(/^"thumb-/);
+        // navigation -> original
+        const asDoc = await client.get(chat + '/' + id + '/image').set(auth('admin')).set('Sec-Fetch-Dest', 'document').buffer(true).expect(200);
+        expect(Buffer.from(asDoc.body)).toEqual(big);
+        expect(asDoc.headers.etag).toMatch(/^"full-/);
+        expect(asDoc.headers.etag).not.toEqual(asImg.headers.etag);
+        // explicit size unchanged even with image dest
+        const sized = await client.get(chat + '/' + id + '/image?size=thumb').set(auth('admin')).set('Sec-Fetch-Dest', 'document').buffer(true).expect(200);
+        expect(Buffer.from(sized.body)).toEqual(Buffer.from(asImg.body));
+        // ETag hit -> 304 empty; mismatch -> 200; thumb etag does not validate full
+        const hit = await client.get(chat + '/' + id + '/image').set(auth('admin')).set('Sec-Fetch-Dest', 'image')
+            .set('If-None-Match', asImg.headers.etag).expect(304);
+        expect(hit.body).toEqual({});
+        await client.get(chat + '/' + id + '/image').set(auth('admin')).set('Sec-Fetch-Dest', 'image')
+            .set('If-None-Match', '"nope"').buffer(true).expect(200);
+        await client.get(chat + '/' + id + '/image').set(auth('admin')).set('Sec-Fetch-Dest', 'document')
+            .set('If-None-Match', asImg.headers.etag).buffer(true).expect(200);
+        // permissions unchanged
+        await client.get(chat + '/' + id + '/image').set(auth('muse-6')).set('Sec-Fetch-Dest', 'image').expect(403);
+        // poll carries a stable appVersion
+        const poll1 = await client.get(chat + '?since=0').set(auth('admin')).expect(200);
+        const poll2 = await client.get(chat + '?since=0').set(auth('admin')).expect(200);
+        expect(typeof poll1.body.appVersion).toBe('string');
+        expect(poll1.body.appVersion.length).toBeGreaterThan(0);
+        expect(poll2.body.appVersion).toEqual(poll1.body.appVersion);
+    }, 60000);
+
     test('#93 Hank #151/#152: seen/single-read keep image; preview uses data URL not blob (CSP img-src)', async () => {
         const { client } = await seatedChat();
         const png = validPng();
@@ -1621,6 +1661,53 @@ describe('commander chat (#43)', () => {
         await flush();
         expect(input.value).toBe(''); // open input cleared
         expect(store.size).toBe(0); // stored draft cleared
+    });
+
+    test('#482 poll reuses unchanged message DOM; edited rebuilds; version reload respects input', async () => {
+        const fs = require('fs'); const vm = require('vm');
+        class El {
+            constructor(tag) { this.tagName = tag; this.children = []; this.listeners = {}; this.attrs = {};
+                this.className = ''; this._text = ''; this.hidden = false; this.value = ''; this.style = {}; }
+            set textContent(v) { this._text = v; this.children = []; }
+            get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+            append(...k) { this.children.push(...k); } prepend(k) { this.children.unshift(k); }
+            replaceChildren(...k) { this.children = k; } setAttribute(k, v) { this.attrs[k] = v; }
+            addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
+            dispatch(t) { (this.listeners[t] || []).forEach(fn => fn()); } remove() {} focus() {}
+            findAll(tag, out = []) { if (this.tagName === tag) out.push(this);
+                for (const c of this.children) if (c.findAll) c.findAll(tag, out); return out; }
+        }
+        const store = new Map(); let pollFn = null; let reloads = 0; let appVersion = 'v1';
+        let messages = [{ id: 1, seq: 1, author: 'hank', body: '附圖訊息', createdAt: EPOCH, edited: false,
+            editedAt: null, versions: 1, seen: false, image: { type: 'image/png', size: 123 }, quote: null }];
+        const fetch = async url => ({ ok: true, status: 200, json: async () => url.endsWith('/seat')
+            ? { success: true, seat: { holder: 'muse-5', since: EPOCH, by: 'commander', usage: null, commandsEnabled: false, history: [], staleQueued: 0 } }
+            : url.includes('/commander/chat') ? { success: true, holder: 'muse-5', me: 'hank', appVersion, seq: messages[0].seq, messages }
+            : url.includes('/commander/hourly') ? { success: true, holder: 'muse-5', me: 'hank', report: null }
+            : { success: true, commands: [] } });
+        const sandbox = { document: { createElement: t => new El(t), visibilityState: 'visible', addEventListener() {} },
+            window: { innerWidth: 390, confirm: () => true, location: { reload: () => { reloads++; } },
+                setInterval: fn => { pollFn = fn; return 1; }, clearInterval: () => {} },
+            sessionStorage: { getItem: k => store.get(k) ?? null, get length() { return store.size; },
+                key: i => [...store.keys()][i] ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+            fetch, console, Intl, Date, setInterval: () => 1, clearInterval: () => {} };
+        const load = f => vm.runInNewContext(fs.readFileSync(require('path').join(__dirname, '..', '..', 'aihankapps-hub', f), 'utf8'), sandbox);
+        load('hub-drafts.js'); load('hub-photo.js'); load('hub-commander.js');
+        const flush = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
+        const root = new El('div'); sandbox.window.HubCommander.mount(root); await flush();
+        const img1 = root.findAll('img')[0]; expect(img1).toBeTruthy();
+        pollFn(); await flush(); pollFn(); await flush();
+        expect(root.findAll('img')[0]).toBe(img1); // unchanged: same element, no reload of image
+        messages = [{ ...messages[0], seq: 2, body: '改過', edited: true, editedAt: EPOCH + 1, versions: 2 }];
+        pollFn(); await flush();
+        expect(root.findAll('img')[0]).not.toBe(img1); // edited: rebuilt
+        expect(root.textContent).toContain('改過');
+        const input = root.findAll('textarea').find(t => t.id === 'commander-chat-input');
+        input.value = '打字中'; appVersion = 'v2'; pollFn(); await flush();
+        expect(reloads).toBe(0); // unsent input: no reload, nothing lost
+        expect(input.value).toBe('打字中');
+        input.value = ''; pollFn(); await flush();
+        expect(reloads).toBe(1); // idle stale page refreshes itself
     });
 
     test('#70 editing handover: chat 403 clears chat area only, board draft stays; 401 leaves no old message', async () => {
