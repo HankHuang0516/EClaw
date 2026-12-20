@@ -23555,15 +23555,22 @@ scheduleDailyCleanup(() => {
 });
 
 // #476: daily retention cleanup (server_logs 90 days, usage_snapshots 30 days, batched)
-// #484: plus database over 80% of DB_CAPACITY_BYTES -> oldest 20% of the same tables.
+// #484: plus database over 80% of capacity -> oldest 20% of the same tables.
+// #491: capacity defaults to 5000 MB in code; DB_CAPACITY_BYTES only overrides.
 scheduleDailyCleanup(async () => {
     const retention = require('./retention-cleanup');
     try {
         const counts = await retention.pruneOldRows(chatPool);
         console.log('[Retention] pruned', counts);
         const capacity = await retention.pruneIfOverCapacity(chatPool);
-        if (capacity.skipped === 'capacity_unset') {
-            console.log('[Retention] capacity check skipped: DB_CAPACITY_BYTES unset');
+        if (capacity.skipped === 'capacity_invalid') {
+            console.warn('[Retention] capacity check skipped: DB_CAPACITY_BYTES invalid, no rows deleted');
+        } else if (capacity.skipped === 'under_threshold') {
+            console.log('[Retention] capacity check ok', {
+                capacitySource: capacity.capacitySource,
+                capacityBytes: capacity.capacityBytes,
+                usage: capacity.usageBefore,
+            });
         } else if (!capacity.skipped) {
             console.log('[Retention] capacity pruned', capacity);
         }

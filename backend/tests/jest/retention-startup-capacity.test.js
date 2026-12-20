@@ -2,7 +2,8 @@
 // #484: startup-first cleanup scheduling + database over 80% prunes oldest 20%.
 // Synthetic fixtures only; no production data.
 const {
-    scheduleDailyCleanup, pruneIfOverCapacity, INITIAL_DELAY_MS, DAY_MS,
+    scheduleDailyCleanup, pruneIfOverCapacity, resolveDbCapacity,
+    DEFAULT_DB_CAPACITY_BYTES, INITIAL_DELAY_MS, DAY_MS,
 } = require('../../retention-cleanup');
 
 describe('scheduleDailyCleanup (#484)', () => {
@@ -81,13 +82,73 @@ describe('pruneIfOverCapacity (#484)', () => {
         expect(pool.deletes).toHaveLength(0);
     });
 
-    test('unset capacity never guesses and never deletes', async () => {
-        const pool = fakePool(999999);
-        for (const capacityBytes of [NaN, 0, -1]) {
-            const result = await pruneIfOverCapacity(pool, { capacityBytes });
-            expect(result.skipped).toBe('capacity_unset');
+    // #491: unset env falls back to the built-in 5000 MB default.
+    test('default capacity is 5000 MB in decimal bytes, not GiB', () => {
+        expect(DEFAULT_DB_CAPACITY_BYTES).toBe(5000 * 1000 * 1000);
+        expect(resolveDbCapacity(undefined)).toEqual({
+            capacityBytes: 5000000000, capacitySource: 'default',
+        });
+        expect(resolveDbCapacity('')).toEqual({
+            capacityBytes: 5000000000, capacitySource: 'default',
+        });
+        expect(resolveDbCapacity('1000')).toEqual({ capacityBytes: 1000, capacitySource: 'env' });
+        for (const bad of ['0', '-1', 'abc']) {
+            expect(resolveDbCapacity(bad)).toEqual({ capacityBytes: null, capacitySource: 'invalid' });
         }
-        expect(pool.deletes).toHaveLength(0);
-        expect(pool.rows.server_logs).toHaveLength(50);
+    });
+
+    test('unset env over 80% of default prunes oldest 20%', async () => {
+        const pool = fakePool(Math.floor(DEFAULT_DB_CAPACITY_BYTES * 0.81));
+        const result = await pruneIfOverCapacity(pool, { capacityEnv: undefined });
+        expect(result.capacitySource).toBe('default');
+        expect(result.capacityBytes).toBe(5000000000);
+        expect(result.usageBefore).toBeCloseTo(0.81);
+        expect(result.deleted).toEqual({ server_logs: 10, usage_snapshots: 2 });
+        expect(pool.rows.server_logs).toHaveLength(40);
+        expect(pool.rows.usage_snapshots).toHaveLength(8);
+    });
+
+    test('unset env at exactly 80% and under 80% of default does not delete', async () => {
+        for (const frac of [0.8, 0.5]) {
+            const pool = fakePool(Math.floor(DEFAULT_DB_CAPACITY_BYTES * frac));
+            const result = await pruneIfOverCapacity(pool, { capacityEnv: undefined });
+            expect(result.skipped).toBe('under_threshold');
+            expect(result.capacitySource).toBe('default');
+            expect(pool.deletes).toHaveLength(0);
+            expect(pool.rows.server_logs).toHaveLength(50);
+        }
+    });
+
+    test('env override changes the denominator', async () => {
+        // 810 bytes is 81% of an env capacity of 1000, far under the default.
+        const pool = fakePool(810);
+        const result = await pruneIfOverCapacity(pool, { capacityEnv: '1000' });
+        expect(result.capacitySource).toBe('env');
+        expect(result.capacityBytes).toBe(1000);
+        expect(result.deleted).toEqual({ server_logs: 10, usage_snapshots: 2 });
+        // Same size with a larger env capacity stays under threshold.
+        const pool2 = fakePool(810);
+        const result2 = await pruneIfOverCapacity(pool2, { capacityEnv: '100000' });
+        expect(result2.skipped).toBe('under_threshold');
+        expect(result2.capacitySource).toBe('env');
+        expect(pool2.deletes).toHaveLength(0);
+    });
+
+    test('invalid env warns and never deletes', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const pool = fakePool(9999999999);
+            for (const capacityEnv of ['0', '-1', 'abc']) {
+                const result = await pruneIfOverCapacity(pool, { capacityEnv });
+                expect(result.skipped).toBe('capacity_invalid');
+                expect(result.capacitySource).toBe('invalid');
+            }
+            expect(warn).toHaveBeenCalledTimes(3);
+            expect(warn.mock.calls[0][0]).toContain('DB_CAPACITY_BYTES invalid');
+            expect(pool.deletes).toHaveLength(0);
+            expect(pool.rows.server_logs).toHaveLength(50);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });
