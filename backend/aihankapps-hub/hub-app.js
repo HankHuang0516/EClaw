@@ -1416,7 +1416,14 @@
     return !!(a && a.closest && a.closest('#view') &&
       (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable ||
        (a.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(a.type)))); };
-  const isReviewingQa = () => isTyping() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  // Hank #309 (看板 #445): reading chat history scrolled up is also a
+  // do-not-redraw state — a background redraw remounts the chat and used
+  // to throw the reader back to the latest message. The redraw stays owed
+  // and the 30s timer retries once the reader is back near the bottom;
+  // chat polling itself still runs and only flags new arrivals.
+  const chatScrolledUp = () => { const el = $('.commander-chat-list');
+    return !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 80; };
+  const isReviewingQa = () => isTyping() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
   const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;

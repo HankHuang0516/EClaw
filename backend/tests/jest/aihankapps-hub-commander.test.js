@@ -2135,7 +2135,7 @@ describe('commander chat (#43)', () => {
         sandbox.window.HubTasks = { openTask: id => opened.push(id), isTaskOpen: () => false };
         const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
         const root = new El('div');
-        sandbox.window.HubCommander.mount(root);
+        const dispose1 = sandbox.window.HubCommander.mount(root);
         await flush();
         const list = root.byClass('commander-chat-list')[0];
         const newBtn = root.byClass('commander-chat-new')[0];
@@ -2176,11 +2176,31 @@ describe('commander chat (#43)', () => {
         expect(list.scrollTop).toBe(250); // resize does not reset scroll
         expect(input.value).toBe('草稿不要吃掉');
         expect(JSON.parse(local.get('hub-commander-chat-size'))).toEqual({ h: 420, w: null });
-        // Remount (refresh) restores the remembered size.
+        // Remount (background page redraw, Hank #309 / board #445) restores
+        // the remembered size AND the scrolled-up reading position instead
+        // of throwing the reader back to the latest message; a message
+        // that arrived while unmounted only flags the new-message pill.
+        list.scrollTop = 200; list.dispatch('scroll');
+        dispose1();
+        messages = [...messages, msg(104, '重掛期間的新訊息')];
         const root2 = new El('div');
-        sandbox.window.HubCommander.mount(root2);
+        const dispose2 = sandbox.window.HubCommander.mount(root2);
         await flush();
-        expect(root2.byClass('commander-chat-list')[0].style.height).toBe('420px');
+        const list2 = root2.byClass('commander-chat-list')[0];
+        expect(list2.style.height).toBe('420px');
+        expect(list2.scrollTop).toBe(200);
+        expect(root2.byClass('commander-chat-new')[0].hidden).toBe(false);
+        root2.byClass('commander-chat-new')[0].dispatch('click');
+        expect(list2.scrollTop).toBe(list2.scrollHeight);
+        // A reader who was at the bottom still follows on remount.
+        list2.dispatch('scroll');
+        dispose2();
+        const root3 = new El('div');
+        sandbox.window.HubCommander.mount(root3);
+        await flush();
+        const list3 = root3.byClass('commander-chat-list')[0];
+        expect(list3.scrollTop).toBe(list3.scrollHeight);
+        expect(root3.byClass('commander-chat-new')[0].hidden).toBe(true);
         // Reset button clears back to default and forgets the size.
         root2.byClass('commander-chat-reset-size')[0].dispatch('click');
         expect(root2.byClass('commander-chat-list')[0].style.height).toBe('');
