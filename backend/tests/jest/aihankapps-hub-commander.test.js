@@ -333,6 +333,10 @@ describe('command queue', () => {
         // 12/21 急件 3333：alert.working 標「正在處理中」
         await sendCmd(client, 'muse-5', 'alert.working', { id: 'human-card748-uiux', note: '值班開始處理，派 muse-24 修' }).expect(201);
         await sendCmd(client, 'muse-5', 'alert.working', { id: 'human-card748-uiux' }).expect(400);
+        // 12/21 急件 3420：ci.results 讀一個 commit 的 CI 測試結果（muse 讀 job log 會 403）
+        await sendCmd(client, 'muse-5', 'ci.results', { repo: 'HankHuang0516/chinesewords-web', head: '729e866ea', card: 456 }).expect(201);
+        await sendCmd(client, 'muse-5', 'ci.results', { repo: 'evil/x', head: '729e866ea' }).expect(400);
+        await sendCmd(client, 'muse-5', 'ci.results', { repo: 'HankHuang0516/chinesewords-web' }).expect(400);
         await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card748-uiux', title: 't', ask: 'a',
             images: Array.from({ length: 7 }, (_, i) => '/api/aihankapps/hub/tasks/1/attachments/' + (i + 1)) }).expect(400);
         await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card15-decision', title: '請決定 #15' }).expect(400);

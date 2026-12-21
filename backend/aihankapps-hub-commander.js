@@ -352,6 +352,24 @@ const VERBS = Object.assign(Object.create(null), {
     // that conflicts with its base stayed CONFLICTING and went to Mac every time. pr.update: the Mac executor merges the
     // base into the PR's own branch (never a base branch; JSON unioned by id, tests/docs unioned, code conflicts refused).
     'pr.update': args => VERBS['pr.merge'](args),
+    // 12/21 (escalation 3420, #456): muse's GitHub connector gets 403 "Must have admin rights" on Actions job logs, so nobody
+    // but Mac could read an e2e job's passed/skipped split. ci.results: the Mac executor reads the job logs of one commit
+    // (read-only) and reports each job's test totals and the most-skipped spec files.
+    'ci.results': args => {
+        shape(args, ['repo', 'head', 'card']);
+        if (!MERGE_REPOS.includes(args.repo)) {
+            fieldFail('repo', args.repo == null ? 'missing_field' : 'invalid_value',
+                { allowedValues: MERGE_REPOS, example: { repo: MERGE_REPOS[1] } });
+        }
+        if (typeof args.head !== 'string' || !/^[0-9a-f]{9}$/i.test(args.head)) {
+            fieldFail('head', args.head == null ? 'missing_field' : 'invalid_value',
+                { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
+        }
+        if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) {
+            fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
+        }
+        return { repo: args.repo, head: args.head.toLowerCase(), ...(args.card === undefined ? {} : { card: args.card }) };
+    },
     // 12/20 (observer): the seat escalated to Mac every time it had a process-review row to record ("代記值班": 13 rows,
     // 3 escalations in one hour). review.add: the Mac executor appends one row to the handbook's process-review.md itself.
     'review.add': args => {
