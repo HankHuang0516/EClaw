@@ -165,7 +165,11 @@ async function readInbox(query, { now = Date.now(), appIds = null } = {}) {
     // What the operator confirmed on the page, and the countermeasure he wrote with it.
     const acks = (await query('SELECT ref, title, plan, acked_at, plan_at FROM aihankapps_hub_acks WHERE acked_at >= $1 ORDER BY acked_at DESC LIMIT 500', [new Date(now - ACK_DAYS * DAY_MS)])).rows
         .map(r => ({ ref: r.ref, title: r.title || null, plan: r.plan || null, at: ms(r.acked_at), planAt: ms(r.plan_at) }));
-    return { feedback, notes, mutes, acks, partial, days: FEEDBACK_DAYS };
+    // 警示直接掛圖 (12/21 Hank #350): which alerts carry images (metadata only; the bytes stay behind their own URL).
+    let alertImages = {};
+    try { alertImages = await require('./aihankapps-hub-alert-images').imagesByRef(query, notes.map(n => n.ref)); }
+    catch (_) { partial.push('aihankapps_hub_alert_images'); }
+    return { feedback, notes, mutes, acks, alertImages, partial, days: FEEDBACK_DAYS };
 }
 
 // ---- confirmations and countermeasures (the page's own admin-only write) ---------------------------------------------

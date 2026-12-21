@@ -58,6 +58,7 @@ const hubGateway = require('./aihankapps-hub-gateway');
 const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
+const hubAlertImages = require('./aihankapps-hub-alert-images');
 const hubPrefs = require('./aihankapps-hub-prefs');
 const hubVideoViews = require('./aihankapps-hub-video-views');
 const publicAgents = require('./aihankapps-public-agents');
@@ -662,7 +663,9 @@ function createAlerts({ loadHub, latestServices, fetchOps = defaultFetchOps, now
                 // What the alert schedule decided (null = not looked at yet); a problem report's own words; what Hank is asked to do.
                 triage: a.triage || null, quote: a.quote || null, ask: a.ask || null,
                 // Hank pressed 確認 on the page (null = he has not): when, and the countermeasure he wrote with it, if any.
-                ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null } : null };
+                ack: a.ack ? { at: a.ack.at, atTaipei: taipeiTime(a.ack.at), plan: a.ack.plan || null, planAt: a.ack.planAt || null } : null,
+                // 警示直接掛圖 (12/21 Hank #350): the images on this alert, each fetchable as the original at its url.
+                images: (a.images || []).map(i => ({ id: i.id, filename: i.filename, size: i.size, url: i.url })) };
         });
         // Every recent confirmation, including those whose alert has cleared since: a countermeasure is an instruction to
         // the schedule, and it is `answered` once the schedule has written a note on that ID after it.
@@ -926,6 +929,9 @@ function createRouters(options) {
     hubTasks.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req), getHolder: () => hubCommander.currentHolder(getPool()),
         now: options.now });
+    // 警示直接掛圖 (12/21 Hank #350): agents attach before/after images to the alert itself; same login as the board.
+    hubAlertImages.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
     // 待 Hank 裁決警示 (看板 #119, Hank #94): passcode creates, admin (Hank) alone replies.
     hubDecisions.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin });

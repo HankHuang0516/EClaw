@@ -766,6 +766,12 @@
       });
     });
     applyInbox(out);
+    // 警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖；連到急件 note 的待裁決警示也帶那則 note 的圖
+    const images = (D.inbox && D.inbox.alertImages) || {};
+    out.forEach(a => {
+      const esc = a.decision && a.decision.meta && a.decision.meta.escalationRef;
+      a.images = (images[a.ref] || []).concat(esc && esc !== a.ref ? images[esc] || [] : []);
+    });
     D.ALERTS = foldMuted(out);
     // 確認（Hank 2026-11-13）：存在伺服器，依通知 ID；附上他寫的對策。確認過的不再算觸發中，側邊欄的點也跟著消失
     const acks = {};

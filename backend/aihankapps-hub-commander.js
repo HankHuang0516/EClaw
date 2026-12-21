@@ -376,14 +376,29 @@ const VERBS = Object.assign(Object.create(null), {
     // seat read, raised and closed hub alerts only by escalating to Mac. The Mac executor now does those three itself.
     'alert.list': noArgs,
     'alert.raise': args => {
-        shape(args, ['slug', 'title', 'ask', 'note']);
+        shape(args, ['slug', 'title', 'ask', 'note', 'images']);
         if (typeof args.slug !== 'string' || !ALERT_SLUG.test(args.slug)) {
             fieldFail('slug', args.slug == null ? 'missing_field' : 'invalid_value',
                 { pattern: ALERT_SLUG.source, example: { slug: 'card15-decision' } });
         }
         const note = text(args.note, { max: 300, field: 'note' });
+        // 12/21 Hank #350（警示直接掛圖）：images＝看板卡上的圖（附件網址），Mac 執行器建好警示後複製一份掛到警示自己名下
+        //   （之後卡上的圖刪了、換了，警示的圖照樣在）。也可以建好後直接 POST /alert-images/human-<slug> 上傳。
+        let images = null;
+        if (args.images !== undefined) {
+            const ATT = /^(?:https:\/\/eclawbot\.com)?(\/api\/aihankapps\/hub\/tasks\/\d{1,9}\/attachments\/\d{1,12})(?:\?[^\s]*)?$/;
+            const example = { images: ['/api/aihankapps/hub/tasks/748/attachments/9301'] };
+            if (!Array.isArray(args.images) || !args.images.length || args.images.length > 6) {
+                fieldFail('images', Array.isArray(args.images) ? 'invalid_value' : 'wrong_type', { maxItems: 6, example });
+            }
+            images = args.images.map(u => {
+                const m = typeof u === 'string' && ATT.exec(u.trim());
+                if (!m) fieldFail('images', 'invalid_value', { pattern: ATT.source, example });
+                return m[1];
+            });
+        }
         return { slug: args.slug, title: text(args.title, { required: true, max: 80, field: 'title' }),
-            ask: text(args.ask, { required: true, max: 600, field: 'ask' }), ...(note ? { note } : {}) };
+            ask: text(args.ask, { required: true, max: 600, field: 'ask' }), ...(note ? { note } : {}), ...(images ? { images } : {}) };
     },
     // 12/18 (escalation 1248): muse's GitHub connector cannot push binaries, so audio/art/screenshots went to Mac as
     // zips or stayed as .b64 text. The seat now sends assets.decode: the Mac executor decodes the PR's "<name>.b64"

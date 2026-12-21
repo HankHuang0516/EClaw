@@ -464,6 +464,12 @@ td.att em{font-variant-numeric:tabular-nums}
 .al-t h3{font:700 14px/1.4 var(--font);overflow-wrap:anywhere}
 .al-t p{font-size:12px;color:var(--ink-3);overflow-wrap:anywhere}
 .al-q{margin:4px 0 0;padding:6px 10px;border-left:3px solid var(--line);background:var(--panel-2);border-radius:0 6px 6px 0;font-size:12px;line-height:1.55;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:12em;overflow:auto}
+/* 警示直接掛圖（12/21 Hank #350）：縮圖格，點開看原圖 */
+.al-imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:8px 0 2px}
+.al-img{display:flex;flex-direction:column;gap:4px;min-width:0;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--ink-2);text-decoration:none}
+.al-img:hover,.al-img:focus-visible{border-color:var(--ink-2)}
+.al-img img{display:block;width:100%;height:96px;object-fit:contain;border-radius:4px;background:var(--panel)}
+.al-img span{font-size:11px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .al-ask{margin-top:4px;font-size:13px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
 .al-ask b{display:block;font-size:11px;color:var(--crit-ink);letter-spacing:.02em}
 .al-tr{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;margin-top:4px;font-size:12px;line-height:1.5;color:var(--ink-2);overflow-wrap:anywhere}

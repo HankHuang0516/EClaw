@@ -585,6 +585,19 @@ describe('admin hub: the page reads the answer correctly', () => {
         return { D, calls, clock, net, day: iso => hub.dayIndex(iso) };
     }
 
+    test('警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖，沒圖的舊警示是空陣列', async () => {
+        const {D}=await loadPage();
+        const img=(id,ref)=>({id,ref,filename:'after-'+id+'.webp',size:10,url:'/api/aihankapps/hub/alert-images/'+ref+'/'+id});
+        D.inbox={feedback:[],notes:[
+            {ref:'human-card748-uiux',state:'human',title:'注音碰邊框',note:'n',ask:'請看 before/after 定門檻'},
+            {ref:'human-card749-plain',state:'human',title:'沒有圖的警示',note:'n',ask:'請決定'},
+        ],alertImages:{'human-card748-uiux':[img(1,'human-card748-uiux'),img(2,'human-card748-uiux')]}};
+        D.computeAlerts(NOW);
+        const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
+        expect(by['human-card748-uiux'].images.map(i=>i.id)).toEqual([1,2]);
+        expect(by['human-card749-plain'].images).toEqual([]);
+    });
+
     test('pending scam reports use a content-free info alert and resolved ones disappear', async () => {
         const {D}=await loadPage();
         D.inbox={feedback:[],notes:[
