@@ -829,9 +829,15 @@ th[data-tip]{cursor:help}
 .vv-bar-track i.vv-bar-none{height:3px;background:repeating-linear-gradient(90deg,var(--line-2) 0 6px,transparent 6px 12px)}
 .vv-bar-d{margin-top:6px;font-size:12px;color:var(--ink-3)}
 .vv-bar-x{font-size:12px}
-.vv-tbl{margin-top:12px}
+.vv-tbl{margin-top:12px;table-layout:fixed}
+.vv-tbl th{white-space:normal}
+.vv-tbl th:nth-child(1),.vv-tbl td:nth-child(1){width:64px}
+.vv-tbl th:nth-child(3),.vv-tbl td:nth-child(3){width:84px}
+.vv-tbl th:nth-child(4),.vv-tbl td:nth-child(4){width:96px}
 .vv-code{white-space:nowrap;font-weight:700}
 .vv-title{white-space:normal;overflow-wrap:anywhere}
+.vv-title a{white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.vv-tbl .hub-link-copy{margin-left:.25em;padding:.15em .45em;min-height:1.8rem}
 .vv-more{min-height:56px;width:100%;margin-top:10px;font-size:15px}
 .vv-missing{margin-top:10px;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
 @media (max-width:640px){
@@ -839,4 +845,8 @@ th[data-tip]{cursor:help}
   .vv-bar-track{height:72px}
   .vv-tbl{font-size:13px}
   .vv-tbl th,.vv-tbl td{padding:8px 4px}
+  .vv-tbl th{font-size:11px;line-height:1.35}
+  .vv-tbl th:nth-child(1),.vv-tbl td:nth-child(1){width:50px}
+  .vv-tbl th:nth-child(3),.vv-tbl td:nth-child(3){width:60px}
+  .vv-tbl th:nth-child(4),.vv-tbl td:nth-child(4){width:64px}
 }
