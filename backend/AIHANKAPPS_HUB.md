@@ -372,6 +372,8 @@ API 前綴是 `/api/aihankapps/hub/tasks`。代理使用既有中樞通行碼（
 
 未列出的轉換回 `409 TASK_TRANSITION`。PR 必須是 HTTPS 的 GitHub pull request 網址；合併 SHA 必須是 7 至 40 碼十六進位。名額只算正在動手的卡：Muse 已接（`claimed`），或自己是寫程式的人且在寫程式中（`coding`）；審查中、驗證中、卡住、Dot 在寫的卡都是在等別人，不佔名額，當審的人也不佔。寫程式（`code`）、營運（`ops`／`other`）、驗證（`verify`）三條線各一個名額，接新卡（claim）時同一條線已有一件在手上回 `409 TASK_LIMIT`；值班席位現任不受驗證線的限制。退回（`reopened`）、審查要求修正、解除卡住這些退回來的工作一律收，不受名額限制。Dot 同時只寫一件，超過回 `409 CODER_BUSY`（資料庫唯一索引 `aihankapps_hub_tasks_one_dot_coder`）。（2026-12-17 起；之前是一人一件進行中、審查中也算。退回舊版前，要先把同一個 Muse 多出來的進行中卡移出進行中狀態，否則舊版重建唯一索引會失敗。）
 
+改派前先查名額（12/21 急件 3436）：`GET /api/aihankapps/hub/tasks/slots?kind=code&who=muse-12` 回這條線（`lane`）、這個人有沒有空（`who.free`、佔名額的卡 `who.occupying`、手上共幾張 `who.inHand`），以及替代人選 `alternatives`：這條線有空、最近 24 小時在看板上有動靜的 Muse，手上卡最少的排前面，不列值班席位現任和查的那個人；週額度看工作總站的用量。改派（`PATCH`）撞到 `409 TASK_LIMIT` 時，`detail` 除了 `occupyingTasks` 也附 `alternatives` 和 `hint`（不列這張卡現在的人）。PATCH 回 200 之後才送訊息叫新的人開工。
+
 狀態變動留下只追加的事件；P1 不提供修改或刪除事件的 API。讀取時才以最後事件計算等待時間與停滯，超過六小時的未結案任務回 `stale: true`；`waitingFor` 表示下一個可處理的角色（12/17 起審查中是值班席位現任或總指揮＝等合併、驗證中是驗的人 reviewer、寫程式中是 coder），已結案為空。不加背景計時器。要寄信的轉換與事件、信箱紀錄在同一個資料庫交易內完成；如果信箱達寄送上限（`503 TASK_MAILBOX_BUSY`），不會留下半套變更。
 
 需求、完成條件、備註和證據以 UTF-8 計算，每欄最多 8 KB。疑似金鑰的文字不寫入，回 `400 TASK_SECRET`，不在回應或日誌重印。沒有金鑰前綴的 40 或 64 位純十六進位值可當作證據；有金鑰前綴仍會擋下。看板不會開啟或抓取 PR 網址。

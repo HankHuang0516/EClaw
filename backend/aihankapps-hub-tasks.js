@@ -653,7 +653,7 @@ async function create(pool, actor, body, now, holder = null) {
 // In hand = claimed by this Muse, or coding with this Muse as the coder (a card Dot is coding waits on Dot).
 // Being reviewer never counts, and neither does a routine (例行) card. The advisory lock serializes
 // one Muse's claims so the count cannot race.
-async function assertSlot(client, actor, kind, holder, excludeId = null) {
+async function assertSlot(client, actor, kind, holder, excludeId = null, skip = []) {
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
     if (kind === 'verify' && actor === holder) return;
     const rows = (await client.query(`SELECT id, title, kind, status FROM ${TASK_TABLE}
@@ -663,9 +663,55 @@ async function assertSlot(client, actor, kind, holder, excludeId = null) {
     [actor, excludeId])).rows;
     const occupying = rows.filter(row => laneOf(row.kind) === laneOf(kind));
     if (occupying.length) {
+        const board = await slotBoard(client, kind, holder);
         fail('TASK_LIMIT', { reason: 'slot_occupied', actor, kind,
-            occupyingTasks: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })) });
+            occupyingTasks: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })),
+            alternatives: alternativesOf(board, [actor, holder, ...skip]),
+            hint: actor + ' 這條線（' + board.lane + '）的名額被 #' + occupying.map(row => Number(row.id)).join('、#') +
+                ' 佔著。改派給 alternatives 裡的人（這條線現在沒有進行中的卡、最近 24 小時有動靜；週額度另外看），' +
+                'PATCH 回 200 之後才送訊息叫它開工。改派前可先查 GET /tasks/slots?kind=' + kind + '&who=muse-N' });
     }
+}
+
+// 12/21 急件 3436（值班 #3435）：TASK_LIMIT 6 小時 2 次（#702、#721）——值班改派時 PATCH 才回 409，
+// 有一次訊息已經先送給新的人（#683 muse.send #3153 作廢）。手冊寫了「改派前查名額」照樣再犯：要查得先讀整個看板自己算。
+// → 中樞直接算：每個 Muse 這條線有沒有正在動手的卡（claimed，或 coding 而 coder 是自己）、手上共幾張、最近 24 小時有沒有動靜；
+//   GET /tasks/slots 改派前先查，409 TASK_LIMIT 也直接附替代人選（這條線有空、手上卡最少、最近有動靜的排前面）。
+async function slotBoard(client, kind, holder = null) {
+    const lane = laneOf(kind);
+    const hands = (await client.query(`SELECT id, title, kind, status, claimed_by, coder FROM ${TASK_TABLE}
+        WHERE status IN (${sqlList(HANDS_ON)}) AND NOT COALESCE(routine, false)`)).rows;
+    const recent = (await client.query(`SELECT actor, MAX(at) AS last_at FROM ${EVENT_TABLE}
+        WHERE at > clock_timestamp() - interval '24 hours' GROUP BY actor`)).rows;
+    const lastAt = new Map(recent.filter(row => isMuse(row.actor)).map(row => [row.actor, new Date(row.last_at).toISOString()]));
+    const inHand = who => hands.filter(row => (row.status === 'claimed' && row.claimed_by === who) ||
+        (row.status === 'coding' && (row.coder || row.claimed_by) === who));
+    const muses = mailbox.MUSE_IDS.map(who => {
+        const all = inHand(who);
+        const occupying = all.filter(row => laneOf(row.kind) === lane);
+        return { who, free: !occupying.length || (lane === 'verify' && who === holder), inHand: all.length,
+            occupying: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })),
+            lastActiveAt: lastAt.get(who) || null };
+    });
+    return { lane, muses };
+}
+function alternativesOf(board, exclude = []) {
+    return board.muses.filter(m => m.free && m.lastActiveAt && !exclude.includes(m.who))
+        .sort((a, b) => a.inHand - b.inHand || Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt))
+        .slice(0, 6).map(m => ({ who: m.who, inHand: m.inHand, lastActiveAt: m.lastActiveAt }));
+}
+async function slots(pool, query, holder = null) {
+    const kind = query && query.kind;
+    const who = query && query.who;
+    if (!KINDS.includes(kind) || (who !== undefined && !isMuse(who))) {
+        fail('TASK_SHAPE', { reason: 'slots_query', allowedFields: ['kind', 'who'], example: { kind: 'code', who: 'muse-12' } });
+    }
+    await prepare(pool);
+    const board = await slotBoard(pool, kind, holder);
+    const mine = who ? board.muses.find(m => m.who === who) : null;
+    return { lane: board.lane, ...(mine ? { who: mine } : {}),
+        alternatives: alternativesOf(board, [who, holder].filter(Boolean)),
+        muses: board.muses.filter(m => m.lastActiveAt || m.inHand) };
 }
 
 async function claim(pool, id, actor, now, holder = null) {
@@ -868,7 +914,8 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
         if (task.status !== 'open' && takeover && claimedBy !== takeover) {
             // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
             // non-active state) hands claimedBy over without the TASK_LIMIT check.
-            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, takeover, task.kind, holder, id);
+            // 替代人選不列這張卡現在的人（改派就是要換掉它）
+            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, takeover, task.kind, holder, id, [task.claimed_by, task.coder].filter(Boolean));
             claimedBy = takeover;
         }
         // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
@@ -1201,6 +1248,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         });
     });
     api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
+    // 12/21 急件 3436：改派前先查名額（放在 /:id 前面）
+    api.get('/slots', guard(async (req, res) => res.json({ success: true, ...await slots(getPool(), req.query, await getHolder()) })));
     api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
     api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
         event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
