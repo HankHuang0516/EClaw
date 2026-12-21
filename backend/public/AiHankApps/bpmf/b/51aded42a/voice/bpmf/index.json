@@ -1,5 +1,5 @@
 {
- "version": "bpmf-733fix1",
+ "version": "bpmf-742fix1",
  "files": {
   "爸爸": "bpmf/bpmf-0001.mp3.b64",
   "蘋果": "bpmf/bpmf-0002.mp3.b64",
@@ -52,7 +52,7 @@
   "答對了！摸": "bpmf/bpmf-0049.mp3.b64",
   "答對了！蘋果的ㄆ": "bpmf/bpmf-0050.mp3.b64",
   "答對了！坡": "bpmf/bpmf-0051.mp3.b64",
-  "答對了！衣服的ㄧ": "bpmf/bpmf-0052.mp3.b64",
+  "答對了！衣服的ㄧ": "bpmf/bpmf-0052.mp3",
   "答對了！衣": "bpmf/bpmf-0053.mp3.b64",
   "答對了！兔子的ㄊ": "bpmf/bpmf-0054.mp3.b64",
   "答對了！特": "bpmf/bpmf-0055.mp3.b64",
