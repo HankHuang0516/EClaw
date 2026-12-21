@@ -585,6 +585,20 @@ describe('admin hub: the page reads the answer correctly', () => {
         return { D, calls, clock, net, day: iso => hub.dayIndex(iso) };
     }
 
+    test('正在處理中（12/21 Hank 急件 3333）：標題或說明開頭寫「正在處理中」→ 不算要 Hank 處理', async () => {
+        const {D}=await loadPage();
+        D.inbox={feedback:[],notes:[
+            {ref:'human-commander-escalate-9',state:'human',title:'正在處理中｜請 Mac 合併',note:'正在處理中（Mac 11:46）：CI 跑完就合併｜原請求：…',ask:'請 Mac 合併'},
+            {ref:'human-card9-decision',state:'human',title:'請決定 #9',note:'值班建的',ask:'A／B'},
+        ]};
+        D.computeAlerts(NOW);
+        const by=Object.fromEntries(D.ALERTS.map(a=>[a.ref,a]));
+        expect(by['human-commander-escalate-9']).toMatchObject({sev:'warn',title:'正在處理中：請 Mac 合併',triage:expect.objectContaining({label:'正在處理中',working:true})});
+        expect(by['human-card9-decision']).toMatchObject({sev:'crit',title:'需要你處理：請決定 #9',triage:expect.objectContaining({label:'需要你處理',working:false})});
+        const ranked=D.byUrgency(D.ALERTS);
+        expect(ranked.findIndex(a=>a.ref==='human-card9-decision')).toBeLessThan(ranked.findIndex(a=>a.ref==='human-commander-escalate-9'));
+    });
+
     test('警示直接掛圖（12/21 Hank #350）：每則警示帶自己的圖，沒圖的舊警示是空陣列', async () => {
         const {D}=await loadPage();
         const img=(id,ref)=>({id,ref,filename:'after-'+id+'.webp',size:10,url:'/api/aihankapps/hub/alert-images/'+ref+'/'+id});

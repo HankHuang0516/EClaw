@@ -816,7 +816,7 @@
   D.unmute = type => send('DELETE', API + '/mutes/' + encodeURIComponent(type));
   // 畫面上的順序：要 Hank 處理的排最前面，接著是嚴重、警告、資訊；同一級維持算出來的順序
   D.byUrgency = list => {
-    const rank = a => (a.triage && a.triage.state === 'human' ? 0 : a.sev === 'crit' ? 1 : a.sev === 'warn' ? 2 : 3);
+    const rank = a => (a.triage && a.triage.state === 'human' && !a.triage.working ? 0 : a.sev === 'crit' ? 1 : a.sev === 'warn' ? 2 : 3);
     return list.map((a, i) => [a, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(x => x[0]);
   };
   // ---- 問題回饋與排程判斷（Hank 2026-11-13）-------------------------------------
@@ -827,7 +827,12 @@
     upload: '照片／影片上傳', line: 'LINE 自動收件', person: '人物辨識', app: 'APP 操作或畫面', account: '帳號與登入', health: '實體自我修復失敗' };
   D.TRIAGE = { auto: '排程處理中', human: '需要你處理', done: '排程已結案' };
   const excerpt = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; };
-  const triageOf = n => (n ? { state: n.state, label: D.TRIAGE[n.state], note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
+  // 12/21 Hank（急件 3333）：「以後任何警示正在被處理, 必須要馬上標註"正在處理中", 請 Hank 知悉即可」：
+  //   處理的人在標題或說明最前面寫「正在處理中」→ 標題改「正在處理中：」、標籤「正在處理中」、降成警告，不算要 Hank 處理
+  const WORKING_RE = /^\s*正在處理中/;
+  const workingOf = n => !!(n && n.state === 'human' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
+  const humanTitle = (n, fallback) => workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : '需要你處理：' + (n.title || fallback);
+  const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : D.TRIAGE[n.state], working: workingOf(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
     const inbox = D.inbox || { feedback: [], notes: [] }, notes = {};
     // 看板 #119: 待 Hank 裁決事項一律上警示，附卡號連結與等待時間；已裁決的不再觸發。
@@ -854,7 +859,7 @@
       if (!n) return;
       used[a.ref] = true;
       a.triage = triageOf(n);
-      if (n.state === 'human') { a.sev = 'crit'; a.title = '需要你處理：' + (n.title || a.title); a.ask = n.ask; }
+      if (n.state === 'human') { a.sev = workingOf(n) ? 'warn' : 'crit'; a.title = humanTitle(n, a.title); a.ask = n.ask; }
     });
     // 2. 每則回報一則警示；排程結案的不再顯示
     (inbox.feedback || []).forEach(f => {
@@ -880,7 +885,7 @@
         return;
       }
       if (n.state !== 'human') return;
-      out.push({ id: 'human', sev: 'crit', title: '需要你處理：' + (n.title || ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
+      out.push({ id: 'human', sev: workingOf(n) ? 'warn' : 'crit', title: humanTitle(n, ref), detail: n.ask, ask: n.ask, quote: null, triage: triageOf(n), rule: RULES[14][0],
         app: n.app || null, apps: null, since: n.createdAt || null, go: null, ref: ref, source: '警示處理排程',
         basis: { ref: ref, standalone: n.standalone === true, raisedAt: n.createdAt || null, updatedAt: n.updatedAt || null } });
     });

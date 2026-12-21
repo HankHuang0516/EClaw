@@ -1190,7 +1190,7 @@
     if (!list.length) return '';
     // 邊框顏色跟側邊欄的點一致：只看還沒確認的
     const open = list.filter(x => !isAcked(x)), acked = list.length - open.length;
-    const crit = open.filter(x => x.sev === 'crit').length, warn = open.filter(x => x.sev === 'warn').length, human = open.filter(x => x.triage && x.triage.state === 'human').length;
+    const crit = open.filter(x => x.sev === 'crit').length, warn = open.filter(x => x.sev === 'warn').length, human = open.filter(x => x.triage && x.triage.state === 'human' && !x.triage.working).length;
     const sub = [crit ? crit + ' 件嚴重' : '', warn ? warn + ' 件警告' : '', list.length - crit - warn ? (list.length - crit - warn) + ' 件資訊' : ''].filter(Boolean).join('、') + (human ? '；其中 ' + human + ' 件要你處理' : '') + (acked ? (open.length ? '；另有 ' : '') + acked + ' 件已確認' : '') + '。側邊欄的紅點／黃點是還沒確認的那些';
     return '<section class="card al-app is-' + (crit ? 'crit' : warn ? 'warn' : 'info') + '" id="app-alerts">' + cardHead('這款 APP 的警示', sub) + '<div class="al-list">' + list.map(alertHtml).join('') + '</div></section>';
   }
@@ -1203,7 +1203,7 @@
     const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
     const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +
       '<img src="' + esc(i.url) + '" alt="' + esc(i.filename || '警示附圖') + '" loading="lazy"><span>' + esc(i.filename || '附圖') + '</span></a>').join('') + '</div>' : '';
-    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
+    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
       : (a.rule === '新的問題回饋' ? '<p class="al-tr al-tr-new"><b>排程還沒看過</b><span>警示處理排程每 15 分鐘看一次新的警示。</span></p>' : '');
     const mu = a.muted, members = mu ? '<ul class="al-mu">' + mu.members.map(m => '<li><b>' + esc(m.title) + '</b><span>' + esc(m.detail || '') + '</span>' + (m.since ? '<span class="muted">開始於 <span data-ago="' + m.since + '"></span></span>' : '') + '<code>' + esc(m.ref) + '</code></li>').join('') + '</ul>' : '';
     const muteBtn = mu ? '<button type="button" class="btn" data-act="al-unmute" data-v="' + esc(mu.type) + '" title="這一類警示恢復個別提醒">取消略過</button>'

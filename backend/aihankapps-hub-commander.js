@@ -433,6 +433,16 @@ const VERBS = Object.assign(Object.create(null), {
         return { repo: args.repo, number: args.number, head: args.head.toLowerCase(), prefix: args.prefix,
             ...(args.card === undefined ? {} : { card: args.card }), ...(args.all === true ? { all: true } : {}) };
     },
+    // 12/21 Hank（急件 3333）：「以後任何警示正在被處理, 必須要馬上標註"正在處理中", 請 Hank 知悉即可」：
+    //   值班開始處理一則警示就送 alert.working，Mac 執行器在那則警示的標題、說明最前面標「正在處理中」（原本的說明留在後面）
+    'alert.working': args => {
+        shape(args, ['id', 'note']);
+        if (typeof args.id !== 'string' || !ALERT_ID.test(args.id)) {
+            fieldFail('id', args.id == null ? 'missing_field' : 'invalid_value',
+                { pattern: ALERT_ID.source, example: { id: 'human-card15-decision' } });
+        }
+        return { id: args.id, note: text(args.note, { required: true, max: 300, field: 'note' }) };
+    },
     'alert.resolve': args => {
         shape(args, ['id', 'note']);
         if (typeof args.id !== 'string' || !ALERT_ID.test(args.id)) {
