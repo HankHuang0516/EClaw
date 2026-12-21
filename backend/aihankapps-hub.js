@@ -59,6 +59,7 @@ const hubRetail = require('./aihankapps-hub-retail');
 const hubOps = require('./aihankapps-hub-ops');
 const hubTasks = require('./aihankapps-hub-tasks');
 const hubPrefs = require('./aihankapps-hub-prefs');
+const hubVideoViews = require('./aihankapps-hub-video-views');
 const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
@@ -350,6 +351,7 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
         const sources = {}, latest = { rating: {}, reviews: {}, likes: {}, comments: {}, betaFeedback: {}, feedback: {}, facts: {} };
         let services = [], infra = [];
         let kidsEvents = null;
+        let videoViews = null;
         const eclaw = { users: null, devices: null };
         let apps = [];
         const section = async (id, run) => {
@@ -499,6 +501,16 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
             return { generatedAt: kidsEvents.generatedAt, startedAt: kidsEvents.startedAt };
         }));
 
+        // 兒童爆款影片逐日觀看數 (#712, Hank #333): muse-1 每日送入的逐日
+        // 統計 (POST /video-views)，總覽顯示。讀不到只缺這個 section；
+        // 表還沒建 (還沒第一筆) 是空狀態，不是錯誤，不補假 0。
+        await section('videoViews', () => readOnly(getPool(), async query => {
+            const since = isoDay(dayIndex(today) - 13);
+            const { rows, meta } = await hubVideoViews.readRows(query, since);
+            videoViews = hubVideoViews.buildVideoViews({ rows, meta, today, generatedAt });
+            return { generatedAt, latestDate: videoViews.latestDate };
+        }));
+
         // The hub's own tables are created on first use, so a server that has not recorded a probe yet still answers.
         const ownTables = hubStore.prepare(getPool()).catch(() => null);
 
@@ -548,7 +560,7 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
 
         const accounts = accountRows(apps, eclaw, latest.facts, sources);
         return { success: true, schemaVersion: 1, generatedAt, timeZone: TIME_ZONE, today, apps,
-            daily: { start, days: HISTORY_DAYS, series: daily.toJSON() }, latest, eclaw, services, infra, accounts, inbox, kidsEvents, sources };
+            daily: { start, days: HISTORY_DAYS, series: daily.toJSON() }, latest, eclaw, services, infra, accounts, inbox, kidsEvents, videoViews, sources };
     }
 
     return {
@@ -920,6 +932,11 @@ function createRouters(options) {
     // 看板 #293 item 6 backend batch: recent/pins cross-device sync, per identity.
     hubPrefs.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req) });
+    // 兒童爆款影片逐日觀看數 (看板 #712): muse-1 用通行碼每日送一筆逐日
+    // 統計進總覽；寫入後讓 hub/data 快取失效，下一次讀就是新數字。
+    hubVideoViews.mount(api, { getPool, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        isAdmin: hubAdmin, sessionIdentity: req => passcodeLogin.identityOf(req),
+        todayOf: () => taipeiDay(clock()), onWrite: () => { data.invalidate(); alerts.invalidate(); } });
     // 聊聊代問 (2026-12-15, Hank: 「中樞密鑰應該要也可以讀到聊聊代問的資訊才對」): GET/HEAD /relay answers the pending count
     // and the relay rooms, reduced for an agent, to a hub passcode or the same-origin administrator session, like the
     // task board. Read-only: one read-only transaction, nothing written; see aihankapps-hub-relay.js.

@@ -813,3 +813,30 @@ th[data-tip]{cursor:help}
   .kids-tbl th,.kids-tbl td{padding:8px 4px}
   .kids-ctls .seg button{min-height:44px;padding:6px 14px;font-size:12.5px}
 }
+
+/* ---- 兒童爆款影片觀看數（#712）---- */
+.vv-stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+.vv-stat{flex:1 1 140px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel-2)}
+.vv-stat span{display:block;font-size:12px;color:var(--ink-3)}
+.vv-stat b{display:block;margin-top:4px;font-size:22px}
+.vv-stat em{font-style:normal;font-size:13px}
+.vv-stale{margin-top:10px;font-size:13px;color:var(--crit-ink)}
+.vv-bars{display:flex;gap:8px;align-items:flex-end;margin-top:16px}
+.vv-bar{flex:1;min-width:0;text-align:center}
+.vv-bar-v{font-size:12px;color:var(--ink-2);overflow-wrap:anywhere}
+.vv-bar-track{height:96px;display:flex;align-items:flex-end;justify-content:center;margin-top:6px}
+.vv-bar-track i{display:block;width:min(44px,80%);border-radius:6px 6px 0 0;background:var(--accent)}
+.vv-bar-track i.vv-bar-none{height:3px;background:repeating-linear-gradient(90deg,var(--line-2) 0 6px,transparent 6px 12px)}
+.vv-bar-d{margin-top:6px;font-size:12px;color:var(--ink-3)}
+.vv-bar-x{font-size:12px}
+.vv-tbl{margin-top:12px}
+.vv-code{white-space:nowrap;font-weight:700}
+.vv-title{white-space:normal;overflow-wrap:anywhere}
+.vv-more{min-height:56px;width:100%;margin-top:10px;font-size:15px}
+.vv-missing{margin-top:10px;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
+@media (max-width:640px){
+  .vv-stat{flex-basis:calc(50% - 6px)}
+  .vv-bar-track{height:72px}
+  .vv-tbl{font-size:13px}
+  .vv-tbl th,.vv-tbl td{padding:8px 4px}
+}

@@ -78,7 +78,7 @@
   const D = {
     MIN: MIN, HOUR: HOUR, DAY: DAY, TZ: TZ, METRICS: METRICS, GROUPS: GROUPS, PLATS: PLATS, WISHLIST: WISHLIST, idxOf: idxOf, idxOfIso: idxOfIso, dayT: dayT,
     T0: 0, today: 0, APPS: [], APP: {}, BYKEY: {}, CATS: [], sources: {}, latest: {}, eclaw: {},
-    RAW: {}, opsDaily: {}, ALERTS: [], services: [], infra: [], accounts: [], kidsEvents: null,
+    RAW: {}, opsDaily: {}, ALERTS: [], services: [], infra: [], accounts: [], kidsEvents: null, videoViews: null,
     // hubAt、ops.at：這個頁面讀到那一份資料的時刻。ops.missedAt：最近一次重讀沒連上伺服器的時刻（伺服器有回答就歸零）。
     // ops.failedSince、ops.failedAt：伺服器連續回錯誤的第一次與最近一次（讀到了就歸零）；ops.down：連續回錯誤滿 OPS_DOWN_AFTER，算讀不到。
     // 伺服器替 AI 算警示時只讀這一輪、沒有前面的讀數：讀不到時把這一串失敗的第一次（營運數據伺服器自己記的 failingSince，或排程腳本自己重讀得到的）
@@ -123,6 +123,7 @@
     D.infra = Array.isArray(hub.infra) ? hub.infra : [];
     D.accounts = Array.isArray(hub.accounts) ? hub.accounts : [];
     D.kidsEvents = hub.kidsEvents || null;
+    D.videoViews = hub.videoViews || null;
     D.inbox = hub.inbox && Array.isArray(hub.inbox.feedback) ? hub.inbox : { feedback: [], notes: [], mutes: [], acks: [], days: 30 };
     const start = idxOfIso(hub.daily.start);
     D.histStart = start;
