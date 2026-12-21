@@ -830,7 +830,7 @@
   // 12/21 Hank（急件 3333）：「以後任何警示正在被處理, 必須要馬上標註"正在處理中", 請 Hank 知悉即可」：
   //   處理的人在標題或說明最前面寫「正在處理中」→ 標題改「正在處理中：」、標籤「正在處理中」、降成警告，不算要 Hank 處理
   const WORKING_RE = /^\s*正在處理中/;
-  const workingOf = n => !!(n && n.state === 'human' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
+  const workingOf = n => !!(n && n.state !== 'done' && (WORKING_RE.test(n.title || '') || WORKING_RE.test(n.note || '')));
   const humanTitle = (n, fallback) => workingOf(n) ? '正在處理中：' + String(n.title || fallback).replace(/^\s*正在處理中[｜|：:\s]*/, '') : '需要你處理：' + (n.title || fallback);
   const triageOf = n => (n ? { state: n.state, label: workingOf(n) ? '正在處理中' : D.TRIAGE[n.state], working: workingOf(n), note: n.note, ask: n.ask || null, by: n.by || null, at: n.updatedAt || null } : null);
   function applyInbox(out) {
