@@ -60,6 +60,18 @@ function fakePool(initial = {}) {
                     (task.status === 'coding' && (task.coder ?? task.claimed_by) === args[0])))
                 .map(task => ({ id: task.id, title: task.title, kind: task.kind, status: task.status })));
         }
+        // 12/21 急件 3436：改派前查名額、409 附替代人選
+        if (sql.startsWith('SELECT id, title, kind, status, claimed_by, coder FROM aihankapps_hub_tasks')) {
+            if (!sql.includes("status IN ('claimed', 'coding')") || !sql.includes('NOT COALESCE(routine, false)')) throw new Error('Expected hands-on, non-routine cards');
+            return rows(board.filter(task => ['claimed', 'coding'].includes(task.status) && !task.routine)
+                .map(task => ({ id: task.id, title: task.title, kind: task.kind, status: task.status, claimed_by: task.claimed_by, coder: task.coder })));
+        }
+        if (sql.startsWith('SELECT actor, MAX(at) AS last_at FROM aihankapps_hub_task_events')) {
+            if (!sql.includes("interval '24 hours'") || !sql.includes('GROUP BY actor')) throw new Error('Expected 24-hour activity per actor');
+            const last = new Map();
+            for (const event of events) if (!last.has(event.actor) || last.get(event.actor) < event.at) last.set(event.actor, event.at);
+            return rows([...last].map(([actor, at]) => ({ actor, last_at: at })));
+        }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
             const [taskId, filename, mime, size, bytes, uploadedBy] = args;
             const row = { id: attachments.length + 1, task_id: taskId, filename, mime, size,
@@ -1949,3 +1961,63 @@ describe('12/20 卡點 #216：需求寫了要截圖、卡上 0 個附件，交�
         await move(client, 2, CHECKER, 'awaiting_acceptance', { evidence: '數字全對' }).expect(200);
     });
 });
+
+// 12/21 急件 3436（值班 #3435）：TASK_LIMIT 6 小時 2 次（#702 改配 muse-12、#721 改派 muse-25），PATCH 才回 409，
+// 有一次訊息已先送給新的人。中樞直接算名額：改派前 GET /tasks/slots 先查，409 也附替代人選。
+describe('急件 3436：改派前查名額、撞到 TASK_LIMIT 直接給替代人選', () => {
+    const HOLDER = 'muse-11';
+    const patch = (client, id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+    const board = async () => {
+        const ctx = await setup({ holder: HOLDER });
+        const { client } = ctx;
+        // #1 muse-12 已接（佔 code 名額）；#2 muse-25 已接的營運卡（佔 ops 名額、不佔 code）
+        await create(client, 'commander', { ...BODY, coder: 'muse-12', reviewer: 'muse-9' }).expect(201);
+        await claim(client, 1, 'muse-12').expect(200);
+        await create(client, 'commander', { ...BODY, kind: 'ops', title: '營運卡' }).expect(201);
+        await claim(client, 2, 'muse-25').expect(200);
+        // #3 要改派的寫程式卡：muse-16 接著、卡在 blocked（ACTIVE）
+        await create(client, 'commander', { ...BODY, coder: 'muse-16', reviewer: 'muse-9', title: '要改派的卡' }).expect(201);
+        await claim(client, 3, 'muse-16').expect(200);
+        await move(client, 3, 'muse-16', 'blocked', { note: '影片額度用完' }).expect(200);
+        // muse-30 最近有動靜、手上沒卡（在一張卡上留言）；muse-11 是值班（不列替代）
+        await client.post(API + '/2/note').set(auth('muse-30')).send({ note: '我有空' }).expect(200);
+        await client.post(API + '/2/note').set(auth(HOLDER)).send({ note: '值班巡檢' }).expect(200);
+        return ctx;
+    };
+
+    test('PATCH 改派給名額被佔的人：409 附佔名額的卡與替代人選（這條線有空、最近有動靜，值班與本人不列）', async () => {
+        const { client, pool } = await board();
+        const refused = await patch(client, 3, HOLDER, { coder: 'muse-12', reason: '改派' }).expect(409);
+        expect(refused.body.error).toBe('TASK_LIMIT');
+        const d = refused.body.detail;
+        expect(d.occupyingTasks.map(t => t.id)).toEqual([1]);
+        const alt = d.alternatives.map(a => a.who);
+        expect(alt).toEqual(expect.arrayContaining(['muse-30', 'muse-25']));
+        expect(alt).not.toContain('muse-12');
+        expect(alt).not.toContain(HOLDER);
+        expect(alt).not.toContain('muse-16');   // 這張卡現在的人（改派就是要換掉它）不列
+        expect(alt.indexOf('muse-30')).toBeLessThan(alt.indexOf('muse-25'));   // 手上沒卡的排前面
+        expect(d.hint).toContain('GET /tasks/slots');
+        expect(pool.data.tasks[2].claimed_by).toBe('muse-16');   // 沒改動
+        // 照替代人選改派就成功
+        await patch(client, 3, HOLDER, { coder: alt[0], reason: '照替代人選改派' }).expect(200);
+    });
+
+    test('GET /tasks/slots：改派前先查這個人這條線有沒有空、被哪張佔著、有空的人是誰', async () => {
+        const { client } = await board();
+        const res = await client.get(API + '/slots?kind=code&who=muse-12').set(auth(HOLDER)).expect(200);
+        expect(res.body.lane).toBe('code');
+        expect(res.body.who).toMatchObject({ who: 'muse-12', free: false, inHand: 1 });
+        expect(res.body.who.occupying.map(t => t.id)).toEqual([1]);
+        expect(res.body.alternatives.map(a => a.who)).toEqual(expect.arrayContaining(['muse-30', 'muse-25']));
+        // ops 線：muse-25 被 #2 佔著、muse-12 有空
+        const ops = await client.get(API + '/slots?kind=ops&who=muse-25').set(auth(HOLDER)).expect(200);
+        expect(ops.body.who).toMatchObject({ free: false });
+        expect(ops.body.alternatives.map(a => a.who)).toContain('muse-12');
+        expect(ops.body.alternatives.map(a => a.who)).not.toContain('muse-25');
+        // 參數錯
+        expect((await client.get(API + '/slots?kind=bogus').set(auth(HOLDER)).expect(400)).body.error).toBe('TASK_SHAPE');
+        expect((await client.get(API + '/slots?kind=code&who=nobody').set(auth(HOLDER)).expect(400)).body.error).toBe('TASK_SHAPE');
+    });
+});
+
