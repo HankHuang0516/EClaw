@@ -1190,7 +1190,7 @@
     if (!list.length) return '';
     // 邊框顏色跟側邊欄的點一致：只看還沒確認的
     const open = list.filter(x => !isAcked(x)), acked = list.length - open.length;
-    const crit = open.filter(x => x.sev === 'crit').length, warn = open.filter(x => x.sev === 'warn').length, human = open.filter(x => x.triage && x.triage.state === 'human').length;
+    const crit = open.filter(x => x.sev === 'crit').length, warn = open.filter(x => x.sev === 'warn').length, human = open.filter(x => x.triage && x.triage.state === 'human' && !x.triage.working).length;
     const sub = [crit ? crit + ' 件嚴重' : '', warn ? warn + ' 件警告' : '', list.length - crit - warn ? (list.length - crit - warn) + ' 件資訊' : ''].filter(Boolean).join('、') + (human ? '；其中 ' + human + ' 件要你處理' : '') + (acked ? (open.length ? '；另有 ' : '') + acked + ' 件已確認' : '') + '。側邊欄的紅點／黃點是還沒確認的那些';
     return '<section class="card al-app is-' + (crit ? 'crit' : warn ? 'warn' : 'info') + '" id="app-alerts">' + cardHead('這款 APP 的警示', sub) + '<div class="al-list">' + list.map(alertHtml).join('') + '</div></section>';
   }
@@ -1199,7 +1199,11 @@
     // 問題回饋的原文、排程的判斷、要 Hank 做的事（Hank 2026-11-13「讓我看到需要我怎麼幫忙」）
     const tr = a.triage, quote = a.quote && a.quote !== a.detail ? '<blockquote class="al-q">' + esc(a.quote) + '</blockquote>' : '';
     const ask = a.ask ? '<p class="al-ask"><b>要你做的事</b>' + esc(a.ask) + '</p>' : '';
-    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
+    // 警示直接掛圖（12/21 Hank #350）：縮圖，點開看原圖
+    const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
+    const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +
+      '<img src="' + esc(i.url) + '" alt="' + esc(i.filename || '警示附圖') + '" loading="lazy"><span>' + esc(i.filename || '附圖') + '</span></a>').join('') + '</div>' : '';
+    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
       : (a.rule === '新的問題回饋' ? '<p class="al-tr al-tr-new"><b>排程還沒看過</b><span>警示處理排程每 15 分鐘看一次新的警示。</span></p>' : '');
     const mu = a.muted, members = mu ? '<ul class="al-mu">' + mu.members.map(m => '<li><b>' + esc(m.title) + '</b><span>' + esc(m.detail || '') + '</span>' + (m.since ? '<span class="muted">開始於 <span data-ago="' + m.since + '"></span></span>' : '') + '<code>' + esc(m.ref) + '</code></li>').join('') + '</ul>' : '';
     const muteBtn = mu ? '<button type="button" class="btn" data-act="al-unmute" data-v="' + esc(mu.type) + '" title="這一類警示恢復個別提醒">取消略過</button>'
@@ -1213,7 +1217,7 @@
     const ackUi = decisionUi || (acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
       : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
         '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>');
-    return '<article class="al al-' + (acked ? 'acked' : 'firing') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + ask + quote + triage + plan + members + '</div></div>' +
+    return '<article class="al al-' + (acked ? 'acked' : 'firing') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + ask + gallery + quote + triage + plan + members + '</div></div>' +
       '<div class="al-w"><span class="al-s as-' + (acked ? 'acked' : 'firing') + '">' + (acked ? '已確認' : '觸發中') + '</span><span class="muted">規則：' + esc(a.rule) + '</span>' + (a.since ? '<span class="muted">開始於 <span data-ago="' + a.since + '"></span></span>' : '') +
       (acked && a.ack.at ? '<span class="muted">確認於 <span data-ago="' + a.ack.at + '"></span></span>' : '') + '</div>' +
       '<div class="al-id"><span class="al-id-l">通知 ID</span><code class="al-id-v">' + esc(a.ref) + '</code><button type="button" class="btn-ghost al-id-b" data-act="al-copy" data-v="' + esc(a.ref) + '" aria-label="複製通知 ID ' + esc(a.ref) + '" title="複製通知 ID，貼給 AI 就能查這則通知">' + ico('copy') + '複製</button></div><div class="al-a">' +

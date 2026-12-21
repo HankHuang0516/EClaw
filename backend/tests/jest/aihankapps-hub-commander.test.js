@@ -324,6 +324,17 @@ describe('command queue', () => {
         await sendCmd(client, 'muse-5', 'alert.list', { all: true }).expect(400);
         await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card15-decision', title: '請決定 #15', ask: 'A／B／C' }).expect(201);
         await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'Bad Slug', title: 't', ask: 'a' }).expect(400);
+        // 12/21 Hank #350：alert.raise 可帶卡上的圖（最多 6 張），完整網址收成路徑；別的網址、空陣列、超過 6 張都擋
+        const withImages = await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card748-uiux', title: '注音碰邊框', ask: 'https://eclawbot.com/x\nA／B',
+            images: ['https://eclawbot.com/api/aihankapps/hub/tasks/748/attachments/9301?filename=before.png', '/api/aihankapps/hub/tasks/748/attachments/9302'] }).expect(201);
+        expect(withImages.body.command.args.images).toEqual(['/api/aihankapps/hub/tasks/748/attachments/9301', '/api/aihankapps/hub/tasks/748/attachments/9302']);
+        await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card748-uiux', title: 't', ask: 'a', images: ['https://evil.example/x.png'] }).expect(400);
+        await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card748-uiux', title: 't', ask: 'a', images: [] }).expect(400);
+        // 12/21 急件 3333：alert.working 標「正在處理中」
+        await sendCmd(client, 'muse-5', 'alert.working', { id: 'human-card748-uiux', note: '值班開始處理，派 muse-24 修' }).expect(201);
+        await sendCmd(client, 'muse-5', 'alert.working', { id: 'human-card748-uiux' }).expect(400);
+        await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card748-uiux', title: 't', ask: 'a',
+            images: Array.from({ length: 7 }, (_, i) => '/api/aihankapps/hub/tasks/1/attachments/' + (i + 1)) }).expect(400);
         await sendCmd(client, 'muse-5', 'alert.raise', { slug: 'card15-decision', title: '請決定 #15' }).expect(400);
         await sendCmd(client, 'muse-5', 'alert.resolve', { id: 'fb-eclaw-1557', note: 'Hank 中樞對話 #86 說撤掉' }).expect(201);
         await sendCmd(client, 'muse-5', 'alert.resolve', { id: 'fb-eclaw-1557' }).expect(400);
