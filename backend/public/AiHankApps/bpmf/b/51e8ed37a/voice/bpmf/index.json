@@ -1,5 +1,5 @@
 {
- "version": "bpmf-644fix1",
+ "version": "bpmf-728fix1",
  "files": {
   "爸爸": "bpmf/bpmf-0001.mp3.b64",
   "蘋果": "bpmf/bpmf-0002.mp3.b64",
@@ -45,7 +45,7 @@
   "再看一看圖，想一想": "bpmf/bpmf-0042.mp3.b64",
   "長按兩秒": "bpmf/bpmf-0043.mp3.b64",
   "謝謝您的支持": "bpmf/bpmf-0044.mp3.b64",
-  "心用完了，沒關係！再挑戰一次": "bpmf/bpmf-0045.mp3.b64",
+  "心用完了，沒關係！再挑戰一次": "bpmf/bpmf-0045.mp3",
   "答對了！爸爸的ㄅ": "bpmf/bpmf-0046.mp3.b64",
   "答對了！玻": "bpmf/bpmf-0047.mp3.b64",
   "答對了！媽媽的ㄇ": "bpmf/bpmf-0048.mp3.b64",
@@ -98,7 +98,7 @@
   "答對了！昂": "bpmf/bpmf-0095.mp3.b64",
   "答對了！紫色的ㄗ": "bpmf/bpmf-0096.mp3.b64",
   "答對了！資": "bpmf/bpmf-0097.mp3.b64",
-  "答對了！哥哥的ㄍ": "bpmf/bpmf-0098.mp3.b64",
+  "答對了！哥哥的ㄍ": "bpmf/bpmf-0098.mp3",
   "答對了！哥": "bpmf/bpmf-0099.mp3.b64",
   "答對了！波浪的ㄛ": "bpmf/bpmf-0100.mp3.b64",
   "答對了！喔": "bpmf/bpmf-0101.mp3.b64",
