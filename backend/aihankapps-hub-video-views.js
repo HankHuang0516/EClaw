@@ -1,0 +1,237 @@
+'use strict';
+
+// 看板 #712 (Hank #333): 兒童爆款影片逐日觀看數上中樞總覽。
+// muse-1 每日約 21:00 (Asia/Taipei) 統計 YouTube Shorts 觀看數後，用自己的
+// 中樞通行碼 POST /api/aihankapps/hub/video-views 送一筆逐日統計；總覽
+// 經 /hub/data 的 videoViews 區塊顯示。數字只來自 muse-1 送入的資料，
+// 這裡不產生、不推估任何觀看數：缺日就是缺資料 (null)，不補假 0；
+// 某支影片最新一日沒統計到就標「待統計」，不沿用舊數冒充最新。
+// 寫入只收 muse-1（或管理者 Hank）；格式錯、負數、編號格式不對、
+// 連結不是 YouTube 一律擋下回 400，不寫入任何一列（整批驗證後才寫）。
+
+const express = require('express');
+const mailbox = require('./aihankapps-hub-mailbox');
+
+const TABLE = 'aihankapps_hub_video_views';
+const META_TABLE = 'aihankapps_hub_video_views_meta';
+const CODE_RE = /^[A-Z]-\d{2}$/;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const YT_RE = /^https:\/\/(www\.|m\.)?youtube\.com\/(shorts\/|watch\?v=)[\w-]{6,}/;
+const MAX_VIDEOS = 500;
+const SCHEMA = [
+    `CREATE TABLE IF NOT EXISTS ${TABLE} (
+        day DATE NOT NULL,
+        code TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL DEFAULT '',
+        views BIGINT NOT NULL,
+        likes BIGINT,
+        comments BIGINT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (day, code)
+    )`,
+    `CREATE TABLE IF NOT EXISTS ${META_TABLE} (
+        day DATE PRIMARY KEY,
+        subscribers BIGINT,
+        uploaded_count INT,
+        pending_count INT,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+];
+
+function fail(code, status) {
+    throw Object.assign(new Error(code), { code, status: status || 400 });
+}
+const isCount = v => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+const optCount = v => (v == null ? null : isCount(v) ? v : undefined);
+
+// 整批驗證：任何一列不合規就整批擋下 (VIDEO_VIEWS_SHAPE)，不部分寫入。
+function cleanPayload(body, today) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail('VIDEO_VIEWS_SHAPE');
+    const day = body.date;
+    if (typeof day !== 'string' || !DAY_RE.test(day)) fail('VIDEO_VIEWS_SHAPE');
+    const parsed = new Date(day + 'T00:00:00Z');
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) fail('VIDEO_VIEWS_SHAPE');
+    if (today && day > today) fail('VIDEO_VIEWS_SHAPE'); // 未來日期不收
+    if (!Array.isArray(body.videos) || body.videos.length > MAX_VIDEOS) fail('VIDEO_VIEWS_SHAPE');
+    const seen = new Set();
+    const videos = body.videos.map(v => {
+        if (!v || typeof v !== 'object') fail('VIDEO_VIEWS_SHAPE');
+        if (typeof v.code !== 'string' || !CODE_RE.test(v.code) || seen.has(v.code)) fail('VIDEO_VIEWS_SHAPE');
+        seen.add(v.code);
+        if (!isCount(v.views)) fail('VIDEO_VIEWS_SHAPE');
+        const likes = optCount(v.likes), comments = optCount(v.comments);
+        if (likes === undefined || comments === undefined) fail('VIDEO_VIEWS_SHAPE');
+        const url = typeof v.url === 'string' ? v.url.trim() : '';
+        if (url && !YT_RE.test(url)) fail('VIDEO_VIEWS_SHAPE');
+        const title = typeof v.title === 'string' ? v.title.slice(0, 200) : '';
+        return { code: v.code, title, url, views: v.views, likes, comments };
+    });
+    const subscribers = optCount(body.subscribers);
+    const uploadedCount = optCount(body.uploadedCount);
+    const pendingCount = optCount(body.pendingCount);
+    if (subscribers === undefined || uploadedCount === undefined || pendingCount === undefined) fail('VIDEO_VIEWS_SHAPE');
+    return { date: day, videos, subscribers, uploadedCount, pendingCount };
+}
+
+const DAY_MS = 86400000;
+const dayIndex = iso => Math.floor(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / DAY_MS);
+const isoDay = index => new Date(index * DAY_MS).toISOString().slice(0, 10);
+
+// rows: { day, code, title, url, views, likes, comments, updatedAt }
+// meta: [{ day, subscribers, uploadedCount, pendingCount, updatedAt }]
+// 回傳總覽要的形狀：近 7 天逐日總計（缺日 total=null 不補 0、增減不算）、
+// 最新一日每部（與前一日同編號比增減，前一日沒這支 delta=null）、
+// 已知但最新一日沒統計到的編號列在 missing（待統計），不假 0。
+function buildVideoViews({ rows, meta, today, generatedAt }) {
+    const byDay = new Map();
+    let updatedAt = null;
+    for (const row of rows || []) {
+        if (!row || !DAY_RE.test(row.day || '') || !CODE_RE.test(row.code || '')) continue;
+        const views = Number(row.views);
+        if (!Number.isFinite(views) || views < 0) continue;
+        if (!byDay.has(row.day)) byDay.set(row.day, new Map());
+        byDay.get(row.day).set(row.code, {
+            code: row.code, title: row.title || '', url: row.url || '', views,
+            likes: row.likes == null ? null : Number(row.likes),
+            comments: row.comments == null ? null : Number(row.comments),
+        });
+        const at = row.updatedAt ? new Date(row.updatedAt).getTime() : null;
+        if (at && (!updatedAt || at > updatedAt)) updatedAt = at;
+    }
+    const metaByDay = new Map();
+    for (const m of meta || []) {
+        if (!m || !DAY_RE.test(m.day || '')) continue;
+        metaByDay.set(m.day, m);
+        const at = m.updatedAt ? new Date(m.updatedAt).getTime() : null;
+        if (at && (!updatedAt || at > updatedAt)) updatedAt = at;
+    }
+    const daysWithData = [...byDay.keys()].sort();
+    const latestDate = daysWithData.length ? daysWithData[daysWithData.length - 1] : null;
+    // 近 7 天以「最新有資料那天」為尾（還沒第一筆時以今天為尾，全部缺資料）。
+    const endIso = latestDate || today;
+    const daily = [];
+    for (let i = 6; i >= 0; i--) {
+        const date = isoDay(dayIndex(endIso) - i);
+        const dayMap = byDay.get(date);
+        const total = dayMap ? [...dayMap.values()].reduce((t, v) => t + v.views, 0) : null;
+        daily.push({ date, total, delta: null, count: dayMap ? dayMap.size : 0 });
+    }
+    for (let i = 1; i < daily.length; i++) {
+        if (daily[i].total != null && daily[i - 1].total != null) daily[i].delta = daily[i].total - daily[i - 1].total;
+    }
+    const latestMap = latestDate ? byDay.get(latestDate) : new Map();
+    const prevDate = latestDate ? isoDay(dayIndex(latestDate) - 1) : null;
+    const prevMap = prevDate ? byDay.get(prevDate) : null;
+    const videos = [...latestMap.values()].map(v => {
+        const prev = prevMap ? prevMap.get(v.code) : null;
+        return { ...v, delta: prev ? v.views - prev.views : null };
+    }).sort((a, b) => b.views - a.views || a.code.localeCompare(b.code));
+    const known = new Map();
+    for (const day of daysWithData) for (const v of byDay.get(day).values()) known.set(v.code, v);
+    const missing = [...known.values()].filter(v => !latestMap.has(v.code))
+        .map(v => ({ code: v.code, title: v.title, url: v.url }))
+        .sort((a, b) => a.code.localeCompare(b.code));
+    const latestMeta = latestDate ? metaByDay.get(latestDate) : null;
+    const latestTotal = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].total : null;
+    const latestDelta = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].delta : null;
+    const weekDelta = daily.reduce((t, d) => (d.delta == null ? t : (t || 0) + d.delta), null);
+    return {
+        generatedAt, hasData: latestDate !== null, latestDate, updatedAt,
+        stale: latestDate !== null && today != null && dayIndex(today) - dayIndex(latestDate) > 1,
+        uploadedCount: latestMeta && latestMeta.uploadedCount != null ? Number(latestMeta.uploadedCount) : (latestDate ? latestMap.size : null),
+        pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
+        subscribers: latestMeta && latestMeta.subscribers != null ? Number(latestMeta.subscribers) : null,
+        latestTotal, latestDelta, weekDelta, daily, videos, missing,
+    };
+}
+
+let prepared = null;
+function prepare(pool) {
+    if (!prepared) {
+        prepared = (async () => { for (const sql of SCHEMA) await pool.query(sql); })()
+            .catch(error => { prepared = null; throw error; });
+    }
+    return prepared;
+}
+
+async function writeDay(pool, payload) {
+    await prepare(pool);
+    for (const v of payload.videos) {
+        await pool.query(
+            `INSERT INTO ${TABLE} (day, code, title, url, views, likes, comments, updated_at)
+             VALUES ($1::date, $2, $3, $4, $5, $6, $7, NOW())
+             ON CONFLICT (day, code) DO UPDATE
+               SET title = EXCLUDED.title, url = EXCLUDED.url, views = EXCLUDED.views,
+                   likes = EXCLUDED.likes, comments = EXCLUDED.comments, updated_at = NOW()`,
+            [payload.date, v.code, v.title, v.url, v.views, v.likes, v.comments]);
+    }
+    await pool.query(
+        `INSERT INTO ${META_TABLE} (day, subscribers, uploaded_count, pending_count, updated_at)
+         VALUES ($1::date, $2, $3, $4, NOW())
+         ON CONFLICT (day) DO UPDATE
+           SET subscribers = EXCLUDED.subscribers, uploaded_count = EXCLUDED.uploaded_count,
+               pending_count = EXCLUDED.pending_count, updated_at = NOW()`,
+        [payload.date, payload.subscribers, payload.uploadedCount, payload.pendingCount]);
+    return { date: payload.date, videos: payload.videos.length };
+}
+
+// 讀近 14 天（彙總要最新日、前一日與近 7 天；多讀一週讓缺日看得出來）。
+async function readRows(query, since) {
+    let rows, meta;
+    try {
+        rows = (await query(
+            `SELECT day::text AS day, code, title, url, views, likes, comments, updated_at AS "updatedAt"
+             FROM ${TABLE} WHERE day >= $1::date ORDER BY day, code`, [since])).rows;
+        meta = (await query(
+            `SELECT day::text AS day, subscribers, uploaded_count AS "uploadedCount",
+                    pending_count AS "pendingCount", updated_at AS "updatedAt"
+             FROM ${META_TABLE} WHERE day >= $1::date ORDER BY day`, [since])).rows;
+    } catch (error) {
+        // 表還沒建（muse-1 還沒送過第一筆）不是錯誤：空狀態。
+        if (/relation "aihankapps_hub_video_views(_meta)?" does not exist/.test(error.message)) { rows = []; meta = []; }
+        else throw error;
+    }
+    return { rows, meta };
+}
+
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
+    todayOf, onWrite, version, disabled, log = console } = {}) {
+    const api = express.Router();
+    const reply = (res, status, error) => res.status(status).json({ success: false, error });
+    const guard = work => async (req, res, next) => {
+        try { return await work(req, res, next); }
+        catch (error) {
+            if (error.code === 'VIDEO_VIEWS_SHAPE') return reply(res, 400, 'VIDEO_VIEWS_SHAPE');
+            if (error.code === 'VIDEO_VIEWS_UNAUTHORIZED') return reply(res, 401, 'VIDEO_VIEWS_UNAUTHORIZED');
+            if (error.code === 'VIDEO_VIEWS_FORBIDDEN') return reply(res, 403, 'VIDEO_VIEWS_FORBIDDEN');
+            log.error('[AiHankAppsHub] video-views request failed:', error.message);
+            return reply(res, 503, 'VIDEO_VIEWS_UNAVAILABLE');
+        }
+    };
+    api.use(guard(async (req, res, next) => {
+        const header = req.get('authorization');
+        const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
+        const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
+            || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null);
+        if (actor) req.videoViewsIdentity = actor;
+        else if (await isAdmin?.(req)) req.videoViewsIdentity = 'hank';
+        else fail('VIDEO_VIEWS_UNAUTHORIZED', 401);
+        // 逐日統計只由 muse-1 送（#508 上傳與統計都是 muse-1）；管理者可代送。
+        if (req.videoViewsIdentity !== 'muse-1' && req.videoViewsIdentity !== 'hank') {
+            fail('VIDEO_VIEWS_FORBIDDEN', 403);
+        }
+        if (!isReady()) return reply(res, 503, 'VIDEO_VIEWS_UNAVAILABLE');
+        return next();
+    }));
+    api.post('/', express.json({ limit: '256kb' }), guard(async (req, res) => {
+        const payload = cleanPayload(req.body, typeof todayOf === 'function' ? todayOf() : null);
+        const result = await writeDay(getPool(), payload);
+        if (typeof onWrite === 'function') onWrite();
+        return res.json({ success: true, me: req.videoViewsIdentity, ...result });
+    }));
+    api.use((_req, res) => reply(res, 405, 'VIDEO_VIEWS_METHOD'));
+    router.use('/video-views', api);
+}
+
+module.exports = { SCHEMA, CODE_RE, cleanPayload, buildVideoViews, prepare, writeDay, readRows, mount };

@@ -62,7 +62,7 @@
     sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
     // Hank #239: 警示頁默認篩選「觸發中」不是「全部」；不存 store，重新整理/重新進入都回到觸發中
     alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null,
-    kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d')
+    kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d'), vvAll: false
   };
   if (!KIDS_METRICS.some(m => m[0] === S.kidsMetric)) S.kidsMetric = 'plays';
   if (!KIDS_RANGES.some(r => r[0] === S.kidsRange)) S.kidsRange = '30d';
@@ -657,11 +657,57 @@
       '<b>不是人數：</b>無裝置唯一識別，數字是事件次數，不是人數；同一人在不同瀏覽器／裝置會重複計。<br>' +
       '<b>若讀不到：</b>顯示原因，不顯示假 0。pay_success 為家長自行申報確認，非驗證付款，主表不顯示。</p></section>';
   }
+
+  // ---- 兒童爆款影片觀看數（#712，Hank #333，圖1全寬完整版）-------------------
+  // 數字全部來自 D.videoViews（muse-1 每日逐日統計送入後端）；這裡不產生數字。
+  // 缺日標「缺資料」不補 0、增減不算；最新一日沒統計到的影片標「待統計」。
+  const vvDelta = d => (d == null ? '<span class="muted">—</span>'
+    : d > 0 ? '<span class="kids-up">+' + V.fmtInt(d) + '</span>'
+    : d < 0 ? '<span class="kids-down">' + V.fmtInt(d) + '</span>' : '<span class="kids-flat">0</span>');
+  function videoViewsCardHtml(cls) {
+    const v = D.videoViews;
+    const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-1 每日約 21:00 更新・台北時間）');
+    if (!v) {
+      return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
+        '<p class="empty">正在重新讀取…<br><span class="muted">影片觀看數暫時讀不到，系統會自動重新讀取。</span></p></section>';
+    }
+    if (!v.hasData) {
+      return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
+        '<div class="kids-nodata"><b>還沒有逐日統計</b><br><span class="muted">muse-1 送入第一筆逐日觀看數後，這裡會出現逐日總計與每部影片的觀看數；還沒送入不是 0。</span></div></section>';
+    }
+    const maxTotal = Math.max(1, ...v.daily.map(d => d.total || 0));
+    const bars = v.daily.map(d => '<div class="vv-bar"><div class="vv-bar-v">' +
+      (d.total == null ? '缺資料' : V.fmtInt(d.total)) + '</div><div class="vv-bar-track">' +
+      (d.total == null ? '<i class="vv-bar-none"></i>' : '<i style="height:' + Math.max(3, Math.round(d.total / maxTotal * 100)) + '%"></i>') +
+      '</div><div class="vv-bar-d">' + d.date.slice(5).replace('-', '/') + '</div><div class="vv-bar-x">' + vvDelta(d.delta) + '</div></div>').join('');
+    const shown = S.vvAll ? v.videos : v.videos.slice(0, 10);
+    const rows = shown.map(x => '<tr><td class="vv-code">' + esc(x.code) + '</td><td class="vv-title">' +
+      (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title || x.code) + '</a>' : esc(x.title || x.code)) +
+      '</td><td class="num">' + V.fmtInt(x.views) + '</td><td class="num">' + vvDelta(x.delta) + '</td></tr>').join('');
+    const missing = (v.missing || []).length
+      ? '<p class="vv-missing">待統計（最新一日還沒統計到，不補 0）：' + v.missing.map(x => esc(x.code)).join('、') + '</p>' : '';
+    const stale = v.stale ? '<p class="vv-stale">資料是舊的：最新統計到 ' + esc(v.latestDate) + '，之後還沒有新的逐日統計送入。</p>' : '';
+    return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
+      '<div class="vv-stats">' +
+      '<div class="vv-stat"><span>已上線</span><b>' + num(v.uploadedCount) + ' 支</b></div>' +
+      (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '') +
+      '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + '</em></div>' +
+      '<div class="vv-stat"><span>近 7 天新增</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></div>' +
+      (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
+      '</div>' + stale +
+      '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
+      missing +
+      '<p class="kids-note">最後更新：' + (v.updatedAt ? V.fStamp(v.updatedAt) + '（台北時間）' : '—') +
+      '・逐日統計由 muse-1 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
+  }
   function viewOverview(el) {
     const apps = selApps(), keys = Object.keys(M).filter(D.anyData);
     if (keys.indexOf(S.metric) < 0) S.metric = keys[0] || 'installs';
     el.innerHTML = head('總覽', '所有 APP 現在的狀況，以及這段期間的表現。') + nowStripHtml() + tilesHtml(TILE_KEYS, apps) +
       '<div class="grid">' + kidsEventsCardHtml('c-12') + '</div>' +
+      '<div class="grid">' + videoViewsCardHtml('c-12') + '</div>' +
       '<div class="grid">' + explorerHtml('c-8', keys) + rankHtml(S.metric, 'c-4') + '</div>' + multiplesHtml(apps) + '<div class="grid">' + alertsCardHtml() + freshCardHtml() + '</div><div class="grid">' + accountsCardHtml('c-12') + '</div>';
     mountNow(el); mountTiles(el, apps); mountKidsTrend(); mountExplorer(el, apps); mountMultiples(el);
   }
@@ -1453,6 +1499,7 @@
     'breakdown': soft(v => { S.breakdown = v; }),
     'ex-view': soft(v => { S.exView = v; }),
     'rank-all': soft(() => { S.rankAll = !S.rankAll; }),
+    'vv-all': soft(() => { S.vvAll = !S.vvAll; }),
     'sm-scale': soft(v => { S.smScale = v; }),
     'copy-csv': v => { const c = CH[v]; if (c) copyText(c.csv ? c.csv() : V.csv(c.cfg), '已複製 CSV，可以直接貼到試算表'); else toast('這張圖目前沒有資料可以複製'); },
     'win': v => { S.win = v; store.set('win', v); render(); },

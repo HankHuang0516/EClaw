@@ -59,6 +59,10 @@ function fakePool(overrides = {}) {
         kidsRows: [{ day: '2026-11-09', app: 'chinesewords', event: 'app_open', n: '10' }, { day: '2026-11-09', app: 'chinesewords', event: 'first_complete', n: '1' }, { day: '2026-11-09', app: 'chinesewords', event: 'return', n: '2' },
             { day: '2026-11-10', app: 'chinesewords', event: 'app_open', n: '12' }, { day: '2026-11-10', app: 'chinesewords', event: 'first_complete', n: '2' }, { day: '2026-11-10', app: 'chinesewords', event: 'return', n: '5' }],
         kidsFirst: [{ app: 'chinesewords', first: '2026-11-09' }],
+        // 兒童爆款影片逐日觀看數（#712）：muse-1 送入的逐日統計
+        vvRows: [{ day: '2026-11-09', code: 'B-07', title: '律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 100, likes: 3, comments: 0, updatedAt: new Date(NOW - 86400000) },
+            { day: '2026-11-10', code: 'B-07', title: '律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 130, likes: 4, comments: 1, updatedAt: new Date(NOW) }],
+        vvMeta: [{ day: '2026-11-10', subscribers: 42, uploadedCount: 101, pendingCount: 44, updatedAt: new Date(NOW) }],
         hubDaily: [{ app_id: 'alpha', metric: 'activeUsers', day: '2026-11-08', value: 4 }, { app_id: 'alpha', metric: 'activeUsers', day: '2026-11-09', value: 6 },
             { app_id: 'alpha', metric: 'bogus', day: '2026-11-09', value: 9 }, { app_id: 'ghost', metric: 'plays', day: '2026-11-09', value: 9 }],
         hubFacts: [{ app_id: 'alpha', key: 'playersTotal', value: { label: '玩家總數', value: 12, unit: '人', order: 10 }, source: 'rebound', observed_at: new Date(NOW - 3600000) },
@@ -82,6 +86,7 @@ function fakePool(overrides = {}) {
         if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
         const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
+            : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'
             : sql.includes('FROM kids_event_daily') ? (sql.includes('GROUP BY day') ? 'kidsRows' : 'kidsFirst')
             : sql.includes('MIN(day)') ? 'trafficFirst' : sql.includes('FROM app_portfolio_traffic_daily') ? 'trafficRows'
             : sql.includes('FROM app_portfolio_likes') ? 'likes' : sql.includes('FROM app_portfolio_comments') ? 'comments' : sql.includes('FROM app_portfolio_beta_feedback') ? 'beta'
@@ -295,7 +300,7 @@ describe('admin hub: the data answer', () => {
         const body = res.body, s = body.daily.series;
         expect([body.success, body.schemaVersion, body.generatedAt, body.timeZone, body.today]).toEqual([true, 1, NOW, 'Asia/Taipei', TODAY]);
         expect(body.daily).toMatchObject({ start: START, days: hub.HISTORY_DAYS });
-        expect(Object.values(body.sources).map(x => x.ok)).toEqual(new Array(13).fill(true));
+        expect(Object.values(body.sources).map(x => x.ok)).toEqual(new Array(14).fill(true));
 
         // catalog: only what the portfolio already shows, with unsafe values dropped
         expect(body.apps.map(a => a.id)).toEqual(['alpha', 'com.example.beta', 'gamma']);
@@ -370,11 +375,11 @@ describe('admin hub: the data answer', () => {
     test('every database read is read-only, time-limited, and gives its connection back', async () => {
         const { app, pool } = mount();
         await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
-        expect(pool.connected).toBe(11);
-        expect(pool.released).toBe(11);
-        expect(pool.log.filter(sql => sql === 'BEGIN READ ONLY')).toHaveLength(11);
-        expect(pool.log.filter(sql => sql === 'SET LOCAL statement_timeout = 8000')).toHaveLength(11);
-        expect(pool.log.filter(sql => sql === 'COMMIT')).toHaveLength(11);
+        expect(pool.connected).toBe(12); // #712 videoViews section 多一條唯讀連線
+        expect(pool.released).toBe(12);
+        expect(pool.log.filter(sql => sql === 'BEGIN READ ONLY')).toHaveLength(12);
+        expect(pool.log.filter(sql => sql === 'SET LOCAL statement_timeout = 8000')).toHaveLength(12);
+        expect(pool.log.filter(sql => sql === 'COMMIT')).toHaveLength(12);
         expect(pool.log.join('\n')).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|TRUNCATE)\b/);
         // outside those transactions only the hub's own tables are prepared, once
         expect(pool.direct.map(sql => sql.split('(')[0].trim())).toEqual(['aihankapps_hub_probes', 'aihankapps_hub_daily', 'aihankapps_hub_facts', 'aihankapps_hub_sources', 'aihankapps_hub_infra'].map(t => 'CREATE TABLE IF NOT EXISTS ' + t)
@@ -401,7 +406,7 @@ describe('admin hub: the data answer', () => {
         const res = await as((await request(app)).get('/api/aihankapps/hub/data'), 'admin');
         expect(res.status).toBe(200);
         const ok = Object.fromEntries(Object.entries(res.body.sources).map(([id, value]) => [id, value.ok]));
-        expect(ok).toEqual({ catalog: true, store: false, traffic: true, community: true, feedback: true, eclaw: true, eclawChat: false, dreambuddy: false, eclawPayments: true, kidsEvents: true, imports: true, services: true, inbox: true });
+        expect(ok).toEqual({ catalog: true, store: false, traffic: true, community: true, feedback: true, eclaw: true, eclawChat: false, dreambuddy: false, eclawPayments: true, kidsEvents: true, videoViews: true, imports: true, services: true, inbox: true });
         expect(res.body.sources.eclawChat).toEqual({ ok: false });            // no error text leaves the server
         expect(res.body.daily.series.googleInstalls).toBeUndefined();
         expect(res.body.daily.series.eclawMessages).toBeUndefined();
@@ -430,17 +435,17 @@ describe('admin hub: the data answer', () => {
         const chatScans = () => pool.log.filter(sql => sql.includes('FROM chat_messages')).length;
         const [a, b] = await Promise.all([routers.data.load(), routers.data.load()]);
         expect(a).toBe(b);
-        expect([pool.connected, chatScans()]).toEqual([11, 1]);
+        expect([pool.connected, chatScans()]).toEqual([12, 1]);
         state.clock = NOW + 119000;
         expect(await routers.data.load()).toBe(a);
-        expect(pool.connected).toBe(11);
+        expect(pool.connected).toBe(12);
         const forced = await routers.data.load({ fresh: true });               // rebuilt, but the chat rows are still fresh enough
         expect(forced).not.toBe(a);
-        expect([pool.connected, chatScans()]).toEqual([21, 1]);
+        expect([pool.connected, chatScans()]).toEqual([23, 1]);
         expect(forced.daily.series.eclawMessages.eclawbot.v.at(-1)).toBe(7);
         state.clock = NOW + 10 * 60000 + 1000;
         await routers.data.load();
-        expect([pool.connected, chatScans()]).toEqual([32, 2]);
+        expect([pool.connected, chatScans()]).toEqual([35, 2]);
     });
 
     test('the small pieces: days, daily slots, report and catalog parsing', () => {
@@ -491,6 +496,10 @@ describe('admin hub: kids events section (#431)', () => {
         expect(bpmf.totals).toEqual({ plays: { today: null, d7: null, d30: null }, completes: { today: null, d7: null, d30: null }, returns: { today: null, d7: null, d30: null } });
         expect(bpmf.daily.plays.every(v => v === null)).toBe(true);
         expect(res.body.sources.kidsEvents).toMatchObject({ ok: true, startedAt: '2026-11-09' });
+        // #712 影片觀看數 ride the same answer
+        expect(res.body.sources.videoViews).toMatchObject({ ok: true, latestDate: TODAY });
+        expect(res.body.videoViews).toMatchObject({ hasData: true, latestDate: TODAY, latestTotal: 130, latestDelta: 30, uploadedCount: 101, pendingCount: 44 });
+        expect(res.body.videoViews.videos).toEqual([expect.objectContaining({ code: 'B-07', views: 130, delta: 30 })]);
     });
 
     test('buildKidsEvents ignores other apps and other events, and sums a window only over known days', () => {
