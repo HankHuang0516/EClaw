@@ -590,7 +590,12 @@
       // Permission polling continues while editing (handover must be noticed); a successful
       // poll just does not rebuild under the in-progress edit (typed text + focus survive).
       try {
-        const data = await chatApi('/commander/chat?since=' + chatSeq);
+        // Hank #358 (看板 #759): first load / reload (chatSeq 0) omits since so
+        // the server returns the latest 200; later polls send since for the
+        // incremental batch. Sending since=0 returned the oldest 200 and a
+        // reload landed on message #200.
+        const data = await chatApi(chatSeq > 0
+          ? '/commander/chat?since=' + chatSeq : '/commander/chat');
         if (disposed) return;
         // #482: server deployed a new version — refresh stale pages, but never
         // while editing or with unsent input (keep old version so a later poll retries).

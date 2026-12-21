@@ -1054,9 +1054,19 @@ async function listChat(pool, actor, query) {
         return { holder: row.holder || null, me: chatAuthor(actor, row.holder) || actor, appVersion: APP_VERSION, versions };
     }
     if (keys.some(k => k !== 'since') || (query.since !== undefined && !/^\d+$/.test(query.since))) fail('COMMANDER_SHAPE');
+    // Hank #358 (看板 #759): no since = first load / reload, return the LATEST
+    // 200 (presented oldest-first), not the oldest 200 — a reload used to land
+    // on message #200 with the newest messages absent. An explicit since keeps
+    // the incremental contract (seq > since, ASC, LIMIT 200) so polling and
+    // the wake-up poller never jump past pending messages.
     const since = query.since === undefined ? 0 : Number(query.since);
-    const rows = (await pool.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} WHERE seq > $1 ORDER BY seq ASC LIMIT 200`,
-        [since])).rows;
+    const rows = query.since === undefined
+        ? (await pool.query(`SELECT id, seq, author, body, created_at, edited_at, seen_by, seen_at,
+               image_type, image_size, quote_id, quote_author, quote_excerpt FROM (
+               SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} ORDER BY seq DESC LIMIT 200
+           ) latest ORDER BY seq ASC`)).rows
+        : (await pool.query(`SELECT ${CHAT_COLUMNS} FROM ${CHAT_TABLE} WHERE seq > $1 ORDER BY seq ASC LIMIT 200`,
+            [since])).rows;
     const counts = await chatEditCounts(pool, rows.map(r => Number(r.id)));
     // Report this batch's last seq, never the table max: with >200 pending the reader
     // would jump past the rest and never see them (the wake-up poller included).

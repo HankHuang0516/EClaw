@@ -176,6 +176,11 @@ function fakePool({ notesTableMissing = false, usage = { 'muse-5': { leftPct: 80
                 .sort((a, b) => b.id - a.id)[0];
             return rows(hit ? [hit] : []);
         }
+        if (sql.includes('ORDER BY seq DESC LIMIT 200')) {
+            // #759 no-since first load: latest 200, presented oldest-first.
+            return rows([...data.chat].sort((a, b) => b.seq - a.seq).slice(0, 200)
+                .sort((a, b) => a.seq - b.seq));
+        }
         if (sql.includes('FROM aihankapps_hub_commander_chat WHERE seq')) {
             return rows(data.chat.filter(m => m.seq > args[0]).sort((a, b) => a.seq - b.seq).slice(0, 200));
         }
@@ -1009,6 +1014,31 @@ describe('commander chat (#43)', () => {
         await client.get(chat).set(auth('muse-5')).expect(403);
         await client.post(chat).set(auth('muse-5')).send({ body: '還在嗎' }).expect(403);
         await client.get(chat).set(auth('muse-6')).expect(200);
+    });
+
+    test('#759 no since returns latest 200, explicit since stays incremental', async () => {
+        const { client, pool } = await seatedChat();
+        for (let i = 1; i <= 250; i++) {
+            pool.data.chat.push({ id: i, seq: i, author: 'hank', body: 'm' + i,
+                created_at: new Date(EPOCH + i * 1000), edited_at: null,
+                seen_by: null, seen_at: null, image: null, image_type: null,
+                image_size: null, quote_id: null, quote_author: null, quote_excerpt: null });
+        }
+        pool.data.chatSeq = 250;
+        // First load / reload: latest 200 including the newest message.
+        const first = await client.get(chat).set(auth('admin')).expect(200);
+        expect(first.body.messages).toHaveLength(200);
+        expect(first.body.messages[0].id).toBe(51);
+        expect(first.body.messages[199].id).toBe(250);
+        expect(first.body.seq).toBe(250);
+        // Explicit since is unchanged: next incremental batch, cursor not skipped.
+        const inc = await client.get(chat + '?since=240').set(auth('admin')).expect(200);
+        expect(inc.body.messages.map(m => m.id)).toEqual([241, 242, 243, 244, 245, 246, 247, 248, 249, 250]);
+        expect(inc.body.seq).toBe(250);
+        const fromZero = await client.get(chat + '?since=0').set(auth('console')).expect(200);
+        expect(fromZero.body.messages).toHaveLength(200);
+        expect(fromZero.body.messages[0].id).toBe(1);
+        expect(fromZero.body.seq).toBe(200);
     });
 
     test('#315 hourly narrow endpoint: any signed-in identity reads only latest duty report, chat stays closed', async () => {
