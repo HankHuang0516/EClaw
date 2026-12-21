@@ -1,5 +1,5 @@
 {
- "version": "bpmf-742fix1",
+ "version": "bpmf-740fix2",
  "files": {
   "爸爸": "bpmf/bpmf-0001.mp3.b64",
   "蘋果": "bpmf/bpmf-0002.mp3.b64",
@@ -24,7 +24,7 @@
   "杯子": "bpmf/bpmf-0021.mp3.b64",
   "西瓜": "bpmf/bpmf-0022.mp3.b64",
   "火車": "bpmf/bpmf-0023.mp3.b64",
-  "獅子": "bpmf/bpmf-0024.mp3.b64",
+  "獅子": "bpmf/bpmf-0024.mp3",
   "紫色": "bpmf/bpmf-0025.mp3.b64",
   "糖果": "bpmf/bpmf-0026.mp3.b64",
   "哥哥": "bpmf/bpmf-0027.mp3.b64",
@@ -71,7 +71,7 @@
   "答對了！喝水的ㄏ": "bpmf/bpmf-0068.mp3.b64",
   "答對了！喝": "bpmf/bpmf-0069.mp3.b64",
   "答對了！蛋糕的ㄢ": "bpmf/bpmf-0070.mp3.b64",
-  "答對了！安": "bpmf/bpmf-0071.mp3.b64",
+  "答對了！安": "bpmf/bpmf-0071.mp3",
   "答對了！魚的ㄩ": "bpmf/bpmf-0072.mp3",
   "答對了！魚": "bpmf/bpmf-0073.mp3.b64",
   "答對了！飛機的ㄈ": "bpmf/bpmf-0074.mp3.b64",
@@ -85,7 +85,7 @@
   "答對了！草莓的ㄘ": "bpmf/bpmf-0082.mp3.b64",
   "答對了！次": "bpmf/bpmf-0083.mp3.b64",
   "答對了！白鵝的ㄜ": "bpmf/bpmf-0084.mp3.b64",
-  "答對了！鵝": "bpmf/bpmf-0085.mp3.b64",
+  "答對了！鵝": "bpmf/bpmf-0085.mp3",
   "答對了！西瓜的ㄒ": "bpmf/bpmf-0086.mp3.b64",
   "答對了！西": "bpmf/bpmf-0087.mp3.b64",
   "答對了！杯子的ㄟ": "bpmf/bpmf-0088.mp3.b64",
