@@ -422,7 +422,7 @@
     ['後台空間快滿', '每一個有空間的後台服務', '用量超過 80%（95% 以上算嚴重）', 'warn'],
     ['後台部署失敗', '每一個後台服務', '最新一次部署失敗或執行中當掉', 'crit'],
     ['需要人為介入', 'Wishlist.ai 上架排程', '排程回報它自己解不了的問題（要重新登入、手動通過驗證、金鑰失效、需要決定）', 'crit'],
-    ['新的問題回饋', '每一款 APP 的問題回饋（APP 內、LINE、作品集內測回饋）', '近 30 天收到、排程還沒結案的回報；排程看過後會寫下判斷', 'warn'],
+    ['新的問題回饋', '每一款 APP 的問題回饋（APP 內、LINE、作品集內測回饋、兒童 App 家長頁意見回饋）', '近 30 天收到、排程還沒結案的回報；兒童 App 家長頁意見回饋一送出就是急件（crit），值班開始處理（alert.working）後降警告、看過降資訊、結案消失；其他回報排程看過後會寫下判斷', 'crit'],
     ['排程請你處理', '警示處理排程（每 15 分鐘看一次所有警示）', '排程判斷這件事只有你能處理，會寫明要你做什麼', 'crit'],
     ['已略過的類似警告', '你按過「以後略過類似警告」的那一類警示', '同一類的警示合併成這一則、等級是資訊，不再個別提醒；可以取消略過', 'info'],
     ['拾光帳號空間快滿', '拾光AI雲端相簿的每個帳號', '已存原檔加等待中的照片超過每帳號上限的 90%（滿了算嚴重）', 'warn'],
@@ -822,7 +822,7 @@
   // ---- 問題回饋與排程判斷（Hank 2026-11-13）-------------------------------------
   // 每則近 30 天的回報都是一則警示，直到警示處理排程把它結案；排程對任何一則警示的判斷都附在那則警示上：
   // auto＝排程處理中或會自己恢復；human＝只有 Hank 能處理（升成嚴重，寫明要他做什麼）；done＝排程已結案。
-  const FB_SOURCE = { eclaw: 'APP 內回報', 'eclaw-health': '被動健康檢查', fraud: 'APP 內回報', beta: '作品集內測回饋', 'timehut-app': 'APP 內回報', 'timehut-line': 'LINE 問題回饋', 'stray-map-web': '網頁回饋', discord: 'Discord 問題回報' };
+  const FB_SOURCE = { eclaw: 'APP 內回報', 'eclaw-health': '被動健康檢查', fraud: 'APP 內回報', beta: '作品集內測回饋', 'timehut-app': 'APP 內回報', 'timehut-line': 'LINE 問題回饋', 'stray-map-web': '網頁回饋', discord: 'Discord 問題回報', 'parent-web': '家長頁意見回饋' };
   const FB_CATEGORY = { bug: '錯誤', feature: '建議', question: '問題', operation: '操作', rules: '規則', dialogue: '對話', art: '美術', balance: '平衡', other: '其他',
     upload: '照片／影片上傳', line: 'LINE 自動收件', person: '人物辨識', app: 'APP 操作或畫面', account: '帳號與登入', health: '實體自我修復失敗' };
   D.TRIAGE = { auto: '排程處理中', human: '需要你處理', done: '排程已結案' };
@@ -869,8 +869,15 @@
       const app = D.BYKEY[f.app], name = app ? app.short : f.app, cat = FB_CATEGORY[f.category] || (f.category && f.source !== 'beta' ? f.category : '');
       const what = (FB_SOURCE[f.source] || '問題回饋') + (cat ? '・' + cat : '') + (f.rating ? '・' + f.rating + ' 星' : '');
       const human = n && n.state === 'human';
-      out.push({ id: 'feedback-' + f.source, sev: human ? 'crit' : n ? 'info' : 'warn', title: (human ? '需要你處理：' + (n.title || name + ' 的問題回饋') : name + ' 問題回饋：' + what),
-        detail: human ? n.ask : excerpt(f.text, 140) || '（沒有文字）', quote: f.text || null, ask: human ? n.ask : null, triage: triageOf(n), rule: RULES[13][0], app: f.app, apps: null,
+      // #765 Hank #362：兒童 App 家長頁意見回饋一送出就是急件，未處理前 crit 即時跳警示通知值班，
+      // 不等巡檢慢慢列 warn；值班 alert.working（正在處理中）降 warn、看過（auto）降 info、done 消失。
+      // 警示含 App/分類/送出時間/回饋編號/查看位置；聯絡方式（reporter）不進警示任何欄位。
+      const parentWeb = f.source === 'parent-web';
+      const sev = human ? 'crit' : parentWeb && !n ? 'crit' : parentWeb && workingOf(n) ? 'warn' : n ? 'info' : 'warn';
+      const atText = f.at ? new Date(f.at + TZ).toISOString().slice(0, 16).replace('T', ' ') : '';
+      const parentDetail = '送出時間 ' + atText + '（Asia/Taipei）・回饋編號 ' + f.ref + '・查看位置：中樞警示頁本則（quote 為回饋原文）。' + (excerpt(f.text, 140) || '（沒有文字）');
+      out.push({ id: 'feedback-' + f.source, sev: sev, title: (human ? '需要你處理：' + (n.title || name + ' 的問題回饋') : parentWeb && !n ? '急件・新意見回饋：' + name + '・' + (cat || '未分類') : name + ' 問題回饋：' + what),
+        detail: human ? n.ask : parentWeb ? parentDetail : excerpt(f.text, 140) || '（沒有文字）', quote: f.text || null, ask: human ? n.ask : null, triage: triageOf(n), rule: RULES[13][0], app: f.app, apps: null,
         since: f.at || null, go: null, ref: f.ref, source: '問題回饋（' + (FB_SOURCE[f.source] || f.source) + '）',
         basis: Object.assign({ source: f.source, category: f.category || null, version: f.version || null, channel: f.channel || null, rating: f.rating || null, hasImage: f.hasImage === true, receivedAt: f.at || null },
           f.entity ? { entity: f.entity, reports24h: f.count } : {}) });
