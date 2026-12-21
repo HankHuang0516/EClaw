@@ -14,7 +14,8 @@ const mailbox = require('./aihankapps-hub-mailbox');
 
 const TABLE = 'aihankapps_hub_video_views';
 const META_TABLE = 'aihankapps_hub_video_views_meta';
-const CODE_RE = /^[A-Z]-\d{2}$/;
+// 一般編號 A-01 形式；試跑三支原編號 T01/T02/T03（#508）照原樣接受，不改名。
+const CODE_RE = /^(?:[A-Z]-\d{2}|T\d{2})$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const YT_RE = /^https:\/\/(www\.|m\.)?youtube\.com\/(shorts\/|watch\?v=)[\w-]{6,}/;
 const MAX_VIDEOS = 500;
@@ -136,10 +137,15 @@ function buildVideoViews({ rows, meta, today, generatedAt }) {
     const latestTotal = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].total : null;
     const latestDelta = daily.length && daily[daily.length - 1].date === latestDate ? daily[daily.length - 1].delta : null;
     const weekDelta = daily.reduce((t, d) => (d.delta == null ? t : (t || 0) + d.delta), null);
+    const uploadedCount = latestMeta && latestMeta.uploadedCount != null ? Number(latestMeta.uploadedCount) : (latestDate ? latestMap.size : null);
+    // 已上線但最新一日表內與已知待統計都沒有的支數：畫面要交代總計未含，
+    // 不能讓「已上線 101、表內 98、總計少一截」無聲發生（#712 退回 A）。
+    const unaccountedCount = uploadedCount != null && latestDate
+        ? Math.max(0, uploadedCount - latestMap.size - missing.length) : null;
     return {
         generatedAt, hasData: latestDate !== null, latestDate, updatedAt,
         stale: latestDate !== null && today != null && dayIndex(today) - dayIndex(latestDate) > 1,
-        uploadedCount: latestMeta && latestMeta.uploadedCount != null ? Number(latestMeta.uploadedCount) : (latestDate ? latestMap.size : null),
+        uploadedCount, unaccountedCount,
         pendingCount: latestMeta && latestMeta.pendingCount != null ? Number(latestMeta.pendingCount) : null,
         subscribers: latestMeta && latestMeta.subscribers != null ? Number(latestMeta.subscribers) : null,
         latestTotal, latestDelta, weekDelta, daily, videos, missing,

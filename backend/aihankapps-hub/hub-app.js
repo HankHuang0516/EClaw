@@ -686,19 +686,23 @@
       '</td><td class="num">' + V.fmtInt(x.views) + '</td><td class="num">' + vvDelta(x.delta) + '</td></tr>').join('');
     const missing = (v.missing || []).length
       ? '<p class="vv-missing">待統計（最新一日還沒統計到，不補 0）：' + v.missing.map(x => esc(x.code)).join('、') + '</p>' : '';
+    const unaccounted = v.unaccountedCount > 0
+      ? '<p class="vv-missing">待統計：已上線 ' + V.fmtInt(v.uploadedCount) + ' 支，表內 ' + V.fmtInt(v.videos.length) +
+        ' 支，尚有 ' + V.fmtInt(v.unaccountedCount) + ' 支未送入逐日統計；最新一日總觀看未含這 ' +
+        V.fmtInt(v.unaccountedCount) + ' 支，不補 0。</p>' : '';
     const stale = v.stale ? '<p class="vv-stale">資料是舊的：最新統計到 ' + esc(v.latestDate) + '，之後還沒有新的逐日統計送入。</p>' : '';
     return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
       '<div class="vv-stats">' +
       '<div class="vv-stat"><span>已上線</span><b>' + num(v.uploadedCount) + ' 支</b></div>' +
       (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '') +
-      '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + '</em></div>' +
+      '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
       '<div class="vv-stat"><span>近 7 天新增</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></div>' +
       (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
       '</div>' + stale +
       '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
       '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
       (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
-      missing +
+      missing + unaccounted +
       '<p class="kids-note">最後更新：' + (v.updatedAt ? V.fStamp(v.updatedAt) + '（台北時間）' : '—') +
       '・逐日統計由 muse-1 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
   }

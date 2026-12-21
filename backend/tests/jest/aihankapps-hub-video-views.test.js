@@ -24,6 +24,7 @@ describe('cleanPayload (#712)', () => {
         ['negative views', { ...good, videos: [{ code: 'B-07', views: -1 }] }],
         ['fractional views', { ...good, videos: [{ code: 'B-07', views: 1.5 }] }],
         ['bad code', { ...good, videos: [{ code: 'XX-1', views: 1 }] }],
+        ['bad code no dash non-trial', { ...good, videos: [{ code: 'A01', views: 1 }] }],
         ['duplicate code', { ...good, videos: [{ code: 'B-07', views: 1 }, { code: 'B-07', views: 2 }] }],
         ['non-youtube url', { ...good, videos: [{ code: 'B-07', views: 1, url: 'https://example.com/x' }] }],
         ['future date', { ...good, date: '2026-12-22' }],
@@ -75,6 +76,30 @@ describe('buildVideoViews (#712)', () => {
         expect(out2.latestDelta).toBe(30);
         expect(out2.weekDelta).toBe(30);
         expect(out2.stale).toBe(true); // 最新統計落後今天超過一天
+    });
+    test('trial codes T01-T03 accepted as-is; unaccounted gap is surfaced', () => {
+        const payload = vv.cleanPayload({
+            date: '2026-12-21', uploadedCount: 101, pendingCount: 51,
+            videos: [
+                { code: 'T01', views: 8 }, { code: 'T02', views: 6 }, { code: 'T03', views: 7 },
+            ],
+        }, '2026-12-21');
+        expect(payload.videos.map(v => v.code)).toEqual(['T01', 'T02', 'T03']);
+        const full = vv.buildVideoViews({
+            rows: payload.videos.map(v => ({ day: '2026-12-21', ...v })),
+            meta: [{ day: '2026-12-21', uploadedCount: 3, pendingCount: 51 }],
+            today: '2026-12-21', generatedAt: 1,
+        });
+        expect(full.latestTotal).toBe(21);
+        expect(full.unaccountedCount).toBe(0);
+        // 101 已上線、表內 98、已知待統計 0：差 3 支必須交代，不能無聲
+        const gap = vv.buildVideoViews({
+            rows: [{ day: '2026-12-21', code: 'I-05', views: 422 }],
+            meta: [{ day: '2026-12-21', uploadedCount: 101, pendingCount: 51 }],
+            today: '2026-12-21', generatedAt: 1,
+        });
+        expect(gap.unaccountedCount).toBe(100);
+        expect(out.unaccountedCount).toBe(98); // 101 - 表內2 - 待統計1
     });
     test('no rows is empty state, not zeros', () => {
         const empty = vv.buildVideoViews({ rows: [], meta: [], today: '2026-12-21', generatedAt: 1 });
