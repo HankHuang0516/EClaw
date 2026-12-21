@@ -251,3 +251,43 @@ describe('parent feedback (#384)', () => {
         ]) expect(() => inbox.validateParentFeedback(bad)).toThrow(/^FEEDBACK_/);
     });
 });
+
+describe('parent feedback alert severity (#765)', () => {
+    const fs = require('fs'), path = require('path'), vm = require('vm');
+    async function alertsFor(notes) {
+        const at = Date.UTC(2026, 11, 21, 9, 20);
+        const hub = { success: true, generatedAt: at, today: '2026-12-21', sources: {}, latest: {}, eclaw: {}, services: [], infra: [], accounts: [],
+            apps: [{ id: 'bpmf', name: '幼稚園ㄅㄆㄇ', category: '工具', platforms: [{ public: true }] },
+                   { id: 'chinesewords', name: '國小國語', category: '工具', platforms: [{ public: true }] }],
+            daily: { start: '2026-12-21', series: {} },
+            inbox: { feedback: [{ ref: 'fb-parent-web-test1', source: 'parent-web', app: 'bpmf', category: '其他',
+                        text: '測試回饋內容', version: 'abc1234', channel: '#/parent 390x844', reporter: 'secret-contact', hasImage: false, at }],
+                     notes, mutes: [], acks: [], days: 30 } };
+        const stub = async url => ({ ok: true, status: 200, json: async () => url.includes('/hub/data') ? hub
+            : url.includes('/ops/catalog') ? { success: true, series: [] }
+            : url.includes('/ops/latest') ? { success: true, serverNow: at, status: { workers: [] } }
+            : url.includes('/hub/services') ? { success: true, services: [] } : { success: true, series: {} } });
+        const sandbox = { window: {}, fetch: stub, encodeURIComponent, Date: class extends Date { static now() { return at; } } };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-data.js'), 'utf8'), sandbox);
+        await sandbox.window.HubData.load();
+        return sandbox.window.HubData.ALERTS.filter(a => a.ref === 'fb-parent-web-test1');
+    }
+    test('unseen parent feedback is crit immediately, with app/category/time/ref, no contact leak', async () => {
+        const [a] = await alertsFor([]);
+        expect(a).toBeDefined();
+        expect(a.sev).toBe('crit');
+        expect(a.title).toContain('幼稚園ㄅㄆㄇ');
+        expect(a.title).toContain('其他');
+        expect(a.detail).toContain('fb-parent-web-test1');
+        expect(JSON.stringify(a)).not.toContain('secret-contact');
+    });
+    test('working/auto note downgrades, done hides', async () => {
+        const base = { ref: 'fb-parent-web-test1', title: null, ask: null, standalone: false, by: 'duty', createdAt: 1, updatedAt: 2 };
+        expect((await alertsFor([{ ...base, state: 'auto', note: '正在處理中' }]))[0].sev).toBe('warn');
+        expect((await alertsFor([{ ...base, state: 'auto', note: '已看' }]))[0].sev).toBe('info');
+        expect(await alertsFor([{ ...base, state: 'done', note: '結案' }])).toEqual([]);
+    });
+    test('parent-web feedback cannot be muted away', () => {
+        expect(() => inbox.validateMute({ type: 'feedback-parent-web', label: 'x' })).toThrow(/^MUTE_/);
+    });
+});
