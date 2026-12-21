@@ -21,9 +21,63 @@ on:
       - '.github/workflows/backend-ci.yml'
 
 jobs:
+  # ── Classify: kids-app deploy bundle fast path (board #797) ──────────────────
+  # kids.deploy opens PRs that only rewrite the children-app static bundles
+  # (backend/public/AiHankApps/chinesewords/** and .../bpmf/**). Those only
+  # need the Jest suites that read backend/public/AiHankApps; ESLint, i18n,
+  # the full Jest suite and the Railway preview are skipped. Any other file
+  # (backend code, hub/report pages, app catalog, workflows) -> full CI.
+  # Push runs on the deploy branch use the same rule, so the push-triggered
+  # check runs on the same head do not keep the merge waiting either.
+  classify:
+    name: Classify changed paths
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      kids_static_only: ${{ steps.kids.outputs.kids_static_only }}
+    steps:
+      - name: Checkout (changed-path classification, board #797)
+        id: co
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - name: Classify kids-app bundle change (board #797)
+        id: kids
+        shell: bash
+        env:
+          CHECKOUT_OK: ${{ steps.co.outcome }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Changed files come from git (the REST file lists stop at 3000 files and
+          # kids bundles often exceed that). pull_request: HEAD is GitHub's merge
+          # commit, HEAD^1 the current base. push: only a commit whose parent is
+          # already on main, so HEAD^1..HEAD is everything the branch adds.
+          out=false
+          if [ "$CHECKOUT_OK" = success ] && git rev-parse -q --verify 'HEAD^1' >/dev/null 2>&1; then
+            ok=false
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then ok=true
+            elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+              st=$(gh api "repos/$GITHUB_REPOSITORY/compare/$(git rev-parse 'HEAD^1')...main" --jq .status 2>/dev/null || true)
+              case "$st" in ahead|identical) ok=true ;; esac
+            fi
+            if [ "$ok" = true ] && files=$(git -c core.quotepath=off diff --no-renames --name-only 'HEAD^1' HEAD); then
+              n=$(printf '%s\n' "$files" | grep -c . || true)
+              if [ "$n" -gt 0 ] && ! printf '%s\n' "$files" | grep -qvE '^backend/public/AiHankApps/(chinesewords|bpmf)/'; then out=true; fi
+              echo "$GITHUB_EVENT_NAME: $n changed file(s)"
+            fi
+          fi
+          echo "kids_static_only=$out"
+          echo "kids_static_only=$out" >> "$GITHUB_OUTPUT"
+
   # ── ESLint ─────────────────────────────────────────────────────────────────
   lint:
     name: ESLint
+    needs: classify
+    if: needs.classify.outputs.kids_static_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,6 +124,8 @@ jobs:
   # ── i18n validation (fast, no npm ci needed) ────────────────────────────────
   i18n:
     name: i18n syntax check
+    needs: classify
+    if: needs.classify.outputs.kids_static_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -134,6 +190,7 @@ jobs:
   # ── Jest + Supertest ────────────────────────────────────────────────────────
   jest:
     name: Jest unit tests
+    needs: classify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -149,18 +206,34 @@ jobs:
         working-directory: backend
 
       - name: Run Jest tests
+        if: needs.classify.outputs.kids_static_only != 'true'
         run: npm test
         working-directory: backend
         env:
           NODE_ENV: test
           # No DATABASE_URL → backend falls back to file storage (mocked in tests)
 
+      # Kids-app deploy bundles only (board #797): the suites that read backend/public/AiHankApps.
+      #   aihankapps-web-links: app catalog and portfolio links under it
+      #   dot-progress-public-assets: dot-progress static assets under it
+      #   anthill-portfolio-card: app-catalog / index / icon under it
+      - name: Run Jest tests (AiHankApps static-path suites only)
+        if: needs.classify.outputs.kids_static_only == 'true'
+        run: >-
+          npx jest
+          tests/jest/aihankapps-web-links.test.js
+          tests/jest/dot-progress-public-assets.test.js
+          tests/jest/anthill-portfolio-card.test.js
+        working-directory: backend
+        env:
+          NODE_ENV: test
+
   # ── Railway Preview Deploy ──────────────────────────────────────────────────
   preview:
     name: Deploy preview to Railway
     runs-on: ubuntu-latest
-    needs: [lint, i18n, jest]
-    if: github.event_name == 'pull_request'
+    needs: [classify, lint, i18n, jest]
+    if: github.event_name == 'pull_request' && needs.classify.outputs.kids_static_only != 'true'
     permissions:
       pull-requests: write
     steps:
