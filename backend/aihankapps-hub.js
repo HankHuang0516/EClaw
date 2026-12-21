@@ -547,8 +547,9 @@ function createData({ getPool, getAuthPool, getDeviceStats, now = Date.now, port
                 inboxRead.decisions = await hubDecisions.listDecisions(query).catch(() => []);
                 return inboxRead;
             });
+            // 12/21 Hank #350：警示自己的圖也要帶出去（漏帶的話警示頁、alert.list 都看不到圖）
             inbox = { feedback: read.feedback, notes: read.notes, mutes: read.mutes, acks: read.acks || [], days: read.days,
-                decisions: read.decisions || [] };
+                decisions: read.decisions || [], alertImages: read.alertImages || {} };
             return { partial: read.partial };
         });
 

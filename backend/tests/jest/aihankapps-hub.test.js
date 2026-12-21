@@ -76,7 +76,7 @@ function fakePool(overrides = {}) {
         probesRecent: [{ service: 'eclaw', at: new Date(Math.floor(NOW / 300000) * 300000), checks: 5, failures: 1, ms_total: 400 }],
         probesDaily: [{ service: 'eclaw', day: '2026-11-10', checks: 100, failures: 5, ms_total: 9500 }, { service: 'eclaw', day: '2026-10-01', checks: 10, failures: 10, ms_total: 0 }],
         // problem reports and the alert schedule's notes (aihankapps-hub-inbox.js)
-        regclass: [{ t: 'present' }], eclawFeedback: [], fraudItems: [], betaItems: [], hubFeedback: [], hubNotes: [], hubMutes: [], hubAcks: [], hubDecisions: [],
+        regclass: [{ t: 'present' }], eclawFeedback: [], fraudItems: [], betaItems: [], hubFeedback: [], hubNotes: [], hubMutes: [], hubAcks: [], hubDecisions: [], alertImages: [],
         ...overrides,
     };
     const pool = { log: [], params: {}, released: 0, connected: 0, direct: [] };
@@ -84,7 +84,7 @@ function fakePool(overrides = {}) {
     const pick = key => { if (tables[key] instanceof Error) throw tables[key]; return { rows: tables[key] }; };
     const answer = (sql, values) => {
         if (['BEGIN READ ONLY', 'COMMIT', 'ROLLBACK'].includes(sql) || sql.startsWith('SET LOCAL statement_timeout = ')) return { rows: [] };
-        const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
+        const key = sql.includes('to_regclass') ? 'regclass' : sql.includes('FROM aihankapps_hub_alert_images') ? 'alertImages' : sql.includes('FROM aihankapps_hub_decisions') ? 'hubDecisions' : sql.includes('FROM aihankapps_hub_mutes') ? 'hubMutes' : sql.includes('FROM aihankapps_hub_acks') ? 'hubAcks' : sql.includes('FROM aihankapps_hub_notes') ? 'hubNotes' : sql.includes('FROM aihankapps_hub_feedback') ? 'hubFeedback'
             : sql.includes('FROM feedback') ? 'eclawFeedback' : sql.includes("comment <> ''") ? 'betaItems' : sql.includes('description, app_version') ? 'fraudItems'
             : sql.includes('FROM aihankapps_hub_video_views_meta') ? 'vvMeta' : sql.includes('FROM aihankapps_hub_video_views') ? 'vvRows'
             : sql.includes('FROM kids_event_daily') ? (sql.includes('GROUP BY day') ? 'kidsRows' : 'kidsFirst')
@@ -1453,6 +1453,17 @@ describe('admin hub: the page reads the answer correctly', () => {
     });
 
     // 以後略過類似警告 (Hank, 2026-11-13): a muted kind folds into one information item that stays, even with no members.
+    test('警示的圖從資料庫一路帶到警示頁（12/21 上線後發現：資料只複製部分欄位，漏了 alertImages）', async () => {
+        const at = new Date('2026-11-09T07:00:00Z');
+        const pool = fakePool({ hubNotes: [{ ref: 'human-card748-uiux', app_id: null, state: 'human', title: '注音碰邊框', note: '值班建的', ask: '看圖選 A／B', standalone: true, by_who: 'commander', created_at: at, updated_at: at }],
+            alertImages: [{ id: 7, ref: 'human-card748-uiux', filename: 'a.webp', mime: 'image/webp', size: 2048, uploaded_by: 'commander', created_at: at }] });
+        const page = await loadPage({ pool });
+        expect(page.D.inbox.alertImages['human-card748-uiux']).toHaveLength(1);
+        page.D.computeAlerts(Date.parse('2026-11-09T08:00:00Z'));
+        const a = page.D.ALERTS.find(x => x.ref === 'human-card748-uiux');
+        expect(a.images).toEqual([expect.objectContaining({ id: 7, filename: 'a.webp', url: '/api/aihankapps/hub/alert-images/human-card748-uiux/7' })]);
+    });
+
     test('a muted kind folds into one information item; the app page lists the alerts behind the sidebar dot', async () => {
         const pool = fakePool({ hubMutes: [{ type: 'rating-alpha', label: 'Alpha 的評分偏低', sample_ref: 'rating-alpha', created_at: new Date('2026-11-09T00:00:00Z') },
             { type: 'collector-stale-summit', label: '活字戰紀伺服器的數據超過一天沒更新', sample_ref: null, created_at: new Date('2026-11-09T01:00:00Z') }],
