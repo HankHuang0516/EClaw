@@ -11,7 +11,7 @@
 //      https://wishlist-app-production.up.railway.app/api/source-lead-admin/records/save
 // so in P2 a kit tool only swaps its origin. Only the method+path pairs the platform kits actually call are
 // forwarded (WHITELIST below, inventoried 2026-12-14 from the qa-playbook kit branches); anything else answers
-// 403 GATEWAY_PATH_FORBIDDEN. Identities: muse-1…muse-30 (mailbox.MUSE_IDS) and dot only — duet-ro, console, commander and the
+// 403 GATEWAY_PATH_FORBIDDEN. Identities: muse-1…muse-50 (mailbox.MUSE_IDS) and dot only — duet-ro, console, commander and the
 // administrator session cannot use the gateway. Photo uploads are raw image bytes (max 8 MB) forwarded untouched.
 //
 // Rate limits keep the hub inside Wishlist's own ceiling: 600 requests per identity per 15 minutes, 3000 in total

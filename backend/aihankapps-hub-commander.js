@@ -104,7 +104,7 @@ const SCHEMA = [
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
 ];
 
-// §1 eligibility: muse-1…30, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
+// §1 eligibility: muse-1…50, not disabled, weekly left ≥30% or extra tokens ≥1e9, from the usage snapshot
 // the hub already keeps (agents source detail). Unreadable usage refuses — never guess someone eligible.
 const MIN_LEFT_PCT = 30;
 const MIN_EXTRA_LEFT = 1_000_000_000;
