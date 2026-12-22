@@ -273,7 +273,7 @@ describe('unified issuing (enroll)', () => {
 
     test('muses past 10 can be issued codes and redeem them (12/15 muse-11 got MAILBOX_ENROLL_ID)', async () => {
         const { client } = await appWith();
-        for (const id of ['muse-11', 'muse-30']) {
+        for (const id of ['muse-11', 'muse-30', 'muse-50']) {
             const issued = await client.post(API + '/mailbox/enroll-codes').set(auth('console')).send({ id });
             expect(issued.status).toBe(200);
             const redeemed = await client.post(API + '/mailbox/enroll').send({ code: issued.body.code });
