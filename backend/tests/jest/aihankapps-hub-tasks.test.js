@@ -114,6 +114,12 @@ function fakePool(initial = {}) {
             events.push({ id: events.length + 1, task_id: taskId, actor, from_status: from, to_status: to, note, at });
             return rows([{ at }]);
         }
+        if (sql.startsWith('SELECT note, from_status, to_status, at,')) {
+            // 12/22: idempotent note, the actor's latest entry on the card
+            if (!sql.includes("interval '10 minutes'") || !sql.includes('ORDER BY id DESC LIMIT 1')) throw new Error('Expected 10-minute duplicate window on the latest entry');
+            const mine = events.filter(event => event.task_id === args[0] && event.actor === args[1]).at(-1);
+            return rows(mine ? [{ ...mine, recent: state.oldNotes !== true }] : []);
+        }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_task_events')) {
             const found = events.filter(event => event.task_id === args[0] && event.id === args[1]);
             return rows(found);
@@ -1894,6 +1900,36 @@ describe('12/19 escalate-1309: roles below 「照共用設計手冊」, legacy n
         expect(refused.body.detail.allowedTransitions).toEqual(['coding', 'awaiting_acceptance', 'blocked', 'cancelled']);
         const back = await move(client, 1, 'muse-10', 'coding', { note: 'E2E 第 3 條失敗' }).expect(200);
         expect(back.body.task).toMatchObject({ status: 'coding', waitingFor: 'muse-2' });
+    });
+});
+
+describe('idempotent note (12/22 commander #3849: the same note landed three times on #816)', () => {
+    const note = (client, id, actor, text) => client.post(API + '/' + id + '/note').set(auth(actor)).send({ note: text });
+    test('a retry of the same note returns the card with duplicate: true and writes nothing; other text, actor or status is a new note', async () => {
+        const { client, pool } = await setup();
+        const id = (await create(client)).body.task.id;
+        const count = () => pool.data.events.filter(event => event.note).length;
+        expect((await note(client, id, OWN, '正式站未換版，等部署').expect(200)).body.task.duplicate).toBeUndefined();
+        const before = pool.data.events.length;
+        for (let i = 0; i < 2; i++) {
+            const again = await note(client, id, OWN, '正式站未換版，等部署').expect(200);
+            expect(again.body.task).toMatchObject({ id, duplicate: true });
+        }
+        expect(pool.data.events).toHaveLength(before);
+        await note(client, id, OWN, '已換版，開始驗').expect(200);
+        await note(client, id, OWN, '正式站未換版，等部署').expect(200); // not the latest entry any more: a real new note
+        await note(client, id, 'commander', '正式站未換版，等部署').expect(200);
+        expect(count()).toBe(4);
+        await move(client, id, OWN, 'claimed').expect(200);
+        await note(client, id, OWN, '正式站未換版，等部署').expect(200); // the card has moved on since
+        expect(count()).toBe(5);
+    });
+    test('the same text after 10 minutes is written again', async () => {
+        const { client, pool } = await setup({ pool: fakePool({ oldNotes: true }) });
+        const id = (await create(client)).body.task.id;
+        await note(client, id, OWN, '例行：沒有新動靜').expect(200);
+        await note(client, id, OWN, '例行：沒有新動靜').expect(200);
+        expect(pool.data.events.filter(event => event.note)).toHaveLength(2);
     });
 });
 
