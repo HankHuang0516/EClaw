@@ -1005,6 +1005,15 @@ async function addNote(pool, id, actor, body, now, holder = null) {
         }
         shape(body, ['note']);
         const note = safeText(body.note, { required: true });
+        // 12/22 (commander #3849): a reply that broke off was retried and #816 got the same note three times in one
+        // second; every copy is relayed to the people on the card. Same rule as create above: the same actor's latest
+        // entry on this card, same text, same status, under 10 minutes old, is the note the server already saved.
+        const last = (await client.query(`SELECT note, from_status, to_status, at,
+            at > clock_timestamp() - interval '${DUPLICATE_WINDOW}' AS recent FROM ${EVENT_TABLE}
+            WHERE task_id = $1 AND actor = $2 ORDER BY id DESC LIMIT 1`, [id, actor])).rows[0];
+        if (last && last.recent && last.note === note && last.from_status === task.status && last.to_status === task.status) {
+            return { ...present({ ...task, last_event_at: last.at }, now(), holder), duplicate: true };
+        }
         const at = await record(client, id, actor, task.status, task.status, note);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET updated_at = $2
             WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, at])).rows[0];
