@@ -31,6 +31,26 @@ async function lastRecorded(pool, service) {
     return { ...base, ok, ms: ok ? Math.round(Number(row.ms_total) / Math.max(1, checks)) : null, at: new Date(row.at).getTime() };
 }
 
+// 2026-12-22: a photo back-end was down from 17:55 to 18:30, and every run of this script waited its 90 seconds before it
+// answered, so the readers on the operator's Mac gave up and nobody saw the outage. The running server had been checking
+// that back-end every minute all along: when its recorded checks already show an unbroken run of failures of at least
+// 90 seconds, the first failed check here joins that run and there is nothing to wait for. Read-only; anything unclear
+// (no table, a stale or partly good record, a gap) returns 0 and the waiting below decides as before.
+const BUCKET_MS = 5 * 60000;
+async function recordedRun(pool, service, at) {
+    let rows;
+    try {
+        ({ rows } = await pool.query("SELECT at, checks, failures FROM aihankapps_hub_probes WHERE service = $1 AND step = 'q' AND checks > 0 ORDER BY at DESC LIMIT 48", [service.id]));
+    } catch (_) { return 0; }
+    let since = 0, failed = 0, edge = at;
+    for (const row of rows || []) {
+        const from = new Date(row.at).getTime(), checks = Number(row.checks), failures = Number(row.failures);
+        if (!Number.isFinite(from) || edge - from > 2 * BUCKET_MS || !(checks > 0) || failures < checks) break;
+        since = from; edge = from; failed += failures;
+    }
+    return failed >= 2 && at - since >= hub.DOWN_AFTER_MS ? since : 0;
+}
+
 // One failed check says little: usually that back-end is switching to a new deployment and answers again seconds later.
 // The page raises 沒有回應 only once a run of failed checks has lasted 90 seconds (hub-data.js, 2026-12-15). This script
 // has no earlier checks to count with, so a back-end whose check fails is asked again every WATCH_EVERY_MS until it answers
@@ -44,7 +64,7 @@ async function check(service, { pool, probe, fetchImpl, now, wait }) {
         if (reads > 1) await wait(hub.nextReadIn({ first, reads: reads - 1, until: first + hub.DOWN_AFTER_MS, t: now() }));
         r = await probe(service, { fetchImpl, now });
         if (r.ok) break;
-        first = first || r.at;
+        first = first || (await recordedRun(pool, service, r.at)) || r.at;
         if (r.at - first >= hub.DOWN_AFTER_MS) break;
     }
     return { id: service.id, name: service.name, apps: service.apps, ok: r.ok, status: r.status, ms: r.ms, at: r.at, info: r.info === undefined ? null : r.info,
@@ -87,4 +107,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { compute };
+module.exports = { compute, check, recordedRun };
