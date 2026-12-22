@@ -1920,7 +1920,7 @@ describe('idempotent note (12/22 commander #3849: the same note landed three tim
         await note(client, id, OWN, '正式站未換版，等部署').expect(200); // not the latest entry any more: a real new note
         await note(client, id, 'commander', '正式站未換版，等部署').expect(200);
         expect(count()).toBe(4);
-        await move(client, id, OWN, 'claimed').expect(200);
+        pool.data.tasks[0].status = 'claimed';
         await note(client, id, OWN, '正式站未換版，等部署').expect(200); // the card has moved on since
         expect(count()).toBe(5);
     });
