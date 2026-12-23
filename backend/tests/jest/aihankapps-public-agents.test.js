@@ -14,7 +14,7 @@ const vm = require('vm');
 const express = require('express');
 const request = require('supertest');
 const pub = require('../../aihankapps-public-agents');
-const { validateAgents, MAX_NODES, MAX_LINKS, MAX_EVENTS } = require('../../aihankapps-hub-agents');
+const { validateAgents, MAX_AGENTS, MAX_EVENTS, LARGEST } = require('../../aihankapps-hub-agents');
 const collector = require('../../../tools/aihankapps-hub/agents');
 
 const { NOW, MIN, HOUR, SECRET, ACCOUNTS, rich } = require('./__fixtures__/public-agents-snapshot');
@@ -258,7 +258,7 @@ describe('tasks are masked before they leave the backend (#197)', () => {
         const full = pub.publicAgents(rich(), undefined, undefined, many);
         expect(Buffer.byteLength(JSON.stringify(full.tasks))).toBeLessThanOrEqual(pub.LIMITS.taskBytes);
         expect(full.tasks.items).toHaveLength(100);
-        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
+        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, perAgent: { nodes: 1, links: 4, bytes: 512 }, tasks: 100, taskBytes: 128 * 1024 });
     });
 
     test('看板 #197：超過任務位元組上限時先丟最舊的已結案卡，未結案卡全數保留，closedTotal 是輸入的已結案總數', () => {
@@ -356,31 +356,50 @@ describe('events are fixed sentences: numbers and the names above only', () => {
 });
 
 describe('size', () => {
-    // The largest snapshot the hub takes: 40 nodes, 80 links, 40 events, the longest numbers.
-    function largest() {
+    // The largest snapshot the hub takes with `museCount` Muses: Dot, every platform, both tools, two lines per Muse and
+    // every platform's lines, the most events, the longest numbers. 29 Muses are the 40 nodes and 80 links that used to be
+    // the most the hub took (2026-12-23: its limits grow with the agents now, and so do this answer's).
+    function largest(museCount = 29) {
         const nodes = [{ id: 'commander', kind: 'commander', label: '總指揮', status: 'working' }, { id: 'dot', kind: 'agent', label: 'Dot', status: 'working', comm: { perHour: 9999 } },
             ...Object.keys(pub.PLATFORMS).map(id => ({ id, kind: 'platform', label: id, status: 'warn' })),
             { id: 'console', kind: 'tool', label: 'c', status: 'ok', comm: { perHour: 9999 } }, { id: 'verifier', kind: 'tool', label: 'v', status: 'ok' }];
-        for (let i = 1; nodes.length < MAX_NODES; i++) nodes.push({ id: 'muse-' + (i + 9), kind: 'agent', label: 'muse-' + (i + 9), status: 'standby', comm: { perHour: 9999 } });
+        for (let i = 1; i <= museCount; i++) nodes.push({ id: 'muse-' + (i + 9), kind: 'agent', label: 'muse-' + (i + 9), status: 'standby', comm: { perHour: 9999 } });
         const muses = nodes.filter(n => /^muse-/.test(n.id)), plats = Object.keys(pub.PLATFORMS);
         const links = [...muses.map(n => ({ from: 'commander', to: n.id, kind: 'dispatch', perHour: 9999 })), ...muses.map(n => ({ from: 'console', to: n.id, kind: 'approve', perHour: 9999 })),
             ...plats.map(p => ({ from: 'verifier', to: p, kind: 'verify' })), ...plats.map((p, i) => ({ from: muses[i].id, to: p, kind: 'assign', label: '主力' })),
             ...plats.map((p, i) => ({ from: muses[i + 7].id, to: p, kind: 'standby', label: '備用' })), { from: 'commander', to: 'dot', kind: 'dispatch', perHour: 9999 }];
-        expect(links).toHaveLength(MAX_LINKS);
+        if (museCount === 29) expect([nodes.length, links.length]).toEqual([40, 80]);
         const events = Array.from({ length: MAX_EVENTS }, (_, i) => ({ at: NOW - i * MIN, node: 'p-carousell', kind: 'failed', text: '上架核對：新檢查 999999 件，999999 件沒通過' }))
             .map((e, i) => (i % 2 ? { ...e, node: 'verifier' } : { ...e, kind: 'listed', text: '旋轉拍賣 上架 999999 件' }));
-        return { v: 1, asOf: NOW, nodes, links: links.slice(0, MAX_LINKS), events };
+        return { v: 1, asOf: NOW, nodes, links, events };
     }
 
-    test('the largest snapshot the hub accepts fits in the public limit as it is', () => {
+    test('the largest snapshot the hub accepts fits in the public limit as it is, however many agents it has', () => {
+        // 29 Muses (the old most), the 40 on 12/23, far more, and the most the hub keeps at all (Dot is the last agent)
+        for (const count of [29, 40, 120, MAX_AGENTS - 1]) {
+            const snap = largest(count);
+            expect(validateAgents(snap, NOW)).toEqual(snap);
+            const out = pub.publicAgents(snap);
+            expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(pub.limitsAt(pub.LIMITS, count + 1).bytes);
+            expect(out.nodes).toHaveLength(snap.nodes.length);
+            expect(out.links).toHaveLength(snap.links.length);
+            expect(out.events).toHaveLength(pub.LIMITS.events);
+            expect(out.overview.agents).toBe(count + 1);
+            expect(out.nodes.map(n => n.id)).toEqual(expect.arrayContaining(['dot', 't-console', 't-verifier', 'muse-' + (count + 9)]));
+        }
+        // in the collector's order (Muses first, then Dot and the tools) the last nodes stay too: with the old fixed 40
+        // read, 40 Muses would have pushed Dot and both tools off this page
+        const late = largest(40);
+        late.nodes = [late.nodes[0], ...late.nodes.slice(11), ...late.nodes.slice(1, 11)];
+        expect(late.nodes.slice(-3).map(n => n.id)).toEqual(['p-carousell', 'console', 'verifier']);
+        expect(validateAgents(late, NOW)).toEqual(late);
+        expect(pub.publicAgents(late).nodes.slice(-3).map(n => n.id)).toEqual(['p-carousell', 't-console', 't-verifier']);
+        // the stored row is read as far as the hub can fill it
+        expect(pub.READ).toEqual({ nodes: LARGEST.nodes, links: LARGEST.links, events: LARGEST.events });
         const snap = largest();
-        expect(validateAgents(snap, NOW)).toEqual(snap);
         const out = pub.publicAgents(snap);
         expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(pub.LIMITS.bytes);
-        expect(out.nodes).toHaveLength(MAX_NODES);
-        expect(out.links).toHaveLength(MAX_LINKS);
-        expect(out.events).toHaveLength(pub.LIMITS.events);
-        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
+        expect(pub.LIMITS).toEqual({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, perAgent: { nodes: 1, links: 4, bytes: 512 }, tasks: 100, taskBytes: 128 * 1024 });
     });
 
     test('over its own limit it drops old events, then idle links, then the last nodes, and still says nothing free', () => {
@@ -401,7 +420,10 @@ describe('size', () => {
         const huge = largest();
         huge.nodes = huge.nodes.concat(Array.from({ length: 500 }, (_, i) => ({ id: 'muse-' + (i % 99 + 1), kind: 'agent', label: 'x', status: 'ok' })));
         huge.events = Array.from({ length: 5000 }, () => huge.events[0]);
-        expect(Buffer.byteLength(JSON.stringify(pub.publicAgents(huge)))).toBeLessThanOrEqual(pub.LIMITS.bytes);
+        const big = pub.publicAgents(huge);
+        expect(Buffer.byteLength(JSON.stringify(big))).toBeLessThanOrEqual(pub.limitsAt(pub.LIMITS, big.overview.agents).bytes);
+        expect(new Set(big.nodes.map(n => n.id)).size).toBe(big.nodes.length);
+        expect(big.events.length).toBeLessThanOrEqual(pub.LIMITS.events);
     });
 });
 

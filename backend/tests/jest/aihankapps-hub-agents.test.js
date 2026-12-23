@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { validateAgents, MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES } = require('../../aihankapps-hub-agents');
+const { validateAgents, MAX_OTHERS, MAX_AGENTS, MAX_EVENTS, LARGEST, limitsFor } = require('../../aihankapps-hub-agents');
 const store = require('../../aihankapps-hub-store');
 const agents = require('../../../tools/aihankapps-hub/agents');
 const collect = require('../../../tools/aihankapps-hub/collect');
@@ -70,11 +70,43 @@ describe('snapshot contract', () => {
         ['a usage percentage over 100', s => { s.nodes[1].usage.leftPct = 101; }],
         ['a reset time far in the future', s => { s.nodes[1].usage.resetAt = NOW + 60 * 24 * HOUR; }],
         ['a meta row that is not a pair', s => { s.nodes[1].meta = [['a', 'b', 'c']]; }],
-        ['too many nodes', s => { for (let i = 0; i < MAX_NODES; i++) s.nodes.push({ id: 'n' + i, kind: 'tool', label: 'n' + i, status: 'ok' }); }],
+        ['more nodes that are not agents than the hub keeps', s => { for (let i = 0; i < MAX_OTHERS; i++) s.nodes.push({ id: 'n' + i, kind: 'tool', label: 'n' + i, status: 'ok' }); }],
+        ['more agents than the hub keeps at all', s => { for (let i = 0; i < MAX_AGENTS; i++) s.nodes.push({ id: 'a' + i, kind: 'agent', label: 'a' + i, status: 'idle' }); }],
+        ['more links than its agents bring room for', s => {
+            for (let i = 0; i < 20; i++) {
+                s.nodes.push({ id: 't' + i, kind: 'tool', label: 't' + i, status: 'ok' });
+                for (const kind of ['dispatch', 'verify', 'approve', 'report', 'assign']) s.links.push({ from: 'commander', to: 't' + i, kind });
+            }
+        }],
+        ['a left-out count that is not a whole number', s => { s.left = { agents: 1.5 }; }],
+        ['a left-out count with names in it', s => { s.left = { agents: 1, names: ['muse-9'] }; }],
         ['another schema version', s => { s.v = 2; }],
     ])('refuses %s', (_name, change) => {
         const s = snapshot(); change(s);
         expect(refused(() => validateAgents(s, NOW))).toBe('IMPORT_AGENTS');
+    });
+
+    // 2026-12-23 (Hank「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」): the fixed 40 nodes counted the Muses,
+    // and from 12/22 the collector had to leave Muses out. The limits grow with the agents now.
+    test('what a snapshot may carry grows with its agents, so adding Muses never needs a new limit', () => {
+        // the nodes that are not agents keep the old fixed allowance; each agent brings 4 links and 1.5 KB
+        expect(limitsFor(0)).toEqual({ agents: MAX_AGENTS, others: MAX_OTHERS, links: 80, events: 40, meta: 10, bytes: 48 * 1024 });
+        expect(limitsFor(41)).toMatchObject({ links: 80 + 4 * 41, bytes: 48 * 1024 + 1536 * 41 });
+        expect(limitsFor(MAX_AGENTS + 50)).toEqual(limitsFor(MAX_AGENTS));
+        expect(LARGEST).toMatchObject({ nodes: MAX_OTHERS + MAX_AGENTS, links: limitsFor(MAX_AGENTS).links, bytes: limitsFor(MAX_AGENTS).bytes });
+        for (const count of [40, 41, 120, MAX_AGENTS]) {
+            const s = snapshot();
+            for (let i = 2; i <= count; i++) {
+                s.nodes.push({ id: 'muse-' + i, kind: 'agent', label: 'muse-' + i, role: '待命', status: 'idle', group: 'Muse', usage: { leftPct: 50 }, work: { done24h: 0, unit: '件' },
+                    comm: { perHour: 0 }, meta: [['方案', '免費方案'], ['待核准', '0 件'], ['用量讀於', '09:58']] });
+                s.links.push({ from: 'commander', to: 'muse-' + i, kind: 'dispatch', perHour: 0 });
+            }
+            expect(s.nodes.filter(n => n.kind === 'agent')).toHaveLength(count);
+            expect(validateAgents(s, NOW)).toEqual(s);
+        }
+        // and what the collector had to leave out, when it ever has to, is kept for the hub's alert
+        const left = snapshot({ left: { agents: 3 } });
+        expect(validateAgents(left, NOW)).toEqual(left);
     });
 
     test('the store takes it only from the agents source, and that source brings nothing else', () => {
@@ -798,8 +830,8 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         expect(byId(undated)['muse-14'].role).toBe('入職中');
         expect(byId(undated)['muse-15'].role).toBe('入職中（12/10 10:00 開始）');
         expect(undated.events).toEqual([]);
-        // only muse-N names count
-        expect(muses(build(looking([]), { joining: { 'muse-?ab12': NOW, dot: NOW, 'muse-100': NOW, 'Muse-3': NOW, 'muse-7': NOW } }))).toEqual(['muse-7']);
+        // only muse-N names count, N up to four digits (2026-12-23: two digits used to be the end, so muse-100 would have been left off)
+        expect(muses(build(looking([]), { joining: { 'muse-?ab12': NOW, dot: NOW, 'muse-100': NOW, 'muse-10000': NOW, 'Muse-3': NOW, 'muse-7': NOW } }))).toEqual(['muse-7', 'muse-100']);
     });
 
     test('a Muse the console opened before and has no tab for now is on the map as 分頁沒開', () => {
@@ -836,11 +868,11 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
     test('only names and the start of a sign-up leave the console files; profile folders and browser ids stay on the Mac', () => {
         const read = (file, enc) => {
             if (file.endsWith(path.join('muse-console', 'onboarding.json'))) return JSON.stringify({ 'muse-13': { dir: '/Users/someone/' + SECRET + '/Folder 91', ctx: SECRET, since: iso(NOW - MIN) }, 'muse-14': {}, 'muse-?ab12': { since: iso(NOW) }, dot: { since: iso(NOW) } });
-            if (file.endsWith(path.join('muse-console', 'profiles.json'))) return JSON.stringify({ 'muse-1': 'Folder 92', 'muse-12': 'Folder 93 ' + SECRET, 'someone@example.com': 'Default', 'muse-100': 'Folder 99' });
+            if (file.endsWith(path.join('muse-console', 'profiles.json'))) return JSON.stringify({ 'muse-1': 'Folder 92', 'muse-12': 'Folder 93 ' + SECRET, 'someone@example.com': 'Default', 'muse-100': 'Folder 99', 'muse-10000': 'Folder 98' });
             return noFile(file, enc);
         };
         const got = agents.consoleRoster(read);
-        expect(got).toEqual({ joining: { 'muse-13': NOW - MIN, 'muse-14': null }, known: ['muse-1', 'muse-12'] });
+        expect(got).toEqual({ joining: { 'muse-13': NOW - MIN, 'muse-14': null }, known: ['muse-1', 'muse-12', 'muse-100'] });
         expect(JSON.stringify(got)).not.toMatch(/SYNTHETIC|Folder|Default|someone/);
         // no files, or files that are not what they should be: nobody
         expect(agents.consoleRoster(noFile)).toEqual({ joining: {}, known: [] });
@@ -919,7 +951,8 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
     const cutRow = snap => (byId(snap).commander.meta.find(m => m[0] === agents.CUT_ROW) || [])[1];
 
     test('the collector cuts to the same limits the hub refuses at', () => {
-        expect(agents.LIMITS).toMatchObject({ nodes: MAX_NODES, links: MAX_LINKS, events: MAX_EVENTS, bytes: MAX_BYTES });
+        // the collector's limits are the hub's own (limitsFor), so the two can never differ
+        expect(agents.LIMITS).toEqual({ ...limitsFor(0), role: 80 });
         const s = snapshot();
         s.nodes[1].role = '字'.repeat(agents.LIMITS.role);
         s.nodes[1].meta = Array.from({ length: agents.LIMITS.meta }, (_, i) => ['第' + i + '列', '值']);
@@ -937,7 +970,7 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         expect(role).toMatch(/^入職中（12\/13 09:40 開始）；FB＋Threads 主力.*…$/);
     });
 
-    test('thirty Muses with Dot, five platforms and two tools fit: 39 of 40 nodes, 77 of 80 links, nothing left out', () => {
+    test('thirty Muses with Dot, five platforms and two tools fit: 39 nodes, 77 links, nothing left out', () => {
         const snap = fullHouse(30);
         expect(validateAgents(snap, NOW)).toEqual(snap);
         expect(muses(snap)).toEqual(Array.from({ length: 30 }, (_, i) => 'muse-' + (i + 1)));
@@ -946,7 +979,7 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         expect(snap.links).toHaveLength(77);
         expect(snap.events).toHaveLength(MAX_EVENTS);
         expect(cutRow(snap)).toBeUndefined();
-        // well under the 48 KB the hub takes, with every Muse carrying usage, extra tokens, a dispatch and six detail rows
+        // well under what the hub takes for 31 agents, with every Muse carrying usage, extra tokens, a dispatch and six detail rows
         expect(bytes(snap)).toBeGreaterThan(20 * 1024);
         expect(bytes(snap)).toBeLessThan(36 * 1024);
         // and with ten of them not readable (signing up, tab closed) it is smaller still
@@ -959,14 +992,35 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         expect(bytes(mixed)).toBeLessThan(bytes(snap));
     });
 
+    test('forty Muses and far more are all on the map, past the 40 nodes that used to be the end (2026-12-23)', () => {
+        for (const count of [40, 41, 150]) {
+            const snap = fullHouse(count);
+            expect(validateAgents(snap, NOW)).toEqual(snap);
+            expect(muses(snap)).toEqual(Array.from({ length: count }, (_, i) => 'muse-' + (i + 1)));
+            expect(snap.nodes).toHaveLength(count + 9);
+            expect(cutRow(snap)).toBeUndefined();
+            expect(snap.left).toBeUndefined();
+            expect(bytes(snap)).toBeLessThanOrEqual(limitsFor(count + 1).bytes);
+        }
+    });
+
     test('over a limit, the snapshot is cut so the hub still takes it, and it says what was left out', () => {
-        // 33 Muses make 42 nodes: the two with the least to show go (idle, no platform, no dispatch; the highest numbers first)
+        // 33 Muses make 42 nodes, which the old fixed 40 could not take: all of them go out now
         const quiet = Array.from({ length: 33 }, (_, i) => tab('muse-' + (i + 1)));
         const roster = { platforms: Object.fromEntries(Object.keys(agents.PLATFORM_LABELS).map((k, i) => [k, { primary: 'muse-' + (33 - i), standby: null, stateBranch: 'x/' + k }])) };
-        const over = build(looking(quiet, { dot: { state: 'READY' } }), { roster, dot: { state: { state: 'READY' }, work: agents.dotWork([], NOW) }, verifier: { status: 'ok', lastAt: NOW, meta: [], events: [] },
+        const all33 = build(looking(quiet, { dot: { state: 'READY' } }), { roster, dot: { state: { state: 'READY' }, work: agents.dotWork([], NOW) }, verifier: { status: 'ok', lastAt: NOW, meta: [], events: [] },
             joining: { 'muse-27': NOW - 20 * MIN }, logLines: [JSON.stringify({ at: iso(NOW - 2 * HOUR), ev: 'send', by: 'cli', muse: 'muse-28', text: '【派工 #41】' })] });
+        expect(validateAgents(all33, NOW)).toEqual(all33);
+        expect(all33.nodes).toHaveLength(42);
+        expect(muses(all33)).toHaveLength(33);
+        expect(cutRow(all33)).toBeUndefined();
+        expect(all33.left).toBeUndefined();
+        // only past the most agents the hub keeps at all (here 32 of the 34 with Dot) do Muses go: the two with the least to
+        // show (idle, no platform, no dispatch; the highest numbers first). The snapshot says how many, for the hub's alert.
+        const over = agents.fitSnapshot(all33, { ...limitsFor(34), agents: 32 });
         expect(validateAgents(over, NOW)).toEqual(over);
-        expect(over.nodes).toHaveLength(MAX_NODES);
+        expect(over.nodes).toHaveLength(40);
+        expect(over.left).toEqual({ agents: 2 });
         // muse-29…33 have a platform, muse-28 a dispatch, muse-27 is being signed up: muse-26 and muse-25 are the ones to go
         expect(muses(over)).toEqual([...Array.from({ length: 24 }, (_, i) => 'muse-' + (i + 1)), 'muse-27', 'muse-28', 'muse-29', 'muse-30', 'muse-31', 'muse-32', 'muse-33']);
         expect(cutRow(over)).toBe('Muse：muse-25、muse-26');
@@ -994,10 +1048,11 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         expect(cutRow(small)).toMatch(/^較舊的 28 則事件；\d+ 個 Muse 的細項$/);
         // the other nodes' detail rows go next, and then the events still left: no Muse goes while there is anything else to take
         const fat = { ...full, nodes: full.nodes.map(n => (n.kind === 'platform' || n.kind === 'tool' ? { ...n, meta: Array.from({ length: agents.LIMITS.meta }, (_, i) => ['第 ' + i + ' 列', '很長的細項'.repeat(24)]) } : n)) };
-        // (as it is the hub would refuse it whole: it is over the size limit)
-        expect(bytes(fat)).toBeGreaterThan(MAX_BYTES);
-        expect(refused(() => validateAgents(fat, NOW))).toBe('IMPORT_AGENTS');
+        // (the 31 agents bring room for it: what used to be over the fixed 48 KB is taken as it is now)
+        expect(bytes(fat)).toBeGreaterThan(48 * 1024);
+        expect(bytes(fat)).toBeLessThanOrEqual(limitsFor(31).bytes);
         const whole = agents.fitSnapshot(fat);
+        expect(whole).toEqual(fat);
         expect(validateAgents(whole, NOW)).toEqual(whole);
         expect(muses(whole)).toHaveLength(30);
         const noRows = { ...fat, events: fat.events.slice(0, 12), nodes: fat.nodes.map(n => (n.group === 'Muse' ? Object.fromEntries(Object.entries(n).filter(([k]) => k !== 'meta')) : n)) };
@@ -1019,26 +1074,30 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         expect(bare.events).toEqual(full.events.slice(0, bare.events.length));
         expect(bare.nodes.filter(n => n.id !== 'commander').some(n => n.meta)).toBe(false);
         expect(cutRow(bare)).toMatch(/^較舊的 (29|3\d|40) 則事件；30 個 Muse 的細項；其他 \d 個節點的細項$/);
-        // smaller still: only then do Muses go, the ones holding a platform last, and the row names them
+        // smaller still: no Muse goes for size (each brings more room than it takes, so leaving one out could only make it
+        // worse); it comes back as small as it got, with every Muse on it
         const least = bytes({ ...rowless, events: [] });
         const tiny = agents.fitSnapshot(full, { ...agents.LIMITS, bytes: least - 6 * 1024 });
-        expect(validateAgents(tiny, NOW)).toEqual(tiny);
-        expect(bytes(tiny)).toBeLessThanOrEqual(least - 6 * 1024);
-        expect(muses(tiny).length).toBeLessThan(24);
-        expect(muses(tiny).length).toBeGreaterThan(5);
+        expect(muses(tiny)).toHaveLength(30);
         expect(tiny.events).toEqual([]);
-        expect(muses(tiny)).toEqual(expect.arrayContaining(['muse-1', 'muse-2', 'muse-3', 'muse-4', 'muse-5']));
-        expect(cutRow(tiny)).toMatch(/^Muse：muse-\d+、.* 等 \d+ 個；/);
-        expect(cutRow(tiny).length).toBeLessThanOrEqual(120);
+        expect(tiny.left).toBeUndefined();
+        // past the most agents the hub keeps, Muses go, the ones with a platform or a dispatch last (here every one has a
+        // dispatch, so the highest numbers first), and the row names them
+        const capped = agents.fitSnapshot(full, { ...agents.LIMITS, agents: 10 });
+        expect(validateAgents(capped, NOW)).toEqual(capped);
+        expect(muses(capped)).toEqual(Array.from({ length: 9 }, (_, i) => 'muse-' + (i + 1)));
+        expect(capped.left).toEqual({ agents: 21 });
+        expect(cutRow(capped)).toBe('Muse：muse-10、muse-11、muse-12、muse-13、muse-14、muse-15 等 21 個');
         // every other kind of node stays whatever the limit: a snapshot it cannot get under comes back as far as it got
-        const stuck = agents.fitSnapshot(full, { ...agents.LIMITS, nodes: 5 });
+        const stuck = agents.fitSnapshot(full, { ...agents.LIMITS, agents: 0, others: 5 });
         expect(muses(stuck)).toEqual([]);
         expect(stuck.nodes).toHaveLength(9);
     });
 
     test('the collection\'s notes repeat what was left out', async () => {
         const workDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'agents-'));
-        const profiles = Object.fromEntries(Array.from({ length: 34 }, (_, i) => ['muse-' + (i + 1), 'Folder ' + (i + 60)]));
+        // more Muses than the hub keeps at all (MAX_AGENTS, with Dot): the two with the least to show, the highest numbers
+        const profiles = Object.fromEntries(Array.from({ length: MAX_AGENTS + 1 }, (_, i) => ['muse-' + (i + 1), 'Folder ' + (i + 60)]));
         const read = (file, enc) => {
             if (file.endsWith(path.join('muse-console', 'state.json'))) return JSON.stringify(looking([tab('muse-1')], { dot: { state: 'READY' } }));
             if (file.endsWith(path.join('muse-console', 'profiles.json'))) return JSON.stringify(profiles);
@@ -1048,9 +1107,10 @@ describe('every Muse the console knows is on the map (2026-12-15「Agent 動態�
         const git = { ensure() {}, fetch() {}, list: () => [], show: (b, f) => (f === 'roster.json' ? JSON.stringify(roster) : null), mirror: () => 'mirrored' };
         const got = await agents.collectAgents({ now: NOW, read, git, gh: () => '[]', workDir, mirror: false });
         expect(validateAgents(got.value.agents, NOW)).toEqual(got.value.agents);
-        expect(got.value.agents.nodes).toHaveLength(MAX_NODES);
+        expect(got.value.agents.nodes.filter(n => n.kind === 'agent')).toHaveLength(MAX_AGENTS);
+        expect(got.value.agents.left).toEqual({ agents: 2 });
         expect(got.value.notes).toHaveLength(2);
-        expect(got.value.notes[1]).toBe('超過中樞快照上限，沒送上去的：Muse：muse-33、muse-34');
+        expect(got.value.notes[1]).toBe('超過中樞快照上限，沒送上去的：Muse：muse-500、muse-501');
         fs.rmSync(workDir, { recursive: true, force: true });
     });
 });
@@ -1122,13 +1182,15 @@ describe('page module', () => {
             const [c, q] = a.square ? [b, a] : [a, b];
             return Math.hypot(Math.max(Math.abs(c.x - q.x) - q.d / 2, 0), Math.max(Math.abs(c.y - q.y) - q.d / 2, 0)) - c.d / 2;
         };
-        for (const [count, outer] of [[0, 7], [1, 7], [2, 7], [5, 7], [8, 7], [9, 7], [12, 7], [13, 7], [14, 7], [15, 6], [16, 7], [20, 7], [21, 7], [22, 7], [26, 7], [31, 7], [32, 7], [31, 8], [20, 12]]) {
+        // 41: the 40 Muses and Dot of 2026-12-23, all on the map now that the snapshot takes every agent; 50 to 100: more than
+        // that (the circles get smaller, but no two touch and none leaves the map)
+        for (const [count, outer] of [[0, 7], [1, 7], [2, 7], [5, 7], [8, 7], [9, 7], [12, 7], [13, 7], [14, 7], [15, 6], [16, 7], [20, 7], [21, 7], [22, 7], [26, 7], [31, 7], [32, 7], [31, 8], [20, 12], [41, 7], [42, 7], [50, 7], [80, 7], [100, 7]]) {
             const s = crowd(count, outer), pos = api.layout(s);
-            if (s.nodes.length <= MAX_NODES) expect(validateAgents(s, NOW)).toEqual(s);
+            expect(validateAgents(s, NOW)).toEqual(s);
             const shapes = s.nodes.map(n => ({ id: n.id, ...pos[n.id], square: n.kind === 'platform' }));
             let least = Infinity;
             shapes.forEach((a, i) => {
-                expect(a.d).toBeGreaterThan(7.5);
+                if (count <= 32) expect(a.d).toBeGreaterThan(7.5);
                 expect(Math.min(a.x - a.d / 2, a.y - a.d / 2)).toBeGreaterThanOrEqual(0);
                 expect(Math.max(a.x + a.d / 2, a.y + a.d / 2)).toBeLessThanOrEqual(100);
                 shapes.slice(i + 1).forEach(b => { least = Math.min(least, gap(a, b)); });

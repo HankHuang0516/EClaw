@@ -68,14 +68,25 @@
 
 const express = require('express');
 const path = require('path');
+const HUB = require('./aihankapps-hub-agents');
 
 const TTL_MS = 60000;
 const MINUTE = 60000, HOUR = 3600000;
 const QUERY_TIMEOUT_MS = 5000;
-// What is read of the stored snapshot (the hub's own limits; anything past them is not looked at) and the public
-// answer's own limits. A snapshot at the hub's limits fits as it is (a test holds that).
-const READ = Object.freeze({ nodes: 40, links: 80, events: 40 });
-const LIMITS = Object.freeze({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, tasks: 100, taskBytes: 128 * 1024 });
+// What is read of the stored snapshot (the most the hub can keep; anything past it is not looked at) and the public
+// answer's own limits. Like the hub's (2026-12-23, Hank「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」),
+// these grow with the agents: the nodes that are not agents keep the fixed allowance below, and each agent brings one
+// node, four links and 512 bytes (a public agent takes about 110 bytes and two links). They used to be a fixed 40 nodes
+// read and shown, so with the hub taking every Muse, the last nodes read (Dot and the tools) would have fallen off this
+// page. A snapshot at the hub's limits fits as it is, at any number of agents (a test holds that).
+const READ = Object.freeze({ nodes: HUB.LARGEST.nodes, links: HUB.LARGEST.links, events: HUB.LARGEST.events });
+const LIMITS = Object.freeze({ nodes: 40, links: 80, events: 20, bytes: 16 * 1024, perAgent: Object.freeze({ nodes: 1, links: 4, bytes: 512 }), tasks: 100, taskBytes: 128 * 1024 });
+// The limits for an answer with `agents` agents (a set of limits without perAgent stays as it is).
+function limitsAt(limits, agents) {
+    const per = (limits && limits.perAgent) || {};
+    const grow = (key, base) => base + (Number(per[key]) || 0) * agents;
+    return { ...limits, nodes: grow('nodes', limits.nodes), links: grow('links', limits.links), bytes: grow('bytes', limits.bytes) };
+}
 
 const KINDS = Object.freeze(['commander', 'agent', 'platform', 'tool']);
 const STATUSES = Object.freeze(['working', 'idle', 'waiting', 'stuck', 'offline', 'standby', 'resting', 'ok', 'warn', 'crit', 'unknown']);
@@ -354,7 +365,7 @@ function identify(n, seq, taken) {
     let id, name;
     if (n.kind === 'commander') { id = 'commander'; name = GENERIC.commander; }
     else if (n.kind === 'agent') {
-        const m = /^muse-(\d{1,2})$/.exec(n.id);
+        const m = /^muse-(\d{1,4})$/.exec(n.id);
         if (n.id === 'dot') { id = 'dot'; name = 'Dot'; }
         else if (m && Number(m[1]) > 0) { id = 'muse-' + Number(m[1]); name = 'Muse ' + Number(m[1]); }
         else { id = 'agent-' + (++seq.agent); name = GENERIC.agent; }
@@ -470,7 +481,9 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null, hi
         pubOf.set(n.id, node);
         nodes.push(node);
     }
-    nodes = nodes.slice(0, limits.nodes);
+    // This answer's limits for the agents read: they grow with them, like the hub's.
+    const lim = limitsAt(limits, nodes.filter(n => n.kind === 'agent').length);
+    nodes = nodes.slice(0, lim.nodes);
     const shown = new Set(nodes.map(n => n.id));
     const pub = id => { const node = typeof id === 'string' ? pubOf.get(id) : null; return node && shown.has(node.id) ? node : null; };
 
@@ -484,7 +497,7 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null, hi
         if (perHour !== undefined) link.perHour = perHour;
         links.push(link);
     }
-    const kept = links.slice(0, limits.links);
+    const kept = links.slice(0, lim.links);
     // Who does a platform's rounds: the agent on its 主力 line.
     const ownerOf = platform => { const l = kept.find(x => x.kind === 'assign' && x.to === platform); return l && /^(?:dot|muse-\d+|agent-\d+)$/.test(l.from) ? l.from : null; };
     const names = Object.fromEntries(nodes.map(n => [n.id, n.name]));
@@ -509,7 +522,7 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null, hi
     // 它是艦隊總量，不是畫面上剩下節點的總量。只帶彙總，個別用量不出後端（見 batteryOf）。
     // 放在 fit 之前算，位元組上限把電量欄位一起算進去。
     const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes),
-        battery: batteryOf(snapshot.nodes), nodes, links: kept, events: events.slice(0, limits.events) }, limits);
+        battery: batteryOf(snapshot.nodes), nodes, links: kept, events: events.slice(0, lim.events) }, lim);
     out.overview = overviewOf(out.nodes);
     out.holder = holderOf(holder, out.nodes);
     out.tasks = publicTasks(tasks, limits);
@@ -608,5 +621,5 @@ function redirectDotProgress(req, res, next) {
     return res.redirect(302, '/AiHankApps/');
 }
 
-module.exports = { TTL_MS, LIMITS, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, batteryOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress,
+module.exports = { TTL_MS, LIMITS, READ, limitsAt, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, PLATFORMS, TOOLS, SAY, TASK_STATUSES, MASKED_RE, overviewOf, holderOf, batteryOf, maskText, maskTask, publicTasks, publicAgents, createRouter, redirectDotProgress,
     BATTERY_HISTORY_TABLE, HISTORY_RETENTION_MS, HISTORY_INTERVAL_MS, HISTORY_POINTS, prepareBatteryHistory, recordBatteryPoint, readBatteryHistory, buildBatteryHistory, downsampleHistory, startBatteryHistoryRecorder };

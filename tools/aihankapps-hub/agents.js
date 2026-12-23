@@ -40,14 +40,20 @@
 // so was a Muse whose tab was closed before its usage was ever read. Now a Muse in onboarding.json is a node that says
 // 入職中, and one in profiles.json (every Muse the console ever opened a window for) with no tab says 分頁沒開. Only the
 // keys (muse-N) and the time the signing up began are read; the profile folder names in those files stay on this Mac.
-// The hub refuses a snapshot over its limits whole (LIMITS below), so one that would be over is cut down here first,
-// and says what it left out.
+// The hub refuses a snapshot over its limits whole. Those limits grow with the agents on it (2026-12-23, Hank:
+// 「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」): they used to be a fixed 40 nodes and 80 links that
+// counted the Muses, and from 12/22 14:35, with more than 30 Muses, Muses were left out of every snapshot (8 of 40 on
+// 12/23) with only a line in the collection log to say so. The limits are read from the hub's own validator
+// (limitsFor), so the two can never differ; fitSnapshot cuts what else can go, and a Muse goes only past the most
+// agents the hub keeps at all, which raises an alert on the hub.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execFileSync } = require('child_process');
+// The hub's own limits (the Mac copy of the collector downloads this file with it, at the same path).
+const HUB = require('../../backend/aihankapps-hub-agents');
 
 const HOME = os.homedir();
 const DIRS = {
@@ -119,12 +125,14 @@ const MIN_GAP = 5 * 60000, HEARTBEAT = 55 * 60000;
 // mirror flap). At most 10 pull requests are looked up per collection.
 const PENDING_MAX = 30, PENDING_LEDGER_MAX = 100, PENDING_KEEP = 2 * DAY, CARD_WAIT = 2 * 60000, PR_CHECKS = 10;
 const PENDING_KINDS = ['question', 'approval', 'merge-request', 'stuck', 'handover', 'done'];
-// The most the hub takes (backend/aihankapps-hub-agents.js: MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES, a role of 80
-// characters). A snapshot over any of them is refused whole and the page keeps the last one it took, so fitSnapshot
-// cuts one down to these before it is sent. They are written here, not read from the validator, on purpose: to raise
-// one, raise the validator's first, let that deploy, and only then raise it here (a test holds these at or under the
-// validator's, so the collector can never send more than the deployed hub accepts).
-const LIMITS = { nodes: 40, links: 80, events: 40, bytes: 48 * 1024, role: 80, meta: 10 };
+// The most the hub takes (backend/aihankapps-hub-agents.js): links, bytes and the number of agents from limitsFor, which
+// grow with the agents on the snapshot, and a role of 80 characters. A snapshot over any of them is refused whole and the
+// page keeps the last one it took, so fitSnapshot cuts one down before it is sent. LIMITS are the ones that do not depend
+// on how many agents there are, for the role and the events here and for tests; fitSnapshot reads limitsFor itself.
+// The limits used to be written here by hand. They are read from the validator now, so adding Muses changes nothing in
+// either file; should limitsFor itself ever change, the hourly collection takes the new copy from main, and a collection
+// that runs before that is deployed is refused once and sent again with the next change (the page keeps the last one).
+const LIMITS = Object.freeze({ ...HUB.limitsFor(0), role: 80 });
 // A Muse with no tab is said to have its tab closed only when the console has looked: its state file is this fresh, and
 // it has been running this long (a console that only just started has not found its tabs yet; said too early, every Muse
 // would show as 離線 for the minutes until the next state change is sent).
@@ -137,7 +145,8 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d;
 const ms = v => { const t = typeof v === 'number' ? v : Date.parse(v); return Number.isFinite(t) ? Math.round(t) : null; };
 const nodeId = label => String(label).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').replace(/^(?![a-z])/, 'n-').slice(0, 32);
-const isMuse = label => typeof label === 'string' && /^muse-\d{1,2}$/.test(label);
+// A Muse's console label: muse-N with up to four digits (it used to stop at two, so muse-100 would have been dropped).
+const isMuse = label => typeof label === 'string' && /^muse-\d{1,4}$/.test(label);
 const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 const museOrder = (a, b) => (Number((a.match(/\d+/) || [0])[0]) - Number((b.match(/\d+/) || [0])[0])) || a.localeCompare(b);
 const taipeiTime = t => new Date(t + 8 * HOUR).toISOString().slice(11, 16);
@@ -182,7 +191,7 @@ function consoleActivity(lines, now) {
   const of = muse => per[muse] || (per[muse] = { clicks1h: 0, clicks24h: 0, sends1h: 0, reconnects24h: 0, undelivered24h: 0, lastAt: null, lastCommand: null, task: null, dispatches24h: 0 });
   for (const raw of lines) {
     let e; try { e = JSON.parse(raw); } catch (_error) { continue; }
-    const at = ms(e && e.at), muse = e && typeof e.muse === 'string' && /^[a-z]+-\d{1,2}$/.test(e.muse) ? e.muse : null;
+    const at = ms(e && e.at), muse = e && typeof e.muse === 'string' && /^[a-z]+-\d{1,4}$/.test(e.muse) ? e.muse : null;
     if (!at || at > now + 60000 || now - at > TASK_WINDOW || !muse) continue;
     const p = of(muse), byCommander = e.ev === 'send' && e.by === 'cli';
     const d = byCommander ? dispatchOf(e.text) : null;
@@ -246,7 +255,7 @@ const REPORT_TEXT = {
 function updateReports(tabs, ledger, now) {
   const first = !ledger || !ledger.seen, seen = first ? {} : { ...ledger.seen };
   for (const t of tabs) {
-    if (!t || !/^muse-\d{1,2}$/.test(t.label)) continue;
+    if (!t || !isMuse(t.label)) continue;
     for (const m of t.recent || []) {
       if (!m || m.role === 'user') continue;
       const r = reportOf(m.text);
@@ -339,7 +348,7 @@ const sameOpening = (a, b) => a.length >= 8 && b.length >= 8 && (a.startsWith(b)
 function updatePending({ consoleState, act, ledger, now }) {
   const items = { ...((ledger && ledger.items) || {}) }, visible = new Set(), answered = new Set();
   const put = (key, base) => { visible.add(key); items[key] = items[key] ? { ...items[key], kind: base.kind, text: base.text, last: now } : { ...base, at: base.at || now, last: now }; };
-  const museTabs = ((consoleState && consoleState.tabs) || []).filter(x => x && /^muse-\d{1,2}$/.test(x.label));
+  const museTabs = ((consoleState && consoleState.tabs) || []).filter(x => x && isMuse(x.label));
   // The console's waits, one per Muse, kind and opening (a Muse open in two tabs reports the same wait twice): the
   // earliest time either tab first saw it.
   const waits = new Map(), withWaits = new Set();
@@ -594,15 +603,15 @@ function buildSnapshot({ now, consoleState, logLines, roster, platformWork, dot,
   const nodes = [], links = [], events = [];
   // A Muse can have two tabs open on the same chat; either one being busy counts.
   const tabs = new Map();
-  for (const t of ((consoleState && consoleState.tabs) || []).filter(x => x && /^muse-\d{1,2}$/.test(x.label))) {
+  for (const t of ((consoleState && consoleState.tabs) || []).filter(x => x && isMuse(x.label))) {
     const had = tabs.get(t.label);
     tabs.set(t.label, !had ? t : { ...had, alive: had.alive || t.alive, cards: Math.max(had.cards || 0, t.cards || 0), stuckAllow: Math.max(had.stuckAllow || 0, t.stuckAllow || 0),
       undelivered: [...(had.undelivered || []), ...(t.undelivered || [])], state: tabBusy(had) ? had.state : t.state });
   }
   const usageBy = (consoleState && consoleState.usage) || {};
   const platforms = (roster && roster.platforms) || {};
-  const muses = new Set([...tabs.keys(), ...Object.keys(usageBy).filter(k => /^muse-\d{1,2}$/.test(k))]);
-  for (const p of Object.values(platforms)) for (const k of ['primary', 'standby']) if (typeof p[k] === 'string' && /^muse-\d{1,2}$/.test(p[k])) muses.add(p[k]);
+  const muses = new Set([...tabs.keys(), ...Object.keys(usageBy).filter(isMuse)]);
+  for (const p of Object.values(platforms)) for (const k of ['primary', 'standby']) if (isMuse(p[k])) muses.add(p[k]);
   // And every Muse the console knows without a tab it can read: the ones being signed up and the ones it opened before.
   const signing = new Map(Object.entries(joining || {}).filter(([label]) => isMuse(label)));
   for (const label of [...signing.keys(), ...(known || [])]) if (isMuse(label)) muses.add(label);
@@ -718,21 +727,27 @@ function strip(n) {
   return out;
 }
 
-// The hub refuses a snapshot over its limits whole, and its page then keeps showing the last one it took. So one that
-// would be over is cut down here, the parts the page loses least by going first, and the commander's node says what
-// was left out (the collection's notes repeat it):
+// The hub refuses a snapshot over its limits whole, and its page then keeps showing the last one it took. The limits
+// grow with the agents on it (limitsFor in backend/aihankapps-hub-agents.js, read here so the two can never differ),
+// and each agent brings more room than it takes, so no agent is ever left out to make room for anything else. What can
+// be over is the rest, and it is cut here, the parts the page loses least by going first; the commander's node says
+// what was left out (the collection's notes repeat it):
 //   links  — 代按批准卡 lines nothing went over this hour, then the other 代按 lines, then 核對 lines
 //   events — the oldest, down to the 12 the page lists at a time
-//   nodes  — Muses only, the one the page loses least by first: unreadable (the console cannot say), out of usage, idle,
-//            being signed up, then the rest (working, waiting, stuck, tab not open), and last the ones with a platform
-//            or a dispatch; among equals the highest number first
-//   bytes  — no Muse goes while there is anything else to take: links nothing went over, the older events, every
-//            node's detail rows (the Muses' first, then the other nodes' from the last one back) and the events still
-//            left all go before the first Muse does
+//   bytes  — links nothing went over, the older events, every node's detail rows (the Muses' first, then the other
+//            nodes' from the last one back) and the events still left
+//   agents — only past the most agents the hub keeps at all (MAX_AGENTS, far above any roster) does a Muse go, the one
+//            the page loses least by first: unreadable (the console cannot say), out of usage, idle, being signed up,
+//            then the rest (working, waiting, stuck, tab not open), and last the ones with a platform or a dispatch;
+//            among equals the highest number first. The snapshot then says how many (`left.agents`), and the hub raises
+//            an alert for it: a Muse missing from the map is never only a line in a log again.
 // No node but a Muse is ever left out, so a snapshot whose other nodes alone are over a limit comes back still over it.
-function fitSnapshot(snap, limits = LIMITS) {
+// `limits`: limitsFor (the default, the limits for the agents still on the snapshot), or a fixed set (tests).
+function fitSnapshot(snap, limits = HUB.limitsFor) {
   let nodes = snap.nodes, links = snap.links, events = snap.events;
   const out = { muses: [], links: 0, events: 0, rows: 0, others: 0 };
+  const agentCount = () => nodes.filter(n => n.kind === 'agent').length;
+  const limitsNow = () => (typeof limits === 'function' ? limits(agentCount()) : limits);
   const onDuty = new Set(links.filter(l => l.kind === 'assign' || l.kind === 'standby').map(l => l.from));
   const hasRow = (n, name) => (n.meta || []).some(r => r[0] === name);
   const keep = n => (onDuty.has(n.id) || hasRow(n, TASK_ROW) ? 9 : hasRow(n, JOIN_ROW) ? 4 : { unknown: 1, resting: 2, idle: 3, standby: 3 }[n.status] || 5);
@@ -746,7 +761,8 @@ function fitSnapshot(snap, limits = LIMITS) {
   ].filter(Boolean).join('；');
   const built = () => {
     const text = clip(said(), 120);
-    return { ...snap, nodes: text ? nodes.map(n => (n.id === 'commander' ? { ...n, meta: [...(n.meta || []).slice(0, limits.meta - 1), [CUT_ROW, text]] } : n)) : nodes, links, events };
+    return { ...snap, nodes: text ? nodes.map(n => (n.id === 'commander' ? { ...n, meta: [...(n.meta || []).slice(0, limitsNow().meta - 1), [CUT_ROW, text]] } : n)) : nodes, links, events,
+      ...(out.muses.length ? { left: { agents: out.muses.length } } : {}) };
   };
   const dropLink = (kind, idle) => {
     const at = links.reduce((best, l, i) => (l.kind !== kind || (idle && l.perHour) || (best >= 0 && (turn.get(links[best].to) ?? 99) <= (turn.get(l.to) ?? 99)) ? best : i), -1);
@@ -772,10 +788,11 @@ function fitSnapshot(snap, limits = LIMITS) {
     return true;
   };
   for (;;) {
-    const done = nodes.length > limits.nodes ? !dropMuse()
-      : links.length > limits.links ? !(dropLink('approve', true) || dropLink('approve') || dropLink('verify') || dropMuse())
-        : events.length > limits.events ? !dropEvent(limits.events)
-          : Buffer.byteLength(JSON.stringify(built())) > limits.bytes ? !(dropLink('approve', true) || dropEvent(12) || dropRows() || dropEvent(0) || dropMuse())
+    const lim = limitsNow();
+    const done = agentCount() > lim.agents ? !dropMuse()
+      : links.length > lim.links ? !(dropLink('approve', true) || dropLink('approve') || dropLink('verify'))
+        : events.length > lim.events ? !dropEvent(lim.events)
+          : Buffer.byteLength(JSON.stringify(built())) > lim.bytes ? !(dropLink('approve', true) || dropEvent(12) || dropRows() || dropEvent(0))
             : true;
     if (done) return built();
   }

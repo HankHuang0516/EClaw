@@ -30,7 +30,24 @@ const STATUSES = ['working', 'idle', 'waiting', 'stuck', 'offline', 'standby', '
 const LINK_KINDS = ['dispatch', 'assign', 'standby', 'verify', 'approve', 'report'];
 const EVENT_KINDS = ['listed', 'skipped', 'verified', 'failed', 'approval', 'reconnect', 'undelivered', 'merged', 'handover', 'status', 'note', 'dispatch', 'report'];
 
-const MAX_NODES = 40, MAX_LINKS = 80, MAX_EVENTS = 40, MAX_META = 10, MAX_BYTES = 48 * 1024;
+// How much one snapshot may carry grows with the agents on it (2026-12-23, Hank:「Agent 動態 為何沒有同步最新的代理數量
+// 必須走長期方案的修復方式」). Until then a snapshot had a fixed 40 nodes and 80 links, and the Muses were counted in
+// them: from 12/22 14:35, with more than 30 Muses, the collector had to leave Muses out to stay under (8 of 40 on 12/23),
+// so the map, the overview counts and the fleet battery all showed fewer agents than there are, and only a line in the
+// collector's log said so. Now the nodes that are not agents (the commander, the platforms, the tools) keep that fixed
+// allowance, and each agent brings its own share of links and bytes (a Muse takes about 0.6 KB and two links; its share
+// is 1.5 KB and four). Adding Muses needs no change here, in the collector (it reads this same limitsFor) or in the public
+// answer. MAX_AGENTS only bounds what one import can make the server keep, far above any roster; should the collector
+// ever have to leave an agent out, the snapshot says how many (`left.agents`) and the hub raises an alert for it.
+const MAX_OTHERS = 40, MAX_AGENTS = 500, MAX_EVENTS = 40, MAX_META = 10;
+const BASE_LINKS = 80, LINKS_PER_AGENT = 4, BASE_BYTES = 48 * 1024, BYTES_PER_AGENT = 1536;
+// The limits for a snapshot with `agents` agent nodes (kind 'agent': every Muse and Dot).
+function limitsFor(agents) {
+    const a = Math.min(MAX_AGENTS, Math.max(0, Math.floor(Number(agents)) || 0));
+    return { agents: MAX_AGENTS, others: MAX_OTHERS, links: BASE_LINKS + LINKS_PER_AGENT * a, events: MAX_EVENTS, meta: MAX_META, bytes: BASE_BYTES + BYTES_PER_AGENT * a };
+}
+// The most any snapshot can be: what a reader of the stored row (the public answer) needs to read all of it.
+const LARGEST = Object.freeze({ nodes: MAX_OTHERS + MAX_AGENTS, ...limitsFor(MAX_AGENTS) });
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
 const DAY_MS = 86400000, HOUR_MS = 3600000;
 const EARLIEST = Date.UTC(2026, 0, 1);
@@ -95,15 +112,24 @@ function node(n, collectedAt) {
 
 // The snapshot as it may be stored and shown, or IMPORT_AGENTS.
 function validateAgents(value, collectedAt) {
-    if (!only(value, ['v', 'asOf', 'nodes', 'links', 'events']) || value.v !== 1) fail();
-    if (Buffer.byteLength(JSON.stringify(value)) > MAX_BYTES) fail();
+    if (!only(value, ['v', 'asOf', 'nodes', 'links', 'events', 'left']) || value.v !== 1) fail();
+    if (!Array.isArray(value.nodes) || value.nodes.length < 1 || value.nodes.length > LARGEST.nodes) fail();
+    const agentCount = value.nodes.filter(n => isObj(n) && n.kind === 'agent').length;
+    const limits = limitsFor(agentCount);
+    if (agentCount > limits.agents || value.nodes.length - agentCount > limits.others) fail();
+    if (Buffer.byteLength(JSON.stringify(value)) > limits.bytes) fail();
     const asOf = num(value.asOf, EARLIEST, collectedAt + HOUR_MS, { integer: true });
-    if (!Array.isArray(value.nodes) || value.nodes.length < 1 || value.nodes.length > MAX_NODES) fail();
     const nodes = value.nodes.map(n => node(n, collectedAt));
     const ids = new Set(nodes.map(n => n.id));
     if (ids.size !== nodes.length) fail();
+    // What the collector had to leave out to fit (only agents are counted; it never leaves any other node out).
+    let left;
+    if (value.left !== undefined) {
+        if (!only(value.left, ['agents'])) fail();
+        left = { agents: num(value.left.agents, 1, 100000, { integer: true }) };
+    }
     const links = value.links === undefined ? [] : value.links;
-    if (!Array.isArray(links) || links.length > MAX_LINKS) fail();
+    if (!Array.isArray(links) || links.length > limits.links) fail();
     const pairs = new Set();
     const cleanLinks = links.map(l => {
         if (!only(l, ['from', 'to', 'kind', 'perHour', 'label']) || !ids.has(l.from) || !ids.has(l.to) || l.from === l.to || !LINK_KINDS.includes(l.kind)) fail();
@@ -113,12 +139,12 @@ function validateAgents(value, collectedAt) {
         return strip({ from: l.from, to: l.to, kind: l.kind, perHour: num(l.perHour, 0, 10000, { optional: true }), label: line(l.label, 40, true) });
     });
     const events = value.events === undefined ? [] : value.events;
-    if (!Array.isArray(events) || events.length > MAX_EVENTS) fail();
+    if (!Array.isArray(events) || events.length > limits.events) fail();
     const cleanEvents = events.map(e => {
         if (!only(e, ['at', 'node', 'kind', 'text']) || !ids.has(e.node) || !EVENT_KINDS.includes(e.kind)) fail();
         return { at: num(e.at, EARLIEST, asOf + HOUR_MS, { integer: true }), node: e.node, kind: e.kind, text: line(e.text, 120) };
     });
-    return { v: 1, asOf, nodes, links: cleanLinks, events: cleanEvents };
+    return { v: 1, asOf, nodes, links: cleanLinks, events: cleanEvents, ...(left ? { left } : {}) };
 }
 
-module.exports = { KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, MAX_NODES, MAX_LINKS, MAX_EVENTS, MAX_BYTES, validateAgents };
+module.exports = { KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, MAX_OTHERS, MAX_AGENTS, MAX_EVENTS, MAX_META, LARGEST, limitsFor, validateAgents };
