@@ -30,6 +30,7 @@ const store={load(){try{return JSON.parse(localStorage.getItem('ten-lab-v1'))||{
 let S=Object.assign({rounds:{1:0,2:0},best:{1:0,2:0},challengeOpen:false,stats:{played:0,correct:0,byLevel:{1:{p:0,c:0},2:{p:0,c:0}},errors:{need:0,split:0,rest:0,carry:0},days:{}}},store.load());
 let level=1,round=[],idx=0,placed=0,hints=0,correct=0,mode='round',deadline=0,timerId=null,done=false;
 /* 配音佇列：同一時間只播一句，播完（或缺檔）才播下一句；使用者按任何東西先停掉目前這句與佇列。 */
+const VOICE_V='1224';/* 換配音就改這個：檔案還沒上時的 404 會被瀏覽器記 4 小時 */
 const voiceQueue=[];let voiceAudio=null,voicePlaying=false,welcomePending=false;
 function stopVoice(){voiceQueue.length=0;if(voiceAudio){voiceAudio.pause();voiceAudio.removeAttribute('src');voiceAudio.load();}voicePlaying=false;}
 function say(id,text){if(text)$('bubble').textContent=text;voiceQueue.push(id);pumpVoice();}
@@ -40,7 +41,7 @@ function pumpVoice(){
   const a=voiceAudio;let advanced=false;
   const next=()=>{if(advanced)return;advanced=true;voicePlaying=false;pumpVoice();};
   a.onended=next;a.onerror=next;
-  a.src='voice/'+id+'.mp3';
+  a.src='voice/'+id+'.mp3?v='+VOICE_V;
   const p=a.play();
   if(p&&p.catch)p.catch(()=>{if(id==='welcome')welcomePending=true;next();});
 }
@@ -174,8 +175,8 @@ function finish(challenge){
   if(correct>=8)S.challengeOpen=true;store.save(S);
   $('resultTitle').textContent='這一輪完成了！';$('stars').textContent='★'.repeat(st)+'☆'.repeat(3-st);
   $('resultText').textContent=`答對 ${correct} / 10 題，拿到 ${st} 顆星。`+(S.challengeOpen?'限時挑戰打開了！':'');
-  say('round-done','這一輪完成了，看看你拿到幾顆星！');
-  say('stars'+st,['','一顆星，完成就是進步！','兩顆星，做得很好！','三顆星，太厲害了！'][st]);
+  say('round-done','這一輪完成了，看看你拿到幾顆星星！');
+  say('stars'+st,['','一顆星星，完成就是進步！','兩顆星，做得很好！','三顆星，太厲害了！'][st]);
 }
 $('startBtn').onclick=()=>start('round');
 $('challengeBtn').onclick=()=>start('challenge');
