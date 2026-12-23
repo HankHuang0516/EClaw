@@ -39,6 +39,8 @@ describe('pruneIfOverCapacity (#484)', () => {
             rows, deletes,
             async query(sql, params = []) {
                 if (sql.includes('pg_database_size')) return { rows: [{ bytes: String(sizeBytes) }] };
+                // #888: attachment capacity prune counts eligible attachments first.
+                if (sql.includes('aihankapps_hub_task_attachments')) return { rows: [{ n: '0' }] };
                 const count = /SELECT COUNT\(\*\)::bigint AS n FROM (\w+)/.exec(sql);
                 if (count) return { rows: [{ n: String(rows[count[1]].length) }] };
                 const del = /DELETE FROM (\w+) WHERE id IN \(SELECT id FROM \1 ORDER BY (\w+) ASC, id ASC LIMIT \$1\)/.exec(sql);

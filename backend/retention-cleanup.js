@@ -90,14 +90,150 @@ async function pruneOldest(pool, { table, column }, target, { batchSize = 5000 }
 // default when set to a positive number; unset uses the default so the rule
 // is active out of the box; 0/negative/non-numeric warns and skips, deleting
 // nothing. capacitySource ('default' | 'env') is reported for the log.
-// Scope: only the regenerable RETENTION tables above, oldest ceil(20% of rows) each.
-// Tasks, attachments, accounts and other formal data are never touched here.
+// Scope: the regenerable RETENTION tables above, oldest ceil(20% of rows) each, plus
+// (#888) hub task attachments of cards closed 14+ days ago, oldest
+// ceil(20% of eligible attachments). Open cards and recently closed cards are
+// never touched; each affected card gets a note before its attachments go.
+// #888: hub task attachments. A card counts as closed when its status is
+// terminal (accepted/cancelled); closed_at is the latest terminal event,
+// falling back to the task row's updated_at for cards closed before events
+// were recorded that way.
+const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
+const TASK_TABLE = 'aihankapps_hub_tasks';
+const EVENT_TABLE = 'aihankapps_hub_task_events';
+const CLOSED_STATUSES = ['accepted', 'cancelled'];
+const ATTACHMENT_CAPACITY_MIN_CLOSED_DAYS = 14;
+const ATTACHMENT_CAPACITY_NOTE = '附件已照容量規則清理';
+const closedAtSql = `COALESCE((SELECT MAX(e.at) FROM ${EVENT_TABLE} e
+    WHERE e.task_id = t.id AND e.to_status IN ('accepted', 'cancelled')), t.updated_at)`;
+
+// #888 做法一: batch-convert old PNG/JPEG attachments of closed cards to WebP
+// with the existing compressAttachment (injected by the caller so this module
+// stays free of the hub router's dependencies). 50 per batch with a pause
+// between batches; the converted bytes replace the original only when they
+// are actually smaller WebP — larger results and conversion failures keep
+// the original row untouched. Attachment id (and therefore its URL, which
+// carries no filename) never changes. A cursor on id walks the whole
+// candidate set once per run, so kept originals are retried next run, not
+// looped on within this one.
+async function convertClosedTaskAttachments(pool, {
+    compressAttachment,
+    batchSize = 50,
+    pauseMs = 1000,
+    sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+} = {}) {
+    if (typeof compressAttachment !== 'function') {
+        throw new Error('convertClosedTaskAttachments requires compressAttachment');
+    }
+    const result = { converted: 0, kept: 0, failed: 0, savedBytes: 0, batches: 0, items: [] };
+    let afterId = 0;
+    for (;;) {
+        const rows = (await pool.query(
+            `SELECT a.id, a.task_id, a.filename, a.mime, a.size, a.data
+             FROM ${ATTACHMENT_TABLE} a JOIN ${TASK_TABLE} t ON t.id = a.task_id
+             WHERE t.status IN ('accepted', 'cancelled')
+               AND a.mime IN ('image/png', 'image/jpeg') AND a.id > $1
+             ORDER BY a.id LIMIT $2`, [afterId, batchSize])).rows;
+        if (!rows.length) break;
+        if (result.batches > 0 && pauseMs > 0) await sleep(pauseMs);
+        result.batches++;
+        for (const row of rows) {
+            afterId = Number(row.id);
+            const oldSize = Number(row.size);
+            const data = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
+            try {
+                const stored = await compressAttachment(
+                    { filename: row.filename, mime: row.mime, data });
+                if (stored.mime === 'image/webp' && stored.data.length < oldSize) {
+                    await pool.query(
+                        `UPDATE ${ATTACHMENT_TABLE} SET filename = $1, mime = $2, size = $3, data = $4
+                         WHERE id = $5`,
+                        [stored.filename, stored.mime, stored.data.length, stored.data, row.id]);
+                    result.converted++;
+                    result.savedBytes += oldSize - stored.data.length;
+                    result.items.push({ id: Number(row.id), taskId: Number(row.task_id),
+                        action: 'converted', oldSize, newSize: stored.data.length });
+                } else {
+                    result.kept++;
+                    result.items.push({ id: Number(row.id), taskId: Number(row.task_id),
+                        action: 'kept', oldSize, newSize: oldSize });
+                }
+            } catch {
+                result.failed++;
+                result.items.push({ id: Number(row.id), taskId: Number(row.task_id),
+                    action: 'failed', oldSize, newSize: oldSize });
+            }
+        }
+        if (rows.length < batchSize) break;
+    }
+    return result;
+}
+
+// #888 做法二: capacity prune for attachments. Eligible = attachments whose
+// card is terminal and closed at least 14 days ago (boundary inclusive).
+// Target = ceil(fraction of eligible), oldest by attachment created_at.
+// Before deleting a card's attachments, leave the capacity note on that
+// card; if the note cannot be written, that card's attachments stay.
+async function pruneAttachmentsOverCapacity(pool, {
+    now = Date.now(),
+    fraction = CAPACITY_PRUNE_FRACTION,
+    minClosedDays = ATTACHMENT_CAPACITY_MIN_CLOSED_DAYS,
+} = {}) {
+    const cutoff = new Date(now - minClosedDays * DAY_MS);
+    const counted = await pool.query(
+        `SELECT COUNT(*)::bigint AS n FROM ${ATTACHMENT_TABLE} a
+         JOIN ${TASK_TABLE} t ON t.id = a.task_id
+         WHERE t.status IN ('accepted', 'cancelled') AND ${closedAtSql} <= $1`, [cutoff]);
+    const eligible = Number(counted.rows[0].n);
+    const target = Math.ceil(eligible * fraction);
+    const result = { eligible, target, deleted: 0, deletedBytes: 0, failed: 0, items: [] };
+    if (!target) return result;
+    const rows = (await pool.query(
+        `SELECT a.id, a.task_id, a.size, t.status AS task_status
+         FROM ${ATTACHMENT_TABLE} a JOIN ${TASK_TABLE} t ON t.id = a.task_id
+         WHERE t.status IN ('accepted', 'cancelled') AND ${closedAtSql} <= $1
+         ORDER BY a.created_at ASC, a.id ASC LIMIT $2`, [cutoff, target])).rows;
+    const byTask = new Map();
+    for (const row of rows) {
+        const taskId = Number(row.task_id);
+        if (!byTask.has(taskId)) byTask.set(taskId, { status: row.task_status, rows: [] });
+        byTask.get(taskId).rows.push(row);
+    }
+    for (const [taskId, group] of byTask) {
+        try {
+            await pool.query(
+                `INSERT INTO ${EVENT_TABLE} (task_id, actor, from_status, to_status, note)
+                 VALUES ($1, 'console', $2, $2, $3)`,
+                [taskId, group.status, ATTACHMENT_CAPACITY_NOTE]);
+        } catch {
+            result.failed += group.rows.length;
+            for (const row of group.rows) {
+                result.items.push({ id: Number(row.id), taskId, action: 'failed', size: Number(row.size) });
+            }
+            continue;
+        }
+        const ids = group.rows.map(row => Number(row.id));
+        const deleted = await pool.query(
+            `DELETE FROM ${ATTACHMENT_TABLE} WHERE id = ANY($1::bigint[])`, [ids]);
+        const count = deleted.rowCount || 0;
+        result.deleted += count;
+        if (count === ids.length) {
+            result.deletedBytes += group.rows.reduce((sum, row) => sum + Number(row.size), 0);
+        }
+        for (const row of group.rows) {
+            result.items.push({ id: Number(row.id), taskId, action: 'deleted', size: Number(row.size) });
+        }
+    }
+    return result;
+}
+
 async function pruneIfOverCapacity(pool, {
     capacityBytes,
     capacityEnv,
     threshold = CAPACITY_THRESHOLD,
     fraction = CAPACITY_PRUNE_FRACTION,
     batchSize = 5000,
+    now = Date.now(),
 } = {}) {
     let capacitySource;
     if (capacityBytes !== undefined) {
@@ -121,12 +257,22 @@ async function pruneIfOverCapacity(pool, {
         const target = Math.ceil(Number(counted.rows[0].n) * fraction);
         deleted[rule.table] = target > 0 ? await pruneOldest(pool, rule, target, { batchSize }) : 0;
     }
+    // #888: attachments join the same over-80% rule (closed 14+ days only).
+    // A missing hub schema (fresh install) must not break the log prune.
+    let attachments = { eligible: 0, target: 0, deleted: 0, deletedBytes: 0, failed: 0, items: [] };
+    try {
+        attachments = await pruneAttachmentsOverCapacity(pool, { now, fraction });
+    } catch (err) {
+        if (!/does not exist|relation/i.test(String(err && err.message))) throw err;
+        attachments.skipped = 'hub_schema_missing';
+    }
+
     // Postgres reuses freed pages before shrinking the file, so afterBytes may not drop
     // immediately; report both sizes as measured instead of claiming a shrink.
     const afterBytes = await databaseSizeBytes(pool);
     return {
         beforeBytes, afterBytes, capacityBytes, capacitySource,
-        usageBefore, usageAfter: afterBytes / capacityBytes, deleted,
+        usageBefore, usageAfter: afterBytes / capacityBytes, deleted, attachments,
     };
 }
 
@@ -134,4 +280,6 @@ module.exports = {
     RETENTION, DAY_MS, INITIAL_DELAY_MS, CAPACITY_THRESHOLD, CAPACITY_PRUNE_FRACTION,
     DEFAULT_DB_CAPACITY_BYTES, resolveDbCapacity,
     scheduleDailyCleanup, pruneTable, pruneOldRows, pruneOldest, pruneIfOverCapacity,
+    convertClosedTaskAttachments, pruneAttachmentsOverCapacity,
+    ATTACHMENT_CAPACITY_MIN_CLOSED_DAYS, ATTACHMENT_CAPACITY_NOTE,
 };

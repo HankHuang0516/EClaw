@@ -1062,7 +1062,8 @@ function attachmentInput(filenameValue, mime, data) {
 // #476: screenshots are stored compressed. PNG/JPEG go through sharp to WebP quality 80 and
 // the WebP bytes are kept only when smaller; conversion failure or a larger result keeps the
 // original file untouched. The 2 MB cap applies to what is stored, so it is checked here,
-// after conversion. Old attachments are not converted (awaiting a separate decision).
+// after conversion. Old attachments of closed cards are batch-converted by the
+// daily retention cleanup (#888, retention-cleanup.js convertClosedTaskAttachments).
 let sharpImpl = null;
 async function compressAttachment(input, sharpFn) {
     let stored = input;
