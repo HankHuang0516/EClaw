@@ -9,45 +9,77 @@
 </head>
 <body>
 <main class="app">
-  <header>
-    <button id="backBtn" class="ghost" hidden>← 返回選階</button>
-    <h1>湊十實驗室</h1>
-    <p class="sub">把個位湊滿 10，合成一根十棒！</p>
-  </header>
-
   <section id="home">
+    <h1>湊十實驗室</h1>
+    <p class="sub">把 10 個 1，變成 1 根十棒！</p>
+    <div class="demo card" aria-label="示範：8 加 5 等於 10 加 3 等於 13">
+      <div class="frame" id="demoFrame"></div>
+      <p class="demoEq">8 + 5 = 10 + 3 = 13</p>
+    </div>
     <div class="levels" role="radiogroup" aria-label="選年級">
-      <button class="level selected" data-level="1" aria-checked="true"><strong>一年級</strong><span>20 以內湊十<br>例：8 + 5</span></button>
-      <button class="level" data-level="2" aria-checked="false"><strong>二年級</strong><span>兩位數加一位數<br>例：28 + 5</span></button>
+      <button class="level lv1 selected" data-level="1" aria-checked="true">
+        <span class="lvText"><strong>一年級</strong><span class="lvMain">20 以內湊十</span><span class="lvSub">一位數 + 一位數（進位）</span></span>
+        <span class="lvEx">8+5</span>
+      </button>
+      <button class="level lv2" data-level="2" aria-checked="false">
+        <span class="lvText"><strong>二年級</strong><span class="lvMain">兩位數 + 一位數</span><span class="lvSub">先湊滿十，再加剩下的</span></span>
+        <span class="lvEx">28+5</span>
+      </button>
     </div>
     <button id="startBtn" class="primary big">開始玩</button>
-    <button id="challengeBtn" class="secondary big" disabled>限時挑戰（學會後打開）</button>
-    <button id="parentBtn" class="ghost big">家長紀錄</button>
+    <button id="challengeBtn" class="challenge big" disabled><span>限時挑戰</span><span class="challengeNote" id="challengeNote">學會後打開</span></button>
+    <button id="parentBtn" class="ghost">家長紀錄</button>
     <p id="homeProgress" class="progress"></p>
   </section>
 
   <section id="game" hidden>
-    <div class="hud"><span id="qInfo"></span><span id="timer"></span><span id="score"></span></div>
-    <div class="equation" id="equation" aria-live="polite"></div>
-    <p class="bubble" id="bubble">把圓點拖進空格，或點一下圓點。</p>
-    <div class="board">
-      <div class="zone tens"><h2>十位</h2><div id="tensBars" class="bars"></div></div>
-      <div class="zone ones"><h2>個位・十格框</h2>
-        <div id="frame" class="frame" aria-label="十格框"></div>
-        <p id="needText" class="need"></p>
-      </div>
+    <div class="hud">
+      <button id="backBtn" class="backBtn">‹ 返回</button>
+      <span id="qInfo"></span>
+      <span class="hudRight"><span id="timer"></span><span id="score" class="hudStars" aria-label="答對星星"></span></span>
     </div>
-    <div class="trayWrap"><h2>要加的圓點</h2><div id="tray" class="tray"></div></div>
-    <div class="actions">
-      <button id="listenBtn" class="secondary">聽題目</button>
-      <button id="hintBtn" class="secondary">給我提示</button>
-      <button id="checkBtn" class="primary">檢查</button>
-      <button id="nextBtn" class="primary" hidden>下一題</button>
+    <div id="playView">
+      <div class="equation" id="equation" aria-live="polite"></div>
+      <p class="bubble" id="bubble">把圓點拖進十格框，湊滿 10！</p>
+      <div class="card frameCard">
+        <div class="frameHead"><span class="frameTitle">十格框</span><span id="needText" class="need"></span></div>
+        <div id="frame" class="frame" aria-label="十格框"></div>
+      </div>
+      <div class="trayRow">
+        <div id="tray" class="tray" aria-label="要加的圓點"></div>
+        <p class="trayHint" id="trayHint"></p>
+      </div>
+      <div class="formula card">
+        <div id="formulaMain" class="formulaMain"></div>
+        <div id="formulaSub" class="formulaSub"></div>
+      </div>
+      <div class="actions">
+        <button id="listenBtn" class="listenBtn">聽題目</button>
+        <button id="hintBtn" class="hintBtn">給我提示</button>
+      </div>
+      <p class="note">也可以點圓點，不用拖</p>
+    </div>
+    <div id="doneView" hidden>
+      <div class="confetti" id="confetti" aria-hidden="true"></div>
+      <h2 class="doneTitle">湊滿 10 了！</h2>
+      <div class="card frameCard doneFrameCard">
+        <div id="doneFrame" class="frame" aria-label="十個一"></div>
+        <p class="tenOnes">10 個 1</p>
+      </div>
+      <div class="arrowRow" aria-hidden="true"><span class="arrowDots"></span><span class="arrowLine"></span><span class="arrowHead">▶</span></div>
+      <p class="doneSub">合成 1 根十棒，飛到十位！</p>
+      <div class="placeRow">
+        <div class="placeBox tensBox"><h3>十位</h3><div id="tensBars" class="bars"></div></div>
+        <div class="placeBox onesBox"><h3>個位</h3><div id="onesRest" class="onesRest"></div></div>
+      </div>
+      <div class="doneEq" id="doneEq"></div>
+      <button id="nextBtn" class="primary big">下一題</button>
     </div>
   </section>
 
   <section id="result" hidden>
-    <h2 id="resultTitle">這一輪完成了！</h2>
+    <div class="confetti" id="confetti2" aria-hidden="true"></div>
+    <h2 id="resultTitle" class="doneTitle">這一輪完成了！</h2>
     <div id="stars" class="stars" aria-label="星數"></div>
     <p id="resultText"></p>
     <button id="againBtn" class="primary big">再玩一輪</button>
@@ -55,7 +87,7 @@
   </section>
 
   <section id="parent" hidden>
-    <h2>家長紀錄</h2>
+    <h2 class="doneTitle">家長紀錄</h2>
     <div id="parentStats"></div>
     <button id="clearBtn" class="ghost big">清除進度（長按確認）</button>
     <button id="parentBackBtn" class="secondary big">返回</button>

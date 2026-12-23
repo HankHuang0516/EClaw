@@ -59,4 +59,38 @@ describe('ten-lab #912', () => {
     expect(app).toBeTruthy();
     expect(app.webUrl).toBe('https://eclawbot.com/AiHankApps/ten-lab/');
   });
+
+  test('Mac review fixes: layout, ten-bar, voice queue, every line used', () => {
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    const css = fs.readFileSync(path.join(dir, 'ten-lab.css'), 'utf8');
+    const js = fs.readFileSync(path.join(dir, 'ten-lab.js'), 'utf8');
+    // home demo frame + green start, done view with ones-rest only
+    expect(html).toContain('id="demoFrame"');
+    expect(html).toContain('id="onesRest"');
+    expect(html).toContain('id="doneFrame"');
+    expect(css).toMatch(/\.primary\{[^}]*#18a862/);
+    // no ellipse dots, no text selection while dragging, ten-bar has 10 segments
+    expect(css).toMatch(/\.dot\{[^}]*aspect-ratio:1/);
+    expect(css).toMatch(/user-select:none/);
+    expect(css).toMatch(/repeating-linear-gradient\(180deg,#35c476 0 8px,#d9f5e4 8px 11px\)/);
+    expect(css).toMatch(/\.bar\{[^}]*height:110px/);
+    // done: all beads turn green, ones box gets only the rest
+    expect(js).toContain("classList.add('green')");
+    expect(js).toMatch(/for\(let i=0;i<rest;i\+\+\)ones\.appendChild/);
+    // voice queue: one at a time, user tap stops current line
+    expect(js).toContain('voiceQueue');
+    expect(js).toContain('stopVoice');
+    expect(js).toMatch(/addEventListener\('pointerdown'/);
+    // split at hint step 2, sum after carry
+    expect(js).toContain('split-${a}-${b}');
+    expect(js.indexOf("say('carry'")).toBeLessThan(js.indexOf('say(`sum-${total}`'));
+    // every fixed line id is actually played somewhere
+    const m = JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8'));
+    for (const l of m.lines) {
+      if (/^(q|split|sum)-/.test(l.id)) continue;
+      if (/^need-\d$/.test(l.id)) { expect(js).toContain('need-${need-placed}'); continue; }
+      if (/^stars\d$/.test(l.id)) { expect(js).toContain("'stars'+st"); continue; }
+      expect(js).toContain(`'${l.id}'`);
+    }
+  });
 });
