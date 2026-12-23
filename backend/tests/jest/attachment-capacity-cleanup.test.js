@@ -153,6 +153,39 @@ describe('convertClosedTaskAttachments (#888)', () => {
         const converted = hub.state.attachments.find(a => a.id === 1);
         expect(converted).toMatchObject({ filename: 's0.webp', mime: 'image/webp', size: 100 });
     });
+
+    test('a round cut short by a restart continues next time; a finished round waits 24h', async () => {
+        const now = Date.UTC(2026, 11, 23);
+        const hub = fakeHub({
+            tasks: [{ id: 1, status: 'accepted', closed_at: new Date(now - 30 * DAY) }],
+            attachments: Array.from({ length: 70 }, (_, i) => ({
+                id: i + 1, task_id: 1, filename: `s${i}.png`, mime: 'image/png',
+                size: 1000, data: Buffer.alloc(1000), created_at: new Date(now - 40 * DAY),
+            })),
+        });
+        const compressAttachment = async input => ({
+            filename: input.filename.replace(/\.png$/, '.webp'), mime: 'image/webp', data: Buffer.alloc(100),
+        });
+        const run = (pool, at) => convertClosedTaskAttachments(pool, {
+            compressAttachment, batchSize: 50, pauseMs: 0, now: at,
+        });
+        // the server goes away before the second batch is read
+        let reads = 0;
+        const dying = { query: async (sql, params) => {
+            if (sql.includes('a.mime IN') && ++reads === 2) throw new Error('Connection terminated');
+            return hub.query(sql, params);
+        } };
+        await expect(run(dying, now)).rejects.toThrow('Connection terminated');
+        expect(hub.state.attachments.filter(a => a.mime === 'image/png')).toHaveLength(20);
+        // ten minutes after the next startup the remaining 20 are converted
+        const resumed = await run(hub, now + 20 * 60000);
+        expect(resumed.skipped).toBeUndefined();
+        expect(resumed.converted).toBe(20);
+        expect(hub.state.attachments.filter(a => a.mime === 'image/png')).toHaveLength(0);
+        // finished: another restart within 24h does not re-read anything
+        expect((await run(hub, now + 40 * 60000)).skipped).toBe('ran_within_24h');
+        expect((await run(hub, now + 25 * 3600000)).skipped).toBeUndefined();
+    });
 });
 
 describe('capacity prune includes attachments (#888)', () => {
