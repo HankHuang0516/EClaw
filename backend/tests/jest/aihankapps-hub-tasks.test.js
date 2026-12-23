@@ -81,7 +81,7 @@ function fakePool(initial = {}) {
             return rows([meta]);
         }
         if (sql.startsWith('SELECT COUNT(*)::int AS n')) {
-            const mine = attachments.filter(row => row.task_id === args[0]);
+            const mine = attachments.filter(row => row.task_id === args[0] && (!sql.includes('data IS NOT NULL') || row.data));
             return rows([{ n: mine.length, total: mine.reduce((sum, row) => sum + row.size, 0) }]);
         }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
@@ -967,6 +967,25 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         expect((await upload(client, 1, OWN, shot(big)).expect(413)).body.error).toBe('TASK_ATTACHMENT_SIZE');
         for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT; i++) await upload(client, 1, OWN, shot()).expect(201);
         expect((await upload(client, 1, OWN, shot()).expect(409)).body.error).toBe('TASK_ATTACHMENT_LIMIT');
+    });
+
+    test('#371: pictures already moved to Flickr do not use up the per-card cap', async () => {
+        const { client, pool } = await claimedCard();
+        for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT; i++) await upload(client, 1, OWN, shot()).expect(201);
+        await upload(client, 1, OWN, shot()).expect(409);
+        pool.data.attachments.slice(0, 5).forEach(row => { row.data = null; });
+        for (let i = 0; i < 5; i++) await upload(client, 1, OWN, shot()).expect(201);
+        await upload(client, 1, OWN, shot()).expect(409);
+    });
+
+    test('#371: a routine card that uploads every hour gets a higher count, still capped', async () => {
+        const { client, pool } = await claimedCard();
+        pool.data.tasks[0].routine = true;
+        for (let i = 0; i < tasks.ATTACHMENT_MAX_COUNT + 1; i++) await upload(client, 1, OWN, shot()).expect(201);
+        const rows = pool.data.attachments;
+        while (rows.length < tasks.ATTACHMENT_ROUTINE_MAX_COUNT) rows.push({ ...rows[0], id: rows.length + 1 });
+        const res = await upload(client, 1, OWN, shot()).expect(409);
+        expect(res.body.detail).toMatchObject({ reason: 'attachment_limit', limit: tasks.ATTACHMENT_ROUTINE_MAX_COUNT });
     });
 });
 
