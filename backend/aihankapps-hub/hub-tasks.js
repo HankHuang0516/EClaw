@@ -286,21 +286,15 @@
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
     const disposeCommander = window.HubCommander ? window.HubCommander.mount(el) : null;
 
-    async function apiPatch(path, body) {
-      const response=await fetch(endpoint+path,{method:'PATCH',credentials:'same-origin',cache:'no-store',
-        signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-      const data=await response.json().catch(()=>null);
-      if(response.status===401) drafts.clear();
-      if(!response.ok || data?.success!==true) {
-        const errorCode=data?.code || data?.error?.code || data?.error;
-        throw new Error(errors[errorCode] || (response.status===403?'這個帳號沒有移除排程的權限。':'目前無法儲存變更。'));
-      }
-      return data;
+    // #881: schedule removal PATCHes through api() so the board 401 path stays
+    // the single unified drafts.clear() route (#70), not a third copy.
+    function apiPatch(path, body) {
+      return api(path, body, {method:'PATCH', forbidden:'這個帳號沒有移除排程的權限。'});
     }
 
-    async function api(path='', body) {
+    async function api(path='', body, opts={}) {
       const response=await fetch(endpoint+path,{
-        method:body ? 'POST' : 'GET', credentials:'same-origin',cache:'no-store',signal:controller.signal,
+        method:opts.method || (body ? 'POST' : 'GET'), credentials:'same-origin',cache:'no-store',signal:controller.signal,
         ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
       });
       const data=await response.json().catch(()=>null);
@@ -308,7 +302,7 @@
       else if(response.status===403 && !body && path==='') { closeTask(); drafts.forbidden('tasks'); }
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error;
-        throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
+        throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?(opts.forbidden||'這個帳號沒有權限。'):body?'目前無法儲存變更。':'目前讀不到任務。'));
       }
       return data;
     }
