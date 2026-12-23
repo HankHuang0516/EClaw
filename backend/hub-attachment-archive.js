@@ -159,12 +159,12 @@ async function readArchived(row, { flickr = require('./flickr'), fetchImpl = fet
 // times a day, and each round continues where the last one stopped.
 function startArchiver(pool, flickr, {
     env = process.env, firstMs = 4 * 60 * 1000, everyMs = 10 * 60 * 1000, limit = 100,
-    setTimeoutImpl = setTimeout, setIntervalImpl = setInterval, run = archiveOldAttachments, log = console,
+    setTimeoutImpl = setTimeout, setIntervalImpl = setInterval, run = archiveOldAttachments, log = console, ready = () => true,
 } = {}) {
     if (String(env.HUB_ATTACHMENT_ARCHIVE || '').toLowerCase() === 'off') { log.log('[HubArchive] off'); return null; }
     let busy = false;
     const tick = async () => {
-        if (busy) return;
+        if (busy || !ready()) return;
         busy = true;
         try {
             const r = await run(pool, { flickr, limit });

@@ -138,6 +138,19 @@ test('what is sent matches the database copy block by block, or goes out as loss
     expect(sha256(Buffer.from('x'))).toHaveLength(64);
 });
 
+test('starts even when the database was still connecting at startup, and waits for it', async () => {
+    const run = jest.fn(async () => ({ moved: 0, failed: 0, stopped: null })), log = { log: jest.fn(), error: jest.fn() };
+    let connected = false, first;
+    const s = startArchiver({}, {}, { env: {}, log, run, ready: () => connected, setTimeoutImpl: (fn, ms) => { first = [fn, ms]; return {}; }, setIntervalImpl: () => ({}) });
+    expect(s).not.toBeNull(); expect(first[1]).toBe(240000);
+    await first[0](); expect(run).not.toHaveBeenCalled();
+    connected = true; await s.tick(); expect(run).toHaveBeenCalledTimes(1);
+    // the wiring itself: decided per round, not once at startup
+    const source = require('fs').readFileSync(require('path').join(__dirname, '../../index.js'), 'utf8');
+    expect(source).toMatch(/startArchiver\(chatPool, flickr, \{ ready: \(\) => usePostgreSQL \}\)/);
+    expect(source).not.toMatch(/if \(usePostgreSQL\) require\('\.\/hub-attachment-archive'\)/);
+});
+
 test('schedule: can be switched off, never overlaps itself', async () => {
     const log = { log: jest.fn(), error: jest.fn() };
     expect(startArchiver({}, {}, { env: { HUB_ATTACHMENT_ARCHIVE: 'off' }, log })).toBeNull();
