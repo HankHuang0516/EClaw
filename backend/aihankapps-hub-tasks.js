@@ -21,6 +21,10 @@ const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
 const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024; // stored size cap, checked after WebP conversion (#476)
 const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024; // raw upload cap before conversion
 const ATTACHMENT_MAX_COUNT = 60;
+// 12/23 看板 #371 (hourly screenshot card, asked for by the owner): 60 pictures filled up in 4 days and uploads failed.
+// Pictures already moved to Flickr take no database space, so only the ones still in the database count; a
+// routine card uploads every hour for 3 days before they move, so it gets a higher count. Total bytes stay capped.
+const ATTACHMENT_ROUTINE_MAX_COUNT = 150;
 const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
 const ATTACHMENT_TYPES = {
     'image/png': ['.png'],
@@ -1111,9 +1115,10 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         }
         const input = await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
         const usage = (await client.query(
-            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [id])).rows[0];
-        if (usage.n >= ATTACHMENT_MAX_COUNT) {
-            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_limit', limit: ATTACHMENT_MAX_COUNT, current: usage.n });
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND data IS NOT NULL`, [id])).rows[0];
+        const maxCount = task.routine === true ? ATTACHMENT_ROUTINE_MAX_COUNT : ATTACHMENT_MAX_COUNT;
+        if (usage.n >= maxCount) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_limit', limit: maxCount, current: usage.n });
         }
         if (Number(usage.total) + input.data.length > ATTACHMENT_MAX_TOTAL_BYTES) {
             fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_total_limit', limit: ATTACHMENT_MAX_TOTAL_BYTES,
@@ -1324,6 +1329,6 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     router.use('/tasks', api);
 }
 
-module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT,
+module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT, ATTACHMENT_ROUTINE_MAX_COUNT,
     attachmentInput, compressAttachment,
     prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };
