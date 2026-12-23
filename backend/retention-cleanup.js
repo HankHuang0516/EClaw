@@ -134,6 +134,9 @@ const closedAtSql = `COALESCE((SELECT MAX(e.at) FROM ${EVENT_TABLE} e
 // most once per 24h, recorded in a marker table so restarts remember.
 const CLEANUP_RUNS_TABLE = 'aihankapps_hub_cleanup_runs';
 const RUN_GUARD_MS = DAY_MS;
+// New name on purpose: the first release recorded the start of a round under
+// 'attachment_webp_conversion', which says nothing about it having finished.
+const CONVERSION_FINISHED_KIND = 'attachment_webp_conversion_finished';
 async function ranWithinGuard(pool, kind, now) {
     await pool.query(`CREATE TABLE IF NOT EXISTS ${CLEANUP_RUNS_TABLE} (
         kind TEXT PRIMARY KEY, ran_at TIMESTAMPTZ NOT NULL)`);
@@ -170,10 +173,9 @@ async function convertClosedTaskAttachments(pool, {
     const result = { converted: 0, kept: 0, failed: 0, savedBytes: 0, batches: 0, items: [] };
     // Kept-original images would otherwise be re-read and re-compressed on
     // every restart; one conversion round per 24h is enough.
-    if (await ranWithinGuard(pool, 'attachment_webp_conversion', now)) {
+    if (await ranWithinGuard(pool, CONVERSION_FINISHED_KIND, now)) {
         return { ...result, skipped: 'ran_within_24h' };
     }
-    await markRan(pool, 'attachment_webp_conversion', now);
     let afterId = 0;
     for (;;) {
         const rows = (await pool.query(
@@ -214,6 +216,11 @@ async function convertClosedTaskAttachments(pool, {
         }
         if (rows.length < batchSize) break;
     }
+    // Marked only when the whole candidate set was walked. Deploys restart the
+    // server many times a day; a round cut short by a restart must continue
+    // after the next startup instead of waiting 24h (converted rows are WebP
+    // by then, so it picks up where it stopped).
+    await markRan(pool, CONVERSION_FINISHED_KIND, now);
     return result;
 }
 
