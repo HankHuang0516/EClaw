@@ -71,6 +71,25 @@ async function databaseSizeBytes(pool) {
     return Number(result.rows[0].bytes);
 }
 
+// #888: deleted/converted attachment bytes stay in the table file as reusable
+// space; pg_database_size does not drop. Effective usage deducts that
+// reusable part (attachment relation size minus live size sum) so the 80%
+// rule measures what is actually in use and drops after a prune.
+async function effectiveDatabaseBytes(pool) {
+    const totalBytes = await databaseSizeBytes(pool);
+    let reusableBytes = 0;
+    try {
+        const row = (await pool.query(
+            `SELECT pg_total_relation_size($1)::bigint AS relation_bytes,
+                    COALESCE((SELECT SUM(size) FROM ${ATTACHMENT_TABLE}), 0)::bigint AS live_bytes`,
+            [ATTACHMENT_TABLE])).rows[0];
+        reusableBytes = Math.max(0, Number(row.relation_bytes) - Number(row.live_bytes));
+    } catch (err) {
+        if (!/does not exist|relation/i.test(String(err && err.message))) throw err;
+    }
+    return { totalBytes, reusableBytes, effectiveBytes: Math.max(0, totalBytes - reusableBytes) };
+}
+
 // Delete the oldest `target` rows of one table, in batches.
 async function pruneOldest(pool, { table, column }, target, { batchSize = 5000 } = {}) {
     let deleted = 0;
@@ -104,8 +123,30 @@ const EVENT_TABLE = 'aihankapps_hub_task_events';
 const CLOSED_STATUSES = ['accepted', 'cancelled'];
 const ATTACHMENT_CAPACITY_MIN_CLOSED_DAYS = 14;
 const ATTACHMENT_CAPACITY_NOTE = '附件已照容量規則清理';
+// Only status-changing events count as closing: a note on a closed card is
+// recorded accepted->accepted and must not push closed_at later.
 const closedAtSql = `COALESCE((SELECT MAX(e.at) FROM ${EVENT_TABLE} e
-    WHERE e.task_id = t.id AND e.to_status IN ('accepted', 'cancelled')), t.updated_at)`;
+    WHERE e.task_id = t.id AND e.to_status IN ('accepted', 'cancelled')
+      AND e.from_status IS DISTINCT FROM e.to_status), t.updated_at)`;
+
+// #888: cleanup also runs ~10 minutes after every startup, and deploys
+// restart the server many times a day. Each attachment job therefore runs at
+// most once per 24h, recorded in a marker table so restarts remember.
+const CLEANUP_RUNS_TABLE = 'aihankapps_hub_cleanup_runs';
+const RUN_GUARD_MS = DAY_MS;
+async function ranWithinGuard(pool, kind, now) {
+    await pool.query(`CREATE TABLE IF NOT EXISTS ${CLEANUP_RUNS_TABLE} (
+        kind TEXT PRIMARY KEY, ran_at TIMESTAMPTZ NOT NULL)`);
+    const row = (await pool.query(
+        `SELECT ran_at FROM ${CLEANUP_RUNS_TABLE} WHERE kind = $1`, [kind])).rows[0];
+    return !!(row && new Date(row.ran_at).getTime() > now - RUN_GUARD_MS);
+}
+async function markRan(pool, kind, now) {
+    await pool.query(
+        `INSERT INTO ${CLEANUP_RUNS_TABLE} (kind, ran_at) VALUES ($1, $2)
+         ON CONFLICT (kind) DO UPDATE SET ran_at = EXCLUDED.ran_at`,
+        [kind, new Date(now)]);
+}
 
 // #888 做法一: batch-convert old PNG/JPEG attachments of closed cards to WebP
 // with the existing compressAttachment (injected by the caller so this module
@@ -121,11 +162,18 @@ async function convertClosedTaskAttachments(pool, {
     batchSize = 50,
     pauseMs = 1000,
     sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    now = Date.now(),
 } = {}) {
     if (typeof compressAttachment !== 'function') {
         throw new Error('convertClosedTaskAttachments requires compressAttachment');
     }
     const result = { converted: 0, kept: 0, failed: 0, savedBytes: 0, batches: 0, items: [] };
+    // Kept-original images would otherwise be re-read and re-compressed on
+    // every restart; one conversion round per 24h is enough.
+    if (await ranWithinGuard(pool, 'attachment_webp_conversion', now)) {
+        return { ...result, skipped: 'ran_within_24h' };
+    }
+    await markRan(pool, 'attachment_webp_conversion', now);
     let afterId = 0;
     for (;;) {
         const rows = (await pool.query(
@@ -179,6 +227,17 @@ async function pruneAttachmentsOverCapacity(pool, {
     fraction = CAPACITY_PRUNE_FRACTION,
     minClosedDays = ATTACHMENT_CAPACITY_MIN_CLOSED_DAYS,
 } = {}) {
+    const result0 = { eligible: 0, target: 0, deleted: 0, deletedBytes: 0, failed: 0, items: [] };
+    // One capacity attachment prune per 24h: pg_database_size does not shrink
+    // after deletion, so without this every restart would delete another 20%.
+    if (await ranWithinGuard(pool, 'attachment_capacity_prune', now)) {
+        return { ...result0, skipped: 'ran_within_24h' };
+    }
+    const recentNote = (await pool.query(
+        `SELECT 1 AS one FROM ${EVENT_TABLE} WHERE note = $1 AND at > $2 LIMIT 1`,
+        [ATTACHMENT_CAPACITY_NOTE, new Date(now - RUN_GUARD_MS)])).rows[0];
+    if (recentNote) return { ...result0, skipped: 'ran_within_24h' };
+    await markRan(pool, 'attachment_capacity_prune', now);
     const cutoff = new Date(now - minClosedDays * DAY_MS);
     const counted = await pool.query(
         `SELECT COUNT(*)::bigint AS n FROM ${ATTACHMENT_TABLE} a
@@ -246,7 +305,8 @@ async function pruneIfOverCapacity(pool, {
         console.warn('[Retention] DB_CAPACITY_BYTES invalid (must be a positive number); capacity prune skipped, no rows deleted');
         return { skipped: 'capacity_invalid', capacitySource, deleted: {} };
     }
-    const beforeBytes = await databaseSizeBytes(pool);
+    const before = await effectiveDatabaseBytes(pool);
+    const beforeBytes = before.effectiveBytes;
     const usageBefore = beforeBytes / capacityBytes;
     if (usageBefore <= threshold) {
         return { skipped: 'under_threshold', beforeBytes, capacityBytes, capacitySource, usageBefore, deleted: {} };
@@ -269,9 +329,12 @@ async function pruneIfOverCapacity(pool, {
 
     // Postgres reuses freed pages before shrinking the file, so afterBytes may not drop
     // immediately; report both sizes as measured instead of claiming a shrink.
-    const afterBytes = await databaseSizeBytes(pool);
+    const after = await effectiveDatabaseBytes(pool);
+    const afterBytes = after.effectiveBytes;
     return {
         beforeBytes, afterBytes, capacityBytes, capacitySource,
+        totalBytesBefore: before.totalBytes, totalBytesAfter: after.totalBytes,
+        reusableBytesBefore: before.reusableBytes, reusableBytesAfter: after.reusableBytes,
         usageBefore, usageAfter: afterBytes / capacityBytes, deleted, attachments,
     };
 }

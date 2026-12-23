@@ -10,21 +10,50 @@ const DAY = 86400000;
 // In-memory stand-in for the hub tables the cleanup touches. It pattern-matches
 // the exact SQL shapes retention-cleanup.js issues, so a query change that
 // widens the scope (non-terminal cards, recent closures) fails here.
-function fakeHub({ tasks, attachments, sizeBytes = 810 }) {
+function fakeHub({ tasks, attachments, sizeBytes = 810, relationBytes = null, now = Date.UTC(2026, 11, 23) }) {
     const state = {
         tasks: tasks.map(t => ({ ...t })),
         attachments: attachments.map(a => ({ ...a })),
         events: [],
         order: [],
         failNoteFor: new Set(),
+        markers: {},
+        relationBytes,
+        now,
+    };
+    const closedAt = task => {
+        if (!task.events) return task.closed_at;
+        const times = task.events
+            .filter(e => ['accepted', 'cancelled'].includes(e.to_status) && e.from_status !== e.to_status)
+            .map(e => e.at);
+        return times.length ? new Date(Math.max(...times)) : task.closed_at;
     };
     const eligible = (a, cutoff) => {
         const task = state.tasks.find(t => t.id === a.task_id);
         return task && ['accepted', 'cancelled'].includes(task.status) &&
-            (cutoff === null || task.closed_at <= cutoff);
+            (cutoff === null || closedAt(task) <= cutoff);
     };
     async function query(sql, params = []) {
         if (sql.includes('pg_database_size')) return { rows: [{ bytes: String(sizeBytes) }] };
+        if (sql.includes('pg_total_relation_size')) {
+            const live = state.attachments.reduce((sum, a) => sum + a.size, 0);
+            const relation = state.relationBytes === null ? live : state.relationBytes;
+            return { rows: [{ relation_bytes: String(relation), live_bytes: String(live) }] };
+        }
+        if (sql.includes('CREATE TABLE IF NOT EXISTS aihankapps_hub_cleanup_runs')) return { rows: [] };
+        if (sql.includes('FROM aihankapps_hub_cleanup_runs')) {
+            const ranAt = state.markers[params[0]];
+            return { rows: ranAt ? [{ ran_at: ranAt }] : [] };
+        }
+        if (sql.includes('INSERT INTO aihankapps_hub_cleanup_runs')) {
+            state.markers[params[0]] = params[1];
+            return { rowCount: 1 };
+        }
+        if (sql.includes('FROM aihankapps_hub_task_events') && sql.includes('note = $1')) {
+            const [note, since] = params;
+            const hit = state.events.some(e => e.note === note && e.at > since);
+            return { rows: hit ? [{ one: 1 }] : [] };
+        }
         if (/SELECT COUNT\(\*\)::bigint AS n FROM (server_logs|usage_snapshots)/.test(sql)) {
             return { rows: [{ n: '0' }] };
         }
@@ -59,7 +88,7 @@ function fakeHub({ tasks, attachments, sizeBytes = 810 }) {
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_events')) {
             const [taskId, status, note] = params;
             if (state.failNoteFor.has(taskId)) throw new Error('note insert failed');
-            state.events.push({ task_id: taskId, actor: 'console', from_status: status, to_status: status, note });
+            state.events.push({ task_id: taskId, actor: 'console', from_status: status, to_status: status, note, at: new Date(state.now) });
             state.order.push(`note:${taskId}`);
             return { rowCount: 1 };
         }
@@ -155,7 +184,7 @@ describe('capacity prune includes attachments (#888)', () => {
         expect(hub.state.attachments.map(a => a.id)).not.toEqual(expect.arrayContaining([1, 2, 3]));
         expect(hub.state.attachments.map(a => a.id)).toEqual(expect.arrayContaining([4, 20, 21, 22]));
         expect(hub.state.events).toEqual([
-            { task_id: 1, actor: 'console', from_status: 'accepted', to_status: 'accepted', note: '附件已照容量規則清理' },
+            { task_id: 1, actor: 'console', from_status: 'accepted', to_status: 'accepted', note: '附件已照容量規則清理', at: new Date(now) },
         ]);
         expect(hub.state.order.indexOf('note:1')).toBeLessThan(
             hub.state.order.findIndex(o => o.startsWith('delete:')));
@@ -178,5 +207,48 @@ describe('capacity prune includes attachments (#888)', () => {
         expect(result.skipped).toBe('under_threshold');
         expect(hub.state.attachments).toHaveLength(13);
         expect(hub.state.events).toHaveLength(0);
+    });
+
+    test('second run within 24h deletes nothing (restart guard)', async () => {
+        const hub = fixture();
+        const first = await pruneIfOverCapacity(hub, { capacityBytes: 1000, now });
+        expect(first.attachments.deleted).toBe(3);
+        const second = await pruneIfOverCapacity(hub, { capacityBytes: 1000, now: now + 3600000 });
+        expect(second.attachments.deleted).toBe(0);
+        expect(second.attachments.skipped).toBe('ran_within_24h');
+        expect(hub.state.attachments).toHaveLength(10);
+    });
+
+    test('usage deducts reusable attachment space, so it drops after deletion', async () => {
+        const hub = fixture();
+        // file size fixed; relation holds 1300 bytes of which 1300 is live size
+        // at first (13 x 100), so effective usage starts at 810/1000.
+        hub.state.relationBytes = 1300;
+        const result = await pruneIfOverCapacity(hub, { capacityBytes: 1000, now });
+        expect(result.attachments.deleted).toBe(3);
+        expect(result.usageBefore).toBeCloseTo(0.81);
+        // 300 bytes freed for reuse: effective 510/1000 even though file size is unchanged
+        expect(result.usageAfter).toBeCloseTo(0.51);
+    });
+
+    test('note after closing does not push closed_at later', async () => {
+        const tasks = [{
+            id: 1, status: 'accepted', closed_at: null,
+            events: [
+                { from_status: 'verifying', to_status: 'accepted', at: now - 20 * DAY },
+                { from_status: 'accepted', to_status: 'accepted', at: now - 1 * DAY },
+            ],
+        }];
+        const attachments = Array.from({ length: 5 }, (_, i) => ({
+            id: i + 1, task_id: 1, filename: `a${i}.webp`, mime: 'image/webp',
+            size: 100, data: Buffer.alloc(100), created_at: new Date(now - 30 * DAY),
+        }));
+        const hub = fakeHub({ tasks, attachments });
+        const result = await pruneIfOverCapacity(hub, { capacityBytes: 1000, now });
+        // the real SQL must only count status-changing events as closing
+        const src = require('fs').readFileSync(require('path').join(__dirname, '../../retention-cleanup.js'), 'utf8');
+        expect(src).toContain('e.from_status IS DISTINCT FROM e.to_status');
+        expect(result.attachments.eligible).toBe(5);
+        expect(result.attachments.deleted).toBe(1);
     });
 });

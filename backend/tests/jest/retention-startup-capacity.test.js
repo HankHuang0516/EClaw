@@ -39,8 +39,11 @@ describe('pruneIfOverCapacity (#484)', () => {
             rows, deletes,
             async query(sql, params = []) {
                 if (sql.includes('pg_database_size')) return { rows: [{ bytes: String(sizeBytes) }] };
-                // #888: attachment capacity prune counts eligible attachments first.
-                if (sql.includes('aihankapps_hub_task_attachments')) return { rows: [{ n: '0' }] };
+                // #888: attachment capacity prune + reusable-space accounting.
+                if (sql.includes('pg_total_relation_size')) return { rows: [{ relation_bytes: '0', live_bytes: '0' }] };
+                if (sql.includes('COUNT(*)') && sql.includes('aihankapps_hub_task_attachments')) return { rows: [{ n: '0' }] };
+                if (sql.includes('aihankapps_hub_cleanup_runs')) return { rows: [] };
+                if (sql.includes('aihankapps_hub_task_events')) return { rows: [] };
                 const count = /SELECT COUNT\(\*\)::bigint AS n FROM (\w+)/.exec(sql);
                 if (count) return { rows: [{ n: String(rows[count[1]].length) }] };
                 const del = /DELETE FROM (\w+) WHERE id IN \(SELECT id FROM \1 ORDER BY (\w+) ASC, id ASC LIMIT \$1\)/.exec(sql);
