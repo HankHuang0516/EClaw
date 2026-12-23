@@ -74,6 +74,15 @@ describe('ten-lab #912', () => {
     expect(css).toMatch(/user-select:none/);
     expect(css).toMatch(/repeating-linear-gradient\(180deg,#35c476 0 8px,#d9f5e4 8px 11px\)/);
     expect(css).toMatch(/\.bar\{[^}]*height:110px/);
+    // done view fits one screen: shrunk ten-frame so 下一題 is fully visible (360x640 / 1280x800)
+    expect(css).toMatch(/\.doneFrameCard \.frame\{max-width:400px/);
+    expect(css).toMatch(/@media\(max-height:700px\)[\s\S]*\.doneFrameCard \.frame\{max-width:252px\}/);
+    // max question 89+9: 9 ten-bars stay on one row (shrink, never wrap),
+    // place columns cannot push the ones box off screen, 8 rest dots fit 4 per row
+    expect(css).toMatch(/\.placeRow\{[^}]*grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);
+    expect(css).toMatch(/\.bars\{[^}]*flex-wrap:nowrap/);
+    expect(css).toMatch(/\.bar\{[^}]*flex:1 1 0;min-width:0;max-width:36px/);
+    expect(css).toMatch(/\.onesRest \.dot\{[^}]*flex:0 1 calc\(25% - 6px\)/);
     // done: all beads turn green, ones box gets only the rest
     expect(js).toContain("classList.add('green')");
     expect(js).toMatch(/for\(let i=0;i<rest;i\+\+\)ones\.appendChild/);
