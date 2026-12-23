@@ -1,0 +1,3 @@
+source: chinesewords-web bpmf/main 40f460e57
+built: 2026-12-24 05:05 +0800
+release: bpmf shared 40f460e57647484c30bae195fe779461439dcb6a 40f460e5786612d0
