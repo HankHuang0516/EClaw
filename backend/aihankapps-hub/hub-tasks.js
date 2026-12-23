@@ -346,8 +346,12 @@
         if(q && !String(t.title||'').toLowerCase().includes(q) && !String(t.id).includes(q)) return false;
         return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
+      // #881 退回修復：狀態列兩區數字必須是未結案數且加總=未結案總數；
+      // shown 含近 7 天已結案且受搜尋/篩選影響，只能另列為看板顯示數。
       const schedN=tasks.filter(isRoutineOpen).length, openN=tasks.filter(t=>!['accepted','cancelled'].includes(t.status)).length;
-      status.textContent='一次性任務顯示 '+shown.length+' 件｜排程任務 '+schedN+' 件｜未結案共 '+openN+' 件';
+      const oneOpenN=openN-schedN;
+      const acceptedShown=shown.filter(t=>t.status==='accepted').length;
+      status.textContent='一次性未結案 '+oneOpenN+' 件｜排程任務 '+schedN+' 件｜未結案共 '+openN+' 件｜看板顯示 '+shown.length+' 件'+(acceptedShown?'（含近 7 天已結案 '+acceptedShown+' 件）':'');
       paintSchedule();
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
