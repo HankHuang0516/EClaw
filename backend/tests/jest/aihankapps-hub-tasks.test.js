@@ -1098,6 +1098,29 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // card 1 counts again
     });
 
+    test('claimedBy may remove own routine card only (#881 schedule removal)', async () => {
+        const { client } = await setup({ holder: 'muse-10' });
+        const routine = (id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+        await create(client, 'commander', { ...BODY, kind: 'other' }).expect(201);   // 1: own schedule
+        await create(client, 'commander', { ...BODY, kind: 'other' }).expect(201);   // 2: unclaimed schedule
+        await claim(client, 1, CODER).expect(200);
+        await routine(1, 'muse-10', { routine: true }).expect(200);
+        await routine(2, 'muse-10', { routine: true }).expect(200);
+        // Anyone else's card, and marking routine (slot exemption), stay forbidden for the worker.
+        expect((await routine(1, 'muse-9', { routine: false }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await routine(2, CODER, { routine: false }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await routine(1, CODER, { routine: true }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        // No other field rides along with the removal.
+        expect((await routine(1, CODER, { routine: false, coder: null }).expect(400)).body.error).toBe('TASK_SHAPE');
+        expect((await detail(client, 1).expect(200)).body.task.routine).toBe(true);
+        // The responsible unit removes its own schedule; status, roles and history stay.
+        const removed = (await routine(1, CODER, { routine: false, reason: '任務頁移除排程（#881）' }).expect(200)).body.task;
+        expect(removed).toMatchObject({ id: 1, status: 'claimed', claimedBy: CODER, routine: false });
+        const log = (await detail(client, 1).expect(200)).body.events || (await detail(client, 1)).body.task.events;
+        expect(JSON.stringify(log)).toContain('取消例行卡：照常佔名額 原因：任務頁移除排程（#881）');
+        expect((await detail(client, 2).expect(200)).body.task.routine).toBe(true);
+    });
+
     test('reviewer may note and attach; unspecified roles keep the dot flow unchanged', async () => {
         const { client } = await setup();
         await create(client, 'commander', roleBody).expect(201);

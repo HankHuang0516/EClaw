@@ -952,8 +952,11 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
 
 // 12/18 急件 938: the seat holder (or Mac console/admin) marks a long-running routine card so it stops
 // holding the Muse's lane slot. Only the flag changes; status, roles and history stay as they are.
+// #881: the card's own claimedBy may remove it from the schedule (routine: false) from the task page;
+// marking routine (true, slot exemption) and touching anyone else's card stay seat/console/admin only.
 async function setRoutine(pool, id, actor, body, now, holder = null) {
-    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    const privileged = ['commander', 'console', 'admin'].includes(actor) || actor === holder;
+    if (!privileged && !(body && body.routine === false)) fail('TASK_FORBIDDEN');
     shape(body, ['routine', 'reason']);
     if (typeof body.routine !== 'boolean') fail('TASK_SHAPE');
     const reason = safeText(body.reason);
@@ -961,6 +964,7 @@ async function setRoutine(pool, id, actor, body, now, holder = null) {
     return transaction(pool, async client => {
         const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
         if (!task) fail('TASK_NOT_FOUND');
+        if (!privileged && actor !== task.claimed_by) fail('TASK_FORBIDDEN');
         if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         if ((task.routine === true) === body.routine) return present(task, now(), holder);
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET routine = $2, updated_at = clock_timestamp()
