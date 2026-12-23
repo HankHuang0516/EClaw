@@ -30,7 +30,7 @@ function fakePool(initial = {}) {
     const empty = () => rows([]);
     const query = async (state, sql, args = []) => {
         sql = sql.replace(/\s+/g, ' ').trim();
-        if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock|DO \$\$|ALTER TABLE aihankapps_hub_tasks DROP CONSTRAINT)/.test(sql)) return empty();
+        if (/^(CREATE|DROP TRIGGER|DROP INDEX|SELECT pg_advisory_xact_lock|DO \$\$|ALTER TABLE aihankapps_hub_tasks DROP CONSTRAINT|ALTER TABLE aihankapps_hub_task_attachments ADD COLUMN)/.test(sql)) return empty();
         const { tasks: board, events, mail, attachments } = state;
         if (sql.startsWith('ALTER TABLE aihankapps_hub_tasks ADD COLUMN IF NOT EXISTS submitted_')) {
             for (const task of board) {
@@ -861,6 +861,56 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         await client.get(API + '/1/attachments/1').expect(401);
         await client.get(API + '/2/attachments/1').set(bearer(OWN)).expect(404);
         await client.get(API + '/99/attachments').set(bearer(OWN)).expect(404);
+    });
+
+    // Owner decision 2026-12-23: 3 days in the database, 90 days on Flickr, then removed.
+    describe('pictures that left the database', () => {
+        const original = global.fetch;
+        const LINK = 'https://live.staticflickr.com/1/9_s_o.jpg?s=signed', flickr = require('../../flickr');
+        let link;
+        beforeEach(() => { link = jest.spyOn(flickr, 'originalUrl').mockResolvedValue(LINK); });
+        afterEach(() => { global.fetch = original; link.mockRestore(); });
+        const moved = async change => {
+            const setupResult = await claimedCard();
+            await upload(setupResult.client, 1, OWN, shot(webp, 'b.webp', 'image/webp')).expect(201);
+            Object.assign(setupResult.pool.data.attachments[0], { data: null, archive_id: '9',
+                archive_sha256: require('crypto').createHash('sha256').update(jpeg).digest('hex'), archive_mime: 'image/jpeg', removed_at: null, ...change });
+            return setupResult.client;
+        };
+        const read = client => client.get(API + '/1/attachments/1').set(bearer('duet-ro')).buffer(true).parse((res, callback) => {
+            const chunks = [];
+            res.on('data', chunk => chunks.push(chunk));
+            res.on('end', () => callback(null, Buffer.concat(chunks)));
+        });
+
+        test('same address still shows the picture, read from Flickr without revealing the link', async () => {
+            const client = await moved();
+            global.fetch = jest.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => jpeg }));
+            const res = await read(client).expect(200);
+            expect(res.headers['content-type']).toContain('image/jpeg');
+            expect(res.headers['content-disposition']).toContain('b.jpg');
+            expect(res.body.equals(jpeg)).toBe(true);
+            expect(link).toHaveBeenCalledWith('9');
+            expect(global.fetch.mock.calls[0][0]).toBe(LINK);
+            const listed = await client.get(API + '/1/attachments').set(bearer('duet-ro')).expect(200);
+            expect(JSON.stringify(listed.body)).not.toContain('staticflickr');
+            await client.get(API + '/1/attachments/1').expect(401);
+        });
+
+        test('after 90 days: 410; Flickr unreachable: 502; a link elsewhere is never fetched', async () => {
+            global.fetch = jest.fn(async () => { throw new Error('timeout'); });
+            await read(await moved({ removed_at: new Date() })).expect(410);
+            expect(global.fetch).not.toHaveBeenCalled();
+            await read(await moved()).expect(502);
+            global.fetch = jest.fn(async () => ({ ok: false, status: 404 }));
+            await read(await moved()).expect(410);
+            global.fetch = jest.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => png }));
+            await read(await moved()).expect(502); // not the picture that was sent
+            global.fetch = jest.fn();
+            link.mockResolvedValue('https://example.com/x.jpg');
+            await read(await moved()).expect(502);
+            expect(global.fetch).not.toHaveBeenCalled();
+        });
     });
 
     test('any muse, the coder, the commander, the admin or the seat holder may upload (escalate-1190)', async () => {

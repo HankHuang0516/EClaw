@@ -26374,6 +26374,8 @@ if (require.main === module) {
 
         // Initialize Flickr client
         flickr.initFlickr();
+        // Hub screenshots older than 3 days move from the database to Flickr
+        if (usePostgreSQL) require('./hub-attachment-archive').startArchiver(chatPool, flickr);
 
         // Start gRPC server on PORT+1
         try {
