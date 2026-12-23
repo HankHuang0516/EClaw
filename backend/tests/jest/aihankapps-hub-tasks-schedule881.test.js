@@ -44,6 +44,35 @@ describe('#881 schedule unified management', () => {
         expect(css).toContain('.task-schedule-body[hidden]{display:none}');
     });
 
+    test('status line counts sum to open total, shown accepted listed separately (#881 return)', () => {
+        // Regression: shown includes recent accepted + search/filter effects,
+        // so it must not be presented as the one-off count.
+        expect(src).not.toContain("'一次性任務顯示 '+shown.length");
+        expect(src).toContain('const oneOpenN=openN-schedN;');
+        expect(src).toContain("'一次性未結案 '+oneOpenN+' 件｜排程任務 '+schedN+' 件｜未結案共 '+openN+' 件｜看板顯示 '+shown.length+' 件'");
+        expect(src).toContain('含近 7 天已結案');
+        const isRoutineOpen = t => t.routine === true && !['accepted', 'cancelled'].includes(t.status);
+        const now = Date.now();
+        const tasks = [
+            { id: 1, status: 'claimed', routine: true, updatedAt: now },
+            { id: 2, status: 'claimed', routine: false, updatedAt: now },
+            { id: 3, status: 'open', routine: false, updatedAt: now },
+            { id: 4, status: 'accepted', routine: false, updatedAt: now },
+            { id: 5, status: 'accepted', routine: true, updatedAt: now },
+            { id: 6, status: 'cancelled', routine: false, updatedAt: now },
+        ];
+        const shown = tasks.filter(t => !isRoutineOpen(t)
+            && !(t.status === 'accepted' && now - t.updatedAt > 7 * 86400000)
+            && t.status !== 'cancelled');
+        const schedN = tasks.filter(isRoutineOpen).length;
+        const openN = tasks.filter(t => !['accepted', 'cancelled'].includes(t.status)).length;
+        const oneOpenN = openN - schedN;
+        expect(shown.length).toBe(4); // 2 one-off open + 2 recent accepted
+        expect(oneOpenN).toBe(2);
+        expect(schedN).toBe(1);
+        expect(oneOpenN + schedN).toBe(openN);
+    });
+
     test('remove single schedule: confirm dialog, PATCH routine false, then notify unit', () => {
         expect(src).toContain("button('移除排程'");
         expect(src).toContain('if(e.target===schedConfirm) schedConfirm.close()');
