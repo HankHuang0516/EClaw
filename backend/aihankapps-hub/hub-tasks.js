@@ -115,7 +115,7 @@
     const idBtn = button('#' + t.id, e => copyQuote('📌 看板 #' + t.id + ': ' + excerpt(t.title), e.currentTarget), 'task-id task-quote-id');
     idBtn.title = '複製引用（看板 #' + t.id + '），貼給 Claude 就能查這張卡';
     idBtn.setAttribute('aria-label', idBtn.title);
-    tags.append(idBtn, node('span','task-priority',p), node('span','',kinds[t.kind] || '其他')); if(t.id===61) tags.append(node('span','task-priority','例行/週期'));
+    tags.append(idBtn, node('span','task-priority',p), node('span','',kinds[t.kind] || '其他')); if(t.routine===true) tags.append(node('span','task-priority','例行/排程'));
     el.append(tags, heading);
     const members = [person(t.claimedBy,'還沒有人接手')];
     if (t.coder && t.coder !== t.claimedBy) members.push(person(t.coder,''));
@@ -180,62 +180,103 @@
     const closeTask=()=>{ ++detailSeq; if(dialog.open) dialog.close(); dialog.replaceChildren(); };
     const offClear=drafts.onClear ? drafts.onClear(closeTask) : null;
     const schedule=node('section','task-schedule'); schedule.setAttribute('aria-label','排程任務');
-    // #133 EClaw 同款排程 UI：參考 portal/shared/style.css .card/.toggle-switch/--primary/--radius-pill。
+    // #881 統一管理：排程區由 routine 旗標推導（未結案例行卡），不再寫死清單；
+    // 一次性看板排除同一批卡，兩區不重複、加總=未結案總數。默認收合。
+    let schedCollapsed=true, me=null;
+    const isRoutineOpen=t=>t.routine===true && !['accepted','cancelled'].includes(t.status);
     const schedHead=node('div','task-schedule-head');
-    schedHead.append(node('h2','','排程任務'),node('span','task-schedule-note','狀態唯讀（中樞無啟停 API，不做假開關）'));
+    const schedCount=node('span','task-schedule-count','');
+    const schedToggle=button('展開',()=>{
+      schedCollapsed=!schedCollapsed;
+      schedBody.hidden=schedCollapsed;
+      schedToggle.textContent=schedCollapsed?'展開':'收合';
+      schedToggle.setAttribute('aria-expanded',String(!schedCollapsed));
+    },'task-schedule-collapse');
+    schedToggle.setAttribute('aria-expanded','false');
+    schedHead.append(node('h2','','排程任務'),schedCount,
+      node('span','task-schedule-note','例行卡統一管理；移除只取消排程身分，不刪卡、不停其他工作'),schedToggle);
     const schedTools=node('div','task-schedule-tools');
     const schedSearch=node('input','task-schedule-search'); schedSearch.type='search';
     schedSearch.placeholder='搜尋排程名稱或編號'; schedSearch.setAttribute('aria-label',schedSearch.placeholder);
     schedSearch.addEventListener('input',()=>{schedQ=schedSearch.value.trim().toLowerCase();paintSchedule();});
     const schedFilters=node('div','task-schedule-filters'); schedFilters.setAttribute('role','group'); schedFilters.setAttribute('aria-label','篩選排程狀態');
-    for(const [value,label] of [['all','全部'],['on','啟用'],['off','停用'],['stale','停滯']]){
+    for(const [value,label] of [['all','全部'],['on','進行中'],['blocked','卡住'],['stale','停滯']]){
       const b=button(label,()=>{schedFilter=value;for(const x of schedFilters.children)x.setAttribute('aria-pressed',String(x===b));paintSchedule();},'task-schedule-filter');
       b.dataset.filter=value; b.setAttribute('aria-pressed',String(value==='all')); schedFilters.append(b);}
     schedTools.append(schedSearch,schedFilters);
     const schedList=node('div','task-schedule-grid');
-    schedule.append(schedHead,schedTools,schedList);
-    const SCHEDULE=[[29,'每30分鐘'],[30,'每小時'],[36,'每小時'],[60,'每小時'],[77,'每2小時'],[15,'每2小時'],[35,'未知（已結案仍在跑）'],[108,'每小時']];
+    const schedBody=node('div','task-schedule-body');
+    schedBody.hidden=true;
+    schedBody.append(schedTools,schedList);
+    // 移除確認框：點背景可關閉（Esc 與取消按鈕亦可），防誤觸。
+    const schedConfirm=node('dialog','task-schedule-confirm');
+    schedConfirm.addEventListener('click',e=>{if(e.target===schedConfirm) schedConfirm.close();});
+    schedule.append(schedHead,schedBody,schedConfirm);
+    const freqOf=t=>{
+      const text=(t.title||'')+' '+(t.requirements||'');
+      const m=/每\s?\d+\s?(?:分鐘|小時|天)|每小時|每2小時|每兩小時|每日|每天|每週|每周|逐日|例行|心跳/.exec(text);
+      return m?m[0].replace(/\s/g,''):'未知（看卡上說明）';
+    };
+    function confirmRemove(t){
+      const unit=t.claimedBy||t.coder||'負責單位';
+      const box=node('div','task-schedule-confirm-box');
+      const msg=node('p','','確定把 #'+t.id+'「'+(t.title||'')+'」移出排程任務嗎？只取消排程身分，卡與歷史保留，並立刻留言通知 '+person(unit,'負責單位')+'。');
+      const err=node('p','task-form-error'); err.setAttribute('role','alert');
+      const row=node('div','task-schedule-confirm-row');
+      const cancel=button('取消',()=>schedConfirm.close(),'task-schedule-toggle');
+      const ok=button('確定移除',async()=>{
+        ok.disabled=true; err.textContent='';
+        try{
+          await apiPatch('/'+encodeURIComponent(t.id),{routine:false,reason:'任務頁移除排程（#881）'});
+          await api('/'+encodeURIComponent(t.id)+'/note',{note:'【移出排程任務】'+unit+'：#'+t.id+' 已被 '+(me||'操作者')+' 移出排程任務（只取消排程身分，卡與歷史保留，不影響其他工作）。'});
+          schedConfirm.close();
+          await reload().catch(error=>{status.textContent=error.message;});
+        }catch(error){ err.textContent=error.message; ok.disabled=false; }
+      },'task-schedule-remove is-confirm');
+      row.append(cancel,ok);
+      box.append(node('h3','','移除排程'),msg,err,row);
+      schedConfirm.replaceChildren(box);
+      if(!schedConfirm.open) schedConfirm.showModal();
+      cancel.focus();
+    }
     function paintSchedule(){
-      const items=SCHEDULE.map(([sid,freq])=>{const t=tasks.find(x=>x.id===sid);
-        const off=sid===15; const stale=!!(t&&t.stale);
-        return {sid,freq,t,off,stale,name:t?t.title:('#'+sid+' 排程'),owner:t?(t.claimedBy||'未知'):'未知',
-          state:off?'停用/收尾':stale?'停滯':t?(labels[t.status]||t.status):'未知'};});
-      for(const name of ['FB上架線','Threads上架線','Dcard上架線','蝦皮上架線'])
-        items.push({sid:null,freq:'未知',t:null,off:false,stale:false,name,owner:'未知',state:'未知（無常駐卡）'});
+      const items=tasks.filter(isRoutineOpen).sort((a,b)=>a.id-b.id)
+        .map(t=>({sid:t.id,freq:freqOf(t),t,stale:t.stale===true,name:t.title||('#'+t.id),
+          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?'卡住':t.stale===true?'停滯':(labels[t.status]||t.status)}));
+      schedCount.textContent='共 '+items.length+' 張';
       const shown=items.filter(it=>{
-        if(schedFilter==='on'&&it.off)return false;
-        if(schedFilter==='off'&&!it.off)return false;
+        if(schedFilter==='on'&&it.t.status==='blocked')return false;
+        if(schedFilter==='blocked'&&it.t.status!=='blocked')return false;
         if(schedFilter==='stale'&&!it.stale)return false;
-        return !schedQ||it.name.toLowerCase().includes(schedQ)||String(it.sid||'').includes(schedQ.replace(/^#/,''));});
+        return !schedQ||it.name.toLowerCase().includes(schedQ)||String(it.sid).includes(schedQ.replace(/^#/,''));});
       schedList.replaceChildren();
       if(!shown.length){schedList.append(node('p','task-board-empty','沒有符合條件的排程'));return;}
       for(const it of shown){
-        const key=it.sid?('#'+it.sid):it.name;
-        const el=node('article','task-schedule-card'+(it.off?' is-off':'')+(it.stale?' is-stale':''));
+        const key='#'+it.sid;
+        const el=node('article','task-schedule-card'+(it.stale?' is-stale':''));
         el.tabIndex=0; el.setAttribute('aria-label',key+' '+it.name+' '+it.state);
         const top=node('div','task-schedule-top');
         const icon=node('span','task-schedule-icon'); icon.setAttribute('aria-hidden','true');
         icon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
-        const title=node('h3','task-schedule-name',(it.sid?'#'+it.sid+' ':'')+it.name);
-        const pill=node('span','task-schedule-pill '+(it.off?'is-off':it.stale?'is-stale':'is-on'),it.state);
-        const sw=node('span','task-schedule-switch'+(it.off?'':' is-on')); sw.setAttribute('aria-hidden','true');
-        sw.append(node('span','task-schedule-knob'));
-        top.append(icon,title,pill,sw);
+        const title=node('h3','task-schedule-name','#'+it.sid+' '+it.name);
+        const pill=node('span','task-schedule-pill '+(it.stale?'is-stale':'is-on'),it.state);
+        top.append(icon,title,pill);
         const meta=node('dl','task-schedule-meta');
-        for(const [k,v] of [['負責',it.owner],['頻率',it.freq],['下次','未知'],['上一輪結果','未知（看卡上回報）']]){
+        for(const [k,v] of [['負責',person(it.owner,'未知')],['頻率',it.freq],['上次更新',elapsed(it.t.lastEventAt,Date.now())+(it.stale?'（超過 6 小時沒動）':'')],['上一輪結果','看卡上回報']]){
           const d=node('div'); d.append(node('dt','',k),node('dd','',v)); meta.append(d);}
         const actions=node('div','task-schedule-actions');
         const detail=node('div','task-schedule-detail');
         detail.hidden=!schedOpen.has(key);
-        detail.append(node('p','',it.t?('看板狀態：'+(labels[it.t.status]||it.t.status)+'｜上次更新：'+elapsed(it.t.lastEventAt,Date.now())+(it.stale?'｜⚠ 超過 6 小時沒動':'')+'｜啟停唯讀，中樞無安全 API'):'無常駐看板卡，欄位未知；啟停唯讀，中樞無安全 API'));
+        detail.append(node('p','','看板狀態：'+(labels[it.t.status]||it.t.status)+'｜上次更新：'+elapsed(it.t.lastEventAt,Date.now())+(it.stale?'｜超過 6 小時沒動':'')+'｜移除只取消排程身分，歷史保留'));
         const toggle=button(detail.hidden?'展開詳情':'收合詳情',()=>{
           detail.hidden=!detail.hidden;
           if(detail.hidden)schedOpen.delete(key);else schedOpen.add(key);
           toggle.textContent=detail.hidden?'展開詳情':'收合詳情';
           toggle.setAttribute('aria-expanded',String(!detail.hidden));},'task-schedule-toggle');
         toggle.setAttribute('aria-expanded',String(!detail.hidden));
-        actions.append(toggle);
-        if(it.t)actions.append(button('看卡 #'+it.sid,e=>showDetail(it.t.id,e.currentTarget),'task-schedule-link'));
+        actions.append(toggle,
+          button('看卡 #'+it.sid,e=>showDetail(it.t.id,e.currentTarget),'task-schedule-link'),
+          button('移除排程',()=>confirmRemove(it.t),'task-schedule-remove'));
         el.append(top,meta,detail,actions);
         schedList.append(el);
       }
@@ -245,9 +286,15 @@
     // 總指揮席位區 (看板 #38) sits above the board; it reads its own endpoints.
     const disposeCommander = window.HubCommander ? window.HubCommander.mount(el) : null;
 
-    async function api(path='', body) {
+    // #881: schedule removal PATCHes through api() so the board 401 path stays
+    // the single unified drafts.clear() route (#70), not a third copy.
+    function apiPatch(path, body) {
+      return api(path, body, {method:'PATCH', forbidden:'這個帳號沒有移除排程的權限。'});
+    }
+
+    async function api(path='', body, opts={}) {
       const response=await fetch(endpoint+path,{
-        method:body ? 'POST' : 'GET', credentials:'same-origin',cache:'no-store',signal:controller.signal,
+        method:opts.method || (body ? 'POST' : 'GET'), credentials:'same-origin',cache:'no-store',signal:controller.signal,
         ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
       });
       const data=await response.json().catch(()=>null);
@@ -255,7 +302,7 @@
       else if(response.status===403 && !body && path==='') { closeTask(); drafts.forbidden('tasks'); }
       if(!response.ok || data?.success!==true) {
         const errorCode=data?.code || data?.error?.code || data?.error;
-        throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?'這個帳號沒有權限。':body?'目前無法儲存變更。':'目前讀不到任務。'));
+        throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?(opts.forbidden||'這個帳號沒有權限。'):body?'目前無法儲存變更。':'目前讀不到任務。'));
       }
       return data;
     }
@@ -293,13 +340,14 @@
       if(!activeStatuses.some(([id])=>id===selected)) selected='open';
       const q=search.value.trim().replace(/^#/,'').toLowerCase();
       const f=filter.value;
-      const shown=tasks.filter(t=>{ if([29,30,36,60,77,15,108].includes(t.id)&&!q) return false;
+      const shown=tasks.filter(t=>{ if(isRoutineOpen(t)) return false; // #881 排程卡只在排程區，不重複出現
         if(t.status==='accepted' && Date.now()-t.updatedAt>7*86400000) return false;
         if(t.status==='cancelled' && !cancelled.checked) return false;
         if(q && !String(t.title||'').toLowerCase().includes(q) && !String(t.id).includes(q)) return false;
         return !f || (f==='blocked'?t.status==='blocked':f==='stale'?t.stale===true:f==='dot'?t.coder==='dot':t.claimedBy===f);
       });
-      status.textContent=shown.length?'顯示 '+shown.length+' 件任務':'沒有符合條件的任務。';
+      const schedN=tasks.filter(isRoutineOpen).length, openN=tasks.filter(t=>!['accepted','cancelled'].includes(t.status)).length;
+      status.textContent='一次性任務顯示 '+shown.length+' 件｜排程任務 '+schedN+' 件｜未結案共 '+openN+' 件';
       paintSchedule();
       const cols=document.createDocumentFragment(), tabItems=document.createDocumentFragment();
       for(const [i,[id,label]] of activeStatuses.entries()){
@@ -337,7 +385,7 @@
       const data=await api();
       if(!Array.isArray(data.tasks)) throw new Error('目前讀不到任務。');
       if(controller.signal.aborted) return;
-      drafts.verify(data.me, 'tasks');
+      me=data.me||null; drafts.verify(data.me, 'tasks');
       tasks=data.tasks;
       paint();
     }

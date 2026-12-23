@@ -126,3 +126,18 @@
 /* #290 智慧連結 */
 .hub-smart-link{overflow-wrap:anywhere;word-break:break-word;padding:2px 0}
 .task-multiline .hub-smart-link{text-decoration:underline;text-underline-offset:2px}
+/* #881 排程統一管理：默認收合、移除單個排程 */
+.task-schedule-count{font-size:12px;font-weight:700;color:var(--ink-2)}
+.task-schedule-collapse{margin-left:auto;min-height:40px;padding:4px 16px;border:1px solid var(--line-2);border-radius:20px;background:var(--panel);color:var(--ink);cursor:pointer;font:inherit;font-size:13px;font-weight:700}
+.task-schedule-collapse:hover,.task-schedule-collapse:focus-visible{border-color:#6C63FF;color:#6C63FF;outline:2px solid #6C63FF;outline-offset:2px}
+.task-schedule-body[hidden]{display:none}
+.task-schedule-remove{min-height:40px;padding:4px 12px;border:1px solid #c0392b;border-radius:20px;background:var(--panel);color:#c0392b;cursor:pointer;font:inherit;font-size:13px}
+.task-schedule-remove:hover,.task-schedule-remove:focus-visible{background:#c0392b;color:#fff;outline:2px solid #c0392b;outline-offset:2px}
+.task-schedule-remove.is-confirm{background:#c0392b;color:#fff;font-weight:700;padding:4px 18px}
+.task-schedule-remove:disabled{opacity:.55;cursor:wait}
+.task-schedule-confirm{border:1px solid var(--line-2);border-radius:14px;background:var(--panel);color:var(--ink);padding:0;max-width:min(92vw,440px)}
+.task-schedule-confirm::backdrop{background:#0008}
+.task-schedule-confirm-box{padding:18px}
+.task-schedule-confirm-box h3{margin:0 0 8px;font-size:16px}
+.task-schedule-confirm-box p{margin:0 0 12px;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+.task-schedule-confirm-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
