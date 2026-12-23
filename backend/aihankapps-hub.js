@@ -65,6 +65,7 @@ const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
+const hubSecrets = require('./aihankapps-hub-secrets');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
 const { TAPPAY_FORMAL_SQL, TOPUP_FORMAL_SQL } = require('./payment-formality');
@@ -955,6 +956,10 @@ function createRouters(options) {
             return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
         },
         now: options.now });
+    // Hank 存在後台的值 (2026-12-24): GET/HEAD /secrets[/<name>] answers this service's `hank_muse_*` variables to a hub
+    // passcode (not duet-ro, not the browser session). Read-only, nothing else in the environment is reachable; see
+    // aihankapps-hub-secrets.js.
+    hubSecrets.mount(api, { secret: options.mailboxSecret || options.strayMapSigningSecret, env: options.secretsEnv, now: options.now });
     // 看板 #384：兩款兒童 App 家長頁意見回饋公開收件（免登入；同源 Origin、頻率限制、
     // 長度/分類白名單/蜜罐/去重在 hubInbox.submitParentFeedback）。掛在 sameOriginApi/adminOnly 之前。
     const feedbackRates = new Map();
