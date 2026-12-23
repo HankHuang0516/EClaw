@@ -520,6 +520,17 @@ curl -s https://eclawbot.com/api/aihankapps/hub/relay -H "Authorization: Bearer 
 - 原貼文的網址（只回平台）、我們在原貼文留言的原文、核准備註與不代問的原因、是誰核准的。
 - 問題、回覆和商品標題是買家與賣家自己寫的字。回傳前會遮蔽其中的電話（`[已遮蔽電話]`）、電子郵件（`[已遮蔽信箱]`）、網址的查詢參數與帳密段（`?[已遮蔽參數]`），以及像金鑰的長字串（`[已遮蔽字串]`）。這是盡力而為：用國字寫的號碼、通訊軟體的帳號認不出來，長得像電話的編號（例如 0 開頭的 10 碼）也會被一起遮掉。所以這些文字只用來判斷要不要處理，不要轉貼到別處。
 
+## Hank 存在後台的值給 agent 讀（中樞通行碼，2026-12-24）
+
+Hank 2026-12-24：「把 value 放到我的 Railway 後台存成 key 然後測試能不能使用中樞密鑰 API get 到」。沒有 Secure Vault 的 agent 用同一把中樞通行碼讀 Hank 自己存的值。
+
+- 存：Hank 在 Railway 後台這個服務的 Variables 新增變數，名稱必須以 `hank_muse_` 開頭（小寫英數與底線，最長 64 字）。存完服務重新部署後才讀得到。這裡沒有任何寫入的路徑。
+- 讀：`GET /api/aihankapps/hub/secrets`（只回名稱）、`GET /api/aihankapps/hub/secrets/<名稱>`（回 `{ success, name, value }`），標頭 `Authorization: Bearer <通行碼>`。
+- 誰能讀：`muse-1`…`muse-50`、`dot`、`commander`、`console`。唯讀的 `duet-ro` 和瀏覽器的管理者登入都回 `401 SECRETS_UNAUTHORIZED`。
+- 讀不到別的：名稱先比對格式才看環境變數，`JWT_SECRET`、資料庫位址等其他變數怎麼問都是 `400 SECRETS_NAME`。沒設或空值回 `404 SECRETS_NOT_SET`。
+- 防護：`AIHANKAPPS_HUB_SECRETS_DISABLED=1` 整條關掉（`503 SECRETS_DISABLED`）；每個身分每分鐘 30 次（`429 SECRETS_RATE`）；回應一律 `Cache-Control: no-store`；每次讀取留一行日誌（身分、方法、名稱、狀態碼、時間），不記值。
+- 讀到的值不要貼進對話、看板、信箱或日誌。
+
 ## 公開版 Agent 動態（2026-12-15；2026-12-18 看板 #197 更正 #131）
 
 Hank：「把APP作品集內的dot專案進度移除 然後把Agent動態移到APP作品集的層級並公開展示，不洩漏任何私密信息」「公開版 Agent 動態上，平台名稱要照實寫，反正對方不知道我的MUSE帳號」。
@@ -547,6 +558,7 @@ Hank：「把APP作品集內的dot專案進度移除 然後把Agent動態移到A
 - `backend/aihankapps-hub-tasks.js` — 任務看板（派工 #29 P1），任務、留言與只追加的事件；管理頁支援建單和驗收。
 - `backend/aihankapps-hub-gateway.js` — 中樞代寫 Wishlist (派工 #28): whitelisted Wishlist admin calls forwarded for muse-1…muse-50 and dot, admin key held here (audit table `aihankapps_hub_gateway_audit`).
 - `backend/aihankapps-hub-relay.js` — 聊聊代問給 agent 讀 (2026-12-15): `GET /relay`, the pending count and the relay rooms reduced for a hub passcode; read-only, no table of its own.
+- `backend/aihankapps-hub-secrets.js` — Hank 存在後台的值給 agent 讀 (2026-12-24): `GET /secrets` (names) and `GET /secrets/<name>` (value) for this service's `hank_muse_*` variables, hub passcode only; read-only, no table.
 - `backend/scripts/aihankapps-hub-mailbox-pass.js` — prints one mailbox identity's passcode inside the server's container; writes no file.
 - `backend/scripts/aihankapps-hub-note.js` — writes or lists the schedule's notes, run inside this server's container; `aihankapps-hub-alerts.js` prints the active alerts.
 - `backend/aihankapps-hub/` — `index.html`, `hub.css`, `hub-data.js` (data layer), `hub-charts.js` (SVG charts, no library), `hub-app.js` (views and interaction).
