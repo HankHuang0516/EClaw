@@ -1,3 +1,0 @@
-source: chinesewords-web bpmf/main daf671fe6
-built: 2026-12-23 14:11 +0800
-release: bpmf shared daf671fe6c056553b807662892f52d750e5b5d89 daf671fe6adbcf2c
