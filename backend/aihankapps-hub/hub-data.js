@@ -441,6 +441,8 @@
     ['浪浪地圖照片等 Mac 判斷超過一天', '浪浪地圖', '疑似色情、交給 Mac 判斷的照片放超過一天還沒判（1 張以上），Mac 判斷可能卡住；這些照片地圖上看不到，也不會被刪', 'warn'],
     // Hank 2026-12-14「照建議改」：Mac 判沒通過的不用再看，一天超過 3 張才提醒，因為可能是 Mac 判錯
     ['浪浪地圖 Mac 可能判錯', '浪浪地圖', '前 24 小時 Mac 判斷是色情、沒通過的照片超過 3 張；3 張以下不提醒', 'warn'],
+    // Hank 2026-12-23「Agent 動態 為何沒有同步最新的代理數量 必須走長期方案的修復方式」：少畫的 Muse 不能只寫在 Mac 的收集紀錄裡
+    ['Agent 動態少畫了 Muse', 'Agent 動態（中樞與公開頁）', '收集工具這次有 Muse 沒送上來（超過中樞一份快照能收的 agent 數上限）；快照上限本來就跟著 agent 數量增加，正常不會發生', 'warn'],
   ];
   const COLLECTORS = { rebound: ['REBOUND 遊戲伺服器', 'REBOUND'], summit: ['活字戰紀伺服器', '雙城烽火、巔峰之戰'], wishlist: ['Wishlist.ai 後台', 'Wishlist.ai'],
     'stray-map': ['浪浪地圖通報統計', '浪浪地圖', '既有地圖通報、類型、狀態與建立趨勢；外部匯入尚未接通', '只讀彙總；不含個資或位置，也不回推原生／外部或 QA 來源'],
@@ -707,6 +709,14 @@
       if (c.collectedAt && hubAsOf - c.collectedAt > 36 * HOUR) add('collector-stale-' + id, 'warn', name + '的數據超過一天沒更新', '上一次匯入是 ' + Math.floor((hubAsOf - c.collectedAt) / HOUR) + ' 小時前；收集工具在這台 Mac 上執行。', { rule: RULES[9][0], since: c.collectedAt, go: 'sources', start: c.collectedAt,
         source: '匯入的後台數據（' + id + '）', basis: { collector: id, collectedAt: c.collectedAt, hoursAgo: Math.floor((hubAsOf - c.collectedAt) / HOUR) } });
     });
+    // Agent 動態少畫了 Muse（2026-12-23）：12/22 14:35 起 Muse 超過 30 個時，固定 40 個節點的快照上限讓收集工具每輪拿掉幾個
+    // Muse，只寫在 Mac 的收集紀錄裡，地圖、總覽人數與總電量都少算了，直到 Hank 自己看出來。上限改成跟著 agent 數量增加後，
+    // 只有超過中樞能收的最多 agent 數才會拿掉，那時快照帶 left.agents（拿掉幾個），這裡一定發警示。
+    const agentsSrc = collectors.agents, agentsLeft = agentsSrc && agentsSrc.agents && agentsSrc.agents.left;
+    if (agentsLeft && agentsLeft.agents > 0) add('agents-left', 'warn', 'Agent 動態少畫了 ' + agentsLeft.agents + ' 個 Muse',
+      '這一份快照超過中樞能收的 agent 數上限，收集工具把這 ' + agentsLeft.agents + ' 個 Muse 拿掉才送上來；地圖、總覽人數和總電量都少算了他們。總指揮節點的「快照放不下，沒送上來的」列出是誰。',
+      { rule: 'Agent 動態少畫了 Muse', go: 'agents', since: agentsSrc.collectedAt || null, source: 'Agent 動態（agents 收集來源）',
+        basis: { left: agentsLeft.agents, nodes: (agentsSrc.agents.nodes || []).length, collectedAt: agentsSrc.collectedAt || null } });
     // 拾光每個帳號的上傳額度與被拒收（伺服器 1.0.126 起；收集工具每小時匯入一次）
     const th = (D.latest.facts || {})[TIMEHUT] || {}, thKeys = Object.keys(th).filter(k => /^thUser[a-f0-9]{10}$/.test(k) && th[k] && th[k].v === 1).sort();
     // LINE 收件的等待時間用這次讀數的時間（thUsersMeta.asOf）算，不用現在：收集停了，等待時間不會一直往上加而誤報
