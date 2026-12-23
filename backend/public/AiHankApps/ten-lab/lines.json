@@ -1,0 +1,2832 @@
+{
+ "voice": "teacher-model-mac",
+ "note": "老師模型配音，由 Mac 錄製；無音檔時只顯示文字，不使用合成聲音。",
+ "count": 565,
+ "lines": [
+  {
+   "id": "welcome",
+   "text": "歡迎來到湊十實驗室！先選一年級還是二年級。",
+   "file": "voice/welcome.mp3"
+  },
+  {
+   "id": "level1",
+   "text": "一年級，二十以內的湊十加法。",
+   "file": "voice/level1.mp3"
+  },
+  {
+   "id": "level2",
+   "text": "二年級，兩位數加一位數，記得進位喔。",
+   "file": "voice/level2.mp3"
+  },
+  {
+   "id": "start",
+   "text": "開始玩！",
+   "file": "voice/start.mp3"
+  },
+  {
+   "id": "listen",
+   "text": "請聽題目。",
+   "file": "voice/listen.mp3"
+  },
+  {
+   "id": "need",
+   "text": "先把十格框湊滿，還差幾個呢？",
+   "file": "voice/need.mp3"
+  },
+  {
+   "id": "drag",
+   "text": "把圓點拖進空格，或點一下圓點。",
+   "file": "voice/drag.mp3"
+  },
+  {
+   "id": "full",
+   "text": "湊滿十了！十個一，合成一根十棒。",
+   "file": "voice/full.mp3"
+  },
+  {
+   "id": "carry",
+   "text": "十棒飛到十位囉。",
+   "file": "voice/carry.mp3"
+  },
+  {
+   "id": "correct",
+   "text": "答對了，你真棒！",
+   "file": "voice/correct.mp3"
+  },
+  {
+   "id": "again",
+   "text": "差一點，先湊滿十，再試一次。",
+   "file": "voice/again.mp3"
+  },
+  {
+   "id": "hint",
+   "text": "看看空格，還差幾個？",
+   "file": "voice/hint.mp3"
+  },
+  {
+   "id": "together",
+   "text": "老師陪你做一顆，剩下的換你。",
+   "file": "voice/together.mp3"
+  },
+  {
+   "id": "next",
+   "text": "下一題。",
+   "file": "voice/next.mp3"
+  },
+  {
+   "id": "round-done",
+   "text": "這一輪完成了，看看你拿到幾顆星！",
+   "file": "voice/round-done.mp3"
+  },
+  {
+   "id": "stars3",
+   "text": "三顆星，太厲害了！",
+   "file": "voice/stars3.mp3"
+  },
+  {
+   "id": "stars2",
+   "text": "兩顆星，做得很好！",
+   "file": "voice/stars2.mp3"
+  },
+  {
+   "id": "stars1",
+   "text": "一顆星，完成就是進步！",
+   "file": "voice/stars1.mp3"
+  },
+  {
+   "id": "challenge",
+   "text": "限時挑戰開始，一分鐘能答對幾題？",
+   "file": "voice/challenge.mp3"
+  },
+  {
+   "id": "challenge-done",
+   "text": "時間到，挑戰完成！",
+   "file": "voice/challenge-done.mp3"
+  },
+  {
+   "id": "parent",
+   "text": "家長紀錄。",
+   "file": "voice/parent.mp3"
+  },
+  {
+   "id": "q-6-5",
+   "text": "6 加 5，等於多少？",
+   "file": "voice/q-6-5.mp3"
+  },
+  {
+   "id": "split-6-5",
+   "text": "6 加 5，先拆成 4 和 1。",
+   "file": "voice/split-6-5.mp3"
+  },
+  {
+   "id": "q-6-6",
+   "text": "6 加 6，等於多少？",
+   "file": "voice/q-6-6.mp3"
+  },
+  {
+   "id": "split-6-6",
+   "text": "6 加 6，先拆成 4 和 2。",
+   "file": "voice/split-6-6.mp3"
+  },
+  {
+   "id": "q-6-7",
+   "text": "6 加 7，等於多少？",
+   "file": "voice/q-6-7.mp3"
+  },
+  {
+   "id": "split-6-7",
+   "text": "6 加 7，先拆成 4 和 3。",
+   "file": "voice/split-6-7.mp3"
+  },
+  {
+   "id": "q-6-8",
+   "text": "6 加 8，等於多少？",
+   "file": "voice/q-6-8.mp3"
+  },
+  {
+   "id": "split-6-8",
+   "text": "6 加 8，先拆成 4 和 4。",
+   "file": "voice/split-6-8.mp3"
+  },
+  {
+   "id": "q-6-9",
+   "text": "6 加 9，等於多少？",
+   "file": "voice/q-6-9.mp3"
+  },
+  {
+   "id": "split-6-9",
+   "text": "6 加 9，先拆成 4 和 5。",
+   "file": "voice/split-6-9.mp3"
+  },
+  {
+   "id": "q-7-4",
+   "text": "7 加 4，等於多少？",
+   "file": "voice/q-7-4.mp3"
+  },
+  {
+   "id": "split-7-4",
+   "text": "7 加 4，先拆成 3 和 1。",
+   "file": "voice/split-7-4.mp3"
+  },
+  {
+   "id": "q-7-5",
+   "text": "7 加 5，等於多少？",
+   "file": "voice/q-7-5.mp3"
+  },
+  {
+   "id": "split-7-5",
+   "text": "7 加 5，先拆成 3 和 2。",
+   "file": "voice/split-7-5.mp3"
+  },
+  {
+   "id": "q-7-6",
+   "text": "7 加 6，等於多少？",
+   "file": "voice/q-7-6.mp3"
+  },
+  {
+   "id": "split-7-6",
+   "text": "7 加 6，先拆成 3 和 3。",
+   "file": "voice/split-7-6.mp3"
+  },
+  {
+   "id": "q-7-7",
+   "text": "7 加 7，等於多少？",
+   "file": "voice/q-7-7.mp3"
+  },
+  {
+   "id": "split-7-7",
+   "text": "7 加 7，先拆成 3 和 4。",
+   "file": "voice/split-7-7.mp3"
+  },
+  {
+   "id": "q-7-8",
+   "text": "7 加 8，等於多少？",
+   "file": "voice/q-7-8.mp3"
+  },
+  {
+   "id": "split-7-8",
+   "text": "7 加 8，先拆成 3 和 5。",
+   "file": "voice/split-7-8.mp3"
+  },
+  {
+   "id": "q-7-9",
+   "text": "7 加 9，等於多少？",
+   "file": "voice/q-7-9.mp3"
+  },
+  {
+   "id": "split-7-9",
+   "text": "7 加 9，先拆成 3 和 6。",
+   "file": "voice/split-7-9.mp3"
+  },
+  {
+   "id": "q-8-3",
+   "text": "8 加 3，等於多少？",
+   "file": "voice/q-8-3.mp3"
+  },
+  {
+   "id": "split-8-3",
+   "text": "8 加 3，先拆成 2 和 1。",
+   "file": "voice/split-8-3.mp3"
+  },
+  {
+   "id": "q-8-4",
+   "text": "8 加 4，等於多少？",
+   "file": "voice/q-8-4.mp3"
+  },
+  {
+   "id": "split-8-4",
+   "text": "8 加 4，先拆成 2 和 2。",
+   "file": "voice/split-8-4.mp3"
+  },
+  {
+   "id": "q-8-5",
+   "text": "8 加 5，等於多少？",
+   "file": "voice/q-8-5.mp3"
+  },
+  {
+   "id": "split-8-5",
+   "text": "8 加 5，先拆成 2 和 3。",
+   "file": "voice/split-8-5.mp3"
+  },
+  {
+   "id": "q-8-6",
+   "text": "8 加 6，等於多少？",
+   "file": "voice/q-8-6.mp3"
+  },
+  {
+   "id": "split-8-6",
+   "text": "8 加 6，先拆成 2 和 4。",
+   "file": "voice/split-8-6.mp3"
+  },
+  {
+   "id": "q-8-7",
+   "text": "8 加 7，等於多少？",
+   "file": "voice/q-8-7.mp3"
+  },
+  {
+   "id": "split-8-7",
+   "text": "8 加 7，先拆成 2 和 5。",
+   "file": "voice/split-8-7.mp3"
+  },
+  {
+   "id": "q-8-8",
+   "text": "8 加 8，等於多少？",
+   "file": "voice/q-8-8.mp3"
+  },
+  {
+   "id": "split-8-8",
+   "text": "8 加 8，先拆成 2 和 6。",
+   "file": "voice/split-8-8.mp3"
+  },
+  {
+   "id": "q-8-9",
+   "text": "8 加 9，等於多少？",
+   "file": "voice/q-8-9.mp3"
+  },
+  {
+   "id": "split-8-9",
+   "text": "8 加 9，先拆成 2 和 7。",
+   "file": "voice/split-8-9.mp3"
+  },
+  {
+   "id": "q-9-2",
+   "text": "9 加 2，等於多少？",
+   "file": "voice/q-9-2.mp3"
+  },
+  {
+   "id": "split-9-2",
+   "text": "9 加 2，先拆成 1 和 1。",
+   "file": "voice/split-9-2.mp3"
+  },
+  {
+   "id": "q-9-3",
+   "text": "9 加 3，等於多少？",
+   "file": "voice/q-9-3.mp3"
+  },
+  {
+   "id": "split-9-3",
+   "text": "9 加 3，先拆成 1 和 2。",
+   "file": "voice/split-9-3.mp3"
+  },
+  {
+   "id": "q-9-4",
+   "text": "9 加 4，等於多少？",
+   "file": "voice/q-9-4.mp3"
+  },
+  {
+   "id": "split-9-4",
+   "text": "9 加 4，先拆成 1 和 3。",
+   "file": "voice/split-9-4.mp3"
+  },
+  {
+   "id": "q-9-5",
+   "text": "9 加 5，等於多少？",
+   "file": "voice/q-9-5.mp3"
+  },
+  {
+   "id": "split-9-5",
+   "text": "9 加 5，先拆成 1 和 4。",
+   "file": "voice/split-9-5.mp3"
+  },
+  {
+   "id": "q-9-6",
+   "text": "9 加 6，等於多少？",
+   "file": "voice/q-9-6.mp3"
+  },
+  {
+   "id": "split-9-6",
+   "text": "9 加 6，先拆成 1 和 5。",
+   "file": "voice/split-9-6.mp3"
+  },
+  {
+   "id": "q-9-7",
+   "text": "9 加 7，等於多少？",
+   "file": "voice/q-9-7.mp3"
+  },
+  {
+   "id": "split-9-7",
+   "text": "9 加 7，先拆成 1 和 6。",
+   "file": "voice/split-9-7.mp3"
+  },
+  {
+   "id": "q-9-8",
+   "text": "9 加 8，等於多少？",
+   "file": "voice/q-9-8.mp3"
+  },
+  {
+   "id": "split-9-8",
+   "text": "9 加 8，先拆成 1 和 7。",
+   "file": "voice/split-9-8.mp3"
+  },
+  {
+   "id": "q-9-9",
+   "text": "9 加 9，等於多少？",
+   "file": "voice/q-9-9.mp3"
+  },
+  {
+   "id": "split-9-9",
+   "text": "9 加 9，先拆成 1 和 8。",
+   "file": "voice/split-9-9.mp3"
+  },
+  {
+   "id": "q-16-5",
+   "text": "16 加 5，等於多少？",
+   "file": "voice/q-16-5.mp3"
+  },
+  {
+   "id": "split-16-5",
+   "text": "16 加 5，先拆成 4 和 1。",
+   "file": "voice/split-16-5.mp3"
+  },
+  {
+   "id": "q-16-6",
+   "text": "16 加 6，等於多少？",
+   "file": "voice/q-16-6.mp3"
+  },
+  {
+   "id": "split-16-6",
+   "text": "16 加 6，先拆成 4 和 2。",
+   "file": "voice/split-16-6.mp3"
+  },
+  {
+   "id": "q-16-7",
+   "text": "16 加 7，等於多少？",
+   "file": "voice/q-16-7.mp3"
+  },
+  {
+   "id": "split-16-7",
+   "text": "16 加 7，先拆成 4 和 3。",
+   "file": "voice/split-16-7.mp3"
+  },
+  {
+   "id": "q-16-8",
+   "text": "16 加 8，等於多少？",
+   "file": "voice/q-16-8.mp3"
+  },
+  {
+   "id": "split-16-8",
+   "text": "16 加 8，先拆成 4 和 4。",
+   "file": "voice/split-16-8.mp3"
+  },
+  {
+   "id": "q-16-9",
+   "text": "16 加 9，等於多少？",
+   "file": "voice/q-16-9.mp3"
+  },
+  {
+   "id": "split-16-9",
+   "text": "16 加 9，先拆成 4 和 5。",
+   "file": "voice/split-16-9.mp3"
+  },
+  {
+   "id": "q-17-4",
+   "text": "17 加 4，等於多少？",
+   "file": "voice/q-17-4.mp3"
+  },
+  {
+   "id": "split-17-4",
+   "text": "17 加 4，先拆成 3 和 1。",
+   "file": "voice/split-17-4.mp3"
+  },
+  {
+   "id": "q-17-5",
+   "text": "17 加 5，等於多少？",
+   "file": "voice/q-17-5.mp3"
+  },
+  {
+   "id": "split-17-5",
+   "text": "17 加 5，先拆成 3 和 2。",
+   "file": "voice/split-17-5.mp3"
+  },
+  {
+   "id": "q-17-6",
+   "text": "17 加 6，等於多少？",
+   "file": "voice/q-17-6.mp3"
+  },
+  {
+   "id": "split-17-6",
+   "text": "17 加 6，先拆成 3 和 3。",
+   "file": "voice/split-17-6.mp3"
+  },
+  {
+   "id": "q-17-7",
+   "text": "17 加 7，等於多少？",
+   "file": "voice/q-17-7.mp3"
+  },
+  {
+   "id": "split-17-7",
+   "text": "17 加 7，先拆成 3 和 4。",
+   "file": "voice/split-17-7.mp3"
+  },
+  {
+   "id": "q-17-8",
+   "text": "17 加 8，等於多少？",
+   "file": "voice/q-17-8.mp3"
+  },
+  {
+   "id": "split-17-8",
+   "text": "17 加 8，先拆成 3 和 5。",
+   "file": "voice/split-17-8.mp3"
+  },
+  {
+   "id": "q-17-9",
+   "text": "17 加 9，等於多少？",
+   "file": "voice/q-17-9.mp3"
+  },
+  {
+   "id": "split-17-9",
+   "text": "17 加 9，先拆成 3 和 6。",
+   "file": "voice/split-17-9.mp3"
+  },
+  {
+   "id": "q-18-3",
+   "text": "18 加 3，等於多少？",
+   "file": "voice/q-18-3.mp3"
+  },
+  {
+   "id": "split-18-3",
+   "text": "18 加 3，先拆成 2 和 1。",
+   "file": "voice/split-18-3.mp3"
+  },
+  {
+   "id": "q-18-4",
+   "text": "18 加 4，等於多少？",
+   "file": "voice/q-18-4.mp3"
+  },
+  {
+   "id": "split-18-4",
+   "text": "18 加 4，先拆成 2 和 2。",
+   "file": "voice/split-18-4.mp3"
+  },
+  {
+   "id": "q-18-5",
+   "text": "18 加 5，等於多少？",
+   "file": "voice/q-18-5.mp3"
+  },
+  {
+   "id": "split-18-5",
+   "text": "18 加 5，先拆成 2 和 3。",
+   "file": "voice/split-18-5.mp3"
+  },
+  {
+   "id": "q-18-6",
+   "text": "18 加 6，等於多少？",
+   "file": "voice/q-18-6.mp3"
+  },
+  {
+   "id": "split-18-6",
+   "text": "18 加 6，先拆成 2 和 4。",
+   "file": "voice/split-18-6.mp3"
+  },
+  {
+   "id": "q-18-7",
+   "text": "18 加 7，等於多少？",
+   "file": "voice/q-18-7.mp3"
+  },
+  {
+   "id": "split-18-7",
+   "text": "18 加 7，先拆成 2 和 5。",
+   "file": "voice/split-18-7.mp3"
+  },
+  {
+   "id": "q-18-8",
+   "text": "18 加 8，等於多少？",
+   "file": "voice/q-18-8.mp3"
+  },
+  {
+   "id": "split-18-8",
+   "text": "18 加 8，先拆成 2 和 6。",
+   "file": "voice/split-18-8.mp3"
+  },
+  {
+   "id": "q-18-9",
+   "text": "18 加 9，等於多少？",
+   "file": "voice/q-18-9.mp3"
+  },
+  {
+   "id": "split-18-9",
+   "text": "18 加 9，先拆成 2 和 7。",
+   "file": "voice/split-18-9.mp3"
+  },
+  {
+   "id": "q-19-2",
+   "text": "19 加 2，等於多少？",
+   "file": "voice/q-19-2.mp3"
+  },
+  {
+   "id": "split-19-2",
+   "text": "19 加 2，先拆成 1 和 1。",
+   "file": "voice/split-19-2.mp3"
+  },
+  {
+   "id": "q-19-3",
+   "text": "19 加 3，等於多少？",
+   "file": "voice/q-19-3.mp3"
+  },
+  {
+   "id": "split-19-3",
+   "text": "19 加 3，先拆成 1 和 2。",
+   "file": "voice/split-19-3.mp3"
+  },
+  {
+   "id": "q-19-4",
+   "text": "19 加 4，等於多少？",
+   "file": "voice/q-19-4.mp3"
+  },
+  {
+   "id": "split-19-4",
+   "text": "19 加 4，先拆成 1 和 3。",
+   "file": "voice/split-19-4.mp3"
+  },
+  {
+   "id": "q-19-5",
+   "text": "19 加 5，等於多少？",
+   "file": "voice/q-19-5.mp3"
+  },
+  {
+   "id": "split-19-5",
+   "text": "19 加 5，先拆成 1 和 4。",
+   "file": "voice/split-19-5.mp3"
+  },
+  {
+   "id": "q-19-6",
+   "text": "19 加 6，等於多少？",
+   "file": "voice/q-19-6.mp3"
+  },
+  {
+   "id": "split-19-6",
+   "text": "19 加 6，先拆成 1 和 5。",
+   "file": "voice/split-19-6.mp3"
+  },
+  {
+   "id": "q-19-7",
+   "text": "19 加 7，等於多少？",
+   "file": "voice/q-19-7.mp3"
+  },
+  {
+   "id": "split-19-7",
+   "text": "19 加 7，先拆成 1 和 6。",
+   "file": "voice/split-19-7.mp3"
+  },
+  {
+   "id": "q-19-8",
+   "text": "19 加 8，等於多少？",
+   "file": "voice/q-19-8.mp3"
+  },
+  {
+   "id": "split-19-8",
+   "text": "19 加 8，先拆成 1 和 7。",
+   "file": "voice/split-19-8.mp3"
+  },
+  {
+   "id": "q-19-9",
+   "text": "19 加 9，等於多少？",
+   "file": "voice/q-19-9.mp3"
+  },
+  {
+   "id": "split-19-9",
+   "text": "19 加 9，先拆成 1 和 8。",
+   "file": "voice/split-19-9.mp3"
+  },
+  {
+   "id": "q-26-5",
+   "text": "26 加 5，等於多少？",
+   "file": "voice/q-26-5.mp3"
+  },
+  {
+   "id": "split-26-5",
+   "text": "26 加 5，先拆成 4 和 1。",
+   "file": "voice/split-26-5.mp3"
+  },
+  {
+   "id": "q-26-6",
+   "text": "26 加 6，等於多少？",
+   "file": "voice/q-26-6.mp3"
+  },
+  {
+   "id": "split-26-6",
+   "text": "26 加 6，先拆成 4 和 2。",
+   "file": "voice/split-26-6.mp3"
+  },
+  {
+   "id": "q-26-7",
+   "text": "26 加 7，等於多少？",
+   "file": "voice/q-26-7.mp3"
+  },
+  {
+   "id": "split-26-7",
+   "text": "26 加 7，先拆成 4 和 3。",
+   "file": "voice/split-26-7.mp3"
+  },
+  {
+   "id": "q-26-8",
+   "text": "26 加 8，等於多少？",
+   "file": "voice/q-26-8.mp3"
+  },
+  {
+   "id": "split-26-8",
+   "text": "26 加 8，先拆成 4 和 4。",
+   "file": "voice/split-26-8.mp3"
+  },
+  {
+   "id": "q-26-9",
+   "text": "26 加 9，等於多少？",
+   "file": "voice/q-26-9.mp3"
+  },
+  {
+   "id": "split-26-9",
+   "text": "26 加 9，先拆成 4 和 5。",
+   "file": "voice/split-26-9.mp3"
+  },
+  {
+   "id": "q-27-4",
+   "text": "27 加 4，等於多少？",
+   "file": "voice/q-27-4.mp3"
+  },
+  {
+   "id": "split-27-4",
+   "text": "27 加 4，先拆成 3 和 1。",
+   "file": "voice/split-27-4.mp3"
+  },
+  {
+   "id": "q-27-5",
+   "text": "27 加 5，等於多少？",
+   "file": "voice/q-27-5.mp3"
+  },
+  {
+   "id": "split-27-5",
+   "text": "27 加 5，先拆成 3 和 2。",
+   "file": "voice/split-27-5.mp3"
+  },
+  {
+   "id": "q-27-6",
+   "text": "27 加 6，等於多少？",
+   "file": "voice/q-27-6.mp3"
+  },
+  {
+   "id": "split-27-6",
+   "text": "27 加 6，先拆成 3 和 3。",
+   "file": "voice/split-27-6.mp3"
+  },
+  {
+   "id": "q-27-7",
+   "text": "27 加 7，等於多少？",
+   "file": "voice/q-27-7.mp3"
+  },
+  {
+   "id": "split-27-7",
+   "text": "27 加 7，先拆成 3 和 4。",
+   "file": "voice/split-27-7.mp3"
+  },
+  {
+   "id": "q-27-8",
+   "text": "27 加 8，等於多少？",
+   "file": "voice/q-27-8.mp3"
+  },
+  {
+   "id": "split-27-8",
+   "text": "27 加 8，先拆成 3 和 5。",
+   "file": "voice/split-27-8.mp3"
+  },
+  {
+   "id": "q-27-9",
+   "text": "27 加 9，等於多少？",
+   "file": "voice/q-27-9.mp3"
+  },
+  {
+   "id": "split-27-9",
+   "text": "27 加 9，先拆成 3 和 6。",
+   "file": "voice/split-27-9.mp3"
+  },
+  {
+   "id": "q-28-3",
+   "text": "28 加 3，等於多少？",
+   "file": "voice/q-28-3.mp3"
+  },
+  {
+   "id": "split-28-3",
+   "text": "28 加 3，先拆成 2 和 1。",
+   "file": "voice/split-28-3.mp3"
+  },
+  {
+   "id": "q-28-4",
+   "text": "28 加 4，等於多少？",
+   "file": "voice/q-28-4.mp3"
+  },
+  {
+   "id": "split-28-4",
+   "text": "28 加 4，先拆成 2 和 2。",
+   "file": "voice/split-28-4.mp3"
+  },
+  {
+   "id": "q-28-5",
+   "text": "28 加 5，等於多少？",
+   "file": "voice/q-28-5.mp3"
+  },
+  {
+   "id": "split-28-5",
+   "text": "28 加 5，先拆成 2 和 3。",
+   "file": "voice/split-28-5.mp3"
+  },
+  {
+   "id": "q-28-6",
+   "text": "28 加 6，等於多少？",
+   "file": "voice/q-28-6.mp3"
+  },
+  {
+   "id": "split-28-6",
+   "text": "28 加 6，先拆成 2 和 4。",
+   "file": "voice/split-28-6.mp3"
+  },
+  {
+   "id": "q-28-7",
+   "text": "28 加 7，等於多少？",
+   "file": "voice/q-28-7.mp3"
+  },
+  {
+   "id": "split-28-7",
+   "text": "28 加 7，先拆成 2 和 5。",
+   "file": "voice/split-28-7.mp3"
+  },
+  {
+   "id": "q-28-8",
+   "text": "28 加 8，等於多少？",
+   "file": "voice/q-28-8.mp3"
+  },
+  {
+   "id": "split-28-8",
+   "text": "28 加 8，先拆成 2 和 6。",
+   "file": "voice/split-28-8.mp3"
+  },
+  {
+   "id": "q-28-9",
+   "text": "28 加 9，等於多少？",
+   "file": "voice/q-28-9.mp3"
+  },
+  {
+   "id": "split-28-9",
+   "text": "28 加 9，先拆成 2 和 7。",
+   "file": "voice/split-28-9.mp3"
+  },
+  {
+   "id": "q-29-2",
+   "text": "29 加 2，等於多少？",
+   "file": "voice/q-29-2.mp3"
+  },
+  {
+   "id": "split-29-2",
+   "text": "29 加 2，先拆成 1 和 1。",
+   "file": "voice/split-29-2.mp3"
+  },
+  {
+   "id": "q-29-3",
+   "text": "29 加 3，等於多少？",
+   "file": "voice/q-29-3.mp3"
+  },
+  {
+   "id": "split-29-3",
+   "text": "29 加 3，先拆成 1 和 2。",
+   "file": "voice/split-29-3.mp3"
+  },
+  {
+   "id": "q-29-4",
+   "text": "29 加 4，等於多少？",
+   "file": "voice/q-29-4.mp3"
+  },
+  {
+   "id": "split-29-4",
+   "text": "29 加 4，先拆成 1 和 3。",
+   "file": "voice/split-29-4.mp3"
+  },
+  {
+   "id": "q-29-5",
+   "text": "29 加 5，等於多少？",
+   "file": "voice/q-29-5.mp3"
+  },
+  {
+   "id": "split-29-5",
+   "text": "29 加 5，先拆成 1 和 4。",
+   "file": "voice/split-29-5.mp3"
+  },
+  {
+   "id": "q-29-6",
+   "text": "29 加 6，等於多少？",
+   "file": "voice/q-29-6.mp3"
+  },
+  {
+   "id": "split-29-6",
+   "text": "29 加 6，先拆成 1 和 5。",
+   "file": "voice/split-29-6.mp3"
+  },
+  {
+   "id": "q-29-7",
+   "text": "29 加 7，等於多少？",
+   "file": "voice/q-29-7.mp3"
+  },
+  {
+   "id": "split-29-7",
+   "text": "29 加 7，先拆成 1 和 6。",
+   "file": "voice/split-29-7.mp3"
+  },
+  {
+   "id": "q-29-8",
+   "text": "29 加 8，等於多少？",
+   "file": "voice/q-29-8.mp3"
+  },
+  {
+   "id": "split-29-8",
+   "text": "29 加 8，先拆成 1 和 7。",
+   "file": "voice/split-29-8.mp3"
+  },
+  {
+   "id": "q-29-9",
+   "text": "29 加 9，等於多少？",
+   "file": "voice/q-29-9.mp3"
+  },
+  {
+   "id": "split-29-9",
+   "text": "29 加 9，先拆成 1 和 8。",
+   "file": "voice/split-29-9.mp3"
+  },
+  {
+   "id": "q-36-5",
+   "text": "36 加 5，等於多少？",
+   "file": "voice/q-36-5.mp3"
+  },
+  {
+   "id": "split-36-5",
+   "text": "36 加 5，先拆成 4 和 1。",
+   "file": "voice/split-36-5.mp3"
+  },
+  {
+   "id": "q-36-6",
+   "text": "36 加 6，等於多少？",
+   "file": "voice/q-36-6.mp3"
+  },
+  {
+   "id": "split-36-6",
+   "text": "36 加 6，先拆成 4 和 2。",
+   "file": "voice/split-36-6.mp3"
+  },
+  {
+   "id": "q-36-7",
+   "text": "36 加 7，等於多少？",
+   "file": "voice/q-36-7.mp3"
+  },
+  {
+   "id": "split-36-7",
+   "text": "36 加 7，先拆成 4 和 3。",
+   "file": "voice/split-36-7.mp3"
+  },
+  {
+   "id": "q-36-8",
+   "text": "36 加 8，等於多少？",
+   "file": "voice/q-36-8.mp3"
+  },
+  {
+   "id": "split-36-8",
+   "text": "36 加 8，先拆成 4 和 4。",
+   "file": "voice/split-36-8.mp3"
+  },
+  {
+   "id": "q-36-9",
+   "text": "36 加 9，等於多少？",
+   "file": "voice/q-36-9.mp3"
+  },
+  {
+   "id": "split-36-9",
+   "text": "36 加 9，先拆成 4 和 5。",
+   "file": "voice/split-36-9.mp3"
+  },
+  {
+   "id": "q-37-4",
+   "text": "37 加 4，等於多少？",
+   "file": "voice/q-37-4.mp3"
+  },
+  {
+   "id": "split-37-4",
+   "text": "37 加 4，先拆成 3 和 1。",
+   "file": "voice/split-37-4.mp3"
+  },
+  {
+   "id": "q-37-5",
+   "text": "37 加 5，等於多少？",
+   "file": "voice/q-37-5.mp3"
+  },
+  {
+   "id": "split-37-5",
+   "text": "37 加 5，先拆成 3 和 2。",
+   "file": "voice/split-37-5.mp3"
+  },
+  {
+   "id": "q-37-6",
+   "text": "37 加 6，等於多少？",
+   "file": "voice/q-37-6.mp3"
+  },
+  {
+   "id": "split-37-6",
+   "text": "37 加 6，先拆成 3 和 3。",
+   "file": "voice/split-37-6.mp3"
+  },
+  {
+   "id": "q-37-7",
+   "text": "37 加 7，等於多少？",
+   "file": "voice/q-37-7.mp3"
+  },
+  {
+   "id": "split-37-7",
+   "text": "37 加 7，先拆成 3 和 4。",
+   "file": "voice/split-37-7.mp3"
+  },
+  {
+   "id": "q-37-8",
+   "text": "37 加 8，等於多少？",
+   "file": "voice/q-37-8.mp3"
+  },
+  {
+   "id": "split-37-8",
+   "text": "37 加 8，先拆成 3 和 5。",
+   "file": "voice/split-37-8.mp3"
+  },
+  {
+   "id": "q-37-9",
+   "text": "37 加 9，等於多少？",
+   "file": "voice/q-37-9.mp3"
+  },
+  {
+   "id": "split-37-9",
+   "text": "37 加 9，先拆成 3 和 6。",
+   "file": "voice/split-37-9.mp3"
+  },
+  {
+   "id": "q-38-3",
+   "text": "38 加 3，等於多少？",
+   "file": "voice/q-38-3.mp3"
+  },
+  {
+   "id": "split-38-3",
+   "text": "38 加 3，先拆成 2 和 1。",
+   "file": "voice/split-38-3.mp3"
+  },
+  {
+   "id": "q-38-4",
+   "text": "38 加 4，等於多少？",
+   "file": "voice/q-38-4.mp3"
+  },
+  {
+   "id": "split-38-4",
+   "text": "38 加 4，先拆成 2 和 2。",
+   "file": "voice/split-38-4.mp3"
+  },
+  {
+   "id": "q-38-5",
+   "text": "38 加 5，等於多少？",
+   "file": "voice/q-38-5.mp3"
+  },
+  {
+   "id": "split-38-5",
+   "text": "38 加 5，先拆成 2 和 3。",
+   "file": "voice/split-38-5.mp3"
+  },
+  {
+   "id": "q-38-6",
+   "text": "38 加 6，等於多少？",
+   "file": "voice/q-38-6.mp3"
+  },
+  {
+   "id": "split-38-6",
+   "text": "38 加 6，先拆成 2 和 4。",
+   "file": "voice/split-38-6.mp3"
+  },
+  {
+   "id": "q-38-7",
+   "text": "38 加 7，等於多少？",
+   "file": "voice/q-38-7.mp3"
+  },
+  {
+   "id": "split-38-7",
+   "text": "38 加 7，先拆成 2 和 5。",
+   "file": "voice/split-38-7.mp3"
+  },
+  {
+   "id": "q-38-8",
+   "text": "38 加 8，等於多少？",
+   "file": "voice/q-38-8.mp3"
+  },
+  {
+   "id": "split-38-8",
+   "text": "38 加 8，先拆成 2 和 6。",
+   "file": "voice/split-38-8.mp3"
+  },
+  {
+   "id": "q-38-9",
+   "text": "38 加 9，等於多少？",
+   "file": "voice/q-38-9.mp3"
+  },
+  {
+   "id": "split-38-9",
+   "text": "38 加 9，先拆成 2 和 7。",
+   "file": "voice/split-38-9.mp3"
+  },
+  {
+   "id": "q-39-2",
+   "text": "39 加 2，等於多少？",
+   "file": "voice/q-39-2.mp3"
+  },
+  {
+   "id": "split-39-2",
+   "text": "39 加 2，先拆成 1 和 1。",
+   "file": "voice/split-39-2.mp3"
+  },
+  {
+   "id": "q-39-3",
+   "text": "39 加 3，等於多少？",
+   "file": "voice/q-39-3.mp3"
+  },
+  {
+   "id": "split-39-3",
+   "text": "39 加 3，先拆成 1 和 2。",
+   "file": "voice/split-39-3.mp3"
+  },
+  {
+   "id": "q-39-4",
+   "text": "39 加 4，等於多少？",
+   "file": "voice/q-39-4.mp3"
+  },
+  {
+   "id": "split-39-4",
+   "text": "39 加 4，先拆成 1 和 3。",
+   "file": "voice/split-39-4.mp3"
+  },
+  {
+   "id": "q-39-5",
+   "text": "39 加 5，等於多少？",
+   "file": "voice/q-39-5.mp3"
+  },
+  {
+   "id": "split-39-5",
+   "text": "39 加 5，先拆成 1 和 4。",
+   "file": "voice/split-39-5.mp3"
+  },
+  {
+   "id": "q-39-6",
+   "text": "39 加 6，等於多少？",
+   "file": "voice/q-39-6.mp3"
+  },
+  {
+   "id": "split-39-6",
+   "text": "39 加 6，先拆成 1 和 5。",
+   "file": "voice/split-39-6.mp3"
+  },
+  {
+   "id": "q-39-7",
+   "text": "39 加 7，等於多少？",
+   "file": "voice/q-39-7.mp3"
+  },
+  {
+   "id": "split-39-7",
+   "text": "39 加 7，先拆成 1 和 6。",
+   "file": "voice/split-39-7.mp3"
+  },
+  {
+   "id": "q-39-8",
+   "text": "39 加 8，等於多少？",
+   "file": "voice/q-39-8.mp3"
+  },
+  {
+   "id": "split-39-8",
+   "text": "39 加 8，先拆成 1 和 7。",
+   "file": "voice/split-39-8.mp3"
+  },
+  {
+   "id": "q-39-9",
+   "text": "39 加 9，等於多少？",
+   "file": "voice/q-39-9.mp3"
+  },
+  {
+   "id": "split-39-9",
+   "text": "39 加 9，先拆成 1 和 8。",
+   "file": "voice/split-39-9.mp3"
+  },
+  {
+   "id": "q-46-5",
+   "text": "46 加 5，等於多少？",
+   "file": "voice/q-46-5.mp3"
+  },
+  {
+   "id": "split-46-5",
+   "text": "46 加 5，先拆成 4 和 1。",
+   "file": "voice/split-46-5.mp3"
+  },
+  {
+   "id": "q-46-6",
+   "text": "46 加 6，等於多少？",
+   "file": "voice/q-46-6.mp3"
+  },
+  {
+   "id": "split-46-6",
+   "text": "46 加 6，先拆成 4 和 2。",
+   "file": "voice/split-46-6.mp3"
+  },
+  {
+   "id": "q-46-7",
+   "text": "46 加 7，等於多少？",
+   "file": "voice/q-46-7.mp3"
+  },
+  {
+   "id": "split-46-7",
+   "text": "46 加 7，先拆成 4 和 3。",
+   "file": "voice/split-46-7.mp3"
+  },
+  {
+   "id": "q-46-8",
+   "text": "46 加 8，等於多少？",
+   "file": "voice/q-46-8.mp3"
+  },
+  {
+   "id": "split-46-8",
+   "text": "46 加 8，先拆成 4 和 4。",
+   "file": "voice/split-46-8.mp3"
+  },
+  {
+   "id": "q-46-9",
+   "text": "46 加 9，等於多少？",
+   "file": "voice/q-46-9.mp3"
+  },
+  {
+   "id": "split-46-9",
+   "text": "46 加 9，先拆成 4 和 5。",
+   "file": "voice/split-46-9.mp3"
+  },
+  {
+   "id": "q-47-4",
+   "text": "47 加 4，等於多少？",
+   "file": "voice/q-47-4.mp3"
+  },
+  {
+   "id": "split-47-4",
+   "text": "47 加 4，先拆成 3 和 1。",
+   "file": "voice/split-47-4.mp3"
+  },
+  {
+   "id": "q-47-5",
+   "text": "47 加 5，等於多少？",
+   "file": "voice/q-47-5.mp3"
+  },
+  {
+   "id": "split-47-5",
+   "text": "47 加 5，先拆成 3 和 2。",
+   "file": "voice/split-47-5.mp3"
+  },
+  {
+   "id": "q-47-6",
+   "text": "47 加 6，等於多少？",
+   "file": "voice/q-47-6.mp3"
+  },
+  {
+   "id": "split-47-6",
+   "text": "47 加 6，先拆成 3 和 3。",
+   "file": "voice/split-47-6.mp3"
+  },
+  {
+   "id": "q-47-7",
+   "text": "47 加 7，等於多少？",
+   "file": "voice/q-47-7.mp3"
+  },
+  {
+   "id": "split-47-7",
+   "text": "47 加 7，先拆成 3 和 4。",
+   "file": "voice/split-47-7.mp3"
+  },
+  {
+   "id": "q-47-8",
+   "text": "47 加 8，等於多少？",
+   "file": "voice/q-47-8.mp3"
+  },
+  {
+   "id": "split-47-8",
+   "text": "47 加 8，先拆成 3 和 5。",
+   "file": "voice/split-47-8.mp3"
+  },
+  {
+   "id": "q-47-9",
+   "text": "47 加 9，等於多少？",
+   "file": "voice/q-47-9.mp3"
+  },
+  {
+   "id": "split-47-9",
+   "text": "47 加 9，先拆成 3 和 6。",
+   "file": "voice/split-47-9.mp3"
+  },
+  {
+   "id": "q-48-3",
+   "text": "48 加 3，等於多少？",
+   "file": "voice/q-48-3.mp3"
+  },
+  {
+   "id": "split-48-3",
+   "text": "48 加 3，先拆成 2 和 1。",
+   "file": "voice/split-48-3.mp3"
+  },
+  {
+   "id": "q-48-4",
+   "text": "48 加 4，等於多少？",
+   "file": "voice/q-48-4.mp3"
+  },
+  {
+   "id": "split-48-4",
+   "text": "48 加 4，先拆成 2 和 2。",
+   "file": "voice/split-48-4.mp3"
+  },
+  {
+   "id": "q-48-5",
+   "text": "48 加 5，等於多少？",
+   "file": "voice/q-48-5.mp3"
+  },
+  {
+   "id": "split-48-5",
+   "text": "48 加 5，先拆成 2 和 3。",
+   "file": "voice/split-48-5.mp3"
+  },
+  {
+   "id": "q-48-6",
+   "text": "48 加 6，等於多少？",
+   "file": "voice/q-48-6.mp3"
+  },
+  {
+   "id": "split-48-6",
+   "text": "48 加 6，先拆成 2 和 4。",
+   "file": "voice/split-48-6.mp3"
+  },
+  {
+   "id": "q-48-7",
+   "text": "48 加 7，等於多少？",
+   "file": "voice/q-48-7.mp3"
+  },
+  {
+   "id": "split-48-7",
+   "text": "48 加 7，先拆成 2 和 5。",
+   "file": "voice/split-48-7.mp3"
+  },
+  {
+   "id": "q-48-8",
+   "text": "48 加 8，等於多少？",
+   "file": "voice/q-48-8.mp3"
+  },
+  {
+   "id": "split-48-8",
+   "text": "48 加 8，先拆成 2 和 6。",
+   "file": "voice/split-48-8.mp3"
+  },
+  {
+   "id": "q-48-9",
+   "text": "48 加 9，等於多少？",
+   "file": "voice/q-48-9.mp3"
+  },
+  {
+   "id": "split-48-9",
+   "text": "48 加 9，先拆成 2 和 7。",
+   "file": "voice/split-48-9.mp3"
+  },
+  {
+   "id": "q-49-2",
+   "text": "49 加 2，等於多少？",
+   "file": "voice/q-49-2.mp3"
+  },
+  {
+   "id": "split-49-2",
+   "text": "49 加 2，先拆成 1 和 1。",
+   "file": "voice/split-49-2.mp3"
+  },
+  {
+   "id": "q-49-3",
+   "text": "49 加 3，等於多少？",
+   "file": "voice/q-49-3.mp3"
+  },
+  {
+   "id": "split-49-3",
+   "text": "49 加 3，先拆成 1 和 2。",
+   "file": "voice/split-49-3.mp3"
+  },
+  {
+   "id": "q-49-4",
+   "text": "49 加 4，等於多少？",
+   "file": "voice/q-49-4.mp3"
+  },
+  {
+   "id": "split-49-4",
+   "text": "49 加 4，先拆成 1 和 3。",
+   "file": "voice/split-49-4.mp3"
+  },
+  {
+   "id": "q-49-5",
+   "text": "49 加 5，等於多少？",
+   "file": "voice/q-49-5.mp3"
+  },
+  {
+   "id": "split-49-5",
+   "text": "49 加 5，先拆成 1 和 4。",
+   "file": "voice/split-49-5.mp3"
+  },
+  {
+   "id": "q-49-6",
+   "text": "49 加 6，等於多少？",
+   "file": "voice/q-49-6.mp3"
+  },
+  {
+   "id": "split-49-6",
+   "text": "49 加 6，先拆成 1 和 5。",
+   "file": "voice/split-49-6.mp3"
+  },
+  {
+   "id": "q-49-7",
+   "text": "49 加 7，等於多少？",
+   "file": "voice/q-49-7.mp3"
+  },
+  {
+   "id": "split-49-7",
+   "text": "49 加 7，先拆成 1 和 6。",
+   "file": "voice/split-49-7.mp3"
+  },
+  {
+   "id": "q-49-8",
+   "text": "49 加 8，等於多少？",
+   "file": "voice/q-49-8.mp3"
+  },
+  {
+   "id": "split-49-8",
+   "text": "49 加 8，先拆成 1 和 7。",
+   "file": "voice/split-49-8.mp3"
+  },
+  {
+   "id": "q-49-9",
+   "text": "49 加 9，等於多少？",
+   "file": "voice/q-49-9.mp3"
+  },
+  {
+   "id": "split-49-9",
+   "text": "49 加 9，先拆成 1 和 8。",
+   "file": "voice/split-49-9.mp3"
+  },
+  {
+   "id": "q-56-5",
+   "text": "56 加 5，等於多少？",
+   "file": "voice/q-56-5.mp3"
+  },
+  {
+   "id": "split-56-5",
+   "text": "56 加 5，先拆成 4 和 1。",
+   "file": "voice/split-56-5.mp3"
+  },
+  {
+   "id": "q-56-6",
+   "text": "56 加 6，等於多少？",
+   "file": "voice/q-56-6.mp3"
+  },
+  {
+   "id": "split-56-6",
+   "text": "56 加 6，先拆成 4 和 2。",
+   "file": "voice/split-56-6.mp3"
+  },
+  {
+   "id": "q-56-7",
+   "text": "56 加 7，等於多少？",
+   "file": "voice/q-56-7.mp3"
+  },
+  {
+   "id": "split-56-7",
+   "text": "56 加 7，先拆成 4 和 3。",
+   "file": "voice/split-56-7.mp3"
+  },
+  {
+   "id": "q-56-8",
+   "text": "56 加 8，等於多少？",
+   "file": "voice/q-56-8.mp3"
+  },
+  {
+   "id": "split-56-8",
+   "text": "56 加 8，先拆成 4 和 4。",
+   "file": "voice/split-56-8.mp3"
+  },
+  {
+   "id": "q-56-9",
+   "text": "56 加 9，等於多少？",
+   "file": "voice/q-56-9.mp3"
+  },
+  {
+   "id": "split-56-9",
+   "text": "56 加 9，先拆成 4 和 5。",
+   "file": "voice/split-56-9.mp3"
+  },
+  {
+   "id": "q-57-4",
+   "text": "57 加 4，等於多少？",
+   "file": "voice/q-57-4.mp3"
+  },
+  {
+   "id": "split-57-4",
+   "text": "57 加 4，先拆成 3 和 1。",
+   "file": "voice/split-57-4.mp3"
+  },
+  {
+   "id": "q-57-5",
+   "text": "57 加 5，等於多少？",
+   "file": "voice/q-57-5.mp3"
+  },
+  {
+   "id": "split-57-5",
+   "text": "57 加 5，先拆成 3 和 2。",
+   "file": "voice/split-57-5.mp3"
+  },
+  {
+   "id": "q-57-6",
+   "text": "57 加 6，等於多少？",
+   "file": "voice/q-57-6.mp3"
+  },
+  {
+   "id": "split-57-6",
+   "text": "57 加 6，先拆成 3 和 3。",
+   "file": "voice/split-57-6.mp3"
+  },
+  {
+   "id": "q-57-7",
+   "text": "57 加 7，等於多少？",
+   "file": "voice/q-57-7.mp3"
+  },
+  {
+   "id": "split-57-7",
+   "text": "57 加 7，先拆成 3 和 4。",
+   "file": "voice/split-57-7.mp3"
+  },
+  {
+   "id": "q-57-8",
+   "text": "57 加 8，等於多少？",
+   "file": "voice/q-57-8.mp3"
+  },
+  {
+   "id": "split-57-8",
+   "text": "57 加 8，先拆成 3 和 5。",
+   "file": "voice/split-57-8.mp3"
+  },
+  {
+   "id": "q-57-9",
+   "text": "57 加 9，等於多少？",
+   "file": "voice/q-57-9.mp3"
+  },
+  {
+   "id": "split-57-9",
+   "text": "57 加 9，先拆成 3 和 6。",
+   "file": "voice/split-57-9.mp3"
+  },
+  {
+   "id": "q-58-3",
+   "text": "58 加 3，等於多少？",
+   "file": "voice/q-58-3.mp3"
+  },
+  {
+   "id": "split-58-3",
+   "text": "58 加 3，先拆成 2 和 1。",
+   "file": "voice/split-58-3.mp3"
+  },
+  {
+   "id": "q-58-4",
+   "text": "58 加 4，等於多少？",
+   "file": "voice/q-58-4.mp3"
+  },
+  {
+   "id": "split-58-4",
+   "text": "58 加 4，先拆成 2 和 2。",
+   "file": "voice/split-58-4.mp3"
+  },
+  {
+   "id": "q-58-5",
+   "text": "58 加 5，等於多少？",
+   "file": "voice/q-58-5.mp3"
+  },
+  {
+   "id": "split-58-5",
+   "text": "58 加 5，先拆成 2 和 3。",
+   "file": "voice/split-58-5.mp3"
+  },
+  {
+   "id": "q-58-6",
+   "text": "58 加 6，等於多少？",
+   "file": "voice/q-58-6.mp3"
+  },
+  {
+   "id": "split-58-6",
+   "text": "58 加 6，先拆成 2 和 4。",
+   "file": "voice/split-58-6.mp3"
+  },
+  {
+   "id": "q-58-7",
+   "text": "58 加 7，等於多少？",
+   "file": "voice/q-58-7.mp3"
+  },
+  {
+   "id": "split-58-7",
+   "text": "58 加 7，先拆成 2 和 5。",
+   "file": "voice/split-58-7.mp3"
+  },
+  {
+   "id": "q-58-8",
+   "text": "58 加 8，等於多少？",
+   "file": "voice/q-58-8.mp3"
+  },
+  {
+   "id": "split-58-8",
+   "text": "58 加 8，先拆成 2 和 6。",
+   "file": "voice/split-58-8.mp3"
+  },
+  {
+   "id": "q-58-9",
+   "text": "58 加 9，等於多少？",
+   "file": "voice/q-58-9.mp3"
+  },
+  {
+   "id": "split-58-9",
+   "text": "58 加 9，先拆成 2 和 7。",
+   "file": "voice/split-58-9.mp3"
+  },
+  {
+   "id": "q-59-2",
+   "text": "59 加 2，等於多少？",
+   "file": "voice/q-59-2.mp3"
+  },
+  {
+   "id": "split-59-2",
+   "text": "59 加 2，先拆成 1 和 1。",
+   "file": "voice/split-59-2.mp3"
+  },
+  {
+   "id": "q-59-3",
+   "text": "59 加 3，等於多少？",
+   "file": "voice/q-59-3.mp3"
+  },
+  {
+   "id": "split-59-3",
+   "text": "59 加 3，先拆成 1 和 2。",
+   "file": "voice/split-59-3.mp3"
+  },
+  {
+   "id": "q-59-4",
+   "text": "59 加 4，等於多少？",
+   "file": "voice/q-59-4.mp3"
+  },
+  {
+   "id": "split-59-4",
+   "text": "59 加 4，先拆成 1 和 3。",
+   "file": "voice/split-59-4.mp3"
+  },
+  {
+   "id": "q-59-5",
+   "text": "59 加 5，等於多少？",
+   "file": "voice/q-59-5.mp3"
+  },
+  {
+   "id": "split-59-5",
+   "text": "59 加 5，先拆成 1 和 4。",
+   "file": "voice/split-59-5.mp3"
+  },
+  {
+   "id": "q-59-6",
+   "text": "59 加 6，等於多少？",
+   "file": "voice/q-59-6.mp3"
+  },
+  {
+   "id": "split-59-6",
+   "text": "59 加 6，先拆成 1 和 5。",
+   "file": "voice/split-59-6.mp3"
+  },
+  {
+   "id": "q-59-7",
+   "text": "59 加 7，等於多少？",
+   "file": "voice/q-59-7.mp3"
+  },
+  {
+   "id": "split-59-7",
+   "text": "59 加 7，先拆成 1 和 6。",
+   "file": "voice/split-59-7.mp3"
+  },
+  {
+   "id": "q-59-8",
+   "text": "59 加 8，等於多少？",
+   "file": "voice/q-59-8.mp3"
+  },
+  {
+   "id": "split-59-8",
+   "text": "59 加 8，先拆成 1 和 7。",
+   "file": "voice/split-59-8.mp3"
+  },
+  {
+   "id": "q-59-9",
+   "text": "59 加 9，等於多少？",
+   "file": "voice/q-59-9.mp3"
+  },
+  {
+   "id": "split-59-9",
+   "text": "59 加 9，先拆成 1 和 8。",
+   "file": "voice/split-59-9.mp3"
+  },
+  {
+   "id": "q-66-5",
+   "text": "66 加 5，等於多少？",
+   "file": "voice/q-66-5.mp3"
+  },
+  {
+   "id": "split-66-5",
+   "text": "66 加 5，先拆成 4 和 1。",
+   "file": "voice/split-66-5.mp3"
+  },
+  {
+   "id": "q-66-6",
+   "text": "66 加 6，等於多少？",
+   "file": "voice/q-66-6.mp3"
+  },
+  {
+   "id": "split-66-6",
+   "text": "66 加 6，先拆成 4 和 2。",
+   "file": "voice/split-66-6.mp3"
+  },
+  {
+   "id": "q-66-7",
+   "text": "66 加 7，等於多少？",
+   "file": "voice/q-66-7.mp3"
+  },
+  {
+   "id": "split-66-7",
+   "text": "66 加 7，先拆成 4 和 3。",
+   "file": "voice/split-66-7.mp3"
+  },
+  {
+   "id": "q-66-8",
+   "text": "66 加 8，等於多少？",
+   "file": "voice/q-66-8.mp3"
+  },
+  {
+   "id": "split-66-8",
+   "text": "66 加 8，先拆成 4 和 4。",
+   "file": "voice/split-66-8.mp3"
+  },
+  {
+   "id": "q-66-9",
+   "text": "66 加 9，等於多少？",
+   "file": "voice/q-66-9.mp3"
+  },
+  {
+   "id": "split-66-9",
+   "text": "66 加 9，先拆成 4 和 5。",
+   "file": "voice/split-66-9.mp3"
+  },
+  {
+   "id": "q-67-4",
+   "text": "67 加 4，等於多少？",
+   "file": "voice/q-67-4.mp3"
+  },
+  {
+   "id": "split-67-4",
+   "text": "67 加 4，先拆成 3 和 1。",
+   "file": "voice/split-67-4.mp3"
+  },
+  {
+   "id": "q-67-5",
+   "text": "67 加 5，等於多少？",
+   "file": "voice/q-67-5.mp3"
+  },
+  {
+   "id": "split-67-5",
+   "text": "67 加 5，先拆成 3 和 2。",
+   "file": "voice/split-67-5.mp3"
+  },
+  {
+   "id": "q-67-6",
+   "text": "67 加 6，等於多少？",
+   "file": "voice/q-67-6.mp3"
+  },
+  {
+   "id": "split-67-6",
+   "text": "67 加 6，先拆成 3 和 3。",
+   "file": "voice/split-67-6.mp3"
+  },
+  {
+   "id": "q-67-7",
+   "text": "67 加 7，等於多少？",
+   "file": "voice/q-67-7.mp3"
+  },
+  {
+   "id": "split-67-7",
+   "text": "67 加 7，先拆成 3 和 4。",
+   "file": "voice/split-67-7.mp3"
+  },
+  {
+   "id": "q-67-8",
+   "text": "67 加 8，等於多少？",
+   "file": "voice/q-67-8.mp3"
+  },
+  {
+   "id": "split-67-8",
+   "text": "67 加 8，先拆成 3 和 5。",
+   "file": "voice/split-67-8.mp3"
+  },
+  {
+   "id": "q-67-9",
+   "text": "67 加 9，等於多少？",
+   "file": "voice/q-67-9.mp3"
+  },
+  {
+   "id": "split-67-9",
+   "text": "67 加 9，先拆成 3 和 6。",
+   "file": "voice/split-67-9.mp3"
+  },
+  {
+   "id": "q-68-3",
+   "text": "68 加 3，等於多少？",
+   "file": "voice/q-68-3.mp3"
+  },
+  {
+   "id": "split-68-3",
+   "text": "68 加 3，先拆成 2 和 1。",
+   "file": "voice/split-68-3.mp3"
+  },
+  {
+   "id": "q-68-4",
+   "text": "68 加 4，等於多少？",
+   "file": "voice/q-68-4.mp3"
+  },
+  {
+   "id": "split-68-4",
+   "text": "68 加 4，先拆成 2 和 2。",
+   "file": "voice/split-68-4.mp3"
+  },
+  {
+   "id": "q-68-5",
+   "text": "68 加 5，等於多少？",
+   "file": "voice/q-68-5.mp3"
+  },
+  {
+   "id": "split-68-5",
+   "text": "68 加 5，先拆成 2 和 3。",
+   "file": "voice/split-68-5.mp3"
+  },
+  {
+   "id": "q-68-6",
+   "text": "68 加 6，等於多少？",
+   "file": "voice/q-68-6.mp3"
+  },
+  {
+   "id": "split-68-6",
+   "text": "68 加 6，先拆成 2 和 4。",
+   "file": "voice/split-68-6.mp3"
+  },
+  {
+   "id": "q-68-7",
+   "text": "68 加 7，等於多少？",
+   "file": "voice/q-68-7.mp3"
+  },
+  {
+   "id": "split-68-7",
+   "text": "68 加 7，先拆成 2 和 5。",
+   "file": "voice/split-68-7.mp3"
+  },
+  {
+   "id": "q-68-8",
+   "text": "68 加 8，等於多少？",
+   "file": "voice/q-68-8.mp3"
+  },
+  {
+   "id": "split-68-8",
+   "text": "68 加 8，先拆成 2 和 6。",
+   "file": "voice/split-68-8.mp3"
+  },
+  {
+   "id": "q-68-9",
+   "text": "68 加 9，等於多少？",
+   "file": "voice/q-68-9.mp3"
+  },
+  {
+   "id": "split-68-9",
+   "text": "68 加 9，先拆成 2 和 7。",
+   "file": "voice/split-68-9.mp3"
+  },
+  {
+   "id": "q-69-2",
+   "text": "69 加 2，等於多少？",
+   "file": "voice/q-69-2.mp3"
+  },
+  {
+   "id": "split-69-2",
+   "text": "69 加 2，先拆成 1 和 1。",
+   "file": "voice/split-69-2.mp3"
+  },
+  {
+   "id": "q-69-3",
+   "text": "69 加 3，等於多少？",
+   "file": "voice/q-69-3.mp3"
+  },
+  {
+   "id": "split-69-3",
+   "text": "69 加 3，先拆成 1 和 2。",
+   "file": "voice/split-69-3.mp3"
+  },
+  {
+   "id": "q-69-4",
+   "text": "69 加 4，等於多少？",
+   "file": "voice/q-69-4.mp3"
+  },
+  {
+   "id": "split-69-4",
+   "text": "69 加 4，先拆成 1 和 3。",
+   "file": "voice/split-69-4.mp3"
+  },
+  {
+   "id": "q-69-5",
+   "text": "69 加 5，等於多少？",
+   "file": "voice/q-69-5.mp3"
+  },
+  {
+   "id": "split-69-5",
+   "text": "69 加 5，先拆成 1 和 4。",
+   "file": "voice/split-69-5.mp3"
+  },
+  {
+   "id": "q-69-6",
+   "text": "69 加 6，等於多少？",
+   "file": "voice/q-69-6.mp3"
+  },
+  {
+   "id": "split-69-6",
+   "text": "69 加 6，先拆成 1 和 5。",
+   "file": "voice/split-69-6.mp3"
+  },
+  {
+   "id": "q-69-7",
+   "text": "69 加 7，等於多少？",
+   "file": "voice/q-69-7.mp3"
+  },
+  {
+   "id": "split-69-7",
+   "text": "69 加 7，先拆成 1 和 6。",
+   "file": "voice/split-69-7.mp3"
+  },
+  {
+   "id": "q-69-8",
+   "text": "69 加 8，等於多少？",
+   "file": "voice/q-69-8.mp3"
+  },
+  {
+   "id": "split-69-8",
+   "text": "69 加 8，先拆成 1 和 7。",
+   "file": "voice/split-69-8.mp3"
+  },
+  {
+   "id": "q-69-9",
+   "text": "69 加 9，等於多少？",
+   "file": "voice/q-69-9.mp3"
+  },
+  {
+   "id": "split-69-9",
+   "text": "69 加 9，先拆成 1 和 8。",
+   "file": "voice/split-69-9.mp3"
+  },
+  {
+   "id": "q-76-5",
+   "text": "76 加 5，等於多少？",
+   "file": "voice/q-76-5.mp3"
+  },
+  {
+   "id": "split-76-5",
+   "text": "76 加 5，先拆成 4 和 1。",
+   "file": "voice/split-76-5.mp3"
+  },
+  {
+   "id": "q-76-6",
+   "text": "76 加 6，等於多少？",
+   "file": "voice/q-76-6.mp3"
+  },
+  {
+   "id": "split-76-6",
+   "text": "76 加 6，先拆成 4 和 2。",
+   "file": "voice/split-76-6.mp3"
+  },
+  {
+   "id": "q-76-7",
+   "text": "76 加 7，等於多少？",
+   "file": "voice/q-76-7.mp3"
+  },
+  {
+   "id": "split-76-7",
+   "text": "76 加 7，先拆成 4 和 3。",
+   "file": "voice/split-76-7.mp3"
+  },
+  {
+   "id": "q-76-8",
+   "text": "76 加 8，等於多少？",
+   "file": "voice/q-76-8.mp3"
+  },
+  {
+   "id": "split-76-8",
+   "text": "76 加 8，先拆成 4 和 4。",
+   "file": "voice/split-76-8.mp3"
+  },
+  {
+   "id": "q-76-9",
+   "text": "76 加 9，等於多少？",
+   "file": "voice/q-76-9.mp3"
+  },
+  {
+   "id": "split-76-9",
+   "text": "76 加 9，先拆成 4 和 5。",
+   "file": "voice/split-76-9.mp3"
+  },
+  {
+   "id": "q-77-4",
+   "text": "77 加 4，等於多少？",
+   "file": "voice/q-77-4.mp3"
+  },
+  {
+   "id": "split-77-4",
+   "text": "77 加 4，先拆成 3 和 1。",
+   "file": "voice/split-77-4.mp3"
+  },
+  {
+   "id": "q-77-5",
+   "text": "77 加 5，等於多少？",
+   "file": "voice/q-77-5.mp3"
+  },
+  {
+   "id": "split-77-5",
+   "text": "77 加 5，先拆成 3 和 2。",
+   "file": "voice/split-77-5.mp3"
+  },
+  {
+   "id": "q-77-6",
+   "text": "77 加 6，等於多少？",
+   "file": "voice/q-77-6.mp3"
+  },
+  {
+   "id": "split-77-6",
+   "text": "77 加 6，先拆成 3 和 3。",
+   "file": "voice/split-77-6.mp3"
+  },
+  {
+   "id": "q-77-7",
+   "text": "77 加 7，等於多少？",
+   "file": "voice/q-77-7.mp3"
+  },
+  {
+   "id": "split-77-7",
+   "text": "77 加 7，先拆成 3 和 4。",
+   "file": "voice/split-77-7.mp3"
+  },
+  {
+   "id": "q-77-8",
+   "text": "77 加 8，等於多少？",
+   "file": "voice/q-77-8.mp3"
+  },
+  {
+   "id": "split-77-8",
+   "text": "77 加 8，先拆成 3 和 5。",
+   "file": "voice/split-77-8.mp3"
+  },
+  {
+   "id": "q-77-9",
+   "text": "77 加 9，等於多少？",
+   "file": "voice/q-77-9.mp3"
+  },
+  {
+   "id": "split-77-9",
+   "text": "77 加 9，先拆成 3 和 6。",
+   "file": "voice/split-77-9.mp3"
+  },
+  {
+   "id": "q-78-3",
+   "text": "78 加 3，等於多少？",
+   "file": "voice/q-78-3.mp3"
+  },
+  {
+   "id": "split-78-3",
+   "text": "78 加 3，先拆成 2 和 1。",
+   "file": "voice/split-78-3.mp3"
+  },
+  {
+   "id": "q-78-4",
+   "text": "78 加 4，等於多少？",
+   "file": "voice/q-78-4.mp3"
+  },
+  {
+   "id": "split-78-4",
+   "text": "78 加 4，先拆成 2 和 2。",
+   "file": "voice/split-78-4.mp3"
+  },
+  {
+   "id": "q-78-5",
+   "text": "78 加 5，等於多少？",
+   "file": "voice/q-78-5.mp3"
+  },
+  {
+   "id": "split-78-5",
+   "text": "78 加 5，先拆成 2 和 3。",
+   "file": "voice/split-78-5.mp3"
+  },
+  {
+   "id": "q-78-6",
+   "text": "78 加 6，等於多少？",
+   "file": "voice/q-78-6.mp3"
+  },
+  {
+   "id": "split-78-6",
+   "text": "78 加 6，先拆成 2 和 4。",
+   "file": "voice/split-78-6.mp3"
+  },
+  {
+   "id": "q-78-7",
+   "text": "78 加 7，等於多少？",
+   "file": "voice/q-78-7.mp3"
+  },
+  {
+   "id": "split-78-7",
+   "text": "78 加 7，先拆成 2 和 5。",
+   "file": "voice/split-78-7.mp3"
+  },
+  {
+   "id": "q-78-8",
+   "text": "78 加 8，等於多少？",
+   "file": "voice/q-78-8.mp3"
+  },
+  {
+   "id": "split-78-8",
+   "text": "78 加 8，先拆成 2 和 6。",
+   "file": "voice/split-78-8.mp3"
+  },
+  {
+   "id": "q-78-9",
+   "text": "78 加 9，等於多少？",
+   "file": "voice/q-78-9.mp3"
+  },
+  {
+   "id": "split-78-9",
+   "text": "78 加 9，先拆成 2 和 7。",
+   "file": "voice/split-78-9.mp3"
+  },
+  {
+   "id": "q-79-2",
+   "text": "79 加 2，等於多少？",
+   "file": "voice/q-79-2.mp3"
+  },
+  {
+   "id": "split-79-2",
+   "text": "79 加 2，先拆成 1 和 1。",
+   "file": "voice/split-79-2.mp3"
+  },
+  {
+   "id": "q-79-3",
+   "text": "79 加 3，等於多少？",
+   "file": "voice/q-79-3.mp3"
+  },
+  {
+   "id": "split-79-3",
+   "text": "79 加 3，先拆成 1 和 2。",
+   "file": "voice/split-79-3.mp3"
+  },
+  {
+   "id": "q-79-4",
+   "text": "79 加 4，等於多少？",
+   "file": "voice/q-79-4.mp3"
+  },
+  {
+   "id": "split-79-4",
+   "text": "79 加 4，先拆成 1 和 3。",
+   "file": "voice/split-79-4.mp3"
+  },
+  {
+   "id": "q-79-5",
+   "text": "79 加 5，等於多少？",
+   "file": "voice/q-79-5.mp3"
+  },
+  {
+   "id": "split-79-5",
+   "text": "79 加 5，先拆成 1 和 4。",
+   "file": "voice/split-79-5.mp3"
+  },
+  {
+   "id": "q-79-6",
+   "text": "79 加 6，等於多少？",
+   "file": "voice/q-79-6.mp3"
+  },
+  {
+   "id": "split-79-6",
+   "text": "79 加 6，先拆成 1 和 5。",
+   "file": "voice/split-79-6.mp3"
+  },
+  {
+   "id": "q-79-7",
+   "text": "79 加 7，等於多少？",
+   "file": "voice/q-79-7.mp3"
+  },
+  {
+   "id": "split-79-7",
+   "text": "79 加 7，先拆成 1 和 6。",
+   "file": "voice/split-79-7.mp3"
+  },
+  {
+   "id": "q-79-8",
+   "text": "79 加 8，等於多少？",
+   "file": "voice/q-79-8.mp3"
+  },
+  {
+   "id": "split-79-8",
+   "text": "79 加 8，先拆成 1 和 7。",
+   "file": "voice/split-79-8.mp3"
+  },
+  {
+   "id": "q-79-9",
+   "text": "79 加 9，等於多少？",
+   "file": "voice/q-79-9.mp3"
+  },
+  {
+   "id": "split-79-9",
+   "text": "79 加 9，先拆成 1 和 8。",
+   "file": "voice/split-79-9.mp3"
+  },
+  {
+   "id": "q-86-5",
+   "text": "86 加 5，等於多少？",
+   "file": "voice/q-86-5.mp3"
+  },
+  {
+   "id": "split-86-5",
+   "text": "86 加 5，先拆成 4 和 1。",
+   "file": "voice/split-86-5.mp3"
+  },
+  {
+   "id": "q-86-6",
+   "text": "86 加 6，等於多少？",
+   "file": "voice/q-86-6.mp3"
+  },
+  {
+   "id": "split-86-6",
+   "text": "86 加 6，先拆成 4 和 2。",
+   "file": "voice/split-86-6.mp3"
+  },
+  {
+   "id": "q-86-7",
+   "text": "86 加 7，等於多少？",
+   "file": "voice/q-86-7.mp3"
+  },
+  {
+   "id": "split-86-7",
+   "text": "86 加 7，先拆成 4 和 3。",
+   "file": "voice/split-86-7.mp3"
+  },
+  {
+   "id": "q-86-8",
+   "text": "86 加 8，等於多少？",
+   "file": "voice/q-86-8.mp3"
+  },
+  {
+   "id": "split-86-8",
+   "text": "86 加 8，先拆成 4 和 4。",
+   "file": "voice/split-86-8.mp3"
+  },
+  {
+   "id": "q-86-9",
+   "text": "86 加 9，等於多少？",
+   "file": "voice/q-86-9.mp3"
+  },
+  {
+   "id": "split-86-9",
+   "text": "86 加 9，先拆成 4 和 5。",
+   "file": "voice/split-86-9.mp3"
+  },
+  {
+   "id": "q-87-4",
+   "text": "87 加 4，等於多少？",
+   "file": "voice/q-87-4.mp3"
+  },
+  {
+   "id": "split-87-4",
+   "text": "87 加 4，先拆成 3 和 1。",
+   "file": "voice/split-87-4.mp3"
+  },
+  {
+   "id": "q-87-5",
+   "text": "87 加 5，等於多少？",
+   "file": "voice/q-87-5.mp3"
+  },
+  {
+   "id": "split-87-5",
+   "text": "87 加 5，先拆成 3 和 2。",
+   "file": "voice/split-87-5.mp3"
+  },
+  {
+   "id": "q-87-6",
+   "text": "87 加 6，等於多少？",
+   "file": "voice/q-87-6.mp3"
+  },
+  {
+   "id": "split-87-6",
+   "text": "87 加 6，先拆成 3 和 3。",
+   "file": "voice/split-87-6.mp3"
+  },
+  {
+   "id": "q-87-7",
+   "text": "87 加 7，等於多少？",
+   "file": "voice/q-87-7.mp3"
+  },
+  {
+   "id": "split-87-7",
+   "text": "87 加 7，先拆成 3 和 4。",
+   "file": "voice/split-87-7.mp3"
+  },
+  {
+   "id": "q-87-8",
+   "text": "87 加 8，等於多少？",
+   "file": "voice/q-87-8.mp3"
+  },
+  {
+   "id": "split-87-8",
+   "text": "87 加 8，先拆成 3 和 5。",
+   "file": "voice/split-87-8.mp3"
+  },
+  {
+   "id": "q-87-9",
+   "text": "87 加 9，等於多少？",
+   "file": "voice/q-87-9.mp3"
+  },
+  {
+   "id": "split-87-9",
+   "text": "87 加 9，先拆成 3 和 6。",
+   "file": "voice/split-87-9.mp3"
+  },
+  {
+   "id": "q-88-3",
+   "text": "88 加 3，等於多少？",
+   "file": "voice/q-88-3.mp3"
+  },
+  {
+   "id": "split-88-3",
+   "text": "88 加 3，先拆成 2 和 1。",
+   "file": "voice/split-88-3.mp3"
+  },
+  {
+   "id": "q-88-4",
+   "text": "88 加 4，等於多少？",
+   "file": "voice/q-88-4.mp3"
+  },
+  {
+   "id": "split-88-4",
+   "text": "88 加 4，先拆成 2 和 2。",
+   "file": "voice/split-88-4.mp3"
+  },
+  {
+   "id": "q-88-5",
+   "text": "88 加 5，等於多少？",
+   "file": "voice/q-88-5.mp3"
+  },
+  {
+   "id": "split-88-5",
+   "text": "88 加 5，先拆成 2 和 3。",
+   "file": "voice/split-88-5.mp3"
+  },
+  {
+   "id": "q-88-6",
+   "text": "88 加 6，等於多少？",
+   "file": "voice/q-88-6.mp3"
+  },
+  {
+   "id": "split-88-6",
+   "text": "88 加 6，先拆成 2 和 4。",
+   "file": "voice/split-88-6.mp3"
+  },
+  {
+   "id": "q-88-7",
+   "text": "88 加 7，等於多少？",
+   "file": "voice/q-88-7.mp3"
+  },
+  {
+   "id": "split-88-7",
+   "text": "88 加 7，先拆成 2 和 5。",
+   "file": "voice/split-88-7.mp3"
+  },
+  {
+   "id": "q-88-8",
+   "text": "88 加 8，等於多少？",
+   "file": "voice/q-88-8.mp3"
+  },
+  {
+   "id": "split-88-8",
+   "text": "88 加 8，先拆成 2 和 6。",
+   "file": "voice/split-88-8.mp3"
+  },
+  {
+   "id": "q-88-9",
+   "text": "88 加 9，等於多少？",
+   "file": "voice/q-88-9.mp3"
+  },
+  {
+   "id": "split-88-9",
+   "text": "88 加 9，先拆成 2 和 7。",
+   "file": "voice/split-88-9.mp3"
+  },
+  {
+   "id": "q-89-2",
+   "text": "89 加 2，等於多少？",
+   "file": "voice/q-89-2.mp3"
+  },
+  {
+   "id": "split-89-2",
+   "text": "89 加 2，先拆成 1 和 1。",
+   "file": "voice/split-89-2.mp3"
+  },
+  {
+   "id": "q-89-3",
+   "text": "89 加 3，等於多少？",
+   "file": "voice/q-89-3.mp3"
+  },
+  {
+   "id": "split-89-3",
+   "text": "89 加 3，先拆成 1 和 2。",
+   "file": "voice/split-89-3.mp3"
+  },
+  {
+   "id": "q-89-4",
+   "text": "89 加 4，等於多少？",
+   "file": "voice/q-89-4.mp3"
+  },
+  {
+   "id": "split-89-4",
+   "text": "89 加 4，先拆成 1 和 3。",
+   "file": "voice/split-89-4.mp3"
+  },
+  {
+   "id": "q-89-5",
+   "text": "89 加 5，等於多少？",
+   "file": "voice/q-89-5.mp3"
+  },
+  {
+   "id": "split-89-5",
+   "text": "89 加 5，先拆成 1 和 4。",
+   "file": "voice/split-89-5.mp3"
+  },
+  {
+   "id": "q-89-6",
+   "text": "89 加 6，等於多少？",
+   "file": "voice/q-89-6.mp3"
+  },
+  {
+   "id": "split-89-6",
+   "text": "89 加 6，先拆成 1 和 5。",
+   "file": "voice/split-89-6.mp3"
+  },
+  {
+   "id": "q-89-7",
+   "text": "89 加 7，等於多少？",
+   "file": "voice/q-89-7.mp3"
+  },
+  {
+   "id": "split-89-7",
+   "text": "89 加 7，先拆成 1 和 6。",
+   "file": "voice/split-89-7.mp3"
+  },
+  {
+   "id": "q-89-8",
+   "text": "89 加 8，等於多少？",
+   "file": "voice/q-89-8.mp3"
+  },
+  {
+   "id": "split-89-8",
+   "text": "89 加 8，先拆成 1 和 7。",
+   "file": "voice/split-89-8.mp3"
+  },
+  {
+   "id": "q-89-9",
+   "text": "89 加 9，等於多少？",
+   "file": "voice/q-89-9.mp3"
+  },
+  {
+   "id": "split-89-9",
+   "text": "89 加 9，先拆成 1 和 8。",
+   "file": "voice/split-89-9.mp3"
+  },
+  {
+   "id": "need-1",
+   "text": "還差 1 個。",
+   "file": "voice/need-1.mp3"
+  },
+  {
+   "id": "need-2",
+   "text": "還差 2 個。",
+   "file": "voice/need-2.mp3"
+  },
+  {
+   "id": "need-3",
+   "text": "還差 3 個。",
+   "file": "voice/need-3.mp3"
+  },
+  {
+   "id": "need-4",
+   "text": "還差 4 個。",
+   "file": "voice/need-4.mp3"
+  },
+  {
+   "id": "sum-11",
+   "text": "答案是 11。",
+   "file": "voice/sum-11.mp3"
+  },
+  {
+   "id": "sum-12",
+   "text": "答案是 12。",
+   "file": "voice/sum-12.mp3"
+  },
+  {
+   "id": "sum-13",
+   "text": "答案是 13。",
+   "file": "voice/sum-13.mp3"
+  },
+  {
+   "id": "sum-14",
+   "text": "答案是 14。",
+   "file": "voice/sum-14.mp3"
+  },
+  {
+   "id": "sum-15",
+   "text": "答案是 15。",
+   "file": "voice/sum-15.mp3"
+  },
+  {
+   "id": "sum-16",
+   "text": "答案是 16。",
+   "file": "voice/sum-16.mp3"
+  },
+  {
+   "id": "sum-17",
+   "text": "答案是 17。",
+   "file": "voice/sum-17.mp3"
+  },
+  {
+   "id": "sum-18",
+   "text": "答案是 18。",
+   "file": "voice/sum-18.mp3"
+  },
+  {
+   "id": "sum-21",
+   "text": "答案是 21。",
+   "file": "voice/sum-21.mp3"
+  },
+  {
+   "id": "sum-22",
+   "text": "答案是 22。",
+   "file": "voice/sum-22.mp3"
+  },
+  {
+   "id": "sum-23",
+   "text": "答案是 23。",
+   "file": "voice/sum-23.mp3"
+  },
+  {
+   "id": "sum-24",
+   "text": "答案是 24。",
+   "file": "voice/sum-24.mp3"
+  },
+  {
+   "id": "sum-25",
+   "text": "答案是 25。",
+   "file": "voice/sum-25.mp3"
+  },
+  {
+   "id": "sum-26",
+   "text": "答案是 26。",
+   "file": "voice/sum-26.mp3"
+  },
+  {
+   "id": "sum-27",
+   "text": "答案是 27。",
+   "file": "voice/sum-27.mp3"
+  },
+  {
+   "id": "sum-28",
+   "text": "答案是 28。",
+   "file": "voice/sum-28.mp3"
+  },
+  {
+   "id": "sum-31",
+   "text": "答案是 31。",
+   "file": "voice/sum-31.mp3"
+  },
+  {
+   "id": "sum-32",
+   "text": "答案是 32。",
+   "file": "voice/sum-32.mp3"
+  },
+  {
+   "id": "sum-33",
+   "text": "答案是 33。",
+   "file": "voice/sum-33.mp3"
+  },
+  {
+   "id": "sum-34",
+   "text": "答案是 34。",
+   "file": "voice/sum-34.mp3"
+  },
+  {
+   "id": "sum-35",
+   "text": "答案是 35。",
+   "file": "voice/sum-35.mp3"
+  },
+  {
+   "id": "sum-36",
+   "text": "答案是 36。",
+   "file": "voice/sum-36.mp3"
+  },
+  {
+   "id": "sum-37",
+   "text": "答案是 37。",
+   "file": "voice/sum-37.mp3"
+  },
+  {
+   "id": "sum-38",
+   "text": "答案是 38。",
+   "file": "voice/sum-38.mp3"
+  },
+  {
+   "id": "sum-41",
+   "text": "答案是 41。",
+   "file": "voice/sum-41.mp3"
+  },
+  {
+   "id": "sum-42",
+   "text": "答案是 42。",
+   "file": "voice/sum-42.mp3"
+  },
+  {
+   "id": "sum-43",
+   "text": "答案是 43。",
+   "file": "voice/sum-43.mp3"
+  },
+  {
+   "id": "sum-44",
+   "text": "答案是 44。",
+   "file": "voice/sum-44.mp3"
+  },
+  {
+   "id": "sum-45",
+   "text": "答案是 45。",
+   "file": "voice/sum-45.mp3"
+  },
+  {
+   "id": "sum-46",
+   "text": "答案是 46。",
+   "file": "voice/sum-46.mp3"
+  },
+  {
+   "id": "sum-47",
+   "text": "答案是 47。",
+   "file": "voice/sum-47.mp3"
+  },
+  {
+   "id": "sum-48",
+   "text": "答案是 48。",
+   "file": "voice/sum-48.mp3"
+  },
+  {
+   "id": "sum-51",
+   "text": "答案是 51。",
+   "file": "voice/sum-51.mp3"
+  },
+  {
+   "id": "sum-52",
+   "text": "答案是 52。",
+   "file": "voice/sum-52.mp3"
+  },
+  {
+   "id": "sum-53",
+   "text": "答案是 53。",
+   "file": "voice/sum-53.mp3"
+  },
+  {
+   "id": "sum-54",
+   "text": "答案是 54。",
+   "file": "voice/sum-54.mp3"
+  },
+  {
+   "id": "sum-55",
+   "text": "答案是 55。",
+   "file": "voice/sum-55.mp3"
+  },
+  {
+   "id": "sum-56",
+   "text": "答案是 56。",
+   "file": "voice/sum-56.mp3"
+  },
+  {
+   "id": "sum-57",
+   "text": "答案是 57。",
+   "file": "voice/sum-57.mp3"
+  },
+  {
+   "id": "sum-58",
+   "text": "答案是 58。",
+   "file": "voice/sum-58.mp3"
+  },
+  {
+   "id": "sum-61",
+   "text": "答案是 61。",
+   "file": "voice/sum-61.mp3"
+  },
+  {
+   "id": "sum-62",
+   "text": "答案是 62。",
+   "file": "voice/sum-62.mp3"
+  },
+  {
+   "id": "sum-63",
+   "text": "答案是 63。",
+   "file": "voice/sum-63.mp3"
+  },
+  {
+   "id": "sum-64",
+   "text": "答案是 64。",
+   "file": "voice/sum-64.mp3"
+  },
+  {
+   "id": "sum-65",
+   "text": "答案是 65。",
+   "file": "voice/sum-65.mp3"
+  },
+  {
+   "id": "sum-66",
+   "text": "答案是 66。",
+   "file": "voice/sum-66.mp3"
+  },
+  {
+   "id": "sum-67",
+   "text": "答案是 67。",
+   "file": "voice/sum-67.mp3"
+  },
+  {
+   "id": "sum-68",
+   "text": "答案是 68。",
+   "file": "voice/sum-68.mp3"
+  },
+  {
+   "id": "sum-71",
+   "text": "答案是 71。",
+   "file": "voice/sum-71.mp3"
+  },
+  {
+   "id": "sum-72",
+   "text": "答案是 72。",
+   "file": "voice/sum-72.mp3"
+  },
+  {
+   "id": "sum-73",
+   "text": "答案是 73。",
+   "file": "voice/sum-73.mp3"
+  },
+  {
+   "id": "sum-74",
+   "text": "答案是 74。",
+   "file": "voice/sum-74.mp3"
+  },
+  {
+   "id": "sum-75",
+   "text": "答案是 75。",
+   "file": "voice/sum-75.mp3"
+  },
+  {
+   "id": "sum-76",
+   "text": "答案是 76。",
+   "file": "voice/sum-76.mp3"
+  },
+  {
+   "id": "sum-77",
+   "text": "答案是 77。",
+   "file": "voice/sum-77.mp3"
+  },
+  {
+   "id": "sum-78",
+   "text": "答案是 78。",
+   "file": "voice/sum-78.mp3"
+  },
+  {
+   "id": "sum-81",
+   "text": "答案是 81。",
+   "file": "voice/sum-81.mp3"
+  },
+  {
+   "id": "sum-82",
+   "text": "答案是 82。",
+   "file": "voice/sum-82.mp3"
+  },
+  {
+   "id": "sum-83",
+   "text": "答案是 83。",
+   "file": "voice/sum-83.mp3"
+  },
+  {
+   "id": "sum-84",
+   "text": "答案是 84。",
+   "file": "voice/sum-84.mp3"
+  },
+  {
+   "id": "sum-85",
+   "text": "答案是 85。",
+   "file": "voice/sum-85.mp3"
+  },
+  {
+   "id": "sum-86",
+   "text": "答案是 86。",
+   "file": "voice/sum-86.mp3"
+  },
+  {
+   "id": "sum-87",
+   "text": "答案是 87。",
+   "file": "voice/sum-87.mp3"
+  },
+  {
+   "id": "sum-88",
+   "text": "答案是 88。",
+   "file": "voice/sum-88.mp3"
+  },
+  {
+   "id": "sum-91",
+   "text": "答案是 91。",
+   "file": "voice/sum-91.mp3"
+  },
+  {
+   "id": "sum-92",
+   "text": "答案是 92。",
+   "file": "voice/sum-92.mp3"
+  },
+  {
+   "id": "sum-93",
+   "text": "答案是 93。",
+   "file": "voice/sum-93.mp3"
+  },
+  {
+   "id": "sum-94",
+   "text": "答案是 94。",
+   "file": "voice/sum-94.mp3"
+  },
+  {
+   "id": "sum-95",
+   "text": "答案是 95。",
+   "file": "voice/sum-95.mp3"
+  },
+  {
+   "id": "sum-96",
+   "text": "答案是 96。",
+   "file": "voice/sum-96.mp3"
+  },
+  {
+   "id": "sum-97",
+   "text": "答案是 97。",
+   "file": "voice/sum-97.mp3"
+  },
+  {
+   "id": "sum-98",
+   "text": "答案是 98。",
+   "file": "voice/sum-98.mp3"
+  }
+ ]
+}
