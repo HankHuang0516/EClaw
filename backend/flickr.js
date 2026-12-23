@@ -184,10 +184,45 @@ async function addToAlbumAsync(photoId) {
 }
 
 /**
+ * Upload a picture that only this server may see: private, in no album, out of searches.
+ * The account is shared with a family album app that shows albums and public photos, so work
+ * screenshots must be neither. The taken date is set far back to keep them out of the way.
+ * @param {Buffer} buffer
+ * @param {string} ext - 'jpg' or 'png'
+ * @returns {{ photoId: string, url: string, mime: string }} throws on failure
+ */
+async function uploadPrivate(buffer, ext, { title, tags }) {
+    if (!authPlugin || !flickrClient) throw new Error('Flickr client not initialized');
+    if (!['jpg', 'png'].includes(ext)) throw new Error('Unsupported picture type');
+    const tempPath = path.join(os.tmpdir(), `hubatt_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`);
+    let photoId;
+    try {
+        fs.writeFileSync(tempPath, buffer, { mode: 0o600 });
+        const uploadRes = await new Flickr.Upload(authPlugin, tempPath, {
+            title, tags, is_public: 0, is_friend: 0, is_family: 0, hidden: 2, content_type: 2, safety_level: 1
+        });
+        photoId = String(uploadRes.body.photoid._content || uploadRes.body.photoid);
+    } finally {
+        try { fs.unlinkSync(tempPath); } catch (_) {}
+    }
+    const photo = (await withRetry(() => flickrClient.photos.getInfo({ photo_id: photoId }), 'getInfo')).body.photo;
+    if (photo.visibility && Number(photo.visibility.ispublic) !== 0) throw new Error('Uploaded picture is not private');
+    if (!photo.originalsecret || !photo.originalformat) throw new Error('Original not available');
+    try {
+        await withRetry(() => flickrClient.photos.setDates({ photo_id: photoId, date_taken: '2000-01-01 00:00:00', date_taken_granularity: 0 }), 'setDates');
+    } catch (err) { console.warn('[Flickr] setDates failed:', err.message); }
+    return {
+        photoId,
+        url: `https://live.staticflickr.com/${photo.server}/${photo.id}_${photo.originalsecret}_o.${photo.originalformat}`,
+        mime: photo.originalformat === 'png' ? 'image/png' : 'image/jpeg',
+    };
+}
+
+/**
  * Check if Flickr is available
  */
 function isAvailable() {
     return authPlugin !== null && flickrClient !== null;
 }
 
-module.exports = { initFlickr, uploadPhoto, isAvailable };
+module.exports = { initFlickr, uploadPhoto, uploadPrivate, isAvailable };

@@ -81,7 +81,7 @@ async function effectiveDatabaseBytes(pool) {
     try {
         const row = (await pool.query(
             `SELECT pg_total_relation_size($1)::bigint AS relation_bytes,
-                    COALESCE((SELECT SUM(size) FROM ${ATTACHMENT_TABLE}), 0)::bigint AS live_bytes`,
+                    COALESCE((SELECT SUM(size) FROM ${ATTACHMENT_TABLE} WHERE data IS NOT NULL), 0)::bigint AS live_bytes`,
             [ATTACHMENT_TABLE])).rows[0];
         reusableBytes = Math.max(0, Number(row.relation_bytes) - Number(row.live_bytes));
     } catch (err) {
@@ -182,7 +182,7 @@ async function convertClosedTaskAttachments(pool, {
             `SELECT a.id, a.task_id, a.filename, a.mime, a.size, a.data
              FROM ${ATTACHMENT_TABLE} a JOIN ${TASK_TABLE} t ON t.id = a.task_id
              WHERE t.status IN ('accepted', 'cancelled')
-               AND a.mime IN ('image/png', 'image/jpeg') AND a.id > $1
+               AND a.data IS NOT NULL AND a.mime IN ('image/png', 'image/jpeg') AND a.id > $1
              ORDER BY a.id LIMIT $2`, [afterId, batchSize])).rows;
         if (!rows.length) break;
         if (result.batches > 0 && pauseMs > 0) await sleep(pauseMs);
@@ -249,7 +249,7 @@ async function pruneAttachmentsOverCapacity(pool, {
     const counted = await pool.query(
         `SELECT COUNT(*)::bigint AS n FROM ${ATTACHMENT_TABLE} a
          JOIN ${TASK_TABLE} t ON t.id = a.task_id
-         WHERE t.status IN ('accepted', 'cancelled') AND ${closedAtSql} <= $1`, [cutoff]);
+         WHERE t.status IN ('accepted', 'cancelled') AND a.data IS NOT NULL AND ${closedAtSql} <= $1`, [cutoff]);
     const eligible = Number(counted.rows[0].n);
     const target = Math.ceil(eligible * fraction);
     const result = { eligible, target, deleted: 0, deletedBytes: 0, failed: 0, items: [] };
@@ -257,7 +257,7 @@ async function pruneAttachmentsOverCapacity(pool, {
     const rows = (await pool.query(
         `SELECT a.id, a.task_id, a.size, t.status AS task_status
          FROM ${ATTACHMENT_TABLE} a JOIN ${TASK_TABLE} t ON t.id = a.task_id
-         WHERE t.status IN ('accepted', 'cancelled') AND ${closedAtSql} <= $1
+         WHERE t.status IN ('accepted', 'cancelled') AND a.data IS NOT NULL AND ${closedAtSql} <= $1
          ORDER BY a.created_at ASC, a.id ASC LIMIT $2`, [cutoff, target])).rows;
     const byTask = new Map();
     for (const row of rows) {

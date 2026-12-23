@@ -6,6 +6,7 @@ const mailbox = require('./aihankapps-hub-mailbox');
 const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
+const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
 // someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
@@ -96,6 +97,8 @@ const SCHEMA = [
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`,
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_attachments_task ON ${ATTACHMENT_TABLE} (task_id, id)`,
+    // Pictures older than 3 days live on Flickr; the row keeps the link (hub-attachment-archive.js).
+    ...ARCHIVE_SCHEMA,
 ];
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
@@ -112,6 +115,7 @@ const taskErrors = new Map(Object.entries({
     TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409,
     TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
     TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
+    TASK_ATTACHMENT_EXPIRED: 410, TASK_ATTACHMENT_UNAVAILABLE: 502,
 }));
 function fail(code, detail) {
     throw Object.assign(new Error(code), { code, status: taskErrors.get(code), detail });
@@ -1132,12 +1136,23 @@ async function listAttachments(pool, id) {
     return rows.map(presentAttachment);
 }
 
-async function getAttachment(pool, id, attachmentId) {
+async function getAttachment(pool, id, attachmentId, fetchArchived = readArchived) {
     await prepare(pool);
-    const row = (await pool.query(`SELECT id, task_id, filename, mime, size, data, uploaded_by, created_at
+    const row = (await pool.query(`SELECT id, task_id, filename, mime, size, data, uploaded_by, created_at,
+        archive_url, archive_mime, removed_at
         FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND id = $2`, [id, attachmentId])).rows[0];
     if (!row) fail('TASK_NOT_FOUND');
-    return { ...presentAttachment(row), data: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data) };
+    if (row.data) return { ...presentAttachment(row), data: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data) };
+    if (row.removed_at || !row.archive_url) fail('TASK_ATTACHMENT_EXPIRED');
+    let data;
+    try { data = await fetchArchived(row); } catch (err) {
+        console.warn('[HubArchive] read back failed for attachment', Number(row.id), err.message);
+        fail(err && [404, 410].includes(err.status) ? 'TASK_ATTACHMENT_EXPIRED' : 'TASK_ATTACHMENT_UNAVAILABLE');
+    }
+    // The archive link never leaves the server: whoever has it can open the picture.
+    const mime = row.archive_mime === 'image/png' ? 'image/png' : 'image/jpeg';
+    return { ...presentAttachment(row), mime, size: data.length, data,
+        filename: mime === row.mime ? row.filename : row.filename.replace(/\.[^.]+$/, '') + (mime === 'image/png' ? '.png' : '.jpg') };
 }
 
 const READ_BASE = `SELECT t.*, (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
