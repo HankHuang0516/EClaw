@@ -73,17 +73,18 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .note{text-align:center;color:#8a97a5;font-size:15px;margin:10px 0 0}
 /* done */
 #doneView,#result{position:relative}
-.doneTitle{text-align:center;color:#18a862;font-size:40px;margin:8px 0 12px}
-.doneFrameCard{border-color:#bfe8d2;padding-top:14px}
+.doneTitle{text-align:center;color:#18a862;font-size:40px;margin:4px 0 10px}
+.doneFrameCard{border-color:#bfe8d2;padding:12px 14px 10px}
+.doneFrameCard .frame{max-width:400px;margin:0 auto}
 .tenOnes{text-align:center;color:#18a862;font-weight:900;font-size:19px;margin:8px 0 0}
-.arrowRow{display:flex;align-items:center;gap:6px;margin:12px 26px 2px;color:#25b96b}
+.arrowRow{display:flex;align-items:center;gap:6px;margin:8px 26px 0;color:#25b96b}
 .arrowDots{flex:0 0 90px;height:14px;background:radial-gradient(circle at 6px 10px,#5fd598 5px,transparent 6px) 0 0/26px 14px repeat-x}
 .arrowLine{flex:1;height:5px;border-radius:3px;background:#25b96b}
 .arrowHead{font-size:24px;line-height:1}
-.doneSub{text-align:center;color:#7a5fc0;font-size:21px;font-weight:900;margin:6px 0 12px}
+.doneSub{text-align:center;color:#7a5fc0;font-size:21px;font-weight:900;margin:4px 0 10px}
 .placeRow{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.placeBox{border-radius:22px;padding:8px 10px 14px;text-align:center;min-height:172px;background:#fffdf4}
-.placeBox h3{margin:4px 0 10px;font-size:22px}
+.placeBox{border-radius:22px;padding:6px 10px 10px;text-align:center;min-height:160px;background:#fffdf4}
+.placeBox h3{margin:2px 0 8px;font-size:22px}
 .tensBox{border:3px solid #25b96b;background:#effaf2}.tensBox h3{color:#128a4c}
 .onesBox{border:3px solid #ffb020;background:#fff7ea}.onesBox h3{color:#e56f00}
 .bars{display:flex;gap:10px;justify-content:center;align-items:flex-end;flex-wrap:wrap}
@@ -92,7 +93,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 @keyframes fly{0%{transform:translate(90px,-70px) scale(.45);opacity:0}100%{transform:none;opacity:1}}
 .onesRest{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;min-height:110px;align-content:center}
 .onesRest .dot{width:46px;height:46px;min-width:46px;min-height:46px;flex:0 0 auto;box-shadow:0 3px 6px rgba(180,100,0,.25)}
-.doneEq{text-align:center;font-size:31px;font-weight:900;margin:16px 0 4px;letter-spacing:1px}
+.doneEq{text-align:center;font-size:31px;font-weight:900;margin:10px 0 2px;letter-spacing:1px}
 .confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .confetti i{position:absolute;width:9px;height:5px;border-radius:2px;animation:fall 1.6s ease-in forwards}
 @keyframes fall{0%{transform:translateY(-12px) rotate(0);opacity:1}100%{transform:translateY(46vh) rotate(340deg);opacity:0}}
@@ -110,8 +111,11 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
  .frameCard{padding:8px 12px 10px}
  .trayRow{margin-top:6px}.tray .dot{width:46px;height:46px;min-width:46px;min-height:46px}
  .formulaMain{font-size:27px}.actions{margin-top:10px}.actions button{min-height:58px}
- .doneTitle{font-size:33px;margin-bottom:8px}
- .placeBox{min-height:148px}.bar{height:94px}.onesRest{min-height:94px}
- .doneEq{font-size:27px;margin-top:10px}
+ .doneTitle{font-size:33px;margin:2px 0 6px}
+ .doneFrameCard{padding:8px 12px 8px}.doneFrameCard .frame{max-width:252px}
+ .tenOnes{margin-top:6px;font-size:17px}
+ .arrowRow{margin-top:5px}.doneSub{font-size:19px;margin:2px 0 8px}
+ .placeBox{min-height:140px}.bar{height:94px}.onesRest{min-height:94px}
+ .doneEq{font-size:27px;margin-top:8px}
 }
 @media(min-width:900px){.app{max-width:620px;padding-top:28px}}

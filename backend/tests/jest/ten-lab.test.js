@@ -74,6 +74,9 @@ describe('ten-lab #912', () => {
     expect(css).toMatch(/user-select:none/);
     expect(css).toMatch(/repeating-linear-gradient\(180deg,#35c476 0 8px,#d9f5e4 8px 11px\)/);
     expect(css).toMatch(/\.bar\{[^}]*height:110px/);
+    // done view fits one screen: shrunk ten-frame so 下一題 is fully visible (360x640 / 1280x800)
+    expect(css).toMatch(/\.doneFrameCard \.frame\{max-width:400px/);
+    expect(css).toMatch(/@media\(max-height:700px\)[\s\S]*\.doneFrameCard \.frame\{max-width:252px\}/);
     // done: all beads turn green, ones box gets only the rest
     expect(js).toContain("classList.add('green')");
     expect(js).toMatch(/for\(let i=0;i<rest;i\+\+\)ones\.appendChild/);
