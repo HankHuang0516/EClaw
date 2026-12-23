@@ -1139,17 +1139,17 @@ async function listAttachments(pool, id) {
 async function getAttachment(pool, id, attachmentId, fetchArchived = readArchived) {
     await prepare(pool);
     const row = (await pool.query(`SELECT id, task_id, filename, mime, size, data, uploaded_by, created_at,
-        archive_url, archive_mime, removed_at
+        archive_id, archive_sha256, archive_mime, removed_at
         FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND id = $2`, [id, attachmentId])).rows[0];
     if (!row) fail('TASK_NOT_FOUND');
     if (row.data) return { ...presentAttachment(row), data: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data) };
-    if (row.removed_at || !row.archive_url) fail('TASK_ATTACHMENT_EXPIRED');
+    if (row.removed_at || !row.archive_id) fail('TASK_ATTACHMENT_EXPIRED');
     let data;
     try { data = await fetchArchived(row); } catch (err) {
         console.warn('[HubArchive] read back failed for attachment', Number(row.id), err.message);
         fail(err && [404, 410].includes(err.status) ? 'TASK_ATTACHMENT_EXPIRED' : 'TASK_ATTACHMENT_UNAVAILABLE');
     }
-    // The archive link never leaves the server: whoever has it can open the picture.
+    // The Flickr link never leaves the server: whoever has it can open the picture.
     const mime = row.archive_mime === 'image/png' ? 'image/png' : 'image/jpeg';
     return { ...presentAttachment(row), mime, size: data.length, data,
         filename: mime === row.mime ? row.filename : row.filename.replace(/\.[^.]+$/, '') + (mime === 'image/png' ? '.png' : '.jpg') };

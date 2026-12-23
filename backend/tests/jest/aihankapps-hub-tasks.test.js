@@ -866,12 +866,15 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
     // Owner decision 2026-12-23: 3 days in the database, 90 days on Flickr, then removed.
     describe('pictures that left the database', () => {
         const original = global.fetch;
-        afterEach(() => { global.fetch = original; });
+        const LINK = 'https://live.staticflickr.com/1/9_s_o.jpg?s=signed', flickr = require('../../flickr');
+        let link;
+        beforeEach(() => { link = jest.spyOn(flickr, 'originalUrl').mockResolvedValue(LINK); });
+        afterEach(() => { global.fetch = original; link.mockRestore(); });
         const moved = async change => {
             const setupResult = await claimedCard();
             await upload(setupResult.client, 1, OWN, shot(webp, 'b.webp', 'image/webp')).expect(201);
             Object.assign(setupResult.pool.data.attachments[0], { data: null, archive_id: '9',
-                archive_url: 'https://live.staticflickr.com/1/9_s_o.jpg', archive_mime: 'image/jpeg', removed_at: null, ...change });
+                archive_sha256: require('crypto').createHash('sha256').update(jpeg).digest('hex'), archive_mime: 'image/jpeg', removed_at: null, ...change });
             return setupResult.client;
         };
         const read = client => client.get(API + '/1/attachments/1').set(bearer('duet-ro')).buffer(true).parse((res, callback) => {
@@ -887,7 +890,8 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             expect(res.headers['content-type']).toContain('image/jpeg');
             expect(res.headers['content-disposition']).toContain('b.jpg');
             expect(res.body.equals(jpeg)).toBe(true);
-            expect(global.fetch.mock.calls[0][0]).toBe('https://live.staticflickr.com/1/9_s_o.jpg');
+            expect(link).toHaveBeenCalledWith('9');
+            expect(global.fetch.mock.calls[0][0]).toBe(LINK);
             const listed = await client.get(API + '/1/attachments').set(bearer('duet-ro')).expect(200);
             expect(JSON.stringify(listed.body)).not.toContain('staticflickr');
             await client.get(API + '/1/attachments/1').expect(401);
@@ -900,8 +904,11 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
             await read(await moved()).expect(502);
             global.fetch = jest.fn(async () => ({ ok: false, status: 404 }));
             await read(await moved()).expect(410);
+            global.fetch = jest.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => png }));
+            await read(await moved()).expect(502); // not the picture that was sent
             global.fetch = jest.fn();
-            await read(await moved({ archive_url: 'https://example.com/x.jpg' })).expect(502);
+            link.mockResolvedValue('https://example.com/x.jpg');
+            await read(await moved()).expect(502);
             expect(global.fetch).not.toHaveBeenCalled();
         });
     });

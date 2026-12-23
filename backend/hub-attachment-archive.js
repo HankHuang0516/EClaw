@@ -1,13 +1,16 @@
 'use strict';
 
+const crypto = require('crypto');
+
 // Owner decision 2026-12-23: hub screenshots stay in the database for 3 days, then live on Flickr
 // for 90 days, then they are removed. This module does the first step (database -> Flickr) and
 // reads archived pictures back; the removal runs outside this server, because the Flickr grant
 // held here can upload but cannot delete, and it stays that way: the same Flickr account holds
 // personal photos.
 //
-// A picture's bytes leave the database only after the copy on Flickr was downloaded again and
-// compared. Every step is recorded on the row, so a restart in the middle continues later:
+// A picture's bytes leave the database only after the original on Flickr was downloaded again and
+// is byte for byte what was sent. Some "pictures" carry files coded into 8x8 blocks, so what is
+// sent must match the database copy block by block, or it is sent as lossless PNG. Every step is recorded on the row, so a restart in the middle continues later:
 //   data set, archive_id empty     -> not uploaded yet
 //   data set, archive_id set       -> uploaded, not yet verified
 //   data NULL, archive_id set      -> on Flickr only
@@ -17,13 +20,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_IN_DB_DAYS = 3;
 const TAG = 'aihankapps-hub-attachment';
 const LOCK_KEY = 888120231; // pg advisory lock: one mover at a time, also across overlapping deploys
-const MAX_MEAN_DIFF = 6; // of 255; JPEG quality 90 stays far below, a wrong picture far above
+const MAX_BLOCK_DIFF = 5; // of 255, average of any 8x8 block; screenshots at JPEG quality 90 stay below 4
 const FETCH_TIMEOUT_MS = 20000;
 const FETCH_MAX_BYTES = 12 * 1024 * 1024;
 
 const ARCHIVE_SCHEMA = [
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archive_id TEXT`,
-    `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archive_url TEXT`,
+    `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archive_sha256 TEXT`,
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archive_mime TEXT`,
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ`,
     `ALTER TABLE ${ATTACHMENT_TABLE} ADD COLUMN IF NOT EXISTS removed_at TIMESTAMPTZ`,
@@ -37,27 +40,42 @@ const ARCHIVE_SCHEMA = [
 
 const archiveTitle = id => 'hub-att-' + Number(id);
 
+const sha256 = data => crypto.createHash('sha256').update(data).digest('hex');
+
 // Flickr accepts JPEG, PNG and GIF but not WebP ("Filetype was not recognised").
 async function toFlickrImage(mime, data, sharp) {
     if (mime === 'image/jpeg') return { ext: 'jpg', data };
     if (mime === 'image/png') return { ext: 'png', data };
     const jpeg = await sharp(data).flatten({ background: '#ffffff' })
         .jpeg({ quality: 90, chromaSubsampling: '4:4:4' }).toBuffer();
-    return { ext: 'jpg', data: jpeg };
+    if ((await compareBlocks(data, jpeg, sharp)).same) return { ext: 'jpg', data: jpeg };
+    return { ext: 'png', data: await sharp(data).png({ compressionLevel: 9 }).toBuffer() };
 }
 
-// Same picture? Same dimensions, and close to the same pixels.
-async function samePicture(a, b, sharp) {
-    const [ma, mb] = [await sharp(a).metadata(), await sharp(b).metadata()];
-    if (ma.width !== mb.width || ma.height !== mb.height) return { same: false, why: 'dimensions' };
+// Largest difference between the averages of matching 8x8 blocks, in any colour channel.
+async function compareBlocks(a, b, sharp) {
     const raw = x => sharp(x).flatten({ background: '#ffffff' }).toColourspace('srgb').removeAlpha()
-        .resize({ width: Math.min(400, ma.width) }).raw().toBuffer();
+        .raw().toBuffer({ resolveWithObject: true });
     const [ra, rb] = [await raw(a), await raw(b)];
-    if (ra.length !== rb.length || !ra.length) return { same: false, why: 'channels' };
-    let sum = 0;
-    for (let i = 0; i < ra.length; i++) sum += Math.abs(ra[i] - rb[i]);
-    const diff = sum / ra.length;
-    return { same: diff <= MAX_MEAN_DIFF, why: diff <= MAX_MEAN_DIFF ? null : 'pixels', diff };
+    const { width, height, channels } = ra.info;
+    if (rb.info.width !== width || rb.info.height !== height || rb.info.channels !== channels) return { same: false, max: null };
+    let max = 0;
+    for (let y = 0; y < height; y += 8) {
+        const rows = Math.min(8, height - y);
+        for (let x = 0; x < width; x += 8) {
+            const cols = Math.min(8, width - x);
+            for (let c = 0; c < channels; c++) {
+                let sum = 0;
+                for (let j = 0; j < rows; j++) {
+                    let k = ((y + j) * width + x) * channels + c;
+                    for (let i = 0; i < cols; i++, k += channels) sum += ra.data[k] - rb.data[k];
+                }
+                const diff = Math.abs(sum) / (rows * cols);
+                if (diff > max) max = diff;
+            }
+        }
+    }
+    return { same: max <= MAX_BLOCK_DIFF, max };
 }
 
 async function download(url, fetchImpl = fetch) {
@@ -88,27 +106,28 @@ async function archiveOldAttachments(pool, {
         let afterId = 0, streak = 0;
         for (let n = 0; n < limit; n++) {
             const row = (await client.query(
-                `SELECT id, mime, size, data, archive_id, archive_url, archive_mime FROM ${ATTACHMENT_TABLE}
+                `SELECT id, mime, size, data, archive_id, archive_sha256 FROM ${ATTACHMENT_TABLE}
                  WHERE data IS NOT NULL AND created_at < $1 AND id > $2 ORDER BY id LIMIT 1`, [cutoff, afterId])).rows[0];
             if (!row) break;
             afterId = Number(row.id);
             if (n > 0 && delayMs > 0) await sleep(delayMs);
             try {
                 const original = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
-                let url = row.archive_url;
-                if (!row.archive_id) {
+                let { archive_id: photoId, archive_sha256: sent } = row;
+                if (!photoId) {
                     const image = await toFlickrImage(row.mime, original, sharp);
                     const up = await flickr.uploadPrivate(image.data, image.ext, { title: archiveTitle(row.id), tags: TAG });
+                    photoId = up.photoId;
+                    sent = sha256(image.data);
                     // Recorded before verifying: a restart here must not upload a second copy.
-                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = $1, archive_url = $2, archive_mime = $3 WHERE id = $4`,
-                        [up.photoId, up.url, up.mime, row.id]);
-                    url = up.url;
+                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = $1, archive_sha256 = $2, archive_mime = $3 WHERE id = $4`,
+                        [photoId, sent, up.mime, row.id]);
                 }
-                const check = await samePicture(original, await download(url, fetchImpl), sharp);
-                if (!check.same) {
+                const back = await download(await flickr.originalUrl(photoId), fetchImpl);
+                if (sha256(back) !== sent) {
                     // Forget the bad copy so the next run uploads again; the original stays.
-                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = NULL, archive_url = NULL, archive_mime = NULL WHERE id = $1`, [row.id]);
-                    throw new Error('copy differs: ' + check.why);
+                    await client.query(`UPDATE ${ATTACHMENT_TABLE} SET archive_id = NULL, archive_sha256 = NULL, archive_mime = NULL WHERE id = $1`, [row.id]);
+                    throw new Error('copy differs');
                 }
                 await client.query(`UPDATE ${ATTACHMENT_TABLE} SET data = NULL, archived_at = $1 WHERE id = $2 AND archive_id IS NOT NULL`,
                     [new Date(now), row.id]);
@@ -129,9 +148,11 @@ async function archiveOldAttachments(pool, {
     }
 }
 
-// Bytes of a picture that is no longer in the database.
-async function readArchived(row, fetchImpl = fetch) {
-    return download(row.archive_url, fetchImpl);
+// Bytes of a picture that is no longer in the database, checked against what was sent.
+async function readArchived(row, { flickr = require('./flickr'), fetchImpl = fetch } = {}) {
+    const data = await download(await flickr.originalUrl(row.archive_id), fetchImpl);
+    if (sha256(data) !== row.archive_sha256) throw new Error('archive content');
+    return data;
 }
 
 // Short rounds every few minutes instead of one long one: deploys restart this server many
@@ -159,5 +180,5 @@ function startArchiver(pool, flickr, {
     return { tick, timers };
 }
 
-module.exports = { archiveOldAttachments, readArchived, startArchiver, samePicture, toFlickrImage, archiveTitle,
+module.exports = { archiveOldAttachments, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, archiveTitle,
     ARCHIVE_SCHEMA, ATTACHMENT_TABLE, KEEP_IN_DB_DAYS, TAG };
