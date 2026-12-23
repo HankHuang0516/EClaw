@@ -23562,6 +23562,15 @@ scheduleDailyCleanup(async () => {
     try {
         const counts = await retention.pruneOldRows(chatPool);
         console.log('[Retention] pruned', counts);
+        // #888: old PNG/JPEG attachments of closed cards -> WebP, 50 per batch.
+        const converted = await retention.convertClosedTaskAttachments(chatPool, {
+            compressAttachment: require('./aihankapps-hub-tasks').compressAttachment,
+        });
+        console.log('[Retention] attachment webp conversion', {
+            converted: converted.converted, kept: converted.kept,
+            failed: converted.failed, savedBytes: converted.savedBytes,
+            batches: converted.batches,
+        });
         const capacity = await retention.pruneIfOverCapacity(chatPool);
         if (capacity.skipped === 'capacity_invalid') {
             console.warn('[Retention] capacity check skipped: DB_CAPACITY_BYTES invalid, no rows deleted');
