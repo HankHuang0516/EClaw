@@ -36,7 +36,7 @@ function refreshHome(){
   $('challengeBtn').textContent=S.challengeOpen?'限時挑戰（60 秒）':'限時挑戰（學會後打開）';
   $('homeProgress').textContent=`一年級完成 ${S.rounds[1]} 輪・最佳 ${S.best[1]} 星　二年級完成 ${S.rounds[2]} 輪・最佳 ${S.best[2]} 星`;
 }
-document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{level=+b.dataset.level;document.querySelectorAll('.level').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-checked',x===b)});say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，記得進位喔。');});
+document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{level=+b.dataset.level;document.querySelectorAll('.level').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-checked',x===b)});say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，滿十要進位。');});
 function start(m){
   mode=m;round=makeRound(level);idx=0;correct=0;show('game');
   if(mode==='challenge'){deadline=Date.now()+60000;say('challenge','限時挑戰開始，一分鐘能答對幾題？');timerId=setInterval(tick,250);}
@@ -51,7 +51,7 @@ function renderQ(){
   $('score').textContent='答對 '+correct;
   if(mode!=='challenge')$('timer').textContent='';
   $('equation').innerHTML=`${a} + ${b} = ?`;
-  $('needText').textContent=`還差 ${10-a%10} 個湊滿 10`;
+  $('needText').textContent=`先把十格框湊滿，還差 ${10-a%10} 個？`;
   const bars=$('tensBars');bars.innerHTML='';
   for(let i=0;i<Math.floor(a/10);i++){const d=document.createElement('div');d.className='bar';bars.appendChild(d);}
   const frame=$('frame');frame.innerHTML='';
@@ -79,18 +79,18 @@ function place(d){
   if(done||placed>=need){wrong('need');return;}
   const cell=[...$('frame').children].find(c=>!c.firstChild);
   if(!cell)return;cell.appendChild(d);d.classList.add('placed');placed++;
-  $('needText').textContent=placed<need?`還差 ${need-placed} 個湊滿 10`:'湊滿 10 了！';
+  $('needText').textContent=placed<need?`先把十格框湊滿，還差 ${need-placed} 個？`:'湊滿 10 了！';
   $('equation').innerHTML=`${a} + ${b} = <span class="hot">${a} + ${placed}</span> + ${b-placed}`;
   if(placed===need)synthesize();
 }
-function unplace(d){if(done)return;d.classList.remove('placed');$('tray').appendChild(d);placed--;const{a,b}=q();$('needText').textContent=`還差 ${10-a%10-placed} 個湊滿 10`;}
+function unplace(d){if(done)return;d.classList.remove('placed');$('tray').appendChild(d);placed--;const{a,b}=q();$('needText').textContent=`先把十格框湊滿，還差 ${10-a%10-placed} 個？`;}
 function synthesize(){
   done=true;const{a,b}=q(),need=10-a%10,rest=b-need,total=a+b;
   $('equation').innerHTML=`${a} + ${b} = ${a}+${need}+${rest} = <span class="hot">${a+need}</span> + ${rest} = ${total}`;
   say('full','湊滿十了！十個一，合成一根十棒。');
   setTimeout(()=>{const bar=document.createElement('div');bar.className='bar fly';$('tensBars').appendChild(bar);
     [...$('frame').querySelectorAll('.dot.orange')].forEach(d=>d.remove());
-    say('carry',`十棒飛到十位囉。答案是 ${total}。`);
+    say('carry',`十棒飛到十位。答案是 ${total}。`);
     const counted=hints<3;if(counted)correct++;
     S.stats.played++;S.stats.byLevel[level].p++;if(counted){S.stats.correct++;S.stats.byLevel[level].c++;}
     const day=new Date().toISOString().slice(0,10);S.stats.days[day]=(S.stats.days[day]||0)+1;store.save(S);
@@ -134,7 +134,7 @@ $('parentBackBtn').onclick=()=>{show('home');refreshHome();};
 function renderParent(){
   const s=S.stats,acc=s.played?Math.round(100*s.correct/s.played):0;
   const days=Object.keys(s.days).filter(d=>Date.now()-new Date(d)<7*864e5);
-  $('parentStats').innerHTML=`玩了 ${s.played} 題，答對 ${s.correct} 題（${acc}%）<br>一年級：${s.byLevel[1].c}/${s.byLevel[1].p}　二年級：${s.byLevel[2].c}/${s.byLevel[2].p}<br>完成輪數：一年級 ${S.rounds[1]} 輪、二年級 ${S.rounds[2]} 輪<br>常錯：還差幾 ${s.errors.need||0} 次、拆法 ${s.errors.split||0} 次<br>最近 7 天練習 ${days.length} 天`;
+  $('parentStats').innerHTML=`玩了 ${s.played} 題，答對 ${s.correct} 題（${acc}%）<br>一年級：${s.byLevel[1].c}/${s.byLevel[1].p}　二年級：${s.byLevel[2].c}/${s.byLevel[2].p}<br>完成輪數：一年級 ${S.rounds[1]} 輪、二年級 ${S.rounds[2]} 輪<br>常錯：還差幾 ${s.errors.need||0} 次、分成 ${s.errors.split||0} 次<br>最近 7 天練習 ${days.length} 天`;
 }
 let clearTimer=null;
 $('clearBtn').addEventListener('pointerdown',()=>{clearTimer=setTimeout(()=>{localStorage.removeItem('ten-lab-v1');location.reload();},1200);});

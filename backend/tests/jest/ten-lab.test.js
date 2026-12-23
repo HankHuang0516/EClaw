@@ -45,6 +45,14 @@ describe('ten-lab #912', () => {
     const js = fs.readFileSync(path.join(dir, 'ten-lab.js'), 'utf8');
     expect(js).not.toMatch(/speechSynthesis/);
   });
+  test('screen wording matches teacher voice lines (Mac #912)', () => {
+    const js = fs.readFileSync(path.join(dir, 'ten-lab.js'), 'utf8');
+    expect(js).toContain('二年級，兩位數加一位數，滿十要進位。');
+    expect(js).toContain('先把十格框湊滿，還差');
+    expect(js).toContain('十棒飛到十位。');
+    expect(js).toContain('分成');
+    expect(js).not.toMatch(/記得進位喔|飛到十位囉|拆/);
+  });
   test('portfolio catalog has ten-lab entry', () => {
     const cat = JSON.parse(fs.readFileSync(path.join(dir, '../app-catalog.json'), 'utf8'));
     const app = cat.apps.find(a => a.communityId === 'ten-lab');
