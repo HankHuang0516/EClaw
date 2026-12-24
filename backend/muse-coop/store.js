@@ -29,9 +29,6 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     for(const r of er)if(!ids.has(Number(r.entry_id)))mism.push({entryId:Number(r.entry_id),kind:'extra_mirror'});
     if(mism.length)throw new Error('halted: state_entries_mismatch '+JSON.stringify(mism));
   }
-  {const{rows}=await pool.query('SELECT state FROM muse_coop_state WHERE env=$1',[env]);
-   if(rows[0]){try{await assertMirror(pool,createCoop(JSON.stringify(rows[0].state),config));}
-     catch(e){await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt_startup','system',e.message,env]);}}}
   async function withCoop(actor,action,fn,{reason=null,sourceId=null}={}){
     const client=await pool.connect();let released=false;
     try{
@@ -61,13 +58,35 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       throw e;
     }finally{if(!released)client.release();}
   }
-  async function readCoop(){
+  async function verifiedRead(source){
+    const client=await pool.connect();let released=false;
+    try{
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['muse-coop:'+env]);
+      const{rows}=await client.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
+      const coop=createCoop(rows[0]?JSON.stringify(rows[0].state):undefined,config);
+      await assertMirror(client,coop);
+      await client.query('COMMIT');
+      return{coop,version:rows[0]?Number(rows[0].version):0,halted:false};
+    }catch(e){
+      try{await client.query('ROLLBACK');}catch(_){}
+      released=true;client.release();
+      if(/halted/.test(e.message))
+        await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt_'+source,'system',e.message,env]);
+      if(source==='startup')return{halted:true};
+      throw e;
+    }finally{if(!released)client.release();}
+  }
+  await verifiedRead('startup');
+  async function readCoop(){return verifiedRead('read');}
+  async function _readCoopOld(){
     const{rows}=await pool.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
     return{coop:createCoop(rows[0]?JSON.stringify(rows[0].state):undefined,config),version:rows[0]?Number(rows[0].version):0};
   }
   async function readonlyView(){
-    const{coop,version}=await readCoop();
-    let halted=false;try{await assertMirror(pool,coop);}catch(e){halted=true;}
+    let coop,version,halted=false;
+    try{({coop,version}=await verifiedRead('read'));}
+    catch(e){halted=true;coop=createCoop(undefined,config);version=0;}
     return Object.freeze({env,version,halted,members:JSON.parse(coop.serialize()).members.map(([id,m])=>({id,left:m.left,...coop.balance(id)}))});
   }
   async function runMonthly(now=new Date(),actor='scheduler'){
