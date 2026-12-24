@@ -196,6 +196,18 @@ a:hover { text-decoration: underline; }
     white-space: nowrap;
 }
 
+/* "Log in" looks the same on every page, whatever .btn is there */
+.nav-visitor .nav-user .btn {
+    display: inline-flex;
+    align-items: center;
+    height: 36px;
+    min-height: 0;
+    padding: 0 14px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    white-space: nowrap;
+}
+
 @media (min-width: 769px) and (max-width: 1440px) {
     .nav {
         padding: 0 10px;
@@ -1168,9 +1180,14 @@ a:hover { text-decoration: underline; }
         display: flex;
     }
 
+    /* The open menu goes below the logo row; "flex: 1" would squeeze it in beside the logo */
+    .nav-brand {
+        min-height: 56px;
+    }
+
     .nav-links {
         display: none;
-        width: 100%;
+        flex: 0 0 100%;
         flex-direction: column;
         gap: 2px;
         padding: 8px 0;
@@ -1215,6 +1232,28 @@ a:hover { text-decoration: underline; }
         width: 100%;
         max-height: calc(100vh - 56px);
         border-radius: 0;
+    }
+
+    /* Visitors keep "Log in" in the top right corner instead of inside the menu */
+    .nav-visitor .nav-user {
+        display: flex;
+        width: auto;
+        padding: 0;
+        border-top: none;
+        margin-left: auto;
+    }
+
+    .nav-visitor .nav-user .btn {
+        height: 44px;
+    }
+
+    .nav-visitor .nav-hamburger {
+        order: 1;
+        margin-left: 4px;
+    }
+
+    .nav-visitor .nav-links {
+        order: 2;
     }
 
     /* Hamburger animation when open */

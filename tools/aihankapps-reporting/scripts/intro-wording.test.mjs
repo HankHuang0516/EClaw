@@ -30,6 +30,10 @@ test('the gate names the page and the word when the daily update writes it back'
 
   await put('<p>Google Play 正式發布記錄：標籤 1.2.7 (34)，版本代碼 34。</p>');
   assert.deepEqual(wording(root), ['Internal store wording in guides/stray-map/index.html: 正式發布記錄']);
-  await put('<p>Google Play 最新版 1.2.7（2026-12-12 查看）。</p><i data-release-version="1.2.7 (34)" data-note="production track"></i>');
+  for (const [note, word] of [['Google Play 最新版 1.2.7（2026-12-12 查看）。', '2026-12-12 查看'], ['介紹更新：2026-11-02 · Android／iOS', '介紹更新：']]) {
+    await put(`<p>${note}</p>`);
+    assert.deepEqual(wording(root), ['Internal store wording in guides/stray-map/index.html: ' + word]);
+  }
+  await put('<p>Google Play 最新版 1.2.7。</p><i data-release-version="1.2.7 (34)" data-note="production track"></i>');
   assert.deepEqual(wording(root), []); // 屬性裡的紀錄客人看不到，可以留
 });

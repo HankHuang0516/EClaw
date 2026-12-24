@@ -2,6 +2,17 @@
 
 const API_BASE = window.location.origin;
 
+// Address of the login page that brings the person back here afterwards (redirect spec §4;
+// index.html only honors the pages on its own list). `reason` makes it say why they were sent.
+// The app shells put credentials in the page address: those are never copied along.
+function loginPageUrl(reason) {
+    const loc = window.location;
+    const query = (loc.search || '').replace(/^\?/, '').split('&')
+        .filter(part => part && !/^(deviceId|deviceSecret|authToken)=/i.test(part)).join('&');
+    return 'index.html?' + (reason ? 'authReason=' + encodeURIComponent(reason) + '&' : '')
+        + 'return_to=' + encodeURIComponent((loc.pathname || '') + (query ? '?' + query : '') + (loc.hash || ''));
+}
+
 async function apiCall(method, path, body = null, opts = {}) {
     const options = {
         method: method,
@@ -61,15 +72,7 @@ async function apiCall(method, path, body = null, opts = {}) {
                 ? t('session_expired_relogin', 'Session expired — please log in again')
                 : t('session_invalid_relogin', 'Please log in to continue');
             try { showToast(msg, 'warning'); } catch (_) { /* toast not ready pre-DOM */ }
-            // Carry the interrupted destination so login can round-trip back
-            // (redirect spec §4 LOGIN_REDIRECT; index.html validates against
-            // its portal-page allowlist before honoring it).
-            const returnTo = (window.location.pathname || '')
-                + (window.location.search || '') + (window.location.hash || '');
-            setTimeout(() => {
-                window.location.href = 'index.html?authReason=' + encodeURIComponent(reason)
-                    + '&return_to=' + encodeURIComponent(returnTo);
-            }, 1200);
+            setTimeout(() => { window.location.href = loginPageUrl(reason); }, 1200);
         }
         const authErr = new Error(data.error || 'Not authenticated');
         authErr.status = 401;

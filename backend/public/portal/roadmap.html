@@ -1112,16 +1112,7 @@
     <script src="shared/ai-chat.js"></script>
     <script>
         window.addEventListener('DOMContentLoaded', async () => {
-            try {
-                const data = await apiCall('GET', '/api/auth/session', null, { skip401Redirect: true });
-                if (data?.authenticated && data.user) {
-                    renderNav('info');
-                } else {
-                    renderPublicNav('info');
-                }
-            } catch (e) {
-                renderPublicNav('info');
-            }
+            await renderNavBySession('info');
             if (typeof renderFooter === 'function') renderFooter();
             if (typeof i18n !== 'undefined') i18n.apply();
             try { await injectLiveCardStatus(); } catch (e) { console.warn('[roadmap] live status injection failed:', e?.message || e); }

@@ -634,16 +634,19 @@
 </head>
 
 <body>
+    <script src="shared/api.js"></script>
     <script src="shared/nav.js"></script>
+    <script src="shared/public-nav.js"></script>
     <script>
-        renderNav('marketplace');
+        renderNavBySession('marketplace');
     </script>
 
     <main class="mp-container no-listings" id="marketplace">
         <section class="mp-header" aria-label="Marketplace header">
             <div>
                 <h1 class="mp-title" data-i18n="mp_heading">Bot Marketplace</h1>
-                <p class="mp-subtitle" data-i18n="mp_desc">Rent premium AI bots on-demand. Pay per token, no subscription required.</p>
+                <!-- renderSubtitle() picks the text: nothing listed, not known yet, or something to rent -->
+                <p class="mp-subtitle" id="mpSubtitle" data-i18n="mp_desc_lead">AI assistants that people make public will be listed here.</p>
             </div>
             <div class="mp-header-actions">
                 <a class="mp-btn" href="my-rentals.html" data-i18n="nav_my_rentals">My Rentals</a>
@@ -907,15 +910,25 @@
                     ...listing,
                     caps: supportedCaps(listing.capabilities),
                 }));
+                renderSubtitle(true);
                 filterLocal();
                 preloadListingAvatars();
             } catch (err) {
+                renderSubtitle(false);
                 renderState(tt('mp_load_error', 'Failed to load'));
                 console.error('[Marketplace] load failed:', err);
             } finally {
                 state.loading = false;
                 updateFilterSummary();
             }
+        }
+
+        // The rental pitch only shows while there is something to rent.
+        function renderSubtitle(known) {
+            const el = document.getElementById('mpSubtitle');
+            const key = state.listings.length || (known && hasActiveMarketplaceFilters()) ? 'mp_desc' : known ? 'mp_desc_empty' : 'mp_desc_lead';
+            el.setAttribute('data-i18n', key);
+            el.textContent = tt(key, el.textContent);
         }
 
         function filterLocal() {

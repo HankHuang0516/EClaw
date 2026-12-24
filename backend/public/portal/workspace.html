@@ -171,7 +171,8 @@
     }
 
     // ── Init ──
-    function initWorkspace() {
+    async function initWorkspace() {
+        if (!(await checkAuth())) return; // a visitor is on the way to the login page
         renderNav('workspace');
 
         const params = new URLSearchParams(window.location.search);
