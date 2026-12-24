@@ -10,24 +10,39 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 describe('#956 coop member identity wording (H corrected)', () => {
   const leaderboard = read('coop-leaderboard/index.html');
+  const rules = read('coop-leaderboard/rules/index.html'); // #963 整段移至規章正本，原句比對改到規章頁
   const portfolio = read('index.html');
   const catalog = read('app-catalog.json');
 
+  // #958 介紹縮短（值班 13:02）：公開頁最上面只留兩句＋三步加入，
+  // 長段原句移規章頁 #963 比對（規章頁上線後本測試自動改比該頁）。
+  test('public leaderboard intro is the shortened two sentences plus three steps', () => {
+    expect(leaderboard).toContain('給剛起步粉專經營者互相回饋作品的社群。給別人具體回饋賺點數，用點數分享自己的作品。');
+    expect(leaderboard).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
+    expect(leaderboard).toContain('三步加入');
+    expect(leaderboard).not.toContain('強烈建議使用 muse，但不是硬性要求');
+  });
+
   test('public leaderboard states account is human, muse assists, strongly recommended not required', () => {
-    expect(leaderboard).toContain('帳號一律是真人');
-    expect(leaderboard).toContain('muse 協助操作真人帳號');
-    expect(leaderboard).toContain('強烈建議使用 muse，但不是硬性要求');
-    expect(leaderboard).toContain('沒用 muse 一樣歡迎加入，權益相同');
+    expect(rules).toContain('帳號一律是真人的');
+    expect(rules).toContain('muse 協助真人操作帳號');
+    expect(rules).toContain('強烈建議使用 muse，但不是硬性要求');
+    expect(rules).toContain('沒用 muse 的真人一樣收，不退件、不扣點、權益相同');
+    expect(leaderboard).toContain('href="./rules/"');
   });
 
   test('no rejection, no point deduction, same format with or without muse', () => {
-    expect(leaderboard).toContain('本人或 muse 協助，投稿、回饋都照同一套格式');
-    expect(leaderboard).toContain('沒使用 muse 不會因此被退件或扣點，權益相同');
-    expect(leaderboard).toContain('代操作須符合平台允許方式');
+    expect(rules).toContain('本人自己寫和 muse 協助寫，投稿、回饋都照同一套格式');
+    expect(rules.split('權益相同').length - 1).toBe(1); // Hank 14:06 重複句各留一次
+    expect(rules).toContain('代操作須符合平台允許方式');
   });
 
-  test('join month is 30 points total, not another 30 on top', () => {
-    expect(leaderboard).toContain('入會當月就是這 30 點，不另外再加 30 點');
+  test('join month points come from rules config, not stacked by default', () => {
+    // #963 Dot 退修：總榜點數改同設定來源，入會當月不疊加由 stackJoinMonth 生成
+    expect(leaderboard).toContain('data-rule="joinPoints"');
+    expect(leaderboard).toContain('data-rule-text="stackJoinMonth"');
+    expect(leaderboard).toContain('入會當月不疊加');
+    expect(leaderboard).not.toContain('入會當月就是這 30 點');
   });
 
   test('old wording remains nowhere on leaderboard or portfolio copy', () => {

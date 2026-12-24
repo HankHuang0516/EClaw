@@ -1,0 +1,35 @@
+/* 看板 #963 Muse 共好圈規章正本。黑體、手機重排不橫捲、無溢出重疊。 */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  background: #f6f7f9;
+  color: #1c2430;
+  line-height: 1.65;
+}
+.page { max-width: 880px; margin: 0 auto; padding: 16px; }
+.back { color: #2456a6; text-decoration: none; font-size: 15px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+.card {
+  background: #fff; border: 1px solid #dde3ea; border-radius: 14px;
+  padding: 20px; margin-top: 16px;
+}
+h1 { margin: 4px 0; font-size: 30px; }
+h2 { margin: 18px 0 8px; font-size: 21px; }
+.card > h2:first-child { margin-top: 0; }
+h3 { margin: 14px 0 6px; font-size: 17px; }
+.version { margin: 0; color: #2456a6; font-weight: 700; }
+.unofficial { color: #5a6a7d; }
+ul, ol { margin: 8px 0; padding-left: 22px; }
+li { margin: 6px 0; overflow-wrap: anywhere; }
+pre {
+  background: #f0f3f7; border: 1px solid #dde3ea; border-radius: 10px;
+  padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: inherit; font-size: 16px; margin: 8px 0;
+}
+.links a { color: #2456a6; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+.rules-unavailable { background: #fff4d6; border: 1px solid #e3c96a; border-radius: 10px; padding: 12px 14px; font-weight: 700; }
+@media (max-width: 560px) {
+  .page { padding: 10px; }
+  .card { padding: 16px 14px; }
+  h1 { font-size: 26px; }
+}

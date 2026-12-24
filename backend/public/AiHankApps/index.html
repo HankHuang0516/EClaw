@@ -1035,7 +1035,7 @@
     "name": "Muse 共好圈",
     "iconText": "共好",
     "category": "社群",
-    "desc": "非官方社群公開點數總榜：所有會員都上榜，排名看回饋別人賺到的點數，用社員名稱搜尋看自己的點數，不用密碼。",
+    "desc": "非官方社群公開點數總榜與規章正本：所有會員都上榜，排名看回饋別人賺到的點數，用社員名稱搜尋看自己的點數，不用密碼。規章：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/",
     "source": "Web",
     "communityId": "coop-leaderboard",
     "webUrl": "https://eclawbot.com/AiHankApps/coop-leaderboard/",
@@ -1280,6 +1280,15 @@
         const desc = document.createElement('p');
         desc.className = 'desc';
         desc.textContent = app.desc;
+        if (app.communityId === 'coop-leaderboard') {
+          const rulesLink = document.createElement('a');
+          rulesLink.className = 'guide-link coop-rules-link';
+          rulesLink.href = 'coop-leaderboard/rules/';
+          rulesLink.textContent = '看規章正本';
+          rulesLink.setAttribute('aria-label', 'Muse 共好圈：看規章正本');
+          desc.appendChild(document.createTextNode(' '));
+          desc.appendChild(rulesLink);
+        }
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';

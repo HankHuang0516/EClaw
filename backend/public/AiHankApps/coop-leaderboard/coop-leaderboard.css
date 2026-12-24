@@ -8,8 +8,8 @@ body {
   line-height: 1.6;
 }
 .page { max-width: 880px; margin: 0 auto; padding: 16px; }
-.back { color: #2456a6; text-decoration: none; font-size: 15px; }
-.hero, .board, .points {
+.back { color: #2456a6; text-decoration: none; font-size: 15px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+.hero, .board, .points, .spells {
   background: #fff; border: 1px solid #dde3ea; border-radius: 14px;
   padding: 20px; margin-top: 16px;
 }
@@ -47,7 +47,7 @@ h2 { margin: 0 0 8px; font-size: 22px; }
 .points ul { margin: 8px 0; padding-left: 22px; }
 @media (max-width: 560px) {
   .page { padding: 10px; }
-  .hero, .board, .points { padding: 16px 14px; }
+  .hero, .board, .points, .spells { padding: 16px 14px; }
   h1 { font-size: 26px; }
   /* 手機重排：名稱一列、數字一列，不橫捲 */
   .head { display: none; }
@@ -66,4 +66,62 @@ h2 { margin: 0 0 8px; font-size: 22px; }
   .cell.monthly { grid-area: monthly; color: #41536a; font-size: 14px; }
   .cell.monthly::before { content: "本月回饋 "; }
   .cell.monthly::after { content: " 則"; }
+}
+
+.rules-unavailable { background: #fff4d6; border: 1px solid #e3c96a; border-radius: 10px; padding: 12px 14px; font-weight: 700; }
+.join a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+
+/* 看板 #958 詠唱流程區塊 */
+.spell-hint { margin: 12px 0 0; color: #8a5a00; background: #fff4d6; border: 1px solid #e3c96a; border-radius: 10px; padding: 10px 12px; }
+.spell-block { margin-top: 16px; border: 1px solid #dde3ea; border-radius: 12px; padding: 14px; }
+.spell-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.spell-head h3 { margin: 0; font-size: 17px; min-width: 0; flex: 1 1 auto; }
+.spell-copy {
+  /* 複製失敗長提示在 320px 換行、不擠壓標題 */
+  flex: 0 1 auto; max-width: 62%; white-space: normal; overflow-wrap: anywhere; text-align: center;
+  min-height: 44px; padding: 10px 20px; font-size: 16px; font-family: inherit;
+  border: 1px solid #2456a6; border-radius: 10px; background: #2456a6; color: #fff; cursor: pointer;
+}
+.spell-copy:disabled { background: #eef2f7; border-color: #b9c4d2; color: #5a6a7d; cursor: not-allowed; }
+.spell-text {
+  margin: 12px 0 0; padding: 12px; background: #f6f7f9; border-radius: 10px;
+  font-family: inherit; font-size: 15px; line-height: 1.7;
+  white-space: pre-wrap; overflow-wrap: anywhere; min-height: 24px;
+}
+.spell-text:empty { display: none; }
+
+.join-steps { margin-top: 14px; }
+.join-steps h2 { font-size: 19px; }
+.join-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.join-step {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 0; border-top: 1px solid #e3e9f2;
+}
+.join-num {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%;
+  background: #e8effa; color: #2456a6; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.join-body { flex: 1 1 auto; min-width: 0; }
+.join-body p { margin: 2px 0 0; color: #43536a; }
+.join-btn {
+  flex: 0 0 118px; white-space: normal; overflow-wrap: anywhere;
+  min-height: 44px; padding: 10px 8px; font-size: 15px; font-family: inherit;
+  border: 1px solid #2456a6; border-radius: 10px; background: #fff; color: #2456a6;
+}
+.join-btn-primary { background: #2456a6; color: #fff; }
+.join-btn:disabled { background: #eef2f7; border-color: #b9c4d2; color: #5a6a7d; cursor: not-allowed; }
+.join-note { margin: 10px 0 0; }
+
+/* 12/24 正式開放：三步都是真的連結 */
+a.join-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; text-align: center; font-weight: 700; margin-top: 0; cursor: pointer; }
+a.join-btn-primary { background: #2456a6; color: #fff; }
+a.join-btn:focus-visible, .join-note a:focus-visible { outline: 3px solid #e3c96a; outline-offset: 2px; }
+.join-note a, .rule a { display: inline-flex; align-items: center; min-height: 44px; }
+.join-note a, .rule a { color: #2456a6; }
+/* 手機：按鈕放在說明下面，文字不會被擠成窄窄一條 */
+@media (max-width: 560px) {
+  .join-step { flex-wrap: wrap; }
+  .join-body { flex: 1 1 calc(100% - 38px); }
+  a.join-btn { flex: 1 1 100%; margin-left: 38px; }
 }
