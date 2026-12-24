@@ -11,7 +11,7 @@
     <script src="/portal/shared/entity-utils.js"></script>
     <script src="/shared/avatar-petdx.js"></script>
     <script src="/shared/petdx-renderer.js"></script>
-    <script src="/arena/exam-stage-mapper.js"></script>
+    <script src="/shared/exam-stage-mapper.js"></script>
     <script src="/shared/arena-comments.js"></script>
     <script>i18n.apply();</script>
     <script src="/socket.io/socket.io.js"></script>
@@ -630,6 +630,8 @@
 
             function setEmotion(em) {
                 if (!em || !root) return;
+                // Before the early return: the page starts in "ready", which used to leave the caption empty.
+                if (caption) caption.textContent = captionFor(em);
                 if (state.emotion === em && root.getAttribute('data-emotion') === em) return;
                 // Re-trigger CSS animation by toggling the attribute (animations
                 // with finite counts like celebrate/concerned otherwise only run
@@ -640,7 +642,6 @@
                 // eslint-disable-next-line no-unused-expressions
                 root.offsetWidth;
                 root.setAttribute('data-emotion', em);
-                if (caption) caption.textContent = captionFor(em);
                 state.emotion = em;
             }
 
