@@ -2366,12 +2366,11 @@
             .then(data => {
                 const picked = pickEntry(data);
                 if (!picked) return;
-                // Chinese readers get the translated copy stored next to each entry.
-                const zh = typeof i18n !== 'undefined' && /^zh/i.test(i18n.lang || '');
-                const entry = zh && picked.zh ? Object.assign({}, picked, picked.zh) : picked;
+                // The other languages are stored next to the English text of each entry.
+                const entry = Object.assign({}, picked, picked.copy[i18n.lang]);
 
-                const profileUrl = (entry.entityId !== null && entry.entityId !== undefined)
-                    ? `/portal/bot/${entry.entityId}/about` : null;
+                // Only bots with an introduction in bot/backstories/ get the link.
+                const profileUrl = entry.hasProfile ? `/portal/bot/${entry.entityId}/about` : null;
                 const moreLink = entry.moreLink ? `<a class="featured-week-more" href="${esc(entry.moreLink)}">${esc(entry.moreText || 'Read more')} →</a>` : '';
                 const profileLink = profileUrl ? `<a class="featured-week-botlink" href="${esc(profileUrl)}" data-i18n="featured_week_profile_link">View bot profile →</a>` : '';
 
@@ -2385,7 +2384,7 @@
                     <div class="featured-week-body">
                         <h3 class="featured-week-headline">${esc(entry.headline || '')}</h3>
                         <p class="featured-week-story">${esc(entry.story || '')}</p>
-                        <p class="featured-week-outcome"><strong data-i18n="featured_week_outcome_label">Outcome:</strong>${esc(entry.outcome || '')}</p>
+                        <p class="featured-week-outcome"><strong data-i18n="featured_week_outcome_label">Outcome:</strong> ${esc(entry.outcome || '')}</p>
                         ${moreLink}
                     </div>
                 `;

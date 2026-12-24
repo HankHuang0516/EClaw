@@ -17,7 +17,7 @@ const settle = () => new Promise(done => setImmediate(() => setImmediate(() => s
 
 const USER = { success: true, authenticated: true, user: { deviceId: 'd1' } };
 const VISITOR = { success: true, authenticated: false, user: null };
-const FREE = { success: true, bots: [{ botId: 'a', retiring: false }] };
+const FREE = { success: true, bots: [{ botId: 'a' }] };
 
 /** onboarding.js with a server that gives these answers (undefined = it cannot be reached). */
 function loadModule(answers, extra = {}) {
@@ -35,7 +35,6 @@ describe('what a newcomer can use', () => {
     test.each([
         ['one is available', FREE, true],
         ['none is left', { success: true, bots: [] }, false],
-        ['the only one is about to lose its host', { success: true, bots: [{ botId: 'a', retiring: true }] }, false],
         ['the list cannot be read', undefined, false],
     ])('free bot: %s', async (_name, bots, ready) => {
         expect(await loadModule({ '/api/official-borrow/free-bots': bots }).freeBotReady()).toBe(ready);
@@ -63,11 +62,6 @@ describe('what a newcomer can use', () => {
             expect(html).toContain('window.Onboarding.showFreeBotTrack()');
             expect(html).not.toMatch(/plaza\.html\?tour=track1|env-vars\.html\?tour=track4/);
         }
-    });
-    test('the server marks a free bot whose host is about to close', () => {
-        const index = fs.readFileSync(path.join(__dirname, '../../index.js'), 'utf8');
-        const route = index.slice(index.indexOf("app.get('/api/official-borrow/free-bots'"));
-        expect(route.slice(0, route.indexOf('res.json'))).toContain('retiring: Boolean(bot.retirement_reason)');
     });
 });
 
@@ -167,16 +161,12 @@ describe('the wizard', () => {
         expect(await finish({ intent: 'try_free' }, true, null)).toBe('/'); // skipped: the earlier answer does not count
         expect(await finish({ intent: 'try_free' }, false, null)).toBe('/portal/dashboard.html#borrowCard');
         expect(await finish({ intent: 'byoc', channel: 'claude' }, false, null)).toBe('/portal/info.html#channel-plugins/claude-code-channel');
+        expect(await finish({ intent: 'byoc', channel: 'hermes' }, false, null)).toBe('/portal/info.html#channel-plugins/hermes-channel');
     });
-    test('the guide it opens for Claude exists', () => {
+    test('the guides it opens for Claude and Hermes exist', () => {
         expect(read('info.html')).toContain('id="guide-claude-code-channel"');
+        expect(read('info.html')).toContain('id="guide-hermes-channel"');
     });
-});
-
-test('Hermes page: "look around" is the home page unless the reader is signed in', () => {
-    const html = read('onboarding/hermes-coming-soon.html');
-    expect(html).toMatch(/id="hcs-explore" href="\/"/);
-    expect(html).toMatch(/currentUser\(\)\.then\(function \(user\) \{\s*if \(user\) document\.getElementById\('hcs-explore'\)\.href = '\/portal\/dashboard\.html';/);
 });
 
 describe('a member without a bot', () => {
@@ -184,7 +174,7 @@ describe('a member without a bot', () => {
         const html = read('dashboard.html');
         expect(html).toMatch(/id="emptyFreeBtn"[^>]*onclick="openBorrowCard\(\)"[^>]* hidden>/);
         expect(html).toMatch(/\.empty-actions \[hidden\] \{\s*display: none;/); // .btn would show it anyway
-        expect(html).toMatch(/getElementById\('emptyFreeBtn'\)\.hidden = !freeBotsList\.some\(bot => !bot\.retiring\)/);
+        expect(html).toMatch(/getElementById\('emptyFreeBtn'\)\.hidden = freeBotsList\.length === 0;/);
         expect(html).toMatch(/location\.hash === '#borrowCard'\) openBorrowCard\(\)/);
         expect(html).toMatch(/class="empty-actions">[\s\S]{0,400}href="onboarding\.html"/);
         expect(html).toMatch(/querySelector\('\.empty-actions a'\)\.hidden = inApp/); // the apps have their own menu

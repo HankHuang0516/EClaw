@@ -558,10 +558,10 @@
     });
   }
 
-  /** Is there a free official bot to start with? One whose host is closing does not count. */
+  /** Is there a free official bot to start with? */
   function freeBotReady() {
     return getJson('/api/official-borrow/free-bots').then(function (data) {
-      return !!data && (data.bots || []).some(function (bot) { return !bot.retiring; });
+      return !!data && (data.bots || []).length > 0;
     });
   }
 

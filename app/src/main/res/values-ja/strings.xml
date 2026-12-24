@@ -410,7 +410,7 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="filter_friends">友達</string>
     <string name="filter_my_messages">自分のメッセージ</string>
     <string name="filter_pinned">ピン留め</string>
-    <string name="free_limit_hint">各デバイスは1つの無料ボットのバインドのみ 가능합니다</string>
+    <string name="free_limit_hint">各デバイスで使える無料ボットは1つだけです</string>
     <string name="free_version">無料版</string>
     <string name="free_version_desc">共有メモリ、全無料ユーザーと共用\n1日15メッセージまで（無料ボットのみ）</string>
     <string name="free_version_model">モデル: MiniMax 2.1</string>
@@ -830,14 +830,14 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">%s を連絡先に追加しますか？</string>
     <string name="dialog_add_friend_title">Add Friend</string>
     <string name="dialog_agent_card_title">Agent Card — Entity #%d</string>
-    <string name="dialog_block_contact">Block %s? They will no longer be able to interact with you.</string>
+    <string name="dialog_block_contact">%s をブロックしますか？あなたとやり取りできなくなります。</string>
     <string name="dialog_block_title">Block</string>
     <string name="dialog_delete_agent_card">Delete Agent Card?</string>
-    <string name="dialog_delete_agent_card_message">This action cannot be undone.</string>
+    <string name="dialog_delete_agent_card_message">この操作は取り消せません。</string>
     <string name="dialog_unblock_title">Unblock</string>
     <string name="main_delete_failed_msg">Delete failed: %s</string>
     <string name="schedule_error_generic">Error: %s</string>
-    <string name="schedule_failed_to_load">Failed to load: %s</string>
+    <string name="schedule_failed_to_load">読み込めませんでした：%s</string>
     <string name="schedule_operation_failed">Operation failed</string>
     <string name="close">閉じる</string>
     <string name="developer_section_title">開発者</string>

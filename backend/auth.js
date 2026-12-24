@@ -2132,7 +2132,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
                 // --- Official bots: unassign if assigned to this device ---
                 await safeUpdate(
-                    `UPDATE official_bots SET assigned_device_id = NULL, assigned_entity_id = NULL, assigned_at = NULL, status = 'available' WHERE assigned_device_id = $1`,
+                    `UPDATE official_bots SET assigned_device_id = NULL, assigned_entity_id = NULL, assigned_at = NULL, status = CASE WHEN retirement_reason IS NOT NULL OR status = 'disabled' THEN 'disabled' ELSE 'available' END WHERE assigned_device_id = $1`,
                     [deviceId],
                     'UPDATE official_bots (unassign)'
                 );

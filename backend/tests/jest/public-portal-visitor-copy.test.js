@@ -241,8 +241,8 @@ describe('featured bot of the week', () => {
     test('every entry carries Chinese copy without developer jargon', () => {
         const { entries } = JSON.parse(read('portal/featured-bot/rotation.json'));
         for (const e of entries) {
-            for (const k of ['botRole', 'headline', 'story', 'outcome']) expect(e.zh[k]).toMatch(/[一-鿿]/);
-            expect(JSON.stringify(e.zh)).not.toMatch(/PR #|locale|fallback|kanban/i);
+            for (const k of ['botRole', 'headline', 'story', 'outcome']) expect(e.copy.zh[k]).toMatch(/[一-鿿]/);
+            expect(JSON.stringify(e.copy.zh)).not.toMatch(/PR #|locale|fallback|kanban/i);
         }
     });
 });
