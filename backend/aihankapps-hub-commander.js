@@ -440,7 +440,8 @@ const VERBS = Object.assign(Object.create(null), {
             fieldFail('head', args.head == null ? 'missing_field' : 'invalid_value',
                 { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
         }
-        const prefixRe = /^(public|docs|assets|src\/assets)\/[A-Za-z0-9_./@+-]{0,200}$/;
+        // 12/24 急件 4537：EClaw 的作品集、介紹頁圖片在 backend/public/AiHankApps/ 底下；其他後端路徑照舊不收
+        const prefixRe = /^(public|docs|assets|src\/assets|backend\/public\/AiHankApps)\/[A-Za-z0-9_./@+-]{0,200}$/;
         if (typeof args.prefix !== 'string' || !prefixRe.test(args.prefix) || /(^|\/)\.\.?(\/|$)/.test(args.prefix)) {
             fieldFail('prefix', args.prefix == null ? 'missing_field' : 'invalid_value',
                 { pattern: prefixRe.source, example: { prefix: 'public/art/nani-g1-a-l01/' } });
