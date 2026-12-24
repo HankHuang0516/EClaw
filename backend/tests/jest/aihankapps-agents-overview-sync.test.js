@@ -76,13 +76,13 @@ describe('#197 overview sync', () => {
         expect(hubOverview).toContain('5 個 Agent');
         expect(hubOverview).toContain('<span>工作中</span><b>1</b>');
         expect(hubOverview).toContain('<span>等批准</span><b>1</b>');
-        expect(hubOverview).toContain('<span>卡住／離線</span><b>2</b>');
+        expect(hubOverview).toContain('<span>Agent 卡住／離線</span><b>2</b>');
         expect(hubOverview).toContain('muse-2 總指揮/值班');
         expect(hubOverview).toContain('24 小時上架');
         // The public page renders the same overview through the same function, in public mode.
         const { PA, H } = page();
         const pubOverview = H.overviewDetail(PA.adapt(plain(out)).snapshot, 'muse-2', 'public');
-        for (const row of ['5 個 Agent', '<span>工作中</span><b>1</b>', '<span>等批准</span><b>1</b>', '<span>卡住／離線</span><b>2</b>'])
+        for (const row of ['5 個 Agent', '<span>工作中</span><b>1</b>', '<span>等批准</span><b>1</b>', '<span>Agent 卡住／離線</span><b>2</b>'])
             expect(pubOverview).toContain(row);
         expect(pubOverview).toContain('Muse 2 總指揮/值班');
         expect(pubOverview).not.toContain('24 小時上架');

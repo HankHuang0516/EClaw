@@ -12,7 +12,8 @@
   // 公開答案 → 共用渲染器要的形狀（跟 HubData.agents() 回的一樣）：
   // 節點 label＝公開名稱，comm.perHour＝公開 perHour；work.donePerHour＝公開的整數每小時完成數（小衛星顆數），
   // tier＝球體大小檔（頂層欄位；沒有時渲染器預設中檔）；事件 node＝who 或 to（誰的動態就掛誰身上）；
-  // 任務流照端點給的遮蔽版原樣過（不拆、不改，卡號是亂碼 key）。
+  // 任務流照端點給的遮蔽版原樣過（不拆、不改，卡號是遮蔽過的 key）；共用渲染器在公開模式不印遮蔽字，
+  // 只用狀態寫一句白話的工作名稱（publicTitle）。
   function adapt(body) {
     const b = body || {};
     const nodes = (b.nodes || []).map(n => {

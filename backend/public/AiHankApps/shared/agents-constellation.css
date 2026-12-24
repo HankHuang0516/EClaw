@@ -266,7 +266,7 @@
 @keyframes ag-halo{0%,100%{box-shadow:0 0 0 2px rgba(251,191,36,.25)}50%{box-shadow:0 0 0 6px rgba(251,191,36,.55)}}
 .ag-tcheck{width:11px;height:11px;vertical-align:-1px;color:var(--ag-ok)}
 
-.ag-toverflow.is-out{position:static;transform:none;margin-left:8px;min-height:44px;padding:6px 12px}
+.ag-toverflow.is-out{position:static;transform:none;margin:0 0 8px 8px;min-height:44px;padding:6px 12px}
 .ag-toverflow.is-out::after{display:none}
 /* 值班總指揮 holder 置中（Hank #52）：金色光暈標示現任 */
 .ag-node.is-holder{filter:drop-shadow(0 0 14px rgba(250,204,21,.85));z-index:3}

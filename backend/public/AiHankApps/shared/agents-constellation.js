@@ -786,7 +786,7 @@
     // 省下的高度給最近動態（見 overviewMeasure）。
     const ofeed = overviewFeedHtml(tasks, Date.now(), mode, holder);
     return head('總覽', '', agents.length + ' 個 Agent', 'ok', { id: 'ag-tip-overview', text: sub }, true) +
-      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
+      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('Agent 卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
       (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + (ofeed == null ? feed(snap.events, () => true) : ofeed);
   }
   // 右上角電量鈕（看板 #199＋#224 手機電量樣式）：電池外框＋正極頭，內部填充寬度與顯示的整數%
@@ -1259,9 +1259,11 @@
       if (spot) {
         // 徽章顯示第一張編號（「#23 +2」）；只代表 1 張點了開那張，多張點了列清單。
         // 放不下的收進總指揮旁「還有 N 張」。
+        // 公開頁的編號是遮蔽字（沒有數字），印出來像亂碼：只寫總共還有幾張。
+        const realId = spot.id != null && /\d/.test(String(spot.id));
         m.textContent = spot.overflow
-          ? (spot.id != null ? '#' + spot.id + ' +' + spot.more : '還有 ' + spot.more + ' 張')
-          : '#' + spot.id + (spot.more ? ' +' + spot.more : '');
+          ? (realId ? '#' + spot.id + ' +' + spot.more : '還有 ' + (spot.more + (spot.id != null ? 1 : 0)) + ' 張')
+          : realId ? '#' + spot.id + (spot.more ? ' +' + spot.more : '') : (spot.more + 1) + ' 張';
         if (m.dataset) m.dataset.ids = [spot.id, ...(spot.ids || [])].filter(x => x != null).join(',');
         m.setAttribute('data-ag', !spot.more && spot.id != null ? 'task' : 'taskmore');
         m.setAttribute('data-v', !spot.more && spot.id != null ? String(spot.id) : isOver ? 'overflow' : spot.holder);
@@ -1276,14 +1278,20 @@
     });
     return placed;
   }
+  // 公開頁的工作名稱（12/24）：真正的編號、標題、留言不公開；後端送來的是遮蔽字，直接印出來像亂碼、還會超出卡片。
+  // 只用本來就公開的狀態寫一句白話，不印遮蔽字，也不寫是誰做的（看板 #289 退回第 3 項）。
+  const PUBLIC_TITLE = { open: '新的工作', claimed: '進行中的工作', coding: '寫程式的工作', reviewing: '寫好的工作', verifying: '檢查的工作',
+    awaiting_acceptance: '做完的工作', accepted: '完成的工作', blocked: '遇到問題的工作', cancelled: '取消的工作' };
+  const publicTitle = t => (t && t.coder && t.status === 'claimed' ? PUBLIC_TITLE.coding : PUBLIC_TITLE[t && t.status]) || '進行中的工作';
   function taskRowHtml(t, now, mode, holder) {
+    const pub = mode === 'public';
     const tone = taskTone(t, now), step = TASK_STEPS.indexOf(t.status === 'blocked' ? 'claimed' : t.status);
     const rail = TASK_STEPS.map((s, i) => '<i class="' + (i < step ? 'ag-done' : i === step ? 'ag-now' : '') + '" title="' + esc(TASK_LABEL[s]) + '"></i>').join('');
     // #240：第二行是狀況簡述（狀態・寫／驗・最新進展・下一步等誰）；太長在列表上收成兩行，
     // title 屬性 hover 看全文，點進去看明細（taskDetailHtml 有完整簡述＋最近事件）。
     const sum = taskSummary(t, now, mode, holder);
     return '<button type="button" class="ag-trow tone-' + esc(tone) + '" data-ag="task" data-v="' + esc(t.id) + '">' +
-      '<b class="ag-tid">#' + esc(t.id) + '</b>' + markHtml(t, now) + '<span class="ag-ttitle">' + esc(rowTitle(t)) + '</span>' +
+      (pub ? '' : '<b class="ag-tid">#' + esc(t.id) + '</b>') + markHtml(t, now) + '<span class="ag-ttitle">' + esc(pub ? publicTitle(t) : rowTitle(t)) + '</span>' +
       '<span class="ag-tholder">' + esc(holderShort(taskHolder(t))) + '</span>' +
       '<span class="ag-tstatus">' + esc(TASK_LABEL[t.status] || t.status) + '</span>' +
       '<span class="ag-trail" aria-hidden="true">' + rail + '</span>' +
@@ -1307,19 +1315,21 @@
     const tone = taskTone(t, now);
     const events = [...(t.events || [])].slice(-5).reverse();
     // 公開版明細不顯示接手／寫程式／指定對象（#289 退回第 3 項：公開頁工作流資訊不得外洩）；
-    // 事件的 actor／留言本來就是後端遮蔽過的亂碼，照常顯示。中樞版照常完整。
-    const sub = mode === 'public' ? '優先 ' + (t.priority || 'P2')
+    // 事件只寫時間、進到哪一步和公開代號；留言是遮蔽字，不印。中樞版照常完整。
+    const pub = mode === 'public';
+    const eventText = e => (pub ? (PUBLIC_WHO.test(e.actor || '') ? holderName(e.actor) : '')
+      : holderName(e.actor) + (e.note ? '：' + String(e.note).split('\n')[0].slice(0, 120) : ''));
+    const sub = pub ? ''
       : '接手：' + holderName(t.claimedBy) + (t.coder ? '・寫程式：' + holderName(t.coder) : '') +
       (t.assigned ? '・指定：' + holderName(t.assigned) : '') + '・優先 ' + (t.priority || 'P2');
-    return head('#' + t.id + ' ' + t.title, sub,
+    return head(pub ? publicTitle(t) : '#' + t.id + ' ' + t.title, sub,
       TASK_LABEL[t.status] || t.status, tone === 'awaiting' ? 'gold' : tone === 'amber' || tone === 'blocked' ? 'warn' : 'ok') +
       '<h4>狀況簡述</h4><p class="ag-sum">' + esc(taskSummary(t, now, mode, holder)) + '</p>' +
       '<h4>最近事件</h4>' + (events.length ? '<ol class="ag-feed">' + events.map(e => '<li><time>' + esc(hhmm(e.at)) + '</time>' +
-        '<span class="ag-ev">' + esc(TASK_LABEL[e.to] || e.to || '') + '</span><span>' + esc(holderName(e.actor)) +
-        (e.note ? '：' + esc(String(e.note).split('\n')[0].slice(0, 120)) : '') + '</span></li>').join('') + '</ol>'
+        '<span class="ag-ev">' + esc(TASK_LABEL[e.to] || e.to || '') + '</span><span>' + esc(eventText(e)) + '</span></li>').join('') + '</ol>'
         : '<p class="ag-empty">還沒有事件</p>') +
-      // 公開頁沒有看板可連：只有返回（公開明細裡的標題與留言本來就是後端遮蔽過的亂碼）。
-      '<div class="ag-rels">' + (mode === 'public' ? '' : '<a class="ag-rel" href="#tasks">到任務看板看這張卡</a>') +
+      // 公開頁沒有看板可連：只有返回。
+      '<div class="ag-rels">' + (pub ? '' : '<a class="ag-rel" href="#tasks">到任務看板看這張卡</a>') +
       '<button type="button" class="ag-rel" data-ag="back">返回</button></div>';
   }
 
@@ -1342,7 +1352,7 @@
     const aw = n(t => t.status === 'awaiting_acceptance'), bl = n(t => t.status === 'blocked'),
       am = n(t => taskTone(t, now) === 'amber');
     if (aw) parts.push('等驗收 ' + aw);
-    if (bl) parts.push('卡住 ' + bl);
+    if (bl) parts.push('任務卡住 ' + bl); // 跟總覽的「Agent 卡住／離線」分開寫：這裡數的是工作，不是機器人
     if (am) parts.push('超時 ' + am);
     return '<button type="button" class="ag-tsummary" data-ag="tflow" aria-label="任務總數，點了捲到任務流">' +
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';

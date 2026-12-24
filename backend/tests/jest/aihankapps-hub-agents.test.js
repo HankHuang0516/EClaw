@@ -1354,11 +1354,11 @@ describe('page module', () => {
         expect(signing).toContain('入職完成前不碰它的分頁');
         expect(nameOf('muse-11')).toContain('<b>muse-11</b><i class="t-bad">離線</i>');
         expect(open('muse-11')).toContain('<p class="ag-sub">分頁沒開；露天 備用</p><span class="ag-tag t-bad">離線</span>');
-        // the open node clicked again goes back to the overview: it counts the closed one with 卡住／離線, and its usage list
+        // the open node clicked again goes back to the overview: it counts the closed one with Agent 卡住／離線, and its usage list
         // has every Muse, the one whose usage was never read too (a Muse missing from that list looks like a Muse missing)
         const overview = open('muse-11');
         expect(overview).toContain('<h3>總覽</h3>');
-        expect(overview).toContain('<div class="ag-stat"><span>卡住／離線</span><b>1</b></div>');
+        expect(overview).toContain('<div class="ag-stat"><span>Agent 卡住／離線</span><b>1</b></div>');
         expect(overview).toContain('<b>muse-11</b><span class="t-ok">每週 40%</span>');
         expect(overview).toContain('data-v="muse-13"><b>muse-13</b><span class="t-dim">每週 —</span><span class="t-dim">還沒讀到用量</span></button>');
         expect((overview.match(/class="ag-use"/g) || []).length).toBe(4);

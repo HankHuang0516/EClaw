@@ -200,7 +200,7 @@ const snap = cleanSnap();
 const masked = pub.publicAgents(snap, undefined, 'muse-2', tasks());
 const hubOverview = H.overviewDetail(snap, 'muse-2');
 const pubOverview = H.overviewDetail(page().PA.adapt(masked).snapshot, 'muse-2', 'public');
-for (const row of ['<span>工作中</span><b>2</b>', '<span>等批准</span><b>1</b>', '<span>卡住／離線</span><b>1</b>']) {
+for (const row of ['<span>工作中</span><b>2</b>', '<span>等批准</span><b>1</b>', '<span>Agent 卡住／離線</span><b>1</b>']) {
 expect(hubOverview).toContain(row);
 expect(pubOverview).toContain(row);
 expect(hubOverview).toContain('<span>值班</span><b>muse-2 總指揮/值班</b>');
@@ -232,11 +232,38 @@ expect(pubHtml).not.toContain('#197');
 expect(pubHtml).not.toContain('SECRET_TASK_TITLE');
 expect(pubHtml).not.toContain('github.com');
 expect(pubHtml).not.toContain(SECRET);
-// the masked card keeps its shape: same-length gibberish where the title was
-expect(pubHtml).toContain('※');
+// 12/24：公開頁不印遮蔽字（看起來像亂碼、還會超出卡片），每一列只寫看得懂的工作名稱；真正的標題照樣不出現
+const row = H.taskRowHtml(masked.tasks.items[0], NOW, 'public', 'muse-2');
+expect(row).toContain('<span class="ag-ttitle">寫程式的工作</span>');
+expect(row).not.toContain('ag-tid');
+const seen = html => html.replace(/ data-v="[^"]*"/g, ''); // data-v 是點開用的 key，畫面上看不到
+expect(seen(H.taskFlowHtml(masked.tasks, NOW, 'public', 'muse-2'))).not.toMatch(/[※×•◦]/);
+expect(seen(H.overviewFeedHtml(masked.tasks, NOW, 'public', 'muse-2'))).not.toMatch(/[※×•◦]/);
 // the same task sits next to the same holder in both
 expect(hubHtml).toContain('data-holder="muse-2"');
 expect(pubHtml).toContain('data-holder="muse-2"');
+});
+
+test('公開頁的工作用白話寫：每種狀態都有名稱，點開也沒有遮蔽字，兩種「卡住」分開寫', () => {
+const H = hub();
+const base = { id: 9, title: 'SECRET_TASK_TITLE_do_not_copy', assigned: 'muse-3', claimedBy: 'muse-3', coder: null, reviewer: null, priority: 'P1', updatedAt: NOW, lastEventAt: NOW,
+    events: [{ actor: 'admin', from: 'open', to: 'claimed', note: '內部留言 ' + SECRET, at: NOW - MIN }, { actor: 'muse-3', from: 'claimed', to: 'coding', note: '看 PR #12', at: NOW }] };
+const names = { open: '新的工作', claimed: '進行中的工作', coding: '寫程式的工作', reviewing: '寫好的工作', verifying: '檢查的工作', awaiting_acceptance: '做完的工作', accepted: '完成的工作', blocked: '遇到問題的工作', cancelled: '取消的工作' };
+for (const [status, name] of Object.entries(names)) {
+    const t = pub.publicAgents(cleanSnap(), undefined, null, [{ ...base, status }]).tasks.items[0];
+    for (const html of [H.taskRowHtml(t, NOW, 'public', null), H.taskDetailHtml(t, NOW, 'public', null)]) {
+        expect(html).toContain(name);
+        expect(html.replace(/ data-v="[^"]*"/g, '')).not.toMatch(/[※×•◦]|SECRET|PR #12|優先|undefined|null/);
+    }
+}
+// 中樞照舊看得到真正的編號、標題和留言
+const real = H.taskDetailHtml({ ...base, status: 'coding' }, NOW, 'hub', null);
+for (const word of ['#9 SECRET_TASK_TITLE_do_not_copy', '看 PR #12', '優先 P1']) expect(real).toContain(word);
+// 上面數的是工作，總覽數的是機器人：不可以都只寫「卡住」
+const snap = cleanSnap(), blocked = { visible: true, items: [{ ...base, status: 'blocked' }] };
+const html = H.pageHtml(snap, '', blocked, null, 'public');
+expect(html).toContain('任務 1 張：任務卡住 1');
+expect(H.overviewDetail(snap, null, 'public')).toContain('<span>Agent 卡住／離線</span>');
 });
 
 test('the feed says the same fixed sentences as the server, in both modes', () => {
