@@ -181,6 +181,9 @@
       holder: holderMatch ? holderMatch[1] : person(message.author),
       tasks: bullets(taskAt, askAt),
       questions: bullets(askAt, lines.length),
+      // #929 (Hank #423): whole-report character count against the 500 cap,
+      // counted the same way the server counts it (code points, trimmed).
+      length: [...message.body.trim()].length,
       stale: at > 0 && (now || Date.now()) - at > 60 * 60 * 1000,
     };
   }
@@ -520,6 +523,7 @@
         return;
       }
       hourlyMeta.textContent = '回報時間：' + stamp(report.at) + '｜在職總指揮：' + report.holder +
+        '｜字數 ' + report.length + '/500' +
         (report.stale ? '｜上次回報 ' + stamp(report.at) + '，已超過 1 小時未更新' : '');
       const sectionList = (label, items) => {
         const wrap = node('div', 'commander-hourly-section');

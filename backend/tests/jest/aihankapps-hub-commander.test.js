@@ -1095,6 +1095,34 @@ describe('commander chat (#43)', () => {
         expect(pool.data.hourly.body).toContain('欄位事項');
     });
 
+    test('#929 hourly report cap: 500 chars writes whole, 501 refused with counts, stored report untouched', async () => {
+        const { client, pool } = await seatedChat(); // holder muse-5
+        const hourly = API + '/commander/hourly';
+        const head = '【每小時回報】｜在職總指揮：muse-5\nHank 交代事項：\n- ';
+        const tail = '\n要問 Hank：無';
+        const sized = total => head + '事'.repeat(total - [...head].length - [...tail].length) + tail;
+        const exact = sized(500);
+        expect([...exact].length).toBe(500);
+        const written = await client.post(hourly).set(auth('muse-5')).send({ body: exact }).expect(200);
+        expect(written.body.report.body).toBe(exact);
+        expect(pool.data.hourly.body).toBe(exact);
+        const over = sized(501);
+        expect([...over].length).toBe(501);
+        const refused = await client.post(hourly).set(auth('muse-5')).send({ body: over }).expect(400);
+        expect(refused.body.detail).toMatchObject(
+            { field: 'body', reason: 'text_too_long', length: 501, maxLength: 500 });
+        // Refused, not truncated: the stored 500-char report is byte-for-byte intact.
+        expect(pool.data.hourly.body).toBe(exact);
+        const read = await client.get(hourly).set(auth('muse-6')).expect(200);
+        expect(read.body.report.body).toBe(exact);
+        // 字數 counts characters, not UTF-16 units: 500 code points with emoji still writes.
+        const emoji = head + '🙂'.repeat(500 - [...head].length - [...tail].length) + tail;
+        expect([...emoji].length).toBe(500);
+        expect(emoji.length).toBeGreaterThan(500);
+        await client.post(hourly).set(auth('muse-5')).send({ body: emoji }).expect(200);
+        expect(pool.data.hourly.body).toBe(emoji);
+    });
+
     test('#442 structured quote: quoteId stored and returned, plain/old messages quote null', async () => {
         const { client } = await seatedChat();
         const first = await client.post(chat).set(auth('admin')).send({ body: '先不動' }).expect(201);
@@ -2601,6 +2629,8 @@ describe('在職總指揮每小時任務回報 (Hank #256, 看板 #315)', () => 
         expect(hourly.textContent).toContain('在職總指揮每小時任務回報');
         expect(hourly.textContent).toContain('在職總指揮：muse-5');
         expect(hourly.textContent).toContain('事項一已送驗收');
+        // #929: the report block shows its character count against the 500 cap.
+        expect(hourly.textContent).toContain('字數 ' + [...messages[1].body].length + '/500');
         expect(hourly.textContent).not.toContain('舊事項');
         expect(hourly.textContent.indexOf('Hank 交代事項'))
             .toBeLessThan(hourly.textContent.indexOf('要問 Hank'));
