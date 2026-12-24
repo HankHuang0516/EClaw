@@ -24,6 +24,21 @@
     const typeName = type => T.t(animalOf(type)[0]);
     const emojiOf = type => animalOf(type)[1];
     const statusName = status => has(STATUSES, status) ? T.t(STATUSES[status]) : '';
+    // A notice somebody put on another site is not an animal seen lately, whatever the record says: it is as old as the
+    // day the animal was lost, when its words name one. What became of an animal since is said as it is.
+    const OPEN = ['recently_seen', 'not_seen_recently', 'unknown'];
+    const NOTICES = { undated: 'noticeUndated', old: 'noticeOld', recent: 'noticeRecent' };
+    const statusText = animal => animal.notice && OPEN.includes(animal.status) ? T.t(NOTICES[!animal.lostDate ? 'undated' : animal.old ? 'old' : 'recent'])
+        : statusName(animal.old && animal.status === 'recently_seen' ? 'not_seen_recently' : animal.status);
+    const ringOf = animal => (animal.old && OPEN.includes(animal.status) ? null : RINGS[animal.status]) || RINGS.unknown;
+    function lostText(animal) {
+        if (!animal.notice) return '';
+        if (animal.lostDate) return T.t('lostOn', { date: animal.lostDate });
+        const day = /^(\d\d)-(\d\d)$/.exec(animal.lostDay || '');
+        return day ? T.t('lostDayOnly', { date: new Intl.DateTimeFormat(T.locale, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2])) }) : T.t('lostUnknown');
+    }
+    // When: the day a pet was lost, or how long ago somebody saw the animal.
+    const whenText = animal => animal.notice ? lostText(animal) : `${T.t('lastSeen')} · ${ago(animal.lastSeenAt)}`;
     const conditionName = condition => has(CONDITIONS, condition) ? T.t(CONDITIONS[condition]) : '';
     const clean = value => typeof value === 'string' ? value.trim() : '';
     const number = value => new Intl.NumberFormat(T.locale).format(value);
@@ -45,7 +60,7 @@
     // Minutes and seconds, as the App writes the time left before the next sighting.
     const minutesSeconds = seconds => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(Math.max(0, seconds % 60)).padStart(2, '0')}`;
     const placeText = animal => [clean(animal.city), clean(animal.district)].filter(Boolean).join(' ') ||
-        `${Number(animal.latitude).toFixed(4)}, ${Number(animal.longitude).toFixed(4)}`;
+        `${Number(animal.latitude).toFixed(3)}, ${Number(animal.longitude).toFixed(3)}`;
     const policyUrl = path => `${POLICY_HOST}/${path}?locale=${T.locale.startsWith('zh') ? 'zh-Hant' : 'en'}`;
 
     function h(tag, attrs = {}, ...children) {
@@ -406,34 +421,45 @@
 
     // ---- the map layer ----
     const marksMap = { api: null, map: null, group: null, items: [], partial: false, world: null, state: 'idle', readAt: 0, readBox: null, readArea: null, readKey: '', every: REFRESH_MS, wholeMissing: false,
-        timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '' }, failedSince: null };
+        timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '', old: false }, kinds: null, worldOlder: null, failedSince: null };
     const legend = { text: document.getElementById('marks-legend-text'), regions: document.getElementById('legend-regions'), regionsAside: document.getElementById('legend-regions-aside') };
     const haystacks = new Map();
     function haystack(animal) {
         let text = haystacks.get(animal);
         if (!text) {
-            text = [...T.labels(animalOf(animal.type)[0]), clean(animal.description), clean(animal.city), clean(animal.district)].join(' ').toLocaleLowerCase();
+            text = [...T.labels(animalOf(animal.type)[0]), clean(animal.description), clean(animal.city), clean(animal.district)].join(' ').toLocaleLowerCase().replace(/臺/g, '台');
             haystacks.set(animal, text);
         }
         return text;
     }
     // Where there are too many animals to send one by one, the answer holds a number for each place (a "cell") instead.
     const countOf = item => item.count || 1;
-    // What an answer depends on besides the area: a search needs every animal's words, a kind is chosen by the server,
-    // and the places are cut to the zoom.
+    // What an answer depends on besides the area: the kind and the words, which the server looks for in every animal it
+    // knows, and the zoom, which the places are cut to.
     const askKey = () => {
         const { kind, search } = marksMap.filters;
-        return clean(search) || marksMap.wholeMissing ? 'words' : `${kind}|${Math.max(0, Math.min(STREET_ZOOM, Math.floor(marksMap.map.getZoom())))}`;
+        return marksMap.wholeMissing ? 'here' : JSON.stringify([kind, clean(search).toLocaleLowerCase(), Math.max(0, Math.min(STREET_ZOOM, Math.floor(marksMap.map.getZoom())))]);
     };
-    const answersNow = () => { const now = askKey(); return marksMap.readKey === now || (now !== 'words' && marksMap.readKey.split('|')[0] === now.split('|')[0] && !marksMap.items.some(item => item.count)); };
-    function passes(animal) {
-        if (animal.count) return true;   // counted for the kind it was asked for; a new answer is on its way when that changed
+    const answersNow = () => {
+        const now = askKey();
+        if (marksMap.readKey === now) return true;
+        if (!marksMap.readKey || now === 'here' || marksMap.readKey === 'here' || marksMap.items.some(item => item.count)) return false;
+        const [was, is] = [JSON.parse(marksMap.readKey), JSON.parse(now)];   // animals one by one answer for any zoom
+        return was[0] === is[0] && was[1] === is[1];
+    };
+    const wordsOf = search => clean(search).toLocaleLowerCase().replace(/臺/g, '台').split(/\s+/).filter(Boolean);
+    // The words as the server is asked for them, each with the types of animal it is a name for in any language. They
+    // travel in the body of the request, never in its address.
+    const wordsAsked = search => wordsOf(search).slice(0, 8).map(word => ({ text: word.slice(0, 60),
+        types: Object.keys(ANIMALS).filter(type => T.labels(ANIMALS[type][0]).some(label => label.toLocaleLowerCase().includes(word))) }));
+    // Old ones count only when the visitor asks for them.
+    const fits = animal => {
+        if (animal.count) return true;   // counted for the question it was asked for; a new answer is on its way when that changed
         if (hidden.has(animal.id)) return false;
-        const { kind, search } = marksMap.filters;
-        if (kind && (KIND_OF[animal.type] || 'OTHER') !== kind) return false;
-        const words = clean(search).toLocaleLowerCase().split(/\s+/).filter(Boolean);
-        return words.every(word => haystack(animal).includes(word));
-    }
+        if (marksMap.filters.kind && (KIND_OF[animal.type] || 'OTHER') !== marksMap.filters.kind) return false;
+        return (marksMap.readKey !== 'here' && answersNow()) || wordsOf(marksMap.filters.search).every(word => haystack(animal).includes(word));
+    };
+    const passes = animal => (marksMap.filters.old || !animal.old) && fits(animal);
     const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180;
     function readBox() {
         const bounds = marksMap.map.getBounds().pad(READ_PAD);
@@ -465,10 +491,12 @@
             const query = new URLSearchParams(Object.entries(box).map(([key, value]) => [key, String(value)]));
             const asked = askKey();
             let body = null;
-            if (asked !== 'words') {
-                const [kind, zoom] = asked.split('|');
-                try { body = await call('GET', `/animals/view?${query}&zoom=${zoom}${kind ? `&kind=${kind}` : ''}`, { signal: controller.signal }); }
-                catch (error) { if (error.status !== 404) throw error; marksMap.wholeMissing = true; }   // a server from before this existed
+            if (asked !== 'here') {
+                const [kind, search, zoom] = JSON.parse(asked);
+                try {
+                    body = search ? await call('POST', '/animals/view', { json: { ...box, zoom, kind, words: wordsAsked(search) }, signal: controller.signal })
+                        : await call('GET', `/animals/view?${query}&zoom=${zoom}${kind ? `&kind=${kind}` : ''}`, { signal: controller.signal });
+                } catch (error) { if (error.status !== 404) throw error; marksMap.wholeMissing = true; }   // a server from before this existed
             }
             if (!body) body = await call('GET', `/animals?${query}`, { signal: controller.signal });
             if (controller !== marksMap.controller) return;
@@ -477,7 +505,8 @@
             const list = Array.isArray(body?.animals) ? body.animals.filter(animal => animal && UUID.test(animal.id) &&
                 Number.isFinite(animal.latitude) && Number.isFinite(animal.longitude)) : [];
             marksMap.items = [...list, ...cells]; marksMap.partial = body?.partial === true; marksMap.world = Number.isInteger(body?.world) ? body.world : null;
-            marksMap.readKey = marksMap.wholeMissing ? 'words' : asked;
+            marksMap.worldOlder = Number.isInteger(body?.worldOlder) ? body.worldOlder : null; if (Array.isArray(body?.kinds)) marksMap.kinds = body.kinds;
+            marksMap.readKey = marksMap.wholeMissing ? 'here' : asked;
             // Still counting: the server says how soon the real numbers may be there.
             marksMap.every = Number.isFinite(body?.refreshSeconds) ? Math.max(3000, Math.min(REFRESH_MS, body.refreshSeconds * 1000)) : REFRESH_MS;
             marksMap.readAt = Date.now(); marksMap.readBox = box; marksMap.readArea = area;
@@ -539,7 +568,7 @@
     function thumb(animal, withPhoto = true) {
         const frame = h('span', { class: 'mark-choice-photo', 'aria-hidden': 'true' });
         if (withPhoto && animal.photoUrl) markPhoto(frame, animal.photoUrl, emojiOf(animal.type)); else frame.textContent = emojiOf(animal.type);
-        frame.style.setProperty('--ring', RINGS[animal.status] || RINGS.unknown);
+        frame.style.setProperty('--ring', ringOf(animal));
         return frame;
     }
     function buildMark(group, photo) {
@@ -548,7 +577,7 @@
         const icon = L.divIcon({ className: 'mark-icon', html: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
         const marker = L.marker([group.latitude, group.longitude], { icon, keyboard: false, pane: 'marks' }).addTo(marksMap.group);
         const button = h('button', { type: 'button', class: `mark${single ? '' : ' mark-cluster'}${photo ? ' has-photo' : ''}${single && URGENT.has(lead.condition) ? ' urgent' : ''}` });
-        if (single) button.style.setProperty('--ring', RINGS[lead.status] || RINGS.unknown);
+        if (single) button.style.setProperty('--ring', ringOf(lead));
         const frame = h('span', { class: 'mark-photo' });
         if (photo) markPhoto(frame, photo, single ? emojiOf(lead.type) : '🐾');
         else frame.textContent = single ? emojiOf(lead.type) : '';
@@ -565,7 +594,7 @@
     }
     function labelMark(entry) {
         const { group } = entry, lead = group.members[0];
-        if (group.single) entry.button.setAttribute('aria-label', `${typeName(lead.type)} · ${statusName(lead.status)}`);
+        if (group.single) entry.button.setAttribute('aria-label', `${typeName(lead.type)} · ${statusText(lead)}`);
         else {
             const total = group.total;
             entry.count.textContent = total > 9999 ? new Intl.NumberFormat(T.locale, { notation: 'compact' }).format(total) : number(total);
@@ -592,7 +621,7 @@
             const photo = group.cover && budget > 0 && view.contains([group.latitude, group.longitude]) ? group.cover.photoUrl : null;
             if (photo) budget--;
             const lead = group.members[0];
-            const key = `${group.members.map(item => item.id).join('|')}#${photo || ''}#${group.single ? `${lead.type}/${lead.status}/${lead.condition}` : ''}`;
+            const key = `${group.members.map(item => item.id).join('|')}#${photo || ''}#${group.single ? `${lead.type}/${lead.status}/${lead.condition}/${lead.old}` : ''}`;
             const entry = marksMap.markers.get(key) || buildMark(group, photo);
             entry.group = group; labelMark(entry);
             next.set(key, entry);
@@ -605,12 +634,14 @@
     // partial: the answer held only the newest of a longer list, so there may be more here than it says.
     function inView() {
         const map = marksMap.map;
-        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, partial: false, world: null };
+        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, older: null, partial: false, world: null };
         const bounds = map.getBounds();
-        const count = marksMap.items.filter(passes).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
-            bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360])).reduce((sum, item) => sum + countOf(item), 0);
+        const here = marksMap.items.filter(fits).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
+            bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360]));
+        const sum = list => list.reduce((total, item) => total + countOf(item), 0), older = sum(here.filter(item => item.old)), count = sum(here) - (marksMap.filters.old ? 0 : older);
+        const world = marksMap.world === null ? null : marksMap.world + (marksMap.filters.old ? marksMap.worldOlder || 0 : 0);
         const answered = marksMap.readArea?.contains(bounds) && answersNow();
-        return { state: marksMap.failedSince ? 'failed' : answered ? 'ready' : 'loading', count, partial: marksMap.partial, world: answered ? marksMap.world : null };
+        return { state: marksMap.failedSince ? 'failed' : answered ? 'ready' : 'loading', count, older, partial: marksMap.partial, world: answered ? world : null };
     }
     function renderLegend() {
         if (!legend.text) return;
@@ -729,16 +760,18 @@
         const media = photos.length
             ? h('div', { class: 'mark-photos', role: 'group', 'aria-label': T.t('photosLabel') }, photos.map((photo, index) => photoSlide(photo, index, photos.length)))
             : h('div', { class: 'mark-photo-none', 'aria-hidden': 'true', text: emojiOf(animal.type) });
-        showButton.replaceChildren(h('span', { text: `📍 ${placeText(animal)}` }), h('span', { class: 'mark-place-action', text: T.t('showOnMap') }));
+        showButton.replaceChildren(h('span', { text: `📍 ${placeText(animal)}` }), h('span', { class: 'mark-place-action', text: T.t(animal.notice ? 'showPlace' : 'showOnMap') }));
         const meta = h('div', { class: 'mark-meta' },
-            h('p', { class: 'mark-seen', text: `◷ ${T.t('lastSeen')} · ${ago(animal.lastSeenAt)}` }), showButton,
+            animal.notice ? h('p', { class: 'mark-lost', text: `📅 ${lostText(animal)}` }) : null,
+            // The one time a collected notice holds is when it was put here, until somebody really sees the animal.
+            h('p', { class: 'mark-seen', text: `◷ ${T.t(animal.notice && !(Number(animal.sightingsCount) > 1) ? 'addedHere' : 'lastSeen')} · ${ago(animal.lastSeenAt)}` }), showButton,
             URGENT.has(animal.condition) ? h('p', { class: 'mark-alert', text: `🚨 ${conditionName(animal.condition)}` }) : null);
         const ear = animal.earTipped === true ? 'yes' : animal.earTipped === false ? 'no' : 'unknown';
         const sterile = has(ANSWERS, animal.sterilizationStatus) ? animal.sterilizationStatus : 'unknown';
         const facts = h('dl', { class: 'mark-facts' },
-            ...[[T.t('statusLabel'), statusName(animal.status)], [T.t('conditionLabel'), conditionName(animal.condition)],
+            ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionName(animal.condition)],
                 [T.t('earTippedLabel'), T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), T.t(ANSWERS[sterile])],
-                [T.t('sightingsLabel'), number(Number(animal.sightingsCount) || 0)], [T.t('reporterLabel'), clean(animal.reporterName) || T.t('anonymous')]]
+                [T.t('sightingsLabel'), animal.notice && !(Number(animal.sightingsCount) > 1) ? '' : number(Number(animal.sightingsCount) || 0)], [T.t('reporterLabel'), clean(animal.reporterName) || T.t('anonymous')]]
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));
         renderSaw();
         deleteButton.textContent = `🗑️ ${T.t('deleteMyAnimal')}`; deleteButton.disabled = deleteBusy;
@@ -881,8 +914,8 @@
         spot.body.replaceChildren(h('p', { class: 'mark-note', text: T.t('overlapBody') }), h('ul', { class: 'mark-choices' }, members.map(animal => {
             const photo = thumb(animal, Boolean(animal.photoUrl) && budget-- > 0);
             return h('li', {}, h('button', { type: 'button', class: 'mark-choice', onclick: () => openAnimal(animal.id) }, photo,
-                h('span', { class: 'mark-choice-text' }, h('strong', { text: `${typeName(animal.type)} · ${statusName(animal.status)}` }),
-                    h('span', { dir: 'auto', text: clean(animal.description) }), h('span', { class: 'mark-choice-seen', text: `${T.t('lastSeen')} · ${ago(animal.lastSeenAt)}` })),
+                h('span', { class: 'mark-choice-text' }, h('strong', { text: `${typeName(animal.type)} · ${statusText(animal)}` }),
+                    h('span', { dir: 'auto', text: clean(animal.description) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) })),
                 h('span', { class: 'mark-chevron', 'aria-hidden': 'true', text: '›' })));
         })));
         if (!members.length) spot.body.append(h('p', { class: 'mark-note', text: marksMap.state === 'ready' ? T.t('emptyFiltered') : T.t('loading') }));
@@ -999,12 +1032,14 @@
     window.StrayMapMarks = Object.freeze({
         // Used by the photo-card page.
         setFilters(next) {
-            const kind = typeof next?.kind === 'string' ? next.kind : '', search = typeof next?.search === 'string' ? next.search : '';
-            if (kind === marksMap.filters.kind && search === marksMap.filters.search) return;
-            marksMap.filters = { kind, search };
+            const kind = typeof next?.kind === 'string' ? next.kind : '', search = typeof next?.search === 'string' ? next.search : '', old = next?.old === true;
+            if (kind === marksMap.filters.kind && search === marksMap.filters.search && old === marksMap.filters.old) return;
+            marksMap.filters = { kind, search, old };
             if (marksMap.map) { drawMarks(); if (!answersNow()) scheduleRead(search ? 250 : 0); }   // while somebody is typing, once they pause
         },
-        inView,
+        inView, kinds: () => marksMap.kinds,
+        // Used by list.js.
+        wordsAsked, statusText, whenText, isHidden: id => hidden.has(id),
         // Used by report.js.
         call, deviceId, ensureTerms, writeWithTerms, unknownOutcome, transient, laterText, refusalText, retryAfter, toast, say, h, Layers, sheet, reveal, focusFirst,
         openAnimal, refreshMarks, moveMap, thumb,

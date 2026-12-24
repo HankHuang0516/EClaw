@@ -293,7 +293,7 @@ describe('reading the map', () => {
         const world = [animal('a', 25.03, 121.56), animal('b', 48.85, 2.35), animal('c', -33.9, 151.2), animal('d', 21.3, -157.8)];
         const { request, calls } = await setup(() => answer(world));
         const taipei = await request.get('/app/animals?west=121&south=24&east=122&north=26').expect(200);
-        expect(taipei.body).toEqual({ animals: [world[0]], partial: false });
+        expect(taipei.body).toMatchObject({ animals: [{ id: 'a', latitude: 25.03, longitude: 121.56 }], partial: false }); expect(taipei.body.animals).toHaveLength(1);
         const pacific = await request.get('/app/animals?west=150&south=-40&east=-150&north=30').expect(200);   // across the date line
         expect(pacific.body.animals.map(a => a.id)).toEqual(['c', 'd']);
         expect(calls).toHaveLength(1);
@@ -314,7 +314,7 @@ describe('reading the map', () => {
         const full = Array.from({ length: 1000 }, (_v, i) => animal(`w${i}`, 10 + i / 1000, 10));
         const { request, calls } = await setup(({ url }) => answer(url.searchParams.get('west') === '-180' ? full : [animal('near', 25.03, 121.56)]));
         const small = await request.get('/app/animals?west=121.4&south=24.9&east=121.7&north=25.2').expect(200);
-        expect(small.body).toEqual({ animals: [animal('near', 25.03, 121.56)], partial: false });
+        expect(small.body).toMatchObject({ animals: [{ id: 'near' }], partial: false }); expect(small.body.animals).toHaveLength(1);
         expect(Object.fromEntries(calls[1].url.searchParams)).toEqual({ west: '121', south: '24.5', east: '122', north: '25.5' });
         const large = await request.get('/app/animals?west=0&south=0&east=60&north=60').expect(200);
         expect(large.body.partial).toBe(true);
@@ -339,6 +339,27 @@ describe('reading the map', () => {
         await request.get('/app/animals/..%2F..%2Fadmin').expect(404);
         await request.get('/app/animals/nearby?latitude=1&longitude=2&type=cat').expect(400, { error: 'missing_device_id' });
         expect(calls).toHaveLength(0);
+    });
+});
+
+describe('one record as it is shown', () => {
+    const notice = { id: ANIMAL, type: 'cat', status: 'recently_seen', condition: 'possibly_lost_pet', description: '2016年6月25日在台北市中正路249巷9號走失', district: '大安區', latitude: 25.033964, longitude: 121.564468,
+        lastSeenAt: '2026-12-20T00:00:00.000Z', comments: [{ id: '1', body: '請打 0912-345-678' }, { id: '2', body: '我的 0912-345-678', isMine: true }] };
+    test('somebody else\'s: when it was lost, no house number, no phone number, about 100 metres; the visitor\'s own as they wrote it', async () => {
+        const { request } = await setup(() => answer(notice));
+        for (const device of [null, DEVICE]) {
+            const call = request.get(`/app/animals/${ANIMAL}`); if (device) call.set('x-device-id', device);
+            const { body } = await call.expect(200);
+            expect(body).toMatchObject({ notice: true, lostDate: '2016-06-25', old: true, description: '2016年6月25日在台北市中正路249巷走失', latitude: 25.034, longitude: 121.564 });
+            expect(body.comments.map(comment => comment.body)).toEqual(['請打 ○○', '我的 0912-345-678']);
+        }
+        const mine = await setup(() => answer({ ...notice, isMine: true }));
+        expect((await mine.request.get(`/app/animals/${ANIMAL}`).set('x-device-id', DEVICE).expect(200)).body).toMatchObject({ description: notice.description, latitude: 25.033964, longitude: 121.564468, old: true });
+    });
+    test('the visitor\'s own list is passed on untouched, animals nearby are not', async () => {
+        const { request } = await setup(() => answer([{ ...notice, distanceMeters: 12 }]));
+        expect((await request.get('/app/me/animals').set('x-device-id', DEVICE).expect(200)).body[0]).toEqual({ ...notice, distanceMeters: 12 });
+        expect((await request.get('/app/animals/nearby?latitude=25&longitude=121&type=cat').set('x-device-id', DEVICE).expect(200)).body[0]).toMatchObject({ distanceMeters: 12, latitude: 25.034, description: '2016年6月25日在台北市中正路249巷走失' });
     });
 });
 

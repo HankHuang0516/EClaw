@@ -1,5 +1,4 @@
-/* Settings for the Stray Map web page: language, the animals this browser marked, feedback to the admin hub, and
-   the sponsorship note. */
+/* Settings for the Stray Map web page: language, the animals this browser marked, and feedback to the admin hub. */
 (() => {
     'use strict';
     const ENDPOINT = '/api/aihankapps/stray-map/feedback';
@@ -158,9 +157,6 @@
         node('p', 'hint', form, { id: 'sm-feedback-hint', class: 'note' });
         const button = node('button', 'submit', form, { type: 'submit' });
         const status = node('p', null, form, { role: 'status', 'aria-live': 'polite' });
-
-        const support = node('section', null, box, { class: 'sm-support' }); node('h2', 'support', support);
-        ['promise', 'funds'].forEach(key => node('p', key, support, { class: 'note' }));
 
         let pending = null, delay = 1000, timer = null, guarding = false, skipGuard = false, statusKey = null, conflicts = 0;
         const setStatus = key => { statusKey = key; status.textContent = key ? t(key) : ''; };

@@ -25,9 +25,9 @@
     const T = window.StrayMapLanguage, Regions = window.StrayMapRegions;
     const $ = id => document.getElementById(id);
     const el = {
-        cards: $('cards'), status: $('status'), announce: $('announce'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
+        cards: $('cards'), status: $('status'), announce: $('announce'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'), older: $('older'), olderText: $('older-text'), cardsTitle: $('cards-title'),
         mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
-        mapExtra: $('map-extra'), sentinel: $('sentinel'), mapFrame: document.querySelector('.map-frame'), line: $('region-line'),
+        mapExtra: $('map-extra'), sentinel: $('sentinel'), marksList: $('marks-list'), mapFrame: document.querySelector('.map-frame'), line: $('region-line'),
         notice: $('map-notice'), noticeText: $('map-notice-text'), noticeGo: $('map-notice-go'),
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
@@ -58,7 +58,8 @@
             shown: Number.isInteger(sm.shown) && sm.shown >= GRID_BATCH && sm.shown <= 20000 ? sm.shown : GRID_BATCH,
             listY: offset(sm.listY), mapY: offset(sm.mapY),
             view: sm.view && [sm.view.lat, sm.view.lng, sm.view.zoom].every(Number.isFinite) ? { lat: sm.view.lat, lng: sm.view.lng, zoom: sm.view.zoom } : null,
-            away: ['step', 'on'].includes(sm.away) ? sm.away : '',
+            away: ['step', 'on'].includes(sm.away) ? sm.away : '', old: sm.old === true,
+            marksShown: Number.isInteger(sm.marksShown) && sm.marksShown > 0 && sm.marksShown <= 300 ? sm.marksShown : 0,
             // At most one region sheet with one photo on top of it.
             layers: [found.find(layer => layer.t === 'region'), found.find(layer => layer.t === 'card')].filter(Boolean),
         };
@@ -70,6 +71,8 @@
     let listY = saved ? saved.listY : 0, mapY = saved ? saved.mapY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
     // 'step' in the history entry made by "see the whole world", so Back leads home from it; 'on' in entries made after it.
     let away = saved ? saved.away : '';
+    // Whether what is older than 90 days, or has no date, is on the map, in the list and in the numbers too.
+    let old = saved ? saved.old : false, marksShown = saved ? saved.marksShown : 0;
     let pendingScroll = saved ? (mode === 'list' ? listY : mapY) : null;
 
     let items = [], filtered = [], cursor = null, clockSkew = 0, lastUpdated = null, failureAt = null;
@@ -88,7 +91,7 @@
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
     function snapshot() {
-        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, away, view: map ? map.getView() : view,
+        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, away, old, marksShown: window.StrayMapList?.state().shown || marksShown, view: map ? map.getView() : view,
             layers: layers.map(layer => layer.t === 'region' ? { t: 'region', keys: [...layer.keys] } : { t: 'card', id: layer.id }) };
     }
     // Safari refuses more than 100 history writes in 30 seconds. A refused write must not break the page, and a
@@ -103,7 +106,8 @@
     // Puts the page where the current view was left. A list with no cards yet is put there when they arrive.
     function placeScroll() {
         const y = mode === 'list' ? listY : mapY;
-        if (mode === 'list' && !lastUpdated) { pendingScroll = y; return; }
+        // The top of the list needs no waiting for; waiting would only pull back a visitor who has scrolled meanwhile.
+        if (mode === 'list' && y > 0 && !listReady()) { pendingScroll = y; return; }
         pendingScroll = null; window.scrollTo(0, y);
     }
     // Not while a photo covers the page, and not while a saved position is still waiting for its cards to arrive.
@@ -270,7 +274,7 @@
             text = [card.id, card.source?.reference, card.title, card.description, card.type, card.animalKind, card.source?.label,
                 ...(kind ? T.labels(kind[0]) : []), ...(type ? T.labels(type) : []), ...(key ? Regions.searchTerms(key) : []),
                 ...(Array.isArray(card.identifyingFeatures) ? card.identifyingFeatures.map(feature => feature?.label) : [])]
-                .map(clean).filter(Boolean).join('\n').toLocaleLowerCase();
+                .map(clean).filter(Boolean).join('\n').toLocaleLowerCase().replace(/臺/g, '台');
             haystacks.set(card.id, text);
         }
         return text;
@@ -282,7 +286,7 @@
     function soughtId() { const layer = cardLayer(); return layer && !items.some(card => card.id === layer.id) ? layer.id : ''; }
     const wantedPages = () => soughtId() && cursor ? MAX_PAGES : basePages();
     function applyFilters() {
-        const query = filters.search.trim().toLocaleLowerCase();
+        const query = filters.search.trim().toLocaleLowerCase().replace(/臺/g, '台');
         filtered = items.filter(card => (!filters.region || Regions.key(card) === filters.region) &&
             (!filters.kind || card.animalKind === filters.kind) && (!query || haystack(card).includes(query)));
     }
@@ -301,24 +305,46 @@
             el.region.dataset.signature = regionSignature;
         }
         el.region.value = filters.region;
-        const kinds = Object.keys(KINDS).filter(kind => kind === filters.kind || items.some(card => card.animalKind === kind));
+        // The kinds among the photo cards and among the animals on the map.
+        const marked = window.StrayMapMarks?.kinds() || window.StrayMapList?.state().kinds || [];
+        const kinds = Object.keys(KINDS).filter(kind => kind === filters.kind || marked.includes(kind) || items.some(card => card.animalKind === kind));
         const kindSignature = `${T.locale}|${kinds.join(',')}`;
         if (el.kinds.dataset.signature !== kindSignature) {
             el.kinds.replaceChildren(chip('', T.t('all')), ...kinds.map(kind => chip(kind, `${KINDS[kind][1]} ${T.t(KINDS[kind][0])}`)));
             el.kinds.dataset.signature = kindSignature;
         }
+        renderOlder();
         for (const node of el.kinds.children) node.setAttribute('aria-pressed', String(node.dataset.kind === filters.kind));
     }
 
+    // "Also show older notices", with how many of those there are on the map, or in the list.
+    function renderOlder() {
+        const list = mode === 'list' ? window.StrayMapList?.state() : null, marks = mode === 'map' && map ? window.StrayMapMarks?.inView() : null;
+        const count = list ? (list.known ? list.older : null) : marks && marks.state === 'ready' ? marks.older : null;
+        el.older.setAttribute('aria-checked', String(old));
+        if (count === null && el.olderText.textContent && el.olderText.dataset.locale === T.locale && (marks?.state === 'loading' || list)) return;   // for the moment until the answer comes
+        el.olderText.textContent = count === null ? T.t('olderToggle') : T.t('olderToggleCount', { count: number(count) }); el.olderText.dataset.locale = T.locale;
+    }
+
     // ---- status line: the count always equals what the grid, map and sheets show ----
-    // The list holds the photo cards. The map also holds the animals App users marked, so over the map the line counts
+    // The list holds the animals of the map's area and the photo cards, and says how many of each. Over the map the line counts
     // what is on screen, both kinds, and then the whole world's number, or, while the
     // server is still counting, the photo cards that are not on screen. It never puts a number on what it could not
     // read, says "or more" when the source sent only the newest of a longer list, and names no country for the marked
     // animals: they come with a spot, not with a country.
-    let lastCounts = null;
+    let lastCounts = null, lastListCounts = null;
     function countParts() {
         const cards = [filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : T.t('photosCount', { count: countText(items.length) })];
+        const list = mode === 'list' ? window.StrayMapList?.state() : null;
+        if (list?.waiting && lastListCounts) return lastListCounts;   // for the moment until this question is answered
+        if (list?.known) {
+            const parts = [];
+            if (filters.search.trim()) parts.push(T.t('foundCount', { count: countText(list.total) }));
+            else if (list.total) parts.push(T.t(list.partial ? 'hereAtLeast' : 'hereCount', { count: countText(list.total) }));
+            else if (!filtered.length) parts.push(T.t('hereNone'));
+            if (filtered.length) parts.push(T.t('photosCount', { count: countText(filtered.length) }));
+            return lastListCounts = parts;
+        }
         const marks = map && mode === 'map' ? window.StrayMapMarks?.inView() : null;
         if (!marks || marks.state === 'failed') return cards;
         if (marks.state === 'loading') return lastCounts || cards;   // for the moment until the answer for this view comes
@@ -361,6 +387,7 @@
         sync(el.cards, filtered.slice(0, shown), gridCard);
         el.empty.hidden = filtered.length > 0 || !lastUpdated || unknownList();
         el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
+        if (window.StrayMapList?.state().known) el.empty.hidden = true;   // the list above says it
         el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && manualPages < MAX_PAGES);
         el.more.disabled = reading;
     }
@@ -480,7 +507,7 @@
             else if (!waiting) {
                 if (filtering()) line = filtered.length ? T.t('emptyFiltered') : '';   // with none anywhere, the note under the map says it
                 // The newest of a longer list has none here: older ones may still be, so the words are about new ones.
-                else if (marks.state === 'ready' && !cursor) line = T.t(marks.partial ? 'homeQuiet' : 'homeEmpty');
+                else if (marks.state === 'ready' && !cursor) line = T.t(marks.partial || marks.older ? 'homeQuiet' : 'homeEmpty');
                 if (!map.worldInView()) button = worldButton(marks);
             }
         }
@@ -817,7 +844,8 @@
         namedCountries = new Set(items.map(Regions.key).filter(key => Regions.split(key).sub).map(key => Regions.split(key).country));
         renderControls(); applyFilters(); renderGrid();
         // The animals marked by App users follow the same search and kind, on the same map.
-        window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search });
+        window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search, old });
+        el.cardsTitle.dataset.none = String(!filtered.length); showList();
         if (map && mode === 'map') map.setItems(filtered);
         renderStatus(); renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
         if (!lastRead || failureAt || reading) return;
@@ -826,7 +854,27 @@
         // An open photo whose time ran out before any read spoke about it: ask now instead of leaving it waiting.
         else if (detailState === 'waiting' && Date.now() - lastAttemptAt > STALE_MS) void update();
     }
+    // The list shows the area the map shows; without a map, the visitor's own country. A region chosen from the menu is
+    // a region of the photo cards: the marked animals do not say which one they are in.
+    let listBox = null;
+    function showList() {
+        if (mode !== 'list' || filters.region) { window.StrayMapList?.show(null); if (mode === 'list') el.marksList.hidden = true; return; }
+        if (map && !el.mapView.hidden) listBox = null;
+        listBox ||= areaShown();
+        window.StrayMapList?.show({ box: listBox, kind: filters.kind, search: filters.search.trim().toLocaleLowerCase(), old }, listStarted ? undefined : marksShown || undefined);
+        listStarted = true;
+    }
+    let listStarted = false;
+    function areaShown() {
+        const bounds = map && map.leaflet.getSize().x ? map.leaflet.getBounds() : null, [[south, west], [north, east]] = bounds
+            ? [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]] : view ? around(view) : Regions.bounds(home);
+        const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180, round = value => Math.round(value * 1000) / 1000;
+        return { south: round(Math.max(-90, south)), north: round(Math.min(90, north)), ...(east - west >= 360 ? { west: -180, east: 180 } : { west: round(wrap(west)), east: round(wrap(east)) }) };
+    }
+    // The area a remembered view of the map stood for, when the map itself is not there yet.
+    function around({ lat, lng, zoom }) { const width = Math.min(360, el.listView.clientWidth * 360 / (256 * 2 ** zoom)), height = Math.min(170, width); return [[lat - height / 2, lng - width / 2], [lat + height / 2, lng + width / 2]]; }
     function applyMode(next) {
+        if (next === 'list' && mode === 'map') listBox = areaShown();
         mode = next === 'list' || mapState === 'failed' ? 'list' : 'map';
         el.mapView.hidden = mode !== 'map'; el.listView.hidden = mode !== 'list';
         el.showMap.setAttribute('aria-pressed', String(mode === 'map')); el.showList.setAttribute('aria-pressed', String(mode === 'list'));
@@ -877,9 +925,10 @@
             return { cards: json.cards, nextCursor: json.nextCursor, served };
         } finally { clearTimeout(timer); signal.removeEventListener('abort', cancel); }
     }
+    const listReady = () => Boolean(lastUpdated) && window.StrayMapList?.state().settled !== false;
     function restoreScroll() {
         if (pendingScroll === null) return;
-        if (mode === 'list' && !lastUpdated) return;   // wait until there are cards to scroll to
+        if (mode === 'list' && !listReady()) return;   // wait until there is something to scroll to
         const y = pendingScroll; pendingScroll = null;
         window.scrollTo(0, y);
     }
@@ -933,9 +982,11 @@
         if (mode === 'map' && filters.region) map?.focus(filters.region);
     });
     el.more.addEventListener('click', loadMore);
+    el.older.addEventListener('click', () => { old = !old; render(); save(); });
+    document.addEventListener('straymap:list', () => { try { renderControls(); renderStatus(); restoreScroll(); } catch (error) { console.error(error); } saveSoon(); });
     el.noticeGo.addEventListener('click', pressNotice);
     document.addEventListener('straymap:marks', () => {
-        try { renderStatus(); renderMapNotes(); renderNotice(); } catch (error) { console.error(error); }   // as in paint()
+        try { renderControls(); renderStatus(); renderMapNotes(); renderNotice(); } catch (error) { console.error(error); }   // as in paint()
     });
     // Each close button closes its own layer and nothing else. A sheet that is already fading still takes the tap,
     // so the second tap of a double tap neither closes the layer underneath nor lands on whatever is behind it.
@@ -998,6 +1049,8 @@
     if ('IntersectionObserver' in window) {
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
+            // What was seen may be from before the photos were laid out: only an end that is near now asks for more.
+            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) return;
             if (shown >= filtered.length) { loadMore(); return; }
             shown += GRID_BATCH;
             // Cards the visitor has scrolled to are cards they asked for: later reads keep bringing that many.

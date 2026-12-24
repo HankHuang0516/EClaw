@@ -21,6 +21,7 @@ const { randomUUID } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const multer = require('multer');
 const { createIndex } = require('./aihankapps-stray-map-index');
+const { honest, isOld, mask } = require('./aihankapps-stray-map-text');
 
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
 const USER_AGENT = 'aihankapps-stray-map-web/1 (+https://eclawbot.com/AiHankApps/stray-map/)';
@@ -248,7 +249,8 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const reads = limit(visitorPerMinute * 2, 'read'), writes = limit(visitorPerMinute, 'write');
         const photos = limit(Math.max(1, Math.round(visitorPerMinute / 4)), 'photo');
         router.use((req, res, next) => {
-            if (req.method === 'GET' || req.method === 'HEAD') return reads(req, res, next);
+            // A question whose words must not be in an address is still a question.
+            if (req.method === 'GET' || req.method === 'HEAD' || ['/animals/view', '/animals/list'].includes(req.path)) return reads(req, res, next);
             if (req.path.startsWith('/uploads')) return photos(req, res, next);
             return writes(req, res, next);
         });
@@ -400,7 +402,11 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     }
     // The newest animals of an area: all of them for a small one, those among the world's newest 1000 for a large one.
     async function newest({ west, south, east, north }) {
-        const world = await shared(lists, 'world', () => index.inTurn(() => area(-180, -90, 180, 90)));
+        const world = await shared(lists, 'world', () => index.inTurn(async () => {
+            const at = now(), answer = await area(-180, -90, 180, 90);
+            index.learn(answer.animals, at);   // so a list or a search has something to answer with from the first moment
+            return answer;
+        }));
         let source = world, partial = false;
         if (world.full) {
             const span = east >= west ? east - west : east + 360 - west;
@@ -411,7 +417,22 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
                 catch (_) { partial = true; }
             } else partial = true;
         }
-        return { animals: source.animals.filter(animal => inside(animal, west, south, east, north)), partial };
+        return { animals: source.animals.filter(animal => inside(animal, west, south, east, north)).map(asShown), partial };
+    }
+    // Everything this page is given about an animal goes through here: no house numbers, no phone numbers, the place to
+    // about 100 metres, and how long ago the animal was really lost (aihankapps-stray-map-text.js).
+    function asShown(animal) {
+        if (!Number.isFinite(animal?.latitude) || !Number.isFinite(animal?.longitude)) return animal;
+        const { record, time } = honest(animal, now());
+        return { ...record, old: isOld(time, now()) };
+    }
+    // One record. The visitor's own keeps its words and its exact place: they wrote it, and the page compares it with
+    // what they sent. What others wrote below it is shown without ways to reach a person.
+    function detailShown(result) {
+        if (result.status !== 200 || !SHAPES.record(result.body)) return result;
+        const { body } = result, shown = asShown(body);
+        const comments = Array.isArray(body.comments) ? body.comments.map(comment => (comment && !comment.isMine ? { ...comment, body: mask(comment.body) } : comment)) : body.comments;
+        return { ...result, body: { ...shown, ...(body.isMine ? { description: body.description, district: body.district, latitude: body.latitude, longitude: body.longitude } : {}), ...(comments ? { comments } : {}) } };
     }
     router.get('/animals', async (req, res) => {
         const box = areaOf(req);
@@ -422,14 +443,40 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     // every animal and answers with counts where there are too many to send. While it is still reading, or cannot, this
     // answers what /animals does, and says how soon to ask again.
     const index = createIndex({ now, ...indexOptions, read: async (box, extra) => (await area(box.west, box.south, box.east, box.north, extra)).animals });
-    router.get('/animals/view', async (req, res) => {
-        const box = areaOf(req), zoom = finite(req.query.zoom, 0, 22), kind = req.query.kind === undefined ? '' : req.query.kind;
-        if (!box || zoom === null || !['', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'OTHER'].includes(kind)) return res.status(400).json({ error: 'validation_error' });
+    const KIND = ['', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'OTHER'];
+    // The words of a search come in the body of a request, never in its address, which is what logs keep; nothing here
+    // writes them down. Each comes with the types of animal it is a name for.
+    function wordsOf(value) {
+        if (value === undefined) return [];
+        if (!Array.isArray(value) || value.length > 8) return null;
+        const words = value.map(word => ({ text: text(word && word.text, 60), types: Array.isArray(word && word.types) ? word.types : [] }));
+        return words.every(word => word.text && word.types.length <= 80 && word.types.every(type => ANIMAL_TYPE.test(String(type)))) ? words : null;
+    }
+    async function answerView(res, source) {
+        const box = areaOf({ query: source }), zoom = finite(source.zoom, 0, 22), kind = source.kind === undefined ? '' : source.kind, words = wordsOf(source.words);
+        if (!box || zoom === null || !KIND.includes(kind) || words === null) return res.status(400).json({ error: 'validation_error' });
         let whole = null;
-        try { whole = await index.view({ ...box, zoom, kind }); } catch (_) { /* as before the index existed */ }
-        if (whole) return res.json({ complete: true, ...whole, refreshSeconds: whole.world === null && index.warming() ? 20 : 60 });
-        try { return res.json({ complete: false, ...await newest(box), cells: [], total: null, world: null, refreshSeconds: index.warming() ? 4 : 60 }); }
+        try {
+            if (words.length && !index.size()) await newest(box);
+            whole = await index.view({ ...box, zoom, kind, words });
+        } catch (_) { /* as before the index existed */ }
+        if (whole) return res.json({ ...whole, refreshSeconds: whole.complete && !(whole.world === null && index.warming()) ? 60 : index.warming() ? (whole.complete ? 20 : 4) : 60 });
+        try { return res.json({ complete: false, ...await newest(box), cells: [], total: null, older: null, world: null, worldOlder: null, kinds: null, refreshSeconds: index.warming() ? 4 : 60 }); }
         catch (error) { return trouble(res, error); }
+    }
+    router.get('/animals/view', (req, res) => answerView(res, { ...req.query, words: undefined }));
+    router.post('/animals/view', (req, res) => answerView(res, req.body && typeof req.body === 'object' ? req.body : {}));
+    // A page of the list: the animals of an area, or of the world without one, newest first.
+    router.post('/animals/list', async (req, res) => {
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const box = body.west === undefined ? null : areaOf({ query: body }), kind = body.kind === undefined ? '' : body.kind, words = wordsOf(body.words);
+        const offset = body.offset === undefined ? 0 : finite(body.offset, 0, 100000), limit = body.limit === undefined ? 30 : finite(body.limit, 1, 300);
+        if ((body.west !== undefined && !box) || !KIND.includes(kind) || words === null || !Number.isInteger(offset) || !Number.isInteger(limit)) return res.status(400).json({ error: 'validation_error' });
+        try {
+            if (!index.size()) await newest(box || { west: -180, south: -90, east: 180, north: 90 });
+            const page = await index.list({ box, kind, words, old: body.old === true, offset, limit });
+            return res.json({ ...page, refreshSeconds: page.complete ? 60 : index.warming() ? 4 : 60 });
+        } catch (error) { return trouble(res, error); }
     });
     router.get('/animals/nearby', async (req, res) => {
         const device = needDevice(req, res); if (!device) return undefined;
@@ -437,7 +484,10 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const type = String(req.query.type || '');
         if (latitude === null || longitude === null || !ANIMAL_TYPE.test(type)) return res.status(400).json({ error: 'validation_error' });
         const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude), type, radiusMeters: '50' });
-        try { return reply(res, await call('GET', `/v1/animals/nearby?${query}`, { device }), 'list'); } catch (error) { return trouble(res, error); }
+        try {
+            const result = await call('GET', `/v1/animals/nearby?${query}`, { device });
+            return reply(res, result.status === 200 && SHAPES.list(result.body) ? { ...result, body: result.body.map(asShown) } : result, 'list');
+        } catch (error) { return trouble(res, error); }
     });
     router.get('/animals/:id', async (req, res) => {
         const id = String(req.params.id || '');
@@ -445,13 +495,13 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         const device = deviceOf(req);
         try {
             // A visitor with their own device id sees their own photos that are still waiting for review.
-            if (device) return reply(res, await call('GET', `/v1/animals/${id.toLowerCase()}`, { device }), 'record');
+            if (device) return reply(res, detailShown(await call('GET', `/v1/animals/${id.toLowerCase()}`, { device })), 'record');
             const key = id.toLowerCase();
             const result = await shared(sharedDetails, key, () => call('GET', `/v1/animals/${key}`, { device: viewerDevice }));
             // Only a record, or the word that it is gone, is kept for everyone; a busy, failed or unreadable read is
             // asked again.
             if (result.status !== 404 && !(result.status === 200 && SHAPES.record(result.body))) sharedDetails.delete(key);
-            return reply(res, result, 'record');
+            return reply(res, detailShown(result), 'record');
         } catch (error) { return trouble(res, error); }
     });
     router.get('/me/animals', async (req, res) => {
