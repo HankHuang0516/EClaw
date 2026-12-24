@@ -53,7 +53,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       try{await client.query('ROLLBACK');}catch(_){}
       released=true;client.release();
       if(/halted/.test(e.message)){
-        try{await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt',actor,e.message,sourceId]);}catch(_){}
+        await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt',actor,e.message,sourceId]);
       }
       throw e;
     }finally{if(!released)client.release();}
@@ -73,7 +73,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       released=true;client.release();
       if(/halted/.test(e.message))
         await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt_'+source,'system',e.message,env]);
-      if(source==='startup')return{halted:true};
+      if(source==='startup'&&/halted/.test(e.message))return{halted:true};
       throw e;
     }finally{if(!released)client.release();}
   }
@@ -86,7 +86,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
   async function readonlyView(){
     let coop,version,halted=false;
     try{({coop,version}=await verifiedRead('read'));}
-    catch(e){halted=true;coop=createCoop(undefined,config);version=0;}
+    catch(e){if(!/halted/.test(e.message))throw e;halted=true;coop=createCoop(undefined,config);version=0;}
     return Object.freeze({env,version,halted,members:JSON.parse(coop.serialize()).members.map(([id,m])=>({id,left:m.left,...coop.balance(id)}))});
   }
   async function runMonthly(now=new Date(),actor='scheduler'){
