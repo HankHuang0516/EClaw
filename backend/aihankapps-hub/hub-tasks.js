@@ -72,7 +72,7 @@
     TASK_TAKEN:'這件任務已有人接手。', TASK_NOT_FOUND:'找不到這件任務。', TASK_SHAPE:'有欄位缺漏或格式不符。',
     TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。',
     TASK_ATTACHMENT_TYPE:'只收 png、jpg、webp 圖片，而且內容要是真的圖片。',
-    TASK_ATTACHMENT_SIZE:'圖片太大，單張最多 2 MB。', TASK_ATTACHMENT_LIMIT:'這張卡的附件已達 20 張上限。'
+    TASK_ATTACHMENT_SIZE:'圖片太大，單張最多 2 MB。', TASK_ATTACHMENT_LIMIT:'這張卡的附件已經滿了，舊圖片滿 3 天搬走後會再空出來。'
   };
   const button = (text, fn, style='btn') => {
     const b = node('button', style, text);
@@ -147,6 +147,64 @@
     return el;
   }
 
+  // Clips on routine cards. Nothing is downloaded until play is pressed; covers load when they scroll into view.
+  const VIDEO='video/mp4', VIDEO_PAGE=20;
+  const stemOf=name=>String(name||'').replace(/\.[^.]+$/,'').toLowerCase();
+  // Where a note mentions an attachment, as #12, 附件 12 or its link, or by the sender's file name; -1 when it does not.
+  const mentionAt=(note,a,actor)=>{
+    const byId=note.search(new RegExp('(?:[#＃/]|附件)\\s*'+a.id+'(?!\\d)'));
+    return byId<0 && a.filename && a.uploadedBy===actor ? note.indexOf(a.filename) : byId;
+  };
+  // Cover: a picture the sender gave the same name (clip.mp4 + clip.jpg), else the first picture of the note about the clip.
+  function coverOf(clip,pictures,events){
+    const same=pictures.filter(p=>p.uploadedBy===clip.uploadedBy && stemOf(p.filename)===stemOf(clip.filename));
+    if(same.length) return same.reduce((a,b)=>Math.abs(b.id-clip.id)<Math.abs(a.id-clip.id)?b:a);
+    for(const ev of events){
+      const note=typeof ev.note==='string'?ev.note:'';
+      if(!note || mentionAt(note,clip,ev.actor)<0) continue;
+      const found=pictures.map(p=>[mentionAt(note,p,ev.actor),p]).filter(x=>x[0]>=0).sort((a,b)=>a[0]-b[0])[0];
+      if(found) return found[1];
+    }
+    return null;
+  }
+  function videoSection(clips,pictures,events,hrefOf,cleared){
+    const root=node('section','task-videos'), grid=node('div','task-video-grid');
+    root.setAttribute('aria-label','影片');
+    root.append(node('h3','','影片'+(clips.length?'（'+clips.length+' 支）':'')),
+      node('p','task-board-meta','影片只留 3 天。'+(cleared?'之前交的 '+cleared+' 支已經滿 3 天清掉。':'')));
+    const covers=typeof window.IntersectionObserver==='function' ? new window.IntersectionObserver(entries=>{
+      for(const entry of entries) if(entry.isIntersecting){entry.target.poster=entry.target.dataset.cover;covers.unobserve(entry.target);}
+    },{rootMargin:'200px'}) : null;
+    const player=clip=>{
+      const item=node('figure','task-video'), el=node('video');
+      el.controls=true; el.preload='none'; el.playsInline=true; el.src=hrefOf(clip);
+      el.setAttribute('aria-label','影片 '+(clip.filename||''));
+      const cover=coverOf(clip,pictures,events);
+      if(cover){ if(covers){el.dataset.cover=hrefOf(cover);covers.observe(el);} else el.poster=hrefOf(cover); }
+      el.addEventListener('play',()=>{for(const other of grid.querySelectorAll('video')) if(other!==el) other.pause();});
+      const problem=node('p','task-form-error'); problem.setAttribute('role','alert');
+      el.addEventListener('error',()=>{problem.textContent='播不出來：可能剛滿 3 天清掉了，或網路斷了。';});
+      const about=node('figcaption');
+      about.append(node('strong','',clip.filename||'影片'),
+        node('span','',person(clip.uploadedBy,'未確認')),
+        node('span','',Number.isFinite(clip.createdAt)?time.format(clip.createdAt):'時間未確認'));
+      item.append(el,about,problem);
+      return item;
+    };
+    const newest=[...clips].sort((a,b)=>b.id-a.id);
+    let shown=0;
+    const more=button('',()=>{const first=shown; paint(); grid.children[first]?.querySelector('video').focus({preventScroll:true});},'btn task-video-more');
+    const paint=()=>{
+      for(const clip of newest.slice(shown,shown+VIDEO_PAGE)) grid.append(player(clip));
+      shown=Math.min(shown+VIDEO_PAGE,newest.length);
+      more.hidden=shown>=newest.length;
+      more.textContent='看更多（還有 '+(newest.length-shown)+' 支）';
+    };
+    paint();
+    root.append(grid,more);
+    return root;
+  }
+
   function mount(el) {
     const controller = new AbortController();
     let tasks = [], selected = 'open', opener, detailSeq = 0, schedQ = '', schedFilter = 'all';
@@ -172,7 +230,7 @@
     const tabs=node('div','task-mobile-tabs'), board=node('div','task-board-grid');
     tabs.setAttribute('role','group'); tabs.setAttribute('aria-label','任務階段');
     const dialog=node('dialog','task-drawer');
-    dialog.addEventListener('close',()=>{++detailSeq; if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
+    dialog.addEventListener('close',()=>{++detailSeq; for(const v of dialog.querySelectorAll('video')) v.pause(); if(opener && opener.isConnected) opener.focus(); else toolbar.querySelector('button')?.focus();});
     // #83 點背景關閉（Esc 與關閉按鈕本來就有）；點視窗內容不關。
     dialog.addEventListener('click',e=>{if(e.target===dialog) dialog.close();});
     // 失權清除：關閉任務卡視窗並清空內容，任務詳情不留在隱藏的 dialog 裡；
@@ -500,13 +558,15 @@
         for(const [label,value] of [['需求',t.requirements],['完成條件',t.acceptance],['程式庫',t.repo],['合併版本',t.mergeSha],['驗證證據',t.evidence]]){
           if (typeof value === 'string' && value.trim()) body.append(node('h3','',label),window.HubLinkify.paragraph('task-multiline',value));
         }
-        const attachments=Array.isArray(data.attachments)?data.attachments:[];
+        const every=(Array.isArray(data.attachments)?data.attachments:[]).filter(a=>Number.isSafeInteger(a.id));
+        const attachments=every.filter(a=>a.mime!==VIDEO), clips=every.filter(a=>a.mime===VIDEO);
+        const hrefOf=a=>endpoint+'/'+encodeURIComponent(id)+'/attachments/'+encodeURIComponent(a.id);
+        if(clips.length || data.clearedVideos>0) body.append(videoSection(clips,attachments,events,hrefOf,data.clearedVideos));
         body.append(node('h3','','附件截圖'+(attachments.length?'（'+attachments.length+' 張）':'')));
         if(attachments.length){
           const grid=node('div','task-attachments');
           for(const attachment of attachments){
-            if(!Number.isSafeInteger(attachment.id)) continue;
-            const href=endpoint+'/'+encodeURIComponent(id)+'/attachments/'+encodeURIComponent(attachment.id);
+            const href=hrefOf(attachment);
             const link=node('a','task-attachment');
             link.href=href; link.target='_blank'; link.rel='noopener noreferrer';
             link.title='點開看大圖：'+(attachment.filename||'附件');
@@ -516,7 +576,7 @@
             grid.append(link);
           }
           body.append(grid);
-        } else body.append(node('p','task-board-meta','目前沒有附件。'));
+        } else body.append(node('p','task-board-meta','目前沒有截圖。'));
         if(!readOnly&&!['accepted','cancelled'].includes(t.status)){
           const uploadForm=node('form','task-form');
           const uploadPhoto=window.HubPhoto.create({maxBytes:2*1024*1024,maxCount:10});
