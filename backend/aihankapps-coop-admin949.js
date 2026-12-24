@@ -343,12 +343,18 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       if (b.approved && identity.id !== 'muse-1')
         return deny(identity, 'backfill_approved', 'cannot_impersonate_muse_1');
       // 補登逐筆對回 #954（Dot 必修3）：原始手記來源連結與事件時間必填保存
-      if (!isId(b.sourceUrl) || !isId(b.occurredAt) || Number.isNaN(Date.parse(b.occurredAt)))
+      if (!isId(b.sourceUrl) || !isId(b.occurredAt))
         return err(400, 'source_url_and_occurred_at_required');
+      // 未來事件拒絕（Dot event23702 必修1）：只收帶時區 ISO 時間、
+      // 不得晚於現在（容忍 5 分鐘時鐘誤差），不能提前給點。
+      const occurredMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(b.occurredAt)
+        ? Date.parse(b.occurredAt) : NaN;
+      if (Number.isNaN(occurredMs)) return err(400, 'occurred_at_untrusted_format');
+      if (occurredMs > now() + 5 * 60 * 1000) return err(400, 'future_event_not_allowed');
       // 合格回饋補登必記核准理由（Dot event23513 必修2），缺理由拒絕不加點
       if (b.kind === 'feedback' && b.approved && !(isId(b.reason) && b.reason.trim()))
         return err(400, 'reason_required');
-      return mutate(identity, `backfill:${b.kind || ''}`,
+      const backfillResult = await mutate(identity, `backfill:${b.kind || ''}`,
         { reason: isId(b.reason) ? b.reason.slice(0, 200) : `backfill ${b.kind || ''}`,
           sourceId: (isId(b.sourceUrl) && b.sourceUrl.slice(0, 500))
             || b.workId || b.commentId || b.memberId || null },
@@ -358,6 +364,21 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
             reviewedBy: identity.id, reviewReason: isId(b.reason) ? b.reason.slice(0, 200) : null };
           const recordedAt = new Date(now()).toISOString();
           const at = new Date(b.occurredAt).toISOString();
+          // 時間先後驗證（Dot event23702 必修2）：入會/刊出時間取狀態，
+          // 缺狀態時退回帳本入會/扣點流水時間，皆無則視為無法驗證。
+          const state = JSON.parse(coop.serialize());
+          const joinedMs = (id) => {
+            const m = (state.members || []).find(([k]) => k === id);
+            if (m && m[1].joinedAt) return Date.parse(m[1].joinedAt);
+            const g = coop.ledger().find(e => e.type === 'grant' && e.reason === 'join' && e.memberId === id);
+            return g ? Date.parse(g.at) : null;
+          };
+          const approvedMs = (workId) => {
+            const sub = (state.submissions || []).find(([k]) => k === workId);
+            if (sub && sub[1].approvedAt) return Date.parse(sub[1].approvedAt);
+            const sp = coop.ledger().find(e => e.type === 'spend' && e.workId === workId);
+            return sp ? Date.parse(sp.at) : null;
+          };
           // 證據不可覆寫（Dot event23513 必修1）：鍵＝事件類型＋穩定識別鍵；
           // 原樣重送冪等，內容衝突拒絕並保留原證據。
           const claimProvenance = (key) => {
@@ -393,6 +414,9 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           if (b.kind === 'submission') {
             if (!isId(b.memberId) || !isId(b.workId)) return err(400, 'member_work_required');
             if (b.approved && !isId(b.reason)) return err(400, 'reason_required');
+            const authorJoined = joinedMs(b.memberId);
+            if (authorJoined !== null && occurredMs < authorJoined)
+              return err(409, 'event_before_join');
             const conflict = claimProvenance(`submission:${b.workId}`);
             if (conflict) return conflict;
             const prevStatus = submissionStatus(coop, b.workId);
@@ -412,6 +436,12 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           if (b.kind === 'feedback') {
             if (!isId(b.memberId) || !isId(b.workId) || !isId(b.commentId))
               return err(400, 'ids_required');
+            const fbJoined = joinedMs(b.memberId);
+            if (fbJoined === null || occurredMs < fbJoined)
+              return err(409, 'event_before_join');
+            const workApproved = approvedMs(b.workId);
+            if (workApproved === null || occurredMs < workApproved)
+              return err(409, 'event_before_publication');
             const conflict = claimProvenance(`feedback:${b.commentId}`);
             if (conflict) return conflict;
             if (submissionStatus(coop, b.workId) !== 'approved')
@@ -437,6 +467,17 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           }
           return err(400, 'kind_required');
         });
+      // 月結後補登補發（Dot event23702 必修3）：歷史入會補登成功後
+      // 立即冪等重核月加點（runMonthly 本身冪等、入會當月不疊加），
+      // 不等下個月；重送原樣補登也可重試補發，不重複加點。
+      if (b.kind === 'join' && backfillResult.status === 200
+        && typeof store.runMonthly === 'function') {
+        try {
+          const m = await store.runMonthly(new Date(now()), identity.id);
+          return ok({ ...backfillResult.body, monthlyGranted: m.granted });
+        } catch (e) { return err(503, 'monthly_backfill_failed'); }
+      }
+      return backfillResult;
     }
     return deny(identity, `POST ${path}`, 'unknown_route');
   }
@@ -449,7 +490,6 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
 // 每月 +30 排程：Asia/Taipei 每月檢查一次即可（runMonthly 冪等、跨月補跑、
 // 入會當月不疊加、失敗稽核在 store 內）。啟動即跑一次補當月，之後每 6 小時檢查。
 function startMonthlyScheduler(store, { intervalMs = 6 * 3600 * 1000, log = console } = {}) {
-  let lastPeriod = null;
   let running = false; // max=1：同時最多一輪月結
   const tick = async () => {
     if (running) return;
@@ -457,10 +497,9 @@ function startMonthlyScheduler(store, { intervalMs = 6 * 3600 * 1000, log = cons
     try { await tickInner(); } finally { running = false; }
   };
   const tickInner = async () => {
-    const t = new Date(Date.now() + 8 * 3600 * 1000);
-    const period = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
-    if (period === lastPeriod) return;
-    try { await store.runMonthly(new Date(), 'scheduler'); lastPeriod = period; }
+    // 每 tick 以 DB 冪等重核（Dot event23702 必修3）：月結後晚補登
+    // 的會員不因 lastPeriod 被跳過；runMonthly 冪等不重複加點。
+    try { await store.runMonthly(new Date(), 'scheduler'); }
     catch (e) { log.error('[AiHankAppsHub] coop monthly grant failed:', e.message); }
   };
   tick();

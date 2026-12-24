@@ -307,7 +307,7 @@ describe('#949 Dot event23513 四反例', () => {
     await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
       commentId: 'c1', text: fbText, approved: true, reason: '回饋合格', ...nov });
     const r = await store.runMonthly(new Date('2026-12-24T04:00:00Z'));
-    expect(r.period).toBe('2026-12'); expect(r.granted).toBe(3);
+    expect(r.period).toBe('2026-12'); expect(r.granted).toBe(0); // 補登當下已冪等補發（event23702），手動重跑不重複
     const { coop } = await store.readCoop();
     expect(coop.balance('c').available).toBe(60);
     const join = coop.ledger().find(e => e.type === 'grant' && e.reason === 'join' && e.memberId === 'c');
@@ -316,5 +316,53 @@ describe('#949 Dot event23513 四反例', () => {
     const roster = (await call(svc, H, 'GET', '/roster')).body.members;
     const b = roster.find(m => m.memberId === 'b');
     expect(b.earned).toBe(3); expect(b.monthFeedback).toBe(0); // 11月回饋不算12月
+  });
+});
+
+describe('#949 Dot event23702 三反例', () => {
+  const fbText = '這篇整理得很清楚，步驟照做就成功了，謝謝分享';
+  test('13 未來事件與非可信時間格式拒絕不給點', async () => {
+    const { svc } = await setup();
+    let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'f1',
+      displayName: '未來', sourceUrl: 'https://example.test/future',
+      occurredAt: '2027-03-01T10:00:00+08:00' });
+    expect(r.status).toBe(400);
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'f2',
+      displayName: '格式', sourceUrl: 'https://example.test/fmt', occurredAt: '2026/12/20' });
+    expect(r.status).toBe(400);
+    const roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    expect(roster.find(m => m.memberId === 'f1')).toBeUndefined();
+    expect(roster.find(m => m.memberId === 'f2')).toBeUndefined();
+  });
+  test('14 回饋早於入會/刊出拒絕不加點', async () => {
+    const { svc } = await setup();
+    const dec = { occurredAt: '2026-12-24T10:00:00+08:00', sourceUrl: 'https://example.test/dec' };
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', ...dec });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', ...dec });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
+      approved: true, reason: '合格', ...dec });
+    const r = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b',
+      workId: 'w1', commentId: 'c1', text: fbText, approved: true, reason: '回饋合格',
+      occurredAt: '2026-11-01T10:00:00+08:00', sourceUrl: 'https://example.test/nov-fb' });
+    expect(r.status).toBe(409);
+    const roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    expect(roster.find(m => m.memberId === 'b').available).toBe(30);
+  });
+  test('15 月結後補登上月入會冪等補發，不等下個月、不重複', async () => {
+    const { svc, store } = await setup();
+    await store.runMonthly(new Date()); // 當月月結已跑
+    const lastMonth = new Date(); lastMonth.setMonth(lastMonth.getMonth() - 1);
+    const at = lastMonth.toISOString();
+    const body = { kind: 'join', memberId: 'late', displayName: '晚補',
+      sourceUrl: 'https://example.test/late', occurredAt: at };
+    let r = await call(svc, M1, 'POST', '/backfill', body);
+    expect(r.status).toBe(200);
+    let roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    expect(roster.find(m => m.memberId === 'late').available).toBe(60);
+    r = await call(svc, M1, 'POST', '/backfill', body); // 原樣重送冪等
+    expect(r.status).toBe(200); expect(r.body.duplicate).toBe(true);
+    await store.runMonthly(new Date()); // 後續 tick 重核不重複
+    roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    expect(roster.find(m => m.memberId === 'late').available).toBe(60);
   });
 });
