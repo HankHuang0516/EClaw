@@ -217,7 +217,9 @@ async function safeImage(image) {
     try {
         const raster=sharp(Buffer.from(image,'base64'),{limitInputPixels:4_000_000,failOn:'error'});
         if (!['jpeg','png','webp'].includes((await raster.metadata()).format)) fail(400,'INVALID');
-        const png=await raster.png().toBuffer(); // No EXIF/profile metadata, SVG or active formats.
+        // No EXIF/profile metadata, SVG or active formats. Adaptive filters keep photo-heavy screenshots about as small as the
+        // browser's own PNG, so what the form already shrank to fit is not refused here after conversion.
+        const png=await raster.png({adaptiveFiltering:true}).toBuffer();
         if (png.length>2_000_000) fail(400,'INVALID');
         return png;
     } catch { fail(400,'INVALID'); }

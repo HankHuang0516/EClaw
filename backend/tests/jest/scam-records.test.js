@@ -306,3 +306,128 @@ test('comparison heading follows shared sentences and keeps fixed suspected word
     // Narrow screens: sort field spans both filter columns.
     expect(css).toContain('@media(max-width:560px){.filter{grid-template-columns:repeat(2,minmax(0,1fr))}.filter label:last-child{grid-column:span 2}');
 });
+
+test('a photo-heavy screenshot within the upload limit is not refused after conversion',async()=>{
+    const sharp=require('sharp'), width=900, height=1200, raw=Buffer.alloc(width*height*3);
+    for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i+=3){raw[i]=128+90*Math.sin(x/97+y/61);raw[i+1]=128+90*Math.sin(x/53-y/89);raw[i+2]=128+90*Math.cos(x/71+y/113);}
+    const photo=await sharp(raw,{raw:{width,height,channels:3}}).png({adaptiveFiltering:true}).toBuffer();
+    expect((await sharp(photo).png().toBuffer()).length).toBeGreaterThan(2_000_000);
+    const f=setup(),a=await request(f.app);
+    await reporting(a,{...tip,image:photo.toString('base64')}).expect(201);
+    expect(f.rows().reports[0].image.length).toBeLessThan(2_000_000);
+});
+
+describe('案例頁在瀏覽器裡的行為',()=>{
+    const fs=require('node:fs'), path=require('node:path');
+    const {openTab}=require('./helpers/mini-dom');
+    const app=fs.readFileSync(path.join(__dirname,'../../scam-records/app.js'),'utf8');
+    const gone='摘要（2026-12-11 發文，原貼文已無法讀取）：茶具兩套免費送，收錄紀錄記載全新未使用。';
+    const quoted='對方原話裡剛好有收錄紀錄記載這幾個字。';
+    const record={...sample,id,flags:[],evidenceCount:2,lineIds:[],contacts:[],
+        posts:[{...sample.posts[0],text:gone},{...sample.posts[1],text:quoted}],
+        basis:'現有收錄紀錄未留完整原話，貼文欄僅以摘要呈現。目前未取得對方公開聯絡方式，故該欄留空。',
+        reviewer:'總指揮',reviewedAt:'2026-12-15T15:48:44Z',images:[{id:imageId,capturedAt:'2026-12-15T14:40:31Z',sourceUrl:firstSource}]};
+    const flush=async()=>{for(let i=0;i<20;i++)await new Promise(resolve=>setImmediate(resolve));};
+    const reply=(status,body)=>({ok:status<400,status,json:async()=>body});
+    async function visit(hash,answer) {
+        const calls=[];
+        const tab=openTab({ids:['view'],fetch:async(url,options)=>{calls.push(options.method+' '+url);return answer(url,options);}});
+        const first=tab.load('');first.window.location.hash=hash;
+        tab.load(app);tab.calls=calls;await flush();return tab;
+    }
+    const online=url=>url.includes('/cases/')?reply(200,{case:record}):reply(200,{cases:[record]});
+    const buttonOf=(tab,text)=>tab.document.querySelectorAll('button').find(b=>b.textContent.includes(text));
+
+    test('整理圖不說是截圖，原文連結寫清楚；站方用語改白話、對方原文不動',async()=>{
+        const tab=await visit('#case/'+id,online), text=tab.get('view').textContent;
+        expect(text).toContain('證據整理（不是原始截圖）');
+        expect(text).toContain('看原文：'+sample.accountName+'（可能已經打不開）');
+        expect(text).not.toMatch(/證據截圖|總指揮|審核：|該欄留空|未留完整原話/);
+        expect(text).toContain('茶具兩套免費送，我們當時記下的是全新未使用。');
+        expect(text).toContain(quoted);
+    });
+    test.each([['斷線',()=>{throw new TypeError('Failed to fetch');}],['換版中的 503',()=>reply(503,{error:'UNAVAILABLE'})],['回的不是資料',()=>({ok:true,status:200,json:async()=>{throw new SyntaxError('x');}})]])(
+        '列表和案例%s：寫白話、真的自動再試，正在打的搜尋字還在',async(_name,broken)=>{
+            for(const hash of ['','#case/'+id]){
+                let down=true;
+                const tab=await visit(hash,url=>down?broken():online(url));
+                expect(tab.get('view').textContent).toContain('暫時連不上，會自動再試。');
+                expect(tab.get('view').textContent).not.toMatch(/Failed to fetch/);
+                const typing=tab.document.querySelector('input');if(typing)typing.value='打到一半';
+                expect(tab.timers.map(t=>t.ms)).toEqual([3000]);
+                const before=tab.calls.length;tab.tick();await flush();
+                expect(tab.calls.length).toBe(before+1);
+                expect(tab.timers.map(t=>t.ms)).toEqual([6000]);
+                down=false;tab.emit('online');await flush();
+                expect(tab.get('view').textContent).toContain(sample.accountName);
+                expect(tab.get('view').textContent).not.toContain('暫時連不上');
+                if(typing)expect(tab.document.querySelector('input').value).toBe('打到一半');
+                expect(tab.timers).toHaveLength(0);
+            }
+        });
+    test('找不到這筆不會一直重試；離開畫面後舊的重試停掉',async()=>{
+        const missing=await visit('#case/'+id,()=>reply(404,{error:'NOT_FOUND'}));
+        expect(missing.get('view').textContent).toContain('找不到這筆公開紀錄。');
+        expect(missing.timers).toHaveLength(0);
+        const tab=await visit('#case/'+id,url=>{if(url.includes('/cases/'))throw new TypeError('x');return online(url);});
+        tab.window.location.hash='#';await flush();
+        const before=tab.calls.length;tab.tick();await flush();
+        expect(tab.calls.length).toBe(before);
+    });
+    test('更正視窗：返回只關視窗，寫到一半的字還在；送出時斷線不自動重送',async()=>{
+        const tab=await visit('#case/'+id,(url,options)=>{if(options.method==='POST')throw new TypeError('Failed to fetch');return online(url);});
+        const open=()=>buttonOf(tab,'申請更正').click(), dialog=()=>tab.document.querySelector('dialog');
+        open();
+        const area=dialog().querySelector('textarea');area.value='寫到一半';dialog().querySelector('form').fire('input');
+        tab.back();
+        expect(dialog()).toBeNull();
+        expect(tab.window.location.hash).toBe('#case/'+id);
+        expect(tab.get('view').textContent).toContain('證據整理');
+        open();
+        expect(dialog().querySelector('textarea').value).toBe('寫到一半');
+        dialog().querySelector('form').fire('submit');await flush();
+        expect(dialog().textContent).toContain('暫時連不上，還不確定有沒有送出。');
+        expect(tab.calls.filter(c=>c.startsWith('POST'))).toHaveLength(1);
+        expect(tab.timers).toHaveLength(0);
+        dialog().close();
+        expect(dialog()).toBeNull();
+        tab.back();
+        expect(tab.window.location.hash).toBe('');
+    });
+
+    describe('回報截圖太大',()=>{
+        // 每一點約 1 byte（PNG）、0.25 byte（JPEG），接近有相片的手機截圖。
+        const send=async(width,height)=>{
+            const sent=[], encoded=[];
+            const tab=openTab({ids:['view'],
+                fetch:async(url,options)=>{if(options.method==='POST'){sent.push(JSON.parse(options.body));return reply(201,{received:true});}return online(url);},
+                canvas:(c,type)=>{const blob={type,width:c.width,height:c.height,size:Math.round(c.width*c.height*(type==='image/png'?1:0.25))};encoded.push(blob);return blob;},
+                globals:{createImageBitmap:async file=>{if(!file.width)throw new Error('decode');return file;},
+                    FileReader:class{readAsDataURL(blob){this.result='data:x,'+[blob.type,blob.width,blob.height,blob.size].join('/');this.onload();}}}});
+            tab.load(app);await flush();
+            buttonOf(tab,'我要回報可疑帳號').click();
+            const form=tab.document.querySelector('dialog').querySelector('form');
+            const file=form.querySelectorAll('input').find(e=>e.type==='file');
+            file.files=[{width,height,size:5_000_000,type:'image/png'}];
+            form.fire('submit');await flush();
+            return {sent,form};
+        };
+        test('自動縮小到放得下再送，字還看得清楚；表單不再叫人自己處理大小',async()=>{
+            const {sent,form}=await send(1290,2796);
+            expect(form.textContent).toContain('已收到，審核後才會公開。');
+            expect(sent).toHaveLength(1);
+            const [,,width,height,size]=sent[0].image.split('/').map(v=>+v||v);
+            expect(size).toBeLessThanOrEqual(1_100_000);
+            expect(width).toBeGreaterThan(700);
+            expect(width/height).toBeCloseTo(1290/2796,2);
+            expect(app).not.toContain('請選擇小於 1.1 MB');
+        });
+        test.each([['縮到看不清楚還是太大',1080,40000,'這張圖縮小後還是太大，傳不上去。請裁到只剩要給我們看的部分，再選一次。'],['打不開的檔',0,0,'這張圖打不開，請換一張 PNG 或 JPEG 截圖。']])(
+            '%s才提醒，不送出、內容留著',async(_name,width,height,words)=>{
+                const {sent,form}=await send(width,height);
+                expect(form.textContent).toContain(words);
+                expect(form.textContent).toContain('送出回報');
+                expect(sent).toHaveLength(0);
+            });
+    });
+});

@@ -14,6 +14,7 @@ button:disabled{cursor:not-allowed}
 .secondary{background:#fff;color:#1473c4;border:3px solid #7cc4f5;border-radius:999px}
 .ghost{display:block;margin:6px auto 0;background:transparent;color:#7a5fc0;font-size:17px;min-height:56px;padding:8px 18px}
 .big{display:block;width:100%;margin:12px auto 0;font-size:25px;min-height:66px;padding:12px 22px}
+.big[hidden]{display:none}
 /* home */
 h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spacing:2px}
 .sub{text-align:center;color:#7a5fc0;font-size:20px;font-weight:800;margin:4px 0 14px}
@@ -26,6 +27,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 @keyframes flash{50%{background:#ffe1a8;border-color:#ff8a00}}
 .dot{width:72%;aspect-ratio:1;border-radius:50%;border:0;padding:0;flex:none;position:relative}
 .dot::after{content:"";position:absolute;left:22%;top:16%;width:26%;height:20%;border-radius:50%;background:rgba(255,255,255,.75)}
+.cell .dot{min-width:0;min-height:0}
 .dot.blue{background:radial-gradient(circle at 35% 30%,#7cc9f7,#2f9be8 58%,#1473c4)}
 .dot.orange{background:radial-gradient(circle at 35% 30%,#ffc46b,#ff8a00 58%,#e56f00)}
 .dot.green{background:radial-gradient(circle at 35% 30%,#8fe3ae,#25b96b 58%,#128a4c)}
