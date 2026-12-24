@@ -57,7 +57,7 @@ function createCoop(saved, config = {}) {
       return f && f.status === 'approved' && e && !reversed.has(e.id);
     }).map(t => t.reviewerId));
   }
-  function processQueue() {
+  function processQueue() { return; // legacy auto-approve disabled: muse-1 approveSubmission only
     while (!approvalsHalted && queue.length) {
       const workId = queue[0], s = submissions.get(workId);
       if (!s || s.status !== 'queued') { queue.shift(); continue; }
@@ -137,6 +137,9 @@ function createCoop(saved, config = {}) {
       const work = works.get(workId);
       if (!work) return { ok: false, reason: 'unknown_work' };
       if (feedback.has(commentId)) return { ok: false, reason: 'duplicate' };
+      for (const f of feedback.values())
+        if (f.memberId === memberId && f.workId === workId && (f.status === 'pending' || f.status === 'approved'))
+          return { ok: false, reason: 'already_reviewed' };
       if (memberId === work.authorId) { flag('self', memberId, 'self-review is not allowed', { workId, commentId }); return { ok: false, reason: 'self_review' }; }
       const body = String(text || '').trim();
       if (isCanned(body)) { flag('canned', memberId, 'canned or too-short feedback', { workId, commentId }); return { ok: false, reason: 'canned' }; }
@@ -178,6 +181,31 @@ function createCoop(saved, config = {}) {
       submissions.set(workId, { memberId, status: 'queued', tasks: [], cost: COST });
       queue.push(workId);
       return { status: 'queued' };
+    },
+    approveSubmission(workId, { reviewer, reason, at } = {}) {
+      const s = submissions.get(workId);
+      if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
+      if (reviewer !== 'muse-1') return { ok: false, reason: 'reviewer_must_be_muse_1' };
+      if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
+      if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
+      const cost = s.cost ?? COST;
+      if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'insufficient_reserved' };
+      s.status = 'approved'; s.approvedBy = reviewer; s.approveReason = reason || null;
+      s.approvedAt = new Date().toISOString();
+      const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
+      append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
+      return { ok: true, status: 'approved', approvedBy: reviewer, approvedAt: s.approvedAt };
+    },
+    rejectSubmission(workId, { reviewer, reason, at } = {}) {
+      const s = submissions.get(workId);
+      if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
+      if (!reviewer) return { ok: false, reason: 'reviewer_required' };
+      if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
+      s.status = 'rejected'; s.rejectedBy = reviewer; s.rejectReason = reason || null;
+      s.rejectedAt = new Date().toISOString();
+      const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
+      append({ type: 'release', memberId: s.memberId, workId, delta: s.cost ?? COST });
+      return { ok: true, status: 'rejected' };
     },
     assignReviewers(workId, reviewerIds) {
       const s = submissions.get(workId);
