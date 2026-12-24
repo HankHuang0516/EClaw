@@ -52,7 +52,7 @@ async function createStore(pool, { env, config, policy } = {}) {
   const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
   let version = rows.length ? Number(rows[0].version) : 0;
   let coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
-  let halted = null; let committedState = rows.length ? JSON.stringify(rows[0].state) : null;
+  let halted = null; let busy = false; let committedState = rows.length ? JSON.stringify(rows[0].state) : null;
   async function reconcileEntries(q = pool) {
     const { rows: er } = await q.query(
       'SELECT entry_id, member_id, type, delta, idempotency_key, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
@@ -80,6 +80,7 @@ async function createStore(pool, { env, config, policy } = {}) {
 
   async function persistOnce(actor = 'system', action = 'mutate', reason = null, sourceId = null) {
     if (halted) throw new Error('halted: ' + halted.reason + ' (approvals stopped, alert duty)');
+    busy = true; let released = false;
     const client = await pool.connect();
     const nextVersion = version + 1;
     const candidateState = coop.serialize();
@@ -109,7 +110,7 @@ async function createStore(pool, { env, config, policy } = {}) {
       return { ok: true, version };
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch (_) {}
-      client.release();
+      released = true; client.release();
       // Release before reload/audit so pool max=1 cannot deadlock.
       const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
       version = rows.length ? Number(rows[0].version) : 0;
@@ -119,7 +120,7 @@ async function createStore(pool, { env, config, policy } = {}) {
         await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
           [env, 'reconcile_halt', actor, err.message, sourceId]);
       throw err;
-    } finally { try { client.release(); } catch (_) {} }
+    } finally { busy = false; if (!released) { released = true; client.release(); } }
   }
 
   let persistQueue = Promise.resolve();
@@ -160,7 +161,17 @@ async function createStore(pool, { env, config, policy } = {}) {
     return { period, granted, skipped };
   }
 
-  return { get coop() { return coop; }, persist, runMonthly, reconcileEntries, env,
+  function transact(fn, actor, action, reason, sourceId) {
+    const run = persistQueue.then(async () => { fn(coop); return persistOnce(actor, action, reason, sourceId); });
+    persistQueue = run.catch(() => {});
+    return run;
+  }
+  const guarded = () => new Proxy(coop, { get(t, k) {
+    const v = t[k];
+    if (typeof v !== 'function') return v;
+    return (...a) => { if (busy) throw new Error('store busy: overlapping mutation rejected; use transact()'); return v.apply(t, a); };
+  } });
+  return { get coop() { return guarded(); }, persist, transact, runMonthly, reconcileEntries, env,
     get version() { return version; }, get halted() { return halted; },
     // Read-only supervisor view: public whitelist only, no mutation surface.
     readonlyView() {
