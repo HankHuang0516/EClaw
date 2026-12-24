@@ -170,10 +170,10 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
 
     test('connection selects only local-minimax or official-bot; provider switch never leases to local worker', async () => {
         expect((await ownerGet(PREFIX + '/connection')).body).toEqual({
-            success: true, provider: 'local-minimax', workerOnline: true });
+            success: true, provider: 'local-minimax', workerOnline: true, museEnabled: false });
         await enqueue();
         selectedProvider = 'official-bot';
-        expect((await ownerGet(PREFIX + '/connection')).body).toEqual({ success: true, provider: 'official-bot', workerOnline: true });
+        expect((await ownerGet(PREFIX + '/connection')).body).toEqual({ success: true, provider: 'official-bot', workerOnline: true, museEnabled: false });
         expect((await next()).status).toBe(204);
         expect((await submit({}, 'other')).body.error).toBe('provider_unavailable');
         expect(await usage('other')).toBe(0);
@@ -185,7 +185,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         selectedProvider = undefined;
         await pool.query('DELETE FROM dream_buddy_inference_worker');
         expect((await ownerGet(PREFIX + '/connection')).body).toEqual({
-            success: true, provider: 'official-bot', workerOnline: false });
+            success: true, provider: 'official-bot', workerOnline: false, museEnabled: false });
         expect((await heartbeat()).status).toBe(200);
         expect((await ownerGet(PREFIX + '/connection')).body.workerOnline).toBe(true);
         expect((await next()).status).toBe(204);
