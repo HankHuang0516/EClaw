@@ -76,7 +76,7 @@ describe('counting every animal', () => {
         const far = await until(() => index.view(TAIWAN));
         expect(far.cells.length).toBeGreaterThan(0); expect(far.cells.length).toBeLessThan(20);
         const cell = far.cells[0];
-        expect(Object.keys(cell).sort()).toEqual(['count', 'id', 'lastSeenAt', 'latitude', 'longitude', 'photoUrl']);
+        expect(Object.keys(cell).sort()).toEqual(['count', 'id', 'lastSeenAt', 'latitude', 'longitude', 'old', 'photoUrl']);
         expect(cell.photoUrl).toMatch(/^https:/);
         const close = await until(() => index.view({ west: 121.3, south: 24.8, east: 121.8, north: 25.3, zoom: 14 }));
         expect(close.cells).toEqual([]); expect(close.total).toBe(150); expect(close.partial).toBe(true);   // more than one answer holds
@@ -156,6 +156,45 @@ describe('counting every animal', () => {
     });
 });
 
+describe('old and new apart, words and pages', () => {
+    const DAY = 86400000, ago = (clock, days) => new Date(clock - days * DAY).toISOString().slice(0, 10);
+    function start() {
+        const source = sourceOf(everyAnimal());
+        // Every second one in Taipei is a notice from 2016, every fifth one of those in London has no date.
+        source.animals.forEach((animal, index) => {
+            if (index < 150 && index % 2) Object.assign(animal, { condition: 'possibly_lost_pet', description: `2016年6月25日在臺北市中正路${index}號走失`, city: '台北市' });
+            else if (index >= 210 && index < 300 && index % 5 === 0) Object.assign(animal, { condition: 'possibly_lost_pet', description: 'Lost tabby cat, 3 March' });
+        });
+        source.animals[0].description = `Lost ${ago(source.clock, 3)} 橘貓`; source.animals[0].condition = 'possibly_lost_pet';
+        return { source, index: createIndex({ ...FAST, read: source.read, now: () => source.clock }) };
+    }
+    test('what is older than 90 days or has no date is counted apart, here and in the world', async () => {
+        const { source, index } = start();
+        const taiwan = await until(async () => { const answer = await index.view(TAIWAN); return answer && answer.world !== null && answer; });
+        expect([taiwan.total, taiwan.older, taiwan.world, taiwan.worldOlder]).toEqual([135, 75, 212, 93]);
+        const count = old => [...taiwan.cells, ...taiwan.animals].filter(item => item.old === old).reduce((total, item) => total + (item.count || 1), 0);
+        expect([count(false), count(true)]).toEqual([135, 75]);
+        expect(taiwan.kinds).toEqual(['DOG', 'CAT']);
+        const reads = source.reads.length;
+        // The list: newest first, page by page, the old ones only when asked for and after the others, all without reading more.
+        const box = { west: 118, south: 21, east: 123, north: 26 }, all = [];
+        for (let offset = 0; offset !== null;) { const page = await index.list({ box, offset, limit: 40 }); expect([page.total, page.older]).toEqual([135, 75]); all.push(...page.animals); offset = page.next; }
+        expect(new Set(all.map(animal => animal.id)).size).toBe(135); expect(all.every(animal => !animal.old)).toBe(true);
+        expect(all.at(-1)).toMatchObject({ id: uuid(1), lostDate: ago(source.clock, 3) });   // lost three days ago, though stored last as seen
+        const everything = await index.list({ box, old: true, limit: 300 });
+        expect(everything.animals).toHaveLength(210); expect(everything.animals.at(-1)).toMatchObject({ old: true, lostDate: '2016-06-25', description: '2016年6月25日在臺北市中正路走失' });
+        // Words are looked for in what is shown, 臺 and 台 are one, and a word may be the name of a kind.
+        expect((await index.list({ words: [{ text: '台北市', types: [] }] })).older).toBe(75);
+        expect((await index.list({ words: [{ text: '臺北', types: [] }], old: true })).animals).toHaveLength(30);
+        expect((await index.list({ words: [{ text: '中正路5', types: [] }], old: true })).older).toBe(0);   // not in what is hidden
+        const dogs = await index.list({ box, words: [{ text: '狗', types: ['dog'] }], old: true, limit: 300 });
+        expect(dogs.animals.length).toBe(70); expect(dogs.animals.every(animal => animal.type === 'dog')).toBe(true);
+        const map = await index.view({ ...TAIWAN, words: [{ text: 'taipei', types: [] }] });
+        expect([map.total, map.older, map.world]).toEqual([0, 0, 0]);
+        expect(source.reads.length).toBe(reads);
+    });
+});
+
 describe('what the page is answered', () => {
     async function setup(options = {}) {
         const source = sourceOf(everyAnimal()), calls = [];
@@ -195,7 +234,7 @@ describe('what the page is answered', () => {
         expect(most()).toBe(1);   // the old question's reads and the counting take turns
         // The old question is answered as it always was.
         const old = await request.get('/app/animals?west=118&south=21&east=123&north=26').expect(200);
-        expect(Object.keys(old.body).sort()).toEqual(['animals', 'partial']); expect(old.body.animals).toHaveLength(4); expect(old.body.partial).toBe(true);
+        expect(Object.keys(old.body).sort()).toEqual(['animals', 'partial']); expect(old.body.animals[0]).toMatchObject({ old: false, notice: false }); expect(old.body.animals).toHaveLength(4); expect(old.body.partial).toBe(true);
     });
     test('when it cannot count, the page still gets what it got before', async () => {
         const { source, request } = await setup();
@@ -203,6 +242,27 @@ describe('what the page is answered', () => {
         for (let i = 0; i < 5; i++) await request.get(ask).expect(200);
         const answer = await until(async () => { const { body } = await request.get(ask).expect(200); return body.refreshSeconds === 60 && body; }, 300);
         expect(answer.complete).toBe(false); expect(answer.animals).toHaveLength(4);
+    });
+    test('the words of a search travel in the body, are written nowhere, and are answered with a page of the list', async () => {
+        const spies = ['log', 'info', 'warn', 'error', 'debug'].map(name => jest.spyOn(console, name).mockImplementation(() => {}));
+        const { request, calls } = await setup();
+        await until(async () => (await request.get(ask)).body.complete, 300);
+        const words = [{ text: 'animal 15', types: [] }];
+        const page = await request.post('/app/animals/list').send({ words }).expect(200);
+        expect(page.body.total).toBe(11); expect(page.body.animals[0].description).toBe('animal 159'); expect(page.body.next).toBeNull();
+        const map = await request.post('/app/animals/view').send({ west: 118, south: 21, east: 123, north: 26, zoom: 7, words }).expect(200);
+        expect(map.body).toMatchObject({ complete: true, total: 11 });
+        expect(calls.some(call => /animal(%20|\+| )15/.test(String(call.url)) || /animal 15/.test(String(call.init.body)))).toBe(false);
+        for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain('animal 15');
+        // In an address they are not listened to.
+        expect((await request.get(`${ask}&words=nothing`).expect(200)).body.total).toBe(210);
+        for (const body of [{ words: 'x' }, { words: [{ text: '' }] }, { words: [{ text: 'x'.repeat(61) }] }, { words: [{ text: 'a', types: ['<b>'] }] }, { words: Array(9).fill({ text: 'a' }) }, { offset: -1 }, { limit: 1000 }, { kind: 'UNICORN' }, { west: 1 }])
+            await request.post('/app/animals/list').send(body).expect(400, { error: 'validation_error' });
+    });
+    test('before anything else has been read, a list and a search answer from the world\'s newest', async () => {
+        const { request } = await setup();
+        const page = await request.post('/app/animals/list').send({ west: 118, south: 21, east: 123, north: 26 }).expect(200);
+        expect(page.body).toMatchObject({ complete: false, partial: true, total: 4 }); expect(page.body.refreshSeconds).toBe(4);
     });
     test('questions that make no sense are answered here', async () => {
         const { request, calls } = await setup();

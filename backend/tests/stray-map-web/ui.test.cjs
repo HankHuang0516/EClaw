@@ -66,7 +66,7 @@ function manyCards(total) {
 
 // marks: the animals App users marked, as the marking bridge would answer; null leaves that bridge out, as in most tests here.
 // whole: what the bridge answers when it knows every animal, as a function of the question; null: a server without it.
-const state = { cards: makeCards(), marks: null, partial: false, whole: null, asked: [], down: false, calls: 0, feedback: [], feedbackPlan: [] };
+const state = { cards: makeCards(), marks: null, partial: false, whole: null, asked: [], list: null, listed: [], records: [], down: false, calls: 0, feedback: [], feedbackPlan: [] };
 let server, base, browser;
 
 before(async () => {
@@ -86,10 +86,17 @@ before(async () => {
         if (status === 201) return res.status(201).json({ success: true, saved: true, id: req.body.id });
         res.status(status).json({ success: false, saved: false, error: 'synthetic' });
     });
-    app.get('/api/aihankapps/stray-map/app/animals/view', (req, res, next) => {
+    app.post('/api/aihankapps/stray-map/app/animals/list', express.json(), (req, res, next) => {
+        if (!state.list) return next();
+        state.listed.push({ url: req.originalUrl, body: req.body });
+        res.json(state.list(req.body));
+    });
+    app.get('/api/aihankapps/stray-map/app/animals/:id([0-9a-f-]{36})', (req, res, next) => { const found = state.records.find(item => item.id === req.params.id); return found ? res.json({ sightingsCount: 1, photos: [], comments: [], isMine: false, ...found }) : next(); });
+    app.all('/api/aihankapps/stray-map/app/animals/view', express.json(), (req, res, next) => {
         if (!state.whole) return next();
-        state.asked.push(req.query);
-        const answer = state.whole(req.query);
+        const question = req.method === 'POST' ? req.body : req.query;
+        state.asked.push({ ...question, url: req.originalUrl });
+        const answer = state.whole(question);
         return typeof answer === 'number' ? res.status(answer).json({ error: 'upstream_unavailable' }) : res.json(answer);
     });
     app.get('/api/aihankapps/stray-map/app/animals', (_req, res, next) => state.marks ? res.json({ animals: state.marks, partial: state.partial }) : next());
@@ -374,7 +381,7 @@ const withElsewhere = async (marks, options, run) => {
         options.before?.();
         const opened = await open(options);
         try { await opened.page.waitForSelector('.leaflet-container'); await run(opened); assert.deepEqual(opened.errors, []); } finally { await opened.context.close(); }
-    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; }
+    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; state.list = null; state.listed = []; state.records = []; }
 };
 // The part of the world on the map, once it has stopped moving.
 const mapView = async page => {
@@ -397,7 +404,7 @@ test('home: a country without animals opens on that country, says so kindly, and
         let view = await mapView(page);
         for (const end of TAIWAN) assert.ok(view.shows(end), `${width}: all of Taiwan is on the map: ${JSON.stringify([end, view])}`);
         assert.ok(!view.shows(VIENNA), `${width}: not Austria`);
-        assert.equal(await text(page, '#marks-legend-text'), '有彩色外框的圓形標記，是 App 使用者標註的精確位置。', 'no "0 animals" under the map');
+        assert.equal(await text(page, '#marks-legend-text'), '有彩色外框的圓形標記，是使用者標註，或網路協尋文整理的大概位置。', 'no "0 animals" under the map');
         assert.match(await text(page, '#status'), /^其他國家協尋照片 15 隻 · \d{2}:\d{2} 更新$/, 'every photo card is in another country, and no "0" for this one');
         // The visitor moves the map a little, so that Back has something exact to come back to.
         await page.locator('.leaflet-control-zoom-in').click();
@@ -625,13 +632,99 @@ test('whole: while the server is still counting, or cannot, the map does what it
         state.whole = null; await page.evaluate(() => window.StrayMapMarks.refreshMarks());
         await statusIs(page, '這個範圍 2 隻 · 其他國家協尋照片 15 隻', 'the old question'); assert.equal((await bubbles(page)).length, 2);
     });
-    // A search looks through words only the page has: it asks for the animals, as before.
-    await withElsewhere([markAt(25.04, 121.53, 1, { description: 'zebrastripe' })], { before: () => { state.whole = wholeOf([cell('a', 25.04, 121.53, 1481)], 15102); } }, async ({ page }) => {
-        await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all'); const asked = state.asked.length;
-        await page.locator('#search').fill('zebrastripe');
-        await statusIs(page, '這個範圍 1 隻', 'a search'); assert.equal(state.asked.length, asked, 'the words stay in the browser');
+    // A search is asked of the server, which knows every animal, with the words in the body and never in the address.
+    await withElsewhere([], { before: () => { const all = wholeOf([cell('a', 25.04, 121.53, 1481)], 15102), found = wholeOf([], 7, [markAt(25.04, 121.53, 1, { description: '台北市的貓' })]); state.whole = question => question.words?.length ? found(question) : all(question); } }, async ({ page }) => {
+        await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all');
+        await page.locator('#search').fill('臺北 狗');
+        await statusIs(page, '這個範圍 1 隻 · 全世界 7 隻', 'a search');
+        const { words, url } = state.asked.at(-1);
+        assert.deepEqual(words, [{ text: '台北', types: [] }, { text: '狗', types: ['dog'] }]);
+        assert.ok(!/words|%E5|台|臺/.test(url), url);
         await page.locator('#search').fill('');
         await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all again');
+    });
+});
+
+// ---- what is old is not shown as new, and the list holds what the map holds ----
+const notice = (n, lostDate, extra = {}) => markAt(25.03 + n / 1000, 121.5 + n / 500, n, { status: 'recently_seen', condition: 'possibly_lost_pet', notice: true, lostDate, old: !lostDate || lostDate < '2026-09-25', city: '台北市', district: '大安區', description: `協尋 ${n}`, ...extra });
+const honestAnswer = (marks, more = {}) => ({ complete: true, animals: marks, cells: [], total: marks.filter(item => !item.old).length, older: marks.filter(item => item.old).length, partial: false, world: 2108, worldOlder: 13085, kinds: ['DOG', 'CAT', 'BIRD', 'OTHER'], refreshSeconds: 60, ...more });
+test('old notices: the map and every number leave them out until the visitor asks for them, and nothing calls them seen lately', async () => {
+    const recent = notice(1, '2026-12-08'), old = notice(40, '2016-06-25'), undated = notice(80, null, { lostDay: '06-03' }), seen = markAt(22.63, 120.3, 4, { status: 'recently_seen', notice: false, old: false, city: '高雄市', district: '鹽埕區' });
+    await withElsewhere([], { width: 390, before: () => { state.whole = () => honestAnswer([recent, old, undated, seen]); state.records = [recent, old, undated, seen]; } }, async ({ page }) => {
+        await statusIs(page, '這個範圍 2 隻 · 全世界 2,123 隻', 'the last 90 days');
+        assert.equal(await text(page, '#older'), '也看以前的協尋（2）'); assert.equal(await page.locator('#older').getAttribute('aria-checked'), 'false');
+        await noteIs(page, ['', '看全世界（2,123）'], 'the world counts the same way');
+        assert.equal((await bubbles(page)).reduce((sum, count) => sum + count, 0), 2);
+        assert.match(await text(page, '#marks-legend-text'), /使用者標註，或網路協尋文整理的大概位置；這個範圍內有 2 隻/);
+        const asked = state.asked.length;
+        await page.locator('#older').click();
+        await statusIs(page, '這個範圍 4 隻 · 全世界 15,208 隻', 'with the old ones'); await noteIs(page, ['', '看全世界（15,208）'], 'the world too');
+        assert.equal((await bubbles(page)).reduce((sum, count) => sum + count, 0), 4); assert.equal(state.asked.length, asked, 'it asks for nothing more');
+        await page.reload({ waitUntil: 'domcontentloaded' }); await statusIs(page, '這個範圍 4 隻 · 全世界 15,208 隻', 'still on after a reload');
+        // Each one opened says when it was lost, and what it is.
+        for (const [animal, when, status, line] of [[old, '📅 走失日期 2016-06-25', '很久以前的協尋', '整理上網'], [undated, '📅 走失日期 6月3日（沒寫年份）', '日期不明的協尋', '整理上網'], [recent, '📅 走失日期 2026-12-08', '最近的協尋', '整理上網'], [seen, null, '最近出沒', '最後目擊']]) {
+            await page.evaluate(id => window.StrayMapMarks.openAnimal(id), animal.id);
+            const sheet = page.locator('.mark-meta'); await sheet.waitFor();
+            await until(async () => (await page.locator('.mark-facts').innerText()).includes(status), status);
+            const words = await sheet.innerText();
+            assert.equal(words.includes('走失日期'), Boolean(when)); if (when) assert.ok(words.includes(when), words);
+            assert.ok(words.includes(line), words); assert.ok(words.includes(animal === seen ? '最後目擊位置' : '大概位置'), words); assert.equal((await page.locator('.mark-facts').innerText()).includes('目擊次數'), animal === seen); if (animal !== seen) assert.ok(!(await page.locator('.mark-facts').innerText()).includes('最近出沒'));
+            await page.goBack(); await sheet.waitFor({ state: 'hidden' }); await page.waitForTimeout(350);
+        }
+    });
+});
+test('list: what the map shows, newest first and a page at a time, then the photo cards; a search finds what is anywhere', async () => {
+    const all = Array.from({ length: 70 }, (_unused, index) => notice(index + 1, index < 45 ? `2026-12-${String(20 - Math.floor(index / 3)).padStart(2, '0')}` : '2016-06-25', { type: index % 3 ? 'cat' : 'bird' }));
+    const listOf = body => {
+        const found = all.filter(item => (!body.kind || body.kind === (item.type === 'cat' ? 'CAT' : 'BIRD')) && (body.words || []).every(word => item.city.includes(word.text) || word.types.includes(item.type)));
+        const shown = found.filter(item => body.old || !item.old), offset = body.offset || 0, page = shown.slice(offset, offset + body.limit);
+        return { complete: true, animals: page, total: found.filter(item => !item.old).length, older: found.filter(item => item.old).length, next: offset + page.length < shown.length ? offset + page.length : null, partial: false, kinds: ['CAT', 'BIRD'], refreshSeconds: 60 };
+    };
+    for (const width of [360, 1280]) await withElsewhere([], { width, height: 800, before: () => { state.whole = () => honestAnswer(all); state.list = listOf; state.records = all; } }, async ({ page }) => {
+        const tiles = page.locator('#marks-list-grid .card');
+        await statusIs(page, '這個範圍 45 隻 · 全世界 2,123 隻', 'the map');
+        await page.locator('#show-list').click();
+        await until(async () => await tiles.count() === 30, 'the first page');
+        await statusIs(page, '這個範圍 45 隻 · 協尋照片 15 隻', 'the same number as the map, and the photo cards');
+        assert.equal(await text(page, '#marks-list-title'), '這個範圍的標註'); assert.equal(await text(page, '#cards-title'), '各地公開的協尋照片'); assert.equal(await page.locator('#cards .card').count(), 15);
+        const { body } = state.listed.at(-1);
+        assert.ok(body.south < 21.9 && body.north > 25.3 && body.west < 119.6 && body.east > 122, `the area of the map: ${JSON.stringify(body)}`);
+        assert.match(await tiles.first().innerText(), /🐦 鳥\s+走失日期 2026-12-20\s+台北市 大安區/);
+        await page.locator('#marks-list-more').click();
+        await until(async () => await tiles.count() === 45, 'the second page'); assert.equal(await page.locator('#marks-list-more').isVisible(), false);
+        // A record opens over the list, and Back is where the visitor was.
+        await tiles.nth(40).scrollIntoViewIfNeeded(); const y = await page.evaluate(() => window.scrollY);
+        await tiles.nth(40).click(); await page.locator('.mark-meta').waitFor();
+        await page.goBack(); await page.waitForTimeout(400);
+        assert.equal(await tiles.count(), 45); assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - y) < 3);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await until(async () => await tiles.count() === 45, 'as many as before a reload');
+        await until(async () => Math.abs(await page.evaluate(() => window.scrollY) - y) < 40, 'and where the visitor was');
+        // Old ones, a kind, a search: the numbers follow.
+        await page.evaluate(() => window.scrollTo(0, 0)); await page.locator('#older').click();
+        await statusIs(page, '這個範圍 70 隻 · 協尋照片 15 隻', 'old ones too'); await page.locator('#older').click();
+        await page.locator('.chip[data-kind="BIRD"]').click(); await statusIs(page, '這個範圍 15 隻', 'birds'); assert.equal(await text(page, '#older'), '也看以前的協尋（9）');
+        await page.locator('.chip[data-kind=""]').click();
+        await page.locator('#search').fill('臺北');
+        await statusIs(page, '符合 45 隻', 'a search'); assert.equal(await text(page, '#marks-list-title'), '全世界符合的標註');
+        const last = state.listed.at(-1);
+        assert.deepEqual([last.body.words, last.body.west, last.url], [[{ text: '台北', types: [] }], undefined, '/api/aihankapps/stray-map/app/animals/list'], 'anywhere, and the words are not in the address');
+        await page.locator('#search').fill('no such words');
+        await statusIs(page, '符合 0 隻', 'nothing'); assert.equal(await text(page, '#marks-list-empty'), '沒有符合的動物。'); assert.equal(await page.locator('#empty').isVisible(), false, 'said once');
+        await noOverflow(page, `list ${width}`);
+    });
+    // A server without the list: the photo cards are the list, as before.
+    await withElsewhere([], {}, async ({ page }) => { await page.locator('#show-list').click(); await statusIs(page, '協尋照片 15 隻', 'before'); assert.equal(await page.locator('#marks-list').isVisible(), false); assert.equal(await page.locator('#cards-title').isVisible(), false); });
+});
+test('kinds: birds and others can be chosen when the map has them, and the controls fit in every language', async () => {
+    for (const width of [360, 1280]) for (const [locale, timezone] of [['zh-TW', 'Asia/Taipei'], ['en-US', 'Asia/Taipei'], ['ja-JP', 'Asia/Taipei'], ['ko-KR', 'Asia/Taipei'], ['th-TH', 'Asia/Taipei'], ['vi-VN', 'Asia/Taipei'], ['id-ID', 'Asia/Taipei'], ['zh-CN', 'Asia/Taipei']]) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = () => honestAnswer([notice(1, '2026-12-08')], { older: 3167, animals: [notice(1, '2026-12-08')], cells: [cell('o', 24, 121, 3167, { old: true })] }); } }, async ({ page }) => {
+        await until(async () => await page.locator('.chip').count() === 5 && /3[,.]167/.test(await text(page, '#older')), `${locale} ${width}`);
+        assert.deepEqual(await page.locator('.chip').evaluateAll(nodes => nodes.map(node => node.dataset.kind)), ['', 'DOG', 'CAT', 'BIRD', 'OTHER']);
+        const boxes = await page.evaluate(() => ['#region', '#older', '#older-text', '#search', '#kinds'].map(selector => { const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect(); return { left, right, top, bottom }; }));
+        const [region, older, words, search] = boxes, meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        assert.ok(!meets(region, older) && !meets(older, search) && !meets(older, boxes[4]) && region.right - region.left >= 90, `${locale} ${width}: ${JSON.stringify(boxes)}`);
+        assert.ok(words.left >= older.left + 6 && words.right <= older.right - 6 && words.top >= older.top + 2 && words.bottom <= older.bottom - 2 && older.bottom - older.top <= 72, `${locale} ${width}: the words stay inside the switch ${JSON.stringify([older, words])}`);
+        await noOverflow(page, `${locale} ${width}`);
     });
 });
 
@@ -1567,7 +1660,7 @@ test('five kinds of animal: the filter row fits at phone, tablet and desktop wid
                     await page.evaluate(value => window.StrayMapLanguage.setLocale(value), lang);
                     await noOverflow(page, `five kinds ${width} ${lang}`);
                     const fields = await page.locator('.search, .region-filter').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
-                    assert.ok(fields.every(size => size >= 160), `search and region keep a usable width at ${width} ${lang}: ${fields}`);
+                    assert.ok(fields[0] >= 160 && fields[1] >= 96, `search and region keep a usable width at ${width} ${lang}: ${fields}`);
                     if (width < 768) continue;   // on a phone the kinds are one row that scrolls sideways
                     const chips = await page.locator('#kinds .chip').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right)]; }));
                     assert.ok(chips.every(([left, right]) => left >= 0 && right <= width), `every kind is on screen at ${width} ${lang}: ${JSON.stringify(chips)}`);
@@ -1577,15 +1670,15 @@ test('five kinds of animal: the filter row fits at phone, tablet and desktop wid
     } finally { state.cards = original; }
 });
 
-test('settings: language, feedback that sends itself again, and the sponsorship note', async () => {
+test('settings: language and feedback that sends itself again; no sponsorship that cannot be given', async () => {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'zh-TW' });
     try {
         const page = await context.newPage();
         const dialogs = []; page.on('dialog', dialog => { dialogs.push(dialog.type()); void dialog.accept(); });
         await page.goto(`${base}/AiHankApps/stray-map-settings/`);
         await page.waitForSelector('.sm-settings');
-        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2, .sm-settings .sm-heading').allInnerTexts(), ['設定', '語言', '已標註過的動物', '回饋與建議', '贊助流浪動物']);
-        assert.deepEqual(await page.locator('.sm-support p').allInnerTexts(), ['作者將每季把贊助收益捐贈給流浪動物協會，並附上證明文件。', '目前資金：0 元（截至 2026/12/4）']);
+        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2, .sm-settings .sm-heading').allInnerTexts(), ['設定', '語言', '已標註過的動物', '回饋與建議']);
+        assert.doesNotMatch(await page.locator('body').innerText(), /贊助|資金|0 元/);
         assert.doesNotMatch(await text(page, 'body'), /待確認|重試|稍後再試/);
         await page.locator('#sm-feedback-message').fill('短');
         await page.locator('.sm-settings button[type=submit]').click();
@@ -1603,7 +1696,7 @@ test('settings: language, feedback that sends itself again, and the sponsorship 
         assert.deepEqual([state.feedback[2].category, state.feedback[2].message], ['feature', '合成測試：希望可以依照顏色篩選。']);
         assert.equal(await page.locator('#sm-feedback-message').inputValue(), '');
         await page.locator('#sm-language').selectOption('en');
-        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2').allInnerTexts(), ['Settings', 'Animals I marked', 'Feedback and suggestions', 'Support stray animals']);
+        assert.deepEqual(await page.locator('.sm-settings h1, .sm-settings h2').allInnerTexts(), ['Settings', 'Animals I marked', 'Feedback and suggestions']);
         for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id']) {
             await page.locator('#sm-language').selectOption(lang);
             await noOverflow(page, `settings ${lang}`);

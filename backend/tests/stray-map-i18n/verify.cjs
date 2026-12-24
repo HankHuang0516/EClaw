@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 322);
+    assert.equal(keys.length, 335);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -40,7 +40,7 @@ test('bundled browser data exactly matches the maintained JSON catalog', () => {
 });
 
 test('settings keys cover every currently rendered label and dynamic state', () => {
-    const expected = ['back','settings','settingsPageTitle','languageLabel','feedback','intro','category','bug','feature','other','message','hint','submit','sending','saved','invalid','waiting','support','promise','funds','unavailable','leavePrompt',
+    const expected = ['back','settings','settingsPageTitle','languageLabel','feedback','intro','category','bug','feature','other','message','hint','submit','sending','saved','invalid','waiting','unavailable','leavePrompt',
         'myAnimals','myAnimalsNote','myAnimalsNone','myAnimalsUnavailable','showOnMap','deleteMyAnimal','deleting','deleteConfirmTitle','deleteConfirmBody','deleted','deleteNotDone','limitUntil','termsUpdatedOnMap','reconnecting'];
     for (const lang of languages) for (const key of expected) assert(catalog[lang][key], `${lang}.${key}`);
     // Current settings.js uses "title" for the heading; the integration mapping intentionally uses "settings".
@@ -67,11 +67,11 @@ test('every text key the pages use exists, and the catalog carries no key that n
     };
     const before = used.size;
     for (const match of table('stray-map/animals.js', 'ANIMALS').matchAll(/\[\s*'([A-Za-z]+)'\s*,/g)) used.add(match[1]);
-    for (const [file, name] of [['stray-map/app.js','CONTINENTS'],['stray-map/animals.js','STATUSES'],['stray-map/animals.js','CONDITIONS'],['stray-map/animals.js','ANSWERS'],['stray-map/marks.js','REASONS'],['stray-map/report.js','URL_ERRORS']]) {
+    for (const [file, name] of [['stray-map/app.js','CONTINENTS'],['stray-map/marks.js','NOTICES'],['stray-map/animals.js','STATUSES'],['stray-map/animals.js','CONDITIONS'],['stray-map/animals.js','ANSWERS'],['stray-map/marks.js','REASONS'],['stray-map/report.js','URL_ERRORS']]) {
         for (const match of table(file, name).matchAll(/:\s*'([A-Za-z]+)'/g)) used.add(match[1]);
     }
     assert(used.size - before >= 70, 'the marking tables were read');
-    for (const file of ['stray-map/index.html','stray-map/app.js','stray-map/region-map.js','stray-map/animals.js','stray-map/marks.js','stray-map/report.js','stray-map-settings/settings.js','stray-map-settings/index.html']) {
+    for (const file of ['stray-map/index.html','stray-map/app.js','stray-map/region-map.js','stray-map/animals.js','stray-map/marks.js','stray-map/report.js','stray-map/list.js','stray-map-settings/settings.js','stray-map-settings/index.html']) {
         const source = fs.readFileSync(path.join(root, file), 'utf8');
         for (const pattern of [/\bT\.t\(\s*'([A-Za-z]+)'/g, /\bt\(\s*'([A-Za-z]+)'/g, /setStatus\(\s*'([A-Za-z]+)'/g, /data-stray-i18n(?:-placeholder|-aria)?="([A-Za-z]+)"/g, /'data-stray-i18n(?:-placeholder|-aria)?'\s*:\s*'([A-Za-z]+)'/g, /node\(\s*'[a-z0-9]+'\s*,\s*'([A-Za-z]+)'/g]) {
             for (const match of source.matchAll(pattern)) used.add(match[1]);
@@ -103,13 +103,14 @@ test('locale negotiation and interpolation fail closed, preserve source text and
     }
 });
 
-test('author statement stays dated and qualified in every locale', () => {
+test('nothing promises exact places or a sponsorship, and the numbers say which days they count', () => {
     for (const lang of languages) {
-        const f = catalog[lang].funds;
-        assert(f.includes('2026'), lang);
-        assert(/(^|[^0-9])0([^0-9]|$)/.test(f), lang);
-        assert(catalog[lang].promise);
+        for (const key of ['support', 'promise', 'funds']) assert.equal(Object.hasOwn(catalog[lang], key), false, `${lang}.${key}`);
+        for (const key of ['marksLegend', 'marksLegendPlain', 'marksLegendPartial']) assert(!/精確|精确|exact|正確な場所|정확한|แน่นอน|chính xác|tepat/i.test(catalog[lang][key]), `${lang}.${key}: ${catalog[lang][key]}`);
+        assert(/90/.test(catalog[lang].recentOnly) && /90/.test(catalog[lang].listQuiet), lang);
     }
+    const settings = fs.readFileSync(path.resolve(__dirname, '../../public/AiHankApps/stray-map-settings/settings.js'), 'utf8');
+    assert(!/sponsor|funds|贊助/i.test(settings));
 });
 
 test('safe text rendering and long values at mobile and desktop widths', async () => {

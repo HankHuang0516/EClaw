@@ -13,10 +13,16 @@
 //     minute at most: the animals seen since the last one. An animal deleted in the App leaves when its tile is read
 //     again; one deleted on the web page leaves at once.
 // Until every tile of an area has been read, view() answers null and the caller does what it did before this existed.
+// Every record is kept as the page may show it (aihankapps-stray-map-text.js): without house numbers, its place to about
+// 100 metres, and with the day the animal was lost where its words name one. An answer keeps what is at most 90 days
+// old apart from what is older or has no date, so the page can count one, the other, or both without asking again.
+const { honest, isOld } = require('./aihankapps-stray-map-text');
+
 const LIST_LIMIT = 1000;            // the App API answers at most this many animals for one area
 const MAX_DEPTH = 16, WORLD_DEPTH = 2, VIEW_DEPTH = 9;
 const WORLD = { west: -180, south: -90, east: 180, north: 90 };
 const KINDS = { cat: 'CAT', dog: 'DOG', bird: 'BIRD', rabbit: 'RABBIT' };   // as animals.js; any other type is OTHER
+const KIND_ORDER = ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], LIST_PAGE = 30;
 const CELL_PX = 40;                 // animals closer than this on the visitor's map are sent as one number
 const RECORD_ZOOM = 14, RECORDS_MAX = 150;   // from this zoom, or up to this many, every animal is sent by itself
 
@@ -58,12 +64,13 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     // One at a time: each read starts when the one before it has ended, however that ended.
     function inTurn(work) { const turn = lane.then(work, work); lane = turn.catch(() => {}); return turn; }
 
-    function put(raw, at) {
-        if (!raw || typeof raw.id !== 'string' || !Number.isFinite(raw.latitude) || !Number.isFinite(raw.longitude)) return;
+    function put(source, at) {
+        if (!source || typeof source.id !== 'string' || !Number.isFinite(source.latitude) || !Number.isFinite(source.longitude)) return;
+        const { record: raw, time } = honest(source, now());
         const kept = animals.get(raw.id);
         if ((kept && kept.at > at) || gone.get(raw.id) >= at) return;
         const sine = Math.sin(Math.max(-85.05, Math.min(85.05, raw.latitude)) * Math.PI / 180);
-        animals.set(raw.id, { raw, at, latitude: raw.latitude, longitude: raw.longitude, kind: kindOf(raw.type), seen: Date.parse(raw.lastSeenAt) || 0,
+        animals.set(raw.id, { raw, at, time, latitude: raw.latitude, longitude: raw.longitude, kind: kindOf(raw.type), seen: time === null ? 0 : time,
             x: (raw.longitude + 180) / 360, y: 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI) });
     }
     // The tiles of an area that have not been read, no larger than `start`. serving: a tile that was whole once still
@@ -91,7 +98,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         if (full && depth < MAX_DEPTH) { tiles.set(key, { at, split: true, whole: Boolean(before && before.whole), over: false }); return; }
         // This is all of the tile: what was in it and is not listed any more is gone.
         const listed = new Set(list.map(raw => raw && raw.id));
-        for (const [id, item] of animals) if (item.at < at && !listed.has(id) && holds(box, item)) animals.delete(id);
+        for (const [id, item] of animals) if (item.at <= at && !listed.has(id) && holds(box, item)) animals.delete(id);
         tiles.set(key, { at, split: false, whole: true, over: full });
         for (let d = depth - 1, px = x >> 1, py = y >> 1; d >= 0; d--, px >>= 1, py >>= 1) above.add(`${d}/${px}/${py}`);
     }
@@ -132,8 +139,9 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     }
     function wake() { if (running) return; running = true; run().catch(() => {}).finally(() => { running = false; }); }
 
-    const near = value => Math.round(value * 100000) / 100000;
-    function summary(found, zoom) {
+    const near = value => Math.round(value * 1000) / 1000;
+    const newestFirst = (a, b) => b.seen - a.seen || (a.raw.id < b.raw.id ? -1 : 1);
+    function summary(found, zoom, old) {
         const size = CELL_PX / (256 * 2 ** zoom), grid = new Map(), cells = [], alone = [];
         for (const item of found) {
             const key = `${Math.floor(item.x / size)}/${Math.floor(item.y / size)}`;
@@ -145,42 +153,90 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         }
         for (const [key, cell] of grid) {
             if (cell.items === 1) {
-                const { id, type, status, condition, latitude, longitude, lastSeenAt, photoUrl } = cell.newest.raw;
-                alone.push({ id, type, status, condition, latitude, longitude, lastSeenAt, photoUrl });
-            } else cells.push({ id: `${zoom}/${key}`, latitude: near(cell.latitude / cell.items), longitude: near(cell.longitude / cell.items), count: cell.items,
-                lastSeenAt: cell.newest.raw.lastSeenAt, photoUrl: cell.photo ? cell.photo.raw.photoUrl : null });
+                const { id, type, status, condition, latitude, longitude, lastSeenAt, photoUrl, notice, lostDate } = cell.newest.raw;
+                alone.push({ id, type, status, condition, latitude, longitude, lastSeenAt, photoUrl, notice, ...(notice ? { lostDate } : {}), old });
+            } else cells.push({ id: `${zoom}/${key}${old ? '/old' : ''}`, latitude: near(cell.latitude / cell.items), longitude: near(cell.longitude / cell.items), count: cell.items,
+                lastSeenAt: cell.newest.raw.lastSeenAt, photoUrl: cell.photo ? cell.photo.raw.photoUrl : null, old });
         }
         return { animals: alone, cells };
     }
-    // The animals of an area for a map at this zoom: each one by itself where there is room, otherwise how many there
-    // are at each place. null until the whole area has been read.
-    async function view({ west, south, east, north, zoom = 0, kind = '' }) {
+    const partsOf = ({ west, south, east, north }) => (west <= east ? [{ west, south, east, north }] : [{ west, south, east: 180, north }, { west: -180, south, east, north }]);
+    // A word matches where it is written, or by the kinds of animal it is a name for (the page knows those in eight
+    // languages). The words of a search are used here and kept nowhere.
+    const plain = text => String(text || '').toLocaleLowerCase().replace(/臺/g, '台');
+    function matcher(words) {
+        if (!words || !words.length) return null;
+        const wanted = words.map(word => ({ text: plain(word.text), types: new Set(word.types) }));
+        return item => {
+            if (item.words === undefined) item.words = plain([item.raw.description, item.raw.city, item.raw.district].filter(Boolean).join(' '));
+            return wanted.every(word => word.types.has(item.raw.type) || item.words.includes(word.text));
+        };
+    }
+    // The animals that fit, those of the last 90 days apart from the others.
+    function sorted(parts, kind, match) {
+        const time = now(), recent = [], older = [];
+        for (const item of animals.values()) {
+            if ((kind && item.kind !== kind) || (parts && !parts.some(part => holds(part, item))) || (match && !match(item))) continue;
+            (isOld(item.time, time) ? older : recent).push(item);
+        }
+        return { recent, older };
+    }
+    const kindsKnown = () => KIND_ORDER.filter(kind => { for (const item of animals.values()) if (item.kind === kind) return true; return false; });
+    const withAge = old => item => ({ ...item.raw, old });
+
+    // Asks for what an area still misses. True when all of it has been read and is fresh enough to answer from.
+    async function ready(parts, span) {
         askedAt = now();
-        const parts = west <= east ? [{ west, south, east, north }] : [{ west, south, east: 180, north }, { west: -180, south, east, north }];
-        const start = Math.max(WORLD_DEPTH, Math.min(VIEW_DEPTH, Math.ceil(Math.log2(360 / (north - south)))));
-        const key = [west, south, east, north].map(value => Math.round(value)).join(',');
+        const start = Math.max(WORLD_DEPTH, Math.min(VIEW_DEPTH, Math.ceil(Math.log2(360 / span))));
+        const key = parts.map(part => [part.west, part.south, part.east, part.north].map(value => Math.round(value)).join(',')).join(';');
         wanted.delete(key); wanted.set(key, { area: parts, start, at: askedAt });
         if (wanted.size > 20) wanted.delete(wanted.keys().next().value);
         wake();
-        if (!complete(parts)) return null;
+        if (!complete(parts)) return false;
         const age = now() - freshAt;
         if (due || age >= freshMs) {
             // Nobody waits for the regular one. After a visitor's own change, or when nobody has looked for a while, the
             // answer waits for it, and is left to the caller when it does not come.
             const wait = due || age >= 5 * freshMs, turn = allowed() ? refresh() : wait ? Promise.reject(new Error('busy')) : Promise.resolve();
-            if (wait) { try { await turn; } catch (_) { return null; } } else turn.catch(() => {});
+            if (wait) { try { await turn; } catch (_) { return false; } } else turn.catch(() => {});
         }
-        const found = [], ofKind = item => !kind || item.kind === kind;
-        for (const item of animals.values()) if (ofKind(item) && parts.some(part => holds(part, item))) found.push(item);
-        const over = [...tiles].some(([name, tile]) => tile.over && parts.some(part => meets(part, tileBox(...name.split('/').map(Number)))));
-        let world = null;
-        if (complete([WORLD])) { world = 0; for (const item of animals.values()) if (ofKind(item)) world += 1; }
-        if (zoom < RECORD_ZOOM && found.length > RECORDS_MAX) return { ...summary(found, Math.max(0, Math.floor(zoom))), total: found.length, partial: over, world };
-        const newest = found.sort((a, b) => b.seen - a.seen).slice(0, listLimit);
-        return { animals: newest.map(item => item.raw), cells: [], total: found.length, partial: over || found.length > newest.length, world };
+        return true;
+    }
+    const crowded = parts => [...tiles].some(([name, tile]) => tile.over && parts.some(part => meets(part, tileBox(...name.split('/').map(Number)))));
+    // The animals of an area for a map at this zoom: each one by itself where there is room, otherwise how many there
+    // are at each place. null until the whole area has been read; a search answers from what has been read so far.
+    async function view({ west, south, east, north, zoom = 0, kind = '', words = null }) {
+        const parts = partsOf({ west, south, east, north }), match = matcher(words), all = await ready(parts, north - south);
+        if (!all && !match) return null;
+        const { recent, older } = sorted(parts, kind, match), over = !all || crowded(parts);
+        let world = null, worldOlder = null;
+        if (complete([WORLD])) { const every = sorted(null, kind, match); world = every.recent.length; worldOlder = every.older.length; }
+        const answer = { animals: [], cells: [], total: recent.length, older: older.length, partial: over, world, worldOlder, kinds: kindsKnown() };
+        let room = listLimit;
+        for (const [found, old] of [[recent, false], [older, true]]) {
+            if (zoom < RECORD_ZOOM && found.length > RECORDS_MAX) {
+                const { animals: alone, cells } = summary(found, Math.max(0, Math.floor(zoom)), old);
+                answer.animals.push(...alone); answer.cells.push(...cells);
+            } else {
+                const some = found.sort(newestFirst).slice(0, zoom < RECORD_ZOOM ? found.length : room);
+                room -= some.length;
+                if (some.length < found.length) answer.partial = true;
+                answer.animals.push(...some.map(withAge(old)));
+            }
+        }
+        return { ...answer, complete: all };
+    }
+    // One page of the animals of an area, or of the world, newest first; those without a date come last.
+    async function list({ box = null, kind = '', words = null, old = false, offset = 0, limit = LIST_PAGE }) {
+        const parts = partsOf(box || WORLD), all = await ready(parts, box ? box.north - box.south : 180);
+        const { recent, older } = sorted(box ? parts : null, kind, matcher(words));
+        const time = now(), found = (old ? [...recent, ...older] : recent).sort(newestFirst), page = found.slice(offset, offset + limit);
+        return { complete: all, animals: page.map(item => withAge(isOld(item.time, time))(item)), total: recent.length, older: older.length,
+            next: offset + page.length < found.length ? offset + page.length : null, partial: !all || crowded(parts), kinds: kindsKnown() };
     }
     return {
-        view, inTurn,
+        view, list, inTurn,
+        learn(records, at = now()) { for (const record of records) put(record, at); },   // read for something else, and as true
         changed() { due = freshAt !== null; },          // a visitor marked, saw or deleted an animal: look before the next answer
         remove(id) { animals.delete(id); gone.set(id, now()); if (gone.size > 500) gone.delete(gone.keys().next().value); },
         warming: () => running && !failed,
