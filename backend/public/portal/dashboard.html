@@ -4757,7 +4757,7 @@
             const targetParentKey = dropTargetId === 'USER' ? 'USER' : String(dropTargetId);
             if (currentParentKey === targetParentKey) return false;
 
-            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || k;
+            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || '';
             // Fall back to "#<id>" if entity was unbound between render and drop,
             // otherwise .replace stringifies `undefined` literally.
             const draggedName = getEntityDisplayName(Number(draggedId)) || ('#' + draggedId);
@@ -4907,7 +4907,7 @@
         }
 
         async function resetOrgChart() {
-            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || k;
+            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || '';
             if (!await showConfirm({ message: t('org_reset_confirm', 'Reset organization chart to saved default?'), confirmText: t('common_reset', 'Reset'), danger: true })) return;
             const validIds = entities.filter(e => e.isBound).map(e => e.entityId);
             const validSet = new Set(validIds);
@@ -6113,7 +6113,7 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
         let lastValidCodexRateLimits = null;
 
         function t(key, fallback) {
-            return (typeof i18n !== 'undefined' && typeof i18n.t === 'function') ? i18n.t(key) : fallback;
+            return (typeof i18n !== 'undefined' && typeof i18n.t === 'function') ? i18n.t(key, fallback) : fallback;
         }
         function fmtTokens(n) {
             n = Number(n);

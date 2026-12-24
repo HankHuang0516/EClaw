@@ -566,7 +566,7 @@
     </script>
     <script>
     (function() {
-        const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+        const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
         const msgBox = document.getElementById('demoMessages');
         const input = document.getElementById('demoInput');
         const sendBtn = document.getElementById('demoSendBtn');

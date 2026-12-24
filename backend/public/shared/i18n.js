@@ -91717,6 +91717,7 @@ class I18n {
             }
         }
         this.observers = [];
+        this.missing = new Set(); // keys already reported in the console
     }
 
     setLanguage(lang) {
@@ -91736,23 +91737,36 @@ class I18n {
         } catch (_) { /* ignore */ }
     }
 
-    t(key, params = {}) {
+    // undefined when no dictionary has the key.
+    lookup(key) {
         const dict = TRANSLATIONS[this.lang] || TRANSLATIONS['en'];
         let str = dict[key];
+        // zh-TW / zh-CN fall back to `zh` (Traditional Chinese canonical
+        // dict) before en. Without this, browsers reporting `zh-TW` exact-
+        // match the 8-key publisher-guide stub and see English for the
+        // other ~4875 keys.
+        if (str === undefined && (this.lang === 'zh-TW' || this.lang === 'zh-CN') && TRANSLATIONS['zh']) {
+            str = TRANSLATIONS['zh'][key];
+        }
+        if (str === undefined) str = TRANSLATIONS['en'][key];
+        return str;
+    }
+
+    // A missing key gives the caller's fallback, or an empty string. It never gives the key:
+    // visitors were shown "arena_comments_empty" (2026-12-24).
+    t(key, params = {}, fallback = '') {
+        if (typeof params === 'string') { fallback = params; params = {}; } // t(key, 'Fallback text')
+        let str = this.lookup(key);
         if (str === undefined) {
-            // zh-TW / zh-CN fall back to `zh` (Traditional Chinese canonical
-            // dict) before en. Without this, browsers reporting `zh-TW` exact-
-            // match the 8-key publisher-guide stub and see English for the
-            // other ~4875 keys.
-            if ((this.lang === 'zh-TW' || this.lang === 'zh-CN') && TRANSLATIONS['zh']) {
-                str = TRANSLATIONS['zh'][key];
+            if (!this.missing.has(key)) {
+                this.missing.add(key);
+                console.warn('[i18n] missing key: ' + key);
             }
-            if (str === undefined) str = TRANSLATIONS['en'][key];
-            if (str === undefined) str = key;
+            str = fallback;
         }
 
         // Simple parameter replacement {name}
-        Object.keys(params).forEach(k => {
+        Object.keys(params || {}).forEach(k => {
             str = str.replace(new RegExp(`\\{${k}\\}`, 'g'), params[k]);
         });
         return str;
@@ -91762,10 +91776,9 @@ class I18n {
         document.querySelectorAll('[data-i18n]').forEach(el => {
             const key = el.getAttribute('data-i18n');
             if (key) {
+                // No translation: keep the text written in the HTML
+                if (this.lookup(key) === undefined) return;
                 const translated = this.t(key);
-                // Skip if translation returns the key itself (no translation found)
-                // This preserves the original HTML content as fallback
-                if (translated === key) return;
                 if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
                     if (el.hasAttribute('placeholder')) {
                         el.placeholder = translated;
@@ -91779,7 +91792,7 @@ class I18n {
         // Translate placeholder attributes
         document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
             const key = el.getAttribute('data-i18n-placeholder');
-            if (key) {
+            if (key && this.lookup(key) !== undefined) {
                 el.placeholder = this.t(key);
             }
         });
@@ -91789,7 +91802,7 @@ class I18n {
             const key = el.getAttribute('data-i18n-title');
             if (key) {
                 const translated = this.t(key);
-                if (translated !== key) {
+                if (translated) {
                     el.title = translated;
                     el.setAttribute('aria-label', translated);
                 }
@@ -91801,7 +91814,7 @@ class I18n {
             const key = el.getAttribute('data-i18n-aria-label');
             if (key) {
                 const translated = this.t(key);
-                if (translated !== key) {
+                if (translated) {
                     el.setAttribute('aria-label', translated);
                 }
             }

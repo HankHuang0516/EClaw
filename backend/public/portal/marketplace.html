@@ -769,7 +769,7 @@
         function tt(key, fallback) {
             if (window.i18n && typeof window.i18n.t === 'function') {
                 const translated = window.i18n.t(key);
-                return translated === key ? fallback : translated;
+                return translated && translated !== key ? translated : fallback;
             }
             return fallback;
         }

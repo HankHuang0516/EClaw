@@ -5046,7 +5046,7 @@
             if (!el || !txtEl || !window.EclawOutbox || !window.EclawOutboxUI) return;
             let s;
             try { s = window.EclawOutbox.summary(); } catch (e) { return; }
-            window.EclawOutboxUI.updateBanner(el, txtEl, s, (k) => (window.i18n && i18n.t ? i18n.t(k) : k));
+            window.EclawOutboxUI.updateBanner(el, txtEl, s, (k) => (window.i18n && i18n.t ? i18n.t(k) : ''));
         }
         setInterval(_updateOutboxBanner, 5_000);
         window.addEventListener('online', _updateOutboxBanner);
@@ -6721,7 +6721,7 @@
         }
 
         function mediaUiText(key, fallback) {
-            const value = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t(key) : key;
+            const value = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t(key) : '';
             return value && value !== key ? value : fallback;
         }
 

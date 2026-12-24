@@ -3849,9 +3849,9 @@
         let ownerRosterState = { listings: [], rentals: [], history: [], mock: false };
 
         function rosterT(key, fallback, params) {
-            if (typeof i18n === 'undefined' || !i18n.t) return fallback || key;
+            if (typeof i18n === 'undefined' || !i18n.t) return fallback || '';
             const val = i18n.t(key, params || {});
-            return (!val || val === key) ? (fallback || key) : val;
+            return (!val || val === key) ? (fallback || '') : val;
         }
 
         function escapeHtml(value) {
@@ -4356,7 +4356,7 @@
         async function updatePushToggle() {
             const btn = document.getElementById('btnPushToggle');
             if (!btn) return;
-            const t = (key, fb) => typeof i18n !== 'undefined' ? i18n.t(key) : fb;
+            const t = (key, fb) => typeof i18n !== 'undefined' ? i18n.t(key, fb) : fb;
 
             if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
                 btn.textContent = 'Not supported';
