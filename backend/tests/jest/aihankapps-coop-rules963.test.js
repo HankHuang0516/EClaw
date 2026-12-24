@@ -65,7 +65,11 @@ describe('coop rules 963', () => {
 
   test('leaderboard and portfolio link to rules page', () => {
     expect(board).toContain('href="./rules/"');
-    expect(portfolio).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+    // 12/24 Hank：「沒圖又介紹的好爛」——介紹給人看，不放網址；規章用按鈕連過去（下面 rulesLink 那條）
+    const card = JSON.parse(catalog).apps.find((a) => a.communityId === 'coop-leaderboard');
+    expect(card.desc).not.toMatch(/https?:/);
+    expect(card.icon).toBeTruthy();
+    expect(card.promo).toBeTruthy();
     expect(catalog).toContain('coop-leaderboard');
     expect(html).toContain('href="../"');
   });
