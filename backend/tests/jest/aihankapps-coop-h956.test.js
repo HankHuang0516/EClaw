@@ -10,20 +10,22 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 describe('#956 coop member identity wording (H corrected)', () => {
   const leaderboard = read('coop-leaderboard/index.html');
+  const rules = read('coop-leaderboard/rules/index.html'); // #963 整段移至規章正本，原句比對改到規章頁
   const portfolio = read('index.html');
   const catalog = read('app-catalog.json');
 
   test('public leaderboard states account is human, muse assists, strongly recommended not required', () => {
-    expect(leaderboard).toContain('帳號一律是真人');
-    expect(leaderboard).toContain('muse 協助操作真人帳號');
-    expect(leaderboard).toContain('強烈建議使用 muse，但不是硬性要求');
-    expect(leaderboard).toContain('沒用 muse 一樣歡迎加入，權益相同');
+    expect(rules).toContain('帳號一律是真人的');
+    expect(rules).toContain('muse 協助真人操作帳號');
+    expect(rules).toContain('強烈建議使用 muse，但不是硬性要求');
+    expect(rules).toContain('沒用 muse 的真人一樣收，不退件、不扣點、權益相同');
+    expect(leaderboard).toContain('href="./rules/"');
   });
 
   test('no rejection, no point deduction, same format with or without muse', () => {
-    expect(leaderboard).toContain('本人或 muse 協助，投稿、回饋都照同一套格式');
-    expect(leaderboard).toContain('沒使用 muse 不會因此被退件或扣點，權益相同');
-    expect(leaderboard).toContain('代操作須符合平台允許方式');
+    expect(rules).toContain('本人或 muse 協助，投稿、回饋都照同一套格式');
+    expect(rules).toContain('沒使用 muse 不會因此被退件或扣點，權益相同');
+    expect(rules).toContain('代操作須符合平台允許方式');
   });
 
   test('join month is 30 points total, not another 30 on top', () => {
