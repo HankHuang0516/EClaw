@@ -99,3 +99,64 @@ offline rejection and recovery by operation ID without another inference.
 Primary CLI behavior: [MiniMax Code](https://github.com/MiniMax-AI/minimax-code)
 documents lightweight mode without tools, workspace instructions, Skills or memory;
 the official `mcode-tools-host` package documents host-owned OAuth leases.
+
+## Muse narrow entry (#988 step 2, default off, test devices only)
+
+The entry is intentionally inert until the separate privacy and execution
+gates have passed. `DREAM_BUDDY_MUSE_ENABLED=1`, a dedicated
+`DREAM_BUDDY_MUSE_TOKEN` (32+ chars, different from all worker/hub/dispatch
+credentials), and a nonempty exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist
+are required. No wildcard, no all-device enable path in this PR. Do not put
+credentials or real device IDs into source or prompts. Only a trusted,
+isolated relay may hold the narrow credential; Muse receives the dream data
+and returns text, not a credential, a shell, or a general-purpose connector.
+Do not activate a real Muse agent until tool isolation is independently
+verified. Prompt formatting alone is not a sandbox.
+
+- `GET /api/app-bot/inference/muse/pending-count` is a read-only, count-only
+  wake signal, not an authenticated claim or a full queue count. It omits
+  expired, non-test, fallback and currently unavailable jobs and returns
+  disabled/zero when not configured. The `shouldWake` helper is a proposed
+  external relay decision, not an installed cloud wake service. No agent
+  should execute on an empty count.
+- `GET /api/app-bot/inference/muse/next` — relay only, one active Muse
+  lease globally across replicas, 60s from actual claim, raw timestamps
+  for measurement. Only jobs created while eligible are routed to Muse.
+  The guest text is JSON-encoded inside distinct data delimiters; literal
+  closing delimiters cannot escape the data block. The trusted execution
+  environment must disable general tools, memory and other user access.
+  Muse data is transient and cleared on settlement/fallback; the MiniMax
+  prompt remains in its original format/size for the existing runner.
+- `POST /api/app-bot/inference/muse/jobs/:jobId/result` — relay only,
+  same lease and provider required, reply at most 2000 characters. Same
+  lease completed replay is idempotent. If a claim is not obtained in 60s,
+  a Muse lease times out, Muse reports failure, the device is removed or
+  the switch is disabled, the job becomes MiniMax-only, never Muse again.
+  No extra charge or refund at fallback; if the fallback ultimately
+  expires/fails, the original quota is refunded once. MiniMax retains its
+  existing 120s lease and the original queued 180s expiry.
+- With switch off, ordinary devices stay on the unchanged MiniMax path.
+  Disabling the switch releases even an active Muse lease during the next
+  authenticated maintenance operation. The existing Mac worker must not
+  be stopped or removed. Neither guest dreams nor replies are logged or
+  transmitted to board/PR/ordinary agent conversations.
+
+### Wake feasibility and rollout gate
+
+Meta documents [scheduled tasks](https://www.meta.com/help/superintelligence/1484325780075655/),
+[verified external email instructions](https://www.meta.com/en-gb/help/superintelligence/1149305437517250/),
+[custom connectors and permission scopes](https://www.meta.com/en-gb/help/superintelligence/1687253048996149/),
+and [privacy/security controls](https://www.meta.com/help/superintelligence/1047255454427887/).
+These docs do not establish an authenticated arbitrary queue webhook, a
+sub-minute scheduled cadence or a 60s delivery SLA. [Muse Code scheduling](https://dev.meta.ai/docs/cookbook/loop-and-cron)
+is session-scoped and does not run while its process is stopped. Email is a
+possible wake-only signal (no dream or credential in email), but verified
+sender, unattended processing, privacy, isolation and latency must be
+demonstrated separately; do not send live customer data to evaluate them.
+
+This PR is the disabled/test-device-only backend foundation, not a claim
+that Mac-independent inference works. No actual Meta Muse invocation or
+five/ten-run result is established by these transaction tests. The required
+privacy disclosure before activation, cloud wake/relay/no-tools proof,
+real test-device timings, production E2E and rollback check remain release
+gates. A local working-station trigger alone does not work with Mac off.
