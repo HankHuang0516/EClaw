@@ -612,7 +612,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     // ---- #988 step 2: Muse narrow entry ----
     const MUSE_TOKEN = 'synthetic-muse-token-0123456789abcdef';
     const museApp = (overrides = {}) => makeApp({
-        museToken: () => MUSE_TOKEN, museEnabled: () => true, ...overrides });
+        museToken: () => MUSE_TOKEN, museEnabled: () => true, museTestDevices: () => ['owner', 'other'], ...overrides });
     const muse = (method, path, server, token = MUSE_TOKEN) => request(server)[method](PREFIX + path)
         .set('Authorization', 'Bearer ' + token);
 
@@ -672,9 +672,13 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         clock += 60_001;
-        // Maintenance on the count endpoint requeues for MiniMax.
+        // Public signal excludes expired leases; only MiniMax can reclaim this job.
         const pending = await request(server).get(PREFIX + '/muse/pending-count');
-        expect(pending.body.count).toBe(1);
+        expect(pending.body.count).toBe(0);
+        // Anonymous count does not write job state or settle quota.
+        expect((await pool.query('SELECT status,lease_owner FROM dream_buddy_inference_jobs WHERE job_id=$1', [job.jobId])).rows[0])
+            .toEqual({ status: 'leased', lease_owner: 'muse' });
+        expect((await muse('get', '/muse/next', server)).status).toBe(204);
         const late = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
             .send({ leaseToken: claim.leaseToken, status: 'completed', reply: 'too late' });
         expect(late.status).toBe(409);
@@ -702,11 +706,104 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect(await usage()).toBe(0);
     });
 
+    test('#988 allowlist is required and non-test devices never enter Muse', async () => {
+        const unconfigured = museApp({ museTestDevices: () => [] });
+        expect((await request(unconfigured).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
+        expect((await muse('get', '/muse/next', unconfigured)).status).toBe(403);
+        await enqueue({}, 'owner', unconfigured); // queued before allowlist was enabled
+        const server = museApp({ museTestDevices: () => ['owner'] });
+        await enqueue({}, 'device0', server);
+        expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
+        expect((await muse('get', '/muse/next', server)).status).toBe(204);
+        expect((await ownerGet(PREFIX + '/connection', 'device0', server)).body.museEnabled).toBe(false);
+        await pool.query('DELETE FROM dream_buddy_inference_worker');
+        expect((await submit({}, 'device1', server)).body.error).toBe('local_worker_offline');
+        expect(await usage('device1')).toBe(0);
+    });
+
+    test('#988 concurrent claims across different test members expose at most one dream', async () => {
+        const server = museApp();
+        await enqueue({}, 'owner', server);
+        await enqueue({}, 'other', server);
+        const claims = await Promise.all([muse('get', '/muse/next', server), muse('get', '/muse/next', server)]);
+        expect(claims.map(r => r.status).sort()).toEqual([200, 204]);
+        expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
+        const claim = claims.find(r => r.status === 200).body;
+        expect((await muse('post', '/muse/jobs/' + claim.jobId + '/result', server)
+            .send({ leaseToken: claim.leaseToken, status: 'completed', reply: 'synthetic reply' })).status).toBe(200);
+        expect((await muse('get', '/muse/next', server)).status).toBe(200);
+    });
+
+    test('#988 Muse has priority on test devices, unclaimed after 60s goes only to MiniMax', async () => {
+        const server = museApp();
+        const job = await enqueue({}, 'owner', server);
+        expect((await next(server)).status).toBe(204);
+        clock += 60_000;
+        expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
+        expect((await muse('get', '/muse/next', server)).status).toBe(204);
+        const claimed = await next(server);
+        expect(claimed.body.jobId).toBe(job.jobId);
+        expect((await result(claimed.body, {}, server)).status).toBe(200);
+        expect(await usage()).toBe(1);
+    });
+
+    test('#988 explicit Muse failure cannot re-claim and late reply cannot settle MiniMax lease', async () => {
+        const server = museApp();
+        const job = await enqueue({}, 'owner', server);
+        const claim = (await muse('get', '/muse/next', server)).body;
+        expect((await result(claim, {}, server)).status).toBe(403);
+        expect((await muse('post', '/muse/jobs/' + job.jobId + '/result', server)
+            .send({ leaseToken: claim.leaseToken, status: 'failed' })).status).toBe(200);
+        expect((await muse('get', '/muse/next', server)).status).toBe(204);
+        const fallback = (await next(server)).body;
+        expect(fallback.jobId).toBe(job.jobId);
+        expect((await muse('post', '/muse/jobs/' + job.jobId + '/result', server)
+            .send({ leaseToken: fallback.leaseToken, status: 'completed', reply: 'synthetic wrong provider' })).status).toBe(409);
+        expect((await result(fallback, {}, server)).status).toBe(200);
+        expect((await muse('post', '/muse/jobs/' + job.jobId + '/result', server)
+            .send({ leaseToken: fallback.leaseToken, status: 'completed', reply: 'synthetic wrong provider' })).status).toBe(403);
+        expect(await count('chat_messages')).toBe(2);
+        expect(await usage()).toBe(1);
+    });
+
+    test('#988 fallback keeps original MiniMax prompt size and clears ephemeral Muse data', async () => {
+        const server = museApp();
+        const raw = '<'.repeat(2000);
+        const job = await enqueue({ message: raw }, 'owner', server);
+        const claim = (await muse('get', '/muse/next', server)).body;
+        expect(claim.prompt).toContain('<<<USER_DREAM_DATA>>>');
+        clock += 60_000;
+        const fallback = (await next(server)).body;
+        expect(fallback.jobId).toBe(job.jobId);
+        expect(fallback.prompt.length).toBeLessThanOrEqual(12000);
+        expect(fallback.prompt).toContain(raw);
+        expect((await pool.query('SELECT muse_prompt FROM dream_buddy_inference_jobs WHERE job_id=$1', [job.jobId])).rows[0].muse_prompt).toBeNull();
+        expect((await result(fallback, {}, server)).status).toBe(200);
+        expect((await pool.query('SELECT prompt,muse_prompt FROM dream_buddy_inference_jobs WHERE job_id=$1', [job.jobId])).rows[0])
+            .toEqual({ prompt: null, muse_prompt: null });
+    });
+
+    test('#988 kill switch abandons an active Muse lease immediately to MiniMax', async () => {
+        let enabled = true;
+        const server = museApp({ museEnabled: () => enabled });
+        const job = await enqueue({}, 'owner', server);
+        const claim = (await muse('get', '/muse/next', server)).body;
+        enabled = false;
+        expect((await muse('post', '/muse/jobs/' + job.jobId + '/result', server)
+            .send({ leaseToken: claim.leaseToken, status: 'completed', reply: 'off' })).status).toBe(403);
+        const fallback = await next(server);
+        expect(fallback.body.jobId).toBe(job.jobId);
+        expect((await result(fallback.body, {}, server)).status).toBe(200);
+        expect(await usage()).toBe(1);
+    });
+
     test('#988 muse token equal to worker token is refused (no shared capability)', async () => {
         const server = museApp({ museToken: () => WORKER_TOKEN });
         await enqueue({}, 'owner', server);
         expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
         const pending = await request(server).get(PREFIX + '/muse/pending-count');
         expect(pending.body.enabled).toBe(false);
+        const malformed = museApp({ museToken: () => ' '.repeat(40) });
+        expect((await request(malformed).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
     });
 });
