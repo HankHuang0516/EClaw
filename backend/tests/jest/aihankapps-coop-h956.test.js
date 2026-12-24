@@ -13,17 +13,24 @@ describe('#956 coop member identity wording (H corrected)', () => {
   const portfolio = read('index.html');
   const catalog = read('app-catalog.json');
 
-  test('public leaderboard states account is human, muse assists, strongly recommended not required', () => {
-    expect(leaderboard).toContain('帳號一律是真人');
-    expect(leaderboard).toContain('muse 協助操作真人帳號');
-    expect(leaderboard).toContain('強烈建議使用 muse，但不是硬性要求');
-    expect(leaderboard).toContain('沒用 muse 一樣歡迎加入，權益相同');
+  // #958 介紹縮短（值班 13:02）：公開頁最上面只留兩句＋三步加入，
+  // 長段原句移規章頁 #963 比對（規章頁上線後本測試自動改比該頁）。
+  test('public leaderboard intro is the shortened two sentences plus three steps', () => {
+    expect(leaderboard).toContain('給剛起步粉專經營者互相回饋作品的社群。給別人具體回饋賺點數，用點數分享自己的作品。');
+    expect(leaderboard).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
+    expect(leaderboard).toContain('三步加入');
+    expect(leaderboard).not.toContain('強烈建議使用 muse，但不是硬性要求');
   });
 
-  test('no rejection, no point deduction, same format with or without muse', () => {
-    expect(leaderboard).toContain('本人或 muse 協助，投稿、回饋都照同一套格式');
-    expect(leaderboard).toContain('沒使用 muse 不會因此被退件或扣點，權益相同');
-    expect(leaderboard).toContain('代操作須符合平台允許方式');
+  test('long wording lives on the rules page once it exists', () => {
+    const rulesPath = path.join(root, 'coop-leaderboard/rules/index.html');
+    if (!fs.existsSync(rulesPath)) return; // #963 尚未合併，規章頁上線後自動比對
+    const rules = fs.readFileSync(rulesPath, 'utf8');
+    expect(rules).toContain('強烈建議使用 muse');
+    expect(rules).toContain('不退件');
+    expect(rules).toContain('不扣點');
+    expect(rules).toContain('同一套格式');
+    expect(rules).toContain('平台允許');
   });
 
   test('join month is 30 points total, not another 30 on top', () => {
