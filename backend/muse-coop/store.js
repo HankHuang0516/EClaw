@@ -37,7 +37,16 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       const cur=await client.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
       const coop=createCoop(cur.rows[0]?JSON.stringify(cur.rows[0].state):undefined,config);coopRef=coop;
       await assertMirror(client,coop);
-      const result=fn(coop);
+      await client.query('SAVEPOINT before_fn');
+      let result;try{result=fn(coop);}catch(fnErr){
+        if(JSON.parse(coop.serialize()).approvalsHalted&&cur.rows[0]){
+          await client.query('ROLLBACK TO SAVEPOINT before_fn');
+          const st=cur.rows[0].state;const cand=JSON.parse(coop.serialize());
+          st.approvalsHalted=cand.approvalsHalted;st.unresolvedReversals=cand.unresolvedReversals;
+          await client.query('UPDATE muse_coop_state SET state=$2,version=version+1,updated_at=now() WHERE env=$1',[env,JSON.stringify(st)]);
+          await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'halt_persisted',actor,fnErr.message,sourceId]);
+          await client.query('COMMIT');throw fnErr;
+        }throw fnErr;}
       if(result&&typeof result.then==='function')throw new Error('fn must be sync');
       const frozen=coop.serialize();const snap=createCoop(frozen,config);
       for(const e of snap.ledger())
@@ -52,17 +61,6 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     }catch(e){
       try{await client.query('ROLLBACK');}catch(_){}
       released=true;client.release();
-      if(coopRef&&JSON.parse(coopRef.serialize()).approvalsHalted){
-        const c2=await pool.connect();
-        try{await c2.query('BEGIN');await c2.query('SELECT pg_advisory_xact_lock(hashtext($1))',['muse-coop:'+env]);
-          const cur2=await c2.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
-          const st=cur2.rows[0]?cur2.rows[0].state:{};const cand=JSON.parse(coopRef.serialize());
-          st.approvalsHalted=cand.approvalsHalted;st.unresolvedReversals=cand.unresolvedReversals;
-          await c2.query('INSERT INTO muse_coop_state(env,state,version,updated_at) VALUES($1,$2,$3,now()) ON CONFLICT(env) DO UPDATE SET state=EXCLUDED.state,version=EXCLUDED.version,updated_at=now()',
-            [env,JSON.stringify(st),(cur2.rows[0]?Number(cur2.rows[0].version):0)+1]);
-          await c2.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'halt_persisted',actor,e.message,sourceId]);
-          await c2.query('COMMIT');}catch(e2){try{await c2.query('ROLLBACK');}catch(_){}throw e2;}finally{c2.release();}
-      }
       if(/halted/.test(e.message)){
         await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt',actor,e.message,sourceId]);
       }
@@ -98,7 +96,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     let coop,version,halted=false;
     try{({coop,version}=await verifiedRead('read'));}
     catch(e){if(!/halted/.test(e.message))throw e;halted=true;coop=createCoop(undefined,config);version=0;}
-    return Object.freeze({env,version,halted,members:JSON.parse(coop.serialize()).members.map(([id,m])=>({id,left:m.left,...coop.balance(id)}))});
+    return Object.freeze({env,version,halted:halted||!!JSON.parse(coop.serialize()).approvalsHalted,members:JSON.parse(coop.serialize()).members.map(([id,m])=>({id,left:m.left,...coop.balance(id)}))});
   }
   async function runMonthly(now=new Date(),actor='scheduler'){
     if(env==='prod'&&(!policy||typeof policy.accumulate!=='boolean'||typeof policy.stackJoinMonth!=='boolean'))
