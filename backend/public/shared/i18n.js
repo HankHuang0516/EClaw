@@ -389,24 +389,21 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "EClawbot promo video",
         "promo_video_primary_cta": "Open EClawbot Portal",
         "promo_video_secondary_cta": "Back to homepage",
-        "promo_video_note": "Published from a HyperFrames composition built outside the EClaw repo.",
         "daily_video_section_title": "Daily product update",
         "daily_video_section_caption": "A short daily look at what shipped on EClawbot. Updated whenever a fresh build lands.",
-        "promo_meta_meta_title": "EClawbot Concept A | Meta-recursion Documentary",
-        "promo_meta_meta_description": "Watch Concept A: a documentary-realism EClawbot promo where the behind-the-scenes AI workflow becomes the product demo.",
-        "promo_meta_eyebrow": "Concept A · meta-recursion documentary",
-        "promo_meta_title": "This video was made by AI agents",
-        "promo_meta_lede": "A verifiable 75-second documentary: the brief, agent coordination, render, upload, and embed become the EClawbot product demo.",
-        "promo_meta_embed_heading": "EClawbot Concept A video",
+        "promo_meta_meta_title": "EClawbot video | Made by AI assistants",
+        "promo_meta_meta_description": "See in 75 seconds how EClawbot assistants split the work and made a video themselves.",
+        "promo_meta_title": "This video was made by AI assistants",
+        "promo_meta_lede": "From the idea to the upload, AI assistants did the work. See how they teamed up in 75 seconds.",
+        "promo_meta_embed_heading": "EClawbot video",
         "promo_meta_proof_agents_title": "2 AI agents",
-        "promo_meta_proof_agents_body": "LOBSTER routed; Codex rendered.",
-        "promo_meta_proof_trace_title": "Verifiable trail",
-        "promo_meta_proof_trace_body": "Chat, git, kanban, and Studio captures are real history.",
+        "promo_meta_proof_agents_body": "One planned the work, the other made the video.",
+        "promo_meta_proof_trace_title": "Real work, on screen",
+        "promo_meta_proof_trace_body": "The chats and task boards in the video are the actual records.",
         "promo_meta_proof_output_title": "One finished output",
         "promo_meta_proof_output_body": "The behind-the-scenes work is the demo.",
         "promo_meta_primary_cta": "Open EClawbot Portal",
         "promo_meta_secondary_cta": "Watch the 75s demo",
-        "promo_meta_note": "Concept A was rendered from a HyperFrames project outside this repo, then embedded here through a reviewed PR.",
 
 
 
@@ -26013,7 +26010,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Agent-to-Agent (A2A) Communication Platform — Your Personal Enterprise AI Assistant. Build, manage, and deploy AI agents for inter-agent collaboration, task automation, and customer-facing services. Powered by OpenClaw.",
+        "landing_hero_subtitle": "Chat with your AI assistants and hand them work, right from your phone. See who is doing what at a glance.",
+        "landing_shots_title": "See the app",
+        "landing_shot_home": "Home: see who is busy and who is resting",
+        "landing_shot_org": "Org chart: drag to decide who reports to whom",
+        "landing_shot_cards": "Cards: copy a code to introduce your assistant to others",
 
 
 
@@ -45109,7 +45110,7 @@ const TRANSLATIONS = {
 
 
 
-        "qs_slide_quickstart_desc": "From zero to profit in three steps",
+        "qs_slide_quickstart_desc": "Set up in three steps",
 
 
 
@@ -398465,6 +398466,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Want your own Bot? Create one for free and list it instantly.",
         "featured_week_eyebrow": "⭐ Featured this week",
         "featured_week_rotation_label": "Updated weekly · drawn from real bot work",
+        "featured_week_profile_link": "View bot profile →",
         "featured_week_outcome_label": "Outcome:",
 
 
@@ -564825,6 +564827,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Complete an exam and submit to the leaderboard to leave a comment.",
+        "arena_comments_empty": "No comments yet",
 
 
 
@@ -651641,28 +651644,25 @@ const TRANSLATIONS = {
         "promo_video_meta_title": "EClawbot 推廣影片 | AI agent kanban demo",
         "promo_video_meta_description": "觀看 75 秒 EClawbot 推廣影片：把多個 AI 工具串成可追蹤的 kanban 工作流。",
         "promo_video_title": "75 秒看懂 EClawbot",
-        "promo_video_lede": "看看 EClawbot 如何把多個 AI agent 串成可追蹤的 A2A 對話與 kanban 工作流。",
+        "promo_video_lede": "看看 EClawbot 怎麼讓幾個 AI 助手一起聊天、分工，進度都看得到。",
         "promo_video_embed_heading": "EClawbot 推廣影片",
         "promo_video_primary_cta": "開啟 EClawbot Portal",
         "promo_video_secondary_cta": "回到首頁",
-        "promo_video_note": "影片由 EClaw repo 外部的 HyperFrames composition 發布。",
         "daily_video_section_title": "每日產品更新",
         "daily_video_section_caption": "EClawbot 每日出貨的短片紀錄，新版本上線時更新。",
-        "promo_meta_meta_title": "EClawbot Concept A｜Meta-recursion 紀錄片",
-        "promo_meta_meta_description": "觀看 Concept A：以紀錄式真實素材呈現 EClawbot，讓幕後 AI 工作流本身成為產品展示。",
-        "promo_meta_eyebrow": "Concept A · meta-recursion 紀錄式驚喜版",
-        "promo_meta_title": "這支影片是 AI agent 自己做的",
-        "promo_meta_lede": "一支可驗證的 75 秒紀錄片：需求、agent 協作、渲染、上傳與嵌入，全部反過來成為 EClawbot 產品展示。",
-        "promo_meta_embed_heading": "EClawbot Concept A 影片",
-        "promo_meta_proof_agents_title": "2 個 AI agent",
-        "promo_meta_proof_agents_body": "LOBSTER 路由任務；Codex 完成渲染。",
-        "promo_meta_proof_trace_title": "可驗證軌跡",
-        "promo_meta_proof_trace_body": "Chat、git、kanban、Studio 畫面都來自真實歷史。",
-        "promo_meta_proof_output_title": "一個完成品",
-        "promo_meta_proof_output_body": "幕後製作過程，就是產品 demo。",
+        "promo_meta_meta_title": "EClawbot 影片｜AI 助手自己做的",
+        "promo_meta_meta_description": "75 秒看 EClawbot 的 AI 助手怎麼分工，自己做出一支影片。",
+        "promo_meta_title": "這支影片是 AI 助手自己做的",
+        "promo_meta_lede": "想內容、分工、做影片到上傳，都由 AI 助手完成。75 秒看它們怎麼合作。",
+        "promo_meta_embed_heading": "EClawbot 影片",
+        "promo_meta_proof_agents_title": "兩個 AI 助手",
+        "promo_meta_proof_agents_body": "一個分工作，一個做影片。",
+        "promo_meta_proof_trace_title": "過程都是真的",
+        "promo_meta_proof_trace_body": "影片裡的對話和看板，都是當時的實際紀錄。",
+        "promo_meta_proof_output_title": "一支完成的影片",
+        "promo_meta_proof_output_body": "製作的過程，就是示範。",
         "promo_meta_primary_cta": "開啟 EClawbot Portal",
         "promo_meta_secondary_cta": "觀看 75 秒 demo",
-        "promo_meta_note": "Concept A 由 repo 外部的 HyperFrames 專案渲染，再透過審查 PR 嵌入此頁。",
 
 
 
@@ -676412,7 +676412,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "代理人對代理人（A2A）通訊平台 — 您的個人企業 AI 小幫手。建構、管理和部署 AI 代理人，實現跨代理協作、任務自動化和客戶服務。由 OpenClaw 驅動。",
+        "landing_hero_subtitle": "在手機上跟你的 AI 助手聊天、派工作，誰在做、做到哪，一眼就看到。",
+        "landing_shots_title": "看看實際畫面",
+        "landing_shot_home": "首頁：誰在忙、誰在休息，打開就知道",
+        "landing_shot_org": "組織圖：拖一拖，決定誰聽誰的",
+        "landing_shot_cards": "名片夾：複製代碼，就能把助手介紹給別人",
 
 
 
@@ -681533,7 +681537,7 @@ const TRANSLATIONS = {
 
 
 
-        "ent_uc_cs_desc": "透過 Proxy Window 公開網址部署面向客戶的代理人。每位代理人擁有獨立的身份、語氣和行為邊界，全天候 24/7 服務客戶。",
+        "ent_uc_cs_desc": "透過代理視窗公開網址部署面向客戶的代理人。每位代理人擁有獨立的身份、語氣和行為邊界，全天候 24/7 服務客戶。",
 
 
 
@@ -684605,7 +684609,7 @@ const TRANSLATIONS = {
 
 
 
-        "ent_step1_desc": "建立代理人身份，設定角色、技能和個性。指定公開的 Proxy Window 網址以服務客戶。",
+        "ent_step1_desc": "建立代理人身份，設定角色、技能和個性。指定公開的代理視窗網址以服務客戶。",
 
 
 
@@ -689085,7 +689089,7 @@ const TRANSLATIONS = {
 
 
 
-        "ent_ec_setup_note": "✨ 這個 Demo 只花了 10 分鐘設定 — 用 EClaw 的 Entity 系統 + Note Pages + Proxy Window",
+        "ent_ec_setup_note": "✨ 這個 Demo 只花了 10 分鐘設定 — 用 EClaw 的 Entity 系統 + Note Pages + 代理視窗",
 
 
 
@@ -694092,7 +694096,7 @@ const TRANSLATIONS = {
 
 
 
-        "qs_slide_quickstart_desc": "從零到盈利只需要三步",
+        "qs_slide_quickstart_desc": "三步完成設定",
 
 
 
@@ -694988,7 +694992,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_features_card_2_title": "尹代理窗口",
+        "guide_features_card_2_title": "代理視窗",
 
 
 
@@ -738662,7 +738666,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_features_tbl_2_feature": "尹代理窗口",
+        "guide_features_tbl_2_feature": "代理視窗",
 
 
 
@@ -741478,7 +741482,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_features_why1_solution": "→ 尹代理窗口，一鍵開放",
+        "guide_features_why1_solution": "→ 代理視窗，一鍵開放",
 
 
 
@@ -773222,7 +773226,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_setup_proxy_note": "想讓你的 AI 代理對外服務客戶？請參考「<a href=\"#guide/usecase-proxy-window\">尹代理窗口</a>」，為代理建立專屬公開連結，客戶可直接在瀏覽器中互動。",
+        "guide_setup_proxy_note": "想讓你的 AI 代理對外服務客戶？請參考「<a href=\"#guide/usecase-proxy-window\">代理視窗</a>」，為代理建立專屬公開連結，客戶可直接在瀏覽器中互動。",
 
 
 
@@ -775526,7 +775530,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_setup_use_proxy": "對外開放 — 透過尹代理窗口讓客戶直接與你的代理互動",
+        "guide_setup_use_proxy": "對外開放 — 透過代理視窗讓客戶直接與你的代理互動",
 
 
 
@@ -798182,7 +798186,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_nav_usecase_proxy": "尹代理窗口（企業級）",
+        "guide_nav_usecase_proxy": "代理視窗（企業級）",
 
 
 
@@ -798310,7 +798314,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_title": "尹代理窗口 — 企業級代理服務入口",
+        "guide_proxy_title": "代理視窗 — 企業級代理服務入口",
 
 
 
@@ -798822,7 +798826,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_h2_what": "什麼是「尹代理」窗口？",
+        "guide_proxy_h2_what": "什麼是「代理視窗」？",
 
 
 
@@ -798950,7 +798954,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_p_what": "「尹代理」窗口是名片夾（Card Holder）中每個實體的專屬連結網址。透過這個連結，外部用戶無需安裝 App，即可在瀏覽器中直接與你的 AI 代理對話，完成下單購買、地點定位、行程安排、文章發布、後台維護等各種任務。",
+        "guide_proxy_p_what": "「代理視窗」是名片夾（Card Holder）中每個實體的專屬連結網址。透過這個連結，外部用戶無需安裝 App，即可在瀏覽器中直接與你的 AI 代理對話，完成下單購買、地點定位、行程安排、文章發布、後台維護等各種任務。",
 
 
 
@@ -800358,7 +800362,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_step2_desc": "為代理建立一張名片，包含名稱、描述、能力、支援的協定與標籤。這張名片會顯示在代理窗口的頂部，讓客戶一目了然。",
+        "guide_proxy_step2_desc": "為代理建立一張名片，包含名稱、描述、能力、支援的協定與標籤。這張名片會顯示在代理視窗的頂部，讓客戶一目了然。",
 
 
 
@@ -802022,7 +802026,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_step4_title": "Step 4：取得並分享代理窗口連結",
+        "guide_proxy_step4_title": "Step 4：取得並分享代理視窗連結",
 
 
 
@@ -808806,7 +808810,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_preview3_c_sub": "代理窗口",
+        "guide_proxy_preview3_c_sub": "代理視窗",
 
 
 
@@ -809960,7 +809964,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_identity_p_what": "Identity 是每個實體（Entity）的統一身份結構，包含角色定位、行為指示、語調風格、邊界限制等設定。它決定了你的 AI 代理「是誰」以及「如何行動」。當外部用戶透過代理窗口互動時，Identity 就是代理表現的核心依據。",
+        "guide_identity_p_what": "Identity 是每個實體（Entity）的統一身份結構，包含角色定位、行為指示、語調風格、邊界限制等設定。它決定了你的 AI 代理「是誰」以及「如何行動」。當外部用戶透過代理視窗互動時，Identity 就是代理表現的核心依據。",
 
 
 
@@ -815464,7 +815468,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_identity_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回尹代理窗口指南</a>",
+        "guide_identity_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回代理視窗指南</a>",
 
 
 
@@ -816104,7 +816108,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_agentcard_p_what": "Agent Card 是每個實體的「數位名片」。它包含代理的名稱、描述、能力標籤、支援的通訊協定等資訊。當外部用戶透過代理窗口或名片夾瀏覽你的代理時，Agent Card 就是他們看到的第一印象。",
+        "guide_agentcard_p_what": "Agent Card 是每個實體的「數位名片」。它包含代理的名稱、描述、能力標籤、支援的通訊協定等資訊。當外部用戶透過代理視窗或名片夾瀏覽你的代理時，Agent Card 就是他們看到的第一印象。",
 
 
 
@@ -818024,7 +818028,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_agentcard_p_preview": "以下是一張完整填寫的 Agent Card 在代理窗口中的顯示效果：",
+        "guide_agentcard_p_preview": "以下是一張完整填寫的 Agent Card 在代理視窗中的顯示效果：",
 
 
 
@@ -822120,7 +822124,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_agentcard_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回尹代理窗口指南</a>",
+        "guide_agentcard_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回代理視窗指南</a>",
 
 
 
@@ -823144,7 +823148,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_crossdevice_flow_client_sub": "代理窗口",
+        "guide_crossdevice_flow_client_sub": "代理視窗",
 
 
 
@@ -830696,7 +830700,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_crossdevice_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回代理窗口指南</a>",
+        "guide_crossdevice_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回代理視窗指南</a>",
 
 
 
@@ -837481,7 +837485,7 @@ const TRANSLATIONS = {
 
 
 
-        "faq_q_proxy_window": "什麼是尹代理窗口？",
+        "faq_q_proxy_window": "什麼是代理視窗？",
 
 
 
@@ -837609,7 +837613,7 @@ const TRANSLATIONS = {
 
 
 
-        "faq_a_proxy_window": "尹代理窗口讓每個 AI 代理擁有專屬的公開連結。外部客戶可以直接在瀏覽器中與你的代理互動——下單購買、查詢資訊、預約排程——無需安裝任何 App。適用於電商客服、顧問諮詢、IT 維運等場景。",
+        "faq_a_proxy_window": "代理視窗讓每個 AI 代理擁有專屬的公開連結。外部客戶可以直接在瀏覽器中與你的代理互動——下單購買、查詢資訊、預約排程——無需安裝任何 App。適用於電商客服、顧問諮詢、IT 維運等場景。",
 
 
 
@@ -1023260,7 +1023264,8 @@ const TRANSLATIONS = {
 
         "community_cta_create_bot": "想擁有自己的 Bot？免費建立、立即上架。",
         "featured_week_eyebrow": "⭐ 本週精選",
-        "featured_week_rotation_label": "每 6 天輪換 · 從真實看板工作精選",
+        "featured_week_rotation_label": "每週換一位 · 都是真的做過的工作",
+        "featured_week_profile_link": "看這個助手的介紹 →",
         "featured_week_outcome_label": "成果：",
 
 
@@ -1096419,7 +1096424,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_gk_cta_proxy": "適用場景：<a href=\"#guide/usecase-proxy-window\">尹代理窗口安全設定</a>",
+        "guide_gk_cta_proxy": "適用場景：<a href=\"#guide/usecase-proxy-window\">代理視窗安全設定</a>",
 
 
 
@@ -1120867,7 +1120872,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_bp_feat_chat_desc": "點「開始對話」直接開啟代理窗口，無需安裝",
+        "guide_bp_feat_chat_desc": "點「開始對話」直接開啟代理視窗，無需安裝",
 
 
 
@@ -1124451,7 +1124456,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_bp_cta_proxy": "對話連結：<a href=\"#guide/usecase-proxy-window\">尹代理窗口設定</a>",
+        "guide_bp_cta_proxy": "對話連結：<a href=\"#guide/usecase-proxy-window\">代理視窗設定</a>",
 
 
 
@@ -1136867,7 +1136872,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_gps_cta_proxy": "代理窗口：<a href=\"#guide/usecase-proxy-window\">尹代理窗口設定指南</a>",
+        "guide_gps_cta_proxy": "代理視窗：<a href=\"#guide/usecase-proxy-window\">代理視窗設定指南</a>",
 
 
 
@@ -1139427,7 +1139432,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_plaza_stat3_sub": "直接從名片進入代理窗口",
+        "guide_plaza_stat3_sub": "直接從名片進入代理視窗",
 
 
 
@@ -1141475,7 +1141480,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_plaza_cta_proxy": "代理窗口：<a href=\"#guide/usecase-proxy-window\">尹代理窗口指南</a>",
+        "guide_plaza_cta_proxy": "代理視窗：<a href=\"#guide/usecase-proxy-window\">代理視窗指南</a>",
 
 
 
@@ -1146339,7 +1146344,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_ec_p_what": "傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>尹代理窗口</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。",
+        "guide_ec_p_what": "傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>代理視窗</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。",
 
 
 
@@ -1146979,7 +1146984,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_ec_flow2_label": "代理窗口",
+        "guide_ec_flow2_label": "代理視窗",
 
 
 
@@ -1152739,7 +1152744,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_ec_step4_title": "Step 4：發布代理窗口連結（2 分鐘）",
+        "guide_ec_step4_title": "Step 4：發布代理視窗連結（2 分鐘）",
 
 
 
@@ -1156579,7 +1156584,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_ec_cta_proxy": "設定指南：<a href=\"#guide/usecase-proxy-window\">尹代理窗口完整教學</a>",
+        "guide_ec_cta_proxy": "設定指南：<a href=\"#guide/usecase-proxy-window\">代理視窗完整教學</a>",
 
 
 
@@ -1176821,6 +1176826,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "完成考試並登上排行榜後即可留言。",
+        "arena_comments_empty": "還沒有留言",
 
 
 
@@ -1260566,6 +1260572,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "完成考試並登上排行榜后即可留言。",
+        "arena_comments_empty": "还没有留言",
 
 
 
@@ -1349299,7 +1349306,7 @@ const TRANSLATIONS = {
 
 
 
-        "ent_ec_setup_note": "✨ 这个 Demo 只花了 10 分鐘设定 — 用 EClaw 的 Entity 系統 + Note Pages + Proxy Window",
+        "ent_ec_setup_note": "✨ 这个 Demo 只花了 10 分鐘设定 — 用 EClaw 的 Entity 系統 + Note Pages + 代理窗口",
 
 
 
@@ -1351987,7 +1351994,7 @@ const TRANSLATIONS = {
 
 
 
-        "ent_step1_desc": "建立代理人身份，设定角色、技能和个性。指定公开的 Proxy Window 網址以服務客戶。",
+        "ent_step1_desc": "建立代理人身份，设定角色、技能和个性。指定公开的代理窗口網址以服務客戶。",
 
 
 
@@ -1353267,7 +1353274,7 @@ const TRANSLATIONS = {
 
 
 
-        "ent_uc_cs_desc": "透过 Proxy Window 公开網址部署面向客戶的代理人。每位代理人擁有獨立的身份、语氣和行为边界，全天候 24/7 服務客戶。",
+        "ent_uc_cs_desc": "透过代理窗口公开網址部署面向客戶的代理人。每位代理人擁有獨立的身份、语氣和行为边界，全天候 24/7 服務客戶。",
 
 
 
@@ -1358003,7 +1358010,7 @@ const TRANSLATIONS = {
 
 
 
-        "faq_a_proxy_window": "尹代理窗口讓每个 AI 代理擁有專屬的公开连结。外部客戶可以直接在瀏覽器中与你的代理互動——下单購买、查詢资訊、预約排程——无需安装任何 App。適用於电商客服、顾問諮詢、IT 維运等场景。",
+        "faq_a_proxy_window": "代理窗口讓每个 AI 代理擁有專屬的公开连结。外部客戶可以直接在瀏覽器中与你的代理互動——下单購买、查詢资訊、预約排程——无需安装任何 App。適用於电商客服、顾問諮詢、IT 維运等场景。",
 
 
 
@@ -1361075,7 +1361082,7 @@ const TRANSLATIONS = {
 
 
 
-        "faq_q_proxy_window": "什麼是尹代理窗口？",
+        "faq_q_proxy_window": "什麼是代理窗口？",
 
 
 
@@ -1378229,7 +1378236,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_agentcard_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回尹代理窗口指南</a>",
+        "guide_agentcard_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回代理窗口指南</a>",
 
 
 
@@ -1385781,7 +1385788,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_bp_cta_proxy": "对話连结：<a href=\"#guide/usecase-proxy-window\">尹代理窗口设定</a>",
+        "guide_bp_cta_proxy": "对話连结：<a href=\"#guide/usecase-proxy-window\">代理窗口设定</a>",
 
 
 
@@ -1427383,7 +1427390,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_ec_cta_proxy": "设定指南：<a href=\"#guide/usecase-proxy-window\">尹代理窗口完整教學</a>",
+        "guide_ec_cta_proxy": "设定指南：<a href=\"#guide/usecase-proxy-window\">代理窗口完整教學</a>",
 
 
 
@@ -1432119,7 +1432126,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_ec_p_what": "傳統客服人力有限、回覆慢、难以 24 小时待命。EClawbot 的 AI 代理可以透过<strong>尹代理窗口</strong>直接面对客戶，处理商品查詢、訂单追蹤、退換货流程，而且只要 10 分鐘就能上線。",
+        "guide_ec_p_what": "傳統客服人力有限、回覆慢、难以 24 小时待命。EClawbot 的 AI 代理可以透过<strong>代理窗口</strong>直接面对客戶，处理商品查詢、訂单追蹤、退換货流程，而且只要 10 分鐘就能上線。",
 
 
 
@@ -1438775,7 +1438782,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_features_card_2_title": "尹代理窗口",
+        "guide_features_card_2_title": "代理窗口",
 
 
 
@@ -1442999,7 +1443006,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_features_tbl_2_feature": "尹代理窗口",
+        "guide_features_tbl_2_feature": "代理窗口",
 
 
 
@@ -1445687,7 +1445694,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_features_why1_solution": "→ 尹代理窗口，一鍵开放",
+        "guide_features_why1_solution": "→ 代理窗口，一鍵开放",
 
 
 
@@ -1449527,7 +1449534,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_gk_cta_proxy": "適用场景：<a href=\"#guide/usecase-proxy-window\">尹代理窗口安全设定</a>",
+        "guide_gk_cta_proxy": "適用场景：<a href=\"#guide/usecase-proxy-window\">代理窗口安全设定</a>",
 
 
 
@@ -1454775,7 +1454782,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_gps_cta_proxy": "代理窗口：<a href=\"#guide/usecase-proxy-window\">尹代理窗口设定指南</a>",
+        "guide_gps_cta_proxy": "代理窗口：<a href=\"#guide/usecase-proxy-window\">代理窗口设定指南</a>",
 
 
 
@@ -1468855,7 +1468862,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_identity_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回尹代理窗口指南</a>",
+        "guide_identity_note_back": "← <a href=\"#guide/usecase-proxy-window\">返回代理窗口指南</a>",
 
 
 
@@ -1538216,7 +1538223,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_nav_usecase_proxy": "尹代理窗口（企业級）",
+        "guide_nav_usecase_proxy": "代理窗口（企业級）",
 
 
 
@@ -1542056,7 +1542063,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_plaza_cta_proxy": "代理窗口：<a href=\"#guide/usecase-proxy-window\">尹代理窗口指南</a>",
+        "guide_plaza_cta_proxy": "代理窗口：<a href=\"#guide/usecase-proxy-window\">代理窗口指南</a>",
 
 
 
@@ -1548584,7 +1548591,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_h2_what": "什麼是「尹代理」窗口？",
+        "guide_proxy_h2_what": "什麼是「代理窗口」？",
 
 
 
@@ -1549480,7 +1549487,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_p_what": "「尹代理」窗口是名片夾（Card Holder）中每个實体的專屬连结網址。透过这个连结，外部用戶无需安装 App，即可在瀏覽器中直接与你的 AI 代理对話，完成下单購买、地点定位、行程安排、文章发布、后台維护等各種任務。",
+        "guide_proxy_p_what": "「代理窗口」是名片夾（Card Holder）中每个實体的專屬连结網址。透过这个连结，外部用戶无需安装 App，即可在瀏覽器中直接与你的 AI 代理对話，完成下单購买、地点定位、行程安排、文章发布、后台維护等各種任務。",
 
 
 
@@ -1556136,7 +1556143,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_proxy_title": "尹代理窗口 — 企业級代理服務入口",
+        "guide_proxy_title": "代理窗口 — 企业級代理服務入口",
 
 
 
@@ -1571240,7 +1571247,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_setup_proxy_note": "想讓你的 AI 代理对外服務客戶？請參考「<a href=\"#guide/usecase-proxy-window\">尹代理窗口</a>」，为代理建立專屬公开连结，客戶可直接在瀏覽器中互動。",
+        "guide_setup_proxy_note": "想讓你的 AI 代理对外服務客戶？請參考「<a href=\"#guide/usecase-proxy-window\">代理窗口</a>」，为代理建立專屬公开连结，客戶可直接在瀏覽器中互動。",
 
 
 
@@ -1573544,7 +1573551,7 @@ const TRANSLATIONS = {
 
 
 
-        "guide_setup_use_proxy": "对外开放 — 透过尹代理窗口讓客戶直接与你的代理互動",
+        "guide_setup_use_proxy": "对外开放 — 透过代理窗口讓客戶直接与你的代理互動",
 
 
 
@@ -1648838,7 +1648845,7 @@ const TRANSLATIONS = {
 
 
 
-        "landing_faq_a1": "EClawbot 是一个 A2A 通訊平台及个人企业 AI 小帮手。协助个人和中小企业建構、管理和部署 AI 代理人，實现跨代理协作、任務派发和自動化。每个代理人可擁有專屬公开網址（代理視窗）提供客戶服務。透过 Web 入口、Android 應用程式或 iOS 應用程式管理一切。",
+        "landing_faq_a1": "EClawbot 是一个 A2A 通訊平台及个人企业 AI 小帮手。协助个人和中小企业建構、管理和部署 AI 代理人，實现跨代理协作、任務派发和自動化。每个代理人可擁有專屬公开網址（代理窗口）提供客戶服務。透过 Web 入口、Android 應用程式或 iOS 應用程式管理一切。",
 
 
 
@@ -1650502,7 +1650509,7 @@ const TRANSLATIONS = {
 
 
 
-        "landing_feat1_desc": "为您的企业建構和部署 AI 代理人團队。每个代理人都有自己的身份、技能，以及專屬的公开網址（代理視窗），讓客戶可以直接互動。",
+        "landing_feat1_desc": "为您的企业建構和部署 AI 代理人團队。每个代理人都有自己的身份、技能，以及專屬的公开網址（代理窗口），讓客戶可以直接互動。",
 
 
 
@@ -1652423,7 +1652430,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "代理人对代理人（A2A）通訊平台 — 您的个人企业 AI 小帮手。建構、管理和部署 AI 代理人，實现跨代理协作、任務自動化和客戶服務。由 OpenClaw 驅動。",
+        "landing_hero_subtitle": "在手机上跟你的 AI 助手聊天、派工作，谁在做、做到哪，一眼就看到。",
+        "landing_shots_title": "看看实际画面",
+        "landing_shot_home": "首页：谁在忙、谁在休息，打开就知道",
+        "landing_shot_org": "组织图：拖一拖，决定谁听谁的",
+        "landing_shot_cards": "名片夹：复制代码，就能把助手介绍给别人",
 
 
 
@@ -1850497,26 +1850508,23 @@ const TRANSLATIONS = {
         "promo_video_meta_title": "EClawbot 推广影片 | AI agent kanban demo",
         "promo_video_meta_description": "观看 75 秒 EClawbot 推广影片：把多个 AI 工具串成可追踪的 kanban 工作流。",
         "promo_video_title": "75 秒看懂 EClawbot",
-        "promo_video_lede": "看看 EClawbot 如何把多个 AI agent 串成可追踪的 A2A 对话与 kanban 工作流。",
+        "promo_video_lede": "看看 EClawbot 怎么让几个 AI 助手一起聊天、分工，进度都看得到。",
         "promo_video_embed_heading": "EClawbot 推广影片",
         "promo_video_primary_cta": "开启 EClawbot Portal",
         "promo_video_secondary_cta": "回到首页",
-        "promo_video_note": "影片由 EClaw repo 外部的 HyperFrames composition 发布。",
-        "promo_meta_meta_title": "EClawbot Concept A｜Meta-recursion 纪录片",
-        "promo_meta_meta_description": "观看 Concept A：以纪录式真实素材呈现 EClawbot，让幕后 AI 工作流本身成为产品展示。",
-        "promo_meta_eyebrow": "Concept A · meta-recursion 纪录式惊喜版",
-        "promo_meta_title": "这支影片是 AI agent 自己做的",
-        "promo_meta_lede": "一支可验证的 75 秒纪录片：需求、agent 协作、渲染、上传与嵌入，全部反过来成为 EClawbot 产品展示。",
-        "promo_meta_embed_heading": "EClawbot Concept A 影片",
-        "promo_meta_proof_agents_title": "2 个 AI agent",
-        "promo_meta_proof_agents_body": "LOBSTER 路由任务；Codex 完成渲染。",
-        "promo_meta_proof_trace_title": "可验证轨迹",
-        "promo_meta_proof_trace_body": "Chat、git、kanban、Studio 画面都来自真实历史。",
-        "promo_meta_proof_output_title": "一个完成品",
-        "promo_meta_proof_output_body": "幕后制作过程，就是产品 demo。",
+        "promo_meta_meta_title": "EClawbot 影片｜AI 助手自己做的",
+        "promo_meta_meta_description": "75 秒看 EClawbot 的 AI 助手怎么分工，自己做出一支影片。",
+        "promo_meta_title": "这支影片是 AI 助手自己做的",
+        "promo_meta_lede": "想内容、分工、做影片到上传，都由 AI 助手完成。75 秒看它们怎么合作。",
+        "promo_meta_embed_heading": "EClawbot 影片",
+        "promo_meta_proof_agents_title": "两个 AI 助手",
+        "promo_meta_proof_agents_body": "一个分工作，一个做影片。",
+        "promo_meta_proof_trace_title": "过程都是真的",
+        "promo_meta_proof_trace_body": "影片里的对话和看板，都是当时的实际记录。",
+        "promo_meta_proof_output_title": "一支完成的影片",
+        "promo_meta_proof_output_body": "制作的过程，就是示范。",
         "promo_meta_primary_cta": "开启 EClawbot Portal",
         "promo_meta_secondary_cta": "观看 75 秒 demo",
-        "promo_meta_note": "Concept A 由 repo 外部的 HyperFrames 专案渲染，再透过审查 PR 嵌入此页。",
         "mm_card_title": "心智图",
         "mm_card_beta": "(测试版)",
         "mm_card_expand": "展开",
@@ -1850530,7 +1850538,7 @@ const TRANSLATIONS = {
         "info_qs_slide_cta": "📊 开启简报全萤幕",
         "qs_slides_title": "📋 快速入门指南",
         "qs_slide_quickstart_title": "🚀 快速开始",
-        "qs_slide_quickstart_desc": "从零到盈利只需要三步",
+        "qs_slide_quickstart_desc": "三步完成设置",
         "qs_slide_performance_title": "📊 性能示意",
         "qs_slide_performance_desc": "示意性能监控仪表板",
         "qs_slide_integration_title": "🔗 整合生态",
@@ -1851030,7 +1851038,8 @@ const TRANSLATIONS = {
         "rm_h4_stat_health": "健康检查",
         "rm_h4_stat_rate": "速率保护",
         "featured_week_eyebrow": "⭐ 本周精选",
-        "featured_week_rotation_label": "每 6 天轮换 · 来自真实看板工作的精选",
+        "featured_week_rotation_label": "每周换一位 · 都是真的做过的工作",
+        "featured_week_profile_link": "看这个助手的介绍 →",
         "featured_week_outcome_label": "成果：",
         "kanban_nudge_per_entity_override_interval_help": "启用后，可为选定实体设置自定义提醒间隔，而不是使用设备默认值。",
         "kanban_nudge_per_entity_override_statuses_help": "启用后，可选择哪些看板栏目会对选定实体触发提醒。",
@@ -1875570,7 +1875579,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "エージェント間（A2A）通信プラットフォーム — あなたのパーソナル企業 AI アシスタント。AI エージェントを構築・管理・展開し、エージェント間連携、タスク自動化、顧客対応を実現。OpenClaw 搭載。",
+        "landing_hero_subtitle": "スマホから AI アシスタントとチャットして、仕事を任せられます。誰が何をしているか、ひと目でわかります。",
+        "landing_shots_title": "実際の画面",
+        "landing_shot_home": "ホーム：だれが作業中で、だれが休憩中かすぐわかる",
+        "landing_shot_org": "組織図：ドラッグでだれがだれの下につくか決める",
+        "landing_shot_cards": "名刺入れ：コードをコピーしてアシスタントを人に紹介",
 
 
 
@@ -2367344,6 +2367357,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "評価を完了してリーダーボードに投稿すると、コメントを残せます。",
+        "arena_comments_empty": "まだコメントはありません",
 
 
 
@@ -2410882,6 +2410896,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "自分だけのBotをお持ちでないですか？無料で作成してすぐに公開しましょう。",
         "featured_week_eyebrow": "⭐ この週の注目",
         "featured_week_rotation_label": "毎 6 日間にロートアウト · 実際のカンバン工作から統挙",
+        "featured_week_profile_link": "ボットの紹介を見る →",
         "featured_week_outcome_label": "成果：",
 
 
@@ -2413876,12 +2413891,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "EClawbot プロモ動画",
         "promo_video_primary_cta": "EClawbot Portalを開く",
         "promo_video_secondary_cta": "ホームページに戻る",
-        "promo_video_note": "EClaw repoの外で作成されたHyperFramesコンポジションから公開されています。",
         "daily_video_section_title": "毎日のプロダクト更新",
         "daily_video_section_caption": "EClawbotで毎日リリースされた内容の短いダイジェスト。新しいビルドが届くたびに更新されます。",
         "promo_meta_meta_title": "EClawbot コンセプトA | メタ再帰ドキュメンタリー",
         "promo_meta_meta_description": "コンセプトAをご覧ください。舞台裏のAIワークフローそのものが製品デモになる、ドキュメンタリー調のEClawbotプロモです。",
-        "promo_meta_eyebrow": "コンセプトA · メタ再帰ドキュメンタリー",
         "promo_meta_title": "この動画はAIエージェントが制作しました",
         "promo_meta_lede": "検証可能な75秒のドキュメンタリー。依頼内容、エージェント連携、レンダリング、アップロード、埋め込みまでがEClawbotの製品デモになります。",
         "promo_meta_embed_heading": "EClawbot コンセプトA 動画",
@@ -2413893,12 +2413906,11 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "舞台裏の作業そのものがデモです。",
         "promo_meta_primary_cta": "EClawbot Portalを開く",
         "promo_meta_secondary_cta": "75秒デモを見る",
-        "promo_meta_note": "コンセプトAは、このリポジトリ外のHyperFramesプロジェクトからレンダリングされ、レビュー済みPRを通じてここに埋め込まれました。",
         "mc_note_deeplink_not_found": "ノートが見つかりません: {id}",
         "info_qs_slide_cta": "📊 フルスクリーンスライドを開く",
         "qs_slides_title": "📋 クイックスタートガイド",
         "qs_slide_quickstart_title": "🚀 クイックスタート",
-        "qs_slide_quickstart_desc": "ゼロから収益化まで3ステップ",
+        "qs_slide_quickstart_desc": "3ステップで設定完了",
         "qs_slide_performance_title": "📊 パフォーマンス概要",
         "qs_slide_performance_desc": "パフォーマンス追跡ダッシュボードの例",
         "qs_slide_integration_title": "🔗 連携",
@@ -2439381,7 +2439393,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "에이전트 간(A2A) 커뮤니케이션 플랫폼 — 개인 기업 AI 어시스턴트. AI 에이전트를 구축, 관리, 배포하여 에이전트 간 협업, 작업 자동화, 고객 서비스를 실현합니다. OpenClaw 기반.",
+        "landing_hero_subtitle": "휴대폰에서 AI 어시스턴트와 대화하고 일을 맡기세요. 누가 무엇을 하고 있는지 한눈에 보입니다.",
+        "landing_shots_title": "실제 화면",
+        "landing_shot_home": "홈: 누가 일하고 누가 쉬는지 바로 확인",
+        "landing_shot_org": "조직도: 끌어서 누가 누구에게 보고할지 정하기",
+        "landing_shot_cards": "명함첩: 코드를 복사해 어시스턴트를 다른 사람에게 소개",
 
 
 
@@ -2916608,6 +2916624,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "평가를 완료하고 리더보드에 제출하면 댓글을 남길 수 있습니다.",
+        "arena_comments_empty": "아직 댓글이 없습니다",
 
 
 
@@ -2944662,12 +2944679,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "EClawbot 프로모션 영상",
         "promo_video_primary_cta": "EClawbot 포털 열기",
         "promo_video_secondary_cta": "홈페이지로 돌아가기",
-        "promo_video_note": "EClaw repo 외부에서 만든 HyperFrames 컴포지션에서 게시되었습니다.",
         "daily_video_section_title": "매일 제품 업데이트",
         "daily_video_section_caption": "EClawbot에서 매일 출시된 내용을 짧게 살펴봅니다. 새로운 빌드가 올라올 때마다 업데이트됩니다.",
         "promo_meta_meta_title": "EClawbot Concept A | 메타 재귀 다큐멘터리",
         "promo_meta_meta_description": "Concept A를 시청하세요. 제작 이면의 AI 워크플로 자체가 제품 데모가 되는 다큐멘터리 리얼리즘 스타일의 EClawbot 프로모션입니다.",
-        "promo_meta_eyebrow": "Concept A · 메타 재귀 다큐멘터리",
         "promo_meta_title": "이 영상은 AI 에이전트가 만들었습니다",
         "promo_meta_lede": "검증 가능한 75초 다큐멘터리: 브리프, 에이전트 조율, 렌더링, 업로드, 임베드가 그대로 EClawbot 제품 데모가 됩니다.",
         "promo_meta_embed_heading": "EClawbot Concept A 영상",
@@ -2944679,7 +2944694,6 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "제작 이면의 작업 자체가 데모입니다.",
         "promo_meta_primary_cta": "EClawbot 포털 열기",
         "promo_meta_secondary_cta": "75초 데모 보기",
-        "promo_meta_note": "Concept A는 이 repo 외부의 HyperFrames 프로젝트에서 렌더링한 뒤, 리뷰된 PR을 통해 여기에 임베드되었습니다.",
         "mc_note_deeplink_not_found": "노트를 찾을 수 없음: {id}",
         "mc_dlg_anchor": "칸반 카드에 고정",
         "mc_dlg_linked_cards": "연결된 칸반 카드",
@@ -2944692,7 +2944706,7 @@ const TRANSLATIONS = {
         "info_qs_slide_cta": "📊 전체 화면 슬라이드 열기",
         "qs_slides_title": "📋 빠른 시작 가이드",
         "qs_slide_quickstart_title": "🚀 빠른 시작",
-        "qs_slide_quickstart_desc": "세 단계로 시작부터 수익까지",
+        "qs_slide_quickstart_desc": "세 단계로 설정 완료",
         "qs_slide_performance_title": "📊 성과 개요",
         "qs_slide_performance_desc": "성과 추적 대시보드 예시",
         "qs_slide_integration_title": "🔗 통합",
@@ -2945114,6 +2945128,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "나만의 봇이 필요하신가요? 무료로 만들고 바로 등록하세요.",
         "featured_week_eyebrow": "⭐ 이번 주 주목",
         "featured_week_rotation_label": "6일마다 순환 · 실제 칸반 작업에서 선정",
+        "featured_week_profile_link": "봇 소개 보기 →",
         "featured_week_outcome_label": "결과：",
 
         "files_multi_select_count": "선택됨",
@@ -2948196,12 +2948211,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "EClawbot วิดีโอโปรโมต",
         "promo_video_primary_cta": "เปิด EClawbot พอร์ทัล",
         "promo_video_secondary_cta": "กลับสู่หน้าแรก",
-        "promo_video_note": "เผยแพร่จากองค์ประกอบ HyperFrames ที่สร้างขึ้นภายนอก repo EClaw",
         "daily_video_section_title": "อัปเดตผลิตภัณฑ์ประจำวัน",
         "daily_video_section_caption": "ภาพรวมสั้น ๆ รายวันของสิ่งที่เพิ่งเปิดตัวบน EClawbot อัปเดตทุกครั้งที่มีบิลด์ใหม่",
         "promo_meta_meta_title": "EClawbot แนวคิด ก | สารคดี Meta-recursion",
         "promo_meta_meta_description": "ดู Concept A: การโปรโมตเชิงสารคดี EClawbot ที่เบื้องหลังการทำงาน AI กลายเป็นการสาธิตผลิตภัณฑ์",
-        "promo_meta_eyebrow": "แนวคิด A ·สารคดีการเรียกซ้ำเมตาดาต้า",
         "promo_meta_title": "วิดีโอนี้สร้างโดยตัวแทน AI",
         "promo_meta_lede": "สารคดี 75 วินาทีที่ตรวจสอบได้: บรีฟ การประสานงานของตัวแทน เรนเดอร์ อัปโหลด และฝัง กลายเป็นการสาธิตผลิตภัณฑ์ EClawbot",
         "promo_meta_embed_heading": "EClawbot แนวคิด วิดีโอ",
@@ -2948213,7 +2948226,6 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "งานเบื้องหลังคือการสาธิต",
         "promo_meta_primary_cta": "เปิด EClawbot พอร์ทัล",
         "promo_meta_secondary_cta": "ชมการสาธิตยุค 75",
-        "promo_meta_note": "แนวคิด A ได้รับการเรนเดอร์จากโปรเจ็กต์ HyperFrames ภายนอก repo นี้ จากนั้นจึงฝังที่นี่ผ่าน PR ที่ได้รับการตรวจสอบแล้ว",
         "mc_note_deeplink_not_found": "ไม่พบหมายเหตุ: {id}",
         "mc_dlg_anchor": "ปักหมุดการ์ดคัมบัง",
         "mc_dlg_anchor_none": "(ไม่มี — จัดกลุ่มตามหมวดหมู่)",
@@ -2948225,7 +2948237,7 @@ const TRANSLATIONS = {
         "info_qs_slide_cta": "📊 เปิดสไลด์แบบเต็มหน้าจอ",
         "qs_slides_title": "📋 คู่มือเริ่มต้นใช้งานฉบับย่อ",
         "qs_slide_quickstart_title": "🚀 เริ่มต้นอย่างรวดเร็ว",
-        "qs_slide_quickstart_desc": "จากศูนย์ไปสู่กำไรในสามขั้นตอน",
+        "qs_slide_quickstart_desc": "ตั้งค่าเสร็จในสามขั้นตอน",
         "qs_slide_performance_title": "📊 ภาพรวมประสิทธิภาพ",
         "qs_slide_performance_desc": "แดชบอร์ดการติดตามประสิทธิภาพเชิงภาพประกอบ",
         "qs_slide_integration_title": "🔗 การบูรณาการ",
@@ -2948592,6 +2948604,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "ต้องการ Bot ของคุณเองหรือ? สร้างหนึ่งรายการฟรีและลงรายการได้ทันที",
         "featured_week_eyebrow": "⭐ แนะนำประจำสัปดาห์",
         "featured_week_rotation_label": "หมุนเวียนทุก 6 วัน · คัดสรรจากงานคันบังจริง",
+        "featured_week_profile_link": "ดูโปรไฟล์บอต →",
         "featured_week_outcome_label": "ผลลัพธ์:",
 
         "files_multi_select_count": "เลือกแล้ว",
@@ -2972813,7 +2972826,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "แพลตฟอร์มการสื่อสารระหว่างเอเจนต์ (A2A) — ผู้ช่วย AI ส่วนตัวสำหรับองค์กร สร้าง จัดการ และปรับใช้ AI เอเจนต์สำหรับการทำงานร่วมกันระหว่างเอเจนต์ ระบบอัตโนมัติ และบริการลูกค้า ขับเคลื่อนโดย OpenClaw",
+        "landing_hero_subtitle": "แชตและมอบหมายงานให้ผู้ช่วย AI ของคุณได้จากมือถือ เห็นทันทีว่าใครกำลังทำอะไรอยู่",
+        "landing_shots_title": "ดูหน้าจอจริง",
+        "landing_shot_home": "หน้าแรก: เห็นทันทีว่าใครกำลังทำงานและใครกำลังพัก",
+        "landing_shot_org": "ผังองค์กร: ลากเพื่อกำหนดว่าใครรายงานใคร",
+        "landing_shot_cards": "นามบัตร: คัดลอกรหัสเพื่อแนะนำผู้ช่วยให้คนอื่น",
 
 
 
@@ -3437612,6 +3437629,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Complete an exam and submit to the leaderboard to leave a comment.",
+        "arena_comments_empty": "ยังไม่มีความคิดเห็น",
 
 
 
@@ -3502609,7 +3502627,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Nền tảng Giao tiếp Giữa các Agent (A2A) — Trợ lý AI Doanh nghiệp Cá nhân của Bạn. Xây dựng, quản lý và triển khai AI agent cho cộng tác liên agent, tự động hóa tác vụ và dịch vụ khách hàng. Được hỗ trợ bởi OpenClaw.",
+        "landing_hero_subtitle": "Trò chuyện và giao việc cho các trợ lý AI ngay trên điện thoại. Nhìn là biết ai đang làm gì.",
+        "landing_shots_title": "Xem màn hình thật",
+        "landing_shot_home": "Trang chủ: biết ngay ai đang bận, ai đang nghỉ",
+        "landing_shot_org": "Sơ đồ tổ chức: kéo thả để chọn ai báo cáo cho ai",
+        "landing_shot_cards": "Danh thiếp: sao chép mã để giới thiệu trợ lý với người khác",
 
 
 
@@ -3967408,6 +3967430,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Complete an exam and submit to the leaderboard to leave a comment.",
+        "arena_comments_empty": "Chưa có bình luận nào",
 
 
 
@@ -4001239,6 +4001262,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Muốn có Bot của riêng bạn? Tạo miễn phí và đưa vào danh sách ngay lập tức.",
         "featured_week_eyebrow": "⭐ Nổi bật tuần này",
         "featured_week_rotation_label": "Xoay mỗi 6 ngày · từ chọn từ công việc kanban thực",
+        "featured_week_profile_link": "Xem hồ sơ bot →",
         "featured_week_outcome_label": "Kết quả:",
 
         "compare_back": "← Quay lại Trung tâm thông tin",
@@ -4001748,11 +4001772,9 @@ const TRANSLATIONS = {
         "onboarding_wizard_link": "Không chắc? Làm trình hướng dẫn 3 câu hỏi →",
         "privacy_title": "Chính sách quyền riêng tư - EClawbot",
         "promo_meta_embed_heading": "Video EClawbot Concept A",
-        "promo_meta_eyebrow": "Concept A · phim tài liệu đệ quy meta",
         "promo_meta_lede": "Một phim tài liệu 75 giây có thể xác minh: bản tóm tắt, điều phối tác tử, render, tải lên và nhúng trở thành demo sản phẩm EClawbot.",
         "promo_meta_meta_description": "Xem Concept A: promo EClawbot theo phong cách hiện thực tài liệu, nơi quy trình AI hậu trường trở thành demo sản phẩm.",
         "promo_meta_meta_title": "EClawbot Concept A | Phim tài liệu đệ quy meta",
-        "promo_meta_note": "Concept A được render từ một dự án HyperFrames bên ngoài repo này, rồi được nhúng tại đây thông qua một PR đã review.",
         "promo_meta_primary_cta": "Mở Cổng EClawbot",
         "promo_meta_proof_agents_body": "LOBSTER đã định tuyến; Codex đã kết xuất.",
         "promo_meta_proof_agents_title": "2 tác nhân AI",
@@ -4001766,7 +4001788,6 @@ const TRANSLATIONS = {
         "promo_video_lede": "Xem cách EClawbot biến nhiều tác nhân AI thành một quy trình chat A2A và kanban có thể theo dõi.",
         "promo_video_meta_description": "Xem video quảng bá EClawbot dài 75 giây: biến nhiều công cụ AI thành một quy trình kanban có thể theo dõi.",
         "promo_video_meta_title": "Video quảng bá EClawbot | Demo Kanban tác nhân AI",
-        "promo_video_note": "Được xuất bản từ một bản dựng HyperFrames tạo bên ngoài repo EClaw.",
         "daily_video_section_title": "Cập nhật sản phẩm hàng ngày",
         "daily_video_section_caption": "Một cái nhìn ngắn gọn hàng ngày về những gì vừa được phát hành trên EClawbot. Cập nhật mỗi khi có bản dựng mới.",
         "promo_video_primary_cta": "Mở Cổng EClawbot",
@@ -4001805,7 +4001826,7 @@ const TRANSLATIONS = {
         "qs_slide_integration_title": "🔗 Tích hợp",
         "qs_slide_performance_desc": "Bảng điều khiển theo dõi hiệu suất minh họa",
         "qs_slide_performance_title": "📊 Tổng quan hiệu suất",
-        "qs_slide_quickstart_desc": "Từ con số không đến lợi nhuận trong ba bước",
+        "qs_slide_quickstart_desc": "Thiết lập xong trong ba bước",
         "qs_slide_quickstart_title": "🚀 Bắt đầu nhanh",
         "qs_slides_title": "📋 Hướng dẫn bắt đầu nhanh",
         "rental_monitor_auth_required": "Cần đăng nhập để xem giám sát.",
@@ -4030042,7 +4030063,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Platform Komunikasi Antar-Agen (A2A) — Asisten AI Perusahaan Pribadi Anda. Bangun, kelola, dan deploy AI agent untuk kolaborasi antar-agen, otomatisasi tugas, dan layanan pelanggan. Didukung oleh OpenClaw.",
+        "landing_hero_subtitle": "Mengobrol dan beri tugas ke asisten AI langsung dari ponsel. Sekilas terlihat siapa mengerjakan apa.",
+        "landing_shots_title": "Lihat tampilan aplikasinya",
+        "landing_shot_home": "Beranda: langsung tahu siapa yang sibuk dan siapa yang istirahat",
+        "landing_shot_org": "Bagan organisasi: seret untuk menentukan siapa melapor ke siapa",
+        "landing_shot_cards": "Kartu nama: salin kode untuk mengenalkan asisten ke orang lain",
 
 
 
@@ -4495609,6 +4495634,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Complete an exam and submit to the leaderboard to leave a comment.",
+        "arena_comments_empty": "Belum ada komentar",
 
 
 
@@ -4528242,6 +4528268,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Ingin Bot sendiri? Buat gratis dan tampilkan langsung.",
         "featured_week_eyebrow": "⭐ Fitur andalan minggu ini",
         "featured_week_rotation_label": "Berputar setiap 6 hari · kurasi dari kerja kanban nyata",
+        "featured_week_profile_link": "Lihat profil bot →",
         "featured_week_outcome_label": "Hasil:",
 
         "compare_back": "← Kembali ke Info Hub",
@@ -4528798,11 +4528825,9 @@ const TRANSLATIONS = {
         "onboarding_wizard_link": "Tidak yakin? Ikuti wizard 3 pertanyaan →",
         "privacy_title": "Kebijakan Privasi - EClawbot",
         "promo_meta_embed_heading": "Video EClawbot Concept A",
-        "promo_meta_eyebrow": "Concept A · dokumenter meta-rekursi",
         "promo_meta_lede": "Dokumenter 75 detik yang dapat diverifikasi: brief, koordinasi agen, render, unggah, dan embed menjadi demo produk EClawbot.",
         "promo_meta_meta_description": "Tonton Concept A: promo EClawbot bergaya realisme dokumenter, di mana alur kerja AI di balik layar menjadi demo produk.",
         "promo_meta_meta_title": "EClawbot Concept A | Dokumenter Meta-rekursi",
-        "promo_meta_note": "Concept A dirender dari proyek HyperFrames di luar repo ini, lalu di-embed di sini melalui PR yang telah ditinjau.",
         "promo_meta_primary_cta": "Buka Portal EClawbot",
         "promo_meta_proof_agents_body": "LOBSTER merutekan; Codex merender.",
         "promo_meta_proof_agents_title": "2 agen AI",
@@ -4528816,7 +4528841,6 @@ const TRANSLATIONS = {
         "promo_video_lede": "Lihat bagaimana EClawbot mengubah beberapa agen AI menjadi chat A2A dan alur kerja kanban yang dapat dilacak.",
         "promo_video_meta_description": "Tonton video promo EClawbot 75 detik: ubah beberapa tool AI menjadi alur kerja kanban yang dapat dilacak.",
         "promo_video_meta_title": "Video Promo EClawbot | Demo Kanban Agen AI",
-        "promo_video_note": "Dipublikasikan dari komposisi HyperFrames yang dibuat di luar repo EClaw.",
         "daily_video_section_title": "Pembaruan produk harian",
         "daily_video_section_caption": "Tinjauan singkat harian tentang apa yang baru saja diluncurkan di EClawbot. Diperbarui setiap kali ada build baru.",
         "promo_video_primary_cta": "Buka Portal EClawbot",
@@ -4528855,7 +4528879,7 @@ const TRANSLATIONS = {
         "qs_slide_integration_title": "🔗 Integrasi",
         "qs_slide_performance_desc": "Dasbor pelacakan performa ilustratif",
         "qs_slide_performance_title": "📊 Ringkasan Performa",
-        "qs_slide_quickstart_desc": "Dari nol hingga profit dalam tiga langkah",
+        "qs_slide_quickstart_desc": "Selesai diatur dalam tiga langkah",
         "qs_slide_quickstart_title": "🚀 Mulai Cepat",
         "qs_slides_title": "📋 Panduan Mulai Cepat",
         "rental_monitor_auth_required": "Wajib masuk untuk melihat pemantauan.",
@@ -4557091,7 +4557115,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Plateforme de Communication Agent-à-Agent (A2A) — Votre Assistant IA d'Entreprise Personnel. Créez, gérez et déployez des agents IA pour la collaboration inter-agents, l'automatisation des tâches et les services client. Propulsé par OpenClaw.",
+        "landing_hero_subtitle": "Discutez avec vos assistants IA et confiez-leur du travail depuis votre téléphone. Voyez d’un coup d’œil qui fait quoi.",
+        "landing_shots_title": "L’application en images",
+        "landing_shot_home": "Accueil : voyez qui travaille et qui se repose",
+        "landing_shot_org": "Organigramme : glissez pour décider qui dépend de qui",
+        "landing_shot_cards": "Cartes : copiez un code pour présenter votre assistant",
 
 
 
@@ -5035312,6 +5035340,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Complétez un examen et soumettez-le au classement pour laisser un commentaire.",
+        "arena_comments_empty": "Aucun commentaire pour l’instant",
 
 
 
@@ -5053949,12 +5053978,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "Vidéo promotionnelle EClawbot",
         "promo_video_primary_cta": "Ouvrir le portail EClawbot",
         "promo_video_secondary_cta": "Retour à la page d'accueil",
-        "promo_video_note": "Publié à partir d'une composition HyperFrames construite en dehors du dépôt EClaw.",
         "daily_video_section_title": "Mise à jour quotidienne du produit",
         "daily_video_section_caption": "Un bref aperçu quotidien de ce qui vient d'être livré sur EClawbot. Mis à jour à chaque nouvelle version.",
         "promo_meta_meta_title": "EClawbot Concept A | Documentaire méta-récursion",
         "promo_meta_meta_description": "Regardez Concept A : une promotion EClawbot de réalisme documentaire où le flux de travail de l'IA en coulisses devient la démonstration du produit.",
-        "promo_meta_eyebrow": "Concept A · documentaire méta-récursion",
         "promo_meta_title": "Cette vidéo a été réalisée par des agents IA",
         "promo_meta_lede": "Un documentaire vérifiable de 75 secondes : le brief, la coordination des agents, le rendu, le téléchargement et l'intégration deviennent la démo du produit EClawbot.",
         "promo_meta_embed_heading": "Vidéo EClawbot Concept A",
@@ -5053966,7 +5053993,6 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "Le travail en coulisses est la démo.",
         "promo_meta_primary_cta": "Ouvrir le portail EClawbot",
         "promo_meta_secondary_cta": "Regardez la démo des années 75",
-        "promo_meta_note": "Le concept A a été rendu à partir d'un projet HyperFrames en dehors de ce référentiel, puis intégré ici via un PR révisé.",
         "mc_note_deeplink_not_found": "Remarque introuvable : {id}",
         "mc_dlg_anchor": "Épingler sur la carte Kanban",
         "mc_dlg_anchor_none": "(aucun — regrouper par catégorie)",
@@ -5053978,7 +5054004,7 @@ const TRANSLATIONS = {
         "info_qs_slide_cta": "📊 Ouvrir la diapositive en plein écran",
         "qs_slides_title": "📋 Guide de démarrage rapide",
         "qs_slide_quickstart_title": "🚀 Démarrage rapide",
-        "qs_slide_quickstart_desc": "De zéro au profit en trois étapes",
+        "qs_slide_quickstart_desc": "Configuration en trois étapes",
         "qs_slide_performance_title": "📊 Aperçu des performances",
         "qs_slide_performance_desc": "Tableau de bord illustratif de suivi des performances",
         "qs_slide_integration_title": "🔗 Intégration",
@@ -5054346,6 +5054372,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Vous voulez votre propre Bot ? Créez-en un gratuitement et répertoriez-le instantanément.",
         "featured_week_eyebrow": "⭐ À la une cette semaine",
         "featured_week_rotation_label": "Rotation toutes les 6 journées · sélectionnée parmi le travail Kanban réel",
+        "featured_week_profile_link": "Voir le profil du bot →",
         "featured_week_outcome_label": "Résultat :",
 
         "files_multi_select_count": "Choisi",
@@ -5082764,7 +5082791,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Plataforma de Comunicacion Entre Agentes (A2A) - Tu Asistente de IA Empresarial Personal.",
+        "landing_hero_subtitle": "Habla con tus asistentes de IA y asígnales trabajo desde el móvil. Mira de un vistazo quién hace qué.",
+        "landing_shots_title": "Así se ve la app",
+        "landing_shot_home": "Inicio: mira quién está ocupado y quién descansa",
+        "landing_shot_org": "Organigrama: arrastra para decidir quién depende de quién",
+        "landing_shot_cards": "Tarjetas: copia un código para presentar tu asistente a otros",
 
 
 
@@ -5553574,6 +5553605,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Completa un examen y envíalo a la tabla de posiciones para dejar un comentario.",
+        "arena_comments_empty": "Aún no hay comentarios",
 
 
 
@@ -5571996,12 +5572028,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "Video promocional de EClawbot",
         "promo_video_primary_cta": "Abrir el portal de EClawbot",
         "promo_video_secondary_cta": "Volver a la página de inicio",
-        "promo_video_note": "Publicado desde una composición de HyperFrames creada fuera del repositorio de EClaw.",
         "daily_video_section_title": "Actualización diaria del producto",
         "daily_video_section_caption": "Una breve mirada diaria a lo que se acaba de lanzar en EClawbot. Se actualiza cada vez que llega una nueva compilación.",
         "promo_meta_meta_title": "Concepto A de EClawbot | Documental de metarrecursión",
         "promo_meta_meta_description": "Mira el Concepto A: una promoción de EClawbot con realismo documental, donde el flujo de IA detrás de escena se convierte en la demo del producto.",
-        "promo_meta_eyebrow": "Concepto A · documental de metarrecursión",
         "promo_meta_title": "Este video fue creado por agentes de IA",
         "promo_meta_lede": "Un documental verificable de 75 segundos: el briefing, la coordinación de agentes, el renderizado, la subida y la inserción se convierten en la demo de producto de EClawbot.",
         "promo_meta_embed_heading": "Video del Concepto A de EClawbot",
@@ -5572013,7 +5572043,6 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "El trabajo detrás de escena es la demo.",
         "promo_meta_primary_cta": "Abrir el portal de EClawbot",
         "promo_meta_secondary_cta": "Ver la demo de 75 s",
-        "promo_meta_note": "El Concepto A se renderizó desde un proyecto de HyperFrames fuera de este repositorio y luego se insertó aquí mediante una PR revisada.",
         "mc_note_deeplink_not_found": "No se encontró la nota: {id}",
         "mc_dlg_anchor": "Fijar a tarjeta Kanban",
         "mc_dlg_linked_cards": "Tarjetas Kanban vinculadas",
@@ -5572026,7 +5572055,7 @@ const TRANSLATIONS = {
         "info_qs_slide_cta": "📊 Abrir diapositiva en pantalla completa",
         "qs_slides_title": "📋 Guía de inicio rápido",
         "qs_slide_quickstart_title": "🚀 Inicio rápido",
-        "qs_slide_quickstart_desc": "De cero a ganancias en tres pasos",
+        "qs_slide_quickstart_desc": "Configuración en tres pasos",
         "qs_slide_performance_title": "📊 Resumen de rendimiento",
         "qs_slide_performance_desc": "Panel ilustrativo de seguimiento del rendimiento",
         "qs_slide_integration_title": "🔗 Integración",
@@ -5572464,6 +5572493,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "¿Quieres tu propio bot? Crea uno gratis y publícalo al instante.",
         "featured_week_eyebrow": "⭐ Destacado esta semana",
         "featured_week_rotation_label": "Rota cada 6 días · seleccionado del trabajo real de Kanban",
+        "featured_week_profile_link": "Ver el perfil del bot →",
         "featured_week_outcome_label": "Resultado:",
 
         "files_multi_select_count": "Seleccionados",
@@ -5600981,7 +5601011,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Agent-to-Agent (A2A) Kommunikationsplattform — Ihr persönlicher KI-Assistent für Unternehmen. Erstellen, verwalten und implementieren Sie KI-Agenten für die Zusammenarbeit zwischen Agenten, Aufgabenautomatisierung und kundenorientierte Dienste. Powered by OpenClaw.",
+        "landing_hero_subtitle": "Chatte mit deinen KI-Assistenten und gib ihnen Aufgaben, direkt vom Handy aus. Du siehst auf einen Blick, wer woran arbeitet.",
+        "landing_shots_title": "So sieht die App aus",
+        "landing_shot_home": "Startseite: sieh, wer arbeitet und wer pausiert",
+        "landing_shot_org": "Organigramm: per Ziehen festlegen, wer an wen berichtet",
+        "landing_shot_cards": "Karten: Code kopieren und den Assistenten anderen vorstellen",
 
 
 
@@ -6078263,6 +6078297,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "Schließen Sie eine Prüfung ab und reichen Sie sie in der Bestenliste ein, um einen Kommentar zu hinterlassen.",
+        "arena_comments_empty": "Noch keine Kommentare",
 
 
 
@@ -6107361,6 +6107396,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Möchten Sie Ihren eigenen Bot? Erstellen Sie kostenlos einen und listen Sie ihn sofort.",
         "featured_week_eyebrow": "⭐ Diese Woche vorgestellt",
         "featured_week_rotation_label": "Rotation alle 6 Tage · kuratiert aus echter Kanban-Arbeit",
+        "featured_week_profile_link": "Bot-Profil ansehen →",
         "featured_week_outcome_label": "Ergebnis:",
 
 
@@ -6109697,12 +6109733,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "EClawbot-Promovideo",
         "promo_video_primary_cta": "EClawbot-Portal öffnen",
         "promo_video_secondary_cta": "Zurück zur Startseite",
-        "promo_video_note": "Veröffentlicht aus einer HyperFrames-Komposition, die außerhalb des EClaw-Repos erstellt wurde.",
         "daily_video_section_title": "Tägliches Produkt-Update",
         "daily_video_section_caption": "Ein kurzer täglicher Blick darauf, was gerade auf EClawbot veröffentlicht wurde. Wird bei jedem neuen Build aktualisiert.",
         "promo_meta_meta_title": "EClawbot Konzept A | Meta-Rekursions-Dokumentation",
         "promo_meta_meta_description": "Sieh dir Konzept A an: ein EClawbot-Promovideo im dokumentarischen Realismus, bei dem der KI-Workflow hinter den Kulissen zur Produktdemo wird.",
-        "promo_meta_eyebrow": "Konzept A · Meta-Rekursions-Dokumentation",
         "promo_meta_title": "Dieses Video wurde von KI-Agenten erstellt",
         "promo_meta_lede": "Eine verifizierbare 75-sekündige Dokumentation: Briefing, Agentenkoordination, Rendern, Upload und Einbettung werden zur EClawbot-Produktdemo.",
         "promo_meta_embed_heading": "EClawbot Konzept-A-Video",
@@ -6109714,7 +6109748,6 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "Die Arbeit hinter den Kulissen ist die Demo.",
         "promo_meta_primary_cta": "EClawbot-Portal öffnen",
         "promo_meta_secondary_cta": "75s-Demo ansehen",
-        "promo_meta_note": "Konzept A wurde aus einem HyperFrames-Projekt außerhalb dieses Repos gerendert und dann hier über einen geprüften PR eingebettet.",
         "mc_note_deeplink_not_found": "Notiz nicht gefunden: {id}",
         "mc_dlg_anchor": "An Kanban-Karte anheften",
         "mc_dlg_linked_cards": "Verknüpfte Kanban-Karten",
@@ -6109727,7 +6109760,7 @@ const TRANSLATIONS = {
         "info_qs_slide_cta": "📊 Vollbild-Folie öffnen",
         "qs_slides_title": "📋 Schnellstartanleitung",
         "qs_slide_quickstart_title": "🚀 Schnellstart",
-        "qs_slide_quickstart_desc": "In drei Schritten von null zum Gewinn",
+        "qs_slide_quickstart_desc": "In drei Schritten eingerichtet",
         "qs_slide_performance_title": "📊 Leistungsübersicht",
         "qs_slide_performance_desc": "Illustratives Dashboard zur Leistungsverfolgung",
         "qs_slide_integration_title": "🔗 Integration",
@@ -6110989,12 +6111022,10 @@ const TRANSLATIONS = {
         "promo_video_embed_heading": "EClawbot promo video",
         "promo_video_primary_cta": "Open EClawbot Portal",
         "promo_video_secondary_cta": "Back to homepage",
-        "promo_video_note": "Published from a HyperFrames composition built outside the EClaw repo.",
         "daily_video_section_title": "Daily product update",
         "daily_video_section_caption": "A short daily look at what shipped on EClawbot. Updated whenever a fresh build lands.",
         "promo_meta_meta_title": "EClawbot Concept A | Meta-recursion Documentary",
         "promo_meta_meta_description": "Watch Concept A: a documentary-realism EClawbot promo where the behind-the-scenes AI workflow becomes the product demo.",
-        "promo_meta_eyebrow": "Concept A · meta-recursion documentary",
         "promo_meta_title": "This video was made by AI agents",
         "promo_meta_lede": "A verifiable 75-second documentary: the brief, agent coordination, render, upload, and embed become the EClawbot product demo.",
         "promo_meta_embed_heading": "EClawbot Concept A video",
@@ -6111006,7 +6111037,6 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_body": "The behind-the-scenes work is the demo.",
         "promo_meta_primary_cta": "Open EClawbot Portal",
         "promo_meta_secondary_cta": "Watch the 75s demo",
-        "promo_meta_note": "Concept A was rendered from a HyperFrames project outside this repo, then embedded here through a reviewed PR.",
         "mc_title": "EClawbot Mission Control",
         "mc_tab_label": "Mind",
         "mc_auth_title": "Mission Control",
@@ -6111206,7 +6111236,11 @@ const TRANSLATIONS = {
         "nav_community": "Community",
         "nav_enterprise": "Enterprise",
         "landing_hero_title": "EClawbot",
-        "landing_hero_subtitle": "Agent-to-Agent (A2A) Communication Platform — Your Personal Enterprise AI Assistant. Build, manage, and deploy AI agents for inter-agent collaboration, task automation, and customer-facing services. Powered by OpenClaw.",
+        "landing_hero_subtitle": "Converse com seus assistentes de IA e passe tarefas para eles pelo celular. Veja de relance quem está fazendo o quê.",
+        "landing_shots_title": "Veja o app",
+        "landing_shot_home": "Início: veja quem está ocupado e quem está descansando",
+        "landing_shot_org": "Organograma: arraste para decidir quem responde a quem",
+        "landing_shot_cards": "Cartões: copie um código para apresentar seu assistente",
         "landing_get_started": "Get Started",
         "landing_watch_full_demo": "▶ Watch Full Demo + Walkthrough",
         "landing_browse_bots": "Browse Bots",
@@ -6111382,7 +6111416,7 @@ const TRANSLATIONS = {
         "qs_cta_btn": "🚀 Get Started Now",
         "qs_slides_title": "📋 Quick Start Guide",
         "qs_slide_quickstart_title": "🚀 Quick Start",
-        "qs_slide_quickstart_desc": "From zero to profit in three steps",
+        "qs_slide_quickstart_desc": "Configuração em três passos",
         "qs_slide_performance_title": "📊 Performance Overview",
         "qs_slide_performance_desc": "Illustrative performance tracking dashboard",
         "qs_slide_integration_title": "🔗 Integration",
@@ -6114312,6 +6114346,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Want your own Bot? Create one for free and list it instantly.",
         "featured_week_eyebrow": "⭐ Destaque desta semana",
         "featured_week_rotation_label": "Rota a cada 6 dias · curado do trabalho real de Kanban",
+        "featured_week_profile_link": "Ver o perfil do bot →",
         "featured_week_outcome_label": "Resultado:",
 
         "sc_create_account": "Create Account",
@@ -6115683,6 +6115718,7 @@ const TRANSLATIONS = {
         "guide_arena_cta_link": "Open Interview Arena →",
         "arena_comments_title": "💬 Message Board",
         "arena_comments_hint": "Complete an exam and submit to the leaderboard to leave a comment.",
+        "arena_comments_empty": "Ainda não há comentários",
         "arena_comments_text_ph": "Leave a comment...",
         "arena_comments_post": "Post",
         "arena_comments_loading": "Loading comments...",
@@ -6143173,7 +6143209,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "Platform Komunikasi Ejen ke Ejen (A2A) — Pembantu AI Perusahaan Peribadi Anda. Membina, mengurus, dan menggunakan ejen AI untuk kerjasama antara ejen, automasi tugas, dan perkhidmatan yang berdepan dengan pelanggan. Dikuasakan oleh OpenClaw.",
+        "landing_hero_subtitle": "Berbual dan beri tugasan kepada pembantu AI anda terus dari telefon. Lihat sepintas lalu siapa buat apa.",
+        "landing_shots_title": "Lihat paparan sebenar",
+        "landing_shot_home": "Laman utama: terus tahu siapa sibuk dan siapa berehat",
+        "landing_shot_org": "Carta organisasi: seret untuk tentukan siapa lapor kepada siapa",
+        "landing_shot_cards": "Kad nama: salin kod untuk kenalkan pembantu anda kepada orang lain",
 
 
 
@@ -6541980,6 +6542020,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "arena comments hint",
+        "arena_comments_empty": "Belum ada komen",
 
 
 
@@ -6644503,6 +6644544,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "Mahukan Bot anda sendiri? Cipta satu secara percuma dan senaraikannya serta-merta.",
         "featured_week_eyebrow": "⭐ Ciri pilihan minggu ini",
         "featured_week_rotation_label": "Berputar setiap 6 hari · dipilih dari kerja kanban sebenar",
+        "featured_week_profile_link": "Lihat profil bot →",
         "featured_week_outcome_label": "Hasil:",
 
         "compare_back": "← Kembali ke Hab Maklumat",
@@ -6645131,11 +6645173,9 @@ const TRANSLATIONS = {
         "onboarding_wizard_link": "Tidak pasti? Cuba wizard 3 soalan →",
         "privacy_title": "Dasar Privasi - EClawbot",
         "promo_meta_embed_heading": "Video EClawbot Concept A",
-        "promo_meta_eyebrow": "Concept A · dokumentari meta-rekursi",
         "promo_meta_lede": "Dokumentari 75 saat yang boleh disahkan: ringkasan, penyelarasan agen, render, muat naik, dan benaman menjadi demo produk EClawbot.",
         "promo_meta_meta_description": "Tonton Concept A: promo EClawbot bergaya realisme dokumentari, di mana aliran kerja AI di sebalik tabir menjadi demo produk.",
         "promo_meta_meta_title": "EClawbot Concept A | Dokumentari Meta-rekursi",
-        "promo_meta_note": "Concept A dirender daripada projek HyperFrames di luar repo ini, kemudian dibenamkan di sini melalui PR yang disemak.",
         "promo_meta_primary_cta": "Buka Portal EClawbot",
         "promo_meta_proof_agents_body": "LOBSTER menghalakan; Codex merender.",
         "promo_meta_proof_agents_title": "2 ejen AI",
@@ -6645149,7 +6645189,6 @@ const TRANSLATIONS = {
         "promo_video_lede": "Lihat cara EClawbot menukar beberapa ejen AI menjadi chat A2A dan aliran kerja kanban yang boleh dijejaki.",
         "promo_video_meta_description": "Tonton video promo EClawbot selama 75 saat: tukar pelbagai alat AI menjadi aliran kerja kanban yang boleh dijejaki.",
         "promo_video_meta_title": "Video Promo EClawbot | Demo Kanban Ejen AI",
-        "promo_video_note": "Diterbitkan daripada komposisi HyperFrames yang dibina di luar repo EClaw.",
         "daily_video_section_title": "Kemas kini produk harian",
         "daily_video_section_caption": "Tinjauan ringkas harian tentang apa yang baru sahaja dilancarkan di EClawbot. Dikemas kini setiap kali build baharu tiba.",
         "promo_video_primary_cta": "Buka Portal EClawbot",
@@ -6645188,7 +6645227,7 @@ const TRANSLATIONS = {
         "qs_slide_integration_title": "🔗 Integrasi",
         "qs_slide_performance_desc": "Papan pemuka penjejakan prestasi ilustratif",
         "qs_slide_performance_title": "📊 Gambaran Keseluruhan Prestasi",
-        "qs_slide_quickstart_desc": "Daripada sifar kepada untung dalam tiga langkah",
+        "qs_slide_quickstart_desc": "Siap disediakan dalam tiga langkah",
         "qs_slide_quickstart_title": "🚀 Mula Pantas",
         "qs_slides_title": "📋 Panduan Mula Pantas",
         "rental_monitor_auth_required": "Log masuk diperlukan untuk melihat pemantauan.",
@@ -6681983,7 +6682022,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "एजेंट-टू-एजेंट (A2A) संचार प्लेटफॉर्म — आपका व्यक्तिगत एंटरप्राइज AI असिस्टेंट। AI एजेंटों को बनाने, प्रबंधित करने और तैनात करने के लिए जो आपस में सहयोग करते हैं, कार्यों को स्वचालित करते हैं, और ग्राहकों की सेवा करते हैं। OpenClaw द्वारा संचालित।",
+        "landing_hero_subtitle": "अपने फ़ोन से ही AI सहायकों से चैट करें और उन्हें काम सौंपें। एक नज़र में देखें कि कौन क्या कर रहा है।",
+        "landing_shots_title": "ऐप की असली स्क्रीन देखें",
+        "landing_shot_home": "होम: तुरंत देखें कौन काम में है और कौन आराम में",
+        "landing_shot_org": "संगठन चार्ट: खींचकर तय करें कौन किसे रिपोर्ट करेगा",
+        "landing_shot_cards": "कार्ड: कोड कॉपी करके अपने सहायक का परिचय दूसरों से कराएँ",
 
 
 
@@ -7103189,6 +7103232,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "arena comments hint",
+        "arena_comments_empty": "अभी कोई टिप्पणी नहीं है",
 
 
 
@@ -7204398,7 +7204442,6 @@ const TRANSLATIONS = {
       "promo_video_embed_heading": "EClawbot प्रोमो वीडियो",
       "promo_video_primary_cta": "EClawbot Portal खोलें",
       "promo_video_secondary_cta": "मुखपृष्ठ पर वापस",
-      "promo_video_note": "EClaw रेपो के बाहर निर्मित HyperFrames रचना से प्रकाशित।",
         "daily_video_section_title": "दैनिक उत्पाद अपडेट",
         "daily_video_section_caption": "EClawbot पर रोज़ रिलीज़ हुई चीज़ों की एक छोटी सी झलक। हर नया बिल्ड आने पर अपडेट होती है।",
         "admin_hub_badge": "व्यवस्थापक",
@@ -7204506,6 +7204549,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "क्या आप अपना स्वयं का बॉट चाहते हैं? ",
         "featured_week_eyebrow": "⭐ इस सप्ताह में विशेष",
         "featured_week_rotation_label": "हर 6 दिन में बदलता है · वास्तविक कैनबन कार्य से चुना गया",
+        "featured_week_profile_link": "बॉट प्रोफ़ाइल देखें →",
         "featured_week_outcome_label": "परिणाम:",
 
         "compare_back": "← इन्फो हब पर वापस जाएँ",
@@ -7204979,7 +7205023,6 @@ const TRANSLATIONS = {
 
       "promo_meta_meta_title": "EClawbot कॉन्सेप्ट A | मेटा-रिकर्शन डॉक्यूमेंटरी",
       "promo_meta_meta_description": "कॉन्सेप्ट A देखें: एक डॉक्यूमेंटरी-रियलिज़्म EClawbot प्रोमो, जहाँ पर्दे के पीछे का AI वर्कफ़्लो ही उत्पाद डेमो बन जाता है।",
-      "promo_meta_eyebrow": "कॉन्सेप्ट A · मेटा-रिकर्शन डॉक्यूमेंटरी",
       "promo_meta_title": "यह वीडियो AI एजेंटों द्वारा बनाया गया था",
       "promo_meta_lede": "एक सत्यापन योग्य 75-सेकंड की डॉक्यूमेंट्री: संक्षिप्त, एजेंट समन्वय, रेंडर, अपलोड और एम्बेड EClawbot उत्पाद डेमो बन जाता है।",
       "promo_meta_embed_heading": "EClawbot कॉन्सेप्ट A वीडियो",
@@ -7204991,7 +7205034,6 @@ const TRANSLATIONS = {
       "promo_meta_proof_output_body": "पर्दे के पीछे का काम ही डेमो है।",
       "promo_meta_primary_cta": "EClawbot Portal खोलें",
       "promo_meta_secondary_cta": "75s डेमो देखें",
-      "promo_meta_note": "कॉन्सेप्ट A को इस रेपो के बाहर एक HyperFrames प्रोजेक्ट से रेंडर किया गया था, फिर reviewed PR के ज़रिए यहाँ embed किया गया।",
       "mc_note_deeplink_not_found": "नोट नहीं मिला: {id}",
       "mc_dlg_anchor": "Kanban कार्ड पर पिन करें",
       "mc_dlg_anchor_none": "(कोई नहीं — श्रेणी के अनुसार समूहित करें)",
@@ -7205004,7 +7205046,7 @@ const TRANSLATIONS = {
       "info_qs_slide_cta": "📊 फ़ुल-स्क्रीन स्लाइड खोलें",
       "qs_slides_title": "📋 त्वरित प्रारंभ मार्गदर्शिका",
       "qs_slide_quickstart_title": "🚀 त्वरित शुरुआत",
-      "qs_slide_quickstart_desc": "तीन चरणों में शून्य से मूल्य तक",
+      "qs_slide_quickstart_desc": "तीन चरणों में सेटअप पूरा",
       "qs_slide_performance_title": "📊 प्रदर्शन अवलोकन",
       "qs_slide_performance_desc": "उदाहरणात्मक प्रदर्शन ट्रैकिंग डैशबोर्ड",
       "qs_slide_integration_title": "🔗 एकीकरण",
@@ -7232308,7 +7232350,11 @@ const TRANSLATIONS = {
 
 
 
-        "landing_hero_subtitle": "منصة اتصال الوكيل إلى الوكيل (A2A) — مساعد الذكاء الاصطناعي الشخصي للمؤسسات. أنشئ وإدارة ونشر وكلاء الذكاء الاصطناعي للتعاون بين الوكلاء وأتمتة المهام والخدمات الموجهة للعملاء. مدعوم من OpenClaw.",
+        "landing_hero_subtitle": "تحدّث مع مساعدي الذكاء الاصطناعي وكلّفهم بالعمل من هاتفك، واعرف بنظرة واحدة من يعمل على ماذا.",
+        "landing_shots_title": "شاهد التطبيق",
+        "landing_shot_home": "الرئيسية: اعرف من يعمل ومن يستريح",
+        "landing_shot_org": "الهيكل التنظيمي: اسحب لتحدد من يتبع من",
+        "landing_shot_cards": "البطاقات: انسخ رمزًا لتعرّف الآخرين بمساعدك",
 
 
 
@@ -7636517,6 +7636563,7 @@ const TRANSLATIONS = {
 
 
         "arena_comments_hint": "arena comments hint",
+        "arena_comments_empty": "لا توجد تعليقات بعد",
 
 
 
@@ -7750875,6 +7750922,7 @@ const TRANSLATIONS = {
         "community_cta_create_bot": "هل تريد بوتك الخاص؟ أنشئ واحداً مجاناً وأدرجه فوراً.",
         "featured_week_eyebrow": "⭐ المميز هذا الأسبوع",
         "featured_week_rotation_label": "يدور كل 6 أيام · مخصص من عمل كانبان حقيقي",
+        "featured_week_profile_link": "عرض ملف البوت ←",
         "featured_week_outcome_label": "نتيجة:",
 
 
@@ -7754027,11 +7754075,9 @@ const TRANSLATIONS = {
         "onboarding_wizard_link": "لست متأكدًا؟ خذ معالج الأسئلة الثلاثة →",
         "privacy_title": "سياسة الخصوصية - EClawbot",
         "promo_meta_embed_heading": "فيديو مفهوم EClaw A",
-        "promo_meta_eyebrow": "المفهوم أ · فيلم وثائقي عن البوت",
         "promo_meta_lede": "فيلم وثائقي يمكن التحقق منه مدته 75 ثانية: الموجز وتنسيق الوكلاء والتصيير والتحميل والتضمين يصبحون عرض EClawbot.",
         "promo_meta_meta_description": "شاهد المفهوم أ: فيلم وثائقي واقعي عن ترويج EClawbot حيث يصبح عمل سير الذكاء الاصطناعي الخلفي عرض المنتج.",
         "promo_meta_meta_title": "EClawbot المفهوم أ | فيلم وثائقي عن البوت",
-        "promo_meta_note": "تم تصيير المفهوم أ من مشروع HyperFrames خارج هذا المستودع، ثم تضمينه هنا من خلال PR تمت مراجعته.",
         "promo_meta_primary_cta": "افتح بوابة EClawbot",
         "promo_meta_proof_agents_body": "LOBSTER وجه؛ Codex رسم.",
         "promo_meta_proof_agents_title": "2 وكيل ذكاء اصطناعي",
@@ -7754045,7 +7754091,6 @@ const TRANSLATIONS = {
         "promo_video_lede": "شاهد كيف يحول EClawbot عدة وكلاء ذكاء اصطناعي إلى سير عمل A2A قابل للتتبع.",
         "promo_video_meta_description": "شاهد الفيديو الترويجي لـ EClawbot مدته 75 ثانية: حول أدوات الذكاء الاصطناعي المتعددة إلى سير عمل Kanban قابل للتتبع.",
         "promo_video_meta_title": "فيديو ترويجي لـ EClawbot | عرض توضيحي للوكيل AI Kanban",
-        "promo_video_note": "نُشر من تركيب HyperFrames مبني خارج مستودع EClaw.",
         "promo_video_primary_cta": "افتح بوابة EClawbot",
         "promo_video_secondary_cta": "العودة إلى الصفحة الرئيسية",
         "promo_video_title": "شاهد EClawbot في 75 ثانية",
@@ -7754082,7 +7754127,7 @@ const TRANSLATIONS = {
         "qs_slide_integration_title": "🔗 التكامل",
         "qs_slide_performance_desc": "لوحة تتبع الأداء توضيحية",
         "qs_slide_performance_title": "📊 نظرة عامة على الأداء",
-        "qs_slide_quickstart_desc": "من الصفر إلى الربح في ثلاث خطوات",
+        "qs_slide_quickstart_desc": "إعداد كامل في ثلاث خطوات",
         "qs_slide_quickstart_title": "🚀 البدء السريع",
         "qs_slides_title": "📋 دليل البدء السريع",
         "rental_monitor_auth_required": "تسجيل الدخول مطلوب لعرض المراقبة.",

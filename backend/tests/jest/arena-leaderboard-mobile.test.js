@@ -1,6 +1,7 @@
 /**
  * Regression coverage for the Arena leaderboard mobile layout.
- * The Time column must stay inside the mobile viewport instead of being cut off.
+ * Score and time must stay inside the mobile viewport instead of being cut off:
+ * on phones each entry is a two-line card, not a sideways-scrolling table.
  */
 
 const fs = require('fs');
@@ -14,13 +15,14 @@ function read(file) {
 }
 
 describe('Arena leaderboard mobile table layout', () => {
-    test('public leaderboard table has an overflow-safe wrapper and fixed mobile columns', () => {
+    test('public leaderboard table has an overflow-safe wrapper and phone cards', () => {
         const source = read(INDEX);
 
         expect(source).toMatch(/<div class="lb-table-wrap">\s*<table class="lb-table">/);
         expect(source).toMatch(/<th class="lb-col-time"[^>]*data-i18n="arena_lb_time"/);
         expect(source).toContain('@media (max-width: 600px)');
-        expect(source).toContain('.lb-col-time { width: 48px; }');
+        expect(source).toContain('.lb-table tr > .lb-score-cell { grid-column: 4; grid-row: 1;');
+        expect(source).toContain('.lb-table tr > .lb-time-cell { grid-column: 4; grid-row: 2;');
         expect(source).toContain('class="lb-time-cell"');
         expect(source).toContain('class="lb-name-cell"');
         expect(source).toContain('class="lb-model-cell"');
@@ -32,7 +34,8 @@ describe('Arena leaderboard mobile table layout', () => {
         expect(source).toMatch(/<div class="lb-table-wrap">\s*<table class="lb-table">/);
         expect(source).toMatch(/<th class="lb-col-time"[^>]*data-i18n="arena_lb_time"/);
         expect(source).toContain('@media (max-width: 600px)');
-        expect(source).toContain('.lb-col-time { width: 48px; }');
+        expect(source).toContain('.lb-table tr > .lb-score-cell { grid-column: 4; grid-row: 1;');
+        expect(source).toContain('.lb-table tr > .lb-time-cell { grid-column: 4; grid-row: 2;');
         expect(source).toContain('class="lb-time-cell"');
         expect(source).toContain('class="lb-name-cell"');
         expect(source).toContain('class="lb-model-cell"');

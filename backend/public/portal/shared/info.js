@@ -317,6 +317,12 @@ function switchInfoTab(target) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
+function isInfoTabHidden(target) {
+    const tab = document.querySelector(`.info-tab[data-info-tab="${target}"]`);
+    // Flagged tabs (?demo=...) unhide themselves after this runs; leave them alone.
+    return !!(tab && tab.hidden && !tab.classList.contains('info-tab-flagged'));
+}
+
 function handleHash() {
     const hash = location.hash.replace('#', '');
     if (!hash) return;
@@ -355,7 +361,8 @@ function handleHash() {
         return;
     }
     const validTabs = ['quickstart', 'guide', 'advanced', 'channel-plugins', 'faq', 'release-notes', 'boundaries', 'channel-repair', 'point-edit-demo'];
-    if (validTabs.includes(hash)) {
+    // A hidden tab has no way back in, so old links to it open the default tab.
+    if (validTabs.includes(hash) && !isInfoTabHidden(hash)) {
         switchInfoTab(hash);
     }
 }

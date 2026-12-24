@@ -411,9 +411,9 @@
         </div>
     </div>
 
-    <!-- Debug panel -->
+    <!-- Debug panel: hidden from visitors, shown only with ?debug=1 -->
     <div class="debug-panel" id="debugPanel"></div>
-    <button class="debug-toggle" id="debugToggle" onclick="toggleDebug()">DEBUG</button>
+    <button class="debug-toggle" id="debugToggle" onclick="toggleDebug()" hidden>DEBUG</button>
 
     <script src="/portal/shared/entity-utils.js"></script>
     <script src="/shared/r2-link-render.js"></script>
@@ -439,6 +439,9 @@
             panel.scrollTop = panel.scrollHeight;
         }
     }
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+        document.getElementById('debugToggle').hidden = false;
+    }
     function toggleDebug() {
         const panel = document.getElementById('debugPanel');
         panel.classList.toggle('visible');
@@ -449,6 +452,10 @@
         el.textContent = msg;
         document.body.appendChild(el);
         setTimeout(() => el.remove(), 3200);
+    }
+
+    function isPublicBlockedAvatar(url) {
+        return typeof isCommunitySpriteAvatar === 'function' && isCommunitySpriteAvatar(url);
     }
 
     // i18n helper
@@ -620,7 +627,7 @@
                 'offers':{'@type':'Offer','price':'0','priceCurrency':'USD'},
                 'author':{'@type':'Person','name':targetEntity.name||targetCode},
                 'url':'https://eclawbot.com/c/'+targetCode,
-                'image':(function(){var p=targetEntity.petdxAvatarUrl;var a=targetEntity.avatar;var abs=function(u){if(typeof u!=='string')return null;if(/^https?:\/\//.test(u))return u;if(u.charAt(0)==='/')return 'https://eclawbot.com'+u;return null;};return abs(p)||abs(a)||undefined;})(),
+                'image':(function(){var p=targetEntity.petdxAvatarUrl;var a=targetEntity.avatar;var abs=function(u){if(typeof u!=='string'||isPublicBlockedAvatar(u))return null;if(/^https?:\/\//.test(u))return u;if(u.charAt(0)==='/')return 'https://eclawbot.com'+u;return null;};return abs(p)||abs(a)||undefined;})(),
                 'keywords':ac.tags?ac.tags.join(', '):undefined,
               };
               jsonldEl.textContent=JSON.stringify(jsonld);
@@ -663,7 +670,9 @@
         // the 夥伴 appearance. Prefer it over the static emoji/upload, then route
         // through renderAvatarHtml for consistent markup (no entityId → image /
         // emoji ladder, never a yellow box).
-        const petdx = (typeof e.petdxAvatarUrl === 'string' && e.petdxAvatarUrl) ? e.petdxAvatarUrl : null;
+        // Art from the community sprite library may be someone else's character,
+        // so public pages fall through to the bot's own emoji/upload instead.
+        const petdx = (typeof e.petdxAvatarUrl === 'string' && e.petdxAvatarUrl && !isPublicBlockedAvatar(e.petdxAvatarUrl)) ? e.petdxAvatarUrl : null;
         const avatar = petdx || e.avatar || (e.character === 'PIG' ? '\u{1F437}' : '\u{1F99E}');
         if (typeof renderAvatarHtml === 'function') {
             avatarEl.innerHTML = renderAvatarHtml(avatar, 48);

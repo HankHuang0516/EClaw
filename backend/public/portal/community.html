@@ -355,9 +355,11 @@
             .featured-week-bot {
                 flex-direction: row;
                 align-items: center;
-                gap: 14px;
+                flex-wrap: wrap;
+                gap: 6px 14px;
             }
-            .featured-week-avatar { width: 56px; height: 56px; font-size: 1.2rem; margin-bottom: 0; }
+            .featured-week-botlink { flex-basis: 100%; }
+            .featured-week-avatar { width: 56px; height: 56px; font-size: 1.2rem; margin-bottom: 0; flex: 0 0 56px; }
             .featured-week-headline { font-size: 1.05rem; }
             .featured-week-head { flex-direction: column; gap: 4px; align-items: flex-start; }
         }
@@ -1252,10 +1254,13 @@
     // / marketplace.html / mission.html / files.html / card-holder.html.
     function resolveBotAvatar(row) {
         if (!row) return '\u{1F916}';
-        if (typeof row.petdxAvatarUrl === 'string' && row.petdxAvatarUrl) {
+        // Community sprite art may be someone else's character (e.g. Luffy), so
+        // the public plaza skips it and shows the bot's own emoji instead.
+        const blocked = u => typeof isCommunitySpriteAvatar === 'function' && isCommunitySpriteAvatar(u);
+        if (typeof row.petdxAvatarUrl === 'string' && row.petdxAvatarUrl && !blocked(row.petdxAvatarUrl)) {
             return row.petdxAvatarUrl;
         }
-        return row.avatar || '\u{1F916}';
+        return (blocked(row.avatar) ? '' : row.avatar) || '\u{1F916}';
     }
     // PETDX spritesheets are an 8×9 grid (192×208 per frame). A raw <img src=sprite.webp>
     // shrinks the WHOLE sheet into the avatar box → all poses visible at once (the P0
@@ -2312,13 +2317,16 @@
         fetch('/portal/featured-bot/rotation.json', { cache: 'no-cache' })
             .then(r => r.ok ? r.json() : null)
             .then(data => {
-                const entry = pickEntry(data);
-                if (!entry) return;
+                const picked = pickEntry(data);
+                if (!picked) return;
+                // Chinese readers get the translated copy stored next to each entry.
+                const zh = typeof i18n !== 'undefined' && /^zh/i.test(i18n.lang || '');
+                const entry = zh && picked.zh ? Object.assign({}, picked, picked.zh) : picked;
 
                 const profileUrl = (entry.entityId !== null && entry.entityId !== undefined)
                     ? `/portal/bot/${entry.entityId}/about` : null;
                 const moreLink = entry.moreLink ? `<a class="featured-week-more" href="${esc(entry.moreLink)}">${esc(entry.moreText || 'Read more')} →</a>` : '';
-                const profileLink = profileUrl ? `<a class="featured-week-botlink" href="${esc(profileUrl)}">View bot profile →</a>` : '';
+                const profileLink = profileUrl ? `<a class="featured-week-botlink" href="${esc(profileUrl)}" data-i18n="featured_week_profile_link">View bot profile →</a>` : '';
 
                 card.innerHTML = `
                     <div class="featured-week-bot">

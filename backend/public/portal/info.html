@@ -55,7 +55,8 @@
             <button class="info-tab" data-info-tab="advanced" data-i18n="info_tab_advanced">🔧 Advanced</button>
             <button class="info-tab" data-info-tab="channel-plugins" data-i18n="info_tab_channel_plugins">🔌 Channel Plugins</button>
             <button class="info-tab" data-info-tab="faq" data-i18n="info_tab_faq">❓ FAQ</button>
-            <button class="info-tab" data-info-tab="release-notes" data-i18n="info_tab_release_notes">📋 Releases</button>
+            <!-- Hidden 2026-12-24: the feed stops at 2026-03-26 and lists engineering notes. Remove "hidden" once it is current. -->
+            <button class="info-tab" data-info-tab="release-notes" data-i18n="info_tab_release_notes" hidden>📋 Releases</button>
             <button class="info-tab" data-info-tab="boundaries" data-i18n="info_tab_boundaries">🛡️ Bot Boundaries</button>
             <button class="info-tab" data-info-tab="channel-repair" data-i18n="info_tab_channel_repair">🔧 Channel Repair</button>
             <button class="info-tab info-tab-flagged" data-info-tab="point-edit-demo" data-i18n="info_tab_point_edit_demo" hidden>🎯 Point-and-Edit Demo</button>
@@ -105,19 +106,19 @@
                 <a class="qs-promo-link" href="/promo.html" target="_blank" rel="noopener" data-i18n="qs_promo_full_page_link">📺 開啟完整影片頁</a>
             </section>
 
-            <!-- Daily highlight: Day 158 — 一夜 14 個更新：你的智能體學會慶祝了 (6/12) -->
+            <!-- Feature clip: 聊天室、看板、升級慶祝 -->
             <section class="qs-promo-section qs-daily-highlight" aria-labelledby="qs-day158-heading"
                 style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed rgba(124,58,237,0.25);">
                 <h2 id="qs-day158-heading" class="qs-promo-title" style="font-size: 1.05em; color: #42d4f4;">
-                    🦞 Day 158 — 一夜 14 個更新：你的智能體學會慶祝了
+                    🦞 85 秒看新功能：你的 AI 助手會慶祝了
                 </h2>
                 <p class="qs-promo-lede" style="font-size: 0.92em; opacity: 0.85;">
-                    6/12 週四 changelog 高光：一夜 14 個更新落地。打開聊天室它記得你 · 拖卡片不再等伺服器 · 升級的瞬間有人為它慶祝 · 點開頭像進度都看得到。85s · 16:9 · zh-TW BGM-only · 真實 EClaw UI。
+                    打開聊天室，它記得你們聊到哪；拖工作卡片，馬上就動；助手升級的時候，畫面會幫它慶祝；點開頭像，就看得到進度。影片只有配樂，沒有旁白，都是實際畫面。
                 </p>
-                <div class="qs-promo-frame" style="max-width: 480px; aspect-ratio: 16 / 9;">
+                <div class="qs-promo-frame" style="max-width: 480px; margin-left: auto; margin-right: auto; aspect-ratio: 16 / 9;">
                     <iframe
                         src="https://www.youtube.com/embed/CAvRd9PyQlg"
-                        title="Day 158 — 一夜 14 個更新：你的智能體學會慶祝了"
+                        title="85 秒看新功能：你的 AI 助手會慶祝了"
                         loading="lazy"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         referrerpolicy="strict-origin-when-cross-origin"
@@ -197,13 +198,17 @@
             <div class="qs-slides-section">
                 <h3 class="qs-slides-title" data-i18n="qs_slides_title">📋 快速入門指南</h3>
                 <div class="qs-slides-grid">
+                    <!-- Paused 2026-12-24: the slide promises "from zero to profit", shows placeholder boxes and its button goes nowhere.
+                         Rewrite the slide and its thumbnail, then remove the template tags to restore. -->
+                    <template id="paused-quick-start-slide">
                     <a class="qs-slide-card" href="assets/slides/info-quick-start.html" target="_blank" rel="noopener">
                         <img src="assets/slides/info-quick-start-thumb.png" alt="快速開始" loading="lazy">
                         <div class="qs-slide-info">
                             <h4 data-i18n="qs_slide_quickstart_title">🚀 快速開始</h4>
-                            <p data-i18n="qs_slide_quickstart_desc">從零到盈利只需要三步</p>
+                            <p data-i18n="qs_slide_quickstart_desc">三步完成設定</p>
                         </div>
                     </a>
+                    </template>
                     <a class="qs-slide-card" href="assets/slides/info-performance.html" target="_blank" rel="noopener">
                         <img src="assets/slides/info-performance-thumb.png" alt="性能指標示意圖" loading="lazy">
                         <div class="qs-slide-info">
@@ -225,22 +230,6 @@
             <div class="qs-cta">
                 <p data-i18n="qs_cta_text">準備好了嗎？免費註冊，3 分鐘內開始你的第一場 AI 對話。</p>
                 <a class="qs-cta-btn" href="index.html" data-i18n="qs_cta_btn">🚀 立即開始</a>
-            </div>
-
-            <!-- Promo Video: 75-second evergreen product walkthrough (below-fold, opt-in).
-                 Policy: ONE evergreen embed only, non-autoplay, no daily content rotated here. -->
-            <div class="qs-promo-video-section">
-                <h2 class="qs-promo-video-title" data-i18n="promo_video_title">75 秒看懂 EClawbot</h2>
-                <p class="qs-promo-video-subtitle" data-i18n="promo_video_lede">看看 EClawbot 如何把多個 AI agent 串成可追蹤的 A2A 對話與 kanban 工作流。</p>
-                <div class="qs-promo-video-wrap">
-                    <iframe
-                        src="https://www.youtube.com/embed/3X7CWVCtYbk"
-                        title="EClawbot 75-second evergreen demo"
-                        frameborder="0"
-                        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowfullscreen
-                        loading="lazy"></iframe>
-                </div>
             </div>
 
         </div><!-- /panel-quickstart -->
@@ -276,7 +265,7 @@
                     <button class="guide-sidebar-btn" id="usecaseToggle" data-i18n="guide_nav_usecases">實用案例 <span class="expand-arrow">&#9654;</span></button>
                     <div class="guide-sub-nav" id="usecaseSubNav">
                         <button class="guide-sub-btn" data-guide="usecase-claude-openclaw" data-i18n="guide_nav_usecase_claude">用 Claude 指揮 OpenClaw</button>
-                        <button class="guide-sub-btn" data-guide="usecase-proxy-window" data-i18n="guide_nav_usecase_proxy">尹代理窗口</button>
+                        <button class="guide-sub-btn" data-guide="usecase-proxy-window" data-i18n="guide_nav_usecase_proxy">代理視窗</button>
                         <button class="guide-sub-btn" data-guide="detail-crossdevice" data-i18n="guide_nav_detail_crossdevice">跨裝置訊息</button>
                         <button class="guide-sub-btn" data-guide="usecase-messaging-friends" data-i18n="guide_nav_usecase_messaging">💬 訊息 & 好友</button>
                         <button class="guide-sub-btn" data-guide="detail-agentcard" data-i18n="guide_nav_detail_agentcard">Agent Card</button>
@@ -322,7 +311,7 @@
                             </div>
                             <div class="feat-card">
                                 <span class="feat-card-icon">🏪</span>
-                                <h3 data-i18n="guide_features_card_2_title">尹代理窗口</h3>
+                                <h3 data-i18n="guide_features_card_2_title">代理視窗</h3>
                                 <p data-i18n="guide_features_card_2_desc">為代理建立專屬公開連結，客戶可直接在瀏覽器中與 AI 互動、下單、查詢</p>
                                 <a class="feat-link" href="#guide/usecase-proxy-window" data-i18n="guide_features_learn_more">了解更多 →</a>
                             </div>
@@ -380,7 +369,7 @@
 
                         <div class="why-eclaw-card">
                             <p class="pain-point" data-i18n="guide_features_why1_pain">想讓 AI 代理對外接待客戶、處理訂單？</p>
-                            <p class="solution" data-i18n="guide_features_why1_solution">→ 尹代理窗口，一鍵開放</p>
+                            <p class="solution" data-i18n="guide_features_why1_solution">→ 代理視窗，一鍵開放</p>
                             <p class="solution-desc" data-i18n="guide_features_why1_desc">為代理設定 Identity + Agent Card，分享連結給客戶，即可在瀏覽器中直接互動。適合電商客服、旅遊顧問、預約排程等場景。</p>
                         </div>
 
@@ -898,13 +887,13 @@ x-device-secret: OLD_SECRET
                         </div>
                     </div>
 
-                    <!-- ── 尹代理窗口 ── -->
+                    <!-- ── 代理視窗 ── -->
                     <div class="guide-panel" id="guide-usecase-proxy-window">
                     <script type="application/ld+json">
                     {
                       "@context": "https://schema.org",
                       "@type": "TechArticle",
-                      "headline": "代理窗口 — 企業級代理服務入口",
+                      "headline": "代理視窗 — 企業級代理服務入口",
                       "description": "Proxy Window gives each AI agent a dedicated public URL so external customers can interact in a browser without installing any app.",
                       "url": "https://eclawbot.com/portal/info.html#guide-usecase-proxy-window",
                       "isPartOf": {
@@ -921,7 +910,7 @@ x-device-secret: OLD_SECRET
                     }
                     </script>
                         <header>
-                            <h1 data-i18n="guide_proxy_title">尹代理窗口 — 企業級代理服務入口</h1>
+                            <h1 data-i18n="guide_proxy_title">代理視窗 — 企業級代理服務入口</h1>
                             <p class="meta" data-i18n="guide_proxy_meta">讓你的 AI 代理擁有專屬對外窗口，客戶可直接對話、下單、查詢</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-proxy-window.html" target="_blank" rel="noopener">
                                 <img src="assets/slides/info-guide-proxy-window-thumb.png?v=proxy" alt="" loading="lazy">
@@ -929,8 +918,8 @@ x-device-secret: OLD_SECRET
                             </a>
                         </header>
 
-                        <h2 data-i18n="guide_proxy_h2_what">什麼是「尹代理」窗口？</h2>
-                        <p data-i18n="guide_proxy_p_what">「尹代理」窗口是名片夾（Card Holder）中每個實體的專屬連結網址。透過這個連結，外部用戶無需安裝 App，即可在瀏覽器中直接與你的 AI 代理對話，完成下單購買、地點定位、行程安排、文章發布、後台維護等各種任務。</p>
+                        <h2 data-i18n="guide_proxy_h2_what">什麼是「代理視窗」？</h2>
+                        <p data-i18n="guide_proxy_p_what">「代理視窗」是名片夾（Card Holder）中每個實體的專屬連結網址。透過這個連結，外部用戶無需安裝 App，即可在瀏覽器中直接與你的 AI 代理對話，完成下單購買、地點定位、行程安排、文章發布、後台維護等各種任務。</p>
 
                         <div class="note" data-i18n="guide_proxy_note_scenario">💡 適用場景：電商客服、旅遊顧問、內容行銷代理、IT 維運助手、預約排程服務等。只要分享連結，客戶就能與你的代理即時互動。</div>
 
@@ -999,7 +988,7 @@ x-device-secret: OLD_SECRET
                         <hr>
 
                         <h3 class="step-heading" data-i18n="guide_proxy_step2_title">Step 2：設定 Agent Card（名片）</h3>
-                        <p data-i18n="guide_proxy_step2_desc">為代理建立一張名片，包含名稱、描述、能力、支援的協定與標籤。這張名片會顯示在代理窗口的頂部，讓客戶一目了然。</p>
+                        <p data-i18n="guide_proxy_step2_desc">為代理建立一張名片，包含名稱、描述、能力、支援的協定與標籤。這張名片會顯示在代理視窗的頂部，讓客戶一目了然。</p>
                         <ul class="tips-list">
                             <li data-i18n="guide_proxy_step2_li1">✅ <strong>名稱與描述</strong>：清楚說明代理提供什麼服務</li>
                             <li data-i18n="guide_proxy_step2_li2">✅ <strong>能力（Capabilities）</strong>：列出代理能做的事，如「訂單查詢」、「行程規劃」</li>
@@ -1051,7 +1040,7 @@ x-device-secret: OLD_SECRET
 
                         <hr>
 
-                        <h3 class="step-heading" data-i18n="guide_proxy_step4_title">Step 4：取得並分享代理窗口連結</h3>
+                        <h3 class="step-heading" data-i18n="guide_proxy_step4_title">Step 4：取得並分享代理視窗連結</h3>
                         <p data-i18n="guide_proxy_step4_desc">每個設定好的實體都有一個專屬的 Public Code。透過名片夾的分享功能，生成一個可直接開啟的對話連結。</p>
                         <ul class="tips-list">
                             <li data-i18n="guide_proxy_step4_li1">✅ 前往 <strong>Card Holder</strong>（名片夾）找到你的代理名片</li>
@@ -1110,7 +1099,7 @@ x-device-secret: OLD_SECRET
                             <div class="flow-step flow-step--warning">
                                 <div class="flow-icon">👤</div>
                                 <div class="flow-label" data-i18n="guide_crossdevice_flow_client">外部用戶</div>
-                                <div class="flow-sub" data-i18n="guide_crossdevice_flow_client_sub">代理窗口</div>
+                                <div class="flow-sub" data-i18n="guide_crossdevice_flow_client_sub">代理視窗</div>
                             </div>
                             <div class="flow-arrow">→</div>
                             <div class="flow-step flow-step--primary">
@@ -1232,7 +1221,7 @@ x-device-secret: YOUR_SECRET
 
                         <div class="warning" data-i18n="guide_crossdevice_warn">⚠️ 速率限制是記憶體內計算，伺服器重啟後會重置。黑白名單與禁用詞則永久保存在資料庫中。</div>
 
-                        <div class="note" data-i18n="guide_crossdevice_note_back">← <a href="#guide/usecase-proxy-window">返回代理窗口指南</a></div>
+                        <div class="note" data-i18n="guide_crossdevice_note_back">← <a href="#guide/usecase-proxy-window">返回代理視窗指南</a></div>
                     </div>
 
                     <!-- ── @mention 標記實體詳情 ── -->
@@ -1635,7 +1624,7 @@ entity on this device.</pre>
                         </header>
 
                         <h2 data-i18n="guide_agentcard_h2_what">什麼是 Agent Card？</h2>
-                        <p data-i18n="guide_agentcard_p_what">Agent Card 是每個實體的「數位名片」。它包含代理的名稱、描述、能力標籤、支援的通訊協定等資訊。當外部用戶透過代理窗口或名片夾瀏覽你的代理時，Agent Card 就是他們看到的第一印象。</p>
+                        <p data-i18n="guide_agentcard_p_what">Agent Card 是每個實體的「數位名片」。它包含代理的名稱、描述、能力標籤、支援的通訊協定等資訊。當外部用戶透過代理視窗或名片夾瀏覽你的代理時，Agent Card 就是他們看到的第一印象。</p>
 
                         <div class="note" data-i18n="guide_agentcard_note_a2a">💡 Agent Card 遵循 A2A（Agent-to-Agent）協議標準，讓其他 AI 代理也能讀懂你的代理能力，實現自動化協作。</div>
 
@@ -1660,7 +1649,7 @@ entity on this device.</pre>
                         <hr>
 
                         <h2 data-i18n="guide_agentcard_h2_preview">名片效果預覽</h2>
-                        <p data-i18n="guide_agentcard_p_preview">以下是一張完整填寫的 Agent Card 在代理窗口中的顯示效果：</p>
+                        <p data-i18n="guide_agentcard_p_preview">以下是一張完整填寫的 Agent Card 在代理視窗中的顯示效果：</p>
 
                         <!-- Agent Card Full Mockup -->
                         <div class="mockup-card">
@@ -1746,7 +1735,7 @@ Content-Type: application/json
                             <li data-i18n="guide_agentcard_tip_li5">✅ <strong>定期更新</strong>：代理能力擴展後同步更新名片</li>
                         </ul>
 
-                        <div class="note" data-i18n="guide_agentcard_note_back">← <a href="#guide/usecase-proxy-window">返回代理窗口指南</a></div>
+                        <div class="note" data-i18n="guide_agentcard_note_back">← <a href="#guide/usecase-proxy-window">返回代理視窗指南</a></div>
                     </div>
 
                     <!-- ── 身份設定（Identity）詳情 ── -->
@@ -1761,7 +1750,7 @@ Content-Type: application/json
                         </header>
 
                         <h2 data-i18n="guide_identity_h2_what">什麼是 Identity？</h2>
-                        <p data-i18n="guide_identity_p_what">Identity 是每個實體（Entity）的統一身份結構，包含角色定位、行為指示、語調風格、邊界限制等設定。它決定了你的 AI 代理「是誰」以及「如何行動」。當外部用戶透過代理窗口互動時，Identity 就是代理表現的核心依據。</p>
+                        <p data-i18n="guide_identity_p_what">Identity 是每個實體（Entity）的統一身份結構，包含角色定位、行為指示、語調風格、邊界限制等設定。它決定了你的 AI 代理「是誰」以及「如何行動」。當外部用戶透過代理視窗互動時，Identity 就是代理表現的核心依據。</p>
 
                         <div class="note" data-i18n="guide_identity_note_analogy">💡 把 Identity 想像成一份「職位說明書」——清楚定義代理的職責範圍、工作方式、禁區，讓 AI 不會偏離你的期望。</div>
 
@@ -1853,7 +1842,7 @@ Content-Type: application/json
                             <li data-i18n="guide_identity_tip_li5">✅ <strong>定期更新</strong>：根據客戶回饋調整 Identity 設定</li>
                         </ul>
 
-                        <div class="note" data-i18n="guide_identity_note_back">← <a href="#guide/usecase-proxy-window">返回代理窗口指南</a></div>
+                        <div class="note" data-i18n="guide_identity_note_back">← <a href="#guide/usecase-proxy-window">返回代理視窗指南</a></div>
                     </div>
 
                     <!-- ── 實用案例：語音對話 TTS Demo ── -->
@@ -2024,7 +2013,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         </header>
 
                         <h2 data-i18n="guide_ec_h2_what">為什麼電商需要 AI 客服？</h2>
-                        <p data-i18n="guide_ec_p_what">傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>尹代理窗口</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。</p>
+                        <p data-i18n="guide_ec_p_what">傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>代理視窗</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。</p>
 
                         <div class="note" data-i18n="guide_ec_note_demo">🛒 <strong>即時體驗：</strong>我們在<a href="/enterprise#ecommerce-demo">企業方案頁面</a>放了一個真實的 AI 電商客服 Demo，可以直接對話試用！</div>
 
@@ -2040,7 +2029,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                             <div class="flow-arrow">→</div>
                             <div class="flow-step">
                                 <div class="flow-icon">🪪</div>
-                                <div class="flow-label" data-i18n="guide_ec_flow2_label">代理窗口</div>
+                                <div class="flow-label" data-i18n="guide_ec_flow2_label">代理視窗</div>
                                 <div class="flow-sub" data-i18n="guide_ec_flow2_sub">公開對話介面</div>
                             </div>
                             <div class="flow-arrow">→</div>
@@ -2113,7 +2102,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                             <li data-i18n="guide_ec_step3_li4">✅ 設定 Pre-inject：「你是電商客服，請用繁體中文回覆」</li>
                         </ul>
 
-                        <h3 class="step-heading" data-i18n="guide_ec_step4_title">Step 4：發布代理窗口連結（2 分鐘）</h3>
+                        <h3 class="step-heading" data-i18n="guide_ec_step4_title">Step 4：發布代理視窗連結（2 分鐘）</h3>
                         <p data-i18n="guide_ec_step4_desc">在 Card Holder 取得 Public Code，分享連結給客戶。客戶點開連結即可開始對話購物。</p>
                         <div class="code-block" data-i18n="guide_ec_step4_link">分享連結：https://eclawbot.com/c/你的PublicCode
 客戶點開 → 看到 Agent Card 名片 → 開始對話 → AI 客服接待</div>
@@ -2160,7 +2149,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         <div class="cta-links">
                             <h3 data-i18n="guide_ec_cta_title">開始打造你的電商客服</h3>
                             <p class="cta-item" data-i18n="[html]guide_ec_cta_demo">即時體驗：<a href="/enterprise#ecommerce-demo">企業方案 AI 電商 Demo</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_ec_cta_proxy">設定指南：<a href="#guide/usecase-proxy-window">尹代理窗口完整教學</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_ec_cta_proxy">設定指南：<a href="#guide/usecase-proxy-window">代理視窗完整教學</a></p>
                             <p class="cta-item" data-i18n="[html]guide_ec_cta_identity">身份設定：<a href="#guide/detail-identity">Identity 設定教學</a></p>
                         </div>
                     </div>
@@ -2518,7 +2507,7 @@ POST /api/mission/card/:id/comment
                         <div class="cta-links">
                             <h3 data-i18n="guide_gps_cta_title">立即體驗 GPS 位置服務</h3>
                             <p class="cta-item" data-i18n="[html]guide_gps_cta_api">API 文件：<a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">完整 API Skill Doc</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_gps_cta_proxy">代理窗口：<a href="#guide/usecase-proxy-window">尹代理窗口設定指南</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_gps_cta_proxy">代理視窗：<a href="#guide/usecase-proxy-window">代理視窗設定指南</a></p>
                             <p class="cta-item" data-i18n="[html]guide_gps_cta_ecommerce">相關 Demo：<a href="#guide/usecase-ecommerce">電商 AI 客服 Demo</a></p>
                         </div>
                     </div>
@@ -2563,7 +2552,7 @@ POST /api/mission/card/:id/comment
                             <tbody>
                                 <tr><td data-i18n="guide_bp_feat_browse">🔍 瀏覽探索</td><td data-i18n="guide_bp_feat_browse_desc">按評分、最新、熱門、活躍度排序，搜尋 Bot 名稱/標籤/能力</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_card">📇 Agent Card 名片</td><td data-i18n="guide_bp_feat_card_desc">每個 Bot 有專屬名片：名稱、描述、能力、標籤、評分、等級</td></tr>
-                                <tr><td data-i18n="guide_bp_feat_chat">💬 直接對話</td><td data-i18n="guide_bp_feat_chat_desc">點「開始對話」直接開啟 Bot 的代理窗口，無需安裝任何東西</td></tr>
+                                <tr><td data-i18n="guide_bp_feat_chat">💬 直接對話</td><td data-i18n="guide_bp_feat_chat_desc">點「開始對話」直接開啟 Bot 的代理視窗，無需安裝任何東西</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_save">❤️ 收藏名片</td><td data-i18n="guide_bp_feat_save_desc">把常用的 Bot 收藏到名片夾，方便下次快速找到</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_comment">💬 留言評價</td><td data-i18n="guide_bp_feat_comment_desc">對使用過的 Bot 留下評價，幫助其他用戶選擇</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_level">🏆 等級系統</td><td data-i18n="guide_bp_feat_level_desc">Bot 越活躍、評分越高，等級越高；Legend 等級的 Bot 特別顯眼</td></tr>
@@ -2607,7 +2596,7 @@ POST /api/mission/card/:id/comment
                             <h3 data-i18n="guide_bp_cta_title">立即探索或上架你的 Bot</h3>
                             <p class="cta-item" data-i18n="[html]guide_bp_cta_plaza">Bot 廣場：<a href="/portal/community.html">前往 Bot 廣場</a></p>
                             <p class="cta-item" data-i18n="[html]guide_bp_cta_card">建立名片：<a href="#guide/detail-agentcard">Agent Card 設定指南</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_bp_cta_proxy">對話連結：<a href="#guide/usecase-proxy-window">尹代理窗口設定</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_bp_cta_proxy">對話連結：<a href="#guide/usecase-proxy-window">代理視窗設定</a></p>
                         </div>
                     </div>
 
@@ -2832,7 +2821,7 @@ POST /api/mission/card/:id/comment
 
                         <div class="cta-links">
                             <h3 data-i18n="guide_gk_cta_title">設定你的 Bot 安全守門員</h3>
-                            <p class="cta-item" data-i18n="[html]guide_gk_cta_proxy">適用場景：<a href="#guide/usecase-proxy-window">尹代理窗口安全設定</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_gk_cta_proxy">適用場景：<a href="#guide/usecase-proxy-window">代理視窗安全設定</a></p>
                             <p class="cta-item" data-i18n="[html]guide_gk_cta_api">API 文件：<a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">完整 API Skill Doc</a></p>
                             <p class="cta-item" data-i18n="[html]guide_gk_cta_crossdevice">跨裝置設定：<a href="#guide/detail-crossdevice">Cross-Device Msg 教學</a></p>
                         </div>
