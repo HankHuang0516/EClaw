@@ -42,7 +42,8 @@
   }
 
   function addGallery(card, heading, config) {
-    card.querySelectorAll('.promo-media').forEach(node => node.remove());
+    // 有介紹頁的把宣傳圖留在介紹頁；沒有介紹頁的（共好圈、湊十實驗室、反詐觀察紀錄）卡上要有圖
+    if (config.guide || config.shots.length) card.querySelectorAll('.promo-media').forEach(node => node.remove());
     if (!config.shots.length || config.guide) return;
     const gallery = document.createElement('div');
     gallery.className = 'store-gallery';
