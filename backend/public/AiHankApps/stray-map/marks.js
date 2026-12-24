@@ -439,7 +439,7 @@
 
     // ---- the map layer ----
     const marksMap = { api: null, map: null, group: null, items: [], partial: false, world: null, state: 'idle', readAt: 0, readBox: null, readArea: null, readKey: '', every: REFRESH_MS, wholeMissing: false,
-        timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '', old: false }, kinds: null, worldOlder: null, failedSince: null };
+        timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '', old: false, region: '' }, kinds: null, worldOlder: null, failedSince: null };
     const legend = { text: document.getElementById('marks-legend-text'), regions: document.getElementById('legend-regions'), regionsAside: document.getElementById('legend-regions-aside') };
     const haystacks = new Map();
     function haystack(animal) {
@@ -452,18 +452,18 @@
     }
     // Where there are too many animals to send one by one, the answer holds a number for each place (a "cell") instead.
     const countOf = item => item.count || 1;
-    // What an answer depends on besides the area: the kind and the words, which the server looks for in every animal it
+    // What an answer depends on besides the area: the kind, the county and the words, which the server looks for in every animal it
     // knows, and the zoom, which the places are cut to.
     const askKey = () => {
-        const { kind, search } = marksMap.filters;
-        return marksMap.wholeMissing ? 'here' : JSON.stringify([kind, clean(search).toLocaleLowerCase(), Math.max(0, Math.min(STREET_ZOOM, Math.floor(marksMap.map.getZoom())))]);
+        const { kind, search, region } = marksMap.filters;
+        return marksMap.wholeMissing ? 'here' : JSON.stringify([kind, clean(search).toLocaleLowerCase(), Math.max(0, Math.min(STREET_ZOOM, Math.floor(marksMap.map.getZoom()))), region]);
     };
     const answersNow = () => {
         const now = askKey();
         if (marksMap.readKey === now) return true;
         if (!marksMap.readKey || now === 'here' || marksMap.readKey === 'here' || marksMap.items.some(item => item.count)) return false;
         const [was, is] = [JSON.parse(marksMap.readKey), JSON.parse(now)];   // animals one by one answer for any zoom
-        return was[0] === is[0] && was[1] === is[1];
+        return was[0] === is[0] && was[1] === is[1] && was[3] === is[3];
     };
     const wordsOf = search => clean(search).toLocaleLowerCase().replace(/臺/g, '台').split(/\s+/).filter(Boolean);
     // The words as the server is asked for them, each with the types of animal it is a name for in any language. They
@@ -510,10 +510,10 @@
             const asked = askKey();
             let body = null;
             if (asked !== 'here') {
-                const [kind, search, zoom] = JSON.parse(asked);
+                const [kind, search, zoom, region] = JSON.parse(asked);
                 try {
-                    body = search ? await call('POST', '/animals/view', { json: { ...box, zoom, kind, words: wordsAsked(search) }, signal: controller.signal })
-                        : await call('GET', `/animals/view?${query}&zoom=${zoom}${kind ? `&kind=${kind}` : ''}`, { signal: controller.signal });
+                    body = search ? await call('POST', '/animals/view', { json: { ...box, zoom, kind, words: wordsAsked(search), region }, signal: controller.signal })
+                        : await call('GET', `/animals/view?${query}&zoom=${zoom}${kind ? `&kind=${kind}` : ''}${region ? `&region=${encodeURIComponent(region)}` : ''}`, { signal: controller.signal });
                 } catch (error) { if (error.status !== 404) throw error; marksMap.wholeMissing = true; }   // a server from before this existed
             }
             if (!body) body = await call('GET', `/animals?${query}`, { signal: controller.signal });
@@ -1049,9 +1049,9 @@
     window.StrayMapMarks = Object.freeze({
         // Used by the photo-card page.
         setFilters(next) {
-            const kind = typeof next?.kind === 'string' ? next.kind : '', search = typeof next?.search === 'string' ? next.search : '', old = next?.old === true;
-            if (kind === marksMap.filters.kind && search === marksMap.filters.search && old === marksMap.filters.old) return;
-            marksMap.filters = { kind, search, old };
+            const kind = typeof next?.kind === 'string' ? next.kind : '', search = typeof next?.search === 'string' ? next.search : '', old = next?.old === true, region = typeof next?.region === 'string' ? next.region : '';
+            if (kind === marksMap.filters.kind && search === marksMap.filters.search && old === marksMap.filters.old && region === marksMap.filters.region) return;
+            marksMap.filters = { kind, search, old, region };
             if (marksMap.map) { drawMarks(); if (!answersNow()) scheduleRead(search ? 250 : 0); }   // while somebody is typing, once they pause
         },
         inView, kinds: () => marksMap.kinds,

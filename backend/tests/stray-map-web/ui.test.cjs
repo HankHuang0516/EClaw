@@ -156,6 +156,8 @@ const refresh = page => page.evaluate(() => window.dispatchEvent(new Event('onli
 const saved = page => page.evaluate(() => history.state.sm);
 // A promise a test can settle later, for the gates in open().
 const gate = () => { let release; const until = new Promise(resolve => { release = resolve; }); return { until, release }; };
+// The marked animals' part of the list says that it is reading until it has its answer, here that the server has none.
+const listSettled = page => page.waitForFunction(() => window.StrayMapList.state().settled);
 const until = async (check, message, timeout = 15000) => { const end = Date.now() + timeout; while (!(await check())) { if (Date.now() > end) assert.fail(message); await new Promise(resolve => setTimeout(resolve, 50)); } };
 // A shared thumbnail opens its photos instead of zooming, so tests that need Taipei and New Taipei apart use the zoom button.
 const zoomUntilApart = async page => {
@@ -756,6 +758,7 @@ test('list: it says that it is reading, or cannot be read; only an answer says t
             // A search that gets no answer: not "nothing matches", not a number, and not the last question's animals.
             state.list = () => 502; await page.locator('#search').fill('台北');
             await until(async () => await again.isVisible(), 'it could not be read');
+            assert.doesNotMatch(await text(page, '#older'), /\d/, 'no number that belongs to another question');
             assert.equal(await empty.innerText(), '暫時讀不到，會自動重新讀取。'); assert.equal(await again.innerText(), '現在重新讀取'); assert.equal(await tiles.count(), 0);
             assert.doesNotMatch(await said(page), /沒有符合|(^|\D)0 隻|符合/); await noOverflow(page, `unread ${width}`);
             const cards = state.calls; await refresh(page); await until(async () => state.calls > cards, 'the photo cards are read again'); await page.waitForTimeout(400);   // no photo card fits the search, which is not all there is
@@ -799,6 +802,52 @@ test('when: "last seen" is written only of a sighting; what was copied says the 
             await page.goBack(); await meta.waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
         }
     });
+});
+test('regions: every county of Taiwan comes first in the menu, by its own name, and choosing one asks for the animals there', async () => {
+    const taipei = notice(1, '2026-12-08'), hurt = markAt(22.63, 120.3, 2, { city: '高雄市', district: '鹽埕區', notice: false, old: false, collected: true, sighted: false, photoUrl: null, hasSensitivePhoto: true });
+    const of = question => question.region === 'TW/TPE' ? [taipei] : question.region === 'TW/KHH' ? [hurt] : question.region ? [] : [taipei, hurt];
+    for (const width of [360, 390, 1280]) await withElsewhere([], { width, height: 800, before: () => { state.whole = question => honestAnswer(of(question), { world: of(question).length }); state.list = question => listAnswer(of(question), { older: question.region === 'TW/TPE' ? 271 : 0 }); } }, async ({ page }) => {
+        const menu = await page.evaluate(() => [...document.querySelectorAll('#region optgroup')].map(group => [group.label, [...group.children].map(option => option.textContent)]));
+        assert.deepEqual(menu.map(([name]) => name), ['台灣', '其他國家的協尋照片']); assert.equal(menu[0][1].length, 22);
+        assert.deepEqual(menu[0][1].slice(0, 4), ['台北市', '新北市', '基隆市', '桃園市']); assert.ok(menu[1][1].includes('奧地利 · Wien'));
+        assert.equal(await page.locator('#region option').first().innerText(), '所有地區');
+        // On the map: asked for by the county, and the map goes there.
+        await page.locator('#region').selectOption({ label: '台北市' });
+        await until(async () => state.asked.at(-1)?.region === 'TW/TPE', 'the map asks for the county');
+        await until(async () => (await mapView(page)).shows([25.04, 121.56]) && !(await mapView(page)).shows([22.6, 120.3]), 'the map goes there');
+        await until(async () => JSON.stringify(await bubbles(page)) === '[1]', 'only what is there'); await statusIs(page, '這個範圍 1 隻', 'on the map');
+        // In the list: all of the county, not only what the map showed.
+        await page.locator('#show-list').click(); const tiles = page.locator('#marks-list-grid .card');
+        await until(async () => await tiles.count() === 1, 'the list'); await statusIs(page, '符合 1 隻', 'the county'); assert.match(await tiles.first().innerText(), /台北市 大安區/);
+        const { body } = state.listed.at(-1); assert.deepEqual([body.region, body.south, body.words], ['TW/TPE', undefined, []]);
+        assert.equal(await text(page, '#marks-list-title'), '找到的動物'); assert.equal(await text(page, '#older'), '也看以前的協尋（271）');
+        await page.locator('#region').selectOption({ label: '高雄市' }); await until(async () => /高雄市/.test(await tiles.first().innerText().catch(() => '')), 'another county');
+        await page.reload({ waitUntil: 'domcontentloaded' }); await until(async () => /高雄市/.test(await tiles.first().innerText().catch(() => '')), 'kept over a reload'); assert.equal(await page.locator('#region').inputValue(), 'TW/KHH');
+        await page.locator('#region').selectOption({ label: '澎湖縣' }); await until(async () => await text(page, '#marks-list-empty') === '沒有符合的動物。', 'a county without any');
+        // A region of another country is one of the photo cards' own.
+        await page.locator('#region').selectOption({ label: '奧地利 · Wien' }); await until(async () => !await page.locator('#marks-list').isVisible(), 'only photo cards'); assert.ok(await page.locator('#cards .card').count() > 0);
+        await page.locator('#region').selectOption(''); await until(async () => await tiles.count() === 2, 'all again');
+        await noOverflow(page, `regions ${width}`);
+    });
+});
+test('still counting: how many older ones there are, and that nothing matches, is said once the server has read everything', async () => {
+    const recent = notice(1, '2026-12-08'), old = notice(40, '2016-06-25');
+    for (const width of [360, 390, 1280]) {
+        let ready = false;
+        await withElsewhere([], { width, height: 800, before: () => {
+            state.whole = () => honestAnswer([recent, old], ready ? { older: 3167, animals: [recent], cells: [cell('o', 24, 121, 3167, { old: true })] } : { complete: false, total: null, older: null, partial: true, world: null, worldOlder: null, refreshSeconds: 3 });
+            state.list = question => question.words.length ? listAnswer(ready ? [recent] : [], { partial: !ready, refreshSeconds: 3 }) : listAnswer([recent], { older: ready ? 3167 : 212, partial: !ready, refreshSeconds: 3 });
+        } }, async ({ page }) => {
+            await statusIs(page, '這個範圍 1 隻以上 · 其他國家協尋照片 15 隻', 'still counting'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            await page.locator('#show-list').click(); await statusIs(page, '這個範圍 1 隻以上 · 協尋照片 15 隻', 'the list too'); assert.equal(await text(page, '#older'), '也看以前的協尋');
+            // Nothing found among those read so far is not nothing.
+            await page.locator('#search').fill('台北'); await until(async () => (await text(page, '#marks-list-empty').catch(() => '')) === '正在讀取…' && /^正在讀取…/.test(await text(page, '#status')), 'none so far');
+            ready = true;
+            await statusIs(page, '符合 1 隻', 'by itself, once it is known'); assert.equal(await page.locator('#marks-list-empty').isVisible(), false);
+            await page.locator('#search').fill(''); await until(async () => await text(page, '#older') === '也看以前的協尋（3,167）', 'the real number');
+            await page.locator('#show-map').click(); await until(async () => await text(page, '#older') === '也看以前的協尋（3,167）', 'on the map as well');
+        });
+    }
 });
 test('kinds: birds and others can be chosen when the map has them, and the controls fit in every language', async () => {
     for (const width of [360, 1280]) for (const [locale, timezone] of [['zh-TW', 'Asia/Taipei'], ['en-US', 'Asia/Taipei'], ['ja-JP', 'Asia/Taipei'], ['ko-KR', 'Asia/Taipei'], ['th-TH', 'Asia/Taipei'], ['vi-VN', 'Asia/Taipei'], ['id-ID', 'Asia/Taipei'], ['zh-CN', 'Asia/Taipei']]) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = () => honestAnswer([notice(1, '2026-12-08')], { older: 3167, animals: [notice(1, '2026-12-08')], cells: [cell('o', 24, 121, 3167, { old: true })] }); } }, async ({ page }) => {
@@ -1154,7 +1203,7 @@ test('list: photo first, place names a person can read, no technical text, and r
     const { context, page } = await open();
     try {
         await page.locator('#show-list').click();
-        await page.waitForSelector('#cards .card');
+        await page.waitForSelector('#cards .card'); await listSettled(page);
         assert.equal(await page.locator('#cards .card').count(), 30);
         const first = await text(page, '#cards .card >> nth=0');
         assert.match(first, /🐶 狗\s+台灣 · 新北市/);
@@ -1233,7 +1282,7 @@ test('filters narrow the list, the map and the count together; search understand
         await page.locator('#region').selectOption({ label: '法國 · Île-de-France' });
         assert.match(await text(page, '#status'), /^符合 10 隻（共 123 隻）/);
         const options = await page.locator('#region option').allInnerTexts();
-        assert.ok(options.includes('台灣 · 新北市') && options.includes('美國 · Washington') && options.includes('日本'), options.join());
+        assert.ok(options.includes('新北市') && options.includes('美國 · Washington') && options.includes('日本'), options.join());
         assert.deepEqual(options.filter(option => option.startsWith('法國')).sort(), ['法國 · Île-de-France', '法國（其他地區）'].sort(), 'the unnamed French region is one entry, and it is not called all of France');
         assert.ok(!options.some(option => /[A-Z]{2}-/.test(option)), 'no raw region codes');
     } finally { await context.close(); }
@@ -1564,7 +1613,7 @@ test('a visit to Settings and back from the map restores the open region and whe
 test('a saved list position is not applied to the map when the visitor goes Back before the cards arrive', async () => {
     const { context, page, net } = await open();
     try {
-        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card'); await listSettled(page);
         await page.evaluate(() => window.scrollTo(0, 900)); await page.waitForTimeout(400);
         // The same tab loaded again with nothing remembered and a slow first read.
         await page.evaluate(() => sessionStorage.clear());

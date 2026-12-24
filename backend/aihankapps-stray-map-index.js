@@ -22,6 +22,14 @@ const LIST_LIMIT = 1000;            // the App API answers at most this many ani
 const MAX_DEPTH = 16, WORLD_DEPTH = 2, VIEW_DEPTH = 9;
 const WORLD = { west: -180, south: -90, east: 180, north: 90 };
 const KINDS = { cat: 'CAT', dog: 'DOG', bird: 'BIRD', rabbit: 'RABBIT' };   // as animals.js; any other type is OTHER
+// The counties of Taiwan as the web page's region menu names them (stray-map/regions.js): what a record's city says is
+// one of these. No other country's records say which region they are in.
+const TAIWAN = { TPE: '台北市', NWT: '新北市', KEE: '基隆市', TAO: '桃園市', HSZ: '新竹市', HSQ: '新竹縣', MIA: '苗栗縣', TXG: '台中市', CHA: '彰化縣', NAN: '南投縣', YUN: '雲林縣',
+    CYI: '嘉義市', CYQ: '嘉義縣', TNN: '台南市', KHH: '高雄市', PIF: '屏東縣', ILA: '宜蘭縣', HUA: '花蓮縣', TTT: '台東縣', PEN: '澎湖縣', KIN: '金門縣', LIE: '連江縣' };
+const REGIONS = new Map(Object.entries(TAIWAN).map(([code, name]) => [name, `TW/${code}`])), REGION_KEYS = new Set(REGIONS.values());
+const TAIWAN_BOX = { west: 118, south: 21.5, east: 122.5, north: 26.5 };
+const plain = text => String(text || '').toLocaleLowerCase().replace(/臺/g, '台');
+const regionOf = record => REGIONS.get(plain(record && record.city).trim()) || '';
 const KIND_ORDER = ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], LIST_PAGE = 30;
 const CELL_PX = 40;                 // animals closer than this on the visitor's map are sent as one number
 // What the map needs of one animal far from the others; the rest comes when it is opened.
@@ -72,7 +80,7 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         const kept = animals.get(raw.id);
         if ((kept && kept.at > at) || gone.get(raw.id) >= at) return;
         const sine = Math.sin(Math.max(-85.05, Math.min(85.05, raw.latitude)) * Math.PI / 180);
-        animals.set(raw.id, { raw, at, time, latitude: raw.latitude, longitude: raw.longitude, kind: kindOf(raw.type), seen: time === null ? 0 : time,
+        animals.set(raw.id, { raw, at, time, latitude: raw.latitude, longitude: raw.longitude, kind: kindOf(raw.type), region: regionOf(raw), seen: time === null ? 0 : time,
             x: (raw.longitude + 180) / 360, y: 0.5 - Math.log((1 + sine) / (1 - sine)) / (4 * Math.PI) });
     }
     // The tiles of an area that have not been read, no larger than `start`. serving: a tile that was whole once still
@@ -168,7 +176,6 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     const partsOf = ({ west, south, east, north }) => (west <= east ? [{ west, south, east, north }] : [{ west, south, east: 180, north }, { west: -180, south, east, north }]);
     // A word matches where it is written, or by the kinds of animal it is a name for (the page knows those in eight
     // languages). The words of a search are used here and kept nowhere.
-    const plain = text => String(text || '').toLocaleLowerCase().replace(/臺/g, '台');
     function matcher(words) {
         if (!words || !words.length) return null;
         const wanted = words.map(word => ({ text: plain(word.text), types: new Set(word.types) }));
@@ -178,10 +185,10 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         };
     }
     // The animals that fit, those of the last 90 days apart from the others.
-    function sorted(parts, kind, match) {
+    function sorted(parts, kind, match, region) {
         const time = now(), recent = [], older = [];
         for (const item of animals.values()) {
-            if ((kind && item.kind !== kind) || (parts && !parts.some(part => holds(part, item))) || (match && !match(item))) continue;
+            if ((kind && item.kind !== kind) || (region && item.region !== region) || (parts && !parts.some(part => holds(part, item))) || (match && !match(item))) continue;
             (isOld(item.time, time) ? older : recent).push(item);
         }
         return { recent, older };
@@ -210,12 +217,12 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     const crowded = parts => [...tiles].some(([name, tile]) => tile.over && parts.some(part => meets(part, tileBox(...name.split('/').map(Number)))));
     // The animals of an area for a map at this zoom: each one by itself where there is room, otherwise how many there
     // are at each place. null until the whole area has been read; a search answers from what has been read so far.
-    async function view({ west, south, east, north, zoom = 0, kind = '', words = null }) {
+    async function view({ west, south, east, north, zoom = 0, kind = '', words = null, region = '' }) {
         const parts = partsOf({ west, south, east, north }), match = matcher(words), all = await ready(parts, north - south);
         if (!all && !match) return null;
-        const { recent, older } = sorted(parts, kind, match), over = !all || crowded(parts);
+        const { recent, older } = sorted(parts, kind, match, region), over = !all || crowded(parts);
         let world = null, worldOlder = null;
-        if (complete([WORLD])) { const every = sorted(null, kind, match); world = every.recent.length; worldOlder = every.older.length; }
+        if (complete([WORLD])) { const every = sorted(null, kind, match, region); world = every.recent.length; worldOlder = every.older.length; }
         const answer = { animals: [], cells: [], total: recent.length, older: older.length, partial: over, world, worldOlder, kinds: kindsKnown() };
         let room = listLimit;
         for (const [found, old] of [[recent, false], [older, true]]) {
@@ -232,9 +239,9 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         return { ...answer, complete: all };
     }
     // One page of the animals of an area, or of the world: those with a photo first, then the newest; those without a date come last.
-    async function list({ box = null, kind = '', words = null, old = false, offset = 0, limit = LIST_PAGE }) {
-        const parts = partsOf(box || WORLD), all = await ready(parts, box ? box.north - box.south : 180);
-        const { recent, older } = sorted(box ? parts : null, kind, matcher(words));
+    async function list({ box = null, kind = '', words = null, region = '', old = false, offset = 0, limit = LIST_PAGE }) {
+        const area = box || (region ? TAIWAN_BOX : null), parts = partsOf(area || WORLD), all = await ready(parts, area ? area.north - area.south : 180);
+        const { recent, older } = sorted(area ? parts : null, kind, matcher(words), region);
         const time = now(), found = (old ? [...recent, ...older] : recent).sort(photosFirst), page = found.slice(offset, offset + limit);
         return { complete: all, animals: page.map(item => withAge(isOld(item.time, time))(item)), total: recent.length, older: older.length,
             next: offset + page.length < found.length ? offset + page.length : null, partial: !all || crowded(parts), kinds: kindsKnown() };
@@ -249,4 +256,4 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
     };
 }
 
-module.exports = { createIndex, KINDS };
+module.exports = { createIndex, KINDS, TAIWAN, REGION_KEYS, regionOf };

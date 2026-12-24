@@ -127,6 +127,10 @@
         const corners = own(BOUNDS, place) ? BOUNDS[place] : own(AREAS, place) ? AREAS[place] : null;
         return corners && [[corners[0], corners[1]], [corners[2], corners[3]]];
     }
+    // The counties of Taiwan, north to south, and the one a marked animal's city names: "台北市" and "臺北市" are "TW/TPE".
+    // The marked animals of other countries do not say which region they are in.
+    const TAIWAN = Object.keys(SUBDIVISIONS.TW).map(sub => `TW/${sub}`);
+    const isCounty = regionKey => TAIWAN.includes(regionKey);
     const isArea = place => own(AREAS, place);
     // The country a clock's time zone belongs to ("Asia/Taipei" is Taiwan): '' when it is none of the table's, null when
     // the browser cannot tell.
@@ -160,5 +164,5 @@
         for (const locale of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id']) terms.push(countryName(p.country, locale));
         return terms.filter(Boolean);
     }
-    window.StrayMapRegions = Object.freeze({ key, split, label, regionName, countryName, centre, bounds, isArea, countryOfZone, placeOf, searchTerms });
+    window.StrayMapRegions = Object.freeze({ key, split, label, regionName, countryName, centre, bounds, TAIWAN, isCounty, isArea, countryOfZone, placeOf, searchTerms });
 })();

@@ -77,6 +77,11 @@ describe('what the pages say', () => {
         expect(guide.match(/要先通過審查才會公開，通過前只有你自己看得到/g)).toHaveLength(2); expect(guide).not.toMatch(/待審佇列|人工核准|管理者核准/);
         expect(words.listFound).toBe('找到的動物');
     });
+    test('the guide\'s small headings are in Chinese, as the rest of it is', () => {
+        const headings = [...page('guides/stray-map/index.html').matchAll(/<article class="recovery-card"><span>([^<]*)<\/span>|class="[^"]*(?:kicker|eyebrow)[^"]*">([^<]*)</g)].map(match => match[1] || match[2]);
+        expect(headings.length).toBeGreaterThan(12); for (const heading of headings) expect(heading).not.toMatch(/^[A-Za-z ]+$/);
+        expect(page('guides/stray-map/index.html')).not.toContain('OFFICIAL SHORT FILM');
+    });
 });
 
 describe('what the App is given', () => {

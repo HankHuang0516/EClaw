@@ -207,6 +207,25 @@ describe('old and new apart, words and pages', () => {
     });
 });
 
+describe('the counties of Taiwan', () => {
+    const { TAIWAN: COUNTIES, REGION_KEYS, regionOf } = require('../../aihankapps-stray-map-index');
+    test('they are the ones in the page\'s menu, by the same names, and 臺 is 台', () => {
+        const window = {}; require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../public/AiHankApps/stray-map/regions.js'), 'utf8'), { window, Intl });
+        const { TAIWAN: menu, label, isCounty } = window.StrayMapRegions;
+        expect([...menu].sort()).toEqual([...REGION_KEYS].sort()); expect(menu).toHaveLength(22);
+        for (const [code, name] of Object.entries(COUNTIES)) { expect(label(`TW/${code}`, 'zh-Hant')).toBe(name); expect(regionOf({ city: name })).toBe(`TW/${code}`); expect(regionOf({ city: name.replace('台', '臺') })).toBe(`TW/${code}`); }
+        expect([isCounty('TW/'), isCounty('AT/9'), regionOf({ city: 'London' }), regionOf({ city: null }), regionOf({ city: '中正路' })]).toEqual([false, false, '', '', '']);
+    });
+    test('a county\'s animals: in the list all of them, on the map those in view, and in the numbers', async () => {
+        const source = sourceOf(everyAnimal()), index = createIndex({ ...FAST, read: source.read, now: () => source.clock });
+        source.animals.forEach((animal, n) => { animal.city = n < 100 ? '台北市' : n < 150 ? '新北市' : n < 210 ? '臺南市' : 'London'; });
+        const taipei = await until(async () => { const answer = await index.view({ ...TAIWAN, region: 'TW/TPE' }); return answer && answer.world !== null && answer; });
+        expect([taipei.total, taipei.world]).toEqual([100, 100]);
+        const tainan = await index.list({ region: 'TW/TNN', limit: 300 }); expect([tainan.total, tainan.partial]).toEqual([60, false]); expect(tainan.animals.every(animal => animal.city === '臺南市')).toBe(true);
+        expect((await index.list({ region: 'TW/PEN' })).total).toBe(0); expect((await index.list({ region: 'TW/TPE', words: [{ text: 'animal 7', types: [] }] })).animals.every(animal => animal.city === '台北市')).toBe(true);
+    });
+});
+
 describe('what the page is answered', () => {
     async function setup(options = {}) {
         const source = sourceOf(everyAnimal()), calls = [];
@@ -236,6 +255,7 @@ describe('what the page is answered', () => {
         const first = await request.get(ask).expect(200);
         expect(first.body).toMatchObject({ complete: false, partial: true, cells: [], total: null, world: null, refreshSeconds: 4 });
         expect(first.body.animals).toHaveLength(4);   // the ones of the world's newest 1000 that are here
+        expect((await request.get(`${ask}&region=TW/KHH`).expect(200)).body.animals).toEqual([]);   // and of those, the ones of a county
         const whole = await until(async () => { const answer = await request.get(ask).expect(200); return answer.body.complete && answer.body; }, 300);
         expect(whole).toMatchObject({ total: 210, partial: false });
         expect(sum(whole)).toBe(210);
@@ -278,8 +298,9 @@ describe('what the page is answered', () => {
     });
     test('questions that make no sense are answered here', async () => {
         const { request, calls } = await setup();
-        for (const query of ['west=0&south=10&east=1&north=5&zoom=3', 'west=0&south=0&east=1&north=5', 'west=0&south=0&east=1&north=5&zoom=x', 'west=0&south=0&east=1&north=5&zoom=3&kind=UNICORN', 'west=0&south=0&east=1&north=5&zoom=3&kind=CAT&kind=DOG'])
+        for (const query of ['west=0&south=10&east=1&north=5&zoom=3', 'west=0&south=0&east=1&north=5', 'west=0&south=0&east=1&north=5&zoom=x', 'west=0&south=0&east=1&north=5&zoom=3&kind=UNICORN', 'west=0&south=0&east=1&north=5&zoom=3&kind=CAT&kind=DOG', 'west=0&south=0&east=1&north=5&zoom=3&region=TW/XXX', 'west=0&south=0&east=1&north=5&zoom=3&region=AT/9'])
             await request.get(`/app/animals/view?${query}`).expect(400, { error: 'validation_error' });
+        await request.post('/app/animals/list').send({ region: ['TW/TPE'] }).expect(400, { error: 'validation_error' });
         expect(calls).toHaveLength(0);
     });
     test('an animal deleted on this page is out of the number at once', async () => {

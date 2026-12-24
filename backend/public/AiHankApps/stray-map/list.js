@@ -1,6 +1,6 @@
 /* The list view's animals from the map: the ones App users marked and the notices collected from other sites, a page at
-   a time, those with a photo first and then newest first. Without a search it is the area the map shows; a search looks
-   through every animal the server knows, wherever it is. The photo cards below it are the page's own (app.js).
+   a time, those with a photo first and then newest first. Without a search it is the area the map shows, or the county
+   chosen from the menu; a search looks through every animal the server knows, wherever it is. The photo cards below it are the page's own (app.js).
    Until a question has its answer the list says that it is reading, or that it cannot be read and is asked again: only
    an answer can say that there is nothing. */
 (() => {
@@ -34,11 +34,11 @@
     const total = () => answer ? answer.total + (asked?.old ? answer.older : 0) : 0;
     const phase = () => !asked || missing ? null : answeredKey === key ? 'ready' : failed ? 'failed' : 'loading';
     function draw() {
-        const now = phase(), unread = now === 'failed';
+        const now = phase(), unread = now === 'failed', chosen = asked && (asked.search || asked.region);
         el.section.hidden = !now; el.cardsHeading.hidden = !now || el.cardsHeading.dataset.none === 'true';
         if (!now) return;
         const list = animals.filter(animal => !M.isHidden(animal.id));
-        el.heading.textContent = T.t(asked.search ? 'listFound' : 'listHere');
+        el.heading.textContent = T.t(chosen ? 'listFound' : 'listHere');
         el.again.hidden = !unread; el.again.textContent = T.t('readNow');
         // The last question's animals stay for the moment an answer usually takes, and no longer: they do not fit this one.
         if (unread || (now === 'loading' && (late || !list.length))) {
@@ -46,7 +46,8 @@
             el.grid.replaceChildren(); el.more.hidden = true;
             return;
         }
-        el.empty.hidden = list.length > 0; el.empty.textContent = T.t(asked.search || asked.kind ? 'emptyFiltered' : 'listQuiet');
+        // None among those read so far is not none: the rest are still being read, and asked for again soon.
+        el.empty.hidden = list.length > 0; el.empty.textContent = answer.partial ? T.t('loading') : T.t(chosen || asked.kind ? 'emptyFiltered' : 'listQuiet');
         const next = list.map(tile), have = [...el.grid.children];
         // Only more at the end, or a change somewhere: what is already on screen stays where it is.
         if (have.length !== next.length || have.some((node, index) => node !== next[index])) {
@@ -62,7 +63,7 @@
         const own = ++turn, question = asked, questionKey = key, offset = more ? animals.length : 0;
         busy = true; el.more.disabled = true;
         try {
-            const body = await M.call('POST', '/animals/list', { json: { ...(question.search ? {} : question.box), kind: question.kind, old: question.old, words: M.wordsAsked(question.search),
+            const body = await M.call('POST', '/animals/list', { json: { ...(question.search || question.region ? {} : question.box), kind: question.kind, region: question.region, old: question.old, words: M.wordsAsked(question.search),
                 offset, limit: more ? PAGE : Math.min(MOST, Math.max(PAGE, wanted)) } });
             if (own !== turn) return;
             const page = Array.isArray(body?.animals) ? body.animals : [], seen = new Set(more ? animals.map(animal => animal.id) : []);
@@ -81,10 +82,10 @@
     T.subscribe(() => { if (asked) draw(); });
 
     window.StrayMapList = Object.freeze({
-        // question: { box, kind, search, old }, or null while the list is not on screen.
+        // question: { box, kind, search, region, old }, or null while the list is not on screen.
         show(question, pages) {
             if (!question) { asked = null; clearTimeout(timer); clearTimeout(lateTimer); turn++; busy = false; return; }
-            const next = JSON.stringify([question.search ? null : question.box, question.kind, question.search, question.old]);
+            const next = JSON.stringify([question.search || question.region ? null : question.box, question.kind, question.search, question.region, question.old]);
             const back = !asked && next === key;
             asked = question;
             if (next === key && (back ? answeredKey === key : true)) { if (back) { draw(); timer = setTimeout(load, REFRESH_MS); } return; }
