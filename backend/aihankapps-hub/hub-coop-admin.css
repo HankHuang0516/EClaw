@@ -15,3 +15,9 @@
   .coop-admin { padding: 10px; }
   .coop-row, .coop-card { flex-direction: column; align-items: flex-start; }
 }
+.coop-role { opacity: .75; margin: 2px 0 8px; }
+.coop-summary { display: block; background: #fffbeb; border-color: #f0d48a; }
+.coop-summary-title { color: #b45309; font-weight: 700; font-size: 1.1em; margin-bottom: 4px; }
+.coop-alert { color: #b91c1c; font-weight: 700; }
+.coop-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+.coop-attn { border-color: #e5a3a3; border-left: 1px solid #e5a3a3; }

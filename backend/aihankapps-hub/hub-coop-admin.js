@@ -19,19 +19,16 @@
   }
   function summaryHtml(s) {
     if (!s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的事</div>';
-    return '<div class="coop-summary">'
-      + '<span>會員 <b>' + s.members + '</b> 人</span>'
-      + '<span>超過一天還沒審 <b>' + s.pendingFeedback + '</b> 則</span>'
-      + '<span>排隊投稿 <b>' + s.queuedSubmissions + '</b> 篇</span>'
-      + '<span>申訴 <b>' + s.appeals + '</b> 件</span>'
-      + '<span>' + (s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆') + '</span></div>';
+    return '<div class="coop-summary"><div class="coop-summary-title">今天要你處理</div>'
+      + '<div class="coop-alert">申訴 ' + s.appeals + ' 件・' + (s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆') + '</div>'
+      + '<div class="coop-alert">超過一天還沒審 ' + s.pendingFeedback + ' 則</div>'
+      + '<div>會員 ' + s.members + ' 人・排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
   }
   function memberRow(m) {
     return '<button type="button" class="coop-row' + (m.needsAttention ? ' coop-attn' : '') + '" data-member="' + esc(m.memberId) + '">'
       + '<span class="coop-name">' + esc(m.displayName) + ' <small>' + esc(m.memberCode) + '</small></span>'
-      + '<span>可用 ' + m.available + ' 點</span><span>預留 ' + m.reserved + ' 點</span>'
-      + '<span>回饋賺 ' + m.earned + ' 點</span>'
-      + (m.attentionReason ? '<span class="coop-reason">' + esc(m.attentionReason) + '</span>' : '')
+      + '<span>可用 ' + m.available + '・預留 ' + m.reserved + '・回饋賺 ' + m.earned + '</span>'
+      + (m.attentionReason ? '<span class="coop-reason">' + esc(m.attentionReason) + ' &gt;</span>' : '')
       + '</button>';
   }
   function ledgerCard(e) {
@@ -46,9 +43,11 @@
     if (d.error) { el.innerHTML = '<p class="coop-empty">' + esc(d.error) + '</p>'; return; }
     var attn = d.members.filter(function (m) { return m.needsAttention; });
     var normal = d.members.filter(function (m) { return !m.needsAttention; });
-    var html = '<h2>Muse 共好圈（非官方）管理總表</h2>' + summaryHtml(d.summary);
+    var ROLE = { hank: '身分：Hank（管理者）', supervisor: '身分：值班監督（唯讀）', mac_readonly: '身分：Mac（唯讀查核）', reviewer: '身分：muse-1（執行）' };
+    var html = '<h2>Muse 共好圈（非官方）管理總表</h2>'
+      + (ROLE[d.role] ? '<p class="coop-role">' + ROLE[d.role] + '</p>' : '') + summaryHtml(d.summary);
     if (!d.members.length) html += '<p class="coop-empty">還沒有會員。</p>';
-    if (attn.length) html += '<h3>需要處理</h3>' + attn.map(memberRow).join('');
+    if (attn.length) html += '<h3>需要處理（排最前，點卡看明細）</h3>' + attn.map(memberRow).join('');
     if (normal.length) {
       html += '<button type="button" class="coop-toggle" data-toggle-normal>正常會員 ' + normal.length + ' 人（' + (state.showNormal ? '收起' : '展開') + '）</button>';
       if (state.showNormal) html += normal.map(memberRow).join('');
@@ -59,7 +58,7 @@
         + '<p>可用 ' + m.available + ' 點 · 預留 ' + m.reserved + ' 點 · 回饋賺 ' + m.earned + ' 點</p>'
         + (m.entries || []).map(ledgerCard).join('') + '</section>';
     }
-    html += '<h3>流水帳</h3><div class="coop-ledger">' + d.ledger.map(ledgerCard).join('') + '</div>';
+    html += '<h3>流水帳（每筆一張卡，不橫向捲動）</h3><div class="coop-ledger">' + d.ledger.map(ledgerCard).join('') + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-member]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -74,7 +73,7 @@
   function load(el) {
     Promise.all([api('/summary'), api('/roster'), api('/ledger')]).then(function (rs) {
       if (rs[0].status !== 200) { state.data = { error: '這個身分看不到管理總表（後端已擋下）。' }; render(el); return; }
-      state.data = { summary: rs[0].body.summary, members: rs[1].body.members || [], ledger: rs[2].body.ledger || [] };
+      state.data = { role: rs[0].body.role, summary: rs[0].body.summary, members: rs[1].body.members || [], ledger: rs[2].body.ledger || [] };
       render(el);
     }).catch(function () { state.data = { error: '載入失敗，請重新整理。' }; render(el); });
   }
