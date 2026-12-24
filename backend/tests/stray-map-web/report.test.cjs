@@ -31,8 +31,9 @@ const LANGUAGES = ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id'];
 let JPEG, PNG;
 
 // ---- the App API, as far as the page uses it ----
-let api;
+let api, bridge = null, newBridge;
 function reset() {
+    bridge = null;
     api = { accepted: new Set(), accepts: [], animals: new Map(), creates: [], nearby: [], sightings: [], reports: [], uploads: new Map(), deletes: [],
         downloads: new Map(), plan: {}, log: [] };
 }
@@ -160,8 +161,10 @@ before(async () => {
     reset();
     const app = express();
     app.use(express.json());
-    app.use('/api/aihankapps/stray-map/app', appBridge.createRouter({ upstream: 'https://api.test', fetchImpl: fakeApi, download: fakeDownload, origins,
-        visitorPerMinute: 0, freshMs: 0, sourcePerMinute: 100000, sourceBurst: 100000 }));
+    newBridge = () => appBridge.createRouter({ upstream: 'https://api.test', fetchImpl: fakeApi, download: fakeDownload, origins,
+        visitorPerMinute: 0, freshMs: 0, sourcePerMinute: 100000, sourceBurst: 100000, indexOptions: { freshMs: 0, pauseMs: 0 } });
+    // The bridge remembers every animal it has read, so each test, which starts with other animals, gets a new one.
+    app.use('/api/aihankapps/stray-map/app', (req, res, next) => (bridge ||= newBridge())(req, res, next));
     app.use('/api/aihankapps/stray-map', cardsBridge.createRouter({
         fetchImpl: async () => new Response(JSON.stringify({ success: true, cards: cards(), nextCursor: null }), { headers: { 'content-type': 'application/json' } }),
         freshMs: 0, chainMs: 0, failedMs: 0, sourceBurst: Infinity, strangerBurst: Infinity, visitorPerMinute: 0 }));

@@ -405,7 +405,7 @@
     }
 
     // ---- the map layer ----
-    const marksMap = { api: null, map: null, group: null, items: [], partial: false, state: 'idle', readAt: 0, readBox: null, readArea: null,
+    const marksMap = { api: null, map: null, group: null, items: [], partial: false, world: null, state: 'idle', readAt: 0, readBox: null, readArea: null, readKey: '', every: REFRESH_MS, wholeMissing: false,
         timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '' }, failedSince: null };
     const legend = { text: document.getElementById('marks-legend-text'), regions: document.getElementById('legend-regions'), regionsAside: document.getElementById('legend-regions-aside') };
     const haystacks = new Map();
@@ -417,7 +417,17 @@
         }
         return text;
     }
+    // Where there are too many animals to send one by one, the answer holds a number for each place (a "cell") instead.
+    const countOf = item => item.count || 1;
+    // What an answer depends on besides the area: a search needs every animal's words, a kind is chosen by the server,
+    // and the places are cut to the zoom.
+    const askKey = () => {
+        const { kind, search } = marksMap.filters;
+        return clean(search) || marksMap.wholeMissing ? 'words' : `${kind}|${Math.max(0, Math.min(STREET_ZOOM, Math.floor(marksMap.map.getZoom())))}`;
+    };
+    const answersNow = () => { const now = askKey(); return marksMap.readKey === now || (now !== 'words' && marksMap.readKey.split('|')[0] === now.split('|')[0] && !marksMap.items.some(item => item.count)); };
     function passes(animal) {
+        if (animal.count) return true;   // counted for the kind it was asked for; a new answer is on its way when that changed
         if (hidden.has(animal.id)) return false;
         const { kind, search } = marksMap.filters;
         if (kind && (KIND_OF[animal.type] || 'OTHER') !== kind) return false;
@@ -444,8 +454,8 @@
         if (!mapShown()) return;   // read when the map is on screen again (the size watcher below)
         const box = readBox(), area = marksMap.map.getBounds().pad(READ_PAD);
         // The area just read still covers the view and is recent: nothing to ask for yet.
-        if (!force && marksMap.state === 'ready' && Date.now() - marksMap.readAt < REFRESH_MS && covers(marksMap.readBox, readBoxInner())) {
-            marksMap.timer = setTimeout(readMarks, REFRESH_MS - (Date.now() - marksMap.readAt));
+        if (!force && marksMap.state === 'ready' && answersNow() && Date.now() - marksMap.readAt < marksMap.every && covers(marksMap.readBox, readBoxInner())) {
+            marksMap.timer = setTimeout(readMarks, marksMap.every - (Date.now() - marksMap.readAt));
             return;
         }
         marksMap.controller?.abort();
@@ -453,15 +463,28 @@
         if (marksMap.state !== 'ready') { marksMap.state = 'loading'; renderLegend(); }
         try {
             const query = new URLSearchParams(Object.entries(box).map(([key, value]) => [key, String(value)]));
-            const body = await call('GET', `/animals?${query}`, { signal: controller.signal });
+            const asked = askKey();
+            let body = null;
+            if (asked !== 'words') {
+                const [kind, zoom] = asked.split('|');
+                try { body = await call('GET', `/animals/view?${query}&zoom=${zoom}${kind ? `&kind=${kind}` : ''}`, { signal: controller.signal }); }
+                catch (error) { if (error.status !== 404) throw error; marksMap.wholeMissing = true; }   // a server from before this existed
+            }
+            if (!body) body = await call('GET', `/animals?${query}`, { signal: controller.signal });
             if (controller !== marksMap.controller) return;
+            const cells = (Array.isArray(body?.cells) ? body.cells : []).filter(cell => cell && Number.isInteger(cell.count) && cell.count > 0 &&
+                Number.isFinite(cell.latitude) && Number.isFinite(cell.longitude)).map(cell => ({ ...cell, id: `cell:${cell.id}` }));
             const list = Array.isArray(body?.animals) ? body.animals.filter(animal => animal && UUID.test(animal.id) &&
                 Number.isFinite(animal.latitude) && Number.isFinite(animal.longitude)) : [];
-            marksMap.items = list; marksMap.partial = body?.partial === true; marksMap.readAt = Date.now(); marksMap.readBox = box; marksMap.readArea = area;
+            marksMap.items = [...list, ...cells]; marksMap.partial = body?.partial === true; marksMap.world = Number.isInteger(body?.world) ? body.world : null;
+            marksMap.readKey = marksMap.wholeMissing ? 'words' : asked;
+            // Still counting: the server says how soon the real numbers may be there.
+            marksMap.every = Number.isFinite(body?.refreshSeconds) ? Math.max(3000, Math.min(REFRESH_MS, body.refreshSeconds * 1000)) : REFRESH_MS;
+            marksMap.readAt = Date.now(); marksMap.readBox = box; marksMap.readArea = area;
             marksMap.state = 'ready'; marksMap.retry = RETRY_FIRST_MS; marksMap.failedSince = null; haystacks.clear();
             drawMarks();
             if (Layers.has('spot')) renderSpot();
-            marksMap.timer = setTimeout(readMarks, REFRESH_MS);
+            marksMap.timer = setTimeout(readMarks, marksMap.every);
         } catch (error) {
             if (controller !== marksMap.controller || error.code === 'aborted') return;
             // What is on the map stays; the page asks again by itself, a little later each time.
@@ -486,7 +509,7 @@
         const map = marksMap.map, zoom = map.getZoom();
         const sorted = [...list].sort((a, b) => seenAt(b) - seenAt(a) || (a.id < b.id ? -1 : 1));
         const groups = [];
-        if (zoom >= STREET_ZOOM && sorted.length <= 300) {
+        if (zoom >= STREET_ZOOM && sorted.length <= 300 && !sorted.some(item => item.count)) {
             const bySpot = new Map();
             for (const animal of sorted) { const key = spotKey(animal); if (!bySpot.has(key)) groups.push(bySpot.set(key, { members: [] }).get(key)); bySpot.get(key).members.push(animal); }
         } else {
@@ -497,9 +520,11 @@
             }
         }
         for (const group of groups) {
-            group.latitude = group.members.reduce((sum, item) => sum + item.latitude, 0) / group.members.length;
-            group.longitude = group.members.reduce((sum, item) => sum + item.longitude, 0) / group.members.length;
-            group.sameSpot = group.members.every(item => spotKey(item) === spotKey(group.members[0]));
+            group.total = group.members.reduce((sum, item) => sum + countOf(item), 0);
+            group.latitude = group.members.reduce((sum, item) => sum + item.latitude * countOf(item), 0) / group.total;
+            group.longitude = group.members.reduce((sum, item) => sum + item.longitude * countOf(item), 0) / group.total;
+            group.single = group.members.length === 1 && !group.members[0].count;
+            group.sameSpot = group.members.every(item => !item.count && spotKey(item) === spotKey(group.members[0]));
             group.cover = group.members.find(item => item.photoUrl) || null;
         }
         return groups;
@@ -518,7 +543,7 @@
         return frame;
     }
     function buildMark(group, photo) {
-        const L = window.L, single = group.members.length === 1, lead = group.members[0];
+        const L = window.L, single = group.single, lead = group.members[0];
         const size = single ? 52 : (photo ? 52 : 46);
         const icon = L.divIcon({ className: 'mark-icon', html: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
         const marker = L.marker([group.latitude, group.longitude], { icon, keyboard: false, pane: 'marks' }).addTo(marksMap.group);
@@ -540,17 +565,17 @@
     }
     function labelMark(entry) {
         const { group } = entry, lead = group.members[0];
-        if (group.members.length === 1) entry.button.setAttribute('aria-label', `${typeName(lead.type)} · ${statusName(lead.status)}`);
+        if (group.single) entry.button.setAttribute('aria-label', `${typeName(lead.type)} · ${statusName(lead.status)}`);
         else {
-            const total = group.members.length;
-            entry.count.textContent = total > 99 ? '99+' : String(total);
+            const total = group.total;
+            entry.count.textContent = total > 9999 ? new Intl.NumberFormat(T.locale, { notation: 'compact' }).format(total) : number(total);
             entry.button.setAttribute('aria-label', T.t('clusterLabel', { count: number(total) }));
         }
         entry.marker.setLatLng([group.latitude, group.longitude]);
     }
     function pressMark(entry) {
         const { group } = entry, map = marksMap.map;
-        if (group.members.length === 1) { openAnimal(group.members[0].id); return; }
+        if (group.single) { openAnimal(group.members[0].id); return; }
         // Records at one spot cannot be told apart by zooming: choose among them, as the App does.
         if (group.sameSpot || Math.round(map.getZoom()) >= MAX_ZOOM) { Layers.open({ t: 'spot', ids: group.members.slice(0, 50).map(item => item.id) }); return; }
         const zoom = Math.min(MAX_ZOOM, Math.round(map.getZoom()) + 2);
@@ -567,7 +592,7 @@
             const photo = group.cover && budget > 0 && view.contains([group.latitude, group.longitude]) ? group.cover.photoUrl : null;
             if (photo) budget--;
             const lead = group.members[0];
-            const key = `${group.members.map(item => item.id).join('|')}#${photo || ''}#${group.members.length === 1 ? `${lead.type}/${lead.status}/${lead.condition}` : ''}`;
+            const key = `${group.members.map(item => item.id).join('|')}#${photo || ''}#${group.single ? `${lead.type}/${lead.status}/${lead.condition}` : ''}`;
             const entry = marksMap.markers.get(key) || buildMark(group, photo);
             entry.group = group; labelMark(entry);
             next.set(key, entry);
@@ -580,11 +605,12 @@
     // partial: the answer held only the newest of a longer list, so there may be more here than it says.
     function inView() {
         const map = marksMap.map;
-        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, partial: false };
+        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, partial: false, world: null };
         const bounds = map.getBounds();
         const count = marksMap.items.filter(passes).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
-            bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360])).length;
-        return { state: marksMap.failedSince ? 'failed' : marksMap.readArea?.contains(bounds) ? 'ready' : 'loading', count, partial: marksMap.partial };
+            bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360])).reduce((sum, item) => sum + countOf(item), 0);
+        const answered = marksMap.readArea?.contains(bounds) && answersNow();
+        return { state: marksMap.failedSince ? 'failed' : answered ? 'ready' : 'loading', count, partial: marksMap.partial, world: answered ? marksMap.world : null };
     }
     function renderLegend() {
         if (!legend.text) return;
@@ -976,7 +1002,7 @@
             const kind = typeof next?.kind === 'string' ? next.kind : '', search = typeof next?.search === 'string' ? next.search : '';
             if (kind === marksMap.filters.kind && search === marksMap.filters.search) return;
             marksMap.filters = { kind, search };
-            if (marksMap.map) drawMarks();
+            if (marksMap.map) { drawMarks(); if (!answersNow()) scheduleRead(search ? 250 : 0); }   // while somebody is typing, once they pause
         },
         inView,
         // Used by report.js.
