@@ -962,6 +962,38 @@ async function updateRoles(pool, id, actor, body, now, holder = null) {
     }).catch(constraintError);
 }
 
+// 12/24 急件 4520：需求方把日期、規則改掉以後，值班只能留言說「舊的作廢」，卡面還寫舊日期和舊規則，接手的人照舊的做。
+//   → 值班席位（和總指揮、console、管理者）可以改標題、需求、完成條件，一定要寫原因；改前的全文留在事件裡，查得回來。
+//   角色（寫／驗／指定）照欄位為準，改字不會換人；已結案、已取消的卡不能改。
+const TEXT_FIELDS = { title: '標題', requirements: '需求', acceptance: '完成條件' };
+async function updateText(pool, id, actor, body, now, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, [...Object.keys(TEXT_FIELDS), 'reason']);
+    const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });
+    const next = {};
+    for (const field of Object.keys(TEXT_FIELDS)) {
+        if (body[field] !== undefined) next[field] = safeText(body[field], { required: true, field, ...(field === 'title' ? { max: 512 } : {}) });
+    }
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        const title = next.title ?? task.title, acceptance = next.acceptance ?? task.acceptance;
+        const requirements = next.requirements === undefined ? task.requirements : syncRoleLines(next.requirements,
+            { coder: task.coder, reviewer: task.reviewer, executor: namedExecutor(task.requirements) });
+        const after = { title, requirements, acceptance };
+        const changed = Object.keys(TEXT_FIELDS).filter(field => after[field] !== task[field]);
+        if (!changed.length) return present(task, now(), holder);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET title = $2, requirements = $3, acceptance = $4, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, title, requirements, acceptance])).rows[0];
+        const note = '改卡面（' + changed.map(field => TEXT_FIELDS[field]).join('、') + '） 原因：' + reason + '\n以下是改之前的內容，已作廢：' +
+            changed.map(field => '\n【改前' + TEXT_FIELDS[field] + '】\n' + task[field]).join('');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        return present(updated, now(), holder);
+    });
+}
+
 // 12/18 急件 938: the seat holder (or Mac console/admin) marks a long-running routine card so it stops
 // holding the Muse's lane slot. Only the flag changes; status, roles and history stay as they are.
 // #881: the card's own claimedBy may remove it from the schedule (routine: false) from the task page;
@@ -1321,8 +1353,9 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
         req.body, now, sendMessage, await getHolder()) })));
     api.patch('/:id', guard(async (req, res) => {
-        const routine = req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, 'routine');
-        return res.json({ success: true, task: await (routine ? setRoutine : updateRoles)(getPool(), taskId(req.params.id),
+        const has = field => !!req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, field);
+        const run = has('routine') ? setRoutine : Object.keys(TEXT_FIELDS).some(has) ? updateText : updateRoles;
+        return res.json({ success: true, task: await run(getPool(), taskId(req.params.id),
             req.taskActor, req.body, now, await getHolder()) });
     }));
     api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
