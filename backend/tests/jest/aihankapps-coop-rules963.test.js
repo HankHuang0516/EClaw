@@ -43,7 +43,7 @@ describe('coop rules 963', () => {
 
   test('member-readable sections present, internal judging wording absent', () => {
     for (const phrase of ['可以做什麼', '不可以做什麼', '點數怎麼算', '投稿格式', '回饋格式',
-      '發文格式與 muse 作業 SOP', '被退回怎麼辦', '怎麼申訴', '怎麼取消付費', '個資怎麼用',
+      '發文格式與給 muse 的步驟', '被退回怎麼辦', '怎麼申訴', '怎麼取消付費', '個資怎麼用',
       '帳號一律是真人的', '強烈建議使用 muse', '不是硬性要求', '不退件、不扣點、權益相同',
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
@@ -51,8 +51,25 @@ describe('coop rules 963', () => {
       '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '先看這 5 點', '收費是為了篩掉假帳號以維護社團品質', '每月', '美金', '實際扣款金額和幣別以臉書結帳頁為準', '兩隻小豬福利社', '拿滿 40 顆星', '共好圈不是福利社改名', '內容不互放', '代操作須符合平台允許方式', '符合平台規定', '訂閱的是「兩隻小豬」粉專的臉書訂閱', '訂閱「兩隻小豬」粉專的臉書訂閱', '訂閱後臉書也會讓你進福利社，那是兒童 App 的社團；共好圈要另外申請；取消訂閱兩邊資格都結束']) {
       expect(html).toContain(phrase);
     }
+    // 看板 #954：內部說法改白話，意思留著
+    for (const phrase of ['買發文權', '改規章只改這裡', 'SOP', '批次掃', '日常執行人', '去識別', '書面寫明']) {
+      expect(html).not.toContain(phrase);
+    }
+    for (const phrase of ['會員和 muse 都以這一頁為準', '付月費不等於買到發文的權利', '不要一次大量讀取社團內容', '由管理員私下告訴本人', '拿掉名字等看得出是誰的資料']) {
+      expect(html).toContain(phrase);
+    }
     expect(html).not.toContain('判：');
     expect(html).not.toContain('證據：');
+  });
+
+  test('appeal, charge problems and contact all say to message the page', () => {
+    const part = (from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
+    const fb = 'href="https://www.facebook.com/twopiggyhavefun/"';
+    for (const block of [part('<h2>怎麼申訴</h2>', '</section>'), part('扣款有錯先向臉書回報', '</p>'), part('id="contact"', '</section>')]) {
+      expect(block).toContain('私訊');
+      expect(block).toContain(fb);
+    }
+    expect(part('<h2>怎麼申訴</h2>', '</section>')).toContain('私訊裡寫明：社員名稱、處置日期、理由、相關連結');
   });
 
   test('old wording residue is zero', () => {

@@ -28,4 +28,26 @@ describe('Muse 共好圈網站外觀', () => {
     for (const m of (home + rules).matchAll(/href="(?:\.\.\/)?#([a-z]+)"/g)) expect([m[1], home.includes(`id="${m[1]}"`)]).toEqual([m[1], true]);
     expect(rules).toContain('id="privacy"');
   });
+  // 看板 #954（12/24 走一遍加入流程）：兩頁都要找得到人、寫明臉書會分享電子郵件
+  test('兩頁都有私訊粉專的連結，新分頁打開', () => {
+    const link = '<a href="https://www.facebook.com/twopiggyhavefun/" target="_blank" rel="noopener">';
+    for (const html of [home, rules]) {
+      expect(html.split(link).length - 1).toBeGreaterThanOrEqual(3);
+      expect(html.slice(html.indexOf('class="foot"'))).toContain(link + '私訊主辦粉專</a>');
+    }
+  });
+  test('臉書分享電子郵件：第 2 步、放心加入、規章個資段都照實寫', () => {
+    const mail = /訂閱時臉書會把你的主要電子郵件分享給主辦粉專(?:「兩隻小豬」)?[，。]我們只用來核對訂閱，不公開。/;
+    const part = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
+    expect(part(home, '訂閱兩隻小豬', '去訂閱')).toMatch(mail);
+    expect(part(home, '資料公開得很少', '</li>')).toMatch(mail);
+    expect(part(rules, 'id="privacy"', '</section>')).toMatch(mail);
+  });
+  test('兩頁讀同一版規章設定檔，頁面版本和設定檔一致（舊快取不會蓋回舊版本號）', () => {
+    const v = html => /rules-config\.js\?v=(\w+)/.exec(html)[1];
+    expect(v(home)).toBe(v(rules));
+    const version = /version: '(v\d+)'/.exec(read('rules/rules-config.js'))[1];
+    expect(rules).toContain(`<span data-rule="version">${version}</span>`);
+    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(9);
+  });
 });
