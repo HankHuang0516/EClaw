@@ -56,7 +56,14 @@ describe('#958 coop spells', () => {
     expect(html).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
     expect(html).not.toContain('強烈建議使用 muse，但不是硬性要求');
     expect(html).toContain('三步加入');
-    expect(html).toContain('每月約 1 美元（實際扣款金額和幣別以臉書結帳頁為準）');
+    expect(html).toContain('訂閱兩隻小豬');
+    expect(html).toContain('每月 0.9 美金，由臉書收費，隨時可以取消（實際扣款金額和幣別以臉書結帳頁為準）');
+    expect(html).toContain('收費是為了篩掉假帳號以維護社團品質');
+    expect(html).toContain('先看規章');
+    expect(html).toContain('申請加入社團');
+    // 開放前三步按鈕維持還沒開放、不可按
+    expect(html.match(/class="join-btn[^"]*" type="button" disabled/g)).toHaveLength(3);
+    expect(html).not.toContain('約 1 美元');
     expect(html).toContain('入會當月就是這 30 點，不另外再加 30 點');
     expect(html).toContain('點數沒用完可以累積');
     expect(html).not.toMatch(/NT\$|30 元|台幣/);

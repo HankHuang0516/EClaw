@@ -89,5 +89,23 @@ h2 { margin: 0 0 8px; font-size: 22px; }
 
 .join-steps { margin-top: 14px; }
 .join-steps h2 { font-size: 19px; }
-.join-steps ol { margin: 6px 0 0; padding-left: 22px; }
-.join-steps li { margin: 4px 0; }
+.join-list { margin: 6px 0 0; padding: 0; list-style: none; }
+.join-step {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 0; border-top: 1px solid #e3e9f2;
+}
+.join-num {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%;
+  background: #e8effa; color: #2456a6; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+}
+.join-body { flex: 1 1 auto; min-width: 0; }
+.join-body p { margin: 2px 0 0; color: #43536a; }
+.join-btn {
+  flex: 0 0 118px; white-space: normal; overflow-wrap: anywhere;
+  min-height: 44px; padding: 10px 8px; font-size: 15px; font-family: inherit;
+  border: 1px solid #2456a6; border-radius: 10px; background: #fff; color: #2456a6;
+}
+.join-btn-primary { background: #2456a6; color: #fff; }
+.join-btn:disabled { background: #eef2f7; border-color: #b9c4d2; color: #5a6a7d; cursor: not-allowed; }
+.join-note { margin: 10px 0 0; }
