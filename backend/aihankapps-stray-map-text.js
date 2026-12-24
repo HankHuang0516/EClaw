@@ -4,6 +4,9 @@
 // collected as "last seen". The App API has no field for the day the animal was lost, so it is read from the words.
 // Nothing is guessed: a day without a year is not a date, and a notice without a date counts as an old one.
 // The same words may hold a home address; what is shown keeps the street or lane and nothing closer.
+//
+// These are the only rules there are. The web map uses this file here, and the App API is given a copy of it, byte for
+// byte, by tools/stray-map-app-api/honest-output.cjs; both are held to the cases in tests/stray-map-web/text-cases.json.
 
 const DAY = 86400000, RECENT_DAYS = 90;
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -96,6 +99,16 @@ function honest(raw, now = Date.now()) {
         ...(notice ? { lostDate: lost.date, ...(lost.monthDay ? { lostDay: lost.monthDay } : {}) } : {}) };
     return { record, time };
 }
+// The same for the App, which knows no other fields than its own and has no words for "a notice from long ago": the
+// record keeps its shape. mine: the reader's own, as they wrote it. collected: from a device that only copies notices
+// and reports from other sites. What an App user marked themselves is not touched.
+const OPEN = ['recently_seen', 'not_seen_recently', 'unknown'];
+function forApp(raw, { mine = false, collected = false, now = Date.now() } = {}) {
+    if (mine || !(collected || isNotice(raw))) return raw;
+    const { record, time } = honest(raw, now);
+    return { ...raw, status: OPEN.includes(raw.status) && isOld(time, now) ? 'not_seen_recently' : raw.status,
+        description: record.description, district: record.district, latitude: record.latitude, longitude: record.longitude };
+}
 const isOld = (time, now) => time === null || now - time > RECENT_DAYS * DAY;
 
-module.exports = { lostDate, isNotice, mask, honest, isOld, near, RECENT_DAYS };
+module.exports = { lostDate, isNotice, mask, honest, forApp, isOld, near, RECENT_DAYS };
