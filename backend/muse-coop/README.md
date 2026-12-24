@@ -3,16 +3,19 @@
 Spec: qa-playbook `commander/seat` `docs/commander/projects/muse-coop-20261224.md`.
 Boundaries: no group creation/joining, no fees, no payment signup, no external
 posting, no new credentials, no real member data. Public repo: fake data only.
+Router is NOT mounted and must not go live until transactional persistence,
+cross-process atomicity, login method (Hank G) and Dot review are done.
 
-- `points.js` — append-only ledger (corrections by reversal), feedback +1 with
-  member+work+comment_id dedupe, 3 points reserve/queue/approve with three
-  different reviewers, leave handling, reconciliation halt, self/mutual/canned
-  flags with appeal, member self-view.
-- `router.js` — member points lookup; not mounted until login method (Hank
-  item G) is decided and Dot reviews.
-- Tests: `node backend/tests/muse-coop-points.test.js` (eight spec scenarios
-  plus ledger append-only).
+Point values (Hank 2026-12-24, config `DEFAULT_CONFIG`, not hard-coded):
+join 30, monthly +30, submission cost 3, approved feedback +1.
+Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 
-Pending Hank decisions (do not decide here): A name, B what the fee buys,
-C first-share waiver / earn cap, D operator vs supervisor, E test group,
-F 7-day refund, G login method.
+- `points.js` — append-only ledger (single type-aware reversals; reserve
+  reversal cancels the submission in the same transaction), trusted work
+  registry, feedback pending until approved, unique submission/FIFO queue,
+  review tasks completed only with approved-feedback evidence, reconciliation
+  halt + controlled resume, self/mutual/canned flags with owner appeal,
+  serialize/restore rebuild, member self-view with pending feedback.
+- `router.js` — member points lookup (401/404/403 policy), not mounted.
+- Tests: `node backend/tests/muse-coop-points.test.js` — eight spec scenarios
+  plus Dot regression counterexamples R1-R24 (33 cases).

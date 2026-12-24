@@ -120,4 +120,40 @@ t('R17 Hank point values: join 30, monthly +30 idempotent, config',()=>{
   assert.strictEqual(c.balance('a').available,60);
   assert.strictEqual(c.config.submissionCost,3);assert.strictEqual(c.config.feedbackPoints,1);
   assert.strictEqual(c.config.accumulate,null);});
+
+
+t('R18 reserve reversal cancels submission, cannot approve after',()=>{const c=createCoop(null,{joinPoints:0});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
+  c.submit({memberId:'a',workId:'w1'});
+  c.reverse(c.ledger().find(e=>e.type==='reserve').id,'fix','r');
+  assert.strictEqual(c.assignReviewers('w1',['b','d','e']).status,'cancelled_reversal');
+  assert.deepStrictEqual(c.balance('a'),{available:3,reserved:0});assert.strictEqual(c.reconcile().ok,true);});
+t('R19 reserve reversal then leave: no double release',()=>{const c=createCoop(null,{joinPoints:0});c.addMember('a');seed(c,'a',3);
+  c.submit({memberId:'a',workId:'w1'});c.reverse(c.ledger().find(e=>e.type==='reserve').id,'fix','r');c.leave('a');
+  assert.deepStrictEqual(c.balance('a'),{available:3,reserved:0});});
+t('R20 spent reserve cannot be reversed',()=>{const c=createCoop(null,{joinPoints:0});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);
+  assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='reserve').id,'fix','r'));
+  assert.deepStrictEqual(c.balance('a'),{available:0,reserved:0});});
+t('R21 tasks stay assigned until real approved feedback evidence',()=>{const c=createCoop(null,{joinPoints:0});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
+  c.registerWork('w1','a');c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);
+  assert.strictEqual(c.completeReviewTask('w1','b','nope').ok,false);
+  earn(c,'b','w1','fb1','a');
+  assert.strictEqual(c.completeReviewTask('w1','b','fb1').ok,true);});
+t('R22 restored ledger and flag evidence immutable',()=>{const c=createCoop(null,{joinPoints:0});c.addMember('a');seed(c,'a',1);c.registerWork('w1','a');
+  c.submitFeedback({memberId:'a',workId:'w1',commentId:'id',text:'自己寫得很好，內容完整節奏佳。'});
+  const c2=createCoop(c.serialize(),{joinPoints:0});
+  const led=c2.ledger();try{led.find(e=>e.type==='feedback').delta=99}catch(e){}
+  assert.strictEqual(c2.balance('a').available,1);
+  const f=c2.flags()[0];try{f.evidence.commentId='altered'}catch(e){}
+  assert.strictEqual(c2.flags()[0].evidence.commentId,'id');});
+t('R23 monthly period normalized/validated, config validated',()=>{const c=createCoop();c.addMember('a');
+  assert.strictEqual(c.grantMonthly('a','2026-12').ok,true);
+  assert.strictEqual(c.grantMonthly('a','2026-12 ').ok,false);
+  assert.strictEqual(c.grantMonthly('a','not-a-month').ok,false);
+  assert.strictEqual(c.balance('a').available,60);
+  assert.throws(()=>createCoop(null,{submissionCost:-3}));});
+t('R24 pending feedback of left member not approved',()=>{const c=createCoop(null,{joinPoints:0});c.addMember('a');c.registerWork('w1','b');
+  c.submitFeedback({memberId:'a',workId:'w1',commentId:'x1',text:'具體回饋，指出開頭三秒的畫面問題。'});
+  c.leave('a');assert.strictEqual(c.approveFeedback('x1','r').ok,false);
+  assert.strictEqual(c.balance('a').available,0);});
 console.log(`\n${pass} passed, ${fail} failed (final)`);process.exit(fail?1:0);
