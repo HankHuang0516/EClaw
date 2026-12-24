@@ -64,7 +64,8 @@ function manyCards(total) {
         source: { ...template.source, reference: `REF-${index + 1}` }, photo: { ...template.photo, url: `/external-intake/v1/photo-media/${id(index + 1)}` } }));
 }
 
-const state = { cards: makeCards(), down: false, calls: 0, feedback: [], feedbackPlan: [] };
+// marks: the animals App users marked, as the marking bridge would answer; null leaves that bridge out, as in most tests here.
+const state = { cards: makeCards(), marks: null, down: false, calls: 0, feedback: [], feedbackPlan: [] };
 let server, base, browser;
 
 before(async () => {
@@ -84,6 +85,7 @@ before(async () => {
         if (status === 201) return res.status(201).json({ success: true, saved: true, id: req.body.id });
         res.status(status).json({ success: false, saved: false, error: 'synthetic' });
     });
+    app.get('/api/aihankapps/stray-map/app/animals', (_req, res, next) => state.marks ? res.json({ animals: state.marks, partial: false }) : next());
     // These tests change the synthetic source from one moment to the next, so here the bridge keeps nothing and
     // counts nothing. What it keeps and counts is tested in tests/jest/stray-map-web-cards.test.js.
     app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl, freshMs: 0, chainMs: 0, failedMs: 0, sourceBurst: Infinity, strangerBurst: Infinity, visitorPerMinute: 0 }));
@@ -96,8 +98,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); await new Promise(resolve => server.close(resolve)); });
 
-async function open({ width = 390, height = 844, locale = 'zh-TW', leaflet = true, holdLibrary = null, brokenPhotos = [], touch = false, init = null } = {}) {
-    const context = await browser.newContext({ viewport: { width, height }, locale, hasTouch: touch });
+async function open({ width = 390, height = 844, locale = 'zh-TW', timezone = 'Asia/Taipei', leaflet = true, holdLibrary = null, brokenPhotos = [], touch = false, init = null } = {}) {
+    const context = await browser.newContext({ viewport: { width, height }, locale, timezoneId: timezone, hasTouch: touch });
     // A test may change these while the page is open. holdLibrary, holdCards and holdPhoto.until are promises the
     // matching requests wait for, so a test decides when (or whether) a slow answer arrives.
     const net = { leaflet, holdLibrary, holdCards: null, holdPhoto: null };
@@ -339,6 +341,170 @@ test('map: with reduced motion the photos appear in place without flying', async
         await page.locator('#region-close').click();
         await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
     } finally { await context.close(); }
+});
+
+// ---- a visitor whose own country has no photo card: 14 cards in Vienna and one in Washington, as on 2026-12-24 ----
+const elsewhereCards = () => {
+    const vienna = makeCards()[20];
+    return Array.from({ length: 15 }, (_unused, index) => ({ ...vienna, id: id(index + 1), animalKind: index % 2 ? 'CAT' : 'DOG',
+        location: { countryCode: index < 14 ? 'AT' : 'US', regionCode: index < 14 ? 'AT-9' : 'US-WA', coordinates: null },
+        photo: { ...vienna.photo, url: `/external-intake/v1/photo-media/${id(index + 1)}` } }));
+};
+const markAt = (latitude, longitude, n) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, type: 'cat', status: 'stray', condition: 'healthy',
+    description: 'synthetic', latitude, longitude, lastSeenAt: new Date().toISOString(), photoUrl: null });
+const withElsewhere = async (marks, options, run) => {
+    const before = state.cards;
+    try {
+        state.cards = elsewhereCards(); state.marks = marks;
+        const opened = await open(options);
+        try { await opened.page.waitForSelector('.leaflet-container'); await run(opened); assert.deepEqual(opened.errors, []); } finally { await opened.context.close(); }
+    } finally { state.cards = before; state.marks = null; }
+};
+// The part of the world on the map, once it has stopped moving.
+const mapView = async page => {
+    let last = '';
+    await until(async () => { const now = await page.evaluate(() => window.StrayMapMarks.map().getBounds().toBBoxString()), still = now === last; last = now; if (!still) await page.waitForTimeout(250); return still; }, 'the map comes to rest');
+    const [west, south, east, north] = last.split(',').map(Number);
+    return { west, south, east, north, shows: ([lat, lng]) => lat > south && lat < north && lng > west && lng < east };
+};
+const note = page => page.evaluate(() => { const box = document.getElementById('map-notice'), of = name => { const node = document.getElementById(name); return node.hidden ? '' : node.textContent; };
+    return box.hidden ? null : [of('map-notice-text'), of('map-notice-go')]; });
+const noteIs = async (page, wanted, message) => { let seen; await until(async () => JSON.stringify(seen = await note(page)) === JSON.stringify(wanted), message).catch(error => { error.message += `: ${JSON.stringify(seen)}`; throw error; }); };
+// The four ends of Taiwan, and Vienna.
+const TAIWAN = [[25.29, 121.53], [21.91, 120.85], [25.0, 122.0], [23.6, 119.6]], VIENNA = [48.21, 16.37];
+
+test('home: a country without animals opens on that country, says so kindly, and the others are one press away and one step back', async () => {
+    for (const width of [360, 390, 1280]) await withElsewhere([], { width, height: width === 360 ? 640 : 900 }, async ({ page }) => {
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], `${width}: the note`);
+        let view = await mapView(page);
+        for (const end of TAIWAN) assert.ok(view.shows(end), `${width}: all of Taiwan is on the map: ${JSON.stringify([end, view])}`);
+        assert.ok(!view.shows(VIENNA), `${width}: not Austria`);
+        assert.equal(await text(page, '#marks-legend-text'), '有彩色外框的圓形標記，是 App 使用者標註的精確位置。', 'no "0 animals" under the map');
+        assert.match(await text(page, '#status'), /^15 隻 · /, 'the count is still every card');
+        // The visitor moves the map a little, so that Back has something exact to come back to.
+        await page.locator('.leaflet-control-zoom-in').click();
+        const left = await mapView(page);
+
+        await page.locator('#map-notice-go').dblclick();
+        await noteIs(page, ['', '回到台灣'], `${width}: the way back`);
+        view = await mapView(page);
+        assert.ok(view.shows(VIENNA) && !view.shows(TAIWAN[0]), `${width}: the country with the most animals: ${JSON.stringify(view)}`);
+        assert.equal((await pins(page)).find(pin => pin.label.includes('Wien')).count, 14);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await noteIs(page, ['', '回到台灣'], `${width}: still there after a reload`);
+        assert.ok((await mapView(page)).shows(VIENNA));
+
+        // Photos opened there are a step of their own; Back closes them, then goes home to exactly what was left.
+        await clickPin(page, 'Wien'); await page.waitForSelector('#region-sheet.open');
+        await page.waitForFunction(() => getComputedStyle(document.getElementById('map-notice')).visibility === 'hidden');   // out of the photos' way
+        await page.goBack(); await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
+        assert.ok((await mapView(page)).shows(VIENNA), `${width}: closing the photos does not move the map`);
+        await page.goBack();
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], `${width}: home again`);
+        view = await mapView(page);
+        for (const side of ['west', 'south', 'east', 'north']) assert.ok(Math.abs(view[side] - left[side]) < 0.05, `${width}: the view that was left: ${side} ${view[side]} ${left[side]}`);
+
+        // The button does the same as Back, and leaves no step behind: one more Back leaves the page.
+        await page.waitForTimeout(700); await page.locator('#map-notice-go').click(); await noteIs(page, ['', '回到台灣'], 'away'); await mapView(page);
+        const depth = await page.evaluate(() => history.length);
+        await page.waitForTimeout(700); await page.locator('#map-notice-go').click();
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], `${width}: home by the button`);
+        assert.ok((await mapView(page)).shows([23.7, 121]));
+        assert.equal(await page.evaluate(() => history.length), depth); assert.equal((await saved(page)).away, '');
+        await noOverflow(page, `note ${width}`);
+    });
+});
+
+test('home: with a list step in between, the way back goes home and never to the list', async () => {
+    await withElsewhere([], {}, async ({ page }) => {
+        await page.locator('#map-notice-go').click(); await noteIs(page, ['', '回到台灣'], 'away'); await mapView(page);
+        await page.locator('#show-list').click(); assert.equal(await page.locator('.card').count(), 15, 'the list has every country');
+        await page.locator('#show-map').click(); await page.waitForTimeout(700);
+        await page.locator('#map-notice-go').click();
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], 'home');
+        assert.equal(await page.locator('#map-view').isVisible(), true);
+        assert.ok((await mapView(page)).shows([23.7, 121]));
+    });
+});
+
+test('home: animals marked by App users are animals too: the page does not say nobody has marked one', async () => {
+    await withElsewhere([markAt(25.04, 121.53, 1), markAt(22.63, 120.3, 2)], {}, async ({ page }) => {
+        await noteIs(page, ['', '看其他國家（15）'], 'only the button');
+        const view = await mapView(page);
+        for (const end of TAIWAN) assert.ok(view.shows(end), JSON.stringify([end, view]));
+        assert.match(await text(page, '#marks-legend-text'), /這個範圍內有 2 隻/);
+        assert.equal(await page.locator('.mark').count(), 2);
+        // Zoomed in on one of them, the button is out of the way; the legend counts what is in view.
+        await page.evaluate(() => window.StrayMapMarks.map().setView([25.04, 121.53], 12, { animate: false }));
+        await noteIs(page, null, 'no note over a part of the country with animals');
+        // A search that leaves none of them: the words are about the search.
+        await page.evaluate(() => window.StrayMapMarks.map().setView([23.7, 121], 7, { animate: false }));
+        await page.locator('#search').fill('Wien');
+        await noteIs(page, ['沒有符合的動物。', '看其他國家（14）'], 'a search');
+    });
+    // Also on short and narrow phones, where Taiwan only just fits.
+    for (const height of [560, 600, 640, 680, 740]) await withElsewhere([markAt(25.04, 121.53, 1)], { width: 360, height }, async ({ page }) => {
+        await noteIs(page, ['', '看其他國家（15）'], `360x${height}`);
+    });
+    // The marked animals could not be read: the page does not claim to know.
+    await withElsewhere(null, {}, async ({ page }) => { await noteIs(page, ['', '看其他國家（15）'], 'unknown'); });
+});
+
+test('home: the clock says where the visitor is; a country with animals opens as before, without a note', async () => {
+    await withElsewhere([], { locale: 'en-US', timezone: 'Asia/Taipei' }, async ({ page }) => {
+        await noteIs(page, ['No animals marked around here yet. If you see a stray, you can mark it.', 'See other countries (15)'], 'English in Taipei');
+        assert.ok((await mapView(page)).shows([23.7, 121]));
+    });
+    for (const [locale, timezone, place] of [['de-AT', 'Europe/Vienna', VIENNA], ['de', 'Europe/Vienna', VIENNA], ['en-US', 'America/Los_Angeles', [47.4, -121.49]], ['en-US', 'UTC', [47.4, -121.49]]]) {
+        await withElsewhere([], { locale, timezone }, async ({ page }) => {
+            const view = await mapView(page);
+            assert.ok(view.shows(place), `${locale} ${timezone}: ${JSON.stringify(view)}`); assert.equal(await note(page), null, `${locale} ${timezone}`);
+            assert.ok(view.east - view.west < 12, 'zoomed to the region with animals, not to the whole country');
+        });
+    }
+    // Where the visitor is cannot be told: the country with the most animals, as before.
+    await withElsewhere([], { locale: 'eo', timezone: 'UTC' }, async ({ page }) => { assert.ok((await mapView(page)).shows(VIENNA)); assert.equal(await note(page), null); });
+});
+
+test('home: in every language the note fits beside the zoom buttons and above the marking button, and the region menu still moves the map', async () => {
+    const places = [['zh-TW', 'Asia/Taipei'], ['zh-CN', 'Asia/Shanghai'], ['en-GB', 'Europe/London'], ['ja-JP', 'Asia/Tokyo'], ['ko-KR', 'Asia/Seoul'], ['th-TH', 'Asia/Bangkok'], ['vi-VN', 'Asia/Saigon'], ['id-ID', 'Asia/Jakarta']];
+    for (const width of [360, 1280]) for (const [locale, timezone] of places) await withElsewhere([], { width, height: 800, locale, timezone }, async ({ page }) => {
+        await until(async () => { const seen = await note(page); return seen && seen[1].includes('15'); }, `${locale} ${width}: the note`);
+        // All of China, or of the United Kingdom, on a wide map also shows Vienna: with animals in sight, only the button.
+        await page.waitForTimeout(400);
+        const vienna = (await mapView(page)).shows(VIENNA);
+        assert.equal(vienna, ['zh-CN', 'en-GB'].includes(locale) && width === 1280, `${locale} ${width}: Vienna`); assert.equal((await note(page))[0] === '', vienna, `${locale} ${width}: the words`);
+        const boxes = await page.evaluate(() => Object.fromEntries([['note', '#map-notice'], ['go', '#map-notice-go'], ['zoom', '.leaflet-control-zoom'], ['mark', '#report-open-map'], ['frame', '.map-frame']].map(([name, selector]) => { const { left, right, top, bottom } = document.querySelector(selector).getBoundingClientRect(); return [name, { left, right, top, bottom }]; })));
+        const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, inside = (a, b) => a.left >= b.left + 6 && a.right <= b.right - 6 && a.top >= b.top + 6 && a.bottom <= b.bottom - 6;
+        assert.ok(!meets(boxes.note, boxes.zoom) && !meets(boxes.note, boxes.mark) && inside(boxes.note, boxes.frame) && (vienna || inside(boxes.go, boxes.note)), `${locale} ${width}: ${JSON.stringify(boxes)}`);
+        assert.ok(boxes.go.bottom - boxes.go.top >= 44, 'large enough to press');
+        await noOverflow(page, `${locale} ${width}`);
+    });
+    await withElsewhere([], {}, async ({ page }) => {
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], 'home');
+        await page.locator('#region').selectOption('AT/9');
+        await noteIs(page, ['', '回到台灣'], 'the region menu took the map there');
+        assert.ok((await mapView(page)).shows(VIENNA));
+        await page.locator('#map-notice-go').click();
+        await noteIs(page, ['沒有符合的動物。', '看其他國家（14）'], 'home, with the region still chosen');
+    });
+});
+
+test('regions: every country with a centre has corners around that centre', () => {
+    const { context } = { context: { window: {} } };
+    require('node:vm').runInNewContext(require('node:fs').readFileSync(path.join(PUBLIC, 'stray-map/regions.js'), 'utf8'), context);
+    const Regions = context.window.StrayMapRegions;
+    let countries = 0;
+    for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+        const country = String.fromCharCode(a, b), centre = Regions.centre(`${country}/`), corners = Regions.bounds(country);
+        assert.equal(Boolean(centre), Boolean(corners), country);
+        if (!centre) continue;
+        countries++;
+        const [[south, west], [north, east]] = corners;
+        assert.ok(centre[0] > south && centre[0] < north && centre[1] > west && centre[1] < east, `${country}: ${JSON.stringify([centre, corners])}`);
+    }
+    assert.ok(countries >= 42);
+    assert.equal(Regions.bounds('constructor'), null);
 });
 
 test('map: when its box changes size after it was drawn, tiles fill the new box and the starting view is worked out again', async () => {

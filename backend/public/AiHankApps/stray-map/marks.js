@@ -405,7 +405,7 @@
     }
 
     // ---- the map layer ----
-    const marksMap = { api: null, map: null, group: null, items: [], partial: false, state: 'idle', readAt: 0, readBox: null,
+    const marksMap = { api: null, map: null, group: null, items: [], partial: false, state: 'idle', readAt: 0, readBox: null, readArea: null,
         timer: null, controller: null, retry: RETRY_FIRST_MS, markers: new Map(), filters: { kind: '', search: '' }, failedSince: null };
     const legend = { text: document.getElementById('marks-legend-text'), regions: document.getElementById('legend-regions'), regionsAside: document.getElementById('legend-regions-aside') };
     const haystacks = new Map();
@@ -442,7 +442,7 @@
         clearTimeout(marksMap.timer);
         if (!marksMap.map) return;
         if (!mapShown()) return;   // read when the map is on screen again (the size watcher below)
-        const box = readBox();
+        const box = readBox(), area = marksMap.map.getBounds().pad(READ_PAD);
         // The area just read still covers the view and is recent: nothing to ask for yet.
         if (!force && marksMap.state === 'ready' && Date.now() - marksMap.readAt < REFRESH_MS && covers(marksMap.readBox, readBoxInner())) {
             marksMap.timer = setTimeout(readMarks, REFRESH_MS - (Date.now() - marksMap.readAt));
@@ -457,7 +457,7 @@
             if (controller !== marksMap.controller) return;
             const list = Array.isArray(body?.animals) ? body.animals.filter(animal => animal && UUID.test(animal.id) &&
                 Number.isFinite(animal.latitude) && Number.isFinite(animal.longitude)) : [];
-            marksMap.items = list; marksMap.partial = body?.partial === true; marksMap.readAt = Date.now(); marksMap.readBox = box;
+            marksMap.items = list; marksMap.partial = body?.partial === true; marksMap.readAt = Date.now(); marksMap.readBox = box; marksMap.readArea = area;
             marksMap.state = 'ready'; marksMap.retry = RETRY_FIRST_MS; marksMap.failedSince = null; haystacks.clear();
             drawMarks();
             if (Layers.has('spot')) renderSpot();
@@ -576,6 +576,15 @@
         marksMap.markers = next;
         renderLegend();
     }
+    // The animals marked by App users that are on screen: how many, and whether the page really knows for this view.
+    function inView() {
+        const map = marksMap.map;
+        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0 };
+        const bounds = map.getBounds();
+        const count = marksMap.items.filter(passes).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
+            bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360])).length;
+        return { state: marksMap.failedSince ? 'failed' : marksMap.readArea?.contains(bounds) ? 'ready' : 'loading', count };
+    }
     function renderLegend() {
         if (!legend.text) return;
         const map = marksMap.map;
@@ -583,15 +592,15 @@
         if (marksMap.state === 'failed' || (marksMap.failedSince && marksMap.state === 'ready')) line = T.t('marksUnavailable', { time: clockText(marksMap.failedSince || new Date()) });
         else if (!map || marksMap.state !== 'ready') line = T.t('marksLegendPlain');
         else {
-            const bounds = map.getBounds();
-            const inView = marksMap.items.filter(passes).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
-                bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360])).length;
-            line = T.t(marksMap.partial ? 'marksLegendPartial' : 'marksLegend', { count: countText(inView) });
+            // "0 animals in this view" tells a visitor nothing they cannot see, so the line then only says what the markers are.
+            const { count } = inView();
+            line = count ? T.t(marksMap.partial ? 'marksLegendPartial' : 'marksLegend', { count: countText(count) }) : T.t('marksLegendPlain');
         }
         legend.text.textContent = line;
         const regionsShown = marksMap.api ? marksMap.api.regionsShown() : true;
         if (legend.regions) legend.regions.hidden = !regionsShown;
         if (legend.regionsAside) legend.regionsAside.hidden = regionsShown;
+        document.dispatchEvent(new CustomEvent('straymap:marks'));   // the page's note over the map goes by the same view
     }
     function attach(api) {
         if (marksMap.map || !api?.leaflet || !window.L) return;
@@ -968,6 +977,7 @@
             marksMap.filters = { kind, search };
             if (marksMap.map) drawMarks();
         },
+        inView,
         // Used by report.js.
         call, deviceId, ensureTerms, writeWithTerms, unknownOutcome, transient, laterText, refusalText, retryAfter, toast, say, h, Layers, sheet, reveal, focusFirst,
         openAnimal, refreshMarks, moveMap, thumb,

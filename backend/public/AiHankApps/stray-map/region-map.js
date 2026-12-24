@@ -10,11 +10,11 @@
     const REGION_MAX_ZOOM = 11, STREET_MAX_ZOOM = 18;
     const created = [], waiting = new Set();
 
-    function create({ root, photoUrl, loadPhoto, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, onMove = () => {}, initialView, homeCountry, reduceMotion = () => false }) {
+    function create({ root, photoUrl, loadPhoto, fallbackText, countText, zoomText, describe, onOpen, onBlankClick, onViewChange, onTiles, onMove = () => {}, initialView, homeCountry, reduceMotion = () => false, topRoom = () => 0 }) {
         const L = window.L, Regions = window.StrayMapRegions;
         if (!(root instanceof HTMLElement) || !L || !Regions) return null;
         const still = reduceMotion();
-        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still }).setView([23.7, 121], 7);
+        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still });
         const tiles = L.tileLayer(TILES, { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: ATTRIBUTION }).addTo(map);
         // Say the background is missing only when a whole screen of it failed; one lost tile is not worth a notice.
         let tileLoads = 0, tileErrors = 0, tilesFailed = false;
@@ -95,16 +95,33 @@
             for (const [signature, entry] of markers) if (!next.has(signature)) map.removeLayer(entry.marker);
             markers = next;
         }
-        // Start on the visitor's own country when it has animals, otherwise on the country with the most.
-        function home() {
+        const countryOf = group => Regions.split(group.key).country;
+        // How many animals each country has, and the country with the most, the visitor's own left out of both.
+        function others() {
             const totals = new Map();
-            for (const group of groups.values()) { const country = Regions.split(group.key).country; totals.set(country, (totals.get(country) || 0) + group.cards.length); }
-            if (!totals.size) return false;
-            const country = totals.has(homeCountry) ? homeCountry : [...totals].sort((a, b) => b[1] - a[1])[0][0];
-            const centres = [...groups.values()].filter(group => Regions.split(group.key).country === country).map(group => group.centre);
-            if (centres.length === 1) map.setView(centres[0], 8, { animate: false });
-            else map.fitBounds(L.latLngBounds(centres).pad(0.18), { maxZoom: 9, animate: false });
+            for (const group of groups.values()) { const country = countryOf(group); if (country !== homeCountry) totals.set(country, (totals.get(country) || 0) + group.cards.length); }
+            return { count: [...totals.values()].reduce((sum, value) => sum + value, 0), busiest: [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] || '' };
+        }
+        // Shows a country: its animals, or the whole of it when it has none yet. False when the page knows neither.
+        function look(country, moving) {
+            const centres = [...groups.values()].filter(group => countryOf(group) === country).map(group => group.centre);
+            const move = moving && !reduceMotion() ? { duration: 0.8 } : { animate: false };
+            if (centres.length === 1) { map.flyTo(centres[0], 8, move); return true; }
+            if (centres.length) { map.flyToBounds(L.latLngBounds(centres).pad(0.18), { maxZoom: 9, ...move }); return true; }
+            const area = Regions.bounds(country);
+            if (!area) return false;
+            // The page's note lies over the top of the map: the country goes below it, unless that leaves next to nothing.
+            const room = topRoom();
+            map.flyToBounds(area, { maxZoom: REGION_MAX_ZOOM, paddingTopLeft: [0, root.clientHeight > room * 2 ? room : 0], ...move });
             return true;
+        }
+        // Start on the visitor's own country, also when nobody has put an animal there yet: a map that opens on another
+        // continent looks broken. The other countries are one press away (the page's note). Only when the page cannot
+        // tell where the visitor is does it start on the country with the most. True once there are animals to go by.
+        function home(moving = false) {
+            const { busiest } = others();
+            if (!look(homeCountry, moving) && !look(busiest, moving)) map.setView([23.7, 121], 7, { animate: false });
+            return groups.size > 0;
         }
         function labelZoom() {
             const [zoomIn, zoomOut] = zoomText();
@@ -116,6 +133,7 @@
         // Only a view the visitor chose is worth remembering; an automatic one is worked out again from the cards.
         function getView() { if (auto) return null; const centre = map.getCenter(); return { lat: centre.lat, lng: centre.lng, zoom: map.getZoom() }; }
 
+        if (initialView) map.setView([initialView.lat, initialView.lng], initialView.zoom, { animate: false }); else home();
         labelZoom();
         // Whatever is drawn over the map from its positions hides while a zoom is in flight and follows every move.
         map.on('zoomstart', () => onMove(true));
@@ -129,7 +147,7 @@
             new ResizeObserver(() => {
                 if (!root.clientWidth || !root.clientHeight) return;   // hidden while the list is showing
                 map.invalidateSize({ animate: false });
-                if (auto && placed) home();
+                if (auto) home();
                 draw();
             }).observe(root);
         }
@@ -139,13 +157,28 @@
             setItems(list) {
                 cards = list; regroup();
                 if (!placed) {
-                    if (initialView) { map.setView([initialView.lat, initialView.lng], initialView.zoom, { animate: false }); placed = true; }
-                    else placed = home();
+                    // A visitor who moved the map before the cards came keeps what they moved it to.
+                    if (auto) placed = home(); else placed = true;
                 }
                 draw();
             },
             setOpen(keys) { openKeys = keys; for (const entry of markers.values()) entry.button.setAttribute('aria-expanded', String(entry.keys.some(key => keys.includes(key)))); },
             focus(key) { const centre = Regions.centre(key); if (centre) { auto = false; map.flyTo(centre, Math.min(REGION_MAX_ZOOM, Math.max(map.getZoom(), 9)), { animate: !reduceMotion(), duration: 0.5 }); } },
+            // The country with the most animals outside the visitor's own.
+            visitOthers() { const { busiest } = others(); if (!busiest) return; auto = false; placed = true; look(busiest, true); },
+            // Back to the visitor's own country, or to the part of it they had moved the map to.
+            goHome(at = null) {
+                if (!at) { auto = true; placed = home(true); return; }
+                auto = false; map.flyTo([at.lat, at.lng], at.zoom, reduceMotion() ? { animate: false } : { duration: 0.8 });
+            },
+            othersCount: () => others().count,
+            // The note's height changed: fit the country below it again, unless the visitor has moved the map.
+            refit() { if (auto) home(); },
+            // Whether the visitor's own country is on screen, and whether any thumbnail's region is.
+            homeInView() { const area = Regions.bounds(homeCountry); return Boolean(area) && map.getBounds().intersects(area); },
+            // A little slack: a country that just fits may miss the edge of the map by a pixel or two.
+            wholeHomeInView() { const area = Regions.bounds(homeCountry); return Boolean(area) && map.getBounds().pad(0.03).contains(area); },
+            regionInView() { const view = map.getBounds(); return [...groups.values()].some(group => view.contains(group.centre)); },
             // Shows one exact spot at street level, as the App does for a record's last sighting.
             showSpot(latitude, longitude) { auto = false; map.flyTo([latitude, longitude], 17, { animate: !reduceMotion(), duration: 0.6 }); },
             // Hands keyboard focus back to the thumbnail a closed sheet belonged to.

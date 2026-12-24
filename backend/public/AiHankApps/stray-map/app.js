@@ -28,6 +28,7 @@
         cards: $('cards'), status: $('status'), announce: $('announce'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'),
         mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
         mapExtra: $('map-extra'), sentinel: $('sentinel'), mapFrame: document.querySelector('.map-frame'), line: $('region-line'),
+        notice: $('map-notice'), noticeText: $('map-notice-text'), noticeGo: $('map-notice-go'),
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
         detail: $('detail'), detailPanel: document.querySelector('#detail .detail'), detailClose: $('detail-close'), detailTitle: $('detail-title'),
@@ -57,6 +58,7 @@
             shown: Number.isInteger(sm.shown) && sm.shown >= GRID_BATCH && sm.shown <= 20000 ? sm.shown : GRID_BATCH,
             listY: offset(sm.listY), mapY: offset(sm.mapY),
             view: sm.view && [sm.view.lat, sm.view.lng, sm.view.zoom].every(Number.isFinite) ? { lat: sm.view.lat, lng: sm.view.lng, zoom: sm.view.zoom } : null,
+            away: ['step', 'on'].includes(sm.away) ? sm.away : '',
             // At most one region sheet with one photo on top of it.
             layers: [found.find(layer => layer.t === 'region'), found.find(layer => layer.t === 'card')].filter(Boolean),
         };
@@ -66,6 +68,8 @@
     let mode = saved ? saved.mode : 'map', shown = saved ? saved.shown : GRID_BATCH;
     let manualPages = saved ? saved.pages : PAGE_BATCH;   // how far the visitor asked to load; filtering reads further on its own
     let listY = saved ? saved.listY : 0, mapY = saved ? saved.mapY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
+    // 'step' in the history entry made by "see other countries", so Back leads home from it; 'on' in entries made after it.
+    let away = saved ? saved.away : '';
     let pendingScroll = saved ? (mode === 'list' ? listY : mapY) : null;
 
     let items = [], filtered = [], cursor = null, clockSkew = 0, lastUpdated = null, failureAt = null;
@@ -84,15 +88,16 @@
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
     function snapshot() {
-        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, view: map ? map.getView() : view,
+        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, away, view: map ? map.getView() : view,
             layers: layers.map(layer => layer.t === 'region' ? { t: 'region', keys: [...layer.keys] } : { t: 'card', id: layer.id }) };
     }
     // Safari refuses more than 100 history writes in 30 seconds. A refused write must not break the page, and a
     // refused push must not leave a layer on screen that Back knows nothing about, so the caller is told.
-    function save(push = false) {
+    function save(push = false, leavingHome = false) {
         clearTimeout(saveTimer);
-        const base = history.state && typeof history.state === 'object' ? history.state : {};
-        try { if (push) history.pushState({ ...base, sm: snapshot() }, ''); else history.replaceState({ ...base, sm: snapshot() }, ''); return true; } catch (_) { return false; }
+        const base = history.state && typeof history.state === 'object' ? history.state : {}, before = away;
+        if (push) away = leavingHome ? 'step' : away && 'on';
+        try { if (push) history.pushState({ ...base, sm: snapshot() }, ''); else history.replaceState({ ...base, sm: snapshot() }, ''); return true; } catch (_) { away = before; return false; }
     }
     function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
     // Puts the page where the current view was left. A list with no cards yet is put there when they arrive.
@@ -338,9 +343,13 @@
     }
 
     // ---- map: the map library is fetched after the page is up, so a slow CDN can never hold the whole page back ----
+    // The clock knows best where the visitor is: a browser set to English in Taipei is still in Taiwan. Its language
+    // decides only when the time zone says nothing.
     function homeCountry() {
+        try { const country = Regions.countryOfZone(Intl.DateTimeFormat().resolvedOptions().timeZone); if (country) return country; } catch (_) { /* go by the language */ }
         try { return new Intl.Locale(navigator.language).maximize().region || ''; } catch (_) { return ''; }
     }
+    const home = homeCountry();
     const mapFiles = { css: null, js: null };
     function mapFile(kind) {
         if (!mapFiles[kind]) mapFiles[kind] = new Promise(resolve => {
@@ -372,8 +381,8 @@
         const library = mapLibrary();
         const ok = await Promise.race([library, new Promise(resolve => setTimeout(resolve, MAP_WAIT_MS, false))]);
         if (ok) map = window.StrayRegionMap.create({
-            root: el.mapRoot, photoUrl, loadPhoto, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: homeCountry(),
-            reduceMotion: () => reduceMotion.matches,
+            root: el.mapRoot, photoUrl, loadPhoto, fallbackText: kindEmoji, countText: number, initialView: view, homeCountry: home,
+            reduceMotion: () => reduceMotion.matches, topRoom: noticeRoom,
             zoomText: () => [T.t('mapZoomIn'), T.t('mapZoomOut')],
             describe: ({ keys, count }) => keys.length === 1
                 ? T.t('mapClusterOne', { region: groupLabel(keys[0]), count: countText(count) })
@@ -409,6 +418,54 @@
         if (unplaced) lines.push(T.t('mapNoRegion', { count: countText(unplaced) }));
         if (lastUpdated && !filtered.length && !unknownList()) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
         el.mapExtra.hidden = lines.length === 0; el.mapExtra.textContent = lines.join(' ');
+    }
+
+    // ---- the note over the map while no photo card is in the visitor's own country ----
+    // At home it offers the other countries, and says nobody has marked an animal there when that is so; anywhere else
+    // it offers the way back. A country with photo cards never sees it. It says "nobody yet" only when both sources
+    // have really answered and nothing at all is on screen; with animals in sight (marked by App users, or just over
+    // the border) it is only the button, and that steps aside once the visitor has zoomed in on part of the country.
+    let noticeMovedAt = 0, noticeRoomUsed = 0;
+    // How much of the map's top the note takes, at least the height of its button alone. It only ever grows: fitting a
+    // country can bring a neighbour's animals into sight and shorten the note, and fitting it again for the shorter
+    // note would take them out of sight and lengthen it, without end.
+    const noticeRoom = () => { noticeRoomUsed = Math.max(56, noticeRoomUsed, el.notice.hidden ? 0 : el.notice.offsetTop + el.notice.offsetHeight + 2); return noticeRoomUsed; };
+    function renderNotice() {
+        const known = map && mode === 'map' && lastUpdated && !unknownList();
+        const empty = known && Boolean(Regions.bounds(home)) && !items.some(card => Regions.split(Regions.key(card)).country === home);
+        let line = '', button = '';
+        if (empty && !map.homeInView()) button = T.t('backHome', { country: Regions.countryName(home, T.locale) });
+        else if (empty) {
+            const marks = window.StrayMapMarks?.inView() || { state: 'failed', count: 0 };
+            const elsewhere = map.othersCount(), waiting = marks.state === 'loading', somethingShown = marks.count > 0 || map.regionInView();
+            // Moving about at home: leave the note as it is until the answer for the new view comes.
+            if (waiting && !somethingShown && el.notice.dataset.at === 'home') return;
+            if (somethingShown) { if (elsewhere && map.wholeHomeInView()) button = T.t('seeOthers', { count: number(elsewhere) }); }
+            else if (!waiting) {
+                if (filtering()) line = elsewhere ? T.t('emptyFiltered') : '';   // with none anywhere, the note under the map says it
+                else if (marks.state === 'ready' && !cursor) line = T.t('homeEmpty');
+                if (elsewhere) button = T.t('seeOthers', { count: number(elsewhere) });
+            }
+        }
+        el.notice.hidden = !line && !button; el.notice.dataset.at = el.notice.hidden ? '' : map.homeInView() ? 'home' : 'away';
+        el.noticeText.hidden = !line; el.noticeText.textContent = line;
+        el.noticeGo.hidden = !button; el.noticeGo.textContent = button;
+        const used = noticeRoomUsed;
+        if (el.notice.dataset.at === 'home' && used && noticeRoom() > used) map.refit();
+    }
+    function pressNotice() {
+        // The second tap of a double tap must not undo the first.
+        if (!map || leaving || layers.length || Date.now() - noticeMovedAt < 700) return;
+        noticeMovedAt = Date.now();
+        if (map.homeInView()) {
+            save();
+            if (away || save(true, true)) map.visitOthers();
+        } else if (away === 'step') {
+            // The step before this one is home, exactly as it was left.
+            leaving = true; clearTimeout(leavingTimer);
+            leavingTimer = setTimeout(() => { leaving = false; if (away === 'step') { away = ''; map.goHome(); save(); } }, 700);
+            history.back();
+        } else { away = ''; map.goHome(); save(); }
     }
 
     // ---- sheets: opening a region or a photo adds a history entry, so Back closes one layer at a time ----
@@ -725,7 +782,7 @@
         // The animals marked by App users follow the same search and kind, on the same map.
         window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search });
         if (map && mode === 'map') map.setItems(filtered);
-        renderMapNotes(); renderSheet(); renderDetail();
+        renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
         if (!lastRead || failureAt || reading) return;
         // A search, a filter or an open photo should cover every card, not only the pages loaded so far.
         if (cursor && pagesLoaded < wantedPages()) void update();
@@ -839,6 +896,8 @@
         if (mode === 'map' && filters.region) map?.focus(filters.region);
     });
     el.more.addEventListener('click', loadMore);
+    el.noticeGo.addEventListener('click', pressNotice);
+    document.addEventListener('straymap:marks', renderNotice);
     // Each close button closes its own layer and nothing else. A sheet that is already fading still takes the tap,
     // so the second tap of a double tap neither closes the layer underneath nor lands on whatever is behind it.
     el.sheetClose.addEventListener('click', () => { if (regionLayer() && !cardLayer()) closeTop(); });
@@ -885,7 +944,13 @@
         clearTimeout(saveTimer); clearTimeout(leavingTimer); leaving = false;
         const next = readSaved(event.state), previousMode = mode;
         layers = next ? next.layers : [];
+        const wasAway = Boolean(away); away = next ? next.away : '';
         if (next) applyMode(next.mode);
+        if (wasAway !== Boolean(away)) {
+            if (!map) view = next?.view || null;
+            else if (away) map.visitOthers();
+            else map.goHome(next?.view);
+        }
         if (mode !== 'map') layers = layers.filter(layer => layer.t !== 'region');
         render();
         if (mode !== previousMode) placeScroll();

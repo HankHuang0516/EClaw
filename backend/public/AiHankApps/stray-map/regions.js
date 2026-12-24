@@ -53,10 +53,25 @@
     const COUNTRIES = {
         TW: [23.7, 121.0], FR: [46.6, 2.4], US: [39.8, -98.6], AT: [47.6, 14.1], JP: [36.2, 138.3], KR: [36.4, 127.9], GB: [54.0, -2.5],
         DE: [51.2, 10.4], ES: [40.2, -3.6], IT: [42.8, 12.8], CA: [56.1, -106.3], AU: [-25.3, 133.8], NZ: [-41.5, 172.8], TH: [15.1, 101.0],
-        VN: [16.2, 107.8], ID: [-2.5, 118.0], MY: [4.2, 102.0], SG: [1.35, 103.8], PH: [12.9, 121.8], HK: [22.35, 114.15], CN: [35.9, 104.2],
+        VN: [16.2, 107.8], ID: [-2.5, 118.0], MY: [4.2, 102.0], SG: [1.35, 103.8], PH: [12.9, 121.8], HK: [22.35, 114.15], MO: [22.16, 113.56], CN: [35.9, 104.2],
         IN: [21.1, 78.0], BR: [-10.8, -52.9], MX: [23.6, -102.5], NL: [52.2, 5.3], BE: [50.6, 4.7], CH: [46.8, 8.2], SE: [62.2, 16.6],
         NO: [61.2, 9.0], DK: [56.0, 10.0], FI: [64.5, 26.0], PL: [52.1, 19.4], PT: [39.6, -8.0], IE: [53.2, -8.0], CZ: [49.8, 15.5],
         HU: [47.2, 19.4], GR: [39.1, 22.9], TR: [39.0, 35.2], IL: [31.4, 35.0], ZA: [-29.0, 25.1], AR: [-34.0, -64.0], CL: [-35.7, -71.5],
+    };
+    // [south, west, north, east] of each country above, for showing the whole of it on the map. Rounded outwards, and
+    // without far-off territories (Hawaii, French Guiana), which would leave the country itself too small to see.
+    const BOUNDS = {
+        TW: [21.89, 119.3, 25.31, 122.05], FR: [42.3, -4.9, 51.1, 8.3], US: [24.5, -124.8, 49.4, -66.9], AT: [46.35, 9.5, 49.05, 17.2],
+        JP: [24.0, 122.9, 45.6, 146.0], KR: [33.1, 125.9, 38.65, 129.6], GB: [49.9, -8.2, 60.9, 1.8], DE: [47.25, 5.85, 55.1, 15.05],
+        ES: [35.9, -9.4, 43.8, 4.4], IT: [36.6, 6.6, 47.1, 18.55], CA: [41.7, -141.0, 70.0, -52.6], AU: [-43.7, 113.1, -10.6, 153.7],
+        NZ: [-47.3, 166.4, -34.4, 178.6], TH: [5.6, 97.3, 20.5, 105.7], VN: [8.5, 102.1, 23.4, 109.5], ID: [-11.0, 95.0, 6.0, 141.1],
+        MY: [0.85, 99.6, 7.4, 119.3], SG: [1.2, 103.6, 1.48, 104.05], PH: [4.6, 116.9, 19.6, 126.6], HK: [22.15, 113.83, 22.57, 114.45],
+        MO: [22.1, 113.52, 22.22, 113.6], CN: [18.1, 73.5, 53.6, 134.8], IN: [6.7, 68.1, 35.6, 97.4], BR: [-33.8, -74.0, 5.3, -34.8],
+        MX: [14.5, -117.2, 32.8, -86.7], NL: [50.75, 3.35, 53.6, 7.25], BE: [49.5, 2.5, 51.5, 6.4], CH: [45.8, 5.95, 47.85, 10.5],
+        SE: [55.3, 11.0, 69.1, 24.2], NO: [57.9, 4.5, 71.2, 31.1], DK: [54.5, 8.0, 57.8, 15.2], FI: [59.8, 20.5, 70.1, 31.6],
+        PL: [49.0, 14.1, 54.85, 24.2], PT: [36.95, -9.55, 42.2, -6.15], IE: [51.4, -10.55, 55.4, -5.95], CZ: [48.55, 12.1, 51.1, 18.9],
+        HU: [45.7, 16.1, 48.6, 22.9], GR: [34.8, 19.3, 41.8, 28.3], TR: [35.8, 25.6, 42.2, 44.8], IL: [29.5, 34.2, 33.35, 35.9],
+        ZA: [-34.9, 16.4, -22.1, 32.9], AR: [-55.1, -73.6, -21.8, -53.6], CL: [-55.9, -75.7, -17.5, -66.4],
     };
     const text = value => typeof value === 'string' ? value.trim() : '';
     const own = (table, name) => Boolean(table) && Object.hasOwn(table, name);
@@ -100,6 +115,23 @@
         const p = split(regionKey);
         return own(COUNTRIES, p.country) ? COUNTRIES[p.country] : null;
     }
+    // The corners of a whole country, as [[south, west], [north, east]]; null for a country this table does not have.
+    function bounds(country) {
+        if (!own(BOUNDS, country)) return null;
+        const [south, west, north, east] = BOUNDS[country];
+        return [[south, west], [north, east]];
+    }
+    // The country a clock's time zone belongs to ("Asia/Taipei" is Taiwan), or '' when it is not in the table or the
+    // browser cannot tell.
+    function countryOfZone(zone) {
+        for (const country of Object.keys(BOUNDS)) {
+            try {
+                const place = new Intl.Locale(`und-${country}`);
+                if ((place.getTimeZones?.() || place.timeZones || []).includes(zone)) return country;
+            } catch (_) { return ''; }
+        }
+        return '';
+    }
     // Every spelling a person might type into search for this region.
     function searchTerms(regionKey) {
         const found = row(regionKey), p = split(regionKey), terms = [p.country];
@@ -111,5 +143,5 @@
         for (const locale of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id']) terms.push(countryName(p.country, locale));
         return terms.filter(Boolean);
     }
-    window.StrayMapRegions = Object.freeze({ key, split, label, regionName, countryName, centre, searchTerms });
+    window.StrayMapRegions = Object.freeze({ key, split, label, regionName, countryName, centre, bounds, countryOfZone, searchTerms });
 })();
