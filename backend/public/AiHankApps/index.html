@@ -111,6 +111,19 @@
         letter-spacing: 0.02em;
       }
 
+      .quick-links { display: none; }
+      .portfolio-shortcuts {
+        position: fixed;
+        right: 22px;
+        bottom: 22px;
+        z-index: 9999;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+        max-width: calc(100% - 44px);
+      }
+
       .sub {
         margin: 2px 0 0;
         color: var(--ink-soft);
@@ -480,6 +493,16 @@
         }
       }
 
+      /* 手機：四個入口改成標題下的一行連結，浮動按鈕回到頁尾，不再蓋住作品名稱和按鈕（2026-12-24）。 */
+      @media (max-width: 767px) {
+        .quick-links { position: relative; z-index: 1; display: flex; margin: 2px -1px 0; white-space: nowrap; font-size: 13px; }
+        .quick-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1px; color: #3f5c49; text-decoration: none; }
+        .quick-links a:focus-visible { outline: 3px solid #408d71; outline-offset: -2px; border-radius: 8px; }
+        .quick-links a + a::before { content: '・'; margin-right: 1px; color: #a79c8d; }
+        .hero .chips { margin-top: 6px; }
+        .portfolio-shortcuts { position: static; justify-content: center; max-width: none; margin: 0 12px; padding: 0 0 24px; }
+      }
+
       @media (max-width: 620px) {
         .topline {
           grid-template-columns: 1fr;
@@ -502,7 +525,7 @@
   </style>
     <link rel="icon" type="image/png" href="favicon.png?v=20260823-5">
     <link rel="stylesheet" href="community-v5.css?v=itch-links-20261022">
-    <link rel="stylesheet" href="gift-sidebar.css?v=gift-headline-20261224">
+    <link rel="stylesheet" href="gift-sidebar.css?v=shortcuts-20261224">
 </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
@@ -511,6 +534,8 @@
         <div class="hero">
           <section>
             <h1>我的APP作品集</h1>
+            <!-- 手機（寬度小於 768）：一行小字連結，不浮動、不蓋住內容；頁尾另有同樣四顆按鈕。電腦版看右下角那一組。 -->
+            <nav class="quick-links" aria-label="快速連結"><a href="agents/">Agent 動態</a><a href="reports/">APP 趨勢</a><a href="ops/">營運數據</a><a href="hub/" title="需要管理者帳號；沒登入會先到登入頁">管理中樞</a></nav>
             <div class="chips" id="categoryChips"></div>
           </section>
           <section>
@@ -1402,7 +1427,7 @@
     <script src="gift-campaigns.js?v=5c79f4fb5352"></script>
     <script src="gift-sidebar.js?v=gift-headline-20261224"></script>
     <script src="community-v6.js?v=name-20261224"></script>
-    <div class="portfolio-shortcuts" style="position:fixed;right:22px;bottom:22px;z-index:9999;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100% - 44px)">
+    <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
     <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>
     <a

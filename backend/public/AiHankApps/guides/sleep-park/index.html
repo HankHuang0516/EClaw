@@ -36,7 +36,7 @@
     }
 
     a { color: inherit; }
-    img { max-width: 100%; display: block; }
+    img { max-width: 100%; height: auto; display: block; }
     button, select { font: inherit; }
 
     .grain {
@@ -136,7 +136,7 @@
       transform: rotate(3deg);
       animation: rise .8s cubic-bezier(.2,.8,.2,1) both;
     }
-    .phone img { border-radius: 29px; aspect-ratio: 1284/2778; object-fit: cover; }
+    .phone img { width: 100%; border-radius: 29px; }
     @keyframes rise { from { opacity: 0; transform: translateY(50px) rotate(8deg); } }
 
     .ticker {
@@ -152,7 +152,7 @@
     @keyframes marquee { to { transform: translateX(-100%); } }
 
     .section { padding: clamp(70px, 10vw, 140px) clamp(20px, 7vw, 110px); }
-    .section-head { display: grid; grid-template-columns: .75fr 1.25fr; gap: 30px; margin-bottom: 54px; }
+    .section-head { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 30px; margin-bottom: 54px; }
     .section h2 { margin: 0; font-size: clamp(38px, 6vw, 76px); line-height: 1.08; letter-spacing: -.045em; }
     .section-intro { max-width: 700px; margin: 0; font-size: 18px; }
 
@@ -287,7 +287,7 @@
 
   <header class="hero" id="top">
     <div>
-      <div class="eyebrow">Sleep Park · Complete Field Manual</div>
+      <div class="eyebrow">睡公園 · 使用指南</div>
       <h1>城市很貴，<br><em>公園免費。</em></h1>
       <p class="hero-copy">「睡公園」是一張全球可用的免費生存地圖。它會利用你的目前位置，找出附近的<strong>公園、飲水機、公廁、免費 Wi-Fi 與圖書館</strong>。</p>
       <div class="actions">
@@ -297,7 +297,7 @@
     </div>
     <div class="phone-stage" aria-label="睡公園 App 畫面">
       <div class="phone">
-        <img src="assets/01-nearby-parks.png" alt="睡公園地圖首頁，顯示附近公園與設施">
+        <img src="assets/find-park.jpg" width="800" height="1384" alt="睡公園地圖：台北車站附近的公園、飲水機、公廁和免費 WiFi">
       </div>
     </div>
   </header>
@@ -312,17 +312,17 @@
       </div>
       <div class="steps">
         <article class="step reveal">
-          <div class="step-no">Step 01 / 定位</div>
+          <div class="step-no">第 1 步 · 定位</div>
           <h3>允許使用目前位置</h3>
           <p>首次開啟時，系統會詢問位置權限。允許後，藍色圓點會標出你的所在位置。</p>
         </article>
         <article class="step reveal">
-          <div class="step-no">Step 02 / 篩選</div>
+          <div class="step-no">第 2 步 · 篩選</div>
           <h3>選擇要找的設施</h3>
           <p>點選上方圓角標籤。亮綠色代表已選取；可同時搜尋多種設施。</p>
         </article>
         <article class="step reveal">
-          <div class="step-no">Step 03 / 搜尋</div>
+          <div class="step-no">第 3 步 · 搜尋</div>
           <h3>按下「搜尋這區」</h3>
           <p>App 會依目前地圖範圍搜尋，並以圖示標出所有找到的地點。</p>
         </article>
@@ -345,7 +345,7 @@
 
     <section class="section walkthrough">
       <article class="walk-row reveal">
-        <div class="screen"><img src="assets/02-public-resources.png" alt="公共資源篩選畫面"></div>
+        <div class="screen"><img src="assets/pick-facilities.jpg" width="800" height="1228" loading="lazy" alt="選了公園、飲水機和公廁，亮綠色標籤下面寫著各找到幾個"></div>
         <div class="walk-copy">
           <div class="mini-label">01 · 設施篩選</div>
           <h3>亮綠色，代表正在找。</h3>
@@ -359,10 +359,10 @@
       </article>
 
       <article class="walk-row reveal">
-        <div class="screen"><img src="assets/03-search-this-area.png" alt="拖動地圖後搜尋這區"></div>
+        <div class="screen"><img src="assets/search-this-area.jpg" width="800" height="1150" loading="lazy" alt="按「搜尋這區」後，地圖上標出這一區的公園、飲水機和公廁"></div>
         <div class="walk-copy">
           <div class="mini-label">02 · 探索其他區域</div>
-          <h3>拖到哪裡，就搜尋哪裡。</h3>
+          <h3>拖到哪裡，<br>就搜尋哪裡。</h3>
           <ol>
             <li>用手指拖動地圖到想查看的城市或街區。</li>
             <li>使用右下角的 ＋／－ 調整範圍。</li>
@@ -376,7 +376,7 @@
 
     <section class="market-band reveal" aria-labelledby="market-title">
       <div>
-        <div class="mini-label">Local Market Mood</div>
+        <div class="mini-label">股市心情</div>
         <h2 id="market-title">股市笑話，<br>也會入境隨俗。</h2>
       </div>
       <div>
@@ -427,11 +427,11 @@
     </section>
 
     <section class="section" id="faq">
-      <div class="section-head reveal"><h2>常見問題。</h2><p class="section-intro">找不到地點、定位不動或付款中斷時，可以先從這裡排除。</p></div>
+      <div class="section-head reveal"><h2>常見問題。</h2><p class="section-intro">找不到地點、定位不動時，可以先看這裡。</p></div>
       <div class="faq-grid">
         <details class="reveal"><summary>為什麼附近沒有搜尋結果？</summary><p>確認至少選了一種設施，稍微放大地圖後再搜尋。部分城市的 OpenStreetMap 公共設施資料較少。</p></details>
         <details class="reveal"><summary>定位失敗怎麼辦？</summary><p>到手機系統設定，確認已允許睡公園在使用 App 期間存取位置。室內定位較不準時，可到戶外再試。</p></details>
-        <details class="reveal"><summary>可以查看其他國家嗎？</summary><p>可以。直接拖動地圖到其他國家或城市，再按「搜尋這區」。設施 API 沒有限定台灣。</p></details>
+        <details class="reveal"><summary>可以查看其他國家嗎？</summary><p>可以。直接拖動地圖到其他國家或城市，再按「搜尋這區」。不限台灣。</p></details>
         <details class="reveal"><summary>股市數字為什麼沒出現？</summary><p>可能是休市、網路中斷或行情服務暫時不可用。股市列會隱藏，但地圖仍可正常使用。</p></details>
         <details class="reveal"><summary>拒絕定位後還能使用嗎？</summary><p>可以。拖動地圖到想找的區域，再按「搜尋這區」即可；只是無法顯示你的藍色定位點。</p></details>
       </div>
@@ -439,6 +439,7 @@
   </main>
 
   <footer>
+    <div><a href="../../">← 回到我的 APP 作品集</a></div>
     <div>📦 睡公園 · 免費生存地圖</div>
     <div>地圖資料 © OpenStreetMap contributors · 投資一定有風險，睡公園沒有。</div>
   </footer>

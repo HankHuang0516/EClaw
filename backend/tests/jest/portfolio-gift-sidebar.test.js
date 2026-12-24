@@ -330,13 +330,12 @@ describe('the collapsed bar says which gift it is and when', () => {
     expect(sidebar.shortTime(Date.parse('2027-01-05T00:05:00Z'))).toBe('1/5 08:05');
     expect(sidebar.shortTime(Date.parse('2026-12-31T16:00:00Z'))).toBe('1/1 00:00');
   });
-  test('collapsed shows the headline, opened shows the section name, and the floating links leave the gift text alone on phones', () => {
+  test('collapsed shows the headline, opened shows the section name', () => {
     expect(css).toContain('.portfolio-gift-disclosure:not([open]) .gift-entry, .portfolio-gift-disclosure[open] .gift-headline { display: none; }');
-    const phone = css.slice(css.indexOf('@media (max-width: 979px)'), css.indexOf('@media (max-width: 620px)'));
-    expect(phone).toMatch(/body:has\(\.portfolio-gift-disclosure\[open\]\) > \.portfolio-shortcuts \{ position: static !important;/);
-    // The rule only works while the links are a direct child of <body>.
-    expect(html.slice(html.indexOf('<script src="community-v6.js'))).toMatch(/^<script[^>]*><\/script>\s*<div class="portfolio-shortcuts"/);
-    expect(html).toMatch(/gift-sidebar\.css\?v=gift-headline-20261224/);
+    // One rule for the floating links (index.html): on phones they never float, gift open or not.
+    expect(css).not.toContain('portfolio-shortcuts {');
+    expect(css).not.toContain(':has(');
+    expect(html).toMatch(/gift-sidebar\.css\?v=shortcuts-20261224/);
     expect(html).toMatch(/gift-sidebar\.js\?v=gift-headline-20261224/);
   });
 });
