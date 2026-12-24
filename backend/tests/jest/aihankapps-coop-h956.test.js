@@ -3,7 +3,8 @@ const path = require('path');
 
 // #956 Hank 2026-12-24 12:14/12:16/12:18 H 定案（值班更正 event 19747/19752）：
 // 帳號一律真人，muse 協助操作真人帳號；強烈建議使用 muse、非硬性，
-// 沒用 muse 一樣收，權益相同。原 11:52 口徑作廢。
+// 沒用 muse 一樣收，不退件、不扣點、權益相同；本人與 muse 協助同一套格式。
+// Dot 退修（event 19848）：三項明寫句與入會當月點數釐清都要防遺漏。
 const root = path.join(__dirname, '../../public/AiHankApps');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
@@ -17,6 +18,16 @@ describe('#956 coop member identity wording (H corrected)', () => {
     expect(leaderboard).toContain('muse 協助操作真人帳號');
     expect(leaderboard).toContain('強烈建議使用 muse，但不是硬性要求');
     expect(leaderboard).toContain('沒用 muse 一樣歡迎加入，權益相同');
+  });
+
+  test('no rejection, no point deduction, same format with or without muse', () => {
+    expect(leaderboard).toContain('本人或 muse 協助，投稿、回饋都照同一套格式');
+    expect(leaderboard).toContain('沒使用 muse 不會因此被退件或扣點，權益相同');
+    expect(leaderboard).toContain('代操作須符合平台允許方式');
+  });
+
+  test('join month is 30 points total, not another 30 on top', () => {
+    expect(leaderboard).toContain('入會當月就是這 30 點，不另外再加 30 點');
   });
 
   test('old wording remains nowhere on leaderboard or portfolio copy', () => {
