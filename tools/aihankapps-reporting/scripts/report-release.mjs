@@ -12,10 +12,15 @@ import { ROOT, SOURCE, CATALOG, VIEW, INDEX, TARGETS, CATALOG_MODE } from './rep
 const FILES = ['index.html', 'data.js', 'report-view.js'];
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
-export function versionReportIndex(index, contentHash) {
-  const pattern = /src=(['"])\.\/data\.js(?:\?v=[^'"]+)?\1/;
-  if (!pattern.test(index)) throw new Error('Report index is missing the data.js script');
-  return index.replace(pattern, `src="./data.js?v=${contentHash}"`);
+// data.js 和 report-view.js 都帶內容雜湊：瀏覽器與 CDN 會快取四小時，不帶版本會出現新頁面配舊程式。
+export function versionReportIndex(index, contentHash, viewHash) {
+  const versions = { 'data.js': contentHash, ...(viewHash && { 'report-view.js': viewHash }) };
+  for (const [file, hash] of Object.entries(versions)) {
+    const pattern = new RegExp(`src=(['"])\\./${file.replace('.', '\\.')}(?:\\?v=[^'"]+)?\\1`);
+    if (!pattern.test(index)) throw new Error(`Report index is missing the ${file} script`);
+    index = index.replace(pattern, `src="./${file}?v=${hash}"`);
+  }
+  return index;
 }
 
 export function requirePreservedHistory(previous, current) {
@@ -65,8 +70,9 @@ export async function prepareRelease({ root = ROOT, source = SOURCE, catalogPath
   try { previous = JSON.parse(await readFile(ledgerPath, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   requirePreservedHistory(previous, audit);
   const view = await readFile(viewPath, 'utf8');
-  await atomicWrite(join(directory, 'report-view.js'), '// Generated from report-view.mjs; do not edit directly.\n(function () {\n' + view.replace(/^export /gm, '') + '\n})();\n');
-  const index = versionReportIndex(await readFile(indexPath, 'utf8'), result.contentHash);
+  const renderer = '// Generated from report-view.mjs; do not edit directly.\n(function () {\n' + view.replace(/^export /gm, '') + '\n})();\n';
+  await atomicWrite(join(directory, 'report-view.js'), renderer);
+  const index = versionReportIndex(await readFile(indexPath, 'utf8'), result.contentHash, sha(renderer));
   await atomicWrite(join(directory, 'index.html'), index);
   const hashes = {};
   for (const file of FILES) hashes[file] = sha(await readFile(join(directory, file)));

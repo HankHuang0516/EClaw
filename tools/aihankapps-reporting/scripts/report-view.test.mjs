@@ -1,11 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { automaticGranularity, chartBuckets, combinedAcquisition, formatValue, missingReason, sortApps } from '../reports/report-view.mjs';
 const app = (id, points) => ({ id, name: id, googleInstalls: { points, historyTotal: points.length ? points.reduce((sum, p) => sum + (p.value || 0), 0) : null } });
 test('view distinguishes unknown, zero and small revenue without dollar stability units', () => {
-  assert.equal(formatValue(null, 'crashRate'), '官方資料待補');
+  assert.equal(formatValue(null, 'crashRate'), '還沒有資料');
   assert.equal(formatValue(0, 'crashRate'), '0%');
-  assert.ok(formatValue(0.000001, 'admobRevenue').includes('0.0001'));
+  assert.equal(formatValue(11.109241, 'admobRevenue'), 'NT$11.11');
+  assert.equal(formatValue(0, 'admobRevenue'), 'NT$0.00');
+  assert.equal(formatValue(0.000001, 'admobRevenue'), '< NT$0.01');
+  assert.equal(formatValue(-0.000001, 'admobRevenue'), '> -NT$0.01');
   assert.ok(!formatValue(1, 'crashRate').includes('$'));
 });
 test('chart preserves missing calendar buckets instead of drawing fabricated zero', () => {
@@ -48,9 +52,9 @@ test('quarter zoom uses calendar quarters and period-end cumulative totals', () 
 test('missing reasons distinguish unsupported platforms from delayed reports', () => {
   const androidOnly = { platforms: { google: true, apple: false } };
   assert.equal(missingReason(androidOnly, 'appleDownloads'), '不適用');
-  assert.equal(missingReason(androidOnly, 'googleInstalls'), '官方報表尚未涵蓋');
-  assert.equal(missingReason(androidOnly, 'crashRate'), '樣本量不足，Google 尚未提供率');
-  assert.equal(missingReason(androidOnly, 'rating'), 'Google 評分報表尚未涵蓋');
+  assert.equal(missingReason(androidOnly, 'googleInstalls'), '商店還沒有提供資料');
+  assert.equal(missingReason(androidOnly, 'crashRate'), '使用人數太少，Google 還沒提供');
+  assert.equal(missingReason(androidOnly, 'rating'), '還沒有評分資料');
   assert.equal(missingReason({ platforms: { google: false, apple: true } }, 'rating'), '不適用');
 });
 test('cross-platform visual total combines only observed source rows', () => {
@@ -64,4 +68,11 @@ test('every numeric sort keeps unknown last in both directions', () => {
   const apps = [app('missing', []), app('zero', [{ date: '2026-09-01', value: 0 }]), app('two', [{ date: '2026-09-01', value: 2 }])];
   assert.deepEqual(sortApps(apps, 'googleInstalls', 'asc').map(app => app.id), ['zero', 'two', 'missing']);
   assert.deepEqual(sortApps(apps, 'googleInstalls', 'desc').map(app => app.id), ['two', 'zero', 'missing']);
+});
+test('report page wording is Traditional Chinese without internal coverage terms', async () => {
+  const files = ['../reports/report-view.mjs', '../../../backend/public/AiHankApps/reports/index.html'];
+  for (const file of files) {
+    const source = await readFile(new URL(file, import.meta.url), 'utf8');
+    for (const word of ['数', '历', '待補', '未收錄', '待查', '暫時讀取失敗', '尚未涵蓋']) assert.ok(!source.includes(word), `${file} still says ${word}`);
+  }
 });
