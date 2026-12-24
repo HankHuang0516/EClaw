@@ -22,8 +22,8 @@ function fakeStore() {
       { id: 'task-假3', assignedReviewerId: '假審核甲', status: 'approved', memberCode: 'M-004' },
     ],
     ledger: [
-      { id: 'led-假1', memberCode: 'M-004', reviewerId: '假審核甲', delta: 1, contactEmail: 'fake@example.invalid' },
-      { id: 'led-假2', memberCode: 'M-004', reviewerId: '假審核乙', delta: -3, contactEmail: 'fake@example.invalid' },
+      { id: 'led-假1', memberCode: 'M-004', reviewerId: '假審核甲', delta: 3, contactEmail: 'fake@example.invalid' },
+      { id: 'led-假2', memberCode: 'M-004', reviewerId: '假審核乙', delta: -10, contactEmail: 'fake@example.invalid' },
     ],
     appeals: [
       { id: 'apl-假1', memberCode: 'M-004', reviewerId: '假審核甲', status: 'open', contactEmail: 'fake@example.invalid' },
