@@ -116,7 +116,9 @@ function createCoop(saved, config = {}) {
           sub.status = 'cancelled_reversal';
           const qi = queue.indexOf(orig.workId); if (qi >= 0) queue.splice(qi, 1);
         }
-        return append({ type: 'release', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
+        const rel = append({ type: 'release', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
+        processQueue();
+        return rel;
       }
       if (orig.type === 'spend')
         return append({ type: 'refund', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
@@ -214,6 +216,7 @@ function createCoop(saved, config = {}) {
           reservedReleased += s.cost ?? COST;
         }
       }
+      processQueue();
       return { reservedReleased, queuedCancelled, tasksRemoved };
     },
     reconcile() {
@@ -235,9 +238,15 @@ function createCoop(saved, config = {}) {
       if (mismatches.length) approvalsHalted = true;
       return { ok: mismatches.length === 0, mismatches, approvalsHalted };
     },
+    cancelUnresolvedReversal(entryId, reviewer, reason) {
+      const u = unresolvedReversals.find(x => x.entryId === entryId && !x.cancelled);
+      if (!u || !reviewer || !reason) return { ok: false, reason: 'not_found_or_missing_reviewer_reason' };
+      u.cancelled = { reviewer, reason, at: new Date().toISOString() };
+      return { ok: true };
+    },
     resumeApprovals(reviewer) {
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
-      const still = unresolvedReversals.filter(u => !reversed.has(u.entryId) && balance(u.memberId).available < u.needed);
+      const still = unresolvedReversals.filter(u => !reversed.has(u.entryId) && !u.cancelled);
       if (still.length) return { ok: false, reason: 'unresolved_reversal', unresolved: still };
       const rec = api.reconcile();
       if (!rec.ok) return { ok: false, reason: 'still_mismatched', mismatches: rec.mismatches };

@@ -255,4 +255,27 @@ t('R41 unresolved reversal blocks resume until resolved',()=>{const c=createCoop
   assert.strictEqual(c.resumeApprovals('r').ok,false);
   const c2=createCoop(c.serialize());
   assert.strictEqual(c2.resumeApprovals('r').ok,false);});
+
+
+t('R42 FIFO head leaves, reached second auto-approves',()=>{const c=createCoop();['a','f','b','d','e'].forEach(m=>c.addMember(m));
+  c.submit({memberId:'a',workId:'first'});c.submit({memberId:'f',workId:'second'});
+  completeAll(c,'second','f',['b','d','e']);c.leave('a');
+  assert.strictEqual(c.memberView('f').queue[0].status,'approved');
+  assert.deepStrictEqual(c.balance('f'),{available:20,reserved:0});});
+t('R43 FIFO head reserve reversed, second auto-approves',()=>{const c=createCoop();['a','f','b','d','e'].forEach(m=>c.addMember(m));
+  c.submit({memberId:'a',workId:'first'});c.submit({memberId:'f',workId:'second'});
+  completeAll(c,'second','f',['b','d','e']);
+  c.reverse(c.ledger().find(e=>e.type==='reserve'&&e.workId==='first').id,'fix','r');
+  assert.strictEqual(c.memberView('f').queue[0].status,'approved');});
+t('R44 unresolved reversal: balance alone does not resume',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:3});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));earn(c,'a','seed','s1','z');
+  c.submit({memberId:'a',workId:'w1'});completeAll(c,'w1','a',['b','d','e']);
+  const fb=c.ledger().find(e=>e.type==='feedback'&&e.memberId==='a');
+  assert.throws(()=>c.reverse(fb.id,'fix','r'));
+  c.grantMonthly('a','2026-12');
+  const c2=createCoop(c.serialize());
+  assert.strictEqual(c2.resumeApprovals('r').ok,false);
+  c2.reverse(fb.id,'fix','r');
+  assert.strictEqual(c2.balance('a').available,27);
+  assert.strictEqual(c2.resumeApprovals('r').ok,true);});
 console.log(`\n${pass} passed, ${fail} failed (final)`);process.exit(fail?1:0);
