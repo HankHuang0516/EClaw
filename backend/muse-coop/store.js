@@ -39,10 +39,13 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       await assertMirror(client,coop);
       await client.query('SAVEPOINT before_fn');
       let result;try{result=fn(coop);}catch(fnErr){
-        if(JSON.parse(coop.serialize()).approvalsHalted&&cur.rows[0]){
+        if(/insufficient balance to reverse/.test(fnErr.message)&&cur.rows[0]){
           await client.query('ROLLBACK TO SAVEPOINT before_fn');
           const st=cur.rows[0].state;const cand=JSON.parse(coop.serialize());
-          st.approvalsHalted=cand.approvalsHalted;st.unresolvedReversals=cand.unresolvedReversals;
+          const committedIds=new Set((st.entries||[]).map(e=>e.id));
+          const fresh=(cand.unresolvedReversals||[]).filter(u=>committedIds.has(u.entryId)&&!(st.unresolvedReversals||[]).some(x=>x.entryId===u.entryId&&!x.cancelled));
+          if(!fresh.length)throw fnErr;
+          st.approvalsHalted=true;st.unresolvedReversals=[...(st.unresolvedReversals||[]),...fresh];
           await client.query('UPDATE muse_coop_state SET state=$2,version=version+1,updated_at=now() WHERE env=$1',[env,JSON.stringify(st)]);
           await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'halt_persisted',actor,fnErr.message,sourceId]);
           await client.query('COMMIT');throw fnErr;
