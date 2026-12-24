@@ -75,7 +75,12 @@ describe('coop rules 963', () => {
       expect(html).toContain(`data-rule-text="${key}"`);
       expect(rulesJs).toContain(key);
     }
-    expect(html).toContain('data-rule="reviewersNeeded"');
+    // Hank 12/24 15:01「3位不同會員的合格回饋真實完成 -> 只要 muse-1看過就可以」：管理員看過就刊出，不再等三位
+    expect(html).not.toMatch(/reviewersNeeded|3 ?位不同會員|湊不滿/);
+    expect(html).toContain('管理員看過、核准刊出時才正式扣');
+    // Hank 12/24 15:03「拿點數換按讚明文禁止 -> 但建議幫忙按讚」：建議按、不計點、不是條件
+    expect(html).toContain('建議順手幫忙按個讚支持作者。按讚不算點數，也不是條件');
+    expect(html).toContain('按讚、分享、追蹤不給點，也不能互相約定');
     // 總榜點數同來源、不寫死
     expect(board).toContain('rules/rules-config.js');
     for (const key of ['joinPoints', 'monthlyPoints', 'postCost', 'feedbackPoints']) {
