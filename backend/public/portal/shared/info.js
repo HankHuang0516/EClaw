@@ -4,22 +4,7 @@ let currentUser = null;
 let infoTabPicker = null;
 
 window.addEventListener('DOMContentLoaded', async () => {
-    // Soft auth check: show authenticated nav if logged in, public nav otherwise
-    try {
-        const data = await apiCall('GET', '/api/auth/session', null, { skip401Redirect: true });
-        if (data?.authenticated && data.user) {
-            currentUser = data.user;
-            window.currentUser = currentUser;
-            renderNav('info');
-            if (window._addAdminLink) window._addAdminLink();
-            const emailEl = document.getElementById('navEmail');
-            if (emailEl) emailEl.textContent = currentUser.email;
-        } else {
-            renderPublicNav('info');
-        }
-    } catch (e) {
-        renderPublicNav('info');
-    }
+    currentUser = await renderNavBySession('info');
     if (typeof renderFooter === 'function') renderFooter();
     if (typeof i18n !== 'undefined') i18n.apply();
 
@@ -93,11 +78,11 @@ window.addEventListener('DOMContentLoaded', async () => {
 
         const wrapper = document.createElement('label');
         wrapper.className = 'guide-mobile-picker';
-        wrapper.setAttribute('aria-label', 'Guide section picker');
 
         const label = document.createElement('span');
         label.className = 'guide-mobile-picker-label';
-        label.textContent = 'Guide section';
+        label.setAttribute('data-i18n', 'guide_section_label');
+        label.textContent = i18n.t('guide_section_label');
 
         const select = document.createElement('select');
         select.className = 'guide-mobile-select';
@@ -198,11 +183,11 @@ function buildInfoTabPicker(forceRebuild = false) {
 
     const wrapper = document.createElement('label');
     wrapper.className = 'info-tab-picker';
-    wrapper.setAttribute('aria-label', 'Info section picker');
 
     const label = document.createElement('span');
     label.className = 'info-tab-picker-label';
-    label.textContent = 'Info section';
+    label.setAttribute('data-i18n', 'info_section_label');
+    label.textContent = i18n.t('info_section_label');
 
     const select = document.createElement('select');
     select.className = 'info-tab-select';

@@ -102,3 +102,40 @@ describe('介紹頁只寫客人需要的', () => {
     expect(run({})).toBe('Google Play 和 App Store 都還沒上架。');
   });
 });
+
+describe('介紹頁的圖說', () => {
+  const pages = fs.readdirSync(path.join(root, 'guides')).filter(name => fs.existsSync(path.join(root, 'guides', name, 'index.html')));
+  const captions = html => [...html.matchAll(/<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/g)].map(match => visible(match[1]).trim());
+  const alts = html => [...html.matchAll(/<img\b[^>]*?\balt="([^"]*)"/g)].map(match => match[1]);
+
+  test('每張圖都說明在做什麼：圖說不是只有編號，alt 不是「宣傳圖 3」，同一頁不重複', () => {
+    expect(pages.length).toBeGreaterThan(10);
+    for (const page of pages) {
+      const html = guide(page);
+      const app = html.match(/<title>([^<｜|]+)/)[1].trim();
+      for (const text of captions(html)) {
+        const says = text.replace(/[\d\s·・/—-]+$/, ''); // 「浪浪地圖 · 01」拿掉編號只剩 App 名字，等於沒說
+        expect([page, text, says !== app && says.replace(/[^一-鿿]/g, '').length >= 4]).toEqual([page, text, true]);
+      }
+      for (const text of alts(html)) expect([page, text]).toEqual([page, expect.not.stringMatching(/^$|宣傳圖 ?\d|現行 App icon/)]);
+      expect([page, new Set(alts(html)).size]).toEqual([page, alts(html).length]);
+    }
+  });
+  test('浪浪地圖後三張的檔名和圖上的編號相反：照圖上的 05、06、07 排，圖說對到圖', () => {
+    const shown = [...guide('stray-map').matchAll(/promo\/straymap\/(\d\d)\.jpg"[^>]*><figcaption>([^<]*)/g)].map(match => [match[1], match[2]]);
+    expect(shown.map(([file]) => file)).toEqual(['01', '02', '03', '04', '07', '06', '05']);
+    expect(shown[4][1]).toContain('關鍵字');
+    expect(shown[5][1]).toContain('種類');
+    expect(shown[6][1]).toContain('我也看到牠');
+  });
+  test('不寫哪天查的、哪天改介紹', () => {
+    for (const page of pages) expect([page, visible(guide(page)).match(/介紹更新|\d{4}-\d{2}-\d{2} 查看/)]).toEqual([page, null]);
+  });
+  test('拾光：只說「家長」、不提後台帳戶、空間照實寫 1 TB', () => {
+    const html = guide('timehut'), text = visible(html);
+    expect(text).not.toMatch(/成人|大人|中央|管理者|無限|核對原工作|依實際畫面/);
+    expect(html).not.toContain('promo/timehut/03.jpg'); // 圖上寫「無限相簿空間」
+    expect(text).toContain('每個帳戶有 1 TB 空間');
+    expect(text).toContain('存放照片和影片的地方由我們準備');
+  });
+});

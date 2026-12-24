@@ -153,6 +153,7 @@
     <div id="footerContainer"></div>
     <script src="shared/api.js"></script>
     <script src="shared/nav.js"></script>
+    <script src="shared/public-nav.js"></script>
     <script src="shared/auth.js"></script>
     <script src="../shared/telemetry.js"></script>
     <script src="../shared/i18n.js"></script>
@@ -537,7 +538,7 @@
             window.addEventListener('DOMContentLoaded', () => {
                 const isEmbed = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
                 if (isEmbed) document.body.classList.add('embed-mode');
-                if (typeof renderNav === 'function') renderNav('settings');
+                renderNavBySession('settings');
                 if (typeof renderFooter === 'function') renderFooter();
                 if (typeof i18n !== 'undefined') i18n.apply();
 

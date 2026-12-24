@@ -151,7 +151,7 @@ describe('auth.js wiring (static analysis)', () => {
     test('auth.js keeps an explicit final redirect when every fallback fails', () => {
         // After iOS/Android fallbacks fail, auth.js must navigate to index.html
         // itself (api.js no longer does it for the /me probe).
-        expect(source).toMatch(/window\.location\.href\s*=\s*['"]index\.html['"]/);
+        expect(source).toMatch(/window\.location\.href\s*=\s*loginPageUrl\(/);
     });
 
     test('WebView device-mismatch guard re-logs into URL-param device', () => {
