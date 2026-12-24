@@ -304,7 +304,7 @@
             border-color: rgba(14, 165, 233, 0.55);
         }
 
-        .ob-demo-panel[data-state="complete"] {
+        .ob-demo-panel[data-state="done"] {
             border-color: rgba(16, 185, 129, 0.55);
         }
 
@@ -322,6 +322,12 @@
             min-height: 58px;
             background: rgba(124, 58, 237, 0.06);
             font-size: 12px;
+        }
+
+        .ob-demo-node.active {
+            border-style: solid;
+            border-color: #7c3aed;
+            background: rgba(124, 58, 237, 0.18);
         }
 
         .ob-demo-node strong {
@@ -376,8 +382,19 @@
             cursor: pointer;
         }
 
+        .ob-primary-btn[hidden] {
+            display: none;
+        }
+
         .ob-primary-btn:hover {
             background: #6d28d9;
+        }
+
+        /* Once the example has run, the next step is the one main button */
+        .ob-demo-panel[data-state="done"] #ob-run-demo {
+            border: 1px solid #7c3aed;
+            background: transparent;
+            color: var(--text);
         }
 
         .ob-primary-btn:disabled {
@@ -392,23 +409,6 @@
             gap: 14px;
             padding-top: 24px;
             border-top: 1px solid var(--card-border);
-        }
-
-        .ob-skip-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            font-size: 13px;
-            color: var(--text-secondary);
-            cursor: pointer;
-            user-select: none;
-        }
-
-        .ob-skip-row input[type="checkbox"] {
-            width: 16px;
-            height: 16px;
-            cursor: pointer;
-            accent-color: var(--accent, #7c3aed);
         }
 
         .ob-skip-btn {
@@ -442,15 +442,6 @@
         .ob-wizard-link:hover {
             color: #6d28d9;
             border-bottom-color: #6d28d9;
-        }
-
-        .ob-dismiss-hint {
-            font-size: 12px;
-            color: var(--text-secondary);
-            text-align: center;
-            margin: 0;
-            max-width: 360px;
-            line-height: 1.5;
         }
 
         @media (max-width: 720px) {
@@ -564,31 +555,34 @@
 
                 <div class="ob-demo-panel" id="ob-demo-panel" data-state="ready">
                     <div class="ob-demo-flow" aria-label="Agent collaboration demo">
-                        <div class="ob-demo-node"><strong data-i18n="onboarding_demo_user">You</strong><span id="ob-demo-user">Ask for one useful outcome</span></div>
+                        <div class="ob-demo-node"><strong data-i18n="onboarding_demo_user">You</strong><span id="ob-demo-user" data-i18n="onboarding_demo_ask_content">Write a launch post for my new product</span></div>
                         <div class="ob-demo-node"><strong data-i18n="onboarding_demo_planner">Planner agent</strong><span data-i18n="onboarding_demo_planner_desc">Breaks the task into steps</span></div>
                         <div class="ob-demo-node"><strong data-i18n="onboarding_demo_worker">Worker agent</strong><span data-i18n="onboarding_demo_worker_desc">Drafts the first result</span></div>
                         <div class="ob-demo-node"><strong data-i18n="onboarding_demo_reviewer">Reviewer agent</strong><span data-i18n="onboarding_demo_reviewer_desc">Checks quality and next actions</span></div>
                     </div>
-                    <div class="ob-demo-result" id="ob-demo-result" aria-live="polite">
+                    <div class="ob-demo-result" id="ob-demo-result" aria-live="polite" hidden>
                         <h3 data-i18n="onboarding_demo_result_title">First useful result</h3>
                         <p id="ob-demo-result-text" data-i18n="onboarding_demo_result_content">Launch post outline: problem → how EClaw coordinates agents → 3 proof points → CTA to try a free bot.</p>
                     </div>
-                    <div class="ob-demo-status" id="ob-demo-status" role="status" aria-live="polite">Ready: choose a workflow template, then run the preview.</div>
+                    <div class="ob-demo-status" id="ob-demo-status" role="status" aria-live="polite" data-i18n="onboarding_demo_status_ready">Pick an example, then run the preview.</div>
                     <div class="ob-quickwin-actions">
                         <button class="ob-primary-btn" type="button" id="ob-run-demo" aria-describedby="ob-demo-status" data-i18n="onboarding_quickwin_run">Run 30-sec preview</button>
-                        <a class="ob-primary-btn" id="ob-open-chat" href="/portal/chat.html?quickWin=content" data-i18n="onboarding_quickwin_continue">Continue this in chat</a>
+                        <a class="ob-primary-btn" id="ob-next" href="#ob-intent" data-i18n="onboarding_quickwin_setup" hidden>Next: connect your bot</a>
                     </div>
                 </div>
             </section>
 
-            <div class="ob-intent-heading" data-i18n="onboarding_intent_heading">What do you want to do first?</div>
+            <div class="ob-intent-heading" id="ob-intent" data-i18n="onboarding_intent_heading">What do you want to do first?</div>
 
             <div class="ob-grid" id="ob-grid">
+                <!-- Appears by itself while an official free bot is available, see showFreeBotTrack() in onboarding.js. -->
+                <template id="free-bot-track">
                 <a class="ob-card" href="#track-1" data-track="1">
                     <div class="ob-card-icon">🤖</div>
                     <div class="ob-card-title" data-i18n="onboarding_track1_title">Rent a free or official bot</div>
                     <div class="ob-card-desc" data-i18n="onboarding_track1_desc">The easiest way to get started — no payment required.</div>
                 </a>
+                </template>
 
                 <!-- Paused 2026-12-24: it asks people to top up, but nothing is listed for rent.
                      To restore: remove the "paused-rental-track" template tags here and in onboarding/wizard.html. -->
@@ -609,7 +603,7 @@
                 <a class="ob-card" href="#track-4" data-track="4">
                     <div class="ob-card-icon">🧠</div>
                     <div class="ob-card-title" data-i18n="onboarding_track4_title">Bind Claude channel</div>
-                    <div class="ob-card-desc" data-i18n="onboarding_track4_desc">Use your own Anthropic API key so bots answer via Claude.</div>
+                    <div class="ob-card-desc" data-i18n="onboarding_track4_desc">Use the Claude Code on your computer as your bot. A guide shows each step.</div>
                 </a>
 
                 <a class="ob-card" href="/portal/onboarding/hermes-coming-soon.html" data-track="5">
@@ -628,12 +622,7 @@
 
             <div class="ob-footer">
                 <a class="ob-wizard-link" href="/portal/onboarding/wizard.html" data-i18n="onboarding_wizard_link">Not sure? Take the 3-question wizard →</a>
-                <label class="ob-skip-row">
-                    <input type="checkbox" id="ob-dont-show" aria-label="Don't show this again">
-                    <span data-i18n="onboarding_dont_show_again">Don't show this again</span>
-                </label>
                 <button type="button" class="ob-skip-btn" id="ob-skip-btn" data-i18n="onboarding_skip_btn">Just explore for now</button>
-                <p class="ob-dismiss-hint" data-i18n="onboarding_dismiss_hint">You can reopen this guide anytime from Settings.</p>
             </div>
 
         </div>
@@ -646,80 +635,29 @@
         (function () {
             'use strict';
 
-            const DISMISS_KEY = 'eclaw_onboarding_dismissed';
             const LAST_SEEN_KEY = 'eclaw_onboarding_last_seen';
             let onboardingTutorialManager = null;
             let currentQuickWinTemplate = 'content';
 
 
-            const quickWinTemplates = {
-                content: {
-                    user: 'Draft a launch post in 30 seconds',
-                    selectedStatus: {
-                        en: 'Content creation selected. Run the preview to watch the handoff.',
-                        zh: '已選擇內容創作。執行預覽來看 agent 如何交接。'
-                    },
-                    runningStatus: {
-                        en: 'Running content creation preview...',
-                        zh: '正在執行內容創作預覽...'
-                    },
-                    resultKey: 'onboarding_demo_result_content',
-                    resultFallback: 'Launch post outline: problem → how EClaw coordinates agents → 3 proof points → CTA to try a free bot.'
-                },
-                code: {
-                    user: 'Review this pull request quickly',
-                    selectedStatus: {
-                        en: 'Code review selected. Run the preview to see the checklist form.',
-                        zh: '已選擇程式審查。執行預覽來看檢查清單如何成形。'
-                    },
-                    runningStatus: {
-                        en: 'Running code review preview...',
-                        zh: '正在執行程式審查預覽...'
-                    },
-                    resultKey: 'onboarding_demo_result_code',
-                    resultFallback: 'Code review checklist: verify auth boundaries, add regression tests, confirm CI gates, and note deployment risks.'
-                },
-                translate: {
-                    user: 'Localize this onboarding copy',
-                    selectedStatus: {
-                        en: 'Translation workflow selected. Run the preview to see the localization pass.',
-                        zh: '已選擇翻譯工作流。執行預覽來看在地化流程。'
-                    },
-                    runningStatus: {
-                        en: 'Running translation workflow preview...',
-                        zh: '正在執行翻譯工作流預覽...'
-                    },
-                    resultKey: 'onboarding_demo_result_translate',
-                    resultFallback: 'Translation plan: preserve product terms, adapt tone for Taiwan users, QA placeholders, and compare final strings side by side.'
-                }
-            };
+            const quickWinTemplates = ['content', 'code', 'translate'];
 
-            function tr(key, fallback) {
-                try {
-                    if (typeof i18n !== 'undefined' && i18n.t) {
-                        const value = i18n.t(key);
-                        if (value && value !== key) return value;
-                    }
-                } catch (_) { /* ignore */ }
-                return fallback;
+            // Texts carry their key, so they follow a language change.
+            function setText(el, key) {
+                el.setAttribute('data-i18n', key);
+                const text = typeof i18n !== 'undefined' ? i18n.t(key) : '';
+                if (text) el.textContent = text;
             }
 
-            function prefersZhStatus() {
-                const activeLang = (typeof i18n !== 'undefined' && i18n.lang) || (document.documentElement && document.documentElement.lang) || navigator.language || '';
-                const lang = String(activeLang).toLowerCase();
-                return lang === 'zh' || lang.startsWith('zh-');
+            function setDemoStatus(state) {
+                document.getElementById('ob-demo-panel').setAttribute('data-state', state);
+                setText(document.getElementById('ob-demo-status'), 'onboarding_demo_status_' + state);
+                document.getElementById('ob-demo-result').hidden = state !== 'done';
+                document.getElementById('ob-next').hidden = state !== 'done';
             }
 
-            function statusText(value) {
-                if (!value || typeof value === 'string') return value || '';
-                return prefersZhStatus() ? (value.zh || value.en || '') : (value.en || value.zh || '');
-            }
-
-            function setDemoStatus(message, state) {
-                const statusEl = document.getElementById('ob-demo-status');
-                const panel = document.getElementById('ob-demo-panel');
-                if (statusEl) statusEl.textContent = message;
-                if (panel && state) panel.setAttribute('data-state', state);
+            function setActiveNode(index) {
+                document.querySelectorAll('.ob-demo-node').forEach((node, i) => node.classList.toggle('active', i === index));
             }
 
             function setQuickWinProgress(step) {
@@ -731,20 +669,16 @@
             }
 
             function selectQuickWinTemplate(templateId, progressStep) {
-                const config = quickWinTemplates[templateId] || quickWinTemplates.content;
-                currentQuickWinTemplate = quickWinTemplates[templateId] ? templateId : 'content';
+                currentQuickWinTemplate = quickWinTemplates.includes(templateId) ? templateId : 'content';
                 document.querySelectorAll('[data-ob-template]').forEach((btn) => {
                     const isActive = btn.getAttribute('data-ob-template') === currentQuickWinTemplate;
                     btn.classList.toggle('active', isActive);
                     btn.setAttribute('aria-pressed', String(isActive));
                 });
-                const userEl = document.getElementById('ob-demo-user');
-                const resultEl = document.getElementById('ob-demo-result-text');
-                const chatLink = document.getElementById('ob-open-chat');
-                if (userEl) userEl.textContent = config.user;
-                if (resultEl) resultEl.textContent = tr(config.resultKey, config.resultFallback);
-                if (chatLink) chatLink.href = `/portal/chat.html?quickWin=${encodeURIComponent(currentQuickWinTemplate)}`;
-                setDemoStatus(statusText(config.selectedStatus), 'ready');
+                setText(document.getElementById('ob-demo-user'), 'onboarding_demo_ask_' + currentQuickWinTemplate);
+                setText(document.getElementById('ob-demo-result-text'), 'onboarding_demo_result_' + currentQuickWinTemplate);
+                setActiveNode(-1);
+                setDemoStatus('ready');
                 try { localStorage.setItem('eclaw_onboarding_quickwin_template', currentQuickWinTemplate); } catch (_) {}
                 setQuickWinProgress(progressStep || 1);
                 if (onboardingTutorialManager && progressStep >= 1) {
@@ -753,30 +687,32 @@
             }
 
             const trackRoutes = {
-                '1': '/portal/plaza.html?tour=track1',
+                '1': '/portal/dashboard.html#borrowCard',
                 '2': '/portal/community.html?tour=track2#rental',
                 '3': '/portal/settings.html?tour=track3#channelApiCard',
-                '4': '/portal/env-vars.html?tour=track4',
+                '4': '/portal/info.html#channel-plugins/claude-code-channel',
                 '5': '/portal/onboarding/hermes-coming-soon.html',
                 '6': '/arena/?tour=track6'
             };
 
-            function markOnboardingComplete(dismissed) {
-                if (dismissed) {
-                    localStorage.setItem(DISMISS_KEY, 'true');
-                }
+            function markOnboardingComplete() {
                 localStorage.setItem(LAST_SEEN_KEY, new Date().toISOString());
                 try {
                     fetch('/api/user/onboarding/mark-complete', {
                         method: 'POST',
                         credentials: 'include',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ dismissed: !!dismissed })
+                        body: JSON.stringify({ dismissed: false })
                     }).catch(() => {});
                 } catch (_) { /* ignore — server persistence is best-effort */ }
             }
 
-            function navigateHome() {
+            // A visitor goes to the home page: the dashboard would only show the login form.
+            async function lookAround() {
+                if (!(await window.Onboarding.currentUser())) {
+                    location.href = '/';
+                    return;
+                }
                 const dest = document.referrer && document.referrer.indexOf(location.origin) === 0 && !document.referrer.includes('/onboarding.html')
                     ? document.referrer
                     : '/portal/dashboard.html';
@@ -801,42 +737,49 @@
                     const route = trackRoutes[track];
                     if (route) {
                         e.preventDefault();
-                        markOnboardingComplete(false);
+                        markOnboardingComplete();
                         location.href = route;
                     }
                 });
 
 
                 document.querySelectorAll('[data-ob-template]').forEach((btn) => {
-                    btn.addEventListener('click', () => selectQuickWinTemplate(btn.getAttribute('data-ob-template'), 2));
+                    btn.addEventListener('click', () => {
+                        if (document.getElementById('ob-run-demo').disabled) return; // the example is still playing
+                        selectQuickWinTemplate(btn.getAttribute('data-ob-template'), 2);
+                    });
                 });
 
                 const runDemo = document.getElementById('ob-run-demo');
-                if (runDemo) {
-                    runDemo.addEventListener('click', () => {
-                        const config = quickWinTemplates[currentQuickWinTemplate] || quickWinTemplates.content;
-                        setQuickWinProgress(3);
-                        setDemoStatus(statusText(config.runningStatus), 'running');
-                        runDemo.disabled = true;
-                        setTimeout(() => {
-                            setQuickWinProgress(4);
-                            setDemoStatus(statusText({
-                                en: 'Preview complete. Continue in chat to use this workflow.',
-                                zh: '預覽完成。可帶到聊天繼續使用這個工作流。'
-                            }), 'complete');
-                            if (onboardingTutorialManager) onboardingTutorialManager.complete();
-                            runDemo.disabled = false;
-                        }, 650);
-                    });
-                }
+                runDemo.addEventListener('click', async () => {
+                    runDemo.disabled = true;
+                    setQuickWinProgress(2);
+                    setDemoStatus('running');
+                    for (let node = 0; node < 4; node++) { // the request, then each bot in turn
+                        setActiveNode(node);
+                        await new Promise((next) => setTimeout(next, 600));
+                    }
+                    setActiveNode(-1);
+                    setQuickWinProgress(4);
+                    setDemoStatus('done');
+                    if (onboardingTutorialManager) onboardingTutorialManager.complete();
+                    runDemo.disabled = false;
+                });
 
                 const savedQuickWin = localStorage.getItem('eclaw_onboarding_quickwin_template') || 'content';
                 selectQuickWinTemplate(savedQuickWin, 1);
 
                 document.getElementById('ob-skip-btn').addEventListener('click', () => {
-                    const dontShow = document.getElementById('ob-dont-show').checked;
-                    markOnboardingComplete(dontShow);
-                    navigateHome();
+                    markOnboardingComplete();
+                    lookAround();
+                });
+
+                window.Onboarding.showFreeBotTrack();
+                window.Onboarding.currentUser().then(window.Onboarding.hasBot).then((ready) => {
+                    if (!ready) return; // without a bot the chat has nobody in it
+                    const next = document.getElementById('ob-next');
+                    next.href = '/portal/chat.html';
+                    setText(next, 'onboarding_quickwin_continue');
                 });
             });
         })();

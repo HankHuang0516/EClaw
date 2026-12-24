@@ -3996,6 +3996,11 @@
         .chat-lightbox-caption {
             margin-top: 12px; color: #eee; font-size: 13px; text-align: center; max-width: 90vw;
         }
+    
+        /* The helper button used to sit on top of "Send" on phones */
+        @media (max-width: 768px) {
+            .ai-chat-fab { bottom: 172px; }
+        }
     </style>
     <link rel="canonical" href="https://eclawbot.com/portal/chat.html">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
@@ -4469,6 +4474,7 @@
         // ── State ──
         let allMessages = [];
         let boundEntities = [];
+        let hasNoBot = false; // known only after the entities were read
         let boundEntityIds = new Set();
         let currentFilter = 'all';
         // Fuzzy history-message search (card_bdc741f6). Case-insensitive, tokenized
@@ -5464,6 +5470,7 @@
                 const allEntities = data.entities || [];
                 // Use bound entities for target bar; fall back to all entities if none are bound
                 boundEntities = allEntities.filter(e => e.isBound);
+                hasNoBot = boundEntities.length === 0;
                 if (boundEntities.length === 0) boundEntities = allEntities;
                 boundEntityIds = new Set(boundEntities.map(e => e.entityId));
                 updateEntityMaps(boundEntities);
@@ -6942,18 +6949,21 @@
                 // Distinct empty state when an active search matched nothing
                 // (card_bdc741f6) — clearing the box restores the full list.
                 const isSearchEmpty = messageSearchTokens.length > 0;
+                // Nobody would answer: point to the ways to connect a bot instead of "send a message".
+                const noBot = !isSearchEmpty && hasNoBot;
                 const emptyIcon = isSearchEmpty ? '🔍' : '💬';
                 const emptyTitle = isSearchEmpty
                     ? (i18n.t('chat_search_no_results') || 'No matching messages found')
-                    : (i18n.t('chat_empty') || 'No messages yet');
+                    : noBot ? i18n.t('chat_no_bot_title') : (i18n.t('chat_empty') || 'No messages yet');
                 const emptyHint = isSearchEmpty
                     ? escapeHtml(messageSearchQuery)
-                    : (i18n.t('chat_empty_hint') || 'Send a message to start a conversation with your AI agents. Try saying hello! 👋');
+                    : noBot ? i18n.t('chat_no_bot_hint') : (i18n.t('chat_empty_hint') || 'Send a message to start a conversation with your AI agents. Try saying hello! 👋');
                 container.innerHTML = deepLinkMissingHtml + sysHiddenBannerHtml + `
                     <div class="chat-empty">
                         <div class="chat-empty-icon">${emptyIcon}</div>
                         <div class="chat-empty-title">${escapeHtml(emptyTitle)}</div>
                         <div class="chat-empty-hint">${escapeHtml(emptyHint)}</div>
+                        ${noBot && !document.body.classList.contains('embed-mode') ? `<a class="btn btn-primary" style="margin-top:16px" href="/portal/onboarding.html">${escapeHtml(i18n.t('dash_empty_guide_btn'))}</a>` : ''}
                     </div>`;
                 restoreChatScrollAnchor(container, scrollLock, { forceBottom: shouldFollowBottom });
                 return;

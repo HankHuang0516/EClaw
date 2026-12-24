@@ -137,17 +137,22 @@
                     data-i18n="hermes_coming_soon_back_wizard">Back to wizard</a>
             </div>
 
-            <a class="hcs-back" href="/portal/dashboard.html"
+            <a class="hcs-back" id="hcs-explore" href="/"
                 data-i18n="hermes_coming_soon_explore">Just explore for now →</a>
         </div>
     </main>
 
     <script src="/shared/i18n.js"></script>
+    <script src="/portal/onboarding/onboarding.js"></script>
     <script>
         (function () {
             'use strict';
             var SEEN_KEY = 'eclaw_tour_track5_seen';
             try { localStorage.setItem(SEEN_KEY, '1'); } catch (_) { /* storage blocked — ignore */ }
+            // Members go to their dashboard; it would only show a visitor the login form.
+            window.Onboarding.currentUser().then(function (user) {
+                if (user) document.getElementById('hcs-explore').href = '/portal/dashboard.html';
+            });
         })();
     </script>
 </body>
