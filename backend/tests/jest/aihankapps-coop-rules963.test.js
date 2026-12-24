@@ -9,6 +9,7 @@ const configSrc = fs.readFileSync(path.join(rulesDir, 'rules-config.js'), 'utf8'
 const board = fs.readFileSync(path.join(pub, 'coop-leaderboard', 'index.html'), 'utf8');
 const portfolio = fs.readFileSync(path.join(pub, 'index.html'), 'utf8');
 const catalog = fs.readFileSync(path.join(pub, 'app-catalog.json'), 'utf8');
+const rulesJs = fs.readFileSync(path.join(rulesDir, 'rules.js'), 'utf8');
 
 function loadConfig(src) {
   const sandbox = {};
@@ -63,5 +64,30 @@ describe('coop rules 963', () => {
     expect(portfolio).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
     expect(catalog).toContain('coop-leaderboard');
     expect(html).toContain('href="../"');
+  });
+
+  test('six config values generate wording, labels unified, five public fields', () => {
+    for (const key of ['stackJoinMonth', 'pointsCarryOver', 'starterFollowerThreshold', 'exitPointsVoid', 'leaderboardRemoveSameDay']) {
+      expect(html).toContain(`data-rule-text="${key}"`);
+      expect(rulesJs).toContain(key);
+    }
+    expect(html).toContain('data-rule="reviewersNeeded"');
+    // 總榜點數同來源、不寫死
+    expect(board).toContain('rules/rules-config.js');
+    for (const key of ['joinPoints', 'monthlyPoints', 'postCost', 'feedbackPoints']) {
+      expect(board).toContain(`data-rule="${key}"`);
+    }
+    expect(board).not.toMatch(/給 30 點|扣 10 點|\+3 點/);
+    // 標示兩種均接受（與 #958 代發/代寫對照）
+    for (const phrase of ['muse 協助發／muse 代發', 'muse 協助寫／muse 代寫', '兩種都接受', '不會因格式被退件']) {
+      expect(html).toContain(phrase);
+    }
+    // 五公開欄位含本月回饋則數（則數不是點數），入會同意同步
+    for (const phrase of ['名次、社員名稱、累積回饋點數、本月回饋則數、目前點數', '本月回饋則數是回饋的則數，不是點數', '入會即同意公開這五個欄位', '入會即同意公開名次、社員名稱、累積回饋點數、本月回饋則數與目前點數五個欄位']) {
+      expect(html).toContain(phrase);
+    }
+    // 作品集規章直接可點入口
+    expect(portfolio).toContain("rulesLink.href = 'coop-leaderboard/rules/'");
+    expect(portfolio).toContain('coop-rules-link');
   });
 });

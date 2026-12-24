@@ -41,13 +41,15 @@
   <section class="points" aria-label="點數規則">
     <h2>點數怎麼算</h2>
     <ul>
-      <li>入會先給 30 點（入會當月就是這 30 點，不另外再加 30 點）；之後每個月再加 30 點。點數沒用完可以累積。</li>
-      <li>投稿分享一篇扣 10 點。</li>
-      <li>給別人一則合格回饋 +3 點。</li>
+      <li>入會先給 <span data-rule="joinPoints">30</span> 點（<span data-rule-text="stackJoinMonth">入會當月不疊加（入會那個月只給一次，不會變成兩份）</span>）；之後每個月再加 <span data-rule="monthlyPoints">30</span> 點。<span data-rule-text="pointsCarryOver">點數沒用完可以累積，不會歸零</span>。</li>
+      <li>投稿分享一篇扣 <span data-rule="postCost">10</span> 點。</li>
+      <li>給別人一則合格回饋 +<span data-rule="feedbackPoints">3</span> 點。</li>
     </ul>
-    <p class="privacy">總榜只放社員名稱和數字，不放臉書名稱、連結、頭像和付費狀態。</p>
+    <p class="privacy">總榜公開五個欄位：名次、社員名稱、累積回饋點數、本月回饋則數（則數不是點數）、目前點數；不放臉書名稱、連結、頭像和付費狀態。</p>
   </section>
 </main>
+<script src="./rules/rules-config.js?v=1224"></script>
+<script src="./rules/rules.js?v=1224"></script>
 <script src="./coop-leaderboard.js?v=1224c"></script>
 </body>
 </html>

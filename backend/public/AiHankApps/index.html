@@ -1280,6 +1280,15 @@
         const desc = document.createElement('p');
         desc.className = 'desc';
         desc.textContent = app.desc;
+        if (app.communityId === 'coop-leaderboard') {
+          const rulesLink = document.createElement('a');
+          rulesLink.className = 'guide-link coop-rules-link';
+          rulesLink.href = 'coop-leaderboard/rules/';
+          rulesLink.textContent = '看規章正本';
+          rulesLink.setAttribute('aria-label', 'Muse 共好圈：看規章正本');
+          desc.appendChild(document.createTextNode(' '));
+          desc.appendChild(rulesLink);
+        }
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';
