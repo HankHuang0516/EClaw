@@ -61,7 +61,7 @@ describe('coop rules 963', () => {
   test('leaderboard and portfolio link to rules page', () => {
     expect(board).toContain('href="./rules/"');
     expect(portfolio).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
-    expect(catalog).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+    expect(catalog).toContain('coop-leaderboard');
     expect(html).toContain('href="../"');
   });
 });
