@@ -13,7 +13,9 @@
  * 沖銷驗證（複審必修2）：reversal/refund 必須帶 reverses，且原筆存在、同會員、
  * 型別與金額相符、原筆只被沖銷一次；錯誤沖銷不計、不發布錯帳並回報異常。
  * 同 ID 衝突（複審必修3）：先檢查所有同 ID 筆是否完全一致（含 status），
- * 不一致全不計，再排除不合格筆；不可留一筆當合格。
+ * 不一致全不計，再排除不合格筆；不可留一筆當合格。status 缺欄（可信來源
+ * 合法）與明確 status:null（不合法）須區分（probe3）。
+ * refund 只有已扣點 spend 可退，預留沖銷是 release（probe3）。
  * 公開輸出只含名次、社員自填名稱、三項數字，不含會員代號/原始流水/臉書/
  * 退回/申訴/違規。壞資料不默認合格：不計並列入 inconsistencies 回報。
  * #937 流水本身無 status（append 即成立）；只有可信後端來源
@@ -62,8 +64,10 @@ function validate(members, entries, opts) {
     const fingerprint = JSON.stringify([
       normId(e.memberId), e.type, e.delta,
       e.at instanceof Date ? e.at.getTime() : String(e.at),
-      e.reverses === undefined ? null : normId(e.reverses),
-      e.status === undefined ? null : e.status,
+      // 缺欄與明確 null 是不同值（probe3）：缺欄用哨兵，null 保留 null，
+      // fingerprint 不得都變 null，否則合法筆排前會掩蓋不合法筆。
+      e.reverses === undefined ? '__absent__' : normId(e.reverses),
+      e.status === undefined ? '__absent__' : e.status,
     ]);
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push({ e, fingerprint });
@@ -125,8 +129,8 @@ function validate(members, entries, opts) {
     if (e.type === 'reversal') {
       if (!['grant', 'feedback'].includes(orig.type)) { fail('reversal original type'); continue; }
       if (e.delta !== -orig.delta) { fail('reversal amount mismatch'); continue; }
-    } else { // refund：退回投稿扣點，原筆須為 spend/reserve 且金額相等
-      if (!['spend', 'reserve'].includes(orig.type)) { fail('refund original type'); continue; }
+    } else { // refund：只有已扣點 spend 可 refund；預留沖銷是 release（probe3）
+      if (orig.type !== 'spend') { fail('refund original type'); continue; }
       if (e.delta !== orig.delta) { fail('refund amount mismatch'); continue; }
     }
     if (e.at < orig.at) { fail('reversal before original'); continue; }
