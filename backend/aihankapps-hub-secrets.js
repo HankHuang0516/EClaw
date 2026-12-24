@@ -15,6 +15,10 @@
 // The read-only observer (duet-ro) and the administrator's browser session are refused: this answers values, and a
 // browser has no use for them. A wrong, disabled or reissued passcode is 401 SECRETS_UNAUTHORIZED, like the mailbox.
 //
+// Payment card values (a name containing `card`) are answered only to the identities in CARD_READERS (Hank 2026-12-24:
+// 「信用卡暫時給1/10 其他可以開放所有muse讀」). Everyone else gets 403 SECRETS_NOT_ALLOWED and does not see those names in the
+// list. Every other name stays readable by all the identities above. To let another muse register accounts, add it here.
+//
 // Guards: `AIHANKAPPS_HUB_SECRETS_DISABLED=1` turns the whole route off (503); 30 reads a minute per identity (429);
 // every answer is `Cache-Control: no-store`; each read is one log line (who, method, name, status code, time) and the
 // value is never logged. An empty value counts as not set.
@@ -26,8 +30,13 @@ const PREFIX = 'hank_muse_';
 const NAME = /^hank_muse_[a-z0-9_]{1,54}$/;
 const PER_MINUTE = 30, MINUTE = 60000;
 const REFUSED = new Set([mailbox.READ_ONLY]);
+const CARD_NAME = /card/;
+const CARD_READERS = new Set(['muse-1', 'muse-10']);
 
 const nameOk = name => typeof name === 'string' && NAME.test(name);
+// Whether this identity may read this name. Checked before the environment is looked at, so a refused caller cannot tell
+// whether a card value is set.
+const mayRead = (agent, name) => !CARD_NAME.test(name) || CARD_READERS.has(agent);
 // The value of one allowed name, or null. The pattern is checked first, so no other variable is ever looked at.
 function valueOf(env, name) {
     if (!nameOk(name) || !Object.prototype.hasOwnProperty.call(env, name)) return null;
@@ -60,12 +69,13 @@ function mount(router, { secret, version, disabled, env = process.env, now = Dat
         else if (++rate.count > PER_MINUTE) return reply(req, res.set('Retry-After', '60'), 429, 'SECRETS_RATE');
         return next();
     });
-    api.get('/', (req, res) => send(req, res, 200, { success: true, prefix: PREFIX, names: namesOf(env) }));
+    api.get('/', (req, res) => send(req, res, 200, { success: true, prefix: PREFIX, names: namesOf(env).filter(name => mayRead(req.secretsAgent, name)) }));
     api.all('/', (req, res) => reply(req, res.set('Allow', 'GET, HEAD'), 405, 'SECRETS_METHOD'));
     api.get('/:name', (req, res) => {
         const name = req.params.name;
         if (!nameOk(name)) return reply(req, res, 400, 'SECRETS_NAME');
         req.secretsName = name;
+        if (!mayRead(req.secretsAgent, name)) return reply(req, res, 403, 'SECRETS_NOT_ALLOWED');
         const value = valueOf(env, name);
         if (value === null) return reply(req, res, 404, 'SECRETS_NOT_SET');
         return send(req, res, 200, { success: true, name, value });
@@ -75,4 +85,4 @@ function mount(router, { secret, version, disabled, env = process.env, now = Dat
     router.use('/secrets', api);
 }
 
-module.exports = { PREFIX, NAME, PER_MINUTE, nameOk, valueOf, namesOf, disabledOf, mount };
+module.exports = { PREFIX, NAME, PER_MINUTE, CARD_READERS, mayRead, nameOk, valueOf, namesOf, disabledOf, mount };

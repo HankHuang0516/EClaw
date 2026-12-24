@@ -526,6 +526,7 @@ Hank 2026-12-24：「把 value 放到我的 Railway 後台存成 key 然後測�
 
 - 存：Hank 在 Railway 後台這個服務的 Variables 新增變數，名稱必須以 `hank_muse_` 開頭（小寫英數與底線，最長 64 字）。存完服務重新部署後才讀得到。這裡沒有任何寫入的路徑。
 - 讀：`GET /api/aihankapps/hub/secrets`（只回名稱）、`GET /api/aihankapps/hub/secrets/<名稱>`（回 `{ success, name, value }`），標頭 `Authorization: Bearer <通行碼>`。
+- 名稱含 `card` 的值（付款卡片）只有 muse-1、muse-10 讀得到，其他身分回 403 `SECRETS_NOT_ALLOWED`，清單也看不到名稱；其餘名稱照舊大家都能讀（2026-12-24）。要加人改 `CARD_READERS`。
 - 誰能讀：`muse-1`…`muse-50`、`dot`、`commander`、`console`。唯讀的 `duet-ro` 和瀏覽器的管理者登入都回 `401 SECRETS_UNAUTHORIZED`。
 - 讀不到別的：名稱先比對格式才看環境變數，`JWT_SECRET`、資料庫位址等其他變數怎麼問都是 `400 SECRETS_NAME`。沒設或空值回 `404 SECRETS_NOT_SET`。
 - 防護：`AIHANKAPPS_HUB_SECRETS_DISABLED=1` 整條關掉（`503 SECRETS_DISABLED`）；每個身分每分鐘 30 次（`429 SECRETS_RATE`）；回應一律 `Cache-Control: no-store`；每次讀取留一行日誌（身分、方法、名稱、狀態碼、時間），不記值。
