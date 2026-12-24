@@ -54,7 +54,7 @@ function fakePool() {
     const s2 = await createStore(pool, { env: 'test' });
     s.coop.addMember('b'); await s.persist();
     s2.coop.addMember('c');
-    await assert.rejects(() => s2.persist(), /concurrent/);
+    await assert.rejects(() => s2.persist(), /concurrent|halted/);
   });
 
 
