@@ -53,6 +53,25 @@ describe('hub secrets read', () => {
         expect((await get(client, '/hank_muse_missing', 'muse-1')).body).toEqual({ success: false, error: 'SECRETS_NOT_SET' });
         expect((await get(client, '/hank_muse_empty', 'muse-1')).status).toBe(404);
     });
+    test('card values only for muse-1 and muse-10; every other name for all', async () => {
+        const env = { hank_muse_card1: 'c-one', hank_muse_card3: 'c-three', hank_muse_my_card: 'c-my', hank_muse_mail: 'm-ail' };
+        const { client, lines } = build(env);
+        for (const id of ['muse-1', 'muse-10']) {
+            expect((await get(client, '/hank_muse_card1', id)).body).toEqual({ success: true, name: 'hank_muse_card1', value: 'c-one' });
+            expect((await get(client, '', id)).body.names).toEqual(['hank_muse_card1', 'hank_muse_card3', 'hank_muse_mail', 'hank_muse_my_card']);
+        }
+        for (const id of ['muse-2', 'muse-11', 'muse-50', 'dot', 'commander', 'console']) {
+            for (const name of ['hank_muse_card1', 'hank_muse_card3', 'hank_muse_my_card', 'hank_muse_card_not_set']) {
+                const res = await get(client, '/' + name, id);
+                expect([id, name, res.status, res.body]).toEqual([id, name, 403, { success: false, error: 'SECRETS_NOT_ALLOWED' }]);
+            }
+            expect((await get(client, '', id)).body.names).toEqual(['hank_muse_mail']);
+            expect((await get(client, '/hank_muse_mail', id)).body.value).toBe('m-ail');
+        }
+        expect((await client.head('/api/aihankapps/hub/secrets/hank_muse_card1').set('Authorization', 'Bearer ' + pass('muse-2'))).status).toBe(403);
+        expect(lines.join('\n')).toContain('muse-2 GET hank_muse_card1 403');
+        expect(lines.join('\n')).not.toMatch(/c-one|c-three|c-my|m-ail/);
+    });
     test('who may read', async () => {
         const { client, lines } = build(ENV(), { disabled: new Set(['muse-9']) });
         for (const id of ['muse-1', 'muse-50', 'dot', 'commander', 'console']) expect((await get(client, '/hank_muse_test', id)).status).toBe(200);
