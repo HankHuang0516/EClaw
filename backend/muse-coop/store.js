@@ -46,6 +46,8 @@ function idempotencyKey(e) {
 
 async function createStore(pool, { env, config, policy } = {}) {
   if (!['test', 'prod'].includes(env)) throw new Error('env must be explicitly test or prod');
+  if (policy) for (const k of ['accumulate', 'stackJoinMonth'])
+    if (policy[k] != null && typeof policy[k] !== 'boolean') throw new Error('policy.' + k + ' must be boolean or null');
   await pool.query(SCHEMA);
   const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
   let version = rows.length ? Number(rows[0].version) : 0;
@@ -53,14 +55,18 @@ async function createStore(pool, { env, config, policy } = {}) {
   let halted = null;
   async function reconcileEntries() {
     const { rows: er } = await pool.query(
-      'SELECT entry_id, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
-    const byId = new Map(er.map(r => [Number(r.entry_id), r.payload]));
+      'SELECT entry_id, delta, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
+    const byId = new Map(er.map(r => [Number(r.entry_id), r]));
     const mismatches = [];
+    const ledgerIds = new Set(coop.ledger().map(e => e.id));
     for (const e of coop.ledger()) {
       const stored = byId.get(e.id);
-      if (stored && JSON.stringify(stored) !== JSON.stringify(e))
-        mismatches.push({ entryId: e.id, state: e, entries: stored });
+      if (!stored) { const maxStored = er.length ? Math.max(...er.map(r => Number(r.entry_id))) : 0; if (e.id <= maxStored) mismatches.push({ entryId: e.id, kind: 'missing_mirror' }); continue; }
+      if (JSON.stringify(stored.payload) !== JSON.stringify(e) || Number(stored.delta) !== e.delta)
+        mismatches.push({ entryId: e.id, state: e, entries: stored.payload });
     }
+    for (const r of er) if (!ledgerIds.has(Number(r.entry_id)))
+      mismatches.push({ entryId: Number(r.entry_id), kind: 'extra_mirror' });
     if (mismatches.length) halted = { reason: 'state_entries_mismatch', mismatches };
     return mismatches;
   }
@@ -92,7 +98,11 @@ async function createStore(pool, { env, config, policy } = {}) {
       version = nextVersion;
       return { ok: true, version };
     } catch (err) {
-      await client.query('ROLLBACK');
+      try { await client.query('ROLLBACK'); } catch (_) {}
+      // Candidate isolation: discard uncommitted in-memory state, reload DB truth.
+      const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
+      version = rows.length ? Number(rows[0].version) : 0;
+      coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
       throw err;
     } finally { client.release(); }
   }
@@ -114,18 +124,22 @@ async function createStore(pool, { env, config, policy } = {}) {
       const t = new Date(new Date(e.at).getTime() + 8 * 3600 * 1000);
       joinPeriod[e.memberId] = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
     }
+    const periods = [];
+    { let [y, mo] = period.split('-').map(Number);
+      for (let i = 0; i < 24; i++) { periods.unshift(`${y}-${String(mo).padStart(2, '0')}`); mo--; if (!mo) { mo = 12; y--; } } }
     for (const [memberId, m] of state.members) {
       if (m.left) { skipped++; continue; }
-      // 值班裁決 stackJoinMonth=false: join 30 is that month's quota.
-      if ((!policy || policy.stackJoinMonth === false) && joinPeriod[memberId] === period) { skipped++; continue; }
-      const r = coop.grantMonthly(memberId, period);
-      if (r.ok) granted++; else skipped++;
+      for (const per of periods) {
+        if (joinPeriod[memberId] && per <= joinPeriod[memberId]) continue;
+        const r = coop.grantMonthly(memberId, per);
+        if (r.ok) granted++;
+      }
     }
     await persist(actor, 'monthly_grant', period, period);
     return { period, granted, skipped };
   }
 
-  return { coop, persist, runMonthly, reconcileEntries, env,
+  return { get coop() { return coop; }, persist, runMonthly, reconcileEntries, env,
     get version() { return version; }, get halted() { return halted; },
     // Read-only supervisor view: public whitelist only, no mutation surface.
     readonlyView() {
