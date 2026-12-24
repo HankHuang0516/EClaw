@@ -77,7 +77,7 @@ describe('#958 coop spells', () => {
     expect(html).toContain('coop-spells.js');
     // 總榜回歸：原區塊還在
     expect(html).toContain('點數總榜');
-    expect(html).toContain('還沒有人上榜');
+    expect(html).toContain('總榜正在接資料');
   });
   test('Dot 退修：平台允許方式與獨立貼用停手條件', () => {
     const s = buildSpells(fake);
@@ -105,19 +105,35 @@ describe('#958 coop spells', () => {
       expect(s[i]).toContain('規則不明確時也只給我草稿');
     }
   });
-  test('Dot 二退：複製世代與文字快照，過期結果忽略', () => {
-    const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
-    expect(js).toMatch(/var token = \+\+copyToken/);
-    expect(js).toMatch(/token === copyToken && b\.text\.textContent === text/);
-    expect(js).toMatch(/copyToken\+\+/);
+  // 12/24 Dot：四段一次只做一個複製，不再背景補寫剪貼簿 → 真的跑一遍可控制先後的剪貼簿
+  function page(write) {
+    const el = {};
+    const mk = id => (el[id] = { id, value: '', textContent: '', disabled: false, hidden: false, on: {}, addEventListener(k, f) { this.on[k] = f; } });
+    ['spellName', 'spellPage', 'spellTopic', 'spellHint', ...[1, 2, 3, 4].flatMap(n => ['spellText' + n, 'spellCopy' + n])].forEach(mk);
+    const document = { getElementById: id => el[id], createElement: () => ({ style: {}, setAttribute() {}, select() {} }), body: { appendChild() {}, removeChild() {} }, execCommand: () => false };
+    new Function('document', 'navigator', 'module', 'setTimeout', 'clearTimeout', fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8'))(document, { clipboard: { writeText: write } }, undefined, () => 1, () => {});
+    el.spellName.value = '測試'; el.spellPage.value = 'https://www.facebook.com/x'; el.spellTopic.value = '親子'; el.spellName.on.input();
+    return el;
+  }
+  test('複製途中四顆按鈕都不接受新的複製，「叫它停」不會被蓋掉', async () => {
+    const calls = []; let done;
+    const el = page(text => { calls.push(text); return new Promise(r => { done = r; }); });
+    el.spellCopy3.on.click(); el.spellCopy4.on.click();
+    expect(calls).toHaveLength(1);
+    for (const n of [1, 2, 3, 4]) expect(el['spellCopy' + n].disabled).toBe(true);
+    done(); await new Promise(r => setImmediate(r));
+    expect(el.spellCopy3.textContent).toBe('已複製');
+    el.spellCopy4.on.click(); expect(calls[1]).toBe(el.spellText4.textContent);
+    done(); await new Promise(r => setImmediate(r));
+    expect(calls).toHaveLength(2); // 沒有任何背景補寫
+    expect(el.spellCopy4.textContent).toBe('已複製'); expect(el.spellCopy3.textContent).toBe('複製');
   });
-  test('Dot 三退：複製權杖全四段共享，過期不 fallback 不覆寫', () => {
-    const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
-    // 權杖宣告在 blocks 迴圈外（四段共用），不是每顆按鈕各自一份
-    expect(js).toMatch(/var copyToken = 0;/);
-    expect(js).not.toMatch(/b\.gen/);
-    // 過期成功覆寫剪貼簿時還原最新成功內容
-    expect(js).toMatch(/lastCopied\.token > token/);
-    expect(js).toMatch(/navigator\.clipboard\.writeText\(lastCopied\.text\)/);
+  test('被瀏覽器拒絕、備用也失敗：顯示失敗；途中改欄位不顯示舊結果', async () => {
+    let el = page(() => Promise.reject(new Error('x')));
+    el.spellCopy1.on.click(); await new Promise(r => setImmediate(r));
+    expect(el.spellCopy1.textContent).toBe('複製失敗，請選取文字手動複製'); expect(el.spellCopy1.disabled).toBe(false);
+    let done; el = page(() => new Promise(r => { done = r; }));
+    el.spellCopy1.on.click(); el.spellTopic.value = '美食'; el.spellTopic.on.input(); done(); await new Promise(r => setImmediate(r));
+    expect(el.spellCopy1.textContent).toBe('複製');
   });
 });
