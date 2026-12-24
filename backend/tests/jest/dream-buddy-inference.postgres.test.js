@@ -57,8 +57,8 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     const usage = async (id = 'owner') => (await pool.query(
         'SELECT COALESCE(SUM(messages_used),0)::int AS n FROM app_bot_quota WHERE device_id=$1', [id])).rows[0].n;
     const count = async table => (await pool.query(`SELECT COUNT(*)::int AS n FROM ${table}`)).rows[0].n;
-    const enqueue = async (body = {}, id = 'owner') => {
-        const response = await submit(body, id);
+    const enqueue = async (body = {}, id = 'owner', server = app) => {
+        const response = await submit(body, id, server);
         expect(response.status).toBe(200);
         return response.body;
     };
@@ -607,5 +607,106 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             if (oldToken === undefined) delete process.env.DREAM_BUDDY_WORKER_TOKEN;
             else process.env.DREAM_BUDDY_WORKER_TOKEN = oldToken;
         }
+    });
+
+    // ---- #988 step 2: Muse narrow entry ----
+    const MUSE_TOKEN = 'synthetic-muse-token-0123456789abcdef';
+    const museApp = (overrides = {}) => makeApp({
+        museToken: () => MUSE_TOKEN, museEnabled: () => true, ...overrides });
+    const muse = (method, path, server, token = MUSE_TOKEN) => request(server)[method](PREFIX + path)
+        .set('Authorization', 'Bearer ' + token);
+
+    test('#988 public pending-count returns count only, never guest content, and kill switch forces 0', async () => {
+        const server = museApp();
+        await enqueue({}, 'owner', server);
+        const res = await request(server).get(PREFIX + '/muse/pending-count');
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true, enabled: true, pending: true, count: 1 });
+        expect(JSON.stringify(res.body)).not.toContain('synthetic private dream');
+        const off = museApp({ museEnabled: () => false });
+        const offRes = await request(off).get(PREFIX + '/muse/pending-count');
+        expect(offRes.body).toEqual({ success: true, enabled: false, pending: false, count: 0 });
+        expect((await muse('get', '/muse/next', off)).status).toBe(403);
+    });
+
+    test('#988 muse claim is one job, 60s deadline, raw timestamps; wrong/worker token rejected', async () => {
+        const server = museApp();
+        const job = await enqueue({}, 'owner', server);
+        expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
+        expect((await muse('get', '/muse/next', server, 'x'.repeat(40))).status).toBe(403);
+        const claim = await muse('get', '/muse/next', server);
+        expect(claim.status).toBe(200);
+        expect(claim.body.jobId).toBe(job.jobId);
+        expect(claim.body.deadlineAt - claim.body.claimedAt).toBe(60_000);
+        expect(claim.body.enqueuedAt).toBe(START);
+        expect(claim.body.prompt).toContain('<<<USER_DREAM_DATA>>>');
+        // One at a time: second claim finds nothing queued.
+        expect((await muse('get', '/muse/next', server)).status).toBe(204);
+        clock += 10_000;
+        const done = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+            .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: 'muse reply' });
+        expect(done.status).toBe(200);
+        expect(done.body.submittedAt - claim.body.claimedAt).toBe(10_000);
+        // Duplicate delivery idempotent, exactly one bot reply.
+        const dup = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+            .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: 'second reply' });
+        expect(dup.body.idempotent).toBe(true);
+        expect(await count('chat_messages')).toBe(2);
+        expect(await usage()).toBe(1);
+    });
+
+    test('#988 muse reply over 2000 chars and empty reply are rejected without writing', async () => {
+        const server = museApp();
+        const job = await enqueue({}, 'owner', server);
+        const claim = (await muse('get', '/muse/next', server)).body;
+        for (const reply of ['x'.repeat(2001), '   ']) {
+            const res = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+                .send({ leaseToken: claim.leaseToken, status: 'completed', reply });
+            expect(res.status).toBe(400);
+        }
+        expect(await count('chat_messages')).toBe(1); // user message only
+    });
+
+    test('#988 after 60s muse deadline job falls back to MiniMax, late muse reply refused, one reply, no refund', async () => {
+        const server = museApp();
+        const job = await enqueue({}, 'owner', server);
+        const claim = (await muse('get', '/muse/next', server)).body;
+        clock += 60_001;
+        // Maintenance on the count endpoint requeues for MiniMax.
+        const pending = await request(server).get(PREFIX + '/muse/pending-count');
+        expect(pending.body.count).toBe(1);
+        const late = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+            .send({ leaseToken: claim.leaseToken, status: 'completed', reply: 'too late' });
+        expect(late.status).toBe(409);
+        expect(late.body.error).toBe('lease_expired_fallback');
+        const minimaxLease = await lease();
+        expect(minimaxLease.jobId).toBe(job.jobId);
+        expect((await result(minimaxLease)).status).toBe(200);
+        expect(await count('chat_messages')).toBe(2);
+        expect(await usage()).toBe(1); // charged once, never refunded/duplicated
+        expect((await status(job.jobId)).body.status).toBe('completed');
+    });
+
+    test('#988 muse reported failure requeues for MiniMax without refund; expiry after that refunds once', async () => {
+        const server = museApp();
+        const job = await enqueue({}, 'owner', server);
+        const claim = (await muse('get', '/muse/next', server)).body;
+        const failed = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
+            .send({ leaseToken: claim.leaseToken, status: 'failed' });
+        expect(failed.body.status).toBe('requeued');
+        expect(await usage()).toBe(1);
+        clock += 181_000;
+        expect((await status(job.jobId)).body.status).toBe('failed');
+        expect(await usage()).toBe(0); // refunded exactly once
+        expect((await status(job.jobId)).body.status).toBe('failed');
+        expect(await usage()).toBe(0);
+    });
+
+    test('#988 muse token equal to worker token is refused (no shared capability)', async () => {
+        const server = museApp({ museToken: () => WORKER_TOKEN });
+        await enqueue({}, 'owner', server);
+        expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
+        const pending = await request(server).get(PREFIX + '/muse/pending-count');
+        expect(pending.body.enabled).toBe(false);
     });
 });
