@@ -203,7 +203,7 @@
     <string name="no_rules">Nessuna regola</string>
     <string name="add_soul">+ Aggiungi anima</string>
     <string name="no_souls">Nessuna anima definita</string>
-    <string name="mission_choose_from_template">從模板選擇</string>
+    <string name="mission_choose_from_template">Scegli da un modello</string>
     <string name="mission_soul_gallery_title">Modelli di anima</string>
     <string name="mission_rule_gallery_title">Modelli di regole</string>
     <string name="mission_template_by">di %s</string>

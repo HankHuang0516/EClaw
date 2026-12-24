@@ -1,0 +1,57 @@
+name: i18n Language CI
+
+# Every text must be written in the language of its dictionary (web, bot introductions, Android, iOS).
+# It has its own workflow because the dictionaries belong to three apps with their own path filters.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/public/shared/i18n.js'
+      - 'backend/public/portal/bot/backstories/**'
+      - 'backend/public/portal/featured-bot/**'
+      - 'backend/i18n/**'
+      - 'backend/scripts/i18n-language-check.js'
+      - 'backend/scripts/i18n-english-baseline.json'
+      - 'app/src/main/res/values*/strings.xml'
+      - 'ios-app/i18n/**'
+      - '.github/workflows/i18n-language-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/public/shared/i18n.js'
+      - 'backend/public/portal/bot/backstories/**'
+      - 'backend/public/portal/featured-bot/**'
+      - 'backend/i18n/**'
+      - 'backend/scripts/i18n-language-check.js'
+      - 'backend/scripts/i18n-english-baseline.json'
+      - 'app/src/main/res/values*/strings.xml'
+      - 'ios-app/i18n/**'
+      - '.github/workflows/i18n-language-ci.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  language:
+    name: Texts are in their own language
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            backend/public/shared
+            backend/public/portal/bot
+            backend/public/portal/featured-bot
+            backend/i18n
+            backend/scripts
+            app/src/main/res
+            ios-app/i18n
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node backend/scripts/i18n-language-check.js

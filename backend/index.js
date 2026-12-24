@@ -1105,6 +1105,11 @@ app.get('/portal/rental-monitor.html', (req, res) => {
     res.redirect(301, '/portal/admin/rental-monitor.html');
 });
 
+// Hermes was "coming soon" until 2026-12-25. It can be connected now, so old links open its guide.
+app.get('/portal/onboarding/hermes-coming-soon.html', (req, res) => {
+    res.redirect(301, '/portal/info.html#channel-plugins/hermes-channel');
+});
+
 app.use('/mission', assetVersions.pages(PUBLIC_DIR));
 app.use('/mission', express.static(path.join(__dirname, 'public'), {
     etag: true,
@@ -1604,6 +1609,15 @@ function getCrossSpeakRemaining(deviceId, entityId) {
 // Official bot pool (loaded from DB on startup)
 const officialBots = {};
 
+// A bot with a retirement_reason stays out of service until an admin clears it. Releasing its last
+// user must not put it back in the pool: that is how the free bot retired in #5590 came back.
+const isOfficialBotOutOfService = (bot) => Boolean(bot && (bot.retirement_reason || bot.status === 'disabled'));
+const releasedOfficialBotStatus = (bot) => (isOfficialBotOutOfService(bot) ? 'disabled' : 'available');
+const isRetiredFreeBotBinding = (binding) => {
+    const bot = binding && officialBots[binding.bot_id];
+    return Boolean(bot && bot.bot_type === 'free' && bot.retirement_reason);
+};
+
 // ============================================
 // DATA PERSISTENCE (Fix for Bug #2: Survive Railway Redeployment)
 // PostgreSQL with file-based fallback
@@ -1730,7 +1744,7 @@ async function initPersistence() {
                 const entity = device?.entities?.[staleEntityId];
                 if (!entity || !entity.isBound) {
                     console.log(`[Startup Cleanup] Releasing stale bot ${bot.bot_id}: device ${staleDeviceId} E${staleEntityId} no longer bound`);
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -1847,7 +1861,7 @@ setInterval(async () => {
         for (const binding of expired) {
             const bot = officialBots[binding.bot_id];
             if (bot) {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -6521,7 +6535,7 @@ app.get('/api/admin/bots', adminAuth, adminCheck, async (req, res) => {
                         console.log(`[Admin] Auto-cleanup stale bot ${r.bot_id}: device ${r.assigned_device_id} E${eId} no longer bound`);
                         const bot = officialBots[r.bot_id];
                         if (bot) {
-                            bot.status = 'available';
+                            bot.status = releasedOfficialBotStatus(bot);
                             bot.assigned_device_id = null;
                             bot.assigned_entity_id = null;
                             bot.assigned_at = null;
@@ -6531,7 +6545,7 @@ app.get('/api/admin/bots', adminAuth, adminCheck, async (req, res) => {
                         delete officialBindingsCache[bindCacheKey];
                         if (usePostgreSQL) await db.removeOfficialBinding(r.assigned_device_id, eId);
                         // Update row for response
-                        r.status = 'available';
+                        r.status = bot ? bot.status : 'available';
                         r.assigned_device_id = null;
                         r.assigned_entity_id = null;
                         r.assigned_at = null;
@@ -9785,6 +9799,7 @@ app.get('/api/entities', async (req, res) => {
                     level: entity.level || 1,
                     publicCode: entity.publicCode || null,
                     bindingType: entity.bindingType || null,
+                    freeBotRetired: isRetiredFreeBotBinding(officialBindingsCache[getBindingCacheKey(deviceId, i)]),
                     channelAccountId: entity.channelAccountId || null,
                     channelProvider: (entity.bindingType === 'channel' && entity.channelAccountId)
                         ? (providerByAccountId.get(entity.channelAccountId) || null)
@@ -12127,7 +12142,7 @@ app.delete('/api/entity', async (req, res) => {
         const bot = officialBots[officialBinding.bot_id];
         if (bot) {
             if (bot.bot_type === 'personal') {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -12137,7 +12152,7 @@ app.delete('/api/entity', async (req, res) => {
                 delete officialBindingsCache[bindCacheKey];
                 const remainingBindings = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
                 if (remainingBindings.length === 0) {
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -12249,7 +12264,7 @@ app.delete('/api/device/entity', async (req, res) => {
         const bot = officialBots[officialBinding.bot_id];
         if (bot) {
             if (bot.bot_type === 'personal') {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -12260,7 +12275,7 @@ app.delete('/api/device/entity', async (req, res) => {
                 delete officialBindingsCache[bindCacheKey]; // remove first before counting
                 const remainingBindings = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
                 if (remainingBindings.length === 0) {
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -12664,13 +12679,13 @@ app.delete('/api/device/entity/:entityId/permanent', async (req, res) => {
             if (bot) {
                 if (bot.bot_type === 'free') {
                     // Release free bot back to available
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                 } else if (bot.bot_type === 'personal' && bot.assigned_device_id === deviceId) {
                     bot.assigned_entity_id = null;
                     bot.assigned_device_id = null;
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                 }
                 if (usePostgreSQL) await db.saveOfficialBot(bot);
             }
@@ -13931,6 +13946,8 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
                 // monitor doesn't page a benign timeout (card_52ee8e0c et al.).
                 console.log(`[Push] ⏳ Device ${deviceId} Entity ${eId}: push timeout — bot may reply async via /api/transform`);
                 serverLog('info', 'client_push', `Entity ${eId} push timeout (async-uncertain)`, { deviceId, entityId: eId, metadata: { webhookUrl: entity.webhook?.url } });
+            } else if (pushResult.reason === 'free_bot_retired') {
+                serverLog('info', 'client_push', `Entity ${eId} is on a retired free bot, nothing sent`, { deviceId, entityId: eId });
             } else {
                 console.warn(`[Push] ✗ Failed to push to Device ${deviceId} Entity ${eId}: ${pushResult.reason}`);
                 serverLog('warn', 'client_push', `Entity ${eId} push failed: ${pushResult.reason}`, { deviceId, entityId: eId, metadata: { webhookUrl: entity.webhook?.url } });
@@ -18006,6 +18023,10 @@ app.post('/api/admin/official-bot/register', async (req, res) => {
         return res.status(400).json({ success: false, error: 'botType must be "free" or "personal"' });
     }
 
+    if (officialBots[botId] && officialBots[botId].retirement_reason) {
+        return res.status(409).json({ success: false, error: 'This bot is retired. Clear its retirementReason first (PUT /api/admin/official-bot/:botId).' });
+    }
+
     // Generate botSecret if not provided
     const crypto = require('crypto');
     const effectiveBotSecret = botSecret || crypto.randomBytes(16).toString('hex');
@@ -18073,7 +18094,9 @@ app.put('/api/admin/official-bot/:botId', adminAuth, adminCheck, async (req, res
     if (webhookUrl) bot.webhook_url = webhookUrl;
     if (token) bot.token = token;
     if (sessionKeyTemplate !== undefined) bot.session_key_template = sessionKeyTemplate;
-    if (status && ['available', 'assigned', 'disabled'].includes(status)) bot.status = status;
+    // Back to 'available' only once the retirement reason is cleared, in this request or before it.
+    const staysRetired = retirementReason === undefined ? bot.retirement_reason : retirementReason;
+    if (status && ['available', 'assigned', 'disabled'].includes(status)) bot.status = staysRetired ? 'disabled' : status;
     if (setupUsername !== undefined) bot.setup_username = setupUsername || null;
     if (setupPassword !== undefined) bot.setup_password = setupPassword || null;
     if (displayName !== undefined) bot.display_name = displayName || null;
@@ -18221,7 +18244,7 @@ function evaluateOfficialBindingReuse(binding, device, entityId, opts = {}) {
     if (!bot) return { ...base, valid: false, reason: 'bot_missing' };
     if (requestedBotType && botType !== requestedBotType) return { ...base, valid: false, reason: 'bot_type_mismatch' };
     if (requestedBotId && botId !== requestedBotId) return { ...base, valid: false, reason: 'bound_to_different_bot' };
-    if (bot.status === 'disabled') return { ...base, valid: false, reason: 'bot_disabled' };
+    if (isOfficialBotOutOfService(bot)) return { ...base, valid: false, reason: 'bot_disabled' };
     if (!entity || !entity.isBound) return { ...base, valid: false, reason: 'entity_not_bound' };
     if (!entity.botSecret) return { ...base, valid: false, reason: 'entity_missing_bot_secret' };
     if (!entity.webhook) return { ...base, valid: false, reason: 'entity_missing_webhook' };
@@ -18256,7 +18279,7 @@ async function autoUnbindEntity(deviceId, eId, device) {
         // Release the bot back to pool
         const bot = officialBots[binding.bot_id];
         if (bot && bot.bot_type === 'personal') {
-            bot.status = 'available';
+            bot.status = releasedOfficialBotStatus(bot);
             bot.assigned_device_id = null;
             bot.assigned_entity_id = null;
             bot.assigned_at = null;
@@ -18266,7 +18289,7 @@ async function autoUnbindEntity(deviceId, eId, device) {
             delete officialBindingsCache[cacheKey];
             const remaining = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
             if (remaining.length === 0) {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -18303,14 +18326,14 @@ app.get('/api/official-borrow/status', async (req, res) => {
     }
 
     // Count free bots
-    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && b.status !== 'disabled');
+    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && !isOfficialBotOutOfService(b));
     const freeAvailable = freeBots.length > 0;
 
     // Count available personal bots (0 when the monthly plan is closed; see official-personal-borrow-flag.js)
     const personalEnabled = personalBorrowFlag.isPersonalBorrowEnabled();
     const personalBots = Object.values(officialBots).filter(b => b.bot_type === 'personal');
-    const personalAvailable = personalEnabled ? personalBots.filter(b => b.status === 'available').length : 0;
-    const personalTotal = personalEnabled ? personalBots.filter(b => b.status !== 'disabled').length : 0;
+    const personalAvailable = personalEnabled ? personalBots.filter(b => b.status === 'available' && !isOfficialBotOutOfService(b)).length : 0;
+    const personalTotal = personalEnabled ? personalBots.filter(b => !isOfficialBotOutOfService(b)).length : 0;
 
     // Get bindings for this device
     let bindings = [];
@@ -18341,7 +18364,7 @@ app.get('/api/official-borrow/status', async (req, res) => {
             if (staleBinding) {
                 const bot = officialBots[staleBinding.bot_id];
                 if (bot && bot.bot_type === 'personal') {
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -18424,7 +18447,7 @@ app.get('/api/official-borrow/binding-status', async (req, res) => {
  * List available free bots with active binding counts for user selection.
  */
 app.get('/api/official-borrow/free-bots', (req, res) => {
-    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && b.status !== 'disabled');
+    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && !isOfficialBotOutOfService(b));
 
     const bots = freeBots.map(bot => {
         // Count active bindings for this bot (only where entity is still bound)
@@ -18442,9 +18465,7 @@ app.get('/api/official-borrow/free-bots', (req, res) => {
             displayName: bot.display_name || bot.bot_id,
             modelName: bot.model_name || null,
             activeBindings,
-            status: bot.status,
-            // Set when its host is about to close: the new user guide does not send anybody to it.
-            retiring: Boolean(bot.retirement_reason)
+            status: bot.status
         };
     });
 
@@ -18541,6 +18562,24 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
         });
     }
 
+    // Find a free bot (user-selected or auto-assign). This comes before the override below: when there
+    // is nothing to bind, the entity and whatever is bound to it stay as they are.
+    let freeBot;
+    if (botId) {
+        freeBot = officialBots[botId];
+        if (!freeBot || freeBot.bot_type !== 'free') {
+            return res.status(400).json({ success: false, error: 'Invalid botId: not a free bot' });
+        }
+        if (isOfficialBotOutOfService(freeBot)) {
+            return res.status(400).json({ success: false, error: 'This bot is currently disabled', code: 'free_bot_retired' });
+        }
+    } else {
+        freeBot = Object.values(officialBots).find(b => b.bot_type === 'free' && !isOfficialBotOutOfService(b));
+    }
+    if (!freeBot) {
+        return res.status(404).json({ success: false, error: 'No free bot available' });
+    }
+
     // Override mode: auto-unbind if entity already has a binding
     const entity = device.entities[eId];
     if (entity && entity.isBound) {
@@ -18567,23 +18606,6 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
     });
     if (existingFreeBinding) {
         return res.status(400).json({ success: false, error: `每個裝置僅限借用一個免費版 (已綁定 Entity #${existingFreeBinding.entity_id})` });
-    }
-
-    // Find a free bot (user-selected or auto-assign)
-    let freeBot;
-    if (botId) {
-        freeBot = officialBots[botId];
-        if (!freeBot || freeBot.bot_type !== 'free') {
-            return res.status(400).json({ success: false, error: 'Invalid botId: not a free bot' });
-        }
-        if (freeBot.status === 'disabled') {
-            return res.status(400).json({ success: false, error: 'This bot is currently disabled' });
-        }
-    } else {
-        freeBot = Object.values(officialBots).find(b => b.bot_type === 'free' && b.status !== 'disabled');
-    }
-    if (!freeBot) {
-        return res.status(404).json({ success: false, error: 'No free bot available' });
     }
 
     // Handshake with an org/entity scoped session so a stale gateway session from
@@ -18786,7 +18808,7 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
     }
 
     // Find first available personal bot
-    const personalBot = Object.values(officialBots).find(b => b.bot_type === 'personal' && b.status === 'available');
+    const personalBot = Object.values(officialBots).find(b => b.bot_type === 'personal' && b.status === 'available' && !isOfficialBotOutOfService(b));
     if (!personalBot) {
         return res.status(404).json({ success: false, error: 'sold_out', message: 'No personal bots available' });
     }
@@ -18991,7 +19013,7 @@ app.post('/api/official-borrow/unbind', async (req, res) => {
     const bot = officialBots[binding.bot_id];
     if (bot) {
         if (bot.bot_type === 'personal') {
-            bot.status = 'available';
+            bot.status = releasedOfficialBotStatus(bot);
             bot.assigned_device_id = null;
             bot.assigned_entity_id = null;
             bot.assigned_at = null;
@@ -19002,7 +19024,7 @@ app.post('/api/official-borrow/unbind', async (req, res) => {
             delete officialBindingsCache[cacheKey]; // remove first before counting
             const remainingBindings = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
             if (remainingBindings.length === 0) {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -19137,6 +19159,10 @@ app.post('/api/entity/refresh', async (req, res) => {
         const bot = officialBots[binding.bot_id];
         if (!bot) {
             return res.status(404).json({ success: false, error: 'Official bot no longer exists', webhookBroken: true });
+        }
+
+        if (isRetiredFreeBotBinding(binding)) {
+            return res.json({ success: false, error: 'This free bot is no longer in service', code: 'free_bot_retired' });
         }
 
         // Personal bot: verify still assigned to this device
@@ -21021,6 +21047,10 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
     let effectiveSessionKey = sessionKey;
     const bindCacheKey = getBindingCacheKey(deviceId, entity.entityId);
     const officialBinding = officialBindingsCache[bindCacheKey];
+    if (isRetiredFreeBotBinding(officialBinding)) {
+        // Its host is gone. chat.html tells the owner, so no error text goes on the entity.
+        return { pushed: false, reason: 'free_bot_retired' };
+    }
     if (officialBinding && officialBinding.session_key) {
         effectiveSessionKey = officialBinding.session_key;
     }

@@ -80,6 +80,23 @@
         .outbox-banner-icon { font-size: 14px; line-height: 1; }
         .outbox-banner-text { line-height: 1.3; }
 
+        /* The bot being written to was a free one that is out of service */
+        .retired-bot-notice {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px 12px;
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--card-border);
+            background: var(--input-bg);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .retired-bot-notice[hidden] { display: none; }
+        .retired-bot-notice p { flex: 1 1 220px; margin: 0; }
+        .retired-bot-notice a { min-height: 44px; display: inline-flex; align-items: center; }
+        body.embed-mode .retired-bot-notice a { display: none; } /* the apps have their own way to add a bot */
+
         /* Outbox bubble states — spec acceptance #4 (card_751775f0). */
         .msg-outbox { cursor: pointer; }
         .msg-outbox .msg-outbox-spinner,
@@ -1447,10 +1464,10 @@
         }
 
         .btn-send {
-            width: 44px;
+            min-width: 44px;
             height: 44px;
-            border-radius: 50%;
-            padding: 0;
+            border-radius: 22px;
+            padding: 0 6px; /* "Envoyer" is wider than the circle */
             display: flex;
             align-items: center;
             justify-content: center;
@@ -4098,6 +4115,11 @@
                 <span class="outbox-banner-text" id="outboxBannerText"></span>
             </div>
 
+            <div class="retired-bot-notice" id="retiredBotNotice" role="status" hidden>
+                <p dir="auto" data-i18n="chat_free_bot_retired">This free bot is no longer in service and will not reply. Connect your own bot to keep chatting.</p>
+                <a class="btn btn-primary btn-sm" href="/portal/onboarding.html" data-i18n="chat_free_bot_retired_btn">See how to connect one</a>
+            </div>
+
             <!-- Messages Area -->
             <div class="chat-messages-wrapper">
                 <div class="greet-banner" id="greetBanner" style="display:none" role="status"></div>
@@ -5891,6 +5913,13 @@
             const selected = getSelectedTargets();
             localStorage.setItem('chat_last_targets', selected.local.join(','));
             localStorage.setItem('chat_last_contact_targets', selected.contacts.join(','));
+            renderRetiredBotNotice(selected.local);
+        }
+
+        // A free bot that was taken out of service will not answer: say so before the message is written.
+        function renderRetiredBotNotice(selectedIds) {
+            document.getElementById('retiredBotNotice').hidden =
+                !boundEntities.some(e => e.freeBotRetired && selectedIds.includes(e.entityId));
         }
 
         function getSelectedTargets() {

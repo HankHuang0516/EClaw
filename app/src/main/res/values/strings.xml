@@ -298,7 +298,7 @@
     <string name="no_souls">No souls defined</string>
 
     <!-- Soul/Rule Template Gallery -->
-    <string name="mission_choose_from_template">從模板選擇</string>
+    <string name="mission_choose_from_template">Choose from templates</string>
     <string name="mission_soul_gallery_title">Soul Templates</string>
     <string name="mission_rule_gallery_title">Rule Templates</string>
     <string name="mission_template_by">by %s</string>

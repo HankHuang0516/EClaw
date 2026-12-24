@@ -14,7 +14,8 @@ const source = fs.readFileSync(path.join(__dirname, '../../index.js'), 'utf8');
 const routeStart = source.indexOf("app.get('/api/admin/bots',");
 const routeEnd = source.indexOf('// GET /api/admin/invite/clicks', routeStart);
 if (routeStart < 0 || routeEnd < 0) throw new Error('Admin bot route boundaries not found');
-const routeSource = source.slice(routeStart, routeEnd);
+const helpers = source.match(/const isOfficialBotOutOfService = [\s\S]*?const releasedOfficialBotStatus = .*\n/)[0];
+const routeSource = helpers + source.slice(routeStart, routeEnd);
 
 function makeHarness({ usePostgreSQL = true } = {}) {
     const rows = [

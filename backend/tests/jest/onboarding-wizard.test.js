@@ -69,7 +69,7 @@ describe('Wizard routing + state', () => {
         expect(html).toMatch(/track2:\s*'\/portal\/community\.html\?tour=track2#rental'/);
         expect(html).toMatch(/track3:\s*'\/portal\/settings\.html\?tour=track3[^']*'/);
         expect(html).toMatch(/track4:\s*'\/portal\/info\.html#channel-plugins\/claude-code-channel'/);
-        expect(html).toMatch(/hermes:\s*'\/portal\/onboarding\/hermes-coming-soon\.html'/);
+        expect(html).toMatch(/hermes:\s*'\/portal\/info\.html#channel-plugins\/hermes-channel'/);
         expect(html).toMatch(/track6:\s*'\/arena\/\?tour=track6'/);
         expect(html).toMatch(/dashboard:\s*'\/portal\/dashboard\.html'/);
     });

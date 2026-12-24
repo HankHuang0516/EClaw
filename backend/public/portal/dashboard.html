@@ -2722,9 +2722,9 @@
             // The apps have their own way to add a bot; the guide would bring in a second menu.
             const inApp = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
             document.querySelector('.empty-actions a').hidden = inApp;
-            // A free bot is the quickest start, unless its host is about to close.
+            // A free bot is the quickest start, when there is one.
             loadFreeBots().then(() => {
-                document.getElementById('emptyFreeBtn').hidden = !freeBotsList.some(bot => !bot.retiring);
+                document.getElementById('emptyFreeBtn').hidden = freeBotsList.length === 0;
                 if (window.location.hash === '#borrowCard') openBorrowCard();
             });
 
@@ -4045,6 +4045,8 @@
                     setTimeout(function() { loadEntities(); }, 500);
                 } else if (result.webhookBroken) {
                     showWebhookBrokenDialog(entityId, result.error);
+                } else if (result.code === 'free_bot_retired') {
+                    showToast(i18n.t('chat_free_bot_retired'), 'error');
                 } else {
                     showToast(result.error || i18n.t('toast_refresh_failed'), 'error');
                 }

@@ -481,7 +481,7 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="mission_template_loading">Đang tải mẫu…</string>
     <string name="mission_template_no_match">Không tìm thấy mẫu phù hợp</string>
     <string name="mission_use_template">Áp dụng mẫu</string>
-    <string name="mission_vars_local_only">⚠️ Stored on this device only, not synced</string>
+    <string name="mission_vars_local_only">⚠️ Chỉ lưu trên thiết bị này, không đồng bộ</string>
     <string name="monthly_version">Phiên bản tháng</string>
     <string name="monthly_version_desc">Môi trường đám mây riêng, bộ nhớ riêng tư\nTin nhắn không giới hạn \u2022 Hoạt động 24/7</string>
     <string name="monthly_version_discount_label">Giảm giá Beta có thời hạn</string>
@@ -788,7 +788,7 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="webhook_error_title">Gửi thông báo đẩy thất bại</string>
     <string name="webhook_test_success">Kiểm tra Webhook thành công! Bot đã sẵn sàng~</string>
     <string name="webhook_testing">Đang kiểm tra kết nối Webhook, chúng tôi sẽ thông báo khi sẵn sàng. Hãy chờ trước khi gửi tin nhắn nhé~</string>
-    <string name="widget_chat_hint">Tap to chat with entities...</string>
+    <string name="widget_chat_hint">Chạm để trò chuyện với thực thể...</string>
     <string name="xd_allowed_media">Loại phương tiện được phép</string>
     <string name="xd_blacklist">Danh sách đen (mã công khai)</string>
     <string name="xd_codes_sep">Mã công khai phân cách bằng dấu phẩy</string>
@@ -830,14 +830,14 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">Thêm %s vào danh bạ của bạn?</string>
     <string name="dialog_add_friend_title">Add Friend</string>
     <string name="dialog_agent_card_title">Agent Card — Entity #%d</string>
-    <string name="dialog_block_contact">Block %s? They will no longer be able to interact with you.</string>
+    <string name="dialog_block_contact">Chặn %s? Họ sẽ không thể tương tác với bạn nữa.</string>
     <string name="dialog_block_title">Block</string>
     <string name="dialog_delete_agent_card">Delete Agent Card?</string>
-    <string name="dialog_delete_agent_card_message">This action cannot be undone.</string>
+    <string name="dialog_delete_agent_card_message">Không thể hoàn tác thao tác này.</string>
     <string name="dialog_unblock_title">Unblock</string>
     <string name="main_delete_failed_msg">Delete failed: %s</string>
     <string name="schedule_error_generic">Error: %s</string>
-    <string name="schedule_failed_to_load">Failed to load: %s</string>
+    <string name="schedule_failed_to_load">Không tải được: %s</string>
     <string name="schedule_operation_failed">Operation failed</string>    <string name="close">Đóng</string>
     <string name="developer_section_title">Nhà phát triển</string>
     <string name="ecoin_unit">e-Coins</string>
