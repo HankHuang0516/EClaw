@@ -117,7 +117,8 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       rejectedBy: sub.rejectedBy || null,
       rejectedAt: sub.rejectedAt || null,
       rejectReason: sub.rejectReason || null,
-      ...((((world.assignments || {}).backfillProvenance || {})[workId]) || {}),
+      ...(((((world.assignments || {}).backfillProvenance || {})[`submission:${workId}`]
+        || ((world.assignments || {}).backfillProvenance || {})[workId])) || {}),
     }));
   }
   function roster(coop, world) {
@@ -280,7 +281,7 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
         // 未刊出/已退回稿拒加回饋點（Dot 必修3）
         if (!task || submissionStatus(coop, task.workId) !== 'approved')
           return err(409, 'work_not_published');
-        const res = coop.approveFeedback(seg[1], identity.id);
+        const res = coop.approveFeedback(seg[1], identity.id, isId(body && body.reason) ? body.reason.slice(0, 200) : null);
         if (!res.ok) return err(409, res.reason);
         return ok({});
       }).then(async (out) => out.status === 403 ? deny(identity, 'approve', 'forbidden') : out);
@@ -344,6 +345,9 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       // 補登逐筆對回 #954（Dot 必修3）：原始手記來源連結與事件時間必填保存
       if (!isId(b.sourceUrl) || !isId(b.occurredAt) || Number.isNaN(Date.parse(b.occurredAt)))
         return err(400, 'source_url_and_occurred_at_required');
+      // 合格回饋補登必記核准理由（Dot event23513 必修2），缺理由拒絕不加點
+      if (b.kind === 'feedback' && b.approved && !(isId(b.reason) && b.reason.trim()))
+        return err(400, 'reason_required');
       return mutate(identity, `backfill:${b.kind || ''}`,
         { reason: isId(b.reason) ? b.reason.slice(0, 200) : `backfill ${b.kind || ''}`,
           sourceId: (isId(b.sourceUrl) && b.sourceUrl.slice(0, 500))
@@ -352,36 +356,54 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           world.assignments.backfillProvenance = world.assignments.backfillProvenance || {};
           const provenance = { sourceUrl: b.sourceUrl.slice(0, 500), occurredAt: b.occurredAt,
             reviewedBy: identity.id, reviewReason: isId(b.reason) ? b.reason.slice(0, 200) : null };
+          const recordedAt = new Date(now()).toISOString();
+          const at = new Date(b.occurredAt).toISOString();
+          // 證據不可覆寫（Dot event23513 必修1）：鍵＝事件類型＋穩定識別鍵；
+          // 原樣重送冪等，內容衝突拒絕並保留原證據。
+          const claimProvenance = (key) => {
+            const prev = world.assignments.backfillProvenance[key];
+            if (prev) {
+              const same = prev.sourceUrl === provenance.sourceUrl
+                && prev.occurredAt === provenance.occurredAt
+                && (prev.reviewReason || null) === provenance.reviewReason
+                && prev.reviewedBy === provenance.reviewedBy;
+              return same ? null : err(409, 'source_conflict');
+            }
+            world.assignments.backfillProvenance[key] = provenance;
+            return null;
+          };
           if (b.kind === 'join') {
             if (!isId(b.memberId)) return err(400, 'member_required');
             const prevMeta = world.memberMeta[b.memberId] || {};
-            // 缺名新會員拒絕，不得悄悄成為公開總榜缺列（Dot 必修3）
             if (!prevMeta.displayName && !(isId(b.displayName) && b.displayName.trim()))
               return err(400, 'display_name_required');
-            world.assignments.backfillProvenance[b.memberId] = provenance;
-            // 來源衝突重送不修改原筆（Dot 必修3）
             if (isId(b.displayName) && prevMeta.displayName
               && prevMeta.displayName !== b.displayName.slice(0, 60))
               return err(409, 'source_conflict');
+            const conflict = claimProvenance(`join:${b.memberId}`);
+            if (conflict) return conflict;
             if (isId(b.displayName) && !prevMeta.displayName)
               world.memberMeta[b.memberId] = { ...prevMeta,
                 displayName: b.displayName.slice(0, 60),
                 memberCode: isId(b.memberCode) ? b.memberCode : prevMeta.memberCode };
-            const r = coop.addMember(b.memberId);
+            // 歷史入會按原始時間歸月、保留寫入時間（必修3）
+            const r = coop.addMember(b.memberId, { at, recordedAt });
             return ok({ duplicate: !r.ok });
           }
           if (b.kind === 'submission') {
             if (!isId(b.memberId) || !isId(b.workId)) return err(400, 'member_work_required');
-            world.assignments.backfillProvenance[b.workId] = provenance;
+            if (b.approved && !isId(b.reason)) return err(400, 'reason_required');
+            const conflict = claimProvenance(`submission:${b.workId}`);
+            if (conflict) return conflict;
             const prevStatus = submissionStatus(coop, b.workId);
-            const s = coop.submit({ memberId: b.memberId, workId: b.workId });
+            const s = coop.submit({ memberId: b.memberId, workId: b.workId, at, recordedAt });
             if (s.status === 'rejected_duplicate_work' || s.status === 'rejected_not_author')
               return err(409, 'source_conflict');
             if (prevStatus && b.approved && prevStatus !== 'approved')
               return err(409, 'source_conflict');
             if (s.status === 'queued' && b.approved) {
-              if (!isId(b.reason)) return err(400, 'reason_required');
-              const a = coop.approveSubmission(b.workId, { reviewer: 'muse-1', reason: b.reason });
+              const a = coop.approveSubmission(b.workId,
+                { reviewer: 'muse-1', reason: b.reason, at, recordedAt });
               if (!a.ok) return err(409, a.reason);
               return ok({ status: 'approved', approvedAt: a.approvedAt });
             }
@@ -390,8 +412,8 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           if (b.kind === 'feedback') {
             if (!isId(b.memberId) || !isId(b.workId) || !isId(b.commentId))
               return err(400, 'ids_required');
-            world.assignments.backfillProvenance[b.commentId] = provenance;
-            // 未刊出/已退回稿拒加點；不任意 registerWork 代造刊出（Dot 必修3）
+            const conflict = claimProvenance(`feedback:${b.commentId}`);
+            if (conflict) return conflict;
             if (submissionStatus(coop, b.workId) !== 'approved')
               return err(409, 'work_not_published');
             const prevFb = (() => { try {
@@ -400,10 +422,11 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
             if (prevFb && (prevFb[1].memberId !== b.memberId || prevFb[1].workId !== b.workId))
               return err(409, 'source_conflict');
             const f = coop.submitFeedback({ memberId: b.memberId, workId: b.workId,
-              commentId: b.commentId, text: b.text || '' });
+              commentId: b.commentId, text: b.text || '', at });
             if (!f.ok && f.reason !== 'duplicate') return err(409, f.reason);
             if (b.approved) {
-              const a = coop.approveFeedback(b.commentId, 'muse-1');
+              const a = coop.approveFeedback(b.commentId, 'muse-1', b.reason.slice(0, 200),
+                { at, recordedAt });
               if (!a.ok && a.reason !== 'not_pending') return err(409, a.reason);
               return ok({ duplicate: !f.ok, approved: a.ok });
             }

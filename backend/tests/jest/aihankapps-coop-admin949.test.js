@@ -53,7 +53,7 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
       { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '內容合格' });
     expect(r.body.duplicate).toBe(true);
     const fb = { kind: 'feedback', memberId: 'b', workId: 'w1', commentId: 'c1',
-      authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true };
+      authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true, reason: '回饋合格' };
     r = await call(svc, M1, 'POST', '/backfill', fb); expect(r.body.approved).toBe(true);
     r = await call(svc, M1, 'POST', '/backfill', fb); expect(r.body.duplicate).toBe(true);
     const subs = await call(svc, H, 'GET', '/submissions');
@@ -149,7 +149,7 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
     await call(x.svc, M1, 'POST', '/backfill',
       { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '合格' });
     await call(x.svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
-      commentId: 'c1', authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true });
+      commentId: 'c1', authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true, reason: '回饋合格' });
     return x;
   }
   test('1+2 停核持久化跨重啟、summary 誠實、下一核准被擋', async () => {
@@ -174,7 +174,7 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
     expect(r.status).toBe(403);
     await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1' });
     r = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
-      commentId: 'c1', authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true });
+      commentId: 'c1', authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true, reason: '回饋合格' });
     expect(r.status).toBe(409);
     let roster = (await call(svc, H, 'GET', '/roster')).body.members;
     expect(roster.find(m => m.memberId === 'b').available).toBe(30);
@@ -245,5 +245,76 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
       occurredAt: '2026-12-20T10:00:00+08:00', reviewedBy: 'muse-1', reviewReason: '合格' });
     const roster = await call(svc, H, 'GET', '/roster');
     expect(roster.body.members.find(m => m.memberId === 'n1').displayName).toBe('小名');
+  });
+});
+
+describe('#949 Dot event23513 四反例', () => {
+  const fbText = '這篇整理得很清楚，步驟照做就成功了，謝謝分享';
+  async function seed2() {
+    const x = await setup();
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙' });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
+      approved: true, reason: '合格', sourceUrl: 'https://example.test/original',
+      occurredAt: '2026-12-20T10:00:00+08:00' });
+    return x;
+  }
+  test('9 同一投稿重送不同來源/時間/理由拒絕保留原證據，原樣冪等', async () => {
+    const { svc } = await seed2();
+    let r = await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
+      approved: true, reason: '改過的理由', sourceUrl: 'https://example.test/changed',
+      occurredAt: '2026-12-21T10:00:00+08:00' });
+    expect(r.status).toBe(409);
+    let subs = (await call(svc, H, 'GET', '/submissions')).body.submissions;
+    expect(subs[0].sourceUrl).toBe('https://example.test/original');
+    expect(subs[0].occurredAt).toBe('2026-12-20T10:00:00+08:00');
+    expect(subs[0].reviewReason).toBe('合格');
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
+      approved: true, reason: '合格', sourceUrl: 'https://example.test/original',
+      occurredAt: '2026-12-20T10:00:00+08:00' });
+    expect(r.status).toBe(200); expect(r.body.duplicate).toBe(true);
+  });
+  test('10 不同事件類型同 ID 不互相覆寫證據', async () => {
+    const { svc } = await seed2();
+    const r = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
+      commentId: 'w1', text: fbText, approved: true, reason: '回饋合格',
+      sourceUrl: 'https://example.test/comment', occurredAt: '2026-12-20T11:00:00+08:00' });
+    expect(r.status).toBe(200);
+    const subs = (await call(svc, H, 'GET', '/submissions')).body.submissions;
+    expect(subs[0].sourceUrl).toBe('https://example.test/original');
+  });
+  test('11 合格回饋補登缺核准理由拒絕不加點', async () => {
+    const { svc } = await seed2();
+    const r = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
+      commentId: 'c9', text: fbText, approved: true });
+    expect(r.status).toBe(400);
+    const roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    expect(roster.find(m => m.memberId === 'b').available).toBe(30);
+    const ok = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
+      commentId: 'c9', text: fbText, approved: true, reason: '回饋合格' });
+    expect(ok.status).toBe(200);
+    const ledger = (await call(svc, H, 'GET', '/ledger')).body.ledger;
+    expect(ledger.find(e => e.type === 'feedback').reason).toBe('回饋合格');
+  });
+  test('12 歷史入會按原始時間歸月、保留寫入時間、跨月回饋統計正確', async () => {
+    const { svc, store } = await setup();
+    const nov = { occurredAt: '2026-11-30T10:00:00+08:00', sourceUrl: 'https://example.test/nov' };
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲', ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙', ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'c', displayName: '丙', ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1',
+      approved: true, reason: '合格', ...nov });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
+      commentId: 'c1', text: fbText, approved: true, reason: '回饋合格', ...nov });
+    const r = await store.runMonthly(new Date('2026-12-24T04:00:00Z'));
+    expect(r.period).toBe('2026-12'); expect(r.granted).toBe(3);
+    const { coop } = await store.readCoop();
+    expect(coop.balance('c').available).toBe(60);
+    const join = coop.ledger().find(e => e.type === 'grant' && e.reason === 'join' && e.memberId === 'c');
+    expect(join.at).toContain('2026-11-30');
+    expect(join.recordedAt).toBeTruthy(); expect(join.recordedAt).not.toContain('2026-11-30');
+    const roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    const b = roster.find(m => m.memberId === 'b');
+    expect(b.earned).toBe(3); expect(b.monthFeedback).toBe(0); // 11月回饋不算12月
   });
 });
