@@ -364,3 +364,18 @@ describe('fresh rolling work summaries', () => {
         } finally { scheduled.stop(); }
     });
 });
+
+// 12/24：原價查價從 12/14 起看起來像停掉，其實是改由雲端 AI 代理做，而這幾個數字只讀得到 Mac 上那支工具的收據。
+// 沒有公開來源可以加進來之前，每一條原價的線都要寫清楚只算哪裡，頁面也要說沒有停。
+describe('原價的數字寫清楚只算 Mac 這台', () => {
+    const fs = require('fs'), path = require('path');
+    const file = name => fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/ops', name), 'utf8');
+    test('圖例與工作量名稱都標了範圍，頁面說明變低不是停掉', () => {
+        const js = file('ops-view.js'), html = file('index.html');
+        const labels = [...js.matchAll(/(?:label: |retail_(?:lookups|prices|proposals)_\w+: )'(原價[^']*)'/g)].map(m => m[1]);
+        expect(labels.length).toBe(7);
+        for (const label of labels) expect(label).toMatch(/（只算 Mac 這台）$/);
+        expect(html).toContain('不是停掉了');
+        expect(html).toContain('雲端 AI 代理查的、寫入的不在裡面');
+    });
+});

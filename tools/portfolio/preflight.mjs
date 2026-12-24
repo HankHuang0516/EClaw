@@ -18,10 +18,15 @@ const identity=apps=>apps.map(a=>({id:a.communityId,name:a.name,guide:a.guide||n
 if(JSON.stringify(identity(inline))!==JSON.stringify(identity(catalog.apps)))errors.push('Homepage/catalog identity or entry drift');
 if(new Set(coverage.apps.map(a=>a.id)).size!==coverage.apps.length)errors.push('Duplicate coverage APP ID');
 async function exists(file,label){try{await stat(file);return true;}catch{errors.push('Missing '+label+': '+relative(root,file));return false;}}
+// 12/24：介紹頁的版本資訊寫著「Google Play production 正式發布記錄：標籤 1.2.7 (34)，版本代碼 34，狀態 completed」，客人看不懂。
+// 這些字是每日維護從商店後台抄進來的，擋在這裡才不會明天又寫回去。版本寫「Android 最新版 1.2.7（2026-12-12 查看）」就好。
+const INTERNAL_WORDING=/production track|Google Play production|正式發布記錄|版本代碼|狀態 completed|Developer API|由後端|公開介紹核對/i;
+const visibleText=html=>html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
 async function checkHtml(file){
  if(seen.has(file)||!await exists(file,'introduction'))return;seen.add(file);
  const html=await readFile(file,'utf8');
  if(!html.includes('data-intro-toolbar')&&!file.includes('/tools/')&&!file.includes('/projects/'))errors.push('Missing persistent actions: '+relative(root,file));
+ const internal=visibleText(html).match(INTERNAL_WORDING);if(internal)errors.push('Internal store wording in '+relative(root,file)+': '+internal[0]);
  for(const match of html.matchAll(/<(img|script|link|iframe)\b[^>]*?\b(?:src|href)=["']([^"']+)["'][^>]*>/gi)){
   const url=match[2];if(/^(?:https?:|data:|#|\/\/)/i.test(url))continue;
   const path=decodeURIComponent(url.split(/[?#]/)[0]);if(!path)continue;
