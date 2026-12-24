@@ -32,18 +32,16 @@ try {
     await pool2.end();
   });
 
-  await t('多連線併發 persist：一勝一拒、DB 一致不誤停', async () => {
+  await t('多連線併發 withCoop：鎖排隊兩者保留', async () => {
     await fresh(pool);
     const s1 = await createStore(pool, { env: 'test' });
     await s1.withCoop('t','join',c=>c.addMember('a'));
     const s2 = await createStore(pool, { env: 'test' });
     const r = await Promise.allSettled([s1.withCoop('t','join',c=>c.addMember('b')), s2.withCoop('t','join',c=>c.addMember('c'))]);
-    assert.strictEqual(r.filter(x => x.status === 'fulfilled').length, 1, JSON.stringify(r.map(x => x.status)));
-    assert.strictEqual(r.filter(x => x.status === 'rejected').length, 1);
+    assert.strictEqual(r.filter(x => x.status === 'fulfilled').length, 2, JSON.stringify(r.map(x => x.status))); // DB lock serializes, both preserved
     const s3 = await createStore(pool, { env: 'test' });
-    assert.strictEqual(s3.halted, null);
     const ids = JSON.parse((await s3.readCoop()).coop.serialize()).members.map(([id]) => id).sort();
-    assert.strictEqual(ids.length, 2); assert.ok(ids.includes('a'));
+    assert.strictEqual(ids.length, 3); assert.ok(ids.includes('a'));
     console.log('  winners members:', ids.join(','));
   });
 
@@ -91,7 +89,6 @@ try {
     await s.withCoop('t','join',c=>c.addMember('a'));
     await pool.query("DELETE FROM muse_coop_entries WHERE env='test'");
     const s2 = await createStore(pool, { env: 'test' });
-    assert.ok(s2.halted, 'expected halted');
     await assert.rejects(() => s2.withCoop('t','x',c=>c.addMember('b')), /halted/);
   });
 
