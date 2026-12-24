@@ -53,8 +53,8 @@ async function createStore(pool, { env, config, policy } = {}) {
   let version = rows.length ? Number(rows[0].version) : 0;
   let coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
   let halted = null; let committedState = rows.length ? JSON.stringify(rows[0].state) : null;
-  async function reconcileEntries() {
-    const { rows: er } = await pool.query(
+  async function reconcileEntries(q = pool) {
+    const { rows: er } = await q.query(
       'SELECT entry_id, member_id, type, delta, idempotency_key, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
     const byId = new Map(er.map(r => [Number(r.entry_id), r]));
     const mismatches = [];
@@ -65,9 +65,8 @@ async function createStore(pool, { env, config, policy } = {}) {
       const stored = byId.get(e.id);
       if (!stored) { mismatches.push({ entryId: e.id, kind: 'missing_mirror' }); continue; }
       if (canon(stored.payload) !== canon(e) || Number(stored.delta) !== e.delta ||
-          (stored.member_id && stored.member_id !== e.memberId) ||
-          (stored.type && stored.type !== e.type) ||
-          (stored.idempotency_key && stored.idempotency_key !== idempotencyKey(e)))
+          stored.member_id !== e.memberId || stored.type !== e.type ||
+          stored.idempotency_key !== idempotencyKey(e))
         mismatches.push({ entryId: e.id, state: e, entries: stored.payload });
     }
     for (const r of er) if (!ledgerIds.has(Number(r.entry_id)))
@@ -81,15 +80,17 @@ async function createStore(pool, { env, config, policy } = {}) {
     if (halted) throw new Error('halted: ' + halted.reason + ' (approvals stopped, alert duty)');
     const client = await pool.connect();
     const nextVersion = version + 1;
+    const candidateState = coop.serialize();
+    const candidate = createCoop(candidateState, config);
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['muse-coop:' + env]);
-      const mism = await reconcileEntries();
-      if (mism.length) throw new Error('halted: state_entries_mismatch');
       const cur = await client.query('SELECT version FROM muse_coop_state WHERE env=$1 FOR UPDATE', [env]);
       const curVersion = cur.rows.length ? Number(cur.rows[0].version) : 0;
       if (curVersion !== version) throw new Error('concurrent modification; reload required');
-      for (const e of coop.ledger()) {
+      const mism = await reconcileEntries(client);
+      if (mism.length) throw new Error('halted: state_entries_mismatch');
+      for (const e of candidate.ledger()) {
         await client.query(
           `INSERT INTO muse_coop_entries(env,entry_id,member_id,type,delta,idempotency_key,payload)
            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (env,idempotency_key) DO NOTHING`,
@@ -98,11 +99,11 @@ async function createStore(pool, { env, config, policy } = {}) {
       await client.query(
         `INSERT INTO muse_coop_state(env,state,version,updated_at) VALUES($1,$2,$3,now())
          ON CONFLICT(env) DO UPDATE SET state=EXCLUDED.state, version=EXCLUDED.version, updated_at=now()`,
-        [env, coop.serialize(), nextVersion]);
+        [env, candidateState, nextVersion]);
       await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
         [env, action, actor, reason, sourceId]);
       await client.query('COMMIT');
-      version = nextVersion; committedState = coop.serialize();
+      version = nextVersion; committedState = candidateState; coop = createCoop(candidateState, config);
       return { ok: true, version };
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch (_) {}
@@ -110,6 +111,11 @@ async function createStore(pool, { env, config, policy } = {}) {
       const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
       version = rows.length ? Number(rows[0].version) : 0;
       coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
+      committedState = rows.length ? JSON.stringify(rows[0].state) : null;
+      if (/halted/.test(err.message)) {
+        try { await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
+          [env, 'reconcile_halt', actor, err.message, sourceId]); } catch (_) {}
+      }
       throw err;
     } finally { client.release(); }
   }
