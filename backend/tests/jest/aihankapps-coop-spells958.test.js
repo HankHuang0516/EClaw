@@ -25,6 +25,7 @@ describe('#958 coop spells', () => {
   });
   test('代發代寫標示、不用逐則先問、停手條件在四段裡', () => {
     const s = buildSpells(fake);
+    expect(s[0]).toContain('先讀守則：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
     expect(s[0]).toContain('不要跟我要密碼，也不要存密碼');
     expect(s[0]).toContain('代發、代寫的內容都要標示');
     expect(s[0]).toContain('不用每一則先問我');
