@@ -373,7 +373,7 @@
     'timehut-shiguang': '替照片打上場景標籤',
     'wishlist-vision': '辨識商品圖片',
     'wishlist-marketing': '產生商品行銷素材',
-    'wishlist-retail': '查商品原價、評估 CP 值',
+    'wishlist-retail': '查商品原價、評估 CP 值；12 月中起大多改由雲端的 AI 代理做，那邊的件數還沒算進來',
     'dream-buddy': '生成對話回覆',
   };
   // The monitor's own names are old or in English; visitors see the product name they know.
@@ -386,7 +386,8 @@
     'wishlist-retail': 'Wishlist.AI：原價與 CP 值',
     'dream-buddy': '夢話夥伴：對話',
   };
-  const WORK_SHORT = { photos_tagged: '照片場景標籤', photos_matched: '照片人物比對', videos_matched: '影片人物比對', retail_cp_evaluated: 'CP 評估', retail_lookups_completed: '原價查價', retail_prices_verified: '原價寫入', retail_prices_proposed: '原價提案', retail_proposals_rejected: '原價退回', images_recognized: '商品圖片辨識', marketing_sets_generated: '行銷素材組', chat_turns_inferred: '對話回合' };
+  // 原價這幾個數字是 Mac 上那支工具的收據；雲端 AI 代理查的和寫入的沒有公開來源可以讀，名稱就寫清楚只算哪裡（12/24）。
+  const WORK_SHORT = { photos_tagged: '照片場景標籤', photos_matched: '照片人物比對', videos_matched: '影片人物比對', retail_cp_evaluated: 'CP 評估', retail_lookups_completed: '原價查價（只算 Mac 這台）', retail_prices_verified: '原價寫入（只算 Mac 這台）', retail_prices_auto_verified: '原價直接寫入（只算 Mac 這台）', retail_prices_proposed: '原價提案（只算 Mac 這台）', retail_proposals_rejected: '原價退回（只算 Mac 這台）', images_recognized: '商品圖片辨識', marketing_sets_generated: '行銷素材組', chat_turns_inferred: '對話回合' };
   const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US'));
   function text(id, value, note, pending) { const v = $('#' + id); v.textContent = value; v.classList.toggle('is-pending', !!pending); if (note !== undefined) $('#' + id + '-note').textContent = note; }
   function ago(ms) { if (!ms) return ''; const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? s + ' 秒前' : s < 5400 ? Math.round(s / 60) + ' 分鐘前' : s < 172800 ? Math.round(s / 3600) + ' 小時前' : Math.round(s / 86400) + ' 天前'; }
@@ -464,8 +465,8 @@
     const wishlistSeries = [
       wl('wishlist.listed') && { ...wl('wishlist.listed'), label: '成功上架' },
       wl('work.wishlist-retail.retail_cp_evaluated') && { ...wl('work.wishlist-retail.retail_cp_evaluated'), label: 'CP 評估完成', unit: 'product' },
-      wl('work.wishlist-retail.retail_lookups_completed') && { ...wl('work.wishlist-retail.retail_lookups_completed'), label: '原價查價完成', hiddenByDefault: true },
-      wl('work.wishlist-retail.retail_prices_verified') && { ...wl('work.wishlist-retail.retail_prices_verified'), label: '原價寫入', hiddenByDefault: true },
+      wl('work.wishlist-retail.retail_lookups_completed') && { ...wl('work.wishlist-retail.retail_lookups_completed'), label: '原價查價（只算 Mac 這台）', hiddenByDefault: true },
+      wl('work.wishlist-retail.retail_prices_verified') && { ...wl('work.wishlist-retail.retail_prices_verified'), label: '原價寫入（只算 Mac 這台）', hiddenByDefault: true },
       wl('wishlist.republished') && { ...wl('wishlist.republished'), label: '重新公開', hiddenByDefault: true },
       wl('wishlist.visible') && { ...wl('wishlist.visible'), label: '公開可見商品', hiddenByDefault: true },
       wl('wishlist.waiting') && { ...wl('wishlist.waiting'), label: '等待公開', hiddenByDefault: true },

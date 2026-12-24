@@ -117,6 +117,18 @@ These are collected-history totals, not a claim of complete lifetime coverage.
   does not support, a source-specific pending label for delayed/absent official
   reports, and numeric zero only when an official observation confirms zero.
 
+## Version wording on introduction pages (2026-12-24)
+
+Hank's visitors read these pages. Write the version the way a visitor would say it and
+keep store-console terms out of the visible text:
+
+- Current: `iPhone 最新版 1.2.7，Android 最新版 1.2.7。`; Google block: `Google Play 最新版 1.2.7（2026-12-12 查看）。`
+- Earlier versions: `當時 iPhone 是 1.0.25 版，Android 是 1.0.25 版。`
+- Never show: production track, 正式發布記錄, 版本代碼, 狀態 completed, Developer API, 由後端, 公開介紹核對.
+  Keep version codes and source hashes in `data-release-version` / `data-source-sha256` or private evidence.
+
+`tools/portfolio/preflight.mjs` (required CI) fails when one of these appears on an introduction page.
+
 ## Release sequence
 
 1. Complete the daily path; retain the returned private release directory.
