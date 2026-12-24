@@ -97,9 +97,9 @@ function submit(form,title,run) {
     form.append(message,go);form.addEventListener('submit',async e=>{
         e.preventDefault();
         if(go.disabled)return;
-        go.disabled=true;message.textContent='';
+        go.disabled=true;go.textContent='處理中…';message.textContent='';
         try {await run(message);}catch(error){message.textContent=error.message;}
-        finally{go.disabled=false;}
+        finally{go.disabled=false;go.textContent=title;}
     });
 }
 function box(title){const panel=node('section',undefined,'panel');panel.append(node('h2',title));return panel;}
@@ -155,11 +155,10 @@ function showReport() {
     const account=field(form,'可疑帳號名稱或個人頁連結',{max:500});account.autocomplete='off';
     const posts=field(form,'貼文連結（選填，每行一個）',{tag:'textarea',max:3100,required:false});
     const description=field(form,'發生了什麼',{tag:'textarea',max:3000});
-    const image=field(form,'截圖（選填，PNG／JPEG／WebP，小於 1.1 MB）',{type:'file',required:false});
+    const image=field(form,'截圖（選填，太大會自動縮小）',{type:'file',required:false});
     image.accept='image/png,image/jpeg,image/webp';
     submit(form,'送出回報',async ()=>{
-        const file=image.files?.[0];
-        if(file && (file.size>1_100_000 || !['image/png','image/jpeg','image/webp'].includes(file.type)))throw new Error('請選擇小於 1.1 MB 的 PNG、JPEG 或 WebP。');
+        const file=image.files?.[0]&&await fitImage(image.files[0]);
         await api('/reports','POST',{platform:platform.value,account:account.value,posts:splitLines(posts.value),description:description.value,
             ...(file?{image:await fileData(file)}:{})});
         drafts.delete('report');
@@ -296,6 +295,33 @@ async function detail(id,params) {
         node('h3','處理方式'),node('p',t.handling),button('如果你被列錯了：申請更正',()=>showAppeal(t),'secondary'));
     return panel;
 }
+// 手機截圖常超過上限：先在瀏覽器縮到剛好放得下，一次縮一點，短邊不低於 480 點，字還看得清楚。
+// 送出上限 1.1 MB；伺服器會轉存成 PNG（上限 2 MB、400 萬點），所以連轉存後的大小一起先算好。
+const SEND_BYTES=1_100_000, STORE_BYTES=1_800_000, PIXELS=3_900_000, SHORT_SIDE=480;
+const encode=(canvas,type,quality)=>new Promise(resolve=>canvas.toBlob(resolve,type,quality));
+async function fitImage(file) {
+    let picture;
+    try {picture=await window.createImageBitmap(file);}catch{throw new Error('這張圖打不開，請換一張 PNG 或 JPEG 截圖。');}
+    const {width,height}=picture, smallest=Math.min(1,SHORT_SIDE/Math.min(width,height));
+    const canvas=node('canvas'), pen=canvas.getContext('2d',{alpha:false});
+    const paint=async(source,type,quality)=>{
+        pen.fillStyle='#fff';pen.fillRect(0,0,canvas.width,canvas.height);
+        pen.imageSmoothingQuality='high';pen.drawImage(source,0,0,canvas.width,canvas.height);
+        return encode(canvas,type,quality);
+    };
+    for(let scale=Math.min(1,Math.sqrt(PIXELS/(width*height)));scale>=smallest;scale*=0.9){
+        canvas.width=Math.round(width*scale);canvas.height=Math.round(height*scale);
+        const png=await paint(picture,'image/png');
+        if(!png||png.size>STORE_BYTES)continue;
+        if(png.size<=SEND_BYTES)return png;
+        const jpeg=await encode(canvas,'image/jpeg',0.9);
+        if(!jpeg||jpeg.size>SEND_BYTES)continue;
+        // JPEG 還原後的細碎雜點會讓 PNG 變大，要拿還原後的圖再量一次。
+        const stored=await paint(await window.createImageBitmap(jpeg),'image/png');
+        if(stored&&stored.size<=STORE_BYTES)return jpeg;
+    }
+    throw new Error('這張圖縮小後還是太大，傳不上去。請裁到只剩要給我們看的部分，再選一次。');
+}
 function fileData(file) {
     return new Promise((resolve,reject)=>{
         const reader=new FileReader();
@@ -410,7 +436,7 @@ async function manage(id, query) {
         const image=field(form,'選擇已遮蔽截圖',{type:'file'});image.accept='image/png,image/jpeg,image/webp';
         const at=field(form,'擷取時間（台北時間）',{type:'datetime-local'}), ok=check(form,'已遮蔽真名、人臉、電話、地址、證件號碼，以及留言者、受害者、按讚者的姓名和頭像。');
         submit(form,'加入遮蔽截圖',async ()=>{
-            const file=image.files?.[0];if(!file||file.size>1_100_000)throw new Error('請選擇小於 1.1 MB 的遮蔽圖片。');
+            const file=await fitImage(image.files[0]);
             await api('/manage/'+encodeURIComponent(id)+'/images','POST',{image:await fileData(file),capturedAt:new Date(at.value+':00+08:00').toISOString(),redacted:ok.checked,sourceUrl:origin.value});
             await route();
         });panel.append(form);

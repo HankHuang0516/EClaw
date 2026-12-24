@@ -42,15 +42,15 @@ class El {
     querySelectorAll(sel) { return this.all().filter(e=>e.tagName!=='#TEXT'&&sel.split(',').some(s=>e.matches(s.trim()))); }
     querySelector(sel) { return this.querySelectorAll(sel)[0]||null; }
 }
-/** 開一個分頁：entries 是這個分頁的瀏覽紀錄，left 代表已經離開網站。 */
-function openTab({ids=[],stored={},fetch,now}={}) {
+/** 開一個分頁：entries 是這個分頁的瀏覽紀錄，left 代表已經離開網站。canvas(畫布,格式) 回傳轉出來的檔；globals 補上頁面會用到的其他東西。 */
+function openTab({ids=[],stored={},fetch,now,canvas,globals={}}={}) {
     const tab={left:false,storage:{...stored},timers:[],spoken:[]};
     let entries=[{hash:'',state:null}], pos=0;
     tab.load=(code,setup=()=>{})=>{
         const document=new El('document'), listeners={};
         const make=(tag,id)=>{const e=new El(tag);e.id=id;document.append(e);return e;};
         ids.forEach(id=>make('div',id));
-        document.body=make('body','');document.createElement=t=>new El(t);document.createTextNode=t=>new El('#text',t);
+        document.body=make('body','');document.createElement=t=>Object.assign(new El(t),t==='canvas'&&{getContext:()=>({fillRect(){},drawImage(){}}),toBlob(done,type){done(canvas(this,type));}});document.createTextNode=t=>new El('#text',t);
         document.getElementById=id=>document.all().find(e=>e.id===id)||null;
         setup(document,El);
         const emit=(type,e={})=>{for(const fn of [...listeners[type]||[]])fn({preventDefault(){},...e});};
@@ -71,7 +71,8 @@ function openTab({ids=[],stored={},fetch,now}={}) {
         const window={document,history,location,localStorage,setTimeout,clearTimeout,setInterval:()=>0,clearInterval(){},scrollY:0,
             scrollTo(_x,y){window.scrollY=y;},requestAnimationFrame:fn=>fn(),addEventListener:(t,fn)=>{(listeners[t]||=[]).push(fn);},removeEventListener:(t,fn)=>{listeners[t]=(listeners[t]||[]).filter(x=>x!==fn);}};
         class Clock extends Date{constructor(...a){super(...(a.length?a:[now?now():Date.now()]));}static now(){return now?now():Date.now();}}
-        vm.runInNewContext(code,{...window,window,Audio,fetch,URLSearchParams,URL,Intl,FileReader:class{},Date:Clock,console,Promise,structuredClone});
+        Object.assign(window,globals);
+        vm.runInNewContext(code,{...window,window,Audio,fetch,URLSearchParams,URL,Intl,FileReader:globals.FileReader,Date:Clock,console,Promise,structuredClone});
         Object.assign(tab,{document,window,emit,back:()=>history.back(),forward:()=>history.forward(),get:id=>document.getElementById(id)});
         return tab;
     };

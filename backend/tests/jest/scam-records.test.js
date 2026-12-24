@@ -307,6 +307,16 @@ test('comparison heading follows shared sentences and keeps fixed suspected word
     expect(css).toContain('@media(max-width:560px){.filter{grid-template-columns:repeat(2,minmax(0,1fr))}.filter label:last-child{grid-column:span 2}');
 });
 
+test('a photo-heavy screenshot within the upload limit is not refused after conversion',async()=>{
+    const sharp=require('sharp'), width=900, height=1200, raw=Buffer.alloc(width*height*3);
+    for(let y=0,i=0;y<height;y++)for(let x=0;x<width;x++,i+=3){raw[i]=128+90*Math.sin(x/97+y/61);raw[i+1]=128+90*Math.sin(x/53-y/89);raw[i+2]=128+90*Math.cos(x/71+y/113);}
+    const photo=await sharp(raw,{raw:{width,height,channels:3}}).png({adaptiveFiltering:true}).toBuffer();
+    expect((await sharp(photo).png().toBuffer()).length).toBeGreaterThan(2_000_000);
+    const f=setup(),a=await request(f.app);
+    await reporting(a,{...tip,image:photo.toString('base64')}).expect(201);
+    expect(f.rows().reports[0].image.length).toBeLessThan(2_000_000);
+});
+
 describe('案例頁在瀏覽器裡的行為',()=>{
     const fs=require('node:fs'), path=require('node:path');
     const {openTab}=require('./helpers/mini-dom');
@@ -383,5 +393,41 @@ describe('案例頁在瀏覽器裡的行為',()=>{
         expect(dialog()).toBeNull();
         tab.back();
         expect(tab.window.location.hash).toBe('');
+    });
+
+    describe('回報截圖太大',()=>{
+        // 每一點約 1 byte（PNG）、0.25 byte（JPEG），接近有相片的手機截圖。
+        const send=async(width,height)=>{
+            const sent=[], encoded=[];
+            const tab=openTab({ids:['view'],
+                fetch:async(url,options)=>{if(options.method==='POST'){sent.push(JSON.parse(options.body));return reply(201,{received:true});}return online(url);},
+                canvas:(c,type)=>{const blob={type,width:c.width,height:c.height,size:Math.round(c.width*c.height*(type==='image/png'?1:0.25))};encoded.push(blob);return blob;},
+                globals:{createImageBitmap:async file=>{if(!file.width)throw new Error('decode');return file;},
+                    FileReader:class{readAsDataURL(blob){this.result='data:x,'+[blob.type,blob.width,blob.height,blob.size].join('/');this.onload();}}}});
+            tab.load(app);await flush();
+            buttonOf(tab,'我要回報可疑帳號').click();
+            const form=tab.document.querySelector('dialog').querySelector('form');
+            const file=form.querySelectorAll('input').find(e=>e.type==='file');
+            file.files=[{width,height,size:5_000_000,type:'image/png'}];
+            form.fire('submit');await flush();
+            return {sent,form};
+        };
+        test('自動縮小到放得下再送，字還看得清楚；表單不再叫人自己處理大小',async()=>{
+            const {sent,form}=await send(1290,2796);
+            expect(form.textContent).toContain('已收到，審核後才會公開。');
+            expect(sent).toHaveLength(1);
+            const [,,width,height,size]=sent[0].image.split('/').map(v=>+v||v);
+            expect(size).toBeLessThanOrEqual(1_100_000);
+            expect(width).toBeGreaterThan(700);
+            expect(width/height).toBeCloseTo(1290/2796,2);
+            expect(app).not.toContain('請選擇小於 1.1 MB');
+        });
+        test.each([['縮到看不清楚還是太大',1080,40000,'這張圖縮小後還是太大，傳不上去。請裁到只剩要給我們看的部分，再選一次。'],['打不開的檔',0,0,'這張圖打不開，請換一張 PNG 或 JPEG 截圖。']])(
+            '%s才提醒，不送出、內容留著',async(_name,width,height,words)=>{
+                const {sent,form}=await send(width,height);
+                expect(form.textContent).toContain(words);
+                expect(form.textContent).toContain('送出回報');
+                expect(sent).toHaveLength(0);
+            });
     });
 });
