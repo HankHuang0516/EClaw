@@ -80,8 +80,8 @@ async function createStore(pool, { env, config, policy } = {}) {
 
   async function persistOnce(actor = 'system', action = 'mutate', reason = null, sourceId = null) {
     if (halted) throw new Error('halted: ' + halted.reason + ' (approvals stopped, alert duty)');
-    busy = true; let released = false;
-    const client = await pool.connect();
+    busy = true; let released = false; let client;
+    try { client = await pool.connect(); } catch (e) { busy = false; throw e; }
     const nextVersion = version + 1;
     const candidateState = coop.serialize();
     const candidate = createCoop(candidateState, config);
@@ -133,7 +133,7 @@ async function createStore(pool, { env, config, policy } = {}) {
   // (grantMonthly duplicate_period + unique idempotency key). New member who
   // joined this month also gets monthly (join 30 + monthly 30 stack) — flagged
   // for 值班 confirmation before first production run per board #953.
-  async function runMonthly(now = new Date(), actor = 'scheduler') {
+  async function runMonthlyOnce(now = new Date(), actor = 'scheduler') {
     if (halted) throw new Error('halted: ' + halted.reason);
     if (env === 'prod' && (!policy || policy.accumulate == null || policy.stackJoinMonth == null))
       throw new Error('monthly policy undecided (accumulate/stackJoinMonth); refusing prod run');
@@ -157,20 +157,33 @@ async function createStore(pool, { env, config, policy } = {}) {
         if (r.ok) granted++;
       }
     }
-    await persist(actor, 'monthly_grant', period, period);
+    await persistOnce(actor, 'monthly_grant', period, period);
     return { period, granted, skipped };
   }
 
   function transact(fn, actor, action, reason, sourceId) {
-    const run = persistQueue.then(async () => { fn(coop); return persistOnce(actor, action, reason, sourceId); });
+    const run = persistQueue.then(async () => {
+      const before = coop.serialize();
+      const cand = createCoop(before, config);
+      const r = fn(cand);
+      if (r && typeof r.then === 'function') throw new Error('transact callback must be synchronous');
+      coop = cand;
+      try { return await persistOnce(actor, action, reason, sourceId); }
+      catch (e) { throw e; }
+    });
     persistQueue = run.catch(() => {});
     return run;
   }
-  const guarded = () => new Proxy(coop, { get(t, k) {
-    const v = t[k];
+  const guarded = () => new Proxy({}, { get(_, k) {
+    const t = coop; const v = t[k];
     if (typeof v !== 'function') return v;
-    return (...a) => { if (busy) throw new Error('store busy: overlapping mutation rejected; use transact()'); return v.apply(t, a); };
+    return (...a) => { if (busy) throw new Error('store busy: overlapping mutation rejected; use transact()'); return v.apply(coop, a); };
   } });
+  function runMonthly(now, actor) {
+    const run = persistQueue.then(() => runMonthlyOnce(now, actor));
+    persistQueue = run.catch(() => {});
+    return run;
+  }
   return { get coop() { return guarded(); }, persist, transact, runMonthly, reconcileEntries, env,
     get version() { return version; }, get halted() { return halted; },
     // Read-only supervisor view: public whitelist only, no mutation surface.
