@@ -31,14 +31,18 @@
   if (typeof document === 'undefined') return;
 
   // 正式總榜接真正資料（Dot event21855 必修4）：fetch public API，
-  // 不再只讀 window 注入變數。無資料/連不上明示「尚未連接」，
-  // 不把未知當零、不顯示假空榜。
+  // 不再只讀 window 注入變數。讀取中、讀不到、真的還沒有人上榜，三種狀況各說各的，
+  // 不把未知當零、不顯示假空榜。讀不到時每 15 秒自動再試，最多 5 次。
   let rows = [];
   let connected = false;
+  let failed = false;
+  let retries = 0;
   const listEl = document.getElementById('boardList');
   const emptyEl = document.getElementById('emptyState');
   const noMatchEl = document.getElementById('noMatch');
   const searchEl = document.getElementById('memberSearch');
+  const emptyText = emptyEl.querySelector('p');
+  const emptyMessage = emptyText ? emptyText.textContent : '';
 
   function render(query, jump) {
     const q = String(query || '').trim();
@@ -64,9 +68,10 @@
       listEl.appendChild(li);
     }
     emptyEl.hidden = connected && rows.length !== 0;
-    if (!connected) {
-      const p = emptyEl.querySelector('p');
-      if (p) p.textContent = '總榜尚未連接資料，連上後全員點數會出現在這裡';
+    if (emptyText) {
+      if (connected) emptyText.textContent = emptyMessage;
+      else if (!failed) emptyText.textContent = '正在讀取總榜…';
+      else emptyText.textContent = retries <= 5 ? '總榜暫時讀不到，會自動再試。' : '總榜暫時讀不到，請重新整理頁面。';
     }
     noMatchEl.hidden = !(rows.length !== 0 && q && matchCount === 0);
     listEl.hidden = rows.length === 0;
@@ -82,15 +87,23 @@
   try { savedScroll = Number(sessionStorage.getItem('coop-leaderboard-scroll') || 0); } catch (e) { savedScroll = 0; }
   searchEl.value = savedQuery;
   render(savedQuery, false);
-  fetch('/api/aihankapps/hub/coop-leaderboard/public', { credentials: 'same-origin' })
-    .then((r) => { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-    .then((j) => {
-      if (!j || j.success !== true || !Array.isArray(j.rows)) throw new Error('bad payload');
-      rows = j.rows.filter(validRow);
-      connected = true;
-      render(searchEl.value, false);
-    })
-    .catch(() => { connected = false; render(searchEl.value, false); });
+  function load() {
+    fetch('/api/aihankapps/hub/coop-leaderboard/public', { credentials: 'same-origin' })
+      .then((r) => { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then((j) => {
+        if (!j || j.success !== true || !Array.isArray(j.rows)) throw new Error('bad payload');
+        rows = j.rows.filter(validRow);
+        connected = true;
+        render(searchEl.value, false);
+      })
+      .catch(() => {
+        failed = true;
+        retries += 1;
+        render(searchEl.value, false);
+        if (retries <= 5) setTimeout(load, 15000);
+      });
+  }
+  load();
   if (savedScroll > 0) window.scrollTo(0, savedScroll);
   searchEl.addEventListener('input', () => {
     try { sessionStorage.setItem('coop-leaderboard-query', searchEl.value); } catch (e) { /* 可選 */ }

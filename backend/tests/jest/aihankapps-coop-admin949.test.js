@@ -199,7 +199,10 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
     const js = require('fs').readFileSync(
       require('path').join(__dirname, '../../public/AiHankApps/coop-leaderboard/coop-leaderboard.js'), 'utf8');
     expect(js).toContain('coop-leaderboard/public');
-    expect(js).toContain('尚未連接');
+    // 讀取中、讀不到、真的還沒有人上榜，三種各說各的；「尚未連接資料」是內部用語，客人看不懂（12/24 細節巡檢）
+    expect(js).toContain('總榜暫時讀不到');
+    expect(js).toContain('正在讀取總榜');
+    expect(js).not.toContain('尚未連接資料');
   });
   test('5 月排程 DB ready 即啟動、無請求也跑、失敗可重試', async () => {
     const pool = fakePool();
