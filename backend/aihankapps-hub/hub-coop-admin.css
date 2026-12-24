@@ -1,0 +1,17 @@
+/* 看板 #949 共好圈管理總表：黑體、手機每筆一張卡不橫捲、按鈕 >=56px */
+.coop-admin { font-family: "Noto Sans TC", sans-serif; max-width: 1100px; margin: 0 auto; padding: 16px; }
+.coop-summary { display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--line, #ddd); border-radius: 12px; margin: 12px 0; }
+.coop-ok { font-weight: 700; }
+.coop-row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; width: 100%; min-height: 56px; text-align: left; padding: 10px 14px; margin: 6px 0; border: 1px solid var(--line, #ddd); border-radius: 10px; background: var(--surface, #fff); color: inherit; cursor: pointer; font: inherit; }
+.coop-attn { border-left: 5px solid #d97706; }
+.coop-name { font-weight: 700; }
+.coop-reason { color: #b45309; font-weight: 700; }
+.coop-toggle { min-height: 56px; width: 100%; margin: 8px 0; border: 1px dashed var(--line, #ccc); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.coop-ledger { display: grid; gap: 8px; }
+.coop-card { border: 1px solid var(--line, #ddd); border-radius: 10px; padding: 10px 14px; overflow-wrap: anywhere; }
+.coop-meta { opacity: .75; font-size: .9em; margin-top: 4px; }
+.coop-empty { padding: 24px 0; }
+@media (max-width: 480px) {
+  .coop-admin { padding: 10px; }
+  .coop-row, .coop-card { flex-direction: column; align-items: flex-start; }
+}
