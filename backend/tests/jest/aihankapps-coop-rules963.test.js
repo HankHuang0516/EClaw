@@ -90,4 +90,40 @@ describe('coop rules 963', () => {
     expect(portfolio).toContain("rulesLink.href = 'coop-leaderboard/rules/'");
     expect(portfolio).toContain('coop-rules-link');
   });
+
+  test('missing config refuses rendering and static text is correct (Dot round 2)', () => {
+    const cfg = loadConfig(configSrc);
+    // no-JS: every data-rule span has static text matching config
+    const spans = [...html.matchAll(/<span data-rule="([^"]+)">([^<]*)<\/span>/g)];
+    expect(spans.length).toBeGreaterThan(15);
+    for (const [, key, text] of spans) {
+      expect(text.trim()).not.toBe('');
+      expect(text).toBe(String(cfg[key]));
+    }
+    // missing config: banner shown, policy text not reversed
+    function runMissing(pageHtml) {
+      const els = [...pageHtml.matchAll(/<span data-rule(-text)?="([^"]+)">([^<]*)<\/span>/g)]
+        .map((m) => ({ isText: !!m[1], key: m[2], textContent: m[3],
+          getAttribute(n) { return (n === 'data-rule-text') === this.isText ? this.key : null; } }));
+      let banner = null;
+      const main = { firstChild: null, insertBefore(b) { banner = b; } };
+      const document = {
+        querySelectorAll: (sel) => els.filter((e) => sel.includes('-text') ? e.isText : !e.isText),
+        querySelector: () => main,
+        createElement: () => ({ textContent: '', className: '', setAttribute() {} }),
+        body: main
+      };
+      // eslint-disable-next-line no-new-func
+      new Function('window', 'document', rulesJs)({}, document);
+      return { els, banner };
+    }
+    for (const page of [html, board]) {
+      const { els, banner } = runMissing(page);
+      expect(banner && banner.textContent).toContain('規章暫不可用，勿代操作');
+      const carry = els.find((e) => e.key === 'pointsCarryOver');
+      expect(carry.textContent).toContain('可以累積');
+      expect(carry.textContent).not.toContain('月底歸零');
+    }
+    expect(rulesJs).not.toContain('COOP_RULES_CONFIG || {}');
+  });
 });

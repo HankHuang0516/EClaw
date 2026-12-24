@@ -8,7 +8,7 @@ body {
   line-height: 1.6;
 }
 .page { max-width: 880px; margin: 0 auto; padding: 16px; }
-.back { color: #2456a6; text-decoration: none; font-size: 15px; }
+.back { color: #2456a6; text-decoration: none; font-size: 15px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
 .hero, .board, .points {
   background: #fff; border: 1px solid #dde3ea; border-radius: 14px;
   padding: 20px; margin-top: 16px;
@@ -67,3 +67,6 @@ h2 { margin: 0 0 8px; font-size: 22px; }
   .cell.monthly::before { content: "本月回饋 "; }
   .cell.monthly::after { content: " 則"; }
 }
+
+.rules-unavailable { background: #fff4d6; border: 1px solid #e3c96a; border-radius: 10px; padding: 12px 14px; font-weight: 700; }
+.join a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }

@@ -8,7 +8,7 @@ body {
   line-height: 1.65;
 }
 .page { max-width: 880px; margin: 0 auto; padding: 16px; }
-.back { color: #2456a6; text-decoration: none; font-size: 15px; }
+.back { color: #2456a6; text-decoration: none; font-size: 15px; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
 .card {
   background: #fff; border: 1px solid #dde3ea; border-radius: 14px;
   padding: 20px; margin-top: 16px;
@@ -26,7 +26,8 @@ pre {
   padding: 14px; white-space: pre-wrap; overflow-wrap: anywhere;
   font-family: inherit; font-size: 16px; margin: 8px 0;
 }
-.links a { color: #2456a6; }
+.links a { color: #2456a6; display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+.rules-unavailable { background: #fff4d6; border: 1px solid #e3c96a; border-radius: 10px; padding: 12px 14px; font-weight: 700; }
 @media (max-width: 560px) {
   .page { padding: 10px; }
   .card { padding: 16px 14px; }

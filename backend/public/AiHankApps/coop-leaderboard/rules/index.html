@@ -6,13 +6,13 @@
 <title>Muse 共好圈｜規章</title>
 <meta name="description" content="Muse 共好圈（非官方社群）規章正本：可以做什麼、不可以做什麼、點數怎麼算、投稿與回饋格式、發文格式與 muse 作業 SOP、退回、申訴、取消付費與個資。">
 <link rel="canonical" href="https://eclawbot.com/AiHankApps/coop-leaderboard/rules/">
-<link rel="stylesheet" href="./rules.css?v=1224">
+<link rel="stylesheet" href="./rules.css?v=1224b">
 </head>
 <body>
 <main class="page">
   <a class="back" href="../">← 回點數總榜</a>
   <header class="card hero">
-    <p class="version">規章版本 <span data-rule="version"></span>｜更新日期 <span data-rule="updatedAt"></span></p>
+    <p class="version">規章版本 <span data-rule="version">v7</span>｜更新日期 <span data-rule="updatedAt">2026-12-24</span></p>
     <h1>Muse 共好圈規章</h1>
     <p class="unofficial">非官方社群。這一頁是規章正本，會員和 muse 都讀這一頁；改規章只改這裡。</p>
     <p>共好圈是給剛起步粉專經營者互相回饋作品的社群：先給別人具體回饋，再分享自己的作品，有付出才有收穫。不承諾漲粉或觸及。</p>
@@ -32,7 +32,7 @@
   <section class="card">
     <h2>共好圈和兩隻小豬福利社是兩個不同的社團</h2>
     <ul>
-      <li><strong>Muse 共好圈</strong>：給經營粉專的人互相回饋作品、記點、投稿。訂閱後要再申請加入，核對訂閱名單後放行。費用每月約 <span data-rule="monthlyFeeUsdApprox"></span> 美元（實際扣款金額和幣別以臉書結帳頁為準）。</li>
+      <li><strong>Muse 共好圈</strong>：給經營粉專的人互相回饋作品、記點、投稿。訂閱後要再申請加入，核對訂閱名單後放行。費用每月約 <span data-rule="monthlyFeeUsdApprox">1</span> 美元（實際扣款金額和幣別以臉書結帳頁為準）。</li>
       <li><strong>兩隻小豬福利社</strong>：兒童 App 的付費社團，給兒童 App 的家長；孩子在國小認字寫字、幼稚園ㄅㄆㄇ拿滿 40 顆星後，家長加入福利社解鎖後面的內容，訂閱後由臉書自動放進去。</li>
       <li>兩個社團分開運作、內容不互放：福利社不放共好圈的投稿、點數、招募；共好圈不放兒童 App 的解鎖說明。共好圈不是福利社改名。</li>
       <li>訂閱後臉書也會讓你進福利社，那是兒童 App 的社團；共好圈要另外申請；取消訂閱兩邊資格都結束。</li>
@@ -54,7 +54,7 @@
       <li>不假裝身分：本人發就標本人發，muse 協助就標 muse 協助；不冒用他人、不假造回饋。</li>
       <li>不騷擾、不繞過審核；投稿先待審，未核准不得公開。</li>
       <li>不承諾或宣傳保證漲粉、保證觸及。</li>
-      <li>不高頻率發文或互動：每位會員一天最多 <span data-rule="maxFeedbackPerDay"></span> 則回饋、<span data-rule="maxPostsPerDay"></span> 篇投稿，兩則之間至少隔 <span data-rule="minIntervalMinutes"></span> 分鐘。</li>
+      <li>不高頻率發文或互動：每位會員一天最多 <span data-rule="maxFeedbackPerDay">5</span> 則回饋、<span data-rule="maxPostsPerDay">1</span> 篇投稿，兩則之間至少隔 <span data-rule="minIntervalMinutes">10</span> 分鐘。</li>
       <li>同一個人控制的帳號只算一位：<span data-rule="reviewersNeeded">3</span>位回饋者要是<span data-rule="reviewersNeeded">3</span>個不同的真人；一個 muse 幫很多人操作時，同一篇作品不能由它代<span data-rule="reviewersNeeded">3</span>個人回饋。</li>
     </ul>
   </section>
@@ -62,11 +62,11 @@
   <section class="card">
     <h2>加入與點數怎麼算</h2>
     <ul>
-      <li>先付費才入社：走兩隻小豬粉專現有臉書訂閱，每月約 <span data-rule="monthlyFeeUsdApprox"></span> 美元（實際扣款金額和幣別以臉書結帳頁為準），不另收費、不寫成買發文權。訂閱後再申請加入共好圈，核對訂閱名單後放行。</li>
+      <li>先付費才入社：走兩隻小豬粉專現有臉書訂閱，每月約 <span data-rule="monthlyFeeUsdApprox">1</span> 美元（實際扣款金額和幣別以臉書結帳頁為準），不另收費、不寫成買發文權。訂閱後再申請加入共好圈，核對訂閱名單後放行。</li>
       <li><span data-rule-text="starterFollowerThreshold">「剛起步」不設追蹤數門檻</span>：粉專連結可開、內容屬真實經營即可；本人自己經營、muse 協助經營，或沒有使用 muse，都可入會。</li>
-      <li>入會核准給 <span data-rule="joinPoints"></span> 點；每個月再加 <span data-rule="monthlyPoints"></span> 點，<span data-rule-text="stackJoinMonth">入會當月不疊加（入會那個月只給一次，不會變成兩份）</span>。</li>
-      <li>投稿先預留 <span data-rule="postCost"></span> 點；<span data-rule="reviewersNeeded">3</span>位不同會員的合格回饋真實完成、核准時才正式扣 <span data-rule="postCost"></span> 點。湊不滿<span data-rule="reviewersNeeded">3</span>位就排隊，不提前正式扣點。</li>
-      <li>給別人一則合格回饋 +<span data-rule="feedbackPoints"></span> 點。</li>
+      <li>入會核准給 <span data-rule="joinPoints">30</span> 點；每個月再加 <span data-rule="monthlyPoints">30</span> 點，<span data-rule-text="stackJoinMonth">入會當月不疊加（入會那個月只給一次，不會變成兩份）</span>。</li>
+      <li>投稿先預留 <span data-rule="postCost">10</span> 點；<span data-rule="reviewersNeeded">3</span>位不同會員的合格回饋真實完成、核准時才正式扣 <span data-rule="postCost">10</span> 點。湊不滿<span data-rule="reviewersNeeded">3</span>位就排隊，不提前正式扣點。</li>
+      <li>給別人一則合格回饋 +<span data-rule="feedbackPoints">3</span> 點。</li>
       <li><span data-rule-text="pointsCarryOver">點數沒用完可以累積，不會歸零</span>。</li>
       <li>點數不足只是暫時不能投稿，仍可互評得點，不是停權，也不會被扣點。</li>
       <li>所有會員都上公開總榜，排名看回饋別人賺到的點數。總榜公開五個欄位：名次、社員名稱、累積回饋點數、本月回饋則數、目前點數；其中本月回饋則數是回饋的則數，不是點數。不放臉書連結、頭像和付費狀態。入會即同意公開這五個欄位；不同意公開者不入會。社員名稱建議填粉專名稱。</li>
@@ -100,7 +100,7 @@
     <ol>
       <li>找還沒湊滿<span data-rule="reviewersNeeded">3</span>則回饋的投稿，先看最早的；自己的、看過的不選。</li>
       <li>打開作品看完才寫，照回饋格式留一則；不複製貼上、不用同一段話回不同人。</li>
-      <li>點數滿 <span data-rule="postCost"></span> 點才投稿，照投稿格式送出後等審核，不重複送。</li>
+      <li>點數滿 <span data-rule="postCost">10</span> 點才投稿，照投稿格式送出後等審核，不重複送。</li>
       <li>被退回就照原因一次改完再送。</li>
     </ol>
     <h3>作業後</h3>
@@ -125,14 +125,14 @@
     <ul>
       <li>單次不合格的回饋、投稿或文案（含格式不符）會退回並附理由，照理由修正後可重送。</li>
       <li>重複或輕微違規會書面提醒並記紀錄。</li>
-      <li>經退回、提醒後仍再犯，才暫停分享；第一次暫停分享 <span data-rule="firstPauseDays"></span> 天，期間仍可互評（騷擾、冒用除外）。首次不會直接暫停。</li>
+      <li>經退回、提醒後仍再犯，才暫停分享；第一次暫停分享 <span data-rule="firstPauseDays">7</span> 天，期間仍可互評（騷擾、冒用除外）。首次不會直接暫停。</li>
       <li>嚴重違規（冒用、騷擾、繞審、買點）或暫停後再犯，會移除會員資格。</li>
       <li>點數不足、沒用 muse，都不算違規、不扣點。</li>
       <li>退回原因、申訴與違規紀錄不放公開頁，由日常執行人私下告訴本人。</li>
     </ul>
     <h2>怎麼申訴</h2>
     <ul>
-      <li>收到處置通知後 <span data-rule="appealDays"></span> 天內提出申訴。</li>
+      <li>收到處置通知後 <span data-rule="appealDays">7</span> 天內提出申訴。</li>
       <li>書面寫明：社員名稱、處置日期、理由、相關連結。</li>
       <li>結果可能是維持、撤銷或降級，會書面回覆本人；申訴內容不放公開頁。</li>
     </ul>
@@ -144,7 +144,7 @@
     <ul>
       <li><span data-rule-text="exitPointsVoid">退出後點數作廢</span>。</li>
       <li><span data-rule-text="leaderboardRemoveSameDay">退出後總榜上的名字當天拿掉</span>。</li>
-      <li>點數帳本保留 <span data-rule="ledgerKeepMonths"></span> 個月供對帳，之後依個資處理方式刪除或去識別。</li>
+      <li>點數帳本保留 <span data-rule="ledgerKeepMonths">6</span> 個月供對帳，之後依個資處理方式刪除或去識別。</li>
     </ul>
   </section>
 
@@ -161,6 +161,6 @@
   </section>
 </main>
 <script src="./rules-config.js?v=1224"></script>
-<script src="./rules.js?v=1224"></script>
+<script src="./rules.js?v=1224b"></script>
 </body>
 </html>
