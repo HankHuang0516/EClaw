@@ -1061,14 +1061,16 @@
     if ('IntersectionObserver' in window) {
         new IntersectionObserver((entries, observer) => {
             if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
-            // What was seen may be from before the photos were laid out: only an end that is near now asks for more. It is
-            // watched from anew, because an end that comes near again before the next look would not count as a change.
-            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) { observer.unobserve(el.sentinel); observer.observe(el.sentinel); return; }
+            // Only a change is reported, and an end that is reached again before the next look is none: a scroll bar held
+            // at the bottom would get no more rows. So the end is watched from anew each time it moves away.
+            const watchAnew = () => { observer.unobserve(el.sentinel); observer.observe(el.sentinel); };
+            // What was seen may be from before the photos were laid out: only an end that is near now asks for more.
+            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) { watchAnew(); return; }
             if (shown >= filtered.length) { loadMore(); return; }
             shown += GRID_BATCH;
             // Cards the visitor has scrolled to are cards they asked for: later reads keep bringing that many.
             if (!filtering()) manualPages = Math.min(MAX_PAGES, Math.max(manualPages, Math.ceil(Math.min(shown, filtered.length) / PAGE_SIZE)));
-            renderGrid(); saveSoon();
+            renderGrid(); saveSoon(); watchAnew();
         }, { rootMargin: '600px 0px' }).observe(el.sentinel);
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || el.sheet.hidden) return;

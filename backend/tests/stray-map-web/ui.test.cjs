@@ -1221,6 +1221,15 @@ test('list: photo first, place names a person can read, no technical text, and r
     } finally { await context.close(); }
 });
 
+test('list: a scroll bar held at the bottom gets every row, not only the first ones', async () => {
+    const { context, page } = await open();
+    try {
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card'); await listSettled(page);
+        // To the end again in the very moment rows are added, before the browser has looked where the end is now.
+        await page.evaluate(() => { const down = () => window.scrollTo(0, document.documentElement.scrollHeight); new MutationObserver(down).observe(document.getElementById('cards'), { childList: true }); down(); });
+        await until(async () => await page.locator('#cards .card').count() === 123, 'all of them');
+    } finally { await context.close(); }
+});
 test('a region sheet shows its photos 30 at a time, more as it is scrolled', async () => {
     const { context, page } = await open();
     try {
@@ -1564,8 +1573,8 @@ test('an outage keeps current cards, says since when, and the page reads again b
 test('a visit to Settings and back restores the view, the filter and the scroll position', async () => {
     const { context, page } = await open();
     try {
-        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
-        await page.locator('#kinds .chip', { hasText: '狗' }).click();
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card'); await listSettled(page);
+        await page.locator('#kinds .chip', { hasText: '狗' }).click(); await listSettled(page);
         await page.evaluate(() => window.scrollTo(0, 900)); await page.waitForTimeout(400);
         assert.equal(await page.locator('#settings-link').isVisible(), true, 'the header stays in reach while scrolled');
         await page.locator('#settings-link').click();
@@ -1635,7 +1644,7 @@ test('a saved list position is not applied to the map when the visitor goes Back
 test('when the map cannot be loaded, the list that takes over is where the visitor last left the list', async () => {
     const { context, page, net } = await open();
     try {
-        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card'); await listSettled(page);
         await page.evaluate(() => window.scrollTo(0, 900)); await page.waitForTimeout(400);
         // Back to the map with Back, which leaves the list where it is (reaching for the Map button would scroll it).
         await page.goBack(); await page.waitForFunction(() => !document.getElementById('map-view').hidden); await page.waitForTimeout(400);
