@@ -519,7 +519,7 @@ async function copyClaudeOpenclawExample() {
 
     function esc(s) { const d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
     function tr(key, fallback) {
-        return (typeof i18n !== 'undefined' && i18n.t(key) !== key) ? i18n.t(key) : fallback;
+        return typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
     }
 
     async function loadRepairLog() {

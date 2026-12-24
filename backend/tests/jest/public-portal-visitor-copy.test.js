@@ -70,7 +70,7 @@ describe('info and promo pages', () => {
         for (const html of [info, promo, ...others]) {
             expect(html).not.toMatch(/BGM-only|HyperFrames|Concept A|示範影片重做中|changelog 高光|從零到盈利|EClaw daily update/i);
         }
-        // Lists only the offending lines: i18n.js is 16 MB.
+        // Lists only the offending lines: i18n.js is 8 MB.
         expect(i18nLines(/HyperFrames|promo_(video|meta)_note|從零到盈利|From zero to profit/)).toEqual([]);
     });
 
@@ -112,7 +112,7 @@ describe('arena message board', () => {
         expect(isArenaTestComment({ nickname, text })).toBe(false);
     });
     test('both arena pages load the helper from a path the server serves', () => {
-        // /arena/*.js is not mounted (exam-stage-mapper.js answers 404), /shared is.
+        // /arena/*.js is not mounted, /shared is.
         for (const p of ['arena/index.html', 'arena/exam.html']) {
             expect(read(p)).toContain('<script src="/shared/arena-comments.js"></script>');
             expect(read(p)).toMatch(/!isArenaTestComment\(c\)/);

@@ -166,14 +166,11 @@ function showToast(message, type = 'info') {
  *   Omitting it on a `danger:true` call logs a dev-time console.warn (production stays silent).
  * @returns {Promise<boolean>}
  */
-// i18n helper that honours a fallback string. i18n.t(key, params) uses the
-// 2nd arg as substitution params, not as a fallback — so passing 'OK' was
-// silently ignored and the dialog rendered the raw key. Wrap to fall back
-// when the lookup returns the key itself.
+// i18n helper that honours a fallback string. Never shows the key itself.
 function _tFb(k, fb) {
-    if (typeof i18n === 'undefined' || !i18n.t) return fb || k;
+    if (typeof i18n === 'undefined' || !i18n.t) return fb || '';
     const v = i18n.t(k);
-    return (v === k || !v) ? (fb || k) : v;
+    return (v === k || !v) ? (fb || '') : v;
 }
 
 let _eclawDialogId = 0;

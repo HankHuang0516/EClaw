@@ -41,7 +41,7 @@ function renderNav(activePage) {
     // _addAdminLink is called by checkAuth() after user data is available,
     // or manually by pages with custom auth flows (e.g., info.html).
 
-    const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+    const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
 
     const nav = document.createElement('nav');
     nav.className = 'nav';

@@ -9,6 +9,7 @@ const path = require('path');
 const { Server: SocketIO } = require('socket.io');
 const db = require('./db');
 const flickr = require('./flickr');
+const { createAssetVersions } = require('./asset-version');
 const gatekeeper = require('./gatekeeper');
 const mentionParser = require('./mention-parser');
 const userMentionScanner = require('./user-mention-scanner');
@@ -417,11 +418,25 @@ app.use('/js', express.static(path.join(__dirname, 'public/js'), {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
+        if (assetVersions.setVersionedHeaders(res, filePath)) return;
         if (filePath.endsWith('.js')) {
             res.set('Cache-Control', 'public, max-age=600, must-revalidate');
         }
     }
 }));
+// ?v=<content hash> on the scripts and styles that pages load (asset-version.js).
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const assetVersions = createAssetVersions([
+    ['/shared/', path.join(PUBLIC_DIR, 'shared')],
+    ['/portal/', path.join(PUBLIC_DIR, 'portal')],
+    ['/shared-core/', path.join(__dirname, 'shared')],
+    ['/js/', path.join(PUBLIC_DIR, 'js')],
+    ['/assets/', path.join(PUBLIC_DIR, 'assets')],
+    ['/mission/', PUBLIC_DIR],
+]);
+const sendVersionedPage = file => (req, res, next) =>
+    assetVersions.sendPage(res, path.join(PUBLIC_DIR, file), req.path, next);
+
 // Hank's public app portfolio. Keep the trailing slash so relative promo image
 // paths resolve under /AiHankApps/ instead of the site root.
 app.get(/^\/AiHankApps$/, (_req, res) => {
@@ -431,36 +446,22 @@ app.get(/^\/AiHankApps$/, (_req, res) => {
 app.use(retireFraudEmpireDemo);
 // 作品集不再放 dot 專案進度（Hank 2026-12-15）：舊網址 /AiHankApps/dot-progress/ 回作品集首頁；/api/dot-progress 照舊。
 app.use(aihankappsPublicAgents.redirectDotProgress);
+app.use('/AiHankApps', assetVersions.pages(path.join(PUBLIC_DIR, 'AiHankApps'), setAiHankAppsCacheHeaders));
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
     lastModified: true,
     setHeaders: setAiHankAppsCacheHeaders
 }));
 // Landing page
-app.get(['/landing', '/landing.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/landing.html'));
-});
+app.get(['/landing', '/landing.html'], sendVersionedPage('landing.html'));
 // Enterprise page
-app.get(['/enterprise', '/enterprise.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/enterprise.html'));
-});
+app.get(['/enterprise', '/enterprise.html'], sendVersionedPage('enterprise.html'));
 // Promo video page
-app.get(['/promo', '/promo.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/promo.html'));
-});
+app.get(['/promo', '/promo.html'], sendVersionedPage('promo.html'));
 // Promo meta page (SEO structured data for promo)
-app.get('/promo-meta.html', (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/promo-meta.html'));
-});
+app.get('/promo-meta.html', sendVersionedPage('promo-meta.html'));
 // Chat avatar size feature promo (1.0.83) — self-hosted MP4 + per-feature landing
-app.get(['/promo-chat-avatar', '/promo-chat-avatar.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/promo-chat-avatar.html'));
-});
+app.get(['/promo-chat-avatar', '/promo-chat-avatar.html'], sendVersionedPage('promo-chat-avatar.html'));
 app.use('/promo-videos', express.static(path.join(__dirname, 'public/promo-videos'), {
     maxAge: '7d',
     immutable: true,
@@ -1049,7 +1050,7 @@ function _renderShareChatSSR(code) {
             `<script type="application/ld+json" id="jsonld-data">${jsonldStr}</script>`
         );
 }
-app.get('/c/:code', (req, res) => {
+app.get('/c/:code', (req, res, next) => {
     if (req.user && req.user.deviceId) {
         return res.redirect(`/portal/chat.html?contact=${encodeURIComponent(req.params.code)}`);
     }
@@ -1058,12 +1059,12 @@ app.get('/c/:code', (req, res) => {
         if (rendered) {
             res.set('Content-Type', 'text/html; charset=utf-8');
             res.set('Cache-Control', 'no-cache');
-            return res.send(rendered);
+            return res.send(assetVersions.stamp(rendered, req.path));
         }
     } catch (err) {
         console.warn(`[/c/:code] SSR failed for ${req.params.code}: ${err.message}`);
     }
-    res.sendFile(_SHARE_CHAT_HTML_PATH);
+    assetVersions.sendPage(res, _SHARE_CHAT_HTML_PATH, req.path, next);
 });
 
 // Public invite link landing. The shared URL format shown in invite.html +
@@ -1102,17 +1103,14 @@ app.get('/portal/rental-monitor.html', (req, res) => {
     res.redirect(301, '/portal/admin/rental-monitor.html');
 });
 
+app.use('/mission', assetVersions.pages(PUBLIC_DIR));
 app.use('/mission', express.static(path.join(__dirname, 'public'), {
     etag: true,
     lastModified: true,
-    maxAge: '10m'
+    maxAge: '10m',
+    setHeaders: (res, filePath) => { assetVersions.setVersionedHeaders(res, filePath); }
 }));
 
-// Deploy-time version for <script src="shared/*.js"> cache-busting.
-// Browsers + Cloudflare page-rule cache shared JS for up to 4h with no
-// revalidation, so an unchanged src URL serves the pre-deploy bundle
-// well after a merge. Appending ?v=<sha> makes the URL change on every
-// deploy and invalidates both caches immediately.
 const BUILD_HASH = (
     process.env.RAILWAY_GIT_COMMIT_SHA ||
     process.env.GIT_COMMIT_SHA ||
@@ -1120,43 +1118,15 @@ const BUILD_HASH = (
     ''
 );
 const BUILD_TIME = new Date().toISOString();
-const SCRIPT_VERSION = (BUILD_HASH || String(Date.now())).slice(0, 12);
 
 const isProductionRuntime = () =>
     process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT);
-
-const _PORTAL_HTML_DIR = path.join(__dirname, 'public/portal');
-const _SHARED_SRC_RE = /<script(\s[^>]*?)?\ssrc=(["'])((?:\.\.\/)?shared\/[^"']+?\.js)(\?[^"']*)?\2([^>]*)><\/script>/g;
-
-function injectScriptVersion(html) {
-    return html.replace(_SHARED_SRC_RE, (_m, pre, q, src, existingQuery, post) => {
-        const query = existingQuery
-            ? existingQuery + '&v=' + SCRIPT_VERSION
-            : '?v=' + SCRIPT_VERSION;
-        return `<script${pre || ''} src=${q}${src}${query}${q}${post || ''}></script>`;
-    });
-}
-
-// Serve /portal/*.html through a middleware that version-stamps shared JS
-// script tags. Non-HTML requests fall through to express.static below.
-app.get(/^\/portal\/[^\/]+\.html$/, (req, res, next) => {
-    const rel = req.path.slice('/portal/'.length);
-    const filePath = path.join(_PORTAL_HTML_DIR, rel);
-    if (!filePath.startsWith(_PORTAL_HTML_DIR)) return next();
-    fs.readFile(filePath, 'utf8', (err, html) => {
-        if (err) return next();
-        res.set('Cache-Control', 'no-cache');
-        res.set('Content-Type', 'text/html; charset=utf-8');
-        res.send(injectScriptVersion(html));
-    });
-});
 
 // Pretty URL: /portal/bot/:entityId/about → serve about.html (JS reads entityId from path)
 app.get('/portal/bot/:entityId/about', (req, res, next) => {
     const eid = parseInt(req.params.entityId, 10);
     if (!Number.isInteger(eid) || eid < 0) return next();
-    res.set('Cache-Control', 'no-cache');
-    res.sendFile(path.join(__dirname, 'public/portal/bot/about.html'));
+    assetVersions.sendPage(res, path.join(PUBLIC_DIR, 'portal/bot/about.html'), req.path, next);
 });
 
 // Pretty URL: /portal/stories/:slug → serve case.html (JS reads slug from path)
@@ -1178,20 +1148,22 @@ app.get(['/portal/stories/:slug', '/portal/stories/:slug/'], (req, res, next) =>
     const canonical = `https://eclawbot.com/portal/stories/${encodeURIComponent(slug)}`;
     res.set('Cache-Control', 'no-cache');
     res.set('Content-Type', 'text/html; charset=utf-8');
-    res.send(_renderCaseHtml(canonical));
+    res.send(assetVersions.stamp(_renderCaseHtml(canonical), req.path));
 });
 // Direct hit on the template (no slug) → fall back to the listing as canonical
 // so crawlers never see the {{CANONICAL_URL}} placeholder verbatim.
 app.get('/portal/stories/case.html', (req, res) => {
     res.set('Cache-Control', 'no-cache');
     res.set('Content-Type', 'text/html; charset=utf-8');
-    res.send(_renderCaseHtml('https://eclawbot.com/portal/stories/'));
+    res.send(assetVersions.stamp(_renderCaseHtml('https://eclawbot.com/portal/stories/'), req.path));
 });
 
+app.use('/portal', assetVersions.pages(path.join(PUBLIC_DIR, 'portal')));
 app.use('/portal', express.static(path.join(__dirname, 'public/portal'), {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
+        if (assetVersions.setVersionedHeaders(res, filePath)) return;
         if (filePath.endsWith('.html')) {
             // HTML: always revalidate (CDN can cache but must check freshness)
             res.set('Cache-Control', 'no-cache');
@@ -1208,8 +1180,9 @@ app.use('/shared', express.static(path.join(__dirname, 'public/shared'), {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
+        if (assetVersions.setVersionedHeaders(res, filePath)) return;
         if (filePath.endsWith('i18n.js')) {
-            // 1.6MB file — cache 10 min, CDN serves 304 after that (saves huge egress)
+            // Unversioned address (old pages still open): cache 10 min, CDN serves 304 after that
             res.set('Cache-Control', 'public, max-age=600, must-revalidate');
         } else {
             // telemetry.js etc. — cache 1 hour
@@ -1230,7 +1203,8 @@ app.use('/shared-core', express.static(path.join(__dirname, 'shared'), {
     lastModified: true,
     maxAge: '1h',
     setHeaders: (res, filePath) => {
-        if (!filePath.endsWith('.js')) { res.status(404); }
+        if (!filePath.endsWith('.js')) { res.status(404); return; }
+        assetVersions.setVersionedHeaders(res, filePath);
     }
 }));
 
@@ -2839,7 +2813,7 @@ function renderPublicPageShell(title, content, opts = {}) {
     ${publicCode && noteId ? `<div class="url-bar"><div class="url-bar-inner"><span class="url-bar-icon">🔗</span><span class="url-bar-text" id="page-url">https://eclawbot.com/p/${publicCode}/${noteId}</span><button class="url-bar-copy" id="copy-url-btn" onclick="copyPageUrl()">複製</button></div></div><script>function copyPageUrl(){var u=document.getElementById('page-url').textContent,b=document.getElementById('copy-url-btn');navigator.clipboard.writeText(u).then(function(){b.textContent='已複製 ✓';b.classList.add('copied');setTimeout(function(){b.textContent='複製';b.classList.remove('copied')},2000)}).catch(function(){var t=document.createElement('textarea');t.value=u;document.body.appendChild(t);t.select();document.execCommand('copy');document.body.removeChild(t);b.textContent='已複製 ✓';b.classList.add('copied');setTimeout(function(){b.textContent='複製';b.classList.remove('copied')},2000)})}<\/script>` : ''}
     <div class="page-content">${content}</div>
     ${footerInfo}
-    ${content.includes('data-eclaw-form') ? '<script src="/assets/eclaw-forms.js"><\/script>' : ''}
+    ${content.includes('data-eclaw-form') ? `<script src="${assetVersions.url('/assets/eclaw-forms.js')}"><\/script>` : ''}
     ${hasBlockedScripts(content) ? `<div class="script-consent" id="scriptConsent">
         <span class="script-consent-icon">⚠️</span>
         <div class="script-consent-text">
@@ -2853,7 +2827,7 @@ function renderPublicPageShell(title, content, opts = {}) {
         </div>
     </div>
     <script>function activateBlockedScripts(){var el=document.getElementById('eclaw-blocked-scripts');if(!el)return;try{var b=atob(el.dataset.scripts);var bytes=new Uint8Array(b.length);for(var i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);var scripts=JSON.parse(new TextDecoder().decode(bytes));var loaded=0,total=scripts.length;function next(){if(loaded>=total){document.getElementById('scriptConsent').remove();window.dispatchEvent(new Event('DOMContentLoaded', {bubbles:true,cancelable:true}));document.dispatchEvent(new Event('DOMContentLoaded', {bubbles:true,cancelable:true}));return}var s=scripts[loaded++];var tag=document.createElement('script');if(s.src){tag.src=s.src;tag.onload=tag.onerror=next;document.body.appendChild(tag)}else{tag.textContent=s.inline;document.body.appendChild(tag);next()}}next()}catch(e){console.error('[EClawbot] Script activation error:',e);document.getElementById('scriptConsent').remove()}}<\/script>` : ''}
-    ${inviteCta ? `<script src="/shared/i18n.js?v=${SCRIPT_VERSION}"><\/script>` : ''}
+    ${inviteCta ? `<script src="${assetVersions.url('/shared/i18n.js')}"><\/script>` : ''}
 </body>
 </html>`;
 }
@@ -5133,9 +5107,9 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => inviteModule.initInviteDat
 const arenaModule = require('./interview-arena')({ serverLog, io, devices, saveDeviceData: db.saveDeviceData });
 app.use('/api/arena', arenaModule.router);
 // Serve arena public pages (no-cache to prevent CDN stale versions)
-app.get(['/arena', '/arena/index.html'], (_req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public/arena/index.html')); });
+app.get(['/arena', '/arena/index.html'], sendVersionedPage('arena/index.html'));
 app.get('/arena/exam.html', (_req, res) => { res.redirect(302, '/arena'); });
-app.get('/arena/exam/:examId', (_req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public/arena/exam.html')); });
+app.get('/arena/exam/:examId', sendVersionedPage('arena/exam.html'));
 // Bot entry point: returns exam sessions with tokens + challenge configs
 app.get('/arena/test/:examId', async (req, res) => {
     try {
@@ -7807,9 +7781,7 @@ if (_activityDecayInterval && typeof _activityDecayInterval.unref === 'function'
 // ROUTES
 // ============================================
 
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public/landing.html'));
-});
+app.get('/', sendVersionedPage('landing.html'));
 
 // Health check endpoint for Railway
 /**

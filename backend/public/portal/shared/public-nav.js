@@ -7,7 +7,7 @@ function renderPublicNav(activePage) {
         { id: 'info', i18nKey: 'nav_info', label: 'Info', href: '/info' }
     ];
 
-    const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+    const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
 
     const nav = document.createElement('nav');
     nav.className = 'nav';

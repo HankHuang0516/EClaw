@@ -155,7 +155,7 @@ async function loadNotifDropdown() {
     const list = document.getElementById('notifList');
     if (!list) return;
 
-    const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+    const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
     list.innerHTML = '<div class="notif-loading">...</div>';
 
     try {
