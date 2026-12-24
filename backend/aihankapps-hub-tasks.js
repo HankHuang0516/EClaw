@@ -7,6 +7,7 @@ const TASK_TABLE = 'aihankapps_hub_tasks';
 const EVENT_TABLE = 'aihankapps_hub_task_events';
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
+const video = require('./hub-task-video');
 // Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
 // claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
 // someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
@@ -103,6 +104,8 @@ const SCHEMA = [
     `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_attachments_task ON ${ATTACHMENT_TABLE} (task_id, id)`,
     // Pictures older than 3 days live on Flickr; the row keeps the link (hub-attachment-archive.js).
     ...ARCHIVE_SCHEMA,
+    // Routine cards also take finished clips (hub-task-video.js).
+    ...video.VIDEO_SCHEMA(`mime IN (${sqlList(Object.keys(ATTACHMENT_TYPES))}) AND size <= ${ATTACHMENT_MAX_BYTES}`),
 ];
 
 const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
@@ -120,6 +123,7 @@ const taskErrors = new Map(Object.entries({
     TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
     TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
     TASK_ATTACHMENT_EXPIRED: 410, TASK_ATTACHMENT_UNAVAILABLE: 502,
+    TASK_VIDEO_ROUTINE_ONLY: 409, TASK_VIDEO_DUPLICATE: 409, TASK_ATTACHMENT_BUSY: 503,
 }));
 function fail(code, detail) {
     throw Object.assign(new Error(code), { code, status: taskErrors.get(code), detail });
@@ -1074,6 +1078,7 @@ function presentAttachment(row) {
         id: Number(row.id), taskId: Number(row.task_id), filename: row.filename, mime: row.mime,
         size: Number(row.size), uploadedBy: row.uploaded_by, createdAt: isoMs(row.created_at),
         url: '/api/aihankapps/hub/tasks/' + Number(row.task_id) + '/attachments/' + Number(row.id),
+        ...(row.mime === video.VIDEO_MIME && row.removed_at ? { removedAt: isoMs(row.removed_at) } : {}),
     };
 }
 
@@ -1089,9 +1094,13 @@ function isImageBytes(mime, data) {
 // Uploads arrive as raw image bytes (Content-Type image/png|jpeg|webp, filename in the query):
 // the production app mounts a global express.json() (100 kb) ahead of the hub router, so a base64
 // JSON body would be refused there before this router's parser ever ran.
-function attachmentInput(filenameValue, mime, data) {
-    const filename = safeText(filenameValue, { required: true, max: 255 });
+function attachmentName(value) {
+    const filename = safeText(value, { required: true, max: 255 });
     if (/[/\\]/.test(filename) || filename === '.' || filename === '..') fail('TASK_SHAPE');
+    return filename;
+}
+function attachmentInput(filenameValue, mime, data) {
+    const filename = attachmentName(filenameValue);
     if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) fail('TASK_ATTACHMENT_TYPE');
     const dot = filename.lastIndexOf('.');
     const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
@@ -1102,6 +1111,19 @@ function attachmentInput(filenameValue, mime, data) {
     if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
     return { filename, mime, data };
 }
+
+// Clips are stored as they arrive. Only routine cards take them; alert images and every other card stay pictures only.
+function videoInput(task, upload) {
+    if (task.routine !== true) fail('TASK_VIDEO_ROUTINE_ONLY', { reason: 'not_a_routine_card', hint: video.HINTS.routine(Number(task.id)) });
+    const filename = attachmentName(upload.filename);
+    if (!/\.mp4$/i.test(filename)) fail('TASK_ATTACHMENT_TYPE', { reason: 'video_filename', hint: video.HINTS.name });
+    const data = Buffer.isBuffer(upload.data) ? upload.data : Buffer.alloc(0);
+    if (data.length > video.VIDEO_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE', videoTooLarge(data.length));
+    const problem = video.mp4Problem(data);
+    if (problem) fail('TASK_ATTACHMENT_TYPE', { reason: problem, hint: video.HINTS[problem] });
+    return { filename, mime: video.VIDEO_MIME, data, sha256: video.sha256(data) };
+}
+const videoTooLarge = size => ({ reason: 'video_too_large', limit: video.VIDEO_MAX_BYTES, ...(size ? { current: size } : {}), hint: video.HINTS.too_large(size) });
 
 // #476: screenshots are stored compressed. PNG/JPEG go through sharp to WebP quality 80 and
 // the WebP bytes are kept only when smaller; conversion failure or a larger result keeps the
@@ -1149,31 +1171,50 @@ async function addAttachment(pool, id, actor, upload, now, holder = null) {
         if (TERMINAL.includes(task.status)) {
             fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
         }
-        const input = await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
+        const isVideo = upload.mime === video.VIDEO_MIME;
+        if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_type', hint: video.HINTS.unsupported });
+        const input = isVideo ? videoInput(task, upload)
+            : await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
+        if (isVideo) {
+            // Cleared clips count too: the row stays, so an old clip cannot be handed in as a new one.
+            const same = (await client.query(`SELECT id, uploaded_by FROM ${ATTACHMENT_TABLE}
+                WHERE task_id = $1 AND sha256 = $2 AND mime = '${video.VIDEO_MIME}'`, [id, input.sha256])).rows[0];
+            if (same) {
+                fail('TASK_VIDEO_DUPLICATE', { reason: 'video_already_submitted', attachmentId: Number(same.id),
+                    uploadedBy: same.uploaded_by, hint: video.HINTS.duplicate(Number(same.id)) });
+            }
+        }
+        // Pictures and clips each have their own limits, so clips never push out the screenshots of a card.
         const usage = (await client.query(
-            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND data IS NOT NULL`, [id])).rows[0];
-        const maxCount = task.routine === true ? ATTACHMENT_ROUTINE_MAX_COUNT : ATTACHMENT_MAX_COUNT;
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE}
+             WHERE task_id = $1 AND data IS NOT NULL AND mime ${isVideo ? '=' : '<>'} '${video.VIDEO_MIME}'`, [id])).rows[0];
+        const maxCount = isVideo ? video.VIDEO_MAX_COUNT : task.routine === true ? ATTACHMENT_ROUTINE_MAX_COUNT : ATTACHMENT_MAX_COUNT;
+        const maxTotal = isVideo ? video.VIDEO_MAX_TOTAL_BYTES : ATTACHMENT_MAX_TOTAL_BYTES;
         if (usage.n >= maxCount) {
-            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_limit', limit: maxCount, current: usage.n });
+            fail('TASK_ATTACHMENT_LIMIT', { reason: isVideo ? 'video_limit' : 'attachment_limit', limit: maxCount, current: usage.n,
+                ...(isVideo ? { hint: video.HINTS.count } : {}) });
         }
-        if (Number(usage.total) + input.data.length > ATTACHMENT_MAX_TOTAL_BYTES) {
-            fail('TASK_ATTACHMENT_LIMIT', { reason: 'attachment_total_limit', limit: ATTACHMENT_MAX_TOTAL_BYTES,
-                current: Number(usage.total) });
+        if (Number(usage.total) + input.data.length > maxTotal) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: isVideo ? 'video_total_limit' : 'attachment_total_limit', limit: maxTotal,
+                current: Number(usage.total), ...(isVideo ? { hint: video.HINTS.total } : {}) });
         }
-        const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by)
-            VALUES ($1, $2, $3, $4, $5, $6)
+        const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by, sha256)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
-        [id, input.filename, input.mime, input.data.length, input.data, actor])).rows[0];
+        [id, input.filename, input.mime, input.data.length, input.data, actor, input.sha256 || null])).rows[0];
         return presentAttachment(row);
     });
 }
 
-async function listAttachments(pool, id) {
+// The list keeps every clip ever handed in (removedAt marks the cleared ones); a card's detail, which is read
+// far more often, leaves the cleared ones out.
+async function listAttachments(pool, id, { clearedVideos = true } = {}) {
     await prepare(pool);
     const task = (await pool.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
-    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at
-        FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 ORDER BY id`, [id])).rows;
+    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at, removed_at
+        FROM ${ATTACHMENT_TABLE} WHERE task_id = $1${clearedVideos ? '' : ` AND (mime <> '${video.VIDEO_MIME}' OR data IS NOT NULL)`}
+        ORDER BY id`, [id])).rows;
     return rows.map(presentAttachment);
 }
 
@@ -1219,7 +1260,9 @@ async function detail(pool, id, now, holder = null) {
         FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
     if (!task) fail('TASK_NOT_FOUND');
     return { task: present(task, now(), holder), events: task.events.map(presentEvent),
-        attachments: await listAttachments(pool, id) };
+        attachments: await listAttachments(pool, id, { clearedVideos: false }),
+        clearedVideos: (await pool.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE}
+            WHERE task_id = $1 AND mime = '${video.VIDEO_MIME}' AND data IS NULL`, [id])).rows[0].n };
 }
 
 // #70: 子卡留言憑 ID 查全文；權限與讀任務詳情相同（已登入的看板讀者），不放寬。
@@ -1278,6 +1321,8 @@ async function attachTasks(payload, { canReadTasks, load } = {}) {
     return payload;
 }
 
+const mimeOf = req => String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version, disabled, now = Date.now,
     sendMessage, getHolder = async () => null, log = console } = {}) {
     const api = express.Router();
@@ -1285,6 +1330,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
     // so screenshots reach this parser instead of dying at its 100 kb limit.
     const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: ATTACHMENT_UPLOAD_MAX_BYTES });
+    const parseVideoRaw = express.raw({ type: video.VIDEO_MIME, limit: video.VIDEO_MAX_BYTES });
+    const enterUpload = video.uploadGate();
     const reply = (res, status, error, detail) => res.status(status).json(
         { success: false, error, ...(detail ? { detail } : {}) });
     const guard = work => async (req, res, next) => {
@@ -1307,16 +1354,23 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         if (!isReady()) return reply(res, 503, 'TASK_UNAVAILABLE');
         return next();
     }));
-    api.use((req, res, next) => {
+    api.use(guard(async (req, res, next) => {
         const attachment = req.method === 'POST' && /^\/\d+\/attachments$/.test(req.path);
-        return (attachment ? parseAttachmentRaw : parseJson)(req, res, error => {
+        const isVideo = attachment && mimeOf(req) === video.VIDEO_MIME;
+        if (isVideo && !await enterUpload(res)) {
+            if (res.destroyed) return undefined;
+            res.set('Retry-After', '60');
+            fail('TASK_ATTACHMENT_BUSY', { reason: 'too_many_uploads', hint: video.HINTS.busy });
+        }
+        return (isVideo ? parseVideoRaw : attachment ? parseAttachmentRaw : parseJson)(req, res, error => {
             if (error) {
                 const tooLarge = error.type === 'entity.too.large';
-                return reply(res, tooLarge ? 413 : 400, tooLarge && attachment ? 'TASK_ATTACHMENT_SIZE' : 'TASK_SHAPE');
+                return reply(res, tooLarge ? 413 : 400, tooLarge && attachment ? 'TASK_ATTACHMENT_SIZE' : 'TASK_SHAPE',
+                    tooLarge && isVideo ? videoTooLarge(error.length) : undefined);
             }
             return next();
         });
-    });
+    }));
     api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
     // 12/21 急件 3436：改派前先查名額（放在 /:id 前面）
     api.get('/slots', guard(async (req, res) => res.json({ success: true, ...await slots(getPool(), req.query, await getHolder()) })));
@@ -1333,13 +1387,20 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     api.post('/:id/attachments', guard(async (req, res) => res.status(201).json({ success: true,
         attachment: await addAttachment(getPool(), taskId(req.params.id), req.taskActor, {
             filename: req.query.filename,
-            mime: String(req.get('content-type') || '').split(';')[0].trim().toLowerCase(),
+            mime: mimeOf(req),
             data: req.body,
         }, now, await getHolder()) })));
     api.get('/:id/attachments', guard(async (req, res) => res.json({ success: true,
         attachments: await listAttachments(getPool(), taskId(req.params.id)) })));
     api.get('/:id/attachments/:attachmentId', guard(async (req, res) => {
-        const attachment = await getAttachment(getPool(), taskId(req.params.id), taskId(req.params.attachmentId));
+        const [id, attachmentId] = [taskId(req.params.id), taskId(req.params.attachmentId)];
+        await prepare(getPool());
+        const clip = await video.findVideo(getPool(), id, attachmentId);
+        if (clip) {
+            if (!await video.sendVideo(getPool(), req, res, clip)) fail('TASK_ATTACHMENT_EXPIRED', { reason: 'video_cleared', hint: video.HINTS.expired });
+            return undefined;
+        }
+        const attachment = await getAttachment(getPool(), id, attachmentId);
         // Fixed image type from the magic-bytes check, never sniffed or executed as HTML.
         res.set({
             'Content-Type': attachment.mime,

@@ -67,6 +67,22 @@ test('failed actual text readiness check never announces a healthy worker', asyn
         inferReply: async () => { throw new Error('login_required'); } })).rejects.toThrow('login_required');
     expect(fetchRequest).not.toHaveBeenCalled();
 });
+test('a CLI deleted after startup stops readiness reports and ends the worker without taking a job', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dream-worker-test-'));
+    const cli = path.join(directory, 'mcode');
+    await fs.writeFile(cli, '');
+    const calls = [];
+    try {
+        const fetchRequest = async url => {
+            calls.push(url.split('/').pop());
+            if (url.endsWith('/next')) await fs.rm(cli); // Deleted while the worker is idle.
+            return { ok: true, status: url.endsWith('/next') ? 204 : 200, json: async () => ({ success: true }) };
+        };
+        await expect(run({ env: { DREAM_BUDDY_WORKER_TOKEN: 't'.repeat(48), DREAM_BUDDY_MCODE_BIN: cli },
+            fetchRequest, inferReply: async () => 'ready' })).rejects.toThrow('cli_missing');
+        expect(calls).toEqual(['heartbeat', 'next']);
+    } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});
 test('lost callback response resends the same result without another inference', async () => {
     const controller = new AbortController();
     const bodies = [];

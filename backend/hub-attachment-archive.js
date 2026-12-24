@@ -15,9 +15,12 @@ const crypto = require('crypto');
 //   data set, archive_id set       -> uploaded, not yet verified
 //   data NULL, archive_id set      -> on Flickr only
 //   data NULL, removed_at set      -> past its 90 days, removed
+// Clips (video/mp4, 2026-12-24) are not pictures: the mover never touches them, and after the same 3 days
+// expireOldVideos clears their bytes for good, keeping the row as the record of who handed in what.
 const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_IN_DB_DAYS = 3;
+const VIDEO_MIME = 'video/mp4';
 const TAG = 'aihankapps-hub-attachment';
 const LOCK_KEY = 888120231; // pg advisory lock: one mover at a time, also across overlapping deploys
 const MAX_BLOCK_DIFF = 5; // of 255, average of any 8x8 block; screenshots at JPEG quality 90 stay below 4
@@ -107,7 +110,7 @@ async function archiveOldAttachments(pool, {
         for (let n = 0; n < limit; n++) {
             const row = (await client.query(
                 `SELECT id, mime, size, data, archive_id, archive_sha256 FROM ${ATTACHMENT_TABLE}
-                 WHERE data IS NOT NULL AND created_at < $1 AND id > $2 ORDER BY id LIMIT 1`, [cutoff, afterId])).rows[0];
+                 WHERE data IS NOT NULL AND mime <> '${VIDEO_MIME}' AND created_at < $1 AND id > $2 ORDER BY id LIMIT 1`, [cutoff, afterId])).rows[0];
             if (!row) break;
             afterId = Number(row.id);
             if (n > 0 && delayMs > 0) await sleep(delayMs);
@@ -148,6 +151,19 @@ async function archiveOldAttachments(pool, {
     }
 }
 
+// One statement, nothing is read back. A round every 10 minutes finds a handful of clips; 80 at once took 5 seconds.
+async function expireOldVideos(pool, { now = Date.now(), days = KEEP_IN_DB_DAYS } = {}) {
+    try {
+        const { rows } = await pool.query(`UPDATE ${ATTACHMENT_TABLE} SET data = NULL, removed_at = $1
+            WHERE mime = '${VIDEO_MIME}' AND data IS NOT NULL AND created_at < $2 RETURNING size`, [new Date(now), new Date(now - days * DAY_MS)]);
+        return { cleared: rows.length, bytes: rows.reduce((sum, row) => sum + Number(row.size), 0) };
+    } catch (err) {
+        // Nobody has opened the task board on this database yet: no table or column, so no clips either.
+        if (['42P01', '42703'].includes(err && err.code)) return { cleared: 0, bytes: 0 };
+        throw err;
+    }
+}
+
 // Bytes of a picture that is no longer in the database, checked against what was sent.
 async function readArchived(row, { flickr = require('./flickr'), fetchImpl = fetch } = {}) {
     const data = await download(await flickr.originalUrl(row.archive_id), fetchImpl);
@@ -156,16 +172,26 @@ async function readArchived(row, { flickr = require('./flickr'), fetchImpl = fet
 }
 
 // Short rounds every few minutes instead of one long one: deploys restart this server many
-// times a day, and each round continues where the last one stopped.
+// times a day, and each round continues where the last one stopped. Every round first clears clips
+// past their 3 days; that part goes on when moving pictures to Flickr is switched off.
 function startArchiver(pool, flickr, {
     env = process.env, firstMs = 4 * 60 * 1000, everyMs = 10 * 60 * 1000, limit = 100,
     setTimeoutImpl = setTimeout, setIntervalImpl = setInterval, run = archiveOldAttachments, log = console, ready = () => true,
+    expire = expireOldVideos,
 } = {}) {
-    if (String(env.HUB_ATTACHMENT_ARCHIVE || '').toLowerCase() === 'off') { log.log('[HubArchive] off'); return null; }
+    const moving = String(env.HUB_ATTACHMENT_ARCHIVE || '').toLowerCase() !== 'off';
+    if (!moving) log.log('[HubArchive] off');
     let busy = false;
     const tick = async () => {
         if (busy || !ready()) return;
         busy = true;
+        try {
+            const old = await expire(pool);
+            if (old.cleared) log.log('[HubArchive] clips past 3 days cleared', old);
+        } catch (err) {
+            log.error('[HubArchive] clearing clips failed:', err.message);
+        }
+        if (!moving) { busy = false; return; }
         try {
             const r = await run(pool, { flickr, limit });
             if (r.moved || r.failed || (r.stopped && r.stopped !== 'already_running')) {
@@ -180,5 +206,5 @@ function startArchiver(pool, flickr, {
     return { tick, timers };
 }
 
-module.exports = { archiveOldAttachments, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, archiveTitle,
-    ARCHIVE_SCHEMA, ATTACHMENT_TABLE, KEEP_IN_DB_DAYS, TAG };
+module.exports = { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, archiveTitle,
+    ARCHIVE_SCHEMA, ATTACHMENT_TABLE, KEEP_IN_DB_DAYS, VIDEO_MIME, TAG };

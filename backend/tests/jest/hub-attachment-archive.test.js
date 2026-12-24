@@ -1,7 +1,7 @@
 'use strict';
 // Hub screenshots: 3 days in the database, then on Flickr. Synthetic pictures only.
 const sharp = require('sharp');
-const { archiveOldAttachments, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, ARCHIVE_SCHEMA } = require('../../hub-attachment-archive');
+const { archiveOldAttachments, expireOldVideos, readArchived, startArchiver, compareBlocks, toFlickrImage, sha256, ARCHIVE_SCHEMA } = require('../../hub-attachment-archive');
 
 const DAY = 86400000;
 const NOW = Date.UTC(2026, 11, 24);
@@ -15,7 +15,8 @@ function fakeDb(rows, { locked = false } = {}) {
         if (ARCHIVE_SCHEMA.includes(sql)) { state.schema++; return { rows: [] }; }
         if (sql.startsWith('SELECT id, mime')) {
             const [cutoff, afterId] = params;
-            return { rows: state.rows.filter(r => r.data && r.created_at < cutoff && r.id > afterId).sort((a, b) => a.id - b.id).slice(0, 1).map(r => ({ ...r })) };
+            const noClips = sql.includes("mime <> 'video/mp4'"); // only when the real SQL says so
+            return { rows: state.rows.filter(r => r.data && r.created_at < cutoff && r.id > afterId && !(noClips && r.mime === 'video/mp4')).sort((a, b) => a.id - b.id).slice(0, 1).map(r => ({ ...r })) };
         }
         if (sql.includes('SET archive_id = $1')) { Object.assign(state.rows.find(r => r.id === params[3]), { archive_id: params[0], archive_sha256: params[1], archive_mime: params[2] }); return { rowCount: 1 }; }
         if (sql.includes('SET archive_id = NULL')) { Object.assign(state.rows.find(r => r.id === params[0]), { archive_id: null, archive_sha256: null, archive_mime: null }); return { rowCount: 1 }; }
@@ -141,7 +142,7 @@ test('what is sent matches the database copy block by block, or goes out as loss
 test('starts even when the database was still connecting at startup, and waits for it', async () => {
     const run = jest.fn(async () => ({ moved: 0, failed: 0, stopped: null })), log = { log: jest.fn(), error: jest.fn() };
     let connected = false, first;
-    const s = startArchiver({}, {}, { env: {}, log, run, ready: () => connected, setTimeoutImpl: (fn, ms) => { first = [fn, ms]; return {}; }, setIntervalImpl: () => ({}) });
+    const s = startArchiver({}, {}, { env: {}, log, run, expire: async () => ({ cleared: 0, bytes: 0 }), ready: () => connected, setTimeoutImpl: (fn, ms) => { first = [fn, ms]; return {}; }, setIntervalImpl: () => ({}) });
     expect(s).not.toBeNull(); expect(first[1]).toBe(240000);
     await first[0](); expect(run).not.toHaveBeenCalled();
     connected = true; await s.tick(); expect(run).toHaveBeenCalledTimes(1);
@@ -151,12 +152,51 @@ test('starts even when the database was still connecting at startup, and waits f
     expect(source).not.toMatch(/if \(usePostgreSQL\) require\('\.\/hub-attachment-archive'\)/);
 });
 
-test('schedule: can be switched off, never overlaps itself', async () => {
-    const log = { log: jest.fn(), error: jest.fn() };
-    expect(startArchiver({}, {}, { env: { HUB_ATTACHMENT_ARCHIVE: 'off' }, log })).toBeNull();
+test('clips never go to Flickr and do not hold up the pictures behind them', async () => {
+    const data = await picture('#ff8800'), old = new Date(NOW - 9 * DAY);
+    const clips = Array.from({ length: 6 }, (_, i) => ({ id: i + 1, mime: 'video/mp4', size: 5, data: Buffer.from('movie'), created_at: old }));
+    const db = fakeDb([...clips, { id: 7, mime: 'image/webp', size: data.length, data, created_at: old }]), f = fakeFlickr();
+    expect(await run(db, f)).toMatchObject({ moved: 1, failed: 0, stopped: null });
+    expect(f.uploads.map(u => u.title)).toEqual(['hub-att-7']);
+    expect(db.state.rows.slice(0, 6).every(r => r.data)).toBe(true);
+});
+
+test('clips past 3 days are cleared for good, the row stays; pictures and newer clips are left alone', async () => {
+    const calls = [];
+    const pool = { query: async (sql, params) => { calls.push([sql.replace(/\s+/g, ' '), params]); return { rows: [{ size: 5 }, { size: 7 }] }; } };
+    expect(await expireOldVideos(pool, { now: NOW })).toEqual({ cleared: 2, bytes: 12 });
+    expect(calls).toEqual([["UPDATE aihankapps_hub_task_attachments SET data = NULL, removed_at = $1 WHERE mime = 'video/mp4' AND data IS NOT NULL AND created_at < $2 RETURNING size",
+        [new Date(NOW), new Date(NOW - 3 * DAY)]]]);
+    const failing = code => ({ query: async () => { throw Object.assign(new Error('no'), { code }); } });
+    expect(await expireOldVideos(failing('42P01'))).toEqual({ cleared: 0, bytes: 0 }); // hub never opened on this database
+    await expect(expireOldVideos(failing('08006'))).rejects.toThrow('no');
+});
+
+test('every round clears old clips first, on the timers that already exist, even with Flickr switched off or clearing failing', async () => {
+    const make = (env, expire) => {
+        const log = { log: jest.fn(), error: jest.fn() }, order = [], setTimer = jest.fn(() => ({}));
+        const s = startArchiver({}, {}, { env, log, setTimeoutImpl: setTimer, setIntervalImpl: setTimer,
+            expire: async () => { order.push('clips'); return expire(); }, run: async () => { order.push('pictures'); return { moved: 0, failed: 0, stopped: null }; } });
+        return { s, log, order, setTimer };
+    };
+    const on = make({}, () => ({ cleared: 2, bytes: 9 }));
+    await on.s.tick(); await on.s.tick();
+    expect(on.order).toEqual(['clips', 'pictures', 'clips', 'pictures']);
+    expect(on.log.log).toHaveBeenCalledWith('[HubArchive] clips past 3 days cleared', { cleared: 2, bytes: 9 });
+    expect(on.setTimer).toHaveBeenCalledTimes(2);
+    const broken = make({}, () => { throw new Error('db'); });
+    await broken.s.tick(); await broken.s.tick();
+    expect(broken.order).toEqual(['clips', 'pictures', 'clips', 'pictures']);
+    const off = make({ HUB_ATTACHMENT_ARCHIVE: 'off' }, () => ({ cleared: 0, bytes: 0 }));
+    await off.s.tick(); await off.s.tick();
+    expect(off.order).toEqual(['clips', 'clips']); // no picture moves, twice in a row
+});
+
+test('schedule: never overlaps itself', async () => {
+    const log = { log: jest.fn(), error: jest.fn() }, expire = async () => ({ cleared: 0, bytes: 0 });
     let open, calls = 0;
-    const s = startArchiver({}, {}, { env: {}, log, setTimeoutImpl: () => ({}), setIntervalImpl: () => ({}), run: () => { calls++; return new Promise(r => { open = r; }); } });
-    const first = s.tick(); await s.tick(); expect(calls).toBe(1);
+    const s = startArchiver({}, {}, { env: {}, log, setTimeoutImpl: () => ({}), setIntervalImpl: () => ({}), expire, run: () => { calls++; return new Promise(r => { open = r; }); } });
+    const first = s.tick(); await s.tick(); await Promise.resolve(); expect(calls).toBe(1);
     open({ moved: 3, bytes: 9, failed: 0, stopped: null, errors: [] }); await first;
     expect(log.log).toHaveBeenCalledWith('[HubArchive] moved to Flickr', expect.objectContaining({ moved: 3 }));
 });
