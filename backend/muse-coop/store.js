@@ -52,17 +52,22 @@ async function createStore(pool, { env, config, policy } = {}) {
   const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
   let version = rows.length ? Number(rows[0].version) : 0;
   let coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
-  let halted = null;
+  let halted = null; let committedState = rows.length ? JSON.stringify(rows[0].state) : null;
   async function reconcileEntries() {
     const { rows: er } = await pool.query(
-      'SELECT entry_id, delta, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
+      'SELECT entry_id, member_id, type, delta, idempotency_key, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
     const byId = new Map(er.map(r => [Number(r.entry_id), r]));
     const mismatches = [];
-    const ledgerIds = new Set(coop.ledger().map(e => e.id));
-    for (const e of coop.ledger()) {
+    const committed = committedState ? createCoop(committedState, config).ledger() : [];
+    const ledgerIds = new Set(committed.map(e => e.id));
+    const canon = o => JSON.stringify(o, Object.keys(o).sort());
+    for (const e of committed) {
       const stored = byId.get(e.id);
-      if (!stored) { const maxStored = er.length ? Math.max(...er.map(r => Number(r.entry_id))) : 0; if (e.id <= maxStored) mismatches.push({ entryId: e.id, kind: 'missing_mirror' }); continue; }
-      if (JSON.stringify(stored.payload) !== JSON.stringify(e) || Number(stored.delta) !== e.delta)
+      if (!stored) { mismatches.push({ entryId: e.id, kind: 'missing_mirror' }); continue; }
+      if (canon(stored.payload) !== canon(e) || Number(stored.delta) !== e.delta ||
+          (stored.member_id && stored.member_id !== e.memberId) ||
+          (stored.type && stored.type !== e.type) ||
+          (stored.idempotency_key && stored.idempotency_key !== idempotencyKey(e)))
         mismatches.push({ entryId: e.id, state: e, entries: stored.payload });
     }
     for (const r of er) if (!ledgerIds.has(Number(r.entry_id)))
@@ -79,6 +84,8 @@ async function createStore(pool, { env, config, policy } = {}) {
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['muse-coop:' + env]);
+      const mism = await reconcileEntries();
+      if (mism.length) throw new Error('halted: state_entries_mismatch');
       const cur = await client.query('SELECT version FROM muse_coop_state WHERE env=$1 FOR UPDATE', [env]);
       const curVersion = cur.rows.length ? Number(cur.rows[0].version) : 0;
       if (curVersion !== version) throw new Error('concurrent modification; reload required');
@@ -95,7 +102,7 @@ async function createStore(pool, { env, config, policy } = {}) {
       await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
         [env, action, actor, reason, sourceId]);
       await client.query('COMMIT');
-      version = nextVersion;
+      version = nextVersion; committedState = coop.serialize();
       return { ok: true, version };
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch (_) {}
@@ -126,7 +133,7 @@ async function createStore(pool, { env, config, policy } = {}) {
     }
     const periods = [];
     { let [y, mo] = period.split('-').map(Number);
-      for (let i = 0; i < 24; i++) { periods.unshift(`${y}-${String(mo).padStart(2, '0')}`); mo--; if (!mo) { mo = 12; y--; } } }
+      for (let i = 0; i < 1200; i++) { periods.unshift(`${y}-${String(mo).padStart(2, '0')}`); mo--; if (!mo) { mo = 12; y--; } } }
     for (const [memberId, m] of state.members) {
       if (m.left) { skipped++; continue; }
       for (const per of periods) {
@@ -143,9 +150,10 @@ async function createStore(pool, { env, config, policy } = {}) {
     get version() { return version; }, get halted() { return halted; },
     // Read-only supervisor view: public whitelist only, no mutation surface.
     readonlyView() {
+      const committed = createCoop(committedState || undefined, config);
       return Object.freeze({ env, version, halted: !!halted,
-        members: JSON.parse(coop.serialize()).members.map(([id, m]) =>
-          ({ id, left: m.left, ...coop.balance(id) })) });
+        members: JSON.parse(committed.serialize()).members.map(([id, m]) =>
+          ({ id, left: m.left, ...committed.balance(id) })) });
     } };
 }
 module.exports = { createStore, SCHEMA, idempotencyKey };

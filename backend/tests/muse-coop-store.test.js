@@ -6,7 +6,7 @@ function fakePool() {
   const db = { state: null, version: 0, entries: new Map(), audit: [] };
   const client = { release() {}, async query(sql, params = []) {
     if (/BEGIN|COMMIT|ROLLBACK|CREATE/.test(sql)) return { rows: [] };
-    if (/SELECT entry_id/.test(sql)) return { rows: [...db.entries.values()].map(v => ({ entry_id: v[1], payload: JSON.parse(v[6]) })) };
+    if (/SELECT entry_id/.test(sql)) return { rows: [...db.entries.values()].map(v => ({ entry_id: v[1], member_id: v[2], type: v[3], delta: v[4], idempotency_key: v[5], payload: JSON.parse(v[6]) })) };
     if (/SELECT state/.test(sql)) return { rows: db.state ? [{ state: db.state, version: db.version }] : [] };
     if (/SELECT version/.test(sql)) return { rows: db.state ? [{ version: db.version }] : [] };
     if (/INSERT INTO muse_coop_entries/.test(sql)) {
@@ -80,7 +80,7 @@ function fakePool() {
   });
   await t('readonly view has no mutation surface', async () => {
     const s = await createStore(fakePool(), { env: 'test' });
-    s.coop.addMember('a');
+    s.coop.addMember('a'); await s.persist();
     const v = s.readonlyView();
     assert.strictEqual(v.members[0].available, 30);
     assert.strictEqual(typeof v.persist, 'undefined');
