@@ -22,13 +22,24 @@ function makeRound(level,rng){
   return round;
 }
 function starsFor(correct,total){const r=total?correct/total:0;return r>=0.9?3:r>=0.7?2:1;}
-const TenLab={questionPool,makeRound,starsFor};
+/* 玩到一半的那一輪：從瀏覽器存檔讀回來，先確認每一欄都合理才接著玩，不合理就當作沒有。 */
+function validCur(c){
+  if(!c||typeof c!=='object'||![1,2].includes(c.level)||!['round','challenge'].includes(c.mode))return null;
+  if(!Array.isArray(c.round)||!c.round.length||c.round.length>10)return null;
+  const pool=new Set(questionPool(c.level).map(q=>q.a+'+'+q.b)),n=v=>Number.isInteger(v)&&v>=0;
+  if(!c.round.every(q=>q&&pool.has(q.a+'+'+q.b)))return null;
+  if(!n(c.idx)||c.idx>=c.round.length||!n(c.correct)||!n(c.hints)||!n(c.placed)||c.placed>10-c.round[c.idx].a%10)return null;
+  if(c.mode==='challenge'&&!(c.left>0&&c.left<=60000))return null;
+  return c;
+}
+const TenLab={questionPool,makeRound,starsFor,validCur};
 if(typeof module!=='undefined'&&module.exports)module.exports=TenLab;
 if(typeof document!=='undefined'){
 const $=id=>document.getElementById(id);
 const store={load(){try{return JSON.parse(localStorage.getItem('ten-lab-v1'))||{}}catch(e){return{}}},save(s){try{localStorage.setItem('ten-lab-v1',JSON.stringify(s))}catch(e){}}};
 let S=Object.assign({rounds:{1:0,2:0},best:{1:0,2:0},challengeOpen:false,stats:{played:0,correct:0,byLevel:{1:{p:0,c:0},2:{p:0,c:0}},errors:{need:0,split:0,rest:0,carry:0},days:{}}},store.load());
 let level=1,round=[],idx=0,placed=0,hints=0,correct=0,mode='round',deadline=0,timerId=null,done=false;
+let at='home',homeY=0,turn=0,hasResult=false;/* turn：換題或離開就加一，之前排的動畫和配音不再執行 */
 /* 配音佇列：同一時間只播一句，播完（或缺檔）才播下一句；使用者按任何東西先停掉目前這句與佇列。 */
 const VOICE_V='1224';/* 換配音就改這個：檔案還沒上時的 404 會被瀏覽器記 4 小時 */
 const voiceQueue=[];let voiceAudio=null,voicePlaying=false,welcomePending=false;
@@ -49,7 +60,30 @@ document.addEventListener('pointerdown',()=>{
   stopVoice();
   if(welcomePending){welcomePending=false;say('welcome','歡迎來到湊十實驗室！先選一年級還是二年級。');}
 },true);
-function show(id){['home','game','result','parent'].forEach(x=>$(x).hidden=x!==id);}
+function show(id){at=id;['home','game','result','parent'].forEach(x=>$(x).hidden=x!==id);window.scrollTo(0,id==='home'?homeY:0);}
+/* 返回＝回到上一步：離開選階畫面時多記一筆瀏覽紀錄，手機或瀏覽器的返回會先回到選階，不會直接離開網站；畫面上的返回走同一條路。 */
+function enter(id){
+  const st={tenLab:id};
+  if(at==='home'){homeY=window.scrollY;history.pushState(st,'');}else history.replaceState(st,'');
+  show(id);
+}
+let backAt=0;/* 連點兩下只退一步，不然第二下會離開網站 */
+function goBack(){
+  if(Date.now()-backAt<700)return;backAt=Date.now();
+  if(history.state&&history.state.tenLab)history.back();else toHome();
+}
+function toHome(){stopVoice();leaveGame();show('home');refreshHome();}
+function saveCur(){S.cur={mode,level,round,idx,correct,placed,hints,left:mode==='challenge'?Math.max(0,deadline-Date.now()):0};store.save(S);}
+function leaveGame(){if(at!=='game')return;saveCur();clearInterval(timerId);turn++;}
+window.addEventListener('popstate',e=>{
+  const id=e.state&&e.state.tenLab;
+  if(id==='game'&&validCur(S.cur)){stopVoice();resume();}
+  else if(id==='parent'){stopVoice();show('parent');renderParent();}
+  else if(id==='result'&&hasResult){stopVoice();show('result');}
+  else toHome();
+});
+window.addEventListener('pagehide',()=>{if(at==='game')saveCur();});
+window.addEventListener('pageshow',e=>{if(e.persisted&&at==='game')resume();});
 function bead(color){const d=document.createElement('span');d.className='dot '+color;d.setAttribute('aria-hidden','true');return d;}
 function buildDemo(){
   const f=$('demoFrame');f.innerHTML='';
@@ -66,22 +100,36 @@ function confetti(el){
 function refreshHome(){
   $('challengeBtn').disabled=!S.challengeOpen;
   $('challengeNote').textContent=S.challengeOpen?'60 秒':'學會後打開';
+  const c=validCur(S.cur),re=$('resumeBtn'),st=$('startBtn');
+  re.hidden=!c;
+  if(c)re.textContent=c.mode==='challenge'?`繼續挑戰（還剩 ${Math.ceil(c.left/1000)} 秒）`:`繼續玩（${c.level===1?'一':'二'}年級第 ${c.idx+1} 題）`;
+  st.textContent=c?'玩新的一輪':'開始玩';st.classList.toggle('primary',!c);st.classList.toggle('secondary',!!c);
   $('homeProgress').textContent=`一年級完成 ${S.rounds[1]} 輪・最佳 ${S.best[1]} 星　二年級完成 ${S.rounds[2]} 輪・最佳 ${S.best[2]} 星`;
 }
-document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{level=+b.dataset.level;document.querySelectorAll('.level').forEach(x=>{x.classList.toggle('selected',x===b);x.setAttribute('aria-checked',x===b)});say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，滿十要進位。');});
+function setLevel(n){level=n;document.querySelectorAll('.level').forEach(x=>{const on=+x.dataset.level===n;x.classList.toggle('selected',on);x.setAttribute('aria-checked',on)});}
+document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{setLevel(+b.dataset.level);say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，滿十要進位。');});
 function start(m){
-  mode=m;round=makeRound(level);idx=0;correct=0;show('game');
-  if(mode==='challenge'){deadline=Date.now()+60000;say('challenge','限時挑戰開始，一分鐘能答對幾題？');clearInterval(timerId);timerId=setInterval(tick,250);}
+  mode=m;round=makeRound(level);idx=0;correct=0;enter('game');clearInterval(timerId);
+  if(mode==='challenge'){say('challenge','限時挑戰開始，一分鐘能答對幾題？');runTimer(60000);}
   else say('start','開始玩！');
   renderQ();
 }
+/* 接著上次那一題：題目、已放的圓點、答對數、挑戰剩下的秒數都照離開時的樣子。 */
+function resume(){
+  const c=validCur(S.cur);if(!c)return;
+  if(at!=='game')show('game');
+  mode=c.mode;setLevel(c.level);round=c.round;idx=c.idx;correct=c.correct;clearInterval(timerId);
+  if(mode==='challenge')runTimer(c.left);
+  renderQ(c);
+}
+function runTimer(ms){deadline=Date.now()+ms;clearInterval(timerId);timerId=setInterval(tick,250);}
 function tick(){const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));$('timer').textContent='⏱ '+left+' 秒';if(left<=0){clearInterval(timerId);finish(true);}}
 function q(){return round[idx];}
-function renderQ(){
-  const {a,b}=q(),need=10-a%10,rest=b-need;placed=0;hints=0;done=false;
+function renderQ(from){
+  const {a,b}=q(),need=10-a%10,rest=b-need;placed=0;hints=from?from.hints:0;done=false;turn++;
   $('playView').hidden=false;$('doneView').hidden=true;
   $('qInfo').textContent=mode==='challenge'?`第 ${idx+1} 題`:`第 ${idx+1} / 10 題`;
-  $('score').textContent='★'.repeat(Math.min(3,correct))+'☆'.repeat(3-Math.min(3,correct));
+  stars();
   if(mode!=='challenge')$('timer').textContent='';
   $('equation').textContent=`${a} + ${b} = ?`;
   $('needText').textContent=`還差 ${need} 個`;
@@ -93,6 +141,11 @@ function renderQ(){
     if(i<a%10)c.appendChild(bead('blue'));else c.textContent='?';frame.appendChild(c);}
   const tray=$('tray');tray.innerHTML='';
   for(let i=0;i<b;i++)tray.appendChild(makeDot());
+  const back=from?from.placed:0;
+  for(let i=0;i<back;i++)drop(tray.firstChild);
+  if(back)$('needText').textContent=`還差 ${need-placed} 個`;
+  if(placed>=need){done=true;showDone();say(`sum-${a+b}`,`答案是 ${a+b}。`);return;}
+  saveCur();
   say(`q-${a}-${b}`,'把圓點拖進十格框，湊滿 10！');
   if(idx===0)say('drag','把圓點拖進空格，或點一下圓點。');
 }
@@ -111,25 +164,43 @@ function makeDot(){
     d.addEventListener('pointermove',move);d.addEventListener('pointerup',up);};
   return d;
 }
-function place(d){
-  const {a,b}=q(),need=10-a%10;
-  if(done||placed>=need)return;
+function drop(d){
   const cell=[...$('frame').children].find(c=>c.classList.contains('empty'));
-  if(!cell)return;cell.classList.remove('empty');cell.textContent='';cell.appendChild(d);d.classList.add('placed');placed++;
+  if(!cell)return false;
+  cell.classList.remove('empty');cell.textContent='';cell.appendChild(d);d.classList.add('placed');placed++;return true;
+}
+function place(d){
+  const need=10-q().a%10;
+  if(done||placed>=need||!drop(d))return;
   if(placed<need){$('needText').textContent=`還差 ${need-placed} 個`;say(`need-${need-placed}`,`還差 ${need-placed} 個。`);}
   else synthesize();
+  saveCur();
 }
 function unplace(d){if(done)return;const cell=d.parentElement;d.classList.remove('placed');$('tray').appendChild(d);placed--;
   const{a}=q(),need=10-a%10;
   if(cell&&cell.classList.contains('cell')){cell.classList.add('empty');cell.textContent='?';}
   $('needText').textContent=`還差 ${need-placed} 個`;
-  say('again','差一點，先湊滿十，再試一次。');replay();}
+  /* 自己拿回來不是答錯，只說還差幾個 */
+  say(`need-${need-placed}`,`還差 ${need-placed} 個。`);replay();saveCur();}
 function synthesize(){
-  done=true;const{a,b}=q(),need=10-a%10,rest=b-need,total=a+b;
+  done=true;const total=q().a+q().b,mine=turn;
   $('needText').textContent='湊滿 10 了！';
   [...$('frame').querySelectorAll('.dot')].forEach(d=>{d.classList.remove('blue','orange');d.classList.add('green');});
+  const counted=hints<3;if(counted)correct++;
+  S.stats.played++;S.stats.byLevel[level].p++;if(counted){S.stats.correct++;S.stats.byLevel[level].c++;}
+  const day=new Date().toISOString().slice(0,10);S.stats.days[day]=(S.stats.days[day]||0)+1;
   say('full','湊滿十了！十個一，合成一根十棒。');
   setTimeout(()=>{
+    if(mine!==turn||at!=='game')return;
+    showDone();
+    say('carry','十棒飛到十位。');
+    say(`sum-${total}`,`答案是 ${total}。`);
+    say('correct','答對了，你真棒！');
+  },950);
+}
+function stars(){$('score').textContent='★'.repeat(Math.min(3,correct))+'☆'.repeat(3-Math.min(3,correct));}
+function showDone(){
+    const{a,b}=q(),need=10-a%10,rest=b-need,total=a+b;
     $('playView').hidden=true;$('doneView').hidden=false;
     const df=$('doneFrame');df.innerHTML='';
     for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell';c.appendChild(bead('green'));df.appendChild(c);}
@@ -139,24 +210,16 @@ function synthesize(){
     const ones=$('onesRest');ones.innerHTML='';
     for(let i=0;i<rest;i++)ones.appendChild(bead('orange'));
     $('doneEq').textContent=`${a} + ${b} = ${a+need} + ${rest} = ${total}`;
-    confetti($('confetti'));
-    say('carry','十棒飛到十位。');
-    say(`sum-${total}`,`答案是 ${total}。`);
-    const counted=hints<3;if(counted)correct++;
-    S.stats.played++;S.stats.byLevel[level].p++;if(counted){S.stats.correct++;S.stats.byLevel[level].c++;}
-    const day=new Date().toISOString().slice(0,10);S.stats.days[day]=(S.stats.days[day]||0)+1;store.save(S);
-    $('score').textContent='★'.repeat(Math.min(3,correct))+'☆'.repeat(3-Math.min(3,correct));
-    say('correct','答對了，你真棒！');
-  },950);
+    confetti($('confetti'));stars();
 }
 function hint(){
-  if(done)return;hints++;S.stats.errors.split=(S.stats.errors.split||0)+1;store.save(S);
+  if(done)return;hints++;S.stats.errors.split=(S.stats.errors.split||0)+1;saveCur();
   const{a,b}=q(),need=10-a%10,rest=b-need;
   if(hints===1){say('hint','看看空格，還差幾個？');say('need','先把十格框湊滿，還差幾個？');
     if(need-placed>0)say(`need-${need-placed}`,`還差 ${need-placed} 個。`);replay();}
   else if(hints===2){[...$('frame').children].filter(c=>c.classList.contains('empty')).forEach(c=>c.classList.add('flash'));
     say(`split-${a}-${b}`,`${a} 加 ${b}，先把 ${b} 分成 ${need} 跟 ${rest}。`);}
-  else{say('together','老師陪你做一顆，剩下的換你。');const d=$('tray').firstChild;if(d)setTimeout(()=>place(d),700);}
+  else{say('together','老師陪你做一顆，剩下的換你。');const d=$('tray').firstChild;const mine=turn;if(d)setTimeout(()=>{if(mine===turn&&at==='game'&&d.parentElement&&d.parentElement.id==='tray')place(d);},700);}
 }
 function replay(){
   const cells=[...$('frame').children].filter(c=>c.classList.contains('empty'));
@@ -168,7 +231,7 @@ $('nextBtn').onclick=()=>{say('next','下一題。');idx++;
   if(idx>=round.length){if(mode==='challenge'){round=makeRound(level);idx=0;renderQ();}else finish(false);}
   else renderQ();};
 function finish(challenge){
-  clearInterval(timerId);show('result');confetti($('confetti2'));
+  clearInterval(timerId);turn++;S.cur=null;hasResult=true;enter('result');confetti($('confetti2'));store.save(S);
   if(challenge){$('resultTitle').textContent='時間到，挑戰完成！';$('stars').textContent='★';$('resultText').textContent=`60 秒答對 ${correct} 題。`;say('challenge-done','時間到，挑戰完成！');return;}
   const st=starsFor(correct,10);
   S.rounds[level]++;S.best[level]=Math.max(S.best[level],st);
@@ -181,10 +244,9 @@ function finish(challenge){
 $('startBtn').onclick=()=>start('round');
 $('challengeBtn').onclick=()=>start('challenge');
 $('againBtn').onclick=()=>start(mode);
-$('homeBtn').onclick=()=>{show('home');refreshHome();};
-$('backBtn').onclick=()=>{clearInterval(timerId);show('home');refreshHome();};
-$('parentBtn').onclick=()=>{show('parent');renderParent();say('parent','家長紀錄。');};
-$('parentBackBtn').onclick=()=>{show('home');refreshHome();};
+$('resumeBtn').onclick=()=>{enter('game');resume();};
+$('homeBtn').onclick=$('backBtn').onclick=$('parentBackBtn').onclick=goBack;
+$('parentBtn').onclick=()=>{enter('parent');renderParent();say('parent','家長紀錄。');};
 function renderParent(){
   const s=S.stats,acc=s.played?Math.round(100*s.correct/s.played):0;
   const days=Object.keys(s.days).filter(d=>Date.now()-new Date(d)<7*864e5);
@@ -193,6 +255,10 @@ function renderParent(){
 let clearTimer=null;
 $('clearBtn').addEventListener('pointerdown',()=>{clearTimer=setTimeout(()=>{localStorage.removeItem('ten-lab-v1');location.reload();},1200);});
 $('clearBtn').addEventListener('pointerup',()=>clearTimeout(clearTimer));
-buildDemo();refreshHome();
-say('welcome','歡迎來到湊十實驗室！先選一年級還是二年級。');
+buildDemo();if(validCur(S.cur))setLevel(S.cur.level);refreshHome();
+/* 重新整理時留在原來的畫面；結果頁沒有留資料，退回選階。 */
+const opened=history.state&&history.state.tenLab;
+if(opened==='game'&&validCur(S.cur))resume();
+else if(opened==='parent'){show('parent');renderParent();}
+else{if(opened)history.back();say('welcome','歡迎來到湊十實驗室！先選一年級還是二年級。');}
 }

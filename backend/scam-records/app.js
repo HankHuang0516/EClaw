@@ -41,12 +41,40 @@ const adminJump = id => '#manage/' + encodeURIComponent(id);
 function button(label,handler,cls) {
     const el=node('button',label,cls); el.type='button'; el.addEventListener('click',handler); return el;
 }
+// 連不上或伺服器暫時沒回應：讀取類標成 retry，由畫面自動再試；寫入類不自動重送，填好的內容留在表單上。
+function offline(reading) {
+    return Object.assign(new Error(reading?'暫時連不上，會自動再試。':'暫時連不上，還不確定有沒有送出。填的內容都還在，請再按一次。'),{retry:reading});
+}
 async function api(route, method='GET', data) {
-    const r=await fetch(endpoint+route,{method,credentials:'same-origin',cache:'no-store',...(data?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
-    const body=await r.json().catch(()=>({}));
-    if (!r.ok) throw new Error(errors[body.error]||'目前讀不到資料。');
+    const reading=method==='GET'||route==='/search';
+    let r;
+    try {
+        r=await fetch(endpoint+route,{method,credentials:'same-origin',cache:'no-store',...(data?{headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{})});
+    } catch { throw offline(reading); }
+    const body=await r.json().catch(()=>null);
+    if (r.status>=500 || (r.ok&&!body)) throw offline(reading);
+    if (!r.ok) throw new Error(errors[body?.error]||'目前讀不到資料。');
+    retryCount=0;
     return body;
 }
+let retryTimer=0, retryCount=0, retryNow=null;
+// 3、6、12、24 秒，之後每 30 秒再試一次；網路一恢復就馬上試。換到別的畫面就不再試。
+function retryLater(run) {
+    const turn=sequence;
+    window.clearTimeout(retryTimer);
+    retryNow=()=>{window.clearTimeout(retryTimer);retryNow=null;if(turn===sequence)run();};
+    retryTimer=window.setTimeout(()=>retryNow?.(),Math.min(30000,3000*2**retryCount++));
+}
+window.addEventListener('online',()=>retryNow?.());
+// 舊紀錄裡站方自己寫的用語改成白話；只用在摘要和判斷依據，不動對方的原文，也不改資料庫。
+const PLAIN=[
+    ['收錄紀錄記載','我們當時記下的是'],['現有收錄紀錄未留完整原話','我們當時沒有存下完整原文'],
+    ['貼文欄僅以摘要呈現','所以上面只寫摘要'],['目前未取得對方公開聯絡方式，故該欄留空。','目前沒有對方公開的聯絡方式。'],
+    ['（引流範本）','（想把人帶離平台私下聯絡）'],
+];
+const plain = value => PLAIN.reduce((out,[from,to])=>out.split(from).join(to),String(value??''));
+const unreadable = value => /原貼文(?:已|目前)無法(?:公開)?讀取/.test(value||'');
+const originalLabel = (label,post) => unreadable(post?.text)?label+'（可能已經打不開）':label;
 let fieldId=0;
 function field(form,labelText,{tag='input',type,value,options,max,required=true}={}) {
     const label=node('label'), caption=node('span',labelText), e=node(tag);
@@ -102,6 +130,22 @@ function safetyTips() {
     help.append(link('撥打 165','tel:165'),external('165 全民防騙網・檢舉','https://165.npa.gov.tw/'));
     panel.append(help);return panel;
 }
+// 視窗打開時多記一筆瀏覽紀錄：按返回只關視窗、留在原來的案例；填到一半的文字留著，再打開還在。
+const drafts=new Map();
+function openDialog(dialog,form,key) {
+    const saved=drafts.get(key)||[], inputs=()=>[...form.querySelectorAll('input:not([type=file]),select,textarea')];
+    inputs().forEach((el,i)=>{if(saved[i]!==undefined)el.value=saved[i];});
+    form.addEventListener('input',()=>drafts.set(key,inputs().map(el=>el.value)));
+    const onBack=()=>dialog.close();
+    window.addEventListener('popstate',onBack);
+    dialog.addEventListener('close',()=>{
+        window.removeEventListener('popstate',onBack);dialog.remove();
+        if(window.history.state?.scamDialog)window.history.back();
+    });
+    document.body.append(dialog);
+    window.history.pushState({scamDialog:true},'');
+    dialog.showModal();
+}
 function showReport() {
     const dialog=node('dialog'), heading=node('h2','我要回報可疑帳號');
     heading.id='report-title';dialog.setAttribute('aria-labelledby',heading.id);
@@ -118,15 +162,16 @@ function showReport() {
         if(file && (file.size>1_100_000 || !['image/png','image/jpeg','image/webp'].includes(file.type)))throw new Error('請選擇小於 1.1 MB 的 PNG、JPEG 或 WebP。');
         await api('/reports','POST',{platform:platform.value,account:account.value,posts:splitLines(posts.value),description:description.value,
             ...(file?{image:await fileData(file)}:{})});
+        drafts.delete('report');
         form.replaceChildren(node('p','已收到，審核後才會公開。','notice'),button('完成',()=>dialog.close()));
         form.querySelector('button').focus();
     });
     dialog.append(heading,button('關閉',()=>dialog.close(),'secondary'),form);
-    dialog.addEventListener('close',()=>dialog.remove());
-    document.body.append(dialog);dialog.showModal();
+    openDialog(dialog,form,'report');
 }
 const splitLines = value => value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
 async function list(params) {
+    const turn=sequence;
     const panel=box('案例列表');
     const searchForm=node('form',undefined,'lookup');
     const q=field(searchForm,'搜尋帳號、貼文或 LINE ID',{type:'search',max:500,value:searchValue,required:false});
@@ -149,27 +194,38 @@ async function list(params) {
         if(queryString(params))location.hash=listHash({});else route(true);};
     const tools=node('div',undefined,'list-tools');
     tools.append(reportingButton());
-    panel.append(searchForm,node('p','可貼帳號、個人頁、貼文連結、LINE ID 或 LINE 連結。搜尋字詞不會留在分享網址。','meta'),filter,tools);
-    let cases;
-    try {
-        const reply=searchValue?await api('/search','POST',{q:searchValue,filters:params}):await api('/cases'+(queryString(params)?'?'+queryString(params):''));
-        cases=reply.cases;
-    } catch(error) {
-        const message=node('p',error.message,'notice');message.setAttribute('role','alert');panel.append(message);return panel;
-    }
-    const result=node('h3',searchValue?'搜尋結果':'公開案例');result.id='case-results';result.tabIndex=-1;
-    panel.append(result);
+    const results=node('div');
+    panel.append(searchForm,node('p','可貼帳號、個人頁、貼文連結、LINE ID 或 LINE 連結。搜尋字詞不會留在分享網址。','meta'),filter,tools,results);
+    // 重試只換結果這一塊，搜尋框裡正在打的字不會被清掉。
+    const load=async()=>{
+        let cases;
+        try {
+            const reply=searchValue?await api('/search','POST',{q:searchValue,filters:params}):await api('/cases'+(queryString(params)?'?'+queryString(params):''));
+            cases=reply.cases;
+        } catch(error) {
+            const message=node('p',error.message,'notice');message.setAttribute('role','alert');results.replaceChildren(message);
+            if(error.retry&&turn===sequence)retryLater(load);
+            return;
+        }
+        results.replaceChildren(...caseResults(cases,params,tools,clear));
+    };
+    await load();
+    return panel;
+}
+function caseResults(cases,params,tools,clear) {
+    const out=[], result=node('h3',searchValue?'搜尋結果':'公開案例');result.id='case-results';result.tabIndex=-1;
+    out.push(result);
     if (!cases.length) {
         const message=searchValue?'查無紀錄，不代表這個帳號安全':queryString(params)?'沒有符合篩選的紀錄':'目前沒有公開案例';
-        panel.append(node('p',message,'notice'));
-        if (searchValue)panel.append(safetyTips());
-        if (searchValue||queryString(params))panel.append(button('清除篩選',clear,'secondary'));
-        return panel;
+        out.push(node('p',message,'notice'));
+        if (searchValue)out.push(safetyTips());
+        if (searchValue||queryString(params))out.push(button('清除篩選',clear,'secondary'));
+        return out;
     }
     if(searchValue||queryString(params))tools.prepend(button('清除篩選',clear,'secondary'));
     const grid=node('div',undefined,'grid');
     for(const t of cases)grid.append(card(t,params));
-    panel.append(grid);return panel;
+    out.push(grid);return out;
 }
 function showAppeal(t) {
     const dialog=node('dialog'), heading=node('h2','申請更正這筆紀錄');
@@ -180,12 +236,12 @@ function showAppeal(t) {
     const reason=field(form,'要更正的內容',{tag:'textarea',max:1000});
     submit(form,'送出更正申請',async ()=>{
         await api('/cases/'+encodeURIComponent(t.id)+'/appeals','POST',{topic:topic.value,reason:reason.value});
+        drafts.delete('appeal/'+t.id);
         form.replaceChildren(node('p','已收到更正申請，等待人工核對。'),button('關閉',()=>dialog.close()));
         form.querySelector('button').focus();
     });
     dialog.append(heading,button('關閉',()=>dialog.close(),'secondary'),form);
-    dialog.addEventListener('close',()=>dialog.remove());
-    document.body.append(dialog);dialog.showModal();
+    openDialog(dialog,form,'appeal/'+t.id);
 }
 async function detail(id,params) {
     const {case:t}=await api('/cases/'+encodeURIComponent(id));const panel=box(t.title);
@@ -203,12 +259,13 @@ async function detail(id,params) {
     panel.append(accountRow,node('span',statusLabel(t),'tag '+t.classification),node('h3',comparisonHeading(hasShared)));
     posts.forEach((post,i)=>{
         const pre=node('p',undefined,'sample');
+        const summary=/^摘要/.test(post.text);
         parts[i].forEach(fragment=>{
             const sentence=normalize(fragment);
-            pre.append(sentence && sets.some((other,k)=>k!==i&&other.has(sentence)) ? node('mark',fragment):document.createTextNode(fragment));
+            pre.append(sentence && sets.some((other,k)=>k!==i&&other.has(sentence)) ? node('mark',fragment):document.createTextNode(summary?plain(fragment):fragment));
         });
         const item=node('section'); item.append(node('h4',post.accountName));
-        if(post.url)item.append(external('查看原貼文',post.url));
+        if(post.url)item.append(external(originalLabel('查看原貼文',post),post.url));
         item.append(pre);compare.append(item);
     });
     panel.append(compare);
@@ -216,14 +273,15 @@ async function detail(id,params) {
     if(t.images.length){
         const shots=node('div',undefined,'shots');
         for(const image of t.images){
-            const figure=node('figure'),img=node('img');img.alt='已遮蔽的證據畫面'; img.loading='lazy';
+            const figure=node('figure'),img=node('img');img.alt='站方把上面幾則貼文重點整理成的圖，個人資料已遮蔽'; img.loading='lazy';
             img.src=endpoint+'/cases/'+encodeURIComponent(t.id)+'/images/'+encodeURIComponent(image.id);
-            const caption=node('figcaption','擷取：'+time.format(new Date(image.capturedAt))+'（台北時間）');
-            if(image.sourceUrl)caption.append(node('br'),external('原貼文連結',image.sourceUrl));
+            const caption=node('figcaption','整理時間：'+time.format(new Date(image.capturedAt))+'（台北時間）');
+            const source=t.posts.find(post=>post.url===image.sourceUrl);
+            if(image.sourceUrl)caption.append(node('br'),external(originalLabel('看原文'+(source?'：'+source.accountName:''),source),image.sourceUrl));
             figure.append(img,caption);
             shots.append(figure);
         }
-        panel.append(node('h3','證據截圖'),shots);
+        panel.append(node('h3','證據整理（不是原始截圖）'),shots);
     }
     if(t.contacts.length){
         const contacts=node('ul');
@@ -234,7 +292,7 @@ async function detail(id,params) {
         }
         panel.append(node('h3','貼文中公開的聯絡方式'),contacts);
     }
-    panel.append(node('h3','判斷依據'),node('p',t.basis),node('p','審核：'+t.reviewer+' · '+time.format(new Date(t.reviewedAt))+'（台北時間）','meta'),
+    panel.append(node('h3','判斷依據'),node('p',plain(t.basis)),node('p','我們核對的時間：'+time.format(new Date(t.reviewedAt))+'（台北時間）','meta'),
         node('h3','處理方式'),node('p',t.handling),button('如果你被列錯了：申請更正',()=>showAppeal(t),'secondary'));
     return panel;
 }
@@ -386,14 +444,14 @@ async function manage(id, query) {
     return panel;
 }
 let sequence=0;
-async function route(focusResults=false) {
+async function route(focusResults=false,quiet=false) {
     const n=++sequence,[path,qs]=location.hash.slice(1).split('?'),[mode,id]=path.split('/');
     const query=new URLSearchParams(qs), params=filterParams(query);
     const isList=mode!=='manage'&&mode!=='case'&&mode!=='report';
     currentListKey=queryString(params);
     const scrollTo=pendingScroll??(isList?listScroll.get(currentListKey)||0:0);
     pendingScroll=null;
-    view.replaceChildren(node('p','讀取中…'));
+    if(!quiet)view.replaceChildren(node('p','讀取中…'));
     try {
         const result=mode==='manage'?await manage(id,query):mode==='report'&&id?await reportPanel(id):
             mode==='case'&&id?await detail(id,params):await list(params);
@@ -405,7 +463,12 @@ async function route(focusResults=false) {
             window.scrollTo(0,scrollTo);
         });
     } catch(error) {
-        if(n===sequence)view.replaceChildren(node('p',error.message,'notice'),link('回案例列表',listHash(params)));
+        if(n!==sequence)return;
+        view.replaceChildren(node('p',error.message,'notice'),link('回案例列表',listHash(params)));
+        if(error.retry)retryLater(()=>{pendingScroll=scrollTo;route(focusResults,true);});
     }
 }
+// 重新整理或按「下一頁」會停在視窗那筆紀錄，但視窗已經不在：自動退回去，免得返回要多按一次。
+const skipClosedDialog=()=>{if(window.history.state?.scamDialog&&!document.querySelector('dialog[open]'))window.history.back();};
+window.addEventListener('popstate',skipClosedDialog);skipClosedDialog();
 window.addEventListener('hashchange',()=>route());route();
