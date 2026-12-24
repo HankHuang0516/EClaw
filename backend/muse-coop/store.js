@@ -44,16 +44,35 @@ function idempotencyKey(e) {
   return `entry:${e.id}`;
 }
 
-async function createStore(pool, { env = 'prod', config } = {}) {
+async function createStore(pool, { env, config, policy } = {}) {
+  if (!['test', 'prod'].includes(env)) throw new Error('env must be explicitly test or prod');
   await pool.query(SCHEMA);
   const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
   let version = rows.length ? Number(rows[0].version) : 0;
-  const coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
+  let coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
+  let halted = null;
+  async function reconcileEntries() {
+    const { rows: er } = await pool.query(
+      'SELECT entry_id, payload FROM muse_coop_entries WHERE env=$1 ORDER BY entry_id', [env]);
+    const byId = new Map(er.map(r => [Number(r.entry_id), r.payload]));
+    const mismatches = [];
+    for (const e of coop.ledger()) {
+      const stored = byId.get(e.id);
+      if (stored && JSON.stringify(stored) !== JSON.stringify(e))
+        mismatches.push({ entryId: e.id, state: e, entries: stored });
+    }
+    if (mismatches.length) halted = { reason: 'state_entries_mismatch', mismatches };
+    return mismatches;
+  }
+  await reconcileEntries();
 
   async function persist(actor = 'system', action = 'mutate', reason = null, sourceId = null) {
+    if (halted) throw new Error('halted: ' + halted.reason + ' (approvals stopped, alert duty)');
     const client = await pool.connect();
+    const nextVersion = version + 1;
     try {
       await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['muse-coop:' + env]);
       const cur = await client.query('SELECT version FROM muse_coop_state WHERE env=$1 FOR UPDATE', [env]);
       const curVersion = cur.rows.length ? Number(cur.rows[0].version) : 0;
       if (curVersion !== version) throw new Error('concurrent modification; reload required');
@@ -63,14 +82,14 @@ async function createStore(pool, { env = 'prod', config } = {}) {
            VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (env,idempotency_key) DO NOTHING`,
           [env, e.id, e.memberId, e.type, e.delta, idempotencyKey(e), JSON.stringify(e)]);
       }
-      version += 1;
       await client.query(
         `INSERT INTO muse_coop_state(env,state,version,updated_at) VALUES($1,$2,$3,now())
          ON CONFLICT(env) DO UPDATE SET state=EXCLUDED.state, version=EXCLUDED.version, updated_at=now()`,
-        [env, coop.serialize(), version]);
+        [env, coop.serialize(), nextVersion]);
       await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
         [env, action, actor, reason, sourceId]);
       await client.query('COMMIT');
+      version = nextVersion;
       return { ok: true, version };
     } catch (err) {
       await client.query('ROLLBACK');
@@ -83,6 +102,9 @@ async function createStore(pool, { env = 'prod', config } = {}) {
   // joined this month also gets monthly (join 30 + monthly 30 stack) — flagged
   // for 值班 confirmation before first production run per board #953.
   async function runMonthly(now = new Date(), actor = 'scheduler') {
+    if (halted) throw new Error('halted: ' + halted.reason);
+    if (env === 'prod' && (!policy || policy.accumulate == null || policy.stackJoinMonth == null))
+      throw new Error('monthly policy undecided (accumulate/stackJoinMonth); refusing prod run');
     const t = new Date(now.getTime() + 8 * 3600 * 1000);
     const period = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
     const state = JSON.parse(coop.serialize());
@@ -96,6 +118,13 @@ async function createStore(pool, { env = 'prod', config } = {}) {
     return { period, granted, skipped };
   }
 
-  return { coop, persist, runMonthly, env, get version() { return version; } };
+  return { coop, persist, runMonthly, reconcileEntries, env,
+    get version() { return version; }, get halted() { return halted; },
+    // Read-only supervisor view: public whitelist only, no mutation surface.
+    readonlyView() {
+      return Object.freeze({ env, version, halted: !!halted,
+        members: JSON.parse(coop.serialize()).members.map(([id, m]) =>
+          ({ id, left: m.left, ...coop.balance(id) })) });
+    } };
 }
 module.exports = { createStore, SCHEMA, idempotencyKey };

@@ -6,6 +6,7 @@ function fakePool() {
   const db = { state: null, version: 0, entries: new Map(), audit: [] };
   const client = { release() {}, async query(sql, params = []) {
     if (/BEGIN|COMMIT|ROLLBACK|CREATE/.test(sql)) return { rows: [] };
+    if (/SELECT entry_id/.test(sql)) return { rows: [...db.entries.values()].map(v => ({ entry_id: v[1], payload: JSON.parse(v[6]) })) };
     if (/SELECT state/.test(sql)) return { rows: db.state ? [{ state: db.state, version: db.version }] : [] };
     if (/SELECT version/.test(sql)) return { rows: db.state ? [{ version: db.version }] : [] };
     if (/INSERT INTO muse_coop_entries/.test(sql)) {
@@ -54,6 +55,35 @@ function fakePool() {
     s.coop.addMember('b'); await s.persist();
     s2.coop.addMember('c');
     await assert.rejects(() => s2.persist(), /concurrent/);
+  });
+
+
+  await t('invalid env rejected, no prod default', async () => {
+    await assert.rejects(() => createStore(fakePool(), {}), /env/);
+    await assert.rejects(() => createStore(fakePool(), { env: 'staging' }), /env/);
+  });
+  await t('prod monthly policy gate refuses undecided', async () => {
+    const s = await createStore(fakePool(), { env: 'prod' });
+    s.coop.addMember('a');
+    await assert.rejects(() => s.runMonthly(), /policy undecided/);
+    assert.strictEqual(s.coop.balance('a').available, 30);
+  });
+  await t('state-entries mismatch halts persist', async () => {
+    const pool = fakePool();
+    const s = await createStore(pool, { env: 'test' });
+    s.coop.addMember('a'); await s.persist();
+    // tamper entries payload delta to 999
+    for (const [k, v] of pool.db.entries) { const p = JSON.parse(v[6]); p.delta = 999; v[6] = JSON.stringify(p); }
+    const s2 = await createStore(pool, { env: 'test' });
+    assert.ok(s2.halted);
+    await assert.rejects(() => s2.persist(), /halted/);
+  });
+  await t('readonly view has no mutation surface', async () => {
+    const s = await createStore(fakePool(), { env: 'test' });
+    s.coop.addMember('a');
+    const v = s.readonlyView();
+    assert.strictEqual(v.members[0].available, 30);
+    assert.strictEqual(typeof v.persist, 'undefined');
   });
   console.log(`\n${pass} passed, ${fail} failed (final)`);
   process.exit(fail ? 1 : 0);
