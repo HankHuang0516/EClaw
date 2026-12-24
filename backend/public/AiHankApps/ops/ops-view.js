@@ -82,10 +82,11 @@
     const raw = (max - min) / Math.max(1, count), mag = Math.pow(10, Math.floor(Math.log10(raw)));
     const unit = [1, 2, 2.5, 5, 10].map(m => m * mag).find(u => u >= raw) || 10 * mag;
     const start = Math.floor(min / unit) * unit, ticks = [];
-    for (let v = start; v <= max + unit / 2 && ticks.length < 12; v += unit) ticks.push(Number(v.toFixed(10)));
+    // The last tick must reach the biggest value: stopping short cut the tallest bars off at the top of the chart.
+    for (let v = start; ticks.length < 12; v += unit) { ticks.push(Number(v.toFixed(10))); if (v >= max - unit * 1e-9) break; }
     return { ticks, unit, min: start, max: ticks[ticks.length - 1] };
   }
-  const UNIT_LABEL = { item: '件', product: '件', inquiry: '則', photo: '張', video: '部', image: '張', marketing_set: '組', conversation_turn: '回合', '%core': '%', '%host': '%', bytes: '' };
+  const UNIT_LABEL = { item: '件', product: '件', inquiry: '則', photo: '張', video: '部', image: '張', marketing_set: '組', conversation_turn: '回合', lookup_attempt: '次', '%core': '%', '%host': '%', bytes: '' };
   const unitLabel = unit => (unit && UNIT_LABEL[unit] !== undefined ? UNIT_LABEL[unit] : unit || '');
   function formatNumber(v, unit) {
     if (v === null || v === undefined || !Number.isFinite(v)) return '—';
@@ -365,16 +366,25 @@
   root.AiHankOpsCharts = { WaveChart };
 
   // ---- page --------------------------------------------------------------------------------------------------------
-  const HEALTH = { healthy: '正常', degraded: '部分異常', unhealthy: '異常', unknown: '未知', '': '未知' };
   // What each worker does, in plain words, for visitors who do not know the products (names come from the monitor).
   const WORKER_DESC = {
-    'minimax-runtime': '跑在 Mac 上的 MiniMax 模型執行環境，其他 worker 的推論都經過它',
-    'timehut-mcode': '拾光AI雲端相簿：比對照片與影片裡的人物',
-    'timehut-shiguang': '拾光AI雲端相簿：替照片打上場景標籤',
-    'wishlist-vision': 'Wishlist.AI：辨識商品圖片',
-    'wishlist-marketing': 'Wishlist.AI：產生商品行銷素材',
-    'wishlist-retail': 'Wishlist.AI：查商品原價、評估 CP 值',
-    'dream-buddy': '夢話夥伴：生成對話回覆',
+    'minimax-runtime': '跑在 Mac 上的 MiniMax 模型，其他 worker 要判斷時都靠它',
+    'timehut-mcode': '比對照片與影片裡的人物',
+    'timehut-shiguang': '替照片打上場景標籤',
+    'wishlist-vision': '辨識商品圖片',
+    'wishlist-marketing': '產生商品行銷素材',
+    'wishlist-retail': '查商品原價、評估 CP 值',
+    'dream-buddy': '生成對話回覆',
+  };
+  // The monitor's own names are old or in English; visitors see the product name they know.
+  const WORKER_NAME = {
+    'minimax-runtime': 'AI 模型執行環境',
+    'timehut-mcode': '拾光：人物比對',
+    'timehut-shiguang': '拾光：場景標籤',
+    'wishlist-vision': 'Wishlist.AI：看圖辨識',
+    'wishlist-marketing': 'Wishlist.AI：行銷素材',
+    'wishlist-retail': 'Wishlist.AI：原價與 CP 值',
+    'dream-buddy': '夢話夥伴：對話',
   };
   const WORK_SHORT = { photos_tagged: '照片場景標籤', photos_matched: '照片人物比對', videos_matched: '影片人物比對', retail_cp_evaluated: 'CP 評估', retail_lookups_completed: '原價查價', retail_prices_verified: '原價寫入', retail_prices_proposed: '原價提案', retail_proposals_rejected: '原價退回', images_recognized: '商品圖片辨識', marketing_sets_generated: '行銷素材組', chat_turns_inferred: '對話回合' };
   const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US'));
@@ -382,7 +392,7 @@
   function ago(ms) { if (!ms) return ''; const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return s < 90 ? s + ' 秒前' : s < 5400 ? Math.round(s / 60) + ' 分鐘前' : s < 172800 ? Math.round(s / 3600) + ' 小時前' : Math.round(s / 86400) + ' 天前'; }
   function renderWorkers(catalog) {
     const list = $('#worker-list'); list.textContent = '';
-    const workers = []; for (const s of catalog.series) if (s.worker && !workers.some(w => w.id === s.worker)) workers.push({ id: s.worker, name: s.workerName || s.label });
+    const workers = []; for (const s of catalog.series) if (s.worker && !workers.some(w => w.id === s.worker)) workers.push({ id: s.worker, name: WORKER_NAME[s.worker] || s.workerName || s.label });
     const order = ['wishlist-retail', 'wishlist-vision', 'wishlist-marketing', 'timehut-shiguang', 'timehut-mcode', 'dream-buddy', 'minimax-runtime'];
     workers.sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
     for (const w of workers) { const li = el('li'); li.appendChild(el('b', {}, w.name)); li.appendChild(el('span', {}, WORKER_DESC[w.id] || '')); list.appendChild(li); }
@@ -396,7 +406,7 @@
       const cum = ls.cumulative && ls.cumulative.count !== null ? ls.cumulative.count : null;
       text('m-total', cum !== null ? n(cum) : '—', (ls.cumulative && ls.cumulative.from ? '自 ' + formatTime(ls.cumulative.from, 'day') + ' 起' : '') + (ls.latestFirstPublishAt ? ' · 最近一件 ' + ago(ls.latestFirstPublishAt) : ''), cum === null);
       const today = ls.today && ls.today.count !== null ? ls.today.count : null;
-      text('m-listed', today !== null ? n(today) : '—', (ls.yesterday && ls.yesterday.count !== null ? '昨日 ' + n(ls.yesterday.count) + ' 件' : '') + (ls.perHour24h !== null ? ' · 近 24 小時平均每小時 ' + n(Math.round(ls.perHour24h)) + ' 件' : '') + (ls.targetPerHour ? '（目標 ' + ls.targetPerHour + '）' : ''), today === null);
+      text('m-listed', today !== null ? n(today) : '—', (ls.yesterday && ls.yesterday.count !== null ? '昨日 ' + n(ls.yesterday.count) + ' 件' : '') + (ls.perHour24h !== null ? ' · 近 24 小時平均每小時 ' + n(Math.round(ls.perHour24h)) + ' 件' : ''), today === null);
       // The search-visible count is missing when its check did not finish: the published count then leads, under its own name.
       const published = ls.records && ls.records.published !== null ? ls.records.published : null, byPublished = ls.publiclyVisible === null && published !== null;
       $('#m-visible-label').textContent = byPublished ? '已公開商品' : '公開可見商品';
@@ -412,10 +422,14 @@
     } else text('m-work', '尚無資料', '監控尚未回報工作量', true);
     if (st) {
       const measured = st.workers.filter(w => w.cpuCorePercent !== null), core = measured.reduce((x, w) => x + w.cpuCorePercent, 0), host = measured.reduce((x, w) => x + (w.cpuHostPercent || 0), 0);
-      text('m-cpu', measured.length ? core.toFixed(1) + '%' : '未量到', measured.length ? '整機 ' + host.toFixed(2) + '% · ' + measured.length + '/' + st.workers.length + ' 個 worker 有量到 · ' + ago(st.observedAt) : '監控沒有量到任何 worker', !measured.length);
+      text('m-cpu', measured.length ? core.toFixed(1) + '%' : '未量到', measured.length ? '整機 ' + host.toFixed(2) + '% · ' + measured.length + '/' + st.workers.filter(w => w.coverage !== 'network_path_check').length + ' 個 worker 有量到 · ' + ago(st.observedAt) : '監控沒有量到任何 worker', !measured.length);
       // A network path check is not a process: it is left out of 「N/M 個 worker 程序在線」.
       const procs = st.workers.filter(w => w.coverage !== 'network_path_check'), online = procs.filter(w => w.processOnline).length, resting = procs.filter(w => !w.processOnline && w.coverage === 'scheduled_between_rounds').length, ob = latest.observation7d;
-      text('m-health', ob ? Math.round(ob.rate * 100) + '%' : HEALTH[st.health] || st.health, (ob ? '近 ' + (ob.windowHours >= 168 ? '7 天' : Math.max(1, Math.round(ob.windowHours / 24)) + ' 天') + '監控完整量到的時間 · ' : '') + online + '/' + procs.length + ' 個 worker 程序在線' + (resting ? '，' + resting + ' 個在等下一輪' : '') + ' · 目前' + (HEALTH[st.health] || st.health));
+      // The monitor calls the whole system 'degraded' as soon as one worker cannot be looked into ('unknown'), which is every day.
+      // Only a worker that reports trouble, or is off outside its rest, is named here.
+      const bad = st.workers.filter(w => ['degraded', 'unhealthy'].includes(w.health) || (w.coverage !== 'network_path_check' && !w.processOnline && w.coverage !== 'scheduled_between_rounds'));
+      const now = bad.length ? '目前異常：' + bad.map(w => WORKER_NAME[w.id] || w.name).join('、') : st.health === 'unhealthy' ? '監控暫時沒有回報' : '目前沒有發現異常';
+      text('m-health', ob ? Math.round(ob.rate * 100) + '%' : bad.length ? '有異常' : st.health === 'unhealthy' ? '未知' : '正常', (ob ? '近 ' + (ob.windowHours >= 168 ? '7 天' : Math.max(1, Math.round(ob.windowHours / 24)) + ' 天') + '監控完整量到的時間 · ' : '') + online + '/' + procs.length + ' 個 worker 程序在線' + (resting ? '，' + resting + ' 個在等下一輪' : '') + ' · ' + now);
       $('#observed-at').textContent = st.observedAt ? '觀測 ' + formatTime(st.observedAt, 'minute') : '';
       const fresh = latest.cpuFreshness && latest.cpuFreshness.dataFresh;
       badge.textContent = fresh ? '即時資料' : '監控資料延遲'; badge.className = 'data-badge' + (fresh ? '' : ' is-warn');
@@ -435,11 +449,11 @@
     const firstHour = catalog.coverage && catalog.coverage.hour && catalog.coverage.hour.first ? Date.parse(catalog.coverage.hour.first) : NaN;
     if (Number.isFinite(firstHour)) for (const c of Object.values(charts)) c.floor = firstHour - 86400e3;
     renderWorkers(catalog);
-    const cpuSeries = [byId['cpu.total.core'], ...series.filter(s => s.group === 'cpu' && s.worker && s.id.endsWith('.core'))].filter(Boolean).map((s, i) => ({ ...s, label: s.worker ? s.label : '全部 worker', hiddenByDefault: i > 0 && !/wishlist|timehut|dream/.test(s.id) }));
+    const cpuSeries = [byId['cpu.total.core'], ...series.filter(s => s.group === 'cpu' && s.worker && s.id.endsWith('.core'))].filter(Boolean).map((s, i) => ({ ...s, label: s.worker ? WORKER_NAME[s.worker] || s.label : '全部 worker', hiddenByDefault: i > 0 && !/wishlist|timehut|dream/.test(s.id) }));
     charts.cpu.setSeries(cpuSeries);
     // Work chart: one worker at a time (units differ between workers), chosen in the select.
     const workSeries = series.filter(s => s.group === 'work'), workers = [];
-    for (const s of workSeries) if (!workers.some(w => w.id === s.worker)) workers.push({ id: s.worker, name: s.workerName || s.worker });
+    for (const s of workSeries) if (!workers.some(w => w.id === s.worker)) workers.push({ id: s.worker, name: WORKER_NAME[s.worker] || s.workerName || s.worker });
     const sel = $('#work-metric'); sel.textContent = '';
     for (const w of workers) sel.appendChild(el('option', { value: w.id }, w.name));
     const pickWorker = id => charts.work.setSeries(workSeries.filter(s => s.worker === id).map(s => ({ ...s, label: WORK_SHORT[s.metric] || s.label })));
