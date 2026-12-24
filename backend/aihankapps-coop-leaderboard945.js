@@ -235,4 +235,3 @@ function searchPublic(rows, query) {
 }
 
 module.exports = { POINTS, TRUSTED_SOURCE: TRUSTED, aggregateInternal, aggregatePublic, reconcilePublic, publicRowsFromCoop, searchPublic };
-
