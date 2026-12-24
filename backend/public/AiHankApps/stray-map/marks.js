@@ -577,13 +577,14 @@
         renderLegend();
     }
     // The animals marked by App users that are on screen: how many, and whether the page really knows for this view.
+    // partial: the answer held only the newest of a longer list, so there may be more here than it says.
     function inView() {
         const map = marksMap.map;
-        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0 };
+        if (!map || marksMap.state === 'idle' || marksMap.state === 'loading') return { state: 'loading', count: 0, partial: false };
         const bounds = map.getBounds();
         const count = marksMap.items.filter(passes).filter(animal => bounds.contains([animal.latitude, animal.longitude]) ||
             bounds.contains([animal.latitude, animal.longitude + 360]) || bounds.contains([animal.latitude, animal.longitude - 360])).length;
-        return { state: marksMap.failedSince ? 'failed' : marksMap.readArea?.contains(bounds) ? 'ready' : 'loading', count };
+        return { state: marksMap.failedSince ? 'failed' : marksMap.readArea?.contains(bounds) ? 'ready' : 'loading', count, partial: marksMap.partial };
     }
     function renderLegend() {
         if (!legend.text) return;

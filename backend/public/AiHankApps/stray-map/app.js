@@ -311,20 +311,45 @@
     }
 
     // ---- status line: the count always equals what the grid, map and sheets show ----
+    // The list holds the photo cards. The map also holds the animals App users marked, so over the map the line counts
+    // what is on screen, both kinds, and then the photo cards that are not. It never puts a number on what it could not
+    // read, says "or more" when the source sent only the newest of a longer list, and names no country for the marked
+    // animals: they come with a spot, not with a country.
+    let lastCounts = null;
+    function countParts() {
+        const cards = [filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : T.t('photosCount', { count: countText(items.length) })];
+        const marks = map && mode === 'map' ? window.StrayMapMarks?.inView() : null;
+        if (!marks || marks.state === 'failed') return cards;
+        if (marks.state === 'loading') return lastCounts || cards;   // for the moment until the answer for this view comes
+        const rest = map.cardsOffScreen(), here = filtered.length - map.unplacedCount() - rest.length + marks.count;
+        const parts = [];
+        if (here) parts.push(T.t(marks.partial ? 'hereAtLeast' : 'hereCount', { count: countText(here) }));
+        if (rest.length) {
+            const abroad = !Regions.isArea(home) && map.homeInView() && !rest.some(card => Regions.split(Regions.key(card)).country === home);
+            parts.push(T.t(abroad ? 'elsewhereCountries' : 'elsewherePlaces', { count: countText(rest.length) }));
+        }
+        if (!parts.length) parts.push(marks.partial || map.unplacedCount() ? cards[0] : T.t('hereNone'));
+        return lastCounts = parts;
+    }
     const connectionText = () => navigator.onLine ? T.t('connectionLost', { time: clock(failureAt) }) : T.t('offline');
     const unknownList = () => Boolean(failureAt) && items.length === 0;
     function renderStatus() {
         const parts = [], spoken = [];
         const say = (text, aloud = true) => { parts.push(text); if (aloud) spoken.push(text); };
         // With the connection down and every card past its time, the page does not know the count: it says so by saying nothing.
-        if (lastUpdated && !unknownList()) say(filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : countText(items.length));
+        if (lastUpdated && !unknownList()) for (const part of countParts()) say(part);
         if (failureAt) say(connectionText());
         else if (lastUpdated) {
             say(T.t('updated', { time: clock(lastUpdated) }), false);   // the clock changes every minute; not worth reading aloud
             if (cursor) say(T.t(reading && pagesLoaded < wantedPages() ? 'loadingMore' : 'moreHint'));
         } else say(T.t('loading'));
         if (mapState === 'failed') say(T.t('mapNoMap'));
-        el.status.textContent = parts.join(' · ');
+        // Each part stays in one piece where it fits, so a narrow screen breaks the line between parts.
+        const line = parts.join(' · ');
+        if (el.status.textContent !== line) el.status.replaceChildren(...parts.flatMap((part, index) => {
+            const span = document.createElement('span'); span.textContent = index < parts.length - 1 ? `${part} ·` : part;
+            return index ? [' ', span] : [span];
+        }));
         if (el.announce.textContent !== spoken.join(' · ')) el.announce.textContent = spoken.join(' · ');
     }
 
@@ -343,13 +368,11 @@
     }
 
     // ---- map: the map library is fetched after the page is up, so a slow CDN can never hold the whole page back ----
-    // The clock knows best where the visitor is: a browser set to English in Taipei is still in Taiwan. Its language
-    // decides only when the time zone says nothing.
-    function homeCountry() {
-        try { const country = Regions.countryOfZone(Intl.DateTimeFormat().resolvedOptions().timeZone); if (country) return country; } catch (_) { /* go by the language */ }
-        try { return new Intl.Locale(navigator.language).maximize().region || ''; } catch (_) { return ''; }
-    }
-    const home = homeCountry();
+    const home = (() => {
+        let zone = '';
+        try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { /* go by the language */ }
+        return Regions.placeOf(zone, navigator.language);
+    })();
     const mapFiles = { css: null, js: null };
     function mapFile(kind) {
         if (!mapFiles[kind]) mapFiles[kind] = new Promise(resolve => {
@@ -416,7 +439,8 @@
         if (tilesFailed) lines.push(T.t('mapTileFail'));
         const unplaced = map ? map.unplacedCount() : 0;
         if (unplaced) lines.push(T.t('mapNoRegion', { count: countText(unplaced) }));
-        if (lastUpdated && !filtered.length && !unknownList()) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
+        // The filter is also for the animals App users marked: with some of those on screen, something does match.
+        if (lastUpdated && !filtered.length && !unknownList() && !(map && window.StrayMapMarks?.inView().count)) lines.push(T.t(filtering() ? 'emptyFiltered' : 'empty'));
         el.mapExtra.hidden = lines.length === 0; el.mapExtra.textContent = lines.join(' ');
     }
 
@@ -430,11 +454,16 @@
     // country can bring a neighbour's animals into sight and shorten the note, and fitting it again for the shorter
     // note would take them out of sight and lengthen it, without end.
     const noticeRoom = () => { noticeRoomUsed = Math.max(56, noticeRoomUsed, el.notice.hidden ? 0 : el.notice.offsetTop + el.notice.offsetHeight + 2); return noticeRoomUsed; };
+    // Browsers name countries (Intl.DisplayNames) but not all of them continents.
+    const CONTINENTS = { '150': 'areaEurope', 142: 'areaAsia', '002': 'areaAfrica', '019': 'areaAmericas', '009': 'areaOceania' };
+    // Whether the visitor has left home: it is off the screen, or home is a whole continent (or the world) and pressing
+    // the button took them close to one country in it.
+    const gone = () => !map.homeInView() || (Regions.isArea(home) && Boolean(away) && !map.wholeHomeInView());
     function renderNotice() {
         const known = map && mode === 'map' && lastUpdated && !unknownList();
-        const empty = known && Boolean(Regions.bounds(home)) && !items.some(card => Regions.split(Regions.key(card)).country === home);
+        const empty = known && !items.some(card => Regions.split(Regions.key(card)).country === home);
         let line = '', button = '';
-        if (empty && !map.homeInView()) button = T.t('backHome', { country: Regions.countryName(home, T.locale) });
+        if (empty && gone()) button = home === '001' ? T.t('backWorld') : T.t('backHome', { country: Object.hasOwn(CONTINENTS, home) ? T.t(CONTINENTS[home]) : Regions.countryName(home, T.locale) });
         else if (empty) {
             const marks = window.StrayMapMarks?.inView() || { state: 'failed', count: 0 };
             const elsewhere = map.othersCount(), waiting = marks.state === 'loading', somethingShown = marks.count > 0 || map.regionInView();
@@ -443,11 +472,12 @@
             if (somethingShown) { if (elsewhere && map.wholeHomeInView()) button = T.t('seeOthers', { count: number(elsewhere) }); }
             else if (!waiting) {
                 if (filtering()) line = elsewhere ? T.t('emptyFiltered') : '';   // with none anywhere, the note under the map says it
-                else if (marks.state === 'ready' && !cursor) line = T.t('homeEmpty');
+                // The newest of a longer list has none here: older ones may still be, so the words are about new ones.
+                else if (marks.state === 'ready' && !cursor) line = T.t(marks.partial ? 'homeQuiet' : 'homeEmpty');
                 if (elsewhere) button = T.t('seeOthers', { count: number(elsewhere) });
             }
         }
-        el.notice.hidden = !line && !button; el.notice.dataset.at = el.notice.hidden ? '' : map.homeInView() ? 'home' : 'away';
+        el.notice.hidden = !line && !button; el.notice.dataset.at = el.notice.hidden ? '' : gone() ? 'away' : 'home';
         el.noticeText.hidden = !line; el.noticeText.textContent = line;
         el.noticeGo.hidden = !button; el.noticeGo.textContent = button;
         const used = noticeRoomUsed;
@@ -457,7 +487,7 @@
         // The second tap of a double tap must not undo the first.
         if (!map || leaving || layers.length || Date.now() - noticeMovedAt < 700) return;
         noticeMovedAt = Date.now();
-        if (map.homeInView()) {
+        if (!gone()) {
             save();
             if (away || save(true, true)) map.visitOthers();
         } else if (away === 'step') {
@@ -778,11 +808,11 @@
         const live = new Set(items.map(card => card.id));
         for (const cache of [cardNodes, thumbNodes]) for (const id of cache.keys()) if (!live.has(id)) cache.delete(id);
         namedCountries = new Set(items.map(Regions.key).filter(key => Regions.split(key).sub).map(key => Regions.split(key).country));
-        renderControls(); applyFilters(); renderStatus(); renderGrid();
+        renderControls(); applyFilters(); renderGrid();
         // The animals marked by App users follow the same search and kind, on the same map.
         window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search });
         if (map && mode === 'map') map.setItems(filtered);
-        renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
+        renderStatus(); renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
         if (!lastRead || failureAt || reading) return;
         // A search, a filter or an open photo should cover every card, not only the pages loaded so far.
         if (cursor && pagesLoaded < wantedPages()) void update();
@@ -897,7 +927,9 @@
     });
     el.more.addEventListener('click', loadMore);
     el.noticeGo.addEventListener('click', pressNotice);
-    document.addEventListener('straymap:marks', renderNotice);
+    document.addEventListener('straymap:marks', () => {
+        try { renderStatus(); renderMapNotes(); renderNotice(); } catch (error) { console.error(error); }   // as in paint()
+    });
     // Each close button closes its own layer and nothing else. A sheet that is already fading still takes the tap,
     // so the second tap of a double tap neither closes the layer underneath nor lands on whatever is behind it.
     el.sheetClose.addEventListener('click', () => { if (regionLayer() && !cardLayer()) closeTop(); });

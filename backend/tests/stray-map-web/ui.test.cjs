@@ -65,7 +65,7 @@ function manyCards(total) {
 }
 
 // marks: the animals App users marked, as the marking bridge would answer; null leaves that bridge out, as in most tests here.
-const state = { cards: makeCards(), marks: null, down: false, calls: 0, feedback: [], feedbackPlan: [] };
+const state = { cards: makeCards(), marks: null, partial: false, down: false, calls: 0, feedback: [], feedbackPlan: [] };
 let server, base, browser;
 
 before(async () => {
@@ -85,7 +85,7 @@ before(async () => {
         if (status === 201) return res.status(201).json({ success: true, saved: true, id: req.body.id });
         res.status(status).json({ success: false, saved: false, error: 'synthetic' });
     });
-    app.get('/api/aihankapps/stray-map/app/animals', (_req, res, next) => state.marks ? res.json({ animals: state.marks, partial: false }) : next());
+    app.get('/api/aihankapps/stray-map/app/animals', (_req, res, next) => state.marks ? res.json({ animals: state.marks, partial: state.partial }) : next());
     // These tests change the synthetic source from one moment to the next, so here the bridge keeps nothing and
     // counts nothing. What it keeps and counts is tested in tests/jest/stray-map-web-cards.test.js.
     app.use('/api/aihankapps/stray-map', createRouter({ fetchImpl, freshMs: 0, chainMs: 0, failedMs: 0, sourceBurst: Infinity, strangerBurst: Infinity, visitorPerMinute: 0 }));
@@ -178,7 +178,7 @@ test('map: every card with a known place sits under exactly one thumbnail, and t
     const { context, page, errors } = await open();
     try {
         await page.waitForSelector('.pin');
-        assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 更新$/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻 · \d{2}:\d{2} 更新$/);
         const shown = await pins(page);
         // 122 cards name a country; the one with no place at all is counted in the note instead.
         assert.equal(shown.reduce((sum, pin) => sum + pin.count, 0), 122);
@@ -350,15 +350,15 @@ const elsewhereCards = () => {
         location: { countryCode: index < 14 ? 'AT' : 'US', regionCode: index < 14 ? 'AT-9' : 'US-WA', coordinates: null },
         photo: { ...vienna.photo, url: `/external-intake/v1/photo-media/${id(index + 1)}` } }));
 };
-const markAt = (latitude, longitude, n) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, type: 'cat', status: 'stray', condition: 'healthy',
-    description: 'synthetic', latitude, longitude, lastSeenAt: new Date().toISOString(), photoUrl: null });
+const markAt = (latitude, longitude, n, extra = {}) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, type: 'cat', status: 'stray', condition: 'healthy',
+    description: 'synthetic', latitude, longitude, lastSeenAt: new Date().toISOString(), photoUrl: null, ...extra });
 const withElsewhere = async (marks, options, run) => {
     const before = state.cards;
     try {
         state.cards = elsewhereCards(); state.marks = marks;
         const opened = await open(options);
         try { await opened.page.waitForSelector('.leaflet-container'); await run(opened); assert.deepEqual(opened.errors, []); } finally { await opened.context.close(); }
-    } finally { state.cards = before; state.marks = null; }
+    } finally { state.cards = before; state.marks = null; state.partial = false; }
 };
 // The part of the world on the map, once it has stopped moving.
 const mapView = async page => {
@@ -380,7 +380,7 @@ test('home: a country without animals opens on that country, says so kindly, and
         for (const end of TAIWAN) assert.ok(view.shows(end), `${width}: all of Taiwan is on the map: ${JSON.stringify([end, view])}`);
         assert.ok(!view.shows(VIENNA), `${width}: not Austria`);
         assert.equal(await text(page, '#marks-legend-text'), '有彩色外框的圓形標記，是 App 使用者標註的精確位置。', 'no "0 animals" under the map');
-        assert.match(await text(page, '#status'), /^15 隻 · /, 'the count is still every card');
+        assert.match(await text(page, '#status'), /^其他國家協尋照片 15 隻 · \d{2}:\d{2} 更新$/, 'every photo card is in another country, and no "0" for this one');
         // The visitor moves the map a little, so that Back has something exact to come back to.
         await page.locator('.leaflet-control-zoom-in').click();
         const left = await mapView(page);
@@ -462,8 +462,89 @@ test('home: the clock says where the visitor is; a country with animals opens as
             assert.ok(view.east - view.west < 12, 'zoomed to the region with animals, not to the whole country');
         });
     }
-    // Where the visitor is cannot be told: the country with the most animals, as before.
-    await withElsewhere([], { locale: 'eo', timezone: 'UTC' }, async ({ page }) => { assert.ok((await mapView(page)).shows(VIENNA)); assert.equal(await note(page), null); });
+});
+
+test('home: a country the page has no outline of starts on its continent, one it cannot tell on the world; never on Vienna alone', async () => {
+    const LONDON = [51.5, -0.1], KYIV = [50.4, 30.5], NAIROBI = [-1.3, 36.8], FIJI = [-18.1, 178.4];
+    for (const width of [390, 1280]) for (const [locale, timezone, shown, note0, back] of [
+        ['uk-UA', 'Europe/Kiev', [KYIV, VIENNA, LONDON], '', '回到歐洲'], ['en-US', 'Europe/Kiev', [KYIV, VIENNA, LONDON], '', 'Back to Europe'],
+        ['sw-KE', 'Africa/Nairobi', [NAIROBI], '', '回到非洲'],
+        ['en-FJ', 'Pacific/Fiji', [FIJI, [-33.9, 151.2]], 'No animals marked around here yet. If you see a stray, you can mark it.', 'Back to Oceania'], ['eo', 'UTC', [VIENNA, NAIROBI, LONDON, [23.7, 121]], '', '看全世界']]) {
+        await withElsewhere([], { width, height: 900, locale, timezone }, async ({ page }) => {
+            const name = `${locale} ${timezone} ${width}`, go = locale.startsWith('en') ? 'See other countries (15)' : '看其他國家（15）';
+            await noteIs(page, [note0, go], `${name}: the note`);
+            const start = await mapView(page), across = start.east - start.west;
+            for (const place of shown) assert.ok(start.shows(place), `${name}: ${JSON.stringify([place, start])}`);
+            assert.ok(start.east - start.west > 40, `${name}: the whole of it, not one city`);
+            await page.locator('#map-notice-go').click();
+            await noteIs(page, ['', back], `${name}: the way back`);
+            const near = await mapView(page);
+            assert.ok(near.shows(VIENNA) && near.east - near.west < 12, name);
+            await page.goBack();
+            await noteIs(page, [note0, go], `${name}: home by Back`);
+            const again = await mapView(page);
+            // Fitted below the taller note the first time and below the same note again: the same place, within a sliver.
+            for (const side of ['west', 'south', 'east', 'north']) assert.ok(Math.abs(again[side] - start[side]) < across / 10, `${name}: ${side} ${again[side]} ${start[side]}`);
+        });
+    }
+});
+
+const statusIs = async (page, wanted, message) => { let seen; await until(async () => (seen = (await text(page, '#status')).replace(/ · (Updated )?\d{2}:\d{2}.*$/, '')) === wanted, message).catch(error => { error.message += `: ${seen}`; throw error; }); };
+test('count: over the map it is what is on screen, both kinds of animal, and then the photo cards that are not; over the list, the photo cards', async () => {
+    const marks = [markAt(25.04, 121.53, 1), markAt(22.63, 120.3, 2, { type: 'dog', description: 'zebrastripe' })];
+    await withElsewhere(marks, {}, async ({ page }) => {
+        await statusIs(page, '這個範圍 2 隻 · 其他國家協尋照片 15 隻', 'Taiwan');
+        assert.match(await text(page, '#marks-legend-text'), /這個範圍內有 2 隻/, 'the same number as under the map');
+        assert.equal(await page.locator('#announce').innerText(), '這個範圍 2 隻 · 其他國家協尋照片 15 隻');
+        // Dogs: one marked, eight photo cards. The list has the cards alone, and says how many.
+        await page.locator('.chip[data-kind="DOG"]').click();
+        await statusIs(page, '這個範圍 1 隻 · 其他國家協尋照片 8 隻', 'dogs');
+        await page.locator('#show-list').click();
+        await statusIs(page, '符合 8 隻（共 15 隻）', 'dogs in the list'); assert.equal(await page.locator('#cards .card').count(), 8);
+        await page.locator('.chip[data-kind=""]').click();
+        await statusIs(page, '協尋照片 15 隻', 'the list'); assert.equal(await page.locator('#cards .card').count(), 15);
+        await page.locator('#show-map').click();
+        await statusIs(page, '這個範圍 2 隻 · 其他國家協尋照片 15 隻', 'the map again');
+        // A search only a marked animal answers: nothing on the page says that nothing matches.
+        await page.locator('#search').fill('zebrastripe');
+        await statusIs(page, '這個範圍 1 隻', 'a search'); assert.equal(await page.locator('#map-extra').isVisible(), false);
+        await page.locator('#search').fill('nothing like this');
+        await statusIs(page, '這個範圍沒有動物', 'a search nothing answers'); assert.equal(await text(page, '#map-extra'), '沒有符合的動物。');
+        await page.locator('#search').fill('Wien');
+        await statusIs(page, '其他國家協尋照片 14 隻', 'a search only photo cards abroad answer');
+        await page.locator('#search').fill('');
+        // Another country, then a street in Taipei: only what is there.
+        await page.locator('#map-notice-go').click();
+        await statusIs(page, '這個範圍 14 隻 · 其他地方協尋照片 1 隻', 'Vienna');
+        assert.equal((await pins(page)).find(pin => pin.label.includes('Wien')).count, 14);
+        await page.evaluate(() => window.StrayMapMarks.map().setView([25.04, 121.53], 14, { animate: false }));
+        await statusIs(page, '這個範圍 1 隻 · 其他國家協尋照片 15 隻', 'a street in Taipei');
+    });
+    // The source sent only the newest of a longer list.
+    state.partial = true;
+    await withElsewhere(marks, { width: 360, height: 640 }, async ({ page }) => {
+        await statusIs(page, '這個範圍 2 隻以上 · 其他國家協尋照片 15 隻', 'at least');
+        assert.equal(await page.evaluate(() => [...document.querySelectorAll('#status span')].filter(span => {
+            const node = span.firstChild, top = index => { const range = document.createRange(); range.setStart(node, index); range.setEnd(node, index + 1); return range.getBoundingClientRect().top; };
+            return node.length > 2 && node.data.endsWith(' ·') && Math.abs(top(node.length - 1) - top(node.length - 3)) > 2;
+        }).length), 0, 'no dot alone on a line');
+        assert.ok(await page.evaluate(() => document.getElementById('status').getBoundingClientRect().height < 70), 'three short lines at most on the narrowest phone');
+    });
+    state.partial = true;
+    await withElsewhere([], {}, async ({ page }) => {
+        await noteIs(page, ['附近最近沒有新的標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], 'none among the newest is not none at all');
+        await statusIs(page, '其他國家協尋照片 15 隻', 'no number for what is not known');
+    });
+    // The marked animals could not be read: only what is known, and no 0.
+    await withElsewhere(null, {}, async ({ page }) => {
+        await page.waitForFunction(() => /讀不到/.test(document.getElementById('marks-legend-text').textContent));
+        await statusIs(page, '協尋照片 15 隻', 'unknown');
+    });
+    // A country with photo cards of its own: they are on screen and counted with the marked ones.
+    state.marks = marks;
+    const { context, page } = await open();
+    try { await statusIs(page, '這個範圍 102 隻 · 其他國家協尋照片 22 隻', 'Taiwan with cards'); assert.equal(await text(page, '#map-extra'), '另有 1 隻無法放上地圖，請切到列表查看。'); }
+    finally { state.marks = null; await context.close(); }
 });
 
 test('home: in every language the note fits beside the zoom buttons and above the marking button, and the region menu still moves the map', async () => {
@@ -478,6 +559,9 @@ test('home: in every language the note fits beside the zoom buttons and above th
         const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, inside = (a, b) => a.left >= b.left + 6 && a.right <= b.right - 6 && a.top >= b.top + 6 && a.bottom <= b.bottom - 6;
         assert.ok(!meets(boxes.note, boxes.zoom) && !meets(boxes.note, boxes.mark) && inside(boxes.note, boxes.frame) && (vienna || inside(boxes.go, boxes.note)), `${locale} ${width}: ${JSON.stringify(boxes)}`);
         assert.ok(boxes.go.bottom - boxes.go.top >= 44, 'large enough to press');
+        // The count line keeps clear of the map and list buttons, also with both numbers and "or more" in it.
+        const line = await page.evaluate(() => { const [a, b] = ['#status', '.view-switch'].map(selector => document.querySelector(selector).getBoundingClientRect()); return { apart: a.right <= b.left || a.bottom <= b.top || b.bottom <= a.top, height: a.height, out: [...document.querySelectorAll('#status span')].some(span => span.scrollWidth > span.parentElement.clientWidth + 1) }; });
+        assert.ok(line.apart && !line.out && line.height <= 110, `${locale} ${width}: the count line ${JSON.stringify(line)}`);
         await noOverflow(page, `${locale} ${width}`);
     });
     await withElsewhere([], {}, async ({ page }) => {
@@ -551,7 +635,7 @@ test('a slow map library does not hold the page back: the count and the list are
     const library = gate();
     const { context, page, errors } = await open({ holdLibrary: library.until });
     try {
-        assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 更新$/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻 · \d{2}:\d{2} 更新$/);
         assert.equal(await page.locator('.pin').count(), 0, 'the map is still on its way');
         assert.equal(await text(page, '#map-extra'), '正在讀取…');
         await page.locator('#show-list').click();
@@ -928,7 +1012,7 @@ test('a refresh keeps photos already on screen, drops withdrawn cards, and an op
         assert.ok(state.calls > calls, 'it was a read from the source that said the card is gone');
         assert.equal(await text(page, '#detail-removed'), '這則已不在目前的公開清單中。');
         assert.equal(await page.locator('#detail-photo img').count(), 0, 'a withdrawn photo leaves the screen');
-        assert.match(await text(page, '#status'), /^122 隻/);
+        assert.match(await text(page, '#status'), /^協尋照片 122 隻/);
         await page.keyboard.press('Escape'); await page.waitForFunction(() => document.getElementById('detail').hidden);
         assert.equal(await page.locator(`#cards .card[data-id="${id(3)}"]`).count(), 0, 'the withdrawn card left the list');
         assert.equal(await page.locator('#cards .card').count(), 30);
@@ -1010,7 +1094,7 @@ test('with the connection down past the cards\' time limit, photos leave the scr
         await refresh(page);   // the network is back
         await page.waitForFunction(() => !document.getElementById('detail-content').hidden && document.querySelector('#detail-photo img'), null, { timeout: 20000 });
         assert.equal(await text(page, '#detail-title'), '🐶 狗 · 拾獲');
-        assert.match(await text(page, '#status'), /^123 隻/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻/);
     } finally { state.cards = original; state.down = false; await context.close(); }
 });
 
@@ -1043,7 +1127,7 @@ test('a read that hangs is given up after fifteen seconds and tried again', asyn
         await page.waitForFunction(() => /連不上/.test(document.getElementById('status').textContent), null, { timeout: 12000 });
         net.holdCards = null;
         await page.waitForFunction(() => /更新$/.test(document.getElementById('status').textContent), null, { timeout: 15000 });
-        assert.match(await text(page, '#status'), /^123 隻/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻/);
     } finally { await context.close(); }
 });
 
@@ -1064,7 +1148,7 @@ test('a mistake while drawing is not reported as a lost connection, and reading 
         calls = state.calls;
         await refresh(page);
         await until(() => state.calls > calls, 'and the next read happens too');
-        await page.waitForFunction(() => /^123 隻 · \d{2}:\d{2} 更新$/.test(document.getElementById('status').textContent));
+        await page.waitForFunction(() => /^協尋照片 123 隻 · \d{2}:\d{2} 更新$/.test(document.getElementById('status').textContent));
         assert.deepEqual(errors, []);
     } finally { await context.close(); }
 });
@@ -1074,9 +1158,9 @@ test('a card whose time is up leaves by itself, without waiting for the next rea
     state.cards = makeCards(); state.cards[100].visibleUntil = new Date(Date.now() + 8000).toISOString();
     const { context, page } = await open();
     try {
-        assert.match(await text(page, '#status'), /^123 隻/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻/);
         const calls = state.calls;
-        await page.waitForFunction(() => /^122 隻/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
+        await page.waitForFunction(() => /^協尋照片 122 隻/.test(document.getElementById('status').textContent), null, { timeout: 30000 });
         assert.equal(state.calls, calls, 'no read was needed for it to go');
     } finally { state.cards = original; await context.close(); }
 });
@@ -1093,7 +1177,7 @@ test('a device clock that is days off does not hide the cards: their time limit 
     const { context, page, errors } = await open({ init: shift });
     try {
         assert.equal(await page.evaluate(() => Date.now() - performance.timeOrigin > 86400000), true, 'the page really sees a clock two days ahead');
-        assert.match(await text(page, '#status'), /^123 隻/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻/);
         await page.waitForSelector('.pin');
         assert.equal((await pins(page)).reduce((sum, pin) => sum + pin.count, 0), 122);
         assert.deepEqual(errors, []);
@@ -1112,7 +1196,7 @@ test('more than a thousand cards: a thousand at first, the rest as the list is s
     try {
         let { context, page } = await open();
         try {
-            assert.match(await text(page, '#status'), /^1,000 隻 · \d{2}:\d{2} 更新 · 還有更多$/);
+            assert.match(await text(page, '#status'), /^協尋照片 1,000 隻 · \d{2}:\d{2} 更新 · 還有更多$/);
             // A filter has to cover every card, so the remaining pages are read without being asked.
             await page.locator('#kinds .chip', { hasText: '貓' }).click();
             await page.waitForFunction(() => /^符合 575 隻（共 1,150 隻）/.test(document.getElementById('status').textContent));
@@ -1120,11 +1204,11 @@ test('more than a thousand cards: a thousand at first, the rest as the list is s
             // With the filter off, the page goes back to reading only as much as the visitor asked for.
             await page.locator('#kinds .chip', { hasText: '全部' }).click();
             await refresh(page);
-            await page.waitForFunction(() => /^1,000 隻 · .*還有更多$/.test(document.getElementById('status').textContent));
+            await page.waitForFunction(() => /^協尋照片 1,000 隻 · .*還有更多$/.test(document.getElementById('status').textContent));
             // Scrolling to the end of the list brings in the rest.
             await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
             assert.equal(await scrollUntil(page, 1150), 1150);
-            assert.match(await text(page, '#status'), /^1,150 隻 · \d{2}:\d{2} 更新$/);
+            assert.match(await text(page, '#status'), /^協尋照片 1,150 隻 · \d{2}:\d{2} 更新$/);
         } finally { await context.close(); }
 
         // Cards a filter brought in, then scrolled deep into: that is asking for them, so later reads keep bringing that many.
@@ -1140,7 +1224,7 @@ test('more than a thousand cards: a thousand at first, the rest as the list is s
             await refresh(page);
             await until(() => state.calls >= calls + 6, 'the next read brought six pages, enough for the cards scrolled to');
             await page.waitForTimeout(500);
-            assert.match(await text(page, '#status'), /^1,150 隻 · \d{2}:\d{2} 更新$/);
+            assert.match(await text(page, '#status'), /^協尋照片 1,150 隻 · \d{2}:\d{2} 更新$/);
             assert.ok(await page.locator('#cards .card').count() >= 1020);
         } finally { await context.close(); }
     } finally { state.cards = original; }
@@ -1152,7 +1236,7 @@ test('an outage keeps current cards, says since when, and the page reads again b
         await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
         state.down = true; await refresh(page);
         await page.waitForFunction(() => /連不上/.test(document.getElementById('status').textContent));
-        assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 起連不上，會自動重新讀取$/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻 · \d{2}:\d{2} 起連不上，會自動重新讀取$/);
         assert.doesNotMatch(await text(page, 'body'), /重試|稍後再試|再試一次/);
         assert.equal(await page.locator('#cards .card').count(), 30);
         // A photo that is still listed is shown as usual; nothing calls it removed because the connection is down.
@@ -1279,7 +1363,7 @@ test('language: labels, counts, dates and place names follow the chosen language
     const { context, page } = await open({ locale: 'en-US' });
     try {
         await page.waitForSelector('.pin');
-        assert.match(await text(page, '#status'), /^123 animals · Updated \d{2}:\d{2}$/);
+        assert.match(await text(page, '#status'), /^Photos: 123 animals · Updated \d{2}:\d{2}$/);
         // One animal is "1 animal".
         assert.equal(await text(page, '#map-extra'), '1 animal cannot be placed on the map. Switch to the list to see every photo.');
         assert.ok((await pins(page)).some(pin => pin.label === 'Japan: 1 animal, view photos'));
@@ -1289,7 +1373,7 @@ test('language: labels, counts, dates and place names follow the chosen language
         await page.evaluate(() => window.StrayMapLanguage.setLocale('zh-Hans'));
         assert.match(await text(page, '#cards .card >> nth=0'), /🐶 狗\s+台湾 · 新北市/);
         await page.evaluate(() => window.StrayMapLanguage.setLocale('ja'));
-        assert.match(await text(page, '#status'), /^123匹/);
+        assert.match(await text(page, '#status'), /^公開写真 123匹/);
         assert.equal(await page.title(), '動物マップ｜迷子・保護動物の写真');
         // Thai writes the same calendar year as every other language, not the Buddhist-era one.
         await page.evaluate(() => window.StrayMapLanguage.setLocale('th'));
@@ -1339,7 +1423,7 @@ test('without the map library the page says so and the list still works; once th
     const { context, page, net } = await open({ leaflet: false });
     try {
         await page.waitForFunction(() => /無法載入/.test(document.getElementById('status').textContent));
-        assert.match(await text(page, '#status'), /^123 隻 · \d{2}:\d{2} 更新 · 地圖目前無法載入。$/);
+        assert.match(await text(page, '#status'), /^協尋照片 123 隻 · \d{2}:\d{2} 更新 · 地圖目前無法載入。$/);
         assert.equal(await page.locator('#list-view').isVisible(), true);
         assert.equal(await page.locator('#show-map').isDisabled(), true);
         assert.equal(await page.locator('#cards .card').count(), 30);
