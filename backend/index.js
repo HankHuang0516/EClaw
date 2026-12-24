@@ -5927,6 +5927,7 @@ adminDemoRuntimeSlot.router = privateDemoRuntime.createRouter({
 const aihankappsHubRouters = aihankappsHub.createRouters({
     authMiddleware: adminAuth, adminMiddleware: adminCheck,
     getPool: () => chatPool, getAuthPool: () => authModule.pool, isReady: () => persistenceReady,
+    coopMonthlyScheduler: process.env.NODE_ENV !== 'test',
     // Read-only key for GET /alerts and /alerts/<ID> (Hank, 2026-12-10); unset = administrator session only.
     readKey: process.env.AIHANKAPPS_HUB_READ_KEY,
     // 浪浪地圖照片審核 in the hub (Hank, 2026-12-13) signs its requests to the Stray Map App API with a key derived from this
