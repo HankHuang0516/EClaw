@@ -7,7 +7,8 @@ Router is NOT mounted and must not go live until transactional persistence,
 cross-process atomicity, login method (Hank G) and Dot review are done.
 
 Point values (Hank 2026-12-24, config `DEFAULT_CONFIG`, not hard-coded):
-join 30, monthly +30, submission cost 3, approved feedback +1.
+join 30, monthly +30, submission cost 10, approved feedback +3.
+Name: Muse 共好圈 (unofficial, not affiliated with Meta). Panel merges into board #945.
 Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 
 - `points.js` — append-only ledger (single type-aware reversals; reserve

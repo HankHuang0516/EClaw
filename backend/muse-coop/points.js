@@ -10,9 +10,9 @@
 // deployment must back this with a transactional store (documented, not faked).
 'use strict';
 // Hank 2026-12-24 point values (config, not hard-coded in logic):
-// join 30, monthly +30, submission cost 3, approved feedback +1.
+// join 30, monthly +30, submission cost 10, approved feedback +3. Name: Muse 共好圈 (unofficial).
 // Whether unused points accumulate: pending Hank decision.
-const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 3, feedbackPoints: 1, accumulate: null };
+const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 10, feedbackPoints: 3, accumulate: null };
 const REVIEWERS = 3, MUTUAL_LIMIT = 3;
 const CANNED = [/^(讚|好|推|棒|好棒|great|nice|good|\+1)[!！。.~]*$/i];
 
