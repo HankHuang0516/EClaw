@@ -278,4 +278,24 @@ t('R44 unresolved reversal: balance alone does not resume',()=>{const c=createCo
   c2.reverse(fb.id,'fix','r');
   assert.strictEqual(c2.balance('a').available,27);
   assert.strictEqual(c2.resumeApprovals('r').ok,true);});
+
+
+t('R45 cancelled unresolved then insufficient again creates new record',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:3});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));earn(c,'a','seed','s1','z');
+  c.submit({memberId:'a',workId:'w1'});completeAll(c,'w1','a',['b','d','e']);
+  const fb=c.ledger().find(e=>e.type==='feedback'&&e.memberId==='a');
+  assert.throws(()=>c.reverse(fb.id,'fix','r'));
+  assert.strictEqual(c.cancelUnresolvedReversal(fb.id,'r','deferred').ok,true);
+  assert.strictEqual(c.resumeApprovals('r').ok,true);
+  assert.throws(()=>c.reverse(fb.id,'fix2','r'));
+  const c2=createCoop(c.serialize());
+  assert.strictEqual(c2.resumeApprovals('r').ok,false);});
+t('R46 resume unresolved copy cannot bypass',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:3});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));earn(c,'a','seed','s1','z');
+  c.submit({memberId:'a',workId:'w1'});completeAll(c,'w1','a',['b','d','e']);
+  const fb=c.ledger().find(e=>e.type==='feedback'&&e.memberId==='a');
+  assert.throws(()=>c.reverse(fb.id,'fix','r'));
+  const res=c.resumeApprovals('r');
+  try{res.unresolved[0].cancelled={reviewer:'x',reason:'y'}}catch(e){}
+  assert.strictEqual(c.resumeApprovals('r').ok,false);});
 console.log(`\n${pass} passed, ${fail} failed (final)`);process.exit(fail?1:0);

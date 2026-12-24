@@ -19,4 +19,4 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
   serialize/restore rebuild, member self-view with pending feedback.
 - `router.js` — member points lookup (401/404/403 policy), not mounted.
 - Tests: `node backend/tests/muse-coop-points.test.js` — eight spec scenarios
-  plus Dot regression counterexamples R1-R44 (53 cases).
+  plus Dot regression counterexamples R1-R46 (55 cases).

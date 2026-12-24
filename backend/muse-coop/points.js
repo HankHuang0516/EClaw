@@ -105,7 +105,7 @@ function createCoop(saved, config = {}) {
         throw new Error('reserve already settled');
       if ((orig.type === 'feedback' || orig.type === 'grant') && balance(orig.memberId).available < orig.delta) {
         approvalsHalted = true;
-        if (!unresolvedReversals.some(u => u.entryId === entryId))
+        if (!unresolvedReversals.some(u => u.entryId === entryId && !u.cancelled))
           unresolvedReversals.push({ entryId, memberId: orig.memberId, needed: orig.delta, available: balance(orig.memberId).available, reason });
         throw new Error('insufficient balance to reverse; approvals halted for reconciliation');
       }
@@ -247,7 +247,7 @@ function createCoop(saved, config = {}) {
     resumeApprovals(reviewer) {
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
       const still = unresolvedReversals.filter(u => !reversed.has(u.entryId) && !u.cancelled);
-      if (still.length) return { ok: false, reason: 'unresolved_reversal', unresolved: still };
+      if (still.length) return { ok: false, reason: 'unresolved_reversal', unresolved: still.map(u => Object.freeze(JSON.parse(JSON.stringify(u)))) };
       const rec = api.reconcile();
       if (!rec.ok) return { ok: false, reason: 'still_mismatched', mismatches: rec.mismatches };
       approvalsHalted = false;
