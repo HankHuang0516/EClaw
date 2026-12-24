@@ -10,9 +10,9 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const guide = name => read(`guides/${name}/index.html`);
 const visible = html => html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-describe('手機作品集：四個入口在標題下面一行，不再浮動', () => {
+describe('手機和平板直放的作品集：四個入口在標題下面一行，不再浮動', () => {
   const html = read('index.html');
-  const phone = html.slice(html.indexOf('@media (max-width: 767px)'), html.indexOf('@media (max-width: 620px)'));
+  const phone = html.slice(html.indexOf('@media (max-width: 979px)'), html.indexOf('@media (max-width: 620px)'));
   const links = part => [...part.matchAll(/<a\s+[^>]*?href="([^"]+)"/g)].map(match => match[1]);
   const quick = html.slice(html.indexOf('<nav class="quick-links"'), html.indexOf('</nav>', html.indexOf('<nav class="quick-links"')));
   const foot = html.slice(html.indexOf('<div class="portfolio-shortcuts">'), html.indexOf('</div>', html.indexOf('<div class="portfolio-shortcuts">')));
@@ -24,7 +24,7 @@ describe('手機作品集：四個入口在標題下面一行，不再浮動', (
     expect(links(foot)).toEqual(links(quick));
     expect(html).toMatch(/<h1>我的APP作品集<\/h1>\s*(?:<!--[^>]*-->\s*)?<nav class="quick-links"/);
   });
-  test('小於 768：一行、可點高度 44px、頁尾那組不浮動；電腦版照舊浮在右下角', () => {
+  test('小於 980：一行、可點高度 44px、頁尾那組不浮動；電腦版照舊浮在右下角', () => {
     expect(phone).toMatch(/\.quick-links \{[^}]*display: flex;[^}]*white-space: nowrap;/);
     expect(phone).toMatch(/\.quick-links a \{[^}]*min-height: 44px;/);
     expect(phone).toMatch(/\.portfolio-shortcuts \{ position: static;/);

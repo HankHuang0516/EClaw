@@ -192,6 +192,6 @@ describe('ten-lab 返回與進度', () => {
     for (const bad of [null, {}, { ...ok, idx: 1 }, { ...ok, placed: 3 }, { ...ok, round: [{ a: 1, b: 1 }] }, { ...ok, level: 3 }, { ...ok, mode: 'challenge', left: 0 }]) expect(validCur(bad)).toBeNull();
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1224b"'); expect(html).toContain('ten-lab.css?v=1224b"');
+    expect(html).toContain('ten-lab.js?v=1224c"'); expect(html).toContain('ten-lab.css?v=1224b"');
   });
 });

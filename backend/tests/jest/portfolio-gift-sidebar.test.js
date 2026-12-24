@@ -335,7 +335,7 @@ describe('the collapsed bar says which gift it is and when', () => {
     // One rule for the floating links (index.html): on phones they never float, gift open or not.
     expect(css).not.toContain('portfolio-shortcuts {');
     expect(css).not.toContain(':has(');
-    expect(html).toMatch(/gift-sidebar\.css\?v=shortcuts-20261224/);
+    expect(html).toMatch(/gift-sidebar\.css\?v=shortcuts-980/);
     expect(html).toMatch(/gift-sidebar\.js\?v=gift-headline-20261224/);
   });
 });

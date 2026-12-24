@@ -147,7 +147,7 @@ function renderQ(from){
   if(placed>=need){done=true;showDone();say(`sum-${a+b}`,`答案是 ${a+b}。`);return;}
   saveCur();
   say(`q-${a}-${b}`,'把圓點拖進十格框，湊滿 10！');
-  if(idx===0)say('drag','把圓點拖進空格，或點一下圓點。');
+  if(idx===0)say('drag');   // 只念出來：「或點一下」畫面上已經寫在圓點旁邊，不再重複
 }
 function makeDot(){
   const d=document.createElement('button');d.className='dot orange';d.setAttribute('aria-label','圓點，點一下放進十格框');
