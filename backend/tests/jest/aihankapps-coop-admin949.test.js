@@ -141,7 +141,7 @@ describe('#949 管理總表 withCoop 同一本帳', () => {
   });
 });
 
-describe('#949 Dot event21855 五案', () => {
+describe('#949 Dot event21855 五案＋event22382 三案', () => {
   async function seeded() {
     const x = await setup();
     await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
