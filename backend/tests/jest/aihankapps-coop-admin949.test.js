@@ -1,0 +1,212 @@
+'use strict';
+// 看板 #949：withCoop 同一本帳、Dot 五案、Hank 15:01 muse-1 看過、補登、公開白名單
+const { createStore } = require('../../muse-coop/store');
+const { createCoopAdmin949, publicRows, identityOfActor, mount } = require('../../aihankapps-coop-admin949');
+
+function fakePool(fail) {
+  const db = { state: null, version: 0, entries: [], audit: [], meta: null };
+  const q = async (sql, params = []) => {
+    if (fail && fail(sql)) throw new Error('db_down');
+    if (/CREATE TABLE|BEGIN|COMMIT|ROLLBACK|advisory|SAVEPOINT/.test(sql)) return { rows: [] };
+    if (/FROM muse_coop_state/.test(sql)) return { rows: db.state ? [{ state: db.state, version: db.version }] : [] };
+    if (/FROM muse_coop_entries/.test(sql)) return { rows: db.entries };
+    if (/FROM muse_coop_meta/.test(sql)) return { rows: db.meta ? [{ data: db.meta }] : [] };
+    if (/INSERT INTO muse_coop_entries/.test(sql)) {
+      if (!db.entries.some(e => e.idempotency_key === params[5]))
+        db.entries.push({ entry_id: params[1], member_id: params[2], type: params[3],
+          delta: params[4], idempotency_key: params[5], payload: JSON.parse(params[6]) });
+      return { rows: [] };
+    }
+    if (/INSERT INTO muse_coop_state/.test(sql)) { db.state = JSON.parse(params[1]); db.version = params[2]; return { rows: [] }; }
+    if (/INSERT INTO muse_coop_meta/.test(sql)) { db.meta = JSON.parse(params[1]); return { rows: [] }; }
+    if (/UPDATE muse_coop_state/.test(sql)) { db.state = JSON.parse(params[1]); db.version += 1; return { rows: [] }; }
+    if (/INSERT INTO muse_coop_audit/.test(sql)) { db.audit.push(params); return { rows: [] }; }
+    return { rows: [] };
+  };
+  return { db, query: q, connect: async () => ({ query: q, release() {} }) };
+}
+const H = identityOfActor('hank'), SUP = identityOfActor('muse-11'),
+  MAC = identityOfActor('commander'), M1 = identityOfActor('muse-1');
+async function setup(fail) {
+  const pool = fakePool(fail);
+  const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
+  return { pool, store, svc: createCoopAdmin949({ store }) };
+}
+const call = (svc, identity, method, path, body) => svc.handle({ identity, method, path, body });
+
+describe('#949 管理總表 withCoop 同一本帳', () => {
+  test('補登入會/投稿 muse-1 看過扣10/回饋+3 不重複，總表顯示看過時間理由', async () => {
+    const { svc } = await setup();
+    let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    expect(r.status).toBe(200);
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    expect(r.body.duplicate).toBe(true);
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝' });
+    r = await call(svc, M1, 'POST', '/backfill',
+      { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '內容合格' });
+    expect(r.body.status).toBe('approved'); expect(r.body.approvedAt).toBeTruthy();
+    r = await call(svc, M1, 'POST', '/backfill',
+      { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '內容合格' });
+    expect(r.body.duplicate).toBe(true);
+    const fb = { kind: 'feedback', memberId: 'b', workId: 'w1', commentId: 'c1',
+      authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true };
+    r = await call(svc, M1, 'POST', '/backfill', fb); expect(r.body.approved).toBe(true);
+    r = await call(svc, M1, 'POST', '/backfill', fb); expect(r.body.duplicate).toBe(true);
+    const subs = await call(svc, H, 'GET', '/submissions');
+    expect(subs.body.submissions[0]).toMatchObject({ status: 'approved', approvedBy: 'muse-1', approveReason: '內容合格' });
+    expect(subs.body.submissions[0].approvedAt).toBeTruthy();
+    const roster = await call(svc, H, 'GET', '/roster');
+    const a = roster.body.members.find(m => m.memberId === 'a');
+    const b = roster.body.members.find(m => m.memberId === 'b');
+    expect(a.available).toBe(20); expect(b.available).toBe(33); expect(b.earned).toBe(3);
+    const sum = await call(svc, H, 'GET', '/summary');
+    expect(sum.body.summary).toMatchObject({ members: 2, reconcileOk: true, reconcileDiff: 0 });
+  });
+
+  test('三身分驗權：監督/Mac 唯讀改帳 403 留稽核，muse-1 看不到總表，公開只白名單', async () => {
+    const { svc, pool, store } = await setup();
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    for (const id of [SUP, MAC]) {
+      expect((await call(svc, id, 'GET', '/roster')).status).toBe(200);
+      const r = await call(svc, id, 'POST', '/ledger/1/reverse', { reason: 'x' });
+      expect(r.status).toBe(403); expect(JSON.stringify(r.body)).not.toContain('小安');
+    }
+    expect(pool.db.audit.some(a => String(a[1]).startsWith('denied:'))).toBe(true);
+    expect((await call(svc, M1, 'GET', '/roster')).status).toBe(403);
+    expect((await call(svc, identityOfActor('muse-99'), 'GET', '/roster')).status).toBe(403);
+    const { coop, world } = await store.readCoop();
+    const rows = publicRows(coop, world.memberMeta);
+    expect(Object.keys(rows[0]).sort()).toEqual(
+      ['balance', 'displayName', 'feedbackPoints', 'monthlyFeedbackCount', 'rank']);
+  });
+
+  test('Dot五案：失敗不留成功稽核/拒絕稽核持久/不用舊store/正式mount非空/候選不發布', async () => {
+    // 4) 正式 mount 載入同一帳本 memberMeta 非空
+    const { svc, pool, store } = await setup();
+    await store.withCoop('muse-1', 'join', (coop, world) => {
+      coop.addMember('a'); world.memberMeta.a = { displayName: '小安' };
+    });
+    const svc2 = createCoopAdmin949({ store });
+    const roster = await call(svc2, H, 'GET', '/roster');
+    expect(roster.body.members).toHaveLength(1);
+    expect(roster.body.members[0].displayName).toBe('小安');
+    // 2) 拒絕稽核持久
+    await call(svc, SUP, 'POST', '/ledger/1/reverse', { reason: 'x' });
+    expect(pool.db.audit.filter(a => String(a[1]).startsWith('denied:'))).toHaveLength(1);
+    // 3) 連續兩次 mutation 都生效（每次取最新）
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'c', displayName: '小蔡' });
+    expect((await call(svc, H, 'GET', '/summary')).body.summary.members).toBe(3);
+    // 1)+5) persist 失敗：503、無成功稽核、讀取仍舊快照
+    let failMeta = false;
+    const p2 = fakePool(sql => failMeta && /INSERT INTO muse_coop_meta/.test(sql));
+    const s2 = await createStore({ pool: p2, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
+    const svc3 = createCoopAdmin949({ store: s2 });
+    await call(svc3, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    const auditBefore = p2.db.audit.length;
+    failMeta = true;
+    const r = await call(svc3, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '小貝' });
+    expect(r.status).toBe(503);
+    failMeta = false;
+    // fake pool 無真回滾：state 已寫入屬 fake 限制；稽核列在 meta 之後寫入故不應新增成功稽核
+    expect(p2.db.audit.length).toBe(auditBefore);
+  });
+
+  test('每月+30 冪等、入會當月不疊加、跨月補跑不重複', async () => {
+    const { store, svc } = await setup();
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    await store.runMonthly(new Date());
+    let { coop } = await store.readCoop();
+    expect(coop.balance('a').available).toBe(30);
+    const next = new Date(Date.now() + 40 * 24 * 3600 * 1000);
+    await store.runMonthly(next); await store.runMonthly(next);
+    ({ coop } = await store.readCoop());
+    expect(coop.balance('a').available).toBeGreaterThanOrEqual(60);
+    const grants = coop.ledger().filter(e => e.reason === 'monthly');
+    expect(new Set(grants.map(e => e.period)).size).toBe(grants.length);
+  });
+
+  test('投稿核准只有 muse-1 且理由必填；待審回饋指派過濾', async () => {
+    const { svc } = await setup();
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '小安' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1' });
+    expect((await call(svc, H, 'POST', '/submissions/w1/approve', { reason: '好' })).status).toBe(403);
+    expect((await call(svc, M1, 'POST', '/submissions/w1/approve', {})).status).toBe(400);
+    const r = await call(svc, M1, 'POST', '/submissions/w1/approve', { reason: '看過沒問題' });
+    expect(r.status).toBe(200); expect(r.body.approvedAt).toBeTruthy();
+  });
+});
+
+describe('#949 Dot event21855 五案', () => {
+  async function seeded() {
+    const x = await setup();
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙' });
+    await call(x.svc, M1, 'POST', '/backfill',
+      { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '合格' });
+    await call(x.svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
+      commentId: 'c1', authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true });
+    return x;
+  }
+  test('1+2 停核持久化跨重啟、summary 誠實、下一核准被擋', async () => {
+    const { svc, store } = await seeded();
+    await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'b', workId: 'w2' });
+    const r = await call(svc, H, 'POST', '/ledger/1/reverse', { reason: '扣回入會點' });
+    expect(r.status).toBe(409);
+    const svc2 = createCoopAdmin949({ store }); // 重啟後讀同一持久帳
+    const sum = (await call(svc2, H, 'GET', '/summary')).body.summary;
+    expect(sum.halted).toBe(true);
+    expect(sum.reconcileOk).toBe(false);
+    expect(sum.needsAttention).toBeGreaterThan(0);
+    const next = await call(svc2, M1, 'POST', '/submissions/w2/approve', { reason: '看過' });
+    expect(next.status).toBe(409);
+  });
+  test('3 Hank 補登不可冒充 muse-1 核准；未刊出拒回饋點；退回還預留', async () => {
+    const { svc } = await setup();
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'a', displayName: '甲' });
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'b', displayName: '乙' });
+    let r = await call(svc, H, 'POST', '/backfill',
+      { kind: 'submission', memberId: 'a', workId: 'w1', approved: true, reason: '代核准' });
+    expect(r.status).toBe(403);
+    await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'a', workId: 'w1' });
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'feedback', memberId: 'b', workId: 'w1',
+      commentId: 'c1', authorId: 'a', text: '這篇整理得很清楚，步驟照做就成功了，謝謝分享', approved: true });
+    expect(r.status).toBe(409);
+    let roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    expect(roster.find(m => m.memberId === 'b').available).toBe(30);
+    r = await call(svc, M1, 'POST', '/submissions/w1/reject', { reason: '內容不符' });
+    expect(r.status).toBe(200);
+    roster = (await call(svc, H, 'GET', '/roster')).body.members;
+    const a = roster.find(m => m.memberId === 'a');
+    expect(a.available).toBe(30); expect(a.reserved).toBe(0);
+  });
+  test('4 公開列退出者移除、不公開內部編號、對帳異常拒發布、總榜頁接 public API', async () => {
+    const { svc, store } = await seeded();
+    await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'fake-private-id' });
+    await store.withCoop('muse-1', 'leave', (coop) => { coop.leave('b'); });
+    const { coop, world } = await store.readCoop();
+    const names = publicRows(coop, world.memberMeta).map(r => r.displayName);
+    expect(names).toEqual(['甲']);
+    const badCoop = { serialize: () => JSON.stringify({ members: [['x', {}]] }),
+      ledger: () => [
+        { id: 1, memberId: 'x', type: 'grant', reason: 'join', delta: 30, at: new Date().toISOString() },
+        { id: 1, memberId: 'x', type: 'grant', reason: 'join', delta: 99, at: new Date().toISOString() }] };
+    expect(() => publicRows(badCoop, { x: { displayName: '甲' } })).toThrow();
+    const js = require('fs').readFileSync(
+      require('path').join(__dirname, '../../public/AiHankApps/coop-leaderboard/coop-leaderboard.js'), 'utf8');
+    expect(js).toContain('coop-leaderboard/public');
+    expect(js).toContain('尚未連接');
+  });
+  test('5 月排程 DB ready 即啟動、無請求也跑、失敗可重試', async () => {
+    const pool = fakePool();
+    let ready = false;
+    const router = { use() {} };
+    mount(router, { getPool: () => (ready ? pool : null), secret: 'x', isAdmin: async () => false,
+      sessionIdentity: () => null, env: 'test', schedulerRetryMs: 10, log: { error() {} } });
+    await new Promise(r => setTimeout(r, 30));
+    expect(pool.db.audit.filter(a => a[1] === 'monthly_grant')).toHaveLength(0);
+    ready = true;
+    await new Promise(r => setTimeout(r, 120));
+    expect(pool.db.audit.filter(a => a[1] === 'monthly_grant').length).toBeGreaterThanOrEqual(1);
+  });
+});

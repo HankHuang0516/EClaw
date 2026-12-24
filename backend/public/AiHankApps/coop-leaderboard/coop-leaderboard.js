@@ -30,8 +30,11 @@
   }
   if (typeof document === 'undefined') return;
 
-  const injected = (typeof window !== 'undefined' && window.COOP_LEADERBOARD_PUBLIC_ROWS) || [];
-  const rows = (Array.isArray(injected) ? injected : []).filter(validRow);
+  // 正式總榜接真正資料（Dot event21855 必修4）：fetch public API，
+  // 不再只讀 window 注入變數。無資料/連不上明示「尚未連接」，
+  // 不把未知當零、不顯示假空榜。
+  let rows = [];
+  let connected = false;
   const listEl = document.getElementById('boardList');
   const emptyEl = document.getElementById('emptyState');
   const noMatchEl = document.getElementById('noMatch');
@@ -60,7 +63,11 @@
       }
       listEl.appendChild(li);
     }
-    emptyEl.hidden = rows.length !== 0;
+    emptyEl.hidden = connected && rows.length !== 0;
+    if (!connected) {
+      const p = emptyEl.querySelector('p');
+      if (p) p.textContent = '總榜尚未連接資料，連上後全員點數會出現在這裡';
+    }
     noMatchEl.hidden = !(rows.length !== 0 && q && matchCount === 0);
     listEl.hidden = rows.length === 0;
     if (jump && firstMatched && firstMatched.scrollIntoView) {
@@ -75,6 +82,15 @@
   try { savedScroll = Number(sessionStorage.getItem('coop-leaderboard-scroll') || 0); } catch (e) { savedScroll = 0; }
   searchEl.value = savedQuery;
   render(savedQuery, false);
+  fetch('/api/aihankapps/hub/coop-leaderboard/public', { credentials: 'same-origin' })
+    .then((r) => { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+    .then((j) => {
+      if (!j || j.success !== true || !Array.isArray(j.rows)) throw new Error('bad payload');
+      rows = j.rows.filter(validRow);
+      connected = true;
+      render(searchEl.value, false);
+    })
+    .catch(() => { connected = false; render(searchEl.value, false); });
   if (savedScroll > 0) window.scrollTo(0, savedScroll);
   searchEl.addEventListener('input', () => {
     try { sessionStorage.setItem('coop-leaderboard-query', searchEl.value); } catch (e) { /* 可選 */ }
