@@ -10,8 +10,8 @@ function idempotencyKey(e){
   if(e.type==='grant'&&e.reason==='monthly')return `monthly:${e.memberId}:${e.period}`;
   if(e.type==='reserve')return `reserve:${e.workId}:${e.memberId}`;
   if(e.type==='spend')return `spend:${e.workId}`;
-  if(e.type==='grant'&&e.reason==='feedback')return `feedback:${e.workId}:${e.memberId}`;
-  if(e.type==='reverse')return `reverse:${e.reverses}`;
+  if(e.type==='feedback')return `feedback:${e.commentId}`;
+  if(['reversal','refund','release'].includes(e.type)&&e.reverses!=null)return `reverse:${e.reverses}`;
   return `entry:${e.id}`;
 }
 async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a,...b}:a;
@@ -29,6 +29,9 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     for(const r of er)if(!ids.has(Number(r.entry_id)))mism.push({entryId:Number(r.entry_id),kind:'extra_mirror'});
     if(mism.length)throw new Error('halted: state_entries_mismatch '+JSON.stringify(mism));
   }
+  {const{rows}=await pool.query('SELECT state FROM muse_coop_state WHERE env=$1',[env]);
+   if(rows[0]){try{await assertMirror(pool,createCoop(JSON.stringify(rows[0].state),config));}
+     catch(e){await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt_startup','system',e.message,env]);}}}
   async function withCoop(actor,action,fn,{reason=null,sourceId=null}={}){
     const client=await pool.connect();let released=false;
     try{
@@ -39,12 +42,13 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       await assertMirror(client,coop);
       const result=fn(coop);
       if(result&&typeof result.then==='function')throw new Error('fn must be sync');
-      for(const e of coop.ledger())
+      const frozen=coop.serialize();const snap=createCoop(frozen,config);
+      for(const e of snap.ledger())
         await client.query(`INSERT INTO muse_coop_entries(env,entry_id,member_id,type,delta,idempotency_key,payload) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(env,idempotency_key) DO NOTHING`,
           [env,e.id,e.memberId,e.type,e.delta,idempotencyKey(e),JSON.stringify(e)]);
       const ver=(cur.rows[0]?Number(cur.rows[0].version):0)+1;
       await client.query(`INSERT INTO muse_coop_state(env,state,version,updated_at) VALUES($1,$2,$3,now()) ON CONFLICT(env) DO UPDATE SET state=EXCLUDED.state,version=EXCLUDED.version,updated_at=now()`,
-        [env,coop.serialize(),ver]);
+        [env,frozen,ver]);
       await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,action,actor,reason,sourceId]);
       await client.query('COMMIT');
       return result;
@@ -63,14 +67,15 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
   }
   async function readonlyView(){
     const{coop,version}=await readCoop();
-    return Object.freeze({env,version,members:JSON.parse(coop.serialize()).members.map(([id,m])=>({id,left:m.left,...coop.balance(id)}))});
+    let halted=false;try{await assertMirror(pool,coop);}catch(e){halted=true;}
+    return Object.freeze({env,version,halted,members:JSON.parse(coop.serialize()).members.map(([id,m])=>({id,left:m.left,...coop.balance(id)}))});
   }
   async function runMonthly(now=new Date(),actor='scheduler'){
     if(env==='prod'&&(!policy||typeof policy.accumulate!=='boolean'||typeof policy.stackJoinMonth!=='boolean'))
       throw new Error('monthly policy undecided; refusing prod run');
     const t=new Date(now.getTime()+8*3600*1000);
     const period=`${t.getUTCFullYear()}-${String(t.getUTCMonth()+1).padStart(2,'0')}`;
-    return withCoop(actor,'monthly_grant',coop=>{
+    try{return await withCoop(actor,'monthly_grant',coop=>{
       const state=JSON.parse(coop.serialize());let granted=0,skipped=0;const joinPeriod={};
       for(const e of coop.ledger())if(e.type==='grant'&&e.reason==='join'){
         const jt=new Date(new Date(e.at).getTime()+8*3600*1000);
@@ -84,7 +89,8 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
           if(coop.grantMonthly(memberId,per).ok)granted++;
         }}
       return{period,granted,skipped};
-    },{reason:period,sourceId:period});
+    },{reason:period,sourceId:period});}
+    catch(e){await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'monthly_grant_failed',actor,e.message,period]);throw e;}
   }
   return{withCoop,readCoop,readonlyView,runMonthly,env};
 }
