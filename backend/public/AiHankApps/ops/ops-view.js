@@ -368,17 +368,17 @@
   // ---- page --------------------------------------------------------------------------------------------------------
   // What each worker does, in plain words, for visitors who do not know the products (names come from the monitor).
   const WORKER_DESC = {
-    'minimax-runtime': '跑在 Mac 上的 MiniMax 模型，其他 worker 要判斷時都靠它',
+    'minimax-runtime': '把問題轉給 MiniMax 的雲端 AI 模型，再把答案帶回來；其他 worker 要判斷時都靠它',
     'timehut-mcode': '比對照片與影片裡的人物',
     'timehut-shiguang': '替照片打上場景標籤',
     'wishlist-vision': '辨識商品圖片',
     'wishlist-marketing': '產生商品行銷素材',
     'wishlist-retail': '查商品原價、評估 CP 值；12 月中起大多改由雲端的 AI 代理做，那邊的件數還沒算進來',
-    'dream-buddy': '生成對話回覆',
+    'dream-buddy': '把你說的話轉給 MiniMax 的 AI 模型，再把回覆帶回來',
   };
   // The monitor's own names are old or in English; visitors see the product name they know.
   const WORKER_NAME = {
-    'minimax-runtime': 'AI 模型執行環境',
+    'minimax-runtime': 'AI 模型連線',
     'timehut-mcode': '拾光：人物比對',
     'timehut-shiguang': '拾光：場景標籤',
     'wishlist-vision': 'Wishlist.AI：看圖辨識',

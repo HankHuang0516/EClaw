@@ -20,12 +20,11 @@
   .portfolio-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 18px; }
   .portfolio-gift-sidebar { position: static; }
   .portfolio-gift-disclosure > summary { min-height: 64px; }
-  /* The four floating links covered the gift text while it was open: put them at the end of the page until it is closed. */
-  body:has(.portfolio-gift-disclosure[open]) > .portfolio-shortcuts { position: static !important; justify-content: center !important; max-width: none !important; margin: 0 12px; padding: 0 0 24px; }
-  body:has(.portfolio-gift-disclosure[open]) > .wrap { padding-bottom: 24px; }
 }
+/* Nothing floats over the end of the page on phones any more (index.html, .portfolio-shortcuts). */
+@media (max-width: 767px) { .wrap { padding-bottom: 24px; } }
 @media (max-width: 620px) {
-  .wrap { padding: 16px 12px 112px; }
+  .wrap { padding: 16px 12px 24px; }
   header { padding: 20px; }
   .category-grid { grid-template-columns: minmax(0, 1fr); }
   .stats { gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -26,7 +26,7 @@
   const brand = document.createElement('a');
   brand.className = 'portfolio-intro-toolbar__brand';
   brand.href = '#top';
-  brand.innerHTML = '<small>APP INTRODUCTION</small><strong></strong>';
+  brand.innerHTML = '<small>APP 介紹</small><strong></strong>';
   brand.querySelector('strong').textContent = app;
   toolbar.appendChild(brand);
 
