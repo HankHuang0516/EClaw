@@ -13,6 +13,9 @@
   var STOP_LINE = '遇到金錢、帳號、退費、爭議，或需要我本人決定的事，停下來問我，不要自己決定。';
   var PLATFORM_LINE = '代操作只能用平台允許的方式，我的授權不等於平台授權；平台不允許或不確定時，只給我草稿，不要直接送出。';
   var VERIFY_LINE = '臉書要求登入、驗證碼、自拍，或跳出警告，或我說停，馬上停下來告訴我。';
+  // 每段會代操作的咒語都能獨立使用：各自先讀同一規章正本，
+  // 未上線、讀不到或規則不明確時只給草稿（不假設①已讀過）。
+  var RULES_LINE = '先讀規章正本：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/ ，每次動手前都重讀最新版；規章頁還沒上線或讀不到時，先不要代操作，只給我草稿；規則不明確時也只給我草稿，不要自己猜。';
 
   function buildSpells(input) {
     var name = String((input && input.name) || '').trim();
@@ -22,7 +25,7 @@
     return [
       [
         '你代替我做「Muse 共好圈」的事：回饋別人的作品、投稿、回報。',
-        '先讀守則：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/ ，每次動手前都重讀最新版；規章頁還沒上線或讀不到時，先不要代操作，只給我草稿。',
+        RULES_LINE,
         '我的社員名稱：' + name,
         '我的粉專：' + page + '，主題是' + topic + '。',
         '你只用我已經登入的臉書，不要跟我要密碼，也不要存密碼。',
@@ -34,7 +37,8 @@
       ].join('\n'),
       [
         '每天上午 10 點自動代替我做一次共好圈回饋，不用每則先問我：',
-        '1. 重讀守則，到點數總榜查我的點數（社員名稱：' + name + '）。',
+        RULES_LINE,
+        '1. 到點數總榜查我的點數（社員名稱：' + name + '）。',
         '2. 找還缺回饋的投稿，先挑最早的，最多 3 篇。不挑我自己的，也不挑我回饋過的。',
         '3. 每一篇都打開作品看完，再照【回饋】格式寫：看到的優點、可以改的地方，都要指出是哪一段。',
         '4. 最後一行標示「回饋者：muse 代寫」，直接留言。兩則之間隔 10 分鐘以上。',
@@ -45,6 +49,7 @@
       ].join('\n'),
       [
         '代替我投稿到共好圈。',
+        RULES_LINE,
         '作品：〔作品連結〕',
         '想請大家看：〔例如：開頭三秒會不會太慢〕',
         '1. 先查我的點數（社員名稱：' + name + '），不到 10 點就告訴我還差多少，先不要投。',
@@ -84,6 +89,11 @@
       topic: fields.topic.value,
     });
     blocks.forEach(function (b, i) {
+      // 欄位變更使舊複製請求過期：世代+1 並恢復標籤，
+      // 舊請求完成時不得對新文字顯示「已複製」。
+      b.gen = (b.gen || 0) + 1;
+      if (b.timer) { clearTimeout(b.timer); b.timer = null; }
+      b.copy.textContent = '複製';
       b.text.textContent = spells ? spells[i] : '';
       b.copy.disabled = !spells;
     });
@@ -91,16 +101,20 @@
   }
 
   blocks.forEach(function (b) {
-    var timer = null;
+    b.gen = 0;
+    b.timer = null;
     function showLabel(label) {
-      if (timer) clearTimeout(timer);
+      if (b.timer) clearTimeout(b.timer);
       b.copy.textContent = label;
-      timer = setTimeout(function () { b.copy.textContent = '複製'; timer = null; }, 2000);
+      b.timer = setTimeout(function () { b.copy.textContent = '複製'; b.timer = null; }, 2000);
     }
     b.copy.addEventListener('click', function () {
-      var text = b.text.textContent;
+      var text = b.text.textContent; // 文字快照：提示只對應真正複製的內容
       if (!text) return;
+      var gen = ++b.gen; // 新請求使舊請求（含 fallback）過期
+      function current() { return gen === b.gen && b.text.textContent === text; }
       function fallback() {
+        if (!current()) return;
         var ta = document.createElement('textarea');
         ta.value = text;
         ta.setAttribute('readonly', '');
@@ -111,10 +125,12 @@
         var ok = false;
         try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
         document.body.removeChild(ta);
-        showLabel(ok ? '已複製' : '複製失敗，請選取文字手動複製');
+        if (current()) showLabel(ok ? '已複製' : '複製失敗，請選取文字手動複製');
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () { showLabel('已複製'); }, fallback);
+        navigator.clipboard.writeText(text).then(function () {
+          if (current()) showLabel('已複製');
+        }, fallback);
       } else {
         fallback();
       }

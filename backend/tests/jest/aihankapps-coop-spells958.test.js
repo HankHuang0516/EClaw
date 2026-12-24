@@ -25,7 +25,7 @@ describe('#958 coop spells', () => {
   });
   test('代發代寫標示、不用逐則先問、停手條件在四段裡', () => {
     const s = buildSpells(fake);
-    expect(s[0]).toContain('先讀守則：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+    expect(s[0]).toContain('先讀規章正本：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
     expect(s[0]).toContain('規章頁還沒上線或讀不到時，先不要代操作，只給我草稿');
     expect(s[0]).toContain('不要跟我要密碼，也不要存密碼');
     expect(s[0]).toContain('代發、代寫的內容都要標示');
@@ -82,7 +82,21 @@ describe('#958 coop spells', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
     expect(js).toMatch(/ok = document\.execCommand\('copy'\)/);
     expect(js).toContain('複製失敗，請選取文字手動複製');
-    expect(js).toMatch(/clearTimeout\(timer\)/);
+    expect(js).toMatch(/clearTimeout\(b\.timer\)/);
     expect(js).toMatch(/textContent = '複製'/);
+  });
+  test('Dot 二退：②③獨立讀規章正本、不可讀只給草稿', () => {
+    const s = buildSpells(fake);
+    for (const i of [1, 2]) {
+      expect(s[i]).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+      expect(s[i]).toContain('規章頁還沒上線或讀不到時，先不要代操作，只給我草稿');
+      expect(s[i]).toContain('規則不明確時也只給我草稿');
+    }
+  });
+  test('Dot 二退：複製世代與文字快照，過期結果忽略', () => {
+    const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
+    expect(js).toMatch(/var gen = \+\+b\.gen/);
+    expect(js).toMatch(/gen === b\.gen && b\.text\.textContent === text/);
+    expect(js).toMatch(/b\.gen = \(b\.gen \|\| 0\) \+ 1/);
   });
 });

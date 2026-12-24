@@ -72,9 +72,11 @@ h2 { margin: 0 0 8px; font-size: 22px; }
 .spell-hint { margin: 12px 0 0; color: #8a5a00; background: #fff4d6; border: 1px solid #e3c96a; border-radius: 10px; padding: 10px 12px; }
 .spell-block { margin-top: 16px; border: 1px solid #dde3ea; border-radius: 12px; padding: 14px; }
 .spell-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.spell-head h3 { margin: 0; font-size: 17px; min-width: 0; }
+.spell-head h3 { margin: 0; font-size: 17px; min-width: 0; flex: 1 1 auto; }
 .spell-copy {
-  flex: none; min-height: 44px; padding: 10px 20px; font-size: 16px; font-family: inherit;
+  /* 複製失敗長提示在 320px 換行、不擠壓標題 */
+  flex: 0 1 auto; max-width: 62%; white-space: normal; overflow-wrap: anywhere; text-align: center;
+  min-height: 44px; padding: 10px 20px; font-size: 16px; font-family: inherit;
   border: 1px solid #2456a6; border-radius: 10px; background: #2456a6; color: #fff; cursor: pointer;
 }
 .spell-copy:disabled { background: #eef2f7; border-color: #b9c4d2; color: #5a6a7d; cursor: not-allowed; }
