@@ -590,11 +590,15 @@
                     <div class="ob-card-desc" data-i18n="onboarding_track1_desc">The easiest way to get started — no payment required.</div>
                 </a>
 
+                <!-- Paused 2026-12-24: it asks people to top up, but nothing is listed for rent.
+                     To restore: remove the "paused-rental-track" template tags here and in onboarding/wizard.html. -->
+                <template id="paused-rental-track">
                 <a class="ob-card" href="#track-2" data-track="2">
                     <div class="ob-card-icon">💰</div>
                     <div class="ob-card-title" data-i18n="onboarding_track2_title">Rent a paid bot with e-coin</div>
                     <div class="ob-card-desc" data-i18n="onboarding_track2_desc">Top up e-coin and rent premium bots from the plaza.</div>
                 </a>
+                </template>
 
                 <a class="ob-card" href="#track-3" data-track="3">
                     <div class="ob-card-icon">🔑</div>

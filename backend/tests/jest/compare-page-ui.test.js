@@ -44,4 +44,23 @@ describe('compare page self-improvement UI', () => {
     }
     expect(bad).toEqual([]);
   });
+
+  test('every text is translated in every language', () => {
+    const { TRANSLATIONS } = require('./helpers/load-i18n')();
+    const keys = [...new Set([...html.matchAll(/data-i18n="(cmp_[a-z0-9_]+|compare_[a-z_]+)"/g)].map((m) => m[1]))];
+    expect(keys.length).toBeGreaterThan(95);
+    const names = new Set(['cmp_eclaw_name', 'cmp_telegram_name', 'cmp_eclaw_dev_title', 'cmp_cat_mission']);
+    const bad = [];
+    for (const [lang, dict] of Object.entries(TRANSLATIONS)) {
+      if (lang === 'en' || lang === 'zh-TW') continue;
+      for (const key of keys) {
+        const value = dict[key];
+        if (!value) bad.push(`${lang}.${key} missing`);
+        // short labels such as "Manual" or "1 Bot = 1 Chat" are the same word in some languages
+        else if (value === TRANSLATIONS.en[key] && value.split(' ').length > 5 && !names.has(key)) bad.push(`${lang}.${key} is English`);
+        else if (/[a-z,]\.\.\.$/.test(value) && !/_best_for$/.test(key)) bad.push(`${lang}.${key} is cut off: ${value}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
 });

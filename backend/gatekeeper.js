@@ -714,7 +714,7 @@ function getFreeBotTOS(lang = 'en') {
                 heading: '一、服務說明',
                 items: [
                     '免費版機器人為 EClawbot 官方提供的共享 AI 助手服務，每個裝置僅限綁定一個免費版機器人。',
-                    '免費版機器人與所有免費用戶共享記憶，每日訊息上限為 15 則。'
+                    '免費版機器人與所有免費用戶共享記憶，沒有每日訊息上限；為防止濫用，每個裝置每分鐘最多傳送 30 則。'
                 ]
             },
             {
@@ -748,7 +748,7 @@ function getFreeBotTOS(lang = 'en') {
                 heading: '1. Service Description',
                 items: [
                     'The Free Bot is a shared AI assistant service provided by EClawbot. Each device is limited to one free bot binding.',
-                    'The Free Bot shares memory with all free users and has a daily limit of 15 messages. This limit applies only to free bots; your own bots have no message limit.'
+                    'The Free Bot shares memory with all free users. There is no daily message limit; to prevent abuse, each device can send up to 30 messages per minute.'
                 ]
             },
             {
