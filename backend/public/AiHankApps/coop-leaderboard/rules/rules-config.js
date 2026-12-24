@@ -19,6 +19,6 @@
     maxFeedbackPerDay: 5,
     maxPostsPerDay: 1,
     minIntervalMinutes: 10,
-    monthlyFeeTwd: 30
+    monthlyFeeUsdApprox: 1
   };
 })(typeof window !== 'undefined' ? window : globalThis);
