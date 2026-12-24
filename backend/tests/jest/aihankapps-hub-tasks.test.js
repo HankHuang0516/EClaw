@@ -314,7 +314,7 @@ describe('task board transition graph', () => {
         for (const from of tasks.STATUSES) {
             for (const actor of ['commander', 'admin']) allowed.add([from, 'cancelled', actor].join('/'));
             if (from !== 'blocked' && !terminal.includes(from)) {
-                for (const actor of [OWN, 'dot']) allowed.add([from, 'blocked', actor].join('/'));
+                for (const actor of [OWN, 'dot', 'commander', 'admin']) allowed.add([from, 'blocked', actor].join('/'));
             }
         }
         for (const from of tasks.STATUSES) {
@@ -1125,6 +1125,21 @@ describe('#62 muse coder / muse reviewer roles', () => {
         await move(client, 3, CODER, 'blocked', { note: '等 Dot' }).expect(200);
         await create(client).expect(201);
         await claim(client, 4, CODER).expect(200);                                            // blocked: free
+    });
+
+    test('the seat holder may block a card that waits on someone else: the slot frees, the worker puts it back (12/24 escalate-4256)', async () => {
+        const HOLDER = 'muse-11';
+        const { client } = await setup({ holder: HOLDER });
+        await create(client).expect(201);
+        await create(client).expect(201);
+        await claim(client, 1, OWN).expect(200);
+        expect((await claim(client, 2, OWN).expect(409)).body.error).toBe('TASK_LIMIT');
+        await move(client, 1, OTHER, 'blocked', { note: '不相干的人' }).expect(409);
+        await move(client, 1, HOLDER, 'blocked').expect(409);                                  // no reason given
+        const held = await move(client, 1, HOLDER, 'blocked', { note: '等本人處理' }).expect(200);
+        expect(held.body.task).toMatchObject({ status: 'blocked', blockedFrom: 'claimed', blockedBy: OWN, claimedBy: OWN, blockedReason: '等本人處理' });
+        await claim(client, 2, OWN).expect(200);
+        expect((await move(client, 1, OWN, 'claimed').expect(200)).body.task.status).toBe('claimed');
     });
 
     test('lanes: an ops line in hand does not block a code card; one per lane (12/17)', async () => {

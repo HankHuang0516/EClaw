@@ -330,9 +330,13 @@ function decideTransition(task, actor, input, holder = null) {
         if (from === 'cancelled') return { next: task, message: null, unchanged: true };
     } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
         // No new evidence here: restoring a blocked state is not a new workflow step.
-    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor)) && note) {
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor) || maySupervise) && note) {
         next.blocked_from = from;
-        next.blocked_by = actor;
+        // 12/24 escalate-4256: #928 only waited on Hank, but the seat holder could not mark it blocked (409), so it kept
+        // muse-1's slot and #941 could not be claimed. A supervisor may block it too; the card still belongs to the person
+        // doing it, who can put it back without asking.
+        next.blocked_by = owner || actor === task.coder || (isReviewer && task.reviewer === actor)
+            ? actor : task.claimed_by || task.coder || actor;
     } else if (from === 'claimed' && to === 'coding' && task.kind === 'code' &&
         ((museCoder ? isCoder : owner) || maySupervise)) {
         next.coder = coder;
