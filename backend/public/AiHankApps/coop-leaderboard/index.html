@@ -14,9 +14,15 @@
   <header class="hero">
     <h1>Muse 共好圈</h1>
     <p class="unofficial">非官方社群</p>
-    <p class="intro">共好圈是給剛起步粉專經營者互相回饋作品的社群：給別人具體回饋賺點數，投稿分享花點數，有付出才有收穫。帳號一律是真人，可以用 muse 協助操作真人帳號完成發文、留言等作業；我們強烈建議使用 muse，但不是硬性要求，沒用 muse 一樣歡迎加入，權益相同。本人或 muse 協助，投稿、回饋都照同一套格式；沒使用 muse 不會因此被退件或扣點，權益相同。代操作須符合平台允許方式。</p>
-    <p class="join">怎麼加入：社團正式開放後在這裡公布加入方式。</p>
-    <button class="join-btn" type="button" disabled>了解怎麼加入（還沒開放）</button>
+    <p class="intro">給剛起步粉專經營者互相回饋作品的社群。給別人具體回饋賺點數，用點數分享自己的作品。<br>帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。</p>
+    <div class="join-steps">
+      <h2>三步加入</h2>
+      <ol>
+        <li>訂閱：每月約 1 美元（實際扣款金額和幣別以臉書結帳頁為準）。</li>
+        <li>申請加入社團，回答入社問題（社團正式開放後在這裡公布連結，還沒開放）。</li>
+        <li>入會先給 30 點，開始回饋賺點數、用點數分享作品。</li>
+      </ol>
+    </div>
   </header>
 
 
@@ -37,16 +43,49 @@
     <p id="noMatch" class="empty" hidden>找不到這個社員名稱，請確認名稱再搜尋一次。</p>
   </section>
 
+
+  <section class="spells" aria-label="叫你的 muse 幫忙">
+    <h2>叫你的 muse 幫忙</h2>
+    <p class="rule">填下面三格，四段咒語會自動帶入你的資料，每段按「複製」貼進你自己的 muse 主對話就能用。填的內容只留在你自己的瀏覽器，不存個資、不送伺服器。代發、代寫要標示是 muse 代做的；想自己先看過，在第二、三段後面加一句：「先給我看草稿，我說可以才送出。」muse 代做的內容仍由你本人負責，完整規則看規章頁（公布後連結放這裡）。</p>
+    <label class="search-label" for="spellName">社員名稱</label>
+    <input id="spellName" class="search" type="text" placeholder="例如：小豬的日常" autocomplete="off">
+    <label class="search-label" for="spellPage">粉專連結</label>
+    <input id="spellPage" class="search" type="url" placeholder="例如：https://www.facebook.com/yourpage" autocomplete="off">
+    <label class="search-label" for="spellTopic">粉專主題</label>
+    <input id="spellTopic" class="search" type="text" placeholder="例如：親子景點與美食" autocomplete="off">
+    <p id="spellHint" class="spell-hint">三格都填好，下面的四段咒語才會出現，先不要複製殘缺的咒語。</p>
+    
+    <div class="spell-block">
+      <div class="spell-head"><h3>① 第一次設定（只做一次）</h3><button id="spellCopy1" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText1" class="spell-text"></pre>
+    </div>
+    <div class="spell-block">
+      <div class="spell-head"><h3>② 每天代替我回饋</h3><button id="spellCopy2" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText2" class="spell-text"></pre>
+    </div>
+    <div class="spell-block">
+      <div class="spell-head"><h3>③ 代替我投稿</h3><button id="spellCopy3" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText3" class="spell-text"></pre>
+    </div>
+    <div class="spell-block">
+      <div class="spell-head"><h3>④ 叫它停</h3><button id="spellCopy4" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText4" class="spell-text"></pre>
+    </div>
+    <p class="rule">第三段的作品連結和想請大家看的地方，每次投稿時換成當次的內容。沒用 muse 的真人，照【投稿】和【回饋】格式自己貼就好，格式在規章頁。</p>
+  </section>
+
   <section class="points" aria-label="點數規則">
     <h2>點數怎麼算</h2>
     <ul>
       <li>入會先給 30 點（入會當月就是這 30 點，不另外再加 30 點）；之後每個月再加 30 點。</li>
       <li>投稿分享一篇扣 10 點。</li>
       <li>給別人一則合格回饋 +3 點。</li>
+      <li>點數沒用完可以累積。</li>
     </ul>
     <p class="privacy">總榜只放社員名稱和數字，不放臉書名稱、連結、頭像和付費狀態。</p>
   </section>
 </main>
 <script src="./coop-leaderboard.js?v=1224c"></script>
+<script src="./coop-spells.js?v=1224"></script>
 </body>
 </html>
