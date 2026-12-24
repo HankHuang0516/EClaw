@@ -306,7 +306,7 @@ describe('reading the map', () => {
         let time = 0;
         const { request, calls } = await setup(() => answer([]), { now: () => time });
         await request.get('/app/animals?west=0&south=0&east=1&north=1').set('x-device-id', DEVICE).expect(200);
-        time += 29000; await request.get('/app/animals?west=0&south=0&east=1&north=1').expect(200);
+        time += 59000; await request.get('/app/animals?west=0&south=0&east=1&north=1').expect(200);
         time += 2000; await request.get('/app/animals?west=0&south=0&east=1&north=1').expect(200);
         expect(calls).toHaveLength(2);
     });

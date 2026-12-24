@@ -20,6 +20,7 @@ const net = require('node:net');
 const { randomUUID } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const multer = require('multer');
+const { createIndex } = require('./aihankapps-stray-map-index');
 
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
 const USER_AGENT = 'aihankapps-stray-map-web/1 (+https://eclawbot.com/AiHankApps/stray-map/)';
@@ -30,7 +31,7 @@ const MAX_PHOTO_BYTES = 12 * 1024 * 1024;   // the App API's own limit for one p
 const MAX_JSON_BYTES = 2 * 1024 * 1024;     // an answer from the App API larger than this is not passed on
 const PHOTO_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
 const JSON_WAIT_MS = 15000, UPLOAD_WAIT_MS = 90000, DOWNLOAD_WAIT_MS = 20000, RECEIVE_WAIT_MS = 60000;
-const FRESH_MS = 30000;            // a list or detail read for everyone serves everyone for this long
+const FRESH_MS = 30000, LIST_FRESH_MS = 60000;   // a detail, or the list of an area, read for everyone serves everyone for this long
 const SOURCE_PER_MINUTE = 60, SOURCE_BURST = 20;   // reads made for everyone; the App API allows one caller 120 a minute
 const LIST_LIMIT = 1000;           // the App API answers at most this many animals for one area
 const MAX_UPLOADS = 4;             // photos being received, downloaded or passed on to the App API at the same time
@@ -220,9 +221,9 @@ function animalBody(input) {
 }
 
 function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, download = downloadPhoto, sharp = null,
-    now = () => Date.now(), visitorPerMinute = 120, freshMs = FRESH_MS, sourcePerMinute = SOURCE_PER_MINUTE,
+    now = () => Date.now(), visitorPerMinute = 120, freshMs = FRESH_MS, listFreshMs = LIST_FRESH_MS, sourcePerMinute = SOURCE_PER_MINUTE,
     sourceBurst = SOURCE_BURST, viewerDevice = randomUUID(), maxUploads = MAX_UPLOADS, origins = ORIGINS,
-    jsonWaitMs = JSON_WAIT_MS, uploadWaitMs = UPLOAD_WAIT_MS, receiveWaitMs = RECEIVE_WAIT_MS } = {}) {
+    indexOptions = {}, jsonWaitMs = JSON_WAIT_MS, uploadWaitMs = UPLOAD_WAIT_MS, receiveWaitMs = RECEIVE_WAIT_MS } = {}) {
     const router = express.Router();
     const forEveryone = allowance(sourcePerMinute, sourceBurst, now);
     const lists = new Map();     // area key -> { at, animals, full, promise }
@@ -365,12 +366,12 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     });
 
     // ---- reading animals for the map -----------------------------------------------------------------------------
-    // Everyone reads the same list: the whole world, once every freshMs, then cut to the area each visitor looks
+    // Everyone reads the same list: the whole world, once every listFreshMs, then cut to the area each visitor looks
     // at. The App API answers at most LIST_LIMIT animals for one area; when the world holds more than that, a small
     // area is read on its own (snapped to half a degree, so neighbours share the read) as long as reads remain.
     function shared(table, key, load) {
         const time = now(), kept = table.get(key);
-        if (kept && kept.value && time - kept.at < freshMs) return Promise.resolve(kept.value);
+        if (kept && kept.value && time - kept.at < (table === lists ? listFreshMs : freshMs)) return Promise.resolve(kept.value);
         if (kept && kept.promise) return kept.promise;
         if (!forEveryone()) {
             if (kept && kept.value) return Promise.resolve(kept.value);
@@ -383,33 +384,52 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         if (table.size > 400) table.delete(table.keys().next().value);
         return entry.promise;
     }
-    async function area(west, south, east, north) {
-        const query = new URLSearchParams({ west: String(west), south: String(south), east: String(east), north: String(north) });
+    async function area(west, south, east, north, extra = {}) {
+        const query = new URLSearchParams(Object.entries({ west, south, east, north, ...extra }).map(([key, value]) => [key, String(value)]));
         const result = await call('GET', `/v1/animals?${query}`, { device: viewerDevice });
         if (result.status !== 200 || !Array.isArray(result.body)) throw failure('UPSTREAM_UNAVAILABLE');
         return { animals: result.body, full: result.body.length >= LIST_LIMIT };
     }
+    const listsChanged = () => { lists.clear(); index.changed(); };
     const inside = (animal, west, south, east, north) => animal.latitude >= south && animal.latitude <= north
         && (west <= east ? animal.longitude >= west && animal.longitude <= east : animal.longitude >= west || animal.longitude <= east);
-    router.get('/animals', async (req, res) => {
+    function areaOf(req) {
         const west = finite(req.query.west, -180, 180), south = finite(req.query.south, -90, 90);
         const east = finite(req.query.east, -180, 180), north = finite(req.query.north, -90, 90);
-        if (west === null || south === null || east === null || north === null || south >= north) return res.status(400).json({ error: 'validation_error' });
-        try {
-            const world = await shared(lists, 'world', () => area(-180, -90, 180, 90));
-            let source = world, partial = false;
-            if (world.full) {
-                const span = east >= west ? east - west : east + 360 - west;
-                if (north - south <= 3 && span <= 3) {
-                    const snap = value => Math.floor(value * 2) / 2;
-                    const box = [snap(west), snap(south), Math.min(180, snap(east) + 0.5), Math.min(90, snap(north) + 0.5)];
-                    try { source = await shared(lists, box.join(','), () => area(...box)); partial = source.full; }
-                    catch (_) { partial = true; }
-                } else partial = true;
-            }
-            const animals = source.animals.filter(animal => inside(animal, west, south, east, north));
-            return res.json({ animals, partial });
-        } catch (error) { return trouble(res, error); }
+        return west === null || south === null || east === null || north === null || south >= north ? null : { west, south, east, north };
+    }
+    // The newest animals of an area: all of them for a small one, those among the world's newest 1000 for a large one.
+    async function newest({ west, south, east, north }) {
+        const world = await shared(lists, 'world', () => index.inTurn(() => area(-180, -90, 180, 90)));
+        let source = world, partial = false;
+        if (world.full) {
+            const span = east >= west ? east - west : east + 360 - west;
+            if (north - south <= 3 && span <= 3) {
+                const snap = value => Math.floor(value * 2) / 2;
+                const box = [snap(west), snap(south), Math.min(180, snap(east) + 0.5), Math.min(90, snap(north) + 0.5)];
+                try { source = await shared(lists, box.join(','), () => index.inTurn(() => area(...box))); partial = source.full; }
+                catch (_) { partial = true; }
+            } else partial = true;
+        }
+        return { animals: source.animals.filter(animal => inside(animal, west, south, east, north)), partial };
+    }
+    router.get('/animals', async (req, res) => {
+        const box = areaOf(req);
+        if (!box) return res.status(400).json({ error: 'validation_error' });
+        try { return res.json(await newest(box)); } catch (error) { return trouble(res, error); }
+    });
+    // The same for the map of a whole country or the world, with the real numbers: aihankapps-stray-map-index.js keeps
+    // every animal and answers with counts where there are too many to send. While it is still reading, or cannot, this
+    // answers what /animals does, and says how soon to ask again.
+    const index = createIndex({ now, ...indexOptions, read: async (box, extra) => (await area(box.west, box.south, box.east, box.north, extra)).animals });
+    router.get('/animals/view', async (req, res) => {
+        const box = areaOf(req), zoom = finite(req.query.zoom, 0, 22), kind = req.query.kind === undefined ? '' : req.query.kind;
+        if (!box || zoom === null || !['', 'CAT', 'DOG', 'BIRD', 'RABBIT', 'OTHER'].includes(kind)) return res.status(400).json({ error: 'validation_error' });
+        let whole = null;
+        try { whole = await index.view({ ...box, zoom, kind }); } catch (_) { /* as before the index existed */ }
+        if (whole) return res.json({ complete: true, ...whole, refreshSeconds: whole.world === null && index.warming() ? 20 : 60 });
+        try { return res.json({ complete: false, ...await newest(box), cells: [], total: null, world: null, refreshSeconds: index.warming() ? 4 : 60 }); }
+        catch (error) { return trouble(res, error); }
     });
     router.get('/animals/nearby', async (req, res) => {
         const device = needDevice(req, res); if (!device) return undefined;
@@ -446,7 +466,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         if (!body) return res.status(400).json({ error: 'validation_error' });
         try {
             const result = await call('POST', '/v1/animals', { device, adminKey: adminKeyOf(req), json: body });
-            if (result.status === 201) for (const key of [...lists.keys()]) lists.delete(key);   // the new animal shows at once
+            if (result.status === 201) listsChanged();   // the new animal shows at once
             return reply(res, result, 'record');
         } catch (error) { return trouble(res, error); }
     });
@@ -456,7 +476,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         if (!DEVICE.test(id)) return res.status(404).json({ error: 'not_found' });
         try {
             const result = await call('DELETE', `/v1/animals/${id.toLowerCase()}`, { device });
-            if (result.status === 204) { sharedDetails.delete(id.toLowerCase()); for (const key of [...lists.keys()]) lists.delete(key); }
+            if (result.status === 204) { sharedDetails.delete(id.toLowerCase()); index.remove(id.toLowerCase()); listsChanged(); }
             return reply(res, result);
         } catch (error) { return trouble(res, error); }
     });
@@ -468,7 +488,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         if (!location) return res.status(400).json({ error: 'validation_error' });
         try {
             const result = await call('POST', `/v1/animals/${id.toLowerCase()}/sightings`, { device, adminKey: adminKeyOf(req), json: { location, photoUploadIds: [] } });
-            if (result.status === 201) { sharedDetails.delete(id.toLowerCase()); for (const key of [...lists.keys()]) lists.delete(key); }
+            if (result.status === 201) { sharedDetails.delete(id.toLowerCase()); listsChanged(); }
             return reply(res, result);
         } catch (error) { return trouble(res, error); }
     });

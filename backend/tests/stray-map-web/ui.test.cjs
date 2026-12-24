@@ -65,7 +65,8 @@ function manyCards(total) {
 }
 
 // marks: the animals App users marked, as the marking bridge would answer; null leaves that bridge out, as in most tests here.
-const state = { cards: makeCards(), marks: null, partial: false, down: false, calls: 0, feedback: [], feedbackPlan: [] };
+// whole: what the bridge answers when it knows every animal, as a function of the question; null: a server without it.
+const state = { cards: makeCards(), marks: null, partial: false, whole: null, asked: [], down: false, calls: 0, feedback: [], feedbackPlan: [] };
 let server, base, browser;
 
 before(async () => {
@@ -84,6 +85,12 @@ before(async () => {
         const status = state.feedbackPlan.shift() || 201;
         if (status === 201) return res.status(201).json({ success: true, saved: true, id: req.body.id });
         res.status(status).json({ success: false, saved: false, error: 'synthetic' });
+    });
+    app.get('/api/aihankapps/stray-map/app/animals/view', (req, res, next) => {
+        if (!state.whole) return next();
+        state.asked.push(req.query);
+        const answer = state.whole(req.query);
+        return typeof answer === 'number' ? res.status(answer).json({ error: 'upstream_unavailable' }) : res.json(answer);
     });
     app.get('/api/aihankapps/stray-map/app/animals', (_req, res, next) => state.marks ? res.json({ animals: state.marks, partial: state.partial }) : next());
     // These tests change the synthetic source from one moment to the next, so here the bridge keeps nothing and
@@ -352,13 +359,22 @@ const elsewhereCards = () => {
 };
 const markAt = (latitude, longitude, n, extra = {}) => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`, type: 'cat', status: 'stray', condition: 'healthy',
     description: 'synthetic', latitude, longitude, lastSeenAt: new Date().toISOString(), photoUrl: null, ...extra });
+const inBox = (query, item) => item.latitude > Number(query.south) && item.latitude < Number(query.north) && item.longitude > Number(query.west) && item.longitude < Number(query.east);
+// The bridge's answer once it knows every animal: numbers for places up to zoom 13, animals from there on.
+const wholeOf = (cells, world, single = []) => query => {
+    const kinds = { CAT: 'cat', DOG: 'dog' }, close = Number(query.zoom) >= 14;
+    const shown = cells.filter(cell => inBox(query, cell)).map(cell => ({ ...cell, count: query.kind ? cell[query.kind] || 0 : cell.count })).filter(cell => cell.count);
+    const alone = single.filter(item => inBox(query, item) && (!query.kind || kinds[query.kind] === item.type));
+    return { complete: true, animals: alone, cells: close ? [] : shown, total: shown.reduce((sum, cell) => sum + cell.count, alone.length), partial: false, world: query.kind ? Math.round(world / 4) : world, refreshSeconds: 60 };
+};
 const withElsewhere = async (marks, options, run) => {
     const before = state.cards;
     try {
         state.cards = elsewhereCards(); state.marks = marks;
+        options.before?.();
         const opened = await open(options);
         try { await opened.page.waitForSelector('.leaflet-container'); await run(opened); assert.deepEqual(opened.errors, []); } finally { await opened.context.close(); }
-    } finally { state.cards = before; state.marks = null; state.partial = false; }
+    } finally { state.cards = before; state.marks = null; state.partial = false; state.whole = null; state.asked = []; }
 };
 // The part of the world on the map, once it has stopped moving.
 const mapView = async page => {
@@ -372,10 +388,12 @@ const note = page => page.evaluate(() => { const box = document.getElementById('
 const noteIs = async (page, wanted, message) => { let seen; await until(async () => JSON.stringify(seen = await note(page)) === JSON.stringify(wanted), message).catch(error => { error.message += `: ${JSON.stringify(seen)}`; throw error; }); };
 // The four ends of Taiwan, and Vienna.
 const TAIWAN = [[25.29, 121.53], [21.91, 120.85], [25.0, 122.0], [23.6, 119.6]], VIENNA = [48.21, 16.37];
+// Where animals are marked furthest apart: Hawaii, Alaska, Britain, Tasmania and Sydney.
+const WORLD_ENDS = [[21.3, -157.9], [61.2, -149.9], [53, -2], [-43, 147], [-33.9, 151.2]];
 
-test('home: a country without animals opens on that country, says so kindly, and the others are one press away and one step back', async () => {
+test('home: a country without animals opens on that country, says so kindly, and the whole world is one press away and one step back', async () => {
     for (const width of [360, 390, 1280]) await withElsewhere([], { width, height: width === 360 ? 640 : 900 }, async ({ page }) => {
-        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], `${width}: the note`);
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], `${width}: the note`);
         let view = await mapView(page);
         for (const end of TAIWAN) assert.ok(view.shows(end), `${width}: all of Taiwan is on the map: ${JSON.stringify([end, view])}`);
         assert.ok(!view.shows(VIENNA), `${width}: not Austria`);
@@ -388,11 +406,12 @@ test('home: a country without animals opens on that country, says so kindly, and
         await page.locator('#map-notice-go').dblclick();
         await noteIs(page, ['', '回到台灣'], `${width}: the way back`);
         view = await mapView(page);
-        assert.ok(view.shows(VIENNA) && !view.shows(TAIWAN[0]), `${width}: the country with the most animals: ${JSON.stringify(view)}`);
+        for (const place of [...TAIWAN, ...WORLD_ENDS]) assert.ok(view.shows(place), `${width}: the whole world: ${JSON.stringify([place, view])}`);
         assert.equal((await pins(page)).find(pin => pin.label.includes('Wien')).count, 14);
         await page.reload({ waitUntil: 'domcontentloaded' });
         await noteIs(page, ['', '回到台灣'], `${width}: still there after a reload`);
-        assert.ok((await mapView(page)).shows(VIENNA));
+        view = await mapView(page);
+        for (const place of WORLD_ENDS) assert.ok(view.shows(place), `${width}: the same world after a reload: ${JSON.stringify([place, view])}`);
 
         // Photos opened there are a step of their own; Back closes them, then goes home to exactly what was left.
         await clickPin(page, 'Wien'); await page.waitForSelector('#region-sheet.open');
@@ -400,7 +419,7 @@ test('home: a country without animals opens on that country, says so kindly, and
         await page.goBack(); await page.waitForFunction(() => document.getElementById('region-sheet').hidden);
         assert.ok((await mapView(page)).shows(VIENNA), `${width}: closing the photos does not move the map`);
         await page.goBack();
-        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], `${width}: home again`);
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], `${width}: home again`);
         view = await mapView(page);
         for (const side of ['west', 'south', 'east', 'north']) assert.ok(Math.abs(view[side] - left[side]) < 0.05, `${width}: the view that was left: ${side} ${view[side]} ${left[side]}`);
 
@@ -408,7 +427,7 @@ test('home: a country without animals opens on that country, says so kindly, and
         await page.waitForTimeout(700); await page.locator('#map-notice-go').click(); await noteIs(page, ['', '回到台灣'], 'away'); await mapView(page);
         const depth = await page.evaluate(() => history.length);
         await page.waitForTimeout(700); await page.locator('#map-notice-go').click();
-        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], `${width}: home by the button`);
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], `${width}: home by the button`);
         assert.ok((await mapView(page)).shows([23.7, 121]));
         assert.equal(await page.evaluate(() => history.length), depth); assert.equal((await saved(page)).away, '');
         await noOverflow(page, `note ${width}`);
@@ -421,7 +440,7 @@ test('home: with a list step in between, the way back goes home and never to the
         await page.locator('#show-list').click(); assert.equal(await page.locator('.card').count(), 15, 'the list has every country');
         await page.locator('#show-map').click(); await page.waitForTimeout(700);
         await page.locator('#map-notice-go').click();
-        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], 'home');
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], 'home');
         assert.equal(await page.locator('#map-view').isVisible(), true);
         assert.ok((await mapView(page)).shows([23.7, 121]));
     });
@@ -429,7 +448,7 @@ test('home: with a list step in between, the way back goes home and never to the
 
 test('home: animals marked by App users are animals too: the page does not say nobody has marked one', async () => {
     await withElsewhere([markAt(25.04, 121.53, 1), markAt(22.63, 120.3, 2)], {}, async ({ page }) => {
-        await noteIs(page, ['', '看其他國家（15）'], 'only the button');
+        await noteIs(page, ['', '看全世界'], 'only the button');
         const view = await mapView(page);
         for (const end of TAIWAN) assert.ok(view.shows(end), JSON.stringify([end, view]));
         assert.match(await text(page, '#marks-legend-text'), /這個範圍內有 2 隻/);
@@ -440,19 +459,19 @@ test('home: animals marked by App users are animals too: the page does not say n
         // A search that leaves none of them: the words are about the search.
         await page.evaluate(() => window.StrayMapMarks.map().setView([23.7, 121], 7, { animate: false }));
         await page.locator('#search').fill('Wien');
-        await noteIs(page, ['沒有符合的動物。', '看其他國家（14）'], 'a search');
+        await noteIs(page, ['沒有符合的動物。', '看全世界'], 'a search');
     });
     // Also on short and narrow phones, where Taiwan only just fits.
     for (const height of [560, 600, 640, 680, 740]) await withElsewhere([markAt(25.04, 121.53, 1)], { width: 360, height }, async ({ page }) => {
-        await noteIs(page, ['', '看其他國家（15）'], `360x${height}`);
+        await noteIs(page, ['', '看全世界'], `360x${height}`);
     });
     // The marked animals could not be read: the page does not claim to know.
-    await withElsewhere(null, {}, async ({ page }) => { await noteIs(page, ['', '看其他國家（15）'], 'unknown'); });
+    await withElsewhere(null, {}, async ({ page }) => { await noteIs(page, ['', '看全世界'], 'unknown'); });
 });
 
 test('home: the clock says where the visitor is; a country with animals opens as before, without a note', async () => {
     await withElsewhere([], { locale: 'en-US', timezone: 'Asia/Taipei' }, async ({ page }) => {
-        await noteIs(page, ['No animals marked around here yet. If you see a stray, you can mark it.', 'See other countries (15)'], 'English in Taipei');
+        await noteIs(page, ['No animals marked around here yet. If you see a stray, you can mark it.', 'See the whole world'], 'English in Taipei');
         assert.ok((await mapView(page)).shows([23.7, 121]));
     });
     for (const [locale, timezone, place] of [['de-AT', 'Europe/Vienna', VIENNA], ['de', 'Europe/Vienna', VIENNA], ['en-US', 'America/Los_Angeles', [47.4, -121.49]], ['en-US', 'UTC', [47.4, -121.49]]]) {
@@ -469,9 +488,10 @@ test('home: a country the page has no outline of starts on its continent, one it
     for (const width of [390, 1280]) for (const [locale, timezone, shown, note0, back] of [
         ['uk-UA', 'Europe/Kiev', [KYIV, VIENNA, LONDON], '', '回到歐洲'], ['en-US', 'Europe/Kiev', [KYIV, VIENNA, LONDON], '', 'Back to Europe'],
         ['sw-KE', 'Africa/Nairobi', [NAIROBI], '', '回到非洲'],
-        ['en-FJ', 'Pacific/Fiji', [FIJI, [-33.9, 151.2]], 'No animals marked around here yet. If you see a stray, you can mark it.', 'Back to Oceania'], ['eo', 'UTC', [VIENNA, NAIROBI, LONDON, [23.7, 121]], '', '看全世界']]) {
+        ['en-FJ', 'Pacific/Fiji', [FIJI, [-33.9, 151.2]], 'No animals marked around here yet. If you see a stray, you can mark it.', 'Back to Oceania'], ['es-MX', 'America/Bogota', [[4.7, -74]], '', '回到美洲']]) {
         await withElsewhere([], { width, height: 900, locale, timezone }, async ({ page }) => {
-            const name = `${locale} ${timezone} ${width}`, go = locale.startsWith('en') ? 'See other countries (15)' : '看其他國家（15）';
+            const name = `${locale} ${timezone} ${width}`, go = locale.startsWith('en') ? 'See the whole world' : '看全世界', already = timezone.startsWith('America') && width === 1280;
+            if (already) { assert.ok((await mapView(page)).shows(LONDON)); assert.equal(await note(page), null, `${name}: the world is on screen as it is`); return; }
             await noteIs(page, [note0, go], `${name}: the note`);
             const start = await mapView(page), across = start.east - start.west;
             for (const place of shown) assert.ok(start.shows(place), `${name}: ${JSON.stringify([place, start])}`);
@@ -479,7 +499,7 @@ test('home: a country the page has no outline of starts on its continent, one it
             await page.locator('#map-notice-go').click();
             await noteIs(page, ['', back], `${name}: the way back`);
             const near = await mapView(page);
-            assert.ok(near.shows(VIENNA) && near.east - near.west < 12, name);
+            for (const place of WORLD_ENDS) assert.ok(near.shows(place), `${name}: ${JSON.stringify([place, near])}`);
             await page.goBack();
             await noteIs(page, [note0, go], `${name}: home by Back`);
             const again = await mapView(page);
@@ -487,6 +507,13 @@ test('home: a country the page has no outline of starts on its continent, one it
             for (const side of ['west', 'south', 'east', 'north']) assert.ok(Math.abs(again[side] - start[side]) < across / 10, `${name}: ${side} ${again[side]} ${start[side]}`);
         });
     }
+    // Neither the clock nor the language says anything: the world, with nothing left to offer.
+    for (const width of [390, 1280]) await withElsewhere([], { width, height: 900, locale: 'eo', timezone: 'UTC' }, async ({ page }) => {
+        await page.waitForSelector('.pin');
+        const view = await mapView(page);
+        for (const place of [...WORLD_ENDS, VIENNA, [23.7, 121]]) assert.ok(view.shows(place), `${width}: ${JSON.stringify([place, view])}`);
+        assert.equal(await note(page), null);
+    });
 });
 
 const statusIs = async (page, wanted, message) => { let seen; await until(async () => (seen = (await text(page, '#status')).replace(/ · (Updated )?\d{2}:\d{2}.*$/, '')) === wanted, message).catch(error => { error.message += `: ${seen}`; throw error; }); };
@@ -514,7 +541,7 @@ test('count: over the map it is what is on screen, both kinds of animal, and the
         await statusIs(page, '其他國家協尋照片 14 隻', 'a search only photo cards abroad answer');
         await page.locator('#search').fill('');
         // Another country, then a street in Taipei: only what is there.
-        await page.locator('#map-notice-go').click();
+        await page.evaluate(() => window.StrayMapMarks.map().setView([48.21, 16.37], 8, { animate: false }));
         await statusIs(page, '這個範圍 14 隻 · 其他地方協尋照片 1 隻', 'Vienna');
         assert.equal((await pins(page)).find(pin => pin.label.includes('Wien')).count, 14);
         await page.evaluate(() => window.StrayMapMarks.map().setView([25.04, 121.53], 14, { animate: false }));
@@ -532,7 +559,7 @@ test('count: over the map it is what is on screen, both kinds of animal, and the
     });
     state.partial = true;
     await withElsewhere([], {}, async ({ page }) => {
-        await noteIs(page, ['附近最近沒有新的標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], 'none among the newest is not none at all');
+        await noteIs(page, ['附近最近沒有新的標註，看到浪浪可以幫牠標一個。', '看全世界'], 'none among the newest is not none at all');
         await statusIs(page, '其他國家協尋照片 15 隻', 'no number for what is not known');
     });
     // The marked animals could not be read: only what is known, and no 0.
@@ -547,10 +574,71 @@ test('count: over the map it is what is on screen, both kinds of animal, and the
     finally { state.marks = null; await context.close(); }
 });
 
+const bubbles = page => page.evaluate(() => [...document.querySelectorAll('.mark')].map(mark => Number(mark.querySelector('.mark-count')?.textContent.replace(/\D/g, '') || 1)));
+const cell = (id, latitude, longitude, count, extra = {}) => ({ id, latitude, longitude, count, lastSeenAt: '2026-12-24T10:00:00.000Z', photoUrl: null, ...extra });
+test('whole: with every animal known, the bubbles, the count line and the button say the real numbers', async () => {
+    const cells = [cell('a', 25.04, 121.53, 1481, { DOG: 242 }), cell('b', 24.15, 120.67, 667, { DOG: 135 }), cell('c', 22.63, 120.35, 868, { DOG: 226 }), cell('uk', 52.5, -1.5, 5779, { DOG: 9 })];
+    const one = markAt(23.97, 121.6, 9);
+    await withElsewhere([], { width: 390, before: () => { state.whole = wholeOf(cells, 15102, [one]); } }, async ({ page }) => {
+        await noteIs(page, ['', '看全世界（15,117）'], 'the world is every marked animal and the 15 photo cards');
+        await statusIs(page, '這個範圍 3,017 隻 · 全世界 15,117 隻', 'Taiwan');
+        assert.deepEqual((await bubbles(page)).sort((a, b) => a - b), [1, 667, 868, 1481], 'nothing is cut short at 99+');
+        assert.match(await text(page, '#marks-legend-text'), /這個範圍內有 3,017 隻/);
+        assert.equal(Number(state.asked.at(-1).zoom), 7); assert.equal(state.asked.length, 1, 'one question for the whole country');
+        // A kind is asked for, so its numbers are real as well.
+        await page.locator('.chip[data-kind="DOG"]').click();
+        await statusIs(page, '這個範圍 603 隻 · 全世界 3,784 隻', 'dogs');
+        assert.equal(state.asked.at(-1).kind, 'DOG'); assert.deepEqual((await bubbles(page)).sort((a, b) => a - b), [135, 226, 242]);
+        await noteIs(page, ['', '看全世界（3,784）'], 'the button follows');
+        await page.locator('.chip[data-kind=""]').click();
+        await statusIs(page, '這個範圍 3,017 隻 · 全世界 15,117 隻', 'all again');
+        // A number for a place opens by coming closer, where the animals are sent by themselves; one animal opens at once.
+        await page.evaluate(() => [...document.querySelectorAll('.mark-cluster')].find(mark => mark.textContent.includes('1,481')).click());
+        await until(async () => Number(state.asked.at(-1).zoom) === 9, 'closer');
+        assert.equal(await page.locator('.mark-choices').count(), 0, 'no list of animals it does not have');
+        await page.evaluate(() => window.StrayMapMarks.map().setView([23.97, 121.6], 15, { animate: false }));
+        await until(async () => Number(state.asked.at(-1).zoom) === 15 && JSON.stringify(await bubbles(page)) === '[1]', 'the animal by itself');
+        await statusIs(page, '這個範圍 1 隻 · 全世界 15,117 隻', 'one street');
+    });
+    // The world holds as many on screen as the button promised.
+    for (const width of [360, 1280]) await withElsewhere([], { width, height: 800, before: () => { state.whole = wholeOf([...cells, cell('us', 40, -80, 6000), cell('au', -37.8, 145, 306)], 15102, [one]); } }, async ({ page }) => {
+        await noteIs(page, ['', '看全世界（15,117）'], 'home'); await page.locator('#map-notice-go').click();
+        await noteIs(page, ['', '回到台灣'], 'the way back');
+        await statusIs(page, '這個範圍 15,117 隻', `${width}: the world`);
+        assert.equal([...await bubbles(page), ...(await pins(page)).map(pin => pin.count)].reduce((sum, count) => sum + count, 0), 15117);
+    });
+});
+test('whole: while the server is still counting, or cannot, the map does what it did before, and never goes blank', async () => {
+    const marks = [markAt(25.04, 121.53, 1), markAt(22.63, 120.3, 2)];
+    let ready = false;
+    const counting = () => ({ complete: false, animals: marks, cells: [], total: null, partial: true, world: null, refreshSeconds: 3 });
+    await withElsewhere(marks, { before: () => { state.whole = query => ready ? wholeOf([cell('a', 25.04, 121.53, 1481), cell('c', 22.63, 120.35, 868)], 15102)(query) : counting(); } }, async ({ page }) => {
+        await statusIs(page, '這個範圍 2 隻以上 · 其他國家協尋照片 15 隻', 'still counting'); await noteIs(page, ['', '看全世界'], 'no number that is not known');
+        ready = true;
+        await statusIs(page, '這個範圍 2,349 隻 · 全世界 15,117 隻', 'by itself, soon after');
+        // The source stops answering: what is on the map stays, and no 0 is written.
+        state.whole = () => 502;
+        await page.evaluate(() => window.StrayMapMarks.refreshMarks());
+        await page.waitForFunction(() => /讀不到/.test(document.getElementById('marks-legend-text').textContent));
+        assert.deepEqual((await bubbles(page)).sort((a, b) => a - b), [868, 1481]); assert.doesNotMatch(await text(page, '#status'), /(^|\D)0 隻/);
+        // A server that does not have this question yet is asked the old one.
+        state.whole = null; await page.evaluate(() => window.StrayMapMarks.refreshMarks());
+        await statusIs(page, '這個範圍 2 隻 · 其他國家協尋照片 15 隻', 'the old question'); assert.equal((await bubbles(page)).length, 2);
+    });
+    // A search looks through words only the page has: it asks for the animals, as before.
+    await withElsewhere([markAt(25.04, 121.53, 1, { description: 'zebrastripe' })], { before: () => { state.whole = wholeOf([cell('a', 25.04, 121.53, 1481)], 15102); } }, async ({ page }) => {
+        await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all'); const asked = state.asked.length;
+        await page.locator('#search').fill('zebrastripe');
+        await statusIs(page, '這個範圍 1 隻', 'a search'); assert.equal(state.asked.length, asked, 'the words stay in the browser');
+        await page.locator('#search').fill('');
+        await statusIs(page, '這個範圍 1,481 隻 · 全世界 15,117 隻', 'all again');
+    });
+});
+
 test('home: in every language the note fits beside the zoom buttons and above the marking button, and the region menu still moves the map', async () => {
     const places = [['zh-TW', 'Asia/Taipei'], ['zh-CN', 'Asia/Shanghai'], ['en-GB', 'Europe/London'], ['ja-JP', 'Asia/Tokyo'], ['ko-KR', 'Asia/Seoul'], ['th-TH', 'Asia/Bangkok'], ['vi-VN', 'Asia/Saigon'], ['id-ID', 'Asia/Jakarta']];
-    for (const width of [360, 1280]) for (const [locale, timezone] of places) await withElsewhere([], { width, height: 800, locale, timezone }, async ({ page }) => {
-        await until(async () => { const seen = await note(page); return seen && seen[1].includes('15'); }, `${locale} ${width}: the note`);
+    for (const width of [360, 1280]) for (const [locale, timezone] of places) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = wholeOf([], 15102); } }, async ({ page }) => {
+        await until(async () => { const seen = await note(page); return seen && /15[,.]117/.test(seen[1]); }, `${locale} ${width}: the note`);
         // All of China, or of the United Kingdom, on a wide map also shows Vienna: with animals in sight, only the button.
         await page.waitForTimeout(400);
         const vienna = (await mapView(page)).shows(VIENNA);
@@ -565,12 +653,12 @@ test('home: in every language the note fits beside the zoom buttons and above th
         await noOverflow(page, `${locale} ${width}`);
     });
     await withElsewhere([], {}, async ({ page }) => {
-        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看其他國家（15）'], 'home');
+        await noteIs(page, ['附近還沒有人標註，看到浪浪可以幫牠標一個。', '看全世界'], 'home');
         await page.locator('#region').selectOption('AT/9');
         await noteIs(page, ['', '回到台灣'], 'the region menu took the map there');
         assert.ok((await mapView(page)).shows(VIENNA));
         await page.locator('#map-notice-go').click();
-        await noteIs(page, ['沒有符合的動物。', '看其他國家（14）'], 'home, with the region still chosen');
+        await noteIs(page, ['沒有符合的動物。', '看全世界'], 'home, with the region still chosen');
     });
 });
 

@@ -14,7 +14,7 @@
         const L = window.L, Regions = window.StrayMapRegions;
         if (!(root instanceof HTMLElement) || !L || !Regions) return null;
         const still = reduceMotion();
-        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: homeCountry === '001' ? 1 : 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still });
+        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still });
         const tiles = L.tileLayer(TILES, { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: ATTRIBUTION }).addTo(map);
         // Say the background is missing only when a whole screen of it failed; one lost tile is not worth a notice.
         let tileLoads = 0, tileErrors = 0, tilesFailed = false;
@@ -96,14 +96,27 @@
             markers = next;
         }
         const countryOf = group => Regions.split(group.key).country;
-        // How many animals each country has, and the country with the most, the visitor's own left out of both.
-        function others() {
-            const totals = new Map();
-            for (const group of groups.values()) { const country = countryOf(group); if (country !== homeCountry) totals.set(country, (totals.get(country) || 0) + group.cards.length); }
-            return { count: [...totals.values()].reduce((sum, value) => sum + value, 0), busiest: [...totals].sort((a, b) => b[1] - a[1])[0]?.[0] || '' };
+        // The closest zoom that still shows every place animals are marked in, from Hawaii to New Zealand. A phone is too
+        // narrow for whole zoom steps, so there the world is drawn a little smaller, with room for the thumbnails at its
+        // edges; that is also as far out as the map goes.
+        let worldZoom = 2;
+        function measure() {
+            const [[, west], [, east]] = Regions.bounds('001');
+            worldZoom = Math.max(0, Math.min(2, Math.floor(Math.log2((root.clientWidth - 64) * 360 / (256 * (east - west))) * 100) / 100));
+            if (root.clientWidth && map.options.minZoom !== worldZoom) map.setMinZoom(worldZoom);
+        }
+        // Leaflet rounds zooms to whole steps; the world on a phone lies between two of them, and is to be come back to.
+        function go(centre, zoom, options) {
+            const snap = map.options.zoomSnap;
+            map.options.zoomSnap = 0; map.flyTo(centre, zoom, options); map.options.zoomSnap = snap;
+        }
+        function lookAtWorld(moving) {
+            go([24, L.latLngBounds(Regions.bounds('001')).getCenter().lng], worldZoom, moving && !reduceMotion() ? { duration: 0.9 } : { animate: false });
+            return true;
         }
         // Shows a country: its animals, or the whole of it when it has none yet. False when the page knows neither.
         function look(country, moving) {
+            if (country === '001') return lookAtWorld(moving);
             const centres = [...groups.values()].filter(group => countryOf(group) === country).map(group => group.centre);
             const move = moving && !reduceMotion() ? { duration: 0.8 } : { animate: false };
             if (centres.length === 1) { map.flyTo(centres[0], 8, move); return true; }
@@ -133,7 +146,8 @@
         // Only a view the visitor chose is worth remembering; an automatic one is worked out again from the cards.
         function getView() { if (auto) return null; const centre = map.getCenter(); return { lat: centre.lat, lng: centre.lng, zoom: map.getZoom() }; }
 
-        if (initialView) map.setView([initialView.lat, initialView.lng], initialView.zoom, { animate: false }); else home();
+        measure();
+        if (initialView) go([initialView.lat, initialView.lng], initialView.zoom, { animate: false }); else home();
         labelZoom();
         // Whatever is drawn over the map from its positions hides while a zoom is in flight and follows every move.
         map.on('zoomstart', () => onMove(true));
@@ -146,7 +160,7 @@
         if ('ResizeObserver' in window) {
             new ResizeObserver(() => {
                 if (!root.clientWidth || !root.clientHeight) return;   // hidden while the list is showing
-                map.invalidateSize({ animate: false });
+                map.invalidateSize({ animate: false }); measure();
                 if (auto) home();
                 draw();
             }).observe(root);
@@ -164,14 +178,14 @@
             },
             setOpen(keys) { openKeys = keys; for (const entry of markers.values()) entry.button.setAttribute('aria-expanded', String(entry.keys.some(key => keys.includes(key)))); },
             focus(key) { const centre = Regions.centre(key); if (centre) { auto = false; map.flyTo(centre, Math.min(REGION_MAX_ZOOM, Math.max(map.getZoom(), 9)), { animate: !reduceMotion(), duration: 0.5 }); } },
-            // The country with the most animals outside the visitor's own.
-            visitOthers() { const { busiest } = others(); if (!busiest) return; auto = false; placed = true; look(busiest, true); },
+            // The whole world, with every animal on it.
+            visitWorld() { auto = false; placed = true; lookAtWorld(true); },
+            worldInView: () => map.getZoom() <= worldZoom + 0.02,
             // Back to the visitor's own country, or to the part of it they had moved the map to.
             goHome(at = null) {
                 if (!at) { auto = true; placed = home(true); return; }
-                auto = false; map.flyTo([at.lat, at.lng], at.zoom, reduceMotion() ? { animate: false } : { duration: 0.8 });
+                auto = false; go([at.lat, at.lng], at.zoom, reduceMotion() ? { animate: false } : { duration: 0.8 });
             },
-            othersCount: () => others().count,
             // The note's height changed: fit the country below it again, unless the visitor has moved the map.
             refit() { if (auto) home(); },
             // Whether the visitor's own country is on screen, and whether any thumbnail's region is.
@@ -180,7 +194,7 @@
             wholeHomeInView() {
                 const area = Regions.bounds(homeCountry);
                 if (!area) return false;
-                // The world does not fit a phone at any zoom: as much of it as the map starts with counts as all of it.
+                // A continent may not fit a phone at any zoom: as much of it as the map starts with counts as all of it.
                 return map.getBounds().pad(0.03).contains(area) || (broad && map.getBounds().intersects(area) && map.getZoom() <= map.getBoundsZoom(area));
             },
             regionInView() { const view = map.getBounds(); return [...groups.values()].some(group => view.contains(group.centre)); },

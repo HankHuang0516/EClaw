@@ -68,7 +68,7 @@
     let mode = saved ? saved.mode : 'map', shown = saved ? saved.shown : GRID_BATCH;
     let manualPages = saved ? saved.pages : PAGE_BATCH;   // how far the visitor asked to load; filtering reads further on its own
     let listY = saved ? saved.listY : 0, mapY = saved ? saved.mapY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
-    // 'step' in the history entry made by "see other countries", so Back leads home from it; 'on' in entries made after it.
+    // 'step' in the history entry made by "see the whole world", so Back leads home from it; 'on' in entries made after it.
     let away = saved ? saved.away : '';
     let pendingScroll = saved ? (mode === 'list' ? listY : mapY) : null;
 
@@ -312,7 +312,8 @@
 
     // ---- status line: the count always equals what the grid, map and sheets show ----
     // The list holds the photo cards. The map also holds the animals App users marked, so over the map the line counts
-    // what is on screen, both kinds, and then the photo cards that are not. It never puts a number on what it could not
+    // what is on screen, both kinds, and then the whole world's number, or, while the
+    // server is still counting, the photo cards that are not on screen. It never puts a number on what it could not
     // read, says "or more" when the source sent only the newest of a longer list, and names no country for the marked
     // animals: they come with a spot, not with a country.
     let lastCounts = null;
@@ -321,10 +322,12 @@
         const marks = map && mode === 'map' ? window.StrayMapMarks?.inView() : null;
         if (!marks || marks.state === 'failed') return cards;
         if (marks.state === 'loading') return lastCounts || cards;   // for the moment until the answer for this view comes
+        const total = marks.world === null ? null : marks.world + filtered.length - map.unplacedCount();
         const rest = map.cardsOffScreen(), here = filtered.length - map.unplacedCount() - rest.length + marks.count;
         const parts = [];
         if (here) parts.push(T.t(marks.partial ? 'hereAtLeast' : 'hereCount', { count: countText(here) }));
-        if (rest.length) {
+        if (total !== null) { if (total > here) parts.push(T.t('worldCount', { count: countText(total) })); }
+        else if (rest.length) {
             const abroad = !Regions.isArea(home) && map.homeInView() && !rest.some(card => Regions.split(Regions.key(card)).country === home);
             parts.push(T.t(abroad ? 'elsewhereCountries' : 'elsewherePlaces', { count: countText(rest.length) }));
         }
@@ -445,7 +448,7 @@
     }
 
     // ---- the note over the map while no photo card is in the visitor's own country ----
-    // At home it offers the other countries, and says nobody has marked an animal there when that is so; anywhere else
+    // At home it offers the whole world, and says nobody has marked an animal there when that is so; anywhere else
     // it offers the way back. A country with photo cards never sees it. It says "nobody yet" only when both sources
     // have really answered and nothing at all is on screen; with animals in sight (marked by App users, or just over
     // the border) it is only the button, and that steps aside once the visitor has zoomed in on part of the country.
@@ -456,25 +459,29 @@
     const noticeRoom = () => { noticeRoomUsed = Math.max(56, noticeRoomUsed, el.notice.hidden ? 0 : el.notice.offsetTop + el.notice.offsetHeight + 2); return noticeRoomUsed; };
     // Browsers name countries (Intl.DisplayNames) but not all of them continents.
     const CONTINENTS = { '150': 'areaEurope', 142: 'areaAsia', '002': 'areaAfrica', '019': 'areaAmericas', '009': 'areaOceania' };
-    // Whether the visitor has left home: it is off the screen, or home is a whole continent (or the world) and pressing
-    // the button took them close to one country in it.
-    const gone = () => !map.homeInView() || (Regions.isArea(home) && Boolean(away) && !map.wholeHomeInView());
+    // Whether the visitor has left home: it is off the screen, or it is one country (or continent) among all the others.
+    const gone = () => home !== '001' && (!map.homeInView() || (map.worldInView() && (!Regions.isArea(home) || Boolean(away))));
+    // "See the whole world", with how many animals are on it when that is known: the marked ones and the photo cards.
+    function worldButton(marks) {
+        const total = marks.world === null ? 0 : marks.world + filtered.length - map.unplacedCount();
+        return total ? T.t('seeWorld', { count: number(total) }) : T.t('backWorld');
+    }
     function renderNotice() {
         const known = map && mode === 'map' && lastUpdated && !unknownList();
         const empty = known && !items.some(card => Regions.split(Regions.key(card)).country === home);
         let line = '', button = '';
-        if (empty && gone()) button = home === '001' ? T.t('backWorld') : T.t('backHome', { country: Object.hasOwn(CONTINENTS, home) ? T.t(CONTINENTS[home]) : Regions.countryName(home, T.locale) });
+        if (empty && gone()) button = T.t('backHome', { country: Object.hasOwn(CONTINENTS, home) ? T.t(CONTINENTS[home]) : Regions.countryName(home, T.locale) });
         else if (empty) {
-            const marks = window.StrayMapMarks?.inView() || { state: 'failed', count: 0 };
-            const elsewhere = map.othersCount(), waiting = marks.state === 'loading', somethingShown = marks.count > 0 || map.regionInView();
+            const marks = window.StrayMapMarks?.inView() || { state: 'failed', count: 0, world: null };
+            const waiting = marks.state === 'loading', somethingShown = marks.count > 0 || map.regionInView();
             // Moving about at home: leave the note as it is until the answer for the new view comes.
             if (waiting && !somethingShown && el.notice.dataset.at === 'home') return;
-            if (somethingShown) { if (elsewhere && map.wholeHomeInView()) button = T.t('seeOthers', { count: number(elsewhere) }); }
+            if (somethingShown) { if (map.wholeHomeInView() && !map.worldInView()) button = worldButton(marks); }
             else if (!waiting) {
-                if (filtering()) line = elsewhere ? T.t('emptyFiltered') : '';   // with none anywhere, the note under the map says it
+                if (filtering()) line = filtered.length ? T.t('emptyFiltered') : '';   // with none anywhere, the note under the map says it
                 // The newest of a longer list has none here: older ones may still be, so the words are about new ones.
                 else if (marks.state === 'ready' && !cursor) line = T.t(marks.partial ? 'homeQuiet' : 'homeEmpty');
-                if (elsewhere) button = T.t('seeOthers', { count: number(elsewhere) });
+                if (!map.worldInView()) button = worldButton(marks);
             }
         }
         el.notice.hidden = !line && !button; el.notice.dataset.at = el.notice.hidden ? '' : gone() ? 'away' : 'home';
@@ -489,7 +496,7 @@
         noticeMovedAt = Date.now();
         if (!gone()) {
             save();
-            if (away || save(true, true)) map.visitOthers();
+            if (away || save(true, true)) map.visitWorld();
         } else if (away === 'step') {
             // The step before this one is home, exactly as it was left.
             leaving = true; clearTimeout(leavingTimer);
@@ -980,7 +987,7 @@
         if (next) applyMode(next.mode);
         if (wasAway !== Boolean(away)) {
             if (!map) view = next?.view || null;
-            else if (away) map.visitOthers();
+            else if (away) map.visitWorld();
             else map.goHome(next?.view);
         }
         if (mode !== 'map') layers = layers.filter(layer => layer.t !== 'region');
