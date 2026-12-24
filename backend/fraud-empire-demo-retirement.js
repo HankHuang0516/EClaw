@@ -43,6 +43,12 @@ function selectLocale(value = '') {
     }
     return 'zh-TW';
 }
+// 分享到 LINE、臉書的預覽。資料夾裡的 index.html 是凍結的舊版本（release.json 釘住雜湊）、也不會送到客人面前，所以加在這裡。
+function shareTags(c) {
+    const page = 'https://eclawbot.com' + ROOTS[0];
+    return '<meta property="og:type" content="website"><meta property="og:site_name" content="AiHankApps"><meta property="og:title" content="' + c.name + '"><meta property="og:description" content="' + c.lead + '">'
+        + '<meta property="og:url" content="' + page + '"><meta property="og:image" content="https://eclawbot.com/AiHankApps/og/fraud-empire.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">';
+}
 function noticeHtml(locale = 'zh-TW') {
     const c = COPY[locale] || COPY['zh-TW'];
     const update = '(' + function updateExistingDemoWorkers(scopes, browser) {
@@ -66,7 +72,7 @@ function noticeHtml(locale = 'zh-TW') {
         + '.note{font-size:14px;color:#5d6b5d;margin:28px 0 0}.back{display:inline-block;min-height:48px;color:#284b39;border:1px solid #9eb19e;border-radius:999px;padding:12px 24px;text-decoration:none;margin-top:24px}'
         + 'a:focus-visible{outline:3px solid #8a572f;outline-offset:4px}@media(max-width:480px){body{padding:12px}.lead{font-size:17px}li{grid-template-columns:minmax(0,1fr);gap:2px}}';
     return '<!doctype html><html lang="' + c.lang + '" data-demo-retired="' + RETIREMENT_ID + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-        + '<title>' + c.name + ' | ' + c.status + '</title><meta name="description" content="' + c.lead + '"><link rel="icon" href="' + ROOTS[0] + 'player-icon-192.png"><style>' + css + '</style></head><body><main>'
+        + '<title>' + c.name + ' | ' + c.status + '</title><meta name="description" content="' + c.lead + '">' + shareTags(c) + '<link rel="icon" href="' + ROOTS[0] + 'player-icon-192.png"><style>' + css + '</style></head><body><main>'
         + '<p class="status">' + c.status + '</p><h1>' + c.name + '</h1><p class="lead">' + c.lead + '</p>'
         + '<img class="art" src="' + ROOTS[0] + 'player-icon-512.png" width="512" height="512" alt="' + c.art + '">'
         + '<h2>' + c.playTitle + '</h2><ul>' + c.play.map(([when, what]) => '<li><b>' + when + '</b><span>' + what + '</span></li>').join('') + '</ul>'

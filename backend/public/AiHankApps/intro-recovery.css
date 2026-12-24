@@ -37,6 +37,11 @@
 .recovery-warning{margin:28px 0;padding:22px;border:1px solid rgba(255,255,255,.2);border-radius:18px;background:rgba(255,255,255,.08)}
 .recovery-warning b{display:block;margin-bottom:8px;font-family:var(--serif);font-size:1.15rem}
 .recovery-warning p{margin:0;color:#e4ece7;line-height:1.78}
+/* 淺底段落裡的提醒：白底配淺綠字看不見，改成淺黃底深色字（深綠區塊裡的維持淺字）。 */
+.recovery-copy .recovery-warning{border-color:#dfbf82;background:#fff4dc}
+.recovery-copy .recovery-warning b{color:#5a3b0c}
+.recovery-copy .recovery-warning p{color:#4b3a22}
+.recovery-safety .recovery-card{background:#f6f8f3}
 .recovery-faq{display:grid;gap:8px}
 .recovery-faq details{border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.67)}
 .recovery-faq summary{padding:18px 20px;cursor:pointer;font-family:var(--serif);font-weight:700}

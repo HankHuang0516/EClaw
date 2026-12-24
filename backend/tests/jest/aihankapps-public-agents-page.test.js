@@ -110,7 +110,10 @@ expect(fs.existsSync(path.join(__dirname, '../../aihankapps-hub/hub-agents.css')
 });
 
 test('reads only the public endpoint, sends no cookies, stores nothing, links no private page', () => {
-const js = read('agents.js'), html = read('index.html');
+const js = read('agents.js');
+    // 分享預覽（og:*）一定要寫完整網址，只有這幾行例外，而且只指向自己的網站
+    const share = /<meta property="og:(?:url|image)" content="https:\/\/eclawbot\.com\/AiHankApps\/(?:agents\/|og\/portfolio\.jpg)">/g;
+    const html = read('index.html').replace(share, '');
 expect(js.match(/['"]\/api\/[^'"]*['"]/g)).toEqual(["'/api/aihankapps/agents/public'"]);
 expect(js).toContain("credentials: 'omit'");
 for (const word of ['localStorage', 'document.cookie', "'include'", 'XMLHttpRequest', 'WebSocket', 'EventSource'])

@@ -19,6 +19,7 @@ const sitePageviews = require('./site-pageviews');
 const appPortfolioCommunity = require('./app-portfolio-community');
 const aihankappsOps = require('./aihankapps-ops');
 const { setAiHankAppsCacheHeaders } = require('./aihankapps-cache-policy');
+const { aihankappsNotFound } = require('./aihankapps-not-found');
 const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
 const aihankappsPublicAgents = require('./aihankapps-public-agents');
 const feedbackModule = require('./device-feedback');
@@ -452,6 +453,7 @@ app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'),
     lastModified: true,
     setHeaders: setAiHankAppsCacheHeaders
 }));
+app.use('/AiHankApps', aihankappsNotFound);
 // Landing page
 app.get(['/landing', '/landing.html'], sendVersionedPage('landing.html'));
 // Enterprise page

@@ -21,8 +21,8 @@
   .portfolio-gift-sidebar { position: static; }
   .portfolio-gift-disclosure > summary { min-height: 64px; }
 }
-/* Nothing floats over the end of the page on phones any more (index.html, .portfolio-shortcuts). */
-@media (max-width: 767px) { .wrap { padding-bottom: 24px; } }
+/* Nothing floats over the end of the page on phones and upright tablets any more (index.html, .portfolio-shortcuts). */
+@media (max-width: 979px) { .wrap { padding-bottom: 24px; } }
 @media (max-width: 620px) {
   .wrap { padding: 16px 12px 24px; }
   header { padding: 20px; }

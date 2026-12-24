@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>我的APP作品集</title>
+<meta name="description" content="手機 App、小遊戲和孩子的學習工具，每一個都能點進去看介紹、直接玩或下載。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AiHankApps">
+<meta property="og:title" content="我的APP作品集">
+<meta property="og:description" content="手機 App、小遊戲和孩子的學習工具，每一個都能點進去看介紹、直接玩或下載。">
+<meta property="og:url" content="https://eclawbot.com/AiHankApps/">
+<meta property="og:image" content="https://eclawbot.com/AiHankApps/og/portfolio.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -493,8 +503,8 @@
         }
       }
 
-      /* 手機：四個入口改成標題下的一行連結，浮動按鈕回到頁尾，不再蓋住作品名稱和按鈕（2026-12-24）。 */
-      @media (max-width: 767px) {
+      /* 手機和平板直放：四個入口改成標題下的一行連結，浮動按鈕回到頁尾，不再蓋住作品名稱和按鈕（2026-12-24）。 */
+      @media (max-width: 979px) {
         .quick-links { position: relative; z-index: 1; display: flex; margin: 2px -1px 0; white-space: nowrap; font-size: 13px; }
         .quick-links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 1px; color: #3f5c49; text-decoration: none; }
         .quick-links a:focus-visible { outline: 3px solid #408d71; outline-offset: -2px; border-radius: 8px; }
@@ -525,7 +535,7 @@
   </style>
     <link rel="icon" type="image/png" href="favicon.png?v=20260823-5">
     <link rel="stylesheet" href="community-v5.css?v=itch-links-20261022">
-    <link rel="stylesheet" href="gift-sidebar.css?v=shortcuts-20261224">
+    <link rel="stylesheet" href="gift-sidebar.css?v=shortcuts-980">
 </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
@@ -534,7 +544,7 @@
         <div class="hero">
           <section>
             <h1>我的APP作品集</h1>
-            <!-- 手機（寬度小於 768）：一行小字連結，不浮動、不蓋住內容；頁尾另有同樣四顆按鈕。電腦版看右下角那一組。 -->
+            <!-- 手機和平板直放（寬度小於 980）：一行小字連結，不浮動、不蓋住內容；頁尾另有同樣四顆按鈕。電腦版看右下角那一組。 -->
             <nav class="quick-links" aria-label="快速連結"><a href="agents/">Agent 動態</a><a href="reports/">APP 趨勢</a><a href="ops/">營運數據</a><a href="hub/" title="需要管理者帳號；沒登入會先到登入頁">管理中樞</a></nav>
             <div class="chips" id="categoryChips"></div>
           </section>
