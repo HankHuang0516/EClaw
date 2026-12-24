@@ -4,7 +4,8 @@ const { createCoop } = require('./points');
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS muse_coop_state(env text PRIMARY KEY, state jsonb NOT NULL, version bigint NOT NULL, updated_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS muse_coop_entries(env text NOT NULL, entry_id bigint NOT NULL, member_id text NOT NULL, type text NOT NULL, delta int NOT NULL, idempotency_key text NOT NULL, payload jsonb NOT NULL, PRIMARY KEY(env,entry_id), UNIQUE(env,idempotency_key));
-CREATE TABLE IF NOT EXISTS muse_coop_audit(id bigserial PRIMARY KEY, env text NOT NULL, action text NOT NULL, actor text, reason text, source_id text, at timestamptz DEFAULT now());`;
+CREATE TABLE IF NOT EXISTS muse_coop_audit(id bigserial PRIMARY KEY, env text NOT NULL, action text NOT NULL, actor text, reason text, source_id text, at timestamptz DEFAULT now());
+CREATE TABLE IF NOT EXISTS muse_coop_meta(env text PRIMARY KEY, data jsonb NOT NULL);`;
 function idempotencyKey(e){
   if(e.type==='grant'&&e.reason==='join')return `join:${e.memberId}`;
   if(e.type==='grant'&&e.reason==='monthly')return `monthly:${e.memberId}:${e.period}`;
@@ -29,6 +30,12 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     for(const r of er)if(!ids.has(Number(r.entry_id)))mism.push({entryId:Number(r.entry_id),kind:'extra_mirror'});
     if(mism.length)throw new Error('halted: state_entries_mismatch '+JSON.stringify(mism));
   }
+  const emptyWorld=()=>({memberMeta:{},assignments:{},diffReports:[]});
+  async function loadWorld(client){
+    const{rows}=await client.query('SELECT data FROM muse_coop_meta WHERE env=$1',[env]);
+    const w=rows[0]?rows[0].data:emptyWorld();
+    return{memberMeta:w.memberMeta||{},assignments:w.assignments||{},diffReports:w.diffReports||[]};
+  }
   async function withCoop(actor,action,fn,{reason=null,sourceId=null}={}){
     const client=await pool.connect();let released=false;let coopRef=null;
     try{
@@ -38,7 +45,8 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       const coop=createCoop(cur.rows[0]?JSON.stringify(cur.rows[0].state):undefined,config);coopRef=coop;
       await assertMirror(client,coop);
       await client.query('SAVEPOINT before_fn');
-      let result;try{result=fn(coop);}catch(fnErr){
+      const world=await loadWorld(client);
+      let result;try{result=fn(coop,world);}catch(fnErr){
         if(/insufficient balance to reverse/.test(fnErr.message)&&cur.rows[0]){
           await client.query('ROLLBACK TO SAVEPOINT before_fn');
           const st=cur.rows[0].state;const cand=JSON.parse(coop.serialize());
@@ -58,6 +66,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       const ver=(cur.rows[0]?Number(cur.rows[0].version):0)+1;
       await client.query(`INSERT INTO muse_coop_state(env,state,version,updated_at) VALUES($1,$2,$3,now()) ON CONFLICT(env) DO UPDATE SET state=EXCLUDED.state,version=EXCLUDED.version,updated_at=now()`,
         [env,frozen,ver]);
+      await client.query('INSERT INTO muse_coop_meta(env,data) VALUES($1,$2) ON CONFLICT(env) DO UPDATE SET data=EXCLUDED.data',[env,JSON.stringify(world)]);
       await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,action,actor,reason,sourceId]);
       await client.query('COMMIT');
       return result;
@@ -78,8 +87,9 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       const{rows}=await client.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
       const coop=createCoop(rows[0]?JSON.stringify(rows[0].state):undefined,config);
       await assertMirror(client,coop);
+      const world=await loadWorld(client);
       await client.query('COMMIT');
-      return{coop,version:rows[0]?Number(rows[0].version):0,halted:false};
+      return{coop,version:rows[0]?Number(rows[0].version):0,halted:false,world};
     }catch(e){
       try{await client.query('ROLLBACK');}catch(_){}
       released=true;client.release();

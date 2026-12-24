@@ -234,4 +234,4 @@ function searchPublic(rows, query) {
   return rows.filter((r) => r.displayName.toLowerCase().includes(q));
 }
 
-module.exports = { POINTS, TRUSTED_SOURCE: TRUSTED, aggregatePublic, reconcilePublic, publicRowsFromCoop, searchPublic };
+module.exports = { POINTS, TRUSTED_SOURCE: TRUSTED, aggregateInternal, aggregatePublic, reconcilePublic, publicRowsFromCoop, searchPublic };

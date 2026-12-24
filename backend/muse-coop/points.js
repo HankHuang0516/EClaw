@@ -29,7 +29,7 @@ function createCoop(saved, config = {}) {
   let seq = 0, flagSeq = 0, approvalsHalted = false; const unresolvedReversals = [];
   const queue = []; // FIFO workIds
 
-  const append = e => { const row = Object.freeze({ id: ++seq, at: new Date().toISOString(), ...e }); entries.push(row); return row; };
+  const append = e => { const recordedAt = e.recordedAt || new Date().toISOString(); const row = Object.freeze({ ...e, id: ++seq, at: e.at || recordedAt, recordedAt }); entries.push(row); return row; };
   function balance(memberId) {
     let available = 0, reserved = 0;
     for (const e of entries) {
@@ -70,10 +70,10 @@ function createCoop(saved, config = {}) {
   }
   const api = {
     config: Object.freeze({ ...cfg }),
-    addMember(id) {
+    addMember(id, { at, recordedAt } = {}) {
       if (members.has(id)) return { ok: false, reason: 'exists' };
-      members.set(id, { left: false, grants: [] });
-      append({ type: 'grant', memberId: id, delta: cfg.joinPoints, reason: 'join' });
+      members.set(id, { left: false, grants: [], joinedAt: at || null });
+      append({ type: 'grant', memberId: id, delta: cfg.joinPoints, reason: 'join', at, recordedAt });
       return { ok: true };
     },
     grantMonthly(memberId, period) {
@@ -131,7 +131,7 @@ function createCoop(saved, config = {}) {
       return row;
     },
     // Submit feedback for review; no points until approveFeedback.
-    submitFeedback({ memberId, workId, commentId, text }) { commentId = String(commentId ?? '').trim();
+    submitFeedback({ memberId, workId, commentId, text, at }) { commentId = String(commentId ?? '').trim();
       if (!memberId || !workId || !commentId) return { ok: false, reason: 'missing_id' };
       if (!active(memberId)) return { ok: false, reason: 'not_active_member' };
       const work = works.get(workId);
@@ -143,17 +143,17 @@ function createCoop(saved, config = {}) {
       if (memberId === work.authorId) { flag('self', memberId, 'self-review is not allowed', { workId, commentId }); return { ok: false, reason: 'self_review' }; }
       const body = String(text || '').trim();
       if (isCanned(body)) { flag('canned', memberId, 'canned or too-short feedback', { workId, commentId }); return { ok: false, reason: 'canned' }; }
-      feedback.set(commentId, { commentId, memberId, workId, authorId: work.authorId, text: body, status: 'pending', reviewer: null });
+      feedback.set(commentId, { commentId, memberId, workId, authorId: work.authorId, text: body, status: 'pending', reviewer: null, at: at || null });
       return { ok: true, status: 'pending' };
     },
-    approveFeedback(commentId, reviewer) { commentId = String(commentId ?? '').trim();
+    approveFeedback(commentId, reviewer, reason, { at, recordedAt } = {}) { commentId = String(commentId ?? '').trim();
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
       const f = feedback.get(commentId);
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
       if (!active(f.memberId)) return { ok: false, reason: 'member_left' };
-      f.status = 'approved'; f.reviewer = reviewer;
-      append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: cfg.feedbackPoints, reviewer });
+      f.status = 'approved'; f.reviewer = reviewer; f.reason = reason || null; f.approvedAt = at || new Date().toISOString();
+      append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: cfg.feedbackPoints, reviewer, reason: reason || null, at, recordedAt });
       const ab = entries.filter(e => e.type === 'feedback' && e.memberId === f.memberId && e.authorId === f.authorId).length;
       const ba = entries.filter(e => e.type === 'feedback' && e.memberId === f.authorId && e.authorId === f.memberId).length;
       if (ab >= MUTUAL_LIMIT && ba >= MUTUAL_LIMIT && !flagList.some(x => x.kind === 'mutual' && x.pair === [f.memberId, f.authorId].sort().join('|')))
@@ -166,7 +166,7 @@ function createCoop(saved, config = {}) {
       f.status = 'rejected'; f.reviewer = reviewer; f.reason = reason;
       return { ok: true };
     },
-    submit({ memberId, workId }) {
+    submit({ memberId, workId, at, recordedAt }) {
       if (!active(memberId)) return { status: 'rejected_left' };
       const existing = submissions.get(workId);
       if (existing) return existing.memberId === memberId
@@ -177,12 +177,12 @@ function createCoop(saved, config = {}) {
       if (!reg) works.set(workId, { authorId: memberId });
       if (approvalsHalted) return { status: 'rejected_reconcile' };
       if (balance(memberId).available < COST) return { status: 'rejected_insufficient' };
-      append({ type: 'reserve', memberId, workId, delta: COST });
+      append({ type: 'reserve', memberId, workId, delta: COST, at, recordedAt });
       submissions.set(workId, { memberId, status: 'queued', tasks: [], cost: COST });
       queue.push(workId);
       return { status: 'queued' };
     },
-    approveSubmission(workId, { reviewer, reason, at } = {}) {
+    approveSubmission(workId, { reviewer, reason, at, recordedAt } = {}) {
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
       if (reviewer !== 'muse-1') return { ok: false, reason: 'reviewer_must_be_muse_1' };
@@ -191,9 +191,9 @@ function createCoop(saved, config = {}) {
       const cost = s.cost ?? COST;
       if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'insufficient_reserved' };
       s.status = 'approved'; s.approvedBy = reviewer; s.approveReason = reason || null;
-      s.approvedAt = new Date().toISOString();
+      s.approvedAt = at || new Date().toISOString();
       const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
-      append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
+      append({ type: 'spend', memberId: s.memberId, workId, delta: cost, at, recordedAt });
       return { ok: true, status: 'approved', approvedBy: reviewer, approvedAt: s.approvedAt };
     },
     rejectSubmission(workId, { reviewer, reason, at } = {}) {
