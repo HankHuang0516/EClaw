@@ -137,6 +137,9 @@ function createCoop(saved, config = {}) {
       const work = works.get(workId);
       if (!work) return { ok: false, reason: 'unknown_work' };
       if (feedback.has(commentId)) return { ok: false, reason: 'duplicate' };
+      for (const f of feedback.values())
+        if (f.memberId === memberId && f.workId === workId && (f.status === 'pending' || f.status === 'approved'))
+          return { ok: false, reason: 'already_reviewed' };
       if (memberId === work.authorId) { flag('self', memberId, 'self-review is not allowed', { workId, commentId }); return { ok: false, reason: 'self_review' }; }
       const body = String(text || '').trim();
       if (isCanned(body)) { flag('canned', memberId, 'canned or too-short feedback', { workId, commentId }); return { ok: false, reason: 'canned' }; }
