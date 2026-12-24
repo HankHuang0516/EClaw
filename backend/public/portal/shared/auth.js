@@ -106,8 +106,9 @@ async function checkAuth() {
         if (currentUser.language && typeof i18n !== 'undefined') {
             const local = localStorage.getItem('eclaw-language');
             if (!local && currentUser.language !== 'en') {
-                localStorage.setItem('eclaw-language', currentUser.language);
-                i18n.lang = currentUser.language;
+                const lang = I18n.matchLanguage(currentUser.language) || 'en';
+                localStorage.setItem('eclaw-language', lang);
+                i18n.lang = lang;
                 i18n.apply();
             }
         }

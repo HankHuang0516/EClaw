@@ -74,6 +74,42 @@ describe('info and promo pages', () => {
         expect(i18nLines(/HyperFrames|promo_(video|meta)_note|從零到盈利|From zero to profit/)).toEqual([]);
     });
 
+    test('nothing promises rental income, discounts or refunds while the marketplace is empty', () => {
+        const rental = /閒置 bot 賺|被動收入|便宜 30|回收 1–4 個月|自動賠給你|賠給你|儲值 e幣|5 階儲值|時間銀行|guide\/(passive-income|rent-to-use|credit-swap)|data-guide="(passive-income|rent-to-use|credit-swap)"/;
+        expect(info).not.toMatch(rental);
+        expect(visible(read('portal/roadmap.html'))).not.toMatch(/guide\/passive-income|roadmap_banner_user_view/);
+        for (const p of ['landing.html', 'enterprise.html', 'promo.html', 'portal/shared/footer.js', 'portal/shared/public-nav.js', 'portal/shared/nav.js', 'portal/compare.html']) {
+            expect(visible(read(p))).not.toMatch(/passive-income|rent-to-use|credit-swap/);
+        }
+    });
+
+    test('the paused rental texts are still in the files, one template tag each', () => {
+        const html = read('portal/info.html');
+        for (const id of ['paused-rental-cards', 'paused-rental-menu', 'paused-rental-why', 'paused-rental-guides']) {
+            const block = html.match(new RegExp(`<template id="${id}">([\\s\\S]*?)</template>`));
+            expect(block && block[1]).toMatch(/data-i18n="(\[html\])?info_/);
+            expect(block[1]).not.toContain('<template');
+        }
+        // every guide that is left still has its menu entry, and the other way round
+        const menu = [...info.matchAll(/data-guide="([^"]+)"/g)].map(m => m[1]);
+        const missing = menu.filter(id => !info.includes(`id="guide-${id}"`));
+        expect(missing).toEqual([]);
+    });
+
+    test('footer has both app stores', () => {
+        const footer = read('portal/shared/footer.js');
+        expect(footer).toContain('href="https://play.google.com/store/apps/details?id=com.hank.clawlive"');
+        expect(footer).toContain('href="https://apps.apple.com/app/id6762198865"');
+    });
+
+    test('the home page and the page it opens use one name for the benchmark', () => {
+        const { TRANSLATIONS } = require('./helpers/load-i18n')();
+        for (const [lang, dict] of Object.entries(TRANSLATIONS)) {
+            if (lang !== 'zh-TW') expect([lang, dict.landing_arena]).toEqual([lang, dict.arena_badge]);
+        }
+        expect(i18nLines(/Agent 基準測試/)).toEqual([]);
+    });
+
     test('the 75-second video is embedded once', () => {
         expect(info.match(/embed\/3X7CWVCtYbk/g)).toHaveLength(1);
     });

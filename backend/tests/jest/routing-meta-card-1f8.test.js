@@ -24,7 +24,6 @@ const path = require('path');
 
 const indexJs = fs.readFileSync(path.join(__dirname, '..', '..', 'index.js'), 'utf8');
 const chatHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'portal', 'chat.html'), 'utf8');
-const i18nJs = fs.readFileSync(path.join(__dirname, '..', '..', 'public', 'shared', 'i18n.js'), 'utf8');
 
 describe('card_1f8 — backend: buildRoutingMeta helper', () => {
     test('module-scope helper exists with the canonical shape', () => {
@@ -134,8 +133,10 @@ describe('card_1f8 — frontend: sender-fallback chip when source unparseable', 
         expect(degradedBlock).toMatch(/chat_routing_to_user/);
     });
 
-    test('i18n key chat_routing_client_derived defined in en + zh + zh-TW', () => {
-        // sanity: same loose match the i18n-check script uses for parity
-        expect(i18nJs.match(/"chat_routing_client_derived"\s*:\s*"[^"]+"/g) || []).toHaveLength(3);
+    test('i18n key chat_routing_client_derived defined in en + zh + zh-TW + zh-CN', () => {
+        const { TRANSLATIONS } = require('./helpers/load-i18n')();
+        for (const lang of ['en', 'zh', 'zh-TW', 'zh-CN']) {
+            expect([lang, typeof TRANSLATIONS[lang].chat_routing_client_derived]).toEqual([lang, 'string']);
+        }
     });
 });

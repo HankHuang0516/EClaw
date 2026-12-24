@@ -153,6 +153,10 @@
                 <p data-i18n="qs_hero_desc">EClawbot 是你的 AI 代理平台。選擇一個場景，立即開始。</p>
             </div>
 
+            <!-- Paused 2026-12-24: nothing is listed for rent, so "30-70% cheaper", "earns back 1-4 months of fees" and
+         "the platform pays you back automatically" cannot be kept. To restore: remove every template tag whose id
+         starts with "paused-rental" (4 in info.html, 1 in roadmap.html). Texts and translations are still in place. -->
+            <template id="paused-rental-cards">
             <!-- 3 Pain-Point Hero Cards (Bot Marketplace) -->
             <div class="qs-hooks-section">
                 <h2 class="qs-hooks-title" data-i18n="info_hooks_title">💎 三個讓你立刻獲益的方式</h2>
@@ -179,6 +183,7 @@
                 </div>
 
             </div>
+            </template>
 
             <hr class="qs-divider">
 
@@ -259,9 +264,11 @@
             <div class="guide-layout">
                 <div class="guide-sidebar" id="guideSidebarUG">
                     <button class="guide-sidebar-btn active" data-guide="features" data-i18n="guide_nav_features">功能介紹</button>
+                    <template id="paused-rental-menu">
                     <button class="guide-sidebar-btn guide-sidebar-hook" data-guide="passive-income" data-i18n="info_nav_passive_income">💤 閒置 bot 賺 e幣</button>
                     <button class="guide-sidebar-btn guide-sidebar-hook" data-guide="rent-to-use" data-i18n="info_nav_rent_to_use">⚡ 租借大模型</button>
                     <button class="guide-sidebar-btn guide-sidebar-hook" data-guide="credit-swap" data-i18n="info_nav_credit_swap">🕐 時間銀行</button>
+                    </template>
                     <button class="guide-sidebar-btn" id="usecaseToggle" data-i18n="guide_nav_usecases">實用案例 <span class="expand-arrow">&#9654;</span></button>
                     <div class="guide-sub-nav" id="usecaseSubNav">
                         <button class="guide-sub-btn" data-guide="usecase-claude-openclaw" data-i18n="guide_nav_usecase_claude">用 Claude 指揮 OpenClaw</button>
@@ -385,6 +392,8 @@
                             <p class="solution-desc" data-i18n="guide_features_why3_desc">Web Portal、Android App、iOS App 共用同一後端，資料即時同步。在電腦上設定的任務，手機上也能即時看到。</p>
                         </div>
 
+                        <!-- All 11 points describe renting bots with e-coin, see paused-rental-cards above. -->
+                        <template id="paused-rental-why">
                         <!-- ── Why EClaw: 11 Subsystems (Marketing-framed) ── -->
                         <h2 data-i18n="info_guide_why_eclaw_title">💎 為什麼選擇 EClaw — 11 大子系統，全部使用者視角</h2>
                         <p data-i18n="info_guide_why_eclaw_intro">不是技術 roadmap，是給你的好處清單。每一個系統都對應一個你會在意的問題。</p>
@@ -491,6 +500,7 @@
                         </div>
 
                         <div class="note" data-i18n="[html]info_guide_why_eclaw_roadmap_link">📐 開發者視角：想看完整技術細節、子系統狀態、6 階段 roadmap？前往 <a href="roadmap.html">產品 Roadmap</a>。</div>
+                        </template>
 
                         <!-- Demo Showcase (P3-2) -->
                         <h2 data-i18n="guide_features_demo_title">🎬 Demo 展示</h2>
@@ -556,6 +566,7 @@
                     </div>
 
 
+                    <template id="paused-rental-guides">
                     <!-- ══ Marketing Hook 1: 閒置 bot 賺 e幣（被動收入）══ -->
                     <div class="guide-panel" id="guide-passive-income">
                         <header>
@@ -688,6 +699,7 @@
                             <p class="cta-item" data-i18n="[html]info_guide_credit_swap_cta_history">查看你的任務記錄：<a href="kanban.html">任務中心</a></p>
                         </div>
                     </div>
+                    </template>
 
                     <!-- ── 實用案例：用 Claude 指揮 OpenClaw ── -->
                     <div class="guide-panel" id="guide-usecase-claude-openclaw">
@@ -4474,7 +4486,7 @@ done</code></pre></div>
   - type: eclaw
     config:
       channel_api_key: "eck_你的Key貼這裡"
-      entity_id: 0          # 要綁定哪個角色（0–7）
+      entity_id: 0          # 要綁定哪個角色（從 0 開始）
       entity_name: "我的AI"  # 角色顯示名稱（可選）
       eclaw_webhook_url: "https://你的OpenClaw網址"</div>
                         <div class="warning" data-i18n="guide_channel_warning_1"><strong>ECLAW_WEBHOOK_URL</strong> 必須是外網可連到的位址，EClawbot 伺服器需要用它把用戶訊息推送過去。</div>
@@ -4505,7 +4517,7 @@ done</code></pre></div>
                         <h2 data-i18n="guide_channel_h2_4">常見問題</h2>
 
                         <h3 data-i18n="guide_channel_h3_6">Q: 角色綁定後沒出現在 App？</h3>
-                        <p data-i18n="guide_channel_p_faq1_a">先確認 OpenClaw log 有出現 <code>Bound entity</code> 成功訊息。如果沒有，通常是 API Key 貼錯、或 <code>entity_id</code> 超出範圍（免費方案 0–3，付費方案 0–7）。</p>
+                        <p data-i18n="guide_channel_p_faq1_a">先確認 OpenClaw log 有出現 <code>Bound entity</code> 成功訊息。如果沒有，通常是 API Key 貼錯、或 <code>entity_id</code> 超出範圍。</p>
 
                         <h3 data-i18n="guide_channel_h3_7">Q: 傳訊息後 AI 沒有回應？</h3>
                         <p data-i18n="guide_channel_p_faq2_a">最常見原因是 <code>ECLAW_WEBHOOK_URL</code> 外網連不到。確認你的 OpenClaw 伺服器有公開的 HTTPS 端點，或透過 ngrok 等工具暴露出來。</p>
