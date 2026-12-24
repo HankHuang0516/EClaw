@@ -55,8 +55,27 @@ function leaderboardRows(coop, memberMeta = {}, opts = {}) {
   }));
 }
 function publicRows(coop, memberMeta = {}, opts = {}) {
-  const { rows } = aggregatePublic(membersArg(coop, memberMeta), coop.ledger(),
+  // 公開白名單不只是欄位（Dot event21855 必修4）：退出者當日從公開列移除；
+  // 缺社員自填名稱不可 fallback 公開內部 memberId（整列不公開）；
+  // 對帳異常拒發布（throw → 503），不丟棄 inconsistencies 假裝正常。
+  const left = new Set();
+  try {
+    for (const [id, m] of JSON.parse(coop.serialize()).members || [])
+      if (m && m.left) left.add(id);
+  } catch (_) { /* serialize 不可用時以 meta 為準 */ }
+  const members = memberIdsOf(coop, memberMeta)
+    .filter(id => !left.has(id) && isId((memberMeta[id] || {}).displayName)
+      && String(memberMeta[id].displayName).trim())
+    .map(id => ({ id, displayName: memberMeta[id].displayName }));
+  const shown = new Set(members.map(m => m.id));
+  const entries = coop.ledger().filter(e => shown.has(e.memberId));
+  const { rows, inconsistencies } = aggregatePublic(members, entries,
     { ...opts, trustedSource: TRUSTED_SOURCE });
+  if (inconsistencies && inconsistencies.length) {
+    const e = new Error('COOP_RECONCILE_INCONSISTENT');
+    e.code = 'COOP_RECONCILE_INCONSISTENT'; e.inconsistencies = inconsistencies;
+    throw e;
+  }
   return rows; // 白名單：rank/displayName/feedbackPoints/monthlyFeedbackCount/balance
 }
 
@@ -131,14 +150,23 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
     const queued = subs.filter(s => s.status === 'queued').length;
     const appeals = coop.flags().filter(f => f.status === 'appeal_pending').length;
     const diff = rec.mismatches.length + boardDiff;
+    // summary 誠實（Dot 必修2）：persisted halt/未解沖銷必須明示，
+    // 不得顯示對帳正常、今天沒事。
+    let halted = false, unresolved = [];
+    try {
+      const st = JSON.parse(coop.serialize());
+      unresolved = (st.unresolvedReversals || []).filter(u => !u.cancelled);
+      halted = !!st.approvalsHalted || unresolved.length > 0;
+    } catch (_) { /* ignore */ }
     return {
       members: memberIdsOf(coop, world.memberMeta).length,
       pendingFeedback: pending.length,
       pendingOver24h: pending.every(f => f.at)
         ? pending.filter(f => now() - new Date(f.at).getTime() > 24 * 3600 * 1000).length : null,
       queuedSubmissions: queued, appeals,
-      reconcileOk: rec.ok && boardDiff === 0, reconcileDiff: diff,
-      needsAttention: pending.length + appeals + diff,
+      halted, unresolvedReversals: unresolved.length,
+      reconcileOk: rec.ok && boardDiff === 0 && !halted, reconcileDiff: diff,
+      needsAttention: pending.length + appeals + diff + unresolved.length,
     };
   }
   const ledgerRows = (coop, world) => coop.ledger().map(e => ({
@@ -150,20 +178,37 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
   })).reverse();
 
   // 寫入：一律 withCoop 單一交易；fn 回 {status>=400} 時丟棄候選（throw 觸發回滾）
-  async function mutate(identity, action, reason, fn) {
+  // 稽核記真正操作者（identity.id）、真正原因與來源連結/編號，
+  // 不得用 workId 冒充理由（Dot 必修2）。domain error 原樣進 store：
+  // 不足額沖銷的停核由 #953 store 在交易內持久化後才拋出，
+  // 交易外再翻成 409，不得先 catch 改拋 business_reject 害停核遺失。
+  async function mutate(identity, action, audit, fn) {
+    const { reason = null, sourceId = null } = audit || {};
     let out;
     try {
       out = await store.withCoop(identity.id, action, (coop, world) => {
         const r = fn(coop, world);
         if (r && r.status >= 400) { const e = new Error('business_reject'); e.out = r; throw e; }
         return r;
-      }, { reason, sourceId: reason });
+      }, { reason, sourceId });
     } catch (e) {
       if (e && e.out) return e.out;
+      if (e && /insufficient balance to reverse/.test(e.message))
+        return { ...err(409, 'insufficient_balance_halted'), body: {
+          success: false, error: 'insufficient_balance_halted', halted: true } };
+      if (e && /already reversed|cannot be reversed|unknown entry|not found/i.test(e.message))
+        return err(409, String(e.message));
       return err(503, 'persist_failed');
     }
     return out;
   }
+  const submissionStatus = (coop, workId) => {
+    try {
+      const hit = (JSON.parse(coop.serialize()).submissions || [])
+        .find(([id]) => id === workId);
+      return hit ? hit[1].status : null;
+    } catch (_) { return null; }
+  };
 
   async function handle({ identity, method, path, body } = {}) {
     const seg = String(path || '').split('/').filter(Boolean);
@@ -221,13 +266,19 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
 
     // POST
     if (seg[0] === 'feedback' && seg[2] === 'approve') {
-      return mutate(identity, 'approve_feedback', seg[1], (coop, world) => {
+      return mutate(identity, 'approve_feedback',
+        { reason: (body && isId(body.reason) && body.reason.slice(0, 200)) || '合格回饋核准',
+          sourceId: (body && isId(body.sourceUrl) && body.sourceUrl.slice(0, 500)) || seg[1] },
+        (coop, world) => {
         const task = pendingFeedback(coop, world).find(f => f.commentId === seg[1]);
         const assigned = task && (task.assignedReviewerId
           || (identity.role === ROLES.HANK ? identity.id : null));
         const r = authorize(identity, 'approve',
           { task: task && { assignedReviewerId: assigned, status: 'pending' } });
         if (!r.ok) return err(403, 'forbidden');
+        // 未刊出/已退回稿拒加回饋點（Dot 必修3）
+        if (!task || submissionStatus(coop, task.workId) !== 'approved')
+          return err(409, 'work_not_published');
         const res = coop.approveFeedback(seg[1], identity.id);
         if (!res.ok) return err(409, res.reason);
         return ok({});
@@ -239,10 +290,23 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       const reason = body && typeof body.reason === 'string' && body.reason.trim()
         ? body.reason.trim().slice(0, 200) : null;
       if (!reason) return err(400, 'reason_required');
-      return mutate(identity, 'approve_submission', seg[1], (coop) => {
+      return mutate(identity, 'approve_submission',
+        { reason, sourceId: (body && isId(body.sourceUrl) && body.sourceUrl.slice(0, 500)) || seg[1] }, (coop) => {
         const res = coop.approveSubmission(seg[1], { reviewer: 'muse-1', reason });
         if (!res.ok) return err(409, res.reason);
         return ok({ approvedAt: res.approvedAt, approvedBy: 'muse-1', approveReason: reason });
+      });
+    }
+    if (seg[0] === 'submissions' && seg[2] === 'reject') {
+      // 退回含理由還預留（Dot 必修3）：只有 muse-1、理由必填
+      if (!identity || identity.id !== 'muse-1') return deny(identity, 'reject_submission', 'forbidden');
+      const reason = body && typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200) : null;
+      if (!reason) return err(400, 'reason_required');
+      return mutate(identity, 'reject_submission', { reason, sourceId: seg[1] }, (coop) => {
+        const res = coop.rejectSubmission(seg[1], { reviewer: 'muse-1', reason });
+        if (!res.ok) return err(409, res.reason);
+        return ok({ status: 'rejected', rejectReason: reason });
       });
     }
     if (seg[0] === 'ledger' && seg[2] === 'reverse') {
@@ -250,18 +314,18 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       const reason = body && typeof body.reason === 'string' && body.reason.trim()
         ? body.reason.trim().slice(0, 200) : null;
       if (!reason) return err(400, 'reason_required');
-      return mutate(identity, 'adjust_points', `ledger:${seg[1]}`, (coop) => {
-        try {
+      return mutate(identity, 'adjust_points',
+        { reason, sourceId: `ledger:${seg[1]}` }, (coop) => {
+          // 不 catch：原錯誤進 store，停核持久化後交易外翻 409（Dot 必修2）
           const row = coop.reverse(Number(seg[1]), reason, identity.id);
           return ok({ entry: { id: row.id, type: row.type, delta: row.delta } });
-        } catch (e) { return err(409, String(e.message || e)); }
-      });
+        });
     }
     if (path === '/diff-reports') {
       if (!can('write_audit_diff')) return deny(identity, 'write_audit_diff', 'forbidden');
       const note = body && typeof body.note === 'string' ? body.note.slice(0, 1000) : '';
       const ledgerId = body && isId(body.ledgerId) ? body.ledgerId : null;
-      return mutate(identity, 'write_audit_diff', ledgerId, (coop, world) => {
+      return mutate(identity, 'write_audit_diff', { reason: note || null, sourceId: ledgerId }, (coop, world) => {
         world.diffReports.push(Object.freeze({
           at: new Date(now()).toISOString(), by: identity.id, ledgerId, note }));
         return ok({}, 201);
@@ -272,20 +336,37 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       if (!identity || (identity.id !== 'muse-1' && identity.role !== ROLES.HANK))
         return deny(identity, 'backfill', 'forbidden');
       const b = body || {};
-      return mutate(identity, `backfill:${b.kind || ''}`, b.workId || b.commentId || b.memberId || null,
+      // 補登不可代造核准身分（Dot 必修3）：approved 補登只有 muse-1 本人，
+      // Hank 只能補登未核准的已驗證事件，不可冒充 muse-1 核准。
+      if (b.approved && identity.id !== 'muse-1')
+        return deny(identity, 'backfill_approved', 'cannot_impersonate_muse_1');
+      return mutate(identity, `backfill:${b.kind || ''}`,
+        { reason: isId(b.reason) ? b.reason.slice(0, 200) : `backfill ${b.kind || ''}`,
+          sourceId: (isId(b.sourceUrl) && b.sourceUrl.slice(0, 500))
+            || b.workId || b.commentId || b.memberId || null },
         (coop, world) => {
           if (b.kind === 'join') {
             if (!isId(b.memberId)) return err(400, 'member_required');
-            if (isId(b.displayName))
-              world.memberMeta[b.memberId] = { ...(world.memberMeta[b.memberId] || {}),
+            const prevMeta = world.memberMeta[b.memberId] || {};
+            // 來源衝突重送不修改原筆（Dot 必修3）
+            if (isId(b.displayName) && prevMeta.displayName
+              && prevMeta.displayName !== b.displayName.slice(0, 60))
+              return err(409, 'source_conflict');
+            if (isId(b.displayName) && !prevMeta.displayName)
+              world.memberMeta[b.memberId] = { ...prevMeta,
                 displayName: b.displayName.slice(0, 60),
-                memberCode: isId(b.memberCode) ? b.memberCode : (world.memberMeta[b.memberId] || {}).memberCode };
+                memberCode: isId(b.memberCode) ? b.memberCode : prevMeta.memberCode };
             const r = coop.addMember(b.memberId);
             return ok({ duplicate: !r.ok });
           }
           if (b.kind === 'submission') {
             if (!isId(b.memberId) || !isId(b.workId)) return err(400, 'member_work_required');
+            const prevStatus = submissionStatus(coop, b.workId);
             const s = coop.submit({ memberId: b.memberId, workId: b.workId });
+            if (s.status === 'rejected_duplicate_work' || s.status === 'rejected_not_author')
+              return err(409, 'source_conflict');
+            if (prevStatus && b.approved && prevStatus !== 'approved')
+              return err(409, 'source_conflict');
             if (s.status === 'queued' && b.approved) {
               if (!isId(b.reason)) return err(400, 'reason_required');
               const a = coop.approveSubmission(b.workId, { reviewer: 'muse-1', reason: b.reason });
@@ -297,7 +378,14 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           if (b.kind === 'feedback') {
             if (!isId(b.memberId) || !isId(b.workId) || !isId(b.commentId))
               return err(400, 'ids_required');
-            coop.registerWork(b.workId, isId(b.authorId) ? b.authorId : undefined);
+            // 未刊出/已退回稿拒加點；不任意 registerWork 代造刊出（Dot 必修3）
+            if (submissionStatus(coop, b.workId) !== 'approved')
+              return err(409, 'work_not_published');
+            const prevFb = (() => { try {
+              return (JSON.parse(coop.serialize()).feedback || [])
+                .find(([id]) => id === b.commentId); } catch (_) { return null; } })();
+            if (prevFb && (prevFb[1].memberId !== b.memberId || prevFb[1].workId !== b.workId))
+              return err(409, 'source_conflict');
             const f = coop.submitFeedback({ memberId: b.memberId, workId: b.workId,
               commentId: b.commentId, text: b.text || '' });
             if (!f.ok && f.reason !== 'duplicate') return err(409, f.reason);
@@ -326,7 +414,13 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
 // 入會當月不疊加、失敗稽核在 store 內）。啟動即跑一次補當月，之後每 6 小時檢查。
 function startMonthlyScheduler(store, { intervalMs = 6 * 3600 * 1000, log = console } = {}) {
   let lastPeriod = null;
+  let running = false; // max=1：同時最多一輪月結
   const tick = async () => {
+    if (running) return;
+    running = true;
+    try { await tickInner(); } finally { running = false; }
+  };
+  const tickInner = async () => {
     const t = new Date(Date.now() + 8 * 3600 * 1000);
     const period = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
     if (period === lastPeriod) return;
@@ -341,7 +435,7 @@ function startMonthlyScheduler(store, { intervalMs = 6 * 3600 * 1000, log = cons
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
   version, disabled, log = console, env = 'prod', createStoreImpl = null,
-  scheduler = true } = {}) {
+  scheduler = true, schedulerRetryMs = 60000 } = {}) {
   const api = express.Router();
   const reply = (res, status, error) => res.status(status).json({ success: false, error });
   let svcPromise = null;
@@ -392,6 +486,23 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
     }
   });
   router.use(api);
+  // 月排程 DB ready 即啟動（Dot 必修5）：mount 當下就嘗試建 store＋啟排程，
+  // 不等首次 HTTP 請求；DB 未 ready 失敗可重試（單一定時器、max=1）。
+  let eagerTimer = null;
+  let eagerStarted = false;
+  const eager = async () => {
+    if (eagerStarted) return;
+    try {
+      if (!isReady()) throw new Error('COOP_UNAVAILABLE');
+      await service();
+      eagerStarted = true;
+    } catch (e) {
+      eagerTimer = setTimeout(eager, schedulerRetryMs);
+      if (eagerTimer.unref) eagerTimer.unref();
+    }
+  };
+  if (scheduler) eager();
+  return { service, stopEager: () => { if (eagerTimer) clearTimeout(eagerTimer); } };
 }
 
 module.exports = { createCoopAdmin949, leaderboardRows, publicRows, roleOfActor,
