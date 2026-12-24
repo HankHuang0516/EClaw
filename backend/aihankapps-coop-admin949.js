@@ -14,14 +14,14 @@
 //   每次操作前向 store.load() 取已提交最新世界（不捕捉舊 store.coop 快取），
 //   store.persist 重建 coop 物件也不遺失下一次 mutation。
 // 正式 mount 從同一持久帳本載入 memberMeta/assignments（store.load 世界），
-// 與 #945 同一彙總契約完整世界逐會員對帳（aggregateInternal 全員全流水）。
+// 與 #945 同一彙總契約完整世界逐會員對帳（aggregatePublic 全員全流水）。
 // 邊界：不建社團/不加入/不收費/不註冊金流/不對外發文/不新增憑證；測試假資料。
 
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { createCoop } = require('./muse-coop/points');
-const { aggregateInternal, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
+const { aggregatePublic, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
 const isId = (v) => typeof v === 'string' && v.length > 0;
@@ -42,12 +42,15 @@ const identityOfActor = (actor) => {
 // 公開總榜（#945）同一彙總契約：直接用 #945 aggregateInternal（台北月份、
 // 沖銷取消原回饋、入會沖銷不扣回饋賺點），完整世界一次彙總，不另寫算法。
 function leaderboardRows(coop, memberMeta = {}, opts = {}) {
-  const members = memberIdsOf(coop, memberMeta).map(id => ({
-    id, displayName: (memberMeta[id] || {}).displayName || id,
-  }));
-  const { rows } = aggregateInternal(members, coop.ledger(), { ...opts, trustedSource: TRUSTED_SOURCE });
+  // 完整世界一次彙總（全員＋全流水），不用逐人分開跑；aggregatePublic
+  // 公開列不含穩定 ID，內部以 displayName 欄位帶穩定 ID 對映回會員
+  // （僅本函式內部使用、不對外發布），同名會員不串帳。
+  const members = memberIdsOf(coop, memberMeta).map(id => ({ id, displayName: id }));
+  const { rows } = aggregatePublic(members, coop.ledger(), { ...opts, trustedSource: TRUSTED_SOURCE });
   return rows.map(r => ({
-    memberId: r.rawId, displayName: r.displayName, points: r.balance,
+    memberId: r.displayName,
+    displayName: (memberMeta[r.displayName] || {}).displayName || r.displayName,
+    points: r.balance,
     earned: r.feedbackPoints, monthFeedback: r.monthlyFeedbackCount,
   }));
 }
