@@ -28,8 +28,12 @@ describe('#956 coop member identity wording (H corrected)', () => {
     expect(rules).toContain('代操作須符合平台允許方式');
   });
 
-  test('join month is 30 points total, not another 30 on top', () => {
-    expect(leaderboard).toContain('入會當月就是這 30 點，不另外再加 30 點');
+  test('join month points come from rules config, not stacked by default', () => {
+    // #963 Dot 退修：總榜點數改同設定來源，入會當月不疊加由 stackJoinMonth 生成
+    expect(leaderboard).toContain('data-rule="joinPoints"');
+    expect(leaderboard).toContain('data-rule-text="stackJoinMonth"');
+    expect(leaderboard).toContain('入會當月不疊加');
+    expect(leaderboard).not.toContain('入會當月就是這 30 點');
   });
 
   test('old wording remains nowhere on leaderboard or portfolio copy', () => {
