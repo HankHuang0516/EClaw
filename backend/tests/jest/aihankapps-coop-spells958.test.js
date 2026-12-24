@@ -77,7 +77,8 @@ describe('#958 coop spells', () => {
     expect(html).toContain('coop-spells.js');
     // 總榜回歸：原區塊還在
     expect(html).toContain('點數總榜');
-    expect(html).toContain('總榜正在接資料');
+    expect(html).toContain('還沒有人上榜');
+    expect(html).not.toMatch(/接資料|殘缺/);
   });
   test('Dot 退修：平台允許方式與獨立貼用停手條件', () => {
     const s = buildSpells(fake);

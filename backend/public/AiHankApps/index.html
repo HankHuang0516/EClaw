@@ -538,7 +538,7 @@
         </div>
       </div>
 
-      <footer>更新：2026-11-02</footer>
+      <footer id="catalogUpdated"></footer>
     </main>
 
     <script>
@@ -983,14 +983,14 @@
     "iconText": "認字",
     "icon": "icons/store-chinesewords-decd3cf32eea.png",
     "category": "教育",
-    "desc": "6～7 歲小朋友自己玩的認字遊戲：看筆順、照著寫、拼詞拼句、小測驗、故事書。Beta 先開放一年級上、下學期。",
+    "desc": "跟著課本學寫字：看筆順、照著寫、拼詞拼句，最後還有小測驗和故事書。一到六年級都能玩，有南一、翰林版，康軒版先開放一年級。",
     "source": "Web",
     "communityId": "chinesewords",
     "webUrl": "https://eclawbot.com/AiHankApps/chinesewords/",
     "publicWeb": true,
-    "webStatus": "開發中",
-    "checkedAt": "2026-12-14T17:30:00.000Z",
-    "webCheckedAt": "2026-12-14T17:30:00.000Z"
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T10:00:00.000Z",
+    "webCheckedAt": "2026-12-24T10:00:00.000Z"
   },
   {
     "name": "幼稚園ㄅㄆㄇ",
@@ -1002,13 +1002,15 @@
     "communityId": "bpmf",
     "webUrl": "https://eclawbot.com/AiHankApps/bpmf/",
     "publicWeb": true,
-    "webStatus": "開發中",
-    "checkedAt": "2026-12-15T07:30:37.000Z",
-    "webCheckedAt": "2026-12-15T07:30:37.000Z"
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T10:00:00.000Z",
+    "webCheckedAt": "2026-12-24T10:00:00.000Z"
   },
   {
     "name": "反詐觀察紀錄",
     "iconText": "反詐",
+    "icon": "icons/store-scam-records-6997b4b1419c.png",
+    "promo": "promo/scam-records-153d8649a286.jpg",
     "category": "公益",
     "desc": "查找公開的可疑交易案例、查看證據與警訊，也能回報或申請更正。",
     "source": "Web",
@@ -1021,6 +1023,8 @@
   {
     "name": "湊十實驗室",
     "iconText": "湊十",
+    "icon": "icons/store-ten-lab-ba202085723d.png",
+    "promo": "promo/ten-lab-bc90723f7265.jpg",
     "category": "教育",
     "desc": "一二年級十進位加法遊戲：拖曳或點選圓點湊滿十，合成十棒飛到十位，老師配音念題目。",
     "source": "Web",
@@ -1028,26 +1032,32 @@
     "webUrl": "https://eclawbot.com/AiHankApps/ten-lab/",
     "publicWeb": true,
     "webStatus": "開發中",
-    "checkedAt": "2026-12-23T15:50:00.000Z",
+    "checkedAt": "2026-12-24T09:55:00.000Z",
     "webCheckedAt": "2026-12-23T15:50:00.000Z"
   },
   {
     "name": "Muse 共好圈",
     "iconText": "共好",
+    "icon": "icons/store-coop-0b627762bfc4.png",
+    "promo": "promo/coop-cd5dc672b62d.jpg",
     "category": "社群",
-    "desc": "非官方社群公開點數總榜與規章正本：所有會員都上榜，排名看回饋別人賺到的點數，用社員名稱搜尋看自己的點數，不用密碼。規章：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/",
+    "desc": "發了文卻沒人看？跟也在做粉專的人互相看作品、留具體的回饋，沒空還能請你的 Muse 幫忙。每月 0.9 美金，先看規章再決定，第一批收 20 位。非官方社群。",
     "source": "Web",
     "communityId": "coop-leaderboard",
     "webUrl": "https://eclawbot.com/AiHankApps/coop-leaderboard/",
     "publicWeb": true,
-    "webStatus": "開發中",
-    "checkedAt": "2026-12-24T02:35:00.000Z",
-    "webCheckedAt": "2026-12-24T02:35:00.000Z"
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T09:55:00.000Z",
+    "webCheckedAt": "2026-12-24T09:55:00.000Z",
+    "releaseDate": "2026-12-24"
   }
 ];
 
       const grid = document.getElementById('appGrid');
       const emptyState = document.getElementById('emptyState');
+      // 頁尾日期用資料裡最新的核對日（以前寫死在頁面上，停在 2026-11-02）
+      const latestCheck = Math.max(...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
+      document.getElementById('catalogUpdated').textContent = `更新：${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck))}`;
       const chips = document.getElementById('categoryChips');
       const searchInput = document.getElementById('searchInput');
       const sortSelect = document.getElementById('sortSelect');
@@ -1244,7 +1254,12 @@
         meta.className = 'meta';
         const developing = app.webStatus === '開發中' || Boolean((app.googlePackage || app.iosId) && !app.publicGoogle && !app.publicApple);
         meta.textContent = `${app.category} ・ ${app.source}${developing ? ' ・ 開發中' : ''}`;
-        if (app.releaseDate) meta.textContent += ` ・ 上線日 ${app.releaseDate}`;
+        if (app.releaseDate) {
+          const date = document.createElement('span');
+          date.style.whiteSpace = 'nowrap';
+          date.textContent = `上線日 ${app.releaseDate}`;
+          meta.append(' ・ ', date);
+        }
 
         textWrap.appendChild(title);
         textWrap.appendChild(meta);
@@ -1274,21 +1289,20 @@
             head.appendChild(actions);
           }
           websiteActions.forEach(link => actions.appendChild(link));
+          if (app.communityId === 'coop-leaderboard') {
+            const rulesLink = document.createElement('a');
+            rulesLink.className = 'guide-link coop-rules-link';
+            rulesLink.href = 'coop-leaderboard/rules/';
+            rulesLink.textContent = '先看規章';
+            rulesLink.setAttribute('aria-label', 'Muse 共好圈：先看規章');
+            actions.appendChild(rulesLink);
+          }
           card.classList.add('has-intro-link');
         }
 
         const desc = document.createElement('p');
         desc.className = 'desc';
         desc.textContent = app.desc;
-        if (app.communityId === 'coop-leaderboard') {
-          const rulesLink = document.createElement('a');
-          rulesLink.className = 'guide-link coop-rules-link';
-          rulesLink.href = 'coop-leaderboard/rules/';
-          rulesLink.textContent = '看規章正本';
-          rulesLink.setAttribute('aria-label', 'Muse 共好圈：看規章正本');
-          desc.appendChild(document.createTextNode(' '));
-          desc.appendChild(rulesLink);
-        }
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';
@@ -1383,7 +1397,7 @@
     </script>
     <script src="gift-campaigns.js?v=5c79f4fb5352"></script>
     <script src="gift-sidebar.js?v=gift-eligibility-20261118"></script>
-    <script src="community-v6.js?v=store-metadata-20261115"></script>
+    <script src="community-v6.js?v=promo-20261224"></script>
     <div class="portfolio-shortcuts" style="position:fixed;right:22px;bottom:22px;z-index:9999;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100% - 44px)">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
     <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>

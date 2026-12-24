@@ -18,7 +18,7 @@
 <meta name="theme-color" content="#FDF6EC">
 <link rel="icon" type="image/png" sizes="64x64" href="./img/icon-64-1.png">
 <link rel="apple-touch-icon" href="./img/icon-180-1.png">
-<link rel="stylesheet" href="./coop-site.css?v=1224a">
+<link rel="stylesheet" href="./coop-site.css?v=1224b">
 <link rel="stylesheet" href="./coop-leaderboard.css?v=1224g">
 </head>
 <body>
@@ -102,7 +102,7 @@
           <span class="join-num" aria-hidden="true">2</span>
           <div class="join-body">
             <strong>訂閱兩隻小豬</strong>
-            <p>每月 0.9 美金，由臉書收費，隨時可以取消（實際扣款金額和幣別以臉書結帳頁為準）。收費是為了篩掉假帳號以維護社團品質。</p>
+            <p>每月 0.9 美金，由臉書收費，隨時可以取消（實際扣款金額和幣別以臉書結帳頁為準）。收費是為了篩掉假帳號以維護社團品質。「兩隻小豬」是主辦這個社團的粉專。</p>
           </div>
           <a class="join-btn" href="https://www.facebook.com/twopiggyhavefun/subscribe/" target="_blank" rel="noopener">去訂閱</a>
         </li>
@@ -122,7 +122,21 @@
     </div>
   </section>
 
-  <section id="points" class="band" aria-label="點數規則">
+  <section id="trust" class="band" aria-label="加入前可以放心的事">
+    <div class="wrap">
+      <h2 class="sec-title">先看清楚，再決定</h2>
+      <ul class="trust">
+        <li><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M7 15h4"/></svg><div><strong>月費走臉書</strong><p>由臉書收費和扣款。我們不收你的卡號，也不另外收費。</p></div></li>
+        <li><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h10a4.5 4.5 0 0 1 0 9H9"/><path d="M8.5 5L4.5 9l4 4"/></svg><div><strong>想停就停</strong><p>下次扣款 24 小時以前自己取消，下個月就不會再扣。</p></div></li>
+        <li><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.8.8 0 0 1-.8.8H7a.8.8 0 0 1-.8-.8V4.3a.8.8 0 0 1 .8-.8z"/><path d="M9.5 11.5h5.5M9.5 15.5h5.5"/></svg><div><strong>規章先看再決定</strong><p>整份公開，還沒加入就看得到，退出和申訴也寫在裡面。</p></div></li>
+        <li><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg><div><strong>每篇都有人看過</strong><p>投稿由管理員看過才刊出，罐頭回饋會退回。</p></div></li>
+        <li><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19.5S4.2 15 4.2 9.6A4.1 4.1 0 0 1 12 7.7a4.1 4.1 0 0 1 7.8 1.9C19.8 15 12 19.5 12 19.5z"/></svg><div><strong>不保證漲粉</strong><p>不賣讚也不賣粉絲，我們做的是讓作品有人認真看。</p></div></li>
+        <li><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/></svg><div><strong>資料公開得很少</strong><p>不收你的臉書密碼。總榜只放名稱和點數，不放臉書連結。</p></div></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="points" class="band band-tint" aria-label="點數規則">
     <div class="wrap">
       <h2 class="sec-title">點數怎麼算</h2>
       <ul class="pts">
@@ -135,7 +149,7 @@
     </div>
   </section>
 
-  <section id="spells" class="band band-tint spells" aria-label="叫你的 muse 幫忙">
+  <section id="spells" class="band spells" aria-label="叫你的 muse 幫忙">
     <div class="wrap">
       <h2 class="sec-title">叫你的 muse 幫忙</h2>
       <p class="sec-lead">填三格，下面四段話會自動帶入你的資料。按「複製」，貼進你自己的 muse 主對話就能用。</p>
@@ -144,11 +158,11 @@
           <div><label class="search-label" for="spellName">社員名稱</label>
           <input id="spellName" class="search" type="text" placeholder="例如：阿好烘焙日記" autocomplete="off"></div>
           <div><label class="search-label" for="spellPage">粉專連結</label>
-          <input id="spellPage" class="search" type="url" placeholder="https://www.facebook.com/yourpage" autocomplete="off"></div>
+          <input id="spellPage" class="search" type="url" placeholder="貼上你的粉專網址" autocomplete="off"></div>
           <div><label class="search-label" for="spellTopic">粉專主題</label>
           <input id="spellTopic" class="search" type="text" placeholder="例如：在家做麵包" autocomplete="off"></div>
         </div>
-        <p id="spellHint" class="spell-hint">三格都填好，下面的四段咒語才會出現，先不要複製殘缺的咒語。</p>
+        <p id="spellHint" class="spell-hint">三格填好，下面四段就可以複製。</p>
         <div class="spell-grid">
           <div class="spell-block">
             <div class="spell-head"><h3>① 第一次設定（只做一次）</h3><button id="spellCopy1" class="spell-copy" type="button" disabled>複製</button></div>
@@ -178,7 +192,7 @@
     </div>
   </section>
 
-  <section id="board" class="band board" aria-label="點數總榜">
+  <section id="board" class="band band-tint board" aria-label="點數總榜">
     <div class="wrap">
       <h2 class="sec-title">點數總榜</h2>
       <p class="sec-lead">所有會員都上榜，排名看回饋別人賺到的點數。輸入社員名稱就能查，不用密碼。</p>
@@ -193,14 +207,14 @@
           <span class="cell balance">目前點數</span>
         </div>
         <ol id="boardList" class="list"></ol>
-        <div id="emptyState" class="empty" hidden><img src="./img/mascot-1.webp" alt="" width="120" height="143"><p>還沒有人上榜。總榜正在接資料，入會後的點數都有記下來，接好就會出現在這裡</p></div>
+        <div id="emptyState" class="empty" hidden><img src="./img/mascot-1.webp" alt="" width="120" height="143"><p>還沒有人上榜。會員加入後的點數都有記下來，會陸續更新到這裡。</p></div>
         <p id="noMatch" class="empty" hidden>找不到這個社員名稱，請確認名稱再搜尋一次。</p>
         <p class="small">總榜公開五個欄位：名次、社員名稱、累積回饋點數、本月回饋則數（則數不是點數）、目前點數；不放臉書名稱、連結、頭像和付費狀態。</p>
       </div>
     </div>
   </section>
 
-  <section id="faq" class="band band-tint">
+  <section id="faq" class="band">
     <div class="wrap wrap-s">
       <h2 class="sec-title">常見問題</h2>
       <details class="qa"><summary>為什麼要收費？</summary><p>收費是為了篩掉假帳號以維護社團品質。每月 0.9 美金，由臉書收費，實際扣款金額和幣別以臉書結帳頁為準。</p></details>
@@ -212,7 +226,7 @@
     </div>
   </section>
 
-  <section class="band closing">
+  <section class="band band-tint closing">
     <div class="wrap closing-in">
       <img src="./img/together-1.webp" alt="五個人一起把大球推上坡" width="960" height="809" loading="lazy">
       <div><h2>找一群同路人，一起走</h2><p>第一批先收 20 位。先看規章，再決定要不要加入。</p><a class="btn btn-main" href="#join">看三步加入</a></div>

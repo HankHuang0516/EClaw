@@ -39,6 +39,10 @@ for(const app of catalog.apps){
  if((app.publicGoogle||app.publicApple)&&!row.introUrl)errors.push('Public APP has no introduction: '+app.communityId);
  if(app.publicWeb===true&&!/^https:\/\//.test(app.webUrl||''))errors.push('Public Web entry missing HTTPS: '+app.communityId);
  if(app.publicWebsite===true&&!/^https:\/\//.test(app.officialUrl||''))errors.push('Official website missing HTTPS: '+app.communityId);
+ // 12/24 需求方：「沒圖又介紹的好爛 真的該檢討」（Muse 共好圈那張沒圖示、介紹塞一長串網址）→ 上作品集的每張卡都要有圖示；介紹是給人看的，不放網址、不超過 100 字
+ if(!app.icon)errors.push('APP has no icon: '+app.communityId);
+ if(/https?:\/\//i.test(app.desc||''))errors.push('Description contains a raw URL: '+app.communityId);
+ if(!app.desc||[...app.desc].length>100)errors.push('Description missing or longer than 100 characters: '+app.communityId);
  for(const key of ['icon','promo'])if(app[key]&&!/^https?:/.test(app[key]))await exists(join(root,app[key]),'catalog '+key);
  if(row.introUrl){const u=new URL(row.introUrl);if(u.origin==='https://eclawbot.com'&&u.pathname.toLowerCase().startsWith('/aihankapps/'))await checkHtml(join(root,u.pathname.slice('/AiHankApps/'.length),'index.html'));}
 }
