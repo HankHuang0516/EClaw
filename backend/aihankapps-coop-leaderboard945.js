@@ -3,8 +3,10 @@
  * 看板 #945 伺服器端唯讀彙總契約（Dot 必修1-3、5；複審必修1-3）。
  * 同一本帳 = #937 backend/muse-coop/points.js 的 append-only 流水：
  * id / memberId / type（grant|feedback|reserve|release|spend|refund|reversal）
- * / delta / at，沖銷以 reverses 指回原筆。#937 尚未通過，本模組只定契約＋假資料
- * 對照，不宣稱正式整合已驗；正式串接等 #937 通過後由伺服器呼叫本模組。
+ * / delta / at，沖銷以 reverses 指回原筆。#937 已合併（9b44ab006）：
+ * publicRowsFromCoop 直接讀同一 coop 實例的 ledger() 與 balance() 逐會員
+ * 對帳（假資料驗證）；router 未掛載、無真實會員資料，正式頁在伺服器注入
+ * 公開列前仍為空榜，不宣稱正式站已上線。
  *
  * ID 契約（複審必修1）：#937 實際支援字串 ID。會員 id、流水 id、memberId、
  * reverses 一律接受正整數或非空字串，統一正規化為字串鍵（1 與 '1' 視為同一
@@ -208,10 +210,28 @@ function reconcilePublic(members, entries, balanceOf, opts = {}) {
   return { ok: mismatches.length === 0 && inconsistencies.length === 0, mismatches, inconsistencies, rows: publicRows };
 }
 
+// 同一本帳本串接（#937 已合併）：只讀同一 coop 實例的 ledger() 流水與
+// balance()（available+reserved）逐會員對帳，不另抄一份帳；members 為伺服器
+// 提供的穩定 ID＋社員自填名稱。對帳或壞資料有異常時不發布錯帳（rows 空），
+// 異常只回伺服器端；公開列仍只名次/自填名稱/三數字。
+function publicRowsFromCoop(coop, members, opts = {}) {
+  if (!coop || typeof coop.ledger !== 'function' || typeof coop.balance !== 'function') {
+    return { ok: false, rows: [], mismatches: [], inconsistencies: [{ kind: 'bad_coop', detail: 'ledger/balance required' }] };
+  }
+  const entries = coop.ledger();
+  const balanceOf = (id) => {
+    const b = coop.balance(id) || {};
+    return (b.available || 0) + (b.reserved || 0);
+  };
+  const r = reconcilePublic(members, entries, balanceOf, { ...opts, trustedSource: TRUSTED });
+  if (!r.ok) return { ok: false, rows: [], mismatches: r.mismatches, inconsistencies: r.inconsistencies };
+  return { ok: true, rows: r.rows, mismatches: [], inconsistencies: [] };
+}
+
 function searchPublic(rows, query) {
   const q = String(query || '').trim().toLowerCase();
   if (!q) return rows.slice();
   return rows.filter((r) => r.displayName.toLowerCase().includes(q));
 }
 
-module.exports = { POINTS, TRUSTED_SOURCE: TRUSTED, aggregatePublic, reconcilePublic, searchPublic };
+module.exports = { POINTS, TRUSTED_SOURCE: TRUSTED, aggregatePublic, reconcilePublic, publicRowsFromCoop, searchPublic };
