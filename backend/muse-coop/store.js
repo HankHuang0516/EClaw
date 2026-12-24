@@ -30,12 +30,12 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     if(mism.length)throw new Error('halted: state_entries_mismatch '+JSON.stringify(mism));
   }
   async function withCoop(actor,action,fn,{reason=null,sourceId=null}={}){
-    const client=await pool.connect();let released=false;
+    const client=await pool.connect();let released=false;let coopRef=null;
     try{
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['muse-coop:'+env]);
       const cur=await client.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
-      const coop=createCoop(cur.rows[0]?JSON.stringify(cur.rows[0].state):undefined,config);
+      const coop=createCoop(cur.rows[0]?JSON.stringify(cur.rows[0].state):undefined,config);coopRef=coop;
       await assertMirror(client,coop);
       const result=fn(coop);
       if(result&&typeof result.then==='function')throw new Error('fn must be sync');
@@ -59,7 +59,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     }finally{if(!released)client.release();}
   }
   async function verifiedRead(source){
-    const client=await pool.connect();let released=false;
+    const client=await pool.connect();let released=false;let coopRef=null;
     try{
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',['muse-coop:'+env]);

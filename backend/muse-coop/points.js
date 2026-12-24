@@ -182,6 +182,19 @@ function createCoop(saved, config = {}) {
       queue.push(workId);
       return { status: 'queued' };
     },
+    approveSubmission(workId, { reviewer, reason, at } = {}) {
+      const s = submissions.get(workId);
+      if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
+      if (reviewer !== 'muse-1') return { ok: false, reason: 'reviewer_must_be_muse_1' };
+      if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
+      const cost = s.cost ?? COST;
+      if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'insufficient_reserved' };
+      s.status = 'approved'; s.approvedBy = reviewer; s.approveReason = reason || null;
+      s.approvedAt = at || new Date().toISOString();
+      const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
+      append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
+      return { ok: true, status: 'approved', approvedBy: reviewer, approvedAt: s.approvedAt };
+    },
     assignReviewers(workId, reviewerIds) {
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { status: s ? s.status : 'not_found' };
