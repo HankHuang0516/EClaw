@@ -58,6 +58,18 @@
         + '<p>可用 ' + m.available + ' 點 · 預留 ' + m.reserved + ' 點 · 回饋賺 ' + m.earned + ' 點</p>'
         + (m.entries || []).map(ledgerCard).join('') + '</section>';
     }
+    var subs = d.submissions || [];
+    if (subs.length) {
+      html += '<h3>投稿（muse-1 看過即可刊出）</h3>' + subs.map(function (x) {
+        var line = x.status === 'approved'
+          ? '已刊出・muse-1 看過 ' + esc(String(x.approvedAt || '').slice(0, 16).replace('T', ' '))
+            + (x.approveReason ? '・理由：' + esc(x.approveReason) : '')
+          : x.status === 'queued' ? '等 muse-1 看過'
+          : x.status === 'rejected' ? '未刊出' + (x.rejectReason ? '・' + esc(x.rejectReason) : '') : esc(x.status);
+        return '<div class="coop-card"><div><b>' + esc(x.displayName) + '</b> ' + esc(x.workId) + '</div>'
+          + '<div class="coop-meta">' + line + '</div></div>';
+      }).join('');
+    }
     html += '<h3>流水帳（每筆一張卡，不橫向捲動）</h3><div class="coop-ledger">' + d.ledger.map(ledgerCard).join('') + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-member]').forEach(function (b) {
@@ -71,9 +83,9 @@
     if (t) t.addEventListener('click', function () { state.showNormal = !state.showNormal; render(el); });
   }
   function load(el) {
-    Promise.all([api('/summary'), api('/roster'), api('/ledger')]).then(function (rs) {
+    Promise.all([api('/summary'), api('/roster'), api('/ledger'), api('/submissions')]).then(function (rs) {
       if (rs[0].status !== 200) { state.data = { error: '這個身分看不到管理總表（後端已擋下）。' }; render(el); return; }
-      state.data = { role: rs[0].body.role, summary: rs[0].body.summary, members: rs[1].body.members || [], ledger: rs[2].body.ledger || [] };
+      state.data = { role: rs[0].body.role, summary: rs[0].body.summary, members: rs[1].body.members || [], ledger: rs[2].body.ledger || [], submissions: rs[3].body.submissions || [] };
       render(el);
     }).catch(function () { state.data = { error: '載入失敗，請重新整理。' }; render(el); });
   }
