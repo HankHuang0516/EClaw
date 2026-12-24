@@ -396,8 +396,11 @@
       const cum = ls.cumulative && ls.cumulative.count !== null ? ls.cumulative.count : null;
       text('m-total', cum !== null ? n(cum) : '—', (ls.cumulative && ls.cumulative.from ? '自 ' + formatTime(ls.cumulative.from, 'day') + ' 起' : '') + (ls.latestFirstPublishAt ? ' · 最近一件 ' + ago(ls.latestFirstPublishAt) : ''), cum === null);
       const today = ls.today && ls.today.count !== null ? ls.today.count : null;
-      text('m-listed', today !== null ? n(today) : '—', (ls.yesterday && ls.yesterday.count !== null ? '昨日 ' + n(ls.yesterday.count) + ' 件' : '') + (ls.perHour24h !== null ? ' · 近 24 小時每小時 ' + ls.perHour24h + ' 件' : '') + (ls.targetPerHour ? '（目標 ' + ls.targetPerHour + '）' : ''), today === null);
-      text('m-visible', ls.publiclyVisible !== null ? n(ls.publiclyVisible) : '—', (ls.records && ls.records.published !== null ? '已公開紀錄 ' + n(ls.records.published) : '') + (ls.waitingToPublish !== null ? ' · 等待公開 ' + n(ls.waitingToPublish) : ''), ls.publiclyVisible === null);
+      text('m-listed', today !== null ? n(today) : '—', (ls.yesterday && ls.yesterday.count !== null ? '昨日 ' + n(ls.yesterday.count) + ' 件' : '') + (ls.perHour24h !== null ? ' · 近 24 小時平均每小時 ' + n(Math.round(ls.perHour24h)) + ' 件' : '') + (ls.targetPerHour ? '（目標 ' + ls.targetPerHour + '）' : ''), today === null);
+      // The search-visible count is missing when its check did not finish: the published count then leads, under its own name.
+      const published = ls.records && ls.records.published !== null ? ls.records.published : null, byPublished = ls.publiclyVisible === null && published !== null;
+      $('#m-visible-label').textContent = byPublished ? '已公開商品' : '公開可見商品';
+      text('m-visible', n(byPublished ? published : ls.publiclyVisible), [!byPublished && published !== null ? '已公開紀錄 ' + n(published) : '', ls.waitingToPublish !== null ? '等待公開 ' + n(ls.waitingToPublish) : ''].filter(Boolean).join(' · '), ls.publiclyVisible === null && !byPublished);
     } else { text('m-total', '尚無資料', '', true); text('m-listed', '尚無資料', '', true); text('m-visible', '尚無資料', '', true); }
     // The AI work card: the biggest known total leads, the next ones follow in the note.
     const work = Object.entries(totals).map(([id, t]) => ({ id, metric: id.split('.')[2], total: t.knownTotalLowerBound, complete: t.isCompleteHistory, last: t.lastCompletedAt })).filter(w => w.total !== null && w.total !== undefined).sort((a, b) => b.total - a.total);
@@ -405,14 +408,14 @@
       // After the biggest total, the ones a visitor cares about: CP evaluations, people matched, price lookups, chat.
       const WANT = ['retail_cp_evaluated', 'photos_matched', 'retail_lookups_completed', 'chat_turns_inferred', 'images_recognized'];
       const lead = work[0], rest = work.slice(1).filter(w => w.total > 0 && WANT.includes(w.metric)).sort((a, b) => WANT.indexOf(a.metric) - WANT.indexOf(b.metric)).slice(0, 3);
-      text('m-work', (lead.complete ? '' : '≥ ') + n(lead.total), (WORK_SHORT[lead.metric] || lead.metric) + (rest.length ? ' · ' + rest.map(w => (WORK_SHORT[w.metric] || w.metric) + ' ' + (w.complete ? '' : '≥') + n(w.total)).join(' · ') : '') + (lead.last ? ' · 最近完成 ' + ago(lead.last) : ''));
+      text('m-work', (lead.complete ? '' : '≥ ') + n(lead.total), '以上是' + (WORK_SHORT[lead.metric] || lead.metric) + (rest.length ? ' · 另有 ' + rest.map(w => (WORK_SHORT[w.metric] || w.metric) + ' ' + (w.complete ? '' : '≥') + n(w.total)).join(' · ') : '') + (lead.last ? ' · 最近完成 ' + ago(lead.last) : ''));
     } else text('m-work', '尚無資料', '監控尚未回報工作量', true);
     if (st) {
       const measured = st.workers.filter(w => w.cpuCorePercent !== null), core = measured.reduce((x, w) => x + w.cpuCorePercent, 0), host = measured.reduce((x, w) => x + (w.cpuHostPercent || 0), 0);
       text('m-cpu', measured.length ? core.toFixed(1) + '%' : '未量到', measured.length ? '整機 ' + host.toFixed(2) + '% · ' + measured.length + '/' + st.workers.length + ' 個 worker 有量到 · ' + ago(st.observedAt) : '監控沒有量到任何 worker', !measured.length);
       // A network path check is not a process: it is left out of 「N/M 個 worker 程序在線」.
-      const procs = st.workers.filter(w => w.coverage !== 'network_path_check'), online = procs.filter(w => w.processOnline).length, ob = latest.observation7d;
-      text('m-health', ob ? Math.round(ob.rate * 100) + '%' : HEALTH[st.health] || st.health, (ob ? '近 ' + (ob.windowHours >= 168 ? '7 天' : Math.max(1, Math.round(ob.windowHours / 24)) + ' 天') + '監控完整量到的時間 · ' : '') + online + '/' + procs.length + ' 個 worker 程序在線 · 目前' + (HEALTH[st.health] || st.health));
+      const procs = st.workers.filter(w => w.coverage !== 'network_path_check'), online = procs.filter(w => w.processOnline).length, resting = procs.filter(w => !w.processOnline && w.coverage === 'scheduled_between_rounds').length, ob = latest.observation7d;
+      text('m-health', ob ? Math.round(ob.rate * 100) + '%' : HEALTH[st.health] || st.health, (ob ? '近 ' + (ob.windowHours >= 168 ? '7 天' : Math.max(1, Math.round(ob.windowHours / 24)) + ' 天') + '監控完整量到的時間 · ' : '') + online + '/' + procs.length + ' 個 worker 程序在線' + (resting ? '，' + resting + ' 個在等下一輪' : '') + ' · 目前' + (HEALTH[st.health] || st.health));
       $('#observed-at').textContent = st.observedAt ? '觀測 ' + formatTime(st.observedAt, 'minute') : '';
       const fresh = latest.cpuFreshness && latest.cpuFreshness.dataFresh;
       badge.textContent = fresh ? '即時資料' : '監控資料延遲'; badge.className = 'data-badge' + (fresh ? '' : ' is-warn');
