@@ -980,6 +980,24 @@
     color: var(--text-secondary);
     line-height: 1.5;
 }
+/* One card left: a row the width of the text, not a lone tile in the middle of the page */
+.qs-intent-card:only-child {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    column-gap: 16px;
+    align-items: center;
+    padding: 20px;
+    text-align: left;
+}
+.qs-intent-card:only-child .qs-intent-icon { grid-row: span 2; margin-bottom: 0; }
+.qs-intent-card:only-child h3 { margin-bottom: 0; }
+.qs-intent-card:only-child p { grid-column: 2; }
+.qs-intent-card:only-child::after {
+    content: '→';
+    grid-area: 1 / 3 / span 2;
+    color: var(--primary);
+    font-size: 1.4rem;
+}
 .qs-divider {
     border: none;
     border-top: 1px solid var(--card-border);

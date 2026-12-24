@@ -19,8 +19,8 @@ if(JSON.stringify(identity(inline))!==JSON.stringify(identity(catalog.apps)))err
 if(new Set(coverage.apps.map(a=>a.id)).size!==coverage.apps.length)errors.push('Duplicate coverage APP ID');
 async function exists(file,label){try{await stat(file);return true;}catch{errors.push('Missing '+label+': '+relative(root,file));return false;}}
 // 12/24：介紹頁的版本資訊寫著「Google Play production 正式發布記錄：標籤 1.2.7 (34)，版本代碼 34，狀態 completed」，客人看不懂。
-// 這些字是每日維護從商店後台抄進來的，擋在這裡才不會明天又寫回去。版本寫「Android 最新版 1.2.7（2026-12-12 查看）」就好。
-const INTERNAL_WORDING=/production track|Google Play production|正式發布記錄|版本代碼|狀態 completed|Developer API|由後端|公開介紹核對/i;
+// 這些字是每日維護從商店後台抄進來的，擋在這裡才不會明天又寫回去。版本寫「Android 最新版 1.2.7」就好，不寫哪天查的、哪天改介紹（那是給自己看的）。
+const INTERNAL_WORDING=/production track|Google Play production|正式發布記錄|版本代碼|狀態 completed|Developer API|由後端|公開介紹核對|介紹更新[：:]|\d{4}-\d{2}-\d{2} 查看/i;
 const visibleText=html=>html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');
 async function checkHtml(file){
  if(seen.has(file)||!await exists(file,'introduction'))return;seen.add(file);
