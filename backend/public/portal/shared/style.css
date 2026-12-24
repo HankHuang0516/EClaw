@@ -1331,6 +1331,7 @@ a:hover { text-decoration: underline; }
     min-width: 28px;
     min-height: 28px;
     padding: 4px 0;
+    margin-right: 14px;
     transition: color 0.2s;
     text-decoration: none;
 }

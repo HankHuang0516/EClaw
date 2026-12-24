@@ -455,31 +455,22 @@
             localStorage.setItem('eclaw_privacy_lang', lang);
         }
 
+        // Same rules as I18n.matchLanguage in shared/i18n.js (not loaded here: it is 8 MB).
+        // This page calls Traditional Chinese zh-TW, and has fewer languages.
+        function matchLang(raw) {
+            const parts = String(raw || '').toLowerCase().split(/[-_]/);
+            let lang = parts[0] === 'in' ? 'id' : parts[0];
+            if (lang === 'zh') {
+                const simplified = parts.includes('hans')
+                    || (!parts.includes('hant') && (parts.includes('cn') || parts.includes('sg')));
+                lang = simplified ? 'zh-CN' : 'zh-TW';
+            }
+            return document.querySelector(`[data-lang="${CSS.escape(lang)}"]`) ? lang : null;
+        }
+
         // Auto-detect language
         (function () {
-            const saved = localStorage.getItem('eclaw_privacy_lang');
-            const browserLang = navigator.language || '';
-            let lang = 'en';
-
-            if (saved) {
-                lang = saved;
-            } else if (browserLang.startsWith('zh-CN') || browserLang === 'zh-Hans') {
-                lang = 'zh-CN';
-            } else if (browserLang.startsWith('zh')) {
-                lang = 'zh-TW';
-            } else if (browserLang.startsWith('ja')) {
-                lang = 'ja';
-            } else if (browserLang.startsWith('ko')) {
-                lang = 'ko';
-            } else if (browserLang.startsWith('vi')) {
-                lang = 'vi';
-            } else if (browserLang.startsWith('th')) {
-                lang = 'th';
-            } else if (browserLang.startsWith('id') || browserLang.startsWith('in')) {
-                lang = 'id';
-            } else if (browserLang.startsWith('en')) {
-                lang = 'en';
-            }
+            const lang = matchLang(localStorage.getItem('eclaw_privacy_lang')) || matchLang(navigator.language) || 'en';
 
             document.getElementById('langSelect').value = lang;
             switchLang(lang);
