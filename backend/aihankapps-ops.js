@@ -46,6 +46,8 @@ const STATIC_SERIES = [
     { id: 'cpu.total.host', group: 'cpu', kind: GAUGE, unit: '%host', label: '全部 worker CPU（整機）', note: '100 = 整台 Mac 的每顆核心都忙。' },
     { id: 'wishlist.listed', group: 'wishlist', kind: COUNT, unit: 'item', label: '成功上架', note: '每筆紀錄最早的公開事件，重新公開不計。' },
     { id: 'wishlist.republished', group: 'wishlist', kind: COUNT, unit: 'item', label: '重新公開（不計入上架）' },
+    // One number per Taipei day, whoever looked the price up. minStep: there is nothing finer to show, see readSeries().
+    { id: 'wishlist.pricesWritten', group: 'wishlist', kind: COUNT, unit: 'item', label: '原價寫入', minStep: 'day', note: '每天查到並寫進網站的新品原價件數，不分是誰查的；同一件商品同一天只算一次。' },
     { id: 'wishlist.visible', group: 'wishlist', kind: GAUGE, unit: 'item', label: '公開可見商品數' },
     { id: 'wishlist.published', group: 'wishlist', kind: GAUGE, unit: 'item', label: '已公開紀錄數' },
     { id: 'wishlist.waiting', group: 'wishlist', kind: GAUGE, unit: 'item', label: '待公開（私人暫存）' },
@@ -132,7 +134,7 @@ function workSummary(json) {
 }
 
 function listingPoints(json) {
-    const hourly = [], gauges = [];
+    const hourly = [], gauges = [], daily = [];
     const asOf = ms(json && json.asOf);
     for (const p of Array.isArray(json && json.hourly && json.hourly.points) ? json.hourly.points : []) {
         const at = ms(p && p.hourStart);
@@ -142,6 +144,12 @@ function listingPoints(json) {
         if (re !== null) hourly.push({ series: 'wishlist.republished', at, value: re });
     }
     if (asOf) for (const [series, pick] of LISTING_GAUGES) { const value = num(pick(json)); if (value !== null) gauges.push({ series, at: asOf, value }); }
+    // New-retail prices written per Taipei day. daily is null when the site has not counted yet: no point then, never a 0.
+    const prices = (json && json.referencePrices) || {};
+    for (const d of Array.isArray(prices.daily) ? prices.daily : []) {
+        const at = d && /^\d{4}-\d{2}-\d{2}$/.test(String(d.date)) ? ms(d.date + 'T00:00:00+08:00') : null, written = num(d && d.pricesWritten);
+        if (at && written !== null) daily.push({ series: 'wishlist.pricesWritten', at, value: written });
+    }
     const s = (json && json.successfulListings) || {}, live = (json && json.live) || {}, rates = (json && json.measuredRates) || {};
     const summary = {
         asOf, coverageFrom: ms(json && json.coverage && json.coverage.from), freshness: json && json.freshness ? String(json.freshness.state || '') : '',
@@ -156,8 +164,9 @@ function listingPoints(json) {
         records: live.records ? { total: num(live.records.total), published: num(live.records.published), privatePending: num(live.records.privatePending), withdrawn: num(live.records.withdrawn) } : null,
         waitingToPublish: live.waitingToPublish ? num(live.waitingToPublish.count) : null,
         latestFirstPublishAt: ms(json && json.freshness && json.freshness.latestFirstPublishAt),
+        referencePrices: daily.length ? { asOf: ms(prices.asOf), latest: { at: daily[daily.length - 1].at, count: daily[daily.length - 1].value } } : null,
     };
-    return { hourly, gauges, summary };
+    return { hourly, daily, gauges, summary };
 }
 
 function chatPendingPoint(json) {
@@ -358,8 +367,9 @@ function createCollector(getPool, { fetchImpl = (...a) => globalThis.fetch(...a)
     });
 
     const collectListing = (hours = 72) => guard('listing', async pool => {
-        const { hourly, gauges, summary } = listingPoints(await getJson(WISHLIST_BASE + 'listing-report?hours=' + hours, fetchImpl, hours > 168 ? BIG_FETCH_TIMEOUT_MS : FETCH_TIMEOUT_MS));
-        if (hourly.length) await upsertPoints(pool, 'h', hourly);
+        const { hourly, daily, gauges, summary } = listingPoints(await getJson(WISHLIST_BASE + 'listing-report?hours=' + hours, fetchImpl, hours > 168 ? BIG_FETCH_TIMEOUT_MS : FETCH_TIMEOUT_MS));
+        // A day's number sits in the hour the day starts, so the day and month views add it up like the hourly counts.
+        if (hourly.length || daily.length) await upsertPoints(pool, 'h', [...hourly, ...daily]);
         if (gauges.length) { await upsertPoints(pool, 'm', gauges); await rollupHours(pool, gauges.map(p => p.series), gauges[0].at); }
         await setMeta(pool, 'listingSummary', { ...summary, fetchedAt: now() });
         return { hourly: hourly.length, gauges: gauges.length };
@@ -435,7 +445,9 @@ async function readSeries(pool, { ids, from, to, step }, catalog) {
     const range = [ids, new Date(from), new Date(to)];
     if (step === 'minute' || step === 'hour') {
         const r = await pool.query(`SELECT series, at, value, peak FROM aihankapps_ops_points WHERE step = $4 AND series = ANY($1) AND at >= $2 AND at < $3 ORDER BY at`, [...range, step === 'minute' ? 'm' : 'h']);
-        for (const row of r.rows) series[row.series].points.push([new Date(row.at).getTime(), row.value, row.peak === null ? undefined : row.peak].filter(v => v !== undefined));
+        // A daily number kept at 00:00 is not what happened in that hour: the minute and hour views leave it out.
+        const dayOnly = new Set(catalog.filter(s => s.minStep === 'day').map(s => s.id));
+        for (const row of r.rows) if (!dayOnly.has(row.series)) series[row.series].points.push([new Date(row.at).getTime(), row.value, row.peak === null ? undefined : row.peak].filter(v => v !== undefined));
     } else {
         // Taipei days and months: truncate in local time, then express the bucket start as an instant again.
         const r = await pool.query(`SELECT series, (date_trunc($4, at AT TIME ZONE $5) AT TIME ZONE $5) AS bucket,
