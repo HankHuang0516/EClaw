@@ -1,0 +1,114 @@
+'use strict';
+
+// 12/24：分享到 LINE、臉書沒有圖和說明；打錯網址只看到英文「Cannot GET」；幾頁介紹有看不見的字和內部說法。
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const request = require('supertest');
+const { aihankappsNotFound } = require('../../aihankapps-not-found');
+const { noticeHtml } = require('../../fraud-empire-demo-retirement');
+
+const backend = path.resolve(__dirname, '../..');
+const root = path.join(backend, 'public/AiHankApps');
+const read = name => fs.readFileSync(path.join(root, name), 'utf8');
+const visible = html => html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+// JPEG 的寬高（讀檔頭，不用另外裝套件）
+function jpegSize(file) {
+  const data = fs.readFileSync(file);
+  for (let at = 2; at < data.length;) {
+    const marker = data[at + 1];
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return [data.readUInt16BE(at + 7), data.readUInt16BE(at + 5)];
+    at += 2 + data.readUInt16BE(at + 2);
+  }
+  return null;
+}
+
+describe('分享預覽：標題、說明和 1200×630 的圖', () => {
+  const guides = ['anthill', 'chumen', 'doomsday', 'dreambuddy', 'eclawbot', 'paper-flick-soldiers', 'piggy-growth', 'property',
+    'sleep-park', 'stray-map', 'summit-battle', 'timehut', 'typeforge', 'weesh'].map(name => `guides/${name}/`);
+  const pages = ['', 'agents/', 'ops/', 'privacy/', 'ten-lab/', 'stray-map/', 'coop-leaderboard/', 'tools/simulator-manager/', ...guides]
+    .map(page => [`https://eclawbot.com/AiHankApps/${page}`, path.join(root, page, 'index.html')]);
+  pages.push(['https://eclawbot.com/scam-records/', path.join(backend, 'scam-records/index.html')]);
+  // 詐騙帝國這一頁由伺服器產生；資料夾裡的 index.html 是凍結版本，不送給客人，也不可以改。
+  pages.push(['https://eclawbot.com/AiHankApps/projects/fraud-empire/', null]);
+
+  test.each(pages)('%s', (url, file) => {
+    const html = file ? fs.readFileSync(file, 'utf8') : noticeHtml('zh-TW');
+    const head = html.slice(0, html.indexOf('</head>'));
+    const og = name => [...head.matchAll(new RegExp(`<meta property="og:${name}" content="([^"]*)">`, 'g'))].map(match => match[1]);
+    expect(og('title')).toHaveLength(1);
+    expect(og('title')[0].length).toBeGreaterThan(2);
+    expect(og('description')).toHaveLength(1);
+    expect([...og('description')[0]].length).toBeGreaterThan(8);
+    expect([...og('description')[0]].length).toBeLessThanOrEqual(90);
+    expect(og('url')).toEqual([url]);
+    expect(og('image')).toHaveLength(1);
+    expect(og('image')[0]).toMatch(/^https:\/\/eclawbot\.com\/AiHankApps\/[\w/-]+\.jpg$/);
+    expect(jpegSize(path.join(root, og('image')[0].replace('https://eclawbot.com/AiHankApps/', '')))).toEqual([1200, 630]);
+    expect(head).toContain('<meta name="twitter:card" content="summary_large_image">');
+  });
+});
+
+describe('打錯網址', () => {
+  const app = express();
+  app.use('/AiHankApps', express.static(root), aihankappsNotFound);
+  const browser = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
+
+  test('瀏覽器看到中文頁和回作品集的按鈕，狀態仍是 404', async () => {
+    for (const url of ['/AiHankApps/guides/nope/', '/AiHankApps/nope.html', '/aihankapps/typo']) {
+      const res = await request(app).get(url).set('Accept', browser).expect(404);
+      expect(res.headers['content-type']).toContain('text/html');
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.text).toContain('找不到這一頁');
+      expect(res.text).toContain('<a href="/AiHankApps/">回到我的 APP 作品集</a>');
+      expect(res.text).not.toContain('Cannot GET');
+    }
+  });
+  test('圖片、樣式、資料和程式的請求照舊，不會拿到一頁 HTML', async () => {
+    for (const url of ['/AiHankApps/og/nope.jpg', '/AiHankApps/nope.css', '/AiHankApps/nope.json']) {
+      expect((await request(app).get(url).set('Accept', browser).expect(404)).text).not.toContain('找不到這一頁');
+    }
+    expect((await request(app).get('/AiHankApps/nope').set('Accept', 'application/json').expect(404)).text).not.toContain('找不到這一頁');
+    expect((await request(app).post('/AiHankApps/nope').set('Accept', browser).expect(404)).text).not.toContain('找不到這一頁');
+    expect((await request(app).get('/AiHankApps/').set('Accept', browser).expect(200)).text).toContain('我的APP作品集');
+  });
+  test('正式的程式接在作品集靜態檔後面', () => {
+    const index = fs.readFileSync(path.join(backend, 'index.js'), 'utf8');
+    expect(index).toMatch(/setHeaders: setAiHankAppsCacheHeaders\n\}\)\);\napp\.use\('\/AiHankApps', aihankappsNotFound\);/);
+  });
+});
+
+describe('介紹頁', () => {
+  test('浪浪地圖：拍攝提醒在淺底是深色字，深綠區塊維持淺字；例子和畫面是台灣的', () => {
+    const css = read('intro-recovery.css');
+    const page = read('guides/stray-map/index.html');
+    expect(css).toMatch(/\.recovery-copy \.recovery-warning p\{color:#4b3a22\}/);
+    expect(css).toMatch(/\.recovery-warning p\{margin:0;color:#e4ece7;/);
+    expect(page.match(/class="recovery-warning"/g)).toHaveLength(2);
+    expect(page).toContain('intro-recovery.css?v=20261224');
+    expect(visible(page)).not.toContain('管理員那邊');
+    expect(page).toContain('legacy/screens/lost-dog.png');
+    expect(page).not.toContain('legacy/screens/detail.png');
+    expect(page).not.toMatch(/promo\/straymap\/(08|09|1\d)\.jpg/);
+  });
+  test('這樣出門：一開頭就講公車和 YouBike 只有台北市、新北市', () => {
+    const page = read('guides/chumen/index.html');
+    expect(visible(page.slice(page.indexOf('id="overview"'), page.indexOf('</header>')))).toContain('公車和 YouBike 目前只有台北市、新北市');
+  });
+  test('雙城烽火：沒有搬家和小卡的內部說法', () => {
+    expect(visible(read('guides/typeforge/index.html'))).not.toMatch(/移植|作品集小卡|舊版|收錄於本頁/);
+  });
+  test('小字都是中文', () => {
+    expect(read('intro-toolbar-v2.js')).toContain('<small>APP 介紹</small>');
+    for (const name of ['anthill', 'chumen', 'doomsday', 'dreambuddy', 'eclawbot', 'paper-flick-soldiers', 'piggy-growth', 'property', 'stray-map', 'summit-battle', 'timehut', 'weesh']) {
+      expect(visible(read(`guides/${name}/index.html`))).not.toMatch(/INTRODUCTION/i);
+    }
+  });
+  test('湊十實驗室：「點一下」畫面上只寫一次，語音照念', () => {
+    const page = read('ten-lab/index.html'), js = read('ten-lab/ten-lab.js');
+    expect(visible(page)).not.toMatch(/點圓點|不用拖/);
+    expect(js).toContain('拖 ${need} 個上去，或點一下');
+    expect(js).toMatch(/if\(idx===0\)say\('drag'\);/);
+  });
+});

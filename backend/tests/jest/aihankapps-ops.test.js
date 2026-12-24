@@ -365,17 +365,49 @@ describe('fresh rolling work summaries', () => {
     });
 });
 
-// 12/24：原價查價從 12/14 起看起來像停掉，其實是改由雲端 AI 代理做，而這幾個數字只讀得到 Mac 上那支工具的收據。
-// 沒有公開來源可以加進來之前，每一條原價的線都要寫清楚只算哪裡，頁面也要說沒有停。
-describe('原價的數字寫清楚只算 Mac 這台', () => {
+// 12/24：原價查價從 12/14 起看起來像停掉，其實是改由雲端 AI 代理做，而 worker 的數字只讀得到 Mac 上那支工具的收據。
+// 上架報表開始提供不分誰查的每日寫入件數（wishlist-app#579），Wishlist.AI 那張圖改讀它；「AI 工作量」照舊寫明只算 Mac。
+describe('原價寫入：每天一個數字，不分誰查的', () => {
     const fs = require('fs'), path = require('path');
     const file = name => fs.readFileSync(path.join(__dirname, '../../public/AiHankApps/ops', name), 'utf8');
-    test('圖例與工作量名稱都標了範圍，頁面說明變低不是停掉', () => {
+    const day = d => Date.parse(d + 'T00:00:00+08:00');
+    // 正式站 2026-12-24 21:34 的回答（節錄）
+    const prices = { kind: 'actual', asOf: '2026-12-24T13:34:13.623Z', daily: [{ date: '2026-12-22', pricesWritten: 15 }, { date: '2026-10-26', pricesWritten: 0 }, { date: '2026-12-24', pricesWritten: 52, partial: true }] };
+
+    test('每天的件數存在那一天的開頭；真的 0 照存，讀不到時不補 0', () => {
+        const { daily, summary } = ops.listingPoints({ ...listingReport, referencePrices: prices });
+        expect(daily).toEqual([
+            { series: 'wishlist.pricesWritten', at: day('2026-12-22'), value: 15 },
+            { series: 'wishlist.pricesWritten', at: day('2026-10-26'), value: 0 },
+            { series: 'wishlist.pricesWritten', at: day('2026-12-24'), value: 52 },
+        ]);
+        expect(summary.referencePrices).toEqual({ asOf: Date.parse(prices.asOf), latest: { at: day('2026-12-24'), count: 52 } });
+        for (const bad of [undefined, null, { asOf: null, daily: null, state: 'unavailable', reason: 'PRICE_COUNT_INCOMPLETE' }, { daily: [{ date: '2026-12-24', pricesWritten: null }, { date: '12/24', pricesWritten: 5 }, null] }]) {
+            const r = ops.listingPoints({ ...listingReport, referencePrices: bad });
+            expect(r.daily).toEqual([]); expect(r.summary.referencePrices).toBeNull(); expect(r.hourly.length).toBe(4);
+        }
+    });
+    test('看「時」不會變成半夜一次寫入；看「日」照常加總', async () => {
+        const catalog = ops.catalogFrom({}), at = new Date(day('2026-12-24'));
+        const pool = { query: async sql => ({ rows: /date_trunc/.test(sql)
+            ? [{ series: 'wishlist.pricesWritten', bucket: at, total: 52, mean: 52, peak: 52, n: 1 }]
+            : [{ series: 'wishlist.pricesWritten', at, value: 52, peak: null }, { series: 'wishlist.listed', at, value: 30, peak: null }] }) };
+        const read = step => ops.readSeries(pool, { ids: ['wishlist.pricesWritten', 'wishlist.listed'], from: at.getTime(), to: at.getTime() + 86400000, step }, catalog);
+        const hour = await read('hour');
+        expect(hour['wishlist.pricesWritten'].points).toEqual([]);
+        expect(hour['wishlist.listed'].points).toEqual([[at.getTime(), 30]]);
+        expect((await read('day'))['wishlist.pricesWritten']).toEqual({ kind: 'count', points: [[at.getTime(), 52]] });
+    });
+    test('Wishlist.AI 那張圖不再出現「只算 Mac 這台」；工作量的原價名稱仍寫明範圍', () => {
         const js = file('ops-view.js'), html = file('index.html');
-        const labels = [...js.matchAll(/(?:label: |retail_(?:lookups|prices|proposals)_\w+: )'(原價[^']*)'/g)].map(m => m[1]);
-        expect(labels.length).toBe(7);
+        const chart = js.slice(js.indexOf('const wishlistSeries = ['), js.indexOf('charts.wishlist.setSeries'));
+        expect(chart).toContain("wl('wishlist.pricesWritten')");
+        expect(chart).not.toMatch(/只算 Mac|retail_lookups|retail_prices/);
+        const labels = [...js.matchAll(/retail_(?:lookups|prices|proposals)_\w+: '(原價[^']*)'/g)].map(m => m[1]);
+        expect(labels.length).toBe(5);
         for (const label of labels) expect(label).toMatch(/（只算 Mac 這台）$/);
         expect(html).toContain('不是停掉了');
-        expect(html).toContain('雲端 AI 代理查的、寫入的不在裡面');
+        expect(html).not.toContain('原價的數字只算 Mac 這台');
+        expect(js).toContain('暫時讀不到');
     });
 });

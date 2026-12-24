@@ -80,6 +80,16 @@ describe('#958 coop spells', () => {
     expect(s[3]).toContain('告訴我三件事：做到哪裡');
     for (const i of [0, 1, 2]) expect(s[i]).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/#board');
   });
+  // 看板 #954（12/24）：剛入會有點數但總榜還沒名字，不可以直接不投；點數跟規章設定同一個數字
+  test('總榜查不到名字：先問本人要不要直接投，說好就投；點數不足才不投', () => {
+    const post = buildSpells(fake)[2];
+    const w = {}; new Function('window', fs.readFileSync(path.join(DIR, 'rules/rules-config.js'), 'utf8'))(w);
+    expect(post).toContain('總榜查不到我的名字時，先問我：「你可能剛入會，規章寫入會有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點；要不要直接投？」我說好就投。');
+    expect(post).toContain('不到 ' + w.COOP_RULES_CONFIG.postCost + ' 點就告訴我還差多少，先不要投。');
+    expect(post).toContain('點數夠（或我剛才說好）');
+    expect(post).not.toMatch(/查不到也告訴我/);
+    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8').replace(/<[^>]+>/g, '')).toContain('查不到名字可能是剛入會（入會有 ' + w.COOP_RULES_CONFIG.joinPoints + ' 點），要投稿就先問本人要不要直接投，說好就投。');
+  });
   test('純前端：不送伺服器、不存個資', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
     expect(js).not.toMatch(/fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|document\.cookie/);

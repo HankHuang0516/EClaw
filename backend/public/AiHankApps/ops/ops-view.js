@@ -166,6 +166,9 @@
         this.legend.appendChild(chip);
       }
     }
+    // A series with minStep has nothing finer than that unit (one number a day): say where it is, instead of an empty chart.
+    tooFine(s) { return !!s.minStep && STEPS.indexOf(this.step) < STEPS.indexOf(s.minStep); }
+    missingText(s, none) { return this.tooFine(s) ? '看「' + STEP_LABEL[s.minStep] + '」才有' : s.unavailable ? '暫時讀不到' : none; }
     visibleSeries() { return this.series.filter(s => !this.hidden.has(s.id)); }
     setRange(from, to) {
       const now = Date.now(), minSpan = 12 * STEP_MS[this.cfg.minStep], maxSpan = 6 * 365 * 86400e3;
@@ -289,11 +292,11 @@
       this.rangeText.textContent = formatTime(this.from, step === 'month' ? 'day' : step) + ' 〜 ' + formatTime(this.to, step === 'month' ? 'day' : step) + ' · 刻度：' + STEP_LABEL[step] + (this.manualStep ? '（手動）' : '（自動）') + ' · ' + count + ' 點' + (this.fetching ? ' · 讀取中…' : '');
       this.help.textContent = this.cfg.help || '';
       this.emptyNote.hidden = anyPoint || this.fetching > 0 && !have;
-      this.emptyNote.textContent = this.error ? '資料暫時讀不到（' + this.error.message + '）' : !visible.length ? '沒有選取任何數據' : this.fetching ? '讀取中…' : '這段時間沒有觀測值';
+      this.emptyNote.textContent = this.error ? '資料暫時讀不到（' + this.error.message + '）' : !visible.length ? '沒有選取任何數據' : this.fetching ? '讀取中…' : visible.every(s => this.tooFine(s)) ? '這個數字每天只有一個，把刻度改成「日」就看得到' : visible.every(s => s.unavailable) ? '暫時讀不到' : '這段時間沒有觀測值';
       if (this.pinned !== null) this.renderDetail(bucketStart(this.pinned, step), data);
     }
     showTooltip(b, x, g, data) {
-      const rows = data.map(({ s, pts }) => { const p = pts.find(q => q[0] === b); return '<div class="row" style="--c:' + s.color + '"><span><i></i>' + s.label + '</span><b>' + (p ? formatNumber(p[1], s.unit) + (p[2] !== undefined && this.kindOf(s.id) === 'gauge' && this.step !== 'minute' ? ' <span style="opacity:.7">峰 ' + formatNumber(p[2], s.unit) + '</span>' : '') : '—') + '</b></div>'; });
+      const rows = data.map(({ s, pts }) => { const p = pts.find(q => q[0] === b); return '<div class="row" style="--c:' + s.color + '"><span><i></i>' + s.label + '</span><b>' + (p ? formatNumber(p[1], s.unit) + (p[2] !== undefined && this.kindOf(s.id) === 'gauge' && this.step !== 'minute' ? ' <span style="opacity:.7">峰 ' + formatNumber(p[2], s.unit) + '</span>' : '') : this.missingText(s, '—')) + '</b></div>'; });
       this.tooltip.innerHTML = '<div class="t">' + formatBucket(b, this.step) + (this.pinned !== null ? ' · 已固定' : '') + '</div>' + rows.join('');
       this.tooltip.hidden = false;
       const wrap = this.svg.parentElement.getBoundingClientRect(), tw = this.tooltip.offsetWidth, px = x / g.W * wrap.width;
@@ -301,7 +304,7 @@
       this.tooltip.style.top = (g.T + 6) + 'px';
     }
     renderDetail(b, data) {
-      const rows = data.map(({ s, pts }) => { const p = pts.find(q => q[0] === b); return '<tr><td style="--c:' + s.color + '">' + s.label + (unitLabel(s.unit) && !/^%/.test(s.unit) ? '（' + unitLabel(s.unit) + '）' : '') + '</td><td class="num">' + (p ? formatNumber(p[1], s.unit) : '無觀測') + '</td><td class="num">' + (p && p[2] !== undefined && this.kindOf(s.id) === 'gauge' ? '峰值 ' + formatNumber(p[2], s.unit) : '') + '</td></tr>'; });
+      const rows = data.map(({ s, pts }) => { const p = pts.find(q => q[0] === b); return '<tr><td style="--c:' + s.color + '">' + s.label + (unitLabel(s.unit) && !/^%/.test(s.unit) ? '（' + unitLabel(s.unit) + '）' : '') + '</td><td class="num">' + (p ? formatNumber(p[1], s.unit) : this.missingText(s, '無觀測')) + '</td><td class="num">' + (p && p[2] !== undefined && this.kindOf(s.id) === 'gauge' ? '峰值 ' + formatNumber(p[2], s.unit) : '') + '</td></tr>'; });
       const kind = this.visibleSeries().some(s => this.kindOf(s.id) === 'gauge') ? (this.step === 'minute' || this.step === 'hour' ? '量值為該時段的觀測' + (this.step === 'hour' ? '平均' : '') : '量值為該時段平均，峰值為最高一小時') : '';
       this.detail.innerHTML = '<button type="button" class="ghost close" data-role="close">關閉</button><h3>' + formatBucket(b, this.step) + '（' + STEP_LABEL[this.step] + '）</h3><table>' + rows.join('') + '</table>' + (kind ? '<div style="color:var(--muted);margin-top:6px;font-size:11px">' + kind + (this.mode === 'cumulative' ? '；件數為可見範圍起算的累計' : '') + '。</div>' : '');
       this.detail.hidden = false;
@@ -373,7 +376,7 @@
     'timehut-shiguang': '替照片打上場景標籤',
     'wishlist-vision': '辨識商品圖片',
     'wishlist-marketing': '產生商品行銷素材',
-    'wishlist-retail': '查商品原價、評估 CP 值；12 月中起大多改由雲端的 AI 代理做，那邊的件數還沒算進來',
+    'wishlist-retail': '查商品原價、評估 CP 值；12 月中起大多改由雲端的 AI 代理做，這裡只算這台 Mac 做的',
     'dream-buddy': '把你說的話轉給 MiniMax 的 AI 模型，再把回覆帶回來',
   };
   // The monitor's own names are old or in English; visitors see the product name they know.
@@ -386,7 +389,8 @@
     'wishlist-retail': 'Wishlist.AI：原價與 CP 值',
     'dream-buddy': '夢話夥伴：對話',
   };
-  // 原價這幾個數字是 Mac 上那支工具的收據；雲端 AI 代理查的和寫入的沒有公開來源可以讀，名稱就寫清楚只算哪裡（12/24）。
+  // 原價這幾個數字是 Mac 上那支工具的收據，雲端 AI 代理查的不在裡面，名稱就寫清楚只算哪裡（12/24）。
+  // 不分誰查的每日寫入件數是 wishlist.pricesWritten，畫在 Wishlist.AI 那張圖。
   const WORK_SHORT = { photos_tagged: '照片場景標籤', photos_matched: '照片人物比對', videos_matched: '影片人物比對', retail_cp_evaluated: 'CP 評估', retail_lookups_completed: '原價查價（只算 Mac 這台）', retail_prices_verified: '原價寫入（只算 Mac 這台）', retail_prices_auto_verified: '原價直接寫入（只算 Mac 這台）', retail_prices_proposed: '原價提案（只算 Mac 這台）', retail_proposals_rejected: '原價退回（只算 Mac 這台）', images_recognized: '商品圖片辨識', marketing_sets_generated: '行銷素材組', chat_turns_inferred: '對話回合' };
   const n = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-US'));
   function text(id, value, note, pending) { const v = $('#' + id); v.textContent = value; v.classList.toggle('is-pending', !!pending); if (note !== undefined) $('#' + id + '-note').textContent = note; }
@@ -416,8 +420,8 @@
     // The AI work card: the biggest known total leads, the next ones follow in the note.
     const work = Object.entries(totals).map(([id, t]) => ({ id, metric: id.split('.')[2], total: t.knownTotalLowerBound, complete: t.isCompleteHistory, last: t.lastCompletedAt })).filter(w => w.total !== null && w.total !== undefined).sort((a, b) => b.total - a.total);
     if (work.length) {
-      // After the biggest total, the ones a visitor cares about: CP evaluations, people matched, price lookups, chat.
-      const WANT = ['retail_cp_evaluated', 'photos_matched', 'retail_lookups_completed', 'chat_turns_inferred', 'images_recognized'];
+      // After the biggest total, the ones a visitor cares about: CP evaluations, people matched, chat.
+      const WANT = ['retail_cp_evaluated', 'photos_matched', 'chat_turns_inferred', 'images_recognized'];
       const lead = work[0], rest = work.slice(1).filter(w => w.total > 0 && WANT.includes(w.metric)).sort((a, b) => WANT.indexOf(a.metric) - WANT.indexOf(b.metric)).slice(0, 3);
       text('m-work', (lead.complete ? '' : '≥ ') + n(lead.total), '以上是' + (WORK_SHORT[lead.metric] || lead.metric) + (rest.length ? ' · 另有 ' + rest.map(w => (WORK_SHORT[w.metric] || w.metric) + ' ' + (w.complete ? '' : '≥') + n(w.total)).join(' · ') : '') + (lead.last ? ' · 最近完成 ' + ago(lead.last) : ''));
     } else text('m-work', '尚無資料', '監控尚未回報工作量', true);
@@ -440,7 +444,7 @@
   async function main() {
     const HELP = '點一下圖表後用滾輪縮放、拖曳平移；長按或點一下某一格看那段時間的數值。';
     const charts = {
-      wishlist: new WaveChart($('[data-chart=wishlist]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, dualAxis: true, mode: 'cumulative', help: HELP + ' 件數在左軸、存量（公開可見、等待公開、聊聊待問）在右軸。' }),
+      wishlist: new WaveChart($('[data-chart=wishlist]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, dualAxis: true, mode: 'cumulative', help: HELP + ' 件數在左軸、存量（公開可見、等待公開、聊聊待問）在右軸。原價寫入每天只有一個數字，看「日」或「月」才有。' }),
       work: new WaveChart($('[data-chart=work]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, help: HELP + ' 只有監控整小時都在看的時段有數字，其他留空。' }),
       cpu: new WaveChart($('[data-chart=cpu]'), { minStep: 'minute', defaultSpan: 6 * 3600e3, zeroBased: true, help: HELP }),
     };
@@ -465,15 +469,14 @@
     const wishlistSeries = [
       wl('wishlist.listed') && { ...wl('wishlist.listed'), label: '成功上架' },
       wl('work.wishlist-retail.retail_cp_evaluated') && { ...wl('work.wishlist-retail.retail_cp_evaluated'), label: 'CP 評估完成', unit: 'product' },
-      wl('work.wishlist-retail.retail_lookups_completed') && { ...wl('work.wishlist-retail.retail_lookups_completed'), label: '原價查價（只算 Mac 這台）', hiddenByDefault: true },
-      wl('work.wishlist-retail.retail_prices_verified') && { ...wl('work.wishlist-retail.retail_prices_verified'), label: '原價寫入（只算 Mac 這台）', hiddenByDefault: true },
+      wl('wishlist.pricesWritten') && { ...wl('wishlist.pricesWritten'), label: '原價寫入', hiddenByDefault: true },
       wl('wishlist.republished') && { ...wl('wishlist.republished'), label: '重新公開', hiddenByDefault: true },
       wl('wishlist.visible') && { ...wl('wishlist.visible'), label: '公開可見商品', hiddenByDefault: true },
       wl('wishlist.waiting') && { ...wl('wishlist.waiting'), label: '等待公開', hiddenByDefault: true },
       wl('wishlist.chatPending') && { ...wl('wishlist.chatPending'), label: '聊聊待問', hiddenByDefault: true },
     ].filter(Boolean);
     charts.wishlist.setSeries(wishlistSeries);
-    const refreshLatest = async () => { try { renderLatest(await getJson(API + '/latest')); } catch (e) { $('#data-mode').textContent = '狀態暫時讀不到'; $('#data-mode').className = 'data-badge is-warn'; } };
+    const refreshLatest = async () => { try { const latest = await getJson(API + '/latest'); renderLatest(latest); const s = charts.wishlist.series.find(x => x.id === 'wishlist.pricesWritten'); if (s) { s.unavailable = !(latest.listing && latest.listing.referencePrices); charts.wishlist.render(); } } catch (e) { $('#data-mode').textContent = '狀態暫時讀不到'; $('#data-mode').className = 'data-badge is-warn'; } };
     await refreshLatest();
     setInterval(() => { if (!document.hidden) { refreshLatest(); for (const c of Object.values(charts)) { c.cache.clear(); c.load(); } } }, 5 * 60e3);
   }
