@@ -1,7 +1,8 @@
 'use strict';
 // 看板 #949 Hank 管理總表正式畫面後端（假資料）：三身分越權、帳本對帳、總榜一致。
 const { createCoop } = require('../../muse-coop/points');
-const { createCoopAdmin949, leaderboardRows, roleOfActor } = require('../../aihankapps-coop-admin949');
+const express = require('express');
+const { createCoopAdmin949, leaderboardRows, roleOfActor, mount } = require('../../aihankapps-coop-admin949');
 
 const HANK = { id: 'hank', role: 'hank' };
 const SUP = { id: 'muse-11', role: 'supervisor' };
@@ -46,7 +47,7 @@ describe('#949 管理總表', () => {
     const r = await get(svc, HANK, '/roster');
     const m2 = r.body.members.find(m => m.memberId === 'm2');
     expect(m2.displayName).toBe('阿珍'.replace('阿珍', '小宇'));
-    expect(m2.available).toBe(coop.balance('m2').available); // 33
+    expect(m2.available).toBe(svc.coop.balance('m2').available); // 33
     expect(m2.available).toBe(33);
     const m1 = r.body.members.find(m => m.memberId === 'm1');
     expect([m1.available, m1.reserved]).toEqual([20, 10]);
@@ -54,7 +55,7 @@ describe('#949 管理總表', () => {
   });
   test('與公開總榜同一本帳：逐會員點數/回饋賺點一致', async () => {
     const { coop, svc, meta } = fixture();
-    const board = leaderboardRows(coop, meta);
+    const board = leaderboardRows(svc.coop, meta);
     const roster = (await get(svc, HANK, '/roster')).body.members;
     for (const row of board) {
       const m = roster.find(x => x.memberId === row.memberId);
@@ -89,19 +90,19 @@ describe('#949 管理總表', () => {
   });
   test('Hank 扣回（沖銷）留痕不改原筆；重複扣回被擋', async () => {
     const { coop, svc } = fixture();
-    const fb = coop.ledger().find(e => e.type === 'feedback');
-    const before = coop.ledger().length;
+    const fb = svc.coop.ledger().find(e => e.type === 'feedback');
+    const before = svc.coop.ledger().length;
     const r = await post(svc, HANK, `/ledger/${fb.id}/reverse`, { reason: '重複計算' });
     expect(r.status).toBe(200);
-    expect(coop.ledger().length).toBe(before + 1);
-    expect(coop.balance('m2').available).toBe(30);
+    expect(svc.coop.ledger().length).toBe(before + 1);
+    expect(svc.coop.balance('m2').available).toBe(30);
     expect((await post(svc, HANK, `/ledger/${fb.id}/reverse`, { reason: '再扣' })).status).toBe(409);
   });
   test('差異回報獨立追加不改帳；改刪路徑不存在', async () => {
     const { coop, svc } = fixture();
-    const before = coop.ledger().length;
+    const before = svc.coop.ledger().length;
     expect((await post(svc, MAC, '/diff-reports', { ledgerId: '1', note: '差一筆' })).status).toBe(201);
-    expect(coop.ledger().length).toBe(before);
+    expect(svc.coop.ledger().length).toBe(before);
     expect((await svc.handle({ identity: HANK, method: 'DELETE', path: '/ledger/1' })).status).toBe(403);
     expect((await svc.handle({ identity: HANK, method: 'PATCH', path: '/audit/1' })).status).toBe(403);
   });
@@ -116,13 +117,13 @@ describe('#949 管理總表', () => {
 
   test('Dot必修：沖銷入會不扣回饋賺點、沖銷回饋本月不計（#945同一彙總）', async () => {
     const { coop, svc, meta } = fixture();
-    const grant = coop.ledger().find(e => e.type === 'grant' && e.memberId === 'm2');
+    const grant = svc.coop.ledger().find(e => e.type === 'grant' && e.memberId === 'm2');
     expect((await post(svc, HANK, `/ledger/${grant.id}/reverse`, { reason: '入會取消' })).status).toBe(200);
-    let board = leaderboardRows(coop, meta);
+    let board = leaderboardRows(svc.coop, meta);
     expect(board.find(r => r.memberId === 'm2').earned).toBe(3); // 不是 -27/-30
-    const fb = coop.ledger().find(e => e.type === 'feedback');
+    const fb = svc.coop.ledger().find(e => e.type === 'feedback');
     expect((await post(svc, HANK, `/ledger/${fb.id}/reverse`, { reason: '重複計算' })).status).toBe(200);
-    board = leaderboardRows(coop, meta);
+    board = leaderboardRows(svc.coop, meta);
     const m2 = board.find(r => r.memberId === 'm2');
     expect(m2.earned).toBe(0);
     expect(m2.monthFeedback).toBe(0);
@@ -152,5 +153,96 @@ describe('#949 管理總表', () => {
     expect(svc.coop.balance('m3').available).toBe(before);
     const p = await get(svc, REV, '/pending');
     expect(p.body.pending.map(f => f.commentId)).toEqual(['c2']); // 還原待審
+  });
+  // Dot event20060 五案：隔離持久帳本 + 實際 HTTP 路由
+  function makeStore({ failNext = false, delayMs = 0 } = {}) {
+    const coop = createCoop(); const meta = {};
+    for (const [id, name] of [['m1', '阿珍'], ['m2', '小宇'], ['m3', '美玲'], ['m4', '大同']]) {
+      coop.addMember(id); meta[id] = { displayName: name, memberCode: 'M-00' + id.slice(1) };
+    }
+    coop.registerWork('w1', 'm1');
+    coop.submitFeedback({ memberId: 'm2', workId: 'w1', commentId: 'c1', text: '開頭的照片很清楚，建議把價格放在第一段。' });
+    coop.submitFeedback({ memberId: 'm3', workId: 'w1', commentId: 'c2', text: '結尾的交通資訊很實用，可以再補停車位置。' });
+    const db = { state: coop.serialize(), memberMeta: meta,
+      assignments: { feedback: { c1: 'muse-1', c2: 'muse-1' }, appeals: {} }, audit: [], diffs: [], version: 1 };
+    const store = { coop, memberMeta: meta, assignments: db.assignments, db,
+      async load() { return { state: db.state, memberMeta: db.memberMeta, assignments: db.assignments,
+        audit: db.audit.slice(), diffs: db.diffs.slice(), version: db.version }; },
+      async commit(payload) {
+        if (delayMs) await new Promise(r => setTimeout(r, delayMs));
+        if (failNext) { failNext = false; throw new Error('db down'); }
+        if (payload.state) db.state = payload.state;
+        if (payload.audit) db.audit.push(payload.audit);
+        if (payload.diff) db.diffs.push(payload.diff);
+        db.version += 1;
+        store.coop = createCoop(db.state); // persist 重建 coop 物件
+        return { version: db.version };
+      } };
+    return store;
+  }
+  async function serve(store) {
+    const app = express(); const router = express.Router();
+    mount(router, { getPool: () => null, secret: 'x', isAdmin: async () => false,
+      sessionIdentity: (req) => req.get('x-actor') || null,
+      createStoreImpl: async () => store });
+    app.use('/api/aihankapps/hub', router);
+    const srv = app.listen(0);
+    const base = `http://127.0.0.1:${srv.address().port}/api/aihankapps/hub/coop-admin`;
+    const call = async (actor, method, path, body) => {
+      const r = await fetch(base + path, { method,
+        headers: { 'x-actor': actor, 'content-type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, body: await r.json().catch(() => ({})) };
+    };
+    return { srv, call };
+  }
+  test('Dot五案1：persist失敗不留成功稽核、點數不變', async () => {
+    const store = makeStore({ failNext: true }); const { srv, call } = await serve(store);
+    try {
+      const r = await call('muse-1', 'POST', '/feedback/c1/approve', {});
+      expect(r.status).toBe(503);
+      expect(store.db.audit.filter(a => a.result === 'allowed')).toHaveLength(0);
+      expect(createCoop(store.db.state).balance('m2').available).toBe(30);
+    } finally { srv.close(); }
+  });
+  test('Dot五案2：拒絕稽核持久化', async () => {
+    const store = makeStore(); const { srv, call } = await serve(store);
+    try {
+      expect((await call('muse-11', 'POST', '/feedback/c1/approve', {})).status).toBe(403);
+      expect(store.db.audit.some(a => a.result === 'denied')).toBe(true);
+    } finally { srv.close(); }
+  });
+  test('Dot五案3：store重建後下一次mutation不遺失、稽核不重複', async () => {
+    const store = makeStore(); const { srv, call } = await serve(store);
+    try {
+      expect((await call('muse-1', 'POST', '/feedback/c1/approve', {})).status).toBe(200);
+      expect((await call('muse-1', 'POST', '/feedback/c2/approve', {})).status).toBe(200);
+      const persisted = createCoop(store.db.state);
+      expect(persisted.balance('m2').available).toBe(33);
+      expect(persisted.balance('m3').available).toBe(33);
+      expect(store.db.audit.filter(a => a.result === 'allowed')).toHaveLength(2);
+    } finally { srv.close(); }
+  });
+  test('Dot五案4：正式mount載入memberMeta/assignments總表非空', async () => {
+    const store = makeStore(); const { srv, call } = await serve(store);
+    try {
+      const r = await call('hank', 'GET', '/roster');
+      expect(r.status).toBe(200);
+      expect(r.body.members).toHaveLength(4);
+      expect(r.body.members.some(m => m.displayName === '小宇')).toBe(true);
+      expect((await call('muse-1', 'GET', '/pending')).body.pending).toHaveLength(2);
+    } finally { srv.close(); }
+  });
+  test('Dot五案5：COMMIT等待中GET只讀已提交快照', async () => {
+    const store = makeStore({ delayMs: 300 }); const { srv, call } = await serve(store);
+    try {
+      const pending = call('muse-1', 'POST', '/feedback/c1/approve', {});
+      await new Promise(r => setTimeout(r, 80));
+      const g = await call('hank', 'GET', '/roster');
+      expect(g.body.members.find(m => m.memberId === 'm2').available).toBe(30);
+      expect((await pending).status).toBe(200);
+      const g2 = await call('hank', 'GET', '/roster');
+      expect(g2.body.members.find(m => m.memberId === 'm2').available).toBe(33);
+    } finally { srv.close(); }
   });
 });
