@@ -361,6 +361,10 @@ describe('command queue', () => {
         const all = await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, card: 211, all: true }).expect(201);
         expect(JSON.stringify(all.body)).toContain('"all":true');
         await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, all: 'yes' }).expect(400);
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'HankHuang0516/EClaw', prefix: 'backend/public/AiHankApps/promo/timehut/' }).expect(201);
+        for (const prefix of ['backend/', 'backend/public/shared/', 'backend/public/AiHankApps/../../secrets/']) {
+            await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'HankHuang0516/EClaw', prefix }).expect(400);
+        }
         for (const prefix of ['src/app/', '../public/', 'public/../src/', '/public/art/', undefined]) {
             await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, prefix }).expect(400);
         }
