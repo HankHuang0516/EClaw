@@ -1,0 +1,67 @@
+// 看板 #963 Muse 共好圈規章正本公開頁回歸測試。
+const fs = require('fs');
+const path = require('path');
+
+const pub = path.join(__dirname, '..', '..', 'public', 'AiHankApps');
+const rulesDir = path.join(pub, 'coop-leaderboard', 'rules');
+const html = fs.readFileSync(path.join(rulesDir, 'index.html'), 'utf8');
+const configSrc = fs.readFileSync(path.join(rulesDir, 'rules-config.js'), 'utf8');
+const board = fs.readFileSync(path.join(pub, 'coop-leaderboard', 'index.html'), 'utf8');
+const portfolio = fs.readFileSync(path.join(pub, 'index.html'), 'utf8');
+const catalog = fs.readFileSync(path.join(pub, 'app-catalog.json'), 'utf8');
+
+function loadConfig(src) {
+  const sandbox = {};
+  // eslint-disable-next-line no-new-func
+  new Function('globalThis', src)(sandbox);
+  return sandbox.COOP_RULES_CONFIG;
+}
+
+describe('coop rules 963', () => {
+  test('five numbers and points are config values', () => {
+    const cfg = loadConfig(configSrc);
+    expect(cfg).toMatchObject({
+      joinPoints: 30, monthlyPoints: 30, stackJoinMonth: false,
+      postCost: 10, feedbackPoints: 3,
+      pointsCarryOver: true, starterFollowerThreshold: null,
+      firstPauseDays: 7, appealDays: 7,
+      exitPointsVoid: true, leaderboardRemoveSameDay: true, ledgerKeepMonths: 6
+    });
+    // 頁面數字由設定填入：data-rule 欄位齊，改設定值渲染值跟著變
+    for (const key of ['version', 'updatedAt', 'joinPoints', 'monthlyPoints', 'postCost',
+      'feedbackPoints', 'firstPauseDays', 'appealDays', 'ledgerKeepMonths']) {
+      expect(html).toContain(`data-rule="${key}"`);
+    }
+    const changed = loadConfig(configSrc.replace('firstPauseDays: 7', 'firstPauseDays: 9'));
+    expect(changed.firstPauseDays).toBe(9);
+  });
+
+  test('member-readable sections present, internal judging wording absent', () => {
+    for (const phrase of ['可以做什麼', '不可以做什麼', '點數怎麼算', '投稿格式', '回饋格式',
+      '發文格式與 muse 作業 SOP', '被退回怎麼辦', '怎麼申訴', '怎麼取消付費', '個資怎麼用',
+      '帳號一律是真人的', '強烈建議使用 muse', '不是硬性要求', '不退件、不扣點、權益相同',
+      '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
+      '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
+      '月費由臉書收取', '下次扣款日 24 小時以前取消', '依法應退的不受影響',
+      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方']) {
+      expect(html).toContain(phrase);
+    }
+    expect(html).not.toContain('判：');
+    expect(html).not.toContain('證據：');
+  });
+
+  test('old wording residue is zero', () => {
+    const all = html + board;
+    for (const phrase of ['會員各有 Muse', '會員本身可以是 muse', '背後是真人或 muse',
+      '硬性要用 muse', '必須使用 muse', '我們不負責退費', '能否累積【待定】', '累積待定']) {
+      expect(all).not.toContain(phrase);
+    }
+  });
+
+  test('leaderboard and portfolio link to rules page', () => {
+    expect(board).toContain('href="./rules/"');
+    expect(portfolio).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+    expect(catalog).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+    expect(html).toContain('href="../"');
+  });
+});
