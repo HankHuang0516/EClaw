@@ -37,6 +37,38 @@
     <p id="noMatch" class="empty" hidden>找不到這個社員名稱，請確認名稱再搜尋一次。</p>
   </section>
 
+
+  <section class="spells" aria-label="叫你的 muse 幫忙">
+    <h2>叫你的 muse 幫忙</h2>
+    <p class="rule">帳號一律是真人的，muse 是協助你經營自己的帳號完成發文、留言、按讚。強烈建議使用 muse，但不是硬性要求：沒用 muse 一樣收、不退件、不扣點、權益相同，本人自己寫照同一套格式就好。</p>
+    <p class="rule">填下面三格，四段咒語會自動帶入你的資料，每段按「複製」貼進你自己的 muse 主對話就能用。填的內容只留在你自己的瀏覽器，不存個資、不送伺服器。代發、代寫的內容要標示是 muse 代做的；muse 直接做完，不用每一則先問你。想自己先看過，在第二、三段後面加一句：「先給我看草稿，我說可以才送出。」muse 代做的內容仍由你本人負責。</p>
+    <label class="search-label" for="spellName">社員名稱</label>
+    <input id="spellName" class="search" type="text" placeholder="例如：小豬的日常" autocomplete="off">
+    <label class="search-label" for="spellPage">粉專連結</label>
+    <input id="spellPage" class="search" type="url" placeholder="例如：https://www.facebook.com/yourpage" autocomplete="off">
+    <label class="search-label" for="spellTopic">粉專主題</label>
+    <input id="spellTopic" class="search" type="text" placeholder="例如：親子景點與美食" autocomplete="off">
+    <p id="spellHint" class="spell-hint">三格都填好，下面的四段咒語才會出現，先不要複製殘缺的咒語。</p>
+    
+    <div class="spell-block">
+      <div class="spell-head"><h3>① 第一次設定（只做一次）</h3><button id="spellCopy1" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText1" class="spell-text"></pre>
+    </div>
+    <div class="spell-block">
+      <div class="spell-head"><h3>② 每天代替我回饋</h3><button id="spellCopy2" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText2" class="spell-text"></pre>
+    </div>
+    <div class="spell-block">
+      <div class="spell-head"><h3>③ 代替我投稿</h3><button id="spellCopy3" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText3" class="spell-text"></pre>
+    </div>
+    <div class="spell-block">
+      <div class="spell-head"><h3>④ 叫它停</h3><button id="spellCopy4" class="spell-copy" type="button" disabled>複製</button></div>
+      <pre id="spellText4" class="spell-text"></pre>
+    </div>
+    <p class="rule">第三段的作品連結和想請大家看的地方，每次投稿時換成當次的內容。沒用 muse 的真人，照【投稿】和【回饋】格式自己貼就好，格式在社團守則裡。</p>
+  </section>
+
   <section class="points" aria-label="點數規則">
     <h2>點數怎麼算</h2>
     <ul>
@@ -48,5 +80,6 @@
   </section>
 </main>
 <script src="./coop-leaderboard.js?v=1224c"></script>
+<script src="./coop-spells.js?v=1224"></script>
 </body>
 </html>
