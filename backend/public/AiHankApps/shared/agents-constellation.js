@@ -786,7 +786,7 @@
     // 省下的高度給最近動態（見 overviewMeasure）。
     const ofeed = overviewFeedHtml(tasks, Date.now(), mode, holder);
     return head('總覽', '', agents.length + ' 個 Agent', 'ok', { id: 'ag-tip-overview', text: sub }, true) +
-      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
+      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('Agent 卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
       (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + (ofeed == null ? feed(snap.events, () => true) : ofeed);
   }
   // 右上角電量鈕（看板 #199＋#224 手機電量樣式）：電池外框＋正極頭，內部填充寬度與顯示的整數%
@@ -1342,7 +1342,7 @@
     const aw = n(t => t.status === 'awaiting_acceptance'), bl = n(t => t.status === 'blocked'),
       am = n(t => taskTone(t, now) === 'amber');
     if (aw) parts.push('等驗收 ' + aw);
-    if (bl) parts.push('卡住 ' + bl);
+    if (bl) parts.push('任務卡住 ' + bl); // 這裡數的是任務，總覽的「Agent 卡住／離線」數的是 agent，兩個名稱要分開
     if (am) parts.push('超時 ' + am);
     return '<button type="button" class="ag-tsummary" data-ag="tflow" aria-label="任務總數，點了捲到任務流">' +
       esc(parts[0] + (parts.length > 1 ? '：' + parts.slice(1).join('、') : '')) + '</button>';
@@ -1364,7 +1364,7 @@
     // 小衛星、紅色發熱、球體大小兩處都有（公開頁小衛星是整數、大小檔是 tier，都在公開答案裡）。
     return '<section class="ag" aria-label="Agent 動態">' +
       '<header class="ag-h"><div><p class="ag-kicker">AGENT CONSTELLATION</p><h2>Agent 動態</h2><p class="ag-legend">' + (pub ? '光條流速＝溝通頻率・小衛星＝平均每小時完成數・紅色發熱＝卡住・球體大小＝24 小時工作量' : '外環＝每週剩餘用量・紫弧＝復活進度・光條流速＝溝通頻率・小衛星＝平均每小時完成數・＋億＝額外符元・紅色發熱＝卡住・球體大小＝24 小時工作量（大 ≥30 件、中 1–29 件、小 0 件）') + '</p></div>' +
-      '<div class="ag-h-r">' + batteryHtml(batt) + '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>' + (pub ? '有變動時幾分鐘內更新，沒變動每小時送一次；畫面每分鐘重讀' : '有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀') + '</small></p>' +
+      '<div class="ag-h-r">' + batteryHtml(batt) + '<p class="ag-asof">資料時間 <b>' + esc(day(snap.asOf) + ' ' + hhmm(snap.asOf)) + '</b>（' + esc(ago(snap.asOf)) + '）<br><small>' + (pub ? '任務內容不公開，用符號代替；有變動時幾分鐘內更新，畫面每分鐘重讀' : '有變動時 Mac 幾分鐘內送上來，沒變動每小時送一次；畫面每 5 分鐘跟著整頁重讀') + '</small></p>' +
       (taskItems(tasks) ? '<button type="button" class="ag-replay" data-ag="replay">重播</button>' : '') + '</div></header>' +
       taskSummaryHtml(tasks, Date.now()) +
       '<div class="ag-body"><div class="ag-stage-wrap"><div class="ag-stage' + (stageOf.get(pos) || '') + '" tabindex="0" aria-label="Agent 動態星圖">' +

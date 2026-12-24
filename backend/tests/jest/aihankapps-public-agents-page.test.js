@@ -200,7 +200,7 @@ const snap = cleanSnap();
 const masked = pub.publicAgents(snap, undefined, 'muse-2', tasks());
 const hubOverview = H.overviewDetail(snap, 'muse-2');
 const pubOverview = H.overviewDetail(page().PA.adapt(masked).snapshot, 'muse-2', 'public');
-for (const row of ['<span>工作中</span><b>2</b>', '<span>等批准</span><b>1</b>', '<span>卡住／離線</span><b>1</b>']) {
+for (const row of ['<span>工作中</span><b>2</b>', '<span>等批准</span><b>1</b>', '<span>Agent 卡住／離線</span><b>1</b>']) {
 expect(hubOverview).toContain(row);
 expect(pubOverview).toContain(row);
 expect(hubOverview).toContain('<span>值班</span><b>muse-2 總指揮/值班</b>');
@@ -237,6 +237,22 @@ expect(pubHtml).toContain('※');
 // the same task sits next to the same holder in both
 expect(hubHtml).toContain('data-holder="muse-2"');
 expect(pubHtml).toContain('data-holder="muse-2"');
+});
+
+test('兩種「卡住」分開命名、公開頁說明用符號代替、點開的長標題在卡片裡換行', () => {
+    const H = hub(), snap = cleanSnap();
+    const blocked = { ...tasks()[1], status: 'blocked' };
+    const masked = pub.publicAgents(snap, undefined, 'muse-2', [blocked]);
+    const hubHtml = H.pageHtml(snap, '', { visible: true, items: [blocked] }, 'muse-2');
+    const pubHtml = H.pageHtml(page().PA.adapt(masked).snapshot, '', masked.tasks, 'muse-2', 'public');
+    for (const html of [hubHtml, pubHtml]) expect(html).toContain('任務 1 張：任務卡住 1');
+    // 遮蔽照舊；說明放在原本的更新時間那行字裡，只有公開頁有
+    expect(pubHtml).toContain('※');
+    expect(pubHtml).toContain('任務內容不公開，用符號代替');
+    expect(hubHtml).not.toContain('任務內容不公開');
+    const css = readShared('agents-constellation.css');
+    expect(css).toMatch(/\.ag-dh h3\{[^}]*min-width:0;overflow-wrap:anywhere/);
+    expect(css).toMatch(/\.ag-sum,\.ag-detail \.ag-sub,\.ag-feed li>span:last-child\{min-width:0;overflow-wrap:anywhere\}/);
 });
 
 test('the feed says the same fixed sentences as the server, in both modes', () => {

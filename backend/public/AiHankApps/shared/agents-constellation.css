@@ -130,7 +130,9 @@
 .ag-info[aria-expanded="true"]{color:var(--ag-hi);border-color:var(--ag-ok)}
 .ag-tip{position:absolute;top:54px;right:12px;z-index:20;max-width:min(320px,calc(100% - 24px));padding:10px 12px;border:1px solid rgba(94,234,212,.4);border-radius:8px;background:#0b1b2c;color:var(--ag-ink);font-size:12.5px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .ag-tip[hidden]{display:none}
-.ag-dh{display:flex;align-items:center;gap:10px}.ag-dh h3{margin:0;font-size:19px;color:var(--ag-hi)}
+.ag-dh{display:flex;align-items:center;gap:10px}.ag-dh h3{margin:0;min-width:0;overflow-wrap:anywhere;font-size:19px;color:var(--ag-hi)}
+/* 沒有空格的長標題、長網址和公開頁的遮蔽符號都要在卡片裡換行，不能超出右邊 */
+.ag-sum,.ag-detail .ag-sub,.ag-feed li>span:last-child{min-width:0;overflow-wrap:anywhere}
 .ag-dot{display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}.ag-dot.big{width:12px;height:12px}
 .ag-sub{margin:0;font-size:13px;line-height:1.55;color:var(--ag-ink-2)}
 .ag-tag{align-self:flex-start;font-size:12px;border:1px solid currentColor;border-radius:999px;padding:2px 10px}
