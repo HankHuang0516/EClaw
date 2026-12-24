@@ -26,7 +26,7 @@ function createCoop(saved, config = {}) {
   const members = new Map(), works = new Map(), entries = [], submissions = new Map();
   const feedback = new Map(); // commentId -> record (unique source id)
   const flagList = [], displayOverride = new Map(), reversed = new Set();
-  let seq = 0, flagSeq = 0, approvalsHalted = false;
+  let seq = 0, flagSeq = 0, approvalsHalted = false; const unresolvedReversals = [];
   const queue = []; // FIFO workIds
 
   const append = e => { const row = Object.freeze({ id: ++seq, at: new Date().toISOString(), ...e }); entries.push(row); return row; };
@@ -49,6 +49,25 @@ function createCoop(saved, config = {}) {
   const isCanned = body => body.length < 10 || CANNED.some(r => r.test(body)) ||
     /^(.{1,4})\1{2,}$/.test(body.replace(/[!！。.~ ]/g, ''));
 
+  function validCompleted(s) {
+    return new Set(s.tasks.filter(t => {
+      if (t.status !== 'completed' || !t.evidence) return false;
+      const f = feedback.get(t.evidence);
+      const e = entries.find(x => x.type === 'feedback' && x.commentId === t.evidence);
+      return f && f.status === 'approved' && e && !reversed.has(e.id);
+    }).map(t => t.reviewerId));
+  }
+  function processQueue() {
+    while (!approvalsHalted && queue.length) {
+      const workId = queue[0], s = submissions.get(workId);
+      if (!s || s.status !== 'queued') { queue.shift(); continue; }
+      if (validCompleted(s).size < REVIEWERS) break;
+      const cost = s.cost ?? COST;
+      if (balance(s.memberId).reserved < cost) break;
+      s.status = 'approved'; queue.shift();
+      append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
+    }
+  }
   const api = {
     config: Object.freeze({ ...cfg }),
     addMember(id) {
@@ -84,9 +103,11 @@ function createCoop(saved, config = {}) {
       if (orig.type === 'release') throw new Error('release cannot be reversed directly');
       if (orig.type === 'reserve' && entries.some(x => (x.type === 'spend' || x.type === 'release') && x.workId === orig.workId && x.id > orig.id))
         throw new Error('reserve already settled');
-      if (orig.type === 'feedback' && balance(orig.memberId).available < orig.delta) {
+      if ((orig.type === 'feedback' || orig.type === 'grant') && balance(orig.memberId).available < orig.delta) {
         approvalsHalted = true;
-        throw new Error('insufficient balance to reverse feedback; approvals halted for reconciliation');
+        if (!unresolvedReversals.some(u => u.entryId === entryId))
+          unresolvedReversals.push({ entryId, memberId: orig.memberId, needed: orig.delta, available: balance(orig.memberId).available, reason });
+        throw new Error('insufficient balance to reverse; approvals halted for reconciliation');
       }
       reversed.add(entryId);
       if (orig.type === 'reserve') {
@@ -99,7 +120,13 @@ function createCoop(saved, config = {}) {
       }
       if (orig.type === 'spend')
         return append({ type: 'refund', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
-      return append({ type: 'reversal', memberId: orig.memberId, delta: -orig.delta, reverses: entryId, reason, reviewer });
+      const row = append({ type: 'reversal', memberId: orig.memberId, delta: -orig.delta, reverses: entryId, reason, reviewer });
+      if (orig.type === 'feedback' && orig.commentId) {
+        const sub = submissions.get(orig.workId);
+        if (sub) for (const t of sub.tasks)
+          if (t.status === 'completed' && t.evidence === orig.commentId) { t.status = 'assigned'; t.evidence = null; }
+      }
+      return row;
     },
     // Submit feedback for review; no points until approveFeedback.
     submitFeedback({ memberId, workId, commentId, text }) { commentId = String(commentId ?? '').trim();
@@ -171,15 +198,8 @@ function createCoop(saved, config = {}) {
       const fbEntry = entries.find(e => e.type === 'feedback' && e.commentId === commentId);
       if (!fbEntry || reversed.has(fbEntry.id)) return { ok: false, reason: 'feedback_reversed' };
       task.status = 'completed'; task.evidence = commentId;
-      const done = new Set(s.tasks.filter(t => t.status === 'completed').map(t => t.reviewerId));
-      if (done.size >= REVIEWERS && !approvalsHalted && queue[0] === workId) {
-        const cost = s.cost ?? COST;
-        if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'no_reserve' };
-        s.status = 'approved'; queue.shift();
-        append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
-        return { ok: true, submission: 'approved' };
-      }
-      return { ok: true, submission: s.status, completed: done.size };
+      processQueue();
+      return { ok: true, submission: s.status, completed: validCompleted(s).size };
     },
     leave(memberId) {
       const m = members.get(memberId); if (!m) return { reservedReleased: 0, queuedCancelled: 0, tasksRemoved: 0 };
@@ -217,9 +237,12 @@ function createCoop(saved, config = {}) {
     },
     resumeApprovals(reviewer) {
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
+      const still = unresolvedReversals.filter(u => !reversed.has(u.entryId) && balance(u.memberId).available < u.needed);
+      if (still.length) return { ok: false, reason: 'unresolved_reversal', unresolved: still };
       const rec = api.reconcile();
       if (!rec.ok) return { ok: false, reason: 'still_mismatched', mismatches: rec.mismatches };
       approvalsHalted = false;
+      processQueue();
       return { ok: true, resumedBy: reviewer };
     },
     appeal(flagId, memberId, note) {
@@ -240,7 +263,7 @@ function createCoop(saved, config = {}) {
     },
     serialize() {
       return JSON.stringify({ config: Object.freeze({ ...cfg }), members: [...members], works: [...works], entries, submissions: [...submissions].map(([k, v]) => [k, v]),
-        feedback: [...feedback], flagList, reversed: [...reversed], queue, seq, flagSeq, approvalsHalted });
+        feedback: [...feedback], flagList, reversed: [...reversed], queue, seq, flagSeq, approvalsHalted, unresolvedReversals });
     },
     _tamperDisplayBalance(memberId, value) {
       displayOverride.set(memberId, typeof value === 'number' ? { available: value, reserved: balance(memberId).reserved } : value);
@@ -255,7 +278,7 @@ function createCoop(saved, config = {}) {
     for (const [k, v] of s.feedback) feedback.set(k, v);
     flagList.push(...s.flagList);
     for (const id of s.reversed) reversed.add(id);
-    queue.push(...s.queue); seq = s.seq; flagSeq = s.flagSeq; approvalsHalted = s.approvalsHalted;
+    queue.push(...s.queue); seq = s.seq; flagSeq = s.flagSeq; approvalsHalted = s.approvalsHalted; unresolvedReversals.push(...(s.unresolvedReversals || []));
   }
   return api;
 }

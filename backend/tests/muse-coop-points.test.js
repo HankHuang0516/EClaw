@@ -209,4 +209,50 @@ t('R36 assignment alone does not approve or deduct',()=>{const c=createCoop();['
   c.submit({memberId:'a',workId:'w1'});
   assert.strictEqual(c.assignReviewers('w1',['b','d','e']).status,'queued');
   assert.deepStrictEqual(c.balance('a'),{available:20,reserved:10});});
+
+
+t('R37 FIFO auto-advance after head approved',()=>{const c=createCoop();['a','f','b','d','e'].forEach(m=>c.addMember(m));
+  c.submit({memberId:'a',workId:'first'});c.submit({memberId:'f',workId:'second'});
+  completeAll(c,'second','f',['b','d','e']);
+  assert.strictEqual(c.memberView('f').queue[0].status,'queued');
+  completeAll(c,'first','a',['b','d','e']);
+  assert.strictEqual(c.memberView('f').queue[0].status,'approved');
+  assert.deepStrictEqual(c.balance('f'),{available:20,reserved:0});});
+t('R38 reversed completed feedback does not count, can refill',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);c.registerWork('w1','a');
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);
+  earn(c,'b','w1','fb-b','a');c.completeReviewTask('w1','b','fb-b');
+  earn(c,'d','w1','fb-d','a');c.completeReviewTask('w1','d','fb-d');
+  c.reverse(c.ledger().find(e=>e.type==='feedback'&&e.commentId==='fb-b').id,'fix','r');
+  earn(c,'e','w1','fb-e','a');
+  assert.strictEqual(c.completeReviewTask('w1','e','fb-e').submission,'queued');
+  earn(c,'b','w1','fb-b2','a');
+  assert.strictEqual(c.completeReviewTask('w1','b','fb-b2').submission,'approved');});
+t('R39 resume auto-processes reached queue',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);c.registerWork('w1','a');
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);
+  c._tamperDisplayBalance('a',999);c.reconcile();
+  for(const r of ['b','d','e']){c.submitFeedback({memberId:r,workId:'w1',commentId:'fb-'+r,text:'具體回饋，指出畫面構圖的細節問題。'});}
+  // halt blocks approve; use pre-approved path instead
+  const c2=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b','d','e'].forEach(m=>c2.addMember(m));seed(c2,'a',3);c2.registerWork('w1','a');
+  c2.submit({memberId:'a',workId:'w1'});c2.assignReviewers('w1',['b','d','e']);
+  for(const r of ['b','d','e'])earn(c2,r,'w1','fb-'+r,'a');
+  c2._tamperDisplayBalance('a',999);c2.reconcile();
+  for(const r of ['b','d','e'])c2.completeReviewTask('w1',r,'fb-'+r);
+  assert.strictEqual(c2.memberView('a').queue[0].status,'queued');
+  c2._tamperDisplayBalance('a',c2.balance('a'));
+  assert.strictEqual(c2.resumeApprovals('r').ok,true);
+  assert.strictEqual(c2.memberView('a').queue[0].status,'approved');});
+t('R40 reversing join grant with reserve: no negative',()=>{const c=createCoop();c.addMember('a');
+  c.submit({memberId:'a',workId:'w1'});
+  assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='grant').id,'fix','r'));
+  assert.deepStrictEqual(c.balance('a'),{available:20,reserved:10});});
+t('R41 unresolved reversal blocks resume until resolved',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:3});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));earn(c,'a','seed','s1','z');
+  c.submit({memberId:'a',workId:'w1'});completeAll(c,'w1','a',['b','d','e']);
+  assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='feedback'&&e.memberId==='a').id,'fix','r'));
+  assert.strictEqual(c.resumeApprovals('r').ok,false);
+  const c2=createCoop(c.serialize());
+  assert.strictEqual(c2.resumeApprovals('r').ok,false);});
 console.log(`\n${pass} passed, ${fail} failed (final)`);process.exit(fail?1:0);
