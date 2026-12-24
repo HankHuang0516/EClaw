@@ -18442,7 +18442,9 @@ app.get('/api/official-borrow/free-bots', (req, res) => {
             displayName: bot.display_name || bot.bot_id,
             modelName: bot.model_name || null,
             activeBindings,
-            status: bot.status
+            status: bot.status,
+            // Set when its host is about to close: the new user guide does not send anybody to it.
+            retiring: Boolean(bot.retirement_reason)
         };
     });
 

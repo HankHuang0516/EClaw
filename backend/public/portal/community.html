@@ -451,6 +451,7 @@
             align-items: center;
             box-sizing: border-box;
         }
+        .plaza-filters[hidden], .plaza-chip[hidden], .cap-filter-row[hidden], .rate-slider-row[hidden], .plaza-result-panel[hidden] { display: none; }
         .plaza-chip:hover { border-color: var(--primary); color: var(--text); }
         .plaza-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
@@ -1230,6 +1231,9 @@
 
         const hasActive = activeParts.length > 0;
         clearBtn.disabled = !hasActive;
+        // "Use filters, capabilities, or rate" makes no sense while none of them is on the page
+        document.getElementById('resultPanel').hidden = !hasActive && !options.error
+            && document.getElementById('filterBar').hidden && document.getElementById('rateSliderRow').hidden;
         if (options.error) {
             summary.textContent = tr('community_error_title');
             detail.textContent = tr('community_error_desc');
@@ -1460,6 +1464,22 @@
         return label ? [label] : [];
     }
 
+    // A filter with nothing behind it only leads to "0 bots", so it stays away until there is something.
+    // Judged on the full list: every bot, no search, no other filter.
+    function hideEmptyFilters() {
+        const narrowed = currentFilter !== 'all' || searchQuery || selectedCaps.size || rateMin > 1 || rateMax < 50;
+        if (narrowed || allBots.length >= 50) return;
+        const hasRental = allBots.some(bot => bot.isRental);
+        const chips = [...document.querySelectorAll('.plaza-chip')].filter(chip => chip.dataset.filter !== 'all');
+        chips.forEach(chip => {
+            const filter = chip.dataset.filter;
+            chip.hidden = filter === 'rental' ? !hasRental : !allBots.some(bot => !bot.isRental && bot.tags.includes(filter));
+        });
+        document.getElementById('filterBar').hidden = chips.every(chip => chip.hidden);
+        document.getElementById('capFilterRow').hidden = !hasRental; // these two only narrow rentals
+        document.getElementById('rateSliderRow').hidden = !hasRental;
+    }
+
     async function loadBots() {
         const requestSeq = ++loadBotsRequestSeq;
         document.getElementById('loading').style.display = 'flex';
@@ -1539,6 +1559,7 @@
             // 3. Merge: rental listings first (highlighted), then community
             if (requestSeq !== loadBotsRequestSeq) return;
             allBots = [...rentalBots, ...communityBots];
+            hideEmptyFilters();
             renderGrid(allBots);
         } catch (e) {
             if (requestSeq !== loadBotsRequestSeq) return;
@@ -2195,14 +2216,13 @@
         openDetail(_focusBotCode);
     }
 
-    if (location.hash === '#rental' || _tourParam === 'track1' || _tourParam === 'track2') {
-        const rentalChip = document.querySelector('.plaza-chip[data-filter="rental"]');
-        if (rentalChip) { setFilter('rental', rentalChip); } else { loadBots(); }
-        autoFocusBotFromQuery();
-    } else {
-        loadBots();
-        autoFocusBotFromQuery();
-    }
+    const _wantsRental = location.hash === '#rental' || _tourParam === 'track1' || _tourParam === 'track2';
+    const _firstLoad = loadBots().then(() => {
+        const hasRental = allBots.some(bot => bot.isRental);
+        if (_wantsRental && hasRental) setFilter('rental', document.querySelector('.plaza-chip[data-filter="rental"]'));
+        return hasRental;
+    });
+    autoFocusBotFromQuery();
 
     // Wire the AvatarPetdx companion system (parity with chat / dashboard /
     // marketplace / mission / files / card-holder). For the viewer's own
@@ -2247,7 +2267,7 @@
         ], { totalSteps: 5 });
 
         const resumeAt = Math.max(0, Math.min(_tourStep, 2));
-        setTimeout(() => ProductTour.goTo('track1', resumeAt), 400);
+        _firstLoad.then(hasRental => { if (hasRental) ProductTour.goTo('track1', resumeAt); }); // nothing to rent: nothing to show
 
         const _openRentalDetailOriginal = window.openRentalDetail;
         if (typeof _openRentalDetailOriginal === 'function') {
@@ -2302,7 +2322,7 @@
         ], { totalSteps: 5 });
 
         const resumeAt = Math.max(0, Math.min(_tourStep, 2));
-        setTimeout(() => ProductTour.goTo('track2', resumeAt), 400);
+        _firstLoad.then(hasRental => { if (hasRental) ProductTour.goTo('track2', resumeAt); });
     })();
     </script>
 

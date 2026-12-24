@@ -2,7 +2,7 @@
  * Onboarding Tour (Track 1: Free/Official Bot Rental) — static audit tests
  *
  * Verifies the product tour infrastructure is wired across pages:
- *   - Scope 0 wizard redirects Track 1 to /portal/plaza.html?tour=track1
+ *   - Track 1 of the guide opens the official bots on the dashboard
  *   - plaza.html stub redirects to community.html
  *   - community.html, settings.html, dashboard.html all load product-tour.js
  *   - product-tour.js parses and exposes ProductTour globals
@@ -37,8 +37,8 @@ describe('Onboarding Track 1 tour — files exist', () => {
 describe('Scope 0 wizard routes to plaza with tour param', () => {
     const html = read('public/portal/onboarding.html');
 
-    test("trackRoutes['1'] points to plaza.html?tour=track1", () => {
-        expect(html).toMatch(/'1':\s*'\/portal\/plaza\.html\?tour=track1'/);
+    test("trackRoutes['1'] opens the official bots on the dashboard", () => {
+        expect(html).toMatch(/'1':\s*'\/portal\/dashboard\.html#borrowCard'/);
     });
 
     test("trackRoutes['2'] points to community.html?tour=track2", () => {
@@ -49,8 +49,8 @@ describe('Scope 0 wizard routes to plaza with tour param', () => {
         expect(html).toMatch(/'3':\s*'\/portal\/settings\.html\?tour=track3[^']*'/);
     });
 
-    test("trackRoutes['4'] points to env-vars.html?tour=track4", () => {
-        expect(html).toMatch(/'4':\s*'\/portal\/env-vars\.html\?tour=track4[^']*'/);
+    test("trackRoutes['4'] opens the Claude Code guide (no bot ever used the key env-vars asked for)", () => {
+        expect(html).toMatch(/'4':\s*'\/portal\/info\.html#channel-plugins\/claude-code-channel'/);
     });
 
     test("trackRoutes['6'] points to /arena/?tour=track6", () => {

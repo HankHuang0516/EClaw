@@ -114,8 +114,8 @@ describe('info and promo pages', () => {
     test('onboarding no longer sends newcomers to top up for paid rentals', () => {
         const cards = visible(read('portal/onboarding.html'));
         const wizard = visible(read('portal/onboarding/wizard.html'));
-        expect([...cards.matchAll(/class="ob-card" [^>]*data-track="(\d)"/g)].map(m => m[1])).toEqual(['1', '3', '4', '5', '6']);
-        expect([...wizard.matchAll(/name="intent" value="([a-z_]+)"/g)].map(m => m[1])).toEqual(['try_free', 'byoc', 'benchmark', 'just_explore']);
+        expect([...cards.matchAll(/class="ob-card" [^>]*data-track="(\d)"/g)].map(m => m[1])).toEqual(['3', '4', '5', '6']);
+        expect([...wizard.matchAll(/name="intent" value="([a-z_]+)"/g)].map(m => m[1])).toEqual(['byoc', 'benchmark', 'just_explore']);
         for (const p of ['portal/onboarding.html', 'portal/onboarding/wizard.html']) {
             expect(read(p).match(/<template id="paused-rental-track">[\s\S]*?<\/template>/)[0]).toMatch(/track2_title|opt_paid_title/);
         }

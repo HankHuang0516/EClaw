@@ -139,3 +139,26 @@ describe('介紹頁的圖說', () => {
     expect(text).toContain('存放照片和影片的地方由我們準備');
   });
 });
+
+describe('介紹頁的版面', () => {
+  test('雙城烽火：八張圖的圖說和 alt 就是圖上的標題', () => {
+    const html = guide('typeforge');
+    const shown = [...html.matchAll(/promo\/(\d\d)\.jpg" alt="([^"]*)"><figcaption>(\S+) /g)].map(match => match.slice(1));
+    expect(shown).toEqual([['01', '雙城開戰'], ['02', '召喚英雄'], ['03', '活字成軍'], ['04', '合印升階'], ['05', '道具逆轉'], ['06', '佈陣守線'], ['07', '合作共禦'], ['08', '文明圖鑑']]
+      .map(([file, title]) => [file, title, title]));
+  });
+  test('雙城烽火：大標題照手動斷句，標題欄不會比字窄', () => {
+    const html = guide('typeforge');
+    expect(html).toMatch(/\.section h2 \{[^}]*white-space: nowrap;/);
+    expect(html).toMatch(/\.section-head \{[^}]*grid-template-columns: minmax\(min-content,/);
+    expect(html).toMatch(/\.gameplay \{[^}]*grid-template-columns: minmax\(min-content,/);
+  });
+  test('「值得知道」最後一排少一格或兩格時，最後一格撐滿，不留灰塊', () => {
+    const css = read('intro-page.css');
+    expect(css).toContain('@media(min-width:901px){.note-band article:last-child:nth-child(3n+1){grid-column:1/-1;min-height:0}.note-band article:last-child:nth-child(3n+2){grid-column:span 2}}');
+    for (const page of fs.readdirSync(path.join(root, 'guides'))) {
+      if (!fs.existsSync(path.join(root, 'guides', page, 'index.html'))) continue;
+      for (const [, version] of guide(page).matchAll(/intro-page\.css\?v=([\w-]+)/g)) expect([page, version]).toEqual([page, '20261225']); // 舊版本號會拿到舊樣式
+    }
+  });
+});
