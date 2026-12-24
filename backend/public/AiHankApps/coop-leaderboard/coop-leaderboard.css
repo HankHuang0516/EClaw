@@ -63,6 +63,7 @@ h1 { margin: 0 0 18px; line-height: 1.28; font-weight: 800; color: var(--teal-d)
 .spell-copy:disabled { background: #ece5da; color: #6d6a63; cursor: not-allowed; }
 .spell-text { margin: 12px 0 0; padding: 14px; max-height: 260px; overflow-y: auto; background: var(--cream); border-radius: 12px; font-family: inherit; font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .spell-text:empty { display: none; }
+.spell-note { margin: 8px 0 0; color: #7a4b00; font-size: 15px; }
 .small-list { margin: 20px 0 0; padding-left: 20px; color: var(--sub); font-size: 15px; }
 .small-list li { margin: 4px 0; }
 

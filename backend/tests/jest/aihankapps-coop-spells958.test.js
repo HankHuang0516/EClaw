@@ -3,7 +3,7 @@
  * 標示/不用逐則先問/停手條件/強烈建議非硬性。假資料。 */
 const fs = require('fs');
 const path = require('path');
-const { buildSpells } = require('../../public/AiHankApps/coop-leaderboard/coop-spells');
+const { buildSpells, GROUP_URL } = require('../../public/AiHankApps/coop-leaderboard/coop-spells');
 const DIR = path.join(__dirname, '../../public/AiHankApps/coop-leaderboard');
 const fake = { name: '測試小豬', page: 'https://www.facebook.com/testpage', topic: '親子景點與美食' };
 
@@ -12,7 +12,7 @@ describe('#958 coop spells', () => {
     const s = buildSpells(fake);
     expect(s).toHaveLength(4);
     expect(s[0]).toContain('我的社員名稱：測試小豬');
-    expect(s[0]).toContain('我的粉專：https://www.facebook.com/testpage，主題是親子景點與美食。');
+    expect(s[0]).toContain('我的粉專：https://www.facebook.com/testpage ，主題是親子景點與美食。');
     expect(s[1]).toContain('社員名稱：測試小豬');
     expect(s[2]).toContain('社員名稱：測試小豬');
     expect(s[3]).toContain('停。現在不要再動臉書');
@@ -26,7 +26,7 @@ describe('#958 coop spells', () => {
   test('代發代寫標示、不用逐則先問、停手條件在四段裡', () => {
     const s = buildSpells(fake);
     expect(s[0]).toContain('先讀規章正本：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
-    expect(s[0]).toContain('規章頁還沒上線或讀不到時，先不要代操作，只給我草稿');
+    expect(s[0]).toContain('規章讀不到時，先不要代操作，只給我草稿');
     expect(s[0]).toContain('不要跟我要密碼，也不要存密碼');
     expect(s[0]).toContain('代發、代寫的內容都要標示');
     expect(s[0]).toContain('不用每一則先問我');
@@ -38,6 +38,47 @@ describe('#958 coop spells', () => {
       expect(s[i]).toContain('金錢、帳號、退費、爭議');
       expect(s[i]).toContain('停下來問我');
     }
+  });
+  // 看板 #954（12/24）：會員只會貼其中一段 → 每段自己要講清楚去哪個社團、做什麼、回報什麼
+  test('每一段都寫明共好圈社團網址，跟加入按鈕、規章同一個；少了就失敗', () => {
+    const s = buildSpells(fake);
+    expect(GROUP_URL).toBe('https://www.facebook.com/groups/1147946308037610/');
+    s.forEach((t, i) => expect([i + 1, t.includes('社團：' + GROUP_URL)]).toEqual([i + 1, true]));
+    for (const t of s) for (const u of t.match(/facebook\.com\/groups\/\d+/g)) expect(GROUP_URL).toContain(u);
+    for (const f of ['index.html', 'rules/index.html']) expect(fs.readFileSync(path.join(DIR, f), 'utf8')).toContain('href="' + GROUP_URL + '"');
+    for (const i of [0, 1, 2]) expect(s[i]).toContain('「兩隻小豬福利社」是另一個社團，不要弄混');
+  });
+  test('網址後面隔一個空白，不會把標點黏進網址', () => {
+    for (const t of buildSpells(fake)) expect(t).not.toMatch(/https?:\/\/[^\s]*[，。（）「」]/);
+  });
+  test('規章早就上線，不再寫「還沒上線」', () => {
+    for (const t of buildSpells(fake)) expect(t).not.toContain('還沒上線');
+  });
+  test('要換的地方只用〔〕，有〔〕的段落一定交代沒換就先問、不要送出', () => {
+    const s = buildSpells(fake);
+    expect(s[2].match(/〔[^〕]+〕/g)).toHaveLength(3);
+    s.forEach((t, i) => {
+      if (/〔/.test(t)) expect(t).toContain('看到〔〕還沒換成我的內容，先問我，不要送出。');
+      expect([i + 1, /[［\[{＿]|XX|○○|__/.test(t)]).toEqual([i + 1, false]);
+    });
+    expect(s.filter(t => /〔/.test(t))).toHaveLength(1);
+  });
+  test('哪些可以自動、哪些要先給本人看：咒語、規章、公開頁說法一致', () => {
+    const s = buildSpells(fake);
+    for (const i of [0, 1, 2]) expect(s[i]).toContain('其他要用我的名義對外說的話（回覆別人、私訊、在別的地方發文），先把你要送出的內容給我看，我說好再送。');
+    expect(s[0]).toContain('在這個社團給回饋、投稿我交給你的作品、幫喜歡的作品按讚，你直接做完');
+    const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
+    expect(rules).toContain('在共好圈投稿、回饋、幫喜歡的作品按讚，muse 直接代替真人做完，不用每一則先問本人；其他用你的名義對外說的話（回覆別人、私訊、在別的地方發文），muse 要先給你看，你說好才送出。');
+    expect(fs.readFileSync(path.join(DIR, 'index.html'), 'utf8')).toContain('其他用你的名義對外說的話，它要先給你看，你說好才送出');
+  });
+  test('每一段都交代做完要告訴本人什麼；停的那段連每天自動也取消', () => {
+    const s = buildSpells(fake);
+    expect(s[0]).toContain('再用三句話告訴我');
+    expect(s[1]).toContain('做完告訴我：回饋了哪幾則、每一則的連結、我現在的點數');
+    expect(s[2]).toContain('做完告訴我：你送出的全文、貼文連結');
+    expect(s[3]).toContain('每天上午 10 點的自動回饋也取消');
+    expect(s[3]).toContain('告訴我三件事：做到哪裡');
+    for (const i of [0, 1, 2]) expect(s[i]).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/#board');
   });
   test('純前端：不送伺服器、不存個資', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
@@ -113,7 +154,7 @@ describe('#958 coop spells', () => {
     const s = buildSpells(fake);
     for (const i of [1, 2]) {
       expect(s[i]).toContain('https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
-      expect(s[i]).toContain('規章頁還沒上線或讀不到時，先不要代操作，只給我草稿');
+      expect(s[i]).toContain('規章讀不到時，先不要代操作，只給我草稿');
       expect(s[i]).toContain('規則不明確時也只給我草稿');
     }
   });

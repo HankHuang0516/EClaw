@@ -5,8 +5,9 @@ name: Android CI
 # (see the instrumented-test job below, disabled by default in CI).
 
 on:
+  # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - 'app/**'
       - 'build.gradle.kts'
@@ -21,6 +22,11 @@ on:
       - 'settings.gradle.kts'
       - 'gradle/**'
       - '.github/workflows/android-ci.yml'
+
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # ── Lint ────────────────────────────────────────────────────────────────────

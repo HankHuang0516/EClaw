@@ -65,7 +65,8 @@ authenticated and mounted behind the existing production-disabled debug gate.
 ## Worker installation
 
 Use Node 24–26 (excluding 23) and pin `@minimax-ai/code@0.6.12`. The currently
-verified installation is under `~/.cache/hank-internal/dream-buddy-minimax-cli`.
+verified installation is `~/.local/share/dream-buddy-minimax-cli`, linked from
+`~/.cache/hank-internal/dream-buddy-minimax-cli`. It is not a cache; do not clean it up.
 The shell launcher reads only the dedicated Dream Buddy callback token from
 Keychain service `com.hankhuang.dream-buddy.minimax-worker-token`, account
 `DreamBuddyMiniMaxWorker`. Set its matching value as `DREAM_BUDDY_WORKER_TOKEN`
@@ -81,7 +82,7 @@ save its own private session records there. No other session's conversation is
 reused or supplied to a model. Temporary workspace files are removed after each run.
 
 Start the worker before activating the backend routing flag. It advertises readiness
-only after a real text self-check. Keep the Mac awake and connected for availability.
+only after a real text self-check, and stops (launchd retries each minute) when the CLI file disappears. Keep the Mac awake and connected for availability.
 Review the worker installation and backend status together after updates; deployment
 of Railway alone does not change a local worker. Stop/disable this worker or set the
 provider explicitly to `official-bot` for a deliberate rollback. Never restart or

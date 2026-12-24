@@ -10,8 +10,9 @@ on:
       - 'tools/aihankapps-reporting/**'
       - '.github/workflows/aihankapps-report-ci.yml'
       - '.github/workflows/pr-ci-hard-gate.yml'
+  # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - 'backend/public/AiHankApps/**'
       - 'tools/portfolio/**'
@@ -22,6 +23,11 @@ on:
 
 permissions:
   contents: read
+
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   reports:
