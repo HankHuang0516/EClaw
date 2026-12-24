@@ -73,6 +73,13 @@
         HU: [45.7, 16.1, 48.6, 22.9], GR: [34.8, 19.3, 41.8, 28.3], TR: [35.8, 25.6, 42.2, 44.8], IL: [29.5, 34.2, 33.35, 35.9],
         ZA: [-34.9, 16.4, -22.1, 32.9], AR: [-55.1, -73.6, -21.8, -53.6], CL: [-55.9, -75.7, -17.5, -66.4],
     };
+    // Where a visitor is when their country is not in the table above: the continent, by its UN M49 number, or the
+    // inhabited world. Corners as above, wide enough to recognise.
+    const AREAS = {
+        '150': [34.5, -11.0, 71.2, 41.0], 142: [-11.0, 35.0, 55.0, 146.0], '002': [-35.0, -18.0, 37.5, 52.0],
+        '019': [-56.0, -130.0, 60.0, -34.0], '009': [-48.0, 112.0, -5.0, 180.0], '001': [-45.0, -125.0, 62.0, 155.0],
+    };
+    const ZONE_AREAS = { Europe: '150', Asia: '142', Africa: '002', America: '019', Australia: '009', Pacific: '009' };
     const text = value => typeof value === 'string' ? value.trim() : '';
     const own = (table, name) => Boolean(table) && Object.hasOwn(table, name);
     const COUNTRY_CODE = /^[A-Z]{2}$/;
@@ -115,22 +122,32 @@
         const p = split(regionKey);
         return own(COUNTRIES, p.country) ? COUNTRIES[p.country] : null;
     }
-    // The corners of a whole country, as [[south, west], [north, east]]; null for a country this table does not have.
-    function bounds(country) {
-        if (!own(BOUNDS, country)) return null;
-        const [south, west, north, east] = BOUNDS[country];
-        return [[south, west], [north, east]];
+    // The corners of a whole country or area, as [[south, west], [north, east]]; null for a country this table does not have.
+    function bounds(place) {
+        const corners = own(BOUNDS, place) ? BOUNDS[place] : own(AREAS, place) ? AREAS[place] : null;
+        return corners && [[corners[0], corners[1]], [corners[2], corners[3]]];
     }
-    // The country a clock's time zone belongs to ("Asia/Taipei" is Taiwan), or '' when it is not in the table or the
-    // browser cannot tell.
+    const isArea = place => own(AREAS, place);
+    // The country a clock's time zone belongs to ("Asia/Taipei" is Taiwan): '' when it is none of the table's, null when
+    // the browser cannot tell.
     function countryOfZone(zone) {
         for (const country of Object.keys(BOUNDS)) {
-            try {
-                const place = new Intl.Locale(`und-${country}`);
-                if ((place.getTimeZones?.() || place.timeZones || []).includes(zone)) return country;
-            } catch (_) { return ''; }
+            let zones;
+            try { const place = new Intl.Locale(`und-${country}`); zones = place.getTimeZones?.() || place.timeZones; } catch (_) { return null; }
+            if (!zones) return null;
+            if (zones.includes(zone)) return country;
         }
         return '';
+    }
+    // Where the visitor is: always a country or an area this table can show. The clock knows best: a browser set to
+    // English in Taipei is still in Taiwan, and one in Kyiv is in Europe, though the table does not have Ukraine. The
+    // language decides only when the clock says nothing, or the browser cannot tell whose time zone it is.
+    function placeOf(zone, language) {
+        const country = countryOfZone(zone), start = text(zone).split('/')[0], area = own(ZONE_AREAS, start) ? ZONE_AREAS[start] : '';
+        if (country) return country;
+        if (country === '' && area) return area;
+        try { const spoken = new Intl.Locale(language).maximize().region; if (own(BOUNDS, spoken)) return spoken; } catch (_) { /* no language to go by */ }
+        return area || '001';
     }
     // Every spelling a person might type into search for this region.
     function searchTerms(regionKey) {
@@ -143,5 +160,5 @@
         for (const locale of ['zh-Hant', 'zh-Hans', 'en', 'ja', 'ko', 'th', 'vi', 'id']) terms.push(countryName(p.country, locale));
         return terms.filter(Boolean);
     }
-    window.StrayMapRegions = Object.freeze({ key, split, label, regionName, countryName, centre, bounds, countryOfZone, searchTerms });
+    window.StrayMapRegions = Object.freeze({ key, split, label, regionName, countryName, centre, bounds, isArea, countryOfZone, placeOf, searchTerms });
 })();

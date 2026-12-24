@@ -14,7 +14,7 @@
         const L = window.L, Regions = window.StrayMapRegions;
         if (!(root instanceof HTMLElement) || !L || !Regions) return null;
         const still = reduceMotion();
-        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still });
+        const map = L.map(root, { scrollWheelZoom: false, worldCopyJump: true, minZoom: homeCountry === '001' ? 1 : 2, maxZoom: STREET_MAX_ZOOM, zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still });
         const tiles = L.tileLayer(TILES, { maxZoom: 19, referrerPolicy: 'strict-origin-when-cross-origin', attribution: ATTRIBUTION }).addTo(map);
         // Say the background is missing only when a whole screen of it failed; one lost tile is not worth a notice.
         let tileLoads = 0, tileErrors = 0, tilesFailed = false;
@@ -116,13 +116,13 @@
             return true;
         }
         // Start on the visitor's own country, also when nobody has put an animal there yet: a map that opens on another
-        // continent looks broken. The other countries are one press away (the page's note). Only when the page cannot
-        // tell where the visitor is does it start on the country with the most. True once there are animals to go by.
+        // continent looks broken. The other countries are one press away (the page's note). A country the page has no
+        // outline of starts on its continent, or on the world. True once there are animals to go by.
         function home(moving = false) {
-            const { busiest } = others();
-            if (!look(homeCountry, moving) && !look(busiest, moving)) map.setView([23.7, 121], 7, { animate: false });
+            if (!look(homeCountry, moving)) look('001', moving);
             return groups.size > 0;
         }
+        const broad = Regions.isArea(homeCountry);   // a continent or the world, where a closer look is still "at home"
         function labelZoom() {
             const [zoomIn, zoomOut] = zoomText();
             for (const [selector, text] of [['.leaflet-control-zoom-in', zoomIn], ['.leaflet-control-zoom-out', zoomOut]]) {
@@ -177,8 +177,18 @@
             // Whether the visitor's own country is on screen, and whether any thumbnail's region is.
             homeInView() { const area = Regions.bounds(homeCountry); return Boolean(area) && map.getBounds().intersects(area); },
             // A little slack: a country that just fits may miss the edge of the map by a pixel or two.
-            wholeHomeInView() { const area = Regions.bounds(homeCountry); return Boolean(area) && map.getBounds().pad(0.03).contains(area); },
+            wholeHomeInView() {
+                const area = Regions.bounds(homeCountry);
+                if (!area) return false;
+                // The world does not fit a phone at any zoom: as much of it as the map starts with counts as all of it.
+                return map.getBounds().pad(0.03).contains(area) || (broad && map.getBounds().intersects(area) && map.getZoom() <= map.getBoundsZoom(area));
+            },
             regionInView() { const view = map.getBounds(); return [...groups.values()].some(group => view.contains(group.centre)); },
+            // The photo cards that have a place but no thumbnail on screen: out of view, or stepped aside for street level.
+            cardsOffScreen() {
+                const view = map.getBounds(), aside = map.getZoom() > REGION_MAX_ZOOM;
+                return [...groups.values()].filter(group => aside || !view.contains(group.centre)).flatMap(group => group.cards);
+            },
             // Shows one exact spot at street level, as the App does for a record's last sighting.
             showSpot(latitude, longitude) { auto = false; map.flyTo([latitude, longitude], 17, { animate: !reduceMotion(), duration: 0.6 }); },
             // Hands keyboard focus back to the thumbnail a closed sheet belonged to.

@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 308);
+    assert.equal(keys.length, 321);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {
@@ -67,7 +67,7 @@ test('every text key the pages use exists, and the catalog carries no key that n
     };
     const before = used.size;
     for (const match of table('stray-map/animals.js', 'ANIMALS').matchAll(/\[\s*'([A-Za-z]+)'\s*,/g)) used.add(match[1]);
-    for (const [file, name] of [['stray-map/animals.js','STATUSES'],['stray-map/animals.js','CONDITIONS'],['stray-map/animals.js','ANSWERS'],['stray-map/marks.js','REASONS'],['stray-map/report.js','URL_ERRORS']]) {
+    for (const [file, name] of [['stray-map/app.js','CONTINENTS'],['stray-map/animals.js','STATUSES'],['stray-map/animals.js','CONDITIONS'],['stray-map/animals.js','ANSWERS'],['stray-map/marks.js','REASONS'],['stray-map/report.js','URL_ERRORS']]) {
         for (const match of table(file, name).matchAll(/:\s*'([A-Za-z]+)'/g)) used.add(match[1]);
     }
     assert(used.size - before >= 70, 'the marking tables were read');

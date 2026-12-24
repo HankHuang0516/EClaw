@@ -46,10 +46,12 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0 12px; }
 #status { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+#status span { display: inline-block; max-width: 100%; text-wrap: balance; }
 .view-switch { flex: none; display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .view-switch button { min-width: 76px; min-height: 40px; border: 0; border-radius: 11px; background: none; color: var(--muted); font: inherit; font-weight: 650; cursor: pointer; }
 .view-switch button[aria-pressed="true"] { background: var(--teal-button); color: #fff; }
 .view-switch button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 380px) { .bar { gap: 10px; } .view-switch button { min-width: 70px; } }   /* room for the count line beside it */
 
 .map-frame { position: relative; }
 .region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68svh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
