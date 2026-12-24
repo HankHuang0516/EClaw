@@ -1,4 +1,5 @@
 'use strict';
+const fs = require('node:fs');
 const { setTimeout: delay } = require('node:timers/promises');
 const { infer } = require('./runner');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -12,7 +13,12 @@ function configuration(env) {
     }
     return { base: base.origin + '/api/app-bot/inference', token: env.DREAM_BUDDY_WORKER_TOKEN };
 }
-async function run({ env = process.env, fetchRequest = fetch, inferReply = infer, signal } = {}) {
+// 2026-12-16 to 12-24: the pinned CLI was deleted while this process kept running. It went on reporting
+// ready for eight days although every message would have failed. A missing CLI now ends the process: launchd
+// starts it again each minute, and it stays "not ready" until the self-check below works again.
+const cliPresent = env => !env.DREAM_BUDDY_MCODE_BIN || fs.existsSync(env.DREAM_BUDDY_MCODE_BIN);
+async function run({ env = process.env, fetchRequest = fetch, inferReply = infer, signal,
+    cliReady = () => cliPresent(env) } = {}) {
     const config = configuration(env);
     const api = async (route, body) => {
         const response = await fetchRequest(config.base + route, { method: body ? 'POST' : 'GET',
@@ -27,13 +33,14 @@ async function run({ env = process.env, fetchRequest = fetch, inferReply = infer
     await api('/worker/heartbeat', {});
     let heartbeatFlight = false;
     const heartbeat = setInterval(async () => {
-        if (heartbeatFlight) return;
+        if (heartbeatFlight || !cliReady()) return;
         heartbeatFlight = true;
         try { await api('/worker/heartbeat', {}); } catch { /* next request fails closed */ }
         finally { heartbeatFlight = false; }
     }, 10000);
     try {
         while (!signal?.aborted) {
+            if (!cliReady()) throw new Error('cli_missing');
             try {
                 const job = await api('/worker/next');
                 if (!job) { await delay(3000, undefined, { signal }); continue; }
@@ -58,7 +65,8 @@ async function run({ env = process.env, fetchRequest = fetch, inferReply = infer
         }
     } finally { clearInterval(heartbeat); }
 }
-if (require.main === module) run().catch(() => {
-    console.error('[DreamBuddyMiniMax] text inference is not ready'); process.exitCode = 1;
+if (require.main === module) run().catch(error => {
+    console.error(error?.message === 'cli_missing' ? '[DreamBuddyMiniMax] the MiniMax CLI file is missing'
+        : '[DreamBuddyMiniMax] text inference is not ready'); process.exitCode = 1;
 });
 module.exports = { run, configuration };
