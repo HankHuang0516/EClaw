@@ -17,7 +17,8 @@ const REVIEWERS = 3, MUTUAL_LIMIT = 3;
 const CANNED = [/^(讚|好|推|棒|好棒|great|nice|good|\+1)[!！。.~]*$/i];
 
 function createCoop(saved, config = {}) {
-  const cfg = { ...DEFAULT_CONFIG, ...config };
+  const savedCfg = saved ? (JSON.parse(saved).config || {}) : {};
+  const cfg = Object.freeze({ ...DEFAULT_CONFIG, ...savedCfg, ...config });
   for (const k of ['joinPoints','monthlyPoints','submissionCost','feedbackPoints'])
     if (!Number.isInteger(cfg[k]) || cfg[k] < 0 || (k==='submissionCost' && cfg[k]===0))
       throw new Error('invalid config '+k);
@@ -49,7 +50,7 @@ function createCoop(saved, config = {}) {
     /^(.{1,4})\1{2,}$/.test(body.replace(/[!！。.~ ]/g, ''));
 
   const api = {
-    config: cfg,
+    config: Object.freeze({ ...cfg }),
     addMember(id) {
       if (members.has(id)) return { ok: false, reason: 'exists' };
       members.set(id, { left: false, grants: [] });
@@ -63,6 +64,7 @@ function createCoop(saved, config = {}) {
       if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return { ok: false, reason: 'invalid_period' };
       m.grants = m.grants || [];
       if (m.grants.includes(period)) return { ok: false, reason: 'duplicate_period' };
+      if (!Number.isInteger(cfg.monthlyPoints) || cfg.monthlyPoints < 0) return { ok: false, reason: 'invalid_config' };
       m.grants.push(period);
       append({ type: 'grant', memberId, delta: cfg.monthlyPoints, reason: 'monthly', period });
       return { ok: true };
@@ -79,8 +81,13 @@ function createCoop(saved, config = {}) {
       if (!orig) throw new Error('entry not found');
       if (reversed.has(entryId)) throw new Error('already reversed');
       if (!reviewer) throw new Error('reviewer required');
-      if (orig.type === 'reserve' && entries.some(x => x.type === 'spend' && x.workId === orig.workId))
-        throw new Error('reserve already spent');
+      if (orig.type === 'release') throw new Error('release cannot be reversed directly');
+      if (orig.type === 'reserve' && entries.some(x => (x.type === 'spend' || x.type === 'release') && x.workId === orig.workId && x.id > orig.id))
+        throw new Error('reserve already settled');
+      if (orig.type === 'feedback' && balance(orig.memberId).available < orig.delta) {
+        approvalsHalted = true;
+        throw new Error('insufficient balance to reverse feedback; approvals halted for reconciliation');
+      }
       reversed.add(entryId);
       if (orig.type === 'reserve') {
         const sub = submissions.get(orig.workId);
@@ -95,7 +102,7 @@ function createCoop(saved, config = {}) {
       return append({ type: 'reversal', memberId: orig.memberId, delta: -orig.delta, reverses: entryId, reason, reviewer });
     },
     // Submit feedback for review; no points until approveFeedback.
-    submitFeedback({ memberId, workId, commentId, text }) {
+    submitFeedback({ memberId, workId, commentId, text }) { commentId = String(commentId ?? '').trim();
       if (!memberId || !workId || !commentId) return { ok: false, reason: 'missing_id' };
       if (!active(memberId)) return { ok: false, reason: 'not_active_member' };
       const work = works.get(workId);
@@ -107,7 +114,7 @@ function createCoop(saved, config = {}) {
       feedback.set(commentId, { commentId, memberId, workId, authorId: work.authorId, text: body, status: 'pending', reviewer: null });
       return { ok: true, status: 'pending' };
     },
-    approveFeedback(commentId, reviewer) {
+    approveFeedback(commentId, reviewer) { commentId = String(commentId ?? '').trim();
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
       const f = feedback.get(commentId);
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
@@ -121,7 +128,7 @@ function createCoop(saved, config = {}) {
         Object.assign(flag('mutual', f.memberId, 'fixed pair mutual reviewing', { pair: [f.memberId, f.authorId] }), { pair: [f.memberId, f.authorId].sort().join('|') });
       return { ok: true };
     },
-    rejectFeedback(commentId, reviewer, reason) {
+    rejectFeedback(commentId, reviewer, reason) { commentId = String(commentId ?? '').trim();
       const f = feedback.get(commentId);
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
       f.status = 'rejected'; f.reviewer = reviewer; f.reason = reason;
@@ -133,6 +140,9 @@ function createCoop(saved, config = {}) {
       if (existing) return existing.memberId === memberId
         ? { status: existing.status, idempotent: true }
         : { status: 'rejected_duplicate_work' };
+      const reg = works.get(workId);
+      if (reg && reg.authorId !== memberId) return { status: 'rejected_not_author' };
+      if (!reg) works.set(workId, { authorId: memberId });
       if (approvalsHalted) return { status: 'rejected_reconcile' };
       if (balance(memberId).available < COST) return { status: 'rejected_insufficient' };
       append({ type: 'reserve', memberId, workId, delta: COST });
@@ -146,26 +156,30 @@ function createCoop(saved, config = {}) {
       for (const r of reviewerIds)
         if (r !== s.memberId && active(r) && !s.tasks.some(t => t.reviewerId === r && t.status !== 'removed'))
           s.tasks.push({ reviewerId: r, status: 'assigned', evidence: null });
-      const valid = s.tasks.filter(t => t.status === 'assigned' && active(t.reviewerId));
-      if (valid.length < REVIEWERS) return { status: 'queued', reviewers: valid.length };
-      if (approvalsHalted) return { status: 'halted', reviewers: valid.length };
-      if (queue[0] !== workId) return { status: 'queued', reviewers: valid.length, waitingFor: queue[0] };
-      const cost = s.cost ?? COST;
-      if (balance(s.memberId).reserved < cost) return { status: 'rejected_no_reserve', reviewers: valid.length };
-      s.status = 'approved'; queue.shift();
-      append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
-      return { status: 'approved', reviewers: valid.length };
+      const valid = s.tasks.filter(t => (t.status === 'assigned' || t.status === 'completed') && active(t.reviewerId));
+      return { status: 'queued', reviewers: valid.length, completed: s.tasks.filter(t => t.status === 'completed').length };
     },
-    completeReviewTask(workId, reviewerId, commentId) {
+    completeReviewTask(workId, reviewerId, commentId) { commentId = String(commentId ?? '').trim();
       const s = submissions.get(workId);
       if (!s) return { ok: false, reason: 'not_found' };
+      if (s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
       const task = s.tasks.find(t => t.reviewerId === reviewerId && t.status === 'assigned');
       if (!task) return { ok: false, reason: 'no_assigned_task' };
       const f = feedback.get(commentId);
       if (!f || f.status !== 'approved' || f.memberId !== reviewerId || f.workId !== workId)
         return { ok: false, reason: 'no_approved_feedback_evidence' };
+      const fbEntry = entries.find(e => e.type === 'feedback' && e.commentId === commentId);
+      if (!fbEntry || reversed.has(fbEntry.id)) return { ok: false, reason: 'feedback_reversed' };
       task.status = 'completed'; task.evidence = commentId;
-      return { ok: true };
+      const done = new Set(s.tasks.filter(t => t.status === 'completed').map(t => t.reviewerId));
+      if (done.size >= REVIEWERS && !approvalsHalted && queue[0] === workId) {
+        const cost = s.cost ?? COST;
+        if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'no_reserve' };
+        s.status = 'approved'; queue.shift();
+        append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
+        return { ok: true, submission: 'approved' };
+      }
+      return { ok: true, submission: s.status, completed: done.size };
     },
     leave(memberId) {
       const m = members.get(memberId); if (!m) return { reservedReleased: 0, queuedCancelled: 0, tasksRemoved: 0 };
@@ -225,7 +239,7 @@ function createCoop(saved, config = {}) {
         entries: entries.filter(e => e.memberId === memberId) };
     },
     serialize() {
-      return JSON.stringify({ config: cfg, members: [...members], works: [...works], entries, submissions: [...submissions].map(([k, v]) => [k, v]),
+      return JSON.stringify({ config: Object.freeze({ ...cfg }), members: [...members], works: [...works], entries, submissions: [...submissions].map(([k, v]) => [k, v]),
         feedback: [...feedback], flagList, reversed: [...reversed], queue, seq, flagSeq, approvalsHalted });
     },
     _tamperDisplayBalance(memberId, value) {

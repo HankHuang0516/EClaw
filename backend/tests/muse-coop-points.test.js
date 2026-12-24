@@ -7,6 +7,9 @@ function earn(c,m,work,comment,author){c.registerWork(work,author);
   const r=c.submitFeedback({memberId:m,workId:work,commentId:comment,text:'具體回饋內容，指出第二段節奏與畫面細節，建議調整開頭。'});
   assert.strictEqual(r.ok,true,JSON.stringify(r));assert.strictEqual(c.approveFeedback(comment,'reviewer-1').ok,true);}
 function seed(c,m,n){for(let i=0;i<n;i++)earn(c,m,'seed-'+m+'-'+i,'c-'+m+'-'+i,'other-'+i)}
+function completeAll(c,work,author,reviewers){c.assignReviewers(work,reviewers);
+  for(const r of reviewers){earn(c,r,work,'fb-'+work+'-'+r,author);
+    var last=c.completeReviewTask(work,r,'fb-'+work+'-'+r);} return last;}
 t('1 insufficient: not approved, can still earn',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.addMember('b');
   assert.strictEqual(c.submit({memberId:'a',workId:'w1'}).status,'rejected_insufficient');
   earn(c,'a','w2','x1','b');assert.strictEqual(c.balance('a').available,1);});
@@ -29,7 +32,8 @@ t('5 leave: reserved released, queued cancelled, feedback kept',()=>{const c=cre
 t('6 fewer than 3 reviewers queued, filled later',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
   assert.strictEqual(c.submit({memberId:'a',workId:'w1'}).status,'queued');
   assert.strictEqual(c.assignReviewers('w1',['b','d']).status,'queued');
-  assert.strictEqual(c.assignReviewers('w1',['e']).status,'approved');
+  assert.strictEqual(c.assignReviewers('w1',['e']).status,'queued');
+  assert.strictEqual(completeAll(c,'w1','a',['b','d','e']).submission,'approved');
   assert.deepStrictEqual(c.balance('a'),{available:0,reserved:0});});
 t('7 reconcile mismatch halts approvals',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');seed(c,'a',3);
   c._tamperDisplayBalance('a',99);const rec=c.reconcile();
@@ -54,7 +58,7 @@ t('R2 other member same workId rejected, reserve intact',()=>{const c=createCoop
   assert.deepStrictEqual(c.balance('a'),{available:0,reserved:3});assert.strictEqual(c.reconcile().ok,true);});
 t('R3 halt blocks existing queued approval + feedback approval',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
   c.submit({memberId:'a',workId:'w1'});c._tamperDisplayBalance('a',99);c.reconcile();
-  assert.strictEqual(c.assignReviewers('w1',['b','d','e']).status,'halted');
+  assert.strictEqual(c.assignReviewers('w1',['b','d','e']).status,'queued');
   c.registerWork('w9','b');c.submitFeedback({memberId:'a',workId:'w9',commentId:'h1',text:'具體回饋，指出字幕與節奏的細節問題。'});
   assert.strictEqual(c.approveFeedback('h1','r').ok,false);});
 t('R4 reconcile checks available and reserved separately',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');seed(c,'a',3);
@@ -68,12 +72,11 @@ t('R5 controlled resume only after mismatch fixed',()=>{const c=createCoop(null,
 t('R6 reviewer leaves: task removed, not counted',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});['a','b','d','e','f'].forEach(m=>c.addMember(m));seed(c,'a',3);
   c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d']);
   c.leave('d');assert.strictEqual(c.assignReviewers('w1',['e']).status,'queued');
-  assert.strictEqual(c.assignReviewers('w1',['f']).status,'approved');});
+  assert.strictEqual(completeAll(c,'w1','a',['b','e','f']).submission,'approved');});
 t('R7 queue order FIFO',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});['a','b','d','e','f'].forEach(m=>c.addMember(m));seed(c,'a',3);seed(c,'f',3);
   c.submit({memberId:'a',workId:'first'});c.submit({memberId:'f',workId:'second'});
-  assert.strictEqual(c.assignReviewers('second',['b','d','e']).status,'queued');
-  assert.strictEqual(c.assignReviewers('first',['b','d','e']).status,'approved');
-  assert.strictEqual(c.assignReviewers('second',['b','d','e']).status,'approved');});
+  assert.strictEqual(completeAll(c,'second','f',['b','d','e']).submission,'queued');
+  assert.strictEqual(completeAll(c,'first','a',['b','d','e']).submission,'approved');});
 t('R8 double reversal rejected, balance not negative',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');seed(c,'a',1);
   const fid=c.ledger().find(e=>e.type==='feedback').id;c.reverse(fid,'fix','r');assert.throws(()=>c.reverse(fid,'again','r'));
   assert.strictEqual(c.balance('a').available,0);assert.strictEqual(c.reconcile().ok,true);});
@@ -131,7 +134,7 @@ t('R19 reserve reversal then leave: no double release',()=>{const c=createCoop(n
   c.submit({memberId:'a',workId:'w1'});c.reverse(c.ledger().find(e=>e.type==='reserve').id,'fix','r');c.leave('a');
   assert.deepStrictEqual(c.balance('a'),{available:3,reserved:0});});
 t('R20 spent reserve cannot be reversed',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
-  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);
+  c.submit({memberId:'a',workId:'w1'});completeAll(c,'w1','a',['b','d','e']);
   assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='reserve').id,'fix','r'));
   assert.deepStrictEqual(c.balance('a'),{available:0,reserved:0});});
 t('R21 tasks stay assigned until real approved feedback evidence',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);
@@ -156,4 +159,54 @@ t('R24 pending feedback of left member not approved',()=>{const c=createCoop(nul
   c.submitFeedback({memberId:'a',workId:'w1',commentId:'x1',text:'具體回饋，指出開頭三秒的畫面問題。'});
   c.leave('a');assert.strictEqual(c.approveFeedback('x1','r').ok,false);
   assert.strictEqual(c.balance('a').available,0);});
+
+
+t('R25 leave then reverse reserve: no double release',()=>{const c=createCoop();c.addMember('a');
+  c.submit({memberId:'a',workId:'w1'});c.leave('a');
+  assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='reserve').id,'fix','r'));
+  assert.deepStrictEqual(c.balance('a'),{available:30,reserved:0});});
+t('R26 reversing leave-release entry rejected',()=>{const c=createCoop();c.addMember('a');
+  c.submit({memberId:'a',workId:'w1'});c.leave('a');
+  assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='release').id,'fix','r'));
+  assert.deepStrictEqual(c.balance('a'),{available:30,reserved:0});});
+t('R27 reversing spent feedback: no negative, halt',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:3});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));earn(c,'a','seed','s1','z');
+  c.submit({memberId:'a',workId:'w1'});completeAll(c,'w1','a',['b','d','e']);
+  assert.strictEqual(c.balance('a').available,0);
+  assert.throws(()=>c.reverse(c.ledger().find(e=>e.type==='feedback'&&e.memberId==='a').id,'fix','r'));
+  assert.ok(c.balance('a').available>=0);});
+t('R28 reversed feedback cannot complete task',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);c.registerWork('w1','a');
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);earn(c,'b','w1','fb1','a');
+  c.reverse(c.ledger().find(e=>e.type==='feedback'&&e.commentId==='fb1').id,'fix','r');
+  assert.strictEqual(c.completeReviewTask('w1','b','fb1').ok,false);});
+t('R29 cancelled submission cannot complete task',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b'].forEach(m=>c.addMember(m));seed(c,'a',3);c.registerWork('w1','a');
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b']);earn(c,'b','w1','fb1','a');c.leave('a');
+  assert.strictEqual(c.completeReviewTask('w1','b','fb1').ok,false);});
+t('R30 reviewer leaves after assign, replacement completes',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b','d','e','f'].forEach(m=>c.addMember(m));seed(c,'a',3);
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b','d','e']);c.leave('e');
+  assert.strictEqual(completeAll(c,'w1','a',['b','d','f']).submission,'approved');});
+t('R31 early completed feedback counts toward three',()=>{const c=createCoop(null,{joinPoints:0,submissionCost:3,feedbackPoints:1});
+  ['a','b','d','e'].forEach(m=>c.addMember(m));seed(c,'a',3);c.registerWork('w1','a');
+  c.submit({memberId:'a',workId:'w1'});c.assignReviewers('w1',['b']);earn(c,'b','w1','fb-b','a');
+  c.completeReviewTask('w1','b','fb-b');
+  assert.strictEqual(completeAll(c,'w1','a',['d','e']).submission,'approved');});
+t('R32 custom config survives serialize/restore',()=>{const c=createCoop(null,{joinPoints:8,monthlyPoints:4});
+  c.addMember('a');const c2=createCoop(c.serialize());
+  c2.grantMonthly('a','2026-12');assert.strictEqual(c2.balance('a').available,12);});
+t('R33 config immutable, negative monthly impossible',()=>{const c=createCoop();c.addMember('a');
+  try{c.config.monthlyPoints=-100}catch(e){}
+  c.grantMonthly('a','2026-12');assert.strictEqual(c.balance('a').available,60);});
+t('R34 commentId normalized unique',()=>{const c=createCoop(null,{joinPoints:0,feedbackPoints:1});c.addMember('a');c.registerWork('w1','b');
+  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w1',commentId:'42',text:'具體回饋，指出畫面構圖的細節問題。'}).ok,true);
+  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w1',commentId:' 42 ',text:'具體回饋，指出畫面構圖的細節問題。'}).ok,false);});
+t('R35 non-author cannot submit registered work',()=>{const c=createCoop();c.addMember('a');c.registerWork('w1','b');
+  assert.strictEqual(c.submit({memberId:'a',workId:'w1'}).status,'rejected_not_author');
+  assert.deepStrictEqual(c.balance('a'),{available:30,reserved:0});});
+t('R36 assignment alone does not approve or deduct',()=>{const c=createCoop();['a','b','d','e'].forEach(m=>c.addMember(m));
+  c.submit({memberId:'a',workId:'w1'});
+  assert.strictEqual(c.assignReviewers('w1',['b','d','e']).status,'queued');
+  assert.deepStrictEqual(c.balance('a'),{available:20,reserved:10});});
 console.log(`\n${pass} passed, ${fail} failed (final)`);process.exit(fail?1:0);
