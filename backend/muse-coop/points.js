@@ -9,10 +9,16 @@
 // critical sections so reserve+submit is atomic within one process. A real
 // deployment must back this with a transactional store (documented, not faked).
 'use strict';
-const COST = 3, REVIEWERS = 3, MUTUAL_LIMIT = 3;
+// Hank 2026-12-24 point values (config, not hard-coded in logic):
+// join 30, monthly +30, submission cost 3, approved feedback +1.
+// Whether unused points accumulate: pending Hank decision.
+const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 3, feedbackPoints: 1, accumulate: null };
+const REVIEWERS = 3, MUTUAL_LIMIT = 3;
 const CANNED = [/^(讚|好|推|棒|好棒|great|nice|good|\+1)[!！。.~]*$/i];
 
-function createCoop(saved) {
+function createCoop(saved, config = {}) {
+  const cfg = { ...DEFAULT_CONFIG, ...config };
+  const COST = cfg.submissionCost;
   const members = new Map(), works = new Map(), entries = [], submissions = new Map();
   const feedback = new Map(); // commentId -> record (unique source id)
   const flagList = [], displayOverride = new Map(), reversed = new Set();
@@ -24,7 +30,7 @@ function createCoop(saved) {
     let available = 0, reserved = 0;
     for (const e of entries) {
       if (e.memberId !== memberId) continue;
-      if (e.type === 'feedback' || e.type === 'reversal' || e.type === 'refund') available += e.delta;
+      if (e.type === 'feedback' || e.type === 'reversal' || e.type === 'refund' || e.type === 'grant') available += e.delta;
       if (e.type === 'reserve') { available -= e.delta; reserved += e.delta; }
       if (e.type === 'release') { available += e.delta; reserved -= e.delta; }
       if (e.type === 'spend') reserved -= e.delta;
@@ -40,7 +46,23 @@ function createCoop(saved) {
     /^(.{1,4})\1{2,}$/.test(body.replace(/[!！。.~ ]/g, ''));
 
   const api = {
-    addMember(id) { if (!members.has(id)) members.set(id, { left: false }); },
+    config: cfg,
+    addMember(id) {
+      if (members.has(id)) return { ok: false, reason: 'exists' };
+      members.set(id, { left: false, grants: [] });
+      append({ type: 'grant', memberId: id, delta: cfg.joinPoints, reason: 'join' });
+      return { ok: true };
+    },
+    grantMonthly(memberId, period) {
+      const m = members.get(memberId);
+      if (!m || m.left) return { ok: false, reason: 'not_active_member' };
+      if (!period) return { ok: false, reason: 'period_required' };
+      m.grants = m.grants || [];
+      if (m.grants.includes(period)) return { ok: false, reason: 'duplicate_period' };
+      m.grants.push(period);
+      append({ type: 'grant', memberId, delta: cfg.monthlyPoints, reason: 'monthly', period });
+      return { ok: true };
+    },
     registerWork(workId, authorId) { if (!works.has(workId)) works.set(workId, { authorId }); },
     balance,
     ledger: () => entries.slice(),
@@ -79,7 +101,7 @@ function createCoop(saved) {
       if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
       f.status = 'approved'; f.reviewer = reviewer;
-      append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: 1, reviewer });
+      append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: cfg.feedbackPoints, reviewer });
       const ab = entries.filter(e => e.type === 'feedback' && e.memberId === f.memberId && e.authorId === f.authorId).length;
       const ba = entries.filter(e => e.type === 'feedback' && e.memberId === f.authorId && e.authorId === f.memberId).length;
       if (ab >= MUTUAL_LIMIT && ba >= MUTUAL_LIMIT && !flagList.some(x => x.kind === 'mutual' && x.pair === [f.memberId, f.authorId].sort().join('|')))
@@ -198,4 +220,4 @@ function createCoop(saved) {
   }
   return api;
 }
-module.exports = { createCoop, COST, REVIEWERS };
+module.exports = { createCoop, DEFAULT_CONFIG, REVIEWERS };
