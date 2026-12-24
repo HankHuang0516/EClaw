@@ -8,15 +8,20 @@
   // Interface strings only. Every sentence about a campaign comes from the data file.
   const UI = {
     'zh-TW': { entry: '禮包公告', details: '查看禮包詳情', upcoming: '即將開始', active: '進行中', eligibilityEnded: '資格期已截止・仍可領取',
-      toStart: '距離開始 {d} 天 {h} 時 {m} 分 {s} 秒', toEnd: '領取倒數 {d} 天 {h} 時 {m} 分 {s} 秒', history: '過去的活動' },
+      toStart: '距離開始 {d} 天 {h} 時 {m} 分 {s} 秒', toEnd: '領取倒數 {d} 天 {h} 時 {m} 分 {s} 秒', history: '過去的活動',
+      when: { upcoming: '{time} 開始', active: '{time} 前可領取', eligibilityEnded: '已寄到的 {time} 前領取' } },
     'zh-CN': { entry: '礼包公告', details: '查看礼包详情', upcoming: '即将开始', active: '进行中', eligibilityEnded: '资格期已截止・仍可领取',
-      toStart: '距离开始 {d} 天 {h} 时 {m} 分 {s} 秒', toEnd: '领取倒计时 {d} 天 {h} 时 {m} 分 {s} 秒', history: '过去的活动' },
+      toStart: '距离开始 {d} 天 {h} 时 {m} 分 {s} 秒', toEnd: '领取倒计时 {d} 天 {h} 时 {m} 分 {s} 秒', history: '过去的活动',
+      when: { upcoming: '{time} 开始', active: '{time} 前可领取', eligibilityEnded: '已寄到的 {time} 前领取' } },
     en: { entry: 'Gift announcements', details: 'View gift details', upcoming: 'Coming soon', active: 'Live now', eligibilityEnded: 'Eligibility closed · Claims open',
-      toStart: 'Starts in {d}d {h}h {m}m {s}s', toEnd: 'Time left to claim: {d}d {h}h {m}m {s}s', history: 'Past gifts' },
+      toStart: 'Starts in {d}d {h}h {m}m {s}s', toEnd: 'Time left to claim: {d}d {h}h {m}m {s}s', history: 'Past gifts',
+      when: { upcoming: 'starts {time} (Taipei time)', active: 'claim by {time} (Taipei time)', eligibilityEnded: 'delivered gifts: claim by {time} (Taipei time)' } },
     ja: { entry: 'ギフトのお知らせ', details: 'ギフトの詳細を見る', upcoming: 'まもなく開始', active: '開催中', eligibilityEnded: '対象期間終了・受取可能',
-      toStart: '開始まで {d}日 {h}時間 {m}分 {s}秒', toEnd: '受取期限まで {d}日 {h}時間 {m}分 {s}秒', history: '過去のギフト' },
+      toStart: '開始まで {d}日 {h}時間 {m}分 {s}秒', toEnd: '受取期限まで {d}日 {h}時間 {m}分 {s}秒', history: '過去のギフト',
+      when: { upcoming: '{time} 開始（台北時間）', active: '{time} まで受取可能（台北時間）', eligibilityEnded: '届いた分は {time} まで受取可能（台北時間）' } },
     ko: { entry: '선물 공지', details: '선물 자세히 보기', upcoming: '곧 시작', active: '진행 중', eligibilityEnded: '자격 기간 종료 · 수령 가능',
-      toStart: '시작까지 {d}일 {h}시간 {m}분 {s}초', toEnd: '수령 마감까지 {d}일 {h}시간 {m}분 {s}초', history: '지난 선물' }
+      toStart: '시작까지 {d}일 {h}시간 {m}분 {s}초', toEnd: '수령 마감까지 {d}일 {h}시간 {m}분 {s}초', history: '지난 선물',
+      when: { upcoming: '{time} 시작 (타이베이 시간)', active: '{time}까지 수령 가능 (타이베이 시간)', eligibilityEnded: '받은 선물은 {time}까지 수령 (타이베이 시간)' } }
   };
 
   function localeOf(lang) {
@@ -46,6 +51,13 @@
     return template.replace(/\{([dhms])\}/g, (_, key) => (key === 'd' ? String(parts.d) : String(parts[key]).padStart(2, '0')));
   }
 
+  // "12/25 10:00": Taipei wall time (fixed UTC+8, no daylight saving), the time zone every announcement uses.
+  function shortTime(ms) {
+    const local = new Date(ms + 8 * 3600000);
+    return (local.getUTCMonth() + 1) + '/' + local.getUTCDate() + ' ' +
+      String(local.getUTCHours()).padStart(2, '0') + ':' + String(local.getUTCMinutes()).padStart(2, '0');
+  }
+
   // Everything the sidebar shows at one moment in one language. Live campaigns come first.
   function model(campaigns, now, lang) {
     const locale = localeOf(lang);
@@ -62,6 +74,7 @@
       }
       const target = Date.parse(state === 'upcoming' ? campaign.startsAt : campaign.claimEndsAt);
       current.push({ id: campaign.id, state, title: copy.title, badge: ui[state], lines: copy[state],
+        when: ui.when[state].replace('{time}', shortTime(target)),
         countdown: countdown(state === 'upcoming' ? ui.toStart : ui.toEnd, target - now) });
     }
     const priority = { active: 0, eligibilityEnded: 1, upcoming: 2 };
@@ -85,7 +98,12 @@
     const ui = view.ui;
     const summary = element(doc, 'summary', { id: 'portfolioGiftEntry' }, [
       element(doc, 'span', { 'aria-hidden': 'true', text: '🎁 ' }),
-      element(doc, 'span', { text: ui.entry }),
+      // Collapsed (the default on phones), the bar itself says which gift it is and when; opened, the cards do.
+      element(doc, 'span', { className: 'gift-headline' }, view.current.map(card => element(doc, 'span', { className: 'gift-headline-item' }, [
+        element(doc, 'span', { text: card.title + ' ' }),
+        element(doc, 'span', { className: 'gift-headline-when', text: card.when })
+      ]))),
+      element(doc, 'span', { className: 'gift-entry', text: ui.entry }),
       element(doc, 'span', { className: 'gift-disclosure-hint', text: ui.details })
     ]);
     const children = [summary];
@@ -165,6 +183,6 @@
     win.addEventListener('hashchange', () => { if (hashed()) setOpen(true); });
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { UI, localeOf, stateOf, countdown, model, build, start };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { UI, localeOf, stateOf, countdown, shortTime, model, build, start };
   if (typeof window !== 'undefined' && typeof document !== 'undefined') start(window, document);
 })();

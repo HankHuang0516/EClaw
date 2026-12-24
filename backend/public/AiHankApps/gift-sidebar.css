@@ -5,16 +5,24 @@
 .portfolio-apps .grid { margin-top: 0; }
 .portfolio-gift-sidebar { position: sticky; top: 24px; min-width: 0; }
 .portfolio-gift-disclosure { border: 1px solid #75a1af; border-radius: 18px; background: #102b42; color: #f1fbf8; overflow: hidden; }
-.portfolio-gift-disclosure > summary { cursor: pointer; padding: 16px; font-weight: 700; }
+/* Hanging indent: a wrapped line starts under the text, not under the triangle. */
+.portfolio-gift-disclosure > summary { cursor: pointer; padding: 16px 16px 16px 38px; text-indent: -22px; font-weight: 700; }
 .portfolio-gift-disclosure > summary:focus-visible { outline: 3px solid #bfffee; outline-offset: -4px; }
-.gift-disclosure-hint { display: block; margin: 4px 0 0 22px; font-size: .8rem; font-weight: 400; color: #c4d9d9; }
+.gift-disclosure-hint { display: block; margin: 4px 0 0; text-indent: 0; font-size: .8rem; font-weight: 400; color: #c4d9d9; }
 .portfolio-gift-disclosure[open] .gift-disclosure-hint { display: none; }
+/* Collapsed: the bar names the gift and its time. Opened: it is the "gift announcements" heading above the cards. */
+.portfolio-gift-disclosure:not([open]) .gift-entry, .portfolio-gift-disclosure[open] .gift-headline { display: none; }
+.gift-headline-item + .gift-headline-item { display: block; margin: 6px 0 0; text-indent: 0; }
+.gift-headline-when { display: inline-block; text-indent: 0; color: #ffe3a7; }
 .portfolio-gift-sidebar .rebound-gift { margin: 0; padding: 0 16px 16px; border: 0; border-radius: 0; box-shadow: none; background: transparent; font-size: .88rem; overflow-wrap: anywhere; }
 .portfolio-gift-sidebar .rebound-gift h2 { font-size: 1.05rem; }
 @media (max-width: 979px) {
   .portfolio-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 18px; }
   .portfolio-gift-sidebar { position: static; }
   .portfolio-gift-disclosure > summary { min-height: 64px; }
+  /* The four floating links covered the gift text while it was open: put them at the end of the page until it is closed. */
+  body:has(.portfolio-gift-disclosure[open]) > .portfolio-shortcuts { position: static !important; justify-content: center !important; max-width: none !important; margin: 0 12px; padding: 0 0 24px; }
+  body:has(.portfolio-gift-disclosure[open]) > .wrap { padding-bottom: 24px; }
 }
 @media (max-width: 620px) {
   .wrap { padding: 16px 12px 112px; }

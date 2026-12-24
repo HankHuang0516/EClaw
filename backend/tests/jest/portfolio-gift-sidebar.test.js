@@ -288,6 +288,59 @@ describe('a campaign through its life', () => {
   });
 });
 
+// 12/24：手機上這一區預設收著，原本只寫「禮包公告／查看禮包詳情」，看不出是聖誕節、也看不出何時開始；
+// 點開後右下角四顆浮動連結又蓋住禮物內容。
+describe('the collapsed bar says which gift it is and when', () => {
+  const headline = view => view.layout.find(node => node.className === 'gift-headline').children
+    .map(item => item.children.map(child => child.textContent).join(''));
+  test('upcoming, live and after the eligibility cutoff each show the right time, and change on their own', () => {
+    const view = page({ data: sampleData(), now: '2026-12-25T01:59:59Z' });
+    expect(view.disclosure.open).toBe(false);
+    expect(headline(view)).toEqual(['聖誕節禮包 12/25 10:00 開始']);
+    view.tick('2026-12-25T02:00:00Z');
+    expect(headline(view)).toEqual(['聖誕節禮包 1/25 10:00 前可領取']);
+    view.tick('2027-01-01T02:00:00Z');
+    expect(headline(view)).toEqual(['聖誕節禮包 已寄到的 1/25 10:00 前領取']);
+    view.tick('2027-01-25T02:00:00Z');
+    expect(view.aside).toBeNull();
+  });
+  test('the campaign that is actually published reads the same way', () => {
+    expect(headline(page({ data: publishedData(), now: '2026-12-24T13:00:00Z' }))).toEqual(['聖誕節禮包 12/25 10:00 開始']);
+    expect(headline(page({ data: publishedData(), now: '2026-12-25T02:00:00Z' }))).toEqual(['聖誕節禮包 1/25 10:00 前可領取']);
+  });
+  test('every language names the gift, and fills in the time for all three states', () => {
+    for (const lang of ['zh-TW', 'zh-CN', 'en', 'ja', 'ko']) {
+      expect(Object.keys(sidebar.UI[lang].when).sort()).toEqual(['active', 'eligibilityEnded', 'upcoming']);
+      for (const [now, time] of [['2026-12-24T02:00:00Z', '12/25 10:00'], ['2026-12-26T02:00:00Z', '1/25 10:00'], ['2027-01-02T02:00:00Z', '1/25 10:00']]) {
+        const view = page({ data: sampleData(), now, lang });
+        const [line] = headline(view);
+        expect(line).toContain(sampleData().find(item => item.id === christmasId).copy[lang].title);
+        expect(line).toContain(time);
+        expect(line).not.toMatch(/\{|undefined/);
+      }
+    }
+  });
+  test('two current gifts are both named, live one first', () => {
+    const [christmas] = sampleData().filter(campaign => campaign.id === christmasId);
+    const later = { ...christmas, id: 'second-2026', announceAt: '2026-12-20T02:00:00.000Z', startsAt: '2027-01-10T02:00:00.000Z', claimEndsAt: '2027-02-10T02:00:00.000Z' };
+    expect(headline(page({ data: [later, christmas], now: '2026-12-26T02:00:00Z' })))
+      .toEqual(['聖誕節禮包 1/25 10:00 前可領取', '聖誕節禮包 1/10 10:00 開始']);
+  });
+  test('times are Taipei wall time without padding the month or the day', () => {
+    expect(sidebar.shortTime(Date.parse('2027-01-05T00:05:00Z'))).toBe('1/5 08:05');
+    expect(sidebar.shortTime(Date.parse('2026-12-31T16:00:00Z'))).toBe('1/1 00:00');
+  });
+  test('collapsed shows the headline, opened shows the section name, and the floating links leave the gift text alone on phones', () => {
+    expect(css).toContain('.portfolio-gift-disclosure:not([open]) .gift-entry, .portfolio-gift-disclosure[open] .gift-headline { display: none; }');
+    const phone = css.slice(css.indexOf('@media (max-width: 979px)'), css.indexOf('@media (max-width: 620px)'));
+    expect(phone).toMatch(/body:has\(\.portfolio-gift-disclosure\[open\]\) > \.portfolio-shortcuts \{ position: static !important;/);
+    // The rule only works while the links are a direct child of <body>.
+    expect(html.slice(html.indexOf('<script src="community-v6.js'))).toMatch(/^<script[^>]*><\/script>\s*<div class="portfolio-shortcuts"/);
+    expect(html).toMatch(/gift-sidebar\.css\?v=gift-headline-20261224/);
+    expect(html).toMatch(/gift-sidebar\.js\?v=gift-headline-20261224/);
+  });
+});
+
 describe('language and disclosure behaviour', () => {
   test.each([
     ['zh-Hant', '禮包公告', '聖誕節禮包', '進行中'],
