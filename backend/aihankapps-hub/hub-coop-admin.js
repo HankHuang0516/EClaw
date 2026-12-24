@@ -6,7 +6,7 @@
   'use strict';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var TYPE = { grant: '入會／每月點數', feedback: '合格回饋', reserve: '投稿預留', spend: '投稿扣點', release: '退回預留', reversal: '扣回', refund: '退回投稿點數' };
-  var state = { data: null, showNormal: false, detail: null };
+  var state = { data: null, showNormal: false, detail: null, generation: 0 };
 
   function api(path, opts) {
     return fetch('/api/aihankapps/hub/coop-admin' + path, Object.assign({ credentials: 'same-origin' }, opts || {}))
@@ -58,12 +58,23 @@
         + '<p>可用 ' + m.available + ' 點 · 預留 ' + m.reserved + ' 點 · 回饋賺 ' + m.earned + ' 點</p>'
         + (m.entries || []).map(ledgerCard).join('') + '</section>';
     }
+    html += '<h3>投稿（muse-1 看過時間與理由）</h3>' + ((d.submissions || []).map(function (x) {
+      return '<div class="coop-card"><div><b>' + esc(x.displayName) + '</b> ' + esc(x.workId) + '・' + esc(x.status) + '</div>'
+        + (x.approvedAt ? '<div class="coop-meta">muse-1 看過 ' + esc(String(x.approvedAt).slice(0, 16).replace('T', ' ')) + '・理由：' + esc(x.approveReason || '') + '</div>' : '')
+        + (x.rejectReason ? '<div class="coop-meta">退回理由：' + esc(x.rejectReason) + '</div>' : '')
+        + (x.sourceUrl ? '<div class="coop-meta">原始來源 ' + esc(x.sourceUrl) + (x.occurredAt ? '・原始時間 ' + esc(x.occurredAt) : '') + '</div>' : '')
+        + '</div>'; }).join('') || '<p class="coop-empty">尚無投稿。</p>');
+    html += '<h3>申訴</h3>' + ((d.appeals || []).map(function (a) {
+      return '<div class="coop-card">申訴 ' + esc(a.id) + '・' + esc(a.memberId) + '・' + esc(a.kind || '') + '・' + esc(a.status) + '</div>';
+    }).join('') || '<p class="coop-empty">目前沒有申訴。</p>');
     html += '<h3>流水帳（每筆一張卡，不橫向捲動）</h3><div class="coop-ledger">' + d.ledger.map(ledgerCard).join('') + '</div>';
     el.innerHTML = html;
     el.querySelectorAll('[data-member]').forEach(function (b) {
       b.addEventListener('click', function () {
+        var gen = state.generation;
         api('/members/' + encodeURIComponent(b.getAttribute('data-member'))).then(function (r) {
-          state.detail = r.body.member || null; render(el);
+          if (gen !== state.generation) return; // 舊身分/舊頁回應失效
+          state.detail = r.status === 200 ? (r.body.member || null) : null; render(el);
         });
       });
     });
@@ -71,11 +82,24 @@
     if (t) t.addEventListener('click', function () { state.showNormal = !state.showNormal; render(el); });
   }
   function load(el) {
-    Promise.all([api('/summary'), api('/roster'), api('/ledger')]).then(function (rs) {
-      if (rs[0].status !== 200) { state.data = { error: '這個身分看不到管理總表（後端已擋下）。' }; render(el); return; }
-      state.data = { role: rs[0].body.role, summary: rs[0].body.summary, members: rs[1].body.members || [], ledger: rs[2].body.ledger || [] };
+    var gen = state.generation;
+    Promise.all([api('/summary'), api('/roster'), api('/ledger'), api('/submissions'), api('/pending')]).then(function (rs) {
+      if (gen !== state.generation) return;
+      // 全部來源成功才顯示內容；任一失敗明示不可用，不把未知當零（Dot 必修1）
+      if (rs.some(function (r) { return r.status !== 200; })) {
+        var denied = rs.some(function (r) { return r.status === 401 || r.status === 403; });
+        state.data = { error: denied ? '這個身分看不到管理總表（後端已擋下）。'
+          : '資料暫時不可用（部分來源讀取失敗），請稍後重新整理。' };
+        render(el); return;
+      }
+      state.data = { role: rs[0].body.role, summary: rs[0].body.summary,
+        members: rs[1].body.members || [], ledger: rs[2].body.ledger || [],
+        submissions: rs[3].body.submissions || [], appeals: rs[4].body.appeals || [] };
       render(el);
-    }).catch(function () { state.data = { error: '載入失敗，請重新整理。' }; render(el); });
+    }).catch(function () {
+      if (gen !== state.generation) return;
+      state.data = { error: '資料暫時不可用，請稍後重新整理。' }; render(el);
+    });
   }
   // 正式路由：hub-app VIEWS/VIEW 的 coop-admin 直接呼叫 mountView，
   // 入口/直接網址 #coop-admin/刷新/返回都走既有 parseHash+render。
@@ -83,7 +107,7 @@
     const el = document.createElement('section');
     el.id = 'coop-admin-view'; el.className = 'coop-admin';
     viewEl.innerHTML = ''; viewEl.appendChild(el);
-    state.data = null; render(el); load(el);
+    state.generation += 1; state.data = null; state.detail = null; state.showNormal = false; render(el); load(el);
   }
   window.HubCoopAdmin = { mountView, _render: render, _state: state, _deltaText: deltaText };
 })();

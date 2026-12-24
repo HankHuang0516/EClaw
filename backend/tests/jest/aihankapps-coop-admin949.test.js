@@ -1,5 +1,6 @@
 'use strict';
 // 看板 #949：withCoop 同一本帳、Dot 五案、Hank 15:01 muse-1 看過、補登、公開白名單
+const fs = require('fs'); const path = require('path');
 const { createStore } = require('../../muse-coop/store');
 const { createCoopAdmin949, publicRows, identityOfActor, mount } = require('../../aihankapps-coop-admin949');
 
@@ -32,7 +33,10 @@ async function setup(fail) {
   const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
   return { pool, store, svc: createCoopAdmin949({ store }) };
 }
-const call = (svc, identity, method, path, body) => svc.handle({ identity, method, path, body });
+const call = (svc, identity, method, path, body) => svc.handle({ identity, method, path,
+  body: path === '/backfill' && body && !body._raw
+    ? { sourceUrl: 'https://example.invalid/hand-note', occurredAt: '2026-12-20T10:00:00+08:00', ...body }
+    : body });
 
 describe('#949 管理總表 withCoop 同一本帳', () => {
   test('補登入會/投稿 muse-1 看過扣10/回饋+3 不重複，總表顯示看過時間理由', async () => {
@@ -208,5 +212,38 @@ describe('#949 Dot event21855 五案', () => {
     ready = true;
     await new Promise(r => setTimeout(r, 120));
     expect(pool.db.audit.filter(a => a[1] === 'monthly_grant').length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('6 管理頁任一來源失敗明示不可用，不把未知當零', async () => {
+    const js = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8');
+    expect(js).toMatch(/rs\.some\(function \(r\) \{ return r\.status !== 200/);
+    expect(js).toContain('資料暫時不可用');
+    expect(js).toContain("api('/submissions')");
+    expect(js).toContain("api('/pending')");
+  });
+  test('7 mount 清除 detail 且舊回應失效，顯示核准/退回/申訴明細', async () => {
+    const js = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8');
+    expect(js).toMatch(/state\.detail = null/);
+    expect(js).toMatch(/generation/);
+    expect(js).toContain('approveReason'); expect(js).toContain('rejectReason');
+    expect(js).toContain('申訴');
+  });
+  test('8 補登必填來源連結與原始時間、缺名拒絕，逐筆可對回', async () => {
+    const { svc } = await setup();
+    let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', _raw: true });
+    expect(r.status).toBe(400);
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', displayName: '小名', _raw: true });
+    expect(r.status).toBe(400); // 缺 sourceUrl/occurredAt
+    const src = { sourceUrl: 'https://example.invalid/note/1', occurredAt: '2026-12-20T10:00:00+08:00' };
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', displayName: '小名', ...src });
+    expect(r.status).toBe(200);
+    r = await call(svc, M1, 'POST', '/backfill', { kind: 'submission', memberId: 'n1', workId: 'w9',
+      approved: true, reason: '合格', ...src, sourceUrl: 'https://example.invalid/note/2' });
+    expect(r.status).toBe(200);
+    const subs = await call(svc, H, 'GET', '/submissions');
+    expect(subs.body.submissions[0]).toMatchObject({ sourceUrl: 'https://example.invalid/note/2',
+      occurredAt: '2026-12-20T10:00:00+08:00', reviewedBy: 'muse-1', reviewReason: '合格' });
+    const roster = await call(svc, H, 'GET', '/roster');
+    expect(roster.body.members.find(m => m.memberId === 'n1').displayName).toBe('小名');
   });
 });

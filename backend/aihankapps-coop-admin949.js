@@ -117,6 +117,7 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       rejectedBy: sub.rejectedBy || null,
       rejectedAt: sub.rejectedAt || null,
       rejectReason: sub.rejectReason || null,
+      ...((((world.assignments || {}).backfillProvenance || {})[workId]) || {}),
     }));
   }
   function roster(coop, world) {
@@ -340,14 +341,24 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       // Hank 只能補登未核准的已驗證事件，不可冒充 muse-1 核准。
       if (b.approved && identity.id !== 'muse-1')
         return deny(identity, 'backfill_approved', 'cannot_impersonate_muse_1');
+      // 補登逐筆對回 #954（Dot 必修3）：原始手記來源連結與事件時間必填保存
+      if (!isId(b.sourceUrl) || !isId(b.occurredAt) || Number.isNaN(Date.parse(b.occurredAt)))
+        return err(400, 'source_url_and_occurred_at_required');
       return mutate(identity, `backfill:${b.kind || ''}`,
         { reason: isId(b.reason) ? b.reason.slice(0, 200) : `backfill ${b.kind || ''}`,
           sourceId: (isId(b.sourceUrl) && b.sourceUrl.slice(0, 500))
             || b.workId || b.commentId || b.memberId || null },
         (coop, world) => {
+          world.assignments.backfillProvenance = world.assignments.backfillProvenance || {};
+          const provenance = { sourceUrl: b.sourceUrl.slice(0, 500), occurredAt: b.occurredAt,
+            reviewedBy: identity.id, reviewReason: isId(b.reason) ? b.reason.slice(0, 200) : null };
           if (b.kind === 'join') {
             if (!isId(b.memberId)) return err(400, 'member_required');
             const prevMeta = world.memberMeta[b.memberId] || {};
+            // 缺名新會員拒絕，不得悄悄成為公開總榜缺列（Dot 必修3）
+            if (!prevMeta.displayName && !(isId(b.displayName) && b.displayName.trim()))
+              return err(400, 'display_name_required');
+            world.assignments.backfillProvenance[b.memberId] = provenance;
             // 來源衝突重送不修改原筆（Dot 必修3）
             if (isId(b.displayName) && prevMeta.displayName
               && prevMeta.displayName !== b.displayName.slice(0, 60))
@@ -361,6 +372,7 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           }
           if (b.kind === 'submission') {
             if (!isId(b.memberId) || !isId(b.workId)) return err(400, 'member_work_required');
+            world.assignments.backfillProvenance[b.workId] = provenance;
             const prevStatus = submissionStatus(coop, b.workId);
             const s = coop.submit({ memberId: b.memberId, workId: b.workId });
             if (s.status === 'rejected_duplicate_work' || s.status === 'rejected_not_author')
@@ -378,6 +390,7 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           if (b.kind === 'feedback') {
             if (!isId(b.memberId) || !isId(b.workId) || !isId(b.commentId))
               return err(400, 'ids_required');
+            world.assignments.backfillProvenance[b.commentId] = provenance;
             // 未刊出/已退回稿拒加點；不任意 registerWork 代造刊出（Dot 必修3）
             if (submissionStatus(coop, b.workId) !== 'approved')
               return err(409, 'work_not_published');
@@ -435,7 +448,7 @@ function startMonthlyScheduler(store, { intervalMs = 6 * 3600 * 1000, log = cons
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
   version, disabled, log = console, env = 'prod', createStoreImpl = null,
-  scheduler = true, schedulerRetryMs = 60000, eagerScheduler = true } = {}) {
+  scheduler = true, schedulerRetryMs = 60000 } = {}) {
   const api = express.Router();
   const reply = (res, status, error) => res.status(status).json({ success: false, error });
   let svcPromise = null;
@@ -501,7 +514,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
       if (eagerTimer.unref) eagerTimer.unref();
     }
   };
-  if (scheduler && eagerScheduler) eager();
+  if (scheduler) eager();
   return { service, stopEager: () => { if (eagerTimer) clearTimeout(eagerTimer); } };
 }
 
