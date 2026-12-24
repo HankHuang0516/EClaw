@@ -262,6 +262,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null);
       if (!actor && await isAdmin?.(req)) actor = 'hank'; // 中樞原本的管理者登入
       const identity = identityOfActor(actor);
+      if (!identity) return reply(res, 401, 'Not authenticated'); // 未登入/無權身分先擋，不碰 DB
       if (!isReady()) return reply(res, 503, 'COOP_UNAVAILABLE');
       const svc = await service();
       const path = req.path === '/' ? '/summary' : req.path;
