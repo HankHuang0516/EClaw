@@ -14,7 +14,7 @@ const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { createCoop } = require('./muse-coop/points');
-const { aggregateInternal, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
+const { aggregatePublic, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
 const isId = (v) => typeof v === 'string' && v.length > 0;
@@ -32,15 +32,27 @@ const identityOfActor = (actor) => {
   return role ? { id: actor, role } : null;
 };
 
-// 公開總榜（#945）同一彙總契約：直接用 #945 aggregateInternal（台北月份、
-// 沖銷取消原回饋、入會沖銷不扣回饋賺點），不另寫算法。
+// 公開總榜（#945）同一彙總契約：直接用 #945 aggregatePublic（台北月份、
+// 沖銷取消原回饋、入會沖銷不扣回饋賺點），不另寫算法。#945 已合併 main，
+// 本檔不改 #945 彙總檔（避免 add/add 衝突）；逐會員以穩定 ID 篩該員流水呼叫
+// 同一彙總，公開列不含 ID 也不會同名串帳，排序照回饋賺點/當月回饋/名稱。
 function leaderboardRows(coop, memberMeta = {}, opts = {}) {
-  const members = Object.keys(memberMeta).map(id => ({ id, displayName: memberMeta[id].displayName || id }));
-  const { rows } = aggregateInternal(members, coop.ledger(), { ...opts, trustedSource: TRUSTED_SOURCE });
-  return rows.map(r => ({
-    memberId: r.rawId, displayName: r.displayName, points: r.balance,
-    earned: r.feedbackPoints, monthFeedback: r.monthlyFeedbackCount,
-  }));
+  const ledger = coop.ledger();
+  const rows = Object.keys(memberMeta).map(id => {
+    const displayName = memberMeta[id].displayName || id;
+    const mine = ledger.filter(e => String(e && e.memberId).trim() === String(id).trim());
+    const { rows: pub } = aggregatePublic([{ id, displayName }], mine,
+      { ...opts, trustedSource: TRUSTED_SOURCE });
+    const r = pub[0] || { balance: 0, feedbackPoints: 0, monthlyFeedbackCount: 0 };
+    return {
+      memberId: id, displayName, points: r.balance,
+      earned: r.feedbackPoints, monthFeedback: r.monthlyFeedbackCount,
+    };
+  });
+  return rows.sort((a, b) => b.earned - a.earned
+    || b.monthFeedback - a.monthFeedback
+    || a.displayName.localeCompare(b.displayName, 'zh-Hant')
+    || String(a.memberId).localeCompare(String(b.memberId)));
 }
 
 function createCoopAdmin949({ coop: coopIn, memberMeta = {}, auditLog = [], diffReports = [], now = () => Date.now(), onChange = null, assignments = {}, persistChange = null } = {}) {
