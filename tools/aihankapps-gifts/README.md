@@ -16,7 +16,7 @@
 | `games.json` | 參與遊戲、獎勵項目與上限、兩個獎勵等級、發放介面 |
 | `campaigns/<id>.json` | 一檔活動的全部內容：時間、每款遊戲的獎勵、遊戲內信件、五種語言的公告文案、核准紀錄、寄送回條。核准後除了回條不可再改 |
 | `promo/<id>.md` | 產生出來的對外宣傳文案：五種語言的社群貼文、itch.io devlog、遊戲內信件 |
-| `backend/public/AiHankApps/gift-campaigns.js` | 產生出來的作品集資料檔，由 `gift-sidebar.js` 顯示。不要手改 |
+| `backend/public/AiHankApps/gift-campaigns.js` | 產生出來的作品集資料檔，由 `gift-sidebar.js` 顯示（手機預設收合，收合時就寫出禮包名稱和時間，例如「聖誕節禮包 12/25 10:00 開始」）。不要手改 |
 | `HOLD` | 這個檔案存在時，停止起草、核准與發放。內容寫原因 |
 
 ## 一檔活動的時間軸
