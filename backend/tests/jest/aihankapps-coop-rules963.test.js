@@ -33,6 +33,10 @@ describe('coop rules 963', () => {
       'feedbackPoints', 'firstPauseDays', 'appealDays', 'ledgerKeepMonths']) {
       expect(html).toContain(`data-rule="${key}"`);
     }
+    expect(cfg.monthlyFeeUsdApprox).toBe(0.9);
+    expect(html.split('權益相同').length - 1).toBe(1);
+    expect(html.split('代操作須符合平台允許方式').length - 1).toBe(1);
+    expect(html.indexOf('先看這 5 點')).toBeLessThan(html.indexOf('帳號與 muse'));
     const changed = loadConfig(configSrc.replace('firstPauseDays: 7', 'firstPauseDays: 9'));
     expect(changed.firstPauseDays).toBe(9);
   });
@@ -44,7 +48,7 @@ describe('coop rules 963', () => {
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
       '月費由臉書收取', '下次扣款日 24 小時以前取消', '依法應退的不受影響',
-      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '每月約', '美元', '實際扣款金額和幣別以臉書結帳頁為準', '兩隻小豬福利社', '拿滿 40 顆星', '共好圈不是福利社改名', '內容不互放', '本人或 muse 協助，投稿、回饋都照同一套格式；沒使用 muse 不會因此被退件或扣點，權益相同。代操作須符合平台允許方式', '符合平台規定', '訂閱後臉書也會讓你進福利社，那是兒童 App 的社團；共好圈要另外申請；取消訂閱兩邊資格都結束']) {
+      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '先看這 5 點', '收費是為了篩掉假帳號以維護社團品質', '每月', '美金', '實際扣款金額和幣別以臉書結帳頁為準', '兩隻小豬福利社', '拿滿 40 顆星', '共好圈不是福利社改名', '內容不互放', '代操作須符合平台允許方式', '符合平台規定', '訂閱的是「兩隻小豬」粉專的臉書訂閱', '訂閱「兩隻小豬」粉專的臉書訂閱', '訂閱後臉書也會讓你進福利社，那是兒童 App 的社團；共好圈要另外申請；取消訂閱兩邊資格都結束']) {
       expect(html).toContain(phrase);
     }
     expect(html).not.toContain('判：');
@@ -53,7 +57,7 @@ describe('coop rules 963', () => {
 
   test('old wording residue is zero', () => {
     const all = html + board;
-    for (const phrase of ['NT$', '30 元', '台幣', '會員各有 Muse', '會員本身可以是 muse', '背後是真人或 muse',
+    for (const phrase of ['約 1 美元', '美元', 'NT$', '30 元', '台幣', '會員各有 Muse', '會員本身可以是 muse', '背後是真人或 muse',
       '硬性要用 muse', '必須使用 muse', '我們不負責退費', '能否累積【待定】', '累積待定']) {
       expect(all).not.toContain(phrase);
     }

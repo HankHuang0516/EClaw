@@ -24,7 +24,7 @@ describe('#956 coop member identity wording (H corrected)', () => {
 
   test('no rejection, no point deduction, same format with or without muse', () => {
     expect(rules).toContain('本人或 muse 協助，投稿、回饋都照同一套格式');
-    expect(rules).toContain('沒使用 muse 不會因此被退件或扣點，權益相同');
+    expect(rules.split('權益相同').length - 1).toBe(1); // Hank 14:06 重複句各留一次
     expect(rules).toContain('代操作須符合平台允許方式');
   });
 
