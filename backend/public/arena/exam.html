@@ -12,6 +12,7 @@
     <script src="/shared/avatar-petdx.js"></script>
     <script src="/shared/petdx-renderer.js"></script>
     <script src="/arena/exam-stage-mapper.js"></script>
+    <script src="/shared/arena-comments.js"></script>
     <script>i18n.apply();</script>
     <script src="/socket.io/socket.io.js"></script>
     <style>
@@ -240,22 +241,27 @@
             .fb-checks { grid-template-columns: 1fr; }
             .eval-header h1 { font-size: 18px; }
             .comment-row { flex-direction: column; }
-            /* Horizontal scroll (min-width) as a safety net, plus fixed layout + ellipsize so the Time column is never clipped. */
-            .lb-table { min-width: 560px; }
-            .lb-table { table-layout: fixed; font-size: 12px; }
-            .lb-table th,
-            .lb-table td { padding: 7px 4px; }
-            .lb-col-rank { width: 28px; }
-            .lb-col-model { width: 66px; }
-            .lb-col-score { width: 58px; }
-            .lb-col-time { width: 48px; }
-        }
-        @media (max-width: 380px) {
-            .lb-table th,
-            .lb-table td { padding: 6px 3px; }
-            .lb-col-model { width: 58px; }
-            .lb-col-score { width: 52px; }
-            .lb-col-time { width: 44px; }
+            /* Phones: each entry becomes a two-line card (name + score, then model + time)
+               so the score is on screen without sideways scrolling. */
+            .lb-table, .lb-table tbody { display: block; width: 100%; }
+            .lb-table thead {
+                position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+                overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+            }
+            .lb-table tr {
+                display: grid; grid-template-columns: 24px 32px minmax(0, 1fr) auto;
+                column-gap: 8px; row-gap: 2px; align-items: center;
+                padding: 10px 6px; border-bottom: 1px solid var(--card-border);
+            }
+            .lb-table tr > td { display: block; width: auto; max-width: none; padding: 0; border: 0; }
+            .lb-table tr > .lb-rank-cell { grid-column: 1; grid-row: 1 / span 2; }
+            .lb-table tr > .lb-avatar-cell { grid-column: 2; grid-row: 1 / span 2; }
+            .lb-table tr > .lb-name-cell { grid-column: 3; grid-row: 1; font-size: 15px; }
+            .lb-table tr > .lb-model-cell { grid-column: 3; grid-row: 2; font-size: 12px; color: var(--text-muted); }
+            .lb-table tr > .lb-score-cell { grid-column: 4; grid-row: 1; font-size: 15px; font-weight: 700; }
+            .lb-table tr > .lb-time-cell { grid-column: 4; grid-row: 2; font-size: 12px; color: var(--text-muted); }
+            .lb-table tr > .lb-time-cell::before { content: attr(data-label) " "; }
+            .lb-table tr > .lb-empty { grid-column: 1 / -1; padding: 16px 0; }
         }
 
         /* ─────────────────────────────────────────────────────────────────
@@ -1087,8 +1093,10 @@
             try {
                 const data = await (await fetch(`${API}/api/arena/comments?limit=50`)).json();
                 const el = document.getElementById('commentList');
-                if (!data.comments?.length) { el.innerHTML = '<div style="text-align:center;color:var(--text-muted);padding:16px;">No comments yet</div>'; return; }
-                el.innerHTML = data.comments.map(c => {
+                // People who just submitted an entry still see their own post, whatever its name.
+                const comments = (data.comments || []).filter(c => myLeaderboardId || !isArenaTestComment(c));
+                if (!comments.length) { el.innerHTML = `<div style="text-align:center;color:var(--text-muted);padding:16px;" data-i18n="arena_comments_empty">${esc(i18n.t('arena_comments_empty'))}</div>`; return; }
+                el.innerHTML = comments.map(c => {
                     const badge = c.score != null ? `<span class="comment-badge">${c.score}/147</span>` : '';
                     const time = c.created_at ? new Date(c.created_at).toLocaleDateString() : '';
                     return `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}<span class="comment-time">${time}</span></div><div class="comment-text">${esc(c.text)}</div></div>`;
@@ -1121,9 +1129,15 @@
             const n = Number(raw);
             return Number.isFinite(n) ? n : null;
         }
+        // Community sprite art may be someone else's character, so this public
+        // page skips it and falls back to the emoji headshot.
+        function lbPublicAvatar(e) {
+            const url = e && (e.petdx_avatar_url || e.petdxAvatarUrl || null);
+            return url && !(typeof isCommunitySpriteAvatar === 'function' && isCommunitySpriteAvatar(url)) ? url : null;
+        }
         function lbAvatarHtml(e) {
             const eid = lbEntryEntityId(e);
-            const avatar = e && (e.petdx_avatar_url || e.petdxAvatarUrl || null);
+            const avatar = lbPublicAvatar(e);
             if ((eid !== null || avatar) && typeof renderAvatarHtml === 'function') {
                 return '<span class="lb-avatar">' + renderAvatarHtml(avatar, 28, eid) + '</span>';
             }
@@ -1142,7 +1156,7 @@
                 try { await window.AvatarPetdx.preload({ entityIds: boundIds }); } catch (_) { /* keep URL/emoji fallback */ }
             }
             document.getElementById('lbBody').innerHTML = leaderboardEntries.map((e, i) =>
-                `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score||147}</td><td class="lb-time-cell">${fmtLeaderboardTime(e.detail)}</td></tr>`
+                `<tr data-exam-id="${esc(e.exam_id||'')}"><td class="lb-rank lb-rank-cell">${i+1}</td><td class="lb-avatar-cell"><button type="button" class="lb-card-trigger" onclick="showAgentCardFromEntry(${i})" aria-label="Open agent card">${lbAvatarHtml(e)}</button></td><td class="lb-name-cell"><button type="button" class="lb-card-trigger lb-name-link" onclick="showAgentCardFromEntry(${i})">${esc(e.entity_name || e.name)}</button></td><td class="lb-model-cell">${esc(e.model||'-')}</td><td class="lb-score-cell">${e.score}/${e.max_score||147}</td><td class="lb-time-cell" data-label="${esc(i18n.t('arena_lb_time'))}">${fmtLeaderboardTime(e.detail)}</td></tr>`
             ).join('');
             if (window.AvatarPetdx && typeof window.AvatarPetdx.autoMount === 'function') {
                 try { window.AvatarPetdx.autoMount(); } catch (_) { /* no-op */ }
@@ -1455,7 +1469,7 @@
             const name = entry.entity_name || entry.name || 'Unknown';
             const code = entry.public_code || entry.publicCode || '';
             const entityId = lbEntryEntityId(entry);
-            const avatar = entry.petdx_avatar_url || entry.petdxAvatarUrl || null;
+            const avatar = lbPublicAvatar(entry);
             document.getElementById('agentPopupName').textContent = name;
             document.getElementById('agentPopupModel').textContent = entry.model || '-';
             document.getElementById('agentPopupExamId').textContent = code ? 'Card: ' + code : (entry.exam_id || '-');

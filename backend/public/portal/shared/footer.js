@@ -22,10 +22,9 @@ function renderFooter() {
                 <div class="footer-col">
                     <div class="footer-col-title" data-i18n="footer_info">${t('footer_info', 'Info')}</div>
                     <a href="/promo.html" class="footer-link" data-i18n="footer_promo_video">${t('footer_promo_video', '▶ Watch Intro Video')}</a>
-                    <a href="info.html#guide" class="footer-link" data-i18n="info_tab_guide">${t('info_tab_guide', 'User Guide')}</a>
-                    <a href="info.html#faq" class="footer-link" data-i18n="info_tab_faq">${t('info_tab_faq', 'FAQ')}</a>
-                    <a href="info.html#release-notes" class="footer-link" data-i18n="info_tab_release_notes">${t('info_tab_release_notes', 'Release Notes')}</a>
-                    <a href="info.html#compare" class="footer-link" data-i18n="info_tab_compare">${t('info_tab_compare', 'Compare')}</a>
+                    <a href="/portal/info.html#guide" class="footer-link" data-i18n="info_tab_guide">${t('info_tab_guide', 'User Guide')}</a>
+                    <a href="/portal/info.html#faq" class="footer-link" data-i18n="info_tab_faq">${t('info_tab_faq', 'FAQ')}</a>
+                    <a href="/portal/compare.html" class="footer-link" data-i18n="info_tab_compare">${t('info_tab_compare', 'Compare')}</a>
                 </div>
                 <div class="footer-col">
                     <div class="footer-col-title" data-i18n="footer_resources">${t('footer_resources', 'Resources')}</div>

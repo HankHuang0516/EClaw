@@ -30,11 +30,13 @@ describe('Arena leaderboard entity avatars and card popup', () => {
     test.each([
         ['arena index', arenaIndex],
         ['arena exam', exam],
-    ])('%s renders avatar column in a mobile-safe horizontal scroll wrapper', (_label, html) => {
+    ])('%s renders avatar column and stacks each entry into a card on phones', (_label, html) => {
         expect(html).toContain('lb-table-scroll');
         expect(html).toContain('lb-avatar-cell');
         expect(html).toContain('lbAvatarHtml');
-        expect(html).toMatch(/@media \(max-width: 600px\)[\s\S]*\.lb-table \{ min-width: 560px; \}/);
+        // The old 560px-wide phone table pushed the score to x=470, off a 390px screen.
+        expect(html).not.toMatch(/\.lb-table \{ min-width/);
+        expect(html).toMatch(/@media \(max-width: 600px\)[\s\S]*\.lb-table tr \{\s*display: grid;/);
     });
 
     test.each([

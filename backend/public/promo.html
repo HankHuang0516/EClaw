@@ -127,12 +127,6 @@
         }
         .btn-primary { background: #6C63FF; color: #fff; }
         .btn-secondary { border: 1px solid rgba(255, 255, 255, 0.22); color: #fff; }
-        .note {
-            margin-top: 18px;
-            color: #9696ad;
-            text-align: center;
-            font-size: 0.95rem;
-        }
         @media (max-width: 720px) {
             .promo-shell { width: min(100% - 20px, 1120px); padding-top: 28px; }
             .video-card { border-radius: 18px; }
@@ -161,6 +155,9 @@
             </div>
         </section>
 
+        <!-- Paused 2026-12-24: the clip is a developer note about one pull request (2026-05-14), not a product update.
+             Template content stays inert. Swap in a customer-facing clip and remove the template tags to restore. -->
+        <template id="paused-daily-video">
         <section class="daily-video-card" aria-labelledby="daily-video-heading">
             <h2 id="daily-video-heading" data-i18n="daily_video_section_title">Daily product update</h2>
             <p class="daily-video-caption" data-i18n="daily_video_section_caption">A short daily look at what shipped on EClawbot. Updated whenever a fresh build lands.</p>
@@ -174,12 +171,12 @@
                     allowfullscreen></iframe>
             </div>
         </section>
+        </template>
 
         <div class="cta-row">
             <a class="btn btn-primary" href="/portal/" data-i18n="promo_video_primary_cta">Open EClawbot Portal</a>
             <a class="btn btn-secondary" href="/" data-i18n="promo_video_secondary_cta">Back to homepage</a>
         </div>
-        <p class="note" data-i18n="promo_video_note">Published from a HyperFrames composition built outside the EClaw repo.</p>
     </main>
 
     <script src="/shared/i18n.js"></script>
