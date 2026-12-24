@@ -10,26 +10,25 @@ const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const guide = name => read(`guides/${name}/index.html`);
 const visible = html => html.replace(/<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
-describe('手機和平板直放的作品集：四個入口在標題下面一行，不再浮動', () => {
+describe('作品集右下角四個入口：任何寬度都一直浮著，滑到哪都按得到', () => {
+  // 12/24 為了不蓋到作品名稱，手機改放頁尾；結果每次都要滑到最下面才按得到，12/25 改回浮動。這裡擋住再被移走。
   const html = read('index.html');
-  const phone = html.slice(html.indexOf('@media (max-width: 979px)'), html.indexOf('@media (max-width: 620px)'));
-  const links = part => [...part.matchAll(/<a\s+[^>]*?href="([^"]+)"/g)].map(match => match[1]);
-  const quick = html.slice(html.indexOf('<nav class="quick-links"'), html.indexOf('</nav>', html.indexOf('<nav class="quick-links"')));
+  const css = read('gift-sidebar.css');
   const foot = html.slice(html.indexOf('<div class="portfolio-shortcuts">'), html.indexOf('</div>', html.indexOf('<div class="portfolio-shortcuts">')));
-
-  test('標題下和頁尾是同樣四個入口，名稱和順序一樣', () => {
-    expect(visible(quick).replace(/\s/g, '')).toBe('Agent動態APP趨勢營運數據管理中樞');
+  test('四個入口名稱、順序、連結都在', () => {
     expect(visible(foot).replace(/[\s↗]/g, '')).toBe('Agent動態APP趨勢營運數據管理中樞');
-    expect(links(quick)).toEqual(['agents/', 'reports/', 'ops/', 'hub/']);
-    expect(links(foot)).toEqual(links(quick));
-    expect(html).toMatch(/<h1>我的APP作品集<\/h1>\s*(?:<!--[^>]*-->\s*)?<nav class="quick-links"/);
+    expect([...foot.matchAll(/<a\s+[^>]*?href="([^"]+)"/g)].map(match => match[1])).toEqual(['agents/', 'reports/', 'ops/', 'hub/']);
   });
-  test('小於 980：一行、可點高度 44px、頁尾那組不浮動；電腦版照舊浮在右下角', () => {
-    expect(phone).toMatch(/\.quick-links \{[^}]*display: flex;[^}]*white-space: nowrap;/);
-    expect(phone).toMatch(/\.quick-links a \{[^}]*min-height: 44px;/);
-    expect(phone).toMatch(/\.portfolio-shortcuts \{ position: static;/);
-    expect(html).toMatch(/\.quick-links \{ display: none; \}/);
-    expect(html).toMatch(/\.portfolio-shortcuts \{\s*position: fixed;/);
+  test('只有一條規則：fixed 在右下角；沒有任何寬度或禮包展開時把它改掉、藏起來', () => {
+    const rules = [...(html + css).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/[^{}]*\.portfolio-shortcuts\b[^{}]*\{([^}]*)\}/g)].map(match => match[1]);
+    expect(rules).toHaveLength(1);
+    expect(rules[0]).toMatch(/position: fixed;/);
+    expect(rules[0]).toMatch(/bottom: 22px;/);
+    expect(rules[0]).not.toMatch(/display: none|static/);
+  });
+  test('手機和平板最下面留空間，最後一張卡片的按鈕不會被蓋住', () => {
+    expect(css).toMatch(/@media \(max-width: 979px\) \{ \.wrap \{ padding-bottom: 128px; \} \}/);
+    expect(css).toMatch(/\.wrap \{ padding: 16px 12px 128px; \}/);
   });
 });
 
