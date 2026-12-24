@@ -20,7 +20,7 @@ const net = require('node:net');
 const { randomUUID } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const multer = require('multer');
-const { createIndex } = require('./aihankapps-stray-map-index');
+const { createIndex, REGION_KEYS, regionOf } = require('./aihankapps-stray-map-index');
 const { honest, isOld, mask } = require('./aihankapps-stray-map-text');
 
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
@@ -453,28 +453,30 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         return words.every(word => word.text && word.types.length <= 80 && word.types.every(type => ANIMAL_TYPE.test(String(type)))) ? words : null;
     }
     async function answerView(res, source) {
-        const box = areaOf({ query: source }), zoom = finite(source.zoom, 0, 22), kind = source.kind === undefined ? '' : source.kind, words = wordsOf(source.words);
-        if (!box || zoom === null || !KIND.includes(kind) || words === null) return res.status(400).json({ error: 'validation_error' });
+        const box = areaOf({ query: source }), zoom = finite(source.zoom, 0, 22), kind = source.kind === undefined ? '' : source.kind, words = wordsOf(source.words), region = source.region === undefined ? '' : source.region;
+        if (!box || zoom === null || !KIND.includes(kind) || words === null || !(region === '' || REGION_KEYS.has(region))) return res.status(400).json({ error: 'validation_error' });
         let whole = null;
         try {
             if (words.length && !index.size()) await newest(box);
-            whole = await index.view({ ...box, zoom, kind, words });
+            whole = await index.view({ ...box, zoom, kind, words, region });
         } catch (_) { /* as before the index existed */ }
         if (whole) return res.json({ ...whole, refreshSeconds: whole.complete && !(whole.world === null && index.warming()) ? 60 : index.warming() ? (whole.complete ? 20 : 4) : 60 });
-        try { return res.json({ complete: false, ...await newest(box), cells: [], total: null, older: null, world: null, worldOlder: null, kinds: null, refreshSeconds: index.warming() ? 4 : 60 }); }
-        catch (error) { return trouble(res, error); }
+        try {
+            const some = await newest(box);
+            return res.json({ complete: false, ...some, animals: some.animals.filter(animal => !region || regionOf(animal) === region), cells: [], total: null, older: null, world: null, worldOlder: null, kinds: null, refreshSeconds: index.warming() ? 4 : 60 });
+        } catch (error) { return trouble(res, error); }
     }
     router.get('/animals/view', (req, res) => answerView(res, { ...req.query, words: undefined }));
     router.post('/animals/view', (req, res) => answerView(res, req.body && typeof req.body === 'object' ? req.body : {}));
-    // A page of the list: the animals of an area, or of the world without one, newest first.
+    // A page of the list: the animals of an area, or of the world without one, those with a photo first and then newest first.
     router.post('/animals/list', async (req, res) => {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
-        const box = body.west === undefined ? null : areaOf({ query: body }), kind = body.kind === undefined ? '' : body.kind, words = wordsOf(body.words);
+        const box = body.west === undefined ? null : areaOf({ query: body }), kind = body.kind === undefined ? '' : body.kind, words = wordsOf(body.words), region = body.region === undefined ? '' : body.region;
         const offset = body.offset === undefined ? 0 : finite(body.offset, 0, 100000), limit = body.limit === undefined ? 30 : finite(body.limit, 1, 300);
-        if ((body.west !== undefined && !box) || !KIND.includes(kind) || words === null || !Number.isInteger(offset) || !Number.isInteger(limit)) return res.status(400).json({ error: 'validation_error' });
+        if ((body.west !== undefined && !box) || !KIND.includes(kind) || words === null || !(region === '' || REGION_KEYS.has(region)) || !Number.isInteger(offset) || !Number.isInteger(limit)) return res.status(400).json({ error: 'validation_error' });
         try {
             if (!index.size()) await newest(box || { west: -180, south: -90, east: 180, north: 90 });
-            const page = await index.list({ box, kind, words, old: body.old === true, offset, limit });
+            const page = await index.list({ box, kind, words, region, old: body.old === true, offset, limit });
             return res.json({ ...page, refreshSeconds: page.complete ? 60 : index.warming() ? 4 : 60 });
         } catch (error) { return trouble(res, error); }
     });

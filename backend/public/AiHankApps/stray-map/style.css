@@ -131,6 +131,13 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 #marks-list .more:has(button[hidden]) { display: none; }
 .card-when { display: block; margin-top: 2px; font-size: 14px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
 .photo-kind { font-size: 44px; line-height: 1; }
+/* There is a photo, not sent with the list: the animal out of focus behind the words. */
+.photo.veiled { display: grid; place-items: center; }
+.photo.veiled > span { grid-area: 1 / 1; }
+.photo.veiled .photo-kind { font-size: 112px; filter: blur(10px); opacity: .5; }
+.photo-veil { position: relative; word-break: keep-all; max-width: calc(100% - 16px); padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 600; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.list-again { text-align: center; margin: 0 0 12px; }
+.list-again:has(button[hidden]) { display: none; }
 .empty { padding: 48px 0; color: var(--muted); text-align: center; }
 .more { text-align: center; padding: 28px 0 8px; }
 #sentinel, #region-sentinel { height: 1px; }

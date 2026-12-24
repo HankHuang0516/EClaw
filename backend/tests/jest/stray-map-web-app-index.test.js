@@ -176,11 +176,14 @@ describe('old and new apart, words and pages', () => {
         expect([count(false), count(true)]).toEqual([135, 75]);
         expect(taiwan.kinds).toEqual(['DOG', 'CAT']);
         const reads = source.reads.length;
-        // The list: newest first, page by page, the old ones only when asked for and after the others, all without reading more.
+        // The list: those with a photo first, then newest first, page by page, the old ones only when asked for, all without reading more.
         const box = { west: 118, south: 21, east: 123, north: 26 }, all = [];
         for (let offset = 0; offset !== null;) { const page = await index.list({ box, offset, limit: 40 }); expect([page.total, page.older]).toEqual([135, 75]); all.push(...page.animals); offset = page.next; }
         expect(new Set(all.map(animal => animal.id)).size).toBe(135); expect(all.every(animal => !animal.old)).toBe(true);
-        expect(all.at(-1)).toMatchObject({ id: uuid(1), lostDate: ago(source.clock, 3) });   // lost three days ago, though stored last as seen
+        const split = all.findIndex(animal => !animal.photoUrl), order = all.map(animal => (animal.lostDate ? Date.parse(animal.lostDate) : Date.parse(animal.lastSeenAt)));
+        expect(split).toBe(105); expect(all.slice(split).every(animal => !animal.photoUrl)).toBe(true);
+        for (const part of [order.slice(0, split), order.slice(split)]) expect(part).toEqual([...part].sort((a, b) => b - a));
+        expect(all[split - 1]).toMatchObject({ id: uuid(1), lostDate: ago(source.clock, 3) });   // lost three days ago, though stored last as seen
         const everything = await index.list({ box, old: true, limit: 300 });
         expect(everything.animals).toHaveLength(210); expect(everything.animals.at(-1)).toMatchObject({ old: true, lostDate: '2016-06-25', description: '2016年6月25日在臺北市中正路走失' });
         // Words are looked for in what is shown, 臺 and 台 are one, and a word may be the name of a kind.
@@ -192,6 +195,34 @@ describe('old and new apart, words and pages', () => {
         const map = await index.view({ ...TAIWAN, words: [{ text: 'taipei', types: [] }] });
         expect([map.total, map.older, map.world]).toEqual([0, 0, 0]);
         expect(source.reads.length).toBe(reads);
+    });
+    test('an animal whose only photo is blurred counts as one with a photo, and neither the list nor the map is given its address', async () => {
+        const source = sourceOf(everyAnimal().slice(150, 160)), index = createIndex({ ...FAST, read: source.read, now: () => source.clock });
+        source.animals.forEach((animal, n) => Object.assign(animal, { collected: true, sighted: false, hasSensitivePhoto: n === 0, photoUrl: n === 4 ? 'https://live.staticflickr.com/1/4_abcdef_q.jpg' : null, description: n === 1 ? '2026年11月2日目擊' : '街貓' }));
+        const { animals } = await until(async () => { const page = await index.list({}); return page.complete && page; });
+        expect(animals.map(animal => animal.id)).toEqual([155, 151, 160, 159, 158, 157, 156, 154, 153, 152].map(uuid));
+        expect(animals[1]).toMatchObject({ hasSensitivePhoto: true, photoUrl: null, collected: true, sighted: false });
+        const { animals: far } = await index.view(ALL);
+        expect(far.find(animal => animal.id === uuid(151))).toMatchObject({ hasSensitivePhoto: true, photoUrl: null }); expect(far.find(animal => animal.id === uuid(152))).toMatchObject({ writtenDate: '2026-11-02', sighted: false });
+    });
+});
+
+describe('the counties of Taiwan', () => {
+    const { TAIWAN: COUNTIES, REGION_KEYS, regionOf } = require('../../aihankapps-stray-map-index');
+    test('they are the ones in the page\'s menu, by the same names, and 臺 is 台', () => {
+        const window = {}; require('node:vm').runInNewContext(require('node:fs').readFileSync(require('node:path').join(__dirname, '../../public/AiHankApps/stray-map/regions.js'), 'utf8'), { window, Intl });
+        const { TAIWAN: menu, label, isCounty } = window.StrayMapRegions;
+        expect([...menu].sort()).toEqual([...REGION_KEYS].sort()); expect(menu).toHaveLength(22);
+        for (const [code, name] of Object.entries(COUNTIES)) { expect(label(`TW/${code}`, 'zh-Hant')).toBe(name); expect(regionOf({ city: name })).toBe(`TW/${code}`); expect(regionOf({ city: name.replace('台', '臺') })).toBe(`TW/${code}`); }
+        expect([isCounty('TW/'), isCounty('AT/9'), regionOf({ city: 'London' }), regionOf({ city: null }), regionOf({ city: '中正路' })]).toEqual([false, false, '', '', '']);
+    });
+    test('a county\'s animals: in the list all of them, on the map those in view, and in the numbers', async () => {
+        const source = sourceOf(everyAnimal()), index = createIndex({ ...FAST, read: source.read, now: () => source.clock });
+        source.animals.forEach((animal, n) => { animal.city = n < 100 ? '台北市' : n < 150 ? '新北市' : n < 210 ? '臺南市' : 'London'; });
+        const taipei = await until(async () => { const answer = await index.view({ ...TAIWAN, region: 'TW/TPE' }); return answer && answer.world !== null && answer; });
+        expect([taipei.total, taipei.world]).toEqual([100, 100]);
+        const tainan = await index.list({ region: 'TW/TNN', limit: 300 }); expect([tainan.total, tainan.partial]).toEqual([60, false]); expect(tainan.animals.every(animal => animal.city === '臺南市')).toBe(true);
+        expect((await index.list({ region: 'TW/PEN' })).total).toBe(0); expect((await index.list({ region: 'TW/TPE', words: [{ text: 'animal 7', types: [] }] })).animals.every(animal => animal.city === '台北市')).toBe(true);
     });
 });
 
@@ -224,6 +255,7 @@ describe('what the page is answered', () => {
         const first = await request.get(ask).expect(200);
         expect(first.body).toMatchObject({ complete: false, partial: true, cells: [], total: null, world: null, refreshSeconds: 4 });
         expect(first.body.animals).toHaveLength(4);   // the ones of the world's newest 1000 that are here
+        expect((await request.get(`${ask}&region=TW/KHH`).expect(200)).body.animals).toEqual([]);   // and of those, the ones of a county
         const whole = await until(async () => { const answer = await request.get(ask).expect(200); return answer.body.complete && answer.body; }, 300);
         expect(whole).toMatchObject({ total: 210, partial: false });
         expect(sum(whole)).toBe(210);
@@ -266,8 +298,9 @@ describe('what the page is answered', () => {
     });
     test('questions that make no sense are answered here', async () => {
         const { request, calls } = await setup();
-        for (const query of ['west=0&south=10&east=1&north=5&zoom=3', 'west=0&south=0&east=1&north=5', 'west=0&south=0&east=1&north=5&zoom=x', 'west=0&south=0&east=1&north=5&zoom=3&kind=UNICORN', 'west=0&south=0&east=1&north=5&zoom=3&kind=CAT&kind=DOG'])
+        for (const query of ['west=0&south=10&east=1&north=5&zoom=3', 'west=0&south=0&east=1&north=5', 'west=0&south=0&east=1&north=5&zoom=x', 'west=0&south=0&east=1&north=5&zoom=3&kind=UNICORN', 'west=0&south=0&east=1&north=5&zoom=3&kind=CAT&kind=DOG', 'west=0&south=0&east=1&north=5&zoom=3&region=TW/XXX', 'west=0&south=0&east=1&north=5&zoom=3&region=AT/9'])
             await request.get(`/app/animals/view?${query}`).expect(400, { error: 'validation_error' });
+        await request.post('/app/animals/list').send({ region: ['TW/TPE'] }).expect(400, { error: 'validation_error' });
         expect(calls).toHaveLength(0);
     });
     test('an animal deleted on this page is out of the number at once', async () => {

@@ -296,12 +296,17 @@
         return button;
     }
     function renderControls() {
+        // Taiwan first, every county of it: the marked animals there say which one they are in. Those of other countries do
+        // not, so the other regions are only the photo cards' own, under a heading that says so.
         const keys = [...new Set(items.map(Regions.key).filter(Boolean))];
         if (filters.region && !keys.includes(filters.region)) keys.push(filters.region);
-        const options = keys.map(key => [key, groupLabel(key)]).sort((a, b) => a[1].localeCompare(b[1], T.locale));
-        const regionSignature = `${T.locale}|${options.map(option => option.join('=')).join(',')}`;
+        const elsewhere = keys.filter(key => !Regions.isCounty(key)).map(key => [key, groupLabel(key)]).sort((a, b) => a[1].localeCompare(b[1], T.locale));
+        const groups = [[Regions.countryName('TW', T.locale), Regions.TAIWAN.map(key => [key, Regions.label(key, T.locale)])], [T.t('regionElsewhere'), elsewhere]].filter(([, options]) => options.length);
+        const regionSignature = `${T.locale}|${elsewhere.map(option => option.join('=')).join(',')}`;
         if (el.region.dataset.signature !== regionSignature) {
-            el.region.replaceChildren(new Option(T.t('regionAll'), ''), ...options.map(([key, text]) => new Option(text, key)));
+            el.region.replaceChildren(new Option(T.t('regionAll'), ''), ...groups.map(([name, options]) => {
+                const group = document.createElement('optgroup'); group.label = name; group.append(...options.map(([key, text]) => new Option(text, key))); return group;
+            }));
             el.region.dataset.signature = regionSignature;
         }
         el.region.value = filters.region;
@@ -317,12 +322,16 @@
         for (const node of el.kinds.children) node.setAttribute('aria-pressed', String(node.dataset.kind === filters.kind));
     }
 
-    // "Also show older notices", with how many of those there are on the map, or in the list.
+    // The region chosen, when the marked animals can be asked for by it.
+    const county = () => Regions.isCounty(filters.region) ? filters.region : '';
+    // "Also show older notices", with how many of those there are on the map, or in the list. While the server is still
+    // reading, the ones it has found so far are not how many there are, so no number is given.
     function renderOlder() {
         const list = mode === 'list' ? window.StrayMapList?.state() : null, marks = mode === 'map' && map ? window.StrayMapMarks?.inView() : null;
-        const count = list ? (list.known ? list.older : null) : marks && marks.state === 'ready' ? marks.older : null;
+        const count = list ? (list.known && !list.partial ? list.older : null) : marks && marks.state === 'ready' && !marks.partial ? marks.older : null;
+        const waiting = list ? list.phase === 'loading' && !list.late : marks?.state === 'loading';
         el.older.setAttribute('aria-checked', String(old));
-        if (count === null && el.olderText.textContent && el.olderText.dataset.locale === T.locale && (marks?.state === 'loading' || list)) return;   // for the moment until the answer comes
+        if (count === null && el.olderText.textContent && el.olderText.dataset.locale === T.locale && waiting) return;   // for the moment until the answer comes
         el.olderText.textContent = count === null ? T.t('olderToggle') : T.t('olderToggleCount', { count: number(count) }); el.olderText.dataset.locale = T.locale;
     }
 
@@ -336,10 +345,13 @@
     function countParts() {
         const cards = [filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : T.t('photosCount', { count: countText(items.length) })];
         const list = mode === 'list' ? window.StrayMapList?.state() : null;
-        if (list?.waiting && lastListCounts) return lastListCounts;   // for the moment until this question is answered
+        if (list?.phase === 'loading' && lastListCounts && !list.late) return lastListCounts;   // for the moment until this question is answered
+        // No number for what is not known; that it cannot be read, the list says itself.
+        if (list?.phase === 'loading' || list?.phase === 'failed') return [...(filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : []), ...(list.phase === 'loading' ? [T.t('loading')] : [])];
         if (list?.known) {
             const parts = [];
-            if (filters.search.trim()) parts.push(T.t('foundCount', { count: countText(list.total) }));
+            if (list.partial && !list.total) parts.push(T.t('loading'));   // none so far
+            else if (filters.search.trim() || county()) parts.push(T.t(list.partial ? 'foundAtLeast' : 'foundCount', { count: countText(list.total) }));
             else if (list.total) parts.push(T.t(list.partial ? 'hereAtLeast' : 'hereCount', { count: countText(list.total) }));
             else if (!filtered.length) parts.push(T.t('hereNone'));
             if (filtered.length) parts.push(T.t('photosCount', { count: countText(filtered.length) }));
@@ -387,7 +399,7 @@
         sync(el.cards, filtered.slice(0, shown), gridCard);
         el.empty.hidden = filtered.length > 0 || !lastUpdated || unknownList();
         el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
-        if (window.StrayMapList?.state().known) el.empty.hidden = true;   // the list above says it
+        if (window.StrayMapList?.state().phase) el.empty.hidden = true;   // the list above says it, and only once it knows
         el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && manualPages < MAX_PAGES);
         el.more.disabled = reading;
     }
@@ -844,7 +856,7 @@
         namedCountries = new Set(items.map(Regions.key).filter(key => Regions.split(key).sub).map(key => Regions.split(key).country));
         renderControls(); applyFilters(); renderGrid();
         // The animals marked by App users follow the same search and kind, on the same map.
-        window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search, old });
+        window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search, old, region: county() });
         el.cardsTitle.dataset.none = String(!filtered.length); showList();
         if (map && mode === 'map') map.setItems(filtered);
         renderStatus(); renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
@@ -854,14 +866,14 @@
         // An open photo whose time ran out before any read spoke about it: ask now instead of leaving it waiting.
         else if (detailState === 'waiting' && Date.now() - lastAttemptAt > STALE_MS) void update();
     }
-    // The list shows the area the map shows; without a map, the visitor's own country. A region chosen from the menu is
-    // a region of the photo cards: the marked animals do not say which one they are in.
+    // The list shows the area the map shows; without a map, the visitor's own country. A county of Taiwan chosen from the
+    // menu is all of that county. A region elsewhere is one of the photo cards': the marked animals do not say theirs.
     let listBox = null;
     function showList() {
-        if (mode !== 'list' || filters.region) { window.StrayMapList?.show(null); if (mode === 'list') el.marksList.hidden = true; return; }
+        if (mode !== 'list' || (filters.region && !county())) { window.StrayMapList?.show(null); if (mode === 'list') el.marksList.hidden = true; return; }
         if (map && !el.mapView.hidden) listBox = null;
         listBox ||= areaShown();
-        window.StrayMapList?.show({ box: listBox, kind: filters.kind, search: filters.search.trim().toLocaleLowerCase(), old }, listStarted ? undefined : marksShown || undefined);
+        window.StrayMapList?.show({ box: listBox, kind: filters.kind, search: filters.search.trim().toLocaleLowerCase(), region: county(), old }, listStarted ? undefined : marksShown || undefined);
         listStarted = true;
     }
     let listStarted = false;
@@ -1047,15 +1059,18 @@
         save();
     });
     if ('IntersectionObserver' in window) {
-        new IntersectionObserver(entries => {
+        new IntersectionObserver((entries, observer) => {
             if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
+            // Only a change is reported, and an end that is reached again before the next look is none: a scroll bar held
+            // at the bottom would get no more rows. So the end is watched from anew each time it moves away.
+            const watchAnew = () => { observer.unobserve(el.sentinel); observer.observe(el.sentinel); };
             // What was seen may be from before the photos were laid out: only an end that is near now asks for more.
-            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) return;
+            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) { watchAnew(); return; }
             if (shown >= filtered.length) { loadMore(); return; }
             shown += GRID_BATCH;
             // Cards the visitor has scrolled to are cards they asked for: later reads keep bringing that many.
             if (!filtering()) manualPages = Math.min(MAX_PAGES, Math.max(manualPages, Math.ceil(Math.min(shown, filtered.length) / PAGE_SIZE)));
-            renderGrid(); saveSoon();
+            renderGrid(); saveSoon(); watchAnew();
         }, { rootMargin: '600px 0px' }).observe(el.sentinel);
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || el.sheet.hidden) return;
