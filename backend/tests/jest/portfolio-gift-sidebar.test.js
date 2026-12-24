@@ -332,10 +332,10 @@ describe('the collapsed bar says which gift it is and when', () => {
   });
   test('collapsed shows the headline, opened shows the section name', () => {
     expect(css).toContain('.portfolio-gift-disclosure:not([open]) .gift-entry, .portfolio-gift-disclosure[open] .gift-headline { display: none; }');
-    // One rule for the floating links (index.html): on phones they never float, gift open or not.
+    // One rule for the floating links (index.html): they always float, gift open or not (12/25).
     expect(css).not.toContain('portfolio-shortcuts {');
     expect(css).not.toContain(':has(');
-    expect(html).toMatch(/gift-sidebar\.css\?v=shortcuts-980/);
+    expect(html).toMatch(/gift-sidebar\.css\?v=float-20261225/);
     expect(html).toMatch(/gift-sidebar\.js\?v=gift-headline-20261224/);
   });
 });

@@ -21,10 +21,10 @@
   .portfolio-gift-sidebar { position: static; }
   .portfolio-gift-disclosure > summary { min-height: 64px; }
 }
-/* Nothing floats over the end of the page on phones and upright tablets any more (index.html, .portfolio-shortcuts). */
-@media (max-width: 979px) { .wrap { padding-bottom: 24px; } }
+/* The four links in index.html (.portfolio-shortcuts) always float: leave room under the last card so they never cover its buttons. */
+@media (max-width: 979px) { .wrap { padding-bottom: 128px; } }
 @media (max-width: 620px) {
-  .wrap { padding: 16px 12px 24px; }
+  .wrap { padding: 16px 12px 128px; }
   header { padding: 20px; }
   .category-grid { grid-template-columns: minmax(0, 1fr); }
   .stats { gap: 6px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
