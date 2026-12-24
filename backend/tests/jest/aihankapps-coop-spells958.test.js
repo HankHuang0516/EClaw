@@ -95,8 +95,17 @@ describe('#958 coop spells', () => {
   });
   test('Dot 二退：複製世代與文字快照，過期結果忽略', () => {
     const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
-    expect(js).toMatch(/var gen = \+\+b\.gen/);
-    expect(js).toMatch(/gen === b\.gen && b\.text\.textContent === text/);
-    expect(js).toMatch(/b\.gen = \(b\.gen \|\| 0\) \+ 1/);
+    expect(js).toMatch(/var token = \+\+copyToken/);
+    expect(js).toMatch(/token === copyToken && b\.text\.textContent === text/);
+    expect(js).toMatch(/copyToken\+\+/);
+  });
+  test('Dot 三退：複製權杖全四段共享，過期不 fallback 不覆寫', () => {
+    const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
+    // 權杖宣告在 blocks 迴圈外（四段共用），不是每顆按鈕各自一份
+    expect(js).toMatch(/var copyToken = 0;/);
+    expect(js).not.toMatch(/b\.gen/);
+    // 過期成功覆寫剪貼簿時還原最新成功內容
+    expect(js).toMatch(/lastCopied\.token > token/);
+    expect(js).toMatch(/navigator\.clipboard\.writeText\(lastCopied\.text\)/);
   });
 });

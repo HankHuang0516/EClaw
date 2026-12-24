@@ -82,16 +82,20 @@
   });
   if (!fields.name || !hintEl || blocks.some(function (b) { return !b.text || !b.copy; })) return;
 
+  // 四段共用同一個系統剪貼簿：最新請求權杖全四段共享，
+  // 過期請求不得 fallback、不得改任何按鈕狀態；
+  // 過期請求若晚成功覆寫了剪貼簿，還原最新一次成功複製的內容。
+  var copyToken = 0;
+  var lastCopied = null; // { token, text }
+
   function render() {
     var spells = buildSpells({
       name: fields.name.value,
       page: fields.page.value,
       topic: fields.topic.value,
     });
+    copyToken++; // 欄位變更使所有未完成的複製請求過期
     blocks.forEach(function (b, i) {
-      // 欄位變更使舊複製請求過期：世代+1 並恢復標籤，
-      // 舊請求完成時不得對新文字顯示「已複製」。
-      b.gen = (b.gen || 0) + 1;
       if (b.timer) { clearTimeout(b.timer); b.timer = null; }
       b.copy.textContent = '複製';
       b.text.textContent = spells ? spells[i] : '';
@@ -101,7 +105,6 @@
   }
 
   blocks.forEach(function (b) {
-    b.gen = 0;
     b.timer = null;
     function showLabel(label) {
       if (b.timer) clearTimeout(b.timer);
@@ -111,8 +114,14 @@
     b.copy.addEventListener('click', function () {
       var text = b.text.textContent; // 文字快照：提示只對應真正複製的內容
       if (!text) return;
-      var gen = ++b.gen; // 新請求使舊請求（含 fallback）過期
-      function current() { return gen === b.gen && b.text.textContent === text; }
+      var token = ++copyToken; // 新請求使其他段的舊請求（含 fallback）一併過期
+      blocks.forEach(function (other) {
+        if (other !== b) {
+          if (other.timer) { clearTimeout(other.timer); other.timer = null; }
+          other.copy.textContent = '複製';
+        }
+      });
+      function current() { return token === copyToken && b.text.textContent === text; }
       function fallback() {
         if (!current()) return;
         var ta = document.createElement('textarea');
@@ -125,11 +134,20 @@
         var ok = false;
         try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
         document.body.removeChild(ta);
-        if (current()) showLabel(ok ? '已複製' : '複製失敗，請選取文字手動複製');
+        if (current()) {
+          if (ok) lastCopied = { token: token, text: text };
+          showLabel(ok ? '已複製' : '複製失敗，請選取文字手動複製');
+        }
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () {
-          if (current()) showLabel('已複製');
+          if (current()) {
+            lastCopied = { token: token, text: text };
+            showLabel('已複製');
+          } else if (lastCopied && lastCopied.token > token) {
+            // 舊請求晚成功、已把較新的複製內容覆寫掉：還原最新內容，不改標籤
+            navigator.clipboard.writeText(lastCopied.text).then(function () {}, function () {});
+          }
         }, fallback);
       } else {
         fallback();
