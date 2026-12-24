@@ -160,3 +160,29 @@ five/ten-run result is established by these transaction tests. The required
 privacy disclosure before activation, cloud wake/relay/no-tools proof,
 real test-device timings, production E2E and rollback check remain release
 gates. A local working-station trigger alone does not work with Mac off.
+
+### Stage 3 and remaining stage 4 gate (#988)
+
+The public Dream Buddy introduction and both bilingual
+[legal policy routes](https://hankhuang0516.github.io/dreambuddy-legal/)
+must name MiniMax as the existing third-party service, explain that Meta
+Muse is not yet enabled for general users, and explain that MiniMax may
+process the same text if Muse cannot reply. Merge and verify both pages
+before any real-dream exposure. The existing app's generic AI agreement
+also requires review for any additional provider consent before expansion.
+Do not amend or submit store data-safety declarations as part of this task.
+
+The [official Meta Model API](https://dev.meta.ai/docs/overview) offers
+[stateless text chat completions](https://dev.meta.ai/docs/protocols/chat-completions)
+that could avoid waking a personal agent and empty polling entirely; this is
+a **different integration** from the personal Muse agent in this request.
+It is [usage-billed](https://dev.meta.ai/docs/pricing-rate-limits) and needs
+a separately approved credential, provider/data-handling choice, and
+configuration. Do not silently substitute it, create a key or enable
+billing, or send any real dreams to either service for a test. If the
+personal agent does not have a verified unattended, tool-isolated wake
+path, keep the Mac fallback and the test-device feature disabled. A
+Mac-hosted wake is not Mac-independent. After the owner authorizes a
+verified isolated relay, test synthetic dreams with timestamps (10/10 in
+60s), retry/timeout/rollback once, and verify the policy and app before
+expanding the allowlist.
