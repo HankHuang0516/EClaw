@@ -52,6 +52,17 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     }catch(e){
       try{await client.query('ROLLBACK');}catch(_){}
       released=true;client.release();
+      if(coopRef&&JSON.parse(coopRef.serialize()).approvalsHalted){
+        const c2=await pool.connect();
+        try{await c2.query('BEGIN');await c2.query('SELECT pg_advisory_xact_lock(hashtext($1))',['muse-coop:'+env]);
+          const cur2=await c2.query('SELECT state,version FROM muse_coop_state WHERE env=$1',[env]);
+          const st=cur2.rows[0]?cur2.rows[0].state:{};const cand=JSON.parse(coopRef.serialize());
+          st.approvalsHalted=cand.approvalsHalted;st.unresolvedReversals=cand.unresolvedReversals;
+          await c2.query('INSERT INTO muse_coop_state(env,state,version,updated_at) VALUES($1,$2,$3,now()) ON CONFLICT(env) DO UPDATE SET state=EXCLUDED.state,version=EXCLUDED.version,updated_at=now()',
+            [env,JSON.stringify(st),(cur2.rows[0]?Number(cur2.rows[0].version):0)+1]);
+          await c2.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'halt_persisted',actor,e.message,sourceId]);
+          await c2.query('COMMIT');}catch(e2){try{await c2.query('ROLLBACK');}catch(_){}throw e2;}finally{c2.release();}
+      }
       if(/halted/.test(e.message)){
         await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'reconcile_halt',actor,e.message,sourceId]);
       }

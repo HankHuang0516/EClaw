@@ -57,7 +57,7 @@ function createCoop(saved, config = {}) {
       return f && f.status === 'approved' && e && !reversed.has(e.id);
     }).map(t => t.reviewerId));
   }
-  function processQueue() {
+  function processQueue() { return; // legacy auto-approve disabled: muse-1 approveSubmission only
     while (!approvalsHalted && queue.length) {
       const workId = queue[0], s = submissions.get(workId);
       if (!s || s.status !== 'queued') { queue.shift(); continue; }
@@ -186,11 +186,12 @@ function createCoop(saved, config = {}) {
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
       if (reviewer !== 'muse-1') return { ok: false, reason: 'reviewer_must_be_muse_1' };
+      if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
       if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
       const cost = s.cost ?? COST;
       if (balance(s.memberId).reserved < cost) return { ok: false, reason: 'insufficient_reserved' };
       s.status = 'approved'; s.approvedBy = reviewer; s.approveReason = reason || null;
-      s.approvedAt = at || new Date().toISOString();
+      s.approvedAt = new Date().toISOString();
       const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
       append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
       return { ok: true, status: 'approved', approvedBy: reviewer, approvedAt: s.approvedAt };
@@ -199,8 +200,9 @@ function createCoop(saved, config = {}) {
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
       if (!reviewer) return { ok: false, reason: 'reviewer_required' };
+      if (!String(reason||'').trim()) return { ok: false, reason: 'reason_required' };
       s.status = 'rejected'; s.rejectedBy = reviewer; s.rejectReason = reason || null;
-      s.rejectedAt = at || new Date().toISOString();
+      s.rejectedAt = new Date().toISOString();
       const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
       append({ type: 'release', memberId: s.memberId, workId, delta: s.cost ?? COST });
       return { ok: true, status: 'rejected' };
