@@ -96,6 +96,57 @@ describe('info and promo pages', () => {
         expect(missing).toEqual([]);
     });
 
+    test('roadmap page: rental plan and internal work log are put away, with a way on to the guide', () => {
+        const html = read('portal/roadmap.html');
+        const page = visible(html);
+        expect(page).toMatch(/data-i18n="roadmap_paused_title"/);
+        expect(page).toMatch(/href="info\.html#guide" data-i18n="roadmap_paused_btn"/);
+        const main = page.slice(page.indexOf('<main'), page.indexOf('</main>'));
+        expect(main).not.toMatch(/Rental|e-coin|e幣|Hank|card_[0-9a-f]{8}|PR #\d|Phase \d|data-card-id/);
+        // still in the file, so removing the template tags brings it back
+        const kept = html.match(/<template id="paused-roadmap">([\s\S]*?)<\/template>/)[1];
+        expect(kept).toContain('data-i18n="rm_hero_title"');
+        expect(kept).not.toContain('<template');
+        expect(info).not.toContain("href='roadmap.html'");
+        expect(read('portal/info.html')).toContain('<template id="paused-roadmap-tab">');
+    });
+
+    test('onboarding no longer sends newcomers to top up for paid rentals', () => {
+        const cards = visible(read('portal/onboarding.html'));
+        const wizard = visible(read('portal/onboarding/wizard.html'));
+        expect([...cards.matchAll(/class="ob-card" [^>]*data-track="(\d)"/g)].map(m => m[1])).toEqual(['1', '3', '4', '5', '6']);
+        expect([...wizard.matchAll(/name="intent" value="([a-z_]+)"/g)].map(m => m[1])).toEqual(['try_free', 'byoc', 'benchmark', 'just_explore']);
+        for (const p of ['portal/onboarding.html', 'portal/onboarding/wizard.html']) {
+            expect(read(p).match(/<template id="paused-rental-track">[\s\S]*?<\/template>/)[0]).toMatch(/track2_title|opt_paid_title/);
+        }
+    });
+
+    test('limits are the ones the server applies: no entity limit, no daily message limit', async () => {
+        const { TRANSLATIONS } = require('./helpers/load-i18n')();
+        const { getFreeBotTOS } = require('../../gatekeeper');
+        const wrong = /\b15\s*(messages|mensajes|mensagens|Nachrichten|pesan|tin nhắn|mesej)|15 ?[則条條](訊息|消息)|1日15|하루 15|額外實體欄位|additional entity slots|4 entity slots|\(0[-–]3\)|(plan|方案|プラン|플랜)[^)）]{0,12}0[-–][37]\b/;
+        const maxSlots = /(最多|最大|최대|สูงสุด|tối đa|up to|hasta|jusqu['’]à|bis zu|até|hingga|sehingga|حتى) ?[48](?! ?[a-z]*(hours|MB|KB|GB))(?=[ )）個个つ개])(?=.{0,20}(entit|slot|khe|สล็อต|個|个|つ|개|[)）]))/i;
+        for (const [lang, dict] of Object.entries(TRANSLATIONS)) {
+            for (const [key, value] of Object.entries(dict)) {
+                // rn_* are release notes: they describe what was true at the time
+                if (!key.startsWith('rn_') && (wrong.test(value) || maxSlots.test(value))) throw new Error(`${lang}.${key}: ${value}`);
+            }
+            if (lang !== 'zh-TW') expect([lang, dict.landing_faq_a6 === TRANSLATIONS.en.landing_faq_a6]).toEqual([lang, lang === 'en']);
+        }
+        const texts = [read('landing.html'), JSON.stringify(getFreeBotTOS('zh')), JSON.stringify(getFreeBotTOS('en')),
+            fs.readFileSync(path.join(PUB, '../anthropic-client.js'), 'utf8')];
+        for (const text of [...texts, read('portal/info.html')]) {
+            expect(text).not.toMatch(wrong);
+            expect(text).not.toMatch(maxSlots);
+        }
+        expect(read('landing.html').split(TRANSLATIONS.en.landing_faq_a6)).toHaveLength(3); // the page and its search data
+        // the terms give the limit from index.js
+        const index = fs.readFileSync(path.join(PUB, '../index.js'), 'utf8');
+        const perMinute = index.match(/const messageLimiter = rateLimit\(\{\s*windowMs: 60 \* 1000,\s*max: (\d+),/)[1];
+        expect(texts[1]).toContain(`每分鐘最多傳送 ${perMinute} 則`);
+        expect(texts[2]).toContain(`up to ${perMinute} messages per minute`);
+    });
+
     test('footer has both app stores', () => {
         const footer = read('portal/shared/footer.js');
         expect(footer).toContain('href="https://play.google.com/store/apps/details?id=com.hank.clawlive"');

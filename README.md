@@ -39,7 +39,7 @@ The [TAAZE v5 Demo share module](docs/taaze-demo-share.md) uses existing admin s
 | 📊 **Web Portal** | Cross-device entity management, status view, and remote control |
 | 📡 **Device Telemetry** | Structured debug buffer with AI-assisted troubleshooting |
 | 🔐 **Google Account Login** | Bind a Google account; data restored automatically after reinstall |
-| 📈 **Free / Premium Plans** | Built-in gatekeeper — free bots: 15 messages/day; own bots: unlimited |
+| 📈 **Free / Premium Plans** | Built-in gatekeeper — no daily message limit and no entity limit on any plan |
 | 🛠️ **Mission Control** | Assign skills and rules to bots; community-contributed skill templates |
 | 🦐 **AI Live Wallpaper** | Up to 8 AI-driven entities moving freely on your wallpaper |
 

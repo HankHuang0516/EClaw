@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
     <title data-i18n="roadmap_title">EClawbot - Product Roadmap</title>
-    <meta name="description" content="EClaw Bot Rental Marketplace (BRM) — product roadmap and design overview.">
+    <meta name="description" content="EClawbot product roadmap.">
     <link rel="icon" type="image/png" href="assets/favicon-32.png">
     <link rel="stylesheet" href="shared/style.css">
     <link rel="canonical" href="https://eclawbot.com/portal/roadmap.html">
@@ -365,6 +365,16 @@
             <span style="padding:12px 20px;border:none;border-bottom:2px solid var(--primary);color:var(--primary);font-size:14px;font-weight:600;white-space:nowrap;" data-i18n="info_tab_roadmap">🗺️ Roadmap</span>
         </div>
 
+        <!-- Paused 2026-12-24: every section below is either the bot rental plan (nothing is listed for rent) or an
+             internal work log (incidents, card and PR numbers). To restore: remove the "paused-roadmap" template tags
+             and the "roadmap-paused" section here, and the "paused-roadmap-tab" template tags in info.html. -->
+        <section id="roadmap-paused" style="text-align:center;padding:48px 16px;">
+            <h1 style="font-size:22px;font-weight:800;margin-bottom:10px;" data-i18n="roadmap_paused_title">The roadmap is put away for now</h1>
+            <p style="color:var(--text-secondary);line-height:1.7;margin-bottom:20px;" data-i18n="roadmap_paused_desc">What you can use today is in the User Guide.</p>
+            <a class="btn btn-primary" href="info.html#guide" data-i18n="roadmap_paused_btn">Open the User Guide</a>
+        </section>
+
+        <template id="paused-roadmap">
         <!-- Hero -->
         <div class="rm-hero">
             <h1 data-i18n="rm_hero_title">EClaw Bot Rental Marketplace</h1>
@@ -1086,7 +1096,7 @@
             <p style="font-size:13px;color:var(--text-secondary);" data-i18n="rm_full_doc">For the complete specification (1,500+ lines), see:</p>
             <p style="margin-top:8px;"><code>docs/plans/2026-04-10-bot-rental-marketplace-design.md</code></p>
         </div>
-
+        </template>
     </main>
 
     <div id="footerContainer"></div>
