@@ -18,7 +18,7 @@
   const LOGIN = '/portal/?return_to=%2FAiHankApps%2Fhub%2F';
 
   const RANGES = [['7d', 7, '過去 7 天', '7 天'], ['30d', 30, '過去 30 天', '30 天'], ['90d', 90, '過去 90 天', '90 天'], ['1y', 364, '過去 1 年', '1 年']];
-  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源']];
+  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源'], ['coop-admin', '共好圈總表']];
   const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
   // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
   const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
@@ -200,7 +200,7 @@
     return VIEWS.map(v => {
       const on = S.view === v[0] || (S.view === 'app' && v[0] === 'apps');
       const badge = v[0] === 'alerts' && n ? '<em class="nav-c" aria-label="' + n + ' 件觸發中">' + n + '</em>' : v[0] === 'apps' ? '<em class="nav-c is-quiet">' + D.APPS.length + '</em>' : '';
-      return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
+      return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0] === 'coop-admin' ? 'kpi' : v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
     }).join('');
   }
   // 安裝數多的在上面（D.byInstalls），APP 總表預設也照這個順序；篩選選單、搜尋、上一款／下一款仍照目錄順序。
@@ -1253,7 +1253,7 @@
     if (window.HubTasks) disposeTasks = window.HubTasks.mount(el);
     else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
   }
-  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources };
+  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) window.HubCoopAdmin.mountView(el); } };
   function focusKey() {
     const a = document.activeElement;
     if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
@@ -1764,3 +1764,4 @@
   var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hub-ux293.css'; document.head.appendChild(l);
   var s = document.createElement('script'); s.src = 'hub-ux293.js'; document.body.appendChild(s);
 })();
+

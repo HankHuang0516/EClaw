@@ -14,6 +14,7 @@ const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { createCoop } = require('./muse-coop/points');
+const { aggregateInternal, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
 const isId = (v) => typeof v === 'string' && v.length > 0;
@@ -31,30 +32,19 @@ const identityOfActor = (actor) => {
   return role ? { id: actor, role } : null;
 };
 
-// 公開總榜（#945）同一本帳的彙總：全員上榜、排名看回饋賺到的點數。
-function leaderboardRows(coop, memberMeta = {}) {
-  const earned = new Map(), monthCount = new Map();
-  const month = new Date().toISOString().slice(0, 7);
-  for (const e of coop.ledger()) {
-    if (e.type === 'feedback') {
-      earned.set(e.memberId, (earned.get(e.memberId) || 0) + e.delta);
-      if (String(e.at || '').slice(0, 7) === month) monthCount.set(e.memberId, (monthCount.get(e.memberId) || 0) + 1);
-    }
-    if (e.type === 'reversal' && e.delta < 0) earned.set(e.memberId, (earned.get(e.memberId) || 0) + e.delta);
-  }
-  return Object.keys(memberMeta).map((memberId) => {
-    const b = coop.balance(memberId);
-    return {
-      memberId,
-      displayName: memberMeta[memberId].displayName || memberId,
-      points: b.available + b.reserved,
-      earned: earned.get(memberId) || 0,
-      monthFeedback: monthCount.get(memberId) || 0,
-    };
-  }).sort((a, b) => b.earned - a.earned || b.points - a.points);
+// 公開總榜（#945）同一彙總契約：直接用 #945 aggregateInternal（台北月份、
+// 沖銷取消原回饋、入會沖銷不扣回饋賺點），不另寫算法。
+function leaderboardRows(coop, memberMeta = {}, opts = {}) {
+  const members = Object.keys(memberMeta).map(id => ({ id, displayName: memberMeta[id].displayName || id }));
+  const { rows } = aggregateInternal(members, coop.ledger(), { ...opts, trustedSource: TRUSTED_SOURCE });
+  return rows.map(r => ({
+    memberId: r.rawId, displayName: r.displayName, points: r.balance,
+    earned: r.feedbackPoints, monthFeedback: r.monthlyFeedbackCount,
+  }));
 }
 
-function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports = [], now = () => Date.now(), onChange = null } = {}) {
+function createCoopAdmin949({ coop: coopIn, memberMeta = {}, auditLog = [], diffReports = [], now = () => Date.now(), onChange = null, assignments = {}, persistChange = null } = {}) {
+  let coop = coopIn;
   const appendAudit = (identity, action, result, reason) => {
     const row = Object.freeze({
       at: new Date(now()).toISOString(),
@@ -78,7 +68,7 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
     for (const id of memberIds()) {
       const v = coop.memberView(id);
       if (!v) continue;
-      for (const f of v.pendingFeedback) if (f.status === 'pending') out.push({ ...f, memberId: id });
+      for (const f of v.pendingFeedback) if (f.status === 'pending') out.push({ ...f, memberId: id, assignedReviewerId: (assignments.feedback || {})[f.commentId] || f.reviewer || null });
     }
     return out;
   }
@@ -95,6 +85,7 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
         memberCode: memberMeta[memberId].memberCode || memberId,
         available: v.available, reserved: v.reserved,
         earned: board.get(memberId) ? board.get(memberId).earned : 0,
+        monthFeedback: board.get(memberId) ? board.get(memberId).monthFeedback : 0,
         queued, appeals, left: !!v.left, needsAttention,
         attentionReason: appeals ? '有申訴待處理' : queued ? '投稿排隊中' : v.available < 0 ? '點數異常' : null,
       };
@@ -111,7 +102,10 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
     const appeals = coop.flags().filter(f => f.status === 'appeal_pending').length;
     return {
       members: memberIds().length,
+      // #937 待審回饋無時間戳，逾24h 須等 #953 交易層帶 at；先誠實回總數與 null。
       pendingFeedback: pending.length,
+      pendingOver24h: pending.every(f => f.at)
+        ? pending.filter(f => now() - new Date(f.at).getTime() > 24 * 3600 * 1000).length : null,
       queuedSubmissions: queued,
       appeals,
       reconcileOk: rec.ok,
@@ -127,7 +121,25 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
     reviewer: e.reviewer || null, reason: e.reason || null, reverses: e.reverses || null,
   })).reverse();
 
-  function handle({ identity, method, path, body } = {}) {
+  // 交易：先快照，持久化 await 成功才回成功；失敗還原記憶體狀態不發布假成功。
+  async function mutate(identity, action, reason, fn, extra = {}) {
+    const snapshot = coop.serialize();
+    const auditLen = auditLog.length, diffLen = diffReports.length;
+    const out = fn();
+    if (out.status >= 400) { coop = createCoop(snapshot); return out; }
+    appendAudit(identity, action, 'allowed', reason);
+    try {
+      if (persistChange) await persistChange({ state: true, audit: auditLog[auditLog.length - 1], ...extra, coop });
+      else if (onChange) onChange({ state: true, ...extra });
+    } catch (e) {
+      coop = createCoop(snapshot);
+      auditLog.length = auditLen; diffReports.length = diffLen;
+      return { status: 503, headers: HEADERS, body: { success: false, error: 'persist_failed' } };
+    }
+    return out;
+  }
+
+  async function handle({ identity, method, path, body } = {}) {
     // 請求自帶角色不信任、不讀取
     const seg = String(path || '').split('/').filter(Boolean);
     if (method !== 'GET' && method !== 'POST') return deny(identity, `${method} ${path}`, 'no_mutation_route');
@@ -157,98 +169,109 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
         entries: ledgerRows().filter(e => e.memberId === seg[1]) } });
     }
     if (method === 'GET' && path === '/pending') {
-      if (!can('view_appeals', { appeal: { reviewerId: identity && identity.id } })) return deny(identity, 'view_appeals', 'forbidden');
-      return ok({ pending: pendingFeedback(), appeals: coop.flags().filter(f => f.status === 'appeal_pending')
-        .map(f => ({ id: f.id, memberId: f.memberId, kind: f.kind, status: f.status })) });
+      // 依伺服器實際指派逐筆過濾：執行者只看指派給自己的待審與申訴。
+      const mine = identity.role === ROLES.REVIEWER;
+      let pending = pendingFeedback();
+      let appeals = coop.flags().filter(f => f.status === 'appeal_pending')
+        .map(f => ({ id: f.id, memberId: f.memberId, kind: f.kind, status: f.status,
+          assignedReviewerId: (assignments.appeals || {})[f.id] || f.reviewer || null }));
+      if (mine) {
+        pending = pending.filter(f => f.assignedReviewerId === identity.id);
+        appeals = appeals.filter(f => f.assignedReviewerId === identity.id);
+      } else if (!can('view_appeals', { appeal: { reviewerId: identity && identity.id } })) {
+        return deny(identity, 'view_appeals', 'forbidden');
+      }
+      return ok({ pending, appeals });
     }
     if (method === 'POST' && seg[0] === 'feedback' && seg[2] === 'approve') {
       // 伺服器查原始待審回饋確認狀態；指派檢查以待審清單為準
       const task = pendingFeedback().find(f => f.commentId === seg[1]);
-      const r = authorize(identity, 'approve', { task: task && { assignedReviewerId: 'muse-1', status: 'pending' } });
+      const assigned = task && (task.assignedReviewerId || (identity.role === ROLES.HANK ? identity.id : null));
+      const r = authorize(identity, 'approve', { task: task && { assignedReviewerId: assigned, status: 'pending' } });
       if (!r.ok) return deny(identity, 'approve', r.reason);
-      const res = coop.approveFeedback(seg[1], identity.id);
-      if (!res.ok) return { status: 409, headers: HEADERS, body: { success: false, error: res.reason } };
-      appendAudit(identity, 'approve', 'allowed', seg[1]);
-      if (onChange) onChange({ state: true });
-      return ok({});
+      return mutate(identity, 'approve', seg[1], () => {
+        const res = coop.approveFeedback(seg[1], identity.id);
+        if (!res.ok) return { status: 409, headers: HEADERS, body: { success: false, error: res.reason } };
+        return ok({});
+      });
     }
     if (method === 'POST' && seg[0] === 'ledger' && seg[2] === 'reverse') {
       if (!can('adjust_points', { task: { assignedReviewerId: identity && identity.id, status: 'approved' } })
         || identity.role !== ROLES.HANK) return deny(identity, 'adjust_points', 'forbidden');
       const reason = body && typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 200) : null;
       if (!reason) return { status: 400, headers: HEADERS, body: { success: false, error: 'reason_required' } };
-      try {
-        const row = coop.reverse(Number(seg[1]), reason, identity.id);
-        appendAudit(identity, 'adjust_points', 'allowed', `ledger:${seg[1]}`);
-        if (onChange) onChange({ state: true });
-        return ok({ entry: { id: row.id, type: row.type, delta: row.delta } });
-      } catch (e) {
-        return { status: 409, headers: HEADERS, body: { success: false, error: String(e.message || e) } };
-      }
+      return mutate(identity, 'adjust_points', `ledger:${seg[1]}`, () => {
+        try {
+          const row = coop.reverse(Number(seg[1]), reason, identity.id);
+          return ok({ entry: { id: row.id, type: row.type, delta: row.delta } });
+        } catch (e) {
+          return { status: 409, headers: HEADERS, body: { success: false, error: String(e.message || e) } };
+        }
+      });
     }
     if (method === 'POST' && path === '/diff-reports') {
       if (!can('write_audit_diff')) return deny(identity, 'write_audit_diff', 'forbidden');
       const note = body && typeof body.note === 'string' ? body.note.slice(0, 1000) : '';
       const ledgerId = body && isId(body.ledgerId) ? body.ledgerId : null;
       const row = Object.freeze({ at: new Date(now()).toISOString(), by: identity.id, ledgerId, note });
-      diffReports.push(row);
-      appendAudit(identity, 'write_audit_diff', 'allowed', ledgerId);
-      if (onChange) onChange({ diff: row });
-      return ok({}, 201);
+      return mutate(identity, 'write_audit_diff', ledgerId, () => {
+        diffReports.push(row);
+        return ok({}, 201);
+      }, { diff: row });
     }
     return deny(identity, `${method} ${path}`, 'unknown_route'); // 預設拒絕（含 /export、/roles）
   }
 
-  return { handle, getAuditLog: () => auditLog.slice(), getDiffReports: () => diffReports.slice(), summary, roster };
+  return { handle, get coop() { return coop; }, getAuditLog: () => auditLog.slice(), getDiffReports: () => diffReports.slice(), summary, roster };
 }
 
-// ---- 正式掛載：DB 持久化（狀態單列＋稽核追加表＋會員顯示資料） ----
-const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS aihankapps_coop_state (
-     id INT PRIMARY KEY, state TEXT, member_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
-     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`,
-  `CREATE TABLE IF NOT EXISTS aihankapps_coop_audit (
-     seq BIGSERIAL PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-     identity_id TEXT, role TEXT, action TEXT NOT NULL, result TEXT NOT NULL, reason TEXT)`,
-];
-let prepared = null;
-function prepare(pool) {
-  if (!prepared) {
-    prepared = (async () => { for (const sql of SCHEMA) await pool.query(sql); })()
-      .catch(e => { prepared = null; throw e; });
-  }
-  return prepared;
-}
+// ---- 正式掛載：同一本帳 = #953 muse-coop/store（muse_coop_state/entries/audit，
+// env 隔離正式/測試）。#953 未合併前 store 不存在 → 503，不自建另一本帳。
+// 差異回報持久化到 muse_coop_diff（env 欄位、只追加）；狀態+稽核+差異同交易：
+// persistChange 先寫差異/稽核附加表，再 store.persist 交易提交，失敗往上拋，
+// handle 回 503 並還原記憶體，不發布假成功。
+const DIFF_SCHEMA = `CREATE TABLE IF NOT EXISTS muse_coop_diff (
+  id BIGSERIAL PRIMARY KEY, env TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  by_actor TEXT NOT NULL, ledger_id TEXT, note TEXT NOT NULL)`;
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
-  version, disabled, log = console } = {}) {
+  version, disabled, log = console, env = 'prod', memberMeta = {}, assignments = {},
+  createStoreImpl = null } = {}) {
   const api = express.Router();
   const reply = (res, status, error) => res.status(status).json({ success: false, error });
   let svcPromise = null;
   async function service() {
     if (!svcPromise) {
       svcPromise = (async () => {
+        let createStore = createStoreImpl;
+        if (!createStore) {
+          try { createStore = require('./muse-coop/store').createStore; }
+          catch (e) { const err = new Error('COOP_STORE_NOT_READY'); err.code = 'COOP_STORE_NOT_READY'; throw err; }
+        }
         const pool = getPool();
-        await prepare(pool);
-        const { rows } = await pool.query('SELECT state, member_meta FROM aihankapps_coop_state WHERE id = 1');
-        const coop = createCoop(rows.length && rows[0].state ? rows[0].state : undefined);
-        const memberMeta = rows.length ? (rows[0].member_meta || {}) : {};
+        await pool.query(DIFF_SCHEMA);
+        const store = await createStore(pool, { env });
         const auditLog = [], diffReports = [];
-        const saveState = async () => {
-          await pool.query(
-            `INSERT INTO aihankapps_coop_state (id, state, member_meta, updated_at) VALUES (1, $1, $2::jsonb, NOW())
-             ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, member_meta = EXCLUDED.member_meta, updated_at = NOW()`,
-            [coop.serialize(), JSON.stringify(memberMeta)]);
-        };
-        const svc = createCoopAdmin949({ coop, memberMeta, auditLog, diffReports, onChange: (chg) => {
-          // 稽核持久化（只追加）；帳本狀態變更同步存回。失敗只記 log，不擋回應。
-          const jobs = [];
-          if (chg.audit) jobs.push(pool.query(
-            'INSERT INTO aihankapps_coop_audit (identity_id, role, action, result, reason) VALUES ($1,$2,$3,$4,$5)',
-            [chg.audit.identityId, chg.audit.role, chg.audit.action, chg.audit.result, chg.audit.reason]));
-          if (chg.state) jobs.push(saveState());
-          Promise.all(jobs).catch(e => log.error('[AiHankAppsHub] coop persist failed:', e.message));
-        } });
+        const svc = createCoopAdmin949({ coop: store.coop, memberMeta, auditLog, diffReports, assignments,
+          persistChange: async (chg) => {
+            const client = await pool.connect();
+            try {
+              await client.query('BEGIN');
+              if (chg.diff) await client.query(
+                'INSERT INTO muse_coop_diff(env,by_actor,ledger_id,note) VALUES($1,$2,$3,$4)',
+                [env, chg.diff.by, chg.diff.ledgerId, chg.diff.note]);
+              if (chg.audit) await client.query(
+                'INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
+                [env, chg.audit.action, chg.audit.identityId, chg.audit.reason, null]);
+              await client.query('COMMIT');
+            } catch (e) {
+              try { await client.query('ROLLBACK'); } catch (_) {}
+              throw e;
+            } finally { client.release(); }
+            // 帳本狀態交易提交（#953 store：advisory lock+version+entries+audit 同交易）
+            await store.persist(chg.audit ? chg.audit.identityId : 'system',
+              chg.audit ? chg.audit.action : 'mutate', chg.audit ? chg.audit.reason : null, null);
+          } });
         return svc;
       })().catch(e => { svcPromise = null; throw e; });
     }
@@ -260,16 +283,17 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
       const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
       let actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
         || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null);
-      if (!actor && await isAdmin?.(req)) actor = 'hank'; // 中樞原本的管理者登入
+      if (!actor && await isAdmin?.(req)) actor = 'hank';
       const identity = identityOfActor(actor);
-      if (!identity) return reply(res, 401, 'Not authenticated'); // 未登入/無權身分先擋，不碰 DB
+      if (!identity) return reply(res, 401, 'Not authenticated');
       if (!isReady()) return reply(res, 503, 'COOP_UNAVAILABLE');
       const svc = await service();
       const path = req.path === '/' ? '/summary' : req.path;
-      const out = svc.handle({ identity, method: req.method, path, body: req.body || {} });
+      const out = await svc.handle({ identity, method: req.method, path, body: req.body || {} });
       res.set(out.headers);
       return res.status(out.status).json(out.body);
     } catch (e) {
+      if (e && e.code === 'COOP_STORE_NOT_READY') return reply(res, 503, 'COOP_STORE_NOT_READY');
       log.error('[AiHankAppsHub] coop-admin request failed:', e.message);
       return reply(res, 503, 'COOP_UNAVAILABLE');
     }

@@ -21,7 +21,7 @@
     if (!s.needsAttention && !s.queuedSubmissions) return '<div class="coop-summary coop-ok">今天沒有要你處理的事</div>';
     return '<div class="coop-summary"><div class="coop-summary-title">今天要你處理</div>'
       + '<div class="coop-alert">申訴 ' + s.appeals + ' 件・' + (s.reconcileOk ? '今天對帳一致' : '對帳差 ' + s.reconcileDiff + ' 筆') + '</div>'
-      + '<div class="coop-alert">超過一天還沒審 ' + s.pendingFeedback + ' 則</div>'
+      +  '<div class="coop-alert">' + (s.pendingOver24h == null ? '待審回饋 ' + s.pendingFeedback + ' 則' : '超過一天還沒審 ' + s.pendingOver24h + ' 則') + '</div>'
       + '<div>會員 ' + s.members + ' 人・排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
   }
   function memberRow(m) {
@@ -77,23 +77,13 @@
       render(el);
     }).catch(function () { state.data = { error: '載入失敗，請重新整理。' }; render(el); });
   }
-  function mount() {
-    var nav = document.getElementById('nav'), view = document.getElementById('view');
-    if (!nav || !view || document.getElementById('coop-admin-nav')) return;
-    var btn = document.createElement('button');
-    btn.type = 'button'; btn.id = 'coop-admin-nav'; btn.className = 'nav-item'; btn.textContent = '共好圈總表';
-    btn.addEventListener('click', function () { location.hash = '#coop-admin'; show(); });
-    nav.appendChild(btn);
-    function show() {
-      if (location.hash !== '#coop-admin') return;
-      var el = document.createElement('section');
-      el.id = 'coop-admin-view'; el.className = 'coop-admin';
-      view.innerHTML = ''; view.appendChild(el);
-      render(el); load(el);
-    }
-    window.addEventListener('hashchange', show);
-    show();
+  // 正式路由：hub-app VIEWS/VIEW 的 coop-admin 直接呼叫 mountView，
+  // 入口/直接網址 #coop-admin/刷新/返回都走既有 parseHash+render。
+  function mountView(viewEl) {
+    const el = document.createElement('section');
+    el.id = 'coop-admin-view'; el.className = 'coop-admin';
+    viewEl.innerHTML = ''; viewEl.appendChild(el);
+    state.data = null; render(el); load(el);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
-  window.HubCoopAdmin = { _render: render, _state: state, _deltaText: deltaText };
+  window.HubCoopAdmin = { mountView, _render: render, _state: state, _deltaText: deltaText };
 })();
