@@ -20,7 +20,14 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         .map(id => [id, { deviceSecret: `synthetic-${id}-secret` }]));
     const getPersona = (appId, personaId) => appId === 'dream-buddy' && personaId === 'dream-buddy'
         ? { app: { entityId: 0, dailyQuota: 8 }, persona: { systemPrompt: PERSONA } } : null;
-    const makeApp = (overrides = {}) => {
+    const listening = new Set();
+    const closeTestServers = async () => {
+        await Promise.all([...listening].map(server => new Promise((resolve, reject) => {
+            server.close(error => error ? reject(error) : resolve());
+        })));
+        listening.clear();
+    };
+    const makeApp = async (overrides = {}) => {
         const server = express();
         server.use(express.json());
         const inference = createInference({ getPool: async () => pool, getDevices: () => devices,
@@ -37,7 +44,14 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             }
             return inference.submit(req, res, getPersona(req.body.appId, req.body.personaId));
         });
-        return server;
+        // Bind once, on loopback only. Rebinding per Supertest request can
+        // intermittently land on another local service under heavy test traffic.
+        const listener = await new Promise((resolve, reject) => {
+            const http = server.listen(0, '127.0.0.1', () => resolve(http));
+            http.once('error', reject);
+        });
+        listening.add(listener);
+        return listener;
     };
     const ownerGet = (path, id = 'owner', server = app) => request(server).get(path)
         .query({ deviceId: id }).set('X-Device-Secret', devices[id].deviceSecret);
@@ -91,20 +105,23 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
                 text TEXT NOT NULL,source VARCHAR(64) NOT NULL,is_from_user BOOLEAN DEFAULT FALSE,
                 is_from_bot BOOLEAN DEFAULT FALSE,read_at TIMESTAMPTZ,created_at TIMESTAMPTZ DEFAULT NOW());`);
         clock = START; selectedProvider = 'local-minimax'; credential = WORKER_TOKEN; ready = true;
-        app = makeApp();
+        app = await makeApp();
         expect((await heartbeat()).status).toBe(200); // Lazily initialize once before TRUNCATE.
     });
     beforeEach(async () => {
+        await closeTestServers();
         await pool.query(`TRUNCATE dream_buddy_inference_jobs,dream_buddy_inference_worker,chat_messages,
             app_bot_quota,devices CASCADE`);
         for (const [id, device] of Object.entries(devices)) {
             await pool.query('INSERT INTO devices(device_id,device_secret) VALUES($1,$2)', [id, device.deviceSecret]);
         }
         clock = START; selectedProvider = 'local-minimax'; credential = WORKER_TOKEN; ready = true;
-        app = makeApp();
+        app = await makeApp();
         expect((await heartbeat()).status).toBe(200);
     });
+    afterEach(closeTestServers);
     afterAll(async () => {
+        await closeTestServers();
         if (pool) await pool.end();
         if (admin) {
             await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
@@ -236,7 +253,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
 
     test('simultaneous identical operations across factories are accepted once, including after worker goes offline', async () => {
         const op = crypto.randomUUID();
-        const servers = [app, makeApp(), makeApp()];
+        const servers = [app, await makeApp(), await makeApp()];
         const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => submit({ operationId: op }, 'owner', servers[i % 3])));
         expect(responses.every(r => r.status === 200)).toBe(true);
         expect(new Set(responses.map(r => r.body.jobId)).size).toBe(1);
@@ -409,7 +426,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         const claimed = await lease();
         const reopened = new Pool({ connectionString: url, options: `-c search_path=${schema}` });
         try {
-            const restarted = makeApp({ getPool: () => reopened });
+            const restarted = await makeApp({ getPool: () => reopened });
             expect((await ownerGet(PREFIX + '/connection', 'owner', restarted)).body.workerOnline).toBe(true);
             expect((await operation(op, 'owner', restarted)).body.jobId).toBe(accepted.jobId);
             expect((await next(restarted)).status).toBe(204);
@@ -499,7 +516,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
                 return value;
             } };
         } };
-        const server = makeApp({ getPool: () => connection });
+        const server = await makeApp({ getPool: () => connection });
         expect((await heartbeat(server)).status).toBe(200);
         loseAcknowledgement = true;
         const op = crypto.randomUUID();
@@ -519,7 +536,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         await admin.query(`CREATE SCHEMA ${retrySchema}`);
         const retryPool = new Pool({ connectionString: url, options: `-c search_path=${retrySchema}` });
         try {
-            const server = makeApp({ getPool: () => Promise.resolve(retryPool) });
+            const server = await makeApp({ getPool: () => Promise.resolve(retryPool) });
             expect((await heartbeat(server)).body).toEqual({ success: false, error: 'db_unavailable' });
             expect((await retryPool.query("SELECT to_regclass('dream_buddy_inference_jobs') AS relation")).rows[0].relation).toBeNull();
             await retryPool.query('CREATE TABLE devices(device_id VARCHAR(64) PRIMARY KEY)');
@@ -540,9 +557,9 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
             expect(response.body).toEqual({ success: false, error: 'db_unavailable' });
         }
         ready = true;
-        const missing = makeApp({ getPool: async () => null });
+        const missing = await makeApp({ getPool: async () => null });
         expect((await heartbeat(missing)).body.error).toBe('db_unavailable');
-        const unavailable = makeApp({ getPool: async () => { throw new Error('synthetic-private-db-error'); } });
+        const unavailable = await makeApp({ getPool: async () => { throw new Error('synthetic-private-db-error'); } });
         expect((await submit({}, 'owner', unavailable)).body).toEqual({ success: false, error: 'db_unavailable' });
         expect(await usage()).toBe(1);
     });
@@ -597,7 +614,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         try {
             process.env.DREAM_BUDDY_AI_PROVIDER = 'local-minimax';
             process.env.DREAM_BUDDY_WORKER_TOKEN = WORKER_TOKEN;
-            const server = makeApp({ provider: undefined, workerToken: undefined, now: undefined, isReady: undefined });
+            const server = await makeApp({ provider: undefined, workerToken: undefined, now: undefined, isReady: undefined });
             expect((await heartbeat(server)).status).toBe(200);
             expect((await ownerGet(PREFIX + '/connection', 'owner', server)).body.workerOnline).toBe(true);
             expect((await submit({}, 'owner', server)).status).toBe(200);
@@ -617,20 +634,20 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         .set('Authorization', 'Bearer ' + token);
 
     test('#988 public pending-count returns count only, never guest content, and kill switch forces 0', async () => {
-        const server = museApp();
+        const server = await museApp();
         await enqueue({}, 'owner', server);
         const res = await request(server).get(PREFIX + '/muse/pending-count');
         expect(res.status).toBe(200);
         expect(res.body).toEqual({ success: true, enabled: true, pending: true, count: 1 });
         expect(JSON.stringify(res.body)).not.toContain('synthetic private dream');
-        const off = museApp({ museEnabled: () => false });
+        const off = await museApp({ museEnabled: () => false });
         const offRes = await request(off).get(PREFIX + '/muse/pending-count');
         expect(offRes.body).toEqual({ success: true, enabled: false, pending: false, count: 0 });
         expect((await muse('get', '/muse/next', off)).status).toBe(403);
     });
 
     test('#988 muse claim is one job, 60s deadline, raw timestamps; wrong/worker token rejected', async () => {
-        const server = museApp();
+        const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
         expect((await muse('get', '/muse/next', server, 'x'.repeat(40))).status).toBe(403);
@@ -656,7 +673,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 muse reply over 2000 chars and empty reply are rejected without writing', async () => {
-        const server = museApp();
+        const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         for (const reply of ['x'.repeat(2001), '   ']) {
@@ -668,7 +685,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 after 60s muse deadline job falls back to MiniMax, late muse reply refused, one reply, no refund', async () => {
-        const server = museApp();
+        const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         clock += 60_001;
@@ -692,7 +709,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 muse reported failure requeues for MiniMax without refund; expiry after that refunds once', async () => {
-        const server = museApp();
+        const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         const failed = await muse('post', `/muse/jobs/${job.jobId}/result`, server)
@@ -707,11 +724,11 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 allowlist is required and non-test devices never enter Muse', async () => {
-        const unconfigured = museApp({ museTestDevices: () => [] });
+        const unconfigured = await museApp({ museTestDevices: () => [] });
         expect((await request(unconfigured).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
         expect((await muse('get', '/muse/next', unconfigured)).status).toBe(403);
         await enqueue({}, 'owner', unconfigured); // queued before allowlist was enabled
-        const server = museApp({ museTestDevices: () => ['owner'] });
+        const server = await museApp({ museTestDevices: () => ['owner'] });
         await enqueue({}, 'device0', server);
         expect((await request(server).get(PREFIX + '/muse/pending-count')).body.count).toBe(0);
         expect((await muse('get', '/muse/next', server)).status).toBe(204);
@@ -722,7 +739,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 concurrent claims across different test members expose at most one dream', async () => {
-        const server = museApp();
+        const server = await museApp();
         await enqueue({}, 'owner', server);
         await enqueue({}, 'other', server);
         const claims = await Promise.all([muse('get', '/muse/next', server), muse('get', '/muse/next', server)]);
@@ -735,7 +752,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 Muse has priority on test devices, unclaimed after 60s goes only to MiniMax', async () => {
-        const server = museApp();
+        const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         expect((await next(server)).status).toBe(204);
         clock += 60_000;
@@ -748,7 +765,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 explicit Muse failure cannot re-claim and late reply cannot settle MiniMax lease', async () => {
-        const server = museApp();
+        const server = await museApp();
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         expect((await result(claim, {}, server)).status).toBe(403);
@@ -767,7 +784,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 fallback keeps original MiniMax prompt size and clears ephemeral Muse data', async () => {
-        const server = museApp();
+        const server = await museApp();
         const raw = '<'.repeat(2000);
         const job = await enqueue({ message: raw }, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
@@ -785,7 +802,7 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
 
     test('#988 kill switch abandons an active Muse lease immediately to MiniMax', async () => {
         let enabled = true;
-        const server = museApp({ museEnabled: () => enabled });
+        const server = await museApp({ museEnabled: () => enabled });
         const job = await enqueue({}, 'owner', server);
         const claim = (await muse('get', '/muse/next', server)).body;
         enabled = false;
@@ -798,12 +815,12 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
     });
 
     test('#988 muse token equal to worker token is refused (no shared capability)', async () => {
-        const server = museApp({ museToken: () => WORKER_TOKEN });
+        const server = await museApp({ museToken: () => WORKER_TOKEN });
         await enqueue({}, 'owner', server);
         expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
         const pending = await request(server).get(PREFIX + '/muse/pending-count');
         expect(pending.body.enabled).toBe(false);
-        const malformed = museApp({ museToken: () => ' '.repeat(40) });
+        const malformed = await museApp({ museToken: () => ' '.repeat(40) });
         expect((await request(malformed).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
     });
 });
