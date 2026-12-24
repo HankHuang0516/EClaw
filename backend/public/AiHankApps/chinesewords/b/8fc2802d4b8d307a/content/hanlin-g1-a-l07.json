@@ -1120,26 +1120,18 @@
   {
    "char": "嗎",
    "kind": "write",
-   "zhuyin": "ㄇㄚˇ",
+   "zhuyin": "˙ㄇㄚ",
    "radical": "口",
    "strokeCount": 13,
    "mainWord": [
-    "嗎啡",
-    "ㄇㄚˇ.ㄈㄟ"
+    "好嗎",
+    "ㄏㄠˇ.˙ㄇㄚ"
    ],
    "moreWords": [],
    "textbookWords": [
-    "嗎啡"
+    "好嗎"
    ],
-   "otherReadings": [
-    [
-     "˙ㄇㄚ",
-     [
-      "是嗎",
-      "你好嗎"
-     ]
-    ]
-   ],
+   "otherReadings": [],
    "gloss": [],
    "hanziWriter": {
     "strokes": [
