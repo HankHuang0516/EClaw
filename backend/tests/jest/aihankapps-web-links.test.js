@@ -13,6 +13,7 @@ const expected = {
   chinesewords: 'https://eclawbot.com/AiHankApps/chinesewords/',
   bpmf: 'https://eclawbot.com/AiHankApps/bpmf/',
   'ten-lab': 'https://eclawbot.com/AiHankApps/ten-lab/',
+  'coop-leaderboard': 'https://eclawbot.com/AiHankApps/coop-leaderboard/',
   'scam-records': 'https://eclawbot.com/scam-records/',
 };
 

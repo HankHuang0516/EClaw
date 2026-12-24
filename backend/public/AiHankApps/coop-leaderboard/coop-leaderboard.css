@@ -1,0 +1,69 @@
+/* 看板 #945 Muse 共好圈公開點數總榜。黑體、手機重排不橫捲、無溢出重疊。 */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  background: #f6f7f9;
+  color: #1c2430;
+  line-height: 1.6;
+}
+.page { max-width: 880px; margin: 0 auto; padding: 16px; }
+.back { color: #2456a6; text-decoration: none; font-size: 15px; }
+.hero, .board, .points {
+  background: #fff; border: 1px solid #dde3ea; border-radius: 14px;
+  padding: 20px; margin-top: 16px;
+}
+h1 { margin: 0; font-size: 30px; }
+h2 { margin: 0 0 8px; font-size: 22px; }
+.unofficial { margin: 2px 0 10px; color: #5a6a7d; font-size: 14px; }
+.intro, .join, .rule, .privacy { margin: 8px 0; }
+.join-btn {
+  margin-top: 10px; padding: 10px 18px; font-size: 16px; font-family: inherit;
+  border: 1px solid #b9c4d2; border-radius: 10px; background: #eef2f7; color: #5a6a7d;
+  cursor: not-allowed; max-width: 100%;
+}
+/* 搜尋標記：原榜列保留，符合名稱的列醒目標記 */
+.list .row.matched {
+  background: #fff4d6; outline: 2px solid #e3c96a; outline-offset: -2px;
+  border-radius: 8px;
+}
+.search-label { display: block; margin-top: 12px; font-weight: 700; }
+.search {
+  width: 100%; padding: 12px; margin-top: 6px; font-size: 17px; font-family: inherit;
+  border: 1px solid #b9c4d2; border-radius: 10px;
+}
+.row {
+  display: grid; gap: 8px; align-items: center;
+  grid-template-columns: 52px 1fr 110px 110px 90px;
+  padding: 10px 6px;
+}
+.head { font-weight: 700; color: #41536a; border-bottom: 2px solid #dde3ea; margin-top: 14px; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list .row { border-bottom: 1px solid #e7ecf1; }
+.cell { min-width: 0; overflow-wrap: anywhere; }
+.cell.feedback, .cell.monthly, .cell.balance { text-align: right; font-variant-numeric: tabular-nums; }
+.cell.rank { text-align: center; font-weight: 700; }
+.empty { text-align: center; color: #5a6a7d; padding: 28px 0; font-size: 17px; }
+.points ul { margin: 8px 0; padding-left: 22px; }
+@media (max-width: 560px) {
+  .page { padding: 10px; }
+  .hero, .board, .points { padding: 16px 14px; }
+  h1 { font-size: 26px; }
+  /* 手機重排：名稱一列、數字一列，不橫捲 */
+  .head { display: none; }
+  .row {
+    grid-template-columns: 44px 1fr auto;
+    grid-template-areas: "rank name balance" "rank feedback monthly";
+    row-gap: 2px;
+  }
+  .cell.rank { grid-area: rank; }
+  .cell.name { grid-area: name; font-weight: 700; }
+  .cell.balance { grid-area: balance; }
+  .cell.balance::before { content: "目前 "; color: #5a6a7d; font-size: 13px; }
+  .cell.feedback { grid-area: feedback; text-align: left; color: #41536a; font-size: 14px; }
+  .cell.feedback::before { content: "累積回饋 "; }
+  .cell.feedback::after { content: " 點"; }
+  .cell.monthly { grid-area: monthly; color: #41536a; font-size: 14px; }
+  .cell.monthly::before { content: "本月回饋 "; }
+  .cell.monthly::after { content: " 則"; }
+}

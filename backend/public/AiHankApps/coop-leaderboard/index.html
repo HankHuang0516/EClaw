@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muse 共好圈｜點數總榜</title>
+<meta name="description" content="Muse 共好圈（非官方社群）公開點數總榜：所有會員都上榜，排名看回饋別人賺到的點數，用社員名稱搜尋看自己的點數，不用密碼。">
+<link rel="canonical" href="https://eclawbot.com/AiHankApps/coop-leaderboard/">
+<link rel="stylesheet" href="./coop-leaderboard.css?v=1224c">
+</head>
+<body>
+<main class="page">
+  <a class="back" href="../">← 回作品集</a>
+  <header class="hero">
+    <h1>Muse 共好圈</h1>
+    <p class="unofficial">非官方社群</p>
+    <p class="intro">共好圈是給剛起步粉專經營者互相回饋作品的社群：給別人具體回饋賺點數，投稿分享花點數，有付出才有收穫。</p>
+    <p class="join">怎麼加入：社團正式開放後在這裡公布加入方式。</p>
+    <button class="join-btn" type="button" disabled>了解怎麼加入（還沒開放）</button>
+  </header>
+
+
+  <section class="board" aria-label="點數總榜">
+    <h2>點數總榜</h2>
+    <p class="rule">所有會員都上榜。排名看回饋別人賺到的點數，不看剩下多少點。查自己的點數不用密碼，在下方輸入社員名稱搜尋就好。</p>
+    <label class="search-label" for="memberSearch">用社員名稱搜尋</label>
+    <input id="memberSearch" class="search" type="search" placeholder="輸入社員名稱" autocomplete="off">
+    <div class="head row" aria-hidden="true">
+      <span class="cell rank">名次</span>
+      <span class="cell name">社員名稱</span>
+      <span class="cell feedback">累積回饋點數</span>
+      <span class="cell monthly">本月回饋則數</span>
+      <span class="cell balance">目前點數</span>
+    </div>
+    <ol id="boardList" class="list"></ol>
+    <p id="emptyState" class="empty" hidden>還沒有人上榜</p>
+    <p id="noMatch" class="empty" hidden>找不到這個社員名稱，請確認名稱再搜尋一次。</p>
+  </section>
+
+  <section class="points" aria-label="點數規則">
+    <h2>點數怎麼算</h2>
+    <ul>
+      <li>入會先給 30 點，每個月再加 30 點。</li>
+      <li>投稿分享一篇扣 10 點。</li>
+      <li>給別人一則合格回饋 +3 點。</li>
+    </ul>
+    <p class="privacy">總榜只放社員名稱和數字，不放臉書名稱、連結、頭像和付費狀態。</p>
+  </section>
+</main>
+<script src="./coop-leaderboard.js?v=1224c"></script>
+</body>
+</html>

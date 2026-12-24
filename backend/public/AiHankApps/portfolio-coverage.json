@@ -229,6 +229,16 @@
       "officialUrl": null,
       "webUrl": "https://eclawbot.com/AiHankApps/ten-lab/",
       "status": "entry-and-platform-reviewed"
+    },
+    {
+      "id": "coop-leaderboard",
+      "name": "Muse 共好圈",
+      "publicGoogle": false,
+      "publicApple": false,
+      "introUrl": null,
+      "officialUrl": null,
+      "webUrl": "https://eclawbot.com/AiHankApps/coop-leaderboard/",
+      "status": "entry-and-platform-reviewed"
     }
   ]
 }
