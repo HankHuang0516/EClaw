@@ -109,8 +109,15 @@ async function createStore(pool, { env, config, policy } = {}) {
     const period = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
     const state = JSON.parse(coop.serialize());
     let granted = 0, skipped = 0;
+    const joinPeriod = {};
+    for (const e of coop.ledger()) if (e.type === 'grant' && e.reason === 'join') {
+      const t = new Date(new Date(e.at).getTime() + 8 * 3600 * 1000);
+      joinPeriod[e.memberId] = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}`;
+    }
     for (const [memberId, m] of state.members) {
       if (m.left) { skipped++; continue; }
+      // 值班裁決 stackJoinMonth=false: join 30 is that month's quota.
+      if ((!policy || policy.stackJoinMonth === false) && joinPeriod[memberId] === period) { skipped++; continue; }
       const r = coop.grantMonthly(memberId, period);
       if (r.ok) granted++; else skipped++;
     }

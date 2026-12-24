@@ -38,10 +38,10 @@ function fakePool() {
     const s = await createStore(pool, { env: 'test' });
     s.coop.addMember('a'); s.coop.addMember('b'); s.coop.leave('b');
     const r1 = await s.runMonthly(new Date('2026-12-24T00:00:00Z'));
-    assert.deepStrictEqual([r1.period, r1.granted], ['2026-12', 1]);
+    assert.deepStrictEqual([r1.period, r1.granted], ['2026-12', 0]);
     const r2 = await s.runMonthly(new Date('2026-12-25T00:00:00Z'));
     assert.strictEqual(r2.granted, 0);
-    assert.strictEqual(s.coop.balance('a').available, 60);
+    assert.strictEqual(s.coop.balance('a').available, 30); // stackJoinMonth=false same month
   });
   await t('idempotency keys stable', async () => {
     assert.strictEqual(idempotencyKey({ type: 'grant', reason: 'monthly', memberId: 'a', period: '2026-12' }), 'monthly:a:2026-12');
