@@ -84,3 +84,8 @@ h2 { margin: 0 0 8px; font-size: 22px; }
   white-space: pre-wrap; overflow-wrap: anywhere; min-height: 24px;
 }
 .spell-text:empty { display: none; }
+
+.join-steps { margin-top: 14px; }
+.join-steps h2 { font-size: 19px; }
+.join-steps ol { margin: 6px 0 0; padding-left: 22px; }
+.join-steps li { margin: 4px 0; }

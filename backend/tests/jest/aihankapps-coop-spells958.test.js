@@ -25,7 +25,8 @@ describe('#958 coop spells', () => {
   });
   test('代發代寫標示、不用逐則先問、停手條件在四段裡', () => {
     const s = buildSpells(fake);
-    expect(s[0]).toContain('先讀守則：https://eclawbot.com/AiHankApps/coop-leaderboard/rules/');
+    expect(s[0]).toContain('規章還沒公布前，先不要代操作，只給我草稿');
+    expect(s[0]).not.toContain('coop-leaderboard/rules/');
     expect(s[0]).toContain('不要跟我要密碼，也不要存密碼');
     expect(s[0]).toContain('代發、代寫的內容都要標示');
     expect(s[0]).toContain('不用每一則先問我');
@@ -51,13 +52,37 @@ describe('#958 coop spells', () => {
       expect(html).toContain('id="spellText' + n + '"');
       expect(html).toContain('id="spellCopy' + n + '"');
     }
-    expect(html).toContain('強烈建議使用 muse，但不是硬性要求');
-    expect(html).toContain('沒用 muse 一樣收、不退件、不扣點、權益相同');
+    expect(html).toContain('給剛起步粉專經營者互相回饋作品的社群。給別人具體回饋賺點數，用點數分享自己的作品。');
+    expect(html).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
+    expect(html).not.toContain('強烈建議使用 muse，但不是硬性要求');
+    expect(html).toContain('三步加入');
+    expect(html).toContain('每月約 1 美元（實際扣款金額和幣別以臉書結帳頁為準）');
+    expect(html).toContain('入會當月就是這 30 點，不另外再加 30 點');
+    expect(html).toContain('點數沒用完可以累積');
+    expect(html).not.toMatch(/NT\$|30 元|台幣/);
     expect(html).toContain('不存個資、不送伺服器');
     expect(html).toContain('先給我看草稿，我說可以才送出');
     expect(html).toContain('coop-spells.js');
     // 總榜回歸：原區塊還在
     expect(html).toContain('點數總榜');
     expect(html).toContain('還沒有人上榜');
+  });
+  test('Dot 退修：平台允許方式與獨立貼用停手條件', () => {
+    const s = buildSpells(fake);
+    for (const i of [0, 1, 2]) {
+      expect(s[i]).toContain('代操作只能用平台允許的方式');
+      expect(s[i]).toContain('只給我草稿');
+    }
+    for (const i of [1, 2]) {
+      expect(s[i]).toContain('驗證碼');
+      expect(s[i]).toContain('我說停');
+    }
+  });
+  test('Dot 退修：複製失敗不顯示已複製、連按計時器恢復', () => {
+    const js = fs.readFileSync(path.join(DIR, 'coop-spells.js'), 'utf8');
+    expect(js).toMatch(/ok = document\.execCommand\('copy'\)/);
+    expect(js).toContain('複製失敗，請選取文字手動複製');
+    expect(js).toMatch(/clearTimeout\(timer\)/);
+    expect(js).toMatch(/textContent = '複製'/);
   });
 });
