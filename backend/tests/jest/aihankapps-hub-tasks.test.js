@@ -157,6 +157,8 @@ function fakePool(initial = {}) {
                 const reason = item.status === 'blocked' ? events.filter(event => event.task_id === item.id &&
                     event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note : null;
                 return rows([{ ...item, blocked_reason: reason }]);
+            } else if (sql.includes('SET title = $2, requirements = $3, acceptance = $4')) {
+                [next.title, next.requirements, next.acceptance] = args.slice(1);
             } else if (sql.includes('SET routine = $2')) {
                 next.routine = args[1];
             } else if (sql.includes('SET pr_urls = $2')) {
@@ -1180,6 +1182,34 @@ describe('#62 muse coder / muse reviewer roles', () => {
         expect((await detail(client, 1).expect(200)).body.task.routine).toBe(false);
         await move(client, 2, CODER, 'awaiting_acceptance', { evidence: '做完了' }).expect(200);
         expect((await claim(client, 3, CODER).expect(409)).body.error).toBe('TASK_LIMIT');   // card 1 counts again
+    });
+
+    test('the seat can correct a card whose dates or rules changed; old text stays in history (12/24 急件 4520)', async () => {
+        const { client } = await setup({ holder: 'muse-10' });
+        const edit = (id, actor, body) => client.patch(API + '/' + id).set(auth(actor)).send(body);
+        const OLD = '執行：muse-1｜核對：muse-24\n2026-12-27 10:00 開放，三位回饋才刊出';
+        await create(client, 'commander', { ...BODY, title: '每日運行（12/27開放前）', requirements: OLD, kind: 'ops' }).expect(201);
+        await claim(client, 1, 'muse-1').expect(200);
+        // 接手的人、核對的人、別人都不能改；一定要寫原因；不能夾帶換人
+        for (const who of ['muse-1', 'muse-24', 'muse-9']) expect((await edit(1, who, { title: '新', reason: '改' }).expect(403)).body.error).toBe('TASK_FORBIDDEN');
+        expect((await edit(1, 'muse-10', { title: '新' }).expect(400)).body.error).toBe('TASK_SHAPE');
+        expect((await edit(1, 'muse-10', { title: '新', reason: '改', assignee: 'muse-9' }).expect(400)).body.error).toBe('TASK_SHAPE');
+        expect((await edit(1, 'muse-10', { requirements: ' ', reason: '改' }).expect(400)).body.error).toBe('TASK_SHAPE');
+        const done = (await edit(1, 'muse-10', { title: '每日運行（已開放）', requirements: '執行：muse-9｜核對：muse-8\n已開放，muse-1 看過就刊出', reason: '需求方 12/24 作廢舊日期' }).expect(200)).body.task;
+        // 改字不換人：前幾行的名字照欄位寫回
+        expect(done).toMatchObject({ title: '每日運行（已開放）', status: 'claimed', claimedBy: 'muse-1', reviewer: 'muse-24', acceptance: BODY.acceptance });
+        expect(done.requirements).toBe('執行：muse-1｜核對：muse-24\n已開放，muse-1 看過就刊出');
+        const full = (await detail(client, 1).expect(200)).body, log = (full.events || full.task.events).filter(e => /改卡面/.test(e.note || ''));
+        expect(log).toHaveLength(1);
+        expect(log[0]).toMatchObject({ actor: 'muse-10', fromStatus: 'claimed', toStatus: 'claimed' });
+        expect(log[0].note).toContain('改卡面（標題、需求） 原因：需求方 12/24 作廢舊日期');
+        expect(log[0].note).toContain('【改前需求】\n' + OLD);
+        // 一樣的內容再送一次不留第二筆；結案後不能改
+        await edit(1, 'muse-10', { title: '每日運行（已開放）', reason: '重送' }).expect(200);
+        const again = (await detail(client, 1).expect(200)).body;
+        expect((again.events || again.task.events).filter(e => /改卡面/.test(e.note || ''))).toHaveLength(1);
+        await client.post(API + '/1/transition').set(auth('commander')).send({ to: 'cancelled', note: '測試' }).expect(200);
+        expect((await edit(1, 'muse-10', { title: '再改', reason: '改' }).expect(409)).body.error).toBe('TASK_TRANSITION');
     });
 
     test('claimedBy may remove own routine card only (#881 schedule removal)', async () => {
