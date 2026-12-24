@@ -23,28 +23,26 @@ try {
   await t('persist + 重啟 reload 同餘額、entries 不重複', async () => {
     await fresh(pool);
     const s = await createStore(pool, { env: 'test' });
-    s.coop.addMember('a'); s.coop.submit({ memberId: 'a', workId: 'w1' });
-    await s.persist('test', 'seed'); await s.persist('test', 'again');
+    await s.withCoop('test','seed',c=>{c.addMember('a');c.submit({memberId:'a',workId:'w1'});});
     const n = (await pool.query("SELECT count(*)::int n FROM muse_coop_entries WHERE env='test'")).rows[0].n;
     assert.strictEqual(n, 2);
     const pool2 = new pg.Pool({ ...cfg, max: 2 }); // 模擬重啟：新 pool
     const s2 = await createStore(pool2, { env: 'test' });
-    assert.deepStrictEqual(s2.coop.balance('a'), { available: 20, reserved: 10 });
+    assert.deepStrictEqual((await s2.readCoop()).coop.balance('a'), { available: 20, reserved: 10 });
     await pool2.end();
   });
 
   await t('多連線併發 persist：一勝一拒、DB 一致不誤停', async () => {
     await fresh(pool);
     const s1 = await createStore(pool, { env: 'test' });
-    s1.coop.addMember('a'); await s1.persist();
+    await s1.withCoop('t','join',c=>c.addMember('a'));
     const s2 = await createStore(pool, { env: 'test' });
-    s1.coop.addMember('b'); s2.coop.addMember('c');
-    const r = await Promise.allSettled([s1.persist(), s2.persist()]);
+    const r = await Promise.allSettled([s1.withCoop('t','join',c=>c.addMember('b')), s2.withCoop('t','join',c=>c.addMember('c'))]);
     assert.strictEqual(r.filter(x => x.status === 'fulfilled').length, 1, JSON.stringify(r.map(x => x.status)));
     assert.strictEqual(r.filter(x => x.status === 'rejected').length, 1);
     const s3 = await createStore(pool, { env: 'test' });
     assert.strictEqual(s3.halted, null);
-    const ids = JSON.parse(s3.coop.serialize()).members.map(([id]) => id).sort();
+    const ids = JSON.parse((await s3.readCoop()).coop.serialize()).members.map(([id]) => id).sort();
     assert.strictEqual(ids.length, 2); assert.ok(ids.includes('a'));
     console.log('  winners members:', ids.join(','));
   });
@@ -53,21 +51,19 @@ try {
     await fresh(pool);
     const pool1 = new pg.Pool({ ...cfg, max: 1 });
     const s = await createStore(pool1, { env: 'test' });
-    s.coop.addMember('a');
-    await Promise.race([s.persist(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 10s')), 10000))]);
-    assert.strictEqual(s.coop.balance('a').available, 30);
+    await Promise.race([s.withCoop('t','join',c=>c.addMember('a')), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout 10s')), 10000))]);
+    assert.strictEqual((await s.readCoop()).coop.balance('a').available, 30);
     await pool1.end();
   });
 
   await t('COMMIT 失敗（deferred trigger）rollback：state/version/entries 全不變', async () => {
     await fresh(pool);
     const s = await createStore(pool, { env: 'test' });
-    s.coop.addMember('a'); await s.persist();
+    await s.withCoop('t','join',c=>c.addMember('a'));
     const before = (await pool.query("SELECT version FROM muse_coop_state WHERE env='test'")).rows[0].version;
     await pool.query(`CREATE OR REPLACE FUNCTION boom() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'commit boom'; END $$ LANGUAGE plpgsql`);
     await pool.query(`CREATE CONSTRAINT TRIGGER boom_trg AFTER INSERT OR UPDATE ON muse_coop_state DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION boom()`);
-    s.coop.addMember('b');
-    await assert.rejects(() => s.persist(), /commit boom/);
+    await assert.rejects(() => s.withCoop('t','join',c=>c.addMember('b')), /commit boom/);
     await pool.query('DROP TRIGGER boom_trg ON muse_coop_state');
     const after = (await pool.query("SELECT version, state FROM muse_coop_state WHERE env='test'")).rows[0];
     assert.strictEqual(Number(after.version), Number(before));
@@ -75,28 +71,28 @@ try {
     const n = (await pool.query("SELECT count(*)::int n FROM muse_coop_entries WHERE env='test'")).rows[0].n;
     assert.strictEqual(n, 1);
     // 失敗後 in-memory 已回 DB 真相，可再正常 persist
-    s.coop.addMember('b'); await s.persist();
-    assert.strictEqual(s.coop.balance('b').available, 30);
+    await s.withCoop('t','join',c=>c.addMember('b'));
+    assert.strictEqual((await s.readCoop()).coop.balance('b').available, 30);
   });
 
   await t('monthly 真 PG 重跑不重複加點', async () => {
     await fresh(pool);
     const s = await createStore(pool, { env: 'test' });
-    s.coop.addMember('a');
+    await s.withCoop('t','join',c=>c.addMember('a'));
     const r1 = await s.runMonthly(new Date('2026-12-24T00:00:00Z'));
     const r2 = await s.runMonthly(new Date('2026-12-25T00:00:00Z'));
     assert.strictEqual(r1.granted + r2.granted, 0);
-    assert.strictEqual(s.coop.balance('a').available, 30);
+    assert.strictEqual((await s.readCoop()).coop.balance('a').available, 30);
   });
 
   await t('缺筆（刪 entries 列）reload 後 halted', async () => {
     await fresh(pool);
     const s = await createStore(pool, { env: 'test' });
-    s.coop.addMember('a'); await s.persist();
+    await s.withCoop('t','join',c=>c.addMember('a'));
     await pool.query("DELETE FROM muse_coop_entries WHERE env='test'");
     const s2 = await createStore(pool, { env: 'test' });
     assert.ok(s2.halted, 'expected halted');
-    await assert.rejects(() => s2.persist(), /halted/);
+    await assert.rejects(() => s2.withCoop('t','x',c=>c.addMember('b')), /halted/);
   });
 
   await pool.end();
