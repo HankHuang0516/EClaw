@@ -84,7 +84,6 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
   }
   function roster() {
     const board = new Map(leaderboardRows(coop, memberMeta).map(r => [r.memberId, r]));
-    const pending = pendingFeedback();
     const rows = memberIds().map((memberId) => {
       const v = coop.memberView(memberId) || { available: 0, reserved: 0, queue: [], left: false };
       const appeals = coop.flags().filter(f => f.memberId === memberId && f.status === 'appeal_pending').length;
@@ -129,7 +128,7 @@ function createCoopAdmin949({ coop, memberMeta = {}, auditLog = [], diffReports 
   })).reverse();
 
   function handle({ identity, method, path, body } = {}) {
-    void body && delete body.role; // 請求自帶角色不信任
+    // 請求自帶角色不信任、不讀取
     const seg = String(path || '').split('/').filter(Boolean);
     if (method !== 'GET' && method !== 'POST') return deny(identity, `${method} ${path}`, 'no_mutation_route');
     const can = (action, resource) => authorize(identity, action, resource).ok;

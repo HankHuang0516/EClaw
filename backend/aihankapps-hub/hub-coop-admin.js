@@ -1,3 +1,4 @@
+/* global window, document, location, fetch */
 /* Muse 共好圈 Hank 管理總表（看板 #949，照 #938 目標圖 11327～11330）。
    私人頁：資料全走 /api/aihankapps/hub/coop-admin/*，後端強制驗權；
    前端隱藏按鈕只是體驗。無黃框；「扣回 10 點：原因」「超過一天還沒審」白話。 */
