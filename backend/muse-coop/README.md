@@ -8,7 +8,7 @@ cross-process atomicity, login method (Hank G) and Dot review are done.
 
 Point values (Hank 2026-12-24, config `DEFAULT_CONFIG`, not hard-coded):
 join 30, monthly +30, submission cost 10, approved feedback +3.
-Name: Muse 共好圈 (unofficial, not affiliated with Meta). Panel merges into board #945.
+Name: Muse 共好圈 (unofficial, not affiliated with Meta). Member panel cancelled (Hank 2026-12-24): backend only; public leaderboard is board #945, private records are not public.
 Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 
 - `points.js` — append-only ledger (single type-aware reversals; reserve
