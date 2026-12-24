@@ -1,7 +1,7 @@
 // Member points lookup API (fake-data stage, board #937). Not mounted yet:
 // mounting + auth wait for Hank item G (login method) and Dot review.
-// A member can only read their own view; the handler never trusts a
-// memberId from the query string for another member.
+// Policy: no session 401; unknown member 404; left member 403.
+// A member can only read their own view (query memberId is ignored).
 'use strict';
 const { createCoop } = require('./points');
 function createRouter(express, coop = createCoop()) {
@@ -9,7 +9,10 @@ function createRouter(express, coop = createCoop()) {
   r.get('/me/points', (req, res) => {
     const memberId = req.session && req.session.memberId;
     if (!memberId) return res.status(401).json({ error: 'login required' });
-    res.json(coop.memberView(memberId));
+    const view = coop.memberView(memberId);
+    if (!view) return res.status(404).json({ error: 'member not found' });
+    if (view.left) return res.status(403).json({ error: 'member left' });
+    res.json(view);
   });
   return r;
 }

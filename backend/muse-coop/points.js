@@ -1,119 +1,201 @@
-// Muse coop points backend (fake-data stage, board #937).
+// Muse coop points backend (fake-data stage, board #937, Dot review fixes).
 // Spec: qa-playbook commander/seat docs/commander/projects/muse-coop-20261224.md
-// Boundaries: no group creation/joining, no fees, no payment signup,
-// no external posting, no new credentials, no real member data.
-// Ledger is append-only; corrections are reversal entries.
+// Boundaries: no group creation/joining, no fees, no payment signup, no
+// external posting, no new credentials, no real member data. Router stays
+// unmounted until login method (Hank G) + Dot review pass.
+// Ledger append-only; corrections are single, type-aware reversals.
+// Feedback earns only after explicit approval against a trusted work registry.
+// State can be serialized/restored (rebuildable); mutations are synchronous
+// critical sections so reserve+submit is atomic within one process. A real
+// deployment must back this with a transactional store (documented, not faked).
 'use strict';
-const COST = 3;          // 3 points per approved share (spec 1.5)
-const REVIEWERS = 3;     // three different members give feedback (spec 1.5)
-const MUTUAL_LIMIT = 3;  // fixed pair exchanging >=3 each way is flagged
-const CANNED = [/^(讚|好|推|棒|great|nice|good|\+1)[!！。.~]*$/i];
+const COST = 3, REVIEWERS = 3, MUTUAL_LIMIT = 3;
+const CANNED = [/^(讚|好|推|棒|好棒|great|nice|good|\+1)[!！。.~]*$/i];
 
-function createCoop() {
-  const members = new Map();   // id -> {left:boolean}
-  const entries = [];          // append-only ledger
-  const seenFeedback = new Set(); // memberId|workId|commentId and workId|commentId
-  const submissions = new Map();  // workId -> {memberId,status,reviewers:Set}
-  const flagList = [];
-  const displayOverride = new Map(); // test-only tamper hook for scenario 7
+function createCoop(saved) {
+  const members = new Map(), works = new Map(), entries = [], submissions = new Map();
+  const feedback = new Map(); // commentId -> record (unique source id)
+  const flagList = [], displayOverride = new Map(), reversed = new Set();
   let seq = 0, flagSeq = 0, approvalsHalted = false;
+  const queue = []; // FIFO workIds
 
-  const append = (e) => { const row = Object.freeze({ id: ++seq, at: new Date().toISOString(), ...e }); entries.push(row); return row; };
+  const append = e => { const row = Object.freeze({ id: ++seq, at: new Date().toISOString(), ...e }); entries.push(row); return row; };
   function balance(memberId) {
     let available = 0, reserved = 0;
     for (const e of entries) {
       if (e.memberId !== memberId) continue;
-      if (e.type === 'feedback' || e.type === 'reversal') available += e.delta;
+      if (e.type === 'feedback' || e.type === 'reversal' || e.type === 'refund') available += e.delta;
       if (e.type === 'reserve') { available -= e.delta; reserved += e.delta; }
       if (e.type === 'release') { available += e.delta; reserved -= e.delta; }
       if (e.type === 'spend') reserved -= e.delta;
     }
     return { available, reserved };
   }
-  const flag = (kind, memberId, reason) => { const f = { id: ++flagSeq, kind, memberId, reason, status: 'flagged' }; flagList.push(f); return f; };
+  const flag = (kind, memberId, reason, evidence) => {
+    const f = { id: ++flagSeq, kind, memberId, reason, evidence, status: 'flagged', at: new Date().toISOString(), reviewer: null };
+    flagList.push(f); return f;
+  };
+  const active = id => members.has(id) && !members.get(id).left;
+  const isCanned = body => body.length < 10 || CANNED.some(r => r.test(body)) ||
+    /^(.{1,4})\1{2,}$/.test(body.replace(/[!！。.~ ]/g, ''));
 
-  return {
+  const api = {
     addMember(id) { if (!members.has(id)) members.set(id, { left: false }); },
+    registerWork(workId, authorId) { if (!works.has(workId)) works.set(workId, { authorId }); },
     balance,
     ledger: () => entries.slice(),
-    flags: () => flagList.slice(),
-    canReview: (id) => members.has(id) && !members.get(id).left,
+    flags: () => flagList.map(f => Object.freeze({ ...f })),
+    canReview: id => active(id),
     updateEntry() { throw new Error('ledger is append-only'); },
     deleteEntry() { throw new Error('ledger is append-only'); },
-    reverse(entryId, reason) {
+    reverse(entryId, reason, reviewer) {
       const orig = entries.find(e => e.id === entryId);
       if (!orig) throw new Error('entry not found');
-      return append({ type: 'reversal', memberId: orig.memberId, delta: -orig.delta, reverses: entryId, reason });
+      if (reversed.has(entryId)) throw new Error('already reversed');
+      if (!reviewer) throw new Error('reviewer required');
+      reversed.add(entryId);
+      if (orig.type === 'reserve')
+        return append({ type: 'release', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
+      if (orig.type === 'spend')
+        return append({ type: 'refund', memberId: orig.memberId, workId: orig.workId, delta: orig.delta, reverses: entryId, reason, reviewer });
+      return append({ type: 'reversal', memberId: orig.memberId, delta: -orig.delta, reverses: entryId, reason, reviewer });
     },
-    awardFeedback({ memberId, workId, commentId, authorId, text }) {
-      if (!members.has(memberId) || members.get(memberId).left) return { ok: false, reason: 'not_active_member' };
-      if (memberId === authorId) { flag('self', memberId, 'self-review is not allowed'); return { ok: false, reason: 'self_review' }; }
+    // Submit feedback for review; no points until approveFeedback.
+    submitFeedback({ memberId, workId, commentId, text }) {
+      if (!memberId || !workId || !commentId) return { ok: false, reason: 'missing_id' };
+      if (!active(memberId)) return { ok: false, reason: 'not_active_member' };
+      const work = works.get(workId);
+      if (!work) return { ok: false, reason: 'unknown_work' };
+      if (feedback.has(commentId)) return { ok: false, reason: 'duplicate' };
+      if (memberId === work.authorId) { flag('self', memberId, 'self-review is not allowed', { workId, commentId }); return { ok: false, reason: 'self_review' }; }
       const body = String(text || '').trim();
-      if (body.length < 10 || CANNED.some(r => r.test(body))) { flag('canned', memberId, 'canned or too-short feedback'); return { ok: false, reason: 'canned' }; }
-      const key = `${memberId}|${workId}|${commentId}`, linkKey = `${workId}|${commentId}`;
-      if (seenFeedback.has(key) || seenFeedback.has(linkKey)) return { ok: false, reason: 'duplicate' };
-      seenFeedback.add(key); seenFeedback.add(linkKey);
-      append({ type: 'feedback', memberId, workId, commentId, authorId, delta: 1 });
-      // mutual-farming detection: fixed pair exchanging repeatedly
-      const ab = entries.filter(e => e.type === 'feedback' && e.memberId === memberId && e.authorId === authorId).length;
-      const ba = entries.filter(e => e.type === 'feedback' && e.memberId === authorId && e.authorId === memberId).length;
-      if (ab >= MUTUAL_LIMIT && ba >= MUTUAL_LIMIT && !flagList.some(f => f.kind === 'mutual' && f.pair === [memberId, authorId].sort().join('|')))
-        Object.assign(flag('mutual', memberId, 'fixed pair mutual reviewing'), { pair: [memberId, authorId].sort().join('|') });
+      if (isCanned(body)) { flag('canned', memberId, 'canned or too-short feedback', { workId, commentId }); return { ok: false, reason: 'canned' }; }
+      feedback.set(commentId, { commentId, memberId, workId, authorId: work.authorId, text: body, status: 'pending', reviewer: null });
+      return { ok: true, status: 'pending' };
+    },
+    approveFeedback(commentId, reviewer) {
+      if (approvalsHalted) return { ok: false, reason: 'reconcile_halt' };
+      const f = feedback.get(commentId);
+      if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
+      if (!reviewer) return { ok: false, reason: 'reviewer_required' };
+      f.status = 'approved'; f.reviewer = reviewer;
+      append({ type: 'feedback', memberId: f.memberId, workId: f.workId, commentId, authorId: f.authorId, delta: 1, reviewer });
+      const ab = entries.filter(e => e.type === 'feedback' && e.memberId === f.memberId && e.authorId === f.authorId).length;
+      const ba = entries.filter(e => e.type === 'feedback' && e.memberId === f.authorId && e.authorId === f.memberId).length;
+      if (ab >= MUTUAL_LIMIT && ba >= MUTUAL_LIMIT && !flagList.some(x => x.kind === 'mutual' && x.pair === [f.memberId, f.authorId].sort().join('|')))
+        Object.assign(flag('mutual', f.memberId, 'fixed pair mutual reviewing', { pair: [f.memberId, f.authorId] }), { pair: [f.memberId, f.authorId].sort().join('|') });
+      return { ok: true };
+    },
+    rejectFeedback(commentId, reviewer, reason) {
+      const f = feedback.get(commentId);
+      if (!f || f.status !== 'pending') return { ok: false, reason: 'not_pending' };
+      f.status = 'rejected'; f.reviewer = reviewer; f.reason = reason;
       return { ok: true };
     },
     submit({ memberId, workId }) {
-      if (!members.has(memberId) || members.get(memberId).left) return { status: 'rejected_left' };
+      if (!active(memberId)) return { status: 'rejected_left' };
+      const existing = submissions.get(workId);
+      if (existing) return existing.memberId === memberId
+        ? { status: existing.status, idempotent: true }
+        : { status: 'rejected_duplicate_work' };
       if (approvalsHalted) return { status: 'rejected_reconcile' };
       if (balance(memberId).available < COST) return { status: 'rejected_insufficient' };
       append({ type: 'reserve', memberId, workId, delta: COST });
-      submissions.set(workId, { memberId, status: 'queued', reviewers: new Set() });
+      submissions.set(workId, { memberId, status: 'queued', tasks: [] });
+      queue.push(workId);
       return { status: 'queued' };
     },
     assignReviewers(workId, reviewerIds) {
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { status: s ? s.status : 'not_found' };
-      for (const r of reviewerIds) if (r !== s.memberId && members.has(r) && !members.get(r).left) s.reviewers.add(r);
-      if (s.reviewers.size < REVIEWERS) return { status: 'queued', reviewers: s.reviewers.size };
-      s.status = 'approved';
+      for (const r of reviewerIds)
+        if (r !== s.memberId && active(r) && !s.tasks.some(t => t.reviewerId === r && t.status !== 'removed'))
+          s.tasks.push({ reviewerId: r, status: 'assigned', evidence: null });
+      const valid = s.tasks.filter(t => t.status === 'assigned' && active(t.reviewerId));
+      if (valid.length < REVIEWERS) return { status: 'queued', reviewers: valid.length };
+      if (approvalsHalted) return { status: 'halted', reviewers: valid.length };
+      if (queue[0] !== workId) return { status: 'queued', reviewers: valid.length, waitingFor: queue[0] };
+      s.status = 'approved'; queue.shift();
+      for (const t of valid) { t.status = 'completed'; t.evidence = 'assigned reviewers confirmed'; }
       append({ type: 'spend', memberId: s.memberId, workId, delta: COST });
-      return { status: 'approved', reviewers: s.reviewers.size };
+      return { status: 'approved', reviewers: valid.length };
     },
     leave(memberId) {
-      const m = members.get(memberId); if (!m) return { reservedReleased: 0, queuedCancelled: 0 };
+      const m = members.get(memberId); if (!m) return { reservedReleased: 0, queuedCancelled: 0, tasksRemoved: 0 };
       m.left = true;
-      let reservedReleased = 0, queuedCancelled = 0;
-      for (const s of submissions.values()) {
+      let reservedReleased = 0, queuedCancelled = 0, tasksRemoved = 0;
+      for (const [workId, s] of submissions) {
+        for (const t of s.tasks) if (t.reviewerId === memberId && t.status === 'assigned') { t.status = 'removed'; tasksRemoved++; }
         if (s.memberId === memberId && s.status === 'queued') {
           s.status = 'cancelled_left'; queuedCancelled++;
-          append({ type: 'release', memberId, workId: [...submissions].find(([, v]) => v === s)[0], delta: COST });
+          const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
+          append({ type: 'release', memberId, workId, delta: COST });
           reservedReleased += COST;
         }
       }
-      return { reservedReleased, queuedCancelled };
+      return { reservedReleased, queuedCancelled, tasksRemoved };
     },
     reconcile() {
       const mismatches = [];
       for (const id of members.keys()) {
-        const real = balance(id).available + balance(id).reserved;
-        const shown = displayOverride.has(id) ? displayOverride.get(id) : real;
-        if (shown !== real) mismatches.push({ memberId: id, ledger: real, shown });
+        const real = balance(id);
+        const shown = displayOverride.get(id);
+        if (shown && (shown.available !== real.available || shown.reserved !== real.reserved))
+          mismatches.push({ memberId: id, ledger: real, shown });
+        if (real.available < 0 || real.reserved < 0) mismatches.push({ memberId: id, ledger: real, shown: 'negative' });
+      }
+      // orphan reserves: reserve entry whose submission is gone/cancelled without release
+      for (const e of entries) if (e.type === 'reserve') {
+        const s = submissions.get(e.workId);
+        const released = entries.some(x => (x.type === 'release' || x.type === 'spend') && x.workId === e.workId && x.id > e.id);
+        if (!released && (!s || s.memberId !== e.memberId || s.status === 'cancelled_left'))
+          mismatches.push({ memberId: e.memberId, orphanReserve: e.workId });
       }
       if (mismatches.length) approvalsHalted = true;
       return { ok: mismatches.length === 0, mismatches, approvalsHalted };
     },
+    resumeApprovals(reviewer) {
+      if (!reviewer) return { ok: false, reason: 'reviewer_required' };
+      const rec = api.reconcile();
+      if (!rec.ok) return { ok: false, reason: 'still_mismatched', mismatches: rec.mismatches };
+      approvalsHalted = false;
+      return { ok: true, resumedBy: reviewer };
+    },
     appeal(flagId, memberId, note) {
       const f = flagList.find(x => x.id === flagId);
       if (!f) return { status: 'not_found' };
-      f.status = 'appeal_pending'; f.appeal = { memberId, note };
+      if (f.memberId !== memberId) return { status: 'rejected_not_owner' };
+      f.status = 'appeal_pending'; f.appeal = { memberId, note, at: new Date().toISOString() };
       return { status: f.status };
     },
-    // Member self-view: only own points/queue/entries (spec 1.8).
     memberView(memberId) {
-      return { memberId, ...balance(memberId),
-        queue: [...submissions].filter(([, s]) => s.memberId === memberId).map(([workId, s]) => ({ workId, status: s.status, reviewers: s.reviewers.size })),
+      if (!members.has(memberId)) return null;
+      return { memberId, left: members.get(memberId).left, ...balance(memberId),
+        queue: [...submissions].filter(([, s]) => s.memberId === memberId)
+          .map(([workId, s]) => ({ workId, status: s.status, reviewers: s.tasks.filter(t => t.status === 'assigned' && active(t.reviewerId)).length })),
+        pendingFeedback: [...feedback.values()].filter(f => f.memberId === memberId)
+          .map(f => ({ commentId: f.commentId, workId: f.workId, status: f.status, reason: f.reason || null })),
         entries: entries.filter(e => e.memberId === memberId) };
     },
-    _tamperDisplayBalance(memberId, value) { displayOverride.set(memberId, value); },
+    serialize() {
+      return JSON.stringify({ members: [...members], works: [...works], entries, submissions: [...submissions].map(([k, v]) => [k, v]),
+        feedback: [...feedback], flagList, reversed: [...reversed], queue, seq, flagSeq, approvalsHalted });
+    },
+    _tamperDisplayBalance(memberId, value) {
+      displayOverride.set(memberId, typeof value === 'number' ? { available: value, reserved: balance(memberId).reserved } : value);
+    },
   };
+  if (saved) {
+    const s = JSON.parse(saved);
+    for (const [k, v] of s.members) members.set(k, v);
+    for (const [k, v] of s.works) works.set(k, v);
+    entries.push(...s.entries);
+    for (const [k, v] of s.submissions) submissions.set(k, v);
+    for (const [k, v] of s.feedback) feedback.set(k, v);
+    flagList.push(...s.flagList);
+    for (const id of s.reversed) reversed.add(id);
+    queue.push(...s.queue); seq = s.seq; flagSeq = s.flagSeq; approvalsHalted = s.approvalsHalted;
+  }
+  return api;
 }
 module.exports = { createCoop, COST, REVIEWERS };
