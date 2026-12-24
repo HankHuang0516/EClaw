@@ -15,8 +15,6 @@ a:focus-visible{outline:3px solid #408d71;outline-offset:3px}
 .pa-shell{width:min(1080px,calc(100% - 32px));margin:0 auto;padding-bottom:40px}
 .pa-status{margin:14px 4px 0;color:var(--muted);font-size:12.5px}
 .pa-status:empty{display:none}
-/* 「還有 N 張」是舊的平面星圖放不下的工作卡；3D 星圖不畫工作卡，下面的清單已經全部列出，再寫一次會以為另外還有 */
-.ag-has-uni .ag-toverflow{display:none}
 .pa-note{margin:18px 4px 0;color:var(--muted);font-size:12.5px;line-height:1.7}
 @media (max-width:560px){
   .pa-top{gap:10px}
