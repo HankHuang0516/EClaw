@@ -1,3 +1,0 @@
-source: chinesewords-web bpmf/main 19406dfdd
-built: 2026-12-24 22:30 +0800
-release: bpmf shared 19406dfdd23e9222ba3897b80c5e67fde6cc06b4 19406dfdd05f17cf
