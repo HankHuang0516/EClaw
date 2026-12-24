@@ -171,6 +171,14 @@ html.marks-locked { overflow: hidden; }
 .report-open-list { position: fixed; z-index: 1400; right: max(16px, calc((100% - 1120px) / 2)); bottom: calc(20px + env(safe-area-inset-bottom)); }
 main:has(> #list-view:not([hidden])) > footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
 
+/* The visitor's own country has no animals yet: a note along the top of the map, beside the zoom buttons. Away from
+   home only its button is left, to go back. */
+.map-notice { position: absolute; z-index: 1050; top: 10px; left: 64px; right: 10px; width: fit-content; max-width: 600px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; padding: 10px 12px 10px 16px; border-radius: 18px; background: rgba(255, 255, 255, .96); box-shadow: 0 2px 10px rgba(36, 51, 59, .22); transition: opacity .15s ease, visibility 0s; }
+.map-notice p { flex: 0 1 auto; margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.map-notice button { flex: none; max-width: 100%; min-height: 44px; padding: 6px 18px; border-color: var(--teal-button); border-radius: 22px; color: var(--teal-ink); font: inherit; font-size: 15px; font-weight: 700; line-height: 1.35; cursor: pointer; }
+.map-notice:has(p[hidden]) { padding: 0; border-radius: 22px; }
+.map-frame:has(.region-sheet.open) .map-notice { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+
 /* A marked animal on the map: the App's round marker, ringed in the colour of its status. */
 .mark-icon { background: none; border: 0; }
 .mark { position: relative; display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 3px solid var(--ring, var(--teal)); border-radius: 50%; background: #fff; box-shadow: 0 3px 10px rgba(36, 51, 59, .32); color: var(--ink); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; transition: transform .14s ease; animation: pin-in .26s cubic-bezier(.2, .8, .2, 1) both; }
