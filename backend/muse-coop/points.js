@@ -195,6 +195,16 @@ function createCoop(saved, config = {}) {
       append({ type: 'spend', memberId: s.memberId, workId, delta: cost });
       return { ok: true, status: 'approved', approvedBy: reviewer, approvedAt: s.approvedAt };
     },
+    rejectSubmission(workId, { reviewer, reason, at } = {}) {
+      const s = submissions.get(workId);
+      if (!s || s.status !== 'queued') return { ok: false, reason: 'submission_not_queued' };
+      if (!reviewer) return { ok: false, reason: 'reviewer_required' };
+      s.status = 'rejected'; s.rejectedBy = reviewer; s.rejectReason = reason || null;
+      s.rejectedAt = at || new Date().toISOString();
+      const qi = queue.indexOf(workId); if (qi >= 0) queue.splice(qi, 1);
+      append({ type: 'release', memberId: s.memberId, workId, delta: s.cost ?? COST });
+      return { ok: true, status: 'rejected' };
+    },
     assignReviewers(workId, reviewerIds) {
       const s = submissions.get(workId);
       if (!s || s.status !== 'queued') return { status: s ? s.status : 'not_found' };
