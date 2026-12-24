@@ -5,8 +5,15 @@
 // Nothing is guessed: a day without a year is not a date, and a notice without a date counts as an old one.
 // The same words may hold a home address; what is shown keeps the street or lane and nothing closer.
 //
+// The App API says of a record what its words cannot: collected, that the device that made it only copies from other
+// sites; sighted, that its last sighting is somebody's, and not the moment it was copied. Either is null, or missing,
+// when the App API does not know, and the record is then read by its words alone.
+//
 // These are the only rules there are. The web map uses this file here, and the App API is given a copy of it, byte for
 // byte, by tools/stray-map-app-api/honest-output.cjs; both are held to the cases in tests/stray-map-web/text-cases.json.
+// The same goes for the years: where a notice says "12月21日" and no year, the year was looked up in the original it was
+// copied from (record id -> year; tools/stray-map-app-api/add-years.cjs adds more).
+const YEARS = require('./aihankapps-stray-map-years.json');
 
 const DAY = 86400000, RECENT_DAYS = 90;
 const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
@@ -38,8 +45,9 @@ const FORMS = [
 const two = value => String(value).padStart(2, '0');
 
 // { date: '2016-06-25', precision: 'day' | 'month' | 'year' } with only as much of the date as is written; or
-// { date: null, monthDay: '06-25' } when the year is not; or { date: null }.
-function lostDate(description, now = Date.now()) {
+// { date: null, monthDay: '06-25' } when the year is not; or { date: null }. year: the one looked up in the original,
+// used only for a day written without one, and only when that day has been.
+function lostDate(description, now = Date.now(), year = null) {
     const text = String(description || ''), found = [];
     for (const [form, read] of FORMS) for (const match of text.matchAll(form)) {
         const [year, month, day] = read(match), at = match.index, end = at + match[0].length;
@@ -57,20 +65,26 @@ function lostDate(description, now = Date.now()) {
         return { date: best.date, precision: best.precision, time: best.time };
     }
     const part = text.match(/(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*[日號号]/);
-    return part && Number(part[1]) >= 1 && Number(part[1]) <= 12 && Number(part[2]) >= 1 && Number(part[2]) <= 31 ? { date: null, monthDay: `${two(part[1])}-${two(part[2])}` } : { date: null };
+    if (!part || Number(part[1]) < 1 || Number(part[1]) > 12 || Number(part[2]) < 1 || Number(part[2]) > 31) return { date: null };
+    const monthDay = `${two(part[1])}-${two(part[2])}`, time = Date.parse(`${year}-${monthDay}T00:00:00Z`);
+    if (Number.isInteger(year) && time <= now + DAY && new Date(time).toISOString().slice(5, 10) === monthDay) return { date: `${year}-${monthDay}`, precision: 'day', time };
+    return { date: null, monthDay };
 }
-// Whether a record is somebody's notice about a lost pet, and not an animal an App user saw.
-const isNotice = record => record.condition === 'possibly_lost_pet' || LOST.test(String(record.description || ''));
+// Whether a record is somebody's notice about a lost pet, and not an animal an App user saw. An App user who marks an
+// animal that looks like a lost pet has seen it: theirs is a notice only when their words say so.
+const isNotice = record => LOST.test(String(record.description || '')) || (record.condition === 'possibly_lost_pet' && record.collected !== false);
 
 const STREET = '(?:Street|St|Road|Rd|Avenue|Ave|Av|Drive|Dr|Lane|Ln|Court|Ct|Close|Cl|Place|Pl|Way|Boulevard|Blvd|Crescent|Cres|Terrace|Tce|Parade|Pde|Grove|Gardens|Highway|Hwy|Parkway|Pkwy|Circle|Cir|Trail|Trl|Loop|Square|Sq|Walk|Rise|Row|Mews|Esplanade|Circuit|Cct|Green|Hill|Park|Pike|Run|Path|View|Quay)\\b';
-const MONTH_WORD = '(?!(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sep|Oct|Nov|Dec)[a-z]*\\b)';
+const MONTH_WORD = '(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b)';   // "Mark Twain Court" is no day in March
+// A whole number, in digits or in Chinese: "一百零二號" cut at "二號" leaves "一百零". "○○" is what hides something, no number.
+const DIGIT = '\\d０-９一二三四五六七八九十百千零〇○兩', NUMBER = '(?:[\\d０-９]+|(?!○)[一二三四五六七八九十百千零〇○兩]+)';
 const HIDDEN = [
     // Addresses in Chinese: the lane stays, the alley, the number and the floor go; a floor in the story is only "upstairs".
-    [/((?:巷|路|街|段|道|村|里|莊|庄|大道))\s*(?:\d+|[一二三四五六七八九十]+)\s*弄/g, '$1'],
-    [/(?:(?:\d+|[一二三四五六七八九十百]+)(?:\s*(?:[號号]\s*)?[-之~～至到、及與和]\s*\d+)*)\s*[號号](?!\s*(?:公園|道路|國道|省道|出口|橋|碼頭|水門|登山))(?:\s*(?:之|-)\s*\d+)?(?:\s*(?:地下)?(?:\d+|[一二三四五六七八九十]+)\s*樓(?:\s*之\s*\d+)?)?/g,
+    [new RegExp(`((?:巷|路|街|段|道|村|里|莊|庄|大道))\\s*${NUMBER}\\s*弄`, 'g'), '$1'],
+    [new RegExp(`(?:${NUMBER}(?:\\s*(?:[號号]\\s*)?[-之~～至到、及與和]\\s*${NUMBER})*)\\s*[號号](?!\\s*(?:公園|道路|國道|省道|出口|橋(?!頭)|碼頭|水門|登山))(?:\\s*(?:之|-)\\s*${NUMBER})?(?:\\s*(?:地下)?${NUMBER}\\s*樓(?:\\s*之\\s*${NUMBER})?)?`, 'g'),
         (all, at, whole) => (/[巷弄路街段道村里莊庄鄰]\s*$/.test(whole.slice(0, at)) ||
             (/[\u4e00-\u9fff]\s*$/.test(whole.slice(0, at)) && !/[月年第貓狗犬鳥日站約共]\s*$/.test(whole.slice(0, at)) && /^\s*(?:附近|走失|門口|門前|旁|住家|自家)/.test(whole.slice(at + all.length))) ? '' : all)],
-    [/(?<!地下)(?:\d+|[一二三四五六七八九十]+)\s*樓(?:\s*之\s*\d+)?/g, '樓上'],
+    [new RegExp(`(?<!地下\\s*|[${DIGIT}])${NUMBER}\\s*樓(?:\\s*之\\s*${NUMBER})?`, 'g'), '樓上'],
     // Addresses in English: number, unit and the last half of a postcode.
     [new RegExp(`\\b(?:(?:Unit|Apt\\.?|Apartment|Flat|Suite|Ste\\.?)\\s*#?\\d+[A-Za-z]?\\s*[,/]?\\s*)?\\d{1,6}[A-Za-z]?(?:\\s*[-–/&]\\s*\\d{1,6}[A-Za-z]?)?\\s+(?=${MONTH_WORD}(?:(?:\\d+(?:st|nd|rd|th)|[A-Z][\\w'’.-]*)\\s+){1,5}${STREET})`, 'g'), ''],
     [/\b((?:GIR|[A-Z]{1,2}\d[A-Z\d]?))\s+\d[A-Z]{2}\b/g, '$1'],
@@ -92,20 +106,24 @@ const near = value => Math.round(value * 1000) / 1000;   // about 100 metres
 
 // A record as the web page gets it, and what the index needs to know about it.
 function honest(raw, now = Date.now()) {
-    const notice = isNotice(raw), lost = lostDate(raw.description, now), seen = Date.parse(raw.lastSeenAt) || 0;
+    const notice = isNotice(raw), lost = lostDate(raw.description, now, YEARS[raw.id]), seen = Date.parse(raw.lastSeenAt) || 0;
     // A notice is as old as the day it names; an animal somebody saw, as the day they saw it.
-    const time = lost.date ? lost.time : notice ? null : seen;
+    const time = !notice && raw.sighted === true ? seen : lost.date ? lost.time : notice ? null : seen;
+    // A report of a stray copied from another site: the day its words name is not the day it was lost, only that day.
+    const copied = !notice && raw.collected === true && raw.sighted === false;
     const record = { ...raw, description: mask(raw.description), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
-        ...(notice ? { lostDate: lost.date, ...(lost.monthDay ? { lostDay: lost.monthDay } : {}) } : {}) };
+        ...(notice ? { lostDate: lost.date, ...(lost.monthDay ? { lostDay: lost.monthDay } : {}) } : {}),
+        ...(copied && lost.date ? { writtenDate: lost.date } : {}), ...(copied && lost.monthDay ? { writtenDay: lost.monthDay } : {}) };
     return { record, time };
 }
 // The same for the App, which knows no other fields than its own and has no words for "a notice from long ago": the
-// record keeps its shape. mine: the reader's own, as they wrote it. collected: from a device that only copies notices
-// and reports from other sites. What an App user marked themselves is not touched.
+// record keeps its shape. mine: the reader's own, as they wrote it. collected and sighted as above; collected is null
+// when that is not known. What an App user marked themselves is not touched.
 const OPEN = ['recently_seen', 'not_seen_recently', 'unknown'];
-function forApp(raw, { mine = false, collected = false, now = Date.now() } = {}) {
-    if (mine || !(collected || isNotice(raw))) return raw;
-    const { record, time } = honest(raw, now);
+function forApp(raw, { mine = false, collected = false, sighted = null, now = Date.now() } = {}) {
+    const told = { ...raw, collected, sighted };
+    if (mine || !(collected || isNotice(told))) return raw;
+    const { record, time } = honest(told, now);
     return { ...raw, status: OPEN.includes(raw.status) && isOld(time, now) ? 'not_seen_recently' : raw.status,
         description: record.description, district: record.district, latitude: record.latitude, longitude: record.longitude };
 }

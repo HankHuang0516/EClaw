@@ -24,6 +24,8 @@ const WORLD = { west: -180, south: -90, east: 180, north: 90 };
 const KINDS = { cat: 'CAT', dog: 'DOG', bird: 'BIRD', rabbit: 'RABBIT' };   // as animals.js; any other type is OTHER
 const KIND_ORDER = ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], LIST_PAGE = 30;
 const CELL_PX = 40;                 // animals closer than this on the visitor's map are sent as one number
+// What the map needs of one animal far from the others; the rest comes when it is opened.
+const ALONE = ['id', 'type', 'status', 'condition', 'latitude', 'longitude', 'lastSeenAt', 'photoUrl', 'notice', 'lostDate', 'lostDay', 'writtenDate', 'writtenDay', 'collected', 'sighted', 'hasSensitivePhoto'];
 const RECORD_ZOOM = 14, RECORDS_MAX = 150;   // from this zoom, or up to this many, every animal is sent by itself
 
 function allowance(perMinute, burst, now) {
@@ -141,6 +143,9 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
 
     const near = value => Math.round(value * 1000) / 1000;
     const newestFirst = (a, b) => b.seen - a.seen || (a.raw.id < b.raw.id ? -1 : 1);
+    // A list starts with the animals there is a photo of, also one that is blurred until somebody asks to see it.
+    const hasPhoto = item => Boolean(item.raw.photoUrl) || item.raw.hasSensitivePhoto === true;
+    const photosFirst = (a, b) => hasPhoto(b) - hasPhoto(a) || newestFirst(a, b);
     function summary(found, zoom, old) {
         const size = CELL_PX / (256 * 2 ** zoom), grid = new Map(), cells = [], alone = [];
         for (const item of found) {
@@ -153,8 +158,8 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         }
         for (const [key, cell] of grid) {
             if (cell.items === 1) {
-                const { id, type, status, condition, latitude, longitude, lastSeenAt, photoUrl, notice, lostDate } = cell.newest.raw;
-                alone.push({ id, type, status, condition, latitude, longitude, lastSeenAt, photoUrl, notice, ...(notice ? { lostDate } : {}), old });
+                const { raw } = cell.newest;
+                alone.push({ ...Object.fromEntries(ALONE.filter(key => raw[key] !== undefined).map(key => [key, raw[key]])), old });
             } else cells.push({ id: `${zoom}/${key}${old ? '/old' : ''}`, latitude: near(cell.latitude / cell.items), longitude: near(cell.longitude / cell.items), count: cell.items,
                 lastSeenAt: cell.newest.raw.lastSeenAt, photoUrl: cell.photo ? cell.photo.raw.photoUrl : null, old });
         }
@@ -226,11 +231,11 @@ function createIndex({ read, now = () => Date.now(), listLimit = LIST_LIMIT, fre
         }
         return { ...answer, complete: all };
     }
-    // One page of the animals of an area, or of the world, newest first; those without a date come last.
+    // One page of the animals of an area, or of the world: those with a photo first, then the newest; those without a date come last.
     async function list({ box = null, kind = '', words = null, old = false, offset = 0, limit = LIST_PAGE }) {
         const parts = partsOf(box || WORLD), all = await ready(parts, box ? box.north - box.south : 180);
         const { recent, older } = sorted(box ? parts : null, kind, matcher(words));
-        const time = now(), found = (old ? [...recent, ...older] : recent).sort(newestFirst), page = found.slice(offset, offset + limit);
+        const time = now(), found = (old ? [...recent, ...older] : recent).sort(photosFirst), page = found.slice(offset, offset + limit);
         return { complete: all, animals: page.map(item => withAge(isOld(item.time, time))(item)), total: recent.length, older: older.length,
             next: offset + page.length < found.length ? offset + page.length : null, partial: !all || crowded(parts), kinds: kindsKnown() };
     }

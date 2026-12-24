@@ -466,7 +466,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     }
     router.get('/animals/view', (req, res) => answerView(res, { ...req.query, words: undefined }));
     router.post('/animals/view', (req, res) => answerView(res, req.body && typeof req.body === 'object' ? req.body : {}));
-    // A page of the list: the animals of an area, or of the world without one, newest first.
+    // A page of the list: the animals of an area, or of the world without one, those with a photo first and then newest first.
     router.post('/animals/list', async (req, res) => {
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const box = body.west === undefined ? null : areaOf({ query: body }), kind = body.kind === undefined ? '' : body.kind, words = wordsOf(body.words);

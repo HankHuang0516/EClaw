@@ -14,7 +14,7 @@ const keys = Object.keys(catalog['zh-Hant']).sort();
 
 test('eight languages have identical keys, nonempty values and interpolation contracts', () => {
     assert.deepEqual(Object.keys(catalog).sort(), [...languages].sort());
-    assert.equal(keys.length, 335);
+    assert.equal(keys.length, 340);
     for (const lang of languages) {
         assert.deepEqual(Object.keys(catalog[lang]).sort(), keys, lang);
         for (const key of keys) {

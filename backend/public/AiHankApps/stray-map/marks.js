@@ -28,19 +28,37 @@
     // day the animal was lost, when its words name one. What became of an animal since is said as it is.
     const OPEN = ['recently_seen', 'not_seen_recently', 'unknown'];
     const NOTICES = { undated: 'noticeUndated', old: 'noticeOld', recent: 'noticeRecent' };
-    const statusText = animal => animal.notice && OPEN.includes(animal.status) ? T.t(NOTICES[!animal.lostDate ? 'undated' : animal.old ? 'old' : 'recent'])
-        : statusName(animal.old && animal.status === 'recently_seen' ? 'not_seen_recently' : animal.status);
+    // A record copied from another site holds the moment it was copied where a sighting's time would be, and the server
+    // says which those are. Only somebody's own sighting is written "last seen"; a server that does not say is read as before.
+    const copied = animal => animal.collected === true && animal.sighted === false;
+    const seenBySomebody = animal => typeof animal.sighted === 'boolean' ? animal.sighted : !(animal.notice && !(Number(animal.sightingsCount) > 1));
+    const statusText = animal => {
+        const open = OPEN.includes(animal.status);
+        if (animal.notice && open) return T.t(NOTICES[!animal.lostDate ? 'undated' : animal.old ? 'old' : 'recent']);
+        if (copied(animal) && open && !animal.writtenDate) return statusName('unknown');   // nobody says when it was there
+        return statusName(animal.old && animal.status === 'recently_seen' ? 'not_seen_recently' : animal.status);
+    };
     const ringOf = animal => (animal.old && OPEN.includes(animal.status) ? null : RINGS[animal.status]) || RINGS.unknown;
-    function lostText(animal) {
-        if (!animal.notice) return '';
-        if (animal.lostDate) return T.t('lostOn', { date: animal.lostDate });
-        const day = /^(\d\d)-(\d\d)$/.exec(animal.lostDay || '');
-        return day ? T.t('lostDayOnly', { date: new Intl.DateTimeFormat(T.locale, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2])) }) : T.t('lostUnknown');
+    // "9月2日", for a day written without its year.
+    function dayText(value) {
+        const day = /^(\d\d)-(\d\d)$/.exec(value || '');
+        return day ? new Intl.DateTimeFormat(T.locale, { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2000, day[1] - 1, day[2])) : '';
     }
-    // When: the day a pet was lost, or how long ago somebody saw the animal.
-    const whenText = animal => animal.notice ? lostText(animal) : `${T.t('lastSeen')} · ${ago(animal.lastSeenAt)}`;
+    // The day the words themselves name: when a pet was lost, or, of a copied report, the date in the original.
+    function namedDay(animal) {
+        if (animal.notice) return animal.lostDate ? T.t('lostOn', { date: animal.lostDate }) : dayText(animal.lostDay) ? T.t('lostDayOnly', { date: dayText(animal.lostDay) }) : T.t('lostUnknown');
+        if (!copied(animal)) return '';
+        return animal.writtenDate ? T.t('writtenOn', { date: animal.writtenDate }) : dayText(animal.writtenDay) ? T.t('writtenDayOnly', { date: dayText(animal.writtenDay) }) : '';
+    }
+    const sinceText = animal => `${T.t(seenBySomebody(animal) ? 'lastSeen' : 'addedHere')} · ${ago(animal.lastSeenAt)}`;
+    // When: that day, or how long ago somebody saw the animal or it was put here.
+    const whenText = animal => namedDay(animal) || sinceText(animal);
+    // A photo that may show an injured animal is not sent with a list, only that there is one.
+    const veiled = animal => !animal.photoUrl && animal.hasSensitivePhoto === true;
     const conditionName = condition => has(CONDITIONS, condition) ? T.t(CONDITIONS[condition]) : '';
     const clean = value => typeof value === 'string' ? value.trim() : '';
+    // The App API writes the English word for somebody who gave no name.
+    const personName = value => /^(?:anonymous)?$/i.test(clean(value)) ? T.t('anonymous') : clean(value);
     const number = value => new Intl.NumberFormat(T.locale).format(value);
     const countText = value => T.t(value === 1 ? 'countOne' : 'count', { count: number(value) });
     const dateLocale = () => T.locale === 'th' ? 'th-u-ca-gregory' : T.locale;
@@ -760,18 +778,17 @@
         const media = photos.length
             ? h('div', { class: 'mark-photos', role: 'group', 'aria-label': T.t('photosLabel') }, photos.map((photo, index) => photoSlide(photo, index, photos.length)))
             : h('div', { class: 'mark-photo-none', 'aria-hidden': 'true', text: emojiOf(animal.type) });
-        showButton.replaceChildren(h('span', { text: `📍 ${placeText(animal)}` }), h('span', { class: 'mark-place-action', text: T.t(animal.notice ? 'showPlace' : 'showOnMap') }));
+        showButton.replaceChildren(h('span', { text: `📍 ${placeText(animal)}` }), h('span', { class: 'mark-place-action', text: T.t(seenBySomebody(animal) && !animal.notice ? 'showOnMap' : 'showPlace') }));
         const meta = h('div', { class: 'mark-meta' },
-            animal.notice ? h('p', { class: 'mark-lost', text: `📅 ${lostText(animal)}` }) : null,
-            // The one time a collected notice holds is when it was put here, until somebody really sees the animal.
-            h('p', { class: 'mark-seen', text: `◷ ${T.t(animal.notice && !(Number(animal.sightingsCount) > 1) ? 'addedHere' : 'lastSeen')} · ${ago(animal.lastSeenAt)}` }), showButton,
+            namedDay(animal) ? h('p', { class: 'mark-lost', text: `📅 ${namedDay(animal)}` }) : null,
+            h('p', { class: 'mark-seen', text: `◷ ${sinceText(animal)}` }), showButton,
             URGENT.has(animal.condition) ? h('p', { class: 'mark-alert', text: `🚨 ${conditionName(animal.condition)}` }) : null);
         const ear = animal.earTipped === true ? 'yes' : animal.earTipped === false ? 'no' : 'unknown';
         const sterile = has(ANSWERS, animal.sterilizationStatus) ? animal.sterilizationStatus : 'unknown';
         const facts = h('dl', { class: 'mark-facts' },
             ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionName(animal.condition)],
                 [T.t('earTippedLabel'), T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), T.t(ANSWERS[sterile])],
-                [T.t('sightingsLabel'), animal.notice && !(Number(animal.sightingsCount) > 1) ? '' : number(Number(animal.sightingsCount) || 0)], [T.t('reporterLabel'), clean(animal.reporterName) || T.t('anonymous')]]
+                [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], [T.t('reporterLabel'), personName(animal.reporterName)]]
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));
         renderSaw();
         deleteButton.textContent = `🗑️ ${T.t('deleteMyAnimal')}`; deleteButton.disabled = deleteBusy;
@@ -781,7 +798,7 @@
         const comments = (Array.isArray(animal.comments) ? animal.comments : []).filter(comment => comment && !hidden.has(comment.id));
         const commentList = comments.length
             ? h('ul', { class: 'mark-comments' }, comments.slice(0, 100).map(comment => h('li', {},
-                h('p', { class: 'mark-comment-head' }, h('strong', { dir: 'auto', text: `${clean(comment.displayName) || T.t('anonymous')}${comment.isMine ? ` · ${T.t('you')}` : ''}` }),
+                h('p', { class: 'mark-comment-head' }, h('strong', { dir: 'auto', text: `${personName(comment.displayName)}${comment.isMine ? ` · ${T.t('you')}` : ''}` }),
                     h('span', { text: ago(comment.createdAt) })),
                 h('p', { class: 'mark-comment-body', dir: 'auto', text: clean(comment.body) }),
                 !comment.isMine && UUID.test(comment.id || '') ? h('button', { type: 'button', class: 'mark-link', text: `🚩 ${T.t('reportComment')}`, onclick: () => openReport('comment', comment.id) }) : null)))
@@ -915,7 +932,7 @@
             const photo = thumb(animal, Boolean(animal.photoUrl) && budget-- > 0);
             return h('li', {}, h('button', { type: 'button', class: 'mark-choice', onclick: () => openAnimal(animal.id) }, photo,
                 h('span', { class: 'mark-choice-text' }, h('strong', { text: `${typeName(animal.type)} · ${statusText(animal)}` }),
-                    h('span', { dir: 'auto', text: clean(animal.description) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) })),
+                    h('span', { dir: 'auto', text: clean(animal.description) }), h('span', { class: 'mark-choice-seen', text: whenText(animal) }), veiled(animal) ? h('span', { text: T.t('photoVeiled') }) : null),
                 h('span', { class: 'mark-chevron', 'aria-hidden': 'true', text: '›' })));
         })));
         if (!members.length) spot.body.append(h('p', { class: 'mark-note', text: marksMap.state === 'ready' ? T.t('emptyFiltered') : T.t('loading') }));
@@ -1039,7 +1056,7 @@
         },
         inView, kinds: () => marksMap.kinds,
         // Used by list.js.
-        wordsAsked, statusText, whenText, isHidden: id => hidden.has(id),
+        wordsAsked, statusText, whenText, veiled, isHidden: id => hidden.has(id),
         // Used by report.js.
         call, deviceId, ensureTerms, writeWithTerms, unknownOutcome, transient, laterText, refusalText, retryAfter, toast, say, h, Layers, sheet, reveal, focusFirst,
         openAnimal, refreshMarks, moveMap, thumb,

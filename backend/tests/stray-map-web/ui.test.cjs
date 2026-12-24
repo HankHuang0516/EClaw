@@ -86,10 +86,11 @@ before(async () => {
         if (status === 201) return res.status(201).json({ success: true, saved: true, id: req.body.id });
         res.status(status).json({ success: false, saved: false, error: 'synthetic' });
     });
-    app.post('/api/aihankapps/stray-map/app/animals/list', express.json(), (req, res, next) => {
+    app.post('/api/aihankapps/stray-map/app/animals/list', express.json(), async (req, res, next) => {
         if (!state.list) return next();
         state.listed.push({ url: req.originalUrl, body: req.body });
-        res.json(state.list(req.body));
+        const answer = await state.list(req.body);
+        return typeof answer === 'number' ? res.status(answer).json({ error: 'upstream_unavailable' }) : res.json(answer);
     });
     app.get('/api/aihankapps/stray-map/app/animals/:id([0-9a-f-]{36})', (req, res, next) => { const found = state.records.find(item => item.id === req.params.id); return found ? res.json({ sightingsCount: 1, photos: [], comments: [], isMine: false, ...found }) : next(); });
     app.all('/api/aihankapps/stray-map/app/animals/view', express.json(), (req, res, next) => {
@@ -706,7 +707,7 @@ test('list: what the map shows, newest first and a page at a time, then the phot
         await page.locator('.chip[data-kind="BIRD"]').click(); await statusIs(page, '這個範圍 15 隻', 'birds'); assert.equal(await text(page, '#older'), '也看以前的協尋（9）');
         await page.locator('.chip[data-kind=""]').click();
         await page.locator('#search').fill('臺北');
-        await statusIs(page, '符合 45 隻', 'a search'); assert.equal(await text(page, '#marks-list-title'), '全世界符合的標註');
+        await statusIs(page, '符合 45 隻', 'a search'); assert.equal(await text(page, '#marks-list-title'), '找到的動物');
         const last = state.listed.at(-1);
         assert.deepEqual([last.body.words, last.body.west, last.url], [[{ text: '台北', types: [] }], undefined, '/api/aihankapps/stray-map/app/animals/list'], 'anywhere, and the words are not in the address');
         await page.locator('#search').fill('no such words');
@@ -715,6 +716,89 @@ test('list: what the map shows, newest first and a page at a time, then the phot
     });
     // A server without the list: the photo cards are the list, as before.
     await withElsewhere([], {}, async ({ page }) => { await page.locator('#show-list').click(); await statusIs(page, '協尋照片 15 隻', 'before'); assert.equal(await page.locator('#marks-list').isVisible(), false); assert.equal(await page.locator('#cards-title').isVisible(), false); });
+});
+const listAnswer = (animals, more = {}) => ({ complete: true, animals, total: animals.length, older: 0, next: null, partial: false, kinds: ['CAT', 'DOG'], refreshSeconds: 60, ...more });
+test('list: an animal whose photo may show an injury says so where its photo would be, and only its own page has the photo', async () => {
+    const secret = `${FLICKR}/65535/54321_0123456789_b.jpg`;
+    const hurt = markAt(25.05, 121.52, 3, { type: 'dog', condition: 'injured', collected: true, sighted: false, notice: false, old: false, city: '台北市', district: '士林區', photoUrl: null, hasSensitivePhoto: true });
+    const plain = markAt(25.06, 121.53, 5, { condition: 'injured', collected: true, sighted: false, notice: false, old: false, photoUrl: null, hasSensitivePhoto: false });
+    for (const [locale, width] of [['zh-TW', 360], ['zh-TW', 1280], ['en-US', 360], ['th-TH', 360], ['vi-VN', 360], ['id-ID', 360], ['ja-JP', 390], ['ko-KR', 390], ['zh-CN', 390]]) await withElsewhere([], { width, height: 800, locale, before: () => {
+        state.whole = () => honestAnswer([hurt, plain]); state.list = () => listAnswer([hurt, plain]);
+        state.records = [{ ...hurt, photos: [{ id: '11111111-1111-4111-8111-111111111111', url: secret, sensitiveContent: true, moderationStatus: 'approved' }] }];
+    } }, async ({ page, flickr }) => {
+        await page.locator('#show-list').click();
+        const tiles = page.locator('#marks-list-grid .card'); await until(async () => await tiles.count() === 2, 'the list');
+        if (locale === 'zh-TW') assert.equal(await tiles.first().locator('.photo-veil').innerText(), '有照片，可能受傷，點開看');
+        assert.ok((await tiles.first().getAttribute('aria-label')).endsWith(await tiles.first().locator('.photo-veil').innerText()));
+        assert.equal(await tiles.first().locator('img').count(), 0); assert.equal(await tiles.nth(1).locator('.photo-veil').count(), 0, 'without a photo it says nothing');
+        // The words are inside their box, and the box inside the picture's place, with room to spare.
+        const room = await tiles.first().evaluate(tile => { const words = tile.querySelector('.photo-veil'), box = words.getBoundingClientRect(), top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); if (top !== words) return { inside: -1, covered: top?.className }; const a = words.getBoundingClientRect(), b = tile.querySelector('.photo').getBoundingClientRect(); return { inside: Math.min(a.left - b.left, b.right - a.right, a.top - b.top, b.bottom - a.bottom), cut: words.scrollWidth > words.clientWidth || words.scrollHeight > words.clientHeight }; });
+        assert.ok(room.inside >= 6 && !room.cut, `${locale} ${width}: ${JSON.stringify(room)}`);
+        await noOverflow(page, `veiled ${locale} ${width}`);
+        assert.deepEqual(flickr, [], 'no photo is asked for');
+        await tiles.first().click(); await page.locator('.mark-reveal').waitFor();
+        assert.equal(await page.locator('.mark-photo-slide.sensitive').count(), 1);
+        if (locale === 'zh-TW') assert.match(await page.locator('.mark-reveal').innerText(), /可能含有受傷畫面/);
+        await page.locator('.mark-reveal').click(); await until(async () => await page.locator('.mark-photo-slide.sensitive').count() === 0, 'shown when asked for');
+        await page.goBack(); await page.waitForTimeout(350); assert.equal(await tiles.count(), 2);
+    });
+});
+test('list: it says that it is reading, or cannot be read; only an answer says that nothing matches', async () => {
+    const found = notice(1, '2026-12-08');
+    const said = page => page.evaluate(() => [document.getElementById('marks-list-empty'), document.getElementById('empty'), document.getElementById('status')].filter(node => node.getClientRects().length).map(node => node.textContent).join('|'));
+    for (const width of [360, 390, 1280]) {
+        const hold = gate();
+        try { await withElsewhere([], { width, height: 800, before: () => { state.whole = () => honestAnswer([found]); state.list = async () => { await hold.until; return listAnswer([found]); }; } }, async ({ page }) => {
+            const tiles = page.locator('#marks-list-grid .card'), empty = page.locator('#marks-list-empty'), again = page.locator('#marks-list-again');
+            await page.locator('#show-list').click();
+            await until(async () => await empty.isVisible(), 'reading'); assert.equal(await empty.innerText(), '正在讀取…'); assert.equal(await again.isVisible(), false);
+            hold.release(); await until(async () => await tiles.count() === 1, 'the answer'); assert.equal(await empty.isVisible(), false);
+            // A search that gets no answer: not "nothing matches", not a number, and not the last question's animals.
+            state.list = () => 502; await page.locator('#search').fill('台北');
+            await until(async () => await again.isVisible(), 'it could not be read');
+            assert.equal(await empty.innerText(), '暫時讀不到，會自動重新讀取。'); assert.equal(await again.innerText(), '現在重新讀取'); assert.equal(await tiles.count(), 0);
+            assert.doesNotMatch(await said(page), /沒有符合|(^|\D)0 隻|符合/); await noOverflow(page, `unread ${width}`);
+            const cards = state.calls; await refresh(page); await until(async () => state.calls > cards, 'the photo cards are read again'); await page.waitForTimeout(400);   // no photo card fits the search, which is not all there is
+            assert.doesNotMatch(await said(page), /沒有符合|(^|\D)0 隻|符合/);
+            const box = await again.boundingBox(); assert.ok(box.height >= 44, 'large enough to press');
+            // Pressed, it reads at once; left alone, it reads by itself.
+            state.list = () => listAnswer([found]); await again.click(); await until(async () => await tiles.count() === 1, 'pressed');
+            assert.equal(await again.isVisible(), false); await until(async () => /符合 1 隻/.test(await text(page, '#status')), 'the number');
+            state.list = () => 502; await page.locator('#search').fill('台中'); await until(async () => await again.isVisible(), 'again unread');
+            state.list = () => listAnswer([]); await until(async () => await empty.innerText() === '沒有符合的動物。', 'by itself, and now it is known that there is none', 9000);
+            assert.equal(await again.isVisible(), false); assert.match(await said(page), /符合 0 隻/);
+            // A later read of the same question that fails takes nothing off the screen.
+            state.list = () => listAnswer([found], { refreshSeconds: 3 }); await page.locator('#search').fill('台北'); await until(async () => await tiles.count() === 1, 'found');
+            const reads = state.listed.length; state.list = () => 502; await until(async () => state.listed.length > reads, 'read again', 9000); await page.waitForTimeout(200);
+            assert.equal(await tiles.count(), 1); assert.equal(await again.isVisible(), false);
+        }); } finally { hold.release(); }   // a check that fails first must not leave the server waiting
+    }
+});
+test('when: "last seen" is written only of a sighting; what was copied says the day in its words or when it was put here, and nobody is called Anonymous', async () => {
+    const twoWeeks = new Date(Date.now() - 14 * 86400000).toISOString(), base = { collected: true, sighted: false, notice: false, old: false, status: 'recently_seen', lastSeenAt: twoWeeks, city: '台北市', district: '南港區', reporterName: 'Anonymous', photoUrl: null };
+    const cases = [
+        [markAt(25.01, 121.51, 1, { ...base }), '整理上網 · 2 週前', ['◷ 整理上網 · 2 週前'], '不確定'],
+        [markAt(25.02, 121.52, 2, { ...base, writtenDay: '09-02' }), '原文日期 9月2日（沒寫年份）', ['📅 原文日期 9月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '不確定'],
+        [markAt(25.03, 121.53, 3, { ...base, writtenDate: '2026-12-15' }), '原文日期 2026-12-15', ['📅 原文日期 2026-12-15', '◷ 整理上網 · 2 週前'], '最近出沒'],
+        [markAt(25.04, 121.54, 4, { ...base, notice: true, lostDate: '2026-12-01' }), '走失日期 2026-12-01', ['📅 走失日期 2026-12-01', '◷ 整理上網 · 2 週前'], '最近的協尋'],
+        [markAt(25.05, 121.55, 5, { ...base, sighted: true }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
+        [markAt(25.06, 121.56, 6, { ...base, collected: false, sighted: true, reporterName: '小美' }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
+        // An App API that does not say: as before.
+        [markAt(25.07, 121.57, 7, { ...base, collected: undefined, sighted: undefined }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
+    ], animals = cases.map(([animal]) => animal);
+    await withElsewhere([], { before: () => { state.whole = () => honestAnswer(animals); state.list = () => listAnswer(animals); state.records = animals.map(animal => ({ ...animal, comments: [{ id: '22222222-2222-4222-8222-222222222222', displayName: 'Anonymous', body: '看到了', createdAt: twoWeeks }] })); } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        const tiles = page.locator('#marks-list-grid .card'); await until(async () => await tiles.count() === cases.length, 'the list');
+        for (const [index, [animal, when, lines, status]] of cases.entries()) {
+            assert.equal(await tiles.nth(index).locator('.card-when').innerText(), when);
+            await tiles.nth(index).click(); const meta = page.locator('.mark-meta'); await meta.waitFor();
+            const facts = await page.locator('.mark-facts').innerText(), sheet = await page.locator('.sheet-body:visible').last().innerText();
+            assert.deepEqual((await meta.innerText()).split('\n').map(line => line.trim()).filter(line => /^[📅◷]/u.test(line)), lines);
+            assert.ok(facts.includes(status), `${when}: ${facts}`); assert.ok(facts.includes(animal.reporterName === 'Anonymous' ? '匿名' : '小美')); assert.doesNotMatch(sheet, /Anonymous/i);
+            assert.equal((await meta.innerText()).includes('最後目擊位置'), when.startsWith('最後目擊'));
+            await page.goBack(); await meta.waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
+        }
+    });
 });
 test('kinds: birds and others can be chosen when the map has them, and the controls fit in every language', async () => {
     for (const width of [360, 1280]) for (const [locale, timezone] of [['zh-TW', 'Asia/Taipei'], ['en-US', 'Asia/Taipei'], ['ja-JP', 'Asia/Taipei'], ['ko-KR', 'Asia/Taipei'], ['th-TH', 'Asia/Taipei'], ['vi-VN', 'Asia/Taipei'], ['id-ID', 'Asia/Taipei'], ['zh-CN', 'Asia/Taipei']]) await withElsewhere([], { width, height: 800, locale, timezone, before: () => { state.whole = () => honestAnswer([notice(1, '2026-12-08')], { older: 3167, animals: [notice(1, '2026-12-08')], cells: [cell('o', 24, 121, 3167, { old: true })] }); } }, async ({ page }) => {
@@ -1416,8 +1500,7 @@ test('an outage keeps current cards, says since when, and the page reads again b
     try {
         await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
         state.down = true; await refresh(page);
-        await page.waitForFunction(() => /連不上/.test(document.getElementById('status').textContent));
-        assert.match(await text(page, '#status'), /^協尋照片 123 隻 · \d{2}:\d{2} 起連不上，會自動重新讀取$/);
+        await until(async () => /^協尋照片 123 隻 · \d{2}:\d{2} 起連不上，會自動重新讀取$/.test(await text(page, '#status')), 'the cards are kept, and since when they could not be read');
         assert.doesNotMatch(await text(page, 'body'), /重試|稍後再試|再試一次/);
         assert.equal(await page.locator('#cards .card').count(), 30);
         // A photo that is still listed is shown as usual; nothing calls it removed because the connection is down.

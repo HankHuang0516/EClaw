@@ -176,11 +176,14 @@ describe('old and new apart, words and pages', () => {
         expect([count(false), count(true)]).toEqual([135, 75]);
         expect(taiwan.kinds).toEqual(['DOG', 'CAT']);
         const reads = source.reads.length;
-        // The list: newest first, page by page, the old ones only when asked for and after the others, all without reading more.
+        // The list: those with a photo first, then newest first, page by page, the old ones only when asked for, all without reading more.
         const box = { west: 118, south: 21, east: 123, north: 26 }, all = [];
         for (let offset = 0; offset !== null;) { const page = await index.list({ box, offset, limit: 40 }); expect([page.total, page.older]).toEqual([135, 75]); all.push(...page.animals); offset = page.next; }
         expect(new Set(all.map(animal => animal.id)).size).toBe(135); expect(all.every(animal => !animal.old)).toBe(true);
-        expect(all.at(-1)).toMatchObject({ id: uuid(1), lostDate: ago(source.clock, 3) });   // lost three days ago, though stored last as seen
+        const split = all.findIndex(animal => !animal.photoUrl), order = all.map(animal => (animal.lostDate ? Date.parse(animal.lostDate) : Date.parse(animal.lastSeenAt)));
+        expect(split).toBe(105); expect(all.slice(split).every(animal => !animal.photoUrl)).toBe(true);
+        for (const part of [order.slice(0, split), order.slice(split)]) expect(part).toEqual([...part].sort((a, b) => b - a));
+        expect(all[split - 1]).toMatchObject({ id: uuid(1), lostDate: ago(source.clock, 3) });   // lost three days ago, though stored last as seen
         const everything = await index.list({ box, old: true, limit: 300 });
         expect(everything.animals).toHaveLength(210); expect(everything.animals.at(-1)).toMatchObject({ old: true, lostDate: '2016-06-25', description: '2016年6月25日在臺北市中正路走失' });
         // Words are looked for in what is shown, 臺 and 台 are one, and a word may be the name of a kind.
@@ -192,6 +195,15 @@ describe('old and new apart, words and pages', () => {
         const map = await index.view({ ...TAIWAN, words: [{ text: 'taipei', types: [] }] });
         expect([map.total, map.older, map.world]).toEqual([0, 0, 0]);
         expect(source.reads.length).toBe(reads);
+    });
+    test('an animal whose only photo is blurred counts as one with a photo, and neither the list nor the map is given its address', async () => {
+        const source = sourceOf(everyAnimal().slice(150, 160)), index = createIndex({ ...FAST, read: source.read, now: () => source.clock });
+        source.animals.forEach((animal, n) => Object.assign(animal, { collected: true, sighted: false, hasSensitivePhoto: n === 0, photoUrl: n === 4 ? 'https://live.staticflickr.com/1/4_abcdef_q.jpg' : null, description: n === 1 ? '2026年11月2日目擊' : '街貓' }));
+        const { animals } = await until(async () => { const page = await index.list({}); return page.complete && page; });
+        expect(animals.map(animal => animal.id)).toEqual([155, 151, 160, 159, 158, 157, 156, 154, 153, 152].map(uuid));
+        expect(animals[1]).toMatchObject({ hasSensitivePhoto: true, photoUrl: null, collected: true, sighted: false });
+        const { animals: far } = await index.view(ALL);
+        expect(far.find(animal => animal.id === uuid(151))).toMatchObject({ hasSensitivePhoto: true, photoUrl: null }); expect(far.find(animal => animal.id === uuid(152))).toMatchObject({ writtenDate: '2026-11-02', sighted: false });
     });
 });
 

@@ -336,7 +336,9 @@
     function countParts() {
         const cards = [filtering() ? T.t('countFiltered', { count: number(filtered.length), total: number(items.length) }) : T.t('photosCount', { count: countText(items.length) })];
         const list = mode === 'list' ? window.StrayMapList?.state() : null;
-        if (list?.waiting && lastListCounts) return lastListCounts;   // for the moment until this question is answered
+        if (list?.phase === 'loading' && lastListCounts && !list.late) return lastListCounts;   // for the moment until this question is answered
+        // No number for what is not known; that it cannot be read, the list says itself.
+        if (list?.phase === 'loading' || list?.phase === 'failed') return [...(filtered.length ? [T.t('photosCount', { count: countText(filtered.length) })] : []), ...(list.phase === 'loading' ? [T.t('loading')] : [])];
         if (list?.known) {
             const parts = [];
             if (filters.search.trim()) parts.push(T.t('foundCount', { count: countText(list.total) }));
@@ -387,7 +389,7 @@
         sync(el.cards, filtered.slice(0, shown), gridCard);
         el.empty.hidden = filtered.length > 0 || !lastUpdated || unknownList();
         el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
-        if (window.StrayMapList?.state().known) el.empty.hidden = true;   // the list above says it
+        if (window.StrayMapList?.state().phase) el.empty.hidden = true;   // the list above says it, and only once it knows
         el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && manualPages < MAX_PAGES);
         el.more.disabled = reading;
     }
@@ -1047,10 +1049,11 @@
         save();
     });
     if ('IntersectionObserver' in window) {
-        new IntersectionObserver(entries => {
+        new IntersectionObserver((entries, observer) => {
             if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
-            // What was seen may be from before the photos were laid out: only an end that is near now asks for more.
-            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) return;
+            // What was seen may be from before the photos were laid out: only an end that is near now asks for more. It is
+            // watched from anew, because an end that comes near again before the next look would not count as a change.
+            if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) { observer.unobserve(el.sentinel); observer.observe(el.sentinel); return; }
             if (shown >= filtered.length) { loadMore(); return; }
             shown += GRID_BATCH;
             // Cards the visitor has scrolled to are cards they asked for: later reads keep bringing that many.
