@@ -75,8 +75,10 @@ async function createStore(pool, { env, config, policy } = {}) {
     return mismatches;
   }
   await reconcileEntries();
+  if (halted) await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
+    [env, 'reconcile_halt_startup', 'system', JSON.stringify(halted.mismatches), env]);
 
-  async function persist(actor = 'system', action = 'mutate', reason = null, sourceId = null) {
+  async function persistOnce(actor = 'system', action = 'mutate', reason = null, sourceId = null) {
     if (halted) throw new Error('halted: ' + halted.reason + ' (approvals stopped, alert duty)');
     const client = await pool.connect();
     const nextVersion = version + 1;
@@ -107,19 +109,25 @@ async function createStore(pool, { env, config, policy } = {}) {
       return { ok: true, version };
     } catch (err) {
       try { await client.query('ROLLBACK'); } catch (_) {}
-      // Candidate isolation: discard uncommitted in-memory state, reload DB truth.
+      client.release();
+      // Release before reload/audit so pool max=1 cannot deadlock.
       const { rows } = await pool.query('SELECT state, version FROM muse_coop_state WHERE env=$1', [env]);
       version = rows.length ? Number(rows[0].version) : 0;
       coop = createCoop(rows.length ? JSON.stringify(rows[0].state) : undefined, config);
       committedState = rows.length ? JSON.stringify(rows[0].state) : null;
-      if (/halted/.test(err.message)) {
-        try { await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
-          [env, 'reconcile_halt', actor, err.message, sourceId]); } catch (_) {}
-      }
+      if (/halted/.test(err.message))
+        await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',
+          [env, 'reconcile_halt', actor, err.message, sourceId]);
       throw err;
-    } finally { client.release(); }
+    } finally { try { client.release(); } catch (_) {} }
   }
 
+  let persistQueue = Promise.resolve();
+  function persist(actor, action, reason, sourceId) {
+    const run = persistQueue.then(() => persistOnce(actor, action, reason, sourceId));
+    persistQueue = run.catch(() => {});
+    return run;
+  }
   // Monthly +30, Asia/Taipei month, once per active member; rerun/restart safe
   // (grantMonthly duplicate_period + unique idempotency key). New member who
   // joined this month also gets monthly (join 30 + monthly 30 stack) — flagged
