@@ -5,7 +5,7 @@
   var required = {
     version: 'string', updatedAt: 'string',
     joinPoints: 'number', monthlyPoints: 'number', stackJoinMonth: 'boolean',
-    postCost: 'number', feedbackPoints: 'number', reviewersNeeded: 'number',
+    postCost: 'number', feedbackPoints: 'number',
     pointsCarryOver: 'boolean', firstPauseDays: 'number', appealDays: 'number',
     exitPointsVoid: 'boolean', leaderboardRemoveSameDay: 'boolean',
     ledgerKeepMonths: 'number', maxFeedbackPerDay: 'number',
