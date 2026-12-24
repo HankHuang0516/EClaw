@@ -78,6 +78,12 @@
 .task-attachment{display:grid;gap:4px;padding:6px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel-2);color:var(--ink);font-size:12px;text-decoration:none;overflow-wrap:anywhere}
 .task-attachment img{display:block;width:100%;height:96px;object-fit:cover;border-radius:5px;background:var(--panel)}
 .task-attachment:hover{text-decoration:underline}
+.task-video-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:8px 0}
+.task-video{display:grid;align-content:start;gap:6px;min-width:0;margin:0;padding:8px;border:1px solid var(--line-2);border-radius:8px;background:var(--panel-2)}
+.task-video video{display:block;width:100%;aspect-ratio:9/16;object-fit:contain;border-radius:5px;background:#142b31}
+.task-video figcaption{display:grid;gap:2px;font-size:12px;overflow-wrap:anywhere}
+.task-video figcaption span{color:var(--ink-3)}
+.task-video-more{margin:0 0 8px}
 .task-quote-id{border:1px solid var(--line-2);background:var(--panel);color:var(--ink-2);border-radius:999px;padding:1px 8px;font-size:12px;font-weight:700;cursor:pointer;min-height:32px;margin-inline-start:6px}
 .task-quote-id:hover{color:var(--ink)}
 .task-tags .task-quote-id{margin-inline-start:0}

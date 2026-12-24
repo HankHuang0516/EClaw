@@ -73,20 +73,38 @@ function fakePool(initial = {}) {
             return rows([...last].map(([actor, at]) => ({ actor, last_at: at })));
         }
         if (sql.startsWith('INSERT INTO aihankapps_hub_task_attachments')) {
-            const [taskId, filename, mime, size, bytes, uploadedBy] = args;
+            const [taskId, filename, mime, size, bytes, uploadedBy, sha256] = args;
             const row = { id: attachments.length + 1, task_id: taskId, filename, mime, size,
-                data: bytes, uploaded_by: uploadedBy, created_at: new Date(EPOCH) };
+                data: bytes, uploaded_by: uploadedBy, created_at: new Date(EPOCH), sha256, removed_at: null };
             attachments.push(row);
             const { data: _bytes, ...meta } = row;
             return rows([meta]);
         }
         if (sql.startsWith('SELECT COUNT(*)::int AS n')) {
-            const mine = attachments.filter(row => row.task_id === args[0] && (!sql.includes('data IS NOT NULL') || row.data));
+            // Pictures and clips are counted apart, and only when the real SQL says so.
+            const mine = attachments.filter(row => row.task_id === args[0] && (!sql.includes('data IS NOT NULL') || row.data) &&
+                (!sql.includes('data IS NULL') || !row.data) && (!sql.includes("mime = 'video/mp4'") || row.mime === 'video/mp4') &&
+                (!sql.includes("mime <> 'video/mp4'") || row.mime !== 'video/mp4'));
             return rows([{ n: mine.length, total: mine.reduce((sum, row) => sum + row.size, 0) }]);
         }
+        if (sql.startsWith('SELECT substring(data FROM $2::int FOR $3::int) AS part')) {
+            const row = attachments.find(item => item.id === args[0]);
+            if (!row) return empty();
+            state.pieces = [...(state.pieces || []), args[2]];
+            return rows([{ part: row.data ? Buffer.from(row.data).subarray(args[1] - 1, args[1] - 1 + args[2]) : null }]);
+        }
+        if (sql.startsWith('SELECT id, uploaded_by FROM aihankapps_hub_task_attachments WHERE task_id = $1 AND sha256 = $2')) {
+            return rows(attachments.filter(row => row.task_id === args[0] && row.sha256 === args[1] && row.mime === 'video/mp4'));
+        }
+        if (sql.includes('data IS NOT NULL AS stored')) {
+            if (!sql.includes("mime = 'video/mp4'")) throw new Error('Expected clips only');
+            return rows(attachments.filter(row => row.task_id === args[0] && row.id === args[1] && row.mime === 'video/mp4')
+                .map(({ data: bytes, ...meta }) => ({ ...meta, stored: !!bytes })));
+        }
         if (sql.includes('FROM aihankapps_hub_task_attachments')) {
+            const noCleared = sql.includes("(mime <> 'video/mp4' OR data IS NOT NULL)");
             const found = attachments.filter(row => row.task_id === args[0] &&
-                (args[1] === undefined || row.id === args[1]));
+                (args[1] === undefined || row.id === args[1]) && !(noCleared && row.mime === 'video/mp4' && !row.data));
             return rows(sql.includes(', data,') ? found : found.map(({ data: _bytes, ...meta }) => meta));
         }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks WHERE created_by = $1 AND title = $2')) {
@@ -988,6 +1006,181 @@ describe('#49 hub gaps: coding takeover, verify lane, attachments', () => {
         while (rows.length < tasks.ATTACHMENT_ROUTINE_MAX_COUNT) rows.push({ ...rows[0], id: rows.length + 1 });
         const res = await upload(client, 1, OWN, shot()).expect(409);
         expect(res.body.detail).toMatchObject({ reason: 'attachment_limit', limit: tasks.ATTACHMENT_ROUTINE_MAX_COUNT });
+    });
+
+    describe('clips on routine cards (2026-12-24)', () => {
+        const video = require('../../hub-task-video');
+        const box = (type, payload = Buffer.alloc(0)) => {
+            const head = Buffer.alloc(8);
+            head.writeUInt32BE(8 + payload.length); head.write(type, 4, 'latin1');
+            return Buffer.concat([head, payload]);
+        };
+        const clip = (body = 'frames', brand = 'isom') => Buffer.concat([box('ftyp', Buffer.from(brand + '\0\0\0\0' + brand)),
+            box('moov', Buffer.from('index')), box('mdat', Buffer.isBuffer(body) ? body : Buffer.from(body))]);
+        const film = (bytes = clip(), filename = 'clip.mp4', mime = 'video/mp4') => ({ bytes, filename, mime });
+        const routineCard = async options => {
+            const result = await claimedCard(options);
+            result.pool.data.tasks[0].routine = true;
+            return result;
+        };
+        const read = (client, id = 1, headers = {}) => client.get(API + '/1/attachments/' + id).set({ ...bearer('duet-ro'), ...headers })
+            .buffer(true).parse((res, callback) => {
+                const chunks = [];
+                res.on('data', chunk => chunks.push(chunk));
+                res.on('end', () => callback(null, Buffer.concat(chunks)));
+            });
+        const errorOf = async (req, status) => { const { body } = await req.expect(status); return [body.error, body.detail]; };
+
+        test('a routine card takes an .mp4 as it is; any other card refuses it and says why', async () => {
+            const { client, pool } = await claimedCard();
+            const [code, detail] = await errorOf(upload(client, 1, OWN, film()), 409);
+            expect([code, detail.reason]).toEqual(['TASK_VIDEO_ROUTINE_ONLY', 'not_a_routine_card']);
+            expect(detail.hint).toContain('#1 不是例行卡');
+            expect(pool.data.attachments).toHaveLength(0);
+            pool.data.tasks[0].routine = true;
+            const created = await upload(client, 1, OTHER, film()).expect(201);
+            expect(created.body.attachment).toMatchObject({ id: 1, filename: 'clip.mp4', mime: 'video/mp4', size: clip().length, uploadedBy: OTHER });
+            expect(Buffer.from(pool.data.attachments[0].data).equals(clip())).toBe(true);
+            // same people as pictures
+            for (const actor of ['duet-ro', 'console', 'dot']) await upload(client, 1, actor, film(clip(actor))).expect(403);
+        });
+
+        test('only a whole mp4 counts, whatever the name and Content-Type say', async () => {
+            const { client, pool } = await routineCard();
+            const whole = clip('x'.repeat(500));
+            const cases = [
+                [film(Buffer.from('<html><script>alert(1)</script></html>')), 'not_mp4'],
+                [film(png), 'not_mp4'],
+                [film(clip('x', 'qt  ')), 'not_mp4'],
+                [film(clip('x', 'heic')), 'not_mp4'],
+                [film(whole.subarray(0, whole.length - 100)), 'incomplete_mp4'],
+                [film(Buffer.from(whole.filter(byte => byte !== 0))), 'incomplete_mp4'], // what curl -d @clip.mp4 sends
+                [film(Buffer.concat([box('ftyp', Buffer.from('isom\0\0\0\0')), box('mdat', Buffer.from('frames'))])), 'incomplete_mp4'],
+                [film(whole, 'clip.mov'), 'video_filename'],
+                [film(whole, 'clip.mp4', 'video/quicktime'), 'unsupported_type'],
+                [film(whole, 'clip.mp4', 'application/octet-stream'), 'unsupported_type'],
+            ];
+            for (const [body, reason] of cases) {
+                const [code, detail] = await errorOf(upload(client, 1, OWN, body), 400);
+                expect([code, detail.reason]).toEqual(['TASK_ATTACHMENT_TYPE', reason]);
+                expect(detail.hint).toMatch(/mp4/);
+            }
+            await upload(client, 1, OWN, film(whole, 'clip.png', 'image/png')).expect(400);
+            // shared with the alert images, which stay pictures only
+            expect(() => tasks.attachmentInput('clip.mp4', 'video/mp4', whole)).toThrow('TASK_ATTACHMENT_TYPE');
+            expect(pool.data.attachments).toHaveLength(0);
+        });
+
+        test('6 MB each: at the limit goes in, one byte more is refused before the card is touched; pictures keep 2 MB', async () => {
+            const { client, pool } = await routineCard({ globalJson: true });
+            const overhead = clip('').length;
+            await upload(client, 1, OWN, film(clip(Buffer.alloc(video.VIDEO_MAX_BYTES - overhead)))).expect(201);
+            const [code, detail] = await errorOf(upload(client, 1, OWN, film(clip(Buffer.alloc(video.VIDEO_MAX_BYTES - overhead + 1)))), 413);
+            expect(code).toBe('TASK_ATTACHMENT_SIZE');
+            expect(detail).toMatchObject({ reason: 'video_too_large', limit: 6 * 1024 * 1024 });
+            expect(detail.hint).toContain('最多 6 MB');
+            const big = Buffer.alloc(tasks.ATTACHMENT_MAX_BYTES + 1); png.copy(big);
+            await upload(client, 1, OWN, shot(big)).expect(413);
+            expect(pool.data.attachments).toHaveLength(1);
+        });
+
+        test('the same clip twice on a card: 409 with the first attachment, also after it was cleared', async () => {
+            const { client, pool } = await routineCard();
+            await upload(client, 1, OWN, film()).expect(201);
+            const [code, detail] = await errorOf(upload(client, 1, OTHER, film(clip(), 'renamed.mp4')), 409);
+            expect(code).toBe('TASK_VIDEO_DUPLICATE');
+            expect(detail).toMatchObject({ attachmentId: 1, uploadedBy: OWN });
+            expect(detail.hint).toContain('已經交過了，是附件 #1');
+            Object.assign(pool.data.attachments[0], { data: null, removed_at: new Date(EPOCH) });
+            await upload(client, 1, OWN, film()).expect(409);
+            await upload(client, 1, OWN, film(clip('another'))).expect(201);
+            pool.data.tasks.push({ ...pool.data.tasks[0], id: 2 });
+            await upload(client, 2, OWN, film()).expect(201);
+        });
+
+        test('300 clips or 900 MB still in the database; clips and pictures do not use up each other', async () => {
+            const { client, pool } = await routineCard();
+            await upload(client, 1, OWN, film()).expect(201);
+            const rows = () => pool.data.attachments; // replaced by every commit
+            while (rows().length < video.VIDEO_MAX_COUNT) rows().push({ ...rows()[0], id: rows().length + 1, sha256: 'other' + rows().length });
+            const [code, detail] = await errorOf(upload(client, 1, OWN, film(clip('new'))), 409);
+            expect(code).toBe('TASK_ATTACHMENT_LIMIT');
+            expect(detail).toMatchObject({ reason: 'video_limit', limit: 300, current: 300 });
+            expect(detail.hint).toContain('300 支');
+            await upload(client, 1, OWN, shot()).expect(201); // 300 clips on the card, pictures still fit
+            Object.assign(rows()[5], { data: null, removed_at: new Date(EPOCH) });
+            await upload(client, 1, OWN, film(clip('new'))).expect(201); // a cleared clip gives its place back
+            rows().splice(0, rows().length - 1); // only the clip just sent is left
+            rows()[0].size = video.VIDEO_MAX_TOTAL_BYTES - clip('last').length;
+            await upload(client, 1, OWN, film(clip('last'))).expect(201);
+            const [, full] = await errorOf(upload(client, 1, OWN, film(clip('over'))), 409);
+            expect(full).toMatchObject({ reason: 'video_total_limit', limit: 900 * 1024 * 1024 });
+            await upload(client, 1, OWN, shot()).expect(201); // the 40 MB of pictures is counted apart
+        });
+
+        test('plays in ranges, read in small pieces, only for people who can see the card', async () => {
+            const { client, pool } = await routineCard();
+            const body = Buffer.alloc(1300 * 1024, 7); body.write('tail', body.length - 4);
+            const whole = clip(body);
+            await upload(client, 1, OWN, film(whole)).expect(201);
+            const all = await read(client).expect(200);
+            expect(all.headers).toMatchObject({ 'content-type': 'video/mp4', 'content-length': String(whole.length),
+                'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
+            expect(all.body.equals(whole)).toBe(true);
+            expect(pool.data.pieces).toHaveLength(3);
+            expect(Math.max(...pool.data.pieces)).toBeLessThanOrEqual(video.VIDEO_CHUNK_BYTES);
+            const last = whole.length - 1;
+            for (const [range, from, to] of [['bytes=0-1', 0, 1], ['bytes=600000-', 600000, last], ['bytes=-4', last - 3, last], ['bytes=10-99999999', 10, last]]) {
+                const part = await read(client, 1, { Range: range }).expect(206);
+                expect(part.headers).toMatchObject({ 'content-range': `bytes ${from}-${to}/${whole.length}`, 'content-length': String(to - from + 1) });
+                expect(part.body.equals(whole.subarray(from, to + 1))).toBe(true);
+            }
+            const outside = await read(client, 1, { Range: 'bytes=99999999-' }).expect(416);
+            expect(outside.headers['content-range']).toBe('bytes */' + whole.length);
+            await read(client, 1, { Range: 'nonsense' }).expect(200);
+            const head = await client.head(API + '/1/attachments/1').set(bearer('duet-ro')).expect(200);
+            expect(head.headers['content-length']).toBe(String(whole.length));
+            await client.get(API + '/1/attachments/1').expect(401);
+            await client.get(API + '/1/attachments/1').set('Range', 'bytes=0-1').expect(401);
+            await client.get(API + '/2/attachments/1').set(bearer(OWN)).expect(404);
+        });
+
+        test('cleared after 3 days: 410 in plain words, off the card, still in the list of what was handed in', async () => {
+            const { client, pool } = await routineCard();
+            await upload(client, 1, OWN, film()).expect(201);
+            await upload(client, 1, OWN, film(clip('two'), 'two.mp4')).expect(201);
+            await upload(client, 1, OWN, shot()).expect(201);
+            Object.assign(pool.data.attachments[0], { data: null, removed_at: new Date(EPOCH) });
+            Object.assign(pool.data.attachments[2], { data: null, archive_id: '9' }); // a picture on Flickr stays on the card
+            for (const headers of [{}, { Range: 'bytes=0-1' }]) {
+                const res = await client.get(API + '/1/attachments/1').set({ ...bearer(OWN), ...headers }).expect(410);
+                expect(res.body).toMatchObject({ error: 'TASK_ATTACHMENT_EXPIRED', detail: { hint: expect.stringContaining('滿 3 天') } });
+            }
+            const card = (await detail(client, 1).expect(200)).body;
+            expect(card.attachments.map(row => row.id)).toEqual([2, 3]);
+            expect(card.clearedVideos).toBe(1);
+            const listed = (await client.get(API + '/1/attachments').set(bearer(OWN)).expect(200)).body.attachments;
+            expect(listed.map(row => [row.id, row.uploadedBy, row.removedAt])).toEqual([[1, OWN, EPOCH], [2, OWN, undefined], [3, OWN, undefined]]);
+        });
+
+        test('at most 3 clips are read at a time; the rest wait, and leaving gives the place back', async () => {
+            const { EventEmitter } = require('events');
+            const enter = video.uploadGate(3, 50), res = () => new EventEmitter();
+            const inside = [res(), res(), res()], state = {};
+            expect(await Promise.all(inside.map(enter))).toEqual([true, true, true]);
+            const next = res(), gone = res(), late = res();
+            const waits = Promise.all([enter(next).then(ok => { state.next = ok; }), enter(gone).then(ok => { state.gone = ok; }), enter(late).then(ok => { state.late = ok; })]);
+            await Promise.resolve();
+            expect(state).toEqual({});
+            gone.emit('close'); // left while waiting: must not use up a place later
+            inside[0].emit('close');
+            await waits;
+            expect(state).toEqual({ next: true, gone: false, late: false }); // late waited too long
+            inside[1].emit('close'); inside[2].emit('close'); next.emit('close');
+            expect(await Promise.all([res(), res(), res()].map(enter))).toEqual([true, true, true]);
+            // left before it got here: 'close' will not come again, so it must not take the free place
+            expect(await video.uploadGate(1, 50)(Object.assign(res(), { destroyed: true }))).toBe(false);
+        });
     });
 });
 

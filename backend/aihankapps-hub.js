@@ -140,7 +140,7 @@ try { registerPageAssets(PAGE_FILES, fs.readdirSync(PAGE_DIR)); } catch (error) 
 const CONTENT_SECURITY_POLICY = [
     "default-src 'none'", "base-uri 'none'", "object-src 'none'", "frame-ancestors 'self'", "frame-src 'self'", "form-action 'none'",
     "worker-src 'none'", "script-src 'self'", "script-src-attr 'none'", "style-src 'self' https://fonts.googleapis.com",
-    "style-src-attr 'unsafe-inline'", 'font-src https://fonts.gstatic.com', "img-src 'self' data: https:", "connect-src 'self'",
+    "style-src-attr 'unsafe-inline'", 'font-src https://fonts.gstatic.com', "img-src 'self' data: https:", "media-src 'self'", "connect-src 'self'",
 ].join('; ');
 const PASSCODE_LOGIN_PAGE = '<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="robots" content="noindex"><title>管理中樞登入 · AiHankApps</title></head><body><main><h1>管理中樞</h1>'

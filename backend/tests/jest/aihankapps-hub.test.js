@@ -197,6 +197,7 @@ describe('admin hub: who gets in', () => {
         expect(page.headers['x-content-type-options']).toBe('nosniff');
         expect(page.headers['x-frame-options']).toBe('SAMEORIGIN');
         expect(page.headers['content-security-policy']).toBe(hub.CONTENT_SECURITY_POLICY);
+        expect(hub.CONTENT_SECURITY_POLICY).toContain("media-src 'self'"); // clips on routine cards play in the page
         expect(page.headers.vary).toMatch(/Cookie/);
         for (const [file, type] of Object.entries(hub.PAGE_FILES)) {
             const res = await as((await request(app)).get('/AiHankApps/hub/' + file), 'admin');

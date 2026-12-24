@@ -3,7 +3,7 @@
 
 // hub-task — muse 從雲端操作中樞任務看板的小指令（看板 #49）。
 // 用法：
-//   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>
+//   node tools/aihankapps-hub/hub-task.js attach <任務編號> <檔案.png|jpg|webp>  （例行卡另外收 .mp4，單檔最多 6 MB，只留 3 天）
 //   node tools/aihankapps-hub/hub-task.js create <任務.json>
 //   node tools/aihankapps-hub/hub-task.js pr-url <任務編號> <GitHub PR 網址>  （審查中／驗證中／等驗收補掛新 PR 或第二支 PR，看板 #135／#143）
 // create 的 JSON 檔格式同建卡 API：title、requirements、acceptance、kind（code／ops／verify／other），
@@ -18,8 +18,9 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+const TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4' };
 const MAX_BYTES = 2 * 1024 * 1024;
+const VIDEO_MAX_BYTES = 6 * 1024 * 1024;
 
 function fail(message) {
     console.error('hub-task: ' + message);
@@ -65,11 +66,12 @@ function attach(taskId, file) {
     if (!/^\d+$/.test(taskId || '')) fail('用法：hub-task attach <任務編號> <檔案.png|jpg|webp>');
     const filename = path.basename(file || '');
     const mime = TYPES[path.extname(filename).toLowerCase()];
-    if (!mime) fail('只收 png／jpg／webp：' + filename);
+    if (!mime) fail('只收 png／jpg／webp，例行卡另外收 mp4：' + filename);
+    const isVideo = mime === 'video/mp4';
     let stat;
     try { stat = fs.statSync(file); } catch (_) { fail('讀不到檔案：' + file); }
     if (!stat.isFile() || stat.size === 0) fail('檔案是空的：' + file);
-    if (stat.size > MAX_BYTES) fail('圖片太大，單張最多 2 MB：' + filename);
+    if (stat.size > (isVideo ? VIDEO_MAX_BYTES : MAX_BYTES)) fail(isVideo ? '影片太大，單檔最多 6 MB：' + filename : '圖片太大，單張最多 2 MB：' + filename);
     const passcodeFile = process.env.HUB_TASK_PASSCODE_FILE ||
         path.join(os.homedir(), '.aihankapps-hub', 'passcode');
     const passcode = fs.readFileSync(passcodeFile, 'utf8').trim();
@@ -89,7 +91,8 @@ function attach(taskId, file) {
     let body = null;
     try { body = JSON.parse(result.stdout); } catch (_) { /* reported below */ }
     if (result.status !== 0 || !body || body.success !== true) {
-        fail('上傳失敗（curl ' + result.status + '）：' + ((body && body.error) || result.stderr.trim() || '未知錯誤'));
+        const hint = body && body.detail && body.detail.hint;
+        fail('上傳失敗（curl ' + result.status + '）：' + ((body && body.error) || result.stderr.trim() || '未知錯誤') + (hint ? '：' + hint : ''));
     }
     const a = body.attachment;
     console.log('已附到看板 #' + taskId + '：' + a.filename + '（' + a.mime + '，' + a.size + ' bytes）' + a.url);
