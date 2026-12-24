@@ -63,6 +63,11 @@ test('report index cache-busts immutable data with the validated content hash', 
     '<script src="./data.js?v=new456"></script>',
   );
   assert.throws(() => versionReportIndex('<script src="./other.js"></script>', 'abc123'), /missing/);
+  assert.equal(
+    versionReportIndex('<script src="./data.js?v=old"></script><script src="./report-view.js"></script>', 'new456', 'view789'),
+    '<script src="./data.js?v=new456"></script><script src="./report-view.js?v=view789"></script>',
+  );
+  assert.throws(() => versionReportIndex('<script src="./data.js"></script>', 'abc123', 'view789'), /missing the report-view.js/);
 });
 test('published catalog mode needs current collections but not a same-day store catalog sync', () => {
   const day = '2026-11-11', now = '2026-11-11T02:00:00Z';
