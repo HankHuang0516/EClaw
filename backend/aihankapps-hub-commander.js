@@ -979,7 +979,11 @@ async function readAgents(pool, actor) {
 // only by the current holder via POST, and never enters the chat. Before the
 // first field write, read falls back to the latest legacy chat report; once the
 // field exists, chat messages can never overwrite it.
-const HOURLY_BODY_MAX = 8000;
+// #929 (Hank #423): the whole report — first line and newlines included — is at
+// most 500 characters, keeping only the latest few items. Over the cap is
+// refused with the actual count, never truncated into a fake success. 字數
+// counts characters (code points), so an emoji is one 字, not two UTF-16 units.
+const HOURLY_BODY_MAX = 500;
 function hourlyBody(value, holder) {
     if (typeof value !== 'string') {
         fieldFail('body', value == null ? 'missing_field' : 'wrong_type',
@@ -987,8 +991,9 @@ function hourlyBody(value, holder) {
     }
     const cleaned = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').trim();
     if (!cleaned) fieldFail('body', 'missing_field', { maxLength: HOURLY_BODY_MAX });
-    if (cleaned.length > HOURLY_BODY_MAX) {
-        fieldFail('body', 'text_too_long', { length: cleaned.length, maxLength: HOURLY_BODY_MAX });
+    const length = [...cleaned].length;
+    if (length > HOURLY_BODY_MAX) {
+        fieldFail('body', 'text_too_long', { length, maxLength: HOURLY_BODY_MAX });
     }
     // Same fixed shape the hub page renders: first line names the holder, then
     // Hank 交代事項 before 要問 Hank — a malformed report is refused, not stored.
