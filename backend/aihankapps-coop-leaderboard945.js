@@ -1,10 +1,19 @@
 'use strict';
 /*
- * 看板 #945 伺服器端唯讀彙總契約（Dot 必修1-3、5）。
+ * 看板 #945 伺服器端唯讀彙總契約（Dot 必修1-3、5；複審必修1-3）。
  * 同一本帳 = #937 backend/muse-coop/points.js 的 append-only 流水：
- * 數字 id / memberId / type（grant|feedback|reserve|release|spend|refund|reversal）
+ * id / memberId / type（grant|feedback|reserve|release|spend|refund|reversal）
  * / delta / at，沖銷以 reverses 指回原筆。#937 尚未通過，本模組只定契約＋假資料
  * 對照，不宣稱正式整合已驗；正式串接等 #937 通過後由伺服器呼叫本模組。
+ *
+ * ID 契約（複審必修1）：#937 實際支援字串 ID。會員 id、流水 id、memberId、
+ * reverses 一律接受正整數或非空字串，統一正規化為字串鍵（1 與 '1' 視為同一
+ * ID，字串去頭尾空白）；逐人對帳全程用後端穩定 ID，僅公開輸出時移除 ID，
+ * 同名會員不會按名稱串帳。
+ * 沖銷驗證（複審必修2）：reversal/refund 必須帶 reverses，且原筆存在、同會員、
+ * 型別與金額相符、原筆只被沖銷一次；錯誤沖銷不計、不發布錯帳並回報異常。
+ * 同 ID 衝突（複審必修3）：先檢查所有同 ID 筆是否完全一致（含 status），
+ * 不一致全不計，再排除不合格筆；不可留一筆當合格。
  * 公開輸出只含名次、社員自填名稱、三項數字，不含會員代號/原始流水/臉書/
  * 退回/申訴/違規。壞資料不默認合格：不計並列入 inconsistencies 回報。
  * #937 流水本身無 status（append 即成立）；只有可信後端來源
@@ -18,28 +27,62 @@ function taipeiYearMonth(date) {
   const t = new Date(date.getTime() + 8 * 60 * 60 * 1000);
   return t.getUTCFullYear() * 100 + (t.getUTCMonth() + 1);
 }
-const isPosInt = (v) => Number.isInteger(v) && v > 0;
+// 統一 ID 正規化：正整數或非空字串 → 字串鍵；其餘 null（不合法）。
+function normId(v) {
+  if (Number.isInteger(v) && v > 0) return String(v);
+  if (typeof v === 'string' && v.trim()) return v.trim();
+  return null;
+}
 
 function validate(members, entries, opts) {
   const inconsistencies = [];
-  const memberMap = new Map();
+  const memberMap = new Map(); // 正規化ID -> { rawId, displayName }
   for (const m of members || []) {
-    if (!m || !isPosInt(m.id) || typeof m.displayName !== 'string' || !m.displayName.trim()) {
+    const id = m && normId(m.id);
+    if (!id || typeof m.displayName !== 'string' || !m.displayName.trim()) {
       inconsistencies.push({ kind: 'bad_member', detail: 'member id/displayName invalid' });
       continue;
     }
-    if (memberMap.has(m.id) && memberMap.get(m.id) !== m.displayName) {
-      inconsistencies.push({ kind: 'member_conflict', memberId: m.id });
+    const prev = memberMap.get(id);
+    if (prev && prev.displayName !== m.displayName) {
+      inconsistencies.push({ kind: 'member_conflict', memberId: id });
       continue;
     }
-    memberMap.set(m.id, m.displayName);
+    if (!prev) memberMap.set(id, { rawId: m.id, displayName: m.displayName });
   }
-  const byId = new Map();
-  const conflicted = new Set();
+
+  // 必修3：先按 ID 分組檢查衝突（含 status 在內的全部欄位），再驗資格。
+  const groups = new Map();
   for (const e of entries || []) {
-    const bad = (why) => inconsistencies.push({ kind: 'bad_entry', id: e && e.id, detail: why });
-    if (!e || !isPosInt(e.id)) { bad('id must be positive integer'); continue; }
-    if (!isPosInt(e.memberId) || !memberMap.has(e.memberId)) { bad('unknown memberId'); continue; }
+    const id = e && normId(e.id);
+    if (!id) {
+      inconsistencies.push({ kind: 'bad_entry', id: e && e.id, detail: 'id must be positive integer or non-empty string' });
+      continue;
+    }
+    const fingerprint = JSON.stringify([
+      normId(e.memberId), e.type, e.delta,
+      e.at instanceof Date ? e.at.getTime() : String(e.at),
+      e.reverses === undefined ? null : normId(e.reverses),
+      e.status === undefined ? null : e.status,
+    ]);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push({ e, fingerprint });
+  }
+  const singles = [];
+  for (const [id, group] of groups) {
+    if (group.some((g) => g.fingerprint !== group[0].fingerprint)) {
+      inconsistencies.push({ kind: 'duplicate_conflict', id });
+      continue; // 同 ID 衝突全不計，不留一筆當合格
+    }
+    singles.push(group[0].e); // 完全重複只算一次
+  }
+
+  const valid = [];
+  for (const e of singles) {
+    const id = normId(e.id);
+    const memberId = normId(e.memberId);
+    const bad = (why) => inconsistencies.push({ kind: 'bad_entry', id, detail: why });
+    if (!memberId || !memberMap.has(memberId)) { bad('unknown memberId'); continue; }
     if (!TYPES.has(e.type)) { bad('unknown type'); continue; }
     if (!Number.isInteger(e.delta) || e.delta === 0) { bad('delta must be non-zero integer'); continue; }
     if (e.type !== 'reversal' && e.delta < 0) { bad('delta sign'); continue; }
@@ -47,41 +90,67 @@ function validate(members, entries, opts) {
     const when = new Date(e.at);
     if (Number.isNaN(when.getTime())) { bad('at invalid'); continue; }
     if (e.status !== undefined && e.status !== 'approved') {
-      inconsistencies.push({ kind: 'not_approved', id: e.id, status: e.status });
+      inconsistencies.push({ kind: 'not_approved', id, status: e.status });
       continue;
     }
     if (e.status === undefined && (!opts || opts.trustedSource !== TRUSTED)) {
-      inconsistencies.push({ kind: 'untrusted_no_status', id: e.id });
+      inconsistencies.push({ kind: 'untrusted_no_status', id });
       continue;
     }
-    if ((e.type === 'reversal' || e.type === 'refund') && e.reverses !== undefined && !isPosInt(e.reverses)) {
-      bad('reverses invalid'); continue;
+    let reverses = null;
+    if (e.reverses !== undefined) {
+      reverses = normId(e.reverses);
+      if (!reverses) { bad('reverses invalid'); continue; }
     }
-    const norm = { id: e.id, memberId: e.memberId, type: e.type, delta: e.delta, at: when, reverses: e.reverses };
-    const prev = byId.get(e.id);
-    if (prev) {
-      const same = prev.memberId === norm.memberId && prev.type === norm.type
-        && prev.delta === norm.delta && prev.at.getTime() === norm.at.getTime()
-        && prev.reverses === norm.reverses;
-      if (!same) {
-        conflicted.add(e.id);
-        inconsistencies.push({ kind: 'duplicate_conflict', id: e.id });
-      }
-      continue; // 完全重複只算一次
-    }
-    byId.set(e.id, norm);
+    valid.push({ id, memberId, type: e.type, delta: e.delta, at: when, reverses });
   }
-  for (const id of conflicted) byId.delete(id); // 衝突筆全不計
-  return { memberMap, entries: [...byId.values()], inconsistencies };
+
+  // 必修2：沖銷驗證。原筆存在、同會員、型別/金額相符、唯一沖銷；
+  // 錯誤沖銷移除不計並回報，不發布錯帳。
+  const byId = new Map(valid.map((e) => [e.id, e]));
+  const claimedOriginals = new Set();
+  const invalidReversals = new Set();
+  const reversals = valid
+    .filter((e) => e.type === 'reversal' || e.type === 'refund')
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  for (const e of reversals) {
+    const fail = (why) => {
+      invalidReversals.add(e.id);
+      inconsistencies.push({ kind: 'bad_reversal', id: e.id, detail: why });
+    };
+    if (!e.reverses) { fail('reverses required'); continue; }
+    const orig = byId.get(e.reverses);
+    if (!orig) { fail('original entry not found'); continue; }
+    if (orig.memberId !== e.memberId) { fail('cross-member reversal'); continue; }
+    if (e.type === 'reversal') {
+      if (!['grant', 'feedback'].includes(orig.type)) { fail('reversal original type'); continue; }
+      if (e.delta !== -orig.delta) { fail('reversal amount mismatch'); continue; }
+    } else { // refund：退回投稿扣點，原筆須為 spend/reserve 且金額相等
+      if (!['spend', 'reserve'].includes(orig.type)) { fail('refund original type'); continue; }
+      if (e.delta !== orig.delta) { fail('refund amount mismatch'); continue; }
+    }
+    if (e.at < orig.at) { fail('reversal before original'); continue; }
+    if (claimedOriginals.has(orig.id)) { fail('original already reversed'); continue; }
+    claimedOriginals.add(orig.id);
+  }
+  return {
+    memberMap,
+    entries: valid.filter((e) => !invalidReversals.has(e.id)),
+    inconsistencies,
+  };
 }
 
-function aggregatePublic(members, entries, opts = {}) {
+// 內部彙總保留穩定 ID 逐人對帳；公開輸出才移除 ID。
+function aggregateInternal(members, entries, opts = {}) {
   const now = opts.now instanceof Date ? opts.now : new Date(opts.now || Date.now());
   const thisMonth = taipeiYearMonth(now);
   const { memberMap, entries: valid, inconsistencies } = validate(members, entries, opts);
-  const reversedIds = new Set(valid.filter((e) => (e.type === 'reversal' || e.type === 'refund') && isPosInt(e.reverses)).map((e) => e.reverses));
-  const rows = new Map([...memberMap].map(([id, displayName]) => [id, {
-    displayName, feedbackPoints: 0, monthlyFeedbackCount: 0, balance: 0,
+  const reversedIds = new Set(valid
+    .filter((e) => e.type === 'reversal' && e.reverses)
+    .map((e) => e.reverses));
+  const rows = new Map([...memberMap].map(([id, m]) => [id, {
+    memberId: id, rawId: m.rawId, displayName: m.displayName,
+    feedbackPoints: 0, monthlyFeedbackCount: 0, balance: 0,
   }]));
   for (const e of valid) {
     const row = rows.get(e.memberId);
@@ -97,31 +166,42 @@ function aggregatePublic(members, entries, opts = {}) {
   const sorted = [...rows.values()].sort((a, b) =>
     b.feedbackPoints - a.feedbackPoints
     || b.monthlyFeedbackCount - a.monthlyFeedbackCount
-    || a.displayName.localeCompare(b.displayName, 'zh-Hant'));
+    || a.displayName.localeCompare(b.displayName, 'zh-Hant')
+    || a.memberId.localeCompare(b.memberId));
   sorted.forEach((r, i) => { r.rank = i + 1; });
-  // 公開列白名單：名次/名稱/三數字
-  const publicRows = sorted.map((r) => ({
+  return { rows: sorted, inconsistencies };
+}
+
+function aggregatePublic(members, entries, opts = {}) {
+  const { rows, inconsistencies } = aggregateInternal(members, entries, opts);
+  // 公開列白名單：名次/名稱/三數字（輸出時移除穩定 ID）
+  const publicRows = rows.map((r) => ({
     rank: r.rank, displayName: r.displayName, feedbackPoints: r.feedbackPoints,
     monthlyFeedbackCount: r.monthlyFeedbackCount, balance: r.balance,
   }));
   return { rows: publicRows, inconsistencies };
 }
 
-// 逐會員對帳：公開榜 balance 逐一比對後端 balanceOf(memberId)（#937 balance 的
-// available+reserved），不是同一算法加總互證。
+// 逐會員對帳：用後端穩定 ID 逐一比對 balanceOf(原始ID)（#937 balance 的
+// available+reserved），不按名稱對帳，同名會員不串帳；不是同一算法加總互證。
 function reconcilePublic(members, entries, balanceOf, opts = {}) {
-  const { rows, inconsistencies } = aggregatePublic(members, entries, opts);
-  const byName = new Map(rows.map((r) => [r.displayName, r]));
+  const { rows, inconsistencies } = aggregateInternal(members, entries, opts);
+  const byMemberId = new Map(rows.map((r) => [r.memberId, r]));
   const mismatches = [];
   for (const m of members || []) {
-    if (!m || !isPosInt(m.id)) continue;
-    const row = byName.get(m.displayName);
+    const id = m && normId(m.id);
+    if (!id) continue;
+    const row = byMemberId.get(id);
     const backend = balanceOf(m.id);
     if (!row || row.balance !== backend) {
       mismatches.push({ memberId: m.id, board: row ? row.balance : null, backend });
     }
   }
-  return { ok: mismatches.length === 0 && inconsistencies.length === 0, mismatches, inconsistencies, rows };
+  const publicRows = rows.map((r) => ({
+    rank: r.rank, displayName: r.displayName, feedbackPoints: r.feedbackPoints,
+    monthlyFeedbackCount: r.monthlyFeedbackCount, balance: r.balance,
+  }));
+  return { ok: mismatches.length === 0 && inconsistencies.length === 0, mismatches, inconsistencies, rows: publicRows };
 }
 
 function searchPublic(rows, query) {

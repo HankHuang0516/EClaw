@@ -4,7 +4,8 @@
  * leaderboard945.js 契約），瀏覽器只收到公開列：名次/社員自填名稱/三項數字，
  * 由伺服器注入 window.COOP_LEADERBOARD_PUBLIC_ROWS。正式頁無假會員示意模式，
  * 未接正式資料時為空榜「還沒有人上榜」。Hank 2026-12-24 10:09：一頁總榜、
- * 全員上榜、社員名稱搜尋、不用密碼。
+ * 全員上榜、社員名稱搜尋、不用密碼。搜尋不把人過濾掉：原榜全列保留，
+ * 符合名稱的列標記（matched）並跳到第一筆符合列（Dot 複審必修4）。
  */
 (function () {
   function validRow(r) {
@@ -12,12 +13,21 @@
       && Number.isFinite(r.feedbackPoints) && Number.isFinite(r.monthlyFeedbackCount)
       && Number.isFinite(r.balance);
   }
+  function isMatch(row, query) {
+    const q = String(query || '').trim().toLowerCase();
+    return !!q && row.displayName.toLowerCase().includes(q);
+  }
+  function matchedRanks(rows, query) {
+    return rows.filter((r) => isMatch(r, query)).map((r) => r.rank);
+  }
   function search(rows, query) {
     const q = String(query || '').trim().toLowerCase();
     if (!q) return rows.slice();
     return rows.filter((r) => r.displayName.toLowerCase().includes(q));
   }
-  if (typeof module === 'object' && module.exports) module.exports = { search, validRow };
+  if (typeof module === 'object' && module.exports) {
+    module.exports = { search, validRow, isMatch, matchedRanks };
+  }
   if (typeof document === 'undefined') return;
 
   const injected = (typeof window !== 'undefined' && window.COOP_LEADERBOARD_PUBLIC_ROWS) || [];
@@ -27,12 +37,20 @@
   const noMatchEl = document.getElementById('noMatch');
   const searchEl = document.getElementById('memberSearch');
 
-  function render(query) {
-    const shown = search(rows, query);
+  function render(query, jump) {
+    const q = String(query || '').trim();
     listEl.textContent = '';
-    for (const r of shown) {
+    let firstMatched = null;
+    let matchCount = 0;
+    for (const r of rows) {
       const li = document.createElement('li');
-      li.className = 'row';
+      const matched = isMatch(r, q);
+      li.className = matched ? 'row matched' : 'row';
+      if (matched) {
+        li.setAttribute('aria-current', 'true');
+        matchCount += 1;
+        if (!firstMatched) firstMatched = li;
+      }
       for (const [cls, text] of [['rank', r.rank], ['name', r.displayName],
         ['feedback', r.feedbackPoints], ['monthly', r.monthlyFeedbackCount], ['balance', r.balance]]) {
         const span = document.createElement('span');
@@ -43,8 +61,11 @@
       listEl.appendChild(li);
     }
     emptyEl.hidden = rows.length !== 0;
-    noMatchEl.hidden = !(rows.length !== 0 && shown.length === 0);
-    listEl.hidden = shown.length === 0;
+    noMatchEl.hidden = !(rows.length !== 0 && q && matchCount === 0);
+    listEl.hidden = rows.length === 0;
+    if (jump && firstMatched && firstMatched.scrollIntoView) {
+      firstMatched.scrollIntoView({ block: 'center' });
+    }
   }
 
   // 儲存只作可選返回恢復；拋錯（隱私模式等）仍正常渲染搜尋與空榜。
@@ -53,11 +74,11 @@
   try { savedQuery = sessionStorage.getItem('coop-leaderboard-query') || ''; } catch (e) { savedQuery = ''; }
   try { savedScroll = Number(sessionStorage.getItem('coop-leaderboard-scroll') || 0); } catch (e) { savedScroll = 0; }
   searchEl.value = savedQuery;
-  render(savedQuery);
+  render(savedQuery, false);
   if (savedScroll > 0) window.scrollTo(0, savedScroll);
   searchEl.addEventListener('input', () => {
     try { sessionStorage.setItem('coop-leaderboard-query', searchEl.value); } catch (e) { /* 可選 */ }
-    render(searchEl.value);
+    render(searchEl.value, true);
   });
   window.addEventListener('scroll', () => {
     try { sessionStorage.setItem('coop-leaderboard-scroll', String(window.scrollY)); } catch (e) { /* 可選 */ }
