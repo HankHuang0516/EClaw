@@ -448,7 +448,8 @@ function startMonthlyScheduler(store, { intervalMs = 6 * 3600 * 1000, log = cons
 
 function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true,
   version, disabled, log = console, env = 'prod', createStoreImpl = null,
-  scheduler = true, schedulerRetryMs = 60000 } = {}) {
+  scheduler = true, eagerScheduler, schedulerRetryMs = 60000 } = {}) {
+  if (eagerScheduler !== undefined) scheduler = eagerScheduler;
   const api = express.Router();
   const reply = (res, status, error) => res.status(status).json({ success: false, error });
   let svcPromise = null;
