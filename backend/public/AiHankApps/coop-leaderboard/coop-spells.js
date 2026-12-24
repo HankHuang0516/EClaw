@@ -82,11 +82,19 @@
   });
   if (!fields.name || !hintEl || blocks.some(function (b) { return !b.text || !b.copy; })) return;
 
-  // 四段共用同一個系統剪貼簿：最新請求權杖全四段共享，
-  // 過期請求不得 fallback、不得改任何按鈕狀態；
-  // 過期請求若晚成功覆寫了剪貼簿，還原最新一次成功複製的內容。
-  var copyToken = 0;
-  var lastCopied = null; // { token, text }
+  // 四段共用同一個系統剪貼簿 → 一次只做一個複製：上一個還沒結束，四顆按鈕都不接受新的複製。
+  // （12/24 Dot：背景補寫剪貼簿仍可能把「叫它停」蓋成「投稿」→ 不再補寫，改成單一在途鎖）
+  var copying = false;
+  var ready = false;
+
+  function refreshButtons() {
+    blocks.forEach(function (b) { b.copy.disabled = !ready || copying; });
+  }
+
+  function resetLabel(b) {
+    if (b.timer) { clearTimeout(b.timer); b.timer = null; }
+    b.copy.textContent = '複製';
+  }
 
   function render() {
     var spells = buildSpells({
@@ -94,63 +102,48 @@
       page: fields.page.value,
       topic: fields.topic.value,
     });
-    copyToken++; // 欄位變更使所有未完成的複製請求過期
+    ready = !!spells;
     blocks.forEach(function (b, i) {
-      if (b.timer) { clearTimeout(b.timer); b.timer = null; }
-      b.copy.textContent = '複製';
+      resetLabel(b);
       b.text.textContent = spells ? spells[i] : '';
-      b.copy.disabled = !spells;
     });
-    hintEl.hidden = !!spells;
+    refreshButtons();
+    hintEl.hidden = ready;
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
   }
 
   blocks.forEach(function (b) {
     b.timer = null;
-    function showLabel(label) {
-      if (b.timer) clearTimeout(b.timer);
-      b.copy.textContent = label;
-      b.timer = setTimeout(function () { b.copy.textContent = '複製'; b.timer = null; }, 2000);
-    }
     b.copy.addEventListener('click', function () {
       var text = b.text.textContent; // 文字快照：提示只對應真正複製的內容
-      if (!text) return;
-      var token = ++copyToken; // 新請求使其他段的舊請求（含 fallback）一併過期
-      blocks.forEach(function (other) {
-        if (other !== b) {
-          if (other.timer) { clearTimeout(other.timer); other.timer = null; }
-          other.copy.textContent = '複製';
-        }
-      });
-      function current() { return token === copyToken && b.text.textContent === text; }
-      function fallback() {
-        if (!current()) return;
-        var ta = document.createElement('textarea');
-        ta.value = text;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        var ok = false;
-        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-        document.body.removeChild(ta);
-        if (current()) {
-          if (ok) lastCopied = { token: token, text: text };
-          showLabel(ok ? '已複製' : '複製失敗，請選取文字手動複製');
-        }
+      if (!text || copying) return;
+      blocks.forEach(resetLabel);
+      copying = true;
+      refreshButtons();
+      function finish(ok) {
+        copying = false;
+        refreshButtons();
+        if (b.text.textContent !== text) return; // 複製途中改了欄位：不顯示舊內容的結果
+        b.copy.textContent = ok ? '已複製' : '複製失敗，請選取文字手動複製';
+        b.timer = setTimeout(function () { resetLabel(b); }, 2000);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          if (current()) {
-            lastCopied = { token: token, text: text };
-            showLabel('已複製');
-          } else if (lastCopied && lastCopied.token > token) {
-            // 舊請求晚成功、已把較新的複製內容覆寫掉：還原最新內容，不改標籤
-            navigator.clipboard.writeText(lastCopied.text).then(function () {}, function () {});
-          }
-        }, fallback);
+        navigator.clipboard.writeText(text).then(function () { finish(true); }, function () { finish(legacyCopy(text)); });
       } else {
-        fallback();
+        finish(legacyCopy(text));
       }
     });
   });
