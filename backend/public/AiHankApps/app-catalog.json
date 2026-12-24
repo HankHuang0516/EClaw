@@ -487,6 +487,19 @@
       "webStatus": "開發中",
       "checkedAt": "2026-12-23T15:50:00.000Z",
       "webCheckedAt": "2026-12-23T15:50:00.000Z"
+    },
+    {
+      "name": "Muse 共好圈",
+      "iconText": "共好",
+      "category": "社群",
+      "desc": "非官方社群公開點數總榜：所有會員都上榜，排名看回饋別人賺到的點數，用社員名稱搜尋看自己的點數，不用密碼。",
+      "source": "Web",
+      "communityId": "coop-leaderboard",
+      "webUrl": "https://eclawbot.com/AiHankApps/coop-leaderboard/",
+      "publicWeb": true,
+      "webStatus": "開發中",
+      "checkedAt": "2026-12-24T02:35:00.000Z",
+      "webCheckedAt": "2026-12-24T02:35:00.000Z"
     }
   ]
 }
