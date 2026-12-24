@@ -65,6 +65,17 @@ describe('#958 coop spells', () => {
     expect(html.match(/<a class="join-btn[^"]*" href="[^"]+"/g).map(x => /href="([^"]+)"/.exec(x)[1])).toEqual([
       './rules/', 'https://www.facebook.com/twopiggyhavefun/subscribe/', 'https://www.facebook.com/groups/1147946308037610/']);
     expect(html).not.toContain('還沒開放');
+    // 看板 #954：沒登入臉書會停在粉專首頁 → 第 2 步按鈕前先講；第 3 步寫要等多久；付了錢沒放行找得到人
+    const step2 = html.slice(html.indexOf('訂閱兩隻小豬'), html.indexOf('去訂閱'));
+    for (const t of ['請先登入臉書再按', '會打開主辦粉專「兩隻小豬」（分享美食和生活的粉專），沒有走錯', '沒看到訂閱畫面，登入後回這頁再按一次']) expect(step2).toContain(t);
+    const wait = '早上 8 點到晚上 10 點，通常 2 小時內核對放行；晚上 10 點以後申請的，隔天早上處理。';
+    expect(html.slice(html.indexOf('申請加入社團'), html.indexOf('>申請加入<'))).toContain(wait);
+    const qa = html.slice(html.indexOf('付了錢還沒被放行怎麼辦？'));
+    expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
+    expect(qa.slice(0, qa.indexOf('</details>'))).toContain('href="https://www.facebook.com/twopiggyhavefun/"');
+    // 剛開張照實寫，不寫目前有幾位
+    expect(html).toContain('剛開張，你會是最早的一批');
+    expect(html).not.toMatch(/(目前|已經?)有? ?\d+ ?位/);
     // 加入方式要在空的總榜前面，會員有捷徑
     expect(html.indexOf('三步加入')).toBeLessThan(html.indexOf('id="board"'));
     expect(html).toContain('href="#board"');
