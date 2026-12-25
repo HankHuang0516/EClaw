@@ -146,6 +146,8 @@ describe('/api/client/speak in the owner\'s name needs the current secret', () =
         const encrypted = cipher.update(JSON.stringify({ NAME_A: 'filled-in-text' }), 'utf8', 'base64') + cipher.final('base64');
         db.getDeviceVars = jest.fn(async () => ({ encrypted_vars: encrypted, iv: iv.toString('hex'), auth_tag: cipher.getAuthTag().toString('hex'), is_locked: false }));
         const sent = [];
+        // The answer comes back before the message is sent.
+        const untilSent = async n => { for (let i = 0; i < 200 && sent.length < n; i++) await new Promise(resolve => setTimeout(resolve, 25)); };
         jest.spyOn(global, 'fetch').mockImplementation(async (_url, opts) => {
             sent.push(String((opts && opts.body) || ''));
             return { ok: true, status: 200, text: async () => '{}', json: async () => ({}), headers: { get: () => 'application/json' } };
@@ -153,10 +155,12 @@ describe('/api/client/speak in the owner\'s name needs the current secret', () =
         entity().webhook = { type: 'openclaw', url: 'https://1.1.1.1/tools/invoke', token: 'example', sessionKey: 'example' };
         try {
             expect((await speak(OLD, { text: 'one {{NAME_A}}' })).status).toBe(200);
+            await untilSent(1);
             expect(sent.join()).toContain('one {{NAME_A}}');
             expect(sent.join()).not.toContain('filled-in-text');
             expect(db.getDeviceVars).not.toHaveBeenCalled();
             expect((await speak(current, { text: 'two {{NAME_A}}' })).status).toBe(200);
+            await untilSent(2);
             expect(db.getDeviceVars).toHaveBeenCalledTimes(1);
             expect(sent.join()).toContain('two filled-in-text');
         } finally { entity().webhook = null; }

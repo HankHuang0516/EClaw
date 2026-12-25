@@ -1873,8 +1873,8 @@ describe('admin hub: how it is wired in', () => {
         expect(source).toContain("if (!aihankappsHubSlot.page) return res.status(503).json({ success: false, error: 'Admin hub unavailable' });");
         expect(source).toContain('const aihankappsHubRouters = aihankappsHub.createRouters({\n    authMiddleware: adminAuth, adminMiddleware: adminCheck,\n    getPool: () => chatPool, getAuthPool: () => authModule.pool, isReady: () => persistenceReady,');
         expect(source).toContain('aihankappsHubSlot.page = aihankappsHubRouters.page;');
-        // the service checks run in the server, never under tests, and can be switched off
-        expect(source).toContain("if (process.env.AIHANKAPPS_HUB_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsHubRouters.probes.start();");
+        // the service checks run in the deployed server only, never under tests, and can be switched off
+        expect(source).toContain("if (process.env.AIHANKAPPS_HUB_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test' && isProductionRuntime()) aihankappsHubRouters.probes.start();");
         expect(source).toContain("app.use('/api/aihankapps/hub', aihankappsHubRouters.api);");
         expect(source).toContain('const adminAuth = authModule.authMiddleware;');
     });
