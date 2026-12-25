@@ -393,7 +393,7 @@
     if (entry.suppressUntil && Date.now() < entry.suppressUntil) return;
     try {
       var v = sessionStorage.getItem(fallbackKey(entry.key));
-      if (v) entry.field.value = v;
+      if (v) { entry.field.value = v; if (window.HubDrafts && window.HubDrafts.restored) window.HubDrafts.restored(entry.field); }
     } catch (e) {}
   }
   function flushFallbackDrafts() {

@@ -1211,7 +1211,8 @@
     // 確認與對策：還沒確認時是一個輸入框加按鈕（有寫字，按鈕就變成「確認，送出對策」）；確認後顯示對策與排程有沒有讀到
     const draft = S.plans[a.ref] || '', answered = acked && a.ack.plan && tr && tr.at && a.ack.planAt && tr.at >= a.ack.planAt;
     const plan = acked && a.ack.plan ? '<p class="al-pv"><b>你的對策</b><span>' + esc(a.ack.plan) + '</span><span class="muted">' + (answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
-    const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
+    // 裁決框要有自己的 id：草稿照 id 存，沒有 id 就照提示文字存，同一張卡的兩則裁決會互相填錯字。
+    const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" id="al-decision-' + esc(a.decision.id) + '" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
       '<button type="button" class="btn is-primary" data-act="al-decision-reply" data-v="' + esc(a.decision.id) + '" data-ref="' + esc(a.ref) + '">送出裁決</button>' +
       '<a class="btn" href="#tasks">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
     const ackUi = decisionUi || (acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
@@ -1489,6 +1490,39 @@
 
   // ---- 事件 ----------------------------------------------------------------------
   const soft = fn => v => { fn(v); render(true); };
+  // ---- 警示的回覆（對策、裁決）---------------------------------------------------
+  // 送出去的就是框裡看得到的字。重新整理之後，草稿是另外填回框裡的（hub-drafts.js、hub-ux293.js），
+  // S.plans 還是空的；只看 S.plans 會把那些字默默丟掉，伺服器只收到「已確認」。
+  const replyBox = el => { const group = el.closest('.al-ack'); return group && group.querySelector('[data-bind="al-plan"], [data-bind="al-decision"]'); };
+  const replyText = (el, ref) => { const box = replyBox(el); return String((box ? box.value : S.plans[ref]) || '').trim(); };
+  function replyTyped(box) {
+    S.plans[(box.dataset.bind === 'al-decision' ? 'decision-' : '') + box.dataset.v] = box.value;
+    const group = box.closest('.al-ack'), button = group && group.querySelector('[data-act="al-ack"]');
+    if (button) button.textContent = ACK_LABEL(box.value);
+  }
+  // 送出成功：框清空並照打字的方式通知一次，兩份草稿才會跟著清掉，不會之後又跑回來。
+  function replySent(el, ref) {
+    const box = replyBox(el);
+    if (box) { box.value = ''; box.dispatchEvent(new window.Event('input', { bubbles: true })); }
+    delete S.plans[ref];
+  }
+  function sendAck(ref, el) {
+    const plan = replyText(el, ref);
+    el.disabled = true;
+    return D.ack(ref, el.dataset.title || '', plan).then(() => { replySent(el, ref); toast(plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+  }
+  function sendDecision(id, el) {
+    const ref = el.dataset.ref, answer = replyText(el, ref);
+    if (!answer) { toast('先寫裁決回答'); return Promise.resolve(); }
+    el.disabled = true;
+    return D.decisionReply(id, answer).then(() => { replySent(el, ref); toast('裁決已送出，已鏈結回任務卡'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+  }
+  // 還有沒送出的回覆（警示已經解除或確認過的不算）：中樞改版時先不要重新整理（hub-commander.js busy()）。
+  const hasUnsentReplies = () => D.ALERTS.some(a => !isAcked(a) && String(S.plans[a.ref] || '').trim() !== '');
+  window.HubApp = { hasUnsentReplies };
+  document.addEventListener('hub-draft-restored', e => { if (e.target.matches('[data-bind="al-plan"], [data-bind="al-decision"]')) replyTyped(e.target); });
+  // ---- 警示的回覆到這裡 ----------------------------------------------------------
+
   const ACT = {
     'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'split-toggle': toggleSplit, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
     'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
@@ -1520,17 +1554,8 @@
     'density': v => { S.density = v; store.set('density', v); document.documentElement.setAttribute('data-density', v); $$('[data-act="density"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); },
     'open-app': v => go('app-' + v),
     'al-filter': v => { S.alertFilter = v; render(); },
-    'al-ack': (v, el) => {
-      const plan = String(S.plans[v] || '').trim();
-      el.disabled = true;
-      D.ack(v, el.dataset.title || '', plan).then(() => { delete S.plans[v]; toast(plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
-    },
-    'al-decision-reply': (v, el) => {
-      const answer = String(S.plans[el.dataset.ref] || '').trim();
-      if (!answer) { toast('先寫裁決回答'); return; }
-      el.disabled = true;
-      D.decisionReply(v, answer).then(() => { delete S.plans[el.dataset.ref]; toast('裁決已送出，已鏈結回任務卡'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
-    },
+    'al-ack': sendAck,
+    'al-decision-reply': sendDecision,
     'al-unack': (v, el) => {
       el.disabled = true;
       D.unack(v).then(() => { toast('已取消確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
@@ -1568,8 +1593,8 @@
     'stage': el => { S.stage = el.value; renderAppsTable(); },
     'col': el => { S.cols[el.value] = el.checked; store.set('cols', S.cols); renderAppsTable(); },
     'app-check': el => { if (el.checked) S.apps.add(el.value); else S.apps.delete(el.value); render(true); },
-    'al-decision': el => { S.plans['decision-' + el.dataset.v] = el.value; },
-    'al-plan': el => { S.plans[el.dataset.v] = el.value; const b = el.closest('.al-ack') && el.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b) b.textContent = ACK_LABEL(el.value); },
+    'al-decision': replyTyped,
+    'al-plan': replyTyped,
     'apps-q': el => { const q = el.value.trim().toLowerCase(); $$('#pop .menu-row[data-k]').forEach(r => { r.hidden = !!q && r.dataset.k.indexOf(q) < 0; }); },
     'pal-q': el => palRender(el.value)
   };
@@ -1673,7 +1698,9 @@
   // chat polling itself still runs and only flags new arrivals.
   const chatScrolledUp = () => { const el = $('.commander-chat-list');
     return !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 80; };
-  const isReviewingQa = () => isTyping() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  // 對話選好的照片、正在引用或修改、送出中：重畫會重新掛上對話，這些就不見了（hub-commander.js holding()）。
+  const chatHolding = () => !!(window.HubCommander && window.HubCommander.holding && window.HubCommander.holding());
+  const isReviewingQa = () => isTyping() || chatHolding() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
   const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
   const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
   let liveRun = null, redrawOwed = false;

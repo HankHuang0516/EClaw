@@ -666,8 +666,10 @@
     window.HubTasks.openTask=openTask;
     window.HubTasks.isTaskOpen=()=>dialog.open;
     window.HubTasks.closeTask=closeTask;
+    // 新增任務選的照片，視窗關掉還留著（#243）；中樞改版要重新整理前先問這裡，有照片就等。
+    window.HubTasks.hasPhotos=()=>!!createPhoto&&(createPhoto.processing()||createPhoto.ready().length>0||createPhoto.failed().length>0);
     return ()=>{controller.abort();if(offClear) offClear();if(disposeCommander) disposeCommander();closeTask();
-      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;}};
+      if(window.HubTasks.openTask===openTask){delete window.HubTasks.openTask;delete window.HubTasks.isTaskOpen;delete window.HubTasks.closeTask;delete window.HubTasks.hasPhotos;}};
   }
 
   window.HubTasks={mount};

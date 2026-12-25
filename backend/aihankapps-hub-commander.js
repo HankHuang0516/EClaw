@@ -13,6 +13,8 @@
 
 const express = require('express');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const mailbox = require('./aihankapps-hub-mailbox');
 const inbox = require('./aihankapps-hub-inbox');
 
@@ -25,8 +27,46 @@ const CHAT_TABLE = 'aihankapps_hub_commander_chat';
 const CHAT_EDIT_TABLE = 'aihankapps_hub_commander_chat_edits';
 const CHAT_SEQ = 'aihankapps_hub_commander_chat_seq';
 const HOURLY_TABLE = 'aihankapps_hub_commander_hourly';
-// #482: deploy version for stale-page reload; commit env when present, else boot id (changes every deploy/restart).
-const APP_VERSION = process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || ('boot-' + Date.now().toString(36));
+// #482: version for stale-page reload. The open page polls the chat every 10 s and reloads itself when this
+// value differs from the one it first saw (and nothing is being typed).
+// 2026-12-25: it used to be the commit id, so every merge to main — other projects included, dozens a day —
+// reloaded every open hub page. It is now a fingerprint of the files the hub page itself loads, computed once
+// at start: the page reloads only when the page changed.
+//   - Material: index.html, hub*.js, hub*.css and icons in backend/aihankapps-hub/, plus the shared files the
+//     page loads from the portfolio (HUB_PAGE_SHARED). A page asset added anywhere else must be listed here;
+//     tests/jest/aihankapps-hub-app-version.test.js fails until it is.
+//   - HUB_PAGE_EPOCH: add 1 when a server-only change needs every open page to reload once.
+//   - Unreadable files: fall back to the commit id, else a per-start id. Never an empty string.
+// Reads the folder itself: requiring ./aihankapps-hub here would be a cycle (it requires this module).
+const HUB_PAGE_EPOCH = 1;
+const HUB_PAGE_DIR = path.join(__dirname, 'aihankapps-hub');
+const HUB_PORTFOLIO_DIR = path.join(__dirname, 'public', 'AiHankApps');
+const HUB_PAGE_FILE_RE = /^(?:index\.html|hub[a-z0-9-]*\.(?:js|css)|[a-z0-9-]+\.(?:png|svg|ico|webp))$/;
+const HUB_PAGE_SHARED = ['ops/ops-view.js', 'shared/agents-constellation.css', 'shared/agents-constellation.js', 'shared/agents-universe.js'];
+const BOOT_VERSION = 'boot-' + Date.now().toString(36);
+// Names are the paths under /AiHankApps/ the browser asks for (hub/hub-app.js, shared/agents-universe.js).
+function hubPageFiles({ pageDir = HUB_PAGE_DIR, portfolioDir = HUB_PORTFOLIO_DIR } = {}) {
+    const own = fs.readdirSync(pageDir, { withFileTypes: true })
+        .filter(entry => entry.isFile() && HUB_PAGE_FILE_RE.test(entry.name))
+        .map(entry => ({ name: 'hub/' + entry.name, file: path.join(pageDir, entry.name) }));
+    if (!own.some(entry => entry.name === 'hub/index.html')) throw new Error('hub page folder has no index.html');
+    const shared = HUB_PAGE_SHARED.map(name => ({ name, file: path.join(portfolioDir, ...name.split('/')) }));
+    return [...own, ...shared].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+function hubPageVersion({ pageDir = HUB_PAGE_DIR, portfolioDir = HUB_PORTFOLIO_DIR, epoch = HUB_PAGE_EPOCH, log = console } = {}) {
+    try {
+        const hash = crypto.createHash('sha256').update('epoch\0' + epoch + '\0');
+        for (const { name, file } of hubPageFiles({ pageDir, portfolioDir })) {
+            const bytes = fs.readFileSync(file);
+            hash.update(name + '\0' + bytes.length + '\0').update(bytes);
+        }
+        return 'hub-' + hash.digest('hex').slice(0, 16);
+    } catch (error) {
+        log.error('[AiHankAppsHub] page files unreadable, page version falls back to the deploy id:', error.code || error.message);
+        return process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT_SHA || BOOT_VERSION;
+    }
+}
+const APP_VERSION = hubPageVersion();
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${SEAT_TABLE} (
         id INT PRIMARY KEY CHECK (id = 1), holder TEXT, since TIMESTAMPTZ, by TEXT,
@@ -1330,4 +1370,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
     validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
+    hubPageFiles, hubPageVersion, APP_VERSION,
 };
