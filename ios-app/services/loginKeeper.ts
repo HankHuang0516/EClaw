@@ -19,21 +19,33 @@ async function askApp(): Promise<WebSession> {
   }
 }
 
+/** null without open pages. Status 0 when none could answer: still loading, or too slow. */
 async function askPages(): Promise<WebSession | null> {
-  for (const page of openWebPages()) {
+  const pages = openWebPages();
+  for (const page of pages) {
     const answer = await page.ask();
     if (answer) return answer; // pages share one session
   }
-  return null;
+  return pages.length ? { status: 0 } : null;
 }
 
+const FIRST_WAIT_MS = 3_000;
+const LONGEST_WAIT_MS = 60_000;
+const nextWait = (wait: number) => Math.min(wait * 2, LONGEST_WAIT_MS);
+
 let renewal: Promise<void> | null = null;
+let renewalWait = FIRST_WAIT_MS;
+let renewalTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The server refused `refusedSecret`: renew it, or end the login. */
 export function renewOrEndLogin(refusedSecret: string): Promise<void> {
   renewal ??= (async () => {
+    clearTimeout(renewalTimer);
     const { deviceId, deviceSecret, authToken, user } = useAuthStore.getState();
-    if (deviceSecret !== refusedSecret) return;
+    if (deviceSecret !== refusedSecret) { // no longer the login of this app
+      renewalWait = FIRST_WAIT_MS;
+      return;
+    }
     const usable = (s: WebSession | null) => !!s && s.deviceId === deviceId && !!s.deviceSecret && s.deviceSecret !== refusedSecret;
 
     let interrupted = false;
@@ -48,20 +60,23 @@ export function renewOrEndLogin(refusedSecret: string): Promise<void> {
       }
       if (session && !isFinal(session.status)) interrupted = true;
     }
-    // Could not ask: the next refused request tries again.
-    if (!interrupted) await useAuthStore.getState().endLogin();
+    if (!interrupted) return useAuthStore.getState().endLogin();
+    // Could not ask: the login stays, and this is asked again later.
+    renewalTimer = setTimeout(() => { void renewOrEndLogin(refusedSecret); }, renewalWait);
+    renewalWait = nextWait(renewalWait);
   })().finally(() => { renewal = null; });
   return renewal;
 }
 
 let signedInOn: WebPage | null = null;
 
-/** The person signed in on an embedded page: the app follows. */
-export async function adoptWebSignIn(page: WebPage): Promise<void> {
+/** The person signed in on an embedded page: the app follows. False when the page could not tell. */
+export async function adoptWebSignIn(page: WebPage): Promise<boolean> {
   const session = await page.ask();
-  if (!session?.deviceId || !session.deviceSecret) return;
+  if (!session || !isFinal(session.status)) return false;
+  if (!session.deviceId || !session.deviceSecret) return true;
   const { deviceId, deviceSecret, user, signIn } = useAuthStore.getState();
-  if (session.deviceId === deviceId && session.deviceSecret === deviceSecret) return;
+  if (session.deviceId === deviceId && session.deviceSecret === deviceSecret) return true;
   signedInOn = page;
   try {
     await signIn({
@@ -71,16 +86,58 @@ export async function adoptWebSignIn(page: WebPage): Promise<void> {
   } finally {
     signedInOn = null;
   }
+  return true;
+}
+
+/**
+ * Follows the sign-ins on one page. The page usually leaves for another one right
+ * then, which cuts the question off, so it is asked until there is an answer:
+ * when the next page has loaded, and after a while when none does.
+ */
+export function followWebSignIns(page: WebPage) {
+  let pending = false;
+  let turn = 0;
+  let wait = FIRST_WAIT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const ask = async () => {
+    clearTimeout(timer);
+    const mine = ++turn;
+    const answered = await adoptWebSignIn(page);
+    if (mine !== turn) return; // asked again meanwhile
+    if (answered) pending = false;
+    else askLater();
+  };
+  const askLater = () => {
+    timer = setTimeout(ask, wait);
+    wait = nextWait(wait);
+  };
+  return {
+    signedIn() {
+      clearTimeout(timer);
+      pending = true;
+      turn++;
+      wait = FIRST_WAIT_MS;
+      askLater();
+    },
+    pageLoaded() { if (pending) void ask(); },
+    stop() {
+      clearTimeout(timer);
+      pending = false;
+      turn++;
+    },
+  };
 }
 
 /** Call once at app start. */
 export function startLoginKeeper(): void {
   setDeviceLoginRefusedListener((secret) => { void renewOrEndLogin(secret); });
   useAuthStore.subscribe((now, before) => {
-    // Pages load with the login they started with; tell the open ones about a new one.
+    // Pages load with the login they started with; tell the open ones about a new
+    // secret. For another device app/_layout.tsx opens them again from the start.
     if (!before.isInitialized && now.isInitialized) return;
     if (!now.deviceId || !now.deviceSecret) return;
-    if (now.deviceId === before.deviceId && now.deviceSecret === before.deviceSecret) return;
+    if (now.deviceId !== before.deviceId || now.deviceSecret === before.deviceSecret) return;
     openWebPages().filter((page) => page !== signedInOn).forEach((page) => page.sync(now.deviceId!, now.deviceSecret!));
   });
 }

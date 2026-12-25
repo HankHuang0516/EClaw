@@ -4,7 +4,7 @@ import { WebView } from 'react-native-webview';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useAuthStore } from '../store/authStore';
-import { adoptWebSignIn } from '../services/loginKeeper';
+import { followWebSignIns } from '../services/loginKeeper';
 import { createWebPage, isPortalLoginUrl, isPortalUrl, registerWebPage } from '../services/webSession';
 
 export type TabId = 'home' | 'chat' | 'mission' | 'cards' | 'settings';
@@ -60,15 +60,23 @@ function buildInjectedJs(tabId?: string) {
     const did = params.get('deviceId');
     const ds  = params.get('deviceSecret');
     const tok = params.get('authToken');
-    if (did && !localStorage.getItem('deviceId')) {
-      localStorage.setItem('deviceId', did);
-    }
-    if (ds && !localStorage.getItem('deviceSecret')) {
-      localStorage.setItem('deviceSecret', ds);
+    if (did && ds) {
+      [['deviceId', 'deviceSecret'], ['eclaw_device_id', 'eclaw_device_secret']].forEach(function (keys) {
+        if (localStorage.getItem(keys[0]) === did && localStorage.getItem(keys[1])) return;
+        localStorage.setItem(keys[0], did);
+        localStorage.setItem(keys[1], ds);
+      });
     }
     if (tok) {
       try { localStorage.setItem('authToken', tok); } catch (_) {}
       try { document.cookie = 'eclaw_session=' + tok + '; path=/; SameSite=Lax; Secure'; } catch (_) {}
+    }
+    // The page has read its login. Left in the address, going back or reloading
+    // later would sign in with it again, even after someone else signed in.
+    if (did || ds || tok) {
+      const address = new URL(window.location.href);
+      ['deviceId', 'deviceSecret', 'authToken'].forEach(function (key) { address.searchParams.delete(key); });
+      history.replaceState(history.state, '', address.toString());
     }
     // Chrome-hide — tag root + inject CSS so portal pages visually align
     // with the native deep-purple container. Tracked in #1770.
@@ -111,7 +119,7 @@ function buildInjectedJs(tabId?: string) {
       }
     };
     if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
-      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'eclaw:webview-ready', tabId: ${JSON.stringify(tabId || null)}, href: String(window.location.href || '') }));
+      window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'eclaw:webview-ready', tabId: ${JSON.stringify(tabId || null)} }));
     }
   } catch (_) {}
 })();
@@ -207,9 +215,11 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
   const [web] = useState(() => createWebPage(
     (script) => webViewRef.current?.injectJavaScript(script),
     () => currentUrl.current,
-    () => { void adoptWebSignIn(web.page); },
+    () => signIns.signedIn(),
   ));
+  const [signIns] = useState(() => followWebSignIns(web.page));
   useEffect(() => registerWebPage(web.page), [web]);
+  useEffect(() => () => signIns.stop(), [signIns]);
 
   useEffect(() => {
     if (!tabId) return;
@@ -248,8 +258,9 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
           currentUrl.current = nativeEvent.url;
           // Left the web login page for another portal page: signed in there.
           const onLoginPage = isPortalLoginUrl(nativeEvent.url);
-          if (wasOnLoginPage.current && !onLoginPage && isPortalUrl(nativeEvent.url)) void adoptWebSignIn(web.page);
+          if (wasOnLoginPage.current && !onLoginPage && isPortalUrl(nativeEvent.url)) signIns.signedIn();
           wasOnLoginPage.current = onLoginPage;
+          if (!('code' in nativeEvent)) signIns.pageLoaded();
           if (tabId && registeredWebViews[tabId]) {
             registeredWebViews[tabId]!.ready = true;
             setTimeout(() => consumePendingIntent(tabId), 30);
@@ -260,7 +271,7 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
           try {
             const data = JSON.parse(event.nativeEvent.data);
             if (web.receive(data, event.nativeEvent.url)) return;
-            console.log('[WebView]', data);
+            console.log('[WebView]', data?.type); // never the message: it can hold a login
             if (data && data.type === 'eclaw:webview-ready' && tabId && registeredWebViews[tabId]) {
               // Handshake observed. The intent is consumed after onLoadEnd so
               // portal handlers (e.g. eclawHandleNativeNavigateIntent) are installed.

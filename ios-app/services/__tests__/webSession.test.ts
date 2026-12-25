@@ -70,15 +70,30 @@ describe('asking a page', () => {
   });
 
   test('an answer from another site is ignored', async () => {
-    const { page, receive } = createWebPage(() => {}, () => HOME);
+    let id: string | undefined;
+    const { page, receive } = createWebPage((script) => { id = JSON.parse(/id: ("[^"]+")/.exec(script)![1]); }, () => HOME);
     let answer: WebSession | null | undefined;
     void page.ask().then((a) => { answer = a; });
-    expect(receive({ type: 'eclaw:web-session', id: 1, status: 200, deviceId: 'x', deviceSecret: 'x' }, 'https://example.com/')).toBe(true);
+    expect(receive({ type: 'eclaw:web-session', id, status: 200, deviceId: 'x', deviceSecret: 'x' }, 'https://example.com/')).toBe(true);
     await settled();
     expect(answer).toBeUndefined();
-    receive({ type: 'eclaw:web-session', id: 1, status: 401 }, HOME);
+    // A frame inside our page has the same address, but not the number of the question.
+    receive({ type: 'eclaw:web-session', id: 1, status: 200, deviceId: 'x', deviceSecret: 'x' }, HOME);
+    await settled();
+    expect(answer).toBeUndefined();
+    receive({ type: 'eclaw:web-session', id, status: 401 }, HOME);
     await settled();
     expect(answer).toMatchObject({ status: 401 });
+  });
+
+  test('every question has its own number that cannot be guessed', () => {
+    jest.useFakeTimers();
+    const ids: string[] = [];
+    const { page } = createWebPage((script) => ids.push(/id: "([^"]+)"/.exec(script)![1]), () => HOME);
+    for (let i = 0; i < 20; i++) void page.ask();
+    expect(new Set(ids).size).toBe(20);
+    ids.forEach((id) => expect(id).toMatch(/^[0-9a-f-]{36}$/));
+    jest.useRealTimers();
   });
 
   test('nothing runs on a page of another site', async () => {

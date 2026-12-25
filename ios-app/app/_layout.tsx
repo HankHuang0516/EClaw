@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { PaperProvider, MD3DarkTheme, MD3LightTheme } from 'react-native-paper';
 import { useColorScheme, View, ActivityIndicator, LogBox, AppState } from 'react-native';
@@ -26,29 +26,39 @@ import { useAuthStore } from '../store/authStore';
 import { socketService } from '../services/socketService';
 import { notificationService } from '../services/notificationService';
 import { startLoginKeeper } from '../services/loginKeeper';
+import { nextScreen } from '../services/nextScreen';
 
 startLoginKeeper();
 
 function AuthGate({ children }: { children: React.ReactNode }) {
   const isInitialized = useAuthStore((s) => s.isInitialized);
   const authed = useAuthStore((s) => s.isAuthenticated());
+  const deviceId = useAuthStore((s) => s.deviceId);
+  const screensOf = useRef<string | null>(null);
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
     if (!isInitialized) return;
-    const inAuthGroup = segments[0] === '(auth)';
+    const next = nextScreen({
+      authed,
+      inAuthGroup: segments[0] === '(auth)',
+      loginEnded: useAuthStore.getState().loginEnded,
+      deviceId,
+      screensOf: screensOf.current,
+      canGoBack: router.canGoBack(),
+    });
+    if (authed) screensOf.current = deviceId;
 
-    if (!authed && !inAuthGroup) {
-      // Login ended by the server: open the login page on top, so the person
-      // comes back to the same screen after signing in.
-      if (useAuthStore.getState().loginEnded) router.push('/(auth)/login');
-      else router.replace('/(auth)/login');
-    } else if (authed && inAuthGroup) {
-      if (router.canGoBack()) router.back();
-      else router.replace('/(tabs)');
+    if (next === 'login on top') router.push('/(auth)/login');
+    else if (next === 'login') router.replace('/(auth)/login');
+    else if (next === 'back') router.back();
+    else if (next === 'home') {
+      // dismissAll() would stop at the login pages' own stack and leave what is under them.
+      if (segments[0] === '(tabs)') router.navigate('/(tabs)');
+      else router.dismissTo('/(tabs)');
     }
-  }, [isInitialized, segments, router, authed]);
+  }, [isInitialized, segments, router, authed, deviceId]);
 
   if (!isInitialized) {
     return (
@@ -120,7 +130,11 @@ export default function RootLayout() {
       <PaperProvider theme={theme}>
         <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
         <AuthGate>
-          <Stack screenOptions={{ headerShown: true }}>
+          {/* Another device: every screen starts over, so nothing of the previous one is shown or sent. */}
+          <Stack
+            screenOptions={{ headerShown: true }}
+            screenLayout={({ children }) => <Fragment key={deviceId}>{children}</Fragment>}
+          >
             <Stack.Screen name="(auth)" options={{ headerShown: false }} />
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="org-chart" options={{ presentation: 'modal' }} />

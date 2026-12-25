@@ -3,8 +3,10 @@
  * app cannot read). These helpers ask a page for it, and hand a page the login
  * the app has.
  */
+import * as Crypto from 'expo-crypto';
+
 const PORTAL_ORIGIN = 'https://eclawbot.com';
-const ANSWER_TIMEOUT_MS = 5000;
+const ANSWER_TIMEOUT_MS = 15000;
 
 /** `status` is the HTTP status the page got, 0 when it could not reach the server. */
 export type WebSession = { status: number; deviceId?: string; deviceSecret?: string; authToken?: string };
@@ -25,10 +27,10 @@ export const openWebPages = () => [...pages];
 export const isPortalUrl = (url?: string) => !!url && url.startsWith(`${PORTAL_ORIGIN}/`);
 export const isPortalLoginUrl = (url?: string) => !!url && /^https:\/\/eclawbot\.com\/portal\/(index\.html)?([?#]|$)/.test(url);
 
-const askScript = (id: number) => `
+const askScript = (id: string) => `
 (async function () {
   if (location.origin !== '${PORTAL_ORIGIN}') return;
-  var out = { type: 'eclaw:web-session', id: ${id}, status: 0 };
+  var out = { type: 'eclaw:web-session', id: ${JSON.stringify(id)}, status: 0 };
   try {
     var me = await fetch('/api/auth/me', { credentials: 'include' });
     out.status = me.status;
@@ -79,12 +81,11 @@ export const syncScript = (deviceId: string, deviceSecret: string) => `
 
 /** One embedded page: runs scripts in it and matches the answers. */
 export function createWebPage(run: (script: string) => void, currentUrl: () => string | undefined, onSignedIn?: () => void) {
-  const waiting = new Map<number, (answer: WebSession | null) => void>();
-  let lastId = 0;
+  const waiting = new Map<string, (answer: WebSession | null) => void>();
   const page: WebPage = {
     ask: () => new Promise((resolve) => {
       if (!isPortalUrl(currentUrl())) return resolve(null);
-      const id = ++lastId;
+      const id = Crypto.randomUUID(); // a frame inside the page must not be able to answer for it
       const timer = setTimeout(() => finish(null), ANSWER_TIMEOUT_MS);
       const finish = (answer: WebSession | null) => {
         clearTimeout(timer);

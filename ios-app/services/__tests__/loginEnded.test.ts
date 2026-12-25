@@ -21,8 +21,8 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 import '../api';
-import { adoptWebSignIn, renewOrEndLogin, startLoginKeeper } from '../loginKeeper';
-import { registerWebPage, type WebSession } from '../webSession';
+import { adoptWebSignIn, followWebSignIns, renewOrEndLogin, startLoginKeeper } from '../loginKeeper';
+import { createWebPage, registerWebPage, type WebSession } from '../webSession';
 import { useAuthStore } from '../../store/authStore';
 
 const onRequest = mockRequestUse.mock.calls[0][0];
@@ -46,7 +46,11 @@ function page(reply: WebSession | null) {
 
 startLoginKeeper();
 
-beforeEach(() => {
+const nothingPending = () => renewOrEndLogin('example-none');
+afterAll(nothingPending);
+
+beforeEach(async () => {
+  await nothingPending();
   leavePages.forEach((leave) => leave());
   leavePages = [];
   Object.keys(mockStored).forEach((key) => delete mockStored[key]);
@@ -147,20 +151,127 @@ test.each([[0], [503]])('renewal interrupted (%i): try again later instead of si
   expect(auth().isAuthenticated()).toBe(true);
 });
 
-test('a page that never answers does not keep the app stuck', async () => {
-  page(null);
-  await fail(403, refused);
-  expect(auth().loginEnded).toBe(true);
+const askedId = (script: string) => /id: "([^"]+)", status/.exec(script)?.[1]; // undefined for other scripts
+
+describe('a page that cannot tell yet', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+
+  test('still loading: the login stays, and is renewed once the page is ready', async () => {
+    let address: string | undefined;
+    const web = createWebPage((script) => {
+      const id = askedId(script);
+      if (id) web.receive({ type: 'eclaw:web-session', id, status: 200, deviceId: 'device-a', deviceSecret: 'example-new' }, address);
+    }, () => address);
+    leavePages.push(registerWebPage(web.page));
+
+    await renewOrEndLogin('example-old');
+    expect(auth()).toMatchObject({ deviceSecret: 'example-old', loginEnded: false });
+
+    address = 'https://eclawbot.com/portal/dashboard.html';
+    await jest.advanceTimersByTimeAsync(3100);
+    expect(auth()).toMatchObject({ deviceSecret: 'example-new', loginEnded: false });
+  });
+
+  test('slow answer: 6 seconds are fine, and no answer at all does not sign out', async () => {
+    const address = 'https://eclawbot.com/portal/dashboard.html';
+    let answers = false;
+    const web = createWebPage((script) => {
+      const id = askedId(script);
+      if (id && answers) setTimeout(() => web.receive({ type: 'eclaw:web-session', id, status: 200, deviceId: 'device-a', deviceSecret: 'example-new' }, address), 6000);
+    }, () => address);
+    leavePages.push(registerWebPage(web.page));
+
+    void renewOrEndLogin('example-old');
+    await jest.advanceTimersByTimeAsync(17500);
+    expect(auth()).toMatchObject({ deviceSecret: 'example-old', loginEnded: false });
+    answers = true;
+    await jest.advanceTimersByTimeAsync(600 + 6000);
+    expect(auth()).toMatchObject({ deviceSecret: 'example-new', loginEnded: false });
+  });
+
+  test('a page that says later that it is signed out: login page', async () => {
+    const web = page(null);
+    await renewOrEndLogin('example-old');
+    expect(auth().loginEnded).toBe(false);
+    web.ask.mockResolvedValue({ status: 401 });
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(auth().loginEnded).toBe(true);
+  });
 });
 
-test('signing in on a page updates the app and its other pages', async () => {
+// The page tells the app and leaves for the next page in the same moment, so the
+// question "who is signed in" is cut off whenever the server needs any time.
+describe('switching device on a page that leaves right away', () => {
+  const settingsPage = 'https://eclawbot.com/portal/settings.html';
+  const dashboard = 'https://eclawbot.com/portal/dashboard.html';
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); });
+
+  test.each([[0], [80], [150], [2500]])('server answers after %i ms: the app follows', async (delay) => {
+    let address = settingsPage;
+    let shown = 0; // counts page changes: what an earlier page asked is lost
+    const web = createWebPage((script) => {
+      const id = askedId(script);
+      const askedOn = shown;
+      setTimeout(() => {
+        if (askedOn === shown) web.receive({ type: 'eclaw:web-session', id, status: 200, deviceId: 'device-b', deviceSecret: 'example-b' }, address);
+      }, delay + 1);
+    }, () => address, () => signIns.signedIn());
+    const signIns = followWebSignIns(web.page);
+
+    web.receive({ type: 'eclaw:signed-in' }, settingsPage);
+    setTimeout(() => { shown++; address = dashboard; signIns.pageLoaded(); }, delay);
+    await jest.advanceTimersByTimeAsync(delay * 2 + 5);
+    expect(auth()).toMatchObject({ deviceId: 'device-b', deviceSecret: 'example-b' });
+    signIns.stop();
+  });
+
+  test('cut off on every page but the last, or no page change at all: asked until answered, then never again', async () => {
+    const web = page(null);
+    const signIns = followWebSignIns(web);
+    signIns.pageLoaded();
+    expect(web.ask).not.toHaveBeenCalled(); // nobody signed in
+    web.ask.mockResolvedValue({ status: 0 });
+    signIns.signedIn();
+    signIns.pageLoaded();
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(auth().deviceId).toBe('device-a');
+    web.ask.mockResolvedValue({ status: 200, deviceId: 'device-b', deviceSecret: 'example-b' });
+    await jest.advanceTimersByTimeAsync(60000);
+    expect(auth().deviceId).toBe('device-b');
+    const asked = web.ask.mock.calls.length;
+    signIns.pageLoaded();
+    await jest.advanceTimersByTimeAsync(600000);
+    expect(web.ask).toHaveBeenCalledTimes(asked);
+  });
+
+  test('a page that closed is not asked any more', async () => {
+    const web = page({ status: 0 });
+    const signIns = followWebSignIns(web);
+    signIns.signedIn();
+    signIns.stop();
+    await jest.advanceTimersByTimeAsync(600000);
+    expect(web.ask).not.toHaveBeenCalled();
+  });
+});
+
+test('signing in on a page as someone else updates the app; its pages open again by themselves', async () => {
   const signedIn = { status: 200, deviceId: 'device-b', deviceSecret: 'example-b', authToken: 'example-token-b' };
   const source = page(signedIn);
   const other = page(null);
   await adoptWebSignIn(source);
   expect(mockStored).toMatchObject({ device_id: 'device-b', device_secret: 'example-b', auth_token: 'example-token-b' });
   expect(auth()).toMatchObject({ deviceId: 'device-b', deviceSecret: 'example-b', loginEnded: false });
-  expect(other.sync).toHaveBeenCalledWith('device-b', 'example-b');
+  expect(other.sync).not.toHaveBeenCalled();
+  expect(source.sync).not.toHaveBeenCalled();
+});
+
+test('a new secret of the same device reaches the other open pages', async () => {
+  const source = page({ status: 200, deviceId: 'device-a', deviceSecret: 'example-new' });
+  const other = page(null);
+  await adoptWebSignIn(source);
+  expect(other.sync).toHaveBeenCalledWith('device-a', 'example-new');
   expect(source.sync).not.toHaveBeenCalled();
 });
 
