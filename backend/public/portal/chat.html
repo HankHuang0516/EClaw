@@ -4017,6 +4017,11 @@
         /* The helper button used to sit on top of "Send" on phones */
         @media (max-width: 768px) {
             .ai-chat-fab { bottom: 172px; }
+            /* It stays where it is; messages end to the left of it */
+            body:has(.ai-chat-fab) .chat-messages { padding-right: 76px; }
+        }
+        @media (max-width: 640px) {
+            body:has(.ai-chat-fab) .chat-messages { padding-right: 62px; }
         }
     </style>
     <link rel="canonical" href="https://eclawbot.com/portal/chat.html">
@@ -5529,7 +5534,7 @@
                 });
                 // Also register device ID so owner-mode cross-device messages are recognized as "self"
                 if (currentUser.deviceId) {
-                    myPublicCodeMap[currentUser.deviceId] = { entityId: -1, label: 'You' };
+                    myPublicCodeMap[currentUser.deviceId] = { entityId: -1, label: i18n.t('chat_reply_you') };
                 }
                 loadContacts();
             } catch (e) {
@@ -6483,13 +6488,20 @@
             if (input) { try { input.focus(); } catch (e) {} }
         }
 
+        // A voice message is stored as "[Voice 3s]" for agents to read; people see it in their language.
+        function shownMessageText(msg) {
+            const text = (msg && msg.text) || '';
+            const voice = msg && msg.media_type === 'voice' && /^\[Voice (\d+)s\]$/.exec(text);
+            return voice ? i18n.t('chat_voice_label', { s: voice[1] }, text) : text;
+        }
+
         // Returns true when the message text matches the active search query.
         // No active query → always true (search is a no-op, chips fully govern).
         // Fuzzy = case-insensitive substring; multi-token = ALL tokens must
         // appear somewhere in the text (AND, order-independent).
         function messageMatchesSearch(msg) {
             if (messageSearchTokens.length === 0) return true;
-            const hay = String((msg && msg.text) || '').toLowerCase();
+            const hay = `${(msg && msg.text) || ''} ${shownMessageText(msg)}`.trim().toLowerCase();
             if (!hay) return false;
             return messageSearchTokens.every(tok => hay.includes(tok));
         }
@@ -7129,7 +7141,7 @@
                 }
 
                 // Text content (hide placeholder text for media messages)
-                const rawText = msg.text || '';
+                const rawText = shownMessageText(msg);
                 const isPlaceholder = (rawText === '[Photo]' || rawText === '[Video]' || rawText === '[Voice message]' || rawText.startsWith('[File]'));
                 let textHtml = '';
                 let firstUrl = '';
@@ -7561,7 +7573,7 @@
                         return crossDeviceLabel(senderLabel, entityHtml);
                     }
                     const targetLabel = getXDeviceLabel(parsed.targets[0]);
-                    return crossDeviceLabel('You', targetLabel);
+                    return crossDeviceLabel(i18n.t('chat_reply_you'), targetLabel);
                 }
                 // Mission notify: consolidated notification bubble
                 if (msg.source && msg.source.startsWith('mission_notify')) {
@@ -7588,10 +7600,10 @@
                 // Grouped broadcast: show all target entities in one label
                 if (msg._groupedEntityIds && msg._groupedEntityIds.length > 1) {
                     const entitiesHtml = msg._groupedEntityIds.map(eid => getChatEntityLabel(eid)).join('&ensp;');
-                    return `You &rarr; ${entitiesHtml} &middot; ${escapeHtml(sourceTag)}`;
+                    return `${i18n.t('chat_reply_you')} &rarr; ${entitiesHtml} &middot; ${escapeHtml(sourceTag)}`;
                 }
 
-                return `You &rarr; ${entityHtml} &middot; ${escapeHtml(sourceTag)}`;
+                return `${i18n.t('chat_reply_you')} &rarr; ${entityHtml} &middot; ${escapeHtml(sourceTag)}`;
             }
 
             if (msg.is_from_bot) {
@@ -7627,8 +7639,8 @@
                     return `${senderHtml} &rarr; ${i18n.t('chat_sent_to')}${targetLabels.join(', ')}`;
                 }
 
-                // Regular bot response (transform) — show "Entity → You"
-                return `${entityHtml} &rarr; You`;
+                // Regular bot response (transform) — show "Entity → you"
+                return `${entityHtml} &rarr; ${i18n.t('chat_reply_you')}`;
             }
 
             // Platform command response

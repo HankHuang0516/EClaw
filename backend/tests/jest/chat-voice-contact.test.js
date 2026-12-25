@@ -30,8 +30,9 @@ const FILE_ID = '0b5c1f0e-1111-4222-8333-0123456789ab', LINK = 'https://eclawbot
 const VOICE = ['voice', LINK];
 
 // The one table this needs, kept in memory. What the SQL itself does is not checked here.
-let file = null;
+let file = null, saved = [];
 const query = async (sql, values = []) => {
+    if (/INSERT INTO chat_messages/.test(sql)) saved.push(values[/\(([^)]+)\)/.exec(sql)[1].split(/,\s*/).indexOf('media_url')]);
     if (/INSERT INTO chat_uploads/.test(sql)) {
         file = { device_id: values[0], original_name: values[1], content_type: values[2], file_data: values[3], file_size: values[4], shared_with: [] };
         return { rows: [{ id: FILE_ID }] };
@@ -159,6 +160,18 @@ test('a signed link opens the file for a day; the list of files has one for the 
         const late = await open(url);
         expect([late.status, late.body.error, late.body.message]).toEqual([403, 'link_expired', expect.stringContaining('?botSecret=')]);
     } finally { clock.mockRestore(); }
+});
+test('a signed link that is sent on is kept without its signature', async () => {
+    const me = await device('voice-k'), friend = await device('voice-k2');
+    await record(me, { local: [0], contacts: [] });
+    const url = (await request(app).get('/api/device/files').set('Host', 'localhost').query(me)).body.files[0].url;
+    expect(url).toMatch(/\?until=\d+&sig=/);
+    saved = [];
+    const voice = { text: '[Voice 3s]', source: 'web_chat', mediaType: 'voice', mediaUrl: url };
+    expect((await post('/api/client/cross-speak', { ...me, fromEntityId: 0, targetCode: index.devices[friend.deviceId].entities[0].publicCode, ...voice })).status).toBe(200);
+    expect((await post('/api/client/speak', { ...me, entityId: 0, ...voice })).status).toBe(200);
+    expect(saved.length).toBeGreaterThanOrEqual(3); // the sender's and the contact's copy, and the one to the own entity
+    expect(new Set(saved)).toEqual(new Set([LINK]));
 });
 test('an older page that is still open gets an error instead of a wrong receiver', async () => {
     const me = await device('voice-h');

@@ -47,18 +47,17 @@ async function answersOwner(pool, said, deviceId, eId, to, toEntities) {
  * The log names the step and the kind of failure, never a row.
  */
 async function addMessageColumns(pool, sql, newest, { tries = 5, wait = 3000 } = {}) {
+    const failed = (step, err) => { console.error(`[ChatRecords] ${step} failed: ${err.code || err.name}`); return null; };
     for (let left = tries; left > 0; left--) {
-        let step = 'Adding columns to chat_messages';
-        try {
-            await pool.query(sql);
-            step = `Looking for chat_messages.${newest}`;
-            const { rows } = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'chat_messages' AND column_name = $1", [newest]);
-            if (rows.length === 0) break;
+        const added = await pool.query(sql).then(() => true, err => failed('Adding columns to chat_messages', err));
+        // Asked even when adding failed: the column may be there already.
+        const found = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'chat_messages' AND column_name = $1", [newest])
+            .then(({ rows }) => rows.length > 0, err => failed(`Looking for chat_messages.${newest}`, err));
+        if (found) {
             console.log(`[ChatRecords] chat_messages.${newest} is ready`);
             return true;
-        } catch (err) {
-            console.error(`[ChatRecords] ${step} failed: ${err.code || err.name}`);
         }
+        if (added && found === false) break;
         if (left > 1) await new Promise(resolve => setTimeout(resolve, wait).unref());
     }
     console.error(`[ChatRecords] chat_messages.${newest} is MISSING: agents cannot read their chat records`);

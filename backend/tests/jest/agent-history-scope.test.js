@@ -47,8 +47,11 @@ test('the start says whether the new column is there, and tries again when the t
     const start = (...answers) => { lines.length = 0; return addMessageColumns({ query: async () => { const a = answers.shift() || refused; if (a instanceof Error) throw a; return a; } }, 'ALTER', 'to_owner', { tries: 2, wait: 1 }); };
     expect(await start({}, { rows: [1] })).toBe(true);
     expect(lines).toEqual(['[ChatRecords] chat_messages.to_owner is ready']);
-    expect(await start(refused, {}, { rows: [1] })).toBe(true);
-    expect(lines).toEqual(['[ChatRecords] Adding columns to chat_messages failed: 42P01', '[ChatRecords] chat_messages.to_owner is ready']);
+    expect(await start(refused, { rows: [] }, {}, { rows: [1] })).toBe(true);
+    const failed = '[ChatRecords] Adding columns to chat_messages failed: 42P01', ready = '[ChatRecords] chat_messages.to_owner is ready';
+    expect(lines).toEqual([failed, ready]);
+    expect(await start(refused, { rows: [1] })).toBe(true); // it was there already
+    expect(lines).toEqual([failed, ready]);
     const missing = '[ChatRecords] chat_messages.to_owner is MISSING: agents cannot read their chat records';
     expect(await start({}, { rows: [] })).toBe(false);
     expect(lines).toEqual([missing]);
