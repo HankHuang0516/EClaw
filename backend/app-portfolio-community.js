@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 
@@ -245,6 +246,7 @@ function createRouter(getPool, { allCommunityPerMinute = 60 } = {}) {
     router.use(express.json({ limit: '8kb' }));
 
     router.get('/community', rateLimit({
+        keyGenerator: visitorOf,
         windowMs: 60 * 1000,
         limit: allCommunityPerMinute,
         standardHeaders: true,

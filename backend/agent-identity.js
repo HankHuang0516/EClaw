@@ -41,6 +41,7 @@
  */
 
 const express = require('express');
+const { visitorOf, visitorTimes } = require('./lib/visitor-address');
 const crypto = require('crypto');
 
 // Short-lived by design: a minted token is only meant to survive one write
@@ -173,17 +174,10 @@ function normalizeRateLimitConfig(config) {
     return { disabled: false, max, windowMs };
 }
 
-function clientIp(req) {
-    return req.ip
-        || (req.socket && req.socket.remoteAddress)
-        || (req.connection && req.connection.remoteAddress)
-        || 'unknown';
-}
-
 function createBotSecretLimiter({ config, now }) {
     const settings = normalizeRateLimitConfig(config);
-    const hits = new Map();
     const clock = typeof now === 'function' ? now : () => Date.now();
+    const hits = visitorTimes(settings.windowMs, clock);
 
     function prune(key) {
         const t = clock();
@@ -194,7 +188,7 @@ function createBotSecretLimiter({ config, now }) {
     }
 
     function keysFor(req, body) {
-        const keys = [`ip:${clientIp(req)}`];
+        const keys = [`ip:${visitorOf(req)}`];
         if (body && body.deviceId && body.entityId !== undefined && body.entityId !== null) {
             keys.push(`entity:${String(body.deviceId)}:${String(body.entityId)}`);
         }

@@ -1,5 +1,6 @@
 'use strict';
 const crypto = require('crypto');
+const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const MAX_BYTES = 12 * 1024;
@@ -90,7 +91,7 @@ function createRouters({ getPool, authMiddleware, adminMiddleware, isReady }) {
         }
         next();
     });
-    intake.use(rateLimit({ windowMs: 10 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false,
+    intake.use(rateLimit({ keyGenerator: visitorOf, windowMs: 10 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false,
         message: { success: false, saved: false, error: 'rate_limited' } }));
     intake.use(ready, express.json({ limit: MAX_BYTES, strict: true }));
     intake.post('/', async (req, res) => {

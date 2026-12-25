@@ -38,6 +38,7 @@
 // so the next message retries it and nothing is mailed twice.
 
 const crypto = require('crypto');
+const { visitorOf, visitorTimes } = require('./lib/visitor-address');
 const express = require('express');
 const { sensitive } = require('./aihankapps-hub-inbox');
 
@@ -382,9 +383,9 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
 
     // Redeeming needs no passcode — the one-time code is the credential. Attempts are capped per address so the
     // endpoint cannot be used to guess codes; the cap is generous next to a 10-minute, single-use code.
-    const enrollAttempts = new Map();
+    const enrollAttempts = visitorTimes(15 * 60000, now);
     router.post('/mailbox/enroll', json, handler(async (req, res) => {
-        const at = now(), key = req.ip || 'unknown';
+        const at = now(), key = visitorOf(req);
         const recent = (enrollAttempts.get(key) || []).filter(t => at - t < 15 * 60000);
         if (recent.length >= 60) {
             const nextAvailableAt = Math.min(...recent) + 15 * 60000;
