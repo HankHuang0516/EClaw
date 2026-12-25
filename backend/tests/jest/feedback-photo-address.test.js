@@ -11,19 +11,24 @@ const OWNER = { deviceId: 'picture-owner', deviceSecret: 'synthetic-owner' };
 const OTHER = { deviceId: 'picture-other', deviceSecret: 'synthetic-other' };
 const PICTURES = { 7: 'first picture', 8: 'second picture' };
 let app;
+let server;
 let pools;
-const get = (url, query = {}) => request(app).get(url).set('Host', 'localhost').query(query);
+const get = (url, query = {}) => request(server).get(url).set('Host', 'localhost').query(query);
 
 beforeAll(async () => {
     app = require('../../index');
     pools = Pool.mock.results.map(result => result.value);
-    for (const device of [OWNER, OTHER]) await request(app).post('/api/device/register').set('Host', 'localhost').send({ ...device, entityId: 0 });
+    await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
+    for (const device of [OWNER, OTHER]) await request(server).post('/api/device/register').set('Host', 'localhost').send({ ...device, entityId: 0 });
     feedback.getFeedbackById.mockImplementation(async (_, id) => (id === 41 ? { id, device_id: OWNER.deviceId, message: 'example', category: 'bug', severity: 'medium', created_at: '1766000000000' } : null));
     feedback.getFeedbackPhotos.mockImplementation(async () => Object.keys(PICTURES).map(id => ({ id: Number(id), feedback_id: 41, content_type: 'image/png', file_name: 'x.png', size: '10' })));
     feedback.getFeedbackPhoto.mockImplementation(async (_, id) => (PICTURES[id] ? { id, photo_data: Buffer.from(PICTURES[id]), content_type: 'image/png' } : null));
     feedback.generateAiPrompt.mockImplementation(jest.requireActual('../../device-feedback').generateAiPrompt);
 }, 60_000);
-afterAll(() => new Promise(resolve => app.httpServer.close(resolve)));
+afterAll(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await new Promise(resolve => app.httpServer.close(resolve));
+});
 beforeEach(() => feedback.getFeedbackPhoto.mockClear());
 
 const listed = async () => (await get('/api/feedback/41/photos', OWNER)).body.photos.map(p => p.url);

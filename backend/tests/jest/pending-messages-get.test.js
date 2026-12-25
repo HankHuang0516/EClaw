@@ -15,24 +15,28 @@ require('../../auth')().softAuthMiddleware = (req, _res, next) => {
 
 const DEVICE = 'poll-a';
 const OTHER = 'poll-b';
-let app, bot, otherBot, pools;
+let app, server, bot, otherBot, pools;
 
 const register = async (deviceId) => {
-    const registered = await request(app).post('/api/device/register').set('Host', 'localhost').send({ deviceId, deviceSecret: `owner-${deviceId}`, entityId: 0 });
-    const bound = await request(app).post('/api/bind').set('Host', 'localhost').send({ code: registered.body.bindingCode, name: 'Example' });
+    const registered = await request(server).post('/api/device/register').set('Host', 'localhost').send({ deviceId, deviceSecret: `owner-${deviceId}`, entityId: 0 });
+    const bound = await request(server).post('/api/bind').set('Host', 'localhost').send({ code: registered.body.bindingCode, name: 'Example' });
     return bound.body.botSecret;
 };
 const queue = () => app.devices[DEVICE].entities[0].messageQueue;
-const poll = (query = {}, headers = {}) => request(app).get('/api/bot/pending-messages').set({ Host: 'localhost', ...headers }).query({ deviceId: DEVICE, entityId: 0, ...query });
+const poll = (query = {}, headers = {}) => request(server).get('/api/bot/pending-messages').set({ Host: 'localhost', ...headers }).query({ deviceId: DEVICE, entityId: 0, ...query });
 
 beforeAll(async () => {
     app = require('../../index');
     pools = Pool.mock.results.map(result => result.value);
+    await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
     bot = await register(DEVICE);
     otherBot = await register(OTHER);
     expect(bot && otherBot).toBeTruthy();
 });
-afterAll((done) => { app.httpServer.close(() => done()); });
+afterAll(async () => {
+    await new Promise(resolve => server.close(resolve));
+    await new Promise(resolve => app.httpServer.close(resolve));
+});
 beforeEach(() => {
     app.devices[DEVICE].entities[0].messageQueue = [
         { text: 'seen before', read: true, timestamp: 1 },
@@ -95,7 +99,7 @@ test('a poll without valid credentials is recorded once an hour, without the mes
 });
 
 test('missing fields, an unknown device and an unknown entity answer as before', async () => {
-    expect((await request(app).get('/api/bot/pending-messages').set('Host', 'localhost').query({ deviceId: DEVICE })).status).toBe(400);
+    expect((await request(server).get('/api/bot/pending-messages').set('Host', 'localhost').query({ deviceId: DEVICE })).status).toBe(400);
     expect((await poll({ deviceId: undefined, 'deviceId[]': DEVICE })).status).toBe(400);
     expect((await poll({ deviceId: 'nobody' })).status).toBe(404);
     expect((await poll({ entityId: 77 })).body).toEqual({ messages: [], unreadCount: 0 });
