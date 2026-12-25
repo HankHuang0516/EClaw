@@ -230,11 +230,11 @@ describe('#199 battery sync', () => {
         const hubDetail = H.batteryDetail(s, H.batteryOf(s.nodes), 'hub');
         expect(hubDetail).toContain('muse-1');
         expect(hubDetail).toContain('每週 23%');
-        expect(hubDetail).toContain('換算方式');
+        expect(hubDetail).toContain('每位 muse 有每週額度');
         const answer = pub.publicAgents(s, undefined, null, tasks());
         const pubDetail = H.batteryDetail(s, answer.battery, 'public');
         expect(pubDetail).toContain('總電量');
-        expect(pubDetail).toContain('換算方式');
+        expect(pubDetail).toContain('每位 muse 有每週額度');
         expect(pubDetail).not.toContain('muse-1');
         expect(pubDetail).not.toContain('23%');
         expect(pubDetail).not.toContain('70 億');
@@ -280,15 +280,15 @@ describe('#229 battery trend sync', () => {
         expect(pubDetail).not.toContain('每週 23%');
     });
 
-    test('no history yet: both places say 資料不足 with the same words, never a chart', () => {
+    test('no history yet: both places say so with the same words, never a chart', () => {
         const H = hub();
         const s = snap();
         const answer = pub.publicAgents(s, undefined, 'muse-2', tasks());
         expect(answer.battery.history).toBeNull();
         expect(H.batteryDetail(s, H.batteryOf(s.nodes), 'hub', answer.battery.history))
-            .toContain('資料不足（歷史序列讀不到，不編造）');
+            .toContain('讀不到以前的紀錄，先不畫圖。');
         const { PA } = page();
         expect(H.batteryDetail(PA.adapt(answer).snapshot, answer.battery, 'public', answer.battery.history))
-            .toContain('資料不足（歷史序列讀不到，不編造）');
+            .toContain('讀不到以前的紀錄，先不畫圖。');
     });
 });

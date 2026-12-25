@@ -253,7 +253,7 @@
 .ag-trow.tone-amber{border-color:#f59e0b;border-style:dashed;box-shadow:inset 3px 0 0 #f59e0b}
 .ag-trow.tone-blocked{border-color:var(--ag-bad)}
 .ag-tid{font-family:var(--mono,ui-monospace,monospace);color:var(--ag-hi);flex:none}
-.ag-ttitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-ttitle{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-tholder,.ag-tstatus{flex:none;color:var(--ag-ink-2);font-size:12.5px}
 .ag-trail{display:flex;gap:3px;flex:none}
 .ag-trail i{width:14px;height:6px;border-radius:3px;background:rgba(143,163,191,.25)}
@@ -262,7 +262,8 @@
 .ag-tclosed summary{cursor:pointer;color:var(--ag-ink-2);padding:6px 0}
 @media (max-width:520px){
   .ag-tcard{font-size:10px;padding:1px 5px}.ag-tcard span{display:none}
-  .ag-trow{gap:6px;padding:8px 9px}.ag-tstatus{display:none}.ag-trail{gap:2px}.ag-trail i{width:7px}
+  /* 標題固定自己一行：短標題不會把持有者擠到右上、進度點擠到左下，每一列排法都一樣 */
+  .ag-trow{gap:6px;padding:8px 9px}.ag-ttitle{flex-basis:100%}.ag-tstatus{display:none}.ag-trail{gap:2px}.ag-trail i{width:7px}
   .ag-tholder{font:600 11px var(--mono,ui-monospace,monospace)}
 }
 

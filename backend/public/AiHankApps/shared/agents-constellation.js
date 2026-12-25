@@ -128,7 +128,7 @@
     return s == null ? 'dim' : s > 50 ? 'ok' : s > 20 ? 'warn' : s > 10 ? 'low' : 'crit'; };
   const batteryLabel = pct => { const s = batteryShown(pct);
     return s == null ? '讀不到' : s > 50 ? '充足' : s > 20 ? '留意' : s > 10 ? '低電量' : '危急'; };
-  const BATTERY_LEVELS = '分級（照顯示的整數%）：51–100% 充足（綠）・21–50% 留意（黃）・11–20% 低電量（橘）・0–10% 危急（紅）。';
+  const BATTERY_LEVELS = '51% 以上充足（綠）、21–50% 留意（黃）、11–20% 低電量（橘）、10% 以下危急（紅）。';
   const durText = hours => {
     if (hours == null || !isFinite(hours) || hours < 0) return '—';
     if (hours < 1) return '約 ' + Math.max(1, Math.round(hours * 60)) + ' 分鐘';
@@ -195,11 +195,11 @@
   function batteryTrendHtml(history, range, asOf) {
     const label = TREND_RANGES[range][0], span = TREND_RANGES[range][1];
     const pts = trendPoints(history, range);
-    if (pts == null) return '<p class="ag-note">資料不足（歷史序列讀不到，不編造）</p>';
-    if (!pts.length) return '<p class="ag-note">資料不足（這個區間還沒有記錄，不編造）' +
-      (history.firstAt ? '序列從 ' + esc(trendTime(history.firstAt)) + ' 開始。' : '') + '</p>';
-    if (pts.length === 1) return '<p class="ag-note">資料不足（這個區間只有 1 筆：' + pts[0].pct + '%（' +
-      esc(trendTime(pts[0].at)) + '），至少 2 筆才能畫趨勢，不編造）</p>';
+    if (pts == null) return '<p class="ag-note">讀不到以前的紀錄，先不畫圖。</p>';
+    if (!pts.length) return '<p class="ag-note">這段時間還沒有紀錄。' +
+      (history.firstAt ? '紀錄從 ' + esc(trendTime(history.firstAt)) + ' 開始。' : '') + '</p>';
+    if (pts.length === 1) return '<p class="ag-note">這段時間只有 1 筆紀錄：' + pts[0].pct + '%（' +
+      esc(trendTime(pts[0].at)) + '），要 2 筆以上才畫得出來。</p>';
     const end = asOf || pts[pts.length - 1].at, start = end - span;
     const lo = Math.max(0, Math.floor(Math.min.apply(null, pts.map(p => p.pct)) - 2));
     const hi = Math.min(100, Math.max(lo + 5, Math.ceil(Math.max.apply(null, pts.map(p => p.pct)) + 2)));
@@ -812,7 +812,7 @@
   function batteryHtml(battery) {
     const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct), shown = batteryShown(pct);
     const tip = pct == null ? '總電量讀不到（用量資料還沒讀到）'
-      : '總電量 ' + shown + '%（' + batteryLabel(pct) + '）：全體 muse 當週額度＋額外 token 換算，點看明細';
+      : '總電量 ' + shown + '%（' + batteryLabel(pct) + '）：全部 muse 還剩的用量，按了看明細';
     return '<button type="button" class="ag-batt t-' + tone + '" data-ag="battery" title="' + esc(tip) + '"' +
       ' aria-label="' + esc(tip) + '">' +
       '<svg class="ag-batt-ic" viewBox="0 0 34 18" aria-hidden="true">' +
@@ -822,22 +822,21 @@
       '<b>' + (pct == null ? '讀不到' : shown + '%') + '</b>' +
       (pct == null ? '' : '<em>' + batteryLabel(pct) + '</em>') + '</button>';
   }
-  const BATTERY_FORMULA = '換算方式：電量% ＝ 100 × Σ（當週剩% × 當週額度等值 ＋ 額外剩餘 token）÷ Σ（當週額度等值 ＋ 額外池大小）。' +
-    '額外池大小由剩餘量與已用%推回（剩餘 ÷（1 − 已用%））；當週額度等值不寫死，取全體 muse 額外池大小的中位數，' +
-    '新增/移除 muse、額度重置、池大小改變都會自動重算。沒有任何額外池資料時，電量就是當週剩餘%的平均。' +
-    '讀不到用量的 muse 不計入（下面有計數），額外剩多少讀不到的 muse 額外部分不計入，不編造數字。';
+  // 給人看的說法；真正的算式寫在 batteryOf 上面的註解。
+  const BATTERY_FORMULA = '全部 muse 加起來還剩多少可以用。每位 muse 有每週額度，有些另外還有額外符元；' +
+    '兩種加在一起，剩下的占全部幾成，就是電量。額度重新給滿、多了或少了 muse，都會自動重算。讀不到用量的不算進去。';
   function batteryDetail(snap, battery, mode, history) {
     const pub = mode === 'public';
     const pct = battery ? fin(battery.pct) : null, tone = batteryTone(pct), shown = batteryShown(pct);
     const stats = [stat('總電量', pct == null ? '讀不到' : shown + '%（' + batteryLabel(pct) + '）'),
-      stat('計入的 muse', (battery ? battery.counted : 0) + ' / ' + (battery ? battery.muses : 0) + ' 位')];
-    if (battery && battery.missing) stats.push(stat('用量讀不到', battery.missing + ' 位（不計入）'));
-    if (battery && battery.extraMissing) stats.push(stat('額外讀不到', battery.extraMissing + ' 位（額外不計入）'));
+      stat('算進去的 muse', (battery ? battery.counted : 0) + ' / ' + (battery ? battery.muses : 0) + ' 位')];
+    if (battery && battery.missing) stats.push(stat('讀不到用量的', battery.missing + ' 位（沒算進去）'));
+    if (battery && battery.extraMissing) stats.push(stat('讀不到額外符元的', battery.extraMissing + ' 位（只算每週額度）'));
     if (!pub && battery && battery.counted) {
-      stats.push(stat('當週剩餘平均', battery.weeklyAvgPct + '%'));
-      stats.push(stat('額外剩餘合計', big(battery.extraLeftTotal) + ' token'));
-      stats.push(stat('額外池大小合計', big(battery.extraCapTotal) + ' token'));
-      stats.push(stat('當週額度等值', battery.weeklyUnit == null ? '無額外池資料，以當週%平均計' : big(battery.weeklyUnit) + ' token（額外池中位數）'));
+      stats.push(stat('每週額度平均還剩', battery.weeklyAvgPct + '%'));
+      stats.push(stat('額外符元還剩', big(battery.extraLeftTotal)));
+      stats.push(stat('額外符元原本共有', big(battery.extraCapTotal)));
+      stats.push(stat('一份每週額度約等於', battery.weeklyUnit == null ? '沒有額外符元可以比，只看每週額度' : big(battery.weeklyUnit) + '符元（估計）'));
     }
     // 預估／重置／趨勢（#224 多做清單、#229 趨勢）：算得出來才顯示數字，算不出來誠實標資料不足，不編造。
     // 公開頁節點沒有 usage（個別速率與重置時間不外洩），預估與重置只在中樞明細；趨勢是後端記的彙總
@@ -846,28 +845,28 @@
     const fc = batteryForecast(snap.nodes, battery, snap.asOf);
     if (fc.hoursLeft != null) {
       stats.push(stat('預估可用', durText(fc.hoursLeft) + '（約可用到 ' + day(snap.asOf + fc.hoursLeft * HOUR) + ' ' + hhmm(snap.asOf + fc.hoursLeft * HOUR) + '）'));
-      stats.push(stat('照目前速度低於 20%', shown != null && shown <= 20 ? '已低於 20%'
+      stats.push(stat('照這個速度降到 20%', shown != null && shown <= 20 ? '已低於 20%'
         : durText(fc.hoursTo20) + '後（約 ' + day(snap.asOf + fc.hoursTo20 * HOUR) + ' ' + hhmm(snap.asOf + fc.hoursTo20 * HOUR) + '）'));
     } else {
-      stats.push(stat('預估可用', pub ? '資料不足（公開頁不帶個別消耗速率，不編造）' : '資料不足（快照沒有消耗速率，不編造）'));
+      stats.push(stat('預估可用', pub ? '這一頁沒有每位 muse 用多快的資料，算不出來' : '還不知道每位 muse 用多快，算不出來'));
     }
-    if (fc.nextResetAt) stats.push(stat('下次重置', day(fc.nextResetAt) + ' ' + hhmm(fc.nextResetAt) + '（倒數 ' + durText((fc.nextResetAt - snap.asOf) / HOUR) + '）'));
-    else if (!pub) stats.push(stat('下次重置', '資料不足（快照沒有重置時間）'));
-    if (fc.lastResetAt) stats.push(stat('上次重置', day(fc.lastResetAt) + ' ' + hhmm(fc.lastResetAt)));
-    if (!pub && fc.fastest) stats.push(stat('消耗最快', fc.fastest.label + '（每小時約 ' + fc.fastest.perHour + '%）'));
+    if (fc.nextResetAt) stats.push(stat('下次額度重新給滿', day(fc.nextResetAt) + ' ' + hhmm(fc.nextResetAt) + '（倒數 ' + durText((fc.nextResetAt - snap.asOf) / HOUR) + '）'));
+    else if (!pub) stats.push(stat('下次額度重新給滿', '讀不到時間'));
+    if (fc.lastResetAt) stats.push(stat('上次額度重新給滿', day(fc.lastResetAt) + ' ' + hhmm(fc.lastResetAt)));
+    if (!pub && fc.fastest) stats.push(stat('用得最快', fc.fastest.label + '（每小時約 ' + fc.fastest.perHour + '%）'));
     stats.push(stat('資料時間', day(snap.asOf) + ' ' + hhmm(snap.asOf) + '（' + ago(snap.asOf) + '）'));
     let rows = '';
     if (!pub && battery && battery.perMuse && battery.perMuse.length) {
       rows = '<h4>各 muse 明細</h4><div class="ag-uses">' + battery.perMuse.map(r =>
         '<button type="button" class="ag-use" data-ag="node" data-v="' + esc(r.id) + '"><b>' + esc(r.label) + '</b>' +
         '<span>每週 ' + r.leftPct + '%</span>' +
-        '<span>' + (r.extraState === 'known' ? '額外 ' + big(r.extraLeft) + '／池 ' + big(r.extraCap) + (r.extraUsedPct != null ? '（已用 ' + r.extraUsedPct + '%）' : '（已用%讀不到）')
-          : r.extraState === 'unread' ? '額外 讀不到（不計入）' : '額外 沒有') + '</span></button>').join('') + '</div>';
+        '<span>' + (r.extraState === 'known' ? '額外還剩 ' + big(r.extraLeft) + '，原本 ' + big(r.extraCap) + (r.extraUsedPct != null ? '（已用 ' + r.extraUsedPct + '%）' : '')
+          : r.extraState === 'unread' ? '額外 讀不到（沒算進去）' : '額外 沒有') + '</span></button>').join('') + '</div>';
     }
     const fcNote = fc.hoursLeft == null ? ''
-      : '預估方法：以各 muse 每小時消耗的當週%換算總速率，剩餘等值÷速率；速率涵蓋 ' + fc.rateCount + ' / ' + fc.counted +
-        ' 位，未涵蓋者假設不消耗，預估偏樂觀；實際消耗隨工作量變動，先到重置時額度會回復，預估不跨重置。';
-    return head('總電量', BATTERY_FORMULA + BATTERY_LEVELS + fcNote + (pub ? '公開頁只顯示總電量與計數，不顯示個別 muse 用量。' : ''),
+      : '「預估可用」照最近每小時用掉多少來算：' + fc.counted + ' 位裡有 ' + fc.rateCount +
+        ' 位有資料，其他當成沒在用，所以實際可能更早用完；額度重新給滿後會變多，這裡沒有算。';
+    return head('總電量', BATTERY_FORMULA + BATTERY_LEVELS + fcNote + (pub ? '這一頁只看得到總量，看不到每位 muse 的用量。' : ''),
       pct == null ? '讀不到' : shown + '%', tone) +
       (pct == null ? '' : bar('總電量', shown, tone, tone === 'crit' ? '危急：全體 muse 的當週額度與額外 token 都快用完了'
         : tone === 'low' ? '低電量：全體 muse 的當週額度與額外 token 剩不多' : '')) +
@@ -1728,10 +1727,12 @@
     const scrollToY = y => { if (typeof window.scrollTo === 'function') window.scrollTo(0, Math.max(0, y)); };
     // 背景重畫（同一個掛載點本來就是 Agent 動態）：記住捲動位置，重畫後還原（第四次驗收第 7、8 點）
     const redrawY = el.querySelector && el.querySelector('.ag-stage') ? scrollY() : null;
+    const closedOpen = redrawY != null && (el.querySelector('.ag-tclosed') || {}).open === true; // 展開的「近 24 小時結案」重畫後照樣開著
     let holder = (opts && opts.holder !== undefined) ? opts.holder
       : data.holder !== undefined ? data.holder : snap.holder !== undefined ? snap.holder : seatState.holder;
     const prevHolder = seatState.holder;
     el.innerHTML = html(snap, data.importedAt ? '中樞收到：' + esc(day(data.importedAt) + ' ' + hhmm(data.importedAt)) : '', data.tasks || null, holder, mode, data.battery);
+    if (closedOpen) { const d = el.querySelector('.ag-tclosed'); if (d) d.open = true; }
     const batt = data.battery !== undefined ? data.battery : batteryOf(snap.nodes);
     // 趨勢圖的序列（看板 #229）：公開頁吃公開端點 battery.history，中樞吃 /data 附帶的 batteryHistory，
     // 同一份序列、同一張圖；兩邊都沒有就 null，明細誠實標資料不足。
@@ -1740,9 +1741,10 @@
     if (aside && typeof aside.setAttribute === 'function') aside.setAttribute('tabindex', '-1');
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) { const b = el.querySelector('.ag-replay'); if (b) b.style.display = 'none'; }
-    let sel = null, returnPoint = null;
-    // 從星圖點開的詳情多佔一筆瀏覽紀錄，返回先回到星圖原本的位置，再返回才離開這頁（12/25）。
-    // 紀錄裡放「點之前捲到哪裡、現在開著什麼」：背景重畫、從別頁返回都照它把詳情開回來。
+    let sel = null;
+    // 點開的詳情（星圖、右上角電池、任務）多佔一筆瀏覽紀錄，返回先回到原本點的地方，再返回才離開這頁（12/25）。
+    // 從「還有 N 張」清單點進去的任務再多一筆，返回先回到清單。
+    // 紀錄裡放「點之前捲到哪裡、點的是哪一列、現在開著什麼」：背景重畫、從別頁返回都照它把詳情開回來。
     // Chrome 點換頁的 # 連結也會先發 popstate，所以只認自己這個網址的。
     const U = window.HubUniverse, wrap0 = el.querySelector('.ag-stage-wrap'), root0 = el.querySelector('.ag');
     const hasUni = !!(U && typeof U.mount === 'function' && wrap0 && root0 && typeof window.CanvasRenderingContext2D === 'function' && doc && typeof doc.createElement === 'function');
@@ -1811,33 +1813,61 @@
         scrollToY(scrollY() + r.top - 64);
       if (typeof aside.focus === 'function') aside.focus({ preventScroll: true });
     };
+    // 點的是哪一個、離畫面上緣多遠。總覽和任務流會列出同一張任務，所以要分清楚點的是哪一邊的。
+    const pointOf = t => {
+      const y = scrollY(), v = t.getAttribute('data-v');
+      if (typeof t.getBoundingClientRect !== 'function') return { y };
+      if (t.classList.contains('ag-batt')) return { y, top: t.getBoundingClientRect().top, at: '.ag-batt' };
+      const cls = t.classList.contains('ag-trow') ? '.ag-trow' : t.classList.contains('ag-tmore') ? '.ag-tmore' : '.ag-tcard';
+      const where = cls !== '.ag-trow' ? '' : aside.contains(t) ? '.ag-detail ' : '.ag-tflow ';
+      return { y, top: t.getBoundingClientRect().top, at: where + cls + '[data-v="' + v + '"]' };
+    };
+    const returnTo = was => {
+      const target = was.at && el.querySelector(was.at);
+      const place = () => {
+        const box = target && typeof target.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
+        const y = box && (box.width || box.height) ? scrollY() + box.top - was.top : was.y;
+        if (Math.abs(scrollY() - y) > 1) scrollToY(y);
+      };
+      place();
+      // 瀏覽器返回時也會自己捲回記得的數字；中途重讀過、上面多了幾列就不準，等它捲完再對一次
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => window.requestAnimationFrame(() => { if (!dead) place(); }));
+      if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
+    };
+    // 放進瀏覽紀錄：清單裡點開的任務多一筆，其他的換掉現在這筆（看了好幾個也只要返回一次）
+    const push = next => {
+      const under = star && star.kind === 'taskmore' && next.kind === 'task' && String(next.at || '').startsWith('.ag-detail ') ? (star.deep || 0) + 1 : 0;
+      if (star && !under) { star = { ...next, deep: star.deep || 0 }; window.history.replaceState({ ...window.history.state, agStar: star }, ''); return; }
+      star = { ...next, deep: under }; window.history.pushState({ ...window.history.state, agStar: star }, '');
+    };
+    let returnPoint = null; // 沒有瀏覽紀錄可用時（星圖畫不出來的舊瀏覽器）只靠明細裡的「返回」
+    let stepping = false; // 連按兩下只退一步：上一步還沒退完就不再退
+    const stepBack = () => { if (stepping) return; stepping = true; window.history.back(); };
     const goBack = () => {
+      if (star) { stepBack(); return; }
       show('overview');
-      if (!returnPoint) return;
-      const target = el.querySelector(returnPoint.selector);
-      if (target && typeof target.getBoundingClientRect === 'function') {
-        scrollToY(scrollY() + target.getBoundingClientRect().top - returnPoint.top);
-        if (typeof target.focus === 'function') target.focus({ preventScroll: true });
-      } else scrollToY(returnPoint.y);
+      if (returnPoint) returnTo(returnPoint);
       returnPoint = null;
     };
     const openFromStar = (kind, v, key) => {
-      const y = scrollY();
-      if (star) star = { ...star, y, key };
-      else { star = { y, key, kind, v }; window.history.pushState({ ...window.history.state, agStar: star }, ''); }
+      push({ y: scrollY(), key, kind, v });
       show(kind, v);
       if (aside.getBoundingClientRect().top > (window.innerHeight || 800) - 80) aside.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
     };
     const closeStar = was => {
       show('overview');
-      if (was) scrollToY(was.y); else el.querySelector('.ag-uni').scrollIntoView({ block: 'start' });
+      if (was) returnTo(was); else el.querySelector('.ag-uni').scrollIntoView({ block: 'start' });
       const key = was && was.key && el.querySelector('[data-uni="' + was.key + '"]');
       if (key) key.focus({ preventScroll: true });
     };
     const onPop = () => {
+      stepping = false;
       if (window.location.href !== here) return;
       const was = star; star = starNow();
-      if (star) { show(star.kind, star.v); aside.scrollIntoView({ block: 'start' }); } // 往前一頁：詳情再打開
+      if (star) { // 從清單裡的任務退回清單；或往前一頁，詳情再打開
+        const up = was && (was.deep || 0) > (star.deep || 0);
+        show(star.kind, star.v); if (up) returnTo(was); else aside.scrollIntoView({ block: 'start' });
+      }
       else if (was) closeStar(was);
     };
     if (hasUni) window.addEventListener('popstate', onPop);
@@ -1855,17 +1885,16 @@
       const kind = t.getAttribute('data-ag'), v = t.getAttribute('data-v');
       if (kind === 'replay') { if (!reduced) replay(true); return; } // 重播不換明細；減少動態時鈕已收起
       if (kind === 'back') { goBack(); return; }
-      if (kind === 'star') { if (star) window.history.back(); else closeStar(null); return; }
+      if (kind === 'star') { if (star) stepBack(); else closeStar(null); return; }
       if (kind === 'tflow') { const f = el.querySelector('.ag-tflow');
         if (f && typeof f.scrollIntoView === 'function') f.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         return; }
-      if ((kind === 'task' || kind === 'taskmore') && typeof t.getBoundingClientRect === 'function') {
-        returnPoint = { y: scrollY(), top: t.getBoundingClientRect().top,
-          selector: (t.classList.contains('ag-trow') ? '.ag-trow' : t.classList.contains('ag-tmore') ? '.ag-tmore' : '.ag-tcard') +
-            '[data-v="' + v + '"]' };
-      }
-      if (clickAction(sel, kind, v) === 'overview') show('overview'); else show(kind, v);
-      if (kind === 'task' || kind === 'taskmore') revealDetail();
+      const task = kind === 'task' || kind === 'taskmore', deep = task || (kind === 'battery' && !!t.classList && t.classList.contains('ag-batt'));
+      const point = deep ? pointOf(t) : null;
+      if (task && clickAction(sel, kind, v) === 'overview') { goBack(); return; } // 再點一次同一張：收起來，等於返回
+      if (deep) { if (hasUni) push({ ...point, kind, v }); else returnPoint = point; }
+      if (!deep && clickAction(sel, kind, v) === 'overview') show('overview'); else show(kind, v);
+      if (deep) revealDetail(); // 明細在畫面外，不捲過去就像沒反應
     };
     el.addEventListener('click', onClick);
     // 說明浮窗（Hank #237）：hover/focus 顯示、移開/失焦隱藏、click 釘住／再點關閉、點外關閉、Esc 關閉。
@@ -1899,14 +1928,15 @@
         restoreY = saved.y; fromBoard = true; // 暫存等真的還原完才刪（第五次驗收第 7 點）
       }
     } catch (err) { /* 沒有 sessionStorage 就跳過 */ }
+    // 先排好小卡再還原：「還有 N 張」清單的名單是排位時才算出來的，順序反了重讀後會變成空清單
+    settle(el);
+    let cardSpots = placeCards(el, snap, data.tasks, holder);
     if (replayState.openTask != null && items().some(t => String(t.id) === String(replayState.openTask))) {
       show('task', replayState.openTask);
     } else if (replayState.openHolder && holderItems(replayState.openHolder).length) {
       show('taskmore', replayState.openHolder);
     } else if (star) show(star.kind, star.v);
     else show('overview');
-    settle(el);
-    let cardSpots = placeCards(el, snap, data.tasks, holder);
     if (fromBoard) {
       // hub-app.js 換頁 render() 之後還會 scrollTo(0,0)，蓋掉這裡的還原：
       // 等下一個畫格（它捲完）再還原，還原成功才刪暫存。

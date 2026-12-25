@@ -471,29 +471,39 @@ const snap = { v: 1, asOf: NOW, nodes, links: [], events: [] };
 const detail = H.batteryDetail(snap, battery, 'hub');
 expect(detail).toContain('預估可用');
 expect(detail).toContain('約可用到');
-expect(detail).toContain('照目前速度低於 20%');
-expect(detail).toContain('下次重置');
-expect(detail).toContain('消耗最快');
+expect(detail).toContain('照這個速度降到 20%');
+expect(detail).toContain('下次額度重新給滿');
+expect(detail).toContain('用得最快');
 expect(detail).toContain('趨勢（近 24 小時／7 天）');
-expect(detail).toContain('資料不足（歷史序列讀不到，不編造）');
+expect(detail).toContain('讀不到以前的紀錄，先不畫圖。');
 // 公開明細：只有總量，預估誠實標資料不足，不出現個別速率/重置/最快
 const pubBattery = { pct: battery.pct, muses: 2, counted: 2, missing: 0, extraMissing: 0 };
 const pubSnap = { v: 1, asOf: NOW, nodes: nodes.map(n => ({ ...n, usage: undefined })), links: [], events: [] };
 const pubDetail = H.batteryDetail(pubSnap, pubBattery, 'public');
-expect(pubDetail).toContain('資料不足（公開頁不帶個別消耗速率，不編造）');
-expect(pubDetail).not.toContain('消耗最快');
-expect(pubDetail).not.toContain('下次重置');
+expect(pubDetail).toContain('這一頁沒有每位 muse 用多快的資料，算不出來');
+expect(pubDetail).not.toContain('用得最快');
+expect(pubDetail).not.toContain('下次額度重新給滿');
 expect(pubDetail).not.toContain('perHour');
 });
 
-test('no rate data: forecast is null and detail says 資料不足 instead of inventing hours', () => {
+test('battery detail is written for people: no formula, no internal terms', () => {
+const H = hub();
+const usage = [{ leftPct: 80, perHour: 1, resetAt: NOW + 24 * HOUR, extraLeft: 7e9, extraUsedPct: 30 }, { leftPct: 50, extraLeft: 1e9 }, { leftPct: 40 }, {}];
+const nodes = usage.map((u, i) => ({ id: `muse-${i + 1}`, kind: 'agent', label: `muse-${i + 1}`, group: 'Muse', status: 'working', usage: u }));
+const battery = H.batteryOf(nodes), snap = { v: 1, asOf: NOW, nodes, links: [], events: [] };
+for (const [mode, b] of [['hub', battery], ['public', { ...battery, perMuse: undefined }]])
+for (const history of [null, { points24h: [], points7d: [[NOW - HOUR, 82]] }])
+expect(H.batteryDetail(snap, b, mode, history) + H.batteryHtml(b)).not.toMatch(/Σ|÷|×|等值|中位數|池|快照|序列|不編造|速率|token|當週|計入|重置/);
+});
+
+test('no rate data: forecast is null and detail says so instead of inventing hours', () => {
 const H = hub();
 const nodes = [{ id: 'muse-1', kind: 'agent', label: 'Muse 1', group: 'Muse', status: 'working', usage: { leftPct: 80 } }];
 const battery = H.batteryOf(nodes);
 const fc = H.batteryForecast(nodes, battery, NOW);
 expect(fc.hoursLeft).toBeNull();
 const detail = H.batteryDetail({ v: 1, asOf: NOW, nodes, links: [], events: [] }, battery, 'hub');
-expect(detail).toContain('資料不足（快照沒有消耗速率，不編造）');
+expect(detail).toContain('還不知道每位 muse 用多快，算不出來');
 expect(detail).not.toContain('約可用到');
 });
 });
@@ -540,18 +550,18 @@ expect(H.batteryTrendHtml(h, 'week', NOW)).toContain('共 4 筆');
 
 test('insufficient data is honest and specific: no series, empty range, a single point', () => {
 const H = hub();
-expect(H.batteryTrendHtml(null, 'day', NOW)).toContain('資料不足（歷史序列讀不到，不編造）');
-expect(H.batteryTrendHtml(undefined, 'week', NOW)).toContain('資料不足（歷史序列讀不到，不編造）');
+expect(H.batteryTrendHtml(null, 'day', NOW)).toContain('讀不到以前的紀錄，先不畫圖。');
+expect(H.batteryTrendHtml(undefined, 'week', NOW)).toContain('讀不到以前的紀錄，先不畫圖。');
 const empty = hist([], [], NOW - 2 * HOUR);
-expect(H.batteryTrendHtml(empty, 'day', NOW)).toContain('資料不足（這個區間還沒有記錄，不編造）');
-expect(H.batteryTrendHtml(empty, 'day', NOW)).toContain('序列從 ' + tt(NOW - 2 * HOUR) + ' 開始');
-expect(H.batteryTrendHtml(hist([], [], null), 'week', NOW)).not.toContain('序列從');
+expect(H.batteryTrendHtml(empty, 'day', NOW)).toContain('這段時間還沒有紀錄。');
+expect(H.batteryTrendHtml(empty, 'day', NOW)).toContain('紀錄從 ' + tt(NOW - 2 * HOUR) + ' 開始');
+expect(H.batteryTrendHtml(hist([], [], null), 'week', NOW)).not.toContain('紀錄從');
 const one = hist([[NOW - HOUR, 82]], [[NOW - HOUR, 82]]);
-expect(H.batteryTrendHtml(one, 'day', NOW)).toContain('資料不足（這個區間只有 1 筆：82%（' + tt(NOW - HOUR) + '），至少 2 筆才能畫趨勢，不編造）');
+expect(H.batteryTrendHtml(one, 'day', NOW)).toContain('這段時間只有 1 筆紀錄：82%（' + tt(NOW - HOUR) + '），要 2 筆以上才畫得出來。');
 expect(lineOf(H.batteryTrendHtml(one, 'day', NOW))).toBeNull();
 // malformed points never draw a line
 expect(H.batteryTrendHtml({ points24h: [['x', 80], [NOW, 101], [NOW, -1]], points7d: [] }, 'day', NOW))
-.toContain('資料不足（這個區間還沒有記錄，不編造）');
+.toContain('這段時間還沒有紀錄。');
 });
 
 test('hub and public show the identical trend section for the same series; public leaks nothing', () => {
@@ -578,8 +588,8 @@ expect(pubDetail).not.toContain('每週 50%');
 expect(pubDetail).not.toContain('70 億');
 expect(pubDetail).toContain('趨勢（近 24 小時／7 天）');
 // no history at all: both places still say 資料不足, never a chart
-expect(H.batteryDetail(snap, battery, 'hub')).toContain('資料不足（歷史序列讀不到，不編造）');
-expect(H.batteryDetail(pubSnap, { ...pubBattery, history: null }, 'public')).toContain('資料不足（歷史序列讀不到，不編造）');
+expect(H.batteryDetail(snap, battery, 'hub')).toContain('讀不到以前的紀錄，先不畫圖。');
+expect(H.batteryDetail(pubSnap, { ...pubBattery, history: null }, 'public')).toContain('讀不到以前的紀錄，先不畫圖。');
 });
 
 test('the trend is a static SVG: no animation anywhere, and it scales with the detail column', () => {
