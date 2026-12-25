@@ -4047,6 +4047,10 @@
                     showWebhookBrokenDialog(entityId, result.error);
                 } else if (result.code === 'free_bot_retired') {
                     showToast(i18n.t('chat_free_bot_retired'), 'error');
+                } else if (result.code === 'channel_key_changed') {
+                    showToast(i18n.t('dash_channel_key_changed'), 'error');
+                } else if (result.code === 'channel_restart_needed') {
+                    showToast(i18n.t('dash_channel_restart_needed'), 'error');
                 } else {
                     showToast(result.error || i18n.t('toast_refresh_failed'), 'error');
                 }
@@ -4113,6 +4117,10 @@
                     // Channel bridge unreachable — fall back to manual rebind
                     showToast(result.error || i18n.t('dash_restart_failed'), 'error');
                     scrollToRebind(entityId);
+                } else if (result.code === 'channel_key_changed') {
+                    showToast(i18n.t('dash_channel_key_changed'), 'error');
+                } else if (result.code === 'channel_restart_needed') {
+                    showToast(i18n.t('dash_channel_restart_needed'), 'error');
                 } else {
                     showToast(i18n.t('dash_restart_failed') + (result.error ? ': ' + result.error : ''), 'error');
                 }

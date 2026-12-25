@@ -309,7 +309,8 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
             entry.notifications.push(...notifications);
             clearTimeout(entry.timer);
         } else {
-            entry = { notifications: [...notifications], req };
+            const sender = Object.values(devices[deviceId].entities).find((e) => e?.isBound && safeEqual(e.botSecret, req.body.botSecret));
+            entry = { notifications: [...notifications], req, sender };
             _notifyQueue.set(deviceId, entry);
         }
 
@@ -336,7 +337,8 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
                     const body = {
                         deviceId,
                         deviceSecret: queued.req.body.deviceSecret,
-                        botSecret: queued.req.body.botSecret,
+                        // The secret may have been renewed while this was waiting
+                        botSecret: queued.sender ? queued.sender.botSecret : queued.req.body.botSecret,
                         notifications: deduped,
                         immediate: true
                     };
