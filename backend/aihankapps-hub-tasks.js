@@ -1237,20 +1237,36 @@ async function getAttachment(pool, id, attachmentId, fetchArchived = readArchive
         filename: mime === row.mime ? row.filename : row.filename.replace(/\.[^.]+$/, '') + (mime === 'image/png' ? '.png' : '.jpg') };
 }
 
-const READ_BASE = `SELECT t.*, (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
+const READ_EXTRAS = `(SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
     ${BLOCKED_REASON}`;
+const READ_BASE = `SELECT t.*, ${READ_EXTRAS}`;
+// 12/25 (cost): the list is polled more than once a minute and most of it was the long text of cards that are already
+// over. Those cards leave requirements, acceptance and evidence out and say so (textOmitted: true); GET /:id has them,
+// and ?full=1 lists every card whole. Cards still in progress are always whole.
+const LONG_TEXT = ['requirements', 'acceptance', 'evidence'];
+const LIST_COLUMNS = ['id', 'title', 'kind', 'repo', 'status', 'claimed_by', 'coder', 'reviewer', 'pr_urls', 'merge_sha',
+    'blocked_from', 'blocked_by', 'submitted_by', 'submitted_coder', 'created_by', 'created_at', 'updated_at', 'priority', 'routine'];
+const LIGHT_BASE = `SELECT ${LIST_COLUMNS.map(column => 't.' + column).join(', ')},
+    ${LONG_TEXT.map(column => `CASE WHEN t.status IN (${sqlList(TERMINAL)}) THEN NULL ELSE t.${column} END AS ${column}`).join(', ')},
+    ${READ_EXTRAS}`;
+function presentLight(task, now, holder) {
+    const card = present(task, now, holder);
+    if (!TERMINAL.includes(card.status)) return card;
+    for (const key of LONG_TEXT) delete card[key];
+    return { ...card, textOmitted: true };
+}
 async function list(pool, actor, query, now, holder = null) {
-    const { status, mine } = query;
+    const { status, mine } = query, full = query.full === '1';
     if ((status !== undefined && status !== '' && !STATUSES.includes(status)) ||
         (mine !== undefined && mine !== '' && mine !== '1')) fail('TASK_SHAPE');
     await prepare(pool);
-    const result = await pool.query(`${READ_BASE} FROM ${TASK_TABLE} t
+    const result = await pool.query(`${full ? READ_BASE : LIGHT_BASE} FROM ${TASK_TABLE} t
         WHERE ($1::text IS NULL OR t.status = $1)
         AND ($2::text IS NULL OR $2 IN (t.claimed_by, t.coder, t.reviewer, t.created_by))
         ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
             t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
     const time = now();
-    return result.rows.map(task => present(task, time, holder));
+    return result.rows.map(task => (full ? present : presentLight)(task, time, holder));
 }
 
 async function detail(pool, id, now, holder = null) {
