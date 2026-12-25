@@ -27,7 +27,14 @@
   // 12/25 需求方：「我們的目的是互相幫自己的文章留言衝人氣」→ 每段第一句先講目的；沒有連結的文章不是投稿
   var LINK_LINE = '寫了【投稿】、也附上我自己那一篇貼文的公開連結（沒登入也打得開，主頁不算），才是投稿。沒有連結的心得文、自我介紹不是投稿，不要拿來代替；沒有連結就先跟我要。';
 
-  function buildSpells(input) {
+  // #1069 i18n：非繁中時用字典裡的譯版咒語（{name} 帶入社員名稱），繁中輸出逐字不變
+  function t(s) { return (typeof window !== 'undefined' && window.CoopI18n) ? window.CoopI18n.t(s) : s; }
+  function buildSpells(input, lang) {
+    if (lang && lang !== 'zh-Hant' && typeof window !== 'undefined' && window.COOP_I18N_SPELLS && window.COOP_I18N_SPELLS[lang]) {
+      var nm = String((input && input.name) || '').trim();
+      if (!nm) return null;
+      return window.COOP_I18N_SPELLS[lang].map(function (s) { return s.split('{name}').join(nm); });
+    }
     var name = String((input && input.name) || '').trim();
     if (!name) return null;
     return [
@@ -132,12 +139,13 @@
   function resetLabel(b) {
     if (b.timer) { clearTimeout(b.timer); b.timer = null; }
     b.copy.textContent = '複製';
+    b.copy.textContent = t('複製');
   }
 
   function render() {
     var spells = buildSpells({
       name: fields.name.value,
-    });
+    }, window.CoopI18n ? window.CoopI18n.lang : 'zh-Hant');
     ready = !!spells;
     blocks.forEach(function (b, i) {
       resetLabel(b);
@@ -173,7 +181,7 @@
         copying = false;
         refreshButtons();
         if (b.text.textContent !== text) return; // 複製途中改了欄位：不顯示舊內容的結果
-        b.copy.textContent = ok ? '已複製' : '複製失敗，請選取文字手動複製';
+        b.copy.textContent = ok ? t('已複製') : t('複製失敗，請選取文字手動複製');
         b.timer = setTimeout(function () { resetLabel(b); }, 2000);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -185,5 +193,6 @@
   });
 
   fields.name.addEventListener('input', render);
+  document.addEventListener('coop-lang-change', render);
   render();
 })();

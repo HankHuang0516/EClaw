@@ -527,6 +527,28 @@
     <link rel="icon" type="image/png" href="favicon.png?v=20260823-5">
     <link rel="stylesheet" href="community-v5.css?v=itch-links-20261022">
     <link rel="stylesheet" href="gift-sidebar.css?v=float-20261225b">
+<script>
+/* #1069 i18n boot: decide language before first paint so non-zh readers
+   never see a flash of Chinese. coop-i18n.js does the actual translation
+   and removes the pending class; the timeout is a safety net. */
+(function () {
+  try {
+    var q = new URLSearchParams(location.search).get('lang');
+    var stored = null;
+    try { stored = localStorage.getItem('coop-lang'); } catch (e) {}
+    var nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+    var lang = q || stored || nav;
+    if (!/^zh(-|$)/i.test(lang)) {
+      document.documentElement.classList.add('coop-i18n-pending');
+      var s = document.createElement('style');
+      s.textContent = 'html.coop-i18n-pending body{visibility:hidden}';
+      document.head.appendChild(s);
+      setTimeout(function () { document.documentElement.classList.remove('coop-i18n-pending'); }, 1500);
+    }
+  } catch (e) { /* never block the page */ }
+})();
+</script>
+<noscript><style>html.coop-i18n-pending body{visibility:visible}</style></noscript>
 </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
@@ -1083,11 +1105,16 @@
   }
 ];
 
+      // #1069 i18n：作品集外框與共好圈卡走 CoopI18n.t（各 App 說明另外處理，未譯字串維持繁中）
+      const T1069 = (s) => (window.CoopI18n ? window.CoopI18n.t(s) : s);
       const grid = document.getElementById('appGrid');
       const emptyState = document.getElementById('emptyState');
       // 頁尾日期取資料核對日與本頁修訂日較新者（#1037：只看核對日會停在 12/24，看起來像沒維護）
       const latestCheck = Math.max(Date.parse('2026-12-25T00:00:00+08:00'), ...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
-      document.getElementById('catalogUpdated').textContent = `更新：${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck))}`;
+      function renderUpdated() {
+        document.getElementById('catalogUpdated').textContent = T1069('更新：{date}').replace('{date}', new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck)));
+      }
+      renderUpdated();
       const chips = document.getElementById('categoryChips');
       const searchInput = document.getElementById('searchInput');
       const sortSelect = document.getElementById('sortSelect');
@@ -1101,7 +1128,7 @@
         categories.forEach((cat) => {
           const btn = document.createElement('button');
           btn.className = `chip ${cat === activeCategory ? 'active' : ''}`;
-          btn.textContent = cat;
+          btn.textContent = T1069(cat);
           btn.addEventListener('click', () => {
             activeCategory = cat;
             renderChips();
@@ -1115,9 +1142,9 @@
         const total = appList.length;
         const catCount = categories.length - 1;
         stats.innerHTML = `
-          <div class="stat"><span>${total}</span><small>作品總數</small></div>
-          <div class="stat"><span>${catCount}</span><small>主題分類</small></div>
-          <div class="stat"><span>${visibleCount}</span><small>目前顯示</small></div>
+          <div class="stat"><span>${total}</span><small>${T1069('作品總數')}</small></div>
+          <div class="stat"><span>${catCount}</span><small>${T1069('主題分類')}</small></div>
+          <div class="stat"><span>${visibleCount}</span><small>${T1069('目前顯示')}</small></div>
         `;
       }
 
@@ -1151,7 +1178,7 @@
         }
         if (!isPublished) {
           const label = document.createElement('small');
-          label.textContent = status || '開發中';
+          label.textContent = T1069(status || '開發中');
           anchor.appendChild(label);
         }
 
@@ -1203,7 +1230,7 @@
           iconWrap.style.setProperty('--h-right', tight[1]);
           iconWrap.style.setProperty('--h-bottom', tight[2]);
         }
-        iconWrap.setAttribute('aria-label', `${app.name} 文字圖示`);
+        iconWrap.setAttribute('aria-label', T1069('{name} 文字圖示').replace('{name}', app.name));
 
         function showFallback() {
           iconWrap.classList.remove('app-icon--watermarked');
@@ -1236,9 +1263,9 @@
         link.href = url.href;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = '開啟網頁版';
+        link.textContent = T1069('開啟網頁版');
         link.setAttribute('data-i18n', 'portfolio_web_version');
-        link.setAttribute('aria-label', `${app.name}：開啟網頁版`);
+        link.setAttribute('aria-label', T1069('{name}：開啟網頁版').replace('{name}', app.name));
         return link;
       }
 
@@ -1247,9 +1274,9 @@
         const link = createWebLink({ ...app, publicWeb: true, webUrl: app.officialUrl });
         if (!link) return null;
         link.classList.add('official-site-link');
-        link.textContent = '官方網站';
+        link.textContent = T1069('官方網站');
         link.setAttribute('data-i18n', 'portfolio_official_website');
-        link.setAttribute('aria-label', `${app.name}：官方網站`);
+        link.setAttribute('aria-label', T1069('{name}：官方網站').replace('{name}', app.name));
         return link;
       }
 
@@ -1259,7 +1286,7 @@
       media.className = 'promo-media';
       const img = document.createElement('img');
       img.src = app.promo;
-      img.alt = `${app.name} 宣傳圖`;
+      img.alt = T1069('{name} 宣傳圖').replace('{name}', app.name);
       img.loading = 'lazy';
       img.decoding = 'async';
       img.addEventListener('error', () => media.remove());
@@ -1277,15 +1304,15 @@
         const icon = createIcon(app);
         const textWrap = document.createElement('div');
         const title = document.createElement('h3');
-        title.textContent = app.name;
+        title.textContent = app.communityId === 'coop-leaderboard' ? T1069(app.name) : app.name;
         const meta = document.createElement('div');
         meta.className = 'meta';
         const developing = app.webStatus === '開發中' || Boolean((app.googlePackage || app.iosId) && !app.publicGoogle && !app.publicApple);
-        meta.textContent = `${app.category} ・ ${app.source}${developing ? ' ・ 開發中' : ''}`;
+        meta.textContent = `${T1069(app.category)} ・ ${app.source}${developing ? ' ・ ' + T1069('開發中') : ''}`;
         if (app.releaseDate) {
           const date = document.createElement('span');
           date.style.whiteSpace = 'nowrap';
-          date.textContent = `上線日 ${app.releaseDate}`;
+          date.textContent = T1069('上線日 {date}').replace('{date}', app.releaseDate);
           meta.append(' ・ ', date);
         }
 
@@ -1321,8 +1348,8 @@
             const rulesLink = document.createElement('a');
             rulesLink.className = 'guide-link coop-rules-link';
             rulesLink.href = 'coop-leaderboard/rules/';
-            rulesLink.textContent = '先看規章';
-            rulesLink.setAttribute('aria-label', 'Muse 共好圈：先看規章');
+            rulesLink.textContent = T1069('先看規章');
+            rulesLink.setAttribute('aria-label', T1069('Muse 共好圈：先看規章'));
             actions.appendChild(rulesLink);
           }
           card.classList.add('has-intro-link');
@@ -1330,7 +1357,7 @@
 
         const desc = document.createElement('p');
         desc.className = 'desc';
-        desc.textContent = app.desc;
+        desc.textContent = app.communityId === 'coop-leaderboard' ? T1069(app.desc) : app.desc;
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';
@@ -1341,7 +1368,7 @@
         // itchUrl is only listed once the itch.io page is public, so its presence is the release status.
         if (app.itchUrl) {
           const itchLink = createStoreLink(app.itchUrl, 'itch', '正式版');
-          itchLink.setAttribute('aria-label', `${app.name}：在 itch.io 查看`);
+          itchLink.setAttribute('aria-label', T1069('{name}：在 itch.io 查看').replace('{name}', app.name));
           storeLinks.appendChild(itchLink);
         }
 
@@ -1398,10 +1425,10 @@
         heading.className = 'category-heading';
 
         const title = document.createElement('h2');
-        title.textContent = category;
+        title.textContent = T1069(category);
 
         const count = document.createElement('span');
-        count.textContent = `${apps.length} 個作品`;
+        count.textContent = T1069('{n} 個作品').replace('{n}', String(apps.length));
 
         heading.appendChild(title);
         heading.appendChild(count);
@@ -1422,10 +1449,13 @@
 
       renderChips();
       renderGrid();
+      document.addEventListener('coop-lang-change', () => { renderUpdated(); renderChips(); renderGrid(); });
     </script>
     <script src="gift-campaigns.js?v=5b41666c9c4e"></script>
     <script src="gift-sidebar.js?v=gift-store-links-20261225b"></script>
     <script src="community-v6.js?v=one-counts-request-e5001d84715c"></script>
+    <script src="./coop-leaderboard/coop-i18n-dict.js?v=1069a"></script>
+    <script src="./coop-leaderboard/coop-i18n.js?v=1069a"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
     <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>

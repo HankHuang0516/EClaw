@@ -1,6 +1,8 @@
 // 看板 #963：規章頁數字與政策文案由 rules-config.js 設定值生成（單一來源）。
 // 設定缺失/不完整時不得以 undefined 當 false 公布相反政策：保留靜態正確文字並明確顯示暫不可用。
 (function () {
+  // #1069 i18n：片語與暫不可用訊息走 CoopI18n.t（無 i18n 時維持繁中原文）
+  function t(s) { return window.CoopI18n ? window.CoopI18n.t(s) : s; }
   var cfg = window.COOP_RULES_CONFIG;
   var required = {
     version: 'string', updatedAt: 'string',
@@ -23,7 +25,7 @@
       var banner = document.createElement('p');
       banner.className = 'rules-unavailable';
       banner.setAttribute('role', 'alert');
-      banner.textContent = '規章暫不可用，勿代操作';
+      banner.textContent = t('規章暫不可用，勿代操作');
       main.insertBefore(banner, main.firstChild || null);
     }
     return;
@@ -45,16 +47,22 @@
       ? '退出後總榜上的名字當天拿掉'
       : '退出後我們會把你在總榜上的名字拿掉'
   };
-  document.querySelectorAll('[data-rule]').forEach(function (el) {
-    var key = el.getAttribute('data-rule');
-    if (Object.prototype.hasOwnProperty.call(cfg, key) && cfg[key] !== null) {
-      el.textContent = String(cfg[key]);
-    }
-  });
-  document.querySelectorAll('[data-rule-text]').forEach(function (el) {
-    var key = el.getAttribute('data-rule-text');
-    if (Object.prototype.hasOwnProperty.call(phrases, key)) {
-      el.textContent = phrases[key];
-    }
-  });
+  function fill() {
+    document.querySelectorAll('[data-rule]').forEach(function (el) {
+      var key = el.getAttribute('data-rule');
+      if (Object.prototype.hasOwnProperty.call(cfg, key) && cfg[key] !== null) {
+        el.textContent = String(cfg[key]);
+      }
+    });
+    document.querySelectorAll('[data-rule-text]').forEach(function (el) {
+      var key = el.getAttribute('data-rule-text');
+      if (Object.prototype.hasOwnProperty.call(phrases, key)) {
+        el.textContent = key === 'starterFollowerThreshold' && cfg.starterFollowerThreshold !== null
+          ? t('「剛起步」追蹤數門檻為 {n} 人').replace('{n}', String(cfg.starterFollowerThreshold))
+          : t(phrases[key]);
+      }
+    });
+  }
+  fill();
+  document.addEventListener('coop-lang-change', fill);
 })();
