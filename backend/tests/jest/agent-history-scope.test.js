@@ -58,6 +58,8 @@ test('the start says whether the new column is there, and tries again when the t
     expect(await start()).toBe(false);
     expect(lines.at(-1)).toBe(missing);
     expect(lines.join()).not.toContain('dev-1');
+    // whatever the pool does, the start goes on
+    for (const query of [() => undefined, async () => undefined, () => { throw refused; }]) expect(await addMessageColumns({ query }, 'ALTER', 'to_owner', { tries: 2, wait: 1 })).toBe(false);
 });
 
 describe('the readers', () => {
