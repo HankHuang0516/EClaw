@@ -3884,7 +3884,8 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             const schedEnabled = enabled !== false;
             const schedType = (type === 'once' || type === 'recurring') ? type : null;
-            const tz = timezone || 'Asia/Taipei';
+            // A caller that names no zone, such as pause and resume on the board, keeps the one the schedule has.
+            const tz = timezone || existing.rows[0].schedule_timezone || 'Asia/Taipei';
 
             if (schedEnabled && !schedType) {
                 return res.status(400).json({ success: false, error: 'Schedule type must be "once" or "recurring"' });

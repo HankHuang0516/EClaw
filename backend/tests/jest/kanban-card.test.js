@@ -640,6 +640,18 @@ describe('PUT /card/:id/schedule — auto-promote automation', () => {
         expect(updateCall[0]).toMatch(/is_automation\s*=\s*TRUE/i);
     });
 
+    it.each([
+        ['none, as pause and resume do', {}, 'America/New_York', '09:00'],
+        ['another one', { timezone: 'Europe/Berlin' }, 'Europe/Berlin', '09:00'],
+    ])('keeps the time zone of the schedule unless the caller names one: %s', async (_, more, zone, clock) => {
+        mockQuery.mockResolvedValueOnce({ rows: [{ id: 'uuid-1', device_id: 'test-dev', is_automation: true, schedule_timezone: 'America/New_York' }] });
+        mockQuery.mockResolvedValue({ rows: [] });
+        await put('/api/mission/card/uuid-1/schedule').send({ ...AUTH, enabled: true, type: 'recurring', cronExpression: '0 9 * * *', ...more });
+        const [, , , , savedZone, nextRun] = mockQuery.mock.calls[1][1];
+        expect(savedZone).toBe(zone);
+        expect(nextRun.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' })).toBe(clock);
+    });
+
     it('does NOT set is_automation for once-type schedule', async () => {
         mockQuery.mockResolvedValueOnce({
             rows: [{ id: 'uuid-2', device_id: 'test-dev', is_automation: false }],
