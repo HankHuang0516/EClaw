@@ -757,7 +757,11 @@ describe('privacy page', () => {
             expect(block.slice(block.indexOf('7-1.'), block.indexOf('<h2>8.'))).toMatch(/Meta[\s\S]*Muse/);
         }
         expect(page).not.toContain('{spare}');
-        expect(page.replace(/<h2>7-1\.[^<]*<\/h2>\n        <p>[^<]*<\/p>\n\n        /g, '')).toBe(html);
+        const plain = Object.values(privacy.REFERENCES).reduce((h, [without, withIt]) => {
+            expect(h.split(withIt)).toHaveLength(2); // section 3 points at the paragraph as well
+            return h.replace(withIt, without);
+        }, page);
+        expect(plain.replace(/<h2>7-1\.[^<]*<\/h2>\n        <p>[^<]*<\/p>\n\n        /g, '')).toBe(html);
     });
     test('names Claude exactly while a question may go there', () => {
         const said = env => privacy.pageWhenOn(file, { ...ON, ...env }).split(/(?=<div data-lang=")/).slice(1)

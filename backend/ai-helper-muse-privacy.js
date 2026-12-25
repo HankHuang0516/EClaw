@@ -28,6 +28,18 @@ const SPARE = {
     id: ' Jika Muse tidak membalas tepat waktu, Claude dari Anthropic dapat menjawab pertanyaan yang sama.',
 };
 
+// Section 3 points at the services by section number, so it names the added paragraph too.
+const REFERENCES = {
+    'zh-TW': ['第 7 節列的服務', '第 7 節和第 7-1 節列的服務'],
+    'zh-CN': ['第 7 节列出的服务', '第 7 节和第 7-1 节列出的服务'],
+    en: ['the services listed in section 7', 'the services listed in sections 7 and 7-1'],
+    ja: ['第7節に記載のサービス', '第7節と第7-1節に記載のサービス'],
+    ko: ['7항에 나온 서비스', '7항과 7-1항에 나온 서비스'],
+    vi: ['các dịch vụ nêu ở mục 7', 'các dịch vụ nêu ở mục 7 và mục 7-1'],
+    th: ['บริการที่ระบุในข้อ 7', 'บริการที่ระบุในข้อ 7 และข้อ 7-1'],
+    id: ['layanan yang tercantum di bagian 7', 'layanan yang tercantum di bagian 7 dan 7-1'],
+};
+
 /** Adds the paragraph in front of section 8 of every language block; throws when the page no longer has that shape. */
 function addSections(html, spare = false) {
     const parts = html.split(/(?=<div data-lang=")/);
@@ -36,9 +48,10 @@ function addSections(html, spare = false) {
         const lang = (/^<div data-lang="([^"]+)"/.exec(part) || [])[1];
         if (!lang) return part;
         const section = SECTIONS[lang], at = part.indexOf('<h2>8.');
-        if (!section || at < 0) throw new Error('privacy page: no place for ' + lang);
+        const [without, withIt] = REFERENCES[lang] || [];
+        if (!section || at < 0 || part.split(without).length !== 2) throw new Error('privacy page: no place for ' + lang);
         seen.add(lang);
-        return part.slice(0, at) + `<h2>${section[0]}</h2>\n        <p>${section[1].replace('{spare}', spare ? SPARE[lang] : '')}</p>\n\n        ` + part.slice(at);
+        return part.slice(0, at).replace(without, withIt) + `<h2>${section[0]}</h2>\n        <p>${section[1].replace('{spare}', spare ? SPARE[lang] : '')}</p>\n\n        ` + part.slice(at);
     }).join('');
     if (seen.size !== Object.keys(SECTIONS).length) throw new Error('privacy page: a language is missing');
     return out;
@@ -49,4 +62,4 @@ function pageWhenOn(file, env = process.env) {
     const spare = fallbackOn(env);
     return (cached[spare] = cached[spare] || addSections(fs.readFileSync(file, 'utf8'), spare));
 }
-module.exports = { SECTIONS, SPARE, addSections, pageWhenOn };
+module.exports = { SECTIONS, SPARE, REFERENCES, addSections, pageWhenOn };
