@@ -23,11 +23,13 @@ const request = require('supertest');
 const createDeviceClaims = require('../../device-claim');
 
 const realFetch = global.fetch;
+const BOARD = ['notes', 'skills', 'souls']; // columns of mission_dashboard
 let accounts, content, devices, app;
 
 const account = (name, extra = {}) => ({
     id: `user-${name}`, email: `${name}@example.test`, google_id: `g-${name}`, facebook_id: `f-${name}`,
-    device_id: `device-${name}`, device_secret: `secret-${name}`, subscription_status: 'free', ...extra,
+    device_id: `device-${name}`, device_secret: `secret-${name}`, subscription_status: 'free',
+    email_verified: true, verify_token: null, ...extra,
 });
 
 function database(sql, params = []) {
@@ -35,8 +37,21 @@ function database(sql, params = []) {
     if (/AS has_account/.test(sql)) {
         if (content.broken) throw new Error('connection lost');
         const mine = accounts.find((a) => a.device_id === params[0]);
-        const tables = (content[params[0]] || []).filter((t) => new RegExp(`FROM ${t} `).test(sql));
-        return { rows: [{ account_secret: mine ? mine.device_secret : null, has_account: !!mine, has_data: tables.length > 0 }] };
+        const looksAt = (what) => new RegExp(`FROM ${what}`).test(sql);
+        // A new device already has these rows, so they may only count with a condition.
+        const always = ['entities', 'mission_dashboard', 'devices'].some((t) => looksAt(`${t} WHERE device_id = \\$1 AND TRUE`))
+            || (/path_exists\(skills/.test(sql) && !/!\(@\.isSystem == true\)/.test(sql));
+        const has = (content[params[0]] || []).some((t) => (BOARD.includes(t) ? sql.includes(`jsonb_path_exists(${t}, `) : looksAt(`${t} `)));
+        return { rows: [{
+            account_secret: mine ? mine.device_secret : null, has_account: !!mine, has_data: always || has,
+            can_sign_in: !!mine && !!(mine.email_verified || mine.google_id || mine.facebook_id || mine.apple_id),
+        }] };
+    }
+    if (/^\s*UPDATE user_accounts SET (google|facebook)_id = \$1/.test(sql)) {
+        const row = accounts.find((a) => a.id === params[params.length - 1]);
+        row[sql.match(/SET (\w+) =/)[1]] = params[0];
+        if (/email_verified = TRUE/.test(sql)) row.email_verified = true;
+        return { rows: [], rowCount: 1 };
     }
     const select = sql.match(/^\s*SELECT \* FROM user_accounts WHERE (\w+) = \$1/);
     if (select) return found(select[1]);
@@ -116,7 +131,8 @@ describe.each(['google', 'facebook'])('%s sign-in in the Android app', (provider
         expect(after).toEqual({ deviceId: 'device-a', deviceSecret: 'secret-a2' });
     });
 
-    test.each(['chat_messages', 'kanban_cards', 'mission_dashboard', 'entities', 'entity_trash', 'invite_rewards'])(
+    test.each(['chat_messages', 'kanban_cards', 'notes', 'skills', 'souls', 'entities', 'devices', 'entity_trash',
+        'invite_rewards', 'agent_card_holder', 'cross_device_contacts', 'companion_favorites'])(
         'a phone with something in %s and no account keeps its own device', async (table) => {
             const phone = newPhone();
             content[phone.deviceId] = [table];
@@ -144,6 +160,21 @@ describe.each(['google', 'facebook'])('%s sign-in in the Android app', (provider
         const phone = newPhone();
         devices['device-a'].deviceSecret = 'secret-a2';
         expect((await signInOnPhone(provider, 'a', phone)).after).toEqual(phone);
+    });
+
+    test('an account whose email nobody confirmed: the phone keeps its own device, also next time', async () => {
+        Object.assign(accounts[0], { google_id: null, facebook_id: null, email_verified: false, verify_token: 'pending' });
+        const phone = newPhone();
+        for (const time of ['first', 'second']) {
+            const { res, after } = await signInOnPhone(provider, 'a', phone);
+            expect([time, after]).toEqual([time, phone]);
+            expect(res.body).toMatchObject({ success: true, user: { deviceId: 'device-a' } });
+        }
+    });
+
+    test('a phone whose own account cannot be signed in to yet keeps its device', async () => {
+        Object.assign(accounts[1], { google_id: null, facebook_id: null, email_verified: false, verify_token: 'pending' });
+        expect((await signInOnPhone(provider, 'a', phoneOf('b'))).after).toEqual(phoneOf('b'));
     });
 
     test('first sign-in ever: the phone keeps its device and content, now with an account', async () => {

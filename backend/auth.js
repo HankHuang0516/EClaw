@@ -1374,9 +1374,12 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
         }
 
         // The Android app sends its current device and reads the one to use from here, not from `user`.
-        const answer = async (body) => {
-            const { deviceId: id, deviceSecret: secret } = body.user;
-            const move = provider !== 'apple' && deviceId && await canLeaveDevice(deviceId, deviceSecret);
+        // It only moves to an account whose email its owner has confirmed: a verify_token that is
+        // still there means the account was made with an email nobody has confirmed since.
+        const answer = async (account, body) => {
+            const { device_id: id, device_secret: secret } = account;
+            const move = provider !== 'apple' && deviceId && (deviceId === id || !account.verify_token)
+                && await canLeaveDevice(deviceId, deviceSecret);
             // Last, because the secret may have been rotated meanwhile.
             return res.json(move && isCurrentSecret(id, secret) ? { ...body, deviceId: id, deviceSecret: secret } : body);
         };
@@ -1398,7 +1401,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
             audit('info', 'auth', `OAuth login (${provider})`, { userId: user.id, deviceId: user.device_id, ipAddress: req?.ip, action: 'oauth_login', resource: 'session', result: 'success', metadata: { provider } });
             const token = signToken(user);
             setSessionCookie(res, token);
-            return answer({
+            return answer(user, {
                 success: true,
                 authToken: token,
                 user: {
@@ -1433,7 +1436,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
                 getOrCreateDevice(user.device_id, user.device_secret);
                 const token = signToken(user);
                 setSessionCookie(res, token);
-                return answer({
+                return answer(user, {
                     success: true,
                     authToken: token,
                     user: {
@@ -1480,7 +1483,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
                     getOrCreateDevice(user.device_id, user.device_secret);
                     const token = signToken(user);
                     setSessionCookie(res, token);
-                    return answer({
+                    return answer(user, {
                         success: true,
                         authToken: token,
                         user: {
@@ -1521,7 +1524,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
 
         console.log(`[Auth] OAuth ${provider} new account created: ${email || providerId}, device ${newUser.device_id}`);
 
-        return answer({
+        return answer(newUser, {
             success: true,
             authToken: token,
             user: {

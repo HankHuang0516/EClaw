@@ -12,20 +12,34 @@ const CONTENT_TABLES = [
     'kanban_cards', 'mission_items', 'mission_notes', 'mindmap_nodes',
     'scheduled_messages', 'companions', 'feedback',
 ];
-// Every device gets a mission_dashboard row and an empty entity slot, so only filled ones count.
+// Every device gets a mission_dashboard row, so only a filled one counts.
 const DASHBOARD_LISTS = ['todo_list', 'mission_list', 'done_list', 'notes', 'rules'];
-const FILLED = {
+const OWNER_TABLES = {
+    ...Object.fromEntries(CONTENT_TABLES.map(t => [t, 'TRUE'])),
     mission_dashboard: `(${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')})`,
-    entities: 'is_bound',
 };
-const OWNER_TABLES = [...CONTENT_TABLES, 'mission_dashboard'];
-// What someone would miss when their phone moves to another device.
-const KEEP_TABLES = [...OWNER_TABLES, 'entities', 'entity_trash', 'invite_rewards'];
+// What someone would miss when their phone moves to another device. A new device already has
+// an empty entity slot and the skill the system adds.
+const KEEP_TABLES = {
+    ...OWNER_TABLES,
+    mission_dashboard: `(${OWNER_TABLES.mission_dashboard} OR jsonb_path_exists(souls, '$[*]')
+                OR jsonb_path_exists(skills, '$[*] ? (!(@.isSystem == true))'))`,
+    entities: 'is_bound',
+    devices: 'paid_borrow_slots > 0',
+    ...Object.fromEntries([
+        'entity_trash', 'invite_rewards', 'agent_card_holder', 'cross_device_contacts', 'official_bot_bindings',
+        'discord_bots', 'blogger_tokens', 'custom_domains', 'companion_favorites', 'companion_comments',
+    ].map(t => [t, 'TRUE'])),
+};
+// A password only works once the email is confirmed.
+const CAN_SIGN_IN = `(email_verified OR google_id IS NOT NULL OR facebook_id IS NOT NULL
+                OR apple_id IS NOT NULL OR oidc_subject IS NOT NULL)`;
 
 const ownerSql = (tables) => `
     SELECT (SELECT device_secret FROM user_accounts WHERE device_id = $1) AS account_secret,
            EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1) AS has_account,
-           (${tables.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1${FILLED[t] ? ` AND ${FILLED[t]}` : ''})`)
+           EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1 AND ${CAN_SIGN_IN}) AS can_sign_in,
+           (${Object.entries(tables).map(([t, filled]) => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1 AND ${filled})`)
         .concat('FALSE').join('\n            OR ')}) AS has_data`;
 
 async function queryOwner(pool, deviceId, tables) {
@@ -37,9 +51,9 @@ async function queryOwner(pool, deviceId, tables) {
         console.warn('[DeviceClaim] Content table missing, looking at the others:', err.message);
         const present = await pool.query(
             'SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL',
-            [tables]
+            [Object.keys(tables)]
         );
-        return pool.query(ownerSql(present.rows.map(r => r.name)), [deviceId]);
+        return pool.query(ownerSql(Object.fromEntries(present.rows.map(r => [r.name, tables[r.name]]))), [deviceId]);
     }
 }
 
@@ -122,13 +136,13 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
     /**
      * May a phone that holds this id and secret move to another device without losing anything?
      * No when only this secret still opens what is there: content or a bot, and no account
-     * to sign in to. Also no when that cannot be checked.
+     * they can sign in to. Also no when that cannot be checked.
      */
     async function canLeave(deviceId, deviceSecret) {
         if (devices[deviceId] && !safeEqual(devices[deviceId].deviceSecret, deviceSecret)) return true;
         try {
             const owner = await findOwner(deviceId, KEEP_TABLES);
-            if (owner) return owner.has_account;
+            if (owner) return owner.can_sign_in;
             // A bot that was just connected is saved to the database a little later.
             return !Object.values(devices[deviceId]?.entities || {}).some(e => e.isBound);
         } catch (err) {
