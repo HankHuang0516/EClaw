@@ -262,7 +262,7 @@ describe('#958 coop spells', () => {
     const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     expect(html).toContain('<title>Muse 共好圈｜互相看作品，一起把創作做起來</title>');
     expect(html).toContain('收到邀請？你就是受邀的創始成員，直接看三步加入。');
-    expect(html).toContain('非官方社群｜受邀的創始成員永久免費｜社團開在臉書');
+    expect(html).toContain('非官方社群｜主辦人 Hank｜受邀的創始成員永久免費｜社團開在臉書');
     const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
     expect(qs.slice(0, 10)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
       '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
@@ -286,6 +286,14 @@ describe('#958 coop spells', () => {
     // 現有入口不可以不見：選單、三步下面的三條、頁尾
     for (const t of ['href="#spells">複製給 muse 的話</a>', 'href="#board">查我的點數</a>', '私訊「兩隻小豬」粉專</a>', '私訊主辦粉專</a>', '<a href="../">作品集</a>',
       'href="#join">看三步加入</a>', 'href="./rules/">先看規章</a>', '<a href="#faq">常見問題</a>']) expect(html).toContain(t);
+  });
+  test('作品集那張卡跟頁面同一種說法：受邀永久免費，沒有舊的收費字', () => {
+    const catalog = JSON.parse(fs.readFileSync(path.join(DIR, '../app-catalog.json'), 'utf8'));
+    const find = o => (Array.isArray(o) ? o : Object.values(o)).reduce((hit, v) => hit || (v && typeof v === 'object' ? (v.communityId === 'coop-leaderboard' ? v : find(v)) : null), null);
+    const { desc } = find(catalog);
+    expect(desc).toContain('受邀加入永久免費');
+    for (const phrase of ['0.9', '美金', '月費', '訂閱', '扣款', '20 位']) expect([phrase, desc.includes(phrase)]).toEqual([phrase, false]);
+    for (const f of ['../app-catalog.js', '../index.html']) expect(fs.readFileSync(path.join(DIR, f), 'utf8')).toContain(desc);
   });
   test('靜態檔有 7 天快取：改到的檔都換了版本字串', () => {
     const home = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');

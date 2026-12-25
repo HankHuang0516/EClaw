@@ -13,7 +13,7 @@
     firstPauseDays: 7,
     appealDays: 7,
     exitPointsVoid: true,
-    leaderboardRemoveSameDay: true,
+    leaderboardRemoveSameDay: false,
     ledgerKeepMonths: 6,
     maxFeedbackPerDay: 5,
     maxPostsPerDay: 1,

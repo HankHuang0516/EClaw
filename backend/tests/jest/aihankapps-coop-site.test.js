@@ -49,7 +49,7 @@ describe('Muse 共好圈網站外觀', () => {
       expect(html).not.toContain('訂閱');
     }
     expect(part(home, '資料公開得很少', '</li>')).toContain('不收你的臉書密碼。總榜只放名稱和點數，不放任何平台的連結。</p>');
-    expect(part(rules, 'id="privacy"', '</section>')).toContain('共好圈不收費，不收卡號、收據這類付款資料。');
+    expect(part(rules, 'id="privacy"', '</section>')).toContain('我們不收卡號、收據這類付款資料。');
   });
   test('兩頁讀同一版規章設定檔，頁面版本和設定檔一致（舊快取不會蓋回舊版本號）', () => {
     const v = html => /rules-config\.js\?v=(\w+)/.exec(html)[1];

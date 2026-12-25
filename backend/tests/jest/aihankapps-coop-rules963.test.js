@@ -26,7 +26,7 @@ describe('coop rules 963', () => {
       postCost: 10, feedbackPoints: 3,
       pointsCarryOver: true, starterFollowerThreshold: null,
       firstPauseDays: 7, appealDays: 7,
-      exitPointsVoid: true, leaderboardRemoveSameDay: true, ledgerKeepMonths: 6
+      exitPointsVoid: true, leaderboardRemoveSameDay: false, ledgerKeepMonths: 6
     });
     // 頁面數字由設定填入：data-rule 欄位齊，改設定值渲染值跟著變
     for (const key of ['version', 'updatedAt', 'joinPoints', 'monthlyPoints', 'postCost',
@@ -49,7 +49,7 @@ describe('coop rules 963', () => {
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
       '受邀加入的創始成員永久免費，不用留信用卡', '招募 50 位創始成員', '想退出，在臉書社團按「退出社團」就可以',
-      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '先看這 5 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
+      '退出後點數作廢', '退出後我們會把你在總榜上的名字拿掉', '非官方', '先看這 5 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
       expect(html).toContain(phrase);
     }
     // 看板 #954：內部說法改白話，意思留著
@@ -125,8 +125,8 @@ describe('coop rules 963', () => {
     // 12/24 Hank：「沒圖又介紹的好爛」——介紹給人看，不放網址；規章用按鈕連過去（下面 rulesLink 那條）
     const card = JSON.parse(catalog).apps.find((a) => a.communityId === 'coop-leaderboard');
     expect(card.desc).not.toMatch(/https?:/);
-    // 12/25：作品集卡片跟入口頁說同一件事（創始期受邀永久免費、不用訂閱、先找 50 位）
-    expect(card.desc).toContain('創始期受邀加入永久免費、不用訂閱');
+    // 12/25：作品集卡片跟入口頁說同一件事（創始期受邀永久免費、先找 50 位；不寫舊的收費字）
+    expect(card.desc).toContain('創始期受邀加入永久免費');
     expect(card.desc).toContain('先找 50 位');
     expect([...card.desc].length).toBeLessThanOrEqual(100);
     for (const text of [catalog, portfolio]) expect(text).not.toMatch(/每月 0\.9 美金|第一批收 20 位/);
@@ -155,8 +155,13 @@ describe('coop rules 963', () => {
     for (const phrase of ['哪些作品可以投稿', '這幾種不收：限時動態、私人帳號的貼文、直播、要花錢才看得到的內容、不是你自己做的東西',
       '各平台去哪裡留、截圖拍什麼', '這些不算作品底下的留言：私訊給作者、回覆限時動態、直播聊天室、只按讚或只轉發',
       '同意規章而且已滿 18 歲', '要滿 18 歲', '不私訊其他社員推銷、拉人去別的群組，或要求互相追蹤',
-      '有人要你付錢、給密碼或驗證碼（共好圈不收費，遇到就不是我們）', '還沒收到邀請的人，在我們的貼文底下留言，或私訊主辦人說一聲，我們邀請你']) {
+      '有人要你付錢、給密碼或驗證碼（我們不會跟你要這些，遇到就不是我們）', '還沒收到邀請的人，在我們的貼文底下留言，或私訊主辦人說一聲，我們邀請你']) {
       expect(html).toContain(phrase);
+    }
+    // 後台還沒有「退出」的動作，不寫當天；主辦人是誰要寫清楚，但不放帳號
+    for (const text of [html, board]) {
+      expect(text).not.toMatch(/當天拿掉|共好圈(不|沒有)收費/);
+      expect(text).toMatch(/主辦人(是)? Hank/);
     }
     // 滿 50 位以後收不收費還沒決定，兩頁都不寫；「自己來申請的也算」沒有需求方原話，也不寫
     for (const text of [html, board]) expect(text).not.toMatch(/滿 50 位(以後|之後)|自己看到來申請的都算|不收錢 以後也不收/);
