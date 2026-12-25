@@ -28,7 +28,7 @@ function fixturePool(rows) {
             if (/FROM app_portfolio_comments/.test(sql)) {
                 expect(sql).toMatch(/SELECT id::text, nickname, content, created_at AS "createdAt"/);
                 expect(sql).toMatch(/WHERE app_id = \$1 AND \(\$2::bigint IS NULL OR id < \$2::bigint\)/);
-                expect(sql).toMatch(/ORDER BY id DESC\s+LIMIT 51/);
+                expect(sql).toMatch(/ORDER BY app_portfolio_comments\.id DESC\s+LIMIT 51/);
                 expect(params[0]).toBe('stray-map');
                 const before = params[1];
                 return { rows: rows.filter(row => before === null || BigInt(row.id) < BigInt(before)).slice(0, 51) };
@@ -97,6 +97,42 @@ describe('portfolio comment pagination', () => {
         expect(last.comments.map(row => row.id)).toEqual(rows.slice(50).map(row => row.id));
         expect(last.nextCursor).toBeNull();
         expect(last.commentCount).toBe(52);
+    });
+
+    test('one answer carries every APP: counts, the visitor\'s own likes, and comments only when asked', async () => {
+        const ids = [...community.APP_IDS], long = fixtureRows(51), calls = [];
+        const pool = { query: jest.fn(async (sql, params = []) => {
+            if (/CREATE (?:TABLE|INDEX)/.test(sql)) return { rows: [], rowCount: 0 };
+            calls.push(sql);
+            if (/FROM app_portfolio_likes GROUP BY app_id/.test(sql)) return { rows: [{ app_id: 'stray-map', count: 7, liked: params[0] !== null }, { app_id: 'retired-app', count: 1, liked: false }] };
+            if (/COUNT\(\*\)::int AS count FROM app_portfolio_comments GROUP BY app_id/.test(sql)) return { rows: [{ app_id: 'stray-map', count: 51 }, { app_id: 'weesh', count: 1 }] };
+            if (/ROW_NUMBER\(\) OVER \(PARTITION BY app_id ORDER BY id DESC\)/.test(sql)) return { rows: [...long.map(row => ({ app_id: 'stray-map', ...row })), { app_id: 'weesh', ...long[50] }] };
+            throw new Error(`Unexpected SQL: ${sql}`);
+        }) };
+        const app = testApp(pool);
+        const summary = await request(app).get('/api/app-portfolio/community?visitorId=visitor-1234567890');
+        expect(summary.status).toBe(200);
+        expect(summary.headers['cache-control']).toBe('no-store');
+        expect(calls).toHaveLength(2);
+        expect(Object.keys(summary.body.apps).sort()).toEqual(ids.sort());
+        expect(summary.body.apps['stray-map']).toEqual({ likeCount: 7, liked: true, commentCount: 51 });
+        expect(summary.body.apps.chumen).toEqual({ likeCount: 0, liked: false, commentCount: 0 });
+        const full = (await request(app).get('/api/app-portfolio/community?include=comments')).body.apps;
+        expect(calls).toHaveLength(5);
+        expect(full['stray-map'].liked).toBe(false);
+        expect(full['stray-map'].comments).toEqual(long.slice(0, 50));
+        expect(full['stray-map'].nextCursor).toBe(long[49].id);
+        expect(full.weesh).toMatchObject({ comments: [long[50]], nextCursor: null });
+        expect(full.chumen).toMatchObject({ comments: [], nextCursor: null });
+    });
+
+    test('the combined answer is refused, never all zeros, on a database error', async () => {
+        const logger = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const response = await request(testApp({ query: jest.fn().mockRejectedValue(new Error('isolated unavailable fixture')) })).get('/api/app-portfolio/community');
+            expect(response.status).toBe(503);
+            expect(response.body).not.toHaveProperty('apps');
+        } finally { logger.mockRestore(); }
     });
 
     test.each(['before=0', 'before=-1', 'before=9223372036854775808', 'before=1&before=2'])('rejects malformed HTTP pagination before touching a database: %s', async query => {

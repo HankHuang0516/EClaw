@@ -93,8 +93,38 @@
       headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || '目前無法連線，請稍後再試。');
+    // Our own answers are written in Chinese; anything else (the rate limiter, a proxy) is not text for visitors.
+    if (!response.ok) throw new Error(/[\u4e00-\u9fff]/.test(data.error) ? data.error : '目前無法連線，請稍後再試。');
     return data;
+  }
+
+  // Reads until it succeeds: again after 15, 30 and then every 60 seconds, and at once when the visitor comes back to the
+  // tab or the network returns. A hidden tab does not ask. onFail may answer false to stop.
+  async function readUntilDone(read, onFail) {
+    for (let failures = 1; ; failures += 1) {
+      try { return await read(); } catch { if (onFail && onFail() === false) return null; }
+      await new Promise(resolve => {
+        const back = () => { if (!document.hidden) { clearTimeout(timer); document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back); resolve(); } };
+        const timer = setTimeout(back, [15000, 30000, 60000][Math.min(failures, 3) - 1]);
+        document.addEventListener('visibilitychange', back);
+        window.addEventListener('online', back);
+      });
+    }
+  }
+
+  // Every card's likes and comment count come from one request. A card drawn later (search, category) uses the same answer.
+  const counts = new Map();
+  const cardCounts = new Set();
+  let countsRequested = false;
+  function loadCounts() {
+    if (countsRequested) return;
+    countsRequested = true;
+    readUntilDone(async () => {
+      const { apps: read } = await request(`/api/app-portfolio/community?visitorId=${encodeURIComponent(visitorId())}`);
+      for (const [id, value] of Object.entries(read)) if (!counts.has(id)) counts.set(id, value);
+      cardCounts.forEach(show => show());
+      cardCounts.clear();
+    });
   }
 
   function addGuideLink(card, heading, config) {
@@ -127,12 +157,12 @@
     const like = document.createElement('button');
     like.type = 'button';
     like.className = 'like-button';
-    like.innerHTML = '<span class="like-heart" aria-hidden="true">♡</span><span class="like-label">喜歡</span> <span class="like-count">0</span>';
+    like.innerHTML = '<span class="like-heart" aria-hidden="true">♡</span><span class="like-label">喜歡</span> <span class="like-count">—</span>';
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'discussion-toggle';
     toggle.setAttribute('aria-expanded', 'false');
-    toggle.textContent = '留言討論 0';
+    toggle.textContent = '留言討論 —';
     actions.append(like, toggle);
 
     const panel = document.createElement('div');
@@ -174,19 +204,41 @@
     section.append(actions, panel);
     card.appendChild(section);
 
-    function render(data) {
+    function showCounts() {
+      const data = counts.get(config.id);
+      if (!data) return;
       like.classList.toggle('is-liked', Boolean(data.liked));
       like.querySelector('.like-heart').textContent = data.liked ? '♥' : '♡';
-      like.querySelector('.like-count').textContent = String(data.likeCount || 0);
-      const comments = data.comments || [];
-      toggle.textContent = `留言討論 ${data.commentCount ?? comments.length}`;
-      list.replaceChildren(...comments.map(makeCommentItem));
-      note.classList.remove('is-error');
-      note.textContent = comments.length ? '每款 APP 都有自己的獨立討論。' : '還沒有留言，歡迎留下第一則想法。';
+      if (Number.isInteger(data.likeCount)) like.querySelector('.like-count').textContent = String(data.likeCount);
+      if (Number.isInteger(data.commentCount)) toggle.textContent = `留言討論 ${data.commentCount}`;
     }
+    function keepCounts({ likeCount, liked, commentCount }) {
+      const next = { ...counts.get(config.id), likeCount, liked };
+      if (commentCount !== undefined) next.commentCount = commentCount;
+      counts.set(config.id, next);
+      showCounts();
+    }
+    if (counts.has(config.id)) showCounts(); else cardCounts.add(showCounts);
 
-    const load = () => request(`/api/app-portfolio/apps/${config.id}/community?visitorId=${encodeURIComponent(visitorId())}`).then(render);
-    load().catch(error => { note.textContent = error.message; note.classList.add('is-error'); });
+    // The comments themselves are read only for the discussion a visitor opens.
+    const load = async () => {
+      const data = await request(`/api/app-portfolio/apps/${config.id}/community?visitorId=${encodeURIComponent(visitorId())}`);
+      keepCounts(data);
+      list.replaceChildren(...data.comments.map(makeCommentItem));
+      note.classList.remove('is-error');
+      note.textContent = data.comments.length ? '每款 APP 都有自己的獨立討論。' : '還沒有留言，歡迎留下第一則想法。';
+    };
+    let reading = false;
+    const loadOpenPanel = async () => {
+      if (reading) return;
+      reading = true;
+      await readUntilDone(load, () => {
+        note.textContent = '留言暫時讀不到，會自動再試。';
+        note.classList.add('is-error');
+        return !panel.hidden;
+      });
+      reading = false;
+    };
 
     like.addEventListener('click', async () => {
       like.disabled = true;
@@ -194,8 +246,7 @@
         const data = await request(`/api/app-portfolio/apps/${config.id}/like`, {
           method: 'POST', body: JSON.stringify({ visitorId: visitorId() })
         });
-        render({ ...data, comments: [...list.children].map(() => null).filter(Boolean) });
-        await load();
+        keepCounts(data);
       } catch (error) {
         note.textContent = error.message;
         note.classList.add('is-error');
@@ -205,7 +256,7 @@
     toggle.addEventListener('click', () => {
       panel.hidden = !panel.hidden;
       toggle.setAttribute('aria-expanded', String(!panel.hidden));
-      if (!panel.hidden) load().catch(error => { note.textContent = error.message; note.classList.add('is-error'); });
+      if (!panel.hidden) loadOpenPanel();
     });
 
     form.addEventListener('submit', async event => {
@@ -218,7 +269,7 @@
           body: JSON.stringify({ visitorId: visitorId(), nickname: nickname.value, content: content.value })
         });
         content.value = '';
-        await load();
+        loadOpenPanel();
       } catch (error) {
         note.textContent = error.message;
         note.classList.add('is-error');
@@ -255,6 +306,7 @@
       addGuideLink(card, heading, config);
       addCommunity(card, config);
     });
+    loadCounts();
   }
 
   document.addEventListener('aihankapps:rendered', enhance);

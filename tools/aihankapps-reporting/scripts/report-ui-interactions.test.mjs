@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearestSeries, filterReviews, loadCommunityReviews, loadCommunityWithRetry, COMMUNITY_RETRY_DELAYS, visibleCommunityComments, HIDDEN_COMMUNITY_COMMENTS, automaticGranularity, chartFrame, pointMarkerVisible } from '../reports/report-view.mjs';
+import { nearestSeries, filterReviews, loadCommunityOverview, loadCommunityReviews, loadCommunityWithRetry, COMMUNITY_RETRY_DELAYS, visibleCommunityComments, HIDDEN_COMMUNITY_COMMENTS, automaticGranularity, chartFrame, pointMarkerVisible } from '../reports/report-view.mjs';
 import { normalizedReviews, mergeReviewItems } from './report-reviews.mjs';
 
 test('isolated real points remain visible in cumulative quarter/year views without synthetic gap markers', () => {
@@ -88,8 +88,31 @@ test('store normalization allowlists public text and keeps real rating/date', ()
   assert.equal(apple[0].rating, 5);
   assert.equal(mergeReviewItems([...google, ...apple, { ...google[0], body: 'updated' }]).find(row => row.id === 'r').body, 'updated');
 });
+test('opening the page reads every APP with one request, and only an APP with more than fifty comments is paged', async () => {
+  const row = id => ({ id: String(id), nickname: 'A', content: 'hello', createdAt: '2026-09-01T00:00:00Z', visitor_hash: 'never-publish' });
+  const ids = Array.from({ length: 23 }, (_, index) => `app-${index}`), calls = [];
+  const apps = Object.fromEntries(ids.map(id => [id, { likeCount: 0, liked: false, commentCount: 1, comments: [row(1)], nextCursor: null }]));
+  const answer = body => ({ ok: true, json: async () => ({ success: true, ...body }) });
+  const data = await loadCommunityOverview(ids, async url => { calls.push(url); return answer({ apps }); }, '');
+  assert.deepEqual(calls, ['/community?include=comments']);
+  assert.equal(data.items.length, 23); assert.deepEqual(data.failures, []); assert.equal(data.totals['app-0'], 1);
+  assert.ok(!JSON.stringify(data.items).includes('never-publish'));
+  calls.length = 0;
+  apps['app-0'] = { commentCount: 51, comments: Array.from({ length: 50 }, (_, index) => row(51 - index)), nextCursor: '2' };
+  const long = await loadCommunityOverview(ids, async url => {
+    calls.push(url);
+    return answer(url.startsWith('/community') ? { apps } : url.includes('before=2') ? { commentCount: 51, comments: [row(1)], nextCursor: null } : apps['app-0']);
+  }, '');
+  assert.equal(calls.length, 3); assert.equal(long.items.filter(item => item.appId === 'app-0').length, 51);
+});
+test('a refused or incomplete combined answer is a failed read for the APPs it left out, never a zero count', async () => {
+  const refused = await loadCommunityOverview(['a', 'b'], async () => ({ ok: false, status: 429 }), '');
+  assert.deepEqual(refused.failures, ['a', 'b']); assert.deepEqual(refused.totals, {});
+  const half = await loadCommunityOverview(['a', 'b'], async () => ({ ok: true, json: async () => ({ success: true, apps: { a: { commentCount: 0, comments: [], nextCursor: null } } }) }), '');
+  assert.deepEqual(half.failures, ['b']); assert.equal(half.totals.a, 0);
+});
 const comment = (appId, id) => ({ appId, id, platform: 'community', body: `${appId}-${id}`, rating: null });
-test('a server restart is ridden out by automatic retries that probe one APP before asking for the rest', async () => {
+test('a server restart is ridden out by automatic retries, one request a round', async () => {
   const calls = [], waits = [], states = [];
   let round = 0;
   const load = async ids => {
@@ -98,7 +121,7 @@ test('a server restart is ridden out by automatic retries that probe one APP bef
     return { items: ids.map(id => comment(id, '1')), failures: [], partial: [], totals: Object.fromEntries(ids.map(id => [id, 1])) };
   };
   const result = await loadCommunityWithRetry(['a', 'b', 'c'], { load, wait: async ms => { waits.push(ms); }, onUpdate: state => states.push(state) });
-  assert.deepEqual(calls.map(ids => ids.length), [3, 1, 1, 1, 2]);
+  assert.deepEqual(calls.map(ids => ids.length), [3, 3, 3, 3]);
   assert.deepEqual(waits, COMMUNITY_RETRY_DELAYS.slice(0, 3));
   assert.deepEqual(result.items.map(item => item.appId).sort(), ['a', 'b', 'c']);
   assert.deepEqual(result.failures, []); assert.equal(result.retrying, false);

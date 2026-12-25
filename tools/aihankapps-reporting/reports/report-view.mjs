@@ -188,6 +188,33 @@ export function filterReviews(reviews, filters = {}, names = {}) {
   });
 }
 
+function communityItem(row, appId) {
+  const date = new Date(row.createdAt);
+  if (typeof row.id !== 'string' || !/^\d+$/.test(row.id) || typeof row.content !== 'string' || !Number.isFinite(date.getTime())) throw new Error('Invalid public comment');
+  return { id: row.id, appId, platform: 'community', author: String(row.nickname || '訪客').slice(0, 30), title: '', body: row.content.slice(0, 500), rating: null, date: date.toISOString(), version: null };
+}
+
+// 一次要回全部 APP 的留言數和最新 50 則；只有超過 50 則的 APP 才另外逐頁讀。
+export async function loadCommunityOverview(appIds, fetcher = globalThis.fetch, base = 'https://eclawbot.com/api/app-portfolio') {
+  const items = [], failures = [], totals = {}, longer = [];
+  let data = null;
+  try {
+    const response = await fetcher(`${base}/community?include=comments`, { credentials: 'omit', signal: AbortSignal.timeout(12000) });
+    if (response.ok) data = await response.json();
+  } catch { /* 讀不到就全部算失敗，由外層自動再試。 */ }
+  for (const appId of appIds) {
+    const entry = data?.success === true ? data.apps?.[appId] : null;
+    try {
+      if (!Array.isArray(entry.comments) || !Number.isInteger(entry.commentCount) || entry.commentCount < 0) throw new Error('Invalid community response');
+      if (entry.nextCursor) { longer.push(appId); continue; }
+      const rows = entry.comments.map(row => communityItem(row, appId));
+      totals[appId] = entry.commentCount; items.push(...rows);
+    } catch { failures.push(appId); }
+  }
+  const rest = longer.length ? await loadCommunityReviews(longer, fetcher, base) : { items: [], failures: [], partial: [], totals: {} };
+  return { items: [...items, ...rest.items], failures: [...failures, ...rest.failures], partial: rest.partial, totals: { ...totals, ...rest.totals } };
+}
+
 export async function loadCommunityReviews(appIds, fetcher = globalThis.fetch, base = 'https://eclawbot.com/api/app-portfolio') {
   const items = [], failures = [], partial = [], totals = {};
   let cursor = 0;
@@ -204,11 +231,10 @@ export async function loadCommunityReviews(appIds, fetcher = globalThis.fetch, b
           if (data.success !== true || !Array.isArray(data.comments) || !Number.isInteger(data.commentCount) || data.commentCount < 0) throw new Error('Invalid community response');
           totals[appId] = data.commentCount;
           for (const row of data.comments) {
-            const date = new Date(row.createdAt);
-            if (typeof row.id !== 'string' || !/^\d+$/.test(row.id) || typeof row.content !== 'string' || !Number.isFinite(date.getTime())) throw new Error('Invalid public comment');
-            if (ids.has(row.id)) continue;
-            ids.add(row.id);
-            items.push({ id: row.id, appId, platform: 'community', author: String(row.nickname || '訪客').slice(0, 30), title: '', body: row.content.slice(0, 500), rating: null, date: date.toISOString(), version: null });
+            const item = communityItem(row, appId);
+            if (ids.has(item.id)) continue;
+            ids.add(item.id);
+            items.push(item);
           }
           if (!data.nextCursor) {
             if (data.commentCount > ids.size || (data.nextCursor === undefined && data.comments.length >= 50)) partial.push(appId);
@@ -237,8 +263,8 @@ export function visibleCommunityComments(items, hidden = HIDDEN_COMMUNITY_COMMEN
 // 每次換版時伺服器約有一兩分鐘讀不到留言：自動再試到約兩分鐘，間隔拉長到 30 秒為止。
 export const COMMUNITY_RETRY_DELAYS = [3000, 8000, 20000, 30000, 30000, 30000];
 
-// 重試只補讀失敗的 APP；每一輪先用一款探路，還讀不到就整輪跳過，不在伺服器剛起來時一次送二十幾個請求。
-export async function loadCommunityWithRetry(appIds, { load = loadCommunityReviews, onUpdate = () => {}, delays = COMMUNITY_RETRY_DELAYS,
+// 重試只補讀失敗的 APP；全部 APP 一個請求就要得回來，所以每一輪也只送一個。
+export async function loadCommunityWithRetry(appIds, { load = loadCommunityOverview, onUpdate = () => {}, delays = COMMUNITY_RETRY_DELAYS,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)), previous = null } = {}) {
   let state = previous;
   const merge = (ids, result) => {
@@ -262,9 +288,7 @@ export async function loadCommunityWithRetry(appIds, { load = loadCommunityRevie
   for (let round = 0; state.failures.length && round < delays.length; round++) {
     onUpdate({ ...state, retrying: true });
     await wait(delays[round]);
-    const probe = state.failures[round % state.failures.length];
-    await attempt([probe]);
-    if (!state.failures.includes(probe) && state.failures.length) await attempt([...state.failures]);
+    await attempt([...state.failures]);
   }
   state = { ...state, retrying: false };
   onUpdate(state);

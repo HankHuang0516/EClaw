@@ -98,7 +98,24 @@
   function cumulative(points) {
     let sum = 0; return points.map(p => { sum += p[1]; return [p[0], sum]; });
   }
-  const OpsChartMath = { STEPS, STEP_MS, STEP_LABEL, THRESHOLDS, PRESET_SPAN, pickStep, parts, bucketStart, bucketNext, formatTick, formatTime, formatBucket, ticksFor, niceTicks, formatNumber, unitLabel, cumulative };
+  // A failed read is tried again on its own after 15, 30 and then every 60 seconds; coming back to the tab (or going
+  // online) tries at once. A hidden tab does not ask: it waits until the visitor is back.
+  const RETRY_DELAYS = [15e3, 30e3, 60e3];
+  const retryDelay = failures => RETRY_DELAYS[Math.min(failures, RETRY_DELAYS.length) - 1];
+  function retryWait(ms) {
+    return new Promise(resolve => {
+      const done = () => { clearTimeout(timer); document.removeEventListener('visibilitychange', back); root.removeEventListener('online', back); resolve(); };
+      const back = () => { if (!document.hidden) done(); };
+      const timer = setTimeout(back, ms);
+      document.addEventListener('visibilitychange', back); root.addEventListener('online', back);
+    });
+  }
+  async function untilRead(read, onFail) {
+    for (let failures = 1; ; failures++) {
+      try { return await read(); } catch (e) { onFail(e); await retryWait(retryDelay(failures)); }
+    }
+  }
+  const OpsChartMath = { RETRY_DELAYS, STEPS, STEP_MS, STEP_LABEL, THRESHOLDS, PRESET_SPAN, pickStep, parts, bucketStart, bucketNext, formatTick, formatTime, formatBucket, ticksFor, niceTicks, formatNumber, unitLabel, cumulative };
   if (typeof module !== 'undefined' && module.exports) module.exports = OpsChartMath;
   if (!root || !root.document) return;
   root.OpsChartMath = OpsChartMath;
@@ -107,10 +124,11 @@
   const API = '/api/aihankapps/ops';
   const PALETTE = ['#23634f', '#bb791d', '#2f6f9f', '#b2503f', '#6b5b95', '#3f8f6f', '#8a7a2a', '#c2667d', '#4e7d8c', '#9a6b3c', '#557a2f', '#7a5f9a'];
   async function getJson(url) {
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout ? AbortSignal.timeout(20e3) : undefined });
+    if (!res.ok) throw new Error('HTTP ' + res.status); // for the console only; visitors see RETRY_NOTE
     return res.json();
   }
+  const RETRY_NOTE = '資料暫時讀不到，會自動再試';
   const $ = (sel, el) => (el || document).querySelector(sel);
   const el = (tag, attrs, text) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; return e; };
   const svgEl = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v); return e; };
@@ -123,7 +141,7 @@
       this.legend = $('[data-role=legend]', section); this.rangeText = $('[data-role=range]', section); this.help = $('[data-role=help]', section); this.emptyNote = $('[data-role=empty]', section);
       this.stepsBox = $('[data-role=steps]', section); this.modeBox = $('[data-role=mode]', section);
       this.series = []; this.hidden = new Set(); this.manualStep = null; this.mode = cfg.mode || 'rate'; this.cursor = null; this.pinned = null;
-      this.cache = new Map(); this.pointers = new Map(); this.fetching = 0; this.generation = 0; this.error = null;
+      this.cache = new Map(); this.pointers = new Map(); this.fetching = 0; this.generation = 0; this.error = null; this.failures = 0;
       const now = Date.now();
       this.to = now; this.from = now - cfg.defaultSpan; this.step = pickStep(cfg.defaultSpan, cfg.minStep);
       this.buildSteps(); this.bindEvents();
@@ -136,6 +154,8 @@
       this.hidden = new Set(series.filter(s => s.hiddenByDefault).map(s => s.id));
       this.cache.clear(); this.buildLegend(); this.load();
     }
+    // Ask for the visible window again but keep drawing what is already there until the new answer arrives.
+    refresh() { for (const have of this.cache.values()) have.stale = true; this.load(); }
     destroy() {
       this.destroyed = true;
       this.generation++;
@@ -189,7 +209,7 @@
       const ids = this.series.map(s => s.id); if (!ids.length) return;
       const span = this.to - this.from, want = { from: bucketStart(this.from - span, this.step), to: bucketNext(this.to + span, this.step) };
       const have = this.cache.get(this.step);
-      if (have && have.from <= this.from && have.to >= this.to) return;
+      if (have && !have.stale && have.from <= this.from && have.to >= this.to) return;
       const step = this.step, gen = ++this.generation;
       clearTimeout(this.loadTimer);
       this.loadTimer = setTimeout(async () => {
@@ -203,8 +223,12 @@
           const bySeries = {};
           for (const id of ids) bySeries[id] = ((json.series[id] && json.series[id].points) || []).slice().sort((a, b) => a[0] - b[0]);
           this.cache.set(step, { from, to, bySeries, kind: Object.fromEntries(ids.map(id => [id, json.series[id] ? json.series[id].kind : 'gauge'])) });
-          this.error = null;
-        } catch (e) { this.error = e; }
+          this.error = null; this.failures = 0;
+        } catch (e) {
+          if (this.destroyed || gen !== this.generation) return;
+          this.error = e;
+          retryWait(retryDelay(++this.failures)).then(() => { if (gen === this.generation) this.load(); });
+        }
         finally { this.fetching--; this.render(); }
       }, 160);
     }
@@ -292,7 +316,7 @@
       this.rangeText.textContent = formatTime(this.from, step === 'month' ? 'day' : step) + ' 〜 ' + formatTime(this.to, step === 'month' ? 'day' : step) + ' · 刻度：' + STEP_LABEL[step] + (this.manualStep ? '（手動）' : '（自動）') + ' · ' + count + ' 點' + (this.fetching ? ' · 讀取中…' : '');
       this.help.textContent = this.cfg.help || '';
       this.emptyNote.hidden = anyPoint || this.fetching > 0 && !have;
-      this.emptyNote.textContent = this.error ? '資料暫時讀不到（' + this.error.message + '）' : !visible.length ? '沒有選取任何數據' : this.fetching ? '讀取中…' : visible.every(s => this.tooFine(s)) ? '這個數字每天只有一個，把刻度改成「日」就看得到' : visible.every(s => s.unavailable) ? '暫時讀不到' : '這段時間沒有觀測值';
+      this.emptyNote.textContent = this.error ? RETRY_NOTE : !visible.length ? '沒有選取任何數據' : this.fetching ? '讀取中…' : visible.every(s => this.tooFine(s)) ? '這個數字每天只有一個，把刻度改成「日」就看得到' : visible.every(s => s.unavailable) ? '暫時讀不到' : '這段時間沒有觀測值';
       if (this.pinned !== null) this.renderDetail(bucketStart(this.pinned, step), data);
     }
     showTooltip(b, x, g, data) {
@@ -450,8 +474,9 @@
       work: new WaveChart($('[data-chart=work]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, help: HELP + ' 只有監控整小時都在看的時段有數字，其他留空。' }),
       cpu: new WaveChart($('[data-chart=cpu]'), { minStep: 'minute', defaultSpan: 6 * 3600e3, zeroBased: true, help: HELP }),
     };
-    let catalog;
-    try { catalog = await getJson(API + '/catalog'); } catch (e) { for (const c of Object.values(charts)) { c.error = e; c.render(); } $('#data-mode').textContent = '資料服務暫時無法連線'; $('#data-mode').className = 'data-badge is-bad'; return; }
+    const unread = () => { $('#data-mode').textContent = RETRY_NOTE; $('#data-mode').className = 'data-badge is-warn'; };
+    const catalog = await untilRead(() => getJson(API + '/catalog'), e => { for (const c of Object.values(charts)) { c.error = e; c.render(); } unread(); });
+    for (const c of Object.values(charts)) c.error = null;
     const series = catalog.series, byId = Object.fromEntries(series.map(s => [s.id, s]));
     const firstHour = catalog.coverage && catalog.coverage.hour && catalog.coverage.hour.first ? Date.parse(catalog.coverage.hour.first) : NaN;
     if (Number.isFinite(firstHour)) for (const c of Object.values(charts)) c.floor = firstHour - 86400e3;
@@ -478,9 +503,16 @@
       wl('wishlist.chatPending') && { ...wl('wishlist.chatPending'), label: '聊聊待問', hiddenByDefault: true },
     ].filter(Boolean);
     charts.wishlist.setSeries(wishlistSeries);
-    const refreshLatest = async () => { try { const latest = await getJson(API + '/latest'); renderLatest(latest); const s = charts.wishlist.series.find(x => x.id === 'wishlist.pricesWritten'); if (s) { s.unavailable = !(latest.listing && latest.listing.referencePrices); charts.wishlist.render(); } } catch (e) { $('#data-mode').textContent = '狀態暫時讀不到'; $('#data-mode').className = 'data-badge is-warn'; } };
-    await refreshLatest();
-    setInterval(() => { if (!document.hidden) { refreshLatest(); for (const c of Object.values(charts)) { c.cache.clear(); c.load(); } } }, 5 * 60e3);
+    let readingLatest = false;
+    const refreshLatest = async () => {
+      if (readingLatest) return;
+      readingLatest = true;
+      const latest = await untilRead(() => getJson(API + '/latest'), unread);
+      readingLatest = false; renderLatest(latest);
+      const s = charts.wishlist.series.find(x => x.id === 'wishlist.pricesWritten'); if (s) { s.unavailable = !(latest.listing && latest.listing.referencePrices); charts.wishlist.render(); }
+    };
+    refreshLatest();
+    setInterval(() => { if (!document.hidden) { refreshLatest(); for (const c of Object.values(charts)) c.refresh(); } }, 5 * 60e3);
   }
   if (document.body.hasAttribute('data-ops-page')) {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', main); else main();

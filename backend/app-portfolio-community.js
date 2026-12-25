@@ -98,6 +98,7 @@ function validCommentCursor(value) {
     return value === undefined || (typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n);
 }
 
+// ORDER BY names the table: a bare "id" would mean the text column above, where 9 sorts after 53.
 async function getCommunity(pool, appId, hash, beforeId = null) {
     await ensureTables(pool);
     const [likes, liked, comments, total] = await Promise.all([
@@ -109,7 +110,7 @@ async function getCommunity(pool, appId, hash, beforeId = null) {
             SELECT id::text, nickname, content, created_at AS "createdAt"
             FROM app_portfolio_comments
             WHERE app_id = $1 AND ($2::bigint IS NULL OR id < $2::bigint)
-            ORDER BY id DESC
+            ORDER BY app_portfolio_comments.id DESC
             LIMIT 51
         `, [appId, beforeId]),
         pool.query('SELECT COUNT(*)::int AS count FROM app_portfolio_comments WHERE app_id = $1', [appId]),
@@ -121,6 +122,41 @@ async function getCommunity(pool, appId, hash, beforeId = null) {
         comments: comments.rows.slice(0, 50),
         nextCursor: comments.rows.length > 50 ? comments.rows[49].id : null,
     };
+}
+
+// Every APP's counts in one answer, so opening the portfolio costs one request instead of one per card.
+// includeComments adds each APP's newest 50 comments (the trends page); older pages stay on the single-APP route.
+async function getAllCommunity(pool, hash, includeComments = false) {
+    await ensureTables(pool);
+    const [likes, totals, comments] = await Promise.all([
+        pool.query(`
+            SELECT app_id, COUNT(*)::int AS count, COALESCE(BOOL_OR(visitor_hash = $1::text), FALSE) AS liked
+            FROM app_portfolio_likes GROUP BY app_id
+        `, [hash]),
+        pool.query('SELECT app_id, COUNT(*)::int AS count FROM app_portfolio_comments GROUP BY app_id'),
+        includeComments
+            ? pool.query(`
+                SELECT app_id, id::text, nickname, content, created_at AS "createdAt"
+                FROM (
+                    SELECT *, ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY id DESC) AS newest_rank
+                    FROM app_portfolio_comments
+                ) ranked
+                WHERE newest_rank <= 51
+                ORDER BY app_id, ranked.id DESC
+            `)
+            : Promise.resolve({ rows: [] }),
+    ]);
+    const apps = {};
+    for (const appId of APP_IDS) apps[appId] = { likeCount: 0, liked: false, commentCount: 0, ...(includeComments && { comments: [], nextCursor: null }) };
+    for (const row of likes.rows) if (apps[row.app_id]) Object.assign(apps[row.app_id], { likeCount: Number(row.count), liked: row.liked === true });
+    for (const row of totals.rows) if (apps[row.app_id]) apps[row.app_id].commentCount = Number(row.count);
+    for (const { app_id: appId, ...comment } of comments.rows) {
+        const app = apps[appId];
+        if (!app) continue;
+        if (app.comments.length < 50) app.comments.push(comment);
+        else app.nextCursor = app.comments[49].id;
+    }
+    return apps;
 }
 
 async function toggleLike(pool, appId, hash) {
@@ -188,6 +224,16 @@ function createRouter(getPool) {
     const router = express.Router();
     router.use('/traffic', require('./app-portfolio-analytics').createRouter(getPool));
     router.use(express.json({ limit: '8kb' }));
+
+    router.get('/community', async (req, res) => {
+        try {
+            const apps = await getAllCommunity(getPool(), visitorHash(req.query.visitorId), req.query.include === 'comments');
+            res.set('Cache-Control', 'no-store').json({ success: true, apps });
+        } catch (error) {
+            console.error('[AppPortfolio] community summary failed:', error.message);
+            res.status(503).set('Cache-Control', 'no-store').json({ success: false, error: '討論區暫時無法使用，請稍後再試。' });
+        }
+    });
 
     router.use('/apps/:appId', (req, res, next) => {
         if (!isValidAppId(req.params.appId)) return res.status(404).json({ success: false, error: '找不到這款 APP。' });
@@ -259,6 +305,7 @@ module.exports = {
     cleanBetaFeedback,
     ensureTables,
     getCommunity,
+    getAllCommunity,
     validCommentCursor,
     toggleLike,
     addComment,
