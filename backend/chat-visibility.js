@@ -22,6 +22,19 @@ function agentMayRead(deviceId, code, next, table = '') {
     };
 }
 
+/**
+ * The same for everything an agent finds in its chat history: what it was sent or sent itself. A source like
+ * `entity:X:CHAR->1,2,4,5` names every recipient, so its number is looked for between "->" or "," and "," or the end.
+ * @param {number} entityId      the reading agent, as its secret says, never as the request says
+ */
+function agentHistory(deviceId, entityId, code, next, table = '') {
+    const rows = agentMayRead(deviceId, code, next + 2, table);
+    return {
+        sql: `(${table}entity_id = $${next} OR ${table}source ~ $${next + 1}) AND ${rows.sql}`,
+        values: [entityId, `(->|,)${entityId}(,|$)`, ...rows.values],
+    };
+}
+
 /** Whether what entity `eId` of `deviceId` says now to the device `to` answers the owner there, not an agent. */
 async function answersOwner(pool, said, deviceId, eId, to, toEntities) {
     if (typeof said === 'boolean') return said;
@@ -64,4 +77,4 @@ async function addMessageColumns(pool, sql, newest, { tries = 5, wait = 3000 } =
     return false;
 }
 
-module.exports = { addMessageColumns, agentMayRead, answersOwner };
+module.exports = { addMessageColumns, agentHistory, agentMayRead, answersOwner };

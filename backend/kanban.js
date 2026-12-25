@@ -45,7 +45,7 @@ const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const safeEqual = require('./safe-equal');
 const extractCreds = require('./extract-creds');
-const { agentMayRead } = require('./chat-visibility');
+const { agentHistory } = require('./chat-visibility');
 const { newCardId } = require('./entity-id');
 const { tKanban, statusLabel } = require('./i18n/kanban-notifications');
 const { buildDispatcherRoutingDirective } = require('./lib/kanban-dispatcher-routing');
@@ -5630,14 +5630,14 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
     // ============================================
     router.get('/card/:id/messages', async (req, res) => {
         if (!authenticate(req, res)) return;
-        const { deviceId, entityId } = { ...req.query, ...req.body };
         const cardId = req.params.id;
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
         const offset = Math.max(0, parseInt(req.query.offset) || 0);
-        const creds = extractCreds(req);
+        const creds = extractCreds(req), { deviceId } = creds;
         const isOwner = creds.deviceSecret && findDeviceByCredentials(deviceId, creds.deviceSecret);
+        // An agent is the one its secret belongs to, whatever number the request names.
         const agent = isOwner ? null : findEntityByCredentials(deviceId, parseInt(creds.entityId || 0), creds.botSecret);
-        const scope = isOwner ? { sql: 'TRUE', values: [] } : agentMayRead(deviceId, agent && agent.publicCode, 7);
+        const agentId = isOwner ? null : Number(Object.keys(devices[deviceId].entities).find(n => devices[deviceId].entities[n] === agent));
 
         try {
             // Verify card belongs to device
@@ -5650,8 +5650,11 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             }
 
             const card = cardCheck.rows[0];
-            // From the time the card was made: an agent's own conversation, for the owner that of the agents on the card.
-            const talks = isOwner ? (Array.isArray(card.assigned_bots) ? card.assigned_bots : []).map(Number).filter(Number.isInteger) : [parseInt(creds.entityId || 0)];
+            // What names the card, and what was said around the time it was made: for the owner by the agents on the
+            // card. An agent gets both from its own chat history, by the rule that history itself follows.
+            const scope = isOwner
+                ? { sql: 'entity_id = ANY($6::int[])', values: [(Array.isArray(card.assigned_bots) ? card.assigned_bots : []).map(Number).filter(Number.isInteger)] }
+                : agentHistory(deviceId, agentId, agent.publicCode, 6);
             const cardCreatedAt = new Date(card.created_at);
             const timeWindowStart = new Date(cardCreatedAt.getTime() - 30 * 60 * 1000); // 30 minutes before
             const timeWindowEnd = new Date(cardCreatedAt.getTime() + 30 * 60 * 1000);   // 30 minutes after
@@ -5680,16 +5683,16 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             );
             messages.push(...notificationsResult.rows);
 
-            // 3. Get chat messages that mention this card ID, and those of `talks` within time window
+            // 3. Get chat messages
             const chatResult = await pool.query(
                 `SELECT id, entity_id, text, source, is_from_user, is_from_bot, created_at, 'chat' as type
                  FROM chat_messages
                  WHERE device_id = $1
-                   AND (text LIKE $2 OR (entity_id = ANY($6::int[]) AND created_at >= $3 AND created_at <= $4))
-                   AND ${scope.sql}
+                   AND (text LIKE $2 OR (created_at >= $3 AND created_at <= $4${isOwner ? ` AND ${scope.sql}` : ''}))
+                   ${isOwner ? '' : `AND ${scope.sql}`}
                  ORDER BY created_at DESC
                  LIMIT $5`,
-                [deviceId, `%${cardId}%`, timeWindowStart, timeWindowEnd, limit, talks, ...scope.values]
+                [deviceId, `%${cardId}%`, timeWindowStart, timeWindowEnd, limit, ...scope.values]
             );
             messages.push(...chatResult.rows);
 
