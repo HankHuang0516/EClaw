@@ -672,7 +672,7 @@ describe('EClaw Hub assets retain the existing private allowlist and admin gate'
         expect((await (await request(server)).get(url).set('x-test-role', 'member')).status).toBe(403);
         const allowed = await (await request(server)).get(url).set('x-test-role', 'admin');
         expect(allowed.status).toBe(200);
-        expect(allowed.headers['cache-control']).toContain('private, no-store');
+        expect(allowed.headers['cache-control']).toBe('private, no-cache'); // the browser may keep it but asks every time (aihankapps-hub-page-cache.test.js)
         expect(allowed.headers['cdn-cache-control']).toBe('no-store');
         expect(allowed.text).toBe(fs.readFileSync(path.join(PAGE_DIR, file), 'utf8'));
         expect(pool.query).not.toHaveBeenCalled();

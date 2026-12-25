@@ -155,7 +155,9 @@ describe('coop rules 963', () => {
     for (const phrase of ['哪些作品可以投稿', '這幾種不收：限時動態、私人帳號的貼文、直播、要花錢才看得到的內容、不是你自己做的東西',
       '各平台去哪裡留、截圖拍什麼', '這些不算作品底下的留言：私訊給作者、回覆限時動態、直播聊天室、只按讚或只轉發',
       '同意規章而且已滿 18 歲', '要滿 18 歲', '不私訊其他社員推銷、拉人去別的群組，或要求互相追蹤',
-      '有人要你付錢、給密碼或驗證碼（我們不會跟你要這些，遇到就不是我們）', '還沒收到邀請的人，想加入先按申請，管理的人會私訊告訴你怎麼加入']) {
+      '有人要你付錢、給密碼或驗證碼（我們不會跟你要這些，遇到就不是我們）', 
+      // v16：自己找來的人也看得出要不要錢、先後順序（申請 → 私訊邀請 → 放行）
+      '還沒收到邀請的人，按申請後管理的人會私訊邀請你，一樣永久免費', '自己找來的人也一樣：你按申請後，管理的人會私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。']) {
       expect(html).toContain(phrase);
     }
     // 後台還沒有「退出」的動作，不寫當天；主辦人是誰要寫清楚，但不放帳號
@@ -165,7 +167,11 @@ describe('coop rules 963', () => {
     }
     // 滿 50 位以後收不收費還沒決定，兩頁都不寫；「自己來申請的也算」沒有需求方原話，也不寫
     for (const text of [html, board]) expect(text).not.toMatch(/滿 50 位(以後|之後)|自己看到來申請的都算|不收錢 以後也不收/);
-    expect(loadConfig(configSrc).version).toBe('v15');
+    for (const text of [html, board]) {
+      expect(text).toContain('自己找來的人也一樣：你按申請後，管理的人會私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。');
+      expect(text).not.toContain('管理的人會私訊告訴你怎麼加入');
+    }
+    expect(loadConfig(configSrc).version).toBe('v16');
   });
 
   test('six config values generate wording, labels unified, five public fields', () => {

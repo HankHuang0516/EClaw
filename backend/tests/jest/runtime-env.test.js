@@ -48,8 +48,7 @@ describe('環境判斷統一用同一個函式', () => {
     it('其他檔案不自己比對 NODE_ENV 是不是 production', () => {
         // server.js / server-simple.js are retired servers; scripts/ run by hand.
         const skip = new Set(['node_modules', 'tests', 'public', 'coverage', 'scripts', 'data']);
-        // auth.js: the session cookie option is decided separately.
-        const allowed = new Set(['lib/runtime-env.js', 'auth.js']);
+        const allowed = new Set(['lib/runtime-env.js']);
         const found = [];
         const visit = (dir) => {
             for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

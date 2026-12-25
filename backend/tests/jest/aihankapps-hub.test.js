@@ -190,7 +190,9 @@ describe('admin hub: who gets in', () => {
         const page = await browser(as((await request(app)).get('/AiHankApps/hub/'), 'admin'));
         expect(page.status).toBe(200);
         expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
-        expect(page.text).toBe(fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8'));
+        // The file as it is, but for the page version the server writes in (aihankapps-hub-app-version.test.js).
+        const asFile = page.text.replace(/(<meta name="hub-page-version" content=")[^"]+/, '$1').replace(/(?:\?|&amp;)hub=[^"&]+"/g, '"');
+        expect(asFile).toBe(fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8'));
         expect(page.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
         expect(page.headers['cdn-cache-control']).toBe('no-store');
         expect(page.headers['x-robots-tag']).toBe('noindex, nofollow');
@@ -202,7 +204,7 @@ describe('admin hub: who gets in', () => {
         for (const [file, type] of Object.entries(hub.PAGE_FILES)) {
             const res = await as((await request(app)).get('/AiHankApps/hub/' + file), 'admin');
             expect([file, res.status, res.headers['content-type']]).toEqual([file, 200, type]);
-            expect(Number(res.headers['content-length'])).toBe(fs.statSync(path.join(pageDir, file)).size);
+            expect(Number(res.headers['content-length'])).toBe(file === 'index.html' ? Buffer.byteLength(page.text) : fs.statSync(path.join(pageDir, file)).size);
         }
         const head = await as((await request(app)).head('/AiHankApps/hub/hub.css'), 'admin');
         expect(head.status).toBe(200);
@@ -2427,7 +2429,7 @@ describe('admin hub: the API\'s only writes (以後略過類似警告, 確認與
         const app = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-app.js'), 'utf8'), html = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/index.html'), 'utf8');
         expect(app).toContain("String(text || '').trim() ? '確認，送出對策' : '確認，我知道了'");
         expect(app).toMatch(/data-bind="al-plan" data-v="' \+ esc\(a\.ref\)/);
-        expect(app).toMatch(/D\.ack\(v, el\.dataset\.title \|\| '', plan\)/);
+        expect(app).toMatch(/D\.ack\(ref, el\.dataset\.title \|\| '', plan\)/);         // what it sends: aihankapps-hub-alert-reply.test.js
         expect(app).not.toMatch(/S\.acks|store\.set\('acks'/);                      // no longer a per-browser note
         expect(app).toMatch(/e\.isComposing \|\| e\.keyCode === 229/);               // Enter while choosing a Chinese character does not send
         expect(app).toMatch(/if \(focus && !coarse\(\)\)/);                             // no keyboard on a touch screen just for opening a menu

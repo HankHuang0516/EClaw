@@ -41,4 +41,25 @@ describe('#945 Dot regression',()=>{
  test('24 讀#937同一coop帳本逐會員對帳',()=>{const c=fakeCoop();expect(c.balance('m1')).toEqual({available:23,reserved:10});expect(c.balance('m2')).toEqual({available:60,reserved:0});const r=srv.publicRowsFromCoop(c,NAMES,{now:new Date()});expect(r.ok).toBe(true);expect(r.mismatches).toEqual([]);expect(r.inconsistencies).toEqual([]);expect(r.rows).toEqual([{rank:1,displayName:'小葵（假名）',feedbackPoints:3,monthlyFeedbackCount:1,balance:33},{rank:2,displayName:'阿哲（假名）',feedbackPoints:0,monthlyFeedbackCount:0,balance:60}])});
  test('25 帳本與餘額不一致不發布錯帳',()=>{const c=fakeCoop();const tampered={ledger:()=>[...c.ledger(),{id:999,memberId:'m2',type:'grant',delta:30,at:new Date().toISOString()}],balance:(id)=>c.balance(id)};const r=srv.publicRowsFromCoop(tampered,NAMES,{now:new Date()});expect(r.ok).toBe(false);expect(r.rows).toEqual([]);expect(r.mismatches.length).toBeGreaterThan(0)});
  test('26 串接公開列不露ID/流水欄位',()=>{const r=srv.publicRowsFromCoop(fakeCoop(),NAMES,{now:new Date()});for(const row of r.rows)expect(Object.keys(row).sort()).toEqual(['balance','displayName','feedbackPoints','monthlyFeedbackCount','rank']);expect(JSON.stringify(r.rows)).not.toMatch(/m1|m2|commentId|workId|memberId/)});
+ // 12/25：總榜是空的時候，常見問題不可以叫人去數總榜；有人上榜就自動換回來
+ test('27 「現在裡面有多少人？」跟著總榜有沒有人切換',async()=>{
+  const js=fs.readFileSync(path.join(__dirname,'../../public/AiHankApps/coop-leaderboard/coop-leaderboard.js'),'utf8');
+  const html=fs.readFileSync(path.join(__dirname,'../../public/AiHankApps/coop-leaderboard/index.html'),'utf8');
+  expect(html).toContain('<p id="faqCountEmpty">剛開張，人還不多，你會是最早的一批。</p>');
+  expect(html).toContain('<p id="faqCountListed" hidden>');
+  const run=async(fetchImpl)=>{
+   const el=()=>({textContent:'',value:'',hidden:false,querySelector:()=>el(),setAttribute(){},appendChild(){},addEventListener(){}});
+   const els={faqCountListed:Object.assign(el(),{hidden:true})};
+   const document={getElementById:id=>els[id]||(els[id]=el()),createElement:el};
+   const window={addEventListener(){},scrollTo(){},scrollY:0};
+   // eslint-disable-next-line no-new-func
+   new Function('document','window','sessionStorage','fetch','setTimeout','module',js)(document,window,{getItem:()=>null,setItem(){}},fetchImpl,()=>{},undefined);
+   await new Promise(r=>setImmediate(r));
+   return [els.faqCountEmpty.hidden,els.faqCountListed.hidden];
+  };
+  const reply=rows=>()=>Promise.resolve({ok:true,json:()=>Promise.resolve({success:true,rows})});
+  expect(await run(reply([]))).toEqual([false,true]);
+  expect(await run(()=>Promise.reject(new Error('offline')))).toEqual([false,true]);
+  expect(await run(reply(agg(M,base).rows))).toEqual([true,false]);
+ });
 });
