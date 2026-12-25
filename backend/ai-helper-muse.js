@@ -12,7 +12,7 @@
 //            in front of the next answer in the same chat
 //
 // The agent has three calls and nothing else: is there a question, take one, hand in one. It never learns who asked.
-//   GET  /api/ai-helper/muse/pending              → { pending, trouble }  public, yes or no only, for its wake-up check
+//   GET  /api/ai-helper/muse/pending              → { pending, trouble, filling }  public, yes or no only, for its wake-up check
 //   POST /api/ai-helper/muse/next                 → 204 or { jobId, lease, answerBySeconds, prompt }
 //   POST /api/ai-helper/muse/jobs/:jobId/answer   { lease, status: 'answered'|'cannot', reply?, feedback? }
 //   GET  /api/ai-helper/muse/stats?days=7         administrator session only; counts and waiting times, no text
@@ -69,6 +69,7 @@ const SCHEMA = `
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS test BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS counted BOOLEAN NOT NULL DEFAULT TRUE;
     CREATE TABLE IF NOT EXISTS ai_helper_troubles (at TIMESTAMPTZ NOT NULL, reason TEXT NOT NULL, device TEXT);
+    ALTER TABLE ai_helper_troubles ADD COLUMN IF NOT EXISTS request TEXT;
     CREATE INDEX IF NOT EXISTS idx_aht_at ON ai_helper_troubles(at);
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS lang TEXT;
     CREATE INDEX IF NOT EXISTS idx_ahmj_status ON ai_helper_muse_jobs(status);
@@ -121,6 +122,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     /** Administrators have no allowance of their own, only the total for everybody. */
     const unlimited = ({ deviceId, isAdmin }) => isAdmin === true || (!!deviceId && isAdminDevice(deviceId));
     /** What is left of a person's allowance, and when the oldest question in it stops counting. */
+    const everybody = () => limit(env.AI_HELPER_DAILY_TOTAL, 200);
     async function allowance(userId) {
         const mine = (await pool.query(`SELECT created_at FROM ai_helper_muse_jobs
             WHERE user_id = $1 AND created_at > $2 AND counted = TRUE ORDER BY created_at`, [userId, at(-DAY_MS)])).rows;
@@ -131,20 +133,22 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     }
     /** Whose questions may be marked as a test: an administrator's, and those of the devices kept for it. */
     const mayTest = who => unlimited(who) || (!!who.deviceId && String(env.AI_HELPER_TEST_DEVICES || '').split(',').map(id => id.trim()).includes(who.deviceId));
-    /** → null when it may go in, otherwise { retryAfterMs } for this person or { full: true } for everybody. */
+    /** → null when it may go in, otherwise { retryAfterMs } for this person or { full: true, freesMs, elsewhere } for everybody:
+     *  when there is room again, and whether the fallback may still answer meanwhile. */
     async function refuse({ userId, deviceId, isAdmin, test = false }) {
         await init();
         if (test) { // they count towards the total for everybody, so they get a small part of it at most
             const tests = (await pool.query('SELECT created_at FROM ai_helper_muse_jobs WHERE test = TRUE AND created_at > $1 ORDER BY created_at', [at(-DAY_MS)])).rows;
-            if (tests.length >= limit(env.AI_HELPER_DAILY_TESTS, 40)) return { retryAfterMs: Math.max(1000, new Date(tests[0].created_at).getTime() + DAY_MS - now()) };
+            if (tests.length >= limit(env.AI_HELPER_DAILY_TESTS, 40)) return { retryAfterMs: tests[0] ? Math.max(1000, new Date(tests[0].created_at).getTime() + DAY_MS - now()) : DAY_MS };
         } else if (!unlimited({ deviceId, isAdmin })) {
             const { left, retryAfterMs } = await allowance(userId);
             if (left === 0) return { retryAfterMs };
         }
-        const all = (await pool.query('SELECT COUNT(*) AS n FROM ai_helper_muse_jobs WHERE created_at > $1', [at(-DAY_MS)])).rows[0];
-        const most = limit(env.AI_HELPER_DAILY_TOTAL, 200);
-        // spare: what the other way could not answer may still come back here, up to the same number again.
-        return Number(all.n) >= most ? { full: true, spare: Number(all.n) < 2 * most } : null;
+        const all = (await pool.query('SELECT created_at FROM ai_helper_muse_jobs WHERE created_at > $1 ORDER BY created_at', [at(-DAY_MS)])).rows;
+        const most = everybody();
+        if (all.length < most) return null;
+        const frees = all[all.length - most];
+        return { full: true, elsewhere: hasFallback(), freesMs: frees ? Math.max(1000, new Date(frees.created_at).getTime() + DAY_MS - now()) : DAY_MS };
     }
 
     const progress = (requestId, text) => pool.query(
@@ -174,9 +178,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
 
     // ---- when it did not work ---------------------------------------------------------------------------------------------
     const noted = new Map();
-    /** A question that was turned away, late or lost: when, why and a fingerprint of the device. Never a word of the question. */
-    async function trouble(reason, deviceId) {
-        if (/^(?:person|hour)_limit$/.test(reason) && unlimited({ deviceId })) reason = 'admin_limit';
+    /** A question that was turned away, late or lost: when, why and a fingerprint of the device. Never a word of the question.
+     *  `requestId` keeps the entries of one question together. */
+    async function trouble(reason, { deviceId, isAdmin }, requestId = null) {
+        if (/^(?:person|hour)_limit$/.test(reason) && unlimited({ deviceId, isAdmin })) reason = 'admin_limit';
         const device = deviceId ? sha(deviceId).toString('hex').slice(0, 8) : null, key = `${reason} ${device}`;
         if (reason.endsWith('_limit')) {
             if (now() - (noted.get(key) ?? -Infinity) < 60_000) return; // pressing "send" ten times is one entry
@@ -187,16 +192,25 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         if (!active()) return;
         try {
             await init();
-            await pool.query('INSERT INTO ai_helper_troubles (at, reason, device) VALUES ($1, $2, $3)', [at(), reason, device]);
+            await pool.query('INSERT INTO ai_helper_troubles (at, reason, device, request) VALUES ($1, $2, $3, $4)', [at(), reason, device, requestId]);
         } catch (error) { report(error); }
     }
 
-    /** Worth somebody's attention: two answers that failed within ten minutes, or an administrator who was turned away.
+    /** Worth somebody's attention: two questions that failed within ten minutes, or an administrator who was turned away.
      *  A person who used up the day's questions is only counted. */
     async function troubled() {
         try {
-            const rows = (await pool.query('SELECT reason FROM ai_helper_troubles WHERE at > $1', [at(-TROUBLE_MS)])).rows;
-            return rows.filter(r => FAILED.includes(r.reason)).length >= 2 || rows.some(r => r.reason === 'admin_limit');
+            const rows = (await pool.query('SELECT reason, request FROM ai_helper_troubles WHERE at > $1', [at(-TROUBLE_MS)])).rows;
+            // One question may be late first and lost in the end.
+            return new Set(rows.filter(r => FAILED.includes(r.reason)).map(r => r.request || Symbol('unknown'))).size >= 2 || rows.some(r => r.reason === 'admin_limit');
+        } catch (error) { report(error); return false; }
+    }
+
+    /** Four fifths of the day's questions for everybody are used: time to look, before people are turned away. */
+    async function filling() {
+        try {
+            const { n } = (await pool.query('SELECT COUNT(*) AS n FROM ai_helper_muse_jobs WHERE created_at > $1', [at(-DAY_MS)])).rows[0];
+            return Number(n) >= everybody() * 0.8;
         } catch (error) { report(error); return false; }
     }
 
@@ -250,7 +264,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             WHERE job_id = $1 AND status IN ('queued', 'leased', 'fallback') AND ${where} RETURNING *`,
         [jobId, by, reply, at(), ...values]);
         if (!done.rows[0]) return null;
-        if (by === 'none' && !done.rows[0].test) await trouble('no_answer', done.rows[0].device_id);
+        if (by === 'none' && !done.rows[0].test) await trouble('no_answer', { deviceId: done.rows[0].device_id }, done.rows[0].request_id);
         await deliver(done.rows[0]);
         return done.rows[0];
     }
@@ -307,7 +321,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         const late = (await pool.query(`UPDATE ai_helper_muse_jobs SET late = TRUE
             WHERE late = FALSE AND status IN ('queued', 'leased', 'fallback') AND created_at <= $1 RETURNING request_id, question, page, lang, user_id, counted, device_id, test`, [at(-LIVE_MS)])).rows;
         for (const job of late) {
-            if (!job.test) await trouble('late', job.device_id);
+            if (!job.test) await trouble('late', { deviceId: job.device_id }, job.request_id);
             await pool.query(`UPDATE ai_chat_requests SET status = 'completed', response = $2, completed_at = NOW(), images = NULL, progress = NULL
                 WHERE id = $1 AND status IN ('pending', 'processing')`, [job.request_id, lateNotice(job.question, job.page, job.lang) + await leftLine(job)]);
         }
@@ -360,10 +374,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     };
 
     // No credential needed (a wake-up check cannot hold one), so it says yes or no and nothing else:
-    // is a question waiting, and does the assistant need looking after (troubled). "Last checked" on the
+    // is a question waiting, does the assistant need looking after (troubled), are the day's questions running out (filling). "Last checked" on the
     // administrator's page is only moved by a call that carries the agent's.
     router.get('/pending', async (req, res) => {
-        if (!active()) return res.json({ pending: false, trouble: false });
+        if (!active()) return res.json({ pending: false, trouble: false, filling: false });
         fromAgent(req);
         if (now() - pendingCache.at >= PENDING_CACHE_MS) {
             try {
@@ -371,10 +385,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                 const rows = (await pool.query(`SELECT status, lease_until FROM ai_helper_muse_jobs
                     WHERE status = 'leased' OR (status = 'queued' AND tries < ${MAX_TRIES})`)).rows;
                 // Not while the agent is busy with one: it asks for the next itself. An expired lease counts as waiting.
-                pendingCache = { at: now(), trouble: await troubled(), value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
+                pendingCache = { at: now(), trouble: await troubled(), filling: await filling(), value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
             } catch (error) { return broken(res, error); }
         }
-        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble });
+        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble, filling: pendingCache.filling });
     });
 
     router.post('/next', agentOnly, async (req, res) => {
