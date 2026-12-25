@@ -724,7 +724,7 @@ App Store / Play Store listing text (name, subtitle, description, keywords, prom
 ## Deployment
 
 - Railway auto-deploys from `backend/` folder on push to main
-- `railway.json` sets `startCommand: "node index.js"` (root dir = `backend/`)
+- `railway.json` sets `startCommand: "env MALLOC_ARENA_MAX=2 node index.js"` (root dir = `backend/`)
 - `nixpacks.toml` in `backend/` configures the build
 - Changes to root files do NOT trigger deployment — must change files under `backend/`
 - Railway sits behind Cloudflare CDN — deploy can take 2-5 minutes
