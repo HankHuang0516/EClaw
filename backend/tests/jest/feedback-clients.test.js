@@ -1,0 +1,107 @@
+'use strict';
+// POST /api/feedback and its pictures, sent the way each client sends them. The field names are read from the client
+// sources, so renaming one there without the server fails here. The iPhone app that is already installed is written out.
+require('./helpers/mock-setup');
+const fs = require('fs');
+const path = require('path');
+const request = require('supertest');
+const feedback = require('../../device-feedback');
+const { mayAddPhotos, photoReference, PHOTO_WINDOW_MS } = require('../../lib/feedback-submission');
+
+const DEVICE = 'feedback-phone', SECRET = 'synthetic-device-secret', PICTURE = Buffer.from('picture');
+const read = file => fs.readFileSync(path.join(__dirname, '../../..', file), 'utf8');
+const VALUES = { deviceId: DEVICE, deviceSecret: SECRET, message: ' 聊天打不開 ', category: 'question', appVersion: '1.2.3' };
+/** The object literal (or Kotlin mapOf) after `marker`, with test values in it. */
+function sentBy(file, marker, source) {
+    const after = read(file).split(marker)[1];
+    const block = after.split(/\n\s*[})]/)[0];
+    const names = [...block.matchAll(/^\s*"?(\w+)"?(?=\s*:|\s+to\b|,\s*$)/gm)].map(m => m[1]);
+    return Object.fromEntries(names.map(name => [name, name === 'source' ? source : VALUES[name]]));
+}
+const ANDROID = 'app/src/main/java/com/hank/clawlive/FeedbackActivity.kt', IOS = 'ios-app/services/api.ts';
+const withDevice = body => ({ ...body, deviceId: DEVICE, deviceSecret: SECRET }); // api.ts puts these into every request; Kotlin has them first
+const CLIENTS = [
+    ['Android', () => withDevice(sentBy(ANDROID, '"deviceSecret" to deviceManager.deviceSecret,', 'android')), 'android', '1.2.3'],
+    ['web, feedback page', () => sentBy('backend/public/portal/feedback.html', "apiCall('POST', '/api/feedback', {", 'web'), 'web', '1.2.3'],
+    ['web, settings page', () => sentBy('backend/public/portal/settings.html', "apiCall('POST', '/api/feedback', {", 'web'), 'web', '1.2.3'],
+    ['iPhone, next version', () => withDevice(sentBy(IOS, "apiClient.post('/api/feedback', {", 'ios')), 'ios', '1.2.3'],
+    ['iPhone, installed today', () => withDevice({ type: 'question', content: '聊天打不開' }), 'ios', ''],
+    ['iPhone, installed today, not signed in', () => ({ type: 'question', content: '聊天打不開' }), 'ios', ''],
+];
+
+let app, reports, pictures;
+const post = url => request(app).post(url).set('Host', 'localhost');
+const upload = (id, field, fields = {}) => {
+    const sending = post(`/api/feedback/${id}/photos`);
+    for (const [name, value] of Object.entries(fields)) sending.field(name, value);
+    return sending.attach(field, PICTURE, { filename: 'screenshot.jpg', contentType: 'image/jpeg' });
+};
+beforeAll(async () => {
+    app = require('../../index');
+    await post('/api/device/register').send({ deviceId: DEVICE, deviceSecret: SECRET, entityId: 0 });
+}, 60_000);
+afterAll(() => new Promise(resolve => require('../../index').httpServer.close(resolve)));
+beforeEach(() => {
+    reports = []; pictures = [];
+    feedback.getMark.mockReturnValue(null);
+    feedback.captureLogSnapshot.mockResolvedValue({ telemetry: [], serverLogs: [], windowMs: 1 });
+    feedback.saveFeedback.mockImplementation(async (_, r) => {
+        const row = { id: 41 + reports.length, device_id: r.deviceId, message: r.message, category: r.category, app_version: r.appVersion, source: r.source, created_at: String(Date.now()) };
+        reports.push(row);
+        return row;
+    });
+    feedback.getFeedbackById.mockImplementation(async (_, id) => reports.find(r => r.id === id) || null);
+    feedback.saveFeedbackPhoto.mockImplementation(async (_, id, data) => { pictures.push([id, String(data)]); return { id: pictures.length, file_name: 'x' }; });
+});
+
+test.each(CLIENTS)('%s: the text, category, version and sender all arrive', async (name, body, source, version) => {
+    const sent = body();
+    expect(Object.values(sent)).not.toContain(undefined);
+    const res = await post('/api/feedback').send(sent);
+    expect([res.status, res.body.success]).toEqual([200, true]);
+    expect(reports).toEqual([expect.objectContaining({ message: '聊天打不開', category: 'question', source, app_version: version })]);
+});
+
+describe('pictures', () => {
+    test('Android, web and the next iPhone version: "photos" with the device', async () => {
+        for (const file of ['backend/public/portal/feedback.html', 'backend/public/portal/settings.html', IOS]) expect(read(file)).toMatch(/formData\.append\('photos', /);
+        expect(read(ANDROID)).toMatch(/createFormData\(\s*"photos"/);
+        await post('/api/feedback').send(CLIENTS[0][1]());
+        expect((await upload(41, 'photos', { deviceId: DEVICE, deviceSecret: SECRET })).body).toMatchObject({ success: true, count: 1 });
+        expect(pictures).toEqual([[41, 'picture']]);
+    });
+    test('the installed iPhone app: "photo", one at a time, nothing about the device', async () => {
+        const { feedbackId } = (await post('/api/feedback').send(CLIENTS[4][1]())).body;
+        for (let i = 0; i < 2; i++) expect((await upload(feedbackId, 'photo')).body).toMatchObject({ success: true, count: 1 });
+        expect(pictures).toEqual([[41, 'picture'], [41, 'picture']]);
+    });
+    test('without the device and without the reference from our answer nothing is added', async () => {
+        const { feedbackId } = (await post('/api/feedback').send(CLIENTS[4][1]())).body;
+        await post('/api/feedback').send(CLIENTS[4][1]());
+        for (const id of ['41', '42', feedbackId.replace('41.', '42.'), feedbackId.slice(0, -1), feedbackId + '0', '41.' + '0'.repeat(32)]) expect((await upload(id, 'photo')).status).toBe(400);
+        expect((await upload(41, 'photos', { deviceId: DEVICE, deviceSecret: 'wrong' })).status).toBe(401);
+        reports[0].device_id = 'another';
+        expect((await upload(41, 'photos', { deviceId: DEVICE, deviceSecret: SECRET })).status).toBe(403);
+        expect(pictures).toEqual([]);
+    });
+    test('the reference is good for an hour', () => {
+        const report = { id: 7, created_at: '1000' }, reference = photoReference(7, 'key');
+        expect(mayAddPhotos(reference, report, 'key', 1000 + PHOTO_WINDOW_MS - 1)).toBe(true);
+        expect(mayAddPhotos(reference, report, 'key', 1000 + PHOTO_WINDOW_MS)).toBe(false);
+        expect(mayAddPhotos(reference, report, 'other key', 1000)).toBe(false);
+        expect(mayAddPhotos(reference, null, 'key', 1000)).toBe(false);
+    });
+    test('a file that is not a picture is refused in the form the clients read', async () => {
+        const res = await post('/api/feedback/41/photos').attach('photos', PICTURE, { filename: 'a.pdf', contentType: 'application/pdf' });
+        expect([res.status, res.body.success]).toEqual([400, false]);
+    });
+});
+
+test('a report that could not be stored is not answered with "received"', async () => {
+    feedback.saveFeedback.mockResolvedValue(null);
+    const res = await post('/api/feedback').send(CLIENTS[0][1]());
+    expect([res.status, res.body.success]).toEqual([503, false]);
+});
+test('nothing to read is still refused', async () => {
+    for (const body of [{}, { message: ' ' }, { content: '' }, { message: 5 }, { message: '', content: 'x' }]) expect((await post('/api/feedback').send(body)).status).toBe(400);
+});

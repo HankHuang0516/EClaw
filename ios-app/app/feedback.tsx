@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, StyleSheet, ScrollView, Image, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
 import {
   Text,
@@ -29,6 +29,7 @@ export default function FeedbackScreen() {
   const [screenshots, setScreenshots] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [snack, setSnack] = useState('');
+  const sent = useRef<{ text: string; feedbackId: string | number; uploaded: Set<string> } | null>(null);
 
   React.useLayoutEffect(() => {
     navigation.setOptions({ title: t('feedback.title'), headerShown: true });
@@ -49,16 +50,17 @@ export default function FeedbackScreen() {
     if (!content.trim()) return;
     setIsSubmitting(true);
     try {
-      const res = await feedbackApi.submit(type, content.trim());
-      const feedbackId = res.data.feedbackId ?? res.data.id;
-
-      // Upload screenshots if any
-      if (feedbackId && screenshots.length > 0) {
-        for (const uri of screenshots) {
-          const formData = new FormData();
-          formData.append('photo', { uri, type: 'image/jpeg', name: 'screenshot.jpg' } as unknown as Blob);
-          await feedbackApi.uploadPhotos(feedbackId, formData);
-        }
+      // Pressing send again after a failed screenshot goes on with the screenshots; the text is not sent twice.
+      const text = `${type}\n${content.trim()}`;
+      if (sent.current?.text !== text) {
+        const res = await feedbackApi.submit(type, content.trim());
+        sent.current = { text, feedbackId: res.data.feedbackId, uploaded: new Set() };
+      }
+      const { feedbackId, uploaded } = sent.current;
+      for (const uri of screenshots) {
+        if (uploaded.has(uri)) continue;
+        await feedbackApi.uploadPhoto(feedbackId, uri);
+        uploaded.add(uri);
       }
 
       setSnack(t('feedback.submit_success'));

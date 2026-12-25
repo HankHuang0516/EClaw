@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
+import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 
 const BASE_URL = 'https://eclawbot.com';
@@ -36,7 +37,10 @@ apiClient.interceptors.request.use(async (config) => {
   }
 
   if (deviceId && deviceSecret) {
-    if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+    if (config.data instanceof FormData) {
+      config.data.append('deviceId', deviceId);
+      config.data.append('deviceSecret', deviceSecret);
+    } else if (config.data && typeof config.data === 'object') {
       config.data = { ...config.data, deviceId, deviceSecret };
     } else if (config.method === 'get' || config.method === 'delete') {
       config.params = { ...config.params, deviceId, deviceSecret };
@@ -245,12 +249,20 @@ export const fileApi = {
 // ── Feedback APIs ────────────────────────────────────────────
 
 export const feedbackApi = {
-  submit: (type: string, content: string, logs?: string) =>
-    apiClient.post('/api/feedback', { type, content, logs }),
-  uploadPhotos: (feedbackId: string, formData: FormData) =>
-    apiClient.post(`/api/feedback/${feedbackId}/photos`, formData, {
+  submit: (category: string, message: string) =>
+    apiClient.post('/api/feedback', {
+      message,
+      category,
+      appVersion: Constants.expoConfig?.version ?? '',
+      source: 'ios',
+    }),
+  uploadPhoto: (feedbackId: string | number, uri: string) => {
+    const formData = new FormData();
+    formData.append('photos', { uri, type: 'image/jpeg', name: 'screenshot.jpg' } as unknown as Blob);
+    return apiClient.post(`/api/feedback/${feedbackId}/photos`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
-    } as AxiosRequestConfig),
+    } as AxiosRequestConfig);
+  },
   list: () => apiClient.get('/api/feedback'),
   getDetail: (feedbackId: string) => apiClient.get(`/api/feedback/${feedbackId}`),
 };
