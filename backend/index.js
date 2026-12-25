@@ -20,6 +20,7 @@ const sitePageviews = require('./site-pageviews');
 const appPortfolioCommunity = require('./app-portfolio-community');
 const aihankappsOps = require('./aihankapps-ops');
 const { setAiHankAppsCacheHeaders } = require('./aihankapps-cache-policy');
+const { createLangHead, normalizeLang: normalizePortfolioLang } = require('./aihankapps-lang-head');
 const { aihankappsNotFound } = require('./aihankapps-not-found');
 const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
 const aihankappsPublicAgents = require('./aihankapps-public-agents');
@@ -463,13 +464,19 @@ const sendVersionedPage = file => (req, res, next) =>
 
 // Hank's public app portfolio. Keep the trailing slash so relative promo image
 // paths resolve under /AiHankApps/ instead of the site root.
-app.get(/^\/AiHankApps$/, (_req, res) => {
+app.get(/^\/AiHankApps$/, (req, res) => {
+    const lang = normalizePortfolioLang(req.query.lang);
+    if (lang) return res.redirect(308, `/AiHankApps/?lang=${lang}`);
     res.redirect(308, '/AiHankApps/');
 });
 // Retire this project's public demo and its /mission static alias before either static mount.
 app.use(retireFraudEmpireDemo);
 // 作品集不再放 dot 專案進度（Hank 2026-12-15）：舊網址 /AiHankApps/dot-progress/ 回作品集首頁；/api/dot-progress 照舊。
 app.use(aihankappsPublicAgents.redirectDotProgress);
+// ?lang=xx 的分享預覽與搜尋資訊（標題、說明、og、canonical、hreflang）先在伺服器換好；沒帶 ?lang 照舊往下走。
+app.use('/AiHankApps', createLangHead({
+    dir: path.join(PUBLIC_DIR, 'AiHankApps'), stamp: assetVersions.stamp, setHeaders: setAiHankAppsCacheHeaders
+}));
 app.use('/AiHankApps', assetVersions.pages(path.join(PUBLIC_DIR, 'AiHankApps'), setAiHankAppsCacheHeaders));
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
