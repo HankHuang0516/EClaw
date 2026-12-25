@@ -43,6 +43,7 @@ const crossDeviceSettings = require('./entity-cross-device-settings');
 const walkConfig = require('./entity-walk-config');
 const feedbackEmail = require('./feedback-email');
 const reviewXp = require('./review-xp'); // review-economy XP rules (card_1d071107)
+const removeUnusedUploads = require('./chat-upload-removal');
 const chatEmbedding = require('./chat-embedding');
 const createChatUploads = require('./chat-uploads');
 const chatUploads = createChatUploads({ getPool: () => chatPool });
@@ -1446,10 +1447,12 @@ async function handlePlatformCommand(command, deviceId, device, targetIds, confi
                 const entity = device.entities[eId];
                 if (!entity) continue;
                 try {
-                    await chatPool.query(
-                        'DELETE FROM chat_messages WHERE device_id = $1 AND entity_id = $2',
+                    const gone = await chatPool.query(
+                        'DELETE FROM chat_messages WHERE device_id = $1 AND entity_id = $2 '
+                            + `RETURNING CASE WHEN media_url LIKE '%/api/chat/file/%' THEN media_url END AS file`,
                         [deviceId, eId]
                     );
+                    await removeUnusedUploads(chatPool, gone.rows.map(r => r.file), deviceId);
                     entity.messageQueue = [];
                     entity.deadLetterQueue = [];
                     const name = entity.name || `Entity ${eId}`;
@@ -25968,14 +25971,7 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
             [deviceId, mediaUrl]
         );
 
-        // Also delete from chat_uploads if it was a DB-stored file
-        if (mediaUrl && mediaUrl.includes('/api/chat/file/')) {
-            const uploadIdMatch = mediaUrl.match(/\/api\/chat\/file\/(\d+)/);
-            if (uploadIdMatch) {
-                await chatPool.query('DELETE FROM chat_uploads WHERE id = $1 AND device_id = $2',
-                    [parseInt(uploadIdMatch[1]), deviceId]);
-            }
-        }
+        await removeUnusedUploads(chatPool, [mediaUrl], deviceId);
 
         serverLog(deviceId, 'file_delete', `Deleted file ${fileId} (${deleted.rowCount} records)`);
         res.json({ success: true, deletedCount: deleted.rowCount });
