@@ -33,6 +33,7 @@ const {
 } = require('./channel-backpressure');
 const { recordDeliveryReceipt } = require('./delivery-receipts');
 const { publicSend } = require('./lib/public-fetch');
+const { RENTAL_REPLY } = require('./lib/own-log-lines');
 
 // DELETE /register without callback_token (plugins that predate the token
 // check) is ignored when the callback was registered within this window: it is
@@ -1191,7 +1192,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 level: entity.level || 1
             });
 
-            serverLog('info', 'transform', `${state || entity.state}: ${(message || '').slice(0, 100)}`, { deviceId, entityId: eId, metadata: { state: state || entity.state, via: 'channel' } });
+            serverLog('info', 'transform', `${state || entity.state}: ${entity.rental_status === 'leased_out' ? RENTAL_REPLY : (message || '').slice(0, 100)}`, { deviceId, entityId: eId, metadata: { state: state || entity.state, via: 'channel' } });
 
             // Auto-move kanban child cards to done (same as /api/transform).
             // START/progress heartbeats must use BUSY/PROCESSING/WORKING without closing cards.

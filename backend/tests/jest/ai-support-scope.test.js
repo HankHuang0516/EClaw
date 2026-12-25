@@ -53,7 +53,7 @@ beforeEach(async () => {
     const db = new Pool();
     // pg-mem has no "NOW() - INTERVAL": the log table is answered here, by device like the real one.
     pool = { query: async (sql, params) => (!/FROM server_logs/.test(sql) ? db.query(sql, params) : {
-        rows: [{ level: 'error', category: 'bind', message: 'log of ' + params[0], entity_id: 0, metadata: { given: devices[params[0]].deviceSecret }, created_at: new Date() }] }) };
+        rows: [{ level: 'error', category: 'bind', message: 'log of ' + params[0], entity_id: 0, metadata: { given: devices[params[0]].deviceSecret, targetDeviceId: 'the other end' }, created_at: new Date() }] }) };
     await pool.query('CREATE TABLE user_accounts (id TEXT PRIMARY KEY, email TEXT, device_id TEXT, device_secret TEXT, is_admin BOOLEAN, created_at TIMESTAMP)');
     for (const [id, email, device, secret, isAdmin] of [[ADMIN, 'admin@example.test', null, null, true], [MEMBER, 'member@example.test', 'phone', OWN, false], [THIRD, 'third@example.test', 'other', OTHER, false]]) {
         await pool.query('INSERT INTO user_accounts VALUES ($1, $2, $3, $4, $5, NOW())', [id, email, device, secret, isAdmin]);
@@ -118,6 +118,7 @@ describe('request content', () => {
         expect(row.device_context).toMatchObject({ deviceId: 'phone', role: 'user' });
         const sent = to('proxy.test')[0].body;
         expect(sent.device_context.diagnostics.recentErrors[0].message).toBe('log of phone');
+        expect(JSON.stringify(sent)).not.toContain('the other end');
         for (const text of [JSON.stringify(row), JSON.stringify(sent)]) for (const value of [OWN, BOT]) expect(text).not.toContain(value);
     });
     test('chat: the forwarded request too', async () => {
@@ -163,6 +164,7 @@ describe('assistant tools', () => {
         const [device, logs, account] = await use({ lookup_device: { device_id: 'phone' }, query_device_logs: { device_id: 'phone' }, lookup_user_by_email: { email: 'member@example.test' } });
         expect(device).toMatchObject({ found: true, platform: 'android', entities: [{ name: 'Mine' }] });
         expect(logs).toMatchObject({ found: true, logs: [{ message: 'log of phone' }] });
+        expect(JSON.stringify(logs)).not.toContain('the other end');
         expect(account).toMatchObject({ found: true, deviceId: 'phone' });
         expect(JSON.stringify([device, logs, account])).not.toContain(OWN);
         expect(JSON.stringify([device, account])).not.toContain('deviceSecret');

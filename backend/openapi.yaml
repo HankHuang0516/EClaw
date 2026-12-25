@@ -2499,7 +2499,7 @@ paths:
   /api/logs:
     get:
       tags: [Logs]
-      summary: Query server logs
+      summary: Query the server logs of your own device
       operationId: getServerLogs
       security:
         - DeviceSecret: []
@@ -2564,11 +2564,33 @@ paths:
   /api/audit-logs:
     get:
       tags: [Logs]
-      summary: Get audit logs (admin only)
+      summary: Get the server logs of all devices (admin only)
       operationId: getAuditLogs
       security:
         - CookieAuth: []
       parameters:
+        - name: filterDevice
+          in: query
+          description: Only the logs of this device
+          schema:
+            type: string
+        - name: level
+          in: query
+          schema:
+            type: string
+            enum: [info, warn, error]
+        - name: category
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            type: string
+        - name: until
+          in: query
+          schema:
+            type: number
         - name: since
           in: query
           schema:

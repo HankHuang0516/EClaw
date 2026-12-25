@@ -11,6 +11,7 @@ const { usableAnswer, isUpstreamErrorText } = require('./ai-support-sanitize');
 const { REFUSED, langOf, say } = require('./ai-support-say');
 const createMuseLane = require('./ai-helper-muse');
 const { REPLY_MAX, lateNotice } = require('./ai-helper-muse-text');
+const { readOwnLogLines } = require('./lib/own-log-lines');
 
 // Lazy-load Anthropic client (only when ANTHROPIC_API_KEY is set)
 let _anthropicClient = null;
@@ -259,7 +260,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
         try {
             const device = devices[deviceId];
-            const logSnapshot = await feedbackModule.captureLogSnapshot(chatPool, deviceId);
+            const logSnapshot = await feedbackModule.captureLogSnapshot(chatPool, deviceId, undefined, devices);
             const deviceState = feedbackModule.captureDeviceState(devices, deviceId);
             const isFeature = Array.isArray(action.labels) && action.labels.includes('enhancement');
 
@@ -617,7 +618,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                  ORDER BY created_at DESC LIMIT 30`,
                 [deviceId]
             );
-            recentLogs = logsResult.rows;
+            recentLogs = await readOwnLogLines(chatPool, logsResult.rows, { deviceId, devices });
         } catch (err) { /* ignore */ }
 
         try {
@@ -686,7 +687,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                  ORDER BY created_at DESC LIMIT 20`,
                 [deviceId]
             );
-            ctx.recentErrors = r.rows;
+            ctx.recentErrors = await readOwnLogLines(chatPool, r.rows, { deviceId, devices });
         } catch (err) {
             console.warn('[AI-Support] buildDeviceContext.recentErrors failed:', err.message);
         }
@@ -702,7 +703,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                  ORDER BY created_at DESC LIMIT 30`,
                 [deviceId]
             );
-            ctx.recentActivity = r.rows;
+            ctx.recentActivity = await readOwnLogLines(chatPool, r.rows, { deviceId, devices });
         } catch (err) {
             console.warn('[AI-Support] buildDeviceContext.recentActivity failed:', err.message);
         }
@@ -799,11 +800,12 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                         params
                     );
 
+                    const lines = await readOwnLogLines(chatPool, result.rows, { deviceId: device_id, devices });
                     return withoutCredentials({
                         found: true,
                         deviceId: device_id,
-                        logCount: result.rows.length,
-                        logs: result.rows.map(r => ({
+                        logCount: lines.length,
+                        logs: lines.map(r => ({
                             time: new Date(r.created_at).toISOString(),
                             level: r.level,
                             category: r.category,

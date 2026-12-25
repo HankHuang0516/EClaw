@@ -146,7 +146,7 @@ describe('whose device it is', () => {
         await post('/api/feedback').send(withDevice(report));
         await post('/api/feedback').set('Cookie', 'eclaw_session=signed-in').send({ ...report, deviceId: 'web-portal', deviceSecret: '' });
         expect(reports.map(r => r.device_id)).toEqual([DEVICE, DEVICE]);
-        expect(feedback.captureLogSnapshot.mock.calls.map(c => c.slice(1))).toEqual([[DEVICE, 123], [DEVICE, 123]]);
+        expect(feedback.captureLogSnapshot.mock.calls.map(c => c.slice(1, 3))).toEqual([[DEVICE, 123], [DEVICE, 123]]);
         expect(feedback.captureDeviceState).toHaveBeenCalledTimes(2);
         expect(feedback.clearMark.mock.calls).toEqual([[DEVICE], [DEVICE]]);
     });

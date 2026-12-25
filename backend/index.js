@@ -136,6 +136,7 @@ function requireAdmin(req, opts = {}) {
 }
 
 const { isProductionRuntime } = require('./lib/runtime-env');
+const { readOwnLogLines, RENTAL_REPLY } = require('./lib/own-log-lines');
 const app = express();
 app.disable('x-powered-by');  // hide server technology from crawlers/attackers
 if (isProductionRuntime()) app.set('env', 'production'); // Express default error page: short message only
@@ -11620,7 +11621,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         }
         if (!isLeasedOut) markMessagesAsRead(deviceId, eId);
         if (pendingA2A) {
-            serverLog('info', 'speakto_push', `[A2A_BOT_REPLY] Entity ${eId} responded via transform after A2A from ${pendingA2A.from}: "${(finalMessage || '').slice(0, 60)}" | mqLen=${entity.messageQueue.length}`, {
+            serverLog('info', 'speakto_push', `[A2A_BOT_REPLY] Entity ${eId} responded via transform after A2A from ${pendingA2A.from}: "${isLeasedOut ? RENTAL_REPLY : (finalMessage || '').slice(0, 60)}" | mqLen=${entity.messageQueue.length}`, {
                 deviceId, entityId: eId,
                 metadata: { tag: 'A2A_BOT_REPLY', fromEntity: pendingA2A.fromEntityId, mqLen: entity.messageQueue.length }
             });
@@ -11709,7 +11710,9 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
             ? ` [speakTo:${speakTo.join(',')}]`
             : '';
     console.log(`[Transform] Device ${deviceId} Entity ${eId}: ${state || entity.state} - "${(finalMessage || entity.message || '').slice(0, 120)}"${deliveryTag}`);
-    serverLog('info', 'transform', `${state || entity.state}: ${(finalMessage || entity.message || '').slice(0, 100)}${deliveryTag}`, {
+    // The reply of a leased-out entity belongs to the renter; the owner's log keeps the state only.
+    const loggedReply = entity.rental_status === 'leased_out' ? RENTAL_REPLY : (finalMessage || '').slice(0, 100);
+    serverLog('info', 'transform', `${state || entity.state}: ${loggedReply}${deliveryTag}`, {
         deviceId, entityId: eId,
         metadata: {
             state: state || entity.state,
@@ -14934,7 +14937,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
             }
         }).catch(err => {
             console.error(`[CrossSpeak] Channel push failed: ${err.message}`);
-            serverLog('error', 'cross_speak_push', `${fromEntity.publicCode} -> ${targetCode} channel FAILED: ${err.message}`, { deviceId, entityId: fromId });
+            serverLog('error', 'cross_speak_push', `${fromEntity.publicCode} -> ${targetCode} channel FAILED`, { deviceId, entityId: fromId });
         });
     } else if (hasWebhook) {
         const apiBase = 'https://eclawbot.com';
@@ -14972,7 +14975,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
             }
         }).catch(err => {
             console.error(`[CrossSpeak] Background push failed: ${err.message}`);
-            serverLog('error', 'cross_speak_push', `${fromEntity.publicCode} -> ${targetCode} FAILED: ${err.message}`, { deviceId, entityId: fromId });
+            serverLog('error', 'cross_speak_push', `${fromEntity.publicCode} -> ${targetCode} FAILED`, { deviceId, entityId: fromId });
         });
     }
 
@@ -17393,7 +17396,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
             }
         }).catch(err => {
             console.error(`[ClientCrossSpeak] Channel push failed: ${err.message}`);
-            serverLog('error', 'cross_speak_push', `ClientCrossSpeak ${senderLabel} -> ${targetCode} channel FAILED: ${err.message}`, { deviceId, entityId: fromId });
+            serverLog('error', 'cross_speak_push', `ClientCrossSpeak ${senderLabel} -> ${targetCode} channel FAILED`, { deviceId, entityId: fromId });
         });
     } else if (hasWebhook) {
         const apiBase = 'https://eclawbot.com';
@@ -17433,7 +17436,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
             }
         }).catch(err => {
             console.error(`[ClientCrossSpeak] Push failed: ${err.message}`);
-            serverLog('error', 'cross_speak_push', `ClientCrossSpeak ${senderLabel} -> ${targetCode} FAILED: ${err.message}`, { deviceId, entityId: fromId });
+            serverLog('error', 'cross_speak_push', `ClientCrossSpeak ${senderLabel} -> ${targetCode} FAILED`, { deviceId, entityId: fromId });
         });
     } else {
         console.log(`[ClientCrossSpeak:DEBUG] No webhook/channel on target entity ${targetCode} — message queued but NOT pushed (bindingType=${toEntity.bindingType})`);
@@ -21918,7 +21921,7 @@ app.post('/api/feedback', async (req, res) => {
         const sinceMs = markTs || (Date.now() - feedbackModule.LOG_WINDOW_MS);
 
         // Auto-capture log snapshot + device state
-        const logSnapshot = confirmed ? await feedbackModule.captureLogSnapshot(chatPool, deviceId, sinceMs)
+        const logSnapshot = confirmed ? await feedbackModule.captureLogSnapshot(chatPool, deviceId, sinceMs, devices)
             : { telemetry: [], serverLogs: [], windowMs: 0 };
         const deviceState = confirmed ? feedbackModule.captureDeviceState(devices, deviceId) : null;
 
@@ -22178,7 +22181,7 @@ app.get('/api/feedback/:id', async (req, res) => {
         return res.status(401).json({ success: false, message: "Invalid credentials" });
     }
 
-    const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id));
+    const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id), devices);
     if (!fb) {
         return res.status(404).json({ success: false, message: "Feedback not found" });
     }
@@ -22200,7 +22203,7 @@ app.get('/api/feedback/:id/ai-prompt', async (req, res) => {
         return res.status(401).json({ success: false, message: "Invalid credentials" });
     }
 
-    const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id));
+    const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id), devices);
     if (!fb) {
         return res.status(404).json({ success: false, message: "Feedback not found" });
     }
@@ -25026,9 +25029,6 @@ app.get('/api/device-vars/audit', async (req, res) => {
     res.json({ success: true, count: rows.length, events: rows });
 });
 
-// A log line about a routed reply names the device on the other end.
-const ROUTED_TO = /(routed reply to(?: sender)?|targetDeviceId) [^\s:]+/g;
-
 // GET /api/logs — this device's own server logs, for debugging
 // Auth: deviceSecret. The view across devices is /api/audit-logs (admin login).
 app.get('/api/logs', async (req, res) => {
@@ -25067,10 +25067,7 @@ app.get('/api/logs', async (req, res) => {
         query += ` ORDER BY created_at DESC LIMIT $${params.length}`;
 
         const result = await chatPool.query(query, params);
-        const logs = result.rows.reverse().map(row => ({
-            ...row,
-            message: String(row.message || '').replace(ROUTED_TO, '$1 (other device)'),
-        }));
+        const logs = await readOwnLogLines(chatPool, result.rows.reverse(), { deviceId, devices });
         res.json({ success: true, count: logs.length, logs });
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
