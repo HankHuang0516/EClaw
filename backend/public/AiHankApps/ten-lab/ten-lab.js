@@ -201,7 +201,7 @@ function renderQ(from){
     $('needText').textContent=`還要拿走 ${need} 個`;
     $('trayHint').textContent=`個位 ${ones} 個先放著`;
     $('formulaMain').textContent=tens?`${a} − ${b} = ${tens*10} + 10 − ${b} + ${ones}`:`${a} − ${b} = 10 − ${b} + ${ones}`;
-    $('formulaSub').textContent=`從 10 裡拿走 ${b}，剩下 ${10-b}，再加 ${ones}`;
+    $('formulaSub').textContent=`從 10 裡拿走 ${b}，剩下 ${10-b}，再加 ${a-10}`;
     for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell';c.dataset.i=i;
       const d=document.createElement('button');d.className='dot blue';d.setAttribute('aria-label','藍色圓點，點一下拿走');
       d.onclick=()=>toggleRemove(d);c.appendChild(d);frame.appendChild(c);}
@@ -293,8 +293,8 @@ function synthesize(){
   done=true;const mine=turn;choices=makeChoices(q().a,q().b,undefined,op);
   if(op==='sub'){
     const {a,b}=q();
-    $('needText').textContent='拿走完了！';
-    say(`sub-done-${b}`,`拿走完了！十減${'一二三四五六七八九'[b-1]}，剩下${'一二三四五六七八九'[10-b-1]}。`);
+    $('needText').textContent='拿完了！';
+    say(`sub-done-${b}`,`拿完了！十減${'一二三四五六七八九'[b-1]}，剩下${'一二三四五六七八九'[10-b-1]}。`);
     setTimeout(()=>{
       if(mine!==turn||at!=='game')return;
       showDone();
@@ -360,7 +360,7 @@ function showDone(){
       for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell';
         const d=bead('blue');if(i>=10-b)d.classList.add('removed');c.appendChild(d);df.appendChild(c);}
       $('tenOnes').textContent=`10 − ${b} = ${10-b}`;
-      $('doneSub').textContent=`再加個位 ${a%10} 個！`;
+      $('doneSub').textContent=Math.floor(a/10)>1?`還有 ${Math.floor(a/10)-1} 個十，再加個位 ${a%10} 個！`:`再加個位 ${a%10} 個！`;
       addBars(bars,Math.floor(a/10)-1);
       for(let i=0;i<onesLeft;i++)ones.appendChild(bead('orange'));
       $('doneEq').textContent=`${a} − ${b} = ?`;
@@ -387,7 +387,7 @@ function hint(){
     if(hints===1){say('sub-hint','看看十格框，還要拿走幾個？');
       if(need-placed>0)say(`sub-need-${need-placed}`,`還要拿走 ${need-placed} 個。`);}
     else if(hints===2){[...$('frame').querySelectorAll('.dot:not(.removed)')].forEach(d=>d.parentElement.classList.add('flash'));
-      say(`sub-split-${a}-${b}`,`${a} 減 ${b}，先拆出 10，從 10 裡拿走 ${b}，再加 ${rest}。`);}
+      say(`sub-split-${a}-${b}`,`${a} 減 ${b}，先拆出 10，從 10 裡拿走 ${b}，再加 ${a-10}。`);}
     else{say('together','老師陪你做一顆，剩下的換你。');
       const d=[...$('frame').querySelectorAll('.dot:not(.removed)')][0];const mine=turn;
       if(d)setTimeout(()=>{if(mine===turn&&at==='game')toggleRemove(d);},700);}

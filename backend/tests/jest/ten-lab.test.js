@@ -430,8 +430,27 @@ describe('ten-lab 返回與進度', () => {
     tab.document.querySelectorAll('.op')[0].click(); settle(tab);
     expect(text(tab, 'demoEq')).toBe('8 + 5 = 10 + 3 = 13');
   });
+  test('#1072 Mac: 324 題逐題「10−b＋畫面上寫的再加幾」＝答案（公式卡＋提示泡泡＋配音清單）', () => {
+    const cn = n => n < 10 ? '一二三四五六七八九'[n - 1] : (n < 20 ? '十' : '一二三四五六七八九'[Math.floor(n / 10) - 1] + '十') + (n % 10 ? '一二三四五六七八九'[n % 10 - 1] : '');
+    const voice = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'voice-missing-subtraction.json'), 'utf8')).lines.map(l => [l.id, l.text]));
+    let checked = 0;
+    for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
+      const cur = { mode: 'round', level, op: 'sub', round: [{ a, b }], idx: 0, placed: 0, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0 };
+      const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ cur }) } }));
+      tab.get('resumeBtn').click(); settle(tab);
+      const shown = +text(tab, 'formulaSub').match(/再加 (\d+)$/)[1];
+      expect(10 - b + shown).toBe(a - b); // 舊寫法再加個位：二年級會少算十位而失敗
+      hint(tab, 2); settle(tab);
+      expect(text(tab, 'bubble')).toBe(`${a} 減 ${b}，先拆出 10，從 10 裡拿走 ${b}，再加 ${a - 10}。`);
+      expect(voice.get(`sub-split-${a}-${b}`)).toContain(`再加${cn(a - 10)}。`);
+      checked++;
+    }
+    expect(checked).toBe(324);
+    for (let b = 2; b <= 9; b++) expect(voice.get(`sub-done-${b}`)).toMatch(/^拿完了！/);
+    expect(code).not.toContain('拿走完了');
+  });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226a"'); expect(html).toContain('ten-lab.css?v=1226a"');
+    expect(html).toContain('ten-lab.js?v=1226b"'); expect(html).toContain('ten-lab.css?v=1226b"');
   });
 });
 
