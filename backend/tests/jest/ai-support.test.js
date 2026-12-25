@@ -237,7 +237,7 @@ describe('/api/ai-helper/muse — closed by default', () => {
 
     it('the agent calls exist and refuse everyone', async () => {
         expect((await post('/api/ai-helper/muse/next').set('Authorization', 'Bearer ' + 'x'.repeat(40)).send({})).status).toBe(403);
-        expect((await get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false, filling: false });
+        expect((await get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false, filling: false, another: false });
     });
 
     it('the published privacy page is unchanged', async () => {
