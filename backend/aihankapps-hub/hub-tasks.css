@@ -114,6 +114,8 @@
 .task-schedule-icon{display:inline-flex;flex:none;width:34px;height:34px;align-items:center;justify-content:center;border-radius:10px;background:#6C63FF22;color:#6C63FF}
 .task-schedule-name{flex:1;min-width:0;margin:0;font-size:14px;line-height:1.35}
 .task-schedule-pill{flex:none;border-radius:20px;padding:2px 10px;font-size:11px;font-weight:700;background:#398b8222;color:#1f6b62;border:1px solid #398b82}
+.task-schedule-top.has-wait{flex-wrap:wrap}
+.has-wait .task-schedule-name{flex:1 1 150px}
 .task-schedule-pill.is-off{background:var(--panel-2);color:var(--ink-3);border-color:var(--line-2)}
 .task-schedule-pill.is-stale{background:#eeb42333;color:#7a5600;border-color:#ac7b16}
 .task-schedule-switch{position:relative;flex:none;width:44px;height:24px;border-radius:12px;background:var(--line-2)}

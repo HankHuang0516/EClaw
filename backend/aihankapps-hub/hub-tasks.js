@@ -81,8 +81,20 @@
     b.addEventListener('click', fn);
     return b;
   };
+  const blockedText = t => t.waitingOn && t.waitingLabel ? '卡住，在等 ' + t.waitingLabel : '卡住';
   const colOf = task => task.status === 'blocked' ? task.blockedFrom : task.status;
   const priorityOf = t => priorities.includes(t.priority) ? t.priority : 'P2';
+
+  // 指定的人現在接不了、或就是核對人：寫出是誰、為什麼、可以改給誰。
+  function assigneeError(code, detail) {
+    if (code === 'TASK_ASSIGNEE' && detail?.who) {
+      const others = (Array.isArray(detail.alternatives) ? detail.alternatives : []).map(a => person(a.who, '')).filter(Boolean);
+      return person(detail.who, '指定的人') + ' 現在接不了，沒有儲存。原因：' + (detail.why || '分頁凍住或用量快用完') + '。' +
+        (others.length ? '可以改給：' + others.join('、') + '。' : '請換一個人。');
+    }
+    return code === 'TASK_SHAPE' && detail?.reason === 'assignee_is_reviewer'
+      ? person(detail.who, '指定的人') + ' 是這張的核對人，不能同時是做的人，請換一個。' : '';
+  }
 
   function links(task) {
     const list = node('ul', 'task-board-links');
@@ -127,7 +139,7 @@
     for (const member of members) people.append(node('span','task-member',member));
     el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
     if (t.stale === true) el.append(node('span','task-board-badge','超過 6 小時沒動'));
-    if (t.status === 'blocked') el.append(node('p','task-reason',(t.waitingOn && t.waitingLabel ? '卡住，在等 ' + t.waitingLabel + '：' : '卡住：') + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
+    if (t.status === 'blocked') el.append(node('p','task-reason',blockedText(t) + '：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
     const progress = node('ol','task-progress');
     progress.setAttribute('aria-label','任務進度');
     for (const [j,s] of statuses.entries()) {
@@ -301,7 +313,7 @@
     function paintSchedule(){
       const items=tasks.filter(isRoutineOpen).sort((a,b)=>a.id-b.id)
         .map(t=>({sid:t.id,freq:freqOf(t),t,stale:t.stale===true,name:t.title||('#'+t.id),
-          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?'卡住':t.stale===true?'停滯':(labels[t.status]||t.status)}));
+          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?blockedText(t):t.stale===true?'停滯':(labels[t.status]||t.status)}));
       schedCount.textContent='共 '+items.length+' 張';
       const shown=items.filter(it=>{
         if(schedFilter==='on'&&it.t.status==='blocked')return false;
@@ -314,7 +326,7 @@
         const key='#'+it.sid;
         const el=node('article','task-schedule-card'+(it.stale?' is-stale':''));
         el.tabIndex=0; el.setAttribute('aria-label',key+' '+it.name+' '+it.state);
-        const top=node('div','task-schedule-top');
+        const top=node('div','task-schedule-top'+(it.t.status==='blocked'&&it.t.waitingOn?' has-wait':''));
         const icon=node('span','task-schedule-icon'); icon.setAttribute('aria-hidden','true');
         icon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
         const title=node('h3','task-schedule-name','#'+it.sid+' '+it.name);
@@ -360,7 +372,8 @@
       if(response.status===401) drafts.clear();
       else if(response.status===403 && !body && path==='') { closeTask(); drafts.forbidden('tasks'); }
       if(!response.ok || data?.success!==true) {
-        const errorCode=data?.code || data?.error?.code || data?.error;
+        const errorCode=data?.code || data?.error?.code || data?.error, why=assigneeError(errorCode, data?.detail);
+        if(why) throw new Error(why);
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?(opts.forbidden||'這個帳號沒有權限。'):body?'目前無法儲存變更。':'目前讀不到任務。'));
       }
       return data;

@@ -238,7 +238,7 @@ function designated(task) {
         namedExecutor(task.requirements) || assignedOf(task.title);
 }
 // 附件載體卡只放附件、不用人接（工作總站自動開），不查指定的人。
-const isCarrier = task => /載體/.test(String(task.title || ''));
+const isCarrier = task => /【[^】]*載體[^】]*】/.test(String(task.title || ''));
 function syncRoleLines(requirements, { coder, reviewer, executor }) {
     const lines = String(requirements || '').split('\n');
     const n = Math.min(ROLE_LINES, lines.length);
@@ -556,6 +556,8 @@ function decideTransition(task, actor, input, holder = null) {
         fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder,
             from === 'claimed' && to === 'reviewing'
                 ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
+                : from === 'blocked' && to === 'blocked'
+                    ? { hint: '這張卡已經是卡住。只改在等誰：PATCH /tasks/' + task.id + ' 帶 { waitingOn: "mac"／"hank"／null, reason }；補說明用留言' }
                 : checkerSendBack
                     ? { hint: '卡還在執行者手上，核對退回不用轉狀態：留言寫清楚缺什麼，執行者補完你再核對；核對通過就直接轉 awaiting_acceptance 並帶 evidence' }
                     : {}));
@@ -732,6 +734,7 @@ async function reportAvailability(pool, actor, body, now) {
 }
 async function checkAssignee(client, card, who, { actor, holder = null, now, anyway = null, skip = [] }) {
     if (!isMuse(who) || isCarrier(card)) return null;
+    card = withNamedRoles(card);   // the reviewer may only be named in the text so far
     if (card.reviewer === who) {
         fail('TASK_SHAPE', { reason: 'assignee_is_reviewer', who,
             hint: who + ' 是這張的核對人，不能接自己要核對的卡（claim 會被擋）。換一個人做，或先換核對人' });

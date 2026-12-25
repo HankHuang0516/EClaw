@@ -2524,6 +2524,9 @@ describe('急件 5077：指定的人現在接不了，開卡和改派當場擋',
         expect(res.body.detail).toMatchObject({ reason: 'assignee_is_reviewer', who: 'muse-5' });
         await create(client, 'console', ops('muse-26', { title: '【#181載體】附件續傳' })).expect(201);
         expect((await patch(client, 1, HOLDER, { reviewer: 'muse-4', reason: '換核對人' }).expect(400)).body.detail.reason).toBe('assignee_is_reviewer');
+        await create(client, HOLDER, { ...BODY, kind: 'ops', title: '沒寫角色' }).expect(201);
+        expect((await patch(client, 3, HOLDER, { requirements: '執行：muse-5｜核對：muse-5\n做', reason: '補角色' }).expect(400)).body.detail.reason).toBe('assignee_is_reviewer');
+        await create(client, HOLDER, ops('muse-26', { title: '修正附件載體上傳' })).expect(409);
     });
 
     test('總站 30 分鐘沒回報：不擋，只提醒；從來沒回報過也照常開卡', async () => {
@@ -2592,12 +2595,21 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         expect((await patch(client, 1, OWN, { waitingOn: null, reason: '選好了' }).expect(200)).body.task).toMatchObject({ waitingFor: OWN, waitingLabel: null });
     });
 
+    test('卡住時改派：在等的人不變；取消就清掉', async () => {
+        const { client, pool } = await board();
+        await move(client, 1, OWN, 'blocked', { note: '等 Mac', waitingOn: 'mac' }).expect(200);
+        expect((await patch(client, 1, 'muse-11', { assignee: OTHER, reason: '換人' }).expect(200)).body.task).toMatchObject({ claimedBy: OTHER, waitingFor: 'mac' });
+        await move(client, 1, 'commander', 'cancelled', { note: '不做了' }).expect(200);
+        expect(pool.data.tasks[0].waiting_on).toBeNull();
+    });
+
     test('不是卡住的卡、不相干的人、沒寫原因、別的值都不收', async () => {
         const { client } = await board();
         expect((await patch(client, 1, 'commander', { waitingOn: 'mac', reason: 'x' }).expect(409)).body.detail.reason).toBe('waiting_on_requires_blocked');
         expect((await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '好了', waitingOn: 'mac' }).expect(400)).body.detail.reason).toBe('waiting_on_requires_blocked');
         expect((await move(client, 1, OWN, 'blocked', { note: 'x', waitingOn: 'muse-3' }).expect(400)).body.detail.reason).toBe('unknown_waiting_on');
         await move(client, 1, OWN, 'blocked', { note: 'x' }).expect(200);
+        expect((await move(client, 1, OWN, 'blocked', { note: 'x', waitingOn: 'mac' }).expect(409)).body.detail.hint).toContain('PATCH /tasks/1');
         await patch(client, 1, OTHER, { waitingOn: 'mac', reason: 'x' }).expect(403);
         await patch(client, 1, OWN, { waitingOn: 'mac' }).expect(400);
         await patch(client, 1, OWN, { waitingOn: 'mac', reason: 'x', coder: 'dot' }).expect(400);
