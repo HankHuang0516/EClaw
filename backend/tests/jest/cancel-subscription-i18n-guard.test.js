@@ -5,9 +5,8 @@
  * ("Subscription / Cancel Subscription / Renews on ...") even in a Chinese
  * interface, and the renewal date used the browser default format.
  *
- * The copy lives in backend/public/shared/i18n.js (settings_sub_* keys in
- * every locale), so data-i18n / i18n.t and language switches re-render it
- * like the rest of the page.
+ * The copy lives in the shared dictionary (backend/public/shared/i18n.js) like
+ * every other string, so the i18n syntax check sees it.
  */
 const fs = require('fs');
 const path = require('path');
@@ -24,31 +23,18 @@ const KEYS = ['settings_sub_title', 'settings_sub_cancel', 'settings_sub_keep',
     'settings_sub_cancelling', 'settings_sub_cancel_failed'];
 
 function loadDict() {
-    const src = fs.readFileSync(
-        path.join(ROOT, 'backend/public/shared/i18n.js'), 'utf8');
-    const noop = () => {};
-    const sandbox = {
-        _result: null,
-        localStorage: { getItem: noop, setItem: noop },
-        navigator: { language: 'en' },
-        document: {
-            querySelectorAll: () => [], documentElement: { lang: 'en' },
-            addEventListener: noop, getElementById: () => null,
-        },
-        window: { location: { search: '' } },
-        setTimeout: noop,
-        console: { log: noop, warn: noop, error: noop },
-    };
-    vm.createContext(sandbox);
-    vm.runInContext(src + '\n_result = TRANSLATIONS;', sandbox, { timeout: 5000 });
-    return sandbox._result;
+    const src = fs.readFileSync(path.join(ROOT, 'backend/public/shared/i18n.js'), 'utf8');
+    const start = src.indexOf('{', src.indexOf('TRANSLATIONS'));
+    const end = src.indexOf('\n};', start) + 2;
+    const all = vm.runInNewContext('(' + src.slice(start, end) + ')');
+    return Object.fromEntries(LANGS.map((l) => [l, Object.fromEntries(KEYS.map((k) => [k, all[l][k]]))]));
 }
 
 describe('#1065 cancel-subscription i18n guard', () => {
     const dict = loadDict();
 
     test('all 15 languages present', () => {
-        for (const lang of LANGS) expect(dict[lang]).toBeDefined();
+        expect(Object.keys(dict).sort()).toEqual([...LANGS].sort());
     });
 
     test.each(LANGS)('%s has every cancel-subscription string', (lang) => {
