@@ -21,7 +21,7 @@ No inline-flex / horizontal-scroll second strategy remains in this branch, so CS
 Local static dashboard served from this branch with `/api/entities` and `/api/device/org-chart` proxied to the production BROADCAST_TEST_DEVICE data:
 
 ```text
-https://eclawbot.com/portal/dashboard.html?embed=1&view=orgchart&deviceId=2a0ad04d-9107-4250-b8be-ecd565983fb2&deviceSecret=***
+https://eclawbot.com/portal/dashboard.html?embed=1&view=orgchart&deviceId=example-device-id&deviceSecret=***
 ```
 
 ## Measurements

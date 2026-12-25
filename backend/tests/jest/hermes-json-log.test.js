@@ -74,12 +74,12 @@ describe('Hermes structured JSON logging (H2 t6)', () => {
     test('secrets are redacted from event and error fields', () => {
         const record = formatHermesLog('error', 'push_failed', {
             error: 'fatal: auth failed for https://x-access-token:ghp_abcdefghijklmnopqrstuvwxyz@github.com/acme/repo.git '
-                + 'botSecret=c4f39efb2c46346e00da5c394efc3e97 token=supersecretvalue '
+                + 'botSecret=0123456789abcdef0123456789abcdef token=supersecretvalue '
                 + 'DATABASE_URL=postgres://user:p4ssw0rd@db.internal:5432/eclaw',
         }, FIXED_NOW);
         const serialized = JSON.stringify(record);
         expect(serialized).not.toContain('ghp_abcdefghijklmnopqrstuvwxyz');
-        expect(serialized).not.toContain('c4f39efb2c46346e00da5c394efc3e97');
+        expect(serialized).not.toContain('0123456789abcdef0123456789abcdef');
         expect(serialized).not.toContain('supersecretvalue');
         expect(serialized).not.toContain('p4ssw0rd');
         expect(serialized).toContain('[redacted]');

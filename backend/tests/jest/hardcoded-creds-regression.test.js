@@ -13,20 +13,27 @@
  * (refuse to proceed) when a required env var is missing.
  */
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
-// Literal values that previously shipped in the repo. Any reappearance =
-// regression. Kept here (not in .env) so the grep remains self-contained.
-const LEAKED_LITERALS = [
-    '1a712b828ffc1b3d3a94978b7e9805be1591b175f3ee11637840e4437e49d232', // GATEWAY_TOKEN
-    'asasas123',                                                          // SETUP_PASSWORD
-    '2a0ad04d-9107-4250-b8be-ecd565983fb2',                               // BROADCAST_TEST_DEVICE_ID
-    '77c91d51-7677-4c1f-aece-fe26fd651d6d-cfff4f91-6883-4450-b17d-1ae1cf4085b4', // BROADCAST_TEST_DEVICE_SECRET
-];
+// SHA-256 of values that must stay in the environment. Only the digest is kept
+// here, so this file never contains a usable value.
+const ENV_ONLY_SHA256 = new Set([
+    '19a94cf1ed3d573d59145cc2da71b0d8787cab97b694f4acc5f205fb0ac38b0f', // GATEWAY_TOKEN
+    '6047e8b03144243018497b5578a09511f72c237030ecc24f73ffa5118a72428c', // BROADCAST_TEST_DEVICE_ID
+    '3343b14b742d7da6d6233d2c061cf80c52d54edc843ae572f161365ec6d6aeb7', // BROADCAST_TEST_DEVICE_SECRET
+]);
+
+const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const tokensOf = (body) => body.match(/[A-Za-z0-9_-]{16,}/g) || [];
+const envOnlyHits = (body) => tokensOf(body).filter((tok) => ENV_ONLY_SHA256.has(sha256(tok))).length;
+// NAME = 'literal' / NAME: 'literal' / process.env.NAME || 'literal'
+const INLINE_ENV_LITERAL =
+    /\b(?:GATEWAY_TOKEN|SETUP_PASSWORD|BROADCAST_TEST_DEVICE_SECRET)\b['"]?\s*(?:=|:|\|\|)\s*['"][^'"\n]+['"]/;
 
 const FILES_UNDER_TEST = [
     'tests/test-ws-auth.js',
@@ -35,11 +42,10 @@ const FILES_UNDER_TEST = [
 ];
 
 describe('Issue #2022 — no hardcoded credentials in test/setup scripts', () => {
-    test.each(FILES_UNDER_TEST)('%s contains none of the previously leaked literals', (rel) => {
+    test.each(FILES_UNDER_TEST)('%s contains no environment-only value', (rel) => {
         const body = fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
-        for (const lit of LEAKED_LITERALS) {
-            expect(body).not.toContain(lit);
-        }
+        expect(envOnlyHits(body)).toBe(0);
+        expect(INLINE_ENV_LITERAL.test(body)).toBe(false);
     });
 
     test.each(FILES_UNDER_TEST)('%s reads GATEWAY_TOKEN and SETUP_PASSWORD from process.env', (rel) => {
@@ -88,4 +94,59 @@ describe('Issue #2022 — scripts refuse to run without required env vars', () =
         const combined = (result.stdout || '') + (result.stderr || '');
         expect(combined).toMatch(/Missing env var/i);
     }, 15000);
+});
+
+describe('Guides and helper scripts use example values', () => {
+    const TOP = path.join(REPO_ROOT, '..');
+    const ROOTS = ['docs', 'openclaw-channel-eclaw', 'backend/scripts', 'backend/tests/jest', '.agent',
+        'AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'README.md'];
+    const TEXT = /\.(md|txt|m?js|cjs|ts|json|ya?ml|sh|py)$/i;
+    // Shapes of real credentials. Example values ("example-device-secret") never match.
+    const SHAPES = {
+        'channel key': /\bec[ks]_[0-9a-f]{64}\b/,
+        'bot secret': /\bbot_?secret["'`]?\s*[:=]\s*["'`]?[0-9a-f]{32}\b/i,
+    };
+
+    const OBVIOUS_SAMPLE = /(.)\1{7}|01234567|12345678|abcdef01/i;
+
+    function* walk(target) {
+        if (!fs.existsSync(target)) return;
+        if (!fs.statSync(target).isDirectory()) { yield target; return; }
+        for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
+            if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+            const full = path.join(target, entry.name);
+            if (entry.isDirectory()) yield* walk(full);
+            else if (entry.isFile() && TEXT.test(entry.name)) yield full;
+        }
+    }
+
+    // Report file and line only, so a failing run never prints the value itself.
+    function findings(body, label) {
+        const out = [];
+        body.split('\n').forEach((line, i) => {
+            for (const [kind, re] of Object.entries(SHAPES)) {
+                const m = line.match(re);
+                if (m && !OBVIOUS_SAMPLE.test(m[0])) out.push(`${label}:${i + 1} ${kind}`);
+            }
+            if (envOnlyHits(line)) out.push(`${label}:${i + 1} environment-only value`);
+        });
+        return out;
+    }
+
+    test('no real credential in docs, guides or helper scripts', () => {
+        const found = [];
+        for (const root of ROOTS) {
+            for (const file of walk(path.join(TOP, root))) {
+                found.push(...findings(fs.readFileSync(file, 'utf8'), path.relative(TOP, file)));
+            }
+        }
+        expect(found).toEqual([]);
+    });
+
+    test('the check recognises real shapes and accepts example values', () => {
+        const hex = sha256('sample');
+        expect(findings(`key eck_${hex}`, 'x')).toHaveLength(1);
+        expect(findings(`botSecret: '${hex.slice(0, 32)}'`, 'x')).toHaveLength(1);
+        expect(findings("deviceSecret: 'example-device-secret', botSecret: 'example-bot-secret'", 'x')).toEqual([]);
+    });
 });
