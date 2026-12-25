@@ -1152,7 +1152,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             // The daily total is what sent the question the other way in the first place; past twice of it, this ends too.
             const refused = await museLane.refuse({ userId, deviceId, isAdmin });
             if (refused && !refused.spare) {
-                await museLane.trouble(refused.full ? 'everybody_limit' : 'person_limit', deviceId);
+                await museLane.trouble(refused.full ? 'everybody_limit' : 'person_limit', { deviceId, isAdmin }, requestId);
                 return false;
             }
             const device = devices[deviceId];
@@ -1163,7 +1163,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             return true;
         } catch (err) {
             console.error('[AI Chat] Assistant queue error:', err.message);
-            await museLane.trouble('queue_failed', deviceId);
+            await museLane.trouble('queue_failed', { deviceId, isAdmin }, requestId);
             return false;
         }
     }
@@ -1211,7 +1211,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         // Rate limit
         const rateCheck = checkChatRateLimit(req.user.userId, museLane.unlimited({ deviceId: req.user.deviceId, isAdmin }));
         if (!rateCheck.allowed) {
-            await museLane.trouble('hour_limit', req.user.deviceId);
+            await museLane.trouble('hour_limit', { deviceId: req.user.deviceId, isAdmin });
             return usedUp(res, lang, rateCheck.retryAfterMs);
         }
 
@@ -1686,7 +1686,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const test = req.body.acceptance === true && museLane.mayTest({ deviceId: req.user.deviceId, isAdmin });
         const rateCheck = checkChatRateLimit(test ? 'test ' + req.user.userId : req.user.userId, unlimited || test);
         if (!rateCheck.allowed) {
-            await museLane.trouble('hour_limit', req.user.deviceId);
+            await museLane.trouble('hour_limit', { deviceId: req.user.deviceId, isAdmin });
             return usedUp(res, lang, rateCheck.retryAfterMs);
         }
 
@@ -1708,13 +1708,14 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 const refused = await museLane.refuse({ userId: req.user.userId, deviceId, isAdmin, test });
                 if (refused && test) return usedUp(res, lang, refused.retryAfterMs || 3_600_000); // not into anybody's chat by the other way
                 if (refused?.retryAfterMs) {
-                    await museLane.trouble('person_limit', deviceId);
+                    await museLane.trouble('person_limit', { deviceId, isAdmin }, requestId);
                     return usedUp(res, lang, refused.retryAfterMs);
                 }
                 if (refused) toMuse = false;
             } catch (err) {
                 console.error('[AI Chat] Assistant queue unavailable:', err.message);
-                await museLane.trouble('queue_failed', deviceId);
+                await museLane.trouble('queue_failed', { deviceId, isAdmin }, requestId);
+                if (test) return res.status(503).json({ success: false, error: 'save_failed', message: say(lang, 'again') }); // as above
                 toMuse = false;
             }
         }
@@ -1726,7 +1727,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 );
             } catch (err) {
                 console.error('[AI Chat] Submit insert error:', err.message);
-                await museLane.trouble('save_failed', deviceId);
+                await museLane.trouble('save_failed', { deviceId, isAdmin }, requestId);
                 return res.status(500).json({ success: false, error: 'save_failed', message: say(lang, 'again') });
             }
             const device = devices[deviceId];
@@ -1738,7 +1739,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 });
             } catch (err) {
                 console.error('[AI Chat] Assistant queue error:', err.message);
-                await museLane.trouble('queue_failed', deviceId);
+                await museLane.trouble('queue_failed', { deviceId, isAdmin }, requestId);
                 await chatPool.query(`UPDATE ai_chat_requests SET status = 'failed', error = $2, completed_at = NOW() WHERE id = $1`,
                     [requestId, say(lang, 'down')]).catch(() => {});
             }
@@ -1758,7 +1759,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             );
         } catch (err) {
             console.error('[AI Chat] Submit insert error:', err.message);
-            await museLane.trouble('save_failed', deviceId);
+            await museLane.trouble('save_failed', { deviceId, isAdmin }, requestId);
             return res.status(500).json({ success: false, error: 'save_failed', message: say(lang, 'again') });
         }
 

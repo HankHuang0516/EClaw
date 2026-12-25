@@ -609,21 +609,46 @@ describe('limits', () => {
         await submit({ message: '只有我知道的問題' });
         for (let i = 0; i < 3; i++) await submit({ message: '只有我知道的問題' });
         const rows = (await pool.query('SELECT * FROM ai_helper_troubles')).rows;
-        expect(rows).toEqual([{ at: expect.any(Date), reason: 'person_limit', device: crypto.createHash('sha256').update('phone').digest('hex').slice(0, 8) }]);
+        expect(rows).toEqual([{ at: expect.any(Date), reason: 'person_limit', request: expect.any(String), device: crypto.createHash('sha256').update('phone').digest('hex').slice(0, 8) }]);
         expect(await seen()).toBe(false); // used up the day's questions: counted, nothing is wrong
         const lane = module_.museLane;
-        await lane.trouble('late', 'phone');
-        expect(await seen()).toBe(false);
-        await lane.trouble('no_answer', 'phone');
+        await lane.trouble('late', { deviceId: 'phone' }, 'question-1');
+        await lane.trouble('no_answer', { deviceId: 'phone' }, 'question-1');
+        expect(await seen()).toBe(false); // one question, late first and lost in the end
+        await lane.trouble('no_answer', { deviceId: 'phone' }, 'question-2');
         expect(await seen()).toBe(true);
         await pool.query('DELETE FROM ai_helper_troubles');
-        await lane.trouble('hour_limit', 'admin-device');
+        await lane.trouble('hour_limit', { deviceId: 'phone', isAdmin: true });
         expect(await seen()).toBe(true);
         expect((await pool.query('SELECT reason FROM ai_helper_troubles')).rows).toEqual([{ reason: 'admin_limit' }]);
         admin = true;
         const { body } = await request(app).get('/api/ai-helper/muse/stats');
         expect(body.turnedAway).toHaveLength(1);
         expect(JSON.stringify(body)).not.toMatch(/只有我知道|"phone"|device_/);
+    });
+    test('one question that is late and then lost is one, through the queue as well', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
+        const { requestId } = await submit();
+        await pass(131_000); await module_.museLane.tick();
+        await pass(25 * 3_600_000); await module_.museLane.tick();
+        expect((await pool.query('SELECT reason, request FROM ai_helper_troubles ORDER BY reason')).rows)
+            .toEqual([{ reason: 'late', request: requestId }, { reason: 'no_answer', request: requestId }]);
+        await new Promise(r => setTimeout(r, 2100));
+        expect((await request(app).get('/api/ai-helper/muse/pending')).body.trouble).toBe(false);
+    });
+    test('a test question never becomes an ordinary one: none allowed, or the queue out of order', async () => {
+        await boot({ ...ON, AI_HELPER_DAILY_TESTS: '0' });
+        const none = await submit({ acceptance: true }, 'admin-device');
+        expect([none.status, none.body.error]).toEqual([403, 'rate_limited']);
+        const query = pool.query.bind(pool);
+        process.env.AI_HELPER_DAILY_TESTS = '40';
+        pool.query = (sql, ...rest) => (/COUNT\(\*\) AS n FROM ai_helper_muse_jobs/.test(sql) ? Promise.reject(new Error('down')) : query(sql, ...rest));
+        const broken = await submit({ acceptance: true }, 'admin-device');
+        pool.query = query;
+        expect([broken.status, broken.body.error]).toEqual([503, 'save_failed']);
+        await settle();
+        expect((await pool.query('SELECT id FROM ai_chat_requests')).rows).toEqual([]);
+        expect(global.fetch).not.toHaveBeenCalled();
     });
     test('for everybody together: the rest go to the proxy, not to the agent', async () => {
         await boot({ ...ON, AI_HELPER_DAILY_TOTAL: '1' });
