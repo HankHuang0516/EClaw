@@ -43,7 +43,7 @@ const SCHEMA = [
         id TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL, missed INTEGER NOT NULL DEFAULT 0, missed_at TIMESTAMPTZ)`,
 ];
 // 拾光 mail is about a family's album: it is listed so it is not lost, but its words stay out of the hub.
-const PRIVATE_APP = '拾光', PRIVATE_WORDS = /拾光|[時时]光相[簿冊册]|time[._-]{0,2}hut/i;
+const PRIVATE_APP = '拾光', PRIVATE_WORDS = /拾光|[時时]光相[簿冊册]|timehut/i;
 const APPS = [
     ['Wishlist.ai', /wishlist|weesh|願望清單/i], ['浪浪地圖', /浪浪|stray\s?map/i], ['錢錢長大了', /錢錢長大|piggy/i],
     ['螞蟻王國', /螞蟻|anthill/i], ['詐騙帝國', /詐騙帝國|fraud empire/i], ['紙上彈兵', /紙上彈兵|paper flick/i], ['夢話夥伴', /夢話夥伴|dream\s?buddy/i],
@@ -54,8 +54,9 @@ const APPS = [
 // Names are looked for in plain characters: ｔｉｍｅｈｕｔ, and one with invisible characters in it, are the same name.
 // (Arabic ligatures become up to 18 characters each, and no app's name has one.)
 const plainly = text => text.replace(/[\ufb50-\ufdff\ufe70-\ufefc]+/g, ' ').normalize('NFKC').replace(/[\p{Cf}\p{Mn}]+/gu, '');
-// The name can be cut by the end of a line, also of a quoted one, or be inside a link as %E6%8B%BE….
-const isPrivateText = plainText => PRIVATE_WORDS.test(plainText.replace(/(?:%[0-9a-f]{2})+/gi, s => Buffer.from(s.replace(/%/g, ''), 'hex').toString('utf8')).replace(/[\s>]+/g, ''));
+// The name can be cut by the end of a line or by marks, or be inside a link as %E6%8B%BE…, also encoded twice.
+const unescaped = text => (text.includes('%') ? text.replace(/(?:%[0-9a-f]{2})+/gi, s => Buffer.from(s.replace(/%/g, ''), 'hex').toString('utf8')) : text);
+const isPrivateText = plainText => PRIVATE_WORDS.test(unescaped(unescaped(plainText)).replace(/[\s\p{P}\p{S}]+/gu, ''));
 // Our own address is on every letter; its words are not somebody's name.
 const OWN_DOMAIN = '@eclawbot.com';
 
@@ -81,13 +82,16 @@ function readMessage(raw, { size = raw.length, key } = {}) {
     const mail = parse(raw, { cut: cutShort });
     if (!mail) return { id: idOf(['unreadable', sha256(raw)]), app: null, automatic: false, hasContact: false, state: 'unreadable', subject: '', body: '', attachments: [], partial: true, trimmed: false };
     const { subject, text } = mail, header = name => mail.headers.get(name) || '', senders = [...mail.from, ...mail.replyTo];
-    const known = [...senders, ...mail.others].filter(p => !p.address.toLowerCase().endsWith(OWN_DOMAIN)).flatMap(p => [p.name, p.address]);
     // A retry sends the same message again: its ID, date and sender are the same, the lines servers add on the way are not.
     const own = header('message-id');
     const id = idOf([own ? 'id' : 'text', own || sha256(subject + '\n' + text), header('date'), header('from')]);
     const written = newWords(text), about = [subject, written.text, mail.about].map(plainly);
+    // Of the people named in the headers, those with a word in what is kept. The others would only cost time.
+    const squeezed = text => plainly(text).toLowerCase().replace(/\s+/g, ''), kept = squeezed(subject + written.text);
+    const isMet = value => [value, ...value.split(/[\s@]+/)].map(squeezed).some(word => word.length > 1 && kept.includes(word));
+    const known = [...senders, ...mail.others].filter(p => !p.address.toLowerCase().endsWith(OWN_DOMAIN)).flatMap(p => [p.name, p.address]).filter(isMet);
     const appIn = words => (APPS.find(([, pattern]) => pattern.test(words)) || [null])[0];
-    const isPrivate = isPrivateText(about[2]);              // also when only the quoted letter, a link or a file's name says so
+    const isPrivate = isPrivateText(about.join('\n'));       // what would be kept, and also the quoted letter, links and file names
     const counts = new Map();
     for (const type of mail.files.map(typeOf)) counts.set(type, (counts.get(type) || 0) + 1);
     return {

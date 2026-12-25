@@ -10,22 +10,23 @@ const LOOK_MAX = 8000;        // twice what the mask looks at; later words would
 const CJK = '\\u4e00-\\u9fff';
 
 // Lines are matched in half width, one character for one, so a position found there is right in the line itself.
-const half = line => line.replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+const half = line => line.replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[\ufe55\ufe13\u2236]/g, ':');
 const bare = line => line.replace(/^[*_#| ]+/, '');
 
 // Three things show an older letter in any language, so there is no list of languages here:
 //   the line before it names a date and ends in a colon (dated);
-//   the paragraph right before quoted lines ends in a colon (dropLead);
+//   the paragraph right before quoted lines ends in a colon, or names a date (dropLead);
 //   its header is three or more lines of 「short label: value」 (labelsFrom).
 // Somebody's own list of 「label: value」 lines goes with them. The rules with words in them are for the shapes these miss.
 const LABEL = /^\p{L}[^:]{0,29}(?:(?<!\d):|:(?!\d))(?!\/\/)/u, LABELS_MIN = 3, LABELS_LOOK = 12;
 const DAY = /\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2}/, TIME = /\d{1,2} ?[:.h點点時时시] ?\d{2}/;
-const dated = text => text.endsWith(':') && DAY.test(text) && (text.includes('@') || TIME.test(text));
+const hasDate = text => DAY.test(text) && (text.includes('@') || TIME.test(text));
+// It begins with its date and has the address in it, so nothing of it is on the lines above.
+const alone = line => /^(?:於|于|在)? ?\d/.test(line) && line.includes('@');
 
 // 「某某 <信箱> 於 … 寫道：」, "On …, somebody wrote:", also with the older words on the same line.
 const WROTE = /(?:\bwrote|寫道|写道) ?:|(?:寫道|写道|\bwrote)$/i;
 const ON_DATE = /\bOn\b(?=.{0,30}\d)/i;
-const DATE = /\d{4} ?[年/.-] ?\d{1,2}/;
 // The header lines of an older letter. The first group alone is enough; the second can also be somebody describing a problem.
 const STRONG = /^(?:From|To|Cc|Bcc|Reply-To|寄件者|寄件人|發件人|发件人|收件者|收件人|副本|抄送)[* ]{0,3}:/i;
 const WEAK = /^(?:Date|Sent|Subject|Importance|日期|時間|时间|寄件日期|傳送日期|傳送時間|寄送時間|发送时间|發送時間|主旨|主題|主题)[* ]{0,3}:/i;
@@ -71,7 +72,6 @@ const lastStop = line => Math.max(...['。', '!', '?', ';', ',', ':', '、'].map
 function endIn(line, left) {
     const text = bare(line);
     if (STRONG.test(text) || SEPARATOR.test(line) || DEVICE.test(text) || line === '上') return 0;
-    if (line.endsWith(':') && line.includes('<') && line.includes('@')) return 0;             // 2026-12-24 18:00 somebody <address>:
     const inline = INLINE.exec(line);
     if (inline) return inline.index;
     const respect = RESPECT.exec(line);
@@ -87,20 +87,21 @@ function endIn(line, left) {
 // text: tidied lines. Answers { text, trimmed: something was left out, ended: everything after a point was }.
 function newWords(text) {
     const lines = text.replace(/\p{Cf}+/gu, '').split('\n'), kept = [];
-    let trimmed = false, length = 0, underQuote = false;
+    let trimmed = false, length = 0, underQuote = false, written = false;      // written: new words since the last quote
     const answer = ended => ({ text: kept.join('\n').replace(/\n{3,}/g, '\n\n').trim(), trimmed: trimmed || ended, ended });
-    const lastIsColon = () => half(kept[kept.length - 1] || '').trim().endsWith(':');
     const dropParagraph = () => { while (kept.length && kept[kept.length - 1] !== '') kept.pop(); };
-    // What introduces a quote: the paragraph right before it, when it ends in a colon.
-    const dropLead = () => { while (kept.length && kept[kept.length - 1] === '') kept.pop(); if (lastIsColon()) dropParagraph(); kept.push(''); };
+    // The paragraph so far as one line; no longer than a sentence that introduces a quote.
+    const paragraph = () => half(kept.slice(kept.lastIndexOf('') + 1).slice(-6).join(' ')).trim();
+    // What introduces a quote: the paragraph right before it, when it ends in a colon or names a date.
+    const dropLead = () => { if (!written) return; written = false; while (kept.length && kept[kept.length - 1] === '') kept.pop(); if (paragraph().endsWith(':') || hasDate(paragraph())) dropParagraph(); kept.push(''); };
     // The next line with words, when that is a quoted one: every old line is marked, so what follows them is new.
-    const quoteAfter = n => { let next = n + 1; while (next < lines.length && lines[next] === '') next++; return next < lines.length && /^[>＞]/.test(lines[next]) ? next : null; };
+    const quoteAfter = n => { let next = n + 1; while (next < lines.length && lines[next] === '') next++; return next < lines.length && /^[>＞|｜]/.test(lines[next]) ? next : null; };
     const some = () => kept.some(line => line !== '');
     for (let n = 0; n < lines.length && length <= LOOK_MAX; n++) {
         const own = lines[n].slice(0, LOOK_MAX), line = half(own).trim();
         if (line === '') { kept.push(''); underQuote = false; continue; }
         // A quoted line, and the rest of one that was broken in two.
-        if (line[0] === '>' || underQuote) {
+        if (line[0] === '>' || line[0] === '|' || underQuote) {
             if (!underQuote) dropLead();
             trimmed = true; underQuote = true;
             continue;
@@ -109,24 +110,13 @@ function newWords(text) {
         if (wrote) {
             const on = ON_DATE.exec(line.slice(0, wrote.index));
             if (on) kept.push(own.slice(0, on.index).trim());
-            else if (!line.includes('@') && /^(?:於|于|在|\d)/.test(line)) dropParagraph();        // whose name is on the line above
-            else {
-                // The sentence can have begun a line or two above.
-                for (let back = 1; back <= 3 && kept.length >= back && kept[kept.length - back] !== ''; back++) {
-                    const above = half(kept[kept.length - back]), began = ON_DATE.exec(above);
-                    if (!began && !DATE.test(above) && !(back === 1 && (line[0] === '<' || wrote.index === 0))) continue;
-                    kept.splice(kept.length - back, back, began ? kept[kept.length - back].slice(0, began.index).trim() : '');
-                    break;
-                }
-            }
+            else if (!alone(line)) dropParagraph();         // it can have begun lines above, with the name or the date
             const next = wrote.index + wrote[0].length === line.length ? quoteAfter(n) : null;
             if (next !== null) { trimmed = true; n = next - 1; continue; }
             return answer(true);
         }
-        let above = line;
-        for (let back = 1; back <= 2 && kept.length >= back && kept[kept.length - back] !== ''; back++) above = half(kept[kept.length - back]) + ' ' + above;
-        if (line.endsWith(':') && dated(above)) {
-            if (!(dated(line) && line.includes('@'))) dropParagraph();
+        if (line.endsWith(':') && ((line.includes('<') && line.includes('@')) || hasDate(paragraph() + ' ' + line))) {
+            if (!alone(line)) dropParagraph();
             const next = quoteAfter(n);
             if (next === null) return answer(true);
             trimmed = true; n = next - 1;
@@ -144,6 +134,7 @@ function newWords(text) {
             return answer(true);
         }
         kept.push(own);
+        written = true;
         length += own.length + 1;
     }
     return answer(false);

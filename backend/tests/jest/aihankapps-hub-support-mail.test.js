@@ -137,6 +137,8 @@ describe('what is kept', () => {
         ['only in a link', { type: HTML, body: PHOTO + '<a href="https://timehut.example/album/1">看這裡</a>' }], ['in a percent-encoded link', { type: HTML, body: PHOTO + '<a href="https://example.com/?q=%E6%8B%BE%E5%85%89">看這裡</a>' }],
         ['in a plain link', { body: '孩子的照片 https://app.timehut.example/x' }], ['only in the HTML twin', alternative('孩子的照片', PHOTO + '<img alt="拾光">')], ['broken over two lines', { body: '孩子的照片 time\r\nhut' }], ['broken over two lines, 中文', { body: '孩子的照片 拾\r\n光' }],
         ['broken by tags', { type: HTML, body: PHOTO + 'time<b>hut</b> <i>x</i>' }], ['broken by a new line of HTML', { type: HTML, body: PHOTO + '拾<br>光' }], ['as entities', { type: HTML, body: PHOTO + '&#25342;&#x5149;' }], ['in a soft hyphen', { type: HTML, body: PHOTO + 'time&shy;hut time&#173;hut' }],
+        ['around a comment', { type: HTML, body: '<p>我的拾<!-- a>b -->光打不開</p>' }], ['around a style', { type: HTML, body: '<p>我的拾<style>a{}</style>光打不開</p>' }], ['around a tag with a bracket in it', { type: HTML, body: '<p>我的拾<a title="<">光打不開</p>' }],
+        ['with marks in it', { body: '孩子的照片 *拾*光' }], ['with a dot in it', { body: '孩子的照片 拾・光 「拾」光' }], ['as entities in plain text', { body: '孩子的照片 &#25342;&#20809;' }], ['encoded twice in a link', { body: '孩子的照片 https://example.com/%25E6%258B%25BE%25E5%2585%2589' }],
         ['in the sender', { from: 'Timehut <a@example.com>', body: '孩子的照片' }], ['in the address written to', { extra: ['Cc: help@timehut.example'], body: '孩子的照片' }],
         ['in the name of a file', { type: 'multipart/mixed; boundary=b', body: '--b\r\n\r\n孩子的照片\r\n--b\r\nContent-Type: image/jpeg; name="timehut-1.jpg"\r\n\r\nx\r\n--b--' }],
         ['in a file of text', { type: 'multipart/mixed; boundary=b', body: '--b\r\n\r\n孩子的照片\r\n--b\r\nContent-Type: text/plain; charset=utf-8; name=a.txt\r\n\r\n拾光\r\n--b--' }],
@@ -240,7 +242,12 @@ describe('odd messages', () => {
         const fill = (head, unit, tail = '', length = KB) => Buffer.from(head + unit.repeat(Math.ceil((length - head.length - tail.length) / unit.length)).slice(0, Math.max(0, length - head.length - tail.length)) + tail, 'latin1');
         const slow = [], check = (name, raw) => {
             let best = Infinity;                                       // the best of five: a busy machine is not a slow message
-            for (let n = 0; n < 5 && best > LIMIT_MS; n++) { const began = process.hrtime.bigint(); read(raw, { size: raw.length + 1 }); best = Math.min(best, Number(process.hrtime.bigint() - began) / 1e6); }
+            for (let n = 0; n < 5 && best > LIMIT_MS; n++) {
+                const began = process.hrtime.bigint(), cpu = process.cpuUsage();
+                read(raw, { size: raw.length + 1 });
+                const used = process.cpuUsage(cpu);
+                best = Math.min(best, Number(process.hrtime.bigint() - began) / 1e6, (used.user + used.system) / 1000);
+            }
             if (best > LIMIT_MS) slow.push(name + ' ' + Math.round(best) + 'ms');
         };
         const from = 'From: a <a@example.com>\r\n', units = [' ', '\t', ' \t', 'a', '1', '-', '_', '=', '"', '\\', '\\"', '<', '>', '(', ',', ';', ':', '@', '.', '*', '&', '?', '=?', '=?utf-8?B?', '=?utf-8?B?5Lit?= ', 'a@b.c, ', 'a <', '" <', ' "', '; name', '; a=', '; a="', '\xa0', '\xe7\x8e\x8b', '\xe4\xb8\x8a', '1 ', 'a ', '> ', 'On ', 'From: '];
@@ -250,6 +257,8 @@ describe('odd messages', () => {
                 for (const [start, tail] of [['', ''], ['a', 'a'], ['"', '" <a@example.com>'], ['text/plain; name', '=x']]) check(field + ' ' + JSON.stringify([start, unit, tail, length]), fill((field === 'From' ? '' : from) + field + ': ' + start, unit, tail + '\r\n\r\nhi', length));
             }
         }
+        const crowd = letter => Array.from({ length: 10 }, (_, n) => 'a'.repeat(60 + n) + letter + '@' + 'a'.repeat(40) + '.com').join(', ');
+        for (const unit of ['1-', 'a ', 'a']) check('a crowd and ' + unit, fill('From: ' + crowd('b') + '\r\nReply-To: ' + crowd('c') + '\r\nTo: ' + crowd('d') + '\r\nCc: ' + crowd('e') + '\r\nSender: ' + crowd('f') + '\r\nContent-Type: text/html\r\n\r\n' + unit.repeat(3990 / unit.length), '\n> x\n\n'));
         // The body, as text, as HTML and inside parts.
         const html = from + 'Content-Type: text/html\r\n\r\n', mixed = from + 'Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n', bodies = [...units, '\n', '\r\n', '\n\n', '\n ', '\n> ', '\n--', '\n-- \n', '\nThanks\n', '\nOn a\n', '\nFrom', '\nDate:\n', '\r\n--b\r\n',
             '<style', '<style>', '<!--', '<a href="', '<blockquote>', '</blockquote>', '<p>', '<br> ', '<td>', '&#x41;', '&a', '=\n', '=4', 'wrote: ', '\xe5\xaf\xab\xe9\x81\x93', '\xe6\x95\xac\xe4\xb8\x8a', 'Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n'];
@@ -343,12 +352,23 @@ describe('only what was newly written', () => {
     test('the line that names a date takes no more with it than it should; a short header goes whole', () => {
         for (const body of ['按鈕壞了\n\nFakename wrote on 24/12/2026 18:00:\n舊信內容', '按鈕壞了\n\n假人乙\nschrieb am 24.12.2026 um 18:00:\n\n舊信內容', '按鈕壞了\n\n假人乙\n於 2026年12月24日 寫道：\n舊信內容', '按鈕壞了\n\nVon: 假人乙\nCc: 假人丙\n舊信內容']) expect(words(body)).toMatchObject({ body: '按鈕壞了', trimmed: true });
     });
+    test.each([
+        ['On Fri, Dec 25, 2026 at 6:00 PM 假人乙 Quimby Longname', '<old.person@example.com>', 'wrote:'], ['On Fri, Dec 25, 2026 at 6:00 PM 假人乙 Quimby', 'Longname', '<old.person@example.com> wrote:'],
+        ['2026年12月25日 下午6:00，假人乙', '<old.person@example.com>', '寫道：'], ['假人乙', '<old.person@example.com> 於 2026年12月25日 週五', '下午6:00寫道：'], ['假人乙 <old.person@example.com> 於', '2026年12月25日 週五 下午6:00', '寫道：'],
+        ['假人乙', 'Quimby', 'Longname', '<old.person@example.com>:'], ['假人乙', 'Quimby', '<old.person@example.com>', 'schrieb am', '24.12.2026 um 18:00:'], ['2026年12月24日(木) 18:00', '假人乙さんが書きました'], ['假人乙 寫道﹕'], ['Quimby', '假人乙 a écrit ︓'],
+    ])('the line before an older letter goes whole, wherever it was broken: %s / %s', (...lines) => {
+        for (const mark of ['> ', '| ']) {
+            const got = words('按鈕壞了\n\n' + lines.join('\n') + '\n\n' + mark + '舊信內容');
+            for (const word of [...OLD, 'Quimby', 'Longname']) expect(got.body).not.toContain(word);
+            expect(got).toMatchObject({ body: '按鈕壞了', trimmed: true });
+        }
+    });
     test('two labels are not a header block, nor are times', () => {
         for (const body of ['型號:FakePhone\n版本:2.0\n按下去沒反應', 'It stopped at 10:30\nThen again at 10:45\nAnd again at 11:00', '看 https://eclawbot.com\n還有 https://eclawbot.com\n也有 https://eclawbot.com']) expect(words(body).trimmed).toBe(false);
     });
     test('the reader is told something was left out, and the app can still be told from the quote', async () => {
         const { post, beat, inbox } = await setup();
-        await beat(); await post(letter({ subject: 'Re: hi', body: '按鈕壞了\n假人乙 寫道：\nWishlist' })).expect(200);
+        await beat(); await post(letter({ subject: 'Re: hi', body: '按鈕壞了\n\n假人乙 寫道：\nWishlist' })).expect(200);
         const [item] = (await inbox()).items;
         expect(item).toMatchObject({ app: 'Wishlist.ai', trimmed: true });
         expect(item.content.text).toBe('主旨：Re: hi\n\n按鈕壞了\n（引用的舊信或簽名沒有放進來，可能也包含新寫的字）');
