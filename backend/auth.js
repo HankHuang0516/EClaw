@@ -27,7 +27,7 @@ const { OAuth2Client } = require('google-auth-library');
 const safeEqual = require('./safe-equal');
 const { apiError, requireFields } = require('./lib/api-errors');
 const { setSessionCookie, clearSessionCookie } = require('./lib/session-cookie');
-const { previousKeyUntil } = require('./lib/channel-key');
+const { previousKeyUntil, withLiveCallback } = require('./lib/channel-key');
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL || 'postgresql://user:pass@localhost:5432/realbot'
@@ -924,7 +924,8 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             let channelAccounts = [];
             try {
                 const channelResult = await pool.query(
-                    `SELECT id, channel_api_key, channel_api_secret, callback_url, status, created_at, previous_key_expires_at
+                    `SELECT id, channel_api_key, channel_api_secret, callback_url, status, created_at,
+                            previous_key_sha256, previous_key_expires_at, callback_key_sha256
                      FROM channel_accounts WHERE device_id = $1 ORDER BY created_at ASC`,
                     [user.device_id]
                 );
@@ -948,7 +949,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     id: r.id,
                     channel_api_key: r.channel_api_key,
                     channel_api_secret: r.channel_api_secret,
-                    has_callback: !!r.callback_url,
+                    has_callback: !!withLiveCallback(r).callback_url,
                     status: r.status,
                     created_at: parseInt(r.created_at),
                     previous_key_until: previousKeyUntil(r),
@@ -1241,7 +1242,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             let channelApiSecret = null;
             try {
                 const chResult = await pool.query(
-                    'SELECT channel_api_key, channel_api_secret FROM channel_accounts WHERE device_id = $1',
+                    'SELECT channel_api_key, channel_api_secret FROM channel_accounts WHERE device_id = $1 ORDER BY created_at ASC LIMIT 1',
                     [deviceId]
                 );
                 if (chResult.rows.length > 0) {

@@ -51,6 +51,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const { waitsForNewKey } = require('./lib/channel-key');
 const deviceSecretRotation = require('./device-secret-rotation');
 const sessionCutoff = require('./session-cutoff');
 const deviceSockets = require('./device-sockets');
@@ -19234,6 +19235,14 @@ app.post('/api/official-borrow/verify-subscription', async (req, res) => {
  */
 const refreshCooldowns = {};
 
+// The key goes along with a restart or repair request, so it is sent only to a
+// callback that was registered with that same key.
+const CHANNEL_KEY_CHANGED = {
+    success: false,
+    code: 'channel_key_changed',
+    error: 'The channel key was changed. Put the new key into the bot first.'
+};
+
 /**
  * POST /api/entity/refresh
  * Refresh an entity's connection in-place without unbinding.
@@ -19373,6 +19382,7 @@ app.post('/api/entity/refresh', async (req, res) => {
                 account = await db.getChannelAccountById(entity.channelAccountId);
             } catch { /* ignore */ }
 
+            if (account && waitsForNewKey(account)) return res.json(CHANNEL_KEY_CHANGED);
             if (account && account.callback_url) {
                 // Derive restart URL from callback_url (e.g., https://a.eclawbot.com/eclaw-webhook → https://a.eclawbot.com/restart)
                 const restartUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/restart');
@@ -19523,6 +19533,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
     try {
         account = await db.getChannelAccountById(entity.channelAccountId);
     } catch { /* ignore */ }
+    if (account && waitsForNewKey(account)) return res.json(CHANNEL_KEY_CHANGED);
     if (!account || !account.callback_url) {
         return res.json({ success: false, error: 'Channel callback URL not set', hint: 'Re-register the channel callback first.' });
     }
