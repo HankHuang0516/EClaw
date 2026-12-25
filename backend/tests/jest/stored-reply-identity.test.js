@@ -101,9 +101,14 @@ test.each([
     expect((await send(second)).headers['x-client-speak-dedupe']).toBe('hit');
 });
 
-test('an empty entry in the attachment list is left out', async () => {
-    const res = await post('/api/client/speak', { deviceSecret: 'current', text: 'one file', attachments: [null] }, {});
-    expect(res.status).toBe(200);
+test.each([
+    ['/api/client/speak', 200, () => ({ deviceSecret: 'current', text: 'one file' })],
+    ['/api/transform', 200, () => ({ botSecret: bot, message: 'one file' })],
+    // Gets as far as looking for the receiver, which does not exist here.
+    ['/api/client/cross-speak', 404, () => ({ deviceSecret: 'current', text: 'one file', fromEntityId: 0, targetCode: 'nobody' })],
+])('%s leaves out an empty entry in the attachment list', async (path, status, body) => {
+    const res = await post(path, { ...body(), attachments: [null] }, {});
+    expect(res.status).toBe(status);
 });
 
 test('the same message is still sent once when the secret changed in between', async () => {
