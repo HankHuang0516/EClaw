@@ -12,27 +12,32 @@ const CONTENT_TABLES = [
     'kanban_cards', 'mission_items', 'mission_notes', 'mindmap_nodes',
     'scheduled_messages', 'companions', 'feedback',
 ];
-// Every device gets a mission_dashboard row, so only a filled one counts.
+// Every device gets a mission_dashboard row and an empty entity slot, so only filled ones count.
 const DASHBOARD_LISTS = ['todo_list', 'mission_list', 'done_list', 'notes', 'rules'];
+const FILLED = {
+    mission_dashboard: `(${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')})`,
+    entities: 'is_bound',
+};
+const OWNER_TABLES = [...CONTENT_TABLES, 'mission_dashboard'];
+// What someone would miss when their phone moves to another device.
+const KEEP_TABLES = [...OWNER_TABLES, 'entities', 'entity_trash', 'invite_rewards'];
 
 const ownerSql = (tables) => `
     SELECT (SELECT device_secret FROM user_accounts WHERE device_id = $1) AS account_secret,
            EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1) AS has_account,
-           (${tables.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1${t === 'mission_dashboard'
-        ? ` AND (${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')})` : ''})`)
+           (${tables.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1${FILLED[t] ? ` AND ${FILLED[t]}` : ''})`)
         .concat('FALSE').join('\n            OR ')}) AS has_data`;
-const OWNER_SQL = ownerSql([...CONTENT_TABLES, 'mission_dashboard']);
 
-async function queryOwner(pool, deviceId) {
+async function queryOwner(pool, deviceId, tables) {
     try {
-        return await pool.query(OWNER_SQL, [deviceId]);
+        return await pool.query(ownerSql(tables), [deviceId]);
     } catch (err) {
         if (err.code !== '42P01') throw err;
         // A table that is not there (yet, on a first start) holds no content: leave it out.
         console.warn('[DeviceClaim] Content table missing, looking at the others:', err.message);
         const present = await pool.query(
             'SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL',
-            [[...CONTENT_TABLES, 'mission_dashboard']]
+            [tables]
         );
         return pool.query(ownerSql(present.rows.map(r => r.name)), [deviceId]);
     }
@@ -45,10 +50,10 @@ async function queryOwner(pool, deviceId) {
  * @param {Function} deps.getPool           () => pg pool, or null when the server runs without a database
  */
 module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPool }) {
-    async function findOwner(deviceId) {
+    async function findOwner(deviceId, tables = OWNER_TABLES) {
         const pool = getPool();
         if (!pool) return null;
-        const row = (await queryOwner(pool, deviceId)).rows[0];
+        const row = (await queryOwner(pool, deviceId, tables)).rows[0];
         return row.has_account || row.has_data ? row : null;
     }
 
@@ -114,5 +119,23 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
         }
     }
 
-    return { claimDevice, loadOwned, restoreDevice, isOwned };
+    /**
+     * May a phone that holds this id and secret move to another device without losing anything?
+     * No when only this secret still opens what is there: content or a bot, and no account
+     * to sign in to. Also no when that cannot be checked.
+     */
+    async function canLeave(deviceId, deviceSecret) {
+        if (devices[deviceId] && !safeEqual(devices[deviceId].deviceSecret, deviceSecret)) return true;
+        try {
+            const owner = await findOwner(deviceId, KEEP_TABLES);
+            if (owner) return owner.has_account;
+            // A bot that was just connected is saved to the database a little later.
+            return !Object.values(devices[deviceId]?.entities || {}).some(e => e.isBound);
+        } catch (err) {
+            console.error('[DeviceClaim] Owner lookup failed:', err.message);
+            return false;
+        }
+    }
+
+    return { claimDevice, loadOwned, restoreDevice, isOwned, canLeave };
 };

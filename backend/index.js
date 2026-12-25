@@ -3821,7 +3821,9 @@ missionModule.setNotifyCallback((deviceId, notif) => notifyDevice(deviceId, noti
 // ============================================
 // USER AUTHENTICATION (PostgreSQL)
 // ============================================
-const authModule = require('./auth')(devices, getOrCreateDevice, serverLog);
+const authModule = require('./auth')(devices, getOrCreateDevice, serverLog, {
+    canLeaveDevice: (...args) => deviceClaims.canLeave(...args),
+});
 if (process.env.DATABASE_URL) sessionCutoff.begin();
 app.use(sessionCutoff.whenReady(() => authModule.pool));
 app.use(authModule.softAuthMiddleware); // Populate req.user from cookie on ALL requests

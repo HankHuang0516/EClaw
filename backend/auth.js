@@ -136,7 +136,7 @@ async function initAuthDatabase() {
 /**
  * Factory function - receives the in-memory devices object from index.js
  */
-module.exports = function(devices, getOrCreateDevice, serverLog) {
+module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevice = async () => false } = {}) {
     // Audit helper (no-op if serverLog not provided for backward compat)
     const audit = serverLog || (() => {});
     // Callback invoked after email verification (set by index.js to flush pending messages)
@@ -1373,6 +1373,14 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             return res.status(400).json({ success: false, error: `Unsupported OAuth provider: ${provider}` });
         }
 
+        // The Android app sends its current device and reads the one to use from here, not from `user`.
+        const answer = async (body) => {
+            const { deviceId: id, deviceSecret: secret } = body.user;
+            const move = provider !== 'apple' && deviceId && await canLeaveDevice(deviceId, deviceSecret);
+            // Last, because the secret may have been rotated meanwhile.
+            return res.json(move && isCurrentSecret(id, secret) ? { ...body, deviceId: id, deviceSecret: secret } : body);
+        };
+
         // Step 1: Lookup by provider ID
         const byProvider = await pool.query(
             `SELECT * FROM user_accounts WHERE ${providerCol} = $1`,
@@ -1390,7 +1398,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             audit('info', 'auth', `OAuth login (${provider})`, { userId: user.id, deviceId: user.device_id, ipAddress: req?.ip, action: 'oauth_login', resource: 'session', result: 'success', metadata: { provider } });
             const token = signToken(user);
             setSessionCookie(res, token);
-            return res.json({
+            return answer({
                 success: true,
                 authToken: token,
                 user: {
@@ -1425,7 +1433,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 getOrCreateDevice(user.device_id, user.device_secret);
                 const token = signToken(user);
                 setSessionCookie(res, token);
-                return res.json({
+                return answer({
                     success: true,
                     authToken: token,
                     user: {
@@ -1472,7 +1480,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     getOrCreateDevice(user.device_id, user.device_secret);
                     const token = signToken(user);
                     setSessionCookie(res, token);
-                    return res.json({
+                    return answer({
                         success: true,
                         authToken: token,
                         user: {
@@ -1513,7 +1521,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
         console.log(`[Auth] OAuth ${provider} new account created: ${email || providerId}, device ${newUser.device_id}`);
 
-        return res.json({
+        return answer({
             success: true,
             authToken: token,
             user: {
