@@ -43,6 +43,9 @@ test.each([
     'HTTP 401 means the gateway token is wrong. Make a new key in Settings and try again.',
     '每分鐘的次數用完了就等一下再試，或到「設定」換一把金鑰。',
     'If the screen says "Connection error.", check the bot\u2019s address first.',
+    'Connection error means the bot\u2019s webhook address cannot be reached from outside.',
+    'You\u2019re out of slots? A new slot is added when you need one.',
+    'Overloaded servers can slow replies down. Try again in a minute.',
     '{"type" is the first field you need}',
 ])('an answer stays as it is: %s', text => { expect(usableAnswer(text)).toBe(text); });
 test('the text inside a finished session is the answer', () => {
