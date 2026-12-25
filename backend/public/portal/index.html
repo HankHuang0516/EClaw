@@ -491,6 +491,12 @@
                 showTab('register');
             }
 
+            // "Forgot password?" on the deletion page. Signed-in visitors need the form too.
+            if (params.get('tab') === 'forgot') {
+                showTab('forgot');
+                return;
+            }
+
             // Check if already logged in
             try {
                 const data = await apiCall('GET', '/api/auth/me');
