@@ -117,16 +117,34 @@ test('the list of automations reads the fields of a schedule that the server sen
     const sent = [...server.slice(start, server.indexOf('} : null;', start)).matchAll(/^\s+(\w+):/gm)].map(m => m[1]);
     expect(sent).toContain('cronExpression');
     const list = page.slice(page.indexOf('grid.innerHTML = filtered.map('), page.indexOf('function switchAutoView('));
-    const read = [...list.matchAll(/schedule\?\.(\w+)/g)].map(m => m[1]);
-    expect(read.length).toBeGreaterThan(2);
+    const words = page.slice(page.indexOf('function cronText('), page.indexOf('const TIMEZONES'));
+    const read = [...(list + words).matchAll(/schedule\??\.(\w+)/g)].map(m => m[1]);
+    expect(read).toEqual(expect.arrayContaining(['nextRunAt', 'enabled', 'timezone']));
     expect(read.filter(name => !sent.includes(name))).toEqual([]);
 });
 
-test('a schedule is shown in words, anything else as it is, never as HTML', () => {
+describe('the time of a schedule', () => {
     const code = page.slice(page.indexOf('const CRON_PRESETS'), page.indexOf('const TIMEZONES'));
-    const cronText = new Function('t', 'escapeHtml', `${code}; return cronText;`)(key => TRANSLATIONS.zh[key], text => text.replace(/</g, '&lt;'));
-    expect(['0 9 * * *', '0 */4 * * *', '5 8 * * 2', '<b>', null].map(cronText)).toEqual([TRANSLATIONS.zh.kb_cron_daily, TRANSLATIONS.zh.kb_cron_4h, '5 8 * * 2', '&lt;b>', '—']);
-    const shown = page.match(/\$\{[^}]*cronExpression[^}]*\}/g) || [];
-    expect(shown.length).toBeGreaterThan(0);
-    expect(shown.filter(part => !part.startsWith('${cronText('))).toEqual([]);
+    const cronText = new Function('t', 'escapeHtml', 'i18n', `${code}; return cronText;`)(key => TRANSLATIONS.zh[key], text => text.replace(/</g, '&lt;'), { lang: 'zh' });
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone, at = Date.UTC(2026, 0, 5, 1);
+
+    test('is in words, anything else as it is, never as HTML', () => {
+        const shown = ['0 9 * * *', '0 */4 * * *', '5 8 * * 2', '<b>', null].map(cronExpression => cronText({ cronExpression, timezone: here, nextRunAt: at }));
+        expect(shown).toEqual([TRANSLATIONS.zh.kb_cron_daily, TRANSLATIONS.zh.kb_cron_4h, '5 8 * * 2', '&lt;b>', '—']);
+        expect(cronText(null)).toBe('—');
+        expect((page.match(/\$\{[^}]*cronExpression[^}]*\}/g) || [])).toEqual([]);
+    });
+
+    test('names the time zone when the reader has another clock', () => {
+        const far = ['Asia/Taipei', 'America/New_York'].find(zone => new Date(at).toLocaleString('en-US', { timeZone: zone }) !== new Date(at).toLocaleString('en-US'));
+        const name = { 'Asia/Taipei': '台北標準時間', 'America/New_York': '東部標準時間' }[far];
+        expect(cronText({ cronExpression: '0 9 * * *', timezone: far, nextRunAt: at })).toBe(`${TRANSLATIONS.zh.kb_cron_daily} (${name})`);
+        expect(cronText({ cronExpression: '0 9 * * *', timezone: 'No/Where<', nextRunAt: at })).toBe(`${TRANSLATIONS.zh.kb_cron_daily} (No/Where&lt;)`);
+    });
+
+    test('the open card writes the next run by the clock of the reader, like the list', () => {
+        const meta = page.slice(page.indexOf('// Build schedule info for automation cards'), page.indexOf('const reviewerName = '));
+        expect(meta).toContain('new Date(sc.nextRunAt).toLocaleString(');
+        expect(meta).not.toContain('timeZone');
+    });
 });

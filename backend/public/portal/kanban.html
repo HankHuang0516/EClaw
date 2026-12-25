@@ -1293,10 +1293,20 @@
             {c:'0 9 * * *',    k:'kb_cron_daily',   l:'Daily 9AM'},
             {c:'0 9 * * 1',    k:'kb_cron_weekly',  l:'Mondays 9AM'},
         ];
-        // A schedule in words where the page has them, ready for HTML.
-        function cronText(cron) {
-            const known = CRON_PRESETS.find(preset => preset.c === cron);
-            return escapeHtml(known ? t(known.k, known.l) : cron || '—');
+        // A schedule in words where the page has them, ready for HTML. A schedule runs by the clock of its own
+        // time zone: a reader whose clock shows another time then gets the name of that zone too.
+        function cronText(schedule) {
+            const cron = schedule?.cronExpression, known = CRON_PRESETS.find(preset => preset.c === cron);
+            if (!cron) return '—';
+            const at = new Date(schedule.nextRunAt || Date.now()), clock = timeZone => at.toLocaleString('en-US', { timeZone });
+            let zone = '';
+            try {
+                if (clock(schedule.timezone) !== clock(undefined)) {
+                    zone = new Intl.DateTimeFormat(i18n.lang === 'zh' ? 'zh-TW' : i18n.lang, { timeZone: schedule.timezone, timeZoneName: 'long' })
+                        .formatToParts(at).find(part => part.type === 'timeZoneName').value;
+                }
+            } catch (e) { zone = schedule.timezone; }
+            return escapeHtml((known ? t(known.k, known.l) : cron) + (zone ? ` (${zone})` : ''));
         }
         const TIMEZONES = [
             ['Asia/Taipei','Asia/Taipei (UTC+8)'],['Asia/Tokyo','Asia/Tokyo (UTC+9)'],
@@ -2697,7 +2707,7 @@
             let scheduleInfo = '';
             if (card.isAutomation && card.schedule) {
                 const sc = card.schedule;
-                const dateFmt = { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false };
+                const dateFmt = { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false };
                 const nextRun = sc.nextRunAt ? new Date(sc.nextRunAt).toLocaleString(undefined, dateFmt) : '—';
                 const lastRun = sc.lastRunAt ? new Date(sc.lastRunAt).toLocaleString(undefined, dateFmt) : t('kb_auto_not_triggered', 'Not triggered');
                 scheduleInfo = `<div style="width:100%;margin-top:8px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px;font-size:12px;color:var(--text-secondary)">` +
@@ -2705,7 +2715,7 @@
                     `🚦 ${t('kb_dispatch_mode', 'Dispatch Mode')}: ${dispatchLabel(card.dispatchMode)} &nbsp;|&nbsp; ` +
                     `🕐 ${t('kb_auto_next_trigger','Next')}: ${nextRun} &nbsp;|&nbsp; ` +
                     `✅ ${t('kb_auto_last_trigger','Last')}: ${lastRun}` +
-                    (sc.cronExpression ? ` &nbsp;|&nbsp; ↻ ${cronText(sc.cronExpression)}` : '') +
+                    (sc.cronExpression ? ` &nbsp;|&nbsp; ↻ ${cronText(sc)}` : '') +
                     `</div>`;
             }
 
@@ -4221,7 +4231,7 @@
             const filtered = applyAutoFilter(automationCards);
             if (autoViewMode === 'timeline') { renderTimelineView(filtered); return; }
             grid.innerHTML = filtered.map(c => {
-                const cronDesc = cronText(c.schedule?.cronExpression);
+                const cronDesc = cronText(c.schedule);
                 const nextRun = c.schedule?.nextRunAt ? formatTime(c.schedule.nextRunAt) : '—';
                 const lastResult = c.lastRunResult;
                 const resultClass = lastResult ? (lastResult.startsWith('✅') ? 'ok' : 'fail') : '';
@@ -4335,7 +4345,7 @@
                         // Past window — pin to left edge
                         items.push(buildCardHtml(card, '2', ' past-edge' + multiCls, '← ' + formatTime(nextTs)));
                     } else if (!nextTs) {
-                        items.push(buildCardHtml(card, '2', ' past-edge' + multiCls, '↻ ' + cronText(card.schedule?.cronExpression)));
+                        items.push(buildCardHtml(card, '2', ' past-edge' + multiCls, '↻ ' + cronText(card.schedule)));
                     }
 
                     if (lastTs && lastTs >= windowStart && lastTs <= windowEnd) {
