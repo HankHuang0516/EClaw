@@ -2924,7 +2924,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             if (clearGate) {
                 await addSystemComment(cardId, deviceId,
-                    `🔓 launch-gate 已自動關閉（離開 backlog → ${STATUS_LABELS[newStatus] || newStatus}）`);
+                    `🔓 移到「${STATUS_LABELS[newStatus] || newStatus}」，取消「先不做」`);
             }
 
             // System comment
@@ -4041,8 +4041,8 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             await addSystemComment(cardId, deviceId,
                 gateOn
-                    ? `🔒 已啟用 launch-gate — L1/L2/L3 自動升級暫停${gateReason ? `（${gateReason}）` : ''}`
-                    : `🔓 已關閉 launch-gate — 恢復自動升級`);
+                    ? `🔒 先不做${gateReason ? `：${gateReason}` : ''}`
+                    : `🔓 取消「先不做」`);
 
             res.json({ success: true, card });
         } catch (err) {

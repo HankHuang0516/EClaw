@@ -593,8 +593,9 @@
         body.app-webview .kb-comment { max-width:90%; }
         body.app-webview .kb-comment-input { position:relative; bottom:auto; margin-top:0; padding:10px 0 0; flex-shrink:0; }
         body.app-webview .kb-move-bar { padding:10px 16px; }
-        body.app-webview:has(.ai-chat-fab) .kb-move-bar { padding-right:88px; }
-        body.app-webview:has(.ai-chat-fab) .kb-task-overflow-panel { right:-72px; }
+        body.app-helper-button .kb-move-bar { padding-right:88px; }
+        body.app-helper-button .kb-task-overflow-panel { right:-72px; }
+        body.app-helper-button .kb-form-actions { padding-right:72px; }
         body.app-webview .kb-task-action-shell { gap:6px; flex-wrap:nowrap; }
         body.app-webview .kb-task-primary-btn { padding:8px 12px; font-size:11px; }
         body.app-webview .kb-task-secondary-row { flex-wrap:nowrap; overflow-x:auto; }
@@ -1002,15 +1003,15 @@
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newRequiresScreenshot" checked> 📸 <span data-i18n="kb_label_requires_screenshot">需截圖審查（完成時附截圖才可推進 review/done）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newRequiresScreenshot" checked> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before it is done</span></label>
                 </div>
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newGated" onchange="document.getElementById('newGateReason').style.display=this.checked?'block':'none'"> 🔒 <span data-i18n="kb_label_gated">Launch-gate（暫停 L1/L2/L3 自動升級；移出 backlog 時自動關閉）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newGated" onchange="document.getElementById('newGateReason').style.display=this.checked?'block':'none'"> 🔒 <span data-i18n="kb_label_gated">Not now: the card shows 🔒. This clears when the card leaves “Backlog”.</span></label>
                 </div>
                 <input type="text" id="newGateReason" class="kb-form-input" data-i18n-placeholder="kb_gate_reason_ph" placeholder="Reason (optional, e.g. waiting for a release)" maxlength="255" style="display:none;margin-top:6px;" data-i18n-aria-label="kb_gate_reason_ph" aria-label="Reason (optional, e.g. waiting for a release)">
-                <div class="kb-gate-hint" data-i18n="kb_gate_backlog_only_hint" style="display:none;font-size:11px;color:#9ca3af;margin-top:4px;">Launch-gate 只在 backlog 卡可用</div>
+                <div class="kb-gate-hint" data-i18n="kb_gate_backlog_only_hint" style="display:none;font-size:11px;color:#9ca3af;margin-top:4px;">Only for cards in “Backlog”</div>
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
@@ -1054,12 +1055,12 @@
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresScreenshot"> 📸 <span data-i18n="kb_label_requires_screenshot">需截圖審查（完成時附截圖才可推進 review/done）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresScreenshot"> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before it is done</span></label>
                 </div>
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editGated"> 🔒 <span data-i18n="kb_label_gated">Launch-gate（暫停 L1/L2/L3 自動升級；移出 backlog 時自動關閉）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editGated"> 🔒 <span data-i18n="kb_label_gated">Not now: the card shows 🔒. This clears when the card leaves “Backlog”.</span></label>
                 </div>
                 <input type="text" id="editGateReason" class="kb-form-input" data-i18n-placeholder="kb_gate_reason_ph" placeholder="Reason (optional, e.g. waiting for a release)" maxlength="255" style="margin-top:6px;" data-i18n-aria-label="kb_gate_reason_ph" aria-label="Reason (optional, e.g. waiting for a release)">
             </div>
@@ -1205,6 +1206,8 @@
             document.querySelectorAll('.nav, nav, .site-footer, footer').forEach(function(el){ el.style.display = 'none'; });
             // Add class for CSS-driven layout; hide elements + adjust padding
             document.body.classList.add('app-webview');
+            // the Android app lays its own round helper button over the page
+            if (!/EClawIOS/i.test(navigator.userAgent)) document.body.classList.add('app-helper-button');
         }
     })();
     </script>
@@ -2148,7 +2151,7 @@
             const autoBadge = card.isAutoGenerated ? '<span class="kb-auto-badge">⚡</span>' : '';
             const archivedBadge = card.archived ? `<span class="kb-card-archived-badge">${t('kb_archived_badge', 'Archived')}</span>` : '';
             const gatedBadge = card.gated
-                ? `<span class="kb-card-gated-badge" title="${escapeHtml(card.gateReason || t('kb_gated_tip', 'Launch-gate: automatic escalation is paused'))}">🔒</span>`
+                ? `<span class="kb-card-gated-badge" title="${escapeHtml(card.gateReason || t('kb_gated_tip', 'Not now'))}">🔒</span>`
                 : '';
             const messageIndicators = renderMessageIndicators(card);
             return `<div class="kb-card${isStale}${isArchived}" data-id="${card.id}" data-card-id="${card.id}" data-priority="${card.priority}" draggable="${(card.archived || card.status === 'done') ? 'false' : 'true'}"
@@ -3036,7 +3039,7 @@
             const row = el.closest('.kb-auto-toggle-row') || el.parentElement;
             if (row) row.style.opacity = isBacklog ? '' : '0.55';
             const label = el.closest('label');
-            if (label) label.title = isBacklog ? '' : t('kb_gate_backlog_only_hint', 'Launch-gate is only available for backlog cards');
+            if (label) label.title = isBacklog ? '' : t('kb_gate_backlog_only_hint', 'Only for cards in “Backlog”');
             if (reasonEl) {
                 reasonEl.value = card.gateReason || '';
                 reasonEl.disabled = !isBacklog || !el.checked;
@@ -3870,13 +3873,13 @@
                 const shots = (data.files || []).filter(f => (f.mimeType || f.mime_type || '').startsWith('image/'));
                 const card = findCard(openCardId);
                 const gate = card && card.requiresScreenshotReview !== false;
-                const help = escapeHtml(t('kb_screenshot_help', 'Pictures attached to this card show here. A card that needs a screenshot review must have at least one before Review or Done.'));
+                const help = escapeHtml(t('kb_screenshot_help', 'Pictures attached to this card show here. A card that needs a screenshot must have at least one before it is done.'));
                 const helpButton = `<button type="button" class="kb-ss-help" aria-label="${help}" title="${help}">?</button>`;
                 const gateBanner = gate
-                    ? `<div class="kb-ss-banner on"><span class="kb-ss-banner-text">📸 ${shots.length ? t('kb_shots_have', 'This card needs a screenshot review: {n} attached').replace('{n}', shots.length) : t('kb_shots_missing', 'This card needs a screenshot review: nothing is attached yet, so it cannot move to Review or Done')}</span>${helpButton}</div>`
-                    : `<div class="kb-ss-banner off"><span class="kb-ss-banner-text">${t('kb_shots_off', 'Screenshot review is off for this card')}</span>${helpButton}</div>`;
+                    ? `<div class="kb-ss-banner on"><span class="kb-ss-banner-text">📸 ${shots.length ? t('kb_shots_have', 'This card needs a screenshot before it is done: {n} attached').replace('{n}', shots.length) : t('kb_shots_missing', 'This card needs a screenshot before it is done: none attached yet')}</span>${helpButton}</div>`
+                    : `<div class="kb-ss-banner off"><span class="kb-ss-banner-text">${t('kb_shots_off', 'This card does not need a screenshot')}</span>${helpButton}</div>`;
                 if (shots.length === 0) {
-                    panel.innerHTML = gateBanner + '<div class="kb-empty">' + t('kb_shots_empty', 'No screenshots yet. A bot adds them with POST /api/mission/card/&lt;id&gt;/file and an image/* file.') + '</div>';
+                    panel.innerHTML = gateBanner + '<div class="kb-empty">' + t('kb_shots_empty', 'No screenshots yet. Your agents attach them here when they finish.') + '</div>';
                     return;
                 }
                 panel.innerHTML = gateBanner + '<div class="kb-ss-grid">' + shots.map(f => `
@@ -4484,7 +4487,7 @@
             if (row) row.style.opacity = isBacklog ? '' : '0.55';
             if (hintEl) hintEl.style.display = isBacklog ? 'none' : 'block';
             const label = gateEl.closest('label');
-            if (label) label.title = isBacklog ? '' : t('kb_gate_backlog_only_hint', 'Launch-gate is only available for backlog cards');
+            if (label) label.title = isBacklog ? '' : t('kb_gate_backlog_only_hint', 'Only for cards in “Backlog”');
         }
 
         function renderMindmapCoordHint() {
