@@ -4405,7 +4405,7 @@ app.get('/api/debug/info-integration-slide', async (req, res) => {
         const slideDir = path.join(__dirname, 'public', 'portal', 'assets', 'slides');
         const slidePath = path.join(slideDir, 'info-integration.html');
         const slideHtml = fs.existsSync(slidePath) ? fs.readFileSync(slidePath, 'utf8') : '';
-        const supported = ['Telegram', 'Railway', 'GitHub', 'MiniMax', 'Anthropic', 'OpenAI', 'Voyage'];
+        const supported = ['OpenClaw', 'Claude Code', 'Codex', 'Hermes', 'Blogger', 'DEV.to', 'Telegraph', 'Qiita', 'LinkedIn', 'Reddit', 'Tumblr', 'WeChat', 'MiniMax', 'Anthropic', 'OpenAI', 'Voyage'];
         const unsupported = [
             'Discord', 'Slack', 'Teams', 'LINE', 'WhatsApp',
             'GitLab', 'VS Code', 'JetBrains', 'Docker', 'Kubernetes',
@@ -4432,11 +4432,10 @@ app.get('/api/debug/info-integration-slide', async (req, res) => {
                     supportedIntegrationsPresent: supported.filter(name => slideHtml.includes(name)),
                     unsupportedClaimsPresent: unsupported.filter(name => slideHtml.includes(name)),
                     hasFakeScaleStats: /50\+|99\.9%|24\/7/.test(slideHtml),
-                    hasActualStats: /已上線 \/ 已接線整合/.test(slideHtml)
-                        && /公開 channel plugin/.test(slideHtml)
-                        && /2026-05/.test(slideHtml),
-                    hasAvailabilityDisclaimer: /僅列出已上線或已接線的整合能力/.test(slideHtml)
-                        && /未上線\/未實作項目不列為正式支援/.test(slideHtml),
+                    hasActualStats: /種機器人/.test(slideHtml)
+                        && /個發文平台/.test(slideHtml)
+                        && /家 AI 公司/.test(slideHtml),
+                    hasAvailabilityDisclaimer: /只列現在就能用的/.test(slideHtml),
                     hasDeadCompleteListCta: /查看完整整合列表/.test(slideHtml) || /href=["']#["']/.test(slideHtml),
                 },
                 screenshots: {

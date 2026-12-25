@@ -704,6 +704,12 @@
     });
     return rows.length ? '<div class="ag-rels">' + rows.join('') + '</div>' : '';
   }
+  // 星圖下面那句說明：公開頁的明細沒有個別用量，只寫點開真的看得到的（2026-12-25）。
+  function starHint(mode) {
+    return '拖曳星圖：左右轉方向（電腦版上下改俯角）。' + (mode === 'public'
+      ? '點星球看它現在的狀態、平均每小時完成幾件、多常溝通，點右上角電池看全體總電量和趨勢圖。'
+      : '點星球看詳情（用量、重設時間、額外符元），點右上角電池看全體用量明細和趨勢圖。');
+  }
   function nodeDetail(snap, n) {
     const s = st(n.status), u = n.usage, rv = n.revive, w = n.work, bars = [], stats = [];
     if (u) bars.push(bar('每週剩餘用量', u.leftPct, usageTone(u), [u.perHour != null ? '最近每小時用 ' + u.perHour + '%' : '', u.lowAt ? '照這速度約 ' + day(u.lowAt) + ' ' + hhmm(u.lowAt) + ' 到 3%' : ''].filter(Boolean).join('；')));
@@ -2041,7 +2047,7 @@
       box.className = 'ag-uni';
       box.innerHTML = U.legendHtml(mode) +
         '<div class="ag-uni-stage"><canvas class="ag-uni-sky" role="img" aria-label="Agent 3D 星圖：中間的太陽是總指揮／值班，' + agentsList.length + ' 位 agent 是繞著太陽轉的星球。點星球看詳情，下面的按鈕也可以選。"></canvas></div>' +
-        '<p class="ag-uni-hint">拖曳星圖：左右轉方向（電腦版上下改俯角）。點星球看詳情（用量、重設時間、額外符元），點右上角電池看全體用量明細和趨勢圖。</p>' +
+        '<p class="ag-uni-hint">' + starHint(mode) + '</p>' +
         '<div class="ag-uni-keys" aria-label="星球清單">' + agentsList.map(n => '<button type="button" data-uni="' + esc(n.id) + '">' + esc(n.label || n.id) + '</button>').join('') + '</div>';
       wrap0.insertBefore(box, wrap0.firstChild);
       root0.classList.add('ag-has-uni');
@@ -2073,5 +2079,5 @@
       }
       if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
-  window.HubAgents = { mount, layout, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, batteryTrendHtml, batteryTrendSection, taskHolder, taskTone, taskWaiting, taskSummary, taskRowHtml, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, overviewFeedHtml, overviewMeasure, alignAside, tipShow, tipHide, nodeDetail, rowTitle, animateHolder, seatState, rotatePoint, dragDelta, centerStar, spaceStars, paintSpace, sizeTier, satCount, sats, isHot, orbitOf, orbitPoint, orbits: ORBITS, outerOrbits: OUTER_ORBITS, innerOrbits: INNER_ORBITS, perspective: { tilt: TILT, far: SCALE_FAR, near: SCALE_NEAR } };
+  window.HubAgents = { mount, layout, starHint, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, batteryTrendHtml, batteryTrendSection, taskHolder, taskTone, taskWaiting, taskSummary, taskRowHtml, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, overviewFeedHtml, overviewMeasure, alignAside, tipShow, tipHide, nodeDetail, rowTitle, animateHolder, seatState, rotatePoint, dragDelta, centerStar, spaceStars, paintSpace, sizeTier, satCount, sats, isHot, orbitOf, orbitPoint, orbits: ORBITS, outerOrbits: OUTER_ORBITS, innerOrbits: INNER_ORBITS, perspective: { tilt: TILT, far: SCALE_FAR, near: SCALE_NEAR } };
 })();
