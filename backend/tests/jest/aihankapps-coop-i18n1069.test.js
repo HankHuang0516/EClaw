@@ -10,10 +10,17 @@ const PUB = path.join(__dirname, '..', '..', 'public', 'AiHankApps');
 const COOP = path.join(PUB, 'coop-leaderboard');
 const read = (p) => fs.readFileSync(p, 'utf8');
 
-const dictSrc = read(path.join(COOP, 'coop-i18n-dict.js'));
-const dictMatch = dictSrc.match(/window\.COOP_I18N_DICT = (\{.*\});\nwindow\.COOP_I18N_SPELLS = (\{.*\});/s);
-const DICT = JSON.parse(dictMatch[1]);
-const SPELLS = JSON.parse(dictMatch[2]);
+/* One dictionary file per language (i18n/<code>.js), loaded on demand. */
+const DICT = {};
+const SPELLS = {};
+for (const file of fs.readdirSync(path.join(COOP, 'i18n'))) {
+  if (!file.endsWith('.js')) continue;
+  const code = file.replace(/\.js$/, '');
+  const src = read(path.join(COOP, 'i18n', file));
+  const m = src.match(/window\.COOP_I18N_DICT\["[^"]+"\] = (\{.*\});\nwindow\.COOP_I18N_SPELLS\["[^"]+"\] = (\[.*\]);/s);
+  DICT[code] = JSON.parse(m[1]);
+  SPELLS[code] = JSON.parse(m[2]);
+}
 
 const EXPECTED = ['en', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
 
@@ -33,7 +40,6 @@ function loadEngine() {
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
-  vm.runInContext(dictSrc, sandbox);
   vm.runInContext(read(path.join(COOP, 'coop-i18n.js')), sandbox);
   return sandbox.window.CoopI18n;
 }
@@ -122,10 +128,19 @@ describe('#1069 pages wired', () => {
     const rules = read(path.join(COOP, 'rules', 'index.html'));
     const portfolio = read(path.join(PUB, 'index.html'));
     for (const html of [entry, rules, portfolio]) {
-      expect(html).toContain('coop-i18n-dict.js');
+      expect(html).not.toContain('coop-i18n-dict.js');
       expect(html).toContain('coop-i18n.js');
       expect(html).toContain('coop-i18n-pending');
+      expect(html).toContain('6000');
     }
+    /* Switcher lives in the layout flow (topbar / hero row), never floats
+       over the join button or menu; dictionaries load per language. */
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    expect(engine).not.toContain('position:fixed');
+    expect(engine).toContain("querySelector('.topbar-in')");
+    expect(engine).toContain("querySelector('.hero h1')");
+    expect(engine).toContain("'i18n/'");
+    expect(fs.existsSync(path.join(COOP, 'coop-i18n-dict.js'))).toBe(false);
     // 繁中原文保留（預設/對照），按鈕入口不移走
     expect(entry).toContain('Muse 共好圈');
     expect(rules).toContain('規章');

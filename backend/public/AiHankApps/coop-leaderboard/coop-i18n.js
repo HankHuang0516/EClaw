@@ -9,29 +9,54 @@
   'use strict';
 
   var LOCALES = [
-    { code: 'en', label: 'English', htmlLang: 'en' },
-    { code: 'zh-Hant', label: '繁體中文', htmlLang: 'zh-Hant' },
-    { code: 'zh-CN', label: '简体中文', htmlLang: 'zh-CN' },
-    { code: 'ja', label: '日本語', htmlLang: 'ja' },
-    { code: 'ko', label: '한국어', htmlLang: 'ko' },
-    { code: 'th', label: 'ไทย', htmlLang: 'th' },
-    { code: 'vi', label: 'Tiếng Việt', htmlLang: 'vi' },
-    { code: 'id', label: 'Bahasa Indonesia', htmlLang: 'id' },
-    { code: 'ms', label: 'Bahasa Melayu', htmlLang: 'ms' },
-    { code: 'es', label: 'Español', htmlLang: 'es' },
-    { code: 'fr', label: 'Français', htmlLang: 'fr' },
-    { code: 'de', label: 'Deutsch', htmlLang: 'de' },
-    { code: 'pt', label: 'Português', htmlLang: 'pt' },
-    { code: 'hi', label: 'हिन्दी', htmlLang: 'hi' },
-    { code: 'ar', label: 'العربية', htmlLang: 'ar', rtl: true }
+    { code: 'en', label: 'English', short: 'EN', htmlLang: 'en' },
+    { code: 'zh-Hant', label: '繁體中文', short: '繁體', htmlLang: 'zh-Hant' },
+    { code: 'zh-CN', label: '简体中文', short: '简体', htmlLang: 'zh-CN' },
+    { code: 'ja', label: '日本語', short: '日本語', htmlLang: 'ja' },
+    { code: 'ko', label: '한국어', short: '한국어', htmlLang: 'ko' },
+    { code: 'th', label: 'ไทย', short: 'ไทย', htmlLang: 'th' },
+    { code: 'vi', label: 'Tiếng Việt', short: 'VI', htmlLang: 'vi' },
+    { code: 'id', label: 'Bahasa Indonesia', short: 'ID', htmlLang: 'id' },
+    { code: 'ms', label: 'Bahasa Melayu', short: 'MS', htmlLang: 'ms' },
+    { code: 'es', label: 'Español', short: 'ES', htmlLang: 'es' },
+    { code: 'fr', label: 'Français', short: 'FR', htmlLang: 'fr' },
+    { code: 'de', label: 'Deutsch', short: 'DE', htmlLang: 'de' },
+    { code: 'pt', label: 'Português', short: 'PT', htmlLang: 'pt' },
+    { code: 'hi', label: 'हिन्दी', short: 'हिन्दी', htmlLang: 'hi' },
+    { code: 'ar', label: 'العربية', short: 'العربية', htmlLang: 'ar', rtl: true }
   ];
   var SOURCE = 'zh-Hant';
   var STORE_KEY = 'coop-lang';
-  var DICT = (typeof window !== 'undefined' && window.COOP_I18N_DICT) || {};
-  var SPELLS = (typeof window !== 'undefined' && window.COOP_I18N_SPELLS) || {};
+  /* Dictionaries are one file per language (i18n/<code>.js), loaded on
+     demand only; zh-Hant readers download none. */
+  var SCRIPT_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  var DICT_BASE = SCRIPT_SRC.replace(/coop-i18n\.js(\?.*)?$/, 'i18n/');
+  function dicts() { return window.COOP_I18N_DICT || (window.COOP_I18N_DICT = {}); }
+  function spellDicts() { return window.COOP_I18N_SPELLS || (window.COOP_I18N_SPELLS = {}); }
 
   function isAvailable(code) {
-    return code === SOURCE || Object.prototype.hasOwnProperty.call(DICT, code);
+    return LOCALES.some(function (l) { return l.code === code; });
+  }
+
+  var loadWaiters = {};
+  function loadDict(code, done) {
+    if (code === SOURCE || dicts()[code]) { done(true); return; }
+    if (loadWaiters[code]) { loadWaiters[code].push(done); return; }
+    loadWaiters[code] = [done];
+    var finished = false;
+    function finish(ok) {
+      if (finished) return;
+      finished = true;
+      var waiters = loadWaiters[code] || [];
+      delete loadWaiters[code];
+      waiters.forEach(function (fn) { fn(ok && !!dicts()[code]); });
+    }
+    var script = document.createElement('script');
+    script.src = DICT_BASE + code + '.js?v=1069b';
+    script.onload = function () { finish(true); };
+    script.onerror = function () { finish(false); };
+    setTimeout(function () { finish(false); }, 6000);
+    document.head.appendChild(script);
   }
 
   /* Map one BCP-47 tag to a supported code, or null. */
@@ -75,7 +100,7 @@
   var titleOriginal = null;
   var applied = false;
 
-  function dict() { return DICT[current] || null; }
+  function dict() { return dicts()[current] || null; }
 
   function t(zh) {
     var d = dict();
@@ -85,7 +110,7 @@
   }
 
   function spells() {
-    return current === SOURCE ? null : (SPELLS[current] || null);
+    return current === SOURCE ? null : (spellDicts()[current] || null);
   }
 
   var ATTRS = ['placeholder', 'aria-label', 'alt', 'title'];
@@ -180,10 +205,10 @@
       'html[dir=rtl] .skip{left:auto;right:-9999px}html[dir=rtl] .skip:focus{right:12px}' +
       'html[dir=rtl] .menu-list{right:auto;left:0}' +
       'h1,h2,h3,p,li,a,button{overflow-wrap:break-word}' +
-      '.coop-lang-switch{position:fixed;top:10px;inset-inline-end:10px;z-index:9999;display:flex;align-items:center;gap:6px;' +
-      'background:rgba(255,255,255,.94);border:1px solid #d8cfc4;border-radius:999px;padding:4px 10px;' +
-      'box-shadow:0 2px 10px rgba(60,40,20,.14);font-size:14px}' +
-      '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:150px;min-height:36px;cursor:pointer}' +
+      '.coop-lang-switch{display:inline-flex;align-items:center;gap:4px;flex:none;' +
+      'background:rgba(255,255,255,.94);border:1px solid #d8cfc4;border-radius:999px;padding:2px 8px;font-size:13px;line-height:1}' +
+      '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:92px;min-height:36px;cursor:pointer;padding:0}' +
+      '.coop-lang-row{display:flex;margin:10px 0 2px}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
       '.coop-i18n-note{margin:12px auto;max-width:760px;padding:10px 14px;border:1px solid #e3d5bd;border-radius:10px;' +
       'background:#fff8ec;color:#5c4a2f;font-size:14px;line-height:1.6}';
@@ -202,14 +227,26 @@
       if (!isAvailable(loc.code)) return;
       var opt = document.createElement('option');
       opt.value = loc.code;
-      opt.textContent = loc.label;
+      opt.textContent = loc.short || loc.label;
+      opt.title = loc.label;
       select.appendChild(opt);
     });
     select.value = current;
     select.addEventListener('change', function () { setLang(select.value, true); });
     wrap.appendChild(globe);
     wrap.appendChild(select);
-    document.body.appendChild(wrap);
+    var topbar = document.querySelector('.topbar-in');
+    var heroTitle = document.querySelector('.hero h1');
+    if (topbar) {
+      topbar.appendChild(wrap);
+    } else if (heroTitle && heroTitle.parentNode) {
+      var row = document.createElement('div');
+      row.className = 'coop-lang-row';
+      row.appendChild(wrap);
+      heroTitle.parentNode.insertBefore(row, heroTitle.nextSibling);
+    } else {
+      document.body.insertBefore(wrap, document.body.firstChild);
+    }
 
     /* hreflang alternates for search engines / share previews. */
     LOCALES.forEach(function (loc) {
@@ -259,6 +296,13 @@
 
   function setLang(code, remember) {
     if (!isAvailable(code)) code = 'en';
+    loadDict(code, function (ok) {
+      /* Dictionary unreachable: show the zh source instead of hanging. */
+      applyLang(ok ? code : SOURCE, remember);
+    });
+  }
+
+  function applyLang(code, remember) {
     current = code;
     var loc = localeOf(code);
     document.documentElement.lang = loc.htmlLang;
