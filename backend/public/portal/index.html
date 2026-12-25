@@ -433,12 +433,13 @@
             return match && Object.prototype.hasOwnProperty.call(RETURN_PAGES, match[1]) ? match[1] : null;
         }
 
+        // replace(): a signed-in visitor who came Back to the login page would be sent forward again, so it leaves no step behind.
         function redirectAfterAuth() {
             let pendingCode = null;
             try { pendingCode = localStorage.getItem('pendingInviteCode'); } catch (_) {}
             if (pendingCode) {
                 try { localStorage.removeItem('pendingInviteCode'); } catch (_) {}
-                window.location.href = 'invite.html?redeem=' + encodeURIComponent(pendingCode);
+                window.location.replace('invite.html?redeem=' + encodeURIComponent(pendingCode));
                 return;
             }
             // LOGIN_REDIRECT return_to round-trip (redirect spec §4): honor the
@@ -447,10 +448,10 @@
             const returnTo = new URLSearchParams(window.location.search).get('return_to');
             if (returnTo && (returnTo.startsWith('/r/') || returnPage(returnTo)
                     || returnTo === '/AiHankApps/dot-progress/' || returnTo === '/AiHankApps/hub/')) {
-                window.location.href = returnTo;
+                window.location.replace(returnTo);
                 return;
             }
-            window.location.href = 'dashboard.html';
+            window.location.replace('dashboard.html');
         }
 
         // "Log in first to open Chat": a page sent the visitor here with ?authReason=...&return_to=...
