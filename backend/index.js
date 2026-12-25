@@ -13642,7 +13642,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         if (attachments.length > 10) {
             return res.status(400).json({ success: false, message: "attachments max 10 items" });
         }
-        validatedAttachments = attachments.map(a => ({
+        validatedAttachments = attachments.filter(Boolean).map(a => ({
             fileId: String(a.fileId || '').slice(0, 128),
             filename: String(a.filename || '').slice(0, 255),
             size: typeof a.size === 'number' ? a.size : 0,

@@ -101,6 +101,11 @@ test.each([
     expect((await send(second)).headers['x-client-speak-dedupe']).toBe('hit');
 });
 
+test('an empty entry in the attachment list is left out', async () => {
+    const res = await post('/api/client/speak', { deviceSecret: 'current', text: 'one file', attachments: [null] }, {});
+    expect(res.status).toBe(200);
+});
+
 test('the same message is still sent once when the secret changed in between', async () => {
     const device = app.devices[DEVICE];
     const first = await post('/api/client/speak', { deviceSecret: 'current', text: 'only once' }, {});
