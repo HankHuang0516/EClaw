@@ -1,5 +1,5 @@
 const safeEqual = require('./safe-equal');
-const { PREVIOUS_KEY_MS, previousKeyUntil, callbackUsesCurrentKey, botsOf, botsWaiting } = require('./lib/channel-key');
+const { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, botsOf, botsWaiting } = require('./lib/channel-key');
 const mentionParser = require('./mention-parser');
 const bcrypt = require('bcrypt');
 
@@ -158,26 +158,27 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         return saved;
     }
 
-    // After a key change the bots of the account get new secrets, once: when a bot
-    // binds with the new key and pushes go to a callback that key registered (or
-    // nowhere). It receives its new secret in the reply. If storing fails, the
-    // secrets stay as they are and the next bind tries again.
+    // After a key change each bot gets a new secret, once: when it binds with the new
+    // key and pushes go to a callback that key registered (or nowhere). It receives the
+    // secret in the reply. If storing fails, the secret stays and the next bind tries
+    // again. The other bots of the account keep theirs until they bind themselves.
     const renewals = new Map();
-    async function renewBotSecrets(account) {
-        if (renewals.has(account.id)) return renewals.get(account.id);
-        if (!account.bot_secrets_pending || hasEarlierCallback(account)) return;
-        const bots = botsOf(account, devices[account.device_id].entities)
-            .map(([entityId, entity]) => ({ entityId, entity, secret: generateBotSecret() }));
-        const renewal = db.renewChannelBotSecrets(account, Object.fromEntries(bots.map((b) => [b.entityId, b.secret])))
+    async function renewBotSecret(account, entityId, entity) {
+        if (renewals.has(entity)) return renewals.get(entity);
+        if (hasEarlierCallback(account) || !botsWaiting(account, { [entityId]: entity }).length) return;
+        const earlier = entity.botSecret;
+        const secret = generateBotSecret();
+        const renewal = db.renewChannelBotSecret(account, entityId, { earlier: sha256(earlier), secret })
             .then(async (renewed) => {
-                if (!renewed) return;
-                for (const { entity, secret } of bots) entity.botSecret = secret;
+                // Unbound in the meantime: that bot is gone, and so is its secret
+                if (!renewed || entity.botSecret !== earlier) return;
+                entity.botSecret = secret;
                 await persistChannelState(account.device_id, 'bot secret renewal');
-                serverLog('info', 'channel', `Channel account ${account.id}: ${bots.length} bot secrets renewed`, { deviceId: account.device_id });
+                serverLog('info', 'channel', `Channel account ${account.id}: bot secret renewed`, { deviceId: account.device_id, entityId });
             })
-            .catch((err) => console.error('[Channel] Renewing bot secrets failed:', err.message))
-            .finally(() => renewals.delete(account.id));
-        renewals.set(account.id, renewal);
+            .catch((err) => console.error('[Channel] Renewing a bot secret failed:', err.message))
+            .finally(() => renewals.delete(entity));
+        renewals.set(entity, renewal);
         return renewal;
     }
     /** Pushes still go to a callback that an earlier key registered. */
@@ -246,7 +247,13 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             return null;
         }
 
+        noteKeyUse(account);
         return account;
+    }
+    /** Remembers, once per key change, that something already has the new key. */
+    function noteKeyUse(account) {
+        if (!account.bot_secrets_to_renew || account.key_used_at) return;
+        db.markChannelKeyUsed(account).catch((err) => console.error('[Channel] Marking the key as used failed:', err.message));
     }
 
     // ============================================
@@ -393,7 +400,9 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             if (!account || account.device_id !== deviceId) {
                 return res.status(404).json({ success: false, message: 'Channel account not found' });
             }
+            await Promise.all(renewals.values());
             const changed = await db.changeChannelAccountKey(accountId, deviceId, {
+                botSecrets: botsOf(account, devices[deviceId]?.entities).map(([, entity]) => sha256(entity.botSecret)),
                 apiKey: 'eck_' + crypto.randomBytes(32).toString('hex'),
                 apiSecret: 'ecs_' + crypto.randomBytes(32).toString('hex'),
                 previousKeyUntil: req.body?.keepPrevious === false ? null : Date.now() + PREVIOUS_KEY_MS,
@@ -763,7 +772,10 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             if (entity.isBound && entity.bindingType === 'channel') {
                 if (entity.channelAccountId === account.id) {
                     // Same plugin — return existing credentials (idempotent)
-                    await renewBotSecrets(account);
+                    await renewBotSecret(account, eId, entity);
+                    if (!entity.isBound || entity.channelAccountId !== account.id) {
+                        return res.status(409).json({ success: false, message: 'Entity was unbound in the meantime. Bind it again' });
+                    }
                     if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] entity ${eId} already bound to this account (idempotent), reconnecting`, { deviceId, entityId: eId });
                     return res.json({
                         success: true,
@@ -797,9 +809,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             if (hasEarlierCallback(account)) {
                 return res.status(409).json({ success: false, message: 'Register the callback with this channel_api_key first' });
             }
-            await renewBotSecrets(account);
 
-            // Bind the entity
+            // Bind the entity (nothing may wait between choosing the slot and here)
             if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] binding entity ${eId} via channel, name="${name || ''}"`, { deviceId, entityId: eId });
             const botSecret = generateBotSecret();
             const publicCode = generatePublicCode();
@@ -922,6 +933,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             }
             // Tells the owner that something still has to switch to the new key.
             if (!current) serverLog('warn', 'channel', `Channel account ${account.id} previous key used`, { deviceId: account.device_id });
+            else noteKeyUse(account);
 
             // Validate optional rich card payload (backward compatible — card is always optional)
             // Mirrors the validation in POST /api/transform so both bot-auth paths behave identically.

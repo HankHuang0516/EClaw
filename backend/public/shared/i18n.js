@@ -6617,7 +6617,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "The key was changed. Put the new key into your bot first.",
 
-        "settings_channel_bots_waiting": "Bots still to switch: {n}. Put in the new key, then restart them.",
+        "settings_channel_bot_waiting": "Secret not renewed yet",
+        "settings_channel_bots_waiting": "For bots marked “Secret not renewed yet”: put in the new key, then restart the bot.",
+        "dash_channel_restart_needed": "The bot already uses the new key but has not connected again. Restart the bot.",
 },
 
     zh: {
@@ -13105,7 +13107,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "金鑰已經換過，請先把新金鑰填進機器人。",
 
-        "settings_channel_bots_waiting": "還有 {n} 個機器人沒換好。請填入新金鑰，再重新啟動機器人。",
+        "settings_channel_bot_waiting": "密鑰還沒換",
+        "settings_channel_bots_waiting": "標示「密鑰還沒換」的機器人：請填入新金鑰，再重新啟動機器人。",
+        "dash_channel_restart_needed": "機器人已經在用新金鑰，但還沒重新連上，請重新啟動機器人。",
 },
 "zh-CN": {
         "roadmap_paused_title": "路线图暂时收起来了",
@@ -19559,7 +19563,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "密钥已经换过，请先把新密钥填进机器人。",
 
-        "settings_channel_bots_waiting": "还有 {n} 个机器人没换好。请填入新密钥，再重新启动机器人。",
+        "settings_channel_bot_waiting": "密钥还没换",
+        "settings_channel_bots_waiting": "标示“密钥还没换”的机器人：请填入新密钥，再重新启动机器人。",
+        "dash_channel_restart_needed": "机器人已经在用新密钥，但还没重新连上，请重新启动机器人。",
 },
 
     ja: {
@@ -25741,7 +25747,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "キーが変更されています。先に新しいキーをボットに設定してください。",
 
-        "settings_channel_bots_waiting": "切り替えが済んでいないボット：{n}。新しいキーを設定してから、ボットを再起動してください。",
+        "settings_channel_bot_waiting": "シークレット未更新",
+        "settings_channel_bots_waiting": "「シークレット未更新」と表示されたボットは、新しいキーを設定してから再起動してください。",
+        "dash_channel_restart_needed": "ボットは新しいキーを使っていますが、まだ再接続していません。ボットを再起動してください。",
 },
 
     ko: {
@@ -31922,7 +31930,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "키가 바뀌었습니다. 먼저 새 키를 봇에 입력하세요.",
 
-        "settings_channel_bots_waiting": "아직 전환되지 않은 봇: {n}개. 새 키를 입력한 뒤 봇을 다시 시작하세요.",
+        "settings_channel_bot_waiting": "시크릿 미갱신",
+        "settings_channel_bots_waiting": "'시크릿 미갱신'으로 표시된 봇은 새 키를 입력한 뒤 다시 시작하세요.",
+        "dash_channel_restart_needed": "봇이 새 키를 사용 중이지만 아직 다시 연결되지 않았습니다. 봇을 다시 시작하세요.",
 },
 
     "zh-TW": {
@@ -38158,7 +38168,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "เปลี่ยน Key แล้ว โปรดใส่ Key ใหม่ในบอทก่อน",
 
-        "settings_channel_bots_waiting": "ยังมีบอทที่ไม่ได้เปลี่ยน {n} ตัว โปรดใส่ Key ใหม่ แล้วรีสตาร์ทบอท",
+        "settings_channel_bot_waiting": "ยังไม่ได้เปลี่ยนรหัสลับ",
+        "settings_channel_bots_waiting": "บอทที่แสดงว่า “ยังไม่ได้เปลี่ยนรหัสลับ” โปรดใส่ Key ใหม่ แล้วรีสตาร์ทบอท",
+        "dash_channel_restart_needed": "บอทใช้ Key ใหม่แล้ว แต่ยังไม่ได้เชื่อมต่อใหม่ โปรดรีสตาร์ทบอท",
 },
 
     vi: {
@@ -44331,7 +44343,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "Key đã được đổi. Hãy nhập Key mới vào bot trước.",
 
-        "settings_channel_bots_waiting": "Còn {n} bot chưa chuyển xong. Hãy nhập Key mới rồi khởi động lại bot.",
+        "settings_channel_bot_waiting": "Chưa đổi mã bí mật",
+        "settings_channel_bots_waiting": "Với bot có nhãn “Chưa đổi mã bí mật”: hãy nhập Key mới rồi khởi động lại bot.",
+        "dash_channel_restart_needed": "Bot đã dùng Key mới nhưng chưa kết nối lại. Hãy khởi động lại bot.",
 },
 
     id: {
@@ -50501,7 +50515,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "Key sudah diganti. Masukkan Key baru ke bot terlebih dahulu.",
 
-        "settings_channel_bots_waiting": "Bot yang belum beralih: {n}. Masukkan Key baru, lalu mulai ulang bot.",
+        "settings_channel_bot_waiting": "Secret belum diganti",
+        "settings_channel_bots_waiting": "Untuk bot bertanda “Secret belum diganti”: masukkan Key baru, lalu mulai ulang bot.",
+        "dash_channel_restart_needed": "Bot sudah memakai Key baru tetapi belum terhubung lagi. Mulai ulang bot.",
 },
 
     fr: {
@@ -56571,7 +56587,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "La clé a été changée. Saisissez d'abord la nouvelle clé dans votre bot.",
 
-        "settings_channel_bots_waiting": "Bots à basculer : {n}. Saisissez la nouvelle clé, puis redémarrez-les.",
+        "settings_channel_bot_waiting": "Secret pas encore renouvelé",
+        "settings_channel_bots_waiting": "Pour les bots marqués « Secret pas encore renouvelé » : saisissez la nouvelle clé, puis redémarrez le bot.",
+        "dash_channel_restart_needed": "Le bot utilise déjà la nouvelle clé mais ne s'est pas reconnecté. Redémarrez le bot.",
 },
 
     es: {
@@ -62707,7 +62725,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "La clave ha cambiado. Pon primero la clave nueva en tu bot.",
 
-        "settings_channel_bots_waiting": "Bots pendientes de cambiar: {n}. Pon la clave nueva y luego reinícialos.",
+        "settings_channel_bot_waiting": "Secreto sin renovar",
+        "settings_channel_bots_waiting": "En los bots marcados como «Secreto sin renovar»: pon la clave nueva y luego reinicia el bot.",
+        "dash_channel_restart_needed": "El bot ya usa la clave nueva, pero no se ha vuelto a conectar. Reinicia el bot.",
 },
 
     de: {
@@ -68777,7 +68797,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "Der Schlüssel wurde geändert. Trage zuerst den neuen Schlüssel in deinen Bot ein.",
 
-        "settings_channel_bots_waiting": "Noch umzustellende Bots: {n}. Trage den neuen Schlüssel ein und starte sie dann neu.",
+        "settings_channel_bot_waiting": "Secret noch nicht erneuert",
+        "settings_channel_bots_waiting": "Bei Bots mit dem Hinweis „Secret noch nicht erneuert“: Trage den neuen Schlüssel ein und starte den Bot dann neu.",
+        "dash_channel_restart_needed": "Der Bot nutzt bereits den neuen Schlüssel, hat sich aber noch nicht wieder verbunden. Starte den Bot neu.",
 },
     pt: {
         "roadmap_paused_title": "O roteiro não está visível no momento",
@@ -74475,7 +74497,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "A chave foi trocada. Coloque primeiro a nova chave no seu bot.",
 
-        "settings_channel_bots_waiting": "Bots que ainda faltam trocar: {n}. Coloque a nova chave e depois reinicie-os.",
+        "settings_channel_bot_waiting": "Segredo ainda não renovado",
+        "settings_channel_bots_waiting": "Nos bots marcados como “Segredo ainda não renovado”: coloque a nova chave e depois reinicie o bot.",
+        "dash_channel_restart_needed": "O bot já usa a nova chave, mas ainda não se conectou de novo. Reinicie o bot.",
 },
 
     ms: {
@@ -80651,7 +80675,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "Kunci telah ditukar. Masukkan kunci baharu ke dalam bot dahulu.",
 
-        "settings_channel_bots_waiting": "Bot yang belum bertukar: {n}. Masukkan kunci baharu, kemudian mulakan semula bot.",
+        "settings_channel_bot_waiting": "Rahsia belum diperbaharui",
+        "settings_channel_bots_waiting": "Untuk bot bertanda “Rahsia belum diperbaharui”: masukkan kunci baharu, kemudian mulakan semula bot.",
+        "dash_channel_restart_needed": "Bot sudah menggunakan kunci baharu tetapi belum bersambung semula. Mulakan semula bot.",
 },
 
     hi: {
@@ -86967,7 +86993,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "कुंजी बदल दी गई है। पहले नई कुंजी अपने बॉट में डालें।",
 
-        "settings_channel_bots_waiting": "इतने बॉट अभी नहीं बदले हैं: {n}। नई कुंजी डालें, फिर उन्हें रीस्टार्ट करें।",
+        "settings_channel_bot_waiting": "सीक्रेट अभी नहीं बदला",
+        "settings_channel_bots_waiting": "जिन बॉट पर “सीक्रेट अभी नहीं बदला” लिखा है: उनमें नई कुंजी डालें, फिर बॉट को रीस्टार्ट करें।",
+        "dash_channel_restart_needed": "बॉट नई कुंजी इस्तेमाल कर रहा है, लेकिन अभी दोबारा कनेक्ट नहीं हुआ है। बॉट को रीस्टार्ट करें।",
 },
 
     ar: {
@@ -93042,7 +93070,9 @@ const TRANSLATIONS = {
 
         "dash_channel_key_changed": "تم تغيير المفتاح. ضع المفتاح الجديد في البوت أولًا.",
 
-        "settings_channel_bots_waiting": "بوتات لم تنتقل بعد: {n}. ضع المفتاح الجديد ثم أعد تشغيلها.",
+        "settings_channel_bot_waiting": "لم يُجدَّد السر بعد",
+        "settings_channel_bots_waiting": "للبوتات التي تحمل علامة «لم يُجدَّد السر بعد»: ضع المفتاح الجديد ثم أعد تشغيل البوت.",
+        "dash_channel_restart_needed": "يستخدم البوت المفتاح الجديد بالفعل، لكنه لم يتصل من جديد. أعد تشغيل البوت.",
 }
 
 };

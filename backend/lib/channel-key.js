@@ -24,9 +24,15 @@ function callbackUsesCurrentKey(account) {
     return !account.callback_key_sha256 || account.callback_key_sha256 === sha256(account.channel_api_key);
 }
 
-/** The key was changed and the bot has not connected with the new one yet. */
-function waitsForNewKey(account) {
-    return !callbackUsesCurrentKey(account) || (!account.callback_url && !!account.bot_secrets_pending);
+/**
+ * What a bot has to do after a key change before the server can reach it again:
+ * 'channel_key_changed' (it needs the new key), 'channel_restart_needed' (it sends
+ * with the new key, but its callback is from the earlier one) or null.
+ */
+function stepAfterKeyChange(account) {
+    if (!callbackUsesCurrentKey(account)) return account.key_used_at ? 'channel_restart_needed' : 'channel_key_changed';
+    const stopped = !account.callback_url && !account.key_used_at && account.bot_secrets_to_renew?.length > 0;
+    return stopped ? 'channel_key_changed' : null;
 }
 
 /** The bots bound through this account, as [entityId, entity]. */
@@ -34,10 +40,14 @@ function botsOf(account, entities) {
     return Object.entries(entities || {}).filter(([, entity]) => entity?.isBound && entity.channelAccountId === account.id);
 }
 
-/** How many of them still use the secret from before the last key change. */
+/** Ids of the bots that still use a secret from before the last key change. */
 function botsWaiting(account, entities) {
-    return account.bot_secrets_pending ? botsOf(account, entities).length : 0;
+    const earlier = account.bot_secrets_to_renew || [];
+    return botsOf(account, entities).filter(([, entity]) => earlier.includes(sha256(entity.botSecret))).map(([id]) => Number(id));
 }
+
+// What withLiveCallback needs from a row.
+const CALLBACK_COLUMNS = 'channel_api_key, callback_url, callback_key_sha256, previous_key_sha256, previous_key_expires_at';
 
 /** The account as the rest of the server sees it: a callback stops together with the key that registered it. */
 function withLiveCallback(account) {
@@ -46,4 +56,4 @@ function withLiveCallback(account) {
     return { ...account, callback_url: null, callback_token: null, callback_username: null, callback_password: null };
 }
 
-module.exports = { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, waitsForNewKey, botsOf, botsWaiting, withLiveCallback };
+module.exports = { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, stepAfterKeyChange, botsOf, botsWaiting, CALLBACK_COLUMNS, withLiveCallback };

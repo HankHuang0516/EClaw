@@ -2521,16 +2521,17 @@
                             : '<span style="font-size:14px;">' + (e.avatar || '🦞') + '</span>';
                         const name = e.name ? escapeHtml(e.name) : '#' + e.entityId;
                         return '<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg-secondary, #2a2a3a);padding:2px 8px;border-radius:12px;font-size:12px;">' +
-                            avatarHtml + name + '</span>';
-                    }).join(' ');
-                    entitiesHtml = '<div style="margin-top:4px;">' + chips + '</div>';
+                            avatarHtml + '<span>' + name +
+                            (a.bots_waiting?.includes(e.entityId) ? '<br><span style="color:var(--warning);">' + i18n.t('settings_channel_bot_waiting') + '</span>' : '') + '</span></span>';
+                    }).join('');
+                    entitiesHtml = '<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px;">' + chips + '</div>';
                 } else {
                     entitiesHtml = '<div style="margin-top:4px;font-size:11px;color:var(--text-muted);">' + i18n.t('dash_channel_no_entities') + '</div>';
                 }
 
                 // After a key change, until the bots above have connected with the new key.
-                if (a.bots_waiting > 0) {
-                    entitiesHtml += `<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--warning);">${i18n.t('settings_channel_bots_waiting', { n: a.bots_waiting })}</div>`;
+                if (a.bots_waiting?.length > 0) {
+                    entitiesHtml += `<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--warning);">${i18n.t('settings_channel_bots_waiting')}</div>`;
                 }
 
                 // Both keys work for a while after a change: say until when, and let the owner end it.

@@ -31,13 +31,14 @@ const DEVICE = 'key-device';
 const OLD = 'eck_old';
 const HOOK = 'https://bot.example.com/eclaw-webhook';
 let app;
+let server;
 let account;
 let bot;
 let pools;
 
 const cookie = (device) => `eclaw_session=${jwt.sign({ userId: `u-${device}`, deviceId: device }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
 const call = (method, path, body = {}, signedIn = DEVICE) => {
-    const req = request(app)[method](`/api/channel${path}`).set('Host', 'localhost');
+    const req = request(server)[method](`/api/channel${path}`).set('Host', 'localhost');
     if (signedIn) req.set('Cookie', cookie(signedIn));
     return req.send(body);
 };
@@ -47,6 +48,11 @@ const connect = (key, extra = {}) => call('post', '/register', { channel_api_key
 const bind = (key, entityId = 0) => call('post', '/bind', { channel_api_key: key, entityId }, null);
 const entity = (id = 0) => app.devices[DEVICE].entities[id];
 
+// For code that reads the table itself.
+const accountInPools = () => [...pools, db._getPool()].forEach((pool) => pool.query.mockImplementation(async (sql) => ({
+    rows: /FROM channel_accounts/.test(sql) ? [account] : /FROM user_accounts/.test(sql) ? [{ id: 'u', device_id: DEVICE }] : [],
+})));
+
 // The same rules as the queries in db.js, on one row.
 function connectDb() {
     const previousActive = () => account.previous_key_expires_at > Date.now();
@@ -55,13 +61,13 @@ function connectDb() {
     db.getChannelAccountById = jest.fn(async (id) => live(id === account.id ? account : null));
     db.getChannelAccountByKey = jest.fn(async (key) => live(key === account.channel_api_key ? account : null));
     db.getChannelAccountByPreviousKey = jest.fn(async (key) => live(previousActive() && sha256(key) === account.previous_key_sha256 ? account : null));
-    db.changeChannelAccountKey = jest.fn(async (id, deviceId, { apiKey, apiSecret, previousKeyUntil: until }) => {
+    db.changeChannelAccountKey = jest.fn(async (id, deviceId, { apiKey, apiSecret, previousKeyUntil: until, botSecrets }) => {
         if (previousActive()) return null;
         account = {
             ...account,
             ...(until ? { callback_key_sha256: account.callback_key_sha256 || sha256(account.channel_api_key) } : none),
             previous_key_sha256: until ? sha256(account.channel_api_key) : null,
-            previous_key_expires_at: until, channel_api_key: apiKey, channel_api_secret: apiSecret, bot_secrets_pending: true,
+            previous_key_expires_at: until, channel_api_key: apiKey, channel_api_secret: apiSecret, bot_secrets_to_renew: botSecrets, key_used_at: null,
         };
         return account;
     });
@@ -75,9 +81,12 @@ function connectDb() {
         account = { ...account, callback_url: url, callback_token: token, callback_key_sha256: sha256(key) };
         return true;
     });
-    db.renewChannelBotSecrets = jest.fn(async ({ channel_api_key: key }) => {
-        const mine = key === account.channel_api_key && account.bot_secrets_pending;
-        if (mine) account = { ...account, bot_secrets_pending: false };
+    db.markChannelKeyUsed = jest.fn(async ({ channel_api_key: key }) => {
+        if (key === account.channel_api_key) account = { ...account, key_used_at: Date.now() };
+    });
+    db.renewChannelBotSecret = jest.fn(async ({ channel_api_key: key }, entityId, { earlier }) => {
+        const mine = key === account.channel_api_key && account.bot_secrets_to_renew.includes(earlier);
+        if (mine) account = { ...account, bot_secrets_to_renew: account.bot_secrets_to_renew.filter((hash) => hash !== earlier) };
         await new Promise((resolve) => setTimeout(resolve, 20));
         return mine;
     });
@@ -85,9 +94,12 @@ function connectDb() {
 
 beforeAll(async () => {
     app = require('../../index');
+    // One server on this address: a new port per request can belong to another program here.
+    server = require('http').createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     pools = require('pg').Pool.mock.results.map(({ value }) => value);
-    const reg = await request(app).post('/api/device/register').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0 });
-    bot = (await request(app).post('/api/bind').set('Host', 'localhost').send({ code: reg.body.bindingCode })).body.botSecret;
+    const reg = await request(server).post('/api/device/register').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0 });
+    bot = (await request(server).post('/api/bind').set('Host', 'localhost').send({ code: reg.body.bindingCode })).body.botSecret;
 });
 
 beforeEach(() => {
@@ -99,6 +111,7 @@ beforeEach(() => {
 });
 
 afterAll(async () => {
+    await new Promise(resolve => server.close(resolve));
     await new Promise(resolve => app.httpServer.close(resolve));
 });
 
@@ -167,7 +180,7 @@ describe('restart and repair', () => {
     const repair = (path) => {
         const id = 100 + next++;
         app.devices[DEVICE].entities[id] = { ...entity(), entityId: id };
-        return request(app).post(path).set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: id });
+        return request(server).post(path).set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: id });
     };
 
     test.each([['/api/channel/self-repair'], ['/api/entity/refresh']])('%s sends the key only to a callback that this key registered', async (path) => {
@@ -190,12 +203,24 @@ describe('restart and repair', () => {
         expect((await repair('/api/entity/refresh')).body.code).toBe('channel_key_changed');
         expect(mockSent).toEqual([]);
     });
+
+    test('a bot that already sends with the new key is not asked for it again', async () => {
+        const { body } = await call('post', '/account/7/change-key');
+        expect((await repair('/api/entity/refresh')).body.code).toBe('channel_key_changed');
+        await say(body.channel_api_key);
+        expect((await repair('/api/entity/refresh')).body.code).toBe('channel_restart_needed');
+        expect((await repair('/api/channel/self-repair')).body.code).toBe('channel_restart_needed');
+        // Without a callback it is a bot that only sends: there is nothing to restart
+        account = { ...account, callback_url: null, callback_key_sha256: null };
+        expect((await repair('/api/entity/refresh')).body).toMatchObject({ success: true, pollingMode: true });
+        expect(mockSent).toEqual([]);
+    });
 });
 
 describe('a callback registered with the previous key', () => {
     const sendTo = async () => {
         mockSent.length = 0;
-        await request(app).post('/api/client/speak').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0, text: `hi ${Math.random()}` });
+        await request(server).post('/api/client/speak').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0, text: `hi ${Math.random()}` });
         return mockSent.filter((p) => p.url === HOOK).length;
     };
 
@@ -246,7 +271,7 @@ describe('new bot secrets after a key change', () => {
         const [a, b] = await Promise.all([bind(key), bind(key)]);
         expect(a.body.botSecret).not.toBe(bot);
         expect(b.body.botSecret).toBe(a.body.botSecret);
-        expect(db.renewChannelBotSecrets).toHaveBeenCalledTimes(1);
+        expect(db.renewChannelBotSecret).toHaveBeenCalledTimes(1);
     });
 
     test('each further key change gives another one', async () => {
@@ -264,7 +289,7 @@ describe('new bot secrets after a key change', () => {
 
     test('when storing fails the old secret keeps working and the next bind tries again', async () => {
         const key = await changeAndConnect();
-        db.renewChannelBotSecrets.mockRejectedValueOnce(new Error('connection lost'));
+        db.renewChannelBotSecret.mockRejectedValueOnce(new Error('connection lost'));
         const res = await bind(key);
         expect(res.status).toBe(200);
         expect(res.body.botSecret).toBe(bot);
@@ -272,20 +297,55 @@ describe('new bot secrets after a key change', () => {
         expect((await bind(key)).body.botSecret).not.toBe(bot);
     });
 
-    test('all bots of the account change together, others do not', async () => {
+    test('only the bot that binds changes; the others go on with the previous key until they bind', async () => {
         app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50, botSecret: 'second' };
-        app.devices[DEVICE].entities[51] = { ...entity(), entityId: 51, botSecret: 'other', channelAccountId: 8 };
-        await bind(await changeAndConnect());
-        expect(entity(50).botSecret).not.toBe('second');
-        expect(entity(50).botSecret).not.toBe(entity().botSecret);
-        expect(entity(51).botSecret).toBe('other');
-        expect(db.renewChannelBotSecrets.mock.calls[0][1]).toEqual({ 0: entity().botSecret, 50: entity(50).botSecret });
+        const sayAs = (key, entityId, botSecret) => call('post', '/message', { channel_api_key: key, deviceId: DEVICE, entityId, botSecret, message: `as ${entityId}` }, null);
+        const key = await changeAndConnect();
+        const { botSecret } = (await bind(key)).body;
+        expect(botSecret).not.toBe(bot);
+        expect(entity(50).botSecret).toBe('second');
+        expect((await sayAs(OLD, 50, 'second')).status).toBe(200);
+        const second = (await bind(key, 50)).body.botSecret;
+        expect(second).not.toBe('second');
+        expect(entity().botSecret).toBe(botSecret);
+        expect((await sayAs(key, 50, second)).status).toBe(200);
+        expect((await sayAs(key, 50, 'second')).status).toBe(403);
+    });
+
+    test('two new bots that bind at the same time both get a secret that works', async () => {
+        Object.assign(entity(), { isBound: false, botSecret: null, bindingType: null, channelAccountId: null });
+        const key = await changeAndConnect();
+        const answers = await Promise.all([bind(key, undefined), bind(key, undefined)]);
+        for (const { status, body } of answers) {
+            expect(status).toBe(200);
+            expect(entity(body.entityId).botSecret).toBe(body.botSecret);
+        }
+    });
+
+    test('of two accounts that want the same slot at the same time only one gets it', async () => {
+        Object.assign(entity(), { isBound: false, botSecret: null, bindingType: null, channelAccountId: null });
+        const key = await changeAndConnect();
+        const mine = db.getChannelAccountByKey;
+        const other = { id: 8, device_id: DEVICE, channel_api_key: 'eck_other', status: 'active' };
+        db.getChannelAccountByKey = jest.fn(async (k) => (k === 'eck_other' ? other : mine(k)));
+        const answers = await Promise.all([bind(key), bind('eck_other')]);
+        expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+        expect(entity().botSecret).toBe(answers.find((a) => a.status === 200).body.botSecret);
+    });
+
+    test('a bot unbound while its secret is renewed does not get one', async () => {
+        const key = await changeAndConnect();
+        const answer = bind(key).then((res) => res);
+        while (!db.renewChannelBotSecret.mock.calls.length) await new Promise((resolve) => setTimeout(resolve, 1));
+        Object.assign(entity(), { isBound: false, botSecret: null, bindingType: null, channelAccountId: null });
+        expect((await answer).status).toBe(409);
+        expect(entity().botSecret).toBeNull();
     });
 
     test('what the server sends afterwards carries the new secret', async () => {
         const { botSecret } = (await bind(await changeAndConnect())).body;
         mockSent.length = 0;
-        await request(app).post('/api/client/speak').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0, text: 'after the change' });
+        await request(server).post('/api/client/speak').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0, text: 'after the change' });
         const bodies = mockSent.filter((p) => p.url === HOOK).map((p) => p.body).join();
         expect(bodies).toContain(botSecret);
         expect(bodies).not.toContain(bot);
@@ -313,7 +373,7 @@ describe('new bot secrets after a key change', () => {
 
     const sentTo = async (path, body) => {
         mockSent.length = 0;
-        const res = await request(app).post(path).set('Host', 'localhost').send({ deviceId: DEVICE, ...body });
+        const res = await request(server).post(path).set('Host', 'localhost').send({ deviceId: DEVICE, ...body });
         expect(res.status).toBe(200);
         await new Promise((resolve) => setTimeout(resolve, 50));
         return mockSent.filter((p) => p.url === HOOK).map((p) => p.body).join();
@@ -353,21 +413,24 @@ describe('new bot secrets after a key change', () => {
         expect(JSON.stringify(push.mock.calls)).toContain(`secret=${botSecret}`);
     });
 
-    test('the owner sees how many bots have not changed yet', async () => {
-        for (const pool of pools) {
-            pool.query.mockImplementation(async (sql) => ({ rows: /FROM channel_accounts/.test(sql) ? [account] : /FROM user_accounts/.test(sql) ? [{ id: 'u', device_id: DEVICE }] : [] }));
-        }
+    test('the owner sees which bots have not changed yet', async () => {
+        accountInPools();
         db.getChannelAccountsByDevice = jest.fn(async () => [withLiveCallback(account)]);
         const waiting = async () => {
-            const me = await request(app).get('/api/auth/me').set('Host', 'localhost').set('Cookie', cookie(DEVICE));
+            const me = await request(server).get('/api/auth/me').set('Host', 'localhost').set('Cookie', cookie(DEVICE));
             return [me.body.user.channelAccounts[0].bots_waiting, (await call('get', '/provision')).body.accounts[0].bots_waiting];
         };
-        app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50 };
-        expect(await waiting()).toEqual([0, 0]);
+        app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50, botSecret: 'second' };
+        expect(await waiting()).toEqual([[], []]);
         const key = await changeAndConnect();
-        expect(await waiting()).toEqual([2, 2]);
+        expect(await waiting()).toEqual([[0, 50], [0, 50]]);
         await bind(key);
-        expect(await waiting()).toEqual([0, 0]);
+        expect(await waiting()).toEqual([[50], [50]]);
+        // Still shown after the previous key has stopped, until that bot binds
+        account.previous_key_expires_at = Date.now() - 1;
+        expect(await waiting()).toEqual([[50], [50]]);
+        await bind(key, 50);
+        expect(await waiting()).toEqual([[], []]);
     });
 
     test('a new bot is not bound while pushes still go to the earlier callback', async () => {
@@ -377,6 +440,51 @@ describe('new bot secrets after a key change', () => {
         expect(entity(60).isBound).toBe(false);
         await connect(body.channel_api_key);
         expect((await bind(body.channel_api_key, 60)).status).toBe(200);
+    });
+});
+
+test.each([
+    ['/api/debug/dashboard-empty', (d) => d.channelAccounts],
+    ['/api/debug/a2a-loop-guard', (d) => d.channelAccounts.rows],
+])('%s shows no callback once the key that registered it has stopped', async (path, accounts) => {
+    accountInPools();
+    const hasCallback = async () => {
+        const res = await request(server).get(path).set('Host', 'localhost').query({ deviceId: DEVICE, deviceSecret: 's' });
+        expect(res.text).not.toContain(account.channel_api_key);
+        return accounts(res.body.diagnostics)[0].hasCallback;
+    };
+    await call('post', '/account/7/change-key');
+    expect(await hasCallback()).toBe(true);
+    account.previous_key_expires_at = Date.now() - 1;
+    expect(await hasCallback()).toBe(false);
+});
+
+describe('a bot restored from the trash', () => {
+    const restore = async (row) => {
+        db.getEntityTrashItem = jest.fn(async () => ({ id: 1, device_id: DEVICE, entity_id: 70, name: 'back', bot_secret: 'before', ...row }));
+        db.deleteEntityTrashItem = jest.fn();
+        app.devices[DEVICE].entities[70] = { entityId: 70, isBound: false };
+        const res = await request(server).post('/api/device/entity-trash/1/restore').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 70 });
+        expect(res.status).toBe(200);
+        return entity(70);
+    };
+
+    test('through a channel: is bound to its account again, with a new secret', async () => {
+        const restored = await restore({ binding_type: 'channel', channel_account_id: 7 });
+        expect(restored).toMatchObject({ isBound: true, bindingType: 'channel', channelAccountId: 7 });
+        expect(restored.botSecret).toMatch(/^[0-9a-f]{32}$/);
+        expect((await bind(OLD, 70)).body.botSecret).toBe(restored.botSecret);
+    });
+
+    test('through an account of another device: is not bound to it', async () => {
+        account.device_id = 'someone-else';
+        const restored = await restore({ binding_type: 'channel', channel_account_id: 7 });
+        expect(restored.channelAccountId).toBeUndefined();
+        expect(restored.botSecret).not.toBe('before');
+    });
+
+    test('of any other kind: keeps its secret', async () => {
+        expect((await restore({})).botSecret).toBe('before');
     });
 });
 

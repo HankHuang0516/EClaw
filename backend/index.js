@@ -51,7 +51,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
-const { waitsForNewKey } = require('./lib/channel-key');
+const { stepAfterKeyChange, withLiveCallback, CALLBACK_COLUMNS } = require('./lib/channel-key');
 const deviceSecretRotation = require('./device-secret-rotation');
 const sessionCutoff = require('./session-cutoff');
 const deviceSockets = require('./device-sockets');
@@ -3876,7 +3876,7 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
                 [deviceId]
             ),
             pool.query(
-                `SELECT id, status, callback_url, created_at, updated_at
+                `SELECT id, status, created_at, updated_at, ${CALLBACK_COLUMNS}
                  FROM channel_accounts WHERE device_id = $1 ORDER BY id ASC`,
                 [deviceId]
             ),
@@ -3963,7 +3963,7 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
                     })),
                 },
                 userAccounts: userRows.rows,
-                channelAccounts: channelRows.rows.map(r => ({
+                channelAccounts: channelRows.rows.map(withLiveCallback).map(r => ({
                     id: r.id,
                     status: r.status,
                     hasCallback: !!r.callback_url,
@@ -4792,7 +4792,7 @@ app.get('/api/debug/a2a-loop-guard', async (req, res) => {
                 [deviceId]
             ).catch(err => ({ rows: [], error: err.message })),
             pool.query(
-                `SELECT id, status, callback_url, updated_at
+                `SELECT id, status, updated_at, ${CALLBACK_COLUMNS}
                  FROM channel_accounts
                  WHERE device_id = $1
                  ORDER BY updated_at DESC NULLS LAST, id ASC`,
@@ -4904,7 +4904,7 @@ app.get('/api/debug/a2a-loop-guard', async (req, res) => {
                 channelAccounts: {
                     returned: channelRows.rows.length,
                     queryError: channelRows.error || null,
-                    rows: channelRows.rows.map(row => ({
+                    rows: channelRows.rows.map(withLiveCallback).map(row => ({
                         id: row.id,
                         status: row.status,
                         hasCallback: !!row.callback_url,
@@ -12987,6 +12987,10 @@ app.post('/api/device/entity-trash/:trashId/restore', async (req, res) => {
         if (!trashItem || trashItem.device_id !== deviceId) {
             return res.status(404).json({ success: false, error: 'Trash item not found or expired' });
         }
+        // A channel bot goes back to its account and gets a new secret there; the one
+        // it had may be from before a key change.
+        const isChannelBot = trashItem.binding_type === 'channel';
+        const channelAccount = isChannelBot ? await db.getChannelAccountById(trashItem.channel_account_id) : null;
 
         // Find target entity slot: explicit entityId, or first unbound slot, or create new
         let slotId;
@@ -13020,7 +13024,11 @@ app.post('/api/device/entity-trash/:trashId/restore', async (req, res) => {
         entity.state = trashItem.state || 'IDLE';
         entity.message = trashItem.message || '';
         entity.webhook = trashItem.webhook || null;
-        entity.botSecret = trashItem.bot_secret || `restored-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        entity.botSecret = isChannelBot ? generateBotSecret() : trashItem.bot_secret || `restored-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        if (channelAccount?.device_id === deviceId) {
+            entity.bindingType = 'channel';
+            entity.channelAccountId = channelAccount.id;
+        }
         entity.publicCode = trashItem.public_code || null;
         entity.xp = trashItem.xp || 0;
         entity.avatar = trashItem.avatar || null;
@@ -19237,11 +19245,16 @@ const refreshCooldowns = {};
 
 // The key goes along with a restart or repair request, so it is sent only to a
 // callback that was registered with that same key.
-const CHANNEL_KEY_CHANGED = {
-    success: false,
-    code: 'channel_key_changed',
-    error: 'The channel key was changed. Put the new key into the bot first.'
+const KEY_CHANGE_STEPS = {
+    channel_key_changed: 'The channel key was changed. Put the new key into the bot first.',
+    channel_restart_needed: 'The bot already uses the new key but has not connected again. Restart the bot.'
 };
+/** Answers with what the bot needs after a key change; false when it needs nothing. */
+function needsKeyChangeStep(res, account) {
+    const code = account && stepAfterKeyChange(account);
+    if (code) res.json({ success: false, code, error: KEY_CHANGE_STEPS[code] });
+    return !!code;
+}
 
 /**
  * POST /api/entity/refresh
@@ -19382,7 +19395,7 @@ app.post('/api/entity/refresh', async (req, res) => {
                 account = await db.getChannelAccountById(entity.channelAccountId);
             } catch { /* ignore */ }
 
-            if (account && waitsForNewKey(account)) return res.json(CHANNEL_KEY_CHANGED);
+            if (needsKeyChangeStep(res, account)) return;
             if (account && account.callback_url) {
                 // Derive restart URL from callback_url (e.g., https://a.eclawbot.com/eclaw-webhook → https://a.eclawbot.com/restart)
                 const restartUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/restart');
@@ -19533,7 +19546,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
     try {
         account = await db.getChannelAccountById(entity.channelAccountId);
     } catch { /* ignore */ }
-    if (account && waitsForNewKey(account)) return res.json(CHANNEL_KEY_CHANGED);
+    if (needsKeyChangeStep(res, account)) return;
     if (!account || !account.callback_url) {
         return res.json({ success: false, error: 'Channel callback URL not set', hint: 'Re-register the channel callback first.' });
     }

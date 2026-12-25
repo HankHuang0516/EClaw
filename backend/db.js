@@ -594,9 +594,11 @@ async function createTables() {
         // After a key change the previous key may still send messages until this moment
         await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS previous_key_sha256 TEXT`);
         await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS previous_key_expires_at BIGINT`);
-        // Which key registered the callback, and whether the bots still need new secrets after a key change
+        // Which key registered the callback. After a key change: the bot secrets from
+        // before it (hashes, each removed once renewed), and when the new key was first used.
         await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS callback_key_sha256 TEXT`);
-        await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS bot_secrets_pending BOOLEAN`);
+        await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS bot_secrets_to_renew JSONB`);
+        await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS key_used_at BIGINT`);
 
         await client.query(`
             CREATE TABLE IF NOT EXISTS skill_contributions (
@@ -684,6 +686,9 @@ async function createTables() {
         await client.query(`CREATE INDEX IF NOT EXISTS idx_entity_trash_expires ON entity_trash(expires_at)`);
         // Migration: add identity column to entity_trash for existing deployments
         await client.query(`ALTER TABLE entity_trash ADD COLUMN IF NOT EXISTS identity JSONB`);
+        // A restored channel bot is bound to its account again
+        await client.query(`ALTER TABLE entity_trash ADD COLUMN IF NOT EXISTS binding_type TEXT`);
+        await client.query(`ALTER TABLE entity_trash ADD COLUMN IF NOT EXISTS channel_account_id INTEGER`);
 
         // Pending cross-device messages (queued until email verification)
         await client.query(`
@@ -2008,11 +2013,12 @@ async function getChannelAccountByPreviousKey(apiKey) {
 /**
  * Give an account a new key; its id, callback and bound entities stay. The
  * previous key may send messages until previousKeyUntil (null: it stops now, and
- * so does the callback it registered).
+ * so does the callback it registered). botSecrets: hashes of the secrets the bots
+ * have now; each bot gets a new one when it binds with the new key.
  * Returns the updated row, or null when the account is not this device's or an
  * earlier previous key is still in use. Throws when the database fails.
  */
-async function changeChannelAccountKey(id, deviceId, { apiKey, apiSecret, previousKeyUntil }) {
+async function changeChannelAccountKey(id, deviceId, { apiKey, apiSecret, previousKeyUntil, botSecrets }) {
     const now = Date.now();
     const result = await pool.query(
         `UPDATE channel_accounts SET
@@ -2025,11 +2031,11 @@ async function changeChannelAccountKey(id, deviceId, { apiKey, apiSecret, previo
              callback_token = CASE WHEN $5::bigint IS NOT NULL THEN callback_token END,
              callback_username = CASE WHEN $5::bigint IS NOT NULL THEN callback_username END,
              callback_password = CASE WHEN $5::bigint IS NOT NULL THEN callback_password END,
-             channel_api_key = $3, channel_api_secret = $4, bot_secrets_pending = TRUE, updated_at = $6
+             channel_api_key = $3, channel_api_secret = $4, bot_secrets_to_renew = $7, key_used_at = NULL, updated_at = $6
          WHERE id = $1 AND device_id = $2
            AND (previous_key_expires_at IS NULL OR previous_key_expires_at <= $6)
          RETURNING *`,
-        [id, deviceId, apiKey, apiSecret, previousKeyUntil, now]
+        [id, deviceId, apiKey, apiSecret, previousKeyUntil, now, JSON.stringify(botSecrets)]
     );
     return result.rows[0] || null;
 }
@@ -2054,23 +2060,31 @@ async function endPreviousChannelKey(id, deviceId) {
     return true;
 }
 
+/** Remember that the key from the last change is in use. */
+async function markChannelKeyUsed({ id, channel_api_key }) {
+    await pool.query(
+        'UPDATE channel_accounts SET key_used_at = $3 WHERE id = $1 AND channel_api_key = $2 AND key_used_at IS NULL',
+        [id, channel_api_key, Date.now()]
+    );
+}
+
 /**
- * Store new secrets (entityId -> secret) for the bots of an account, once per key
- * change. Returns false when that is already done or the key is no longer current;
+ * Store a new secret for one bot whose secret (earlier: its hash) is from before the
+ * key change. Returns false when that is already done or the key is no longer current;
  * throws, with nothing stored, when the database fails.
  */
-async function renewChannelBotSecrets({ id, device_id, channel_api_key }, secrets) {
+async function renewChannelBotSecret({ id, device_id, channel_api_key }, entityId, { earlier, secret }) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
         // Same lock order as saveDeviceData: the device first.
         await client.query('SELECT 1 FROM devices WHERE device_id = $1 FOR UPDATE', [device_id]);
         const claimed = await client.query(
-            `UPDATE channel_accounts SET bot_secrets_pending = FALSE
-             WHERE id = $1 AND channel_api_key = $2 AND bot_secrets_pending`,
-            [id, channel_api_key]
+            `UPDATE channel_accounts SET bot_secrets_to_renew = bot_secrets_to_renew - $3::text
+             WHERE id = $1 AND channel_api_key = $2 AND bot_secrets_to_renew ? $3::text`,
+            [id, channel_api_key, earlier]
         );
-        for (const [entityId, secret] of claimed.rowCount ? Object.entries(secrets) : []) {
+        if (claimed.rowCount) {
             await client.query('UPDATE entities SET bot_secret = $3 WHERE device_id = $1 AND entity_id = $2', [device_id, entityId, secret]);
         }
         await client.query('COMMIT');
@@ -2333,8 +2347,8 @@ async function getApprovedRuleContributions() {
 async function saveEntityToTrash(deviceId, entityId, entityData) {
     if (!pool) return;
     await pool.query(
-        `INSERT INTO entity_trash (device_id, entity_id, character, name, state, message, webhook, bot_secret, public_code, xp, avatar, agent_card, identity, encryption_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+        `INSERT INTO entity_trash (device_id, entity_id, character, name, state, message, webhook, bot_secret, public_code, xp, avatar, agent_card, identity, encryption_status, binding_type, channel_account_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
         [deviceId, entityId,
          entityData.character || null,
          entityData.name || null,
@@ -2347,7 +2361,9 @@ async function saveEntityToTrash(deviceId, entityId, entityData) {
          entityData.avatar || null,
          entityData.agentCard ? JSON.stringify(entityData.agentCard) : null,
          entityData.identity ? JSON.stringify(entityData.identity) : null,
-         entityData.encryptionStatus || null]
+         entityData.encryptionStatus || null,
+         entityData.bindingType || null,
+         entityData.channelAccountId || null]
     );
 }
 
@@ -2977,7 +2993,8 @@ module.exports = {
     endPreviousChannelKey,
     getChannelAccountByDevice,
     deleteChannelAccount,
-    renewChannelBotSecrets,
+    markChannelKeyUsed,
+    renewChannelBotSecret,
     updateChannelCallback,
     updateChannelE2eeCapable,
     clearChannelCallback,
