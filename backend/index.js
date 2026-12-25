@@ -3877,7 +3877,6 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
             userRows,
             channelRows,
             trashRows,
-            logRows,
             chatRows,
         ] = pool ? await Promise.all([
             pool.query(
@@ -3901,18 +3900,12 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
                 [deviceId]
             ).catch(err => ({ rows: [{ error: err.message }] })),
             pool.query(
-                `SELECT level, category, message, entity_id, created_at, metadata
-                 FROM server_logs WHERE device_id = $1
-                 ORDER BY created_at DESC LIMIT 20`,
-                [deviceId]
-            ).catch(err => ({ rows: [{ error: err.message }] })),
-            pool.query(
                 `SELECT source, entity_id, COUNT(*)::int AS count, MAX(created_at) AS latest
                  FROM chat_messages WHERE device_id = $1
                  GROUP BY source, entity_id ORDER BY latest DESC NULLS LAST LIMIT 20`,
                 [deviceId]
             ).catch(err => ({ rows: [{ error: err.message }] })),
-        ]) : [{ rows: [] }, { rows: [] }, { rows: [] }, { rows: [] }, { rows: [] }, { rows: [] }];
+        ]) : [{ rows: [] }, { rows: [] }, { rows: [] }, { rows: [] }, { rows: [] }];
 
         const memEntities = memDevice?.entities || {};
         const memEntityRows = Object.keys(memEntities).map(Number).sort((a, b) => a - b).map(id => {
@@ -3988,7 +3981,6 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
                 })),
                 entityTrashRecent: trashRows.rows,
                 chatMessageSummary: chatRows.rows,
-                recentServerLogs: logRows.rows,
             },
         });
     } catch (err) {
@@ -21617,7 +21609,7 @@ async function commanderForwardFallback(entity, deviceId, message, opts = {}) {
         const prefix = `${ORG_FWD_PREFIX} from #${entity.entityId}] `;
         const fwdMsg = prefix + message;
         console.log(`[OrgChart] Commander-forward fallback #${entity.entityId} -> #${commanderId} (no org chart)`);
-        serverLog('info', 'org_forward_fallback', `#${entity.entityId} -> #${commanderId} (commander fallback): "${fwdMsg.slice(0, 80)}"`, { deviceId, entityId: entity.entityId });
+        serverLog('info', 'org_forward_fallback', `#${entity.entityId} -> #${commanderId} (commander fallback): "${entity.rental_status === 'leased_out' ? RENTAL_REPLY : fwdMsg.slice(0, 80)}"`, { deviceId, entityId: entity.entityId });
 
         // Silent push — same delivery as the normal superior-forward (no
         // saveChatMessage → no duplicate chat bubble).
@@ -21640,7 +21632,7 @@ async function orgChartForward(entity, deviceId, message, opts = {}) {
     // dashboard can show the user what was filtered (instead of a silent drop).
     const lowSignalReason = classifyLowSignalFwd(message);
     if (lowSignalReason) {
-        serverLog('info', 'org_forward_skip', `#${entity.entityId} suppressed low-signal fwd (${lowSignalReason}): "${String(message).trim().slice(0, 60)}"`, { deviceId, entityId: entity.entityId });
+        serverLog('info', 'org_forward_skip', `#${entity.entityId} suppressed low-signal fwd (${lowSignalReason}): "${entity.rental_status === 'leased_out' ? RENTAL_REPLY : String(message).trim().slice(0, 60)}"`, { deviceId, entityId: entity.entityId });
         recordSuppressedForward(deviceId, {
             fromEntityId: opts.fromEntityId != null ? opts.fromEntityId : (entity.entityId != null ? entity.entityId : null),
             reason: lowSignalReason,
@@ -21763,7 +21755,7 @@ async function orgChartForward(entity, deviceId, message, opts = {}) {
         if (shouldForward) {
             const fwdMsg = prefix + message;
             console.log(`[OrgChart] Silent forward #${entity.entityId} -> #${superiorId}`);
-            serverLog('info', 'org_forward', `#${entity.entityId} -> #${superiorId}: "${fwdMsg.slice(0, 80)}"`, { deviceId, entityId: entity.entityId });
+            serverLog('info', 'org_forward', `#${entity.entityId} -> #${superiorId}: "${entity.rental_status === 'leased_out' ? RENTAL_REPLY : fwdMsg.slice(0, 80)}"`, { deviceId, entityId: entity.entityId });
 
             // Silent push — NO saveChatMessage. The forwarded message goes directly
             // to the superior bot via push only, without creating a chat bubble.
@@ -24204,7 +24196,8 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
     // Guard: coerce null/undefined text to empty string to avoid NOT NULL constraint violation
     if (text == null) text = '';
     mediaUrl = createChatUploads.plain(mediaUrl);
-    const textPreview = String(text).slice(0, 120);
+    const rentedOut = devices[deviceId]?.entities?.[entityId]?.rental_status === 'leased_out';
+    const textPreview = rentedOut ? RENTAL_REPLY : String(text).slice(0, 120);
     try {
         // Dedup: skip if the same BOT message was already saved recently
         // Bot dedup: prevents echo when bot calls multiple endpoints (broadcast + sync-message + transform)

@@ -34,6 +34,13 @@ describe('other devices', () => {
     it('are not in the details of a line either', () => {
         const [line] = ownLogLines([row('delivered', 'cross_speak_push', { metadata: { targetDeviceId: OTHER, senderDeviceId: OTHER, deviceId: OWN, mode: 'channel' } })], { deviceId: OWN, devices, rentals: [] });
         expect(line.metadata).toEqual({ deviceId: OWN, mode: 'channel' });
+        const [saved] = ownLogLines([row('saved', 'chat_save', { metadata: { source: `xdevice:${OTHER}:owner->abc123`, tried: [{ to: OTHER, senderDeviceId: OTHER }], count: 2, ok: true, none: null } })], { deviceId: OWN, devices, rentals: [] });
+        expect(saved.metadata).toEqual({ source: 'xdevice:(other device):owner->abc123', tried: [{ to: '(other device)' }], count: 2, ok: true, none: null });
+    });
+
+    it('are not named once they are gone from the server', () => {
+        expect(read(row('source="xdevice:gone-device-9:owner->abc123"'))).toEqual(['source="xdevice:(other device):owner->abc123"']);
+        expect(read(row(`source="xdevice:${OWN}:owner->abc123"`))).toEqual([`source="xdevice:${OWN}:owner->abc123"`]);
     });
 
     it('a failed delivery says that it failed', () => {
@@ -49,6 +56,19 @@ describe('a rented entity', () => {
         expect(read(reply(), [rental])).toEqual([`IDLE: ${RENTAL_REPLY}`]);
         const a2a = row('[A2A_BOT_REPLY] Entity 2 responded via transform after A2A from entity:3: "text of the reply" | mqLen=1', 'speakto_push');
         expect(read(a2a, [rental])[0]).not.toContain('text of the reply');
+    });
+
+    it.each([
+        ['chat_save', '[CHAT_SAVE_OK] id=5 entity_id=2 source="Example" preview="text of the "reply"\nsecond line"'],
+        ['org_forward', '#2 -> #1: "[ORG_FWD from #2] text of the reply"'],
+        ['org_forward_skip', '#2 suppressed low-signal fwd (short): "text of the reply"'],
+        ['org_forward_fallback', '#2 -> #1 (commander fallback): "text of the reply"'],
+    ])('keeps where a reply went and leaves out its text: %s', (category, message) => {
+        const [during] = read(row(message, category), [rental]);
+        expect(during).toContain(RENTAL_REPLY);
+        expect(during).not.toMatch(/text of the|second line/);
+        expect(during.slice(0, 5)).toBe(message.slice(0, 5));
+        expect(read(row(message, category))).toEqual([message]);
     });
 
     it('shows its own replies before, after, and of another entity', () => {
@@ -105,6 +125,7 @@ describe('POST /api/transform', () => {
     const send = body => request(server).post('/api/transform').set('Host', 'localhost').send({ deviceId: OWN, entityId: 0, botSecret, state: 'IDLE', ...body });
     const logged = () => pools.flatMap(pool => pool.query.mock.calls)
         .filter(([sql, params]) => /INSERT INTO server_logs/.test(sql) && params[1] === 'transform').map(([, params]) => params[2]);
+    const everyLine = () => JSON.stringify(pools.flatMap(pool => pool.query.mock.calls).filter(([sql]) => /INSERT INTO server_logs/.test(sql)));
 
     beforeAll(async () => {
         app = require('../../index');
@@ -131,7 +152,7 @@ describe('POST /api/transform', () => {
         entity.rental_status = null;
         expect((await send({ state: 'BUSY' })).status).toBe(200);
         expect(logged()[0]).toBe(`IDLE: ${RENTAL_REPLY}`);
-        expect(logged().join('\n')).not.toContain('reply to the renter');
+        expect(everyLine()).not.toContain('reply to the renter');
     });
 
     it('a reply through POST /api/channel/message is logged in the same way', async () => {
@@ -146,5 +167,7 @@ describe('POST /api/transform', () => {
         expect((await sendChannel('reply to the renter')).status).toBe(200);
         entity.rental_status = null;
         expect(logged()).toEqual(['IDLE: own reply', `IDLE: ${RENTAL_REPLY}`]);
+        expect(everyLine()).toContain('preview=\\"own reply');
+        expect(everyLine()).not.toContain('reply to the renter');
     });
 });
