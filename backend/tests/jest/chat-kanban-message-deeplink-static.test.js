@@ -31,7 +31,7 @@ describe('chat message deep-link plumbing', () => {
         expect(kanbanHtml).toContain("'/portal/chat.html?messageId=' + encodeURIComponent(messageId)");
         expect(kanbanHtml).toContain('messageId: getCardChatAnchorMessageId(card)');
         expect(kanbanHtml).toContain("extractKanbanChatMessageId(c.text || '') || getCardChatAnchorMessageId(card)");
-        expect(kanbanHtml).toContain("const pinPayload = JSON.stringify({ src: '留言 · ' + cardTitle, sender: name, text: c.text || '', messageId })");
+        expect(kanbanHtml).toContain("const pinPayload = JSON.stringify({ src: t('kb_tab_comments', 'Comments') + ' · ' + cardTitle, sender: name, text: c.text || '', messageId })");
     });
 
     test('chat page opens messageId deep-links from query, quotes, and native intents', () => {

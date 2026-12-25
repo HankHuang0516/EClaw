@@ -1,0 +1,79 @@
+/**
+ * The board speaks the reader's language: every word it shows comes from i18n.js, in all 15 languages.
+ */
+const fs = require('fs');
+const path = require('path');
+const espree = require('espree');
+const { TRANSLATIONS } = require('./helpers/load-i18n')();
+
+const page = fs.readFileSync(path.join(__dirname, '../../public/portal/kanban.html'), 'utf8');
+const LANGUAGES = ['en', 'zh', 'zh-CN', 'ja', 'ko', 'th', 'vi', 'id', 'fr', 'es', 'de', 'pt', 'ms', 'hi', 'ar'];
+const WORD = /\p{Script=Han}|[A-Za-z]{2,}/u;
+const SHOWN_ATTRIBUTES = ['title', 'placeholder', 'aria-label', 'alt'];
+const lineOf = (index) => page.slice(0, index).split('\n').length;
+
+/** Words between tags and in shown attributes that nothing translates. */
+function untranslated(html) {
+    const found = [];
+    for (const [, tag, attributes, text] of html.matchAll(/<(\w+)((?:"[^"]*"|'[^']*'|[^>"'])*)>([^<]*)/g)) {
+        if (['script', 'style', 'code'].includes(tag)) continue;
+        if (WORD.test(text.replace(/&\w+;/g, '')) && !/data-i18n=/.test(attributes)) found.push(text.trim());
+        for (const name of SHOWN_ATTRIBUTES) {
+            const value = attributes.match(new RegExp(`(?<![\\w-])${name}="([^"]*)"`));
+            if (value && WORD.test(value[1]) && !new RegExp(`data-i18n-${name === 'aria-label' ? '(aria-label|title)' : name}=`).test(attributes)) found.push(`${name}: ${value[1]}`);
+        }
+    }
+    return found;
+}
+const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+
+test('the fixed part of the page has a translation for every word', () => {
+    const fixed = page.slice(page.indexOf('<body'), page.indexOf('<script src="shared/api.js">')).replace(/<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, '');
+    // Names of time zones are the same everywhere.
+    expect(untranslated(fixed).filter(text => !/^\w+\/\w+ \(UTC|^UTC$/.test(text))).toEqual([]);
+});
+
+test('what the page draws and announces later is translated too', () => {
+    const found = [];
+    const announced = ['showToast', 'showUndoToast', 'alert', 'confirm', 'prompt', 'eclawShowFloatToast'];
+    const texts = (node) => !node ? [] : node.type === 'Literal' ? [String(node.value)]
+        : node.type === 'BinaryExpression' ? [...texts(node.left), ...texts(node.right)]
+            : node.type === 'TemplateLiteral' ? node.quasis.map(q => q.value.cooked)
+                : node.type === 'LogicalExpression' ? texts(node.right)
+                    : node.type === 'ConditionalExpression' ? [...texts(node.consequent), ...texts(node.alternate)] : [];
+    const visit = (node, line) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) return node.forEach(child => visit(child, line));
+        const add = (words) => words.forEach(w => found.push(`${line + node.loc.start.line - 1}: ${w}`));
+        if (node.type === 'CallExpression' && announced.includes(node.callee.name)) add(texts(node.arguments[0]).filter(text => WORD.test(text)));
+        if (node.type === 'AssignmentExpression' && ['textContent', 'innerText', 'title', 'placeholder'].includes(node.left.property?.name)) {
+            add(texts(node.right).filter(text => WORD.test(text)));
+        }
+        if (node.type === 'Literal' && typeof node.value === 'string' && /<\w/.test(node.value)) add(untranslated(node.value));
+        // ${…} may hold quotes and tags of its own, which are visited by themselves
+        if (node.type === 'TemplateLiteral') add(untranslated(node.quasis.map(q => q.value.cooked).join('§')));
+        for (const key of Object.keys(node)) if (!['type', 'loc'].includes(key)) visit(node[key], line);
+    };
+    for (const script of scripts) visit(espree.parse(script[1], { ecmaVersion: 'latest', loc: true }).body, lineOf(script.index));
+    // Marked for translation in the row itself, and "cron" is the name of the thing.
+    expect(found.filter(text => !/§ &nbsp;|cron: $/.test(text))).toEqual([]);
+});
+
+test('every entry the page asks for exists in all 15 languages', () => {
+    const code = page.replace(/\/\*[\s\S]*?\*\//g, '');
+    const keys = new Set([
+        ...[...code.matchAll(/(?<![\w.])(?:i18n\.)?t\(\s*'([\w.-]+)'\s*[,)]/g)].map(m => m[1]),
+        ...[...code.matchAll(/data-i18n(?:-[a-z-]+)?="([\w.-]+)"/g)].map(m => m[1]),
+        ...Object.values(require('../../public/shared/kanban-status').STATUS_I18N_KEYS),
+        ...['related', 'references', 'duplicates', 'causes', 'supports', 'contradicts'].map(type => 'kb_rel_' + type),
+    ]);
+    expect(keys.size).toBeGreaterThan(200);
+    expect([...keys].flatMap(key => LANGUAGES.filter(lang => !TRANSLATIONS[lang][key]).map(lang => `${lang} ${key}`))).toEqual([]);
+});
+
+test('the page asks the dictionary, and only falls back to its own words', () => {
+    const start = page.indexOf('function t(key, fallback)');
+    const t = new Function('i18n', `${page.slice(start, page.indexOf('\n        }', start) + 10)}; return t;`)({ t: (key, fallback) => ({ known: '已知' })[key] ?? fallback });
+    expect(t('known', 'Known')).toBe('已知');
+    expect(t('unknown', 'Unknown')).toBe('Unknown');
+});

@@ -9,7 +9,7 @@ const kanbanHtml = fs.readFileSync(path.join(ROOT, 'public', 'portal', 'kanban.h
 describe('kanban automation dispatch mode UX', () => {
     test('create automation form exposes idle_only dispatch mode', () => {
         expect(kanbanHtml).toContain('id="newDispatchMode"');
-        expect(kanbanHtml).toContain('<option value="idle_only">Idle only</option>');
+        expect(kanbanHtml).toContain('<option value="idle_only" data-i18n="kb_dispatch_idle">Idle only</option>');
         expect(kanbanHtml).toMatch(/body\.dispatchMode\s*=\s*document\.getElementById\('newDispatchMode'\)\.value === 'idle_only'/);
     });
 
@@ -20,7 +20,7 @@ describe('kanban automation dispatch mode UX', () => {
     });
 
     test('card detail displays dispatch mode state', () => {
-        expect(kanbanHtml).toContain('🚦 dispatch: <code>${dispatchLabel}</code>');
+        expect(kanbanHtml).toContain("🚦 ${t('kb_dispatch_mode', 'Dispatch Mode')}: ${dispatchLabel(card.dispatchMode)}");
     });
 
     test('schedule tab exposes dispatch mode control', () => {
@@ -29,7 +29,7 @@ describe('kanban automation dispatch mode UX', () => {
     });
 
     test('automation list and timeline surface dispatch mode without opening edit form', () => {
-        expect(kanbanHtml).toContain('🚦 ${c.dispatchMode');
-        expect(kanbanHtml).toContain('🚦 ${dispatchMode}');
+        expect(kanbanHtml).toContain('🚦 ${dispatchLabel(c.dispatchMode)}');
+        expect(kanbanHtml).toContain('🚦 ${dispatchLabel(dispatchMode)}');
     });
 });
