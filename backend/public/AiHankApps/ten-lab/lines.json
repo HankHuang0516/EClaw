@@ -60,6 +60,7 @@
   {
    "id": "correct",
    "text": "答對了，你真棒！",
+   "unused": "念到「答對」，但遊戲沒有問答案，先不播，等老師重錄",
    "file": "voice/correct.mp3",
    "sha256": "653a14c77859c3ca"
   },
@@ -114,6 +115,7 @@
   {
    "id": "challenge",
    "text": "限時挑戰開始，一分鐘能答對幾題？",
+   "unused": "念到「答對」，但遊戲沒有問答案，先不播，等老師重錄",
    "file": "voice/challenge.mp3",
    "sha256": "e69909855903e3b5"
   },

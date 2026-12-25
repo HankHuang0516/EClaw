@@ -21,6 +21,8 @@ function makeRound(level,rng){
   }
   return round;
 }
+/* 這個遊戲沒有問孩子答案：圓點湊滿十，答案就自己出現。數得到的只有「完成幾題、按幾次提示、老師陪做幾題」（同一題按 3 次提示老師會陪做一顆），
+   畫面和配音都不可以寫成答對。程式和存檔裡的 correct／c＝不用老師陪做就湊滿的題數，只拿來給星星；errors.split＝按提示的次數（舊存檔的欄位名稱，沿用）。 */
 function starsFor(correct,total){const r=total?correct/total:0;return r>=0.9?3:r>=0.7?2:1;}
 /* 玩到一半的那一輪：從瀏覽器存檔讀回來，先確認每一欄都合理才接著玩，不合理就當作沒有。 */
 function validCur(c){
@@ -29,6 +31,7 @@ function validCur(c){
   const pool=new Set(questionPool(c.level).map(q=>q.a+'+'+q.b)),n=v=>Number.isInteger(v)&&v>=0;
   if(!c.round.every(q=>q&&pool.has(q.a+'+'+q.b)))return null;
   if(!n(c.idx)||c.idx>=c.round.length||!n(c.correct)||!n(c.hints)||!n(c.placed)||c.placed>10-c.round[c.idx].a%10)return null;
+  if(![c.solved,c.used].every(v=>v===undefined||n(v)))return null;
   if(c.mode==='challenge'&&!(c.left>0&&c.left<=60000))return null;
   return c;
 }
@@ -38,7 +41,8 @@ if(typeof document!=='undefined'){
 const $=id=>document.getElementById(id);
 const store={load(){try{return JSON.parse(localStorage.getItem('ten-lab-v1'))||{}}catch(e){return{}}},save(s){try{localStorage.setItem('ten-lab-v1',JSON.stringify(s))}catch(e){}}};
 let S=Object.assign({rounds:{1:0,2:0},best:{1:0,2:0},challengeOpen:false,stats:{played:0,correct:0,byLevel:{1:{p:0,c:0},2:{p:0,c:0}},errors:{need:0,split:0,rest:0,carry:0},days:{}}},store.load());
-let level=1,round=[],idx=0,placed=0,hints=0,correct=0,mode='round',deadline=0,timerId=null,done=false;
+let level=1,round=[],idx=0,placed=0,hints=0,correct=0,solved=0,used=0,mode='round',deadline=0,timerId=null,done=false;
+/* solved、used：這一輪完成的題數、按提示的次數 */
 let at='home',homeY=0,turn=0,hasResult=false;/* turn：換題或離開就加一，之前排的動畫和配音不再執行 */
 /* 配音佇列：同一時間只播一句，播完（或缺檔）才播下一句；使用者按任何東西先停掉目前這句與佇列。 */
 const VOICE_V='1224';/* 換配音就改這個：檔案還沒上時的 404 會被瀏覽器記 4 小時 */
@@ -73,7 +77,7 @@ function goBack(){
   if(history.state&&history.state.tenLab)history.back();else toHome();
 }
 function toHome(){stopVoice();leaveGame();show('home');refreshHome();}
-function saveCur(){S.cur={mode,level,round,idx,correct,placed,hints,left:mode==='challenge'?Math.max(0,deadline-Date.now()):0};store.save(S);}
+function saveCur(){S.cur={mode,level,round,idx,correct,solved,used,placed,hints,left:mode==='challenge'?Math.max(0,deadline-Date.now()):0};store.save(S);}
 function leaveGame(){if(at!=='game')return;saveCur();clearInterval(timerId);turn++;}
 window.addEventListener('popstate',e=>{
   const id=e.state&&e.state.tenLab;
@@ -99,7 +103,7 @@ function confetti(el){
 }
 function refreshHome(){
   $('challengeBtn').disabled=!S.challengeOpen;
-  $('challengeNote').textContent=S.challengeOpen?'60 秒':'學會後打開';
+  $('challengeNote').textContent=S.challengeOpen?'60 秒':'玩一輪、少按提示就打開';
   const c=validCur(S.cur),re=$('resumeBtn'),st=$('startBtn');
   re.hidden=!c;
   if(c)re.textContent=c.mode==='challenge'?`繼續挑戰（還剩 ${Math.ceil(c.left/1000)} 秒）`:`繼續玩（${c.level===1?'一':'二'}年級第 ${c.idx+1} 題）`;
@@ -109,16 +113,18 @@ function refreshHome(){
 function setLevel(n){level=n;document.querySelectorAll('.level').forEach(x=>{const on=+x.dataset.level===n;x.classList.toggle('selected',on);x.setAttribute('aria-checked',on)});}
 document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{setLevel(+b.dataset.level);say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，滿十要進位。');});
 function start(m){
-  mode=m;round=makeRound(level);idx=0;correct=0;enter('game');clearInterval(timerId);
-  if(mode==='challenge'){say('challenge','限時挑戰開始，一分鐘能答對幾題？');runTimer(60000);}
-  else say('start','開始玩！');
+  mode=m;round=makeRound(level);idx=0;correct=0;solved=0;used=0;enter('game');clearInterval(timerId);
+  if(mode==='challenge')runTimer(60000);
+  say('start','開始玩！');
   renderQ();
 }
-/* 接著上次那一題：題目、已放的圓點、答對數、挑戰剩下的秒數都照離開時的樣子。 */
+/* 接著上次那一題：題目、已放的圓點、完成的題數、挑戰剩下的秒數都照離開時的樣子。 */
 function resume(){
   const c=validCur(S.cur);if(!c)return;
   if(at!=='game')show('game');
   mode=c.mode;setLevel(c.level);round=c.round;idx=c.idx;correct=c.correct;clearInterval(timerId);
+  /* 12/25 以前的存檔沒有這兩欄，用題號和這一題的提示次數補 */
+  solved=c.solved??Math.max(correct,idx+(c.placed===10-q().a%10?1:0));used=c.used??c.hints;
   if(mode==='challenge')runTimer(c.left);
   renderQ(c);
 }
@@ -139,6 +145,12 @@ function renderQ(from){
   const frame=$('frame');frame.innerHTML='';
   for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell'+(i>=a%10?' empty':'');c.dataset.i=i;
     if(i<a%10)c.appendChild(bead('blue'));else c.textContent='?';frame.appendChild(c);}
+  /* 二年級：原本就有的幾個十先擺在十格框旁邊，孩子才看得出 49 是 4 個十和 9 個一 */
+  const tens=Math.floor(a/10);
+  $('numRow').classList.toggle('withTens',tens>0);
+  ['tensNow','tensLabel','onesLabel'].forEach(id=>{$(id).hidden=!tens;});
+  $('tensNow').innerHTML='';addBars($('tensNow'),tens);
+  $('tensLabel').textContent=`${tens} 個十`;$('onesLabel').textContent=`${a%10} 個一`;
   const tray=$('tray');tray.innerHTML='';
   for(let i=0;i<b;i++)tray.appendChild(makeDot());
   const back=from?from.placed:0;
@@ -149,11 +161,12 @@ function renderQ(from){
   say(`q-${a}-${b}`,'把圓點拖進十格框，湊滿 10！');
   if(idx===0)say('drag');   // 只念出來：「或點一下」畫面上已經寫在圓點旁邊，不再重複
 }
+function addBars(el,n){for(let i=0;i<n;i++){const bar=document.createElement('div');bar.className='bar';el.appendChild(bar);}}
 function makeDot(){
   const d=document.createElement('button');d.className='dot orange';d.setAttribute('aria-label','圓點，點一下放進十格框');
   let dragged=false;
   d.onclick=()=>{if(dragged){dragged=false;return;}if(d.parentElement.id==='tray')place(d);else unplace(d);};
-  d.onpointerdown=e=>{if(d.parentElement.id!=='tray'||done)return;e.preventDefault();d.setPointerCapture(e.pointerId);
+  d.onpointerdown=e=>{dragged=false;if(d.parentElement.id!=='tray'||done)return;e.preventDefault();d.setPointerCapture(e.pointerId);
     const move=ev=>{if(Math.abs(ev.clientX-e.clientX)+Math.abs(ev.clientY-e.clientY)>8)dragged=true;
       d.style.transform=`translate(${ev.clientX-e.clientX}px,${ev.clientY-e.clientY}px)`;d.style.zIndex=5;};
     const up=ev=>{d.removeEventListener('pointermove',move);d.removeEventListener('pointerup',up);d.style.transform='';d.style.zIndex='';
@@ -186,7 +199,7 @@ function synthesize(){
   done=true;const total=q().a+q().b,mine=turn;
   $('needText').textContent='湊滿 10 了！';
   [...$('frame').querySelectorAll('.dot')].forEach(d=>{d.classList.remove('blue','orange');d.classList.add('green');});
-  const counted=hints<3;if(counted)correct++;
+  const counted=hints<3;solved++;if(counted)correct++;
   S.stats.played++;S.stats.byLevel[level].p++;if(counted){S.stats.correct++;S.stats.byLevel[level].c++;}
   const day=new Date().toISOString().slice(0,10);S.stats.days[day]=(S.stats.days[day]||0)+1;
   say('full','湊滿十了！十個一，合成一根十棒。');
@@ -195,7 +208,6 @@ function synthesize(){
     showDone();
     say('carry','十棒飛到十位。');
     say(`sum-${total}`,`答案是 ${total}。`);
-    say('correct','答對了，你真棒！');
   },950);
 }
 function stars(){$('score').textContent='★'.repeat(Math.min(3,correct))+'☆'.repeat(3-Math.min(3,correct));}
@@ -205,7 +217,7 @@ function showDone(){
     const df=$('doneFrame');df.innerHTML='';
     for(let i=0;i<10;i++){const c=document.createElement('div');c.className='cell';c.appendChild(bead('green'));df.appendChild(c);}
     const bars=$('tensBars');bars.innerHTML='';
-    for(let i=0;i<Math.floor(a/10);i++){const bar=document.createElement('div');bar.className='bar';bars.appendChild(bar);}
+    addBars(bars,Math.floor(a/10));
     const nb=document.createElement('div');nb.className='bar new';nb.setAttribute('aria-label','新合成的十棒，十格');bars.appendChild(nb);
     const ones=$('onesRest');ones.innerHTML='';
     for(let i=0;i<rest;i++)ones.appendChild(bead('orange'));
@@ -213,7 +225,7 @@ function showDone(){
     confetti($('confetti'));stars();
 }
 function hint(){
-  if(done)return;hints++;S.stats.errors.split=(S.stats.errors.split||0)+1;saveCur();
+  if(done)return;hints++;used++;S.stats.errors.split=(S.stats.errors.split||0)+1;saveCur();
   const{a,b}=q(),need=10-a%10,rest=b-need;
   if(hints===1){say('hint','看看空格，還差幾個？');say('need','先把十格框湊滿，還差幾個？');
     if(need-placed>0)say(`need-${need-placed}`,`還差 ${need-placed} 個。`);replay();}
@@ -232,12 +244,12 @@ $('nextBtn').onclick=()=>{say('next','下一題。');idx++;
   else renderQ();};
 function finish(challenge){
   clearInterval(timerId);turn++;S.cur=null;hasResult=true;enter('result');confetti($('confetti2'));store.save(S);
-  if(challenge){$('resultTitle').textContent='時間到，挑戰完成！';$('stars').textContent='★';$('resultText').textContent=`60 秒答對 ${correct} 題。`;say('challenge-done','時間到，挑戰完成！');return;}
-  const st=starsFor(correct,10);
+  if(challenge){$('resultTitle').textContent='時間到，挑戰完成！';$('stars').textContent='★';$('resultText').textContent=`60 秒完成 ${solved} 題，按提示 ${used} 次。`;say('challenge-done','時間到，挑戰完成！');return;}
+  const st=starsFor(correct,solved);
   S.rounds[level]++;S.best[level]=Math.max(S.best[level],st);
   if(correct>=8)S.challengeOpen=true;store.save(S);
   $('resultTitle').textContent='這一輪完成了！';$('stars').textContent='★'.repeat(st)+'☆'.repeat(3-st);
-  $('resultText').textContent=`答對 ${correct} / 10 題，拿到 ${st} 顆星。`+(S.challengeOpen?'限時挑戰打開了！':'');
+  $('resultText').textContent=`完成 ${solved} 題，按提示 ${used} 次。\n老師陪做 ${solved-correct} 題，拿到 ${st} 顆星。`+(S.challengeOpen?'\n限時挑戰打開了！':'');
   say('round-done','這一輪完成了，看看你拿到幾顆星星！');
   say('stars'+st,['','一顆星星，完成就是進步！','兩顆星，做得很好！','三顆星，太厲害了！'][st]);
 }
@@ -248,9 +260,9 @@ $('resumeBtn').onclick=()=>{enter('game');resume();};
 $('homeBtn').onclick=$('backBtn').onclick=$('parentBackBtn').onclick=goBack;
 $('parentBtn').onclick=()=>{enter('parent');renderParent();say('parent','家長紀錄。');};
 function renderParent(){
-  const s=S.stats,acc=s.played?Math.round(100*s.correct/s.played):0;
+  const s=S.stats;
   const days=Object.keys(s.days).filter(d=>Date.now()-new Date(d)<7*864e5);
-  $('parentStats').innerHTML=`玩了 ${s.played} 題，答對 ${s.correct} 題（${acc}%）<br>一年級：${s.byLevel[1].c}/${s.byLevel[1].p}　二年級：${s.byLevel[2].c}/${s.byLevel[2].p}<br>完成輪數：一年級 ${S.rounds[1]} 輪、二年級 ${S.rounds[2]} 輪<br>常錯：還差幾 ${s.errors.need||0} 次、分成 ${s.errors.split||0} 次<br>最近 7 天練習 ${days.length} 天`;
+  $('parentStats').innerHTML=`完成 ${s.played} 題<br>一年級 ${s.byLevel[1].p} 題、二年級 ${s.byLevel[2].p} 題<br>完成輪數：一年級 ${S.rounds[1]} 輪、二年級 ${S.rounds[2]} 輪<br>按提示 ${s.errors.split||0} 次，老師陪做 ${s.played-s.correct} 題<br>最近 7 天練習 ${days.length} 天`;
 }
 let clearTimer=null;
 $('clearBtn').addEventListener('pointerdown',()=>{clearTimer=setTimeout(()=>{localStorage.removeItem('ten-lab-v1');location.reload();},1200);});
