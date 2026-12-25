@@ -1115,7 +1115,7 @@
       // 頁尾日期取資料核對日與本頁修訂日較新者（#1037：只看核對日會停在 12/24，看起來像沒維護）
       const latestCheck = Math.max(Date.parse('2026-12-25T00:00:00+08:00'), ...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
       function renderUpdated() {
-        document.getElementById('catalogUpdated').textContent = T1069('更新：{date}').replace('{date}', new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck)));
+        document.getElementById('catalogUpdated').textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('更新：{date}').replace('{date}', new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck)));
       }
       renderUpdated();
       const chips = document.getElementById('categoryChips');
@@ -1131,7 +1131,7 @@
         categories.forEach((cat) => {
           const btn = document.createElement('button');
           btn.className = `chip ${cat === activeCategory ? 'active' : ''}`;
-          btn.textContent = T1069(cat);
+          btn.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)(cat);
           btn.addEventListener('click', () => {
             activeCategory = cat;
             renderChips();
@@ -1145,9 +1145,9 @@
         const total = appList.length;
         const catCount = categories.length - 1;
         stats.innerHTML = `
-          <div class="stat"><span>${total}</span><small>${T1069('作品總數')}</small></div>
-          <div class="stat"><span>${catCount}</span><small>${T1069('主題分類')}</small></div>
-          <div class="stat"><span>${visibleCount}</span><small>${T1069('目前顯示')}</small></div>
+          <div class="stat"><span>${total}</span><small>${(typeof T1069 === 'function' ? T1069 : (s) => s)('作品總數')}</small></div>
+          <div class="stat"><span>${catCount}</span><small>${(typeof T1069 === 'function' ? T1069 : (s) => s)('主題分類')}</small></div>
+          <div class="stat"><span>${visibleCount}</span><small>${(typeof T1069 === 'function' ? T1069 : (s) => s)('目前顯示')}</small></div>
         `;
       }
 
@@ -1181,7 +1181,7 @@
         }
         if (!isPublished) {
           const label = document.createElement('small');
-          label.textContent = T1069(status || '開發中');
+          label.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)(status || '開發中');
           anchor.appendChild(label);
         }
 
@@ -1233,7 +1233,7 @@
           iconWrap.style.setProperty('--h-right', tight[1]);
           iconWrap.style.setProperty('--h-bottom', tight[2]);
         }
-        iconWrap.setAttribute('aria-label', T1069('{name} 文字圖示').replace('{name}', app.name));
+        iconWrap.setAttribute('aria-label', (typeof T1069 === 'function' ? T1069 : (s) => s)('{name} 文字圖示').replace('{name}', app.name));
 
         function showFallback() {
           iconWrap.classList.remove('app-icon--watermarked');
@@ -1266,9 +1266,9 @@
         link.href = url.href;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.textContent = T1069('開啟網頁版');
+        link.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('開啟網頁版');
         link.setAttribute('data-i18n', 'portfolio_web_version');
-        link.setAttribute('aria-label', T1069('{name}：開啟網頁版').replace('{name}', app.name));
+        link.setAttribute('aria-label', (typeof T1069 === 'function' ? T1069 : (s) => s)('{name}：開啟網頁版').replace('{name}', app.name));
         return link;
       }
 
@@ -1277,9 +1277,9 @@
         const link = createWebLink({ ...app, publicWeb: true, webUrl: app.officialUrl });
         if (!link) return null;
         link.classList.add('official-site-link');
-        link.textContent = T1069('官方網站');
+        link.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('官方網站');
         link.setAttribute('data-i18n', 'portfolio_official_website');
-        link.setAttribute('aria-label', T1069('{name}：官方網站').replace('{name}', app.name));
+        link.setAttribute('aria-label', (typeof T1069 === 'function' ? T1069 : (s) => s)('{name}：官方網站').replace('{name}', app.name));
         return link;
       }
 
@@ -1289,7 +1289,7 @@
       media.className = 'promo-media';
       const img = document.createElement('img');
       img.src = app.promo;
-      img.alt = T1069('{name} 宣傳圖').replace('{name}', app.name);
+      img.alt = (typeof T1069 === 'function' ? T1069 : (s) => s)('{name} 宣傳圖').replace('{name}', app.name);
       img.loading = 'lazy';
       img.decoding = 'async';
       img.addEventListener('error', () => media.remove());
@@ -1307,15 +1307,15 @@
         const icon = createIcon(app);
         const textWrap = document.createElement('div');
         const title = document.createElement('h3');
-        title.textContent = app.communityId === 'coop-leaderboard' ? T1069(app.name) : app.name;
+        title.textContent = app.communityId === 'coop-leaderboard' ? (typeof T1069 === 'function' ? T1069 : (s) => s)(app.name) : app.name;
         const meta = document.createElement('div');
         meta.className = 'meta';
         const developing = app.webStatus === '開發中' || Boolean((app.googlePackage || app.iosId) && !app.publicGoogle && !app.publicApple);
-        meta.textContent = `${T1069(app.category)} ・ ${app.source}${developing ? ' ・ ' + T1069('開發中') : ''}`;
+        meta.textContent = `${(typeof T1069 === 'function' ? T1069 : (s) => s)(app.category)} ・ ${app.source}${developing ? ' ・ ' + (typeof T1069 === 'function' ? T1069 : (s) => s)('開發中') : ''}`;
         if (app.releaseDate) {
           const date = document.createElement('span');
           date.style.whiteSpace = 'nowrap';
-          date.textContent = T1069('上線日 {date}').replace('{date}', app.releaseDate);
+          date.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('上線日 {date}').replace('{date}', app.releaseDate);
           meta.append(' ・ ', date);
         }
 
@@ -1351,8 +1351,8 @@
             const rulesLink = document.createElement('a');
             rulesLink.className = 'guide-link coop-rules-link';
             rulesLink.href = 'coop-leaderboard/rules/';
-            rulesLink.textContent = T1069('先看規章');
-            rulesLink.setAttribute('aria-label', T1069('Muse 共好圈：先看規章'));
+            rulesLink.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('先看規章');
+            rulesLink.setAttribute('aria-label', (typeof T1069 === 'function' ? T1069 : (s) => s)('Muse 共好圈：先看規章'));
             actions.appendChild(rulesLink);
           }
           card.classList.add('has-intro-link');
@@ -1360,7 +1360,7 @@
 
         const desc = document.createElement('p');
         desc.className = 'desc';
-        desc.textContent = app.communityId === 'coop-leaderboard' ? T1069(app.desc) : app.desc;
+        desc.textContent = app.communityId === 'coop-leaderboard' ? (typeof T1069 === 'function' ? T1069 : (s) => s)(app.desc) : app.desc;
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';
@@ -1371,7 +1371,7 @@
         // itchUrl is only listed once the itch.io page is public, so its presence is the release status.
         if (app.itchUrl) {
           const itchLink = createStoreLink(app.itchUrl, 'itch', '正式版');
-          itchLink.setAttribute('aria-label', T1069('{name}：在 itch.io 查看').replace('{name}', app.name));
+          itchLink.setAttribute('aria-label', (typeof T1069 === 'function' ? T1069 : (s) => s)('{name}：在 itch.io 查看').replace('{name}', app.name));
           storeLinks.appendChild(itchLink);
         }
 
@@ -1428,10 +1428,10 @@
         heading.className = 'category-heading';
 
         const title = document.createElement('h2');
-        title.textContent = T1069(category);
+        title.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)(category);
 
         const count = document.createElement('span');
-        count.textContent = T1069('{n} 個作品').replace('{n}', String(apps.length));
+        count.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('{n} 個作品').replace('{n}', String(apps.length));
 
         heading.appendChild(title);
         heading.appendChild(count);
