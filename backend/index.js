@@ -48,7 +48,7 @@ const removeUnusedUploads = require('./chat-upload-removal');
 const chatEmbedding = require('./chat-embedding');
 const createChatUploads = require('./chat-uploads');
 const chatUploads = createChatUploads({ getPool: () => chatPool, secret: JWT_SECRET_FALLBACK });
-const { agentMayRead, answersOwner } = require('./chat-visibility');
+const { addMessageColumns, agentMayRead, answersOwner } = require('./chat-visibility');
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -22723,7 +22723,7 @@ articlePublisher.initPublisherTable(chatPool);
 articlePublisher.setDeviceVarResolver(getDeviceVarForEmbedding);
 
 // Auto-migrate: add delivery tracking + media columns
-chatPool.query(`
+addMessageColumns(chatPool, `
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_delivered BOOLEAN DEFAULT FALSE;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS delivered_to TEXT DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS media_type VARCHAR(16) DEFAULT NULL;
@@ -22740,7 +22740,7 @@ chatPool.query(`
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments JSONB DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS routing_meta JSONB DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS to_owner BOOLEAN DEFAULT NULL;
-`).catch(() => {});
+`, 'to_owner');
 
 // Chat semantic embedding (pgvector) — safe to run; soft-fails if pgvector unavailable
 chatEmbedding.initSchema(chatPool).catch((err) => {

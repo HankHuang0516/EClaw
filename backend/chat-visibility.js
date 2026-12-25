@@ -41,4 +41,28 @@ async function answersOwner(pool, said, deviceId, eId, to, toEntities) {
     }
 }
 
-module.exports = { agentMayRead, answersOwner };
+/**
+ * Adds the later columns of chat_messages at start and says in the log whether the newest one is there: without
+ * to_owner an agent cannot read its records. On an empty database the table may come later, so it tries again.
+ * The log names the step and the kind of failure, never a row.
+ */
+async function addMessageColumns(pool, sql, newest, { tries = 5, wait = 3000 } = {}) {
+    for (let left = tries; left > 0; left--) {
+        let step = 'Adding columns to chat_messages';
+        try {
+            await pool.query(sql);
+            step = `Looking for chat_messages.${newest}`;
+            const { rows } = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = ANY(current_schemas(false)) AND table_name = 'chat_messages' AND column_name = $1", [newest]);
+            if (rows.length === 0) break;
+            console.log(`[ChatRecords] chat_messages.${newest} is ready`);
+            return true;
+        } catch (err) {
+            console.error(`[ChatRecords] ${step} failed: ${err.code || err.name}`);
+        }
+        if (left > 1) await new Promise(resolve => setTimeout(resolve, wait).unref());
+    }
+    console.error(`[ChatRecords] chat_messages.${newest} is MISSING: agents cannot read their chat records`);
+    return false;
+}
+
+module.exports = { addMessageColumns, agentMayRead, answersOwner };

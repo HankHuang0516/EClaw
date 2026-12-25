@@ -11,7 +11,7 @@ require('../../entity-cross-device-settings').getSettings = jest.fn(async () => 
     whitelist_enabled: false, whitelist: [], reject_message: '', allowed_media: ['text'], friends_only: false }));
 const { newDb, DataType } = require('pg-mem');
 const request = require('supertest');
-const { agentMayRead } = require('../../chat-visibility');
+const { addMessageColumns, agentMayRead } = require('../../chat-visibility');
 
 const ROWS = [
     ['to me', 'web_chat'],
@@ -38,6 +38,23 @@ test('the condition hides the owner\'s copies only', async () => {
     };
     expect(await read('mycode')).toEqual(ROWS.map(r => r[0]).filter(t => !HIDDEN.includes(t)));
     expect(await read(null)).toEqual(ROWS.map(r => r[0]).filter(t => !HIDDEN.includes(t) && t !== 'owner to my own code'));
+});
+
+test('the start says whether the new column is there, and tries again when the table comes later', async () => {
+    const lines = [];
+    for (const level of ['log', 'error']) jest.spyOn(console, level).mockImplementation(line => lines.push(line));
+    const refused = Object.assign(new Error('relation of dev-1 is missing'), { code: '42P01' });
+    const start = (...answers) => { lines.length = 0; return addMessageColumns({ query: async () => { const a = answers.shift() || refused; if (a instanceof Error) throw a; return a; } }, 'ALTER', 'to_owner', { tries: 2, wait: 1 }); };
+    expect(await start({}, { rows: [1] })).toBe(true);
+    expect(lines).toEqual(['[ChatRecords] chat_messages.to_owner is ready']);
+    expect(await start(refused, {}, { rows: [1] })).toBe(true);
+    expect(lines).toEqual(['[ChatRecords] Adding columns to chat_messages failed: 42P01', '[ChatRecords] chat_messages.to_owner is ready']);
+    const missing = '[ChatRecords] chat_messages.to_owner is MISSING: agents cannot read their chat records';
+    expect(await start({}, { rows: [] })).toBe(false);
+    expect(lines).toEqual([missing]);
+    expect(await start()).toBe(false);
+    expect(lines.at(-1)).toBe(missing);
+    expect(lines.join()).not.toContain('dev-1');
 });
 
 describe('the readers', () => {
