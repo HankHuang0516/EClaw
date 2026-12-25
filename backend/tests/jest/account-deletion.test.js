@@ -150,6 +150,13 @@ describe('DELETE /api/auth/account', () => {
             expect.stringContaining('DELETE FROM oauth_clients'),
         ]));
 
+        // Questions asked to the assistant: by device, and by account for what was asked on the web
+        const helper = mockClientQuery.mock.calls.filter(c => /DELETE FROM ai_helper_muse_jobs/.test(c[0]));
+        expect(helper).toEqual([
+            ['DELETE FROM ai_helper_muse_jobs WHERE device_id = $1', ['dev-123']],
+            ['DELETE FROM ai_helper_muse_jobs WHERE user_id = $1', ['test-uuid-123']],
+        ]);
+
         // Verify the live kanban board + per-card schedules/execution history are cleaned
         // (regression: the delete-account page promises "Kanban board data" and
         // "Schedules and execution history" — these must actually be deleted).

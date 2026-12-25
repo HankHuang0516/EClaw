@@ -223,3 +223,26 @@ describe('GET /api/ai-support/chat/poll/:requestId — validation', () => {
         expect(res.status).not.toBe(404);
     });
 });
+
+// ════════════════════════════════════════════════════════════════
+// Assistant answered by an outside agent — how index.js mounts it (cases in ai-helper-muse.test.js)
+// ════════════════════════════════════════════════════════════════
+describe('/api/ai-helper/muse — closed by default', () => {
+    it('the counts sit behind the administrator check (auth is mocked open in this file, so read the mount)', () => {
+        const source = require('fs').readFileSync(require('path').join(__dirname, '../../index.js'), 'utf8');
+        const guarded = source.indexOf("app.get('/api/ai-helper/muse/stats', adminAuth, adminCheck,");
+        expect(guarded).toBeGreaterThan(0);
+        expect(guarded).toBeLessThan(source.indexOf("app.use('/api/ai-helper/muse',"));
+    });
+
+    it('the agent calls exist and refuse everyone', async () => {
+        expect((await post('/api/ai-helper/muse/next').set('Authorization', 'Bearer ' + 'x'.repeat(40)).send({})).status).toBe(403);
+        expect((await get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false });
+    });
+
+    it('the published privacy page is unchanged', async () => {
+        const res = await get('/privacy-policy.html');
+        expect(res.status).toBe(200);
+        expect(res.text).not.toMatch(/7-1\./);
+    });
+});
