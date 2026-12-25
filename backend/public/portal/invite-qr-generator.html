@@ -108,13 +108,13 @@
 
         <div class="qrg-shell">
             <section class="qrg-controls" aria-labelledby="qrgControlsTitle">
-                <h2 class="qrg-panel-title" id="qrgControlsTitle">Share settings</h2>
+                <h2 class="qrg-panel-title" id="qrgControlsTitle" data-i18n="invite_qr_share_settings">Share settings</h2>
                 <div class="qrg-field">
                     <div class="qrg-field-row">
                         <label data-i18n="invite_qr_code_label" for="qrgCodeInput">Invite code</label>
                         <input id="qrgCodeInput" type="text" maxlength="12" placeholder="ABCDEF" autocomplete="off" spellcheck="false" inputmode="latin" aria-describedby="qrgCodeHelp qrgStatusDetail">
                     </div>
-                    <div class="qrg-helper" id="qrgCodeHelp">Letters and numbers only. The preview uses a placeholder until a code is available.</div>
+                    <div class="qrg-helper" id="qrgCodeHelp" data-i18n="invite_qr_helper_empty">Letters and numbers only. The preview uses a placeholder until a code is available.</div>
                 </div>
                 <div class="qrg-sizes" role="group" aria-label="Image size">
                     <button type="button" class="qrg-size-btn active" data-size="600" aria-pressed="true" data-i18n="invite_qr_size_mobile">Mobile 600×600</button>
@@ -133,7 +133,7 @@
             <section class="qrg-output" aria-labelledby="qrgPreviewTitle">
                 <div class="qrg-preview-wrap">
                     <div class="qrg-preview-head">
-                        <h2 id="qrgPreviewTitle">Preview</h2>
+                        <h2 id="qrgPreviewTitle" data-i18n="invite_qr_preview">Preview</h2>
                         <span class="qrg-preview-meta" id="qrgPreviewMeta">600×600 PNG</span>
                     </div>
                     <div class="qrg-preview-stage" id="qrgPreviewStage" aria-busy="false">
@@ -161,12 +161,11 @@
     <script src="shared/footer.js"></script>
     <script>if (typeof AndroidBridge !== 'undefined' || /EClawAndroid|EClawIOS/i.test(navigator.userAgent)) window.__blockAiChatWidget = true;</script>
     <script src="shared/ai-chat.js"></script>
+    <script src="shared/qrcode-generator.js"></script>
 
     <script>
         (function() {
-            const QR_LIB_URL = 'https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js';
             const SHARE_BASE = 'https://eclawbot.com/invite/';
-            let qrLibPromise = null;
             let cachedQrBitmap = null;
             let cachedQrForUrl = null;
             let currentSize = 600;
@@ -230,20 +229,6 @@
                 btn._qrgLabelTimer = setTimeout(() => { btn.textContent = original; }, 1600);
             }
 
-            function loadQrLib() {
-                if (qrLibPromise) return qrLibPromise;
-                qrLibPromise = new Promise((resolve, reject) => {
-                    if (typeof QRCode !== 'undefined') return resolve();
-                    const s = document.createElement('script');
-                    s.src = QR_LIB_URL;
-                    s.async = true;
-                    s.onload = () => resolve();
-                    s.onerror = () => reject(new Error('QR library failed to load'));
-                    document.head.appendChild(s);
-                });
-                return qrLibPromise;
-            }
-
             function sanitizeCode(raw) {
                 return String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
             }
@@ -262,14 +247,27 @@
             async function getQrBitmap(url, pxSize) {
                 const key = `${url}|${pxSize}`;
                 if (cachedQrForUrl === key && cachedQrBitmap) return cachedQrBitmap;
-                await loadQrLib();
+                if (typeof qrcode === 'undefined') throw new Error('QR library failed to load');
+                const qr = qrcode(0, 'M');
+                qr.addData(url);
+                qr.make();
                 const tmp = document.createElement('canvas');
-                await QRCode.toCanvas(tmp, url, {
-                    width: pxSize,
-                    margin: 1,
-                    color: { dark: '#0D0D1A', light: '#FFFFFF' },
-                    errorCorrectionLevel: 'M'
-                });
+                tmp.width = pxSize;
+                tmp.height = pxSize;
+                const tctx = tmp.getContext('2d');
+                const count = qr.getModuleCount();
+                const quiet = 1;
+                const cell = pxSize / (count + quiet * 2);
+                tctx.fillStyle = '#FFFFFF';
+                tctx.fillRect(0, 0, pxSize, pxSize);
+                tctx.fillStyle = '#0D0D1A';
+                for (let r = 0; r < count; r++) {
+                    for (let c = 0; c < count; c++) {
+                        if (qr.isDark(r, c)) {
+                            tctx.fillRect((c + quiet) * cell, (r + quiet) * cell, Math.ceil(cell), Math.ceil(cell));
+                        }
+                    }
+                }
                 cachedQrBitmap = tmp;
                 cachedQrForUrl = key;
                 return tmp;
