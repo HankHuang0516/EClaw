@@ -20329,7 +20329,7 @@ app.get('/api/bot/push-status', async (req, res) => {
 });
 
 /**
- * GET /api/bot/pending-messages
+ * POST /api/bot/pending-messages
  * Bot polls for pending messages (alternative to webhook push).
  * Body: { deviceId, entityId, botSecret }
  * 
@@ -26710,10 +26710,6 @@ app.post('/api/bot/sync-message', async (req, res) => {
     });
 });
 
-/**
- * GET /api/bot/pending-messages
- * Device polls this to get messages from the Bot
- */
 // ============================================
 // DEVICE GPS LOCATION
 // ============================================
@@ -26834,10 +26830,21 @@ app.get('/api/device/location', (req, res) => {
 // GPS RECOMMENDATIONS
 require('./gps-recommendations')(app, { safeEqual, devices });
 
-app.get('/api/bot/pending-messages', (req, res) => {
-    const { deviceId, entityId } = req.query;
+/**
+ * GET /api/bot/pending-messages
+ * Unread messages of one entity, marked as read once they are returned.
+ * Auth: botSecret of the entity, deviceSecret, or the portal's session cookie. Without one of
+ * them the caller gets the number of unread messages only and nothing is marked as read, like
+ * GET /api/client/pending. That is recorded, to see whether an older client still does it.
+ */
+const PENDING_COUNT_ONLY_LOG_INTERVAL_MS = 60 * 60 * 1000;
+const pendingCountOnlyLoggedAt = new Map();
 
-    if (!deviceId || entityId === undefined) {
+app.get('/api/bot/pending-messages', (req, res) => {
+    const { deviceId, deviceSecret, botSecret } = require('./extract-creds')(req);
+    const { entityId } = req.query;
+
+    if (typeof deviceId !== 'string' || !deviceId || entityId === undefined) {
         return res.status(400).json({ success: false, error: "deviceId and entityId required" });
     }
 
@@ -26853,6 +26860,29 @@ app.get('/api/bot/pending-messages', (req, res) => {
 
     // Get unread messages
     const unreadMessages = entity.messageQueue.filter(m => !m.read);
+
+    const authed = safeEqual(entity.botSecret, botSecret) || safeEqual(device.deviceSecret, deviceSecret)
+        || req.user?.deviceId === deviceId;
+    if (!authed) {
+        const now = Date.now();
+        if (now - (pendingCountOnlyLoggedAt.get(deviceId) || 0) > PENDING_COUNT_ONLY_LOG_INTERVAL_MS) {
+            pendingCountOnlyLoggedAt.set(deviceId, now);
+            serverLog('info', 'pending_messages', 'Unread count only: no valid credentials', {
+                deviceId, action: 'pending_count_only',
+                metadata: {
+                    entityId: parseInt(entityId), unread: unreadMessages.length,
+                    credentials: botSecret || deviceSecret ? 'wrong' : 'none',
+                    client: (/okhttp|curl|python|node|axios|mozilla/i.exec(req.get('user-agent') || '') || ['other'])[0].toLowerCase(),
+                },
+            });
+        }
+        return res.json({
+            messages: [],
+            unreadCount: unreadMessages.length,
+            totalCount: entity.messageQueue.length,
+            note: 'Provide botSecret or deviceSecret to retrieve the messages',
+        });
+    }
 
     // Mark all as read
     entity.messageQueue.forEach(m => m.read = true);
