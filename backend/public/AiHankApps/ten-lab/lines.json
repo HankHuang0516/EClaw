@@ -58,11 +58,10 @@
    "sha256": "6274848c704dd828"
   },
   {
-   "id": "correct",
-   "text": "答對了，你真棒！",
-   "unused": "念到「答對」，但遊戲沒有問答案，先不播，等老師重錄",
-   "file": "voice/correct.mp3",
-   "sha256": "653a14c77859c3ca"
+   "id": "praise",
+   "text": "完成了，你真棒！",
+   "file": "voice/praise.mp3",
+   "sha256": "895a2655b480298f"
   },
   {
    "id": "again",
@@ -113,11 +112,10 @@
    "sha256": "4c845b58ec12b363"
   },
   {
-   "id": "challenge",
-   "text": "限時挑戰開始，一分鐘能答對幾題？",
-   "unused": "念到「答對」，但遊戲沒有問答案，先不播，等老師重錄",
-   "file": "voice/challenge.mp3",
-   "sha256": "e69909855903e3b5"
+   "id": "challenge-go",
+   "text": "一分鐘能完成幾題？",
+   "file": "voice/challenge-go.mp3",
+   "sha256": "73b4b3d9d8f8bb8f"
   },
   {
    "id": "challenge-done",

@@ -114,8 +114,8 @@ function setLevel(n){level=n;document.querySelectorAll('.level').forEach(x=>{con
 document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{setLevel(+b.dataset.level);say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，滿十要進位。');});
 function start(m){
   mode=m;round=makeRound(level);idx=0;correct=0;solved=0;used=0;enter('game');clearInterval(timerId);
-  if(mode==='challenge')runTimer(60000);
-  say('start','開始玩！');
+  if(mode==='challenge'){runTimer(60000);say('challenge-go','一分鐘能完成幾題？');}
+  else say('start','開始玩！');
   renderQ();
 }
 /* 接著上次那一題：題目、已放的圓點、完成的題數、挑戰剩下的秒數都照離開時的樣子。 */
@@ -210,6 +210,7 @@ function synthesize(){
     showDone();
     say('carry','十棒飛到十位。');
     say(`sum-${total}`,`答案是 ${total}。`);
+    say('praise');   // 只念出來「完成了，你真棒！」，泡泡留著答案
   },950);
 }
 function stars(){$('score').textContent='★'.repeat(Math.min(3,correct))+'☆'.repeat(3-Math.min(3,correct));}

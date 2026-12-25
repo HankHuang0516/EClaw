@@ -99,7 +99,6 @@ describe('ten-lab #912', () => {
     const m = JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8'));
     for (const l of m.lines) {
       if (/^(q|split|sum)-/.test(l.id)) continue;
-      if (l.unused) { expect(js).not.toContain(`say('${l.id}'`); continue; }
       if (/^need-\d$/.test(l.id)) { expect(js).toContain('need-${need-placed}'); continue; }
       if (/^stars\d$/.test(l.id)) { expect(js).toContain("'stars'+st"); continue; }
       expect(js).toContain(`'${l.id}'`);
