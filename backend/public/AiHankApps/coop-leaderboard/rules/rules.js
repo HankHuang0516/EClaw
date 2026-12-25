@@ -9,8 +9,7 @@
     pointsCarryOver: 'boolean', firstPauseDays: 'number', appealDays: 'number',
     exitPointsVoid: 'boolean', leaderboardRemoveSameDay: 'boolean',
     ledgerKeepMonths: 'number', maxFeedbackPerDay: 'number',
-    maxPostsPerDay: 'number', fixHours: 'number', minIntervalMinutes: 'number',
-    monthlyFeeUsdApprox: 'number'
+    maxPostsPerDay: 'number', fixHours: 'number', minIntervalMinutes: 'number'
   };
   var complete = !!cfg && Object.keys(required).every(function (key) {
     return typeof cfg[key] === required[key] &&

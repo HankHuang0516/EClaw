@@ -33,7 +33,8 @@ describe('coop rules 963', () => {
       'feedbackPoints', 'firstPauseDays', 'appealDays', 'ledgerKeepMonths']) {
       expect(html).toContain(`data-rule="${key}"`);
     }
-    expect(cfg.monthlyFeeUsdApprox).toBe(0.9);
+    expect(cfg).not.toHaveProperty('monthlyFeeUsdApprox'); // 12/25「受邀的永久免費」：創始期不用訂閱，設定檔不再有月費
+    expect(rulesJs).not.toContain('monthlyFeeUsdApprox');
     expect(html.split('權益相同').length - 1).toBe(1);
     expect(html.split('代操作須符合平台允許方式').length - 1).toBe(1);
     expect(html.indexOf('先看這 5 點')).toBeLessThan(html.indexOf('帳號與 muse'));
@@ -43,19 +44,19 @@ describe('coop rules 963', () => {
 
   test('member-readable sections present, internal judging wording absent', () => {
     for (const phrase of ['可以做什麼', '不可以做什麼', '點數怎麼算', '投稿格式', '回饋格式',
-      '發文格式與給 muse 的步驟', '被退回怎麼辦', '怎麼申訴', '怎麼取消付費', '個資怎麼用',
+      '發文格式與給 muse 的步驟', '被退回怎麼辦', '怎麼申訴', '怎麼退出、退出後怎麼處理', '個資怎麼用',
       '帳號一律是真人的', '強烈建議使用 muse', '不是硬性要求', '不退件、不扣點、權益相同',
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
-      '月費由臉書收取', '下次扣款日 24 小時以前取消', '依法應退的不受影響',
-      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '先看這 5 點', '收費是為了篩掉假帳號以維護社團品質', '每月', '美金', '實際扣款金額和幣別以臉書結帳頁為準', '兩隻小豬福利社', '拿滿 40 顆星', '共好圈不是福利社改名', '內容不互放', '代操作須符合平台允許方式', '符合平台規定', '訂閱的是「兩隻小豬」粉專的臉書訂閱', '訂閱「兩隻小豬」粉專的臉書訂閱', '訂閱後臉書也會讓你進福利社，那是兒童 App 的社團；共好圈要另外申請；取消訂閱兩邊資格都結束']) {
+      '現在是創始期，受邀加入的創始成員永久免費，不用訂閱', '目標先找 50 位創始成員', '想退出，自己退出臉書社團就可以',
+      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '先看這 5 點', '兩隻小豬福利社', '拿滿 40 顆星', '共好圈不是福利社改名', '內容不互放', '代操作須符合平台允許方式', '符合平台規定', '加入共好圈不用訂閱；福利社是兒童 App 的社團，兩個社團要分開加入', '粉專、IG 等平台剛起步的創作者']) {
       expect(html).toContain(phrase);
     }
     // 看板 #954：內部說法改白話，意思留著
     for (const phrase of ['買發文權', '改規章只改這裡', 'SOP', '批次掃', '日常執行人', '去識別', '書面寫明', '金流憑證', '監督查核', '程式庫', '繞審', '程式碼', '咒語', '本輪', '作業前']) {
       expect(html).not.toContain(phrase);
     }
-    for (const phrase of ['會員和 muse 都以這一頁為準', '付月費不等於買到發文的權利', '不要一次大量讀取社團內容', '由管理員私下告訴本人', '拿掉名字等看得出是誰的資料',
+    for (const phrase of ['會員和 muse 都以這一頁為準', '加入不等於可以直接發文', '不要一次大量讀取社團內容', '由管理員私下告訴本人', '拿掉名字等看得出是誰的資料',
       '不收卡號、收據這類付款資料', '抽查點數和回饋有沒有記對', '也不會放到外人看得到的地方', '照首頁「給 muse 的話」寫出來的', '繞過審核、買點',
       '看到〔〕還沒換成本人的內容，先問本人，不要送出']) {
       expect(html).toContain(phrase);
@@ -64,10 +65,10 @@ describe('coop rules 963', () => {
     expect(html).not.toContain('證據：');
   });
 
-  test('appeal, charge problems and contact all say to message the page', () => {
+  test('appeal, leaving and contact all say to message the page', () => {
     const part = (from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
     const fb = 'href="https://www.facebook.com/twopiggyhavefun/"';
-    for (const block of [part('<h2>怎麼申訴</h2>', '</section>'), part('扣款有錯先向臉書回報', '</p>'), part('id="contact"', '</section>')]) {
+    for (const block of [part('<h2>怎麼申訴</h2>', '</section>'), part('想退出，自己退出臉書社團就可以', '</p>'), part('id="contact"', '</section>')]) {
       expect(block).toContain('私訊');
       expect(block).toContain(fb);
     }
@@ -110,7 +111,9 @@ describe('coop rules 963', () => {
   test('old wording residue is zero', () => {
     const all = html + board;
     for (const phrase of ['約 1 美元', '美元', 'NT$', '30 元', '台幣', '會員各有 Muse', '會員本身可以是 muse', '背後是真人或 muse',
-      '硬性要用 muse', '必須使用 muse', '我們不負責退費', '能否累積【待定】', '累積待定']) {
+      '硬性要用 muse', '必須使用 muse', '我們不負責退費', '能否累積【待定】', '累積待定',
+      // 12/25 創始期受邀永久免費、不用訂閱、先找 50 位
+      '0.9', '美金', '月費', '扣款', '先付費才入社', '第一批先收 20 位', '為什麼要收費', '怎麼取消付費']) {
       expect(all).not.toContain(phrase);
     }
   });
@@ -120,6 +123,12 @@ describe('coop rules 963', () => {
     // 12/24 Hank：「沒圖又介紹的好爛」——介紹給人看，不放網址；規章用按鈕連過去（下面 rulesLink 那條）
     const card = JSON.parse(catalog).apps.find((a) => a.communityId === 'coop-leaderboard');
     expect(card.desc).not.toMatch(/https?:/);
+    // 12/25：作品集卡片跟入口頁說同一件事（創始期受邀永久免費、不用訂閱、先找 50 位）
+    expect(card.desc).toContain('創始期受邀加入永久免費、不用訂閱');
+    expect(card.desc).toContain('先找 50 位');
+    expect([...card.desc].length).toBeLessThanOrEqual(100);
+    for (const text of [catalog, portfolio]) expect(text).not.toMatch(/每月 0\.9 美金|第一批收 20 位/);
+    expect(portfolio).toContain(card.desc);
     expect(card.icon).toBeTruthy();
     expect(card.promo).toBeTruthy();
     expect(catalog).toContain('coop-leaderboard');
