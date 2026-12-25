@@ -277,9 +277,9 @@ describe('#958 coop spells', () => {
     }
     expect(answer('邀請訊息是 AI 寫的嗎？')).toContain('主辦人不會每一則先看');
     expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
-    // 沒被私訊的人也看得懂自己怎麼辦，而且找得到人
-    expect(answer('要錢嗎？以後會收嗎？')).toContain('還沒收到邀請？私訊');
-    expect(answer('要錢嗎？以後會收嗎？')).toContain('href="https://www.facebook.com/twopiggyhavefun/"');
+    // 沒收到邀請的人：只說先申請、會有人私訊，不寫死要付費或免費
+    expect(answer('要錢嗎？以後會收嗎？')).toContain('還沒收到邀請的人，想加入先按申請，管理的人會私訊告訴你怎麼加入。');
+    expect(answer('要錢嗎？以後會收嗎？')).not.toContain('<p>不用。');
     // 公開 repo：頁面不放主辦人的帳號名稱
     expect(html).not.toMatch(/instagram\.com\/|threads\.(net|com)\/@|〔帳號〕|〔名稱〕/);
     for (const t of ['<strong>創始成員永久免費</strong>', '<strong>想走就走</strong>', '<strong>規章先看再決定</strong>', '<strong>每篇都有人看過</strong>', '<strong>不保證漲粉</strong>', '<strong>資料公開得很少</strong>']) expect(html).toContain(t);
