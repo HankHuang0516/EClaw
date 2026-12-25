@@ -7,7 +7,7 @@
 //
 // The message is handled as latin1, one character per byte, until a text's own charset is known.
 
-const HEAD_MAX = 64 * 1024, VALUE_MAX = 2000, PARTS_MAX = 60, DEPTH_MAX = 8, BOUNDARY_MAX = 70, PEOPLE_MAX = 6;
+const HEAD_MAX = 64 * 1024, VALUE_MAX = 2000, PARTS_MAX = 60, DEPTH_MAX = 8, BOUNDARY_MAX = 70, PEOPLE_MAX = 10;
 
 // Names mail programs use that TextDecoder does not know.
 const PAGES = { 950: 'big5', 936: 'gbk', 932: 'shift_jis', 949: 'euc-kr', 65001: 'utf-8' };
@@ -89,7 +89,7 @@ function typed(value = '') {
     }
     return { type: type.toLowerCase(), params, whole: !inQuotes && value.length < VALUE_MAX };
 }
-// "Name" <address>, address (Name), address; the first six.
+// "Name" <address>, address (Name), address; the first ten.
 function people(value = '') {
     const list = [];
     let words = [], note = [], address = null, inside = '';                  // inside: '"', '<', '(' or nothing
@@ -124,7 +124,8 @@ const entities = text => text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/g
 function wholeHtml(html) {
     const tags = [];
     const words = html.replace(/<[^<>]*>/g, tag => { if (tag.length > 9) tags.push(tag); return ''; });         // a shorter one has no link
-    return entities(words + '\n' + tags.join('\n'));
+    const all = entities(words + '\n' + tags.join('\n'));
+    return all.includes('&#') ? entities(all) : all;
 }
 // The words of an HTML message. A quoted block becomes one line 「>」, the mark of a quote in plain mail.
 function htmlText(html) {

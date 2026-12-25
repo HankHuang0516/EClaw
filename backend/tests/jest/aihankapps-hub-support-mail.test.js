@@ -155,7 +155,7 @@ describe('what is kept', () => {
         expect(read(half, { size: cut.length }).body).toMatch(/^按鈕壞了/);
     });
     test('the names of the people written to, and of who sent it for somebody, go too; our own address does not', () => {
-        const got = read(letter({ from: 'x@example.com', extra: ['Sender: Fake Helper <h@example.com>', 'Cc: Fake Four <d@example.com>'], body: 'Hi Zedname and Helper and Four, support does not answer. eclawbot is down.' }).toString('utf8').replace('To: support@example.test', 'To: "Zedname" <z@example.com>, EClaw Support <support@eclawbot.com>'));
+        const got = read(letter({ from: 'x@example.com', extra: ['Sender: Fake Helper <h@example.com>', 'Cc: ' + 'abcdefgh'.split('').map(c => 'Nobody <' + c + '@example.com>, ').join('') + 'Fake Four <d@example.com>'], body: 'Hi Zedname and Helper and Four, support does not answer. eclawbot is down.' }).toString('utf8').replace('To: support@example.test', 'To: "Zedname" <z@example.com>, EClaw Support <support@eclawbot.com>'));
         for (const word of ['Zedname', 'Helper', 'Four']) expect(got.body).not.toContain(word);
         expect(got.body).toContain('support does not answer. eclawbot is down.');
     });
@@ -257,8 +257,8 @@ describe('odd messages', () => {
                 for (const [start, tail] of [['', ''], ['a', 'a'], ['"', '" <a@example.com>'], ['text/plain; name', '=x']]) check(field + ' ' + JSON.stringify([start, unit, tail, length]), fill((field === 'From' ? '' : from) + field + ': ' + start, unit, tail + '\r\n\r\nhi', length));
             }
         }
-        const crowd = letter => Array.from({ length: 10 }, (_, n) => 'a'.repeat(60 + n) + letter + '@' + 'a'.repeat(40) + '.com').join(', ');
-        for (const unit of ['1-', 'a ', 'a']) check('a crowd and ' + unit, fill('From: ' + crowd('b') + '\r\nReply-To: ' + crowd('c') + '\r\nTo: ' + crowd('d') + '\r\nCc: ' + crowd('e') + '\r\nSender: ' + crowd('f') + '\r\nContent-Type: text/html\r\n\r\n' + unit.repeat(3990 / unit.length), '\n> x\n\n'));
+        const crowd = letter => Array.from({ length: 10 }, (_, n) => 'a '.repeat(20 + n) + '<' + 'a'.repeat(60 + n) + letter + '@' + 'a'.repeat(40) + '.com>').join(', ');
+        for (const unit of ['1-', 'a ', 'a']) for (const rest of ['\n> x\n\n', '%E6 ']) check('a crowd and ' + unit + rest, fill('From: ' + crowd('b') + '\r\nReply-To: ' + crowd('c') + '\r\nTo: ' + crowd('d') + '\r\nCc: ' + crowd('e') + '\r\nSender: ' + crowd('f') + '\r\nContent-Type: text/html\r\n\r\n' + unit.repeat(3990 / unit.length) + '\n', rest));
         // The body, as text, as HTML and inside parts.
         const html = from + 'Content-Type: text/html\r\n\r\n', mixed = from + 'Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n', bodies = [...units, '\n', '\r\n', '\n\n', '\n ', '\n> ', '\n--', '\n-- \n', '\nThanks\n', '\nOn a\n', '\nFrom', '\nDate:\n', '\r\n--b\r\n',
             '<style', '<style>', '<!--', '<a href="', '<blockquote>', '</blockquote>', '<p>', '<br> ', '<td>', '&#x41;', '&a', '=\n', '=4', 'wrote: ', '\xe5\xaf\xab\xe9\x81\x93', '\xe6\x95\xac\xe4\xb8\x8a', 'Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n'];
@@ -355,13 +355,19 @@ describe('only what was newly written', () => {
     test.each([
         ['On Fri, Dec 25, 2026 at 6:00 PM 假人乙 Quimby Longname', '<old.person@example.com>', 'wrote:'], ['On Fri, Dec 25, 2026 at 6:00 PM 假人乙 Quimby', 'Longname', '<old.person@example.com> wrote:'],
         ['2026年12月25日 下午6:00，假人乙', '<old.person@example.com>', '寫道：'], ['假人乙', '<old.person@example.com> 於 2026年12月25日 週五', '下午6:00寫道：'], ['假人乙 <old.person@example.com> 於', '2026年12月25日 週五 下午6:00', '寫道：'],
-        ['假人乙', 'Quimby', 'Longname', '<old.person@example.com>:'], ['假人乙', 'Quimby', '<old.person@example.com>', 'schrieb am', '24.12.2026 um 18:00:'], ['2026年12月24日(木) 18:00', '假人乙さんが書きました'], ['假人乙 寫道﹕'], ['Quimby', '假人乙 a écrit ︓'],
+        ['假人乙', 'Quimby', 'Longname', '<old.person@example.com>:'], ['假人乙', 'Quimby', '<old.person@example.com>', 'schrieb am', '24.12.2026 um 18:00:'], ['2026年12月24日(木) 18:00', '假人乙さんが書きました'], ['假人乙 寫道﹕'], ['On Fri, Dec 25, 2026 at 6:00 PM 假人乙 Longname <', '12345678@qq.example> wrote:'], ['假人乙 Longname <', '12345678@qq.example> 於 2026年12月25日 週五 下午6:00寫道：'], ['假人乙 Longname <', '12.34@qq.example> 於 2026年12月25日 週五 下午6:00寫道：'],
+        ['Vào Th 6, 25 thg 12, 2026, 假人乙 Longname', '18:00 <old.person@example.com> đã viết:'], ['假人乙', '於 2026年12月25日 下午6:00 <old.person@example.com> 寫道：'], ['Quimby', '假人乙 a écrit ︓'],
     ])('the line before an older letter goes whole, wherever it was broken: %s / %s', (...lines) => {
-        for (const mark of ['> ', '| ']) {
+        for (const mark of ['> ', '| ', '']) {
+            if (mark === '' && !/(?:wrote|寫道|viết|<old.*>|18:00) ?[:：]$/.test(lines[lines.length - 1])) continue;       // nothing shows that one
             const got = words('按鈕壞了\n\n' + lines.join('\n') + '\n\n' + mark + '舊信內容');
             for (const word of [...OLD, 'Quimby', 'Longname']) expect(got.body).not.toContain(word);
             expect(got).toMatchObject({ body: '按鈕壞了', trimmed: true });
         }
+    });
+    test('a report that names a date some lines before 「問題如下：」 stays', () => {
+        const body = '您好\n我在 2026/12/25 18:00 買了會員\n付款成功\n但是沒有開通\n手機是 iPhone\n問題如下:\n1. 無法登入\n2. 看不到相簿';
+        expect(words(body)).toMatchObject({ body, trimmed: false });
     });
     test('two labels are not a header block, nor are times', () => {
         for (const body of ['型號:FakePhone\n版本:2.0\n按下去沒反應', 'It stopped at 10:30\nThen again at 10:45\nAnd again at 11:00', '看 https://eclawbot.com\n還有 https://eclawbot.com\n也有 https://eclawbot.com']) expect(words(body).trimmed).toBe(false);

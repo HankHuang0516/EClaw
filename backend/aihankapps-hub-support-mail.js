@@ -33,6 +33,7 @@ const DAILY_MAX = 300;                                    // more than this in a
 const LIST_MAX = 60;
 const SECRET_MIN = 32;
 const SUBJECT_MAX = 300;
+const KNOWN_MAX = 30;                                     // names and addresses to look for, the sender's first
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${TABLE} (
         id TEXT PRIMARY KEY, received_at TIMESTAMPTZ NOT NULL, app TEXT, automatic BOOLEAN NOT NULL DEFAULT FALSE, has_contact BOOLEAN NOT NULL,
@@ -87,9 +88,9 @@ function readMessage(raw, { size = raw.length, key } = {}) {
     const id = idOf([own ? 'id' : 'text', own || sha256(subject + '\n' + text), header('date'), header('from')]);
     const written = newWords(text), about = [subject, written.text, mail.about].map(plainly);
     // Of the people named in the headers, those with a word in what is kept. The others would only cost time.
-    const squeezed = text => plainly(text).toLowerCase().replace(/\s+/g, ''), kept = squeezed(subject + written.text);
+    const squeezed = text => plainly(text).toUpperCase().replace(/\s+/g, ''), kept = squeezed(subject + written.text);
     const isMet = value => [value, ...value.split(/[\s@]+/)].map(squeezed).some(word => word.length > 1 && kept.includes(word));
-    const known = [...senders, ...mail.others].filter(p => !p.address.toLowerCase().endsWith(OWN_DOMAIN)).flatMap(p => [p.name, p.address]).filter(isMet);
+    const known = [...senders, ...mail.others].filter(p => !p.address.toLowerCase().endsWith(OWN_DOMAIN)).flatMap(p => [p.name, p.address]).filter(isMet).slice(0, KNOWN_MAX);
     const appIn = words => (APPS.find(([, pattern]) => pattern.test(words)) || [null])[0];
     const isPrivate = isPrivateText(about.join('\n'));       // what would be kept, and also the quoted letter, links and file names
     const counts = new Map();
