@@ -336,7 +336,7 @@ describe('the collapsed bar says which gift it is and when', () => {
     expect(css).not.toContain('portfolio-shortcuts {');
     expect(css).not.toContain(':has(');
     expect(html).toMatch(/gift-sidebar\.css\?v=float-20261225/);
-    expect(html).toMatch(/gift-sidebar\.js\?v=gift-headline-20261224/);
+    expect(html).toMatch(/gift-sidebar\.js\?v=gift-store-links-20261225/);
   });
 });
 
