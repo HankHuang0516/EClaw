@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 
 const APP_IDS = new Set([
     ...require('./public/AiHankApps/app-catalog.json').apps.map(app => app.communityId),
@@ -109,7 +110,7 @@ async function getCommunity(pool, appId, hash, beforeId = null) {
             SELECT id::text, nickname, content, created_at AS "createdAt"
             FROM app_portfolio_comments
             WHERE app_id = $1 AND ($2::bigint IS NULL OR id < $2::bigint)
-            ORDER BY id DESC
+            ORDER BY app_portfolio_comments.id DESC
             LIMIT 51
         `, [appId, beforeId]),
         pool.query('SELECT COUNT(*)::int AS count FROM app_portfolio_comments WHERE app_id = $1', [appId]),
@@ -121,6 +122,31 @@ async function getCommunity(pool, appId, hash, beforeId = null) {
         comments: comments.rows.slice(0, 50),
         nextCursor: comments.rows.length > 50 ? comments.rows[49].id : null,
     };
+}
+
+// Every APP's newest comments and total in one read, each with the same fields and cursor as its own /community read.
+async function getAllCommunity(pool) {
+    await ensureTables(pool);
+    const { rows } = await pool.query(`
+        SELECT app_id AS "appId", id::text, nickname, content, created_at AS "createdAt", total
+        FROM (
+            SELECT app_id, id, nickname, content, created_at,
+                   COUNT(*) OVER (PARTITION BY app_id)::int AS total,
+                   ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY id DESC) AS nth
+            FROM app_portfolio_comments
+            WHERE app_id = ANY($1::text[])
+        ) ranked
+        WHERE nth <= 51
+        ORDER BY app_id, ranked.id DESC
+    `, [[...APP_IDS]]);
+    const apps = Object.fromEntries([...APP_IDS].map(id => [id, { commentCount: 0, comments: [], nextCursor: null }]));
+    for (const { appId, total, ...comment } of rows) {
+        const app = apps[appId];
+        app.commentCount = Number(total);
+        if (app.comments.length < 50) app.comments.push(comment);
+        else app.nextCursor = app.comments[49].id;
+    }
+    return apps;
 }
 
 async function toggleLike(pool, appId, hash) {
@@ -184,10 +210,37 @@ async function addBetaFeedback(pool, appId, feedback) {
     return { receiptId: existing.rows[0].receiptId, duplicate: true };
 }
 
-function createRouter(getPool) {
+const ALL_COMMUNITY_CACHE_MS = 30 * 1000;
+
+function createRouter(getPool, { allCommunityPerMinute = 60 } = {}) {
     const router = express.Router();
+    // One read shared by everyone for 30 seconds, by requests that arrive while it is running too. A failed read is not
+    // kept, and a new comment drops it.
+    let allCommunity = null;
+    const readAllCommunity = () => {
+        if (allCommunity && Date.now() < allCommunity.until) return allCommunity.read;
+        const entry = { until: Infinity, read: getAllCommunity(getPool()) };
+        allCommunity = entry;
+        entry.read.then(() => { entry.until = Date.now() + ALL_COMMUNITY_CACHE_MS; }, () => { if (allCommunity === entry) allCommunity = null; });
+        return entry.read;
+    };
     router.use('/traffic', require('./app-portfolio-analytics').createRouter(getPool));
     router.use(express.json({ limit: '8kb' }));
+
+    router.get('/community', rateLimit({
+        windowMs: 60 * 1000,
+        limit: allCommunityPerMinute,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { success: false, error: '讀取次數太多，請稍後再試。' },
+    }), async (req, res) => {
+        try {
+            res.json({ success: true, apps: await readAllCommunity() });
+        } catch (error) {
+            console.error('[AppPortfolio] all community read failed:', error.message);
+            res.status(503).json({ success: false, error: '討論區暫時無法使用，請稍後再試。' });
+        }
+    });
 
     router.use('/apps/:appId', (req, res, next) => {
         if (!isValidAppId(req.params.appId)) return res.status(404).json({ success: false, error: '找不到這款 APP。' });
@@ -226,6 +279,7 @@ function createRouter(getPool) {
         }
         try {
             const comment = await addComment(getPool(), req.params.appId, hash, nickname, content);
+            allCommunity = null;
             res.status(201).json({ success: true, comment });
         } catch (error) {
             const status = error.status || 503;
@@ -259,6 +313,7 @@ module.exports = {
     cleanBetaFeedback,
     ensureTables,
     getCommunity,
+    getAllCommunity,
     validCommentCursor,
     toggleLike,
     addComment,

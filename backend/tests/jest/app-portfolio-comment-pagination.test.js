@@ -28,7 +28,8 @@ function fixturePool(rows) {
             if (/FROM app_portfolio_comments/.test(sql)) {
                 expect(sql).toMatch(/SELECT id::text, nickname, content, created_at AS "createdAt"/);
                 expect(sql).toMatch(/WHERE app_id = \$1 AND \(\$2::bigint IS NULL OR id < \$2::bigint\)/);
-                expect(sql).toMatch(/ORDER BY id DESC\s+LIMIT 51/);
+                // Plain `id` would be the text column of the SELECT: 99 before 242.
+                expect(sql).toMatch(/ORDER BY app_portfolio_comments\.id DESC\s+LIMIT 51/);
                 expect(params[0]).toBe('stray-map');
                 const before = params[1];
                 return { rows: rows.filter(row => before === null || BigInt(row.id) < BigInt(before)).slice(0, 51) };
