@@ -106,6 +106,21 @@ describe('what the pages say', () => {
     });
 });
 
+describe('the guide in words anybody knows, with today\'s pictures', () => {
+    const at = path.join(__dirname, '../../public/AiHankApps/guides/stray-map'), guide = fs.readFileSync(path.join(at, 'index.html'), 'utf8');
+    const words = guide.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ');
+    test('no abbreviation or inner word is left for a reader to look up', () => {
+        for (const word of ['EXIF', 'EULA', 'metadata', '資料庫', '識別碼', '命中片段', '推廣情境', '請作者喝一杯咖啡']) expect(words).not.toContain(word);
+        expect(words).toContain('照片裡的拍攝地點資訊會先拿掉');
+    });
+    test('the pictures of marking and of one animal are of the page as it is, under new names, and say so', () => {
+        const shown = [...guide.matchAll(/<div class="recovery-media"><img src="([^"]+)"[^>]* alt="([^"]+)"[^>]*>(?:<span class="media-note">([^<]+)<\/span>)?/g)].map(match => match.slice(1));
+        expect(shown.slice(0, 2).map(([source]) => source)).toEqual(['./screens/add-20261225.jpg', './screens/animal-20261225.jpg']);
+        for (const [source, alt, note] of shown.slice(0, 2)) { expect(fs.statSync(path.join(at, source)).size).toBeGreaterThan(20000); expect(alt).toMatch(/網頁版/); expect(note).toMatch(/網頁版/); }
+        expect(guide).not.toMatch(/legacy\/screens\/(?:add|lost-dog)\.png/);
+    });
+});
+
 describe('what the App is given', () => {
     test.each(cases.app.map(item => [item.name, item]))('%s', (_name, { record, options, changes }) => {
         const shown = forApp(record, { ...options, now: NOW });
