@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { questionPool, makeRound, starsFor, validCur } = require('../../public/AiHankApps/ten-lab/ten-lab.js');
 const { openTab } = require('./helpers/mini-dom');
 const dir = path.join(__dirname, '../../public/AiHankApps/ten-lab');
@@ -73,7 +74,7 @@ describe('ten-lab #912', () => {
     // no ellipse dots, no text selection while dragging, ten-bar has 10 segments
     expect(css).toMatch(/\.dot\{[^}]*aspect-ratio:1/);
     expect(css).toMatch(/user-select:none/);
-    expect(css).toMatch(/repeating-linear-gradient\(180deg,#35c476 0 8px,#d9f5e4 8px 11px\)/);
+    expect(css).toMatch(/repeating-linear-gradient\(180deg,#35c476 0 7\.3%,#d9f5e4 7\.3% 10%\)/);
     expect(css).toMatch(/\.bar\{[^}]*height:110px/);
     // done view fits one screen: shrunk ten-frame so 下一題 is fully visible (360x640 / 1280x800)
     expect(css).toMatch(/\.doneFrameCard \.frame\{max-width:400px/);
@@ -186,12 +187,126 @@ describe('ten-lab 返回與進度', () => {
     const lines = JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8')).lines;
     expect(lines.find(l => l.id === `need-${left + 1}`).text.replace(/\s/g, '')).toMatch(/^還差.個。$/);
   });
+  /* 遊戲沒有問過答案，只數得到「放滿幾題、按幾次提示」；畫面、朗讀標籤、配音都不可以說成答對。 */
+  const unmeasured = /答對|答錯|常錯|學會|[%％]/;
+  const lineText = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8')).lines.map(l => [l.id, l.text]));
+  const claims = tab => [tab.document.textContent, ...tab.document.all().map(e => e.attrs['aria-label'] || ''), ...tab.spoken.map(id => lineText.get(id))].filter(t => unmeasured.test(t));
+  const hint = (tab, times) => { for (let i = 0; i < times; i++) tab.get('hintBtn').click(); };
+
+  test('只亂點、從來沒回答：結算和家長紀錄只說完成幾題、按幾次提示，不說答對', () => {
+    for (const level of [1, 2]) {
+      const tab = start();
+      tab.document.querySelectorAll('.level')[level - 1].click(); tab.get('startBtn').click();
+      for (let i = 0; i < 10; i++) {
+        if (i === 2) hint(tab, 2);
+        if (i === 5) hint(tab, 1);
+        expect(claims(tab)).toEqual([]);
+        solve(tab); expect(claims(tab)).toEqual([]);
+        tab.get('nextBtn').click();
+      }
+      settle(tab);
+      expect(tab.get('resultText').textContent).toMatch(/完成 10 題，按提示 3 次/);
+      expect(tab.get('stars').textContent).toBe('★★★'); // 星星沒有變難拿
+      expect(claims(tab)).toEqual([]);
+      tab.back(); tab.get('parentBtn').click(); settle(tab);
+      expect(tab.get('parentStats').textContent).toMatch(/完成 10 題/);
+      expect(tab.get('parentStats').textContent).toMatch(/按提示 3 次/);
+      expect(claims(tab)).toEqual([]);
+    }
+    expect(html).not.toMatch(unmeasured);
+  });
+  test('星星照舊規則：老師陪做 1 題以內 3 顆、3 題以內 2 顆、更多 1 顆，結算寫得出原因', () => {
+    for (const [helped, stars] of [[0, 3], [1, 3], [2, 2], [3, 2], [4, 1]]) {
+      const tab = start(); tab.get('startBtn').click();
+      for (let i = 0; i < 10; i++) {
+        if (i < helped) { hint(tab, 3); settle(tab); }
+        if (!tab.get('playView').hidden) solve(tab);
+        tab.get('nextBtn').click();
+      }
+      expect(tab.get('resultText').textContent).toContain(`完成 10 題，按提示 ${helped * 3} 次`);
+      expect(tab.get('resultText').textContent).toContain(`老師陪做 ${helped} 題，拿到 ${stars} 顆星`);
+      expect(tab.get('stars').textContent).toBe('★'.repeat(stars) + '☆'.repeat(3 - stars));
+    }
+  });
+  test('限時挑戰數的是完成幾題，按過三次提示的題也算完成', () => {
+    let everyTick; // 倒數計時
+    const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ challengeOpen: true }) }, globals: { setInterval: fn => { everyTick = fn; return 1; } } }));
+    tab.get('challengeBtn').click(); settle(tab);
+    expect(claims(tab)).toEqual([]);
+    for (let i = 0; i < 12; i++) { // 超過 10 題會重新出題，題數要接著算
+      if (i === 0) { hint(tab, 3); settle(tab); }
+      if (!tab.get('playView').hidden) solve(tab);
+      if (i === 10) { tab.back(); tab.get('resumeBtn').click(); }
+      tab.get('nextBtn').click();
+    }
+    clock += 61000; everyTick();
+    expect(screen(tab)).toBe('result');
+    expect(tab.get('resultText').textContent).toBe('60 秒完成 12 題，按提示 3 次。\n玩完挑戰就有 1 顆星。');
+    expect(tab.get('stars').textContent).toBe('★'); // 從第一版起玩完就是一顆，畫面要說清楚
+    expect(claims(tab)).toEqual([]);
+  });
+  test('以前留下的紀錄照樣看得懂：提示次數、陪做題數都從舊資料來', () => {
+    const stats = { played: 30, correct: 28, byLevel: { 1: { p: 20, c: 19 }, 2: { p: 10, c: 9 } }, errors: { need: 0, split: 7, rest: 0, carry: 0 }, days: {} };
+    const cur = { mode: 'round', level: 1, round: [{ a: 8, b: 5 }, { a: 9, b: 4 }], idx: 1, correct: 1, placed: 0, hints: 2, left: 0 };
+    const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ stats, cur }) } }));
+    tab.get('parentBtn').click();
+    const text = tab.get('parentStats').textContent;
+    expect(text).toMatch(/完成 30 題/); expect(text).toMatch(/一年級 20 題、二年級 10 題/); expect(text).toMatch(/按提示 7 次，老師陪做 2 題/);
+    tab.back(); tab.get('resumeBtn').click(); solve(tab); tab.get('nextBtn').click();
+    expect(tab.get('resultText').textContent).toContain('完成 2 題，按提示 2 次');
+  });
+  test('二年級一開始就看得到幾個十：49 + 9 有 4 根十棒、9 顆圓點；一年級沒有十棒', () => {
+    const open = (level, a, b) => {
+      const cur = { mode: 'round', level, round: [{ a, b }], idx: 0, correct: 0, placed: 0, hints: 0, left: 0 };
+      const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ cur }) } }));
+      tab.get('resumeBtn').click();
+      expect(tab.get('playView').hidden).toBe(false);
+      return tab;
+    };
+    for (const [a, b, tens] of [[49, 9, 4], [16, 5, 1], [89, 9, 8]]) {
+      const tab = open(2, a, b);
+      expect(tab.get('tensNow').hidden).toBe(false);
+      expect(tab.get('tensNow').querySelectorAll('.bar')).toHaveLength(tens);
+      expect(tab.get('tensLabel').textContent).toBe(`${tens} 個十`);
+      expect(tab.get('frame').querySelectorAll('.blue')).toHaveLength(a % 10);
+      expect(tab.get('onesLabel').textContent).toBe(`${a % 10} 個一`);
+      solve(tab); // 答完多一根新的
+      expect(tab.get('tensBars').querySelectorAll('.bar')).toHaveLength(tens + 1);
+    }
+    const one = open(1, 8, 5);
+    expect(['tensNow', 'tensLabel', 'onesLabel'].map(id => one.get(id).hidden)).toEqual([true, true, true]);
+    expect(one.get('tensNow').querySelectorAll('.bar')).toHaveLength(0);
+  });
+  test('練習日期照裝置當地時間：台灣早上 7:30 算當天，以前的紀錄不動', () => {
+    /* 時區要在行程開始前設定，所以另開一個 node 來玩 */
+    const page = path.join(dir, 'ten-lab.js'), helper = path.join(__dirname, 'helpers/mini-dom.js');
+    const cur = { mode: 'round', level: 1, round: [{ a: 9, b: 2 }], idx: 0, correct: 0, placed: 0, hints: 0, left: 0 };
+    const stats = { played: 5, correct: 5, byLevel: { 1: { p: 5, c: 5 }, 2: { p: 0, c: 0 } }, errors: {}, days: { '2026-12-18': 3, '2026-12-19': 2 } };
+    const script = `const tab=require(${JSON.stringify(helper)}).openTab({ids:${JSON.stringify(ids)},now:()=>Date.parse('2026-12-25T07:30:00+08:00'),stored:{'ten-lab-v1':${JSON.stringify(JSON.stringify({ cur, stats }))}}});
+      tab.load(require('fs').readFileSync(${JSON.stringify(page)},'utf8'));tab.get('resumeBtn').click();tab.get('tray').firstChild.click();tab.back();tab.get('parentBtn').click();
+      console.log(JSON.stringify({days:JSON.parse(tab.storage['ten-lab-v1']).stats.days,text:tab.get('parentStats').textContent}));`;
+    const { days, text } = JSON.parse(execFileSync(process.execPath, ['-e', script], { env: { ...process.env, TZ: 'Asia/Taipei' }, encoding: 'utf8' }));
+    expect(days).toEqual({ '2026-12-18': 3, '2026-12-19': 2, '2026-12-25': 1 });
+    expect(text).toContain('最近 7 天練習 2 天'); // 12/19～12/25
+  });
+  test('用拖的放進去的圓點，點一下就拿得回來', () => {
+    const tab = start(); tab.get('startBtn').click();
+    while (need(tab) < 2) { solve(tab); tab.get('nextBtn').click(); }
+    const left = need(tab), dot = tab.get('tray').firstChild;
+    Object.assign(dot, { setPointerCapture() {}, removeEventListener() {} });
+    tab.get('frame').getBoundingClientRect = () => ({ left: 0, right: 100, top: 0, bottom: 100 });
+    dot.fire('pointerdown', { clientX: 50, clientY: 300, pointerId: 1 });
+    dot.fire('pointermove', { clientX: 50, clientY: 50 }); dot.fire('pointerup', { clientX: 50, clientY: 50 });
+    expect(need(tab)).toBe(left - 1);
+    dot.fire('pointerdown', { clientX: 50, clientY: 50, pointerId: 2 }); dot.click();
+    expect(need(tab)).toBe(left);
+  });
   test('存檔壞掉就當作沒有，不會打不開', () => {
     const ok = { mode: 'round', level: 1, round: [{ a: 8, b: 5 }], idx: 0, correct: 0, placed: 1, hints: 0, left: 0 };
     expect(validCur(ok)).toBe(ok);
     for (const bad of [null, {}, { ...ok, idx: 1 }, { ...ok, placed: 3 }, { ...ok, round: [{ a: 1, b: 1 }] }, { ...ok, level: 3 }, { ...ok, mode: 'challenge', left: 0 }]) expect(validCur(bad)).toBeNull();
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1224c"'); expect(html).toContain('ten-lab.css?v=1224b"');
+    expect(html).toContain('ten-lab.js?v=1225b"'); expect(html).toContain('ten-lab.css?v=1225a"');
   });
 });

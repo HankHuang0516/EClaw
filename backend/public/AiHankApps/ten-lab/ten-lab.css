@@ -60,6 +60,17 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .frameHead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
 .frameTitle{color:#1473c4;font-weight:900;font-size:18px}
 .need{color:#ff8a00;font-weight:900;font-size:18px}
+.numLabel{margin:6px 0 0;text-align:center;font-weight:900;font-size:18px;line-height:1.2;white-space:nowrap}
+.numLabel[hidden],.bars[hidden]{display:none}
+.tensLabel{color:#128a4c}.onesLabel{color:#1473c4}
+/* 二年級題目：左邊幾根十棒、右邊十格框，等高 */
+.numRow.withTens{display:grid;grid-template-columns:30% minmax(0,1fr);column-gap:12px}
+.withTens .frameHead{grid-column:2}
+.withTens .bars{align-items:stretch;gap:3px}
+.withTens .bar{height:auto;max-width:24px;border-radius:7px}
+.withTens .frame{gap:6px}
+.withTens .dot{width:80%}
+.withTens .cell .dot::before{content:"";position:absolute;inset:-14%}/* 格子小，點整格都能拿回來 */
 .trayRow{display:flex;flex-direction:column;gap:2px;margin:8px 2px 4px}
 .tray{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .tray .dot{width:54px;height:54px;min-width:54px;min-height:54px;flex:0 0 auto;cursor:grab;touch-action:none;box-shadow:0 3px 6px rgba(180,100,0,.25)}
@@ -90,7 +101,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .tensBox{border:3px solid #25b96b;background:#effaf2}.tensBox h3{color:#128a4c}
 .onesBox{border:3px solid #ffb020;background:#fff7ea}.onesBox h3{color:#e56f00}
 .bars{display:flex;gap:4px;justify-content:center;align-items:flex-end;flex-wrap:nowrap;width:100%}
-.bar{flex:1 1 0;min-width:0;max-width:36px;width:36px;height:110px;border:2px solid #128a4c;border-radius:10px;background:repeating-linear-gradient(180deg,#35c476 0 8px,#d9f5e4 8px 11px)}
+.bar{flex:1 1 0;min-width:0;max-width:36px;width:36px;height:110px;border:2px solid #128a4c;border-radius:10px;background:repeating-linear-gradient(180deg,#35c476 0 7.3%,#d9f5e4 7.3% 10%)}
 .bar.new{animation:fly .8s ease}
 @keyframes fly{0%{transform:translate(90px,-70px) scale(.45);opacity:0}100%{transform:none;opacity:1}}
 .onesRest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;min-height:110px;align-content:center}
@@ -101,7 +112,10 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 @keyframes fall{0%{transform:translateY(-12px) rotate(0);opacity:1}100%{transform:translateY(46vh) rotate(340deg);opacity:0}}
 .stars{font-size:72px;text-align:center;color:#ffb400;letter-spacing:12px}
 #result{text-align:center}
-#resultText{font-size:22px;font-weight:800}
+#resultTitle{font-size:min(40px,9.4vw);white-space:nowrap}/* 「時間到，挑戰完成！」九個字，窄手機也在同一行 */
+#resultText{font-size:22px;font-weight:800;line-height:1.5;white-space:pre-line}
+.parentNote{color:#5b6b7a;font-size:16px;font-weight:600;line-height:1.6;margin:18px 6px 0}
+.parentNote p{margin:0 0 8px}
 #parentStats{background:#fffdf4;border:2px solid #f0e3bb;border-radius:20px;padding:18px;font-size:19px;line-height:1.8}
 @media(max-height:700px){
  .app{padding-top:8px}
