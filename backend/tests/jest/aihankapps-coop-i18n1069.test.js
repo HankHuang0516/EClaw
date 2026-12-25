@@ -146,3 +146,20 @@ describe('#1069 pages wired', () => {
     expect(rules).toContain('規章');
   });
 });
+
+describe('#1069 404 page and gift disclosure RTL', () => {
+  test('404 page carries all 14 translations and follows device language', () => {
+    const { PAGE } = require('../../aihankapps-not-found');
+    expect(PAGE).toContain('找不到這一頁'); // zh-Hant source stays the default
+    for (const lang of EXPECTED) expect(PAGE).toContain('"' + lang + '":');
+    expect(PAGE).toContain('Page not found');
+    expect(PAGE).toContain('لم يتم العثور على هذه الصفحة');
+    expect(PAGE).toContain("localStorage.getItem('coop-lang')");
+    expect(PAGE).toContain("lang === 'ar' ? 'rtl' : 'ltr'");
+  });
+  test('gift disclosure triangle room uses logical padding (ar flips side)', () => {
+    const css = read(path.join(PUB, 'gift-sidebar.css'));
+    expect(css).toContain('padding-inline-start: 38px');
+    expect(css).not.toContain('padding: 16px 16px 16px 38px');
+  });
+});

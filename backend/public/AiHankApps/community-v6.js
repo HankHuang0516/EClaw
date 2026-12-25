@@ -167,7 +167,7 @@
     link.href = new URL(config.guide, 'https://eclawbot.com/AiHankApps/').href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    const label = t(config.guideLabel || '查看 APP 介紹');
+    const label = (typeof t === 'function' ? t : (s) => s)(config.guideLabel || '查看 APP 介紹'); // #1069: vm-extracted in tests without t
     link.setAttribute('aria-label', `${heading.textContent.trim()}：${label}`);
     link.textContent = label;
     actions.appendChild(link);
