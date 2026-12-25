@@ -1015,8 +1015,8 @@
     "webUrl": "https://eclawbot.com/AiHankApps/chinesewords/",
     "publicWeb": true,
     "webStatus": "已公開",
-    "checkedAt": "2026-12-25T08:00:00.000Z",
-    "webCheckedAt": "2026-12-25T08:00:00.000Z"
+    "checkedAt": "2026-12-24T10:00:00.000Z",
+    "webCheckedAt": "2026-12-24T10:00:00.000Z"
   },
   {
     "name": "幼稚園ㄅㄆㄇ",
@@ -1030,8 +1030,8 @@
     "webUrl": "https://eclawbot.com/AiHankApps/bpmf/",
     "publicWeb": true,
     "webStatus": "已公開",
-    "checkedAt": "2026-12-25T08:00:00.000Z",
-    "webCheckedAt": "2026-12-25T08:00:00.000Z"
+    "checkedAt": "2026-12-24T10:00:00.000Z",
+    "webCheckedAt": "2026-12-24T10:00:00.000Z"
   },
   {
     "name": "反詐觀察紀錄",
@@ -1083,8 +1083,8 @@
 
       const grid = document.getElementById('appGrid');
       const emptyState = document.getElementById('emptyState');
-      // 頁尾日期用資料裡最新的核對日（以前寫死在頁面上，停在 2026-11-02）
-      const latestCheck = Math.max(...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
+      // 頁尾日期取資料核對日與本頁修訂日較新者（#1037：只看核對日會停在 12/24，看起來像沒維護）
+      const latestCheck = Math.max(Date.parse('2026-12-25T00:00:00+08:00'), ...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
       document.getElementById('catalogUpdated').textContent = `更新：${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck))}`;
       const chips = document.getElementById('categoryChips');
       const searchInput = document.getElementById('searchInput');
