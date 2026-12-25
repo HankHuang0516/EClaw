@@ -133,23 +133,61 @@ describe('admin hub store: service probes', () => {
         expect(pool.statements.filter(s => s.sql.startsWith('INSERT INTO aihankapps_hub_probes'))).toHaveLength(2);
     });
 
-    test('a back-end that sleeps is asked every three hours and on the first round, with a minute to wake (2026-12-04)', async () => {
-        const sleepers = store.SERVICES.filter(s => s.everyMinutes).map(s => [s.id, s.everyMinutes, s.timeoutMs]);
-        expect(sleepers).toEqual([['rebound', 180, 60000], ['summit', 180, 60000], ['leaderboard', 180, 60000]]);
-        const pool = writePool(), asked = [], timeouts = [];
-        const services = [{ id: 'a', name: 'A', apps: [], url: 'https://a.example/health' }, { id: 's', name: 'S', apps: [], url: 'https://s.example/health', everyMinutes: 180, timeoutMs: 60000 }];
-        let t = Date.UTC(2026, 11, 4, 1, 7);               // not a multiple of 180 minutes since the epoch
-        const fetchImpl = async (url, init) => { asked.push(url.slice(8, 9)); timeouts.push(init.signal); return reply(200, null); };
-        const probes = store.createProbes({ getPool: () => pool, fetchImpl, now: () => t, services });
-        await probes.run();
-        expect(asked).toEqual(['a', 's']);                 // the first round asks everyone, so the page has an answer
-        asked.length = 0; t += 60000; await probes.run();
-        expect(asked).toEqual(['a']);
-        asked.length = 0; t = Date.UTC(2026, 11, 4, 3, 0); await probes.run();      // 03:00 UTC is a multiple of 180 minutes
-        expect(asked).toEqual(['a', 's']);
-        expect(probes.latest().map(s => s.everyMinutes)).toEqual([undefined, 180]);
-        const slow = await store.probeOne(services[1], { fetchImpl: async (_u, init) => { expect(init.signal).toBeDefined(); return reply(200, null); }, now: () => t });
-        expect(slow.ok).toBe(true);
+    // 2026-12-04, 2026-12-25: every check wakes a sleeping back-end, which then stays up (and billed) about ten minutes.
+    describe('a back-end that sleeps', () => {
+        const services = [{ id: 'a', name: 'A', apps: [], url: 'https://a.example/health' }, { id: 's', name: 'S', apps: [], url: 'https://s.example/health', everyMinutes: 360, timeoutMs: 60000 }];
+        const MIN = 60000;
+        function start({ at, record = [], sleeper = 200, readable = true }) {
+            const pool = writePool(), write = pool.query, state = { t: at, asked: [], status: sleeper, reads: [] };
+            pool.query = async (sql, values) => {
+                if (!/SELECT DISTINCT ON/.test(sql)) return write.call(pool, sql, values);
+                state.reads.push(values);
+                if (!readable) throw new Error('not ready');
+                return { rows: record };
+            };
+            const fetchImpl = async url => { const id = url.slice(8, 9); state.asked.push(id); return reply(id === 's' ? state.status : 200, null); };
+            const probes = store.createProbes({ getPool: () => pool, fetchImpl, now: () => state.t, services });
+            const round = async after => { state.asked.length = 0; state.t += after; await probes.run(); return state.asked.join(''); };
+            return { state, probes, round };
+        }
+
+        test('is asked every six hours, with a minute to wake', async () => {
+            expect(store.SERVICES.filter(s => s.everyMinutes).map(s => [s.id, s.everyMinutes, s.timeoutMs])).toEqual([['rebound', 360, 60000], ['summit', 360, 60000], ['leaderboard', 360, 60000]]);
+            const { round, probes, state } = start({ at: NOW });
+            expect(await round(0)).toBe('as');                       // nothing on record: asked, so the page has an answer
+            expect(await round(MIN)).toBe('a');
+            expect(await round(358 * MIN)).toBe('a');
+            expect(await round(MIN)).toBe('as');
+            expect(state.reads).toHaveLength(1);
+            expect(probes.latest().map(s => s.everyMinutes)).toEqual([undefined, 360]);
+        });
+
+        test('is not asked again because this server restarted: its last good answer comes from the record', async () => {
+            const { round, probes, state } = start({ at: NOW, record: [{ service: 's', at: new Date(NOW - 300 * MIN), checks: 2, failures: 0, ms_total: 5001 }] });
+            expect(await round(0)).toBe('a');
+            expect(state.reads).toEqual([[['s'], new Date(NOW - 360 * MIN)]]);
+            expect(probes.latest()[1]).toEqual({ id: 's', name: 'S', apps: [], ok: true, status: 200, ms: 2501, at: NOW - 300 * MIN, info: null, everyMinutes: 360 });
+            expect(await round(59 * MIN)).toBe('a');
+            expect(await round(MIN)).toBe('as');                     // six hours after the answer on record, not after the start
+        });
+
+        test('is asked after a start when the record is a failure or cannot be read', async () => {
+            const failed = start({ at: NOW, record: [{ service: 's', at: new Date(NOW - 5 * MIN), checks: 1, failures: 1, ms_total: 0 }] });
+            expect(await failed.round(0)).toBe('as');
+            const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+            try { expect(await start({ at: NOW, readable: false }).round(0)).toBe('as'); } finally { errors.mockRestore(); }
+        });
+
+        test('that did not answer is asked again after ten minutes, so a short failure does not stand for six hours', async () => {
+            const { round, probes, state } = start({ at: NOW, sleeper: 503 });
+            await round(0);
+            expect([probes.latest()[1].ok, probes.latest()[1].failingSince]).toEqual([false, NOW]);
+            expect(await round(9 * MIN)).toBe('a');
+            state.status = 200;
+            expect(await round(MIN)).toBe('as');
+            expect(probes.latest()[1].ok).toBe(true);
+            expect(await round(10 * MIN)).toBe('a');
+        });
     });
 
     // 2026-12-15: one failed check raised 沒有回應 (severe), usually while that back-end switched to a new deployment. The
