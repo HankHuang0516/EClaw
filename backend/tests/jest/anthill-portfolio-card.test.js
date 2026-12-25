@@ -41,9 +41,14 @@ describe('Anthill portfolio icon and card regression', () => {
     expect(script).not.toContain('padding-right:172px');
   });
 
-  test('existing traffic behavior is retained outside the verified web-action exclusion', () => {
-    const withoutStyles = read('portfolio-analytics.js').replace(/ {2}style\.textContent = `[\s\S]*?`;/, '');
-    expect(crypto.createHash('sha256').update(withoutStyles.replace(" && !link.classList.contains('web-link')", '')).digest('hex'))
+  test('existing traffic behavior is retained outside the verified web-version action', () => {
+    // 12/25: opening the web version is counted. Put these three places back, and the rest is what it was, byte for byte.
+    let script = read('portfolio-analytics.js').replace(/ {2}style\.textContent = `[\s\S]*?`;/, '');
+    for (const [now, before] of [
+      [/ {4}\/\/ The web version is an action of its own;.*\n.*'official-site-link'.*\n {4}else if \(card/, "    if (card"],
+      ["['web', '網頁版'], ", ''], ['展開四項明細', '展開三項明細'],
+    ]) { expect(script.replace(now, before)).not.toBe(script); script = script.replace(now, before); }
+    expect(crypto.createHash('sha256').update(script).digest('hex'))
       .toBe('54f415bce42aa24f59ebafb06ee640a983568c61ed2cc5a13309aef6fe40b3c7');
   });
 });

@@ -858,6 +858,34 @@ test('when: "last seen" is written only of a sighting; what was copied says the 
         }
     });
 });
+test('an owner looking for a lost pet: "lost", not "may be lost"; an animal somebody only saw stays "may be lost"', async () => {
+    const LOST = '走失，飼主在找', MAY_BE = '疑似走失寵物', base = { condition: 'possibly_lost_pet', status: 'not_seen_recently', old: false, collected: true, sighted: false, city: '台北市', district: '大安區', photoUrl: null };
+    const cases = [
+        [{ notice: true, lostDate: '2026-12-20' }, LOST],
+        [{ notice: true, lostDate: null, lostDay: '12-20' }, LOST],                       // its day is written, without the year
+        [{ notice: true, lostDate: '2026-12-20', collected: false, sighted: true }, LOST],
+        [{ notice: true, lostDate: null }, MAY_BE],
+        [{ notice: false, spotted: true, seenDate: '2026-12-24' }, MAY_BE],
+        [{ notice: false, collected: false, sighted: true }, MAY_BE],
+        [{ notice: true, lostDate: '2026-12-20', status: 'adopted' }, MAY_BE],               // home: nobody is looking any more
+        [{ notice: true, lostDate: '2026-12-20', condition: 'injured' }, '疑似受傷'],
+    ], animals = cases.map(([extra], n) => markAt(25 + n / 100, 121.5 + n / 100, n + 1, { ...base, ...extra }));
+    await withElsewhere([], { width: 390, before: () => { state.whole = () => honestAnswer(animals); state.list = () => listAnswer(animals); state.records = animals; } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        const tiles = page.locator('#marks-list-grid .card'); await until(async () => await tiles.count() === cases.length, 'the list');
+        const said = () => page.locator('.mark-facts > div').nth(1).locator('dd').innerText();
+        for (const [index, [, words]] of cases.entries()) {
+            await tiles.nth(index).click(); await page.locator('.mark-facts').waitFor();
+            assert.equal(await said(), words, `${index}`);
+            if (!index) {
+                const all = await page.evaluate(() => window.StrayMapLanguage.labels('conditionLostOwnerLooking')); assert.equal(new Set(all).size, 8);
+                await page.evaluate(() => window.StrayMapLanguage.setLocale('en')); await until(async () => await said() === 'Lost, owner is looking', 'English');
+                await page.evaluate(() => window.StrayMapLanguage.setLocale('zh-Hant'));
+            }
+            await page.goBack(); await page.locator('.mark-facts').waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
+        }
+    });
+});
 test('a copied record: its original one press away, or whom to tell when nobody kept the address; never on what somebody saw themselves', async () => {
     const original = 'https://pets.example.com/2026/12/orange.html', base = { collected: true, sighted: false, notice: true, old: false, lostDate: '2026-12-20', status: 'not_seen_recently', city: '台北市', district: '南港區', photoUrl: null, description: '走失日期 2026-12-20。橘貓小橘' };
     const hint = '這是從網路整理的協尋，看到牠請通報當地動物保護單位。', stray = '這是從網路整理的通報，想幫牠請聯絡當地動物保護單位。';
