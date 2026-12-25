@@ -4,6 +4,8 @@ import { WebView } from 'react-native-webview';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useAuthStore } from '../store/authStore';
+import { adoptWebSignIn } from '../services/loginKeeper';
+import { createWebPage, isPortalLoginUrl, isPortalUrl, registerWebPage } from '../services/webSession';
 
 export type TabId = 'home' | 'chat' | 'mission' | 'cards' | 'settings';
 
@@ -198,9 +200,15 @@ function handleNativeNavigate(intent: NativeNavIntent) {
 }
 
 export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
-  const { deviceId, deviceSecret, authToken } = useAuthStore();
   const webViewRef = useRef<WebView>(null);
+  const currentUrl = useRef<string | undefined>(undefined);
+  const wasOnLoginPage = useRef(false);
   const [loading, setLoading] = useState(true);
+  const [web] = useState(() => createWebPage(
+    (script) => webViewRef.current?.injectJavaScript(script),
+    () => currentUrl.current,
+  ));
+  useEffect(() => registerWebPage(web.page), [web]);
 
   useEffect(() => {
     if (!tabId) return;
@@ -210,11 +218,16 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
     };
   }, [tabId]);
 
-  const qs: string[] = ['embed=1', 'hideChrome=1'];
-  if (deviceId) qs.push(`deviceId=${encodeURIComponent(deviceId)}`);
-  if (deviceSecret) qs.push(`deviceSecret=${encodeURIComponent(deviceSecret)}`);
-  if (authToken) qs.push(`authToken=${encodeURIComponent(authToken)}`);
-  const fullUrl = appendWebViewParams(url, qs);
+  // Built once: a later change of the login reaches the open page through
+  // loginKeeper. A new address here would throw the person back to the first page.
+  const [fullUrl] = useState(() => {
+    const { deviceId, deviceSecret, authToken } = useAuthStore.getState();
+    const qs: string[] = ['embed=1', 'hideChrome=1'];
+    if (deviceId) qs.push(`deviceId=${encodeURIComponent(deviceId)}`);
+    if (deviceSecret) qs.push(`deviceSecret=${encodeURIComponent(deviceSecret)}`);
+    if (authToken) qs.push(`authToken=${encodeURIComponent(authToken)}`);
+    return appendWebViewParams(url, qs);
+  });
 
   return (
     <View style={styles.container}>
@@ -228,8 +241,14 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
         startInLoadingState
         allowsBackForwardNavigationGestures
         webviewDebuggingEnabled={__DEV__}
-        onLoadEnd={() => {
+        onNavigationStateChange={({ url: pageUrl }) => { currentUrl.current = pageUrl; }}
+        onLoadEnd={({ nativeEvent }) => {
           setLoading(false);
+          currentUrl.current = nativeEvent.url;
+          // Left the web login page for another portal page: signed in there.
+          const onLoginPage = isPortalLoginUrl(nativeEvent.url);
+          if (wasOnLoginPage.current && !onLoginPage && isPortalUrl(nativeEvent.url)) void adoptWebSignIn(web.page);
+          wasOnLoginPage.current = onLoginPage;
           if (tabId && registeredWebViews[tabId]) {
             registeredWebViews[tabId]!.ready = true;
             setTimeout(() => consumePendingIntent(tabId), 30);
@@ -239,6 +258,7 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
           // Bridge console.log from WebView to RN logs (visible via Expo Go / Metro)
           try {
             const data = JSON.parse(event.nativeEvent.data);
+            if (web.receive(data, event.nativeEvent.url)) return;
             console.log('[WebView]', data);
             if (data && data.type === 'eclaw:webview-ready' && tabId && registeredWebViews[tabId]) {
               // Handshake observed. The intent is consumed after onLoadEnd so

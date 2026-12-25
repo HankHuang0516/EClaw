@@ -39,6 +39,7 @@ import org.junit.runners.Suite
     FcmChannelCreationTest::class,
     KanbanDoneDeepLinkTest::class,
     PersonalBorrowActionTest::class,
-    DeviceSecretRefresherTest::class
+    DeviceSecretRefresherTest::class,
+    SignInReconnectStaticTest::class
 )
 class UnitTestSuite

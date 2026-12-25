@@ -413,6 +413,7 @@
     "active_users": "Active users"
   },
   "errors": {
+    "session_ended": "Your login is no longer valid. Please sign in again.",
     "network": "Network error. Please check your connection.",
     "server": "Server error. Please try again later.",
     "unauthorized": "Authentication failed. Please sign in again.",

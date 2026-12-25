@@ -325,6 +325,7 @@
     "active_users": "Aktywni użytkownicy"
   },
   "errors": {
+    "session_ended": "Logowanie wygasło. Zaloguj się ponownie.",
     "network": "Błąd sieci. Sprawdź połączenie.",
     "server": "Błąd serwera. Spróbuj ponownie później.",
     "unauthorized": "Uwierzytelnianie nie powiodło się. Zaloguj się ponownie.",

@@ -20,6 +20,18 @@ const apiClient: AxiosInstance = axios.create({
   },
 });
 
+// Which stored secret a request went out with: an answer to an older one says
+// nothing about the login the app has now.
+const sentDeviceSecrets = new WeakMap<object, string>();
+
+// The server marks a 401/403 with this header when the device secret itself is
+// refused. No other failure (offline, 5xx, an ordinary 401/403) may end a login.
+const DEVICE_CREDENTIALS_HEADER = 'x-device-credentials';
+let onDeviceLoginRefused: ((sentSecret: string) => void) | null = null;
+export const setDeviceLoginRefusedListener = (listener: typeof onDeviceLoginRefused) => {
+  onDeviceLoginRefused = listener;
+};
+
 // Request interceptor:
 //   1. If authToken present → Authorization: Bearer header
 //   2. Always inject deviceId + deviceSecret (bot API handlers still need them)
@@ -37,10 +49,11 @@ apiClient.interceptors.request.use(async (config) => {
 
   if (deviceId && deviceSecret) {
     if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
-      config.data = { ...config.data, deviceId, deviceSecret };
+      config.data = { deviceId, deviceSecret, ...config.data };
     } else if (config.method === 'get' || config.method === 'delete') {
-      config.params = { ...config.params, deviceId, deviceSecret };
+      config.params = { deviceId, deviceSecret, ...config.params };
     }
+    sentDeviceSecrets.set(config, deviceSecret);
   }
 
   return config;
@@ -48,7 +61,7 @@ apiClient.interceptors.request.use(async (config) => {
 
 // The server marks a response when this device used its previous secret. The
 // signed-in session returns the current one; without a session nothing changes.
-type CredentialChange = { deviceSecret?: string; authToken?: string };
+type CredentialChange = { deviceSecret?: string; authToken?: string | null };
 let onCredentialsChanged: ((deviceId: string, change: CredentialChange) => void) | null = null;
 export const setCredentialsListener = (listener: typeof onCredentialsChanged) => {
   onCredentialsChanged = listener;
@@ -94,15 +107,17 @@ apiClient.interceptors.response.use(
     return response;
   },
   async (error) => {
-    // 401 with authToken → token expired, clear it so app re-auths
-    if (error.response?.status === 401) {
-      const hasToken = await SecureStore.getItemAsync(STORAGE_KEYS.AUTH_TOKEN);
-      if (hasToken && !error.config?.url?.includes('/api/auth/')) {
-        // Non-auth endpoint returned 401 with a token → token is stale
-        await SecureStore.deleteItemAsync(STORAGE_KEYS.AUTH_TOKEN);
-        await SecureStore.deleteItemAsync(STORAGE_KEYS.USER_PROFILE);
-        // Caller should detect and redirect to login
-      }
+    const { status, data, headers } = error.response ?? {};
+    // The session token has ended. The device login, if there is one, stays.
+    if (status === 401 && ['token_expired', 'token_invalid'].includes(data?.reason) && !error.config?.url?.includes('/api/auth/')) {
+      const deviceId = await SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_ID);
+      await SecureStore.deleteItemAsync(STORAGE_KEYS.AUTH_TOKEN);
+      await SecureStore.deleteItemAsync(STORAGE_KEYS.USER_PROFILE);
+      if (deviceId) onCredentialsChanged?.(deviceId, { authToken: null });
+    }
+    const sentSecret = error.config && sentDeviceSecrets.get(error.config);
+    if (sentSecret && (status === 401 || status === 403) && headers?.[DEVICE_CREDENTIALS_HEADER] === 'invalid') {
+      onDeviceLoginRefused?.(sentSecret);
     }
     const message = error.response?.data?.error || error.message || 'Unknown error';
     return Promise.reject(Object.assign(new Error(message), { status: error.response?.status }));

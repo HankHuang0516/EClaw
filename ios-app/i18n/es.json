@@ -387,6 +387,7 @@
     "active_users": "Usuarios activos"
   },
   "errors": {
+    "session_ended": "Tu sesión ya no es válida. Vuelve a iniciar sesión.",
     "network": "Error de red. Por favor verifique su conexión.",
     "server": "Error del servidor. Por favor intente más tarde.",
     "unauthorized": "Autenticación fallida. Por favor inicie sesión nuevamente.",

@@ -387,6 +387,7 @@
     "active_users": "Utilisateurs actifs"
   },
   "errors": {
+    "session_ended": "Votre connexion n'est plus valide. Veuillez vous reconnecter.",
     "network": "Erreur réseau. Veuillez vérifier votre connexion.",
     "server": "Erreur serveur. Veuillez réessayer plus tard.",
     "unauthorized": "Échec de l'authentification. Veuillez vous reconnecter.",

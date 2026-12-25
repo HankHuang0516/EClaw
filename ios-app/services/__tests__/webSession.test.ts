@@ -1,0 +1,105 @@
+import vm from 'vm';
+import { createWebPage, isPortalLoginUrl, isPortalUrl, syncScript, type WebSession } from '../webSession';
+
+const HOME = 'https://eclawbot.com/portal/chat.html?embed=1&deviceId=device-a&deviceSecret=example-old#top';
+const reply = (status: number, body: object = {}) => ({ ok: status < 300, status, json: async () => body });
+
+/** Runs a script the way an embedded page would. */
+function browser(href: string, routes: Record<string, object>, currentUser?: object) {
+  const calls: string[] = [];
+  const stored: Record<string, string> = {};
+  const messages: string[] = [];
+  const url = new URL(href);
+  const location = { origin: url.origin, href, reload: jest.fn() };
+  const history = { replaceState: jest.fn() };
+  const window = { currentUser, ReactNativeWebView: { postMessage: (m: string) => messages.push(m) } };
+  const fetch = async (path: string) => { calls.push(path); if (!routes[path]) throw new TypeError('Failed to fetch'); return routes[path]; };
+  const localStorage = { setItem: (k: string, v: string) => { stored[k] = v; }, removeItem: (k: string) => { delete stored[k]; } };
+  const run = (script: string) => vm.runInNewContext(script, { location, history, window, fetch, localStorage, URL, JSON });
+  return { run, calls, stored, messages, location, history };
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+test('only our own portal counts', () => {
+  expect(isPortalUrl(HOME)).toBe(true);
+  expect(isPortalUrl('https://example.com/?x=https://eclawbot.com/')).toBe(false);
+  expect(isPortalUrl('https://eclawbot.com.example.com/')).toBe(false);
+  expect(isPortalLoginUrl('https://eclawbot.com/portal/index.html?authReason=token_expired')).toBe(true);
+  expect(isPortalLoginUrl('https://eclawbot.com/portal/')).toBe(true);
+  expect(isPortalLoginUrl(HOME)).toBe(false);
+});
+
+describe('asking a page', () => {
+  async function ask(routes: Record<string, object>, fromUrl = HOME) {
+    const web = browser(HOME, routes);
+    const { page, receive } = createWebPage(web.run, () => HOME);
+    const answer = page.ask();
+    await settled();
+    web.messages.forEach((m) => expect(receive(JSON.parse(m), fromUrl)).toBe(true));
+    return answer;
+  }
+  const user = { deviceId: 'device-a', deviceSecret: 'example-new', deviceSecretCurrent: true };
+
+  test('returns the confirmed login with a fresh token', async () => {
+    expect(await ask({ '/api/auth/me': reply(200, { user }), '/api/auth/refresh': reply(200, { token: 'example-token' }) }))
+      .toMatchObject({ status: 200, deviceId: 'device-a', deviceSecret: 'example-new', authToken: 'example-token' });
+  });
+
+  test('leaves out a login the server does not confirm, and tells offline from signed out', async () => {
+    expect((await ask({ '/api/auth/me': reply(200, { user: { ...user, deviceSecretCurrent: false } }) }))?.deviceSecret).toBeUndefined();
+    expect((await ask({ '/api/auth/me': reply(401) }))?.status).toBe(401);
+    expect((await ask({}))?.status).toBe(0);
+  });
+
+  test('an answer from another site is ignored', async () => {
+    const { page, receive } = createWebPage(() => {}, () => HOME);
+    let answer: WebSession | null | undefined;
+    void page.ask().then((a) => { answer = a; });
+    expect(receive({ type: 'eclaw:web-session', id: 1, status: 200, deviceId: 'x', deviceSecret: 'x' }, 'https://example.com/')).toBe(true);
+    await settled();
+    expect(answer).toBeUndefined();
+    receive({ type: 'eclaw:web-session', id: 1, status: 401 }, HOME);
+    await settled();
+    expect(answer).toMatchObject({ status: 401 });
+  });
+
+  test('nothing runs on a page of another site', async () => {
+    const run = jest.fn();
+    const { page } = createWebPage(run, () => 'https://example.com/');
+    expect(await page.ask()).toBeNull();
+    page.sync('device-a', 'example-new');
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe('handing a page the new login', () => {
+  const me = (deviceId: string) => reply(200, { user: { deviceId } });
+
+  test('a page already on this login is not reloaded', async () => {
+    const web = browser(HOME, { '/api/auth/me': me('device-a') }, { deviceId: 'device-a', deviceSecret: 'example-new' });
+    web.run(syncScript('device-a', 'example-new'));
+    await settled();
+    expect(web.location.reload).not.toHaveBeenCalled();
+  });
+
+  test('a signed-out page signs in and stays on the same address, without the login in it', async () => {
+    const web = browser(HOME, { '/api/auth/me': reply(401), '/api/auth/device-login': reply(200) }, { deviceId: 'device-a', deviceSecret: 'example-old' });
+    web.run(syncScript('device-a', 'example-new'));
+    await settled();
+    expect(web.calls).toEqual(['/api/auth/me', '/api/auth/device-login']);
+    expect(web.stored).toEqual({ deviceId: 'device-a', deviceSecret: 'example-new' });
+    expect(web.history.replaceState).toHaveBeenCalledWith(null, '', 'https://eclawbot.com/portal/chat.html?embed=1#top');
+    expect(web.location.reload).toHaveBeenCalledTimes(1);
+  });
+
+  test('offline or refused: the page is left as it is', async () => {
+    const cases: Record<string, object>[] = [{}, { '/api/auth/me': reply(401), '/api/auth/device-login': reply(401) }];
+    for (const routes of cases) {
+      const web = browser(HOME, routes);
+      web.run(syncScript('device-a', 'example-new'));
+      await settled();
+      expect(web.location.reload).not.toHaveBeenCalled();
+      expect(web.stored).toEqual({});
+    }
+  });
+});

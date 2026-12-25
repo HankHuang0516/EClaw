@@ -25,23 +25,30 @@ import '../i18n';
 import { useAuthStore } from '../store/authStore';
 import { socketService } from '../services/socketService';
 import { notificationService } from '../services/notificationService';
+import { startLoginKeeper } from '../services/loginKeeper';
+
+startLoginKeeper();
 
 function AuthGate({ children }: { children: React.ReactNode }) {
-  const { isInitialized, isAuthenticated } = useAuthStore();
+  const isInitialized = useAuthStore((s) => s.isInitialized);
+  const authed = useAuthStore((s) => s.isAuthenticated());
   const segments = useSegments();
   const router = useRouter();
 
   useEffect(() => {
     if (!isInitialized) return;
-    const authed = isAuthenticated();
     const inAuthGroup = segments[0] === '(auth)';
 
     if (!authed && !inAuthGroup) {
-      router.replace('/(auth)/login');
+      // Login ended by the server: open the login page on top, so the person
+      // comes back to the same screen after signing in.
+      if (useAuthStore.getState().loginEnded) router.push('/(auth)/login');
+      else router.replace('/(auth)/login');
     } else if (authed && inAuthGroup) {
-      router.replace('/(tabs)');
+      if (router.canGoBack()) router.back();
+      else router.replace('/(tabs)');
     }
-  }, [isInitialized, segments, router, isAuthenticated]);
+  }, [isInitialized, segments, router, authed]);
 
   if (!isInitialized) {
     return (

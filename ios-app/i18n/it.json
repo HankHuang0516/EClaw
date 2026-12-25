@@ -325,6 +325,7 @@
     "active_users": "Utenti attivi"
   },
   "errors": {
+    "session_ended": "L'accesso non è più valido. Accedi di nuovo.",
     "network": "Errore di rete. Controlla la tua connessione.",
     "server": "Errore del server. Riprova più tardi.",
     "unauthorized": "Autenticazione fallita. Accedi di nuovo.",

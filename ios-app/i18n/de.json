@@ -387,6 +387,7 @@
     "active_users": "Aktive Benutzer"
   },
   "errors": {
+    "session_ended": "Deine Anmeldung ist nicht mehr gültig. Bitte melde dich erneut an.",
     "network": "Netzwerkfehler. Bitte überprüfen Sie Ihre Verbindung.",
     "server": "Serverfehler. Bitte versuchen Sie es später erneut.",
     "unauthorized": "Authentifizierung fehlgeschlagen. Bitte melden Sie sich erneut an.",

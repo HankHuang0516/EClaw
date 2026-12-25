@@ -387,6 +387,7 @@
     "active_users": "Người dùng đang hoạt động"
   },
   "errors": {
+    "session_ended": "Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.",
     "network": "Lỗi mạng. Vui lòng kiểm tra kết nối.",
     "server": "Lỗi máy chủ. Vui lòng thử lại sau.",
     "unauthorized": "Xác thực thất bại. Vui lòng đăng nhập lại.",

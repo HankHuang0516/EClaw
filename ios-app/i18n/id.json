@@ -387,6 +387,7 @@
     "active_users": "Pengguna aktif"
   },
   "errors": {
+    "session_ended": "Login Anda sudah tidak berlaku. Silakan masuk lagi.",
     "network": "Kesalahan jaringan. Periksa koneksi Anda.",
     "server": "Kesalahan server. Coba lagi nanti.",
     "unauthorized": "Autentikasi gagal. Masuk kembali.",

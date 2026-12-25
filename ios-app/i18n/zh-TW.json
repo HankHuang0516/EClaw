@@ -412,6 +412,7 @@
     "active_users": "使用中人數"
   },
   "errors": {
+    "session_ended": "登入已失效，請重新登入",
     "network": "網路錯誤，請檢查您的連線。",
     "server": "伺服器錯誤，請稍後再試。",
     "unauthorized": "認證失敗，請重新登入。",

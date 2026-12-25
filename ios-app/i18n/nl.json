@@ -325,6 +325,7 @@
     "active_users": "Actieve gebruikers"
   },
   "errors": {
+    "session_ended": "Je aanmelding is niet meer geldig. Log opnieuw in.",
     "network": "Netwerkfout. Controleer uw verbinding.",
     "server": "Serverfout. Probeer het later opnieuw.",
     "unauthorized": "Authenticatie mislukt. Meld u opnieuw aan.",
