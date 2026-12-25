@@ -39,6 +39,7 @@ const RELATED = [['id', 'ms']];
 // Values that are right although they look wrong. Say why.
 const ALLOWED = {
     'web.*.rn_190_1': 'lists the languages by their own names',
+    'web.*.dialog_ok': 'OK is the word there too',
     // The word is the same in these languages.
     ...Object.fromEntries(['id', 'de', 'pt', 'ms'].flatMap(lang => ['kb_label_status', 'kb_auto_filter_status'].map(key => [`web.${lang}.${key}`, 'the word is "Status" there too']))),
     'web.de.kb_tab_screenshots': 'the German word',

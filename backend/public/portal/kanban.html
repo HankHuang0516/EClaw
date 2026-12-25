@@ -1107,15 +1107,7 @@
             </div>
             <div class="kb-form-group">
                 <label class="kb-form-label" for="editSchedTz" data-i18n="kb_label_timezone">Timezone</label>
-                <select class="kb-form-select" id="editSchedTz">
-                    <option value="Asia/Taipei">Asia/Taipei (UTC+8)</option>
-                    <option value="Asia/Tokyo">Asia/Tokyo (UTC+9)</option>
-                    <option value="Asia/Shanghai">Asia/Shanghai (UTC+8)</option>
-                    <option value="America/New_York">America/New_York (UTC-5)</option>
-                    <option value="America/Los_Angeles">America/Los_Angeles (UTC-8)</option>
-                    <option value="Europe/London">Europe/London (UTC+0)</option>
-                    <option value="UTC">UTC</option>
-                </select>
+                <select class="kb-form-select" id="editSchedTz"></select>
             </div>
             <div class="kb-form-group kb-cron-skip-group">
                 <label class="kb-form-label" style="display:flex;align-items:center;gap:6px">
@@ -1314,6 +1306,20 @@
             ['America/Los_Angeles','America/Los_Angeles (UTC-8)'],['Europe/London','Europe/London (UTC+0)'],
             ['UTC','UTC'],
         ];
+        // The time zone of the reader's own clock; nothing when the browser does not name one.
+        function readerZone() {
+            try {
+                const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                return new Intl.DateTimeFormat('en', { timeZone: zone }) && zone;
+            } catch (e) { return undefined; }
+        }
+        // The zones to choose from: the common ones, the reader's, and the one the schedule has.
+        function zoneOptions(schedule) {
+            const current = schedule?.timezone || readerZone() || 'Asia/Taipei', known = TIMEZONES.map(([zone]) => zone);
+            const more = [...new Set([current, readerZone()])].filter(zone => zone && !known.includes(zone)).map(zone => [zone, zone]);
+            return [...TIMEZONES, ...more].map(([zone, label]) =>
+                `<option value="${escapeHtml(zone)}"${zone === current ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('');
+        }
 
         let allCards = [];
         let currentFilter = 'all';
@@ -3088,11 +3094,7 @@
             typeEl.value = sc.type === 'once' ? 'once' : 'recurring';
             toggleEditSchedFields();
             // Set timezone
-            const tzEl = document.getElementById('editSchedTz');
-            if (sc.timezone) {
-                const opt = [...tzEl.options].find(o => o.value === sc.timezone);
-                if (opt) tzEl.value = sc.timezone;
-            }
+            document.getElementById('editSchedTz').innerHTML = zoneOptions(card.schedule);
             // Set cron — match preset or fill custom
             if (sc.type !== 'once') {
                 const cron = sc.cronExpression || sc.cron || '';
@@ -3423,9 +3425,7 @@
                 `<button type="button" class="kb-cron-chip${cron===c?' active':''}" data-cron="${c}" onclick="spSelectCron(this)">${t(k,l)}</button>`
             ).join('');
 
-            const tzOpts = TIMEZONES.map(([v,l]) =>
-                `<option value="${v}"${sc.timezone===v?' selected':''}>${l}</option>`
-            ).join('');
+            const tzOpts = zoneOptions(card.schedule);
 
             let runAtVal = '';
             if (sc.runAt) {
@@ -4231,7 +4231,7 @@
             const filtered = applyAutoFilter(automationCards);
             if (autoViewMode === 'timeline') { renderTimelineView(filtered); return; }
             grid.innerHTML = filtered.map(c => {
-                const cronDesc = cronText(c.schedule);
+                const cronLine = c.schedule?.cronExpression ? `<div class="kb-auto-card-cron">↻ ${cronText(c.schedule)}</div>` : '';
                 const nextRun = c.schedule?.nextRunAt ? formatTime(c.schedule.nextRunAt) : '—';
                 const lastResult = c.lastRunResult;
                 const resultClass = lastResult ? (lastResult.startsWith('✅') ? 'ok' : 'fail') : '';
@@ -4248,7 +4248,7 @@
                         </div>
                     </div>
                     ${pausedBadge}
-                    <div class="kb-auto-card-cron">↻ ${cronDesc}</div>
+                    ${cronLine}
                     <div class="kb-auto-card-cron">🚦 ${dispatchLabel(c.dispatchMode)}</div>
                     <div class="kb-auto-card-next">${escapeHtml(t('kb_auto_next', 'Next: {nextRun}').replace('{nextRun}', nextRun))}</div>
                     ${lastResult ? '<div class="kb-auto-card-result '+resultClass+'">'+escapeHtml(lastResult)+'</div>' : ''}
@@ -4651,7 +4651,7 @@
                 const selectedChip = document.querySelector('#cronChips .kb-cron-chip.active');
                 const cron = customCron || (selectedChip ? selectedChip.dataset.cron : '0 */4 * * *');
                 body.isAutomation = true;
-                body.schedule = { type: 'recurring', cron };
+                body.schedule = { type: 'recurring', cron, timezone: readerZone() };
                 body.dispatchMode = document.getElementById('newDispatchMode').value === 'idle_only' ? 'idle_only' : 'immediate';
                 kbDebugLog('[Kanban] createCard: automation, cron=', cron);
             }

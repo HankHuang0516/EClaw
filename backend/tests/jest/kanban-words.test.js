@@ -29,8 +29,7 @@ const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
 
 test('the fixed part of the page has a translation for every word', () => {
     const fixed = page.slice(page.indexOf('<body'), page.indexOf('<script src="shared/api.js">')).replace(/<script[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, '');
-    // Names of time zones are the same everywhere.
-    expect(untranslated(fixed).filter(text => !/^\w+\/\w+ \(UTC|^UTC$/.test(text))).toEqual([]);
+    expect(untranslated(fixed)).toEqual([]);
 });
 
 test('what the page draws and announces later is translated too', () => {
@@ -146,5 +145,31 @@ describe('the time of a schedule', () => {
         const meta = page.slice(page.indexOf('// Build schedule info for automation cards'), page.indexOf('const reviewerName = '));
         expect(meta).toContain('new Date(sc.nextRunAt).toLocaleString(');
         expect(meta).not.toContain('timeZone');
+    });
+});
+
+describe('the time zone of a schedule', () => {
+    const code = page.slice(page.indexOf('const TIMEZONES'), page.indexOf('let allCards'));
+    const make = (zone) => new Function('escapeHtml', 'Intl', `${code}; return { readerZone, zoneOptions };`)(text => text.replace(/</g, '&lt;'), { DateTimeFormat: function (locale, options) {
+        if (options) return new Intl.DateTimeFormat(locale, options);
+        return { resolvedOptions: () => ({ timeZone: zone }) };
+    } });
+    const chosen = (html) => html.match(/value="([^"]*)" selected/g);
+
+    test('a new one gets the zone of the reader, or none when the browser does not know it', () => {
+        expect(page).toContain("body.schedule = { type: 'recurring', cron, timezone: readerZone() };");
+        expect(make('Europe/Berlin').readerZone()).toBe('Europe/Berlin');
+        expect(make('Etc/Unknown').readerZone()).toBeUndefined();
+        expect(make(undefined).readerZone()).toBeUndefined();
+    });
+
+    test('both edit forms offer the zone the schedule has, also one that is not in the list', () => {
+        const { zoneOptions } = make('Europe/Berlin');
+        expect(chosen(zoneOptions({ timezone: 'Asia/Taipei' }))).toEqual(['value="Asia/Taipei" selected']);
+        expect(chosen(zoneOptions({ timezone: 'Asia/Kolkata' }))).toEqual(['value="Asia/Kolkata" selected']);
+        expect(zoneOptions({ timezone: 'Asia/Kolkata' })).toContain('value="Europe/Berlin">');
+        expect(chosen(zoneOptions(null))).toEqual(['value="Europe/Berlin" selected']);
+        expect(chosen(make('Etc/Unknown').zoneOptions(null))).toEqual(['value="Asia/Taipei" selected']);
+        expect(page.match(/zoneOptions\(card\.schedule\)/g)).toHaveLength(2);
     });
 });
