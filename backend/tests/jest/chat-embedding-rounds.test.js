@@ -113,10 +113,10 @@ test('a message the model fails on is passed over, tried three times, then left 
     expect(warn.mock.calls.flat().join(' ')).not.toContain('text poison');       // no message text in the log
 });
 
-test('a child that dies on every text ends the round after one plain try; no message is blamed or given up', async () => {
+test.each(['CRASH', 'TEXT'])('a model that fails on every text (%s) ends the round after one plain try; no message is blamed or given up', async code => {
     await setup('local');
     rows = Array.from({ length: 30 }, (_, i) => message(`m${i}`, 2 * HOUR + i));
-    generate.mockImplementation(async () => { throw fault('CRASH'); });
+    generate.mockImplementation(async () => { throw fault(code); });
     for (let i = 0; i < 5; i++) {
         generate.mockClear();
         await chat.runRoundIfDue();
@@ -150,6 +150,22 @@ test('a vector of the wrong size is the fault of the model, not of the message',
     for (let i = 0; i < 4; i++) await chat.runRoundIfDue();
     expect(generate).toHaveBeenCalledTimes(4);
     expect(updates).toEqual([]);
+});
+
+test('what a search had no time to embed is done right after it, for the next one', async () => {
+    jest.useFakeTimers();
+    await setup('local');
+    rows = Array.from({ length: 20 }, (_, i) => message(`m${i}`, i));
+    generate.mockImplementation((text, { patienceMs = Infinity }) => new Promise((resolve, reject) => {
+        if (patienceMs < 1000) setTimeout(() => reject(fault('BUSY')), patienceMs); else setTimeout(() => resolve([1, 2, 3]), 700);
+    }));
+    let answered = false;
+    chat.prepareSearch('d1', 'q', {}).then(() => { answered = true; });
+    await jest.advanceTimersByTimeAsync(6000);
+    expect(answered).toBe(true);
+    expect(updates.length).toBeLessThan(20);
+    await jest.advanceTimersByTimeAsync(20000);
+    expect(updates).toHaveLength(20);
 });
 
 test('messages a search had no time for are looked through by keyword, and only those', async () => {

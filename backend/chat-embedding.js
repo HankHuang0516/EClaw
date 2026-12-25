@@ -118,7 +118,7 @@ const tries = new Map();     // message id → how often its text made the model
 
 /**
  * Embeds waiting messages one by one: of one device newest first, else of all oldest first. Stops at the first
- * failure that is not about the text itself; what is left waits for the next round. When the child dies on a text, a
+ * failure that is not about the text itself; what is left waits for the next round. When the model fails on a text, a
  * plain one is tried next: only if that works is the text to blame. A text the model fails on TRIES_PER_TEXT times, or
  * that has nothing to embed, is marked done without a vector (embedded_at set, embedding empty): keyword search still
  * finds it. Never throws. Returns how many messages got a vector.
@@ -145,8 +145,9 @@ async function embedWaiting({ deviceId = null, limit = ROUND_LIMIT, budgetMs = I
                 if (vec && !hasExpectedDim(vec)) throw Object.assign(new Error(`dim=${vectorDim(vec)} expected=${DEFAULT_DIM}`), { code: 'MODEL' });
                 literal = toPgVectorLiteral(vec);
             } catch (err) {
-                const textToBlame = err.code === 'TEXT'
-                    || (err.code === 'CRASH' && ++crashes < CRASHES_PER_ROUND && await embed('ok').then(Boolean, () => false));
+                if (err.code === 'CRASH') crashes++;
+                const textToBlame = (err.code === 'TEXT' || err.code === 'CRASH') && crashes < CRASHES_PER_ROUND
+                    && await embed('ok').then(Boolean, () => false);
                 if (!textToBlame) {
                     if (err.code !== 'BUSY') console.warn('[ChatEmbedding] model unavailable, the rest waits:', err.message);
                     break;
@@ -196,7 +197,14 @@ async function prepareSearch(deviceId, queryText, opts = {}) {
     if (!vectorEnabled) return null;
     const local = pickProvider() === 'local';
     const vec = await generateEmbedding(queryText, { ...opts, deviceId, ...(local ? { patienceMs: SEARCH_PATIENCE_MS } : {}) });
-    if (vec && local) await embedWaiting({ deviceId, limit: SEARCH_LIMIT, budgetMs: SEARCH_CATCH_UP_MS });
+    if (vec && local) {
+        const from = Date.now();
+        await embedWaiting({ deviceId, limit: SEARCH_LIMIT, budgetMs: SEARCH_CATCH_UP_MS });
+        if (Date.now() - from >= SEARCH_CATCH_UP_MS && !roundRunning) {      // out of time: the rest while the caller reads, for the next search
+            roundRunning = true;
+            embedWaiting({ deviceId }).finally(() => { roundRunning = false; });
+        }
+    }
     return vec;
 }
 
