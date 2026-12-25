@@ -23,6 +23,7 @@ const { aihankappsNotFound } = require('./aihankapps-not-found');
 const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
 const aihankappsPublicAgents = require('./aihankapps-public-agents');
 const feedbackModule = require('./device-feedback');
+const feedbackSubmission = require('./lib/feedback-submission');
 const chatIntegrity = require('./chat-integrity');
 const communitySsr = require('./community-ssr');
 const { isLowSignalFwd, classifyLowSignalFwd } = require('./org-fwd-filter');
@@ -539,7 +540,7 @@ function entDemoHtmlToText(html) {
         .replace(/\s+/g, ' ').trim();
 }
 
-const { publicFetch } = require('./lib/public-fetch');
+const { publicFetch, publicSend } = require('./lib/public-fetch');
 
 function isPrivateIp(ip) {
     if (!ip) return false;
@@ -587,13 +588,9 @@ async function entDemoFetchWebsite(url) {
     const cached = entDemoWebCache.get(url);
     if (cached && Date.now() - cached.ts < ENT_DEMO_WEB_CACHE_TTL) return cached.text;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
     const fetchRes = await publicFetch(url, {
-        signal: controller.signal,
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EClawbot-Demo/1.0; +https://eclawbot.com)', 'Accept': 'text/html' }
     });
-    clearTimeout(timeout);
     if (!fetchRes.ok) return null;
 
     const html = (await fetchRes.text()).substring(0, 100000);
@@ -636,7 +633,7 @@ app.post('/api/enterprise-demo/chat', async (req, res) => {
             if (webText) contextBlock = '\n\n' + webText;
         } catch (err) {
             if (err.code === 'PRIVATE_ADDRESS') return res.status(400).json({ error: err.message });
-            contextBlock = err.name === 'AbortError'
+            contextBlock = err.name === 'TimeoutError'
                 ? `\n\n[Website fetch timed out for ${websiteUrl}]`
                 : `\n\n[Could not fetch website: ${err.message}]`;
         }
@@ -2008,6 +2005,7 @@ app.get('/api/help', (req, res) => {
         dream_buddy_inference: ['dream buddy inference', 'dream-buddy local', '夢話夥伴本地', '梦话伙伴本地'],
         dream_buddy_ads: ['dream buddy ads', 'dream-buddy reward', '夢話夥伴廣告', '梦话伙伴广告'],
         paper_beta_feedback: ['paper beta feedback', 'paper-beta-feedback', '紙上彈兵回饋', '纸上弹兵反馈'],
+        app_portfolio_community: ['app portfolio community', 'portfolio community', '作品集留言', '作品集討論', '作品集喜歡', '作品集讨论'],
         taaze_demo_share: ['taaze demo', 'taaze-demo', 'demo share', 'demo 分享', '示範分享'],
         aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据', 'wishlist relay', '聊聊代問', '聊聊代问', 'agent 動態', 'agent 动态', 'public agents', 'agent activity'],
         stray_map_web: ['stray map', 'stray-map', '浪浪地圖', '浪浪地图', '動物通報', '动物通报'],
@@ -2054,6 +2052,11 @@ app.get('/api/help', (req, res) => {
         paper_beta_feedback: [
             { title: 'Private Paper beta feedback (existing portal admin session only; bot credentials grant no access)', curl: `curl -s "${apiBase}/api/admin/paper-beta-feedback" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Local Paper beta diagnostics (existing admin session; disabled in production/Railway)', curl: `curl -s "${apiBase}/api/debug/paper-beta-feedback" --cookie /LOCAL/PORTAL_COOKIE_FILE` }
+        ],
+        app_portfolio_community: [
+            { title: 'Likes and comment counts of every portfolio APP in one answer (anonymous; liked is for the optional visitorId)', curl: `curl -s "${apiBase}/api/app-portfolio/community/counts"` },
+            { title: 'Newest 50 comments of every portfolio APP in one answer (anonymous; nextCursor when an APP has more)', curl: `curl -s "${apiBase}/api/app-portfolio/community"` },
+            { title: 'One portfolio APP: counts and its comments, 50 at a time (anonymous; before = the nextCursor of the previous page)', curl: `curl -s "${apiBase}/api/app-portfolio/apps/stray-map/community"` },
         ],
         taaze_demo_share: [
             { title: 'Private original-v5 bundle and share metadata (existing admin portal session; no bearer URLs returned)', curl: `curl -s "${apiBase}/api/taaze-demo-share" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
@@ -9301,20 +9304,17 @@ app.get('/api/link-preview', async (req, res) => {
     }
 
     try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-
         const response = await publicFetch(url, {
-            signal: controller.signal,
+            timeoutMs: 5000,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (compatible; RealBot/1.0; +https://eclawbot.com)',
                 'Accept': 'text/html'
             }
         });
-        clearTimeout(timeout);
 
         const contentType = response.headers.get('content-type') || '';
         if (!contentType.includes('text/html')) {
+            response.body?.cancel();
             return res.json({ url, title: '', description: '', image: '' });
         }
 
@@ -9368,7 +9368,7 @@ app.get('/api/link-preview', async (req, res) => {
 
         res.json(data);
     } catch (err) {
-        if (err.name === 'AbortError') {
+        if (err.name === 'TimeoutError') {
             return res.status(504).json({ error: 'Timeout fetching URL' });
         }
         if (err.code === 'PRIVATE_ADDRESS') return res.status(400).json({ error: 'Private/internal URLs are not allowed' });
@@ -19341,8 +19341,9 @@ app.post('/api/entity/refresh', async (req, res) => {
                     // Use channel API key for auth
                     restartHeaders['X-API-Key'] = account.channel_api_key;
 
-                    const restartResp = await fetch(restartUrl, {
+                    const restartResp = await publicSend(restartUrl, {
                         method: 'POST',
+                        credentialsFollow: true,
                         headers: restartHeaders,
                         body: JSON.stringify({ mode, deviceId, entityId: eId }),
                         signal: AbortSignal.timeout(95000) // bridge restart can take up to 90s
@@ -19488,8 +19489,8 @@ app.post('/api/channel/self-repair', async (req, res) => {
     // 1) Try the version-aware self-repair endpoint first.
     const selfRepairUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/self-repair');
     try {
-        const resp = await fetch(selfRepairUrl, {
-            method: 'POST', headers, body: JSON.stringify({ deviceId, entityId: eId }),
+        const resp = await publicSend(selfRepairUrl, {
+            method: 'POST', headers, credentialsFollow: true, body: JSON.stringify({ deviceId, entityId: eId }),
             signal: AbortSignal.timeout(160000) // version-check + restart + bind can take a while
         });
         if (resp.status !== 404) {
@@ -19521,8 +19522,8 @@ app.post('/api/channel/self-repair', async (req, res) => {
     let restartFailed = false;
     try {
         const restartUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/restart');
-        const resp = await fetch(restartUrl, {
-            method: 'POST', headers, body: JSON.stringify({ mode: '--smart', deviceId, entityId: eId }),
+        const resp = await publicSend(restartUrl, {
+            method: 'POST', headers, credentialsFollow: true, body: JSON.stringify({ mode: '--smart', deviceId, entityId: eId }),
             signal: AbortSignal.timeout(95000)
         });
         if (resp.status !== 404) {
@@ -20633,7 +20634,7 @@ async function discordPush(url, messageContent, discordOptions = {}) {
     }
 
     const DEFAULT_TIMEOUT = 15000;
-    return fetch(url, {
+    return publicSend(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -20673,7 +20674,7 @@ async function googleChatPush(url, messageContent, googleChatOptions = {}) {
     }
 
     const DEFAULT_TIMEOUT = 15000;
-    return fetch(url, {
+    return publicSend(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify(body),
@@ -20684,21 +20685,19 @@ async function googleChatPush(url, messageContent, googleChatOptions = {}) {
 async function gatewayFetch(url, token, body, options = {}) {
     const { setupUsername, setupPassword, timeout, signal } = options;
 
-    // DNS rebinding protection: verify resolved IP is not private
-    await assertPublicResolvedIp(new URL(url).hostname);
-
     if (setupUsername && setupPassword) {
-        // WebSocket transport for gateways with SETUP_PASSWORD
+        // WebSocket transport for gateways with SETUP_PASSWORD. It does not follow redirects.
+        await assertPublicResolvedIp(new URL(url).hostname);
         return gatewayWsFetch(url, token, body, options);
     }
 
-    // HTTP transport (existing behavior for gateways without SETUP_PASSWORD)
+    // HTTP transport (gateways without SETUP_PASSWORD); publicSend checks the address, redirects included
     const headers = { 'Content-Type': 'application/json' };
     headers['Authorization'] = `Bearer ${token}`;
 
     // Default 15s timeout to prevent infinite hangs on unresponsive webhooks (#181)
     const DEFAULT_HTTP_TIMEOUT = 15000;
-    return fetch(url, {
+    return publicSend(url, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
@@ -21800,9 +21799,10 @@ if (typeof rentalModule.setInterviewDeps === 'function') {
 // POST /api/feedback — Submit feedback with auto log capture
 app.post('/api/feedback', async (req, res) => {
     try {
-        const { deviceId, message, category, appVersion, source } = req.body;
+        const { deviceId } = req.body;
+        const { message: trimmedMessage, category, appVersion, source, olderIphone } = feedbackSubmission.readSubmission(req.body);
 
-        if (!message || !message.trim()) {
+        if (!trimmedMessage) {
             return res.status(400).json({ success: false, message: "Message is required" });
         }
 
@@ -21811,7 +21811,6 @@ app.post('/api/feedback', async (req, res) => {
             return res.status(410).json(personalBorrowFlag.disabledPayload());
         }
 
-        const trimmedMessage = message.trim();
         if (trimmedMessage.length > 2000) {
             return res.status(400).json({ success: false, message: "Message too long (max 2000 chars)" });
         }
@@ -21829,12 +21828,14 @@ app.post('/api/feedback', async (req, res) => {
             deviceId: deviceId || 'unknown',
             message: trimmedMessage,
             category: category || 'bug',
-            appVersion: appVersion || '',
-            source: source || '',
+            appVersion,
+            source,
             logSnapshot,
             deviceState,
             markTs
         });
+        // Not stored: say so, the client keeps the text and offers to send it again.
+        if (!saved) return res.status(503).json({ success: false, message: "Could not save the feedback, please try again" });
 
         // Clear mark after use
         if (markTs) feedbackModule.clearMark(deviceId);
@@ -21857,7 +21858,7 @@ app.post('/api/feedback', async (req, res) => {
         res.json({
             success: true,
             message: "Feedback received",
-            feedbackId: saved?.id || null,
+            feedbackId: olderIphone ? feedbackSubmission.photoReference(saved.id, JWT_SECRET_FALLBACK) : saved.id,
             severity: saved?.severity || 'unknown',
             tags: saved?.tags || [],
             diagnosis: saved?.ai_diagnosis || null,
@@ -22273,32 +22274,40 @@ const feedbackPhotoUpload = multer({
 });
 
 // POST /api/feedback/:id/photos — Upload photos for a feedback entry
-app.post('/api/feedback/:id/photos', feedbackPhotoUpload.array('photos', feedbackModule.MAX_PHOTOS_PER_FEEDBACK), async (req, res) => {
+// The pictures come as "photos"; the iPhone app up to 1.0.1 calls each one "photo".
+const feedbackPhotoFields = feedbackPhotoUpload.fields(['photos', 'photo'].map(name => ({ name, maxCount: feedbackModule.MAX_PHOTOS_PER_FEEDBACK })));
+const receiveFeedbackPhotos = (req, res, next) => feedbackPhotoFields(req, res, err => {
+    if (!err) return next();
+    res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ success: false, message: err.message });
+});
+app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => {
     try {
         const { deviceId, deviceSecret } = req.body;
-        if (!deviceId || !deviceSecret) {
-            return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
-        }
-        const device = devices[deviceId];
-        if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-            return res.status(401).json({ success: false, message: "Invalid credentials" });
-        }
-
         const feedbackId = parseInt(req.params.id);
+        const files = Object.values(req.files || {}).flat();
         const fb = await feedbackModule.getFeedbackById(chatPool, feedbackId);
-        if (!fb) {
-            return res.status(404).json({ success: false, message: "Feedback not found" });
-        }
-        if (fb.device_id !== deviceId) {
-            return res.status(403).json({ success: false, message: "Access denied" });
+        if (!feedbackSubmission.mayAddPhotos(req.params.id, fb, JWT_SECRET_FALLBACK)) {
+            if (!deviceId || !deviceSecret) {
+                return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
+            }
+            const device = devices[deviceId];
+            if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
+                return res.status(401).json({ success: false, message: "Invalid credentials" });
+            }
+            if (!fb) {
+                return res.status(404).json({ success: false, message: "Feedback not found" });
+            }
+            if (fb.device_id !== deviceId) {
+                return res.status(403).json({ success: false, message: "Access denied" });
+            }
         }
 
-        if (!req.files || req.files.length === 0) {
+        if (files.length === 0) {
             return res.status(400).json({ success: false, message: "No photos provided" });
         }
 
         const saved = [];
-        for (const file of req.files) {
+        for (const file of files) {
             const result = await feedbackModule.saveFeedbackPhoto(
                 chatPool, feedbackId, file.buffer, file.mimetype, file.originalname
             );

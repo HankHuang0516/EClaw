@@ -626,9 +626,9 @@
   }
   const RENDER = {
     commander(n, snap) {
-      const c = counts(snap);
+      const c = shownCounts(snap);
       return '<span class="ag-radar" aria-hidden="true"></span><span class="ag-cmd-ring a" aria-hidden="true"></span><span class="ag-cmd-ring b" aria-hidden="true"></span>' +
-        '<b class="ag-cmd-t">' + esc(n.label) + '</b><span class="ag-cmd-s">' + c.working + ' 工作・' + c.waiting + ' 等待・' + c.stuck + ' 卡住</span>' +
+        '<b class="ag-cmd-t">' + esc(n.label) + '</b><span class="ag-cmd-s">' + (c.reading ? '狀態讀取中' : c.working + ' 工作・' + c.waiting + ' 等待・' + c.stuck + ' 卡住' + (c.asOf ? '（' + when(c.asOf) + '）' : '')) + '</span>' +
         (n.usage ? '<span class="ag-cmd-u t-' + usageTone(n.usage) + '">剩 ' + n.usage.leftPct + '%</span>' : '');
     },
     agent(n, snap, mode) { return '<span class="ag-ping t-' + st(n.status)[1] + (n.status === 'working' ? ' on' : '') + '" aria-hidden="true"></span>' + sats(n) + ring(n, mode); },
@@ -650,10 +650,18 @@
   // 總攬四個數字（Agent 總數在 overviewDetail 的標籤）跟公開頁同一套算法（看板 #131）：公開端點的
   // overviewOf() 照同一規則數公開節點，同步測試把兩邊放在同一份快照上對數字。改這裡要一起改那邊。
   function counts(snap) {
-    const c = { working: 0, waiting: 0, stuck: 0 };
-    snap.nodes.forEach(n => { if (n.kind !== 'agent') return; if (n.status === 'working') c.working++; else if (n.status === 'waiting') c.waiting++; else if (n.status === 'stuck' || n.status === 'offline') c.stuck++; });
+    const c = { agents: 0, unknown: 0, working: 0, waiting: 0, stuck: 0 };
+    snap.nodes.forEach(n => { if (n.kind !== 'agent') return; c.agents++; if (n.status === 'working') c.working++; else if (n.status === 'waiting') c.waiting++; else if (n.status === 'stuck' || n.status === 'offline') c.stuck++; else if (n.status === 'unknown') c.unknown++; });
     return c;
   }
+  // 要顯示的數字：過半讀不到時，剩下的幾個不能當全體（12/25 18:53 四十個讀不到，寫成「工作中 1、卡住 0」）。
+  // 改用上一份讀得到的（snap.lastRead，伺服器放的，asOf＝那一份的時間）；連上一份都沒有就是 reading。
+  function shownCounts(snap) {
+    const c = counts(snap);
+    if (c.unknown * 2 <= c.agents) return c;
+    return snap.lastRead ? { ...c, ...snap.lastRead } : { ...c, reading: true };
+  }
+  const when = t => (day(t) === day(Date.now()) ? '' : day(t) + ' ') + hhmm(t);
   const aria = n => n.label + '，' + st(n.status)[0] + (isHot(n) ? '，紅色發熱' : '') + (n.usage ? '，每週剩 ' + n.usage.leftPct + '%' : '') + (extraOf(n.usage) ? '，' + extraLine(extraOf(n.usage)) : '') + (n.work && n.work.done24h != null ? '，24 小時 ' + n.work.done24h + ' ' + (n.work.unit || '') : '') + (n.work && n.work.donePerHour != null ? '，平均每小時 ' + n.work.donePerHour + ' 件' : '') + '，點看詳情';
 
   // ---- 連線：SVG 線＋可點的標籤 --------------------------------------------------------------------
@@ -779,7 +787,7 @@
     return '<div class="ag-ofeed">' + sorted.slice(0, 20).map(t => taskRowHtml(t, now, mode, holder)).join('') + '</div>';
   }
   function overviewDetail(snap, holder, mode, tasks) {
-    const c = counts(snap), agents = snap.nodes.filter(n => n.kind === 'agent'), plats = snap.nodes.filter(n => n.kind === 'platform');
+    const c = shownCounts(snap), agents = snap.nodes.filter(n => n.kind === 'agent'), plats = snap.nodes.filter(n => n.kind === 'platform');
     const listed = plats.reduce((s, p) => s + ((p.work && p.work.done24h) || 0), 0);
     // 值班 holder 跟公開頁同一個（#131）：holder 在節點清單裡才寫代號，空席/不在清單寫「空席」，
     // 跟星圖合併圓的判定一致（layout）。24 小時上架與用量表只在中樞，公開頁不帶（私密）：公開模式
@@ -791,8 +799,10 @@
     // #237：總覽說明不常駐佔位，改成右上角浮窗（hover/focus 顯示、click 釘住）；標籤併進標題列省一行，
     // 省下的高度給最近動態（見 overviewMeasure）。
     const ofeed = overviewFeedHtml(tasks, Date.now(), mode, holder);
-    return head('總覽', '', agents.length + ' 個 Agent', 'ok', { id: 'ag-tip-overview', text: sub }, true) +
-      '<div class="ag-stats">' + stat('工作中', c.working) + stat('等批准', c.waiting) + stat('Agent 卡住／離線', c.stuck) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
+    const tag = c.reading ? '狀態讀取中，稍後更新' : agents.length + ' 個 Agent' + (c.asOf ? '・' + when(c.asOf) + ' 的狀態' : c.unknown ? '・讀不到 ' + c.unknown : '');
+    const shown = v => (c.reading ? '—' : v);
+    return head('總覽', '', tag, c.unknown ? 'warn' : 'ok', { id: 'ag-tip-overview', text: sub }, true) +
+      '<div class="ag-stats">' + stat('工作中', shown(c.working)) + stat('等批准', shown(c.waiting)) + stat('Agent 卡住／離線', shown(c.stuck)) + stat('值班', hn ? hn.label + ' 總指揮/值班' : '空席') + (pub ? '' : stat('24 小時上架', num(listed) + ' 件')) + '</div>' +
       (pub ? '' : usageTable(agents)) + '<h4>最近動態</h4>' + (ofeed == null ? feed(snap.events, () => true) : ofeed);
   }
   // 右上角電量鈕（看板 #199＋#224 手機電量樣式）：電池外框＋正極頭，內部填充寬度與顯示的整數%

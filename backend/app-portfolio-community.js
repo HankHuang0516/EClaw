@@ -124,6 +124,23 @@ async function getCommunity(pool, appId, hash, beforeId = null) {
     };
 }
 
+// The numbers on every portfolio card in one answer (one request to open the portfolio, not one per card). `liked` is the
+// visitor's own, so this answer is not shared the way the comments below are.
+async function getCommunityCounts(pool, hash) {
+    await ensureTables(pool);
+    const [likes, comments] = await Promise.all([
+        pool.query(`
+            SELECT app_id, COUNT(*)::int AS count, COALESCE(BOOL_OR(visitor_hash = $1::text), FALSE) AS liked
+            FROM app_portfolio_likes GROUP BY app_id
+        `, [hash]),
+        pool.query('SELECT app_id, COUNT(*)::int AS count FROM app_portfolio_comments GROUP BY app_id'),
+    ]);
+    const apps = Object.fromEntries([...APP_IDS].map(id => [id, { likeCount: 0, liked: false, commentCount: 0 }]));
+    for (const row of likes.rows) if (apps[row.app_id]) Object.assign(apps[row.app_id], { likeCount: Number(row.count), liked: row.liked === true });
+    for (const row of comments.rows) if (apps[row.app_id]) apps[row.app_id].commentCount = Number(row.count);
+    return apps;
+}
+
 // Every APP's newest comments and total in one read, each with the same fields and cursor as its own /community read.
 async function getAllCommunity(pool) {
     await ensureTables(pool);
@@ -242,6 +259,16 @@ function createRouter(getPool, { allCommunityPerMinute = 60 } = {}) {
         }
     });
 
+    router.get('/community/counts', async (req, res) => {
+        try {
+            const apps = await getCommunityCounts(getPool(), visitorHash(req.query.visitorId));
+            res.set('Cache-Control', 'no-store').json({ success: true, apps });
+        } catch (error) {
+            console.error('[AppPortfolio] community counts failed:', error.message);
+            res.status(503).set('Cache-Control', 'no-store').json({ success: false, error: '討論區暫時無法使用，請稍後再試。' });
+        }
+    });
+
     router.use('/apps/:appId', (req, res, next) => {
         if (!isValidAppId(req.params.appId)) return res.status(404).json({ success: false, error: '找不到這款 APP。' });
         next();
@@ -313,6 +340,7 @@ module.exports = {
     cleanBetaFeedback,
     ensureTables,
     getCommunity,
+    getCommunityCounts,
     getAllCommunity,
     validCommentCursor,
     toggleLike,

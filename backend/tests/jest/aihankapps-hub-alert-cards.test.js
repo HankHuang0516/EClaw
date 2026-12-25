@@ -41,7 +41,10 @@ function fakeBoard(tasks, createAnswer) {
     const calls = [];
     const fetchImpl = async (url, init) => {
         calls.push({ url, method: init.method, body: init.body ? JSON.parse(init.body) : undefined, auth: init.headers.Authorization });
-        if (init.method === 'GET') return { status: 200, json: async () => ({ success: true, tasks }) };
+        // As the hub answers: without full=1 a finished card comes without its long text.
+        const light = ({ requirements: _r, acceptance: _a, evidence: _e, ...rest }) => ({ ...rest, textOmitted: true });
+        const listed = tasks.map((t) => (/[?&]full=1\b/.test(url) || !['accepted', 'cancelled'].includes(t.status) ? t : light(t)));
+        if (init.method === 'GET') return { status: 200, json: async () => ({ success: true, tasks: listed }) };
         return createAnswer(JSON.parse(init.body), calls.filter((c) => c.method === 'POST').length);
     };
     return { fetchImpl, calls };

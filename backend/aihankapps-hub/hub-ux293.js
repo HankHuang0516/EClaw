@@ -177,14 +177,16 @@
 
   // 5-7: search + recent/pins + inbox panel. Search and inbox counts use
   // the hub tasks API (real card list), falling back to DOM hits offline.
-  var tasksCache = null, tasksCacheAt = 0, tasksMe = null;
-  function loadTasks() {
-    if (tasksCache && Date.now() - tasksCacheAt < 30000) return Promise.resolve(tasksCache);
-    return fetch('/api/aihankapps/hub/tasks', { credentials: 'same-origin', cache: 'no-store' })
+  // The plain list leaves out the long text of finished cards. Search reads
+  // that text too, so it asks for whole cards (full).
+  var tasksCache = null, tasksCacheAt = 0, tasksCacheFull = false, tasksMe = null;
+  function loadTasks(full) {
+    if (tasksCache && (tasksCacheFull || !full) && Date.now() - tasksCacheAt < 30000) return Promise.resolve(tasksCache);
+    return fetch('/api/aihankapps/hub/tasks' + (full ? '?full=1' : ''), { credentials: 'same-origin', cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (data) {
         if (data && Array.isArray(data.tasks)) {
-          tasksCache = data.tasks; tasksCacheAt = Date.now(); tasksMe = data.me || tasksMe;
+          tasksCache = data.tasks; tasksCacheAt = Date.now(); tasksCacheFull = !!full; tasksMe = data.me || tasksMe;
           // Verified identity from the tasks API: without this, HubDrafts
           // keeps typed drafts in memory only and nothing reaches
           // sessionStorage until another module happens to verify.
@@ -313,7 +315,7 @@
       var needle = q.value.trim(), seq = ++searchSeq;
       if (!needle) { results.textContent = ''; return; }
       skeleton(results, 3);
-      loadTasks().then(function (tasks) {
+      loadTasks(true).then(function (tasks) {
         if (seq !== searchSeq) return;
         var hits = searchTasks(tasks, needle);
         // DOM hits cover loaded comments/links the list API does not carry.

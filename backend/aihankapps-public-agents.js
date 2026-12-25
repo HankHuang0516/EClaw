@@ -18,8 +18,10 @@
 //   links  — { from, to, kind, perHour? }
 //   events — { at, kind, who?, to?, n?, m?, text }: one of the fixed sentences in SAY, filled with the names above and
 //            numbers only. An event that does not fit one is dropped.
-//   overview — { agents, working, waiting, stuck }: the same four counts the hub's 總覽 shows (stuck counts
+//   overview — { agents, working, waiting, stuck, unknown?, asOf? }: the same counts the hub's 總覽 shows (stuck counts
 //            stuck + offline agents), computed here from the public nodes so both places read one number.
+//            unknown: how many could not be read, when any. With more than half unread the three numbers are those of
+//            the last snapshot that could be read (asOf says when), or null when there is none — never a misleading 0.
 //            The hub's other overview rows (24 小時上架, the usage table) stay hub-only: work counts and
 //            usage are private (below), so they are not part of the shared overview.
 //   holder — the duty holder's public id ('muse-N' or 'dot') or null (empty seat, holder not on the map, or
@@ -431,16 +433,13 @@ function fit(out, limits) {
 
 // The shared overview counts, from public nodes only. The hub page counts its raw snapshot with the same
 // rule (counts() in agents-constellation.js); a sync test holds the two to the same numbers on the same snapshot.
-function overviewOf(nodes) {
-    const o = { agents: 0, working: 0, waiting: 0, stuck: 0 };
-    for (const n of nodes || []) {
-        if (!n || n.kind !== 'agent') continue;
-        o.agents++;
-        if (n.status === 'working') o.working++;
-        else if (n.status === 'waiting') o.waiting++;
-        else if (n.status === 'stuck' || n.status === 'offline') o.stuck++;
-    }
-    return o;
+function overviewOf(nodes, lastRead) {
+    const c = HUB.agentCounts(nodes), { unknown, ...o } = c;
+    if (!unknown) return o;
+    if (!HUB.mostlyUnread(c)) return { ...o, unknown };
+    const last = isObj(lastRead) ? { asOf: toMinute(lastRead.asOf), working: count(lastRead.working), waiting: count(lastRead.waiting), stuck: count(lastRead.stuck) } : null;
+    const usable = last && last.asOf && [last.working, last.waiting, last.stuck].every(v => v !== undefined);
+    return { agents: o.agents, unknown, ...(usable ? last : { working: null, waiting: null, stuck: null }) };
 }
 
 // The holder as the public page may show it: its public id, only when that agent and the commander are both
@@ -521,9 +520,9 @@ function publicAgents(snapshot, limits = LIMITS, holder = null, tasks = null, hi
     // 總電量算全體 muse（跟中樞同一份快照、同一公式），不因位元組上限裁掉節點而變：
     // 它是艦隊總量，不是畫面上剩下節點的總量。只帶彙總，個別用量不出後端（見 batteryOf）。
     // 放在 fit 之前算，位元組上限把電量欄位一起算進去。
-    const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes),
+    const out = fit({ v: 1, asOf, holder: holderOf(holder, nodes), overview: overviewOf(nodes, snapshot.lastRead),
         battery: batteryOf(snapshot.nodes), nodes, links: kept, events: events.slice(0, lim.events) }, lim);
-    out.overview = overviewOf(out.nodes);
+    out.overview = overviewOf(out.nodes, snapshot.lastRead);
     out.holder = holderOf(holder, out.nodes);
     out.tasks = publicTasks(tasks, limits);
     out.battery.history = history || null;

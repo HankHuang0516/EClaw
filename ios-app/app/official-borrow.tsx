@@ -16,7 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from 'expo-router';
 import { officialBorrowApi, miscApi } from '../services/api';
 import { useEntityStore } from '../store/entityStore';
-import { TIER_COLORS } from '../constants/colors';
+import { accentText } from '../constants/colors';
 
 interface BorrowStatus {
   freeSlots: number;
@@ -144,7 +144,7 @@ export default function OfficialBorrowScreen() {
                   </View>
                   <Divider style={{ height: '100%', width: 1 }} />
                   <View style={styles.slotItem}>
-                    <Text variant="headlineMedium" style={{ color: TIER_COLORS.paid }}>
+                    <Text variant="headlineMedium" style={{ color: accentText(theme.dark).amber }}>
                       {status?.paidSlots ?? 0}
                     </Text>
                     <Text variant="bodySmall">{t('official_borrow.paid_tier')}</Text>
