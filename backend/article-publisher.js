@@ -1499,7 +1499,7 @@ async function qiitaRequest(method, path, body = null, token = QIITA_ACCESS_TOKE
     if (!res.ok) {
         let msg = data.message || data.error || `HTTP ${res.status}`;
         if (res.status === 401) {
-            msg = 'Qiita token expired or revoked — regenerate at https://qiita.com/settings/tokens/new (scopes: read_qiita, write_qiita) and update QIITA_ACCESS_TOKEN on Railway';
+            msg = 'Qiita token expired or revoked — regenerate at https://qiita.com/settings/tokens/new (scopes: read_qiita, write_qiita) and update it on the server.';
         }
         const err = new Error(msg);
         err.status = res.status;

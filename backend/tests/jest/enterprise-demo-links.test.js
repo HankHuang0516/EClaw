@@ -36,7 +36,7 @@ describe('a demo that is put away', () => {
         expect(enterpriseHtml).toMatch(/<template id="paused-try-it-now">[\s\S]*id="demoSendBtn"[\s\S]*?<\/template>/);
     });
     test('its script stops before it looks for them, and the switch puts them back first', () => {
-        const script = enterpriseHtml.slice(enterpriseHtml.indexOf('const TRY_IT_NOW = false;'));
+        const script = enterpriseHtml.slice(enterpriseHtml.search(/const TRY_IT_NOW = (?:true|false);/));
         expect(script.indexOf('if (!TRY_IT_NOW) return;')).toBeLessThan(script.indexOf('replaceWith(demo.content)'));
         expect(script.indexOf('replaceWith(demo.content)')).toBeLessThan(script.indexOf("getElementById('demoMessages')"));
     });

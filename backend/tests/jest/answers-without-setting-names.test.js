@@ -22,9 +22,10 @@ function sources(dir = ROOT, found = []) {
 
 /** Texts that go into an answer or an error, on lines that are not log lines. */
 function textsOf(line) {
-    const code = line.replace(/^\s*(\/\/|\*|\/\*).*$/, '').replace(/\s\/\/.*$/, '');
-    if (/console\.|serverLog\(|Log\(/.test(code)) return [];
-    if (!/\b(error|message|reason|hint|detail|note)['"]?\s*:|\bError\(|[rR]eason\s*=|envVariable/.test(code)) return [];
+    const code = line.replace(/^\s*(\/\/|\*|\/\*).*$/, '').replace(/\s\/\/.*$/, '')
+        .replace(/\[[^\]]*\]\.(?:every|some|filter)\(/g, ''); // names being looked up, not said
+    if (/^\s*(?:console\.|serverLog\(|\w*Log\()/.test(code)) return [];
+    if (!/\b(?:error|message|errorMessage|warning|reason|hint|details?|missing|note)['"]?\s*:|\bError\(|\b(?:msg|message|\w*[rR]eason)\s*=|\.push\(|\.(?:json|send)\(|\bfail\(|envVariable/.test(code)) return [];
     return (code.match(/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`/g) || []).map(text => text.replace(/\$\{[^}]*\}/g, ''));
 }
 
@@ -37,6 +38,8 @@ test('no answer names a setting of this server', () => {
     const found = code.flatMap(([file, text]) => text.split('\n').flatMap((line, i) =>
         !line.includes(STARTUP) && textsOf(line).some(naming) ? [`${file}:${i + 1}: ${line.trim().slice(0, 160)}`] : []));
     expect(found).toEqual([]);
-    // The check itself has to notice one.
+    // The check itself has to notice one, however it is written.
     expect(textsOf("return res.status(503).json({ error: 'AI unavailable (ANTHROPIC_API_KEY not set)' });").some(naming)).toBe(true);
+    for (const line of ["msg = 'renew it in ANTHROPIC_API_KEY';", "missing.push('ANTHROPIC_API_KEY');", "res.send('set ANTHROPIC_API_KEY');", "fail(503, 'no ANTHROPIC_API_KEY');"]) expect(textsOf(line).some(naming)).toBe(true);
+    expect(textsOf("console.warn('no ANTHROPIC_API_KEY');")).toEqual([]);
 });
