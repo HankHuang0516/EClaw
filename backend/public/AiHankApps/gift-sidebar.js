@@ -126,8 +126,7 @@
         element(doc, 'h2', { id: card.id + '-title', text: card.title }),
         element(doc, 'p', { className: 'gift-badge', text: card.badge }),
         ...card.lines.map(line => element(doc, 'p', { text: line })),
-        ...(card.apps || []).map(app => element(doc, 'p', { className: 'gift-game-link' }, [
-          element(doc, 'span', { text: APP_LINKS[app].name + ' ' }),
+        ...(card.apps || []).map(app => element(doc, 'p', { className: 'gift-game-link', text: APP_LINKS[app].name + ' ' }, [
           element(doc, 'a', { href: APP_LINKS[app].href, target: '_blank', rel: 'noopener', text: ui.openGame })
         ])),
         timer
