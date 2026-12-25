@@ -1783,7 +1783,7 @@ test('language: labels, counts, dates and place names follow the chosen language
         assert.equal(await text(page, '#map-extra'), '1 animal cannot be placed on the map. Switch to the list to see every photo.');
         assert.ok((await pins(page)).some(pin => pin.label === 'Japan: 1 animal, view photos'));
         assert.ok((await pins(page)).some(pin => pin.label === '80 animals in 2 regions, view photos'));
-        await page.locator('#show-list').click();
+        await page.locator('#show-list').click(); await page.waitForSelector('#cards .card');
         assert.match(await text(page, '#cards .card >> nth=0'), /🐶 Dog\s+Taiwan · New Taipei City/);
         await page.evaluate(() => window.StrayMapLanguage.setLocale('zh-Hans'));
         assert.match(await text(page, '#cards .card >> nth=0'), /🐶 狗\s+台湾 · 新北市/);
