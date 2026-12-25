@@ -5,14 +5,17 @@
 'use strict';
 
 const HOUR = 60 * 60 * 1000;
-let chat, generate, rows, updates, warn;
+let chat, generate, rows, updates, warn, marked, keyword;
 
 function pool() {
     return {
         connect: async () => ({ query: async () => ({ rows: [] }), release() {} }),
         query: async (sql, values = []) => {
             if (sql.includes('format_type')) return { rows: [{ column_type: 'vector(3)' }] };
-            const waiting = rows.filter(r => !r.vec && !r.done);
+            if (sql.startsWith("UPDATE chat_messages SET embedded_at = 'epoch'")) { marked.push(values[0]); return { rows: [] }; }
+            if (sql.includes('ILIKE')) { keyword.push(sql); return { rows: [] }; }
+            const waiting = rows.filter(r => !r.vec && !r.done && !r.unmarked);
+            if (sql.includes('FROM chat_messages WHERE')) expect(sql).toContain("embedding IS NULL AND embedded_at = 'epoch'");
             if (sql.includes('COUNT(*)::int AS n')) return { rows: [{ n: waiting.length, old: waiting.length ? Math.max(...waiting.map(r => r.age)) > values[0] : null }] };
             if (sql.startsWith('SELECT id, text')) {
                 const mine = waiting.filter(r => !values[1] || r.device === values[1]).sort((a, b) => (values[1] ? a.age - b.age : b.age - a.age));
@@ -38,14 +41,15 @@ async function setup(provider) {
     jest.spyOn(console, 'log').mockImplementation(() => {});
     await chat.initSchema(pool());
 }
-beforeEach(() => { rows = []; updates = []; warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { rows = []; updates = []; marked = []; keyword = []; warn = jest.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); jest.dontMock('../../embedding-client'); });
 
-test('saving a message does not start the model', async () => {
+test('saving a message only marks it as waiting', async () => {
     await setup('local');
     chat.embedMessageAsync('m1', 'hello');
     await new Promise(resolve => setImmediate(resolve));
     expect(generate).not.toHaveBeenCalled();
+    expect(marked).toEqual(['m1']);
 });
 
 test('the other providers still embed each message at once, and their searches are as before', async () => {
@@ -58,6 +62,8 @@ test('the other providers still embed each message at once, and their searches a
     generate.mockClear();
     await chat.prepareSearch('d1', 'q', { getDeviceVar });
     expect(generate.mock.calls).toEqual([['q', { getDeviceVar, deviceId: 'd1' }]]);
+    expect(await chat.searchWaitingByKeyword('d1', 'q')).toEqual([]);
+    expect([marked, keyword]).toEqual([[], []]);
 });
 
 test('a round runs when enough wait or one has waited an hour, oldest first, and not before', async () => {
@@ -105,6 +111,52 @@ test('a message the model fails on is passed over, tried three times, then left 
     expect(updates.slice(2)).toEqual([[null, 'poison']]);
     expect(generate.mock.calls.filter(([t]) => t === 'text poison')).toHaveLength(3);
     expect(warn.mock.calls.flat().join(' ')).not.toContain('text poison');       // no message text in the log
+});
+
+test('a child that dies on every text ends the round after one plain try; no message is blamed or given up', async () => {
+    await setup('local');
+    rows = Array.from({ length: 30 }, (_, i) => message(`m${i}`, 2 * HOUR + i));
+    generate.mockImplementation(async () => { throw fault('CRASH'); });
+    for (let i = 0; i < 5; i++) {
+        generate.mockClear();
+        await chat.runRoundIfDue();
+        expect(generate.mock.calls.map(([t]) => t)).toEqual(['text m29', 'ok']);
+    }
+    expect(updates).toEqual([]);
+    generate.mockImplementation(async () => [1, 2, 3]);
+    expect(await chat.runRoundIfDue()).toBe(30);
+});
+
+test('a text the child dies on while a plain one works is given up after three rounds', async () => {
+    await setup('local');
+    rows = [message('poison', 3 * HOUR), message('fine', 2 * HOUR)];
+    generate.mockImplementation(async text => { if (text === 'text poison') throw fault('CRASH'); return [1, 2, 3]; });
+    for (let i = 0; i < 4; i++) await chat.runRoundIfDue();
+    expect(updates).toEqual([['[1,2,3]', 'fine'], [null, 'poison']]);
+});
+
+test('a round does not restart a dying child again and again', async () => {
+    await setup('local');
+    rows = Array.from({ length: 30 }, (_, i) => message(`m${i}`, 2 * HOUR + i));
+    generate.mockImplementation(async text => { if (text !== 'ok') throw fault('CRASH'); return [1, 2, 3]; });
+    await chat.runRoundIfDue();
+    expect(generate.mock.calls.filter(([t]) => t !== 'ok')).toHaveLength(3);
+});
+
+test('a vector of the wrong size is the fault of the model, not of the message', async () => {
+    await setup('local');
+    rows = [message('a', 2 * HOUR), message('b', 2 * HOUR)];
+    generate.mockResolvedValue([1, 2]);
+    for (let i = 0; i < 4; i++) await chat.runRoundIfDue();
+    expect(generate).toHaveBeenCalledTimes(4);
+    expect(updates).toEqual([]);
+});
+
+test('messages a search had no time for are looked through by keyword, and only those', async () => {
+    await setup('local');
+    await chat.searchWaitingByKeyword('d1', 'q', { limit: 5, entityId: 2 });
+    expect(keyword).toHaveLength(1);
+    expect(keyword[0]).toContain("AND entity_id = $4 AND embedding IS NULL AND embedded_at = 'epoch'");
 });
 
 test('a search embeds the waiting messages of its own device first, newest first', async () => {

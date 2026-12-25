@@ -5,8 +5,9 @@
  * other requests. Here a child process (embedding-worker.js) starts with the first text, ends after IDLE_MS without
  * one, and takes its memory with it. When it crashes, hangs or cannot load the model, only the texts it was given fail.
  *
- * Errors carry a code: 'TEXT' when this very text made the model fail, crash or hang; 'BUSY' when the caller's
- * patience ran out (the child goes on); 'MODEL' for everything else, which says nothing about the text.
+ * Errors carry a code: 'TEXT' when the model refused this very text; 'CRASH' when the child died or hung while on it,
+ * which may be the text or the machine (out of memory, too busy); 'BUSY' when the caller's patience ran out (the child
+ * goes on); 'MODEL' for everything else, which says nothing about the text.
  */
 'use strict';
 
@@ -22,7 +23,7 @@ const DEFAULTS = {
     file: path.join(__dirname, 'embedding-worker.js')
 };
 // What the child needs of the server's environment; none of its keys and passwords.
-const PASS_ON = ['PATH', 'HOME', 'TMPDIR', 'NODE_ENV', 'MALLOC_ARENA_MAX', 'LOCAL_EMBEDDING_MODEL', 'LOCAL_EMBEDDING_DIM',
+const PASS_ON = ['PATH', 'HOME', 'TMPDIR', 'LD_LIBRARY_PATH', 'NODE_ENV', 'MALLOC_ARENA_MAX', 'LOCAL_EMBEDDING_MODEL', 'LOCAL_EMBEDDING_DIM',
     'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS'];
 
 const fault = (code, message) => Object.assign(new Error(message), { code });
@@ -40,7 +41,7 @@ function createEmbeddingChild(options = {}) {
         if (error) w.reject(error); else w.resolve(vec);
     }
     // The child of this moment is finished with; whatever it was working on fails.
-    function lose(from, reason) {
+    function lose(from, reason, code = 'CRASH') {
         if (child !== from) return;
         const [atWork, ...behind] = [...waiting.keys()], wasReady = ready;
         child = null; ready = false;
@@ -48,7 +49,7 @@ function createEmbeddingChild(options = {}) {
         from.removeAllListeners('message');
         from.kill('SIGKILL');
         if (!wasReady) failedAt = Date.now();
-        if (atWork !== undefined) settle(atWork, fault(wasReady ? 'TEXT' : 'MODEL', reason));
+        if (atWork !== undefined) settle(atWork, fault(wasReady ? code : 'MODEL', reason));
         for (const id of behind) settle(id, fault('MODEL', reason));
     }
     function watch() {
@@ -100,7 +101,7 @@ function createEmbeddingChild(options = {}) {
         });
     }
     function stop() {
-        if (child) lose(child, 'stopped');
+        if (child) lose(child, 'stopped', 'MODEL');
         failedAt = 0;
     }
     return { embed, stop, running: () => Boolean(child) };

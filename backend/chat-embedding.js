@@ -12,15 +12,16 @@ let vectorEnabled = false;  // set true after successful schema init
 let poolRef = null;
 const EXPECTED_VECTOR_TYPE = `vector(${DEFAULT_DIM})`;
 
-// With the local model, a new message only waits in the table (embedding and embedded_at both empty) until there is
-// enough for one round: starting the model for every message would keep it in memory all day. A search first does the
-// waiting messages of its own device, so it finds what it found when every message was done at once.
+// With the local model, a new message is only marked as waiting (embedded_at = 'epoch') until there is enough for one
+// round: starting the model for every message would keep it in memory all day. A search first embeds the waiting
+// messages of its own device; those it has no time for it looks through by keyword. Rows without the mark (written by
+// other code, or from before the feature) are left alone, as they always were.
 const CHECK_EVERY_MS = 5 * 60 * 1000;
 const ROUND_AT_COUNT = 100, ROUND_AT_AGE_MS = 60 * 60 * 1000;
 const ROUND_LIMIT = 500, SEARCH_LIMIT = 200;
 const SEARCH_PATIENCE_MS = 15 * 1000, SEARCH_CATCH_UP_MS = 5 * 1000;
-const TRIES_PER_TEXT = 3;
-const WAITING = `embedding IS NULL AND embedded_at IS NULL AND text <> ''`;
+const TRIES_PER_TEXT = 3, CRASHES_PER_ROUND = 3;
+const WAITING = `embedding IS NULL AND embedded_at = 'epoch'`;
 
 function vectorDim(vec) {
     return Array.isArray(vec) ? vec.length : null;
@@ -117,14 +118,19 @@ const tries = new Map();     // message id → how often its text made the model
 
 /**
  * Embeds waiting messages one by one: of one device newest first, else of all oldest first. Stops at the first
- * failure that is not about the text itself; what is left waits for the next round. A text the model fails on
- * TRIES_PER_TEXT times, or that has nothing to embed, is marked done without a vector (embedded_at set, embedding
- * empty): keyword search still finds it. Never throws. Returns how many messages got a vector.
+ * failure that is not about the text itself; what is left waits for the next round. When the child dies on a text, a
+ * plain one is tried next: only if that works is the text to blame. A text the model fails on TRIES_PER_TEXT times, or
+ * that has nothing to embed, is marked done without a vector (embedded_at set, embedding empty): keyword search still
+ * finds it. Never throws. Returns how many messages got a vector.
  */
 async function embedWaiting({ deviceId = null, limit = ROUND_LIMIT, budgetMs = Infinity } = {}) {
     if (!vectorEnabled || !poolRef) return 0;
     const until = Date.now() + budgetMs;
-    let done = 0;
+    let done = 0, crashes = 0;
+    const embed = text => {
+        const left = until - Date.now();
+        return generateEmbedding(text, { role: 'passage', throwErrors: true, ...(Number.isFinite(left) ? { patienceMs: Math.max(left, 1) } : {}) });
+    };
     try {
         const { rows } = await poolRef.query(
             `SELECT id, text FROM chat_messages WHERE ${WAITING}${deviceId ? ' AND device_id = $2' : ''}
@@ -132,15 +138,16 @@ async function embedWaiting({ deviceId = null, limit = ROUND_LIMIT, budgetMs = I
             deviceId ? [limit, deviceId] : [limit]
         );
         for (const { id, text } of rows) {
-            const left = until - Date.now();
-            if (left <= 0) break;
+            if (Date.now() >= until) break;
             let literal = null;
             try {
-                const vec = await generateEmbedding(text, { role: 'passage', throwErrors: true, ...(Number.isFinite(left) ? { patienceMs: left } : {}) });
-                if (vec && !hasExpectedDim(vec)) throw Object.assign(new Error(`dim=${vectorDim(vec)} expected=${DEFAULT_DIM}`), { code: 'TEXT' });
+                const vec = await embed(text);
+                if (vec && !hasExpectedDim(vec)) throw Object.assign(new Error(`dim=${vectorDim(vec)} expected=${DEFAULT_DIM}`), { code: 'MODEL' });
                 literal = toPgVectorLiteral(vec);
             } catch (err) {
-                if (err.code !== 'TEXT') {
+                const textToBlame = err.code === 'TEXT'
+                    || (err.code === 'CRASH' && ++crashes < CRASHES_PER_ROUND && await embed('ok').then(Boolean, () => false));
+                if (!textToBlame) {
                     if (err.code !== 'BUSY') console.warn('[ChatEmbedding] model unavailable, the rest waits:', err.message);
                     break;
                 }
@@ -193,13 +200,24 @@ async function prepareSearch(deviceId, queryText, opts = {}) {
     return vec;
 }
 
+/** Keyword matches among the messages a search had no time to embed first. */
+async function searchWaitingByKeyword(deviceId, queryText, opts = {}) {
+    if (!vectorEnabled || pickProvider() !== 'local') return [];
+    return searchByKeyword(deviceId, queryText, { ...opts, waitingOnly: true });
+}
+
 /**
  * Fire-and-forget: generates an embedding for the message and writes it to
  * chat_messages.embedding. Safe to call when the pipeline is disabled — it
  * becomes a no-op. With the local model the message waits for the next round.
  */
 function embedMessageAsync(messageId, text, opts = {}) {
-    if (!vectorEnabled || !messageId || !text || pickProvider() === 'local') return;
+    if (!vectorEnabled || !messageId || !text) return;
+    if (pickProvider() === 'local') {
+        poolRef.query(`UPDATE chat_messages SET embedded_at = 'epoch' WHERE id = $1 AND embedding IS NULL`, [messageId])
+            .catch(err => console.warn('[ChatEmbedding] could not queue', messageId, err.message));
+        return;
+    }
     setImmediate(async () => {
         try {
             // Stored chat messages are "passages" for asymmetric (e5-style) local
@@ -270,6 +288,7 @@ async function searchByKeyword(deviceId, queryText, opts = {}) {
         filter = ` AND entity_id = $${params.length + 1}`;
         params.push(opts.entityId);
     }
+    if (opts.waitingOnly) filter += ` AND ${WAITING}`;
     const sql = `
         SELECT id, entity_id, text, source, is_from_user, is_from_bot, created_at
         FROM chat_messages
@@ -358,6 +377,7 @@ module.exports = {
     embedWaiting,
     runRoundIfDue,
     prepareSearch,
+    searchWaitingByKeyword,
     searchBySemantic,
     searchByKeyword,
     countUnembeddedForDevice,

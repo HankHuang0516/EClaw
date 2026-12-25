@@ -32,6 +32,10 @@ beforeEach(() => { made = []; delete process.env.LOCAL_EMBEDDING_MODEL; });
 afterEach(() => { made.forEach(c => c.stop()); delete process.env.LOCAL_EMBEDDING_MODEL; });
 const child = options => { const c = createEmbeddingChild({ file, ...options }); made.push(c); return c; };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+const gone = async pid => {
+    for (let i = 0; i < 100; i++) { try { process.kill(pid, 0); } catch { return; } await wait(50); }
+    throw new Error('still running');
+};
 const codeOf = promise => promise.then(() => 'answered', err => err.code);
 
 test('starts with the first text, answers in order, and ends when nothing is asked for a while', async () => {
@@ -40,9 +44,8 @@ test('starts with the first text, answers in order, and ends when nothing is ask
     expect(await Promise.all(['a', 'bbb', 'cc'].map(t => c.embed(t)))).toEqual([[1], [3], [2]]);
     const [pid] = await c.embed('pid');
     expect(c.running()).toBe(true);
-    await wait(500);
+    await gone(pid);                                      // really gone, not just forgotten
     expect(c.running()).toBe(false);
-    expect(() => process.kill(pid, 0)).toThrow();        // really gone, not just forgotten
     expect(await c.embed('again')).toEqual([5]);          // and comes back when needed
 });
 
@@ -58,18 +61,17 @@ test('a text the model fails on costs only itself', async () => {
     expect(answers.map(a => a.value || a.reason.code)).toEqual([[2], 'TEXT', [4]]);
 });
 
-test('a crash fails the text being worked on as TEXT, those behind it as MODEL, and the next one gets a new child', async () => {
+test('a crash fails the text being worked on as CRASH, those behind it as MODEL, and the next one gets a new child', async () => {
     const c = child();
-    expect(await Promise.all(['crash', 'x', 'y'].map(t => codeOf(c.embed(t))))).toEqual(['TEXT', 'MODEL', 'MODEL']);
+    expect(await Promise.all(['crash', 'x', 'y'].map(t => codeOf(c.embed(t))))).toEqual(['CRASH', 'MODEL', 'MODEL']);
     expect(await c.embed('back')).toEqual([4]);
 });
 
 test('a hung child is ended', async () => {
     const c = child({ textMs: 500 });
     const [pid] = await c.embed('pid');
-    expect(await codeOf(c.embed('hang'))).toBe('TEXT');
-    await wait(100);
-    expect(() => process.kill(pid, 0)).toThrow();
+    expect(await codeOf(c.embed('hang'))).toBe('CRASH');
+    await gone(pid);
     expect(await c.embed('back')).toEqual([4]);
 });
 
@@ -109,8 +111,8 @@ test('an idle child neither keeps a finished script alive nor outlives it', asyn
         c.embed('pid').then(([pid]) => console.log(pid));`;
     const run = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', timeout: 10000 });
     expect(run.status).toBe(0);
-    await wait(300);
-    expect(() => process.kill(Number(run.stdout), 0)).toThrow();
+    expect(Number(run.stdout)).toBeGreaterThan(1);
+    await gone(Number(run.stdout));
 });
 
 test('the server never loads the model itself', () => {

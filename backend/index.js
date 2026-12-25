@@ -25390,7 +25390,9 @@ app.post('/api/chat/search', async (req, res) => {
         if (chatEmbedding.isVectorEnabled()) {
             const queryVec = await chatEmbedding.prepareSearch(deviceId, query, { getDeviceVar: getDeviceVarForEmbedding });
             if (queryVec) {
+                const waiting = await chatEmbedding.searchWaitingByKeyword(deviceId, query, { limit, entityId: effectiveEntityId });
                 rows = await chatEmbedding.searchBySemantic(deviceId, queryVec, { limit, entityId: effectiveEntityId });
+                rows = [...waiting.filter(w => !rows.some(r => r.id === w.id)), ...rows].slice(0, limit);
                 mode = 'semantic';
             }
         }
