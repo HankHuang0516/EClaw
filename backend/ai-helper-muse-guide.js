@@ -25,5 +25,5 @@ module.exports = `
 
 # Where to go
 - Settings: language, account, notifications, linking an email so the account can be recovered on another phone.
-- Problems, bug reports, refunds, deleting an account, or anything about one person's own account or data: this assistant cannot see or change it. Those go to the Feedback form or support@twopiggyhavefun.uk.
+- Problems, bug reports, refunds, deleting an account, or anything about one person's own account or data: this assistant cannot see or change it. Those go to the Feedback form or support@eclawbot.com.
 `.trim();

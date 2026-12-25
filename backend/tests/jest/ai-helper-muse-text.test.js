@@ -88,7 +88,7 @@ describe('addresses in an answer', () => {
     test.each([
         'https://eclawbot.com', 'https://eclawbot.com/portal/info.html', 'https://www.eclawbot.com/?a=1&b=2#c', 'https://play.google.com/store/apps/details?id=x.y',
         '[說明](https://eclawbot.com/portal/info.html)', '看https://eclawbot.com/portal/info.html。再按「登入」', '到 eclawbot.com/portal 登入', '到 eclawbot.com，按登入', '（https://eclawbot.com/a）',
-        '1.Open the page', 'Use Node.js and openclaw.json, e.g. version 1.1.16.', '等一下...再試', '寫信到 support@twopiggyhavefun.uk。',
+        '1.Open the page', 'Use Node.js and openclaw.json, e.g. version 1.1.16.', '等一下...再試', '寫信到 support@eclawbot.com。',
     ])('shown: %s', reply => { expect(text.checkReply(reply)).toBeNull(); });
     test.each([
         'https://evil.ru/x', 'evil.ru', 'evil.shop', 'evil.zip', 'www.evil.example', 'evil.教.com', '例子.com', '163.com', 'evil.xn--fiqs8s', 'ｅｖｉｌ．ｃｏｍ', 'https://例子.中国/', 'https://eclawbot.com.例子/',
@@ -96,7 +96,7 @@ describe('addresses in an answer', () => {
         '[x](https://eclawbot.com/" title="y)', "[x](https://eclawbot.com/' y)", '[x](https://eclawbot.com/ y)', '[x](https://eclawbot.com/\ny)', '[x](https://evil.ru)', '[x](https://eclawbot.com.evil.ru/)', '[x](https://evil)',
         'https://eclawbot.com:8443/', 'https://eclawbot.com:443/', 'eclawbot.com:8080', 'https://eclawbot.com./', 'https://eclawbot%2ecom/', 'https://eclawbot.com%2eevil.ru/', 'ftp://eclawbot.com/', 'https:///evil.ru',
         'https://eclawbot.com/portal/../api/x', 'https://eclawbot.com//api/x', 'https://eclawbot.com/%61pi/x', 'eclawbot.com/debug', 'https://eclawbot.com/AiHankApps/hub/',
-        'support@twopiggyhavefun.uk.evil.ru', '看 https://eclawbot.com/a 或 https://evil.ru/b',
+        'support@eclawbot.com.evil.ru', '看 https://eclawbot.com/a 或 https://evil.ru/b',
     ])('not shown: %s', reply => { expect(['link', 'markup', 'email']).toContain(text.checkReply(reply)); });
     test('user names in an address and invisible characters are not shown either', () => {
         expect(text.checkReply('https://eclawbot.com@evil.ru/')).toBe('email');

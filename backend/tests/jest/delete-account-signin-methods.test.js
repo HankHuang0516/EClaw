@@ -165,7 +165,7 @@ describe('deletion page: every way to sign in on the web can also confirm a dele
         expect(page.el('deleteMsg').hidden).toBe(false);
         expect(page.el('deleteHelp').hidden).toBe(false);
         expect(page.el('stepDone').style.display).not.toBe('block');
-        expect(html).toMatch(/id="deleteHelp"[^>]*hidden[^>]*><a href="mailto:support@twopiggyhavefun\.uk/);
+        expect(html).toMatch(/id="deleteHelp"[^>]*hidden[^>]*><a href="mailto:support@eclawbot\.com/);
         expect(html).not.toMatch(/debugLog|DebugLog/);
         // Trying again starts clean.
         page.context.cancelDelete();
@@ -185,9 +185,9 @@ describe('deletion page: every way to sign in on the web can also confirm a dele
 
     test('says how to ask by mail when none of the three works, Apple included', () => {
         expect(html).toContain('data-i18n="delete_account_other_help"');
-        expect(html).toContain('mailto:support@twopiggyhavefun.uk');
+        expect(html).toContain('mailto:support@eclawbot.com');
         const privacy = fs.readFileSync(path.join(PUBLIC, 'privacy-policy.html'), 'utf8');
-        expect(privacy).toContain('support@twopiggyhavefun.uk');
+        expect(privacy).toContain('support@eclawbot.com');
         expect(T.en.delete_account_other_help).toContain('Apple');
     });
 
