@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { LOCALES, TEXT, receiptLine, pendingLine, endedLine } = require('./copy');
+const { withAllLocales } = require('./campaign');
 const { PUBLIC_DIR, PROMO_DIR, sha256 } = require('./store');
 const { formatTaipei, toMs } = require('./time');
 
@@ -78,6 +79,11 @@ function publicLegacy(campaign) {
     result.copy = {};
     for (const locale of LOCALES) {
       const source = campaign.copy[locale];
+      if (!source) {
+        // Only `ended` is ever shown; `active` keeps a device with a wrong clock from finding nothing.
+        result.copy[locale] = { title: campaign.laterTitles[locale], active: campaign.copy.en.lines, ended: endedLine(locale, campaign, issued) };
+        continue;
+      }
       result.copy[locale] = { title: source.title, upcoming: source.lines, active: source.lines, ended: endedLine(locale, campaign, issued) };
     }
   }
@@ -85,9 +91,9 @@ function publicLegacy(campaign) {
 }
 
 // Newest first. Drafts and cancelled campaigns are never published.
-function buildPublicData(campaigns) {
+function buildPublicData(campaigns, games) {
   return campaigns.filter(campaign => campaign.status === 'approved')
-    .map(campaign => (campaign.kind === 'legacy' ? publicLegacy(campaign) : publicHoliday(campaign)))
+    .map(campaign => (campaign.kind === 'legacy' ? publicLegacy(campaign) : publicHoliday(withAllLocales(campaign, { games }))))
     .sort((a, b) => toMs(b.startsAt || b.claimEndsAt) - toMs(a.startsAt || a.claimEndsAt));
 }
 
@@ -153,9 +159,12 @@ function devlog(campaign, entry, game) {
 }
 
 // One Markdown file per campaign with every outward-facing text, ready to paste.
-function promoMarkdown(campaign, games) {
+function promoMarkdown(approved, games) {
+  const campaign = withAllLocales(approved, { games });
   const gameOf = entry => games.games.find(game => game.id === entry.gameId);
-  const localeNames = { 'zh-TW': '繁體中文', 'zh-CN': '简体中文', en: 'English', ja: '日本語', ko: '한국어' };
+  const localeNames = { 'zh-TW': '繁體中文', 'zh-CN': '简体中文', en: 'English', ja: '日本語', ko: '한국어',
+    th: 'ไทย', vi: 'Tiếng Việt', id: 'Bahasa Indonesia', ms: 'Bahasa Melayu', es: 'Español', fr: 'Français', de: 'Deutsch',
+    pt: 'Português', hi: 'हिन्दी', ar: 'العربية' };
   const sections = [
     `# ${campaign.copy['zh-TW'].title}｜對外宣傳文案`,
     '',
@@ -184,7 +193,7 @@ function promoMarkdown(campaign, games) {
 
 // Every generated file as { absolutePath: content }.
 function outputs(campaigns, games, { publicDir = PUBLIC_DIR, promoDir = PROMO_DIR } = {}) {
-  const dataFile = renderDataFile(buildPublicData(campaigns));
+  const dataFile = renderDataFile(buildPublicData(campaigns, games));
   const indexPath = path.join(publicDir, 'index.html');
   const files = {
     [path.join(publicDir, DATA_FILE)]: dataFile,

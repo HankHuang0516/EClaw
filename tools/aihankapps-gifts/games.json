@@ -11,9 +11,19 @@
         "zh-CN": "REBOUND：元素戰機",
         "en": "REBOUND：元素戰機",
         "ja": "REBOUND：元素戰機",
-        "ko": "REBOUND：元素戰機"
+        "ko": "REBOUND：元素戰機",
+        "th": "REBOUND：元素戰機",
+        "vi": "REBOUND：元素戰機",
+        "id": "REBOUND：元素戰機",
+        "ms": "REBOUND：元素戰機",
+        "es": "REBOUND：元素戰機",
+        "fr": "REBOUND：元素戰機",
+        "de": "REBOUND：元素戰機",
+        "pt": "REBOUND：元素戰機",
+        "hi": "REBOUND：元素戰機",
+        "ar": "REBOUND：元素戰機"
       },
-      "namesSource": "Google Play 商品頁在五種語言都顯示同一個名稱（2026-11-10 讀取）。",
+      "namesSource": "Google Play 商品頁在每種語言都顯示同一個名稱（前五種 2026-11-10、其餘十種 2026-12-26 讀取）。",
       "links": {
         "googlePlay": "https://play.google.com/store/apps/details?id=com.hankhuang.reboundprototype",
         "appStore": "https://apps.apple.com/tw/app/id6808690018",
@@ -23,27 +33,32 @@
         "sparks": {
           "max": 6000,
           "listedTwdPerUnit": 0.03,
-          "labels": { "zh-TW": "火花 {n} 點", "zh-CN": "火花 {n} 点", "en": "{n} Sparks", "ja": "スパーク{n}", "ko": "스파크 {n}개" }
+          "labels": { "zh-TW": "火花 {n} 點", "zh-CN": "火花 {n} 点", "en": "{n} Sparks", "ja": "スパーク{n}", "ko": "스파크 {n}개",
+            "th": "ประกายไฟ (Sparks) {n} แต้ม", "vi": "{n} tia lửa (Sparks)", "id": "{n} percikan (Sparks)", "ms": "{n} percikan (Sparks)", "es": "{n} chispas (Sparks)", "fr": "{n} étincelles (Sparks)", "de": "{n} Funken (Sparks)", "pt": "{n} faíscas (Sparks)", "hi": "{n} स्पार्क (Sparks)", "ar": "{n} شرارة (Sparks)" }
         },
         "revive_card": {
           "max": 1,
           "listedTwdPerUnit": 30,
-          "labels": { "zh-TW": "戰機復活卡 {n} 張", "zh-CN": "战机复活卡 {n} 张", "en": "fighter revive ×{n}", "ja": "戦闘機復活カード{n}枚", "ko": "전투기 부활 카드 {n}장" }
+          "labels": { "zh-TW": "戰機復活卡 {n} 張", "zh-CN": "战机复活卡 {n} 张", "en": "fighter revive ×{n}", "ja": "戦闘機復活カード{n}枚", "ko": "전투기 부활 카드 {n}장",
+            "th": "การ์ดคืนชีพเครื่องบินรบ {n} ใบ", "vi": "{n} thẻ hồi sinh chiến cơ", "id": "{n} kartu pemulih pesawat tempur", "ms": "{n} kad pemulih pesawat pejuang", "es": "tarjeta de reanimación del caza ×{n}", "fr": "carte de réanimation du chasseur ×{n}", "de": "Wiederbelebungskarte für den Jäger ×{n}", "pt": "cartão para reviver o caça ×{n}", "hi": "फ़ाइटर रिवाइव कार्ड ×{n}", "ar": "بطاقة إحياء المقاتلة ×{n}" }
         },
         "loot_boost_1h": {
           "max": 1,
           "listedTwdPerUnit": 30,
-          "labels": { "zh-TW": "1H 戰利品加倍卡 {n} 張", "zh-CN": "1H 战利品加倍卡 {n} 张", "en": "1-hour double loot card ×{n}", "ja": "1時間戦利品2倍カード{n}枚", "ko": "1시간 전리품 2배 카드 {n}장" }
+          "labels": { "zh-TW": "1H 戰利品加倍卡 {n} 張", "zh-CN": "1H 战利品加倍卡 {n} 张", "en": "1-hour double loot card ×{n}", "ja": "1時間戦利品2倍カード{n}枚", "ko": "1시간 전리품 2배 카드 {n}장",
+            "th": "การ์ดของดรอปสองเท่า 1 ชั่วโมง {n} ใบ", "vi": "{n} thẻ nhân đôi chiến lợi phẩm 1 giờ", "id": "{n} kartu jarahan ganda 1 jam", "ms": "{n} kad rampasan berganda 1 jam", "es": "tarjeta de botín doble durante 1 hora ×{n}", "fr": "carte de butin doublé pendant 1 heure ×{n}", "de": "Karte für 1 Stunde doppelte Beute ×{n}", "pt": "cartão de espólios em dobro por 1 hora ×{n}", "hi": "1 घंटे का डबल लूट कार्ड ×{n}", "ar": "بطاقة مضاعفة الغنائم لمدة ساعة ×{n}" }
         },
         "spark_boost_1h": {
           "max": 1,
           "listedTwdPerUnit": 30,
-          "labels": { "zh-TW": "1H 火花加倍卡 {n} 張", "zh-CN": "1H 火花加倍卡 {n} 张", "en": "1-hour double Sparks card ×{n}", "ja": "1時間スパーク2倍カード{n}枚", "ko": "1시간 스파크 2배 카드 {n}장" }
+          "labels": { "zh-TW": "1H 火花加倍卡 {n} 張", "zh-CN": "1H 火花加倍卡 {n} 张", "en": "1-hour double Sparks card ×{n}", "ja": "1時間スパーク2倍カード{n}枚", "ko": "1시간 스파크 2배 카드 {n}장",
+            "th": "การ์ดประกายไฟสองเท่า 1 ชั่วโมง {n} ใบ", "vi": "{n} thẻ nhân đôi tia lửa 1 giờ", "id": "{n} kartu percikan ganda 1 jam", "ms": "{n} kad percikan berganda 1 jam", "es": "tarjeta de chispas dobles durante 1 hora ×{n}", "fr": "carte d’étincelles doublées pendant 1 heure ×{n}", "de": "Karte für 1 Stunde doppelte Funken ×{n}", "pt": "cartão de faíscas em dobro por 1 hora ×{n}", "hi": "1 घंटे का डबल स्पार्क कार्ड ×{n}", "ar": "بطاقة مضاعفة الشرارات لمدة ساعة ×{n}" }
         },
         "skill_tree_reset": {
           "max": 1,
           "listedTwdPerUnit": 30,
-          "labels": { "zh-TW": "技能樹重置卡 {n} 張", "zh-CN": "技能树重置卡 {n} 张", "en": "skill reset card ×{n}", "ja": "スキルリセットカード{n}枚", "ko": "스킬 초기화 카드 {n}장" }
+          "labels": { "zh-TW": "技能樹重置卡 {n} 張", "zh-CN": "技能树重置卡 {n} 张", "en": "skill reset card ×{n}", "ja": "スキルリセットカード{n}枚", "ko": "스킬 초기화 카드 {n}장",
+            "th": "การ์ดรีเซ็ตผังทักษะ {n} ใบ", "vi": "{n} thẻ đặt lại cây kỹ năng", "id": "{n} kartu reset pohon keterampilan", "ms": "{n} kad set semula pokok kemahiran", "es": "tarjeta para reiniciar el árbol de habilidades ×{n}", "fr": "carte de réinitialisation de l’arbre de compétences ×{n}", "de": "Karte zum Zurücksetzen des Fähigkeitenbaums ×{n}", "pt": "cartão para redefinir a árvore de habilidades ×{n}", "hi": "स्किल ट्री रीसेट कार्ड ×{n}", "ar": "بطاقة إعادة ضبط شجرة المهارات ×{n}" }
         }
       },
       "maxListedTwd": 300,
@@ -71,9 +86,19 @@
         "zh-CN": "活字战纪：双城烽火",
         "en": "Typeforge: Twin Cities",
         "ja": "タイプフォージ：双城戦記",
-        "ko": "타입포지: 두 도시의 전쟁"
+        "ko": "타입포지: 두 도시의 전쟁",
+        "th": "Typeforge: Twin Cities",
+        "vi": "Typeforge: Song Thành",
+        "id": "Typeforge: Kota Kembar",
+        "ms": "Typeforge: Kota Kembar",
+        "es": "Typeforge: Twin Cities",
+        "fr": "Typeforge: Twin Cities",
+        "de": "Typeforge: Twin Cities",
+        "pt": "Typeforge: Twin Cities",
+        "hi": "Typeforge: Twin Cities",
+        "ar": "Typeforge: Twin Cities"
       },
-      "namesSource": "Google Play 商品頁各語言的名稱（2026-11-10 讀取）。",
+      "namesSource": "Google Play 商品頁各語言的名稱（前五種 2026-11-10、其餘十種 2026-12-26 讀取）。",
       "links": {
         "googlePlay": "https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization",
         "appStore": "https://apps.apple.com/tw/app/id6792162295",
@@ -82,7 +107,8 @@
       "rewardItems": {
         "gold": {
           "max": 300,
-          "labels": { "zh-TW": "金幣 {n}", "zh-CN": "金币 {n}", "en": "{n} gold", "ja": "ゴールド{n}", "ko": "골드 {n}" }
+          "labels": { "zh-TW": "金幣 {n}", "zh-CN": "金币 {n}", "en": "{n} gold", "ja": "ゴールド{n}", "ko": "골드 {n}",
+            "th": "เหรียญทอง {n} เหรียญ", "vi": "{n} vàng", "id": "{n} emas", "ms": "{n} emas", "es": "{n} de oro", "fr": "{n} pièces d’or", "de": "{n} Gold", "pt": "{n} de ouro", "hi": "{n} गोल्ड", "ar": "{n} ذهب" }
         }
       },
       "tiers": {
@@ -94,7 +120,17 @@
         "zh-CN": "还没开过游戏内信箱的玩家，请先打开一次信箱建立收件账号；活动期间才打开的，礼包通常隔天寄到。",
         "en": "If you have never opened the in-game mailbox, open it once to set up your account. If you first open it during the event, the gift usually arrives the next day.",
         "ja": "ゲーム内メールを一度も開いたことがない場合は、先に一度開いて受取用アカウントを作成してください。期間中に初めて開いた場合、ギフトは通常翌日に届きます。",
-        "ko": "게임 내 우편함을 한 번도 연 적이 없다면 먼저 한 번 열어 수령 계정을 만들어 주세요. 이벤트 기간 중 처음 연 경우 선물은 보통 다음 날 도착합니다."
+        "ko": "게임 내 우편함을 한 번도 연 적이 없다면 먼저 한 번 열어 수령 계정을 만들어 주세요. 이벤트 기간 중 처음 연 경우 선물은 보통 다음 날 도착합니다.",
+        "th": "หากยังไม่เคยเปิดกล่องจดหมายในเกม โปรดเปิดหนึ่งครั้งก่อนเพื่อสร้างบัญชีรับของ หากเพิ่งเปิดครั้งแรกในช่วงกิจกรรม ของขวัญมักจะมาถึงในวันถัดไป",
+        "vi": "Nếu bạn chưa từng mở hộp thư trong game, hãy mở một lần trước để tạo tài khoản nhận quà. Nếu lần đầu mở là trong thời gian sự kiện, quà thường đến vào ngày hôm sau.",
+        "id": "Jika kamu belum pernah membuka kotak surat dalam game, buka sekali dulu untuk membuat akun penerima. Jika baru pertama kali dibuka selama acara, hadiah biasanya tiba keesokan harinya.",
+        "ms": "Jika anda belum pernah membuka peti mel dalam permainan, buka sekali dahulu untuk mewujudkan akaun penerima. Jika pertama kali dibuka semasa acara, hadiah biasanya tiba pada hari berikutnya.",
+        "es": "Si nunca has abierto el buzón del juego, ábrelo una vez para crear tu cuenta de recepción. Si lo abres por primera vez durante el evento, el regalo suele llegar al día siguiente.",
+        "fr": "Si vous n’avez jamais ouvert la boîte aux lettres du jeu, ouvrez-la une fois pour créer votre compte de réception. Si vous l’ouvrez pour la première fois pendant l’événement, le cadeau arrive généralement le lendemain.",
+        "de": "Wenn du den Posteingang im Spiel noch nie geöffnet hast, öffne ihn zuerst einmal, damit dein Empfangskonto angelegt wird. Öffnest du ihn erst während der Aktion zum ersten Mal, kommt das Geschenk in der Regel am nächsten Tag an.",
+        "pt": "Se você nunca abriu a caixa de correio do jogo, abra-a uma vez para criar sua conta de recebimento. Se abrir pela primeira vez durante o evento, o presente costuma chegar no dia seguinte.",
+        "hi": "अगर आपने गेम का मेलबॉक्स कभी नहीं खोला है, तो पहले उसे एक बार खोलें ताकि आपका प्राप्तकर्ता खाता बन जाए। अगर आप उसे पहली बार इवेंट के दौरान खोलते हैं, तो उपहार आम तौर पर अगले दिन पहुँचता है।",
+        "ar": "إذا لم تفتح صندوق البريد داخل اللعبة من قبل، فافتحه مرة واحدة أولًا لإنشاء حساب الاستلام. وإذا فتحته لأول مرة خلال الفعالية، فستصل الهدية عادةً في اليوم التالي."
       },
       "receiveNotesReason": "雙城烽火的收件帳號是玩家第一次打開信箱或外觀頁時才建立的（用戶端 POST /v1/devices/register，product=dual-city）。2026-11-10 正式環境只有 44 個這樣的帳號，而排行榜近 30 天有 260 位活躍玩家，所以公告要告訴玩家先打開一次信箱。",
       "rationale": "一局的金幣收入約數十枚（前 36 輪合計 72 金）；道具基礎價 5–30 金，稀有 2.25 倍、傳說 5 倍，神秘至少 12,000 金。100 金約等於一到兩局收入，買得到幾件普通或稀有道具，不會動到神秘道具的稀有度。伺服器允許到 10,000，這裡自行把上限壓在 300。金幣沒有對台幣的售價，所以文案不寫金額。共用造型是付費商品，不放進自動核准的獎勵。",

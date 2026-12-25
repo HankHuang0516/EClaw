@@ -1,7 +1,7 @@
 'use strict';
 
 const { LOCALES, publicCopy, mailText } = require('./copy');
-const { canonical, sha256 } = require('./store');
+const { canonical, sha256, loadCalendar, loadGames } = require('./store');
 const { toMs, taipeiLocalToIso, taipeiCalendarMonthLater, addDays } = require('./time');
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{2,60}$/;
@@ -9,6 +9,12 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9-]{2,60}$/;
 const DELIVERY_KEY_PATTERN = /^[A-Za-z0-9._:-]{8,96}$/;
 const STATUSES = ['draft', 'approved', 'cancelled'];
 const FROZEN_FIELDS = ['id', 'kind', 'holiday', 'tier', 'announceAt', 'startsAt', 'deliveryEndsAt', 'claimEndsAt', 'games', 'copy'];
+
+// Approved, and therefore frozen, while announcements had five languages. Their files stay as
+// approved; the other ten languages are composed at build time (withAllLocales). Never add to
+// this list: every later campaign carries all of LOCALES in its own file.
+const FIVE_LOCALE_CAMPAIGNS = ['singles-day-2026', 'christmas-2026'];
+const FIRST_FIVE_LOCALES = ['zh-TW', 'zh-CN', 'en', 'ja', 'ko'];
 
 function campaignIdFor(occurrence) {
   return `${occurrence.holiday}-${occurrence.date.slice(0, 4)}`;
@@ -36,7 +42,7 @@ function draftCampaign(occurrence, { calendar, games }) {
     .map(game => ({ game, reward: { ...game.tiers[tier] } }));
   if (!entries.length) throw new Error(`no_enabled_game_for_tier:${tier}`);
   const copy = {};
-  for (const locale of LOCALES) copy[locale] = publicCopy(locale, holiday.names[locale], entries, times);
+  for (const locale of LOCALES) copy[locale] = publicCopy(locale, holiday.names, entries, times);
   return {
     schemaVersion: 1,
     id,
@@ -54,6 +60,18 @@ function draftCampaign(occurrence, { calendar, games }) {
     copy,
     receipts: []
   };
+}
+
+// The same campaign with public copy in every language, for display only: rewards, dates and
+// the approved wording come from the campaign itself and nothing is written back to its file.
+function withAllLocales(campaign, { calendar = loadCalendar(), games = loadGames() } = {}) {
+  if (campaign.kind !== 'holiday' || LOCALES.every(locale => campaign.copy[locale])) return campaign;
+  const entries = campaign.games.map(entry => ({ game: games.games.find(game => game.id === entry.gameId), reward: entry.reward }));
+  const copy = {};
+  for (const locale of LOCALES) {
+    copy[locale] = campaign.copy[locale] || publicCopy(locale, calendar.holidays[campaign.holiday].names, entries, campaign);
+  }
+  return { ...campaign, copy };
 }
 
 // The part of a campaign that may never change once it is approved.
@@ -100,7 +118,8 @@ function validateHoliday(campaign, { games }, errors) {
     if (typeof mail.subject !== 'string' || !mail.subject.trim() || mail.subject.length > limits.subject) errors.push(`invalid_mail_subject:${entry.gameId}`);
     if (typeof mail.body !== 'string' || !mail.body.trim() || mail.body.length > limits.body) errors.push(`invalid_mail_body:${entry.gameId}`);
   }
-  for (const locale of LOCALES) {
+  const frozenWithFive = campaign.status === 'approved' && FIVE_LOCALE_CAMPAIGNS.includes(campaign.id);
+  for (const locale of frozenWithFive ? FIRST_FIVE_LOCALES : LOCALES) {
     const copy = campaign.copy && campaign.copy[locale];
     if (!copy) { errors.push(`missing_copy:${locale}`); continue; }
     for (const field of ['title', 'intro', 'eligibility', 'starts', 'deadline']) {
@@ -132,8 +151,12 @@ function validateLegacy(campaign, errors) {
   if (campaign.startsAt !== undefined && !isIso(campaign.startsAt)) errors.push('invalid_startsAt');
   if (typeof campaign.appId !== 'string' || !campaign.appId) errors.push('missing_appId');
   if (campaign.copy) {
+    // laterTitles: languages added after the record was made. These campaigns are over, so only
+    // the title and the period are still shown.
     for (const locale of LOCALES) {
       const copy = campaign.copy[locale];
+      const later = campaign.laterTitles && campaign.laterTitles[locale];
+      if (!copy && typeof later === 'string' && later.trim()) continue;
       if (!copy || typeof copy.title !== 'string' || !Array.isArray(copy.lines) || !copy.lines.length) errors.push(`missing_copy:${locale}`);
     }
   }
@@ -151,5 +174,6 @@ function validateCampaign(campaign, context) {
 }
 
 module.exports = {
-  ID_PATTERN, DELIVERY_KEY_PATTERN, FROZEN_FIELDS, campaignIdFor, timesFor, draftCampaign, frozenHash, validateCampaign
+  ID_PATTERN, DELIVERY_KEY_PATTERN, FROZEN_FIELDS, FIVE_LOCALE_CAMPAIGNS, FIRST_FIVE_LOCALES,
+  campaignIdFor, timesFor, draftCampaign, withAllLocales, frozenHash, validateCampaign
 };
