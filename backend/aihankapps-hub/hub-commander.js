@@ -142,14 +142,29 @@
   }
   // 現在重新整理會不會弄丟東西：會就先不要，下一輪（10 秒後）再試。
   let chatSending = 0; // 頁面在背景重畫會重新掛上對話，送出中的那一則要跨過去算
-  let mountedBusy = null; // 掛著的對話區自己的狀況：打字、修改、引用、照片
+  let mountedChat = null; // 掛著的對話區自己的狀況：{ holding, text }
+  // 游標停在輸入的地方：框裡有字就一直等；空的框或選單，5 分鐘內有按鍵、輸入或點擊才算正在用，
+  // 不然游標留在那裡就會永遠停在舊版。
+  const IN_USE_MS = 5 * 60 * 1000;
+  let lastUsed = -IN_USE_MS;
+  for (const type of ['keydown', 'input', 'pointerdown']) document.addEventListener(type, () => { lastUsed = Date.now(); }, true);
   function typing() {
     const el = document.activeElement;
-    return !!el && (/^(?:input|textarea|select)$/i.test(el.tagName || '') || el.isContentEditable === true);
+    if (!el) return false;
+    const tag = String(el.tagName || '').toLowerCase(), editable = el.isContentEditable === true;
+    if (!editable && tag !== 'input' && tag !== 'textarea' && tag !== 'select') return false;
+    const noText = tag === 'select' || (tag === 'input' && /^(?:checkbox|radio|file|button|submit|range|color)$/i.test(el.type || ''));
+    if (!noText && String((editable ? el.textContent : el.value) || '').trim()) return true;
+    return Date.now() - lastUsed < IN_USE_MS;
+  }
+  // 重畫這一頁就會不見的東西（草稿的字會自己填回去，不算）：背景重畫（hub-app.js）和重新整理都要等。
+  function holding() {
+    if (chatSending || (mountedChat && mountedChat.holding())) return true;
+    return !!(window.HubTasks && window.HubTasks.hasPhotos && window.HubTasks.hasPhotos());
   }
   function busy() {
-    if (chatSending || (mountedBusy && mountedBusy()) || typing()) return true;
-    if (window.HubTasks && window.HubTasks.hasPhotos && window.HubTasks.hasPhotos()) return true;
+    if (holding() || (mountedChat && mountedChat.text()) || typing()) return true;
+    if (window.HubApp && window.HubApp.hasUnsentReplies()) return true;
     if (!document.querySelector) return false;
     if (document.querySelector('dialog[open]')) return true;
     // 雙頁面：左頁重新整理會連右頁一起重來
@@ -734,9 +749,12 @@
       chatSend.disabled = false;
     });
     let disposed = false;
-    const chatBusy = () => editingId !== null || !!chatInput.value.trim() || !!pendingQuote
-      || chatPhoto.processing() || chatPhoto.ready().length > 0 || chatPhoto.failed().length > 0;
-    mountedBusy = chatBusy;
+    const thisChat = {
+      holding: () => editingId !== null || !!pendingQuote
+        || chatPhoto.processing() || chatPhoto.ready().length > 0 || chatPhoto.failed().length > 0,
+      text: () => !!chatInput.value.trim(),
+    };
+    mountedChat = thisChat;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
     const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
@@ -846,7 +864,7 @@
     return () => {
       rememberChatScroll(); // #445: next mount restores the reader's place
       disposed = true;
-      if (mountedBusy === chatBusy) mountedBusy = null;
+      if (mountedChat === thisChat) mountedChat = null;
       chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
       if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
       chatMessages.clear(); hourlyMessage = null; // 舊訊息不留在分頁記憶體
@@ -860,5 +878,5 @@
     };
   }
 
-  window.HubCommander = { mount, taskRefs, hourlyReport, busy };
+  window.HubCommander = { mount, taskRefs, hourlyReport, busy, holding };
 })();

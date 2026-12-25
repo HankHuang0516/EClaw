@@ -3,7 +3,7 @@
  *   1. 頁面自己是哪一版：伺服器送 index.html 時寫在 <meta name="hub-page-version">，不是「第一次問到的伺服器版本」。
  *      所以改版時停在別的分頁、之後才點「任務看板」，也看得出自己是舊的。
  *   2. 同一個目標版本 10 分鐘內只重新整理一次：新舊伺服器交替時不會連續重來。
- *   3. 重新整理會弄丟東西的時候先等著，下一輪再試。
+ *   3. 重新整理會弄丟東西的時候先等著，下一輪再試；背景重畫也一樣要等照片、引用、修改和送出中。
  */
 const fs = require('fs');
 const path = require('path');
@@ -41,7 +41,7 @@ function browserTab() {
     const tab = { server: 'v1', store: new Map(), reloads: 0, clock: EPOCH };
     // pageVersion＝這次拿到的 index.html 是哪一版寫的；null＝沒有寫（伺服器沒填）。
     tab.load = (pageVersion, options = {}) => {
-        const page = { dialog: null, active: null, frame: null, sendChat: null };
+        const page = { dialog: null, active: null, frame: null, sendChat: null, listeners: {} };
         const meta = new El('meta');
         meta.setAttribute('content', pageVersion || '');
         let pollFn = null;
@@ -59,7 +59,8 @@ function browserTab() {
             return ok({ commands: [] });
         };
         const sandbox = {
-            document: { createElement: tag => new El(tag), visibilityState: 'visible', addEventListener() {}, removeEventListener() {},
+            document: { createElement: tag => new El(tag), visibilityState: 'visible', removeEventListener() {},
+                addEventListener: (type, fn) => { (page.listeners[type] ||= []).push(fn); },
                 get activeElement() { return page.active; },
                 querySelector: selector => (selector === 'meta[name="hub-page-version"]' ? meta
                     : selector === 'dialog[open]' ? page.dialog : selector === '#hub-split-pane' ? page.frame : null) },
@@ -76,6 +77,7 @@ function browserTab() {
             vm.runInNewContext(fs.readFileSync(path.join(HUB_DIR, file), 'utf8'), sandbox);
         }
         page.window = sandbox.window;
+        page.use = type => page.listeners[type].forEach(fn => fn({}));
         page.flush = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
         // 點「任務看板」／切到別的分頁
         page.openBoard = async () => { page.root = new El('div'); page.leave = sandbox.window.HubCommander.mount(page.root); await page.flush(); };
@@ -233,14 +235,40 @@ describe('重新整理會弄丟東西的時候先等著，好了再重新整理'
         expect(tab.reloads).toBe(1);
     });
 
-    test.each(['input', 'textarea', 'select', 'div'])('游標在輸入的地方（%s）', async tag => {
+    const field = tag => { const el = new El(tag); if (tag === 'div') el.isContentEditable = true; return el; };
+
+    test.each([['input', 'keydown'], ['textarea', 'input'], ['select', 'pointerdown'], ['div', 'keydown']])('游標在空的輸入框或選單（%s）：5 分鐘內用過就等，之後不再等', async (tag, use) => {
         const { tab, page } = await stalePage();
-        page.active = new El(tag);
-        if (tag === 'div') page.active.isContentEditable = true;
+        page.active = field(tag);
+        if (tag === 'select') page.active.value = 'all'; // 選單一定有值，不算打了字
+        page.use(use);
         tab.server = 'v2';
-        await page.tick(3);
+        await page.tick(29);
+        expect(tab.reloads).toBe(0);
+        await page.tick();
+        expect(tab.reloads).toBe(1);
+    });
+
+    test.each(['input', 'textarea', 'div'])('游標在有字的輸入框（%s）：一直等，離開才重新整理', async tag => {
+        const { tab, page } = await stalePage();
+        page.active = field(tag);
+        if (tag === 'div') page.active.textContent = '打到一半'; else page.active.value = '打到一半';
+        tab.server = 'v2';
+        await page.tick(60);
         expect(tab.reloads).toBe(0);
         page.active = new El('button'); // 停在按鈕上不算
+        await page.tick();
+        expect(tab.reloads).toBe(1);
+    });
+
+    test('警示頁有還沒送出的回覆', async () => {
+        const { tab, page } = await stalePage();
+        let unsent = true;
+        page.window.HubApp = { hasUnsentReplies: () => unsent };
+        tab.server = 'v2';
+        await page.tick(60);
+        expect(tab.reloads).toBe(0);
+        unsent = false;
         await page.tick();
         expect(tab.reloads).toBe(1);
     });
@@ -255,5 +283,38 @@ describe('重新整理會弄丟東西的時候先等著，好了再重新整理'
         busy = false;
         await page.tick();
         expect(tab.reloads).toBe(1);
+    });
+});
+
+describe('沒改版的時候，背景重畫也不可以弄丟照片', () => {
+    const app = fs.readFileSync(path.join(HUB_DIR, 'hub-app.js'), 'utf8');
+    // hub-app.js 判斷「現在可不可以在背景重畫」的那幾行，接上真的對話區
+    function mayRedraw(page) {
+        const lines = app.slice(app.indexOf('  const isTyping = () =>'), app.indexOf('  const alertSig = '));
+        return vm.runInNewContext(`(() => { ${lines}\n return canRedrawInBackground(false); })()`,
+            { window: page.window, document: { activeElement: null }, $: () => null, idle: () => true });
+    }
+
+    test('選好照片放著：不重畫；移除後恢復重畫', async () => {
+        const page = browserTab().load('v1');
+        await page.openBoard();
+        expect(mayRedraw(page)).toBe(true);
+        const picker = page.root.find('hub-photo-input');
+        picker.files = [{ name: 'a.jpg', type: 'image/jpeg' }];
+        picker.listeners.change.forEach(fn => fn());
+        await page.flush();
+        expect(mayRedraw(page)).toBe(false);
+        await page.root.find('hub-photo-remove').click();
+        expect(mayRedraw(page)).toBe(true);
+    });
+
+    test('正在引用：不重畫。只是對話框有字：照舊重畫（字會自己填回去）', async () => {
+        const page = browserTab().load('v1');
+        await page.openBoard();
+        await page.root.find('commander-chat-quote-btn').click();
+        expect(mayRedraw(page)).toBe(false);
+        await page.root.find('commander-chat-quote-cancel').click();
+        page.input().value = '打到一半';
+        expect(mayRedraw(page)).toBe(true);
     });
 });

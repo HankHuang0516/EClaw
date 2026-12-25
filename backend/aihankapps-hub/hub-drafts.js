@@ -70,7 +70,13 @@
   }
   function restore(binding) {
     const stored = get(binding.key);
-    if (stored) binding.input.value = stored;
+    if (!stored) return;
+    binding.input.value = stored;
+    restored(binding.input);
+  }
+  // 程式填回去的字不會有 input 事件；讓頁面知道，按鈕文字和待送出的內容才對得上（hub-app.js 警示的回覆）。
+  function restored(input) {
+    if (input.dispatchEvent && window.CustomEvent) input.dispatchEvent(new window.CustomEvent('hub-draft-restored', { bubbles: true }));
   }
   // 管理者只有一個帳號，故以 hank 為草稿身分（對話端回 hank、看板端回 admin 是同一人）。
   const normalize = id => (id === 'admin' ? 'hank' : id);
@@ -169,6 +175,6 @@
     return input;
   }
 
-  window.HubDrafts = { verify, clear, forbidden, bind, get, set, looksCredential, onClear,
+  window.HubDrafts = { restored, verify, clear, forbidden, bind, get, set, looksCredential, onClear,
     clearListenerCount: () => clearListeners.length };
 })();

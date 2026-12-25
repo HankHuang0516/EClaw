@@ -2429,7 +2429,7 @@ describe('admin hub: the API\'s only writes (以後略過類似警告, 確認與
         const app = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-app.js'), 'utf8'), html = fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/index.html'), 'utf8');
         expect(app).toContain("String(text || '').trim() ? '確認，送出對策' : '確認，我知道了'");
         expect(app).toMatch(/data-bind="al-plan" data-v="' \+ esc\(a\.ref\)/);
-        expect(app).toMatch(/D\.ack\(v, el\.dataset\.title \|\| '', plan\)/);
+        expect(app).toMatch(/D\.ack\(ref, el\.dataset\.title \|\| '', plan\)/);         // what it sends: aihankapps-hub-alert-reply.test.js
         expect(app).not.toMatch(/S\.acks|store\.set\('acks'/);                      // no longer a per-browser note
         expect(app).toMatch(/e\.isComposing \|\| e\.keyCode === 229/);               // Enter while choosing a Chinese character does not send
         expect(app).toMatch(/if \(focus && !coarse\(\)\)/);                             // no keyboard on a touch screen just for opening a menu
