@@ -1,5 +1,5 @@
 /**
- * 從星圖點開詳情後，瀏覽器返回先回到星圖原本的位置，再返回才離開（12/25 1280 寬實測：以前直接離開這頁）。
+ * 從星圖、右上角電池、任務點開詳情後，瀏覽器返回先回到原本點的地方，再返回才離開（12/25 1280 寬實測：以前直接離開這頁）。
  * 公開頁和管理中樞載入同一份元件；整支腳本放進最小的假 DOM 和假瀏覽紀錄裡跑。
  */
 /* global describe, test, expect */
@@ -40,7 +40,7 @@ function tab(href = 'https://x.test/hub#agents') {
     const go = step => { if (at + step < 0) return 'left'; at += step; fire('popstate'); return undefined; };
     // 點換頁的 # 連結：Chrome 先發 popstate
     const link = next => { entries.splice(++at, Infinity, { state: null, href: next }); fire('popstate'); };
-    let star;
+    let star, tasks = [];
     window.HubUniverse = { legendHtml: () => '', mount: (_canvas, opts) => { star = opts; return () => {}; } };
     vm.runInNewContext(src, { window });
     function mount(el = element()) {
@@ -49,12 +49,17 @@ function tab(href = 'https://x.test/hub#agents') {
         aside.scrollIntoView = () => { window.scrollY = 1024; };
         aside.querySelector = s => (s === '.ag-dh' ? aside : null);
         el.querySelector('.ag-uni').scrollIntoView = () => { window.scrollY = 100; };
-        const dispose = window.HubAgents.mount(el, { data: { snapshot, tasks: { visible: true, items: [] }, holder: null } });
+        const dispose = window.HubAgents.mount(el, { data: { snapshot, tasks: { visible: true, items: tasks }, holder: null } });
         const press = kind => { const button = { getAttribute: k => (k === 'data-ag' ? kind : ''), classList: { contains: () => false } };
             el.on.click.forEach(run => run({ target: { closest: s => (s === '[data-ag]' ? button : null) } })); };
-        return { el, aside, dispose, press };
+        // 真的按畫面上的一個東西：哪一種、在明細裡還是下面任務流、現在離畫面上緣多遠
+        const tap = (cls, kind, v, at, inside) => { aside.contains = () => !!inside;
+            const button = { getAttribute: k => (k === 'data-ag' ? kind : v), classList: { contains: c => c === cls }, getBoundingClientRect: () => ({ top: at - window.scrollY }) };
+            el.on.click.forEach(run => run({ target: { closest: s => (s === '[data-ag]' ? button : null) } })); };
+        const put = (selector, at) => { el.querySelector(selector).getBoundingClientRect = () => ({ top: at - window.scrollY, width: 300, height: 90 }); };
+        return { el, aside, dispose, press, tap, put };
     }
-    return { window, entries, go, link, mount, pick: id => star.onPick(id), battery: () => star.onBattery(), listeners: () => (on.popstate || new Set()).size };
+    return { window, entries, go, link, mount, pick: id => star.onPick(id), battery: () => star.onBattery(), give: list => { tasks = list; }, listeners: () => (on.popstate || new Set()).size };
 }
 
 describe('從星圖點開的詳情', () => {
@@ -106,5 +111,61 @@ describe('從星圖點開的詳情', () => {
         const t = tab(), { aside } = t.mount();
         t.pick('muse-1'); t.go(-1); t.go(1);
         expect([t.window.scrollY, aside.innerHTML.includes('muse-1')]).toEqual([1024, true]);
+    });
+});
+
+describe('任務和右上角電池點開的詳情', () => {
+    const list = ['11', '12', '13'].map(id => ({ id, title: '題目' + id, status: 'claimed', claimedBy: 'muse-1', updatedAt: Date.UTC(2026, 11, 25), events: [] }));
+    const FLOW = '.ag-tflow .ag-trow[data-v="12"]', OVERVIEW = '.ag-detail .ag-trow[data-v="12"]';
+
+    test('總覽和任務流列著同一張任務：點哪一邊的，返回就回到哪一邊那一列', () => {
+        const t = tab(); t.give(list);
+        const { aside, tap, put } = t.mount();
+        put('.ag-trow[data-v="12"]', 1300); put(OVERVIEW, 1300); put(FLOW, 3000);
+        t.window.scrollY = 2700; tap('ag-trow', 'task', '12', 3000);
+        expect([aside.innerHTML.includes('題目12'), t.window.scrollY < 1200]).toEqual([true, true]);
+        t.go(-1);
+        expect([t.window.scrollY, aside.innerHTML.includes('總覽')]).toEqual([2700, true]);
+        t.window.scrollY = 1000; tap('ag-trow', 'task', '12', 1300, true); t.window.scrollY = 1050; t.go(-1);
+        expect(t.window.scrollY).toBe(1000);
+        expect(t.go(-1)).toBe('left');
+    });
+
+    test('明細裡的「返回」等於返回鍵；中途整頁重讀、上面多了幾列，還是回到那一列', () => {
+        const t = tab(); t.give(list);
+        const first = t.mount();
+        first.put(FLOW, 3000); t.window.scrollY = 2700; first.tap('ag-trow', 'task', '12', 3000);
+        first.dispose();
+        const { aside, tap, put } = t.mount(first.el);
+        expect(aside.innerHTML).toContain('題目12');
+        put(FLOW, 3200);
+        tap('ag-rel', 'back', null, 1400, true);
+        expect([t.window.scrollY, aside.innerHTML.includes('總覽')]).toEqual([2900, true]);
+        expect(t.go(-1)).toBe('left');
+    });
+
+    test('從一個人手上的清單點進任務：返回先回清單，再返回才回到原本的地方', () => {
+        const t = tab(); t.give(list);
+        const { aside, tap, put } = t.mount();
+        put('.ag-tmore[data-v="muse-1"]', 500); put(OVERVIEW, 1500);
+        t.window.scrollY = 90; tap('ag-tmore', 'taskmore', 'muse-1', 500);
+        expect(aside.innerHTML).toContain('手上的任務');
+        t.window.scrollY = 1100; tap('ag-trow', 'task', '12', 1500, true);
+        t.go(-1);
+        expect([t.window.scrollY, aside.innerHTML.includes('手上的任務')]).toEqual([1100, true]);
+        t.go(-1);
+        expect([t.window.scrollY, aside.innerHTML.includes('總覽')]).toEqual([90, true]);
+        expect(t.go(-1)).toBe('left');
+    });
+
+    test('右上角電池：明細在畫面外就捲過去，返回回到原處；再按一次照樣看得到', () => {
+        const t = tab(), { aside, tap, put } = t.mount();
+        put('.ag-batt', 200);
+        tap('ag-batt', 'battery', null, 200);
+        expect([t.window.scrollY, aside.innerHTML.includes('總電量')]).toEqual([1036, true]);
+        t.window.scrollY = 0; tap('ag-batt', 'battery', null, 200);
+        expect([t.window.scrollY, aside.innerHTML.includes('總電量'), t.entries.length]).toEqual([1036, true, 2]);
+        t.go(-1);
+        expect([t.window.scrollY, aside.innerHTML.includes('總覽')]).toEqual([0, true]);
     });
 });
