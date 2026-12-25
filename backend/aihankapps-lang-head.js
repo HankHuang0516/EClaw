@@ -6,11 +6,13 @@
 //
 // - 沒帶 ?lang（或不在 15 種裡）完全不處理，交給後面原本的靜態檔，內容和快取不變。
 //   不看 Accept-Language：同一個網址永遠是同一份內容，中間的快取才不會混到別人的語言。
-// - 譯文只有一份，就是前端用的 coop-leaderboard/i18n/<語言>.js，以頁面上的繁中原文當鍵。
+// - 譯文用前端的 coop-leaderboard/i18n/<語言>.js，以頁面上的繁中原文當鍵；
+//   只有分享卡放不下的 og:title、og:description 用 aihankapps-share-text.js 的短版。
 // - 網址上的值只拿來查白名單，回應裡只會出現白名單自己的代碼。
 
 const fs = require('node:fs');
 const path = require('node:path');
+const SHARE_TEXT = require('./aihankapps-share-text');
 
 const ORIGIN = 'https://eclawbot.com';
 const SOURCE = 'zh-Hant';
@@ -100,7 +102,10 @@ function localizeHead(html, page, code, translate) {
 
     head = head.replace(/<html\b[^>]*>/, () => `<html lang="${locale.code}" dir="${locale.dir || 'ltr'}">`);
     head = head.replace(/<title>[^<]*<\/title>/, () => `<title data-zh="${escapeHtml(title)}">${escapeHtml(translate(title))}</title>`);
-    for (const [attribute, name, zh] of texts) setMeta(attribute, name, zh, translate(zh));
+    for (const [attribute, name, zh] of texts) {
+        const short = name.startsWith('og:') && SHARE_TEXT[zh] && SHARE_TEXT[zh][code];
+        setMeta(attribute, name, zh, short || translate(zh));
+    }
 
     // og:url 也要帶語言：臉書會回頭抓 og:url，寫成沒帶語言的網址，預覽就變回中文。
     setMeta('property', 'og:url', null, pageUrl(page, code));
