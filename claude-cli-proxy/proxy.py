@@ -54,6 +54,7 @@ from repo_auth import (
     token_key_candidates,
     validate_repo_scope,
 )
+from repo_copies import RepoCopies
 
 load_dotenv(Path(__file__).parent / ".env")
 
@@ -102,11 +103,8 @@ except RepoScopeError as e:
     REPO_SCOPE = None
     REPO_SCOPE_ERROR = str(e)
 
-# Per-tenant clone cache. Keyed by ResolvedRepoAuth.caller_id so different
-# device-owners never share a working directory (and thus never see each
-# other's branches, fetches, or stashed PATs in .git/config).
-_repo_clone_cache: dict[str, Path] = {}
-_repo_clone_locks: dict[str, asyncio.Lock] = {}
+# Callers that have been given a copy since boot (reported by /health).
+_repo_callers: set[str] = set()
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", stream=sys.stdout)
 log = logging.getLogger("claude-proxy")
@@ -805,47 +803,10 @@ def _repo_cli_env(base_env: dict, resolved: Optional[ResolvedRepoAuth]) -> dict:
     return env
 
 
-def _tenant_clone_dir(resolved: ResolvedRepoAuth) -> Path:
-    """Path for this caller's clone. Caller_id is a hash, never raw creds."""
-    return REPO_BASE_DIR / resolved.caller_id
-
-
-def ensure_repo_clone_for(resolved: ResolvedRepoAuth) -> Path:
-    """Per-tenant lazy clone. Returns the path to use as cwd for Claude CLI.
-
-    Different callers get different working dirs (keyed by caller_id hash)
-    so cross-tenant leakage is impossible: tenant A's branches/fetches/PATs
-    never touch tenant B's dir. Same caller_id reuses the existing clone
-    and just does a git pull --ff-only.
-    """
-    import subprocess
-    target = _tenant_clone_dir(resolved)
-    git_dir = target / ".git"
-    try:
-        if git_dir.exists():
-            log.info(f"[Repo] Pull caller={resolved.caller_id} {resolved.scope.org}/{resolved.scope.repo} (auth={resolved.source})...")
-            subprocess.run(
-                ["git", "remote", "set-url", "origin", resolved.url],
-                cwd=str(target), timeout=10, capture_output=True, check=True,
-            )
-            subprocess.run(
-                ["git", "pull", "--ff-only"],
-                cwd=str(target), timeout=30, capture_output=True, check=True,
-                env=_git_env(resolved.token),
-            )
-        else:
-            log.info(f"[Repo] Clone caller={resolved.caller_id} {resolved.scope.org}/{resolved.scope.repo} (auth={resolved.source})...")
-            target.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                ["git", "clone", "--depth", "50", resolved.url, str(target)],
-                timeout=120, capture_output=True, check=True, env=_git_env(resolved.token),
-            )
-            log.info(f"[Repo] Cloned caller={resolved.caller_id} to {target} (auth={resolved.source})")
-        _repo_clone_cache[resolved.caller_id] = target
-        return target
-    except Exception as e:
-        log.error(f"[Repo] Git error for caller={resolved.caller_id}: {str(e)[:300]}")
-        raise
+# Different callers get different copies (keyed by the caller_id hash), so tenant
+# A's files never show up for tenant B. Chats read the copy that is there;
+# refreshes happen behind them — see repo_copies.py.
+REPO_COPIES = RepoCopies(REPO_BASE_DIR, _git_env)
 
 
 # ── Warmup ───────────────────────────────────
@@ -934,32 +895,27 @@ async def lifespan(app: FastAPI):
         else:
             log.info(f"[Startup] Database freshness: {db_status['state']}")
 
-    # Per-tenant clones are now done lazily on first request, so the proxy
-    # boots stateless — different device-owners get their own clone dirs
-    # under REPO_BASE_DIR keyed by caller_id hash. Set EVAULT_LEGACY_BOOT_CLONE=1
-    # to keep the single-tenant boot-time clone (transitional only).
+    # Per-tenant copies are made lazily, so the proxy boots stateless —
+    # different device-owners get their own dirs under REPO_BASE_DIR keyed by
+    # caller_id hash. Set EVAULT_LEGACY_BOOT_CLONE=1 to also prepare the
+    # single-tenant copy at boot (transitional only).
+    try:
+        REPO_COPIES.tidy()
+    except OSError as e:
+        log.warning(f"[Repo] Startup tidy failed: {str(e)[:200]}")
+
     repo_task: Optional[asyncio.Task] = None
     if EVAULT_LEGACY_BOOT_CLONE and EVAULT_DEVICE_ID and EVAULT_BOT_SECRET:
         async def _legacy_boot_clone():
-            try:
-                resolved = _resolve_repo_auth_for_request(
-                    caller_device_id=EVAULT_DEVICE_ID,
-                    caller_bot_secret=EVAULT_BOT_SECRET,
-                )
-                await asyncio.get_event_loop().run_in_executor(None, ensure_repo_clone_for, resolved)
-            except Exception as e:
-                log.warning(f"[Repo] Legacy boot clone failed: {str(e)[:200]}")
-
             while True:
-                await asyncio.sleep(30 * 60)
                 try:
-                    resolved = _resolve_repo_auth_for_request(
+                    REPO_COPIES.refresh_soon(_resolve_repo_auth_for_request(
                         caller_device_id=EVAULT_DEVICE_ID,
                         caller_bot_secret=EVAULT_BOT_SECRET,
-                    )
-                    await asyncio.get_event_loop().run_in_executor(None, ensure_repo_clone_for, resolved)
+                    ))
                 except Exception as e:
-                    log.warning(f"[Repo] Legacy periodic sync failed: {str(e)[:200]}")
+                    log.warning(f"[Repo] Legacy boot clone failed: {str(e)[:200]}")
+                await asyncio.sleep(30 * 60)
 
         repo_task = asyncio.create_task(_legacy_boot_clone())
 
@@ -1028,7 +984,7 @@ async def health():
             "legacyTokenKeys": list(LEGACY_TOKEN_KEYS),
             "scopeError": REPO_SCOPE_ERROR or None,
             "baseDir": str(REPO_BASE_DIR),
-            "activeTenants": len(_repo_clone_cache),
+            "activeTenants": len(_repo_callers),
         },
     }
     try:
@@ -1203,7 +1159,7 @@ async def chat(req: ChatRequest, request: Request):
     session = create_session("chat", f"{role}@{page}: {req.message[:150]}")
     start_time = time.time()
 
-    # Per-request auth resolution + lazy tenant clone (H3 multi-tenant).
+    # Per-request auth resolution + the caller's own repo copy (H3 multi-tenant).
     # Falls back to env defaults when caller_device_id is absent so the
     # legacy single-tenant deploy keeps working through the transition.
     # When caller_entity_id is set, uses the per-org org-token endpoint.
@@ -1219,13 +1175,14 @@ async def chat(req: ChatRequest, request: Request):
             allowed_orgs=req.allowed_orgs or "",
         )
         if resolved_auth.token or not REPO_REQUIRE_AUTH:
-            tenant_repo_dir = await asyncio.get_event_loop().run_in_executor(
-                None, ensure_repo_clone_for, resolved_auth,
-            )
+            tenant_repo_dir = REPO_COPIES.current(resolved_auth)
+            if tenant_repo_dir:
+                _repo_callers.add(resolved_auth.caller_id)
+            REPO_COPIES.refresh_soon(resolved_auth)   # this chat does not wait for it
     except (RepoScopeError, RepoAuthError) as e:
         log.warning(f"[Chat] Repo auth skipped: {str(e)[:200]}")
     except Exception as e:
-        log.warning(f"[Chat] Tenant clone failed: {str(e)[:200]}")
+        log.warning(f"[Chat] No repo copy: {str(e)[:200]}")
 
     # Build Claude CLI args
     cli_args = ["--model", "sonnet", "--max-turns", "15"]
@@ -1242,6 +1199,8 @@ async def chat(req: ChatRequest, request: Request):
     child_env = {**os.environ, "HOME": os.environ.get("HOME", "/root"), "CLAUDE_DANGEROUSLY_SKIP_PERMISSIONS": "1"}
     if tenant_repo_dir and tenant_repo_dir.exists():
         child_env = _repo_cli_env(child_env, resolved_auth)
+        # The copy leaves media out; a stray `git show` must not go and download it.
+        child_env["GIT_NO_LAZY_FETCH"] = "1"
 
     # ── Streaming mode: use async generator + StreamingResponse ──
     if want_stream:
