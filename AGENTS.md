@@ -773,7 +773,8 @@ When investigating backend bugs (broadcast failure, push not delivered, etc.):
 
 1. **Query server logs FIRST** via `GET /api/logs`
    - Requires `deviceId` + `deviceSecret` (ask user if not available)
-   - Filters: `category`, `level` (info/warn/error), `since` (timestamp ms), `filterDevice`, `limit`
+   - Filters: `category`, `level` (info/warn/error), `since` (timestamp ms), `limit`
+   - Returns the logs of the calling device only. For all devices, sign in as an admin and use `GET /api/audit-logs` (`filterDevice` narrows it to one device)
    - Categories: `bind`, `unbind`, `transform`, `broadcast`, `broadcast_push`, `speakto_push`, `client_push`, `entity_poll`
    - Example: `curl -s "https://eclawbot.com/api/logs?deviceId=DEVICE_ID&deviceSecret=DEVICE_SECRET&category=broadcast_push&limit=50"`
 

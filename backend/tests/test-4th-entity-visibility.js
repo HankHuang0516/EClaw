@@ -17,24 +17,8 @@
  *   node tests/test-4th-entity-visibility.js
  */
 
-const path = require('path');
-const fs = require('fs');
 
 const API_BASE = process.env.API_BASE || 'https://eclawbot.com';
-
-// ── .env loader ─────────────────────────────────────────────
-function loadEnvFile() {
-    const envPath = path.resolve(__dirname, '..', '.env');
-    if (!fs.existsSync(envPath)) return {};
-    const vars = {};
-    fs.readFileSync(envPath, 'utf8').split('\n').forEach(line => {
-        line = line.trim();
-        if (!line || line.startsWith('#')) return;
-        const idx = line.indexOf('=');
-        if (idx > 0) vars[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
-    });
-    return vars;
-}
 
 // ── HTTP Helpers ────────────────────────────────────────────
 async function fetchJSON(url) {
@@ -257,23 +241,14 @@ async function main() {
     // ── Phase 7: Check server logs for entity_poll warnings ──
     console.log('--- Phase 7: Check server logs ---');
 
-    const env = loadEnvFile();
-    const logDeviceId = env.BROADCAST_TEST_DEVICE_ID;
-    const logDeviceSecret = env.BROADCAST_TEST_DEVICE_SECRET;
-
-    if (logDeviceId && logDeviceSecret) {
-        const logs = await fetchJSON(
-            `${API_BASE}/api/logs?deviceId=${logDeviceId}&deviceSecret=${logDeviceSecret}` +
-            `&filterDevice=${DEVICE_ID}&category=entity_poll&limit=20`
-        );
-        const entityPollWarnings = (logs.data.logs || []).filter(l => l.level === 'warn');
-        check('No entity_poll warnings for test device', entityPollWarnings.length === 0);
-        if (entityPollWarnings.length > 0) {
-            entityPollWarnings.forEach(l => console.log(`  ⚠️  ${l.message}`));
-        }
-    } else {
-        console.log('  ⏭️  Skipping log check (no BROADCAST_TEST credentials in .env)');
-    }
+    const logs = await fetchJSON(
+        `${API_BASE}/api/logs?deviceId=${DEVICE_ID}&deviceSecret=${DEVICE_SECRET}` +
+        `&category=entity_poll&limit=20`
+    );
+    const entityPollWarnings = (logs.data.logs || []).filter(l => l.level === 'warn');
+    check('Server logs can be read for the test device', logs.status === 200);
+    check('No entity_poll warnings for test device', entityPollWarnings.length === 0);
+    entityPollWarnings.forEach(l => console.log(`  ⚠️  ${l.message}`));
     console.log('');
 
     // ── Phase 8: Log API response details for debugging ──

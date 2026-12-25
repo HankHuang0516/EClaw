@@ -98,7 +98,7 @@ async function captureLogSnapshot(chatPool, deviceId, sinceMs) {
         const logResult = await chatPool.query(
             `SELECT level, category, message, device_id, entity_id, metadata, created_at
              FROM server_logs
-             WHERE (device_id = $1 OR device_id IS NULL)
+             WHERE device_id = $1
              AND created_at > $2
              ORDER BY created_at DESC
              LIMIT 100`,
