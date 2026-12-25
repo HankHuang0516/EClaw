@@ -386,6 +386,36 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           return ok({ entry: { id: row.id, type: row.type, delta: row.delta } });
         });
     }
+    // 改社員名稱（總榜上看到的那個）：只動 memberMeta.displayName，點數、帳號、流水都不碰。
+    // 稽核的 source_id 記「社員編號:改前->改後」。
+    if (path === '/members/rename') {
+      if (!can('manage_accounts')) return deny(identity, 'manage_accounts', 'forbidden');
+      const b = body || {};
+      if (!isId(b.memberId)) return err(400, 'member_required');
+      const name = accounts.parseDisplayName(b.displayName);
+      if (name.error) return err(400, name.error);
+      if (!isId(b.reason) || !b.reason.trim()) return err(400, 'reason_required');
+      const displayName = name.value;
+      let before;
+      try {
+        const { coop, world } = await store.readCoop();
+        if (!memberIdsOf(coop, world.memberMeta).includes(b.memberId)) return err(404, 'member_not_found');
+        before = (world.memberMeta[b.memberId] || {}).displayName || '';
+      } catch (e) { return err(503, 'COOP_UNAVAILABLE'); }
+      return mutate(identity, 'rename_member', { reason: b.reason.trim().slice(0, 200),
+        sourceId: `${b.memberId}:${before}->${displayName}`,
+        load: (client, env) => accounts.loadMemberAccounts(client, env, b.memberId) },
+      (coop, world, own) => {
+        const meta = world.memberMeta[b.memberId] || {};
+        if ((meta.displayName || '') !== before) return err(409, 'display_name_changed');
+        if (before === displayName) return err(409, 'display_name_unchanged');
+        if (Object.entries(world.memberMeta).some(([id, m]) => id !== b.memberId && accounts.sameName((m || {}).displayName, displayName)))
+          return err(409, 'display_name_taken');
+        if (own.some(a => accounts.sameName(a, displayName))) return err(409, 'display_name_is_account');
+        world.memberMeta[b.memberId] = { ...meta, displayName };
+        return ok({ memberId: b.memberId, before, displayName });
+      });
+    }
     if (path === '/accounts/rename' || path === '/accounts/status') {
       if (!can('manage_accounts')) return deny(identity, 'manage_accounts', 'forbidden');
       const b = body || {};
@@ -468,7 +498,9 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
         { reason: isId(b.reason) ? b.reason.slice(0, 200) : `backfill ${b.kind || ''}`,
           sourceId: (isId(b.sourceUrl) && b.sourceUrl.slice(0, 500))
             || b.workId || b.commentId || b.memberId || null,
-          load: verify && verify.load, persist: verify && verify.persist },
+          load: verify ? verify.load : b.kind === 'join' && isId(b.memberId)
+            ? (client, env) => accounts.loadMemberAccounts(client, env, b.memberId) : null,
+          persist: verify && verify.persist },
         (coop, world, loaded) => {
           world.assignments.backfillProvenance = world.assignments.backfillProvenance || {};
           const provenance = { sourceUrl: b.sourceUrl.slice(0, 500), occurredAt: b.occurredAt,
@@ -512,6 +544,9 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
             if (isId(b.displayName) && prevMeta.displayName
               && prevMeta.displayName !== b.displayName.slice(0, 60))
               return err(409, 'source_conflict');
+            // 總榜不放帳號：第一次取名就擋，之後用 /members/rename 改也一樣
+            if (!prevMeta.displayName && (loaded || []).some(a => accounts.sameName(a, b.displayName)))
+              return err(409, 'display_name_is_account');
             const conflict = claimProvenance(`join:${b.memberId}`);
             if (conflict) return conflict;
             if (isId(b.displayName) && !prevMeta.displayName)

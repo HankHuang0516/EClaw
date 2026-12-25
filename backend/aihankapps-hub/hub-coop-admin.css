@@ -21,3 +21,13 @@
 .coop-alert { color: #b91c1c; font-weight: 700; }
 .coop-row { flex-direction: column; align-items: flex-start; gap: 4px; }
 .coop-attn { border-color: #e5a3a3; border-left: 1px solid #e5a3a3; }
+/* 改名稱：疊在那一列右邊，原本的列和按鈕位置、大小不變 */
+.coop-row-wrap { position: relative; }
+.coop-can-rename .coop-row { padding-right: 104px; }
+.coop-rename, .coop-rename-btns button { min-height: 56px; padding: 0 14px; border: 1px solid var(--line, #ccc); border-radius: 10px; background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.coop-rename { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
+.coop-rename-form { display: grid; gap: 10px; margin: 0 0 10px; padding: 12px 14px; border: 1px solid var(--line, #ddd); border-radius: 10px; }
+.coop-rename-form label { display: grid; gap: 4px; }
+.coop-rename-form input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line, #ccc); border-radius: 8px; background: var(--surface, #fff); color: inherit; font: inherit; font-size: 16px; }
+.coop-rename-msg { margin: 0; color: #b91c1c; font-weight: 700; }
+.coop-rename-btns { display: flex; gap: 10px; }
