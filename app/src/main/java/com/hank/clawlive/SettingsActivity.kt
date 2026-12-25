@@ -10,7 +10,6 @@ import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -35,10 +34,8 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import com.hank.clawlive.billing.BillingManager
-import com.hank.clawlive.billing.SubscriptionState
 import com.hank.clawlive.data.local.DeviceManager
 import com.hank.clawlive.data.local.LayoutPreferences
-import com.hank.clawlive.data.local.UsageManager
 import com.hank.clawlive.data.remote.NetworkModule
 import com.hank.clawlive.data.remote.TelemetryHelper
 import com.hank.clawlive.debug.CrashLogManager
@@ -79,7 +76,6 @@ private const val PLAY_STORE_FALLBACK_URL =
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var billingManager: BillingManager
-    private lateinit var usageManager: UsageManager
     private val layoutPrefs: LayoutPreferences by lazy { LayoutPreferences.getInstance(this) }
     private val deviceManager: DeviceManager by lazy { DeviceManager.getInstance(this) }
     private val navResume: NavResumeController by lazy {
@@ -109,12 +105,6 @@ class SettingsActivity : AppCompatActivity() {
     private var updateLatestVersion: String = ""
 
     // UI elements
-    private lateinit var cardSubscription: MaterialCardView
-    private lateinit var layoutPremiumBadge: LinearLayout
-    private lateinit var tvUsageCount: TextView
-    private lateinit var tvEntityCount: TextView
-    private lateinit var progressUsage: ProgressBar
-    private lateinit var btnSubscribe: MaterialButton
     private lateinit var btnFeedback: MaterialButton
     private lateinit var btnPrivacyPolicy: MaterialButton
     private lateinit var btnDeleteAccount: MaterialButton
@@ -203,14 +193,11 @@ class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.topup_failed), Toast.LENGTH_LONG).show()
             }
         }
-        usageManager = UsageManager.getInstance(this)
 
         initViews()
         setupEdgeToEdgeInsets()
         setupClickListeners()
         loadCurrentLanguage()
-        observeSubscriptionState()
-        updateEntityCount()
         displayAppVersion()
         checkForUpdateChip()
         setupDeveloperCollapsible()
@@ -247,8 +234,6 @@ class SettingsActivity : AppCompatActivity() {
         TelemetryHelper.trackPageView(this, "settings")
         RecordingIndicatorHelper.attach(this)
         billingManager.refreshState()
-        updateUsageDisplay()
-        updateEntityCount()
         loadAccountStatus()
         updateCrashLogBadge()
         // Persist current tab so process-death restart can restore here (card_489a8836).
@@ -266,11 +251,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun initViews() {
-        cardSubscription = findViewById(R.id.cardSubscription)
-        layoutPremiumBadge = findViewById(R.id.layoutPremiumBadge)
-        tvUsageCount = findViewById(R.id.tvUsageCount)
-        progressUsage = findViewById(R.id.progressUsage)
-        btnSubscribe = findViewById(R.id.btnSubscribe)
         chipGroupLanguage = findViewById(R.id.chipGroupLanguage)
         chipLangEn = findViewById(R.id.chipLangEn)
         chipLangZh = findViewById(R.id.chipLangZh)
@@ -282,7 +262,6 @@ class SettingsActivity : AppCompatActivity() {
         chipLangId = findViewById(R.id.chipLangId)
         topBar = findViewById(R.id.topBar)
         btnSetWallpaper = findViewById(R.id.btnSetWallpaper)
-        tvEntityCount = findViewById(R.id.tvEntityCount)
         btnFeedback = findViewById(R.id.btnFeedback)
         btnPrivacyPolicy = findViewById(R.id.btnPrivacyPolicy)
         btnDeleteAccount = findViewById(R.id.btnDeleteAccount)
@@ -344,10 +323,6 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun setupClickListeners() {
-        btnSubscribe.setOnClickListener {
-            billingManager.launchPurchaseFlow(this)
-        }
-
         findViewById<MaterialButton>(R.id.btnKanbanNudge).setOnClickListener {
             TelemetryHelper.trackAction("settings_kanban_nudge")
             WebViewActivity.launch(this, "https://eclawbot.com/portal/settings.html?focus=kanban-nudge", getString(R.string.kanban_nudge_settings_title))
@@ -464,7 +439,6 @@ class SettingsActivity : AppCompatActivity() {
             val newLimit = if (current == 8) 4 else 8
             layoutPrefs.debugEntityLimit = newLimit
             updateDebugEntityLimitButton()
-            updateEntityCount()
             Toast.makeText(this, getString(R.string.settings_entity_limit, newLimit), Toast.LENGTH_SHORT).show()
         }
 
@@ -535,77 +509,9 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateUsageDisplay() {
-        tvUsageCount.text = usageManager.getUsageDisplay()
-        progressUsage.progress = (usageManager.getUsageProgress() * 100).toInt()
-
-        // Change progress bar color when limit reached
-        if (!usageManager.canUseMessage() && !usageManager.isPremium) {
-            progressUsage.progressTintList = getColorStateList(android.R.color.holo_red_light)
-        } else {
-            progressUsage.progressTintList = android.content.res.ColorStateList.valueOf(0xFFFFD23F.toInt())
-        }
-    }
-
-    private fun observeSubscriptionState() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                billingManager.subscriptionState.collect { state ->
-                    updateSubscriptionUi(state)
-                }
-            }
-        }
-    }
-
-    private fun updateSubscriptionUi(state: SubscriptionState) {
-        // Update usage display
-        tvUsageCount.text = state.usageDisplay
-        progressUsage.progress = (state.usageProgress * 100).toInt()
-
-        // Show/hide premium badge and subscribe button
-        if (state.isPremium) {
-            layoutPremiumBadge.visibility = View.VISIBLE
-            btnSubscribe.visibility = View.GONE
-        } else {
-            layoutPremiumBadge.visibility = View.GONE
-            btnSubscribe.visibility = View.VISIBLE
-
-            // Update button text with price if available
-            if (state.subscriptionPrice.isNotEmpty()) {
-                btnSubscribe.text = getString(R.string.unlock_unlimited, state.subscriptionPrice)
-            }
-        }
-
-        // Change progress bar color when limit reached
-        if (state.isLimitReached) {
-            progressUsage.progressTintList = getColorStateList(android.R.color.holo_red_light)
-        } else {
-            progressUsage.progressTintList = android.content.res.ColorStateList.valueOf(0xFFFFD23F.toInt())
-        }
-    }
-
     private fun updateDebugEntityLimitButton() {
         val limit = layoutPrefs.debugEntityLimit
         btnDebugEntityLimit.text = "[DEBUG] Entity Limit: $limit"
-    }
-
-    private fun updateEntityCount() {
-        val totalSlots = layoutPrefs.serverEntityLimit
-        // Show local count first, then update from API
-        val localCount = layoutPrefs.getRegisteredEntityIds().size
-        tvEntityCount.text = "$localCount/$totalSlots"
-
-        lifecycleScope.launch {
-            try {
-                val response = NetworkModule.api.getAllEntities(deviceId = deviceManager.deviceId, deviceSecret = deviceManager.deviceSecret ?: "")
-                val boundCount = response.entities.size
-                // #69: Save server entity limit so it refreshes immediately after payment
-                layoutPrefs.serverEntityLimit = response.totalSlots
-                tvEntityCount.text = "$boundCount/${response.totalSlots}"
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to fetch entity count from API")
-            }
-        }
     }
 
     private fun updateCrashLogBadge() {

@@ -290,38 +290,6 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
     /**
      * Launch subscription purchase flow (legacy)
      */
-    fun launchPurchaseFlow(activity: Activity) {
-        val details = productDetails
-        if (details == null) {
-            Timber.tag(TAG).e("Product details not available")
-            android.widget.Toast.makeText(activity, context.getString(R.string.billing_google_play_loading), android.widget.Toast.LENGTH_SHORT).show()
-            connectToBillingService()
-            return
-        }
-
-        val offerToken = details.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        if (offerToken == null) {
-            Timber.tag(TAG).e("Offer token not available")
-            android.widget.Toast.makeText(activity, context.getString(R.string.billing_subscription_unavailable), android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val billingFlowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(
-                BillingFlowParams.ProductDetailsParams.newBuilder()
-                    .setProductDetails(details)
-                    .setOfferToken(offerToken)
-                    .build()
-            ))
-            .build()
-
-        val result = billingClient.launchBillingFlow(activity, billingFlowParams)
-        Timber.tag(TAG).d("Launch purchase flow result: ${result.responseCode}")
-    }
-
-    /**
-     * Launch top-up consumable purchase flow.
-     */
     fun launchTopupPurchaseFlow(activity: Activity, productId: String) {
         val details = topupDetailsMap[productId]
         if (details == null) {
@@ -612,7 +580,7 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
         _subscriptionState.value = _subscriptionState.value.copy(
             isPremium = usageManager.isPremium,
             usageToday = usageManager.dailyMessageCount,
-            usageLimit = UsageManager.FREE_TIER_LIMIT,
+            usageLimit = Int.MAX_VALUE,
             canSendMessage = usageManager.canUseMessage()
         )
     }

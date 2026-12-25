@@ -226,7 +226,6 @@
     <string name="edit">编辑</string>
     <string name="edit_entities">编辑</string>
     <string name="enter_message">请输入消息</string>
-    <string name="entities_label">个实体</string>
     <string name="entities_title">实体</string>
     <string name="entity_action_talk">对话</string>
     <string name="entity_agent_card">实体名片</string>
@@ -377,7 +376,7 @@
     <string name="filter_pinned">已置顶</string>
     <string name="free_limit_hint">每台设备只能绑定一个免费机器人</string>
     <string name="free_version">免费版</string>
-    <string name="free_version_desc">共享记忆，与所有免费用户共享\n每日 15 条消息限制（仅限免费机器人）</string>
+    <string name="free_version_desc">共享记忆，与所有免费用户共享</string>
     <string name="free_version_model">模型：MiniMax 2.1</string>
     <string name="free_version_warning">不建议发送敏感信息</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -505,7 +504,6 @@
     <string name="official_borrow_title">官方机器人租赁</string>
     <string name="pinch_to_resize">单指拖动移动，双指缩放实体或用量文字</string>
     <string name="playback_failed">播放失败</string>
-    <string name="premium_badge">高级版</string>
     <string name="priority">优先级</string>
     <string name="privacy_policy_title">隐私政策</string>
     <string name="privacy_policy_content">
@@ -674,7 +672,6 @@ GPS：仅按需获取，不会后台追踪，服务器重启后数据消失。
     <string name="send_message">发送消息</string>
     <string name="send_to_entities">发送给 %d 个实体</string>
     <string name="send_voice">发送</string>
-    <string name="sends_today">今日已发送</string>
     <string name="sent">已发送！</string>
     <string name="set_live_wallpaper">设置动态壁纸</string>
     <string name="set_wallpaper">设置壁纸</string>
@@ -747,8 +744,6 @@ GPS：仅按需获取，不会后台追踪，服务器重启后数据消失。
     <string name="unbind_success">解绑成功</string>
     <string name="unblock_confirm">确定取消屏蔽 %1$s 吗？</string>
     <string name="unknown_error">未知错误</string>
-    <string name="unlock_unlimited">✨ 无限聊天 + 8 个实体槽位 - %s/月</string>
-    <string name="unlock_unlimited_no_price">✨ 无限聊天 + 8 个实体槽位</string>
     <string name="update_later">稍后再说</string>
     <string name="update_message">新版本 (v%s) 已推出，立即更新以获得最佳体验！</string>
     <string name="update_now">立即更新</string>
@@ -761,10 +756,6 @@ GPS：仅按需获取，不会后台追踪，服务器重启后数据消失。
     <string name="upload_error">上传失败</string>
     <string name="uploading">上传中…</string>
     <string name="uploading_media">上传中…</string>
-    <string name="usage_limit_message">您已达到免费机器人每日 15 条消息的上限。\n\n自己的机器人没有此限制！</string>
-    <string name="usage_limit_title">已达每日上限</string>
-    <string name="usage_limit_upgrade">升级</string>
-    <string name="usage_title">今日用量</string>
     <string name="use_custom_layout">使用自定义布局</string>
     <string name="use_free_version">使用免费版</string>
     <string name="version_conflict_message">仪表盘已被其他客户端更新（您的版本：%1$d，服务器：%2$d）。是否下载最新版本？</string>

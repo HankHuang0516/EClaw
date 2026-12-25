@@ -43,11 +43,6 @@
 
     <!-- Settings -->
     <string name="settings_title">الإعدادات</string>
-    <string name="usage_title">استخدام اليوم</string>
-    <string name="premium_badge">مميز</string>
-    <string name="sends_today">إرسالات اليوم</string>
-    <string name="unlock_unlimited">✨ دردشة غير محدودة + 8 فتحات كيانات - %s/شهر</string>
-    <string name="unlock_unlimited_no_price">✨ دردشة غير محدودة + 8 فتحات كيانات</string>
 
     <!-- Layout -->
     <string name="entity_layout">تخطيط الكيانات</string>
@@ -312,7 +307,6 @@
     <string name="refreshing">جارٍ التحديث…</string>
     <string name="rebind">إعادة الربط</string>
     <string name="entity_count_format">%1$d/%2$d كيان</string>
-    <string name="entities_label">كيانات</string>
 
     <!-- Entity Rename -->
     <string name="rename_title">إعادة تسمية الكيان</string>
@@ -400,7 +394,7 @@
     <string name="borrow_beta_label">تجريبي</string>
     <string name="free_version">النسخة المجانية</string>
     <string name="free_version_model">النموذج: MiniMax 2.1</string>
-    <string name="free_version_desc">ذاكرة مشتركة مع جميع المستخدمين المجانيين\n15 رسالة/يوم (البوت المجاني فقط)</string>
+    <string name="free_version_desc">ذاكرة مشتركة مع جميع المستخدمين المجانيين</string>
     <string name="free_version_warning">غير مُوصى به للمعلومات الحساسة</string>
     <string name="use_free_version">استخدام النسخة المجانية</string>
     <string name="monthly_version">النسخة الشهرية</string>
@@ -564,9 +558,6 @@ GPS: عند الطلب فقط، بلا تتبع في الخلفية، تُفقد
     <string name="last_synced_format"> | آخر مزامنة: %s</string>
 
     <!-- Usage Limit -->
-    <string name="usage_limit_title">تم بلوغ الحد اليومي</string>
-    <string name="usage_limit_message">لقد بلغت الحد اليومي وهو 15 رسالة للبوتات المجانية.\n\nبوتاتك الخاصة ليس لها حد!</string>
-    <string name="usage_limit_upgrade">ترقية</string>
 
     <!-- File Manager -->
     <string name="file_manager_title">الملفات</string>

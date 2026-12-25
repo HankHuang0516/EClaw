@@ -200,7 +200,7 @@ export function resolve(
 // Turns the resolved manifest into the *extra* settings rows the running iOS
 // binary doesn't already render natively. The static settings screen
 // (ios-app/app/(tabs)/settings.tsx) hand-wires some features (Account /
-// Subscription / Language / Notifications / Wallet / …). The manifest's value is
+// Language / Notifications / Wallet / …). The manifest's value is
 // the AUTO-SYNC seam: a NEW web-only feature (native:false) or a native feature
 // gated out by the running app version is surfaced WITHOUT a rebuild by opening the
 // web fallback. This planner computes exactly that delta.
@@ -234,7 +234,6 @@ export interface DynamicSettingsRow {
  */
 export const nativeRowKeys: ReadonlySet<string> = new Set([
   'account_identity',
-  'subscription',
   'language',
   'notifications',
   'invite',

@@ -78,7 +78,6 @@ class SettingsManifestSyncTest {
     fun planDynamicRows_nativeFeatureWithStaticRow_isSkipped() {
         val rows = SettingsManifestSync.planDynamicRows(
             manifest(
-                feature("subscription", native = true, minVer = "1.0.0"),
                 feature("language", native = true, minVer = "1.0.0"),
                 feature("notifications", native = true, minVer = "1.0.0")
             ),
@@ -113,14 +112,14 @@ class SettingsManifestSyncTest {
 
     @Test
     fun planDynamicRows_nativeFeatureGatedByVersion_emitsGatedRow() {
-        // subscription declares native at minVer 2.5.0, but the running app is 1.0.0,
+        // language declares native at minVer 2.5.0, but the running app is 1.0.0,
         // so the static native row can't be honored → surface a gated help row.
         val rows = SettingsManifestSync.planDynamicRows(
-            manifest(feature("subscription", native = true, minVer = "2.5.0")),
+            manifest(feature("language", native = true, minVer = "2.5.0")),
             "1.0.0"
         )
         assertEquals(1, rows.size)
-        assertEquals("subscription", rows[0].key)
+        assertEquals("language", rows[0].key)
         assertTrue("downgraded native feature is flagged gated", rows[0].gated)
     }
 
@@ -174,7 +173,6 @@ class SettingsManifestSyncTest {
             manifest(
                 feature("account_identity", native = true, minVer = "1.0.0"),
                 feature("channel_api", native = "partial", minVer = "1.0.0"),
-                feature("subscription", native = true, minVer = "1.0.0"),
                 feature("notifications", native = true, minVer = "1.0.0"),
                 feature("kanban_nudge", native = false),          // web-backed static row
                 feature("rental_management", native = false),      // NEW web-only → row

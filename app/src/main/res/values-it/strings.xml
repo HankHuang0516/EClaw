@@ -40,11 +40,6 @@
     <string name="settings_my_rentals">I miei affitti</string>
     <string name="settings_invite">Invita amici</string>
     <string name="settings_delete_account">Elimina account</string>
-    <string name="usage_title">Utilizzo di oggi</string>
-    <string name="premium_badge">PREMIO</string>
-    <string name="sends_today">invia oggi</string>
-    <string name="unlock_unlimited">✨ Chat illimitata + 8 slot di entità - %s/mese</string>
-    <string name="unlock_unlimited_no_price">✨ Chat illimitata + 8 slot di entità</string>
     <string name="entity_layout">Layout dell\'entità</string>
     <string name="layout_single">Separare</string>
     <string name="layout_dual">Doppio</string>
@@ -300,7 +295,6 @@
     <string name="refreshing">Rinfrescante…</string>
     <string name="rebind">Rilegare</string>
     <string name="entity_count_format">%1$d/%2$d entità</string>
-    <string name="entities_label">entità</string>
     <string name="rename_title">Rinomina entità</string>
     <string name="rename_hint">Inserisci il nuovo nome (max 20 caratteri)</string>
     <string name="rename_saving">Risparmio…</string>
@@ -377,7 +371,7 @@
     <string name="borrow_beta_label">BETA</string>
     <string name="free_version">Versione gratuita</string>
     <string name="free_version_model">Modello: MiniMax 2.1</string>
-    <string name="free_version_desc">Memoria condivisa, condivisa con tutti gli utenti gratuiti\nLimite di 15 messaggi/giorno (solo bot gratuito)</string>
+    <string name="free_version_desc">Memoria condivisa, condivisa con tutti gli utenti gratuiti</string>
     <string name="free_version_warning">Non consigliato per informazioni sensibili</string>
     <string name="use_free_version">Utilizza la versione gratuita</string>
     <string name="monthly_version">Versione mensile</string>
@@ -503,9 +497,6 @@
     <string name="delete_confirm_message_format">Sei sicuro di voler eliminare "%s"?</string>
     <string name="delete">Eliminare</string>
     <string name="last_synced_format">| </string>
-    <string name="usage_limit_title">Limite giornaliero raggiunto</string>
-    <string name="usage_limit_message">Hai raggiunto il limite giornaliero di 15 messaggi per i bot gratuiti.\n\nI tuoi bot non hanno limiti!</string>
-    <string name="usage_limit_upgrade">Aggiornamento</string>
     <string name="file_manager_title">File</string>
     <string name="file_filter_photos">Foto</string>
     <string name="file_filter_voice">Voce</string>

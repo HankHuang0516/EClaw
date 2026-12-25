@@ -220,7 +220,7 @@ const REFERRAL_CTA_COPY = {
     },
     en: {
         header: '— Enjoyed this? Start EClaw with my invite code —',
-        rewards: 'You get +100 e-coins / I get +500 / First top-up +500 bonus',
+        rewards: 'You get +100 e-coins / I get +500',
         cta: 'Claim your bonus',
         disclaimer: 'This link goes to the official EClaw invite page'
     },

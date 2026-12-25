@@ -83,7 +83,7 @@ describe('buildSettingsManifest() — structure', () => {
     it('declares all real settings feature keys (no drift in the canonical set)', () => {
         const keys = buildSettingsManifest('1.0.0', 'android').features.map((f) => f.key);
         const expected = [
-            'account_identity', 'channel_api', 'subscription', 'invite', 'language',
+            'account_identity', 'channel_api', 'invite', 'language',
             'display', 'chat_prefs', 'action_requests', 'rental_management', 'notifications',
             'developer_broadcast', 'agent_policy', 'kanban_nudge', 'passive_health',
             'wallet', 'my_rentals', 'files', 'companion_petdx', 'feedback',
@@ -498,7 +498,7 @@ describe('Stage-3 field registry — #6 nested schema', () => {
     });
 
     it('features with no settable fields emit schema:null', () => {
-        const noFieldKeys = ['channel_api', 'subscription', 'invite', 'language', 'display'];
+        const noFieldKeys = ['channel_api', 'invite', 'language', 'display'];
         for (const k of noFieldKeys) {
             expect(byKey(k).schema).toBeNull();
         }

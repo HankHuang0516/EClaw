@@ -55,7 +55,6 @@ object SettingsManifestSync {
      * tracked in [webBackedStaticRowKeys] instead.
      */
     val nativeRowKeys: Set<String> = setOf(
-        "subscription",
         "invite",
         "language",
         "display",

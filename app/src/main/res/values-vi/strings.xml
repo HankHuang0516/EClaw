@@ -226,7 +226,6 @@
     <string name="edit">Chỉnh sửa</string>
     <string name="edit_entities">Chỉnh sửa</string>
     <string name="enter_message">Vui lòng nhập tin nhắn</string>
-    <string name="entities_label">thực thể</string>
     <string name="entities_title">Thực thể</string>
     <string name="entity_action_talk">Talk</string>
     <string name="entity_agent_card">Danh thiếp tác tử</string>
@@ -412,7 +411,7 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="filter_pinned">Đã ghim</string>
     <string name="free_limit_hint">Mỗi thiết bị chỉ có thể liên kết một bot miễn phí</string>
     <string name="free_version">Phiên bản miễn phí</string>
-    <string name="free_version_desc">Bộ nhớ chung, dùng chung với tất cả người dùng miễn phí\nGiới hạn 15 tin nhắn/ngày (chỉ bot miễn phí)</string>
+    <string name="free_version_desc">Bộ nhớ chung, dùng chung với tất cả người dùng miễn phí</string>
     <string name="free_version_model">Mô hình: MiniMax 2.1</string>
     <string name="free_version_warning">Không khuyến khích dùng cho thông tin nhạy cảm</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -538,7 +537,6 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="official_borrow_title">Thuê Bot chính thức</string>
     <string name="pinch_to_resize">Chụm để thay đổi kích thước, kéo để di chuyển</string>
     <string name="playback_failed">Phát lại thất bại</string>
-    <string name="premium_badge">CAO CẤP</string>
     <string name="priority">Mức ưu tiên</string>
     <string name="privacy_policy_title">Chính sách bảo mật</string>
     <string name="processing_payment">Đang xử lý thanh toán…</string>
@@ -670,7 +668,6 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="send_message">Gửi tin nhắn</string>
     <string name="send_to_entities">Gửi đến %d thực thể</string>
     <string name="send_voice">Gửi</string>
-    <string name="sends_today">lượt gửi hôm nay</string>
     <string name="sent">Đã gửi!</string>
     <string name="set_live_wallpaper">Đặt hình nền động</string>
     <string name="set_wallpaper">Đặt hình nền</string>
@@ -743,8 +740,6 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="unbind_success">Hủy liên kết thành công</string>
     <string name="unblock_confirm">Bỏ chặn %1$s?</string>
     <string name="unknown_error">Lỗi không xác định</string>
-    <string name="unlock_unlimited">✨ Chat không giới hạn + 8 vị trí thực thể - %s/tháng</string>
-    <string name="unlock_unlimited_no_price">✨ Chat không giới hạn + 8 vị trí thực thể</string>
     <string name="update_later">Để sau</string>
     <string name="update_message">Phiên bản mới (v%s) đã sẵn sàng. Cập nhật để có trải nghiệm tốt nhất!</string>
     <string name="update_now">Cập nhật ngay</string>
@@ -757,10 +752,6 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="upload_error">Tải lên thất bại</string>
     <string name="uploading">Đang tải lên…</string>
     <string name="uploading_media">Đang tải lên…</string>
-    <string name="usage_limit_message">Bạn đã đạt giới hạn 15 tin nhắn/ngày của bot miễn phí.\n\nBot riêng của bạn không có giới hạn!</string>
-    <string name="usage_limit_title">Đã đạt giới hạn hàng ngày</string>
-    <string name="usage_limit_upgrade">Nâng cấp</string>
-    <string name="usage_title">Sử dụng hôm nay</string>
     <string name="use_custom_layout">Sử dụng bố cục tùy chỉnh</string>
     <string name="use_free_version">Dùng phiên bản miễn phí</string>
     <string name="version_conflict_message">Bảng điều khiển đã được cập nhật bởi thiết bị khác (Phiên bản của bạn: %1$d, Máy chủ: %2$d). Tải phiên bản mới nhất?</string>

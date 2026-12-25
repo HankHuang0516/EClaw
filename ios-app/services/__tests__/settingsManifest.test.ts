@@ -194,7 +194,6 @@ describe('planDynamicRows — Stage-2 auto-sync delta', () => {
   test('native feature the static screen renders -> no dynamic row', () => {
     const rows = planDynamicRows(
       manifest(
-        f('subscription', true, { minVer: '1.0.0' }),
         f('language', true, { minVer: '1.0.0' }),
         f('notifications', true, { minVer: '1.0.0' })
       ),
@@ -217,14 +216,14 @@ describe('planDynamicRows — Stage-2 auto-sync delta', () => {
   });
 
   test('version-gated NATIVE feature with a static row -> gated help row', () => {
-    // subscription declares native at 2.5.0 but app is 1.0.0 -> static native row
+    // language declares native at 2.5.0 but app is 1.0.0 -> static native row
     // can't be honored -> surface a gated help row.
     const rows = planDynamicRows(
-      manifest(f('subscription', true, { minVer: '2.5.0' })),
+      manifest(f('language', true, { minVer: '2.5.0' })),
       '1.0.0'
     );
     expect(rows.length).toBe(1);
-    expect(rows[0].key).toBe('subscription');
+    expect(rows[0].key).toBe('language');
     expect(rows[0].gated).toBe(true);
   });
 
@@ -251,7 +250,7 @@ describe('planDynamicRows — Stage-2 auto-sync delta', () => {
   });
 
   test('live-like iOS manifest -> only the features iOS does not render natively surface', () => {
-    // Reflects the iOS static screen: account/subscription/language/notifications/
+    // Reflects the iOS static screen: account/language/notifications/
     // invite/wallet/my_rentals/files/feedback render natively; kanban_nudge is a
     // web-backed static row; rotate_secret/switch_device are Stage-3 native rows
     // (card_c3b13f64) so they no longer auto-surface as web rows. channel_api /
@@ -262,7 +261,6 @@ describe('planDynamicRows — Stage-2 auto-sync delta', () => {
       manifest(
         f('account_identity', true, { minVer: '1.0.0' }),
         f('channel_api', true, { minVer: '1.0.0' }), // not in iOS static -> web row
-        f('subscription', true, { minVer: '1.0.0' }),
         f('invite', true, { minVer: '1.0.0' }),
         f('language', true, { minVer: '1.0.0' }),
         f('display', true, { minVer: '1.0.0' }), // not in iOS static -> web row
