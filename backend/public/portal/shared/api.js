@@ -77,6 +77,7 @@ async function apiCall(method, path, body = null, opts = {}) {
         const authErr = new Error(data.error || 'Not authenticated');
         authErr.status = 401;
         authErr.reason = data.reason || null;
+        authErr.data = data;
         throw authErr;
     }
 

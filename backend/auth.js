@@ -1425,6 +1425,12 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
         }
 
+        // The deletion page signs people in only to find the account they want gone. Creating one
+        // here would let them delete that empty account and believe the real one was deleted.
+        if (req?.body?.existingAccountOnly === true) {
+            return res.status(404).json({ success: false, error: 'No account is registered with this login', code: 'NO_ACCOUNT' });
+        }
+
         // Step 3: Check if deviceId+deviceSecret provided and has existing user row
         if (deviceId && deviceSecret) {
             const device = devices[deviceId];
