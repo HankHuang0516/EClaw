@@ -209,6 +209,7 @@
       'background:rgba(255,255,255,.94);border:1px solid #d8cfc4;border-radius:999px;padding:2px 8px;font-size:13px;line-height:1}' +
       '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:92px;min-height:36px;cursor:pointer;padding:0}' +
       '.coop-lang-row{display:flex;margin:10px 0 2px}' +
+      '@media (max-width:768px){.topbar-in{flex-wrap:wrap}.coop-lang-switch{order:10;margin-inline-start:auto}}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
       '.coop-i18n-note{margin:12px auto;max-width:760px;padding:10px 14px;border:1px solid #e3d5bd;border-radius:10px;' +
       'background:#fff8ec;color:#5c4a2f;font-size:14px;line-height:1.6}';
