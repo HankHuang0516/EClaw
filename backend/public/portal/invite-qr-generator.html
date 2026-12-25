@@ -108,7 +108,7 @@
 
         <div class="qrg-shell">
             <section class="qrg-controls" aria-labelledby="qrgControlsTitle">
-                <h2 class="qrg-panel-title" id="qrgControlsTitle" data-i18n="invite_qr_share_settings">Share settings</h2>
+                <h2 class="qrg-panel-title" id="qrgControlsTitle">Share settings</h2>
                 <div class="qrg-field">
                     <div class="qrg-field-row">
                         <label data-i18n="invite_qr_code_label" for="qrgCodeInput">Invite code</label>
@@ -133,7 +133,7 @@
             <section class="qrg-output" aria-labelledby="qrgPreviewTitle">
                 <div class="qrg-preview-wrap">
                     <div class="qrg-preview-head">
-                        <h2 id="qrgPreviewTitle" data-i18n="invite_qr_preview">Preview</h2>
+                        <h2 id="qrgPreviewTitle" data-i18n="common_preview">Preview</h2>
                         <span class="qrg-preview-meta" id="qrgPreviewMeta">600×600 PNG</span>
                     </div>
                     <div class="qrg-preview-stage" id="qrgPreviewStage" aria-busy="false">
@@ -164,32 +164,25 @@
     <script src="shared/qrcode-generator.js"></script>
 
     <script>
-        // Headings added for #1033; helper text reuses invite_qr_helper_empty from shared/i18n.js.
-        if (typeof TRANSLATIONS !== 'undefined') {
-            const QRG_LOCAL_I18N = {
-                en: ['Share settings', 'Preview'],
-                zh: ['分享設定', '預覽'],
-                'zh-TW': ['分享設定', '預覽'],
-                'zh-CN': ['分享设置', '预览'],
-                ja: ['共有設定', 'プレビュー'],
-                ko: ['공유 설정', '미리보기'],
-                th: ['การตั้งค่าการแชร์', 'ตัวอย่าง'],
-                vi: ['Cài đặt chia sẻ', 'Xem trước'],
-                id: ['Pengaturan berbagi', 'Pratinjau'],
-                fr: ['Paramètres de partage', 'Aperçu'],
-                es: ['Ajustes de compartir', 'Vista previa'],
-                de: ['Freigabeeinstellungen', 'Vorschau'],
-                pt: ['Configurações de compartilhamento', 'Pré-visualização'],
-                ms: ['Tetapan perkongsian', 'Pratonton'],
-                hi: ['शेयर सेटिंग्स', 'पूर्वावलोकन'],
-                ar: ['إعدادات المشاركة', 'معاينة']
+        // "Share settings" heading added for #1033 (no i18n.js key yet; helper text
+        // reuses invite_qr_helper_empty and Preview reuses common_preview from shared/i18n.js).
+        (function() {
+            const QRG_SHARE_SETTINGS = {
+                en: 'Share settings', zh: '分享設定', 'zh-TW': '分享設定', 'zh-CN': '分享设置',
+                ja: '共有設定', ko: '공유 설정', th: 'การตั้งค่าการแชร์', vi: 'Cài đặt chia sẻ',
+                id: 'Pengaturan berbagi', fr: 'Paramètres de partage', es: 'Ajustes de compartir',
+                de: 'Freigabeeinstellungen', pt: 'Configurações de compartilhamento',
+                ms: 'Tetapan perkongsian', hi: 'शेयर सेटिंग्स', ar: 'إعدادات المشاركة'
             };
-            Object.keys(QRG_LOCAL_I18N).forEach(code => {
-                if (!TRANSLATIONS[code]) return;
-                TRANSLATIONS[code].invite_qr_share_settings = QRG_LOCAL_I18N[code][0];
-                TRANSLATIONS[code].invite_qr_preview = QRG_LOCAL_I18N[code][1];
-            });
-        }
+            function applyShareSettingsTitle() {
+                const el = document.getElementById('qrgControlsTitle');
+                if (!el) return;
+                const lang = (typeof i18n !== 'undefined' && i18n.lang) || 'en';
+                el.textContent = QRG_SHARE_SETTINGS[lang] || QRG_SHARE_SETTINGS.en;
+            }
+            applyShareSettingsTitle();
+            if (typeof i18n !== 'undefined' && i18n.onLanguageChange) i18n.onLanguageChange(applyShareSettingsTitle);
+        })();
         (function() {
             const SHARE_BASE = 'https://eclawbot.com/invite/';
             let cachedQrBitmap = null;
