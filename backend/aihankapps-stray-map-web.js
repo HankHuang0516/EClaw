@@ -9,6 +9,7 @@
 // for a page while it is being read waits for that one read. Reads of the source are also counted here, so
 // this server stays inside the source's allowance however many people are looking.
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const { rateLimit } = require('express-rate-limit');
 const { performance } = require('node:perf_hooks');
 const { randomBytes } = require('node:crypto');
@@ -198,7 +199,7 @@ function createRouter({ fetchImpl = globalThis.fetch, now = () => performance.no
     }
 
     if (visitorPerMinute) router.use(rateLimit({
-        windowMs: 60000, max: visitorPerMinute, standardHeaders: true, legacyHeaders: false,
+        keyGenerator: visitorOf, windowMs: 60000, max: visitorPerMinute, standardHeaders: true, legacyHeaders: false,
         handler: (_req, res) => res.status(429).set('Cache-Control', 'no-store').json({ success: false, error: 'TOO_MANY_REQUESTS' }),
     }));
     router.get('/cards', async (req, res) => {

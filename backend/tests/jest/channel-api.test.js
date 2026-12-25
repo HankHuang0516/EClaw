@@ -14,6 +14,7 @@ jest.doMock('../../auth', () => jest.requireActual('../../auth'));
 // Add missing db functions used by channel-api
 const db = require('../../db');
 db.getChannelAccountByKey = jest.fn().mockResolvedValue(null);
+db.getChannelAccountByPreviousKey = jest.fn().mockResolvedValue(null);
 db.getChannelAccountsByDevice = jest.fn().mockResolvedValue([]);
 db.createChannelAccount = jest.fn().mockResolvedValue({ id: 1, channel_api_key: 'eck_test', channel_api_secret: 'ecs_test' });
 db.getChannelAccountById = jest.fn().mockResolvedValue(null);

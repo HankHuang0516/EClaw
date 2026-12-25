@@ -6610,6 +6610,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Pick a Petdx companion",
         "dash_avatar_petdx_hint": "Browse animated companions in the Petdx Companion Browser",
+
+        "settings_channel_change_key": "Change key",
+        "settings_channel_change_confirm": "Get a new key? Put it into your bot within 30 minutes, and don't restart the bot before that. The old key can only send messages until then.",
+        "settings_channel_previous_until": "Old key works until {time}",
+        "settings_channel_previous_stop": "Stop old key",
+        "settings_channel_previous_stop_confirm": "Stop the old key now? Anything still using it can no longer send messages.",
+        "toast_change_key_failed": "Could not change the key",
+
+        "dash_channel_key_changed": "The key was changed. Put the new key into your bot first.",
+
+        "settings_channel_bot_waiting": "Secret not renewed yet",
+        "settings_channel_bots_waiting": "For bots marked “Secret not renewed yet”: put in the new key, then restart the bot.",
+        "dash_channel_restart_needed": "The bot already uses the new key but has not connected again. Restart the bot.",
 },
 
     zh: {
@@ -13090,6 +13103,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "選擇 Petdx 伙伴",
         "dash_avatar_petdx_hint": "到 Petdx 伙伴瀏覽器挑選會動的伙伴",
+
+        "settings_channel_change_key": "更換金鑰",
+        "settings_channel_change_confirm": "要換一把新金鑰嗎？請在 30 分鐘內把新金鑰填進機器人，填好前不要重新啟動機器人。這段時間舊金鑰只能傳訊息，之後就會停用。",
+        "settings_channel_previous_until": "舊金鑰可用到 {time}",
+        "settings_channel_previous_stop": "停用舊金鑰",
+        "settings_channel_previous_stop_confirm": "要現在停用舊金鑰嗎？還在用舊金鑰的程式會無法傳訊息。",
+        "toast_change_key_failed": "金鑰更換失敗",
+
+        "dash_channel_key_changed": "金鑰已經換過，請先把新金鑰填進機器人。",
+
+        "settings_channel_bot_waiting": "密鑰還沒換",
+        "settings_channel_bots_waiting": "標示「密鑰還沒換」的機器人：請填入新金鑰，再重新啟動機器人。",
+        "dash_channel_restart_needed": "機器人已經在用新金鑰，但還沒重新連上，請重新啟動機器人。",
 },
 "zh-CN": {
         "roadmap_paused_title": "路线图暂时收起来了",
@@ -19536,6 +19562,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "选择 Petdx 伙伴",
         "dash_avatar_petdx_hint": "到 Petdx 伙伴浏览器挑选会动的伙伴",
+
+        "settings_channel_change_key": "更换密钥",
+        "settings_channel_change_confirm": "要换一个新密钥吗？请在 30 分钟内把新密钥填进机器人，填好前不要重新启动机器人。这段时间旧密钥只能发消息，之后就会停用。",
+        "settings_channel_previous_until": "旧密钥可用到 {time}",
+        "settings_channel_previous_stop": "停用旧密钥",
+        "settings_channel_previous_stop_confirm": "要现在停用旧密钥吗？还在用旧密钥的程序会无法发消息。",
+        "toast_change_key_failed": "密钥更换失败",
+
+        "dash_channel_key_changed": "密钥已经换过，请先把新密钥填进机器人。",
+
+        "settings_channel_bot_waiting": "密钥还没换",
+        "settings_channel_bots_waiting": "标示“密钥还没换”的机器人：请填入新密钥，再重新启动机器人。",
+        "dash_channel_restart_needed": "机器人已经在用新密钥，但还没重新连上，请重新启动机器人。",
 },
 
     ja: {
@@ -25710,6 +25749,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx パートナーを選ぶ",
         "dash_avatar_petdx_hint": "Petdx パートナーブラウザで動くパートナーを探す",
+
+        "settings_channel_change_key": "キーを変更",
+        "settings_channel_change_confirm": "新しいキーに変更しますか？30 分以内に新しいキーをボットに設定してください。設定するまでボットを再起動しないでください。その間、古いキーはメッセージの送信だけに使え、その後使えなくなります。",
+        "settings_channel_previous_until": "古いキーは {time} まで使えます",
+        "settings_channel_previous_stop": "古いキーを停止",
+        "settings_channel_previous_stop_confirm": "古いキーを今すぐ停止しますか？まだ使っているプログラムはメッセージを送信できなくなります。",
+        "toast_change_key_failed": "キーを変更できませんでした",
+
+        "dash_channel_key_changed": "キーが変更されています。先に新しいキーをボットに設定してください。",
+
+        "settings_channel_bot_waiting": "シークレット未更新",
+        "settings_channel_bots_waiting": "「シークレット未更新」と表示されたボットは、新しいキーを設定してから再起動してください。",
+        "dash_channel_restart_needed": "ボットは新しいキーを使っていますが、まだ再接続していません。ボットを再起動してください。",
 },
 
     ko: {
@@ -31883,6 +31935,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx 동반자 선택",
         "dash_avatar_petdx_hint": "Petdx 동반자 브라우저에서 움직이는 동반자를 찾아보세요",
+
+        "settings_channel_change_key": "키 변경",
+        "settings_channel_change_confirm": "새 키로 바꿀까요? 30분 안에 새 키를 봇에 입력하세요. 입력하기 전에는 봇을 다시 시작하지 마세요. 그동안 이전 키로는 메시지만 보낼 수 있고, 그 후 중지됩니다.",
+        "settings_channel_previous_until": "이전 키는 {time}까지 사용 가능",
+        "settings_channel_previous_stop": "이전 키 중지",
+        "settings_channel_previous_stop_confirm": "이전 키를 지금 중지할까요? 아직 사용 중인 프로그램은 메시지를 보낼 수 없습니다.",
+        "toast_change_key_failed": "키를 변경하지 못했습니다",
+
+        "dash_channel_key_changed": "키가 바뀌었습니다. 먼저 새 키를 봇에 입력하세요.",
+
+        "settings_channel_bot_waiting": "시크릿 미갱신",
+        "settings_channel_bots_waiting": "'시크릿 미갱신'으로 표시된 봇은 새 키를 입력한 뒤 다시 시작하세요.",
+        "dash_channel_restart_needed": "봇이 새 키를 사용 중이지만 아직 다시 연결되지 않았습니다. 봇을 다시 시작하세요.",
 },
 
     "zh-TW": {
@@ -38111,6 +38176,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "เลือกเพื่อน Petdx",
         "dash_avatar_petdx_hint": "เลือกเพื่อนที่เคลื่อนไหวได้ในเบราว์เซอร์เพื่อน Petdx",
+
+        "settings_channel_change_key": "เปลี่ยน Key",
+        "settings_channel_change_confirm": "เปลี่ยนเป็น Key ใหม่ไหม โปรดใส่ Key ใหม่ในบอทภายใน 30 นาที และอย่ารีสตาร์ทบอทก่อนใส่ ระหว่างนี้ Key เดิมใช้ส่งข้อความได้อย่างเดียว หลังจากนั้นจะใช้ไม่ได้",
+        "settings_channel_previous_until": "Key เดิมใช้ได้ถึง {time}",
+        "settings_channel_previous_stop": "หยุด Key เดิม",
+        "settings_channel_previous_stop_confirm": "หยุด Key เดิมตอนนี้ไหม โปรแกรมที่ยังใช้ Key เดิมจะส่งข้อความไม่ได้",
+        "toast_change_key_failed": "เปลี่ยน Key ไม่สำเร็จ",
+
+        "dash_channel_key_changed": "เปลี่ยน Key แล้ว โปรดใส่ Key ใหม่ในบอทก่อน",
+
+        "settings_channel_bot_waiting": "ยังไม่ได้เปลี่ยนรหัสลับ",
+        "settings_channel_bots_waiting": "บอทที่แสดงว่า “ยังไม่ได้เปลี่ยนรหัสลับ” โปรดใส่ Key ใหม่ แล้วรีสตาร์ทบอท",
+        "dash_channel_restart_needed": "บอทใช้ Key ใหม่แล้ว แต่ยังไม่ได้เชื่อมต่อใหม่ โปรดรีสตาร์ทบอท",
 },
 
     vi: {
@@ -44276,6 +44354,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Chọn bạn đồng hành Petdx",
         "dash_avatar_petdx_hint": "Duyệt bạn đồng hành hoạt hình trong Trình duyệt bạn đồng hành Petdx",
+
+        "settings_channel_change_key": "Đổi Key",
+        "settings_channel_change_confirm": "Đổi sang Key mới? Hãy nhập Key mới vào bot trong vòng 30 phút và đừng khởi động lại bot trước khi nhập. Trong thời gian đó Key cũ chỉ gửi được tin nhắn, sau đó sẽ ngừng.",
+        "settings_channel_previous_until": "Key cũ dùng được đến {time}",
+        "settings_channel_previous_stop": "Ngừng Key cũ",
+        "settings_channel_previous_stop_confirm": "Ngừng Key cũ ngay bây giờ? Chương trình còn dùng Key cũ sẽ không gửi được tin nhắn.",
+        "toast_change_key_failed": "Không đổi được Key",
+
+        "dash_channel_key_changed": "Key đã được đổi. Hãy nhập Key mới vào bot trước.",
+
+        "settings_channel_bot_waiting": "Chưa đổi mã bí mật",
+        "settings_channel_bots_waiting": "Với bot có nhãn “Chưa đổi mã bí mật”: hãy nhập Key mới rồi khởi động lại bot.",
+        "dash_channel_restart_needed": "Bot đã dùng Key mới nhưng chưa kết nối lại. Hãy khởi động lại bot.",
 },
 
     id: {
@@ -50438,6 +50529,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Pilih pendamping Petdx",
         "dash_avatar_petdx_hint": "Jelajahi pendamping animasi di Peramban Pendamping Petdx",
+
+        "settings_channel_change_key": "Ganti Key",
+        "settings_channel_change_confirm": "Ganti dengan Key baru? Masukkan Key baru ke bot dalam 30 menit, dan jangan mulai ulang bot sebelum itu. Selama waktu itu Key lama hanya bisa mengirim pesan, lalu berhenti.",
+        "settings_channel_previous_until": "Key lama berlaku sampai {time}",
+        "settings_channel_previous_stop": "Hentikan Key lama",
+        "settings_channel_previous_stop_confirm": "Hentikan Key lama sekarang? Program yang masih memakainya tidak bisa mengirim pesan lagi.",
+        "toast_change_key_failed": "Key gagal diganti",
+
+        "dash_channel_key_changed": "Key sudah diganti. Masukkan Key baru ke bot terlebih dahulu.",
+
+        "settings_channel_bot_waiting": "Secret belum diganti",
+        "settings_channel_bots_waiting": "Untuk bot bertanda “Secret belum diganti”: masukkan Key baru, lalu mulai ulang bot.",
+        "dash_channel_restart_needed": "Bot sudah memakai Key baru tetapi belum terhubung lagi. Mulai ulang bot.",
 },
 
     fr: {
@@ -56500,6 +56604,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Choisir un compagnon Petdx",
         "dash_avatar_petdx_hint": "Parcourez les compagnons animés dans le navigateur de compagnons Petdx",
+
+        "settings_channel_change_key": "Changer la clé",
+        "settings_channel_change_confirm": "Obtenir une nouvelle clé ? Saisissez-la dans votre bot dans les 30 minutes et ne redémarrez pas le bot avant. D'ici là, l'ancienne clé peut seulement envoyer des messages, puis elle s'arrête.",
+        "settings_channel_previous_until": "Ancienne clé valable jusqu'à {time}",
+        "settings_channel_previous_stop": "Arrêter l'ancienne clé",
+        "settings_channel_previous_stop_confirm": "Arrêter l'ancienne clé maintenant ? Les programmes qui l'utilisent encore ne pourront plus envoyer de messages.",
+        "toast_change_key_failed": "Impossible de changer la clé",
+
+        "dash_channel_key_changed": "La clé a été changée. Saisissez d'abord la nouvelle clé dans votre bot.",
+
+        "settings_channel_bot_waiting": "Secret pas encore renouvelé",
+        "settings_channel_bots_waiting": "Pour les bots marqués « Secret pas encore renouvelé » : saisissez la nouvelle clé, puis redémarrez le bot.",
+        "dash_channel_restart_needed": "Le bot utilise déjà la nouvelle clé mais ne s'est pas reconnecté. Redémarrez le bot.",
 },
 
     es: {
@@ -62628,6 +62745,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Elegir un compañero Petdx",
         "dash_avatar_petdx_hint": "Explora compañeros animados en el navegador de compañeros Petdx",
+
+        "settings_channel_change_key": "Cambiar clave",
+        "settings_channel_change_confirm": "¿Obtener una clave nueva? Ponla en tu bot en un plazo de 30 minutos y no reinicies el bot antes. Mientras tanto, la clave anterior solo puede enviar mensajes; después deja de funcionar.",
+        "settings_channel_previous_until": "La clave anterior funciona hasta las {time}",
+        "settings_channel_previous_stop": "Detener clave anterior",
+        "settings_channel_previous_stop_confirm": "¿Detener ahora la clave anterior? Los programas que aún la usan ya no podrán enviar mensajes.",
+        "toast_change_key_failed": "No se pudo cambiar la clave",
+
+        "dash_channel_key_changed": "La clave ha cambiado. Pon primero la clave nueva en tu bot.",
+
+        "settings_channel_bot_waiting": "Secreto sin renovar",
+        "settings_channel_bots_waiting": "En los bots marcados como «Secreto sin renovar»: pon la clave nueva y luego reinicia el bot.",
+        "dash_channel_restart_needed": "El bot ya usa la clave nueva, pero no se ha vuelto a conectar. Reinicia el bot.",
 },
 
     de: {
@@ -68690,6 +68820,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx-Begleiter wählen",
         "dash_avatar_petdx_hint": "Animierte Begleiter im Petdx-Begleiter-Browser entdecken",
+
+        "settings_channel_change_key": "Schlüssel ändern",
+        "settings_channel_change_confirm": "Neuen Schlüssel erstellen? Trage ihn innerhalb von 30 Minuten in deinen Bot ein und starte den Bot vorher nicht neu. Bis dahin kann der alte Schlüssel nur Nachrichten senden, danach wird er gesperrt.",
+        "settings_channel_previous_until": "Alter Schlüssel gilt bis {time}",
+        "settings_channel_previous_stop": "Alten Schlüssel sperren",
+        "settings_channel_previous_stop_confirm": "Alten Schlüssel jetzt sperren? Programme, die ihn noch verwenden, können dann keine Nachrichten mehr senden.",
+        "toast_change_key_failed": "Schlüssel konnte nicht geändert werden",
+
+        "dash_channel_key_changed": "Der Schlüssel wurde geändert. Trage zuerst den neuen Schlüssel in deinen Bot ein.",
+
+        "settings_channel_bot_waiting": "Secret noch nicht erneuert",
+        "settings_channel_bots_waiting": "Bei Bots mit dem Hinweis „Secret noch nicht erneuert“: Trage den neuen Schlüssel ein und starte den Bot dann neu.",
+        "dash_channel_restart_needed": "Der Bot nutzt bereits den neuen Schlüssel, hat sich aber noch nicht wieder verbunden. Starte den Bot neu.",
 },
     pt: {
         "roadmap_paused_title": "O roteiro não está visível no momento",
@@ -74380,6 +74523,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Escolher um companheiro Petdx",
         "dash_avatar_petdx_hint": "Explore companheiros animados no navegador de companheiros Petdx",
+
+        "settings_channel_change_key": "Trocar chave",
+        "settings_channel_change_confirm": "Gerar uma nova chave? Coloque-a no seu bot em até 30 minutos e não reinicie o bot antes disso. Enquanto isso, a chave antiga só pode enviar mensagens; depois ela para de funcionar.",
+        "settings_channel_previous_until": "A chave antiga funciona até {time}",
+        "settings_channel_previous_stop": "Parar chave antiga",
+        "settings_channel_previous_stop_confirm": "Parar a chave antiga agora? Os programas que ainda a usam não poderão mais enviar mensagens.",
+        "toast_change_key_failed": "Não foi possível trocar a chave",
+
+        "dash_channel_key_changed": "A chave foi trocada. Coloque primeiro a nova chave no seu bot.",
+
+        "settings_channel_bot_waiting": "Segredo ainda não renovado",
+        "settings_channel_bots_waiting": "Nos bots marcados como “Segredo ainda não renovado”: coloque a nova chave e depois reinicie o bot.",
+        "dash_channel_restart_needed": "O bot já usa a nova chave, mas ainda não se conectou de novo. Reinicie o bot.",
 },
 
     ms: {
@@ -80548,6 +80704,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Pilih teman Petdx",
         "dash_avatar_petdx_hint": "Layari teman beranimasi dalam Pelayar Teman Petdx",
+
+        "settings_channel_change_key": "Tukar kunci",
+        "settings_channel_change_confirm": "Dapatkan kunci baharu? Masukkan kunci baharu ke dalam bot dalam masa 30 minit, dan jangan mulakan semula bot sebelum itu. Sementara itu kunci lama hanya boleh menghantar mesej, kemudian ia dihentikan.",
+        "settings_channel_previous_until": "Kunci lama sah hingga {time}",
+        "settings_channel_previous_stop": "Hentikan kunci lama",
+        "settings_channel_previous_stop_confirm": "Hentikan kunci lama sekarang? Program yang masih menggunakannya tidak lagi boleh menghantar mesej.",
+        "toast_change_key_failed": "Kunci tidak dapat ditukar",
+
+        "dash_channel_key_changed": "Kunci telah ditukar. Masukkan kunci baharu ke dalam bot dahulu.",
+
+        "settings_channel_bot_waiting": "Rahsia belum diperbaharui",
+        "settings_channel_bots_waiting": "Untuk bot bertanda “Rahsia belum diperbaharui”: masukkan kunci baharu, kemudian mulakan semula bot.",
+        "dash_channel_restart_needed": "Bot sudah menggunakan kunci baharu tetapi belum bersambung semula. Mulakan semula bot.",
 },
 
     hi: {
@@ -86856,6 +87025,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx साथी चुनें",
         "dash_avatar_petdx_hint": "Petdx साथी ब्राउज़र में एनिमेटेड साथी देखें",
+
+        "settings_channel_change_key": "कुंजी बदलें",
+        "settings_channel_change_confirm": "नई कुंजी लें? 30 मिनट के अंदर नई कुंजी अपने बॉट में डालें और उससे पहले बॉट को रीस्टार्ट न करें। तब तक पुरानी कुंजी से सिर्फ़ संदेश भेजे जा सकते हैं, उसके बाद वह बंद हो जाएगी।",
+        "settings_channel_previous_until": "पुरानी कुंजी {time} तक चलेगी",
+        "settings_channel_previous_stop": "पुरानी कुंजी बंद करें",
+        "settings_channel_previous_stop_confirm": "पुरानी कुंजी अभी बंद करें? जो प्रोग्राम अब भी उसे इस्तेमाल कर रहे हैं वे संदेश नहीं भेज पाएँगे।",
+        "toast_change_key_failed": "कुंजी नहीं बदली जा सकी",
+
+        "dash_channel_key_changed": "कुंजी बदल दी गई है। पहले नई कुंजी अपने बॉट में डालें।",
+
+        "settings_channel_bot_waiting": "सीक्रेट अभी नहीं बदला",
+        "settings_channel_bots_waiting": "जिन बॉट पर “सीक्रेट अभी नहीं बदला” लिखा है: उनमें नई कुंजी डालें, फिर बॉट को रीस्टार्ट करें।",
+        "dash_channel_restart_needed": "बॉट नई कुंजी इस्तेमाल कर रहा है, लेकिन अभी दोबारा कनेक्ट नहीं हुआ है। बॉट को रीस्टार्ट करें।",
 },
 
     ar: {
@@ -92923,6 +93105,19 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "اختر رفيق Petdx",
         "dash_avatar_petdx_hint": "تصفح الرفقاء المتحركين في متصفح رفقاء Petdx",
+
+        "settings_channel_change_key": "تغيير المفتاح",
+        "settings_channel_change_confirm": "هل تريد مفتاحًا جديدًا؟ ضعه في البوت خلال 30 دقيقة، ولا تُعد تشغيل البوت قبل ذلك. حتى ذلك الحين يمكن للمفتاح القديم إرسال الرسائل فقط، ثم يتوقف.",
+        "settings_channel_previous_until": "المفتاح القديم يعمل حتى {time}",
+        "settings_channel_previous_stop": "إيقاف المفتاح القديم",
+        "settings_channel_previous_stop_confirm": "هل تريد إيقاف المفتاح القديم الآن؟ لن تتمكن البرامج التي ما زالت تستخدمه من إرسال الرسائل.",
+        "toast_change_key_failed": "تعذر تغيير المفتاح",
+
+        "dash_channel_key_changed": "تم تغيير المفتاح. ضع المفتاح الجديد في البوت أولًا.",
+
+        "settings_channel_bot_waiting": "لم يُجدَّد السر بعد",
+        "settings_channel_bots_waiting": "للبوتات التي تحمل علامة «لم يُجدَّد السر بعد»: ضع المفتاح الجديد ثم أعد تشغيل البوت.",
+        "dash_channel_restart_needed": "يستخدم البوت المفتاح الجديد بالفعل، لكنه لم يتصل من جديد. أعد تشغيل البوت.",
 }
 
 };

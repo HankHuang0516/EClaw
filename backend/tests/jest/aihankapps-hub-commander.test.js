@@ -362,7 +362,10 @@ describe('command queue', () => {
         expect(JSON.stringify(all.body)).toContain('"all":true');
         await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, all: 'yes' }).expect(400);
         await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'HankHuang0516/EClaw', prefix: 'backend/public/AiHankApps/promo/timehut/' }).expect(201);
-        for (const prefix of ['backend/', 'backend/public/shared/', 'backend/public/AiHankApps/../../secrets/']) {
+        // 12/25：EClaw 多收 backend/public/shared/（推大的 i18n.js），別的 repo 不因此多收
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'HankHuang0516/EClaw', prefix: 'backend/public/shared/' }).expect(201);
+        await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, prefix: 'backend/public/shared/' }).expect(400);
+        for (const prefix of ['backend/', 'backend/public/', 'backend/public/portal/', 'backend/public/sharedx/', 'backend/public/shared/../../secrets/', 'backend/public/AiHankApps/../../secrets/']) {
             await sendCmd(client, 'muse-5', 'assets.decode', { ...ok, repo: 'HankHuang0516/EClaw', prefix }).expect(400);
         }
         // 12/25 急件 4750：Wishlist 只收 client/public/ 底下，別的 repo 不因此多收，合併照舊不收

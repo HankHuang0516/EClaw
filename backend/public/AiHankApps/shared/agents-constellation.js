@@ -1741,6 +1741,14 @@
     const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) { const b = el.querySelector('.ag-replay'); if (b) b.style.display = 'none'; }
     let sel = null, returnPoint = null;
+    // 從星圖點開的詳情多佔一筆瀏覽紀錄，返回先回到星圖原本的位置，再返回才離開這頁（12/25）。
+    // 紀錄裡放「點之前捲到哪裡、現在開著什麼」：背景重畫、從別頁返回都照它把詳情開回來。
+    // Chrome 點換頁的 # 連結也會先發 popstate，所以只認自己這個網址的。
+    const U = window.HubUniverse, wrap0 = el.querySelector('.ag-stage-wrap'), root0 = el.querySelector('.ag');
+    const hasUni = !!(U && typeof U.mount === 'function' && wrap0 && root0 && typeof window.CanvasRenderingContext2D === 'function' && doc && typeof doc.createElement === 'function');
+    const here = window.location ? window.location.href : '';
+    const starNow = () => (hasUni && window.history && window.history.state && window.history.state.agStar) || null;
+    let star = starNow();
     // 宇宙 3D 軌道狀態（看板 #230）：orbit 是整幅星圖目前轉的角度；reduced-motion 時凍結在 0；
     // holder 換人動畫進行時軌道先停，等動畫播完再接著轉；dead 是掛載點卸載後停掉 rAF／定時器。
     let orbit = 0, suppressUntil = 0, holderAnimating = false, dead = false;
@@ -1763,6 +1771,9 @@
         mark('.ag-tmore[data-holder="' + v + '"]'); }
       else aside.innerHTML = overviewDetail(snap, holder, mode, taskItems(data.tasks));
       sel = [kind, v];
+      if (star && window.location.href === here) { star = { ...star, kind, v }; window.history.replaceState({ ...window.history.state, agStar: star }, ''); }
+      const title = hasUni && ['node', 'link', 'fly', 'battery'].includes(kind) ? aside.querySelector('.ag-dh') : null;
+      if (title) title.insertAdjacentHTML('beforeend', '<button type="button" class="ag-tostar" data-ag="star">回星圖</button>');
       alignAside(el); // 明細換了內容也重新對齊（#237：總攬欄與星圖同高）
       // 開著的任務明細記在模組層級：背景重畫、從看板返回後還開著（那張任務還在的話）
       replayState.openTask = kind === 'task' ? v : null;
@@ -1810,6 +1821,26 @@
       } else scrollToY(returnPoint.y);
       returnPoint = null;
     };
+    const openFromStar = (kind, v, key) => {
+      const y = scrollY();
+      if (star) star = { ...star, y, key };
+      else { star = { y, key, kind, v }; window.history.pushState({ ...window.history.state, agStar: star }, ''); }
+      show(kind, v);
+      if (aside.getBoundingClientRect().top > (window.innerHeight || 800) - 80) aside.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    };
+    const closeStar = was => {
+      show('overview');
+      if (was) scrollToY(was.y); else el.querySelector('.ag-uni').scrollIntoView({ block: 'start' });
+      const key = was && was.key && el.querySelector('[data-uni="' + was.key + '"]');
+      if (key) key.focus({ preventScroll: true });
+    };
+    const onPop = () => {
+      if (window.location.href !== here) return;
+      const was = star; star = starNow();
+      if (star) { show(star.kind, star.v); aside.scrollIntoView({ block: 'start' }); } // 往前一頁：詳情再打開
+      else if (was) closeStar(was);
+    };
+    if (hasUni) window.addEventListener('popstate', onPop);
     const onClick = e => {
       if (Date.now() < suppressUntil) { suppressUntil = 0; return; } // 剛拖曳完的那一下點按不算點節點
       const board = e.target && e.target.closest ? e.target.closest('a[href="#tasks"]') : null;
@@ -1824,6 +1855,7 @@
       const kind = t.getAttribute('data-ag'), v = t.getAttribute('data-v');
       if (kind === 'replay') { if (!reduced) replay(true); return; } // 重播不換明細；減少動態時鈕已收起
       if (kind === 'back') { goBack(); return; }
+      if (kind === 'star') { if (star) window.history.back(); else closeStar(null); return; }
       if (kind === 'tflow') { const f = el.querySelector('.ag-tflow');
         if (f && typeof f.scrollIntoView === 'function') f.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         return; }
@@ -1871,7 +1903,8 @@
       show('task', replayState.openTask);
     } else if (replayState.openHolder && holderItems(replayState.openHolder).length) {
       show('taskmore', replayState.openHolder);
-    } else show('overview');
+    } else if (star) show(star.kind, star.v);
+    else show('overview');
     settle(el);
     let cardSpots = placeCards(el, snap, data.tasks, holder);
     if (fromBoard) {
@@ -2050,8 +2083,7 @@
     //   畫法照目標圖原始碼移植）。舊的平面星圖還在頁面裡（任務流、明細、測試沿用），有畫布能力的瀏覽器只是不顯示它；
     //   上架線、任務卡、最近動態照目標圖放在星圖下面的清單（任務流、明細欄）。
     let uniDispose = null;
-    const U = window.HubUniverse, wrap0 = el.querySelector('.ag-stage-wrap'), root0 = el.querySelector('.ag');
-    if (U && typeof U.mount === 'function' && wrap0 && root0 && typeof window.CanvasRenderingContext2D === 'function' && doc && typeof doc.createElement === 'function') {
+    if (hasUni) {
       const agentsList = snap.nodes.filter(n => n.kind === 'agent');
       const box = doc.createElement('div');
       box.className = 'ag-uni';
@@ -2061,12 +2093,11 @@
         '<div class="ag-uni-keys" aria-label="星球清單">' + agentsList.map(n => '<button type="button" data-uni="' + esc(n.id) + '">' + esc(n.label || n.id) + '</button>').join('') + '</div>';
       wrap0.insertBefore(box, wrap0.firstChild);
       root0.classList.add('ag-has-uni');
-      const reveal = () => { if (aside && typeof aside.scrollIntoView === 'function' && aside.getBoundingClientRect().top > (window.innerHeight || 800) - 80) aside.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); };
       const canvasEl = box.querySelector('canvas');
       uniDispose = U.mount(canvasEl, { data, mode, holder,
-        onPick: id => { show('node', m[id] ? id : 'commander'); reveal(); },
-        onBattery: () => { show('battery'); reveal(); } });
-      box.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('[data-uni]') : null; if (b) { show('node', b.getAttribute('data-uni')); reveal(); } });
+        onPick: id => openFromStar('node', m[id] ? id : 'commander'),
+        onBattery: () => openFromStar('battery') });
+      box.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('[data-uni]') : null; if (b) openFromStar('node', b.getAttribute('data-uni'), b.getAttribute('data-uni')); });
     }
     const onResize = () => { settle(el); cardSpots = placeCards(el, snap, data.tasks, holder, orbit); paint(); };
     if (typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
@@ -2087,6 +2118,7 @@
         stage.removeEventListener('pointercancel', onPointerUp);
         stage.removeEventListener('keydown', onStageKey);
       }
+      if (hasUni) window.removeEventListener('popstate', onPop);
       if (typeof window.removeEventListener === 'function') window.removeEventListener('resize', onResize); };
   }
   window.HubAgents = { mount, layout, starHint, RENDER, STATUS, LINK, flowDur, big, extraOf, batteryOf, batteryHtml, batteryDetail, batteryTone, batteryLabel, batteryShown, batteryForecast, batteryTrendHtml, batteryTrendSection, taskHolder, taskTone, taskWaiting, taskSummary, taskRowHtml, groupTaskCards, sortTaskFlow, replaySteps, placeTaskCards, stageNodes, taskCardsHtml, taskFlowHtml, taskDetailHtml, pageHtml: html, clickAction, replayPlan, freshReplaySteps, markReplayed, taskMoreDetailHtml, holderShort, counts, overviewDetail, overviewFeedHtml, overviewMeasure, alignAside, tipShow, tipHide, nodeDetail, rowTitle, animateHolder, seatState, rotatePoint, dragDelta, centerStar, spaceStars, paintSpace, sizeTier, satCount, sats, isHot, orbitOf, orbitPoint, orbits: ORBITS, outerOrbits: OUTER_ORBITS, innerOrbits: INNER_ORBITS, perspective: { tilt: TILT, far: SCALE_FAR, near: SCALE_NEAR } };

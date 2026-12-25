@@ -1,6 +1,7 @@
 'use strict';
 // Dedicated anonymous write-only intake. The existing Hub is the only reader.
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const { rateLimit } = require('express-rate-limit');
 const inbox = require('./aihankapps-hub-inbox');
 const SOURCE = 'stray-map-web';
@@ -47,7 +48,7 @@ function createRouter({ getPool, isReady }) {
         if (origin && !['https://eclawbot.com', 'https://www.eclawbot.com'].includes(origin)) return res.status(403).json({ success: false, saved: false, error: 'origin_not_allowed' });
         next();
     });
-    router.use(rateLimit({ windowMs: 10 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false, message: { success: false, saved: false, error: 'rate_limited' } }));
+    router.use(rateLimit({ keyGenerator: visitorOf, windowMs: 10 * 60 * 1000, max: 8, standardHeaders: true, legacyHeaders: false, message: { success: false, saved: false, error: 'rate_limited' } }));
     router.use((_req, res, next) => isReady() ? next() : res.status(503).json({ success: false, saved: false, error: 'unavailable' }));
     router.use(express.json({ limit: '6kb', strict: true }));
     router.post('/', async (req, res) => {

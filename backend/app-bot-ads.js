@@ -1,5 +1,6 @@
 'use strict';
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const crypto = require('crypto');
 const { rateLimit } = require('express-rate-limit');
 const extractCreds = require('./extract-creds');
@@ -138,8 +139,8 @@ module.exports = function createAdsRouter({ getDevices, getPool, isReady = () =>
         try { res.json({ success: true, ...await quota(await poolReady(), req.adDeviceId) }); }
         catch { res.status(503).json({ success: false, error: 'database_unavailable' }); }
     });
-    const limit = rateLimit({ windowMs: 60000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false });
-    const reportLimit = rateLimit({ windowMs: 60000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false });
+    const limit = rateLimit({ keyGenerator: visitorOf, windowMs: 60000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false });
+    const reportLimit = rateLimit({ keyGenerator: visitorOf, windowMs: 60000, limit: 5, standardHeaders: 'draft-8', legacyHeaders: false });
     router.post('/reports', authenticate, reportLimit, async (req, res) => {
         const { messageId, reason } = req.body || {};
         if (typeof messageId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(messageId) ||

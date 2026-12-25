@@ -2,27 +2,16 @@
 // How many /api requests a caller may make in a minute. One address can stand for a whole home or office, so a caller
 // that proves who it is (device secret, signed-in session, an agent's hub passcode) is counted on its own there, and
 // only everybody else shares the address. A device id without its secret proves nothing and changes nothing.
-const net = require('net');
 const rateLimit = require('express-rate-limit');
 const safeEqual = require('../safe-equal');
 const { extractCreds } = require('../extract-creds');
 const { REFUSED, known, langOf, say } = require('../ai-support-say');
+const { visitorOf } = require('./visitor-address');
 
 const PER_MINUTE = 100, PER_ADDRESS = 3000;
 const ASSISTANT = /^\/ai-support\/chat(?:\/|$)/;
 // Counted apart from everything else the same caller does: a person asking, and the agent fetching and answering questions.
 const APART = [['chat|', ASSISTANT], ['answers|', /^\/ai-helper\/muse\//]];
-
-/**
- * The visitor's address. Railway hands it on as X-Forwarded-For: visitor, edge, and replaces whatever the client wrote
- * there. req.ip is the last of the two, an edge that many visitors share. Anything further left is never read, and the
- * CDN's own headers are not either: a client that comes in beside the CDN can write those itself.
- */
-function visitorOf(req) {
-    const steps = String(req.headers['x-forwarded-for'] || '').split(',').map(step => step.trim());
-    const visitor = steps[steps.length - 2];
-    return rateLimit.ipKeyGenerator(net.isIP(visitor || '') ? visitor : req.ip);
-}
 
 /**
  * @param devices    () → the devices of this server
@@ -73,4 +62,4 @@ module.exports = function createAllowance({ devices, sessionOf, agentOf = () => 
     });
     return [each, together];
 };
-Object.assign(module.exports, { PER_MINUTE, PER_ADDRESS, visitorOf });
+Object.assign(module.exports, { PER_MINUTE, PER_ADDRESS });

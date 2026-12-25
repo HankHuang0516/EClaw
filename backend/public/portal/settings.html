@@ -2520,12 +2520,24 @@
                             : '<span style="font-size:14px;">' + (e.avatar || '🦞') + '</span>';
                         const name = e.name ? escapeHtml(e.name) : '#' + e.entityId;
                         return '<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg-secondary, #2a2a3a);padding:2px 8px;border-radius:12px;font-size:12px;">' +
-                            avatarHtml + name + '</span>';
-                    }).join(' ');
-                    entitiesHtml = '<div style="margin-top:4px;">' + chips + '</div>';
+                            avatarHtml + '<span>' + name +
+                            (a.bots_waiting?.includes(e.entityId) ? '<br><span style="color:var(--warning);">' + i18n.t('settings_channel_bot_waiting') + '</span>' : '') + '</span></span>';
+                    }).join('');
+                    entitiesHtml = '<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:6px;">' + chips + '</div>';
                 } else {
                     entitiesHtml = '<div style="margin-top:4px;font-size:11px;color:var(--text-muted);">' + i18n.t('dash_channel_no_entities') + '</div>';
                 }
+
+                // After a key change, until the bots above have connected with the new key.
+                if (a.bots_waiting?.length > 0) {
+                    entitiesHtml += `<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--warning);">${i18n.t('settings_channel_bots_waiting')}</div>`;
+                }
+
+                // Both keys work for a while after a change: say until when, and let the owner end it.
+                const changeHtml = a.previous_key_until > Date.now()
+                    ? `<span style="font-size:12px;color:var(--text-muted);">${i18n.t('settings_channel_previous_until', { time: formatKeyTime(a.previous_key_until) })}</span>
+                        <button class="btn btn-sm btn-outline" onclick="stopPreviousChannelKey(${a.id})">${i18n.t('settings_channel_previous_stop')}</button>`
+                    : `<button class="btn btn-sm btn-outline" onclick="changeChannelKey(${a.id})">${i18n.t('settings_channel_change_key')}</button>`;
 
                 return `
                 <div style="display:flex;align-items:flex-start;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border);" data-ch-id="${a.id}">
@@ -2535,10 +2547,11 @@
                             ${badge}
                         </div>
                         ${entitiesHtml}
+                        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;">${changeHtml}</div>
                     </div>
                     <div style="display:flex;gap:6px;flex-shrink:0;margin-top:2px;">
-                        <button class="btn btn-sm btn-outline" onclick="copyAccountKeys('${safeKey}')" data-i18n="common_copy">Copy</button>
-                        <button class="btn btn-sm btn-danger" onclick="deleteChannelAccount(${a.id})" data-i18n="common_delete">Delete</button>
+                        <button class="btn btn-sm btn-outline" onclick="copyAccountKeys('${safeKey}')" data-i18n="common_copy">${i18n.t('common_copy')}</button>
+                        <button class="btn btn-sm btn-danger" onclick="deleteChannelAccount(${a.id})" data-i18n="common_delete">${i18n.t('common_delete')}</button>
                     </div>
                 </div>`;
             }).join('');
@@ -2561,6 +2574,35 @@
                 btn.disabled = false;
                 btn.textContent = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t('common_new_key') : '+ New Key';
             }
+        }
+
+        function formatKeyTime(ms) {
+            return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        async function changeChannelKey(id) {
+            if (!await showConfirm({ message: i18n.t('settings_channel_change_confirm'), confirmText: i18n.t('settings_channel_change_key') })) return;
+            try {
+                const data = await apiCall('POST', `/api/channel/account/${id}/change-key`);
+                document.getElementById('newKeyValue').textContent = data.channel_api_key;
+                const reveal = document.getElementById('newKeyReveal');
+                reveal.style.display = '';
+                await refreshChannelAccounts();
+                reveal.scrollIntoView({ block: 'nearest' });
+            } catch (e) {
+                showToast(i18n.t('toast_change_key_failed') + ': ' + e.message, 'error');
+                await refreshChannelAccounts();
+            }
+        }
+
+        async function stopPreviousChannelKey(id) {
+            if (!await showConfirm({ message: i18n.t('settings_channel_previous_stop_confirm'), confirmText: i18n.t('settings_channel_previous_stop'), danger: true })) return;
+            try {
+                await apiCall('DELETE', `/api/channel/account/${id}/previous-key`);
+            } catch (e) {
+                showToast(i18n.t('toast_change_key_failed') + ': ' + e.message, 'error');
+            }
+            await refreshChannelAccounts();
         }
 
         async function copyAccountKeys(encodedKey) {
@@ -2602,7 +2644,8 @@
 
         async function refreshChannelAccounts() {
             try {
-                const user = await apiCall('GET', '/api/auth/me');
+                const { user } = await apiCall('GET', '/api/auth/me');
+                if (currentUser) currentUser.channelAccounts = user.channelAccounts;
                 renderChannelAccounts(user.channelAccounts || []);
             } catch (e) {
                 console.error('Failed to refresh channel accounts:', e);
