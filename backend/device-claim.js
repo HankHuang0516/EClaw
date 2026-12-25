@@ -3,15 +3,24 @@
 const safeEqual = require('./safe-equal');
 const { isSystemIdentity } = require('./system-accounts');
 
-// `devices` holds only the devices that are currently loaded. An account (or
-// stored settings, channel keys, app authorizations) can outlive that entry, so
-// a device id that is not loaded is not necessarily free.
+// `devices` holds only the devices that are currently loaded. An account, or
+// content someone made on the device, can outlive that entry, so a device id
+// that is not loaded is not necessarily free.
+const CONTENT_TABLES = [
+    'device_vars', 'channel_accounts', 'oauth_tokens',
+    'chat_messages', 'chat_uploads', 'bot_files', 'r2_files', 'note_pages',
+    'kanban_cards', 'mission_items', 'mission_notes', 'mindmap_nodes',
+    'scheduled_messages', 'companions', 'feedback',
+];
+// Every device gets a mission_dashboard row, so only a filled one counts.
+const DASHBOARD_LISTS = ['todo_list', 'mission_list', 'done_list', 'notes', 'rules'];
+
 const OWNER_SQL = `
     SELECT (SELECT device_secret FROM user_accounts WHERE device_id = $1) AS account_secret,
            EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1) AS has_account,
-           (EXISTS (SELECT 1 FROM device_vars WHERE device_id = $1)
-            OR EXISTS (SELECT 1 FROM channel_accounts WHERE device_id = $1)
-            OR EXISTS (SELECT 1 FROM oauth_tokens WHERE device_id = $1)) AS has_data`;
+           (${CONTENT_TABLES.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1)`).join('\n            OR ')}
+            OR EXISTS (SELECT 1 FROM mission_dashboard WHERE device_id = $1
+                       AND (${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')}))) AS has_data`;
 
 /**
  * @param {object} deps

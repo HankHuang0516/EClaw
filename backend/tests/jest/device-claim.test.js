@@ -176,6 +176,21 @@ describe('createDeviceClaims', () => {
         expect((await claims.restoreDevice('d')).deviceSecret).toBe('mine');
     });
 
+    it.each([
+        'device_vars', 'channel_accounts', 'oauth_tokens', 'chat_messages', 'chat_uploads', 'bot_files', 'r2_files',
+        'note_pages', 'kanban_cards', 'mission_items', 'mission_notes', 'mission_dashboard', 'mindmap_nodes',
+        'scheduled_messages', 'companions', 'feedback',
+    ])('counts %s as content of the device', async (table) => {
+        let sql;
+        const { claims } = make(async (text) => {
+            sql = text;
+            return { rows: [{ account_secret: null, has_account: false, has_data: true }] };
+        });
+        expect(await claims.isOwned('d')).toBe(true);
+        expect(await claims.claimDevice('d', 'one')).toEqual({ status: 403 });
+        expect(sql).toContain(`FROM ${table} WHERE device_id = $1`);
+    });
+
     it('works without a database', async () => {
         const { claims } = make(null);
         expect((await claims.claimDevice('d', 'one')).device.deviceSecret).toBe('one');
