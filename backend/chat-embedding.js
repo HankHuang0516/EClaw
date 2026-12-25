@@ -253,9 +253,9 @@ function embedMessageAsync(messageId, text, opts = {}) {
 }
 
 /** With opts.agentCode the reader is an agent, not the owner. */
-function agentFilter(deviceId, opts, params, column) {
+function agentFilter(deviceId, opts, params, table) {
     if (opts.agentCode === undefined) return '';
-    const own = agentMayRead(deviceId, opts.agentCode, params.length + 1, column);
+    const own = agentMayRead(deviceId, opts.agentCode, params.length + 1, table);
     params.push(...own.values);
     return ' AND ' + own.sql;
 }
@@ -370,7 +370,7 @@ async function searchRelatedBySemantic(deviceId, messageId, opts = {}) {
         filter = ` AND c.entity_id = $${params.length + 1}`;
         params.push(opts.entityId);
     }
-    filter += agentFilter(deviceId, opts, params, 'c.source');
+    filter += agentFilter(deviceId, opts, params, 'c.');
     const sql = `
         WITH anchor AS (
             SELECT embedding FROM chat_messages

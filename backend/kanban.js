@@ -5637,7 +5637,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
         const creds = extractCreds(req);
         const isOwner = creds.deviceSecret && findDeviceByCredentials(deviceId, creds.deviceSecret);
         const agent = isOwner ? null : findEntityByCredentials(deviceId, parseInt(creds.entityId || 0), creds.botSecret);
-        const scope = agent ? agentMayRead(deviceId, agent.publicCode, 6) : { sql: 'TRUE', values: [] };
+        const scope = isOwner ? { sql: 'TRUE', values: [] } : agentMayRead(deviceId, agent && agent.publicCode, 6);
 
         try {
             // Verify card belongs to device

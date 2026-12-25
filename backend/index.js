@@ -48,7 +48,7 @@ const removeUnusedUploads = require('./chat-upload-removal');
 const chatEmbedding = require('./chat-embedding');
 const createChatUploads = require('./chat-uploads');
 const chatUploads = createChatUploads({ getPool: () => chatPool, secret: JWT_SECRET_FALLBACK });
-const { agentMayRead } = require('./chat-visibility');
+const { agentMayRead, answersOwner } = require('./chat-visibility');
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -11639,7 +11639,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
                     toEntity: null, toId: 0,
                     fromPublicCode: entity.publicCode
                 });
-                await saveChatMessage(targetDeviceId, 0, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, explicitRouteMeta);
+                await saveChatMessage(targetDeviceId, 0, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, explicitRouteMeta, answersOwner(entity, targetDeviceId));
                 serverLog('info', 'cross_speak_push', `[EXPLICIT_ROUTE] Transform routed reply to ${targetDeviceId}`, {
                     deviceId, entityId: eId,
                     metadata: { targetDeviceId, fromPublicCode: entity.publicCode }
@@ -11666,7 +11666,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
                     fromPublicCode: entity.publicCode,
                     toPublicCode: pendingCross.fromPublicCode || null
                 });
-                await saveChatMessage(pendingCross.fromDeviceId, senderEntityId, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, autoRouteMeta);
+                await saveChatMessage(pendingCross.fromDeviceId, senderEntityId, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, autoRouteMeta, pendingCross.fromEntityId === -1);
                 serverLog('info', 'cross_speak_push', `[CROSS_ROUTE] Transform auto-routed reply to sender ${pendingCross.fromDeviceId}:${senderEntityId}`, {
                     deviceId, entityId: eId,
                     metadata: { senderDeviceId: pendingCross.fromDeviceId, senderEntityId, fromPublicCode: pendingCross.fromPublicCode }
@@ -22739,6 +22739,7 @@ chatPool.query(`
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS card_resolved_at TIMESTAMP DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments JSONB DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS routing_meta JSONB DEFAULT NULL;
+    ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS to_owner BOOLEAN DEFAULT NULL;
 `).catch(() => {});
 
 // Chat semantic embedding (pgvector) — safe to run; soft-fails if pgvector unavailable
@@ -24198,7 +24199,7 @@ function buildRoutingMeta({ mode, fromEntity, fromId, toEntity, toId, status, fr
 // Data-loss hardening (2026-04-23): one retry on INSERT failure, structured
 // log on every catch, dead-letter line to /tmp/chat_dead_letter.jsonl so we
 // can replay or grep for lost messages even when pg blips.
-async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isFromBot, mediaType = null, mediaUrl = null, scheduleId = null, scheduleLabel = null, backupUrl = null, mentions = null, card = null, attachments = null, viaChannel = null, routingMeta = null) {
+async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isFromBot, mediaType = null, mediaUrl = null, scheduleId = null, scheduleLabel = null, backupUrl = null, mentions = null, card = null, attachments = null, viaChannel = null, routingMeta = null, toOwner = false) {
     // Guard: coerce null/undefined text to empty string to avoid NOT NULL constraint violation
     if (text == null) text = '';
     mediaUrl = createChatUploads.plain(mediaUrl);
@@ -24225,8 +24226,8 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
         }
 
         const insertParams = [deviceId, entityId, text, source, isFromUser || false, isFromBot || false, mediaType, mediaUrl, scheduleId, scheduleLabel, backupUrl, mentions ? JSON.stringify(mentions) : null, card ? JSON.stringify(card) : null, attachments ? JSON.stringify(attachments) : null, viaChannel || null, routingMeta ? JSON.stringify(routingMeta) : null];
-        const insertSQL = `INSERT INTO chat_messages (device_id, entity_id, text, source, is_from_user, is_from_bot, media_type, media_url, schedule_id, schedule_label, backup_url, mentions, card, attachments, via_channel, routing_meta)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`;
+        const insertSQL = `INSERT INTO chat_messages (device_id, entity_id, text, source, is_from_user, is_from_bot, media_type, media_url, schedule_id, schedule_label, backup_url, mentions, card, attachments, via_channel, routing_meta${toOwner ? ', to_owner' : ''})
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16${toOwner ? ', TRUE' : ''}) RETURNING id`;
 
         let result;
         try {
@@ -25373,7 +25374,7 @@ app.get('/api/chat/history', async (req, res) => {
             query += ` AND (m.entity_id = $${params.length + 1} OR m.source ~ $${params.length + 2})`;
             params.push(botEntityId);
             params.push(`(->|,)${botEntityId}(,|$)`);
-            const own = agentMayRead(deviceId, device.entities[botEntityId].publicCode, params.length + 1, 'm.source');
+            const own = agentMayRead(deviceId, device.entities[botEntityId].publicCode, params.length + 1, 'm.');
             query += ' AND ' + own.sql;
             params.push(...own.values);
         }

@@ -1,4 +1,5 @@
 const safeEqual = require('./safe-equal');
+const { answersOwner } = require('./chat-visibility');
 const { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, botsOf, botsWaiting } = require('./lib/channel-key');
 const mentionParser = require('./mention-parser');
 const bcrypt = require('bcrypt');
@@ -1135,7 +1136,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 const targetDev = devices[targetDeviceId];
                 if (targetDev) {
                     const replySource = `xdevice:${entity.publicCode}:${entity.character}->${targetDeviceId}`;
-                    await saveChatMessage(targetDeviceId, 0, message, replySource, false, true);
+                    await saveChatMessage(targetDeviceId, 0, message, replySource, false, true, null, null, null, null, null, null, null, null, null, null, answersOwner(entity, targetDeviceId));
                     serverLog('info', 'cross_speak_push', `[EXPLICIT_ROUTE] Channel routed reply to ${targetDeviceId}`, {
                         deviceId, entityId: eId,
                         metadata: { targetDeviceId, fromPublicCode: entity.publicCode }
@@ -1155,7 +1156,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             } else if (!suppressA2AForward && hasCrossRoute) {
                 const replySource = `xdevice:${entity.publicCode}:${entity.character}->${pendingCross.fromPublicCode || pendingCross.fromDeviceId}`;
                 const senderEntityId = pendingCross.fromEntityId >= 0 ? pendingCross.fromEntityId : 0;
-                await saveChatMessage(pendingCross.fromDeviceId, senderEntityId, message, replySource, false, true);
+                await saveChatMessage(pendingCross.fromDeviceId, senderEntityId, message, replySource, false, true, null, null, null, null, null, null, null, null, null, null, pendingCross.fromEntityId === -1);
                 serverLog('info', 'cross_speak_push', `[CROSS_ROUTE] Channel auto-routed reply to sender ${pendingCross.fromDeviceId}:${senderEntityId}`, {
                     deviceId, entityId: eId,
                     metadata: { senderDeviceId: pendingCross.fromDeviceId, senderEntityId, fromPublicCode: pendingCross.fromPublicCode }
