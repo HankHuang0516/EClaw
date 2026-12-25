@@ -96,8 +96,8 @@ ALTER TABLE kanban_cards ADD COLUMN IF NOT EXISTS requires_pr_link BOOLEAN DEFAU
 -- to FALSE on any subsequent /move (the card left the soft-flagged state).
 ALTER TABLE kanban_cards ADD COLUMN IF NOT EXISTS done_gate_soft_flagged BOOLEAN DEFAULT FALSE;
 
--- Backlog launch-gate (2026-05-20): when gated=true, L1/L2/L3 staleness escalation
--- skips this card so launch-pending drafts don't auto-bounce backlog→blocked.
+-- Backlog launch-gate (2026-05-20): a mark (🔒 and a reason) for a parked card.
+-- Nothing reminds about backlog cards any more, marked or not.
 -- App layer auto-resets gated=false on any status change out of backlog.
 ALTER TABLE kanban_cards ADD COLUMN IF NOT EXISTS gated BOOLEAN DEFAULT FALSE;
 ALTER TABLE kanban_cards ADD COLUMN IF NOT EXISTS gate_reason VARCHAR(255) DEFAULT NULL;

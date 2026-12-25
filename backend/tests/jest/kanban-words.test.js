@@ -97,3 +97,16 @@ test('the helper window beside the board has no English of its own', () => {
 test('no words of the machinery in what the board says', () => {
     for (const l of LANGUAGES) expect(Object.entries(TRANSLATIONS[l]).filter(([key, text]) => /^kb_(label|gate|shots|screenshot)/.test(key) && /L1\/L2|launch-gate|\/api\/|review\/done/i.test(text)).map(([key]) => `${l} ${key}`)).toEqual([]);
 });
+
+test('a text keeps its blanks in every language', () => {
+    const blanks = text => (text.match(/\{\w+\}/g) || []).sort().join(' ');
+    for (const [key, text] of Object.entries(TRANSLATIONS.en).filter(([k]) => /^(kb_|cron_|ai_chat_)/.test(k))) for (const l of LANGUAGES) {
+        if (TRANSLATIONS[l][key]) expect(`${l} ${key}: ${blanks(TRANSLATIONS[l][key])}`).toBe(`${l} ${key}: ${blanks(text)}`);
+    }
+});
+
+test('what the page draws later is translated when it is drawn', () => {
+    // data-i18n is only read when the page opens
+    const code = page.slice(page.indexOf('<script>\n', page.indexOf('</main>')));
+    expect(code.split('\n').filter(line => /<[^>]*data-i18n/.test(line)).map(line => line.trim())).toEqual([]);
+});

@@ -1003,7 +1003,7 @@
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newRequiresScreenshot" checked> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before it is done</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newRequiresScreenshot" checked> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before Review or Done</span></label>
                 </div>
             </div>
             <div class="kb-form-group">
@@ -1055,7 +1055,7 @@
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresScreenshot"> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before it is done</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresScreenshot"> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before Review or Done</span></label>
                 </div>
             </div>
             <div class="kb-form-group">
@@ -1119,7 +1119,7 @@
             </div>
             <div class="kb-form-group kb-cron-skip-group">
                 <label class="kb-form-label" style="display:flex;align-items:center;gap:6px">
-                    <span data-i18n="cron_skip_5h_label">Skip if 5h usage &gt; X%</span>
+                    <span data-i18n="cron_skip_5h_label">Skip when 5-hour usage is over this</span>
                     <button type="button" class="kb-cron-skip-help" data-i18n-aria-label="kb_what_is_this" aria-label="What is this?" onclick="toggleCronSkipHelp(event)">?</button>
                 </label>
                 <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
@@ -1130,14 +1130,14 @@
             </div>
             <div class="kb-form-group kb-cron-skip-group">
                 <label class="kb-form-label">
-                    <span data-i18n="cron_skip_7d_label">Skip if 7d usage &gt; Y%</span>
+                    <span data-i18n="cron_skip_7d_label">Skip when 7-day usage is over this</span>
                 </label>
                 <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
                     <input type="range" id="edit-skip-7d" min="50" max="99" step="1" value="95" oninput="updateCronSkipDisplay()" style="flex:1">
                     <span id="edit-skip-7d-val" style="min-width:40px;font-variant-numeric:tabular-nums">95%</span>
                     <span id="edit-cur-7d" style="font-size:12px;color:var(--text-secondary);min-width:90px">—</span>
                 </div>
-                <div id="edit-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px" data-i18n="cron_skip_help_text">Slider range 50–99. When the assigned entity's current usage exceeds the threshold, this cron tick is skipped to protect the high-load entity; the next scheduled tick auto-retries.</div>
+                <div id="edit-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px" data-i18n="cron_skip_help_text">You can set 50–99%. If the assigned agent has already used more than this, this round is skipped. The next one runs at its usual time.</div>
             </div>
             </div><!-- /#editSchedFields -->
             <div class="kb-form-actions">
@@ -3443,7 +3443,7 @@
                 </div>
                 <div class="kb-form-group kb-cron-skip-group">
                     <label class="kb-form-label" style="display:flex;align-items:center;gap:6px">
-                        <span data-i18n="cron_skip_5h_label">Skip if 5h usage &gt; X%</span>
+                        <span>${t('cron_skip_5h_label', 'Skip when 5-hour usage is over this')}</span>
                         <button type="button" class="kb-cron-skip-help" aria-label="${t('kb_what_is_this','What is this?')}" onclick="toggleCronSkipHelp(event)">?</button>
                     </label>
                     <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
@@ -3454,14 +3454,14 @@
                 </div>
                 <div class="kb-form-group kb-cron-skip-group">
                     <label class="kb-form-label">
-                        <span data-i18n="cron_skip_7d_label">Skip if 7d usage &gt; Y%</span>
+                        <span>${t('cron_skip_7d_label', 'Skip when 7-day usage is over this')}</span>
                     </label>
                     <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
                         <input type="range" id="sp-skip-7d" min="50" max="99" step="1" value="${skip7d}" oninput="updateCronSkipDisplay()" style="flex:1">
                         <span id="sp-skip-7d-val" style="min-width:40px;font-variant-numeric:tabular-nums">${skip7d}%</span>
                         <span id="sp-cur-7d" style="font-size:12px;color:var(--text-secondary);min-width:90px">—</span>
                     </div>
-                    <div id="sp-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px" data-i18n="cron_skip_help_text">Slider range 50–99. When the assigned entity's current usage exceeds the threshold, this cron tick is skipped to protect the high-load entity; the next scheduled tick auto-retries.</div>
+                    <div id="sp-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px">${escapeHtml(t('cron_skip_help_text', 'You can set 50–99%. If the assigned agent has already used more than this, this round is skipped. The next one runs at its usual time.'))}</div>
                 </div>
                 <div class="kb-form-group">
                     <label class="kb-form-label">🚦 ${t('kb_dispatch_mode', 'Dispatch Mode')}</label>
@@ -3873,10 +3873,10 @@
                 const shots = (data.files || []).filter(f => (f.mimeType || f.mime_type || '').startsWith('image/'));
                 const card = findCard(openCardId);
                 const gate = card && card.requiresScreenshotReview !== false;
-                const help = escapeHtml(t('kb_screenshot_help', 'Pictures attached to this card show here. A card that needs a screenshot must have at least one before it is done.'));
+                const help = escapeHtml(t('kb_screenshot_help', 'Pictures attached to this card show here. A card that needs a screenshot must have at least one before Review or Done.'));
                 const helpButton = `<button type="button" class="kb-ss-help" aria-label="${help}" title="${help}">?</button>`;
                 const gateBanner = gate
-                    ? `<div class="kb-ss-banner on"><span class="kb-ss-banner-text">📸 ${shots.length ? t('kb_shots_have', 'This card needs a screenshot before it is done: {n} attached').replace('{n}', shots.length) : t('kb_shots_missing', 'This card needs a screenshot before it is done: none attached yet')}</span>${helpButton}</div>`
+                    ? `<div class="kb-ss-banner on"><span class="kb-ss-banner-text">📸 ${shots.length ? t('kb_shots_have', 'This card needs a screenshot before Review or Done: {n} attached').replace('{n}', shots.length) : t('kb_shots_missing', 'This card needs a screenshot before Review or Done: none attached yet')}</span>${helpButton}</div>`
                     : `<div class="kb-ss-banner off"><span class="kb-ss-banner-text">${t('kb_shots_off', 'This card does not need a screenshot')}</span>${helpButton}</div>`;
                 if (shots.length === 0) {
                     panel.innerHTML = gateBanner + '<div class="kb-empty">' + t('kb_shots_empty', 'No screenshots yet. Your agents attach them here when they finish.') + '</div>';

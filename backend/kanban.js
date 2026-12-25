@@ -3991,7 +3991,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
     // ============================================
     // PUT /card/:id/gate — Toggle backlog launch-gate
-    // When gated=true, L1/L2/L3 staleness escalation skips this card.
+    // A mark (🔒 and a reason) for a parked card. Nothing reminds about backlog cards, marked or not.
     // App auto-resets gated=false on any status change out of backlog (see /move).
     // ============================================
     router.put('/card/:id/gate', async (req, res) => {
@@ -4010,8 +4010,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             const gateOn = enabled !== false;
 
-            // Launch-gate is backlog-only by design (suppresses L1/L2/L3 for cards
-            // pending launch). Allow enabled=false on any status (so a stale gate
+            // Launch-gate is backlog-only by design. Allow enabled=false on any status (so a stale gate
             // can always be cleared), but enabled=true only on backlog cards.
             if (gateOn && existing.rows[0].status !== 'backlog') {
                 return res.status(400).json({
