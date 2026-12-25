@@ -129,7 +129,7 @@ describe('switched off (the default)', () => {
         for (const env of [{}, { AI_HELPER_MUSE: 'on' }, { ...ON, AI_HELPER_MUSE: 'off' }, { ...ON, AI_HELPER_MUSE: 'true' }]) {
             await boot(env);
             expect((await next()).status).toBe(403);
-            expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false });
+            expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false });
             expect(module_.museLane.eligible({ deviceId: 'phone', isAdmin: true })).toBe(false);
         }
     });
@@ -155,11 +155,11 @@ describe('one question from start to end', () => {
         await boot(ON);
         const sent = await submit();
         expect(sent.body).toMatchObject({ success: true, requestId: sent.requestId });
-        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: true });
+        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: true, trouble: false });
         expect(await poll(sent.requestId)).toMatchObject({ status: 'processing', response: null, progress: { event: 'tool_use', tool: text.TEXT.zh.queued } });
         const job = (await next()).body;
         expect(job.answerBySeconds).toBeLessThanOrEqual(100);
-        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false });
+        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false });
         expect((await poll(sent.requestId)).progress.tool).toBe(text.TEXT.zh.writing);
         await submit({}, 'other');
         expect((await next()).status).toBe(204); // one at a time
@@ -269,10 +269,10 @@ describe('who may do what', () => {
         admin = true;
         const last = async () => (await request(app).get('/api/ai-helper/muse/stats')).body.agentLastCheckedAt;
         const pending = key => request(app).get('/api/ai-helper/muse/pending').set(key ? { Authorization: 'Bearer ' + key } : {});
-        for (const key of ['', 'wrong-key-wrong-key-wrong-key-wrong-key']) expect((await pending(key)).body).toEqual({ pending: false });
+        for (const key of ['', 'wrong-key-wrong-key-wrong-key-wrong-key']) expect((await pending(key)).body).toEqual({ pending: false, trouble: false });
         await next('wrong-key-wrong-key-wrong-key-wrong-key');
         expect(await last()).toBeNull();
-        expect((await pending(KEY)).body).toEqual({ pending: false });
+        expect((await pending(KEY)).body).toEqual({ pending: false, trouble: false });
         expect(await last()).not.toBeNull();
     });
     test('the counts are for the administrator and hold no text', async () => {
@@ -532,6 +532,67 @@ describe('limits', () => {
         expect((await submit({}, 'other')).status).toBe(200);
         await pass(86_400_001);
         expect((await submit()).status).toBe(200);
+    });
+    test('twenty test questions from a device leave its owner able to ask', async () => {
+        await boot(ON);
+        for (let i = 0; i < 20; i++) expect((await submit({ acceptance: true }, 'admin-device')).status).toBe(200);
+        expect((await submit({}, 'admin-device')).status).toBe(200);
+        // The mark is only taken from an administrator; from anybody else it is an ordinary question.
+        await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '2' });
+        for (const status of [200, 200, 403]) expect((await submit({ acceptance: true })).status).toBe(status);
+    });
+    test('an administrator has no allowance to use up, but counts towards the total for everybody', async () => {
+        await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '1', AI_HELPER_DAILY_TOTAL: '25' });
+        for (let i = 0; i < 25; i++) expect((await submit({ acceptance: i % 2 === 0 }, 'admin-device')).status).toBe(200);
+        expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toHaveLength(25);
+        expect(await module_.museLane.refuse({ userId: 'device_phone', deviceId: 'phone' })).toMatchObject({ full: true });
+        expect(await module_.museLane.refuse({ userId: 'device_admin-device', deviceId: 'admin-device' })).toMatchObject({ full: true });
+    });
+    test('a test question that is late notifies nobody and does not turn up in the chat', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
+        const mine = await submit({ message: '自己問的' }, 'admin-device');
+        await pass(131_000);
+        await poll(mine.requestId, 'admin-device');
+        await answer((await next()).body, { reply: '自己那題的答案' });
+        await submit({ message: '驗收題', acceptance: true }, 'admin-device');
+        await pass(131_000);
+        await module_.museLane.nudge();
+        await answer((await next()).body, { reply: '驗收題的答案' });
+        const quick = await submit({ message: '驗收題二', acceptance: true }, 'admin-device');
+        await answer((await next()).body, { reply: '驗收題二的答案' });
+        expect((await poll(quick.requestId, 'admin-device')).response).toBe('驗收題二的答案');
+        expect(notified.map(n => n.body)).toEqual(['自己那題的答案']);
+        const open = (await request(app).get('/api/ai-support/chat/waiting').query({ deviceId: 'admin-device', deviceSecret: devices['admin-device'].deviceSecret })).body;
+        expect([open.answers.map(a => a.text), open.pending]).toEqual([['你之前問的「自己問的」，答案是：\n自己那題的答案'], false]);
+        admin = true;
+        const { body } = await request(app).get('/api/ai-helper/muse/stats');
+        expect([body.total.asked, body.tests.asked]).toEqual([1, 2]);
+    });
+    test('the last three questions say how many are left', async () => {
+        await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '5' });
+        const said = [];
+        for (const extra of [{}, {}, {}, {}, { message: 'How do I bind a bot?', language: 'en' }]) {
+            const sent = await submit(extra);
+            await answer((await next()).body, { reply: '好的。' });
+            said.push((await poll(sent.requestId)).response);
+        }
+        expect(said.slice(0, 4)).toEqual(['好的。', '好的。\n\n接下來還可以再問 3 題。', '好的。\n\n接下來還可以再問 2 題。', '好的。\n\n接下來還可以再問 1 題。']);
+        expect(said[4]).toBe('好的。\n\nThat was your last question for now. You can ask again in 24 hours.');
+        expect((await submit()).status).toBe(403);
+    });
+    test('being turned away leaves a record without the question, and the watcher can see it', async () => {
+        await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '1' });
+        const seen = async () => { await new Promise(r => setTimeout(r, 2100)); return (await request(app).get('/api/ai-helper/muse/pending')).body.trouble; };
+        await submit({ message: '只有我知道的問題' });
+        expect(await seen()).toBe(false);
+        for (let i = 0; i < 3; i++) await submit({ message: '只有我知道的問題' });
+        const rows = (await pool.query('SELECT * FROM ai_helper_troubles')).rows;
+        expect(rows).toEqual([{ at: expect.any(Date), reason: 'person_limit', device: crypto.createHash('sha256').update('phone').digest('hex').slice(0, 8) }]);
+        expect(await seen()).toBe(true);
+        admin = true;
+        const { body } = await request(app).get('/api/ai-helper/muse/stats');
+        expect(body.turnedAway).toHaveLength(1);
+        expect(JSON.stringify(body)).not.toMatch(/只有我知道|"phone"|device_/);
     });
     test('for everybody together: the rest go to the proxy, not to the agent', async () => {
         await boot({ ...ON, AI_HELPER_DAILY_TOTAL: '1' });

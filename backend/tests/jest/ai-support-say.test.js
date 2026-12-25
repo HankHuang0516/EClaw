@@ -8,7 +8,8 @@ const createAllowance = require('../../lib/api-allowance');
 test('every language has every sentence, with the time where one belongs', () => {
     for (const [lang, words] of Object.entries(SAY)) {
         expect([lang, Object.keys(words)]).toEqual([lang, Object.keys(SAY.en)]);
-        for (const [key, text] of Object.entries(words)) expect([lang, key, text.includes('{wait}')]).toEqual([lang, key, ['limit', 'fast'].includes(key)]);
+        for (const [key, text] of Object.entries(words)) expect([lang, key, text.includes('{wait}')]).toEqual([lang, key, ['limit', 'last', 'fast'].includes(key)]);
+        expect([lang, words.left.includes('{n}')]).toEqual([lang, true]);
         for (const ms of [20_000, 600_000, 7_200_000]) expect(say(lang, 'limit', ms)).toMatch(/\d/);
     }
     expect(say('zh-TW', 'fast', 41_200)).toMatch(/42 ?秒後再送/);
