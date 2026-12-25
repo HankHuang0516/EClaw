@@ -31,6 +31,7 @@ const {
     recordChannelPushResult
 } = require('./channel-backpressure');
 const { recordDeliveryReceipt } = require('./delivery-receipts');
+const { publicSend } = require('./lib/public-fetch');
 
 // DELETE /register without callback_token (plugins that predate the token
 // check) is ignored when the callback was registered within this window: it is
@@ -1502,29 +1503,15 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 e2ee: !!account.e2ee_capable
             });
 
-            // Use redirect: 'manual' to preserve POST method on 301/302/303 redirects.
-            // Default fetch behavior converts POST→GET on these status codes, losing the body.
-            let response = await fetch(account.callback_url, {
+            // Follows redirects as POST with the same body and headers (plain fetch turns 301/302/303 into GET).
+            const response = await publicSend(account.callback_url, {
                 method: 'POST',
                 headers,
+                keepPost: true,
+                credentialsFollow: true,
                 body: bodyStr,
-                redirect: 'manual',
                 signal: AbortSignal.timeout(10000)
             });
-
-            // Follow redirect manually, preserving POST method and body
-            if (response.status >= 300 && response.status < 400) {
-                const location = response.headers.get('location');
-                if (location) {
-                    response = await fetch(location, {
-                        method: 'POST',
-                        headers,
-                        body: bodyStr,
-                        redirect: 'manual',
-                        signal: AbortSignal.timeout(10000)
-                    });
-                }
-            }
 
             if (response.ok) {
                 recordChannelPushResult(backpressureTarget, { success: true });

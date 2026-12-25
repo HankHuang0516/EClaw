@@ -532,7 +532,7 @@ function entDemoHtmlToText(html) {
         .replace(/\s+/g, ' ').trim();
 }
 
-const { publicFetch } = require('./lib/public-fetch');
+const { publicFetch, publicSend } = require('./lib/public-fetch');
 
 function isPrivateIp(ip) {
     if (!ip) return false;
@@ -580,13 +580,9 @@ async function entDemoFetchWebsite(url) {
     const cached = entDemoWebCache.get(url);
     if (cached && Date.now() - cached.ts < ENT_DEMO_WEB_CACHE_TTL) return cached.text;
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
     const fetchRes = await publicFetch(url, {
-        signal: controller.signal,
         headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EClawbot-Demo/1.0; +https://eclawbot.com)', 'Accept': 'text/html' }
     });
-    clearTimeout(timeout);
     if (!fetchRes.ok) return null;
 
     const html = (await fetchRes.text()).substring(0, 100000);
@@ -629,7 +625,7 @@ app.post('/api/enterprise-demo/chat', async (req, res) => {
             if (webText) contextBlock = '\n\n' + webText;
         } catch (err) {
             if (err.code === 'PRIVATE_ADDRESS') return res.status(400).json({ error: err.message });
-            contextBlock = err.name === 'AbortError'
+            contextBlock = err.name === 'TimeoutError'
                 ? `\n\n[Website fetch timed out for ${websiteUrl}]`
                 : `\n\n[Could not fetch website: ${err.message}]`;
         }
@@ -9238,20 +9234,17 @@ app.get('/api/link-preview', async (req, res) => {
     }
 
     try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-
         const response = await publicFetch(url, {
-            signal: controller.signal,
+            timeoutMs: 5000,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (compatible; RealBot/1.0; +https://eclawbot.com)',
                 'Accept': 'text/html'
             }
         });
-        clearTimeout(timeout);
 
         const contentType = response.headers.get('content-type') || '';
         if (!contentType.includes('text/html')) {
+            response.body?.cancel();
             return res.json({ url, title: '', description: '', image: '' });
         }
 
@@ -9305,7 +9298,7 @@ app.get('/api/link-preview', async (req, res) => {
 
         res.json(data);
     } catch (err) {
-        if (err.name === 'AbortError') {
+        if (err.name === 'TimeoutError') {
             return res.status(504).json({ error: 'Timeout fetching URL' });
         }
         if (err.code === 'PRIVATE_ADDRESS') return res.status(400).json({ error: 'Private/internal URLs are not allowed' });
@@ -19274,8 +19267,9 @@ app.post('/api/entity/refresh', async (req, res) => {
                     // Use channel API key for auth
                     restartHeaders['X-API-Key'] = account.channel_api_key;
 
-                    const restartResp = await fetch(restartUrl, {
+                    const restartResp = await publicSend(restartUrl, {
                         method: 'POST',
+                        credentialsFollow: true,
                         headers: restartHeaders,
                         body: JSON.stringify({ mode, deviceId, entityId: eId }),
                         signal: AbortSignal.timeout(95000) // bridge restart can take up to 90s
@@ -19421,8 +19415,8 @@ app.post('/api/channel/self-repair', async (req, res) => {
     // 1) Try the version-aware self-repair endpoint first.
     const selfRepairUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/self-repair');
     try {
-        const resp = await fetch(selfRepairUrl, {
-            method: 'POST', headers, body: JSON.stringify({ deviceId, entityId: eId }),
+        const resp = await publicSend(selfRepairUrl, {
+            method: 'POST', headers, credentialsFollow: true, body: JSON.stringify({ deviceId, entityId: eId }),
             signal: AbortSignal.timeout(160000) // version-check + restart + bind can take a while
         });
         if (resp.status !== 404) {
@@ -19454,8 +19448,8 @@ app.post('/api/channel/self-repair', async (req, res) => {
     let restartFailed = false;
     try {
         const restartUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/restart');
-        const resp = await fetch(restartUrl, {
-            method: 'POST', headers, body: JSON.stringify({ mode: '--smart', deviceId, entityId: eId }),
+        const resp = await publicSend(restartUrl, {
+            method: 'POST', headers, credentialsFollow: true, body: JSON.stringify({ mode: '--smart', deviceId, entityId: eId }),
             signal: AbortSignal.timeout(95000)
         });
         if (resp.status !== 404) {
@@ -20566,7 +20560,7 @@ async function discordPush(url, messageContent, discordOptions = {}) {
     }
 
     const DEFAULT_TIMEOUT = 15000;
-    return fetch(url, {
+    return publicSend(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -20606,7 +20600,7 @@ async function googleChatPush(url, messageContent, googleChatOptions = {}) {
     }
 
     const DEFAULT_TIMEOUT = 15000;
-    return fetch(url, {
+    return publicSend(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=UTF-8' },
         body: JSON.stringify(body),
@@ -20617,21 +20611,19 @@ async function googleChatPush(url, messageContent, googleChatOptions = {}) {
 async function gatewayFetch(url, token, body, options = {}) {
     const { setupUsername, setupPassword, timeout, signal } = options;
 
-    // DNS rebinding protection: verify resolved IP is not private
-    await assertPublicResolvedIp(new URL(url).hostname);
-
     if (setupUsername && setupPassword) {
-        // WebSocket transport for gateways with SETUP_PASSWORD
+        // WebSocket transport for gateways with SETUP_PASSWORD. It does not follow redirects.
+        await assertPublicResolvedIp(new URL(url).hostname);
         return gatewayWsFetch(url, token, body, options);
     }
 
-    // HTTP transport (existing behavior for gateways without SETUP_PASSWORD)
+    // HTTP transport (gateways without SETUP_PASSWORD); publicSend checks the address, redirects included
     const headers = { 'Content-Type': 'application/json' };
     headers['Authorization'] = `Bearer ${token}`;
 
     // Default 15s timeout to prevent infinite hangs on unresponsive webhooks (#181)
     const DEFAULT_HTTP_TIMEOUT = 15000;
-    return fetch(url, {
+    return publicSend(url, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
