@@ -317,8 +317,6 @@ module.exports = function gpsRecommendations(app, { safeEqual, devices }) {
      */
     app.get('/api/gps/recommendations', (req, res) => {
         console_log('[GpsRec] GET /api/gps/recommendations called', {
-            lat: req.query.lat,
-            lng: req.query.lng,
             deviceId: req.query.deviceId,
             categories: req.query.categories,
             limit: req.query.limit,
@@ -353,17 +351,17 @@ module.exports = function gpsRecommendations(app, { safeEqual, devices }) {
         const lng = parseFloat(req.query.lng);
 
         if (isNaN(lat) || isNaN(lng)) {
-            console_log('[GpsRec] Validation failed: invalid lat/lng', { lat: req.query.lat, lng: req.query.lng });
+            console_log('[GpsRec] Validation failed: invalid lat/lng');
             return res.status(400).json({ success: false, error: 'lat and lng must be valid numbers' });
         }
 
         if (lat < -90 || lat > 90) {
-            console_log('[GpsRec] Validation failed: lat out of range', { lat });
+            console_log('[GpsRec] Validation failed: lat out of range');
             return res.status(400).json({ success: false, error: 'lat must be between -90 and 90' });
         }
 
         if (lng < -180 || lng > 180) {
-            console_log('[GpsRec] Validation failed: lng out of range', { lng });
+            console_log('[GpsRec] Validation failed: lng out of range');
             return res.status(400).json({ success: false, error: 'lng must be between -180 and 180' });
         }
 
@@ -373,7 +371,7 @@ module.exports = function gpsRecommendations(app, { safeEqual, devices }) {
             ? req.query.categories.split(',').map(c => c.trim().toLowerCase())
             : ['restaurant', 'parking', 'attraction'];
 
-        console_log('[GpsRec] Building recommendations', { lat, lng, limit, requestedCategories });
+        console_log('[GpsRec] Building recommendations', { limit, requestedCategories }); // never the position
 
         // --- Build results ---
         const results = {};

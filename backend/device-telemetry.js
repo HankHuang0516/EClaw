@@ -148,18 +148,24 @@ async function pruneIfNeeded(pool, deviceId, incomingBytes = 0, incomingEntries 
 
 // What is written to the AI assistant is not logged, here or by the installed apps: it is deleted within days (see the privacy page).
 const ASSISTANT = /\/api\/ai-support\/chat(?:\/|$)/;
+// Nor where a device is: the server keeps that in memory only.
+const POSITION = /\/api\/(?:device\/location|gps)(?:\/|$)/;
+const POSITION_KEYS = new Set(['lat', 'lng', 'latitude', 'longitude']);
+// A crash report of the Android app ends with lines of its own log; these ones have a position.
+const POSITION_LINES = /(\[Location\] [A-Za-z ]+: )[-\d.]+, ?[-\d.]+/g;
 
 // Sensitive keys to strip from logged data
 const SENSITIVE_KEYS = ['deviceSecret', 'botSecret', 'password', 'secret', 'token', 'jwt', 'cookie'];
 
 /**
- * Sanitise an object: remove secrets, truncate long strings.
+ * Sanitise an object: remove secrets and positions, truncate long strings.
  */
 function sanitize(obj, maxStrLen = 200) {
     if (!obj || typeof obj !== 'object') return obj;
     const out = Array.isArray(obj) ? [] : {};
-    for (const [k, v] of Object.entries(obj)) {
-        if (SENSITIVE_KEYS.some(s => k.toLowerCase().includes(s))) {
+    for (const [k, value] of Object.entries(obj)) {
+        const v = typeof value === 'string' ? value.replace(POSITION_LINES, '$1[REDACTED]') : value;
+        if (SENSITIVE_KEYS.some(s => k.toLowerCase().includes(s)) || POSITION_KEYS.has(k.toLowerCase())) {
             out[k] = '[REDACTED]';
         } else if (typeof v === 'string' && v.length > maxStrLen) {
             out[k] = v.substring(0, maxStrLen) + `…(${v.length})`;
@@ -193,7 +199,7 @@ async function appendEntries(pool, deviceId, entries) {
         const type     = (entry.type || 'unknown').substring(0, 32);
         const action   = entry.action ? entry.action.substring(0, 128) : null;
         const page     = entry.page ? entry.page.substring(0, 64) : null;
-        const input    = entry.input && !ASSISTANT.test(action) ? sanitize(entry.input) : null;
+        const input    = entry.input && !ASSISTANT.test(action) && !POSITION.test(action) ? sanitize(entry.input) : null;
         const output   = entry.output ? sanitize(entry.output) : null;
         const duration = typeof entry.duration === 'number' ? Math.round(entry.duration) : null;
         const meta     = entry.meta ? sanitize(entry.meta) : null;
