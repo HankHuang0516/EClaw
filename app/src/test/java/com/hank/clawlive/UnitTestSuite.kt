@@ -19,6 +19,7 @@ import org.junit.runners.Suite
 @RunWith(Suite::class)
 @Suite.SuiteClasses(
     MessageRequestFormatTest::class,
+    AiChatMarkdownTest::class,
     ChatEchoSuppressionTest::class,
     WallpaperWanderControllerTest::class,
     WallpaperLayoutDefaultsTest::class,

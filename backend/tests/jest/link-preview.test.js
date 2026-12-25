@@ -118,3 +118,21 @@ describe('GET /api/link-preview', () => {
         expect(res.body.error).toMatch(/failed/i);
     });
 });
+
+describe('an address that leads somewhere else', () => {
+    const lead = location => global.fetch.mockResolvedValue(new Response('moved', { status: 302, headers: { location } }));
+
+    test('link preview: 400 for a page inside, and it is not opened', async () => {
+        lead('http://10.0.0.1/');
+        const res = await get('/api/link-preview?url=' + encodeURIComponent('https://moved-1.example.com/'));
+        expect(res.status).toBe(400);
+        expect(global.fetch.mock.calls.map(c => [c[0], c[1].redirect])).toEqual([['https://moved-1.example.com/', 'manual']]);
+    });
+
+    test('enterprise demo: 400 for a page inside, and it is not opened', async () => {
+        lead('http://[::1]/');
+        const res = await request(app).post('/api/enterprise-demo/chat').set('Host', 'localhost').send({ message: 'hi', websiteUrl: 'https://moved-2.example.com/' });
+        expect([res.status, res.body]).toEqual([400, { error: 'Internal URLs not allowed' }]);
+        expect(global.fetch.mock.calls.map(c => [c[0], c[1].redirect])).toEqual([['https://moved-2.example.com/', 'manual']]);
+    });
+});

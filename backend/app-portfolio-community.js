@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 
 const APP_IDS = new Set([
     ...require('./public/AiHankApps/app-catalog.json').apps.map(app => app.communityId),
@@ -98,7 +99,6 @@ function validCommentCursor(value) {
     return value === undefined || (typeof value === 'string' && /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n);
 }
 
-// ORDER BY names the table: a bare "id" would mean the text column above, where 9 sorts after 53.
 async function getCommunity(pool, appId, hash, beforeId = null) {
     await ensureTables(pool);
     const [likes, liked, comments, total] = await Promise.all([
@@ -124,35 +124,42 @@ async function getCommunity(pool, appId, hash, beforeId = null) {
     };
 }
 
-// Every APP's counts in one answer, so opening the portfolio costs one request instead of one per card.
-// includeComments adds each APP's newest 50 comments (the trends page); older pages stay on the single-APP route.
-async function getAllCommunity(pool, hash, includeComments = false) {
+// The numbers on every portfolio card in one answer (one request to open the portfolio, not one per card). `liked` is the
+// visitor's own, so this answer is not shared the way the comments below are.
+async function getCommunityCounts(pool, hash) {
     await ensureTables(pool);
-    const [likes, totals, comments] = await Promise.all([
+    const [likes, comments] = await Promise.all([
         pool.query(`
             SELECT app_id, COUNT(*)::int AS count, COALESCE(BOOL_OR(visitor_hash = $1::text), FALSE) AS liked
             FROM app_portfolio_likes GROUP BY app_id
         `, [hash]),
         pool.query('SELECT app_id, COUNT(*)::int AS count FROM app_portfolio_comments GROUP BY app_id'),
-        includeComments
-            ? pool.query(`
-                SELECT app_id, id::text, nickname, content, created_at AS "createdAt"
-                FROM (
-                    SELECT *, ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY id DESC) AS newest_rank
-                    FROM app_portfolio_comments
-                ) ranked
-                WHERE newest_rank <= 51
-                ORDER BY app_id, ranked.id DESC
-            `)
-            : Promise.resolve({ rows: [] }),
     ]);
-    const apps = {};
-    for (const appId of APP_IDS) apps[appId] = { likeCount: 0, liked: false, commentCount: 0, ...(includeComments && { comments: [], nextCursor: null }) };
+    const apps = Object.fromEntries([...APP_IDS].map(id => [id, { likeCount: 0, liked: false, commentCount: 0 }]));
     for (const row of likes.rows) if (apps[row.app_id]) Object.assign(apps[row.app_id], { likeCount: Number(row.count), liked: row.liked === true });
-    for (const row of totals.rows) if (apps[row.app_id]) apps[row.app_id].commentCount = Number(row.count);
-    for (const { app_id: appId, ...comment } of comments.rows) {
+    for (const row of comments.rows) if (apps[row.app_id]) apps[row.app_id].commentCount = Number(row.count);
+    return apps;
+}
+
+// Every APP's newest comments and total in one read, each with the same fields and cursor as its own /community read.
+async function getAllCommunity(pool) {
+    await ensureTables(pool);
+    const { rows } = await pool.query(`
+        SELECT app_id AS "appId", id::text, nickname, content, created_at AS "createdAt", total
+        FROM (
+            SELECT app_id, id, nickname, content, created_at,
+                   COUNT(*) OVER (PARTITION BY app_id)::int AS total,
+                   ROW_NUMBER() OVER (PARTITION BY app_id ORDER BY id DESC) AS nth
+            FROM app_portfolio_comments
+            WHERE app_id = ANY($1::text[])
+        ) ranked
+        WHERE nth <= 51
+        ORDER BY app_id, ranked.id DESC
+    `, [[...APP_IDS]]);
+    const apps = Object.fromEntries([...APP_IDS].map(id => [id, { commentCount: 0, comments: [], nextCursor: null }]));
+    for (const { appId, total, ...comment } of rows) {
         const app = apps[appId];
-        if (!app) continue;
+        app.commentCount = Number(total);
         if (app.comments.length < 50) app.comments.push(comment);
         else app.nextCursor = app.comments[49].id;
     }
@@ -220,17 +227,44 @@ async function addBetaFeedback(pool, appId, feedback) {
     return { receiptId: existing.rows[0].receiptId, duplicate: true };
 }
 
-function createRouter(getPool) {
+const ALL_COMMUNITY_CACHE_MS = 30 * 1000;
+
+function createRouter(getPool, { allCommunityPerMinute = 60 } = {}) {
     const router = express.Router();
+    // One read shared by everyone for 30 seconds, by requests that arrive while it is running too. A failed read is not
+    // kept, and a new comment drops it.
+    let allCommunity = null;
+    const readAllCommunity = () => {
+        if (allCommunity && Date.now() < allCommunity.until) return allCommunity.read;
+        const entry = { until: Infinity, read: getAllCommunity(getPool()) };
+        allCommunity = entry;
+        entry.read.then(() => { entry.until = Date.now() + ALL_COMMUNITY_CACHE_MS; }, () => { if (allCommunity === entry) allCommunity = null; });
+        return entry.read;
+    };
     router.use('/traffic', require('./app-portfolio-analytics').createRouter(getPool));
     router.use(express.json({ limit: '8kb' }));
 
-    router.get('/community', async (req, res) => {
+    router.get('/community', rateLimit({
+        windowMs: 60 * 1000,
+        limit: allCommunityPerMinute,
+        standardHeaders: true,
+        legacyHeaders: false,
+        message: { success: false, error: '讀取次數太多，請稍後再試。' },
+    }), async (req, res) => {
         try {
-            const apps = await getAllCommunity(getPool(), visitorHash(req.query.visitorId), req.query.include === 'comments');
+            res.json({ success: true, apps: await readAllCommunity() });
+        } catch (error) {
+            console.error('[AppPortfolio] all community read failed:', error.message);
+            res.status(503).json({ success: false, error: '討論區暫時無法使用，請稍後再試。' });
+        }
+    });
+
+    router.get('/community/counts', async (req, res) => {
+        try {
+            const apps = await getCommunityCounts(getPool(), visitorHash(req.query.visitorId));
             res.set('Cache-Control', 'no-store').json({ success: true, apps });
         } catch (error) {
-            console.error('[AppPortfolio] community summary failed:', error.message);
+            console.error('[AppPortfolio] community counts failed:', error.message);
             res.status(503).set('Cache-Control', 'no-store').json({ success: false, error: '討論區暫時無法使用，請稍後再試。' });
         }
     });
@@ -272,6 +306,7 @@ function createRouter(getPool) {
         }
         try {
             const comment = await addComment(getPool(), req.params.appId, hash, nickname, content);
+            allCommunity = null;
             res.status(201).json({ success: true, comment });
         } catch (error) {
             const status = error.status || 503;
@@ -305,6 +340,7 @@ module.exports = {
     cleanBetaFeedback,
     ensureTables,
     getCommunity,
+    getCommunityCounts,
     getAllCommunity,
     validCommentCursor,
     toggleLike,

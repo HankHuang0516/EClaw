@@ -188,66 +188,46 @@ export function filterReviews(reviews, filters = {}, names = {}) {
   });
 }
 
-function communityItem(row, appId) {
-  const date = new Date(row.createdAt);
-  if (typeof row.id !== 'string' || !/^\d+$/.test(row.id) || typeof row.content !== 'string' || !Number.isFinite(date.getTime())) throw new Error('Invalid public comment');
-  return { id: row.id, appId, platform: 'community', author: String(row.nickname || '訪客').slice(0, 30), title: '', body: row.content.slice(0, 500), rating: null, date: date.toISOString(), version: null };
-}
-
-// 一次要回全部 APP 的留言數和最新 50 則；只有超過 50 則的 APP 才另外逐頁讀。
-export async function loadCommunityOverview(appIds, fetcher = globalThis.fetch, base = 'https://eclawbot.com/api/app-portfolio') {
-  const items = [], failures = [], totals = {}, longer = [];
-  let data = null;
-  try {
-    const response = await fetcher(`${base}/community?include=comments`, { credentials: 'omit', signal: AbortSignal.timeout(12000) });
-    if (response.ok) data = await response.json();
-  } catch { /* 讀不到就全部算失敗，由外層自動再試。 */ }
-  for (const appId of appIds) {
-    const entry = data?.success === true ? data.apps?.[appId] : null;
-    try {
-      if (!Array.isArray(entry.comments) || !Number.isInteger(entry.commentCount) || entry.commentCount < 0) throw new Error('Invalid community response');
-      if (entry.nextCursor) { longer.push(appId); continue; }
-      const rows = entry.comments.map(row => communityItem(row, appId));
-      totals[appId] = entry.commentCount; items.push(...rows);
-    } catch { failures.push(appId); }
-  }
-  const rest = longer.length ? await loadCommunityReviews(longer, fetcher, base) : { items: [], failures: [], partial: [], totals: {} };
-  return { items: [...items, ...rest.items], failures: [...failures, ...rest.failures], partial: rest.partial, totals: { ...totals, ...rest.totals } };
-}
-
+// 一次要回全部 APP 的留言；只有某一款超過 50 則時，才再向那一款要後面幾頁。
 export async function loadCommunityReviews(appIds, fetcher = globalThis.fetch, base = 'https://eclawbot.com/api/app-portfolio') {
   const items = [], failures = [], partial = [], totals = {};
-  let cursor = 0;
-  async function worker() {
-    while (cursor < appIds.length) {
-      const appId = appIds[cursor++];
-      let before = null;
-      const seen = new Set(), ids = new Set();
-      try {
-        for (let page = 0; page < 500; page++) {
-          const response = await fetcher(`${base}/apps/${encodeURIComponent(appId)}/community${before ? `?before=${encodeURIComponent(before)}` : ''}`, { credentials: 'omit', signal: AbortSignal.timeout(12000) });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const data = await response.json();
-          if (data.success !== true || !Array.isArray(data.comments) || !Number.isInteger(data.commentCount) || data.commentCount < 0) throw new Error('Invalid community response');
-          totals[appId] = data.commentCount;
-          for (const row of data.comments) {
-            const item = communityItem(row, appId);
-            if (ids.has(item.id)) continue;
-            ids.add(item.id);
-            items.push(item);
-          }
-          if (!data.nextCursor) {
-            if (data.commentCount > ids.size || (data.nextCursor === undefined && data.comments.length >= 50)) partial.push(appId);
-            break;
-          }
-          if (typeof data.nextCursor !== 'string' || !/^[1-9]\d{0,18}$/.test(data.nextCursor) || seen.has(data.nextCursor)) throw new Error('Invalid or repeated cursor');
-          seen.add(data.nextCursor); before = data.nextCursor;
-          if (page === 499) partial.push(appId);
+  const read = async path => {
+    const response = await fetcher(`${base}${path}`, { credentials: 'omit', signal: AbortSignal.timeout(12000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (data.success !== true) throw new Error('Invalid community response');
+    return data;
+  };
+  let apps;
+  try {
+    ({ apps } = await read('/community'));
+    if (!apps || typeof apps !== 'object') throw new Error('Invalid community response');
+  } catch { return { items, failures: [...appIds], partial, totals }; }
+  for (const appId of appIds) {
+    const seen = new Set(), ids = new Set();
+    try {
+      let data = Object.hasOwn(apps, appId) ? apps[appId] : null;
+      for (let page = 0; page < 500; page++) {
+        if (!Array.isArray(data?.comments) || !Number.isInteger(data.commentCount) || data.commentCount < 0) throw new Error('Invalid community response');
+        totals[appId] = data.commentCount;
+        for (const row of data.comments) {
+          const date = new Date(row.createdAt);
+          if (typeof row.id !== 'string' || !/^\d+$/.test(row.id) || typeof row.content !== 'string' || !Number.isFinite(date.getTime())) throw new Error('Invalid public comment');
+          if (ids.has(row.id)) continue;
+          ids.add(row.id);
+          items.push({ id: row.id, appId, platform: 'community', author: String(row.nickname || '訪客').slice(0, 30), title: '', body: row.content.slice(0, 500), rating: null, date: date.toISOString(), version: null });
         }
-      } catch { failures.push(appId); }
-    }
+        if (!data.nextCursor) {
+          if (data.commentCount > ids.size || (data.nextCursor === undefined && data.comments.length >= 50)) partial.push(appId);
+          break;
+        }
+        if (typeof data.nextCursor !== 'string' || !/^[1-9]\d{0,18}$/.test(data.nextCursor) || seen.has(data.nextCursor)) throw new Error('Invalid or repeated cursor');
+        seen.add(data.nextCursor);
+        if (page === 499) partial.push(appId);
+        else data = await read(`/apps/${encodeURIComponent(appId)}/community?before=${encodeURIComponent(data.nextCursor)}`);
+      }
+    } catch { failures.push(appId); }
   }
-  await Promise.all(Array.from({ length: Math.min(4, appIds.length) }, worker));
   return { items, failures, partial, totals };
 }
 
@@ -263,8 +243,8 @@ export function visibleCommunityComments(items, hidden = HIDDEN_COMMUNITY_COMMEN
 // 每次換版時伺服器約有一兩分鐘讀不到留言：自動再試到約兩分鐘，間隔拉長到 30 秒為止。
 export const COMMUNITY_RETRY_DELAYS = [3000, 8000, 20000, 30000, 30000, 30000];
 
-// 重試只補讀失敗的 APP；全部 APP 一個請求就要得回來，所以每一輪也只送一個。
-export async function loadCommunityWithRetry(appIds, { load = loadCommunityOverview, onUpdate = () => {}, delays = COMMUNITY_RETRY_DELAYS,
+// 重試只補讀失敗的 APP；一次讀回全部，每一輪只多送一個請求。
+export async function loadCommunityWithRetry(appIds, { load = loadCommunityReviews, onUpdate = () => {}, delays = COMMUNITY_RETRY_DELAYS,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)), previous = null } = {}) {
   let state = previous;
   const merge = (ids, result) => {
@@ -586,6 +566,9 @@ if (typeof document !== 'undefined') {
       byId('sort-field').value = state.sort; byId('sort-direction').value = state.direction;
     }
     document.querySelectorAll('[data-sort]').forEach(button => button.addEventListener('click', () => { state.direction = state.sort === button.dataset.sort && state.direction === 'desc' ? 'asc' : 'desc'; state.sort = button.dataset.sort; renderTable(); }));
+    // 表格比畫面寬、真的能往右滑時才提示；展開、改視窗大小都重新量。
+    const tableWrap = byId('table-wrap');
+    new ResizeObserver(() => { byId('table-scroll-hint').hidden = tableWrap.scrollWidth <= tableWrap.clientWidth; }).observe(tableWrap);
     byId('sort-field').addEventListener('change', event => { state.sort = event.target.value; renderTable(); });
     byId('sort-direction').addEventListener('change', event => { state.direction = event.target.value; renderTable(); });
 

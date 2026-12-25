@@ -74,7 +74,7 @@ describe('作品集首頁的喜歡數與留言數', () => {
         const { calls, toggle, likes } = home(url => good(url.includes('/apps/') ? single : { success: true, apps }));
         await jest.advanceTimersByTimeAsync(0);
         expect(catalog.apps.length).toBeGreaterThan(20);
-        expect(calls).toEqual(['GET /api/app-portfolio/community?visitorId=test-visitor-0001']);
+        expect(calls).toEqual(['GET /api/app-portfolio/community/counts?visitorId=test-visitor-0001']);
         for (const app of catalog.apps) {
             expect(likes(app.communityId).textContent).toBe(String(apps[app.communityId].likeCount));
             expect(toggle(app.communityId).textContent).toBe('留言討論 ' + apps[app.communityId].commentCount);

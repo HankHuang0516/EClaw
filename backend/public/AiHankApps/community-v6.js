@@ -120,7 +120,7 @@
     if (countsRequested) return;
     countsRequested = true;
     readUntilDone(async () => {
-      const { apps: read } = await request(`/api/app-portfolio/community?visitorId=${encodeURIComponent(visitorId())}`);
+      const { apps: read } = await request(`/api/app-portfolio/community/counts?visitorId=${encodeURIComponent(visitorId())}`);
       for (const [id, value] of Object.entries(read)) if (!counts.has(id)) counts.set(id, value);
       cardCounts.forEach(show => show());
       cardCounts.clear();
