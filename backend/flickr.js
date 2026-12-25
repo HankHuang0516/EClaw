@@ -107,36 +107,72 @@ async function getOrCreateAlbum(primaryPhotoId = null) {
     }
 }
 
+// A private photo's static address can be opened by whoever has it; only Flickr's own pages,
+// search and API hide the photo. That is not written in Flickr's API documentation, so every
+// upload checks its own address before anyone is told the upload worked.
+const VIEW_CHECK_WAITS_MS = [0, 500, 1000, 2000]; // right after an upload the sizes may not exist yet
+const VIEW_CHECK_TIMEOUT_MS = 5000;
+const SMALLER_SIZES = ['_c', '_z', '', '_n', '_m']; // for pictures too small to have a 1024 px copy
+
+async function answersWithImage(url, fetchImpl) {
+    try {
+        // Flickr's CDN tells caches to keep "gone" answers for a day, so an early check must not
+        // touch the address people will open: each check adds its own query string.
+        const res = await fetchImpl(`${url}?check=${Date.now()}${Math.random().toString(36).slice(2, 8)}`, {
+            method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(VIEW_CHECK_TIMEOUT_MS)
+        });
+        return res.status === 200 && /^image\//i.test(res.headers.get('content-type') || '');
+    } catch (_) {
+        return false;
+    }
+}
+
+async function findViewableUrl(photo, { fetchImpl = fetch, wait = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+    const base = `https://live.staticflickr.com/${photo.server}/${photo.id}_${photo.secret}`;
+    for (const ms of VIEW_CHECK_WAITS_MS) {
+        if (ms) await wait(ms);
+        if (await answersWithImage(`${base}_b.jpg`, fetchImpl)) return `${base}_b.jpg`;
+    }
+    for (const size of SMALLER_SIZES) {
+        if (await answersWithImage(`${base}${size}.jpg`, fetchImpl)) return `${base}${size}.jpg`;
+    }
+    return null;
+}
+
 /**
- * Upload a photo to Flickr and add to Eclaw album
+ * Upload a chat photo or bot avatar to Flickr, private, and add it to the Eclaw album.
+ * If the photo does not come back private, or its address cannot be opened, the upload fails;
+ * it is never switched to public to make it work.
  * @param {Buffer} buffer - Image file buffer
  * @param {string} filename - Original filename
  * @returns {{ success: boolean, url?: string, photoId?: string, error?: string }}
  */
-async function uploadPhoto(buffer, filename) {
+async function uploadPhoto(buffer, filename, viewCheck) {
     if (!authPlugin || !flickrClient) {
         return { success: false, error: 'Flickr client not initialized' };
     }
 
+    // Write buffer to temp file (flickr-sdk requires file path)
+    const tempPath = path.join(os.tmpdir(), `eclaw_${Date.now()}_${filename}`);
     try {
-        // Write buffer to temp file (flickr-sdk requires file path)
-        const tempPath = path.join(os.tmpdir(), `eclaw_${Date.now()}_${filename}`);
-        fs.writeFileSync(tempPath, buffer);
-
-        // Upload to Flickr using Flickr.Upload constructor (returns thenable)
-        const uploadRes = await new Flickr.Upload(authPlugin, tempPath, {
-            title: `eclaw_${Date.now()}`,
-            tags: 'eclaw chat',
-            is_public: 1,
-            hidden: 2  // Hidden from public searches
-        });
-
-        // Clean up temp file
-        try { fs.unlinkSync(tempPath); } catch (_) {}
+        let uploadRes;
+        try {
+            fs.writeFileSync(tempPath, buffer);
+            // Upload to Flickr using Flickr.Upload constructor (returns thenable)
+            uploadRes = await new Flickr.Upload(authPlugin, tempPath, {
+                title: `eclaw_${Date.now()}`,
+                tags: 'eclaw chat',
+                is_public: 0,
+                is_friend: 0,
+                is_family: 0,
+                hidden: 2  // Hidden from public searches
+            });
+        } finally {
+            try { fs.unlinkSync(tempPath); } catch (_) {}
+        }
 
         // Parse photo ID from upload response
         const photoId = uploadRes.body.photoid._content || uploadRes.body.photoid;
-        console.log(`[Flickr] Uploaded photo ID: ${photoId}`);
 
         // Get photo info to construct URL (lighter than getSizes, avoids rate limits)
         const infoRes = await withRetry(
@@ -144,9 +180,18 @@ async function uploadPhoto(buffer, filename) {
             'getInfo'
         );
         const photo = infoRes.body.photo;
-        // Construct static URL: _b = Large 1024px
-        const photoUrl = `https://live.staticflickr.com/${photo.server}/${photo.id}_${photo.secret}_b.jpg`;
-        console.log(`[Flickr] Photo URL: ${photoUrl}`);
+        if (!photo.visibility || Number(photo.visibility.ispublic) !== 0) {
+            console.error(`[Flickr] Photo ${photoId} did not come back private, upload rejected`);
+            return { success: false, error: 'The photo was not stored as private, so it was not sent. Please upload it again.' };
+        }
+
+        const photoUrl = await findViewableUrl(photo, viewCheck);
+        if (!photoUrl) {
+            console.error(`[Flickr] Photo ${photoId} is private but its address cannot be opened, upload rejected`);
+            return { success: false, error: 'The photo could not be opened after uploading, so it was not sent. Please upload it again.' };
+        }
+        // The address opens the photo without a login, so only the ID goes to the log.
+        console.log(`[Flickr] Uploaded private photo ID: ${photoId}`);
 
         // Add to album (fire-and-forget, don't block on this)
         addToAlbumAsync(photoId);
@@ -243,4 +288,4 @@ function isAvailable() {
     return authPlugin !== null && flickrClient !== null;
 }
 
-module.exports = { initFlickr, uploadPhoto, uploadPrivate, originalUrl, isAvailable };
+module.exports = { initFlickr, uploadPhoto, uploadPrivate, originalUrl, isAvailable, findViewableUrl };
