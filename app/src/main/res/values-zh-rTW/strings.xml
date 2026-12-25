@@ -226,7 +226,6 @@
     <string name="edit">編輯</string>
     <string name="edit_entities">編輯</string>
     <string name="enter_message">請輸入訊息</string>
-    <string name="entities_label">個實體</string>
     <string name="entities_title">實體</string>
     <string name="entity_action_talk">對話</string>
     <string name="entity_agent_card">實體名片</string>
@@ -385,7 +384,7 @@
     <string name="filter_pinned">已置頂</string>
     <string name="free_limit_hint">每台裝置只能綁定一個免費機器人</string>
     <string name="free_version">免費版</string>
-    <string name="free_version_desc">共用記憶，與所有免費版用戶共享\n每日 15 則訊息限制（僅限免費機器人）</string>
+    <string name="free_version_desc">共用記憶，與所有免費版用戶共享</string>
     <string name="free_version_model">Model: MiniMax 2.1</string>
     <string name="free_version_warning">敏感資訊不建議與實體分享</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -515,7 +514,6 @@
     <string name="official_borrow_title">官方 Bot 租用</string>
     <string name="pinch_to_resize">單指拖曳移動，雙指縮放實體或用量文字</string>
     <string name="playback_failed">播放失敗</string>
-    <string name="premium_badge">尊爵會員</string>
     <string name="priority">優先權</string>
     <string name="privacy_policy_title">隱私權政策</string>
     <string name="privacy_policy_content">
@@ -683,7 +681,6 @@ GPS：僅按需取得，不會背景追蹤，伺服器重啟後資料消失。
     <string name="send_message">發送訊息</string>
     <string name="send_to_entities">發送給 %d 個實體</string>
     <string name="send_voice">傳送</string>
-    <string name="sends_today">則訊息</string>
     <string name="sent">已發送！</string>
     <string name="set_live_wallpaper">設定動態桌布</string>
     <string name="set_wallpaper">設定桌布</string>
@@ -780,8 +777,6 @@ GPS：僅按需取得，不會背景追蹤，伺服器重啟後資料消失。
     <string name="unbind_success">已解除綁定</string>
     <string name="unblock_confirm">確定解除封鎖 %1$s 嗎？</string>
     <string name="unknown_error">未知錯誤</string>
-    <string name="unlock_unlimited">✨ 無限暢聊 + 8 個實體上限 - %s/月</string>
-    <string name="unlock_unlimited_no_price">✨ 無限暢聊 + 8 個實體上限</string>
     <string name="update_later">稍後再說</string>
     <string name="update_message">新版本 (v%s) 已推出，立即更新以獲得最佳體驗！</string>
     <string name="update_now">立即更新</string>
@@ -794,10 +789,6 @@ GPS：僅按需取得，不會背景追蹤，伺服器重啟後資料消失。
     <string name="upload_error">上傳失敗</string>
     <string name="uploading">上傳中…</string>
     <string name="uploading_media">上傳中…</string>
-    <string name="usage_limit_message">您今日已達免費機器人 15 則訊息的上限。\n\n自己的機器人沒有此限制！</string>
-    <string name="usage_limit_title">已達每日上限</string>
-    <string name="usage_limit_upgrade">立即升級</string>
-    <string name="usage_title">今日用量</string>
     <string name="use_custom_layout">使用自訂佈局</string>
     <string name="use_free_version">使用免費版</string>
     <string name="version_conflict_message">Dashboard 已被其他客戶端更新 (你的版本: %1$d, 伺服器: %2$d)。要下載最新版本嗎？</string>

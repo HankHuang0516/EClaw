@@ -84,11 +84,6 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
     private var productDetails: ProductDetails? = null
     private var borrowProductDetails: ProductDetails? = null
 
-    // New subscription plan details
-    private var subStarterDetails: ProductDetails? = null
-    private var subProDetails: ProductDetails? = null
-    private var subBusinessDetails: ProductDetails? = null
-
     // Top-up consumable product details (keyed by product ID)
     private val topupDetailsMap = mutableMapOf<String, ProductDetails>()
 
@@ -202,9 +197,6 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
                     val productDetailsList = queryProductDetailsResult.productDetailsList
                     productDetails = productDetailsList.firstOrNull { it.productId == SUBSCRIPTION_ID }
                     borrowProductDetails = productDetailsList.firstOrNull { it.productId == BORROW_SUBSCRIPTION_ID }
-                    subStarterDetails = productDetailsList.firstOrNull { it.productId == SUB_STARTER_ID }
-                    subProDetails = productDetailsList.firstOrNull { it.productId == SUB_PRO_ID }
-                    subBusinessDetails = productDetailsList.firstOrNull { it.productId == SUB_BUSINESS_ID }
 
                     fun getSubPrice(details: ProductDetails?): String =
                         details?.subscriptionOfferDetails
@@ -216,10 +208,7 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
 
                     _subscriptionState.value = _subscriptionState.value.copy(
                         subscriptionPrice = getSubPrice(productDetails),
-                        borrowSubscriptionPrice = getSubPrice(borrowProductDetails),
-                        starterPrice = getSubPrice(subStarterDetails),
-                        proPrice = getSubPrice(subProDetails),
-                        businessPrice = getSubPrice(subBusinessDetails)
+                        borrowSubscriptionPrice = getSubPrice(borrowProductDetails)
                     )
                     Timber.tag(TAG).d("Subscription details loaded")
                 }
@@ -290,38 +279,6 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
     /**
      * Launch subscription purchase flow (legacy)
      */
-    fun launchPurchaseFlow(activity: Activity) {
-        val details = productDetails
-        if (details == null) {
-            Timber.tag(TAG).e("Product details not available")
-            android.widget.Toast.makeText(activity, context.getString(R.string.billing_google_play_loading), android.widget.Toast.LENGTH_SHORT).show()
-            connectToBillingService()
-            return
-        }
-
-        val offerToken = details.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        if (offerToken == null) {
-            Timber.tag(TAG).e("Offer token not available")
-            android.widget.Toast.makeText(activity, context.getString(R.string.billing_subscription_unavailable), android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val billingFlowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(
-                BillingFlowParams.ProductDetailsParams.newBuilder()
-                    .setProductDetails(details)
-                    .setOfferToken(offerToken)
-                    .build()
-            ))
-            .build()
-
-        val result = billingClient.launchBillingFlow(activity, billingFlowParams)
-        Timber.tag(TAG).d("Launch purchase flow result: ${result.responseCode}")
-    }
-
-    /**
-     * Launch top-up consumable purchase flow.
-     */
     fun launchTopupPurchaseFlow(activity: Activity, productId: String) {
         val details = topupDetailsMap[productId]
         if (details == null) {
@@ -343,42 +300,6 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
         Timber.tag(TAG).d("Launch top-up purchase flow ($productId) result: ${result.responseCode}")
     }
 
-    /**
-     * Launch a new subscription plan purchase flow.
-     */
-    fun launchPlanPurchaseFlow(activity: Activity, planId: String) {
-        val details = when (planId) {
-            SUB_STARTER_ID -> subStarterDetails
-            SUB_PRO_ID -> subProDetails
-            SUB_BUSINESS_ID -> subBusinessDetails
-            else -> null
-        }
-        if (details == null) {
-            Timber.tag(TAG).e("Plan product details not available for $planId")
-            android.widget.Toast.makeText(activity, context.getString(R.string.billing_google_play_loading), android.widget.Toast.LENGTH_SHORT).show()
-            connectToBillingService()
-            return
-        }
-
-        val offerToken = details.subscriptionOfferDetails?.firstOrNull()?.offerToken
-        if (offerToken == null) {
-            Timber.tag(TAG).e("Offer token not available for $planId")
-            android.widget.Toast.makeText(activity, context.getString(R.string.billing_subscription_unavailable), android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val billingFlowParams = BillingFlowParams.newBuilder()
-            .setProductDetailsParamsList(listOf(
-                BillingFlowParams.ProductDetailsParams.newBuilder()
-                    .setProductDetails(details)
-                    .setOfferToken(offerToken)
-                    .build()
-            ))
-            .build()
-
-        val result = billingClient.launchBillingFlow(activity, billingFlowParams)
-        Timber.tag(TAG).d("Launch plan purchase flow ($planId) result: ${result.responseCode}")
-    }
 
     /**
      * Handle purchase updates from Google Play
@@ -612,7 +533,7 @@ class BillingManager(private val context: Context) : PurchasesUpdatedListener {
         _subscriptionState.value = _subscriptionState.value.copy(
             isPremium = usageManager.isPremium,
             usageToday = usageManager.dailyMessageCount,
-            usageLimit = UsageManager.FREE_TIER_LIMIT,
+            usageLimit = Int.MAX_VALUE,
             canSendMessage = usageManager.canUseMessage()
         )
     }

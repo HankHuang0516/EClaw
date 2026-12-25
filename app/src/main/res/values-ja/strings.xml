@@ -226,7 +226,6 @@
     <string name="edit">編集</string>
     <string name="edit_entities">編集</string>
     <string name="enter_message">メッセージを入力してください</string>
-    <string name="entities_label">エンティティ</string>
     <string name="entities_title">エンティティ</string>
     <string name="entity_action_talk">トーク</string>
     <string name="entity_agent_card">エージェントカード</string>
@@ -412,7 +411,7 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="filter_pinned">ピン留め</string>
     <string name="free_limit_hint">各デバイスで使える無料ボットは1つだけです</string>
     <string name="free_version">無料版</string>
-    <string name="free_version_desc">共有メモリ、全無料ユーザーと共用\n1日15メッセージまで（無料ボットのみ）</string>
+    <string name="free_version_desc">共有メモリ、全無料ユーザーと共用</string>
     <string name="free_version_model">モデル: MiniMax 2.1</string>
     <string name="free_version_warning">機密情報の送信はお控えください</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -538,7 +537,6 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="official_borrow_title">公式ボットレンタル</string>
     <string name="pinch_to_resize">ピンチでサイズ変更、ドラッグで移動</string>
     <string name="playback_failed">再生に失敗しました</string>
-    <string name="premium_badge">プレミアム</string>
     <string name="priority">優先度</string>
     <string name="privacy_policy_title">プライバシーポリシー</string>
     <string name="processing_payment">決済処理中…</string>
@@ -670,7 +668,6 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="send_message">メッセージを送信</string>
     <string name="send_to_entities">%d 体のエンティティに送信</string>
     <string name="send_voice">送信</string>
-    <string name="sends_today">本日の送信数</string>
     <string name="sent">送信しました！</string>
     <string name="set_live_wallpaper">ライブ壁紙に設定</string>
     <string name="set_wallpaper">壁紙に設定</string>
@@ -743,8 +740,6 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="unbind_success">バインドを解除しました</string>
     <string name="unblock_confirm">%1$sのブロックを解除しますか？</string>
     <string name="unknown_error">不明なエラー</string>
-    <string name="unlock_unlimited">✨ 無制限チャット + 8エンティティスロット - %s/月</string>
-    <string name="unlock_unlimited_no_price">✨ 無制限チャット + 8エンティティスロット</string>
     <string name="update_later">後で</string>
     <string name="update_message">新しいバージョン (v%s) が利用可能です。最高の体験のためにアップデートしてください！</string>
     <string name="update_now">今すぐ更新</string>
@@ -757,10 +752,6 @@ GPS：オンデマンドのみ、バックグラウンド追跡なし、サー�
     <string name="upload_error">アップロードに失敗しました</string>
     <string name="uploading">アップロード中…</string>
     <string name="uploading_media">アップロード中…</string>
-    <string name="usage_limit_message">無料ボットの1日15メッセージの上限に達しました。\n\n自分のボットには制限はありません！</string>
-    <string name="usage_limit_title">1日の上限に達しました</string>
-    <string name="usage_limit_upgrade">アップグレード</string>
-    <string name="usage_title">本日の使用状況</string>
     <string name="use_custom_layout">カスタムレイアウトを使用</string>
     <string name="use_free_version">無料版を使用</string>
     <string name="version_conflict_message">ダッシュボードが別のクライアントによって更新されました（お使いのバージョン: %1$d、サーバー: %2$d）。最新版をダウンロードしますか？</string>

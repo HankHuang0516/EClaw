@@ -12,7 +12,6 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.textfield.TextInputEditText
 import com.hank.clawlive.data.local.ChatPreferences
 import com.hank.clawlive.data.local.DeviceManager
-import com.hank.clawlive.data.local.UsageManager
 import com.hank.clawlive.ui.EntityChipHelper
 import com.hank.clawlive.data.remote.NetworkModule
 import com.hank.clawlive.data.remote.ClawApiService
@@ -26,7 +25,6 @@ class MessageActivity : AppCompatActivity() {
     private val api: ClawApiService by lazy { NetworkModule.api }
     private val chatPrefs: ChatPreferences by lazy { ChatPreferences.getInstance(this) }
     private val deviceManager: DeviceManager by lazy { DeviceManager.getInstance(this) }
-    private val usageManager: UsageManager by lazy { UsageManager.getInstance(this) }
     private val chatRepository: ChatRepository by lazy { ChatRepository.getInstance(this) }
 
     private lateinit var chipGroupEntities: ChipGroup
@@ -158,15 +156,6 @@ class MessageActivity : AppCompatActivity() {
             return
         }
 
-        // Check usage limit before sending
-        if (!usageManager.canUseMessage()) {
-            showUpgradeDialog()
-            return
-        }
-
-        // Increment usage immediately (optimistic)
-        usageManager.incrementUsage()
-
         // Save to preferences (for widget history - legacy)
         chatPrefs.saveLastMessage(text, selectedIds)
 
@@ -255,24 +244,4 @@ class MessageActivity : AppCompatActivity() {
             .show()
     }
 
-    /**
-     * Show upgrade dialog when limit is reached
-     */
-    private fun showUpgradeDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("🔒 Daily Limit Reached")
-            .setMessage(
-                "You've used all ${UsageManager.FREE_TIER_LIMIT} free messages today.\n\n" +
-                "Upgrade to Premium for unlimited messages!"
-            )
-            .setPositiveButton("✨ Upgrade") { _, _ ->
-                // Open MainActivity which has the subscribe button
-                val intent = Intent(this, MainActivity::class.java)
-                intent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
-                startActivity(intent)
-                finish()
-            }
-            .setNegativeButton(getString(R.string.update_later), null)
-            .show()
-    }
 }

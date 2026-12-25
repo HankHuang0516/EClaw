@@ -148,13 +148,6 @@ const FEATURES = [
         minAppVersion: { android: '1.0.0', ios: '1.0.0' },
     },
     {
-        key: 'subscription',
-        name: 'Subscription',
-        enabled: true,
-        native: { android: true, ios: true },
-        minAppVersion: { android: '1.0.0', ios: '1.0.0' },
-    },
-    {
         key: 'invite',
         name: 'Invite & Rewards',
         enabled: true,

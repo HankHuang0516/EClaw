@@ -43,11 +43,6 @@
 
     <!-- Settings -->
     <string name="settings_title">Tetapan</string>
-    <string name="usage_title">Penggunaan Hari Ini</string>
-    <string name="premium_badge">PREMIUM</string>
-    <string name="sends_today">hantaran hari ini</string>
-    <string name="unlock_unlimited">✨ Sembang Tanpa Had + 8 Slot Entiti - %s/bulan</string>
-    <string name="unlock_unlimited_no_price">✨ Sembang Tanpa Had + 8 Slot Entiti</string>
 
     <!-- Layout -->
     <string name="entity_layout">Susun Atur Entiti</string>
@@ -319,7 +314,6 @@
     <string name="refreshing">Memuat semula…</string>
     <string name="rebind">Ikat Semula</string>
     <string name="entity_count_format">%1$d/%2$d entiti</string>
-    <string name="entities_label">entiti</string>
 
     <!-- Entity Rename -->
     <string name="rename_title">Namakan Semula Entiti</string>
@@ -407,7 +401,7 @@
     <string name="borrow_beta_label">BETA</string>
     <string name="free_version">Versi Percuma</string>
     <string name="free_version_model">Model: MiniMax 2.1</string>
-    <string name="free_version_desc">Memori dikongsi bersama semua pengguna percuma\n15 mesej/hari (bot percuma sahaja)</string>
+    <string name="free_version_desc">Memori dikongsi bersama semua pengguna percuma</string>
     <string name="free_version_warning">Tidak disyorkan untuk maklumat sensitif</string>
     <string name="use_free_version">Guna Versi Percuma</string>
     <string name="monthly_version">Versi Bulanan</string>
@@ -571,9 +565,6 @@ Jika anda mempunyai sebarang soalan, sila hubungi kami melalui e-mel rasmi kami.
     <string name="last_synced_format"> | Terakhir disegerakkan: %s</string>
 
     <!-- Usage Limit -->
-    <string name="usage_limit_title">Had Harian Dicapai</string>
-    <string name="usage_limit_message">Anda telah mencapai had harian 15 mesej untuk bot percuma.\n\nBot anda sendiri tiada had!</string>
-    <string name="usage_limit_upgrade">Naik Taraf</string>
 
     <!-- File Manager -->
     <string name="file_manager_title">Fail</string>

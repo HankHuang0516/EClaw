@@ -77,271 +77,24 @@
         }
 
         /* ── Subscription ── */
-        .subscription-header {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            margin-bottom: 14px;
-        }
 
         .subscription-header h3 {
             font-size: 16px;
             font-weight: 600;
         }
+        .cancel-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--card-border); }
 
-        .usage-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            margin-bottom: 4px;
-        }
 
-        .usage-label {
-            font-size: 13px;
-            color: var(--text-secondary);
-        }
 
-        .usage-count {
-            font-size: 15px;
-            font-weight: 600;
-        }
 
-        .expiry-text {
-            font-size: 12px;
-            color: var(--text-secondary);
-            margin-top: 10px;
-        }
 
-        .subscribe-price {
-            font-size: 24px;
-            font-weight: 700;
-            color: var(--warning);
-            margin-bottom: 4px;
-        }
 
-        .subscribe-period {
-            font-size: 13px;
-            color: var(--text-secondary);
-            margin-bottom: 16px;
-        }
 
         /* ── Maintenance notice ── */
-        .maintenance-notice {
-            background: rgba(255, 193, 7, 0.08);
-            border: 1px solid rgba(255, 193, 7, 0.3);
-            border-radius: 12px;
-            padding: 20px;
-            text-align: center;
-        }
 
-        .maintenance-icon {
-            font-size: 32px;
-            margin-bottom: 8px;
-        }
 
-        .maintenance-title {
-            font-size: 15px;
-            font-weight: 600;
-            color: var(--warning);
-            margin-bottom: 6px;
-        }
 
-        .maintenance-desc {
-            font-size: 13px;
-            color: var(--text-secondary);
-            line-height: 1.5;
-        }
 
-        /* ── TapPay card form ── */
-        .tappay-section {
-            margin-top: 16px;
-            display: none;
-        }
-
-        .tappay-section.visible {
-            display: block;
-        }
-
-        .tappay-field {
-            margin-bottom: 12px;
-        }
-
-        .tappay-field label {
-            display: block;
-            font-size: 12px;
-            color: var(--text-secondary);
-            margin-bottom: 6px;
-        }
-
-        .tappay-field-input {
-            height: 40px;
-            padding: 0 12px;
-            background: var(--input-bg);
-            border: 1px solid var(--card-border);
-            border-radius: var(--radius-sm);
-            transition: border-color 0.2s;
-        }
-
-        .tappay-field-input.tappay-field-focus {
-            border-color: var(--primary);
-        }
-
-        .tappay-field-input.tappay-field-error {
-            border-color: var(--danger);
-        }
-
-        .tappay-row {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-        }
-
-        .card-error {
-            color: var(--danger);
-            font-size: 12px;
-            margin-top: 8px;
-            min-height: 16px;
-        }
-
-        .card-loading {
-            display: none;
-            align-items: center;
-            justify-content: center;
-            gap: 10px;
-            padding: 16px;
-            font-size: 14px;
-            color: var(--text-secondary);
-        }
-
-        .card-loading.visible {
-            display: flex;
-        }
-
-        .policy-grid {
-            display: grid;
-            gap: 12px;
-        }
-
-        .policy-inline-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 10px;
-            align-items: end;
-        }
-
-        .policy-field {
-            display: grid;
-            gap: 5px;
-            font-size: 13px;
-            color: var(--text-secondary);
-        }
-
-        .policy-input,
-        .policy-select {
-            width: 100%;
-            padding: 6px 8px;
-            border: 1px solid var(--card-border);
-            border-radius: 6px;
-            background: var(--bg);
-            color: var(--text);
-        }
-
-        .policy-input[readonly] {
-            opacity: 0.72;
-            cursor: default;
-        }
-
-        .ratify-grace-inputs {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            justify-content: flex-end;
-            flex-wrap: wrap;
-        }
-
-        .ratify-grace-inputs label {
-            display: inline-flex;
-            gap: 4px;
-            align-items: center;
-            color: var(--text-secondary);
-            font-size: 12px;
-        }
-
-        .readonly-policy-note {
-            margin-top: 6px;
-            padding: 9px 10px;
-            border: 1px solid var(--card-border);
-            border-radius: 6px;
-            background: var(--bg);
-            color: var(--text-secondary);
-            font-size: 12px;
-            line-height: 1.45;
-        }
-
-        .ratify-guardrail-row {
-            align-items: flex-start;
-            gap: 12px;
-        }
-
-        .ratify-guardrail-row .readonly-policy-note {
-            flex: 1 1 260px;
-            max-width: 360px;
-        }
-
-        @media (max-width: 520px) {
-            .ratify-grace-inputs {
-                justify-content: flex-start;
-            }
-
-            .ratify-guardrail-row {
-                flex-direction: column;
-                align-items: stretch;
-            }
-
-            .ratify-guardrail-row .readonly-policy-note {
-                flex: 0 1 auto;
-                max-width: none;
-            }
-        }
-
-        .policy-actions {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            align-items: center;
-        }
-
-        .policy-textarea {
-            width: 100%;
-            min-height: 92px;
-            resize: vertical;
-            padding: 10px 12px;
-            border: 1px solid var(--card-border);
-            border-radius: var(--radius-sm);
-            background: var(--input-bg);
-            color: var(--text);
-            font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        }
-
-        .policy-preview {
-            display: none;
-            white-space: pre-wrap;
-            max-height: 260px;
-            overflow: auto;
-            padding: 12px;
-            border: 1px solid var(--card-border);
-            border-radius: var(--radius-sm);
-            background: var(--bg);
-            color: var(--text-secondary);
-            font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        }
-
-        /* ── Cancel section ── */
-        .cancel-section {
-            margin-top: 12px;
-            padding-top: 12px;
-            border-top: 1px solid var(--card-border);
-        }
 
         /* ── Setting row (reusable for toggle rows) ── */
         .setting-row {
@@ -799,14 +552,7 @@
                 max-width: 55%;
             }
 
-            .tappay-row {
-                grid-template-columns: 1fr;
             }
-
-            .subscribe-price {
-                font-size: 20px;
-            }
-        }
     </style>
     <link rel="canonical" href="https://eclawbot.com/portal/settings.html">
 </head>
@@ -927,40 +673,28 @@
         <!-- Copy toast -->
         <div class="channel-copy-toast" id="channelCopyToast">Copied!</div>
 
-        <!-- Subscription Card -->
-        <div class="card">
+        <!-- Cancel Subscription (only shown to accounts that still have a subscription; #1049) -->
+        <div class="card" id="cancelSubCard" style="display:none">
             <div class="subscription-header">
-                <h3>💎 <span data-i18n="settings_sub">Subscription</span></h3>
-                <span class="badge" id="subBadge">--</span>
+                <h3>💎 <span>Subscription</span></h3>
             </div>
-
-            <div class="usage-row">
-                <span class="usage-label" data-i18n="settings_usage_today">Messages today</span>
-                <span class="usage-count" id="usageCount">--</span>
-            </div>
-            <div class="progress-bar">
-                <div class="progress-fill" id="usageProgress" style="width:0%;background:var(--warning)"></div>
-            </div>
-
             <div class="expiry-text" id="expiryText" style="display:none"></div>
-
-            <!-- FREE user: Subscribe section -->
-            <div id="freeSection" style="display:none;margin-top:16px;">
-                <div class="maintenance-notice">
-                    <div class="maintenance-icon">&#9888;</div>
-                    <div class="maintenance-title" data-i18n="maintenance_payment_title">Payment Under Maintenance</div>
-                    <div class="maintenance-desc" data-i18n="maintenance_payment_desc">Payment feature is currently under maintenance. Please check back later.</div>
-                </div>
-            </div>
-
-            <!-- PREMIUM user: Cancel section -->
-            <div id="premiumSection" style="display:none">
-                <div class="cancel-section">
-                    <button class="btn btn-outline btn-block" id="btnCancel" onclick="confirmCancel()"
-                        data-i18n="settings_btn_cancel">Cancel Subscription</button>
-                </div>
+            <div class="cancel-section">
+                <button class="btn btn-outline btn-block" id="btnCancel" onclick="confirmCancel()">Cancel Subscription</button>
             </div>
         </div>
+
+    <!-- Cancel Confirmation Dialog -->
+    <div class="dialog-overlay" id="cancelDialog" style="display:none">
+        <div class="dialog">
+            <div class="dialog-title">Cancel Subscription</div>
+            <p>Your premium access will remain active until the current billing period ends.</p>
+            <div class="dialog-actions">
+                <button class="btn btn-outline" onclick="closeCancelDialog()">Keep Subscription</button>
+                <button class="btn btn-danger" id="btnConfirmCancel" onclick="cancelSubscription()">Cancel Subscription</button>
+            </div>
+        </div>
+    </div>
 
         <!-- Language Card -->
         <div class="card">
@@ -1900,23 +1634,6 @@
         </div>
     </div>
 
-    <!-- Cancel Confirmation Dialog -->
-    <div class="dialog-overlay" id="cancelDialog" style="display:none">
-        <div class="dialog">
-            <div class="dialog-title" data-i18n="settings_cancel_title">Cancel Subscription</div>
-            <p data-i18n="settings_cancel_desc">
-                Your premium access will remain active until the current billing period ends.
-                After that, you'll revert to the free plan (shared bots, unlimited messages).
-            </p>
-            <div class="dialog-actions">
-                <button class="btn btn-outline" onclick="closeCancelDialog()" data-i18n="settings_btn_keep">Keep
-                    Subscription</button>
-                <button class="btn btn-danger" id="btnConfirmCancel" onclick="cancelSubscription()"
-                    data-i18n="settings_btn_cancel">Cancel Subscription</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Rotate Device Secret: the destructive CONFIRM gate now routes through the
          shared showConfirm() component (see openRotateSecretDialog); the bespoke
          confirm overlay was removed so it can't drift from the a11y-hardened one. -->
@@ -2053,8 +1770,6 @@
         </div>
     </div>
 
-    <!-- TapPay SDK -->
-    <script src="https://js.tappaysdk.com/sdk/tpdirect/v5.17.0"></script>
 
     <!-- Shared scripts -->
     <script src="shared/api.js"></script>
@@ -2082,7 +1797,6 @@
     <script src="shared/ai-chat.js"></script>
 
     <script>
-        let tappayReady = false;
         let canGetPrime = false;
 
         // ============================================
@@ -2106,7 +1820,6 @@
 
             populateAccountInfo(user);
             populateChannelApi(user);
-            await loadSubscriptionStatus();
             loadLanguagePreference();
             loadViewModePreference();
             loadNotifPreferences();
@@ -2133,9 +1846,7 @@
             document.getElementById('pageContent').style.display = '';
             if (typeof window.applyDeepLinkFocus === 'function') window.applyDeepLinkFocus();
             applyAgentPolicyDeepLink(currentUser);
-            initTapPay();
 
-            setInterval(loadSubscriptionStatus, 15000);
         });
 
         // ============================================
@@ -2667,208 +2378,36 @@
         }
 
         // ============================================
-        // Subscription
-        // ============================================
+
+        // Cancel Subscription (#1049: program kept, only shown if still subscribed)
         async function loadSubscriptionStatus() {
             try {
                 const data = await apiCall('GET', '/api/subscription/status');
-                updateSubscriptionUI(data);
-            } catch (e) {
-                console.error('Failed to load subscription status:', e);
-            }
+                const card = document.getElementById('cancelSubCard');
+                const isPremium = data && data.status === 'premium';
+                if (card) card.style.display = isPremium ? '' : 'none';
+                const expiryText = document.getElementById('expiryText');
+                if (expiryText && isPremium && data.expiresAt) {
+                    expiryText.textContent = 'Renews on ' + new Date(Number(data.expiresAt)).toLocaleDateString();
+                    expiryText.style.display = '';
+                } else if (expiryText) expiryText.style.display = 'none';
+            } catch (e) { /* no subscription card for free accounts */ }
         }
-
-        function updateSubscriptionUI(data) {
-            const badge = document.getElementById('subBadge');
-            const usageCount = document.getElementById('usageCount');
-            const usageProgress = document.getElementById('usageProgress');
-            const expiryText = document.getElementById('expiryText');
-            const freeSection = document.getElementById('freeSection');
-            const premiumSection = document.getElementById('premiumSection');
-
-            const isPremium = data.status === 'premium';
-
-            if (isPremium) {
-                badge.textContent = i18n.t('settings_sub_premium');
-                badge.className = 'badge badge-premium';
-            } else {
-                badge.textContent = i18n.t('settings_sub_free');
-                badge.className = 'badge badge-free';
-            }
-
-            const used = data.usageToday || 0;
-            const limit = data.usageLimit || 15;
-
-            if (isPremium) {
-                usageCount.textContent = i18n.t('settings_usage_unlimited', { used });
-                usageProgress.style.width = '0%';
-                usageProgress.style.background = 'var(--warning)';
-            } else {
-                usageCount.textContent = i18n.t('settings_usage_limit', { used });
-                const pct = Math.min((used / limit) * 100, 100);
-                usageProgress.style.width = pct + '%';
-                usageProgress.style.background = pct >= 80 ? 'var(--danger)' : 'var(--warning)';
-            }
-
-            if (isPremium && data.expiresAt) {
-                const expiryDate = new Date(Number(data.expiresAt));
-                const dateStr = expiryDate.toLocaleDateString(undefined, {
-                    year: 'numeric', month: 'long', day: 'numeric'
-                });
-                expiryText.textContent = i18n.t('settings_renews_on', { date: dateStr });
-                expiryText.style.display = '';
-            } else {
-                expiryText.style.display = 'none';
-            }
-
-            if (isPremium) {
-                freeSection.style.display = 'none';
-                premiumSection.style.display = '';
-            } else {
-                freeSection.style.display = '';
-                premiumSection.style.display = 'none';
-            }
-        }
-
-        // ============================================
-        // TapPay Integration
-        // ============================================
-        function initTapPay() {
-            if (!document.getElementById('tappay-card-number')) return;
-            try {
-                TPDirect.setupSDK(
-                    166632,
-                    'app_eLtyNlnXhUY9PkZoJUw8wjU0o7Ts0iCe14YW6CND4AqYmi5hq8KR4PhKL9DA',
-                    'sandbox'
-                );
-
-                TPDirect.card.setup({
-                    fields: {
-                        number: { element: '#tappay-card-number', placeholder: '4242 4242 4242 4242' },
-                        expirationDate: { element: '#tappay-expiration-date', placeholder: 'MM / YY' },
-                        ccv: { element: '#tappay-ccv', placeholder: 'CCV' }
-                    },
-                    styles: {
-                        'input': {
-                            'color': '#ffffff',
-                            'font-size': '14px',
-                            'font-family': '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
-                        },
-                        'input::placeholder': { 'color': '#777777' },
-                        'input.ccv': { 'font-size': '14px' },
-                        ':focus': { 'color': '#ffffff' },
-                        '.valid': { 'color': '#4CAF50' },
-                        '.invalid': { 'color': '#F44336' }
-                    },
-                    isMaskCreditCardNumber: true,
-                    maskCreditCardNumberRange: { beginIndex: 6, endIndex: 11 }
-                });
-
-                TPDirect.card.onUpdate(function (update) {
-                    const btnPay = document.getElementById('btnPay');
-                    const cardError = document.getElementById('cardError');
-
-                    canGetPrime = update.canGetPrime;
-                    btnPay.disabled = !canGetPrime;
-
-                    if (update.status.number === 2) {
-                        cardError.textContent = 'Invalid card number';
-                    } else if (update.status.expiry === 2) {
-                        cardError.textContent = 'Invalid expiry date';
-                    } else if (update.status.ccv === 2) {
-                        cardError.textContent = 'Invalid CCV';
-                    } else {
-                        cardError.textContent = '';
-                    }
-                });
-
-                tappayReady = true;
-            } catch (e) {
-                console.error('TapPay init error:', e);
-            }
-        }
-
-        function toggleCardForm() {
-            const section = document.getElementById('tappaySection');
-            const btn = document.getElementById('btnShowCard');
-
-            if (section.classList.contains('visible')) {
-                section.classList.remove('visible');
-                btn.textContent = i18n.t('settings_btn_subscribe');
-            } else {
-                section.classList.add('visible');
-                btn.textContent = i18n.t('settings_btn_hide_card');
-            }
-        }
-
-        async function processPayment() {
-            if (!tappayReady || !canGetPrime) return;
-
-            const btnPay = document.getElementById('btnPay');
-            const cardLoading = document.getElementById('cardLoading');
-            const cardError = document.getElementById('cardError');
-
-            btnPay.disabled = true;
-            btnPay.style.display = 'none';
-            cardLoading.classList.add('visible');
-            cardError.textContent = '';
-
-            TPDirect.card.getPrime(async function (result) {
-                if (result.status !== 0) {
-                    cardError.textContent = 'Failed to process card: ' + (result.msg || 'Unknown error');
-                    btnPay.disabled = false;
-                    btnPay.style.display = '';
-                    cardLoading.classList.remove('visible');
-                    return;
-                }
-
-                try {
-                    await apiCall('POST', '/api/subscription/tappay/pay', { prime: result.card.prime });
-                    showToast(i18n.t('toast_subscription_activated'), 'success');
-                    await loadSubscriptionStatus();
-                    document.getElementById('tappaySection').classList.remove('visible');
-                    document.getElementById('btnShowCard').textContent = i18n.t('settings_btn_subscribe');
-                } catch (e) {
-                    cardError.textContent = e.message || i18n.t('toast_payment_failed');
-                    showToast(i18n.t('toast_payment_failed') + ': ' + e.message, 'error');
-                } finally {
-                    btnPay.disabled = !canGetPrime;
-                    btnPay.style.display = '';
-                    cardLoading.classList.remove('visible');
-                }
-            });
-        }
-
-        // ============================================
-        // Cancel Subscription
-        // ============================================
-        function confirmCancel() {
-            document.getElementById('cancelDialog').style.display = '';
-        }
-
-        function closeCancelDialog() {
-            document.getElementById('cancelDialog').style.display = 'none';
-        }
-
+        loadSubscriptionStatus();
+        function confirmCancel() { document.getElementById('cancelDialog').style.display = ''; }
+        function closeCancelDialog() { document.getElementById('cancelDialog').style.display = 'none'; }
         async function cancelSubscription() {
             const btn = document.getElementById('btnConfirmCancel');
-            btn.disabled = true;
-            btn.textContent = i18n.t('settings_btn_cancelling');
-
+            btn.disabled = true; btn.textContent = 'Cancelling...';
             try {
                 await apiCall('POST', '/api/subscription/cancel');
-                showToast(i18n.t('toast_subscription_cancelled'), 'info');
                 closeCancelDialog();
                 await loadSubscriptionStatus();
             } catch (e) {
-                showToast(i18n.t('toast_cancel_failed') + ': ' + e.message, 'error');
-            } finally {
-                btn.disabled = false;
-                btn.textContent = i18n.t('settings_btn_cancel');
-            }
+                if (typeof showToast === 'function') showToast('Cancel failed: ' + e.message, 'error');
+            } finally { btn.disabled = false; btn.textContent = 'Cancel Subscription'; }
         }
 
-        // ============================================
         // Privacy Policy
         // ============================================
         function showPrivacyPolicy() {

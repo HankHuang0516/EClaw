@@ -227,7 +227,6 @@
     <string name="edit">Edit</string>
     <string name="edit_entities">Edit</string>
     <string name="enter_message">Silakan masukkan pesan</string>
-    <string name="entities_label">entitas</string>
     <string name="entities_title">Entitas</string>
     <string name="entity_action_talk">Bicara</string>
     <string name="entity_agent_card">Kartu Agen</string>
@@ -413,7 +412,7 @@ Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
     <string name="filter_pinned">Disematkan</string>
     <string name="free_limit_hint">Setiap perangkat hanya dapat mengikat satu bot gratis</string>
     <string name="free_version">Versi Gratis</string>
-    <string name="free_version_desc">Memori bersama, dipakai bersama semua pengguna gratis\nBatas 15 pesan/hari (hanya bot gratis)</string>
+    <string name="free_version_desc">Memori bersama, dipakai bersama semua pengguna gratis</string>
     <string name="free_version_model">Model: MiniMax 2.1</string>
     <string name="free_version_warning">Tidak disarankan untuk informasi sensitif</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -539,7 +538,6 @@ Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
     <string name="official_borrow_title">Sewa Bot Resmi</string>
     <string name="pinch_to_resize">Cubit untuk mengubah ukuran, seret untuk memindahkan</string>
     <string name="playback_failed">Pemutaran gagal</string>
-    <string name="premium_badge">PREMIUM</string>
     <string name="priority">Prioritas</string>
     <string name="privacy_policy_title">Kebijakan Privasi</string>
     <string name="processing_payment">Memproses pembayaran…</string>
@@ -671,7 +669,6 @@ Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
     <string name="send_message">Kirim Pesan</string>
     <string name="send_to_entities">Kirim ke %d entitas</string>
     <string name="send_voice">Kirim</string>
-    <string name="sends_today">kiriman hari ini</string>
     <string name="sent">Terkirim!</string>
     <string name="set_live_wallpaper">Atur Wallpaper Hidup</string>
     <string name="set_wallpaper">Atur Wallpaper</string>
@@ -744,8 +741,6 @@ Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
     <string name="unbind_success">Berhasil dilepaskan</string>
     <string name="unblock_confirm">Buka blokir %1$s?</string>
     <string name="unknown_error">Kesalahan tidak diketahui</string>
-    <string name="unlock_unlimited">✨ Chat Tanpa Batas + 8 Slot Entitas - %s/bulan</string>
-    <string name="unlock_unlimited_no_price">✨ Chat Tanpa Batas + 8 Slot Entitas</string>
     <string name="update_later">Nanti</string>
     <string name="update_message">Versi baru (v%s) sudah tersedia. Perbarui untuk pengalaman terbaik!</string>
     <string name="update_now">Perbarui Sekarang</string>
@@ -758,10 +753,6 @@ Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
     <string name="upload_error">Gagal mengunggah</string>
     <string name="uploading">Mengunggah…</string>
     <string name="uploading_media">Mengunggah…</string>
-    <string name="usage_limit_message">Anda telah mencapai batas harian 15 pesan untuk bot gratis.\n\nBot milik Anda sendiri tidak memiliki batasan!</string>
-    <string name="usage_limit_title">Batas Harian Tercapai</string>
-    <string name="usage_limit_upgrade">Upgrade</string>
-    <string name="usage_title">Penggunaan Hari Ini</string>
     <string name="use_custom_layout">Gunakan Tata Letak Kustom</string>
     <string name="use_free_version">Gunakan Versi Gratis</string>
     <string name="version_conflict_message">Dasbor telah diperbarui oleh klien lain (Versi Anda: %1$d, Server: %2$d). Unduh versi terbaru?</string>

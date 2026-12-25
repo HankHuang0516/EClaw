@@ -11,11 +11,7 @@ data class SubscriptionState(
     val subscriptionPrice: String = "",
     val hasBorrowSubscription: Boolean = false,
     val borrowSubscriptionPrice: String = "",
-    // New plan system
-    val currentPlan: String = "free",  // "free", "starter", "pro", "business"
-    val starterPrice: String = "",
-    val proPrice: String = "",
-    val businessPrice: String = ""
+    val currentPlan: String = "free"  // "free", "starter", "pro", "business"
 ) {
     /**
      * Usage display string (e.g., "5" or "∞")

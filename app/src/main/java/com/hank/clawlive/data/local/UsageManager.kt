@@ -7,13 +7,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Manages daily message usage tracking for subscription limits.
- * Free tier: 15 sends per day
- * Premium: Unlimited
- * 
- * Only counts:
- * - POST /api/client/speak (user sends message to bot)
- * - POST /api/entity/speak-to (entity to entity messaging)
+ * Tracks daily message usage count (informational only).
+ * There is no daily send limit and no paid plan (#1049): sending is
+ * never blocked by usage. Kept for usage display / server sync compat.
  */
 class UsageManager private constructor(context: Context) {
 
@@ -27,7 +23,6 @@ class UsageManager private constructor(context: Context) {
         private const val KEY_LAST_RESET_DATE = "last_reset_date"
         private const val KEY_IS_PREMIUM = "is_premium"
         
-        const val FREE_TIER_LIMIT = 15
 
         @Volatile
         private var instance: UsageManager? = null
@@ -89,11 +84,7 @@ class UsageManager private constructor(context: Context) {
     /**
      * Check if user can send/receive a message
      */
-    fun canUseMessage(): Boolean {
-        if (com.hank.clawlive.BuildConfig.DEBUG) return true
-        if (isPremium) return true
-        return dailyMessageCount < FREE_TIER_LIMIT
-    }
+    fun canUseMessage(): Boolean = true
 
     /**
      * Increment usage counter. Call this after successful message send/receive.
@@ -111,33 +102,17 @@ class UsageManager private constructor(context: Context) {
     /**
      * Get remaining messages for today
      */
-    fun getRemainingMessages(): Int {
-        if (com.hank.clawlive.BuildConfig.DEBUG) return Int.MAX_VALUE
-        if (isPremium) return Int.MAX_VALUE
-        return (FREE_TIER_LIMIT - dailyMessageCount).coerceAtLeast(0)
-    }
+    fun getRemainingMessages(): Int = Int.MAX_VALUE
 
     /**
      * Get usage display string for UI (e.g., "5/25" or "∞" for premium)
      */
-    fun getUsageDisplay(): String {
-        return if (com.hank.clawlive.BuildConfig.DEBUG) {
-            "$dailyMessageCount/∞"
-        } else if (isPremium) {
-            "∞"
-        } else {
-            "$dailyMessageCount/$FREE_TIER_LIMIT"
-        }
-    }
+    fun getUsageDisplay(): String = "$dailyMessageCount"
 
     /**
      * Get usage as percentage (0.0 to 1.0) for progress bar
      */
-    fun getUsageProgress(): Float {
-        if (com.hank.clawlive.BuildConfig.DEBUG) return 0f
-        if (isPremium) return 0f
-        return (dailyMessageCount.toFloat() / FREE_TIER_LIMIT).coerceIn(0f, 1f)
-    }
+    fun getUsageProgress(): Float = 0f
 
     /**
      * Sync local usage count with server-reported value.

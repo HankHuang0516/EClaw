@@ -7,7 +7,6 @@
     <meta name="robots" content="noindex, nofollow">
     <title data-i18n="dash_title">EClawbot - Dashboard</title>
     <meta name="description" content="EClawbot dashboard — manage AI agents, monitor entity status, and coordinate inter-agent collaboration.">
-    <link rel="preconnect" href="https://js.tappaysdk.com">
     <link rel="icon" type="image/png" href="assets/favicon-32.png">
     <link rel="stylesheet" href="shared/style.css">
     <style>
@@ -1141,33 +1140,6 @@
             }
         }
 
-        /* TapPay card fields */
-        .tappay-field {
-            margin-bottom: 10px;
-        }
-
-        .tappay-field label {
-            display: block;
-            font-size: 12px;
-            color: var(--text-secondary);
-            margin-bottom: 4px;
-        }
-
-        .tappay-field-input {
-            background: var(--input-bg);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 10px 12px;
-            height: 40px;
-        }
-
-        .tappay-field-input.tappay-field-focus {
-            border-color: var(--primary);
-        }
-
-        .tappay-field-input.tappay-field-error {
-            border-color: var(--danger);
-        }
 
         /* ── Edit Mode ── */
         .edit-mode-btn {
@@ -2515,54 +2487,7 @@
                         <button class="btn btn-primary btn-block btn-sm" id="btnBindFree" onclick="bindFree()" disabled
                             data-i18n="borrow_btn_bind_free">Use Free Version</button>
                     </div>
-                    <div class="borrow-option" id="borrowPersonalOption" style="border-color:var(--warning);opacity:0.6;">
-                        <div class="borrow-option-header">
-                            <span class="borrow-option-title" data-i18n="borrow_personal_title">Monthly Version</span>
-                        </div>
-                        <ul class="borrow-option-features">
-                            <li data-i18n="borrow_personal_feat_dedicated">Dedicated cloud environment</li>
-                            <li data-i18n="borrow_personal_feat_memory">Private memory (only yours)</li>
-                            <li data-i18n="borrow_personal_feat_unlimited">Unlimited messages (no daily limit)</li>
-                            <li data-i18n="borrow_personal_feat_247">24/7 always online</li>
-                        </ul>
-                        <div class="maintenance-notice-inline">
-                            <span>&#9888;</span>
-                            <span data-i18n="maintenance_payment_title">Payment Under Maintenance</span>
-                        </div>
-                        <button class="btn btn-primary btn-block btn-sm" id="btnBindPersonal" onclick="bindPersonal()" disabled
-                            data-i18n="borrow_btn_bind_personal" style="margin-top:12px;">Buy Monthly Plan</button>
-                    </div>
                 </div>
-
-                <!-- Cost Comparison -->
-                <div class="cost-compare" id="costCompare">
-                    <div class="cost-compare-title" data-i18n="borrow_cost_title">Why rent? Self-hosting cost comparison
-                    </div>
-                    <div class="cost-compare-row">
-                        <span class="cost-compare-label" data-i18n="borrow_cost_eclaw">EClawbot Official Bot</span>
-                        <span class="cost-compare-value highlight" data-i18n="borrow_cost_eclaw_price">NT$288/mo</span>
-                    </div>
-                    <div class="cost-compare-row">
-                        <span class="cost-compare-label" data-i18n="borrow_cost_24_7">24/7 stable connection</span>
-                        <span class="cost-compare-value highlight" data-i18n="borrow_cost_included">Included</span>
-                    </div>
-                    <div class="cost-vs">VS</div>
-                    <div class="cost-compare-row">
-                        <span class="cost-compare-label" data-i18n="borrow_cost_server">Cloud Server
-                            (Railway/AWS)</span>
-                        <span class="cost-compare-value dim">~NT$300+/mo</span>
-                    </div>
-                    <div class="cost-compare-row">
-                        <span class="cost-compare-label" data-i18n="borrow_cost_llm">LLM API (OpenAI/Claude)</span>
-                        <span class="cost-compare-value dim">~NT$300+/mo</span>
-                    </div>
-                    <div class="cost-compare-row">
-                        <span class="cost-compare-label" data-i18n="borrow_cost_setup">Learning OpenClaw
-                            deployment</span>
-                        <span class="cost-compare-value dim" data-i18n="borrow_cost_priceless">Priceless time</span>
-                    </div>
-                </div>
-
                 <!-- Current Bindings -->
                 <div class="bindings-section">
                     <div class="bindings-title" data-i18n="borrow_current_bindings">Current Bindings</div>
@@ -2573,42 +2498,6 @@
             </div>
         </div>
     </div>
-
-    <!-- TapPay Payment Dialog (for personal bot rental) -->
-    <div class="dialog-overlay" id="tappayDialog" style="display:none">
-        <div class="dialog" style="max-width:400px;">
-            <div class="dialog-title" data-i18n="borrow_pay_title">Official Bot Rental - NT$288/month</div>
-            <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;" data-i18n="borrow_pay_desc">
-                Enter your credit card to rent a dedicated personal bot (NT$288/month). Includes unlimited messages and
-                24/7 always online.
-            </p>
-            <div class="tappay-field">
-                <label data-i18n="settings_label_card">Card Number</label>
-                <div class="tappay-field-input" id="tappay-card-number"></div>
-            </div>
-            <div style="display:flex;gap:10px;">
-                <div class="tappay-field" style="flex:1">
-                    <label data-i18n="settings_label_expiry">Expiry Date</label>
-                    <div class="tappay-field-input" id="tappay-expiration-date"></div>
-                </div>
-                <div class="tappay-field" style="flex:1">
-                    <label data-i18n="settings_label_ccv">CCV</label>
-                    <div class="tappay-field-input" id="tappay-ccv"></div>
-                </div>
-            </div>
-            <div class="card-error" id="tpCardError" style="color:var(--danger);font-size:12px;min-height:18px;"></div>
-            <div class="dialog-actions" style="margin-top:12px;">
-                <button class="btn btn-outline" onclick="closeTapPayDialog()" data-i18n="mc_dlg_cancel">Cancel</button>
-                <button class="btn btn-success" id="btnTpPay" disabled data-i18n="borrow_btn_pay">Pay NT$288</button>
-            </div>
-            <div id="tpLoading" style="display:none;text-align:center;padding:12px 0;">
-                <div class="spinner"></div>
-                <span style="color:var(--text-secondary);font-size:13px;margin-left:8px;"
-                    data-i18n="settings_processing">Processing payment...</span>
-            </div>
-        </div>
-    </div>
-
     <!-- Free Bot TOS Dialog -->
     <div class="dialog-overlay" id="tosDialog" style="display:none">
         <div class="dialog" style="max-width:520px;max-height:80vh;display:flex;flex-direction:column;">
@@ -2622,9 +2511,6 @@
             </div>
         </div>
     </div>
-
-    <!-- TapPay SDK (async — only needed for billing interactions) -->
-    <script src="https://js.tappaysdk.com/sdk/tpdirect/v5.17.0" async></script>
 
     <script src="shared/api.js"></script>
     <script src="shared/reconnect-overlay.js" defer></script>
@@ -5524,22 +5410,12 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
             if (!borrowStatus) return;
 
             const btnFree = document.getElementById('btnBindFree');
-            const btnPersonal = document.getElementById('btnBindPersonal');
             const freeAvail = document.getElementById('freeAvailBadge');
-            const personalAvail = document.getElementById('personalAvailBadge');
 
             // Reset click handlers
             btnFree.onclick = bindFree;
-            if (btnPersonal) btnPersonal.onclick = bindPersonal;
 
-            // Monthly plan closed (Hank, 2026-12-14): hide it, except for a device that still has a
-            // personal binding or an unused paid slot, so paying users can still see and use what they bought.
-            const personalClosed = !!(borrowStatus.personal && borrowStatus.personal.enabled === false);
-            const hasPersonalBinding = (borrowStatus.bindings || []).some(b => b.botType === 'personal');
-            const personalCard = document.getElementById('borrowPersonalOption');
-            if (personalCard) personalCard.style.display = (!personalClosed || hasPersonalBinding || borrowStatus.availableSlots > 0) ? '' : 'none';
-            const costCompare = document.getElementById('costCompare');
-            if (costCompare) costCompare.style.display = personalClosed ? 'none' : '';
+            // Monthly (personal) plan removed (#1049): only the free option remains.
 
             // Free availability badge
             if (borrowStatus.free.available) {
@@ -5550,39 +5426,14 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
                 freeAvail.className = 'borrow-availability sold-out';
             }
 
-            // Personal availability badge (hidden during maintenance)
-            if (personalAvail) {
-                if (borrowStatus.personal.available > 0) {
-                    personalAvail.textContent = i18n.t('borrow_personal_available', { count: borrowStatus.personal.available });
-                    personalAvail.className = 'borrow-availability available';
-                } else {
-                    personalAvail.textContent = i18n.t('borrow_personal_sold_out');
-                    personalAvail.className = 'borrow-availability sold-out';
-                }
-            }
-
             // Check if selected entity already has an official binding
             const existingBinding = (borrowStatus.bindings || []).find(b => b.entityId === selectedSlot);
 
             if (existingBinding) {
-                // Already bound - show unbind option
-                if (existingBinding.botType === 'free') {
-                    btnFree.textContent = i18n.t('borrow_bound_free');
-                    btnFree.disabled = true;
-                    if (btnPersonal) {
-                        btnPersonal.textContent = i18n.t('borrow_btn_unbind');
-                        btnPersonal.disabled = false;
-                        btnPersonal.onclick = function () { confirmUnbind(selectedSlot, existingBinding.botType); };
-                    }
-                } else {
-                    if (btnPersonal) {
-                        btnPersonal.textContent = i18n.t('borrow_bound_personal');
-                        btnPersonal.disabled = true;
-                    }
-                    btnFree.textContent = i18n.t('borrow_btn_unbind');
-                    btnFree.disabled = false;
-                    btnFree.onclick = function () { confirmUnbind(selectedSlot, existingBinding.botType); };
-                }
+                // Already bound (free or legacy monthly) - free button unbinds.
+                btnFree.textContent = i18n.t('borrow_btn_unbind');
+                btnFree.disabled = false;
+                btnFree.onclick = function () { confirmUnbind(selectedSlot, existingBinding.botType); };
                 return;
             }
 
@@ -5595,25 +5446,6 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
             } else {
                 btnFree.textContent = i18n.t('borrow_btn_bind_free');
                 btnFree.disabled = !borrowStatus.free.available;
-            }
-
-            // Personal - handle sold-out with rental demand
-            if (btnPersonal) {
-                if (personalClosed) {
-                    // No rental demand requests and no new purchases; only an already-paid slot can be used.
-                    btnPersonal.textContent = borrowStatus.availableSlots > 0 ? i18n.t('borrow_btn_rebind_free') : i18n.t('borrow_personal_sold_out');
-                    btnPersonal.disabled = !(borrowStatus.availableSlots > 0);
-                } else if (borrowStatus.personal.available <= 0) {
-                    btnPersonal.textContent = i18n.t('borrow_btn_request_rental');
-                    btnPersonal.disabled = false;
-                    btnPersonal.onclick = showRentalDemandDialog;
-                } else if (borrowStatus.availableSlots > 0) {
-                    btnPersonal.textContent = i18n.t('borrow_btn_rebind_free');
-                    btnPersonal.disabled = false;
-                } else {
-                    btnPersonal.textContent = i18n.t('borrow_btn_bind_personal');
-                    btnPersonal.disabled = false;
-                }
             }
 
             // Override mode: backend auto-unbinds existing binding, no client-side blocking
@@ -5708,7 +5540,6 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
             }
 
             const btn = document.getElementById('btnBindFree');
-            const btnPersonal = document.getElementById('btnBindPersonal');
             btn.disabled = true;
             if (btnPersonal) btnPersonal.disabled = true;
             btn.textContent = i18n.t('borrow_btn_handshaking');
@@ -5737,222 +5568,6 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
                 btn.disabled = false;
                 updateBorrowButtons();
             }
-        }
-
-        // ============================================
-        // TapPay Integration (for personal bot)
-        // ============================================
-        let tappayReady = false;
-        let canGetPrime = false;
-
-        function initTapPay() {
-            try {
-                TPDirect.setupSDK(
-                    166632,
-                    'app_eLtyNlnXhUY9PkZoJUw8wjU0o7Ts0iCe14YW6CND4AqYmi5hq8KR4PhKL9DA',
-                    'sandbox'
-                );
-                TPDirect.card.setup({
-                    fields: {
-                        number: { element: '#tappay-card-number', placeholder: '4242 4242 4242 4242' },
-                        expirationDate: { element: '#tappay-expiration-date', placeholder: 'MM / YY' },
-                        ccv: { element: '#tappay-ccv', placeholder: 'CCV' }
-                    },
-                    styles: {
-                        'input': { 'color': '#ffffff', 'font-size': '14px', 'font-family': '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
-                        'input::placeholder': { 'color': '#777777' },
-                        ':focus': { 'color': '#ffffff' },
-                        '.valid': { 'color': '#4CAF50' },
-                        '.invalid': { 'color': '#F44336' }
-                    },
-                    isMaskCreditCardNumber: true,
-                    maskCreditCardNumberRange: { beginIndex: 6, endIndex: 11 }
-                });
-                TPDirect.card.onUpdate(function (update) {
-                    canGetPrime = update.canGetPrime;
-                    const btnPay = document.getElementById('btnTpPay');
-                    const errEl = document.getElementById('tpCardError');
-                    if (btnPay) btnPay.disabled = !canGetPrime;
-                    if (errEl) {
-                        if (update.status.number === 2) errEl.textContent = 'Invalid card number';
-                        else if (update.status.expiry === 2) errEl.textContent = 'Invalid expiry date';
-                        else if (update.status.ccv === 2) errEl.textContent = 'Invalid CCV';
-                        else errEl.textContent = '';
-                    }
-                });
-                tappayReady = true;
-            } catch (e) {
-                console.error('TapPay init error:', e);
-            }
-        }
-
-        function showTapPayDialog() {
-            const dialog = document.getElementById('tappayDialog');
-            dialog.style.display = '';
-            if (i18n) i18n.apply(dialog);
-            if (!tappayReady) initTapPay();
-
-            const btnPay = document.getElementById('btnTpPay');
-            btnPay.onclick = processTapPayAndBind;
-
-            // Click outside to close
-            dialog.onclick = function (e) { if (e.target === dialog) closeTapPayDialog(); };
-        }
-
-        function closeTapPayDialog() {
-            document.getElementById('tappayDialog').style.display = 'none';
-            document.getElementById('tpCardError').textContent = '';
-            document.getElementById('tpLoading').style.display = 'none';
-            const btnPay = document.getElementById('btnTpPay');
-            btnPay.style.display = '';
-            btnPay.disabled = !canGetPrime;
-            updateBorrowButtons();
-        }
-
-        async function processTapPayAndBind() {
-            if (!tappayReady || !canGetPrime) return;
-
-            const btnPay = document.getElementById('btnTpPay');
-            const loading = document.getElementById('tpLoading');
-            const errEl = document.getElementById('tpCardError');
-
-            btnPay.disabled = true;
-            btnPay.style.display = 'none';
-            loading.style.display = '';
-            errEl.textContent = '';
-
-            TPDirect.card.getPrime(async function (result) {
-                if (result.status !== 0) {
-                    errEl.textContent = 'Failed to process card: ' + (result.msg || 'Unknown error');
-                    btnPay.disabled = false;
-                    btnPay.style.display = '';
-                    loading.style.display = 'none';
-                    return;
-                }
-
-                try {
-                    // Step 1: Pay via TapPay (borrow type = NT$288)
-                    await apiCall('POST', '/api/subscription/tappay/pay', { prime: result.card.prime, type: 'borrow' });
-
-                    // Step 2: Add paid slot after successful payment
-                    await apiCall('POST', '/api/official-borrow/add-paid-slot', {
-                        deviceId: currentUser.deviceId,
-                        deviceSecret: currentUser.deviceSecret
-                    });
-
-                    // Step 3: Now bind the personal bot (has available slot)
-                    const bindResult = await apiCall('POST', '/api/official-borrow/bind-personal', {
-                        deviceId: currentUser.deviceId,
-                        deviceSecret: currentUser.deviceSecret,
-                        entityId: selectedSlot
-                    });
-
-                    if (bindResult.success) {
-                        // Step 4: Verify subscription
-                        try {
-                            await apiCall('POST', '/api/official-borrow/verify-subscription', {
-                                deviceId: currentUser.deviceId,
-                                deviceSecret: currentUser.deviceSecret,
-                                entityId: selectedSlot
-                            });
-                        } catch (_) { }
-
-                        closeTapPayDialog();
-                        showToast(i18n.t('borrow_bind_success'), 'success');
-                        // Refresh user info (subscription status changed)
-                        await checkAuth();
-                        await loadBorrowStatus();
-                        await loadEntities();
-                    } else {
-                        const errorMsg = bindResult.error === 'sold_out' ? i18n.t('borrow_personal_sold_out') : (bindResult.error || bindResult.message || i18n.t('toast_bind_failed'));
-                        errEl.textContent = errorMsg;
-                        btnPay.disabled = false;
-                        btnPay.style.display = '';
-                        loading.style.display = 'none';
-                    }
-                } catch (e) {
-                    errEl.textContent = e.message || i18n.t('toast_payment_failed');
-                    btnPay.disabled = !canGetPrime;
-                    btnPay.style.display = '';
-                    loading.style.display = 'none';
-                }
-            });
-        }
-
-        async function bindPersonal() {
-            // Step 1: Try to bind - backend checks paid slots
-            const btn = document.getElementById('btnBindPersonal');
-            if (!btn) return; // Payment under maintenance
-            const btnFree = document.getElementById('btnBindFree');
-            btn.disabled = true;
-            btnFree.disabled = true;
-            btn.textContent = i18n.t('borrow_btn_handshaking');
-            try {
-                const result = await apiCall('POST', '/api/official-borrow/bind-personal', {
-                    deviceId: currentUser.deviceId,
-                    deviceSecret: currentUser.deviceSecret,
-                    entityId: selectedSlot
-                });
-                if (result.success) {
-                    // Had available slot - bound without payment
-                    btn.textContent = i18n.t('borrow_btn_connected');
-                    showToast(i18n.t('borrow_bind_success'), 'success');
-                    await loadBorrowStatus();
-                    await loadEntities();
-                    return;
-                }
-                // Other error
-                showToast(result.error || result.message || i18n.t('toast_bind_failed'), 'error');
-                btn.disabled = false;
-                updateBorrowButtons();
-            } catch (e) {
-                if (e.message && e.message.includes('payment_required')) {
-                    // No available paid slots - show TapPay dialog for payment
-                    showTapPayDialog();
-                } else {
-                    showToast(e.message || i18n.t('toast_bind_failed'), 'error');
-                }
-                btn.disabled = false;
-                updateBorrowButtons();
-            }
-        }
-
-        function showRentalDemandDialog() {
-            const overlay = document.createElement('div');
-            overlay.className = 'confirm-overlay';
-            overlay.innerHTML =
-                '<div class="dialog">' +
-                '<div class="dialog-title">' + i18n.t('borrow_sold_out_title') + '</div>' +
-                '<p style="color:var(--text-secondary);font-size:14px;white-space:pre-line;">' +
-                i18n.t('borrow_sold_out_message') +
-                '</p>' +
-                '<div class="dialog-actions">' +
-                '<button class="btn btn-outline" id="btnCancelDemand">' + i18n.t('borrow_sold_out_cancel') + '</button>' +
-                '<button class="btn btn-primary" id="btnSubmitDemand">' + i18n.t('borrow_sold_out_submit') + '</button>' +
-                '</div>' +
-                '</div>';
-
-            document.body.appendChild(overlay);
-
-            document.getElementById('btnCancelDemand').onclick = function () { overlay.remove(); };
-            document.getElementById('btnSubmitDemand').onclick = async function () {
-                this.disabled = true;
-                this.textContent = '...';
-                try {
-                    await apiCall('POST', '/api/feedback', {
-                        deviceId: currentUser.deviceId,
-                        deviceSecret: currentUser.deviceSecret,
-                        message: 'Monthly bot rental demand',
-                        category: 'rental_demand',
-                        source: 'web'
-                    });
-                    overlay.remove();
-                    showToast(i18n.t('borrow_rental_demand_success'), 'success');
-                } catch (e) {
-                    overlay.remove();
-                    showToast(i18n.t('borrow_rental_demand_fail'), 'error');
-                }
-            };
         }
 
         function confirmUnbind(entityId, botType) {

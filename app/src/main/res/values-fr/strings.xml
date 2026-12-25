@@ -43,11 +43,6 @@
 
     <!-- Settings -->
     <string name="settings_title">Paramètres</string>
-    <string name="usage_title">Utilisation du jour</string>
-    <string name="premium_badge">PREMIUM</string>
-    <string name="sends_today">envois aujourd\'hui</string>
-    <string name="unlock_unlimited">✨ Chat illimité + 8 emplacements d\'entité - %s/mois</string>
-    <string name="unlock_unlimited_no_price">✨ Chat illimité + 8 emplacements d\'entité</string>
 
     <!-- Layout -->
     <string name="entity_layout">Disposition des entités</string>
@@ -311,7 +306,6 @@
     <string name="refreshing">Actualisation…</string>
     <string name="rebind">Relier</string>
     <string name="entity_count_format">%1$d/%2$d entités</string>
-    <string name="entities_label">entités</string>
 
     <!-- Entity Rename -->
     <string name="rename_title">Renommer l\'entité</string>
@@ -399,7 +393,7 @@
     <string name="borrow_beta_label">BÊTA</string>
     <string name="free_version">Version gratuite</string>
     <string name="free_version_model">Modèle : MiniMax 2.1</string>
-    <string name="free_version_desc">Mémoire partagée entre tous les utilisateurs gratuits\n15 messages/jour (bot gratuit uniquement)</string>
+    <string name="free_version_desc">Mémoire partagée entre tous les utilisateurs gratuits</string>
     <string name="free_version_warning">Non recommandé pour les informations sensibles</string>
     <string name="use_free_version">Utiliser la version gratuite</string>
     <string name="monthly_version">Version mensuelle</string>
@@ -563,9 +557,6 @@ Si vous avez des questions, contactez-nous via notre e-mail officiel.
     <string name="last_synced_format"> | Dernière synchro : %s</string>
 
     <!-- Usage Limit -->
-    <string name="usage_limit_title">Limite quotidienne atteinte</string>
-    <string name="usage_limit_message">Vous avez atteint la limite quotidienne de 15 messages pour les bots gratuits.\n\nVos propres bots n\'ont pas de limite !</string>
-    <string name="usage_limit_upgrade">Mettre à niveau</string>
 
     <!-- File Manager -->
     <string name="file_manager_title">Fichiers</string>

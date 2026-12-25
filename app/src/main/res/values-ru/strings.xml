@@ -40,11 +40,6 @@
     <string name="settings_my_rentals">Моя аренда</string>
     <string name="settings_invite">Пригласить друзей</string>
     <string name="settings_delete_account">Удалить аккаунт</string>
-    <string name="usage_title">Сегодняшнее использование</string>
-    <string name="premium_badge">ПРЕМИУМ</string>
-    <string name="sends_today">отправит сегодня</string>
-    <string name="unlock_unlimited">✨ Неограниченный чат + 8 слотов для сущностей — %s/месяц</string>
-    <string name="unlock_unlimited_no_price">✨ Неограниченный чат + 8 слотов для сущностей</string>
     <string name="entity_layout">Макет объекта</string>
     <string name="layout_single">Одинокий</string>
     <string name="layout_dual">Двойной</string>
@@ -300,7 +295,6 @@
     <string name="refreshing">Обновление…</string>
     <string name="rebind">Перепривязка</string>
     <string name="entity_count_format">%1$d/%2$d объекты</string>
-    <string name="entities_label">сущности</string>
     <string name="rename_title">Переименовать объект</string>
     <string name="rename_hint">Введите новое имя (максимум 20 символов)</string>
     <string name="rename_saving">Сохранение…</string>
@@ -377,7 +371,7 @@
     <string name="borrow_beta_label">БЕТА</string>
     <string name="free_version">Бесплатная версия</string>
     <string name="free_version_model">Модель: МиниМакс 2.1</string>
-    <string name="free_version_desc">Общая память, доступная всем бесплатным пользователям.\nОграничение: 15 сообщений в день (только для бесплатного бота).</string>
+    <string name="free_version_desc">Общая память, доступная всем бесплатным пользователям.</string>
     <string name="free_version_warning">Не рекомендуется для конфиденциальной информации.</string>
     <string name="use_free_version">Используйте бесплатную версию</string>
     <string name="monthly_version">Ежемесячная версия</string>
@@ -503,9 +497,6 @@
     <string name="delete_confirm_message_format">Вы уверены, что хотите удалить "%s"?</string>
     <string name="delete">Удалить</string>
     <string name="last_synced_format">| </string>
-    <string name="usage_limit_title">Дневной лимит достигнут</string>
-    <string name="usage_limit_message">Вы достигли дневного лимита в 15 сообщений для бесплатных ботов.\n\nВаши боты не имеют ограничений!</string>
-    <string name="usage_limit_upgrade">Обновление</string>
     <string name="file_manager_title">Файлы</string>
     <string name="file_filter_photos">Фотографии</string>
     <string name="file_filter_voice">Голос</string>

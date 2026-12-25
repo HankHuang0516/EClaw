@@ -226,7 +226,6 @@
     <string name="edit">แก้ไข</string>
     <string name="edit_entities">แก้ไข</string>
     <string name="enter_message">กรุณาใส่ข้อความ</string>
-    <string name="entities_label">entity</string>
     <string name="entities_title">Entity</string>
     <string name="entity_action_talk">Talk</string>
     <string name="entity_agent_card">นามบัตรตัวแทน</string>
@@ -412,7 +411,7 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="filter_pinned">ปักหมุดแล้ว</string>
     <string name="free_limit_hint">แต่ละอุปกรณ์สามารถผูกบอทฟรีได้เพียงตัวเดียว</string>
     <string name="free_version">เวอร์ชันฟรี</string>
-    <string name="free_version_desc">หน่วยความจำร่วม ใช้ร่วมกับผู้ใช้ฟรีทั้งหมด\nจำกัด 15 ข้อความ/วัน (เฉพาะบอทฟรี)</string>
+    <string name="free_version_desc">หน่วยความจำร่วม ใช้ร่วมกับผู้ใช้ฟรีทั้งหมด</string>
     <string name="free_version_model">โมเดล: MiniMax 2.1</string>
     <string name="free_version_warning">ไม่แนะนำสำหรับข้อมูลที่มีความละเอียดอ่อน</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -538,7 +537,6 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="official_borrow_title">เช่าบอทอย่างเป็นทางการ</string>
     <string name="pinch_to_resize">บีบเพื่อปรับขนาด ลากเพื่อย้าย</string>
     <string name="playback_failed">เล่นไม่สำเร็จ</string>
-    <string name="premium_badge">พรีเมียม</string>
     <string name="priority">ลำดับความสำคัญ</string>
     <string name="privacy_policy_title">นโยบายความเป็นส่วนตัว</string>
     <string name="processing_payment">กำลังประมวลผลการชำระเงิน…</string>
@@ -670,7 +668,6 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="send_message">ส่งข้อความ</string>
     <string name="send_to_entities">ส่งถึง %d entity</string>
     <string name="send_voice">ส่ง</string>
-    <string name="sends_today">ข้อความที่ส่งวันนี้</string>
     <string name="sent">ส่งแล้ว!</string>
     <string name="set_live_wallpaper">ตั้งวอลเปเปอร์สด</string>
     <string name="set_wallpaper">ตั้งวอลเปเปอร์</string>
@@ -743,8 +740,6 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="unbind_success">ยกเลิกการผูกสำเร็จ</string>
     <string name="unblock_confirm">ปลดบล็อก %1$s?</string>
     <string name="unknown_error">เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ</string>
-    <string name="unlock_unlimited">✨ แชทไม่จำกัด + 8 ช่อง Entity - %s/เดือน</string>
-    <string name="unlock_unlimited_no_price">✨ แชทไม่จำกัด + 8 ช่อง Entity</string>
     <string name="update_later">ภายหลัง</string>
     <string name="update_message">เวอร์ชันใหม่ (v%s) พร้อมใช้งานแล้ว อัปเดตเพื่อประสบการณ์ที่ดีที่สุด!</string>
     <string name="update_now">อัปเดตเลย</string>
@@ -757,10 +752,6 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="upload_error">อัปโหลดล้มเหลว</string>
     <string name="uploading">กำลังอัปโหลด…</string>
     <string name="uploading_media">กำลังอัปโหลด…</string>
-    <string name="usage_limit_message">คุณใช้ข้อความครบ 15 ข้อความต่อวันของบอทฟรีแล้ว\n\nบอทของคุณเองไม่มีข้อจำกัด!</string>
-    <string name="usage_limit_title">ถึงขีดจำกัดรายวันแล้ว</string>
-    <string name="usage_limit_upgrade">อัปเกรด</string>
-    <string name="usage_title">การใช้งานวันนี้</string>
     <string name="use_custom_layout">ใช้เลย์เอาต์กำหนดเอง</string>
     <string name="use_free_version">ใช้เวอร์ชันฟรี</string>
     <string name="version_conflict_message">แดชบอร์ดได้รับการอัปเดตโดยไคลเอนต์อื่น (เวอร์ชันของคุณ: %1$d, เซิร์ฟเวอร์: %2$d) ดาวน์โหลดเวอร์ชันล่าสุดหรือไม่?</string>

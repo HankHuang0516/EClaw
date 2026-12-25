@@ -234,7 +234,6 @@ Los registros aparecerán aquí mientras la app funciona.</string>
     <string name="edit_entities">Editar</string>
     <string name="enter_binding_code">Ingresa el código de enlace de 6 dígitos</string>
     <string name="enter_message">Por favor ingresa un mensaje</string>
-    <string name="entities_label">entidades</string>
     <string name="entities_title">Entidades</string>
     <string name="entity_action_talk">Hablar</string>
     <string name="entity_agent_card">Tarjeta de Agente</string>
@@ -368,8 +367,7 @@ Tus comentarios enviados aparecerán aquí.</string>
     <string name="filter_pinned">Fijadas</string>
     <string name="free_limit_hint">Cada dispositivo solo puede enlazar un bot gratuito</string>
     <string name="free_version">Versión Gratuita</string>
-    <string name="free_version_desc">Memoria compartida con todos los usuarios gratuitos
-15 mensajes/día límite (solo bot gratuito)</string>
+    <string name="free_version_desc">Memoria compartida con todos los usuarios gratuitos</string>
     <string name="free_version_model">Modelo: MiniMax 2.1</string>
     <string name="free_version_warning">No recomendado para información sensible</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -500,7 +498,6 @@ Mensajes ilimitados • 24/7 siempre en línea</string>
     <string name="official_borrow_title">Alquiler de Bot Oficial</string>
     <string name="pinch_to_resize">Pellizca para redimensionar, arrastra para mover</string>
     <string name="playback_failed">Reproducción fallida</string>
-    <string name="premium_badge">PREMIUM</string>
     <string name="priority">Prioridad</string>
     <string name="privacy_policy_content">&lt;b&gt;1. Compromiso con la Privacidad Primero&lt;/b&gt;
 
@@ -686,7 +683,6 @@ Puedes enviar una solicitud de demanda de alquiler y te notificaremos cuando est
     <string name="send_message">Enviar Mensaje</string>
     <string name="send_to_entities">Enviar a %d entidades</string>
     <string name="send_voice">Enviar</string>
-    <string name="sends_today">envíos hoy</string>
     <string name="sent">¡Enviado!</string>
     <string name="set_live_wallpaper">Establecer Fondo en Vivo</string>
     <string name="set_wallpaper">Establecer Fondo</string>
@@ -761,8 +757,6 @@ Tu suscripción permanece activa y puedes reenlazar en cualquier momento (sujeto
     <string name="unbind_success">Desenlazado exitosamente</string>
     <string name="unblock_confirm">¿Desbloquear %1$s?</string>
     <string name="unknown_error">Error desconocido</string>
-    <string name="unlock_unlimited">✨ Chat Ilimitado + 8 Ranuras de Entidad - %s/mes</string>
-    <string name="unlock_unlimited_no_price">✨ Chat Ilimitado + 8 Ranuras de Entidad</string>
     <string name="update_later">Más Tarde</string>
     <string name="update_message">Una nueva versión (v%s) está disponible. ¡Actualiza para la mejor experiencia!</string>
     <string name="update_now">Actualizar Ahora</string>
@@ -775,12 +769,6 @@ Tu suscripción permanece activa y puedes reenlazar en cualquier momento (sujeto
     <string name="upload_error">Error al subir</string>
     <string name="uploading">Subiendo…</string>
     <string name="uploading_media">Subiendo…</string>
-    <string name="usage_limit_message">Has alcanzado el límite diario de 15 mensajes para bots gratuitos.
-
-¡Tus propios bots no tienen límite!</string>
-    <string name="usage_limit_title">Límite Diario Alcanzado</string>
-    <string name="usage_limit_upgrade">Mejorar</string>
-    <string name="usage_title">Uso de Hoy</string>
     <string name="use_custom_layout">Usar Diseño Personalizado</string>
     <string name="use_free_version">Usar Versión Gratuita</string>
     <string name="version_conflict_message">El dashboard ha sido actualizado por otro cliente (Tu versión: %1$d, Servidor: %2$d). ¿Descargar última versión?</string>

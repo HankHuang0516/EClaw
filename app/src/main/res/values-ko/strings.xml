@@ -226,7 +226,6 @@
     <string name="edit">편집</string>
     <string name="edit_entities">편집</string>
     <string name="enter_message">메시지를 입력해 주세요</string>
-    <string name="entities_label">엔티티</string>
     <string name="entities_title">엔티티</string>
     <string name="entity_action_talk">대화</string>
     <string name="entity_agent_card">에이전트 카드</string>
@@ -412,7 +411,7 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="filter_pinned">고정</string>
     <string name="free_limit_hint">각 기기는 하나의 무료 봇만 바인딩할 수 있습니다</string>
     <string name="free_version">무료 버전</string>
-    <string name="free_version_desc">공유 메모리, 모든 무료 사용자와 공유\n하루 15건 메시지 제한 (무료 봇만)</string>
+    <string name="free_version_desc">공유 메모리, 모든 무료 사용자와 공유</string>
     <string name="free_version_model">모델: MiniMax 2.1</string>
     <string name="free_version_warning">민감한 정보에는 권장하지 않습니다</string>
     <string name="gatekeeper_blocked_message">⚠️ %1$s（%2$d/%3$d）</string>
@@ -538,7 +537,6 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="official_borrow_title">공식 봇 렌탈</string>
     <string name="pinch_to_resize">핀치하여 크기 조절, 드래그하여 이동</string>
     <string name="playback_failed">재생 실패</string>
-    <string name="premium_badge">프리미엄</string>
     <string name="priority">우선순위</string>
     <string name="privacy_policy_title">개인정보처리방침</string>
     <string name="processing_payment">결제 처리 중…</string>
@@ -670,7 +668,6 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="send_message">메시지 보내기</string>
     <string name="send_to_entities">%d개 엔티티에 전송</string>
     <string name="send_voice">보내기</string>
-    <string name="sends_today">오늘 전송 횟수</string>
     <string name="sent">전송 완료!</string>
     <string name="set_live_wallpaper">라이브 배경화면 설정</string>
     <string name="set_wallpaper">배경화면 설정</string>
@@ -743,8 +740,6 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="unbind_success">바인딩이 해제되었습니다</string>
     <string name="unblock_confirm">%1$s의 차단을 해제하시겠습니까?</string>
     <string name="unknown_error">알 수 없는 오류</string>
-    <string name="unlock_unlimited">✨ 무제한 채팅 + 8개 엔티티 슬롯 - %s/월</string>
-    <string name="unlock_unlimited_no_price">✨ 무제한 채팅 + 8개 엔티티 슬롯</string>
     <string name="update_later">나중에</string>
     <string name="update_message">새 버전 (v%s)이 출시되었습니다. 최상의 경험을 위해 업데이트하세요!</string>
     <string name="update_now">지금 업데이트</string>
@@ -757,10 +752,6 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="upload_error">업로드 실패</string>
     <string name="uploading">업로드 중…</string>
     <string name="uploading_media">업로드 중…</string>
-    <string name="usage_limit_message">무료 봇의 일일 메시지 한도 15건에 도달했습니다.\n\n내 봇에는 제한이 없습니다!</string>
-    <string name="usage_limit_title">일일 한도에 도달했습니다</string>
-    <string name="usage_limit_upgrade">업그레이드</string>
-    <string name="usage_title">오늘의 사용량</string>
     <string name="use_custom_layout">사용자 정의 레이아웃 사용</string>
     <string name="use_free_version">무료 버전 사용</string>
     <string name="version_conflict_message">대시보드가 다른 클라이언트에 의해 업데이트되었습니다 (내 버전: %1$d, 서버: %2$d). 최신 버전을 다운로드하시겠습니까?</string>
