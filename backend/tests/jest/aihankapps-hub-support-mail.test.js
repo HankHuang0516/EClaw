@@ -12,6 +12,7 @@ const path = require('path');
 const request = require('./helpers/local-supertest');
 const mail = require('../../aihankapps-hub-support-mail');
 const { parse, headerText, htmlText } = require('../../aihankapps-hub-support-mail-parse');
+const { newWords } = require('../../aihankapps-hub-support-mail-new-words');
 const box = require('../../aihankapps-hub-feedback-inbox');
 const mailbox = require('../../aihankapps-hub-mailbox');
 const hub = require('../../aihankapps-hub');
@@ -237,34 +238,62 @@ describe('odd messages', () => {
         const filed = letter({ type: 'multipart/mixed; boundary=b', body: '--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n短短一句。\r\n--b\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\n' + 'QUFB'.repeat(500) });
         expect(read(filed, { size: filed.length + 9999 })).toMatchObject({ body: '短短一句。', partial: true, attachments: [{ type: 'image', count: 1 }] });
     });
-    test('built to be slow: no message takes more than 50 ms, whichever field is stuffed and with what', () => {
-        const LIMIT_MS = 50, KB = mail.BODY_MAX;
+    // How long a message takes depends on the machine; how that grows does not. Twice the filling takes about twice the time
+    // (2), or no more at all where a limit cuts it. A pattern that starts again from every position takes 4 times or more.
+    // The mask is left out where the text it reads is what grows: it stops at 4,000 characters, and its own test times it.
+    test('built to be slow: twice as much of anything never takes much more than twice the time', () => {
+        const GROWTH_MAX = 3, LOOK_MS = 25, ALWAYS_MS = 2000, KB = mail.BODY_MAX;      // under LOOK_MS at its full length: harmless whatever its growth
         const fill = (head, unit, tail = '', length = KB) => Buffer.from(head + unit.repeat(Math.ceil((length - head.length - tail.length) / unit.length)).slice(0, Math.max(0, length - head.length - tail.length)) + tail, 'latin1');
-        const slow = [], check = (name, raw) => {
-            let best = Infinity;                                       // the best of five: a busy machine is not a slow message
-            for (let n = 0; n < 5 && best > LIMIT_MS; n++) {
-                const began = process.hrtime.bigint(), cpu = process.cpuUsage();
-                read(raw, { size: raw.length + 1 });
-                const used = process.cpuUsage(cpu);
-                best = Math.min(best, Number(process.hrtime.bigint() - began) / 1e6, (used.user + used.system) / 1000);
+        const whole = raw => read(raw, { size: raw.length + 1 }), unmasked = raw => newWords(parse(raw).text);
+        const once = (raw, run) => {
+            const began = process.hrtime.bigint(), cpu = process.cpuUsage();
+            run(raw);
+            const used = process.cpuUsage(cpu);
+            return Math.min(Number(process.hrtime.bigint() - began) / 1e6, (used.user + used.system) / 1000);
+        };
+        const slow = [];
+        // make(part): the message with that part of its filling. The best of several, taken in turns: a busy machine is not a slow message.
+        const check = (name, make, run = whole) => {
+            if (slow.length >= 3) return;                                  // enough to know
+            const full = make(1);
+            let long = once(full, run), short = Infinity;
+            if (long < LOOK_MS) return;
+            const half = make(0.5);
+            for (let n = 0; n < 15; n++) {
+                short = Math.min(short, once(half, run));
+                long = Math.min(long, once(full, run));
+                if (long < LOOK_MS || (n >= 2 && long < ALWAYS_MS && long / short < GROWTH_MAX)) return;
+                if (long / short > GROWTH_MAX && (long > ALWAYS_MS || (n >= 1 && long > 10 * LOOK_MS && long / short > 1.5 * GROWTH_MAX))) break;
             }
-            if (best > LIMIT_MS) slow.push(name + ' ' + Math.round(best) + 'ms');
+            slow.push(name + ': ' + Math.round(short) + ' -> ' + Math.round(long) + ' ms');
         };
         const from = 'From: a <a@example.com>\r\n', units = [' ', '\t', ' \t', 'a', '1', '-', '_', '=', '"', '\\', '\\"', '<', '>', '(', ',', ';', ':', '@', '.', '*', '&', '?', '=?', '=?utf-8?B?', '=?utf-8?B?5Lit?= ', 'a@b.c, ', 'a <', '" <', ' "', '; name', '; a=', '; a="', '\xa0', '\xe7\x8e\x8b', '\xe4\xb8\x8a', '1 ', 'a ', '> ', 'On ', 'From: '];
-        // Each header on its own, short (6 KB, the size that stopped the first version) and long, open-ended and closed.
+        // Each header on its own, as long as a value may be (2,000 characters: that stopped the first version) and far longer, open-ended and closed.
         for (const field of ['From', 'Reply-To', 'Cc', 'Subject', 'Message-ID', 'Date', 'Content-Type', 'Content-Disposition', 'Content-Transfer-Encoding', 'Auto-Submitted', 'Precedence', 'List-Id', 'X-Other']) {
-            for (const unit of units) for (const length of [6 * 1024, 60 * 1024]) {
-                for (const [start, tail] of [['', ''], ['a', 'a'], ['"', '" <a@example.com>'], ['text/plain; name', '=x']]) check(field + ' ' + JSON.stringify([start, unit, tail, length]), fill((field === 'From' ? '' : from) + field + ': ' + start, unit, tail + '\r\n\r\nhi', length));
+            for (const unit of units) for (const length of [1950, 60 * 1024]) {
+                for (const [start, tail] of [['', ''], ['a', 'a'], ['"', '" <a@example.com>'], ['text/plain; name', '=x']]) {
+                    const head = (field === 'From' ? '' : from) + field + ': ' + start, end = tail + '\r\n\r\nhi';
+                    check(field + ' ' + JSON.stringify([start, unit, tail, length]), part => fill(head, unit, end, head.length + end.length + length * part));
+                }
             }
         }
-        const crowd = letter => Array.from({ length: 10 }, (_, n) => 'a '.repeat(20 + n) + '<' + 'a'.repeat(60 + n) + letter + '@' + 'a'.repeat(40) + '.com>').join(', ');
-        for (const unit of ['1-', 'a ', 'a']) for (const rest of ['\n> x\n\n', '%E6 ']) check('a crowd and ' + unit + rest, fill('From: ' + crowd('b') + '\r\nReply-To: ' + crowd('c') + '\r\nTo: ' + crowd('d') + '\r\nCc: ' + crowd('e') + '\r\nSender: ' + crowd('f') + '\r\nContent-Type: text/html\r\n\r\n' + unit.repeat(3990 / unit.length) + '\n', rest));
+        // Many people with long names, and a text made of the same letters. Each of the three is doubled on its own, and the text
+        // together with the rest: work done on the whole text again for every line of the rest shows only there.
+        const crowd = (letter, size) => Array.from({ length: size }, (_, n) => 'a '.repeat(20 + n) + '<' + 'a'.repeat(60 + n) + letter + '@' + 'a'.repeat(40) + '.com>').join(', ');
+        const crowded = (size, text, rest, length) => fill('From: ' + crowd('b', size) + '\r\nReply-To: ' + crowd('c', size) + '\r\nTo: ' + crowd('d', size) + '\r\nCc: ' + crowd('e', size) + '\r\nSender: ' + crowd('f', size) + '\r\nContent-Type: text/html\r\n\r\n' + text + '\n', rest, '', length);
+        for (const unit of ['1-', 'a ', 'a']) for (const rest of ['\n> x\n\n', '%E6 ']) {
+            const text = unit.repeat(3990 / unit.length), name = 'a crowd and ' + unit + rest;
+            check(name + ', the rest', part => crowded(10, text, rest, KB * part));
+            check(name + ', the people', part => crowded(10 * part, text, rest));
+            check(name + ', both', part => crowded(10, text.slice(0, 3990 * part), rest, KB * part), unmasked);
+            check(name + ', the text', part => crowded(10, text.slice(0, 3990 * part), rest), unmasked);
+        }
         // The body, as text, as HTML and inside parts.
         const html = from + 'Content-Type: text/html\r\n\r\n', mixed = from + 'Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n', bodies = [...units, '\n', '\r\n', '\n\n', '\n ', '\n> ', '\n--', '\n-- \n', '\nThanks\n', '\nOn a\n', '\nFrom', '\nDate:\n', '\r\n--b\r\n',
             '<style', '<style>', '<!--', '<a href="', '<blockquote>', '</blockquote>', '<p>', '<br> ', '<td>', '&#x41;', '&a', '=\n', '=4', 'wrote: ', '\xe5\xaf\xab\xe9\x81\x93', '\xe6\x95\xac\xe4\xb8\x8a', 'Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\n'];
         for (const unit of bodies) for (const [name, head] of [['text', from + '\r\n'], ['utf8', from + 'Content-Type: text/plain; charset=utf-8\r\n\r\n'], ['big5', from + 'Content-Type: text/plain; charset=big5\r\n\r\n'], ['html', html], ['qp', from + 'Content-Transfer-Encoding: quoted-printable\r\n\r\n'], ['base64', from + 'Content-Transfer-Encoding: base64\r\n\r\n'],
-            ['part', mixed + 'Content-Type: text/html\r\n\r\n'], ['heads', mixed], ['raw', '']]) check(name + ' ' + JSON.stringify(unit), fill(head, unit));
-        for (const field of ['name="', 'boundary="', 'boundary=', 'charset=', 'name*0=']) for (const unit of units) check(field + JSON.stringify(unit), fill(from + 'Content-Type: multipart/mixed; ' + field, unit, '"\r\n\r\nhi', 6 * 1024));
+            ['part', mixed + 'Content-Type: text/html\r\n\r\n'], ['heads', mixed], ['raw', '']]) check(name + ' ' + JSON.stringify(unit), part => fill(head, unit, '', head.length + (KB - head.length) * part));
+        for (const field of ['name="', 'boundary="', 'boundary=', 'charset=', 'name*0=']) for (const unit of units) check(field + JSON.stringify(unit), part => fill(from + 'Content-Type: multipart/mixed; ' + field, unit, '"\r\n\r\nhi', 1900 * part));
         expect(slow).toEqual([]);
     }, 120000);
     test('htmlText ends at a tag that never closes; parse answers null without a mail header', () => {
