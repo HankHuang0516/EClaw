@@ -30,6 +30,7 @@ const path = require('path');
 const { runInterview, getProbeList } = require('./bot-interview');
 const safeEqual = require('./safe-equal');
 const { newContractId } = require('./entity-id');
+const { isRentedOut } = require('./lib/rental-view');
 const { detectFamily } = require('./pricing-advisor');
 
 const pool = new Pool({
@@ -1584,16 +1585,23 @@ async function removeRentalEntity(devices, { renterDeviceId, contractId }, helpe
 }
 
 /**
+ * The owner's entity is the owner's again: without the rental and without the
+ * last thing it said to the renter.
+ */
+function endLeasedOut(entity) {
+    if (isRentedOut(entity)) entity.message = '';
+    entity.rental_status = null;
+    entity.rental_contract_id = null;
+}
+
+/**
  * Clear the leased_out status on the owner's entity (contract end).
  */
 function clearOwnerEntityLeasedOut(devices, { ownerDeviceId, ownerEntityId }) {
     const device = devices[ownerDeviceId];
     if (!device) return;
     const entity = device.entities[ownerEntityId];
-    if (!entity) return;
-
-    entity.rental_status = null;
-    entity.rental_contract_id = null;
+    if (entity) endLeasedOut(entity);
 }
 
 /**
@@ -1705,8 +1713,7 @@ async function reconcileRentalEntities(devices, helpers) {
                 const res = await pool.query(`SELECT status FROM rental_contracts WHERE id = $1`, [entity.rental_contract_id]);
                 const status = res.rows[0]?.status;
                 if (!status || !ACTIVE.includes(status)) {
-                    entity.rental_status = null;
-                    entity.rental_contract_id = null;
+                    endLeasedOut(entity);
                     if (helpers?.saveDeviceData) await helpers.saveDeviceData(deviceId, device);
                     result.reconciled++;
                 }

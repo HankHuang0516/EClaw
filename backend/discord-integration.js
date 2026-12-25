@@ -14,6 +14,7 @@
 
 const express = require('express');
 const crypto = require('crypto');
+const { ownerMessage } = require('./lib/rental-view');
 
 // ── Ed25519 signature verification ──────────────────────────────────────────
 // Discord signs every interaction request; reject anything that fails.
@@ -283,7 +284,7 @@ module.exports = function discordIntegration(devices, { db, authMiddleware, serv
                 const stateEmoji = { 'IDLE': '😊', 'BUSY': '💼', 'SLEEPING': '😴' };
                 const embed = {
                     title: entity.name || `Entity ${eId}`,
-                    description: entity.message || '_No recent message_',
+                    description: ownerMessage(entity) || '_No recent message_',
                     color: entity.state === 'IDLE' ? 0x6C63FF : entity.state === 'BUSY' ? 0xFFA000 : 0x607D8B,
                     fields: [
                         { name: 'State', value: `${stateEmoji[entity.state] || '🤖'} ${entity.state || 'IDLE'}`, inline: true },

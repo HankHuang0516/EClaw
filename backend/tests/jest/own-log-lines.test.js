@@ -203,7 +203,7 @@ describe('POST /api/transform', () => {
             ['org_forward', superior, LONG],
             ['org_forward_fallback', none, LONG],
             ['org_forward_skip', superior, 'ok thanks'],
-        ])('%s names the text of its own reply and not of a reply to the renter', async (category, chart, message) => {
+        ])('%s names the text of its own reply; a reply to the renter is not forwarded', async (category, chart, message) => {
             jest.spyOn(orgChart, 'getOrgChart').mockResolvedValue(chart);
             const reply = async text => {
                 const { status } = await request(server).post('/api/channel/message').set('Host', 'localhost')
@@ -215,8 +215,7 @@ describe('POST /api/transform', () => {
             expect(forwarded(category)).toEqual([expect.stringContaining(message.slice(0, 40))]);
             entity.rental_status = 'leased_out';
             await reply(`${message} 2`);
-            expect(forwarded(category)[1]).toContain(RENTAL_REPLY);
-            expect(forwarded(category)[1]).not.toContain(message.slice(0, 9));
+            expect(forwarded(category)).toHaveLength(1);
         });
     });
 });
