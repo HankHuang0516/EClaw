@@ -1,5 +1,5 @@
 // ============================================
-// E-Claw AI Chat Widget
+// EClawbot AI Chat Widget
 // Floating chat button + expandable panel
 // Loaded on all authenticated portal pages
 // ============================================
@@ -326,7 +326,7 @@
             <div class="ai-chat-header">
                 <div class="ai-chat-header-left">
                     <span class="ai-chat-header-icon">\u{1F916}</span>
-                    <span class="ai-chat-header-title">E-Claw AI</span>
+                    <span class="ai-chat-header-title">EClawbot AI</span>
                 </div>
                 <div class="ai-chat-header-right">
                     <button class="ai-chat-resize-toggle-btn" type="button" aria-pressed="true" title="Disable window resizing" aria-label="Disable window resizing">
@@ -550,7 +550,7 @@
             container.innerHTML = `
                 <div class="ai-chat-welcome">
                     <div class="ai-chat-welcome-icon">\u{1F99E}</div>
-                    <div class="ai-chat-welcome-text">Hi! I'm E-Claw AI. Ask me anything about the platform.</div>
+                    <div class="ai-chat-welcome-text">Hi! I'm EClawbot AI. Ask me anything about the platform.</div>
                 </div>`;
             return;
         }

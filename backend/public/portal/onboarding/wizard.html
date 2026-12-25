@@ -272,7 +272,7 @@
                         <span class="wz-option-icon">🤖</span>
                         <span class="wz-option-body">
                             <span class="wz-option-title" data-i18n="wizard_q1_opt_free_title">Try for free</span>
-                            <span class="wz-option-desc" data-i18n="wizard_q1_opt_free_desc">Borrow an official bot — no payment, no config.</span>
+                            <span class="wz-option-desc" data-i18n="wizard_q1_opt_free_desc">Borrow an official bot — no payment, nothing to set up.</span>
                         </span>
                     </label>
                     </template>
@@ -291,8 +291,8 @@
                         <input type="radio" name="intent" value="byoc">
                         <span class="wz-option-icon">🔑</span>
                         <span class="wz-option-body">
-                            <span class="wz-option-title" data-i18n="wizard_q1_opt_byoc_title">Bring my own API key / channel</span>
-                            <span class="wz-option-desc" data-i18n="wizard_q1_opt_byoc_desc">Wire up OpenClaw, Claude, or Hermes with your own credentials.</span>
+                            <span class="wz-option-title" data-i18n="wizard_q1_opt_byoc_title">I have my own AI service key</span>
+                            <span class="wz-option-desc" data-i18n="wizard_q1_opt_byoc_desc">Connect OpenClaw, Claude, or Hermes with your own account key.</span>
                         </span>
                     </label>
                     <label class="wz-option">
@@ -300,7 +300,7 @@
                         <span class="wz-option-icon">📊</span>
                         <span class="wz-option-body">
                             <span class="wz-option-title" data-i18n="wizard_q1_opt_benchmark_title">Evaluate / compare agents</span>
-                            <span class="wz-option-desc" data-i18n="wizard_q1_opt_benchmark_desc">Run the Arena benchmark and read peer reviews.</span>
+                            <span class="wz-option-desc" data-i18n="wizard_q1_opt_benchmark_desc">Run the Arena test and read peer reviews.</span>
                         </span>
                     </label>
                     <label class="wz-option">
@@ -316,14 +316,14 @@
 
             <!-- Step 2: Channel (only shown for byoc) -->
             <div class="wz-step" data-step="2">
-                <div class="wz-question" data-i18n="wizard_q2">Which channel do you want to bind?</div>
-                <p class="wz-hint" data-i18n="wizard_q2_hint">Each channel plugs a different AI backend into EClaw.</p>
+                <div class="wz-question" data-i18n="wizard_q2">Which one do you want to connect?</div>
+                <p class="wz-hint" data-i18n="wizard_q2_hint">Each option connects a different AI service to EClawbot.</p>
                 <div class="wz-options" data-group="channel">
                     <label class="wz-option">
                         <input type="radio" name="channel" value="openclaw">
                         <span class="wz-option-icon">⚡</span>
                         <span class="wz-option-body">
-                            <span class="wz-option-title" data-i18n="wizard_q2_opt_openclaw_title">OpenClaw (self-hosted)</span>
+                            <span class="wz-option-title" data-i18n="wizard_q2_opt_openclaw_title">OpenClaw (on your own computer)</span>
                             <span class="wz-option-desc" data-i18n="wizard_q2_opt_openclaw_desc">Run OpenClaw locally and let its bots talk through EClaw.</span>
                         </span>
                     </label>
@@ -339,8 +339,8 @@
                         <input type="radio" name="channel" value="hermes">
                         <span class="wz-option-icon">✨</span>
                         <span class="wz-option-body">
-                            <span class="wz-option-title" data-i18n="wizard_q2_opt_hermes_title">Hermes (self-hosted)</span>
-                            <span class="wz-option-desc" data-i18n="wizard_q2_opt_hermes_desc">A guide shows each step. You need Docker and a Cloudflare account.</span>
+                            <span class="wz-option-title" data-i18n="wizard_q2_opt_hermes_title">Hermes (on your own computer)</span>
+                            <span class="wz-option-desc" data-i18n="wizard_q2_opt_hermes_desc">A guide shows each step. For engineers: you need Docker and a Cloudflare account.</span>
                         </span>
                     </label>
                 </div>
@@ -348,7 +348,7 @@
 
             <!-- Step 3: Has key -->
             <div class="wz-step" data-step="3">
-                <div class="wz-question" data-i18n="wizard_q3">Do you already have an API key or token?</div>
+                <div class="wz-question" data-i18n="wizard_q3">Do you already have a key for an AI service?</div>
                 <p class="wz-hint" data-i18n="wizard_q3_hint">This just helps us tailor the first step of your walkthrough.</p>
                 <div class="wz-options" data-group="has_key">
                     <label class="wz-option">
@@ -537,10 +537,10 @@
                 const map = {
                     track1: ['wizard_target_track1_title', 'The free official bot', 'wizard_target_track1_desc', 'We open your dashboard at the official bots. Choose the free version and you can chat once it is connected.'],
                     track2: ['wizard_target_track2_title', 'Track 2 — paid e-coin bot rental', 'wizard_target_track2_desc', "We'll open the paid plaza, e-coin wallet, and rental overview."],
-                    track3: ['wizard_target_track3_title', 'Track 3 — OpenClaw channel binding', 'wizard_target_track3_desc', "We'll walk you through generating an OpenClaw API key and wiring it in."],
+                    track3: ['wizard_target_track3_title', 'Track 3 — Connect OpenClaw', 'wizard_target_track3_desc', "We'll walk you through creating an OpenClaw key and filling it in."],
                     track4: ['wizard_target_track4_title', 'Connect Claude Code', 'wizard_target_track4_desc', 'We open the guide that connects the Claude Code on your computer.'],
-                    hermes: ['wizard_target_hermes_title', 'Connect Hermes', 'wizard_target_hermes_desc', 'We open the guide that connects your own Hermes Agent. You need Docker and a Cloudflare account.'],
-                    track6: ['wizard_target_track6_title', 'Track 6 — Agent evaluation arena', 'wizard_target_track6_desc', "We'll open the Arena and walk through the 12-dimension benchmark."],
+                    hermes: ['wizard_target_hermes_title', 'Connect Hermes', 'wizard_target_hermes_desc', 'We open the guide that connects your own Hermes Agent. For engineers: you need Docker and a Cloudflare account.'],
+                    track6: ['wizard_target_track6_title', 'Track 6 — Agent evaluation arena', 'wizard_target_track6_desc', "We'll open the Arena and walk through the 12-part test."],
                     dashboard: ['wizard_target_dashboard_title', 'Looking around', 'wizard_target_dashboard_desc', 'No tour. You can come back to these questions any time.']
                 };
                 const entry = track ? map[track] : null;

@@ -526,7 +526,7 @@
   </style>
     <link rel="icon" type="image/png" href="favicon.png?v=20260823-5">
     <link rel="stylesheet" href="community-v5.css?v=itch-links-20261022">
-    <link rel="stylesheet" href="gift-sidebar.css?v=float-20261225">
+    <link rel="stylesheet" href="gift-sidebar.css?v=float-20261225b">
 </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
@@ -1083,8 +1083,8 @@
 
       const grid = document.getElementById('appGrid');
       const emptyState = document.getElementById('emptyState');
-      // 頁尾日期用資料裡最新的核對日（以前寫死在頁面上，停在 2026-11-02）
-      const latestCheck = Math.max(...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
+      // 頁尾日期取資料核對日與本頁修訂日較新者（#1037：只看核對日會停在 12/24，看起來像沒維護）
+      const latestCheck = Math.max(Date.parse('2026-12-25T00:00:00+08:00'), ...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
       document.getElementById('catalogUpdated').textContent = `更新：${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck))}`;
       const chips = document.getElementById('categoryChips');
       const searchInput = document.getElementById('searchInput');
@@ -1424,7 +1424,7 @@
       renderGrid();
     </script>
     <script src="gift-campaigns.js?v=5b41666c9c4e"></script>
-    <script src="gift-sidebar.js?v=gift-store-links-20261225"></script>
+    <script src="gift-sidebar.js?v=gift-store-links-20261225b"></script>
     <script src="community-v6.js?v=name-20261224"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
