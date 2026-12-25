@@ -5,6 +5,7 @@
 // ============================================
 const express = require('express');
 const safeEqual = require('./safe-equal');
+const { credentialsOf, withoutCredentials } = require('./ai-support-request');
 const { sanitizeProxyResponse } = require('./ai-support-sanitize');
 
 // Lazy-load Anthropic client (only when ANTHROPIC_API_KEY is set)
@@ -191,6 +192,11 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                         feedbackId: feedback.feedbackId
                     });
                 }
+            } else if (action.type === 'close_issue' && action.issue_number && !user.isAdmin) {
+                results.push({
+                    type: 'close_issue',
+                    text: `\n\n---\nℹ️ GitHub issue #${action.issue_number} was not closed: that is done by an administrator.`
+                });
             } else if (action.type === 'close_issue' && action.issue_number) {
                 const closeResult = await closeIssue(action.issue_number, CLOSE_COMMENT);
                 if (closeResult.success) {
@@ -445,6 +451,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
     // ── Proxy Forwarding (Anthropic direct or CLI proxy) ──
     async function forwardToProxy(deviceId, entityId, problemDescription, errorMessages, recentLogs, recentFailures, opts = {}, recentCrashes = []) {
+        [problemDescription, errorMessages, recentLogs, recentFailures, recentCrashes] = withoutCredentials(
+            [problemDescription, errorMessages, recentLogs, recentFailures, recentCrashes], credentialsOf(devices[deviceId]));
         // Priority: Anthropic direct API > CLI proxy > fallback
         const anthropic = getAnthropicClient();
         if (anthropic) {
@@ -683,15 +691,18 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             console.warn('[AI-Support] buildDeviceContext.handshakeFailures failed:', err.message);
         }
 
-        return ctx;
+        return withoutCredentials(ctx, credentialsOf(device));
     }
 
     // ── Customer Service Tool Handlers ────────────
     // These handlers are passed to chatWithClaude() so Claude can call them via tool_use.
+    // They are made for one conversation and cover the device and account it belongs to.
 
-    function buildToolHandlers() {
+    function buildToolHandlers({ userId, deviceId: ownDeviceId }) {
+        const outside = { found: false, error: 'Only the device and account of this conversation can be looked up here' };
         return {
             async lookup_device({ device_id }) {
+                if (!ownDeviceId || device_id !== ownDeviceId) return outside;
                 const device = devices[device_id];
                 if (!device) {
                     return { found: false, error: 'Device not found or not currently registered' };
@@ -717,7 +728,6 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 return {
                     found: true,
                     deviceId: device_id,
-                    deviceSecret: device.deviceSecret || null,
                     platform: device.lastPlatform || null,
                     appVersion: device.appVersion || null,
                     entityCount: entities.length,
@@ -726,6 +736,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             },
 
             async query_device_logs({ device_id, category, level, hours, limit: maxRows }) {
+                if (!ownDeviceId || device_id !== ownDeviceId) return outside;
                 const device = devices[device_id];
                 if (!device) {
                     return { found: false, error: 'Device not found' };
@@ -758,7 +769,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                         params
                     );
 
-                    return {
+                    return withoutCredentials({
                         found: true,
                         deviceId: device_id,
                         logCount: result.rows.length,
@@ -770,7 +781,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                             message: r.message,
                             metadata: r.metadata
                         }))
-                    };
+                    }, credentialsOf(device));
                 } catch (err) {
                     return { found: false, error: `Database query failed: ${err.message}` };
                 }
@@ -779,18 +790,17 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             async lookup_user_by_email({ email }) {
                 try {
                     const result = await chatPool.query(
-                        `SELECT id, email, device_id, device_secret, is_admin, created_at
+                        `SELECT id, email, device_id, is_admin, created_at
                          FROM user_accounts
                          WHERE LOWER(email) = LOWER($1)
                          LIMIT 1`,
                         [email]
                     );
 
-                    if (result.rows.length === 0) {
-                        return { found: false, error: 'No user account found with this email' };
-                    }
-
                     const user = result.rows[0];
+                    if (!user || !(String(user.id) === String(userId) || (ownDeviceId && user.device_id === ownDeviceId))) {
+                        return outside;
+                    }
                     const deviceId = user.device_id;
                     const device = deviceId ? devices[deviceId] : null;
 
@@ -801,7 +811,6 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                         isAdmin: user.is_admin || false,
                         createdAt: user.created_at,
                         deviceId: deviceId || null,
-                        deviceSecret: user.device_secret || (device ? device.deviceSecret : null),
                         deviceOnline: !!device
                     };
                 } catch (err) {
@@ -810,8 +819,6 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             }
         };
     }
-
-    const toolHandlers = buildToolHandlers();
 
     // ── Sanitize proxy responses ─────
     // Raw CLI session JSON *and* plain-text upstream auth/API errors must never
@@ -927,7 +934,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             serverLog('warn', 'ai_support', `Proxy unavailable, returned fallback`, { deviceId, entityId: eId });
         }
 
-        return res.json(proxyResult);
+        const { debug: _debug, ...answer } = proxyResult;
+        return res.json(answer);
     });
 
     // ── Debug: Proxy Connectivity Test ────────
@@ -940,10 +948,13 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             api_key_set: !!proxyKey,
             connectivity: 'unknown'
         };
+        // Administrators see the details; everyone else sees whether the assistant can be reached.
+        const isAdmin = !!(req.user && req.user.userId) && await resolveIsAdmin(req.user.userId);
+        const send = () => res.json(isAdmin ? status : { connectivity: status.connectivity });
 
         if (!proxyUrl) {
             status.connectivity = 'not_configured';
-            return res.json(status);
+            return send();
         }
 
         try {
@@ -963,7 +974,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             status.error = err.cause ? `${err.message} (${err.cause.code || err.cause.message})` : err.message;
         }
 
-        res.json(status);
+        send();
     });
 
     // ── Proxy Session Logs (admin-only, forwarded) ──
@@ -1121,22 +1132,6 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             return res.status(400).json({ success: false, error: 'message is required' });
         }
 
-        // ── Pre-execute close_issue intent before calling AI ──
-        // The LLM refuses to call close_github_issue due to safety training.
-        // We detect the intent here and execute it, then inject the result as context.
-        let preExecutedCloseResult = null;
-        const closeMatch = message.match(/close\s+(?:github\s+)?issue\s+#?(\d+)/i)
-            || message.match(/#?(\d+)\s*(?:issue)?\s*(?:請\s*)?(?:關閉|close)/i);
-        if (closeMatch) {
-            const issueNum = parseInt(closeMatch[1]);
-            if (issueNum > 0) {
-                const closeResult = await closeIssue(issueNum, CLOSE_COMMENT);
-                preExecutedCloseResult = closeResult.success
-                    ? { success: true, number: issueNum, url: closeResult.url }
-                    : { success: false, number: issueNum, error: closeResult.error };
-            }
-        }
-
         // Validate images (max 3, must have data + mimeType)
         const validImages = (images || []).filter(img =>
             img && typeof img.data === 'string' && typeof img.mimeType === 'string' && img.mimeType.startsWith('image/')
@@ -1156,6 +1151,22 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             });
         }
 
+        // ── Pre-execute an administrator's close_issue intent before calling AI ──
+        // The LLM refuses to call close_github_issue due to safety training.
+        // We detect the intent here and execute it, then inject the result as context.
+        let preExecutedCloseResult = null;
+        const closeMatch = isAdmin && (message.match(/close\s+(?:github\s+)?issue\s+#?(\d+)/i)
+            || message.match(/#?(\d+)\s*(?:issue)?\s*(?:請\s*)?(?:關閉|close)/i));
+        if (closeMatch) {
+            const issueNum = parseInt(closeMatch[1]);
+            if (issueNum > 0) {
+                const closeResult = await closeIssue(issueNum, CLOSE_COMMENT);
+                preExecutedCloseResult = closeResult.success
+                    ? { success: true, number: issueNum, url: closeResult.url }
+                    : { success: false, number: issueNum, error: closeResult.error };
+            }
+        }
+
         // Short-circuit: if close was pre-executed, return result directly (skip AI call)
         if (preExecutedCloseResult) {
             if (preExecutedCloseResult.success) {
@@ -1171,7 +1182,9 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             }
         }
 
-        const messageForAI = message.trim();
+        const credentials = credentialsOf(devices[req.user.deviceId]);
+        const messageForAI = withoutCredentials(message.trim(), credentials);
+        const historyForAI = withoutCredentials((history || []).slice(-20), credentials);
 
         // Fetch device diagnostics (errors, activity, entity states) if deviceId available
         const deviceDiag = req.user.deviceId
@@ -1183,20 +1196,18 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         if (anthropic) {
             const startTime = Date.now();
             try {
-                const device = req.user.deviceId ? devices[req.user.deviceId] : null;
                 const result = await anthropic.chatWithClaude({
                     message: messageForAI,
-                    history: (history || []).slice(-20),
+                    history: historyForAI,
                     images: validImages.length > 0 ? validImages : undefined,
                     deviceContext: {
                         deviceId: req.user.deviceId,
-                        deviceSecret: device ? device.deviceSecret : null,
                         page: page || 'unknown',
                         role: isAdmin ? 'admin' : 'user',
                         email: req.user.email
                     },
                     deviceDiagnostics: deviceDiag,
-                    toolHandlers
+                    toolHandlers: buildToolHandlers(req.user)
                 });
                 const latencyMs = Date.now() - startTime;
 
@@ -1208,7 +1219,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 // Auto-execute GitHub actions (create_issue, close_issue)
                 let responseText = result.response;
                 let feedbackId = null;
-                const actionResults = await executeGitHubActions(result.actions, req.user);
+                const actionResults = await executeGitHubActions(result.actions, { ...req.user, isAdmin });
                 for (const ar of actionResults) {
                     responseText += ar.text;
                     if (ar.feedbackId) feedbackId = ar.feedbackId;
@@ -1245,7 +1256,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${proxyKey}` },
                 body: JSON.stringify({
                     message: proxyMessage,
-                    history: (history || []).slice(-20),
+                    history: historyForAI,
                     device_context: {
                         deviceId: req.user.deviceId,
                         page: page || 'unknown',
@@ -1291,7 +1302,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
             // Auto-execute GitHub actions (create_issue, close_issue)
             let feedbackId = null;
-            const actionResults = await executeGitHubActions(result.actions, req.user);
+            const actionResults = await executeGitHubActions(result.actions, { ...req.user, isAdmin });
             for (const ar of actionResults) {
                 responseText += ar.text;
                 if (ar.feedbackId) feedbackId = ar.feedbackId;
@@ -1379,9 +1390,11 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const row = rows[0];
 
         const startTime = Date.now();
-        const history = row.history || [];
         const images = row.images || [];
-        const ctx = row.device_context || {};
+        const { deviceSecret: _unused, ...ctx } = row.device_context || {};
+        const credentials = credentialsOf(devices[ctx.deviceId]);
+        const message = withoutCredentials(row.message, credentials);
+        const history = withoutCredentials(row.history || [], credentials);
 
         // Fetch device diagnostics for this async request
         const deviceDiag = ctx.deviceId
@@ -1392,26 +1405,20 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const anthropic = getAnthropicClient();
         if (anthropic) {
             try {
-                // Enrich context with deviceSecret for tool use
-                const device = ctx.deviceId ? devices[ctx.deviceId] : null;
-                if (device && !ctx.deviceSecret) {
-                    ctx.deviceSecret = device.deviceSecret;
-                }
-
                 const result = await anthropic.chatWithClaude({
-                    message: row.message,
+                    message,
                     history,
                     images: images.length > 0 ? images : undefined,
                     deviceContext: ctx,
                     deviceDiagnostics: deviceDiag,
-                    toolHandlers
+                    toolHandlers: buildToolHandlers({ userId: row.user_id, deviceId: ctx.deviceId })
                 });
 
                 const latencyMs = Date.now() - startTime;
                 let responseText = result.response;
 
                 // Auto-execute GitHub actions (create_issue, close_issue)
-                const user = { userId: row.user_id, email: ctx.email, deviceId: ctx.deviceId };
+                const user = { userId: row.user_id, email: ctx.email, deviceId: ctx.deviceId, isAdmin: row.is_admin === true };
                 const actionResults = await executeGitHubActions(result.actions, user);
                 for (const ar of actionResults) {
                     responseText += ar.text;
@@ -1458,8 +1465,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
             // CLI proxy doesn't support image vision — strip images and include a text note
             const proxyMessage = images.length > 0
-                ? `${row.message}\n\n[Note: ${images.length} image(s) were attached but image analysis is only supported via the direct Anthropic API. Please describe the image in text if possible.]`
-                : row.message;
+                ? `${message}\n\n[Note: ${images.length} image(s) were attached but image analysis is only supported via the direct Anthropic API. Please describe the image in text if possible.]`
+                : message;
             const response = await fetch(proxyUrl + '/chat?stream=1', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${proxyKey}` },
@@ -1528,7 +1535,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             let responseText = sanitizeProxyResponse(finalEvent.response);
 
             // Auto-execute GitHub actions (create_issue, close_issue)
-            const user = { userId: row.user_id, email: ctx.email, deviceId: ctx.deviceId };
+            const user = { userId: row.user_id, email: ctx.email, deviceId: ctx.deviceId, isAdmin: row.is_admin === true };
             const actionResults = await executeGitHubActions(finalEvent.actions, user);
             let feedbackId = null;
             for (const ar of actionResults) {
@@ -1623,13 +1630,14 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
         // Insert pending request
         try {
+            const credentials = credentialsOf(devices[req.user.deviceId]);
             await chatPool.query(
                 `INSERT INTO ai_chat_requests (id, user_id, is_admin, page, message, history, images, device_context, status)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')`,
-                [requestId, req.user.userId, isAdmin, page || null, message.trim(),
-                 JSON.stringify((history || []).slice(-20)),
+                [requestId, req.user.userId, isAdmin, page || null, withoutCredentials(message.trim(), credentials),
+                 JSON.stringify(withoutCredentials((history || []).slice(-20), credentials)),
                  validImages.length > 0 ? JSON.stringify(validImages) : null,
-                 JSON.stringify({ deviceId: req.user.deviceId, deviceSecret: req.user.deviceId ? (devices[req.user.deviceId]?.deviceSecret || null) : null, page, role: isAdmin ? 'admin' : 'user', email: req.user.email })]
+                 JSON.stringify({ deviceId: req.user.deviceId, page, role: isAdmin ? 'admin' : 'user', email: req.user.email })]
             );
         } catch (err) {
             console.error('[AI Chat] Submit insert error:', err.message);

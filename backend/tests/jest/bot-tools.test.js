@@ -153,8 +153,13 @@ let app;
 
 const post = (path) => request(app).post(path).set('Host', 'localhost');
 
-beforeAll(() => {
+beforeAll(async () => {
     app = require('../../index');
+    const { devices } = require('../../index');
+    await post('/api/device/register').send({ deviceId: 'test', deviceSecret: 'secret', entityId: 0 });
+    Object.assign(devices.test.entities[0], { isBound: true, botSecret: 'secret' });
+    devices.test.entities[3] = { isBound: true, botSecret: 'secret-of-3' };
+    devices.test.entities[4] = { isBound: false, botSecret: 'secret-of-4' };
 });
 
 afterAll(async () => {
@@ -412,5 +417,58 @@ describe('GET /api/bot/web-image-search', () => {
         const res = await get('/api/bot/web-image-search?q=test&deviceId=test&botSecret=secret');
         // Should pass auth validation (will get 501 without PEXELS_API_KEY)
         expect(res.status).not.toBe(400);
+    });
+});
+
+// ════════════════════════════════════════════════════════════════
+// Credentials — the same for every route in bot-tools.js
+// ════════════════════════════════════════════════════════════════
+describe('bot tools: credentials', () => {
+    const realFetch = global.fetch;
+    const saved = Object.fromEntries(['GITHUB_TOKEN', 'GITHUB_REPO', 'PEXELS_API_KEY'].map(k => [k, process.env[k]]));
+    beforeEach(() => {
+        Object.assign(process.env, { GITHUB_TOKEN: 'synthetic', GITHUB_REPO: 'example/example', PEXELS_API_KEY: 'synthetic' });
+        global.fetch = jest.fn(async () => ({ ok: true, status: 201, headers: new Map(), text: async () => '',
+            json: async () => ({ number: 7, html_url: 'https://github.test/7', title: 'T', photos: [] }) }));
+    });
+    afterEach(() => {
+        global.fetch = realFetch;
+        for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    });
+    const q = c => new URLSearchParams(c).toString();
+    const routes = {
+        'web-search': c => get(`/api/bot/web-search?q=credentials&${q(c)}`),
+        'web-fetch': c => get(`/api/bot/web-fetch?url=ftp://example.test&${q(c)}`), // refused as a URL once the caller is known
+        'web-image-search': c => get(`/api/bot/web-image-search?q=credentials&${q(c)}`),
+        'github-issue': c => post('/api/bot/github-issue').send({ title: 'T', ...c }),
+        'audit-log': c => post('/api/bot/audit-log').send({ type: 'general', findings: [], ...c }),
+    };
+    const known = { 'web-search': 200, 'web-fetch': 400, 'web-image-search': 200, 'github-issue': 200, 'audit-log': 200 };
+
+    it.each(Object.keys(routes))('%s answers 403 when they do not match', async name => {
+        for (const c of [{ deviceId: 'test', botSecret: 'other' }, { deviceId: 'test', botSecret: 'secret-of-4', entityId: 4 },
+            { deviceId: 'no-such-device', botSecret: 'secret' }, { deviceId: '__proto__', botSecret: 'secret' }]) {
+            const res = await routes[name](c);
+            expect([res.status, res.body]).toEqual([403, { error: 'Invalid credentials' }]);
+        }
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each(Object.keys(routes))('%s takes the bot of any slot, with or without entityId', async name => {
+        for (const c of [{ entityId: 3 }, {}, { entityId: 0 }]) {
+            expect((await routes[name]({ deviceId: 'test', botSecret: 'secret-of-3', ...c })).status).toBe(known[name]);
+        }
+    });
+
+    it('the owner may use deviceSecret on the POST routes; it has to match as well', async () => {
+        for (const name of ['github-issue', 'audit-log']) {
+            expect((await routes[name]({ deviceId: 'test', deviceSecret: 'secret' })).status).toBe(200);
+            expect((await routes[name]({ deviceId: 'test', deviceSecret: 'other' })).status).toBe(403);
+        }
+    });
+
+    it('a finding is filed under the entity that sent it', async () => {
+        const res = await routes['audit-log']({ deviceId: 'test', botSecret: 'secret-of-3', entityId: 0 });
+        expect(res.body.audit.noteContent).toContain('**Entity:** #3');
     });
 });

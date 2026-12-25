@@ -2979,6 +2979,14 @@ app.use('/api/docs', apiDocs.router);
 // ============================================
 const botTools = require('./bot-tools');
 app.use('/api/bot', botTools.router);
+// A bot by its botSecret (entityId may be left out), or the device owner by deviceSecret where the route takes one.
+botTools.setCallerCheck(({ deviceId, botSecret, deviceSecret, entityId }) => {
+    const device = Object.hasOwn(devices, deviceId) ? devices[deviceId] : null;
+    if (!device) return null;
+    const bot = botSecret ? resolveBotSecretEntity(device, botSecret, entityId) : -1;
+    if (bot >= 0) return bot;
+    return deviceSecret && safeEqual(device.deviceSecret, deviceSecret) ? parseInt(entityId, 10) || 0 : null;
+});
 
 // ============================================
 // GOOGLE PLAY INTEGRITY — Android anti-abuse signal bridge
@@ -22657,13 +22665,13 @@ const discordModule = require('./discord-integration')(devices, {
 });
 app.use('/api/discord', discordModule.router);
 
-// Close GitHub issue (device-authenticated)
-app.patch('/api/github/issues/:number', async (req, res) => {
-    const { deviceId, deviceSecret } = req.body;
-    const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-    }
+// Close GitHub issue (administrator device, or an administrator's portal session)
+app.patch('/api/github/issues/:number', (req, res, next) => {
+    const gate = requireAdmin(req);
+    if (gate.ok) return next();
+    if (req.user && req.user.userId) return adminCheck(req, res, next);
+    res.status(gate.status).json({ success: false, error: gate.error });
+}, async (req, res) => {
     const issueNumber = parseInt(req.params.number);
     if (isNaN(issueNumber)) {
         return res.status(400).json({ success: false, error: 'Invalid issue number' });

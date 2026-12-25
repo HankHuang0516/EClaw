@@ -113,10 +113,10 @@ describe('AI assistant actions', () => {
             updateFeedback: jest.fn(async () => true),
             createGithubIssue: real.createGithubIssue
         };
-        const pool = { query: jest.fn(async () => ({ rows: [], rowCount: 0 })) };
+        const pool = { query: jest.fn(async sql => ({ rows: /is_admin FROM user_accounts/.test(sql) ? [{ is_admin: true }] : [], rowCount: 0 })) };
         const app = express();
         app.use(express.json());
-        app.use((req, _res, next) => { req.user = { userId: 'u1', email: 'someone@example.com', deviceId: req.get('x-no-device') ? null : DEVICE }; next(); });
+        app.use((req, _res, next) => { req.user = { userId: req.get('x-admin') ? '00000000-0000-4000-8000-000000000001' : 'u1', email: 'someone@example.com', deviceId: req.get('x-no-device') ? null : DEVICE }; next(); });
         const made = require('../../ai-support')({ [DEVICE]: { deviceSecret: SECRET, entities: {}, appVersion: '1.0.96' } }, pool,
             { serverLog: () => {}, getWebhookFixInstructions: () => '', feedbackModule });
         app.use('/', made.router || made);
@@ -144,7 +144,7 @@ describe('AI assistant actions', () => {
 
     it('closes an issue with a fixed sentence', async () => {
         const { app } = client([{ type: 'close_issue', issue_number: 9, comment: '王小明 someone@example.com' }]);
-        const res = await require('supertest')(app).post('/chat').send({ message: 'done with it' });
+        const res = await require('supertest')(app).post('/chat').set('x-admin', '1').send({ message: 'done with it' });
         expect(res.status).toBe(200);
         const comments = github().filter(p => p.url.endsWith('/issues/9/comments'));
         expect(comments).toHaveLength(1);
@@ -158,7 +158,9 @@ describe('POST /api/bot/github-issue', () => {
         const express = require('express');
         const app = express();
         app.use(express.json());
-        app.use('/', require('../../bot-tools').router);
+        const botTools = require('../../bot-tools');
+        botTools.setCallerCheck(({ deviceId, botSecret }) => (deviceId === DEVICE && botSecret === SECRET ? 0 : null));
+        app.use('/', botTools.router);
         const res = await require('supertest')(app).post('/github-issue').send({
             deviceId: DEVICE, botSecret: SECRET, title: 'Stale skill someone@example.com',
             body: `Broken link in the skill template\nmail someone@example.com tel 0912-345-678 LINE: line_friend_01 device ${DEVICE} key ${SECRET}`
