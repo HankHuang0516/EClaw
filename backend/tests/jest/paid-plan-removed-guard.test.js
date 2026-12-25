@@ -102,4 +102,27 @@ describe('#1049 paid plan removed guard', () => {
         // Verification of existing purchases stays (old versions must not break).
         expect(billing).toContain('verifyGoogleSubscription');
     });
+
+    test('Mac 19:47 four spots: no monthly card / maintenance / card-pay dialog', () => {
+        const layout = read('app/src/main/res/layout/activity_official_borrow.xml');
+        expect(layout).not.toContain('cardPersonal');
+        expect(layout).not.toContain('monthly_version');
+        const borrow = read('app/src/main/java/com/hank/clawlive/OfficialBorrowActivity.kt');
+        expect(borrow).not.toContain('btnBindPersonal');
+        expect(borrow).not.toContain('launchBorrowPurchaseFlow');
+        const settings = read('backend/public/portal/settings.html');
+        expect(settings).not.toContain('maintenance_payment');
+        expect(settings).not.toContain('freeSection');
+        // Cancel-subscription program kept, hidden unless still subscribed.
+        expect(settings).toContain('cancelSubscription');
+        expect(settings).toContain('id="cancelSubCard" style="display:none"');
+        const dash = read('backend/public/portal/dashboard.html');
+        expect(dash).not.toContain('borrowPersonalOption');
+        expect(dash).not.toContain('tappayDialog');
+        expect(dash).not.toContain('maintenance_payment_title');
+        expect(dash).not.toContain('Buy Monthly Plan');
+        // Free borrow stays.
+        expect(dash).toContain('btnBindFree');
+        expect(layout).toContain('btnBindFree');
+    });
 });

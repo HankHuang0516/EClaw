@@ -1,6 +1,5 @@
 package com.hank.clawlive
 
-import android.graphics.Paint
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageButton
@@ -19,7 +18,6 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
-import com.hank.clawlive.billing.BillingManager
 import com.hank.clawlive.data.local.DeviceManager
 import com.hank.clawlive.data.local.LayoutPreferences
 import com.hank.clawlive.ui.EntityChipHelper
@@ -38,7 +36,6 @@ class OfficialBorrowActivity : AppCompatActivity() {
     private val api = NetworkModule.api
     private val deviceManager by lazy { DeviceManager.getInstance(this) }
     private val layoutPrefs by lazy { LayoutPreferences.getInstance(this) }
-    private val billingManager by lazy { BillingManager.getInstance(this) }
 
     private lateinit var chipGroupEntity: ChipGroup
     private var entityChips: Map<Int, Chip> = emptyMap()
@@ -46,11 +43,7 @@ class OfficialBorrowActivity : AppCompatActivity() {
     private lateinit var progressLoading: ProgressBar
     private lateinit var tvLoadingStatus: TextView
     private lateinit var btnBindFree: MaterialButton
-    private lateinit var btnBindPersonal: MaterialButton
-    private lateinit var tvAvailability: TextView
-    private lateinit var tvPersonalPrice: TextView
     private lateinit var cardFree: View
-    private lateinit var cardPersonal: View
 
     private lateinit var rgFreeBots: RadioGroup
     private lateinit var tvSelectBotLabel: TextView
@@ -59,7 +52,6 @@ class OfficialBorrowActivity : AppCompatActivity() {
     private var selectedFreeBotId: String? = null
     private var freeBotsList: List<FreeBotInfo> = emptyList()
     private var borrowStatus: OfficialBorrowStatusResponse? = null
-    private var pendingBindEntityId: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,14 +67,6 @@ class OfficialBorrowActivity : AppCompatActivity() {
         super.onResume()
         TelemetryHelper.trackPageView(this, "official_borrow")
         RecordingIndicatorHelper.attach(this)
-        billingManager.refreshState()
-
-        // After purchase completes, add paid slot and bind
-        val entityId = pendingBindEntityId
-        if (entityId != null && billingManager.subscriptionState.value.hasBorrowSubscription) {
-            pendingBindEntityId = null
-            addPaidSlotAndBind(entityId)
-        }
     }
 
     override fun onPause() {
@@ -108,11 +92,7 @@ class OfficialBorrowActivity : AppCompatActivity() {
         progressLoading = findViewById(R.id.progressLoading)
         tvLoadingStatus = findViewById(R.id.tvLoadingStatus)
         btnBindFree = findViewById(R.id.btnBindFree)
-        btnBindPersonal = findViewById(R.id.btnBindPersonal)
-        tvAvailability = findViewById(R.id.tvAvailability)
-        tvPersonalPrice = findViewById(R.id.tvPersonalPrice)
         cardFree = findViewById(R.id.cardFree)
-        cardPersonal = findViewById(R.id.cardPersonal)
         rgFreeBots = findViewById(R.id.rgFreeBots)
         tvSelectBotLabel = findViewById(R.id.tvSelectBotLabel)
 
@@ -126,33 +106,19 @@ class OfficialBorrowActivity : AppCompatActivity() {
         }
 
         btnBindFree.setOnClickListener { bindFree() }
-        btnBindPersonal.setOnClickListener { bindPersonal() }
 
-        // Apply strikethrough to original price
-        findViewById<TextView>(R.id.tvPriceOriginal).paintFlags =
-            findViewById<TextView>(R.id.tvPriceOriginal).paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-
-        // Price is now shown via layout (strikethrough original + discount)
-        // Google Play price override is optional - the layout already shows NT$288
-        val borrowPrice = billingManager.subscriptionState.value.borrowSubscriptionPrice
-        if (borrowPrice.isNotEmpty()) {
-            tvPersonalPrice.text = borrowPrice
-        }
     }
 
     private fun showLoading(statusText: String) {
         tvLoadingStatus.text = statusText
         loadingOverlay.visibility = View.VISIBLE
         cardFree.visibility = View.GONE
-        cardPersonal.visibility = View.GONE
         btnBindFree.isEnabled = false
-        btnBindPersonal.isEnabled = false
     }
 
     private fun hideLoading() {
         loadingOverlay.visibility = View.GONE
         cardFree.visibility = View.VISIBLE
-        cardPersonal.visibility = View.VISIBLE
     }
 
     private fun loadBorrowStatus() {
@@ -163,16 +129,7 @@ class OfficialBorrowActivity : AppCompatActivity() {
                 val status = api.getOfficialBorrowStatus(deviceManager.deviceId)
                 borrowStatus = status
 
-                // Update availability display
-                if (status.personal.available > 0) {
-                    tvAvailability.text = getString(R.string.remaining_bots, status.personal.available)
-                    tvAvailability.setTextColor(0xFF4CAF50.toInt())
-                } else {
-                    tvAvailability.text = getString(R.string.sold_out)
-                    tvAvailability.setTextColor(0xFFFF5252.toInt())
-                }
-
-                hideLoading()
+                                hideLoading()
                 updateButtonStates()
                 loadFreeBots()
             } catch (e: Exception) {
@@ -232,32 +189,16 @@ class OfficialBorrowActivity : AppCompatActivity() {
     private fun updateButtonStates() {
         val status = borrowStatus ?: return
 
-        // Always restore click listeners (override mode)
         btnBindFree.setOnClickListener { bindFree() }
-        btnBindPersonal.setOnClickListener { bindPersonal() }
-        // The monthly card shows unless the plan offers this slot nothing (see PersonalBorrowAction)
-        cardPersonal.visibility = View.VISIBLE
 
         // Check if selected entity already has an official binding
         val existingBinding = status.bindings.find { it.entityId == selectedEntityId }
-
-        // Free button logic
         val hasFreeBoundElsewhere = status.bindings.any { it.botType == "free" && it.entityId != selectedEntityId }
-        if (existingBinding?.botType == "free") {
-            // This slot already has free binding - show unbind option
-            btnBindFree.text = getString(R.string.already_bound_free)
-            btnBindFree.isEnabled = false
-            btnBindPersonal.text = getString(R.string.unbind)
-            btnBindPersonal.isEnabled = true
-            btnBindPersonal.setOnClickListener { confirmUnbind(existingBinding) }
-            return
-        } else if (existingBinding?.botType == "personal") {
-            // This slot has personal binding - show unbind, but also allow re-bind
-            btnBindPersonal.text = getString(R.string.unbind)
-            btnBindPersonal.isEnabled = true
-            btnBindPersonal.setOnClickListener { confirmUnbind(existingBinding) }
-            btnBindFree.text = getString(R.string.use_free_version)
-            btnBindFree.isEnabled = status.free.available && !hasFreeBoundElsewhere
+        if (existingBinding != null) {
+            // Already bound (free or legacy monthly): the free card button unbinds it.
+            btnBindFree.text = getString(R.string.unbind)
+            btnBindFree.isEnabled = true
+            btnBindFree.setOnClickListener { confirmUnbind(existingBinding) }
             return
         }
 
@@ -271,22 +212,6 @@ class OfficialBorrowActivity : AppCompatActivity() {
             btnBindFree.isEnabled = status.free.available
         }
 
-        // A closed monthly plan or no bot left: no rental request, no subscription (the server answers those with 410)
-        when (PersonalBorrowAction.of(status, selectedEntityId)) {
-            PersonalBorrowAction.USE_PAID_SLOT -> {
-                btnBindPersonal.text = getString(R.string.rebind_free)
-                btnBindPersonal.isEnabled = true
-            }
-            PersonalBorrowAction.SUBSCRIBE -> {
-                btnBindPersonal.text = getString(R.string.subscribe_and_bind)
-                btnBindPersonal.isEnabled = true
-            }
-            PersonalBorrowAction.HIDDEN -> {
-                btnBindPersonal.isEnabled = false
-                cardPersonal.visibility = View.GONE
-            }
-            PersonalBorrowAction.UNBIND -> Unit // handled above
-        }
     }
 
     private fun bindFree() {
@@ -423,126 +348,6 @@ class OfficialBorrowActivity : AppCompatActivity() {
                 Toast.makeText(this@OfficialBorrowActivity, getString(R.string.unbind_failed, e.message), Toast.LENGTH_SHORT).show()
                 updateButtonStates()
             }
-        }
-    }
-
-    private fun bindPersonal() {
-        showLoading(getString(R.string.connecting_bot))
-
-        lifecycleScope.launch {
-            try {
-                tvLoadingStatus.text = getString(R.string.handshaking_bot)
-
-                // Step 1: Try to bind - backend will check paid slots
-                val response = api.bindPersonalBorrow(mapOf(
-                    "deviceId" to deviceManager.deviceId,
-                    "deviceSecret" to deviceManager.deviceSecret,
-                    "entityId" to selectedEntityId
-                ))
-
-                if (response.success) {
-                    // Had available slot - bound without payment
-                    onBindSuccess(selectedEntityId)
-                } else if (response.error == "sold_out") {
-                    hideLoading()
-                    Toast.makeText(this@OfficialBorrowActivity, getString(R.string.sold_out), Toast.LENGTH_SHORT).show()
-                    updateButtonStates()
-                } else {
-                    hideLoading()
-                    Toast.makeText(this@OfficialBorrowActivity, response.error ?: response.message ?: getString(R.string.unknown_error), Toast.LENGTH_SHORT).show()
-                    updateButtonStates()
-                }
-            } catch (e: retrofit2.HttpException) {
-                if (e.code() == 402) {
-                    // payment_required - need to purchase a new slot
-                    hideLoading()
-                    launchPaymentFlow(selectedEntityId)
-                } else {
-                    Timber.e(e, "Failed to bind personal bot")
-                    hideLoading()
-                    Toast.makeText(this@OfficialBorrowActivity, getString(R.string.bind_failed, e.message), Toast.LENGTH_SHORT).show()
-                    updateButtonStates()
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to bind personal bot")
-                hideLoading()
-                Toast.makeText(this@OfficialBorrowActivity, getString(R.string.bind_failed, e.message), Toast.LENGTH_SHORT).show()
-                updateButtonStates()
-            }
-        }
-    }
-
-    private fun launchPaymentFlow(entityId: Int) {
-        if (BuildConfig.DEBUG) {
-            // Test mode: skip payment, add slot directly
-            addPaidSlotAndBind(entityId)
-            return
-        }
-        // Production: require Google Play payment
-        pendingBindEntityId = entityId
-        billingManager.launchBorrowPurchaseFlow(this)
-    }
-
-    private fun addPaidSlotAndBind(entityId: Int) {
-        showLoading(getString(R.string.adding_slot))
-
-        lifecycleScope.launch {
-            try {
-                // Step 2: Add paid slot after payment
-                val slotResponse = api.addPaidSlot(mapOf(
-                    "deviceId" to deviceManager.deviceId,
-                    "deviceSecret" to deviceManager.deviceSecret
-                ))
-
-                if (!slotResponse.success) {
-                    hideLoading()
-                    Toast.makeText(this@OfficialBorrowActivity, getString(R.string.bind_failed, slotResponse.error ?: getString(R.string.failed_add_slot)), Toast.LENGTH_SHORT).show()
-                    updateButtonStates()
-                    return@launch
-                }
-
-                // Step 3: Retry bind (now has available slot)
-                tvLoadingStatus.text = getString(R.string.handshaking_bot)
-
-                val bindResponse = api.bindPersonalBorrow(mapOf(
-                    "deviceId" to deviceManager.deviceId,
-                    "deviceSecret" to deviceManager.deviceSecret,
-                    "entityId" to entityId
-                ))
-
-                if (bindResponse.success) {
-                    onBindSuccess(entityId)
-                } else {
-                    hideLoading()
-                    Toast.makeText(this@OfficialBorrowActivity, getString(R.string.bind_failed, bindResponse.error ?: bindResponse.message ?: getString(R.string.unknown_error)), Toast.LENGTH_SHORT).show()
-                    updateButtonStates()
-                }
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to add slot and bind")
-                hideLoading()
-                Toast.makeText(this@OfficialBorrowActivity, getString(R.string.bind_failed, e.message), Toast.LENGTH_SHORT).show()
-                updateButtonStates()
-            }
-        }
-    }
-
-    private fun onBindSuccess(entityId: Int) {
-        layoutPrefs.addRegisteredEntity(entityId)
-
-        // Verify subscription on backend (fire-and-forget)
-        lifecycleScope.launch {
-            try {
-                api.verifyBorrowSubscription(mapOf(
-                    "deviceId" to deviceManager.deviceId,
-                    "deviceSecret" to deviceManager.deviceSecret,
-                    "entityId" to entityId
-                ))
-            } catch (_: Exception) { }
-        }
-
-        // Wait for webhook test to complete
-        lifecycleScope.launch {
-            waitForWebhookTest(entityId)
         }
     }
 

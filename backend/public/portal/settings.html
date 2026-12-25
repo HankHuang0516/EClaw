@@ -82,6 +82,7 @@
             font-size: 16px;
             font-weight: 600;
         }
+        .cancel-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--card-border); }
 
 
 
@@ -671,6 +672,29 @@
 
         <!-- Copy toast -->
         <div class="channel-copy-toast" id="channelCopyToast">Copied!</div>
+
+        <!-- Cancel Subscription (only shown to accounts that still have a subscription; #1049) -->
+        <div class="card" id="cancelSubCard" style="display:none">
+            <div class="subscription-header">
+                <h3>💎 <span>Subscription</span></h3>
+            </div>
+            <div class="expiry-text" id="expiryText" style="display:none"></div>
+            <div class="cancel-section">
+                <button class="btn btn-outline btn-block" id="btnCancel" onclick="confirmCancel()">Cancel Subscription</button>
+            </div>
+        </div>
+
+    <!-- Cancel Confirmation Dialog -->
+    <div class="dialog-overlay" id="cancelDialog" style="display:none">
+        <div class="dialog">
+            <div class="dialog-title">Cancel Subscription</div>
+            <p>Your premium access will remain active until the current billing period ends. After that, you'll revert to the free plan (shared bots, unlimited messages).</p>
+            <div class="dialog-actions">
+                <button class="btn btn-outline" onclick="closeCancelDialog()">Keep Subscription</button>
+                <button class="btn btn-danger" id="btnConfirmCancel" onclick="cancelSubscription()">Cancel Subscription</button>
+            </div>
+        </div>
+    </div>
 
         <!-- Language Card -->
         <div class="card">
@@ -2310,6 +2334,36 @@
         }
 
         // ============================================
+
+        // Cancel Subscription (#1049: program kept, only shown if still subscribed)
+        async function loadSubscriptionStatus() {
+            try {
+                const data = await apiCall('GET', '/api/subscription/status');
+                const card = document.getElementById('cancelSubCard');
+                const isPremium = data && data.status === 'premium';
+                if (card) card.style.display = isPremium ? '' : 'none';
+                const expiryText = document.getElementById('expiryText');
+                if (expiryText && isPremium && data.expiresAt) {
+                    expiryText.textContent = 'Renews on ' + new Date(Number(data.expiresAt)).toLocaleDateString();
+                    expiryText.style.display = '';
+                } else if (expiryText) expiryText.style.display = 'none';
+            } catch (e) { /* no subscription card for free accounts */ }
+        }
+        loadSubscriptionStatus();
+        function confirmCancel() { document.getElementById('cancelDialog').style.display = ''; }
+        function closeCancelDialog() { document.getElementById('cancelDialog').style.display = 'none'; }
+        async function cancelSubscription() {
+            const btn = document.getElementById('btnConfirmCancel');
+            btn.disabled = true; btn.textContent = 'Cancelling...';
+            try {
+                await apiCall('POST', '/api/subscription/cancel');
+                closeCancelDialog();
+                await loadSubscriptionStatus();
+            } catch (e) {
+                if (typeof showToast === 'function') showToast('Cancel failed: ' + e.message, 'error');
+            } finally { btn.disabled = false; btn.textContent = 'Cancel Subscription'; }
+        }
+
         // Privacy Policy
         // ============================================
         function showPrivacyPolicy() {
