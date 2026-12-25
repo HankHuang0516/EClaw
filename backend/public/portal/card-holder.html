@@ -787,6 +787,22 @@
     <script>if(typeof renderAvatarHtml==='undefined'){window.renderAvatarHtml=function(a){return a||'\u{1F99E}'};window.isAvatarUrl=function(){return false}}</script>
     <script src="../shared/telemetry.js"></script>
     <script src="../shared/i18n.js"></script>
+    <script>
+    // Board #1014: the copy button copies the share link, so label it that way in
+    // every locale. shared/i18n.js is 8.4 MB and cannot be pushed through the
+    // connector (HTTP 413), so patch the loaded table before DOMContentLoaded apply.
+    (() => {
+      const copyLink = { en: 'Copy link', zh: '複製連結', 'zh-CN': '复制链接', ja: 'リンクをコピー',
+        ko: '링크 복사', th: 'คัดลอกลิงก์', vi: 'Sao chép liên kết', id: 'Salin tautan',
+        fr: 'Copier le lien', es: 'Copiar enlace', de: 'Link kopieren', pt: 'Copiar link',
+        ms: 'salin pautan', hi: 'लिंक कॉपी करें', ar: 'نسخ الرابط' };
+      if (typeof TRANSLATIONS !== 'undefined') {
+        for (const [lang, text] of Object.entries(copyLink)) {
+          if (TRANSLATIONS[lang]) TRANSLATIONS[lang].sc_copy = text;
+        }
+      }
+    })();
+    </script>
     <script src="../shared/transition-overlay.js"></script>
     <script src="/socket.io/socket.io.js"></script>
     <script src="shared/socket.js"></script>
