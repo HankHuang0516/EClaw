@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { questionPool, makeRound, starsFor, validCur } = require('../../public/AiHankApps/ten-lab/ten-lab.js');
 const { openTab } = require('./helpers/mini-dom');
 const dir = path.join(__dirname, '../../public/AiHankApps/ten-lab');
@@ -241,7 +242,8 @@ describe('ten-lab 返回與進度', () => {
     }
     clock += 61000; everyTick();
     expect(screen(tab)).toBe('result');
-    expect(tab.get('resultText').textContent).toBe('60 秒完成 12 題，按提示 3 次。');
+    expect(tab.get('resultText').textContent).toBe('60 秒完成 12 題，按提示 3 次。\n玩完挑戰就有 1 顆星。');
+    expect(tab.get('stars').textContent).toBe('★'); // 從第一版起玩完就是一顆，畫面要說清楚
     expect(claims(tab)).toEqual([]);
   });
   test('以前留下的紀錄照樣看得懂：提示次數、陪做題數都從舊資料來', () => {
@@ -275,6 +277,18 @@ describe('ten-lab 返回與進度', () => {
     const one = open(1, 8, 5);
     expect(['tensNow', 'tensLabel', 'onesLabel'].map(id => one.get(id).hidden)).toEqual([true, true, true]);
     expect(one.get('tensNow').querySelectorAll('.bar')).toHaveLength(0);
+  });
+  test('練習日期照裝置當地時間：台灣早上 7:30 算當天，以前的紀錄不動', () => {
+    /* 時區要在行程開始前設定，所以另開一個 node 來玩 */
+    const page = path.join(dir, 'ten-lab.js'), helper = path.join(__dirname, 'helpers/mini-dom.js');
+    const cur = { mode: 'round', level: 1, round: [{ a: 9, b: 2 }], idx: 0, correct: 0, placed: 0, hints: 0, left: 0 };
+    const stats = { played: 5, correct: 5, byLevel: { 1: { p: 5, c: 5 }, 2: { p: 0, c: 0 } }, errors: {}, days: { '2026-12-18': 3, '2026-12-19': 2 } };
+    const script = `const tab=require(${JSON.stringify(helper)}).openTab({ids:${JSON.stringify(ids)},now:()=>Date.parse('2026-12-25T07:30:00+08:00'),stored:{'ten-lab-v1':${JSON.stringify(JSON.stringify({ cur, stats }))}}});
+      tab.load(require('fs').readFileSync(${JSON.stringify(page)},'utf8'));tab.get('resumeBtn').click();tab.get('tray').firstChild.click();tab.back();tab.get('parentBtn').click();
+      console.log(JSON.stringify({days:JSON.parse(tab.storage['ten-lab-v1']).stats.days,text:tab.get('parentStats').textContent}));`;
+    const { days, text } = JSON.parse(execFileSync(process.execPath, ['-e', script], { env: { ...process.env, TZ: 'Asia/Taipei' }, encoding: 'utf8' }));
+    expect(days).toEqual({ '2026-12-18': 3, '2026-12-19': 2, '2026-12-25': 1 });
+    expect(text).toContain('最近 7 天練習 2 天'); // 12/19～12/25
   });
   test('用拖的放進去的圓點，點一下就拿得回來', () => {
     const tab = start(); tab.get('startBtn').click();

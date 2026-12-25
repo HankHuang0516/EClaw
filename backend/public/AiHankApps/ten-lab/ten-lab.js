@@ -195,13 +195,15 @@ function unplace(d){if(done)return;const cell=d.parentElement;d.classList.remove
   $('needText').textContent=`還差 ${need-placed} 個`;
   /* 自己拿回來不是答錯，只說還差幾個 */
   say(`need-${need-placed}`,`還差 ${need-placed} 個。`);replay();saveCur();}
+/* 照裝置當地日期記；用 toISOString 會變成格林威治時間，台灣早上 8 點前玩會算成前一天 */
+function localDay(d){return[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-');}
 function synthesize(){
   done=true;const total=q().a+q().b,mine=turn;
   $('needText').textContent='湊滿 10 了！';
   [...$('frame').querySelectorAll('.dot')].forEach(d=>{d.classList.remove('blue','orange');d.classList.add('green');});
   const counted=hints<3;solved++;if(counted)correct++;
   S.stats.played++;S.stats.byLevel[level].p++;if(counted){S.stats.correct++;S.stats.byLevel[level].c++;}
-  const day=new Date().toISOString().slice(0,10);S.stats.days[day]=(S.stats.days[day]||0)+1;
+  const day=localDay(new Date());S.stats.days[day]=(S.stats.days[day]||0)+1;
   say('full','湊滿十了！十個一，合成一根十棒。');
   setTimeout(()=>{
     if(mine!==turn||at!=='game')return;
@@ -244,7 +246,7 @@ $('nextBtn').onclick=()=>{say('next','下一題。');idx++;
   else renderQ();};
 function finish(challenge){
   clearInterval(timerId);turn++;S.cur=null;hasResult=true;enter('result');confetti($('confetti2'));store.save(S);
-  if(challenge){$('resultTitle').textContent='時間到，挑戰完成！';$('stars').textContent='★';$('resultText').textContent=`60 秒完成 ${solved} 題，按提示 ${used} 次。`;say('challenge-done','時間到，挑戰完成！');return;}
+  if(challenge){$('resultTitle').textContent='時間到，挑戰完成！';$('stars').textContent='★';$('resultText').textContent=`60 秒完成 ${solved} 題，按提示 ${used} 次。\n玩完挑戰就有 1 顆星。`;say('challenge-done','時間到，挑戰完成！');return;}
   const st=starsFor(correct,solved);
   S.rounds[level]++;S.best[level]=Math.max(S.best[level],st);
   if(correct>=8)S.challengeOpen=true;store.save(S);
@@ -261,7 +263,7 @@ $('homeBtn').onclick=$('backBtn').onclick=$('parentBackBtn').onclick=goBack;
 $('parentBtn').onclick=()=>{enter('parent');renderParent();say('parent','家長紀錄。');};
 function renderParent(){
   const s=S.stats;
-  const days=Object.keys(s.days).filter(d=>Date.now()-new Date(d)<7*864e5);
+  const days=Object.keys(s.days).filter(d=>Date.now()-new Date(d+'T00:00')<7*864e5);
   $('parentStats').innerHTML=`完成 ${s.played} 題<br>一年級 ${s.byLevel[1].p} 題、二年級 ${s.byLevel[2].p} 題<br>完成輪數：一年級 ${S.rounds[1]} 輪、二年級 ${S.rounds[2]} 輪<br>按提示 ${s.errors.split||0} 次，老師陪做 ${s.played-s.correct} 題<br>最近 7 天練習 ${days.length} 天`;
 }
 let clearTimer=null;

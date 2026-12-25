@@ -112,6 +112,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 @keyframes fall{0%{transform:translateY(-12px) rotate(0);opacity:1}100%{transform:translateY(46vh) rotate(340deg);opacity:0}}
 .stars{font-size:72px;text-align:center;color:#ffb400;letter-spacing:12px}
 #result{text-align:center}
+#resultTitle{font-size:min(40px,9.4vw);white-space:nowrap}/* 「時間到，挑戰完成！」九個字，窄手機也在同一行 */
 #resultText{font-size:22px;font-weight:800;line-height:1.5;white-space:pre-line}
 .parentNote{color:#5b6b7a;font-size:16px;font-weight:600;line-height:1.6;margin:18px 6px 0}
 .parentNote p{margin:0 0 8px}
