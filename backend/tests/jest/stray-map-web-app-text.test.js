@@ -7,7 +7,7 @@ const rules = require('../../aihankapps-stray-map-text');
 const cases = require('../stray-map-web/text-cases.json');
 const YEARS = require('../../aihankapps-stray-map-years.json');
 const { merged } = require('../../../tools/stray-map-app-api/add-years.cjs');
-const { lostDate, mask, honest, forApp, isOld, plainPin, postAddress, inTaiwan } = rules;
+const { lostDate, mask, honest, forApp, isOld, isNotice, isSpotted, plainPin, postAddress, inTaiwan } = rules;
 
 const NOW = Date.parse(cases.now);
 const dateOf = (text, year) => { const { date, precision, monthDay } = lostDate(text, NOW, year); return monthDay ? `?${monthDay}` : date && `${precision} ${date}`; };
@@ -82,6 +82,28 @@ describe('a copied record in words its readers know', () => {
         const base = { id: 'a', type: 'cat', condition: 'normal', latitude: 25, longitude: 121, lastSeenAt: '2026-12-20T00:00:00.000Z', description: '橋下的貓，定位等級為區級' };
         const words = collected => honest({ ...base, collected }, NOW).record.description;
         expect([words(true), words(null), words(false)]).toEqual(['橋下的貓，地圖上是大概位置', '橋下的貓，地圖上是大概位置', base.description]);
+    });
+});
+
+describe('an owner\'s notice, or an animal somebody met', () => {
+    const base = { id: 'a', type: 'cat', condition: 'possibly_lost_pet', latitude: 25, longitude: 121, lastSeenAt: '2026-12-24T09:00:00.000Z', collected: true, sighted: false };
+    test.each(cases.spotted)('%s', (description, met) => {
+        const record = { ...base, description }; expect([isSpotted(record), isNotice(record)]).toEqual([met, !met]);
+        // Said the same way once it has been through here.
+        const shown = honest(record, NOW).record; expect([isSpotted(shown), shown.spotted === true, shown.notice]).toEqual([met, met, !met]);
+        expect(honest(shown, NOW).record.description).toBe(shown.description); expect(/^走失日期/.test(shown.description)).toBe(!met && /^走失日期/.test(description));
+    });
+    test('the day it was seen, and nothing about a day it was lost', () => {
+        const told = extra => { const { record, time } = honest({ ...base, ...extra }, NOW); return [record.lostDate, record.seenDate, record.seenDay, record.writtenDate, isOld(time, NOW)]; };
+        expect(told({ description: '走失日期 2026-12-24。橘貓被目擊，疑似走失' })).toEqual([undefined, '2026-12-24', undefined, undefined, false]);
+        expect(told({ description: '12月24日橘貓被目擊，疑似走失' })).toEqual([undefined, null, '12-24', undefined, true]);
+        expect(told({ description: '橘貓被目擊，疑似走失' })).toEqual([undefined, null, undefined, undefined, true]);
+        expect(told({ description: '走失日期 2026-12-24。橘貓走失，飼主協尋中' })).toEqual(['2026-12-24', undefined, undefined, undefined, false]);
+        // Seen again by somebody since: as old as that.
+        expect(told({ description: '走失日期 2026-06-24。橘貓被目擊，疑似走失', sighted: true })).toEqual([undefined, '2026-06-24', undefined, undefined, false]);
+    });
+    test('an App user who writes the same has seen the animal themselves', () => {
+        const { record, time } = honest({ ...base, collected: false, sighted: true, description: '公園裡看到疑似走失的貓' }, NOW); expect([record.notice, record.spotted, isOld(time, NOW)]).toEqual([false, undefined, false]);
     });
 });
 

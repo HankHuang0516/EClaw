@@ -119,7 +119,8 @@
 .ag-flychip.at-bl{left:8px!important;top:auto!important;bottom:8px}
 .ag-flychip.at-br{left:auto!important;right:8px;top:auto!important;bottom:8px}
 /* 詳情 */
-.ag-detail{flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px;position:relative;box-sizing:border-box}
+/* 點星球後會捲到明細：上方固定列 60px 高，多留一點，名字才不會被蓋住 */
+.ag-detail{scroll-margin-top:76px;flex:1 1 300px;min-width:0;border:1px solid rgba(94,234,212,.25);border-radius:12px;background:rgba(6,12,22,.92);padding:16px;display:flex;flex-direction:column;gap:10px;position:relative;box-sizing:border-box}
 /* #237：並排時總攬欄與星圖同高（JS 設高度＋is-matched，見 alignAside），內容超高時欄內捲動；最近動態 feed 伸展吃掉剩餘高度 */
 .ag-detail.is-matched{overflow:auto}
 .ag-detail.is-matched .ag-feed{max-height:none}

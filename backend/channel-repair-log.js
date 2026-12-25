@@ -40,10 +40,10 @@ const FUTURE_SKEW_TOLERANCE_MS = 5 * 60 * 1000;
 // This is a PUBLIC page: every channel is described by what it does for the user,
 // never by internal entity numbers, hostnames, or container/runtime names.
 const CHANNELS = [
-    { channel_type: 'openclaw-channel-eclaw',    label: 'OpenClaw Channel',    summary: 'Self-hosted OpenClaw bots connected to EClaw' },
-    { channel_type: 'claude-code-eclaw-channel', label: 'Claude Code Channel', summary: 'A Claude Code session acting as an EClaw bot' },
-    { channel_type: 'hermes-eclaw-channel',      label: 'Hermes Channel',      summary: 'Hermes-engine bots connected to EClaw' },
-    { channel_type: 'codex-eclaw-bridge',        label: 'Codex Bridge',        summary: 'An OpenAI Codex CLI session connected to EClaw' }
+    { channel_type: 'openclaw-channel-eclaw',    text_key: 'openclaw', label: 'OpenClaw Channel',    summary: 'Your own OpenClaw bots' },
+    { channel_type: 'claude-code-eclaw-channel', text_key: 'claude',   label: 'Claude Code Channel', summary: 'Claude Code as a bot you can chat with' },
+    { channel_type: 'hermes-eclaw-channel',      text_key: 'hermes',   label: 'Hermes Channel',      summary: 'Bots running on Hermes' },
+    { channel_type: 'codex-eclaw-bridge',        text_key: 'codex',    label: 'Codex Channel',       summary: 'OpenAI Codex as a bot you can chat with' }
 ];
 const VALID_CHANNELS = new Set(CHANNELS.map(c => c.channel_type));
 const VALID_KINDS = new Set(['fix', 'guideline', 'risk', 'todo']);
@@ -64,7 +64,7 @@ function looksLikeSecret(...vals) {
 
 // Bump when SEED_RECORDS content changes so deployed instances replace the old
 // curated rows (source='seed') in place, without touching monitor/manual rows.
-const SEED_VERSION = 3;
+const SEED_VERSION = 4;
 
 // ============================================
 // SCHEMA BOOTSTRAP — idempotent, safe on every boot.
@@ -100,61 +100,56 @@ async function ensureSchema() {
     }
 }
 
-// Curated records, written for end users — plain language, no internal codenames
-// or secrets. Each describes a reliability change and how it affects the user.
+// Curated records, written for visitors: what changed for them, in plain words. No codenames, plans or secrets.
+// key: the page shows the translated text crl_rec_<key>_title / _detail (public/shared/i18n.js); keep both in step.
 const SEED_RECORDS = [
     {
-        channel_type: 'openclaw-channel-eclaw', kind: 'guideline',
-        title: 'Clearer notice when the AI provider is rate-limited',
-        detail: 'When the AI model behind this channel hits a temporary usage limit, the bot now replies with a clear "temporarily rate-limited — try again shortly" message instead of going quiet, so you know it is busy rather than broken.',
+        key: 'limit', channel_type: 'openclaw-channel-eclaw', kind: 'guideline',
+        title: 'The bot tells you when the AI has hit its limit',
+        detail: 'Before, it simply went quiet. Now it replies that it is busy and asks you to try again shortly.',
         status: 'info', occurred_at: '2026-06-08T05:33:00Z'
     },
     {
-        channel_type: 'openclaw-channel-eclaw', kind: 'todo',
-        title: 'Planned: automatic fallback to a backup model',
-        detail: 'When the primary AI model is temporarily unavailable, the bot will automatically switch to a backup model so it keeps responding instead of pausing until the primary model recovers.',
-        status: 'open', occurred_at: '2026-06-08T05:37:00Z'
-    },
-    {
-        channel_type: 'openclaw-channel-eclaw', kind: 'guideline',
-        title: 'Your messages are never dropped during model hiccups',
-        detail: 'Messages you send are always received and queued, even while the AI model is briefly unavailable. The bot catches up and replies as soon as it recovers.',
+        key: 'kept', channel_type: 'openclaw-channel-eclaw', kind: 'guideline',
+        title: 'Your messages are kept while the AI is away',
+        detail: 'They wait in line, and the bot answers them once it is back.',
         status: 'info', occurred_at: '2026-06-08T05:34:00Z'
     },
     {
-        channel_type: 'claude-code-eclaw-channel', kind: 'fix',
-        title: 'Fixed the bot appearing stuck while background work ran',
-        detail: 'Previously the assistant could look "busy" and stop replying while long background jobs were running. It now stays responsive and answers your messages normally.',
+        key: 'busy', channel_type: 'claude-code-eclaw-channel', kind: 'fix',
+        title: 'The bot no longer looks stuck during long jobs',
+        detail: 'It used to stop answering while a long job was running. Now it keeps answering you.',
         status: 'resolved', occurred_at: '2026-05-11T06:00:00Z',
         pr_url: 'https://github.com/HankHuang0516/claude-code-eclaw-channel/pull/2'
     },
     {
-        channel_type: 'claude-code-eclaw-channel', kind: 'fix',
-        title: 'Fixed an approval dialog that could freeze the assistant',
-        detail: 'An internal permission prompt could leave the assistant waiting indefinitely. It now cancels cleanly and carries on, so the bot no longer goes silent after such a prompt.',
+        key: 'approval', channel_type: 'claude-code-eclaw-channel', kind: 'fix',
+        title: 'The bot no longer freezes while waiting for a yes',
+        detail: 'When nobody answers a permission question, it now skips that step and keeps talking to you.',
         status: 'resolved', occurred_at: '2026-05-23T18:26:00Z',
         pr_url: 'https://github.com/HankHuang0516/claude-code-eclaw-channel/pull/9'
     },
     {
-        channel_type: 'claude-code-eclaw-channel', kind: 'guideline',
-        title: 'Automatic recovery after long maintenance pauses',
-        detail: 'After a lengthy internal maintenance pause the channel now restarts cleanly on its own, so the bot resumes replying without manual intervention.',
+        key: 'maint', channel_type: 'claude-code-eclaw-channel', kind: 'guideline',
+        title: 'It picks up again after maintenance',
+        detail: 'You do not have to restart anything or connect it again.',
         status: 'info', occurred_at: '2026-05-09T03:59:00Z'
     },
     {
-        channel_type: 'hermes-eclaw-channel', kind: 'guideline',
-        title: 'Reliable delivery under heavy load',
-        detail: 'This channel uses a message queue with automatic recovery, so messages are delivered in order and are not dropped during busy periods.',
+        key: 'order', channel_type: 'hermes-eclaw-channel', kind: 'guideline',
+        title: 'Busy times do not lose or mix up messages',
+        detail: 'Messages are delivered one by one, in the order you sent them.',
         status: 'info', occurred_at: '2026-05-21T00:00:00Z'
     },
     {
-        channel_type: 'codex-eclaw-bridge', kind: 'fix',
-        title: 'Automatic reconnection for the Codex connection',
-        detail: 'If the connection to Codex stalls, the bridge now restarts it automatically so replies resume on their own, with no manual steps needed.',
+        key: 'codex', channel_type: 'codex-eclaw-bridge', kind: 'fix',
+        title: 'Codex reconnects by itself',
+        detail: 'If the connection stops responding, it restarts and carries on replying. You do not have to do anything.',
         status: 'resolved', occurred_at: '2026-06-08T05:27:00Z',
         pr_url: 'https://github.com/HankHuang0516/codex-eclaw-bridge/pull/7'
     }
 ];
+const SEED_KEY_BY_TITLE = new Map(SEED_RECORDS.map(r => [r.title, r.key]));
 
 // Replace the curated seed rows in place when SEED_VERSION changes. Only rows we
 // authored (source='seed') are touched — monitor/manual records are preserved.
@@ -247,7 +242,8 @@ module.exports = function(devices) {
                 success: true,
                 total: totalR.rows[0].c,
                 channels: CHANNELS,
-                records: r.rows
+                records: r.rows.map(row => row.source === 'seed' && SEED_KEY_BY_TITLE.has(row.title)
+                    ? { ...row, text_key: SEED_KEY_BY_TITLE.get(row.title) } : row)
             });
         } catch (err) {
             console.error('[ChannelRepairLog] GET error:', err.message);
@@ -319,6 +315,6 @@ module.exports = function(devices) {
 
     return {
         router,
-        _internal: { ensureSchema, authenticate, looksLikeSecret, PR_URL_RE, CHANNELS, VALID_CHANNELS, VALID_KINDS, pool }
+        _internal: { ensureSchema, authenticate, looksLikeSecret, PR_URL_RE, CHANNELS, VALID_CHANNELS, VALID_KINDS, SEED_RECORDS, pool }
     };
 };

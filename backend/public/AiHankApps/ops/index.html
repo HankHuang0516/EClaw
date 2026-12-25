@@ -50,7 +50,7 @@
       <div class="panel metric"><div class="metric-header">今日成功上架</div><div class="metric-value is-pending" id="m-listed">—</div><div class="metric-note" id="m-listed-note"></div></div>
       <div class="panel metric"><div class="metric-header" id="m-visible-label">公開可見商品</div><div class="metric-value is-pending" id="m-visible">—</div><div class="metric-note" id="m-visible-note"></div></div>
       <div class="panel metric"><div class="metric-header">AI 完成的工作</div><div class="metric-value is-pending" id="m-work">—</div><div class="metric-note" id="m-work-note"></div></div>
-      <div class="panel metric"><div class="metric-header">系統穩定度</div><div class="metric-value is-pending" id="m-health">—</div><div class="metric-note" id="m-health-note"></div></div>
+      <div class="panel metric"><div class="metric-header">監控完整度</div><div class="metric-value is-pending" id="m-health">—</div><div class="metric-note" id="m-health-note"></div></div>
       <div class="panel metric"><div class="metric-header">目前 Worker CPU</div><div class="metric-value is-pending" id="m-cpu">—</div><div class="metric-note" id="m-cpu-note">一顆核心全忙 = 100%</div></div>
     </div></section>
 
@@ -84,7 +84,7 @@
       <div><b>CP 評估，以及「AI 工作量」裡的原價數字</b>：Mac 這台的 worker <code>wishlist-retail</code> 回報的完成件數，雲端 AI 代理做的不在裡面。<b>AI 工作量</b>只在監控整小時都在看的時段才有確切數字，其他時段留空，不估計。</div>
       <div><b>Worker CPU</b>：worker 程序樹在兩次 5 秒取樣之間用掉的 CPU 時間換算成百分比，是下限（兩次取樣間開始又結束的子程序量不到）。「整機」版本是除以核心數。來源：<code>minimax-monitor.eclawbot.com/api/monitor/public/*</code>。</div>
       <div><b>時間刻度</b>隨縮放自動切換：約 6 小時內看「分」、7 天內看「時」、120 天內看「日」、更長看「月」，也可直接點選。分級資料保留 14 天，小時級長期保留；日與月由小時資料在台北時區彙總：量值取平均並記峰值，件數加總。沒有觀測的時段留空，不補零、不內插。</div>
-      <div><b>穩定度</b>：近 7 天裡監控完整量到所有 worker 的小時數佔比。<b>≥</b> 表示已知下限：統計從 11 月初才開始，之前完成的工作只能算出最少有多少。</div>
+      <div><b>監控完整度</b>：近 7 天裡監控完整量到所有 worker 的小時數佔比。<b>≥</b> 表示已知下限：統計從 11 月初才開始，之前完成的工作只能算出最少有多少。</div>
     </details>
     <footer class="footer"><span>AiHankApps · 營運數據</span><span><a href="../reports/">APP 趨勢</a> · <a href="../privacy/">隱私權說明</a> · <a href="../">返回作品集</a></span></footer>
   </main>

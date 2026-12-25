@@ -411,3 +411,10 @@ describe('原價寫入：每天一個數字，不分誰查的', () => {
         expect(js).toContain('暫時讀不到');
     });
 });
+
+test('監控完整度：量的是監控有沒有漏，標題不可以寫成系統穩定度', () => {
+    const html = require('fs').readFileSync(require('path').join(__dirname, '../../public/AiHankApps/ops/index.html'), 'utf8');
+    expect(html).toMatch(/<div class="metric-header">監控完整度<\/div><div class="metric-value is-pending" id="m-health">/);
+    expect(html).toContain('<b>監控完整度</b>：近 7 天裡監控完整量到所有 worker 的小時數佔比');
+    expect(html).not.toContain('穩定度');
+});

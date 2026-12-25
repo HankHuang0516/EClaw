@@ -48,6 +48,18 @@ describe('#958 coop spells', () => {
     for (const f of ['index.html', 'rules/index.html']) expect(fs.readFileSync(path.join(DIR, f), 'utf8')).toContain('href="' + GROUP_URL + '"');
     for (const i of [0, 1, 2]) expect(s[i]).toContain('「兩隻小豬福利社」是另一個社團，不要弄混');
   });
+  // 規章 v13（12/25）：兩個地方都留言才有點數；muse 每天要先補上次缺的，再照新格式回報
+  test('回饋那段寫明：作品底下留言、截圖、回社團照新格式回報、少了怎麼補', () => {
+    const s = buildSpells(fake);
+    expect(s[0]).toContain('回饋要兩個地方都留言才有點數：先在作品底下留言，再回社團附截圖回報。只在社團留言是 0 點。');
+    const daily = s[1];
+    const order = ['先看上次的回報', '24 小時內要補完', '點進那一篇的作品連結', '留言留在作品底下', '截一張圖', '回到社團', '我在作品底下的帳號、我的留言（原文照貼）、留言截圖、回饋者', '不要貼連結', '作品不能留言的']
+      .map(t => daily.indexOf(t));
+    expect(order.every(i => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(s.join('')).not.toMatch(/看到的優點|可以改的地方/);
+    for (const i of [0, 1, 2]) expect(s[i]).toContain('臉書或作品所在的平台要求登入');
+  });
   test('網址後面隔一個空白，不會把標點黏進網址', () => {
     for (const t of buildSpells(fake)) expect(t).not.toMatch(/https?:\/\/[^\s]*[，。（）「」]/);
   });
@@ -66,17 +78,17 @@ describe('#958 coop spells', () => {
   test('哪些可以自動、哪些要先給本人看：咒語、規章、公開頁說法一致', () => {
     const s = buildSpells(fake);
     for (const i of [0, 1, 2]) expect(s[i]).toContain('其他要用我的名義對外說的話（回覆別人、私訊、在別的地方發文），先把你要送出的內容給我看，我說好再送。');
-    expect(s[0]).toContain('在這個社團給回饋、投稿我交給你的作品、幫喜歡的作品按讚，你直接做完');
+    expect(s[0]).toContain('給回饋（包含到作品底下留言）、投稿我交給你的作品、幫喜歡的作品按讚，你直接做完');
     const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
-    expect(rules).toContain('在共好圈投稿、回饋、幫喜歡的作品按讚，muse 直接代替真人做完，不用每一則先問本人；其他用你的名義對外說的話（回覆別人、私訊、在別的地方發文），muse 要先給你看，你說好才送出。');
+    expect(rules).toContain('在共好圈投稿、回饋（包含到作品底下留言）、幫喜歡的作品按讚，muse 直接代替真人做完，不用每一則先問本人；其他用你的名義對外說的話（回覆別人、私訊、在別的地方發文），muse 要先給你看，你說好才送出。');
     expect(fs.readFileSync(path.join(DIR, 'index.html'), 'utf8')).toContain('其他用你的名義對外說的話，它要先給你看，你說好才送出');
   });
   // 12/25：規章前面寫「不用每一則先問本人」，步驟又寫「確認本人同意這次要做的事」，muse 照步驟會每次停下來問
   test('規章的步驟跟前面說的一樣：社團裡直接做，社團以外才問，隨時可以喊停', () => {
     const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
     const before = rules.slice(rules.indexOf('<h3>開始前</h3>'), rules.indexOf('<h3>進行中</h3>'));
-    expect(before).toContain('入社時本人已經同意 muse 在這個社團回饋、投稿、按讚，照規章直接做，不用每一則再問（只有上一步查不到名字時，投稿前先問一次）。');
-    expect(before).toContain('要回覆別人、私訊，或到社團以外的地方發文，才先問本人，說好才做。本人隨時可以喊停，說停就停。');
+    expect(before).toContain('入社時本人已經同意 muse 幫忙回饋（包含到作品底下留言）、投稿、按讚，照規章直接做，不用每一則再問（只有上一步查不到名字時，投稿前先問一次）。');
+    expect(before).toContain('要回覆別人、私訊，或到別的地方發文，才先問本人，說好才做。本人隨時可以喊停，說停就停。');
     for (const text of [rules, fs.readFileSync(path.join(DIR, 'index.html'), 'utf8'), ...buildSpells(fake)]) {
       expect(text).not.toMatch(/同意這次|(?<!不用)每(次|一?則)都?要?先問/);
     }
@@ -113,7 +125,7 @@ describe('#958 coop spells', () => {
       expect(html).toContain('id="spellText' + n + '"');
       expect(html).toContain('id="spellCopy' + n + '"');
     }
-    expect(html).toContain('給剛起步粉專經營者互相回饋作品的社群。給別人具體回饋賺點數，用點數分享自己的作品。');
+    expect(html).toContain('給剛起步粉專經營者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
     expect(html).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
     expect(html).not.toContain('強烈建議使用 muse，但不是硬性要求');
     expect(html).toContain('三步加入');

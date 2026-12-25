@@ -124,7 +124,7 @@
     .gallery-grid figure { margin: 0; padding: 10px; border: 1px solid rgba(255,255,255,.15); border-radius: 22px; background: rgba(255,255,255,.055); }
     .gallery-grid img { width: 100%; aspect-ratio: 221 / 480; border-radius: 14px; object-fit: contain; background: #11100d; }
     .gallery-grid figcaption { display: flex; justify-content: space-between; gap: 10px; padding: 11px 4px 2px; color: #d6c9b4; font-size: 12px; }
-    .gallery-grid figcaption span { color: #dc9075; }
+    .gallery-grid figcaption span { color: #dc9075; white-space: nowrap; flex-shrink: 0; }
     .gameplay { display: grid; grid-template-columns: minmax(min-content,.88fr) minmax(0,1.12fr); gap: clamp(48px, 8vw, 118px); align-items: center; }
     .gameplay-copy h2 { margin: 12px 0 20px; font-size: clamp(42px, 6vw, 80px); line-height: 1.06; letter-spacing: -.055em; }
     .gameplay-list { display: grid; gap: 12px; margin-top: 30px; }
@@ -260,6 +260,8 @@
     .download { display: grid; grid-template-columns: 1fr auto; gap: 34px; align-items: center; padding: clamp(54px,7vw,94px) clamp(22px,8vw,124px); border-block: 1px solid var(--line); background: var(--paper-deep); }
     .download h2 { margin: 0; font-size: clamp(38px,5vw,70px); line-height: 1.1; }
     .download p { margin: 12px 0 0; color: #5b4e3e; }
+    .download-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    .download-actions a { display: inline-flex; align-items: center; min-height: 56px; }
     .download a { padding: 15px 24px; border-radius: 999px; background: var(--vermillion); color: #fff7e9; text-decoration: none; font-weight: 700; box-shadow: 0 12px 28px rgba(164,60,41,.22); }
     footer { display: flex; justify-content: space-between; gap: 24px; padding: 32px clamp(22px,8vw,124px); background: var(--ink); color: #bdb19d; font-size: 12px; }
     @media (max-width: 1050px) {
@@ -328,14 +330,14 @@
         <p class="section-intro">商店裡的八張圖都放在這裡，先看看角色、地圖、合成和戰術。</p>
       </div>
       <div class="gallery-grid">
-        <figure><img src="./promo/01.jpg" alt="雙城開戰"><figcaption>雙城開戰 <span>01 / 08</span></figcaption></figure>
-        <figure><img src="./promo/02.jpg" alt="召喚英雄"><figcaption>召喚英雄 <span>02 / 08</span></figcaption></figure>
-        <figure><img src="./promo/03.jpg" alt="活字成軍"><figcaption>活字成軍 <span>03 / 08</span></figcaption></figure>
-        <figure><img src="./promo/04.jpg" alt="合印升階"><figcaption>合印升階 <span>04 / 08</span></figcaption></figure>
-        <figure><img src="./promo/05.jpg" alt="道具逆轉"><figcaption>道具逆轉 <span>05 / 08</span></figcaption></figure>
-        <figure><img src="./promo/06.jpg" alt="佈陣守線"><figcaption>佈陣守線 <span>06 / 08</span></figcaption></figure>
-        <figure><img src="./promo/07.jpg" alt="合作共禦"><figcaption>合作共禦 <span>07 / 08</span></figcaption></figure>
-        <figure><img src="./promo/08.jpg" alt="文明圖鑑"><figcaption>文明圖鑑 <span>08 / 08</span></figcaption></figure>
+        <figure><img src="./promo/01.jpg" alt="雙城地圖上活字塔防即時交鋒，火焰與冰霜法術在戰場上爆發。"><figcaption>雙城地圖上活字塔防即時交鋒，火焰與冰霜法術在戰場上爆發。 <span>01 / 08</span></figcaption></figure>
+        <figure><img src="./promo/02.jpg" alt="從中國神話的羿與希臘神話的阿耳忒彌斯中選一位英雄出戰。"><figcaption>從中國神話的羿與希臘神話的阿耳忒彌斯中選一位英雄出戰。 <span>02 / 08</span></figcaption></figure>
+        <figure><img src="./promo/03.jpg" alt="用組字招出不同兵種，在城鎮與戰場地圖上部署迎敵。"><figcaption>用組字招出不同兵種，在城鎮與戰場地圖上部署迎敵。 <span>03 / 08</span></figcaption></figure>
+        <figure><img src="./promo/04.jpg" alt="兩路合印升成工事，巨大弩炮在發光法陣中成形，下方是可用字庫。"><figcaption>兩路合印升成工事，巨大弩炮在發光法陣中成形，下方是可用字庫。 <span>04 / 08</span></figcaption></figure>
+        <figure><img src="./promo/05.jpg" alt="烈焰、霜封與戰鼓道具在戰場上同時發動，扭轉戰局。"><figcaption>烈焰、霜封與戰鼓道具在戰場上同時發動，扭轉戰局。 <span>05 / 08</span></figcaption></figure>
+        <figure><img src="./promo/06.jpg" alt="三位英雄佈陣守住關口，攔截沿路進犯的敵軍。"><figcaption>三位英雄佈陣守住關口，攔截沿路進犯的敵軍。 <span>06 / 08</span></figcaption></figure>
+        <figure><img src="./promo/07.jpg" alt="四位將領協防兩城戰線，在河道與城牆之間共同迎敵。"><figcaption>四位將領協防兩城戰線，在河道與城牆之間共同迎敵。 <span>07 / 08</span></figcaption></figure>
+        <figure><img src="./promo/08.jpg" alt="文明圖鑑列出單位與設施，可查看聚落、村邑與城邑的數值。"><figcaption>文明圖鑑列出單位與設施，可查看聚落、村邑與城邑的數值。 <span>08 / 08</span></figcaption></figure>
       </div>
     </section>
 
@@ -382,7 +384,13 @@
     </section>
 
     <section class="download" id="download">
-      <div><h2>準備好，鑄出你的文明。</h2><p>上方常駐列提供 Google Play 與 App Store 雙平台下載入口，以及 itch.io 作品頁連結。</p></div>
+      <div><h2>準備好，鑄出你的文明。</h2><p>選你的平台下載，或到 itch.io 看作品頁。</p>
+        <div class="download-actions">
+          <a href="https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization">Google Play 下載</a>
+          <a href="https://apps.apple.com/tw/app/id6792162295">App Store 下載</a>
+          <a href="https://lolwarden0516.itch.io/typeforge-twin-cities">itch.io 作品頁</a>
+        </div>
+      </div>
       <a href="#top">回到頁首查看下載連結 ↑</a>
     </section>
   </main>

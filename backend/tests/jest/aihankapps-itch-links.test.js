@@ -167,7 +167,9 @@ describe('AiHankApps itch.io links', () => {
     expect(read('guides/paper-flick-soldiers/index.html')).toContain(
       `<a class="paper-action" href="${PUBLIC_ITCH_PAGES['paper-flick-soldiers']}" target="_blank" rel="noopener noreferrer">itch.io</a>`
     );
-    expect(read('guides/typeforge/index.html')).toContain('以及 itch.io 作品頁連結');
+    expect(read('guides/typeforge/index.html')).toContain(
+      `<a href="${PUBLIC_ITCH_PAGES['typeforge-twin-cities']}">itch.io 作品頁</a>`
+    );
 
     const published = ['index.html', 'app-catalog.json', 'app-catalog.js', 'intro-toolbar-v2.js',
       'guides/paper-flick-soldiers/index.html', 'guides/typeforge/index.html'].map(read).join('\n');

@@ -14,7 +14,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="一二年級湊十加法遊戲：拖曳或點選圓點湊滿十，合成十棒飛到十位。">
-<link rel="stylesheet" href="ten-lab.css?v=1224b">
+<link rel="stylesheet" href="ten-lab.css?v=1225c">
 </head>
 <body>
 <main class="app">
@@ -37,7 +37,7 @@
     </div>
     <button id="resumeBtn" class="primary big" hidden>繼續玩</button>
     <button id="startBtn" class="primary big">開始玩</button>
-    <button id="challengeBtn" class="challenge big" disabled><span>限時挑戰</span><span class="challengeNote" id="challengeNote">學會後打開</span></button>
+    <button id="challengeBtn" class="challenge big" disabled><span>限時挑戰</span><span class="challengeNote" id="challengeNote">玩一輪、少按提示就打開</span></button>
     <button id="parentBtn" class="ghost">家長紀錄</button>
     <p id="homeProgress" class="progress"></p>
   </section>
@@ -46,14 +46,19 @@
     <div class="hud">
       <button id="backBtn" class="backBtn">‹ 返回</button>
       <span id="qInfo"></span>
-      <span class="hudRight"><span id="timer"></span><span id="score" class="hudStars" aria-label="答對星星"></span></span>
+      <span class="hudRight"><span id="timer"></span><span id="score" class="hudStars" aria-label="星星"></span></span>
     </div>
     <div id="playView">
       <div class="equation" id="equation" aria-live="polite"></div>
       <p class="bubble" id="bubble">把圓點拖進十格框，湊滿 10！</p>
       <div class="card frameCard">
-        <div class="frameHead"><span class="frameTitle">十格框</span><span id="needText" class="need"></span></div>
-        <div id="frame" class="frame" aria-label="十格框"></div>
+        <div class="numRow" id="numRow">
+          <div class="frameHead"><span class="frameTitle">十格框</span><span id="needText" class="need"></span></div>
+          <div id="tensNow" class="bars" aria-hidden="true" hidden></div>
+          <div id="frame" class="frame" aria-label="十格框"></div>
+          <p id="tensLabel" class="numLabel tensLabel" hidden></p>
+          <p id="onesLabel" class="numLabel onesLabel" hidden></p>
+        </div>
       </div>
       <div class="trayRow">
         <div id="tray" class="tray" aria-label="要加的圓點"></div>
@@ -78,11 +83,13 @@
       <div class="arrowRow" aria-hidden="true"><span class="arrowDots"></span><span class="arrowLine"></span><span class="arrowHead">▶</span></div>
       <p class="doneSub">合成 1 根十棒，飛到十位！</p>
       <div class="placeRow">
-        <div class="placeBox tensBox"><h3>十位</h3><div id="tensBars" class="bars"></div></div>
-        <div class="placeBox onesBox"><h3>個位</h3><div id="onesRest" class="onesRest"></div></div>
+        <div class="placeBox tensBox" id="tensBox"><h3>十位</h3><div id="tensBars" class="bars"></div></div>
+        <div class="placeBox onesBox" id="onesBox"><h3>個位</h3><div id="onesRest" class="onesRest"></div></div>
       </div>
       <div class="doneEq" id="doneEq"></div>
-      <button id="nextBtn" class="primary big">下一題</button>
+      <p class="askText" id="askText" aria-live="polite"></p>
+      <div class="choices" id="choices" role="group" aria-label="三個答案，選一個"></div>
+      <button id="nextBtn" class="primary big" hidden>下一題</button>
     </div>
   </section>
 
@@ -100,8 +107,12 @@
     <div id="parentStats"></div>
     <button id="clearBtn" class="ghost big">清除進度（長按確認）</button>
     <button id="parentBackBtn" class="secondary big">返回</button>
+    <div class="parentNote">
+      <p>答對＝第一次就選對，而且老師沒有陪做。同一題按 3 次提示，老師會陪做一顆。</p>
+      <p>星星怎麼給：一輪 10 題裡，多試或老師陪做的有 1 題以內 3 顆星，3 題以內 2 顆星，其他 1 顆星。限時挑戰玩完就有 1 顆星。</p>
+    </div>
   </section>
 </main>
-<script src="ten-lab.js?v=1224c"></script>
+<script src="ten-lab.js?v=1225c"></script>
 </body>
 </html>

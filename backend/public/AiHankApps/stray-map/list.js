@@ -2,14 +2,16 @@
    a time, those with a photo first and then newest first. Without a search it is the area the map shows, or the county
    chosen from the menu; a search looks through every animal the server knows, wherever it is. The photo cards below it are the page's own (app.js).
    Until a question has its answer the list says that it is reading, or that it cannot be read and is asked again: only
-   an answer can say that there is nothing. */
+   an answer can say that there is nothing. It goes on until every animal has been shown, a page each time its end comes
+   near; what comes from elsewhere waits until then, and a line says where that begins. */
 (() => {
     'use strict';
     const M = window.StrayMapMarks, T = window.StrayMapLanguage;
     const $ = id => document.getElementById(id);
-    const el = { section: $('marks-list'), heading: $('marks-list-title'), empty: $('marks-list-empty'), again: $('marks-list-again'), grid: $('marks-list-grid'), more: $('marks-list-more'), cardsHeading: $('cards-title') };
-    const PAGE = 30, MOST = 300, RETRY_MS = 5000, REFRESH_MS = 60000, PATIENCE_MS = 400;
+    const el = { section: $('marks-list'), heading: $('marks-list-title'), empty: $('marks-list-empty'), again: $('marks-list-again'), grid: $('marks-list-grid'), more: $('marks-list-more'), others: $('cards-part'), note: $('cards-note'), cardsHeading: $('cards-title') };
+    const PAGE = 30, READ_MOST = 300, OVERLAP = 10, RETRY_MS = 5000, REFRESH_MS = 60000, PATIENCE_MS = 400;
     let asked = null, key = '', answeredKey = null, animals = [], answer = null, missing = false, turn = 0, timer = null, busy = false, wanted = PAGE;
+    let ended = false, resting = false;   // every animal has been read; a read failed a moment ago
     let failed = false, late = false, lateTimer = null;   // of the question on screen: it could not be read; its answer takes a while
     const nodes = new Map();
 
@@ -32,10 +34,14 @@
         return node;
     }
     const total = () => answer ? answer.total + (asked?.old ? answer.older : 0) : 0;
+    const left = () => ended ? 0 : Math.max(0, total() - animals.length);
     const phase = () => !asked || missing ? null : answeredKey === key ? 'ready' : failed ? 'failed' : 'loading';
     function draw() {
         const now = phase(), unread = now === 'failed', chosen = asked && (asked.search || asked.region);
+        // The photo cards, from anywhere, come after the last of these animals. For the moment an answer usually takes, as it was.
+        if (now !== 'loading') el.others.hidden = now === 'ready' && !ended; else if (late || !answer) el.others.hidden = true;
         el.section.hidden = !now; el.cardsHeading.hidden = !now || el.cardsHeading.dataset.none === 'true';
+        el.note.hidden = true;
         if (!now) return;
         const list = animals.filter(animal => !M.isHidden(animal.id));
         el.heading.textContent = T.t(chosen ? 'listFound' : 'listHere');
@@ -53,26 +59,60 @@
         if (have.length !== next.length || have.some((node, index) => node !== next[index])) {
             if (have.length < next.length && have.every((node, index) => node === next[index])) el.grid.append(...next.slice(have.length)); else el.grid.replaceChildren(...next);
         }
-        el.more.hidden = answer.next === null || animals.length >= MOST; el.more.disabled = busy;
+        const rest = left();
+        el.more.hidden = ended; el.more.disabled = busy;
+        el.more.textContent = rest ? T.t('loadMoreLeft', { count: M.countText(rest) }) : T.t('loadMore');
+        if (now !== 'ready' || !ended || chosen) return;
+        const parts = [...(answer.partial || !total() ? [] : [T.t('listAllAbove', { count: M.countText(total()) })]), ...(el.cardsHeading.dataset.none !== 'true' && el.cardsHeading.dataset.elsewhere === 'true' ? [T.t('listElsewhere')] : [])];
+        el.note.textContent = parts.join(/^(?:zh|ja)/.test(T.locale) ? '' : ' '); el.note.hidden = !parts.length;
     }
     const tell = () => { draw(); document.dispatchEvent(new CustomEvent('straymap:list')); };
-    // more: the next page. Otherwise the pages already on screen are read again, as one.
+    const added = (list, page) => { const seen = new Set(list.map(animal => animal.id)); return [...list, ...page.filter(animal => animal && !seen.has(animal.id) && seen.add(animal.id))]; };
+    // What is on screen after its newest ones were read again: those in the answer, and the rest as they were. One that was
+    // among the newest and is not any more has been taken down, unless new ones pushed it further down.
+    function renewed(head) {
+        if (animals.length <= head.length) return head;
+        const known = new Set(animals.map(animal => animal.id)), now = new Set(head.map(animal => animal.id)), pushed = head.filter(animal => !known.has(animal.id)).length;
+        return [...head, ...animals.filter((animal, index) => !now.has(animal.id) && index >= head.length - pushed)];
+    }
+    // more: the next page. Otherwise the newest ones on screen are read again; a question asked for the first time, or
+    // come back to, is read until there are as many as there were.
     async function load(more = false) {
-        clearTimeout(timer);
+        clearTimeout(timer); resting = false;
         if (!asked || missing) return;
-        const own = ++turn, question = asked, questionKey = key, offset = more ? animals.length : 0;
+        const own = ++turn, question = asked, questionKey = key, again = answeredKey === questionKey, before = again ? total() : 0;
+        const read = async (offset, limit) => {
+            const body = await M.call('POST', '/animals/list', { json: { ...(question.search || question.region ? {} : question.box), kind: question.kind, region: question.region, old: question.old, words: M.wordsAsked(question.search), offset, limit } });
+            return { body, page: Array.isArray(body?.animals) ? body.animals : [] };
+        };
         busy = true; el.more.disabled = true;
         try {
-            const body = await M.call('POST', '/animals/list', { json: { ...(question.search || question.region ? {} : question.box), kind: question.kind, region: question.region, old: question.old, words: M.wordsAsked(question.search),
-                offset, limit: more ? PAGE : Math.min(MOST, Math.max(PAGE, wanted)) } });
+            let found, list;
+            if (more && again) {
+                // A few of those already there are read again, so that one taken down meanwhile leaves no gap.
+                const offset = Math.max(0, animals.length - OVERLAP);
+                found = await read(offset, PAGE + animals.length - offset); list = added(animals, found.page);
+            } else if (again) {
+                found = await read(0, Math.min(READ_MOST, Math.max(PAGE, animals.length))); list = renewed(added([], found.page));
+            } else {
+                list = [];
+                do {
+                    found = await read(list.length, Math.min(READ_MOST, Math.max(PAGE, wanted) - list.length));
+                    if (own !== turn) return;
+                    const length = list.length; list = added(list, found.page);
+                    if (list.length === length) break;
+                } while (found.body.next !== null && list.length < wanted);
+            }
             if (own !== turn) return;
-            const page = Array.isArray(body?.animals) ? body.animals : [], seen = new Set(more ? animals.map(animal => animal.id) : []);
-            animals = [...(more ? animals : []), ...page.filter(animal => animal && !seen.has(animal.id))]; answer = body; answeredKey = questionKey; failed = false; wanted = Math.max(PAGE, animals.length);
+            const { body } = found, last = body.next === null || body.next === undefined;
+            animals = list; answer = body; answeredKey = questionKey; failed = false; wanted = Math.max(PAGE, animals.length);
+            // The newest ones alone do not say whether the rest has all been read; that there are more than before does.
+            ended = more || !again || last ? last : animals.length >= total() || (ended && total() <= before);
             timer = setTimeout(load, Math.max(3000, Math.min(REFRESH_MS, (Number(body.refreshSeconds) || 60) * 1000)));
         } catch (error) {
             if (own !== turn) return;
             if (error.status === 404) missing = true;   // a server from before this existed: the photo cards are the list, as before
-            else { failed = answeredKey !== questionKey; timer = setTimeout(load, RETRY_MS); }
+            else { failed = answeredKey !== questionKey; resting = true; timer = setTimeout(load, RETRY_MS); }
         }
         busy = false; tell();
     }
@@ -84,7 +124,7 @@
     window.StrayMapList = Object.freeze({
         // question: { box, kind, search, region, old }, or null while the list is not on screen.
         show(question, pages) {
-            if (!question) { asked = null; clearTimeout(timer); clearTimeout(lateTimer); turn++; busy = false; return; }
+            if (!question) { asked = null; clearTimeout(timer); clearTimeout(lateTimer); turn++; busy = false; el.others.hidden = false; el.note.hidden = true; return; }
             const next = JSON.stringify([question.search || question.region ? null : question.box, question.kind, question.search, question.region, question.old]);
             const back = !asked && next === key;
             asked = question;
@@ -101,5 +141,11 @@
         // waits for its answer the numbers on screen are the last one's; late says that they no longer are.
         state: () => ({ phase: phase(), late, known: phase() === 'ready', settled: missing || answeredKey === key, total: total(), older: answer ? answer.older : null, partial: answer?.partial === true, shown: animals.length, kinds: answer?.kinds || null }),
         redraw: draw,
+        // The end of the page is near. True while there are more of these animals, which then are what comes next.
+        more() {
+            if (!asked || missing || phase() === 'failed' || (phase() === 'ready' && ended)) return false;
+            if (phase() === 'ready' && !busy && !resting) void load(true);
+            return true;
+        },
     });
 })();

@@ -136,7 +136,9 @@ describe('info page hash tab routing', () => {
         const source = fs.readFileSync(INFO_JS, 'utf8');
         const css = fs.readFileSync(path.join(PORTAL_DIR, 'shared/info.css'), 'utf8');
 
-        expect(source).toContain("const tabName = isChannelPlugin ? 'channel-plugins' : 'guide';");
+        // The tab is the one the topic lives in; "Advanced" topics used to open the default tab instead.
+        expect(source).toContain("const topic = /^(guide|channel-plugins|advanced)\\/(.+)$/.exec(hash);");
+        expect(source).toContain("const tabName = panel.id.replace('panel-', '');");
         expect(source).toContain('function buildInfoTabPicker');
         expect(source).toContain('function updateInfoTabState(target)');
         expect(source).toContain("tab.hidden");

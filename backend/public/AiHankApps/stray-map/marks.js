@@ -31,11 +31,11 @@
     // A record copied from another site holds the moment it was copied where a sighting's time would be, and the server
     // says which those are. Only somebody's own sighting is written "last seen"; a server that does not say is read as before.
     const copied = animal => animal.collected === true && animal.sighted === false;
-    const seenBySomebody = animal => typeof animal.sighted === 'boolean' ? animal.sighted : !(animal.notice && !(Number(animal.sightingsCount) > 1));
+    const seenBySomebody = animal => typeof animal.sighted === 'boolean' ? animal.sighted : !((animal.notice || animal.spotted) && !(Number(animal.sightingsCount) > 1));
     const statusText = animal => {
         const open = OPEN.includes(animal.status);
         if (animal.notice && open) return T.t(NOTICES[!animal.lostDate ? 'undated' : animal.old ? 'old' : 'recent']);
-        if (copied(animal) && open && !animal.writtenDate) return statusName('unknown');   // nobody says when it was there
+        if (copied(animal) && open && !animal.writtenDate && !animal.seenDate && !animal.seenDay) return statusName('unknown');   // nobody says when it was there
         return statusName(animal.old && animal.status === 'recently_seen' ? 'not_seen_recently' : animal.status);
     };
     const ringOf = animal => (animal.old && OPEN.includes(animal.status) ? null : RINGS[animal.status]) || RINGS.unknown;
@@ -47,6 +47,8 @@
     // The day the words themselves name: when a pet was lost, or, of a copied report, the date in the original.
     function namedDay(animal) {
         if (animal.notice) return animal.lostDate ? T.t('lostOn', { date: animal.lostDate }) : dayText(animal.lostDay) ? T.t('lostDayOnly', { date: dayText(animal.lostDay) }) : T.t('lostUnknown');
+        // Somebody met it, and it may be lost: the day is when it was seen, which is not when an owner lost it.
+        if (animal.spotted) return animal.seenDate ? T.t('seenOn', { date: animal.seenDate }) : dayText(animal.seenDay) ? T.t('seenDayOnly', { date: dayText(animal.seenDay) }) : T.t('seenUnknown');
         if (!copied(animal)) return '';
         return animal.writtenDate ? T.t('writtenOn', { date: animal.writtenDate }) : dayText(animal.writtenDay) ? T.t('writtenDayOnly', { date: dayText(animal.writtenDay) }) : '';
     }
@@ -57,7 +59,7 @@
         const address = /^https?:\/\/[^\s]+$/i.test(animal.sourceUrl || '') ? animal.sourceUrl : null;
         if (address) return h('p', { class: 'mark-origin' }, h('a', { href: address, target: '_blank', rel: 'noopener noreferrer nofollow', text: `${T.t(animal.notice ? 'sourceNotice' : 'sourcePost')} ↗` }));
         if (!OPEN.includes(animal.status)) return null;
-        return h('div', { class: 'mark-origin' }, h('p', { text: T.t(animal.notice ? 'copiedNotice' : 'copiedPost') }),
+        return h('div', { class: 'mark-origin' }, h('p', { text: animal.notice ? T.t('copiedNotice') : animal.spotted ? T.t('copiedSeen') : T.t('copiedPost') }),
             animal.inTaiwan === true ? h('a', { href: 'tel:1959', text: `📞 ${T.t('hotlineTaiwan')}` }) : null);
     }
     const sinceText = animal => `${T.t(seenBySomebody(animal) ? 'lastSeen' : 'addedHere')} · ${ago(animal.lastSeenAt)}`;

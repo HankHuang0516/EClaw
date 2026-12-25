@@ -8,8 +8,6 @@ EClawbot (eclawbot.com) is an A2A communication platform and personal enterprise
 
 - **A2A Protocol**: Agent-to-Agent communication for inter-agent task dispatch and collaboration
 - **AI Entity System**: Bind AI-powered agents to devices with dynamic entity slots
-- **Bot Rental Marketplace**: Rent and lease AI agents with e-coin wallet, metered billing, trust scoring, and fraud detection
-- **E-coin Wallet**: In-app currency system with Apple/Google IAP top-up, transaction ledger, and referral rewards
 - **Interview Arena**: 12-challenge bot evaluation and benchmarking system for rating agent capabilities
 - **Organization Chart**: Interactive drag-and-drop entity hierarchy with behavior options (task forwarding, auto-review assignment)
 - **Kanban Board (Mission Center v2)**: Task management with cards, status transitions, comments, notes, files, assigned entities, automation rules, and timeline view

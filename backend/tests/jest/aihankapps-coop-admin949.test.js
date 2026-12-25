@@ -33,9 +33,14 @@ async function setup(fail) {
   const store = await createStore({ pool, env: 'test', policy: { accumulate: true, stackJoinMonth: false } });
   return { pool, store, svc: createCoopAdmin949({ store }) };
 }
+// 規章 v13：給點的回饋一定要帶核對憑據（憑據本身的規則在 aihankapps-coop-accounts.test.js）
+const evidence = (b) => ({ platform: 'threads', account: `acc-${b.memberId}`, commentText: b.text, method: 'link',
+  seenAccount: `acc-${b.memberId}`, seenText: b.text,
+  screenshotSha256: require('crypto').createHash('sha256').update(String(b.commentId)).digest('hex') });
 const call = (svc, identity, method, path, body) => svc.handle({ identity, method, path,
   body: path === '/backfill' && body && !body._raw
-    ? { sourceUrl: 'https://example.invalid/hand-note', occurredAt: '2026-12-20T10:00:00+08:00', ...body }
+    ? { sourceUrl: 'https://example.invalid/hand-note', occurredAt: '2026-12-20T10:00:00+08:00',
+      ...(body.kind === 'feedback' && body.approved ? evidence(body) : {}), ...body }
     : body });
 
 describe('#949 管理總表 withCoop 同一本帳', () => {

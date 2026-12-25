@@ -59,7 +59,7 @@
             listY: offset(sm.listY), mapY: offset(sm.mapY),
             view: sm.view && [sm.view.lat, sm.view.lng, sm.view.zoom].every(Number.isFinite) ? { lat: sm.view.lat, lng: sm.view.lng, zoom: sm.view.zoom } : null,
             away: ['step', 'on'].includes(sm.away) ? sm.away : '', old: sm.old === true,
-            marksShown: Number.isInteger(sm.marksShown) && sm.marksShown > 0 && sm.marksShown <= 300 ? sm.marksShown : 0,
+            marksShown: Number.isInteger(sm.marksShown) && sm.marksShown > 0 && sm.marksShown <= 20000 ? sm.marksShown : 0,
             // At most one region sheet with one photo on top of it.
             layers: [found.find(layer => layer.t === 'region'), found.find(layer => layer.t === 'card')].filter(Boolean),
         };
@@ -858,6 +858,7 @@
         // The animals marked by App users follow the same search and kind, on the same map.
         window.StrayMapMarks?.setFilters({ kind: filters.kind, search: filters.search, old, region: county() });
         el.cardsTitle.dataset.none = String(!filtered.length); showList();
+        if (mode === 'list') { el.cardsTitle.dataset.elsewhere = String(!filtered.some(card => inListBox(card))); window.StrayMapList?.redraw(); }
         if (map && mode === 'map') map.setItems(filtered);
         renderStatus(); renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
         if (!lastRead || failureAt || reading) return;
@@ -868,7 +869,7 @@
     }
     // The list shows the area the map shows; without a map, the visitor's own country. A county of Taiwan chosen from the
     // menu is all of that county. A region elsewhere is one of the photo cards': the marked animals do not say theirs.
-    let listBox = null;
+    let listBox = null, watchEnd = null;
     function showList() {
         if (mode !== 'list' || (filters.region && !county())) { window.StrayMapList?.show(null); if (mode === 'list') el.marksList.hidden = true; return; }
         if (map && !el.mapView.hidden) listBox = null;
@@ -877,6 +878,11 @@
         listStarted = true;
     }
     let listStarted = false;
+    // Whether a photo card is from the area the list is about, as far as its region says.
+    function inListBox(card) {
+        const centre = listBox && Regions.centre(Regions.key(card));
+        return Boolean(centre) && centre[0] >= listBox.south && centre[0] <= listBox.north && (listBox.west <= listBox.east ? centre[1] >= listBox.west && centre[1] <= listBox.east : centre[1] >= listBox.west || centre[1] <= listBox.east);
+    }
     function areaShown() {
         const bounds = map && map.leaflet.getSize().x ? map.leaflet.getBounds() : null, [[south, west], [north, east]] = bounds
             ? [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]] : view ? around(view) : Regions.bounds(home);
@@ -995,7 +1001,7 @@
     });
     el.more.addEventListener('click', loadMore);
     el.older.addEventListener('click', () => { old = !old; render(); save(); });
-    document.addEventListener('straymap:list', () => { try { renderControls(); renderStatus(); restoreScroll(); } catch (error) { console.error(error); } saveSoon(); });
+    document.addEventListener('straymap:list', () => { try { renderControls(); renderStatus(); restoreScroll(); } catch (error) { console.error(error); } saveSoon(); watchEnd?.(); });
     el.noticeGo.addEventListener('click', pressNotice);
     document.addEventListener('straymap:marks', () => {
         try { renderControls(); renderStatus(); renderMapNotes(); renderNotice(); } catch (error) { console.error(error); }   // as in paint()
@@ -1059,19 +1065,23 @@
         save();
     });
     if ('IntersectionObserver' in window) {
-        new IntersectionObserver((entries, observer) => {
+        const end = new IntersectionObserver((entries, observer) => {
             if (!entries.some(entry => entry.isIntersecting) || mode !== 'list' || !lastUpdated) return;
             // Only a change is reported, and an end that is reached again before the next look is none: a scroll bar held
             // at the bottom would get no more rows. So the end is watched from anew each time it moves away.
             const watchAnew = () => { observer.unobserve(el.sentinel); observer.observe(el.sentinel); };
             // What was seen may be from before the photos were laid out: only an end that is near now asks for more.
             if (el.sentinel.getBoundingClientRect().top > window.innerHeight + 600) { watchAnew(); return; }
+            // The marked animals of the area come first, all of them; when more have come the end is looked at again.
+            if (window.StrayMapList?.more()) return;
             if (shown >= filtered.length) { loadMore(); return; }
             shown += GRID_BATCH;
             // Cards the visitor has scrolled to are cards they asked for: later reads keep bringing that many.
             if (!filtering()) manualPages = Math.min(MAX_PAGES, Math.max(manualPages, Math.ceil(Math.min(shown, filtered.length) / PAGE_SIZE)));
             renderGrid(); saveSoon(); watchAnew();
-        }, { rootMargin: '600px 0px' }).observe(el.sentinel);
+        }, { rootMargin: '600px 0px' });
+        end.observe(el.sentinel);
+        watchEnd = () => { end.unobserve(el.sentinel); end.observe(el.sentinel); };
         new IntersectionObserver(entries => {
             if (!entries.some(entry => entry.isIntersecting) || el.sheet.hidden) return;
             if (sheetShown < Number(el.sheet.dataset.total || 0)) { sheetShown += GRID_BATCH; renderSheet(); }

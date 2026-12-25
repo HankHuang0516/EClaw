@@ -140,11 +140,10 @@ describe('介紹頁的圖說', () => {
 });
 
 describe('介紹頁的版面', () => {
-  test('雙城烽火：八張圖的圖說和 alt 就是圖上的標題', () => {
+  test('雙城烽火：八張圖的圖說和 alt 是一句話說明', () => {
     const html = guide('typeforge');
-    const shown = [...html.matchAll(/promo\/(\d\d)\.jpg" alt="([^"]*)"><figcaption>(\S+) /g)].map(match => match.slice(1));
-    expect(shown).toEqual([['01', '雙城開戰'], ['02', '召喚英雄'], ['03', '活字成軍'], ['04', '合印升階'], ['05', '道具逆轉'], ['06', '佈陣守線'], ['07', '合作共禦'], ['08', '文明圖鑑']]
-      .map(([file, title]) => [file, title, title]));
+    const shown = [...html.matchAll(/promo\/(\d\d)\.jpg" alt="([^"]*)"><figcaption>([^<]*) <span>/g)].map(match => match.slice(1));
+    expect(shown).toEqual([["01","雙城地圖上活字塔防即時交鋒，火焰與冰霜法術在戰場上爆發。"],["02","從中國神話的羿與希臘神話的阿耳忒彌斯中選一位英雄出戰。"],["03","用組字招出不同兵種，在城鎮與戰場地圖上部署迎敵。"],["04","兩路合印升成工事，巨大弩炮在發光法陣中成形，下方是可用字庫。"],["05","烈焰、霜封與戰鼓道具在戰場上同時發動，扭轉戰局。"],["06","三位英雄佈陣守住關口，攔截沿路進犯的敵軍。"],["07","四位將領協防兩城戰線，在河道與城牆之間共同迎敵。"],["08","文明圖鑑列出單位與設施，可查看聚落、村邑與城邑的數值。"]].map(([file, caption]) => [file, caption, caption]));
   });
   test('雙城烽火：大標題照手動斷句，標題欄不會比字窄', () => {
     const html = guide('typeforge');

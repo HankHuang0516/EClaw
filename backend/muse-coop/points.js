@@ -14,7 +14,6 @@
 // Whether unused points accumulate: pending Hank decision.
 const DEFAULT_CONFIG = { joinPoints: 30, monthlyPoints: 30, submissionCost: 10, feedbackPoints: 3, accumulate: null };
 const REVIEWERS = 3, MUTUAL_LIMIT = 3;
-const CANNED = [/^(讚|好|推|棒|好棒|great|nice|good|\+1)[!！。.~]*$/i];
 
 function createCoop(saved, config = {}) {
   const savedCfg = saved ? (JSON.parse(saved).config || {}) : {};
@@ -46,8 +45,6 @@ function createCoop(saved, config = {}) {
     flagList.push(f); return f;
   };
   const active = id => members.has(id) && !members.get(id).left;
-  const isCanned = body => body.length < 10 || CANNED.some(r => r.test(body)) ||
-    /^(.{1,4})\1{2,}$/.test(body.replace(/[!！。.~ ]/g, ''));
 
   function validCompleted(s) {
     return new Set(s.tasks.filter(t => {
@@ -142,7 +139,7 @@ function createCoop(saved, config = {}) {
           return { ok: false, reason: 'already_reviewed' };
       if (memberId === work.authorId) { flag('self', memberId, 'self-review is not allowed', { workId, commentId }); return { ok: false, reason: 'self_review' }; }
       const body = String(text || '').trim();
-      if (isCanned(body)) { flag('canned', memberId, 'canned or too-short feedback', { workId, commentId }); return { ok: false, reason: 'canned' }; }
+      // 規章 v13（2026-12-25）：留言寫得好不好、長短，都不是給點條件；給點前的核對在 accounts.js。
       feedback.set(commentId, { commentId, memberId, workId, authorId: work.authorId, text: body, status: 'pending', reviewer: null, at: at || null });
       return { ok: true, status: 'pending' };
     },

@@ -25,7 +25,11 @@ describe('Muse 共好圈網站外觀', () => {
     }
   });
   test('選單的每個站內連結都有對應段落', () => {
-    for (const m of (home + rules).matchAll(/href="(?:\.\.\/)?#([a-z]+)"/g)) expect([m[1], home.includes(`id="${m[1]}"`)]).toEqual([m[1], true]);
+    const has = (page, id) => expect([id, page.includes(`id="${id}"`)]).toEqual([id, true]);
+    for (const m of home.matchAll(/href="#([a-z]+)"/g)) has(home, m[1]);
+    for (const m of rules.matchAll(/href="\.\.\/#([a-z]+)"/g)) has(home, m[1]);
+    for (const m of rules.matchAll(/href="#([a-z]+)"/g)) has(rules, m[1]);
+    for (const m of home.matchAll(/href="\.\/rules\/#([a-z]+)"/g)) has(rules, m[1]);
     expect(rules).toContain('id="privacy"');
   });
   // 看板 #954（12/24 走一遍加入流程）：兩頁都要找得到人、寫明臉書會分享電子郵件
@@ -48,6 +52,6 @@ describe('Muse 共好圈網站外觀', () => {
     expect(v(home)).toBe(v(rules));
     const version = /version: '(v\d+)'/.exec(read('rules/rules-config.js'))[1];
     expect(rules).toContain(`<span data-rule="version">${version}</span>`);
-    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(12);
+    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(13);
   });
 });

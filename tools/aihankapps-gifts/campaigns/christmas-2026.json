@@ -142,7 +142,22 @@
       "deadline": "수령 마감: 2027/01/25 10:00(타이베이 시간). 마감 후에는 받을 수 없습니다."
     }
   },
-  "receipts": [],
+  "receipts": [
+    {
+      "gameId": "rebound",
+      "verifiedAt": "2026-12-25T02:13:02.963Z",
+      "mails": 164,
+      "claimed": 0,
+      "final": false
+    },
+    {
+      "gameId": "typeforge-twin-cities",
+      "verifiedAt": "2026-12-25T02:13:05.572Z",
+      "mails": 53,
+      "claimed": 0,
+      "final": false
+    }
+  ],
   "approval": {
     "by": "auto-policy",
     "policyVersion": 1,
