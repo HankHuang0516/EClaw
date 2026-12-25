@@ -98,6 +98,60 @@
     "Ms. Kitty, a female cat",
     "her owner says she is friendly"
   ],
+  "pins": [
+    ["12月23日在台中市北屯區秀治街一帶走失，定位為區級代表點、非精確地址，飼主協尋中，看到請拍照記錄時間地點。", "12月23日在台中市北屯區秀治街一帶走失，地圖上是大概位置，飼主協尋中，看到請拍照記錄時間地點。"],
+    ["小貓左眼紅腫，等待誘捕帶去醫院檢查。定位為區/鄉鎮級，非精確地址。", "小貓左眼紅腫，等待誘捕帶去醫院檢查。地圖上是大概位置。"],
+    ["橘白貓在礁溪車站附近被目擊，定位為區／鄉鎮級；非附近店貓", "橘白貓在礁溪車站附近被目擊，地圖上是大概位置；非附近店貓"],
+    ["灰鸚鵡往林園市區方向，定位等級為區級。飼主協尋中", "灰鸚鵡往林園市區方向，地圖上是大概位置。飼主協尋中"],
+    ["民雄鄉山中村走失（定位等級為鄉／村級，非精確地址），飼主持續協尋中。", "民雄鄉山中村走失（地圖上是大概位置），飼主持續協尋中。"],
+    ["秀水鄉一帶走失（鄉級定位、非精確地址），飼主協尋中", "秀水鄉一帶走失（地圖上是大概位置），飼主協尋中"],
+    ["一帶飛失（市級定位），飼主協尋中", "一帶飛失（地圖上是大概位置），飼主協尋中"],
+    ["紅色鳥喙。定位等級為里級：在虎尾鎮三合里偷跑飛失", "紅色鳥喙。地圖上是大概位置。在虎尾鎮三合里偷跑飛失"],
+    ["恆春一帶走失，定位為恆春鎮級，非精確地址，飼主協尋中", "恆春一帶走失，地圖上是大概位置，飼主協尋中"],
+    ["塘居餐廳旁走失（定位為芎林鄉鄉鎮級代表點，非精確地址）。看到請勿叫", "塘居餐廳旁走失（地圖上是大概位置）。看到請勿叫"],
+    ["看到請勿叫勿追。定位為區/鄉鎮級（溪州一帶），非精確地址。", "看到請勿叫勿追。地圖上是大概位置（溪州一帶）。"],
+    ["長治鄉和尚寮走失，定位為村落級代表點、非精確地址，飼主協尋中", "長治鄉和尚寮走失，地圖上是大概位置，飼主協尋中"],
+    ["器見往後方菜園方向。定位為街道級。", "器見往後方菜園方向。地圖上是大概位置。"],
+    ["在五結鄉走失，定位為地區級，非精確地址，看到請勿追", "在五結鄉走失，地圖上是大概位置，看到請勿追"],
+    ["在板橋區走失，非精確地址，看到請勿追", "在板橋區走失，地圖上是大概位置，看到請勿追"]
+  ],
+  "pinsKept": [
+    "狗旺財，身上無項圈與定位。11月29日凌晨自三民區跑出走失",
+    "戴紅色項圈、項圈上有定位器，於中華科技大學登山步道走失",
+    "定位器最後訊號在五年級教室旁，走失",
+    "住在一級古蹟旁的橘貓走失"
+  ],
+  "addresses": [
+    ["https://www.threads.com/@somebody/post/DhMQ7NbEvFZ?xmt=AQF0&igshid=abc#top", "https://www.threads.com/@somebody/post/DhMQ7NbEvFZ"],
+    [" https://pets.example.com/2026/12/post.html ", "https://pets.example.com/2026/12/post.html"],
+    ["http://pets.example.com/view.php?id=12&utm_source=line&fbclid=x", "http://pets.example.com/view.php?id=12"],
+    ["https://pets.example.com/?p=77", "https://pets.example.com/?p=77"],
+    ["https://pets.example.com/", null],
+    ["https://pets.example.com", null],
+    ["pets.example.com/2026/12/post.html", null],
+    ["javascript:alert(1)//example.com/x", null],
+    ["data:text/html,x", null],
+    ["https://user:secret@pets.example.com/post", null],
+    ["https://pets.example.com:8443/post", null],
+    ["https://127.0.0.1/post", null],
+    ["https://[::1]/post", null],
+    ["https://localhost/post", null],
+    ["https://printer.local/post", null],
+    ["https://eclawbot.com/AiHankApps/stray-map/", null],
+    ["https://api-production-8bc1.up.railway.app/a/37f23c60-ae2c-4db6-9139-e841713f3273", null],
+    ["", null],
+    [null, null],
+    [12, null]
+  ],
+  "taiwan": [
+    [{ "city": "臺北市", "latitude": 25.03, "longitude": 121.56 }, true],
+    [{ "city": "連江縣", "latitude": 26.16, "longitude": 119.95 }, true],
+    [{ "city": null, "latitude": 23.57, "longitude": 119.58 }, true],
+    [{ "city": "Tainan", "latitude": 22.99, "longitude": 120.2 }, true],
+    [{ "city": "福州市", "latitude": 26.07, "longitude": 119.3 }, false],
+    [{ "city": null, "latitude": 24.48, "longitude": 118.09 }, false],
+    [{ "city": "Portland", "latitude": 45.5, "longitude": -122.6 }, false]
+  ],
   "app": [
     {"name": "a notice from 2016: not seen recently, no house number, about 100 metres", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2016年6月25日在台北市中正路249巷9號二樓走失"}, "options": {}, "changes": {"status": "not_seen_recently", "description": "2016年6月25日在台北市中正路249巷走失", "latitude": 25.034, "longitude": 121.564}},
     {"name": "a notice within 90 days keeps its status", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026年12月8日在台北市中正路9號走失"}, "options": {}, "changes": {"description": "2026年12月8日在台北市中正路走失", "latitude": 25.034, "longitude": 121.564}},
@@ -110,6 +164,8 @@
     {"name": "an App user marks an animal that looks like a lost pet: they saw it", "record": {"id": "a", "type": "dog", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "戴紅色項圈的柴犬，很親人"}, "options": {"collected": false, "sighted": true}, "changes": {}},
     {"name": "the same while it is not known who copies: read by its condition, as before", "record": {"id": "a", "type": "dog", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "戴紅色項圈的柴犬，很親人"}, "options": {"collected": null}, "changes": {"status": "not_seen_recently", "latitude": 25.034, "longitude": 121.564}},
     {"name": "a copied report is as old as the day its words name", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026-05-31通報：綠色隧道的橘貓"}, "options": {"collected": true, "sighted": false}, "changes": {"status": "not_seen_recently", "latitude": 25.034, "longitude": 121.564}},
-    {"name": "a copied report of an animal somebody has seen since is as old as that", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026-05-31通報：綠色隧道的橘貓"}, "options": {"collected": true, "sighted": true}, "changes": {"latitude": 25.034, "longitude": 121.564}}
+    {"name": "a copied report of an animal somebody has seen since is as old as that", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026-05-31通報：綠色隧道的橘貓"}, "options": {"collected": true, "sighted": true}, "changes": {"latitude": 25.034, "longitude": 121.564}},
+    {"name": "a copied report says how near its pin is in words a reader knows", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "貓媽媽帶四隻小貓等待安置。定位為區/鄉鎮級，非精確地址。"}, "options": {"collected": true}, "changes": {"description": "貓媽媽帶四隻小貓等待安置。地圖上是大概位置。", "latitude": 25.034, "longitude": 121.564}},
+    {"name": "an App user's own words about a pin stay theirs, whatever they are", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026年12月8日走失的橘貓，定位為區級"}, "options": {"collected": false, "sighted": true}, "changes": {"latitude": 25.034, "longitude": 121.564}}
   ]
 }

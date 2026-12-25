@@ -268,6 +268,9 @@ main:has(> #list-view:not([hidden])) > footer { padding-bottom: calc(96px + env(
 .mark-place-action { color: var(--teal-ink); font-size: 14px; font-weight: 700; }
 .mark-alert { justify-self: start; margin: 0; padding: 6px 12px; border-radius: 999px; background: #fde8e4; color: #a12a1b; font-size: 14px; font-weight: 700; }
 .mark-description { margin: 16px 0 0; font-size: 17px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mark-origin { margin: 14px 0 0; padding: 4px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.mark-origin p { margin: 8px 0; }
+.mark-origin a { display: inline-flex; align-items: center; min-height: 44px; color: var(--teal-ink); font-weight: 700; }
 .mark-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; }
 .mark-facts div { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .mark-facts dt { color: var(--muted); font-size: 12px; line-height: 1.4; }

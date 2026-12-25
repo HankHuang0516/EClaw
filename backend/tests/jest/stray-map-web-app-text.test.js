@@ -7,7 +7,7 @@ const rules = require('../../aihankapps-stray-map-text');
 const cases = require('../stray-map-web/text-cases.json');
 const YEARS = require('../../aihankapps-stray-map-years.json');
 const { merged } = require('../../../tools/stray-map-app-api/add-years.cjs');
-const { lostDate, mask, honest, forApp, isOld } = rules;
+const { lostDate, mask, honest, forApp, isOld, plainPin, postAddress, inTaiwan } = rules;
 
 const NOW = Date.parse(cases.now);
 const dateOf = (text, year) => { const { date, precision, monthDay } = lostDate(text, NOW, year); return monthDay ? `?${monthDay}` : date && `${precision} ${date}`; };
@@ -67,6 +67,28 @@ describe('what is not shown', () => {
         const { record } = honest({ id: 'a', type: 'cat', condition: 'normal', description: '中正路5號', district: '1004 Shalimar Drive', latitude: 25.033964, longitude: 121.564468, lastSeenAt: '2026-12-20T00:00:00.000Z' }, NOW);
         expect([record.latitude, record.longitude, record.description, record.district]).toEqual([25.034, 121.564, '中正路', 'Shalimar Drive']);
     });
+});
+
+describe('a copied record in words its readers know', () => {
+    test.each(cases.pins)('%s', (text, expected) => {
+        expect(plainPin(text)).toBe(expected); expect(plainPin(expected)).toBe(expected);
+        expect(expected).not.toMatch(/定位等級|級定位|代表點|非精確/);
+    });
+    test('a collar with a locator, a school year and the like are left alone', () => {
+        for (const text of [...cases.pinsKept, ...cases.kept]) expect(plainPin(text)).toBe(text);
+        expect(plainPin(null)).toBeNull();
+    });
+    test('the web map says it the same way, only of what was copied', () => {
+        const base = { id: 'a', type: 'cat', condition: 'normal', latitude: 25, longitude: 121, lastSeenAt: '2026-12-20T00:00:00.000Z', description: '橋下的貓，定位等級為區級' };
+        const words = collected => honest({ ...base, collected }, NOW).record.description;
+        expect([words(true), words(null), words(false)]).toEqual(['橋下的貓，地圖上是大概位置', '橋下的貓，地圖上是大概位置', base.description]);
+    });
+});
+
+describe('where a copied notice came from', () => {
+    test.each(cases.addresses)('%s', (address, expected) => { expect(postAddress(address)).toBe(expected); });
+    test('an address too long to be one is none', () => { expect(postAddress(`https://pets.example.com/${'a'.repeat(1000)}`)).toBeNull(); });
+    test.each(cases.taiwan)('%j', (record, expected) => { expect(inTaiwan(record)).toBe(expected); });
 });
 
 describe('what the pages say', () => {

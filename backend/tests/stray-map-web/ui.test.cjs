@@ -803,6 +803,42 @@ test('when: "last seen" is written only of a sighting; what was copied says the 
         }
     });
 });
+test('a copied record: its original one press away, or whom to tell when nobody kept the address; never on what somebody saw themselves', async () => {
+    const original = 'https://pets.example.com/2026/12/orange.html', base = { collected: true, sighted: false, notice: true, old: false, lostDate: '2026-12-20', status: 'not_seen_recently', city: '台北市', district: '南港區', photoUrl: null, description: '走失日期 2026-12-20。橘貓小橘' };
+    const hint = '這是從網路整理的協尋，看到牠請通報當地動物保護單位。', stray = '這是從網路整理的通報，想幫牠請聯絡當地動物保護單位。';
+    const cases = [
+        [{ sourceUrl: original, inTaiwan: true }, '看原本的協尋文 ↗', original],
+        [{ sourceUrl: null, inTaiwan: true }, `${hint}\n📞 可撥 1959 動保專線`, 'tel:1959'],
+        [{ sourceUrl: null, inTaiwan: false, city: 'Portland' }, hint, null],
+        [{ sourceUrl: original, inTaiwan: true, notice: false, lostDate: undefined, description: '橋下的貓' }, '看原本的貼文 ↗', original],
+        [{ sourceUrl: null, inTaiwan: true, notice: false, lostDate: undefined, description: '橋下的貓' }, `${stray}\n📞 可撥 1959 動保專線`, 'tel:1959'],
+        [{ sourceUrl: null, inTaiwan: true, status: 'adopted' }, null, null],
+        [{ sourceUrl: null, inTaiwan: true, collected: false, sighted: true }, null, null],
+        // An App API or a server that does not say: only what is certain.
+        [{ collected: true }, hint, null],
+        [{ sourceUrl: 'javascript:alert(1)', inTaiwan: false }, hint, null],
+    ], animals = cases.map(([extra], n) => markAt(25 + n / 100, 121.5 + n / 100, n + 1, { ...base, ...extra }));
+    for (const width of [360, 390, 1280]) await withElsewhere([], { width, before: () => { state.whole = () => honestAnswer(animals); state.list = () => listAnswer(animals); state.records = animals; } }, async ({ page }) => {
+        await page.locator('#show-list').click();
+        const tiles = page.locator('#marks-list-grid .card'); await until(async () => await tiles.count() === cases.length, 'the list');
+        for (const [index, [, words, address]] of (width === 390 ? [...cases.entries()] : [...cases.entries()].slice(0, 2))) {
+            await tiles.nth(index).click(); await page.locator('.mark-meta').waitFor();
+            const box = page.locator('.mark-origin'); assert.equal(await box.count(), words ? 1 : 0, `${index}`);
+            if (words) {
+                assert.equal((await box.innerText()).split('\n').map(line => line.trim()).filter(Boolean).join('\n'), words);
+                const link = box.locator('a'); assert.equal(await link.count(), address ? 1 : 0);
+                if (address) {
+                    assert.equal(await link.getAttribute('href'), address); assert.ok(await link.evaluate(node => node.offsetHeight) >= 44, 'room for a thumb');
+                    assert.deepEqual([await link.getAttribute('target'), await link.getAttribute('rel')], address.startsWith('tel:') ? [null, null] : ['_blank', 'noopener noreferrer nofollow']);
+                }
+                assert.ok(await box.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+                assert.ok(await box.evaluate(node => node.previousElementSibling?.classList.contains('mark-description') && node.nextElementSibling?.classList.contains('mark-facts')), 'right under the words');
+            }
+            assert.equal(await page.locator('.mark-actions button.mark-saw').count(), 1); assert.equal(await page.locator('.mark-actions button.mark-link').count(), 1);
+            await page.goBack(); await page.locator('.mark-meta').waitFor({ state: 'hidden' }); await page.waitForTimeout(300);
+        }
+    });
+});
 test('regions: every county of Taiwan comes first in the menu, by its own name, and choosing one asks for the animals there', async () => {
     const taipei = notice(1, '2026-12-08'), hurt = markAt(22.63, 120.3, 2, { city: '高雄市', district: '鹽埕區', notice: false, old: false, collected: true, sighted: false, photoUrl: null, hasSensitivePhoto: true });
     const of = question => question.region === 'TW/TPE' ? [taipei] : question.region === 'TW/KHH' ? [hurt] : question.region ? [] : [taipei, hurt];

@@ -102,6 +102,38 @@ function mask(value) {
     for (const [what, instead] of HIDDEN) text = text.replace(what, typeof instead === 'function' ? (all, ...rest) => { const offset = rest.find(item => typeof item === 'number'); return instead(all, offset, text); } : instead);
     return text;
 }
+// Those who copy notices note for one another how near a pin is: "定位等級為區級", "市級定位", "代表點". A reader is told the
+// one thing that matters. Never applied to an App user's own words. "定位器", on a collar, is no such note.
+const ABOUT = '地圖上是大概位置', PLACE = '(?:街道|道路|路段|街|路|巷|村落|村里|村|里|地區|區|鄉鎮市區|鄉鎮市|鄉鎮|鎮市|鄉|鎮|縣市|市|縣)';
+const LEVEL = `${PLACE}(?:\\s*[／/、或]\\s*${PLACE})*級`, INEXACT = '非精確(?:地址|位置|座標|地點)';
+const PINS = [
+    [new RegExp(`(?:定位(?!器)(?:等級)?\\s*(?:為|是|[:：])?\\s*[\\u4e00-\\u9fff]{0,9}?${LEVEL}(?:代表點)?|${LEVEL}定位)(\\s*[（(][^（）()]{1,14}[）)])?(?:\\s*[、，,]\\s*${INEXACT})?(\\s*[:：])?`, 'g'),
+        (_all, aside, colon) => `${ABOUT}${aside || ''}${colon ? '。' : ''}`],
+    [new RegExp(INEXACT, 'g'), ABOUT],
+];
+const plainPin = value => (typeof value === 'string' ? PINS.reduce((text, [what, instead]) => text.replace(what, instead), value) : value);
+
+// The address of the original a record was copied from, as it may be shown and followed: a page of a public site, not
+// its front door, not this map, and without what follows a reader around. Anything else is no address at all.
+const FOLLOWS = /^(?:utm_.*|fbclid|gclid|igsh|igshid|xmt|slof|mibextid|si)$/i;
+function postAddress(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 1000) return null;
+    let url;
+    try { url = new URL(value.trim()); } catch (_) { return null; }
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
+    const host = url.hostname.toLowerCase();
+    if (!/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+$/.test(host) || /(?:^|\.)(?:local|localhost|internal|lan|home\.arpa)$/.test(host)) return null;
+    if (/(?:^|\.)eclawbot\.com$|\.up\.railway\.app$/.test(host)) return null;
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()]) if (FOLLOWS.test(key)) url.searchParams.delete(key);
+    return url.pathname === '/' && !url.search ? null : url.href;
+}
+// Whether to name Taiwan's own hotline: by its counties, or, where the city is written otherwise, by the island and Penghu.
+const COUNTIES = new Set('台北市 新北市 基隆市 桃園市 新竹市 新竹縣 苗栗縣 台中市 彰化縣 南投縣 雲林縣 嘉義市 嘉義縣 台南市 高雄市 屏東縣 宜蘭縣 花蓮縣 台東縣 澎湖縣 金門縣 連江縣'.split(' '));
+const inTaiwan = record => COUNTIES.has(String(record.city || '').trim().replace(/臺/g, '台')) ||
+    (record.latitude >= 21.85 && record.latitude <= 25.35 && record.longitude >= 119.95 && record.longitude <= 122.05) ||
+    (record.latitude >= 23.1 && record.latitude <= 23.85 && record.longitude >= 119.25 && record.longitude <= 119.8);
+
 const near = value => Math.round(value * 1000) / 1000;   // about 100 metres
 
 // A record as the web page gets it, and what the index needs to know about it.
@@ -111,7 +143,7 @@ function honest(raw, now = Date.now()) {
     const time = !notice && raw.sighted === true ? seen : lost.date ? lost.time : notice ? null : seen;
     // A report of a stray copied from another site: the day its words name is not the day it was lost, only that day.
     const copied = !notice && raw.collected === true && raw.sighted === false;
-    const record = { ...raw, description: mask(raw.description), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
+    const record = { ...raw, description: raw.collected === false ? mask(raw.description) : plainPin(mask(raw.description)), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
         ...(notice ? { lostDate: lost.date, ...(lost.monthDay ? { lostDay: lost.monthDay } : {}) } : {}),
         ...(copied && lost.date ? { writtenDate: lost.date } : {}), ...(copied && lost.monthDay ? { writtenDay: lost.monthDay } : {}) };
     return { record, time };
@@ -129,4 +161,4 @@ function forApp(raw, { mine = false, collected = false, sighted = null, now = Da
 }
 const isOld = (time, now) => time === null || now - time > RECENT_DAYS * DAY;
 
-module.exports = { lostDate, isNotice, mask, honest, forApp, isOld, near, RECENT_DAYS };
+module.exports = { lostDate, isNotice, mask, plainPin, postAddress, inTaiwan, honest, forApp, isOld, near, RECENT_DAYS };
