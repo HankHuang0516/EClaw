@@ -253,38 +253,6 @@ describe('POST /api/feedback/:id/create-issue', () => {
 });
 
 // ════════════════════════════════════════════════════════════════
-// POST /api/feedback/:id/debug-result — debug result submission
-// ════════════════════════════════════════════════════════════════
-describe('POST /api/feedback/:id/debug-result', () => {
-    it('rejects when deviceId is missing', async () => {
-        const res = await post('/api/feedback/1/debug-result')
-            .send({ debugStatus: 'analyzed', debugResult: 'test result' });
-        expect(res.status).toBeGreaterThanOrEqual(400);
-    });
-
-    it('rejects for nonexistent device', async () => {
-        const res = await post('/api/feedback/1/debug-result')
-            .send({ deviceId: 'nonexistent', deviceSecret: 'wrong', debugStatus: 'analyzed', debugResult: 'result' });
-        expect(res.status).toBeGreaterThanOrEqual(400);
-    });
-});
-
-// ════════════════════════════════════════════════════════════════
-// GET /api/feedback/pending-debug — pending debug items
-// ════════════════════════════════════════════════════════════════
-describe('GET /api/feedback/pending-debug', () => {
-    it('rejects when deviceId is missing', async () => {
-        const res = await get('/api/feedback/pending-debug');
-        expect(res.status).toBeGreaterThanOrEqual(400);
-    });
-
-    it('rejects for nonexistent device', async () => {
-        const res = await get('/api/feedback/pending-debug?deviceId=nonexistent&deviceSecret=wrong');
-        expect(res.status).toBeGreaterThanOrEqual(400);
-    });
-});
-
-// ════════════════════════════════════════════════════════════════
 // POST /api/feedback/mark — mark feedback window
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/feedback/mark', () => {

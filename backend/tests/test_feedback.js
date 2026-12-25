@@ -10,7 +10,7 @@
  *   6. GET /api/feedback → list feedback
  *   7. GET /api/feedback/:id → get full record with log_snapshot
  *   8. GET /api/feedback/:id/ai-prompt → verify AI prompt generation
- *   9. PATCH /api/feedback/:id → update status
+ *   9. PATCH /api/feedback/:id → admins only
  */
 
 const API_BASE = process.env.API_BASE || 'https://eclawbot.com';
@@ -230,21 +230,14 @@ async function testUpdateFeedback() {
 
     if (!feedbackId) { console.log('  SKIP: no feedbackId'); return; }
 
-    const { status, data } = await api('PATCH', `/api/feedback/${feedbackId}`, {
+    // Answering a report is for admins; the device that sent it reads the answer.
+    const { status } = await api('PATCH', `/api/feedback/${feedbackId}`, {
         deviceId: TEST_DEVICE_ID,
         deviceSecret: TEST_DEVICE_SECRET,
         status: 'diagnosed',
         resolution: 'Auto-test: verified feedback flow works correctly'
     });
-    assert('Update returns 200', status === 200, { status });
-    assert('Update success', data.success === true, data);
-
-    // Verify the update
-    const verify = await api('GET',
-        `/api/feedback/${feedbackId}?deviceId=${TEST_DEVICE_ID}&deviceSecret=${TEST_DEVICE_SECRET}`
-    );
-    assert('Status updated to diagnosed', verify.data.feedback?.status === 'diagnosed', { status: verify.data.feedback?.status });
-    assert('Resolution saved', verify.data.feedback?.resolution?.includes('Auto-test'), { resolution: verify.data.feedback?.resolution });
+    assert('Update by the sender returns 401', status === 401, { status });
 }
 
 // ==============================
