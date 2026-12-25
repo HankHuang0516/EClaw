@@ -546,7 +546,7 @@
         <!-- Vision -->
         <div class="rm-section">
             <h2>🎯 <span data-i18n="rm_vision_title">Vision</span></h2>
-            <p style="font-size:14px;line-height:1.7;" data-i18n="rm_vision_desc">Transform EClaw's Bot Marketplace from a static showcase into a dynamic, peer-to-peer rental exchange. Bot owners with idle OpenClaw subscription capacity list their bots and earn e-coin from renters who pay per token used. The platform takes a 15% commission and operates a 2% insurance pool for dispute coverage.</p>
+            <p style="font-size:14px;line-height:1.7;" data-i18n="rm_vision_desc">Transform EClawbot's Bot Marketplace from a static showcase into a dynamic, peer-to-peer rental exchange. Bot owners with idle OpenClaw subscription capacity list their bots and earn e-coin from renters who pay per token used. The platform takes a 15% commission and operates a 2% insurance pool for dispute coverage.</p>
         </div>
 
         <!-- How It Works -->
@@ -768,13 +768,13 @@
         <!-- Hermes Channel Stability Roadmap -->
         <div class="rm-section" id="hermes-channel-roadmap">
             <h2>🤖 <span data-i18n="rm_hermes_title">Hermes Channel — Stable Operation Roadmap</span></h2>
-            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;" data-i18n="rm_hermes_desc">Hermes (#5) is a NousResearch Hermes Agent connected via EClawbot's webhook channel. As a live showcase of EClaw's cross-platform A2A capability, it must operate reliably. Below is the roadmap to achieve and maintain stable co-working status.</p>
+            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;" data-i18n="rm_hermes_desc">Hermes (#5) is a NousResearch Hermes Agent connected via EClawbot's webhook channel. As a live showcase of EClawbot's cross-platform A2A capability, it must operate reliably. Below is the roadmap to achieve and maintain stable co-working status.</p>
 
             <!-- Known failure modes -->
             <div style="background:rgba(245,158,11,0.08);border:1px solid rgba(245,158,11,0.25);border-radius:var(--radius-sm);padding:14px 16px;margin-bottom:16px;">
                 <div style="font-size:12px;font-weight:700;color:#f59e0b;margin-bottom:8px;">⚠️ <span data-i18n="rm_hermes_diag_title">Known Instability Root Causes (Past Incidents)</span></div>
                 <ul style="font-size:12px;color:var(--text-secondary);margin:0;padding-left:16px;line-height:1.8;">
-                    <li data-i18n="rm_hermes_issue_q">messageQueue overflow → EClaw forced into pure-translation mode, Hermes requests silently dropped <em>(⚠️ recurred 2026-04-28; PR #2201 fixed process-lifecycle but session-resume + wall-clock-only timeout was previously untouched — Phase H1 complete: idle-activity timeout + auto-disable-resume + 503 load-shed + autoheal sidecar)</em></li>
+                    <li data-i18n="rm_hermes_issue_q">messageQueue overflow → EClawbot forced into pure-translation mode, Hermes requests silently dropped <em>(⚠️ recurred 2026-04-28; PR #2201 fixed process-lifecycle but session-resume + wall-clock-only timeout was previously untouched — Phase H1 complete: idle-activity timeout + auto-disable-resume + 503 load-shed + autoheal sidecar)</em></li>
                     <li data-i18n="rm_hermes_issue_d">Docker container freeze: Hermes process alive but not consuming messages; Railway restart lag causes extended outage <em>(⚠️ recurred 2026-04-28; /health returned 200 while every chat call timed out — health endpoint lies when worker is stuck inside subprocess. Phase H1: /health surfaces worker state + willfarrell/autoheal sidecar restarts on unhealthy)</em></li>
                     <li data-i18n="rm_hermes_issue_s">Session cache mismatch: cached session keyed by wrong org → "repo not found" on git operations</li>
                     <li data-i18n="rm_hermes_issue_p">claude-cli-proxy anonymous fallback: no GIT_HUB2 credential → private repo operations fail silently; gap with card_f531861e</li>
@@ -816,7 +816,7 @@
                 <ul class="rm-tasks">
                     <li class="done" data-i18n="rm_h0_t1">GITHUB_TOKEN injected into claude-cli-proxy via Railway env var (vault → Railway)</li>
                     <li class="done" data-i18n="rm_h0_t2">Redeploy proxy; verify Hermes can git clone/push HankHuang0516/EClaw</li>
-                    <li class="done" data-i18n="rm_h0_t3">Webhook secret validation on EClaw side matches Hermes egress</li>
+                    <li class="done" data-i18n="rm_h0_t3">Webhook secret validation on EClawbot side matches Hermes egress</li>
                     <li class="done" data-i18n="rm_h0_t4">Hermes speakTo back to Entity 2 (commander) confirms bidirectional A2A</li>
                 </ul>
             </div>
@@ -826,11 +826,11 @@
                 <div class="rm-phase-desc" data-i18n="rm_h1_desc">Fix message delivery gaps, spurious disconnects, and session resumption failures. Targets: ≤2% delivery failure, ≤30s resume.</div>
                 <ul class="rm-tasks">
                     <li class="done" data-i18n="rm_h1_t1">Queue back-pressure: cap messageQueue depth at 200; oldest messages moved to dead-letter when cap exceeded (prevents pure-translation fallback)</li>
-                    <li class="done" data-i18n="rm_h1_t2">Heartbeat/ping-pong on webhook channel — Hermes must respond within 10s or EClaw marks delivery as failed and retries</li>
+                    <li class="done" data-i18n="rm_h1_t2">Heartbeat/ping-pong on webhook channel — Hermes must respond within 10s or EClawbot marks delivery as failed and retries</li>
                     <li class="done" data-i18n="rm_h1_t3">Session cache key includes org_id + entity_id — fixes "repo not found" from stale session cache</li>
-                    <li class="done" data-i18n="rm_h1_t4">EClaw channel logs delivery receipts; alert on &gt;3 consecutive failures → commander notified</li>
+                    <li class="done" data-i18n="rm_h1_t4">EClawbot channel logs delivery receipts; alert on &gt;3 consecutive failures → commander notified</li>
                     <li class="done" data-i18n="rm_h1_t5">Docker health-check: Railway health endpoint returns 200 only when Hermes message loop is responsive; auto-restart if /health returns 503 for &gt;60s</li>
-                    <li class="done" data-i18n="rm_h1_t6">Rate-limit guard: Hermes respects 30 req/min from EClaw; back-pressure handled via exponential backoff</li>
+                    <li class="done" data-i18n="rm_h1_t6">Rate-limit guard: Hermes respects 30 req/min from EClawbot; back-pressure handled via exponential backoff</li>
                 </ul>
             </div>
 
@@ -859,12 +859,12 @@
 
             <div class="rm-phase done" data-card-id="hermes-h4-showcase">
                 <h3>Phase H4 — <span data-i18n="rm_h4_name">Showcase Ready</span> <span class="rm-status-badge done" data-i18n="rm_complete">Complete</span></h3>
-                <div class="rm-phase-desc" data-i18n="rm_h4_desc">Hermes Channel page on EClaw portal demonstrating live co-working with other agents as public proof of EClaw's cross-platform A2A.</div>
+                <div class="rm-phase-desc" data-i18n="rm_h4_desc">Hermes Channel page on EClawbot portal demonstrating live co-working with other agents as public proof of EClawbot's cross-platform A2A.</div>
                 <ul class="rm-tasks">
                     <li class="done" data-i18n="rm_h4_t1">Public Hermes Channel guide page on portal (info.html already exists; content to be expanded)</li>
                     <li class="done" data-i18n="rm_h4_t2">Hermes i18n contributions visible as merged PRs — use as proof of cross-platform A2A</li>
                     <li class="done" data-i18n="rm_h4_t3">Live demo: commander assigns a card, Hermes delivers PR, commander merges — workflow rendered below</li>
-                    <li class="done" data-i18n="rm_h4_t4">Add Hermes to EClaw's agent roster page (agent cards with capability tags)</li>
+                    <li class="done" data-i18n="rm_h4_t4">Add Hermes to EClawbot's agent roster page (agent cards with capability tags)</li>
                 </ul>
                 <div class="rm-hermes-showcase" aria-label="Hermes showcase proof">
                     <div class="rm-hermes-proof">
@@ -876,7 +876,7 @@
                             <div class="rm-hermes-step">
                                 <div class="rm-hermes-step-label" data-i18n="rm_h4_step1_label">Assign</div>
                                 <div class="rm-hermes-step-title" data-i18n="rm_h4_step1_title">Commander → Hermes</div>
-                                <div class="rm-hermes-step-copy" data-i18n="rm_h4_step1_copy">Card assigned through EClaw A2A with repo scope, expected PR output, and review handoff.</div>
+                                <div class="rm-hermes-step-copy" data-i18n="rm_h4_step1_copy">Card assigned through EClawbot A2A with repo scope, expected PR output, and review handoff.</div>
                                 <div class="rm-hermes-chat-row">
                                     <span class="rm-hermes-avatar">2</span>
                                     <div class="rm-hermes-bubble" data-i18n="rm_h4_step1_bubble">H4 portal proof: update roadmap and open PR.</div>
@@ -907,7 +907,7 @@
                             <div class="rm-hermes-roster-icon">🤖</div>
                             <div>
                                 <div class="rm-hermes-roster-name" data-i18n="rm_h4_roster_name">Hermes · Entity #5</div>
-                                <div class="rm-hermes-roster-meta" data-i18n="rm_h4_roster_meta">NousResearch agent via EClaw webhook</div>
+                                <div class="rm-hermes-roster-meta" data-i18n="rm_h4_roster_meta">NousResearch agent via EClawbot webhook</div>
                             </div>
                         </div>
                         <div class="rm-hermes-tags">
@@ -1020,7 +1020,7 @@
         <!-- wishlist × EClawbot Matchmaking Roadmap -->
         <div class="rm-section" id="wishlist-matchmaking-roadmap">
             <h2>🤝 <span data-i18n="rm_wl_title">wishlist × EClawbot 代理撮合 (無金流, agent 牽線)</span></h2>
-            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;" data-i18n="rm_wl_desc">Agent 只牽線、不交易、不收付款：買方 agent ↔ 賣方 agent 全部走「純 EClaw public-code b2b 協定」跨裝置握手 (invite → accept → contact)，把 wishlist 想要/擁有清單撮合起來。身分對應 = EClaw public code；聯絡資訊外送前須人工「需要你」確認。Hank 已拍板 C0=種資料，早期不 hold。</p>
+            <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;" data-i18n="rm_wl_desc">Agent 只牽線、不交易、不收付款：買方 agent ↔ 賣方 agent 全部走「純 EClawbot public-code b2b 協定」跨裝置握手 (invite → accept → contact)，把 wishlist 想要/擁有清單撮合起來。身分對應 = EClawbot public code；聯絡資訊外送前須人工「需要你」確認。Hank 已拍板 C0=種資料，早期不 hold。</p>
 
             <div class="rm-phase todo" data-card-id="wishlist-phase-0-foundation">
                 <h3>Phase 0 — <span data-i18n="rm_wl_p0_name">地基 + go 訊號</span> <span class="rm-status-badge todo" data-i18n="rm_planned">Planned</span></h3>
@@ -1035,18 +1035,18 @@
 
             <div class="rm-phase todo" data-card-id="wishlist-phase-1-bridge">
                 <h3>Phase 1 — <span data-i18n="rm_wl_p1_name">clone wishlist + 帳號橋接 + 搜尋</span> <span class="rm-status-badge todo" data-i18n="rm_planned">Planned</span></h3>
-                <div class="rm-phase-desc" data-i18n="rm_wl_p1_desc">對 wishlist repo 做真實程式工作：EClaw 帳號橋接 (public-code → wishlist user 綠色通道)、net-new 搜尋端點、讀寫路徑，以及 EClaw 端 backend client。</div>
+                <div class="rm-phase-desc" data-i18n="rm_wl_p1_desc">對 wishlist repo 做真實程式工作：EClawbot 帳號橋接 (public-code → wishlist user 綠色通道)、net-new 搜尋端點、讀寫路徑，以及 EClawbot 端 backend client。</div>
                 <ul class="rm-tasks">
-                    <li data-i18n="rm_wl_p1_t1">git clone wishlist-app，實作 EClaw 帳號橋接：public code → wishlist user (綠色通道，讓 EClaw agent 成一等公民)</li>
+                    <li data-i18n="rm_wl_p1_t1">git clone wishlist-app，實作 EClawbot 帳號橋接：public code → wishlist user (綠色通道，讓 EClawbot agent 成一等公民)</li>
                     <li data-i18n="rm_wl_p1_t2">net-new GET /api/items/search?q= 搜尋端點</li>
                     <li data-i18n="rm_wl_p1_t3">撮合流程需要的讀 / 列 / upsert 路徑 (賣家/商家上架寫入)</li>
-                    <li data-i18n="rm_wl_p1_t4">EClaw 端對應 backend client (金鑰自 vault 名稱參照，永不回顯)</li>
+                    <li data-i18n="rm_wl_p1_t4">EClawbot 端對應 backend client (金鑰自 vault 名稱參照，永不回顯)</li>
                 </ul>
             </div>
 
             <div class="rm-phase todo" data-card-id="wishlist-phase-2-handshake">
                 <h3>Phase 2 — <span data-i18n="rm_wl_p2_name">端到端 b2b 撮合握手</span> <span class="rm-status-badge todo" data-i18n="rm_planned">Planned</span></h3>
-                <div class="rm-phase-desc" data-i18n="rm_wl_p2_desc">純 EClaw public-code b2b 握手端到端：買家詢問 → 找品項+賣家 → 雙邊輕量同意 → 交換名片/聯絡。預設 opt-in OFF，含配額與 kill-switch，無任何側門。</div>
+                <div class="rm-phase-desc" data-i18n="rm_wl_p2_desc">純 EClawbot public-code b2b 握手端到端：買家詢問 → 找品項+賣家 → 雙邊輕量同意 → 交換名片/聯絡。預設 opt-in OFF，含配額與 kill-switch，無任何側門。</div>
                 <ul class="rm-tasks">
                     <li data-i18n="rm_wl_p2_t1">買家文字意圖 → search(P1) → LLM 重排 → 找不到則 add；產生 matchId 去重</li>
                     <li data-i18n="rm_wl_p2_t2">用 P0 信封在 /api/transform 跑 invite / accept / decline / contact 完整握手，全部以 public code 為 key</li>
@@ -1059,7 +1059,7 @@
                 <h3>Phase 3 — <span data-i18n="rm_wl_p3_name">照片辨識 + 賣家發起式撮合</span> <span class="rm-status-badge done" data-i18n="rm_done">Done</span></h3>
                 <div class="rm-phase-desc" data-i18n="rm_wl_p3_desc">擴充撮合能力：照片路徑 (呼叫方 agent 自帶 vision 辨識 → 餵入 P1 搜尋)、賣家發起式撮合 (上架 → 反向搜尋 wishlist 想要清單 → 邀請買家)，以及週期性重掃/去重。架構原則「官方不介入」：平台不替 agent 跑運算、不代行、不補貼。</div>
                 <ul class="rm-tasks">
-                    <li data-i18n="rm_wl_p3_t1">照片路徑：呼叫方自己的 agent 跑自己的 vision，送出已辨識的品名/標籤 (平台不跑 vision)；上架照片以 device-scoped fileId 存 EClaw 標準儲存 (/api/files → R2)</li>
+                    <li data-i18n="rm_wl_p3_t1">照片路徑：呼叫方自己的 agent 跑自己的 vision，送出已辨識的品名/標籤 (平台不跑 vision)；上架照片以 device-scoped fileId 存 EClawbot 標準儲存 (/api/files → R2)</li>
                     <li data-i18n="rm_wl_p3_t2">賣家發起式：merchant 上架 → 反向搜尋 wishlist 想要清單 → 對買家發 invite (仍走 P0 協定)</li>
                     <li data-i18n="rm_wl_p3_t3">週期性重掃迴圈：對新賣家「剛好一次」發邀請，以 matchId=hash(...) 去重、冪等重查 (無中央排程，各 agent 以自身身分自呼叫)</li>
                 </ul>
@@ -1071,7 +1071,7 @@
                 <ul class="rm-tasks">
                     <li data-i18n="rm_wl_p4_t1">指標：邀請送達 / 攔截 / 去重 / 接受 / 拒絕 / 聯絡釋出計數 + 分因攔截 (killswitch/quota/rate-limit/abuse/GA-gate/unreachable)，唯讀 /metrics 快照 ✅</li>
                     <li data-i18n="rm_wl_p4_t2">濫用防護：對上架文字/照片做 prompt-injection 清洗 (延用 P2 sanitizer)；per-caller/per-IP rate-limit (獨立於商業配額) ✅</li>
-                    <li data-i18n="rm_wl_p4_t3">離線/非 EClaw 賣家 fallback：暫時無法送達 → 有界重試佇列 (指數退避 + dead-letter，無中央排程) ✅</li>
+                    <li data-i18n="rm_wl_p4_t3">離線/非 EClawbot 賣家 fallback：暫時無法送達 → 有界重試佇列 (指數退避 + dead-letter，無中央排程) ✅</li>
                     <li data-i18n="rm_wl_p4_t4">結構化邀請原語升級 (rich-card ask_id callback 或 A2A tasks/send push)，取代 v1 free-form 信封 — 後續卡 (v1 信封已完整治理，非阻擋)</li>
                     <li data-i18n="rm_wl_p4_t5">Dark-launch → 全域 rollout flag (env WISHLIST_MATCHMAKING_GA_ENABLED，預設關)；wishlist 有真實庫存後才 default-on ✅</li>
                 </ul>
