@@ -25,6 +25,7 @@ const path = require('path');
 const { OAuth2Client } = require('google-auth-library');
 const safeEqual = require('./safe-equal');
 const { apiError, requireFields } = require('./lib/api-errors');
+const { setSessionCookie, clearSessionCookie } = require('./lib/session-cookie');
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL || 'postgresql://user:pass@localhost:5432/realbot'
@@ -172,16 +173,6 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
     function verifyToken(token) {
         return verifyTokenDetailed(token).decoded;
-    }
-
-    function setSessionCookie(res, token) {
-        res.cookie('eclaw_session', token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax',
-            maxAge: 7 * 24 * 60 * 60 * 1000,
-            path: '/'
-        });
     }
 
     // Extract bearer token from Authorization header (mobile clients can't carry httpOnly cookies)
@@ -360,13 +351,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
             // Set session cookie so client can queue pending messages before verification
             const token = signToken(user);
-            res.cookie('eclaw_session', token, {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
-                maxAge: 7 * 24 * 60 * 60 * 1000,
-                path: '/'
-            });
+            setSessionCookie(res, token);
             console.log('[Auth] Register: session cookie set for unverified user', user.id);
 
             res.json({
@@ -448,13 +433,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
             // Sign JWT and set cookie
             const token = signToken(user);
-            res.cookie('eclaw_session', token, {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
-                maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-                path: '/'
-            });
+            setSessionCookie(res, token);
 
             audit('info', 'auth', 'Login success', { userId: user.id, deviceId: user.device_id, ipAddress: req.ip, action: 'login', resource: 'session', result: 'success' });
 
@@ -527,13 +506,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
 
             const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRY });
-            res.cookie('eclaw_session', token, {
-                httpOnly: true,
-                secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
-                maxAge: 7 * 24 * 60 * 60 * 1000,
-                path: '/'
-            });
+            setSessionCookie(res, token);
 
             res.json({ success: true, authToken: token, user: userInfo });
         } catch (error) {
@@ -547,7 +520,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     // ============================================
     router.post('/logout', (req, res) => {
         audit('info', 'auth', 'Logout', { ipAddress: req.ip, action: 'logout', resource: 'session', result: 'success' });
-        res.clearCookie('eclaw_session', { path: '/' });
+        clearSessionCookie(res);
         res.json({ success: true });
     });
 
@@ -1364,10 +1337,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             getOrCreateDevice(user.device_id, user.device_secret);
             audit('info', 'auth', `OAuth login (${provider})`, { userId: user.id, deviceId: user.device_id, ipAddress: req?.ip, action: 'oauth_login', resource: 'session', result: 'success', metadata: { provider } });
             const token = signToken(user);
-            res.cookie('eclaw_session', token, {
-                httpOnly: true, secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000
-            });
+            setSessionCookie(res, token);
             return res.json({
                 success: true,
                 authToken: token,
@@ -1402,10 +1372,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 user[providerCol] = providerId;
                 getOrCreateDevice(user.device_id, user.device_secret);
                 const token = signToken(user);
-                res.cookie('eclaw_session', token, {
-                    httpOnly: true, secure: process.env.NODE_ENV === 'production',
-                    sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000
-                });
+                setSessionCookie(res, token);
                 return res.json({
                     success: true,
                     authToken: token,
@@ -1448,10 +1415,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     );
                     getOrCreateDevice(user.device_id, user.device_secret);
                     const token = signToken(user);
-                    res.cookie('eclaw_session', token, {
-                        httpOnly: true, secure: process.env.NODE_ENV === 'production',
-                        sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000
-                    });
+                    setSessionCookie(res, token);
                     return res.json({
                         success: true,
                         authToken: token,
@@ -1489,10 +1453,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
         getOrCreateDevice(newUser.device_id, newUser.device_secret);
 
         const token = signToken(newUser);
-        res.cookie('eclaw_session', token, {
-            httpOnly: true, secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000
-        });
+        setSessionCookie(res, token);
 
         console.log(`[Auth] OAuth ${provider} new account created: ${email || providerId}, device ${newUser.device_id}`);
 
@@ -1982,10 +1943,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             audit('info', 'auth', `OIDC login (${providerName})`, { userId: user.id, deviceId: user.device_id, ipAddress: req.ip, action: 'oauth_login', resource: 'session', result: 'success', metadata: { provider: providerName } });
 
             const token = signToken(user);
-            res.cookie('eclaw_session', token, {
-                httpOnly: true, secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax', maxAge: 7 * 24 * 60 * 60 * 1000
-            });
+            setSessionCookie(res, token);
 
             res.json({
                 success: true,
@@ -2166,7 +2124,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             await client.query('COMMIT');
             debug('TX', 'COMMIT OK');
 
-            res.clearCookie('eclaw_session', { path: '/' });
+            clearSessionCookie(res);
             console.log(`[Auth] Account deleted: userId=${req.user.userId} email=${email} deviceId=${deviceId}`);
             res.json({ success: true });
         } catch (error) {
