@@ -44,6 +44,8 @@ const walkConfig = require('./entity-walk-config');
 const feedbackEmail = require('./feedback-email');
 const reviewXp = require('./review-xp'); // review-economy XP rules (card_1d071107)
 const chatEmbedding = require('./chat-embedding');
+const createChatUploads = require('./chat-uploads');
+const chatUploads = createChatUploads({ getPool: () => chatPool });
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -4959,6 +4961,7 @@ authModule.setOnEmailVerified(async (deviceId) => {
             enqueueMessage(toEntity, messageObj, 'pending_flush');
 
             const sourceTag = `${sourceLabel}->${msg.target_code}`;
+            await chatUploads.share(msg.media_url, deviceId, target.deviceId);
             await saveChatMessage(target.deviceId, target.entityId, msg.text, sourceTag, true, false, msg.media_type || null, msg.media_url || null);
             // Also save sender's copy (same as /api/client/cross-speak)
             if (deviceId !== target.deviceId) {
@@ -10779,6 +10782,7 @@ async function deliverToEntity(opts) {
         // Broadcast: reuse the single shared chat message ID for delivery tracking
         chatMsgId = broadcastChatMsgId;
     } else {
+        await chatUploads.share(mediaUrl, senderDeviceId, targetDeviceId);
         chatMsgId = await saveChatMessage(targetDeviceId, isCrossDevice ? toId : fromId, text, chatSource, false, true, mediaType || null, mediaUrl || null, null, null, null, null, card, null, viaChannel, routingMeta);
     }
 
@@ -14849,6 +14853,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
         mode: 'xdevice', fromEntity, fromId, toEntity, toId: target.entityId,
         fromPublicCode: fromEntity.publicCode, toPublicCode: targetCode
     });
+    await chatUploads.share(mediaUrl, deviceId, target.deviceId);
     const chatMsgId = await saveChatMessage(target.deviceId, target.entityId, crossText, `${sourceLabel}->${targetCode}`, false, true, mediaType || null, mediaUrl || null, null, null, null, null, null, null, null, crossRoutingMeta);
     // Also save on sender side for their chat history
     await saveChatMessage(deviceId, fromId, crossText, `${sourceLabel}->${targetCode}`, false, true, mediaType || null, mediaUrl || null, null, null, null, null, null, null, null, crossRoutingMeta);
@@ -17304,6 +17309,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
         fromPublicCode: isOwnerMode ? null : fromEntity.publicCode,
         toPublicCode: targetCode
     });
+    await chatUploads.share(mediaUrl, deviceId, target.deviceId);
     const chatMsgId = await saveChatMessage(target.deviceId, target.entityId, text, sourceTag, true, false, mediaType || null, mediaUrl || null, null, null, null, null, null, validatedAttachments, null, clientCrossRoutingMeta);
     // Also save sender's copy: in owner mode use entity 0; in entity mode use fromId
     const senderEntityId = isOwnerMode ? 0 : fromId;
@@ -26027,6 +26033,7 @@ chatPool.query(`
         file_size BIGINT NOT NULL,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
     );
+    ALTER TABLE chat_uploads ADD COLUMN IF NOT EXISTS shared_with TEXT[] NOT NULL DEFAULT '{}';
     CREATE INDEX IF NOT EXISTS idx_chat_uploads_device ON chat_uploads(device_id)
 `).catch(err => console.error('[ChatUploads] Table creation error:', err.message));
 
@@ -26110,7 +26117,7 @@ app.get('/api/media/:id', (req, res) => {
     // Path 3: botSecret (bot callers accessing their own device's media)
     if (!authedDeviceId && req.query.botSecret) {
         for (const [did, device] of Object.entries(devices)) {
-            const entities = device.entities || [];
+            const entities = Object.values(device.entities || {});
             if (entities.some(e => e && e.botSecret && safeEqual(e.botSecret, req.query.botSecret))) {
                 authedDeviceId = did;
                 break;
@@ -26129,19 +26136,19 @@ app.get('/api/media/:id', (req, res) => {
 
 /**
  * GET /api/chat/file/:id - Serve uploaded file from DB
- * Security: requires device ownership (cookie JWT, query deviceId+deviceSecret, or botSecret)
+ * Security: requires a device that sent or received it (cookie JWT, query deviceId+deviceSecret, or botSecret)
  */
 app.get('/api/chat/file/:id', async (req, res) => {
     try {
         // First query metadata + device_id for ownership check (no file_data)
         const metaResult = await chatPool.query(
-            'SELECT device_id, original_name, content_type, file_size FROM chat_uploads WHERE id = $1',
+            'SELECT device_id, original_name, content_type, file_size, shared_with FROM chat_uploads WHERE id = $1',
             [req.params.id]
         );
         if (metaResult.rows.length === 0) {
             return res.status(404).json({ error: 'File not found' });
         }
-        const { device_id: ownerDeviceId, original_name, content_type, file_size } = metaResult.rows[0];
+        const { device_id: ownerDeviceId, original_name, content_type, file_size, shared_with } = metaResult.rows[0];
 
         // --- BOLA fix: verify requesting device owns this file ---
         let authedDeviceId = null;
@@ -26170,7 +26177,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
         // Path 3: botSecret (bot callers accessing their own device's files)
         if (!authedDeviceId && req.query.botSecret) {
             for (const [did, device] of Object.entries(devices)) {
-                const entities = device.entities || [];
+                const entities = Object.values(device.entities || {});
                 if (entities.some(e => e && e.botSecret && safeEqual(e.botSecret, req.query.botSecret))) {
                     authedDeviceId = did;
                     break;
@@ -26178,13 +26185,19 @@ app.get('/api/chat/file/:id', async (req, res) => {
             }
         }
 
-        if (!authedDeviceId || authedDeviceId !== ownerDeviceId) {
+        const mayOpen = authedDeviceId && [ownerDeviceId, ...(shared_with || [])].includes(authedDeviceId);
+        if (!mayOpen) {
             return res.status(403).json({ error: 'Access denied' });
         }
         const totalSize = parseInt(file_size);
 
         res.set('Content-Type', content_type);
         res.set('Content-Disposition', `inline; filename="${encodeURIComponent(original_name)}"`);
+        // The file may come from someone else: nothing in it may run as a page of this site.
+        res.set('X-Content-Type-Options', 'nosniff');
+        if (!/^(audio|video|image)\/(?!svg)|^application\/pdf$/i.test(content_type)) {
+            res.set('Content-Security-Policy', "sandbox; default-src 'none'");
+        }
         res.set('Cache-Control', 'private, max-age=86400');
         res.set('Accept-Ranges', 'bytes');
 
