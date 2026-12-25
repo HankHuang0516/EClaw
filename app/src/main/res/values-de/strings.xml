@@ -116,7 +116,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">KI-Assistent</string>
-    <string name="ai_chat_welcome">Hallo! Ich bin die E-Claw KI.\nFragen Sie mich alles über die Plattform.</string>
+    <string name="ai_chat_welcome">Hallo! Ich bin die EClawbot AI.\nFragen Sie mich alles über die Plattform.</string>
     <string name="ai_chat_hint">Stellen Sie eine Frage…</string>
     <string name="ai_chat_attach_image">Bild anhängen</string>
     <string name="ai_chat_clear_title">Verlauf löschen</string>

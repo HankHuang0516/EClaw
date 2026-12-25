@@ -67,7 +67,7 @@
     <string name="ai_chat_tool_status_read">Đang đọc tệp</string>
     <string name="ai_chat_tool_status_write">Đang ghi tệp</string>
 
-    <string name="ai_chat_welcome">Xin chào! Tôi là E-Claw AI.\nHỏi tôi bất cứ điều gì về nền tảng này.</string>
+    <string name="ai_chat_welcome">Xin chào! Tôi là EClawbot AI.\nHỏi tôi bất cứ điều gì về nền tảng này.</string>
     <string name="already_bound_free">Đã liên kết (Miễn phí)</string>
     <string name="already_bound_personal">Đã liên kết (Tháng)</string>
     <string name="app_name">EClawbot</string>

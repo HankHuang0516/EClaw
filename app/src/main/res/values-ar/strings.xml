@@ -116,7 +116,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">مساعد الذكاء الاصطناعي</string>
-    <string name="ai_chat_welcome">مرحبًا! أنا E-Claw AI.\nاسألني أي شيء عن المنصة.</string>
+    <string name="ai_chat_welcome">مرحبًا! أنا EClawbot AI.\nاسألني أي شيء عن المنصة.</string>
     <string name="ai_chat_hint">اطرح سؤالاً…</string>
     <string name="ai_chat_attach_image">إرفاق صورة</string>
     <string name="ai_chat_clear_title">مسح السجل</string>

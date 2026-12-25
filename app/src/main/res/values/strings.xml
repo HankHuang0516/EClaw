@@ -197,7 +197,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">AI Assistant</string>
-    <string name="ai_chat_welcome">Hi! I\'m E-Claw AI.\nAsk me anything about the platform.</string>
+    <string name="ai_chat_welcome">Hi! I\'m EClawbot AI.\nAsk me anything about the platform.</string>
     <string name="ai_chat_hint">Ask a question…</string>
     <string name="ai_chat_attach_image">Attach image</string>
     <string name="ai_chat_clear_title">Clear History</string>

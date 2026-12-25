@@ -67,7 +67,7 @@
     <string name="ai_chat_tool_status_read">파일 읽는 중</string>
     <string name="ai_chat_tool_status_write">파일 작성 중</string>
 
-    <string name="ai_chat_welcome">안녕하세요! 저는 E-Claw AI입니다.\n플랫폼에 대해 무엇이든 질문해 주세요.</string>
+    <string name="ai_chat_welcome">안녕하세요! 저는 EClawbot AI입니다.\n플랫폼에 대해 무엇이든 질문해 주세요.</string>
     <string name="already_bound_free">바인딩됨 (무료)</string>
     <string name="already_bound_personal">바인딩됨 (월정액)</string>
     <string name="app_name">EClawbot</string>

@@ -793,15 +793,14 @@
 
             <textarea id="submitText" class="submit-textarea" maxlength="2000" placeholder="Describe the issue or suggestion..." data-i18n-placeholder="feedback_hint" aria-describedby="feedbackCategoryHelp feedbackComposerState feedbackTextCount"></textarea>
             <div class="composer-meta">
-                <span id="feedbackComposerState" data-i18n="feedback_hint">Describe the issue or suggestion...</span>
+                <span id="feedbackComposerState" data-i18n="feedback_auto_log_hint">Logs from the last 5 minutes will be automatically captured to help diagnose the issue.</span>
                 <span class="text-count" id="feedbackTextCount">0/2000</span>
             </div>
 
             <!-- Photo upload -->
             <div class="photo-section">
                 <div class="photo-label" data-i18n="feedback_photo_label">Attach Photos (Optional)</div>
-                <div class="photo-hint" id="feedbackPhotoHint" data-i18n="feedback_photo_hint">Add up to 5 photos to help illustrate the issue</div>
-                <div class="photo-hint photo-safety" data-i18n="feedback_photo_help">Attach screenshots showing the problem in context. Maximum 5 photos; web upload supports drag-and-drop. EXIF/GPS metadata is removed before storage.</div>
+                <div class="photo-hint photo-safety" id="feedbackPhotoHint" data-i18n="feedback_photo_help">Attach screenshots that show the problem, up to 5 photos; on the web you can drag them in. Before saving, we remove the location and camera details stored in the photos.</div>
                 <input type="file" id="photoInput" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none" onchange="onPhotosSelected(event)" aria-label="Attach photos">
                 <button type="button" class="photo-add-btn" id="photoAddBtn" onclick="document.getElementById('photoInput').click()">
                     📷 <span data-i18n="feedback_photo_add">Add Photos</span>
@@ -925,7 +924,6 @@
             const textEl = document.getElementById('submitText');
             const btn = document.getElementById('submitBtn');
             const countEl = document.getElementById('feedbackTextCount');
-            const stateEl = document.getElementById('feedbackComposerState');
             if (!textEl || !btn) return;
 
             const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
@@ -938,11 +936,6 @@
                 btn.style.color = '';
             }
             if (countEl) countEl.textContent = `${rawLength}/${MAX_FEEDBACK_TEXT_LENGTH}`;
-            if (stateEl) {
-                stateEl.textContent = ready
-                    ? t('feedback_auto_log_hint', 'Logs from the last 5 minutes will be automatically captured to help diagnose the issue.')
-                    : t('feedback_hint', 'Describe the issue or suggestion...');
-            }
         }
 
         // ============================================

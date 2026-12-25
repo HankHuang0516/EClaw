@@ -123,7 +123,7 @@
 
     <!-- AI Chat -->
     <string name="ai_chat_title">AI सहायक</string>
-    <string name="ai_chat_welcome">नमस्ते! मैं E-Claw AI हूं।\nमुझसे प्लेटफॉर्म के बारे में कुछ भी पूछें।</string>
+    <string name="ai_chat_welcome">नमस्ते! मैं EClawbot AI हूं।\nमुझसे प्लेटफॉर्म के बारे में कुछ भी पूछें।</string>
     <string name="ai_chat_hint">सवाल पूछें…</string>
     <string name="ai_chat_attach_image">इमेज जोड़ें</string>
     <string name="ai_chat_clear_title">इतिहास मिटाएं</string>
