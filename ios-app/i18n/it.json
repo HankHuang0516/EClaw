@@ -301,7 +301,10 @@
     "max_images": "Massimo 3 immagini",
     "thinking": "Pensando...",
     "clear_history": "Cancella cronologia",
-    "clear_confirm": "Cancellare la cronologia della chat con l'assistente IA?"
+    "clear_confirm": "Cancellare la cronologia della chat con l'assistente IA?",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "Bot ufficiali",

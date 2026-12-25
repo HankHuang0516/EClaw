@@ -365,7 +365,10 @@
     "max_images": "最大3枚",
     "thinking": "考え中...",
     "clear_history": "履歴をクリア",
-    "clear_confirm": "AI アシスタントとのチャット履歴をクリアしますか？"
+    "clear_confirm": "AI アシスタントとのチャット履歴をクリアしますか？",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "公式ボット",

@@ -301,7 +301,10 @@
     "max_images": "Maximaal 3 afbeeldingen",
     "thinking": "Denken...",
     "clear_history": "Geschiedenis wissen",
-    "clear_confirm": "Chatgeschiedenis met AI-assistent wissen?"
+    "clear_confirm": "Chatgeschiedenis met AI-assistent wissen?",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "Officiële bots",

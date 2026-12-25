@@ -363,7 +363,10 @@
     "max_images": "สูงสุด 3 รูป",
     "thinking": "กำลังคิด...",
     "clear_history": "ล้างประวัติ",
-    "clear_confirm": "ล้างประวัติการแชทกับ AI ผู้ช่วย?"
+    "clear_confirm": "ล้างประวัติการแชทกับ AI ผู้ช่วย?",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "บอทอย่างเป็นทางการ",

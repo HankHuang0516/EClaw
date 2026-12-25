@@ -389,7 +389,10 @@
     "max_images": "Maximum 3 images",
     "thinking": "Thinking...",
     "clear_history": "Clear History",
-    "clear_confirm": "Clear chat history with AI assistant?"
+    "clear_confirm": "Clear chat history with AI assistant?",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "Official Bots",

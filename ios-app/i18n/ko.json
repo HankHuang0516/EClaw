@@ -363,7 +363,10 @@
     "max_images": "최대 3장",
     "thinking": "생각 중...",
     "clear_history": "기록 지우기",
-    "clear_confirm": "AI 어시스턴트와의 채팅 기록을 지우시겠습니까?"
+    "clear_confirm": "AI 어시스턴트와의 채팅 기록을 지우시겠습니까?",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "공식 봇",

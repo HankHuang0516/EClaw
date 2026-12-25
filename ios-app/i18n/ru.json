@@ -301,7 +301,10 @@
     "max_images": "Максимум 3 изображения",
     "thinking": "Думаю...",
     "clear_history": "Очистить историю",
-    "clear_confirm": "Очистить историю чата с ИИ-ассистентом?"
+    "clear_confirm": "Очистить историю чата с ИИ-ассистентом?",
+    "failed": "Sorry, I could not get an answer. Please try again.",
+    "timeout": "This is taking longer than usual. Please try again later.",
+    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
   },
   "official_borrow": {
     "title": "Официальные боты",
