@@ -2924,7 +2924,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             if (clearGate) {
                 await addSystemComment(cardId, deviceId,
-                    `🔓 launch-gate 已自動關閉（離開 backlog → ${STATUS_LABELS[newStatus] || newStatus}）`);
+                    `🔓 移到「${STATUS_LABELS[newStatus] || newStatus}」，取消「先不做」`);
             }
 
             // System comment
@@ -3991,7 +3991,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
     // ============================================
     // PUT /card/:id/gate — Toggle backlog launch-gate
-    // When gated=true, L1/L2/L3 staleness escalation skips this card.
+    // A mark (🔒 and a reason) for a parked card. Nothing reminds about backlog cards, marked or not.
     // App auto-resets gated=false on any status change out of backlog (see /move).
     // ============================================
     router.put('/card/:id/gate', async (req, res) => {
@@ -4010,8 +4010,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             const gateOn = enabled !== false;
 
-            // Launch-gate is backlog-only by design (suppresses L1/L2/L3 for cards
-            // pending launch). Allow enabled=false on any status (so a stale gate
+            // Launch-gate is backlog-only by design. Allow enabled=false on any status (so a stale gate
             // can always be cleared), but enabled=true only on backlog cards.
             if (gateOn && existing.rows[0].status !== 'backlog') {
                 return res.status(400).json({
@@ -4041,8 +4040,8 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
 
             await addSystemComment(cardId, deviceId,
                 gateOn
-                    ? `🔒 已啟用 launch-gate — L1/L2/L3 自動升級暫停${gateReason ? `（${gateReason}）` : ''}`
-                    : `🔓 已關閉 launch-gate — 恢復自動升級`);
+                    ? `🔒 先不做${gateReason ? `：${gateReason}` : ''}`
+                    : `🔓 取消「先不做」`);
 
             res.json({ success: true, card });
         } catch (err) {

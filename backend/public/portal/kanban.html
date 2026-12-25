@@ -359,9 +359,9 @@
         .kb-parent-archived-banner { width:100%; margin-top:10px; padding:9px 11px; border-radius:10px; border:1px solid rgba(251,191,36,0.38); background:rgba(251,191,36,0.12); color:#fbbf24; font-size:12px; font-weight:700; }
 
         /* ══════════════ New Card Form ══════════════ */
-        .kb-new-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:100; }
+        .kb-new-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); display:none; align-items:flex-start; justify-content:center; z-index:100; overflow-y:auto; }
         .kb-new-overlay.show { display:flex; }
-        .kb-new-form { background:var(--card); border:1px solid var(--card-border); border-radius:var(--radius); padding:24px; width:100%; max-width:440px; }
+        .kb-new-form { background:var(--card); border:1px solid var(--card-border); border-radius:var(--radius); padding:24px; width:100%; max-width:440px; margin:auto; }
         .kb-new-form h3 { font-size:16px; font-weight:700; margin-bottom:16px; }
         .kb-form-group { margin-bottom:12px; }
         .kb-form-label { display:block; font-size:12px; color:var(--text-secondary); margin-bottom:4px; font-weight:500; }
@@ -593,6 +593,9 @@
         body.app-webview .kb-comment { max-width:90%; }
         body.app-webview .kb-comment-input { position:relative; bottom:auto; margin-top:0; padding:10px 0 0; flex-shrink:0; }
         body.app-webview .kb-move-bar { padding:10px 16px; }
+        body.app-helper-button .kb-move-bar { padding-right:88px; }
+        body.app-helper-button .kb-task-overflow-panel { right:-72px; }
+        body.app-helper-button .kb-form-actions { padding-right:72px; }
         body.app-webview .kb-task-action-shell { gap:6px; flex-wrap:nowrap; }
         body.app-webview .kb-task-primary-btn { padding:8px 12px; font-size:11px; }
         body.app-webview .kb-task-secondary-row { flex-wrap:nowrap; overflow-x:auto; }
@@ -686,6 +689,10 @@
 
             /* Move/action shell: primary stays visible; secondary chips scroll in one row */
             .kb-move-bar { padding:10px 16px; }
+            /* The helper button stays where it is; the last buttons of a card end beside it. */
+            body:has(.ai-chat-fab) .kb-move-bar { padding-right:88px; }
+            body:has(.ai-chat-fab) .kb-task-overflow-panel { right:-72px; }
+            body:has(.ai-chat-fab) .kb-form-actions { padding-right:72px; }
             .kb-task-action-shell { gap:6px; flex-wrap:nowrap; }
             .kb-task-primary-btn { padding:8px 12px; font-size:11px; }
             .kb-task-secondary-row { flex-wrap:nowrap; overflow-x:auto; }
@@ -777,9 +784,9 @@
                     <option value="priority_asc" data-i18n="kb_sort_priority">High Priority First</option>
                 </select>
                 <button class="btn btn-ghost" onclick="toggleFunnel()" data-i18n-title="kb_funnel_toggle" title="Filter"
-                        aria-label="Filter"><span id="funnelIcon">▽</span> <span data-i18n="kb_funnel_label">Filter</span></button>
+                        data-i18n-aria-label="kb_funnel_label" aria-label="Filter"><span id="funnelIcon">▽</span> <span data-i18n="kb_funnel_label">Filter</span></button>
                 <button class="btn btn-ghost" onclick="openHistoryPanel()" data-i18n-title="kb_history_btn" title="History"
-                        aria-label="History">📦 <span data-i18n="kb_history_label">History</span></button>
+                        data-i18n-aria-label="kb_history_label" aria-label="History">📦 <span data-i18n="kb_history_label">History</span></button>
                 <button class="btn btn-primary" data-i18n="kb_new_card_btn" onclick="openNewCard()">+ New Card</button>
             </div>
         </div>
@@ -791,15 +798,15 @@
             <div class="kb-search-scope" id="kbSearchScope" style="display:flex; gap:4px; align-items:center;">
                 <span style="font-size:12px; color:#888;" data-i18n="kb_search_scope_label">Scope:</span>
                 <label class="kb-scope-chip active" data-scope="title">
-                    <input type="checkbox" value="title" checked onchange="onSearchScopeChange()" aria-label="Search scope: title">
+                    <input type="checkbox" value="title" checked onchange="onSearchScopeChange()">
                     <span data-i18n="kb_search_scope_title">Title</span>
                 </label>
                 <label class="kb-scope-chip" data-scope="comments">
-                    <input type="checkbox" value="comments" onchange="onSearchScopeChange()" aria-label="Search scope: comments">
+                    <input type="checkbox" value="comments" onchange="onSearchScopeChange()">
                     <span data-i18n="kb_search_scope_comments">Comments</span>
                 </label>
                 <label class="kb-scope-chip" data-scope="subcards">
-                    <input type="checkbox" value="subcards" onchange="onSearchScopeChange()" aria-label="Search scope: sub-cards">
+                    <input type="checkbox" value="subcards" onchange="onSearchScopeChange()">
                     <span data-i18n="kb_search_scope_subcards">Sub-cards</span>
                 </label>
             </div>
@@ -825,11 +832,11 @@
                    oninput="onFunnelChange()" style="padding:6px 10px; border:1px solid #ccc; border-radius:6px; min-width:120px;" data-i18n-aria-label="a11y_kanban_filter_tag" aria-label="Filter by tag">
             <label style="font-size:13px; color:#666;">
                 <span data-i18n="kb_funnel_since">Since</span>:
-                <input type="date" id="funnelSince" onchange="onFunnelChange()" style="padding:4px 6px; border:1px solid #ccc; border-radius:6px;" aria-label="Filter since date">
+                <input type="date" id="funnelSince" onchange="onFunnelChange()" style="padding:4px 6px; border:1px solid #ccc; border-radius:6px;" data-i18n-aria-label="kb_funnel_since" aria-label="Since">
             </label>
             <label style="font-size:13px; color:#666;">
                 <span data-i18n="kb_funnel_until">Until</span>:
-                <input type="date" id="funnelUntil" onchange="onFunnelChange()" style="padding:4px 6px; border:1px solid #ccc; border-radius:6px;" aria-label="Filter until date">
+                <input type="date" id="funnelUntil" onchange="onFunnelChange()" style="padding:4px 6px; border:1px solid #ccc; border-radius:6px;" data-i18n-aria-label="kb_funnel_until" aria-label="Until">
             </label>
             <button class="btn btn-ghost" onclick="resetFunnel()" data-i18n="kb_funnel_reset" style="font-size:13px;">Reset</button>
         </div>
@@ -839,7 +846,7 @@
             <div style="position:absolute; right:0; top:0; bottom:0; width:min(640px, 100%); background:#fff; overflow-y:auto; padding:20px; box-shadow:-4px 0 12px rgba(0,0,0,.15);" onclick="event.stopPropagation()">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
                     <h3 style="margin:0;">📦 <span data-i18n="kb_history_title">Archived Cards</span> <span id="kbHistoryTotal" style="color:#888; font-weight:400; font-size:14px;"></span></h3>
-                    <button class="btn btn-ghost" onclick="closeHistoryPanel()" aria-label="Close">✕</button>
+                    <button class="btn btn-ghost" onclick="closeHistoryPanel()" data-i18n-aria-label="chat_webhook_close" aria-label="Close">✕</button>
                 </div>
                 <div id="kbHistoryList" style="display:flex; flex-direction:column; gap:8px;"></div>
                 <div id="kbHistoryPager" style="margin-top:12px; display:flex; justify-content:center; gap:8px;"></div>
@@ -929,15 +936,15 @@
         <div class="kb-modal">
             <div class="kb-modal-header">
                 <h3 id="detailTitle"></h3>
-                <button class="kb-btn-quote-chat" onclick="quoteKanbanCardToChat()" title="引用到聊天視窗">📌 引用</button>
-                <button class="kb-modal-maximize" id="kbModalMaxBtn" onclick="toggleModalMaximize()" aria-label="Maximize" aria-pressed="false">⛶</button>
-                <button class="kb-modal-close" onclick="closeDetail()" aria-label="Close">&times;</button>
+                <button class="kb-btn-quote-chat" onclick="quoteKanbanCardToChat()" data-i18n-title="kb_quote_to_chat" title="Quote in chat">📌 <span data-i18n="kb_chip_quote">Quote</span></button>
+                <button class="kb-modal-maximize" id="kbModalMaxBtn" onclick="toggleModalMaximize()" data-i18n-aria-label="kb_modal_maximize" aria-label="Maximize" aria-pressed="false">⛶</button>
+                <button class="kb-modal-close" onclick="closeDetail()" data-i18n-aria-label="chat_webhook_close" aria-label="Close">&times;</button>
             </div>
-            <button class="kb-modal-side-chip kb-modal-side-prev" id="kbSidePrev" style="display:none" aria-label="Previous linked card">◀</button>
-            <button class="kb-modal-side-chip kb-modal-side-next" id="kbSideNext" style="display:none" aria-label="Next linked card">▶</button>
+            <button class="kb-modal-side-chip kb-modal-side-prev" id="kbSidePrev" style="display:none" data-i18n-aria-label="kb_modal_prev_card" aria-label="Previous linked card">◀</button>
+            <button class="kb-modal-side-chip kb-modal-side-next" id="kbSideNext" style="display:none" data-i18n-aria-label="kb_modal_next_card" aria-label="Next linked card">▶</button>
             <div class="kb-modal-meta" id="detailMeta"></div>
             <div class="kb-modal-splitter" id="kbModalSplitter" role="separator" aria-orientation="horizontal"
-                 aria-label="Drag to resize description area" tabindex="0"></div>
+                 data-i18n-aria-label="kb_modal_splitter_aria" aria-label="Drag to resize description area" tabindex="0"></div>
             <div class="kb-modal-tabs">
                 <button class="kb-modal-tab active" data-detail-tab="comments" data-i18n="kb_tab_comments" onclick="switchDetailTab('comments',this)">💬 Comments</button>
                 <button class="kb-modal-tab" data-detail-tab="notes" data-i18n="kb_tab_notes" onclick="switchDetailTab('notes',this)">📝 Notes</button>
@@ -996,19 +1003,19 @@
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newRequiresScreenshot" checked aria-label="Requires screenshot review"> 📸 <span data-i18n="kb_label_requires_screenshot">需截圖審查（完成時附截圖才可推進 review/done）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newRequiresScreenshot" checked> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before Review or Done</span></label>
                 </div>
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newGated" onchange="document.getElementById('newGateReason').style.display=this.checked?'block':'none'" aria-label="Launch-gate this card"> 🔒 <span data-i18n="kb_label_gated">Launch-gate（暫停 L1/L2/L3 自動升級；移出 backlog 時自動關閉）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newGated" onchange="document.getElementById('newGateReason').style.display=this.checked?'block':'none'"> 🔒 <span data-i18n="kb_label_gated">Not now: the card shows 🔒. This clears when the card leaves “Backlog”.</span></label>
                 </div>
-                <input type="text" id="newGateReason" class="kb-form-input" placeholder="原因（選填，例：等發版）" maxlength="255" style="display:none;margin-top:6px;" aria-label="Gate reason">
-                <div class="kb-gate-hint" data-i18n="kb_gate_backlog_only_hint" style="display:none;font-size:11px;color:#9ca3af;margin-top:4px;">Launch-gate 只在 backlog 卡可用</div>
+                <input type="text" id="newGateReason" class="kb-form-input" data-i18n-placeholder="kb_gate_reason_ph" placeholder="Reason (optional, e.g. waiting for a release)" maxlength="255" style="display:none;margin-top:6px;" data-i18n-aria-label="kb_gate_reason_ph" aria-label="Reason (optional, e.g. waiting for a release)">
+                <div class="kb-gate-hint" data-i18n="kb_gate_backlog_only_hint" style="display:none;font-size:11px;color:#9ca3af;margin-top:4px;">Only for cards in “Backlog”</div>
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newIsAutomation" onchange="toggleAutoFields()" aria-label="Set as automation"> ⚡ <span data-i18n="kb_label_automation">Set as Automation</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="newIsAutomation" onchange="toggleAutoFields()"> ⚡ <span data-i18n="kb_label_automation">Set as Automation</span></label>
                 </div>
                 <div class="kb-auto-fields" id="autoFields">
                     <label class="kb-form-label" data-i18n="kb_label_schedule">Schedule</label>
@@ -1018,11 +1025,11 @@
                         <button type="button" class="kb-cron-chip" data-cron="0 9 * * *" onclick="selectCron(this)" data-i18n="kb_cron_daily">Daily 9AM</button>
                         <button type="button" class="kb-cron-chip" data-cron="0 9 * * 1" onclick="selectCron(this)" data-i18n="kb_cron_weekly">Weekly Mon</button>
                     </div>
-                    <input class="kb-form-input" id="newCronCustom" style="margin-top:8px" placeholder="Custom cron: */30 * * * *" data-i18n-placeholder="kb_placeholder_cron" aria-label="Custom cron expression">
-                    <label class="kb-form-label" for="newDispatchMode" style="margin-top:12px">Dispatch Mode</label>
+                    <input class="kb-form-input" id="newCronCustom" style="margin-top:8px" placeholder="Custom cron: */30 * * * *" data-i18n-placeholder="kb_placeholder_cron" data-i18n-aria-label="kb_placeholder_cron" aria-label="Custom cron: */30 * * * *">
+                    <label class="kb-form-label" for="newDispatchMode" style="margin-top:12px" data-i18n="kb_dispatch_mode">Dispatch Mode</label>
                     <select class="kb-form-select" id="newDispatchMode">
-                        <option value="immediate">Immediate</option>
-                        <option value="idle_only">Idle only</option>
+                        <option value="immediate" data-i18n="kb_dispatch_immediate">Immediate</option>
+                        <option value="idle_only" data-i18n="kb_dispatch_idle">Idle only</option>
                     </select>
                 </div>
             </div>
@@ -1036,7 +1043,7 @@
     <!-- Edit Schedule Modal -->
     <div class="kb-new-overlay kb-edit-sched-overlay" id="editSchedModal" onclick="if(event.target===this)closeEditSchedule()">
         <div class="kb-new-form">
-            <h3>✏️ <span data-i18n="kb_auto_edit_title">Edit Schedule</span></h3>
+            <h3>✏️ <span id="editSchedTitle" data-i18n="kb_auto_edit_title">Edit Schedule</span></h3>
             <input type="hidden" id="editSchedCardId">
             <div class="kb-form-group">
                 <label class="kb-form-label" for="editCardTitle" data-i18n="kb_label_title">Title</label>
@@ -1048,29 +1055,29 @@
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresScreenshot" aria-label="Requires screenshot review"> 📸 <span data-i18n="kb_label_requires_screenshot">需截圖審查（完成時附截圖才可推進 review/done）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresScreenshot"> 📸 <span data-i18n="kb_label_requires_screenshot">Attach a screenshot before Review or Done</span></label>
                 </div>
             </div>
             <div class="kb-form-group">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editGated" aria-label="Launch-gate this card"> 🔒 <span data-i18n="kb_label_gated">Launch-gate（暫停 L1/L2/L3 自動升級；移出 backlog 時自動關閉）</span></label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editGated"> 🔒 <span data-i18n="kb_label_gated">Not now: the card shows 🔒. This clears when the card leaves “Backlog”.</span></label>
                 </div>
-                <input type="text" id="editGateReason" class="kb-form-input" placeholder="原因（選填，例：等發版）" maxlength="255" style="margin-top:6px;" aria-label="Gate reason">
+                <input type="text" id="editGateReason" class="kb-form-input" data-i18n-placeholder="kb_gate_reason_ph" placeholder="Reason (optional, e.g. waiting for a release)" maxlength="255" style="margin-top:6px;" data-i18n-aria-label="kb_gate_reason_ph" aria-label="Reason (optional, e.g. waiting for a release)">
             </div>
             <div class="kb-form-group" id="editReworkGroup" style="display:none">
                 <div class="kb-auto-toggle-row">
-                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresPrRework" aria-label="Requires PR rework before done"> 🔁 Requires PR rework before Done</label>
+                    <label class="kb-auto-toggle-label"><input type="checkbox" id="editRequiresPrRework"> 🔁 <span data-i18n="kb_rework_required">Requires PR rework before Done</span></label>
                 </div>
-                <input class="kb-form-input" id="editReworkPrNumber" placeholder="New PR number or URL" aria-label="PR number or URL">
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:6px">Reopened PR-linked cards cannot return to Done until a follow-up PR number is recorded.</div>
+                <input class="kb-form-input" id="editReworkPrNumber" data-i18n-placeholder="kb_rework_pr_ph" placeholder="New PR number or URL" data-i18n-aria-label="kb_rework_pr_ph" aria-label="New PR number or URL">
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:6px" data-i18n="kb_rework_hint">Reopened PR-linked cards cannot return to Done until a follow-up PR number is recorded.</div>
             </div>
             <div class="kb-form-group" id="editDispatchGroup">
-                <label class="kb-form-label" for="editDispatchMode">Dispatch Mode</label>
+                <label class="kb-form-label" for="editDispatchMode" data-i18n="kb_dispatch_mode">Dispatch Mode</label>
                 <select class="kb-form-select" id="editDispatchMode">
-                    <option value="immediate">Immediate</option>
-                    <option value="idle_only">Idle only</option>
+                    <option value="immediate" data-i18n="kb_dispatch_immediate">Immediate</option>
+                    <option value="idle_only" data-i18n="kb_dispatch_idle">Idle only</option>
                 </select>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:6px">Idle only queues the next child card until one assigned bot is idle.</div>
+                <div style="font-size:12px;color:var(--text-secondary);margin-top:6px" data-i18n="kb_dispatch_hint">Idle only queues the next child card until one assigned bot is idle.</div>
             </div>
             <div id="editSchedFields">
             <div class="kb-form-group">
@@ -1089,7 +1096,7 @@
                         <button type="button" class="kb-cron-chip" data-cron="0 9 * * *" onclick="selectEditCron(this)" data-i18n="kb_cron_daily">Daily 9AM</button>
                         <button type="button" class="kb-cron-chip" data-cron="0 9 * * 1" onclick="selectEditCron(this)" data-i18n="kb_cron_weekly">Weekly Mon</button>
                     </div>
-                    <input class="kb-form-input" id="editCronCustom" style="margin-top:8px" data-i18n-placeholder="kb_placeholder_cron" placeholder="Custom cron: */30 * * * *" aria-label="Custom cron expression">
+                    <input class="kb-form-input" id="editCronCustom" style="margin-top:8px" data-i18n-placeholder="kb_placeholder_cron" placeholder="Custom cron: */30 * * * *" data-i18n-aria-label="kb_placeholder_cron" aria-label="Custom cron: */30 * * * *">
                 </div>
             </div>
             <div id="editSchedOnce" style="display:none">
@@ -1112,25 +1119,25 @@
             </div>
             <div class="kb-form-group kb-cron-skip-group">
                 <label class="kb-form-label" style="display:flex;align-items:center;gap:6px">
-                    <span data-i18n="cron_skip_5h_label">Skip if 5h usage &gt; X%</span>
-                    <button type="button" class="kb-cron-skip-help" aria-label="explainer" onclick="toggleCronSkipHelp(event)">?</button>
+                    <span data-i18n="cron_skip_5h_label">Skip when 5-hour usage is over this</span>
+                    <button type="button" class="kb-cron-skip-help" data-i18n-aria-label="kb_what_is_this" aria-label="What is this?" onclick="toggleCronSkipHelp(event)">?</button>
                 </label>
                 <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
                     <input type="range" id="edit-skip-5h" min="50" max="99" step="1" value="85" oninput="updateCronSkipDisplay()" style="flex:1">
                     <span id="edit-skip-5h-val" style="min-width:40px;font-variant-numeric:tabular-nums">85%</span>
-                    <span id="edit-cur-5h" style="font-size:12px;color:var(--text-secondary);min-width:90px">目前 5h: —</span>
+                    <span id="edit-cur-5h" style="font-size:12px;color:var(--text-secondary);min-width:90px">—</span>
                 </div>
             </div>
             <div class="kb-form-group kb-cron-skip-group">
                 <label class="kb-form-label">
-                    <span data-i18n="cron_skip_7d_label">Skip if 7d usage &gt; Y%</span>
+                    <span data-i18n="cron_skip_7d_label">Skip when 7-day usage is over this</span>
                 </label>
                 <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
                     <input type="range" id="edit-skip-7d" min="50" max="99" step="1" value="95" oninput="updateCronSkipDisplay()" style="flex:1">
                     <span id="edit-skip-7d-val" style="min-width:40px;font-variant-numeric:tabular-nums">95%</span>
-                    <span id="edit-cur-7d" style="font-size:12px;color:var(--text-secondary);min-width:90px">目前 7d: —</span>
+                    <span id="edit-cur-7d" style="font-size:12px;color:var(--text-secondary);min-width:90px">—</span>
                 </div>
-                <div id="edit-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px" data-i18n="cron_skip_help_text">Slider range 50–99. When the assigned entity's current usage exceeds the threshold, this cron tick is skipped to protect the high-load entity; the next scheduled tick auto-retries.</div>
+                <div id="edit-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px" data-i18n="cron_skip_help_text">You can set 50–99%. If the assigned agent has already used more than this, this round is skipped. The next one runs at its usual time.</div>
             </div>
             </div><!-- /#editSchedFields -->
             <div class="kb-form-actions">
@@ -1199,6 +1206,8 @@
             document.querySelectorAll('.nav, nav, .site-footer, footer').forEach(function(el){ el.style.display = 'none'; });
             // Add class for CSS-driven layout; hide elements + adjust padding
             document.body.classList.add('app-webview');
+            // the Android app lays its own round helper button over the page
+            if (!/EClawIOS/i.test(navigator.userAgent)) document.body.classList.add('app-helper-button');
         }
     })();
     </script>
@@ -1305,9 +1314,12 @@
 
         /* i18n helper: get translated text or fallback */
         function t(key, fallback) {
-            if (typeof window.__i18n === 'object' && window.__i18n[key]) return window.__i18n[key];
-            return fallback || '';
+            return i18n.t(key, fallback || '');
         }
+        const statusLabel = (status) => t(STATUS_I18N[status], STATUS_LABELS[status] || status || '—');
+        const dispatchLabel = (mode) => mode === 'idle_only' ? t('kb_dispatch_idle', 'Idle only') : t('kb_dispatch_immediate', 'Immediate');
+        const dispatchOptions = (mode) => ['immediate', 'idle_only']
+            .map(value => `<option value="${value}"${(mode === 'idle_only') === (value === 'idle_only') ? ' selected' : ''}>${dispatchLabel(value)}</option>`).join('');
 
         function renderKanbanEntityAvatar(entityId, size, className) {
             const eid = Number(entityId);
@@ -1644,7 +1656,7 @@
             try {
                 await apiMoveCard(cardId, newStatus, card.assignedBots || []);
                 showUndoToast(
-                    t('kb_toast_moved', 'Moved to {col}').replace('{col}', STATUS_LABELS[newStatus] || newStatus),
+                    t('kb_toast_moved', 'Moved to {col}').replace('{col}', statusLabel(newStatus)),
                     () => undoMove(cardId, prevStatus)
                 );
                 await loadCards();
@@ -1797,7 +1809,7 @@
                 const col = document.getElementById('col-' + status);
                 const count = document.getElementById('count-' + status);
                 if (count) count.textContent = cards.length;
-                if (col) col.innerHTML = cards.length ? cards.map(renderCard).join('') : '<div class="kb-empty" data-i18n="kb_empty_no_cards">' + t('kb_empty_no_cards', 'No cards') + '</div>';
+                if (col) col.innerHTML = cards.length ? cards.map(renderCard).join('') : '<div class="kb-empty">' + t('kb_empty_no_cards', 'No cards') + '</div>';
             });
 
             if (animate && oldPositions) animateCards(oldPositions);
@@ -1814,12 +1826,12 @@
             if (!ts) return '';
             const diff = Date.now() - new Date(ts).getTime();
             const mins = Math.floor(diff / 60000);
-            if (mins < 1) return t('kb_time_now', 'just now');
-            if (mins < 60) return mins + t('kb_time_min', 'm ago');
+            if (mins < 1) return t('cardholder_just_now', 'just now');
+            if (mins < 60) return t('kb_time_min', '{n}m ago').replace('{n}', mins);
             const hrs = Math.floor(mins / 60);
-            if (hrs < 24) return hrs + t('kb_time_hr', 'h ago');
+            if (hrs < 24) return t('kb_time_hr', '{n}h ago').replace('{n}', hrs);
             const days = Math.floor(hrs / 24);
-            return days + t('kb_time_day', 'd ago');
+            return t('kb_time_day', '{n}d ago').replace('{n}', days);
         }
 
         // Stale countdown helper
@@ -1828,7 +1840,7 @@
             if (card.status === 'backlog' || card.status === 'done') return '';
             const deadline = new Date(card.status_changed_at).getTime() + (card.stale_threshold_ms || 10800000);
             const remaining = deadline - Date.now();
-            if (remaining <= 0) return `<span class="kb-card-countdown urgent" data-i18n="kb_stale_overdue">⏰ ${t('kb_stale_overdue','Overdue')}</span>`;
+            if (remaining <= 0) return `<span class="kb-card-countdown urgent">⏰ ${t('kb_stale_overdue','Overdue')}</span>`;
             const hrs = Math.floor(remaining / 3600000);
             const mins = Math.floor((remaining % 3600000) / 60000);
             const urgentClass = remaining < 1800000 ? ' urgent' : remaining < 3600000 ? ' warning' : '';
@@ -1871,14 +1883,14 @@
             const hasOverflow = messages.length > maxVisible;
 
             let indicators = visibleMessages.map(msg =>
-                `<div class="kb-message-indicator ${msg.type}" data-type="${msg.type}" data-count="${msg.count}" onclick="event.stopPropagation(); openMessageModal('${card.id}')" title="${msg.count} ${msg.type} messages">
+                `<div class="kb-message-indicator ${msg.type}" data-type="${msg.type}" data-count="${msg.count}" onclick="event.stopPropagation(); openMessageModal('${card.id}')" title="${t('kb_tab_comments', 'Comments')}: ${msg.count}">
                     ${msg.count > 9 ? '9+' : msg.count}
                 </div>`
             ).join('');
 
             if (hasOverflow) {
                 const overflowCount = messages.length - maxVisible;
-                indicators += `<div class="kb-message-overflow" onclick="event.stopPropagation(); openMessageModal('${card.id}')" title="${overflowCount} more">
+                indicators += `<div class="kb-message-overflow" onclick="event.stopPropagation(); openMessageModal('${card.id}')" title="+${overflowCount}">
                     +${overflowCount}
                 </div>`;
             }
@@ -1951,7 +1963,7 @@
             if (sender.isSystem) return 'EClawbot';
             if (sender.entityId != null) {
                 const name = typeof getEntityDisplayName === 'function' ? getEntityDisplayName(sender.entityId) : null;
-                return name || `Entity #${sender.entityId}`;
+                return name || `${t('admin_col_entity', 'Entity')} #${sender.entityId}`;
             }
             return i18n.t('common_unknown');
         }
@@ -2020,12 +2032,12 @@
                 if (dependencies.length === 1) {
                     const dep = dependencies[0];
                     const title = dep.title.length > 15 ? dep.title.substring(0, 15) + '…' : dep.title;
-                    chips.push(`<a href="#" class="kb-dep-chip kb-dep-chip--depends-on" onclick="navigateToCard('${dep.cardId}'); return false;" title="Depends on: ${escapeHtml(dep.title)}">
+                    chips.push(`<a href="#" class="kb-dep-chip kb-dep-chip--depends-on" onclick="navigateToCard('${dep.cardId}'); return false;" title="${escapeHtml(t('kb_dep_on', 'Depends on: {title}').replace('{title}', () => dep.title))}">
                         <span class="kb-dep-chip-icon">←</span>
                         <span class="kb-dep-chip-text">${escapeHtml(title)}</span>
                     </a>`);
                 } else {
-                    chips.push(`<span class="kb-dep-chip kb-dep-chip--depends-on" title="Depends on ${dependencies.length} cards">
+                    chips.push(`<span class="kb-dep-chip kb-dep-chip--depends-on" title="${t('kb_dep_on_n', 'Depends on {n} cards').replace('{n}', dependencies.length)}">
                         <span class="kb-dep-chip-icon">←</span>
                         <span class="kb-dep-chip-count">${dependencies.length}</span>
                     </span>`);
@@ -2037,12 +2049,12 @@
                 if (dependents.length === 1) {
                     const dep = dependents[0];
                     const title = dep.title.length > 15 ? dep.title.substring(0, 15) + '…' : dep.title;
-                    chips.push(`<a href="#" class="kb-dep-chip kb-dep-chip--blocks" onclick="navigateToCard('${dep.cardId}'); return false;" title="Blocks: ${escapeHtml(dep.title)}">
+                    chips.push(`<a href="#" class="kb-dep-chip kb-dep-chip--blocks" onclick="navigateToCard('${dep.cardId}'); return false;" title="${escapeHtml(t('kb_dep_blocks', 'Blocks: {title}').replace('{title}', () => dep.title))}">
                         <span class="kb-dep-chip-icon">→</span>
                         <span class="kb-dep-chip-text">${escapeHtml(title)}</span>
                     </a>`);
                 } else {
-                    chips.push(`<span class="kb-dep-chip kb-dep-chip--blocks" title="Blocks ${dependents.length} cards">
+                    chips.push(`<span class="kb-dep-chip kb-dep-chip--blocks" title="${t('kb_dep_blocks_n', 'Blocks {n} cards').replace('{n}', dependents.length)}">
                         <span class="kb-dep-chip-icon">→</span>
                         <span class="kb-dep-chip-count">${dependents.length}</span>
                     </span>`);
@@ -2063,7 +2075,7 @@
                     cardElement.style.borderColor = '';
                 }, 2000);
             } else {
-                showToast('Card not found in current view', 'error');
+                showToast(t('kb_card_not_found', 'Card not found'), 'error');
             }
         }
 
@@ -2122,8 +2134,8 @@
             return `<div class="kb-tag-row">` + tags.map(tag => {
                 const slug = tag && tag.slug ? String(tag.slug) : '';
                 const label = tag && tag.label ? String(tag.label) : slug;
-                const removeBtn = removable ? `<button type="button" title="Remove tag" onclick="event.stopPropagation(); removeCardTag('${escapeJs(openCardId || '')}','${escapeJs(slug)}')">×</button>` : '';
-                return `<span class="kb-tag-chip" title="tag:${escapeHtml(slug)}">#${escapeHtml(label)}${removeBtn}</span>`;
+                const removeBtn = removable ? `<button type="button" title="${t('kb_tag_remove', 'Remove tag')}" onclick="event.stopPropagation(); removeCardTag('${escapeJs(openCardId || '')}','${escapeJs(slug)}')">×</button>` : '';
+                return `<span class="kb-tag-chip" title="${escapeHtml(slug)}">#${escapeHtml(label)}${removeBtn}</span>`;
             }).join('') + `</div>`;
         }
 
@@ -2137,9 +2149,9 @@
             const countdown = staleCountdown(card);
             const timeAgo = relativeTime((window.KanbanSort && KanbanSort.cardUpdatedAt(card)) || card.updatedAt || card.updated_at || card.createdAt || card.created_at);
             const autoBadge = card.isAutoGenerated ? '<span class="kb-auto-badge">⚡</span>' : '';
-            const archivedBadge = card.archived ? '<span class="kb-card-archived-badge" data-i18n="kb_archived_badge">已歸檔</span>' : '';
+            const archivedBadge = card.archived ? `<span class="kb-card-archived-badge">${t('kb_archived_badge', 'Archived')}</span>` : '';
             const gatedBadge = card.gated
-                ? `<span class="kb-card-gated-badge" title="${escapeHtml(card.gateReason || 'launch-gate: L1/L2/L3 自動升級暫停')}">🔒</span>`
+                ? `<span class="kb-card-gated-badge" title="${escapeHtml(card.gateReason || t('kb_gated_tip', 'Not now'))}">🔒</span>`
                 : '';
             const messageIndicators = renderMessageIndicators(card);
             return `<div class="kb-card${isStale}${isArchived}" data-id="${card.id}" data-card-id="${card.id}" data-priority="${card.priority}" draggable="${(card.archived || card.status === 'done') ? 'false' : 'true'}"
@@ -2154,7 +2166,7 @@
                 </div>
                 <div class="kb-card-title">
                     ${escapeHtml(card.title)}
-                    <button type="button" class="eclaw-refs-icon" data-refs-from="${card.id}" aria-label="Show related cards, specs, and PRs" title="References" onclick="event.stopPropagation()">ⓘ</button>
+                    <button type="button" class="eclaw-refs-icon" data-refs-from="${card.id}" aria-label="${t('kb_refs_show', 'Show related cards, specs and PRs')}" title="${t('refs.popover_title', 'References')}" onclick="event.stopPropagation()">ⓘ</button>
                 </div>
                 ${renderTags(card.tags)}
                 ${card.description ? '<div class="kb-card-desc">'+escapeHtml(compactKanbanPreview(card.description))+'</div>' : ''}
@@ -2183,8 +2195,7 @@
                 ? allCards.filter(c => (c.assignedBots||[]).some(id => boundEntities.some(e => e.entityId === id)))
                 : allCards;
             const cards = applySorting(filtered.filter(c => c.status === mobileTab));
-            const label = t(STATUS_I18N[mobileTab], STATUS_LABELS[mobileTab]);
-            list.innerHTML = cards.length ? cards.map(renderCard).join('') : '<div class="kb-empty">' + t('kb_empty_no_cards_in', 'No cards in') + ' ' + label + '</div>';
+            list.innerHTML = cards.length ? cards.map(renderCard).join('') : '<div class="kb-empty">' + t('kb_empty_no_cards_in', 'No cards in {col}').replace('{col}', statusLabel(mobileTab)) + '</div>';
 
             // Load dependency chips for mobile view
             loadDependenciesForVisibleCards();
@@ -2349,7 +2360,7 @@
             list.innerHTML = '<div style="color:#888;">' + t('kb_history_loading', 'Loading…') + '</div>';
             try {
                 const data = await apiCall('GET', `/api/mission/cards/archived?deviceId=${encodeURIComponent(currentUser.deviceId)}&deviceSecret=${encodeURIComponent(currentUser.deviceSecret)}&page=${historyPage}&limit=20`);
-                if (!data.success) throw new Error(data.error || 'load failed');
+                if (!data.success) throw new Error(data.error || t('mp_load_error', 'Failed to load'));
                 totalEl.textContent = `(${data.total || 0})`;
                 if (!data.cards.length) {
                     list.innerHTML = '<div style="color:#888; padding:20px; text-align:center;">' + t('kb_history_empty', 'No archived cards') + '</div>';
@@ -2362,9 +2373,9 @@
                     return `<div style="border:1px solid #e0e0e0; border-radius:8px; padding:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; cursor:pointer;" onclick="openDetail('${c.id}')">
                         <div style="flex:1; min-width:0;">
                             <div style="font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${title}</div>
-                            <div style="font-size:12px; color:#888; margin-top:2px;">${c.priority} • ${c.status} • ${when}</div>
+                            <div style="font-size:12px; color:#888; margin-top:2px;">${c.priority} • ${statusLabel(c.status)} • ${when}</div>
                         </div>
-                        <button class="btn btn-ghost" style="font-size:13px;" onclick="event.stopPropagation(); restoreCard('${c.id}')" data-i18n="kb_history_restore">Restore</button>
+                        <button class="btn btn-ghost" style="font-size:13px;" onclick="event.stopPropagation(); restoreCard('${c.id}')">${t('kb_history_restore', 'Restore')}</button>
                     </div>`;
                 }).join('');
                 const totalPages = Math.max(1, Math.ceil((data.total || 0) / 20));
@@ -2383,7 +2394,7 @@
                 const data = await apiCall('POST', `/api/mission/card/${cardId}/restore`, {
                     deviceId: currentUser.deviceId, deviceSecret: currentUser.deviceSecret,
                 });
-                if (!data.success) throw new Error(data.error || 'restore failed');
+                if (!data.success) throw new Error(data.error || t('kb_restore_failed', 'Could not restore the card'));
                 showToast(t('kb_history_restored', 'Card restored to Backlog'));
                 await loadHistoryPage();
                 await loadCards();
@@ -2405,8 +2416,8 @@
                     const newStatus = col.id.replace('col-','');
                     const card = findCard(dragCard);
                     if (!card || card.status === newStatus) { dragCard = null; return; }
-                    if (card.isAutomation) { showToast('自動化母卡無法手動移動', true); dragCard = null; return; }
-                    if (card.status === 'done') { showToast('Cannot move Done cards', true); dragCard = null; return; }
+                    if (card.isAutomation) { showToast(t('kb_auto_cannot_move', 'Automation cards follow their schedule and cannot be moved by hand'), true); dragCard = null; return; }
+                    if (card.status === 'done') { showToast(t('kb_done_cannot_move', 'Done cards cannot be moved; use Reopen'), true); dragCard = null; return; }
                     const moving = dragCard;
                     dragCard = null;
                     await optimisticMove(moving, newStatus);
@@ -2457,9 +2468,9 @@
                 const enabled = card.schedule?.enabled !== false;
                 return `<button class="kb-task-primary-btn${enabled ? '' : ' danger'}" onclick="toggleAutoSchedule('${cardId}',${!enabled})">${enabled ? '⏸ ' + t('kb_auto_pause','Pause') : '▶ ' + t('kb_auto_resume','Resume')}</button>`;
             }
-            if (card.status === 'done') return `<button class="kb-task-primary-btn" onclick="openReopenDialog('${cardId}')">♻️ Reopen</button>`;
+            if (card.status === 'done') return `<button class="kb-task-primary-btn" onclick="openReopenDialog('${cardId}')">♻️ ${t('kb_reopen', 'Reopen')}</button>`;
             const next = getPrimaryTargetStatus(card);
-            return `<button class="kb-task-primary-btn" onclick="moveCardTo('${cardId}','${escapeJs(next)}')">${next === 'done' ? '✅ Done' : '→ ' + escapeHtml(STATUS_LABELS[next] || next)}</button>`;
+            return `<button class="kb-task-primary-btn" onclick="moveCardTo('${cardId}','${escapeJs(next)}')">${next === 'done' ? '✅' : '→'} ${escapeHtml(statusLabel(next))}</button>`;
         }
 
         function getTaskPrUrl(card) {
@@ -2474,7 +2485,7 @@
 
         function openTaskPr(cardId) {
             const url = getTaskPrUrl(findCard(cardId));
-            if (!url) { showToast('No PR link on this card', true); return; }
+            if (!url) { showToast(t('kb_no_pr', 'No PR link on this card'), true); return; }
             const opened = window.open(url, '_blank', 'noopener');
             if (!opened) window.location.href = url;
         }
@@ -2486,7 +2497,7 @@
             const actions = [];
             const add = (cls, icon, label, onclick, title) => actions.push(`<button class="kb-task-chip ${cls}" onclick="${onclick}" title="${escapeHtml(title || label)}">${icon}<span>${escapeHtml(label)}</span></button>`);
             if (getTaskPrUrl(card)) add('pr', '⑂', 'PR', `openTaskPr('${escapeJs(card.id)}')`, getTaskPrUrl(card));
-            add('chat', '💬', t('chip_chat','Chat'), `quoteKanbanCardToChat()`, 'Quote this card to Chat');
+            add('chat', '💬', t('nav_chat','Chat'), `quoteKanbanCardToChat()`, t('kb_quote_to_chat', 'Quote in chat'));
             return actions.slice(0, 5).join('');
         }
 
@@ -2507,22 +2518,22 @@
             const cardId = escapeJs(card.id);
             const adminButtons = card.isAutomation
                 ? `<button class="kb-move-btn" onclick="editAutoSchedule('${cardId}')">✏️ ${t('kb_auto_edit','Edit')}</button><button class="kb-move-btn" onclick="deleteAutomation('${cardId}')">🗑 ${t('kb_auto_delete','Delete')}</button>`
-                : `<button class="kb-move-btn" onclick="editCard('${cardId}')">✏️ ${t('kb_auto_edit','Edit')}</button><button class="kb-move-btn" onclick="archiveTaskCard('${cardId}')">🗄 Archive</button>`;
+                : `<button class="kb-move-btn" onclick="editCard('${cardId}')">✏️ ${t('kb_auto_edit','Edit')}</button><button class="kb-move-btn" onclick="archiveTaskCard('${cardId}')">🗄 ${t('common_archive', 'Archive')}</button>`;
             return `<div class="kb-task-overflow">` +
-                `<button class="kb-task-overflow-btn" onclick="toggleTaskOverflow(event)" aria-label="${t('chip_more','More')}">⋮ ${t('chip_more','More')}</button>` +
+                `<button class="kb-task-overflow-btn" onclick="toggleTaskOverflow(event)" aria-label="${t('kb_more','More')}">⋮ ${t('kb_more','More')}</button>` +
                 `<div class="kb-task-overflow-panel" onclick="event.stopPropagation()">` +
-                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">Assignment</div>${assignHtml}</div>` +
-                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">Review</div>${reviewerHtml}</div>` +
-                    (card.isAutomation ? `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">Schedule</div>${dispatchHtml}</div>` : '') +
+                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_auto_assigned', 'Assigned')}</div>${assignHtml}</div>` +
+                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_auto_reviewer', 'Reviewer')}</div>${reviewerHtml}</div>` +
+                    (card.isAutomation ? `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_tab_schedule', 'Schedule')}</div>${dispatchHtml}</div>` : '') +
                     (!card.isAutomation && !card.archived ? renderStatusOverflow(card.id, card.status) : '') +
-                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">Admin</div><div class="kb-task-overflow-actions">${adminButtons}</div></div>` +
+                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('nav_admin', 'Admin')}</div><div class="kb-task-overflow-actions">${adminButtons}</div></div>` +
                 `</div></div>`;
         }
 
         function renderTaskActionShell(card, assignHtml, reviewerHtml, dispatchHtml) {
             return `<div class="kb-task-action-shell">` +
                 renderTaskPrimaryAction(card) +
-                `<div class="kb-task-secondary-row" aria-label="Task actions">${renderTaskSecondaryActions(card)}</div>` +
+                `<div class="kb-task-secondary-row" aria-label="${t('admin_col_actions', 'Actions')}">${renderTaskSecondaryActions(card)}</div>` +
                 renderTaskOverflowActions(card, assignHtml, reviewerHtml, dispatchHtml) +
             `</div>`;
         }
@@ -2532,14 +2543,14 @@
             if (!el) return;
             el.innerHTML = '';
             if (card.archived) {
-                el.innerHTML = `<div class="kb-parent-archived-banner">🗄 ${t('kb_archived_badge','Archived')} — ${t('kb_history_restore','Restore')} is available from the primary action.</div>`;
+                el.innerHTML = `<div class="kb-parent-archived-banner">🗄 ${t('kb_archived_hint', 'This card is archived. Restore it to keep working on it.')}</div>`;
                 return;
             }
             if (!card.parentCardId) return;
             try {
                 const parent = await fetchDetailCard(card.parentCardId);
                 if (parent && parent.archived) {
-                    el.innerHTML = `<div class="kb-parent-archived-banner">⚠️ ${t('chip_parent','Parent')} archived: ${escapeHtml(parent.title || parent.id)}</div>`;
+                    el.innerHTML = `<div class="kb-parent-archived-banner">⚠️ ${t('kb_parent_archived_banner', 'The parent card is archived')}: ${escapeHtml(parent.title || parent.id)}</div>`;
                 }
             } catch (err) {
                 console.warn('[Kanban] parent archived banner lookup failed:', err.message || err);
@@ -2572,7 +2583,7 @@
                 await loadCards();
             } catch (err) {
                 if (snapshot) { allCards.splice(idx, 0, snapshot); renderBoard(true); }
-                showToast('Archive failed: ' + (err.message || err), true);
+                showToast(t('kb_archive_failed', 'Could not archive the card') + ': ' + (err.message || err), true);
             }
         }
 
@@ -2598,27 +2609,6 @@
                 console.warn('[Kanban] ensureCardLoaded failed:', id, err.message || err);
             }
             return null;
-        }
-
-        function getCardPrUrl(card) {
-            const raw = String(card?.reworkPrNumber || '').trim();
-            if (!raw) return '';
-            if (/^https?:\/\//i.test(raw)) return raw;
-            const match = raw.match(/(?:^|#|\/pull\/)(\d+)$/);
-            return match ? `https://github.com/HankHuang0516/EClaw/pull/${match[1]}` : '';
-        }
-
-        function getPrimaryAction(card) {
-            if (card.archived) return { label: '↩ Restore', kind: 'restore', value: '' };
-            if (card.isAutomation) {
-                const enabled = card.schedule?.enabled !== false;
-                return { label: enabled ? '⏸ Pause' : '▶ Resume', kind: 'toggleSchedule', value: enabled ? 'false' : 'true' };
-            }
-            if (card.status === 'done') return { label: '♻️ Reopen', kind: 'reopen', value: '' };
-            if (card.status === 'review') return { label: '✅ Done', kind: 'move', value: 'done' };
-            if (card.status === 'in_progress') return { label: '👀 Review', kind: 'move', value: 'review' };
-            if (card.status === 'blocked') return { label: '▶ Resume', kind: 'move', value: 'in_progress' };
-            return { label: '▶ Start', kind: 'move', value: 'in_progress' };
         }
 
         function compactKanbanPreview(raw) {
@@ -2668,80 +2658,14 @@
 
         function renderParentArchivedBanner(parentCard) {
             if (!parentCard || !parentCard.archived) return '';
-            return `<div class="kb-parent-archived-banner">⚠️ ${t('kb_parent_archived_banner', '此母卡已封存 / Parent card is archived')}：${escapeHtml(parentCard.title || parentCard.id)}</div>`;
-        }
-
-        function renderTaskSecondaryChips(card, related) {
-            const chips = [];
-            const parentId = card.parentCardId || card.parent_card_id || '';
-            if (parentId) {
-                const parent = related?.parentCard || null;
-                chips.push(taskChip('parent', `↖ <span>${t('kb_chip_parent','母卡')}</span>`, parent ? parent.title : parentId, `openTaskChipDetail('${escapeJs(parentId)}', event)`, { openTab: 'screenshots' }));
-            }
-            if (card.linkedPrevCardId) {
-                const prev = related?.prevCard || null;
-                chips.push(taskChip('prev', `← <span>${t('kb_chip_prev','上一張')}</span>`, prev ? prev.title : card.linkedPrevCardId, `openTaskChipDetail('${escapeJs(card.linkedPrevCardId)}', event)`, { openTab: 'screenshots' }));
-            }
-            if (card.linkedNextCardId) {
-                const next = related?.nextCard || null;
-                chips.push(taskChip('next', `<span>${t('kb_chip_next','下一張')}</span> →`, next ? next.title : card.linkedNextCardId, `openTaskChipDetail('${escapeJs(card.linkedNextCardId)}', event)`, { openTab: 'screenshots' }));
-            }
-            const prUrl = getCardPrUrl(card);
-            if (prUrl) chips.push(taskChip('pr', `🔗 <span>PR</span>`, prUrl, `openCardPr('${escapeJs(card.id)}')`));
-            chips.push(taskChip('chat', `💬 <span>${t('kb_chip_chat','聊天')}</span>`, t('kb_chip_chat_tip','Quote/open this card in chat'), `quoteKanbanCardToChat()`));
-            return chips.slice(0, 5).join('');
+            return `<div class="kb-parent-archived-banner">⚠️ ${t('kb_parent_archived_banner', 'The parent card is archived')}: ${escapeHtml(parentCard.title || parentCard.id)}</div>`;
         }
 
         function renderStatusOverflow(cardId, currentStatus) {
             if (currentStatus === 'done') return '';
-            return `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">Status</div><div class="kb-task-overflow-actions">` +
-                STATUSES.map(s => `<button class="kb-move-btn${s===currentStatus?' current':''}" onclick="moveCardTo('${escapeJs(cardId)}','${s}')"${s===currentStatus?' disabled':''}>${STATUS_LABELS[s]}</button>`).join('') +
+            return `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_label_status', 'Status')}</div><div class="kb-task-overflow-actions">` +
+                STATUSES.map(s => `<button class="kb-move-btn${s===currentStatus?' current':''}" onclick="moveCardTo('${escapeJs(cardId)}','${s}')"${s===currentStatus?' disabled':''}>${statusLabel(s)}</button>`).join('') +
                 `</div></div>`;
-        }
-
-        function renderTaskActionBar(card, related, assignHtml, reviewerHtml, dispatchHtml) {
-            const action = getPrimaryAction(card);
-            const primary = `<button type="button" class="kb-task-primary-btn${action.kind === 'reopen' ? ' danger' : ''}" onclick="runPrimaryCardAction('${escapeJs(card.id)}','${escapeJs(action.kind)}','${escapeJs(action.value)}')">${escapeHtml(action.label)}</button>`;
-            const secondary = `<div class="kb-task-secondary-row" aria-label="Task secondary actions">${renderTaskSecondaryChips(card, related)}</div>`;
-            const adminActions = card.isAutomation
-                ? `<button class="kb-auto-action-btn edit" onclick="editAutoSchedule('${escapeJs(card.id)}')">✏️ ${t('kb_auto_edit','Edit')}</button>` +
-                  `<button class="kb-auto-action-btn delete" onclick="deleteAutomation('${escapeJs(card.id)}')">🗑 ${t('kb_auto_delete','Delete')}</button>`
-                : `<button class="kb-auto-action-btn edit" onclick="editCard('${escapeJs(card.id)}')">✏️ ${t('kb_auto_edit','Edit')}</button>` +
-                  `<button class="kb-auto-action-btn delete" onclick="archiveCardFromDetail('${escapeJs(card.id)}')">🗑 ${t('kb_archive','Archive')}</button>`;
-            const overflow = `<div class="kb-task-overflow" id="taskOverflow-${escapeHtml(card.id)}">` +
-                `<button type="button" class="kb-task-overflow-btn" aria-label="${t('kb_more','More')}" onclick="toggleTaskOverflow('${escapeJs(card.id)}', event)">⋮</button>` +
-                `<div class="kb-task-overflow-panel" onclick="event.stopPropagation()">` +
-                    `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_more','More')}</div><div class="kb-task-overflow-actions">${adminActions}</div></div>` +
-                    (assignHtml ? `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_auto_assigned','Assigned')}</div>${assignHtml}</div>` : '') +
-                    (reviewerHtml ? `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">${t('kb_auto_reviewer','Reviewer')}</div>${reviewerHtml}</div>` : '') +
-                    (dispatchHtml ? `<div class="kb-task-overflow-section"><div class="kb-task-overflow-title">Dispatch</div>${dispatchHtml}</div>` : '') +
-                    (!card.isAutomation && !card.archived ? renderStatusOverflow(card.id, card.status) : '') +
-                `</div></div>`;
-            return `<div class="kb-task-action-shell">${primary}${secondary}${overflow}</div>`;
-        }
-
-        async function runPrimaryCardAction(cardId, kind, value) {
-            if (kind === 'move') return moveCardTo(cardId, value);
-            if (kind === 'reopen') return openReopenDialog(cardId);
-            if (kind === 'toggleSchedule') return toggleAutoSchedule(cardId, value === 'true');
-            if (kind === 'restore') return restoreCard(cardId);
-        }
-
-        function openCardPr(cardId) {
-            const card = findCard(cardId);
-            const url = getCardPrUrl(card);
-            if (!url) return showToast('No PR link', true);
-            const opened = window.open(url, '_blank', 'noopener');
-            if (!opened) window.location.href = url;
-        }
-
-        async function archiveCardFromDetail(cardId) {
-            const card = findCard(cardId);
-            if (!card) return;
-            if (!await showConfirm({ message: t('kb_archive_confirm', 'Archive this card?'), itemName: card.title || card.id, confirmText: t('common_archive', 'Archive'), danger: true })) return;
-            await withAutoAction(null, () => apiCall('DELETE', `/api/mission/card/${cardId}?deviceId=${encodeURIComponent(currentUser.deviceId)}&deviceSecret=${encodeURIComponent(currentUser.deviceSecret)}`), {
-                closeOnDone: true, successMsg: '🗑 ' + t('kb_archive', 'Archive'),
-            });
         }
 
         async function openDetail(cardId, opts = {}) {
@@ -2771,10 +2695,9 @@
                 const dateFmt = { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false };
                 const nextRun = sc.nextRunAt ? new Date(sc.nextRunAt).toLocaleString(undefined, dateFmt) : '—';
                 const lastRun = sc.lastRunAt ? new Date(sc.lastRunAt).toLocaleString(undefined, dateFmt) : t('kb_auto_not_triggered', 'Not triggered');
-                const dispatchLabel = card.dispatchMode === 'idle_only' ? 'idle_only' : 'immediate';
                 scheduleInfo = `<div style="width:100%;margin-top:8px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px;font-size:12px;color:var(--text-secondary)">` +
                     `⚡ <strong>${t('kb_auto_badge','Automation')}</strong> &nbsp;|&nbsp; ` +
-                    `🚦 dispatch: <code>${dispatchLabel}</code> &nbsp;|&nbsp; ` +
+                    `🚦 ${t('kb_dispatch_mode', 'Dispatch Mode')}: ${dispatchLabel(card.dispatchMode)} &nbsp;|&nbsp; ` +
                     `🕐 ${t('kb_auto_next_trigger','Next')}: ${nextRun} &nbsp;|&nbsp; ` +
                     `✅ ${t('kb_auto_last_trigger','Last')}: ${lastRun}` +
                     (sc.cronExpression ? ` &nbsp;|&nbsp; cron: <code>${sc.cronExpression}</code>` : '') +
@@ -2784,7 +2707,7 @@
             const reviewerName = card.reviewerEntityId != null ? getEntityDisplayName(card.reviewerEntityId) : '';
             meta.innerHTML = `
                 <span class="meta-item"><span class="kb-card-priority" data-p="${card.priority}">${card.priority}</span></span>
-                <span class="meta-item">📌 ${STATUS_LABELS[card.status] || card.status || '—'}</span>
+                <span class="meta-item">📌 ${escapeHtml(statusLabel(card.status))}</span>
                 <span class="meta-item">👤 ${(card.assignedBots||[]).map(id=>{ const e=boundEntities.find(x=>x.entityId===id); return e?(e.name||e.character||'#'+id):'#'+id; }).join(', ')}</span>
                 ${reviewerName ? `<span class="meta-item">🔍 ${escapeHtml(reviewerName)}</span>` : ''}
                 <span class="meta-item">🕐 ${formatTime(card.createdAt || card.created_at)}</span>
@@ -2795,8 +2718,8 @@
                 <div class="kb-dep-chips-container kb-detail-dep-chips" data-dep-card-id="${cardId}"></div>
                 <div id="detailTagsPanel" style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--border-color,#333);border-radius:8px;background:rgba(255,255,255,.03)"></div>
                 <div id="detailCardLinks" class="kb-card-link-panel" style="width:100%;margin-top:10px;padding:10px;border:1px solid var(--border-color,#333);border-radius:8px;background:rgba(255,255,255,.03)">
-                    <div style="font-weight:600;margin-bottom:8px">🔗 Card links</div>
-                    <div class="kb-muted">Loading links…</div>
+                    <div style="font-weight:600;margin-bottom:8px">🔗 ${t('kb_links_title', 'Card links')}</div>
+                    <div class="kb-muted">${t('common_loading', 'Loading...')}</div>
                 </div>
             `;
             const detailDepContainer = meta.querySelector('.kb-detail-dep-chips');
@@ -2829,10 +2752,9 @@
             const dispatchMode = card.dispatchMode === 'idle_only' ? 'idle_only' : 'immediate';
             const dispatchHtml =
                 `<div class="kb-auto-reviewer">` +
-                    `<label>🚦 Dispatch</label>` +
+                    `<label>🚦 ${t('kb_dispatch', 'Dispatch')}</label>` +
                     `<select onchange="setAutoDispatchMode('${cardId}',this.value)">` +
-                        `<option value="immediate"${dispatchMode === 'immediate' ? ' selected' : ''}>Immediate</option>` +
-                        `<option value="idle_only"${dispatchMode === 'idle_only' ? ' selected' : ''}>Idle only</option>` +
+                        dispatchOptions(dispatchMode) +
                     `</select>` +
                 `</div>`;
             const currentBots = card.assignedBots || [];
@@ -2870,11 +2792,11 @@
             const panel = document.getElementById('detailTagsPanel');
             if (!panel) return;
             panel.innerHTML = `
-                <div style="font-weight:600;margin-bottom:8px">🏷 Tags</div>
-                ${renderTags(tags || [], { removable: true }) || '<div class="kb-muted" style="font-size:12px">No tags</div>'}
+                <div style="font-weight:600;margin-bottom:8px">🏷 ${t('dash_tags', 'Tags')}</div>
+                ${renderTags(tags || [], { removable: true }) || `<div class="kb-muted" style="font-size:12px">${t('kb_tag_none', 'No tags')}</div>`}
                 <div class="kb-tag-form">
-                    <input id="detailTagInput" placeholder="Add tag…" onkeydown="if(event.key==='Enter')addCardTag('${escapeJs(openCardId || '')}')">
-                    <button class="kb-move-btn" type="button" onclick="addCardTag('${escapeJs(openCardId || '')}')">Add</button>
+                    <input id="detailTagInput" placeholder="${t('kb_tag_add_ph', 'Add tag…')}" aria-label="${t('kb_tag_add_ph', 'Add tag…')}" onkeydown="if(event.key==='Enter')addCardTag('${escapeJs(openCardId || '')}')">
+                    <button class="kb-move-btn" type="button" onclick="addCardTag('${escapeJs(openCardId || '')}')">${t('kb_add', 'Add')}</button>
                 </div>`;
         }
 
@@ -2900,9 +2822,9 @@
                 if (card) card.tags = data.tags || [];
                 renderDetailTags(data.tags || []);
                 renderBoard(true);
-                showToast('Tag added');
+                showToast(t('kb_tag_added', 'Tag added'));
             } catch (err) {
-                showToast('Add tag failed: ' + (err.message || err), true);
+                showToast(t('kb_tag_add_failed', 'Could not add the tag') + ': ' + (err.message || err), true);
             }
         }
 
@@ -2914,9 +2836,9 @@
                 if (card) card.tags = data.tags || [];
                 renderDetailTags(data.tags || []);
                 renderBoard(true);
-                showToast('Tag removed');
+                showToast(t('kb_tag_removed', 'Tag removed'));
             } catch (err) {
-                showToast('Remove tag failed: ' + (err.message || err), true);
+                showToast(t('kb_tag_remove_failed', 'Could not remove the tag') + ': ' + (err.message || err), true);
             }
         }
 
@@ -2928,18 +2850,21 @@
                 .replace(/\r/g, '');
         }
 
+        const CARD_RELATIONS = ['related', 'references', 'duplicates', 'causes', 'supports', 'contradicts'];
+        const relationLabel = (type) => CARD_RELATIONS.includes(type) ? t('kb_rel_' + type, type) : type;
+
         function renderCardLinkRows(cardId, title, rows, direction) {
-            if (!rows || rows.length === 0) return `<div class="kb-muted" style="font-size:12px">No ${title.toLowerCase()} links</div>`;
+            if (!rows || rows.length === 0) return `<div class="kb-muted" style="font-size:12px">${title}: ${t('kb_auto_no_reviewer', 'None')}</div>`;
             return `<div style="margin-top:6px"><div style="font-size:12px;font-weight:600;color:var(--text-secondary)">${title}</div>` +
                 rows.map(link => {
                     const otherId = direction === 'outgoing' ? link.targetCardId : link.sourceCardId;
                     const otherTitle = direction === 'outgoing' ? link.targetTitle : link.sourceTitle;
                     const arrow = direction === 'outgoing' ? '→' : '←';
                     const remove = direction === 'outgoing'
-                        ? `<button class="kb-move-btn" style="padding:2px 6px" onclick="removeCardLink('${cardId}','${escapeJs(otherId)}','${escapeJs(link.relationType)}')">Remove</button>`
+                        ? `<button class="kb-move-btn" style="padding:2px 6px" onclick="removeCardLink('${cardId}','${escapeJs(otherId)}','${escapeJs(link.relationType)}')">${t('common_remove', 'Remove')}</button>`
                         : '';
                     return `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px;font-size:12px">` +
-                        `<code>${escapeHtml(link.relationType)}</code><span>${arrow}</span>` +
+                        `<code>${escapeHtml(relationLabel(link.relationType))}</code><span>${arrow}</span>` +
                         `<button class="kb-move-btn" style="padding:2px 6px" onclick="openDetail('${escapeJs(otherId)}')">${escapeHtml(otherTitle || otherId)}</button>` +
                         remove +
                     `</div>`;
@@ -2954,24 +2879,19 @@
                 const outgoing = data.outgoing || [];
                 const incoming = data.incoming || [];
                 panel.innerHTML = `
-                    <div style="font-weight:600;margin-bottom:8px">🔗 Card links</div>
+                    <div style="font-weight:600;margin-bottom:8px">🔗 ${t('kb_links_title', 'Card links')}</div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
                         <select id="cardLinkRelation" style="max-width:130px">
-                            <option value="related">related</option>
-                            <option value="references">references</option>
-                            <option value="duplicates">duplicates</option>
-                            <option value="causes">causes</option>
-                            <option value="supports">supports</option>
-                            <option value="contradicts">contradicts</option>
+                            ${CARD_RELATIONS.map(type => `<option value="${type}">${relationLabel(type)}</option>`).join('')}
                         </select>
-                        <input id="cardLinkTarget" placeholder="target card id" aria-label="Target card id" style="min-width:180px;flex:1">
-                        <button class="kb-move-btn" onclick="addCardLink('${cardId}')">Add link</button>
+                        <input id="cardLinkTarget" placeholder="${t('kb_links_target', 'ID of the card to link')}" aria-label="${t('kb_links_target', 'ID of the card to link')}" style="min-width:180px;flex:1">
+                        <button class="kb-move-btn" onclick="addCardLink('${cardId}')">${t('kb_links_add', 'Add link')}</button>
                     </div>
-                    ${renderCardLinkRows(cardId, 'Outgoing', outgoing, 'outgoing')}
-                    ${renderCardLinkRows(cardId, 'Incoming', incoming, 'incoming')}
+                    ${renderCardLinkRows(cardId, t('kb_links_out', 'Links to'), outgoing, 'outgoing')}
+                    ${renderCardLinkRows(cardId, t('kb_links_in', 'Linked from'), incoming, 'incoming')}
                 `;
             } catch (e) {
-                panel.innerHTML = `<div style="font-weight:600;margin-bottom:8px">🔗 Card links</div><div class="kb-muted">Failed to load links: ${escapeHtml(e.message || e)}</div>`;
+                panel.innerHTML = `<div style="font-weight:600;margin-bottom:8px">🔗 ${t('kb_links_title', 'Card links')}</div><div class="kb-muted">${t('mp_load_error', 'Failed to load')}: ${escapeHtml(e.message || e)}</div>`;
             }
         }
 
@@ -2981,25 +2901,25 @@
             const targetCardId = (targetInput?.value || '').trim();
             const relationType = relationSelect?.value || 'related';
             if (!targetCardId) {
-                showToast('Target card id is required', true);
+                showToast(t('kb_links_target', 'ID of the card to link'), true);
                 return;
             }
             try {
                 await apiAddCardLink(cardId, targetCardId, relationType);
-                showToast('Card link saved');
+                showToast(t('kb_links_saved', 'Card link saved'));
                 await loadCardLinksForDetail(cardId);
             } catch (e) {
-                showToast(e.message || 'Failed to add card link', true);
+                showToast(e.message || t('kb_links_add_failed', 'Could not add the link'), true);
             }
         }
 
         async function removeCardLink(cardId, targetCardId, relationType) {
             try {
                 await apiDeleteCardLink(cardId, targetCardId, relationType);
-                showToast('Card link removed');
+                showToast(t('kb_links_removed', 'Card link removed'));
                 await loadCardLinksForDetail(cardId);
             } catch (e) {
-                showToast(e.message || 'Failed to remove card link', true);
+                showToast(e.message || t('kb_links_remove_failed', 'Could not remove the link'), true);
             }
         }
 
@@ -3043,7 +2963,7 @@
             const dispatchMode = val === 'idle_only' ? 'idle_only' : 'immediate';
             await withAutoAction(null, () => apiCall('PUT', `/api/mission/card/${cardId}`, {
                 deviceId: currentUser.deviceId, deviceSecret: currentUser.deviceSecret, dispatchMode,
-            }), { refreshModal: true, cardId, successMsg: 'Dispatch → ' + dispatchMode });
+            }), { refreshModal: true, cardId, successMsg: t('kb_dispatch_mode', 'Dispatch Mode') + ': ' + dispatchLabel(dispatchMode) });
         }
 
         async function toggleAutoSchedule(cardId, enable) {
@@ -3101,6 +3021,7 @@
             const editDispatchGroup = document.getElementById('editDispatchGroup');
             if (editDispatchGroup) editDispatchGroup.style.display = 'none';
             document.getElementById('editSchedFields').style.display = 'none';
+            document.getElementById('editSchedTitle').textContent = t('kb_auto_edit', 'Edit');
             document.getElementById('editSchedModal').classList.add('show');
         }
 
@@ -3118,7 +3039,7 @@
             const row = el.closest('.kb-auto-toggle-row') || el.parentElement;
             if (row) row.style.opacity = isBacklog ? '' : '0.55';
             const label = el.closest('label');
-            if (label) label.title = isBacklog ? '' : 'Launch-gate 只在 backlog 卡可用（current status: ' + card.status + '）';
+            if (label) label.title = isBacklog ? '' : t('kb_gate_backlog_only_hint', 'Only for cards in “Backlog”');
             if (reasonEl) {
                 reasonEl.value = card.gateReason || '';
                 reasonEl.disabled = !isBacklog || !el.checked;
@@ -3192,6 +3113,7 @@
         function closeEditSchedule() {
             document.getElementById('editSchedModal').classList.remove('show');
             document.getElementById('editSchedFields').style.display = '';
+            document.getElementById('editSchedTitle').textContent = t('kb_auto_edit_title', 'Edit Schedule');
             const editDispatchGroup = document.getElementById('editDispatchGroup');
             if (editDispatchGroup) editDispatchGroup.style.display = '';
         }
@@ -3239,7 +3161,7 @@
                 // Save title/description via card update endpoint
                 const newTitle = document.getElementById('editCardTitle').value.trim();
                 const newDesc = document.getElementById('editCardDesc').value.trim();
-                if (!newTitle) { showToast(t('kb_err_title', 'Title is required'), true); return; }
+                if (!newTitle) { showToast(t('mindmap_err_title_required', 'Title is required'), true); return; }
                 const requiresScreenshotReview = document.getElementById('editRequiresScreenshot').checked;
                 const editDispatchEl = document.getElementById('editDispatchMode');
                 const dispatchMode = editDispatchEl && editDispatchEl.value === 'idle_only' ? 'idle_only' : 'immediate';
@@ -3273,7 +3195,7 @@
                     await apiCall('PUT', `/api/mission/card/${cardId}/schedule`, body);
                 }
                 closeEditSchedule();
-                showToast(cardOnlyMode ? t('kb_auto_edit_saved', 'Card updated') : t('kb_auto_edit_saved', 'Schedule updated'));
+                showToast(cardOnlyMode ? t('common_saved', 'Saved') : t('kb_auto_edit_saved', 'Schedule updated'));
                 await loadCards(); // chains to loadAutomations internally
                 if (openCardId === cardId) openDetail(cardId);
             } catch (e) {
@@ -3395,7 +3317,7 @@
         }
 
         function quoteToChat(source, title, excerpt, opts = {}) {
-            const toastMsg = (window.i18n && typeof window.i18n.t === 'function' && window.i18n.t('chip_popover_requoted')) || '已引用 ✓';
+            const toastMsg = t('chip_popover_requoted', 'Quoted ✓');
             const messageId = normalizeKanbanChatMessageId(opts.messageId);
             const quote = { source, title, excerpt: excerpt || '' };
             if (messageId) quote.messageId = messageId;
@@ -3426,7 +3348,7 @@
                 ? card.assignedBots.map(n => parseInt(n, 10)).filter(n => Number.isFinite(n))
                 : [];
             const smartMeta = assignedBots.length > 0 ? { kind: 'card', cardAssignedBots: assignedBots } : undefined;
-            quoteToChat('看板卡片', title, detailExcerpt, {
+            quoteToChat(t('kb_quote_card_source', 'Card'), title, detailExcerpt, {
                 messageId: getCardChatAnchorMessageId(card),
                 meta: smartMeta,
             });
@@ -3434,7 +3356,7 @@
 
         function quoteCommentToChat(payload) {
             if (!payload) return;
-            const src = payload.src || '留言';
+            const src = payload.src || t('kb_tab_comments', 'Comments');
             const sender = payload.sender || '';
             const text = (payload.text || '').replace(/\s+/g, ' ').slice(0, 80);
             const card = findCard(openCardId);
@@ -3521,33 +3443,32 @@
                 </div>
                 <div class="kb-form-group kb-cron-skip-group">
                     <label class="kb-form-label" style="display:flex;align-items:center;gap:6px">
-                        <span data-i18n="cron_skip_5h_label">Skip if 5h usage &gt; X%</span>
-                        <button type="button" class="kb-cron-skip-help" aria-label="explainer" onclick="toggleCronSkipHelp(event)">?</button>
+                        <span>${t('cron_skip_5h_label', 'Skip when 5-hour usage is over this')}</span>
+                        <button type="button" class="kb-cron-skip-help" aria-label="${t('kb_what_is_this','What is this?')}" onclick="toggleCronSkipHelp(event)">?</button>
                     </label>
                     <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
                         <input type="range" id="sp-skip-5h" min="50" max="99" step="1" value="${skip5h}" oninput="updateCronSkipDisplay()" style="flex:1">
                         <span id="sp-skip-5h-val" style="min-width:40px;font-variant-numeric:tabular-nums">${skip5h}%</span>
-                        <span id="sp-cur-5h" style="font-size:12px;color:var(--text-secondary);min-width:90px">目前 5h: —</span>
+                        <span id="sp-cur-5h" style="font-size:12px;color:var(--text-secondary);min-width:90px">—</span>
                     </div>
                 </div>
                 <div class="kb-form-group kb-cron-skip-group">
                     <label class="kb-form-label">
-                        <span data-i18n="cron_skip_7d_label">Skip if 7d usage &gt; Y%</span>
+                        <span>${t('cron_skip_7d_label', 'Skip when 7-day usage is over this')}</span>
                     </label>
                     <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
                         <input type="range" id="sp-skip-7d" min="50" max="99" step="1" value="${skip7d}" oninput="updateCronSkipDisplay()" style="flex:1">
                         <span id="sp-skip-7d-val" style="min-width:40px;font-variant-numeric:tabular-nums">${skip7d}%</span>
-                        <span id="sp-cur-7d" style="font-size:12px;color:var(--text-secondary);min-width:90px">目前 7d: —</span>
+                        <span id="sp-cur-7d" style="font-size:12px;color:var(--text-secondary);min-width:90px">—</span>
                     </div>
-                    <div id="sp-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px" data-i18n="cron_skip_help_text">Slider range 50–99. When the assigned entity's current usage exceeds the threshold, this cron tick is skipped to protect the high-load entity; the next scheduled tick auto-retries.</div>
+                    <div id="sp-cron-skip-help" class="kb-cron-skip-help-text" style="display:none;font-size:12px;color:var(--text-secondary);margin-top:6px;padding:8px 10px;background:rgba(var(--accent-rgb,99,102,241),0.08);border-radius:6px">${escapeHtml(t('cron_skip_help_text', 'You can set 50–99%. If the assigned agent has already used more than this, this round is skipped. The next one runs at its usual time.'))}</div>
                 </div>
                 <div class="kb-form-group">
-                    <label class="kb-form-label">🚦 Dispatch Mode</label>
+                    <label class="kb-form-label">🚦 ${t('kb_dispatch_mode', 'Dispatch Mode')}</label>
                     <select class="kb-form-select" id="sp-dispatch-mode">
-                        <option value="immediate"${currentDispatchMode === 'immediate' ? ' selected' : ''}>Immediate</option>
-                        <option value="idle_only"${currentDispatchMode === 'idle_only' ? ' selected' : ''}>Idle only</option>
+                        ${dispatchOptions(currentDispatchMode)}
                     </select>
-                    <div style="font-size:12px;color:var(--text-secondary);margin-top:6px">Idle only queues the next child card until one assigned bot is idle.</div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-top:6px">${t('kb_dispatch_hint', 'Idle only queues the next child card until one assigned bot is idle.')}</div>
                 </div>
                 <div class="kb-form-group">
                     <label class="kb-form-label">${t('kb_label_sched_type','Schedule Type')}</label>
@@ -3612,6 +3533,11 @@
         async function populateCurrentUsageDisplay({ targetIds }) {
             const [el5h, el7d] = targetIds.map(id => document.getElementById(id));
             if (!el5h && !el7d) return;
+            const showNow = (fiveH, sevenD) => {
+                const pct = (used) => used === null ? '—' : used + '%';
+                if (el5h) el5h.textContent = t('kb_usage_now_5h', 'Now 5h: {pct}').replace('{pct}', pct(fiveH));
+                if (el7d) el7d.textContent = t('kb_usage_now_7d', 'Now 7d: {pct}').replace('{pct}', pct(sevenD));
+            };
             try {
                 if (!_cronSkipUsageCache) {
                     const qs = 'deviceId=' + encodeURIComponent(currentUser.deviceId)
@@ -3638,13 +3564,11 @@
                 };
                 const fiveH = pick('five_hour_pct', 'five_hour_pct');
                 const sevenD = pick('seven_day_pct', 'seven_day_pct');
-                if (el5h) el5h.textContent = '目前 5h: ' + (fiveH === null ? '—' : fiveH + '%');
-                if (el7d) el7d.textContent = '目前 7d: ' + (sevenD === null ? '—' : sevenD + '%');
+                showNow(fiveH, sevenD);
             } catch (err) {
                 // Degrade gracefully — keep the dash placeholder so the user
                 // can still set thresholds without a live reference.
-                if (el5h) el5h.textContent = '目前 5h: —';
-                if (el7d) el7d.textContent = '目前 7d: —';
+                showNow(null, null);
             }
         }
 
@@ -3669,7 +3593,7 @@
             const enabled = document.getElementById('sp-enabled')?.checked !== false;
             const dispatchMode = document.getElementById('sp-dispatch-mode')?.value === 'idle_only' ? 'idle_only' : 'immediate';
 
-            if (!title) { showToast(t('kb_err_title','Title is required'), true); return; }
+            if (!title) { showToast(t('mindmap_err_title_required','Title is required'), true); return; }
 
             const assignedBots = Array.from(document.querySelectorAll('#sp-assign input[type="checkbox"]'))
                 .filter(c => c.checked).map(c => parseInt(c.value));
@@ -3749,20 +3673,20 @@
                     const avatarHtml = renderKanbanEntityAvatar(fromId, 16, 'comment-avatar');
                     const cardTitle = (findCard(openCardId) || {}).title || '';
                     const messageId = extractKanbanChatMessageId(c.text || '') || getCardChatAnchorMessageId(card);
-                    const pinPayload = JSON.stringify({ src: '留言 · ' + cardTitle, sender: name, text: c.text || '', messageId })
+                    const pinPayload = JSON.stringify({ src: t('kb_tab_comments', 'Comments') + ' · ' + cardTitle, sender: name, text: c.text || '', messageId })
                         .replace(/'/g, '&#39;');
                     return `<div class="kb-comment ${isSent ? 'sent' : 'received'}" data-comment-id="${escapeHtml(cid)}">
                         <div class="kb-comment-source">${avatarHtml} ${escapeHtml(name)}</div>
                         <div class="kb-comment-bubble">${renderSmartChips(c.text)}</div>
                         <div class="kb-comment-row">
-                            <button class="kb-comment-pin" onclick='quoteCommentToChat(${pinPayload})' title="引用到聊天">📌</button>
+                            <button class="kb-comment-pin" onclick='quoteCommentToChat(${pinPayload})' title="${t('kb_quote_to_chat', 'Quote in chat')}" aria-label="${t('kb_quote_to_chat', 'Quote in chat')}">📌</button>
                             <span class="kb-comment-time">${formatTime(ts)}</span>
                         </div>
                     </div>`;
                 }).join('');
 
                 panel.innerHTML = `
-                    <div class="kb-comments-list">${commentsHtml || '<div class="kb-empty">' + t('kb_no_comments','No comments yet') + '</div>'}</div>
+                    <div class="kb-comments-list">${commentsHtml || '<div class="kb-empty">' + t('mindmap_no_comments','No comments yet') + '</div>'}</div>
                     <div class="kb-reply-bar" id="kbReplyBar">
                         <div class="kb-reply-content">
                             <div class="kb-reply-sender" id="kbReplySender"></div>
@@ -3771,8 +3695,8 @@
                         <button class="kb-reply-cancel" onclick="kbClearReplyContext()" title="${t('kb_reply_cancel','Cancel reply')}">✕</button>
                     </div>
                     <div class="kb-comment-input">
-                        <textarea id="commentText" data-i18n-placeholder="kb_placeholder_comment" placeholder="${t('kb_placeholder_comment','Add a comment...')}"></textarea>
-                        <button class="btn btn-primary" data-i18n="kb_btn_send" onclick="postComment()">${t('kb_btn_send','Send')}</button>
+                        <textarea id="commentText" placeholder="${t('kb_placeholder_comment','Add a comment...')}"></textarea>
+                        <button class="btn btn-primary" onclick="postComment()">${t('kb_btn_send','Send')}</button>
                     </div>
                 `;
                 // Smart-quote: detect src:// URLs on paste/input, lift into kbReplyContext banner.
@@ -3800,7 +3724,7 @@
                 }
             } catch(e) {
                 console.error('[Kanban] loadComments failed:', e.message, e.stack);
-                panel.innerHTML = '<div class="kb-empty">' + t('kb_load_failed','Failed to load comments') + '</div>';
+                panel.innerHTML = '<div class="kb-empty">' + t('mp_load_error','Failed to load') + '</div>';
             }
         }
 
@@ -3841,19 +3765,19 @@
                     const card = data?.card || data;
                     if (card?.title) {
                         const status = card.status ? ' [' + card.status + ']' : '';
-                        return { senderLabel: '📌 ' + t('kb_quote_card_source','卡片') + status, previewText: card.title };
+                        return { senderLabel: '📌 ' + t('kb_quote_card_source','Card') + status, previewText: card.title };
                     }
                 }
                 const mChat = url.match(/^src:\/\/chat\/msg\/([A-Za-z0-9_-]+)/);
                 if (mChat) {
-                    return { senderLabel: '📌 ' + t('kb_quote_chat_source','聊天訊息'), previewText: url };
+                    return { senderLabel: '📌 ' + t('kb_quote_chat_source','Chat message'), previewText: url };
                 }
                 const mMind = url.match(/^src:\/\/mindmap\/node\/([A-Za-z0-9_-]+)/);
                 if (mMind) {
-                    return { senderLabel: '📌 ' + t('kb_quote_mindmap_source','心智圖節點'), previewText: url };
+                    return { senderLabel: '📌 ' + t('kb_quote_mindmap_source','Mind-map node'), previewText: url };
                 }
             } catch(e) { /* fall through */ }
-            return { senderLabel: '📌 ' + t('kb_quote_generic_source','引用'), previewText: url };
+            return { senderLabel: '📌 ' + t('kb_quote_generic_source','Quote'), previewText: url };
         }
 
         function kbExtractAndLift(textarea, candidateText) {
@@ -3909,8 +3833,8 @@
                 kbClearReplyContext();
                 if (ta) ta.value = '';
                 await loadComments();
-                showToast('Comment added');
-            } catch(e) { showToast('Failed to add comment', true); }
+                showToast(t('kb_comment_added', 'Comment added'));
+            } catch(e) { showToast(t('kb_comment_failed', 'Could not add the comment'), true); }
         }
 
         async function loadNotes() {
@@ -3924,8 +3848,8 @@
                         <div class="kb-note-content">${escapeHtml(n.content)}</div>
                         <div class="kb-note-meta">#${n.fromEntityId ?? n.from_entity_id ?? '?'} · ${formatTime(n.createdAt ?? n.created_at)}</div>
                     </div>
-                `).join('') : '<div class="kb-empty" data-i18n="kb_empty_no_notes">' + t('kb_empty_no_notes', 'No notes yet') + '</div>';
-            } catch(e) { panel.innerHTML = '<div class="kb-empty">Failed to load notes</div>'; }
+                `).join('') : '<div class="kb-empty">' + t('kb_empty_no_notes', 'No notes yet') + '</div>';
+            } catch(e) { panel.innerHTML = '<div class="kb-empty">' + t('mp_load_error', 'Failed to load') + '</div>'; }
         }
 
         async function loadFiles() {
@@ -3938,8 +3862,8 @@
                         <span class="kb-file-icon">📄</span>
                         <a class="kb-file-name" href="${escapeHtml(f.url)}" target="_blank" rel="noopener">${escapeHtml(f.filename)}</a>
                     </div>
-                `).join('') : '<div class="kb-empty" data-i18n="kb_empty_no_files">' + t('kb_empty_no_files', 'No files yet') + '</div>';
-            } catch(e) { panel.innerHTML = '<div class="kb-empty">Failed to load files</div>'; }
+                `).join('') : '<div class="kb-empty">' + t('kb_empty_no_files', 'No files yet') + '</div>';
+            } catch(e) { panel.innerHTML = '<div class="kb-empty">' + t('mp_load_error', 'Failed to load') + '</div>'; }
         }
 
         async function loadScreenshots() {
@@ -3949,13 +3873,13 @@
                 const shots = (data.files || []).filter(f => (f.mimeType || f.mime_type || '').startsWith('image/'));
                 const card = findCard(openCardId);
                 const gate = card && card.requiresScreenshotReview !== false;
-                const help = escapeHtml(t('kb_screenshot_help', 'Image attachments uploaded to this card via POST /api/mission/card/:id/file with image/* render here. Required cards need at least one screenshot before review/done.'));
+                const help = escapeHtml(t('kb_screenshot_help', 'Pictures attached to this card show here. A card that needs a screenshot must have at least one before Review or Done.'));
                 const helpButton = `<button type="button" class="kb-ss-help" aria-label="${help}" title="${help}">?</button>`;
                 const gateBanner = gate
-                    ? `<div class="kb-ss-banner on"><span class="kb-ss-banner-text">📸 此卡需截圖審查：${shots.length ? `已附 ${shots.length} 張` : '尚未附任何截圖，無法移到 review/done'}</span>${helpButton}</div>`
-                    : `<div class="kb-ss-banner off"><span class="kb-ss-banner-text">此卡未開啟截圖審查門檻</span>${helpButton}</div>`;
+                    ? `<div class="kb-ss-banner on"><span class="kb-ss-banner-text">📸 ${shots.length ? t('kb_shots_have', 'This card needs a screenshot before Review or Done: {n} attached').replace('{n}', shots.length) : t('kb_shots_missing', 'This card needs a screenshot before Review or Done: none attached yet')}</span>${helpButton}</div>`
+                    : `<div class="kb-ss-banner off"><span class="kb-ss-banner-text">${t('kb_shots_off', 'This card does not need a screenshot')}</span>${helpButton}</div>`;
                 if (shots.length === 0) {
-                    panel.innerHTML = gateBanner + '<div class="kb-empty">尚無截圖。Bot 完成任務時用 POST /api/mission/card/&lt;id&gt;/file 附上 image/* 檔即可。</div>';
+                    panel.innerHTML = gateBanner + '<div class="kb-empty">' + t('kb_shots_empty', 'No screenshots yet. Your agents attach them here when they finish.') + '</div>';
                     return;
                 }
                 panel.innerHTML = gateBanner + '<div class="kb-ss-grid">' + shots.map(f => `
@@ -3964,7 +3888,7 @@
                         <div class="kb-ss-caption">${escapeHtml(f.filename)}</div>
                     </div>
                 `).join('') + '</div>';
-            } catch(e) { panel.innerHTML = '<div class="kb-empty">Failed to load screenshots</div>'; }
+            } catch(e) { panel.innerHTML = '<div class="kb-empty">' + t('mp_load_error', 'Failed to load') + '</div>'; }
         }
 
         function openLightbox(url, name) {
@@ -3974,12 +3898,12 @@
                 lb.id = 'kbLightbox';
                 lb.className = 'kb-lightbox';
                 lb.innerHTML = `
-                    <button class="kb-lightbox-close" type="button" aria-label="Close" title="Close (Esc)">×</button>
+                    <button class="kb-lightbox-close" type="button" aria-label="${t('chat_webhook_close', 'Close')}" title="${t('chat_webhook_close', 'Close')}">×</button>
                     <div class="kb-lightbox-stage">
                         <img class="kb-lightbox-img" alt="">
                     </div>
                     <div class="kb-lightbox-caption"></div>
-                    <div class="kb-lightbox-hint">滾輪/捏合縮放 · 拖曳平移 · 雙擊重置 · ESC 關閉</div>
+                    <div class="kb-lightbox-hint">${t('kb_lightbox_hint', 'Scroll or pinch to zoom · drag to move · double-click to reset · Esc to close')}</div>
                 `;
                 document.body.appendChild(lb);
 
@@ -4095,8 +4019,8 @@
         async function moveCardTo(cardId, newStatus) {
             const card = findCard(cardId);
             if (!card || card.status === newStatus) return;
-            if (card.isAutomation) { showToast('自動化母卡由排程管理，無法手動移動', true); return; }
-            if (card.status === 'done') { showToast('Cannot move Done cards; use Reopen', true); return; }
+            if (card.isAutomation) { showToast(t('kb_auto_cannot_move', 'Automation cards follow their schedule and cannot be moved by hand'), true); return; }
+            if (card.status === 'done') { showToast(t('kb_done_cannot_move', 'Done cards cannot be moved; use Reopen'), true); return; }
             await optimisticMove(cardId, newStatus);
         }
 
@@ -4107,29 +4031,26 @@
 
         function openReopenDialog(cardId) {
             const card = findCard(cardId);
-            if (!card || card.status !== 'done') { showToast('Only Done cards can be reopened', true); return; }
+            if (!card || card.status !== 'done') { showToast(t('kb_reopen_only_done', 'Only Done cards can be reopened'), true); return; }
             closeReopenDialog();
             const overlay = document.createElement('div');
             overlay.id = 'kbReopenOverlay';
             overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
             overlay.innerHTML = `
                 <div style="width:min(520px,96vw);background:var(--bg-primary,#111);color:var(--text-primary,#fff);border:1px solid var(--border-color,#333);border-radius:14px;padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.35)">
-                    <div style="font-weight:700;font-size:18px;margin-bottom:6px">♻️ Reopen Done card</div>
-                    <div style="font-size:13px;color:var(--text-secondary,#aaa);margin-bottom:12px">Reopen keeps this issue on the same card. Dragging Done cards remains disabled; a reason is required and an audit comment will be written.</div>
-                    <label style="display:block;font-size:13px;margin:10px 0 4px">Target status</label>
+                    <div style="font-weight:700;font-size:18px;margin-bottom:6px">♻️ ${t('kb_reopen_title', 'Reopen this card')}</div>
+                    <div style="font-size:13px;color:var(--text-secondary,#aaa);margin-bottom:12px">${t('kb_reopen_desc', 'The work continues on the same card. A reason is needed and is kept as a comment.')}</div>
+                    <label style="display:block;font-size:13px;margin:10px 0 4px" for="kbReopenStatus">${t('kb_reopen_to', 'Move to')}</label>
                     <select id="kbReopenStatus" style="width:100%;padding:8px;border-radius:8px;background:var(--bg-secondary,#222);color:inherit;border:1px solid var(--border-color,#444)">
-                        <option value="in_progress">In Progress</option>
-                        <option value="review">Review</option>
-                        <option value="todo">TODO</option>
-                        <option value="blocked">Blocked</option>
+                        ${['in_progress', 'review', 'todo', 'blocked'].map(status => `<option value="${status}">${statusLabel(status)}</option>`).join('')}
                     </select>
-                    <label style="display:block;font-size:13px;margin:10px 0 4px">Reason <span style="color:#f66">*</span></label>
-                    <textarea id="kbReopenReason" rows="4" placeholder="e.g. validation failed; artifact missing; regression reported" style="width:100%;padding:8px;border-radius:8px;background:var(--bg-secondary,#222);color:inherit;border:1px solid var(--border-color,#444);resize:vertical"></textarea>
-                    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px"><input id="kbReopenPrFlag" type="checkbox"> Requires PR rework</label>
-                    <input id="kbReopenPrNumber" placeholder="New PR number or URL (optional until final Done)" aria-label="New PR number or URL" style="width:100%;margin-top:6px;padding:8px;border-radius:8px;background:var(--bg-secondary,#222);color:inherit;border:1px solid var(--border-color,#444)">
+                    <label style="display:block;font-size:13px;margin:10px 0 4px" for="kbReopenReason">${t('kb_reason', 'Reason')} <span style="color:#f66">*</span></label>
+                    <textarea id="kbReopenReason" rows="4" placeholder="${t('kb_reopen_reason_ph', 'e.g. a check failed, a file is missing, the problem came back')}" style="width:100%;padding:8px;border-radius:8px;background:var(--bg-secondary,#222);color:inherit;border:1px solid var(--border-color,#444);resize:vertical"></textarea>
+                    <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px"><input id="kbReopenPrFlag" type="checkbox"> ${t('kb_rework_required', 'Requires PR rework before Done')}</label>
+                    <input id="kbReopenPrNumber" placeholder="${t('kb_reopen_pr_ph', 'New PR number or URL (needed before Done)')}" aria-label="${t('kb_rework_pr_ph', 'New PR number or URL')}" style="width:100%;margin-top:6px;padding:8px;border-radius:8px;background:var(--bg-secondary,#222);color:inherit;border:1px solid var(--border-color,#444)">
                     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">
-                        <button class="btn btn-ghost" onclick="closeReopenDialog()">Cancel</button>
-                        <button class="btn btn-primary" onclick="submitReopenCard('${cardId}')">Reopen</button>
+                        <button class="btn btn-ghost" onclick="closeReopenDialog()">${t('common_cancel', 'Cancel')}</button>
+                        <button class="btn btn-primary" onclick="submitReopenCard('${cardId}')">${t('kb_reopen', 'Reopen')}</button>
                     </div>
                 </div>`;
             overlay.addEventListener('click', e => { if (e.target === overlay) closeReopenDialog(); });
@@ -4142,15 +4063,15 @@
             const reason = (document.getElementById('kbReopenReason')?.value || '').trim();
             const requiresPrRework = !!document.getElementById('kbReopenPrFlag')?.checked;
             const prNumber = (document.getElementById('kbReopenPrNumber')?.value || '').trim();
-            if (!reason) { showToast('Reopen reason is required', true); return; }
+            if (!reason) { showToast(t('kb_reopen_need_reason', 'Reopen reason is required'), true); return; }
             try {
                 await apiReopenCard(cardId, { newStatus, reason, requiresPrRework, prNumber });
                 closeReopenDialog();
-                showToast('Card reopened to ' + STATUS_LABELS[newStatus]);
+                showToast(t('kb_reopened', 'Card reopened to {col}').replace('{col}', statusLabel(newStatus)));
                 await loadCards();
                 if (openCardId === cardId) openDetail(cardId);
             } catch (e) {
-                showToast('Reopen failed: ' + (e.message || e), true);
+                showToast(t('kb_reopen_failed', 'Could not reopen the card') + ': ' + (e.message || e), true);
             }
         }
 
@@ -4288,7 +4209,7 @@
             const countEl = document.getElementById('autoCount');
             if (!section || !grid) return;
             const active = automationCards.filter(c => c.activeChildId);
-            countEl.textContent = active.length + ' active';
+            countEl.textContent = t('kb_auto_active_n', '{n} running').replace('{n}', active.length);
             section.style.display = automationCards.length ? '' : 'none';
             initAutoFilterControls();
             renderAutoFilterUi();
@@ -4313,8 +4234,8 @@
                     </div>
                     ${pausedBadge}
                     <div class="kb-auto-card-cron">↻ ${escapeHtml(cronDesc)}</div>
-                    <div class="kb-auto-card-cron">🚦 ${c.dispatchMode === 'idle_only' ? 'idle_only' : 'immediate'}</div>
-                    <div class="kb-auto-card-next" data-i18n="kb_auto_next">Next: ${escapeHtml(nextRun)}</div>
+                    <div class="kb-auto-card-cron">🚦 ${dispatchLabel(c.dispatchMode)}</div>
+                    <div class="kb-auto-card-next">${escapeHtml(t('kb_auto_next', 'Next: {nextRun}').replace('{nextRun}', nextRun))}</div>
                     ${lastResult ? '<div class="kb-auto-card-result '+resultClass+'">'+escapeHtml(lastResult)+'</div>' : ''}
                     ${activeChild}
                 </div>`;
@@ -4387,7 +4308,7 @@
                 const dispatchMode = card.dispatchMode === 'idle_only' ? 'idle_only' : 'immediate';
                 return `<div class="kb-tl-card${extraCls}" style="left:${leftPct}%" onclick="openDetail('${card.id}')" title="${escapeHtml(card.title)}">` +
                     `<span class="kb-tl-card-title">⚡ ${escapeHtml(card.title)}</span>` +
-                    `<span class="kb-tl-card-time">${timeLabel} · 🚦 ${dispatchMode}</span></div>`;
+                    `<span class="kb-tl-card-time">${timeLabel} · 🚦 ${dispatchLabel(dispatchMode)}</span></div>`;
             }
 
             function buildLane(labelHtml, cards, isUnassigned) {
@@ -4486,7 +4407,7 @@
             }).join('');
 
             if (unassigned.length) {
-                const label = `<span class="kb-tl-lane-avatar">❓</span><span class="kb-tl-lane-name" data-i18n="kb_auto_unassigned">${t('kb_auto_unassigned','Unassigned')}</span>`;
+                const label = `<span class="kb-tl-lane-avatar">❓</span><span class="kb-tl-lane-name">${t('kb_auto_unassigned','Unassigned')}</span>`;
                 lanesHtml += buildLane(label, unassigned, true);
             }
 
@@ -4539,7 +4460,7 @@
                 `<label style="display:flex;align-items:center;gap:6px;font-size:13px;margin:4px 0">
                     <input type="checkbox" value="${e.entityId}"> ${renderKanbanEntityAvatar(e.entityId, 16, 'kb-assign-avatar')} #${e.entityId} ${escapeHtml(getEntityDisplayName?.(e.entityId)||'')}
                 </label>`
-            ).join('') || '<span style="font-size:12px;color:var(--text-muted)">No entities found</span>';
+            ).join('') || `<span style="font-size:12px;color:var(--text-muted)">${t('kb_no_entities', 'No entities found')}</span>`;
             resetAnchorPicker();
             if (prefill && prefill.title) {
                 document.getElementById('newTitle').value = prefill.title;
@@ -4566,7 +4487,7 @@
             if (row) row.style.opacity = isBacklog ? '' : '0.55';
             if (hintEl) hintEl.style.display = isBacklog ? 'none' : 'block';
             const label = gateEl.closest('label');
-            if (label) label.title = isBacklog ? '' : 'Launch-gate 只在 backlog 卡可用';
+            if (label) label.title = isBacklog ? '' : t('kb_gate_backlog_only_hint', 'Only for cards in “Backlog”');
         }
 
         function renderMindmapCoordHint() {
@@ -4580,7 +4501,7 @@
             hint.style.cssText = 'margin-top:6px;font-size:12px;color:var(--text-secondary)';
             hint.innerHTML =
                 `<span>📍 ${escapeHtml(t('kb_anchor_mindmap','Anchored from mindmap'))} (${Math.round(pendingMindmapCoord.x)}, ${Math.round(pendingMindmapCoord.y)})</span>` +
-                ` <button type="button" style="margin-left:6px;font-size:11px;background:transparent;border:1px solid var(--border);border-radius:4px;padding:1px 6px;cursor:pointer;color:var(--text-secondary)" onclick="clearMindmapCoord()">${escapeHtml(t('kb_anchor_clear','清除'))}</button>`;
+                ` <button type="button" style="margin-left:6px;font-size:11px;background:transparent;border:1px solid var(--border);border-radius:4px;padding:1px 6px;cursor:pointer;color:var(--text-secondary)" onclick="clearMindmapCoord()">${escapeHtml(t('mc_note_draw_clear','Clear'))}</button>`;
             host.appendChild(hint);
         }
 
@@ -4608,15 +4529,15 @@
             const row = document.getElementById('newAnchorRow');
             if (!row) return;
             if (!selectedAnchor) {
-                row.innerHTML = `<button type="button" class="kb-anchor-btn" id="newAnchorPickBtn" onclick="toggleAnchorPicker()">+ ${t('kb_anchor_pick','選一條歷史訊息')}</button>`;
+                row.innerHTML = `<button type="button" class="kb-anchor-btn" id="newAnchorPickBtn" onclick="toggleAnchorPicker()">+ ${t('kb_anchor_pick','Pick a recent message')}</button>`;
                 return;
             }
             const preview = (selectedAnchor.text || '').replace(/\s+/g, ' ').slice(0, 60);
             row.innerHTML =
                 `<span class="kb-anchor-chip">` +
                     `<span>📌</span>` +
-                    `<span class="kb-anchor-chip-text" title="${escapeHtml(selectedAnchor.text || '')}">${escapeHtml(preview) || '(empty)'}</span>` +
-                    `<button type="button" class="kb-anchor-chip-clear" onclick="clearAnchor()" title="${t('kb_anchor_clear','清除')}">×</button>` +
+                    `<span class="kb-anchor-chip-text" title="${escapeHtml(selectedAnchor.text || '')}">${escapeHtml(preview) || t('kb_no_text', '(no text)')}</span>` +
+                    `<button type="button" class="kb-anchor-chip-clear" onclick="clearAnchor()" title="${t('mc_note_draw_clear','Clear')}">×</button>` +
                 `</span>`;
         }
 
@@ -4635,7 +4556,7 @@
                 return;
             }
             panel.classList.add('show');
-            panel.innerHTML = `<div class="kb-anchor-empty">${t('kb_anchor_loading','載入中…')}</div>`;
+            panel.innerHTML = `<div class="kb-anchor-empty">${t('common_loading','Loading...')}</div>`;
             try {
                 if (!anchorHistoryCache) {
                     anchorHistoryCache = await fetchChatHistoryForAnchor();
@@ -4643,7 +4564,7 @@
                 renderAnchorList(anchorHistoryCache);
             } catch (e) {
                 console.error('[Kanban] anchor picker load failed:', e.message);
-                panel.innerHTML = `<div class="kb-anchor-empty">${t('kb_anchor_err','載入失敗')}</div>`;
+                panel.innerHTML = `<div class="kb-anchor-empty">${t('mp_load_error','Failed to load')}</div>`;
             }
         }
 
@@ -4659,7 +4580,7 @@
             const panel = document.getElementById('newAnchorPanel');
             if (!panel) return;
             if (!messages.length) {
-                panel.innerHTML = `<div class="kb-anchor-empty">${t('kb_anchor_empty','沒有可引用的歷史訊息')}</div>`;
+                panel.innerHTML = `<div class="kb-anchor-empty">${t('kb_anchor_empty','No earlier messages to quote')}</div>`;
                 return;
             }
             panel.innerHTML = messages.map((m, i) => {
@@ -4688,7 +4609,7 @@
 
         async function createCard() {
             const title = document.getElementById('newTitle').value.trim();
-            if (!title) { showToast(t('kb_err_title','Title is required'), true); return; }
+            if (!title) { showToast(t('mindmap_err_title_required','Title is required'), true); return; }
             const assignedBots = [...document.querySelectorAll('#newAssignees input:checked')].map(cb => Number(cb.value));
             if (assignedBots.length === 0) { showToast(t('kb_err_no_entity','At least one entity must be assigned'), true); return; }
             if (!selectedAnchor || !selectedAnchor.id) {
@@ -4758,7 +4679,7 @@
                 const errKey = e.data && e.data.errorKey;
                 const fallback = e.data && e.data.error;
                 if (errKey) {
-                    showToast(t(errKey, fallback || e.message || 'Failed to create card'), true);
+                    showToast(t(errKey, fallback || e.message || t('kb_err_create', 'Failed to create card')), true);
                 } else {
                     showToast(t('kb_err_create','Failed to create card'), true);
                 }
