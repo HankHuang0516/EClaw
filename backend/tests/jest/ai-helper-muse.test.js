@@ -336,7 +336,7 @@ describe('what the person may be shown', () => {
         ['provider_error', 'API Error: 401 invalid'], ['markup', '{"type":"result"}'],
     ])('refused as %s', (reason, reply) => { expect(text.checkReply(reply)).toBe(reason); });
     test('normal answers pass', () => {
-        for (const ok of ['到「設定」按「意見回饋」，或寫信到 support@twopiggyhavefun.uk。', '看教學：https://eclawbot.com/portal/info.html', '**代碼** 5 分鐘內有效。\n1. 打開儀表板', 'Use `POST` over HTTPS, e.g. Node.js.']) {
+        for (const ok of ['到「設定」按「意見回饋」，或寫信到 support@eclawbot.com。', '看教學：https://eclawbot.com/portal/info.html', '**代碼** 5 分鐘內有效。\n1. 打開儀表板', 'Use `POST` over HTTPS, e.g. Node.js.']) {
             expect(text.checkReply(ok)).toBeNull();
         }
         for (const lang of ['zh', 'en']) for (const line of ['app', 'web', 'late', 'cannot']) expect(text.checkReply(text.TEXT[lang][line])).toBeNull();

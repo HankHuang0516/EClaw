@@ -44,7 +44,7 @@
 如果您遇到任何 Bug、閃退或有任何建議，請透過以下方式回報：
 
 1.  **(置頂推薦) 設定-意見回饋**：直接透過 App 內的「設定 -> 意見回饋」功能文字回報。
-2.  **Email 回報**：寄信至 hankhuang0516@gmail.com，主旨請註明 `[EClawbot Test]`:
+2.  **Email 回報**：寄信至 support@eclawbot.com，主旨請註明 `[EClawbot Test]`:
     *   手機型號 (例如: Pixel 6, Samsung S23)
     *   Android 版本
     *   問題描述與截圖/螢幕錄影

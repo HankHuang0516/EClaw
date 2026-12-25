@@ -6,7 +6,7 @@ const guide = require('./ai-helper-muse-guide');
 const { isUpstreamErrorText } = require('./ai-support-sanitize');
 
 const QUESTION_MAX = 2000, HISTORY_TURNS = 6, HISTORY_CHARS = 600, REPLY_MAX = 1500, CONTEXT_MAX = 1000;
-const SUPPORT_EMAIL_ALONE = /(?<![\w.+/-])support@twopiggyhavefun\.uk(?![\w@-]|\.\w)/g;
+const SUPPORT_EMAIL_ALONE = /(?<![\w.+/-])support@eclawbot\.com(?![\w@-]|\.\w)/g;
 
 // ---- in ----------------------------------------------------------------------------------------------------------------
 // The clients put a "[Auto-injected device context]" block in front of the first message; the agent never gets it.
