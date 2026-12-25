@@ -1906,9 +1906,9 @@ describe('admin hub: how it is wired in', () => {
         const redirect = portal.slice(portal.indexOf('const RETURN_PAGES = {'), portal.indexOf('// "Log in first to open Chat"'));
         for (const [returnTo, expected] of [['/AiHankApps/hub/', '/AiHankApps/hub/'], ['//evil.test/AiHankApps/hub/', 'dashboard.html'], ['https://evil.test/AiHankApps/hub/', 'dashboard.html'],
             ['/AiHankApps/hub/../../elsewhere', 'dashboard.html'], ['/AiHankApps/hub/?next=https://evil.test', 'dashboard.html'], ['/AiHankApps/hub', 'dashboard.html'], ['/AiHankApps/dot-progress/', '/AiHankApps/dot-progress/']]) {
-            const sandbox = { localStorage: { getItem: () => null }, URLSearchParams, window: { location: { search: '?return_to=' + encodeURIComponent(returnTo) } } };
+            const sandbox = { localStorage: { getItem: () => null }, URLSearchParams, window: { location: { search: '?return_to=' + encodeURIComponent(returnTo), replace: jest.fn() } } };
             vm.runInNewContext(redirect + '\nredirectAfterAuth();', sandbox);
-            expect([returnTo, sandbox.window.location.href]).toEqual([returnTo, expected]);
+            expect([returnTo, sandbox.window.location.replace.mock.calls]).toEqual([returnTo, [[expected]]]);
         }
         expect(hub.LOGIN_URL).toBe('/portal/?return_to=' + encodeURIComponent('/AiHankApps/hub/'));
     });

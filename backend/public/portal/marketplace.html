@@ -1171,7 +1171,7 @@
                 setTimeout(() => { window.location.href = 'my-rentals.html'; }, 900);
             } catch (err) {
                 if (err.status === 401) {
-                    window.location.href = 'index.html?next=marketplace.html';
+                    window.location.href = loginPageUrl('no_token');
                     return;
                 }
                 msg.textContent = (err.data && err.data.error) || err.message || tt('mp_load_error', 'Failed to load');

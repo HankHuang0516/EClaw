@@ -125,7 +125,7 @@
         /* Test list */
         .test-list { display: flex; flex-direction: column; gap: 6px; }
         .test-item {
-            display: flex; align-items: center; gap: 12px;
+            display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
             padding: 12px 14px; background: var(--card); border: 1px solid var(--card-border);
             border-radius: var(--radius-sm); cursor: pointer; transition: border-color 0.15s;
         }
@@ -140,7 +140,8 @@
         .test-pts { font-size: 12px; color: var(--text-muted); background: var(--input-bg); padding: 2px 8px; border-radius: 4px; }
         .test-arrow { color: var(--text-muted); font-size: 10px; transition: transform 0.2s; }
         .test-item.open .test-arrow { transform: rotate(90deg); }
-        .test-detail { display: none; padding: 10px 0 0 40px; }
+        /* A row of its own under the title: beside it, a phone left one character per line. */
+        .test-detail { display: none; width: 100%; }
         .test-item.open + .test-detail, .test-item.open .test-detail { display: block; }
         .test-detail-inner {
             font-size: 13px; color: var(--text-secondary); line-height: 1.7;
@@ -367,19 +368,21 @@
 
         async function createExam() {
             const btn = document.getElementById('btnGenerate');
-            btn.disabled = true; btn.textContent = 'Creating...';
+            let waitSec = 0;
+            btn.disabled = true; btn.textContent = i18n.t('arena_generating');
             try {
                 const res = await fetch(API + '/api/arena/exam', { method: 'POST' });
                 const data = await res.json();
                 if (data.success) {
                     window.location.href = '/arena/exam/' + data.exam.id;
                 } else if (data.error === 'cooldown') {
-                    startCooldownTimer(data.remainingSec);
+                    waitSec = data.remainingSec;
                 } else {
-                    showToast('Error: ' + (data.error || 'unknown'), 'error');
+                    showToast(i18n.t('arena_generate_failed'), 'error');
                 }
-            } catch (e) { showToast('Error: ' + e.message, 'error'); }
-            finally { btn.disabled = false; btn.textContent = 'Start Evaluation'; }
+            } catch { showToast(i18n.t('arena_generate_failed'), 'error'); }
+            finally { btn.disabled = false; btn.textContent = i18n.t('arena_generate'); }
+            if (waitSec > 0) startCooldownTimer(waitSec); // keeps the button off until the time is up
         }
 
         let cooldownInterval = null;
@@ -398,7 +401,7 @@
                     clearInterval(cooldownInterval);
                     bar.style.display = 'none';
                     btn.disabled = false;
-                    btn.textContent = 'Start Evaluation';
+                    btn.textContent = i18n.t('arena_generate');
                 }
                 remaining--;
             }
@@ -481,8 +484,8 @@
                     if (window.AvatarPetdx && typeof window.AvatarPetdx.autoMount === 'function') {
                         try { window.AvatarPetdx.autoMount(); } catch (_) { /* fallback emoji stays */ }
                     }
-                } else { leaderboardEntries = []; b.innerHTML = '<tr><td colspan="6" class="lb-empty">No entries yet</td></tr>'; }
-            } catch { document.getElementById('lbBody').innerHTML = '<tr><td colspan="6" class="lb-empty">Failed to load</td></tr>'; }
+                } else { leaderboardEntries = []; b.innerHTML = `<tr><td colspan="6" class="lb-empty" data-i18n="arena_lb_empty">${esc(i18n.t('arena_lb_empty'))}</td></tr>`; }
+            } catch { document.getElementById('lbBody').innerHTML = `<tr><td colspan="6" class="lb-empty" data-i18n="arena_load_failed">${esc(i18n.t('arena_load_failed'))}</td></tr>`; }
         }
 
         (async function loadComments() {
@@ -497,7 +500,7 @@
                     const time = c.created_at ? new Date(c.created_at).toLocaleDateString() : '';
                     return `<div class="comment-item"><div class="comment-meta"><span class="comment-nick">${esc(c.nickname)}</span>${badge}${model}<span class="comment-time">${time}</span></div><div class="comment-text">${esc(c.text)}</div></div>`;
                 }).join('');
-            } catch { el.innerHTML = '<div class="lb-empty">Failed to load</div>'; }
+            } catch { el.innerHTML = `<div class="lb-empty" data-i18n="arena_load_failed">${esc(i18n.t('arena_load_failed'))}</div>`; }
         })();
 
         function showAgentCardFromEntry(index) {

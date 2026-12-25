@@ -213,7 +213,7 @@
             document.body.innerHTML = `<main class="container" style="max-width:520px;margin:80px auto;padding:24px;text-align:center;">`
                 + `<h2 style="font-size:18px;margin:0 0 12px 0;">🔒 ${msg}</h2>`
                 + `<p style="font-size:13px;color:var(--text-secondary);margin:0;"><a href="/portal/">/portal/</a></p></main>`;
-            setTimeout(() => { window.location.href = '/portal/'; }, 3000);
+            setTimeout(() => { window.location.replace('/portal/'); }, 3000);
         }
 
         async function init() {
