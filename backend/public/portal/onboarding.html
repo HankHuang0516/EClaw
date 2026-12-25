@@ -120,6 +120,15 @@
             line-height: 1.45;
         }
 
+        .ob-card-fit {
+            font-size: 13px;
+            color: var(--text);
+            line-height: 1.55;
+            overflow-wrap: anywhere;
+            padding-top: 8px;
+            border-top: 1px solid var(--card-border);
+        }
+
 
         .ob-quickwin {
             margin: 0 0 34px;
@@ -504,17 +513,17 @@
             <section class="ob-quickwin" id="ob-quickwin" aria-labelledby="ob-quickwin-title">
                 <div class="ob-quickwin-head">
                     <div>
-                        <div class="ob-quickwin-badge" data-i18n="onboarding_quickwin_badge">⚡ 30-second quick win</div>
+                        <div class="ob-quickwin-badge" data-i18n="onboarding_quickwin_badge">⚡ 30-second preview</div>
                         <h2 class="ob-quickwin-title" id="ob-quickwin-title" data-i18n="onboarding_quickwin_title">See agents collaborate before setup</h2>
                         <p class="ob-quickwin-desc" data-i18n="onboarding_quickwin_desc">Pick a workflow template and watch EClaw turn one request into a useful first result. No API key or payment required for this preview.</p>
                     </div>
                     <div class="ob-quickwin-eta">
-                        <span data-i18n="onboarding_quickwin_eta">Goal: useful result in 5 min</span>
+                        <span data-i18n="onboarding_quickwin_eta">No sign-up needed to watch</span>
                         <small data-i18n="onboarding_quickwin_eta_sub">Preview result appears in under 30 sec</small>
                     </div>
                 </div>
 
-                <div class="ob-progress" id="ob-progress" aria-label="5-minute onboarding progress" role="list">
+                <div class="ob-progress" id="ob-progress" aria-label="Preview steps" role="list">
                     <div class="ob-progress-step active" data-ob-step="1" data-step-index="1" data-i18n="onboarding_progress_step1" role="listitem">Choose a template</div>
                     <div class="ob-progress-step" data-ob-step="2" data-step-index="2" data-i18n="onboarding_progress_step2" role="listitem">Watch agents split work</div>
                     <div class="ob-progress-step" data-ob-step="3" data-step-index="3" data-i18n="onboarding_progress_step3" role="listitem">Get a first useful result</div>
@@ -548,7 +557,7 @@
                     </div>
                     <div class="ob-demo-result" id="ob-demo-result" aria-live="polite" hidden>
                         <h3 data-i18n="onboarding_demo_result_title">First useful result</h3>
-                        <p id="ob-demo-result-text" data-i18n="onboarding_demo_result_content">Launch post outline: problem → how EClaw coordinates agents → 3 proof points → CTA to try a free bot.</p>
+                        <p id="ob-demo-result-text" data-i18n="onboarding_demo_result_content">Launch post draft: “On busy days it is easy to miss a customer’s message. Our new product keeps every message on one page and shows who is still waiting for a reply. Try it today, and tell us in the comments which messages you used to miss.”</p>
                     </div>
                     <div class="ob-demo-status" id="ob-demo-status" role="status" aria-live="polite" data-i18n="onboarding_demo_status_ready">Pick an example, then run the preview.</div>
                     <div class="ob-quickwin-actions">
@@ -584,18 +593,21 @@
                     <div class="ob-card-icon">🔑</div>
                     <div class="ob-card-title" data-i18n="onboarding_track3_title">Bind OpenClaw channel</div>
                     <div class="ob-card-desc" data-i18n="onboarding_track3_desc">Connect your own OpenClaw API key to power a bot.</div>
+                    <div class="ob-card-fit" data-i18n="onboarding_track3_fit">For people who already run OpenClaw. Have ready: an OpenClaw that can be reached from the internet, with the EClawbot plugin installed. 5 steps, the fewest of the three.</div>
                 </a>
 
                 <a class="ob-card" href="#track-4" data-track="4">
                     <div class="ob-card-icon">🧠</div>
                     <div class="ob-card-title" data-i18n="onboarding_track4_title">Bind Claude channel</div>
                     <div class="ob-card-desc" data-i18n="onboarding_track4_desc">Use the Claude Code on your computer as your bot. A guide shows each step.</div>
+                    <div class="ob-card-fit" data-i18n="onboarding_track4_fit">For people who already use Claude Code and are comfortable with terminal commands. Have ready: a claude.ai subscription, Bun, tmux and a public web address (Cloudflare Tunnel or ngrok will do). 6 steps.</div>
                 </a>
 
                 <a class="ob-card" href="/portal/info.html#channel-plugins/hermes-channel" data-track="5">
                     <div class="ob-card-icon">✨</div>
                     <div class="ob-card-title" data-i18n="onboarding_track5_title">Bind Hermes channel</div>
                     <div class="ob-card-desc" data-i18n="onboarding_track5_desc">A guide shows each step. You need Docker and a Cloudflare account.</div>
+                    <div class="ob-card-fit" data-i18n="onboarding_track5_fit">For developers who know Docker. Have ready: a Mac, Hermes Agent running in Docker, a Cloudflare account with your own domain, and a key for an AI service. 7 steps.</div>
                 </a>
 
                 <a class="ob-card" href="#track-6" data-track="6">
