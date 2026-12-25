@@ -873,6 +873,7 @@
     <script src="shared/footer.js"></script>
     <script>if (typeof AndroidBridge !== 'undefined' || /EClawAndroid|EClawIOS/i.test(navigator.userAgent)) window.__blockAiChatWidget = true;</script>
     <script src="shared/ai-chat.js"></script>
+    <script src="shared/feedback-photos.js"></script>
 
     <script>
         let allFeedback = [];
@@ -944,16 +945,9 @@
         // ============================================
 
         function onPhotosSelected(event) {
-            const files = Array.from(event.target.files);
-            const maxPhotos = 5;
-            const maxSize = 5 * 1024 * 1024;
-
-            for (const file of files) {
-                if (selectedPhotos.length >= maxPhotos) break;
-                if (file.size > maxSize) continue;
-                if (!file.type.startsWith('image/')) continue;
-                selectedPhotos.push(file);
-            }
+            const statusEl = document.getElementById('photoStatus');
+            statusEl.textContent = FeedbackPhotos.add(event.target.files, selectedPhotos);
+            statusEl.style.color = 'var(--danger)';
 
             // Reset input so same file can be re-selected
             event.target.value = '';
@@ -988,25 +982,6 @@
 
             // Hide add button if at max
             addBtn.style.display = selectedPhotos.length >= 5 ? 'none' : '';
-        }
-
-        async function uploadPhotos(feedbackId) {
-            if (selectedPhotos.length === 0) return 0;
-
-            const formData = new FormData();
-            formData.append('deviceId', currentUser.deviceId);
-            formData.append('deviceSecret', currentUser.deviceSecret);
-            selectedPhotos.forEach(file => {
-                formData.append('photos', file);
-            });
-
-            const resp = await fetch(`${API_BASE}/api/feedback/${feedbackId}/photos`, {
-                method: 'POST',
-                body: formData
-            });
-            const data = await resp.json();
-            if (!data.success) throw new Error(data.message || 'Photo upload failed');
-            return data.count || 0;
         }
 
         function openLightbox(url) {
@@ -1048,33 +1023,25 @@
                 });
 
                 // Upload photos if any
-                let photosUploaded = 0;
+                let photosUploaded = 0, photosMissing = 0;
                 if (selectedPhotos.length > 0 && result.feedbackId) {
                     const statusEl = document.getElementById('photoStatus');
                     statusEl.style.color = '';
                     statusEl.textContent = t('feedback_photo_uploading', 'Uploading photos...');
-                    try {
-                        photosUploaded = await uploadPhotos(result.feedbackId);
-                    } catch (photoErr) {
-                        console.warn('[Feedback] photos:', photoErr.message);
-                    }
-                    if (photosUploaded === 0) {
+                    const photos = await FeedbackPhotos.send(result.feedbackId, currentUser, selectedPhotos);
+                    statusEl.textContent = photos.text;
+                    if (photos.missing > 0) statusEl.style.color = 'var(--danger)';
+                    if (photos.sent === 0) {
                         // The photos stay where they are, and so does the text.
                         sentWithoutPhotos = { key, result };
-                        statusEl.textContent = t('feedback_photo_failed', 'We have your feedback, but the photos were not sent. Press Send again to retry the photos.');
-                        statusEl.style.color = 'var(--danger)';
                         feedbackSubmitting = false;
                         updateSubmitReadiness();
                         loadFeedback(currentUser);
                         return;
                     }
-                    statusEl.textContent = t('feedback_photo_uploaded', '%d photo(s) uploaded').replace('%d', photosUploaded);
-                    if (photosUploaded < selectedPhotos.length) {
-                        statusEl.textContent += ' · ' + t('feedback_photo_missing', '%d photo(s) could not be sent').replace('%d', selectedPhotos.length - photosUploaded);
-                        statusEl.style.color = 'var(--danger)';
-                    }
+                    photosUploaded = photos.sent;
+                    photosMissing = photos.missing;
                 }
-                const photosMissing = selectedPhotos.length - photosUploaded;
                 sentWithoutPhotos = null;
 
                 // Clear photo selection

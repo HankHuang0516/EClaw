@@ -944,6 +944,7 @@ Bei Fragen kontaktieren Sie uns über unsere offizielle E-Mail.
     <string name="card_chat_history_failed">Chatverlauf konnte nicht geladen werden</string>
     <string name="feedback_photo_upload_failed">Ihr Feedback ist angekommen, aber die Fotos wurden nicht gesendet. Drücken Sie erneut auf Senden, um die Fotos noch einmal zu senden.</string>
     <string name="feedback_photo_missing">%d Foto(s) nicht gesendet</string>
+    <string name="feedback_photo_refused">Eines der Fotos ist zu groß oder hat ein nicht unterstütztes Format. Entfernen Sie es und senden Sie noch einmal.</string>
     <string name="wallpaper_load_entities_failed">Entitäten konnten nicht geladen werden: %s</string>    <string name="close">Schließen</string>
     <string name="developer_section_title">Entwickler</string>
     <string name="ecoin_unit">e-Münzen</string>

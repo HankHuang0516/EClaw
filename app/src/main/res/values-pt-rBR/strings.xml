@@ -849,6 +849,7 @@
     <string name="card_chat_history_failed">Falha ao carregar o histórico de bate-papo</string>
     <string name="feedback_photo_upload_failed">Recebemos seu comentário, mas as fotos não foram enviadas. Toque em enviar de novo para reenviar as fotos.</string>
     <string name="feedback_photo_missing">%d foto(s) não enviada(s)</string>
+    <string name="feedback_photo_refused">Uma das fotos é grande demais ou está em um formato não aceito. Remova-a e envie de novo.</string>
     <string name="wallpaper_load_entities_failed">Falha ao carregar entidades: %s</string>
     <string name="org_chart_sheet_title">Organograma</string>
     <string name="close">Fechar</string>

@@ -849,6 +849,7 @@
     <string name="card_chat_history_failed">Не удалось загрузить историю чата.</string>
     <string name="feedback_photo_upload_failed">Мы получили ваш отзыв, но фотографии не отправились. Нажмите кнопку отправки ещё раз, чтобы повторить отправку фотографий.</string>
     <string name="feedback_photo_missing">Не отправлено фотографий: %d</string>
+    <string name="feedback_photo_refused">Одна из фотографий слишком большая или в неподдерживаемом формате. Уберите её и отправьте ещё раз.</string>
     <string name="wallpaper_load_entities_failed">Не удалось загрузить объекты: %s.</string>
     <string name="org_chart_sheet_title">Организационная структура</string>
     <string name="close">Закрывать</string>

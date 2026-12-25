@@ -834,6 +834,7 @@ Jika ada pertanyaan, silakan hubungi kami melalui email resmi kami.
     <string name="search_external_results">Hasil Eksternal</string>
     <string name="feedback_photo_upload_failed">Masukan Anda sudah kami terima, tetapi foto belum terkirim. Tekan kirim sekali lagi untuk mengirim ulang foto.</string>
     <string name="feedback_photo_missing">%d foto tidak terkirim</string>
+    <string name="feedback_photo_refused">Ada foto yang terlalu besar atau formatnya tidak didukung. Keluarkan foto itu, lalu kirim lagi.</string>
     <string name="billing_google_play_loading">Memuat Google Play...</string>
     <string name="dialog_unblock_message">Buka blokir %s?</string>
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">Tambah %s ke kontak Anda?</string>

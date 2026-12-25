@@ -53,6 +53,9 @@ beforeEach(() => {
         return row;
     });
     feedback.getFeedbackById.mockImplementation(async (_, id) => reports.find(r => r.id === id) || null);
+    feedback.MAX_PHOTOS_PER_FEEDBACK = 5;
+    feedback.getFeedbackPhotos.mockImplementation(async (_, id) => pictures.filter(p => p[0] === id));
+    feedback.stripFeedbackPhotoMetadata = jest.fn(async (buffer, contentType) => (String(buffer) === 'broken' ? { error: 'Could not process photo safely' } : { buffer, contentType }));
     feedback.saveFeedbackPhoto.mockImplementation(async (_, id, data) => { pictures.push([id, String(data)]); return { id: pictures.length, file_name: 'x' }; });
 });
 
@@ -66,7 +69,8 @@ test.each(CLIENTS)('%s: the text, category, version and sender all arrive', asyn
 
 describe('pictures', () => {
     test('Android, web and the next iPhone version: "photos" with the device', async () => {
-        for (const file of ['backend/public/portal/feedback.html', 'backend/public/portal/settings.html', IOS]) expect(read(file)).toMatch(/formData\.append\('photos', /);
+        for (const file of ['backend/public/portal/shared/feedback-photos.js', IOS]) expect(read(file)).toMatch(/form(?:Data)?\.append\('photos', /);
+        for (const page of ['feedback', 'settings']) expect(read(`backend/public/portal/${page}.html`)).toMatch(/<script src="shared\/feedback-photos\.js">[\s\S]*FeedbackPhotos\.send\(/);
         expect(read(ANDROID)).toMatch(/createFormData\(\s*"photos"/);
         await post('/api/feedback').send(CLIENTS[0][1]());
         expect((await upload(41, 'photos', { deviceId: DEVICE, deviceSecret: SECRET })).body).toMatchObject({ success: true, count: 1 });
@@ -103,9 +107,23 @@ describe('pictures', () => {
         const one = await upload(41, 'photos', own).attach('photos', PICTURE, { filename: 'second.jpg', contentType: 'image/jpeg' });
         expect([one.status, one.body.success, one.body.count]).toEqual([200, true, 1]);
     });
+    test('one that will not do: none is stored, so sending the others again stores each once', async () => {
+        await post('/api/feedback').send(withDevice({ message: 'x' }));
+        const own = { deviceId: DEVICE, deviceSecret: SECRET };
+        const two = () => upload(41, 'photos', own).attach('photos', PICTURE, { filename: 'second.jpg', contentType: 'image/jpeg' });
+        const refused = await two().attach('photos', Buffer.from('broken'), { filename: 'third.jpg', contentType: 'image/jpeg' });
+        expect([refused.status, refused.body.code, pictures.length]).toEqual([400, 'photo_refused', 0]);
+        const large = await two().attach('photos', Buffer.alloc(5 * 1024 * 1024 + 1), { filename: 'large.jpg', contentType: 'image/jpeg' });
+        expect([large.status, large.body.code, pictures.length]).toEqual([413, 'photo_refused', 0]);
+        expect((await two()).body.count).toBe(2);
+        expect(pictures).toHaveLength(2);
+        // Not this one's fault: there are just too many.
+        const many = await two().attach('photos', PICTURE, { filename: '3.jpg', contentType: 'image/jpeg' }).attach('photos', PICTURE, { filename: '4.jpg', contentType: 'image/jpeg' });
+        expect([many.status, many.body.code, pictures.length]).toEqual([400, undefined, 2]);
+    });
     test('a file that is not a picture is refused in the form the clients read', async () => {
         const res = await post('/api/feedback/41/photos').attach('photos', PICTURE, { filename: 'a.pdf', contentType: 'application/pdf' });
-        expect([res.status, res.body.success]).toEqual([400, false]);
+        expect([res.status, res.body.success, res.body.code]).toEqual([400, false, 'photo_refused']);
     });
 });
 

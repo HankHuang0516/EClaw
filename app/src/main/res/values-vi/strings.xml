@@ -826,6 +826,7 @@ Nếu có bất kỳ câu hỏi nào, vui lòng liên hệ với chúng tôi qua
     <string name="search_external_results">Kết quả bên ngoài</string>
     <string name="feedback_photo_upload_failed">Chúng tôi đã nhận được góp ý, nhưng ảnh chưa gửi được. Nhấn gửi lần nữa để gửi lại ảnh.</string>
     <string name="feedback_photo_missing">Không gửi được %d ảnh</string>
+    <string name="feedback_photo_refused">Có ảnh quá lớn hoặc định dạng không được hỗ trợ. Hãy bỏ ảnh đó ra rồi gửi lại.</string>
     <string name="billing_google_play_loading">Đang tải Google Play...</string>
     <string name="dialog_unblock_message">Bỏ chặn %s?</string>
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">Thêm %s vào danh bạ của bạn?</string>

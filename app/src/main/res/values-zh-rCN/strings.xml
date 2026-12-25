@@ -847,6 +847,7 @@ GPS：仅按需获取，不会后台追踪，服务器重启后数据消失。
     <string name="search_external_results">外部结果</string>
     <string name="feedback_photo_upload_failed">反馈已经收到，但照片没有传成功。再按一次“发送”就会重传照片。</string>
     <string name="feedback_photo_missing">有 %d 张照片没有传成功</string>
+    <string name="feedback_photo_refused">有照片太大或格式不支持，请去掉后再传。</string>
     <string name="billing_google_play_loading">正在加载 Google Play...</string>
     <string name="dialog_unblock_message">确定要解除封锁 %s 吗？</string>
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">是否将 %s 添加到联系人？</string>
