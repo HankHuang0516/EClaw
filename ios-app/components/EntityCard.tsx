@@ -4,7 +4,8 @@ import { Card, Text, Avatar, IconButton, useTheme } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { Entity } from '../store/entityStore';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { CHARACTER_COLORS, STATUS_COLORS } from '../constants/colors';
+import { CHARACTER_COLORS, accentText } from '../constants/colors';
+import { getXpProgress } from '../services/xpProgress';
 
 interface EntityCardProps {
   entity: Entity;
@@ -31,6 +32,14 @@ const STATE_COLORS: Record<string, string> = {
   offline: '#9E9E9E',
 };
 
+// Readable text colour for each badge tint above.
+const STATE_TEXT: Record<string, 'green' | 'amber' | 'red' | 'grey'> = {
+  '#4CAF50': 'green',
+  '#FFC107': 'amber',
+  '#F44336': 'red',
+  '#9E9E9E': 'grey',
+};
+
 function formatTime(ts?: number): string {
   if (!ts) return '';
   const d = new Date(ts);
@@ -46,15 +55,13 @@ function getStateLabel(state: string): string {
 export default function EntityCard({ entity, editMode, onLongPress, onAvatarPress, onNamePress, onRemovePress }: EntityCardProps) {
   const { t } = useTranslation();
   const theme = useTheme();
+  const accent = accentText(theme.dark);
 
   const stateLabel = getStateLabel(entity.state);
   const stateColor = STATE_COLORS[entity.state] || STATE_COLORS[stateLabel.toLowerCase()] || '#9E9E9E';
   const displayName = entity.name || `${entity.character || 'Entity'} #${entity.entityId}`;
 
-  const xp = entity.xp ?? 0;
-  const level = entity.level ?? 0;
-  const xpNext = entity.xpForNextLevel ?? 100;
-  const xpProgress = xpNext > 0 ? Math.min(xp / xpNext, 1) : 0;
+  const { level, xpInLevel, xpNeeded, progress } = getXpProgress(entity.xp, entity.level);
 
   // Health-checking: breathing avatar pulse + 健檢中 label while the backend
   // passive health-check/repair runs (parity with the Web avatar ring).
@@ -137,7 +144,7 @@ export default function EntityCard({ entity, editMode, onLongPress, onAvatarPres
               </Text>
             </TouchableOpacity>
             <View style={[styles.stateBadge, { backgroundColor: stateColor + '22', borderColor: stateColor }]}>
-              <Text style={[styles.stateText, { color: stateColor }]}>{stateLabel}</Text>
+              <Text style={[styles.stateText, { color: accent[STATE_TEXT[stateColor]] }]}>{stateLabel}</Text>
             </View>
             {editMode && onRemovePress ? (
               <IconButton
@@ -155,17 +162,17 @@ export default function EntityCard({ entity, editMode, onLongPress, onAvatarPres
             <View style={styles.badgeRow}>
               {entity.channelBound && (
                 <View style={[styles.badge, { backgroundColor: '#4CAF5022' }]}>
-                  <Text style={[styles.badgeText, { color: '#4CAF50' }]}>⚡ Channel</Text>
+                  <Text style={[styles.badgeText, { color: accent.green }]}>⚡ Channel</Text>
                 </View>
               )}
               {entity.encryptionStatus === 'e2ee' && (
                 <View style={[styles.badge, { backgroundColor: '#60A5FA22' }]}>
-                  <Text style={[styles.badgeText, { color: '#60A5FA' }]}>🔒 E2EE</Text>
+                  <Text style={[styles.badgeText, { color: accent.blue }]}>🔒 E2EE</Text>
                 </View>
               )}
               {healthChecking && (
                 <Animated.View style={[styles.badge, { backgroundColor: '#22D3EE22', opacity: pulse }]}>
-                  <Text style={[styles.badgeText, { color: '#22D3EE' }]}>
+                  <Text style={[styles.badgeText, { color: accent.cyan }]}>
                     {t('home.health_checking', 'Health-checking')}
                   </Text>
                 </Animated.View>
@@ -174,30 +181,30 @@ export default function EntityCard({ entity, editMode, onLongPress, onAvatarPres
           )}
 
           {/* XP / Level bar */}
-          {level > 0 && (
-            <View style={styles.xpRow}>
-              <Text style={styles.levelText}>Lv.{level}</Text>
-              <View style={styles.xpBarBg}>
-                <View style={[styles.xpBarFill, { width: `${xpProgress * 100}%` }]} />
-              </View>
-              <Text style={[styles.xpText, { color: theme.colors.onSurfaceVariant }]}>
-                {xp}/{xpNext} XP
-              </Text>
+          <View style={styles.xpRow}>
+            <Text style={[styles.levelText, { color: accent.amber }]}>Lv.{level}</Text>
+            <View style={styles.xpBarBg}>
+              <View style={[styles.xpBarFill, { width: `${progress * 100}%` }]} />
             </View>
-          )}
+            <Text style={[styles.xpText, { color: theme.colors.onSurfaceVariant }]}>
+              {xpInLevel}/{xpNeeded} XP
+            </Text>
+          </View>
 
           {/* Last message bubble */}
           {entity.message ? (
-            <View style={styles.messageBubble}>
+            <View style={[styles.messageBubble, { backgroundColor: theme.colors.surface }]}>
               <Text
                 variant="bodySmall"
                 numberOfLines={3}
-                style={styles.messageText}
+                style={[styles.messageText, { color: theme.colors.onSurface }]}
               >
                 {entity.message}
               </Text>
               {entity.messageTime ? (
-                <Text style={styles.messageTime}>{formatTime(entity.messageTime)}</Text>
+                <Text style={[styles.messageTime, { color: theme.colors.onSurfaceVariant }]}>
+                  {formatTime(entity.messageTime)}
+                </Text>
               ) : null}
             </View>
           ) : null}
@@ -283,7 +290,6 @@ const styles = StyleSheet.create({
   levelText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#FFC107',
   },
   xpBarBg: {
     flex: 1,
@@ -301,18 +307,15 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   messageBubble: {
-    backgroundColor: 'rgba(255,255,255,0.06)',
     borderRadius: 10,
     padding: 10,
     marginTop: 2,
   },
   messageText: {
-    color: '#E0E0E0',
     fontSize: 13,
   },
   messageTime: {
     fontSize: 10,
-    color: '#999',
     textAlign: 'right',
     marginTop: 4,
   },
