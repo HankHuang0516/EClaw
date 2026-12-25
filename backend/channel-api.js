@@ -897,7 +897,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.post('/message', async (req, res) => {
         try {
-            const { channel_api_key, deviceId, entityId, botSecret, message, state, mediaType, mediaUrl, targetDeviceId, card, senderHint, aboutCardId } = req.body;
+            const { channel_api_key, deviceId, entityId, botSecret, message, state, mediaType, mediaUrl, targetDeviceId, replyToOwner, card, senderHint, aboutCardId } = req.body;
             let { speakTo, broadcast } = req.body;
             // Snapshot original request routing values BEFORE @-mention / senderHint
             // auto-fill mutates speakTo/broadcast. Used by the [Routing] audit log
@@ -1136,7 +1136,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 const targetDev = devices[targetDeviceId];
                 if (targetDev) {
                     const replySource = `xdevice:${entity.publicCode}:${entity.character}->${targetDeviceId}`;
-                    await saveChatMessage(targetDeviceId, 0, message, replySource, false, true, null, null, null, null, null, null, null, null, null, null, answersOwner(entity, targetDeviceId));
+                    await saveChatMessage(targetDeviceId, 0, message, replySource, false, true, null, null, null, null, null, null, null, null, null, null, await answersOwner(chatPool, replyToOwner, deviceId, eId, targetDeviceId, targetDev.entities));
                     serverLog('info', 'cross_speak_push', `[EXPLICIT_ROUTE] Channel routed reply to ${targetDeviceId}`, {
                         deviceId, entityId: eId,
                         metadata: { targetDeviceId, fromPublicCode: entity.publicCode }

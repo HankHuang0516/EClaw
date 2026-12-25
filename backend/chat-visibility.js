@@ -4,6 +4,8 @@
 // agent that reads the chat records does not get them. A message the owner sent to the agent's own code is not
 // a copy, and stays. An answer looks the same whether it is for the owner or for the agent of entity 0, so it is
 // marked when it is saved (to_owner). Answers from before the mark stay as they were.
+// The command an agent gets to answer with says whom it answers (replyToOwner). An agent that polls, or that
+// sends its own command, may leave that out: then its own records tell who wrote to it last from that device.
 
 /**
  * SQL condition for the rows an agent may read, and its values.
@@ -20,10 +22,18 @@ function agentMayRead(deviceId, code, next, table = '') {
     };
 }
 
-/** Whether what an entity says now answers the owner of `deviceId`: the last one who wrote from there was the owner. */
-function answersOwner(entity, deviceId) {
-    const last = (entity.messageQueue || []).findLast(m => m.crossDevice && m.fromDeviceId === deviceId);
-    return !!last && last.fromEntityId === -1;
+/** Whether what entity `eId` of `deviceId` says now to the device `to` answers the owner there, not an agent. */
+async function answersOwner(pool, said, deviceId, eId, to, toEntities) {
+    if (typeof said === 'boolean') return said;
+    const mark = `xdevice:${to}:owner->`;
+    const codes = Object.values(toEntities || {}).map(e => e && e.publicCode).filter(Boolean);
+    const { rows } = await pool.query(
+        `SELECT source FROM chat_messages
+         WHERE device_id = $1 AND entity_id = $2 AND (LEFT(source, ${mark.length}) = $3 OR (source LIKE 'xdevice:%' AND SPLIT_PART(source, ':', 2) = ANY($4)))
+         ORDER BY created_at DESC LIMIT 1`,
+        [deviceId, eId, mark, codes]
+    );
+    return rows.length > 0 && rows[0].source.startsWith(mark);
 }
 
 module.exports = { agentMayRead, answersOwner };

@@ -1,6 +1,11 @@
 'use strict';
 // What the owner writes to a contact, and the answer, are kept under entity 0 for the owner. An agent that reads the records does not get them.
 require('./helpers/mock-setup');
+const mockPushed = [];
+jest.mock('../../lib/public-fetch', () => {
+    const push = async (url, options) => { mockPushed.push(String(options && options.body)); return new Response('{}'); };
+    return { ...jest.requireActual('../../lib/public-fetch'), publicFetch: push, publicSend: push };
+});
 require('../../db').isFriend = jest.fn().mockResolvedValue(false);
 require('../../entity-cross-device-settings').getSettings = jest.fn(async () => ({ pre_inject: '', forbidden_words: [], rate_limit_seconds: 0, blacklist: [],
     whitelist_enabled: false, whitelist: [], reject_message: '', allowed_media: ['text'], friends_only: false }));
@@ -45,7 +50,14 @@ describe('the readers', () => {
         for (const { value } of Pool.mock.results) {
             value.query.mockImplementation(async (sql, values) => {
                 if (/FROM chat_messages/.test(sql) && !/10 seconds/.test(sql)) asked.push([sql, values]);
-                if (/INSERT INTO chat_messages/.test(sql)) { saved.push([values[0], values[1], values[2], /, to_owner\)/.test(sql) && /, TRUE\)/.test(sql)]); return { rows: [{ id: 'm' }] }; }
+                if (/INSERT INTO chat_messages/.test(sql)) {
+                    saved.push({ device: values[0], entity: values[1], text: values[2], source: values[3], toOwner: /, to_owner\)/.test(sql) && /, TRUE\)/.test(sql) });
+                    return { rows: [{ id: 'm' }] };
+                }
+                if (/SPLIT_PART/.test(sql)) {
+                    const [device, entity, mark, codes] = values;
+                    return { rows: saved.filter(m => m.device === device && m.entity === entity && (m.source.startsWith(mark) || codes.includes(m.source.split(':')[1]))).slice(-1) };
+                }
                 if (/FROM kanban_cards WHERE id = \$1/.test(sql)) return { rows: [{ id: 'c1', title: 't', created_at: new Date() }], rowCount: 1 };
                 return { rows: [], rowCount: 0 };
             });
@@ -86,14 +98,40 @@ describe('the readers', () => {
     const target = () => app.devices.far.entities[0].publicCode;
     const fromOwner = () => post('/api/client/cross-speak', { deviceId: 'dev', deviceSecret: 's', fromEntityId: -1, targetCode: target(), text: 'question', source: 'web_chat' });
     const fromAgent = () => post('/api/entity/cross-speak', { deviceId: 'dev', fromEntityId: 0, botSecret, targetCode: target(), text: 'question' });
-    test.each([
-        ['the owner', 'named', fromOwner, { targetDeviceId: 'dev' }, true], ['the owner', 'not named', fromOwner, {}, true],
-        ['the agent', 'named', fromAgent, { targetDeviceId: 'dev' }, false], ['the agent', 'not named', fromAgent, {}, false],
-    ])('an answer to %s is marked for its reader (%s: the device)', async (who, how, ask, to, marked) => {
-        app.devices.far.entities[0].messageQueue = [];
-        expect((await ask()).status).toBe(200);
-        const text = `answer ${who} ${how}`;
+    const answer = async (to, text) => {
         expect((await post('/api/transform', { ...other, ...to, state: 'IDLE', message: text })).status).toBe(200);
-        expect(saved.filter(([device, , message]) => device === 'dev' && message === text)).toEqual([['dev', 0, text, marked]]);
+        return saved.filter(m => m.device === 'dev' && m.text === text).map(m => [m.entity, m.toOwner]);
+    };
+    beforeEach(() => { app.devices.far.entities[0].messageQueue = []; });
+
+    test.each([
+        ['the owner', 'names the device', fromOwner, true, { targetDeviceId: 'dev' }], ['the owner', 'names nothing', fromOwner, true, {}],
+        ['the agent', 'names the device', fromAgent, false, { targetDeviceId: 'dev' }], ['the agent', 'names nothing', fromAgent, false, {}],
+    ])('an answer to %s that %s', async (who, how, ask, toOwner, to) => {
+        expect((await ask()).status).toBe(200);
+        expect(await answer(to, `one ${who} ${how}`)).toEqual([[0, toOwner]]);
+    });
+
+    test.each([['the owner', fromOwner, true], ['the agent', fromAgent, false]])('an agent that fetches its messages first answers %s', async (who, ask, toOwner) => {
+        await ask();
+        expect((await post('/api/bot/pending-messages', other)).body.messages).toHaveLength(1);
+        expect(await answer({ targetDeviceId: 'dev' }, `two ${who}`)).toEqual([[0, toOwner]]);
+    });
+
+    test.each([['the owner first', fromOwner, fromAgent], ['the agent first', fromAgent, fromOwner]])('both wait, %s: each answer goes to its reader', async (order, first, second) => {
+        await first(); await second();
+        expect(await answer({ targetDeviceId: 'dev', replyToOwner: true }, `owner ${order}`)).toEqual([[0, true]]);
+        expect(await answer({ targetDeviceId: 'dev', replyToOwner: false }, `agent ${order}`)).toEqual([[0, false]]);
+    });
+
+    test('the command to answer with says who asked', async () => {
+        const far = app.devices.far.entities[0];
+        far.webhook = { url: 'https://agent.example/hook', token: 't' };
+        mockPushed.length = 0;
+        await fromOwner(); await fromAgent();
+        await new Promise(resolve => setTimeout(resolve, 200));
+        delete far.webhook;
+        const said = mockPushed.map(body => (body.match(/targetDeviceId[^,]*dev[^,]*,[^,]*replyToOwner[^,]*?(true|false)/) || [])[1]).filter(Boolean);
+        expect(said).toEqual(['true', 'false']);
     });
 });

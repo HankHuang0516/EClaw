@@ -5015,7 +5015,7 @@ authModule.setOnEmailVerified(async (deviceId) => {
                 const apiBase = 'https://eclawbot.com';
                 let pushMsg = `[ACTION REQUIRED] You MUST use exec tool with curl to call the API. Your text reply is DISCARDED.\n`;
                 pushMsg += `To update your wallpaper status:\n`;
-                pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
+                pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","replyToOwner":true,"state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
                 pushMsg += `[CROSS-DEVICE MESSAGE from New User]\nContent: ${msg.text}`;
                 pushMsg += getMissionApiHints(apiBase, target.deviceId, target.entityId, toEntity.botSecret);
                 pushToBot(toEntity, target.deviceId, 'cross_device_message', { message: pushMsg }).catch(() => {});
@@ -10982,7 +10982,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         }
     }
 
-    let { deviceId, entityId, botSecret, actAs, name, character, state, message, parts, targetDeviceId, speakTo, broadcast, card, attachments, senderHint, aboutCardId, ackRequired, ackDeadlineMs } = req.body;
+    let { deviceId, entityId, botSecret, actAs, name, character, state, message, parts, targetDeviceId, replyToOwner, speakTo, broadcast, card, attachments, senderHint, aboutCardId, ackRequired, ackDeadlineMs } = req.body;
     const hadExplicitSpeakTo = Array.isArray(speakTo) && speakTo.length > 0;
     let routingResolvedVia = broadcast ? 'broadcast' : null;
 
@@ -11639,7 +11639,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
                     toEntity: null, toId: 0,
                     fromPublicCode: entity.publicCode
                 });
-                await saveChatMessage(targetDeviceId, 0, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, explicitRouteMeta, answersOwner(entity, targetDeviceId));
+                await saveChatMessage(targetDeviceId, 0, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, explicitRouteMeta, await answersOwner(chatPool, replyToOwner, deviceId, eId, targetDeviceId, targetDev.entities));
                 serverLog('info', 'cross_speak_push', `[EXPLICIT_ROUTE] Transform routed reply to ${targetDeviceId}`, {
                     deviceId, entityId: eId,
                     metadata: { targetDeviceId, fromPublicCode: entity.publicCode }
@@ -14941,7 +14941,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
         const apiBase = 'https://eclawbot.com';
         let pushMsg = `[ACTION REQUIRED] You MUST use exec tool with curl to call the API. Your text reply is DISCARDED.\n`;
         pushMsg += `To reply (your reply will be automatically delivered to the sender):\n`;
-        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
+        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","replyToOwner":false,"state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
         if (xdSettings.pre_inject) {
             pushMsg += `\n\n[DEVICE OWNER INSTRUCTION]\n${xdSettings.pre_inject}`;
         }
@@ -17400,7 +17400,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
         const apiBase = 'https://eclawbot.com';
         let pushMsg = `[ACTION REQUIRED] You MUST use exec tool with curl to call the API. Your text reply is DISCARDED.\n`;
         pushMsg += `To reply (your reply will be automatically delivered to the sender):\n`;
-        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
+        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","replyToOwner":${isOwnerMode},"state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
         if (xdSettingsClient.pre_inject) {
             pushMsg += `[DEVICE OWNER INSTRUCTION]\n${xdSettingsClient.pre_inject}\n\n`;
         }
@@ -24209,15 +24209,16 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
         // Bot dedup: prevents echo when bot calls multiple endpoints (broadcast + sync-message + transform)
         // User messages are NEVER deduped — users may intentionally send the same message twice
         if (text && isFromBot) {
+            const crossDevice = /^xdevice:/.test(source || '');
             const dedup = await chatPool.query(
                 `SELECT id FROM chat_messages
                  WHERE device_id = $1 AND entity_id = $2 AND text = $3
                  AND is_from_user = $4 AND is_from_bot = $5
                  AND source IS NOT DISTINCT FROM $6
-                 AND via_channel IS NOT DISTINCT FROM $7
+                 AND via_channel IS NOT DISTINCT FROM $7${crossDevice ? ' AND to_owner IS NOT DISTINCT FROM $8' : ''}
                  AND created_at > NOW() - INTERVAL '10 seconds'
                  LIMIT 1`,
-                [deviceId, entityId, text, isFromUser || false, isFromBot || false, source || null, viaChannel || null]
+                [deviceId, entityId, text, isFromUser || false, isFromBot || false, source || null, viaChannel || null, ...(crossDevice ? [toOwner || null] : [])]
             );
             if (dedup.rows.length > 0) {
                 serverLog('info', 'chat_save', `[CHAT_DEDUP] returning existing id=${dedup.rows[0].id} entity_id=${entityId} source="${source}" preview="${textPreview}"`, { deviceId, entityId, metadata: { path: 'dedup', existingId: dedup.rows[0].id, source } });
