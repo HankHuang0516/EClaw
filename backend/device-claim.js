@@ -30,8 +30,9 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
     /**
      * Device for a caller that sent `deviceId` + `deviceSecret`, created when the id is free.
      * Returns { device }, or { status } when the caller may not use that id.
+     * `accepts` compares the secret of a loaded device (default: the current secret only).
      */
-    async function claimDevice(deviceId, deviceSecret, opts = {}) {
+    async function claimDevice(deviceId, deviceSecret, { accepts = safeEqual, ...opts } = {}) {
         if (typeof deviceId !== 'string' || typeof deviceSecret !== 'string' || !deviceId || !deviceSecret
             || isSystemIdentity(deviceId)) {
             return { status: 403 };
@@ -49,8 +50,24 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
             if (owner && !safeEqual(owner.account_secret, deviceSecret)) return { status: 403 };
         }
         // Loaded before, or by another request during the lookup.
-        if (devices[deviceId] && !safeEqual(devices[deviceId].deviceSecret, deviceSecret)) return { status: 403 };
+        if (devices[deviceId] && !accepts(devices[deviceId].deviceSecret, deviceSecret)) return { status: 403 };
         return { device: getOrCreateDevice(deviceId, deviceSecret, opts) };
+    }
+
+    /**
+     * Load a device for a caller that holds its account's secret. Never creates a new one.
+     * Returns true when it is loaded, false when not, null when the lookup failed.
+     */
+    async function loadOwned(deviceId, deviceSecret) {
+        try {
+            const owner = isSystemIdentity(deviceId) ? null : await findOwner(deviceId);
+            if (!owner || !safeEqual(owner.account_secret, deviceSecret)) return false;
+            getOrCreateDevice(deviceId, deviceSecret);
+            return true;
+        } catch (err) {
+            console.error('[DeviceClaim] Owner lookup failed:', err.message);
+            return null;
+        }
     }
 
     /** Load a device the server itself needs, with the secret its account holds. */
@@ -72,5 +89,5 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
         }
     }
 
-    return { claimDevice, restoreDevice, isOwned };
+    return { claimDevice, loadOwned, restoreDevice, isOwned };
 };

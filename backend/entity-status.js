@@ -1074,8 +1074,8 @@ function authDeviceOrBot(req) {
     // logged-in users. The cookie carries the device the session is bound to.
     if (!deviceId && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session,
+            const { verifySession } = require('./session-cutoff');
+            const decoded = verifySession(req.cookies.eclaw_session,
                 jwtSecret || process.env.JWT_SECRET || '');
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;

@@ -40,6 +40,7 @@ import org.junit.runners.Suite
     FcmChannelCreationTest::class,
     KanbanDoneDeepLinkTest::class,
     HttpLogRedactorTest::class,
-    PersonalBorrowActionTest::class
+    PersonalBorrowActionTest::class,
+    DeviceSecretRefresherTest::class
 )
 class UnitTestSuite

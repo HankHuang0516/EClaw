@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.google.firebase.messaging.FirebaseMessaging
 import com.hank.clawlive.data.local.DeviceManager
+import com.hank.clawlive.data.remote.DeviceSecretRefresher
 import com.hank.clawlive.data.remote.NetworkModule
 import com.hank.clawlive.data.remote.TelemetryHelper
 import com.hank.clawlive.debug.CrashLogManager
@@ -66,6 +67,7 @@ class ClawApplication : Application() {
 
         // 4. Initialize TelemetryHelper early (centralized here)
         TelemetryHelper.init(this)
+        DeviceSecretRefresher.init(this)
 
         // 5. Upload any pending crash logs from previous session
         uploadPendingCrashLogs()

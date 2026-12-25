@@ -5,6 +5,8 @@
 
 const { Pool } = require('pg');
 const { isProductionRuntime } = require('./lib/runtime-env');
+const deviceSecretRotation = require('./device-secret-rotation');
+const sessionCutoff = require('./session-cutoff');
 
 // Database connection pool
 let pool = null;
@@ -114,6 +116,8 @@ async function createTables() {
                 updated_at BIGINT DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000
             )
         `);
+
+        await deviceSecretRotation.prepareSchema(client);
 
         // Create entities table
         await client.query(`
@@ -962,6 +966,7 @@ async function loadAllDevices() {
         const devices = {};
 
         for (const row of devicesResult.rows) {
+            sessionCutoff.learnDevice(row);
             devices[row.device_id] = {
                 deviceId: row.device_id,
                 deviceSecret: row.device_secret,

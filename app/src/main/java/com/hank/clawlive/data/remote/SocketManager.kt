@@ -1,6 +1,8 @@
 package com.hank.clawlive.data.remote
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import com.hank.clawlive.BuildConfig
 import com.hank.clawlive.data.local.DeviceManager
 import io.socket.client.IO
@@ -18,6 +20,7 @@ import timber.log.Timber
  */
 object SocketManager {
     private const val SERVER_URL = "https://eclawbot.com"
+    private const val SECRET_RETRY_MS = 5000L
 
     private var socket: Socket? = null
     private var isInitialized = false
@@ -86,6 +89,8 @@ object SocketManager {
 
                 on(Socket.EVENT_CONNECT_ERROR) { args ->
                     Timber.e("[Socket] Connect error: ${args.firstOrNull()}")
+                    // A refusal by the server arrives as JSON; the client does not retry those by itself.
+                    if (args.firstOrNull() is JSONObject) retryWithChangedSecret(context.applicationContext, deviceSecret)
                 }
 
                 on("entity:update") { args ->
@@ -140,6 +145,16 @@ object SocketManager {
         } catch (e: Exception) {
             Timber.e(e, "[Socket] Failed to initialize")
         }
+    }
+
+    /** The device secret can change while the app runs. Connect again once the stored one differs. */
+    private fun retryWithChangedSecret(context: Context, refusedSecret: String) {
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (isInitialized && !isConnected() && DeviceManager.getInstance(context).deviceSecret != refusedSecret) {
+                disconnect()
+                connect(context)
+            }
+        }, SECRET_RETRY_MS)
     }
 
     fun disconnect() {

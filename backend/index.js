@@ -51,6 +51,9 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const deviceSecretRotation = require('./device-secret-rotation');
+const sessionCutoff = require('./session-cutoff');
+const deviceSockets = require('./device-sockets');
 const systemAccounts = require('./system-accounts');
 const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
@@ -165,19 +168,19 @@ io.use((socket, next) => {
     const deviceSecret = socket.handshake.auth?.deviceSecret || socket.handshake.query?.deviceSecret;
     if (deviceId && deviceSecret) {
         const device = devices[deviceId];
-        if (device && safeEqual(device.deviceSecret, deviceSecret)) {
+        if (device && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
             socket.deviceId = deviceId;
+            socket.endsAt = deviceSecretRotation.graceEnd(device.deviceSecret, deviceSecret);
             return next();
         }
     }
     // JWT cookie path for web portal
     const cookies = socket.handshake.headers.cookie;
     if (cookies) {
-        const jwt = require('jsonwebtoken');
         const tokenMatch = cookies.match(/token=([^;]+)/);
         if (tokenMatch) {
             try {
-                const decoded = jwt.verify(tokenMatch[1], JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(tokenMatch[1], JWT_SECRET_FALLBACK);
                 if (systemAccounts.isSystemIdentity(decoded.userId, decoded.deviceId)) throw new Error('system account');
                 socket.deviceId = decoded.deviceId;
                 socket.userId = decoded.userId;
@@ -198,6 +201,7 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
     const deviceId = socket.deviceId;
     if (deviceId) socket.join(`device:${deviceId}`);
+    deviceSockets.endOnTime(socket);
     console.log(`[Socket.IO] Connected: device ${deviceId} (${io.engine.clientsCount} total)`);
 
     socket.on('disconnect', () => {
@@ -275,7 +279,8 @@ app.use(cors({
         // Other origins: allow without credentials (Access-Control-Allow-Origin: * without Credentials header)
         cb(null, false);
     },
-    credentials: true
+    credentials: true,
+    exposedHeaders: ['X-Device-Secret-Stale', 'X-Device-Credentials']
 }));
 // Shared check for the debug namespaces: disabled in production and on every
 // Railway environment (Issue #1595). Express runs handlers in registration
@@ -1286,6 +1291,37 @@ app.use('/api/aihankapps/stray-map/app', require('./aihankapps-stray-map-app').c
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
 
+// Two hints for a client that sent a deviceSecret. No value is ever sent here.
+//   X-Device-Secret-Stale: 1           the previous secret, still in its grace period:
+//                                      fetch the current one through the signed-in session
+//   X-Device-Credentials: invalid      refused, and neither secret matches: sign in again.
+//                                      An unknown device gets the same answer.
+app.use('/api', async (req, res, next) => {
+    const from = (key) => (req.body && req.body[key]) || (req.query && req.query[key]);
+    const deviceId = from('deviceId') || req.headers['x-device-id'];
+    const provided = from('deviceSecret') || req.headers['x-device-secret'];
+    if (typeof deviceId !== 'string' || typeof provided !== 'string' || !deviceId || !provided) return next();
+
+    // The app may come back to a device that is not loaded yet; its account's secret loads it.
+    const known = !!devices[deviceId] || await deviceClaims.loadOwned(deviceId, provided);
+    if (known === null) return next(); // the lookup failed, so nothing can be said about the secret
+
+    const device = devices[deviceId];
+    if (device && deviceSecretRotation.inGrace(device.deviceSecret, provided)) {
+        res.setHeader('X-Device-Secret-Stale', '1');
+    }
+    // Decided when the answer is sent: a first registration starts with an unknown device too.
+    const writeHead = res.writeHead;
+    res.writeHead = function (status, ...rest) {
+        const current = devices[deviceId];
+        if ([401, 403, 404].includes(status) && !(current && safeEqual.orPrevious(current.deviceSecret, provided))) {
+            res.setHeader('X-Device-Credentials', 'invalid');
+        }
+        return writeHead.call(this, status, ...rest);
+    };
+    next();
+});
+
 const authLimiter = rateLimit({
     windowMs: 60 * 1000,
     max: 10,
@@ -1335,6 +1371,8 @@ const DEFAULT_INITIAL_SLOTS = 1; // new devices start with 1 slot (entity #0)
 // PLATFORM SLASH COMMANDS
 // ============================================
 const PLATFORM_COMMANDS = new Set(['help', 'status', 'reset', 'auto_approve']);
+// Commands that change or delete something.
+const OWNER_COMMANDS = new Set(['reset', 'auto_approve']);
 
 function parsePlatformCommand(text) {
     if (!text || !text.startsWith('/')) return null;
@@ -1673,11 +1711,23 @@ async function saveData() {
 // Load devices data (PostgreSQL primary, file fallback)
 async function loadData() {
     if (usePostgreSQL) {
+        try {
+            await deviceSecretRotation.alignAccounts(authModule.pool);
+        } catch (err) {
+            console.error('[rotate-secret] Could not compare accounts with devices, next start tries again:', err.message);
+        }
         // Load from PostgreSQL
         const loadedDevices = await db.loadAllDevices();
         Object.assign(devices, loadedDevices);
+        await sessionCutoff.load(authModule.pool);
+        try {
+            await deviceSecretRotation.loadGrace(authModule.pool);
+        } catch (err) {
+            console.error('[rotate-secret] Could not load grace periods:', err.message);
+        }
         return Object.keys(loadedDevices).length > 0;
     } else {
+        sessionCutoff.end();
         // Fallback to file storage
         try {
             if (!fs.existsSync(DATA_FILE)) {
@@ -3741,6 +3791,8 @@ missionModule.setNotifyCallback((deviceId, notif) => notifyDevice(deviceId, noti
 // USER AUTHENTICATION (PostgreSQL)
 // ============================================
 const authModule = require('./auth')(devices, getOrCreateDevice, serverLog);
+if (process.env.DATABASE_URL) sessionCutoff.begin();
+app.use(sessionCutoff.whenReady(() => authModule.pool));
 app.use(authModule.softAuthMiddleware); // Populate req.user from cookie on ALL requests
 app.use('/api/auth', authModule.router);
 authModule.initAuthDatabase();
@@ -8029,8 +8081,7 @@ function resolveInviteAuth(req) {
     const token = req.cookies && req.cookies.eclaw_session;
     if (token) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId && devices[decoded.deviceId]) {
                 return { deviceId: decoded.deviceId };
             }
@@ -9453,7 +9504,7 @@ app.post('/api/device/status', async (req, res) => {
     }
 
     // Auto-create device if missing (e.g. after server redeploy)
-    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret);
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret, { accepts: safeEqual.orPrevious });
     if (!device) {
         return res.status(status).json({ success: false, message: status === 503 ? DEVICE_CLAIM_BUSY : 'Unauthorized' });
     }
@@ -9497,8 +9548,13 @@ app.post('/api/device/status', async (req, res) => {
  *   - botSecret / webhook / entity state stays untouched (those are
  *     independent tokens — a deviceSecret rotate must not invalidate bot
  *     rentals, webhooks, or running sessions).
+ *   - The linked account row changes in the same transaction, so signing in
+ *     again returns the new secret.
+ *   - Earlier sign-ins of this account end in the same transaction (session-cutoff.js),
+ *     except the session that made this call, which gets a new token.
  *   - After rotation the old secret is immediately invalid on this process
- *     AND on any future process (DB is source of truth).
+ *     AND on any future process (DB is source of truth), unless the operator
+ *     gave this device a grace period (device-secret-rotation.js).
  *
  * Rate-limited via deviceRegisterRateLimit (10/15min/IP) so a leaked secret
  * can't be rotated-spammed to DoS ourselves.
@@ -9519,29 +9575,32 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
     const newSecret = crypto.randomUUID();
     const rotatedAt = Date.now();
 
-    // Persist to DB. The in-memory `devices` map is the auth source of truth
-    // (we already validated providedSecret against it above), so a mismatched
-    // rowCount here just means the DB row either doesn't exist yet (ephemeral
-    // test device) or was already rotated by another process. Log + continue
-    // — the next saveDeviceData() cycle will upsert in either case.
+    const graceUntil = deviceSecretRotation.graceUntilFor(deviceId, rotatedAt);
+
+    // devices and user_accounts change together, so the next sign-in returns the
+    // new secret. Nothing in memory changes unless the transaction commits.
     const pg = authModule && authModule.pool;
     if (pg) {
         try {
-            const result = await pg.query(
-                `UPDATE devices SET device_secret = $1, updated_at = $2
-                 WHERE device_id = $3 AND device_secret = $4`,
-                [newSecret, rotatedAt, deviceId, providedSecret]
-            );
-            if (result.rowCount !== 1) {
-                console.warn(`[rotate-secret] DB UPDATE rowCount=${result.rowCount} for ${deviceId} (row missing or stale; continuing)`);
+            const { deviceRows } = await deviceSecretRotation.rotate(pg, {
+                deviceId, currentSecret: device.deviceSecret, newSecret, rotatedAt, graceUntil,
+            });
+            if (deviceRows !== 1) {
+                console.warn(`[rotate-secret] DB UPDATE rowCount=${deviceRows} for ${deviceId} (row not saved yet; continuing)`);
             }
         } catch (err) {
-            console.error('[rotate-secret] DB UPDATE failed:', err.message);
+            console.error('[rotate-secret] DB update failed:', err.message);
             return res.status(500).json({ success: false, error: 'Rotation persist failed' });
         }
     }
 
     device.deviceSecret = newSecret;
+    // Live connections of this device sign in again, like every later request.
+    deviceSockets.reauthenticate(io, deviceId);
+
+    // Other phones and browsers sign in again; the session that asked for this goes on.
+    const authToken = req.user && req.user.deviceId === deviceId && authModule.issueSession
+        ? authModule.issueSession(res, req.user) : null;
 
     const callerIp = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
     const ipHash = crypto.createHash('sha256').update(callerIp).digest('hex').slice(0, 16);
@@ -9552,6 +9611,8 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
         deviceId,
         newDeviceSecret: newSecret,
         rotatedAt: new Date(rotatedAt).toISOString(),
+        ...(authToken ? { authToken } : {}),
+        ...(graceUntil ? { previousSecretValidUntil: new Date(graceUntil).toISOString() } : {}),
     });
 });
 
@@ -9732,7 +9793,7 @@ app.get('/api/entities', async (req, res) => {
     // device's bound entities for a matching botSecret (matches help-text
     // curl template at index.js:1403 + skill-templates "List all entities").
     const jwtDeviceId = req.user && req.user.deviceId;
-    const deviceAuthed = filterDeviceId && deviceSecret && devices[filterDeviceId] && safeEqual(devices[filterDeviceId].deviceSecret, deviceSecret);
+    const deviceAuthed = filterDeviceId && deviceSecret && devices[filterDeviceId] && safeEqual.orPrevious(devices[filterDeviceId].deviceSecret, deviceSecret);
     let botAuthed = false;
     if (!deviceAuthed && filterDeviceId && botSecret && devices[filterDeviceId]) {
         const ents = devices[filterDeviceId].entities || {};
@@ -9784,7 +9845,7 @@ app.get('/api/entities', async (req, res) => {
         // entity's botSecret so the Android wallpaper service can spawn per-entity
         // companion pollers. botSecret-auth callers (peer bots) never see other
         // entities' secrets.
-        const includeBotSecret = deviceAuthed || (jwtDeviceId && jwtDeviceId === authedDeviceId);
+        const includeBotSecret = (deviceAuthed && safeEqual(device.deviceSecret, deviceSecret)) || (jwtDeviceId && jwtDeviceId === authedDeviceId);
         for (const i of Object.keys(device.entities).map(Number)) {
             const entity = device.entities[i];
             if (!entity) continue;
@@ -10043,7 +10104,7 @@ app.get('/api/status', (req, res) => {
 
     // Auth: deviceId+deviceSecret OR deviceId+botSecret+entityId OR JWT cookie
     const jwtDeviceId = req.user && req.user.deviceId;
-    const deviceAuthed = deviceId && deviceSecret && devices[deviceId] && safeEqual(devices[deviceId].deviceSecret, deviceSecret);
+    const deviceAuthed = deviceId && deviceSecret && devices[deviceId] && safeEqual.orPrevious(devices[deviceId].deviceSecret, deviceSecret);
     const botEntity = (deviceId && botSecret && eId > 0 && devices[deviceId])
         ? devices[deviceId].entities?.[eId]
         : null;
@@ -12230,8 +12291,7 @@ app.delete('/api/device/entity', async (req, res) => {
     // Also try parsing cookie if req.user not set (no auth middleware on this route)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13280,8 +13340,7 @@ app.put('/api/device/entity/name', async (req, res) => {
     // Fallback: use cookie-based auth (web portal)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13394,8 +13453,7 @@ app.put('/api/device/entity/avatar', async (req, res) => {
     // Fallback: use cookie-based auth (web portal)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13472,8 +13530,7 @@ app.post('/api/device/entity/avatar/upload', avatarUpload.single('file'), async 
     // Fallback: use cookie-based auth (web portal)
     if ((!deviceId || !deviceSecret) && req.cookies && req.cookies.eclaw_session) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(req.cookies.eclaw_session, JWT_SECRET_FALLBACK);
             if (decoded && decoded.deviceId) {
                 deviceId = decoded.deviceId;
                 const dev = devices[decoded.deviceId];
@@ -13583,9 +13640,12 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     if (!deviceSecret) {
         return res.status(401).json({ success: false, message: "deviceSecret required" });
     }
-    if (!safeEqual(device.deviceSecret, deviceSecret)) {
+    if (!safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         return res.status(403).json({ success: false, message: "Invalid deviceSecret for this device" });
     }
+    // The previous secret may still send plain messages during a grace period.
+    // Anything done in the owner's name below needs the current identity.
+    const isOwner = isDeviceOwnerRequest(req, deviceId);
 
     // Older Dream Buddy clients send to /client/speak and poll chat history.
     // Preserve that wire contract while routing only their marked slot-0 text
@@ -13777,6 +13837,9 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     // ── Platform Slash Commands ──
     const parsedCmd = parsePlatformCommand(text);
     if (parsedCmd) {
+        if (!isOwner && OWNER_COMMANDS.has(parsedCmd.command)) {
+            return res.status(403).json({ success: false, message: "Current deviceSecret required for this command" });
+        }
         // Save user's command as a user message for each target
         for (const eId of targetIds) {
             await saveChatMessage(deviceId, eId, text, source, true, false);
@@ -14066,7 +14129,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     // user's reply text as the answer. Device-scoped + pending-only inside the
     // helper. Best-effort: a failure here must NEVER break the speak response.
     try {
-        const ar = req.body && req.body.actionRequest;
+        const ar = isOwner && req.body && req.body.actionRequest;
         const arReqId = ar && ar.requestId;
         // Ambiguity guard (需要你 inbox independence): one human reply must
         // auto-resolve EXACTLY one inbox item. When the reply bundles MULTIPLE
@@ -14089,7 +14152,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         if (arReqId && ambiguousTarget) {
             serverLog('info', 'agent_action_requests', 'speak auto-resolve skipped: reply targets multiple/mismatched requests (ambiguous)', { deviceId });
         } else if (arReqId && agentActionRequestsModule && typeof agentActionRequestsModule.resolveActionRequest === 'function') {
-            // /api/client/speak requires deviceSecret (the HUMAN owner), so a
+            // isOwner above established the HUMAN owner, so a
             // smart-quote reply that auto-resolves a consent counts as human approval
             // (dual-consent gate, security review HIGH #1) → pass isUserResolve=true.
             const row = await agentActionRequestsModule.resolveActionRequest(deviceId, arReqId, { text: text || '' }, device, null, true);
@@ -25176,7 +25239,7 @@ app.get('/api/chat/history', async (req, res) => {
     let authed = false;
     let botEntityId = null;
 
-    if (deviceSecret && safeEqual(device.deviceSecret, deviceSecret)) {
+    if (deviceSecret && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         authed = true;
     } else if (botSecret) {
         // Verify botSecret belongs to any entity on this device
@@ -25187,11 +25250,10 @@ app.get('/api/chat/history', async (req, res) => {
 
     if (!authed) {
         // Fallback: JWT cookie
-        const jwt = require('jsonwebtoken');
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 if (decoded.deviceId === deviceId) {
                     authed = true;
                 }
@@ -25341,7 +25403,7 @@ app.get('/api/chat/history-by-code', async (req, res) => {
     }
 
     const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
+    if (!device || !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         if (!req.user || req.user.deviceId !== deviceId) {
             return res.status(401).json({ success: false, error: 'Unauthorized' });
         }
@@ -25685,11 +25747,10 @@ app.get('/api/device/files', async (req, res) => {
     // Auth: deviceSecret or JWT cookie
     const device = devices[deviceId];
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        const jwt = require('jsonwebtoken');
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 if (decoded.deviceId !== deviceId) {
                     return res.status(401).json({ success: false, error: 'Invalid credentials' });
                 }
@@ -25803,11 +25864,10 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
 
     const device = devices[deviceId];
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        const jwt = require('jsonwebtoken');
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 if (decoded.deviceId !== deviceId) {
                     return res.status(401).json({ success: false, error: 'Invalid credentials' });
                 }
@@ -25963,8 +26023,7 @@ app.get('/api/media/:id', (req, res) => {
     const token = req.cookies && req.cookies.eclaw_session;
     if (token) {
         try {
-            const jwt = require('jsonwebtoken');
-            const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+            const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
             authedDeviceId = decoded.deviceId;
         } catch { /* invalid token */ }
     }
@@ -25975,7 +26034,7 @@ app.get('/api/media/:id', (req, res) => {
         const deviceSecret = req.query.deviceSecret;
         if (deviceId && deviceSecret) {
             const device = devices[deviceId];
-            if (device && safeEqual(device.deviceSecret, deviceSecret)) {
+            if (device && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
                 authedDeviceId = deviceId;
             }
         }
@@ -26024,8 +26083,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
         const token = req.cookies && req.cookies.eclaw_session;
         if (token) {
             try {
-                const jwt = require('jsonwebtoken');
-                const decoded = jwt.verify(token, JWT_SECRET_FALLBACK);
+                const decoded = sessionCutoff.verifySession(token, JWT_SECRET_FALLBACK);
                 authedDeviceId = decoded.deviceId;
             } catch { /* invalid token */ }
         }
@@ -26036,7 +26094,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
             const deviceSecret = req.query.deviceSecret;
             if (deviceId && deviceSecret) {
                 const device = devices[deviceId];
-                if (device && safeEqual(device.deviceSecret, deviceSecret)) {
+                if (device && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
                     authedDeviceId = deviceId;
                 }
             }
@@ -26137,7 +26195,7 @@ app.post('/api/chat/upload-media', mediaUploadSingle, async (req, res) => {
     }
 
     const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
+    if (!device || !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
