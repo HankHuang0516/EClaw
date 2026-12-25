@@ -92,9 +92,9 @@ describe('card_1f8 — backend: all routed paths forward routingMeta', () => {
 
     test('transform cross-device explicit-route + auto-route', () => {
         expect(indexJs).toMatch(/const explicitRouteMeta = buildRoutingMeta\(\{[\s\S]*?fromPublicCode: entity\.publicCode[\s\S]*?\}\);/);
-        expect(indexJs).toMatch(/saveChatMessage\([^;]*finalMessage[^;]*explicitRouteMeta\)/);
+        expect(indexJs).toMatch(/saveChatMessage\([^;]*finalMessage[^;]*explicitRouteMeta[,)]/);
         expect(indexJs).toMatch(/const autoRouteMeta = buildRoutingMeta\(\{[\s\S]*?fromPublicCode: entity\.publicCode[\s\S]*?\}\);/);
-        expect(indexJs).toMatch(/saveChatMessage\([^;]*finalMessage[^;]*autoRouteMeta\)/);
+        expect(indexJs).toMatch(/saveChatMessage\([^;]*finalMessage[^;]*autoRouteMeta[,)]/);
     });
 });
 

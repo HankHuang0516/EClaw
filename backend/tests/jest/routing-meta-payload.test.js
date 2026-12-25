@@ -26,14 +26,14 @@ describe('routing_meta — schema migration', () => {
 
 describe('routing_meta — saveChatMessage persistence', () => {
     test('saveChatMessage accepts a trailing routingMeta param', () => {
-        expect(indexJs).toMatch(/async function saveChatMessage\([^)]*viaChannel = null,\s*routingMeta = null\)/);
+        expect(indexJs).toMatch(/async function saveChatMessage\([^)]*viaChannel = null,\s*routingMeta = null[,)]/);
     });
 
     test('INSERT persists routing_meta as the 16th column/param', () => {
         // column list ends with via_channel, routing_meta
-        expect(indexJs).toMatch(/is_from_bot, media_type, media_url, schedule_id, schedule_label, backup_url, mentions, card, attachments, via_channel, routing_meta\)/);
+        expect(indexJs).toMatch(/is_from_bot, media_type, media_url, schedule_id, schedule_label, backup_url, mentions, card, attachments, via_channel, routing_meta(?:\$\{toOwner \? ', to_owner' : ''\})?\)/);
         // 16 positional placeholders
-        expect(indexJs).toMatch(/VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13, \$14, \$15, \$16\) RETURNING id/);
+        expect(indexJs).toMatch(/VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, \$8, \$9, \$10, \$11, \$12, \$13, \$14, \$15, \$16(?:\$\{toOwner \? ', TRUE' : ''\})?\) RETURNING id/);
         // param is JSON-stringified like card/attachments
         expect(indexJs).toMatch(/routingMeta \? JSON\.stringify\(routingMeta\) : null/);
     });
