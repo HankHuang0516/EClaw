@@ -385,3 +385,43 @@ describe('#1069 Dot round 2: dynamic card links and 404 language', () => {
     expect(tw.els.a.getAttribute('href')).toContain('lang=zh-Hant');
   });
 });
+
+describe('#1069 Mac gift card: foreign game name and Taipei time', () => {
+  const sidebar = require(path.join(PUB, 'gift-sidebar.js'));
+  const TAIPEI = {
+    th: 'เวลาไทเป', vi: 'giờ Đài Bắc', id: 'waktu Taipei', ms: 'waktu Taipei',
+    es: 'hora de Taipéi', fr: 'heure de Taipei', de: 'Taipeh-Zeit',
+    pt: 'horário de Taipei', hi: 'ताइपे समय', ar: 'توقيت تايبيه',
+  };
+  test('the 10 added languages state Taipei time like en/ja/ko', () => {
+    for (const [lang, marker] of Object.entries(TAIPEI)) {
+      for (const state of ['upcoming', 'active', 'eligibilityEnded']) {
+        expect(sidebar.UI[lang].when[state]).toContain(marker);
+        expect(sidebar.UI[lang].when[state]).toContain('{time}');
+      }
+    }
+  });
+  test('game name below the gift card is Typeforge outside Chinese', () => {
+    const campaign = {
+      id: 'christmas-2026', announceAt: '2026-12-20T02:00:00Z',
+      startsAt: '2026-12-25T02:00:00Z', deliveryEndsAt: '2027-01-01T02:00:00Z',
+      claimEndsAt: '2027-01-25T02:00:00Z', apps: ['typeforge-twin-cities'],
+      copy: { en: { title: 'Christmas gift', active: ['line'], ended: 'ended' } },
+    };
+    const fakeDoc = {
+      createElement(tag) {
+        return { tagName: tag, children: [], textContent: '', className: '', id: '',
+          setAttribute() {}, appendChild(c) { this.children.push(c); return c; },
+          get text() { return [this.textContent, ...this.children.map((c) => c.text)].filter(Boolean).join('\n'); } };
+      },
+    };
+    for (const lang of ['en', 'ja', 'ar', 'de', 'fr']) {
+      const view = sidebar.model([campaign], Date.parse('2026-12-26T02:00:00Z'), lang, 'web');
+      const text = sidebar.build(fakeDoc, view, true, {}).text;
+      expect(text).toContain('Typeforge: Twin Cities');
+      expect(text).not.toContain('活字戰紀：雙城烽火');
+    }
+    const zh = sidebar.model([campaign], Date.parse('2026-12-26T02:00:00Z'), 'zh-Hant', 'web');
+    expect(sidebar.build(fakeDoc, zh, true, {}).text).toContain('活字戰紀：雙城烽火');
+  });
+});
