@@ -42,3 +42,17 @@ describe('Info enterprise false claims regression', () => {
         checkDirectory(portalDir);
     });
 });
+describe('privacy page: who gets a position or a voice message', () => {
+    const page = fs.readFileSync(path.join(__dirname, '../../public/privacy-policy.html'), 'utf8');
+    const block = lang => page.split(/(?=<div data-lang=")/).find(part => part.startsWith(`<div data-lang="${lang}"`));
+    // Each language: an agent may be somebody else's, and that person decides what it does with the data.
+    test.each([
+        ['zh-TW', '由架設的人決定'], ['zh-CN', '由架设的人决定'], ['en', 'may be run by someone else'], ['ja', '他の人が運用している場合があり'],
+        ['ko', '다른 사람이 운영할 수 있으며'], ['vi', 'có thể do người khác vận hành'], ['th', 'อาจดูแลโดยบุคคลอื่น'], ['id', 'dapat dijalankan oleh orang lain'],
+    ])('%s', (lang, words) => {
+        const section = block(lang).split('<h2>3.')[1].split('<h2>4.')[0];
+        expect(section).toContain(words);
+        expect(section).not.toContain('HTTPS'); // encryption is section 4
+        expect(block(lang).split('<h2>4.')[1]).toMatch(/^[^]*?TLS\/SSL[^]*?<h2>5\./);
+    });
+});
