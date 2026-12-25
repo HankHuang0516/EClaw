@@ -1,0 +1,354 @@
+/* Muse 共好圈 i18n engine (#1069).
+   Source language is Traditional Chinese (zh-Hant) written directly in the
+   pages; every other language comes from coop-i18n-dict.js, keyed by the
+   normalized zh source string. First visit follows the device/browser
+   language (anything outside the 15 supported languages falls back to
+   English); a manual choice in the top-right switcher is remembered.
+   ?lang=<code> forces a language for that visit. */
+(function () {
+  'use strict';
+
+  var LOCALES = [
+    { code: 'en', label: 'English', short: 'EN', htmlLang: 'en' },
+    { code: 'zh-Hant', label: '繁體中文', short: '繁體', htmlLang: 'zh-Hant' },
+    { code: 'zh-CN', label: '简体中文', short: '简体', htmlLang: 'zh-CN' },
+    { code: 'ja', label: '日本語', short: '日本語', htmlLang: 'ja' },
+    { code: 'ko', label: '한국어', short: '한국어', htmlLang: 'ko' },
+    { code: 'th', label: 'ไทย', short: 'ไทย', htmlLang: 'th' },
+    { code: 'vi', label: 'Tiếng Việt', short: 'VI', htmlLang: 'vi' },
+    { code: 'id', label: 'Bahasa Indonesia', short: 'ID', htmlLang: 'id' },
+    { code: 'ms', label: 'Bahasa Melayu', short: 'MS', htmlLang: 'ms' },
+    { code: 'es', label: 'Español', short: 'ES', htmlLang: 'es' },
+    { code: 'fr', label: 'Français', short: 'FR', htmlLang: 'fr' },
+    { code: 'de', label: 'Deutsch', short: 'DE', htmlLang: 'de' },
+    { code: 'pt', label: 'Português', short: 'PT', htmlLang: 'pt' },
+    { code: 'hi', label: 'हिन्दी', short: 'हिन्दी', htmlLang: 'hi' },
+    { code: 'ar', label: 'العربية', short: 'العربية', htmlLang: 'ar', rtl: true }
+  ];
+  var SOURCE = 'zh-Hant';
+  var STORE_KEY = 'coop-lang';
+  /* Dictionaries are one file per language (i18n/<code>.js), loaded on
+     demand only; zh-Hant readers download none. */
+  var SCRIPT_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  var DICT_BASE = SCRIPT_SRC.replace(/coop-i18n\.js(\?.*)?$/, 'i18n/');
+  function dicts() { return window.COOP_I18N_DICT || (window.COOP_I18N_DICT = {}); }
+  function spellDicts() { return window.COOP_I18N_SPELLS || (window.COOP_I18N_SPELLS = {}); }
+
+  function isAvailable(code) {
+    return LOCALES.some(function (l) { return l.code === code; });
+  }
+
+  var loadWaiters = {};
+  function loadDict(code, done) {
+    if (code === SOURCE || dicts()[code]) { done(true); return; }
+    if (loadWaiters[code]) { loadWaiters[code].push(done); return; }
+    loadWaiters[code] = [done];
+    var finished = false;
+    function finish(ok) {
+      if (finished) return;
+      finished = true;
+      var waiters = loadWaiters[code] || [];
+      delete loadWaiters[code];
+      waiters.forEach(function (fn) { fn(ok && !!dicts()[code]); });
+    }
+    var script = document.createElement('script');
+    script.src = DICT_BASE + code + '.js?v=1069b';
+    script.onload = function () { finish(true); };
+    script.onerror = function () { finish(false); };
+    setTimeout(function () { finish(false); }, 6000);
+    document.head.appendChild(script);
+  }
+
+  /* Map one BCP-47 tag to a supported code, or null. */
+  function mapTag(tag) {
+    if (!tag) return null;
+    var t = String(tag).toLowerCase().replace(/_/g, '-');
+    if (t === 'zh-cn' || t === 'zh-sg' || t === 'zh-hans' || t.indexOf('zh-hans') === 0) return 'zh-CN';
+    if (t.indexOf('zh') === 0) return 'zh-Hant';
+    var primary = t.split('-')[0];
+    if (primary === 'in') primary = 'id';
+    for (var i = 0; i < LOCALES.length; i++) {
+      if (LOCALES[i].code === primary) return primary;
+    }
+    return null;
+  }
+
+  function detect(queryLang, storedLang, navLangs) {
+    var fromQuery = mapTag(queryLang) || (isAvailable(queryLang) ? queryLang : null);
+    if (queryLang && (fromQuery === queryLang || mapTag(queryLang))) {
+      var q = isAvailable(queryLang) ? queryLang : mapTag(queryLang);
+      if (q && isAvailable(q)) return q;
+      if (q) return 'en';
+    }
+    if (storedLang && isAvailable(storedLang)) return storedLang;
+    var list = navLangs || [];
+    for (var i = 0; i < list.length; i++) {
+      var mapped = mapTag(list[i]);
+      if (mapped) return isAvailable(mapped) ? mapped : 'en';
+    }
+    return 'en';
+  }
+
+  function norm(s) {
+    return String(s).replace(/>\s+</g, '><').replace(/\s+/g, ' ').trim();
+  }
+
+  var current = SOURCE;
+  var listeners = [];
+  var originals = []; /* {el, html} snapshots of zh source */
+  var attrOriginals = []; /* {el, attr, value} */
+  var titleOriginal = null;
+  var applied = false;
+
+  function dict() { return dicts()[current] || null; }
+
+  function t(zh) {
+    var d = dict();
+    if (!d) return zh;
+    var hit = d[norm(zh)];
+    return typeof hit === 'string' ? hit : zh;
+  }
+
+  function spells() {
+    return current === SOURCE ? null : (spellDicts()[current] || null);
+  }
+
+  var ATTRS = ['placeholder', 'aria-label', 'alt', 'title'];
+
+  function snapshot(root) {
+    var all = root.querySelectorAll('*');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.children.length === 0 && el.textContent && el.textContent.trim()) {
+        originals.push({ el: el, html: el.innerHTML });
+      }
+      for (var a = 0; a < ATTRS.length; a++) {
+        if (el.hasAttribute && el.hasAttribute(ATTRS[a])) {
+          attrOriginals.push({ el: el, attr: ATTRS[a], value: el.getAttribute(ATTRS[a]) });
+        }
+      }
+    }
+    /* Elements whose innerHTML is a known string even with child markup
+       (links/spans inside a sentence) are matched top-down in apply(). */
+    var metas = document.querySelectorAll('meta[name="description"], meta[property^="og:"], meta[name^="twitter:"]');
+    for (var m = 0; m < metas.length; m++) {
+      if (metas[m].hasAttribute('content')) {
+        attrOriginals.push({ el: metas[m], attr: 'content', value: metas[m].getAttribute('content') });
+      }
+    }
+    titleOriginal = document.title;
+  }
+
+  function applyTo(root) {
+    var d = dict();
+    /* Restore zh first so switching languages always starts from source. */
+    for (var i = 0; i < originals.length; i++) {
+      if (originals[i].node) {
+        if (originals[i].node.nodeValue !== originals[i].text) originals[i].node.nodeValue = originals[i].text;
+      } else if (originals[i].el.innerHTML !== originals[i].html) {
+        originals[i].el.innerHTML = originals[i].html;
+      }
+    }
+    for (var a = 0; a < attrOriginals.length; a++) {
+      attrOriginals[a].el.setAttribute(attrOriginals[a].attr, attrOriginals[a].value);
+    }
+    document.title = titleOriginal;
+    if (!d) return;
+
+    /* Top-down: an element whose whole innerHTML is a known string is
+       replaced as a unit (keeps inner links/spans); otherwise descend. */
+    (function walk(el) {
+      if (el.nodeType !== 1) return;
+      var tag = el.tagName;
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') return;
+      if (el.hasAttribute && el.hasAttribute('data-i18n-skip')) return;
+      var key = norm(el.innerHTML);
+      if (key && typeof d[key] === 'string') {
+        if (!el.__coopOrig) { el.__coopOrig = el.innerHTML; originals.push({ el: el, html: el.__coopOrig }); }
+        el.innerHTML = d[key];
+        return;
+      }
+      var nodes = el.childNodes;
+      for (var k = 0; k < nodes.length; k++) {
+        var node = nodes[k];
+        if (node.nodeType === 3) {
+          var tkey = norm(node.nodeValue);
+          if (tkey && typeof d[tkey] === 'string') {
+            if (!node.__coopOrig) { node.__coopOrig = node.nodeValue; originals.push({ node: node, text: node.__coopOrig }); }
+            node.nodeValue = node.nodeValue.replace(tkey, d[tkey]);
+          }
+        } else {
+          walk(node);
+        }
+      }
+    })(root);
+
+    for (var j = 0; j < attrOriginals.length; j++) {
+      var rec = attrOriginals[j];
+      var hit = d[norm(rec.value)];
+      if (typeof hit === 'string') rec.el.setAttribute(rec.attr, hit);
+    }
+    var titleHit = d[norm(titleOriginal)];
+    if (typeof titleHit === 'string') document.title = titleHit;
+  }
+
+  function localeOf(code) {
+    for (var i = 0; i < LOCALES.length; i++) if (LOCALES[i].code === code) return LOCALES[i];
+    return LOCALES[0];
+  }
+
+  function injectChrome() {
+    if (document.getElementById('coop-lang-switch')) return;
+    var style = document.createElement('style');
+    style.textContent =
+      '.brand{white-space:normal;min-width:0}.brand span{overflow-wrap:anywhere}' +
+      'html[dir=rtl] .skip{left:auto;right:-9999px}html[dir=rtl] .skip:focus{right:12px}' +
+      'html[dir=rtl] .menu-list{right:auto;left:0}' +
+      'h1,h2,h3,p,li,a,button{overflow-wrap:break-word}' +
+      '.coop-lang-switch{display:inline-flex;align-items:center;gap:4px;flex:none;' +
+      'background:rgba(255,255,255,.94);border:1px solid #d8cfc4;border-radius:999px;padding:2px 8px;font-size:13px;line-height:1}' +
+      '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:92px;min-height:36px;cursor:pointer;padding:0}' +
+      '.coop-lang-row{display:flex;margin:10px 0 2px}' +
+      '@media (max-width:768px){.topbar-in{flex-wrap:wrap}.coop-lang-switch{order:10;margin-inline-start:auto}}' +
+      'html.coop-i18n-pending body{visibility:hidden}' +
+      '.coop-i18n-note{margin:12px auto;max-width:760px;padding:10px 14px;border:1px solid #e3d5bd;border-radius:10px;' +
+      'background:#fff8ec;color:#5c4a2f;font-size:14px;line-height:1.6}';
+    document.head.appendChild(style);
+
+    var wrap = document.createElement('div');
+    wrap.className = 'coop-lang-switch';
+    wrap.id = 'coop-lang-switch';
+    wrap.setAttribute('data-i18n-skip', '');
+    var globe = document.createElement('span');
+    globe.setAttribute('aria-hidden', 'true');
+    globe.textContent = '🌐';
+    var select = document.createElement('select');
+    select.setAttribute('aria-label', 'Language');
+    LOCALES.forEach(function (loc) {
+      if (!isAvailable(loc.code)) return;
+      var opt = document.createElement('option');
+      opt.value = loc.code;
+      opt.textContent = loc.short || loc.label;
+      opt.title = loc.label;
+      select.appendChild(opt);
+    });
+    select.value = current;
+    select.addEventListener('change', function () { setLang(select.value, true); });
+    wrap.appendChild(globe);
+    wrap.appendChild(select);
+    var topbar = document.querySelector('.topbar-in');
+    var heroTitle = document.querySelector('.hero h1');
+    if (topbar) {
+      topbar.appendChild(wrap);
+    } else if (heroTitle && heroTitle.parentNode) {
+      var row = document.createElement('div');
+      row.className = 'coop-lang-row';
+      row.appendChild(wrap);
+      heroTitle.parentNode.insertBefore(row, heroTitle.nextSibling);
+    } else {
+      document.body.insertBefore(wrap, document.body.firstChild);
+    }
+
+    /* hreflang alternates for search engines / share previews. */
+    LOCALES.forEach(function (loc) {
+      if (!isAvailable(loc.code)) return;
+      var link = document.createElement('link');
+      link.rel = 'alternate';
+      link.hreflang = loc.htmlLang;
+      link.href = location.origin + location.pathname + '?lang=' + loc.code;
+      document.head.appendChild(link);
+    });
+  }
+
+  var RULES_NOTE = {
+    en: 'This translation is for reference only; the Traditional Chinese version of the rules prevails.',
+    'zh-CN': '本译文仅供参考，规章以繁体中文版为准。',
+    ja: 'この翻訳は参考用です。ルールは繁体字中国語版が正本です。',
+    ko: '이 번역은 참고용입니다. 규칙은 번체 중국어판이 기준입니다.',
+    th: 'คำแปลนี้เพื่อการอ้างอิงเท่านั้น กฎฉบับภาษาจีนตัวเต็มเป็นฉบับหลัก',
+    vi: 'Bản dịch này chỉ để tham khảo; bản quy tắc tiếng Trung phồn thể là bản chính thức.',
+    id: 'Terjemahan ini hanya untuk referensi; versi aturan bahasa Tionghoa Tradisional yang berlaku.',
+    ms: 'Terjemahan ini untuk rujukan sahaja; versi peraturan bahasa Cina Tradisional adalah yang rasmi.',
+    es: 'Esta traducción es solo de referencia; prevalece la versión de las reglas en chino tradicional.',
+    fr: 'Cette traduction est fournie à titre indicatif ; la version des règles en chinois traditionnel fait foi.',
+    de: 'Diese Übersetzung dient nur zur Orientierung; maßgeblich ist die Fassung der Regeln in traditionellem Chinesisch.',
+    pt: 'Esta tradução é apenas para referência; prevalece a versão das regras em chinês tradicional.',
+    hi: 'यह अनुवाद केवल संदर्भ के लिए है; नियमों का पारंपरिक चीनी संस्करण ही मान्य है।',
+    ar: 'هذه الترجمة للمرجع فقط؛ النسخة الصينية التقليدية من القواعد هي المعتمدة.'
+  };
+
+  function updateRulesNote() {
+    var existing = document.getElementById('coop-i18n-rules-note');
+    var isRules = /\/rules\/?$/.test(location.pathname);
+    if (!isRules || current === SOURCE || !RULES_NOTE[current]) {
+      if (existing) existing.remove();
+      return;
+    }
+    if (!existing) {
+      existing = document.createElement('p');
+      existing.id = 'coop-i18n-rules-note';
+      existing.className = 'coop-i18n-note';
+      existing.setAttribute('data-i18n-skip', '');
+      var main = document.querySelector('main') || document.body;
+      main.insertBefore(existing, main.firstChild);
+    }
+    existing.textContent = RULES_NOTE[current];
+  }
+
+  function setLang(code, remember) {
+    if (!isAvailable(code)) code = 'en';
+    loadDict(code, function (ok) {
+      /* Dictionary unreachable: show the zh source instead of hanging. */
+      applyLang(ok ? code : SOURCE, remember);
+    });
+  }
+
+  function applyLang(code, remember) {
+    current = code;
+    var loc = localeOf(code);
+    document.documentElement.lang = loc.htmlLang;
+    document.documentElement.dir = loc.rtl ? 'rtl' : 'ltr';
+    if (remember) {
+      try { localStorage.setItem(STORE_KEY, code); } catch (e) { /* private mode */ }
+    }
+    if (!applied) { snapshot(document.body); applied = true; }
+    applyTo(document.body);
+    injectChrome();
+    var select = document.querySelector('#coop-lang-switch select');
+    if (select) select.value = current;
+    updateRulesNote();
+    document.documentElement.classList.remove('coop-i18n-pending');
+    listeners.forEach(function (fn) { try { fn(current); } catch (e) { /* listener error */ } });
+    try {
+      document.dispatchEvent(new CustomEvent('coop-lang-change', { detail: { lang: current } }));
+    } catch (e) { /* older browser */ }
+  }
+
+  function init() {
+    var query = null;
+    try { query = new URLSearchParams(location.search).get('lang'); } catch (e) { /* ignore */ }
+    var stored = null;
+    try { stored = localStorage.getItem(STORE_KEY); } catch (e) { /* ignore */ }
+    var navs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language];
+    setLang(detect(query, stored, navs), false);
+  }
+
+  window.CoopI18n = {
+    get lang() { return current; },
+    locales: LOCALES,
+    isAvailable: isAvailable,
+    detect: detect,
+    mapTag: mapTag,
+    norm: norm,
+    t: t,
+    spells: spells,
+    setLang: function (code) { setLang(code, true); },
+    onChange: function (fn) { listeners.push(fn); }
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();

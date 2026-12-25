@@ -20,6 +20,31 @@
 <link rel="apple-touch-icon" href="./img/icon-180-1.png">
 <link rel="stylesheet" href="./coop-site.css?v=1224b">
 <link rel="stylesheet" href="./coop-leaderboard.css?v=1225a">
+<script>
+/* #1069 i18n boot: decide language before first paint so non-zh-Hant readers
+   (including zh-CN) never see a flash of Traditional Chinese. The page stays
+   hidden until coop-i18n.js has loaded that language's dictionary and
+   applied it; only if the dictionary cannot load (~6s) does it fall back
+   to showing the zh source. */
+(function () {
+  try {
+    var q = new URLSearchParams(location.search).get('lang');
+    var stored = null;
+    try { stored = localStorage.getItem('coop-lang'); } catch (e) {}
+    var nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
+    var lang = String(q || stored || nav).toLowerCase();
+    var isHant = lang === 'zh-hant' || /^zh-(tw|hk|mo)(-|$)/.test(lang) || lang === 'zh';
+    if (!isHant) {
+      document.documentElement.classList.add('coop-i18n-pending');
+      var s = document.createElement('style');
+      s.textContent = 'html.coop-i18n-pending body{visibility:hidden}';
+      document.head.appendChild(s);
+      setTimeout(function () { document.documentElement.classList.remove('coop-i18n-pending'); }, 6000);
+    }
+  } catch (e) { /* never block the page */ }
+})();
+</script>
+<noscript><style>html.coop-i18n-pending body{visibility:visible}</style></noscript>
 </head>
 <body>
 <a class="skip" href="#main">跳到主要內容</a>
@@ -263,5 +288,6 @@
 <script src="./coop-leaderboard.js?v=1225a"></script>
 <script src="./coop-spells.js?v=1225d"></script>
 <script src="./coop-site.js?v=1224a"></script>
+<script src="./coop-i18n.js?v=1069b"></script>
 </body>
 </html>

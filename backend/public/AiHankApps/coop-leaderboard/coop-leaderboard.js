@@ -43,6 +43,8 @@
   const searchEl = document.getElementById('memberSearch');
   const emptyText = emptyEl.querySelector('p');
   const emptyMessage = emptyText ? emptyText.textContent : '';
+  // #1069 i18n：動態訊息走 CoopI18n.t，語言切換時重繪（無 i18n 時維持繁中原文）
+  const t = (s) => (typeof window !== 'undefined' && window.CoopI18n ? window.CoopI18n.t(s) : s);
   const faqEmpty = document.getElementById('faqCountEmpty');
   const faqListed = document.getElementById('faqCountListed');
 
@@ -71,9 +73,9 @@
     }
     emptyEl.hidden = connected && rows.length !== 0;
     if (emptyText) {
-      if (connected) emptyText.textContent = emptyMessage;
-      else if (!failed) emptyText.textContent = '正在讀取總榜…';
-      else emptyText.textContent = retries <= 5 ? '總榜暫時讀不到，會自動再試。' : '總榜暫時讀不到，請重新整理頁面。';
+      if (connected) emptyText.textContent = t(emptyMessage);
+      else if (!failed) emptyText.textContent = t('正在讀取總榜…');
+      else emptyText.textContent = retries <= 5 ? t('總榜暫時讀不到，會自動再試。') : t('總榜暫時讀不到，請重新整理頁面。');
     }
     noMatchEl.hidden = !(rows.length !== 0 && q && matchCount === 0);
     listEl.hidden = rows.length === 0;
@@ -111,6 +113,7 @@
       });
   }
   load();
+  if (typeof document.addEventListener === 'function') document.addEventListener('coop-lang-change', () => render(searchEl.value, false));
   if (savedScroll > 0) window.scrollTo(0, savedScroll);
   searchEl.addEventListener('input', () => {
     try { sessionStorage.setItem('coop-leaderboard-query', searchEl.value); } catch (e) { /* 可選 */ }
