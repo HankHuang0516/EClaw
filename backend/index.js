@@ -23,6 +23,7 @@ const { aihankappsNotFound } = require('./aihankapps-not-found');
 const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
 const aihankappsPublicAgents = require('./aihankapps-public-agents');
 const feedbackModule = require('./device-feedback');
+const feedbackSubmission = require('./lib/feedback-submission');
 const chatIntegrity = require('./chat-integrity');
 const communitySsr = require('./community-ssr');
 const { isLowSignalFwd, classifyLowSignalFwd } = require('./org-fwd-filter');
@@ -21732,9 +21733,10 @@ if (typeof rentalModule.setInterviewDeps === 'function') {
 // POST /api/feedback — Submit feedback with auto log capture
 app.post('/api/feedback', async (req, res) => {
     try {
-        const { deviceId, message, category, appVersion, source } = req.body;
+        const { deviceId } = req.body;
+        const { message: trimmedMessage, category, appVersion, source, olderIphone } = feedbackSubmission.readSubmission(req.body);
 
-        if (!message || !message.trim()) {
+        if (!trimmedMessage) {
             return res.status(400).json({ success: false, message: "Message is required" });
         }
 
@@ -21743,7 +21745,6 @@ app.post('/api/feedback', async (req, res) => {
             return res.status(410).json(personalBorrowFlag.disabledPayload());
         }
 
-        const trimmedMessage = message.trim();
         if (trimmedMessage.length > 2000) {
             return res.status(400).json({ success: false, message: "Message too long (max 2000 chars)" });
         }
@@ -21761,12 +21762,14 @@ app.post('/api/feedback', async (req, res) => {
             deviceId: deviceId || 'unknown',
             message: trimmedMessage,
             category: category || 'bug',
-            appVersion: appVersion || '',
-            source: source || '',
+            appVersion,
+            source,
             logSnapshot,
             deviceState,
             markTs
         });
+        // Not stored: say so, the client keeps the text and offers to send it again.
+        if (!saved) return res.status(503).json({ success: false, message: "Could not save the feedback, please try again" });
 
         // Clear mark after use
         if (markTs) feedbackModule.clearMark(deviceId);
@@ -21789,7 +21792,7 @@ app.post('/api/feedback', async (req, res) => {
         res.json({
             success: true,
             message: "Feedback received",
-            feedbackId: saved?.id || null,
+            feedbackId: olderIphone ? feedbackSubmission.photoReference(saved.id, JWT_SECRET_FALLBACK) : saved.id,
             severity: saved?.severity || 'unknown',
             tags: saved?.tags || [],
             diagnosis: saved?.ai_diagnosis || null,
@@ -22204,32 +22207,40 @@ const feedbackPhotoUpload = multer({
 });
 
 // POST /api/feedback/:id/photos — Upload photos for a feedback entry
-app.post('/api/feedback/:id/photos', feedbackPhotoUpload.array('photos', feedbackModule.MAX_PHOTOS_PER_FEEDBACK), async (req, res) => {
+// The pictures come as "photos"; the iPhone app up to 1.0.1 calls each one "photo".
+const feedbackPhotoFields = feedbackPhotoUpload.fields(['photos', 'photo'].map(name => ({ name, maxCount: feedbackModule.MAX_PHOTOS_PER_FEEDBACK })));
+const receiveFeedbackPhotos = (req, res, next) => feedbackPhotoFields(req, res, err => {
+    if (!err) return next();
+    res.status(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ success: false, message: err.message });
+});
+app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => {
     try {
         const { deviceId, deviceSecret } = req.body;
-        if (!deviceId || !deviceSecret) {
-            return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
-        }
-        const device = devices[deviceId];
-        if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-            return res.status(401).json({ success: false, message: "Invalid credentials" });
-        }
-
         const feedbackId = parseInt(req.params.id);
+        const files = Object.values(req.files || {}).flat();
         const fb = await feedbackModule.getFeedbackById(chatPool, feedbackId);
-        if (!fb) {
-            return res.status(404).json({ success: false, message: "Feedback not found" });
-        }
-        if (fb.device_id !== deviceId) {
-            return res.status(403).json({ success: false, message: "Access denied" });
+        if (!feedbackSubmission.mayAddPhotos(req.params.id, fb, JWT_SECRET_FALLBACK)) {
+            if (!deviceId || !deviceSecret) {
+                return res.status(400).json({ success: false, message: "deviceId and deviceSecret required" });
+            }
+            const device = devices[deviceId];
+            if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
+                return res.status(401).json({ success: false, message: "Invalid credentials" });
+            }
+            if (!fb) {
+                return res.status(404).json({ success: false, message: "Feedback not found" });
+            }
+            if (fb.device_id !== deviceId) {
+                return res.status(403).json({ success: false, message: "Access denied" });
+            }
         }
 
-        if (!req.files || req.files.length === 0) {
+        if (files.length === 0) {
             return res.status(400).json({ success: false, message: "No photos provided" });
         }
 
         const saved = [];
-        for (const file of req.files) {
+        for (const file of files) {
             const result = await feedbackModule.saveFeedbackPhoto(
                 chatPool, feedbackId, file.buffer, file.mimetype, file.originalname
             );
