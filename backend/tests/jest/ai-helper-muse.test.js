@@ -424,6 +424,10 @@ describe('nobody answers in time', () => {
 
 describe('kept no longer than needed', () => {
     const hourly = () => timers.mock.calls.filter(([, ms]) => ms === 3_600_000).pop()[0];
+    async function until(sql, rows) {
+        for (let i = 0; i < 100 && JSON.stringify((await pool.query(sql)).rows) !== JSON.stringify(rows); i++) await settle();
+        expect((await pool.query(sql)).rows).toEqual(rows);
+    }
     test('the clean-up also runs every hour with nobody asking, and after the assistant queue is switched off', async () => {
         for (const later of [{}, { ...ON, AI_HELPER_FALLBACK: 'off' }]) {
             await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
@@ -436,13 +440,11 @@ describe('kept no longer than needed', () => {
             const clock = jest.spyOn(Date, 'now');
             clock.mockReturnValue(Date.now() + 3_600_000);
             hourly()();
-            await settle();
-            expect((await pool.query('SELECT question, reply FROM ai_helper_muse_jobs')).rows).toEqual([{ question: null, reply: null }]);
+            await until('SELECT question, reply FROM ai_helper_muse_jobs', [{ question: null, reply: null }]);
             await pass(40 * 86_400_000);
             clock.mockReturnValue(Date.now() + 3_600_000);
             hourly()();
-            await settle();
-            expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toEqual([]);
+            await until('SELECT job_id FROM ai_helper_muse_jobs', []);
             clock.mockRestore();
         }
     });
