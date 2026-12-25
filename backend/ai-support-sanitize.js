@@ -23,8 +23,8 @@ const UPSTREAM_ERROR_PATTERNS = [
     /\bissue with the selected model\b/i,
     /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/,
 ];
-// Phrases an answer may contain, but does not start with.
-const UPSTREAM_ERROR_STARTS = /^\W*(?:API Error\b|Execution error\b|Error:|Invalid API key\b|Not logged in\b|Credit balance\b|Prompt is too long\b|Request timed out\b|fetch failed\b|Internal server error\b|Claude (?:AI |Code )?(?:usage |rate )?limit\b|You(?:'|\u2019)ve (?:hit|reached) your\b|(?:\S+ )?(?:usage |session |weekly |rate )?limit reached\b|You(?:'|\u2019)re out of (?:\w+ )?(?:usage|credits?|tokens|quota)\b|(?:Overloaded|Connection error)\W*$|This organi[sz]ation\b)/i;
+// Phrases an answer may contain, but does not start with. Only signs may come before them: \W would also skip Chinese.
+const UPSTREAM_ERROR_STARTS = /^[^\p{L}\p{N}]*(?:API Error\b|Execution error\b|Error:|Invalid API key\b|Not logged in\b|Credit balance\b|Prompt is too long\b|Request timed out\b|fetch failed\b|Internal server error\b|Claude (?:AI |Code )?(?:usage |rate )?limit\b|You(?:'|\u2019)ve (?:hit|reached) your\b|(?:\S+ )?(?:usage |session |weekly |rate )?limit reached\b|You(?:'|\u2019)re out of (?:\w+ )?(?:usage|credits?|tokens|quota)\b|(?:Overloaded|Connection error)[^\p{L}\p{N}]*$|This organi[sz]ation\b)/iu;
 
 function isUpstreamErrorText(text) {
     if (!text || typeof text !== 'string') return false;

@@ -25,6 +25,9 @@ test.each([
     "You're out of extra usage \u00b7 resets 3pm",
     'Overloaded',
     'Connection error.',
+    '**Connection error.**',
+    '\u274c Connection error.',
+    '\u23bf API Error: 500',
     'Execution error',
     'Prompt is too long',
     'connect ECONNREFUSED',
@@ -46,6 +49,11 @@ test.each([
     'Connection error means the bot\u2019s webhook address cannot be reached from outside.',
     'You\u2019re out of slots? A new slot is added when you need one.',
     'Overloaded servers can slow replies down. Try again in a minute.',
+    'Connection error 代表機器人的網址連不到，請確認是公開的網址。',
+    '畫面出現「Connection error」時，請先檢查機器人的網址。',
+    '看到「Invalid API key」時，請到「設定」換一把金鑰。',
+    '如果出現 Request timed out，請過一分鐘再試。',
+    '「Overloaded」と表示されたら、1分ほど待ってからもう一度お試しください。',
     '{"type" is the first field you need}',
 ])('an answer stays as it is: %s', text => { expect(usableAnswer(text)).toBe(text); });
 test('the text inside a finished session is the answer', () => {
