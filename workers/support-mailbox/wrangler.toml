@@ -1,0 +1,15 @@
+# Deploying is done by hand; see README.md. FORWARD_TO and HUB_SUPPORT_MAIL_SECRET are secrets and are never written here.
+name = "support-mailbox"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+crons = ["7 * * * *"]
+
+[vars]
+HUB_URL = "https://eclawbot.com/api/aihankapps/hub/support-mail"
+
+[[kv_namespaces]]
+binding = "MISSED"
+id = "FILL_IN_WHEN_DEPLOYING"
