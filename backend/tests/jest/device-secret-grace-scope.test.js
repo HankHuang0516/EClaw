@@ -6,6 +6,8 @@
  */
 
 require('./helpers/mock-setup');
+// What is sent to a bot's server goes to the fetch that is replaced below.
+jest.mock('../../lib/public-fetch', () => ({ ...jest.requireActual('../../lib/public-fetch'), publicSend: (url, options) => global.fetch(url, options) }));
 jest.doMock('../../auth', () => jest.requireActual('../../auth'));
 jest.doMock('../../subscription', () => jest.requireActual('../../subscription'));
 const mockResolved = [];
