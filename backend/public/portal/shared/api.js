@@ -78,7 +78,8 @@ async function apiCall(method, path, body = null, opts = {}) {
                 ? t('session_expired_relogin', 'Session expired — please log in again')
                 : t('session_invalid_relogin', 'Please log in to continue');
             try { showToast(msg, 'warning'); } catch (_) { /* toast not ready pre-DOM */ }
-            setTimeout(() => { window.location.href = loginPageUrl(reason); }, 1200);
+            // replace(): Back from login skips this page, which would only send the visitor to login again.
+            setTimeout(() => { window.location.replace(loginPageUrl(reason)); }, 1200);
         }
         const authErr = new Error(data.error || 'Not authenticated');
         authErr.status = 401;

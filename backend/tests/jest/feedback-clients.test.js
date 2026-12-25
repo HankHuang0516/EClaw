@@ -37,6 +37,8 @@ const upload = (id, field, fields = {}) => {
     return sending.attach(field, PICTURE, { filename: 'screenshot.jpg', contentType: 'image/jpeg' });
 };
 beforeAll(async () => {
+    // auth.js is replaced by mock-setup; this is what it does with a valid sign-in cookie.
+    require('../../auth')().softAuthMiddleware = (req, res, next) => { if (/signed-in/.test(req.get('cookie'))) req.user = { userId: 'user', deviceId: DEVICE }; next(); };
     app = require('../../index');
     await post('/api/device/register').send({ deviceId: DEVICE, deviceSecret: SECRET, entityId: 0 });
 }, 60_000);
@@ -94,6 +96,36 @@ describe('pictures', () => {
     test('a file that is not a picture is refused in the form the clients read', async () => {
         const res = await post('/api/feedback/41/photos').attach('photos', PICTURE, { filename: 'a.pdf', contentType: 'application/pdf' });
         expect([res.status, res.body.success]).toEqual([400, false]);
+    });
+});
+
+describe('whose device it is', () => {
+    const UNCONFIRMED = /^unconfirmed-[0-9a-f]{32}$/;
+    const report = { message: '聊天打不開', category: 'bug', appVersion: '1.0.0', source: 'android' };
+    beforeEach(() => { for (const f of ['getMark', 'clearMark', 'captureLogSnapshot', 'captureDeviceState']) feedback[f].mockClear(); });
+    test('its own secret, or being signed in: the report has the device and its log', async () => {
+        feedback.getMark.mockReturnValue(123);
+        await post('/api/feedback').send(withDevice(report));
+        await post('/api/feedback').set('Cookie', 'eclaw_session=signed-in').send({ ...report, deviceId: 'web-portal', deviceSecret: '' });
+        expect(reports.map(r => r.device_id)).toEqual([DEVICE, DEVICE]);
+        expect(feedback.captureLogSnapshot.mock.calls.map(c => c.slice(1))).toEqual([[DEVICE, 123], [DEVICE, 123]]);
+        expect(feedback.captureDeviceState).toHaveBeenCalledTimes(2);
+        expect(feedback.clearMark.mock.calls).toEqual([[DEVICE], [DEVICE]]);
+    });
+    test.each([
+        ['signed out', {}],
+        ['an app that sends no secret', { deviceId: DEVICE }],
+        ['a wrong secret', { deviceId: DEVICE, deviceSecret: 'wrong' }],
+        ['a device we do not know', { deviceId: 'nobody', deviceSecret: SECRET }],
+        ['values that are not text', { deviceId: [DEVICE], deviceSecret: { $ne: '' } }],
+    ])('%s: the report is taken, marked unconfirmed, and nothing of the named device is used', async (_, who) => {
+        for (let i = 0; i < 2; i++) {
+            const res = await post('/api/feedback').send({ ...report, ...who });
+            expect([res.status, res.body.success]).toEqual([200, true]);
+        }
+        for (const r of reports) expect([r.message, r.device_id]).toEqual(['聊天打不開', expect.stringMatching(UNCONFIRMED)]);
+        expect(reports[0].device_id).not.toBe(reports[1].device_id);
+        for (const f of ['getMark', 'clearMark', 'captureLogSnapshot', 'captureDeviceState']) expect(feedback[f]).not.toHaveBeenCalled();
     });
 });
 

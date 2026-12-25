@@ -6,7 +6,7 @@
   'use strict';
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var TYPE = { grant: '入會／每月點數', feedback: '合格回饋', reserve: '投稿預留', spend: '投稿扣點', release: '退回預留', reversal: '扣回', refund: '退回投稿點數' };
-  var state = { data: null, showNormal: false, detail: null, generation: 0 };
+  var state = { data: null, showNormal: false, detail: null, rename: null, generation: 0 };
 
   function api(path, opts) {
     return fetch('/api/aihankapps/hub/coop-admin' + path, Object.assign({ credentials: 'same-origin' }, opts || {}))
@@ -24,7 +24,25 @@
       +  '<div class="coop-alert">' + (s.pendingOver24h == null ? '待審回饋 ' + s.pendingFeedback + ' 則' : '超過一天還沒審 ' + s.pendingOver24h + ' 則') + '</div>'
       + '<div>會員 ' + s.members + ' 人・排隊投稿 ' + s.queuedSubmissions + ' 篇</div></div>';
   }
+  // 改名稱：只有後端允許的身分看得到（真正的權限在後端），點了在那一列下面展開
+  var CAN_RENAME = { hank: 1, supervisor: 1, mac_readonly: 1, reviewer: 1 };
+  function renameForm(m) {
+    var r = state.rename;
+    if (!r || r.memberId !== m.memberId) return '';
+    return '<form class="coop-rename-form" data-rename-form><label>新名稱（公開總榜會看到，不要放平台帳號）'
+      + '<input name="displayName" maxlength="60" required value="' + esc(r.displayName) + '"></label>'
+      + '<label>為什麼要改<input name="reason" maxlength="200" required value="' + esc(r.reason) + '"></label>'
+      + (r.message ? '<p class="coop-rename-msg" role="alert">' + esc(r.message) + '</p>' : '')
+      + '<div class="coop-rename-btns"><button type="submit"' + (r.saving ? ' disabled' : '') + '>' + (r.saving ? '存檔中' : '存檔') + '</button>'
+      + '<button type="button" data-rename-cancel>取消</button></div></form>';
+  }
   function memberRow(m) {
+    var can = state.data && CAN_RENAME[state.data.role];
+    return '<div class="coop-row-wrap' + (can ? ' coop-can-rename' : '') + '">' + memberButton(m)
+      + (can ? '<button type="button" class="coop-rename" data-rename="' + esc(m.memberId) + '" aria-label="改名稱：' + esc(m.displayName) + '">改名稱</button>' : '')
+      + '</div>' + renameForm(m);
+  }
+  function memberButton(m) {
     return '<button type="button" class="coop-row' + (m.needsAttention ? ' coop-attn' : '') + '" data-member="' + esc(m.memberId) + '">'
       + '<span class="coop-name">' + esc(m.displayName) + ' <small>' + esc(m.memberCode) + '</small></span>'
       + '<span>可用 ' + m.available + '・預留 ' + m.reserved + '・回饋賺 ' + m.earned + '</span>'
@@ -78,8 +96,35 @@
         });
       });
     });
+    el.querySelectorAll('[data-rename]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.rename = { memberId: b.getAttribute('data-rename'), displayName: '', reason: '', message: '', saving: false };
+        render(el);
+        var input = el.querySelector('[data-rename-form] input'); if (input) input.focus();
+      });
+    });
+    var form = el.querySelector('[data-rename-form]');
+    if (form) {
+      form.addEventListener('submit', function (ev) { ev.preventDefault(); saveRename(el, form); });
+      form.querySelector('[data-rename-cancel]').addEventListener('click', function () { state.rename = null; render(el); });
+    }
     var t = el.querySelector('[data-toggle-normal]');
     if (t) t.addEventListener('click', function () { state.showNormal = !state.showNormal; render(el); });
+  }
+  function saveRename(el, form) {
+    var gen = state.generation, r = state.rename;
+    if (!r || r.saving) return;
+    r.displayName = form.elements.displayName.value; r.reason = form.elements.reason.value; r.message = ''; r.saving = true;
+    render(el);
+    api('/members/rename', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: r.memberId, displayName: r.displayName, reason: r.reason }) }).then(function (out) {
+      if (gen !== state.generation || state.rename !== r) return;
+      if (out.status === 200) { state.rename = null; state.detail = null; load(el); return; }
+      r.saving = false; r.message = out.body.message || (out.status === 403 ? '這個身分不能改名稱。' : '沒有存成功，名稱沒變。'); render(el);
+    }).catch(function () {
+      if (gen !== state.generation || state.rename !== r) return;
+      r.saving = false; r.message = '連線中斷，不確定有沒有存成功，請重新整理看名稱。'; render(el);
+    });
   }
   function load(el) {
     var gen = state.generation;
@@ -107,7 +152,7 @@
     const el = document.createElement('section');
     el.id = 'coop-admin-view'; el.className = 'coop-admin';
     viewEl.innerHTML = ''; viewEl.appendChild(el);
-    state.generation += 1; state.data = null; state.detail = null; state.showNormal = false; render(el); load(el);
+    state.generation += 1; state.data = null; state.detail = null; state.rename = null; state.showNormal = false; render(el); load(el);
   }
   window.HubCoopAdmin = { mountView, _render: render, _state: state, _deltaText: deltaText };
 })();

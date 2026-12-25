@@ -15,8 +15,8 @@ describe('progress login return stays on the explicit same-origin page', () => {
         ['/portal/chat.html', '/portal/chat.html'],
     ])('%s returns to %s', (returnTo, expected) => {
         const sandbox = { localStorage: { getItem: () => null }, URLSearchParams,
-            window: { location: { search: '?return_to=' + encodeURIComponent(returnTo) } } };
+            window: { location: { search: '?return_to=' + encodeURIComponent(returnTo), replace: jest.fn() } } };
         vm.runInNewContext(redirect + '\nredirectAfterAuth();', sandbox);
-        expect(sandbox.window.location.href).toBe(expected);
+        expect(sandbox.window.location.replace.mock.calls).toEqual([[expected]]);
     });
 });

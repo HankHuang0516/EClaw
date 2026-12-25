@@ -552,6 +552,9 @@ curl -s -X POST "https://eclawbot.com/api/publisher/hashnode/publish" \
 ```
 
 #### 5. Blogger (English)
+The request names a device, so it also needs that device's own secret. Load it into
+`BLOGGER_DEVICE_SECRET` without printing it, or publish from `/portal/publisher.html` while signed in.
+
 // turbo
 ```bash
 cat > /tmp/release_blogger.json << 'EOF'
@@ -566,6 +569,7 @@ EOF
 curl -s -X POST "https://eclawbot.com/api/publisher/blogger/publish" \
   -H "Content-Type: application/json" \
   -H "X-Publisher-Key: $PUBLISHER_KEY" \
+  -H "X-Device-Secret: $BLOGGER_DEVICE_SECRET" \
   -d @/tmp/release_blogger.json
 ```
 

@@ -258,7 +258,8 @@ async function checkAuth() {
         const onLoginPage = typeof window !== 'undefined' && window.location
             && /(?:^|\/)index\.html$/.test(window.location.pathname || '');
         console.error('[Auth] checkAuth failed (auth), redirecting to login:', st || e.message || e);
-        if (!onLoginPage) window.location.href = loginPageUrl((e && e.reason) || 'no_token');
+        // replace(), not href: this page would only send the visitor to login again, so Back from login must skip it.
+        if (!onLoginPage) window.location.replace(loginPageUrl((e && e.reason) || 'no_token'));
         return null;
     }
 }

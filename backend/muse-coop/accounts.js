@@ -55,6 +55,14 @@ const MESSAGES = Object.freeze({
   source_url_and_occurred_at_required: '要填社團那則回報的連結，和回報的時間。',
   occurred_at_untrusted_format: '時間要寫成 2026-12-25T10:00:00+08:00 這種格式。',
   future_event_not_allowed: '時間不可以在未來。',
+  member_not_found: '找不到這位社員，先確認社員編號。',
+  display_name_required: '要填社員名稱。',
+  display_name_too_long: '社員名稱最多 60 個字。',
+  display_name_has_url: '社員名稱不可以放網址。',
+  display_name_taken: '這個名稱已經有別的社員在用，請換一個。',
+  display_name_unchanged: '新名稱跟現在的一樣，沒有要改的。',
+  display_name_changed: '名稱剛剛被改過，請重新整理再改一次。',
+  display_name_is_account: '這是他的平台帳號，總榜不放帳號。請用對方自己取的名稱；沒有就用創始成員加編號。',
   status_invalid: '狀態只能填 active（使用中）或 disabled（停用）。',
 });
 
@@ -70,6 +78,17 @@ function normalizeAccount(v) {
   const s = String(v == null ? '' : v).normalize('NFKC').replace(/[\s\u200B-\u200F\u2060\uFEFF]/g, '').replace(/^@+/, '').toLowerCase();
   return !s || s.length > 100 || /[/\\]/.test(s) ? null : s;
 }
+// 社員名稱會公開在總榜上：去頭尾空白、1～60 字、不可以放網址。回 { error } 或 { value }。
+const URL_LIKE = /:\/\/|www\.|\.(com|net|org|tw|me|io|app|co|cc|tv|link|page|site|shop|xyz|gg|ly|ai|jp|hk)(?![a-z])/i;
+function parseDisplayName(v) {
+  const s = typeof v === 'string' ? v.normalize('NFC').replace(/[\u200B\u200E\u200F\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').trim() : '';
+  if (!s) return { error: 'display_name_required' };
+  if ([...s].length > 60) return { error: 'display_name_too_long' };
+  return URL_LIKE.test(s.normalize('NFKC')) ? { error: 'display_name_has_url' } : { value: s };
+}
+// 比對兩個名稱一不一樣：不分大小寫、全形半形、空白和開頭的 @。
+const nameKey = (v) => String(v == null ? '' : v).normalize('NFKC').replace(/[\s\u200B-\u200F\u2060\uFEFF]/g, '').replace(/^@+/, '').toLowerCase();
+const sameName = (a, b) => !!nameKey(a) && nameKey(a) === nameKey(b);
 // 空格、換行、表情符號不算不同。
 function normalizeText(v) {
   return String(v == null ? '' : v).normalize('NFC')
@@ -148,6 +167,8 @@ async function applyAccount(client, env, plan, { memberId, platform, account, by
 const loadAccounts = async (client, env, platform, names) => (await client.query(
   'SELECT platform,account,member_id,status,renamed_to FROM muse_coop_accounts WHERE env=$1 AND platform=$2 AND account=ANY($3)',
   [env, platform, names.filter(Boolean)])).rows;
+const loadMemberAccounts = async (client, env, memberId) => (await client.query(
+  'SELECT account FROM muse_coop_accounts WHERE env=$1 AND member_id=$2', [env, memberId])).rows.map(r => r.account);
 const loadChecks = async (client, env, { commentId, memberId, workId, screenshot }) => (await client.query(
   'SELECT comment_id,work_id,member_id,platform,account,comment_text,screenshot_sha256 FROM muse_coop_feedback_checks WHERE env=$1 AND (comment_id=$2 OR screenshot_sha256=$3 OR (member_id=$4 AND work_id=$5))',
   [env, commentId, screenshot, memberId, workId])).rows;
@@ -196,4 +217,4 @@ async function listChecks(q, env, { memberId = null, workId = null } = {}) {
 }
 
 module.exports = { SCHEMA, MESSAGES, PLATFORMS, STATUS_TEXT, DAILY_LIMIT, normalizePlatform, normalizeAccount, normalizeText,
-  parseEvidence, planAccount, applyAccount, loadAccounts, loadChecks, checkFeedback, saveCheck, codeOfDbError, listAccounts, listChecks };
+  parseEvidence, parseDisplayName, sameName, planAccount, applyAccount, loadAccounts, loadMemberAccounts, loadChecks, checkFeedback, saveCheck, codeOfDbError, listAccounts, listChecks };

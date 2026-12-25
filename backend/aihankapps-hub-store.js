@@ -25,8 +25,10 @@ const RECENT_BUCKETS = 288, DAILY_DAYS = 90;                 // what the page ge
 const KEEP_BUCKET_DAYS = 14, KEEP_HOUR_DAYS = 400;
 const PROBE_TIMEOUT_MS = 10000;
 // Hank 2026-12-04 (Railway bill): the three game servers had only these checks for seven days; each check wakes a
-// sleeping service, which then stays up about ten minutes, so they are asked every three hours and given a minute.
-const SLEEPING_EVERY_MIN = 180, SLEEPING_TIMEOUT_MS = 60000;
+// sleeping service, which then stays up about ten minutes, so they are asked rarely and given a minute. 2026-12-25:
+// every six hours; and a restart of this server no longer counts as a reason to ask, because this server restarts
+// with every release, which on a busy day woke them about three times an hour.
+const SLEEPING_EVERY_MIN = 360, SLEEPING_TIMEOUT_MS = 60000, SLEEPING_RETRY_MIN = 10;
 const SLEEPS = { everyMinutes: SLEEPING_EVERY_MIN, timeoutMs: SLEEPING_TIMEOUT_MS };
 const PROBE_UA = 'aihankapps-hub-probe/1.0 (+https://eclawbot.com/AiHankApps/)';
 const MAX_IMPORT_BYTES = 512 * 1024, MAX_SERIES = 200, MAX_VALUES = 800, MAX_FACTS = 200, MAX_FACT_BYTES = 8192;
@@ -127,14 +129,37 @@ function createProbes({ getPool, fetchImpl, now = Date.now, services = SERVICES 
                 failures = aihankapps_hub_probes.failures + EXCLUDED.failures, ms_total = aihankapps_hub_probes.ms_total + EXCLUDED.ms_total,
                 ms_peak = GREATEST(aihankapps_hub_probes.ms_peak, EXCLUDED.ms_peak)`, cols);
     }
-    // A sleeping back-end is asked on the minutes that divide by its interval, and on the first round after a start.
-    const due = service => !service.everyMinutes || !latest.has(service.id) || Math.floor(now() / 60000) % service.everyMinutes === 0;
+    // A sleeping back-end is asked again once its last answer is older than its interval; one that failed, ten minutes on.
+    const due = service => {
+        const last = service.everyMinutes && latest.get(service.id);
+        return !last || now() - last.at >= (last.ok ? service.everyMinutes : SLEEPING_RETRY_MIN) * 60000;
+    };
+    // After a start the last good answer of a sleeping back-end comes from the record (to its five minutes; the version
+    // it gave is not recorded). Without one, with a failed one, or when the record cannot be read, it is asked.
+    let recalled = false;
+    async function recall() {
+        if (recalled) return;
+        recalled = true;
+        const sleepers = services.filter(s => s.everyMinutes);
+        if (!sleepers.length) return;
+        try {
+            const pool = getPool();
+            await prepare(pool);
+            const since = new Date(now() - Math.max(...sleepers.map(s => s.everyMinutes)) * 60000);
+            const { rows } = await pool.query(`SELECT DISTINCT ON (service) service, at, checks, failures, ms_total FROM aihankapps_hub_probes
+                WHERE step = 'q' AND service = ANY($1::text[]) AND at >= $2 ORDER BY service, at DESC`, [sleepers.map(s => s.id), since]);
+            for (const row of rows) {
+                if (row.checks > 0 && !row.failures) latest.set(row.service, { id: row.service, ok: true, status: 200, ms: Math.round(row.ms_total / row.checks), at: new Date(row.at).getTime(), info: null });
+            }
+        } catch (error) { console.error('[AiHankAppsHub] probe recall failed:', error.message); }
+    }
     // One round: ask every service that is due at once, remember the answers, then record them. A database that is
     // not ready costs the record, not the answer the page shows.
     async function run() {
         if (running) return null;
         running = true;
         try {
+            await recall();
             const results = await Promise.all(services.filter(due).map(service => probeOne(service, { fetchImpl, now })));
             if (!results.length) return results;
             // failingSince: the first failed check of the run of failures a service is in. One failed check says little
