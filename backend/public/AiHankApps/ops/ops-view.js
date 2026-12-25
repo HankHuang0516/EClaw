@@ -442,7 +442,9 @@
   }
 
   async function main() {
-    const HELP = '點一下圖表後用滾輪縮放、拖曳平移；長按或點一下某一格看那段時間的數值。';
+    const HELP = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+      ? '點一下圖表後兩指縮放、拖曳平移；長按或點一下某一格看那段時間的數值。'
+      : '點一下圖表後用滾輪縮放、拖曳平移；長按或點一下某一格看那段時間的數值。';
     const charts = {
       wishlist: new WaveChart($('[data-chart=wishlist]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, dualAxis: true, mode: 'cumulative', help: HELP + ' 件數在左軸、存量（公開可見、等待公開、聊聊待問）在右軸。原價寫入每天只有一個數字，看「日」或「月」才有。' }),
       work: new WaveChart($('[data-chart=work]'), { minStep: 'hour', defaultSpan: 30 * 86400e3, zeroBased: true, help: HELP + ' 只有監控整小時都在看的時段有數字，其他留空。' }),

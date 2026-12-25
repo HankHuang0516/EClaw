@@ -7,7 +7,7 @@
     <title data-i18n="sc_title">EClawbot - Chat</title>
     <meta name="description" content="Chat with an EClawbot entity">
     <meta name="robots" content="index, follow">
-    <link rel="icon" type="image/png" href="assets/favicon-32.png">
+    <link rel="icon" type="image/png" href="/portal/assets/favicon-32.png">
     <link rel="stylesheet" href="/portal/shared/style.css">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
@@ -49,7 +49,7 @@
         .share-meta-label { font-size: 13px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .share-meta-status { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-secondary); overflow-wrap: anywhere; }
         .share-meta-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-        .copy-share-btn { min-height: 32px; padding: 7px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-pill); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
+        .copy-share-btn { min-height: 56px; padding: 7px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-pill); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
         .copy-share-btn:hover { border-color: var(--primary); color: var(--primary); }
         .copy-share-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -229,8 +229,7 @@
             <div class="avatar" id="entityAvatar"></div>
             <div class="info">
                 <div class="name" id="entityName" data-i18n="sc_loading">Loading...</div>
-                <div class="code" id="entityCode"></div>
-                <div class="desc" id="entityDesc"></div>
+                                <div class="desc" id="entityDesc"></div>
             </div>
             <span class="badge badge-offline" id="entityBadge" data-i18n="sc_offline">offline</span>
         </div>
@@ -242,7 +241,7 @@
                 <div class="share-meta-status" id="shareStatusText" data-i18n="sc_loading">Loading...</div>
             </div>
             <div class="share-meta-actions">
-                <button type="button" class="copy-share-btn" id="copyShareLinkBtn" onclick="copyShareLink()" aria-label="Copy share chat link" data-i18n="sc_copy" disabled>Copy</button>
+                <button type="button" class="copy-share-btn" id="copyShareLinkBtn" onclick="copyShareLink()" aria-label="Copy share chat link" data-i18n="sc_copy" disabled>Copy link</button>
             </div>
         </div>
 
@@ -686,8 +685,7 @@
             avatarEl.textContent = avatar;
         }
         document.getElementById('entityName').textContent = e.name || e.publicCode;
-        document.getElementById('entityCode').textContent = e.publicCode;
-        const badge = document.getElementById('entityBadge');
+                const badge = document.getElementById('entityBadge');
         const isOnline = e.state && e.state !== 'SLEEPING';
         badge.textContent = isOnline ? t('sc_online', 'online') : t('sc_offline', 'offline');
         badge.className = `badge ${isOnline ? 'badge-online' : 'badge-offline'}`;
