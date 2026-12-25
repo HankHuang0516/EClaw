@@ -124,3 +124,27 @@ describe('an answer over the limit', () => {
         expect(text.shorten('字'.repeat(1490) + 'sk-abcdefgh12345678' + '字'.repeat(99))).not.toContain('sk-');
     });
 });
+
+describe('what the agent is told, and what comes back', () => {
+    test('the person’s language goes along; Chinese is written in traditional characters', () => {
+        const prompt = text.buildPrompt({ question: 'hi', lang: 'zh-TW' });
+        expect(prompt).toContain('"userLanguage":"zh-TW"');
+        expect(prompt).toContain('中文一律寫繁體中文');
+        expect(text.buildPrompt({ question: '怎麼綁定' })).toContain('"userLanguage":"zh-TW"');
+        expect(text.buildPrompt({ question: 'hi' })).toContain('"userLanguage":"unknown"');
+    });
+    test('the guide names the four channel plugins, and says what is none', () => {
+        const prompt = text.buildPrompt({ question: '有哪些頻道外掛？' });
+        for (const name of ['OpenClaw Channel', 'Claude Code Channel', 'Codex Channel', 'Hermes Channel']) expect(prompt).toContain('- ' + name + ':');
+        expect(prompt).toContain('Telegram, Discord and Slack are not EClawbot plugins');
+    });
+    test.each(['我可以幫你查資料庫', '資料在 server_logs 資料表', 'I can look in ai_chat_requests for you', '我可以帮你查询数据库'])('nothing about the inside: %s', reply => {
+        expect(text.checkReply(reply)).toBe('internal');
+    });
+    test('simplified characters are only turned down for a person who reads traditional ones', () => {
+        const reply = '请打开设置，选择频道';
+        expect(text.checkReply(reply, 'zh-TW')).toBe('simplified_chinese');
+        for (const lang of [undefined, 'zh-CN', 'ja']) expect(text.checkReply(reply, lang)).toBeNull();
+        expect(text.checkReply('請打開設定，選擇頻道，再按「產生代碼」。只要幾秒就會連上，之後的回覆也在這裡。', 'zh-TW')).toBeNull();
+    });
+});

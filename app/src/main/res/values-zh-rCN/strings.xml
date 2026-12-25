@@ -41,14 +41,14 @@
     <string name="agent_card_state_idle">空闲</string>
     <string name="ai_chat_analyzing">正在分析…</string>
     <string name="ai_chat_attach_image">添加图片</string>
-    <string name="ai_chat_busy_exhausted">已达今日限额</string>
+    <string name="ai_chat_busy_exhausted">AI 正在忙，请过一会儿再问一次。</string>
     <string name="ai_chat_busy_retry">AI 正忙，%1$d秒后重试… (%2$d/%3$d)</string>
     <string name="ai_chat_clear_confirm">确定清空对话？</string>
     <string name="ai_chat_clear_message">清空消息</string>
     <string name="ai_chat_clear_title">清空对话</string>
     <string name="ai_chat_connection_error">连接错误，请再试一次。</string>
     <string name="ai_chat_device_not_registered">设备未注册，请重新启动 App。</string>
-    <string name="ai_chat_fallback_error">抱歉，发生错误</string>
+    <string name="ai_chat_fallback_error">抱歉，这一题没有处理成功，请换个说法再问一次。</string>
     <string name="ai_chat_hint">输入消息…</string>
     <string name="ai_chat_image_too_large">图片太大，请减少图片数量或改用文字描述您的问题。</string>
     <string name="ai_chat_image_unavailable">图片上传功能暂时停用。</string>

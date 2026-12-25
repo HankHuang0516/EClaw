@@ -433,13 +433,38 @@ describe('nobody answers in time', () => {
         expect(notified).toHaveLength(1);
         expect(notified[0].body).toContain('抱歉');
     });
-    test('unread late answers are erased after a day', async () => {
+    test('a late answer is there when the chat is opened again, without asking', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
+        const own = { deviceId: 'phone', deviceSecret: SECRET };
+        const open = (who = own) => request(app).get('/api/ai-support/chat/waiting').query(who).then(r => ({ status: r.status, ...r.body }));
+        expect(await open()).toMatchObject({ answers: [], pending: false });
+        const sent = await submit({ message: '廣播怎麼用？', page: 'dashboard' });
+        await pass(131_000);
+        expect((await poll(sent.requestId)).response).toBe(text.TEXT.zh.lateWeb);
+        expect(await open()).toMatchObject({ answers: [], pending: true });
+        await answer((await next()).body, { reply: '按「廣播」。' });
+        const { answers, pending } = await open();
+        expect([answers.map(a => a.text), pending]).toEqual([['你之前問的「廣播怎麼用？」，答案是：\n按「廣播」。'], false]);
+        // Nobody else sees it or can put it away, and it stays until the client says it was shown.
+        const other = { deviceId: 'other', deviceSecret: devices.other.deviceSecret };
+        expect((await open(other)).answers).toEqual([]);
+        expect((await open({ deviceId: 'phone', deviceSecret: 'wrong' })).status).toBe(401);
+        const seen = who => request(app).post('/api/ai-support/chat/waiting').send({ ...who, seen: [answers[0].id, 'x', 5] });
+        await seen(other);
+        expect((await open()).answers).toHaveLength(1);
+        expect((await seen(own)).body.answers).toEqual([]);
+        await submit({ message: '第二題' });
+        const second = (await next()).body;
+        await answer(second, { reply: '第二題的答案' });
+        expect((await pool.query(`SELECT reply FROM ai_helper_muse_jobs WHERE delivered = 'later'`)).rows).toEqual([{ reply: null }]);
+    });
+    test('unread late answers are erased after a week', async () => {
         await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
         const sent = await submit();
         await pass(131_000);
         await poll(sent.requestId);
         await answer((await next()).body);
-        await pass(86_400_000);
+        await pass(7 * 86_400_000);
         jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
         await module_.museLane.tick();
         expect((await pool.query('SELECT question, reply, delivered FROM ai_helper_muse_jobs')).rows).toEqual([{ question: null, reply: null, delivered: 'unseen' }]);
@@ -460,7 +485,7 @@ describe('kept no longer than needed', () => {
             await poll(sent.requestId);
             await answer((await next()).body);
             await boot(later);
-            await pass(86_400_000);
+            await pass(7 * 86_400_000);
             const clock = jest.spyOn(Date, 'now');
             clock.mockReturnValue(Date.now() + 3_600_000);
             hourly()();
@@ -485,8 +510,10 @@ describe('limits', () => {
         await boot({ ...ON, AI_HELPER_DAILY_PER_USER: '2' });
         await submit(); await submit();
         const third = await submit();
-        expect(third.status).toBe(429);
+        // The installed apps show `message` as it is, but only when the status is not 429.
+        expect(third.status).toBe(403);
         expect(third.body.error).toBe('rate_limited');
+        expect(third.body.message).toMatch(/用完了， ?24 ?小時後就可以再問/);
         expect(third.body.retry_after_ms).toBeGreaterThan(86_000_000);
         expect((await submit({}, 'other')).status).toBe(200);
         await pass(86_400_001);
@@ -494,11 +521,30 @@ describe('limits', () => {
     });
     test('for everybody together: the rest go to the proxy, not to the agent', async () => {
         await boot({ ...ON, AI_HELPER_DAILY_TOTAL: '1' });
+        const lines = JSON.stringify({ type: 'complete', response: 'proxy answer' }) + '\n';
+        global.fetch = jest.fn(async () => ({ ok: true, status: 200, body: new Response(lines).body }));
         await submit();
         await submit({}, 'other');
         for (let i = 0; i < 50 && !global.fetch.mock.calls.length; i++) await settle();
         expect(global.fetch).toHaveBeenCalledTimes(1);
         expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toHaveLength(1);
+    });
+    test('what the proxy has no answer for comes back to the agent, and that ends as well', async () => {
+        await boot({ ...ON, AI_HELPER_DAILY_TOTAL: '1' });
+        await submit();
+        const second = await submit({}, 'other');
+        for (let i = 0; i < 50 && (await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows.length < 2; i++) await settle();
+        await settle();
+        const row = (await pool.query('SELECT * FROM ai_chat_requests WHERE id = $1', [second.requestId])).rows[0];
+        expect(row).toMatchObject({ status: 'processing', message: '(assistant queue)', history: null, device_context: null });
+        const job = [(await next()).body];
+        await answer(job[0]);
+        job.push((await next()).body);
+        await answer(job[1], { reply: '第二題的答案' });
+        expect((await poll(second.requestId, 'other')).response).toBe('第二題的答案');
+        const third = await submit({}, 'admin-device');
+        for (let i = 0; i < 50 && (await poll(third.requestId, 'admin-device')).status !== 'failed'; i++) await settle();
+        expect((await poll(third.requestId, 'admin-device')).error).toMatch(/^抱歉，AI 助理現在沒辦法回答/);
     });
     test('the same request sent twice is one question', async () => {
         await boot(ON);
@@ -520,6 +566,35 @@ if (process.env.AI_HELPER_TEST_DATABASE_URL) {
         expect(notified).toEqual([]);
     });
 }
+
+describe('the language', () => {
+    const hi = (body = {}, headers = {}) => {
+        const requestId = id();
+        return request(app).post('/api/ai-support/chat/submit').set(headers).send({ requestId, deviceId: 'phone', deviceSecret: SECRET,
+            message: '[Auto-injected device context]\nDevice ID: phone\nDevice Secret: ' + SECRET + '\n\nhi', history: [], page: 'android_app', ...body }).then(() => requestId);
+    };
+    test.each([['the phone is set to it', {}, { 'accept-language': 'zh-TW' }],
+        ['earlier questions were in it', { history: [{ role: 'user', content: '你好' }, { role: 'assistant', content: 'Message limit reached. Try again later.' }] }, {}],
+        ['the visit comes from Taiwan', {}, { 'cf-ipcountry': 'TW' }]])('"hi" is met in Chinese when %s', async (_, body, headers) => {
+        await boot(ON);
+        const requestId = await hi(body, headers);
+        expect((await poll(requestId)).progress.tool).toMatch(/^已收到/);
+        expect((await next()).body.prompt).toContain('"question":"hi","userLanguage":"zh-TW"');
+    });
+    test('and in English when nothing says otherwise', async () => {
+        await boot(ON);
+        expect((await poll(await hi())).progress.tool).toMatch(/^Got it/);
+    });
+    test('simplified Chinese goes back to the agent for a person in Taiwan', async () => {
+        await boot(ON);
+        await submit({ message: '有哪些頻道外掛？' });
+        const job = (await next()).body;
+        const refused = await answer(job, { reply: '我可以帮你设置频道，请打开应用里的设置页面' });
+        expect(refused.status).toBe(422);
+        expect(refused.body.reason).toBe('simplified_chinese');
+        expect((await answer(job, { reply: '有四種：OpenClaw、Claude Code、Codex、Hermes。' })).status).toBe(200);
+    });
+});
 
 describe('privacy page', () => {
     const file = path.join(__dirname, '../../public/privacy-policy.html');
