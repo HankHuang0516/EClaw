@@ -19,7 +19,7 @@ jobs:
   ci-gate:
     name: Required PR CI gate
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 50   # 要比下面腳本的等待上限（45 分鐘）長，逾時才會由腳本說明在等哪一項
     if: ${{ github.event.pull_request.draft == false }}
     steps:
       - name: Checkout (changed-path classification, board #797)
@@ -221,7 +221,7 @@ jobs:
               return bTime - aTime;
             });
 
-            const deadline = Date.now() + 20 * 60 * 1000;
+            const deadline = Date.now() + 45 * 60 * 1000;
             let lastLog = 0;
 
             while (Date.now() < deadline) {
