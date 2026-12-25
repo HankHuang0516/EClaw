@@ -3,6 +3,7 @@
 // Handles data persistence for Claw Backend
 // ============================================
 
+const crypto = require('crypto');
 const { Pool } = require('pg');
 const { isProductionRuntime } = require('./lib/runtime-env');
 const deviceSecretRotation = require('./device-secret-rotation');
@@ -589,6 +590,10 @@ async function createTables() {
 
         // E2EE awareness (Issue #212): channel declares encryption capability
         await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS e2ee_capable BOOLEAN DEFAULT FALSE`);
+
+        // After a key change the previous key may still send messages until this moment
+        await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS previous_key_sha256 TEXT`);
+        await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS previous_key_expires_at BIGINT`);
 
         await client.query(`
             CREATE TABLE IF NOT EXISTS skill_contributions (
@@ -1981,6 +1986,56 @@ async function getChannelAccountByKey(apiKey) {
     }
 }
 
+const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+
+/** The account whose previous key this is, while that key may still send messages. */
+async function getChannelAccountByPreviousKey(apiKey) {
+    if (!pool) return null;
+    try {
+        const result = await pool.query(
+            `SELECT * FROM channel_accounts
+             WHERE previous_key_sha256 = $1 AND previous_key_expires_at > $2 AND status = 'active'`,
+            [sha256(apiKey), Date.now()]
+        );
+        return result.rows[0] || null;
+    } catch (err) {
+        console.error('[DB] Failed to get channel account by previous key:', err.message);
+        return null;
+    }
+}
+
+/**
+ * Give an account a new key; its id, callback and bound entities stay. The
+ * previous key may send messages until previousKeyUntil (null: it stops now).
+ * Returns the updated row, or null when the account is not this device's or an
+ * earlier previous key is still in use. Throws when the database fails.
+ */
+async function changeChannelAccountKey(id, deviceId, { apiKey, apiSecret, previousKeyUntil }) {
+    const now = Date.now();
+    const result = await pool.query(
+        `UPDATE channel_accounts SET
+             previous_key_sha256 = CASE WHEN $5::bigint IS NULL THEN NULL
+                 ELSE encode(sha256(convert_to(channel_api_key, 'UTF8')), 'hex') END,
+             previous_key_expires_at = $5::bigint,
+             channel_api_key = $3, channel_api_secret = $4, updated_at = $6
+         WHERE id = $1 AND device_id = $2
+           AND (previous_key_expires_at IS NULL OR previous_key_expires_at <= $6)
+         RETURNING *`,
+        [id, deviceId, apiKey, apiSecret, previousKeyUntil, now]
+    );
+    return result.rows[0] || null;
+}
+
+/** Stop the previous key now. Throws when the database fails. */
+async function endPreviousChannelKey(id, deviceId) {
+    const result = await pool.query(
+        `UPDATE channel_accounts SET previous_key_sha256 = NULL, previous_key_expires_at = NULL
+         WHERE id = $1 AND device_id = $2`,
+        [id, deviceId]
+    );
+    return result.rowCount > 0;
+}
+
 async function getChannelAccountByDevice(deviceId) {
     if (!pool) return null;
     try {
@@ -2865,6 +2920,9 @@ module.exports = {
     getChannelAccountById,
     getChannelAccountsByDevice,
     getChannelAccountByKey,
+    getChannelAccountByPreviousKey,
+    changeChannelAccountKey,
+    endPreviousChannelKey,
     getChannelAccountByDevice,
     deleteChannelAccount,
     updateChannelCallback,

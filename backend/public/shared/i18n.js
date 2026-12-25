@@ -6607,6 +6607,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Pick a Petdx companion",
         "dash_avatar_petdx_hint": "Browse animated companions in the Petdx Companion Browser",
+
+        "settings_channel_change_key": "Change key",
+        "settings_channel_change_confirm": "Get a new key? Bots stay connected. The old key can still send messages for 30 minutes, then it stops.",
+        "settings_channel_previous_until": "Old key works until {time}",
+        "settings_channel_previous_stop": "Stop old key",
+        "settings_channel_previous_stop_confirm": "Stop the old key now? Anything still using it can no longer send messages.",
+        "toast_change_key_failed": "Could not change the key",
 },
 
     zh: {
@@ -13084,6 +13091,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "選擇 Petdx 伙伴",
         "dash_avatar_petdx_hint": "到 Petdx 伙伴瀏覽器挑選會動的伙伴",
+
+        "settings_channel_change_key": "更換 Key",
+        "settings_channel_change_confirm": "要換一把新 Key 嗎？已連接的機器人不會中斷。舊 Key 還能傳訊息 30 分鐘，之後就會停用。",
+        "settings_channel_previous_until": "舊 Key 可用到 {time}",
+        "settings_channel_previous_stop": "停用舊 Key",
+        "settings_channel_previous_stop_confirm": "要現在停用舊 Key 嗎？還在用舊 Key 的程式會無法傳訊息。",
+        "toast_change_key_failed": "Key 更換失敗",
 },
 "zh-CN": {
         "roadmap_paused_title": "路线图暂时收起来了",
@@ -19527,6 +19541,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "选择 Petdx 伙伴",
         "dash_avatar_petdx_hint": "到 Petdx 伙伴浏览器挑选会动的伙伴",
+
+        "settings_channel_change_key": "更换 Key",
+        "settings_channel_change_confirm": "要换一个新 Key 吗？已连接的机器人不会中断。旧 Key 还能发消息 30 分钟，之后就会停用。",
+        "settings_channel_previous_until": "旧 Key 可用到 {time}",
+        "settings_channel_previous_stop": "停用旧 Key",
+        "settings_channel_previous_stop_confirm": "要现在停用旧 Key 吗？还在用旧 Key 的程序会无法发消息。",
+        "toast_change_key_failed": "Key 更换失败",
 },
 
     ja: {
@@ -25698,6 +25719,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx パートナーを選ぶ",
         "dash_avatar_petdx_hint": "Petdx パートナーブラウザで動くパートナーを探す",
+
+        "settings_channel_change_key": "Key を変更",
+        "settings_channel_change_confirm": "新しい Key に変更しますか？接続中のボットはそのまま使えます。古い Key はあと 30 分間メッセージを送信でき、その後使えなくなります。",
+        "settings_channel_previous_until": "古い Key は {time} まで使えます",
+        "settings_channel_previous_stop": "古い Key を停止",
+        "settings_channel_previous_stop_confirm": "古い Key を今すぐ停止しますか？まだ使っているプログラムはメッセージを送信できなくなります。",
+        "toast_change_key_failed": "Key を変更できませんでした",
 },
 
     ko: {
@@ -31868,6 +31896,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx 동반자 선택",
         "dash_avatar_petdx_hint": "Petdx 동반자 브라우저에서 움직이는 동반자를 찾아보세요",
+
+        "settings_channel_change_key": "Key 변경",
+        "settings_channel_change_confirm": "새 Key로 바꿀까요? 연결된 봇은 그대로 유지됩니다. 이전 Key는 30분 동안 메시지를 보낼 수 있고, 그 후 중지됩니다.",
+        "settings_channel_previous_until": "이전 Key는 {time}까지 사용 가능",
+        "settings_channel_previous_stop": "이전 Key 중지",
+        "settings_channel_previous_stop_confirm": "이전 Key를 지금 중지할까요? 아직 사용 중인 프로그램은 메시지를 보낼 수 없습니다.",
+        "toast_change_key_failed": "Key를 변경하지 못했습니다",
 },
 
     "zh-TW": {
@@ -38093,6 +38128,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "เลือกเพื่อน Petdx",
         "dash_avatar_petdx_hint": "เลือกเพื่อนที่เคลื่อนไหวได้ในเบราว์เซอร์เพื่อน Petdx",
+
+        "settings_channel_change_key": "เปลี่ยน Key",
+        "settings_channel_change_confirm": "เปลี่ยนเป็น Key ใหม่ไหม บอทที่เชื่อมต่ออยู่ยังใช้งานได้ต่อ Key เดิมยังส่งข้อความได้อีก 30 นาที แล้วจะหยุดใช้งาน",
+        "settings_channel_previous_until": "Key เดิมใช้ได้ถึง {time}",
+        "settings_channel_previous_stop": "หยุด Key เดิม",
+        "settings_channel_previous_stop_confirm": "หยุด Key เดิมตอนนี้ไหม โปรแกรมที่ยังใช้ Key เดิมจะส่งข้อความไม่ได้",
+        "toast_change_key_failed": "เปลี่ยน Key ไม่สำเร็จ",
 },
 
     vi: {
@@ -44255,6 +44297,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Chọn bạn đồng hành Petdx",
         "dash_avatar_petdx_hint": "Duyệt bạn đồng hành hoạt hình trong Trình duyệt bạn đồng hành Petdx",
+
+        "settings_channel_change_key": "Đổi Key",
+        "settings_channel_change_confirm": "Đổi sang Key mới? Bot đang kết nối vẫn hoạt động. Key cũ còn gửi được tin nhắn trong 30 phút rồi sẽ ngừng.",
+        "settings_channel_previous_until": "Key cũ dùng được đến {time}",
+        "settings_channel_previous_stop": "Ngừng Key cũ",
+        "settings_channel_previous_stop_confirm": "Ngừng Key cũ ngay bây giờ? Chương trình còn dùng Key cũ sẽ không gửi được tin nhắn.",
+        "toast_change_key_failed": "Không đổi được Key",
 },
 
     id: {
@@ -50414,6 +50463,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Pilih pendamping Petdx",
         "dash_avatar_petdx_hint": "Jelajahi pendamping animasi di Peramban Pendamping Petdx",
+
+        "settings_channel_change_key": "Ganti Key",
+        "settings_channel_change_confirm": "Ganti dengan Key baru? Bot tetap terhubung. Key lama masih bisa mengirim pesan selama 30 menit, lalu berhenti.",
+        "settings_channel_previous_until": "Key lama berlaku sampai {time}",
+        "settings_channel_previous_stop": "Hentikan Key lama",
+        "settings_channel_previous_stop_confirm": "Hentikan Key lama sekarang? Program yang masih memakainya tidak bisa mengirim pesan lagi.",
+        "toast_change_key_failed": "Key gagal diganti",
 },
 
     fr: {
@@ -56473,6 +56529,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Choisir un compagnon Petdx",
         "dash_avatar_petdx_hint": "Parcourez les compagnons animés dans le navigateur de compagnons Petdx",
+
+        "settings_channel_change_key": "Changer la clé",
+        "settings_channel_change_confirm": "Obtenir une nouvelle clé ? Les bots restent connectés. L'ancienne clé peut encore envoyer des messages pendant 30 minutes, puis elle s'arrête.",
+        "settings_channel_previous_until": "Ancienne clé valable jusqu'à {time}",
+        "settings_channel_previous_stop": "Arrêter l'ancienne clé",
+        "settings_channel_previous_stop_confirm": "Arrêter l'ancienne clé maintenant ? Les programmes qui l'utilisent encore ne pourront plus envoyer de messages.",
+        "toast_change_key_failed": "Impossible de changer la clé",
 },
 
     es: {
@@ -62598,6 +62661,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Elegir un compañero Petdx",
         "dash_avatar_petdx_hint": "Explora compañeros animados en el navegador de compañeros Petdx",
+
+        "settings_channel_change_key": "Cambiar clave",
+        "settings_channel_change_confirm": "¿Obtener una clave nueva? Los bots siguen conectados. La clave anterior puede enviar mensajes durante 30 minutos más y luego deja de funcionar.",
+        "settings_channel_previous_until": "La clave anterior funciona hasta las {time}",
+        "settings_channel_previous_stop": "Detener clave anterior",
+        "settings_channel_previous_stop_confirm": "¿Detener ahora la clave anterior? Los programas que aún la usan ya no podrán enviar mensajes.",
+        "toast_change_key_failed": "No se pudo cambiar la clave",
 },
 
     de: {
@@ -68657,6 +68727,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx-Begleiter wählen",
         "dash_avatar_petdx_hint": "Animierte Begleiter im Petdx-Begleiter-Browser entdecken",
+
+        "settings_channel_change_key": "Schlüssel ändern",
+        "settings_channel_change_confirm": "Neuen Schlüssel erstellen? Bots bleiben verbunden. Der alte Schlüssel kann noch 30 Minuten lang Nachrichten senden und wird dann gesperrt.",
+        "settings_channel_previous_until": "Alter Schlüssel gilt bis {time}",
+        "settings_channel_previous_stop": "Alten Schlüssel sperren",
+        "settings_channel_previous_stop_confirm": "Alten Schlüssel jetzt sperren? Programme, die ihn noch verwenden, können dann keine Nachrichten mehr senden.",
+        "toast_change_key_failed": "Schlüssel konnte nicht geändert werden",
 },
     pt: {
         "roadmap_paused_title": "O roteiro não está visível no momento",
@@ -74344,6 +74421,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Escolher um companheiro Petdx",
         "dash_avatar_petdx_hint": "Explore companheiros animados no navegador de companheiros Petdx",
+
+        "settings_channel_change_key": "Trocar chave",
+        "settings_channel_change_confirm": "Gerar uma nova chave? Os bots continuam conectados. A chave antiga ainda pode enviar mensagens por 30 minutos e depois para de funcionar.",
+        "settings_channel_previous_until": "A chave antiga funciona até {time}",
+        "settings_channel_previous_stop": "Parar chave antiga",
+        "settings_channel_previous_stop_confirm": "Parar a chave antiga agora? Os programas que ainda a usam não poderão mais enviar mensagens.",
+        "toast_change_key_failed": "Não foi possível trocar a chave",
 },
 
     ms: {
@@ -80509,6 +80593,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Pilih teman Petdx",
         "dash_avatar_petdx_hint": "Layari teman beranimasi dalam Pelayar Teman Petdx",
+
+        "settings_channel_change_key": "Tukar kunci",
+        "settings_channel_change_confirm": "Dapatkan kunci baharu? Bot kekal bersambung. Kunci lama masih boleh menghantar mesej selama 30 minit, kemudian ia dihentikan.",
+        "settings_channel_previous_until": "Kunci lama sah hingga {time}",
+        "settings_channel_previous_stop": "Hentikan kunci lama",
+        "settings_channel_previous_stop_confirm": "Hentikan kunci lama sekarang? Program yang masih menggunakannya tidak lagi boleh menghantar mesej.",
+        "toast_change_key_failed": "Kunci tidak dapat ditukar",
 },
 
     hi: {
@@ -86814,6 +86905,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "Petdx साथी चुनें",
         "dash_avatar_petdx_hint": "Petdx साथी ब्राउज़र में एनिमेटेड साथी देखें",
+
+        "settings_channel_change_key": "Key बदलें",
+        "settings_channel_change_confirm": "नई Key लें? जुड़े हुए बॉट जुड़े रहेंगे। पुरानी Key से 30 मिनट तक संदेश भेजे जा सकते हैं, फिर वह बंद हो जाएगी।",
+        "settings_channel_previous_until": "पुरानी Key {time} तक चलेगी",
+        "settings_channel_previous_stop": "पुरानी Key बंद करें",
+        "settings_channel_previous_stop_confirm": "पुरानी Key अभी बंद करें? जो प्रोग्राम अब भी उसे इस्तेमाल कर रहे हैं वे संदेश नहीं भेज पाएँगे।",
+        "toast_change_key_failed": "Key नहीं बदली जा सकी",
 },
 
     ar: {
@@ -92878,6 +92976,13 @@ const TRANSLATIONS = {
 
         "dash_avatar_petdx": "اختر رفيق Petdx",
         "dash_avatar_petdx_hint": "تصفح الرفقاء المتحركين في متصفح رفقاء Petdx",
+
+        "settings_channel_change_key": "تغيير المفتاح",
+        "settings_channel_change_confirm": "هل تريد مفتاحًا جديدًا؟ تبقى البوتات متصلة. يمكن للمفتاح القديم إرسال الرسائل لمدة 30 دقيقة أخرى ثم يتوقف.",
+        "settings_channel_previous_until": "المفتاح القديم يعمل حتى {time}",
+        "settings_channel_previous_stop": "إيقاف المفتاح القديم",
+        "settings_channel_previous_stop_confirm": "هل تريد إيقاف المفتاح القديم الآن؟ لن تتمكن البرامج التي ما زالت تستخدمه من إرسال الرسائل.",
+        "toast_change_key_failed": "تعذر تغيير المفتاح",
 }
 
 };

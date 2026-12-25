@@ -1,4 +1,5 @@
 const safeEqual = require('./safe-equal');
+const { PREVIOUS_KEY_MS, previousKeyUntil } = require('./lib/channel-key');
 const mentionParser = require('./mention-parser');
 const bcrypt = require('bcrypt');
 
@@ -241,7 +242,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                     has_callback: !!a.callback_url,
                     e2ee_capable: !!a.e2ee_capable,
                     status: a.status,
-                    created_at: a.created_at
+                    created_at: a.created_at,
+                    previous_key_until: previousKeyUntil(a)
                 }))
             });
         } catch (err) {
@@ -336,6 +338,75 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             res.json({ success: true });
         } catch (err) {
             console.error('[Channel] Delete account error:', err.message);
+            res.status(500).json({ success: false, message: 'Internal error' });
+        }
+    });
+
+    // ============================================
+    // POST /account/:id/change-key — a new key for the same account. Its callback
+    // and bound entities (and their bot secrets) stay. The previous key may still
+    // send messages for PREVIOUS_KEY_MS, unless keepPrevious is false.
+    // DELETE /account/:id/previous-key — stop that previous key now.
+    // ============================================
+    function sessionAccount(req, res) {
+        const deviceId = sessionDevice(req, res, req.body?.deviceId);
+        if (!deviceId) return null;
+        if (!/^\d{1,9}$/.test(req.params.id)) {
+            res.status(400).json({ success: false, message: 'valid account id required' });
+            return null;
+        }
+        return { deviceId, accountId: Number(req.params.id) };
+    }
+
+    router.post('/account/:id/change-key', authMiddleware, async (req, res) => {
+        try {
+            const target = sessionAccount(req, res);
+            if (!target) return;
+            const { deviceId, accountId } = target;
+            const account = await db.getChannelAccountById(accountId);
+            if (!account || account.device_id !== deviceId) {
+                return res.status(404).json({ success: false, message: 'Channel account not found' });
+            }
+            const changed = await db.changeChannelAccountKey(accountId, deviceId, {
+                apiKey: 'eck_' + crypto.randomBytes(32).toString('hex'),
+                apiSecret: 'ecs_' + crypto.randomBytes(32).toString('hex'),
+                previousKeyUntil: req.body?.keepPrevious === false ? null : Date.now() + PREVIOUS_KEY_MS,
+            });
+            if (!changed) {
+                return res.status(409).json({
+                    success: false,
+                    error: 'previous_key_active',
+                    message: 'The key was changed a moment ago and the previous one still works. Stop the previous key first.'
+                });
+            }
+            serverLog('info', 'channel', `Channel account ${accountId} key changed`, { deviceId });
+            io.to(deviceId).emit('channelAccountsUpdated');
+            res.json({
+                success: true,
+                id: accountId,
+                channel_api_key: changed.channel_api_key,
+                channel_api_secret: changed.channel_api_secret,
+                previous_key_until: previousKeyUntil(changed)
+            });
+        } catch (err) {
+            console.error('[Channel] Change key error:', err.message);
+            res.status(500).json({ success: false, message: 'Internal error' });
+        }
+    });
+
+    router.delete('/account/:id/previous-key', authMiddleware, async (req, res) => {
+        try {
+            const target = sessionAccount(req, res);
+            if (!target) return;
+            const { deviceId, accountId } = target;
+            if (!await db.endPreviousChannelKey(accountId, deviceId)) {
+                return res.status(404).json({ success: false, message: 'Channel account not found' });
+            }
+            serverLog('info', 'channel', `Channel account ${accountId} previous key stopped`, { deviceId });
+            io.to(deviceId).emit('channelAccountsUpdated');
+            res.json({ success: true });
+        } catch (err) {
+            console.error('[Channel] Stop previous key error:', err.message);
             res.status(500).json({ success: false, message: 'Internal error' });
         }
     });
@@ -811,7 +882,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             }
 
             // Verify channel API key exists
-            const account = await db.getChannelAccountByKey(channel_api_key);
+            const account = await db.getChannelAccountByKey(channel_api_key)
+                || await db.getChannelAccountByPreviousKey(channel_api_key);
             if (!account) {
                 return res.status(403).json({ success: false, message: 'Invalid channel API key' });
             }
