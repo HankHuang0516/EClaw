@@ -1,7 +1,7 @@
 {
  "voice": "teacher-model-mac",
  "note": "老師模型配音，由 Mac 錄製；text 是實際念的字，sha256 是音檔指紋前 16 碼。",
- "count": 565,
+ "count": 567,
  "lines": [
   {
    "id": "welcome",
@@ -58,10 +58,22 @@
    "sha256": "6274848c704dd828"
   },
   {
-   "id": "praise",
-   "text": "完成了，你真棒！",
-   "file": "voice/praise.mp3",
-   "sha256": "895a2655b480298f"
+   "id": "ask",
+   "text": "合起來是多少？選一個答案。",
+   "file": "voice/ask.mp3",
+   "sha256": "b4c5fe63d6572e28"
+  },
+  {
+   "id": "right",
+   "text": "答對了，你真棒！",
+   "file": "voice/right.mp3",
+   "sha256": "653a14c77859c3ca"
+  },
+  {
+   "id": "wrong",
+   "text": "差一點，看看十位和個位，再選一次。",
+   "file": "voice/wrong.mp3",
+   "sha256": "a910512fb4b9e833"
   },
   {
    "id": "again",
