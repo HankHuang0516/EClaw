@@ -1,0 +1,38 @@
+<!doctype html><html lang="zh-TW"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent 動態任務卡假資料（真實版面）</title><link rel="stylesheet" href="../../../backend/aihankapps-hub/hub-agents.css">
+<style>body{margin:0;background:#04070d;font-family:system-ui,sans-serif}</style></head>
+<body><div id="app"></div>
+<script charset="utf-8" src="../../../backend/aihankapps-hub/hub-agents.js"></script>
+<script charset="utf-8">
+// 真實版面假資料（看板 #23 第三次驗收）：總指揮＋內環 11 Agent＋外環 6（平台 4、工具 2），
+// dispatch 11 條（8 條 perHour>0）、assign 4 條、standby 2 條；任務＝總指揮 3 張等驗收、7 個 Agent 各 1 張。
+// 只抄結構，數字一律假的。
+const now=Date.now(),M=60000;
+const agents=['muse-1','muse-2','muse-3','muse-4','muse-5','muse-6','muse-7','muse-8','muse-9','muse-10','muse-11','muse-12','muse-13','muse-14','dot'];
+const nodes=[{id:'commander',kind:'commander',label:'總指揮',status:'working'}]
+ .concat(agents.map((id,i)=>({id,kind:'agent',label:id,status:i%3?'working':'idle',
+   usage:{leftPct:(i*13)%90,extraLeft:i%4?null:6700000000}})))
+ .concat([{id:'p-fb',kind:'platform',label:'FB＋Threads'},{id:'p-ruten',kind:'platform',label:'露天'},
+   {id:'p-dcard',kind:'platform',label:'Dcard'},{id:'p-rot',kind:'platform',label:'旋轉拍賣'}]
+   .map((n,i)=>({...n,status:'ok',work:{done24h:40+i*17,unit:'件'}})))
+ .concat([{id:'t-hub',kind:'tool',label:'Agent 工作總站'},{id:'t-check',kind:'tool',label:'上架核對'}]
+   .map(n=>({...n,status:'ok',work:{done24h:123}})));
+const links=agents.map((id,i)=>({from:'commander',to:id,kind:'dispatch',perHour:i<8?8:0}))
+ .concat([{from:'muse-1',to:'p-fb',kind:'assign',label:'主力'},{from:'muse-5',to:'p-ruten',kind:'assign',label:'主力'},
+   {from:'muse-6',to:'p-dcard',kind:'assign',label:'主力'},{from:'muse-7',to:'p-rot',kind:'assign',label:'主力'},
+   {from:'muse-4',to:'p-fb',kind:'standby',label:'備用'},{from:'muse-8',to:'p-ruten',kind:'standby',label:'備用'}]);
+const ev=(actor,from,to,ago,note)=>({actor,from,to,at:now-ago*M,note:note||null});
+const items=[23,24,25].map((id,i)=>({id,title:'【指定 muse-1】中樞「Agent 動態」看板任務卡動畫等驗收範例 '+id,status:'awaiting_acceptance',assigned:null,
+   claimedBy:'muse-1',coder:null,priority:'P1',updatedAt:now-(5+i)*M,lastEventAt:now-(5+i)*M,
+   events:[ev('muse-1','claimed','awaiting_acceptance',5+i,'證據已附')]}))
+ .concat(agents.map((h,i)=>({
+   id:31+i,title:'【指定 muse-10】進行中範例任務標題要夠長才看得出截斷 '+(31+i),status:i%2?'reviewing':'claimed',assigned:h,claimedBy:h,
+   coder:i%2?'dot':null,priority:'P2',updatedAt:now-(10+i)*M,lastEventAt:now-(10+i)*M,
+   events:[ev('commander',null,'open',50),ev(h,'open','claimed',40,'接了')]})));
+items.push({id:46,title:'【指定 muse-5】多段重播範例：接手寫程式審查到等驗收',status:'awaiting_acceptance',assigned:'muse-5',
+ claimedBy:'muse-5',coder:'dot',priority:'P1',updatedAt:now-20*M,lastEventAt:now-20*M,
+ events:[ev('muse-5','open','claimed',50),ev('muse-5','claimed','coding',40),ev('dot','coding','reviewing',30),ev('muse-5','reviewing','awaiting_acceptance',20)]});
+items.push({id:47,title:'結案範例：飛進中心打勾',status:'accepted',assigned:null,claimedBy:'muse-2',coder:null,
+ priority:'P2',updatedAt:now-10*M,lastEventAt:now-10*M,events:[ev('commander','awaiting_acceptance','accepted',10)]});
+window.HubAgents.mount(document.getElementById('app'),{data:{snapshot:{v:1,asOf:now,nodes,links,events:[]},importedAt:now,tasks:{visible:true,items}}});
+</script></body></html>

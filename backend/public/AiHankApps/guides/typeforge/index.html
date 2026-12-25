@@ -6,18 +6,28 @@
   <meta name="theme-color" content="#201d17">
   <meta name="description" content="活字戰紀：雙城烽火 APP 介紹與完整攻略。以活字合成文明、部署英雄與工事，在雙城烽火中守住最後防線。">
   <title>活字戰紀：雙城烽火｜APP 介紹與完整攻略</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AiHankApps">
+<meta property="og:title" content="活字戰紀：雙城烽火｜介紹與攻略">
+<meta property="og:description" content="用活字合出兵種、工事和英雄，守住你的城。攻略可以查英雄、兵種、道具和每一波敵人。">
+<meta property="og:url" content="https://eclawbot.com/AiHankApps/guides/typeforge/">
+<meta property="og:image" content="https://eclawbot.com/AiHankApps/og/typeforge.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./assets/app-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=55d03f4">
-  <script src="../../app-catalog.js?v=catalog-sync-20260905"></script><script defer src="../../intro-toolbar-v2.js?v=traffic-20260907"
+  <link rel="stylesheet" href="../../intro-toolbar-v2.css?v=itch-links-20261022">
+  <script src="../../app-catalog.js?v=itch-links-20261022"></script><script defer src="../../intro-toolbar-v2.js?v=store-status-20261115"
     data-intro-toolbar
     data-app="活字戰紀：雙城烽火"
     data-google="https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization"
     data-google-status="正式版"
     data-apple="https://apps.apple.com/tw/app/id6792162295"
     data-apple-status="已上架"
+    data-itch="https://lolwarden0516.itch.io/typeforge-twin-cities"
     data-shortcuts="遊戲特色:#features|宣傳圖鑑:#gallery|完整攻略:#guide|立即下載:#download"></script>
   <style>
     :root {
@@ -72,6 +82,9 @@
     .hero-copy { position: relative; z-index: 2; max-width: 780px; }
     .app-lockup { display: flex; align-items: center; gap: 16px; }
     .app-lockup img { width: 76px; height: 76px; border: 1px solid rgba(255,255,255,.7); border-radius: 20px; box-shadow: 0 12px 30px rgba(45,32,20,.2); }
+    .app-lockup .app-icon-h { position: relative; flex: 0 0 76px; width: 76px; height: 76px; border-radius: 20px; overflow: hidden; box-shadow: 0 12px 30px rgba(45,32,20,.2); }
+    .app-lockup .app-icon-h img { display: block; box-sizing: border-box; box-shadow: none; }
+    .app-lockup .app-icon-h::after { content: ""; position: absolute; right: 6%; bottom: 5%; width: 11%; height: 11%; background: url("../../brand/h-watermark-game-italic.png") center / contain no-repeat; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .4)); pointer-events: none; }
     .eyebrow { color: var(--vermillion); font-size: 11px; font-weight: 700; letter-spacing: .2em; }
     .app-lockup strong { display: block; margin-top: 4px; font-family: "Noto Serif TC", serif; font-size: 20px; }
     h1, h2, h3 { font-family: "Noto Serif TC", serif; }
@@ -92,9 +105,9 @@
     .ticker div { width: max-content; animation: ticker 30s linear infinite; font-size: 13px; letter-spacing: .1em; }
     @keyframes ticker { to { transform: translateX(-50%); } }
     .section { padding: clamp(80px, 11vw, 150px) clamp(22px, 8vw, 124px); }
-    .section-head { display: grid; grid-template-columns: minmax(250px,.75fr) minmax(0,1.25fr); gap: 44px; align-items: end; margin-bottom: 58px; }
+    .section-head { display: grid; grid-template-columns: minmax(min-content,.75fr) minmax(0,1.25fr); gap: 44px; align-items: end; margin-bottom: 58px; }
     .section-kicker { color: var(--vermillion); font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
-    .section h2 { margin: 10px 0 0; font-size: clamp(40px, 6vw, 78px); line-height: 1.08; letter-spacing: -.05em; }
+    .section h2 { margin: 10px 0 0; font-size: clamp(36px, 6vw, 78px); line-height: 1.08; letter-spacing: -.05em; white-space: nowrap; }
     .section-intro { max-width: 720px; margin: 0; color: #5c5142; font-size: 18px; }
     .feature-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; }
     .feature-card { min-height: 280px; padding: 26px; border: 1px solid var(--line); background: rgba(255,252,244,.62); box-shadow: 8px 8px 0 rgba(50,42,30,.09); }
@@ -111,8 +124,8 @@
     .gallery-grid figure { margin: 0; padding: 10px; border: 1px solid rgba(255,255,255,.15); border-radius: 22px; background: rgba(255,255,255,.055); }
     .gallery-grid img { width: 100%; aspect-ratio: 221 / 480; border-radius: 14px; object-fit: contain; background: #11100d; }
     .gallery-grid figcaption { display: flex; justify-content: space-between; gap: 10px; padding: 11px 4px 2px; color: #d6c9b4; font-size: 12px; }
-    .gallery-grid figcaption span { color: #dc9075; }
-    .gameplay { display: grid; grid-template-columns: .88fr 1.12fr; gap: clamp(48px, 8vw, 118px); align-items: center; }
+    .gallery-grid figcaption span { color: #dc9075; white-space: nowrap; flex-shrink: 0; }
+    .gameplay { display: grid; grid-template-columns: minmax(min-content,.88fr) minmax(0,1.12fr); gap: clamp(48px, 8vw, 118px); align-items: center; }
     .gameplay-copy h2 { margin: 12px 0 20px; font-size: clamp(42px, 6vw, 80px); line-height: 1.06; letter-spacing: -.055em; }
     .gameplay-list { display: grid; gap: 12px; margin-top: 30px; }
     .gameplay-list article { display: grid; grid-template-columns: 48px 1fr; gap: 14px; padding: 18px 0; border-top: 1px solid var(--line); }
@@ -247,6 +260,8 @@
     .download { display: grid; grid-template-columns: 1fr auto; gap: 34px; align-items: center; padding: clamp(54px,7vw,94px) clamp(22px,8vw,124px); border-block: 1px solid var(--line); background: var(--paper-deep); }
     .download h2 { margin: 0; font-size: clamp(38px,5vw,70px); line-height: 1.1; }
     .download p { margin: 12px 0 0; color: #5b4e3e; }
+    .download-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    .download-actions a { display: inline-flex; align-items: center; min-height: 56px; }
     .download a { padding: 15px 24px; border-radius: 999px; background: var(--vermillion); color: #fff7e9; text-decoration: none; font-weight: 700; box-shadow: 0 12px 28px rgba(164,60,41,.22); }
     footer { display: flex; justify-content: space-between; gap: 24px; padding: 32px clamp(22px,8vw,124px); background: var(--ink); color: #bdb19d; font-size: 12px; }
     @media (max-width: 1050px) {
@@ -279,7 +294,7 @@
   <header class="hero" id="top">
     <div class="hero-copy">
       <div class="app-lockup">
-        <img src="./assets/app-icon.png" alt="活字戰紀：雙城烽火 App icon">
+        <span class="app-icon-h"><img src="./assets/app-icon.png" alt="活字戰紀：雙城烽火 App icon"></span>
         <div><span class="eyebrow">TYPEFORGE · TWIN CITIES</span><strong>活字戰紀：雙城烽火</strong></div>
       </div>
       <h1>以活字，<br><span>鑄文明。</span></h1>
@@ -312,17 +327,17 @@
     <section class="section gallery-section" id="gallery">
       <div class="section-head">
         <div><span class="section-kicker">Store Gallery</span><h2>八張宣傳圖，<br>完整看見戰場。</h2></div>
-        <p class="section-intro">商店中的完整宣傳素材集中在這裡，不裁切、不塞進作品集小卡，讓角色、地圖、合成與戰術畫面保留原本比例。</p>
+        <p class="section-intro">商店裡的八張圖都放在這裡，先看看角色、地圖、合成和戰術。</p>
       </div>
       <div class="gallery-grid">
-        <figure><img src="./promo/01.jpg" alt="雙城開戰"><figcaption>雙城開戰 <span>01 / 08</span></figcaption></figure>
-        <figure><img src="./promo/02.jpg" alt="召喚英雄"><figcaption>召喚英雄 <span>02 / 08</span></figcaption></figure>
-        <figure><img src="./promo/03.jpg" alt="活字成軍"><figcaption>活字成軍 <span>03 / 08</span></figcaption></figure>
-        <figure><img src="./promo/04.jpg" alt="合印升階"><figcaption>合印升階 <span>04 / 08</span></figcaption></figure>
-        <figure><img src="./promo/05.jpg" alt="道具逆轉"><figcaption>道具逆轉 <span>05 / 08</span></figcaption></figure>
-        <figure><img src="./promo/06.jpg" alt="佈陣守線"><figcaption>佈陣守線 <span>06 / 08</span></figcaption></figure>
-        <figure><img src="./promo/07.jpg" alt="英雄與裝備"><figcaption>英雄與裝備 <span>07 / 08</span></figcaption></figure>
-        <figure><img src="./promo/08.jpg" alt="文明戰場"><figcaption>文明戰場 <span>08 / 08</span></figcaption></figure>
+        <figure><img src="./promo/01.jpg" alt="雙城地圖上活字塔防即時交鋒，火焰與冰霜法術在戰場上爆發。"><figcaption>雙城地圖上活字塔防即時交鋒，火焰與冰霜法術在戰場上爆發。 <span>01 / 08</span></figcaption></figure>
+        <figure><img src="./promo/02.jpg" alt="從中國神話的羿與希臘神話的阿耳忒彌斯中選一位英雄出戰。"><figcaption>從中國神話的羿與希臘神話的阿耳忒彌斯中選一位英雄出戰。 <span>02 / 08</span></figcaption></figure>
+        <figure><img src="./promo/03.jpg" alt="用組字招出不同兵種，在城鎮與戰場地圖上部署迎敵。"><figcaption>用組字招出不同兵種，在城鎮與戰場地圖上部署迎敵。 <span>03 / 08</span></figcaption></figure>
+        <figure><img src="./promo/04.jpg" alt="兩路合印升成工事，巨大弩炮在發光法陣中成形，下方是可用字庫。"><figcaption>兩路合印升成工事，巨大弩炮在發光法陣中成形，下方是可用字庫。 <span>04 / 08</span></figcaption></figure>
+        <figure><img src="./promo/05.jpg" alt="烈焰、霜封與戰鼓道具在戰場上同時發動，扭轉戰局。"><figcaption>烈焰、霜封與戰鼓道具在戰場上同時發動，扭轉戰局。 <span>05 / 08</span></figcaption></figure>
+        <figure><img src="./promo/06.jpg" alt="三位英雄佈陣守住關口，攔截沿路進犯的敵軍。"><figcaption>三位英雄佈陣守住關口，攔截沿路進犯的敵軍。 <span>06 / 08</span></figcaption></figure>
+        <figure><img src="./promo/07.jpg" alt="四位將領協防兩城戰線，在河道與城牆之間共同迎敵。"><figcaption>四位將領協防兩城戰線，在河道與城牆之間共同迎敵。 <span>07 / 08</span></figcaption></figure>
+        <figure><img src="./promo/08.jpg" alt="文明圖鑑列出單位與設施，可查看聚落、村邑與城邑的數值。"><figcaption>文明圖鑑列出單位與設施，可查看聚落、村邑與城邑的數值。 <span>08 / 08</span></figcaption></figure>
       </div>
     </section>
 
@@ -342,11 +357,9 @@
 
     <section class="section guide-database-section" id="guide">
       <div class="section-head">
-        <span>完整攻略資料庫</span>
-        <span class="section-rule"></span>
+        <div><span class="section-kicker">攻略</span><h2>完整攻略<br>資料庫。</h2></div>
+        <p class="section-intro">可以搜尋英雄、兵種、道具和每一波敵人，也查得到配方、價格、專武和動畫。</p>
       </div>
-      <p class="database-lead">舊版完整互動攻略已全數移植。可直接搜尋英雄、兵種、建築、道具與配方，並查閱價格、專武、動畫及任意波次資料。</p>
-
       <div class="database-facts" aria-label="攻略資料庫收錄內容">
         <span><strong>3</strong> 種玩法</span>
         <span><strong>48</strong> 波資料</span>
@@ -371,11 +384,17 @@
     </section>
 
     <section class="download" id="download">
-      <div><h2>準備好，鑄出你的文明。</h2><p>上方常駐列提供 Google Play 與 App Store 雙平台下載入口。</p></div>
+      <div><h2>準備好，鑄出你的文明。</h2><p>選你的平台下載，或到 itch.io 看作品頁。</p>
+        <div class="download-actions">
+          <a href="https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization">Google Play 下載</a>
+          <a href="https://apps.apple.com/tw/app/id6792162295">App Store 下載</a>
+          <a href="https://lolwarden0516.itch.io/typeforge-twin-cities">itch.io 作品頁</a>
+        </div>
+      </div>
       <a href="#top">回到頁首查看下載連結 ↑</a>
     </section>
   </main>
 
-  <footer><span>活字戰紀：雙城烽火｜APP 介紹與完整攻略</span><span>完整舊版攻略資料庫、英雄動畫、道具價格與兵種資料已收錄於本頁</span></footer>
+  <footer><span>活字戰紀：雙城烽火｜APP 介紹與完整攻略</span><span>攻略可以查英雄、兵種、道具價格和每一波敵人</span></footer>
 </body>
 </html>

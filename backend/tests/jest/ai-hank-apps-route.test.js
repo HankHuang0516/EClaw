@@ -40,7 +40,7 @@ describe('AiHankApps portfolio route', () => {
         expect(fs.existsSync(path.join(portfolioDir, 'promo', 'eclawbot.jpg'))).toBe(true);
     });
 
-    test('REBOUND card, campaign and report use the public store name', () => {
+    test('REBOUND card and report use the public store name and expired promotion is absent', () => {
         const catalog = JSON.parse(fs.readFileSync(path.join(portfolioDir, 'app-catalog.json'), 'utf8'));
         const rebound = catalog.apps.find(app => app.communityId === 'rebound');
         expect(rebound).toBeDefined();
@@ -49,7 +49,9 @@ describe('AiHankApps portfolio route', () => {
 
         const html = fs.readFileSync(path.join(portfolioDir, 'index.html'), 'utf8');
         const report = fs.readFileSync(path.join(portfolioDir, 'reports', 'data.js'), 'utf8');
-        expect(html).toContain(`${rebound.name}｜中秋新人大禮包`);
+        expect(html).not.toContain('id="rebound-autumn-welcome-2026"');
+        // Campaign cards are rendered from gift-campaigns.js only while a campaign is current.
+        expect(html).not.toContain('id="elemental-fighter350-paper-celebration-20261007"');
         expect(report).toContain(`"id":"rebound","name":"${rebound.name}"`);
     });
 
@@ -72,5 +74,17 @@ describe('AiHankApps portfolio route', () => {
         expect(releaseResponse.headers['cloudflare-cdn-cache-control']).toBe('no-store');
         expect(scriptResponse.headers['cache-control']).toBe('public, max-age=600, must-revalidate');
         expect(imageResponse.headers['cache-control']).toBe('public, max-age=604800, immutable');
+    });
+
+    test('progress HTML always refreshes independently of cached client assets', async () => {
+        const routeApp = express();
+        routeApp.use('/AiHankApps', express.static(portfolioDir, { setHeaders: setAiHankAppsCacheHeaders }));
+        for (const url of ['/AiHankApps/dot-progress/', '/AiHankApps/dot-progress/index.html']) {
+            const response = await request(routeApp).get(url);
+            expect(response.status).toBe(200);
+            expect(response.headers['cache-control']).toBe('no-store, no-cache, max-age=0, must-revalidate');
+            expect(response.headers['cdn-cache-control']).toBe('no-store');
+            expect(response.headers['cloudflare-cdn-cache-control']).toBe('no-store');
+        }
     });
 });

@@ -184,10 +184,63 @@ async function addToAlbumAsync(photoId) {
 }
 
 /**
+ * Upload a picture that only this server may see: private, in no album, out of searches.
+ * The account is shared with a family album app that shows albums and public photos, so work
+ * screenshots must be neither. The taken date is set far back to keep them out of the way.
+ * @param {Buffer} buffer
+ * @param {string} ext - 'jpg' or 'png'
+ * @returns {{ photoId: string, mime: string }} throws on failure
+ */
+async function uploadPrivate(buffer, ext, { title, tags }) {
+    if (!authPlugin || !flickrClient) throw new Error('Flickr client not initialized');
+    if (!['jpg', 'png'].includes(ext)) throw new Error('Unsupported picture type');
+    const tempPath = path.join(os.tmpdir(), `hubatt_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2)}.${ext}`);
+    let photoId;
+    try {
+        fs.writeFileSync(tempPath, buffer, { mode: 0o600 });
+        const uploadRes = await new Flickr.Upload(authPlugin, tempPath, {
+            title, tags, is_public: 0, is_friend: 0, is_family: 0, hidden: 2, content_type: 2, safety_level: 1
+        });
+        photoId = String(uploadRes.body.photoid._content || uploadRes.body.photoid);
+    } finally {
+        try { fs.unlinkSync(tempPath); } catch (_) {}
+    }
+    const photo = (await withRetry(() => flickrClient.photos.getInfo({ photo_id: photoId }), 'getInfo')).body.photo;
+    if (!photo.visibility || Number(photo.visibility.ispublic) !== 0) throw new Error('Uploaded picture is not private');
+    try {
+        await withRetry(() => flickrClient.photos.setDates({ photo_id: photoId, date_taken: '2000-01-01 00:00:00', date_taken_granularity: 0 }), 'setDates');
+    } catch (err) { console.warn('[Flickr] setDates failed:', err.message); }
+    return { photoId, mime: ext === 'png' ? 'image/png' : 'image/jpeg' };
+}
+
+// The original file is only served through a signed link that expires after about an hour
+// (.../<id>_<secret>_o.jpg?s=...). Without the signature Flickr answers 200 with a copy
+// scaled down to 1024 px, so the link must come from getSizes and must not be stored.
+const originalLinks = new Map();
+const ORIGINAL_LINK_MS = 30 * 60 * 1000;
+async function originalUrl(photoId, now = Date.now()) {
+    const known = originalLinks.get(photoId);
+    if (known && known.until > now) return known.url;
+    if (!flickrClient) throw new Error('Flickr client not initialized');
+    let sizes;
+    try {
+        sizes = (await withRetry(() => flickrClient.photos.getSizes({ photo_id: photoId }), 'getSizes')).body.sizes.size || [];
+    } catch (err) {
+        if (/not found/i.test(err.message)) err.status = 404;
+        throw err;
+    }
+    const original = sizes.find(size => size.label === 'Original');
+    if (!original || !/^https:\/\/live\.staticflickr\.com\//.test(String(original.source))) throw new Error('Original not available');
+    if (originalLinks.size > 500) originalLinks.clear();
+    originalLinks.set(photoId, { url: original.source, until: now + ORIGINAL_LINK_MS });
+    return original.source;
+}
+
+/**
  * Check if Flickr is available
  */
 function isAvailable() {
     return authPlugin !== null && flickrClient !== null;
 }
 
-module.exports = { initFlickr, uploadPhoto, isAvailable };
+module.exports = { initFlickr, uploadPhoto, uploadPrivate, originalUrl, isAvailable };

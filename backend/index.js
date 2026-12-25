@@ -9,6 +9,7 @@ const path = require('path');
 const { Server: SocketIO } = require('socket.io');
 const db = require('./db');
 const flickr = require('./flickr');
+const { createAssetVersions } = require('./asset-version');
 const gatekeeper = require('./gatekeeper');
 const mentionParser = require('./mention-parser');
 const userMentionScanner = require('./user-mention-scanner');
@@ -16,7 +17,11 @@ const pushContext = require('./push-context');
 const telemetry = require('./device-telemetry');
 const sitePageviews = require('./site-pageviews');
 const appPortfolioCommunity = require('./app-portfolio-community');
+const aihankappsOps = require('./aihankapps-ops');
 const { setAiHankAppsCacheHeaders } = require('./aihankapps-cache-policy');
+const { aihankappsNotFound } = require('./aihankapps-not-found');
+const { retireFraudEmpireDemo } = require('./fraud-empire-demo-retirement');
+const aihankappsPublicAgents = require('./aihankapps-public-agents');
 const feedbackModule = require('./device-feedback');
 const chatIntegrity = require('./chat-integrity');
 const communitySsr = require('./community-ssr');
@@ -45,6 +50,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
 const { createHermesHealthMonitor, hermesLog } = require('./hermes-health-check');
@@ -268,6 +274,52 @@ app.use(cors({
 }));
 app.use('/api/ai-support/chat', express.json({ limit: '10mb' }));
 app.use('/api/mission/dashboard', express.json({ limit: '5mb' }));
+// Capability paths terminate before analytics/static. Late-bound existing
+// auth/pool are used only after startup, never during router construction.
+const taazeDemoAuth = {
+    authMiddleware: (req, res, next) => authModule.authMiddleware(req, res, next),
+    adminMiddleware: (req, res, next) => authModule.adminMiddleware(req, res, next)
+};
+const taazeDemoModule = require('./taaze-demo-share');
+const taazeDemoRouters = taazeDemoModule.createRouters(() => chatPool, taazeDemoAuth);
+app.use('/AiHankApps/taaze-demo', taazeDemoRouters.publicRouter);
+// Only an authenticated admin can consume the larger original-archive body.
+// Continue to the normal startup/rate gates and late admin router afterward.
+app.post('/api/taaze-demo-share/bundle', cookieParser(), taazeDemoAuth.authMiddleware,
+    taazeDemoAuth.adminMiddleware, taazeDemoModule.adminWriteOrigin, express.json({ limit: '6mb' }));
+// Dedicated app feedback terminates before the global body parser and logging.
+const fraudAppFeedbackModule = require('./fraud-app-feedback');
+const fraudAppFeedbackSlot = { intake: null, admin: null };
+function dispatchFraudAppFeedback(kind) {
+    return (req, res) => {
+        res.set('Cache-Control', 'private, no-store, max-age=0');
+        const router = fraudAppFeedbackSlot[kind];
+        if (!router) return res.status(503).json({ success: false, saved: false, error: 'storage_unavailable' });
+        return router(req, res, error => {
+            if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, saved: false, error: 'feedback_unavailable' });
+        });
+    };
+}
+app.use('/api/fraud-app-feedback', dispatchFraudAppFeedback('intake'));
+app.use('/api/admin/fraud-app-feedback', cookieParser(), dispatchFraudAppFeedback('admin'));
+// Public feedback is bounded and terminates before the shared parser and request logging.
+const strayMapFeedbackModule = require('./stray-map-feedback');
+const strayMapFeedbackSlot = { intake: null };
+app.use('/api/aihankapps/stray-map/feedback', (req, res) => {
+    res.set('Cache-Control', 'private, no-store, max-age=0');
+    if (!strayMapFeedbackSlot.intake) return res.status(503).json({ success: false, saved: false, error: 'unavailable' });
+    return strayMapFeedbackSlot.intake(req, res, error => {
+        if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, saved: false, error: error ? 'unavailable' : 'not_found' });
+    });
+});
+// Anti-scam cases: scoped parser, privacy headers and access checks before broad public middleware.
+app.use('/scam-records', cookieParser(), require('./scam-records').createRouter({
+    getPool: () => chatPool,
+    isReady: () => persistenceReady,
+    secret: process.env.JWT_SECRET,
+    isAdmin: async req => (await require('./aihankapps-hub').decide(authModule.authMiddleware, req)).pass &&
+        (await require('./aihankapps-hub').decide(authModule.adminMiddleware, req)).pass
+}));
 app.use(express.json({
     verify: (req, _res, buf) => {
         // Capture raw body for Discord signature verification
@@ -277,6 +329,27 @@ app.use(express.json({
     }
 }));
 app.use(cookieParser());
+
+// Private runtimes must never reach public static serving or anonymous traffic tracking.
+const privateDemoRuntime = require('./admin-demo-runtime');
+const adminDemoRuntimeSlot = { router: null };
+app.use('/AiHankApps/admin-demos', privateDemoRuntime.privateHeaders, (req, res) => {
+    if (!adminDemoRuntimeSlot.router) return res.status(503).json({ success: false, error: 'Private runtime unavailable' });
+    return adminDemoRuntimeSlot.router(req, res, error => {
+        if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, error: 'Private runtime unavailable' });
+    });
+});
+
+// AiHankApps 管理中樞 (/AiHankApps/hub/): the page itself is admin-only, so it is reserved here too, before anonymous
+// pageview tracking and public static serving. Its files live outside public/ (backend/aihankapps-hub/).
+const aihankappsHub = require('./aihankapps-hub');
+const aihankappsHubSlot = { page: null };
+app.use('/AiHankApps/hub', aihankappsHub.privateHeaders, (req, res) => {
+    if (!aihankappsHubSlot.page) return res.status(503).json({ success: false, error: 'Admin hub unavailable' });
+    return aihankappsHubSlot.page(req, res, error => {
+        if (!res.headersSent) res.status(error ? 503 : 404).json({ success: false, error: 'Admin hub unavailable' });
+    });
+});
 
 // Site pageview tracker — anonymous GETs on marketing / public HTML pages.
 // Pool is wired lazily via setPool() once chatPool exists; tracking is
@@ -346,46 +419,51 @@ app.use('/js', express.static(path.join(__dirname, 'public/js'), {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
+        if (assetVersions.setVersionedHeaders(res, filePath)) return;
         if (filePath.endsWith('.js')) {
             res.set('Cache-Control', 'public, max-age=600, must-revalidate');
         }
     }
 }));
+// ?v=<content hash> on the scripts and styles that pages load (asset-version.js).
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const assetVersions = createAssetVersions([
+    ['/shared/', path.join(PUBLIC_DIR, 'shared')],
+    ['/portal/', path.join(PUBLIC_DIR, 'portal')],
+    ['/shared-core/', path.join(__dirname, 'shared')],
+    ['/js/', path.join(PUBLIC_DIR, 'js')],
+    ['/assets/', path.join(PUBLIC_DIR, 'assets')],
+    ['/mission/', PUBLIC_DIR],
+]);
+const sendVersionedPage = file => (req, res, next) =>
+    assetVersions.sendPage(res, path.join(PUBLIC_DIR, file), req.path, next);
+
 // Hank's public app portfolio. Keep the trailing slash so relative promo image
 // paths resolve under /AiHankApps/ instead of the site root.
 app.get(/^\/AiHankApps$/, (_req, res) => {
     res.redirect(308, '/AiHankApps/');
 });
+// Retire this project's public demo and its /mission static alias before either static mount.
+app.use(retireFraudEmpireDemo);
+// 作品集不再放 dot 專案進度（Hank 2026-12-15）：舊網址 /AiHankApps/dot-progress/ 回作品集首頁；/api/dot-progress 照舊。
+app.use(aihankappsPublicAgents.redirectDotProgress);
+app.use('/AiHankApps', assetVersions.pages(path.join(PUBLIC_DIR, 'AiHankApps'), setAiHankAppsCacheHeaders));
 app.use('/AiHankApps', express.static(path.join(__dirname, 'public/AiHankApps'), {
     etag: true,
     lastModified: true,
     setHeaders: setAiHankAppsCacheHeaders
 }));
+app.use('/AiHankApps', aihankappsNotFound);
 // Landing page
-app.get(['/landing', '/landing.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/landing.html'));
-});
+app.get(['/landing', '/landing.html'], sendVersionedPage('landing.html'));
 // Enterprise page
-app.get(['/enterprise', '/enterprise.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/enterprise.html'));
-});
+app.get(['/enterprise', '/enterprise.html'], sendVersionedPage('enterprise.html'));
 // Promo video page
-app.get(['/promo', '/promo.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/promo.html'));
-});
+app.get(['/promo', '/promo.html'], sendVersionedPage('promo.html'));
 // Promo meta page (SEO structured data for promo)
-app.get('/promo-meta.html', (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/promo-meta.html'));
-});
+app.get('/promo-meta.html', sendVersionedPage('promo-meta.html'));
 // Chat avatar size feature promo (1.0.83) — self-hosted MP4 + per-feature landing
-app.get(['/promo-chat-avatar', '/promo-chat-avatar.html'], (req, res) => {
-    res.set('Cache-Control', 'public, max-age=3600');
-    res.sendFile(path.join(__dirname, 'public/promo-chat-avatar.html'));
-});
+app.get(['/promo-chat-avatar', '/promo-chat-avatar.html'], sendVersionedPage('promo-chat-avatar.html'));
 app.use('/promo-videos', express.static(path.join(__dirname, 'public/promo-videos'), {
     maxAge: '7d',
     immutable: true,
@@ -750,6 +828,23 @@ async function dispatchAppBotMessage({ deviceId, device, entityId, bot, prePromp
 }
 app._dispatchAppBotMessage = dispatchAppBotMessage;
 
+const dreamBuddyAds = require('./app-bot-ads')({
+    getDevices: () => devices,
+    getPool: () => db._getPool(),
+    isReady: () => persistenceReady,
+});
+app.use('/api/app-bot/ads', dreamBuddyAds);
+
+// Dream Buddy can use an outbound-only Mac worker. This queue never dispatches
+// to the install's official bot; the other app personas keep their own routing.
+const dreamBuddyInference = require('./dream-buddy-inference')({
+    getDevices: () => devices,
+    getPool: () => db._getPool(),
+    isReady: () => persistenceReady,
+    getPersona,
+});
+app.use('/api/app-bot/inference', dreamBuddyInference.router);
+
 app.post('/api/app-bot/chat', appBotChatRateLimit, async (req, res) => {
     const { appId, personaId, deviceId, deviceSecret, message, entityId } = req.body || {};
 
@@ -776,6 +871,14 @@ app.post('/api/app-bot/chat', appBotChatRateLimit, async (req, res) => {
     const maxMessageLength = appCfg.maxMessageLength || 2000;
     if (message.length > maxMessageLength) {
         return res.status(400).json({ success: false, error: `message too long (max ${maxMessageLength} chars)` });
+    }
+
+    if (appId === 'dream-buddy' && process.env.DREAM_BUDDY_AI_PROVIDER === 'local-minimax') {
+        return dreamBuddyInference.submit(req, res, resolved);
+    }
+    if (appId === 'dream-buddy' && process.env.DREAM_BUDDY_AI_PROVIDER &&
+        process.env.DREAM_BUDDY_AI_PROVIDER !== 'official-bot') {
+        return res.status(503).json({ success: false, error: 'inference_configuration_invalid' });
     }
 
     // Most app-shell installs use slot 1. Legacy apps may declare a different
@@ -949,7 +1052,7 @@ function _renderShareChatSSR(code) {
             `<script type="application/ld+json" id="jsonld-data">${jsonldStr}</script>`
         );
 }
-app.get('/c/:code', (req, res) => {
+app.get('/c/:code', (req, res, next) => {
     if (req.user && req.user.deviceId) {
         return res.redirect(`/portal/chat.html?contact=${encodeURIComponent(req.params.code)}`);
     }
@@ -958,12 +1061,12 @@ app.get('/c/:code', (req, res) => {
         if (rendered) {
             res.set('Content-Type', 'text/html; charset=utf-8');
             res.set('Cache-Control', 'no-cache');
-            return res.send(rendered);
+            return res.send(assetVersions.stamp(rendered, req.path));
         }
     } catch (err) {
         console.warn(`[/c/:code] SSR failed for ${req.params.code}: ${err.message}`);
     }
-    res.sendFile(_SHARE_CHAT_HTML_PATH);
+    assetVersions.sendPage(res, _SHARE_CHAT_HTML_PATH, req.path, next);
 });
 
 // Public invite link landing. The shared URL format shown in invite.html +
@@ -1002,17 +1105,19 @@ app.get('/portal/rental-monitor.html', (req, res) => {
     res.redirect(301, '/portal/admin/rental-monitor.html');
 });
 
+// Hermes was "coming soon" until 2026-12-25. It can be connected now, so old links open its guide.
+app.get('/portal/onboarding/hermes-coming-soon.html', (req, res) => {
+    res.redirect(301, '/portal/info.html#channel-plugins/hermes-channel');
+});
+
+app.use('/mission', assetVersions.pages(PUBLIC_DIR));
 app.use('/mission', express.static(path.join(__dirname, 'public'), {
     etag: true,
     lastModified: true,
-    maxAge: '10m'
+    maxAge: '10m',
+    setHeaders: (res, filePath) => { assetVersions.setVersionedHeaders(res, filePath); }
 }));
 
-// Deploy-time version for <script src="shared/*.js"> cache-busting.
-// Browsers + Cloudflare page-rule cache shared JS for up to 4h with no
-// revalidation, so an unchanged src URL serves the pre-deploy bundle
-// well after a merge. Appending ?v=<sha> makes the URL change on every
-// deploy and invalidates both caches immediately.
 const BUILD_HASH = (
     process.env.RAILWAY_GIT_COMMIT_SHA ||
     process.env.GIT_COMMIT_SHA ||
@@ -1020,43 +1125,15 @@ const BUILD_HASH = (
     ''
 );
 const BUILD_TIME = new Date().toISOString();
-const SCRIPT_VERSION = (BUILD_HASH || String(Date.now())).slice(0, 12);
 
 const isProductionRuntime = () =>
     process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT);
-
-const _PORTAL_HTML_DIR = path.join(__dirname, 'public/portal');
-const _SHARED_SRC_RE = /<script(\s[^>]*?)?\ssrc=(["'])((?:\.\.\/)?shared\/[^"']+?\.js)(\?[^"']*)?\2([^>]*)><\/script>/g;
-
-function injectScriptVersion(html) {
-    return html.replace(_SHARED_SRC_RE, (_m, pre, q, src, existingQuery, post) => {
-        const query = existingQuery
-            ? existingQuery + '&v=' + SCRIPT_VERSION
-            : '?v=' + SCRIPT_VERSION;
-        return `<script${pre || ''} src=${q}${src}${query}${q}${post || ''}></script>`;
-    });
-}
-
-// Serve /portal/*.html through a middleware that version-stamps shared JS
-// script tags. Non-HTML requests fall through to express.static below.
-app.get(/^\/portal\/[^\/]+\.html$/, (req, res, next) => {
-    const rel = req.path.slice('/portal/'.length);
-    const filePath = path.join(_PORTAL_HTML_DIR, rel);
-    if (!filePath.startsWith(_PORTAL_HTML_DIR)) return next();
-    fs.readFile(filePath, 'utf8', (err, html) => {
-        if (err) return next();
-        res.set('Cache-Control', 'no-cache');
-        res.set('Content-Type', 'text/html; charset=utf-8');
-        res.send(injectScriptVersion(html));
-    });
-});
 
 // Pretty URL: /portal/bot/:entityId/about → serve about.html (JS reads entityId from path)
 app.get('/portal/bot/:entityId/about', (req, res, next) => {
     const eid = parseInt(req.params.entityId, 10);
     if (!Number.isInteger(eid) || eid < 0) return next();
-    res.set('Cache-Control', 'no-cache');
-    res.sendFile(path.join(__dirname, 'public/portal/bot/about.html'));
+    assetVersions.sendPage(res, path.join(PUBLIC_DIR, 'portal/bot/about.html'), req.path, next);
 });
 
 // Pretty URL: /portal/stories/:slug → serve case.html (JS reads slug from path)
@@ -1078,20 +1155,22 @@ app.get(['/portal/stories/:slug', '/portal/stories/:slug/'], (req, res, next) =>
     const canonical = `https://eclawbot.com/portal/stories/${encodeURIComponent(slug)}`;
     res.set('Cache-Control', 'no-cache');
     res.set('Content-Type', 'text/html; charset=utf-8');
-    res.send(_renderCaseHtml(canonical));
+    res.send(assetVersions.stamp(_renderCaseHtml(canonical), req.path));
 });
 // Direct hit on the template (no slug) → fall back to the listing as canonical
 // so crawlers never see the {{CANONICAL_URL}} placeholder verbatim.
 app.get('/portal/stories/case.html', (req, res) => {
     res.set('Cache-Control', 'no-cache');
     res.set('Content-Type', 'text/html; charset=utf-8');
-    res.send(_renderCaseHtml('https://eclawbot.com/portal/stories/'));
+    res.send(assetVersions.stamp(_renderCaseHtml('https://eclawbot.com/portal/stories/'), req.path));
 });
 
+app.use('/portal', assetVersions.pages(path.join(PUBLIC_DIR, 'portal')));
 app.use('/portal', express.static(path.join(__dirname, 'public/portal'), {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
+        if (assetVersions.setVersionedHeaders(res, filePath)) return;
         if (filePath.endsWith('.html')) {
             // HTML: always revalidate (CDN can cache but must check freshness)
             res.set('Cache-Control', 'no-cache');
@@ -1108,8 +1187,9 @@ app.use('/shared', express.static(path.join(__dirname, 'public/shared'), {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
+        if (assetVersions.setVersionedHeaders(res, filePath)) return;
         if (filePath.endsWith('i18n.js')) {
-            // 1.6MB file — cache 10 min, CDN serves 304 after that (saves huge egress)
+            // Unversioned address (old pages still open): cache 10 min, CDN serves 304 after that
             res.set('Cache-Control', 'public, max-age=600, must-revalidate');
         } else {
             // telemetry.js etc. — cache 1 hour
@@ -1130,7 +1210,8 @@ app.use('/shared-core', express.static(path.join(__dirname, 'shared'), {
     lastModified: true,
     maxAge: '1h',
     setHeaders: (res, filePath) => {
-        if (!filePath.endsWith('.js')) { res.status(404); }
+        if (!filePath.endsWith('.js')) { res.status(404); return; }
+        assetVersions.setVersionedHeaders(res, filePath);
     }
 }));
 
@@ -1185,6 +1266,13 @@ const globalApiLimiter = rateLimit({
     },
     message: { success: false, error: 'Too many requests — try again shortly' },
 });
+// Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes. Mounted ahead of the shared /api
+// limit and counted on its own: behind the CDN one connecting address stands for many visitors, so a busy public
+// page and the API's own callers must not be able to use up each other's allowance.
+// Marking an animal from the web as the App does comes first, so its requests are counted only by its own limits;
+// it forwards fixed App API paths and nothing else (see the module's header).
+app.use('/api/aihankapps/stray-map/app', require('./aihankapps-stray-map-app').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
+app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
 
 const authLimiter = rateLimit({
@@ -1521,6 +1609,15 @@ function getCrossSpeakRemaining(deviceId, entityId) {
 // Official bot pool (loaded from DB on startup)
 const officialBots = {};
 
+// A bot with a retirement_reason stays out of service until an admin clears it. Releasing its last
+// user must not put it back in the pool: that is how the free bot retired in #5590 came back.
+const isOfficialBotOutOfService = (bot) => Boolean(bot && (bot.retirement_reason || bot.status === 'disabled'));
+const releasedOfficialBotStatus = (bot) => (isOfficialBotOutOfService(bot) ? 'disabled' : 'available');
+const isRetiredFreeBotBinding = (binding) => {
+    const bot = binding && officialBots[binding.bot_id];
+    return Boolean(bot && bot.bot_type === 'free' && bot.retirement_reason);
+};
+
 // ============================================
 // DATA PERSISTENCE (Fix for Bug #2: Survive Railway Redeployment)
 // PostgreSQL with file-based fallback
@@ -1647,7 +1744,7 @@ async function initPersistence() {
                 const entity = device?.entities?.[staleEntityId];
                 if (!entity || !entity.isBound) {
                     console.log(`[Startup Cleanup] Releasing stale bot ${bot.bot_id}: device ${staleDeviceId} E${staleEntityId} no longer bound`);
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -1764,7 +1861,7 @@ setInterval(async () => {
         for (const binding of expired) {
             const bot = officialBots[binding.bot_id];
             if (bot) {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -1845,6 +1942,13 @@ app.get('/api/help', (req, res) => {
 
     // Intent category matching — zh/en + ja/ko/th/vi/id/fr/es/ms (by @Mac_F)
     const INTENT_MAP = {
+        dream_buddy_inference: ['dream buddy inference', 'dream-buddy local', '夢話夥伴本地', '梦话伙伴本地'],
+        dream_buddy_ads: ['dream buddy ads', 'dream-buddy reward', '夢話夥伴廣告', '梦话伙伴广告'],
+        paper_beta_feedback: ['paper beta feedback', 'paper-beta-feedback', '紙上彈兵回饋', '纸上弹兵反馈'],
+        taaze_demo_share: ['taaze demo', 'taaze-demo', 'demo share', 'demo 分享', '示範分享'],
+        aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据', 'wishlist relay', '聊聊代問', '聊聊代问', 'agent 動態', 'agent 动态', 'public agents', 'agent activity'],
+        stray_map_web: ['stray map', 'stray-map', '浪浪地圖', '浪浪地图', '動物通報', '动物通报'],
+        dot_progress: ['dot progress', 'dot-progress', 'dot 專案進度', '專案進度', '待決策', 'pending decision', '催進度', 'push progress', 'work timeline', 'work interval', '歷史時程表', '历史时程表', '工作時程', 'gantt', 'schedule', 'planned schedule', '甘特圖', '甘特图', '預計排程', '预计排程'],
         messaging:  ['speakto','broadcast','發訊','reply','transform','message','send','私訊','廣播','メッセージ','送信','메시지','전송','ส่งข้อความ','ข้อความ','ส่ง','gửi tin nhắn','tin nhắn','gửi','phát sóng','kirım pesan','pesan','mengirim','envoyer message','diffusion','enviar mensaje','transmitir','hantar mesej','mesej','menghantar'],
         kanban:     ['card','看板','任務','move','派任','assign','kanban','卡片','create task','建立任務','カード','タスク','칸반','카드','작업','กระดาน','บัตร','จัดการงาน','bảng','thẻ','quản lý công việc','papan','kartu','manajemen tugas','tableau','carte','gestion tâches','tablero','tarjeta','gestión tareas','kad','pengurusan tugas','history','archived','archive','restore','封存','歷史','還原','漏斗','過濾','filter','funnel'],
         schedule:   ['排程','schedule','暫停','pause','cron','recurring','stop schedule','disable','enable','スケジュール','予約','一時停止','크론','일정','예약','일시 중지','กำหนดการ','ตารางเวลา','หยุดชั่วคราว','lịch trình','đặt lịch','tạm dừng','jadwal','penjadwalan','jeda','planification','programmation','programación','jadual'],
@@ -1866,6 +1970,92 @@ app.get('/api/help', (req, res) => {
     const d = `'{"deviceId":"${deviceId}","botSecret":"${botSecret}","entityId":${eId}`; // shared body prefix
 
     const APIS = {
+        dream_buddy_inference: [
+            { title: 'Dream Buddy: owner-authenticated inference provider/readiness', curl: `curl -s '${apiBase}/api/app-bot/inference/connection?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET'` },
+            { title: 'Dream Buddy: job status (owner only)', curl: `curl -s '${apiBase}/api/app-bot/inference/jobs/JOB_UUID?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET'` },
+            { title: 'Dream Buddy: recover a send by operation UUID (owner only)', curl: `curl -s '${apiBase}/api/app-bot/inference/operations/OPERATION_UUID?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET'` },
+            { title: 'Dream Buddy: submit a message with an idempotent operation UUID', curl: `curl -s -X POST '${apiBase}/api/app-bot/chat' -H 'Content-Type: application/json' -d '{"appId":"dream-buddy","personaId":"dream-buddy","deviceId":"DEVICE_ID","deviceSecret":"DEVICE_SECRET","operationId":"OPERATION_UUID","message":"A dream"}'` },
+            { title: 'Dream Buddy legacy connection: local mode needs no official binding (registered app marker required)', curl: `curl -s -X POST '${apiBase}/api/official-borrow/bind-free' -H 'Content-Type: application/json' -d '{"deviceId":"DEVICE_ID","deviceSecret":"DEVICE_SECRET","entityId":0}'` },
+            { title: 'Dream Buddy dedicated worker: readiness heartbeat', curl: `curl -s -X POST '${apiBase}/api/app-bot/inference/worker/heartbeat' -H 'Authorization: Bearer WORKER_TOKEN' -H 'Content-Type: application/json' -d '{}'` },
+            { title: 'Dream Buddy dedicated worker: claim next job', curl: `curl -s '${apiBase}/api/app-bot/inference/worker/next' -H 'Authorization: Bearer WORKER_TOKEN'` },
+            { title: 'Dream Buddy dedicated worker: return the same leased result', curl: `curl -s -X POST '${apiBase}/api/app-bot/inference/worker/jobs/JOB_UUID/result' -H 'Authorization: Bearer WORKER_TOKEN' -H 'Content-Type: application/json' -d '{"leaseToken":"LEASE_TOKEN","status":"completed","reply":"A dream reply"}'` },
+            { title: 'Dream Buddy: local/debug-only owner diagnostics (disabled in production)', curl: `curl -s '${apiBase}/api/debug/dream-buddy-inference?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET'` },
+        ],
+        dream_buddy_ads: [
+            { title: 'Dream Buddy: privately flag an owned AI reply', curl: `curl -s -X POST '${apiBase}/api/app-bot/ads/reports?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET' -H 'Content-Type: application/json' -d '{"messageId":"SERVER_MESSAGE_UUID","reason":"offensive"}'` },
+            { title: 'Dream Buddy: owner-authenticated message quota', curl: `curl -s '${apiBase}/api/app-bot/ads/quota?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET'` },
+            { title: 'Dream Buddy: create a 6-message rewarded-ad challenge', curl: `curl -s -X POST '${apiBase}/api/app-bot/ads/sessions?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET' -H 'Content-Type: application/json' -d '{"platform":"ios"}'` },
+            { title: 'Dream Buddy: verify reward status (no local credit)', curl: `curl -s '${apiBase}/api/app-bot/ads/sessions/SESSION_ID?deviceId=DEVICE_ID' -H 'X-Device-Secret: DEVICE_SECRET'` },
+            { title: 'AdMob signed SSV callback: Google-only; unsigned requests are rejected', curl: `curl -s '${apiBase}/api/app-bot/ads/ssv'` },
+        ],
+        paper_beta_feedback: [
+            { title: 'Private Paper beta feedback (existing portal admin session only; bot credentials grant no access)', curl: `curl -s "${apiBase}/api/admin/paper-beta-feedback" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Local Paper beta diagnostics (existing admin session; disabled in production/Railway)', curl: `curl -s "${apiBase}/api/debug/paper-beta-feedback" --cookie /LOCAL/PORTAL_COOKIE_FILE` }
+        ],
+        taaze_demo_share: [
+            { title: 'Private original-v5 bundle and share metadata (existing admin portal session; no bearer URLs returned)', curl: `curl -s "${apiBase}/api/taaze-demo-share" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Import the verified original Sites v5 archive and file mapping; unrelated content is rejected', curl: `curl -s -X POST "${apiBase}/api/taaze-demo-share/bundle" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/VERIFIED_V5_EXPORT.json` },
+            { title: 'Issue one lasting no-login link, shown once and revocable anytime; forwarded holders can access this demo', curl: `curl -s -X POST "${apiBase}/api/taaze-demo-share/shares" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"requestId":"UNIQUE_SHARE_REQUEST_ID"}'\n# A retry with the same ID cannot issue another link. A lost URL cannot be recovered from metadata.` },
+            { title: 'Revoke a share immediately; HTML, data, scripts and images all require a live link', curl: `curl -s -X POST "${apiBase}/api/taaze-demo-share/shares/SHARE_ID/revoke" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{}'` }
+        ],
+        dot_progress: [
+            { title: 'Public completed summaries (no private task fields)', curl: `curl -s "${apiBase}/api/dot-progress/public"` },
+            { title: 'Session role flags (existing portal cookie; no secrets returned)', curl: `curl -s "${apiBase}/api/dot-progress/session" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Private projects (existing admin portal session required; bot credentials do not grant access)', curl: `curl -s "${apiBase}/api/dot-progress/projects" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Search all authorized workspace records including unloaded comments and retained revisions; explicit 50-record pages', curl: `curl -s "${apiBase}/api/dot-progress/search?query=SYNTHETIC_TEXT&offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE\n# Private admin only. Follow nextOffset. Public visitors search only approved completed summaries locally in the page.` },
+            { title: 'Read one exact search match before locating its current parent or original retained version', curl: `curl -s "${apiBase}/api/dot-progress/search-item?kind=timeline_history&id=RETAINED_REVISION_ID" --cookie /LOCAL/PORTAL_COOKIE_FILE\n# Use the kind and id returned by search. Source kinds: project/comment/project_history/decision/decision_comment/decision_history/review/review_comment/timeline/timeline_history/schedule/schedule_history. Returned content is private and must not be published.` },
+            { title: 'Locate an exact current timeline or review item without loading all pages', curl: `curl -s "${apiBase}/api/dot-progress/timeline/ENTRY_ID" --cookie /LOCAL/PORTAL_COOKIE_FILE\n# Review source: /api/dot-progress/review/REVIEW_ID. Both retain the existing admin session gate.` },
+            { title: 'Edit private project with optimistic version and optional explicit completedWork (active/blocked/paused/completed/cancelled/archived)', curl: `curl -s -X PATCH "${apiBase}/api/dot-progress/projects/PROJECT_ID" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"version":1,"nextStep":"NEXT_STEP","completedWork":"VERIFIED_COMPLETED_STEPS"}'` },
+            { title: 'Push project progress once per distinct click (admin session; signal only, no action or reopening)', curl: `curl -s -X POST "${apiBase}/api/dot-progress/projects/PROJECT_ID/push" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"requestId":"UNIQUE_CLICK_ID"}'\n# Retry the same click ID after a lost response; use a fresh ID for a new click. Returns pushCount and lastPushedAt without editing the project version.` },
+            { title: 'Read project comments and history (admin session)', curl: `curl -s "${apiBase}/api/dot-progress/projects/PROJECT_ID/comments" --cookie /LOCAL/PORTAL_COOKIE_FILE\n# History: /api/dot-progress/projects/PROJECT_ID/history` },
+            { title: 'Add an idempotent project comment (admin session)', curl: `curl -s -X POST "${apiBase}/api/dot-progress/projects/PROJECT_ID/comments" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"body":"COMMENT","requestId":"UNIQUE_REQUEST_ID"}'` },
+            { title: 'Preview user-provided JSON import; applying requires mode apply (admin session)', curl: `curl -s -X POST "${apiBase}/api/dot-progress/import" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/PROGRESS_PREVIEW_REQUEST.json\n# Body: {"mode":"preview","data":{"projects":[...]}}. Use the page to validate a local export before applying.` },
+            { title: 'Private decision records with versioned suggestions, comments and audit (admin session; never action authorization)', curl: `curl -s "${apiBase}/api/dot-progress/projects/PROJECT_ID/decisions" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Create an explicit decision question and recommendation; adoption starts off', curl: `curl -s -X POST "${apiBase}/api/dot-progress/projects/PROJECT_ID/decisions" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"question":"QUESTION","recommendation":"SUGGESTION","requestId":"UNIQUE_REQUEST_ID"}'` },
+            { title: 'Revise a decision; content changes invalidate prior adoption', curl: `curl -s -X PATCH "${apiBase}/api/dot-progress/projects/PROJECT_ID/decisions/DECISION_ID" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"version":1,"recommendation":"REVISED_SUGGESTION"}'` },
+            { title: 'Record adoption or withdrawal of the displayed recommendation version; no external action is executed', curl: `curl -s -X POST "${apiBase}/api/dot-progress/projects/PROJECT_ID/decisions/DECISION_ID/adoption" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"version":1,"recommendationVersion":1,"adopted":true}'` },
+            { title: 'Save an alternative; current-version comments require clarification before adoption', curl: `curl -s -X POST "${apiBase}/api/dot-progress/projects/PROJECT_ID/decisions/DECISION_ID/comments" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"version":1,"recommendationVersion":1,"body":"ALTERNATIVE","requestId":"UNIQUE_REQUEST_ID"}'` },
+            { title: 'Private project review journal: user-visible permission questions, decisions and important changes', curl: `curl -s "${apiBase}/api/dot-progress/review" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Append a sourced review record; no assistant internal memory is accessed', curl: `curl -s -X POST "${apiBase}/api/dot-progress/review" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"kind":"permission","title":"RECORD_TITLE","body":"ORIGINAL_WORDS","occurredAt":"2026-10-04","source":"VISIBLE_SOURCE","scope":"PROJECT_SCOPE","requestId":"UNIQUE_REQUEST_ID"}'` },
+            { title: 'Append an idempotent correction to a review record; original words are retained', curl: `curl -s -X POST "${apiBase}/api/dot-progress/review/REVIEW_ID/comments" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" -d '{"body":"CORRECTION","requestId":"UNIQUE_REQUEST_ID"}'` },
+            { title: 'Private work timeline: Taipei date overlap and exact project-label filters; newest sidebar order follows item time', curl: `curl -s "${apiBase}/api/dot-progress/timeline?date=2026-10-05&project=SYNTHETIC_PROJECT&order=newest&offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Record one verified interval with an optional explicit goal and implementation/validation/routine/waiting/blocked type; retries use the same requestId', curl: `curl -s -X POST "${apiBase}/api/dot-progress/timeline" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/SAFE_TIMELINE_ENTRY.json\n# Fields: requestId, startedAt (explicit null if unknown), endedAt (required known ISO timestamp with timezone), projectId (nullable), projectLabel, workType, goal (optional explicit objective), actions, result, blockers, nextStep, evidence (optional safe public links). No emails, credentials, capability links or private paths.` },
+            { title: 'Revise a work interval with its current version and a stable update requestId; prior versions remain in history', curl: `curl -s -X PATCH "${apiBase}/api/dot-progress/timeline/ENTRY_ID" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/SAFE_TIMELINE_UPDATE.json\n# Include version, a fresh update requestId and the changed safe fields (for example goal). Preserve the create requestId payload. A version conflict never overwrites a newer revision.` },
+            { title: 'Read retained work-interval revisions with explicit pagination (existing admin session only)', curl: `curl -s "${apiBase}/api/dot-progress/timeline/ENTRY_ID/history?offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Read the private planned schedule for one Taipei date; actual work history is separate', curl: `curl -s "${apiBase}/api/dot-progress/schedule?date=2040-07-19" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Read a Taipei calendar period without writing: Monday-start week or calendar month, with full source-day boards and matching row IDs', curl: `curl -s "${apiBase}/api/dot-progress/schedule-period?date=2040-07-19&view=week" --cookie /LOCAL/PORTAL_COOKIE_FILE\n# view: day/week/month. period.from is included; period.to is excluded. Keep schedule.date as the owner date; opening a period does not copy rows or change ownership. Edit via the existing daily board/version, never a combined period payload. Optional occurrences are read-only daily-rule projections with stable ownerDate/id and sourceDate/sourceRowId; first source-day occurrence keeps its original ID.` },
+            { title: 'Read actual intervals and known-endpoint milestones overlapping the same Taipei week/month; pagination and original records remain separate from plans', curl: `curl -s "${apiBase}/api/dot-progress/timeline?date=2040-07-19&view=month&offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE\n# view requires date; omitted view preserves legacy day filtering. Follow nextOffset; total counts actual records, not completed goals or assumed source capacity.` },
+            { title: 'Save planned goal rows, dates and order with optimistic version and an idempotent requestId; no timeline or push mutation', curl: `curl -s -X PUT "${apiBase}/api/dot-progress/schedule/2040-07-19" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/SAFE_SCHEDULE.json\n# Fields: version (0 for absent board), requestId, rows, optional rowOrder (saved-row or existing timeline IDs; omitted preserves order). Each row: id, projectId (nullable), projectLabel, goal, plannedStart/plannedEnd (both null or known ISO timestamps with timezone), status (planned/active/waiting/done), actualIds (existing timeline IDs), optional archived (true archives an existing row; preserve all other fields). Ordering changes only rowOrder, never promotes derived rows. Restore by omitting archived; Undo includes rows and rowOrder. Optional repeat: {frequency:"daily",from:"2040-07-20",until:null} requires planned status, both times null and empty actualIds. Up to 100 saved rules across all boards; one rule expands by Taipei civil dates without copying actual records. Keep retries exact; use a fresh requestId for changed content or Undo.` },
+            { title: 'Read retained private planned-schedule revisions; Undo saves a prior board with the current version and a fresh requestId', curl: `curl -s "${apiBase}/api/dot-progress/schedule/2040-07-19/history?offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Preview an explicitly selected historical schedule revision: exact added IDs, protected later edits and current version; no write', curl: `curl -s "${apiBase}/api/dot-progress/schedule/2040-07-19/recovery-preview?revision=SOURCE_VERSION" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Recover only owner-selected eligible derived rows as a new retained revision; preserve every other row and display order', curl: `curl -s -X POST "${apiBase}/api/dot-progress/schedule/2040-07-19/recovery" --cookie /LOCAL/PORTAL_COOKIE_FILE -H "Content-Type: application/json" --data-binary @/LOCAL/SAFE_SCHEDULE_RECOVERY.json\n# Fields: requestId, current version, sourceRevision (the reviewed historical version), removeIds (nonempty unique eligible IDs selected by the owner). The server rechecks complete later history and source-time actual snapshots. Any later row or actual change is protected; stale, incomplete or excessive history fails closed. No automatic cleanup, timeline/push changes or history deletion. Undo uses a fresh ordinary versioned PUT with the retained before rows and rowOrder.` }
+        ],
+        stray_map_web: [
+            { title: 'Read public Stray Map photo cards (anonymous, cursor pagination; positions are coarse and not map pins). All readers share one copy of the list: a first page is at most 30 seconds old, and the pages after it belong to the same copy for up to 2 minutes; X-Stray-Map-Age gives the age of a page in seconds. 400 INVALID_CURSOR: the query must be empty or one cursor from the previous page. 409 CURSOR_EXPIRED: start again from the first page. 429 TOO_MANY_REQUESTS, 503 SOURCE_BUSY or SOURCE_UNAVAILABLE: read again in a few seconds', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/cards"` },
+            { title: 'Submit Stray Map web feedback (anonymous write-only, bounded and rate-limited; category, message and unique id; reports are readable only by the existing Hub admin)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/feedback" -H "Content-Type: application/json" --data-binary @/LOCAL/OWN_FEEDBACK.json` },
+            { title: 'Mark an animal from the web as the Stray Map App does (anonymous; X-Device-Id is the browser\'s own random UUID and decides who may delete a record). Accept the current terms first (GET /terms, POST /terms/accept with termsVersion, guidelinesVersion and ageConfirmed:true); then POST /uploads (multipart field "file", one photo up to 12 MB) or POST /uploads/from-url ({"url"}: a public http(s) photo address this server downloads and turns into a JPEG), GET /animals/nearby, and POST /animals with the App\'s fields. A new record is public on the App and web maps at once; photos stay private until reviewed. 400 url_not_allowed: the address is private or not a normal web address. 429 carries retryAfterSeconds', curl: `curl -s -X POST "${apiBase}/api/aihankapps/stray-map/app/animals" -H "Content-Type: application/json" -H "X-Device-Id: $OWN_BROWSER_UUID" --data-binary @/LOCAL/OWN_ANIMAL.json` },
+            { title: 'Read animals marked by Stray Map users for a map area (anonymous; exact positions, as the App shows them; at most 1000 per area, partial:true when an area holds more), one animal\'s detail, and the records this browser marked (GET /me/animals with X-Device-Id); DELETE /animals/:id removes one of your own; POST /reports reports a record, photo or comment as the App does (targetType, targetId, reason, optional details; hidden only from the reporter\'s own device id)', curl: `curl -s "${apiBase}/api/aihankapps/stray-map/app/animals?west=121.4&south=24.9&east=121.7&north=25.2"` },
+        ],
+        aihankapps_hub: [
+            { title: 'Public Agent 動態 (no login; rebuilt from a whitelist of the hub snapshot: code names 總指揮 / Dot / Muse N, real platform names, listed tool names else 工具, statuses, links, per-hour counts and fixed-sentence events with names and numbers only; cached 60 s; page /AiHankApps/agents/)', curl: `curl -s "${apiBase}/api/aihankapps/agents/public"` },
+            { title: 'AiHankApps 管理中樞 page (existing admin portal session only; an anonymous browser is sent to sign in, a non-admin account gets 403)', curl: `curl -s "${apiBase}/AiHankApps/hub/" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Daily aggregates behind the hub: store report, portfolio traffic, EClawbot and 夢話夥伴 usage, EClaw payments, back-end uptime, the game-server/Wishlist counts and Stray Map retained-map snapshot an operator imported (external tips remain unconnected), and Railway service resources: traffic in/out, CPU, memory, space, deployments (admin session; read-only, counts only), plus inbox: the last 30 days of problem reports from every app (EClawbot, 詐騙帝國, portfolio beta feedback, 拾光AI雲端相簿 App/LINE) with their text, and the alert schedule\'s notes', curl: `curl -s "${apiBase}/api/aihankapps/hub/data" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Latest health check of each back-end the hub watches (checked by this server once a minute; admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/services" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Active hub alerts, each with its notification ID (the ID shown under every alert with a 複製 button), source, rule, raw values (basis) and times; every recent problem report is an alert (quote = the report\'s own words), triage = what the alert schedule decided (auto | human | done, note), ask = what Hank is asked to do (admin session, or the read-only hub reader key: Authorization: Bearer $AIHANKAPPS_HUB_READ_KEY)', curl: `curl -s "${apiBase}/api/aihankapps/hub/alerts" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Look up one alert by its notification ID, e.g. worker-bad-timehut-mcode.server_poll_failed; an older ID of the same alert type answers matchedBy:"type", a cleared one 404 with activeIds (admin session, or the read-only hub reader key: Authorization: Bearer $AIHANKAPPS_HUB_READ_KEY)', curl: `curl -s "${apiBase}/api/aihankapps/hub/alerts/NOTIFICATION_ID" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Mute an alert kind (以後略過類似警告): every alert of that type folds into one information item that stays on the page; the hub page\'s own write, admin session and same-origin only (not for the schedule\'s own asks or people\'s reports)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/hub/mutes" -H "Origin: ${apiBase}" -H "Content-Type: application/json" -d '{"type":"feedback-eclaw-health","label":"EClaw 被動健康檢查"}' --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Undo a mute: that alert kind is shown one by one again (admin session, same-origin only)', curl: `curl -s -X DELETE "${apiBase}/api/aihankapps/hub/mutes/feedback-eclaw-health" -H "Origin: ${apiBase}" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Timehut QA diagnostic state (administrator session; disabled in production)', curl: `curl -s "${apiBase}/api/debug/aihankapps-hub-qa" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Private Timehut review and batch history with a global comment cursor (batch=ID filters records; summary=1 omits cards and returns item counts; administrator session only)', curl: `curl -s "${apiBase}/api/aihankapps/hub/qa/timehut?after=0&summary=1" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Page through private cards in an active or archived Timehut review (administrator session; use nextOffset for the next page)', curl: `curl -s "${apiBase}/api/aihankapps/hub/qa/timehut/items?batch=BATCH_ID_FROM_REVIEW&offset=0" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Append feedback to an explicit active batch/revision (admin session, same-origin, globally unique UUID bound to batch; omitted batch means legacy01)', curl: `curl -s -X POST "${apiBase}/api/aihankapps/hub/qa/timehut/comments" -H "Origin: ${apiBase}" -H "Content-Type: application/json" --cookie /LOCAL/PORTAL_COOKIE_FILE -d '{"batch":"BATCH_ID_FROM_REVIEW","item":"01","revision":"FROM_REVIEW","requestId":"NEW_UUID","decision":"comment","body":"Your feedback"}'` },
+            { title: 'Private original operation GIF scoped to batch (admin session only, no storage credentials; omitted batch means legacy01)', curl: `curl -s "${apiBase}/api/aihankapps/hub/qa/timehut/media/01?batch=BATCH_ID_FROM_REVIEW" --cookie /LOCAL/PORTAL_COOKIE_FILE --output review.gif` },
+            { title: 'Account sign-ups per app: total, new in 7 and 30 days; status connected | not_connected | none (counts only, admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/accounts" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Whether the current session is an administrator who can open the hub (answers everyone with { admin: true|false } and nothing else)', curl: `curl -s "${apiBase}/api/aihankapps/hub/access" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
+            { title: 'Wishlist 聊聊代問 (relay) for agents, read-only: pending { pendingCount, needApproval, approvedWaitingSend, observedAt, stale, hasPending } (hasPending null = the count is stale or was never observed: report 無法確認, not 沒有待問) and rooms (code, item, status, step times, buyer questions, seller replies; no buyer identity or post link, and phone numbers and email addresses in the text are masked); ?limit=1-200, default 50 (hub agent passcode: Authorization: Bearer $HUB_PASSCODE, or the admin session)', curl: `curl -s "${apiBase}/api/aihankapps/hub/relay" -H "Authorization: Bearer $HUB_PASSCODE"` },
+            { title: 'Public operations data the hub also reads: worker status and the Wishlist listing summary', curl: `curl -s "${apiBase}/api/aihankapps/ops/latest"` },
+            { title: 'Public operations series (ids from /api/aihankapps/ops/catalog; step minute|hour|day|month)', curl: `curl -s "${apiBase}/api/aihankapps/ops/series?ids=wishlist.listed,cpu.total.core&step=hour"` }
+        ],
         messaging: [
             { title: 'Send private message (speakTo)', curl: `curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${deviceId}","entityId":${eId},"botSecret":"${botSecret}","message":"TEXT","state":"IDLE","speakTo":["TARGET_PUBLIC_CODE"]}'` },
             { title: 'Broadcast to all entities', curl: `curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${deviceId}","entityId":${eId},"botSecret":"${botSecret}","message":"TEXT","state":"IDLE","broadcast":true}'` }
@@ -2639,7 +2829,7 @@ function renderPublicPageShell(title, content, opts = {}) {
     ${publicCode && noteId ? `<div class="url-bar"><div class="url-bar-inner"><span class="url-bar-icon">🔗</span><span class="url-bar-text" id="page-url">https://eclawbot.com/p/${publicCode}/${noteId}</span><button class="url-bar-copy" id="copy-url-btn" onclick="copyPageUrl()">複製</button></div></div><script>function copyPageUrl(){var u=document.getElementById('page-url').textContent,b=document.getElementById('copy-url-btn');navigator.clipboard.writeText(u).then(function(){b.textContent='已複製 ✓';b.classList.add('copied');setTimeout(function(){b.textContent='複製';b.classList.remove('copied')},2000)}).catch(function(){var t=document.createElement('textarea');t.value=u;document.body.appendChild(t);t.select();document.execCommand('copy');document.body.removeChild(t);b.textContent='已複製 ✓';b.classList.add('copied');setTimeout(function(){b.textContent='複製';b.classList.remove('copied')},2000)})}<\/script>` : ''}
     <div class="page-content">${content}</div>
     ${footerInfo}
-    ${content.includes('data-eclaw-form') ? '<script src="/assets/eclaw-forms.js"><\/script>' : ''}
+    ${content.includes('data-eclaw-form') ? `<script src="${assetVersions.url('/assets/eclaw-forms.js')}"><\/script>` : ''}
     ${hasBlockedScripts(content) ? `<div class="script-consent" id="scriptConsent">
         <span class="script-consent-icon">⚠️</span>
         <div class="script-consent-text">
@@ -2653,7 +2843,7 @@ function renderPublicPageShell(title, content, opts = {}) {
         </div>
     </div>
     <script>function activateBlockedScripts(){var el=document.getElementById('eclaw-blocked-scripts');if(!el)return;try{var b=atob(el.dataset.scripts);var bytes=new Uint8Array(b.length);for(var i=0;i<b.length;i++)bytes[i]=b.charCodeAt(i);var scripts=JSON.parse(new TextDecoder().decode(bytes));var loaded=0,total=scripts.length;function next(){if(loaded>=total){document.getElementById('scriptConsent').remove();window.dispatchEvent(new Event('DOMContentLoaded', {bubbles:true,cancelable:true}));document.dispatchEvent(new Event('DOMContentLoaded', {bubbles:true,cancelable:true}));return}var s=scripts[loaded++];var tag=document.createElement('script');if(s.src){tag.src=s.src;tag.onload=tag.onerror=next;document.body.appendChild(tag)}else{tag.textContent=s.inline;document.body.appendChild(tag);next()}}next()}catch(e){console.error('[EClawbot] Script activation error:',e);document.getElementById('scriptConsent').remove()}}<\/script>` : ''}
-    ${inviteCta ? `<script src="/shared/i18n.js?v=${SCRIPT_VERSION}"><\/script>` : ''}
+    ${inviteCta ? `<script src="${assetVersions.url('/shared/i18n.js')}"><\/script>` : ''}
 </body>
 </html>`;
 }
@@ -4215,7 +4405,7 @@ app.get('/api/debug/info-integration-slide', async (req, res) => {
         const slideDir = path.join(__dirname, 'public', 'portal', 'assets', 'slides');
         const slidePath = path.join(slideDir, 'info-integration.html');
         const slideHtml = fs.existsSync(slidePath) ? fs.readFileSync(slidePath, 'utf8') : '';
-        const supported = ['Telegram', 'Railway', 'GitHub', 'MiniMax', 'Anthropic', 'OpenAI', 'Voyage'];
+        const supported = ['OpenClaw', 'Claude Code', 'Codex', 'Hermes', 'Blogger', 'DEV.to', 'Telegraph', 'Qiita', 'LinkedIn', 'Reddit', 'Tumblr', 'WeChat', 'MiniMax', 'Anthropic', 'OpenAI', 'Voyage'];
         const unsupported = [
             'Discord', 'Slack', 'Teams', 'LINE', 'WhatsApp',
             'GitLab', 'VS Code', 'JetBrains', 'Docker', 'Kubernetes',
@@ -4242,11 +4432,10 @@ app.get('/api/debug/info-integration-slide', async (req, res) => {
                     supportedIntegrationsPresent: supported.filter(name => slideHtml.includes(name)),
                     unsupportedClaimsPresent: unsupported.filter(name => slideHtml.includes(name)),
                     hasFakeScaleStats: /50\+|99\.9%|24\/7/.test(slideHtml),
-                    hasActualStats: /已上線 \/ 已接線整合/.test(slideHtml)
-                        && /公開 channel plugin/.test(slideHtml)
-                        && /2026-05/.test(slideHtml),
-                    hasAvailabilityDisclaimer: /僅列出已上線或已接線的整合能力/.test(slideHtml)
-                        && /未上線\/未實作項目不列為正式支援/.test(slideHtml),
+                    hasActualStats: /種機器人/.test(slideHtml)
+                        && /個發文平台/.test(slideHtml)
+                        && /家 AI 公司/.test(slideHtml),
+                    hasAvailabilityDisclaimer: /只列現在就能用的/.test(slideHtml),
                     hasDeadCompleteListCta: /查看完整整合列表/.test(slideHtml) || /href=["']#["']/.test(slideHtml),
                 },
                 screenshots: {
@@ -4933,9 +5122,9 @@ if (process.env.NODE_ENV !== 'test') setTimeout(() => inviteModule.initInviteDat
 const arenaModule = require('./interview-arena')({ serverLog, io, devices, saveDeviceData: db.saveDeviceData });
 app.use('/api/arena', arenaModule.router);
 // Serve arena public pages (no-cache to prevent CDN stale versions)
-app.get(['/arena', '/arena/index.html'], (_req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public/arena/index.html')); });
+app.get(['/arena', '/arena/index.html'], sendVersionedPage('arena/index.html'));
 app.get('/arena/exam.html', (_req, res) => { res.redirect(302, '/arena'); });
-app.get('/arena/exam/:examId', (_req, res) => { res.set('Cache-Control', 'no-cache'); res.sendFile(path.join(__dirname, 'public/arena/exam.html')); });
+app.get('/arena/exam/:examId', sendVersionedPage('arena/exam.html'));
 // Bot entry point: returns exam sessions with tokens + challenge configs
 app.get('/arena/test/:examId', async (req, res) => {
     try {
@@ -5711,6 +5900,61 @@ app.post('/api/free-bot-tos/agree', async (req, res) => {
 // ============================================
 const adminAuth = authModule.authMiddleware;
 const adminCheck = authModule.adminMiddleware;
+const fraudAppFeedbackRouters = fraudAppFeedbackModule.createRouters({
+    getPool: () => chatPool, isReady: () => persistenceReady,
+    authMiddleware: adminAuth, adminMiddleware: adminCheck,
+});
+fraudAppFeedbackSlot.intake = fraudAppFeedbackRouters.intake;
+fraudAppFeedbackSlot.admin = fraudAppFeedbackRouters.admin;
+strayMapFeedbackSlot.intake = strayMapFeedbackModule.createRouter({
+    getPool: () => chatPool, isReady: () => persistenceReady,
+});
+adminDemoRuntimeSlot.router = privateDemoRuntime.createRouter({
+    authMiddleware: adminAuth, adminMiddleware: adminCheck,
+    getPool: () => chatPool, isReady: () => persistenceReady,
+});
+const aihankappsHubRouters = aihankappsHub.createRouters({
+    authMiddleware: adminAuth, adminMiddleware: adminCheck,
+    getPool: () => chatPool, getAuthPool: () => authModule.pool, isReady: () => persistenceReady,
+    // Read-only key for GET /alerts and /alerts/<ID> (Hank, 2026-12-10); unset = administrator session only.
+    readKey: process.env.AIHANKAPPS_HUB_READ_KEY,
+    // 浪浪地圖照片審核 in the hub (Hank, 2026-12-13) signs its requests to the Stray Map App API with a key derived from this
+    // secret, so the hub needs no key of the App API's (「沒必要再額外多一把金鑰」); see aihankapps-hub-stray-map-review.js.
+    strayMapSigningSecret: process.env.JWT_SECRET,
+    // Same counting rule as /api/admin/stats: test devices are left out.
+    getDeviceStats: () => {
+        const stats = { devices: 0, entities: 0, boundEntities: 0 };
+        for (const [deviceId, device] of Object.entries(devices)) {
+            if (isTestDeviceCheck(deviceId, device)) continue;
+            stats.devices++;
+            for (const entity of Object.values(device.entities || {})) {
+                stats.entities++;
+                if (entity.isBound) stats.boundEntities++;
+            }
+        }
+        return stats;
+    },
+});
+aihankappsHubSlot.page = aihankappsHubRouters.page;
+app.use('/api/aihankapps/hub', aihankappsHubRouters.api);
+require('./aihankapps-hub-qa').mountDebug(app, { auth: adminAuth, admin: adminCheck, headers: aihankappsHub.privateHeaders, getPool: () => chatPool });
+// The hub checks every back-end's public health URL once a minute. AIHANKAPPS_HUB_COLLECTOR=0 serves the page without checking.
+if (process.env.AIHANKAPPS_HUB_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsHubRouters.probes.start();
+// AiHankApps 作品集 Discord community bot (aihankapps-discord.js): off without the AIHANKAPPS_DISCORD_BOT_TOKEN variable,
+// AIHANKAPPS_DISCORD=0 turns it off. The status answer is admin-only and carries no token or message text.
+const aihankappsDiscord = require('./aihankapps-discord').createBot({
+    token: process.env.AIHANKAPPS_DISCORD === '0' ? '' : (process.env.AIHANKAPPS_DISCORD_BOT_TOKEN || ''),
+    guildId: process.env.AIHANKAPPS_DISCORD_GUILD_ID || undefined,
+    getPool: () => chatPool, isReady: () => persistenceReady,
+});
+if (process.env.NODE_ENV !== 'test') aihankappsDiscord.start();
+app.get('/api/aihankapps/discord/status', adminAuth, adminCheck, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ success: true, ...aihankappsDiscord.status() });
+});
+app.use('/api/admin/paper-beta-feedback', require('./paper-beta-admin').createRouter(
+    () => chatPool, adminAuth, adminCheck
+));
 
 /**
  * GET /api/admin/ping
@@ -6259,40 +6503,53 @@ app.get('/api/admin/users', adminAuth, adminCheck, async (req, res) => {
 // GET /api/admin/bots - Official bot list (with auto-cleanup of stale assignments)
 app.get('/api/admin/bots', adminAuth, adminCheck, async (req, res) => {
     try {
+        // readOnly=1 preserves stored assignments and excludes credentials from SQL and JSON.
+        // /api/help NO-OP: optional mode on this existing admin endpoint; no new REST endpoint.
+        const readOnly = req.query.readOnly === '1';
+        if (readOnly) {
+            // Private snapshots must never be cached, including implicit HEAD and error responses.
+            // Append auth-related variants so upstream Vary fields remain intact.
+            res.set('Cache-Control', 'private, no-store');
+            res.vary('Cookie');
+            res.vary('Authorization');
+        }
+        const credentialColumns = readOnly ? '' : ', o.webhook_url, o.token';
         const pg = authModule.pool;
         const result = await pg.query(`
-            SELECT o.bot_id, o.bot_type, o.status, o.assigned_device_id, o.assigned_entity_id, o.assigned_at, o.created_at, o.display_name, o.webhook_url, o.token,
+            SELECT o.bot_id, o.bot_type, o.status, o.assigned_device_id, o.assigned_entity_id, o.assigned_at, o.created_at, o.display_name${credentialColumns},
                    u.email as assigned_user_email
             FROM official_bots o
             LEFT JOIN user_accounts u ON o.assigned_device_id = u.device_id
             ORDER BY o.bot_type, o.created_at ASC
         `);
 
-        // Auto-cleanup: detect stale "assigned" bots where entity is no longer bound
-        for (const r of result.rows) {
-            if (r.status === 'assigned' && r.assigned_device_id) {
-                const device = devices[r.assigned_device_id];
-                const eId = r.assigned_entity_id != null ? parseInt(r.assigned_entity_id) : null;
-                const entity = device?.entities?.[eId];
-                if (!entity || !entity.isBound) {
-                    console.log(`[Admin] Auto-cleanup stale bot ${r.bot_id}: device ${r.assigned_device_id} E${eId} no longer bound`);
-                    const bot = officialBots[r.bot_id];
-                    if (bot) {
-                        bot.status = 'available';
-                        bot.assigned_device_id = null;
-                        bot.assigned_entity_id = null;
-                        bot.assigned_at = null;
-                        if (usePostgreSQL) await db.saveOfficialBot(bot);
+        // Auto-cleanup is retained only for legacy callers, never for read-only snapshots.
+        if (!readOnly) {
+            for (const r of result.rows) {
+                if (r.status === 'assigned' && r.assigned_device_id) {
+                    const device = devices[r.assigned_device_id];
+                    const eId = r.assigned_entity_id != null ? parseInt(r.assigned_entity_id) : null;
+                    const entity = device?.entities?.[eId];
+                    if (!entity || !entity.isBound) {
+                        console.log(`[Admin] Auto-cleanup stale bot ${r.bot_id}: device ${r.assigned_device_id} E${eId} no longer bound`);
+                        const bot = officialBots[r.bot_id];
+                        if (bot) {
+                            bot.status = releasedOfficialBotStatus(bot);
+                            bot.assigned_device_id = null;
+                            bot.assigned_entity_id = null;
+                            bot.assigned_at = null;
+                            if (usePostgreSQL) await db.saveOfficialBot(bot);
+                        }
+                        const bindCacheKey = getBindingCacheKey(r.assigned_device_id, eId);
+                        delete officialBindingsCache[bindCacheKey];
+                        if (usePostgreSQL) await db.removeOfficialBinding(r.assigned_device_id, eId);
+                        // Update row for response
+                        r.status = bot ? bot.status : 'available';
+                        r.assigned_device_id = null;
+                        r.assigned_entity_id = null;
+                        r.assigned_at = null;
+                        r.assigned_user_email = null;
                     }
-                    const bindCacheKey = getBindingCacheKey(r.assigned_device_id, eId);
-                    delete officialBindingsCache[bindCacheKey];
-                    if (usePostgreSQL) await db.removeOfficialBinding(r.assigned_device_id, eId);
-                    // Update row for response
-                    r.status = 'available';
-                    r.assigned_device_id = null;
-                    r.assigned_entity_id = null;
-                    r.assigned_at = null;
-                    r.assigned_user_email = null;
                 }
             }
         }
@@ -6342,8 +6599,7 @@ app.get('/api/admin/bots', adminAuth, adminCheck, async (req, res) => {
                 return {
                     botId: r.bot_id,
                     displayName: r.display_name || null,
-                    webhookUrl: r.webhook_url || null,
-                    token: r.token || null,
+                    ...(!readOnly ? { webhookUrl: r.webhook_url || null, token: r.token || null } : {}),
                     botType: r.bot_type,
                     status: r.status,
                     assignedDeviceId: r.assigned_device_id,
@@ -7540,9 +7796,7 @@ if (_activityDecayInterval && typeof _activityDecayInterval.unref === 'function'
 // ROUTES
 // ============================================
 
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public/landing.html'));
-});
+app.get('/', sendVersionedPage('landing.html'));
 
 // Health check endpoint for Railway
 /**
@@ -9544,6 +9798,7 @@ app.get('/api/entities', async (req, res) => {
                     level: entity.level || 1,
                     publicCode: entity.publicCode || null,
                     bindingType: entity.bindingType || null,
+                    freeBotRetired: isRetiredFreeBotBinding(officialBindingsCache[getBindingCacheKey(deviceId, i)]),
                     channelAccountId: entity.channelAccountId || null,
                     channelProvider: (entity.bindingType === 'channel' && entity.channelAccountId)
                         ? (providerByAccountId.get(entity.channelAccountId) || null)
@@ -11886,7 +12141,7 @@ app.delete('/api/entity', async (req, res) => {
         const bot = officialBots[officialBinding.bot_id];
         if (bot) {
             if (bot.bot_type === 'personal') {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -11896,7 +12151,7 @@ app.delete('/api/entity', async (req, res) => {
                 delete officialBindingsCache[bindCacheKey];
                 const remainingBindings = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
                 if (remainingBindings.length === 0) {
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -12008,7 +12263,7 @@ app.delete('/api/device/entity', async (req, res) => {
         const bot = officialBots[officialBinding.bot_id];
         if (bot) {
             if (bot.bot_type === 'personal') {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -12019,7 +12274,7 @@ app.delete('/api/device/entity', async (req, res) => {
                 delete officialBindingsCache[bindCacheKey]; // remove first before counting
                 const remainingBindings = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
                 if (remainingBindings.length === 0) {
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -12423,13 +12678,13 @@ app.delete('/api/device/entity/:entityId/permanent', async (req, res) => {
             if (bot) {
                 if (bot.bot_type === 'free') {
                     // Release free bot back to available
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                 } else if (bot.bot_type === 'personal' && bot.assigned_device_id === deviceId) {
                     bot.assigned_entity_id = null;
                     bot.assigned_device_id = null;
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                 }
                 if (usePostgreSQL) await db.saveOfficialBot(bot);
             }
@@ -13318,6 +13573,25 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         return res.status(403).json({ success: false, message: "Invalid deviceSecret for this device" });
     }
 
+    // Older Dream Buddy clients send to /client/speak and poll chat history.
+    // Preserve that wire contract while routing only their marked slot-0 text
+    // requests to the same local queue. Other devices/entities keep this route.
+    const legacyDreamBuddy = (entityId === 0 || entityId === '0') && source === 'client' &&
+        /^dream-buddy-/.test(device.entities?.[0]?.appVersion || '');
+    if (legacyDreamBuddy && process.env.DREAM_BUDDY_AI_PROVIDER === 'local-minimax') {
+        if (typeof text !== 'string' || !text.trim() || text.length > 2000 ||
+            mediaType || mediaUrl || validatedAttachments) {
+            return res.status(400).json({ success: false, error: 'invalid_dream_buddy_message' });
+        }
+        req.body = { ...req.body, appId: 'dream-buddy', personaId: 'dream-buddy', message: text };
+        return appBotChatRateLimit(req, res, () => dreamBuddyInference.submit(req, res,
+            getPersona('dream-buddy', 'dream-buddy')));
+    }
+    if (legacyDreamBuddy && process.env.DREAM_BUDDY_AI_PROVIDER &&
+        !['local-minimax', 'official-bot'].includes(process.env.DREAM_BUDDY_AI_PROVIDER)) {
+        return res.status(503).json({ success: false, error: 'inference_configuration_invalid' });
+    }
+
     // Developer exemption: admin-owned devices with valid deviceSecret skip Gatekeeper First Lock
     const isDeveloper = deviceSecret && safeEqual(device.deviceSecret, deviceSecret) && developerDeviceIds.has(deviceId);
     if (deviceSecret) {
@@ -13671,6 +13945,8 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
                 // monitor doesn't page a benign timeout (card_52ee8e0c et al.).
                 console.log(`[Push] ⏳ Device ${deviceId} Entity ${eId}: push timeout — bot may reply async via /api/transform`);
                 serverLog('info', 'client_push', `Entity ${eId} push timeout (async-uncertain)`, { deviceId, entityId: eId, metadata: { webhookUrl: entity.webhook?.url } });
+            } else if (pushResult.reason === 'free_bot_retired') {
+                serverLog('info', 'client_push', `Entity ${eId} is on a retired free bot, nothing sent`, { deviceId, entityId: eId });
             } else {
                 console.warn(`[Push] ✗ Failed to push to Device ${deviceId} Entity ${eId}: ${pushResult.reason}`);
                 serverLog('warn', 'client_push', `Entity ${eId} push failed: ${pushResult.reason}`, { deviceId, entityId: eId, metadata: { webhookUrl: entity.webhook?.url } });
@@ -17437,12 +17713,19 @@ app.use('/api/debug', (req, res, next) => {
     }
     next();
 });
+app.use('/api/debug/dot-progress', require('./dot-progress').createDebugRouter(() => chatPool, authModule));
+app.use('/api/debug/paper-beta-feedback', require('./paper-beta-admin').createDebugRouter(
+    () => chatPool, authModule.authMiddleware, authModule.adminMiddleware));
+app.use('/api/debug/taaze-demo-share', taazeDemoRouters.debugRouter);
 
 /**
  * GET /api/debug/devices
  * Show all devices and their entities (for debugging).
  * Requires admin auth — never expose unauthenticated.
  */
+app.use('/api/debug/dream-buddy-ads', dreamBuddyAds.diagnostics);
+app.use('/api/debug/dream-buddy-inference', dreamBuddyInference.diagnostics);
+
 app.get('/api/debug/devices', (req, res) => {
     if (!verifyAdmin(req)) {
         return res.status(403).json({ success: false, error: 'Forbidden: admin token required' });
@@ -17746,6 +18029,10 @@ app.post('/api/admin/official-bot/register', async (req, res) => {
         return res.status(400).json({ success: false, error: 'botType must be "free" or "personal"' });
     }
 
+    if (officialBots[botId] && officialBots[botId].retirement_reason) {
+        return res.status(409).json({ success: false, error: 'This bot is retired. Clear its retirementReason first (PUT /api/admin/official-bot/:botId).' });
+    }
+
     // Generate botSecret if not provided
     const crypto = require('crypto');
     const effectiveBotSecret = botSecret || crypto.randomBytes(16).toString('hex');
@@ -17813,7 +18100,9 @@ app.put('/api/admin/official-bot/:botId', adminAuth, adminCheck, async (req, res
     if (webhookUrl) bot.webhook_url = webhookUrl;
     if (token) bot.token = token;
     if (sessionKeyTemplate !== undefined) bot.session_key_template = sessionKeyTemplate;
-    if (status && ['available', 'assigned', 'disabled'].includes(status)) bot.status = status;
+    // Back to 'available' only once the retirement reason is cleared, in this request or before it.
+    const staysRetired = retirementReason === undefined ? bot.retirement_reason : retirementReason;
+    if (status && ['available', 'assigned', 'disabled'].includes(status)) bot.status = staysRetired ? 'disabled' : status;
     if (setupUsername !== undefined) bot.setup_username = setupUsername || null;
     if (setupPassword !== undefined) bot.setup_password = setupPassword || null;
     if (displayName !== undefined) bot.display_name = displayName || null;
@@ -17961,7 +18250,7 @@ function evaluateOfficialBindingReuse(binding, device, entityId, opts = {}) {
     if (!bot) return { ...base, valid: false, reason: 'bot_missing' };
     if (requestedBotType && botType !== requestedBotType) return { ...base, valid: false, reason: 'bot_type_mismatch' };
     if (requestedBotId && botId !== requestedBotId) return { ...base, valid: false, reason: 'bound_to_different_bot' };
-    if (bot.status === 'disabled') return { ...base, valid: false, reason: 'bot_disabled' };
+    if (isOfficialBotOutOfService(bot)) return { ...base, valid: false, reason: 'bot_disabled' };
     if (!entity || !entity.isBound) return { ...base, valid: false, reason: 'entity_not_bound' };
     if (!entity.botSecret) return { ...base, valid: false, reason: 'entity_missing_bot_secret' };
     if (!entity.webhook) return { ...base, valid: false, reason: 'entity_missing_webhook' };
@@ -17996,7 +18285,7 @@ async function autoUnbindEntity(deviceId, eId, device) {
         // Release the bot back to pool
         const bot = officialBots[binding.bot_id];
         if (bot && bot.bot_type === 'personal') {
-            bot.status = 'available';
+            bot.status = releasedOfficialBotStatus(bot);
             bot.assigned_device_id = null;
             bot.assigned_entity_id = null;
             bot.assigned_at = null;
@@ -18006,7 +18295,7 @@ async function autoUnbindEntity(deviceId, eId, device) {
             delete officialBindingsCache[cacheKey];
             const remaining = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
             if (remaining.length === 0) {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -18043,13 +18332,14 @@ app.get('/api/official-borrow/status', async (req, res) => {
     }
 
     // Count free bots
-    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && b.status !== 'disabled');
+    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && !isOfficialBotOutOfService(b));
     const freeAvailable = freeBots.length > 0;
 
-    // Count available personal bots
+    // Count available personal bots (0 when the monthly plan is closed; see official-personal-borrow-flag.js)
+    const personalEnabled = personalBorrowFlag.isPersonalBorrowEnabled();
     const personalBots = Object.values(officialBots).filter(b => b.bot_type === 'personal');
-    const personalAvailable = personalBots.filter(b => b.status === 'available').length;
-    const personalTotal = personalBots.filter(b => b.status !== 'disabled').length;
+    const personalAvailable = personalEnabled ? personalBots.filter(b => b.status === 'available' && !isOfficialBotOutOfService(b)).length : 0;
+    const personalTotal = personalEnabled ? personalBots.filter(b => !isOfficialBotOutOfService(b)).length : 0;
 
     // Get bindings for this device
     let bindings = [];
@@ -18080,7 +18370,7 @@ app.get('/api/official-borrow/status', async (req, res) => {
             if (staleBinding) {
                 const bot = officialBots[staleBinding.bot_id];
                 if (bot && bot.bot_type === 'personal') {
-                    bot.status = 'available';
+                    bot.status = releasedOfficialBotStatus(bot);
                     bot.assigned_device_id = null;
                     bot.assigned_entity_id = null;
                     bot.assigned_at = null;
@@ -18102,7 +18392,7 @@ app.get('/api/official-borrow/status', async (req, res) => {
     res.json({
         success: true,
         free: { available: freeAvailable },
-        personal: { available: personalAvailable, total: personalTotal },
+        personal: { available: personalAvailable, total: personalTotal, enabled: personalEnabled },
         paidSlots: paidSlots,
         usedSlots: usedPersonalSlots,
         availableSlots: paidSlots - usedPersonalSlots,
@@ -18163,7 +18453,7 @@ app.get('/api/official-borrow/binding-status', async (req, res) => {
  * List available free bots with active binding counts for user selection.
  */
 app.get('/api/official-borrow/free-bots', (req, res) => {
-    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && b.status !== 'disabled');
+    const freeBots = Object.values(officialBots).filter(b => b.bot_type === 'free' && !isOfficialBotOutOfService(b));
 
     const bots = freeBots.map(bot => {
         // Count active bindings for this bot (only where entity is still bound)
@@ -18203,6 +18493,19 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
     const eId = parseInt(entityId);
     if (isNaN(eId) || eId < 0) {
         return res.status(400).json({ success: false, error: 'Invalid entityId' });
+    }
+
+    // Legacy Dream Buddy clients always call bind-free during connection.
+    // In local mode acknowledge their actual text provider without creating,
+    // replacing or claiming an official-bot binding. This also preserves the
+    // appVersion marker which the legacy speak adapter uses after registration.
+    const localDreamDevice = devices[deviceId];
+    if (process.env.DREAM_BUDDY_AI_PROVIDER === 'local-minimax' && eId === 0 &&
+        /^dream-buddy-/.test(localDreamDevice?.entities?.[0]?.appVersion || '')) {
+        if (!safeEqual(localDreamDevice.deviceSecret, deviceSecret)) {
+            return res.status(403).json({ success: false, error: 'invalid_device' });
+        }
+        return res.json({ success: true, entityId: 0, provider: 'local-minimax', bindingRequired: false });
     }
 
     try {
@@ -18265,6 +18568,24 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
         });
     }
 
+    // Find a free bot (user-selected or auto-assign). This comes before the override below: when there
+    // is nothing to bind, the entity and whatever is bound to it stay as they are.
+    let freeBot;
+    if (botId) {
+        freeBot = officialBots[botId];
+        if (!freeBot || freeBot.bot_type !== 'free') {
+            return res.status(400).json({ success: false, error: 'Invalid botId: not a free bot' });
+        }
+        if (isOfficialBotOutOfService(freeBot)) {
+            return res.status(400).json({ success: false, error: 'This bot is currently disabled', code: 'free_bot_retired' });
+        }
+    } else {
+        freeBot = Object.values(officialBots).find(b => b.bot_type === 'free' && !isOfficialBotOutOfService(b));
+    }
+    if (!freeBot) {
+        return res.status(404).json({ success: false, error: 'No free bot available' });
+    }
+
     // Override mode: auto-unbind if entity already has a binding
     const entity = device.entities[eId];
     if (entity && entity.isBound) {
@@ -18291,23 +18612,6 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
     });
     if (existingFreeBinding) {
         return res.status(400).json({ success: false, error: `每個裝置僅限借用一個免費版 (已綁定 Entity #${existingFreeBinding.entity_id})` });
-    }
-
-    // Find a free bot (user-selected or auto-assign)
-    let freeBot;
-    if (botId) {
-        freeBot = officialBots[botId];
-        if (!freeBot || freeBot.bot_type !== 'free') {
-            return res.status(400).json({ success: false, error: 'Invalid botId: not a free bot' });
-        }
-        if (freeBot.status === 'disabled') {
-            return res.status(400).json({ success: false, error: 'This bot is currently disabled' });
-        }
-    } else {
-        freeBot = Object.values(officialBots).find(b => b.bot_type === 'free' && b.status !== 'disabled');
-    }
-    if (!freeBot) {
-        return res.status(404).json({ success: false, error: 'No free bot available' });
     }
 
     // Handshake with an org/entity scoped session so a stale gateway session from
@@ -18424,6 +18728,7 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
 /**
  * POST /api/official-borrow/bind-personal
  * Bind a personal official bot to a device entity (requires subscription).
+ * Monthly plan closed by default (OFFICIAL_PERSONAL_BORROW_ENABLED): only an unused paid slot can still bind; else 410.
  * Body: { deviceId, deviceSecret, entityId }
  */
 app.post('/api/official-borrow/bind-personal', async (req, res) => {
@@ -18451,6 +18756,25 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
         return res.status(400).json({ success: false, error: 'Invalid entityId' });
     }
 
+    // Monthly plan closed: refuse before the override below unbinds anything, unless this device can
+    // still use a slot it already paid for (see official-personal-borrow-flag.js).
+    if (!personalBorrowFlag.isPersonalBorrowEnabled()) {
+        let reusableSlots = 0;
+        if (usePostgreSQL) {
+            const paidSlotsNow = await db.getPaidBorrowSlots(deviceId);
+            const personalKeys = Object.entries(officialBindingsCache).filter(([, b]) => {
+                if (b.device_id !== deviceId) return false;
+                const bot = officialBots[b.bot_id];
+                return bot && bot.bot_type === 'personal';
+            }).map(([key]) => key);
+            const freedByOverride = personalKeys.includes(getBindingCacheKey(deviceId, eId)) ? 1 : 0;
+            reusableSlots = paidSlotsNow - personalKeys.length + freedByOverride;
+        }
+        if (reusableSlots <= 0) {
+            return res.status(410).json(personalBorrowFlag.disabledPayload());
+        }
+    }
+
     // Override mode: auto-unbind if entity already has a binding
     const entity = device.entities[eId];
     if (entity && entity.isBound) {
@@ -18474,6 +18798,9 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
             // Has unused paid slot - bind without payment
             usedSlot = true;
             console.log(`[Borrow] Device ${deviceId} using paid slot (${currentPersonalBindings + 1}/${paidSlots})`);
+        } else if (!personalBorrowFlag.isPersonalBorrowEnabled()) {
+            // Monthly plan closed: only an already-paid, unused slot may still be used.
+            return res.status(410).json(personalBorrowFlag.disabledPayload());
         } else {
             // No available slots - payment required
             return res.status(402).json({
@@ -18487,7 +18814,7 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
     }
 
     // Find first available personal bot
-    const personalBot = Object.values(officialBots).find(b => b.bot_type === 'personal' && b.status === 'available');
+    const personalBot = Object.values(officialBots).find(b => b.bot_type === 'personal' && b.status === 'available' && !isOfficialBotOutOfService(b));
     if (!personalBot) {
         return res.status(404).json({ success: false, error: 'sold_out', message: 'No personal bots available' });
     }
@@ -18606,6 +18933,7 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
  * POST /api/official-borrow/add-paid-slot
  * Increment paid_borrow_slots for a device after successful payment.
  * Called by client after Google Play / TapPay payment completes.
+ * Returns 410 personal_borrow_disabled while the monthly plan is closed (OFFICIAL_PERSONAL_BORROW_ENABLED).
  * Body: { deviceId, deviceSecret }
  */
 app.post('/api/official-borrow/add-paid-slot', async (req, res) => {
@@ -18622,6 +18950,10 @@ app.post('/api/official-borrow/add-paid-slot', async (req, res) => {
 
     if (!usePostgreSQL) {
         return res.status(500).json({ success: false, error: 'Database not available' });
+    }
+
+    if (!personalBorrowFlag.isPersonalBorrowEnabled()) {
+        return res.status(410).json(personalBorrowFlag.disabledPayload());
     }
 
     const newSlotCount = await db.incrementPaidBorrowSlots(deviceId);
@@ -18687,7 +19019,7 @@ app.post('/api/official-borrow/unbind', async (req, res) => {
     const bot = officialBots[binding.bot_id];
     if (bot) {
         if (bot.bot_type === 'personal') {
-            bot.status = 'available';
+            bot.status = releasedOfficialBotStatus(bot);
             bot.assigned_device_id = null;
             bot.assigned_entity_id = null;
             bot.assigned_at = null;
@@ -18698,7 +19030,7 @@ app.post('/api/official-borrow/unbind', async (req, res) => {
             delete officialBindingsCache[cacheKey]; // remove first before counting
             const remainingBindings = Object.values(officialBindingsCache).filter(b => b.bot_id === bot.bot_id);
             if (remainingBindings.length === 0) {
-                bot.status = 'available';
+                bot.status = releasedOfficialBotStatus(bot);
                 bot.assigned_device_id = null;
                 bot.assigned_entity_id = null;
                 bot.assigned_at = null;
@@ -18833,6 +19165,10 @@ app.post('/api/entity/refresh', async (req, res) => {
         const bot = officialBots[binding.bot_id];
         if (!bot) {
             return res.status(404).json({ success: false, error: 'Official bot no longer exists', webhookBroken: true });
+        }
+
+        if (isRetiredFreeBotBinding(binding)) {
+            return res.json({ success: false, error: 'This free bot is no longer in service', code: 'free_bot_retired' });
         }
 
         // Personal bot: verify still assigned to this device
@@ -19912,8 +20248,17 @@ app.delete('/api/entity/queue', (req, res) => {
  * - Basic Auth goes in the HTTP upgrade headers
  * - Gateway Token + SETUP_PASSWORD go in the WebSocket connect message
  */
-const wsConnectionPool = new Map(); // wsUrl -> { ws, connected, reqId, pending, lastUsed, closeTimer }
+const wsConnectionPool = new Map(); // wsPoolKey() -> { key, wsUrl, ws, connected, reqId, pending, lastUsed, closeTimer }
 const WS_POOL_TTL = 120000; // 2 minutes idle before closing
+
+/**
+ * One pooled connection per address and connection settings. The settings are hashed, so
+ * neither the pool nor anything printed from it holds them. Never log the key.
+ */
+function wsPoolKey(wsUrl, token, setupUsername, setupPassword) {
+    const settings = JSON.stringify([token, setupUsername, setupPassword].map(v => v ?? null));
+    return `${wsUrl}#${crypto.createHash('sha256').update(settings).digest('hex')}`;
+}
 
 /**
  * Map HTTP /tools/invoke tool names to WebSocket method names.
@@ -19940,18 +20285,19 @@ function httpToWsUrl(httpUrl) {
  */
 async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
     const wsUrl = httpToWsUrl(httpUrl);
-    const existing = wsConnectionPool.get(wsUrl);
+    const key = wsPoolKey(wsUrl, token, setupUsername, setupPassword);
+    const existing = wsConnectionPool.get(key);
 
     if (existing && existing.ws.readyState === WebSocket.OPEN && existing.connected) {
         existing.lastUsed = Date.now();
         // Reset close timer
         if (existing.closeTimer) { clearTimeout(existing.closeTimer); }
-        existing.closeTimer = setTimeout(() => cleanupWsConnection(wsUrl), WS_POOL_TTL);
+        existing.closeTimer = setTimeout(() => cleanupWsConnection(existing), WS_POOL_TTL);
         return existing;
     }
 
     // Clean up stale connection if any
-    if (existing) { cleanupWsConnection(wsUrl); }
+    if (existing) { cleanupWsConnection(existing); }
 
     console.log(`[GatewayWS] Opening new connection to ${wsUrl}`);
 
@@ -19967,6 +20313,8 @@ async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
         });
 
         const conn = {
+            key,
+            wsUrl,
             ws,
             connected: false,
             reqId: 0,
@@ -20005,12 +20353,12 @@ async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
                         clearTimeout(connectTimeout);
                         if (msg.ok) {
                             conn.connected = true;
-                            conn.closeTimer = setTimeout(() => cleanupWsConnection(wsUrl), WS_POOL_TTL);
-                            wsConnectionPool.set(wsUrl, conn);
+                            conn.closeTimer = setTimeout(() => cleanupWsConnection(conn), WS_POOL_TTL);
+                            wsConnectionPool.set(key, conn);
 
                             // Set up persistent message handler
-                            ws.on('message', (d) => handleWsMessage(wsUrl, d));
-                            ws.on('close', () => { conn.connected = false; wsConnectionPool.delete(wsUrl); });
+                            ws.on('message', (d) => handleWsMessage(conn, d));
+                            ws.on('close', () => cleanupWsConnection(conn));
                             ws.on('error', (err) => { console.error(`[GatewayWS] Error on ${wsUrl}:`, err.message); });
 
                             console.log(`[GatewayWS] Connected to ${wsUrl}`);
@@ -20035,13 +20383,10 @@ async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
 /**
  * Handle incoming WebSocket messages (responses to our requests).
  */
-function handleWsMessage(wsUrl, data) {
+function handleWsMessage(conn, data) {
     try {
         const msg = JSON.parse(data.toString());
         if (msg.type !== 'res') return; // Ignore events
-
-        const conn = wsConnectionPool.get(wsUrl);
-        if (!conn) return;
 
         const pending = conn.pending.get(msg.id);
         if (!pending) return;
@@ -20054,11 +20399,13 @@ function handleWsMessage(wsUrl, data) {
 }
 
 /**
- * Clean up a WebSocket connection from the pool.
+ * Close one connection and forget it. Works on the connection itself, not on its key:
+ * a newer connection may already be in the pool under the same key and must stay.
  */
-function cleanupWsConnection(wsUrl) {
-    const conn = wsConnectionPool.get(wsUrl);
-    if (!conn) return;
+function cleanupWsConnection(conn) {
+    if (conn.closed) return;
+    conn.closed = true;
+    conn.connected = false;
     if (conn.closeTimer) clearTimeout(conn.closeTimer);
     // Reject all pending requests
     for (const [, p] of conn.pending) {
@@ -20067,8 +20414,8 @@ function cleanupWsConnection(wsUrl) {
     }
     conn.pending.clear();
     try { conn.ws.close(); } catch (e) { /* ignore */ }
-    wsConnectionPool.delete(wsUrl);
-    console.log(`[GatewayWS] Closed connection to ${wsUrl}`);
+    if (wsConnectionPool.get(conn.key) === conn) wsConnectionPool.delete(conn.key);
+    console.log(`[GatewayWS] Closed connection to ${conn.wsUrl}`);
 }
 
 /**
@@ -20499,30 +20846,8 @@ async function sendToSession(url, token, sessionKey, message, authOpts = {}, opt
     }
 }
 
-// ── Intent Keyword Cache ───────────────────────────────────────────────────
-// Loaded from ⚙️ api-intent-keywords mission note. TTL: 5 min.
-// Format: { category: { keywords: [...], intent: "name" }, ... }
-let _intentKwCache = null;
-let _intentKwCacheAt = 0;
-const INTENT_KW_TTL = 5 * 60 * 1000;
-
-async function loadIntentKeywords(deviceId) {
-    if (_intentKwCache && Date.now() - _intentKwCacheAt < INTENT_KW_TTL) return _intentKwCache;
-    try {
-        const pool = db._getPool();
-        if (!pool) return null;
-        const res = await pool.query('SELECT notes FROM mission_dashboard WHERE device_id = $1', [deviceId]);
-        if (!res.rows[0] || !res.rows[0].notes) return null;
-        const notes = res.rows[0].notes;
-        const kwNote = Array.isArray(notes) ? notes.find(n => n.title && n.title.includes('api-intent-keywords')) : null;
-        if (!kwNote) return null;
-        _intentKwCache = JSON.parse(kwNote.content);
-        _intentKwCacheAt = Date.now();
-        return _intentKwCache;
-    } catch (e) {
-        return null;
-    }
-}
+// ── Intent keywords (per device, remembered for 5 minutes) ─────────────────
+const loadIntentKeywords = require('./intent-keywords').createIntentKeywordLoader({ getPool: () => db._getPool() });
 
 function buildIntentApiHint(intent, apiBase, deviceId, entityId, botSecret) {
     switch (intent) {
@@ -20717,6 +21042,10 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
     let effectiveSessionKey = sessionKey;
     const bindCacheKey = getBindingCacheKey(deviceId, entity.entityId);
     const officialBinding = officialBindingsCache[bindCacheKey];
+    if (isRetiredFreeBotBinding(officialBinding)) {
+        // Its host is gone. chat.html tells the owner, so no error text goes on the entity.
+        return { pushed: false, reason: 'free_bot_retired' };
+    }
     if (officialBinding && officialBinding.session_key) {
         effectiveSessionKey = officialBinding.session_key;
     }
@@ -21389,6 +21718,11 @@ app.post('/api/feedback', async (req, res) => {
 
         if (!message || !message.trim()) {
             return res.status(400).json({ success: false, message: "Message is required" });
+        }
+
+        // Monthly official bot plan closed: no new "rental demand" requests (they raised a hub alert each time).
+        if (category === 'rental_demand' && !personalBorrowFlag.isPersonalBorrowEnabled()) {
+            return res.status(410).json(personalBorrowFlag.disabledPayload());
         }
 
         const trimmedMessage = message.trim();
@@ -22163,6 +22497,8 @@ passiveHealth.init({
     getChannelAccountById: db.getChannelAccountById,
     isReady: () => persistenceReady,
     selfBaseUrl: `http://localhost:${port}`,
+    // A push the callback accepted recently outweighs a failed /health probe.
+    getPushSnapshot: target => require('./channel-backpressure').getChannelBackpressureSnapshot(target),
     // Live-push the transient healthChecking flag so portal clients flip the
     // 健檢中 (health-checking) animation on/off in real time. Reuses the same
     // 'entity:update' Socket.IO room-per-device pattern as Discord/bot register.
@@ -23209,8 +23545,49 @@ app.post('/api/device/tts', async (req, res) => {
     });
 });
 
+// #484: cleanups run ~10 minutes after startup, then daily. A 24h-only interval may
+// never fire when deploys restart the server more often than once a day.
+const { scheduleDailyCleanup } = require('./retention-cleanup');
+
 // Prune old notifications daily
-setInterval(() => notifModule.pruneOldNotifications(), 24 * 60 * 60 * 1000).unref();
+scheduleDailyCleanup(() => {
+    notifModule.pruneOldNotifications()
+        .catch(err => console.error('[Retention] notification prune failed:', err.message));
+});
+
+// #476: daily retention cleanup (server_logs 90 days, usage_snapshots 30 days, batched)
+// #484: plus database over 80% of capacity -> oldest 20% of the same tables.
+// #491: capacity defaults to 5000 MB in code; DB_CAPACITY_BYTES only overrides.
+scheduleDailyCleanup(async () => {
+    const retention = require('./retention-cleanup');
+    try {
+        const counts = await retention.pruneOldRows(chatPool);
+        console.log('[Retention] pruned', counts);
+        // #888: old PNG/JPEG attachments of closed cards -> WebP, 50 per batch.
+        const converted = await retention.convertClosedTaskAttachments(chatPool, {
+            compressAttachment: require('./aihankapps-hub-tasks').compressAttachment,
+        });
+        console.log('[Retention] attachment webp conversion', {
+            converted: converted.converted, kept: converted.kept,
+            failed: converted.failed, savedBytes: converted.savedBytes,
+            batches: converted.batches,
+        });
+        const capacity = await retention.pruneIfOverCapacity(chatPool);
+        if (capacity.skipped === 'capacity_invalid') {
+            console.warn('[Retention] capacity check skipped: DB_CAPACITY_BYTES invalid, no rows deleted');
+        } else if (capacity.skipped === 'under_threshold') {
+            console.log('[Retention] capacity check ok', {
+                capacitySource: capacity.capacitySource,
+                capacityBytes: capacity.capacityBytes,
+                usage: capacity.usageBefore,
+            });
+        } else if (!capacity.skipped) {
+            console.log('[Retention] capacity pruned', capacity);
+        }
+    } catch (err) {
+        console.error('[Retention] prune failed:', err.message);
+    }
+});
 
 // ============================================
 // WEB PUSH NOTIFICATIONS (VAPID)
@@ -24731,7 +25108,8 @@ async function markMessagesAsRead(deviceId, entityId) {
 // GET /api/chat/history
 // Auth: deviceSecret OR botSecret (bot can only see messages for its own entity)
 app.get('/api/chat/history', async (req, res) => {
-    const { deviceId, deviceSecret, botSecret, limit = 500, before, since } = req.query;
+    const { deviceId, deviceSecret, botSecret } = require('./extract-creds')(req);
+    const { limit = 500, before, since } = req.query;
 
     if (!deviceId) {
         return res.status(400).json({ success: false, error: 'deviceId required' });
@@ -25805,6 +26183,25 @@ function authenticateDeviceOrBot({ deviceId, deviceSecret, botSecret, entityId }
 }
 
 app.use('/api/app-portfolio', appPortfolioCommunity.createRouter(() => chatPool));
+// Anonymous kids-app event measurement + src attribution (#383): POST /events
+// (strict field whitelist, UUID dedupe kept 7 days, daily aggregates) and
+// passcode-gated GET read-back (Railway variable AIHANKAPPS_KIDS_EVENTS_READ_KEY;
+// unset = no read access). pay_success counts are self-reported confirmations,
+// not verified payments. See backend/kids-events.js.
+app.use('/api/aihankapps/kids-events', require('./kids-events').createRouter(() => chatPool, {
+    readKey: process.env.AIHANKAPPS_KIDS_EVENTS_READ_KEY,
+}));
+// AiHankApps 營運數據 page (/AiHankApps/ops/): read API plus the collector that keeps a copy of the public
+// worker-monitor and Wishlist listing-report numbers. AIHANKAPPS_OPS_COLLECTOR=0 serves the API without collecting.
+app.use('/api/aihankapps/ops', aihankappsOps.createRouter(() => chatPool));
+if (process.env.AIHANKAPPS_OPS_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsOps.startCollector(() => chatPool);
+app.use('/api/dot-progress', require('./dot-progress').createRouter(() => chatPool, authModule));
+// 公開版 Agent 動態（Hank 2026-12-15）：作品集 /AiHankApps/agents/ 讀的公開唯讀端點，不用登入；照白名單從中樞那份快照重組，
+// 記憶體快取 60 秒（aihankapps-public-agents.js）。
+app.use('/api/aihankapps/agents', aihankappsPublicAgents.createRouter({ getPool: () => chatPool }));
+// 總電量歷史序列（看板 #229）：每 15 分鐘記一筆總電量%，保留 7 天，供兩處趨勢圖共用；AIHANKAPPS_BATTERY_HISTORY_COLLECTOR=0 只供 API、不記錄。
+if (process.env.AIHANKAPPS_BATTERY_HISTORY_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsPublicAgents.startBatteryHistoryRecorder(() => chatPool);
+app.use('/api/taaze-demo-share', taazeDemoRouters.adminRouter);
 
 /**
  * GET /api/analytics/site-pageviews
@@ -25978,6 +26375,9 @@ if (require.main === module) {
 
         // Initialize Flickr client
         flickr.initFlickr();
+        // Hub screenshots older than 3 days move from the database to Flickr
+        // (asked on every round: the database is usually still connecting at this point)
+        require('./hub-attachment-archive').startArchiver(chatPool, flickr, { ready: () => usePostgreSQL });
 
         // Start gRPC server on PORT+1
         try {

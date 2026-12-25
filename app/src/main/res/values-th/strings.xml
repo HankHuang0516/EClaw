@@ -481,7 +481,7 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="mission_template_loading">กำลังโหลดเทมเพลต…</string>
     <string name="mission_template_no_match">ไม่พบเทมเพลตที่ตรงกัน</string>
     <string name="mission_use_template">ใช้เทมเพลต</string>
-    <string name="mission_vars_local_only">⚠️ Stored on this device only, not synced</string>
+    <string name="mission_vars_local_only">⚠️ เก็บไว้ในอุปกรณ์นี้เท่านั้น ไม่ซิงค์</string>
     <string name="monthly_version">แพ็กเกจรายเดือน</string>
     <string name="monthly_version_desc">สภาพแวดล้อมคลาวด์เฉพาะ หน่วยความจำส่วนตัว\nข้อความไม่จำกัด \u2022 ออนไลน์ 24/7</string>
     <string name="monthly_version_discount_label">ส่วนลดช่วงเบต้า ระยะเวลาจำกัด</string>
@@ -788,7 +788,7 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="webhook_error_title">การแจ้งเตือนแบบพุชล้มเหลว</string>
     <string name="webhook_test_success">ทดสอบ Webhook ผ่าน! บอทพร้อมใช้งานแล้ว~</string>
     <string name="webhook_testing">กำลังทดสอบการเชื่อมต่อ Webhook เราจะแจ้งให้ทราบเมื่อพร้อม อย่าเพิ่งส่งข้อความนะ~</string>
-    <string name="widget_chat_hint">Tap to chat with entities...</string>
+    <string name="widget_chat_hint">แตะเพื่อคุยกับเอนทิตี...</string>
     <string name="xd_allowed_media">ประเภทสื่อที่อนุญาต</string>
     <string name="xd_blacklist">บัญชีดำ (รหัสสาธารณะ)</string>
     <string name="xd_codes_sep">รหัสสาธารณะคั่นด้วยเครื่องหมายจุลภาค</string>
@@ -830,14 +830,14 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">เพิ่ม %s ไปยังรายชื่อติดต่อของคุณ?</string>
     <string name="dialog_add_friend_title">Add Friend</string>
     <string name="dialog_agent_card_title">Agent Card — Entity #%d</string>
-    <string name="dialog_block_contact">Block %s? They will no longer be able to interact with you.</string>
+    <string name="dialog_block_contact">บล็อก %s หรือไม่? อีกฝ่ายจะติดต่อคุณไม่ได้อีก</string>
     <string name="dialog_block_title">Block</string>
     <string name="dialog_delete_agent_card">Delete Agent Card?</string>
-    <string name="dialog_delete_agent_card_message">This action cannot be undone.</string>
+    <string name="dialog_delete_agent_card_message">การดำเนินการนี้ย้อนกลับไม่ได้</string>
     <string name="dialog_unblock_title">Unblock</string>
     <string name="main_delete_failed_msg">Delete failed: %s</string>
     <string name="schedule_error_generic">Error: %s</string>
-    <string name="schedule_failed_to_load">Failed to load: %s</string>
+    <string name="schedule_failed_to_load">โหลดไม่สำเร็จ: %s</string>
     <string name="schedule_operation_failed">Operation failed</string>    <string name="close">ปิด</string>
     <string name="developer_section_title">นักพัฒนา</string>
     <string name="ecoin_unit">e-coin</string>

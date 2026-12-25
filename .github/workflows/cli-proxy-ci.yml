@@ -9,8 +9,9 @@ name: CLI-Proxy CI
 # cli-proxy PRs run the 21 existing unit tests as a PR gate.
 
 on:
+  # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - 'claude-cli-proxy/**'
       - '.github/workflows/cli-proxy-ci.yml'
@@ -19,6 +20,11 @@ on:
     paths:
       - 'claude-cli-proxy/**'
       - '.github/workflows/cli-proxy-ci.yml'
+
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
 
 jobs:
   unit:
@@ -39,5 +45,5 @@ jobs:
         working-directory: claude-cli-proxy
 
       - name: Run unittest suite
-        run: python -m unittest tests.test_repo_auth tests.test_multi_tenant -v
+        run: python -m unittest tests.test_repo_auth tests.test_multi_tenant tests.test_db_freshness tests.test_assistant_ro_sql -v
         working-directory: claude-cli-proxy

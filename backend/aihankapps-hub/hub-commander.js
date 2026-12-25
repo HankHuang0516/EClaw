@@ -1,0 +1,796 @@
+/* global document, window, fetch, navigator, URL */
+(function () {
+  'use strict';
+
+  // 總指揮席位區 (看板 #38): who sits in the commander seat, since when, recent handovers, the last 50
+  // commands and their results, and the master switch (administrator session only — the server refuses
+  // anyone else). Plain words only: no status codes or internal identity names on screen.
+  const endpoint = '/api/aihankapps/hub';
+
+  function node(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+  // #70 引用：沿用 EClaw 聊天 quoteToChat 的格式（📌 來源: 摘要），不貼全文；
+  // 穩定 ID 讓 Claude 憑 ID 用 API 查全文。複製失敗時把引用字串顯示出來手動複製。
+  const excerpt = text => { const t = String(text || '').replace(/\s+/g, ' ').trim();
+    return t.length > 60 ? t.slice(0, 60) + '…' : t; };
+  async function copyQuote(text, note) {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      note.textContent = '已複製引用：' + text;
+    } catch (_) { note.textContent = '沒辦法自動複製，請手動複製這串：' + text; }
+  }
+  // #83 任務卡引用：看板 #N／任務卡 #N 與裸 #N 都可點（對話最常見寫法）。
+  // 裸 #N 靠前後文排除非任務卡：前面貼著英數字（如 cw#61）或 Hank/PR/訊息/留言/cw
+  // 直接帶 # 時不算，後面接 % 或小數不算。有前綴的引用不受 guard 影響
+  // （「Hank 看板 #83」是合法引用）。
+  function taskRefs(text) {
+    const source = String(text || '');
+    const refs = [];
+    const pattern = /(?:看板|任務卡|任務|卡片|board)\s*#([1-9]\d{0,5})(?![\d%])(?!\.\d)|#([1-9]\d{0,5})(?![\d%])(?!\.\d)/gi;
+    let match;
+    while ((match = pattern.exec(source)) !== null) {
+      if (match[2] != null) {
+        const before = source.slice(Math.max(0, match.index - 16), match.index);
+        if (/[A-Za-z0-9]$/.test(before)) continue;
+        if (/(?:中樞訊息|訊息|留言|Hank|PR|cw)\s*$/i.test(before)) continue;
+      }
+      refs.push({ id: Number(match[1] || match[2]), index: match.index, length: match[0].length });
+    }
+    return refs;
+  }
+  // #70 草稿：身分隔離的分頁暫存（hub-drafts.js），驗證成功後才還原。
+  const drafts = window.HubDrafts;
+  const time = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
+  const stamp = value => (typeof value === 'number' && value > 0 ? time.format(new Date(value)) : '時間未確認');
+  const stateLabel = { queued: '排隊中', done: '完成', refused: '拒絕', failed: '失敗' };
+  function person(id) {
+    if (!id) return '空席（Claude 代行）';
+    if (id === 'admin') return '管理者';
+    if (id === 'console') return '管理控制台';
+    const match = /^muse-([1-9]\d?)$/.exec(id);
+    return match ? 'Muse ' + match[1] + ' 號' : 'Claude';
+  }
+  // Extra tokens in 億, e.g. 1200000000 → 「12 億」.
+  function extraLabel(value) {
+    if (typeof value !== 'number') return '';
+    const yi = value / 100000000;
+    return '，額外符元剩 ' + (Number.isInteger(yi) ? yi : yi.toFixed(1)) + ' 億';
+  }
+  // Plain-language command summary for audit (masked first), never raw JSON.
+  function maskText(text) {
+    return String(text)
+      .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[遮罩]')
+      .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]{8,}/gi, 'Bearer [遮罩]')
+      .replace(/\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}/g, 'Basic [遮罩]')
+      .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[遮罩]')
+      .replace(/\b(?:sk|rk|pk)_live_[A-Za-z0-9]{16,}\b/g, '[遮罩]')
+      .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[遮罩]')
+      .replace(/(["']?)([A-Za-z0-9_-]*?(?:password|token|secret|api_key|passcode))\1(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}\]]+)/gi,
+        (match, quote, name, separator, value) => {
+          // JSON spelling and prefixed names (access_token) mask too; a percentage is usage, not a secret.
+          if (/^\d+(?:\.\d+)?%$/.test(value.replace(/^["']|["']$/g, ''))) return match;
+          const masked = /^["']/.test(value) ? value[0] + '[遮罩]' + value[0] : '[遮罩]';
+          return quote + name + quote + separator + masked;
+        })
+      .replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}/g, '[遮罩]')
+      .replace(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[遮罩]')
+      .replace(/\b(?:sk-|gh[pousr]_|github_pat_|wmcp_)[A-Za-z0-9_-]+/g, '[遮罩]')
+      .replace(/[A-Za-z0-9_\-+/]{40,}={0,2}/g, '[遮罩]');
+  }
+  const clip = text => { const t = maskText(text || ''); return t.length > 120 ? t.slice(0, 120) + '…' : t; };
+  function argsSummary(command) {
+    const args = command.args || {};
+    switch (command.verb) {
+      case 'muse.send': return '傳給 ' + person(args.to) + '：' + clip(args.text);
+      case 'muse.wake': return '叫醒 ' + person(args.to);
+      case 'muse.status': return '看 ' + person(args.to) + '的狀態';
+      case 'dot.send': return '傳給 dot：' + clip(args.title);
+      case 'dot.result': return '看 dot 的結果';
+      case 'pace.report': return '看上架節奏報告';
+      case 'pace.kick': return '推一下上架節奏';
+      case 'verifier.latest': return '看最新核對摘要';
+      case 'console.pending': return '看所有 Muse 在等什麼';
+      case 'kids.deploy': return '部署兒童 App ' + (args.app || '');
+      case 'pr.merge': return '合併 ' + String(args.repo || '').split('/').pop() + ' PR ' + args.number;
+      case 'escalate': return '急件找 Claude：' + clip(args.text);
+      default: return '指令';
+    }
+  }
+
+  // 失權代號：401／對話 403 時遞增，作廢更早送出、晚到的舊請求（輪詢／送出／編輯），
+  // 它們回 200 也不得把已清掉的訊息寫回畫面。
+  let chatEpoch = 0;
+  // Hank #309 (看板 #445): the whole hub page redraws in the background
+  // (data refresh / alert change), which remounts this chat. Remember the
+  // reader's scroll across remounts at module level: a scrolled-up reader
+  // gets their exact position back (plus the new-message pill if messages
+  // arrived meanwhile); only a reader who was at the bottom follows.
+  let savedChatScroll = null; // { top, nearBottom, maxId }
+  async function api(path, body, method) {
+    const response = await fetch(endpoint + path, {
+      method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
+      ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    });
+    const data = await response.json().catch(() => null);
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403 && /^\/commander\/chat(\/|\?|$)/.test(path)) {
+      chatEpoch++;
+      if (!body && /^\/commander\/chat(\?|$)/.test(path)) drafts.forbidden('commander');
+    }
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
+    return data;
+  }
+
+  async function apiRaw(path, file) {
+    const response = await fetch(endpoint + path, { method: 'POST', credentials: 'same-origin',
+      cache: 'no-store', headers: { 'Content-Type': file.type }, body: file });
+    const data = await response.json().catch(() => null);
+    if (response.status === 401) { chatEpoch++; drafts.clear(); }
+    else if (response.status === 403) { chatEpoch++; document.dispatchEvent(new window.Event('hub-chat-forbidden')); }
+    if (!response.ok || !data || data.success !== true) {
+      const error = new Error('讀取失敗，請重新整理'); error.status = response.status; throw error;
+    }
+    return data;
+  }
+
+  // 在職總指揮每小時任務回報 (看板 #315, Hank #256; #473, Hank #321): the duty
+  // holder updates the hourly field via POST /commander/hourly — it no longer
+  // enters the commander chat. This block reads GET /commander/hourly (the stored
+  // field; legacy chat report only as pre-first-write fallback). Two fixed
+  // sections, order never swapped: Hank 交代事項 first,
+  // then 要問 Hank (「要問 Hank：無」 when there is nothing to ask). A report
+  // whose sections are reversed or missing is invalid and never rendered as if
+  // it were fine. Older than one hour is marked stale, never shown as latest.
+  function hourlyReport(messages, now) {
+    const reports = (messages || []).filter(m => m && typeof m.body === 'string' &&
+      m.body.trim().startsWith('【每小時回報】'));
+    if (!reports.length) return null;
+    const stampOf = m => (typeof m.updatedAt === 'number' ? m.updatedAt
+      : typeof m.createdAt === 'number' ? m.createdAt : 0);
+    const message = reports.reduce((a, b) => (stampOf(b) > stampOf(a)
+      || (stampOf(b) === stampOf(a) && (b.id || 0) > (a.id || 0)) ? b : a));
+    const lines = message.body.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const taskAt = lines.findIndex(line => /^Hank\s*交代(?:的)?事項\s*[：:]/.test(line));
+    const askAt = lines.findIndex(line => /^要問\s*Hank(?:\s*的問題)?\s*[：:]/.test(line));
+    if (taskAt < 0 || askAt < 0 || askAt < taskAt) return { message, valid: false };
+    const bullets = (from, to) => {
+      const items = [];
+      for (const line of lines.slice(from, to)) {
+        const text = line.replace(/^(?:Hank\s*交代(?:的)?事項|要問\s*Hank(?:\s*的問題)?)\s*[：:]\s*/, '');
+        if (!text || text === '無') continue;
+        const bullet = /^[-・•*]\s*(.+)$/.exec(text) || /^\d+[.、)]\s*(.+)$/.exec(text);
+        if (bullet) items.push(bullet[1].trim());
+        else if (items.length) items[items.length - 1] += text;
+        else items.push(text);
+      }
+      return items;
+    };
+    const holderMatch = /在職總指揮\s*[：:]?\s*([^\s｜|]+)/.exec(lines[0] || '');
+    // #473: staleness reads the field's updatedAt (chat fallback sets it too).
+    const at = typeof message.updatedAt === 'number' ? message.updatedAt
+      : typeof message.createdAt === 'number' ? message.createdAt : 0;
+    return {
+      message, valid: true, at,
+      holder: holderMatch ? holderMatch[1] : person(message.author),
+      tasks: bullets(taskAt, askAt),
+      questions: bullets(askAt, lines.length),
+      // #929 (Hank #423): whole-report character count against the 500 cap,
+      // counted the same way the server counts it (code points, trimmed).
+      length: [...message.body.trim()].length,
+      stale: at > 0 && (now || Date.now()) - at > 60 * 60 * 1000,
+    };
+  }
+  function mount(el) {
+    const section = node('section', 'commander-seat');
+    const heading = node('header', 'commander-head');
+    heading.append(node('h2', '', '總指揮席位'));
+    const status = node('p', 'commander-status', '正在讀取席位…');
+    status.setAttribute('role', 'status');
+    const history = node('ul', 'commander-history');
+    const stale = node('p', 'commander-stale');
+    const list = node('ol', 'commander-commands');
+    const more = node('button', 'btn commander-more', '看更多指令');
+    more.type = 'button';
+    more.hidden = true;
+    // 跟值班總指揮說 (#43): Hank talks to the duty muse here; Claude's notes are grey small text.
+    // Everything renders through textContent — message text is never HTML.
+    const chatBox = node('div', 'commander-chat');
+    const chatHead = node('div', 'commander-chat-head');
+    const chatTitle = node('h3', 'commander-chat-title', '跟值班總指揮說');
+    // Hank #104 (看板 #129): reset for the resizable chat box (handle below the list).
+    const chatResetSize = node('button', 'commander-chat-reset-size', '回復預設大小');
+    chatResetSize.type = 'button';
+    chatHead.append(chatTitle, chatResetSize);
+    const chatList = node('div', 'commander-chat-list');
+    chatList.setAttribute('aria-live', 'polite');
+    // Hank #102 (看板 #129): shown only when a new message arrives while the
+    // reader is scrolled up; clicking it is what scrolls to the bottom.
+    const chatNewBtn = node('button', 'commander-chat-new', '有新訊息 ↓');
+    chatNewBtn.type = 'button';
+    chatNewBtn.hidden = true;
+    // Hank #104: drag handle for the chat box itself — vertical drag resizes
+    // the message area height, the corner grip also resizes the box width.
+    const chatResize = node('div', 'commander-chat-resize');
+    chatResize.setAttribute('role', 'separator');
+    chatResize.setAttribute('aria-label', '拖曳調整對話框大小（上下調高度，右下角可調寬度，雙擊回復預設）');
+    chatResize.setAttribute('tabindex', '0');
+    const chatResizeGrip = node('span', 'commander-chat-resize-grip', '⠿');
+    chatResizeGrip.setAttribute('aria-hidden', 'true');
+    const chatResizeCorner = node('span', 'commander-chat-resize-corner', '◢');
+    chatResizeCorner.setAttribute('aria-hidden', 'true');
+    chatResize.append(chatResizeGrip, chatResizeCorner);
+    const chatNote = node('p', 'commander-chat-note');
+    chatNote.setAttribute('role', 'status');
+    const chatForm = node('div', 'commander-chat-form');
+    const chatInput = node('textarea', 'commander-chat-input');
+    chatInput.id = 'commander-chat-input';
+    drafts.bind(chatInput, 'commander-chat');
+    chatInput.setAttribute('rows', '2');
+    chatInput.setAttribute('maxlength', '2000');
+    chatInput.setAttribute('aria-label', '傳訊息給值班總指揮');
+    const chatSend = node('button', 'btn commander-chat-send', '送出');
+    chatSend.type = 'button';
+    chatForm.append(chatInput, chatSend);
+    // #442: structured quote — picking 引用 on a message arms quoteId for the
+    // next send; the bar shows author + excerpt and can be cancelled.
+    const chatQuoteBar = node('div', 'commander-chat-quote-bar');
+    chatQuoteBar.hidden = true;
+    const chatQuoteText = node('span', 'commander-chat-quote-bar-text');
+    const chatQuoteCancel = node('button', 'commander-chat-quote-cancel', '取消引用');
+    chatQuoteCancel.type = 'button';
+    chatQuoteBar.append(chatQuoteText, chatQuoteCancel);
+    let pendingQuote = null;
+    function setPendingQuote(quote) {
+      pendingQuote = quote;
+      chatQuoteBar.hidden = !quote;
+      if (quote) chatQuoteText.textContent = '引用 訊息 #' + quote.id + '・' +
+        chatAuthorLabel(quote.author) + '：' + excerpt(quote.body);
+    }
+    chatQuoteCancel.addEventListener('click', () => setPendingQuote(null));
+    // #243: shared add-photos picker (album/camera, file pick, drag-drop, paste).
+    const chatPhoto = window.HubPhoto.create({ maxBytes: 2 * 1024 * 1024, maxCount: 10 });
+    chatPhoto.bindPaste(chatInput);
+    chatBox.append(chatHead, chatList, chatNewBtn, chatResize, chatNote, chatQuoteBar, chatPhoto.el, chatForm);
+    // 在職總指揮每小時任務回報 (看板 #315): latest 【每小時回報】 chat message,
+    // rendered with textContent only — no links, no task-ref buttons, nothing
+    // for link enhancement to decorate.
+    const hourly = node('div', 'commander-hourly');
+    const hourlyTitle = node('h3', 'commander-hourly-title', '在職總指揮每小時任務回報');
+    const hourlyMeta = node('p', 'commander-hourly-meta', '正在讀取每小時回報…');
+    const hourlyBody = node('div', 'commander-hourly-body');
+    hourly.append(hourlyTitle, hourlyMeta, hourlyBody);
+    section.append(heading, status, hourly, chatBox, history, stale, list, more);
+    el.prepend(section);
+    const chatMessages = new Map();
+    let hourlyMessage = null; let hourlyError = null; let hourlyLoaded = false;
+    // Hank #102/#104 (看板 #129): scroll + size state. Near-bottom readers
+    // follow new messages; scrolled-up readers keep their exact scrollTop.
+    const nearBottom = () =>
+      chatList.scrollHeight - chatList.scrollTop - chatList.clientHeight <= 80;
+    function scrollChatBottom() {
+      chatList.scrollTop = chatList.scrollHeight;
+      chatNewBtn.hidden = true;
+    }
+    chatNewBtn.addEventListener('click', scrollChatBottom);
+    function rememberChatScroll() {
+      if (!chatMessages.size) return;
+      savedChatScroll = { top: chatList.scrollTop, nearBottom: nearBottom(),
+        maxId: Math.max(...chatMessages.keys()) };
+    }
+    chatList.addEventListener('scroll', () => {
+      if (nearBottom()) chatNewBtn.hidden = true;
+      rememberChatScroll();
+    });
+    // Resizable chat box: height (message area) + width (whole box), clamped
+    // inside the section/viewport, remembered in localStorage, resettable.
+    // Resizing never touches the draft, focus or scrollTop.
+    const sizeKey = 'hub-commander-chat-size';
+    const clampSize = (h, w) => {
+      const maxH = Math.max(220, Math.min(900, (window.innerHeight || 800) * 0.8));
+      const maxW = Math.max(260, section.clientWidth || window.innerWidth || 1280);
+      return {
+        h: h == null ? null : Math.round(Math.min(maxH, Math.max(180, h))),
+        w: w == null ? null : Math.round(Math.min(maxW, Math.max(260, w))),
+      };
+    };
+    let chatSize = { h: null, w: null };
+    function applyChatSize(save) {
+      const top = chatList.scrollTop;
+      if (!chatList.style) chatList.style = {};
+      if (!chatBox.style) chatBox.style = {};
+      chatList.style.height = chatSize.h == null ? '' : chatSize.h + 'px';
+      chatList.style.maxHeight = chatSize.h == null ? '' : 'none';
+      chatBox.style.width = chatSize.w == null ? '' : chatSize.w + 'px';
+      chatList.scrollTop = top;
+      if (save) {
+        try {
+          if (chatSize.h == null && chatSize.w == null) window.localStorage.removeItem(sizeKey);
+          else window.localStorage.setItem(sizeKey, JSON.stringify(chatSize));
+        } catch (_) { /* storage unavailable: size just is not remembered */ }
+      }
+    }
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(sizeKey) || 'null');
+      if (saved) chatSize = clampSize(
+        typeof saved.h === 'number' ? saved.h : null,
+        typeof saved.w === 'number' ? saved.w : null);
+    } catch (_) { /* no saved size */ }
+    applyChatSize(false);
+    function resetChatSize() { chatSize = { h: null, w: null }; applyChatSize(true); }
+    chatResetSize.addEventListener('click', resetChatSize);
+    chatResize.addEventListener('dblclick', resetChatSize);
+    chatResize.addEventListener('pointerdown', event => {
+      if (event.button != null && event.button !== 0) return;
+      const corner = event.target === chatResizeCorner;
+      const startX = event.clientX || 0;
+      const startY = event.clientY || 0;
+      const startH = chatSize.h != null ? chatSize.h : (chatList.clientHeight || 420);
+      const startW = chatSize.w != null ? chatSize.w : (chatBox.clientWidth || section.clientWidth || 600);
+      if (event.preventDefault) event.preventDefault();
+      const move = e => {
+        chatSize = clampSize(startH + ((e.clientY || 0) - startY),
+          corner ? startW + ((e.clientX || 0) - startX) : chatSize.w);
+        applyChatSize(false);
+      };
+      const up = () => {
+        if (document.removeEventListener) {
+          document.removeEventListener('pointermove', move);
+          document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', up);
+        }
+        applyChatSize(true);
+      };
+      if (document.addEventListener) {
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', up);
+        document.addEventListener('pointercancel', up);
+      }
+    });
+    chatResize.addEventListener('keydown', event => {
+      const step = event.shiftKey ? 40 : 16;
+      const curH = chatSize.h != null ? chatSize.h : (chatList.clientHeight || 420);
+      const curW = chatSize.w != null ? chatSize.w : (chatBox.clientWidth || 600);
+      if (event.key === 'ArrowDown') chatSize = clampSize(curH + step, chatSize.w);
+      else if (event.key === 'ArrowUp') chatSize = clampSize(curH - step, chatSize.w);
+      else if (event.key === 'ArrowRight') chatSize = clampSize(chatSize.h, curW + step);
+      else if (event.key === 'ArrowLeft') chatSize = clampSize(chatSize.h, curW - step);
+      else return;
+      if (event.preventDefault) event.preventDefault();
+      applyChatSize(true);
+    });
+    let chatSeq = 0;
+    let chatHolder = undefined; // undefined = not read yet; null = empty seat
+    let chatMe = 'hank';
+    let editingId = null;
+    // #482: reuse unchanged message DOM across polls so attached images are not
+    // re-created (and re-fetched) every 10s; signature covers edit/seen/quote.
+    const chatItemCache = new Map(); // id -> { sig, el }
+    let knownAppVersion = null;
+    // Chat requests carry the epoch they started in; a response from before a loss
+    // (epoch bumped by a 401/chat 403) is stale and dropped, never written back.
+    async function chatApi(path, body, method) {
+      const epoch = chatEpoch;
+      const data = await api(path, body, method);
+      if (epoch !== chatEpoch) { const error = new Error('stale'); error.stale = true; throw error; }
+      return data;
+    }
+
+    // #83：對話裡的任務卡引用變可點擊按鈕，開看板既有任務卡視窗（唯讀）；
+    // 其餘文字照舊 textContent，不經 HTML。
+    function richText(text) {
+      const source = String(text || '');
+      const parts = [];
+      let at = 0;
+      for (const ref of taskRefs(source)) {
+        if (ref.index > at) parts.push(node('span', '', source.slice(at, ref.index)));
+        const btn = node('button', 'commander-task-ref', source.slice(ref.index, ref.index + ref.length));
+        btn.type = 'button';
+        btn.title = '開啟看板 #' + ref.id + ' 任務卡';
+        btn.setAttribute('aria-label', btn.title);
+        btn.addEventListener('click', () => {
+          if (window.HubTasks && window.HubTasks.openTask) window.HubTasks.openTask(ref.id, btn);
+          else chatNote.textContent = '任務卡視窗目前打不開，請重新整理';
+        });
+        parts.push(btn);
+        at = ref.index + ref.length;
+      }
+      if (at < source.length) parts.push(node('span', '', source.slice(at)));
+      return parts;
+    }
+    function chatAuthorLabel(author) {
+      if (author === 'hank') return 'Hank';
+      if (author === 'commander') return 'Claude';
+      return '總指揮 ' + person(author);
+    }
+    function chatItem(message) {
+      const side = message.author === 'hank' ? 'is-hank'
+        : message.author === 'commander' ? 'is-claude' : 'is-holder';
+      const item = node('div', 'commander-chat-msg ' + side);
+      const meta = node('div', 'commander-chat-meta');
+      // Hank #102 (看板 #129): never a bare "#100" — that reads as task card
+      // #100. The label says 訊息 #100; body task refs (#100) stay clickable.
+      const idBtn = node('button', 'commander-chat-id', '訊息 #' + message.id);
+      idBtn.type = 'button';
+      idBtn.title = '複製引用（中樞訊息 #' + message.id + '），貼給 Claude 就能查這則';
+      idBtn.setAttribute('aria-label', idBtn.title);
+      idBtn.addEventListener('click', () =>
+        copyQuote('📌 中樞訊息 #' + message.id + ': ' + excerpt(message.body), chatNote));
+      meta.append(idBtn, node('span', '', chatAuthorLabel(message.author) + '・' + stamp(message.createdAt)));
+      item.append(meta);
+      if (editingId === message.id) {
+        const editor = node('textarea', 'commander-chat-input');
+        editor.id = 'commander-chat-edit-' + message.id;
+        drafts.bind(editor, 'commander-chat-edit-' + message.id, message.body);
+        editor.setAttribute('rows', '2');
+        editor.setAttribute('maxlength', '2000');
+        const save = node('button', 'btn commander-chat-save', '儲存');
+        save.type = 'button';
+        const cancel = node('button', 'btn commander-chat-cancel', '取消');
+        cancel.type = 'button';
+        save.addEventListener('click', async () => {
+          save.disabled = true;
+          try {
+            const data = await chatApi('/commander/chat/' + message.id, { body: editor.value }, 'PATCH');
+            chatMessages.set(data.message.id, data.message);
+            chatSeq = Math.max(chatSeq, data.message.seq);
+            editingId = null;
+            drafts.set('commander-chat-edit-' + message.id, '');
+            renderChat();
+          } catch (error) { if (!error || !error.stale) { chatNote.textContent = '修改失敗，請再試一次'; save.disabled = false; } }
+        });
+        cancel.addEventListener('click', () => { editingId = null;
+          drafts.set('commander-chat-edit-' + message.id, ''); renderChat(); });
+        const row = node('div', 'commander-chat-actions');
+        row.append(save, cancel);
+        item.append(editor, row);
+        return item;
+      }
+      // 12/20 (cost): the list shows a small preview (?size=thumb, ~1/10 of the bytes); tapping it opens the original in a new tab
+      if (message.image) {
+        const full = endpoint + '/commander/chat/' + message.id + '/image';
+        const link = node('a', 'commander-chat-image-link');
+        link.href = full; link.target = '_blank'; link.rel = 'noopener'; link.title = '點開看原圖';
+        const img = node('img', 'commander-chat-image'); img.src = full + '?size=thumb'; img.alt = '訊息附圖（點開看原圖）'; img.setAttribute('loading', 'lazy');
+        link.append(img); item.append(link);
+      }
+      if (message.quote) {
+        const quoteEl = node('div', 'commander-chat-quote');
+        quoteEl.append(node('span', 'commander-chat-quote-meta',
+          '引用 訊息 #' + message.quote.id + '・' + chatAuthorLabel(message.quote.author)));
+        quoteEl.append(node('span', 'commander-chat-quote-excerpt', message.quote.excerpt || ''));
+        item.append(quoteEl);
+      }
+      if (message.body) { const bodyEl = node('p', 'commander-chat-body'); bodyEl.append(...richText(message.body)); item.append(bodyEl); }
+      const foot = node('div', 'commander-chat-foot');
+      if (message.edited) {
+        const editedBtn = node('button', 'commander-chat-edited', '已編輯（看歷次版本）');
+        editedBtn.type = 'button';
+        const versionsBox = node('div', 'commander-chat-versions');
+        versionsBox.hidden = true;
+        editedBtn.addEventListener('click', async () => {
+          if (!versionsBox.hidden) { versionsBox.hidden = true; return; }
+          try {
+            const data = await chatApi('/commander/chat?history=' + message.id);
+            versionsBox.replaceChildren(...data.versions.map(v => {
+              const line = node('p', 'commander-chat-version', stamp(v.at) + '：');
+              line.append(...richText(v.body));
+              return line;
+            }));
+            versionsBox.hidden = false;
+          } catch (error) { if (!error || !error.stale) chatNote.textContent = '版本讀取失敗，請再試一次'; }
+        });
+        foot.append(editedBtn);
+        item.append(foot, versionsBox);
+      }
+      if (message.seen) foot.append(node('span', 'commander-chat-seen', '已讀'));
+      const quoteBtn = node('button', 'commander-chat-quote-btn', '引用');
+      quoteBtn.type = 'button';
+      quoteBtn.title = '引用這則訊息回覆';
+      quoteBtn.addEventListener('click', () => { setPendingQuote(message); chatInput.focus(); });
+      foot.append(quoteBtn);
+      if (message.author === chatMe) {
+        const editBtn = node('button', 'commander-chat-edit', '修改');
+        editBtn.type = 'button';
+        editBtn.addEventListener('click', () => { editingId = message.id; renderChat(); });
+        foot.append(editBtn);
+      }
+      if (foot.children.length && !message.edited) item.append(foot);
+      return item;
+    }
+
+    function renderHourly() {
+      if (hourlyError) {
+        hourlyMeta.textContent = '每小時回報讀取失敗（' + hourlyError + '），請重新整理；不是尚無回報';
+        hourlyBody.replaceChildren();
+        return;
+      }
+      const report = hourlyReport(hourlyMessage ? [hourlyMessage] : [], Date.now());
+      if (!report) {
+        hourlyMeta.textContent = hourlyLoaded ? '尚無每小時回報' : '正在讀取每小時回報…';
+        hourlyBody.replaceChildren();
+        return;
+      }
+      if (!report.valid) {
+        hourlyMeta.textContent = '最新一則每小時回報格式不正確（兩段順序須先 Hank 交代事項、後要問 Hank）';
+        hourlyBody.replaceChildren();
+        return;
+      }
+      hourlyMeta.textContent = '回報時間：' + stamp(report.at) + '｜在職總指揮：' + report.holder +
+        '｜字數 ' + report.length + '/500' +
+        (report.stale ? '｜上次回報 ' + stamp(report.at) + '，已超過 1 小時未更新' : '');
+      const sectionList = (label, items) => {
+        const wrap = node('div', 'commander-hourly-section');
+        wrap.append(node('p', 'commander-hourly-label', label + (items.length ? '：' : '：無')));
+        if (items.length) {
+          const ul = node('ul', 'commander-hourly-list');
+          ul.append(...items.map(item => node('li', '', item)));
+          wrap.append(ul);
+        }
+        return wrap;
+      };
+      hourlyBody.replaceChildren(
+        sectionList('Hank 交代事項', report.tasks),
+        sectionList('要問 Hank', report.questions));
+    }
+    function renderChat(force, opts) {
+      // #83 任務卡視窗開著時不重建對話列表：開啟按鈕、捲動位置與焦點都不丟，
+      // 新訊息等視窗關閉後下一輪輪詢再畫。失權清除（force）例外：舊訊息必須
+      // 立刻從畫面消失，不能因彈窗開著就留著（Dot 安全審必修）。
+      if (!force && window.HubTasks && window.HubTasks.isTaskOpen && window.HubTasks.isTaskOpen()) {
+        return;
+      }
+      // Hank #102 (看板 #129): rebuilding the list must not reset the Y
+      // scroll. Only stick to the bottom when the reader already was near
+      // it or just sent a message (opts.stick); otherwise restore
+      // scrollTop exactly and flag new arrivals. Hank #309 (看板 #445):
+      // first paint after a remount (background page redraw) is not an
+      // exception — restore the remembered position when the reader was
+      // scrolled up; only a first-ever paint (nothing remembered) or a
+      // reader who was at the bottom starts at the latest message.
+      const firstPaint = !chatList.children || chatList.children.length === 0;
+      const restore = firstPaint && savedChatScroll && !savedChatScroll.nearBottom;
+      const stick = force || (opts && opts.stick) ||
+        (firstPaint ? !restore : nearBottom());
+      const prevTop = restore ? savedChatScroll.top : chatList.scrollTop;
+      const ordered = [...chatMessages.values()].sort((a, b) => a.id - b.id);
+      if (force) chatItemCache.clear();
+      const live = new Set();
+      const items = ordered.map(message => {
+        live.add(message.id);
+        const sig = JSON.stringify([message.seq, message.editedAt, message.seen, message.body,
+          message.image && message.image.size, message.quote && message.quote.id,
+          editingId === message.id, chatMe]);
+        const hit = chatItemCache.get(message.id);
+        if (hit && hit.sig === sig) return hit.el;
+        const el = chatItem(message);
+        chatItemCache.set(message.id, { sig, el });
+        return el;
+      });
+      for (const id of [...chatItemCache.keys()]) if (!live.has(id)) chatItemCache.delete(id);
+      chatList.replaceChildren(...items);
+      if (!ordered.length) chatList.append(node('p', 'commander-empty', '還沒有訊息。'));
+      chatInput.setAttribute('placeholder', chatHolder === null
+        ? '目前空席，訊息會留給下一位值班' : '跟值班總指揮說…');
+      if (force) savedChatScroll = null; // auth loss: forget position too
+      if (stick) scrollChatBottom();
+      else {
+        chatList.scrollTop = prevTop;
+        const arrivedWhileAway = restore && ordered.length &&
+          ordered[ordered.length - 1].id > savedChatScroll.maxId;
+        if ((opts && opts.hasNew) || arrivedWhileAway) chatNewBtn.hidden = false;
+      }
+      rememberChatScroll();
+      renderHourly();
+    }
+    async function pollChat() {
+      if (disposed || document.visibilityState !== 'visible') return;
+      // Permission polling continues while editing (handover must be noticed); a successful
+      // poll just does not rebuild under the in-progress edit (typed text + focus survive).
+      try {
+        // Hank #358 (看板 #759): first load / reload (chatSeq 0) omits since so
+        // the server returns the latest 200; later polls send since for the
+        // incremental batch. Sending since=0 returned the oldest 200 and a
+        // reload landed on message #200.
+        const data = await chatApi(chatSeq > 0
+          ? '/commander/chat?since=' + chatSeq : '/commander/chat');
+        if (disposed) return;
+        // #482: server deployed a new version — refresh stale pages, but never
+        // while editing or with unsent input (keep old version so a later poll retries).
+        if (data.appVersion) {
+          if (knownAppVersion && data.appVersion !== knownAppVersion
+              && editingId === null && !chatInput.value.trim()) { window.location.reload(); return; }
+          if (!knownAppVersion) knownAppVersion = data.appVersion;
+        }
+        chatHolder = data.holder;
+        chatMe = data.me || chatMe;
+        drafts.verify(data.me, 'commander');
+        const knownMax = chatMessages.size ? Math.max(...chatMessages.keys()) : 0;
+        let hasNew = false;
+        for (const message of data.messages) {
+          if (message.id > knownMax && knownMax > 0) hasNew = true;
+          chatMessages.set(message.id, message);
+        }
+        chatSeq = Math.max(chatSeq, data.seq || 0);
+        if (editingId === null) renderChat(false, { hasNew });
+        else renderHourly();
+      } catch (error) {
+        if (error && (error.status === 401 || error.status === 403)) {
+          // Chat area lost (401 full clear / 403 area clear already ran in api()):
+          // drop loaded messages and any open editor at once, board area untouched.
+          // The task popup (opened from a chat reference) closes and empties too,
+          // and the redraw is forced so no old message stays behind it.
+          chatMessages.clear();
+          chatSeq = 0;
+          editingId = null;
+          if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+          renderChat(true);
+        }
+      }
+    }
+    // #243: photos are converted to JPEG <=2MB by HubPhoto before upload;
+    // the server still checks magic bytes and its own 3MB cap. Multiple
+    // photos go as consecutive image messages (text rides the first) so
+    // every photo is attached to a message and survives refresh. A failure
+    // keeps the text and the not-yet-sent photos for "重新傳送".
+    chatSend.addEventListener('click', async () => {
+      const body = chatInput.value.trim();
+      const ready = chatPhoto.ready();
+      if (chatPhoto.processing()) { chatNote.textContent = '照片還在處理中，處理好再送出'; return; }
+      if (!body && !ready.length) {
+        if (chatPhoto.failed().length) chatNote.textContent = '選的照片沒有準備好的，請看照片旁邊的說明或移除後重新選';
+        return;
+      }
+      const epoch = chatEpoch;
+      chatSend.disabled = true;
+      let sent = 0;
+      try {
+        if (!ready.length) {
+          const data = await chatApi('/commander/chat', pendingQuote ? { body, quoteId: pendingQuote.id } : { body });
+          if (epoch !== chatEpoch || disposed) return;
+          chatMessages.set(data.message.id, data.message);
+          chatSeq = Math.max(chatSeq, data.message.seq);
+        } else {
+          for (const [index, item] of ready.entries()) {
+            const data = await apiRaw('/commander/chat/image',
+              new Blob([JSON.stringify({ body: index === 0 ? body : '', type: 'image/jpeg', ...(index === 0 && pendingQuote ? { quoteId: pendingQuote.id } : {}) }) + '\n', item.blob],
+                { type: 'application/octet-stream' }));
+            if (epoch !== chatEpoch || disposed) return;
+            chatMessages.set(data.message.id, data.message);
+            chatSeq = Math.max(chatSeq, data.message.seq);
+            sent++;
+          }
+        }
+        chatInput.value = '';
+        drafts.set('commander-chat', '');
+        setPendingQuote(null);
+        chatPhoto.consume(sent);
+        chatNote.textContent = '已送出，約 1～3 分鐘內回覆';
+        renderChat(false, { stick: true }); // own send always goes to bottom
+      } catch (error) {
+        chatPhoto.consume(sent);
+        if (sent > 0) { chatInput.value = ''; drafts.set('commander-chat', ''); }
+        if (!error || !error.stale) chatNote.textContent = sent > 0
+          ? '已送出 ' + sent + ' 張，剩下的照片還在上面，按「送出」重新傳送'
+          : '送出失敗，文字和照片都還在，按「送出」重新傳送';
+      }
+      chatSend.disabled = false;
+    });
+    let disposed = false;
+    // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
+    // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
+    const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
+    document.addEventListener('hub-chat-forbidden', onForbidden);
+    const offClear = drafts.onClear ? drafts.onClear(() => {
+      chatEpoch++;
+      if (disposed) return;
+      chatMessages.clear();
+      chatSeq = 0;
+      editingId = null;
+      if (window.HubTasks && window.HubTasks.closeTask) window.HubTasks.closeTask();
+      renderChat(true);
+    }) : null;
+    let expanded = false;
+    const opened = new Set(); // command ids whose result the reader opened; re-rendering keeps them open
+
+    function commandItem(command) {
+      const item = node('li', 'commander-command is-' + command.state);
+      const head = node('div', 'commander-command-head');
+      head.append(
+        node('strong', '', '#' + command.id + ' ' + argsSummary(command)),
+        node('span', 'commander-state', stateLabel[command.state] || '未確認'),
+        node('span', 'commander-meta', person(command.by) + '・' + stamp(command.createdAt)),
+      );
+      item.append(head);
+      if (command.output) {
+        // Result output starts collapsed on phones so the board stays in view; tap to open.
+        const details = node('details', 'commander-output-wrap');
+        details.open = opened.has(command.id) || window.innerWidth > 640;
+        details.addEventListener('toggle', () => {
+          if (details.open) opened.add(command.id); else opened.delete(command.id);
+        });
+        details.append(node('summary', 'commander-output-toggle', '看結果'),
+          node('pre', 'commander-output', command.output));
+        item.append(details);
+      }
+      return item;
+    }
+
+    async function render() {
+      try {
+        const [{ seat }, { commands }] = await Promise.all([api('/seat'), api('/commands?recent=50')]);
+        if (disposed) return;
+        const who = seat.holder
+          ? '現任：總指揮 ' + person(seat.holder) + '，自 ' + stamp(seat.since) + '，由 ' + person(seat.by) + ' 交班'
+          : '空席（Claude 代行）';
+        const usage = seat.usage ? '；每週剩 ' + seat.usage.leftPct + '%' + extraLabel(seat.usage.extraLeft) : '';
+        status.textContent = who + usage + '。指令佇列：' + (seat.commandsEnabled ? '開' : '關（指令會被拒絕）');
+        const toggle = node('button', 'btn commander-switch', seat.commandsEnabled ? '關閉指令佇列' : '開啟指令佇列');
+        toggle.type = 'button';
+        toggle.addEventListener('click', async () => {
+          // Opening the queue lets the seat holder drive the Mac executor — confirm first.
+          if (!seat.commandsEnabled && !window.confirm('確定要開啟指令佇列？現任總指揮的指令會開始被執行。')) return;
+          toggle.disabled = true;
+          try { await api('/seat/switch', { enabled: !seat.commandsEnabled }); await render(); }
+          catch (_) { status.textContent = '總開關切換失敗（只有管理者能切）'; toggle.disabled = false; }
+        });
+        heading.replaceChildren(node('h2', '', '總指揮席位'), toggle);
+        history.replaceChildren(...(seat.history || []).map(entry => node('li', 'commander-history-item',
+          stamp(entry.at) + '：' + person(entry.from) + ' → ' + person(entry.to) +
+          '（' + person(entry.by) + ' 交班' + (entry.note ? '，' + entry.note : '') + '）')));
+        stale.textContent = seat.staleQueued > 0
+          ? '舊現任還在排隊的 ' + seat.staleQueued + ' 筆會由執行器拒絕。' : '';
+        const shown = expanded ? commands : commands.slice(0, 5);
+        list.replaceChildren(...shown.map(commandItem));
+        if (!commands.length) list.append(node('li', 'commander-empty', '還沒有指令紀錄。'));
+        more.hidden = expanded || commands.length <= 5;
+        more.textContent = '看更多指令（共 ' + commands.length + ' 筆）';
+      } catch (_) {
+        if (!disposed) status.textContent = '總指揮席位讀取失敗，請重新整理';
+      }
+    }
+    more.addEventListener('click', () => { expanded = true; render(); });
+    async function pollHourly() {
+      if (disposed || document.visibilityState !== 'visible') return;
+      try {
+        const data = await api('/commander/hourly');
+        if (disposed) return;
+        hourlyMessage = data.report || null; hourlyError = null; hourlyLoaded = true;
+      } catch (error) {
+        if (disposed) return;
+        hourlyError = error && error.status ? 'HTTP ' + error.status : '連線失敗';
+        hourlyLoaded = true;
+      }
+      renderHourly();
+    }
+    render();
+    pollHourly();
+    pollChat();
+    // Poll only while the page is visible; a background tab stays quiet.
+    const chatTimer = window.setInterval(() => { pollChat(); pollHourly(); }, 10000);
+    const onVisible = () => { if (document.visibilityState === 'visible') { pollChat(); pollHourly(); } };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      rememberChatScroll(); // #445: next mount restores the reader's place
+      disposed = true;
+      chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
+      if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
+      chatMessages.clear(); hourlyMessage = null; // 舊訊息不留在分頁記憶體
+      chatSeq = 0;
+      editingId = null;
+      opened.clear();
+      chatList.replaceChildren();
+      window.clearInterval(chatTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      section.remove();
+    };
+  }
+
+  window.HubCommander = { mount, taskRefs, hourlyReport };
+})();

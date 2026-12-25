@@ -193,7 +193,7 @@ async function run() {
     await new Promise(x => setTimeout(x, 300));
     // Now entity is back at slot ENTITY_CH — unbind it
     await del(`${API_BASE}/api/device/entity`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET, entityId: ENTITY_CH });
-    await del(`${API_BASE}/api/channel/register`, { channel_api_key: apiKey, channel_api_secret: apiSecret });
+    await del(`${API_BASE}/api/channel/register`, { channel_api_key: apiKey, channel_api_secret: apiSecret, callback_token: TOKEN });
     // Permanently delete test-created entity slots to restore device state
     await del(`${API_BASE}/api/device/entity/${ENTITY_CH}/permanent`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET });
     await del(`${API_BASE}/api/device/entity/${SWAP_WITH}/permanent`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET });

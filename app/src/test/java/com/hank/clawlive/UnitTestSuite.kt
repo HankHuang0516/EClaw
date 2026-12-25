@@ -37,6 +37,7 @@ import org.junit.runners.Suite
     SettingsManifestSyncTest::class,
     NeedYouIndicatorStaticTest::class,
     FcmChannelCreationTest::class,
-    KanbanDoneDeepLinkTest::class
+    KanbanDoneDeepLinkTest::class,
+    PersonalBorrowActionTest::class
 )
 class UnitTestSuite

@@ -25,7 +25,7 @@ window.AgentCardEditor = (function() {
     'use strict';
 
     function t(key, fallback) {
-        return (typeof i18n !== 'undefined' && i18n.t) ? i18n.t(key) : fallback;
+        return (typeof i18n !== 'undefined' && i18n.t) ? i18n.t(key, fallback) : fallback;
     }
     function esc(s) {
         var d = document.createElement('div');

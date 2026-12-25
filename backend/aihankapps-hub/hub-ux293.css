@@ -1,0 +1,22 @@
+.hub293-linkmeta{font-size:.78em;opacity:.75;white-space:nowrap}
+.hub293-linkmeta.is-warn{color:#b45309;font-weight:700}
+.hub293-copy{min-height:32px;margin-left:4px;padding:2px 8px;border-radius:999px;cursor:pointer}
+.hub293-broken{opacity:.6;text-decoration:line-through}
+.hub293-broken-note{color:#b91c1c;font-size:.85em}
+#hub293-toasts{position:fixed;right:16px;bottom:76px;z-index:9999;display:grid;gap:8px}
+.hub293-toast{background:#111827;color:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 4px 20px rgba(0,0,0,.3)}
+.hub293-toast button{margin-left:10px;min-height:36px}
+#hub293-progress{position:fixed;top:0;left:0;right:0;height:4px;z-index:10000;background:linear-gradient(90deg,#2563eb,#22c55e,#2563eb);background-size:200% 100%;animation:hub293slide 1s linear infinite}
+@keyframes hub293slide{to{background-position:-200% 0}}
+#hub293-panel{position:fixed;inset:auto 12px 76px 12px;max-height:75vh;overflow:auto;z-index:9998;background:Canvas;color:CanvasText;border:1px solid #8884;border-radius:16px;padding:16px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+#hub293-panel input{width:100%;min-height:48px;font-size:16px;margin:10px 0;box-sizing:border-box}
+#hub293-panel button{min-height:44px;margin:2px}
+.hub293-badge{background:#dc2626;color:#fff;border-radius:999px;padding:0 7px}
+#hub293-nav{display:none}
+@media(max-width:760px){
+ #hub293-nav{display:flex;flex-direction:row;flex-wrap:nowrap;position:fixed;left:0;right:0;bottom:0;z-index:9997;background:Canvas;border-top:1px solid #8884;padding-bottom:env(safe-area-inset-bottom)}
+ #hub293-nav a,#hub293-nav button{flex:1 1 0;min-width:0;min-height:56px;display:flex;align-items:center;justify-content:center;font-size:14px;color:inherit;background:none;border:0;text-decoration:none;white-space:nowrap;writing-mode:horizontal-tb;overflow:hidden}
+ body{padding-bottom:64px}
+}
+.hub293-skeleton{height:18px;margin:8px 0;border-radius:8px;background:linear-gradient(90deg,#8882,#8885,#8882);background-size:200% 100%;animation:hub293slide 1.2s linear infinite}
+.hub293-note{font-size:.82em;opacity:.75}

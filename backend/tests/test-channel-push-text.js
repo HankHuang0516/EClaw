@@ -172,7 +172,8 @@ async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
     }
     if (channelApiKey) {
       await api('DELETE', '/api/channel/register', {
-        channel_api_key: channelApiKey
+        channel_api_key: channelApiKey,
+        callback_token: 'test-push-text-token'
       });
       // Revoke the provisioned account
       await api('DELETE', `/api/channel/provision-device?deviceId=${DEVICE_ID}&deviceSecret=${DEVICE_SECRET}&channel_api_key=${channelApiKey}`);

@@ -106,8 +106,9 @@ async function checkAuth() {
         if (currentUser.language && typeof i18n !== 'undefined') {
             const local = localStorage.getItem('eclaw-language');
             if (!local && currentUser.language !== 'en') {
-                localStorage.setItem('eclaw-language', currentUser.language);
-                i18n.lang = currentUser.language;
+                const lang = I18n.matchLanguage(currentUser.language) || 'en';
+                localStorage.setItem('eclaw-language', lang);
+                i18n.lang = lang;
                 i18n.apply();
             }
         }
@@ -208,7 +209,7 @@ async function checkAuth() {
         const onLoginPage = typeof window !== 'undefined' && window.location
             && /(?:^|\/)index\.html$/.test(window.location.pathname || '');
         console.error('[Auth] checkAuth failed (auth), redirecting to login:', st || e.message || e);
-        if (!onLoginPage) window.location.href = 'index.html';
+        if (!onLoginPage) window.location.href = loginPageUrl((e && e.reason) || 'no_token');
         return null;
     }
 }

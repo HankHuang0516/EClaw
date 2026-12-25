@@ -3,7 +3,7 @@
  *
  * The wizard at /portal/onboarding/wizard.html is a questionnaire that collapses
  * a user's answers into one of 7 landing routes:
- *   try_free          → track1
+ *   try_free          → track1 (only offered while an official free bot is available)
  *   pay_premium       → track2
  *   byoc + openclaw   → track3
  *   byoc + claude     → track4
@@ -65,11 +65,11 @@ describe('Wizard routing + state', () => {
     const html = read('public/portal/onboarding/wizard.html');
 
     test('TRACK_ROUTES table includes all 7 destinations', () => {
-        expect(html).toMatch(/track1:\s*'\/portal\/plaza\.html\?tour=track1'/);
+        expect(html).toMatch(/track1:\s*'\/portal\/dashboard\.html#borrowCard'/);
         expect(html).toMatch(/track2:\s*'\/portal\/community\.html\?tour=track2#rental'/);
         expect(html).toMatch(/track3:\s*'\/portal\/settings\.html\?tour=track3[^']*'/);
-        expect(html).toMatch(/track4:\s*'\/portal\/env-vars\.html\?tour=track4'/);
-        expect(html).toMatch(/hermes:\s*'\/portal\/onboarding\/hermes-coming-soon\.html'/);
+        expect(html).toMatch(/track4:\s*'\/portal\/info\.html#channel-plugins\/claude-code-channel'/);
+        expect(html).toMatch(/hermes:\s*'\/portal\/info\.html#channel-plugins\/hermes-channel'/);
         expect(html).toMatch(/track6:\s*'\/arena\/\?tour=track6'/);
         expect(html).toMatch(/dashboard:\s*'\/portal\/dashboard\.html'/);
     });

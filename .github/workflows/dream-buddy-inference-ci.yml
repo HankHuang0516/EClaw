@@ -1,0 +1,42 @@
+name: Dream Buddy inference transactions
+on:
+  pull_request:
+    paths: ['backend/**', '.github/workflows/dream-buddy-inference-ci.yml']
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/dream-buddy-inference-ci.yml']
+permissions:
+  contents: read
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
+
+jobs:
+  postgres:
+    name: Dream Buddy inference PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: dream_buddy_inference_test_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      DREAM_BUDDY_TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/dream_buddy_inference_test_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - run: npx jest --runInBand tests/jest/dream-buddy-inference.postgres.test.js tests/jest/dream-buddy-minimax-worker.test.js
+        working-directory: backend

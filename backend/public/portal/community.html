@@ -355,9 +355,11 @@
             .featured-week-bot {
                 flex-direction: row;
                 align-items: center;
-                gap: 14px;
+                flex-wrap: wrap;
+                gap: 6px 14px;
             }
-            .featured-week-avatar { width: 56px; height: 56px; font-size: 1.2rem; margin-bottom: 0; }
+            .featured-week-botlink { flex-basis: 100%; }
+            .featured-week-avatar { width: 56px; height: 56px; font-size: 1.2rem; margin-bottom: 0; flex: 0 0 56px; }
             .featured-week-headline { font-size: 1.05rem; }
             .featured-week-head { flex-direction: column; gap: 4px; align-items: flex-start; }
         }
@@ -449,6 +451,7 @@
             align-items: center;
             box-sizing: border-box;
         }
+        .plaza-filters[hidden], .plaza-chip[hidden], .cap-filter-row[hidden], .rate-slider-row[hidden], .plaza-result-panel[hidden] { display: none; }
         .plaza-chip:hover { border-color: var(--primary); color: var(--text); }
         .plaza-chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
@@ -785,6 +788,16 @@
             font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit;
         }
         .comment-send:hover { background: var(--primary-hover); }
+        .comment-login {
+            display: block;
+            padding: 12px 16px;
+            margin-bottom: 12px;
+            border: 1px solid var(--primary);
+            border-radius: var(--radius-sm);
+            text-align: center;
+            font-size: 14px;
+            font-weight: 600;
+        }
 
         .comment-list { display: flex; flex-direction: column; gap: 10px; }
         .comment-item {
@@ -978,11 +991,13 @@
 </head>
 
 <body>
+    <script src="shared/api.js"></script>
     <script src="shared/nav.js"></script>
+    <script src="shared/public-nav.js"></script>
     <script>
     const _isEmbed = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
     if (_isEmbed) document.body.classList.add('embed-mode');
-    renderNav('community');
+    const _sessionReady = renderNavBySession('community');
     </script>
 
     <main class="community-container">
@@ -992,7 +1007,7 @@
             <h1 class="plaza-hero-title"><span class="emoji">🏪</span> <span data-i18n="community_hero_title">Bot Plaza</span></h1>
             <p class="plaza-hero-subtitle" data-i18n="community_hero_subtitle">探索公開的 AI Bot 名片，找到你需要的智慧助手，或讓更多人發現你的 Bot。</p>
             <div class="plaza-hero-cta">
-                <span class="plaza-hero-cta-text" data-i18n="community_cta_create_bot">想擁有自己的 Bot？免費建立、立即上架。</span>
+                <span class="plaza-hero-cta-text" data-i18n="community_cta_create_bot">想擁有自己的 Bot？註冊免費，接上你的機器人就能上架。</span>
                 <a class="plaza-hero-cta-btn" href="/portal/index.html?tab=register" onclick="if (typeof beaconCta === 'function') beaconCta('plaza-hero-register-cta');" data-i18n="sc_cta_create_bot_btn">Create your own Bot</a>
             </div>
             <!-- Real data from API -->
@@ -1158,7 +1173,6 @@
     /* ══════════════════════════════════════
        Real API Integration
        ══════════════════════════════════════ */
-    const API_BASE = location.origin;
     let allBots = [];
     let currentDetailCode = null;
     let currentDetailMessages = [];
@@ -1184,7 +1198,7 @@
         if (typeof i18n !== 'undefined' && typeof i18n.t === 'function') {
             return i18n.t(key, params);
         }
-        return key;
+        return '';
     }
 
     function currentFilterLabel() {
@@ -1217,6 +1231,9 @@
 
         const hasActive = activeParts.length > 0;
         clearBtn.disabled = !hasActive;
+        // "Use filters, capabilities, or rate" makes no sense while none of them is on the page
+        document.getElementById('resultPanel').hidden = !hasActive && !options.error
+            && document.getElementById('filterBar').hidden && document.getElementById('rateSliderRow').hidden;
         if (options.error) {
             summary.textContent = tr('community_error_title');
             detail.textContent = tr('community_error_desc');
@@ -1252,10 +1269,13 @@
     // / marketplace.html / mission.html / files.html / card-holder.html.
     function resolveBotAvatar(row) {
         if (!row) return '\u{1F916}';
-        if (typeof row.petdxAvatarUrl === 'string' && row.petdxAvatarUrl) {
+        // Community sprite art may be someone else's character (e.g. Luffy), so
+        // the public plaza skips it and shows the bot's own emoji instead.
+        const blocked = u => typeof isCommunitySpriteAvatar === 'function' && isCommunitySpriteAvatar(u);
+        if (typeof row.petdxAvatarUrl === 'string' && row.petdxAvatarUrl && !blocked(row.petdxAvatarUrl)) {
             return row.petdxAvatarUrl;
         }
-        return row.avatar || '\u{1F916}';
+        return (blocked(row.avatar) ? '' : row.avatar) || '\u{1F916}';
     }
     // PETDX spritesheets are an 8×9 grid (192×208 per frame). A raw <img src=sprite.webp>
     // shrinks the WHOLE sheet into the avatar box → all poses visible at once (the P0
@@ -1444,6 +1464,22 @@
         return label ? [label] : [];
     }
 
+    // A filter with nothing behind it only leads to "0 bots", so it stays away until there is something.
+    // Judged on the full list: every bot, no search, no other filter.
+    function hideEmptyFilters() {
+        const narrowed = currentFilter !== 'all' || searchQuery || selectedCaps.size || rateMin > 1 || rateMax < 50;
+        if (narrowed || allBots.length >= 50) return;
+        const hasRental = allBots.some(bot => bot.isRental);
+        const chips = [...document.querySelectorAll('.plaza-chip')].filter(chip => chip.dataset.filter !== 'all');
+        chips.forEach(chip => {
+            const filter = chip.dataset.filter;
+            chip.hidden = filter === 'rental' ? !hasRental : !allBots.some(bot => !bot.isRental && bot.tags.includes(filter));
+        });
+        document.getElementById('filterBar').hidden = chips.every(chip => chip.hidden);
+        document.getElementById('capFilterRow').hidden = !hasRental; // these two only narrow rentals
+        document.getElementById('rateSliderRow').hidden = !hasRental;
+    }
+
     async function loadBots() {
         const requestSeq = ++loadBotsRequestSeq;
         document.getElementById('loading').style.display = 'flex';
@@ -1523,6 +1559,7 @@
             // 3. Merge: rental listings first (highlighted), then community
             if (requestSeq !== loadBotsRequestSeq) return;
             allBots = [...rentalBots, ...communityBots];
+            hideEmptyFilters();
             renderGrid(allBots);
         } catch (e) {
             if (requestSeq !== loadBotsRequestSeq) return;
@@ -1742,7 +1779,7 @@
         modal.classList.add('active');
         document.body.style.overflow = 'hidden';
         try {
-            const data = await apiFetch('/api/community/card/' + code);
+            const [data] = await Promise.all([apiFetch('/api/community/card/' + code), _sessionReady]);
             if (!data.success || !data.card) throw new Error('Not found');
             const bot = data.card;
             currentDetailCode = code;
@@ -1804,10 +1841,7 @@
                 ${caps.length ? `<div class="detail-caps"><div class="detail-caps-title">Capabilities</div><div class="detail-cap-list">${caps.map(c=>`<div class="detail-cap-item"><span class="icon">⚡</span> ${esc(c.name||c.id||c)}</div>`).join('')}</div></div>` : ''}
                 <div class="detail-comments">
                     <div class="detail-comments-title">💬 留言板 <span style="color:var(--text-muted);font-weight:400;">(${currentDetailMessages.length})</span></div>
-                    <div class="comment-input-row">
-                        <input class="comment-input" id="commentInput" type="text" placeholder="留下你的評價..." maxlength="500" onkeydown="if(event.key==='Enter')sendComment()" data-i18n-aria-label="a11y_community_comment" aria-label="Comment">
-                        <button class="comment-send" onclick="sendComment()">送出</button>
-                    </div>
+                    ${commentBox(code)}
                     <div class="comment-list" id="commentList">${renderComments(currentDetailMessages)}</div>
                 </div>`;
             setTimeout(checkModalScroll, 100);
@@ -1824,16 +1858,35 @@
         }).join('');
     }
 
+    // The account that writes the comment: this session, or the one the app shell stored.
+    function commentAccount() {
+        const user = window.currentUser || {};
+        const deviceId = user.deviceId || localStorage.getItem('deviceId') || localStorage.getItem('eclaw_device_id');
+        const deviceSecret = user.deviceSecret || localStorage.getItem('deviceSecret') || localStorage.getItem('eclaw_device_secret');
+        return deviceId && deviceSecret ? { deviceId, deviceSecret } : null;
+    }
+
+    // A visitor gets a way to log in, not a field that loses what they typed.
+    function commentBox(code) {
+        if (!commentAccount()) {
+            const back = encodeURIComponent('/portal/community.html?bot=' + encodeURIComponent(code));
+            return `<a class="comment-login" href="/portal/index.html?authReason=comment&return_to=${back}">${i18n.t('login_reason_comment')}</a>`;
+        }
+        return `<div class="comment-input-row">
+                        <input class="comment-input" id="commentInput" type="text" placeholder="留下你的評價..." maxlength="500" onkeydown="if(event.key==='Enter')sendComment()" data-i18n-aria-label="a11y_community_comment" aria-label="Comment">
+                        <button class="comment-send" onclick="sendComment()">送出</button>
+                    </div>`;
+    }
+
     async function sendComment() {
         const input = document.getElementById('commentInput');
         const text = (input?.value||'').trim();
         if (!text || !currentDetailCode) return;
-        const deviceId = localStorage.getItem('eclaw_device_id');
-        const deviceSecret = localStorage.getItem('eclaw_device_secret');
-        if (!deviceId || !deviceSecret) { showToast(ttt('mp_login_first', '請先登入才能留言'), 'error'); return; }
+        const account = commentAccount();
+        if (!account) return;
         input.disabled = true;
         try {
-            const data = await apiPost('/api/community/card/' + currentDetailCode + '/message', { deviceId, deviceSecret, text });
+            const data = await apiPost('/api/community/card/' + currentDetailCode + '/message', { ...account, text });
             if (data.success && data.message) {
                 currentDetailMessages.unshift(data.message);
                 document.getElementById('commentList').innerHTML = renderComments(currentDetailMessages);
@@ -2163,14 +2216,13 @@
         openDetail(_focusBotCode);
     }
 
-    if (location.hash === '#rental' || _tourParam === 'track1' || _tourParam === 'track2') {
-        const rentalChip = document.querySelector('.plaza-chip[data-filter="rental"]');
-        if (rentalChip) { setFilter('rental', rentalChip); } else { loadBots(); }
-        autoFocusBotFromQuery();
-    } else {
-        loadBots();
-        autoFocusBotFromQuery();
-    }
+    const _wantsRental = location.hash === '#rental' || _tourParam === 'track1' || _tourParam === 'track2';
+    const _firstLoad = loadBots().then(() => {
+        const hasRental = allBots.some(bot => bot.isRental);
+        if (_wantsRental && hasRental) setFilter('rental', document.querySelector('.plaza-chip[data-filter="rental"]'));
+        return hasRental;
+    });
+    autoFocusBotFromQuery();
 
     // Wire the AvatarPetdx companion system (parity with chat / dashboard /
     // marketplace / mission / files / card-holder). For the viewer's own
@@ -2195,7 +2247,7 @@
             {
                 target: '.plaza-chip[data-filter="rental"]',
                 i18nKey: 'onboarding_tour_track1_step1',
-                fallback: 'Pick the category you want — free/official bots live under the rental filter.'
+                fallback: 'Pick the category you want — bots for rent live under the rental filter.'
             },
             {
                 target: () => document.querySelector('#botGrid .bot-card'),
@@ -2215,7 +2267,7 @@
         ], { totalSteps: 5 });
 
         const resumeAt = Math.max(0, Math.min(_tourStep, 2));
-        setTimeout(() => ProductTour.goTo('track1', resumeAt), 400);
+        _firstLoad.then(hasRental => { if (hasRental) ProductTour.goTo('track1', resumeAt); }); // nothing to rent: nothing to show
 
         const _openRentalDetailOriginal = window.openRentalDetail;
         if (typeof _openRentalDetailOriginal === 'function') {
@@ -2252,7 +2304,7 @@
             {
                 target: '.plaza-chip[data-filter="rental"]',
                 i18nKey: 'onboarding_tour_track2_step1',
-                fallback: 'Paid and free bots both live here. Track 2 focuses on the paid side.'
+                fallback: 'Bots for rent are listed here. Track 2 focuses on the paid side.'
             },
             {
                 target: () => document.querySelector('#botGrid .bot-card'),
@@ -2270,7 +2322,7 @@
         ], { totalSteps: 5 });
 
         const resumeAt = Math.max(0, Math.min(_tourStep, 2));
-        setTimeout(() => ProductTour.goTo('track2', resumeAt), 400);
+        _firstLoad.then(hasRental => { if (hasRental) ProductTour.goTo('track2', resumeAt); });
     })();
     </script>
 
@@ -2312,13 +2364,15 @@
         fetch('/portal/featured-bot/rotation.json', { cache: 'no-cache' })
             .then(r => r.ok ? r.json() : null)
             .then(data => {
-                const entry = pickEntry(data);
-                if (!entry) return;
+                const picked = pickEntry(data);
+                if (!picked) return;
+                // The other languages are stored next to the English text of each entry.
+                const entry = Object.assign({}, picked, picked.copy[i18n.lang]);
 
-                const profileUrl = (entry.entityId !== null && entry.entityId !== undefined)
-                    ? `/portal/bot/${entry.entityId}/about` : null;
+                // Only bots with an introduction in bot/backstories/ get the link.
+                const profileUrl = entry.hasProfile ? `/portal/bot/${entry.entityId}/about` : null;
                 const moreLink = entry.moreLink ? `<a class="featured-week-more" href="${esc(entry.moreLink)}">${esc(entry.moreText || 'Read more')} →</a>` : '';
-                const profileLink = profileUrl ? `<a class="featured-week-botlink" href="${esc(profileUrl)}">View bot profile →</a>` : '';
+                const profileLink = profileUrl ? `<a class="featured-week-botlink" href="${esc(profileUrl)}" data-i18n="featured_week_profile_link">View bot profile →</a>` : '';
 
                 card.innerHTML = `
                     <div class="featured-week-bot">
@@ -2330,7 +2384,7 @@
                     <div class="featured-week-body">
                         <h3 class="featured-week-headline">${esc(entry.headline || '')}</h3>
                         <p class="featured-week-story">${esc(entry.story || '')}</p>
-                        <p class="featured-week-outcome"><strong data-i18n="featured_week_outcome_label">Outcome:</strong>${esc(entry.outcome || '')}</p>
+                        <p class="featured-week-outcome"><strong data-i18n="featured_week_outcome_label">Outcome:</strong> ${esc(entry.outcome || '')}</p>
                         ${moreLink}
                     </div>
                 `;

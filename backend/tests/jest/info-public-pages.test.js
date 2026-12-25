@@ -35,21 +35,23 @@ function freshMarkdownRenderer({ marked, DOMPurify } = {}) {
 }
 
 describe('roadmap public page auth gate', () => {
+    const PUBLIC_NAV = fs.readFileSync(path.join(PORTAL_DIR, 'shared/public-nav.js'), 'utf8');
     test('roadmap.html uses the optional /api/auth/session probe instead of /api/auth/me', () => {
         const source = fs.readFileSync(ROADMAP_HTML, 'utf8');
-        expect(source).toMatch(/apiCall\(\s*['"]GET['"]\s*,\s*['"]\/api\/auth\/session['"]/);
+        expect(source).toMatch(/await renderNavBySession\(/);
+        expect(PUBLIC_NAV).toMatch(/apiCall\(\s*['"]GET['"]\s*,\s*['"]\/api\/auth\/session['"]/);
         expect(source).not.toMatch(/apiCall\(\s*['"]GET['"]\s*,\s*['"]\/api\/auth\/me['"]/);
     });
 
     test('roadmap.html remains a public page with public nav available', () => {
         const source = fs.readFileSync(ROADMAP_HTML, 'utf8');
         expect(source).toMatch(/shared\/public-nav\.js/);
-        expect(source).toMatch(/renderPublicNav/);
+        expect(PUBLIC_NAV).toMatch(/renderPublicNav\(activePage/);
     });
 
     test('info.js uses the optional /api/auth/session probe for public nav detection', () => {
         const source = fs.readFileSync(INFO_JS, 'utf8');
-        expect(source).toMatch(/\/api\/auth\/session/);
+        expect(source).toMatch(/await renderNavBySession\(/);
         expect(source).not.toMatch(/apiCall\(\s*['"]GET['"]\s*,\s*['"]\/api\/auth\/me['"]/);
     });
 });
@@ -134,7 +136,9 @@ describe('info page hash tab routing', () => {
         const source = fs.readFileSync(INFO_JS, 'utf8');
         const css = fs.readFileSync(path.join(PORTAL_DIR, 'shared/info.css'), 'utf8');
 
-        expect(source).toContain("const tabName = isChannelPlugin ? 'channel-plugins' : 'guide';");
+        // The tab is the one the topic lives in; "Advanced" topics used to open the default tab instead.
+        expect(source).toContain("const topic = /^(guide|channel-plugins|advanced)\\/(.+)$/.exec(hash);");
+        expect(source).toContain("const tabName = panel.id.replace('panel-', '');");
         expect(source).toContain('function buildInfoTabPicker');
         expect(source).toContain('function updateInfoTabState(target)');
         expect(source).toContain("tab.hidden");

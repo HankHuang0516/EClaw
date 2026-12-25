@@ -4,15 +4,18 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - 'backend/public/AiHankApps/reports/**'
+      - 'backend/public/AiHankApps/**'
+      - 'tools/portfolio/**'
       - 'backend/public/AiHankApps/app-catalog.json'
       - 'tools/aihankapps-reporting/**'
       - '.github/workflows/aihankapps-report-ci.yml'
       - '.github/workflows/pr-ci-hard-gate.yml'
+  # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
   push:
-    branches: ['**']
+    branches: [main]
     paths:
-      - 'backend/public/AiHankApps/reports/**'
+      - 'backend/public/AiHankApps/**'
+      - 'tools/portfolio/**'
       - 'backend/public/AiHankApps/app-catalog.json'
       - 'tools/aihankapps-reporting/**'
       - '.github/workflows/aihankapps-report-ci.yml'
@@ -20,6 +23,11 @@ on:
 
 permissions:
   contents: read
+
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
 
 jobs:
   reports:
@@ -31,6 +39,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Verify every public APP has a complete introduction and assets
+        run: node tools/portfolio/preflight.mjs
       - name: Historical ingestion and failed-publication regression tests
         run: node --test tools/aihankapps-reporting/scripts/*.test.mjs
       - name: Verify public artifact hashes, catalog parity and renderer source

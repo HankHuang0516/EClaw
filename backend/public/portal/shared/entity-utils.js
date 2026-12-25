@@ -152,6 +152,15 @@ function isAvatarUrl(avatar) {
 // shrink the whole 8×9 sheet into the avatar box — the "大頭貼 mismatched" P0.
 // renderAvatarHtml crops frame 0 instead. (community.html had its own copy of
 // this; this is the shared fix so every surface is covered.)
+// Avatars served from the community sprite library (/api/petdx/<slug>/...) are
+// uploaded by third parties and often depict characters someone else owns
+// (Luffy, Zoro, ...). Public pages (Bot Plaza, Arena, share chat) must not show
+// them to visitors: they skip the URL and use the bot's own emoji / default
+// avatar. Display only: the owner's selection in the database is untouched.
+// Our own art under /static/companions/ is not matched.
+function isCommunitySpriteAvatar(u) {
+    return typeof u === 'string' && /\/api\/petdx\//i.test(u);
+}
 function isPetdxSprite(u) {
     return typeof u === 'string' && /\/api\/petdx\/[^/]+\/sprite\.(webp|png)(\?|$)/i.test(u);
 }

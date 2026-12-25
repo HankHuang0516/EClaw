@@ -1,4 +1,34 @@
 {
+  "paperFlickSupport": {
+    "pfs_support_title": "Offizieller Support und Datenschutz",
+    "pfs_support_contact": "Support und Fehlerbehebung",
+    "pfs_support_faq": "Häufig gestellte Fragen",
+    "pfs_support_faq_account": "Muss ich zum Spielen ein Konto haben, etwas bezahlen oder mit dem Internet verbunden sein?",
+    "pfs_support_faq_progress": "Wird der Spielfortschritt zwischen Geräten synchronisiert?",
+    "pfs_support_faq_beta": "Wirkt es sich auf das Spiel aus, wenn ich keine Beta-Rückmeldung gebe?",
+    "pfs_support_privacy": "Daten, Datenschutz und private Beta-Rückmeldungen",
+    "pfs_support_privacy_link": "Vollständige Datenschutzerklärung lesen",
+    "pfs_support_review": "Anleitung für App Review",
+    "pfs_support_video": "Spielvideo für die Prüfung",
+    "pfs_support_video_link": "Prüfungsvideo öffnen oder herunterladen"
+  },
+  "portfolioGifts": {
+    "portfolio_gift_entry": "Geschenkankündigungen",
+    "portfolio_gift_details": "Geschenkdetails ansehen"
+  },
+  "paperBetaAdmin": {
+    "title": "Internes Feedback",
+    "summary": "Antworten",
+    "average": "Durchschnittliche Bewertung",
+    "continuation": "Wunsch nach Fortsetzung",
+    "comment": "Kommentar",
+    "yes": "Ja",
+    "maybe": "Vielleicht",
+    "no": "Nein",
+    "older": "Ältere Antworten",
+    "denied": "Administrator-Anmeldung erforderlich",
+    "unavailable": "Feedback derzeit nicht verfügbar; später erneut versuchen"
+  },
   "common": {
     "cancel": "Abbrechen",
     "confirm": "Bestätigen",
@@ -383,14 +413,14 @@
   },
   "entityManager": {
     "entity_added": "Entity added",
-    "cannot_delete_last": "Cannot delete the last entity",
+    "cannot_delete_last": "Die letzte Entität kann nicht gelöscht werden",
     "description_required": "Description is required",
     "agent_card_saved": "Agent Card saved",
     "agent_card_save_failed": "Failed to save Agent Card",
     "agent_card_deleted": "Agent Card deleted",
     "agent_card_delete_failed": "Failed to delete",
     "delete_agent_card_title": "Delete Agent Card",
-    "delete_agent_card_message": "Remove the Agent Card for this entity?",
+    "delete_agent_card_message": "Agent Card dieser Entität entfernen?",
     "slot_label": "Slot {{num}}",
     "add_entity": "Add Entity",
     "agent_card": "Agent Card",
@@ -401,7 +431,7 @@
     "label_version": "Version",
     "label_website": "Website",
     "label_contact_email": "Contact Email",
-    "placeholder_capabilities": "e.g. chat, search, translate",
+    "placeholder_capabilities": "z. B. Chat, Suche, Übersetzung",
     "placeholder_protocols": "e.g. A2A, REST, gRPC",
     "placeholder_tags": "e.g. IoT, automation",
     "placeholder_version": "e.g. 1.0.0"

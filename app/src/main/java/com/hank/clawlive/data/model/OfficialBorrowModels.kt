@@ -18,7 +18,9 @@ data class FreeStatus(
 
 data class PersonalStatus(
     val available: Int = 0,
-    val total: Int = 0
+    val total: Int = 0,
+    // false once the monthly plan is closed (EClaw #5613); a server from before that sends none, so open.
+    val enabled: Boolean = true
 )
 
 data class BorrowBinding(

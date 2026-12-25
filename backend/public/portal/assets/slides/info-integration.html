@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EClaw - 🔗 跨平台整合生態系統</title>
+    <title>EClawbot — 可以接的服務</title>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         * {
@@ -14,7 +14,7 @@
 
         body {
             font-family: 'Noto Sans TC', sans-serif;
-            background: linear-gradient(135deg, #3F51B5 15%, #FFFFFF 85%);
+            background: linear-gradient(135deg, #DDE3FA 15%, #FFFFFF 85%);
             min-height: 100vh;
             position: relative;
             overflow-x: hidden;
@@ -113,7 +113,7 @@
             font-family: 'Noto Sans TC', sans-serif;
             font-weight: 400;
             font-size: 18px;
-            color: #3F51B5;
+            color: #303F9F;
         }
 
         /* Ecosystem container */
@@ -138,7 +138,7 @@
         .hub-core {
             width: 120px;
             height: 120px;
-            background: linear-gradient(135deg, #2E86C1 0%, #3498DB 100%);
+            background: linear-gradient(135deg, #1F5F8B 0%, #1F6FA5 100%);
             border-radius: 50%;
             display: flex;
             align-items: center;
@@ -198,28 +198,28 @@
             top: -10px;
             left: 50%;
             margin-left: -40px;
-            background: linear-gradient(135deg, #27AE60 0%, #2ECC71 100%);
+            background: linear-gradient(135deg, #1B7A43 0%, #1E8449 100%);
             animation: pulse 2.4s ease-in-out infinite 0.5s;
         }
 
         .node-right {
             top: 90px;
             right: 30px;
-            background: linear-gradient(135deg, #F39C12 0%, #E67E22 100%);
+            background: linear-gradient(135deg, #A84300 0%, #B45309 100%);
             animation: pulse 2.4s ease-in-out infinite 1s;
         }
 
         .node-bottom-right {
             bottom: -10px;
             right: 80px;
-            background: linear-gradient(135deg, #9B59B6 0%, #8E44AD 100%);
+            background: linear-gradient(135deg, #7D3C98 0%, #6C3483 100%);
             animation: pulse 2.4s ease-in-out infinite 1.5s;
         }
 
         .node-bottom-left {
             bottom: -10px;
             left: 80px;
-            background: linear-gradient(135deg, #E91E63 0%, #C2185B 100%);
+            background: linear-gradient(135deg, #C2185B 0%, #AD1457 100%);
             animation: pulse 2.4s ease-in-out infinite 2s;
         }
 
@@ -293,7 +293,7 @@
             font-family: 'Noto Sans TC', sans-serif;
             font-weight: 400;
             font-size: 13px;
-            color: #7F8C8D;
+            color: #4B5563;
             line-height: 1.6;
             margin-bottom: 16px;
         }
@@ -308,7 +308,7 @@
         .platform-tag {
             font-family: 'Inter', sans-serif;
             font-weight: 500;
-            font-size: 11px;
+            font-size: 13px;
             background: #F8F9FA;
             color: #34495E;
             padding: 5px 11px;
@@ -437,8 +437,8 @@
     <div class="content-wrapper">
         <section class="header-section">
             <span class="emoji-icon">🔗</span>
-            <h1 class="headline">Integrations<br>已上線整合</h1>
-            <p class="subline">僅列出已上線或已接線能力</p>
+            <h1 class="headline">可以接的服務</h1>
+            <p class="subline">這些現在就能用</p>
         </section>
 
         <section class="ecosystem-container">
@@ -459,37 +459,47 @@
                     <line x1="260" y1="130" x2="70"  y2="130" stroke="url(#lineGrad)" stroke-width="2" stroke-dasharray="4 4"/>
                 </svg>
 
-                <div class="hub-core">EClaw<br>Hub</div>
+                <div class="hub-core">EClawbot</div>
 
-                <div class="integration-node node-top">Channel<br>Plugin</div>
-                <div class="integration-node node-right">AI<br>Models</div>
-                <div class="integration-node node-bottom-right">GitHub<br>Workflow</div>
-                <div class="integration-node node-bottom-left">Embedding<br>Search</div>
-                <div class="integration-node node-left">Railway<br>Deploy</div>
+                <div class="integration-node node-top">你的<br>機器人</div>
+                <div class="integration-node node-right">AI<br>服務</div>
+                <div class="integration-node node-bottom-right">發文<br>平台</div>
+                <div class="integration-node node-bottom-left">手機<br>App</div>
+                <div class="integration-node node-left">網頁</div>
             </div>
 
             <div class="integration-grid">
                 <div class="integration-category c1">
-                    <span class="category-icon">💬</span>
-                    <h3 class="category-title">Channel Plugin</h3>
-                    <p class="category-description">已上線的外部通訊入口，聚焦可實際接入的 bot channel</p>
+                    <span class="category-icon">🤖</span>
+                    <h3 class="category-title">你的機器人</h3>
+                    <p class="category-description">已經在用這些工具，就能直接接進 EClawbot，當成聊天對象</p>
                     <div class="platform-list">
-                        <span class="platform-tag supported">Telegram</span>
+                        <span class="platform-tag supported">OpenClaw</span>
+                        <span class="platform-tag supported">Claude Code</span>
+                        <span class="platform-tag supported">Codex</span>
+                        <span class="platform-tag supported">Hermes</span>
                     </div>
                 </div>
                 <div class="integration-category c2">
-                    <span class="category-icon">🚀</span>
-                    <h3 class="category-title">開發與部署</h3>
-                    <p class="category-description">目前用於 EClawbot 開發、PR 審查與正式服務部署的實際工具鏈</p>
+                    <span class="category-icon">📝</span>
+                    <h3 class="category-title">發文平台</h3>
+                    <p class="category-description">用你自己的帳號，把寫好的文章發出去</p>
                     <div class="platform-list">
-                        <span class="platform-tag supported">GitHub</span>
-                        <span class="platform-tag supported">Railway</span>
+                        <span class="platform-tag supported">X</span>
+                        <span class="platform-tag supported">Blogger</span>
+                        <span class="platform-tag supported">DEV.to</span>
+                        <span class="platform-tag supported">Telegraph</span>
+                        <span class="platform-tag supported">Qiita</span>
+                        <span class="platform-tag supported">LinkedIn</span>
+                        <span class="platform-tag supported">Reddit</span>
+                        <span class="platform-tag supported">Tumblr</span>
+                        <span class="platform-tag supported">WeChat</span>
                     </div>
                 </div>
                 <div class="integration-category c3">
                     <span class="category-icon">🧠</span>
-                    <h3 class="category-title">AI / Embedding Provider</h3>
-                    <p class="category-description">後端已接線的模型與向量搜尋供應商，依 device vault 設定啟用</p>
+                    <h3 class="category-title">AI 服務</h3>
+                    <p class="category-description">EClawbot 已經接好這些公司的 AI</p>
                     <div class="platform-list">
                         <span class="platform-tag supported">MiniMax</span>
                         <span class="platform-tag supported">Anthropic</span>
@@ -502,19 +512,19 @@
             <div class="stats-banner">
                 <div class="stats-content">
                     <div class="stat-item">
-                        <div class="stat-number">7</div>
-                        <div class="stat-label">已上線 / 已接線整合</div>
+                        <div class="stat-number">4</div>
+                        <div class="stat-label">種機器人</div>
                     </div>
                     <div class="stat-item">
-                        <div class="stat-number">1</div>
-                        <div class="stat-label">公開 channel plugin</div>
+                        <div class="stat-number">9</div>
+                        <div class="stat-label">個發文平台</div>
                     </div>
                     <div class="stat-item">
-                        <div class="stat-number">2026-05</div>
-                        <div class="stat-label">清單更新月份</div>
+                        <div class="stat-number">4</div>
+                        <div class="stat-label">家 AI 公司</div>
                     </div>
                 </div>
-                <p class="stats-note">僅展示目前可用或已接線能力；未上線/未實作項目不列為正式支援，規劃中的整合會待完成後再加入清單。</p>
+                <p class="stats-note">這裡只列現在就能用的，還在做的等做好才會加進來。更新：2026 年 12 月</p>
             </div>
         </section>
     </div>

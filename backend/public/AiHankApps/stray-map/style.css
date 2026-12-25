@@ -1,0 +1,386 @@
+/* Colours follow the Stray Map App: paper background, deep slate text, teal actions. */
+:root {
+    --paper: #fff9ec; --surface: #fff; --ink: #24333b; --muted: #5a6a70; --line: #e4e6da;
+    --teal: #4b9b8a; --teal-button: #39806f; --teal-ink: #2c6a5c; --mint: #ddf3e8; --photo: #f1ecdf;
+    --shadow: 0 8px 28px rgba(36, 51, 59, .18);
+    font-family: -apple-system, BlinkMacSystemFont, "Noto Sans TC", "Helvetica Neue", sans-serif;
+    font-size: 16px; color: var(--ink); background: var(--paper);
+}
+* { box-sizing: border-box; }
+html.locked { overflow: hidden; }
+body { margin: 0; }
+a { color: inherit; }
+[hidden] { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus-visible { outline: 3px solid var(--teal-button); outline-offset: 2px; }
+
+/* Stays in reach while the list scrolls; sheets and the photo dialog sit above it. */
+.top { position: sticky; top: 0; z-index: 1500; height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 max(24px, calc((100% - 1120px) / 2)); border-bottom: 1px solid var(--line); background: rgba(255, 249, 236, .9); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 14px; }
+.top a { text-decoration: none; }
+.top nav { display: flex; align-items: center; gap: 18px; }
+.top nav a { display: flex; align-items: center; min-height: 44px; }
+.brand { font-size: 17px; font-weight: 750; }
+
+main { max-width: 1168px; margin: auto; padding: 28px 24px 0; }
+.heading { display: flex; justify-content: space-between; align-items: end; gap: 24px; }
+.eyebrow { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .16em; color: var(--teal-ink); }
+h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
+.lead { color: var(--muted); margin: 0; line-height: 1.6; }
+.app-link { flex: none; font-size: 14px; font-weight: 600; text-decoration: none; border-bottom: 1px solid; padding: 10px 0; }
+
+/* Search, region and animal kinds share a row while they fit; the kinds drop to a row of their own before anything is squeezed. */
+.controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 22px; }
+.search { flex: 1 1 260px; min-width: 0; }
+.filter-row { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
+.region-filter { flex: 1 1 190px; min-width: 96px; }
+/* "Also show older notices": a switch, as wide as its words need. */
+.older { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.3; text-align: left; cursor: pointer; }
+.older-track { flex: none; position: relative; width: 32px; height: 20px; border-radius: 10px; background: #b9c2bc; transition: background .15s ease; }
+.older-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s ease; }
+.older[aria-checked="true"] { background: var(--mint); border-color: var(--teal); color: var(--teal-ink); }
+.older[aria-checked="true"] .older-track { background: var(--teal-button); }
+.older[aria-checked="true"] .older-track::after { transform: translateX(12px); }
+.search input, .region-filter select {
+    width: 100%; min-height: 48px; border: 1px solid var(--line); border-radius: 999px; background-color: var(--surface);
+    font: inherit; color: var(--ink);
+}
+.search input { padding: 0 18px 0 46px; background-repeat: no-repeat; background-position: 17px center; background-size: 18px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232c6a5c' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4.5 4.5'/%3E%3C/svg%3E"); }
+.search input::placeholder { color: var(--muted); opacity: 1; }
+.region-filter select { padding: 0 16px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.chip { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.chip[aria-pressed="true"] { background: var(--mint); border-color: var(--teal); color: var(--teal-ink); }
+
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 16px 0 12px; }
+#status { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+#status span { display: inline-block; max-width: 100%; text-wrap: balance; }
+.view-switch { flex: none; display: flex; padding: 3px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.view-switch button { min-width: 76px; min-height: 40px; border: 0; border-radius: 11px; background: none; color: var(--muted); font: inherit; font-weight: 650; cursor: pointer; }
+.view-switch button[aria-pressed="true"] { background: var(--teal-button); color: #fff; }
+.view-switch button:disabled { opacity: .45; cursor: default; }
+@media (max-width: 380px) { .bar { gap: 10px; } .view-switch button { min-width: 70px; } }   /* room for the count line beside it */
+
+.map-frame { position: relative; }
+.region-map { height: clamp(420px, 68vh, 680px); height: clamp(420px, 68svh, 680px); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; isolation: isolate; background: #e6ede2; }
+.map-note { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.leaflet-container { font: inherit; }
+.leaflet-container .leaflet-control-attribution { font-size: 11px; line-height: 1.5; }
+.leaflet-bar { border: 0 !important; border-radius: 12px !important; overflow: hidden; box-shadow: 0 2px 10px rgba(36, 51, 59, .22) !important; }
+.leaflet-bar a { width: 44px !important; height: 44px !important; line-height: 44px !important; color: var(--ink) !important; }
+
+/* Region thumbnail on the map: the App's round white marker, holding a photo and a count. */
+.pin-icon { background: none; border: 0; }
+.pin { position: relative; width: 58px; height: 58px; padding: 0; border: 3px solid #fff; border-radius: 50%; background: var(--photo); box-shadow: 0 3px 10px rgba(36, 51, 59, .3); cursor: pointer; font-size: 26px; line-height: 1; transition: transform .14s ease; animation: pin-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+.pin:active, .pin.pressed { transform: scale(.92); }
+.pin-photo { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; }
+/* Leaflet sizes every image in the marker pane itself; these win over that rule. */
+.leaflet-container .leaflet-marker-pane .pin-photo img { display: block; width: 100%; height: 100%; max-width: 100% !important; max-height: 100% !important; object-fit: cover; }
+.pin-count { position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 7px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 13px; background: var(--teal-button); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+.pin[aria-expanded="true"] { border-color: var(--teal-button); }
+@keyframes pin-in { from { transform: scale(.6); opacity: 0; } }
+
+.sheet { display: flex; flex-direction: column; overflow: hidden; background: var(--paper); border-radius: 22px; box-shadow: var(--shadow); }
+.sheet > header { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 20px; border-bottom: 1px solid var(--line); }
+.sheet h2 { margin: 0; font-size: 19px; line-height: 1.35; overflow-wrap: anywhere; }
+.icon-button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--surface); color: var(--ink); font-size: 18px; cursor: pointer; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: 16px 20px calc(24px + env(safe-area-inset-bottom)); }
+
+/* A thumbnail's photos open over the map itself, in a column of piles on the side away from the thumbnail; the map
+   beside it stays in sight and still works (the Wishlist.ai map's way). The column is only as tall as its photos. */
+.region-sheet { position: absolute; z-index: 1100; top: 10px; right: 10px; width: min(calc(100% - 20px), 400px); max-height: calc(100% - 44px); gap: 8px; overflow: visible; background: none; border-radius: 0; box-shadow: none; opacity: 0; transition: opacity .16s ease, transform .26s cubic-bezier(.4, 0, .6, 1); --thumb: 64px; }
+.region-sheet[data-side="left"] { right: auto; left: 10px; }
+.region-sheet.open { opacity: 1; }
+.region-sheet.closing { opacity: 0; transform: scale(.84); transition: opacity .24s ease, transform .26s cubic-bezier(.4, 0, .6, 1); }
+.region-sheet > header { padding: 6px 6px 6px 14px; border: 0; border-radius: 16px; background: rgba(255, 255, 255, .96); box-shadow: 0 2px 10px rgba(36, 51, 59, .18); }
+.region-sheet h2 { font-size: 16px; }
+.collapse-button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--paper); color: var(--ink); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.region-sheet .sheet-body { flex: 0 1 auto; min-height: 0; padding: 0 0 2px; }
+.piles { display: flex; flex-direction: column; gap: 8px; }
+.piles > p { margin: 0; padding: 12px 14px; border-radius: 16px; background: rgba(255, 255, 255, .93); }
+.pile { padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, .9); box-shadow: 0 2px 10px rgba(36, 51, 59, .16); }
+.pile-title { margin: 0 0 8px; padding: 0 2px; font-size: 15px; line-height: 1.4; }
+.pile-block + .pile-block { margin-top: 10px; }
+.pile-region { margin: 0 0 6px; padding: 0 2px; font-size: 13px; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.pile-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--thumb), 1fr)); gap: 6px; align-items: start; }
+.pile .thumb-kind { display: none; }   /* the pile's title already names the kind */
+.pile .photo { aspect-ratio: 1; border-radius: 9px; }
+.pile .photo.missing { padding: 0; font-size: 0; }   /* no room for words: a paw, and the button still says what it is */
+.pile .photo.missing::after { content: '🐾'; font-size: 20px; }
+.thumb.pointed .photo { outline: 3px solid var(--teal-button); outline-offset: 2px; }
+.region-line { position: absolute; z-index: 1150; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; overflow: visible; }
+.region-line.on { display: block; }
+.region-line line { stroke: var(--teal-button); stroke-width: 2.5; stroke-linecap: round; }
+.region-line circle { fill: var(--teal-button); stroke: #fff; stroke-width: 2; }
+/* align-items: start (here and in .pile-thumbs), because a button taller than its content centres that content and rows would look uneven. */
+.thumb, .card { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.photo { display: block; aspect-ratio: 1 / 1.02; overflow: hidden; border-radius: 14px; background: var(--photo); }
+.photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo.missing { display: grid; place-items: center; padding: 8px; color: var(--muted); font-size: 13px; text-align: center; }
+.thumb .photo { border-radius: 12px; }
+.thumb-kind { display: block; margin-top: 5px; font-size: 13px; color: var(--muted); }
+.region-sheet.rise.open .thumb { animation: rise .3s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 22px; align-items: start; }
+.card-kind { display: block; margin-top: 10px; font-size: 16px; font-weight: 650; line-height: 1.4; }
+.card-region { display: block; margin-top: 2px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.list-title { margin: 20px 0 12px; font-size: 18px; line-height: 1.4; }
+#marks-list .empty { padding: 12px 0 20px; }
+#marks-list .more { padding: 20px 0 8px; }
+#marks-list .more:has(button[hidden]) { display: none; }
+.card-when { display: block; margin-top: 2px; font-size: 14px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+.photo-kind { font-size: 44px; line-height: 1; }
+/* There is a photo, not sent with the list: the animal out of focus behind the words. */
+.photo.veiled { display: grid; place-items: center; }
+.photo.veiled > span { grid-area: 1 / 1; }
+.photo.veiled .photo-kind { font-size: 112px; filter: blur(10px); opacity: .5; }
+.photo-veil { position: relative; word-break: keep-all; max-width: calc(100% - 16px); padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 600; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.list-note { margin: 24px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 16px; line-height: 1.6; }
+.list-again { text-align: center; margin: 0 0 12px; }
+.list-again:has(button[hidden]) { display: none; }
+.empty { padding: 48px 0; color: var(--muted); text-align: center; }
+.more { text-align: center; padding: 28px 0 8px; }
+#sentinel, #region-sentinel { height: 1px; }
+
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 22px; border-radius: 14px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.primary { border: 0; background: var(--teal-button); color: #fff; }
+.secondary { border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.primary:disabled { opacity: .55; }
+
+.detail-layer { position: fixed; z-index: 2000; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(36, 51, 59, 0); transition: background-color .22s ease; }
+.detail-layer.open { background: rgba(36, 51, 59, .48); }
+.detail { width: min(560px, 100%); max-height: 100%; opacity: 0; transform: scale(.94); transform-origin: var(--origin-x, 50%) var(--origin-y, 50%); transition: transform .28s cubic-bezier(.2, .8, .2, 1), opacity .2s ease; }
+.detail-layer.open .detail { opacity: 1; transform: none; }
+.detail:focus { outline: none; }
+.detail-photo { display: grid; place-items: center; overflow: hidden; min-height: 180px; border-radius: 16px; background: var(--photo); }
+.detail-photo img { display: block; width: 100%; height: auto; max-height: min(56vh, 520px); object-fit: contain; }
+.detail-photo.missing { padding: 24px; color: var(--muted); font-size: 14px; }
+.detail-place { margin: 16px 0 0; font-size: 17px; font-weight: 650; line-height: 1.5; }
+.detail-checked { margin: 4px 0 0; color: var(--teal-ink); font-size: 14px; line-height: 1.6; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.detail-actions:empty { display: none; }
+.detail-facts { margin-top: 16px; }
+.detail-facts p, .detail-verify p { margin: 4px 0; color: var(--muted); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.detail-facts a, .detail-verify a { color: var(--teal-ink); }
+.detail-source { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.detail-label { margin: 0 0 4px; color: var(--muted); font-size: 13px; }
+.detail-source p:not(.detail-label) { margin: 2px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.detail-verify { margin-top: 14px; }
+.detail-verify summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-size: 14px; cursor: pointer; }
+.detail-removed { margin: 8px 0 16px; font-size: 16px; line-height: 1.6; }
+
+footer { margin-top: 28px; border-top: 1px solid var(--line); padding: 20px 0 calc(28px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 13px; line-height: 1.7; }
+
+/* ---- animals marked by Stray Map users (marks.js, report.js) ---- */
+html.marks-locked { overflow: hidden; }
+.regions-stepped-aside .pin-icon { display: none; }
+
+/* Under the map: what the two kinds of marker mean. */
+.map-legend { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.map-legend li { display: flex; align-items: flex-start; gap: 8px; }
+.legend-dot { flex: none; width: 14px; height: 14px; margin-top: 3px; border-radius: 50%; }
+.legend-region { border: 2px solid #fff; background: var(--photo); box-shadow: 0 0 0 1px #c9cfc4; }
+.legend-mark { border: 3px solid var(--teal); background: #fff; }
+.legend-age { border: 3px solid #87949a; background: #fff; }
+
+/* "Mark an animal": on the map, and floating over the list. */
+.report-open { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px 0 14px; border: 0; border-radius: 999px; background: var(--teal-button); color: #fff; font: inherit; font-weight: 750; box-shadow: 0 6px 18px rgba(36, 51, 59, .28); cursor: pointer; }
+.report-open-plus { font-size: 22px; line-height: 1; }
+.report-open-map { position: absolute; z-index: 1050; left: 12px; bottom: 34px; transition: opacity .15s ease, visibility 0s; }
+/* While a thumbnail's photos are out over the map, nothing of the map's own sits under them: the marking button
+   steps aside until they fold away, and the zoom buttons move to the other side when the photos open on theirs. */
+.map-frame:has(.region-sheet.open) .report-open-map { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+.map-frame:has(.region-sheet.open[data-side="left"]) .leaflet-top.leaflet-left { left: auto; right: 0; }
+.map-frame:has(.region-sheet.open[data-side="left"]) .leaflet-top.leaflet-left .leaflet-control { float: right; margin-left: 0; margin-right: 10px; }
+.report-open-list { position: fixed; z-index: 1400; right: max(16px, calc((100% - 1120px) / 2)); bottom: calc(20px + env(safe-area-inset-bottom)); }
+main:has(> #list-view:not([hidden])) > footer { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+/* The visitor's own country has no animals yet: a note along the top of the map, beside the zoom buttons. Away from
+   home only its button is left, to go back. */
+.map-notice { position: absolute; z-index: 1050; top: 10px; left: 64px; right: 10px; width: fit-content; max-width: 600px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; padding: 10px 12px 10px 16px; border-radius: 18px; background: rgba(255, 255, 255, .96); box-shadow: 0 2px 10px rgba(36, 51, 59, .22); transition: opacity .15s ease, visibility 0s; }
+.map-notice p { flex: 0 1 auto; margin: 0; font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.map-notice button { flex: none; max-width: 100%; min-height: 44px; padding: 6px 18px; border-color: var(--teal-button); border-radius: 22px; color: var(--teal-ink); font: inherit; font-size: 15px; font-weight: 700; line-height: 1.35; cursor: pointer; }
+.map-notice:has(p[hidden]) { padding: 0; border-radius: 22px; }
+.map-frame:has(.region-sheet.open) .map-notice { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+
+/* A marked animal on the map: the App's round marker, ringed in the colour of its status. */
+.mark-icon { background: none; border: 0; }
+.mark { position: relative; display: grid; place-items: center; width: 100%; height: 100%; padding: 0; border: 3px solid var(--ring, var(--teal)); border-radius: 50%; background: #fff; box-shadow: 0 3px 10px rgba(36, 51, 59, .32); color: var(--ink); font: inherit; font-size: 24px; line-height: 1; cursor: pointer; transition: transform .14s ease; animation: pin-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+.mark:active { transform: scale(.92); }
+.mark.urgent { border: 4px solid #d64545; }
+.mark-photo { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; }
+.mark-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mark-type { position: absolute; right: -7px; bottom: -7px; width: 24px; height: 24px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; background: var(--paper); font-size: 13px; box-shadow: 0 1px 4px rgba(36, 51, 59, .3); }
+.mark:not(.has-photo) .mark-type { display: none; }
+.mark-urgent { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; background: #d64545; color: #fff; font-size: 13px; font-weight: 800; }
+.mark-cluster { border-color: #fff; background: var(--teal-button); color: #fff; }
+.mark-cluster:not(.has-photo) .mark-photo { display: none; }
+.mark-cluster:not(.has-photo) .mark-count { font-size: 15px; font-weight: 800; }
+.mark-cluster.has-photo .mark-count { position: absolute; top: -8px; right: -8px; min-width: 26px; height: 26px; padding: 0 7px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 13px; background: var(--teal-button); color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+
+/* The sheets: the photo sheet of the card page, with a footer for their buttons. */
+.mark-panel.mark-wide { width: min(640px, 100%); }
+.mark-panel.mark-dialog { width: min(440px, 100%); }
+.mark-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
+.mark-foot .primary, .mark-foot .secondary { flex: 1 1 160px; padding: 6px 18px; text-align: center; line-height: 1.35; }
+.mark-foot .mark-status { flex: 1 1 100%; margin: 0; }
+.mark-panel .sheet-body:has(+ .mark-foot:not([hidden])) { padding-bottom: 20px; }
+.mark-lead { margin: 0 0 12px; font-size: 16px; line-height: 1.65; }
+.mark-note { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.mark-note a { color: var(--teal-ink); font-weight: 650; }
+.mark-status { margin: 10px 0 0; color: var(--teal-ink); font-size: 14px; font-weight: 600; line-height: 1.6; }
+.mark-status:empty { display: none; }
+.mark-links { margin: 0 0 8px; padding: 0; list-style: none; }
+.mark-links a { display: flex; align-items: center; min-height: 44px; color: var(--teal-ink); font-weight: 650; }
+.mark-check { display: flex; align-items: flex-start; gap: 12px; margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); line-height: 1.55; cursor: pointer; }
+.mark-check input { flex: none; width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--teal-button); }
+.primary.danger { background: #b9382a; }
+.secondary.danger { border-color: #efc7c0; color: #a12a1b; }
+.secondary:disabled { opacity: .55; cursor: default; }
+.mark-panel textarea, .mark-panel input[type="text"], .mark-panel input[type="url"], .mark-panel input[type="search"] { display: block; width: 100%; min-height: 48px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; line-height: 1.5; }
+.mark-panel textarea { resize: vertical; }
+.mark-panel textarea::placeholder, .mark-panel input::placeholder { color: var(--muted); opacity: 1; }
+.mark-panel textarea:disabled, .mark-panel input:disabled { opacity: .6; }
+.mark-field-label, .report-label { display: block; margin: 18px 0 8px; font-size: 14px; font-weight: 700; line-height: 1.5; }
+
+/* One marked animal. */
+.mark-photos { display: grid; grid-auto-flow: column; grid-auto-columns: 86%; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; margin: 0 -20px; padding: 0 20px 6px; scroll-padding: 0 20px; }
+.mark-photos:has(> :only-child) { grid-auto-columns: 100%; }
+.mark-photo-slide { position: relative; min-width: 0; margin: 0; scroll-snap-align: start; }
+.mark-photo-slide img, .mark-photo-missing, .mark-reveal { height: clamp(220px, 42vh, 380px); }
+.mark-photo-slide img { display: block; width: 100%; object-fit: contain; border-radius: 16px; background: var(--photo); clip-path: inset(0 round 16px); }
+.mark-photo-slide.sensitive img { filter: blur(26px) saturate(.6); }
+.mark-photo-missing { display: grid; place-items: center; padding: 16px; border-radius: 16px; background: var(--photo); color: var(--muted); font-size: 14px; text-align: center; }
+.mark-reveal { position: absolute; top: 0; left: 0; right: 0; display: grid; place-content: center; gap: 6px; padding: 16px; border: 0; border-radius: 16px; background: rgba(36, 51, 59, .38); color: #fff; font: inherit; text-align: center; cursor: pointer; }
+.mark-reveal strong { font-size: 17px; }
+.mark-reveal span { font-size: 14px; line-height: 1.5; }
+.mark-reveal .mark-reveal-action { justify-self: center; margin-top: 6px; padding: 8px 16px; border-radius: 999px; background: rgba(255, 255, 255, .94); color: var(--ink); font-weight: 700; }
+.mark-photo-slide figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 2px 0; color: var(--muted); font-size: 13px; }
+.mark-photo-count { margin-right: auto; }
+.mark-badge { flex: 1 1 100%; margin: 0; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.5; }
+.mark-badge.pending { background: #fff3d6; color: #6b4e00; }
+.mark-badge.rejected { display: grid; gap: 2px; background: #fde8e4; color: #8a2b1d; }
+.mark-photo-none { display: grid; place-items: center; height: 150px; border-radius: 16px; background: var(--photo); font-size: 56px; }
+.mark-meta { display: grid; gap: 8px; margin-top: 14px; }
+.mark-lost { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.5; }
+.mark-seen { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.mark-place { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; width: 100%; min-height: 48px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 650; line-height: 1.45; text-align: start; cursor: pointer; }
+.mark-place-action { color: var(--teal-ink); font-size: 14px; font-weight: 700; }
+.mark-alert { justify-self: start; margin: 0; padding: 6px 12px; border-radius: 999px; background: #fde8e4; color: #a12a1b; font-size: 14px; font-weight: 700; }
+.mark-description { margin: 16px 0 0; font-size: 17px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mark-origin { margin: 14px 0 0; padding: 4px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.mark-origin p { margin: 8px 0; }
+.mark-origin a { display: inline-flex; align-items: center; min-height: 44px; color: var(--teal-ink); font-weight: 700; }
+.mark-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 16px 0 0; }
+.mark-facts div { min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.mark-facts dt { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.mark-facts dd { margin: 2px 0 0; font-size: 15px; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+.mark-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.mark-saw { flex: 1 1 220px; padding: 6px 18px; line-height: 1.35; }
+.mark-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mark-comments-section { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.mark-comments-section h3 { margin: 0 0 8px; font-size: 16px; }
+.mark-comments { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.mark-comments li { padding: 10px 12px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.mark-comment-head { display: flex; justify-content: space-between; gap: 12px; margin: 0; color: var(--muted); font-size: 13px; }
+.mark-comment-head strong { color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+.mark-comment-body { margin: 4px 0 2px; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mark-comments .mark-link { margin-left: -8px; }
+
+/* A list of records to choose from: at one spot, or near the spot being marked. */
+.mark-choices { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.mark-choice { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 12px 8px 8px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.mark-choice-photo { flex: none; width: 52px; height: 52px; display: grid; place-items: center; overflow: hidden; border: 3px solid var(--ring, var(--teal)); border-radius: 50%; background: var(--photo); font-size: 24px; }
+.mark-choice-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mark-choice-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.mark-choice-text strong { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.mark-choice-text span { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.mark-chevron { flex: none; color: var(--muted); font-size: 22px; }
+
+/* Reporting. */
+.mark-reasons { display: grid; gap: 6px; }
+.mark-reason { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); line-height: 1.45; cursor: pointer; }
+.mark-reason input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--teal-button); }
+.mark-reason:has(input:checked) { border-color: var(--teal); background: var(--mint); }
+
+.marks-toast { position: fixed; z-index: 2400; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); width: max-content; max-width: min(520px, calc(100% - 32px)); margin: 0; padding: 12px 18px; border-radius: 14px; background: var(--ink); color: #fff; font-size: 15px; line-height: 1.5; box-shadow: var(--shadow); opacity: 0; transform: translate(-50%, 16px); pointer-events: none; transition: opacity .2s ease, transform .2s ease; }
+.marks-toast.shown { opacity: 1; transform: translate(-50%, 0); }
+
+/* Marking an animal. */
+.report-nearby { margin-bottom: 6px; padding: 14px; border: 1px solid #f0cf86; border-radius: 16px; background: #fff6df; }
+.report-nearby h3 { margin: 0; font-size: 16px; line-height: 1.45; }
+.report-nearby h3:focus { outline: none; }
+.report-nearby .secondary { width: 100%; margin-top: 12px; }
+.report-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-choice { position: relative; display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-weight: 600; line-height: 1.35; cursor: pointer; }
+.report-choice input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.report-choice:has(input:checked), .report-more.picked { border-color: var(--teal); background: var(--mint); color: var(--teal-ink); }
+.report-choice:has(input:focus-visible) { outline: 3px solid var(--teal-button); outline-offset: 2px; }
+.report-choice.urgent:has(input:checked) { border-color: #d64545; background: #fde8e4; color: #a12a1b; }
+.report-choice:has(input:disabled), .report-more:disabled { opacity: .6; cursor: default; }
+.report-others { margin-top: 10px; padding: 4px 12px 12px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.report-group-label { margin: 12px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.report-help { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.report-help:empty { display: none; }
+.report-photos { display: flex; flex-wrap: wrap; gap: 14px 12px; margin: 0 0 12px; padding: 10px 10px 0 0; list-style: none; }
+.report-photos:empty { display: none; }
+.report-photos li { position: relative; width: 88px; height: 88px; }
+.report-photo-frame { display: grid; place-items: center; width: 100%; height: 100%; overflow: hidden; border-radius: 16px; background: var(--photo); }
+.report-photo-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.report-photo-none { font-size: 28px; }
+.report-photo-state { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 16px; background: rgba(255, 249, 236, .72); color: var(--teal-ink); font-size: 20px; font-weight: 800; }
+.report-photos li.problem .report-photo-frame { outline: 3px solid #d64545; outline-offset: -3px; }
+.report-photo-problem { position: absolute; left: 6px; bottom: 6px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #d64545; color: #fff; font-size: 13px; font-weight: 800; }
+.report-photo-remove { position: absolute; top: -10px; right: -10px; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 2px solid #fff; border-radius: 50%; background: var(--ink); color: #fff; font-size: 18px; line-height: 1; cursor: pointer; }
+.report-photo-remove::before { content: ""; position: absolute; inset: -6px; }
+.report-photo-remove:disabled { opacity: .45; cursor: default; }
+.report-photo-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.report-add-photo { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--teal-ink); font: inherit; font-weight: 650; line-height: 1.35; cursor: pointer; }
+.report-add-photo[aria-expanded="true"] { border-color: var(--teal); background: var(--mint); }
+.report-add-photo:disabled { opacity: .45; cursor: default; }
+.report-add-icon { font-size: 18px; line-height: 1; }
+.report-url { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 10px; }
+.report-url .report-help { grid-column: 1 / -1; margin: 0; }
+.report-photo-note { margin-top: 8px; color: #a12a1b; }
+.report-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.report-place-line { margin: 20px 0 0; color: var(--teal-ink); font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.report-next { flex: 1 1 100% !important; }
+.report-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
+.report-search-results { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.report-search-results:empty { display: none; }
+.report-search-result { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; line-height: 1.45; text-align: start; cursor: pointer; }
+.report-place-map { height: clamp(260px, 46vh, 440px); margin-top: 12px; overflow: hidden; isolation: isolate; border: 1px solid var(--line); border-radius: 16px; background: #e6ede2; }
+.report-coords { margin: 8px 0 0; font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.report-coords:empty { display: none; }
+.report-place-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.report-pin-icon { background: none; border: 0; }
+.report-pin { display: block; width: 40px; height: 48px; background: no-repeat center / contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 48'%3E%3Cpath d='M20 46s16-15.2 16-27A16 16 0 0 0 4 19c0 11.8 16 27 16 27z' fill='%2339806f' stroke='%23fff' stroke-width='3'/%3E%3Ccircle cx='20' cy='19' r='6' fill='%23fff'/%3E%3C/svg%3E"); filter: drop-shadow(0 3px 4px rgba(36, 51, 59, .35)); }
+
+@media (max-width: 1100px) { .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+    .region-sheet { width: min(calc(100% - 20px), 232px); --thumb: 44px; }
+    .top { padding: 0 16px; }
+    main { padding: 20px 16px 0; }
+    h1 { font-size: 28px; }
+    .heading { align-items: start; }
+    .controls { flex-direction: column; flex-wrap: nowrap; align-items: stretch; margin-top: 16px; }
+    .search, .filter-row { flex: none; }
+    .region-filter select { padding: 0 10px 0 14px; }
+    .older { padding: 4px 10px; font-size: 13px; }
+    .chips { flex: none; flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 2px 16px; scrollbar-width: none; }
+    .chips::-webkit-scrollbar { display: none; }
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 14px; }
+    .card-kind { font-size: 15px; }
+    .card-region { font-size: 13px; }
+    .region-map { height: clamp(380px, 62vh, 620px); height: clamp(380px, 62svh, 620px); }
+    .detail-layer { place-items: end center; padding: 0; }
+    .detail { max-height: 94vh; max-height: 94dvh; border-radius: 22px 22px 0 0; transform: translateY(100%); opacity: 1; }
+    .report-two { grid-template-columns: minmax(0, 1fr); }
+    .mark-photos { grid-auto-columns: 88%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pin, .region-sheet, .region-sheet.closing, .detail, .detail-layer, .mark, .marks-toast, .report-open-map { transition: none; animation: none; }
+    .map-frame:has(.region-sheet.open) .report-open-map { transition: none; }
+    .region-sheet.rise.open .thumb { animation: none; }
+}

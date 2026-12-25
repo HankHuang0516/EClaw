@@ -1,115 +1,51 @@
 /**
- * Onboarding Track 5 — Hermes channel Coming Soon placeholder — static audit tests
+ * Hermes in the new user guide (board #975, 2026-12-25).
  *
- * Verifies the Track 5 placeholder is wired:
- *   - /portal/onboarding/hermes-coming-soon.html exists and loads i18n.js
- *   - onboarding.html routes Track 5 to the placeholder page (no longer disabled)
- *   - Placeholder sets the `eclaw_tour_track5_seen` localStorage flag
- *   - Required i18n keys exist in en + zh
- *
- * Regression protection: static audit so the placeholder doesn't silently regress
- * before the real Hermes integration ships.
+ * The guide said "Coming Soon" while the info page already had the full tutorial and the dashboard
+ * showed Hermes as live. It works: the calls of the public hermes-eclaw-channel scripts (register,
+ * bind, push, reply) go through. So both the guide and the quiz open that tutorial.
  */
+'use strict';
+
+require('./helpers/mock-setup');
 
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
+const request = require('supertest');
+const loadI18n = require('./helpers/load-i18n');
 
-const PUBLIC_DIR = path.join(__dirname, '../../public');
-const PORTAL_DIR = path.join(PUBLIC_DIR, 'portal');
-const BACKEND_DIR = path.join(__dirname, '../..');
+const PORTAL = path.join(__dirname, '../../public/portal');
+const read = p => fs.readFileSync(path.join(PORTAL, p), 'utf8');
+const GUIDE = '/portal/info.html#channel-plugins/hermes-channel';
 
-function read(relPath) {
-    return fs.readFileSync(path.join(BACKEND_DIR, relPath), 'utf8');
-}
-
-describe('Track 5 Hermes placeholder file exists', () => {
-    test('hermes-coming-soon.html exists under /portal/onboarding/', () => {
-        const p = path.join(PORTAL_DIR, 'onboarding/hermes-coming-soon.html');
-        expect(fs.existsSync(p)).toBe(true);
-    });
+const app = require('../../index');
+afterAll(async () => {
+    await new Promise(resolve => app.httpServer.close(resolve));
+    jest.resetModules();
 });
 
-describe('hermes-coming-soon.html structure', () => {
-    const html = read('public/portal/onboarding/hermes-coming-soon.html');
-
-    test('has i18n title tag', () => {
-        expect(html).toMatch(/data-i18n="hermes_coming_soon_title"/);
-    });
-
-    test('loads i18n.js', () => {
-        expect(html).toMatch(/<script\s+src=["'][^"']*i18n\.js["']/);
-    });
-
-    test('sets eclaw_tour_track5_seen localStorage flag', () => {
-        expect(html).toMatch(/eclaw_tour_track5_seen/);
-        expect(html).toMatch(/localStorage\.setItem\(\s*SEEN_KEY\s*,\s*['"]1['"]/);
-    });
-
-    test('has back-to-wizard link', () => {
-        expect(html).toMatch(/href="\/portal\/onboarding\.html"/);
-    });
-
-    test('has notify-me button (mailto placeholder)', () => {
-        expect(html).toMatch(/href="mailto:[^"]*"/);
-        expect(html).toMatch(/data-i18n="hermes_coming_soon_notify_btn"/);
-    });
+test('the card and the quiz open the tutorial', () => {
+    const page = read('onboarding.html');
+    expect(page).toContain(`<a class="ob-card" href="${GUIDE}" data-track="5">`);
+    expect(page).toContain(`'5': '${GUIDE}'`);
+    expect(read('onboarding/wizard.html')).toContain(`hermes: '${GUIDE}'`);
+    expect(read('info.html')).toMatch(/data-guide="hermes-channel"[\s\S]*id="guide-hermes-channel"/);
 });
 
-describe('onboarding.html wires Track 5 to placeholder page', () => {
-    const html = read('public/portal/onboarding.html');
-
-    test('Track 5 card links to hermes-coming-soon.html', () => {
-        expect(html).toMatch(/href="\/portal\/onboarding\/hermes-coming-soon\.html"\s+data-track="5"/);
-    });
-
-    test('Track 5 card is no longer data-disabled', () => {
-        expect(html).not.toMatch(/data-track="5"\s+data-disabled="true"/);
-    });
-
-    test("trackRoutes['5'] points to hermes-coming-soon.html", () => {
-        expect(html).toMatch(/'5':\s*'\/portal\/onboarding\/hermes-coming-soon\.html'/);
-    });
+test('nothing says "coming soon" or asks to join a waitlist, in any language', () => {
+    const { TRANSLATIONS } = loadI18n();
+    const keys = ['onboarding_track5_title', 'onboarding_track5_desc', 'wizard_q2_opt_hermes_title', 'wizard_q2_opt_hermes_desc', 'wizard_target_hermes_title', 'wizard_target_hermes_desc'];
+    const langs = Object.keys(TRANSLATIONS).filter(l => l !== 'zh-TW' && typeof TRANSLATIONS[l] === 'object');
+    expect(langs).toHaveLength(15);
+    for (const l of langs) {
+        for (const k of keys) expect([l, k, TRANSLATIONS[l][k]]).toEqual([l, k, expect.stringMatching(/Hermes|Docker/)]);
+        expect(TRANSLATIONS[l].onboarding_track5_desc).toMatch(/Docker[\s\S]*Cloudflare/); // what it takes, before the click
+    }
+    for (const page of ['onboarding.html', 'onboarding/wizard.html']) expect(read(page)).not.toMatch(/coming soon|waitlist|hermes-coming-soon/i);
 });
 
-describe('Track 5 i18n keys defined in en + zh', () => {
-    const i18nSrc = read('public/shared/i18n.js');
-    const sandbox = {
-        localStorage: { getItem: () => null, setItem: () => {} },
-        navigator: { language: 'en' },
-        document: { addEventListener: () => {}, querySelectorAll: () => [], documentElement: { lang: '' } },
-        fetch: () => Promise.resolve(),
-        console,
-        _result: {}
-    };
-    vm.createContext(sandbox);
-    vm.runInContext(i18nSrc + '\n_result.TRANSLATIONS = TRANSLATIONS;', sandbox);
-    const T = sandbox._result.TRANSLATIONS;
-
-    const requiredKeys = [
-        'hermes_coming_soon_title',
-        'hermes_coming_soon_badge',
-        'hermes_coming_soon_desc',
-        'hermes_coming_soon_notify_btn',
-        'hermes_coming_soon_back_wizard',
-        'hermes_coming_soon_explore'
-    ];
-
-    test.each(requiredKeys)('en has %s', (key) => {
-        expect(T.en[key]).toBeDefined();
-        expect(T.en[key]).toEqual(expect.any(String));
-        expect(T.en[key].length).toBeGreaterThan(0);
-    });
-
-    test.each(requiredKeys)('zh has %s', (key) => {
-        expect(T.zh[key]).toBeDefined();
-        expect(T.zh[key]).toEqual(expect.any(String));
-        expect(T.zh[key].length).toBeGreaterThan(0);
-    });
-
-    test('zh translations differ from en (real translation, not copy)', () => {
-        for (const key of requiredKeys) {
-            expect(T.zh[key]).not.toBe(T.en[key]);
-        }
-    });
+test('a link to the old waiting page opens the tutorial', async () => {
+    const res = await request(app).get('/portal/onboarding/hermes-coming-soon.html').set('Host', 'localhost');
+    expect(res.status).toBe(301);
+    expect(res.headers.location).toBe(GUIDE);
 });

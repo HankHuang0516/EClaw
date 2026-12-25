@@ -1,0 +1,123 @@
+'use strict';
+
+// 看板 #712: 兒童爆款影片逐日觀看數。驗證整批擋錯、缺日不補 0、
+// 待統計不假 0、增減只跟前一日同編號比。
+const vv = require('../../aihankapps-hub-video-views');
+
+const good = {
+    date: '2026-12-21', subscribers: 42, uploadedCount: 101, pendingCount: 44,
+    videos: [
+        { code: 'B-07', title: '開心情緒跟唱律動', url: 'https://www.youtube.com/shorts/abc123XYZ-_', views: 120, likes: 3, comments: 0 },
+        { code: 'J-10', title: '八大行星', url: 'https://www.youtube.com/shorts/def456UVW-_', views: 30 },
+    ],
+};
+
+describe('cleanPayload (#712)', () => {
+    test('accepts a well-formed daily batch', () => {
+        const out = vv.cleanPayload(good, '2026-12-21');
+        expect(out.date).toBe('2026-12-21');
+        expect(out.videos).toHaveLength(2);
+        expect(out.videos[1].likes).toBeNull();
+        expect(out.uploadedCount).toBe(101);
+    });
+    test.each([
+        ['negative views', { ...good, videos: [{ code: 'B-07', views: -1 }] }],
+        ['fractional views', { ...good, videos: [{ code: 'B-07', views: 1.5 }] }],
+        ['bad code', { ...good, videos: [{ code: 'XX-1', views: 1 }] }],
+        ['bad code no dash non-trial', { ...good, videos: [{ code: 'A01', views: 1 }] }],
+        ['duplicate code', { ...good, videos: [{ code: 'B-07', views: 1 }, { code: 'B-07', views: 2 }] }],
+        ['non-youtube url', { ...good, videos: [{ code: 'B-07', views: 1, url: 'https://example.com/x' }] }],
+        ['future date', { ...good, date: '2026-12-22' }],
+        ['bad date', { ...good, date: '2026-02-30' }],
+        ['negative pending', { ...good, pendingCount: -1 }],
+        ['videos not array', { ...good, videos: {} }],
+    ])('rejects %s whole-batch', (_name, body) => {
+        expect(() => vv.cleanPayload(body, '2026-12-21')).toThrow('VIDEO_VIEWS_SHAPE');
+    });
+});
+
+describe('buildVideoViews (#712)', () => {
+    const rows = [
+        { day: '2026-12-19', code: 'B-07', title: 'b', url: 'u1', views: 100 },
+        { day: '2026-12-19', code: 'J-10', title: 'j', url: 'u2', views: 10 },
+        // 12-20 缺日：不補 0
+        { day: '2026-12-21', code: 'B-07', title: 'b', url: 'u1', views: 120, updatedAt: 1797800000000 },
+        { day: '2026-12-21', code: 'K-09', title: 'k', url: 'u3', views: 5 },
+    ];
+    const meta = [{ day: '2026-12-21', subscribers: 42, uploadedCount: 101, pendingCount: 44, updatedAt: 1797800000000 }];
+    const out = vv.buildVideoViews({ rows, meta, today: '2026-12-21', generatedAt: 1 });
+
+    test('daily totals: missing day is null, delta not computed across the gap', () => {
+        expect(out.daily).toHaveLength(7);
+        expect(out.daily[5]).toMatchObject({ date: '2026-12-20', total: null, delta: null });
+        expect(out.daily[6]).toMatchObject({ date: '2026-12-21', total: 125, delta: null });
+        expect(out.latestTotal).toBe(125);
+        expect(out.latestDelta).toBeNull();
+    });
+    test('per-video delta only vs previous day same code; missing code is 待統計', () => {
+        const b = out.videos.find(v => v.code === 'B-07');
+        const k = out.videos.find(v => v.code === 'K-09');
+        expect(b.delta).toBeNull(); // 前一日缺日，不拿 12-19 冒充前日
+        expect(k.delta).toBeNull();
+        expect(out.missing.map(v => v.code)).toEqual(['J-10']);
+        expect(out.uploadedCount).toBe(101);
+        expect(out.pendingCount).toBe(44);
+        expect(out.stale).toBe(false);
+    });
+    test('consecutive days compute deltas', () => {
+        const out2 = vv.buildVideoViews({
+            rows: [
+                { day: '2026-12-20', code: 'B-07', views: 100 },
+                { day: '2026-12-21', code: 'B-07', views: 130 },
+            ],
+            meta: [], today: '2026-12-23', generatedAt: 1,
+        });
+        expect(out2.videos[0].delta).toBe(30);
+        expect(out2.latestDelta).toBe(30);
+        expect(out2.weekDelta).toBe(30);
+        expect(out2.stale).toBe(true); // 最新統計落後今天超過一天
+    });
+    test('trial codes T01-T03 accepted as-is; unaccounted gap is surfaced', () => {
+        const payload = vv.cleanPayload({
+            date: '2026-12-21', uploadedCount: 101, pendingCount: 51,
+            videos: [
+                { code: 'T01', views: 8 }, { code: 'T02', views: 6 }, { code: 'T03', views: 7 },
+            ],
+        }, '2026-12-21');
+        expect(payload.videos.map(v => v.code)).toEqual(['T01', 'T02', 'T03']);
+        const full = vv.buildVideoViews({
+            rows: payload.videos.map(v => ({ day: '2026-12-21', ...v })),
+            meta: [{ day: '2026-12-21', uploadedCount: 3, pendingCount: 51 }],
+            today: '2026-12-21', generatedAt: 1,
+        });
+        expect(full.latestTotal).toBe(21);
+        expect(full.unaccountedCount).toBe(0);
+        // 101 已上線、表內 98、已知待統計 0：差 3 支必須交代，不能無聲
+        const gap = vv.buildVideoViews({
+            rows: [{ day: '2026-12-21', code: 'I-05', views: 422 }],
+            meta: [{ day: '2026-12-21', uploadedCount: 101, pendingCount: 51 }],
+            today: '2026-12-21', generatedAt: 1,
+        });
+        expect(gap.unaccountedCount).toBe(100);
+        expect(out.unaccountedCount).toBe(98); // 101 - 表內2 - 待統計1
+    });
+    test('no rows is empty state, not zeros', () => {
+        const empty = vv.buildVideoViews({ rows: [], meta: [], today: '2026-12-21', generatedAt: 1 });
+        expect(empty.hasData).toBe(false);
+        expect(empty.latestTotal).toBeNull();
+        expect(empty.daily.every(d => d.total === null)).toBe(true);
+    });
+});
+
+describe('writeDay/readRows with a fake pool (#712)', () => {
+    test('writes each video plus meta; readRows tolerates missing table', async () => {
+        const calls = [];
+        const pool = { query: async (sql, values) => { calls.push([sql, values]); return { rows: [] }; } };
+        const result = await vv.writeDay(pool, vv.cleanPayload(good, '2026-12-21'));
+        expect(result).toEqual({ date: '2026-12-21', videos: 2 });
+        expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views \(/.test(sql))).toHaveLength(2);
+        expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views_meta/.test(sql))).toHaveLength(1);
+        const missing = async () => { throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
+        await expect(vv.readRows(missing, '2026-12-08')).resolves.toEqual({ rows: [], meta: [] });
+    });
+});

@@ -26,7 +26,7 @@ function slice(anchor, span = 6500) {
 }
 
 describe('/api/entities botSecret exposure', () => {
-    const handler = slice("app.get('/api/entities',", 6500);
+    const handler = slice("app.get('/api/entities',", 6800);
 
     it('derives an includeBotSecret flag from auth mode', () => {
         expect(handler).toMatch(/const includeBotSecret\s*=\s*deviceAuthed\s*\|\|\s*\(jwtDeviceId\s*&&\s*jwtDeviceId\s*===\s*authedDeviceId\)/);

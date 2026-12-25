@@ -2,6 +2,17 @@
 
 const API_BASE = window.location.origin;
 
+// Address of the login page that brings the person back here afterwards (redirect spec §4;
+// index.html only honors the pages on its own list). `reason` makes it say why they were sent.
+// The app shells put credentials in the page address: those are never copied along.
+function loginPageUrl(reason) {
+    const loc = window.location;
+    const query = (loc.search || '').replace(/^\?/, '').split('&')
+        .filter(part => part && !/^(deviceId|deviceSecret|authToken)=/i.test(part)).join('&');
+    return 'index.html?' + (reason ? 'authReason=' + encodeURIComponent(reason) + '&' : '')
+        + 'return_to=' + encodeURIComponent((loc.pathname || '') + (query ? '?' + query : '') + (loc.hash || ''));
+}
+
 async function apiCall(method, path, body = null, opts = {}) {
     const options = {
         method: method,
@@ -61,19 +72,12 @@ async function apiCall(method, path, body = null, opts = {}) {
                 ? t('session_expired_relogin', 'Session expired — please log in again')
                 : t('session_invalid_relogin', 'Please log in to continue');
             try { showToast(msg, 'warning'); } catch (_) { /* toast not ready pre-DOM */ }
-            // Carry the interrupted destination so login can round-trip back
-            // (redirect spec §4 LOGIN_REDIRECT; index.html validates against
-            // its portal-page allowlist before honoring it).
-            const returnTo = (window.location.pathname || '')
-                + (window.location.search || '') + (window.location.hash || '');
-            setTimeout(() => {
-                window.location.href = 'index.html?authReason=' + encodeURIComponent(reason)
-                    + '&return_to=' + encodeURIComponent(returnTo);
-            }, 1200);
+            setTimeout(() => { window.location.href = loginPageUrl(reason); }, 1200);
         }
         const authErr = new Error(data.error || 'Not authenticated');
         authErr.status = 401;
         authErr.reason = data.reason || null;
+        authErr.data = data;
         throw authErr;
     }
 
@@ -166,14 +170,11 @@ function showToast(message, type = 'info') {
  *   Omitting it on a `danger:true` call logs a dev-time console.warn (production stays silent).
  * @returns {Promise<boolean>}
  */
-// i18n helper that honours a fallback string. i18n.t(key, params) uses the
-// 2nd arg as substitution params, not as a fallback — so passing 'OK' was
-// silently ignored and the dialog rendered the raw key. Wrap to fall back
-// when the lookup returns the key itself.
+// i18n helper that honours a fallback string. Never shows the key itself.
 function _tFb(k, fb) {
-    if (typeof i18n === 'undefined' || !i18n.t) return fb || k;
+    if (typeof i18n === 'undefined' || !i18n.t) return fb || '';
     const v = i18n.t(k);
-    return (v === k || !v) ? (fb || k) : v;
+    return (v === k || !v) ? (fb || '') : v;
 }
 
 let _eclawDialogId = 0;

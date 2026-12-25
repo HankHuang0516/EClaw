@@ -178,7 +178,7 @@ async function run() {
     // ── 5. Cleanup ─────────────────────────────────────────────────────────────
     console.log('\n── Cleanup ──');
     await del(`${API_BASE}/api/device/entity`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET, entityId: ENTITY_CH });
-    await del(`${API_BASE}/api/channel/register`, { channel_api_key: apiKey, channel_api_secret: apiSecret });
+    await del(`${API_BASE}/api/channel/register`, { channel_api_key: apiKey, channel_api_secret: apiSecret, callback_token: TOKEN });
     console.log(`  Entity ${ENTITY_CH} unbound, channel account unregistered`);
 
     // ── Summary ───────────────────────────────────────────────────────────────

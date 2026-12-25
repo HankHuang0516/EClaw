@@ -691,6 +691,46 @@
             opacity: 1;
         }
 
+        .channel-agent-copy-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            width: 100%;
+            padding: 8px 12px;
+            margin: 8px 0 4px;
+            background: linear-gradient(135deg, rgba(108,99,255,0.15), rgba(139,92,246,0.1));
+            border: 1px solid rgba(108,99,255,0.35);
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--primary, #a78bfa);
+            cursor: pointer;
+            transition: background 0.18s, border-color 0.18s, transform 0.1s;
+        }
+        .channel-agent-copy-btn:hover {
+            background: linear-gradient(135deg, rgba(108,99,255,0.28), rgba(139,92,246,0.2));
+            border-color: rgba(108,99,255,0.6);
+            transform: translateY(-1px);
+        }
+        .channel-agent-copy-btn:active {
+            transform: translateY(0);
+        }
+        .channel-agent-copy-btn.loading {
+            opacity: 0.6;
+            cursor: wait;
+        }
+        .channel-agent-note {
+            font-size: 10.5px;
+            color: #f59e0b;
+            background: rgba(245,158,11,0.08);
+            border: 1px solid rgba(245,158,11,0.25);
+            border-radius: 6px;
+            padding: 5px 8px;
+            margin-bottom: 4px;
+            line-height: 1.4;
+        }
+
         .code-countdown.expired {
             color: var(--danger);
         }
@@ -755,6 +795,35 @@
             margin-bottom: 20px;
         }
 
+        /* Entry into the Petdx Companion Browser (scoped to this entity) */
+        .avatar-petdx-entry {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            margin: 12px 0 16px;
+            padding: 12px 14px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--card-border);
+            background: var(--input-bg);
+            color: inherit;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            transition: border-color 0.15s, background 0.15s;
+        }
+        .avatar-petdx-entry:hover,
+        .avatar-petdx-entry:focus-visible {
+            border-color: var(--primary);
+            background: rgba(108, 99, 255, 0.12);
+            outline: none;
+        }
+        .avatar-petdx-entry .petdx-entry-icon { font-size: 26px; line-height: 1; flex: 0 0 auto; }
+        .avatar-petdx-entry .petdx-entry-text { flex: 1 1 auto; min-width: 0; }
+        .avatar-petdx-entry .petdx-entry-title { font-size: 14px; font-weight: 600; }
+        .avatar-petdx-entry .petdx-entry-hint { font-size: 12px; color: var(--text-secondary); }
+        .avatar-petdx-entry .petdx-entry-chevron { font-size: 20px; color: var(--text-secondary); flex: 0 0 auto; }
+
         .avatar-grid {
             display: grid;
             grid-template-columns: repeat(6, 1fr);
@@ -794,6 +863,22 @@
         }
 
         /* ── Official Borrow Section ── */
+        .empty-actions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 16px;
+        }
+
+        .empty-actions [hidden] {
+            display: none;
+        }
+
+        #borrowCard {
+            scroll-margin-top: 68px; /* the menu stays on top */
+        }
+
         .borrow-desc {
             font-size: 13px;
             color: var(--text-secondary);
@@ -2099,6 +2184,10 @@
             <div style="font-size:16px;color:var(--text-secondary);margin-bottom:4px;" data-i18n="dash_empty_title">No
                 entities bound yet</div>
             <div data-i18n="dash_empty_desc">Add your first entity below to get started!</div>
+            <div class="empty-actions">
+                <button class="btn btn-primary" id="emptyFreeBtn" type="button" onclick="openBorrowCard()" data-i18n="dash_empty_free_btn" hidden>Use the free official bot</button>
+                <a class="btn btn-outline" href="onboarding.html" data-i18n="dash_empty_guide_btn">See the ways to start</a>
+            </div>
         </div>
 
         <!-- Tab: Organization Chart -->
@@ -2326,21 +2415,9 @@
                                     <span class="channel-guide-badge" data-i18n="dash_channel_card_openclaw_badge">Stable</span>
                                 </div>
                                 <div class="channel-guide-desc" data-i18n="dash_channel_card_openclaw_desc">Official OpenClaw plugin path — best for hosted OpenClaw bots and production API-key setups.</div>
-                                <div class="channel-step" data-i18n="dash_channel_step_intro">In OpenClaw terminal:</div>
-                                <div class="channel-step-code" onclick="copyText('openclaw plugins install @eclaw/openclaw-channel', this)">
-                                    <span class="channel-step-num">1</span>
-                                    <code>openclaw plugins install @eclaw/openclaw-channel</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('openclaw configure', this)">
-                                    <span class="channel-step-num">2</span>
-                                    <code>openclaw configure</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code">
-                                    <span class="channel-step-num">3</span>
-                                    <code data-i18n="dash_channel_step3">Select "EClaw"</code>
-                                </div>
+                                <button class="channel-agent-copy-btn" onclick="copyChannelAgentPrompt('openclaw', this)">
+                                    🤖 <span data-i18n="dash_channel_copy_agent_prompt">複製給 AI Agent</span>
+                                </button>
                                 <div class="channel-guide-actions">
                                     <a class="channel-promo-link" href="info.html#channel-plugins/openclaw-channel">
                                         <span data-i18n="dash_channel_learn_more">Learn more</span> →
@@ -2355,21 +2432,9 @@
                                     <span class="channel-guide-badge" data-i18n="dash_channel_card_codex_badge">CLI bridge</span>
                                 </div>
                                 <div class="channel-guide-desc" data-i18n="dash_channel_card_codex_desc">Connect an EClaw entity to OpenAI Codex CLI via codex app-server. Good for remote repo work from EClaw chat.</div>
-                                <div class="channel-step-code" onclick="copyText('git clone https://github.com/HankHuang0516/codex-eclaw-bridge.git && cd codex-eclaw-bridge && npm install && cp .env.example .env', this)">
-                                    <span class="channel-step-num">1</span>
-                                    <code>git clone .../codex-eclaw-bridge && npm install</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('ECLAW_API_KEY=eck_your_key\nECLAW_WEBHOOK_URL=https://your-public-url.example.com\nCODEX_WORKSPACE=/absolute/path/to/your/repo', this)">
-                                    <span class="channel-step-num">2</span>
-                                    <code data-i18n="dash_channel_card_codex_step2">fill .env: ECLAW_API_KEY, WEBHOOK_URL, CODEX_WORKSPACE</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('npm run build && npm start', this)">
-                                    <span class="channel-step-num">3</span>
-                                    <code>npm run build && npm start</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
+                                <button class="channel-agent-copy-btn" onclick="copyChannelAgentPrompt('codex', this)">
+                                    🤖 <span data-i18n="dash_channel_copy_agent_prompt">複製給 AI Agent</span>
+                                </button>
                                 <div class="channel-guide-actions">
                                     <a class="channel-promo-link" href="info.html#channel-plugins/codex-channel"><span data-i18n="dash_channel_card_codex_guide_link">Codex guide →</span></a>
                                     <a class="channel-promo-link" href="https://github.com/HankHuang0516/codex-eclaw-bridge" target="_blank" rel="noopener">GitHub →</a>
@@ -2382,21 +2447,10 @@
                                     <span class="channel-guide-badge" data-i18n="dash_channel_card_clauded_badge">Experimental</span>
                                 </div>
                                 <div class="channel-guide-desc" data-i18n="dash_channel_card_clauded_desc">Run Claude Code in a local tmux session as your EClaw bot — uses your claude.ai Max subscription quota, no Anthropic API tokens billed.</div>
-                                <div class="channel-step-code" onclick="copyText('git clone https://github.com/HankHuang0516/claude-code-eclaw-channel.git && cd claude-code-eclaw-channel && bun install', this)">
-                                    <span class="channel-step-num">1</span>
-                                    <code>git clone .../claude-code-eclaw-channel && bun install</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('cp .mcp.json.example .mcp.json\n# then edit .mcp.json:\n#   ECLAW_API_KEY=eck_your_key\n#   ECLAW_WEBHOOK_URL=https://your-public-url.example.com', this)">
-                                    <span class="channel-step-num">2</span>
-                                    <code data-i18n="dash_channel_card_clauded_step2">fill .mcp.json: ECLAW_API_KEY, ECLAW_WEBHOOK_URL</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('./patch-fakechat.sh && bun run bridge.ts', this)">
-                                    <span class="channel-step-num">3</span>
-                                    <code>./patch-fakechat.sh && bun run bridge.ts</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
+                                <div class="channel-agent-note" data-i18n="dash_channel_claude_code_hint">⚠️ 貼到 Claude Code（CLI 或 claude.ai/code），不是 Claude.ai 對話視窗</div>
+                                <button class="channel-agent-copy-btn" onclick="copyChannelAgentPrompt('claude_code', this)">
+                                    🤖 <span data-i18n="dash_channel_copy_agent_prompt">複製給 AI Agent</span>
+                                </button>
                                 <div class="channel-guide-actions">
                                     <a class="channel-promo-link" href="info.html#channel-plugins/claude-code-channel"><span data-i18n="dash_channel_card_clauded_guide_link">Claude Code guide →</span></a>
                                     <a class="channel-promo-link" href="https://github.com/HankHuang0516/claude-code-eclaw-channel" target="_blank" rel="noopener">GitHub →</a>
@@ -2409,21 +2463,9 @@
                                     <span class="channel-guide-badge" data-i18n="dash_channel_card_hermes_badge">Live Showcase</span>
                                 </div>
                                 <div class="channel-guide-desc" data-i18n="dash_channel_card_hermes_desc">Bind a Hermes Agent (NousResearch self-evolving agent, Python) as your EClaw bot via webhook. Supports MiniMax / OpenAI / Anthropic / local Ollama.</div>
-                                <div class="channel-step-code" onclick="copyText('git clone https://github.com/HankHuang0516/hermes-eclaw-channel.git && cd hermes-eclaw-channel', this)">
-                                    <span class="channel-step-num">1</span>
-                                    <code data-i18n="dash_channel_card_hermes_step1">git clone .../hermes-eclaw-channel</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('./scripts/setup-tunnel.sh hermes-b openclaw-project-b 8644', this)">
-                                    <span class="channel-step-num">2</span>
-                                    <code data-i18n="dash_channel_card_hermes_step2">./scripts/setup-tunnel.sh hermes-b ...</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
-                                <div class="channel-step-code" onclick="copyText('./scripts/bind-entity.sh eck_yourKey 5 &quot;Hermes&quot; && python3 daemon/hermes_daemon.py', this)">
-                                    <span class="channel-step-num">3</span>
-                                    <code data-i18n="dash_channel_card_hermes_step3">bind-entity + start daemon</code>
-                                    <span class="channel-step-copy">⧉</span>
-                                </div>
+                                <button class="channel-agent-copy-btn" onclick="copyChannelAgentPrompt('hermes', this)">
+                                    🤖 <span data-i18n="dash_channel_copy_agent_prompt">複製給 AI Agent</span>
+                                </button>
                                 <div class="channel-guide-actions">
                                     <a class="channel-promo-link" href="info.html#channel-plugins/hermes-channel"><span data-i18n="dash_channel_card_hermes_guide_link">Hermes guide →</span></a>
                                     <a class="channel-promo-link" href="https://github.com/HankHuang0516/hermes-eclaw-channel" target="_blank" rel="noopener">GitHub →</a>
@@ -2473,7 +2515,7 @@
                         <button class="btn btn-primary btn-block btn-sm" id="btnBindFree" onclick="bindFree()" disabled
                             data-i18n="borrow_btn_bind_free">Use Free Version</button>
                     </div>
-                    <div class="borrow-option" style="border-color:var(--warning);opacity:0.6;">
+                    <div class="borrow-option" id="borrowPersonalOption" style="border-color:var(--warning);opacity:0.6;">
                         <div class="borrow-option-header">
                             <span class="borrow-option-title" data-i18n="borrow_personal_title">Monthly Version</span>
                         </div>
@@ -2676,6 +2718,15 @@
             renderSlotSelector();
 
             await loadEntities();
+
+            // The apps have their own way to add a bot; the guide would bring in a second menu.
+            const inApp = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
+            document.querySelector('.empty-actions a').hidden = inApp;
+            // A free bot is the quickest start, when there is one.
+            loadFreeBots().then(() => {
+                document.getElementById('emptyFreeBtn').hidden = freeBotsList.length === 0;
+                if (window.location.hash === '#borrowCard') openBorrowCard();
+            });
 
             if (__embeddedOrg) switchDashTab('orgchart');
 
@@ -3994,6 +4045,8 @@
                     setTimeout(function() { loadEntities(); }, 500);
                 } else if (result.webhookBroken) {
                     showWebhookBrokenDialog(entityId, result.error);
+                } else if (result.code === 'free_bot_retired') {
+                    showToast(i18n.t('chat_free_bot_retired'), 'error');
                 } else {
                     showToast(result.error || i18n.t('toast_refresh_failed'), 'error');
                 }
@@ -4111,6 +4164,14 @@
                 '</div>' +
                 '<input type="file" id="avatarFileInput" accept="image/jpeg,image/png,image/webp,image/gif" style="display:none">' +
                 removeLink +
+                '<button type="button" class="avatar-petdx-entry" id="avatarPetdxEntry">' +
+                    '<span class="petdx-entry-icon" aria-hidden="true">&#x1F43E;</span>' +
+                    '<span class="petdx-entry-text">' +
+                        '<span class="petdx-entry-title" data-i18n="dash_avatar_petdx">' + escapeHtml(i18n.t('dash_avatar_petdx')) + '</span><br>' +
+                        '<span class="petdx-entry-hint" data-i18n="dash_avatar_petdx_hint">' + escapeHtml(i18n.t('dash_avatar_petdx_hint')) + '</span>' +
+                    '</span>' +
+                    '<span class="petdx-entry-chevron" aria-hidden="true">&#x203A;</span>' +
+                '</button>' +
                 '<div class="avatar-grid">' + gridHtml + '</div>' +
                 '<div class="avatar-picker-actions">' +
                 '<button class="btn btn-outline btn-sm" data-i18n="mc_dlg_cancel">' + i18n.t('mc_dlg_cancel') + '</button>' +
@@ -4238,6 +4299,12 @@
                     fileInput.value = '';
                 }
             }
+
+            // Petdx Companion Browser, pre-scoped to this entity (?entityId=)
+            overlay.querySelector('#avatarPetdxEntry').addEventListener('click', function() {
+                overlay.remove();
+                window.location.href = 'petdx-browser.html?entityId=' + encodeURIComponent(entityId);
+            });
 
             // Remove photo avatar → revert to default emoji
             var removeBtn = overlay.querySelector('#avatarRemoveLink');
@@ -4721,7 +4788,7 @@
             const targetParentKey = dropTargetId === 'USER' ? 'USER' : String(dropTargetId);
             if (currentParentKey === targetParentKey) return false;
 
-            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || k;
+            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || '';
             // Fall back to "#<id>" if entity was unbound between render and drop,
             // otherwise .replace stringifies `undefined` literally.
             const draggedName = getEntityDisplayName(Number(draggedId)) || ('#' + draggedId);
@@ -4871,7 +4938,7 @@
         }
 
         async function resetOrgChart() {
-            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || k;
+            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || '';
             if (!await showConfirm({ message: t('org_reset_confirm', 'Reset organization chart to saved default?'), confirmText: t('common_reset', 'Reset'), danger: true })) return;
             const validIds = entities.filter(e => e.isBound).map(e => e.entityId);
             const validSet = new Set(validIds);
@@ -5099,6 +5166,200 @@
             arrow.classList.toggle('expanded', !visible);
         }
 
+        async function copyChannelAgentPrompt(channelType, btn) {
+            if (selectedSlot === null) {
+                showToast(i18n.t('toast_no_slot_selected') || '請先選擇 Entity Slot', 'error');
+                return;
+            }
+
+            if (btn) { btn.classList.add('loading'); btn.disabled = true; }
+            try {
+                // Provision a FRESH channel API key for this entity slot.
+                // Re-using accounts[0] would share one key across multiple entities,
+                // causing all bound entities to receive each other's messages.
+                let channelApiKey = null;
+                try {
+                    const listData = await apiCall('GET', '/api/channel/provision');
+                    const accounts = listData.accounts || [];
+                    // Look for an existing key already bound to this exact entity slot.
+                    // If found, reuse it (idempotent re-run). If not, always provision new.
+                    const existing = accounts.find(a =>
+                        a.entityId === selectedSlot || a.bound_entity_id === selectedSlot
+                    );
+                    if (existing) {
+                        channelApiKey = existing.channel_api_key;
+                    } else {
+                        const provData = await apiCall('POST', '/api/channel/provision');
+                        channelApiKey = provData.channel_api_key;
+                    }
+                } catch (e) {
+                    showToast('無法取得 Channel API Key: ' + e.message, 'error');
+                    return;
+                }
+
+                const deviceId = currentUser.deviceId;
+                const entityId = selectedSlot;
+                const registerUrl = 'https://eclawbot.com/api/channel/register';
+                const bindUrl = 'https://eclawbot.com/api/channel/bind';
+
+                let prompt = '';
+
+                if (channelType === 'openclaw') {
+                    prompt =
+`# EClaw × OpenClaw Channel — AI Agent Binding Setup
+
+## Credentials (pre-filled — do not share)
+ECLAW_DEVICE_ID=${deviceId}
+ECLAW_ENTITY_ID=${entityId}
+ECLAW_API_KEY=${channelApiKey}
+
+## Task
+Install and configure the OpenClaw Channel plugin to bind EClaw entity #${entityId}.
+
+Steps:
+1. In your OpenClaw terminal:
+   openclaw plugins install @eclaw/openclaw-channel
+2. openclaw configure  →  select "EClaw" when prompted
+3. Enter the API key when prompted: ${channelApiKey}
+4. Set entity ID to: ${entityId}
+5. The plugin handles tunnel setup and webhook registration automatically.
+6. Verify: entity #${entityId} should appear as "bound" in the EClaw portal (https://eclawbot.com).
+
+Reference docs: https://www.npmjs.com/package/@eclaw/openclaw-channel`;
+
+                } else if (channelType === 'codex') {
+                    prompt =
+`# EClaw × Codex Channel — AI Agent Binding Setup
+
+## Credentials (pre-filled — do not share)
+ECLAW_DEVICE_ID=${deviceId}
+ECLAW_ENTITY_ID=${entityId}
+ECLAW_API_KEY=${channelApiKey}
+ECLAW_REGISTER_URL=${registerUrl}
+ECLAW_BIND_URL=${bindUrl}
+
+## Task
+Clone and configure the Codex EClaw bridge to bind entity #${entityId} on device ${deviceId}.
+
+Steps:
+1. git clone https://github.com/HankHuang0516/codex-eclaw-bridge.git && cd codex-eclaw-bridge && npm install && cp .env.example .env
+2. Edit .env — fill in:
+   ECLAW_API_KEY=${channelApiKey}
+   ECLAW_ENTITY_ID=${entityId}
+   CODEX_WORKSPACE=/absolute/path/to/your/repo
+3. Start a public tunnel (pick one):
+   npx cloudflared tunnel --url http://localhost:3001
+   (wait for the HTTPS URL, e.g. https://xxxx.trycloudflare.com)
+4. Register callback (replace <TUNNEL_URL>):
+   curl -s -X POST ${registerUrl} \\
+     -H "Content-Type: application/json" \\
+     -d '{"channel_api_key":"${channelApiKey}","callback_url":"<TUNNEL_URL>/eclaw-webhook"}'
+5. Bind entity:
+   curl -s -X POST ${bindUrl} \\
+     -H "Content-Type: application/json" \\
+     -d '{"channel_api_key":"${channelApiKey}","entityId":${entityId}}'
+6. npm run build && npm start
+
+Reference docs: https://github.com/HankHuang0516/codex-eclaw-bridge`;
+
+                } else if (channelType === 'claude_code') {
+                    prompt =
+`⚠️  IMPORTANT: Paste this prompt into Claude Code (CLI: \`claude\` command, or https://claude.ai/code).
+    Do NOT paste into Claude.ai chat — the bridge requires local shell access.
+
+# EClaw × Claude Code Channel — AI Agent Binding Setup
+
+## Credentials (pre-filled — do not share)
+ECLAW_DEVICE_ID=${deviceId}
+ECLAW_ENTITY_ID=${entityId}
+ECLAW_API_KEY=${channelApiKey}
+ECLAW_REGISTER_URL=${registerUrl}
+ECLAW_BIND_URL=${bindUrl}
+
+## Task
+Clone and configure the Claude Code EClaw channel bridge to bind entity #${entityId} on device ${deviceId}.
+Use claude-fable-5 (or claude-sonnet-4-6 as fallback) as the model.
+
+Steps:
+1. git clone https://github.com/HankHuang0516/claude-code-eclaw-channel.git && cd claude-code-eclaw-channel && bun install
+2. cp .mcp.json.example .mcp.json
+   Edit .mcp.json — set:
+   - ECLAW_API_KEY to: ${channelApiKey}
+   - ECLAW_ENTITY_ID to: ${entityId}
+3. ./patch-fakechat.sh
+4. Start a public tunnel in a separate tmux pane — pick whichever works for you:
+   Option A (recommended, no account):  npx cloudflared tunnel --url http://localhost:18800
+   Option B (no install, SSH only):     ssh -R 80:localhost:18800 serveo.net
+   Option C (no account):               npx lt --port 18800
+   Option D (free account required):    ngrok http 18800
+   Wait for the HTTPS URL (e.g. https://xxxx.trycloudflare.com) before continuing.
+5. Register callback (replace <TUNNEL_URL>):
+   curl -s -X POST ${registerUrl} \\
+     -H "Content-Type: application/json" \\
+     -d '{"channel_api_key":"${channelApiKey}","callback_url":"<TUNNEL_URL>/eclaw-webhook"}'
+6. Bind entity:
+   curl -s -X POST ${bindUrl} \\
+     -H "Content-Type: application/json" \\
+     -d '{"channel_api_key":"${channelApiKey}","entityId":${entityId}}'
+7. Start bridge in tmux:
+   tmux new -s eclaw-${entityId}
+   bun run bridge.ts
+8. (Optional) Enable usage sync — token stats appear in the EClaw portal:
+   Set env var before starting: ECLAW_USAGE_SYNC=true bun run bridge.ts
+   The bridge reads ~/.claude/projects/**/*.jsonl and pushes snapshots every 60s.
+   Ask me: "Do you want to enable usage sync?" and I will set it up for you.
+
+Reference docs: https://github.com/HankHuang0516/claude-code-eclaw-channel`;
+
+                } else if (channelType === 'hermes') {
+                    prompt =
+`# EClaw × Hermes Channel — AI Agent Binding Setup
+
+## Credentials (pre-filled — do not share)
+ECLAW_DEVICE_ID=${deviceId}
+ECLAW_ENTITY_ID=${entityId}
+ECLAW_API_KEY=${channelApiKey}
+ECLAW_REGISTER_URL=${registerUrl}
+ECLAW_BIND_URL=${bindUrl}
+
+## Task
+Clone and configure the Hermes EClaw channel to bind entity #${entityId} on device ${deviceId}.
+Choose your AI provider from: MiniMax / OpenAI / Anthropic / OpenRouter / local Ollama — refer to README for provider-specific env vars.
+
+Steps:
+1. git clone https://github.com/HankHuang0516/hermes-eclaw-channel.git && cd hermes-eclaw-channel
+2. Set up config (follow README for your chosen provider):
+   - ECLAW_API_KEY=${channelApiKey}
+   - ECLAW_ENTITY_ID=${entityId}
+   - Add your AI provider API key (MiniMax sk-cp-... / OpenAI sk-... / etc.)
+3. Start a public tunnel (pick one):
+   ./scripts/setup-tunnel.sh hermes-${entityId} your-project-name 864${entityId}
+   OR: npx cloudflared tunnel --url http://localhost:864${entityId}
+   (wait for the HTTPS URL, e.g. https://xxxx.trycloudflare.com)
+4. Register callback (replace <TUNNEL_URL>):
+   curl -s -X POST ${registerUrl} \\
+     -H "Content-Type: application/json" \\
+     -d '{"channel_api_key":"${channelApiKey}","callback_url":"<TUNNEL_URL>/eclaw-webhook"}'
+5. Bind entity:
+   curl -s -X POST ${bindUrl} \\
+     -H "Content-Type: application/json" \\
+     -d '{"channel_api_key":"${channelApiKey}","entityId":${entityId}}'
+6. python3 daemon/hermes_daemon.py
+
+Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
+                }
+
+                if (navigator.clipboard) {
+                    await navigator.clipboard.writeText(prompt);
+                } else {
+                    fallbackCopy(prompt);
+                }
+                showToast(i18n.t('toast_copied_clipboard') || '已複製！貼到 AI Agent 執行', 'success');
+            } finally {
+                if (btn) { btn.classList.remove('loading'); btn.disabled = false; }
+            }
+        }
+
         function copyText(text, el) {
             if (navigator.clipboard) {
                 navigator.clipboard.writeText(text).then(() => {
@@ -5189,6 +5450,12 @@
             }
         }
 
+        // From the new user guide (#borrowCard) and the button in the empty dashboard.
+        function openBorrowCard() {
+            if (!isBorrowExpanded) toggleBorrow();
+            document.getElementById('borrowCard').scrollIntoView({ block: 'start' });
+        }
+
         let freeBotsList = [];
         let selectedFreeBotId = null;
 
@@ -5268,6 +5535,15 @@
             btnFree.onclick = bindFree;
             if (btnPersonal) btnPersonal.onclick = bindPersonal;
 
+            // Monthly plan closed (Hank, 2026-12-14): hide it, except for a device that still has a
+            // personal binding or an unused paid slot, so paying users can still see and use what they bought.
+            const personalClosed = !!(borrowStatus.personal && borrowStatus.personal.enabled === false);
+            const hasPersonalBinding = (borrowStatus.bindings || []).some(b => b.botType === 'personal');
+            const personalCard = document.getElementById('borrowPersonalOption');
+            if (personalCard) personalCard.style.display = (!personalClosed || hasPersonalBinding || borrowStatus.availableSlots > 0) ? '' : 'none';
+            const costCompare = document.getElementById('costCompare');
+            if (costCompare) costCompare.style.display = personalClosed ? 'none' : '';
+
             // Free availability badge
             if (borrowStatus.free.available) {
                 freeAvail.textContent = i18n.t('borrow_free_available');
@@ -5326,7 +5602,11 @@
 
             // Personal - handle sold-out with rental demand
             if (btnPersonal) {
-                if (borrowStatus.personal.available <= 0) {
+                if (personalClosed) {
+                    // No rental demand requests and no new purchases; only an already-paid slot can be used.
+                    btnPersonal.textContent = borrowStatus.availableSlots > 0 ? i18n.t('borrow_btn_rebind_free') : i18n.t('borrow_personal_sold_out');
+                    btnPersonal.disabled = !(borrowStatus.availableSlots > 0);
+                } else if (borrowStatus.personal.available <= 0) {
                     btnPersonal.textContent = i18n.t('borrow_btn_request_rental');
                     btnPersonal.disabled = false;
                     btnPersonal.onclick = showRentalDemandDialog;
@@ -5870,7 +6150,7 @@
         let lastValidCodexRateLimits = null;
 
         function t(key, fallback) {
-            return (typeof i18n !== 'undefined' && typeof i18n.t === 'function') ? i18n.t(key) : fallback;
+            return (typeof i18n !== 'undefined' && typeof i18n.t === 'function') ? i18n.t(key, fallback) : fallback;
         }
         function fmtTokens(n) {
             n = Number(n);

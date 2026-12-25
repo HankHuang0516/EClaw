@@ -255,23 +255,8 @@
             <h1 data-i18n="portal_app_title">EClawbot</h1>
         </div>
 
-        <!-- Pain-4 (OODA-R Phase 2 #6): explain WHY the user landed on login.
-             api.js redirects with ?authReason=token_expired|token_invalid|no_token. -->
-        <div id="authReasonBanner" style="display:none;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(255,152,0,0.12);border:1px solid rgba(255,152,0,0.45);color:#ffb74d;font-size:14px;line-height:1.5;"></div>
-        <script>
-        (function () {
-            try {
-                var reason = new URLSearchParams(window.location.search).get('authReason');
-                if (!reason) return;
-                var t = function (k, fb) { return (window.i18n && window.i18n.t) ? window.i18n.t(k, fb) : fb; };
-                var msg = reason === 'token_expired'
-                    ? t('session_expired_relogin', 'Session expired — please log in again')
-                    : t('session_invalid_relogin', 'Please log in to continue');
-                var el = document.getElementById('authReasonBanner');
-                if (el) { el.textContent = '\u23F3 ' + msg; el.style.display = 'block'; }
-            } catch (_) { /* never block login rendering */ }
-        })();
-        </script>
+        <!-- Says why the visitor was sent here; filled in by showLoginReason() once the dictionary is loaded. -->
+        <div id="authReasonBanner" role="status" style="display:none;margin:0 0 14px;padding:10px 14px;border-radius:10px;background:rgba(255,152,0,0.12);border:1px solid rgba(255,152,0,0.45);color:#ffb74d;font-size:14px;line-height:1.5;"></div>
 
         <!-- Tabs -->
         <div class="auth-tabs">
@@ -410,18 +395,10 @@
 
 
     <!-- Language selector for login page -->
-    <div style="position:fixed; top:20px; right:20px;">
-        <select onchange="if(typeof i18n!=='undefined')i18n.setLanguage(this.value)"
-            style="background:#1a1a2e;border:1px solid #333;color:#aaa;cursor:pointer;padding:4px 8px;border-radius:6px;font-size:13px;">
-            <option value="en">EN</option>
-            <option value="zh">繁中</option>
-            <option value="zh-CN">简中</option>
-            <option value="ja">日本語</option>
-            <option value="ko">한국어</option>
-            <option value="th">ไทย</option>
-            <option value="vi">Tiếng Việt</option>
-            <option value="id">Indonesia</option>
-        </select>
+    <div style="position:fixed; top:10px; right:12px;">
+        <!-- Options come from I18n.languages in shared/i18n.js -->
+        <select id="languageSelect" aria-label="Language"
+            style="background:#1a1a2e;border:1px solid #333;color:#aaa;cursor:pointer;padding:4px 8px;border-radius:6px;font-size:13px;"></select>
     </div>
     <script src="shared/api.js"></script>
     <script src="shared/reconnect-overlay.js" defer></script>
@@ -429,13 +406,8 @@
     <script src="../shared/i18n.js"></script>
     <script src="../shared/transition-overlay.js"></script>
     <script>
-        // Sync dropdown + html lang with i18n auto-detected locale (after i18n.js loads)
         document.addEventListener('DOMContentLoaded', () => {
-            if (typeof i18n === 'undefined') return;
-            const sel = document.querySelector('select[onchange*="setLanguage"]');
-            if (sel) sel.value = i18n.lang || 'en';
-            const langMap = { zh: 'zh-Hant', 'zh-CN': 'zh-Hans' };
-            document.documentElement.lang = langMap[i18n.lang] || i18n.lang || 'en';
+            if (typeof i18n !== 'undefined') i18n.bindLanguageSelect(document.getElementById('languageSelect'));
         });
     </script>
     <script src="shared/footer.js"></script>
@@ -444,6 +416,22 @@
     <script>
         let resetToken = null;
         let termsAccepted = false;
+
+        // Portal pages login may go back to, and the menu text that names them ('' = no name of its own).
+        const RETURN_PAGES = {
+            dashboard: 'nav_dashboard', chat: 'nav_chat', mission: 'nav_mission', kanban: 'nav_kanban',
+            'card-holder': 'nav_card_holder', invite: 'nav_invite', settings: 'nav_settings', files: 'nav_files',
+            wallet: 'nav_wallet', 'my-rentals': 'nav_my_rentals', publisher: 'nav_publisher',
+            'publisher-setup': 'nav_publisher', 'env-vars': 'nav_env_vars', 'screen-control': 'nav_remote_control',
+            workspace: 'nav_split_view', admin: 'nav_admin', analytics: '', telemetry: '', feedback: '', mindmap: '',
+            community: '', marketplace: '', 'invite-qr-generator': '',
+        };
+
+        // '/portal/chat.html?contact=x' -> 'chat'. Anything not on the list -> null.
+        function returnPage(address) {
+            const match = /^\/portal\/([a-z-]+)\.html(?=[?#]|$)/.exec(address || '');
+            return match && Object.prototype.hasOwnProperty.call(RETURN_PAGES, match[1]) ? match[1] : null;
+        }
 
         function redirectAfterAuth() {
             let pendingCode = null;
@@ -454,20 +442,38 @@
                 return;
             }
             // LOGIN_REDIRECT return_to round-trip (redirect spec §4): honor the
-            // interrupted destination only if it's a same-origin portal page or
-            // the /r/ entry — mirrors route-registry.isSafeReturnTo so a crafted
-            // link can't turn login into an open redirect.
+            // interrupted destination only if it's a portal page from the list above
+            // or the /r/ entry, so a crafted link can't turn login into an open redirect.
             const returnTo = new URLSearchParams(window.location.search).get('return_to');
-            if (returnTo && !returnTo.startsWith('//')
-                && /^\/(r\/|portal\/(dashboard|chat|kanban|mission|settings)\.html)/.test(returnTo)) {
+            if (returnTo && (returnTo.startsWith('/r/') || returnPage(returnTo)
+                    || returnTo === '/AiHankApps/dot-progress/' || returnTo === '/AiHankApps/hub/')) {
                 window.location.href = returnTo;
                 return;
             }
             window.location.href = 'dashboard.html';
         }
 
+        // "Log in first to open Chat": a page sent the visitor here with ?authReason=...&return_to=...
+        function showLoginReason() {
+            const params = new URLSearchParams(window.location.search);
+            const reason = params.get('authReason');
+            if (!reason) return;
+            const page = returnPage(params.get('return_to'));
+            const label = page && RETURN_PAGES[page] && i18n.t(RETURN_PAGES[page]);
+            const banner = document.getElementById('authReasonBanner');
+            banner.textContent = reason === 'token_expired' ? i18n.t('session_expired_relogin')
+                : reason === 'comment' ? i18n.t('login_reason_comment')
+                : label ? i18n.t('login_reason_page', { page: label })
+                : i18n.t('session_invalid_relogin');
+            banner.style.display = 'block';
+        }
+
         // Check URL params
         window.addEventListener('DOMContentLoaded', async () => {
+            if (typeof i18n !== 'undefined') {
+                showLoginReason();
+                i18n.onLanguageChange(showLoginReason);
+            }
             if (typeof renderFooter === 'function') renderFooter();
             const params = new URLSearchParams(window.location.search);
 
@@ -483,6 +489,12 @@
 
             if (params.get('tab') === 'register') {
                 showTab('register');
+            }
+
+            // "Forgot password?" on the deletion page. Signed-in visitors need the form too.
+            if (params.get('tab') === 'forgot') {
+                showTab('forgot');
+                return;
             }
 
             // Check if already logged in
@@ -569,7 +581,7 @@
 
         function applyServerLanguage(data) {
             if (data && data.user && data.user.language) {
-                const lang = data.user.language;
+                const lang = (typeof I18n !== 'undefined' && I18n.matchLanguage(data.user.language)) || 'en';
                 if (lang !== 'en' || localStorage.getItem('eclaw-language')) {
                     localStorage.setItem('eclaw-language', lang);
                 }

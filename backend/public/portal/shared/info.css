@@ -753,17 +753,16 @@
 .crl-entry.kind-risk { border-left-color: var(--danger, #e5534b); }
 .crl-entry.kind-todo { border-left-color: var(--warning); }
 .crl-entry-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.crl-kind { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 10px; font-weight: 700; text-transform: uppercase; flex-shrink: 0; }
+.crl-kind { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 12px; font-weight: 700; flex-shrink: 0; }
 .crl-kind-fix { background: rgba(76, 175, 80, 0.15); color: var(--success); }
-.crl-kind-guideline { background: rgba(108, 99, 255, 0.15); color: var(--primary); }
+.crl-kind-guideline { background: rgba(108, 99, 255, 0.15); color: #a39dff; }
 .crl-kind-risk { background: rgba(229, 83, 75, 0.15); color: var(--danger, #e5534b); }
 .crl-kind-todo { background: rgba(255, 210, 63, 0.15); color: var(--warning); }
 .crl-entry-title { font-size: 14px; font-weight: 700; }
 .crl-time { font-size: 12px; color: var(--text-muted); margin-left: auto; }
-.crl-status { font-size: 10px; padding: 1px 7px; border-radius: 10px; background: var(--input-bg); color: var(--text-secondary); text-transform: uppercase; font-weight: 600; }
 .crl-entry-detail { margin-top: 8px; font-size: 13px; color: var(--text-secondary); line-height: 1.7; }
 .crl-entry-foot { margin-top: 8px; }
-.crl-pr { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: rgba(108, 99, 255, 0.12); color: var(--primary); text-decoration: none; border: 1px solid rgba(108, 99, 255, 0.25); }
+.crl-pr { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 10px; background: rgba(108, 99, 255, 0.12); color: #a39dff; text-decoration: none; border: 1px solid rgba(108, 99, 255, 0.25); }
 .crl-pr::before { content: "\01F517"; font-size: 10px; }
 .crl-pr:hover { background: rgba(108, 99, 255, 0.2); }
 .crl-empty { text-align: center; padding: 40px; color: var(--text-secondary); }
@@ -980,45 +979,29 @@
     color: var(--text-secondary);
     line-height: 1.5;
 }
+/* One card left: a row the width of the text, not a lone tile in the middle of the page */
+.qs-intent-card:only-child {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    column-gap: 16px;
+    align-items: center;
+    padding: 20px;
+    text-align: left;
+}
+.qs-intent-card:only-child .qs-intent-icon { grid-row: span 2; margin-bottom: 0; }
+.qs-intent-card:only-child h3 { margin-bottom: 0; }
+.qs-intent-card:only-child p { grid-column: 2; }
+.qs-intent-card:only-child::after {
+    content: '→';
+    grid-area: 1 / 3 / span 2;
+    color: var(--primary);
+    font-size: 1.4rem;
+}
 .qs-divider {
     border: none;
     border-top: 1px solid var(--card-border);
     max-width: 720px;
     margin: 0 auto 40px;
-}
-.qs-promo-video-section {
-    max-width: 720px;
-    margin: 0 auto 40px;
-    padding: 0 20px;
-    text-align: center;
-}
-.qs-promo-video-title {
-    font-size: 1.5rem;
-    font-weight: 700;
-    margin-bottom: 8px;
-}
-.qs-promo-video-subtitle {
-    color: var(--text-secondary);
-    font-size: 0.95rem;
-    margin: 0 auto 20px;
-    max-width: 600px;
-    line-height: 1.5;
-}
-.qs-promo-video-wrap {
-    position: relative;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    background: #000;
-    border-radius: var(--radius);
-    overflow: hidden;
-    border: 1px solid var(--card-border);
-}
-.qs-promo-video-wrap iframe {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
 }
 .qs-steps-section {
     max-width: 720px;
@@ -1258,8 +1241,6 @@
     .cmp-cta-buttons { flex-direction: column; }
     .cmp-cta-buttons .btn { width: 100%; justify-content: center; }
     .qs-hero h1 { font-size: 1.6rem; }
-    .qs-promo-video-title { font-size: 1.25rem; }
-    .qs-promo-video-subtitle { font-size: 0.9rem; }
     .qs-hooks-grid { grid-template-columns: 1fr; }
     .qs-hooks-title { font-size: 1.2rem; }
     .qs-intent-grid { grid-template-columns: 1fr; }

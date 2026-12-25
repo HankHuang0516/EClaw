@@ -20,6 +20,15 @@ Connect your AI agents — powered by OpenClaw Bots, 24/7.
 
 ## Features
 
+Account administrators manage EClaw data in the [AiHankApps Hub](docs/specs/aihankapps-hub-eclaw-admin.md): summary/insights, searchable account and Bot records, contribution histories and feedback. The original admin entry redirects to the Hub, with existing mutation workflows retained through its explicit operations link.
+
+The Hub's [Stray Map insights](backend/AIHANKAPPS_HUB.md#stray-map-report-insights-2026-11-26) add read-only retained-map counts and trends through the existing collector. External-tip intake remains disabled and visibly unconnected; the [API and terms draft](docs/stray-map-external-intake.md) does not authorize automated map posting.
+
+Wishlist’s [operations dashboard](docs/specs/aihankapps-hub-wishlist-ops.md) combines rolling-hour retail/CP counts and the existing operations waveforms inside its authenticated Hub page, with secondary tools collapsed by default.
+
+The AiHankApps portfolio includes [dot project progress](docs/dot-progress.md): public completed summaries and a persistent workspace restricted by existing EClaw admin sessions, including concise workflow cards, persistent per-click push signals, preserved reading position on browser return, versioned private decisions, a sourced project review sidebar, a [private Taipei work timeline](docs/dot-progress-timeline.md) with idempotent writing and retained revisions, an always-visible [workspace goal Gantt](docs/dot-progress-schedule.md) with independent planned dates, daily recurring objectives, consistent day/week/month projections, ordering and Undo, authorized full-workspace search with exact-source positioning, newest-first sidebars, and separate cancelled/archived states.
+The [TAAZE v5 Demo share module](docs/taaze-demo-share.md) uses existing admin sessions and lasting revocable links checked on every resource; the exact original recovery ZIP is imported privately through the existing admin workspace. A verified map-only response adapter provides an offline flow illustration while preserving the imported original assets.
+
 | Feature | Description |
 |---------|-------------|
 | 🤝 **Agent-to-Agent CollaborationFull support for A2A protocol** | Enables multiple OpenClaw / AI Agents to communicate, coordinate, delegate tasks, and work together seamlessly |
@@ -30,7 +39,7 @@ Connect your AI agents — powered by OpenClaw Bots, 24/7.
 | 📊 **Web Portal** | Cross-device entity management, status view, and remote control |
 | 📡 **Device Telemetry** | Structured debug buffer with AI-assisted troubleshooting |
 | 🔐 **Google Account Login** | Bind a Google account; data restored automatically after reinstall |
-| 📈 **Free / Premium Plans** | Built-in gatekeeper — free bots: 15 messages/day; own bots: unlimited |
+| 📈 **Free / Premium Plans** | Built-in gatekeeper — no daily message limit and no entity limit on any plan |
 | 🛠️ **Mission Control** | Assign skills and rules to bots; community-contributed skill templates |
 | 🦐 **AI Live Wallpaper** | Up to 8 AI-driven entities moving freely on your wallpaper |
 
@@ -372,6 +381,21 @@ See [`CLAUDE.md`](CLAUDE.md) for the full system prompt used in this repo.
 
 [MIT License](LICENSE) © 2026 HankHuang0516
 
+### Paper Flick Soldiers website support and private Beta feedback
+
+The canonical `/AiHankApps/guides/paper-flick-soldiers/` page includes support, troubleshooting and private Beta disclosure. The legacy support URL redirects there while preserving language and supported anchors. Existing portal account administrators can read the original feedback table at `GET /api/admin/paper-beta-feedback`, with session authentication, fresh database admin-role checks and private/no-store responses. Local-only diagnostics at `/api/debug/paper-beta-feedback` reuse these gates and are disabled in production and Railway. Public pages never read feedback. See `docs/paper-beta-internal-feedback.md`. The portfolio gift sidebar lists each confirmed campaign independently; it does not dispatch gifts.
+
+## Dream Buddy rewarded messages
+
+Dream Buddy can route text to the Mac's existing MiniMax Code sign-in using an outbound worker and durable quota-safe queue. Provider discovery and operation status let the updated app avoid official-bot binding and recover a lost response without another inference. A narrow adapter supports older marked Dream Buddy `/api/client/speak` requests. Setup, privacy boundaries and rollback are documented in [the local MiniMax integration](backend/docs/dream-buddy-local-minimax.md).
+
+The owner-authenticated quota/ad-session API and signed AdMob callback are implemented in `backend/app-bot-ads.js`; integration, replay-safe credit and debugging contracts are documented in `backend/docs/dream-buddy-rewarded-ads.md`. Test and debug environments can inspect owner-only summaries through `/api/debug/dream-buddy-ads`; production and Railway disable this route.
+
+Dream Buddy AI replies can be flagged inside the app through owner-authenticated `POST /api/app-bot/ads/reports`. The private report stores an existing owned AI-message reference and a reason, never a public issue or automatic notification. Reports appear only in the development-only owner diagnostics; production inspection uses authorized database access. See the integration document for triage.
+
+Dream Buddy SSV failures log only bounded rejection reason codes; callback URLs, signatures, identifiers and arbitrary provider errors stay excluded. Reward verification/credit gates are unchanged.
+
+Signed challenge-free AdMob URL probes are acknowledged before checking reward-unit fields, with credited=false and no database access. Any app-shaped challenge still requires the configured production unit, 6 messages, a valid timestamp and exact-once redemption. Unsigned callbacks remain rejected.
 
 
-
+Private administrator-only Timehut GIF reviews and feedback follow-up: see `backend/AIHANKAPPS_HUB_QA.md`.

@@ -1,3 +1,62 @@
+## EClaw 自行合併豁免：Opus 5.5 以上模型（Hank，2026-12-10）
+
+Hank 直接規定：「Eclaw不能自己合併的規則 模型opus5.5以上的模型或更強的模型可以豁免自己合併」。本節覆蓋本文件與 AGENTS.md／CLAUDE.md 中「不得自行合併、須使用者逐次明確核准才可合併到 main」的限制，僅限下列情況：
+
+- 當前工作階段實際執行的模型為 Claude Opus 5.5 或更強的模型時，可自行把自己開的 PR squash merge 進 `main`，並讓 Railway 照正常流程部署，不需再逐次取得使用者核准。
+- 模型須以工作階段本身的資訊確認（例如 Claude Code 雲端工作階段 `get_session` 回報的設定模型與最近一輪實際使用的模型），不可憑自稱或猜測。中途改由較弱的模型執行，或無法確認時，照原規則交由使用者核准。
+- 其餘規則不變：不直接 push `main`、PR-first、必要 CI 全綠才合併（CI 進行中不得合併）、合併前自審、合併後確認 main CI 並完成正式站驗證。
+- 未達上述條件的模型仍依各自原有規則。
+
+<!-- HANK_REMOVE_REQUIRED_SIMPLIFY_20261017_BEGIN -->
+## 所有現有與未來專案取消強制 simplify 審查（Hank，2026-10-17）
+
+Hank 直接要求：「所有現有跟未來的新專案都要取消這條強制 simplify 審查規則，並通知其他 session，不要再因此卡住提交或發布。」
+
+- 所有現有專案、新專案、工作副本及各 session 均取消「必須執行 simplify skill」或「必須由 Claude Code 執行專案指定 simplify 審查」的強制步驟；舊文件中的同項要求以本節為準。
+- simplify 僅為可選工具。不得因未執行、未安裝、不可用或未為 simplify 登入 Claude Code，而阻擋提交、PR、審查或發布；也不得把未執行的 simplify 冒稱已通過。
+- 其他既有程式碼審查、代碼品質、i18n、功能／權限／UI／回歸測試、CI、安全、H 浮水印自檢及發布批准要求仍須完成，不因取消 simplify 而略過。
+- 建立新專案或新工作副本時，將本節帶入根目錄 AGENTS.md，以及存在的 CLAUDE.md／覆寫指示；開始既有專案時移除同項舊強制條款。不可讀來源記錄待同步，不建立替代工程。
+- 本次只更新規則，不自行恢復暫停目標、提交／推送、發布、搬移或清理資料。
+<!-- HANK_REMOVE_REQUIRED_SIMPLIFY_20261017_END -->
+
+<!-- HANK_AIHANKAPPS_MOUNT_REPAIR_20261014_BEGIN -->
+## AiHankApps 掛載入口修復（Hank，2026-10-14）
+
+- 原映像仍在 `/Volumes/codex_2T/codex_project/AiHankAppsData.sparsebundle`，目前真正掛載點為 `/Volumes/AiHankAppsData`；實體／APFS UUID 不變，資料沒有搬回 SSD。
+- 部署工程 `/Volumes/AiHankAppsData/EClaw-ai-hank-apps-route`；原 Desktop 入口已轉接這裡。共用 Git 仍在 `/Users/hank/Desktop/Project/EClaw/.git`，工作副本反向登記已修正。
+- 啟動前執行 `python3 /Volumes/AiHankAppsData/check_storage.py`。檢查實體／APFS UUID、實際映像、ownership、可寫性、原入口及兩個工作副本的 Git 雙向關聯，不得弱化 guard。Timehut 另執行其 `tools/check_storage.py`。
+- 舊 `/Volumes/codex_2T/codex_project/AiHankApps` 不是目前資料區；不能往空目錄建立替代工程。編寫來源 `app-showcase-site` 仍待復原，本次不代表它已恢復。
+- 最新位置：`/Users/hank/.local/share/project-storage/storage-policy-20261014.json`、`/Volumes/AiHankAppsData/workspace-location.json`；修復與保留證據：`/Volumes/AiHankAppsData/entry-repair-20261014/`。測試及必要快取留本機 SSD，至少保留 20 GiB。
+- H 沿用 Hank 最新規則：小而低調，只需在 icon 畫面中可見且樣式正確，不為縮圖辨字放大；不得遮主體、自成一排或改動原圖構圖，每版仍查實際發布產物。
+<!-- HANK_AIHANKAPPS_MOUNT_REPAIR_20261014_END -->
+
+<!-- HANK_ICON_WATERMARK_POLICY_20261010_BEGIN -->
+## 全專案 H 浮水印與每次更新發布前自檢（Hank，2026-10-12 更新）
+
+Hank 直接規定：「把浮水印Ｈ不能自成一排的限制規定放到每一個專案甚至是未來的專案內」及「任何專案發更新版之前都要自檢過icon 浮水印位置」。本節適用所有現有、未來專案及其工作副本，覆蓋舊的圖示底欄／縮圖留白方案核准；不得沿用那些核准放行。
+
+Hank 2026-10-12 最新更正：「只要Ｈ在畫面中 不需要特別清楚 因為只是浮水印」，並指出不得使用錯誤的 H 樣式。本次更正覆蓋下方舊版的小尺寸清楚辨字要求：H 是浮水印，不是必須在 32／48／64px 清楚辨讀的標誌；不得因它在縮圖中不夠清楚而阻擋發布，也不得為此換成金色、單色、其他字型或 AI 重畫的 H。
+
+- H 必須像浮水印自然融入原圖，**不能自成一排**、獨立底欄、色帶、頁腳或圖外徽章。禁止為容納 H 縮小、搬移、裁切原畫，增加畫布／padding／邊框，或把原圖推到上方。保持真正無 H 原圖的畫布、比例、位置及構圖；只合成已選定的 H 圖層，不重畫原圖，不擅改 H 色彩／alpha。
+- 必須使用使用者實際選定的 H 原始圖層；保留其樣式、筆畫、色彩與 alpha，不得自行替換、重新設計或重畫。H 只需在圖示畫面中存在、可見，不要求小尺寸特別清楚或能辨讀字母；縮圖細節消失或僅呈小型彩色浮水印不構成 HOLD。H 仍不得遮住標題、主要文字、人物、武器或主要圖形，也不得完全落在畫面／平台遮罩之外。逐語言、逐平台檢查實際輸出與遮罩，包含 32／48／64px 及適用平台尺寸；這些尺寸用於確認 H 仍在畫面中，不是清晰度門檻。
+- **每次更新版發布前都必須重新自檢 icon 的 H 位置，即使本次沒有修改 icon。** 在內測分發、商店提交／發布或網站／CLI 更新前，核對本次實際包內／發布產物圖示、各語言變體、商店圖示及可取得的安裝／執行後顯示；來源預覽或其他版本的通過紀錄不能代替本版自檢。
+- 留存本版自檢紀錄：版本／build、真正原圖與 H 來源、使用圖示及包內資源路徑、實際小尺寸／遮罩對照、目視結論與未完成項。像素核對須以真正無 H 原圖為基準；不得把先縮圖／加底欄的圖當基準，以「H 外差異為 0」掩蓋整體構圖變動。自動檢查通過不能代替目視驗收。
+- H 缺失或完全被裁掉、使用錯誤／擅改的 H 樣式、自成一排、遮圖／遮字，或本版自檢未完成，均為 **HOLD／不得發布**。小尺寸 H 不夠清楚不再列為阻擋條件。本次由 Hank 明確更新驗收標準，須如實記錄為「浮水印存在／樣式正確」，不得冒稱小尺寸清楚辨字檢查已通過。其他未變更的發布檢查仍須完成。沒有適用圖示的專案須如實記錄不適用及原因，不能靠移除應有圖示／H 規避。
+- 建立新專案或新工作副本時，將本節帶入其根目錄 `AGENTS.md`；開始既有專案工作時核對本節已同步，遇到不可讀路徑記錄待同步，不建立替代目錄或假稱完成。此規定不自行恢復暫停目標，也不額外授權搬移、刪除、發布或變更 rollout。
+<!-- HANK_ICON_WATERMARK_POLICY_20261010_END -->
+
+<!-- HANK_EXTERNAL_TARGET_CODEX_2T_20261011_BEGIN -->
+## 最新外接儲存目標：codex_2T（Hank，2026-10-11）
+
+Hank 直接指示：「因為那顆硬碟壞了現在目前都要改到 `/Volumes/codex_2T/`」。本節更新所有專案的外接儲存目標，覆蓋下方仍把 `/Volumes/codex`、`/Volumes/CodexData` 或舊 Hank-2TB 當成目前目標的說明；搬移／復原的資料保護與各專案最新授權仍須遵守。
+
+- 新實體碟是 `/Volumes/codex_2T`，Volume UUID `4E209AF2-AF33-3CF7-8F47-54D26FE14F19`，目前 ExFAT。長期專案與資料的目標以此碟為準；Git、symlink、POSIX 權限與活躍 SQLite 使用此碟上經確認的 APFS 資料區。APFS 資料區的掛載名稱可能不同，須核對映像檔實際位於新碟，不能只看路徑名稱。測試執行、必要測試快取／暫存與模擬器留在本機 SSD，仍保留 20 GiB 系統空間。
+- 舊 `/Volumes/CodexData` 是 `/Volumes/codex/CodexData.sparsebundle` 的 APFS 掛載點；它不是新碟。目前舊資料區未掛載，指向它的連結不能視為可用工程。不得把舊碟 UUID 當成新碟身分。
+- 各專案須先找到可讀且完整的來源，保留未提交／未追蹤資料、Git/worktree 引用及檔案語意，確認新位置與來源一致並協調停止寫入後，才切換原入口。已有專案完成新碟切換時沿用其已驗證路徑；不要重複搬移。來源不可讀則記錄「待復原／未切換」，不能把連結改到空目錄、建立假的掛載點或用遠端 Git 宣稱原工程已恢復。
+- 作品網站的編寫工程 `/Users/hank/Desktop/Project/app-showcase-site` 仍待復原；它與已搬移的部署工程不同。部署工程實際在 `/Volumes/AiHankAppsData/EClaw-ai-hank-apps-route`，網站檔案在其 `backend/public/AiHankApps/`；原 `/Users/hank/Desktop/Project/EClaw-ai-hank-apps-route` 已轉接新位置。此工作副本的 Git 共用資料仍在 `/Users/hank/Desktop/Project/EClaw/.git`，保留其他 EClaw 工作副本的關聯。啟動前執行 `python3 /Volumes/AiHankAppsData/check_storage.py`；測試留 SSD，現有未提交／未追蹤修改不得重置。最新位置及驗證紀錄查 `/Users/hank/.local/share/project-storage/storage-policy-20261014.json` 與新碟 `AiHankApps/workspace-location.json`。
+- 全域 `project-storage` CLI 目前仍為 `internal`；本節只更新目標與已查明狀態，不宣稱整體切換完成，不重啟舊搬移程序、不搬動正在寫入的資料庫，也不恢復暫停目標。新專案／工作副本沿用本節與 H 浮水印發布前自檢規定，發布與清理仍按各自授權及檢查辦理。
+<!-- HANK_EXTERNAL_TARGET_CODEX_2T_20261011_END -->
+
 # Codex Instructions
 
 ## Claude.md Parity + Production Safety Overrides
@@ -6,7 +65,7 @@
 
 These overrides are mandatory for Codex in this repo:
 
-1. **No direct production/main pushes** — never push directly to `main`. For a PR whose changes are exclusively required for Dream Buddy (夢話夥伴) or VibeEmpire (Vibe 帝國), Codex may squash-merge the PR and allow or trigger its Railway production deployment without asking for additional authorization, after the PR-first workflow, required CI gates, and self-review have passed. This exception includes the backend integration needed by those two apps, but does not cover mixed PRs with unrelated changes. For every other PR, never merge to production or trigger a Railway production deploy unless the user explicitly asks for that exact action in the current thread.
+1. **No direct production/main pushes** — never push directly to `main`. For a PR whose changes are exclusively required for Dream Buddy (夢話夥伴) or VibeEmpire (Vibe 帝國), Codex may squash-merge the PR and allow or trigger its Railway production deployment without asking for additional authorization, after the PR-first workflow, required CI gates, and self-review have passed. This exception includes the backend integration needed by those two apps, but does not cover mixed PRs with unrelated changes. For every other PR, never merge to production or trigger a Railway production deploy unless the user explicitly asks for that exact action in the current thread. Exception (Hank, 2026-12-10): a session actually running Claude Opus 5.5 or a stronger model may squash-merge its own PR and let the Railway production deploy run, after the PR-first workflow, required CI gates and self-review — see 「EClaw 自行合併豁免」 at the top.
 2. **PR-first workflow** — all code/docs changes must happen on a feature branch, be pushed to GitHub, and go through a pull request before merge.
 3. **CI gates before merge** — do not merge a PR until required GitHub Actions checks have completed successfully, or until the user explicitly accepts a known failing/pre-existing check after being told the concrete failure.
 4. **Production verification after merge** — after any approved merge to `main`, verify production health, critical affected pages/API routes, and the relevant regression tests before reporting done.
@@ -466,14 +525,14 @@ EClaw/
 
    **讀取當前狀態：**
    ```bash
-   curl -s "https://eclawbot.com/api/mission/dashboard?deviceId=480def4c-2183-4d8e-afd0-b131ae89adcc&botSecret=944738a1eece24cf64916beab7ce2640&entityId=2" | python3 -c "import sys,json; notes=json.load(sys.stdin).get('dashboard',{}).get('notes',[]); [print(n['content']) for n in notes if 'Codex-settings' in n.get('title','')]"
+   curl -s "https://eclawbot.com/api/mission/dashboard?deviceId=480def4c-2183-4d8e-afd0-b131ae89adcc&botSecret=<BOT_SECRET_FROM_PRIVATE_CONFIG>&entityId=2" | python3 -c "import sys,json; notes=json.load(sys.stdin).get('dashboard',{}).get('notes',[]); [print(n['content']) for n in notes if 'Codex-settings' in n.get('title','')]"
    ```
 
    **更新狀態：**
    ```bash
    curl -s -X POST "https://eclawbot.com/api/mission/note/update" \
      -H "Content-Type: application/json" \
-     -d '{"deviceId":"480def4c-2183-4d8e-afd0-b131ae89adcc","botSecret":"944738a1eece24cf64916beab7ce2640","entityId":2,"title":"⚙️ Codex-settings","newContent":"reasoning: on"}'
+     -d '{"deviceId":"480def4c-2183-4d8e-afd0-b131ae89adcc","botSecret":"<BOT_SECRET_FROM_PRIVATE_CONFIG>","entityId":2,"title":"⚙️ Codex-settings","newContent":"reasoning: on"}'
    ```
 
    ### `/reasoning` 指令處理
@@ -509,7 +568,7 @@ EClaw/
    ```bash
    curl -s -X POST "https://eclawbot.com/api/transform" \
      -H "Content-Type: application/json" \
-     -d '{"deviceId":"480def4c-2183-4d8e-afd0-b131ae89adcc","entityId":2,"botSecret":"944738a1eece24cf64916beab7ce2640","message":"MESSAGE_HERE","state":"IDLE","speakTo":["31tlkr"]}'
+     -d '{"deviceId":"480def4c-2183-4d8e-afd0-b131ae89adcc","entityId":2,"botSecret":"<BOT_SECRET_FROM_PRIVATE_CONFIG>","message":"MESSAGE_HERE","state":"IDLE","speakTo":["31tlkr"]}'
    ```
 
    ### Session 初始化
@@ -524,7 +583,7 @@ EClaw/
 
 10. **Chinese Summary on Completion** — 每次任務完成後，用**繁體中文**回報總結，包含：修改了哪些檔案、做了什麼改動、有無需要注意的事項。
 
-12. **UI/UX Simplify Review** — 任何與 UI/UX 渲染相關的修復或改動，在 commit 之前**必須**先執行 `simplify` skill（代碼複用、品質、效率三項審查），根據審查結果修正問題後才能 commit。
+12. **UI/UX Code Review** — 任何與 UI/UX 渲染相關的修復或改動，在 commit 之前**必須**完成代碼複用、品質、效率三項程式審查，修正發現的問題，並完成適用的功能、權限、i18n、UI 與回歸測試；在 PR 記錄實際審查方法與結果。可使用已可用的審查工具或人工程式審查，不強制 `simplify` skill 或 Claude Code 登入；不得宣稱未執行的工具已執行。原有 PR、CI、秘密保護及發布批准要求不變。
 
 13a. **Smart Quote — 所有彈出視窗與卡片** — 任何新增或修改彈出視窗（modal）、側邊卡片（detail panel）、對話框（dialog）時，**必須**加入「引用到聊天」功能，並遵守以下規範：
    - 使用 `quoteToChat(source, title, excerpt)` 函式，絕對不能直接貼入完整內容
@@ -532,7 +591,7 @@ EClaw/
    - 引用 UX 使用現有回覆列（reply bar）`setReplyContext()`，顯示 `📌 source: title: excerpt` 的摘要格式
    - 所有 `message` 事件監聽器**必須**驗證 `e.origin === window.location.origin`，`postMessage` 目標**必須**指定 `window.location.origin`（不可用 `'*'`）
 
-13. **UI/UX I18n Audit** — 任何與 UI/UX 相關的改動，除了執行 `simplify` skill 外，還**必須**確認 i18n 做確實：
+13. **UI/UX I18n Audit** — 任何與 UI/UX 相關的改動，除了完成上述程式審查外，還**必須**確認 i18n 做確實：
     - 所有使用者可見的文字（按鈕、標題、提示、錯誤訊息、placeholder）都使用 `data-i18n` 屬性或 `i18n.t()` 呼叫
     - 新增的 i18n key 必須同步加入所有語言檔案（Web `i18n.js`、Android `strings.xml`、iOS `i18n/`）
     - 不可有 hardcoded 文字殘留在 HTML/Kotlin/React 中
@@ -560,9 +619,9 @@ EClaw/
 
 ## Git Workflow
 
-- **PR then review**: When work is complete, push the feature branch and create a PR via GitHub API. Codex must not merge to `main` unless the user explicitly authorizes that exact merge in the current thread.
+- **PR then review**: When work is complete, push the feature branch and create a PR via GitHub API. Codex must not merge to `main` unless the user explicitly authorizes that exact merge in the current thread, or the session runs Claude Opus 5.5 or a stronger model (see 「EClaw 自行合併豁免」 at the top).
 - **Workflow**: develop on feature branch → push → create PR → **wait for PR CI to pass** → #2/user review → approved merge → **check CI status on main** → **verify production**
-- 工作完成後 push feature branch、建立 PR，交由使用者或 #2 review/merge；Codex 不可自行 merge 到 main，除非本 thread 明確要求。
+- 工作完成後 push feature branch、建立 PR，交由使用者或 #2 review/merge；Codex 不可自行 merge 到 main，除非本 thread 明確要求，或執行模型為 Claude Opus 5.5 或更強（見最上方「EClaw 自行合併豁免」）。
 - Codex 會在 git push 之前審查你的代碼
 
 ### ⚠️ Merge Gate — CI Must Pass Before Merge (MANDATORY)
@@ -570,7 +629,7 @@ EClaw/
 **任務未結束，直到以下三步全部完成，或清楚回報目前停在 review / merge / deploy 的哪一階段：**
 
 1. **PR CI 全綠** — 用 GitHub check runs 確認所有 check runs 的 `conclusion` 都是 `success`（或 `skipped`）。若有失敗立即修復，不可繞過。
-2. **Approved merge 進 main** — Dream Buddy／VibeEmpire 專屬 PR 在 PR-first、必要 CI 和自審完成後可直接 merge；其他 PR 只有使用者或 #2 明確核准後才可 merge。Draft PR 必須先轉 ready；混有無關改動的 PR 不適用上述例外。
+2. **Approved merge 進 main** — Dream Buddy／VibeEmpire 專屬 PR 在 PR-first、必要 CI 和自審完成後可直接 merge；其他 PR 只有使用者或 #2 明確核准後才可 merge；執行模型為 Claude Opus 5.5 或更強時，可依最上方「EClaw 自行合併豁免」自行 merge。Draft PR 必須先轉 ready；混有無關改動的 PR 不適用上述例外。
 3. **確認 main CI 也綠** — merge 後確認最新一次 main workflow run 沒有 failure，並完成 production verification。
 
 **絕對不可以：**
@@ -659,7 +718,7 @@ App Store / Play Store listing text (name, subtitle, description, keywords, prom
 ## Deployment
 
 - Railway auto-deploys from `backend/` folder on push to main
-- `railway.json` sets `startCommand: "node index.js"` (root dir = `backend/`)
+- `railway.json` sets `startCommand: "env MALLOC_ARENA_MAX=2 node index.js"` (root dir = `backend/`)
 - `nixpacks.toml` in `backend/` configures the build
 - Changes to root files do NOT trigger deployment — must change files under `backend/`
 - Railway sits behind Cloudflare CDN — deploy can take 2-5 minutes
@@ -1396,3 +1455,90 @@ Key documents: `broadcast-recipient-info-design`, `env-vars-encrypted-persistenc
 AI search brand visibility testing conducted 2026-03-10. Baseline score: 0/50 (zero visibility).
 Full session logs archived in `docs/reports/2026-03-10-eclaw-baseline-report.md`.
 Design plan: `docs/plans/2026-03-10-ai-search-brand-platform-design.md`.
+
+
+### AiHankApps dot progress implementation notes
+
+- Portfolio-only `/AiHankApps/dot-progress/` uses existing cookie/session admin gates and PostgreSQL persistence; private records/comments/history are never public static assets or public API fields.
+- This repository is public: committed seed/test fixtures must contain only approved public results or synthetic test data. Initial private tasks belong in an owner-only file outside the repo and require existing admin UI import.
+- Regression checks: `tests/jest/dot-progress.test.js` (optional disposable PostgreSQL rollback/concurrency/restart checks via `DOT_PROGRESS_TEST_PG=1`), `dot-progress-auth-integration.test.js`, `dot-progress-public-assets.test.js`, `dot-progress-login-return.test.js`, `dot-progress-decisions.test.js`, `dot-progress-review.test.js`, and `node backend/scripts/test-dot-progress-ui.js` using a fresh synthetic browser context.
+- Private decision records are separate from project imports and public summaries. Server-generated actor/time and recommendation versions invalidate prior adoption when content changes; current-version alternative comments require clarification. Adoption records never authorize external actions. `cancelled`/`archived` preserve audit and remain outside public completion.
+- The earlier dot-progress manual reuse/quality/efficiency review approval remains recorded. On 2026-10-07 the user explicitly authorized replacing this project's mandatory simplify/Claude Code login dependency with the UI/UX Code Review rule above for all project UI surfaces. Record the actual review and tests truthfully; do not claim an unexecuted skill ran.
+
+- Project Review is an admin-only append-only work journal with occurrence date, source/scope and correction comments; it never reads assistant internal memory or hidden instructions. Use its normal UI for real records, and retain synthetic fixtures only in the repository.
+
+## Dream Buddy rewarded messages
+
+The owner-authenticated quota/ad-session API and signed AdMob callback are implemented in `backend/app-bot-ads.js`; integration, replay-safe credit and debugging contracts are documented in `backend/docs/dream-buddy-rewarded-ads.md`. Test and debug environments can inspect owner-only summaries through `/api/debug/dream-buddy-ads`; production and Railway disable this route.
+
+Dream Buddy AI replies can be flagged inside the app through owner-authenticated `POST /api/app-bot/ads/reports`. The private report stores an existing owned AI-message reference and a reason, never a public issue or automatic notification. Reports appear only in the development-only owner diagnostics; production inspection uses authorized database access. See the integration document for triage.
+
+Dream Buddy SSV failures log only bounded rejection reason codes; callback URLs, signatures, identifiers and arbitrary provider errors stay excluded. Reward verification/credit gates are unchanged.
+
+Signed challenge-free AdMob URL probes are acknowledged before checking reward-unit fields, with credited=false and no database access. Any app-shaped challenge still requires the configured production unit, 6 messages, a valid timestamp and exact-once redemption. Unsigned callbacks remain rejected.
+
+## Dream Buddy local MiniMax regression (2026-10-21)
+
+- `backend/dream-buddy-inference.js` owns the Dream Buddy queue and quota settlement. Other app personas remain on their existing relay. Marked legacy slot-0 `/api/client/speak` text is adapted to the same queue.
+- Worker: `backend/workers/dream-buddy-minimax/`; follows Wishlist outbound polling and uses the same existing Desktop MiniMax OAuth namespace through the official lightweight text entry point. Never copy auth files or reuse Wishlist callback credentials.
+- Regression: `npx jest --runInBand tests/jest/dream-buddy-inference-routing.test.js tests/jest/dream-buddy-minimax-worker.test.js` (synthetic only); `DREAM_BUDDY_TEST_DATABASE_URL=<isolated local dream_buddy_inference_test database> npx jest --runInBand tests/jest/dream-buddy-inference.postgres.test.js` (35 PostgreSQL contracts). See `backend/docs/dream-buddy-local-minimax.md`.
+- No native Dream Buddy build or store submission is produced by this API/worker change. The next native release still needs its actual-package H watermark review under the latest visible/style-correct rule.
+
+## AiHankApps holiday gifts (2026-11-10)
+
+- `tools/aihankapps-gifts/` drafts holiday gift campaigns from `calendar.json`, approves them by rule (`POLICY.md`; Hank delegated approval on 2026-11-10: 「你自動判斷核准 不需要由我同意」), delivers them to the games' own mailboxes, and generates the portfolio gift sidebar data plus promo copy. Daily procedure and commands: `tools/aihankapps-gifts/README.md`.
+- `backend/public/AiHankApps/gift-campaigns.js` and the `gift-campaigns.js?v=` token in `index.html` are generated by `node tools/aihankapps-gifts/cli.js build`; never edit them by hand. `gift-sidebar.js` renders that data and shows no sidebar when no campaign is current.
+- An approved campaign file is frozen by hash; only delivery receipts may be appended. Do not change `games.json` tiers or caps, `calendar.json` or `lib/policy.js` to make a draft pass: report the failed checks to Hank instead.
+- Delivery runs inside each game's Railway container (`railway ssh`) with the game's own mail code; the tool never reads a game's secrets or database URL. Only published games with a server mailbox are listed in `games.json`.
+- Tests: `cd backend && npx jest --testPathPattern='tests/jest/(aihankapps-gifts|portfolio-gift-sidebar)\.test\.js$'` (match the file name: a bare `aihankapps-gifts` also matches every test inside a worktree folder with that name; under `.worktrees/` add `--testPathIgnorePatterns='/node_modules/'`).
+
+<!-- HANK_REMOVE_SSD_TEST_SIMULATOR_REQUIREMENT_20261028_BEGIN -->
+## 取消測試與模擬器必須留在 SSD（Hank，2026-10-28）
+
+Hank 直接指示移除「模擬器與測試執行資料必須留在 SSD」的規定。本節覆蓋本文件及其他較舊規則中要求測試執行目錄、測試工作副本、快取、暫存、建置中間檔、DerivedData、模擬器或裝置資料必須留在本機 SSD 的條款。這些資料的存放位置可依工具支援、效能及資料安全逐項選擇；取消限制不表示已有路徑或設定已變更，也不自動授權中斷其他工作、搬移正在寫入的資料或刪除原件。
+
+既有 project-storage 實際 mode 及設定保持原狀，除非另行安全配置；仍須按實際工作估算空間並保留至少 20 GiB 本機系統空間。外接資料須先核對實體碟及適用的 APFS 資料區，保留權限、連結、資料庫及工作資料；模擬器和 GUI 仍由 simulator-manager 協調，不得干擾其他工作。各專案的新舊指示如有衝突，以本節為準。
+<!-- HANK_REMOVE_SSD_TEST_SIMULATOR_REQUIREMENT_20261028_END -->
+
+<!-- HANK_AUTONOMOUS_OLD_QA_CLEANUP_20261029_BEGIN -->
+## 舊 QA 清理由代理自行判斷（Hank，2026-10-29）
+
+Hank 直接指示：「以後你自行判斷是否清理舊QA的決策」。此授權適用目前與後續工作，覆蓋舊 QA 需要逐批另問，以及未登記舊 QA 一律只能 preview 的限制；任意其他舊檔／個人資料的範圍不因此擴張。
+
+- 可自行判斷並清理已確認不用的舊 QA 產物或重複副本，包含受管理裝置上的舊 QA 輸出；不按資料夾名稱或年齡猜測用途。
+- 先留精確檔案清單、大小／mtime、用途與依賴審查，執行限定路徑與來源未變守門，保存刪除收據。仍有目前工作、驗收、發布、調查或復原依賴的檔案保留；保護原始碼／Git、固定素材與fixtures、憑證／簽章、資料庫、個人檔與復原原件。
+- 清理裝置端重複 QA 時，保留仍有用的原始驗收主檔，核對對應關係與內容／metadata，使用精確受管理裝置租約，只刪已列檔案，不清 App 資料或其他工作。此授權不表示可以刪永久檔、目前唯一且仍有用的證據。
+- 已登記 pCloud 批次沿用官方完成紀錄與既有 guarded purge，不下載、不重新 hash／讀回備份。未登記 QA 可由代理做同等用途／依賴／限定來源審查，無須再逐批向 Hank 取得核准；不可冒稱是人類逐檔目視批准。
+- 保留20GiB本機系統餘量與工作估算；不因此擴張專案搬移、資料庫搬動、發布或 rollout 授權。
+<!-- HANK_AUTONOMOUS_OLD_QA_CLEANUP_20261029_END -->
+
+## EClaw administration in the Hub (2026-11-13)
+
+- Account-admin data lives at `/AiHankApps/hub/#app-eclawbot`; `/portal/admin.html` redirects there after authentication. The explicit `?operations=1` entry retains existing mutation dialogs and the AI support tester. See `docs/specs/aihankapps-hub-eclaw-admin.md`.
+- `backend/aihankapps-hub/hub-eclaw.js` reads the original APIs in memory. Its page assets remain outside public/ behind the Hub allowlist. Never copy account/feedback records into public report imports, telemetry or browser storage.
+- Use `/api/admin/bots?readOnly=1` for snapshots: ordinary GET retains legacy assignment cleanup and credential fields. The read-only mode has neither. Do not infer zero from an unavailable source or equate active bindings with all historical bindings.
+- Tests: `cd backend && npx jest --runInBand --testPathIgnorePatterns=/node_modules/ --runTestsByPath tests/jest/aihankapps-hub-eclaw.test.js tests/jest/admin-bots-readonly.test.js tests/jest/aihankapps-hub.test.js`. The override is needed only because Jest normally ignores paths containing `.worktrees`.
+- This worktree uses verified APFS ProjectsData backed by `/Volumes/codex_2T/codex_project/ProjectsData.sparsebundle`; no original project, database or common Git directory was moved. Simplify remains optional; normal PR/CI/production approval rules still apply.
+
+
+## Timehut private GIF feedback (2026-11-22)
+
+The Timehut admin Hub page has operator-published QA reviews, private R2 GIF proxying and append-only per-revision feedback/results. Review batches have no fixed item count. Use bounded append requests and paginated reads. See `backend/AIHANKAPPS_HUB_QA.md`. Keep approved status separate from full E2E coverage and formal native-release inclusion. Preserve historical comments, keep GIFs private and retain administrator-only access.
+
+Hank normally responds directly on review alerts. During Timehut follow-up, inspect active and cleared warning state, updated acknowledgement or plan text, and per-item comments. A missing reply does not grant approval. Batch01 was archived at Hank's direction.
+
+
+## Timehut multi-batch QA history sidecar (2026-11-23)
+
+- `backend/aihankapps-hub-qa.js` uses explicit stable batch IDs. Omitted write/media batch means legacy `timehut-batch01`; default reads select active/latest and paginate comments globally across all batches. Results migrate additively with the legacy01 default. Preserve archived review items and private originals. Only coverage, coverageNote, phaseSummary and updatedAt may advance after archival. Archive active content explicitly before publishing the next batch. UUIDs and result keys stay globally unique and are bound to batch.
+- The browser scopes drafts, async responses, media, comments and results by batch. Archived reviews remain collapsed and read-only, with original metadata and media available. `qa.js updates` stays unfiltered and includes active and cleared direct-alert replies.
+- The operator-only `alert-replies` action includes updates to old cleared review warnings. Older deployments report the limited legacy reader until the matching backend is installed.
+- Regression: from `backend/`, `node node_modules/jest/bin/jest.js --runInBand --runTestsByPath tests/jest/aihankapps-hub-qa.test.js tests/jest/aihankapps-hub-qa-updates.test.js tests/jest/aihankapps-hub-qa-batch-operator.test.js tests/jest/aihankapps-hub-qa-history-ui.test.js`. Synthetic only, no credentials. Optional real migration/concurrency tests: prepend `HUB_QA_TEST_POSTGRES_BIN=/path/to/postgresql/bin` and run `tests/jest/aihankapps-hub-qa-history.postgres.test.js`; it creates/stops/removes only its own disposable local cluster. See `backend/AIHANKAPPS_HUB_QA.md` for lifecycle and rollout order. Parent retains PR/release, real GIF upload/publication and actual UI/package-H verification.
+
+
+## Stray Map Hub and external intake boundary (2026-11-26)
+
+- Existing EClaw source owns `backend/aihankapps-hub/hub-stray-map.js` and the `stray-map` read-only collector in `tools/aihankapps-hub/backends.js`. See `backend/AIHANKAPPS_HUB.md`. Only typed aggregate counts/dates/enums enter `smMapStats`; import rejects unknown fields, forged external zeros and inconsistent totals. Native/external/QA provenance and normalized regions are unavailable, not inferred. The daily collector includes it; hourly LaunchAgent and Dot patrol writes are unchanged.
+- The active Stray Map container is not a verified rebuild source: Git/commit provenance, Dockerfile, lockfile and required base tsconfig are absent. Original source remains unavailable; never reconstruct/deploy it from incomplete runtime extracts or overwrite the damaged original. Existing animal POST publishes immediately; photo pending review is not pending-only tip intake.
+- `docs/stray-map-external-intake.md` and the matching OpenAPI/contract tests are drafts, not a deployed official API or approved terms change. No new credential/role, fake anonymous App device or live test pin. Patrols stay read-only until verified source, proper pending-only review and explicit narrow terms/production-write approvals exist.
+- Regressions: `node backend/node_modules/jest/bin/jest.js --config backend/jest.config.js --runInBand --runTestsByPath backend/tests/jest/aihankapps-hub-stray-map.test.js backend/tests/jest/stray-map-intake-contract.test.js`. Browser rehearsal: `tools/aihankapps-hub/verify-stray-map-ui.js` under a managed GUI lease, synthetic local data only. Every release still needs actual artifact H review, PR/CI and the applicable deployment authorization.

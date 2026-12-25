@@ -115,11 +115,12 @@ describe('/c/:code route wires SSR before falling back to static', () => {
     it('sends rendered HTML with text/html + no-cache when SSR succeeds', () => {
         expect(routeBlock).toMatch(/Content-Type['"]\s*,\s*['"]text\/html/);
         expect(routeBlock).toMatch(/Cache-Control['"]\s*,\s*['"]no-cache/);
-        expect(routeBlock).toContain('res.send(rendered)');
+        // stamped, so shared scripts carry their current version (asset-version.js)
+        expect(routeBlock).toContain('res.send(assetVersions.stamp(rendered, req.path))');
     });
 
     it('falls back to static file when SSR returns null (unknown code)', () => {
-        expect(routeBlock).toContain('res.sendFile(_SHARE_CHAT_HTML_PATH)');
+        expect(routeBlock).toContain('assetVersions.sendPage(res, _SHARE_CHAT_HTML_PATH, req.path, next)');
     });
 
     it('SSR errors are caught and logged, not thrown', () => {

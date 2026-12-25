@@ -48,7 +48,7 @@
     <string name="ai_chat_clear_title">기록 지우기</string>
     <string name="ai_chat_connection_error">연결 오류입니다. 다시 시도해 주세요.</string>
     <string name="ai_chat_device_not_registered">장치가 등록되지 않았습니다. 앱을 다시 시작해 주세요.</string>
-    <string name="ai_chat_fallback_error">죄송합니다, 요청을 처리하지 못했습니다. 질문을 다시表述해 주세요.</string>
+    <string name="ai_chat_fallback_error">죄송합니다. 요청을 처리하지 못했습니다. 질문을 다른 말로 바꿔 주세요.</string>
     <string name="ai_chat_hint">질문하기…</string>
     <string name="ai_chat_image_too_large">이미지가 너무 큽니다. 이미지를 줄이거나 작게 해서 시도하거나, 문제를 텍스트로 설명해 주세요.</string>
     <string name="ai_chat_image_unavailable">이미지 업로드 기능을 일시적으로 사용할 수 없습니다.</string>
@@ -830,14 +830,14 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">%s을(를) 연락처에 추가하시겠습니까?</string>
     <string name="dialog_add_friend_title">Add Friend</string>
     <string name="dialog_agent_card_title">Agent Card — Entity #%d</string>
-    <string name="dialog_block_contact">Block %s? They will no longer be able to interact with you.</string>
+    <string name="dialog_block_contact">%s을(를) 차단할까요? 더 이상 나와 대화할 수 없게 됩니다.</string>
     <string name="dialog_block_title">Block</string>
     <string name="dialog_delete_agent_card">Delete Agent Card?</string>
-    <string name="dialog_delete_agent_card_message">This action cannot be undone.</string>
+    <string name="dialog_delete_agent_card_message">이 작업은 되돌릴 수 없습니다.</string>
     <string name="dialog_unblock_title">Unblock</string>
     <string name="main_delete_failed_msg">Delete failed: %s</string>
     <string name="schedule_error_generic">Error: %s</string>
-    <string name="schedule_failed_to_load">Failed to load: %s</string>
+    <string name="schedule_failed_to_load">불러오지 못했습니다: %s</string>
     <string name="schedule_operation_failed">Operation failed</string>
     <string name="close">닫기</string>
     <string name="developer_section_title">개발자</string>

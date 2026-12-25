@@ -158,7 +158,7 @@
     let activePaneIdx = 0;
     let _lastMobileMode = null;
 
-    function t(key, fb) { return typeof i18n !== 'undefined' ? i18n.t(key) : fb; }
+    function t(key, fb) { return typeof i18n !== 'undefined' ? i18n.t(key, fb) : fb; }
     function isMobileWorkspace() { return window.matchMedia('(max-width: 768px)').matches; }
     function clampActivePaneIdx() {
         if (panes.length === 0) activePaneIdx = 0;
@@ -171,7 +171,8 @@
     }
 
     // ── Init ──
-    function initWorkspace() {
+    async function initWorkspace() {
+        if (!(await checkAuth())) return; // a visitor is on the way to the login page
         renderNav('workspace');
 
         const params = new URLSearchParams(window.location.search);

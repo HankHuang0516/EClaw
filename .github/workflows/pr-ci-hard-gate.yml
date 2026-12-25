@@ -1,30 +1,71 @@
 name: PR CI Hard Gate
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  workflow_dispatch:
 
 permissions:
   checks: read
   contents: read
   pull-requests: read
 
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
+
 jobs:
   ci-gate:
     name: Required PR CI gate
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false }}
+    if: ${{ github.event.pull_request.draft == false }}
     steps:
+      - name: Checkout (changed-path classification, board #797)
+        id: co
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - name: Classify kids-app bundle change (board #797)
+        id: kids
+        shell: bash
+        env:
+          CHECKOUT_OK: ${{ steps.co.outcome }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Changed files come from git (the REST file lists stop at 3000 files and
+          # kids bundles often exceed that). pull_request: HEAD is GitHub's merge
+          # commit, HEAD^1 the current base. push: only a commit whose parent is
+          # already on main, so HEAD^1..HEAD is everything the branch adds.
+          out=false
+          if [ "$CHECKOUT_OK" = success ] && git rev-parse -q --verify 'HEAD^1' >/dev/null 2>&1; then
+            ok=false
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then ok=true
+            elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+              st=$(gh api "repos/$GITHUB_REPOSITORY/compare/$(git rev-parse 'HEAD^1')...main" --jq .status 2>/dev/null || true)
+              case "$st" in ahead|identical) ok=true ;; esac
+            fi
+            if [ "$ok" = true ] && files=$(git -c core.quotepath=off diff --no-renames --name-only 'HEAD^1' HEAD); then
+              n=$(printf '%s\n' "$files" | grep -c . || true)
+              if [ "$n" -gt 0 ] && ! printf '%s\n' "$files" | grep -qvE '^backend/public/AiHankApps/(chinesewords|bpmf)/'; then out=true; fi
+              echo "$GITHUB_EVENT_NAME: $n changed file(s)"
+            fi
+          fi
+          echo "kids_static_only=$out"
+          echo "kids_static_only=$out" >> "$GITHUB_OUTPUT"
       - name: Wait for required path-scoped CI
         uses: actions/github-script@v7
+        env:
+          KIDS_STATIC_ONLY: ${{ steps.kids.outputs.kids_static_only }}
         with:
           script: |
             const pr = context.payload.pull_request;
             if (!pr) {
-              core.notice('No pull_request payload; workflow_dispatch invocation has no PR checks to gate.');
+              core.setFailed('Missing pull_request payload; required PR CI cannot be verified.');
               return;
             }
 
@@ -41,6 +82,13 @@ jobs:
             core.info(`PR #${pr.number} head ${headSha} changed ${changed.length} file(s).`);
 
             const has = predicate => changed.some(predicate);
+            // Board #797: kids.deploy PRs that only rewrite the children-app bundles
+            // (backend/public/AiHankApps/chinesewords/** and .../bpmf/**, classified from
+            // git above: the REST file list stops at 3000 files) run a reduced Backend CI
+            // (AiHankApps-path Jest suites only; ESLint, i18n and preview skipped),
+            // so the gate must not wait for the skipped jobs.
+            const kidsStaticOnly = process.env.KIDS_STATIC_ONLY === 'true';
+            core.info(`kids_static_only=${kidsStaticOnly}`);
             const exact = names => path => names.includes(path);
 
             const groups = [
@@ -56,7 +104,7 @@ jobs:
               {
                 label: 'Backend CI',
                 when: path => path === 'i18n.js' || path.startsWith('backend/') || path === '.github/workflows/backend-ci.yml',
-                checks: ['ESLint', 'i18n syntax check', 'Jest unit tests']
+                checks: kidsStaticOnly ? ['Jest unit tests'] : ['ESLint', 'i18n syntax check', 'Jest unit tests']
               },
               {
                 label: 'Portal Smoke CI',

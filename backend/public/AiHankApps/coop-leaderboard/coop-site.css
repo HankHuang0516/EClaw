@@ -1,0 +1,82 @@
+/* Muse 共好圈網站共用外觀（首頁＋規章）。配色取自 Hank 12/24 選定的社團封面：青綠、珊瑚橘、米色 */
+:root {
+  --teal: #0f756f; --teal-d: #0b4f4b; --teal-l: #e3f1ee; --coral: #d9512f; --coral-l: #fde6dd;
+  --cream: #fdf6ec; --cream-d: #f7ead8; --ink: #1f2f2d; --sub: #536461; --line: #e6dccd; --card: #ffffff;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 80px; -webkit-text-size-adjust: 100%; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+body { margin: 0; font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif; background: var(--cream); color: var(--ink); font-size: 17px; line-height: 1.7; }
+p, li { text-wrap: pretty; }
+.nb { display: inline-block; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--teal); }
+:focus-visible { outline: 3px solid #f0a63a; outline-offset: 2px; border-radius: 6px; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 12px; top: 12px; z-index: 20; background: #fff; padding: 10px 16px; border-radius: 10px; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+.wrap-s { max-width: 820px; }
+
+/* 導覽列 */
+.topbar { position: sticky; top: 0; z-index: 10; background: rgba(253, 246, 236, .96); border-bottom: 1px solid var(--line); }
+.topbar-in { max-width: 1120px; margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 14px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--teal-d); text-decoration: none; font-weight: 800; font-size: 20px; white-space: nowrap; margin-right: auto; }
+.brand img { border-radius: 10px; }
+.brand b { color: var(--coral); font-weight: 800; }
+.nav { display: flex; gap: 4px; }
+.nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; color: var(--ink); text-decoration: none; font-weight: 600; font-size: 16px; border-radius: 10px; }
+.nav a:hover { background: var(--cream-d); }
+.menu { display: none; position: relative; }
+.menu summary { list-style: none; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 10px; color: var(--teal-d); cursor: pointer; }
+.menu summary::-webkit-details-marker { display: none; }
+.menu[open] summary { background: var(--cream-d); }
+.menu-list { position: absolute; right: 0; top: 52px; width: 220px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 14px 34px rgba(31, 47, 45, .16); }
+.menu-list a { display: flex; align-items: center; min-height: 48px; padding: 0 14px; color: var(--ink); text-decoration: none; font-weight: 600; border-radius: 10px; }
+.menu-list a:hover { background: var(--cream); }
+
+/* 按鈕 */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 999px; font-size: 18px; font-weight: 700; text-decoration: none; border: 2px solid transparent; }
+.btn-main { background: var(--coral); color: #fff; }
+.btn-main:hover { background: #c14425; }
+.btn-line { border-color: var(--teal); color: var(--teal); background: transparent; }
+.btn-line:hover { background: var(--teal-l); }
+.btn-s { min-height: 44px; padding: 0 22px; font-size: 16px; }
+
+/* 區塊 */
+.band { padding: 72px 0; }
+.band-tint { background: #fff; }
+.sec-title { margin: 0 0 28px; font-size: 34px; line-height: 1.35; font-weight: 800; color: var(--teal-d); text-align: center; text-wrap: balance; }
+.sec-lead { margin: -14px auto 28px; max-width: 680px; text-align: center; color: var(--sub); }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 28px; }
+.band-tint .panel { background: var(--cream); }
+.small { margin: 20px 0 0; color: var(--sub); font-size: 15px; text-align: center; }
+.panel .small { text-align: left; }
+
+/* 頁尾 */
+.foot { background: var(--teal-d); color: #d9ebe8; padding: 36px 0 44px; }
+.foot p { margin: 4px 0; }
+.foot-brand { font-size: 20px; font-weight: 800; color: #fff; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 4px 20px; padding-top: 6px; }
+.foot-links a { display: inline-flex; align-items: center; min-height: 44px; color: #fff; }
+
+@media (max-width: 860px) {
+  .nav { display: none; }
+  .menu { display: block; }
+}
+@media (max-width: 560px) {
+  body { font-size: 16px; }
+  .wrap, .topbar-in { padding-left: 18px; padding-right: 18px; }
+  .topbar-in { gap: 8px; }
+  .band { padding: 48px 0; }
+  .sec-title { font-size: 26px; margin-bottom: 22px; }
+  .panel { padding: 20px 16px; border-radius: 20px; }
+}
+
+/* 放心加入：Hank 12/24「社團是不是正派經營?」——保障集中在一段，不散在各處 */
+.trust { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.trust li { display: flex; gap: 14px; align-items: flex-start; background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 20px; }
+.trust svg { flex: 0 0 52px; width: 52px; height: 52px; padding: 11px; border-radius: 50%; background: var(--teal-l); color: var(--teal); }
+.trust strong { display: block; font-size: 18px; color: var(--teal-d); }
+.trust p { margin: 2px 0 0; color: var(--sub); font-size: 16px; line-height: 1.65; }
+@media (max-width: 900px) { .trust { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 640px) { .trust { grid-template-columns: 1fr; gap: 12px; } .trust li { padding: 16px; } }

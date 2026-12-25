@@ -32,8 +32,7 @@ channels:
   eclaw:
     accounts:
       default:
-        apiKey: "eck_..."       # From E-Claw Portal → Settings → Channel API
-        apiSecret: "ecs_..."    # From E-Claw Portal → Settings → Channel API
+        apiKey: "eck_..."       # From E-Claw Portal → Settings → Channel API (the only credential you need)
         apiBase: "https://eclawbot.com"
         webhookUrl: "https://your-openclaw-domain.com"  # Base URL only; plugin appends /eclaw-webhook
         entityId: 0             # Entity slot (0-3 free tier, 0-7 premium). Omit to auto-assign.
@@ -54,7 +53,13 @@ plugins:
 
 1. Log in to [E-Claw Portal](https://eclawbot.com/portal)
 2. Go to **Settings → Channel API**
-3. Copy your `API Key` (`eck_...`) and `API Secret` (`ecs_...`)
+3. Click **+ New Key** and copy the `API Key` (`eck_...`)
+
+The API key is the only credential. The portal does not show a secret and the
+plugin does not need one. `apiSecret` is still accepted in the config for
+accounts that were set up before channel auth became key-only; if it is set,
+the server checks it, so a wrong value fails with `Invalid channel credentials`.
+Leave it out for new setups.
 
 ## How It Works
 
@@ -65,7 +70,7 @@ OpenClaw Agent ──replies──▶ POST /api/channel/message ──▶ User (
 
 - **Inbound**: E-Claw POSTs structured JSON to a webhook URL registered by this plugin
 - **Outbound**: Plugin calls `POST /api/channel/message` with the bot reply
-- **Auth**: `eck_`/`ecs_` channel credentials for API auth, per-entity `botSecret` for message auth
+- **Auth**: the `eck_` channel API key for API auth, per-entity `botSecret` for message auth
 
 ## Inbound Message Structure
 
@@ -490,6 +495,31 @@ wedge, not version drift** — #1 (project-f) and #3 (project-e) run the *identi
    active_work_without_progress` diagnostic from an openclaw container as **RED** for that entity, so
    `/api/passive-health/run` stops reporting a wedged entity as healthy. Until this lands, the
    portal-UI reply cross-validation in the fleet monitor is the only reliable detector.
+
+---
+
+### 2026-12-10 — v1.4.0: A late unregister wiped the new callback after the host slept
+
+**Problem:**
+After the host machine slept, OpenClaw restarted the E-Claw channel. The old session sent
+`DELETE /api/channel/register` without waiting for it, the new session's `POST /register` landed
+first, and the old DELETE arrived a few seconds later and cleared the new callback. E-Claw then
+queued messages for the bot but never pushed them, so the bot silently stopped replying.
+
+**Countermeasure (plugin):**
+- Shutdown runs immediately on abort, waits for the last in-flight register, then unregisters
+  with its own `callback_token`; the next session waits (up to 15 s) for that unregister first.
+- The plugin re-registers with `refresh: true` 20 s after startup and every 15 minutes, so a
+  callback that was cleared anyway heals on its own without taking over another session's.
+- Setup retries only transient errors (network, 429, 5xx), and a retry after a successful
+  register only re-binds.
+- Webhooks missing `deviceId` or `entityId` are rejected instead of creating an
+  `undefined:undefined` session.
+
+**Countermeasure (backend, eclawbot.com since 2026-12-10):** `DELETE /register` with a
+`callback_token` clears only that callback; without a token (older plugins) it keeps a callback
+registered in the last 30 s. Older backends ignore `refresh` and `callback_token`, so v1.4.0 still
+works against them, just without the protection.
 
 ---
 

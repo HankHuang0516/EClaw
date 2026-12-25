@@ -47,14 +47,8 @@ describe('onboarding quick-win demo structure', () => {
 
     test('keeps the preview status visible and accessible', () => {
         expect(html).toMatch(/id="ob-demo-panel" data-state="ready"/);
-        expect(html).toMatch(/id="ob-demo-status" role="status" aria-live="polite"/);
+        expect(html).toMatch(/id="ob-demo-status" role="status" aria-live="polite" data-i18n="onboarding_demo_status_ready"/);
         expect(html).toMatch(/aria-describedby="ob-demo-status"/);
-        expect(html).toMatch(/function prefersZhStatus\(\)/);
-        expect(html).toMatch(/function statusText\(value\)/);
-        expect(html).toMatch(/function setDemoStatus\(message, state\)/);
-        expect(html).toMatch(/setDemoStatus\(statusText\(config\.runningStatus\), 'running'\)/);
-        expect(html).toMatch(/Preview complete\. Continue in chat to use this workflow\./);
-        expect(html).toMatch(/預覽完成。可帶到聊天繼續使用這個工作流。/);
     });
 
     test('has split-pane and mobile responsive rules for dense quick-win controls', () => {
@@ -66,12 +60,12 @@ describe('onboarding quick-win demo structure', () => {
     });
 
     test('wires template selection, demo progress, and chat continuation state', () => {
-        expect(html).toMatch(/const quickWinTemplates = \{/);
+        expect(html).toMatch(/const quickWinTemplates = \['content', 'code', 'translate'\]/);
         expect(html).toMatch(/selectQuickWinTemplate\(btn\.getAttribute\('data-ob-template'\), 2\)/);
         expect(html).toMatch(/setQuickWinProgress\(4\)/);
         expect(html).toMatch(/btn\.setAttribute\('aria-pressed', String\(isActive\)\)/);
         expect(html).toMatch(/eclaw_onboarding_quickwin_template/);
-        expect(html).toMatch(/\/portal\/chat\.html\?quickWin=/);
+        expect(html).toMatch(/next\.href = '\/portal\/chat\.html'/);
         expect(html).toMatch(/\/portal\/onboarding\/onboarding\.js/);
         expect(html).toMatch(/new window\.Onboarding\.TutorialManager/);
     });
@@ -107,7 +101,8 @@ describe('onboarding quick-win i18n coverage', () => {
         'onboarding_demo_result_code',
         'onboarding_demo_result_translate',
         'onboarding_quickwin_run',
-        'onboarding_quickwin_continue'
+        'onboarding_quickwin_continue',
+        'onboarding_quickwin_setup'
     ];
 
     test.each(requiredKeys)('en has %s', (key) => {

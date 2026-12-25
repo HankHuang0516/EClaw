@@ -1,0 +1,1766 @@
+/* global window, document, localStorage, navigator, location, MutationObserver */
+/* AiHankApps 管理中樞：畫面與互動。數字全部來自 hub-data.js 讀到的實際紀錄；
+   每個指標的期間各自對齊到它最新的資料（商店報表每週才更新，即時來源算到昨天），畫面上都會標出來。 */
+(function () {
+  'use strict';
+
+  const D = window.HubData, V = window.Viz, M = D.METRICS;
+  const MIN = D.MIN, HOUR = D.HOUR, DAY = D.DAY;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ico = (id, cls) => '<svg class="ico' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + id + '"/></svg>';
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('hub.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('hub.' + k, JSON.stringify(v)); } catch (e) { /* 存不了就不存 */ } }
+  };
+  const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌘' : 'Ctrl';
+  const LOGIN = '/portal/?return_to=%2FAiHankApps%2Fhub%2F';
+
+  const RANGES = [['7d', 7, '過去 7 天', '7 天'], ['30d', 30, '過去 30 天', '30 天'], ['90d', 90, '過去 90 天', '90 天'], ['1y', 364, '過去 1 年', '1 年']];
+  const VIEWS = [['overview', '總覽'], ['live', '即時監控'], ['agents', 'Agent 動態'], ['tasks', '任務看板'], ['kpi', '績效指標'], ['apps', 'APP'], ['alerts', '警示'], ['sources', '資料來源'], ['coop-admin', '共好圈總表']];
+  const TILE_KEYS = ['installs', 'active', 'newUsers', 'revenue', 'intro', 'listed'];
+  // 兒童 App 遊玩量（#431）：指標／期間的切換狀態，存在 localStorage，重畫後不跳回預設
+  const KIDS_APPS = [['chinesewords', '國小認字寫字'], ['bpmf', 'ㄅㄆㄇ']];
+  const KIDS_METRICS = [['plays', '遊玩量'], ['completes', '完成量'], ['returns', '回訪量']];
+  const KIDS_RANGES = [['7d', '近 7 天'], ['30d', '近 30 天']];
+  const KIDS_MA = { '7d': 3, '30d': 7 };
+  const KIDS_COLORS = { chinesewords: 'var(--s1)', bpmf: 'var(--s3)' };
+  // 單一 APP 頁的指標磚：有資料的前六項，照這個順序
+  const APP_TILE_ORDER = ['installs', 'active', 'newUsers', 'plays', 'revenue', 'iap', 'purchases', 'intro', 'clicks', 'listed', 'aiwork', 'messages', 'mailClaimed', 'mailSent', 'netIn', 'netOut', 'ctr', 'crashes'];
+  const KPI_KEYS = ['installs', 'newUsers', 'active', 'plays', 'messages', 'revenue', 'iap', 'purchases', 'intro', 'clicks', 'ctr', 'listed', 'aiwork', 'mailSent', 'mailClaimed', 'netIn', 'netOut', 'crashes'];
+  const STATE = { ok: ['正常', 'ok'], warn: ['警告', 'warn'], crit: ['異常', 'crit'], dev: ['開發中', 'dev'], live: ['上架中', 'dot'], info: ['資訊', 'info'], none: ['還沒接', 'dot'] };
+  const ATT = { ok: ['達標', 'ok'], near: ['接近', 'warn'], behind: ['落後', 'crit'] };
+  const SEV = { crit: '嚴重', warn: '警告', info: '提醒' };
+  const HEALTH = { healthy: ['ok', '正常'], degraded: ['warn', '部分異常'], unhealthy: ['crit', '異常'], unknown: ['info', '未知'], '': ['info', '未知'] };
+  // 排程型 worker 在兩輪之間沒有程式在跑是正常的，不算停擺
+  const workerState = w => {
+    if (D.betweenRounds(w)) return ['info', '排程中，兩輪之間'];
+    if (w.processOnline === false) return ['crit', '沒有在執行'];
+    const issue = (w.health === 'degraded' || w.health === 'unhealthy') ? D.workerIssue(w) : null;
+    return issue ? [w.health === 'unhealthy' ? 'crit' : 'warn', issue.label, issue.detail] : HEALTH[w.health] || HEALTH[''];
+  };
+  const LIVE_WIN = {
+    '24h': { name: '24 小時', span: 24 * HOUR, cpuStep: 'minute', cpuBucket: 10 * MIN, cntStep: 'hour', cntBucket: HOUR },
+    '7d': { name: '7 天', span: 7 * DAY, cpuStep: 'hour', cpuBucket: HOUR, cntStep: 'hour', cntBucket: HOUR },
+    '30d': { name: '30 天', span: 30 * DAY, cpuStep: 'day', cpuBucket: DAY, cntStep: 'day', cntBucket: DAY }
+  };
+  const COLS = [
+    { k: 'state', t: '狀態', sort: true, fixed: true }, { k: 'name', t: 'APP', sort: true, fixed: true }, { k: 'plat', t: '平台' },
+    { k: 'allInstalls', t: '累計安裝', x: true, tip: 'Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計\n預設照這一欄由多到少排，和側欄的順序一樣；一樣多的看新用戶' },
+    { k: 'installs', t: '新安裝', m: true }, { k: 'revenue', t: '廣告收入', m: true }, { k: 'intro', t: '介紹頁瀏覽', m: true }, { k: 'clicks', t: '商店點擊', m: true },
+    { k: 'ctr', t: '點擊率', m: true, off: true }, { k: 'active', t: '活躍裝置', m: true, off: true }, { k: 'crashes', t: '當機', m: true, off: true },
+    { k: 'rating', t: '評分', x: true }, { k: 'likes', t: '按讚', x: true, off: true }, { k: 'trend', t: '新安裝走勢' }
+  ];
+
+  const S = {
+    view: 'overview', app: null,
+    range: store.get('range', '30d'), custom: null, compare: store.get('compare', true) !== false,
+    apps: new Set(), metric: 'installs', breakdown: 'total', exView: 'chart', rankAll: false, smScale: 'own',
+    kpi: 'installs', kpiView: 'chart', revView: 'chart',
+    live: true, win: store.get('win', '24h'),
+    sort: { key: 'allInstalls', dir: -1 }, q: '', cat: 'all', stage: 'all', cols: store.get('cols', {}) || {}, density: store.get('density', 'cozy'),
+    // Hank #239: 警示頁默認篩選「觸發中」不是「全部」；不存 store，重新整理/重新進入都回到觸發中
+    alertFilter: 'firing', plans: {}, theme: store.get('theme', 'auto'), retApp: null,
+    kidsMetric: store.get('kidsMetric', 'plays'), kidsRange: store.get('kidsRange', '30d'), vvAll: false
+  };
+  if (!KIDS_METRICS.some(m => m[0] === S.kidsMetric)) S.kidsMetric = 'plays';
+  if (!KIDS_RANGES.some(r => r[0] === S.kidsRange)) S.kidsRange = '30d';
+  if (!RANGES.some(r => r[0] === S.range)) S.range = '30d';
+  if (!LIVE_WIN[S.win]) S.win = '24h';
+  const CH = {};          // 有名字的圖表（複製 CSV 用）
+  const liveHooks = [];   // 每分鐘讀到新的營運數據之後要更新的東西
+  let disposeEclaw = () => {}, disposeOperations = () => {}, disposeAgents = () => {}, disposeTasks = () => {}, disposeStrayReview = () => {};
+  const openFolds = new Set();
+  document.addEventListener('toggle', event => {
+    const target = event.target;
+    if (target.matches && target.matches('details[data-hub-fold]')) {
+      if (target.open) openFolds.add(target.dataset.hubFold); else openFolds.delete(target.dataset.hubFold);
+    }
+  }, true);
+  function foldHtml(key, title, sub, body, attrs = '') {
+    title = window.HubWishlistText.t(title); sub = window.HubWishlistText.t(sub);
+    const labels = ' data-expand="' + esc(window.HubWishlistText.t('展開')) + '" data-collapse="' + esc(window.HubWishlistText.t('收合')) + '"';
+    return '<details class="card hub-fold" data-hub-fold="' + esc(key) + '"' + (openFolds.has(key) ? ' open' : '') + attrs + '><summary' + labels + '><span><b>' + esc(title) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span></summary><div class="fold-body">' + body + '</div></details>';
+  }
+  let lastInput = 0, liveSeq = 0;
+
+  // ---- 小工具 ---------------------------------------------------------------
+  // 每個指標的期間對齊到它自己最後一個完整的日子
+  function win(key) {
+    if (S.custom) {
+      const days = S.custom.to - S.custom.from, step = days > 120 ? 7 : 1, n = Math.max(2, Math.floor(days / step)), to = S.custom.to, from = to - n * step;
+      return { from: from, to: to, step: step, n: n, days: n * step, custom: true, label: V.fDate(D.dayT(from)) + ' – ' + V.fDate(D.dayT(to - 1)), short: '這一段' };
+    }
+    const r = RANGES.find(x => x[0] === S.range), step = r[1] > 120 ? 7 : 1, to = D.metricEnd(key) + 1;
+    return { from: to - r[1], to: to, step: step, n: r[1] / step, days: r[1], label: r[2], short: r[3] };
+  }
+  const prevOf = R => ({ from: R.from - R.days, to: R.from, step: R.step, n: R.n, days: R.days });
+  // 前一期只有在整段都落在「每個來源都已經在記錄」之後才比；否則留空，不把還沒開始記錄當成 0
+  const canCompare = (key, P) => D.comparable(key, P.from);
+  const prevTotal = (key, apps, P) => (canCompare(key, P) ? D.total(key, apps, P.from, P.to) : null);
+  const xs = R => Array.from({ length: R.n }, (_, i) => D.dayT(R.from + i * R.step));
+  // 期間的起訖日；跨年的時候才寫年份
+  const ymd = idx => { const d = new Date(D.dayT(idx) + D.TZ); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]; };
+  const spanText = R => { const a = ymd(R.from), b = ymd(R.to - 1), y = a[0] !== b[0]; return (y ? a[0] + '/' : '') + a[1] + '/' + a[2] + '–' + (y ? b[0] + '/' : '') + b[1] + '/' + b[2]; };
+  const selApps = () => (S.apps.size ? D.APPS.filter(a => S.apps.has(a.id)) : D.APPS);
+  const stepName = R => (R.step >= 7 ? '每週' : '每日');
+  const fv = (key, v) => V.fmt(M[key].fmt, v);
+  const fmtOf = def => v => V.fmt(def.fmt, v);
+  const cmpLabel = R => (R.custom ? '對比前一段' : '對比前 ' + R.short);
+  const anyKnown = arr => arr.some(v => v != null);
+  // 這個指標的資料停在哪一天：即時來源寫「到昨天」，落後的寫出日期與原因
+  function endNote(key, brief) {
+    const end = D.metricEnd(key), lag = D.today - 1 - end;
+    if (lag <= 0) return '到昨天';
+    return '資料到 ' + V.fDate(D.dayT(end)) + (!brief && M[key].src === 'store' ? '・商店報表每天更新' : '');
+  }
+
+  function delta(key, cur, prev) {
+    if (cur == null || prev == null) return null;
+    const def = M[key];
+    if (def.pct) {
+      const d = cur - prev;
+      return { v: d, dir: Math.abs(d) < 0.05 ? 0 : d > 0 ? 1 : -1, text: Math.abs(d).toFixed(1) + ' 百分點' };
+    }
+    if (!prev) return cur ? { v: Infinity, dir: 1, text: '前期是 0' } : { v: 0, dir: 0, text: '0%' };
+    const p = (cur - prev) / Math.abs(prev) * 100;
+    return { v: p, dir: Math.abs(p) < 0.05 ? 0 : p > 0 ? 1 : -1, text: Math.abs(p).toFixed(1) + '%' };
+  }
+  function deltaHtml(key, d) {
+    if (!d) return '<span class="dl is-flat" title="前一期沒有資料可以比">—</span>';
+    const good = M[key].good, tone = d.dir === 0 || good === 0 ? 'flat' : d.dir * good > 0 ? 'good' : 'bad';
+    const word = d.dir > 0 ? '增加' : d.dir < 0 ? '減少' : '持平';
+    return '<span class="dl is-' + tone + '">' + ico(d.dir > 0 ? 'up' : d.dir < 0 ? 'down' : 'flat') + '<span class="sr-only">' + word + ' </span>' + esc(d.text) + '</span>';
+  }
+  const deltaText = d => (d ? (d.dir > 0 ? '▲ ' : d.dir < 0 ? '▼ ' : '') + d.text : '');
+  function attain(cur, tgt) {
+    if (cur == null || tgt == null || !tgt) return null;
+    const ratio = cur / tgt;
+    return { ratio: ratio, state: ratio >= 1 ? 'ok' : ratio >= 0.9 ? 'near' : 'behind' };
+  }
+  function meterHtml(a, label) {
+    const w = Math.min(a.ratio, 1.25) / 1.25 * 100;
+    return '<span class="meter" style="--mc:var(--' + ATT[a.state][1] + ')" role="img" aria-label="' + esc(label + ' ' + Math.round(a.ratio * 100) + '%') + '"><i style="width:' + w.toFixed(1) + '%"></i><b></b></span>';
+  }
+  function pill(state, text) {
+    const s = STATE[state] || STATE.live;
+    return '<span class="st st-' + state + '">' + ico(s[1]) + esc(text || s[0]) + '</span>';
+  }
+  // Same original H layers/placement as the public portfolio. Already-baked icons must not receive a second H.
+  const H_TIGHT = { weesh: ['13%', '5%', '4%'], 'stray-map': ['13%', '5%', '4%'], 'property-roi': ['13%', '5%', '4%'],
+    chumen: ['11%', '4%', '3%'], 'paper-flick-soldiers': ['11%', '4%', '3%'], rebound: ['9%', '5%', '2.5%'],
+    'typeforge-twin-cities': ['11%', '4%', '3%'], 'summit-battle': ['11%', '4%', '3%'], 'vibe-empire': ['11%', '4%', '3%'] };
+  const appIco = (a, cls) => {
+    const mark = a.icon && !a.iconHasWatermark && a.key !== 'eclawbot' ? ' app-ico-h-' + (a.cat === '遊戲' ? 'game' : 'general') : '';
+    const position = H_TIGHT[a.key], style = mark && position ? ' style="--h-size:' + position[0] + ';--h-right:' + position[1] + ';--h-bottom:' + position[2] + '"' : '';
+    return '<span class="app-ico' + mark + (cls ? ' ' + cls : '') + '"' + style + '>' + (a.icon ? '<img src="' + esc(a.key === 'eclawbot' ? 'eclaw-icon.png' : a.icon) + '" alt="" width="72" height="72" loading="lazy">' : '<span>' + esc(a.mono) + '</span>') + '</span>';
+  };
+  function seg(act, cur, items, off) {
+    return '<div class="seg" role="group">' + items.map(it => '<button type="button" data-act="' + act + '" data-v="' + it[0] + '" aria-pressed="' + (cur === it[0]) + '"' + (off && off.indexOf(it[0]) >= 0 ? ' disabled' : '') + '>' + it[1] + '</button>').join('') + '</div>';
+  }
+  const head = (title, sub, tools) => '<header class="vh"><div><h1>' + esc(title) + '</h1>' + (sub ? '<p>' + sub + '</p>' : '') + '</div>' + (tools ? '<div class="vh-tools">' + tools + '</div>' : '') + '</header>';
+  const cardHead = (title, sub, tools, subId) => '<header class="card-h"><div class="card-t"><h2>' + title + '</h2>' + (sub != null ? '<p class="sub"' + (subId ? ' id="' + subId + '"' : '') + '>' + sub + '</p>' : '') + '</div>' + (tools ? '<div class="card-tools">' + tools + '</div>' : '') + '</header>';
+  const dmCell = (label, value, tip) => '<div class="dm-c"' + (tip ? ' data-tip="' + esc(tip) + '"' : '') + '><span>' + esc(label) + '</span><b>' + esc(value) + '</b></div>';
+  const num = v => (v == null ? '—' : V.fmtInt(v));
+
+  function toast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    $('#toasts').appendChild(t);
+    setTimeout(() => t.classList.add('is-out'), 2600);
+    setTimeout(() => t.remove(), 3000);
+  }
+  function copyText(text, okMsg, failMsg) {
+    const fail = () => toast(failMsg || '這裡沒辦法自動複製，請切到「表格」再選取');
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+        document.body.appendChild(ta); ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        if (ok) toast(okMsg); else fail();
+      } catch (e) { fail(); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => toast(okMsg), fallback); else fallback();
+  }
+
+  // ---- 警示（由資料層算出來；「確認」存在伺服器，依通知 ID，排程讀得到）--------------
+  // Hank 2026-11-13：確認旁邊可以寫對策；按下後側邊欄的點一起消失，排程讀得到有沒有確認與對策。
+  // S.plans 是還沒送出的草稿（通知 ID → 文字），重畫時填回去
+  const isAcked = D.isAcked;
+  const firing = () => D.ALERTS.filter(a => !isAcked(a));
+  const ACK_LABEL = text => (String(text || '').trim() ? '確認，送出對策' : '確認，我知道了');
+
+  // ---- 外框：導覽、篩選列 -----------------------------------------------------
+  function navHtml() {
+    const n = firing().length;
+    return VIEWS.map(v => {
+      const on = S.view === v[0] || (S.view === 'app' && v[0] === 'apps');
+      const badge = v[0] === 'alerts' && n ? '<em class="nav-c" aria-label="' + n + ' 件觸發中">' + n + '</em>' : v[0] === 'apps' ? '<em class="nav-c is-quiet">' + D.APPS.length + '</em>' : '';
+      return '<a class="nav-i' + (on ? ' is-on' : '') + '" href="#' + v[0] + '"' + (S.view === v[0] ? ' aria-current="page"' : '') + '>' + ico(v[0] === 'coop-admin' ? 'kpi' : v[0]) + '<span>' + v[1] + '</span>' + badge + '</a>';
+    }).join('');
+  }
+  // 安裝數多的在上面（D.byInstalls），APP 總表預設也照這個順序；篩選選單、搜尋、上一款／下一款仍照目錄順序。
+  // 每列：狀態點、APP 圖示（和總表同一個 appIco，含 H 浮水印；Hank 2026-11-30「把APP圖示也補上」）、簡稱。
+  function sideAppsHtml() {
+    return '<h2 title="Google Play 安裝加 App Store 首次下載，資料裡全部日子的合計；一樣多的看新用戶">APP<span>依安裝數</span></h2>' + D.byInstalls().map(r => {
+      const a = r.app, st = D.appState(a), on = S.view === 'app' && S.app === a.id;
+      const why = st === 'crit' || st === 'warn' ? D.byUrgency(D.alertsFor(a)).filter(x => !isAcked(x) && (x.sev === 'crit' || x.sev === 'warn')).map(x => x.title) : [];
+      const tip = a.name + '・' + (r.installs == null ? '沒有安裝數據' : '安裝 ' + V.fmtInt(r.installs) + ' 次') + '・' + STATE[st][0] + (why.length ? '：' + why.slice(0, 3).join('；') + (why.length > 3 ? '…等 ' + why.length + ' 件' : '') : '');
+      return '<a class="sa' + (on ? ' is-on' : '') + '" href="#app-' + a.id + '" title="' + esc(tip) + '"><i class="sd sd-' + st + '"></i>' + appIco(a) + '<span class="sa-n">' + esc(a.short) + '</span>' + (st === 'crit' || st === 'warn' ? ico(st, 'sa-i st-' + st) : '') + '</a>';
+    }).join('');
+  }
+  function filtersHtml() {
+    const r = RANGES.find(x => x[0] === S.range);
+    let h = '<button type="button" class="fbtn" id="f-range" data-act="pop-range" data-pop aria-haspopup="listbox">' + ico('cal') + '<span>' + (S.custom ? '自訂範圍' : r[2]) + '</span>' + ico('chev') + '</button>';
+    if (S.custom) h += '<span class="chip">' + esc(win('intro').label) + '<button type="button" data-act="clear-custom" aria-label="取消自訂範圍">' + ico('x') + '</button></span>';
+    h += '<label class="fcheck" for="f-compare"><input type="checkbox" id="f-compare" data-bind="compare"' + (S.compare ? ' checked' : '') + '><span>對比前一期</span></label>';
+    if (S.view !== 'app') {
+      h += '<span class="fsep"></span><button type="button" class="fbtn" id="f-apps" data-act="pop-apps" data-pop aria-haspopup="dialog">' + ico('filter') + '<span>' + (S.apps.size ? '已選 ' + S.apps.size + ' 款 APP' : '全部 APP') + '</span>' + ico('chev') + '</button>';
+      if (S.apps.size && S.apps.size <= 3) S.apps.forEach(id => { h += '<span class="chip">' + esc(D.APP[id].short) + '<button type="button" data-act="remove-app" data-v="' + id + '" aria-label="移除 ' + esc(D.APP[id].short) + '">' + ico('x') + '</button></span>'; });
+      if (S.apps.size) h += '<button type="button" class="btn-ghost" data-act="clear-filters">清除</button>';
+    }
+    return h + '<span class="f-r muted">' + (S.custom ? '所有指標都看這一段' : '每一項的期間對齊到它最新的資料') + '・讀取於 ' + V.fStamp(D.T0) + '</span>';
+  }
+  function syncChrome() {
+    $('#nav').innerHTML = navHtml();
+    $('#side-apps').innerHTML = sideAppsHtml();
+    const f = $('#filters'), show = S.view === 'overview' || S.view === 'kpi' || S.view === 'apps' || S.view === 'app';
+    const wishlist = S.view === 'app' && D.APP[S.app] && D.APP[S.app].key === D.WISHLIST;
+    f.hidden = !show || wishlist;
+    f.innerHTML = show && !wishlist ? filtersHtml() : '';
+    syncLiveUi();
+    syncQuota();
+  }
+  // ---- Claude 週用量（右上角的電池）---------------------------------------------
+  // Hank 2026-11-13「右上角用類似電池量來顯示claude剩餘周用量 用不消耗token的更新方式」：
+  // 收集工具每小時在 Mac 上用 Claude CLI 的本機指令讀一次（不呼叫模型），匯入後這裡畫成電池：滿＝還沒用
+  const QUOTA_STALE = 3 * 3600000;
+  function quotaView() {
+    const q = D.quota();
+    if (!q) return null;
+    const w = q.windows.find(x => x.id === 'week') || q.windows[0];
+    const left = Math.max(0, Math.min(100, Math.round(100 - w.usedPct)));
+    return { q: q, w: w, left: left, lvl: left <= 15 ? 'crit' : left <= 35 ? 'warn' : 'ok', stale: !q.at || (D.hubAt || Date.now()) - q.at > QUOTA_STALE };
+  }
+  function syncQuota() {
+    const b = $('#quota'), v = quotaView();
+    if (!b) return;
+    b.hidden = !v;
+    if (!v) return;
+    b.className = 'quota is-' + v.lvl + (v.stale ? ' is-stale' : '');
+    b.setAttribute('aria-label', 'Claude 本週用量還剩 ' + v.left + '%，已用 ' + Math.round(v.w.usedPct) + '%');
+    b.title = 'Claude 本週用量：還剩 ' + v.left + '%';
+    $('#quota-fill').setAttribute('width', (v.left / 100 * 19).toFixed(1));
+    $('#quota-text').textContent = v.left + '%';
+  }
+  function quotaPopHtml() {
+    const v = quotaView();
+    if (!v) return '<div class="menu"><h3>Claude 用量</h3><p>還沒有讀數。</p></div>';
+    const when = w => {
+      if (!w.resetsAt) return w.resetsText ? esc(w.resetsText) + ' 重置' : '';
+      const d = new Date(w.resetsAt + 8 * 3600000), ms = w.resetsAt - Date.now(), days = Math.floor(ms / 86400000), hours = Math.floor(ms % 86400000 / 3600000);
+      return (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0') + ' 重置' +
+        (ms > 0 ? '（還有 ' + (days ? days + ' 天 ' : '') + hours + ' 小時）' : '');
+    };
+    return '<div class="menu q-menu"><h3>Claude 用量' + (v.q.plan ? '・' + esc(v.q.plan) + ' 方案' : '') + '</h3><p>本週還剩 <b>' + v.left + '%</b>，已用 ' + Math.round(v.w.usedPct) + '%。用完之後所有 Claude 排程會停到重置為止。</p><ul class="q-list">' +
+      v.q.windows.map(w => '<li><span>' + esc(w.label) + '</span><b>已用 ' + Math.round(w.usedPct) + '%</b><em>' + when(w) + '</em></li>').join('') + '</ul><p class="muted">' +
+      (v.q.at ? '讀數更新於 <span data-ago="' + v.q.at + '"></span>' + (v.stale ? '，已經超過 3 小時沒更新' : '') + '。' : '') + '每小時由這台 Mac 的 Claude CLI 本機指令讀一次，不呼叫模型、不耗 token。</p></div>';
+  }
+  function syncLiveUi() {
+    const p = $('#live-pill');
+    // 最近一次重讀沒連上伺服器（lost）：畫面是上一次讀到的數字。這是這個頁面的連線狀況，不算成來源的警示。
+    // 伺服器回了錯誤（failed，多半是它換版的那幾秒）：畫面也是上一次讀到的數字；連續讀不到滿 90 秒才發「營運數據讀不到」的警示
+    const read = S.live ? D.liveRead() : 'ok', lost = read === 'lost', failed = read === 'failed';
+    p.classList.toggle('is-paused', !S.live || lost || failed);
+    p.classList.toggle('is-lost', lost || failed);
+    p.setAttribute('aria-pressed', String(S.live));
+    $('#live-text').textContent = !S.live ? '已暫停' : lost ? '連不上，稍後重讀' : failed ? '伺服器回錯誤，稍後重讀' : '自動更新';
+    const b = $('#live-btn');
+    if (b) b.innerHTML = S.live ? ico('pause') + '暫停' : ico('play') + '繼續';
+  }
+
+  // ---- 總覽 ------------------------------------------------------------------
+  const lastKnown = arr => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+  const sumKnown = arr => { let s = null; arr.forEach(v => { if (v != null) s = (s || 0) + v; }); return s; };
+  function nowValues() {
+    const o = D.ops, l = o.listing, rec = o.recent, ws = o.workers;
+    const cpu = ws.filter(w => w.cpuCorePercent != null);
+    const okN = ws.filter(w => (w.processOnline !== false || D.betweenRounds(w)) && w.health !== 'unhealthy' && w.health !== 'degraded').length;
+    return {
+      listed: l && l.today ? l.today.count : null,
+      work: rec ? sumKnown(rec.work) : null,
+      cpu: cpu.length ? cpu.reduce((s, w) => s + w.cpuCorePercent, 0) : rec ? lastKnown(rec.cpu) : null,
+      msgs: D.todayValue('eclawMessages', 'eclawbot'), msgsPrev: D.RAW.eclawMessages ? D.total('messages', [D.BYKEY.eclawbot].filter(Boolean), D.today - 1, D.today) : null,
+      okN: okN, total: ws.length,
+      svcOk: D.services.filter(x => x.now && x.now.ok === true).length, svcKnown: D.services.filter(x => x.now && x.now.ok != null).length
+    };
+  }
+  const svcState = x => (!x.now || x.now.ok == null ? ['live', '還沒檢查'] : x.now.ok ? ['ok', '正常・' + x.now.ms + ' ms'] : ['crit', x.now.status ? '回了 ' + x.now.status : '沒有回應']);
+  function nowStripHtml() {
+    const cell = (k, label, unit) => '<div class="now-c"><span class="now-l">' + label + '</span><span class="now-v"><b id="now-' + k + '">—</b>' + (unit ? '<em>' + unit + '</em>' : '') + '</span><span class="tc now-s" data-now="' + k + '" aria-hidden="true"></span></div>';
+    return '<section class="now" aria-label="現在的狀況"><div class="now-h"><span class="now-t"><i class="pulse"></i>現在</span><span class="muted" id="now-clock"></span></div><div class="now-g">' +
+      cell('listed', 'Wishlist 今日上架', '件') + cell('work', 'AI 完成工作・24 小時', '件') +
+      '<div class="now-c"><span class="now-l">EClaw 今日訊息</span><span class="now-v"><b id="now-msgs">—</b><em>則</em></span><span class="now-x muted" id="now-msgs-x"></span></div>' +
+      '<a class="now-c is-link" href="#live"><span class="now-l">後台服務</span><span class="now-v"><b id="now-svc">—</b><em id="now-svc-x"></em></span><span class="svc-dots" id="now-svc-dots"></span></a>' +
+      '<a class="now-c is-link" href="#live"><span class="now-l">AI worker</span><span class="now-v"><b id="now-ok">—</b><em id="now-ok-x"></em></span><span class="svc-dots" id="now-dots"></span></a>' +
+      '<a class="now-c is-link" href="#alerts"><span class="now-l">觸發中的警示</span><span class="now-v"><b id="now-al">—</b><em>件</em></span><span class="now-x" id="now-al-x"></span></a></div></section>';
+  }
+  function mountNow(el) {
+    const charts = {}, SER = { listed: 'listed', work: 'work' };
+    const paint = () => {
+      const clock = $('#now-clock');
+      if (!clock) return;
+      const o = D.ops, n = nowValues(), rec = o.recent, seen = Date.parse(o.updatedAt.latestStatus || '') || 0;
+      clock.textContent = o.ok ? '營運數據更新於 ' + (seen ? V.fAgo(Date.now() - seen) : '—') : '營運數據讀不到';
+      $('#now-listed').textContent = num(n.listed);
+      $('#now-work').textContent = num(n.work);
+      $('#now-svc').textContent = n.svcKnown ? n.svcOk : '—';
+      $('#now-svc-x').textContent = n.svcKnown ? '／' + n.svcKnown + ' 正常' : '';
+      $('#now-svc-dots').innerHTML = D.services.map(x => { const st = svcState(x); return '<i class="sd sd-' + st[0] + '" data-tip="' + esc(x.name + '\n' + st[1]) + '"></i>'; }).join('');
+      $('#now-msgs').textContent = num(n.msgs);
+      $('#now-msgs-x').textContent = n.msgsPrev == null ? '' : '昨天 ' + V.fmtInt(n.msgsPrev) + ' 則';
+      $('#now-ok').textContent = n.total ? n.okN : '—';
+      $('#now-ok-x').textContent = n.total ? '／' + n.total + ' 正常' : '';
+      $('#now-dots').innerHTML = o.workers.map(w => { const h = workerState(w); return '<i class="sd sd-' + (h[0] === 'info' ? 'live' : h[0]) + '" data-tip="' + esc(w.name + '\n' + h[1] + (h[2] ? '\n' + h[2] : '')) + '"></i>'; }).join('');
+      const f = firing(), crit = f.filter(a => a.sev === 'crit').length, warn = f.filter(a => a.sev === 'warn').length;
+      $('#now-al').textContent = f.length;
+      $('#now-al-x').innerHTML = f.length ? (crit ? pill('crit', '嚴重 ' + crit) : '') + (warn ? pill('warn', '警告 ' + warn) : '') + (f.length - crit - warn ? pill('info', '提醒 ' + (f.length - crit - warn)) : '') : pill('ok', '沒有異常');
+      $$('[data-now]', el).forEach(host => {
+        const k = host.dataset.now, vals = rec ? rec[SER[k]] : null;
+        if (!vals || !anyKnown(vals)) { if (charts[k]) { charts[k].destroy(); delete charts[k]; } host.textContent = ''; return; }
+        const cfg = { compact: true, x: rec.x, step: HOUR, series: [{ key: k, name: k, color: 'var(--s1)', style: 'area', values: vals }], zero: true, fmt: String };
+        if (charts[k]) charts[k].update(cfg); else charts[k] = V.timeChart(host, cfg);
+      });
+    };
+    paint();
+    liveHooks.push(paint);
+  }
+  function kpiCalc(key, apps) {
+    const R = win(key), P = prevOf(R);
+    const cur = D.total(key, apps, R.from, R.to), prev = prevTotal(key, apps, P), tgt = D.target(key, apps, R.from, R.to);
+    return { key: key, R: R, P: P, cur: cur, prev: prev, tgt: tgt, d: delta(key, cur, prev), a: attain(cur, tgt), cov: D.coverage(key, apps, R.from, R.to) };
+  }
+  function tilesHtml(keys, apps) {
+    return '<section class="tiles" aria-label="績效指標">' + keys.map(k => {
+      const c = kpiCalc(k, apps), def = M[k], sel = S.metric === k;
+      const span = spanText(c.R) + '・' + endNote(k, true) + (c.cov.known && c.cov.known < c.cov.days ? '・' + c.cov.known + ' 天有資料' : '');
+      return '<button type="button" class="tile' + (sel ? ' is-sel' : '') + '" data-act="pick-metric" data-v="' + k + '" aria-pressed="' + sel + '" title="' + esc(def.note + '。點一下，下面的走勢圖換成這一項') + '">' +
+        '<span class="tile-l">' + esc(def.name) + (def.type === 'level' ? '<em>日均</em>' : '') + '</span>' +
+        '<span class="tile-v">' + fv(k, c.cur) + '</span>' +
+        '<span class="tile-d">' + deltaHtml(k, c.d) + '<em>' + cmpLabel(c.R) + '</em></span>' +
+        '<span class="tc tile-s" data-spark="' + k + '" aria-hidden="true"></span>' +
+        '<span class="tile-m">' + (c.a ? meterHtml(c.a, '達成率') + '<em>目標 ' + fv(k, c.tgt) + '・達成 ' + Math.round(c.a.ratio * 100) + '%（' + ATT[c.a.state][0] + '）</em>' : '') + '<em>' + esc(span) + '</em></span></button>';
+    }).join('') + '</section>';
+  }
+  function mountTiles(el, apps) {
+    $$('[data-spark]', el).forEach(host => {
+      const k = host.dataset.spark, R = win(k), P = prevOf(R), cur = D.series(k, apps, R.from, R.step, R.n);
+      if (!anyKnown(cur)) return;
+      const series = [{ key: 'cur', name: '本期', color: 'var(--s1)', style: 'area', values: cur }];
+      if (S.compare && canCompare(k, P)) series.push({ key: 'prev', name: '前一期', color: 'var(--deemph)', style: 'dash', values: D.series(k, apps, P.from, R.step, R.n) });
+      V.timeChart(host, { compact: true, x: cur.map((_, i) => i), step: 1, series: series, zero: M[k].type === 'count', fmt: String });
+    });
+  }
+  function metricOptions(keys) {
+    return D.GROUPS.map(g => {
+      const list = keys.filter(k => M[k].group === g);
+      return list.length ? '<optgroup label="' + g + '">' + list.map(k => '<option value="' + k + '"' + (k === S.metric ? ' selected' : '') + '>' + esc(M[k].name) + '</option>').join('') + '</optgroup>' : '';
+    }).join('');
+  }
+  function explorerHtml(cls, keys, appMode) {
+    const def = M[S.metric], canPlat = !!def.plat;
+    if (S.breakdown === 'plat' && !canPlat) S.breakdown = 'total';
+    if (S.breakdown === 'cat' && appMode) S.breakdown = 'total';
+    const bd = appMode ? [['total', '總計'], ['plat', '依平台']] : [['total', '總計'], ['plat', '依平台'], ['cat', '依類別']];
+    return '<section class="card ' + cls + '" id="explorer">' + cardHead('走勢', '', '<label class="sr-only" for="ex-metric">指標</label><select class="sel" id="ex-metric" data-bind="metric">' + metricOptions(keys) + '</select>' +
+      seg('breakdown', S.breakdown, bd, canPlat ? null : ['plat']) + seg('ex-view', S.exView, [['chart', '圖表'], ['table', '表格']]) +
+      '<button type="button" class="btn-ghost" data-act="copy-csv" data-v="explorer">' + ico('copy') + '複製 CSV</button>', 'ex-sub') +
+      '<div class="legend" id="ex-legend" hidden></div><div class="tc ex-chart" id="ex-chart"></div><div id="ex-table" hidden></div>' +
+      '<p class="hint">' + ico('info') + '<span>在圖上拖曳一段時間可以放大，點一下釘住數值。沒有長條或線的日子，是來源沒有那一天的資料。</span></p></section>';
+  }
+  function explorerCfg(apps, R, P) {
+    const key = S.metric, def = M[key], cnt = def.type === 'count';
+    let series, stacked = false;
+    if (S.breakdown === 'plat') {
+      series = D.PLATS.filter(p => def.plat && def.plat[p[0]]).map((p, i) => ({ key: p[0], name: p[1], color: 'var(--s' + (i + 1) + ')', style: cnt ? 'bar' : 'line', values: D.platSeries(key, apps, p[0], R.from, R.step, R.n) })).filter(s => anyKnown(s.values));
+      stacked = cnt;
+    } else if (S.breakdown === 'cat') {
+      series = D.CATS.map((c, i) => ({ key: c, name: c, color: 'var(--s' + (i % 8 + 1) + ')', style: cnt ? 'bar' : 'line', values: D.series(key, apps.filter(a => a.cat === c), R.from, R.step, R.n) })).filter(s => anyKnown(s.values));
+      stacked = cnt;
+    } else {
+      series = [{ key: 'cur', name: R.custom ? '選取的範圍' : '本期', color: 'var(--s1)', style: cnt ? 'bar' : 'line', values: D.series(key, apps, R.from, R.step, R.n) }];
+      if (S.compare && canCompare(key, P)) series.push({ key: 'prev', name: '前一期', color: 'var(--deemph)', style: 'dash', values: D.series(key, apps, P.from, R.step, R.n) });
+    }
+    const total = S.breakdown === 'total', tgt = total ? D.target(key, apps, R.from, R.from + R.step) : null;
+    return {
+      x: xs(R), step: R.step * DAY, series: series, stacked: stacked, fmt: fmtOf(def), axisFmt: V.axisFmt(def.fmt), zero: def.type !== 'ratio', integer: def.type === 'count' && !def.frac,
+      group: 'main', label: def.name + '，' + R.label + '，' + stepName(R) + '一格。用左右方向鍵逐格讀數值。',
+      threshold: tgt == null ? null : { value: tgt, kind: 'target', label: '目標 ' + fv(key, tgt) + (R.step >= 7 ? '／週' : '／天') },
+      tipExtra: total && series.length > 1 ? i => { const d = delta(key, series[0].values[i], series[1].values[i]); return d ? '對比前一期 ' + deltaText(d) : ''; } : null,
+      onBrush: setCustom
+    };
+  }
+  function mountExplorer(el, apps) {
+    const host = $('#ex-chart', el);
+    if (!host) return;
+    const key = S.metric, def = M[key], R = win(key), P = prevOf(R), tableEl = $('#ex-table', el), cfg = explorerCfg(apps, R, P);
+    $('#ex-sub', el).textContent = def.name + '・' + spanText(R) + '・' + stepName(R) + '・' + endNote(key) + (S.compare && S.breakdown === 'total' && !canCompare(key, P) ? '・前一期還沒有完整的紀錄，不比較' : '') + '・' + def.note;
+    if (!cfg.series.some(s => anyKnown(s.values))) {
+      host.outerHTML = '<p class="empty">' + (apps.length === D.APPS.length ? '這段期間沒有「' + esc(def.name) + '」的資料。' : '選取的 APP 在這段期間沒有「' + esc(def.name) + '」的資料。') + '</p>';
+      tableEl.hidden = true;
+      delete CH.explorer;
+      return;
+    }
+    host.hidden = S.exView === 'table';
+    tableEl.hidden = S.exView !== 'table';
+    const chart = CH.explorer = V.timeChart(host, cfg);
+    const refresh = () => { if (S.exView === 'table') tableEl.replaceChildren(V.dataTable(chart.cfg, chart.hidden)); };
+    V.legend($('#ex-legend', el), chart, refresh);
+    refresh();
+  }
+  function rankHtml(key, cls) {
+    const def = M[key], R = win(key), P = prevOf(R);
+    const rows = D.APPS.filter(a => D.hasData(key, a)).map(a => { const cur = D.total(key, [a], R.from, R.to); return { a: a, cur: cur, d: delta(key, cur, prevTotal(key, [a], P)) }; }).filter(r => r.cur != null).sort((x, y) => y.cur - x.cur);
+    const max = rows.length ? rows[0].cur : 0, sum = def.type === 'count' ? rows.reduce((s, r) => s + r.cur, 0) : 0;
+    const list = S.rankAll ? rows : rows.slice(0, 9);
+    return '<section class="card ' + cls + '" id="rank">' + cardHead('各 APP 排行', esc(def.name) + '・' + spanText(R) + '・點一列，整頁只看那一款') + (rows.length ? '<div class="rank">' + list.map(r => {
+      const on = S.apps.has(r.a.id), share = sum ? r.cur / sum * 100 : null;
+      const tip = r.a.name + '\n' + def.name + ' ' + fv(key, r.cur) + (share != null ? '，佔全部的 ' + share.toFixed(1) + '%' : '') + '\n' + (on ? '點一下：取消只看這一款' : '點一下：整頁只看這一款');
+      return '<div class="rank-r' + (on ? ' is-on' : '') + (S.apps.size && !on ? ' is-dim' : '') + '" role="button" tabindex="0" aria-pressed="' + on + '" data-act="toggle-app" data-v="' + r.a.id + '" data-tip="' + esc(tip) + '">' + appIco(r.a) + '<span class="rank-n">' + esc(r.a.short) + '</span><span class="rank-b"><i style="width:' + (max > 0 ? Math.max(r.cur > 0 ? 1.5 : 0, r.cur / max * 100) : 0).toFixed(1) + '%"></i></span><b class="rank-v">' + fv(key, r.cur) + '</b>' + deltaHtml(key, r.d) + '<a class="rank-go" href="#app-' + r.a.id + '" aria-label="開啟 ' + esc(r.a.name) + '" data-stop>' + ico('next') + '</a></div>';
+    }).join('') + '</div>' + (rows.length > 9 ? '<button type="button" class="btn-ghost more" data-act="rank-all">' + (S.rankAll ? '只看前 9 名' : '顯示全部 ' + rows.length + ' 款') + '</button>' : '') : '<p class="empty">這段期間沒有任何 APP 有這一項的資料。</p>') + '</section>';
+  }
+  function multiplesHtml(apps) {
+    const key = S.metric, def = M[key], R = win(key), list = apps.filter(a => D.hasData(key, a) && anyKnown(D.appSeries(a, key, R.from, R.step, R.n))), skipped = apps.length - list.length;
+    if (!list.length) return '';
+    return '<section class="card" id="multiples">' + cardHead('各 APP 走勢', esc(def.name) + '・' + spanText(R) + '・游標會同步到每一格' + (skipped ? '・另有 ' + skipped + ' 款沒有這項數據' : ''), seg('sm-scale', S.smScale, [['own', '各自刻度'], ['same', '同一刻度']])) +
+      '<div class="sm-g">' + list.map(a => { const st = D.appState(a); return '<div class="sm"><div class="sm-h">' + appIco(a) + '<a class="sm-n" href="#app-' + a.id + '">' + esc(a.short) + '</a>' + (st === 'crit' || st === 'warn' ? '<span class="sr-only">' + STATE[st][0] + '</span>' + ico(st, 'sa-i st-' + st) : '') + '</div><div class="sm-v"><b data-smv></b><span class="muted" data-smt></span></div><div class="tc sm-c" data-sm="' + a.id + '"></div></div>'; }).join('') + '</div></section>';
+  }
+  function mountMultiples(el) {
+    const key = S.metric, def = M[key], R = win(key), x = xs(R), f = fmtOf(def);
+    let lo = Infinity, hi = -Infinity;
+    const data = {};
+    $$('[data-sm]', el).forEach(host => {
+      const v = data[host.dataset.sm] = D.appSeries(D.APP[host.dataset.sm], key, R.from, R.step, R.n);
+      for (const y of v) if (y != null) { if (y < lo) lo = y; if (y > hi) hi = y; }
+    });
+    $$('[data-sm]', el).forEach(host => {
+      const id = host.dataset.sm, v = data[id], card = host.parentNode, vEl = $('[data-smv]', card), tEl = $('[data-smt]', card);
+      const rest = () => { vEl.textContent = fv(key, D.total(key, [D.APP[id]], R.from, R.to)); tEl.textContent = def.type === 'count' ? '合計' : def.type === 'level' ? '日均' : '整段'; };
+      rest();
+      V.timeChart(host, {
+        compact: true, hover: true, tooltip: false, group: 'main', x: x, step: R.step * DAY, zero: def.type !== 'ratio',
+        domain: S.smScale === 'same' ? [def.type === 'ratio' ? lo : 0, hi > 0 ? hi : 1] : null,
+        series: [{ key: id, name: D.APP[id].short, color: 'var(--s1)', style: 'area', values: v }], fmt: f,
+        onHover: i => { if (i < 0) return rest(); vEl.textContent = v[i] == null ? '—' : f(v[i]); tEl.textContent = R.step >= 7 ? V.fDate(x[i]) + ' 那一週' : V.fDate(x[i]); },
+        onClick: () => { location.hash = 'app-' + id; }
+      });
+    });
+  }
+  function alertsCardHtml() {
+    const list = D.byUrgency(D.ALERTS);
+    return '<section class="card c-6">' + cardHead('需要注意', '由目前的數字算出來，條件解除就會消失', '<a class="btn-ghost" href="#alerts">全部警示' + ico('next') + '</a>') + '<div class="al-mini">' +
+      (list.length ? list.slice(0, 6).map(a => '<a class="alm" href="#alerts">' + pill(a.sev, SEV[a.sev]) + '<span class="alm-t"><b>' + esc(a.title) + '</b><em>' + (isAcked(a) ? '已確認・' : '') + esc(a.detail) + '</em></span></a>').join('') : '<p class="empty">目前沒有需要處理的警示。</p>') + '</div></section>';
+  }
+  // 每一個來源多久以前更新
+  function freshCardHtml(cls) {
+    const rows = D.sourceRows().filter(r => r.state !== 'none');
+    return '<section class="card ' + (cls || 'c-6') + '">' + cardHead('資料新鮮度', '每一個來源最後一次更新的時間', '<a class="btn-ghost" href="#sources">全部來源' + ico('next') + '</a>') + '<ol class="feed">' +
+      rows.map(r => '<li><span class="feed-k' + (r.state === 'crit' ? ' fk-incident' : '') + '">' + (r.state === 'ok' ? '正常' : r.state === 'warn' ? '沒更新' : '讀不到') + '</span><span class="feed-t"><b>' + esc(r.name) + '</b>　' + esc(r.note) + '</span><time class="muted"' + (r.last ? ' data-ago="' + r.last + '"' : '') + '>' + (r.last ? '' : '—') + '</time></li>').join('') + '</ol></section>';
+  }
+  // 帳號註冊人數（只有數量）：有帳號的 APP 排前面；沒有帳號功能的收在最後一行，不湊數字
+  function accountsCardHtml(cls) {
+    const rows = D.accounts || [], has = rows.filter(r => r.status === 'connected' || r.status === 'not_connected'), none = rows.filter(r => r.status === 'none'), unknown = rows.filter(r => r.status === 'unknown');
+    const short = r => { const a = D.BYKEY[r.app]; return a ? a.short : r.name; };
+    const cell = (label, v, wired) => '<div><dt>' + label + '</dt><dd>' + (wired && v != null ? V.fmtInt(v) : '<span class="muted">資料來源未接</span>') + '</dd></div>';
+    const body = has.length ? '<div class="acc-list">' + has.map(r => {
+      const a = D.BYKEY[r.app], wired = r.status === 'connected';
+      return '<div class="acc-r"><div class="acc-n">' + (a ? '<a href="#app-' + a.id + '">' + esc(short(r)) + '</a>' : esc(short(r))) + '</div><dl class="acc-v">' +
+        cell('總註冊人數', r.total, wired) + cell('近 7 天新增', r.new7d, wired) + cell('近 30 天新增', r.new30d, wired) + '</dl>' +
+        '<p class="acc-s">' + esc(r.source || '—') + (r.observedAt ? '・讀取於 <span data-ago="' + r.observedAt + '"></span>' : '') + (r.note ? '<br>' + esc(r.note) : '') + '</p></div>';
+    }).join('') + '</div>' : '<p class="empty">還沒有帳號資料。</p>';
+    const tail = (none.length ? '<p class="muted acc-none">無帳號功能：' + none.map(r => esc(short(r))).join('、') + '</p>' : '') +
+      (unknown.length ? '<p class="muted acc-none">還沒確認有沒有帳號：' + unknown.map(r => esc(short(r)) + '（' + esc(r.note || '') + '）').join('、') + '</p>' : '');
+    return '<section class="card ' + (cls || 'c-12') + '">' + cardHead('帳號註冊人數', '只計有帳號註冊功能的 APP；只有數量，不含任何帳號資料') + body + tail + '</section>';
+  }
+  // ---- 兒童 App 遊玩量（#431）----------------------------------------------------
+  // 位置：總覽「績效指標」tiles 正下方，全寬卡（c-12），照「帳號註冊人數」全寬卡既有模式。
+  // 數字全部來自 D.kidsEvents（後端在 hub/data 讀 kids_event_daily 彙總）；這裡不產生任何數字。
+  // 口徑：遊玩量＝app_open 開啟次數；完成量＝first_complete 首次完成次數；回訪量＝return 回訪次數（D1/D7/D30 合計）。
+  // 沒有唯一識別，畫面一律寫「次數」，不寫「人數」。pay_success 是家長自行申報確認，主表不顯示。
+  const kidsDays = k => (k && Array.isArray(k.days) ? k.days : []);
+  const kidsSlice = (values, range) => (Array.isArray(values) ? values.slice(Math.max(0, values.length - (range === '7d' ? 7 : 30))) : null);
+  const kidsSeries = (k, appId, metric, range) => {
+    const a = k && k.apps && k.apps[appId];
+    return a && a.daily ? kidsSlice(a.daily[metric], range) : null;
+  };
+  // 內部缺口：前後都有資料、唯獨這天是 null 的日子（開頭尚未開始記錄的 null 段不算缺口）。
+  function kidsGaps(values) {
+    const gaps = [];
+    for (let i = 0; i < values.length; i++) {
+      if (values[i] !== null) continue;
+      let before = false, after = false;
+      for (let j = 0; j < i; j++) if (values[j] != null) { before = true; break; }
+      for (let j = i + 1; j < values.length; j++) if (values[j] != null) { after = true; break; }
+      if (before && after) gaps.push(i);
+    }
+    return gaps;
+  }
+  const kidsSeg = (act, cur, items, label) => '<div class="kids-ctl"><span class="kids-ctl-l">' + esc(label) + '</span><div class="seg" role="group" aria-label="' + esc(label) + '">' +
+    items.map(it => '<button type="button" data-act="' + act + '" data-v="' + it[0] + '" aria-pressed="' + (cur === it[0]) + '">' + it[1] + '</button>').join('') + '</div></div>';
+  const kidsTrendWord = t => (t.dir > 0 ? ['上升 ↗', 'kids-up'] : t.dir < 0 ? ['下降 ↘', 'kids-down'] : ['持平 →', 'kids-flat']);
+  function kidsTrendSvg(k, metric, range, compact) {
+    const days = kidsSlice(kidsDays(k), range), n = days.length, maWin = KIDS_MA[range];
+    if (!n) return '';
+    const W = compact ? 360 : 1000, H = compact ? 300 : 380;
+    const m = compact ? { l: 46, r: 8, t: 18, b: 28 } : { l: 64, r: 16, t: 24, b: 32 };
+    const pw = W - m.l - m.r, ph = H - m.t - m.b;
+    const data = {};
+    let hi = 0;
+    for (const [id] of KIDS_APPS) {
+      const v = kidsSeries(k, id, metric, range);
+      if (!v || !v.some(x => x != null)) continue;
+      const ma = V.kidsMovingAverage(v, maWin);
+      data[id] = { v: v, ma: ma };
+      for (const x of v.concat(ma)) if (x != null && x > hi) hi = x;
+    }
+    const niceMax = v => { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
+    const max = niceMax(hi);
+    const ticks = compact ? [0, max / 2, max] : [0, max / 4, max / 2, max * 3 / 4, max];
+    const X = i => m.l + (n <= 1 ? pw / 2 : i * pw / (n - 1));
+    const Y = v => m.t + ph * (1 - v / max);
+    const fDay = iso => iso.slice(5, 7) + '/' + iso.slice(8, 10);
+    const linePath = vals => { let d = '', pen = false; for (let i = 0; i < n; i++) { const v = vals[i]; if (v == null) { pen = false; continue; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; } return d; };
+    let s = '';
+    for (const t of ticks) {
+      const y = Math.round(Y(t)) + 0.5;
+      s += '<line x1="' + m.l + '" y1="' + y + '" x2="' + (m.l + pw) + '" y2="' + y + '" class="kids-grid"/>';
+      s += '<text x="' + (m.l - 8) + '" y="' + (y + 4) + '" text-anchor="end" class="kids-tick">' + V.fmtInt(t) + '</text>';
+    }
+    const xPick = compact ? [0, Math.floor((n - 1) / 3), Math.floor(2 * (n - 1) / 3), n - 1] : (() => { const out = [], step = Math.max(1, Math.ceil(n / 7)); for (let i = 0; i < n; i += step) out.push(i); if (out[out.length - 1] !== n - 1) out.push(n - 1); return out; })();
+    for (const i of [...new Set(xPick)]) {
+      s += '<text x="' + X(i).toFixed(1) + '" y="' + (m.t + ph + 18) + '" text-anchor="' + (i === n - 1 ? 'end' : 'middle') + '" class="kids-tick">' + fDay(days[i]) + '</text>';
+    }
+    for (const [id] of KIDS_APPS) {
+      const d = data[id];
+      if (!d) continue;
+      const color = KIDS_COLORS[id], lp = linePath(d.v), mp = linePath(d.ma);
+      if (lp) s += '<path d="' + lp + '" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+      if (mp) s += '<path d="' + mp + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-dasharray="7 6" opacity="0.7"/>';
+      for (let i = 0; i < n; i++) if (d.v[i] != null) s += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(d.v[i]).toFixed(1) + '" r="' + (compact ? 3 : 4) + '" fill="var(--panel)" stroke="' + color + '" stroke-width="2"/>';
+    }
+    // 缺口標示：虛線圈＋短虛線；第一個缺口加「M/D 無資料」文字，其餘只畫圈（caption 會列出全部缺口日期）。
+    let labeled = false;
+    for (const [id] of KIDS_APPS) {
+      const d = data[id];
+      if (!d) continue;
+      for (const gi of kidsGaps(d.v)) {
+        let cy = d.ma[gi] != null ? Y(d.ma[gi]) : null;
+        if (cy == null) {
+          let a = null, b = null;
+          for (let j = gi - 1; j >= 0; j--) if (d.v[j] != null) { a = d.v[j]; break; }
+          for (let j = gi + 1; j < n; j++) if (d.v[j] != null) { b = d.v[j]; break; }
+          cy = a != null && b != null ? Y((a + b) / 2) : a != null ? Y(a) : b != null ? Y(b) : Y(max / 2);
+        }
+        const cx = X(gi);
+        if (!labeled) {
+          const ty = Math.max(m.t + 12, cy - 32);
+          s += '<text x="' + cx.toFixed(1) + '" y="' + ty.toFixed(1) + '" text-anchor="middle" class="kids-tick">' + fDay(days[gi]) + ' 無資料</text>';
+          s += '<line x1="' + cx.toFixed(1) + '" y1="' + (ty + 6).toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + (cy - 8).toFixed(1) + '" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="3 3"/>';
+          labeled = true;
+        }
+        s += '<circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="5" fill="none" stroke="var(--ink-3)" stroke-width="2" stroke-dasharray="3 3"/>';
+      }
+    }
+    return s;
+  }
+  function kidsTrendHtml() {
+    const k = D.kidsEvents;
+    if (!k) return '';
+    const metric = S.kidsMetric, range = S.kidsRange, maWin = KIDS_MA[range];
+    const mName = KIDS_METRICS.find(x => x[0] === metric)[1], rName = KIDS_RANGES.find(x => x[0] === range)[1];
+    const days = kidsSlice(kidsDays(k), range);
+    const cwV = kidsSeries(k, 'chinesewords', metric, range);
+    const cwMa = cwV ? V.kidsMovingAverage(cwV, maWin) : null;
+    const cwTrend = cwMa ? V.kidsTrend(cwMa) : null;
+    const gaps = cwV ? kidsGaps(cwV) : [];
+    const gapDates = gaps.map(i => days[i].slice(5).replace('-', '/'));
+    const bpmf = k.apps.bpmf, bpmfV = kidsSeries(k, 'bpmf', metric, range);
+    const bpmfMa = bpmfV ? V.kidsMovingAverage(bpmfV, maWin) : null;
+    const bpmfTrend = bpmfMa ? V.kidsTrend(bpmfMa) : null;
+    const trendText = t => {
+      const w = kidsTrendWord(t)[0];
+      if (t.dir > 0) return w + '（國小' + mName + ' ' + maWin + ' 日移動平均由 ' + V.fmtInt(Math.round(t.first)) + ' 升至 ' + V.fmtInt(Math.round(t.last)) + '）';
+      if (t.dir < 0) return w + '（國小' + mName + ' ' + maWin + ' 日移動平均由 ' + V.fmtInt(Math.round(t.first)) + ' 降至 ' + V.fmtInt(Math.round(t.last)) + '）';
+      return w + '（國小' + mName + ' ' + maWin + ' 日移動平均維持在約 ' + V.fmtInt(Math.round(t.last)) + '）';
+    };
+    const trendHtml = t => { const w = kidsTrendWord(t); return '<span class="' + w[1] + '">' + w[0] + '</span>' + trendText(t).slice(w[0].length); };
+    let cap = rName + '趨勢：' + (cwTrend ? trendHtml(cwTrend) : '資料不足，無法判斷趨勢');
+    if (gapDates.length) cap += '。' + gapDates.join('、') + ' 無資料：當日點留空，移動平均以其餘可用日計算，不補 0';
+    if (!bpmf.hasData) cap += '。ㄅㄆㄇ尚未送出事件，趨勢線留空，補齊上線後才出現';
+    else if (bpmfTrend) cap += '。ㄅㄆㄇ趨勢：' + trendText(bpmfTrend).replace('國小', 'ㄅㄆㄇ');
+    const aria = '國小' + mName + rName + '逐日趨勢圖：' + (cwTrend ? trendText(cwTrend) : '資料不足，無法判斷趨勢') + (bpmf.hasData ? '；ㄅㄆㄇ趨勢：' + (bpmfTrend ? trendText(bpmfTrend).replace('國小', 'ㄅㄆㄇ') : '資料不足，無法判斷趨勢') : '；ㄅㄆㄇ尚未有資料');
+    const sw = (color, dash) => '<i class="kids-sw' + (dash ? ' kids-sw-dash' : '') + '" style="border-top-color:' + color + '"></i>';
+    const legend = '<span class="kids-lg">' + sw(KIDS_COLORS.chinesewords) + '國小認字寫字（逐日）</span>' +
+      '<span class="kids-lg">' + sw(KIDS_COLORS.chinesewords, true) + '國小 ' + maWin + ' 日移動平均（趨勢）</span>' +
+      (bpmf.hasData
+        ? '<span class="kids-lg">' + sw(KIDS_COLORS.bpmf) + 'ㄅㄆㄇ（逐日）</span><span class="kids-lg">' + sw(KIDS_COLORS.bpmf, true) + 'ㄅㄆㄇ ' + maWin + ' 日移動平均（趨勢）</span>'
+        : '<span class="kids-lg"><i class="kids-sw kids-sw-none"></i>ㄅㄆㄇ：尚未有資料</span>');
+    return '<div class="kids-ctls">' + kidsSeg('kids-metric', metric, KIDS_METRICS, '指標') + kidsSeg('kids-range', range, KIDS_RANGES, '期間') + '</div>' +
+      '<div class="kids-legend">' + legend + '</div>' +
+      '<svg class="kids-chart kids-chart-d" viewBox="0 0 1000 380" role="img" tabindex="0" aria-label="' + esc(aria) + '" xmlns="http://www.w3.org/2000/svg">' + kidsTrendSvg(k, metric, range, false) + '</svg>' +
+      '<svg class="kids-chart kids-chart-m" viewBox="0 0 360 300" role="img" tabindex="0" aria-label="' + esc(aria) + '" xmlns="http://www.w3.org/2000/svg">' + kidsTrendSvg(k, metric, range, true) + '</svg>' +
+      '<p class="kids-cap">' + cap + '</p>';
+  }
+  function mountKidsTrend() {
+    const host = $('#kids-trend');
+    if (host) host.innerHTML = kidsTrendHtml();
+  }
+  function kidsSwitch(act, v) {
+    if (act === 'kids-metric' && KIDS_METRICS.some(m => m[0] === v)) { S.kidsMetric = v; store.set('kidsMetric', v); }
+    if (act === 'kids-range' && KIDS_RANGES.some(r => r[0] === v)) { S.kidsRange = v; store.set('kidsRange', v); }
+    mountKidsTrend();
+    const b = $('[data-act="' + act + '"][data-v="' + v + '"]');
+    if (b) b.focus({ preventScroll: true });
+  }
+  function kidsAppHtml(k, appId, appName, noDataNote) {
+    const a = k.apps[appId];
+    const lastDay = k.days[k.days.length - 1];
+    const upd = a.hasData && a.updatedAt
+      ? '最後更新：' + V.fStamp(a.updatedAt) + '（台北時間）' + (a.startedAt && a.startedAt > k.days[0] ? '・資料自 ' + a.startedAt.slice(5).replace('-', '/') + ' 起' : '') + (a.lastDay && a.lastDay < lastDay ? '・最新事件 ' + a.lastDay.slice(5).replace('-', '/') : '')
+      : '最後更新：—';
+    let body;
+    if (!a.hasData) {
+      body = '<div class="kids-nodata"><b>尚未有資料</b><br><span class="muted">' + esc(noDataNote) + '</span></div>';
+    } else {
+      const row = (label, t) => '<tr><td>' + label + '</td><td class="num">' + num(t.today) + '</td><td class="num">' + num(t.d7) + '</td><td class="num">' + num(t.d30) + '</td></tr>';
+      body = '<div class="tbl-wrap"><table class="tbl kids-tbl"><thead><tr><th>指標</th><th class="num">今日</th><th class="num">近 7 天</th><th class="num">近 30 天</th></tr></thead><tbody>' +
+        row('遊玩量（開啟次數）', a.totals.plays) + row('完成量（首次完成次數）', a.totals.completes) + row('回訪量（回訪次數）', a.totals.returns) + '</tbody></table></div>';
+    }
+    return '<div class="kids-app"><div class="kids-app-h"><b>' + esc(appName) + '</b><span class="kids-tag">' + appId + '</span><span class="kids-upd">' + esc(upd) + '</span></div>' + body + '</div>';
+  }
+  function kidsEventsCardHtml(cls) {
+    const k = D.kidsEvents;
+    const head = cardHead('兒童 App 遊玩量', '國小認字寫字與ㄅㄆㄇ的匿名使用事件（#383），每日彙總・台北時間');
+    if (!k) {
+      // 讀不到：不猜數字、不補 0；畫面寫「正在重新讀取…」，中樞每 5 分鐘自動重讀。
+      return '<section class="card ' + (cls || 'c-12') + '" id="kids-events">' + head + '<p class="empty">正在重新讀取…<br><span class="muted">兒童 App 遊玩量的數字暫時讀不到，系統會自動重新讀取。</span></p></section>';
+    }
+    return '<section class="card ' + (cls || 'c-12') + '" id="kids-events">' + head +
+      kidsAppHtml(k, 'chinesewords', '國小認字寫字', '國小認字寫字尚未送出事件，不是 0。事件開始送出後，這裡會出現表格。') +
+      kidsAppHtml(k, 'bpmf', 'ㄅㄆㄇ', 'ㄅㄆㄇ尚未送出事件（待補齊前端事件），不是 0。補齊上線後，這裡會出現與國小相同的表格。') +
+      '<div class="kids-trend"><div class="kids-trend-h"><b>智慧趨勢線圖</b><span class="tag">逐日資料點＋移動平均</span></div><div id="kids-trend"></div></div>' +
+      '<p class="kids-note"><b>口徑：</b>遊玩量＝app_open 開啟次數（同一瀏覽器每日去重一次）；完成量＝first_complete 首次完成次數（一台裝置一生只計一次）；回訪量＝return 回訪次數（D1／D7／D30 分桶合計）。<br>' +
+      '<b>不是人數：</b>無裝置唯一識別，數字是事件次數，不是人數；同一人在不同瀏覽器／裝置會重複計。<br>' +
+      '<b>若讀不到：</b>顯示原因，不顯示假 0。pay_success 為家長自行申報確認，非驗證付款，主表不顯示。</p></section>';
+  }
+
+  // ---- 兒童爆款影片觀看數（#712，Hank #333，圖1全寬完整版）-------------------
+  // 數字全部來自 D.videoViews（muse-1 每日逐日統計送入後端）；這裡不產生數字。
+  // 缺日標「缺資料」不補 0、增減不算；最新一日沒統計到的影片標「待統計」。
+  const vvDelta = d => (d == null ? '<span class="muted">—</span>'
+    : d > 0 ? '<span class="kids-up">+' + V.fmtInt(d) + '</span>'
+    : d < 0 ? '<span class="kids-down">' + V.fmtInt(d) + '</span>' : '<span class="kids-flat">0</span>');
+  function videoViewsCardHtml(cls) {
+    const v = D.videoViews;
+    const head = cardHead('兒童爆款影片觀看數', 'YouTube Shorts 逐日統計（muse-1 每日約 21:00 更新・台北時間）');
+    if (!v) {
+      return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
+        '<p class="empty">正在重新讀取…<br><span class="muted">影片觀看數暫時讀不到，系統會自動重新讀取。</span></p></section>';
+    }
+    if (!v.hasData) {
+      return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
+        '<div class="kids-nodata"><b>還沒有逐日統計</b><br><span class="muted">muse-1 送入第一筆逐日觀看數後，這裡會出現逐日總計與每部影片的觀看數；還沒送入不是 0。</span></div></section>';
+    }
+    const maxTotal = Math.max(1, ...v.daily.map(d => d.total || 0));
+    const bars = v.daily.map(d => '<div class="vv-bar"><div class="vv-bar-v">' +
+      (d.total == null ? '缺資料' : V.fmtInt(d.total)) + '</div><div class="vv-bar-track">' +
+      (d.total == null ? '<i class="vv-bar-none"></i>' : '<i style="height:' + Math.max(3, Math.round(d.total / maxTotal * 100)) + '%"></i>') +
+      '</div><div class="vv-bar-d">' + d.date.slice(5).replace('-', '/') + '</div><div class="vv-bar-x">' + vvDelta(d.delta) + '</div></div>').join('');
+    const shown = S.vvAll ? v.videos : v.videos.slice(0, 10);
+    const rows = shown.map(x => '<tr><td class="vv-code">' + esc(x.code) + '</td><td class="vv-title">' +
+      (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">' + esc(x.title || x.code) + '</a>' : esc(x.title || x.code)) +
+      '</td><td class="num">' + V.fmtInt(x.views) + '</td><td class="num">' + vvDelta(x.delta) + '</td></tr>').join('');
+    const missing = (v.missing || []).length
+      ? '<p class="vv-missing">待統計（最新一日還沒統計到，不補 0）：' + v.missing.map(x => esc(x.code)).join('、') + '</p>' : '';
+    const unaccounted = v.unaccountedCount > 0
+      ? '<p class="vv-missing">待統計：已上線 ' + V.fmtInt(v.uploadedCount) + ' 支，表內 ' + V.fmtInt(v.videos.length) +
+        ' 支，尚有 ' + V.fmtInt(v.unaccountedCount) + ' 支未送入逐日統計；最新一日總觀看未含這 ' +
+        V.fmtInt(v.unaccountedCount) + ' 支，不補 0。</p>' : '';
+    const stale = v.stale ? '<p class="vv-stale">資料是舊的：最新統計到 ' + esc(v.latestDate) + '，之後還沒有新的逐日統計送入。</p>' : '';
+    return '<section class="card ' + (cls || 'c-12') + '" id="video-views">' + head +
+      '<div class="vv-stats">' +
+      '<div class="vv-stat"><span>已上線</span><b>' + num(v.uploadedCount) + ' 支</b></div>' +
+      (v.pendingCount != null ? '<div class="vv-stat"><span>待補傳</span><b>' + V.fmtInt(v.pendingCount) + ' 支</b></div>' : '') +
+      '<div class="vv-stat"><span>最新一日總觀看（' + esc(v.latestDate.slice(5).replace('-', '/')) + '）</span><b>' + num(v.latestTotal) + '</b><em>' + vvDelta(v.latestDelta) + (v.unaccountedCount > 0 ? '（未含待統計 ' + V.fmtInt(v.unaccountedCount) + ' 支）' : '') + '</em></div>' +
+      '<div class="vv-stat"><span>近 7 天新增</span><b>' + (v.weekDelta == null ? '—' : vvDelta(v.weekDelta)) + '</b></div>' +
+      (v.subscribers != null ? '<div class="vv-stat"><span>頻道訂閱</span><b>' + V.fmtInt(v.subscribers) + '</b></div>' : '') +
+      '</div>' + stale +
+      '<div class="vv-bars" role="img" aria-label="近 7 天逐日總觀看數">' + bars + '</div>' +
+      '<div class="tbl-wrap"><table class="tbl vv-tbl"><thead><tr><th>編號</th><th>影片</th><th class="num">最新觀看</th><th class="num">與前日增減</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (v.videos.length > 10 ? '<button type="button" class="btn-ghost more vv-more" data-act="vv-all">' + (S.vvAll ? '只看前 10 名' : '顯示全部 ' + v.videos.length + ' 支') + '</button>' : '') +
+      missing + unaccounted +
+      '<p class="kids-note">最後更新：' + (v.updatedAt ? V.fStamp(v.updatedAt) + '（台北時間）' : '—') +
+      '・逐日統計由 muse-1 送入，缺日標缺資料、不補 0；待補傳的影片還沒上線，不計觀看。</p></section>';
+  }
+  function viewOverview(el) {
+    const apps = selApps(), keys = Object.keys(M).filter(D.anyData);
+    if (keys.indexOf(S.metric) < 0) S.metric = keys[0] || 'installs';
+    el.innerHTML = head('總覽', '所有 APP 現在的狀況，以及這段期間的表現。') + nowStripHtml() + tilesHtml(TILE_KEYS, apps) +
+      '<div class="grid">' + kidsEventsCardHtml('c-12') + '</div>' +
+      '<div class="grid">' + videoViewsCardHtml('c-12') + '</div>' +
+      '<div class="grid">' + explorerHtml('c-8', keys) + rankHtml(S.metric, 'c-4') + '</div>' + multiplesHtml(apps) + '<div class="grid">' + alertsCardHtml() + freshCardHtml() + '</div><div class="grid">' + accountsCardHtml('c-12') + '</div>';
+    mountNow(el); mountTiles(el, apps); mountKidsTrend(); mountExplorer(el, apps); mountMultiples(el);
+  }
+
+  // ---- 後台服務：有沒有回應、多快、可用率 --------------------------------------
+  const pct = v => (v == null ? '—' : (v >= 99.995 || v === 0 ? v.toFixed(0) : v.toFixed(2)) + '%');
+  function serviceRowsHtml(list) {
+    return list.map(x => {
+      const st = svcState(x), apps = x.apps.map(k => D.BYKEY[k]).filter(Boolean), n = Math.min(30, x.daily.up.length), off = x.daily.up.length - n, first = D.idxOfIso(x.daily.start) + off;
+      const strip = x.daily.up.slice(off).map((v, i) => '<i class="' + (v == null ? 'up-na' : v >= 99.5 ? 'up-ok' : v >= 95 ? 'up-warn' : 'up-crit') + '" data-tip="' +
+        esc(V.fDateDow(D.dayT(first + i)) + '\n' + (v == null ? '那天沒有檢查紀錄' : '可用率 ' + pct(v) + (x.daily.ms[off + i] != null ? '\n平均回應 ' + x.daily.ms[off + i] + ' ms' : ''))) + '"></i>').join('');
+      // 版本放在服務名稱下面那一行，表格才放得進 1024 寬的畫面
+      const version = x.now && x.now.info ? '<span class="muted"> · ' + esc(x.now.info) + '</span>' : '';
+      // 會睡眠的後台（2026-12-04）：每幾小時才問一次，近 24 小時那條大多是空的，是睡眠中，不是壞掉
+      const sleeps = x.now && x.now.everyMinutes > 1 ? '<span class="muted"> · 沒人用時會睡眠，每 ' + (x.now.everyMinutes % 60 ? x.now.everyMinutes + ' 分鐘' : x.now.everyMinutes / 60 + ' 小時') + '檢查一次</span>' : '';
+      return '<tr><td>' + pill(st[0] === 'live' ? 'info' : st[0], st[0] === 'ok' ? '正常' : st[0] === 'crit' ? '沒有回應' : '還沒檢查') + '</td><td><b>' + esc(x.name) + '</b><span class="sub-link">' +
+        (apps.length ? apps.map(a => '<a href="#app-' + a.id + '">' + esc(a.short) + '</a>').join('、') : '共用') + version + sleeps + '</span></td><td class="num">' + (x.now && x.now.ok ? V.fmtInt(x.now.ms) + ' ms' : '—') + '</td><td>' + V.spark(x.recent.ms, { w: 96, h: 24 }) + '</td>' +
+        '<td class="num">' + pct(x.uptime24h) + '</td><td><span class="up">' + strip + '</span><span class="up-n">' + pct(x.uptime30d) + '</span></td></tr>';
+    }).join('');
+  }
+  function serviceTableHtml(list, title, sub) {
+    return '<section class="card">' + cardHead(title, sub) + (list.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">回應時間</th><th>近 24 小時回應</th><th class="num">24 小時可用率</th><th>近 30 天可用率</th></tr></thead><tbody data-services="' + esc(list.map(x => x.id).join(',')) + '">' + serviceRowsHtml(list) + '</tbody></table></div>' +
+      '<p class="hint">' + ico('info') + '<span>近 30 天那一排每一格是一天，灰色是那天還沒有檢查紀錄。可用率從開始檢查那天算起，不是從服務上線那天。</span></p>' : '<p class="empty">還沒有服務檢查的紀錄；伺服器啟動後一分鐘內會有第一筆。</p>') + '</section>';
+  }
+  // ---- 後台資源（Railway）：每個服務的上傳／下載、CPU、記憶體、空間、部署 ----------------
+  const DEPLOY = { SUCCESS: ['ok', '運作中'], SLEEPING: ['info', '休眠中'], FAILED: ['crit', '部署失敗'], CRASHED: ['crit', '當掉了'], REMOVED: ['info', '已移除'] };
+  const infraSum = arr => (arr || []).reduce((t, v) => t + (v || 0), 0);
+  const lastOf = arr => { for (let i = (arr || []).length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+  function infraRowsHtml(rows) {
+    return rows.map(r => {
+      const h = r.hourly || {}, st = r.deploy ? (DEPLOY[r.deploy.status] || ['info', '部署中']) : ['info', '—'];
+      const apps = (r.apps || []).map(k => D.BYKEY[k]).filter(Boolean);
+      const cpu = lastOf(h.cpu), mem = lastOf(h.memMb), v = r.volume, pctUsed = v && v.sizeMb > 0 ? v.usedMb / v.sizeMb * 100 : null;
+      const space = v ? '<span class="meter sm" style="--mc:var(--' + (pctUsed >= 95 ? 'crit' : pctUsed >= 80 ? 'warn' : 'accent') + ')"><i style="width:' + Math.min(100, pctUsed).toFixed(0) + '%"></i></span><span class="lm-n" data-tip="' +
+        esc('已用 ' + V.fmt('mb', v.usedMb) + '，上限 ' + V.fmt('mb', v.sizeMb)) + '">' + pctUsed.toFixed(0) + '%</span>' : '<span class="muted">—</span>';
+      return '<tr><td' + (r.deploy && r.deploy.at ? ' data-tip="' + esc('最新部署 ' + V.fStamp(r.deploy.at)) + '"' : '') + '>' + pill(st[0], st[1]) + '</td><td><b>' + esc(r.name) + '</b><span class="sub-link">' + esc(r.project) +
+        (apps.length ? '・' + apps.map(a => '<a href="#app-' + a.id + '">' + esc(a.short) + '</a>').join('、') : '') + '</span></td>' +
+        '<td class="num"><span class="nowrap">↑ ' + V.fmt('mb', infraSum(h.netInMb)) + '</span><br><span class="nowrap">↓ ' + V.fmt('mb', infraSum(h.netOutMb)) + '</span></td><td>' + V.spark(h.netOutMb || [], { w: 80, h: 24 }) + '</td>' +
+        '<td class="num">' + (cpu == null ? '—' : cpu.toFixed(2) + ' 核') + '</td><td class="num">' + (mem == null ? '—' : V.fmt('mb', mem)) + '</td><td>' + space + '</td></tr>';
+    }).join('');
+  }
+  function infraTableHtml(rows, title, sub) {
+    if (!rows.length) return '';
+    const sorted = rows.slice().sort((a, b) => (infraSum(b.hourly && b.hourly.netInMb) + infraSum(b.hourly && b.hourly.netOutMb)) - (infraSum(a.hourly && a.hourly.netInMb) + infraSum(a.hourly && a.hourly.netOutMb)));
+    const up = rows.reduce((t, r) => t + infraSum(r.hourly && r.hourly.netInMb), 0), down = rows.reduce((t, r) => t + infraSum(r.hourly && r.hourly.netOutMb), 0);
+    return '<section class="card">' + cardHead(title, sub + '・近 24 小時上傳 ' + V.fmt('mb', up) + '、下載 ' + V.fmt('mb', down)) +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>服務</th><th class="num">近 24 小時<br>上傳／下載</th><th>下載走勢</th><th class="num">CPU</th><th class="num">記憶體</th><th>空間</th></tr></thead><tbody>' +
+      infraRowsHtml(sorted) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>上傳是服務收到的資料（使用者上傳照片、刊登圖片），下載是服務送出的資料（看照片、載入頁面）。CPU 與記憶體是最近一小時的平均；空間用到 80% 會出警示。</span></p></section>';
+  }
+  function drawResponse(el) {
+    const host = $('#lv-resp', el), list = D.services;
+    if (!host) return;
+    let x, step, pick;
+    if (S.win === '24h') {
+      const r = (list[0] || {}).recent;
+      if (r) { x = Array.from({ length: r.up.length }, (_, i) => r.from + i * r.step); step = r.step; pick = svc => svc.recent.ms; }
+    } else {
+      const d = (list[0] || {}).daily, n = S.win === '7d' ? 7 : 30;
+      if (d) { const first = D.idxOfIso(d.start) + d.up.length - n; x = Array.from({ length: n }, (_, i) => D.dayT(first + i)); step = DAY; pick = svc => svc.daily.ms.slice(-n); }
+    }
+    const series = x ? list.map((svc, i) => ({ key: svc.id, name: svc.name, color: 'var(--s' + (i % 8 + 1) + ')', style: 'line', values: pick(svc) })).filter(q => anyKnown(q.values)) : [];
+    if (!series.length) { host.innerHTML = '<p class="empty">這段時間還沒有檢查紀錄。</p>'; $('#lv-lg-resp', el).hidden = true; return; }
+    V.legend($('#lv-lg-resp', el), V.timeChart(host, { group: 'live', pin: false, x: x, step: step, series: series, direct: false, fmt: v => V.fmtInt(v) + ' ms', axisFmt: V.axisFmt('int'), zero: true, integer: true, label: '後台回應時間' }));
+  }
+  // 留存：每一列是同一週加入的人，之後第 N 天還有多少比例回來
+  function retentionHtml(a, cls, tools) {
+    const r = D.retention(a), N = [1, 3, 7, 14, 30];
+    if (!r) return '';
+    const rows = r.cohorts.map(c => ({ c: c, cells: N.map(n => (c['d' + n] == null || !c.size ? null : c['d' + n] / c.size * 100)) }));
+    let max = 0;
+    rows.forEach(x => x.cells.forEach(v => { if (v != null && v > max) max = v; }));
+    const wk = c => V.fDate(D.dayT(D.idxOfIso(c.start)));
+    return '<section class="card ' + cls + '">' + cardHead(esc(a.short) + '的留存', '每一列是同一週加入的人，往右看之後第幾天還有多少比例回來・' + esc(r.basis || ''), tools) +
+      '<div class="tbl-wrap"><table class="hm"><thead><tr><th>加入的那一週</th><th class="num">人數</th>' + N.map(n => '<th>第 ' + n + ' 天</th>').join('') + '</tr></thead><tbody>' +
+      rows.map(x => '<tr><th scope="row">' + wk(x.c) + ' 起</th><td class="num">' + V.fmtInt(x.c.size) + '</td>' + x.cells.map((v, i) => (v == null
+        ? '<td class="hm-c is-na" data-tip="' + esc(wk(x.c) + ' 那一週\n' + (x.c.size ? '還沒全部到第 ' + N[i] + ' 天' : '沒有人加入')) + '">·</td>'
+        : '<td class="hm-c hm-' + (max ? Math.min(6, Math.floor(v / max * 7)) : 0) + '" tabindex="0" data-tip="' + esc(wk(x.c) + ' 那一週加入的 ' + V.fmtInt(x.c.size) + ' 人\n第 ' + N[i] + ' 天有 ' + V.fmtInt(x.c['d' + N[i]]) + ' 人回來（' + v.toFixed(1) + '%）') + '">' + v.toFixed(0) + '%</td>')).join('') + '</tr>').join('') +
+      '</tbody></table></div><div class="scale"><span>低</span>' + [0, 1, 2, 3, 4, 5, 6].map(k => '<i class="hm-' + k + '"></i>').join('') + '<span>高</span><em>灰色的點是還沒到那一天</em></div>' +
+      '<p class="hint">' + ico('info') + '<span>人數少的那幾週，一兩個人就會讓比例差很多，看趨勢就好。</span></p></section>';
+  }
+
+  // ---- 即時監控 ----------------------------------------------------------------
+  function workerRowsHtml(workers) {
+    const rec = D.ops.recent, cpuMax = Math.max(100, Math.max.apply(null, workers.map(w => w.cpuCorePercent || 0)));
+    return workers.map(w => {
+      const st = workerState(w), app = w.app ? D.BYKEY[w.app] : null, defs = D.ops.series.filter(s => s.group === 'work' && s.worker === w.id);
+      let done = null, last = null;
+      const lines = ['近 24 小時完成的工作'];
+      defs.forEach(s => {
+        const v = rec && rec.perWork[s.id] ? sumKnown(rec.perWork[s.id]) : null;
+        if (v != null) done = (done || 0) + v;
+        lines.push(s.label + '　' + (v == null ? '—' : V.fmtInt(v) + ' 件'));
+        const t = D.ops.workTotals[s.id];
+        if (t && t.lastCompletedAt && (!last || t.lastCompletedAt > last)) last = t.lastCompletedAt;
+      });
+      const off = w.processOnline === false, cpu = off ? null : w.cpuCorePercent;
+      return '<tr><td' + (st[2] ? ' tabindex="0" data-tip="' + esc(st[2]) + '"' : '') + '>' + pill(st[0], st[1]) + '</td><td><b>' + esc(w.name) + '</b>' + (app ? '<a class="sub-link" href="#app-' + app.id + '">' + esc(app.short) + '</a>' : '<span class="sub-link">共用</span>') + '</td>' +
+        '<td>' + (cpu == null ? '<span class="muted">—</span>' : '<span class="meter sm" style="--mc:var(--' + (cpu >= 300 ? 'crit' : cpu >= 150 ? 'warn' : 'accent') + ')"><i style="width:' + Math.min(100, cpu / cpuMax * 100).toFixed(0) + '%"></i></span><span class="lm-n">' + (cpu / 100).toFixed(2) + ' 核心</span>') + '</td>' +
+        '<td class="num">' + (off || w.memoryBytes == null ? '—' : V.fmt('mem', w.memoryBytes)) + '</td>' +
+        '<td class="num"' + (defs.length ? ' tabindex="0" data-tip="' + esc(lines.join('\n')) + '"' : '') + '>' + (defs.length ? (done == null ? '—' : V.fmtInt(done) + ' 件') : '<span class="muted">不計件</span>') + '</td>' +
+        '<td class="muted">' + (last ? '<span data-ago="' + last + '"></span>' : '—') + '</td></tr>';
+    }).join('');
+  }
+  function workerTableHtml(workers, title, sub) {
+    return '<section class="card">' + cardHead(title, sub) + (workers.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>狀態</th><th>Worker</th><th>CPU</th><th class="num">記憶體</th><th class="num">近 24 小時完成</th><th>最後一次完成</th></tr></thead><tbody data-workers="' + esc(workers.map(w => w.id).join(',')) + '">' + workerRowsHtml(workers) + '</tbody></table></div><p class="hint">' + ico('info') + '<span>游標移到「近 24 小時完成」的數字上，可以看每一種工作各完成幾件。</span></p>' : '<p class="empty">監控目前沒有回報任何 worker。</p>') + '</section>';
+  }
+  function listingCells(compact) {
+    const l = D.ops.listing, c = D.ops.chat;
+    if (compact) {
+      const current = l || {};
+      return dmCell('今日上架', num(current.today && current.today.count) + ' 件', '今天還沒過完') + dmCell(window.HubWishlistText.t('上架 · 60 分鐘'), num(current.last60Minutes) + ' 件') +
+        window.HubWishlistOps.recentCells(D.ops, Date.now(), openFolds.has('ws-catalogue')) + dmCell('公開可見', num(current.publiclyVisible) + ' 件') + dmCell('待公開', num(current.waitingToPublish) + ' 件') +
+        dmCell('聊聊待問', c && c.pendingCount != null ? c.pendingCount + ' 則' : '—', '買家詢問等待核准或轉達；最多延遲約 2 小時');
+    }
+    if (!l) return '';
+    return dmCell('今日上架', num(l.today && l.today.count) + ' 件', '今天還沒過完') + dmCell('昨日上架', num(l.yesterday && l.yesterday.count) + ' 件') + dmCell('近 60 分鐘', num(l.last60Minutes) + ' 件') +
+      dmCell('近 24 小時平均', l.perHour24h == null ? '—' : Math.round(l.perHour24h) + ' 件／小時', l.targetPerHour == null ? '' : '目標是每小時 ' + l.targetPerHour + ' 件') +
+      dmCell('近 7 天平均', l.perHour168h == null ? '—' : Math.round(l.perHour168h) + ' 件／小時') + dmCell('累計上架', num(l.cumulative && l.cumulative.count) + ' 件', l.cumulative && l.cumulative.from ? '自 ' + V.fStamp(l.cumulative.from) + ' 起' : '') +
+      dmCell('公開可見', num(l.publiclyVisible) + ' 件') + dmCell('待公開', num(l.waitingToPublish) + ' 件') + dmCell('已下架', num(l.records && l.records.withdrawn) + ' 筆') +
+      dmCell('聊聊待問', c && c.pendingCount != null ? c.pendingCount + ' 則' : '—', '買家詢問等待核准或轉達；最多延遲約 2 小時');
+  }
+  const liveCard = (k, title, sub) => '<section class="card c-6"><header class="card-h"><div class="card-t"><h2>' + title + '</h2><p class="sub">' + sub + '</p></div><b class="card-n" id="lv-n-' + k + '">—</b></header><div class="legend" id="lv-lg-' + k + '" hidden></div><div class="tc lv-chart" id="lv-' + k + '"></div></section>';
+  async function loadLive(el) {
+    const seq = ++liveSeq, w = LIVE_WIN[S.win], o = D.ops, now = Date.now();
+    const cpuTo = S.win === '30d' ? D.dayT(D.today + 1) : Math.ceil(now / w.cpuBucket) * w.cpuBucket, cpuFrom = cpuTo - w.span, cpuN = Math.round(w.span / w.cpuBucket);
+    const cntTo = S.win === '30d' ? cpuTo : Math.ceil(now / w.cntBucket) * w.cntBucket, cntFrom = cntTo - w.span, cntN = Math.round(w.span / w.cntBucket);
+    const workers = o.workers, wids = D.workIds();
+    const got = await Promise.all([
+      D.opsSeries(workers.map(x => 'cpu.' + x.id + '.core').slice(0, 24), w.cpuStep, cpuFrom, cpuTo).catch(() => null),
+      D.opsSeries(['wishlist.listed', 'wishlist.visible'].concat(wids).slice(0, 24), w.cntStep, cntFrom, cntTo).catch(() => null)
+    ]);
+    if (seq !== liveSeq || !$('#lv-cpu', el)) return;
+    const pts = (res, id) => (res && res[id] && res[id].points) || [];
+    const xOf = (from, step, n) => Array.from({ length: n }, (_, i) => from + i * step);
+    const draw = (k, cfg, legend) => {
+      const host = $('#lv-' + k, el);
+      if (!cfg.series.some(s => anyKnown(s.values))) { host.innerHTML = '<p class="empty">這段時間沒有讀數。</p>'; $('#lv-lg-' + k, el).hidden = true; return; }
+      const chart = V.timeChart(host, Object.assign({ group: 'live', pin: false }, cfg));
+      if (legend) V.legend($('#lv-lg-' + k, el), chart);
+    };
+    // CPU：每個 worker 一條線，單位是核心數
+    const cpuSeries = workers.map((x, i) => ({ key: x.id, name: x.name, short: x.name.slice(0, 10), color: 'var(--s' + (i % 8 + 1) + ')', style: 'line', values: D.bucketize(pts(got[0], 'cpu.' + x.id + '.core'), cpuFrom, w.cpuBucket, cpuN, 'gauge').map(v => (v == null ? null : v / 100)) })).filter(s => anyKnown(s.values));
+    draw('cpu', { x: xOf(cpuFrom, w.cpuBucket, cpuN), step: w.cpuBucket, series: cpuSeries, direct: false, fmt: v => v.toFixed(2) + ' 核心', axisFmt: V.axisFmt('fix2'), zero: true, label: 'AI worker CPU' }, true);
+    // 完成件數：每個 worker 疊在一起
+    const workSeries = workers.map((x, i) => {
+      const ids = wids.filter(id => id.split('.')[1] === x.id), vals = new Array(cntN).fill(null);
+      ids.forEach(id => D.bucketize(pts(got[1], id), cntFrom, w.cntBucket, cntN, 'count').forEach((v, j) => { if (v != null) vals[j] = (vals[j] || 0) + v; }));
+      return { key: x.id, name: x.name, color: 'var(--s' + (i % 8 + 1) + ')', style: 'bar', values: vals };
+    }).filter(s => anyKnown(s.values));
+    draw('work', { x: xOf(cntFrom, w.cntBucket, cntN), step: w.cntBucket, series: workSeries, stacked: true, fmt: v => V.fmtInt(v) + ' 件', axisFmt: V.axisFmt('int'), integer: true, label: 'AI 完成工作' }, true);
+    const l = o.listing, perBucket = l && l.targetPerHour != null ? l.targetPerHour * w.cntBucket / HOUR : null;
+    draw('listed', { x: xOf(cntFrom, w.cntBucket, cntN), step: w.cntBucket, series: [{ key: 'listed', name: '成功上架', color: 'var(--s1)', style: 'bar', values: D.bucketize(pts(got[1], 'wishlist.listed'), cntFrom, w.cntBucket, cntN, 'count') }], fmt: v => V.fmtInt(v) + ' 件', axisFmt: V.axisFmt('int'), integer: true,
+      threshold: perBucket == null ? null : { value: perBucket, kind: 'target', label: '目標 ' + V.fmtInt(perBucket) + (w.cntBucket >= DAY ? '／天' : '／小時') }, label: 'Wishlist 上架' });
+    draw('visible', { x: xOf(cntFrom, w.cntBucket, cntN), step: w.cntBucket, series: [{ key: 'visible', name: '公開可見商品', color: 'var(--s1)', style: 'line', values: D.bucketize(pts(got[1], 'wishlist.visible'), cntFrom, w.cntBucket, cntN, 'gauge') }], fmt: v => V.fmtInt(v) + ' 件', axisFmt: V.axisFmt('int'), zero: false, integer: true, label: '公開可見商品' });
+  }
+  function paintLiveNumbers() {
+    const n = nowValues(), l = D.ops.listing, set = (id, t) => { const e = $(id); if (e) e.textContent = t; };
+    set('#lv-n-cpu', n.cpu == null ? '—' : (n.cpu / 100).toFixed(2) + ' 核心');
+    set('#lv-n-work', n.work == null ? '—' : '24 小時 ' + V.fmtInt(n.work) + ' 件');
+    set('#lv-n-listed', l && l.today ? '今日 ' + num(l.today.count) + ' 件' : '—');
+    set('#lv-n-visible', l && l.publiclyVisible != null ? V.fmtInt(l.publiclyVisible) + ' 件' : '—');
+    set('#lv-n-resp', n.svcKnown ? n.svcOk + '／' + n.svcKnown + ' 正常' : '—');
+    $$('[data-services]').forEach(tb => { const ids = tb.dataset.services.split(','); tb.innerHTML = serviceRowsHtml(D.services.filter(x => ids.indexOf(x.id) >= 0)); });
+    $$('[data-workers]').forEach(tb => { const ids = tb.dataset.workers.split(','); tb.innerHTML = workerRowsHtml(D.ops.workers.filter(w => ids.indexOf(w.id) >= 0)); });
+    const dm = $('#lv-listing');
+    if (dm) dm.innerHTML = listingCells(dm.dataset.compact === 'true');
+  }
+  function viewLive(el) {
+    const o = D.ops, w = LIVE_WIN[S.win];
+    el.innerHTML = head('即時監控', '後台服務每分鐘檢查一次；AI worker 與 Wishlist 的讀數每 5 分鐘送來一批。這一頁每分鐘更新。', seg('win', S.win, Object.keys(LIVE_WIN).map(k => [k, LIVE_WIN[k].name])) + '<button type="button" class="btn" data-act="live-toggle" id="live-btn"></button>') +
+      (o.ok ? '' : '<p class="note">' + ico('warn') + '營運數據目前讀不到，下面的圖表與表格會是空的。其他頁面不受影響。</p>') +
+      serviceTableHtml(D.services, '後台服務', 'EClaw 主站每分鐘問一次各後台的健康檢查網址，記下有沒有回應、花了多久；沒人用時會睡眠的遊戲後台每 3 小時才問一次，免得把它叫醒') +
+      '<div class="grid">' + liveCard('resp', '後台回應時間', (S.win === '24h' ? '每 5 分鐘' : '每天') + '的平均回應時間，一個服務一條線') + liveCard('cpu', 'AI worker CPU', '每個 worker 用了幾顆核心・' + (w.cpuBucket >= DAY ? '每日平均' : w.cpuBucket >= HOUR ? '每小時平均' : '每 10 分鐘平均')) + liveCard('work', 'AI 完成工作', (w.cntBucket >= DAY ? '每天' : '每小時') + '完成的件數，依 worker 疊在一起') +
+      liveCard('listed', 'Wishlist 上架', (w.cntBucket >= DAY ? '每天' : '每小時') + '第一次公開的紀錄數・虛線是目標') + liveCard('visible', '公開可見商品', 'Wishlist.ai 上現在看得到的商品數') + '</div>' +
+      workerTableHtml(o.workers, 'AI worker', '每個 worker 現在的狀態與最近完成的工作') +
+      infraTableHtml(D.infra, '後台資源', 'Railway 上每個服務的流量、CPU、記憶體、空間與部署狀態，每小時更新') +
+      '<section class="card">' + cardHead('Wishlist.ai 現況', '上架與公開的最新數字') + (o.listing ? '<div class="dm" id="lv-listing">' + listingCells() + '</div>' : '<p class="empty">目前讀不到 Wishlist 的上架報表。</p>') + '</section>';
+    syncLiveUi();
+    paintLiveNumbers();
+    drawResponse(el);
+    loadLive(el);
+    liveHooks.push(paintLiveNumbers);
+  }
+
+  // ---- 績效指標 ----------------------------------------------------------------
+  function scorecardHtml(rows, apps) {
+    return '<section class="card">' + cardHead('計分卡', '每一項和它自己的前一期比。有明訂目標的才有達成率。') + '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>指標</th><th class="num">本期</th><th class="num">前期</th><th>變化</th><th class="num">目標</th><th>達成率</th><th>走勢</th><th>期間</th></tr></thead><tbody>' +
+      rows.map(r => {
+        const def = M[r.key], sel = S.kpi === r.key, R = r.R, P = r.P;
+        return '<tr class="is-click' + (sel ? ' is-sel' : '') + '" tabindex="0" role="button" aria-pressed="' + sel + '" data-act="pick-kpi" data-v="' + r.key + '"><td><b>' + esc(def.name) + (def.type === 'level' ? '（日均）' : '') + '</b><span class="sub-link">' + esc(def.note) + '</span></td><td class="num strong">' + fv(r.key, r.cur) + '</td><td class="num muted">' + fv(r.key, r.prev) + '</td><td>' + deltaHtml(r.key, r.d) + '</td><td class="num">' + (r.tgt == null ? '<span class="muted">沒有設定</span>' : fv(r.key, r.tgt)) + '</td><td class="att">' + (r.a ? meterHtml(r.a, '達成率') + '<em>' + Math.round(r.a.ratio * 100) + '%</em>' : '—') + '</td><td>' +
+          V.spark(D.series(r.key, apps, R.from, R.step, R.n), { cmp: S.compare && canCompare(r.key, P) ? D.series(r.key, apps, P.from, R.step, R.n) : null, w: 104, h: 26 }) + '</td><td class="muted">' + spanText(R) + '<span class="sub-link">' + esc(endNote(r.key)) + '</span></td></tr>';
+      }).join('') + '</tbody></table></div></section>';
+  }
+  function funnelHtml(apps) {
+    const R = win('intro'), all = apps.length === D.APPS.length;
+    const steps = [];
+    if (all) steps.push({ name: '打開作品集', value: D.siteViews(R.from, R.to) });
+    steps.push({ name: '打開 APP 介紹', value: D.total('intro', apps, R.from, R.to) }, { name: '點去商店', value: D.total('clicks', apps, R.from, R.to) });
+    const f = steps.filter(s => s.value != null), top = f.length ? Math.max.apply(null, f.map(s => s.value)) : 0;
+    const body = f.length >= 2 && top > 0 ? '<div class="fn">' + f.map((s, i) => (i ? '<div class="fn-step">' + ico('down') + '<span>' + (f[i - 1].value ? (s.value / f[i - 1].value * 100).toFixed(1) + '% 走到下一步' : '—') + '</span></div>' : '') + '<div class="fn-r" tabindex="0" data-tip="' + esc(s.name + '\n' + V.fmtInt(s.value) + ' 次') + '"><span class="fn-n">' + esc(s.name) + '</span><span class="fn-b"><i class="ord-' + (i + 1) + '" style="width:' + Math.max(s.value ? 1.5 : 0, s.value / top * 100).toFixed(1) + '%"></i></span><b class="fn-v">' + V.fmtInt(s.value) + '</b></div>').join('') + '</div><p class="hint">' + ico('info') + '<span>這是「次數」不是「人數」：同一個人看兩次算兩次。安裝數來自商店報表，更新時間不同，所以不放在同一張圖。</span></p>' : '<p class="empty">這段期間沒有作品集的流量紀錄。</p>';
+    return '<section class="card c-5">' + cardHead('作品集漏斗', spanText(R) + '・從打開作品集，到點去商店' + (all ? '' : '・只看選取的 APP')) + body + '</section>';
+  }
+  function moversHtml(apps) {
+    const key = S.kpi, def = M[key], R = win(key), P = prevOf(R);
+    const rows = apps.filter(a => D.hasData(key, a)).map(a => ({ a: a, d: delta(key, D.total(key, [a], R.from, R.to), prevTotal(key, [a], P)) })).filter(r => r.d && isFinite(r.d.v) && r.d.dir !== 0).sort((x, y) => y.d.v - x.d.v);
+    const pick = rows.length > 8 ? rows.slice(0, 4).concat(rows.slice(-4)) : rows, max = pick.reduce((m, r) => Math.max(m, Math.abs(r.d.v)), 0) || 1;
+    return '<section class="card c-5">' + cardHead('成長與下滑', esc(def.name) + '・' + cmpLabel(R) + (rows.length > 8 ? '・前 4 名與後 4 名' : '')) + (pick.length ? '<div class="dv">' + pick.map(r => '<a class="dv-r" href="#app-' + r.a.id + '" data-tip="' + esc(r.a.name + '\n' + def.name + ' ' + deltaText(r.d)) + '"><span class="dv-n">' + esc(r.a.short) + '</span><span class="dv-b"><i class="' + (r.d.v >= 0 ? 'is-pos' : 'is-neg') + '" style="width:' + (Math.abs(r.d.v) / max * 50).toFixed(1) + '%"></i></span><span class="dv-v">' + deltaHtml(key, r.d) + '</span></a>').join('') + '</div><p class="hint">' + ico('info') + '<span>長條往右是增加、往左是減少；是好是壞看右邊箭頭的顏色。</span></p>' : '<p class="empty">沒有哪一款的「' + esc(def.name) + '」和前一期不同。</p>') + '</section>';
+  }
+  function revenueSeries(apps, R) {
+    const step = R.days > 45 ? 7 : 1, n = Math.floor(R.days / step), from = R.to - n * step;
+    const rows = apps.filter(a => D.hasData('revenue', a)).map(a => ({ a: a, v: D.appSeries(a, 'revenue', from, step, n), t: D.total('revenue', [a], from, R.to) || 0 })).filter(r => r.t > 0).sort((x, y) => y.t - x.t);
+    const top = rows.slice(0, 7), rest = rows.slice(7);
+    const series = top.map((r, i) => ({ key: r.a.id, name: r.a.short, color: 'var(--s' + (i + 1) + ')', style: 'bar', values: r.v }));
+    if (rest.length) series.push({ key: 'other', name: '其他 ' + rest.length + ' 款', color: 'var(--deemph)', style: 'bar', values: Array.from({ length: n }, (_, i) => { let s = null; rest.forEach(r => { if (r.v[i] != null) s = (s || 0) + r.v[i]; }); return s; }) });
+    return { series: series, x: Array.from({ length: n }, (_, i) => D.dayT(from + i * step)), step: step };
+  }
+  // 績效頁的留存：有留存數據的 APP 選一款看
+  function retentionPickHtml(apps) {
+    const have = apps.filter(a => D.retention(a));
+    if (!have.length) return '<section class="card c-7">' + cardHead('留存', '每週加入的人之後還有多少比例回來') + '<p class="empty">選取的 APP 沒有留存數據。目前有的是 REBOUND、雙城烽火與 Wishlist.ai，由收集工具從各自的後台算出來。</p></section>';
+    const cur = have.find(a => a.id === S.retApp) || have[0];
+    return retentionHtml(cur, 'c-7', have.length > 1 ? '<label class="sr-only" for="ret-app">看哪一款 APP 的留存</label><select class="sel" id="ret-app" data-bind="ret-app">' + have.map(a => '<option value="' + a.id + '"' + (a === cur ? ' selected' : '') + '>' + esc(a.short) + '</option>').join('') + '</select>' : '');
+  }
+  function viewKpi(el) {
+    const apps = selApps(), keys = KPI_KEYS.filter(D.anyData);
+    if (keys.indexOf(S.kpi) < 0) S.kpi = keys[0] || 'installs';
+    const rows = keys.map(k => kpiCalc(k, apps)), key = S.kpi, def = M[key], R = win(key), P = prevOf(R), RR = win('revenue');
+    el.innerHTML = head('績效指標', '每一項都和前一期比。點計分卡的一列，下面的圖會換成那一項。') + scorecardHtml(rows, apps) +
+      '<div class="grid"><section class="card c-7">' + cardHead(esc(def.name) + '的走勢', spanText(R) + '・' + stepName(R) + '・' + endNote(key), seg('kpi-view', S.kpiView, [['chart', '圖表'], ['table', '表格']])) + '<div class="legend" id="kpi-legend" hidden></div><div class="tc ex-chart" id="kpi-chart"></div><div id="kpi-table" hidden></div></section>' + rankHtml(key, 'c-5') + '</div>' +
+      '<div class="grid">' + funnelHtml(apps) + '<section class="card c-7">' + cardHead('廣告收入組成', '', seg('rev-view', S.revView, [['chart', '圖表'], ['table', '表格']]), 'rev-sub') + '<div class="legend" id="rev-legend" hidden></div><div class="tc ex-chart" id="rev-chart"></div><div id="rev-table" hidden></div></section></div>' +
+      '<div class="grid">' + moversHtml(apps) + retentionPickHtml(apps) + '</div>' + feedbackCardHtml(apps, '');
+    // 走勢＋目標線
+    const cnt = def.type === 'count', series = [{ key: 'cur', name: '本期', color: 'var(--s1)', style: cnt ? 'bar' : 'line', values: D.series(key, apps, R.from, R.step, R.n) }];
+    if (S.compare && canCompare(key, P)) series.push({ key: 'prev', name: '前一期', color: 'var(--deemph)', style: 'dash', values: D.series(key, apps, P.from, R.step, R.n) });
+    const per = D.target(key, apps, R.from, R.from + R.step), host = $('#kpi-chart', el), tableEl = $('#kpi-table', el);
+    if (anyKnown(series[0].values)) {
+      host.hidden = S.kpiView === 'table';
+      tableEl.hidden = S.kpiView !== 'table';
+      const chart = CH.kpi = V.timeChart(host, {
+        x: xs(R), step: R.step * DAY, series: series, fmt: fmtOf(def), axisFmt: V.axisFmt(def.fmt), zero: def.type !== 'ratio', integer: cnt && !def.frac, group: 'kpi',
+        threshold: per == null ? null : { value: per, kind: 'target', label: '目標 ' + fv(key, per) + (R.step >= 7 ? '／週' : '／天') },
+        label: def.name + '，' + R.label, onBrush: setCustom,
+        tipExtra: series.length > 1 ? i => { const d = delta(key, series[0].values[i], series[1].values[i]); return d ? '對比前一期 ' + deltaText(d) : ''; } : null
+      });
+      const refresh = () => { if (S.kpiView === 'table') tableEl.replaceChildren(V.dataTable(chart.cfg, chart.hidden)); };
+      V.legend($('#kpi-legend', el), chart, refresh);
+      refresh();
+    } else host.outerHTML = '<p class="empty">這段期間沒有「' + esc(def.name) + '」的資料。</p>';
+    // 廣告收入組成
+    const rev = revenueSeries(apps, RR), revHost = $('#rev-chart', el), revTable = $('#rev-table', el);
+    $('#rev-sub', el).textContent = spanText(RR) + '・' + (rev.step >= 7 ? '每週' : '每日') + '一根・每款 APP 一種顏色・' + endNote('revenue');
+    if (rev.series.length) {
+      revHost.hidden = S.revView === 'table';
+      revTable.hidden = S.revView !== 'table';
+      const rc = V.timeChart(revHost, { x: rev.x, step: rev.step * DAY, stacked: true, series: rev.series, fmt: v => V.fmt('money', v), axisFmt: V.axisFmt('money'), label: '廣告收入組成，' + RR.label });
+      const revRefresh = () => { if (S.revView === 'table') revTable.replaceChildren(V.dataTable(rc.cfg, rc.hidden)); };
+      V.legend($('#rev-legend', el), rc, revRefresh);
+      revRefresh();
+    } else revHost.outerHTML = '<p class="empty">這段期間沒有廣告收入的紀錄。</p>';
+  }
+  // 評分與回饋：商店評分、評論數，作品集上的按讚、留言、內測回饋
+  function feedbackCardHtml(apps, cls) {
+    const L = D.latest, rows = apps.map(a => {
+      const r = (L.rating || {})[a.key], rv = (L.reviews || {})[a.key], b = (L.betaFeedback || {})[a.key], fb = (L.feedback || {})[a.key];
+      return { a: a, rating: r ? r.value : null, reviews: rv ? (rv.google || 0) + (rv.apple || 0) : null, likes: (L.likes || {})[a.key] || 0, comments: (L.comments || {})[a.key] || 0, beta: b || null, fb: fb || null };
+    }).filter(r => r.rating != null || r.reviews || r.likes || r.comments || r.beta || r.fb).sort((x, y) => (y.likes + y.comments) - (x.likes + x.comments));
+    return '<section class="card ' + cls + '">' + cardHead('評分與回饋', '商店評分與評論，加上作品集上的按讚、留言與內測回饋・累計到現在') + (rows.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>APP</th><th class="num">商店評分</th><th class="num">商店評論</th><th class="num">按讚</th><th class="num">留言</th><th class="num">內測回饋</th><th class="num">問題回饋</th></tr></thead><tbody>' +
+      rows.slice(0, 12).map(r => '<tr class="is-click" tabindex="0" data-act="open-app" data-v="' + r.a.id + '"><td><div class="cell-app">' + appIco(r.a) + '<b>' + esc(r.a.short) + '</b></div></td><td class="num">' + (r.rating == null ? '—' : r.rating.toFixed(1)) + '</td><td class="num">' + (r.reviews == null ? '—' : V.fmtInt(r.reviews)) + '</td><td class="num">' + V.fmtInt(r.likes) + '</td><td class="num">' + V.fmtInt(r.comments) + '</td><td class="num">' + (r.beta ? V.fmtInt(r.beta.count) + (r.beta.rating != null ? '（平均 ' + r.beta.rating.toFixed(1) + '）' : '') : '—') + '</td><td class="num">' + (r.fb ? V.fmtInt(r.fb.count) : '—') + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">選取的 APP 還沒有評分或回饋。</p>') + '</section>';
+  }
+
+  // ---- APP 列表 ------------------------------------------------------------------
+  const colOn = c => c.fixed || (S.cols[c.k] != null ? S.cols[c.k] : !c.off);
+  function appsData() {
+    const q = S.q.trim().toLowerCase(), L = D.latest, all = {};
+    D.byInstalls().forEach(x => { all[x.app.id] = x.installs; });
+    const list = selApps().filter(a => (S.cat === 'all' || a.cat === S.cat) && (S.stage === 'all' || (S.stage === 'dev') === (a.stage === 'dev')) && (!q || (a.name + ' ' + a.short + ' ' + a.aliases + ' ' + a.id).toLowerCase().indexOf(q) >= 0));
+    const wins = {};
+    COLS.forEach(c => { if (c.m) wins[c.k] = win(c.k); });
+    const rows = list.map(a => {
+      const r = { a: a, state: D.appState(a), allInstalls: all[a.id] };
+      COLS.forEach(c => { if (c.m) r[c.k] = D.hasData(c.k, a) ? D.total(c.k, [a], wins[c.k].from, wins[c.k].to) : null; });
+      r.rating = (L.rating || {})[a.key] ? L.rating[a.key].value : null;
+      r.likes = (L.likes || {})[a.key] != null ? L.likes[a.key] : null;
+      const P = prevOf(wins.installs);
+      r.d = D.hasData('installs', a) ? delta('installs', r.installs, prevTotal('installs', [a], P)) : null;
+      return r;
+    });
+    D.sortAppRows(rows, S.sort.key, S.sort.dir);
+    return { rows: rows, list: list, wins: wins };
+  }
+  function renderAppsTable() {
+    const el = $('#apps-table');
+    if (!el) return;
+    const d = appsData(), cols = COLS.filter(colOn), RI = d.wins.installs, PI = prevOf(RI);
+    const th = c => {
+      const sortable = c.sort || c.m || c.x, on = S.sort.key === c.k;
+      return '<th' + (c.m || c.x ? ' class="num"' : '') + (on ? ' aria-sort="' + (S.sort.dir > 0 ? 'ascending' : 'descending') + '"' : '') + (c.m ? ' data-tip="' + esc(M[c.k].note + '\n' + spanText(d.wins[c.k]) + '・' + endNote(c.k)) + '"' : c.tip ? ' data-tip="' + esc(c.tip) + '"' : '') + '>' + (sortable ? '<button type="button" class="th-b" data-act="sort" data-v="' + c.k + '">' + c.t + ico('down') + '</button>' : c.t) + '</th>';
+    };
+    const td = (c, r) => {
+      const a = r.a;
+      if (c.k === 'state') return '<td>' + pill(r.state) + '</td>';
+      if (c.k === 'name') return '<td class="cell-name"><div class="cell-app">' + appIco(a) + '<div><b>' + esc(a.name) + '</b><span class="sub-link">' + esc(a.cat) + '</span></div></div></td>';
+      if (c.k === 'plat') return '<td>' + a.platforms.map(p => '<span class="pl' + (p.public ? '' : ' is-off') + '" data-tip="' + esc(p.label + '\n' + (p.status || (p.public ? '已公開' : '尚未公開')) + (p.version ? '\n版本 ' + p.version : '')) + '">' + esc(p.label) + '</span>').join('') + '</td>';
+      if (c.k === 'trend') return '<td><div class="cell-app">' + (D.hasData('installs', a) ? V.spark(D.appSeries(a, 'installs', RI.from, RI.step, RI.n), { cmp: S.compare && canCompare('installs', PI) ? D.appSeries(a, 'installs', PI.from, RI.step, RI.n) : null, w: 84 }) + deltaHtml('installs', r.d) : '<span class="muted">—</span>') + '</div></td>';
+      if (c.k === 'allInstalls') return '<td class="num">' + (r.allInstalls == null ? '—' : V.fmtInt(r.allInstalls)) + '</td>';
+      if (c.k === 'rating') return '<td class="num">' + (r.rating == null ? '—' : r.rating.toFixed(1)) + '</td>';
+      if (c.k === 'likes') return '<td class="num">' + (r.likes == null ? '—' : V.fmtInt(r.likes)) + '</td>';
+      return '<td class="num">' + fv(c.k, r[c.k]) + '</td>';
+    };
+    const known = d.rows.filter(r => r.allInstalls != null);
+    const foot = c => (c.k === 'name' ? '<td>' + d.rows.length + ' 款的合計</td>' : c.k === 'allInstalls' ? '<td class="num">' + (known.length ? V.fmtInt(known.reduce((s, r) => s + r.allInstalls, 0)) : '—') + '</td>' : c.m ? '<td class="num">' + fv(c.k, D.total(c.k, d.list, d.wins[c.k].from, d.wins[c.k].to)) + '</td>' : '<td></td>');
+    el.innerHTML = d.rows.length ? '<div class="tbl-wrap"><table class="tbl"><thead><tr>' + cols.map(th).join('') + '</tr></thead><tbody>' + d.rows.map(r => '<tr class="is-click" tabindex="0" data-act="open-app" data-v="' + r.a.id + '">' + cols.map(c => td(c, r)).join('') + '</tr>').join('') + '</tbody><tfoot><tr>' + cols.map(foot).join('') + '</tr></tfoot></table></div>' : '<p class="empty">沒有符合條件的 APP。把搜尋字或篩選放寬一點試試。</p>';
+    CH.apps = { csv: () => [cols.filter(c => c.k !== 'trend').map(c => c.t).join(',')].concat(d.rows.map(r => cols.filter(c => c.k !== 'trend').map(c => (c.k === 'state' ? STATE[r.state][0] : c.k === 'name' ? r.a.name : c.k === 'plat' ? r.a.platforms.map(p => p.label).join('/') : r[c.k] == null ? '' : Math.round(r[c.k] * 100) / 100)).join(','))).join('\n') };
+  }
+  function viewApps(el) {
+    const r = RANGES.find(x => x[0] === S.range);
+    el.innerHTML = head('APP', '一共 ' + D.APPS.length + ' 款，預設照累計安裝數由多到少排，和側欄一樣。點欄位名稱換排序，點一列看那一款的完整數據。') +
+      '<section class="card"><div class="tb"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="apps-q" data-bind="q" placeholder="搜尋 APP 名稱" autocomplete="off" value="' + esc(S.q) + '"></label>' +
+      '<label class="sr-only" for="apps-cat">類別</label><select class="sel" id="apps-cat" data-bind="cat"><option value="all">全部類別</option>' + D.CATS.map(c => '<option' + (S.cat === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') + '</select>' +
+      '<label class="sr-only" for="apps-stage">階段</label><select class="sel" id="apps-stage" data-bind="stage"><option value="all">全部階段</option><option value="live"' + (S.stage === 'live' ? ' selected' : '') + '>已上架</option><option value="dev"' + (S.stage === 'dev' ? ' selected' : '') + '>開發中</option></select>' +
+      '<div class="tb-r"><button type="button" class="btn" id="cols-btn" data-act="pop-cols" data-pop aria-haspopup="dialog">' + ico('cols') + '欄位</button>' + seg('density', S.density, [['cozy', '寬鬆'], ['compact', '緊湊']]) + '<button type="button" class="btn-ghost" data-act="copy-csv" data-v="apps">' + ico('copy') + '複製 CSV</button></div></div>' +
+      '<p class="sub">' + (S.custom ? esc(win('intro').label) : r[2]) + '・每一欄的期間對齊到它最新的資料，游標移到欄位名稱上可以看・沒有數據的欄位留空，不補零・虛線框的平台還沒公開上架</p><div id="apps-table"></div></section>';
+    renderAppsTable();
+  }
+
+  // ---- 單一 APP ------------------------------------------------------------------
+  function platCardHtml(a) {
+    const key = M[S.metric].plat ? S.metric : D.hasData('installs', a) ? 'installs' : 'clicks', def = M[key], R = win(key);
+    const parts = D.PLATS.map((p, i) => ({ p: p, i: i, v: sumKnown(D.platSeries(key, [a], p[0], R.from, R.days, 1)) })).filter(x => x.v != null);
+    const sum = parts.reduce((s, x) => s + x.v, 0);
+    const body = parts.length && sum ? '<div class="segbar" role="img" aria-label="' + esc(parts.map(x => x.p[1] + ' ' + (x.v / sum * 100).toFixed(0) + '%').join('、')) + '">' + parts.map(x => '<i style="width:' + (x.v / sum * 100).toFixed(2) + '%;background:var(--s' + (x.i + 1) + ')"></i>').join('') + '</div><ul class="kv">' + parts.map(x => '<li><i class="sw" style="background:var(--s' + (x.i + 1) + ')"></i><span>' + x.p[1] + '</span><b>' + fv(key, x.v) + '</b><em>' + (x.v / sum * 100).toFixed(1) + '%</em></li>').join('') + '</ul>' : '<p class="empty">這段期間沒有可以拆平台的數字。</p>';
+    return '<section class="card c-4">' + cardHead('平台分布', esc(def.name) + '・' + spanText(R)) + body + '</section>';
+  }
+  // 每款 APP 自己的後台回報的數字：有接上的才有
+  function backendHtml(a, split) {
+    const e = D.eclaw, workers = D.ops.workers.filter(w => w.app === a.key);
+    let cells = '', sub = '', extra = '';
+    if (a.key === 'eclawbot') {
+      const u = e.users, dv = e.devices;
+      sub = '帳號、裝置與今天的用量';
+      cells = (u ? dmCell('帳號', num(u.total) + ' 個') + dmCell('已驗證信箱', num(u.verified) + ' 個') + dmCell('付費訂閱', num(u.premium) + ' 個') : '') +
+        (dv ? dmCell('裝置', num(dv.total) + ' 台', '不含測試裝置') + dmCell('實體', num(dv.entities) + ' 個') + dmCell('已綁定的實體', num(dv.boundEntities) + ' 個') : '') +
+        dmCell('今日訊息', num(D.todayValue('eclawMessages', a.key)) + ' 則', '今天還沒過完') + dmCell('今日活躍裝置', num(D.todayValue('eclawActiveDevices', a.key)) + ' 台', '今天還沒過完') + dmCell('今日新註冊', num(D.todayValue('eclawSignups', a.key)) + ' 個', '今天還沒過完');
+      if (window.HubEclaw) cells = dmCell('今日活躍裝置', num(D.todayValue('eclawActiveDevices', a.key)) + ' 台', '今天還沒過完') + dmCell('今日新註冊', num(D.todayValue('eclawSignups', a.key)) + ' 個', '今天還沒過完');
+    } else if (a.key === D.WISHLIST) {
+      sub = window.HubWishlistText.t('上架與原價／CP 查找；查找和評估分別計件，不相加成商品總數');
+      cells = listingCells(true);
+    } else if (a.key === 'dreambuddy' && D.RAW.dreamTurns) {
+      const R = win('messages'), t = p => D.rawSum(p, a.key, R.from, R.to);
+      sub = spanText(R) + ' 的對話與廣告';
+      cells = dmCell('對話回合', num(t('dreamTurns')) + ' 次') + dmCell('成功回覆', num(t('dreamCompleted')) + ' 次') + dmCell('回覆失敗', num(t('dreamFailed')) + ' 次') + dmCell('廣告獎勵', num(t('dreamAds')) + ' 次', '看完廣告換到額度的次數') + dmCell('今日對話回合', num(D.todayValue('dreamTurns', a.key)) + ' 次', '今天還沒過完');
+    } else if (a.key === 'com.hankhuang.fraudempire' && (D.latest.feedback || {})[a.key]) {
+      const f = D.latest.feedback[a.key];
+      sub = 'APP 內送出的問題回饋';
+      cells = dmCell('累計回饋', num(f.count) + ' 件') + dmCell('近 30 天', num(f.recent) + ' 件') + dmCell('最近一件', f.latestAt ? V.fAgo(Date.now() - f.latestAt) : '—');
+    }
+    const facts = D.facts(a);
+    if (facts.length) {
+      if (!sub) sub = '後台自己記錄的目前數字';
+      const factCells = facts.map(f => dmCell(f.label, (typeof f.value === 'number' ? V.fmtInt(f.value) : String(f.value)) + (f.unit ? ' ' + f.unit : ''), f.observedAt ? '收集於 ' + V.fStamp(f.observedAt) : '')).join('');
+      if (a.key === D.WISHLIST) extra += foldHtml('ws-facts', '後台完整彙總', '帳戶、願望、刊登與訊息的收集快照', '<div class="dm">' + factCells + '</div>');
+      else cells += factCells;
+    }
+    // 拾光AI雲端相簿：每位用戶的辨識、相簿與流量明細（hub-timehut.js 自己畫、自己處理互動）
+    if (a.key === 'timehut' && window.HubTimehut) extra += '<div id="th-users"></div>';
+    if (a.key === 'stray-map' && window.HubStrayMap) extra += '<div id="sm-insights"></div>';
+    if (a.key === 'eclawbot' && window.HubEclaw) extra += '<div id="ec-admin"></div>';
+    // Weesh：帳戶智慧數據庫，每個帳戶的願望、刊登、對話與面交（hub-weesh.js 自己畫、自己處理互動）
+    if (a.key === D.WISHLIST && window.HubWeesh) extra += foldHtml('ws-users', '帳戶智慧數據庫', '搜尋帳戶、QA 篩選與個別使用歷程', '<div id="ws-users"></div>');
+    // Weesh：代問紀錄，買家的問題、我們在原貼文的留言與賣家的回覆（hub-relay.js 自己畫、自己處理互動；Hank 2026-11-30）
+    if (a.key === D.WISHLIST && window.HubRelay) extra += foldHtml('ws-relay', '代問紀錄', '買家問題、原貼文留言與賣家回覆的完整對話', '<div id="ws-relay"></div>');
+    const svcs = D.serviceFor(a);
+    let resources = svcs.length ? serviceTableHtml(svcs, '這款 APP 的後台服務', '每分鐘檢查一次') : '';
+    resources += infraTableHtml(D.infraFor(a), '這款 APP 的後台資源', 'Railway 量測，每小時更新');
+    if (workers.length) resources += workerTableHtml(workers, '這款 APP 的 AI worker', '每分鐘檢查一次');
+    extra += a.key === D.WISHLIST ? foldHtml('ws-resources', '服務與資源', '健康狀態、部署、流量與 worker 明細', resources) : resources;
+    if (!cells && !extra) return '<section class="card">' + cardHead('後台數據') + '<p class="empty">' + (a.stage === 'dev' ? '這款還沒有接上後台數據。' : '這款 APP 的後台還沒有接進管理中樞，目前只有商店與作品集的數據。可以到「資料來源」看還缺哪些。') + '</p></section>';
+    const summary = cells ? '<section class="card">' + cardHead('後台數據', sub) + '<div class="dm"' + (a.key === D.WISHLIST ? ' id="lv-listing" data-compact="true"' : '') + '>' + cells + '</div></section>' : '';
+    return split ? { summary, extra } : summary + extra;
+  }
+  function wishlistAppBody(a, keys, list) {
+    const storeKeys = keys.filter(key => M[key].src !== 'ops');
+    if (!storeKeys.includes(S.metric)) S.metric = storeKeys[0] || 'installs';
+    const charts = window.HubWishlistOps;
+    const operations = '<div class="hub-ops" id="ws-operations">' +
+      charts.chartHtml('wishlist', '上架與原價／CP 趨勢', '成功上架、原價查找與 CP 評估；可切換每段件數或區間累計。') +
+      foldHtml('ws-work', '其他 AI 工作量', '依工作來源查看，避免不同單位混加', charts.chartHtml('work', 'AI 工作量', '一次看一個工作來源，各種工作分開計件。'), ' data-wave-fold="work"') +
+      foldHtml('ws-cpu', 'Worker CPU 波形', '近 6 小時的真實負載，可選擇各個 worker', charts.chartHtml('cpu', 'Worker CPU', '一顆核心全忙 = 100%；可用圖例切換來源。', true), ' data-wave-fold="cpu"') + '</div>';
+    const l = D.ops.listing;
+    const extra = l ? '<div class="dm">' + dmCell('昨日上架', num(l.yesterday && l.yesterday.count) + ' 件') + dmCell('近 24 小時平均', l.perHour24h == null ? '—' : Math.round(l.perHour24h) + ' 件／小時') +
+      dmCell('近 7 天平均', l.perHour168h == null ? '—' : Math.round(l.perHour168h) + ' 件／小時') + dmCell('累計上架', num(l.cumulative && l.cumulative.count) + ' 件') + dmCell('已下架', num(l.records && l.records.withdrawn) + ' 筆') + '</div>' : '<p class="empty">上架報表暫時讀不到。</p>';
+    // Keep current operations first; the historical/store tools are still available on demand.
+    const backend = backendHtml(a, true);
+    return backend.summary + operations + foldHtml('ws-listing', '更多上架統計', '昨日、平均速度與歷史累計', extra) + backend.extra +
+      foldHtml('ws-store', '商店與作品集趨勢', '安裝、廣告收入、介紹頁瀏覽與平台分布', storeKeys.length ? '<div class="ws-store-filters">' + filtersHtml() + '</div>' + tilesHtml(APP_TILE_ORDER.filter(k => storeKeys.indexOf(k) >= 0).slice(0, 6), list) + '<div class="grid">' + explorerHtml('c-8', storeKeys, true) + platCardHtml(a) + '</div>' : '<p class="empty">' + window.HubWishlistText.t('尚無數據。') + '</p>') +
+      foldHtml('ws-retention', '留存', '帳戶在註冊後是否持續回來使用', retentionHtml(a, '')) +
+      foldHtml('ws-feedback', '回饋與資料來源', '問題回饋、各項數據定義與更新時間', '<div class="grid">' + feedbackCardHtml(list, 'c-7') + appFreshHtml(a, keys) + '</div>');
+  }
+  function appFreshHtml(a, keys) {
+    const aggregate = a.key === 'stray-map' && window.HubStrayMap ? window.HubStrayMap.sourceRow((D.latest.facts || {})[a.key], D.sources.imports) : '';
+    return '<section class="card c-5">' + cardHead('這款 APP 有哪些數據', '每一項資料到哪一天') + '<ol class="feed">' + keys.map(k => '<li><span class="feed-k">' + esc(M[k].group) + '</span><span class="feed-t"><b>' + esc(M[k].name) + '</b>　' + esc(M[k].note) + '</span><time class="muted">' + esc(endNote(k, true)) + '</time></li>').join('') + aggregate + (keys.length || aggregate ? '' : '<li class="empty">這款 APP 目前沒有任何數據來源。</li>') + '</ol></section>';
+  }
+  function viewApp(el) {
+    const a = D.APP[S.app], list = [a], idx = D.APPS.indexOf(a), n = D.APPS.length, keys = D.metricsFor(a);
+    const prev = D.APPS[(idx + n - 1) % n], next = D.APPS[(idx + 1) % n], L = a.links;
+    if (keys.indexOf(S.metric) < 0) S.metric = keys[0] || 'installs';
+    const alerts = D.byUrgency(D.alertsFor(a));
+    const alertsHtml = appAlertsHtml(alerts);
+    const links = [['guide', '介紹頁'], ['official', '官方網站'], ['itch', 'itch.io'], ['release', '下載頁'], ['project', '專案頁']].filter(x => L[x[0]]).map(x => '<a class="pl" href="' + esc(L[x[0]]) + '" target="_blank" rel="noopener">' + x[1] + ico('ext') + '</a>').join('');
+    el.innerHTML = '<nav class="crumb" aria-label="目前位置"><a href="#apps">' + ico('back') + 'APP</a><span>／</span><b>' + esc(a.name) + '</b><span class="crumb-n"><a href="#app-' + prev.id + '" title="上一款（快速鍵 [）">' + ico('back') + esc(prev.short) + '</a><a href="#app-' + next.id + '" title="下一款（快速鍵 ]）">' + esc(next.short) + ico('next') + '</a></span></nav>' +
+      '<header class="ah">' + appIco(a, 'lg') + '<div class="ah-t"><h1>' + esc(a.name) + '</h1><p>' + esc(a.cat) + (a.desc ? '・' + esc(a.desc) : '') + '</p><div class="pls">' + a.platforms.map(p => {
+        const label = esc(p.label) + (p.status ? '・' + esc(p.status) : '') + (p.version ? '・' + esc(p.version) : '');
+        return p.url && p.public ? '<a class="pl" href="' + esc(p.url) + '" target="_blank" rel="noopener">' + label + ico('ext') + '</a>' : '<span class="pl' + (p.public ? '' : ' is-off') + '">' + label + '</span>';
+      }).join('') + links + '</div></div>' + pill(D.appState(a)) + '</header>' +
+      (a.stage === 'dev' ? '<p class="note">' + ico('info') + '這款還沒有公開上架，商店相關的指標會是空的。</p>' : '') +
+      (a.key === 'timehut' ? '<div id="th-app-alerts"' + (alerts.length ? '' : ' hidden') + '>' + alertsHtml + '</div><div id="th-qa"></div>' : alertsHtml) +
+      // 浪浪地圖照片審核（Hank 2026-12-13「我可以直接在中樞上面作業」）：hub-stray-map-review.js 自己畫、自己處理互動
+      (a.key === 'stray-map' && window.HubStrayMapReview ? '<div id="sm-review"></div>' : '') +
+      (a.key === D.WISHLIST ? wishlistAppBody(a, keys, list) :
+        (keys.length ? tilesHtml(APP_TILE_ORDER.filter(k => keys.indexOf(k) >= 0).slice(0, 6), list) + '<div class="grid">' + explorerHtml('c-8', keys, true) + platCardHtml(a) + '</div>' : a.key === 'stray-map' && window.HubStrayMap ? '' : '<p class="note">' + ico('info') + '這款 APP 目前沒有任何數據來源。</p>') +
+        backendHtml(a) + retentionHtml(a, '') + '<div class="grid">' + feedbackCardHtml(list, 'c-7') + appFreshHtml(a, keys) + '</div>');
+    if (keys.length) { mountTiles(el, list); mountExplorer(el, list); }
+    const opsHost = $('#ws-operations', el);
+    if (opsHost) {
+      const operations = window.HubWishlistOps.mount(opsHost, D);
+      disposeOperations = () => operations.destroy();
+      liveHooks.push(() => operations.refresh());
+    }
+    const qa = $('#th-qa', el);
+    if (qa && window.HubQa) {
+      window.HubQa.mount(qa);
+      liveHooks.push(watchAppAlerts($('#th-app-alerts', el), qa, a, alerts));
+    }
+    const th = $('#th-users', el);
+    if (th) window.HubTimehut.mount(th, window.HubTimehut.fromFacts((D.latest.facts || {})[a.key]));
+    const sm = $('#sm-insights', el);
+    if (sm) window.HubStrayMap.mount(sm, window.HubStrayMap.fromFacts((D.latest.facts || {})[a.key], D.sources.imports));
+    const smr = $('#sm-review', el);
+    if (smr) {
+      const review = window.HubStrayMapReview.mount(smr);
+      disposeStrayReview = () => review.destroy();
+    }
+    const ws = $('#ws-users', el);
+    if (ws) window.HubWeesh.mount(ws, window.HubWeesh.fromFacts((D.latest.facts || {})[a.key]));
+    const rl = $('#ws-relay', el);
+    if (rl) window.HubRelay.mount(rl, window.HubRelay.fromFacts((D.latest.facts || {})[a.key]));
+    const ec = $('#ec-admin', el);
+    if (ec) disposeEclaw = window.HubEclaw.mount(ec, { live: () => S.live });
+    liveHooks.push(paintLiveNumbers);
+  }
+
+  // ---- 警示 ----------------------------------------------------------------------
+  // Hank 2026-11-13「管理中樞側邊欄位有異常icon 但我點入之後 該APP頁面沒有出現任何異常的數據」：APP 頁最上面列出這款 APP 的警示
+  function watchAppAlerts(host, qa, app, initial) {
+    let signature = JSON.stringify(initial);
+    return () => {
+      const list = D.byUrgency(D.alertsFor(app)), next = JSON.stringify(list);
+      if (signature === next) return;
+      signature = next;
+      const active = document.activeElement;
+      const plan = host.contains(active) && active.dataset.bind === 'al-plan' ? active : null;
+      window.HubQa.keepAnchor(qa, () => {
+        host.innerHTML = appAlertsHtml(list);
+        host.hidden = !list.length;
+        if (plan) {
+          const input = document.getElementById(plan.id);
+          if (input?.dataset.v === plan.dataset.v) {
+            input.focus({ preventScroll: true });
+            input.setSelectionRange(plan.selectionStart, plan.selectionEnd, plan.selectionDirection);
+          }
+        }
+      });
+    };
+  }
+  function appAlertsHtml(list) {
+    if (!list.length) return '';
+    // 邊框顏色跟側邊欄的點一致：只看還沒確認的
+    const open = list.filter(x => !isAcked(x)), acked = list.length - open.length;
+    const crit = open.filter(x => x.sev === 'crit').length, warn = open.filter(x => x.sev === 'warn').length, human = open.filter(x => x.triage && x.triage.state === 'human' && !x.triage.working).length;
+    const sub = [crit ? crit + ' 件嚴重' : '', warn ? warn + ' 件警告' : '', list.length - crit - warn ? (list.length - crit - warn) + ' 件資訊' : ''].filter(Boolean).join('、') + (human ? '；其中 ' + human + ' 件要你處理' : '') + (acked ? (open.length ? '；另有 ' : '') + acked + ' 件已確認' : '') + '。側邊欄的紅點／黃點是還沒確認的那些';
+    return '<section class="card al-app is-' + (crit ? 'crit' : warn ? 'warn' : 'info') + '" id="app-alerts">' + cardHead('這款 APP 的警示', sub) + '<div class="al-list">' + list.map(alertHtml).join('') + '</div></section>';
+  }
+  function alertHtml(a) {
+    const app = D.BYKEY[a.app || (a.apps || [])[0]] || null, acked = isAcked(a);
+    // 問題回饋的原文、排程的判斷、要 Hank 做的事（Hank 2026-11-13「讓我看到需要我怎麼幫忙」）
+    const tr = a.triage, quote = a.quote && a.quote !== a.detail ? '<blockquote class="al-q">' + esc(a.quote) + '</blockquote>' : '';
+    const ask = a.ask ? '<p class="al-ask"><b>要你做的事</b>' + esc(a.ask) + '</p>' : '';
+    // 警示直接掛圖（12/21 Hank #350）：縮圖，點開看原圖
+    const imgs = (a.images || []).filter(i => i && /^\/api\/aihankapps\/hub\/alert-images\//.test(String(i.url || '')));
+    const gallery = imgs.length ? '<div class="al-imgs" aria-label="警示附圖 ' + imgs.length + ' 張">' + imgs.map(i => '<a class="al-img" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer" title="點開看原圖：' + esc(i.filename || '附圖') + '">' +
+      '<img src="' + esc(i.url) + '" alt="' + esc(i.filename || '警示附圖') + '" loading="lazy"><span>' + esc(i.filename || '附圖') + '</span></a>').join('') + '</div>' : '';
+    const triage = tr ? '<p class="al-tr al-tr-' + esc(tr.working ? 'auto' : tr.state) + '"><b>' + esc(tr.label) + '</b><span>' + esc(tr.note) + '</span>' + (tr.at ? '<span class="muted">排程更新於 <span data-ago="' + tr.at + '"></span></span>' : '') + '</p>'
+      : (a.rule === '新的問題回饋' ? '<p class="al-tr al-tr-new"><b>排程還沒看過</b><span>警示處理排程每 15 分鐘看一次新的警示。</span></p>' : '');
+    const mu = a.muted, members = mu ? '<ul class="al-mu">' + mu.members.map(m => '<li><b>' + esc(m.title) + '</b><span>' + esc(m.detail || '') + '</span>' + (m.since ? '<span class="muted">開始於 <span data-ago="' + m.since + '"></span></span>' : '') + '<code>' + esc(m.ref) + '</code></li>').join('') + '</ul>' : '';
+    const muteBtn = mu ? '<button type="button" class="btn" data-act="al-unmute" data-v="' + esc(mu.type) + '" title="這一類警示恢復個別提醒">取消略過</button>'
+      : D.mutable(a) ? '<button type="button" class="btn-ghost" data-act="al-mute" data-v="' + esc(D.muteKey(a)) + '" data-label="' + esc(String(a.title).replace(/^需要你處理：/, '').replace(/[（(]已回報 \d+ 次[）)]$/, '')) + '" data-ref="' + esc(a.ref) + '" title="以後這一類警示合併成一則資訊，不再個別提醒">以後略過類似警告</button>' : '';
+    // 確認與對策：還沒確認時是一個輸入框加按鈕（有寫字，按鈕就變成「確認，送出對策」）；確認後顯示對策與排程有沒有讀到
+    const draft = S.plans[a.ref] || '', answered = acked && a.ack.plan && tr && tr.at && a.ack.planAt && tr.at >= a.ack.planAt;
+    const plan = acked && a.ack.plan ? '<p class="al-pv"><b>你的對策</b><span>' + esc(a.ack.plan) + '</span><span class="muted">' + (answered ? '排程已讀取，回覆在上面' : '排程還沒讀到；警示處理排程每 15 分鐘看一次') + '</span></p>' : '';
+    const decisionUi = a.decision ? '<span class="al-ack"><label class="al-plan"><span class="sr-only">Hank 裁決回答</span><input type="text" data-bind="al-decision" data-v="' + esc(a.decision.id) + '" maxlength="2000" placeholder="直接留言裁決，回答會鏈結回看板 #' + esc(a.decision.taskId) + '" autocomplete="off" enterkeyhint="send" value="' + esc(S.plans[a.ref] || '') + '"></label>' +
+      '<button type="button" class="btn is-primary" data-act="al-decision-reply" data-v="' + esc(a.decision.id) + '" data-ref="' + esc(a.ref) + '">送出裁決</button>' +
+      '<a class="btn" href="#tasks">看板 #' + esc(a.decision.taskId) + '</a></span>' : null;
+    const ackUi = decisionUi || (acked ? '<button type="button" class="btn" data-act="al-unack" data-v="' + esc(a.ref) + '">取消確認</button>'
+      : '<span class="al-ack"><label class="al-plan"><span class="sr-only">對策（選填）</span><input type="text" id="al-plan-' + esc(String(a.ref).replace(/[^A-Za-z0-9_-]/g, '_')) + '" data-bind="al-plan" data-v="' + esc(a.ref) + '" maxlength="1000" placeholder="對策（選填）：要怎麼處理，排程會讀到" autocomplete="off" enterkeyhint="send" value="' + esc(draft) + '"></label>' +
+        '<button type="button" class="btn is-primary" data-act="al-ack" data-v="' + esc(a.ref) + '" data-title="' + esc(a.title) + '">' + ACK_LABEL(draft) + '</button></span>');
+    return '<article class="al al-' + (acked ? 'acked' : 'firing') + '"><div class="al-m">' + pill(a.sev, SEV[a.sev]) + '<div class="al-t"><h3>' + esc(a.title) + '</h3>' + (a.ask && a.detail === a.ask ? '' : '<p>' + esc(a.detail) + '</p>') + ask + gallery + quote + triage + plan + members + '</div></div>' +
+      '<div class="al-w"><span class="al-s as-' + (acked ? 'acked' : 'firing') + '">' + (acked ? '已確認' : '觸發中') + '</span><span class="muted">規則：' + esc(a.rule) + '</span>' + (a.since ? '<span class="muted">開始於 <span data-ago="' + a.since + '"></span></span>' : '') +
+      (acked && a.ack.at ? '<span class="muted">確認於 <span data-ago="' + a.ack.at + '"></span></span>' : '') + '</div>' +
+      '<div class="al-id"><span class="al-id-l">通知 ID</span><code class="al-id-v">' + esc(a.ref) + '</code><button type="button" class="btn-ghost al-id-b" data-act="al-copy" data-v="' + esc(a.ref) + '" aria-label="複製通知 ID ' + esc(a.ref) + '" title="複製通知 ID，貼給 AI 就能查這則通知">' + ico('copy') + '複製</button></div><div class="al-a">' +
+      ackUi +
+      (a.go ? '<a class="btn" href="#' + a.go + '">' + (a.go === 'live' ? '看即時監控' : a.go === 'agents' ? '看 Agent 動態' : '看資料來源') + '</a>' : '') + (app && !(S.view === 'app' && S.app === app.id) ? '<a class="btn" href="#app-' + app.id + '">開啟 ' + esc(app.short) + '</a>' : '') + muteBtn + '</div></article>';
+  }
+  function viewAlerts(el) {
+    const all = D.byUrgency(D.ALERTS), cnt = { all: all.length, firing: all.filter(a => !isAcked(a)).length };
+    cnt.acked = cnt.all - cnt.firing;
+    const list = all.filter(a => S.alertFilter === 'all' || (S.alertFilter === 'acked') === isAcked(a));
+    el.innerHTML = head('警示', '由目前的數字算出來：條件成立就出現，解除就消失。按「確認」代表你看過了：側邊欄的點會消失，排程也讀得到；旁邊可以寫對策，排程會照著處理。', seg('al-filter', S.alertFilter, [['all', '全部 ' + cnt.all], ['firing', '觸發中 ' + cnt.firing], ['acked', '已確認 ' + cnt.acked]])) +
+      '<section class="card"><div class="al-list">' + (list.length ? list.map(alertHtml).join('') : '<p class="empty">' + (all.length ? '這個分類目前沒有警示。' : '目前沒有任何警示，所有檢查都通過。') + '</p>') + '</div></section>' +
+      '<section class="card">' + cardHead('檢查的規則', '這一版的規則是固定的，還不能在這裡調整') + '<div class="tbl-wrap"><table class="tbl is-wrap"><thead><tr><th>規則</th><th>範圍</th><th>條件</th><th>等級</th></tr></thead><tbody>' +
+      D.RULES.map(r => '<tr><td><b>' + esc(r[0]) + '</b></td><td>' + esc(r[1]) + '</td><td>' + esc(r[2]) + '</td><td>' + pill(r[3], SEV[r[3]]) + '</td></tr>').join('') + '</tbody></table></div></section>';
+  }
+
+  // ---- 資料來源 ------------------------------------------------------------------
+  function viewSources(el) {
+    const READY = { ok: ['ok', '已接上'], warn: ['warn', '沒更新'], crit: ['crit', '讀不到'], none: ['none', '還沒接'] }, st = D.sources.store || {};
+    el.innerHTML = head('資料來源', '畫面上每一個數字的來處。標「還沒接」的是這一版沒有的數據，畫面上不會出現猜測或補上的數字。') +
+      '<section class="card"><div class="tbl-wrap"><table class="tbl is-wrap"><thead><tr><th>來源</th><th>提供的數據</th><th>涵蓋的 APP</th><th>更新頻率</th><th>最後更新</th><th>狀態</th><th>說明</th></tr></thead><tbody>' +
+      D.sourceRows().map(s => '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.gives) + '</td><td>' + esc(s.cover) + '</td><td>' + esc(s.freq) + '</td><td class="muted">' + (s.last ? '<span data-ago="' + s.last + '"></span>' : '—') + '</td><td>' + pill(READY[s.state][0], READY[s.state][1]) + '</td><td class="muted">' + esc(s.note) + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<p class="hint">' + ico('info') + '<span>商店報表和公開的「APP 趨勢」頁是同一份；營運數據和公開的「營運數據」頁是同一份。其餘的數字只有登入的管理者讀得到。' + (st.ok && st.unallocatedRevenue ? '另有 NT$' + esc(V.fmt('fix2', st.unallocatedRevenue)) + ' 的舊廣告收入對不到任何一款 APP，沒有算進各 APP 的數字。' : '') + '</span></p></section>';
+  }
+
+  // ---- 繪製 ----------------------------------------------------------------------
+  // Agent 動態（共用渲染器 shared/agents-constellation.js）：資料跟著 /data 一起來，這一頁不另外讀取
+  function viewAgents(el) {
+    if (window.HubAgents) disposeAgents = window.HubAgents.mount(el);
+    else el.innerHTML = '<section class="card"><p class="muted">Agent 動態的畫面沒有載入，請重新整理。</p></section>';
+  }
+  function viewTasks(el) {
+    if (window.HubTasks) disposeTasks = window.HubTasks.mount(el);
+    else el.innerHTML = '<section class="card"><p class="muted">目前無法顯示任務看板。</p></section>';
+  }
+  const VIEW = { overview: viewOverview, live: viewLive, agents: viewAgents, tasks: viewTasks, kpi: viewKpi, apps: viewApps, app: viewApp, alerts: viewAlerts, sources: viewSources, 'coop-admin': (el) => { if (window.HubCoopAdmin) window.HubCoopAdmin.mountView(el); } };
+  function focusKey() {
+    const a = document.activeElement;
+    if (!a || !(a.closest('#view') || a.closest('#filters'))) return null;
+    if (a.id) return '#' + a.id;
+    if (a.dataset && a.dataset.act) return '[data-act="' + a.dataset.act + '"]' + (a.dataset.v != null ? '[data-v="' + a.dataset.v + '"]' : '');
+    return null;
+  }
+  function render(soft, background) {
+    const el = $('#view'), fk = focusKey();
+    // #70: 重畫前記住正在打字的內容與游標，重畫後還原（草稿另存 localStorage，整頁刷新也在）。
+    const active = document.activeElement;
+    const typingState = fk && fk[0] === '#' && active && 'value' in active
+      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
+    const go = () => {
+      // A review can open during the delayed redraw.
+      if (background && isReviewingQa()) {
+        el.classList.remove('is-stale');
+        redrawOwed = true;
+        liveTick();
+        return;
+      }
+      disposeEclaw();
+      disposeEclaw = () => {};
+      disposeOperations();
+      disposeOperations = () => {};
+      disposeAgents();
+      disposeAgents = () => {};
+      disposeTasks();
+      disposeTasks = () => {};
+      disposeStrayReview();
+      disposeStrayReview = () => {};
+      V.destroyAll();
+      liveHooks.length = 0;
+      liveSeq++;
+      Object.keys(CH).forEach(k => delete CH[k]);
+      syncChrome();
+      el.classList.remove('is-stale');
+      VIEW[S.view](el);
+      tickAgo();
+      if (fk) { const f = $(fk); if (f) { f.focus({ preventScroll: true });
+        if (typingState && 'value' in f) {
+          if (f.value !== typingState.value) f.value = typingState.value;
+          try { f.setSelectionRange(typingState.start, typingState.end); } catch (_) {}
+        } } }
+    };
+    clearTimeout(render.t);
+    if (soft) { el.classList.add('is-stale'); render.t = setTimeout(go, 130); } else go();
+  }
+  function tickAgo() {
+    const t = Date.now();
+    $$('[data-ago]').forEach(el => { el.textContent = V.fAgo(t - +el.dataset.ago); });
+  }
+  // 讀到新的營運數據：只更新會變的數字，不重畫整頁
+  function liveTick() {
+    $('#nav').innerHTML = navHtml();
+    $('#side-apps').innerHTML = sideAppsHtml();
+    syncQuota();
+    liveHooks.forEach(fn => fn());
+    tickAgo();
+  }
+  const idle = () => Date.now() - lastInput > 20000 && $('#overlay').hidden && $('#pop').hidden && !$('.tc.is-pinned');
+
+  // ---- 狀態變更 ------------------------------------------------------------------
+  function setRange(v) { S.range = v; S.custom = null; store.set('range', v); closePop(); render(true); }
+  function setCustom(a, b) {
+    const from = D.idxOf(a), to = D.idxOf(b - 1) + 1;
+    if (to - from < 3) { toast('最少選 3 天'); return; }
+    S.custom = { from: from, to: to };
+    render(true);
+  }
+  function setCompare(v) { S.compare = v; store.set('compare', v); render(true); }
+  function toggleLive() {
+    S.live = !S.live;
+    syncLiveUi();
+    toast(S.live ? '繼續自動更新' : '已暫停自動更新，畫面停在現在的數字');
+    if (S.live) refreshLive();
+  }
+  function clearFilters() { S.apps.clear(); S.custom = null; render(true); }
+  const isDark = () => { const t = document.documentElement.getAttribute('data-theme'); return t ? t === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches; };
+  function applyTheme() {
+    if (S.theme !== 'auto') document.documentElement.setAttribute('data-theme', S.theme);
+    $('#theme-ico').setAttribute('href', isDark() ? '#i-sun' : '#i-moon');
+  }
+  function toggleTheme() { S.theme = isDark() ? 'light' : 'dark'; store.set('theme', S.theme); applyTheme(); }
+  // ---- 雙頁模式（看板 #132）------------------------------------------------------
+  // 沿用網頁板設定（portal/settings.html）的頁面模式：同一個 localStorage 鍵
+  // 'eclaw-view-mode'（'single'／'split'）、僅限桌面版 ≥1200px，窄螢幕藏開關且不啟用。
+  // 網頁板的雙頁是 workspace.html 兩個 iframe pane 並排；中樞頁同理在右邊加第二個
+  // 中樞 pane（?hubPane=split 防遞迴），左頁不重載、不重畫，捲動／草稿／焦點／分頁原樣保留。
+  const SPLIT_KEY = 'eclaw-view-mode';
+  const splitEmbedded = new URLSearchParams(location.search).get('hubPane') === 'split';
+  let splitWanted = false;
+  try { splitWanted = localStorage.getItem(SPLIT_KEY) === 'split'; } catch (e) { /* 存不了就單頁 */ }
+  const splitEligible = () => !splitEmbedded && window.innerWidth >= 1200;
+  function syncSplitUi() {
+    const b = $('#split-btn'); if (!b) return;
+    const on = document.body.classList.contains('hub-split');
+    b.setAttribute('aria-pressed', String(on));
+    b.setAttribute('aria-label', on ? '回到單頁模式' : '啟用雙頁面');
+    b.title = on ? '回到單頁模式（僅限桌面版 ≥1200px）' : '啟用雙頁面（僅限桌面版 ≥1200px）';
+  }
+  function applySplit(preserve) {
+    const y = window.scrollY;
+    const scrollers = preserve ? $$('.shell .side, .shell .commander-chat-list, .shell .task-board-column').map(el => [el, el.scrollTop]) : [];
+    const on = splitWanted && splitEligible();
+    let pane = $('#hub-split-pane');
+    if (on && !pane) {
+      pane = document.createElement('iframe');
+      pane.id = 'hub-split-pane'; pane.className = 'hub-split-pane'; pane.title = '管理中樞第二頁';
+      pane.src = location.pathname + '?hubPane=split' + location.hash;
+      $('.shell').after(pane);
+    }
+    if (!on && pane) pane.remove();
+    document.body.classList.toggle('hub-split', on);
+    document.body.classList.toggle('hub-embedded', splitEmbedded);
+    syncSplitUi();
+    if (preserve) { scrollers.forEach(([el, top]) => { el.scrollTop = top; }); window.scrollTo(0, y); }
+  }
+  function toggleSplit() {
+    if (!splitEligible()) return;
+    splitWanted = !document.body.classList.contains('hub-split');
+    try { localStorage.setItem(SPLIT_KEY, splitWanted ? 'split' : 'single'); } catch (e) { /* 存不了就不存 */ }
+    applySplit(true);
+  }
+  // 另一頁（或網頁板設定）改了模式／主題，這頁跟著換，不用重新整理
+  window.addEventListener('storage', e => {
+    if (e.key === SPLIT_KEY) { splitWanted = e.newValue === 'split'; applySplit(true); }
+    if (e.key === 'hub.theme' && e.newValue) { try { S.theme = JSON.parse(e.newValue); } catch (err) { return; } applyTheme(); }
+  });
+  // 看板 #498：離開一個 view 前記住它的捲動位置，返回（瀏覽器返回或點導覽）時
+  // 還原到原來的位置，不再一律跳回頂部。APP 頁以 app id 區分；沒去過的 view 從頂部開始。
+  const viewScroll = {};
+  const viewKey = () => S.view === 'app' ? 'app-' + S.app : S.view;
+  function go(name) { if (location.hash === '#' + name) { parseHash(); render(); } else location.hash = name; }
+  function parseHash() {
+    const h = (location.hash || '').replace(/^#/, ''), prev = S.view;
+    if (h.indexOf('app-') === 0 && D.APP[h.slice(4)]) { S.view = 'app'; S.app = h.slice(4); } else if (VIEWS.some(v => v[0] === h)) { S.view = h; S.app = null; } else { S.view = 'overview'; S.app = null; }
+    // Hank #239/#301: 每次由別頁進入警示頁，篩選回默認「觸發中」。只在跨頁進入時重置，
+    // 警示頁內手動切換與輪詢重繪不經 parseHash，不會被跳回。
+    if (S.view === 'alerts' && prev !== 'alerts') S.alertFilter = 'firing';
+  }
+
+  // ---- 浮層：選單、搜尋、說明 ---------------------------------------------------
+  function openPop(anchor, html, focus) {
+    const p = $('#pop');
+    if (!p.hidden && p.dataset.owner === anchor.id) { closePop(); return; }
+    p.innerHTML = html;
+    p.dataset.owner = anchor.id;
+    p.hidden = false;
+    const r = anchor.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+    p.style.maxHeight = Math.max(180, window.innerHeight - r.bottom - 16) + 'px';
+    p.style.left = Math.max(8, Math.min(r.left, vw - p.offsetWidth - 8)) + 'px';
+    p.style.top = r.bottom + 6 + 'px';
+    // 觸控裝置不自動聚焦：一聚焦鍵盤就彈出來，蓋住剛打開的選單（Hank 2026-11-13 手機上選單一開就收起來）
+    if (focus && !coarse()) { const f = p.querySelector('input'); if (f) f.focus(); }
+  }
+  const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+  function closePop() { const p = $('#pop'); if (p.hidden) return false; p.hidden = true; p.innerHTML = ''; p.dataset.owner = ''; return true; }
+  let lastFocus = null;
+  function openOverlay(html) {
+    const o = $('#overlay');
+    lastFocus = document.activeElement;
+    closePop();
+    o.innerHTML = html;
+    o.hidden = false;
+    const f = o.querySelector('input,button');
+    if (f) f.focus();
+  }
+  function closeOverlay() {
+    const o = $('#overlay');
+    if (o.hidden) return false;
+    o.hidden = true;
+    o.innerHTML = '';
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+    return true;
+  }
+  const PAL = { items: [], shown: [], idx: 0 };
+  function paletteItems() {
+    const items = [];
+    VIEWS.forEach(v => items.push({ g: '前往', t: v[1], k: v[0], ic: v[0], run: () => go(v[0]) }));
+    D.APPS.forEach(a => items.push({ g: 'APP', t: a.name, k: a.id + ' ' + a.short + ' ' + a.aliases + ' ' + a.cat, app: a, hint: a.cat, run: () => go('app-' + a.id) }));
+    Object.keys(M).filter(D.anyData).forEach(k => items.push({ g: '指標', t: '在總覽看「' + M[k].name + '」', k: k + ' ' + M[k].note, ic: 'kpi', run: () => { S.metric = k; S.breakdown = 'total'; go('overview'); } }));
+    RANGES.forEach((r, i) => items.push({ g: '操作', t: '時間範圍：' + r[2], k: 'range ' + r[0], ic: 'cal', hint: String(i + 1), run: () => setRange(r[0]) }));
+    items.push({ g: '操作', t: isDark() ? '切換成淺色' : '切換成深色', k: 'theme dark light 主題 深色 淺色', ic: isDark() ? 'sun' : 'moon', hint: 't', run: toggleTheme });
+    if (splitEligible()) items.push({ g: '操作', t: document.body.classList.contains('hub-split') ? '回到單頁模式' : '啟用雙頁面', k: 'split dual page 雙頁 單頁 頁面模式', ic: 'screen-plus', run: toggleSplit });
+    items.push({ g: '操作', t: S.compare ? '關閉「對比前一期」' : '開啟「對比前一期」', k: 'compare 比較', ic: 'flat', hint: 'c', run: () => setCompare(!S.compare) });
+    items.push({ g: '操作', t: S.live ? '暫停自動更新' : '繼續自動更新', k: 'pause live 即時 自動', ic: S.live ? 'pause' : 'play', hint: 'p', run: toggleLive });
+    items.push({ g: '操作', t: '現在就重新讀取資料', k: 'refresh reload 重新整理 更新', ic: 'live', hint: 'r', run: refreshAll });
+    items.push({ g: '操作', t: '清除所有篩選', k: 'clear reset filter 篩選', ic: 'x', run: clearFilters });
+    items.push({ g: '操作', t: '顯示鍵盤快速鍵', k: 'help shortcut keyboard 快速鍵', ic: 'key', hint: '?', run: openHelp });
+    items.push({ g: '操作', t: '回到公開的 APP 作品集', k: 'portfolio 作品集 首頁', ic: 'ext', run: () => { location.href = '/AiHankApps/'; } });
+    items.forEach(it => { it.s = (it.t + ' ' + it.k).toLowerCase(); });
+    return items;
+  }
+  function palRender(q) {
+    const toks = q.trim().toLowerCase().split(/\s+/).filter(Boolean), el = $('#pal-list');
+    let list = PAL.items.filter(it => toks.every(t => it.s.indexOf(t) >= 0));
+    if (toks.length) { const rk = it => { const p = it.t.toLowerCase().indexOf(toks[0]); return p === 0 ? 0 : p > 0 ? 1 : 2; }; list = list.map((it, i) => [rk(it), i, it]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]); }
+    PAL.shown = list.slice(0, 40);
+    PAL.idx = 0;
+    if (!PAL.shown.length) { el.innerHTML = '<p class="empty">找不到符合的項目。試試 APP 名稱，或「安裝」「收入」這類指標。</p>'; return; }
+    let g = null, h = '';
+    PAL.shown.forEach((it, i) => {
+      if (!toks.length && it.g !== g) { g = it.g; h += '<div class="pal-g">' + g + '</div>'; }
+      h += '<div class="pal-i' + (i === 0 ? ' is-on' : '') + '" role="option" aria-selected="' + (i === 0) + '" data-act="pal-run" data-v="' + i + '">' + (it.app ? appIco(it.app) : ico(it.ic || 'next')) + '<span>' + esc(it.t) + '</span><em>' + (it.hint && it.g === '操作' ? '<kbd>' + esc(it.hint) + '</kbd>' : esc(toks.length ? it.g : it.hint || '')) + '</em></div>';
+    });
+    el.innerHTML = h;
+  }
+  function palMove(d) {
+    const n = PAL.shown.length;
+    if (!n) return;
+    PAL.idx = (PAL.idx + d + n) % n;
+    $$('.pal-i').forEach((el, i) => { el.classList.toggle('is-on', i === PAL.idx); el.setAttribute('aria-selected', String(i === PAL.idx)); if (i === PAL.idx) el.scrollIntoView({ block: 'nearest' }); });
+  }
+  function palRun(i) { const it = PAL.shown[i]; if (!it) return; closeOverlay(); it.run(); }
+  function openPalette() {
+    PAL.items = paletteItems();
+    openOverlay('<div class="pal" role="dialog" aria-modal="true" aria-label="搜尋與指令"><div class="pal-in">' + ico('search') + '<input type="text" id="pal-q" data-bind="pal-q" placeholder="輸入 APP 名稱、指標或功能" autocomplete="off" spellcheck="false" aria-label="搜尋 APP、指標、功能"></div><div class="pal-list" id="pal-list" role="listbox" aria-label="結果"></div><div class="pal-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 選擇</span><span><kbd>Enter</kbd> 執行</span><span><kbd>Esc</kbd> 關閉</span></div></div>');
+    palRender('');
+  }
+  function openHelp() {
+    const rows = [
+      ['<kbd>' + MOD + '</kbd> <kbd>K</kbd> 或 <kbd>/</kbd>', '搜尋 APP、指標、功能'],
+      ['<kbd>g</kbd> 再按 <kbd>o</kbd> <kbd>l</kbd> <kbd>k</kbd> <kbd>a</kbd> <kbd>w</kbd> <kbd>s</kbd>', '前往總覽、即時監控、績效指標、APP、警示、資料來源'],
+      ['<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd>', '時間範圍：7 天、30 天、90 天、1 年'],
+      ['<kbd>c</kbd>', '開關「對比前一期」'], ['<kbd>p</kbd>', '暫停或繼續自動更新'], ['<kbd>r</kbd>', '現在就重新讀取資料'], ['<kbd>t</kbd>', '切換深色與淺色'],
+      ['<kbd>[</kbd> <kbd>]</kbd>', '在 APP 頁面換上一款、下一款'],
+      ['<kbd>←</kbd> <kbd>→</kbd>', '圖表取得焦點後逐格移動游標；<kbd>Enter</kbd> 釘住，<kbd>Esc</kbd> 取消'],
+      ['拖曳', '在走勢圖上選一段時間放大']
+    ];
+    openOverlay('<div class="pal help" role="dialog" aria-modal="true" aria-label="鍵盤快速鍵"><h2>鍵盤快速鍵</h2><dl>' + rows.map(r => '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>').join('') + '</dl><div><button type="button" class="btn" data-act="overlay-close">關閉</button></div></div>');
+  }
+
+  // ---- 事件 ----------------------------------------------------------------------
+  const soft = fn => v => { fn(v); render(true); };
+  const ACT = {
+    'palette': openPalette, 'help': openHelp, 'theme': toggleTheme, 'split-toggle': toggleSplit, 'live-toggle': toggleLive, 'overlay-close': closeOverlay, 'pop-close': closePop, 'retry': () => boot(),
+    'admin-info': (v, el) => openPop(el, '<div class="menu"><h3>只有管理者看得到</h3><p>這一頁和它讀的數字，都要用 EClaw 的管理者帳號登入才打得開；公開的作品集上，沒登入的人看不到入口。</p><p class="muted">數字是每次開啟時從後台讀出來的，不會存成檔案。</p><div class="menu-foot"><a class="btn-ghost" href="/AiHankApps/">回到作品集</a><a class="btn-ghost" href="/portal/dashboard.html">EClaw 控制台</a></div></div>'),
+    'pop-range': (v, el) => openPop(el, '<div class="menu" role="listbox" aria-label="時間範圍">' + RANGES.map((r, i) => '<button type="button" class="menu-row" role="option" aria-selected="' + (!S.custom && S.range === r[0]) + '" data-act="set-range" data-v="' + r[0] + '">' + ico('check', 'ck') + '<span>' + r[2] + '</span><em><kbd>' + (i + 1) + '</kbd></em></button>').join('') + '<div class="menu-foot">自訂範圍：在任何一張走勢圖上拖曳選取</div></div>'),
+    'pop-apps': (v, el) => openPop(el, '<div class="menu"><label class="field"><span class="sr-only">搜尋 APP</span>' + ico('search') + '<input type="search" id="f-apps-q" data-bind="apps-q" placeholder="搜尋 APP" autocomplete="off"></label><div class="menu-cats">' + D.CATS.map(c => '<button type="button" data-act="cat-pick" data-v="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div><div class="menu-list">' +
+      D.APPS.map(a => '<label class="menu-row" data-k="' + esc((a.name + ' ' + a.short + ' ' + a.aliases + ' ' + a.cat).toLowerCase()) + '"><input type="checkbox" id="fa-' + a.id + '" data-bind="app-check" value="' + a.id + '"' + (S.apps.has(a.id) ? ' checked' : '') + '>' + appIco(a) + '<span>' + esc(a.short) + '</span><em>' + esc(a.cat) + '</em></label>').join('') + '</div><div class="menu-foot"><button type="button" class="btn-ghost" data-act="apps-all">改回全部 APP</button><button type="button" class="btn is-primary" data-act="pop-close">完成</button></div></div>', true),
+    'pop-cols': (v, el) => openPop(el, '<div class="menu"><h3>顯示的欄位</h3>' + COLS.filter(c => !c.fixed).map(c => '<label class="menu-row"><input type="checkbox" id="col-' + c.k + '" data-bind="col" value="' + c.k + '"' + (colOn(c) ? ' checked' : '') + '><span>' + c.t + '</span></label>').join('') + '</div>'),
+    'set-range': setRange,
+    'clear-custom': soft(() => { S.custom = null; }),
+    'clear-filters': clearFilters,
+    'remove-app': soft(v => { S.apps.delete(v); }),
+    'toggle-app': soft(v => { if (S.apps.has(v)) S.apps.delete(v); else S.apps.add(v); V.tipHide(); }),
+    'apps-all': () => { S.apps.clear(); $$('#pop [data-bind="app-check"]').forEach(c => { c.checked = false; }); render(true); },
+    'cat-pick': v => { S.apps = new Set(D.APPS.filter(a => a.cat === v).map(a => a.id)); $$('#pop [data-bind="app-check"]').forEach(c => { c.checked = S.apps.has(c.value); }); render(true); },
+    'pick-metric': soft(v => { S.metric = v; }),
+    'breakdown': soft(v => { S.breakdown = v; }),
+    'ex-view': soft(v => { S.exView = v; }),
+    'rank-all': soft(() => { S.rankAll = !S.rankAll; }),
+    'vv-all': soft(() => { S.vvAll = !S.vvAll; }),
+    'sm-scale': soft(v => { S.smScale = v; }),
+    'copy-csv': v => { const c = CH[v]; if (c) copyText(c.csv ? c.csv() : V.csv(c.cfg), '已複製 CSV，可以直接貼到試算表'); else toast('這張圖目前沒有資料可以複製'); },
+    'win': v => { S.win = v; store.set('win', v); render(); },
+    'pick-kpi': soft(v => { S.kpi = v; }),
+    'kpi-view': soft(v => { S.kpiView = v; }),
+    'rev-view': soft(v => { S.revView = v; }),
+    'sort': v => { const c = COLS.find(x => x.k === v); S.sort = S.sort.key === v ? { key: v, dir: -S.sort.dir } : { key: v, dir: c.m || c.x ? -1 : 1 }; renderAppsTable(); const b = $('[data-act="sort"][data-v="' + v + '"]'); if (b) b.focus(); },
+    'kids-metric': v => kidsSwitch('kids-metric', v),
+    'kids-range': v => kidsSwitch('kids-range', v),
+    'density': v => { S.density = v; store.set('density', v); document.documentElement.setAttribute('data-density', v); $$('[data-act="density"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === v))); },
+    'open-app': v => go('app-' + v),
+    'al-filter': v => { S.alertFilter = v; render(); },
+    'al-ack': (v, el) => {
+      const plan = String(S.plans[v] || '').trim();
+      el.disabled = true;
+      D.ack(v, el.dataset.title || '', plan).then(() => { delete S.plans[v]; toast(plan ? '已確認，對策已送出；排程會讀到' : '已確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    },
+    'al-decision-reply': (v, el) => {
+      const answer = String(S.plans[el.dataset.ref] || '').trim();
+      if (!answer) { toast('先寫裁決回答'); return; }
+      el.disabled = true;
+      D.decisionReply(v, answer).then(() => { delete S.plans[el.dataset.ref]; toast('裁決已送出，已鏈結回任務卡'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    },
+    'al-unack': (v, el) => {
+      el.disabled = true;
+      D.unack(v).then(() => { toast('已取消確認'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    },
+    'pop-quota': (v, el) => { openPop(el, quotaPopHtml()); tickAgo(); },
+    'al-copy': v => copyText(v, '已複製通知 ID：' + v, '沒辦法自動複製，請直接選取通知 ID'),
+    'al-mute': (v, el) => {
+      const label = el.dataset.label || v;
+      if (!window.confirm('以後「' + label + '」這一類的警示會合併成一則資訊，不再個別提醒。\n之後可以在那一則按「取消略過」恢復。確定嗎？')) return;
+      el.disabled = true;
+      D.mute(v, label, el.dataset.ref).then(() => { toast('已略過這一類警示，合併成一則資訊'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    },
+    'al-unmute': (v, el) => {
+      el.disabled = true;
+      D.unmute(v).then(() => { toast('這一類警示恢復個別提醒'); return refreshData(true); }).catch(() => { el.disabled = false; toast('沒有存起來，請再試一次'); });
+    },
+    'pal-run': v => palRun(+v)
+  };
+  document.addEventListener('click', e => {
+    if (e.target.closest('[data-stop]')) return;
+    const el = e.target.closest('[data-act]');
+    if (el && ACT[el.dataset.act]) ACT[el.dataset.act](el.dataset.v, el, e);
+  });
+  document.addEventListener('pointerdown', e => {
+    lastInput = Date.now();
+    if (!e.target.closest('#pop') && !e.target.closest('[data-pop]')) closePop();
+    if (e.target.id === 'overlay') closeOverlay();
+  });
+  const BIND = {
+    'metric': el => { S.metric = el.value; render(true); },
+    'ret-app': el => { S.retApp = el.value; render(true); },
+    'compare': el => setCompare(el.checked),
+    'q': el => { S.q = el.value; renderAppsTable(); },
+    'cat': el => { S.cat = el.value; renderAppsTable(); },
+    'stage': el => { S.stage = el.value; renderAppsTable(); },
+    'col': el => { S.cols[el.value] = el.checked; store.set('cols', S.cols); renderAppsTable(); },
+    'app-check': el => { if (el.checked) S.apps.add(el.value); else S.apps.delete(el.value); render(true); },
+    'al-decision': el => { S.plans['decision-' + el.dataset.v] = el.value; },
+    'al-plan': el => { S.plans[el.dataset.v] = el.value; const b = el.closest('.al-ack') && el.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b) b.textContent = ACK_LABEL(el.value); },
+    'apps-q': el => { const q = el.value.trim().toLowerCase(); $$('#pop .menu-row[data-k]').forEach(r => { r.hidden = !!q && r.dataset.k.indexOf(q) < 0; }); },
+    'pal-q': el => palRender(el.value)
+  };
+  const onBind = e => { const el = e.target.closest('[data-bind]'); if (!el) return; const fn = BIND[el.dataset.bind]; if (!fn) return; const text = el.type === 'search' || el.type === 'text'; if ((e.type === 'input') === text) fn(el); };
+  document.addEventListener('input', onBind);
+  document.addEventListener('change', onBind);
+
+  let tipOwner = null;
+  const showTipFor = t => { tipOwner = t; V.tipLines(t.dataset.tip.split('\n'), t.getBoundingClientRect()); };
+  document.addEventListener('pointerover', e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (t && t !== tipOwner) showTipFor(t); });
+  document.addEventListener('pointerout', e => { if (tipOwner && !(e.relatedTarget && tipOwner.contains(e.relatedTarget))) { V.tipHide(); tipOwner = null; } });
+  document.addEventListener('focusin', e => { const t = e.target.closest && e.target.closest('[data-tip]'); if (t && t.matches(':focus-visible')) showTipFor(t); });
+  document.addEventListener('focusout', () => { if (tipOwner) { V.tipHide(); tipOwner = null; } });
+
+  let gWait = 0, started = false;
+  document.addEventListener('keydown', e => {
+    lastInput = Date.now();
+    if (!started) return;
+    const t = e.target, tag = (t.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!closeOverlay()) openPalette(); return; }
+    // 對策輸入框按 Enter 就送出；注音／拼音選字時的 Enter 不算
+    if (e.key === 'Enter' && t.dataset && t.dataset.bind === 'al-plan') { if (e.isComposing || e.keyCode === 229) return; e.preventDefault(); const b = t.closest('.al-ack') && t.closest('.al-ack').querySelector('[data-act="al-ack"]'); if (b && !b.disabled) b.click(); return; }
+    if (e.key === 'Escape') { if (closeOverlay() || closePop()) return; V.unpinAll(); return; }
+    if (t.id === 'pal-q') {
+      if (e.key === 'ArrowDown') { e.preventDefault(); palMove(1); } else if (e.key === 'ArrowUp') { e.preventDefault(); palMove(-1); } else if (e.key === 'Enter') { e.preventDefault(); palRun(PAL.idx); }
+      return;
+    }
+    if ((e.key === 'Enter' || e.key === ' ') && t.dataset && t.dataset.act && tag !== 'button' && tag !== 'a' && !typing) { e.preventDefault(); t.click(); return; }
+    if (typing || e.metaKey || e.ctrlKey || e.altKey || !$('#overlay').hidden) return;
+    if (Date.now() < gWait) {
+      gWait = 0;
+      const to = { o: 'overview', l: 'live', k: 'kpi', a: 'apps', w: 'alerts', s: 'sources' }[e.key];
+      if (to) { e.preventDefault(); go(to); }
+      return;
+    }
+    switch (e.key) {
+      case '/': e.preventDefault(); openPalette(); break;
+      case 'g': gWait = Date.now() + 1200; break;
+      case '?': openHelp(); break;
+      case 't': toggleTheme(); break;
+      case 'c': setCompare(!S.compare); break;
+      case 'p': toggleLive(); break;
+      case 'r': refreshAll(); break;
+      case '1': case '2': case '3': case '4': setRange(RANGES[+e.key - 1][0]); break;
+      case '[': case ']':
+        if (S.view === 'app') { const n = D.APPS.length, i = D.APPS.indexOf(D.APP[S.app]); go('app-' + D.APPS[(i + (e.key === ']' ? 1 : n - 1)) % n].id); }
+        break;
+    }
+  });
+  window.addEventListener('hashchange', () => {
+    if (!started) return;
+    viewScroll[viewKey()] = window.scrollY;
+    parseHash(); closePop(); closeOverlay(); render();
+    const y = viewScroll[viewKey()] || 0;
+    window.scrollTo(0, y);
+    // 非同步掛載的 view（看板）第一幀高度可能還不夠，再還原一次避免被夾到較小位置
+    if (y && window.requestAnimationFrame) window.requestAnimationFrame(() => { if (window.scrollY < y) window.scrollTo(0, y); });
+  });
+  // 只有寬度變了才關選單：手機鍵盤彈出只改高度，以前會把剛打開的選單關掉（選單裡有搜尋框時變成開了就關）
+  let lastWidth = window.innerWidth;
+  let lastSplitEligible = splitEligible();
+  window.addEventListener('resize', () => {
+    if (window.innerWidth === lastWidth) { const p = $('#pop'); if (!p.hidden) p.style.maxHeight = Math.max(180, window.innerHeight - p.getBoundingClientRect().top - 16) + 'px'; return; }
+    lastWidth = window.innerWidth;
+    closePop();
+    // 跨過 1200px 斷點才套用／收起雙頁：縮小不啟用（偏好保留），放大回來自動恢復
+    if (splitEligible() !== lastSplitEligible) { lastSplitEligible = splitEligible(); applySplit(true); }
+  });
+  window.addEventListener('scroll', () => { lastInput = Date.now(); }, { passive: true });
+  if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', applyTheme); }
+  if (window.MutationObserver) new MutationObserver(() => { $('#theme-ico').setAttribute('href', isDark() ? '#i-sun' : '#i-moon'); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  // ---- 讀取與自動更新 --------------------------------------------------------------
+  // 登入過期或權限被收回：不留著舊數字，直接說明並給登入的連結
+  function stop(error) {
+    started = false;
+    // 登入過期／權限被收回（身分失效）：草稿全清（含已開的輸入框），不留給下一位。
+    // 一般動作的 403 不走 stop()，不會誤清（#70）。
+    if (error && (error.status === 401 || error.status === 403) && window.HubDrafts) window.HubDrafts.clear();
+    V.destroyAll();
+    $('#filters').hidden = true;
+    $('#nav').innerHTML = '';
+    $('#side-apps').innerHTML = '';
+    const st = error && error.status;
+    $('#view').innerHTML = '<section class="card boot">' + (st === 401 ? '<h1>登入已經過期</h1><p>請重新登入 EClaw 的管理者帳號，登入後會回到這一頁。</p><p><a class="btn is-primary" href="' + LOGIN + '">重新登入</a></p>'
+      : st === 403 ? '<h1>這個帳號沒有管理者權限</h1><p>管理中樞只開放給 EClaw 管理者。</p><p><a class="btn" href="/AiHankApps/">回到 APP 作品集</a></p>'
+        : '<h1>資料暫時讀不到</h1><p>後台沒有回應，可能正在重新啟動。稍等一下再試。</p><p><button type="button" class="btn is-primary" data-act="retry">再試一次</button></p>') + '</section>';
+  }
+  // 保留正在審查的 GIF 和已展開的歷史批次。審查期間，Timehut 警示與即時數字仍原地更新。
+  // 浪浪地圖照片審核：放大看照片、勾選、送出中、選原因，或 10 分鐘內動過，背景都不重畫（hub-stray-map-review.js reviewing()）。
+  // #70: 正在任何輸入框打字（對話欄／看板留言／搜尋）時，背景刷新不重畫整頁，
+  // 不吃掉未送出內容、不搶焦點；重畫欠著，等離開輸入框後 30 秒計時再補。
+  const isTyping = () => { const a = document.activeElement;
+    return !!(a && a.closest && a.closest('#view') &&
+      (a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable ||
+       (a.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button'].includes(a.type)))); };
+  // Hank #309 (看板 #445): reading chat history scrolled up is also a
+  // do-not-redraw state — a background redraw remounts the chat and used
+  // to throw the reader back to the latest message. The redraw stays owed
+  // and the 30s timer retries once the reader is back near the bottom;
+  // chat polling itself still runs and only flags new arrivals.
+  const chatScrolledUp = () => { const el = $('.commander-chat-list');
+    return !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 80; };
+  const isReviewingQa = () => isTyping() || chatScrolledUp() || !!$('.task-drawer[open]') || !!$('#th-qa .qa-active, #th-qa .qa-completed[open]') || !!(window.HubStrayMapReview && window.HubStrayMapReview.reviewing());
+  const canRedrawInBackground = now => !isReviewingQa() && (now || idle());
+  const alertSig = () => D.ALERTS.map(a => a.ref).join('\n');
+  let liveRun = null, redrawOwed = false;
+  function settle(now) {
+    syncLiveUi();
+    if (redrawOwed && canRedrawInBackground(now)) { redrawOwed = false; render(true, true); } else liveTick();
+  }
+  function refreshLive(now) {
+    if (!started) return Promise.resolve();
+    if (!liveRun) {
+      const before = alertSig();
+      liveRun = D.refreshLive().then(() => { if (alertSig() !== before) redrawOwed = true; }).finally(() => { liveRun = null; });
+    }
+    return liveRun.then(() => settle(now));
+  }
+  let refreshing = false;
+  async function refreshData(force, now) {
+    if (!started || refreshing) return;
+    refreshing = true;
+    try {
+      await D.refreshData(!!force);
+      syncLiveUi();
+      const qa = $('#th-qa');
+      if (canRedrawInBackground(force || now)) {
+        redrawOwed = false;
+        render(true, true);
+      } else {
+        redrawOwed = true;
+        liveTick();
+        if (qa && window.HubQa) await window.HubQa.refresh(qa);
+      }
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) stop(error); else if (force) toast('重新讀取失敗，畫面上是上一次的數字');
+    } finally { refreshing = false; }
+  }
+  function refreshAll() { toast('重新讀取資料…'); refreshData(true); }
+  // 回到這一頁（切回分頁、電腦睡醒、網路恢復）：手上的資料如果已經放了一陣子，先重讀再畫。背景分頁與睡眠會停掉計時器，
+  // 有些情況不會有 visibilitychange，所以每 30 秒的計時也檢查一次。
+  const COPY_MAX = { ops: 90000, hub: 6 * 60000 };
+  function catchUp() {
+    if (document.hidden || !started || !S.live) return;
+    const t = Date.now();
+    if (t - D.hubAt > COPY_MAX.hub) refreshData(false, true);
+    else if (t - D.ops.at > COPY_MAX.ops) refreshLive(true).catch(() => {});
+  }
+  setInterval(() => { if (S.live && !document.hidden) refreshLive().catch(() => {}); }, 60000);
+  setInterval(() => { if (S.live && !document.hidden) refreshData(false); }, 5 * 60000);
+  setInterval(() => { tickAgo(); catchUp(); if (redrawOwed && started && canRedrawInBackground()) { redrawOwed = false; render(true, true); } }, 30000);
+  document.addEventListener('visibilitychange', catchUp);
+  window.addEventListener('pageshow', catchUp);
+  window.addEventListener('online', catchUp);
+  window.addEventListener('focus', catchUp);
+
+  async function boot() {
+    $('#view').innerHTML = '<section class="card boot" aria-busy="true"><h1>正在讀取各個後台的數字…</h1><p>商店報表、作品集流量、EClaw 主站與營運數據。</p></section>';
+    try {
+      await D.load();
+    } catch (error) { stop(error); return; }
+    started = true;
+    parseHash();
+    render();
+  }
+  // 看板 #121: show who is signed in when it is a passcode session (identity only, never the passcode).
+  fetch('/api/aihankapps/hub/passcode/me', { credentials: 'same-origin' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(me => {
+      if (!me || !me.identity) return;
+      const chip = $('#admin-chip span'); if (chip) chip.textContent = me.identity;
+      const out = $('#passcode-logout');
+      if (out) {
+        out.hidden = false;
+        out.addEventListener('click', async () => {
+          try { await fetch('/api/aihankapps/hub/passcode/logout', { method: 'POST', credentials: 'same-origin' }); } catch (_) { /* still leave */ }
+          location.href = '/AiHankApps/hub/login';
+        });
+      }
+    })
+    .catch(() => {});
+  document.documentElement.setAttribute('data-density', S.density);
+  $('#kbd-hint').textContent = MOD === '⌘' ? '⌘K' : 'Ctrl K';
+  applyTheme();
+  applySplit(false);
+  boot();
+})();
+
+/* #293 ux helpers: loaded dynamically so index.html script/style lists stay stable */
+(function () {
+  var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hub-ux293.css'; document.head.appendChild(l);
+  var s = document.createElement('script'); s.src = 'hub-ux293.js'; document.body.appendChild(s);
+})();

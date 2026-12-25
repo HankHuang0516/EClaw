@@ -7,7 +7,7 @@
     <title data-i18n="sc_title">EClawbot - Chat</title>
     <meta name="description" content="Chat with an EClawbot entity">
     <meta name="robots" content="index, follow">
-    <link rel="icon" type="image/png" href="assets/favicon-32.png">
+    <link rel="icon" type="image/png" href="/portal/assets/favicon-32.png">
     <link rel="stylesheet" href="/portal/shared/style.css">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
@@ -49,7 +49,7 @@
         .share-meta-label { font-size: 13px; font-weight: 700; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .share-meta-status { margin-top: 2px; font-size: 12px; line-height: 1.35; color: var(--text-secondary); overflow-wrap: anywhere; }
         .share-meta-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-        .copy-share-btn { min-height: 32px; padding: 7px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-pill); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
+        .copy-share-btn { min-height: 56px; padding: 7px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-pill); background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; cursor: pointer; }
         .copy-share-btn:hover { border-color: var(--primary); color: var(--primary); }
         .copy-share-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -229,8 +229,7 @@
             <div class="avatar" id="entityAvatar"></div>
             <div class="info">
                 <div class="name" id="entityName" data-i18n="sc_loading">Loading...</div>
-                <div class="code" id="entityCode"></div>
-                <div class="desc" id="entityDesc"></div>
+                                <div class="desc" id="entityDesc"></div>
             </div>
             <span class="badge badge-offline" id="entityBadge" data-i18n="sc_offline">offline</span>
         </div>
@@ -242,7 +241,7 @@
                 <div class="share-meta-status" id="shareStatusText" data-i18n="sc_loading">Loading...</div>
             </div>
             <div class="share-meta-actions">
-                <button type="button" class="copy-share-btn" id="copyShareLinkBtn" onclick="copyShareLink()" aria-label="Copy share chat link" data-i18n="sc_copy" disabled>Copy</button>
+                <button type="button" class="copy-share-btn" id="copyShareLinkBtn" onclick="copyShareLink()" aria-label="Copy share chat link" data-i18n="sc_copy" disabled>Copy link</button>
             </div>
         </div>
 
@@ -267,7 +266,7 @@
 
         <!-- Viral CTA: Create your own Bot -->
         <div class="proxy-cta">
-            <div class="proxy-cta-text" data-i18n="sc_cta_create_bot">Like this bot? Create your own — it's free!</div>
+            <div class="proxy-cta-text" data-i18n="sc_cta_create_bot">Like this bot? Sign up free, connect your own and start chatting.</div>
             <a class="proxy-cta-btn" href="#" onclick="beaconCta('share-chat-register-cta'); showRegisterMode(); return false;" data-i18n="sc_cta_create_bot_btn">Create your own Bot</a>
         </div>
 
@@ -411,13 +410,29 @@
         </div>
     </div>
 
-    <!-- Debug panel -->
+    <!-- Debug panel: hidden from visitors, shown only with ?debug=1 -->
     <div class="debug-panel" id="debugPanel"></div>
-    <button class="debug-toggle" id="debugToggle" onclick="toggleDebug()">DEBUG</button>
+    <button class="debug-toggle" id="debugToggle" onclick="toggleDebug()" hidden>DEBUG</button>
 
     <script src="/portal/shared/entity-utils.js"></script>
     <script src="/shared/r2-link-render.js"></script>
     <script src="/shared/i18n.js"></script>
+    <script>
+    // Board #1014: the copy button copies the share link, so label it that way in
+    // every locale. shared/i18n.js is 8.4 MB and cannot be pushed through the
+    // connector (HTTP 413), so patch the loaded table before DOMContentLoaded apply.
+    (() => {
+      const copyLink = { en: 'Copy link', zh: '複製連結', 'zh-CN': '复制链接', ja: 'リンクをコピー',
+        ko: '링크 복사', th: 'คัดลอกลิงก์', vi: 'Sao chép liên kết', id: 'Salin tautan',
+        fr: 'Copier le lien', es: 'Copiar enlace', de: 'Link kopieren', pt: 'Copiar link',
+        ms: 'salin pautan', hi: 'लिंक कॉपी करें', ar: 'نسخ الرابط' };
+      if (typeof TRANSLATIONS !== 'undefined') {
+        for (const [lang, text] of Object.entries(copyLink)) {
+          if (TRANSLATIONS[lang]) TRANSLATIONS[lang].sc_copy = text;
+        }
+      }
+    })();
+    </script>
     <script src="/shared/telemetry.js"></script>
     <script src="/js/growth-tracking.js"></script>
     <script>
@@ -439,6 +454,9 @@
             panel.scrollTop = panel.scrollHeight;
         }
     }
+    if (new URLSearchParams(window.location.search).get('debug') === '1') {
+        document.getElementById('debugToggle').hidden = false;
+    }
     function toggleDebug() {
         const panel = document.getElementById('debugPanel');
         panel.classList.toggle('visible');
@@ -449,6 +467,10 @@
         el.textContent = msg;
         document.body.appendChild(el);
         setTimeout(() => el.remove(), 3200);
+    }
+
+    function isPublicBlockedAvatar(url) {
+        return typeof isCommunitySpriteAvatar === 'function' && isCommunitySpriteAvatar(url);
     }
 
     // i18n helper
@@ -620,7 +642,7 @@
                 'offers':{'@type':'Offer','price':'0','priceCurrency':'USD'},
                 'author':{'@type':'Person','name':targetEntity.name||targetCode},
                 'url':'https://eclawbot.com/c/'+targetCode,
-                'image':(function(){var p=targetEntity.petdxAvatarUrl;var a=targetEntity.avatar;var abs=function(u){if(typeof u!=='string')return null;if(/^https?:\/\//.test(u))return u;if(u.charAt(0)==='/')return 'https://eclawbot.com'+u;return null;};return abs(p)||abs(a)||undefined;})(),
+                'image':(function(){var p=targetEntity.petdxAvatarUrl;var a=targetEntity.avatar;var abs=function(u){if(typeof u!=='string'||isPublicBlockedAvatar(u))return null;if(/^https?:\/\//.test(u))return u;if(u.charAt(0)==='/')return 'https://eclawbot.com'+u;return null;};return abs(p)||abs(a)||undefined;})(),
                 'keywords':ac.tags?ac.tags.join(', '):undefined,
               };
               jsonldEl.textContent=JSON.stringify(jsonld);
@@ -663,7 +685,9 @@
         // the 夥伴 appearance. Prefer it over the static emoji/upload, then route
         // through renderAvatarHtml for consistent markup (no entityId → image /
         // emoji ladder, never a yellow box).
-        const petdx = (typeof e.petdxAvatarUrl === 'string' && e.petdxAvatarUrl) ? e.petdxAvatarUrl : null;
+        // Art from the community sprite library may be someone else's character,
+        // so public pages fall through to the bot's own emoji/upload instead.
+        const petdx = (typeof e.petdxAvatarUrl === 'string' && e.petdxAvatarUrl && !isPublicBlockedAvatar(e.petdxAvatarUrl)) ? e.petdxAvatarUrl : null;
         const avatar = petdx || e.avatar || (e.character === 'PIG' ? '\u{1F437}' : '\u{1F99E}');
         if (typeof renderAvatarHtml === 'function') {
             avatarEl.innerHTML = renderAvatarHtml(avatar, 48);
@@ -677,8 +701,7 @@
             avatarEl.textContent = avatar;
         }
         document.getElementById('entityName').textContent = e.name || e.publicCode;
-        document.getElementById('entityCode').textContent = e.publicCode;
-        const badge = document.getElementById('entityBadge');
+                const badge = document.getElementById('entityBadge');
         const isOnline = e.state && e.state !== 'SLEEPING';
         badge.textContent = isOnline ? t('sc_online', 'online') : t('sc_offline', 'offline');
         badge.className = `badge ${isOnline ? 'badge-online' : 'badge-offline'}`;

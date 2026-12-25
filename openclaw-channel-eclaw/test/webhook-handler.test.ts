@@ -55,6 +55,45 @@ describe('createWebhookHandler', () => {
     expect(dispatchReplyWithBufferedBlockDispatcher).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['deviceId is missing', { entityId: 2, text: 'hi' }],
+    ['entityId is missing', { deviceId: 'device-1', text: 'hi' }],
+    ['entityId is null', { deviceId: 'device-1', entityId: null, text: 'hi' }],
+    ['the body is empty', undefined],
+  ])('acks but does not dispatch when %s', async (_label, body) => {
+    const finalizeInboundContext = vi.fn();
+    const dispatchReplyWithBufferedBlockDispatcher = vi.fn();
+    setPluginRuntime({
+      channel: { reply: { finalizeInboundContext, dispatchReplyWithBufferedBlockDispatcher } },
+    });
+    const client = { sendMessage: vi.fn().mockResolvedValue({ success: true }) };
+    setClient('default', client as any);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const handler = createWebhookHandler('token', 'default', {});
+    const res = { writeHead: vi.fn(), end: vi.fn() };
+    await handler({ method: 'POST', body }, res);
+
+    expect(res.writeHead).toHaveBeenCalledWith(200, { 'Content-Type': 'application/json' });
+    expect(finalizeInboundContext).not.toHaveBeenCalled();
+    expect(dispatchReplyWithBufferedBlockDispatcher).not.toHaveBeenCalled();
+    expect(client.sendMessage).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Rejected webhook: missing deviceId or entityId'));
+    warn.mockRestore();
+  });
+
+  it('still handles entity 0 (falsy but valid)', async () => {
+    vi.useFakeTimers();
+    const client = { sendMessage: vi.fn().mockResolvedValue({ success: true }) };
+    setClient('default', client as any);
+    setPluginRuntime({ channel: { reply: { finalizeInboundContext: vi.fn(), dispatchReplyWithBufferedBlockDispatcher: vi.fn() } } });
+    const handler = createWebhookHandler('token', 'default', {});
+    const promise = handler({ method: 'POST', body: { deviceId: 'device-1', entityId: 0, text: 'ECLAW_HEALTHCHECK n0' } }, { writeHead: vi.fn(), end: vi.fn() });
+    await vi.advanceTimersByTimeAsync(3000);
+    await promise;
+    expect(client.sendMessage).toHaveBeenCalledWith('ACK n0', 'IDLE');
+  });
+
   it('can ack kanban notifications without occupying the model reply path', async () => {
     process.env.ECLAW_SUPPRESS_KANBAN_NOTIFICATIONS = '1';
     const dispatchReplyWithBufferedBlockDispatcher = vi.fn();
