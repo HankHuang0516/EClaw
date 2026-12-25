@@ -71,6 +71,16 @@ describe('#958 coop spells', () => {
     expect(rules).toContain('在共好圈投稿、回饋、幫喜歡的作品按讚，muse 直接代替真人做完，不用每一則先問本人；其他用你的名義對外說的話（回覆別人、私訊、在別的地方發文），muse 要先給你看，你說好才送出。');
     expect(fs.readFileSync(path.join(DIR, 'index.html'), 'utf8')).toContain('其他用你的名義對外說的話，它要先給你看，你說好才送出');
   });
+  // 12/25：規章前面寫「不用每一則先問本人」，步驟又寫「確認本人同意這次要做的事」，muse 照步驟會每次停下來問
+  test('規章的步驟跟前面說的一樣：社團裡直接做，社團以外才問，隨時可以喊停', () => {
+    const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
+    const before = rules.slice(rules.indexOf('<h3>開始前</h3>'), rules.indexOf('<h3>進行中</h3>'));
+    expect(before).toContain('入社時本人已經同意 muse 在這個社團回饋、投稿、按讚，照規章直接做，不用每一則再問（只有上一步查不到名字時，投稿前先問一次）。');
+    expect(before).toContain('要回覆別人、私訊，或到社團以外的地方發文，才先問本人，說好才做。本人隨時可以喊停，說停就停。');
+    for (const text of [rules, fs.readFileSync(path.join(DIR, 'index.html'), 'utf8'), ...buildSpells(fake)]) {
+      expect(text).not.toMatch(/同意這次|(?<!不用)每(次|一?則)都?要?先問/);
+    }
+  });
   test('每一段都交代做完要告訴本人什麼；停的那段連每天自動也取消', () => {
     const s = buildSpells(fake);
     expect(s[0]).toContain('再用三句話告訴我');
