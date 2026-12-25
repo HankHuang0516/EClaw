@@ -83,15 +83,22 @@ function _refreshDeviceSecret() {
 window._refreshDeviceSecret = _refreshDeviceSecret;
 
 // Going back can bring a page back from memory exactly as it was left. When someone
-// else signed in meanwhile, it still shows the previous person: load it again.
+// else signed in meanwhile, it still shows the previous person: load it again, without
+// the login the app may have put in the address. Signed out meanwhile: login page.
 if (typeof window.addEventListener === 'function') {
     window.addEventListener('pageshow', (event) => {
         if (!event.persisted || !currentUser) return;
         apiCall('GET', '/api/auth/me', null, { skip401Redirect: true })
             .then((data) => {
-                if (data && data.user && data.user.deviceId !== currentUser.deviceId) window.location.reload();
+                if (!data || !data.user || data.user.deviceId === currentUser.deviceId) return;
+                const address = new URL(window.location.href);
+                ['deviceId', 'deviceSecret', 'authToken'].forEach((key) => address.searchParams.delete(key));
+                window.history.replaceState(window.history.state, '', address.toString());
+                window.location.reload();
             })
-            .catch(() => { /* offline or signed out: the page handles that itself */ });
+            .catch((err) => { // offline: the page stays
+                if (err && err.status === 401) window.location.replace(loginPageUrl(err.reason || 'no_token'));
+            });
     });
 }
 
