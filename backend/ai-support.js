@@ -7,6 +7,7 @@ const express = require('express');
 const safeEqual = require('./safe-equal');
 const { sanitizeProxyResponse } = require('./ai-support-sanitize');
 const createMuseLane = require('./ai-helper-muse');
+const { REPLY_MAX } = require('./ai-helper-muse-text');
 
 // Lazy-load Anthropic client (only when ANTHROPIC_API_KEY is set)
 let _anthropicClient = null;
@@ -127,7 +128,8 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
     // ── Assistant answered by an outside agent (ai-helper-muse.js, off by default) ──
     // While it is on, the proxy is only the spare: one plain question, one plain answer.
-    const SPARE_NOTE = '[Note from EClawbot: you cannot record issues or feedback here and must not say you did. To report a problem, tell the person to open Settings and choose Feedback (「設定」→「意見回饋」).]';
+    const SPARE_NOTE = '[Note from EClawbot: you cannot record issues or feedback here and must not say you did. To report a problem, tell the person to open Settings and choose Feedback (「設定」→「意見回饋」). ' +
+        `Answer in at most ${REPLY_MAX} characters. The only addresses you may write are https://eclawbot.com/… .]`;
     const museLane = createMuseLane({
         pool: chatPool,
         fallbackReady: () => !!(process.env.CLAUDE_CLI_PROXY_URL && process.env.SUPPORT_API_KEY),

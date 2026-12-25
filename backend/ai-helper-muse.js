@@ -24,10 +24,10 @@
 const crypto = require('crypto');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
-const { prepareQuestion, buildPrompt, checkReply, texts, feedbackLine } = require('./ai-helper-muse-text');
+const { prepareQuestion, buildPrompt, checkReply, shorten, texts, feedbackLine } = require('./ai-helper-muse-text');
 
 const FALLBACK_AFTER_MS = 60_000, LIVE_MS = 130_000, LEASE_MS = 100_000, FALLBACK_STUCK_MS = 180_000;
-const DAY_MS = 86_400_000, KEEP_DAYS = 40, MAX_TRIES = 3, PENDING_CACHE_MS = 2_000, EXCERPT = 40;
+const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, KEEP_DAYS = 40, MAX_TRIES = 3, PENDING_CACHE_MS = 2_000, EXCERPT = 40;
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const sha = value => crypto.createHash('sha256').update(String(value)).digest();
 const same = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
@@ -181,9 +181,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     async function runFallback(job) {
         let reply = null;
         try {
-            const text = await askFallback({ question: job.question, history: JSON.parse(job.history || '[]'), page: job.page });
+            const answer = await askFallback({ question: job.question, history: JSON.parse(job.history || '[]'), page: job.page });
+            const text = typeof answer === 'string' ? shorten(answer) : answer;
             const reason = checkReply(text);
-            if (reason) log('warn', `fallback answer not used (${reason})`); else reply = text.trim();
+            if (reason) log('warn', `fallback answer not used (${reason})`); else reply = text;
         } catch (error) { log('warn', `fallback failed: ${String(error && error.message).slice(0, 120)}`); }
         await finish(job.job_id, reply ? 'fallback' : 'none', reply || apology(job), `status = 'fallback'`);
     }
@@ -230,13 +231,15 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         ticking = ticking || tick().catch(report).finally(() => { ticking = null; });
         return ticking;
     }
-    /** Once at start. Switched off while questions were waiting: hand them to the fallback instead of losing them. */
+    /** At start and every hour, switched on or off: what is over its time is erased even when nobody asks anything.
+     *  Switched off while questions were waiting: they go to the fallback instead of being lost. */
     async function start() {
-        if (active()) return init();
         const drain = async () => {
             const table = await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_name = 'ai_helper_muse_jobs'`);
             if (table.rows.length) await tick();
         };
+        setInterval(() => drain().catch(report), HOUR_MS).unref();
+        if (active()) return init();
         setTimeout(() => drain().catch(report), 120_000).unref();
         return drain();
     }
@@ -246,16 +249,22 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     const fail = (res, code, error, extra = {}) => res.status(code).json({ success: false, error, ...extra });
     const broken = (res, error) => { report(error); return fail(res, 503, 'unavailable'); };
     router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-    const agentOnly = (req, res, next) => {
+    const fromAgent = req => {
         const match = /^Bearer (\S+)$/i.exec(String(req.get('Authorization') || '').trim());
-        if (!active() || !match || !isAgent(match[1], env)) return fail(res, 403, 'forbidden');
+        if (!active() || !match || !isAgent(match[1], env)) return false;
+        lastPoll = now();
+        return true;
+    };
+    const agentOnly = (req, res, next) => {
+        if (!fromAgent(req)) return fail(res, 403, 'forbidden');
         next();
     };
 
-    // No credential on purpose (a wake-up check cannot hold one), so it says yes or no and nothing else.
+    // No credential needed (a wake-up check cannot hold one), so it says yes or no and nothing else. "Last checked" on the
+    // administrator's page is only moved by a call that carries the agent's.
     router.get('/pending', async (req, res) => {
         if (!active()) return res.json({ pending: false });
-        lastPoll = now();
+        fromAgent(req);
         if (now() - pendingCache.at >= PENDING_CACHE_MS) {
             try {
                 await init();

@@ -226,6 +226,17 @@ describe('who may do what', () => {
         await answer((await next()).body);
         expect(await poll(sent.requestId, 'other')).toMatchObject({ success: false });
     });
+    test('"last checked" moves only for the agent itself', async () => {
+        await boot(ON);
+        admin = true;
+        const last = async () => (await request(app).get('/api/ai-helper/muse/stats')).body.agentLastCheckedAt;
+        const pending = key => request(app).get('/api/ai-helper/muse/pending').set(key ? { Authorization: 'Bearer ' + key } : {});
+        for (const key of ['', 'wrong-key-wrong-key-wrong-key-wrong-key']) expect((await pending(key)).body).toEqual({ pending: false });
+        await next('wrong-key-wrong-key-wrong-key-wrong-key');
+        expect(await last()).toBeNull();
+        expect((await pending(KEY)).body).toEqual({ pending: false });
+        expect(await last()).not.toBeNull();
+    });
     test('the counts are for the administrator and hold no text', async () => {
         await boot(ON);
         await submit({ message: '只有我知道的問題' });
@@ -345,6 +356,16 @@ describe('nobody answers in time', () => {
         await pass(61_000);
         expect((await answered(sent.requestId)).response).toMatch(/^抱歉/);
     });
+    test('a fallback answer over the limit is shortened, not thrown away; it is told the limit', async () => {
+        await boot(ON);
+        proxySays('這是一句說明。'.repeat(400));
+        const sent = await submit();
+        await pass(61_000);
+        const { response } = await answered(sent.requestId);
+        expect(response).toMatch(/^這是一句說明。[\s\S]*說明。…$/);
+        expect(response.length).toBeLessThanOrEqual(text.REPLY_MAX);
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body).message).toContain(`at most ${text.REPLY_MAX} characters`);
+    });
     test('the fallback fails too: an apology with the feedback entry, not a stuck screen', async () => {
         await boot(ON);
         const sent = await submit();
@@ -398,6 +419,38 @@ describe('nobody answers in time', () => {
         jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
         await module_.museLane.tick();
         expect((await pool.query('SELECT question, reply, delivered FROM ai_helper_muse_jobs')).rows).toEqual([{ question: null, reply: null, delivered: 'unseen' }]);
+    });
+});
+
+describe('kept no longer than needed', () => {
+    const hourly = () => timers.mock.calls.filter(([, ms]) => ms === 3_600_000).pop()[0];
+    test('the clean-up also runs every hour with nobody asking, and after the assistant queue is switched off', async () => {
+        for (const later of [{}, { ...ON, AI_HELPER_FALLBACK: 'off' }]) {
+            await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
+            const sent = await submit();
+            await pass(131_000);
+            await poll(sent.requestId);
+            await answer((await next()).body);
+            await boot(later);
+            await pass(86_400_000);
+            const clock = jest.spyOn(Date, 'now');
+            clock.mockReturnValue(Date.now() + 3_600_000);
+            hourly()();
+            await settle();
+            expect((await pool.query('SELECT question, reply FROM ai_helper_muse_jobs')).rows).toEqual([{ question: null, reply: null }]);
+            await pass(40 * 86_400_000);
+            clock.mockReturnValue(Date.now() + 3_600_000);
+            hourly()();
+            await settle();
+            expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toEqual([]);
+            clock.mockRestore();
+        }
+    });
+    test('never switched on: the hourly run creates nothing', async () => {
+        await boot();
+        hourly()();
+        await settle();
+        expect((await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_name = 'ai_helper_muse_jobs'`)).rows).toEqual([]);
     });
 });
 
