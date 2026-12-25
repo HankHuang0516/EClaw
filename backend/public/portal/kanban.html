@@ -1148,16 +1148,14 @@
         <div class="kb-message-modal-backdrop" onclick="closeMessageModal()"></div>
         <div class="kb-message-modal-content">
             <div class="kb-message-modal-header">
-                <h3 id="messageModalTitle">Card Messages</h3>
-                <button class="kb-message-modal-close" onclick="closeMessageModal()">&times;</button>
+                <h3 id="messageModalTitle"></h3>
+                <button class="kb-message-modal-close" onclick="closeMessageModal()" data-i18n-aria-label="chat_webhook_close">&times;</button>
             </div>
             <div class="kb-message-modal-body">
-                <div class="kb-message-list" id="messageList">
-                    <div class="kb-message-loading">Loading messages...</div>
-                </div>
+                <div class="kb-message-list" id="messageList"></div>
             </div>
             <div class="kb-message-modal-footer">
-                <button class="btn btn-secondary" onclick="closeMessageModal()">Close</button>
+                <button class="btn btn-ghost" onclick="closeMessageModal()" data-i18n="chat_webhook_close">Close</button>
             </div>
         </div>
     </div>
@@ -1896,11 +1894,10 @@
 
             // Find card title for modal header
             const card = allCards.find(c => c.id === cardId);
-            const cardTitle = card ? card.title : 'Unknown Card';
-            titleEl.textContent = `Messages - ${cardTitle}`;
+            titleEl.textContent = card ? card.title : i18n.t('common_unknown');
 
             // Show modal with loading state
-            listEl.innerHTML = '<div class="kb-message-loading">Loading messages...</div>';
+            listEl.innerHTML = `<div class="kb-message-loading">${escapeHtml(i18n.t('common_loading'))}</div>`;
             modal.style.display = 'block';
 
             try {
@@ -1909,7 +1906,7 @@
                 renderMessageList(data.messages, data.timeWindow);
             } catch (err) {
                 console.error('[Kanban] Load messages error:', err);
-                listEl.innerHTML = `<div class="kb-message-error">Failed to load messages: ${escapeHtml(err.message)}</div>`;
+                listEl.innerHTML = `<div class="kb-message-error">${escapeHtml(i18n.t('mp_load_error'))}</div>`;
             }
         }
 
@@ -1919,12 +1916,14 @@
             modal.style.display = 'none';
         }
 
+        const MESSAGE_KINDS = { chat: 'chat_title', comment: 'kb_tab_comments', notification: 'notif_title' };
+
         // Render the list of messages in the modal
         function renderMessageList(messages, timeWindow) {
             const listEl = document.getElementById('messageList');
 
             if (!messages || messages.length === 0) {
-                listEl.innerHTML = '<div class="kb-message-empty">No messages found for this card</div>';
+                listEl.innerHTML = `<div class="kb-message-empty">${escapeHtml(i18n.t('chat_empty'))}</div>`;
                 return;
             }
 
@@ -1935,7 +1934,7 @@
                     <div class="kb-message-item ${msg.type}">
                         <div class="kb-message-meta">
                             <span class="kb-message-sender">${escapeHtml(senderName)}</span>
-                            <span class="kb-message-type-badge ${msg.type}">${msg.type}</span>
+                            <span class="kb-message-type-badge ${msg.type}">${escapeHtml(i18n.t(MESSAGE_KINDS[msg.type]))}</span>
                             <span class="kb-message-timestamp">${timestamp}</span>
                         </div>
                         <div class="kb-message-content">${escapeHtml(msg.content)}</div>
@@ -1948,13 +1947,13 @@
 
         // Helper to get display name for message sender
         function getSenderDisplayName(sender) {
-            if (sender.isUser) return 'User';
-            if (sender.isSystem) return 'System';
-            if (sender.entityId) {
+            if (sender.isUser) return i18n.t('chat_reply_you');
+            if (sender.isSystem) return 'EClawbot';
+            if (sender.entityId != null) {
                 const name = typeof getEntityDisplayName === 'function' ? getEntityDisplayName(sender.entityId) : null;
                 return name || `Entity #${sender.entityId}`;
             }
-            return 'Unknown';
+            return i18n.t('common_unknown');
         }
 
         // ── Dependency Chain Functions ──
