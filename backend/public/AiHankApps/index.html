@@ -526,7 +526,7 @@
   </style>
     <link rel="icon" type="image/png" href="favicon.png?v=20260823-5">
     <link rel="stylesheet" href="community-v5.css?v=itch-links-20261022">
-    <link rel="stylesheet" href="gift-sidebar.css?v=float-20261225b">
+    <link rel="stylesheet" href="gift-sidebar.css?v=float-20261225-rtl1069">
 <script>
 /* #1069 i18n boot: decide language before first paint so non-zh-Hant readers
    (including zh-CN) never see a flash of Traditional Chinese. The page stays
@@ -1110,6 +1110,27 @@
 
       // #1069 i18n：作品集外框與共好圈卡走 CoopI18n.t（各 App 說明另外處理，未譯字串維持繁中）
       const T1069 = (s) => (window.CoopI18n ? window.CoopI18n.t(s) : s);
+      // #1069: dynamic card links carry the current language at creation
+      // time. syncLinks() alone is not enough: coop-lang-change, search
+      // and filtering all rebuild the grid afterwards and would replace
+      // the synced links with lang-less ones.
+      function currentLang1069() {
+        try {
+          if (window.CoopI18n && window.CoopI18n.lang) return window.CoopI18n.lang;
+          const q = new URLSearchParams(location.search).get('lang');
+          if (q) return q;
+          return localStorage.getItem('coop-lang') || 'zh-Hant';
+        } catch (e) { return 'zh-Hant'; }
+      }
+      function withCurrentLang(raw) {
+        try {
+          const url = new URL(raw, location.href);
+          if (url.origin !== location.origin && url.hostname !== 'eclawbot.com') return raw;
+          if (!/^\/AiHankApps\/(coop-leaderboard\/(rules\/)?)?$/.test(url.pathname)) return raw;
+          url.searchParams.set('lang', currentLang1069());
+          return url.origin === location.origin ? url.pathname + url.search + url.hash : url.href;
+        } catch (e) { return raw; }
+      }
       const grid = document.getElementById('appGrid');
       const emptyState = document.getElementById('emptyState');
       // 頁尾日期取資料核對日與本頁修訂日較新者（#1037：只看核對日會停在 12/24，看起來像沒維護）
@@ -1263,7 +1284,7 @@
         if (url.protocol !== 'https:') return null;
         const link = document.createElement('a');
         link.className = 'guide-link web-link';
-        link.href = url.href;
+        link.href = (typeof withCurrentLang === 'function' ? withCurrentLang : (u) => u)(url.href);
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
         link.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('開啟網頁版');
@@ -1350,7 +1371,7 @@
           if (app.communityId === 'coop-leaderboard') {
             const rulesLink = document.createElement('a');
             rulesLink.className = 'guide-link coop-rules-link';
-            rulesLink.href = 'coop-leaderboard/rules/';
+            rulesLink.href = (typeof withCurrentLang === 'function' ? withCurrentLang : (u) => u)('coop-leaderboard/rules/');
             rulesLink.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)('先看規章');
             rulesLink.setAttribute('aria-label', (typeof T1069 === 'function' ? T1069 : (s) => s)('Muse 共好圈：先看規章'));
             actions.appendChild(rulesLink);
@@ -1360,7 +1381,7 @@
 
         const desc = document.createElement('p');
         desc.className = 'desc';
-        desc.textContent = app.communityId === 'coop-leaderboard' ? (typeof T1069 === 'function' ? T1069 : (s) => s)(app.desc) : app.desc;
+        desc.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)(app.desc);
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';
@@ -1455,8 +1476,8 @@
       document.addEventListener('coop-lang-change', () => { renderUpdated(); renderChips(); renderGrid(); });
     </script>
     <script src="gift-campaigns.js?v=5b41666c9c4e"></script>
-    <script src="gift-sidebar.js?v=gift-store-links-20261225b"></script>
-    <script src="community-v6.js?v=one-counts-request-e5001d84715c"></script>
+    <script src="gift-sidebar.js?v=gift-store-links-20261225-i18n1069c"></script>
+    <script src="community-v6.js?v=1069b"></script>
     <script src="./coop-leaderboard/coop-i18n.js?v=1069b"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->

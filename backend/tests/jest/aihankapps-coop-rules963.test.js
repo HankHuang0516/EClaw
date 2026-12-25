@@ -231,7 +231,8 @@ describe('coop rules 963', () => {
       expect(html).toContain(phrase);
     }
     // 作品集規章直接可點入口
-    expect(portfolio).toContain("rulesLink.href = 'coop-leaderboard/rules/'");
+    expect(portfolio).toContain("rulesLink.href = (typeof withCurrentLang");
+    expect(portfolio).toContain("'coop-leaderboard/rules/'");
     expect(portfolio).toContain('coop-rules-link');
   });
 

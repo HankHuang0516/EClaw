@@ -44,6 +44,91 @@ function loadEngine() {
   return sandbox.window.CoopI18n;
 }
 
+/* Full-DOM harness for the Dot #1069 fixes: race, remembered choice,
+   cross-page lang links. Scripts are completed by hand, out of order. */
+function loadEngineFull(opts = {}) {
+  const scripts = [];
+  const byId = {};
+  let selectEl = null;
+  let domReady = null;
+  const store = new Map(Object.entries(opts.stored || {}));
+  const replaced = [];
+  function makeEl(tag) {
+    const el = {
+      tagName: String(tag).toUpperCase(), children: [], childNodes: [], attrs: {},
+      classList: { add() {}, remove() {} }, textContent: '', innerHTML: '', value: '',
+      appendChild(c) { this.children.push(c); if (c && c.id) byId[c.id] = c; return c; },
+      insertBefore(c) { this.children.push(c); if (c && c.id) byId[c.id] = c; return c; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      hasAttribute(k) { return k in this.attrs; },
+      addEventListener() {}, remove() {}, querySelectorAll() { return []; },
+    };
+    return el;
+  }
+  const anchors = (opts.anchors || []).map((href) => {
+    const a = makeEl('a'); a.setAttribute('href', href); return a;
+  });
+  const topbar = makeEl('div');
+  const head = makeEl('head');
+  const origHeadAppend = head.appendChild.bind(head);
+  head.appendChild = (c) => { if (c.tagName === 'SCRIPT') scripts.push(c); return origHeadAppend(c); };
+  const location = {
+    href: opts.href || 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=ja',
+    pathname: '/AiHankApps/coop-leaderboard/', origin: 'https://eclawbot.com',
+  };
+  location.search = new URL(location.href).search;
+  const sandbox = {
+    document: {
+      readyState: 'loading', title: 'Muse 共好圈',
+      currentScript: { src: 'https://eclawbot.com/AiHankApps/coop-leaderboard/coop-i18n.js' },
+      documentElement: { classList: { add() {}, remove() {} }, lang: '', dir: '' },
+      head, body: makeEl('body'),
+      addEventListener(ev, fn) { if (ev === 'DOMContentLoaded') domReady = fn; },
+      createElement(tag) { const el = makeEl(tag); if (tag === 'select') selectEl = el; return el; },
+      getElementById(id) { return byId[id] || null; },
+      querySelector(sel) {
+        if (sel === '.topbar-in') return topbar;
+        if (sel === '#coop-lang-switch select') return selectEl;
+        return null;
+      },
+      querySelectorAll(sel) { return sel === 'a[href]' ? anchors : []; },
+      dispatchEvent() { return true; },
+    },
+    navigator: { languages: opts.navs || ['en-US'], language: (opts.navs || ['en-US'])[0] },
+    location,
+    history: {
+      replaceState(_s, _t, url) {
+        replaced.push(String(url));
+        const u = new URL(url, location.href);
+        location.href = u.href; location.search = u.search; location.pathname = u.pathname;
+      },
+    },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+    CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o && o.detail; } },
+    URL, URLSearchParams, console, setTimeout: () => 0,
+    COOP_I18N_DICT: {}, COOP_I18N_SPELLS: {},
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read(path.join(COOP, 'coop-i18n.js')), sandbox);
+  return {
+    i18n: sandbox.window.CoopI18n, sandbox, store, replaced, anchors, location,
+    get select() { return selectEl; },
+    init() { domReady(); },
+    complete(code) {
+      const script = scripts.find((s) => String(s.src).includes('/i18n/' + code + '.js'));
+      expect(script).toBeDefined();
+      sandbox.COOP_I18N_DICT[code] = {};
+      sandbox.COOP_I18N_SPELLS[code] = [];
+      script.onload();
+    },
+  };
+}
+
 describe('#1069 i18n dictionaries', () => {
   test('14 translated languages + zh-Hant source = 15', () => {
     expect(Object.keys(DICT).sort()).toEqual([...EXPECTED].sort());
@@ -52,7 +137,7 @@ describe('#1069 i18n dictionaries', () => {
 
   test('every language has exactly the same keys, none empty', () => {
     const ref = Object.keys(DICT.en).sort();
-    expect(ref.length).toBeGreaterThanOrEqual(385);
+    expect(ref.length).toBeGreaterThanOrEqual(451);
     for (const lang of EXPECTED) {
       expect(Object.keys(DICT[lang]).sort()).toEqual(ref);
       for (const [k, v] of Object.entries(DICT[lang])) {
@@ -66,7 +151,7 @@ describe('#1069 i18n dictionaries', () => {
   test('key strings present (join steps, points, leaderboard, FAQ, buttons, errors)', () => {
     for (const key of ['怎麼加入', '點數總榜', '常見問題', '複製', '已複製',
       '複製失敗，請選取文字手動複製', '正在讀取總榜…', '規章暫不可用，勿代操作',
-      'Muse 共好圈', '先看規章']) {
+      'Muse 共好圈', '先看規章', '主辦人投稿會標明，不扣點，也不上排行榜；給主辦人投稿的回饋，跟給其他社員的一樣計點。', '今日瀏覽', '查看 APP 介紹']) {
       expect(DICT.en).toHaveProperty(key);
     }
   });
@@ -108,6 +193,11 @@ describe('#1069 language detection', () => {
     expect(i18n.detect(null, null, ['ar-EG'])).toBe('ar');
     expect(i18n.detect(null, null, ['de-DE'])).toBe('de');
     expect(i18n.detect(null, null, ['in-ID'])).toBe('id');
+    expect(i18n.detect(null, null, ['zh-CN-u-nu-hanidec'])).toBe('zh-CN');
+    expect(i18n.detect(null, null, ['zh-SG-u-nu-hanidec'])).toBe('zh-CN');
+    expect(i18n.detect(null, null, ['zh-Hans-CN-u-nu-hanidec'])).toBe('zh-CN');
+    expect(i18n.detect(null, null, ['zh-TW-u-nu-hanidec'])).toBe('zh-Hant');
+    expect(i18n.detect(null, null, ['zh-Hant-TW-u-nu-hanidec'])).toBe('zh-Hant');
     expect(i18n.detect(null, null, ['ru-RU'])).toBe('en');
     expect(i18n.detect(null, null, [])).toBe('en');
   });
@@ -144,5 +234,194 @@ describe('#1069 pages wired', () => {
     // 繁中原文保留（預設/對照），按鈕入口不移走
     expect(entry).toContain('Muse 共好圈');
     expect(rules).toContain('規章');
+  });
+});
+
+describe('#1069 404 page and gift disclosure RTL', () => {
+  test('404 page carries all 14 translations and follows device language', () => {
+    const { PAGE } = require('../../aihankapps-not-found');
+    expect(PAGE).toContain('找不到這一頁'); // zh-Hant source stays the default
+    for (const lang of EXPECTED) expect(PAGE).toContain('"' + lang + '":');
+    expect(PAGE).toContain('Page not found');
+    expect(PAGE).toContain('لم يتم العثور على هذه الصفحة');
+    expect(PAGE).toContain("localStorage.getItem('coop-lang')");
+    expect(PAGE).toContain("lang === 'ar' ? 'rtl' : 'ltr'");
+  });
+  test('gift disclosure triangle room uses logical padding (ar flips side)', () => {
+    const css = read(path.join(PUB, 'gift-sidebar.css'));
+    expect(css).toContain('padding-inline-start: 38px');
+    expect(css).not.toContain('padding: 16px 16px 16px 38px');
+  });
+});
+
+describe('#1069 Dot fixes: race, remembered choice, touch height', () => {
+  test('last choice wins: stale dictionary load cannot overwrite lang or storage', () => {
+    const h = loadEngineFull({ href: 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=zh-Hant' });
+    h.init();
+    expect(h.i18n.lang).toBe('zh-Hant');
+    h.i18n.setLang('ja');
+    h.i18n.setLang('ar');
+    h.complete('ar'); // newer choice returns first
+    expect(h.i18n.lang).toBe('ar');
+    h.complete('ja'); // stale load returns later: must be dropped
+    expect(h.i18n.lang).toBe('ar');
+    expect(h.store.get('coop-lang')).toBe('ar');
+    expect(h.location.search).toContain('lang=ar');
+  });
+
+  test('manual choice survives refresh (?lang= updated) and cross-page links carry it', () => {
+    const h = loadEngineFull({
+      href: 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=ja',
+      anchors: ['./rules/', './rules/#feedback', '../', '#faq', 'https://www.facebook.com/groups/1147946308037610/'],
+    });
+    h.init();
+    h.complete('ja');
+    expect(h.i18n.lang).toBe('ja');
+    /* ?lang= visit: entry links to rules and portfolio carry the language. */
+    expect(h.anchors[0].getAttribute('href')).toContain('lang=ja');
+    expect(h.anchors[1].getAttribute('href')).toContain('lang=ja');
+    expect(h.anchors[1].getAttribute('href')).toContain('#feedback');
+    expect(h.anchors[2].getAttribute('href')).toContain('lang=ja');
+    expect(h.anchors[3].getAttribute('href')).toBe('#faq');
+    expect(h.anchors[4].getAttribute('href')).not.toContain('lang=');
+    /* Manual switch: refresh must not fall back to the old ?lang=ja. */
+    h.i18n.setLang('ar');
+    h.complete('ar');
+    expect(h.i18n.lang).toBe('ar');
+    expect(h.store.get('coop-lang')).toBe('ar');
+    expect(h.location.search).toContain('lang=ar');
+    expect(h.anchors[0].getAttribute('href')).toContain('lang=ar');
+    expect(h.anchors[2].getAttribute('href')).toContain('lang=ar');
+  });
+
+  test('language switcher touch height is at least 44px', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    const m = engine.match(/\.coop-lang-switch select\{[^}]*min-height:(\d+)px/);
+    expect(m).not.toBeNull();
+    expect(Number(m[1])).toBeGreaterThanOrEqual(44);
+  });
+});
+
+describe('#1069 Dot round 2: dynamic card links and 404 language', () => {
+  /* Extract the portfolio helpers and run them with a stubbed current
+     language, the way renderGrid rebuilds cards on search/filter. */
+  function loadCardLinkHelpers(lang) {
+    const portfolio = read(path.join(PUB, 'index.html'));
+    const grab = (name) => {
+      const m = portfolio.match(new RegExp('function ' + name + '\\([\\s\\S]*?\\n      }'));
+      expect(m).not.toBeNull();
+      return m[0];
+    };
+    const sandbox = {
+      window: { CoopI18n: { get lang() { return sandbox.__lang; } } },
+      location: { href: 'https://eclawbot.com/AiHankApps/?lang=' + lang, search: '?lang=' + lang, origin: 'https://eclawbot.com' },
+      localStorage: { getItem: () => null },
+      URL, URLSearchParams, console, __lang: lang,
+    };
+    sandbox.window.window = sandbox.window;
+    vm.createContext(sandbox);
+    vm.runInContext(grab('currentLang1069') + '\n' + grab('withCurrentLang') +
+      '\nthis.__with = withCurrentLang;', sandbox);
+    return sandbox;
+  }
+
+  test('dynamic cards carry current lang at creation (ja/ar/de), incl. re-filter rebuild', () => {
+    const portfolio = read(path.join(PUB, 'index.html'));
+    /* Wiring: both dynamic links go through the helper when created,
+       not syncLinks() afterwards (renderGrid would replace them). */
+    expect(portfolio).toContain('withCurrentLang : (u) => u)(url.href)');
+    expect(portfolio).toContain("withCurrentLang : (u) => u)('coop-leaderboard/rules/')");
+    for (const lang of ['ja', 'ar', 'de']) {
+      const s = loadCardLinkHelpers(lang);
+      expect(s.__with('https://eclawbot.com/AiHankApps/coop-leaderboard/')).toContain('lang=' + lang);
+      expect(s.__with('coop-leaderboard/rules/')).toContain('lang=' + lang);
+      /* Search/filter rebuild after a manual switch uses the new lang. */
+      s.__lang = 'fr';
+      expect(s.__with('https://eclawbot.com/AiHankApps/coop-leaderboard/')).toContain('lang=fr');
+      expect(s.__with('coop-leaderboard/rules/')).toContain('lang=fr');
+      /* Other apps and external links stay untouched. */
+      expect(s.__with('https://eclawbot.com/AiHankApps/bpmf/')).toBe('https://eclawbot.com/AiHankApps/bpmf/');
+      expect(s.__with('https://www.facebook.com/groups/1147946308037610/')).not.toContain('lang=');
+    }
+  });
+
+  function run404(opts) {
+    const { PAGE } = require('../../aihankapps-not-found');
+    const script = PAGE.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const els = {
+      h1: { textContent: '找不到這一頁' },
+      p: { textContent: '' },
+      a: { textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); },
+           getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; } },
+    };
+    els.a.attrs.href = '/AiHankApps/';
+    const sandbox = {
+      document: {
+        documentElement: { lang: 'zh-Hant', dir: '' }, title: '',
+        querySelector: (sel) => els[sel],
+      },
+      location: { search: opts.search || '' },
+      navigator: { languages: opts.navs || ['en-US'], language: (opts.navs || ['en-US'])[0] },
+      localStorage: { getItem: () => opts.stored || null },
+      URLSearchParams, console,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(script, sandbox);
+    return { els, doc: sandbox.document };
+  }
+
+  test('404: zh-CN-u-nu-hanidec is Simplified, back link carries lang', () => {
+    const zh = run404({ navs: ['zh-CN-u-nu-hanidec'] });
+    expect(zh.doc.documentElement.lang).toBe('zh-CN');
+    expect(zh.els.h1.textContent).toBe('找不到这一页');
+    expect(zh.els.a.getAttribute('href')).toContain('lang=zh-CN');
+    for (const lang of ['ja', 'ar']) {
+      const r = run404({ search: '?lang=' + lang });
+      expect(r.doc.documentElement.lang).toBe(lang);
+      expect(r.els.a.getAttribute('href')).toContain('lang=' + lang);
+    }
+    const tw = run404({ navs: ['zh-TW-u-nu-hanidec'] });
+    expect(tw.els.h1.textContent).toBe('找不到這一頁');
+    expect(tw.els.a.getAttribute('href')).toContain('lang=zh-Hant');
+  });
+});
+
+describe('#1069 Mac gift card: foreign game name and Taipei time', () => {
+  const sidebar = require(path.join(PUB, 'gift-sidebar.js'));
+  const TAIPEI = {
+    th: 'เวลาไทเป', vi: 'giờ Đài Bắc', id: 'waktu Taipei', ms: 'waktu Taipei',
+    es: 'hora de Taipéi', fr: 'heure de Taipei', de: 'Taipeh-Zeit',
+    pt: 'horário de Taipei', hi: 'ताइपे समय', ar: 'توقيت تايبيه',
+  };
+  test('the 10 added languages state Taipei time like en/ja/ko', () => {
+    for (const [lang, marker] of Object.entries(TAIPEI)) {
+      for (const state of ['upcoming', 'active', 'eligibilityEnded']) {
+        expect(sidebar.UI[lang].when[state]).toContain(marker);
+        expect(sidebar.UI[lang].when[state]).toContain('{time}');
+      }
+    }
+  });
+  test('game name below the gift card is Typeforge outside Chinese', () => {
+    const campaign = {
+      id: 'christmas-2026', announceAt: '2026-12-20T02:00:00Z',
+      startsAt: '2026-12-25T02:00:00Z', deliveryEndsAt: '2027-01-01T02:00:00Z',
+      claimEndsAt: '2027-01-25T02:00:00Z', apps: ['typeforge-twin-cities'],
+      copy: { en: { title: 'Christmas gift', active: ['line'], ended: 'ended' } },
+    };
+    const fakeDoc = {
+      createElement(tag) {
+        return { tagName: tag, children: [], textContent: '', className: '', id: '',
+          setAttribute() {}, appendChild(c) { this.children.push(c); return c; },
+          get text() { return [this.textContent, ...this.children.map((c) => c.text)].filter(Boolean).join('\n'); } };
+      },
+    };
+    for (const lang of ['en', 'ja', 'ar', 'de', 'fr']) {
+      const view = sidebar.model([campaign], Date.parse('2026-12-26T02:00:00Z'), lang, 'web');
+      const text = sidebar.build(fakeDoc, view, true, {}).text;
+      expect(text).toContain('Typeforge: Twin Cities');
+      expect(text).not.toContain('活字戰紀：雙城烽火');
+    }
+    const zh = sidebar.model([campaign], Date.parse('2026-12-26T02:00:00Z'), 'zh-Hant', 'web');
+    expect(sidebar.build(fakeDoc, zh, true, {}).text).toContain('活字戰紀：雙城烽火');
   });
 });

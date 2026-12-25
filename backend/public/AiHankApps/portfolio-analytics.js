@@ -2,6 +2,7 @@
   'use strict';
   if (window.AIHANK_TRAFFIC_READY) return;
   window.AIHANK_TRAFFIC_READY = true;
+  const t = (s) => (window.CoopI18n ? window.CoopI18n.t(s) : s); // #1069 i18n
   const origin = 'https://eclawbot.com';
   const endpoint = origin + '/api/app-portfolio/traffic';
   const ownScript = document.currentScript;
@@ -48,16 +49,18 @@
     if (summary) {
       summary.querySelector('[data-today]').textContent = count(data?.site.today);
       summary.querySelector('[data-total]').textContent = count(data?.site.total);
+      summary.querySelector('[data-today-label]').textContent = t('今日瀏覽');
+      summary.querySelector('[data-total-label]').textContent = t('累計瀏覽');
       summary.querySelector('small').textContent = data
-        ? `台灣時間 ${data.day} · 瀏覽次數，非不重複人數${production ? '' : ' · 本機預覽不計數'}`
-        : '統計暫不可用，稍後重試';
+        ? t('台灣時間 {date} · 瀏覽次數，非不重複人數').replace('{date}', data.day) + (production ? '' : ' · ' + t('本機預覽不計數'))
+        : t('統計暫不可用，稍後重試');
     }
     for (const [id, entries] of displays) {
       const value = data?.apps[id];
       for (const entry of entries) {
         if (!entry.box.isConnected) { entries.delete(entry); continue; }
-        entry.label.textContent = `今日 ${count(value?.today)} / 累計 ${count(value?.total)}`;
-        entry.button.setAttribute('aria-label', `點擊統計：${entry.label.textContent}；展開四項明細`);
+        entry.label.textContent = t('今日 {n} / 累計 {m}').replace('{n}', count(value?.today)).replace('{m}', count(value?.total));
+        entry.button.setAttribute('aria-label', t('點擊統計：{label}；展開四項明細').replace('{label}', entry.label.textContent));
         for (const cell of entry.panel.querySelectorAll('[data-metric]')) {
           cell.textContent = count(value?.[cell.dataset.metric]?.[cell.dataset.period]);
         }
@@ -114,7 +117,10 @@
       const summary = document.createElement('div');
       summary.id = 'portfolio-traffic-summary';
       summary.className = 'portfolio-traffic-summary';
-      summary.innerHTML = '<span>今日瀏覽 <strong data-today>--</strong></span><span>累計瀏覽 <strong data-total>--</strong></span><small>統計載入中</small>';
+      summary.innerHTML = '<span><span data-today-label></span> <strong data-today>--</strong></span><span><span data-total-label></span> <strong data-total>--</strong></span><small></small>';
+      summary.querySelector('[data-today-label]').textContent = t('今日瀏覽');
+      summary.querySelector('[data-total-label]').textContent = t('累計瀏覽');
+      summary.querySelector('small').textContent = t('統計載入中');
       title.parentElement.appendChild(summary);
     }
     for (const card of document.querySelectorAll('.card, .app-card')) {
@@ -139,10 +145,16 @@
       panel.id = `traffic-${record.communityId}`;
       panel.hidden = true;
       button.setAttribute('aria-controls', panel.id);
-      panel.innerHTML = '<table><caption>點擊次數明細</caption><thead><tr><th>入口</th><th>今日</th><th>累計</th></tr></thead><tbody>' +
+      panel.innerHTML = '<table><caption></caption><thead><tr><th data-th-entry></th><th data-th-today></th><th data-th-total></th></tr></thead><tbody>' +
         [['intro', 'APP 介紹'], ['web', '網頁版'], ['google', 'Google Play'], ['apple', 'App Store']].map(([key, name]) =>
-          `<tr><th scope="row">${name}</th><td data-metric="${key}" data-period="today">--</td><td data-metric="${key}" data-period="total">--</td></tr>`).join('') +
-        '</tbody></table><p>包含介紹頁內的商店點擊。台灣時間每日 00:00 換日；不是下載量或不重複人數。</p>';
+          `<tr><th scope="row" data-row-name="${name}"></th><td data-metric="${key}" data-period="today">--</td><td data-metric="${key}" data-period="total">--</td></tr>`).join('') +
+        '</tbody></table><p data-panel-note></p>';
+      panel.querySelector('caption').textContent = t('點擊次數明細');
+      panel.querySelector('[data-th-entry]').textContent = t('入口');
+      panel.querySelector('[data-th-today]').textContent = t('今日');
+      panel.querySelector('[data-th-total]').textContent = t('累計');
+      panel.querySelectorAll('[data-row-name]').forEach((th) => { th.textContent = t(th.dataset.rowName); });
+      panel.querySelector('[data-panel-note]').textContent = t('包含介紹頁內的商店點擊。台灣時間每日 00:00 換日；不是下載量或不重複人數。');
       let pinned = false;
       let timeout;
       function show(open) { panel.hidden = !open; button.setAttribute('aria-expanded', String(open)); }
@@ -161,6 +173,15 @@
       displays.get(record.communityId).add({ box, button, label, panel });
     }
     render();
+  }
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('coop-lang-change', () => {
+      document.querySelectorAll('.portfolio-traffic').forEach((box) => box.remove());
+      displays.clear();
+      const summary = document.getElementById('portfolio-traffic-summary');
+      if (summary) summary.remove();
+      enhance();
+    });
   }
   function click(event) {
     if (!event.isTrusted || (event.type === 'auxclick' && event.button !== 1)) return;

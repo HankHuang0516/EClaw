@@ -1,5 +1,7 @@
 (() => {
   'use strict';
+  // #1069 i18n：介面字串走 CoopI18n.t（無 i18n 時繁中原文）
+  const t = (s) => (typeof window !== 'undefined' && window.CoopI18n ? window.CoopI18n.t(s) : s);
 
   // Intro-site policy: every published APP should receive a guide URL; cards with one keep promotional media on that dedicated site.
   const apps = {
@@ -31,6 +33,30 @@
     return value;
   }
 
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('coop-lang-change', () => {
+      document.querySelectorAll('.like-label').forEach((el) => { el.textContent = t('喜歡'); });
+      document.querySelectorAll('.discussion-toggle').forEach((el) => {
+        const m = el.textContent.match(/(\d+)\s*$/);
+        el.textContent = t('留言討論') + (m ? ' ' + m[1] : ' —');
+      });
+      document.querySelectorAll('.comment-form').forEach((form) => {
+        const labels = form.querySelectorAll('label');
+        if (labels[0]) labels[0].textContent = t('暱稱');
+        if (labels[1]) labels[1].textContent = t('留言');
+        const nick = form.querySelector('input');
+        if (nick) nick.placeholder = t('怎麼稱呼你？');
+        const area = form.querySelector('textarea');
+        if (area) area.placeholder = t('分享你的想法或使用心得');
+        const btn = form.querySelector('.comment-submit');
+        if (btn) btn.textContent = t('送出');
+      });
+      document.querySelectorAll('.guide-link:not(.web-link):not(.official-site-link):not(.coop-rules-link)').forEach((el) => {
+        el.textContent = t('查看 APP 介紹');
+      });
+    });
+  }
+
   function findCards() {
     return [...document.querySelectorAll('h3')].map(heading => {
       const name = heading.textContent.trim();
@@ -47,7 +73,7 @@
     if (!config.shots.length || config.guide) return;
     const gallery = document.createElement('div');
     gallery.className = 'store-gallery';
-    gallery.setAttribute('aria-label', `${heading.textContent.trim()} 商店宣傳圖`);
+    gallery.setAttribute('aria-label', t('{name} 商店宣傳圖').replace('{name}', heading.textContent.trim()));
     const track = document.createElement('div');
     track.className = 'store-gallery-track';
     config.shots.forEach((shot, index) => {
@@ -55,7 +81,7 @@
       figure.className = 'store-shot';
       const image = document.createElement('img');
       image.src = assetBase + shot;
-      image.alt = `${heading.textContent.trim()} 宣傳圖 ${index + 1}`;
+      image.alt = t('{name} 宣傳圖 {n}').replace('{name}', heading.textContent.trim()).replace('{n}', String(index + 1));
       image.loading = 'lazy';
       const count = document.createElement('span');
       count.className = 'store-shot-count';
@@ -94,7 +120,7 @@
     });
     const data = await response.json().catch(() => ({}));
     // Our own answers are written in Chinese; anything else (the rate limiter, a proxy) is not text for visitors.
-    if (!response.ok) throw new Error(/[\u4e00-\u9fff]/.test(data.error) ? data.error : '目前無法連線，請稍後再試。');
+    if (!response.ok) throw new Error(/[\u4e00-\u9fff]/.test(data.error) ? data.error : t('目前無法連線，請稍後再試。'));
     return data;
   }
 
@@ -141,7 +167,7 @@
     link.href = new URL(config.guide, 'https://eclawbot.com/AiHankApps/').href;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
-    const label = config.guideLabel || '查看 APP 介紹';
+    const label = (typeof t === 'function' ? t : (s) => s)(config.guideLabel || '查看 APP 介紹'); // #1069: vm-extracted in tests without t
     link.setAttribute('aria-label', `${heading.textContent.trim()}：${label}`);
     link.textContent = label;
     actions.appendChild(link);
@@ -157,12 +183,13 @@
     const like = document.createElement('button');
     like.type = 'button';
     like.className = 'like-button';
-    like.innerHTML = '<span class="like-heart" aria-hidden="true">♡</span><span class="like-label">喜歡</span> <span class="like-count">—</span>';
+    like.innerHTML = '<span class="like-heart" aria-hidden="true">♡</span><span class="like-label"></span> <span class="like-count">—</span>';
+    like.querySelector('.like-label').textContent = t('喜歡');
     const toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'discussion-toggle';
     toggle.setAttribute('aria-expanded', 'false');
-    toggle.textContent = '留言討論 —';
+    toggle.textContent = t('留言討論') + ' —';
     actions.append(like, toggle);
 
     const panel = document.createElement('div');
@@ -172,34 +199,34 @@
     form.className = 'comment-form';
     const nickField = document.createElement('div');
     nickField.className = 'comment-field';
-    nickField.innerHTML = '<label>暱稱</label>';
+    nickField.innerHTML = '<label></label>'; nickField.querySelector('label').textContent = t('暱稱');
     const nickname = document.createElement('input');
     nickname.name = 'nickname';
     nickname.maxLength = 30;
     nickname.required = true;
-    nickname.placeholder = '怎麼稱呼你？';
+    nickname.placeholder = t('怎麼稱呼你？');
     nickname.value = localStorage.getItem(nicknameKey) || '';
     nickField.appendChild(nickname);
     const textField = document.createElement('div');
     textField.className = 'comment-field';
-    textField.innerHTML = '<label>留言</label>';
+    textField.innerHTML = '<label></label>'; textField.querySelector('label').textContent = t('留言');
     const content = document.createElement('textarea');
     content.name = 'content';
     content.maxLength = 500;
     content.rows = 2;
     content.required = true;
-    content.placeholder = '分享你的想法或使用心得';
+    content.placeholder = t('分享你的想法或使用心得');
     textField.appendChild(content);
     const submit = document.createElement('button');
     submit.type = 'submit';
     submit.className = 'comment-submit';
-    submit.textContent = '送出';
+    submit.textContent = t('送出');
     form.append(nickField, textField, submit);
     const list = document.createElement('ul');
     list.className = 'comment-list';
     const note = document.createElement('p');
     note.className = 'community-note';
-    note.textContent = '載入討論中…';
+    note.textContent = t('載入討論中…');
     panel.append(form, list, note);
     section.append(actions, panel);
     card.appendChild(section);
@@ -210,7 +237,7 @@
       like.classList.toggle('is-liked', Boolean(data.liked));
       like.querySelector('.like-heart').textContent = data.liked ? '♥' : '♡';
       if (Number.isInteger(data.likeCount)) like.querySelector('.like-count').textContent = String(data.likeCount);
-      if (Number.isInteger(data.commentCount)) toggle.textContent = `留言討論 ${data.commentCount}`;
+      if (Number.isInteger(data.commentCount)) toggle.textContent = t('留言討論') + ' ' + data.commentCount;
     }
     function keepCounts({ likeCount, liked, commentCount }) {
       const next = { ...counts.get(config.id), likeCount, liked };
@@ -226,14 +253,14 @@
       keepCounts(data);
       list.replaceChildren(...data.comments.map(makeCommentItem));
       note.classList.remove('is-error');
-      note.textContent = data.comments.length ? '每款 APP 都有自己的獨立討論。' : '還沒有留言，歡迎留下第一則想法。';
+      note.textContent = data.comments.length ? t('每款 APP 都有自己的獨立討論。') : t('還沒有留言，歡迎留下第一則想法。');
     };
     let reading = false;
     const loadOpenPanel = async () => {
       if (reading) return;
       reading = true;
       await readUntilDone(load, () => {
-        note.textContent = '留言暫時讀不到，會自動再試。';
+        note.textContent = t('留言暫時讀不到，會自動再試。');
         note.classList.add('is-error');
         return !panel.hidden;
       });

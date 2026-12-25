@@ -59,12 +59,19 @@
     document.head.appendChild(script);
   }
 
-  /* Map one BCP-47 tag to a supported code, or null. */
+  /* Map one BCP-47 tag to a supported code, or null. Script/region
+     subtags decide Chinese variants even with extensions attached,
+     e.g. zh-CN-u-nu-hanidec is Simplified, zh-TW-u-... Traditional. */
   function mapTag(tag) {
     if (!tag) return null;
     var t = String(tag).toLowerCase().replace(/_/g, '-');
-    if (t === 'zh-cn' || t === 'zh-sg' || t === 'zh-hans' || t.indexOf('zh-hans') === 0) return 'zh-CN';
-    if (t.indexOf('zh') === 0) return 'zh-Hant';
+    var parts = t.split('-');
+    if (parts[0] === 'zh') {
+      if (parts.indexOf('hans') !== -1) return 'zh-CN';
+      if (parts.indexOf('hant') !== -1) return 'zh-Hant';
+      if (parts.indexOf('cn') !== -1 || parts.indexOf('sg') !== -1) return 'zh-CN';
+      return 'zh-Hant';
+    }
     var primary = t.split('-')[0];
     if (primary === 'in') primary = 'id';
     for (var i = 0; i < LOCALES.length; i++) {
@@ -207,7 +214,7 @@
       'h1,h2,h3,p,li,a,button{overflow-wrap:break-word}' +
       '.coop-lang-switch{display:inline-flex;align-items:center;gap:4px;flex:none;' +
       'background:rgba(255,255,255,.94);border:1px solid #d8cfc4;border-radius:999px;padding:2px 8px;font-size:13px;line-height:1}' +
-      '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:92px;min-height:36px;cursor:pointer;padding:0}' +
+      '.coop-lang-switch select{border:0;background:transparent;font:inherit;color:#3a2e22;max-width:92px;min-height:44px;cursor:pointer;padding:0}' +
       '.coop-lang-row{display:flex;margin:10px 0 2px}' +
       '@media (max-width:768px){.topbar-in{flex-wrap:wrap}.coop-lang-switch{order:10;margin-inline-start:auto}}' +
       'html.coop-i18n-pending body{visibility:hidden}' +
@@ -295,12 +302,34 @@
     existing.textContent = RULES_NOTE[current];
   }
 
+  /* Last choice wins: every setLang takes a ticket; a dictionary load
+     that finishes after a newer choice is stale and dropped, so it can
+     neither switch the page back nor overwrite the remembered language. */
+  var requestSeq = 0;
   function setLang(code, remember) {
     if (!isAvailable(code)) code = 'en';
+    var seq = ++requestSeq;
     loadDict(code, function (ok) {
+      if (seq !== requestSeq) return;
       /* Dictionary unreachable: show the zh source instead of hanging. */
       applyLang(ok ? code : SOURCE, remember);
     });
+  }
+
+  /* Carry the current language across the coop pages and the portfolio
+     home, so ?lang= visits and manual choices survive page changes. */
+  function syncLinks() {
+    var anchors = document.querySelectorAll('a[href]');
+    for (var i = 0; i < anchors.length; i++) {
+      var raw = anchors[i].getAttribute('href');
+      if (!raw || raw.charAt(0) === '#') continue;
+      var url;
+      try { url = new URL(raw, location.href); } catch (e) { continue; }
+      if (url.origin !== location.origin) continue;
+      if (!/^\/AiHankApps\/(coop-leaderboard\/(rules\/)?)?$/.test(url.pathname)) continue;
+      url.searchParams.set('lang', current);
+      anchors[i].setAttribute('href', url.pathname + url.search + url.hash);
+    }
   }
 
   function applyLang(code, remember) {
@@ -310,10 +339,18 @@
     document.documentElement.dir = loc.rtl ? 'rtl' : 'ltr';
     if (remember) {
       try { localStorage.setItem(STORE_KEY, code); } catch (e) { /* private mode */ }
+      /* A manual choice also rewrites ?lang= in place, so a refresh keeps
+         it instead of falling back to the language the page opened with. */
+      try {
+        var url = new URL(location.href);
+        url.searchParams.set('lang', code);
+        history.replaceState(null, '', url.pathname + url.search + url.hash);
+      } catch (e) { /* file:// or older browser */ }
     }
     if (!applied) { snapshot(document.body); applied = true; }
     applyTo(document.body);
     injectChrome();
+    syncLinks();
     var select = document.querySelector('#coop-lang-switch select');
     if (select) select.value = current;
     updateRulesNote();

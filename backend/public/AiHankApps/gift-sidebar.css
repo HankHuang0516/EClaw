@@ -6,7 +6,9 @@
 .portfolio-gift-sidebar { position: sticky; top: 24px; min-width: 0; }
 .portfolio-gift-disclosure { border: 1px solid #75a1af; border-radius: 18px; background: #102b42; color: #f1fbf8; overflow: hidden; }
 /* Hanging indent: a wrapped line starts under the text, not under the triangle. */
-.portfolio-gift-disclosure > summary { cursor: pointer; padding: 16px 16px 16px 38px; text-indent: -22px; font-weight: 700; }
+/* Logical padding: in RTL (ar) the triangle sits on the right, so the 38px
+   room for it must move to the right too or it is squeezed out of the box. */
+.portfolio-gift-disclosure > summary { cursor: pointer; padding-block: 16px; padding-inline-start: 38px; padding-inline-end: 16px; text-indent: -22px; font-weight: 700; }
 .portfolio-gift-disclosure > summary:focus-visible { outline: 3px solid #bfffee; outline-offset: -4px; }
 .gift-disclosure-hint { display: block; margin: 4px 0 0; text-indent: 0; font-size: .8rem; font-weight: 400; color: #c4d9d9; }
 .portfolio-gift-disclosure[open] .gift-disclosure-hint { display: none; }
