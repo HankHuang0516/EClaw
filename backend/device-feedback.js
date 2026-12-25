@@ -13,6 +13,7 @@
  */
 
 const sharp = require('sharp');
+const { readOwnLogLines } = require('./lib/own-log-lines');
 
 const LOG_WINDOW_MS = 5 * 60 * 1000; // capture last 5 minutes of logs
 
@@ -56,9 +57,10 @@ async function initFeedbackTable(pool) {
  * @param {Pool} chatPool - PostgreSQL pool (for server_logs + device_telemetry)
  * @param {string} deviceId
  * @param {number} [sinceMs] - Start of capture window (default: now - 5 min)
+ * @param {object} [devices] - All known devices by id, so that a line does not name another one
  * @returns {object} { telemetry: [], serverLogs: [], capturedAt, windowMs }
  */
-async function captureLogSnapshot(chatPool, deviceId, sinceMs) {
+async function captureLogSnapshot(chatPool, deviceId, sinceMs, devices) {
     const since = sinceMs || (Date.now() - LOG_WINDOW_MS);
     const snapshot = {
         telemetry: [],
@@ -104,7 +106,7 @@ async function captureLogSnapshot(chatPool, deviceId, sinceMs) {
              LIMIT 100`,
             [deviceId, new Date(since)]
         );
-        snapshot.serverLogs = logResult.rows.map(r => ({
+        snapshot.serverLogs = (await readOwnLogLines(chatPool, logResult.rows, { deviceId, devices })).map(r => ({
             level: r.level,
             category: r.category,
             message: r.message,
@@ -844,13 +846,16 @@ async function getMiniGameAnalytics(pool, { hours = 24, limit = 25 } = {}) {
  * Get single feedback by ID (full record with log_snapshot).
  * Rows from before 2026-12 may still have a device_secret; nothing reads it and it is not handed on.
  */
-async function getFeedbackById(pool, id) {
+async function getFeedbackById(pool, id, devices) {
     if (!pool) return null;
     try {
         const result = await pool.query('SELECT * FROM feedback WHERE id = $1', [id]);
         if (!result.rows[0]) return null;
         const { device_secret: _unused, ...feedback } = result.rows[0];
-        return feedback;
+        const snapshot = feedback.log_snapshot;
+        if (!Array.isArray(snapshot?.serverLogs)) return feedback;
+        const serverLogs = await readOwnLogLines(pool, snapshot.serverLogs, { deviceId: feedback.device_id, devices });
+        return { ...feedback, log_snapshot: { ...snapshot, serverLogs } };
     } catch (err) {
         console.error('[Feedback] Get error:', err.message);
         return null;
