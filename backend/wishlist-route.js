@@ -27,6 +27,7 @@
  */
 
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 
 // SSRF guard: the upstream host/base are fixed literals. Only fixed path shapes
 // are built server-side; nothing from the request selects a host/scheme/path.
@@ -88,7 +89,7 @@ function createRouter({ log, fetchImpl, mintAgentToken, authenticateCaller, rate
     }
 
     function callerId(req) {
-        return req.ip || (req.connection && req.connection.remoteAddress) || 'unknown';
+        return visitorOf(req);
     }
 
     // GET /search?q=&limit=&offset= — public item search, no merchant key.

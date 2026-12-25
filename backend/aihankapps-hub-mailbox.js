@@ -38,6 +38,7 @@
 // so the next message retries it and nothing is mailed twice.
 
 const crypto = require('crypto');
+const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 const { sensitive } = require('./aihankapps-hub-inbox');
 
@@ -384,7 +385,7 @@ function mount(router, { getPool, secret, isAdmin, version, disabled, now = Date
     // endpoint cannot be used to guess codes; the cap is generous next to a 10-minute, single-use code.
     const enrollAttempts = new Map();
     router.post('/mailbox/enroll', json, handler(async (req, res) => {
-        const at = now(), key = req.ip || 'unknown';
+        const at = now(), key = visitorOf(req);
         const recent = (enrollAttempts.get(key) || []).filter(t => at - t < 15 * 60000);
         if (recent.length >= 60) {
             const nextAvailableAt = Math.min(...recent) + 15 * 60000;

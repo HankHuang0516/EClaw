@@ -4,6 +4,7 @@
 // short-lived, fresh jti per login (no fixation), logout revokes the jti in memory until expiry.
 // Audit rows record time/identity/action/result/source-hash only — never a passcode, key or token.
 const crypto = require('crypto');
+const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 
@@ -74,7 +75,7 @@ const isForbiddenForPasscode = (path, method = 'GET') => FORBIDDEN.some(re => re
 
 function create({ getPool, secret, now = Date.now, version, disabled } = {}) {
     const revoked = new Map(); // jti -> exp
-    const failures = new Map(); // sourceHash -> [times]
+    const failures = new Map(); // visitor -> [times]
     function sessionOf(req) {
         const key = signingKey(secret); if (!key) return null;
         const raw = parseCookies(req)[COOKIE]; if (!raw) return null;
@@ -101,7 +102,7 @@ function create({ getPool, secret, now = Date.now, version, disabled } = {}) {
         const json = express.json({ limit: '4kb' });
         router.post('/passcode/login', json, async (req, res) => {
             if (!sameOrigin(req)) return res.status(403).json({ success: false, error: 'Same-origin access required' });
-            const key = sourceHash(req), at = now();
+            const key = visitorOf(req), at = now();
             const recent = (failures.get(key) || []).filter(t => at - t < FAIL_WINDOW_MS);
             if (recent.length >= FAIL_MAX) {
                 await audit(getPool(), req, null, 'passcode_login', 'rate_limited');

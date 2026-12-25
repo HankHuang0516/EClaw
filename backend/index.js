@@ -2,6 +2,7 @@
 // Each device has its own 4-8 entity slots (matrix architecture)
 // v5.6 Changes: Enterprise features (TLS, Audit, Agent Card, OIDC, RBAC)
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const http = require('http');
 const cors = require('cors');
 const fs = require('fs');
@@ -607,7 +608,7 @@ async function entDemoFetchWebsite(url) {
 }
 
 app.post('/api/enterprise-demo/chat', async (req, res) => {
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = visitorOf(req);
     const now = Date.now();
     let bucket = entDemoRateMap.get(ip);
     if (!bucket || now - bucket.start > ENT_DEMO_WINDOW) {
@@ -765,7 +766,7 @@ const APP_BOT_CHAT_RATE_MAX = 60; // max requests per window per IP
 function appBotChatRateLimit(req, res, next) {
     // Skip rate limiting in test environment
     if (process.env.NODE_ENV === 'test') return next();
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = visitorOf(req);
     const now = Date.now();
     if (!appBotChatRateLimits[ip] || now - appBotChatRateLimits[ip].start > APP_BOT_CHAT_RATE_WINDOW) {
         appBotChatRateLimits[ip] = { start: now, count: 1 };
@@ -1337,7 +1338,7 @@ const authLimiter = rateLimit({
     max: 10,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: createAllowance.visitorOf,
+    keyGenerator: visitorOf,
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many auth attempts — try again in a minute' },
 });
@@ -1354,7 +1355,7 @@ const messageLimiter = rateLimit({
     // before it reaches route validation).
     keyGenerator: (req) => {
         const deviceId = (req.body && req.body.deviceId) || null;
-        return deviceId ? `dev:${deviceId}` : `ip:${createAllowance.visitorOf(req)}`;
+        return deviceId ? `dev:${deviceId}` : `ip:${visitorOf(req)}`;
     },
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many messages — slow down' },
@@ -9319,7 +9320,7 @@ function checkLinkPreviewRateLimit(ip) {
 /* global AbortController, TextDecoder */
 app.get('/api/link-preview', async (req, res) => {
     // Rate limit: 30 req/min per IP
-    if (!checkLinkPreviewRateLimit(req.ip)) {
+    if (!checkLinkPreviewRateLimit(visitorOf(req))) {
         return res.status(429).json({ error: 'Rate limit exceeded. Try again later.' });
     }
 
@@ -9426,7 +9427,7 @@ const DEVICE_REGISTER_RATE_MAX = 10; // max registrations per window
 function deviceRegisterRateLimit(req, res, next) {
     // Skip rate limiting in test environment
     if (process.env.NODE_ENV === 'test') return next();
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = visitorOf(req);
     const now = Date.now();
     if (!deviceRegisterRateLimits[ip] || now - deviceRegisterRateLimits[ip].start > DEVICE_REGISTER_RATE_WINDOW) {
         deviceRegisterRateLimits[ip] = { start: now, count: 1 };
@@ -25146,7 +25147,7 @@ const beaconLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => rateLimitDisabled(),
-    keyGenerator: createAllowance.visitorOf,
+    keyGenerator: visitorOf,
     message: { success: false, error: 'Too many beacon events — try again shortly' },
 });
 app.post('/api/portal/beacons', express.json({ limit: '64kb' }), beaconLimiter, async (req, res) => {

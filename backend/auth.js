@@ -14,6 +14,7 @@
  */
 
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { verifySession, issuedAt, learnAccount } = require('./session-cutoff');
@@ -256,7 +257,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     const AUTH_RATE_WINDOW = 15 * 60 * 1000; // 15 minutes
     const AUTH_RATE_MAX = 10; // max attempts per window
     function authRateLimit(req, res, next) {
-        const ip = req.ip || req.connection.remoteAddress || 'unknown';
+        const ip = visitorOf(req);
         const now = Date.now();
         if (!authRateLimits[ip] || now - authRateLimits[ip].start > AUTH_RATE_WINDOW) {
             authRateLimits[ip] = { start: now, count: 1 };

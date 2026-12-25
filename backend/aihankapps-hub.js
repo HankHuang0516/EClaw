@@ -46,6 +46,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -780,7 +781,7 @@ const rates = new Map();
 function limited(req) {
     const now = Date.now();
     if (rates.size >= 5000) for (const [key, value] of rates) if (value.until <= now) rates.delete(key);
-    const key = crypto.createHash('sha256').update(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').digest('hex');
+    const key = crypto.createHash('sha256').update(visitorOf(req)).digest('hex');
     let rate = rates.get(key);
     if (!rate || rate.until <= now) {
         if (rates.size >= 5000 && !rate) return true;
@@ -1006,7 +1007,7 @@ function createRouters(options) {
             return res.status(403).json({ success: false, error: 'Same-origin access required' });
         }
         const now = Date.now();
-        const key = crypto.createHash('sha256').update(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').digest('hex');
+        const key = crypto.createHash('sha256').update(visitorOf(req)).digest('hex');
         const rate = feedbackRates.get(key);
         if (!rate || rate.until <= now) feedbackRates.set(key, { count: 1, until: now + 60000 });
         else if (++rate.count > 5) return res.status(429).set('Retry-After', '60').json({ success: false, error: 'FEEDBACK_RATE' });

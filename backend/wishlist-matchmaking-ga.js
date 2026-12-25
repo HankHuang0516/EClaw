@@ -48,6 +48,7 @@
  */
 
 'use strict';
+const { visitorOf } = require('./lib/visitor-address');
 
 // ── Metric names (frozen so a typo can't silently mint a new counter) ────────
 const METRICS = Object.freeze({
@@ -194,8 +195,7 @@ function createRateLimiter({ max, windowMs, now, metrics, disabled } = {}) {
     // is separately enforced POST-auth by the P2 invite quota, keyed on the verified
     // deviceId; this pre-auth layer's job is only to blunt raw request velocity.)
     function keyFor(req) {
-        const ip = (req && (req.ip || (req.headers && req.headers['x-forwarded-for']))) || 'noip';
-        return `ip:${ip}`;
+        return `ip:${req ? visitorOf(req) : 'noip'}`;
     }
 
     function middleware() {

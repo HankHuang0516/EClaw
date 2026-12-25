@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { visitorOf } = require('./lib/visitor-address');
 const express = require('express');
 
 const ORIGINS = new Set([
@@ -49,7 +50,7 @@ function limited(req) {
     if (rates.size >= 5000) {
         for (const [key, value] of rates) if (value.until <= now) rates.delete(key);
     }
-    const key = crypto.createHash('sha256').update(req.ip || req.socket.remoteAddress || 'unknown').digest('hex');
+    const key = crypto.createHash('sha256').update(visitorOf(req)).digest('hex');
     let rate = rates.get(key);
     if (!rate || rate.until <= now) {
         if (rates.size >= 5000 && !rate) return true;

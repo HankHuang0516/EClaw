@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const rateLimit = require('express-rate-limit');
 const { chromium } = require('playwright');
 const { isProductionRuntime } = require('./lib/runtime-env');
@@ -32,6 +33,7 @@ const RESOLVE_RATE_LIMIT_MAX = Math.max(
     Number(process.env.POINT_EDIT_RATE_LIMIT_PER_MIN || 15)
 );
 const resolveCoordinateLimiter = rateLimit({
+    keyGenerator: visitorOf,
     windowMs: 60 * 1000,
     max: RESOLVE_RATE_LIMIT_MAX,
     standardHeaders: true,
