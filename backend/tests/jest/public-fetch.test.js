@@ -65,6 +65,13 @@ test.each(['0.0.0.0', '10.1.2.3', '100.64.0.1', '127.0.0.1', '127.9.9.9', '169.2
     '::', '::1', '::ffff:10.0.0.1', '::ffff:7f00:1', '64:ff9b::a00:1', 'fc00::1', 'fd12:3456::1', 'fe80::1', 'febf::1', 'ff02::1', '', 'x'])('not public: %s', address => { expect(isPublicAddress(address)).toBe(false); });
 test.each(['8.8.8.8', '172.15.0.1', '172.32.0.1', '100.63.0.1', '192.169.0.1', '2606:4700::1111', '::ffff:8.8.8.8'])('public: %s', address => { expect(isPublicAddress(address)).toBe(true); });
 
+test('a server that switches protocols instead of answering: the request fails right away, with a time limit or without', async () => {
+    pages['/switch'] = (req, res) => res.socket.end('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+    const started = Date.now();
+    await expect(publicFetch(at('a.test', '/switch'), { timeoutMs: 3000 })).rejects.toThrow('fetch failed');
+    await expect(publicSend(at('a.test', '/switch'), { method: 'POST', body: '{}' })).rejects.toThrow('fetch failed');
+    expect(Date.now() - started).toBeLessThan(2000);
+}, 8000);
 // Both ways out take the same steps from address to address.
 describe.each([['publicFetch', publicFetch], ['publicSend', (url, options) => publicSend(url, { signal: AbortSignal.timeout(5000), ...options })]])('%s', (_, go) => {
     test('follows redirects between public addresses, relative ones too', async () => {

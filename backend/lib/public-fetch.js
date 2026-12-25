@@ -69,7 +69,9 @@ function create(isPublic = isPublicAddress) {
         const sent = Object.fromEntries(new Headers({ 'Accept-Encoding': 'gzip, br', ...headers }));
         (href.startsWith('https:') ? https : http).request(href, { method, headers: sent, lookup, agent: false, signal }, message => {
             try { resolve(toResponse(message, maxBytes, signal)); } catch (error) { message.destroy(); reject(error); }
-        }).on('error', cause => reject(signal?.aborted ? signal.reason : Object.assign(new TypeError('fetch failed'), { cause }))).end(body);
+        }).on('error', cause => reject(signal?.aborted ? signal.reason : Object.assign(new TypeError('fetch failed'), { cause })))
+            // An answer that is none (101) closes the connection without an error. After a real answer this changes nothing.
+            .on('close', () => reject(signal?.aborted ? signal.reason : new TypeError('fetch failed'))).end(body);
     });
 
     /**

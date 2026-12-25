@@ -950,7 +950,8 @@ Jika anda mempunyai sebarang soalan, sila hubungi kami melalui e-mel rasmi kami.
     <string name="card_no_results">Tiada hasil dijumpai</string>
     <string name="card_no_chat_history">Tiada sejarah sembang</string>
     <string name="card_chat_history_failed">Gagal memuat sejarah sembang</string>
-    <string name="feedback_photo_upload_failed">Muat naik foto gagal: %s</string>
+    <string name="feedback_photo_upload_failed">Maklum balas anda telah diterima, tetapi foto tidak berjaya dihantar. Tekan hantar sekali lagi untuk menghantar semula foto.</string>
+    <string name="feedback_photo_missing">%d foto tidak berjaya dihantar</string>
     <string name="wallpaper_load_entities_failed">Gagal memuat entiti: %s</string>    <string name="close">Tutup</string>
     <string name="developer_section_title">Pembangkit</string>
     <string name="ecoin_unit">e-coin</string>

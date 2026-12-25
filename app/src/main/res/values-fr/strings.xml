@@ -942,7 +942,8 @@ Si vous avez des questions, contactez-nous via notre e-mail officiel.
     <string name="card_no_results">Aucun résultat</string>
     <string name="card_no_chat_history">Aucun historique de chat</string>
     <string name="card_chat_history_failed">Échec du chargement de l\'historique de chat</string>
-    <string name="feedback_photo_upload_failed">Échec du téléversement de la photo : %s</string>
+    <string name="feedback_photo_upload_failed">Nous avons reçu votre commentaire, mais les photos n’ont pas été envoyées. Appuyez de nouveau sur Envoyer pour renvoyer les photos.</string>
+    <string name="feedback_photo_missing">%d photo(s) non envoyée(s)</string>
     <string name="wallpaper_load_entities_failed">Échec du chargement des entités : %s</string>    <string name="close">Fermer</string>
     <string name="developer_section_title">Développeur</string>
     <string name="ecoin_unit">e-Pièces</string>

@@ -19520,6 +19520,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
                 error: (data && (data.message || data.error)) || '自我修復失敗'
             });
         }
+        resp.body?.cancel().catch(() => {});
         // 404 -> channel has no /self-repair yet; fall through to /restart.
     } catch (err) {
         console.warn(`[SelfRepair] /self-repair failed device ${deviceId} entity ${eId}: ${err.message}; trying /restart`);
@@ -19543,6 +19544,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
             }
             return res.json({ success: false, mode: 'restart-fallback', repairTriggered: true, error: (data && (data.message || data.error)) || '通道修復失敗' });
         }
+        resp.body?.cancel().catch(() => {});
         // 404 -> channel has no /restart HTTP endpoint either; fall through to the
         // universal directive fallback below.
         restartFailed = true;
@@ -21178,6 +21180,7 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
             const response = await discordPush(url, messageContent, discordOpts);
 
             if (response.ok || response.status === 204) {
+                response.body?.cancel().catch(() => {}); // nobody reads it; the connection is free again
                 console.log(`[Push] ✓ Discord push OK (HTTP ${response.status})`);
                 if (entity.pendingRename) { entity.pendingRename = null; }
                 entity.pushStatus = { ok: true, at: Date.now() };
