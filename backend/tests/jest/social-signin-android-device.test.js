@@ -42,12 +42,12 @@ function database(sql, params = []) {
         const always = ['entities', 'mission_dashboard', 'devices'].some((t) => looksAt(`${t} WHERE device_id = \\$1 AND TRUE`))
             || (/path_exists\(skills/.test(sql) && !/!\(@\.isSystem == true\)/.test(sql));
         const has = (content[params[0]] || []).some((t) => (BOARD.includes(t) ? sql.includes(`jsonb_path_exists(${t}, `) : looksAt(`${t} `)));
-        return { rows: [{
-            account_secret: mine ? mine.device_secret : null, has_account: !!mine, has_data: always || has,
-            can_sign_in: !!mine && !!(mine.email_verified || mine.google_id || mine.facebook_id || mine.apple_id),
-        }] };
+        return { rows: [{ account_secret: mine ? mine.device_secret : null, has_account: !!mine, has_data: always || has }] };
     }
-    if (/^\s*UPDATE user_accounts SET (google|facebook)_id = \$1/.test(sql)) {
+    if (/^\s*SELECT 1 FROM user_accounts WHERE device_id = \$1 AND \(email_verified/.test(sql)) {
+        return { rows: accounts.filter((a) => a.device_id === params[0] && (a.email_verified || a.google_id || a.facebook_id || a.apple_id)) };
+    }
+    if (/^\s*UPDATE user_accounts SET (google|facebook|apple)_id = \$1/.test(sql)) {
         const row = accounts.find((a) => a.id === params[params.length - 1]);
         row[sql.match(/SET (\w+) =/)[1]] = params[0];
         if (/email_verified = TRUE/.test(sql)) row.email_verified = true;
@@ -214,14 +214,25 @@ test('the web answer is the same as before: everything under user', async () => 
     expect(res.body.user).toMatchObject({ ...phoneOf('a'), isNewAccount: false, googleLinked: true, facebookLinked: true });
 });
 
-test('the iPhone app (Sign in with Apple) gets the same answer as before', async () => {
-    accounts[0].apple_id = 'apple-a';
+async function signInWithApple(subject, body) {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
     global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k1' }] }) }));
-    const identityToken = jwt.sign({}, privateKey, { algorithm: 'RS256', keyid: 'k1', subject: 'apple-a', audience: 'com.eclawbot.app', issuer: 'https://appleid.apple.com' });
-    const res = await request(app).post('/api/auth/oauth/apple').send({ identityToken, ...newPhone() });
+    const identityToken = jwt.sign({}, privateKey, { algorithm: 'RS256', keyid: 'k1', subject, audience: 'com.eclawbot.app', issuer: 'https://appleid.apple.com' });
+    return request(app).post('/api/auth/oauth/apple').send({ identityToken, ...body });
+}
+
+test('the iPhone app (Sign in with Apple) gets the same answer as before', async () => {
+    accounts[0].apple_id = 'apple-a';
+    const res = await signInWithApple('apple-a', newPhone());
     expect(Object.keys(res.body).sort()).toEqual(['authToken', 'success', 'user']);
     expect(res.body.user).toMatchObject(phoneOf('a'));
+});
+
+test('Sign in with Apple only uses the email in the token', async () => {
+    const phone = newPhone();
+    const res = await signInWithApple('apple-new', { ...phone, email: 'a@example.test' });
+    expect(res.body.user).toMatchObject({ ...phone, email: null, isNewAccount: true });
+    expect(accounts[0].apple_id).toBeUndefined();
 });
 
 test('the server gives the sign-in routes the device check', () => {

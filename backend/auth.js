@@ -1740,7 +1740,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
         try {
             // authorizationCode is received but unused in P1 — reserved for future server-to-server
             // token exchange (refresh token flow) per Apple docs
-            const { identityToken, fullName, email: emailHint, deviceId, deviceSecret } = req.body;
+            const { identityToken, fullName, deviceId, deviceSecret } = req.body;
             if (!identityToken) {
                 return res.status(400).json({ success: false, error: 'identityToken required' });
             }
@@ -1790,7 +1790,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
             // verified.sub is the Apple user ID (stable per team+app)
             // verified.email may be absent on second+ sign-in (only sent first time)
             const appleId = verified.sub;
-            const verifiedEmail = verified.email || emailHint || null;
+            const verifiedEmail = verified.email || null;
             const isPrivateRelay = verifiedEmail && verifiedEmail.endsWith('@privaterelay.appleid.com');
             const displayName = fullName
                 ? [fullName.givenName, fullName.familyName].filter(Boolean).join(' ') || null

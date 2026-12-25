@@ -32,13 +32,13 @@ const KEEP_TABLES = {
     ].map(t => [t, 'TRUE'])),
 };
 // A password only works once the email is confirmed.
-const CAN_SIGN_IN = `(email_verified OR google_id IS NOT NULL OR facebook_id IS NOT NULL
-                OR apple_id IS NOT NULL OR oidc_subject IS NOT NULL)`;
+const CAN_SIGN_IN_SQL = `
+    SELECT 1 FROM user_accounts WHERE device_id = $1 AND (email_verified OR google_id IS NOT NULL
+        OR facebook_id IS NOT NULL OR apple_id IS NOT NULL OR oidc_subject IS NOT NULL)`;
 
 const ownerSql = (tables) => `
     SELECT (SELECT device_secret FROM user_accounts WHERE device_id = $1) AS account_secret,
            EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1) AS has_account,
-           EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1 AND ${CAN_SIGN_IN}) AS can_sign_in,
            (${Object.entries(tables).map(([t, filled]) => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1 AND ${filled})`)
         .concat('FALSE').join('\n            OR ')}) AS has_data`;
 
@@ -142,7 +142,7 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
         if (devices[deviceId] && !safeEqual(devices[deviceId].deviceSecret, deviceSecret)) return true;
         try {
             const owner = await findOwner(deviceId, KEEP_TABLES);
-            if (owner) return owner.can_sign_in;
+            if (owner) return (await getPool().query(CAN_SIGN_IN_SQL, [deviceId])).rows.length > 0;
             // A bot that was just connected is saved to the database a little later.
             return !Object.values(devices[deviceId]?.entities || {}).some(e => e.isBound);
         } catch (err) {
