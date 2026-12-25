@@ -2,6 +2,7 @@
 // POST /api/feedback and its pictures, sent the way each client sends them. The field names are read from the client
 // sources, so renaming one there without the server fails here. The iPhone app that is already installed is written out.
 require('./helpers/mock-setup');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const request = require('supertest');
@@ -31,10 +32,10 @@ const CLIENTS = [
 
 let app, reports, pictures;
 const post = url => request(app).post(url).set('Host', 'localhost');
-const upload = (id, field, fields = {}) => {
+const upload = (id, field, fields = {}, picture = PICTURE) => {
     const sending = post(`/api/feedback/${id}/photos`);
     for (const [name, value] of Object.entries(fields)) sending.field(name, value);
-    return sending.attach(field, PICTURE, { filename: 'screenshot.jpg', contentType: 'image/jpeg' });
+    return sending.attach(field, picture, { filename: 'screenshot.jpg', contentType: 'image/jpeg' });
 };
 beforeAll(async () => {
     // auth.js is replaced by mock-setup; this is what it does with a valid sign-in cookie.
@@ -54,7 +55,7 @@ beforeEach(() => {
     });
     feedback.getFeedbackById.mockImplementation(async (_, id) => reports.find(r => r.id === id) || null);
     feedback.MAX_PHOTOS_PER_FEEDBACK = 5;
-    feedback.getFeedbackPhotos.mockImplementation(async (_, id) => pictures.filter(p => p[0] === id));
+    feedback.getFeedbackPhotos.mockImplementation(async (_, id) => pictures.filter(p => p[0] === id).map((p, i) => ({ id: i + 1, file_name: 'x', hash: crypto.createHash('md5').update(p[1]).digest('hex') })));
     feedback.stripFeedbackPhotoMetadata = jest.fn(async (buffer, contentType) => (String(buffer) === 'broken' ? { error: 'Could not process photo safely' } : { buffer, contentType }));
     feedback.saveFeedbackPhoto.mockImplementation(async (_, id, data) => { pictures.push([id, String(data)]); return { id: pictures.length, file_name: 'x' }; });
 });
@@ -78,8 +79,8 @@ describe('pictures', () => {
     });
     test('the installed iPhone app: "photo", one at a time, nothing about the device', async () => {
         const { feedbackId } = (await post('/api/feedback').send(CLIENTS[4][1]())).body;
-        for (let i = 0; i < 2; i++) expect((await upload(feedbackId, 'photo')).body).toMatchObject({ success: true, count: 1 });
-        expect(pictures).toEqual([[41, 'picture'], [41, 'picture']]);
+        for (const name of ['one', 'two']) expect((await upload(feedbackId, 'photo', {}, Buffer.from(name))).body).toMatchObject({ success: true, count: 1 });
+        expect(pictures).toEqual([[41, 'one'], [41, 'two']]);
     });
     test('without the device and without the reference from our answer nothing is added', async () => {
         const { feedbackId } = (await post('/api/feedback').send(CLIENTS[4][1]())).body;
@@ -118,8 +119,17 @@ describe('pictures', () => {
         expect((await two()).body.count).toBe(2);
         expect(pictures).toHaveLength(2);
         // Not this one's fault: there are just too many.
-        const many = await two().attach('photos', PICTURE, { filename: '3.jpg', contentType: 'image/jpeg' }).attach('photos', PICTURE, { filename: '4.jpg', contentType: 'image/jpeg' });
+        const more = ['3', '4', '5', '6'].reduce((sending, name) => sending.attach('photos', Buffer.from(name), { filename: `${name}.jpg`, contentType: 'image/jpeg' }), post('/api/feedback/41/photos').field('deviceId', DEVICE).field('deviceSecret', SECRET));
+        const many = await more;
         expect([many.status, many.body.code, pictures.length]).toEqual([400, undefined, 2]);
+    });
+    test('our answer was lost and the same ones are sent again: received, and not stored twice', async () => {
+        await post('/api/feedback').send(withDevice({ message: 'x' }));
+        const send = names => names.reduce((sending, name) => sending.attach('photos', Buffer.from(name), { filename: `${name}.jpg`, contentType: 'image/jpeg' }), post('/api/feedback/41/photos').field('deviceId', DEVICE).field('deviceSecret', SECRET));
+        expect((await send(['1', '2', '3'])).body.count).toBe(3);
+        expect((await send(['1', '2', '3'])).body).toMatchObject({ success: true, count: 3 });
+        expect((await send(['2', '3', '4', '5'])).body.count).toBe(4);
+        expect(pictures.map(p => p[1])).toEqual(['1', '2', '3', '4', '5']);
     });
     test('a file that is not a picture is refused in the form the clients read', async () => {
         const res = await post('/api/feedback/41/photos').attach('photos', PICTURE, { filename: 'a.pdf', contentType: 'application/pdf' });

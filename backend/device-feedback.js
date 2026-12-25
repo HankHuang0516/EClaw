@@ -1193,7 +1193,7 @@ async function getFeedbackPhotos(pool, feedbackId) {
     if (!pool) return [];
     try {
         const result = await pool.query(
-            `SELECT id, feedback_id, content_type, file_name, length(photo_data) as size, created_at
+            `SELECT id, feedback_id, content_type, file_name, length(photo_data) as size, md5(photo_data) AS hash, created_at
              FROM feedback_photos WHERE feedback_id = $1 ORDER BY id`,
             [feedbackId]
         );

@@ -6,8 +6,8 @@
     window.FeedbackPhotos = {
         /** Puts the chosen files into photos. Returns the sentence about those that will not do, or ''. */
         add(files, photos) {
-            const good = [...files].filter(file => TYPES.includes(file.type) && file.size <= MAX_BYTES);
-            photos.push(...good.slice(0, MAX_PHOTOS - photos.length));
+            const good = [...files].filter(file => TYPES.includes(file.type) && file.size <= MAX_BYTES).slice(0, MAX_PHOTOS - photos.length);
+            photos.push(...good);
             return good.length < files.length ? words('feedback_photo_skipped', files.length - good.length) : '';
         },
 

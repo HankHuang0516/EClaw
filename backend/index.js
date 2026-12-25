@@ -22384,18 +22384,19 @@ app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => 
         }
 
         // All of them are looked at before the first is stored: after a refusal the client sends the rest again.
-        const already = (await feedbackModule.getFeedbackPhotos(chatPool, feedbackId)).length;
-        if (already + files.length > feedbackModule.MAX_PHOTOS_PER_FEEDBACK) {
-            return res.status(400).json({ success: false, message: `Maximum ${feedbackModule.MAX_PHOTOS_PER_FEEDBACK} photos per feedback` });
-        }
-        const photos = [];
+        // One that is stored already counts as received: the client sends it again when our answer was lost on the way.
+        const stored = await feedbackModule.getFeedbackPhotos(chatPool, feedbackId);
+        const photos = [], saved = [];
         for (const file of files) {
             const photo = await feedbackModule.stripFeedbackPhotoMetadata(file.buffer, file.mimetype);
             if (photo.error) return res.status(400).json({ success: false, message: photo.error, code: 'photo_refused' });
-            photos.push({ ...photo, name: file.originalname });
+            const hash = crypto.createHash('md5').update(photo.buffer).digest('hex'), same = stored.find(s => s.hash === hash);
+            if (same) saved.push({ id: same.id, fileName: same.file_name }); else photos.push({ ...photo, name: file.originalname });
+        }
+        if (stored.length + photos.length > feedbackModule.MAX_PHOTOS_PER_FEEDBACK) {
+            return res.status(400).json({ success: false, message: `Maximum ${feedbackModule.MAX_PHOTOS_PER_FEEDBACK} photos per feedback` });
         }
 
-        const saved = [];
         for (const photo of photos) {
             const result = await feedbackModule.saveFeedbackPhoto(chatPool, feedbackId, photo.buffer, photo.contentType, photo.name, { stripped: true });
             if (result && result.error) {
