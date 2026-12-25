@@ -7,8 +7,8 @@ import org.junit.Test
 
 class DeviceSecretRefresherTest {
 
-    private fun reply(deviceId: String) =
-        """{"success":true,"user":{"deviceId":"$deviceId","deviceSecret":"example-new"}}"""
+    private fun reply(deviceId: String, current: Boolean = true) =
+        """{"success":true,"user":{"deviceId":"$deviceId","deviceSecret":"example-new","deviceSecretCurrent":$current}}"""
 
     @Test
     fun `takes the secret of this device`() {
@@ -18,6 +18,7 @@ class DeviceSecretRefresherTest {
     @Test
     fun `ignores another device and unusable replies`() {
         assertNull(DeviceSecretRefresher.secretFrom(reply("device-b"), "device-a"))
+        assertNull(DeviceSecretRefresher.secretFrom(reply("device-a", current = false), "device-a"))
         assertNull(DeviceSecretRefresher.secretFrom("""{"success":false}""", "device-a"))
         assertNull(DeviceSecretRefresher.secretFrom("<html>", "device-a"))
     }

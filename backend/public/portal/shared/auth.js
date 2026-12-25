@@ -37,10 +37,11 @@ function _scheduleSessionRefresh(expiresAtMs) {
 
 // ── Device secret keeper ──
 // The device secret can change while this browser still holds the previous one.
-// The signed-in session always returns the current value, so copy it over any
-// stored copy of the same device. Never creates a copy that was not there.
+// When the server confirms that the value it returns is the one it accepts now
+// (deviceSecretCurrent), copy it over any stored copy of the same device. Never
+// creates a copy that was not there.
 function _syncStoredDeviceSecret(user) {
-    if (!user || !user.deviceId || !user.deviceSecret) return;
+    if (!user || !user.deviceId || !user.deviceSecret || user.deviceSecretCurrent !== true) return;
     try {
         [['deviceId', 'deviceSecret'], ['eclaw_device_id', 'eclaw_device_secret']].forEach(([idKey, secretKey]) => {
             const stored = localStorage.getItem(secretKey);
@@ -67,7 +68,7 @@ function _refreshDeviceSecret() {
     _deviceSecretInflight = apiCall('GET', '/api/auth/me', null, { skip401Redirect: true })
         .then((data) => {
             const user = data && data.user;
-            if (user && currentUser && user.deviceId === currentUser.deviceId && user.deviceSecret) {
+            if (user && currentUser && user.deviceId === currentUser.deviceId && user.deviceSecret && user.deviceSecretCurrent === true) {
                 currentUser.deviceSecret = user.deviceSecret;
             }
             _syncStoredDeviceSecret(user);

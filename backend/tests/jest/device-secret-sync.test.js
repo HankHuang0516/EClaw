@@ -12,19 +12,19 @@ const { Pool } = require('pg');
 
 // Small stateful stand-in for the two tables involved. BEGIN/ROLLBACK restore a
 // snapshot, so a half-finished rotation is visible to the assertions.
-const state = { devices: {}, accounts: [], grace: {}, cutoffs: [], failOn: null, noCutoffColumn: false };
+const state = { devices: {}, accounts: [], grace: {}, cutoffs: [], failOn: null, noCutoffColumn: false, beforeRead: null };
 let snapshot = null;
 
 async function query(sql, params = []) {
     const text = String(sql).replace(/\s+/g, ' ').trim();
     if (state.failOn && state.failOn.test(text)) throw new Error('simulated failure');
-    if (text === 'BEGIN') { snapshot = JSON.stringify([state.devices, state.accounts, state.grace]); return { rows: [], rowCount: 0 }; }
-    if (text === 'ROLLBACK' && snapshot) { [state.devices, state.accounts, state.grace] = JSON.parse(snapshot); return { rows: [], rowCount: 0 }; }
+    if (text === 'BEGIN') { snapshot = JSON.stringify([state.devices, state.accounts, state.grace, state.cutoffs]); return { rows: [], rowCount: 0 }; }
+    if (text === 'ROLLBACK' && snapshot) { [state.devices, state.accounts, state.grace, state.cutoffs] = JSON.parse(snapshot); return { rows: [], rowCount: 0 }; }
     if (/sessions_valid_after/.test(text) && state.noCutoffColumn) {
         throw Object.assign(new Error('column "sessions_valid_after" does not exist'), { code: '42703' });
     }
     const cutoffTable = /^SELECT \w+ AS key, sessions_valid_after FROM (\w+)/.exec(text);
-    if (cutoffTable) return { rows: state.cutoffs.filter((c) => c.table === cutoffTable[1]) };
+    if (cutoffTable) return { rows: state.cutoffs.filter((c) => c.table === cutoffTable[1] && (!params.length || c.key === params[0])) };
     if (/^UPDATE devices SET device_secret/i.test(text)) {
         const [secret, , validAfter, id] = params;
         state.cutoffs.push({ table: 'devices', key: id, sessions_valid_after: String(validAfter) });
@@ -44,10 +44,19 @@ async function query(sql, params = []) {
         state.grace[params[0]] = { device_id: params[0], current_sha256: params[1], previous_sha256: params[2], expires_at: String(params[3]) };
         return { rows: [], rowCount: 1 };
     }
+    if (/^DELETE FROM device_secret_grace WHERE expires_at/i.test(text)) {
+        const [now, listed] = params;
+        Object.values(state.grace).filter((g) => Number(g.expires_at) <= now || !listed.includes(g.device_id)).forEach((g) => delete state.grace[g.device_id]);
+        return { rows: [], rowCount: 0 };
+    }
     if (/^DELETE FROM device_secret_grace WHERE device_id/i.test(text)) { delete state.grace[params[0]]; return { rows: [], rowCount: 1 }; }
     if (/^SELECT .* FROM device_secret_grace/i.test(text)) return { rows: Object.values(state.grace), rowCount: 0 };
     if (/^SELECT .* FROM user_accounts WHERE email/i.test(text)) return { rows: state.accounts.filter((a) => a.email === params[0]).map((a) => ({ ...a })) };
-    if (/^SELECT .* FROM user_accounts WHERE id/i.test(text)) return { rows: state.accounts.filter((a) => a.id === params[0]).map((a) => ({ ...a })) };
+    if (/^SELECT .* FROM user_accounts WHERE id/i.test(text)) {
+        if (state.beforeRead) await state.beforeRead();
+        const cutoff = (id) => (state.cutoffs.filter((c) => c.table === 'user_accounts' && c.key === id).pop() || {}).sessions_valid_after;
+        return { rows: state.accounts.filter((a) => a.id === params[0]).map((a) => ({ ...a, sessions_valid_after: cutoff(a.id) || null })) };
+    }
     if (/^SELECT .* FROM user_accounts WHERE device_id/i.test(text)) return { rows: state.accounts.filter((a) => a.device_id === params[0]).map((a) => ({ ...a })) };
     return { rows: [], rowCount: 0 };
 }
@@ -125,6 +134,7 @@ describe('earlier sign-ins end when the secret changes', () => {
     const cookie = (token) => ['Cookie', `eclaw_session=${token}`];
     const refresh = (token) => request(app).post('/api/auth/refresh').set('Host', 'localhost').set('Authorization', `Bearer ${token}`);
     const forge = (payload) => jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const signedIn = (deviceId) => forge({ userId: `user-${deviceId}`, deviceId }); // sign-in itself is rate limited
 
     test('an earlier session cannot read the new secret, renew itself or use device routes', async () => {
         const old = await setup('cut-a');
@@ -180,9 +190,44 @@ describe('earlier sign-ins end when the secret changes', () => {
         expect((await refresh(stranger)).status).toBe(200);
     });
 
+    test.each([['/api/auth/me', 401], ['/api/auth/session', 200]])('%s answers without the new secret when the rotation lands during the read', async (path, expected) => {
+        const id = `cut-race-${expected}`;
+        const old = await setup(id);
+        const before = signedIn(id);
+        let rotated;
+        state.beforeRead = async () => { state.beforeRead = null; rotated = await rotate(id, old); };
+        const res = await request(app).get(path).set('Host', 'localhost').set(...cookie(before));
+        expect(rotated.status).toBe(200);
+        expect(res.status).toBe(expected);
+        expect(res.body.authenticated).not.toBe(true);
+        expect(JSON.stringify(res.body)).not.toContain(rotated.body.newDeviceSecret);
+    });
+
+    test('a row written by a rotation that memory has not seen yet ends the session too', async () => {
+        await setup('cut-row');
+        const before = signedIn('cut-row');
+        // Committed in the database; this process has not handled the reply yet.
+        state.beforeRead = async () => {
+            state.accounts.find((a) => a.id === 'user-cut-row').device_secret = 'example-newer';
+            state.cutoffs.push({ table: 'user_accounts', key: 'user-cut-row', sessions_valid_after: String(Date.now() + 30000) });
+        };
+        const res = await me(before);
+        state.beforeRead = null;
+        expect(res.status).toBe(401);
+        expect(JSON.stringify(res.body)).not.toContain('example-newer');
+    });
+
+    test('the server says whether the secret it returns is the one it accepts', async () => {
+        const old = await setup('cut-flag');
+        const token = signedIn('cut-flag');
+        expect((await me(token)).body.user).toMatchObject({ deviceSecret: old, deviceSecretCurrent: true });
+        state.accounts.find((a) => a.id === 'user-cut-flag').device_secret = 'example-outdated';
+        expect((await me(token)).body.user.deviceSecretCurrent).toBe(false);
+    });
+
     test('a failed rotation ends nobody', async () => {
         const old = await setup('cut-f');
-        const token = (await login('cut-f')).body.authToken;
+        const token = signedIn('cut-f');
         state.failOn = /^COMMIT$/;
         expect((await rotate('cut-f', old)).status).toBe(500);
         state.failOn = null;
@@ -194,7 +239,7 @@ describe('earlier sign-ins end when the secret changes', () => {
         try {
             expect(await sessionCutoff.load({ query })).toBe(true);
             const old = await setup('cut-g');
-            const token = (await login('cut-g')).body.authToken;
+            const token = signedIn('cut-g');
             expect((await me(token)).status).toBe(200);
             expect((await refresh(token)).status).toBe(200);
             expect((await rotate('cut-g', old)).status).toBe(500);
@@ -203,19 +248,90 @@ describe('earlier sign-ins end when the secret changes', () => {
         } finally { state.noCutoffColumn = false; }
     });
 
-    test('stored cutoffs are read back after a restart; other errors are reported for a retry', async () => {
-        const old = await setup('cut-h');
-        const before = (await login('cut-h')).body.authToken;
-        await rotate('cut-h', old);
-        jest.isolateModules(() => { state.fresh = require('../../session-cutoff'); });
-        const check = () => state.fresh.verifySession(before, process.env.JWT_SECRET);
-        expect(check).not.toThrow();
-        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+    describe('after a restart', () => {
+        const down = { query: async () => { throw new Error('connection lost'); } };
+        let fresh;
+        beforeEach(() => {
+            jest.isolateModules(() => { fresh = require('../../session-cutoff'); });
+            jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+        });
+        afterEach(() => jest.useRealTimers());
+
+        const verify = (token) => fresh.verifySession(token, process.env.JWT_SECRET);
+        async function request503(pool, token) {
+            const res = { status: jest.fn(() => res), set: jest.fn(() => res), json: jest.fn(() => res) };
+            const next = jest.fn();
+            await fresh.whenReady(() => pool)({ headers: { authorization: `Bearer ${token}` } }, res, next);
+            return next.mock.calls.length ? 'continues' : res.status.mock.calls[0][0];
+        }
+
+        test('stored cutoffs are read back', async () => {
+            const old = await setup('cut-h');
+            const before = signedIn('cut-h');
+            await rotate('cut-h', old);
+            expect(await fresh.load({ query })).toBe(true);
+            expect(() => verify(before)).toThrow('session ended');
+            expect(await request503(down, before)).toBe('continues');
+        });
+
+        test('while they cannot be read, an ended session stays out and nobody else is signed out', async () => {
+            const old = await setup('cut-i');
+            await setup('cut-j');
+            const ended = signedIn('cut-i');
+            const other = signedIn('cut-j');
+            await rotate('cut-i', old);
+            expect(await fresh.load(down)).toBe(false);
+
+            // Database away: try again later, for both. Not a sign-out.
+            for (const token of [ended, other]) {
+                expect(await request503(down, token)).toBe(503);
+                expect(() => verify(token)).toThrow('not loaded yet');
+            }
+            expect(await request503(down, '')).toBe('continues');
+
+            // Known from the device rows alone.
+            fresh.learnDevice({ device_id: 'cut-j', sessions_valid_after: null });
+            fresh.learnDevice({ device_id: 'cut-i', sessions_valid_after: String(Date.now() + 30000) });
+            expect(await request503(down, other)).toBe('continues');
+            expect(() => verify(other)).not.toThrow();
+            expect(() => verify(ended)).toThrow('session ended');
+        });
+
+        test('one lookup per session is enough until everything is loaded', async () => {
+            const old = await setup('cut-k');
+            await setup('cut-l');
+            const ended = signedIn('cut-k');
+            const other = signedIn('cut-l');
+            await rotate('cut-k', old);
+            fresh.begin();
+            expect(await request503({ query }, ended)).toBe('continues');
+            expect(await request503({ query }, other)).toBe('continues');
+            expect(await request503(down, other)).toBe('continues');
+            expect(() => verify(ended)).toThrow('session ended');
+            expect(() => verify(other)).not.toThrow();
+        });
+    });
+});
+
+describe('accounts whose device changed earlier are brought in step at start', () => {
+    const { alignAccounts } = require('../../device-secret-rotation');
+    function pool(count) {
+        const sent = [];
+        return { sent, query: async (sql) => { sent.push(sql.replace(/\s+/g, ' ')); return { rows: [{ count: String(count) }], rowCount: count }; } };
+    }
+    test('counts first, writes only when something differs, and logs no values', async () => {
+        const log = jest.spyOn(console, 'log').mockImplementation(() => {});
         try {
-            expect(await state.fresh.load({ query: async () => { throw new Error('connection lost'); } })).toBe(false);
-        } finally { jest.useRealTimers(); }
-        expect(await state.fresh.load({ query })).toBe(true);
-        expect(check).toThrow('session ended');
+            const clean = pool(0);
+            expect(await alignAccounts(clean)).toBe(0);
+            expect(clean.sent.filter((sql) => /UPDATE/.test(sql))).toEqual([]);
+            const behind = pool(2);
+            expect(await alignAccounts(behind)).toBe(2);
+            const write = behind.sent.find((sql) => /UPDATE/.test(sql));
+            expect(write).toMatch(/SET device_secret = d\.device_secret, sessions_valid_after = \$1/);
+            expect(write).toMatch(/UPDATE devices SET sessions_valid_after = \$1/);
+            expect(log.mock.calls.flat().join()).toMatch(/out of step with their device: 2/);
+        } finally { log.mockRestore(); }
     });
 });
 
@@ -234,7 +350,7 @@ describe('grace period for a listed device', () => {
         const rotated = await rotate('grace-a', old);
         expect(Date.parse(rotated.body.previousSecretValidUntil)).toBeLessThanOrEqual(Date.now() + 30 * MINUTE);
 
-        const withOld = await status('grace-a', old);
+        const withOld = await status('grace-a', old); // reading messages, see device-secret-grace-scope.test.js
         expect(withOld.status).toBe(200);
         expect(withOld.headers['x-device-secret-stale']).toBe('1');
         expect(JSON.stringify(withOld.body)).not.toContain(rotated.body.newDeviceSecret);
@@ -288,6 +404,18 @@ describe('grace period for a listed device', () => {
         expect((await status('grace-e', old)).status).toBe(403);
         await rotation.loadGrace({ query });
         expect((await status('grace-e', old)).status).toBe(200);
+    });
+
+    test('taking the device off the list and restarting ends it, for good', async () => {
+        const old = await setup('grace-e');
+        await rotate('grace-e', old);
+        process.env.DEVICE_SECRET_GRACE_DEVICES = 'grace-a';
+        await rotation.loadGrace({ query });
+        expect((await status('grace-e', old)).status).toBe(403);
+        expect(state.grace['grace-e']).toBeUndefined();
+        process.env.DEVICE_SECRET_GRACE_DEVICES = 'grace-a,grace-e';
+        await rotation.loadGrace({ query });
+        expect((await status('grace-e', old)).status).toBe(403);
     });
 
     test('the length is capped and an odd value falls back to the default', () => {

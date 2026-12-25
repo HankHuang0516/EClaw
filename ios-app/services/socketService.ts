@@ -41,6 +41,7 @@ class SocketService {
   private listeners: Map<string, Set<EventCallback>> = new Map();
   private reconnectAttempts = 0;
   private readonly MAX_RECONNECT = 5;
+  private readonly SECRET_RETRY_MS = 5000;
 
   async connect(): Promise<void> {
     if (this.socket?.connected) return;
@@ -53,14 +54,24 @@ class SocketService {
       return;
     }
 
-    this.socket = io(SOCKET_URL, {
-      query: { deviceId, deviceSecret },
+    // Read at every (re)connect: the device secret can change while the app runs.
+    let sentSecret: string | null = null;
+    const storedSecret = () => SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_SECRET);
+    const socket = io(SOCKET_URL, {
+      auth: (send) => {
+        storedSecret().then((secret) => {
+          sentSecret = secret;
+          send({ deviceId, deviceSecret: secret });
+        }).catch(() => send({ deviceId }));
+      },
       transports: ['websocket'],
       reconnection: true,
       reconnectionAttempts: this.MAX_RECONNECT,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 5000,
     });
+
+    this.socket = socket;
 
     this.socket.on('connect', () => {
       console.log('[SOCKET] Connected:', this.socket?.id);
@@ -74,6 +85,13 @@ class SocketService {
     this.socket.on('connect_error', (error) => {
       console.error('[SOCKET] Connection error:', error.message);
       this.reconnectAttempts++;
+      // Refused, so socket.io does not retry by itself. Try again once the secret has changed.
+      if (error.message !== 'Authentication failed') return;
+      setTimeout(async () => {
+        if (this.socket !== socket || socket.connected) return;
+        const secret = await storedSecret().catch(() => null);
+        if (secret && secret !== sentSecret) socket.connect();
+      }, this.SECRET_RETRY_MS);
     });
 
     // Forward all domain events to registered listeners

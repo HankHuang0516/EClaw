@@ -7,13 +7,13 @@
  *
  * Grace is off unless the operator lists the device in
  * DEVICE_SECRET_GRACE_DEVICES (comma separated device ids). While it lasts
- * (DEVICE_SECRET_GRACE_MINUTES, default 30, at most 120) the previous secret keeps
- * working for ordinary device calls. It cannot sign in, link an account, issue
- * tokens, touch the wallet or rotate again: those use safeEqual.strict, so
- * holding the previous secret never leads to the new one.
+ * (DEVICE_SECRET_GRACE_MINUTES, default 30, at most 120) the previous secret can
+ * still read and send chat messages (safeEqual.orPrevious) and nothing else, so it
+ * never leads to the new secret or to a longer-lived credential.
  *
  * Only SHA-256 digests are stored. Rotating again, with grace or without,
- * ends the earlier grace period at once.
+ * ends the earlier grace period at once; so does a restart after the device was
+ * taken off the list.
  */
 
 const crypto = require('crypto');
@@ -34,23 +34,30 @@ function forgetGrace(deviceId) {
     }
 }
 
-/** True when `provided` is the still-valid previous secret of the device whose secret is `current`. */
-function inGrace(current, provided, now = Date.now()) {
-    if (graceByCurrentHash.size === 0 || !current || !provided) return false;
+/**
+ * When `provided` is the still-valid previous secret of the device whose secret is
+ * `current`: the moment it stops working. Otherwise null.
+ */
+function graceEnd(current, provided, now = Date.now()) {
+    if (graceByCurrentHash.size === 0 || !current || !provided) return null;
     const key = sha256(current);
     const entry = graceByCurrentHash.get(key);
-    if (!entry) return false;
+    if (!entry) return null;
     if (now >= entry.expiresAt) {
         graceByCurrentHash.delete(key);
-        return false;
+        return null;
     }
-    return crypto.timingSafeEqual(Buffer.from(entry.previousHash), Buffer.from(sha256(provided)));
+    const matches = crypto.timingSafeEqual(Buffer.from(entry.previousHash), Buffer.from(sha256(provided)));
+    return matches ? entry.expiresAt : null;
 }
+
+const inGrace = (current, provided, now) => graceEnd(current, provided, now) !== null;
+
+const graceDevices = (env) => String(env.DEVICE_SECRET_GRACE_DEVICES || '').split(',').map((id) => id.trim()).filter(Boolean);
 
 /** End of the grace period for this device, or null when it gets none. */
 function graceUntilFor(deviceId, now = Date.now(), env = process.env) {
-    const allowed = String(env.DEVICE_SECRET_GRACE_DEVICES || '').split(',').map((id) => id.trim()).filter(Boolean);
-    if (!allowed.includes(deviceId)) return null;
+    if (!graceDevices(env).includes(deviceId)) return null;
     const minutes = Number(env.DEVICE_SECRET_GRACE_MINUTES);
     const wanted = Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_GRACE_MINUTES;
     return now + Math.min(wanted, MAX_GRACE_MINUTES) * MINUTE_MS;
@@ -120,16 +127,48 @@ async function prepareSchema(client) {
     `);
 }
 
-/** Restore running grace periods after a restart. Without them the previous secret is simply refused. */
-async function loadGrace(pool, now = Date.now()) {
+/**
+ * Accounts linked to a device whose secret changed before both tables were updated
+ * together: copy the current secret from devices and end their earlier sign-ins,
+ * which could otherwise read it. Runs at every start and changes nothing once the
+ * tables agree. Logs counts only.
+ */
+async function alignAccounts(pool, now = Date.now()) {
+    await pool.query('ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS sessions_valid_after BIGINT');
+    const differs = `u.device_id = d.device_id AND d.device_secret IS NOT NULL AND d.device_secret <> ''
+        AND u.device_secret IS DISTINCT FROM d.device_secret`;
+    const found = await pool.query(`SELECT COUNT(*) AS count FROM user_accounts u JOIN devices d ON ${differs}`);
+    const count = Number(found.rows[0] && found.rows[0].count) || 0;
+    console.log(`[rotate-secret] Accounts out of step with their device: ${count}`);
+    if (!count) return 0;
+    const updated = await pool.query(
+        `WITH changed AS (
+             UPDATE user_accounts u SET device_secret = d.device_secret, sessions_valid_after = $1
+             FROM devices d WHERE ${differs} RETURNING u.device_id
+         )
+         UPDATE devices SET sessions_valid_after = $1 WHERE device_id IN (SELECT device_id FROM changed)`,
+        [now]
+    );
+    console.log(`[rotate-secret] Devices with accounts brought in step: ${updated.rowCount}`);
+    return updated.rowCount;
+}
+
+/**
+ * Restore running grace periods after a restart, for devices that are still listed.
+ * Without them the previous secret is simply refused.
+ */
+async function loadGrace(pool, now = Date.now(), env = process.env) {
+    const listed = graceDevices(env);
+    graceByCurrentHash.clear();
+    await pool.query('DELETE FROM device_secret_grace WHERE expires_at <= $1 OR NOT (device_id = ANY($2))', [now, listed]);
+    if (!listed.length) return 0;
     const result = await pool.query(
         'SELECT device_id, current_sha256, previous_sha256, expires_at FROM device_secret_grace WHERE expires_at > $1',
         [now]
     );
-    graceByCurrentHash.clear();
     for (const row of result.rows) {
         const expiresAt = Number(row.expires_at);
-        if (!(expiresAt > now)) continue;
+        if (!(expiresAt > now) || !listed.includes(row.device_id)) continue;
         graceByCurrentHash.set(row.current_sha256, {
             deviceId: row.device_id, previousHash: row.previous_sha256, expiresAt,
         });
@@ -137,4 +176,4 @@ async function loadGrace(pool, now = Date.now()) {
     return graceByCurrentHash.size;
 }
 
-module.exports = { inGrace, graceUntilFor, rotate, prepareSchema, loadGrace, MAX_GRACE_MINUTES };
+module.exports = { inGrace, graceEnd, graceUntilFor, rotate, prepareSchema, alignAccounts, loadGrace };

@@ -52,6 +52,7 @@ const compression = require('compression');
 const safeEqual = require('./safe-equal');
 const deviceSecretRotation = require('./device-secret-rotation');
 const sessionCutoff = require('./session-cutoff');
+const deviceSockets = require('./device-sockets');
 const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
@@ -165,8 +166,9 @@ io.use((socket, next) => {
     const deviceSecret = socket.handshake.auth?.deviceSecret || socket.handshake.query?.deviceSecret;
     if (deviceId && deviceSecret) {
         const device = devices[deviceId];
-        if (device && safeEqual(device.deviceSecret, deviceSecret)) {
+        if (device && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
             socket.deviceId = deviceId;
+            socket.endsAt = deviceSecretRotation.graceEnd(device.deviceSecret, deviceSecret);
             return next();
         }
     }
@@ -196,6 +198,7 @@ io.use((socket, next) => {
 io.on('connection', (socket) => {
     const deviceId = socket.deviceId;
     if (deviceId) socket.join(`device:${deviceId}`);
+    deviceSockets.endOnTime(socket);
     console.log(`[Socket.IO] Connected: device ${deviceId} (${io.engine.clientsCount} total)`);
 
     socket.on('disconnect', () => {
@@ -1683,17 +1686,23 @@ async function saveData() {
 // Load devices data (PostgreSQL primary, file fallback)
 async function loadData() {
     if (usePostgreSQL) {
+        try {
+            await deviceSecretRotation.alignAccounts(authModule.pool);
+        } catch (err) {
+            console.error('[rotate-secret] Could not compare accounts with devices, next start tries again:', err.message);
+        }
         // Load from PostgreSQL
         const loadedDevices = await db.loadAllDevices();
         Object.assign(devices, loadedDevices);
+        await sessionCutoff.load(authModule.pool);
         try {
-            await sessionCutoff.load(db._getPool());
-            await deviceSecretRotation.loadGrace(db._getPool());
+            await deviceSecretRotation.loadGrace(authModule.pool);
         } catch (err) {
             console.error('[rotate-secret] Could not load grace periods:', err.message);
         }
         return Object.keys(loadedDevices).length > 0;
     } else {
+        sessionCutoff.end();
         // Fallback to file storage
         try {
             if (!fs.existsSync(DATA_FILE)) {
@@ -3742,6 +3751,8 @@ missionModule.setNotifyCallback((deviceId, notif) => notifyDevice(deviceId, noti
 // USER AUTHENTICATION (PostgreSQL)
 // ============================================
 const authModule = require('./auth')(devices, getOrCreateDevice, serverLog);
+if (process.env.DATABASE_URL) sessionCutoff.begin();
+app.use(sessionCutoff.whenReady(() => authModule.pool));
 app.use(authModule.softAuthMiddleware); // Populate req.user from cookie on ALL requests
 app.use('/api/auth', authModule.router);
 authModule.initAuthDatabase();
@@ -4940,7 +4951,7 @@ const walletModule = require('./wallet')({
     adminMiddleware: authModule.adminMiddleware,
     serverLog,
     devices,
-    safeEqual: safeEqual.strict,
+    safeEqual,
 });
 app.use('/api/wallet', walletModule.router);
 // Inject wallet into subscription for monthly e-coin grants (deferred DI)
@@ -9466,7 +9477,7 @@ app.post('/api/device/status', (req, res) => {
     const device = getOrCreateDevice(deviceId, deviceSecret);
 
     // Verify device secret
-    if (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret)) {
+    if (device.deviceSecret && !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         return res.status(403).json({ success: false, message: "Unauthorized" });
     }
 
@@ -9529,7 +9540,7 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
     }
 
     const device = devices[deviceId];
-    if (!device || !device.deviceSecret || !safeEqual.strict(device.deviceSecret, providedSecret)) {
+    if (!device || !device.deviceSecret || !safeEqual(device.deviceSecret, providedSecret)) {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
@@ -9556,6 +9567,8 @@ app.post('/api/device/rotate-secret', deviceRegisterRateLimit, async (req, res) 
     }
 
     device.deviceSecret = newSecret;
+    // Live connections of this device sign in again, like every later request.
+    deviceSockets.reauthenticate(io, deviceId);
 
     // Other phones and browsers sign in again; the session that asked for this goes on.
     const authToken = req.user && req.user.deviceId === deviceId && authModule.issueSession
@@ -9752,7 +9765,7 @@ app.get('/api/entities', async (req, res) => {
     // device's bound entities for a matching botSecret (matches help-text
     // curl template at index.js:1403 + skill-templates "List all entities").
     const jwtDeviceId = req.user && req.user.deviceId;
-    const deviceAuthed = filterDeviceId && deviceSecret && devices[filterDeviceId] && safeEqual(devices[filterDeviceId].deviceSecret, deviceSecret);
+    const deviceAuthed = filterDeviceId && deviceSecret && devices[filterDeviceId] && safeEqual.orPrevious(devices[filterDeviceId].deviceSecret, deviceSecret);
     let botAuthed = false;
     if (!deviceAuthed && filterDeviceId && botSecret && devices[filterDeviceId]) {
         const ents = devices[filterDeviceId].entities || {};
@@ -9804,7 +9817,7 @@ app.get('/api/entities', async (req, res) => {
         // entity's botSecret so the Android wallpaper service can spawn per-entity
         // companion pollers. botSecret-auth callers (peer bots) never see other
         // entities' secrets.
-        const includeBotSecret = deviceAuthed || (jwtDeviceId && jwtDeviceId === authedDeviceId);
+        const includeBotSecret = (deviceAuthed && safeEqual(device.deviceSecret, deviceSecret)) || (jwtDeviceId && jwtDeviceId === authedDeviceId);
         for (const i of Object.keys(device.entities).map(Number)) {
             const entity = device.entities[i];
             if (!entity) continue;
@@ -10063,7 +10076,7 @@ app.get('/api/status', (req, res) => {
 
     // Auth: deviceId+deviceSecret OR deviceId+botSecret+entityId OR JWT cookie
     const jwtDeviceId = req.user && req.user.deviceId;
-    const deviceAuthed = deviceId && deviceSecret && devices[deviceId] && safeEqual(devices[deviceId].deviceSecret, deviceSecret);
+    const deviceAuthed = deviceId && deviceSecret && devices[deviceId] && safeEqual.orPrevious(devices[deviceId].deviceSecret, deviceSecret);
     const botEntity = (deviceId && botSecret && eId > 0 && devices[deviceId])
         ? devices[deviceId].entities?.[eId]
         : null;
@@ -13599,7 +13612,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     if (!deviceSecret) {
         return res.status(401).json({ success: false, message: "deviceSecret required" });
     }
-    if (!safeEqual(device.deviceSecret, deviceSecret)) {
+    if (!safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         return res.status(403).json({ success: false, message: "Invalid deviceSecret for this device" });
     }
 
@@ -25151,7 +25164,7 @@ app.get('/api/chat/history', async (req, res) => {
     let authed = false;
     let botEntityId = null;
 
-    if (deviceSecret && safeEqual(device.deviceSecret, deviceSecret)) {
+    if (deviceSecret && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         authed = true;
     } else if (botSecret) {
         // Verify botSecret belongs to any entity on this device
@@ -25315,7 +25328,7 @@ app.get('/api/chat/history-by-code', async (req, res) => {
     }
 
     const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
+    if (!device || !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         if (!req.user || req.user.deviceId !== deviceId) {
             return res.status(401).json({ success: false, error: 'Unauthorized' });
         }
@@ -25946,7 +25959,7 @@ app.get('/api/media/:id', (req, res) => {
         const deviceSecret = req.query.deviceSecret;
         if (deviceId && deviceSecret) {
             const device = devices[deviceId];
-            if (device && safeEqual(device.deviceSecret, deviceSecret)) {
+            if (device && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
                 authedDeviceId = deviceId;
             }
         }
@@ -26006,7 +26019,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
             const deviceSecret = req.query.deviceSecret;
             if (deviceId && deviceSecret) {
                 const device = devices[deviceId];
-                if (device && safeEqual(device.deviceSecret, deviceSecret)) {
+                if (device && safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
                     authedDeviceId = deviceId;
                 }
             }
@@ -26107,7 +26120,7 @@ app.post('/api/chat/upload-media', mediaUploadSingle, async (req, res) => {
     }
 
     const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
+    if (!device || !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 

@@ -45,10 +45,11 @@ object DeviceSecretRefresher : Interceptor {
         return response
     }
 
-    /** The secret to store, or null when the reply is for another device or has none. */
+    /** The secret to store, or null when the reply is for another device or not confirmed as current. */
     fun secretFrom(body: String, deviceId: String): String? = try {
         val user = JsonParser.parseString(body).asJsonObject.getAsJsonObject("user")
-        user?.takeIf { it.get("deviceId")?.asString == deviceId }?.get("deviceSecret")?.asString
+        user?.takeIf { it.get("deviceId")?.asString == deviceId && it.get("deviceSecretCurrent")?.asBoolean == true }
+            ?.get("deviceSecret")?.asString
     } catch (_: Exception) {
         null
     }

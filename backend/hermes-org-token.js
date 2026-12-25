@@ -30,7 +30,7 @@
 
 const express = require('express');
 const jwt = require('jsonwebtoken');
-const safeEqual = require('./safe-equal').strict;
+const safeEqual = require('./safe-equal');
 
 let pool = null;
 let devicesRef = null;

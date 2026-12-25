@@ -2285,6 +2285,7 @@
                 // API call doesn't 401. The session cookie keeps this tab authed for UI.
                 _fullDeviceSecret = data.newDeviceSecret;
                 _rotatedSecretCache = data.newDeviceSecret;
+                if (typeof currentUser !== 'undefined' && currentUser) currentUser.deviceSecret = data.newDeviceSecret;
                 try { localStorage.setItem('deviceSecret', data.newDeviceSecret); } catch (_) { }
                 try {
                     const u = JSON.parse(localStorage.getItem('user') || '{}');

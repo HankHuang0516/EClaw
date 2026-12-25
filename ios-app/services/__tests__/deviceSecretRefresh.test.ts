@@ -16,7 +16,7 @@ import { authApi, refreshDeviceSecret, setCredentialsListener } from '../api';
 
 const onResponse = mockUse.mock.calls[0][0];
 const listener = jest.fn();
-const me = (deviceId: string) => ({ data: { user: { deviceId, deviceSecret: 'example-new' } } });
+const me = (deviceId: string, deviceSecretCurrent = true) => ({ data: { user: { deviceId, deviceSecret: 'example-new', deviceSecretCurrent } } });
 
 beforeEach(() => {
   Object.assign(mockStore, { device_id: 'device-a', device_secret: 'example-old', auth_token: 'example-token' });
@@ -44,6 +44,13 @@ test('ordinary responses, other devices and signed-out apps change nothing', asy
   delete mockStore.auth_token;
   await refreshDeviceSecret();
   expect(mockGet).toHaveBeenCalledTimes(1);
+  expect(mockStore.device_secret).toBe('example-old');
+  expect(listener).not.toHaveBeenCalled();
+});
+
+test('a value the server does not confirm is not stored', async () => {
+  mockGet.mockResolvedValue(me('device-a', false));
+  await refreshDeviceSecret();
   expect(mockStore.device_secret).toBe('example-old');
   expect(listener).not.toHaveBeenCalled();
 });

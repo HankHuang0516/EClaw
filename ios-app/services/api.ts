@@ -71,7 +71,7 @@ export function refreshDeviceSecret(): Promise<void> {
         if (!authToken || !deviceId || authToken === endedAuthToken) return;
         const res = await apiClient.get('/api/auth/me');
         const user = res.data?.user;
-        if (user?.deviceId !== deviceId || !user.deviceSecret || user.deviceSecret === deviceSecret) return;
+        if (user?.deviceId !== deviceId || !user.deviceSecret || user.deviceSecretCurrent !== true || user.deviceSecret === deviceSecret) return;
         await SecureStore.setItemAsync(STORAGE_KEYS.DEVICE_SECRET, user.deviceSecret);
         onCredentialsChanged?.(deviceId, { deviceSecret: user.deviceSecret });
       } catch (error) {
