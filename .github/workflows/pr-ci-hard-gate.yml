@@ -25,6 +25,17 @@ jobs:
       - name: Checkout (changed-path classification, board #797)
         id: co
         continue-on-error: true
+        timeout-minutes: 1   # 平常 2 秒
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+      - name: Checkout again (the first one failed or got stuck)
+        id: co2
+        if: steps.co.outcome != 'success'
+        continue-on-error: true
+        timeout-minutes: 1
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -34,7 +45,7 @@ jobs:
         id: kids
         shell: bash
         env:
-          CHECKOUT_OK: ${{ steps.co.outcome }}
+          CHECKOUT_OK: ${{ steps.co.outcome == 'success' && 'success' || steps.co2.outcome }}
           GH_TOKEN: ${{ github.token }}
         run: |
           # Changed files come from git (the REST file lists stop at 3000 files and

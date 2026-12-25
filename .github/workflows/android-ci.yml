@@ -35,9 +35,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
         shell: bash
         run: |
           set -euo pipefail
+          git init "${GITHUB_WORKSPACE}"
+          cd "${GITHUB_WORKSPACE}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+          git checkout --force FETCH_HEAD
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout again (the first one failed or got stuck)
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "${GITHUB_WORKSPACE}/.git"
           git init "${GITHUB_WORKSPACE}"
           cd "${GITHUB_WORKSPACE}"
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
@@ -98,9 +115,26 @@ jobs:
     needs: lint
     steps:
       - name: Checkout repository
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
         shell: bash
         run: |
           set -euo pipefail
+          git init "${GITHUB_WORKSPACE}"
+          cd "${GITHUB_WORKSPACE}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+          git checkout --force FETCH_HEAD
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout again (the first one failed or got stuck)
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "${GITHUB_WORKSPACE}/.git"
           git init "${GITHUB_WORKSPACE}"
           cd "${GITHUB_WORKSPACE}"
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
@@ -159,9 +193,26 @@ jobs:
     needs: lint
     steps:
       - name: Checkout repository
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
         shell: bash
         run: |
           set -euo pipefail
+          git init "${GITHUB_WORKSPACE}"
+          cd "${GITHUB_WORKSPACE}"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_REF}"
+          git checkout --force FETCH_HEAD
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Checkout again (the first one failed or got stuck)
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf "${GITHUB_WORKSPACE}/.git"
           git init "${GITHUB_WORKSPACE}"
           cd "${GITHUB_WORKSPACE}"
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
