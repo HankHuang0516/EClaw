@@ -5637,12 +5637,12 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
         const creds = extractCreds(req);
         const isOwner = creds.deviceSecret && findDeviceByCredentials(deviceId, creds.deviceSecret);
         const agent = isOwner ? null : findEntityByCredentials(deviceId, parseInt(creds.entityId || 0), creds.botSecret);
-        const scope = isOwner ? { sql: 'TRUE', values: [] } : agentMayRead(deviceId, agent && agent.publicCode, 6);
+        const scope = isOwner ? { sql: 'TRUE', values: [] } : agentMayRead(deviceId, agent && agent.publicCode, 7);
 
         try {
             // Verify card belongs to device
             const cardCheck = await pool.query(
-                `SELECT id, title, created_at FROM kanban_cards WHERE id = $1 AND device_id = $2`,
+                `SELECT id, title, created_at, assigned_bots FROM kanban_cards WHERE id = $1 AND device_id = $2`,
                 [cardId, deviceId]
             );
             if (cardCheck.rows.length === 0) {
@@ -5650,6 +5650,8 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             }
 
             const card = cardCheck.rows[0];
+            // From the time the card was made: an agent's own conversation, for the owner that of the agents on the card.
+            const talks = isOwner ? (Array.isArray(card.assigned_bots) ? card.assigned_bots : []).map(Number).filter(Number.isInteger) : [parseInt(creds.entityId || 0)];
             const cardCreatedAt = new Date(card.created_at);
             const timeWindowStart = new Date(cardCreatedAt.getTime() - 30 * 60 * 1000); // 30 minutes before
             const timeWindowEnd = new Date(cardCreatedAt.getTime() + 30 * 60 * 1000);   // 30 minutes after
@@ -5673,21 +5675,21 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                  FROM kanban_pending_notify
                  WHERE card_id = $1 AND device_id = $2
                  ORDER BY created_at DESC
-                 LIMIT $2`,
+                 LIMIT $3`,
                 [cardId, deviceId, limit]
             );
             messages.push(...notificationsResult.rows);
 
-            // 3. Get chat messages that mention this card ID or are within time window
+            // 3. Get chat messages that mention this card ID, and those of `talks` within time window
             const chatResult = await pool.query(
                 `SELECT id, entity_id, text, source, is_from_user, is_from_bot, created_at, 'chat' as type
                  FROM chat_messages
                  WHERE device_id = $1
-                   AND (text LIKE $2 OR (created_at >= $3 AND created_at <= $4))
+                   AND (text LIKE $2 OR (entity_id = ANY($6::int[]) AND created_at >= $3 AND created_at <= $4))
                    AND ${scope.sql}
                  ORDER BY created_at DESC
                  LIMIT $5`,
-                [deviceId, `%${cardId}%`, timeWindowStart, timeWindowEnd, limit, ...scope.values]
+                [deviceId, `%${cardId}%`, timeWindowStart, timeWindowEnd, limit, talks, ...scope.values]
             );
             messages.push(...chatResult.rows);
 
@@ -5699,7 +5701,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                     id: msg.id,
                     type: msg.type,
                     sender: {
-                        entityId: msg.entity_id || null,
+                        entityId: msg.entity_id ?? null,
                         isUser: msg.is_from_user || false,
                         isBot: msg.is_from_bot || false,
                         isSystem: msg.is_system || false
