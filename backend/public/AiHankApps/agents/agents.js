@@ -24,7 +24,9 @@
     });
     const links = (b.links || []).map(l => ({ from: l.from, to: l.to, kind: l.kind, perHour: l.perHour }));
     const events = (b.events || []).map(e => ({ at: e.at, node: e.who || e.to || null, kind: e.kind, text: e.text }));
-    return { snapshot: { v: 1, asOf: b.asOf, nodes, links, events },
+    // 過半讀不到時，端點給的是上一份讀得到的數字和它的時間：照中樞快照的形狀交給共用渲染器。
+    const o = b.overview || {}, lastRead = o.asOf ? { asOf: o.asOf, working: o.working, waiting: o.waiting, stuck: o.stuck } : undefined;
+    return { snapshot: { v: 1, asOf: b.asOf, nodes, links, events, ...(lastRead ? { lastRead } : {}) },
       tasks: b.tasks || { visible: true, items: [] }, holder: b.holder || null,
       // 總電量（看板 #199）：後端彙總的總%與計數原樣過（個別用量不在公開答案裡）。
       battery: b.battery || null, importedAt: null };

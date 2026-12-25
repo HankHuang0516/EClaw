@@ -147,4 +147,30 @@ function validateAgents(value, collectedAt) {
     return { v: 1, asOf, nodes, links: cleanLinks, events: cleanEvents, ...(left ? { left } : {}) };
 }
 
-module.exports = { KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, MAX_OTHERS, MAX_AGENTS, MAX_EVENTS, MAX_META, LARGEST, limitsFor, validateAgents };
+// How many agents are in each state the overview shows. Same rule as counts() in the shared renderer
+// (public/AiHankApps/shared/agents-constellation.js); tests hold the two to the same numbers.
+function agentCounts(nodes) {
+    const c = { agents: 0, unknown: 0, working: 0, waiting: 0, stuck: 0 };
+    for (const n of nodes || []) {
+        if (!n || n.kind !== 'agent') continue;
+        c.agents++;
+        if (n.status === 'working') c.working++;
+        else if (n.status === 'waiting') c.waiting++;
+        else if (n.status === 'stuck' || n.status === 'offline') c.stuck++;
+        else if (n.status === 'unknown') c.unknown++;
+    }
+    return c;
+}
+// With more than half of the agents unread, counting what is left says 「工作中 1」 of 40 (2026-12-25 18:53, when the
+// console had lost the Muse browser for 52 seconds).
+const mostlyUnread = c => c.unknown * 2 > c.agents;
+// Such a snapshot is stored with the numbers of the last one that could be read. Only the server adds `lastRead`: a
+// collector that sends one is refused above.
+function withLastRead(agents, previous) {
+    if (!mostlyUnread(agentCounts(agents.nodes)) || !isObj(previous)) return agents;
+    const c = agentCounts(previous.nodes);
+    const lastRead = c.agents && !mostlyUnread(c) ? { asOf: previous.asOf, working: c.working, waiting: c.waiting, stuck: c.stuck } : previous.lastRead;
+    return lastRead ? { ...agents, lastRead } : agents;
+}
+
+module.exports = { agentCounts, mostlyUnread, withLastRead, KINDS, STATUSES, LINK_KINDS, EVENT_KINDS, MAX_OTHERS, MAX_AGENTS, MAX_EVENTS, MAX_META, LARGEST, limitsFor, validateAgents };

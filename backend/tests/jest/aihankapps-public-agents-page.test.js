@@ -212,7 +212,7 @@ expect(pubOverview).toContain('<span>值班</span><b>Muse 2 總指揮/值班</b>
 expect(hubOverview).toContain('24 小時上架');
 expect(pubOverview).not.toContain('24 小時上架');
 expect(pubOverview).not.toContain('用量表');
-expect(H.counts(snap)).toEqual({ working: 2, waiting: 1, stuck: 1});
+expect(H.counts(snap)).toEqual({ agents: 4, unknown: 0, working: 2, waiting: 1, stuck: 1});
 expect(masked.overview).toEqual({ agents: 4, working: 2, waiting: 1, stuck: 1});
 });
 
