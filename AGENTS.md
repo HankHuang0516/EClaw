@@ -277,8 +277,7 @@ EClaw/
 │   ├── backend-ci.yml             # Backend lint + Jest tests
 │   ├── android-ci.yml             # Android build CI
 │   ├── entity-cards-ci.yml        # Entity cards CI
-│   ├── semantic-release.yml       # Semantic versioning
-│   └── railway-preview-cleanup.yml
+│   └── semantic-release.yml       # Semantic versioning
 ├── google_play/              # Play Store assets
 ├── scripts/                  # Utility scripts (Python/JS)
 ├── AGENTS.md                 # This file — AI assistant instructions
