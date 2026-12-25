@@ -33,10 +33,12 @@ const HOOK = 'https://bot.example.com/eclaw-webhook';
 let app;
 let account;
 let bot;
+let pools;
 
+const cookie = (device) => `eclaw_session=${jwt.sign({ userId: `u-${device}`, deviceId: device }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
 const call = (method, path, body = {}, signedIn = DEVICE) => {
     const req = request(app)[method](`/api/channel${path}`).set('Host', 'localhost');
-    if (signedIn) req.set('Cookie', `eclaw_session=${jwt.sign({ userId: `u-${signedIn}`, deviceId: signedIn }, process.env.JWT_SECRET, { expiresIn: '1h' })}`);
+    if (signedIn) req.set('Cookie', cookie(signedIn));
     return req.send(body);
 };
 const say = (key) => call('post', '/message', { channel_api_key: key, deviceId: DEVICE, entityId: 0, botSecret: bot, message: `hello ${key}` }, null);
@@ -83,6 +85,7 @@ function connectDb() {
 
 beforeAll(async () => {
     app = require('../../index');
+    pools = require('pg').Pool.mock.results.map(({ value }) => value);
     const reg = await request(app).post('/api/device/register').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 0 });
     bot = (await request(app).post('/api/bind').set('Host', 'localhost').send({ code: reg.body.bindingCode })).body.botSecret;
 });
@@ -306,6 +309,65 @@ describe('new bot secrets after a key change', () => {
             global.fetch = realFetch;
             later.mockRestore();
         }
+    });
+
+    const sentTo = async (path, body) => {
+        mockSent.length = 0;
+        const res = await request(app).post(path).set('Host', 'localhost').send({ deviceId: DEVICE, ...body });
+        expect(res.status).toBe(200);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        return mockSent.filter((p) => p.url === HOOK).map((p) => p.body).join();
+    };
+
+    test.each([
+        ['/api/entity/speak-to', { toEntityId: 0 }],
+        ['/api/entity/broadcast', {}],
+    ])('a message another bot forwards (%s) carries the new secret', async (path, body) => {
+        app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50, botSecret: 'sender', channelAccountId: 8 };
+        const from = { fromEntityId: 50, botSecret: 'sender', text: 'forwarded', ...body };
+        expect(await sentTo(path, from)).toContain(bot);
+        const { botSecret } = (await bind(await changeAndConnect())).body;
+        const sent = await sentTo(path, { ...from, text: 'forwarded again' });
+        expect(sent).toContain(botSecret);
+        expect(sent).not.toContain(bot);
+    });
+
+    test('a scheduled card reads the secret when it fires', async () => {
+        const card = { id: 'c', device_id: DEVICE, title: 'daily', status: 'todo', assigned_bots: [0], schedule_type: 'once', schedule_enabled: true };
+        const due = jest.fn(async (sql) => ({ rows: /schedule_next_run_at <= NOW\(\)/.test(sql) ? [card] : [], rowCount: 0 }));
+        const push = jest.fn(async () => ({ pushed: true }));
+        let kanban;
+        jest.isolateModules(() => {
+            require('pg').Pool.mockImplementation(() => ({ query: due }));
+            kanban = jest.requireActual('../../kanban')(app.devices, { pushToChannelCallback: push, getMissionApiHints: (...args) => `secret=${args[3]}` });
+        });
+        const every = jest.spyOn(global, 'setInterval').mockReturnValue(null);
+        const once = jest.spyOn(global, 'setTimeout').mockReturnValue(null);
+        kanban.startBackgroundTimers();
+        const tick = every.mock.calls[0][0];
+        every.mockRestore();
+        once.mockRestore();
+        const { botSecret } = (await bind(await changeAndConnect())).body;
+        await tick();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(JSON.stringify(push.mock.calls)).toContain(`secret=${botSecret}`);
+    });
+
+    test('the owner sees how many bots have not changed yet', async () => {
+        for (const pool of pools) {
+            pool.query.mockImplementation(async (sql) => ({ rows: /FROM channel_accounts/.test(sql) ? [account] : /FROM user_accounts/.test(sql) ? [{ id: 'u', device_id: DEVICE }] : [] }));
+        }
+        db.getChannelAccountsByDevice = jest.fn(async () => [withLiveCallback(account)]);
+        const waiting = async () => {
+            const me = await request(app).get('/api/auth/me').set('Host', 'localhost').set('Cookie', cookie(DEVICE));
+            return [me.body.user.channelAccounts[0].bots_waiting, (await call('get', '/provision')).body.accounts[0].bots_waiting];
+        };
+        app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50 };
+        expect(await waiting()).toEqual([0, 0]);
+        const key = await changeAndConnect();
+        expect(await waiting()).toEqual([2, 2]);
+        await bind(key);
+        expect(await waiting()).toEqual([0, 0]);
     });
 
     test('a new bot is not bound while pushes still go to the earlier callback', async () => {

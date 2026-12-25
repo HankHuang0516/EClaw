@@ -1,5 +1,5 @@
 const safeEqual = require('./safe-equal');
-const { PREVIOUS_KEY_MS, previousKeyUntil, callbackUsesCurrentKey } = require('./lib/channel-key');
+const { PREVIOUS_KEY_MS, previousKeyUntil, callbackUsesCurrentKey, botsOf, botsWaiting } = require('./lib/channel-key');
 const mentionParser = require('./mention-parser');
 const bcrypt = require('bcrypt');
 
@@ -166,8 +166,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     async function renewBotSecrets(account) {
         if (renewals.has(account.id)) return renewals.get(account.id);
         if (!account.bot_secrets_pending || hasEarlierCallback(account)) return;
-        const bots = Object.entries(devices[account.device_id].entities)
-            .filter(([, entity]) => entity?.isBound && entity.channelAccountId === account.id)
+        const bots = botsOf(account, devices[account.device_id].entities)
             .map(([entityId, entity]) => ({ entityId, entity, secret: generateBotSecret() }));
         const renewal = db.renewChannelBotSecrets(account, Object.fromEntries(bots.map((b) => [b.entityId, b.secret])))
             .then(async (renewed) => {
@@ -269,7 +268,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                     e2ee_capable: !!a.e2ee_capable,
                     status: a.status,
                     created_at: a.created_at,
-                    previous_key_until: previousKeyUntil(a)
+                    previous_key_until: previousKeyUntil(a),
+                    bots_waiting: botsWaiting(a, devices[deviceId]?.entities)
                 }))
             });
         } catch (err) {

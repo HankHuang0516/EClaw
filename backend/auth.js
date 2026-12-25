@@ -27,7 +27,7 @@ const { OAuth2Client } = require('google-auth-library');
 const safeEqual = require('./safe-equal');
 const { apiError, requireFields } = require('./lib/api-errors');
 const { setSessionCookie, clearSessionCookie } = require('./lib/session-cookie');
-const { previousKeyUntil, withLiveCallback } = require('./lib/channel-key');
+const { previousKeyUntil, withLiveCallback, botsWaiting } = require('./lib/channel-key');
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL || 'postgresql://user:pass@localhost:5432/realbot'
@@ -925,7 +925,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             try {
                 const channelResult = await pool.query(
                     `SELECT id, channel_api_key, channel_api_secret, callback_url, status, created_at,
-                            previous_key_sha256, previous_key_expires_at, callback_key_sha256
+                            previous_key_sha256, previous_key_expires_at, callback_key_sha256, bot_secrets_pending
                      FROM channel_accounts WHERE device_id = $1 ORDER BY created_at ASC`,
                     [user.device_id]
                 );
@@ -953,6 +953,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     status: r.status,
                     created_at: parseInt(r.created_at),
                     previous_key_until: previousKeyUntil(r),
+                    bots_waiting: botsWaiting(r, device?.entities),
                     boundEntities: boundEntitiesMap[r.id] || []
                 }));
             } catch (chErr) {

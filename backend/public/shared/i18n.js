@@ -6616,6 +6616,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Could not change the key",
 
         "dash_channel_key_changed": "The key was changed. Put the new key into your bot first.",
+
+        "settings_channel_bots_waiting": "Bots still to switch: {n}. Put in the new key, then restart them.",
 },
 
     zh: {
@@ -13102,6 +13104,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "金鑰更換失敗",
 
         "dash_channel_key_changed": "金鑰已經換過，請先把新金鑰填進機器人。",
+
+        "settings_channel_bots_waiting": "還有 {n} 個機器人沒換好。請填入新金鑰，再重新啟動機器人。",
 },
 "zh-CN": {
         "roadmap_paused_title": "路线图暂时收起来了",
@@ -19554,6 +19558,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "密钥更换失败",
 
         "dash_channel_key_changed": "密钥已经换过，请先把新密钥填进机器人。",
+
+        "settings_channel_bots_waiting": "还有 {n} 个机器人没换好。请填入新密钥，再重新启动机器人。",
 },
 
     ja: {
@@ -25734,6 +25740,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "キーを変更できませんでした",
 
         "dash_channel_key_changed": "キーが変更されています。先に新しいキーをボットに設定してください。",
+
+        "settings_channel_bots_waiting": "切り替えが済んでいないボット：{n}。新しいキーを設定してから、ボットを再起動してください。",
 },
 
     ko: {
@@ -31913,6 +31921,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "키를 변경하지 못했습니다",
 
         "dash_channel_key_changed": "키가 바뀌었습니다. 먼저 새 키를 봇에 입력하세요.",
+
+        "settings_channel_bots_waiting": "아직 전환되지 않은 봇: {n}개. 새 키를 입력한 뒤 봇을 다시 시작하세요.",
 },
 
     "zh-TW": {
@@ -38147,6 +38157,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "เปลี่ยน Key ไม่สำเร็จ",
 
         "dash_channel_key_changed": "เปลี่ยน Key แล้ว โปรดใส่ Key ใหม่ในบอทก่อน",
+
+        "settings_channel_bots_waiting": "ยังมีบอทที่ไม่ได้เปลี่ยน {n} ตัว โปรดใส่ Key ใหม่ แล้วรีสตาร์ทบอท",
 },
 
     vi: {
@@ -44318,6 +44330,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Không đổi được Key",
 
         "dash_channel_key_changed": "Key đã được đổi. Hãy nhập Key mới vào bot trước.",
+
+        "settings_channel_bots_waiting": "Còn {n} bot chưa chuyển xong. Hãy nhập Key mới rồi khởi động lại bot.",
 },
 
     id: {
@@ -50486,6 +50500,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Key gagal diganti",
 
         "dash_channel_key_changed": "Key sudah diganti. Masukkan Key baru ke bot terlebih dahulu.",
+
+        "settings_channel_bots_waiting": "Bot yang belum beralih: {n}. Masukkan Key baru, lalu mulai ulang bot.",
 },
 
     fr: {
@@ -56554,6 +56570,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Impossible de changer la clé",
 
         "dash_channel_key_changed": "La clé a été changée. Saisissez d'abord la nouvelle clé dans votre bot.",
+
+        "settings_channel_bots_waiting": "Bots à basculer : {n}. Saisissez la nouvelle clé, puis redémarrez-les.",
 },
 
     es: {
@@ -62688,6 +62706,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "No se pudo cambiar la clave",
 
         "dash_channel_key_changed": "La clave ha cambiado. Pon primero la clave nueva en tu bot.",
+
+        "settings_channel_bots_waiting": "Bots pendientes de cambiar: {n}. Pon la clave nueva y luego reinícialos.",
 },
 
     de: {
@@ -68756,6 +68776,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Schlüssel konnte nicht geändert werden",
 
         "dash_channel_key_changed": "Der Schlüssel wurde geändert. Trage zuerst den neuen Schlüssel in deinen Bot ein.",
+
+        "settings_channel_bots_waiting": "Noch umzustellende Bots: {n}. Trage den neuen Schlüssel ein und starte sie dann neu.",
 },
     pt: {
         "roadmap_paused_title": "O roteiro não está visível no momento",
@@ -74452,6 +74474,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Não foi possível trocar a chave",
 
         "dash_channel_key_changed": "A chave foi trocada. Coloque primeiro a nova chave no seu bot.",
+
+        "settings_channel_bots_waiting": "Bots que ainda faltam trocar: {n}. Coloque a nova chave e depois reinicie-os.",
 },
 
     ms: {
@@ -80626,6 +80650,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "Kunci tidak dapat ditukar",
 
         "dash_channel_key_changed": "Kunci telah ditukar. Masukkan kunci baharu ke dalam bot dahulu.",
+
+        "settings_channel_bots_waiting": "Bot yang belum bertukar: {n}. Masukkan kunci baharu, kemudian mulakan semula bot.",
 },
 
     hi: {
@@ -86940,6 +86966,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "कुंजी नहीं बदली जा सकी",
 
         "dash_channel_key_changed": "कुंजी बदल दी गई है। पहले नई कुंजी अपने बॉट में डालें।",
+
+        "settings_channel_bots_waiting": "इतने बॉट अभी नहीं बदले हैं: {n}। नई कुंजी डालें, फिर उन्हें रीस्टार्ट करें।",
 },
 
     ar: {
@@ -93013,6 +93041,8 @@ const TRANSLATIONS = {
         "toast_change_key_failed": "تعذر تغيير المفتاح",
 
         "dash_channel_key_changed": "تم تغيير المفتاح. ضع المفتاح الجديد في البوت أولًا.",
+
+        "settings_channel_bots_waiting": "بوتات لم تنتقل بعد: {n}. ضع المفتاح الجديد ثم أعد تشغيلها.",
 }
 
 };

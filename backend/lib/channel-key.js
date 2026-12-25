@@ -29,6 +29,16 @@ function waitsForNewKey(account) {
     return !callbackUsesCurrentKey(account) || (!account.callback_url && !!account.bot_secrets_pending);
 }
 
+/** The bots bound through this account, as [entityId, entity]. */
+function botsOf(account, entities) {
+    return Object.entries(entities || {}).filter(([, entity]) => entity?.isBound && entity.channelAccountId === account.id);
+}
+
+/** How many of them still use the secret from before the last key change. */
+function botsWaiting(account, entities) {
+    return account.bot_secrets_pending ? botsOf(account, entities).length : 0;
+}
+
 /** The account as the rest of the server sees it: a callback stops together with the key that registered it. */
 function withLiveCallback(account) {
     if (!account || callbackUsesCurrentKey(account)
@@ -36,4 +46,4 @@ function withLiveCallback(account) {
     return { ...account, callback_url: null, callback_token: null, callback_username: null, callback_password: null };
 }
 
-module.exports = { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, waitsForNewKey, withLiveCallback };
+module.exports = { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, waitsForNewKey, botsOf, botsWaiting, withLiveCallback };
