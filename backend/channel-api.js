@@ -882,11 +882,13 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             }
 
             // Verify channel API key exists
-            const account = await db.getChannelAccountByKey(channel_api_key)
-                || await db.getChannelAccountByPreviousKey(channel_api_key);
+            const current = await db.getChannelAccountByKey(channel_api_key);
+            const account = current || await db.getChannelAccountByPreviousKey(channel_api_key);
             if (!account) {
                 return res.status(403).json({ success: false, message: 'Invalid channel API key' });
             }
+            // Tells the owner that something still has to switch to the new key.
+            if (!current) serverLog('warn', 'channel', `Channel account ${account.id} previous key used`, { deviceId: account.device_id });
 
             // Validate optional rich card payload (backward compatible — card is always optional)
             // Mirrors the validation in POST /api/transform so both bot-auth paths behave identically.
