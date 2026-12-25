@@ -55,11 +55,7 @@ async function initTelemetryTable(pool, serverLog) {
         console.log('[Telemetry] Database table ready');
     } catch (err) {
         console.error('[Telemetry] Failed to create table:', err.message);
-        return;
     }
-    // Entries from before that text was left out: the entry stays, the text goes.
-    await pool.query(`UPDATE device_telemetry SET input = NULL WHERE action LIKE '%/api/ai-support/chat%' AND input IS NOT NULL`)
-        .catch(err => console.error('[Telemetry] Assistant entries:', err.message));
 }
 
 // ============================================
