@@ -158,6 +158,33 @@ describe('任務和右上角電池點開的詳情', () => {
         expect(t.go(-1)).toBe('left');
     });
 
+    test('放不下的清單開著時整頁重讀：清單列數不變', () => {
+        const t = tab(); t.give(Array.from({ length: 30 }, (_, i) => ({ ...list[0], id: String(100 + i) })));
+        // 星圖小到每張都放不下，全部收進「還有 N 張」；每次重讀都是全新的畫面
+        const crowded = () => { const el = element(), over = el.querySelector('.ag-toverflow');
+            el.querySelector('.ag-stage').getBoundingClientRect = () => ({ top: 0, left: 0, width: 40, height: 40, right: 40, bottom: 40 });
+            over.classList.contains = c => c === 'ag-tmore' || c === 'ag-toverflow'; el.querySelectorAll = s => (s === '.ag-tmore' ? [over] : []);
+            return t.mount(el); };
+        const rows = aside => (aside.innerHTML.match(/class="ag-trow /g) || []).length;
+        const first = crowded(); first.tap('ag-tmore', 'taskmore', 'overflow', 300);
+        const before = rows(first.aside);
+        expect(before).toBeGreaterThan(5);
+        first.dispose();
+        const { aside } = crowded();
+        expect([aside.innerHTML.includes('還有這些任務'), rows(aside)]).toEqual([true, before]);
+    });
+
+    test('「返回」連按兩下只退一步，不會多退到別頁', () => {
+        const t = tab(); t.give(list);
+        const { tap, put } = t.mount(), waiting = [];
+        put(FLOW, 3000); t.window.scrollY = 2700; tap('ag-trow', 'task', '12', 3000);
+        t.window.history.back = () => waiting.push(1); // 真的瀏覽器過一下才退
+        tap('ag-rel', 'back', null, 1400, true); tap('ag-rel', 'back', null, 1400, true);
+        expect(waiting).toHaveLength(1);
+        t.go(-1);
+        expect(t.window.scrollY).toBe(2700);
+    });
+
     test('右上角電池：明細在畫面外就捲過去，返回回到原處；再按一次照樣看得到', () => {
         const t = tab(), { aside, tap, put } = t.mount();
         put('.ag-batt', 200);

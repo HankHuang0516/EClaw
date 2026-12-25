@@ -1841,8 +1841,10 @@
       star = { ...next, deep: under }; window.history.pushState({ ...window.history.state, agStar: star }, '');
     };
     let returnPoint = null; // 沒有瀏覽紀錄可用時（星圖畫不出來的舊瀏覽器）只靠明細裡的「返回」
+    let stepping = false; // 連按兩下只退一步：上一步還沒退完就不再退
+    const stepBack = () => { if (stepping) return; stepping = true; window.history.back(); };
     const goBack = () => {
-      if (star) { window.history.back(); return; }
+      if (star) { stepBack(); return; }
       show('overview');
       if (returnPoint) returnTo(returnPoint);
       returnPoint = null;
@@ -1859,6 +1861,7 @@
       if (key) key.focus({ preventScroll: true });
     };
     const onPop = () => {
+      stepping = false;
       if (window.location.href !== here) return;
       const was = star; star = starNow();
       if (star) { // 從清單裡的任務退回清單；或往前一頁，詳情再打開
@@ -1882,7 +1885,7 @@
       const kind = t.getAttribute('data-ag'), v = t.getAttribute('data-v');
       if (kind === 'replay') { if (!reduced) replay(true); return; } // 重播不換明細；減少動態時鈕已收起
       if (kind === 'back') { goBack(); return; }
-      if (kind === 'star') { if (star) window.history.back(); else closeStar(null); return; }
+      if (kind === 'star') { if (star) stepBack(); else closeStar(null); return; }
       if (kind === 'tflow') { const f = el.querySelector('.ag-tflow');
         if (f && typeof f.scrollIntoView === 'function') f.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         return; }
@@ -1925,14 +1928,15 @@
         restoreY = saved.y; fromBoard = true; // 暫存等真的還原完才刪（第五次驗收第 7 點）
       }
     } catch (err) { /* 沒有 sessionStorage 就跳過 */ }
+    // 先排好小卡再還原：「還有 N 張」清單的名單是排位時才算出來的，順序反了重讀後會變成空清單
+    settle(el);
+    let cardSpots = placeCards(el, snap, data.tasks, holder);
     if (replayState.openTask != null && items().some(t => String(t.id) === String(replayState.openTask))) {
       show('task', replayState.openTask);
     } else if (replayState.openHolder && holderItems(replayState.openHolder).length) {
       show('taskmore', replayState.openHolder);
     } else if (star) show(star.kind, star.v);
     else show('overview');
-    settle(el);
-    let cardSpots = placeCards(el, snap, data.tasks, holder);
     if (fromBoard) {
       // hub-app.js 換頁 render() 之後還會 scrollTo(0,0)，蓋掉這裡的還原：
       // 等下一個畫格（它捲完）再還原，還原成功才刪暫存。
