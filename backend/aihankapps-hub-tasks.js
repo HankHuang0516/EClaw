@@ -542,7 +542,7 @@ function decideTransition(task, actor, input, holder = null) {
             'verifying>coding': 'note',
             'coding>reviewing': isCoder || actor === 'dot' ? 'prUrl' : 'note',
             'coding>awaiting_acceptance': task.kind !== 'code' && isReviewer && !owner && !maySupervise ? 'evidence' : 'note',
-        }[from + '>' + to] || (to === 'blocked' && !TERMINAL.includes(from) ? 'note' : null);
+        }[from + '>' + to] || (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) ? 'note' : null);
         const values = { note, evidence, prUrl, mergeSha };
         if (required && !values[required]) {
             fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
@@ -1094,7 +1094,9 @@ async function updateText(pool, id, actor, body, now, holder = null) {
         if (!changed.length) return present(task, now(), holder);
         // New wording can name someone on a card that named nobody (an existing name is written back above).
         const putOn = designated({ ...task, ...after });
-        const assigned = task.status === 'open' && putOn !== designated(task)
+        // Naming the same Muse as reviewer afterwards is refused too; checkAssignee says so.
+        const nowOwnReviewer = putOn && withNamedRoles({ ...task, ...after }).reviewer === putOn && withNamedRoles(task).reviewer !== putOn;
+        const assigned = task.status === 'open' && (putOn !== designated(task) || nowOwnReviewer)
             ? await checkAssignee(client, { ...task, ...after }, putOn, { actor, holder, now, anyway }) : null;
         const updated = (await client.query(`UPDATE ${TASK_TABLE} SET title = $2, requirements = $3, acceptance = $4, updated_at = clock_timestamp()
             WHERE id = $1 RETURNING *`, [id, title, requirements, acceptance])).rows[0];

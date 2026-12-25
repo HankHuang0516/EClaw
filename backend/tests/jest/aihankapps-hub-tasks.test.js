@@ -2527,6 +2527,9 @@ describe('急件 5077：指定的人現在接不了，開卡和改派當場擋',
         await create(client, HOLDER, { ...BODY, kind: 'ops', title: '沒寫角色' }).expect(201);
         expect((await patch(client, 3, HOLDER, { requirements: '執行：muse-5｜核對：muse-5\n做', reason: '補角色' }).expect(400)).body.detail.reason).toBe('assignee_is_reviewer');
         await create(client, HOLDER, ops('muse-26', { title: '修正附件載體上傳' })).expect(409);
+        await create(client, HOLDER, { ...BODY, kind: 'ops', title: '只寫執行', requirements: '執行：muse-5\n做' }).expect(201);
+        expect((await patch(client, 4, HOLDER, { requirements: '執行：muse-5｜核對：muse-5\n做', reason: '補核對' }).expect(400)).body.detail.reason).toBe('assignee_is_reviewer');
+        await patch(client, 4, HOLDER, { requirements: '執行：muse-5｜核對：muse-9\n做', reason: '補核對' }).expect(200);
     });
 
     test('總站 30 分鐘沒回報：不擋，只提醒；從來沒回報過也照常開卡', async () => {
@@ -2609,7 +2612,7 @@ describe('急件 5076：卡住的卡可以寫在等 Mac 或 Hank', () => {
         expect((await move(client, 1, OWN, 'awaiting_acceptance', { evidence: '好了', waitingOn: 'mac' }).expect(400)).body.detail.reason).toBe('waiting_on_requires_blocked');
         expect((await move(client, 1, OWN, 'blocked', { note: 'x', waitingOn: 'muse-3' }).expect(400)).body.detail.reason).toBe('unknown_waiting_on');
         await move(client, 1, OWN, 'blocked', { note: 'x' }).expect(200);
-        expect((await move(client, 1, OWN, 'blocked', { note: 'x', waitingOn: 'mac' }).expect(409)).body.detail.hint).toContain('PATCH /tasks/1');
+        expect((await move(client, 1, OWN, 'blocked', { waitingOn: 'mac' }).expect(409)).body.detail.hint).toContain('PATCH /tasks/1');
         await patch(client, 1, OTHER, { waitingOn: 'mac', reason: 'x' }).expect(403);
         await patch(client, 1, OWN, { waitingOn: 'mac' }).expect(400);
         await patch(client, 1, OWN, { waitingOn: 'mac', reason: 'x', coder: 'dot' }).expect(400);
