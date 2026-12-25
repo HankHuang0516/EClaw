@@ -238,34 +238,64 @@ describe('odd messages', () => {
         const filed = letter({ type: 'multipart/mixed; boundary=b', body: '--b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n短短一句。\r\n--b\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\r\n' + 'QUFB'.repeat(500) });
         expect(read(filed, { size: filed.length + 9999 })).toMatchObject({ body: '短短一句。', partial: true, attachments: [{ type: 'image', count: 1 }] });
     });
-    // How long a message takes depends on the machine; how that grows does not. Twice the filling takes about twice the time
-    // (2), or no more at all where a limit cuts it. A pattern that starts again from every position takes 4 times or more.
+    // How long a message takes depends on the machine and on what else runs there, so nothing here is counted in seconds. The
+    // measure is a fixed piece of work, done in the same turns as the message, and how the time grows with the length. The work
+    // is about what an ordinary letter of the greatest length takes, and has nothing of the program in it: a program that is
+    // slow with every letter would slow its own measure down. The best of several turns counts: a busy machine is not a slow message.
+    // A step up on the way (memory, the size of a cache) makes one doubling look like three, and happens in good code. So one
+    // doubling is only believed for a message that costs a lot of it; below that it takes three doublings together, where time
+    // in step with the length gives 8, and a pattern that starts again from every position 64.
+    const KB = mail.BODY_MAX, LOOK = 4, MANY = 30, ALWAYS = 400, TWICE_MAX = 3, EIGHT_MAX = 24;      // the first three in pieces of that work
+    const fill = (head, unit, tail = '', length = KB) => Buffer.from(head + unit.repeat(Math.ceil((length - head.length - tail.length) / unit.length)).slice(0, Math.max(0, length - head.length - tail.length)) + tail, 'latin1');
+    const whole = raw => read(raw, { size: raw.length + 1 }), unmasked = raw => newWords(parse(raw).text);
+    const once = (raw, run) => {
+        const began = process.hrtime.bigint(), cpu = process.cpuUsage();
+        run(raw);
+        const used = process.cpuUsage(cpu);
+        return Math.min(Number(process.hrtime.bigint() - began) / 1e6, (used.user + used.system) / 1000);
+    };
+    const ordinary = fill('From: a <a@example.com>\r\nSubject: hello\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n', 'The button does not work when I tap it twice.\r\n');
+    const work = raw => { for (let n = 0; n < 2; n++) raw.toString('latin1').replace(/\r\n?/g, '\n').split('\n').map(line => line.replace(/[a-z]+/g, word => word + n)).join('\n'); };
+    let usual = Infinity;                                                  // the work, the best so far
+    const workTime = () => { const took = once(ordinary, work); usual = Math.min(usual, took); return took; };
+    // make(part): the message with that part of its filling. Answers what is wrong, or null.
+    const tooSlow = (make, run = whole) => {
+        while (usual === Infinity) for (let n = 0; n < 20; n++) workTime();
+        const full = make(1);
+        let long = once(full, run);
+        if (long < LOOK * usual) return null;                              // harmless whatever its growth
+        const half = make(0.5), eighth = make(0.125);
+        let base = Infinity, middle = Infinity, short = Infinity;
+        for (let n = 0; n < 15; n++) {
+            base = Math.min(base, workTime());
+            short = Math.min(short, once(eighth, run));
+            middle = Math.min(middle, once(half, run));
+            long = Math.min(long, once(full, run));
+            const cost = long / base, twice = long / middle, eight = long / short;
+            const over = by => (cost > MANY * by && twice > TWICE_MAX * by) || (cost > LOOK && eight > EIGHT_MAX * by);
+            if (n >= 2 && cost <= ALWAYS && !over(1)) return null;
+            if (n >= 1 && over(1.5)) break;                                // no turn will make up for that
+            if (n >= 2 && cost > 2 * ALWAYS) break;
+        }
+        return [short, middle, long].map(ms => (ms / base).toFixed(1)).join(' -> ') + ' times the fixed work';
+    };
+    test('the measure itself: work in step with the length passes, also with a step up; work that grows faster does not', () => {
+        let sum = 0;
+        const steps = count => { for (let n = 0; n < count; n++) sum = (sum + n * 7) % 1000003; };
+        const make = part => Buffer.alloc(KB * part), inStep = raw => steps(raw.length * 50);
+        expect(tooSlow(make, inStep)).toBeNull();
+        expect(tooSlow(make, raw => { inStep(raw); if (raw.length === KB) steps(KB * 25); })).toBeNull();
+        expect(tooSlow(make, raw => steps((raw.length / 20) ** 2))).toMatch(/times the fixed work$/);
+        expect(sum).toBeGreaterThanOrEqual(0);
+    });
     // The mask is left out where the text it reads is what grows: it stops at 4,000 characters, and its own test times it.
-    test('built to be slow: twice as much of anything never takes much more than twice the time', () => {
-        const GROWTH_MAX = 3, LOOK_MS = 25, ALWAYS_MS = 2000, KB = mail.BODY_MAX;      // under LOOK_MS at its full length: harmless whatever its growth
-        const fill = (head, unit, tail = '', length = KB) => Buffer.from(head + unit.repeat(Math.ceil((length - head.length - tail.length) / unit.length)).slice(0, Math.max(0, length - head.length - tail.length)) + tail, 'latin1');
-        const whole = raw => read(raw, { size: raw.length + 1 }), unmasked = raw => newWords(parse(raw).text);
-        const once = (raw, run) => {
-            const began = process.hrtime.bigint(), cpu = process.cpuUsage();
-            run(raw);
-            const used = process.cpuUsage(cpu);
-            return Math.min(Number(process.hrtime.bigint() - began) / 1e6, (used.user + used.system) / 1000);
-        };
+    test('built to be slow: the time stays in step with the length, whatever the message is filled with', () => {
         const slow = [];
-        // make(part): the message with that part of its filling. The best of several, taken in turns: a busy machine is not a slow message.
-        const check = (name, make, run = whole) => {
+        expect(tooSlow(part => ordinary.subarray(0, KB * part))).toBeNull();
+        const check = (name, make, run) => {
             if (slow.length >= 3) return;                                  // enough to know
-            const full = make(1);
-            let long = once(full, run), short = Infinity;
-            if (long < LOOK_MS) return;
-            const half = make(0.5);
-            for (let n = 0; n < 15; n++) {
-                short = Math.min(short, once(half, run));
-                long = Math.min(long, once(full, run));
-                if (long < LOOK_MS || (n >= 2 && long < ALWAYS_MS && long / short < GROWTH_MAX)) return;
-                if (long / short > GROWTH_MAX && (long > ALWAYS_MS || (n >= 1 && long > 10 * LOOK_MS && long / short > 1.5 * GROWTH_MAX))) break;
-            }
-            slow.push(name + ': ' + Math.round(short) + ' -> ' + Math.round(long) + ' ms');
+            const wrong = tooSlow(make, run);
+            if (wrong) slow.push(name + ': ' + wrong);
         };
         const from = 'From: a <a@example.com>\r\n', units = [' ', '\t', ' \t', 'a', '1', '-', '_', '=', '"', '\\', '\\"', '<', '>', '(', ',', ';', ':', '@', '.', '*', '&', '?', '=?', '=?utf-8?B?', '=?utf-8?B?5Lit?= ', 'a@b.c, ', 'a <', '" <', ' "', '; name', '; a=', '; a="', '\xa0', '\xe7\x8e\x8b', '\xe4\xb8\x8a', '1 ', 'a ', '> ', 'On ', 'From: '];
         // Each header on its own, as long as a value may be (2,000 characters: that stopped the first version) and far longer, open-ended and closed.
