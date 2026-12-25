@@ -4,6 +4,7 @@
 const crypto = require('crypto');
 const { isDeepStrictEqual } = require('util');
 const { validItem, itemId, cardFingerprint } = require('./aihankapps-hub-qa-scope');
+const { isProductionRuntime } = require('./lib/runtime-env');
 const APP = 'timehut', BATCH = 'timehut-batch01';
 const BATCH_ID = /^timehut-batch[0-9]{2,6}$/;
 const REV = /^[a-zA-Z0-9._-]{1,80}$/;
@@ -343,7 +344,7 @@ function mount(api, { getPool, limited }) {
 }
 function mountDebug(app, { auth, admin, headers, getPool }) {
     app.get('/api/debug/aihankapps-hub-qa', headers, (req, res, next) => {
-        if (process.env.NODE_ENV === 'production' && process.env.RAILWAY_ENVIRONMENT !== 'debug') return res.status(404).json({ success: false, error: 'Not found' });
+        if (isProductionRuntime()) return res.status(404).json({ success: false, error: 'Not found' });
         next();
     }, auth, admin, async (_req, res) => {
         try { res.json(await read(getPool())); } catch (_e) { res.status(503).json({ success: false, error: 'QA_UNAVAILABLE' }); }

@@ -113,14 +113,16 @@ test('card pages keep authenticated reads private and enforce bounded request pa
 });
 
 
-test('diagnostic is admin-only in debug and 404 before DB access in production', async () => {
+test('diagnostic is admin-only locally and 404 before DB access in production', async () => {
     const p = pool(), a = express(), auth = (req,res,next) => req.get('x-admin') ? next() : res.status(401).json({ success:false });
     qa.mountDebug(a, { auth, admin: auth, headers: (_req,_res,next) => next(), getPool: () => p });
     const before = process.env.NODE_ENV, railway = process.env.RAILWAY_ENVIRONMENT;
     try {
         process.env.NODE_ENV = 'production'; delete process.env.RAILWAY_ENVIRONMENT;
         expect((await (await supertest(a)).get('/api/debug/aihankapps-hub-qa').set('x-admin','1')).status).toBe(404); expect(p.calls).toHaveLength(0);
-        process.env.RAILWAY_ENVIRONMENT = 'debug';
+        process.env.NODE_ENV = 'test'; process.env.RAILWAY_ENVIRONMENT = 'debug';
+        expect((await (await supertest(a)).get('/api/debug/aihankapps-hub-qa').set('x-admin','1')).status).toBe(404); expect(p.calls).toHaveLength(0);
+        delete process.env.RAILWAY_ENVIRONMENT;
         expect((await (await supertest(a)).get('/api/debug/aihankapps-hub-qa')).status).toBe(401);
         expect((await (await supertest(a)).get('/api/debug/aihankapps-hub-qa').set('x-admin','1')).status).toBe(200);
     } finally { process.env.NODE_ENV = before; if (railway === undefined) delete process.env.RAILWAY_ENVIRONMENT; else process.env.RAILWAY_ENVIRONMENT = railway; }
