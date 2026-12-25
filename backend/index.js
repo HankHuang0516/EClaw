@@ -9353,7 +9353,7 @@ app.get('/api/link-preview', async (req, res) => {
         });
 
         const contentType = response.headers.get('content-type') || '';
-        if (!contentType.includes('text/html')) {
+        if (!response.body || !contentType.includes('text/html')) {
             response.body?.cancel();
             return res.json({ url, title: '', description: '', image: '' });
         }
@@ -19581,6 +19581,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
                 error: (data && (data.message || data.error)) || '自我修復失敗'
             });
         }
+        resp.body?.cancel().catch(() => {});
         // 404 -> channel has no /self-repair yet; fall through to /restart.
     } catch (err) {
         console.warn(`[SelfRepair] /self-repair failed device ${deviceId} entity ${eId}: ${err.message}; trying /restart`);
@@ -19604,6 +19605,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
             }
             return res.json({ success: false, mode: 'restart-fallback', repairTriggered: true, error: (data && (data.message || data.error)) || '通道修復失敗' });
         }
+        resp.body?.cancel().catch(() => {});
         // 404 -> channel has no /restart HTTP endpoint either; fall through to the
         // universal directive fallback below.
         restartFailed = true;
@@ -21239,6 +21241,7 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
             const response = await discordPush(url, messageContent, discordOpts);
 
             if (response.ok || response.status === 204) {
+                response.body?.cancel().catch(() => {}); // nobody reads it; the connection is free again
                 console.log(`[Push] ✓ Discord push OK (HTTP ${response.status})`);
                 if (entity.pendingRename) { entity.pendingRename = null; }
                 entity.pushStatus = { ok: true, at: Date.now() };
@@ -22391,6 +22394,9 @@ app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => 
                 saved.push({ id: result.id, fileName: result.file_name });
             }
         }
+
+        // Not one could be stored: say so. The clients show how many arrived, and the report itself is there already.
+        if (saved.length === 0) return res.status(503).json({ success: false, message: "Could not save the photos, please try again" });
 
         console.log(`[Feedback] ${saved.length} photo(s) uploaded for feedback #${feedbackId}`);
         res.json({ success: true, photos: saved, count: saved.length });

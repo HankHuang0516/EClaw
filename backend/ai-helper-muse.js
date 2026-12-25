@@ -51,6 +51,7 @@ const SCHEMA = `
         rejected INTEGER NOT NULL DEFAULT 0,
         lease_hash TEXT,
         lease_until TIMESTAMPTZ,
+        leased_by TEXT,
         fallback_at TIMESTAMPTZ,
         late BOOLEAN NOT NULL DEFAULT FALSE,
         answered_by TEXT,
@@ -59,6 +60,7 @@ const SCHEMA = `
         created_at TIMESTAMPTZ NOT NULL,
         answered_at TIMESTAMPTZ
     );
+    ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS leased_by TEXT;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS lang TEXT;
     CREATE INDEX IF NOT EXISTS idx_ahmj_status ON ai_helper_muse_jobs(status);
     CREATE INDEX IF NOT EXISTS idx_ahmj_user ON ai_helper_muse_jobs(user_id, created_at);
@@ -75,13 +77,13 @@ function agentsOf(env = process.env) {
 }
 /** Switched on and an agent is let in: only then does any question go to it. */
 const isActive = (env = process.env) => modeOf(env) !== 'off' && agentsOf(env).length > 0;
-/** Whether a Bearer token is the hub passcode of an agent let in. Anything missing or malformed closes the entry. */
-function isAgent(token, env = process.env) {
-    if (typeof token !== 'string' || token.length < 32 || token.length > 512) return false;
-    return agentsOf(env).some(id => {
+/** The agent let in whose hub passcode a Bearer token is. Anything missing or malformed: null, which closes the entry. */
+function agentFor(token, env = process.env) {
+    if (typeof token !== 'string' || token.length < 32 || token.length > 512) return null;
+    return agentsOf(env).find(id => {
         const expected = mailbox.passcode(env.JWT_SECRET, id, mailbox.versionOf(env));
         return !!expected && same(token, expected);
-    });
+    }) || null;
 }
 
 /**
@@ -274,12 +276,12 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     const fromAgent = req => {
         const match = /^Bearer (\S+)$/i.exec(String(req.get('Authorization') || '').trim());
-        if (!active() || !match || !isAgent(match[1], env)) return false;
-        lastPoll = now();
-        return true;
+        const agent = active() && match ? agentFor(match[1], env) : null;
+        if (agent) lastPoll = now();
+        return agent;
     };
     const agentOnly = (req, res, next) => {
-        if (!fromAgent(req)) return fail(res, 403, 'forbidden');
+        if (!(req.helperAgent = fromAgent(req))) return fail(res, 403, 'forbidden');
         next();
     };
 
@@ -305,10 +307,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             await tick();
             const lease = crypto.randomBytes(32).toString('base64url');
             // One at a time. The outer status test is evaluated again after the row lock, so two callers never share a job.
-            const job = (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2
+            const job = (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2, leased_by = $3
                 WHERE status = 'queued' AND job_id = (SELECT job_id FROM ai_helper_muse_jobs WHERE status = 'queued' AND tries < ${MAX_TRIES} ORDER BY late, created_at LIMIT 1)
                 AND NOT EXISTS (SELECT 1 FROM ai_helper_muse_jobs b WHERE b.status = 'leased') RETURNING *`,
-            [sha(lease).toString('hex'), at(LEASE_MS)])).rows[0];
+            [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent])).rows[0];
             pendingCache = { at: 0, value: false };
             if (!job) return res.status(204).end();
             if (!job.late) await progress(job.request_id, texts(job.question, job.lang).writing);
@@ -330,7 +332,8 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         try {
             await init();
             const hash = sha(lease).toString('hex');
-            const job = (await pool.query('SELECT * FROM ai_helper_muse_jobs WHERE job_id = $1 AND lease_hash = $2', [req.params.jobId, hash])).rows[0];
+            const job = (await pool.query('SELECT * FROM ai_helper_muse_jobs WHERE job_id = $1 AND lease_hash = $2 AND leased_by = $3',
+                [req.params.jobId, hash, req.helperAgent])).rows[0];
             if (!job) return gone();
             if (job.status === 'answered' && job.answered_by === 'muse') return res.json({ success: true, status: 'answered', duplicate: true });
             const held = `status = 'leased' AND lease_hash = $5 AND lease_until > $4`;
@@ -384,4 +387,4 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
 
     return { router, stats, eligible, refuse, enqueue, waiting, seen, nudge, tick, start, mode };
 };
-Object.assign(module.exports, { modeOf, isActive, agentsOf, isAgent, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });
+Object.assign(module.exports, { modeOf, isActive, agentsOf, agentFor, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });

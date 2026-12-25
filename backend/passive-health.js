@@ -344,6 +344,7 @@ function collectHeartbeatSignal(entity, nowMs) {
 async function probeHealthUrl(url) {
     try {
         const resp = await publicSend(url, { method: 'GET', signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS) });
+        resp.body?.cancel().catch(() => {}); // nobody reads it; the connection is free again
         if (resp.ok) return 'ok';
         return PROBE_DOWN_STATUSES.has(resp.status) ? 'down' : 'answered';
     } catch {

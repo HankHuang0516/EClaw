@@ -1655,6 +1655,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             });
 
             if (response.ok) {
+                response.body?.cancel().catch(() => {}); // nobody reads it; the connection is free again
                 recordChannelPushResult(backpressureTarget, { success: true });
                 serverLog('info', 'channel', `Callback push OK for Entity ${entityId}`, { deviceId, entityId });
                 recordDeliveryReceipt({
