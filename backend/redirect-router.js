@@ -264,7 +264,6 @@ router.get('/api/debug/android-app-links', (req, res) => {
             playAppSigningCertFingerprint: PLAY_APP_SIGNING_CERT_SHA256,
             uploadCertFingerprint: UPLOAD_CERT_SHA256,
             hasAdditionalFingerprints: fingerprints.length > 1,
-            envVariable: 'ASSETLINKS_FINGERPRINTS',
             expectedPlayConsoleSource: 'Google Play Console > Protect with Play > Play Store safeguards > Manage Play app signing > App signing key certificate > SHA-256 certificate fingerprint',
         },
         timestamp: new Date().toISOString(),

@@ -78,11 +78,11 @@ function loadConfig(env = process.env) {
 
     let skipReason = null;
     if (!enabled) skipReason = 'disabled';
-    else if (!cron) skipReason = 'PUSH_HEALTH_CRON empty';
+    else if (!cron) skipReason = 'schedule not set';
 
     let cardSkipReason = null;
-    if (!cardDeviceId) cardSkipReason = 'PUSH_HEALTH_DEVICE_ID or ADMIN_DEVICE_IDS required';
-    else if (assignedBots.length === 0) cardSkipReason = 'PUSH_HEALTH_FOLLOWUP_BOTS empty';
+    if (!cardDeviceId) cardSkipReason = 'card device not set';
+    else if (assignedBots.length === 0) cardSkipReason = 'assigned bots not set';
 
     return {
         enabled,

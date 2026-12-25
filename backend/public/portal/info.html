@@ -2032,7 +2032,8 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         <h2 data-i18n="guide_ec_h2_what">為什麼電商需要 AI 客服？</h2>
                         <p data-i18n="guide_ec_p_what">傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>代理視窗</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。</p>
 
-                        <div class="note" data-i18n="guide_ec_note_demo">🛒 <strong>即時體驗：</strong>我們在<a href="/enterprise#ecommerce-demo">企業方案頁面</a>放了一個真實的 AI 電商客服 Demo，可以直接對話試用！</div>
+                        <!-- Put away with the shop demo on /enterprise (paused 2026-12-24): it led to a page without the demo. -->
+                        <template><div class="note" data-i18n="guide_ec_note_demo">🛒 <strong>即時體驗：</strong>我們在<a href="/enterprise#ecommerce-demo">企業方案頁面</a>放了一個真實的 AI 電商客服 Demo，可以直接對話試用！</div></template>
 
                         <hr>
 
@@ -2165,7 +2166,8 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
 
                         <div class="cta-links">
                             <h3 data-i18n="guide_ec_cta_title">開始打造你的電商客服</h3>
-                            <p class="cta-item" data-i18n="[html]guide_ec_cta_demo">即時體驗：<a href="/enterprise#ecommerce-demo">企業方案 AI 電商 Demo</a></p>
+                            <!-- Put away with the shop demo on /enterprise (paused 2026-12-24): it led to a page without the demo. -->
+                            <template><p class="cta-item" data-i18n="[html]guide_ec_cta_demo">即時體驗：<a href="/enterprise#ecommerce-demo">企業方案 AI 電商 Demo</a></p></template>
                             <p class="cta-item" data-i18n="[html]guide_ec_cta_proxy">設定指南：<a href="#guide/usecase-proxy-window">代理視窗完整教學</a></p>
                             <p class="cta-item" data-i18n="[html]guide_ec_cta_identity">身份設定：<a href="#guide/detail-identity">Identity 設定教學</a></p>
                         </div>

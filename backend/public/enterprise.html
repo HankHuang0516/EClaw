@@ -458,6 +458,8 @@
 
         <hr class="ent-divider">
 
+        <!-- Put away 2026-12-25. Template content stays inert. To bring it back, set TRY_IT_NOW to true in the script at the end of this page. -->
+        <template id="paused-try-it-now">
         <!-- Live Demo -->
         <section class="ent-demo" id="demo">
             <h2 class="ent-section-title" data-i18n="ent_demo_title">Try It Now<span class="ent-beta-tag">Beta</span></h2>
@@ -485,6 +487,8 @@
         </section>
 
         <hr class="ent-divider">
+
+        </template>
 
         <!-- Paused 2026-12-24: the demo bot (/c/uwgm9y) no longer exists, so visitors saw "not found / offline".
              Template content stays inert (no iframe loads). Restore by removing the template tags once a live bot is bound. -->
@@ -567,6 +571,11 @@
     </script>
     <script>
     (function() {
+        const TRY_IT_NOW = false;
+        if (!TRY_IT_NOW) return;
+        const demo = document.getElementById('paused-try-it-now');
+        demo.replaceWith(demo.content);
+        if (typeof i18n !== 'undefined') i18n.apply();
         const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
         const msgBox = document.getElementById('demoMessages');
         const input = document.getElementById('demoInput');

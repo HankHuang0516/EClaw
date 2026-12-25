@@ -88,8 +88,8 @@ function loadConfig(env = process.env) {
 
     let skipReason = null;
     if (!enabled) skipReason = 'disabled';
-    else if (!repoDir) skipReason = 'HERMES_HEALTHCHECK_REPO_DIR not set';
-    else if (!remote) skipReason = 'HERMES_HEALTHCHECK_REMOTE empty';
+    else if (!repoDir) skipReason = 'repo folder not set';
+    else if (!remote) skipReason = 'remote not set';
 
     return {
         enabled,
@@ -140,7 +140,7 @@ async function resolveBranch(config, execFileImpl) {
     const { stdout } = await execGit(config, execFileImpl, ['rev-parse', '--abbrev-ref', 'HEAD']);
     const branch = stdout.trim();
     if (!branch || branch === 'HEAD') {
-        throw new Error('detached_head: set HERMES_HEALTHCHECK_BRANCH');
+        throw new Error('detached_head: branch not set');
     }
     return branch;
 }

@@ -401,14 +401,13 @@ describe('GET /api/bot/web-image-search', () => {
         expect(res.body.error).toMatch(/200/);
     });
 
-    it('returns 501 when PEXELS_API_KEY not set', async () => {
+    it('returns 501 when image search is not set up', async () => {
         const orig = process.env.PEXELS_API_KEY;
         delete process.env.PEXELS_API_KEY;
 
         const res = await get('/api/bot/web-image-search?q=technology&deviceId=test&botSecret=secret');
         expect(res.status).toBe(501);
-        expect(res.body.error).toMatch(/PEXELS_API_KEY/);
-        expect(res.body.hint).toMatch(/pexels\.com/);
+        expect(res.body.error).toBe('Image search is not turned on right now');
 
         if (orig) process.env.PEXELS_API_KEY = orig;
     });

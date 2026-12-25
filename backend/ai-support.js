@@ -169,7 +169,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
     async function closeIssue(issueNumber, comment) {
         const token = process.env.GITHUB_TOKEN;
         const repo = process.env.GITHUB_REPO || 'HankHuang0516/EClaw';
-        if (!token) return { success: false, error: 'GITHUB_TOKEN not configured' };
+        if (!token) return { success: false, error: 'GitHub integration is not turned on right now' };
 
         try {
             // Add comment if provided
@@ -524,10 +524,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const proxyKey = process.env.SUPPORT_API_KEY;
 
         if (!proxyUrl || !proxyKey) {
-            const missing = [];
-            if (!process.env.ANTHROPIC_API_KEY) missing.push('ANTHROPIC_API_KEY');
-            if (!proxyUrl) missing.push('CLAUDE_CLI_PROXY_URL');
-            if (!proxyKey) missing.push('SUPPORT_API_KEY');
+            const missing = ['ANTHROPIC_API_KEY', 'CLAUDE_CLI_PROXY_URL', 'SUPPORT_API_KEY'].filter(name => !process.env[name]);
             console.warn(`[AI Support] No AI backend configured — missing env: ${missing.join(', ')}`);
             return {
                 success: true,
@@ -540,7 +537,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                     'Retry POST /api/bot/register with openclaw_version included.'
                 ],
                 confidence: 0,
-                debug: { reason: 'no_ai_backend', missing_env: missing }
+                debug: { reason: 'no_ai_backend' }
             };
         }
 
