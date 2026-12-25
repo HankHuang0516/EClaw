@@ -48,6 +48,6 @@ describe('Muse 共好圈網站外觀', () => {
     expect(v(home)).toBe(v(rules));
     const version = /version: '(v\d+)'/.exec(read('rules/rules-config.js'))[1];
     expect(rules).toContain(`<span data-rule="version">${version}</span>`);
-    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(11);
+    expect(Number(version.slice(1))).toBeGreaterThanOrEqual(12);
   });
 });
