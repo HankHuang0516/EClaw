@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import vm from 'vm';
 import { createWebPage, isPortalLoginUrl, isPortalUrl, syncScript, type WebSession } from '../webSession';
 
@@ -27,6 +29,22 @@ test('only our own portal counts', () => {
   expect(isPortalLoginUrl('https://eclawbot.com/portal/index.html?authReason=token_expired')).toBe(true);
   expect(isPortalLoginUrl('https://eclawbot.com/portal/')).toBe(true);
   expect(isPortalLoginUrl(HOME)).toBe(false);
+});
+
+test('a page that switched to another device says so, and only our pages are heard', () => {
+  const onSignedIn = jest.fn();
+  const { receive } = createWebPage(() => {}, () => HOME, onSignedIn);
+  expect(receive({ type: 'eclaw:signed-in' }, 'https://example.com/')).toBe(true);
+  expect(onSignedIn).not.toHaveBeenCalled();
+  expect(receive({ type: 'eclaw:signed-in' }, HOME)).toBe(true);
+  expect(onSignedIn).toHaveBeenCalledTimes(1);
+
+  // "Switch device" in Settings never passes the login page.
+  const settings = readFileSync(join(__dirname, '../../../backend/public/portal/settings.html'), 'utf8');
+  const switching = settings.slice(settings.indexOf('async function performSwitchDevice'));
+  const told = switching.indexOf("type: 'eclaw:signed-in'");
+  expect(told).toBeGreaterThan(0);
+  expect(told).toBeLessThan(switching.indexOf("SmartRouter.navigate('dashboard')"));
 });
 
 describe('asking a page', () => {

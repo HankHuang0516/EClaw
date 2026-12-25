@@ -207,6 +207,7 @@ export default function WebViewScreen({ url, tabId }: WebViewScreenProps) {
   const [web] = useState(() => createWebPage(
     (script) => webViewRef.current?.injectJavaScript(script),
     () => currentUrl.current,
+    () => { void adoptWebSignIn(web.page); },
   ));
   useEffect(() => registerWebPage(web.page), [web]);
 

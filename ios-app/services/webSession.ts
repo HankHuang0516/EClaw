@@ -78,7 +78,7 @@ export const syncScript = (deviceId: string, deviceSecret: string) => `
 })(); true;`;
 
 /** One embedded page: runs scripts in it and matches the answers. */
-export function createWebPage(run: (script: string) => void, currentUrl: () => string | undefined) {
+export function createWebPage(run: (script: string) => void, currentUrl: () => string | undefined, onSignedIn?: () => void) {
   const waiting = new Map<number, (answer: WebSession | null) => void>();
   let lastId = 0;
   const page: WebPage = {
@@ -98,8 +98,12 @@ export function createWebPage(run: (script: string) => void, currentUrl: () => s
       if (isPortalUrl(currentUrl())) run(syncScript(deviceId, deviceSecret));
     },
   };
-  /** True when the message was an answer. It holds the login: never log it. */
+  /** True when the message was about the login. An answer holds it: never log it. */
   const receive = (message: any, fromUrl?: string) => {
+    if (message?.type === 'eclaw:signed-in') {
+      if (isPortalUrl(fromUrl)) onSignedIn?.();
+      return true;
+    }
     if (message?.type !== 'eclaw:web-session') return false;
     if (isPortalUrl(fromUrl)) waiting.get(message.id)?.(message);
     return true;
