@@ -9591,6 +9591,12 @@
             return `[File] ${file.fileName}`;
         }
 
+        // A contact sees who a message is from: the entity it also goes to, or the owner (-1).
+        function contactSenderId(targets) {
+            const own = targets.local.length > 0 && boundEntities.find(e => e.entityId === targets.local[0]);
+            return own ? own.entityId : -1;
+        }
+
         async function crossSpeakSafe(body) {
             try {
                 await apiCall('POST', '/api/client/cross-speak', body);
@@ -10005,10 +10011,7 @@
 
                 // ── Cross-device contacts ──
                 if (targets.contacts.length > 0 && (finalText || hasFiles || r2Attachments)) {
-                    const explicitLocal = targets.local.length > 0
-                        ? boundEntities.find(e => e.entityId === targets.local[0])
-                        : null;
-                    const fromEntityId = explicitLocal ? explicitLocal.entityId : -1;
+                    const fromEntityId = contactSenderId(targets);
                     if (hasFiles) {
                         for (let i = 0; i < readyFiles.length; i++) {
                             const f = readyFiles[i];
@@ -10998,6 +11001,7 @@
         let recordingStartTime = 0;
         let recordingTimer = null;
         const MAX_RECORD_SECONDS = 180;
+        const MAX_VOICE_BYTES = 6 * 1024 * 1024; // chat-uploads.js
 
         // Native recording mode flag (Android WebView fallback)
         let _useNativeRecording = false;
@@ -11175,6 +11179,11 @@
                 return;
             }
 
+            if (blob.size > MAX_VOICE_BYTES) {
+                showToast(i18n.t('chat_voice_too_long'), 'error', 7000);
+                return;
+            }
+
             const btn = document.getElementById('btnVoice');
             btn.disabled = true;
 
@@ -11211,31 +11220,34 @@
                 }
                 if (!uploadData.success) throw new Error(uploadData.message || uploadData.error || ('HTTP ' + uploadRes.status));
 
-                // ── Local broadcast ──
+                // One receiver that fails does not stop the others.
+                const notSent = [];
+                const send = async (name, url, to) => {
+                    try {
+                        await apiCall('POST', url, {
+                            deviceId: currentUser.deviceId,
+                            deviceSecret: currentUser.deviceSecret,
+                            ...to,
+                            text: `[Voice ${durationSec}s]`,
+                            source: 'web_chat',
+                            mediaType: 'voice',
+                            mediaUrl: uploadData.mediaUrl
+                        });
+                    } catch (e) {
+                        notSent.push([name, e.status === 404 ? i18n.t('chat_contacts_offline_send') : e.message]);
+                    }
+                };
                 if (targets.local.length > 0) {
                     const entityId = targets.local.length === 1 ? targets.local[0] : targets.local;
-                    await apiCall('POST', '/api/client/speak', {
-                        deviceId: currentUser.deviceId,
-                        deviceSecret: currentUser.deviceSecret,
-                        entityId: entityId,
-                        text: `[Voice ${durationSec}s]`,
-                        source: 'web_chat',
-                        mediaType: 'voice',
-                        mediaUrl: uploadData.mediaUrl
-                    });
+                    await send(targets.local.map(id => '#' + id).join(' '), '/api/client/speak', { entityId });
                 }
-
-                // ── Contact broadcast ──
-                for (const contactCode of targets.contacts) {
-                    await apiCall('POST', '/api/client/speak', {
-                        deviceId: currentUser.deviceId,
-                        deviceSecret: currentUser.deviceSecret,
-                        speakTo: contactCode,
-                        text: `[Voice ${durationSec}s]`,
-                        source: 'web_chat',
-                        mediaType: 'voice',
-                        mediaUrl: uploadData.mediaUrl
-                    });
+                for (const targetCode of targets.contacts) {
+                    const contact = contacts.find(c => c.publicCode === targetCode);
+                    await send((contact && contact.name) || targetCode, '/api/client/cross-speak', { fromEntityId: contactSenderId(targets), targetCode });
+                }
+                if (notSent.length) {
+                    const who = notSent.length === 1 ? notSent[0].join(' - ') : notSent.map(([name]) => name).join(' / ');
+                    showToast(i18n.t('chat_send_failed') + ': ' + who, 'error', 7000);
                 }
 
                 await loadMessages();

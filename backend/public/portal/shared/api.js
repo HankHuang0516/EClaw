@@ -149,7 +149,7 @@ async function silentFetch(method, path, body = null, opts = {}) {
 }
 
 // Toast notifications
-function showToast(message, type = 'info') {
+function showToast(message, type = 'info', ms = 3000) {
     const existing = document.querySelector('.toast');
     if (existing) existing.remove();
 
@@ -158,7 +158,7 @@ function showToast(message, type = 'info') {
     toast.textContent = message;
     document.body.appendChild(toast);
 
-    setTimeout(() => toast.remove(), 3000);
+    setTimeout(() => toast.remove(), ms);
 }
 
 /**
