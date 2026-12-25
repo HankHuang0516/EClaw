@@ -4171,9 +4171,12 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             // Once run_at passes (timer fires or window elapses without fire), the card
             // falls back into stale eligibility — preserves L1/L2/L3 safety rails for
             // actually-stuck post-runAt cards.
+            // This and the other timed jobs below only write to a device that still exists.
+            // Cards of a cleaned-up device stay stored, but nobody is there to be reminded.
             const result = await pool.query(`
                 SELECT * FROM kanban_cards
                 WHERE archived = false
+                  AND EXISTS (SELECT 1 FROM devices d WHERE d.device_id = kanban_cards.device_id)
                   AND status IN ('todo', 'in_progress', 'review')
                   AND EXTRACT(EPOCH FROM (NOW() - status_changed_at)) * 1000 > stale_threshold_ms
                   AND (schedule_enabled = false OR schedule_type != 'recurring' OR schedule_enabled IS NULL)
@@ -4991,6 +4994,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             const result = await pool.query(`
                 SELECT * FROM kanban_cards
                 WHERE schedule_enabled = true
+                  AND EXISTS (SELECT 1 FROM devices d WHERE d.device_id = kanban_cards.device_id)
                   AND schedule_next_run_at IS NOT NULL
                   AND schedule_next_run_at <= NOW()
             `);
@@ -5338,6 +5342,7 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
             const result = await pool.query(`
                 SELECT * FROM kanban_cards
                 WHERE pending_dispatch = true
+                  AND EXISTS (SELECT 1 FROM devices d WHERE d.device_id = kanban_cards.device_id)
                   AND is_automation = true
                   AND archived = false
                   AND dispatch_mode = 'idle_only'

@@ -25960,7 +25960,8 @@ chatPool.query(`
         file_data BYTEA NOT NULL,
         file_size BIGINT NOT NULL,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-    )
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_uploads_device ON chat_uploads(device_id)
 `).catch(err => console.error('[ChatUploads] Table creation error:', err.message));
 
 // ============================================

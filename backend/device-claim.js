@@ -3,15 +3,40 @@
 const safeEqual = require('./safe-equal');
 const { isSystemIdentity } = require('./system-accounts');
 
-// `devices` holds only the devices that are currently loaded. An account (or
-// stored settings, channel keys, app authorizations) can outlive that entry, so
-// a device id that is not loaded is not necessarily free.
-const OWNER_SQL = `
+// `devices` holds only the devices that are currently loaded. An account, or
+// content someone made on the device, can outlive that entry, so a device id
+// that is not loaded is not necessarily free.
+const CONTENT_TABLES = [
+    'device_vars', 'channel_accounts', 'oauth_tokens',
+    'chat_messages', 'chat_uploads', 'bot_files', 'r2_files', 'note_pages',
+    'kanban_cards', 'mission_items', 'mission_notes', 'mindmap_nodes',
+    'scheduled_messages', 'companions', 'feedback',
+];
+// Every device gets a mission_dashboard row, so only a filled one counts.
+const DASHBOARD_LISTS = ['todo_list', 'mission_list', 'done_list', 'notes', 'rules'];
+
+const ownerSql = (tables) => `
     SELECT (SELECT device_secret FROM user_accounts WHERE device_id = $1) AS account_secret,
            EXISTS (SELECT 1 FROM user_accounts WHERE device_id = $1) AS has_account,
-           (EXISTS (SELECT 1 FROM device_vars WHERE device_id = $1)
-            OR EXISTS (SELECT 1 FROM channel_accounts WHERE device_id = $1)
-            OR EXISTS (SELECT 1 FROM oauth_tokens WHERE device_id = $1)) AS has_data`;
+           (${tables.map(t => `EXISTS (SELECT 1 FROM ${t} WHERE device_id = $1${t === 'mission_dashboard'
+        ? ` AND (${DASHBOARD_LISTS.map(c => `jsonb_path_exists(${c}, '$[*]')`).join(' OR ')})` : ''})`)
+        .concat('FALSE').join('\n            OR ')}) AS has_data`;
+const OWNER_SQL = ownerSql([...CONTENT_TABLES, 'mission_dashboard']);
+
+async function queryOwner(pool, deviceId) {
+    try {
+        return await pool.query(OWNER_SQL, [deviceId]);
+    } catch (err) {
+        if (err.code !== '42P01') throw err;
+        // A table that is not there (yet, on a first start) holds no content: leave it out.
+        console.warn('[DeviceClaim] Content table missing, looking at the others:', err.message);
+        const present = await pool.query(
+            'SELECT name FROM unnest($1::text[]) AS name WHERE to_regclass(name) IS NOT NULL',
+            [[...CONTENT_TABLES, 'mission_dashboard']]
+        );
+        return pool.query(ownerSql(present.rows.map(r => r.name)), [deviceId]);
+    }
+}
 
 /**
  * @param {object} deps
@@ -23,7 +48,7 @@ module.exports = function createDeviceClaims({ devices, getOrCreateDevice, getPo
     async function findOwner(deviceId) {
         const pool = getPool();
         if (!pool) return null;
-        const row = (await pool.query(OWNER_SQL, [deviceId])).rows[0];
+        const row = (await queryOwner(pool, deviceId)).rows[0];
         return row.has_account || row.has_data ? row : null;
     }
 

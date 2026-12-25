@@ -581,6 +581,7 @@ async function createTables() {
             )
         `);
         await client.query(`CREATE INDEX IF NOT EXISTS idx_channel_api_key ON channel_accounts(channel_api_key)`);
+        await client.query(`CREATE INDEX IF NOT EXISTS idx_channel_accounts_device ON channel_accounts(device_id)`);
 
         // v2: Add Basic Auth columns for Railway WEB_PASSWORD support
         await client.query(`ALTER TABLE channel_accounts ADD COLUMN IF NOT EXISTS callback_username TEXT`);
