@@ -1,8 +1,7 @@
 name: Backend CI
 
 # Lint + Jest tests for the Node.js backend.
-# Runs on every push/PR; deployment preview is handled by Railway's
-# native GitHub integration (configure in Railway dashboard).
+# Runs on every push to main and every PR.
 
 on:
   # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
@@ -30,8 +29,8 @@ jobs:
   # ── Classify: kids-app deploy bundle fast path (board #797) ──────────────────
   # kids.deploy opens PRs that only rewrite the children-app static bundles
   # (backend/public/AiHankApps/chinesewords/** and .../bpmf/**). Those only
-  # need the Jest suites that read backend/public/AiHankApps; ESLint, i18n,
-  # the full Jest suite and the Railway preview are skipped. Any other file
+  # need the Jest suites that read backend/public/AiHankApps; ESLint, i18n
+  # and the full Jest suite are skipped. Any other file
   # (backend code, hub/report pages, app catalog, workflows) -> full CI.
   # Push runs on the deploy branch use the same rule, so the push-triggered
   # check runs on the same head do not keep the merge waiting either.
@@ -233,36 +232,3 @@ jobs:
         working-directory: backend
         env:
           NODE_ENV: test
-
-  # ── Railway Preview Deploy ──────────────────────────────────────────────────
-  preview:
-    name: Deploy preview to Railway
-    runs-on: ubuntu-latest
-    needs: [classify, lint, i18n, jest]
-    if: github.event_name == 'pull_request' && needs.classify.outputs.kids_static_only != 'true'
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Railway CLI
-        run: npm install -g @railway/cli
-
-      - name: Deploy preview environment
-        id: deploy
-        continue-on-error: true
-        run: railway up --service ${{ secrets.RAILWAY_SERVICE_ID }} --environment pr-${{ github.event.number }}
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
-
-      - name: Comment preview URL on PR
-        if: steps.deploy.outcome == 'success'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '🚂 Railway preview deployed for PR #${{ github.event.number }}. Check the Railway dashboard for the preview URL.'
-            })
