@@ -180,11 +180,13 @@ describe('POST /api/client/cross-speak', () => {
         expect(res.body.message).toMatch(/Invalid fromEntityId/i);
     });
 
-    it('returns 404 when sender device does not exist', async () => {
-        const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'nonexistent-cc', deviceSecret: 'secret-nonexistent-cc', fromEntityId: 0, targetCode: 'ABC', text: 'hi' });
-        expect(res.status).toBe(404);
-        expect(res.body.message).toMatch(/Sender device not found/i);
+    it('answers an unknown sender device like a wrong secret', async () => {
+        await registerDevice('cc-known');
+        const send = (deviceId) => post('/api/client/cross-speak')
+            .send({ deviceId, deviceSecret: 'not-it', fromEntityId: 0, targetCode: 'ABC', text: 'hi' });
+        const [unknown, known] = [await send('nonexistent-cc'), await send('cc-known')];
+        expect(unknown.status).toBe(403);
+        expect([unknown.status, unknown.body]).toEqual([known.status, known.body]);
     });
 
     it('returns 400 when sender entity is not bound', async () => {

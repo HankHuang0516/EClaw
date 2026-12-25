@@ -11,6 +11,10 @@
 // Design rules:
 // - Raw client key never lands in the DB — only sha256(deviceId|key).
 // - Missing header → no-op (legacy clients keep working).
+// - A stored answer is only for a caller the route itself would accept
+//   (`mayReplay`). Anyone else goes to the handler, which refuses them, and
+//   their answer is not stored. The secret is not part of the key, so a retry
+//   sent after a secret change is still recognised.
 // - DB lookup error → fall through to handler (availability > perfect dedupe).
 // - First-write insert is async + ON CONFLICT DO NOTHING (race-safe).
 
@@ -75,13 +79,14 @@ function isValidClientKey(key) {
     return /^[\w.\-]+$/.test(key);
 }
 
-function makeMiddleware(pool, { ttlHours = TTL_HOURS } = {}) {
+function makeMiddleware(pool, { ttlHours = TTL_HOURS, mayReplay = () => true } = {}) {
     return async function idempotencyMiddleware(req, res, next) {
         const clientKey = req.get('Idempotency-Key') || req.get('idempotency-key');
         const deviceId = req.body && req.body.deviceId;
         if (!clientKey || !deviceId || !isValidClientKey(clientKey)) {
             return next();
         }
+        if (!await mayReplay(req)) return next();
         const hash = hashKey(deviceId, clientKey);
 
         try {

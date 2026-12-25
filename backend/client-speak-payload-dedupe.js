@@ -16,6 +16,7 @@
 //
 // Design rules:
 // - Payload-only hashing (no per-call key needed from client)
+// - A stored answer is only for a caller the route itself would accept (`mayReplay`)
 // - 10s window (matches observed retry cadence; smaller risks legit repeat-sends)
 // - Per-process in-memory map (across replicas is best-effort; a duplicate
 //   between two replicas within 10s is rare and acceptable as a follow-up)
@@ -33,6 +34,7 @@ function hashPayload(parts) {
 
 function makeMiddleware(options = {}) {
     const windowMs = options.windowMs || DEFAULT_WINDOW_MS;
+    const mayReplay = options.mayReplay || (() => true);
     const cache = new Map();  // key -> { ts, status, body }
 
     function gc() {
@@ -46,8 +48,8 @@ function makeMiddleware(options = {}) {
     if (gcTimer.unref) gcTimer.unref();
 
     function middleware(req, res, next) {
-        const { deviceId, deviceSecret, entityId, text, source, mediaUrl } = req.body || {};
-        if (!deviceId || (!text && !mediaUrl)) {
+        const { deviceId, entityId, text, source, mediaUrl } = req.body || {};
+        if (!deviceId || (!text && !mediaUrl) || !mayReplay(req)) {
             return next();  // let handler emit its own validation error
         }
 
@@ -62,7 +64,6 @@ function makeMiddleware(options = {}) {
             String(text || ''),
             String(source || ''),
             String(mediaUrl || ''),
-            String(deviceSecret || ''), // a stored answer is only for the same caller
         ]);
 
         const cached = cache.get(key);
@@ -75,8 +76,9 @@ function makeMiddleware(options = {}) {
         res.json = (body) => {
             const status = res.statusCode || 200;
             // Only cache 2xx (success) and 4xx (client error) — never 5xx,
-            // so a transient server failure doesn't replay for 10s.
-            if (status < 500) {
+            // so a transient server failure doesn't replay for 10s. A refusal is
+            // not cached either: a retry with refreshed credentials is judged again.
+            if (status < 500 && status !== 401 && status !== 403) {
                 cache.set(key, { ts: Date.now(), status, body });
             }
             return origJson(body);

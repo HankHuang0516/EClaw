@@ -3026,7 +3026,21 @@ const idempotencyMiddleware = (req, res, next) => _idempotencyInner(req, res, ne
 // Catches client-side auto-retries where Idempotency-Key is missing or
 // regenerated per attempt. 10s rolling window keyed on payload sha256.
 const clientSpeakPayloadDedupe = require('./client-speak-payload-dedupe');
-const clientSpeakDedupeMiddleware = clientSpeakPayloadDedupe.makeMiddleware({ windowMs: 10_000 });
+const clientSpeakDedupeMiddleware = clientSpeakPayloadDedupe.makeMiddleware({ windowMs: 10_000, mayReplay: (req) => maySpeakForDevice(req) });
+
+// Who may be answered from a stored reply: the same callers /api/client/speak and
+// /api/transform accept.
+async function mayReplayAnswer(req) {
+    if (req.path === '/api/client/speak') return maySpeakForDevice(req);
+    const { deviceId, entityId, botSecret, actAs } = req.body || {};
+    const channelKey = req.headers['x-channel-key'];
+    if (channelKey && actAs === 'channel') {
+        return channelModule.verifyChannelKey({ channelKey, deviceId, entityId: parseInt(entityId, 10) }).then(() => true, () => false);
+    }
+    const device = typeof deviceId === 'string' ? devices[deviceId] : null;
+    return !!device && !!botSecret && Object.values(device.entities || {})
+        .some((e) => e && e.isBound && e.botSecret && safeEqual(e.botSecret, botSecret));
+}
 
 // ============================================
 // API DOCS — OpenAPI / Swagger UI
@@ -13609,6 +13623,9 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
     if (!deviceId) {
         return res.status(400).json({ success: false, message: "deviceId required" });
     }
+    if (text !== undefined && text !== null && typeof text !== 'string') {
+        return res.status(400).json({ success: false, message: "text must be a string" });
+    }
 
     // Validate optional attachments[] — structured fileId-based payload so the
     // raw R2 signed URL stays out of message.text (security: 1-hour presigned
@@ -13629,18 +13646,15 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
         if (validatedAttachments.length === 0) validatedAttachments = null;
     }
 
-    const device = devices[deviceId];
-    if (!device) {
-        return res.status(404).json({ success: false, message: "Device not found" });
-    }
-
     // deviceId alone is NOT a credential — it appears in URLs, screenshots and
     // logs. Without this gate anyone holding a deviceId could impersonate the
     // device owner and push commands to its bots (card_b0fbccf25252518e7044c47c).
+    // An unknown device gets the same answer as a wrong secret.
     if (!deviceSecret) {
         return res.status(401).json({ success: false, message: "deviceSecret required" });
     }
-    if (!safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
+    const device = devices[deviceId];
+    if (!maySpeakForDevice(req)) {
         return res.status(403).json({ success: false, message: "Invalid deviceSecret for this device" });
     }
     // The previous secret may still send plain messages during a grace period.
@@ -14167,6 +14181,13 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
 
     res.json(clientSpeakResponse);
 });
+
+// Who may send a message as the device owner (also decides who may see a stored reply).
+function maySpeakForDevice(req) {
+    const { deviceId, deviceSecret } = req.body || {};
+    const device = typeof deviceId === 'string' ? devices[deviceId] : null;
+    return !!device && safeEqual.orPrevious(device.deviceSecret, deviceSecret);
+}
 
 /**
  * POST /api/entity/speak-to
@@ -17092,7 +17113,9 @@ app.post('/api/client/cross-speak', async (req, res) => {
         if (validatedAttachments.length === 0) validatedAttachments = null;
     }
 
-    console.log(`[ClientCrossSpeak:DEBUG] Received request: deviceId=${deviceId}, fromEntityId=${fromEntityId}, targetCode=${targetCode}, text="${(text||'').slice(0,30)}", hasUser=${!!req.user}, hasCookie=${!!(req.cookies && req.cookies.eclaw_session)}`);
+    if (text !== undefined && text !== null && typeof text !== 'string') {
+        return res.status(400).json({ success: false, message: "text must be a string" });
+    }
 
     // Signed-in callers may omit deviceId (softAuthMiddleware fills req.user).
     if (!deviceId && req.user) deviceId = req.user.deviceId;
@@ -17117,16 +17140,13 @@ app.post('/api/client/cross-speak', async (req, res) => {
     // Same identity rule as /api/client/speak, plus the session used by the web
     // portal and a bot's own botSecret. A bot can only speak as itself.
     const caller = identifyClientCaller(req, deviceId);
-    if (caller.status === 401) {
-        return res.status(401).json({ success: false, message: caller.message });
+    if (caller.status) {
+        return res.status(caller.status).json({ success: false, message: caller.message });
+    }
+    if (caller.kind === 'bot' && caller.entityId !== fromId) {
+        return res.status(403).json({ success: false, message: 'Invalid credentials for this entity' });
     }
     const senderDevice = devices[deviceId];
-    if (!senderDevice) {
-        return res.status(404).json({ success: false, message: "Sender device not found" });
-    }
-    if (caller.status || (caller.kind === 'bot' && caller.entityId !== fromId)) {
-        return res.status(403).json({ success: false, message: caller.message || 'Invalid credentials for this entity' });
-    }
 
     // Owner mode: fromEntityId=-1 means device owner sending as themselves (no entity intermediary)
     const isOwnerMode = fromId === -1;
@@ -17278,7 +17298,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
     }
 
     const senderLabel = isOwnerMode ? `owner:${deviceId}` : fromEntity.publicCode;
-    console.log(`[ClientCrossSpeak] ${deviceId}:${fromId} (${senderLabel}) -> ${target.deviceId}:${target.entityId} (${targetCode}): "${text}"`);
+    console.log(`[ClientCrossSpeak] ${deviceId}:${fromId} (${senderLabel}) -> ${target.deviceId}:${target.entityId} (${targetCode}): ${text.length} chars`);
     serverLog('info', 'cross_speak', `[DEBUG] ClientCrossSpeak ${senderLabel} -> ${targetCode}: queued=${!!messageObj}, chatMsgId=${chatMsgId}`, { deviceId, entityId: fromId, metadata: { targetCode, targetDeviceId: target.deviceId, isOwnerMode, hasWebhook: !!toEntity.webhook, isChannelBound: toEntity.bindingType === 'channel' } });
 
     // Push to target bot — channel callback or traditional webhook
@@ -22419,7 +22439,7 @@ if (mindmapModule && typeof mindmapModule.initMindmapTables === 'function') {
 
 // Wire idempotency-keys middleware to the real pool now that chatPool exists.
 // Spec: docs/offline-delivery-queue-spec.md, card: card_47ed9a0c.
-_idempotencyInner = idempotencyKeys.makeMiddleware(chatPool);
+_idempotencyInner = idempotencyKeys.makeMiddleware(chatPool, { mayReplay: mayReplayAnswer });
 idempotencyKeys.ensureTable(chatPool).then(() => {
     // Run sweeper every 5 minutes so expired (>24h) rows are deleted instead of
     // growing the table unbounded. Found 02:36 TW 2026-06-10 via Run 1 of the
