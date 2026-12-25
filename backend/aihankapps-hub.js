@@ -66,6 +66,7 @@ const publicAgents = require('./aihankapps-public-agents');
 const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
+const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
 const hubSecrets = require('./aihankapps-hub-secrets');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
@@ -986,6 +987,12 @@ function createRouters(options) {
             return (hubOrigin || (!origin && ['GET', 'HEAD'].includes(req.method))) && await who(req) === 'admin';
         },
         now: options.now });
+    // 意見回饋收件匣 (看板 #1038): GET/HEAD /feedback-inbox answers the feedback forms and Wishlist's partner form, masked, to
+    // muse-15, muse-24, the commander, the current seat holder and the administrator session. Read-only; the Wishlist key
+    // stays on this server; see aihankapps-hub-feedback-inbox.js.
+    hubFeedbackInbox.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
+        sessionIdentity: req => passcodeLogin.identityOf(req), isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
+        env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
     // Hank 存在後台的值 (2026-12-24): GET/HEAD /secrets[/<name>] answers this service's `hank_muse_*` variables to a hub
     // passcode (not duet-ro, not the browser session). Read-only, nothing else in the environment is reachable; see
     // aihankapps-hub-secrets.js.
