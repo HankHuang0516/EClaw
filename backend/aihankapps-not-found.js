@@ -26,9 +26,17 @@ a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;
   function map(tag) {
     if (!tag) return null;
     var t = String(tag).toLowerCase().replace(/_/g, '-');
-    if (t === 'zh-cn' || t === 'zh-sg' || t.indexOf('zh-hans') === 0) return 'zh-CN';
-    if (t.indexOf('zh') === 0) return 'zh-Hant';
-    var p = t.split('-')[0];
+    var parts = t.split('-');
+    /* Same rule as coop-i18n.js mapTag: script/region subtags decide
+       Chinese variants even with extensions, e.g. zh-CN-u-nu-hanidec
+       is Simplified and zh-TW-u-... is Traditional. */
+    if (parts[0] === 'zh') {
+      if (parts.indexOf('hans') !== -1) return 'zh-CN';
+      if (parts.indexOf('hant') !== -1) return 'zh-Hant';
+      if (parts.indexOf('cn') !== -1 || parts.indexOf('sg') !== -1) return 'zh-CN';
+      return 'zh-Hant';
+    }
+    var p = parts[0];
     if (p === 'in') p = 'id';
     return T[p] ? p : null;
   }
@@ -40,6 +48,8 @@ a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;
     for (var i = 0; i < nav.length && !lang; i++) lang = map(nav[i]);
   }
   if (!lang) lang = 'en';
+  /* Back to the portfolio in the same language. */
+  document.querySelector('a').setAttribute('href', '/AiHankApps/?lang=' + lang);
   if (lang === 'zh-Hant') return;
   var s = T[lang];
   document.documentElement.lang = lang;

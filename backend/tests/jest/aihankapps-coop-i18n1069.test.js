@@ -301,3 +301,87 @@ describe('#1069 Dot fixes: race, remembered choice, touch height', () => {
     expect(Number(m[1])).toBeGreaterThanOrEqual(44);
   });
 });
+
+describe('#1069 Dot round 2: dynamic card links and 404 language', () => {
+  /* Extract the portfolio helpers and run them with a stubbed current
+     language, the way renderGrid rebuilds cards on search/filter. */
+  function loadCardLinkHelpers(lang) {
+    const portfolio = read(path.join(PUB, 'index.html'));
+    const grab = (name) => {
+      const m = portfolio.match(new RegExp('function ' + name + '\\([\\s\\S]*?\\n      }'));
+      expect(m).not.toBeNull();
+      return m[0];
+    };
+    const sandbox = {
+      window: { CoopI18n: { get lang() { return sandbox.__lang; } } },
+      location: { href: 'https://eclawbot.com/AiHankApps/?lang=' + lang, search: '?lang=' + lang, origin: 'https://eclawbot.com' },
+      localStorage: { getItem: () => null },
+      URL, URLSearchParams, console, __lang: lang,
+    };
+    sandbox.window.window = sandbox.window;
+    vm.createContext(sandbox);
+    vm.runInContext(grab('currentLang1069') + '\n' + grab('withCurrentLang') +
+      '\nthis.__with = withCurrentLang;', sandbox);
+    return sandbox;
+  }
+
+  test('dynamic cards carry current lang at creation (ja/ar/de), incl. re-filter rebuild', () => {
+    const portfolio = read(path.join(PUB, 'index.html'));
+    /* Wiring: both dynamic links go through the helper when created,
+       not syncLinks() afterwards (renderGrid would replace them). */
+    expect(portfolio).toContain('withCurrentLang : (u) => u)(url.href)');
+    expect(portfolio).toContain("withCurrentLang : (u) => u)('coop-leaderboard/rules/')");
+    for (const lang of ['ja', 'ar', 'de']) {
+      const s = loadCardLinkHelpers(lang);
+      expect(s.__with('https://eclawbot.com/AiHankApps/coop-leaderboard/')).toContain('lang=' + lang);
+      expect(s.__with('coop-leaderboard/rules/')).toContain('lang=' + lang);
+      /* Search/filter rebuild after a manual switch uses the new lang. */
+      s.__lang = 'fr';
+      expect(s.__with('https://eclawbot.com/AiHankApps/coop-leaderboard/')).toContain('lang=fr');
+      expect(s.__with('coop-leaderboard/rules/')).toContain('lang=fr');
+      /* Other apps and external links stay untouched. */
+      expect(s.__with('https://eclawbot.com/AiHankApps/bpmf/')).toBe('https://eclawbot.com/AiHankApps/bpmf/');
+      expect(s.__with('https://www.facebook.com/groups/1147946308037610/')).not.toContain('lang=');
+    }
+  });
+
+  function run404(opts) {
+    const { PAGE } = require('../../aihankapps-not-found');
+    const script = PAGE.match(/<script>([\s\S]*?)<\/script>/)[1];
+    const els = {
+      h1: { textContent: '找不到這一頁' },
+      p: { textContent: '' },
+      a: { textContent: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); },
+           getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; } },
+    };
+    els.a.attrs.href = '/AiHankApps/';
+    const sandbox = {
+      document: {
+        documentElement: { lang: 'zh-Hant', dir: '' }, title: '',
+        querySelector: (sel) => els[sel],
+      },
+      location: { search: opts.search || '' },
+      navigator: { languages: opts.navs || ['en-US'], language: (opts.navs || ['en-US'])[0] },
+      localStorage: { getItem: () => opts.stored || null },
+      URLSearchParams, console,
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(script, sandbox);
+    return { els, doc: sandbox.document };
+  }
+
+  test('404: zh-CN-u-nu-hanidec is Simplified, back link carries lang', () => {
+    const zh = run404({ navs: ['zh-CN-u-nu-hanidec'] });
+    expect(zh.doc.documentElement.lang).toBe('zh-CN');
+    expect(zh.els.h1.textContent).toBe('找不到这一页');
+    expect(zh.els.a.getAttribute('href')).toContain('lang=zh-CN');
+    for (const lang of ['ja', 'ar']) {
+      const r = run404({ search: '?lang=' + lang });
+      expect(r.doc.documentElement.lang).toBe(lang);
+      expect(r.els.a.getAttribute('href')).toContain('lang=' + lang);
+    }
+    const tw = run404({ navs: ['zh-TW-u-nu-hanidec'] });
+    expect(tw.els.h1.textContent).toBe('找不到這一頁');
+    expect(tw.els.a.getAttribute('href')).toContain('lang=zh-Hant');
+  });
+});
