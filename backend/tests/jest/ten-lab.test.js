@@ -452,7 +452,7 @@ describe('ten-lab 返回與進度', () => {
     expect(code).not.toContain('拿走完了');
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226c"'); expect(html).toContain('ten-lab.css?v=1226b"');
+    expect(html).toContain('ten-lab.js?v=1226d"'); expect(html).toContain('ten-lab.css?v=1226b"');
   });
 });
 
@@ -493,7 +493,7 @@ describe('ten-lab #1072 減法破十', () => {
     const ids = new Set([...missing, ...done]);
     expect(m.count).toBe(m.lines.length); expect(missing.size).toBe(m.lines.length);
     for (const id of ['op-add', 'op-sub', 'sub-level1', 'sub-level2', 'sub-ask', 'sub-wrong', 'sub-hint']) expect(ids.has(id)).toBe(true);
-    for (let n = 1; n <= 8; n++) expect(ids.has(`sub-need-${n}`)).toBe(true);
+    for (let n = 1; n <= 9; n++) expect(ids.has(`sub-need-${n}`)).toBe(true); // 一顆都還沒拿就按提示，減 9 的題會念「還要拿走九個」
     for (let b = 2; b <= 9; b++) expect(ids.has(`sub-done-${b}`)).toBe(true);
     for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
       expect(ids.has(`sub-q-${a}-${b}`)).toBe(true);
@@ -514,7 +514,7 @@ describe('ten-lab #1072 減法破十', () => {
       if (kind === 'q') expect([id, ...n]).toEqual([id, +a, +b]);
       if (kind === 'split') { expect([id, ...n.slice(0, 5)]).toEqual([id, +a, +b, 10, 10, +b]); expect([id, 10 - b + n[5]]).toEqual([id, a - b]); }
       if (kind === 'sum') expect([id, ...n]).toEqual([id, +a]);
-      if (kind === 'need') expect(text).toBe(`還要拿走${'一兩三四五六七八'[a - 1]}個。`);
+      if (kind === 'need') expect(text).toBe(`還要拿走${'一兩三四五六七八九'[a - 1]}個。`);
       if (kind === 'done') expect([id, ...n]).toEqual([id, 10, +a, 10 - a]);
     }
   });

@@ -74,7 +74,7 @@ let solved=0,right=0,retry=0,coach=0,used=0;
 let choices=[],wrong=[],answered=false,tapFrom=0,lastTap=0;
 let at='home',homeY=0,turn=0,hasResult=false;/* turn：換題或離開就加一，之前排的動畫和配音不再執行 */
 /* 配音佇列：同一時間只播一句，播完（或缺檔）才播下一句；使用者按任何東西先停掉目前這句與佇列。 */
-const VOICE_V='1226c';/* 換配音就改這個：檔案還沒上時的 404 會被瀏覽器記 4 小時 */
+const VOICE_V='1226d';/* 換配音就改這個：檔案還沒上時的 404 會被瀏覽器記 4 小時 */
 const voiceQueue=[];let voiceAudio=null,voicePlaying=false,welcomePending=false;
 function stopVoice(){voiceQueue.length=0;if(voiceAudio){voiceAudio.pause();voiceAudio.removeAttribute('src');voiceAudio.load();}voicePlaying=false;}
 function say(id,text){if(text)$($('doneView').hidden?'bubble':'askText').textContent=text;voiceQueue.push(id);pumpVoice();}
