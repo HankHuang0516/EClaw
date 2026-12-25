@@ -11,7 +11,9 @@
  * device's cards and archives every card from a PREVIOUS run whose title
  * carries both marker fragments. Best-effort by design — a sweep failure must
  * never red the gate (the current run's own cleanup still applies), so errors
- * are logged and swallowed.
+ * are logged and swallowed. A search (`q`) also returns archived cards unless
+ * told otherwise, so without `includeArchived=false` every run archives all
+ * cards ever swept, again.
  */
 'use strict';
 
@@ -23,7 +25,7 @@ function isLeftoverMarkerCard(card, runId) {
     if (!title.includes(MARKER_PREFIX) || !title.includes(MARKER_SUFFIX)) return false;
     // Never touch the current run's own marker cards — their driver owns cleanup.
     if (runId && title.includes(` ${runId} `)) return false;
-    return true;
+    return !card.archived;
 }
 
 /**
@@ -46,7 +48,7 @@ async function sweepLeftoverMarkerCards({ base, deviceId, deviceSecret, runId, f
     let matched = 0;
     try {
         const qs = `deviceId=${encodeURIComponent(deviceId)}&deviceSecret=${encodeURIComponent(deviceSecret)}`;
-        const listResp = await doFetch(`${base}/api/mission/cards?${qs}&q=${encodeURIComponent(MARKER_PREFIX)}`);
+        const listResp = await doFetch(`${base}/api/mission/cards?${qs}&q=${encodeURIComponent(MARKER_PREFIX)}&includeArchived=false`);
         const listJson = await listResp.json().catch(() => null);
         const cards = (listJson && listJson.cards) || [];
         const leftovers = cards.filter((c) => isLeftoverMarkerCard(c, runId));
@@ -54,6 +56,8 @@ async function sweepLeftoverMarkerCards({ base, deviceId, deviceSecret, runId, f
         for (const card of leftovers) {
             try {
                 const delResp = await doFetch(`${base}/api/mission/card/${encodeURIComponent(card.id)}?${qs}`, { method: 'DELETE' });
+                // Asked to slow down: leave the rest to the next run instead of using up everyone's allowance.
+                if (delResp.status === 429) { warn('[matrix-sweep] rate limited, leaving the rest to the next run'); break; }
                 const delJson = await delResp.json().catch(() => null);
                 if (delResp.status < 400 && (!delJson || delJson.success !== false)) {
                     swept++;
