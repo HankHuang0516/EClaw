@@ -25,6 +25,7 @@ const pool = new Pool({
 });
 
 const MAX_TIMELINE_HOURS = 720;            // 30 days
+const TIMELINE_BATCH_ROWS = 200;           // snapshots held in memory at once by /timeline
 const SNAPSHOT_BODY_LIMIT = '200kb';
 const FUTURE_SKEW_TOLERANCE_MS = 5 * 60 * 1000;  // accept ≤5min clock skew
 const CODEX_RATE_LIMIT_REPAIR_LOOKBACK_MS = 6 * 60 * 60 * 1000;
@@ -266,7 +267,16 @@ function aggregateOverRange(rows) {
             snapshot_count: 0,
         };
     }
-    const latest = rows[rows.length - 1];
+    return aggregateLatest(rows[rows.length - 1], rows.length);
+}
+
+/**
+ * Same result as aggregateOverRange, from the latest row and the number of
+ * rows. The route uses this one: it asks the database for the count instead
+ * of loading and JSON-parsing every snapshot of the last 30 days three times
+ * over, which cost a lot of memory and stalled every other request meanwhile.
+ */
+function aggregateLatest(latest, snapshotCount) {
     const c = sumEngineSessions(latest.claude_json);
     const x = sumEngineSessions(latest.codex_json);
     return {
@@ -282,7 +292,7 @@ function aggregateOverRange(rows) {
             sum_output_tokens: x.sum_output_tokens,
             sum_cost_usd: Math.round(x.sum_cost_usd * 1000000) / 1000000,
         },
-        snapshot_count: rows.length,
+        snapshot_count: snapshotCount,
     };
 }
 
@@ -385,27 +395,20 @@ module.exports = function(devices) {
             const weekMs = 7  * dayMs;
             const monthMs = 30 * dayMs;
 
-            // Use Promise.all for the three range queries.
-            const [todayRows, weekRows, monthRows] = await Promise.all([
-                pool.query(
-                    `SELECT claude_json, codex_json FROM usage_snapshots
-                     WHERE device_id = $1 AND captured_at >= $2
-                     ORDER BY captured_at ASC`,
-                    [deviceId, new Date(now - dayMs).toISOString()]
-                ),
-                pool.query(
-                    `SELECT claude_json, codex_json FROM usage_snapshots
-                     WHERE device_id = $1 AND captured_at >= $2
-                     ORDER BY captured_at ASC`,
-                    [deviceId, new Date(now - weekMs).toISOString()]
-                ),
-                pool.query(
-                    `SELECT claude_json, codex_json FROM usage_snapshots
-                     WHERE device_id = $1 AND captured_at >= $2
-                     ORDER BY captured_at ASC`,
-                    [deviceId, new Date(now - monthMs).toISOString()]
-                )
-            ]);
+            // Only counts leave the database: the sums always come from the
+            // latest row (see aggregateOverRange), which is already loaded.
+            const countsQ = await pool.query(
+                `SELECT COUNT(*) FILTER (WHERE captured_at >= $2)::int AS today,
+                        COUNT(*) FILTER (WHERE captured_at >= $3)::int AS week,
+                        COUNT(*)::int AS month
+                 FROM usage_snapshots
+                 WHERE device_id = $1 AND captured_at >= $4`,
+                [deviceId, new Date(now - dayMs).toISOString(), new Date(now - weekMs).toISOString(),
+                    new Date(now - monthMs).toISOString()]
+            );
+            const counts = countsQ.rows[0] || {};
+            // A window without rows is all zeros, also when an older latest row exists.
+            const aggregate = count => (latestRaw && count ? aggregateLatest(latestRaw, count) : aggregateOverRange([]));
 
             return res.json({
                 success: true,
@@ -421,9 +424,9 @@ module.exports = function(devices) {
                     codex:  latest.codex_json
                 } : null,
                 aggregates: {
-                    today: aggregateOverRange(todayRows.rows),
-                    week:  aggregateOverRange(weekRows.rows),
-                    month: aggregateOverRange(monthRows.rows)
+                    today: aggregate(counts.today),
+                    week:  aggregate(counts.week),
+                    month: aggregate(counts.month)
                 }
             });
         } catch (err) {
@@ -449,15 +452,16 @@ module.exports = function(devices) {
         const sinceIso = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
 
         try {
-            const r = await pool.query(
-                `SELECT captured_at, claude_json, codex_json
-                 FROM usage_snapshots
+            // Up to 30 days of snapshots: list the ids first, then load the blobs a
+            // batch at a time and keep only the numbers each point needs.
+            const ids = (await pool.query(
+                `SELECT id FROM usage_snapshots
                  WHERE device_id = $1 AND captured_at >= $2
-                 ORDER BY captured_at ASC`,
+                 ORDER BY captured_at ASC, id ASC`,
                 [deviceId, sinceIso]
-            );
+            )).rows.map(row => row.id);
 
-            const points = r.rows.map(row => {
+            const toPoint = row => {
                 const c = sumEngineSessions(row.claude_json);
                 const x = sumEngineSessions(row.codex_json);
                 // card_fb8a5a39ebe67581a66c6061: surface the same %-quota fields
@@ -478,7 +482,19 @@ module.exports = function(devices) {
                     codex_5h_pct: typeof codexLimits.five_hour_pct === 'number' ? codexLimits.five_hour_pct : null,
                     codex_7d_pct: typeof codexLimits.seven_day_pct === 'number' ? codexLimits.seven_day_pct : null,
                 };
-            });
+            };
+
+            const points = [];
+            for (let i = 0; i < ids.length; i += TIMELINE_BATCH_ROWS) {
+                const batch = await pool.query(
+                    `SELECT captured_at, claude_json, codex_json
+                     FROM usage_snapshots
+                     WHERE id = ANY($1::bigint[])
+                     ORDER BY captured_at ASC, id ASC`,
+                    [ids.slice(i, i + TIMELINE_BATCH_ROWS)]
+                );
+                for (const row of batch.rows) points.push(toPoint(row));
+            }
 
             return res.json({
                 success: true,
@@ -499,6 +515,7 @@ module.exports = function(devices) {
             authenticate,
             sumEngineSessions,
             aggregateOverRange,
+            aggregateLatest,
             pickClaudeLivePct,
             normalizeCodexRateLimits,
             isUntrustedZeroCodexRateLimits,
