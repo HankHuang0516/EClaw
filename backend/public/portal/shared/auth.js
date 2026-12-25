@@ -45,7 +45,8 @@ async function checkAuth() {
         if (qToken) {
             // Set a short-lived cookie for this origin; HttpOnly flag is not settable from JS
             // but the server-side eclaw_session cookie is still authoritative for web.
-            try { document.cookie = 'eclaw_session=' + qToken + '; path=/; SameSite=Lax'; } catch (_) {}
+            const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+            try { document.cookie = 'eclaw_session=' + qToken + '; path=/; SameSite=Lax' + secure; } catch (_) {}
             try { localStorage.setItem('authToken', qToken); } catch (_) {}
         }
     } catch (_) { /* ignore */ }
