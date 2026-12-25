@@ -20241,8 +20241,17 @@ app.delete('/api/entity/queue', (req, res) => {
  * - Basic Auth goes in the HTTP upgrade headers
  * - Gateway Token + SETUP_PASSWORD go in the WebSocket connect message
  */
-const wsConnectionPool = new Map(); // wsUrl -> { ws, connected, reqId, pending, lastUsed, closeTimer }
+const wsConnectionPool = new Map(); // wsPoolKey() -> { key, wsUrl, ws, connected, reqId, pending, lastUsed, closeTimer }
 const WS_POOL_TTL = 120000; // 2 minutes idle before closing
+
+/**
+ * One pooled connection per address and connection settings. The settings are hashed, so
+ * neither the pool nor anything printed from it holds them. Never log the key.
+ */
+function wsPoolKey(wsUrl, token, setupUsername, setupPassword) {
+    const settings = JSON.stringify([token, setupUsername, setupPassword].map(v => v ?? null));
+    return `${wsUrl}#${crypto.createHash('sha256').update(settings).digest('hex')}`;
+}
 
 /**
  * Map HTTP /tools/invoke tool names to WebSocket method names.
@@ -20269,18 +20278,19 @@ function httpToWsUrl(httpUrl) {
  */
 async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
     const wsUrl = httpToWsUrl(httpUrl);
-    const existing = wsConnectionPool.get(wsUrl);
+    const key = wsPoolKey(wsUrl, token, setupUsername, setupPassword);
+    const existing = wsConnectionPool.get(key);
 
     if (existing && existing.ws.readyState === WebSocket.OPEN && existing.connected) {
         existing.lastUsed = Date.now();
         // Reset close timer
         if (existing.closeTimer) { clearTimeout(existing.closeTimer); }
-        existing.closeTimer = setTimeout(() => cleanupWsConnection(wsUrl), WS_POOL_TTL);
+        existing.closeTimer = setTimeout(() => cleanupWsConnection(existing), WS_POOL_TTL);
         return existing;
     }
 
     // Clean up stale connection if any
-    if (existing) { cleanupWsConnection(wsUrl); }
+    if (existing) { cleanupWsConnection(existing); }
 
     console.log(`[GatewayWS] Opening new connection to ${wsUrl}`);
 
@@ -20296,6 +20306,8 @@ async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
         });
 
         const conn = {
+            key,
+            wsUrl,
             ws,
             connected: false,
             reqId: 0,
@@ -20334,12 +20346,12 @@ async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
                         clearTimeout(connectTimeout);
                         if (msg.ok) {
                             conn.connected = true;
-                            conn.closeTimer = setTimeout(() => cleanupWsConnection(wsUrl), WS_POOL_TTL);
-                            wsConnectionPool.set(wsUrl, conn);
+                            conn.closeTimer = setTimeout(() => cleanupWsConnection(conn), WS_POOL_TTL);
+                            wsConnectionPool.set(key, conn);
 
                             // Set up persistent message handler
-                            ws.on('message', (d) => handleWsMessage(wsUrl, d));
-                            ws.on('close', () => { conn.connected = false; wsConnectionPool.delete(wsUrl); });
+                            ws.on('message', (d) => handleWsMessage(conn, d));
+                            ws.on('close', () => cleanupWsConnection(conn));
                             ws.on('error', (err) => { console.error(`[GatewayWS] Error on ${wsUrl}:`, err.message); });
 
                             console.log(`[GatewayWS] Connected to ${wsUrl}`);
@@ -20364,13 +20376,10 @@ async function getWsConnection(httpUrl, token, setupUsername, setupPassword) {
 /**
  * Handle incoming WebSocket messages (responses to our requests).
  */
-function handleWsMessage(wsUrl, data) {
+function handleWsMessage(conn, data) {
     try {
         const msg = JSON.parse(data.toString());
         if (msg.type !== 'res') return; // Ignore events
-
-        const conn = wsConnectionPool.get(wsUrl);
-        if (!conn) return;
 
         const pending = conn.pending.get(msg.id);
         if (!pending) return;
@@ -20383,11 +20392,13 @@ function handleWsMessage(wsUrl, data) {
 }
 
 /**
- * Clean up a WebSocket connection from the pool.
+ * Close one connection and forget it. Works on the connection itself, not on its key:
+ * a newer connection may already be in the pool under the same key and must stay.
  */
-function cleanupWsConnection(wsUrl) {
-    const conn = wsConnectionPool.get(wsUrl);
-    if (!conn) return;
+function cleanupWsConnection(conn) {
+    if (conn.closed) return;
+    conn.closed = true;
+    conn.connected = false;
     if (conn.closeTimer) clearTimeout(conn.closeTimer);
     // Reject all pending requests
     for (const [, p] of conn.pending) {
@@ -20396,8 +20407,8 @@ function cleanupWsConnection(wsUrl) {
     }
     conn.pending.clear();
     try { conn.ws.close(); } catch (e) { /* ignore */ }
-    wsConnectionPool.delete(wsUrl);
-    console.log(`[GatewayWS] Closed connection to ${wsUrl}`);
+    if (wsConnectionPool.get(conn.key) === conn) wsConnectionPool.delete(conn.key);
+    console.log(`[GatewayWS] Closed connection to ${conn.wsUrl}`);
 }
 
 /**
