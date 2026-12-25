@@ -81,6 +81,9 @@ function connectDb() {
         account = { ...account, callback_url: url, callback_token: token, callback_key_sha256: sha256(key) };
         return true;
     });
+    db.setChannelBotSecretsToRenew = jest.fn(async ({ channel_api_key: key }, botSecrets) => {
+        if (key === account.channel_api_key) account = { ...account, bot_secrets_to_renew: botSecrets };
+    });
     db.markChannelKeyUsed = jest.fn(async ({ channel_api_key: key }) => {
         if (key === account.channel_api_key) account = { ...account, key_used_at: Date.now() };
     });
@@ -340,6 +343,31 @@ describe('new bot secrets after a key change', () => {
         Object.assign(entity(), { isBound: false, botSecret: null, bindingType: null, channelAccountId: null });
         expect((await answer).status).toBe(409);
         expect(entity().botSecret).toBeNull();
+    });
+
+    test('a bot removed by its owner while its secret is renewed is told so', async () => {
+        app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50, botSecret: 'second' };
+        const key = await changeAndConnect();
+        const answer = bind(key, 50).then((res) => res);
+        while (!db.renewChannelBotSecret.mock.calls.length) await new Promise((resolve) => setTimeout(resolve, 1));
+        const removed = await request(server).delete('/api/device/entity').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: 's', entityId: 50 });
+        expect(removed.status).toBe(200);
+        const res = await answer;
+        expect(res.status).toBe(409);
+        expect(res.body.botSecret).toBeUndefined();
+    });
+
+    test('a bot that binds with the previous key while the key is changing also gets a new secret later', async () => {
+        app.devices[DEVICE].entities[50] = { ...entity(), entityId: 50, isBound: false, botSecret: null, bindingType: null, channelAccountId: null };
+        const change = db.changeChannelAccountKey;
+        let late;
+        db.changeChannelAccountKey = jest.fn(async (...args) => {
+            late = await bind(OLD, 50);
+            return change(...args);
+        });
+        const key = await changeAndConnect();
+        expect(late.status).toBe(200);
+        expect((await bind(key, 50)).body.botSecret).not.toBe(late.body.botSecret);
     });
 
     test('what the server sends afterwards carries the new secret', async () => {

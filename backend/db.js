@@ -2060,6 +2060,14 @@ async function endPreviousChannelKey(id, deviceId) {
     return true;
 }
 
+/** Replace the list that changeChannelAccountKey stored. Throws when the database fails. */
+async function setChannelBotSecretsToRenew({ id, channel_api_key }, botSecrets) {
+    await pool.query(
+        'UPDATE channel_accounts SET bot_secrets_to_renew = $3 WHERE id = $1 AND channel_api_key = $2',
+        [id, channel_api_key, JSON.stringify(botSecrets)]
+    );
+}
+
 /** Remember that the key from the last change is in use. */
 async function markChannelKeyUsed({ id, channel_api_key }) {
     await pool.query(
@@ -2993,6 +3001,7 @@ module.exports = {
     endPreviousChannelKey,
     getChannelAccountByDevice,
     deleteChannelAccount,
+    setChannelBotSecretsToRenew,
     markChannelKeyUsed,
     renewChannelBotSecret,
     updateChannelCallback,

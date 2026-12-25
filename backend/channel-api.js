@@ -400,9 +400,13 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             if (!account || account.device_id !== deviceId) {
                 return res.status(404).json({ success: false, message: 'Channel account not found' });
             }
-            await Promise.all(renewals.values());
+            const botSecrets = async () => {
+                await Promise.all(renewals.values());
+                return botsOf(account, devices[deviceId]?.entities).map(([, entity]) => sha256(entity.botSecret));
+            };
+            const before = await botSecrets();
             const changed = await db.changeChannelAccountKey(accountId, deviceId, {
-                botSecrets: botsOf(account, devices[deviceId]?.entities).map(([, entity]) => sha256(entity.botSecret)),
+                botSecrets: before,
                 apiKey: 'eck_' + crypto.randomBytes(32).toString('hex'),
                 apiSecret: 'ecs_' + crypto.randomBytes(32).toString('hex'),
                 previousKeyUntil: req.body?.keepPrevious === false ? null : Date.now() + PREVIOUS_KEY_MS,
@@ -414,6 +418,9 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                     message: 'The key was changed a moment ago and the previous one still works. Stop the previous key first.'
                 });
             }
+            // A bot that bound with the previous key just now belongs in the list too. Nobody has the new key yet.
+            const after = await botSecrets();
+            if (after.join() !== before.join()) await db.setChannelBotSecretsToRenew(changed, after);
             serverLog('info', 'channel', `Channel account ${accountId} key changed`, { deviceId });
             io.to(deviceId).emit('channelAccountsUpdated');
             res.json({
@@ -773,7 +780,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 if (entity.channelAccountId === account.id) {
                     // Same plugin — return existing credentials (idempotent)
                     await renewBotSecret(account, eId, entity);
-                    if (!entity.isBound || entity.channelAccountId !== account.id) {
+                    if (device.entities[eId] !== entity || !entity.isBound || entity.channelAccountId !== account.id) {
                         return res.status(409).json({ success: false, message: 'Entity was unbound in the meantime. Bind it again' });
                     }
                     if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] entity ${eId} already bound to this account (idempotent), reconnecting`, { deviceId, entityId: eId });
