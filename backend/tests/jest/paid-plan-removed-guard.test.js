@@ -125,4 +125,20 @@ describe('#1049 paid plan removed guard', () => {
         expect(dash).toContain('btnBindFree');
         expect(layout).toContain('btnBindFree');
     });
+
+    test('Starter plan purchase dead code stays removed', () => {
+        const billing = read('app/src/main/java/com/hank/clawlive/billing/BillingManager.kt');
+        expect(billing).not.toContain('launchPlanPurchaseFlow');
+        expect(billing).not.toContain('subStarterDetails');
+        expect(billing).not.toContain('subProDetails');
+        expect(billing).not.toContain('subBusinessDetails');
+        const state = read('app/src/main/java/com/hank/clawlive/billing/SubscriptionState.kt');
+        expect(state).not.toContain('starterPrice');
+        expect(state).not.toContain('proPrice');
+        expect(state).not.toContain('businessPrice');
+        // E-coin top-up and purchase verification stay untouched.
+        expect(billing).toContain('launchTopupPurchaseFlow');
+        expect(billing).toContain('verifyGoogleTopup');
+        expect(billing).toContain('verifyGoogleSubscription');
+    });
 });
