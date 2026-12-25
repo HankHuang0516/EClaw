@@ -22247,7 +22247,7 @@ app.post('/api/feedback/:id/create-issue', async (req, res) => {
     res.json({ success: true, url: issue.url, number: issue.number });
 });
 
-// PATCH /api/feedback/:id — Update feedback status/resolution
+// PATCH /api/feedback/:id — Update feedback status/resolution (the device that sent it, or an admin device)
 app.patch('/api/feedback/:id', async (req, res) => {
     const { deviceId, deviceSecret, status, resolution, severity } = req.body;
 
@@ -22262,6 +22262,9 @@ app.patch('/api/feedback/:id', async (req, res) => {
     const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id));
     if (!fb) {
         return res.status(404).json({ success: false, message: "Feedback not found" });
+    }
+    if (fb.device_id !== deviceId && !getAdminDeviceIds().has(deviceId)) {
+        return res.status(403).json({ success: false, message: "Access denied" });
     }
 
     const updates = {};
