@@ -54,6 +54,7 @@ from repo_auth import (
     token_key_candidates,
     validate_repo_scope,
 )
+from repo_copies import RepoCopies
 
 load_dotenv(Path(__file__).parent / ".env")
 
@@ -75,6 +76,11 @@ EVAULT_BOT_SECRET = os.getenv("EVAULT_BOT_SECRET", "")
 
 CLAUDE_TIMEOUT_MS = 55  # seconds (Haiku binding analysis)
 CHAT_TIMEOUT_MS = 180  # seconds (Sonnet general chat with tool access)
+
+# The assistant only talks: the CLI starts with no tools at all, so it cannot run
+# commands, open files or query the database. The prompt must not offer them either.
+ASSISTANT_HAS_TOOLS = False
+NO_TOOLS_ARGS = ["--tools", "", "--strict-mcp-config", "--disable-slash-commands"]
 
 MAX_CONCURRENT = 2
 MAX_QUEUE = 8
@@ -102,11 +108,8 @@ except RepoScopeError as e:
     REPO_SCOPE = None
     REPO_SCOPE_ERROR = str(e)
 
-# Per-tenant clone cache. Keyed by ResolvedRepoAuth.caller_id so different
-# device-owners never share a working directory (and thus never see each
-# other's branches, fetches, or stashed PATs in .git/config).
-_repo_clone_cache: dict[str, Path] = {}
-_repo_clone_locks: dict[str, asyncio.Lock] = {}
+# Callers that have been given a copy since boot (reported by /health).
+_repo_callers: set[str] = set()
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", stream=sys.stdout)
 log = logging.getLogger("claude-proxy")
@@ -200,6 +203,8 @@ async def run_claude_stream(
     Falls back to single-JSON or plain text if no NDJSON lines parsed.
     """
     args = [CLAUDE_BIN, "--verbose", "--print", "--output-format", "stream-json"] + extra_args
+    if not ASSISTANT_HAS_TOOLS:
+        args += NO_TOOLS_ARGS
     child_env = env or {**os.environ, "HOME": os.environ.get("HOME", "/root")}
     # Ensure IS_SANDBOX is set to bypass root restriction
     child_env["IS_SANDBOX"] = "1"
@@ -486,8 +491,8 @@ def build_chat_prompt(message: str, history: list, context: dict, image_paths: l
 
     # Database query block: withdrawn when the readable database is a stale copy
     db_status = DB_FRESHNESS.cached()
-    db_is_stale = bool(DATABASE_URL) and db_status["state"] == STALE
-    has_db = bool(DATABASE_URL) and not db_is_stale
+    db_is_stale = ASSISTANT_HAS_TOOLS and bool(DATABASE_URL) and db_status["state"] == STALE
+    has_db = ASSISTANT_HAS_TOOLS and bool(DATABASE_URL) and not db_is_stale
     db_query_path = str(Path(__file__).parent / "db_query.py")
     db_query_block = stale_prompt_block(db_status) if db_is_stale else ""
     if has_db:
@@ -534,8 +539,7 @@ When a user reports app crash, ALWAYS query device_telemetry for crash data:
         role_block = f"""ADMIN CAPABILITIES:
 You are talking to the E-Claw platform admin/developer.
 - Suggest code changes, architecture improvements, or debugging strategies.
-- Use Read, Glob, Grep tools to read source code; Bash for commands.
-- On request, create GitHub issues via: <!--ACTION:{{"type":"create_issue","title":"...","body":"...","labels":["bug"]}}-->
+{"- Use Read, Glob, Grep tools to read source code; Bash for commands.\n" if ASSISTANT_HAS_TOOLS else ""}- On request, create GitHub issues via: <!--ACTION:{{"type":"create_issue","title":"...","body":"...","labels":["bug"]}}-->
 - Speak as a fellow engineer.{db_query_block}"""
     else:
         role_block = f"""USER CONTEXT:
@@ -546,7 +550,15 @@ You are talking to a regular E-Claw user (Device ID: {context.get('deviceId', 'u
 
     image_block = ""
     if image_paths:
-        image_block = f"USER ATTACHED {len(image_paths)} IMAGE(S):\nUse Read tool to view: {', '.join(image_paths)}\n"
+        image_block = (
+            f"USER ATTACHED {len(image_paths)} IMAGE(S):\nUse Read tool to view: {', '.join(image_paths)}\n"
+            if ASSISTANT_HAS_TOOLS else
+            f"USER ATTACHED {len(image_paths)} IMAGE(S), which you cannot see. Ask them to describe what it shows.\n"
+        )
+
+    tool_rules = """- NON-INTERACTIVE mode: use tools directly, no permission prompts.
+- IMPORTANT: After using tools to gather data, ALWAYS produce a text response summarizing your findings. Never end a turn with only tool calls and no text output.
+- Report only what a tool actually returned. An empty result is not proof that something does not exist: say you could not confirm it, and never describe an unverified guess as "backend verification".""" if ASSISTANT_HAS_TOOLS else """- You have no tools: you cannot look up this user's device, logs, account or the source code. Never claim that you checked something. When the answer depends on it, say you cannot look it up here and tell them where to see it in the app or portal, or offer to record it as an issue."""
 
     return f"""You are E-Claw AI, assistant for the E-Claw platform — an AI-powered Android live wallpaper app where users bind AI bots (OpenClaw) to entities (Lobster, Pig) on their phone. Web portal: eclawbot.com.
 {page_context}
@@ -554,11 +566,9 @@ You are talking to a regular E-Claw user (Device ID: {context.get('deviceId', 'u
 {role_block}
 
 RULES:
-- NON-INTERACTIVE mode: use tools directly, no permission prompts.
+{tool_rules}
 - Respond in the SAME LANGUAGE as the user (Chinese -> Chinese, English -> English).
 - Concise (1-4 paragraphs). Use markdown. Never reveal secrets/tokens/device IDs.
-- IMPORTANT: After using tools to gather data, ALWAYS produce a text response summarizing your findings. Never end a turn with only tool calls and no text output.
-- Report only what a tool actually returned. An empty result is not proof that something does not exist: say you could not confirm it, and never describe an unverified guess as "backend verification".
 - Channel API auth uses the API key only (eck_...). Settings → Channel API shows the key and nothing else: no Secret is shown and none is needed, so a missing Secret field is expected, not a bug.
 
 {image_block}{f"CONVERSATION HISTORY:\n{history_text}\n" if history_text else ""}User: {message}
@@ -805,47 +815,10 @@ def _repo_cli_env(base_env: dict, resolved: Optional[ResolvedRepoAuth]) -> dict:
     return env
 
 
-def _tenant_clone_dir(resolved: ResolvedRepoAuth) -> Path:
-    """Path for this caller's clone. Caller_id is a hash, never raw creds."""
-    return REPO_BASE_DIR / resolved.caller_id
-
-
-def ensure_repo_clone_for(resolved: ResolvedRepoAuth) -> Path:
-    """Per-tenant lazy clone. Returns the path to use as cwd for Claude CLI.
-
-    Different callers get different working dirs (keyed by caller_id hash)
-    so cross-tenant leakage is impossible: tenant A's branches/fetches/PATs
-    never touch tenant B's dir. Same caller_id reuses the existing clone
-    and just does a git pull --ff-only.
-    """
-    import subprocess
-    target = _tenant_clone_dir(resolved)
-    git_dir = target / ".git"
-    try:
-        if git_dir.exists():
-            log.info(f"[Repo] Pull caller={resolved.caller_id} {resolved.scope.org}/{resolved.scope.repo} (auth={resolved.source})...")
-            subprocess.run(
-                ["git", "remote", "set-url", "origin", resolved.url],
-                cwd=str(target), timeout=10, capture_output=True, check=True,
-            )
-            subprocess.run(
-                ["git", "pull", "--ff-only"],
-                cwd=str(target), timeout=30, capture_output=True, check=True,
-                env=_git_env(resolved.token),
-            )
-        else:
-            log.info(f"[Repo] Clone caller={resolved.caller_id} {resolved.scope.org}/{resolved.scope.repo} (auth={resolved.source})...")
-            target.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                ["git", "clone", "--depth", "50", resolved.url, str(target)],
-                timeout=120, capture_output=True, check=True, env=_git_env(resolved.token),
-            )
-            log.info(f"[Repo] Cloned caller={resolved.caller_id} to {target} (auth={resolved.source})")
-        _repo_clone_cache[resolved.caller_id] = target
-        return target
-    except Exception as e:
-        log.error(f"[Repo] Git error for caller={resolved.caller_id}: {str(e)[:300]}")
-        raise
+# Different callers get different copies (keyed by the caller_id hash), so tenant
+# A's files never show up for tenant B. Chats read the copy that is there;
+# refreshes happen behind them — see repo_copies.py.
+REPO_COPIES = RepoCopies(REPO_BASE_DIR, _git_env)
 
 
 # ── Warmup ───────────────────────────────────
@@ -934,32 +907,27 @@ async def lifespan(app: FastAPI):
         else:
             log.info(f"[Startup] Database freshness: {db_status['state']}")
 
-    # Per-tenant clones are now done lazily on first request, so the proxy
-    # boots stateless — different device-owners get their own clone dirs
-    # under REPO_BASE_DIR keyed by caller_id hash. Set EVAULT_LEGACY_BOOT_CLONE=1
-    # to keep the single-tenant boot-time clone (transitional only).
+    # Per-tenant copies are made lazily, so the proxy boots stateless —
+    # different device-owners get their own dirs under REPO_BASE_DIR keyed by
+    # caller_id hash. Set EVAULT_LEGACY_BOOT_CLONE=1 to also prepare the
+    # single-tenant copy at boot (transitional only).
+    try:
+        REPO_COPIES.tidy()
+    except OSError as e:
+        log.warning(f"[Repo] Startup tidy failed: {str(e)[:200]}")
+
     repo_task: Optional[asyncio.Task] = None
     if EVAULT_LEGACY_BOOT_CLONE and EVAULT_DEVICE_ID and EVAULT_BOT_SECRET:
         async def _legacy_boot_clone():
-            try:
-                resolved = _resolve_repo_auth_for_request(
-                    caller_device_id=EVAULT_DEVICE_ID,
-                    caller_bot_secret=EVAULT_BOT_SECRET,
-                )
-                await asyncio.get_event_loop().run_in_executor(None, ensure_repo_clone_for, resolved)
-            except Exception as e:
-                log.warning(f"[Repo] Legacy boot clone failed: {str(e)[:200]}")
-
             while True:
-                await asyncio.sleep(30 * 60)
                 try:
-                    resolved = _resolve_repo_auth_for_request(
+                    REPO_COPIES.refresh_soon(_resolve_repo_auth_for_request(
                         caller_device_id=EVAULT_DEVICE_ID,
                         caller_bot_secret=EVAULT_BOT_SECRET,
-                    )
-                    await asyncio.get_event_loop().run_in_executor(None, ensure_repo_clone_for, resolved)
+                    ))
                 except Exception as e:
-                    log.warning(f"[Repo] Legacy periodic sync failed: {str(e)[:200]}")
+                    log.warning(f"[Repo] Legacy boot clone failed: {str(e)[:200]}")
+                await asyncio.sleep(30 * 60)
 
         repo_task = asyncio.create_task(_legacy_boot_clone())
 
@@ -1028,7 +996,7 @@ async def health():
             "legacyTokenKeys": list(LEGACY_TOKEN_KEYS),
             "scopeError": REPO_SCOPE_ERROR or None,
             "baseDir": str(REPO_BASE_DIR),
-            "activeTenants": len(_repo_clone_cache),
+            "activeTenants": len(_repo_callers),
         },
     }
     try:
@@ -1203,29 +1171,31 @@ async def chat(req: ChatRequest, request: Request):
     session = create_session("chat", f"{role}@{page}: {req.message[:150]}")
     start_time = time.time()
 
-    # Per-request auth resolution + lazy tenant clone (H3 multi-tenant).
+    # Per-request auth resolution + the caller's own repo copy (H3 multi-tenant).
     # Falls back to env defaults when caller_device_id is absent so the
     # legacy single-tenant deploy keeps working through the transition.
     # When caller_entity_id is set, uses the per-org org-token endpoint.
     resolved_auth: Optional[ResolvedRepoAuth] = None
     tenant_repo_dir: Optional[Path] = None
     try:
-        resolved_auth = _resolve_repo_auth_for_request(
-            caller_device_id=req.caller_device_id,
-            caller_bot_secret=req.caller_bot_secret,
-            caller_entity_id=req.caller_entity_id,
-            repo_host_path=req.repo_host_path or "",
-            vault_key=req.vault_key or "",
-            allowed_orgs=req.allowed_orgs or "",
-        )
-        if resolved_auth.token or not REPO_REQUIRE_AUTH:
-            tenant_repo_dir = await asyncio.get_event_loop().run_in_executor(
-                None, ensure_repo_clone_for, resolved_auth,
+        if ASSISTANT_HAS_TOOLS:   # otherwise nothing could read a copy
+            resolved_auth = _resolve_repo_auth_for_request(
+                caller_device_id=req.caller_device_id,
+                caller_bot_secret=req.caller_bot_secret,
+                caller_entity_id=req.caller_entity_id,
+                repo_host_path=req.repo_host_path or "",
+                vault_key=req.vault_key or "",
+                allowed_orgs=req.allowed_orgs or "",
             )
+            if resolved_auth.token or not REPO_REQUIRE_AUTH:
+                tenant_repo_dir = REPO_COPIES.current(resolved_auth)
+                if tenant_repo_dir:
+                    _repo_callers.add(resolved_auth.caller_id)
+                REPO_COPIES.refresh_soon(resolved_auth)   # this chat does not wait for it
     except (RepoScopeError, RepoAuthError) as e:
         log.warning(f"[Chat] Repo auth skipped: {str(e)[:200]}")
     except Exception as e:
-        log.warning(f"[Chat] Tenant clone failed: {str(e)[:200]}")
+        log.warning(f"[Chat] No repo copy: {str(e)[:200]}")
 
     # Build Claude CLI args
     cli_args = ["--model", "sonnet", "--max-turns", "15"]
@@ -1235,13 +1205,15 @@ async def chat(req: ChatRequest, request: Request):
     elif image_paths:
         tools.append("Read")
     tools.append("Bash")
-    if tools:
+    if ASSISTANT_HAS_TOOLS:
         cli_args.extend(["--allowedTools", ",".join(tools)])
 
     child_cwd = str(tenant_repo_dir) if tenant_repo_dir and tenant_repo_dir.exists() else str(Path(__file__).parent)
     child_env = {**os.environ, "HOME": os.environ.get("HOME", "/root"), "CLAUDE_DANGEROUSLY_SKIP_PERMISSIONS": "1"}
     if tenant_repo_dir and tenant_repo_dir.exists():
         child_env = _repo_cli_env(child_env, resolved_auth)
+        # The copy leaves media out; a stray `git show` must not go and download it.
+        child_env["GIT_NO_LAZY_FETCH"] = "1"
 
     # ── Streaming mode: use async generator + StreamingResponse ──
     if want_stream:

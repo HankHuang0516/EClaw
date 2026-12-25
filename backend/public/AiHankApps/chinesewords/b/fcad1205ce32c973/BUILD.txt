@@ -1,3 +1,0 @@
-source: chinesewords-web art/b-impl fcad1205c
-built: 2026-12-25 16:02 +0800
-release: chinesewords shared fcad1205c203e83e2641b4da1cc32827c1f1c1aa fcad1205ce32c973

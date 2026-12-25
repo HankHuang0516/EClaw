@@ -354,6 +354,12 @@ if (typeof document !== 'undefined') {
     byId('clear-apps').addEventListener('click', () => { selected.clear(); syncButtons(); draw(); });
 
     const svg = byId('trend-chart'), tooltip = byId('trend-tooltip'), slider = byId('period-cursor');
+    // #1037: phones have no wheel; describe the touch gestures that exist.
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+      const help = document.querySelector('.chart-help');
+      if (help) help.textContent = '點一下線條查看 APP · 點擊固定 · 拖曳平移 · 拖下方兩端縮放範圍';
+      svg.setAttribute('aria-label', '各 APP 趨勢線。點一下線條查看名稱與數值，點擊固定；拖曳平移，拖曳下方兩端縮放時間範圍。');
+    }
     let buckets = [], series = [], drag = null;
     let frame = chartFrame(svg.getBoundingClientRect().width, state.field);
     function shape(tag, attrs, value, parent = svg) {

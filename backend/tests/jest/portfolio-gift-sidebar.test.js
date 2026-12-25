@@ -412,3 +412,19 @@ describe('language and disclosure behaviour', () => {
     expect(sidebar.countdown('{d}|{h}|{m}|{s}', -5000)).toBe('0|00|00|00');
   });
 });
+
+describe('#1037 device routing and icon contrast', () => {
+  test('iPadOS desktop UA (Macintosh + touch) routes to iOS, a real Mac stays web', () => {
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15';
+    expect(sidebar.platformOf(mac, 5)).toBe('ios');
+    expect(sidebar.platformOf(mac, 0)).toBe('web');
+    expect(sidebar.platformOf('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', 5)).toBe('ios');
+    expect(sidebar.platformOf('Mozilla/5.0 (Linux; Android 15)', 5)).toBe('android');
+  });
+  test('the black Apple mark is inverted inside the dark gift sidebar only', () => {
+    expect(css).toContain('.rebound-gift .gift-game-link a[href*="apps.apple.com"]::before');
+    expect(css).toContain('filter: invert(1)');
+  });
+});
+
+// #1037 CI rerun marker

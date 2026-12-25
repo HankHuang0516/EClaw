@@ -79,3 +79,7 @@
 
 .rebound-gift .gift-game-link a { display: inline-flex; align-items: center; min-height: 56px; padding: 0 14px; margin-left: 6px; border: 1px solid #a6e5db; border-radius: 999px; color: #bfffee; font-weight: 700; text-decoration: none; }
 .rebound-gift .gift-game-link a:focus-visible { outline: 3px solid #bfffee; outline-offset: 2px; }
+
+/* #1037: black Apple mark is invisible on the gift sidebar's dark blue; invert only here. */
+.rebound-gift .gift-game-link a[href*="apps.apple.com"]::before,
+.rebound-gift .gift-game-link a[href*="itunes.apple.com"]::before { filter: invert(1); }

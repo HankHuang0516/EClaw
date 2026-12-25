@@ -272,6 +272,15 @@ app.use(cors({
     },
     credentials: true
 }));
+// Shared check for the whole /api/debug namespace: disabled in production and on
+// every Railway environment (Issue #1595). Express runs handlers in registration
+// order, so keep this above every route and router (debug-routes-gate.test.js).
+app.use('/api/debug', (req, res, next) => {
+    if (process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') {
+        return res.status(404).json({ error: 'Not found' });
+    }
+    next();
+});
 app.use('/api/ai-support/chat', express.json({ limit: '10mb' }));
 app.use('/api/mission/dashboard', express.json({ limit: '5mb' }));
 // Capability paths terminate before analytics/static. Late-bound existing
@@ -14386,6 +14395,13 @@ app.post('/api/entity/speak-to', async (req, res) => {
     res.json(speakToResponse);
 });
 
+function parseCrossDeviceSettingsEntityId(value, device) {
+    const eid = (typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value)))
+        ? Number(value)
+        : NaN;
+    return isValidEntityId(device, eid) ? eid : null;
+}
+
 /**
  * GET /api/entity/cross-device-settings
  * Get cross-device message settings for an entity.
@@ -14400,8 +14416,8 @@ app.get('/api/entity/cross-device-settings', async (req, res) => {
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
         return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
-    const eid = parseInt(entityId, 10);
-    if (isNaN(eid) || eid < 0 || eid > 3) {
+    const eid = parseCrossDeviceSettingsEntityId(entityId, device);
+    if (eid === null) {
         return res.status(400).json({ success: false, message: 'Invalid entityId' });
     }
     try {
@@ -14427,8 +14443,8 @@ app.put('/api/entity/cross-device-settings', async (req, res) => {
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
         return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
-    const eid = parseInt(entityId, 10);
-    if (isNaN(eid) || eid < 0 || eid > 3) {
+    const eid = parseCrossDeviceSettingsEntityId(entityId, device);
+    if (eid === null) {
         return res.status(400).json({ success: false, message: 'Invalid entityId' });
     }
     try {
@@ -14455,8 +14471,8 @@ app.delete('/api/entity/cross-device-settings', async (req, res) => {
     if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
         return res.status(401).json({ success: false, message: 'Invalid credentials' });
     }
-    const eid = parseInt(entityId, 10);
-    if (isNaN(eid) || eid < 0 || eid > 3) {
+    const eid = parseCrossDeviceSettingsEntityId(entityId, device);
+    if (eid === null) {
         return res.status(400).json({ success: false, message: 'Invalid entityId' });
     }
     try {
@@ -17699,13 +17715,8 @@ app.get('/api/client/pending', (req, res) => {
 
 // ============================================
 // DEBUG ENDPOINTS — disabled in production (Issue #1595)
+// The shared /api/debug check is registered once, near the top of this file.
 // ============================================
-app.use('/api/debug', (req, res, next) => {
-    if (process.env.RAILWAY_ENVIRONMENT || process.env.NODE_ENV === 'production') {
-        return res.status(404).json({ error: 'Not found' });
-    }
-    next();
-});
 app.use('/api/debug/dot-progress', require('./dot-progress').createDebugRouter(() => chatPool, authModule));
 app.use('/api/debug/paper-beta-feedback', require('./paper-beta-admin').createDebugRouter(
     () => chatPool, authModule.authMiddleware, authModule.adminMiddleware));

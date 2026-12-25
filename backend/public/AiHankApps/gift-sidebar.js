@@ -37,9 +37,10 @@
       web: 'https://lolwarden0516.itch.io/typeforge-twin-cities' }
   };
 
-  function platformOf(userAgent) {
+  function platformOf(userAgent, maxTouchPoints) {
     const ua = String(userAgent || '');
-    if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+    // #1037: iPadOS desktop UA says Macintosh; touch points tell it from a real Mac.
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouchPoints > 1)) return 'ios';
     if (/Android/i.test(ua)) return 'android';
     return 'web';
   }
@@ -175,7 +176,7 @@
     let open = desktop.matches || hashed();
 
     const refresh = force => {
-      const view = model(campaigns, Date.now(), doc.documentElement.lang, platformOf(win.navigator && win.navigator.userAgent));
+      const view = model(campaigns, Date.now(), doc.documentElement.lang, platformOf(win.navigator && win.navigator.userAgent, win.navigator && win.navigator.maxTouchPoints));
       const next = view.locale + '|' + view.current.map(card => card.id + ':' + card.state).join(',') + '|' + view.past.length;
       if (!force && next === signature) {
         for (const card of view.current) if (timers[card.id]) timers[card.id].textContent = card.countdown;
