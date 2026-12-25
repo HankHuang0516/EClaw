@@ -47,7 +47,7 @@ function makeHelpers(overrides = {}) {
         generatePublicCode: () => 'PC' + Math.random(),
         publicCodeIndex: {},
         ensureOneEmptySlot: jest.fn(),
-        getOrCreateDevice: jest.fn((id) => ({ entities: {} })),
+        restoreDevice: jest.fn(async (id) => ({ entities: {} })),
         saveDeviceData: mockSaveDeviceData,
         ...overrides,
     };
