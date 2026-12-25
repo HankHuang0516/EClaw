@@ -48,6 +48,7 @@ const removeUnusedUploads = require('./chat-upload-removal');
 const chatEmbedding = require('./chat-embedding');
 const createChatUploads = require('./chat-uploads');
 const chatUploads = createChatUploads({ getPool: () => chatPool, secret: JWT_SECRET_FALLBACK });
+const { addMessageColumns, agentMayRead, answersOwner } = require('./chat-visibility');
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -5014,7 +5015,7 @@ authModule.setOnEmailVerified(async (deviceId) => {
                 const apiBase = 'https://eclawbot.com';
                 let pushMsg = `[ACTION REQUIRED] You MUST use exec tool with curl to call the API. Your text reply is DISCARDED.\n`;
                 pushMsg += `To update your wallpaper status:\n`;
-                pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
+                pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","replyToOwner":true,"state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
                 pushMsg += `[CROSS-DEVICE MESSAGE from New User]\nContent: ${msg.text}`;
                 pushMsg += getMissionApiHints(apiBase, target.deviceId, target.entityId, toEntity.botSecret);
                 pushToBot(toEntity, target.deviceId, 'cross_device_message', { message: pushMsg }).catch(() => {});
@@ -10981,7 +10982,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         }
     }
 
-    let { deviceId, entityId, botSecret, actAs, name, character, state, message, parts, targetDeviceId, speakTo, broadcast, card, attachments, senderHint, aboutCardId, ackRequired, ackDeadlineMs } = req.body;
+    let { deviceId, entityId, botSecret, actAs, name, character, state, message, parts, targetDeviceId, replyToOwner, speakTo, broadcast, card, attachments, senderHint, aboutCardId, ackRequired, ackDeadlineMs } = req.body;
     const hadExplicitSpeakTo = Array.isArray(speakTo) && speakTo.length > 0;
     let routingResolvedVia = broadcast ? 'broadcast' : null;
 
@@ -11638,7 +11639,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
                     toEntity: null, toId: 0,
                     fromPublicCode: entity.publicCode
                 });
-                await saveChatMessage(targetDeviceId, 0, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, explicitRouteMeta);
+                await saveChatMessage(targetDeviceId, 0, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, explicitRouteMeta, await answersOwner(chatPool, replyToOwner, deviceId, eId, targetDeviceId, targetDev.entities));
                 serverLog('info', 'cross_speak_push', `[EXPLICIT_ROUTE] Transform routed reply to ${targetDeviceId}`, {
                     deviceId, entityId: eId,
                     metadata: { targetDeviceId, fromPublicCode: entity.publicCode }
@@ -11665,7 +11666,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
                     fromPublicCode: entity.publicCode,
                     toPublicCode: pendingCross.fromPublicCode || null
                 });
-                await saveChatMessage(pendingCross.fromDeviceId, senderEntityId, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, autoRouteMeta);
+                await saveChatMessage(pendingCross.fromDeviceId, senderEntityId, finalMessage, replySource, false, true, null, null, null, null, null, null, null, null, null, autoRouteMeta, pendingCross.fromEntityId === -1);
                 serverLog('info', 'cross_speak_push', `[CROSS_ROUTE] Transform auto-routed reply to sender ${pendingCross.fromDeviceId}:${senderEntityId}`, {
                     deviceId, entityId: eId,
                     metadata: { senderDeviceId: pendingCross.fromDeviceId, senderEntityId, fromPublicCode: pendingCross.fromPublicCode }
@@ -14940,7 +14941,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
         const apiBase = 'https://eclawbot.com';
         let pushMsg = `[ACTION REQUIRED] You MUST use exec tool with curl to call the API. Your text reply is DISCARDED.\n`;
         pushMsg += `To reply (your reply will be automatically delivered to the sender):\n`;
-        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
+        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","replyToOwner":false,"state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
         if (xdSettings.pre_inject) {
             pushMsg += `\n\n[DEVICE OWNER INSTRUCTION]\n${xdSettings.pre_inject}`;
         }
@@ -17399,7 +17400,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
         const apiBase = 'https://eclawbot.com';
         let pushMsg = `[ACTION REQUIRED] You MUST use exec tool with curl to call the API. Your text reply is DISCARDED.\n`;
         pushMsg += `To reply (your reply will be automatically delivered to the sender):\n`;
-        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
+        pushMsg += `exec: curl -s -X POST "${apiBase}/api/transform" -H "Content-Type: application/json" -d '{"deviceId":"${target.deviceId}","entityId":${target.entityId},"botSecret":"${toEntity.botSecret}","targetDeviceId":"${deviceId}","replyToOwner":${isOwnerMode},"state":"IDLE","message":"YOUR_REPLY_HERE"}'\n\n`;
         if (xdSettingsClient.pre_inject) {
             pushMsg += `[DEVICE OWNER INSTRUCTION]\n${xdSettingsClient.pre_inject}\n\n`;
         }
@@ -22722,7 +22723,7 @@ articlePublisher.initPublisherTable(chatPool);
 articlePublisher.setDeviceVarResolver(getDeviceVarForEmbedding);
 
 // Auto-migrate: add delivery tracking + media columns
-chatPool.query(`
+addMessageColumns(chatPool, `
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_delivered BOOLEAN DEFAULT FALSE;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS delivered_to TEXT DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS media_type VARCHAR(16) DEFAULT NULL;
@@ -22738,7 +22739,8 @@ chatPool.query(`
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS card_resolved_at TIMESTAMP DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS attachments JSONB DEFAULT NULL;
     ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS routing_meta JSONB DEFAULT NULL;
-`).catch(() => {});
+    ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS to_owner BOOLEAN DEFAULT NULL;
+`, 'to_owner');
 
 // Chat semantic embedding (pgvector) — safe to run; soft-fails if pgvector unavailable
 chatEmbedding.initSchema(chatPool).catch((err) => {
@@ -24197,7 +24199,7 @@ function buildRoutingMeta({ mode, fromEntity, fromId, toEntity, toId, status, fr
 // Data-loss hardening (2026-04-23): one retry on INSERT failure, structured
 // log on every catch, dead-letter line to /tmp/chat_dead_letter.jsonl so we
 // can replay or grep for lost messages even when pg blips.
-async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isFromBot, mediaType = null, mediaUrl = null, scheduleId = null, scheduleLabel = null, backupUrl = null, mentions = null, card = null, attachments = null, viaChannel = null, routingMeta = null) {
+async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isFromBot, mediaType = null, mediaUrl = null, scheduleId = null, scheduleLabel = null, backupUrl = null, mentions = null, card = null, attachments = null, viaChannel = null, routingMeta = null, toOwner = false) {
     // Guard: coerce null/undefined text to empty string to avoid NOT NULL constraint violation
     if (text == null) text = '';
     mediaUrl = createChatUploads.plain(mediaUrl);
@@ -24207,15 +24209,16 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
         // Bot dedup: prevents echo when bot calls multiple endpoints (broadcast + sync-message + transform)
         // User messages are NEVER deduped — users may intentionally send the same message twice
         if (text && isFromBot) {
+            const crossDevice = /^xdevice:/.test(source || '');
             const dedup = await chatPool.query(
                 `SELECT id FROM chat_messages
                  WHERE device_id = $1 AND entity_id = $2 AND text = $3
                  AND is_from_user = $4 AND is_from_bot = $5
                  AND source IS NOT DISTINCT FROM $6
-                 AND via_channel IS NOT DISTINCT FROM $7
+                 AND via_channel IS NOT DISTINCT FROM $7${crossDevice ? ' AND to_owner IS NOT DISTINCT FROM $8' : ''}
                  AND created_at > NOW() - INTERVAL '10 seconds'
                  LIMIT 1`,
-                [deviceId, entityId, text, isFromUser || false, isFromBot || false, source || null, viaChannel || null]
+                [deviceId, entityId, text, isFromUser || false, isFromBot || false, source || null, viaChannel || null, ...(crossDevice ? [toOwner || null] : [])]
             );
             if (dedup.rows.length > 0) {
                 serverLog('info', 'chat_save', `[CHAT_DEDUP] returning existing id=${dedup.rows[0].id} entity_id=${entityId} source="${source}" preview="${textPreview}"`, { deviceId, entityId, metadata: { path: 'dedup', existingId: dedup.rows[0].id, source } });
@@ -24224,8 +24227,8 @@ async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isF
         }
 
         const insertParams = [deviceId, entityId, text, source, isFromUser || false, isFromBot || false, mediaType, mediaUrl, scheduleId, scheduleLabel, backupUrl, mentions ? JSON.stringify(mentions) : null, card ? JSON.stringify(card) : null, attachments ? JSON.stringify(attachments) : null, viaChannel || null, routingMeta ? JSON.stringify(routingMeta) : null];
-        const insertSQL = `INSERT INTO chat_messages (device_id, entity_id, text, source, is_from_user, is_from_bot, media_type, media_url, schedule_id, schedule_label, backup_url, mentions, card, attachments, via_channel, routing_meta)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING id`;
+        const insertSQL = `INSERT INTO chat_messages (device_id, entity_id, text, source, is_from_user, is_from_bot, media_type, media_url, schedule_id, schedule_label, backup_url, mentions, card, attachments, via_channel, routing_meta${toOwner ? ', to_owner' : ''})
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16${toOwner ? ', TRUE' : ''}) RETURNING id`;
 
         let result;
         try {
@@ -25372,6 +25375,9 @@ app.get('/api/chat/history', async (req, res) => {
             query += ` AND (m.entity_id = $${params.length + 1} OR m.source ~ $${params.length + 2})`;
             params.push(botEntityId);
             params.push(`(->|,)${botEntityId}(,|$)`);
+            const own = agentMayRead(deviceId, device.entities[botEntityId].publicCode, params.length + 1, 'm.');
+            query += ' AND ' + own.sql;
+            params.push(...own.values);
         }
 
         if (since) {
@@ -25436,6 +25442,8 @@ app.post('/api/chat/search', async (req, res) => {
 
     // Bot users are constrained to their own entity regardless of `entityId` param.
     const effectiveEntityId = botEntityId != null ? botEntityId : (Number.isInteger(entityId) ? entityId : null);
+    const scope = { limit, entityId: effectiveEntityId };
+    if (botEntityId != null) scope.agentCode = device.entities[botEntityId].publicCode || '';
 
     try {
         let rows = [];
@@ -25444,8 +25452,8 @@ app.post('/api/chat/search', async (req, res) => {
         if (chatEmbedding.isVectorEnabled()) {
             const queryVec = await chatEmbedding.prepareSearch(deviceId, query, { getDeviceVar: getDeviceVarForEmbedding });
             if (queryVec) {
-                const waiting = await chatEmbedding.searchWaitingByKeyword(deviceId, query, { limit, entityId: effectiveEntityId });
-                rows = await chatEmbedding.searchBySemantic(deviceId, queryVec, { limit, entityId: effectiveEntityId });
+                const waiting = await chatEmbedding.searchWaitingByKeyword(deviceId, query, scope);
+                rows = await chatEmbedding.searchBySemantic(deviceId, queryVec, scope);
                 const extra = waiting.filter(w => !rows.some(r => r.id === w.id));
                 rows = [...extra.slice(0, Math.max(Math.ceil(limit / 2), limit - rows.length)), ...rows].slice(0, limit);
                 mode = 'semantic';
@@ -25453,7 +25461,7 @@ app.post('/api/chat/search', async (req, res) => {
         }
 
         if (rows.length === 0) {
-            rows = await chatEmbedding.searchByKeyword(deviceId, query, { limit, entityId: effectiveEntityId });
+            rows = await chatEmbedding.searchByKeyword(deviceId, query, scope);
             mode = mode === 'semantic' ? 'semantic_empty_keyword_fallback' : 'keyword';
         }
 

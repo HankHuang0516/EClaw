@@ -7,6 +7,7 @@
  */
 
 const { generateEmbedding, toPgVectorLiteral, pickProvider, DEFAULT_DIM } = require('./embedding-client');
+const { agentMayRead } = require('./chat-visibility');
 
 let vectorEnabled = false;  // set true after successful schema init
 let poolRef = null;
@@ -251,6 +252,14 @@ function embedMessageAsync(messageId, text, opts = {}) {
     });
 }
 
+/** With opts.agentCode the reader is an agent, not the owner. */
+function agentFilter(deviceId, opts, params, table) {
+    if (opts.agentCode === undefined) return '';
+    const own = agentMayRead(deviceId, opts.agentCode, params.length + 1, table);
+    params.push(...own.values);
+    return ' AND ' + own.sql;
+}
+
 /**
  * Semantic cosine search using pgvector. Caller must pre-auth.
  * @returns {Promise<Array>} rows: {id, text, created_at, distance, is_from_user, is_from_bot, entity_id, source}
@@ -270,6 +279,7 @@ async function searchBySemantic(deviceId, queryEmbedding, opts = {}) {
         filter = ` AND entity_id = $${params.length + 1}`;
         params.push(opts.entityId);
     }
+    filter += agentFilter(deviceId, opts, params);
     const sql = `
         SELECT id, entity_id, text, source, is_from_user, is_from_bot, created_at,
                embedding <=> $2::vector AS distance
@@ -296,6 +306,7 @@ async function searchByKeyword(deviceId, queryText, opts = {}) {
         filter = ` AND entity_id = $${params.length + 1}`;
         params.push(opts.entityId);
     }
+    filter += agentFilter(deviceId, opts, params);
     if (opts.waitingOnly) filter += ` AND ${WAITING}`;
     const sql = `
         SELECT id, entity_id, text, source, is_from_user, is_from_bot, created_at
@@ -359,6 +370,7 @@ async function searchRelatedBySemantic(deviceId, messageId, opts = {}) {
         filter = ` AND c.entity_id = $${params.length + 1}`;
         params.push(opts.entityId);
     }
+    filter += agentFilter(deviceId, opts, params, 'c.');
     const sql = `
         WITH anchor AS (
             SELECT embedding FROM chat_messages

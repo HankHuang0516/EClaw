@@ -45,6 +45,7 @@ const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { getSignedUrl } = require('@aws-sdk/s3-request-presigner');
 const safeEqual = require('./safe-equal');
 const extractCreds = require('./extract-creds');
+const { agentMayRead } = require('./chat-visibility');
 const { newCardId } = require('./entity-id');
 const { tKanban, statusLabel } = require('./i18n/kanban-notifications');
 const { buildDispatcherRoutingDirective } = require('./lib/kanban-dispatcher-routing');
@@ -5633,6 +5634,10 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
         const cardId = req.params.id;
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
         const offset = Math.max(0, parseInt(req.query.offset) || 0);
+        const creds = extractCreds(req);
+        const isOwner = creds.deviceSecret && findDeviceByCredentials(deviceId, creds.deviceSecret);
+        const agent = isOwner ? null : findEntityByCredentials(deviceId, parseInt(creds.entityId || 0), creds.botSecret);
+        const scope = isOwner ? { sql: 'TRUE', values: [] } : agentMayRead(deviceId, agent && agent.publicCode, 6);
 
         try {
             // Verify card belongs to device
@@ -5679,9 +5684,10 @@ function createKanbanModule(devices, { awardEntityXP, serverLog, pushToEntity, p
                  FROM chat_messages
                  WHERE device_id = $1
                    AND (text LIKE $2 OR (created_at >= $3 AND created_at <= $4))
+                   AND ${scope.sql}
                  ORDER BY created_at DESC
                  LIMIT $5`,
-                [deviceId, `%${cardId}%`, timeWindowStart, timeWindowEnd, limit]
+                [deviceId, `%${cardId}%`, timeWindowStart, timeWindowEnd, limit, ...scope.values]
             );
             messages.push(...chatResult.rows);
 
