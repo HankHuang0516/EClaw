@@ -106,7 +106,7 @@ describe('POST /api/mindmap/traverse — AI availability gate', () => {
             question: 'why?',
         });
         expect(res.status).toBe(503);
-        expect(res.body.error).toMatch(/ANTHROPIC_API_KEY/);
+        expect(res.body.error).toBe('This feature is not turned on right now');
     });
 });
 

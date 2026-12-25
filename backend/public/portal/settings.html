@@ -676,22 +676,22 @@
         <!-- Cancel Subscription (only shown to accounts that still have a subscription; #1049) -->
         <div class="card" id="cancelSubCard" style="display:none">
             <div class="subscription-header">
-                <h3>💎 <span>Subscription</span></h3>
+                <h3>💎 <span data-i18n="settings_sub_title">Subscription</span></h3>
             </div>
             <div class="expiry-text" id="expiryText" style="display:none"></div>
             <div class="cancel-section">
-                <button class="btn btn-outline btn-block" id="btnCancel" onclick="confirmCancel()">Cancel Subscription</button>
+                <button class="btn btn-outline btn-block" id="btnCancel" onclick="confirmCancel()" data-i18n="settings_sub_cancel">Cancel Subscription</button>
             </div>
         </div>
 
     <!-- Cancel Confirmation Dialog -->
     <div class="dialog-overlay" id="cancelDialog" style="display:none">
         <div class="dialog">
-            <div class="dialog-title">Cancel Subscription</div>
-            <p>Your premium access will remain active until the current billing period ends.</p>
+            <div class="dialog-title" data-i18n="settings_sub_cancel">Cancel Subscription</div>
+            <p data-i18n="settings_sub_cancel_desc">Your premium access will remain active until the current billing period ends.</p>
             <div class="dialog-actions">
-                <button class="btn btn-outline" onclick="closeCancelDialog()">Keep Subscription</button>
-                <button class="btn btn-danger" id="btnConfirmCancel" onclick="cancelSubscription()">Cancel Subscription</button>
+                <button class="btn btn-outline" onclick="closeCancelDialog()" data-i18n="settings_sub_keep">Keep Subscription</button>
+                <button class="btn btn-danger" id="btnConfirmCancel" onclick="cancelSubscription()" data-i18n="settings_sub_cancel">Cancel Subscription</button>
             </div>
         </div>
     </div>
@@ -1778,6 +1778,7 @@
     <script src="shared/smart-router.js"></script>
     <script src="../shared/telemetry.js"></script>
     <script src="../shared/i18n.js"></script>
+
     <script src="../shared/help-popover.js"></script>
     <script src="../shared/transition-overlay.js"></script>
     <script src="../shared/settings-deep-link.js"></script>
@@ -2378,33 +2379,47 @@
 
         // ============================================
 
-        // Cancel Subscription (#1049: program kept, only shown if still subscribed)
+        // Cancel Subscription (#1049: program kept, only shown if still subscribed;
+        // #1065: copy follows the interface language, date in that language's format)
+        let _subExpiresAt = null;
+        function renderSubscriptionExpiry() {
+            const expiryText = document.getElementById('expiryText');
+            if (!expiryText) return;
+            if (_subExpiresAt) {
+                const locale = (typeof i18n !== 'undefined' && i18n.lang === 'zh') ? 'zh-TW'
+                    : (typeof i18n !== 'undefined' ? i18n.lang : 'en');
+                const date = new Date(Number(_subExpiresAt))
+                    .toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' });
+                expiryText.textContent = i18n.t('settings_sub_renews', { date });
+                expiryText.style.display = '';
+            } else expiryText.style.display = 'none';
+        }
         async function loadSubscriptionStatus() {
             try {
                 const data = await apiCall('GET', '/api/subscription/status');
                 const card = document.getElementById('cancelSubCard');
                 const isPremium = data && data.status === 'premium';
                 if (card) card.style.display = isPremium ? '' : 'none';
-                const expiryText = document.getElementById('expiryText');
-                if (expiryText && isPremium && data.expiresAt) {
-                    expiryText.textContent = 'Renews on ' + new Date(Number(data.expiresAt)).toLocaleDateString();
-                    expiryText.style.display = '';
-                } else if (expiryText) expiryText.style.display = 'none';
+                _subExpiresAt = (isPremium && data.expiresAt) ? data.expiresAt : null;
+                renderSubscriptionExpiry();
             } catch (e) { /* no subscription card for free accounts */ }
+        }
+        if (typeof i18n !== 'undefined' && i18n.onLanguageChange) {
+            i18n.onLanguageChange(renderSubscriptionExpiry);
         }
         loadSubscriptionStatus();
         function confirmCancel() { document.getElementById('cancelDialog').style.display = ''; }
         function closeCancelDialog() { document.getElementById('cancelDialog').style.display = 'none'; }
         async function cancelSubscription() {
             const btn = document.getElementById('btnConfirmCancel');
-            btn.disabled = true; btn.textContent = 'Cancelling...';
+            btn.disabled = true; btn.textContent = i18n.t('settings_sub_cancelling');
             try {
                 await apiCall('POST', '/api/subscription/cancel');
                 closeCancelDialog();
                 await loadSubscriptionStatus();
             } catch (e) {
-                if (typeof showToast === 'function') showToast('Cancel failed: ' + e.message, 'error');
-            } finally { btn.disabled = false; btn.textContent = 'Cancel Subscription'; }
+                if (typeof showToast === 'function') showToast(i18n.t('settings_sub_cancel_failed', { error: e.message }), 'error');
+            } finally { btn.disabled = false; btn.textContent = i18n.t('settings_sub_cancel'); }
         }
 
         // Privacy Policy

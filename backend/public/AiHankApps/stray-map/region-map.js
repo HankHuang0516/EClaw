@@ -110,15 +110,17 @@
             const snap = map.options.zoomSnap;
             map.options.zoomSnap = 0; map.flyTo(centre, zoom, options); map.options.zoomSnap = snap;
         }
+        // While the list is on screen the map is only put in place: nobody would see it fly, and the list goes by where it is.
+        const seenMoving = moving => moving && root.clientWidth > 0 && !reduceMotion();
         function lookAtWorld(moving) {
-            go([24, L.latLngBounds(Regions.bounds('001')).getCenter().lng], worldZoom, moving && !reduceMotion() ? { duration: 0.9 } : { animate: false });
+            go([24, L.latLngBounds(Regions.bounds('001')).getCenter().lng], worldZoom, seenMoving(moving) ? { duration: 0.9 } : { animate: false });
             return true;
         }
         // Shows a country: its animals, or the whole of it when it has none yet. False when the page knows neither.
         function look(country, moving) {
             if (country === '001') return lookAtWorld(moving);
             const centres = [...groups.values()].filter(group => countryOf(group) === country).map(group => group.centre);
-            const move = moving && !reduceMotion() ? { duration: 0.8 } : { animate: false };
+            const move = seenMoving(moving) ? { duration: 0.8 } : { animate: false };
             if (centres.length === 1) { map.flyTo(centres[0], 8, move); return true; }
             if (centres.length) { map.flyToBounds(L.latLngBounds(centres).pad(0.18), { maxZoom: 9, ...move }); return true; }
             const area = Regions.bounds(country);
@@ -184,7 +186,7 @@
             // Back to the visitor's own country, or to the part of it they had moved the map to.
             goHome(at = null) {
                 if (!at) { auto = true; placed = home(true); return; }
-                auto = false; go([at.lat, at.lng], at.zoom, reduceMotion() ? { animate: false } : { duration: 0.8 });
+                auto = false; go([at.lat, at.lng], at.zoom, seenMoving(true) ? { duration: 0.8 } : { animate: false });
             },
             // The note's height changed: fit the country below it again, unless the visitor has moved the map.
             refit() { if (auto) home(); },

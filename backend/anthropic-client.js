@@ -223,7 +223,7 @@ function buildUserContent(message, images) {
  */
 async function callAnthropic(systemPrompt, messages, tools) {
     const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw new Error('ANTHROPIC_API_KEY not set');
+    if (!apiKey) throw new Error('AI key not set');
 
     const body = {
         model: ANTHROPIC_MODEL,

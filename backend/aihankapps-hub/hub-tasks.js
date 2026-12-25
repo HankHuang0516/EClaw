@@ -70,6 +70,7 @@
     TASK_LIMIT:'這位 Muse 這條線已有一件正在動手的任務（已接或自己寫程式中）。', CODER_BUSY:'Dot 正在寫另一件任務。',
     TASK_TRANSITION:'這一步現在不能做，請重新整理看最新狀態', TASK_SECRET:'內容看起來有金鑰或密碼，請拿掉再送',
     TASK_TAKEN:'這件任務已有人接手。', TASK_NOT_FOUND:'找不到這件任務。', TASK_SHAPE:'有欄位缺漏或格式不符。',
+    TASK_ASSIGNEE:'指定的人現在接不了（分頁凍住或用量快用完），換一個人再送。',
     TASK_TEXT_LIMIT:'文字超出可輸入的長度。', TASK_FORBIDDEN:'這個帳號沒有執行這項操作的權限。',
     TASK_ATTACHMENT_TYPE:'只收 png、jpg、webp 圖片，而且內容要是真的圖片。',
     TASK_ATTACHMENT_SIZE:'圖片太大，單張最多 2 MB。', TASK_ATTACHMENT_LIMIT:'這張卡的附件已經滿了，舊圖片滿 3 天搬走後會再空出來。'
@@ -80,8 +81,20 @@
     b.addEventListener('click', fn);
     return b;
   };
+  const blockedText = t => t.waitingOn && t.waitingLabel ? '卡住，在等 ' + t.waitingLabel : '卡住';
   const colOf = task => task.status === 'blocked' ? task.blockedFrom : task.status;
   const priorityOf = t => priorities.includes(t.priority) ? t.priority : 'P2';
+
+  // 指定的人現在接不了、或就是核對人：寫出是誰、為什麼、可以改給誰。
+  function assigneeError(code, detail) {
+    if (code === 'TASK_ASSIGNEE' && detail?.who) {
+      const others = (Array.isArray(detail.alternatives) ? detail.alternatives : []).map(a => person(a.who, '')).filter(Boolean);
+      return person(detail.who, '指定的人') + ' 現在接不了，沒有儲存。原因：' + (detail.why || '分頁凍住或用量快用完') + '。' +
+        (others.length ? '可以改給：' + others.join('、') + '。' : '請換一個人。');
+    }
+    return code === 'TASK_SHAPE' && detail?.reason === 'assignee_is_reviewer'
+      ? person(detail.who, '指定的人') + ' 是這張的核對人，不能同時是做的人，請換一個。' : '';
+  }
 
   function links(task) {
     const list = node('ul', 'task-board-links');
@@ -126,7 +139,7 @@
     for (const member of members) people.append(node('span','task-member',member));
     el.append(people,node('p','task-board-meta','上次更新：' + age + (age === '時間未確認' ? '' : '前')));
     if (t.stale === true) el.append(node('span','task-board-badge','超過 6 小時沒動'));
-    if (t.status === 'blocked') el.append(node('p','task-reason','卡住：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
+    if (t.status === 'blocked') el.append(node('p','task-reason',blockedText(t) + '：' + (t.blockedReason?.split(/\r?\n/)[0] || '未提供原因')));
     const progress = node('ol','task-progress');
     progress.setAttribute('aria-label','任務進度');
     for (const [j,s] of statuses.entries()) {
@@ -141,7 +154,7 @@
     if (pr.childElementCount) el.append(pr);
     if (t.waitingFor && !['accepted', 'cancelled'].includes(t.status)) {
       const waiting = node('div', 'task-card-footer');
-      waiting.append(node('span','task-wait', t.waitingLabel ? '等 ' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
+      waiting.append(node('span','task-wait' + (t.waitingOn ? ' is-outside' : ''), t.waitingLabel ? '等 ' + t.waitingLabel : '等 ' + person(t.waitingFor,'未確認')));
       el.append(waiting);
     }
     return el;
@@ -300,7 +313,7 @@
     function paintSchedule(){
       const items=tasks.filter(isRoutineOpen).sort((a,b)=>a.id-b.id)
         .map(t=>({sid:t.id,freq:freqOf(t),t,stale:t.stale===true,name:t.title||('#'+t.id),
-          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?'卡住':t.stale===true?'停滯':(labels[t.status]||t.status)}));
+          owner:t.claimedBy||t.coder||'未知',state:t.status==='blocked'?blockedText(t):t.stale===true?'停滯':(labels[t.status]||t.status)}));
       schedCount.textContent='共 '+items.length+' 張';
       const shown=items.filter(it=>{
         if(schedFilter==='on'&&it.t.status==='blocked')return false;
@@ -313,7 +326,7 @@
         const key='#'+it.sid;
         const el=node('article','task-schedule-card'+(it.stale?' is-stale':''));
         el.tabIndex=0; el.setAttribute('aria-label',key+' '+it.name+' '+it.state);
-        const top=node('div','task-schedule-top');
+        const top=node('div','task-schedule-top'+(it.t.status==='blocked'&&it.t.waitingOn?' has-wait':''));
         const icon=node('span','task-schedule-icon'); icon.setAttribute('aria-hidden','true');
         icon.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
         const title=node('h3','task-schedule-name','#'+it.sid+' '+it.name);
@@ -359,7 +372,8 @@
       if(response.status===401) drafts.clear();
       else if(response.status===403 && !body && path==='') { closeTask(); drafts.forbidden('tasks'); }
       if(!response.ok || data?.success!==true) {
-        const errorCode=data?.code || data?.error?.code || data?.error;
+        const errorCode=data?.code || data?.error?.code || data?.error, why=assigneeError(errorCode, data?.detail);
+        if(why) throw new Error(why);
         throw new Error(errors[errorCode] || (response.status===401?'登入已過期。':response.status===403?(opts.forbidden||'這個帳號沒有權限。'):body?'目前無法儲存變更。':'目前讀不到任務。'));
       }
       return data;
@@ -513,18 +527,20 @@
       photo.bindPaste(req); photo.bindPaste(acc);
       form.append(photo.el);
       let createdId=createCreatedId; // photo retry must not create a second card
+      let assignNotice='';
       formAction(form,'建立任務',async()=>{
         if(!createdId){
           const payload={title:title.value.trim(),requirements:req.value.trim(),acceptance:acc.value.trim(),repo:repo.value.trim()||undefined,kind:kind.value,priority:priority.value};
           if(!payload.title||!payload.requirements||!payload.acceptance) throw new Error('請填標題、需求和完成條件。');
           const data=await api('',payload);
-          createdId=data.task?.id; createCreatedId=createdId;
+          createdId=data.task?.id; createCreatedId=createdId; assignNotice=data.task?.assignNotice||'';
           if(photo.ready().length && !Number.isSafeInteger(createdId)) throw new Error('任務已建立，但讀不到卡號，照片還在上面，請到卡片裡加照片。');
         }
         if(photo.ready().length) await uploadPhotos(createdId,photo);
         photo.clear(); createCreatedId=null;
         for(const key of ['title','requirements','acceptance']) drafts.set('task-create-'+key,'');
         dialog.close(); await reload().catch(error=>{status.textContent=error.message;});
+        if(assignNotice) status.textContent='任務已建立。提醒：'+assignNotice;
       });
       body.append(form);
       title.focus();

@@ -688,7 +688,7 @@ function createMindmapModule(devices) {
             return res.status(400).json({ success: false, error: 'Missing question' });
         }
         if (!process.env.ANTHROPIC_API_KEY) {
-            return res.status(503).json({ success: false, error: 'AI unavailable (ANTHROPIC_API_KEY not set)' });
+            return res.status(503).json({ success: false, error: 'This feature is not turned on right now' });
         }
         const depth = Math.min(MAX_TRAVERSE_DEPTH, Math.max(1, parseInt(req.body.depth, 10) || 2));
 

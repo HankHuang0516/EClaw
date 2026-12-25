@@ -63,12 +63,12 @@ function loadConfig(env = process.env) {
 
     let skipReason = null;
     if (!enabled) skipReason = 'disabled';
-    else if (!repoDir) skipReason = 'SETTINGS_HELP_INVARIANT_REPO_DIR empty';
-    else if (!cron) skipReason = 'SETTINGS_HELP_INVARIANT_CRON empty';
+    else if (!repoDir) skipReason = 'repo folder not set';
+    else if (!cron) skipReason = 'schedule not set';
 
     let cardSkipReason = null;
-    if (!deviceId) cardSkipReason = 'SETTINGS_HELP_INVARIANT_DEVICE_ID or ADMIN_DEVICE_IDS required';
-    else if (assignedBots.length === 0) cardSkipReason = 'SETTINGS_HELP_INVARIANT_ASSIGNED_BOTS empty';
+    if (!deviceId) cardSkipReason = 'card device not set';
+    else if (assignedBots.length === 0) cardSkipReason = 'assigned bots not set';
 
     return {
         enabled,

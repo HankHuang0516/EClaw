@@ -27,7 +27,7 @@
     const el = {
         cards: $('cards'), status: $('status'), announce: $('announce'), empty: $('empty'), search: $('search'), more: $('more'), region: $('region'), kinds: $('kinds'), older: $('older'), olderText: $('older-text'), cardsTitle: $('cards-title'),
         mapView: $('map-view'), listView: $('list-view'), showMap: $('show-map'), showList: $('show-list'), mapRoot: $('region-map'),
-        mapExtra: $('map-extra'), sentinel: $('sentinel'), marksList: $('marks-list'), mapFrame: document.querySelector('.map-frame'), line: $('region-line'),
+        mapExtra: $('map-extra'), sentinel: $('sentinel'), marksList: $('marks-list'), marksWorld: $('marks-list-world'), emptyWorld: $('empty-world'), mapFrame: document.querySelector('.map-frame'), line: $('region-line'),
         notice: $('map-notice'), noticeText: $('map-notice-text'), noticeGo: $('map-notice-go'),
         sheet: $('region-sheet'), sheetTitle: $('region-title'), sheetGrid: $('region-grid'), sheetBody: $('region-body'),
         sheetSentinel: $('region-sentinel'), sheetClose: $('region-close'),
@@ -58,7 +58,7 @@
             shown: Number.isInteger(sm.shown) && sm.shown >= GRID_BATCH && sm.shown <= 20000 ? sm.shown : GRID_BATCH,
             listY: offset(sm.listY), mapY: offset(sm.mapY),
             view: sm.view && [sm.view.lat, sm.view.lng, sm.view.zoom].every(Number.isFinite) ? { lat: sm.view.lat, lng: sm.view.lng, zoom: sm.view.zoom } : null,
-            away: ['step', 'on'].includes(sm.away) ? sm.away : '', old: sm.old === true,
+            away: ['step', 'on'].includes(sm.away) ? sm.away : '', old: sm.old === true, listWorld: sm.listWorld === true,
             marksShown: Number.isInteger(sm.marksShown) && sm.marksShown > 0 && sm.marksShown <= 20000 ? sm.marksShown : 0,
             // At most one region sheet with one photo on top of it.
             layers: [found.find(layer => layer.t === 'region'), found.find(layer => layer.t === 'card')].filter(Boolean),
@@ -71,6 +71,8 @@
     let listY = saved ? saved.listY : 0, mapY = saved ? saved.mapY : 0, view = saved ? saved.view : null, layers = saved ? saved.layers : [];
     // 'step' in the history entry made by "see the whole world", so Back leads home from it; 'on' in entries made after it.
     let away = saved ? saved.away : '';
+    // Entries from "see the whole world" pressed in the list on: Back from there returns to the area, and the county, it was pressed in.
+    let listWorld = saved ? saved.listWorld : false;
     // Whether what is older than 90 days, or has no date, is on the map, in the list and in the numbers too.
     let old = saved ? saved.old : false, marksShown = saved ? saved.marksShown : 0;
     let pendingScroll = saved ? (mode === 'list' ? listY : mapY) : null;
@@ -91,7 +93,7 @@
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
     function snapshot() {
-        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, away, old, marksShown: window.StrayMapList?.state().shown || marksShown, view: map ? map.getView() : view,
+        return { mode, filters: { ...filters }, pages: manualPages, shown, listY, mapY, away, old, listWorld, marksShown: window.StrayMapList?.state().shown || marksShown, view: map ? map.getView() : view,
             layers: layers.map(layer => layer.t === 'region' ? { t: 'region', keys: [...layer.keys] } : { t: 'card', id: layer.id }) };
     }
     // Safari refuses more than 100 history writes in 30 seconds. A refused write must not break the page, and a
@@ -285,10 +287,11 @@
     // An open photo that the loaded pages do not contain may simply be further down the feed, so reading goes on for it.
     function soughtId() { const layer = cardLayer(); return layer && !items.some(card => card.id === layer.id) ? layer.id : ''; }
     const wantedPages = () => soughtId() && cursor ? MAX_PAGES : basePages();
+    let anywhere = 0;   // the photo cards that fit the kind and the words, whatever the region chosen
     function applyFilters() {
         const query = filters.search.trim().toLocaleLowerCase().replace(/臺/g, '台');
-        filtered = items.filter(card => (!filters.region || Regions.key(card) === filters.region) &&
-            (!filters.kind || card.animalKind === filters.kind) && (!query || haystack(card).includes(query)));
+        const fit = items.filter(card => (!filters.kind || card.animalKind === filters.kind) && (!query || haystack(card).includes(query)));
+        anywhere = fit.length; filtered = filters.region ? fit.filter(card => Regions.key(card) === filters.region) : fit;
     }
     function chip(kind, text) {
         const button = document.createElement('button'); button.type = 'button'; button.className = 'chip'; button.dataset.kind = kind; button.textContent = text;
@@ -397,11 +400,17 @@
     // ---- list ----
     function renderGrid() {
         sync(el.cards, filtered.slice(0, shown), gridCard);
-        el.empty.hidden = filtered.length > 0 || !lastUpdated || unknownList();
-        el.empty.textContent = T.t(filtering() ? 'emptyFiltered' : 'empty');
-        if (window.StrayMapList?.state().phase) el.empty.hidden = true;   // the list above says it, and only once it knows
         el.more.hidden = !(lastUpdated && cursor && shown >= filtered.length && manualPages < MAX_PAGES);
         el.more.disabled = reading;
+    }
+    // Whether there is anything, said once. Decided after the list above has been told what is asked, and again when it
+    // has its answer: while it has anything to say, or animals to show, the words down here would contradict it.
+    function renderEmpty() {
+        const above = mode === 'list' && window.StrayMapList?.state().phase;
+        el.empty.hidden = Boolean(above) || filtered.length > 0 || !lastUpdated || unknownList();
+        const far = mode === 'list' && !el.empty.hidden && filters.region ? window.StrayMapList?.elsewhere(question()) : null;
+        el.empty.textContent = far ? far.line : T.t(filtering() ? 'emptyFiltered' : 'empty');
+        el.emptyWorld.hidden = !far; if (far) el.emptyWorld.textContent = far.button;
     }
     function loadMore() {
         if (reading || !cursor || manualPages >= MAX_PAGES) return;
@@ -458,6 +467,7 @@
             onViewChange: next => { view = next; saveSoon(); },
             onTiles: ok => { tilesFailed = !ok; renderMapNotes(); },
         });
+        if (map && listWorld && !view) map.visitWorld();   // asked for in the list, before there was a map
         if (map) { mapState = 'ready'; mapRetry = RETRY_FIRST_MS; render(); return; }
         // Blocked, offline or too slow: show the photos as a list instead of an empty box, and keep asking quietly.
         mapState = 'failed'; el.showMap.disabled = true;
@@ -529,6 +539,20 @@
         const used = noticeRoomUsed;
         if (el.notice.dataset.at === 'home' && used && noticeRoom() > used) map.refit();
     }
+    // The same button in the list, where nothing of the kind is in the area or county asked about: the list goes to the
+    // whole world where it stands, and the map with it. One step for Back to undo.
+    const WHOLE_WORLD = { south: -90, north: 90, west: -180, east: 180 };
+    function listTheWorld() {
+        if (mode !== 'list' || leaving || layers.length || Date.now() - noticeMovedAt < 700) return;
+        noticeMovedAt = Date.now();
+        rememberScroll(); save();
+        const before = [filters.region, listWorld];
+        filters.region = ''; listWorld = true;
+        if (!save(true, !away)) { [filters.region, listWorld] = before; return; }
+        if (map) map.visitWorld(); else view = null;
+        listBox = WHOLE_WORLD; shown = GRID_BATCH; listY = 0; pendingScroll = null;
+        render(); window.scrollTo(0, 0); save();
+    }
     function pressNotice() {
         // The second tap of a double tap must not undo the first.
         if (!map || leaving || layers.length || Date.now() - noticeMovedAt < 700) return;
@@ -541,7 +565,7 @@
             leaving = true; clearTimeout(leavingTimer);
             leavingTimer = setTimeout(() => { leaving = false; if (away === 'step') { away = ''; map.goHome(); save(); } }, 700);
             history.back();
-        } else { away = ''; map.goHome(); save(); }
+        } else { away = ''; listWorld = false; map.goHome(); save(); }
     }
 
     // ---- sheets: opening a region or a photo adds a history entry, so Back closes one layer at a time ----
@@ -860,7 +884,7 @@
         el.cardsTitle.dataset.none = String(!filtered.length); showList();
         if (mode === 'list') { el.cardsTitle.dataset.elsewhere = String(!filtered.some(card => inListBox(card))); window.StrayMapList?.redraw(); }
         if (map && mode === 'map') map.setItems(filtered);
-        renderStatus(); renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
+        renderEmpty(); renderStatus(); renderMapNotes(); renderNotice(); renderSheet(); renderDetail();
         if (!lastRead || failureAt || reading) return;
         // A search, a filter or an open photo should cover every card, not only the pages loaded so far.
         if (cursor && pagesLoaded < wantedPages()) void update();
@@ -870,11 +894,12 @@
     // The list shows the area the map shows; without a map, the visitor's own country. A county of Taiwan chosen from the
     // menu is all of that county. A region elsewhere is one of the photo cards': the marked animals do not say theirs.
     let listBox = null, watchEnd = null;
+    const question = () => ({ box: listBox, kind: filters.kind, search: filters.search.trim().toLocaleLowerCase(), region: county() || filters.region, old, cards: anywhere });
     function showList() {
         if (mode !== 'list' || (filters.region && !county())) { window.StrayMapList?.show(null); if (mode === 'list') el.marksList.hidden = true; return; }
         if (map && !el.mapView.hidden) listBox = null;
         listBox ||= areaShown();
-        window.StrayMapList?.show({ box: listBox, kind: filters.kind, search: filters.search.trim().toLocaleLowerCase(), region: county(), old }, listStarted ? undefined : marksShown || undefined);
+        window.StrayMapList?.show(question(), listStarted ? undefined : marksShown || undefined);
         listStarted = true;
     }
     let listStarted = false;
@@ -884,6 +909,7 @@
         return Boolean(centre) && centre[0] >= listBox.south && centre[0] <= listBox.north && (listBox.west <= listBox.east ? centre[1] >= listBox.west && centre[1] <= listBox.east : centre[1] >= listBox.west || centre[1] <= listBox.east);
     }
     function areaShown() {
+        if (listWorld && (!map || map.worldInView())) return WHOLE_WORLD;
         const bounds = map && map.leaflet.getSize().x ? map.leaflet.getBounds() : null, [[south, west], [north, east]] = bounds
             ? [[bounds.getSouth(), bounds.getWest()], [bounds.getNorth(), bounds.getEast()]] : view ? around(view) : Regions.bounds(home);
         const wrap = lng => ((lng + 180) % 360 + 360) % 360 - 180, round = value => Math.round(value * 1000) / 1000;
@@ -1001,8 +1027,9 @@
     });
     el.more.addEventListener('click', loadMore);
     el.older.addEventListener('click', () => { old = !old; render(); save(); });
-    document.addEventListener('straymap:list', () => { try { renderControls(); renderStatus(); restoreScroll(); } catch (error) { console.error(error); } saveSoon(); watchEnd?.(); });
+    document.addEventListener('straymap:list', () => { try { renderControls(); renderEmpty(); renderStatus(); restoreScroll(); } catch (error) { console.error(error); } saveSoon(); watchEnd?.(); });
     el.noticeGo.addEventListener('click', pressNotice);
+    for (const button of [el.marksWorld, el.emptyWorld]) button.addEventListener('click', listTheWorld);
     document.addEventListener('straymap:marks', () => {
         try { renderControls(); renderStatus(); renderMapNotes(); renderNotice(); } catch (error) { console.error(error); }   // as in paint()
     });
@@ -1052,13 +1079,17 @@
         clearTimeout(saveTimer); clearTimeout(leavingTimer); leaving = false;
         const next = readSaved(event.state), previousMode = mode;
         layers = next ? next.layers : [];
-        const wasAway = Boolean(away); away = next ? next.away : '';
+        const wasAway = Boolean(away), wasWorld = listWorld; away = next ? next.away : ''; listWorld = Boolean(next?.listWorld);
         if (next) applyMode(next.mode);
-        if (wasAway !== Boolean(away)) {
+        if (wasAway !== Boolean(away) || wasWorld !== listWorld) {
             if (!map) view = next?.view || null;
-            else if (away) map.visitWorld();
+            else if (away && (!wasAway || listWorld)) map.visitWorld();
             else map.goHome(next?.view);
+            listBox = null;
         }
+        // The county that made way for the whole world comes back with the step before it.
+        if (wasWorld && !listWorld && !filters.region) filters.region = next?.filters.region || '';
+        else if (listWorld && !wasWorld) filters.region = '';
         if (mode !== 'map') layers = layers.filter(layer => layer.t !== 'region');
         render();
         if (mode !== previousMode) placeScroll();

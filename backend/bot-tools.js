@@ -391,7 +391,7 @@ router.post('/github-issue', authBotPost, async (req, res) => {
     const token = process.env.GITHUB_TOKEN;
     const repo = process.env.GITHUB_REPO;
     if (!token || !repo) {
-        return res.status(501).json({ error: 'GitHub integration not configured (GITHUB_TOKEN / GITHUB_REPO)' });
+        return res.status(501).json({ error: 'GitHub integration is not turned on right now' });
     }
 
     if (!checkIssueDailyLimit(deviceId)) {
@@ -551,8 +551,7 @@ router.get('/web-image-search', authBot, async (req, res) => {
     const apiKey = process.env.PEXELS_API_KEY;
     if (!apiKey) {
         return res.status(501).json({
-            error: 'PEXELS_API_KEY not configured',
-            hint: 'Get a free API key at https://www.pexels.com/api/ and set PEXELS_API_KEY env var'
+            error: 'Image search is not turned on right now'
         });
     }
 

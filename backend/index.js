@@ -111,7 +111,7 @@ function requireAdmin(req, opts = {}) {
     }
     const adminSet = getAdminDeviceIds();
     if (adminSet.size === 0) {
-        return { ok: false, status: 503, error: 'ADMIN_DEVICE_IDS env not configured on server' };
+        return { ok: false, status: 503, error: 'Admin access is not set up on this server' };
     }
     if (!adminSet.has(deviceId)) {
         return { ok: false, status: 403, error: 'admin access required' };
@@ -8545,7 +8545,7 @@ app.get('/api/health', (req, res) => {
             ...persistenceHealth,
             severe: persistenceSevere,
             reason: persistenceSevere
-                ? 'PostgreSQL persistence is required in production when DATABASE_URL is configured'
+                ? 'PostgreSQL persistence is required in production'
                 : null,
         },
         queue: {
@@ -8830,7 +8830,7 @@ if (SEAL_KEY_HEX && Buffer.from(SEAL_KEY_HEX, 'hex').length !== 32) {
 }
 
 function encryptVars(varsObj) {
-    if (!SEAL_KEY_HEX) throw new Error('SEAL_KEY not configured');
+    if (!SEAL_KEY_HEX) throw new Error('Encryption not configured');
     const key = Buffer.from(SEAL_KEY_HEX, 'hex');
     const iv = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -8845,7 +8845,7 @@ function encryptVars(varsObj) {
 }
 
 function decryptVars(encrypted, ivHex, authTagHex) {
-    if (!SEAL_KEY_HEX) throw new Error('SEAL_KEY not configured');
+    if (!SEAL_KEY_HEX) throw new Error('Encryption not configured');
     const key = Buffer.from(SEAL_KEY_HEX, 'hex');
     const iv = Buffer.from(ivHex, 'hex');
     const authTag = Buffer.from(authTagHex, 'hex');
@@ -8874,7 +8874,7 @@ function createPetdxPhase0Io() {
     const cache = new Map();
 
     async function loadVault(deviceId) {
-        if (!SEAL_KEY_HEX) throw new Error('SEAL_KEY not configured');
+        if (!SEAL_KEY_HEX) throw new Error('Encryption not configured');
         if (cache.has(deviceId)) return cache.get(deviceId);
 
         const row = await db.getDeviceVars(deviceId);
@@ -22221,7 +22221,7 @@ app.post('/api/feedback/:id/create-issue', async (req, res) => {
     }
 
     if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_REPO) {
-        return res.status(503).json({ success: false, message: "GitHub integration not configured (set GITHUB_TOKEN and GITHUB_REPO)" });
+        return res.status(503).json({ success: false, message: "GitHub integration is not turned on right now" });
     }
 
     const fb = await feedbackModule.getFeedbackById(chatPool, parseInt(req.params.id));

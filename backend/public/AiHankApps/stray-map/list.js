@@ -8,7 +8,7 @@
     'use strict';
     const M = window.StrayMapMarks, T = window.StrayMapLanguage;
     const $ = id => document.getElementById(id);
-    const el = { section: $('marks-list'), heading: $('marks-list-title'), empty: $('marks-list-empty'), again: $('marks-list-again'), grid: $('marks-list-grid'), more: $('marks-list-more'), others: $('cards-part'), note: $('cards-note'), cardsHeading: $('cards-title') };
+    const el = { section: $('marks-list'), heading: $('marks-list-title'), empty: $('marks-list-empty'), again: $('marks-list-again'), world: $('marks-list-world'), grid: $('marks-list-grid'), more: $('marks-list-more'), others: $('cards-part'), note: $('cards-note'), cardsHeading: $('cards-title') };
     const PAGE = 30, READ_MOST = 300, OVERLAP = 10, RETRY_MS = 5000, REFRESH_MS = 60000, PATIENCE_MS = 400;
     let asked = null, key = '', answeredKey = null, animals = [], answer = null, missing = false, turn = 0, timer = null, busy = false, wanted = PAGE;
     let ended = false, resting = false;   // every animal has been read; a read failed a moment ago
@@ -33,6 +33,33 @@
         nodes.set(animal.id, { words, node });
         return node;
     }
+    // None in the area or county asked about, but some elsewhere: how many the whole world has, asked for only then. The
+    // photo cards of the same kind count too (question.cards), as on the map's button. null: nothing to add, or not known.
+    const NAMES = { DOG: 'dog', CAT: 'cat', BIRD: 'bird', RABBIT: 'rabbit', OTHER: 'moreAnimals' };
+    const world = { key: '', total: null, at: 0 };
+    async function readWorld(question) {
+        const own = world.key; let again = false;
+        world.at = Date.now();
+        try {
+            const body = await M.call('POST', '/animals/list', { json: { kind: question.kind, old: question.old, words: M.wordsAsked(question.search), offset: 0, limit: 1 } });
+            if (own !== world.key) return;
+            if (body.complete !== true) again = true; else world.total = body.total + (question.old ? body.older : 0);
+        } catch (_) { again = true; }
+        if (own !== world.key) return;
+        if (again) setTimeout(() => { if (own === world.key) { world.at = 0; tell(); } }, RETRY_MS); else tell();
+    }
+    function elsewhere(question) {
+        // A search without a county already went through the whole world, and without a kind there is nothing to name.
+        if (!question.region && (question.search || !question.kind)) return null;
+        const next = JSON.stringify([question.kind, question.search, question.old]);
+        if (next !== world.key) Object.assign(world, { key: next, total: null, at: 0 });
+        if (Date.now() - world.at >= REFRESH_MS) void readWorld(question);
+        // Without a county the photo cards from everywhere are below already: they alone are nothing to go and see.
+        const found = world.total === null ? 0 : world.total + question.cards;
+        if (!found || (!world.total && !question.region)) return null;
+        const count = M.countText(found), name = question.search ? '' : NAMES[question.kind];
+        return { line: name ? T.t('emptyHere', { kind: T.t(name), count }) : T.t('emptyHereAny', { count }), button: T.t('seeWorld', { count: new Intl.NumberFormat(T.locale).format(found) }) };
+    }
     const total = () => answer ? answer.total + (asked?.old ? answer.older : 0) : 0;
     const left = () => ended ? 0 : Math.max(0, total() - animals.length);
     const phase = () => !asked || missing ? null : answeredKey === key ? 'ready' : failed ? 'failed' : 'loading';
@@ -41,7 +68,7 @@
         // The photo cards, from anywhere, come after the last of these animals. For the moment an answer usually takes, as it was.
         if (now !== 'loading') el.others.hidden = now === 'ready' && !ended; else if (late || !answer) el.others.hidden = true;
         el.section.hidden = !now; el.cardsHeading.hidden = !now || el.cardsHeading.dataset.none === 'true';
-        el.note.hidden = true;
+        el.note.hidden = true; el.world.hidden = true;
         if (!now) return;
         const list = animals.filter(animal => !M.isHidden(animal.id));
         el.heading.textContent = T.t(chosen ? 'listFound' : 'listHere');
@@ -53,7 +80,9 @@
             return;
         }
         // None among those read so far is not none: the rest are still being read, and asked for again soon.
-        el.empty.hidden = list.length > 0; el.empty.textContent = answer.partial ? T.t('loading') : T.t(chosen || asked.kind ? 'emptyFiltered' : 'listQuiet');
+        const far = now === 'ready' && !answer.partial && !total() ? elsewhere(asked) : null;
+        el.empty.hidden = list.length > 0; el.empty.textContent = answer.partial ? T.t('loading') : far ? far.line : T.t(chosen || asked.kind ? 'emptyFiltered' : 'listQuiet');
+        el.world.hidden = !far; if (far) el.world.textContent = far.button;
         const next = list.map(tile), have = [...el.grid.children];
         // Only more at the end, or a change somewhere: what is already on screen stays where it is.
         if (have.length !== next.length || have.some((node, index) => node !== next[index])) {
@@ -122,7 +151,7 @@
     T.subscribe(() => { if (asked) draw(); });
 
     window.StrayMapList = Object.freeze({
-        // question: { box, kind, search, region, old }, or null while the list is not on screen.
+        // question: { box, kind, search, region, old, cards }, or null while the list is not on screen.
         show(question, pages) {
             if (!question) { asked = null; clearTimeout(timer); clearTimeout(lateTimer); turn++; busy = false; el.others.hidden = false; el.note.hidden = true; return; }
             const next = JSON.stringify([question.search || question.region ? null : question.box, question.kind, question.search, question.region, question.old]);
@@ -140,7 +169,7 @@
         // phase: 'loading', 'failed' or 'ready', or null while this list is not the one on screen. While a new question
         // waits for its answer the numbers on screen are the last one's; late says that they no longer are.
         state: () => ({ phase: phase(), late, known: phase() === 'ready', settled: missing || answeredKey === key, total: total(), older: answer ? answer.older : null, partial: answer?.partial === true, shown: animals.length, kinds: answer?.kinds || null }),
-        redraw: draw,
+        redraw: draw, elsewhere,
         // The end of the page is near. True while there are more of these animals, which then are what comes next.
         more() {
             if (!asked || missing || phase() === 'failed' || (phase() === 'ready' && ended)) return false;
