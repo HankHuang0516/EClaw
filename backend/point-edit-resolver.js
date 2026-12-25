@@ -295,7 +295,7 @@ router.post('/resolve-coordinate', resolveCoordinateLimiter, async (req, res) =>
             return res.status(422).json({
                 success: false,
                 error: 'unsupported_origin',
-                message: 'Origin ' + parsed.hostname + ' is not in POINT_EDIT_ALLOWED_HOSTS.',
+                message: 'Origin ' + parsed.hostname + ' is not one of the addresses this tool may open.',
             });
         }
         if (parsed.error === 'insecure_scheme') {

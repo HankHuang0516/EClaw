@@ -63,7 +63,7 @@ function requirePublisherAuth(req, res, next) {
     if (isOAuthNavigation(req)) return next();
     // Read at request time so env changes take effect without restart
     const apiKey = process.env.PUBLISHER_API_KEY;
-    if (!apiKey) return res.status(503).json({ error: 'Publisher is not configured (PUBLISHER_API_KEY)' });
+    if (!apiKey) return res.status(503).json({ error: 'Publisher is not configured' });
     if (safeEqual(req.headers['x-publisher-key'], apiKey)) return next();
     res.status(401).json({ error: 'Invalid or missing X-Publisher-Key header' });
 }
@@ -1072,7 +1072,7 @@ const requireSiteAdmin = (req, res, next) => {
 
 router.get('/wordpress/oauth/start', requireSiteAdmin, (req, res) => {
     if (!WORDPRESS_CLIENT_ID || !WORDPRESS_CLIENT_SECRET) {
-        return res.status(501).json({ error: 'WordPress OAuth not configured (need WORDPRESS_CLIENT_ID + WORDPRESS_CLIENT_SECRET)' });
+        return res.status(501).json({ error: 'WordPress OAuth not configured' });
     }
     const state = startOAuth(res, 'wordpress', null);
     const params = new URLSearchParams({
@@ -1176,11 +1176,11 @@ function requireWordpress(res) {
         res.status(401).json({
             error: 'WordPress token expired — please re-authorize',
             renewUrl,
-            hint: renewUrl ? 'Visit renewUrl in your browser to re-authorize' : 'Set WORDPRESS_ACCESS_TOKEN env var'
+            hint: renewUrl ? 'Visit renewUrl in your browser to re-authorize' : 'The access token has to be renewed on the server'
         });
         return false;
     }
-    res.status(501).json({ error: 'WordPress not configured (need OAuth setup or WORDPRESS_ACCESS_TOKEN or APP_PASSWORD)' });
+    res.status(501).json({ error: 'WordPress not configured' });
     return false;
 }
 
@@ -1210,7 +1210,7 @@ async function wordpressRequest(method, path, body = null) {
     if (!res.ok) {
         let msg = data.message || data.error || `HTTP ${res.status}`;
         if (msg.includes('disabled')) {
-            msg = 'WordPress.com free plan does not support the posts REST API — upgrade to a paid plan, or configure self-hosted WordPress with WORDPRESS_SITE_URL + WORDPRESS_USERNAME + WORDPRESS_APP_PASSWORD env vars';
+            msg = 'WordPress.com free plan does not support the posts REST API — upgrade to a paid plan, or configure a self-hosted WordPress site';
         }
         const err = new Error(msg);
         err.status = res.status;
@@ -2171,7 +2171,7 @@ router.delete('/linkedin/post/:postUrn', express.json(), async (req, res) => {
 
 function requireMastodon(res) {
     if (!MASTODON_ACCESS_TOKEN) {
-        res.status(501).json({ error: 'Mastodon not configured (MASTODON_ACCESS_TOKEN missing)' });
+        res.status(501).json({ error: 'Mastodon not configured' });
         return false;
     }
     return true;
@@ -2343,14 +2343,14 @@ router.get('/health', async (req, res) => {
     await Promise.allSettled([
         // Blogger — check if OAuth tokens exist in DB
         probe('blogger', 'Blogger', async () => {
-            if (!BLOGGER_CLIENT_ID) return { skip: true, reason: 'BLOGGER_CLIENT_ID not set' };
+            if (!BLOGGER_CLIENT_ID) return { skip: true, reason: 'Blogger credentials not set' };
             // Blogger uses DB-backed OAuth; checking if we have stored tokens is enough
             return { configured: true };
         }),
         // Hashnode probe removed 2026-05-27 — platform retired.
         // DEV.to
         probe('devto', 'DEV.to', async () => {
-            if (!DEVTO_API_KEY) return { skip: true, reason: 'DEVTO_API_KEY not set' };
+            if (!DEVTO_API_KEY) return { skip: true, reason: 'DEV.to credentials not set' };
             const r = await fetch(`${DEVTO_API_BASE}/users/me`, { headers: { 'api-key': DEVTO_API_KEY } });
             if (!r.ok) throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
             const d = await r.json();
@@ -2359,14 +2359,14 @@ router.get('/health', async (req, res) => {
         // WordPress probe removed 2026-04-20 — platform retired.
         // Qiita
         probe('qiita', 'Qiita', async () => {
-            if (!QIITA_ACCESS_TOKEN) return { skip: true, reason: 'QIITA_ACCESS_TOKEN not set' };
+            if (!QIITA_ACCESS_TOKEN) return { skip: true, reason: 'Qiita credentials not set' };
             const r = await fetch(`${QIITA_API_BASE}/authenticated_user`, {
                 headers: { Authorization: `Bearer ${QIITA_ACCESS_TOKEN}` }
             });
             if (!r.ok) {
                 if (r.status === 401) {
                     throw Object.assign(new Error(
-                        'Qiita token expired or revoked. Regenerate at https://qiita.com/settings/tokens/new (scopes: read_qiita, write_qiita) and update QIITA_ACCESS_TOKEN env var on Railway.'
+                        'Qiita token expired or revoked. Regenerate at https://qiita.com/settings/tokens/new (scopes: read_qiita, write_qiita) and update it on the server.'
                     ), { status: 401 });
                 }
                 throw Object.assign(new Error(`HTTP ${r.status}`), { status: r.status });
@@ -2396,7 +2396,7 @@ router.get('/health', async (req, res) => {
         }),
         // LinkedIn
         probe('linkedin', 'LinkedIn', async () => {
-            if (!LINKEDIN_ACCESS_TOKEN) return { skip: true, reason: 'LINKEDIN_ACCESS_TOKEN not set' };
+            if (!LINKEDIN_ACCESS_TOKEN) return { skip: true, reason: 'LinkedIn credentials not set' };
             return { configured: true };
         }),
     ]);

@@ -46,10 +46,10 @@ describe('Hermes H2 health-check monitor', () => {
         expect(result).toEqual({
             ok: null,
             skipped: true,
-            reason: 'HERMES_HEALTHCHECK_REPO_DIR not set',
+            reason: 'repo folder not set',
         });
         expect(execFile).not.toHaveBeenCalled();
-        expect(monitor.getStatus().skipReason).toBe('HERMES_HEALTHCHECK_REPO_DIR not set');
+        expect(monitor.getStatus().skipReason).toBe('repo folder not set');
     });
 
     test('runs a git push dry-run against the configured remote and branch', async () => {

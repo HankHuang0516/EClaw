@@ -99,7 +99,7 @@ Respond ONLY with a valid JSON array inside a markdown json code fence. No prose
 
 async function callClaude(prompt) {
     const apiKey = process.env.ANTHROPIC_API_KEY;
-    if (!apiKey) throw new Error('ANTHROPIC_API_KEY not set');
+    if (!apiKey) throw new Error('AI key not set');
 
     const response = await fetch(ANTHROPIC_API_URL, {
         method: 'POST',

@@ -169,7 +169,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
     async function closeIssue(issueNumber, comment) {
         const token = process.env.GITHUB_TOKEN;
         const repo = process.env.GITHUB_REPO || 'HankHuang0516/EClaw';
-        if (!token) return { success: false, error: 'GITHUB_TOKEN not configured' };
+        if (!token) return { success: false, error: 'GitHub integration is not turned on right now' };
 
         try {
             // Add comment if provided
