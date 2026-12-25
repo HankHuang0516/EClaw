@@ -128,8 +128,8 @@
         panel.classList.toggle('ai-chat-resize-disabled', !enabled);
         if (btn) {
             btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-            btn.setAttribute('aria-label', enabled ? 'Disable window resizing' : 'Enable window resizing');
-            btn.title = enabled ? 'Disable window resizing' : 'Enable window resizing';
+            btn.title = i18n.t(enabled ? 'ai_chat_resize_off' : 'ai_chat_resize_on');
+            btn.setAttribute('aria-label', btn.title);
         }
     }
 
@@ -314,10 +314,11 @@
         fab.id = 'aiChatFab';
         fab.className = 'ai-chat-fab';
         fab.innerHTML = '<span class="ai-chat-fab-icon">\u{1F916}</span>';
-        fab.title = 'AI Assistant';
+        fab.title = i18n.t('ai_chat_title');
         fab.addEventListener('click', toggleChat);
 
         // Panel
+        const word = key => escapeHtml(i18n.t(key)).replace(/"/g, '&quot;');
         const panel = document.createElement('div');
         panel.id = 'aiChatPanel';
         panel.className = 'ai-chat-panel';
@@ -329,7 +330,7 @@
                     <span class="ai-chat-header-title">EClawbot AI</span>
                 </div>
                 <div class="ai-chat-header-right">
-                    <button class="ai-chat-resize-toggle-btn" type="button" aria-pressed="true" title="Disable window resizing" aria-label="Disable window resizing">
+                    <button class="ai-chat-resize-toggle-btn" type="button" aria-pressed="true" title="${word('ai_chat_resize_off')}" aria-label="${word('ai_chat_resize_off')}">
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <path d="M15 3h6v6"></path>
                             <path d="M21 3l-7 7"></path>
@@ -337,8 +338,8 @@
                             <path d="M3 21l7-7"></path>
                         </svg>
                     </button>
-                    <button class="ai-chat-clear-btn" title="Clear history">\u{1F5D1}\uFE0F</button>
-                    <button class="ai-chat-close-btn" title="Close">&times;</button>
+                    <button class="ai-chat-clear-btn" title="${word('ai_chat_clear')}">\u{1F5D1}\uFE0F</button>
+                    <button class="ai-chat-close-btn" title="${word('sc_close')}">&times;</button>
                 </div>
             </div>
             <div class="ai-chat-messages" id="aiChatMessages"></div>
@@ -346,21 +347,21 @@
             <div class="ai-chat-img-preview" id="aiChatImagePreview" style="display:none"></div>
             <div class="ai-chat-input-area">
                 <input type="file" id="aiChatFileInput" accept="image/*" multiple style="display:none">
-                <button class="ai-chat-attach-btn" id="aiChatAttach" title="Attach image">
+                <button class="ai-chat-attach-btn" id="aiChatAttach" title="${word('ai_chat_attach')}">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
                     </svg>
                 </button>
                 <textarea id="aiChatInput" class="ai-chat-input" rows="1"
-                          placeholder="${escapeHtml(i18n.t('ai_chat_placeholder')).replace(/"/g, '&quot;')}" maxlength="2000"></textarea>
-                <button id="aiChatSend" class="ai-chat-send-btn" aria-label="Send message" disabled>
+                          placeholder="${word('ai_chat_placeholder')}" maxlength="2000"></textarea>
+                <button id="aiChatSend" class="ai-chat-send-btn" aria-label="${word('chat_btn_send')}" disabled>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="22" y1="2" x2="11" y2="13"></line>
                         <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
                     </svg>
                 </button>
             </div>
-            <div class="ai-chat-resize-grip" role="separator" aria-orientation="vertical" aria-label="Resize chat window" title="Drag to resize" tabindex="0"></div>`;
+            <div class="ai-chat-resize-grip" role="separator" aria-orientation="vertical" aria-label="${word('ai_chat_resize')}" title="${word('ai_chat_resize')}" tabindex="0"></div>`;
 
         // Inject CSS for image features
         const style = document.createElement('style');

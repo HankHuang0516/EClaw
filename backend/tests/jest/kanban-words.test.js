@@ -84,3 +84,12 @@ test('on a phone the last buttons of a card end beside the helper button, and a 
     expect(page).toMatch(/body\.app-webview:has\(\.ai-chat-fab\) \.kb-move-bar \{ padding-right:88px; \}/);
     expect(page).toMatch(/\.kb-new-overlay \{[^}]*overflow-y:auto/);
 });
+
+test('the helper window beside the board has no English of its own', () => {
+    const widget = fs.readFileSync(path.join(__dirname, '../../public/portal/shared/ai-chat.js'), 'utf8');
+    expect(widget.match(/(?:title|aria-label|placeholder)="[A-Za-z][^"]*"/g)).toBeNull();
+    expect(widget.match(/\.title = '|setAttribute\('aria-label', (?:'|enabled)/g)).toBeNull();
+    const used = [...widget.matchAll(/word\('([a-z_]+)'\)/g)].map(m => m[1]);
+    expect(used.length).toBeGreaterThan(6);
+    for (const key of [...used, 'ai_chat_title', 'ai_chat_resize_on']) expect(LANGUAGES.filter(l => !TRANSLATIONS[l][key])).toEqual([]);
+});

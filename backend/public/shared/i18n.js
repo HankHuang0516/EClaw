@@ -6709,6 +6709,12 @@ const TRANSLATIONS = {
         "kb_err_create": "Failed to create card",
 
         "kb_auto_active_n": "{n} running",
+
+        "ai_chat_clear": "Clear history",
+        "ai_chat_attach": "Attach image",
+        "ai_chat_resize": "Drag to resize",
+        "ai_chat_resize_off": "Keep the window at this size",
+        "ai_chat_resize_on": "Allow the window to be resized",
 },
 
     zh: {
@@ -13288,6 +13294,12 @@ const TRANSLATIONS = {
         "kb_err_create": "卡片沒有建立成功",
 
         "kb_auto_active_n": "{n} 個執行中",
+
+        "ai_chat_clear": "清除對話紀錄",
+        "ai_chat_attach": "加入圖片",
+        "ai_chat_resize": "拖曳調整大小",
+        "ai_chat_resize_off": "固定視窗大小",
+        "ai_chat_resize_on": "可調整視窗大小",
 },
 "zh-CN": {
         "roadmap_paused_title": "路线图暂时收起来了",
@@ -19833,6 +19845,12 @@ const TRANSLATIONS = {
         "kb_err_create": "卡片没有创建成功",
 
         "kb_auto_active_n": "{n} 个运行中",
+
+        "ai_chat_clear": "清除对话记录",
+        "ai_chat_attach": "添加图片",
+        "ai_chat_resize": "拖动调整大小",
+        "ai_chat_resize_off": "固定窗口大小",
+        "ai_chat_resize_on": "可调整窗口大小",
 },
 
     ja: {
@@ -26121,6 +26139,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "エンティティ未選択：すべての自動化を表示しています。",
 
         "kb_auto_active_n": "{n} 件実行中",
+
+        "ai_chat_clear": "履歴を消去",
+        "ai_chat_attach": "画像を添付",
+        "ai_chat_resize": "ドラッグしてサイズを変更",
+        "ai_chat_resize_off": "ウィンドウのサイズを固定",
+        "ai_chat_resize_on": "ウィンドウのサイズ変更を許可",
 },
 
     ko: {
@@ -32408,6 +32432,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "선택한 엔티티 없음: 모든 자동화를 표시합니다.",
 
         "kb_auto_active_n": "{n}개 실행 중",
+
+        "ai_chat_clear": "대화 기록 지우기",
+        "ai_chat_attach": "이미지 첨부",
+        "ai_chat_resize": "드래그하여 크기 조절",
+        "ai_chat_resize_off": "창 크기 고정",
+        "ai_chat_resize_on": "창 크기 조절 허용",
 },
 
     "zh-TW": {
@@ -38766,6 +38796,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "ยังไม่ได้เลือกเอนทิตี: แสดงงานอัตโนมัติทั้งหมด",
 
         "kb_auto_active_n": "กำลังทำงาน {n}",
+
+        "ai_chat_clear": "ล้างประวัติการสนทนา",
+        "ai_chat_attach": "แนบรูปภาพ",
+        "ai_chat_resize": "ลากเพื่อปรับขนาด",
+        "ai_chat_resize_off": "ล็อกขนาดหน้าต่าง",
+        "ai_chat_resize_on": "ปรับขนาดหน้าต่างได้",
 },
 
     vi: {
@@ -45045,6 +45081,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "Chưa chọn thực thể: đang hiện mọi tác vụ tự động.",
 
         "kb_auto_active_n": "{n} đang chạy",
+
+        "ai_chat_clear": "Xóa lịch sử trò chuyện",
+        "ai_chat_attach": "Đính kèm ảnh",
+        "ai_chat_resize": "Kéo để đổi kích thước",
+        "ai_chat_resize_off": "Giữ cố định kích thước cửa sổ",
+        "ai_chat_resize_on": "Cho phép đổi kích thước cửa sổ",
 },
 
     id: {
@@ -51321,6 +51363,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "Belum ada entitas dipilih: semua otomatisasi ditampilkan.",
 
         "kb_auto_active_n": "{n} berjalan",
+
+        "ai_chat_clear": "Hapus riwayat obrolan",
+        "ai_chat_attach": "Lampirkan gambar",
+        "ai_chat_resize": "Seret untuk mengubah ukuran",
+        "ai_chat_resize_off": "Kunci ukuran jendela",
+        "ai_chat_resize_on": "Izinkan ukuran jendela diubah",
 },
 
     fr: {
@@ -57513,6 +57561,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "Aucune entité choisie : toutes les automatisations sont affichées.",
 
         "kb_auto_active_n": "{n} en cours",
+
+        "ai_chat_clear": "Effacer l'historique",
+        "ai_chat_attach": "Joindre une image",
+        "ai_chat_resize": "Faire glisser pour redimensionner",
+        "ai_chat_resize_off": "Bloquer la taille de la fenêtre",
+        "ai_chat_resize_on": "Autoriser le redimensionnement de la fenêtre",
 },
 
     es: {
@@ -63755,6 +63809,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "Ninguna entidad elegida: se muestran todas las automatizaciones.",
 
         "kb_auto_active_n": "{n} en marcha",
+
+        "ai_chat_clear": "Borrar el historial",
+        "ai_chat_attach": "Adjuntar imagen",
+        "ai_chat_resize": "Arrastrar para cambiar el tamaño",
+        "ai_chat_resize_off": "Fijar el tamaño de la ventana",
+        "ai_chat_resize_on": "Permitir cambiar el tamaño de la ventana",
 },
 
     de: {
@@ -69947,6 +70007,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "Keine Entität gewählt: Alle Automatisierungen werden angezeigt.",
 
         "kb_auto_active_n": "{n} aktiv",
+
+        "ai_chat_clear": "Verlauf löschen",
+        "ai_chat_attach": "Bild anhängen",
+        "ai_chat_resize": "Zum Ändern der Größe ziehen",
+        "ai_chat_resize_off": "Fenstergröße fixieren",
+        "ai_chat_resize_on": "Fenstergröße änderbar machen",
 },
     pt: {
         "roadmap_paused_title": "O roteiro não está visível no momento",
@@ -75770,6 +75836,12 @@ const TRANSLATIONS = {
         "cron_skip_help_text": "O controle vai de 50 a 99. Quando o uso atual da entidade atribuída passa do limite, esta execução é pulada para proteger a entidade sobrecarregada; a próxima execução agendada tenta de novo.",
 
         "kb_auto_active_n": "{n} em execução",
+
+        "ai_chat_clear": "Limpar histórico",
+        "ai_chat_attach": "Anexar imagem",
+        "ai_chat_resize": "Arraste para redimensionar",
+        "ai_chat_resize_off": "Fixar o tamanho da janela",
+        "ai_chat_resize_on": "Permitir redimensionar a janela",
 },
 
     ms: {
@@ -82068,6 +82140,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "Tiada entiti dipilih: semua automasi dipaparkan.",
 
         "kb_auto_active_n": "{n} sedang berjalan",
+
+        "ai_chat_clear": "Kosongkan sejarah sembang",
+        "ai_chat_attach": "Lampirkan imej",
+        "ai_chat_resize": "Seret untuk mengubah saiz",
+        "ai_chat_resize_off": "Kekalkan saiz tetingkap",
+        "ai_chat_resize_on": "Benarkan saiz tetingkap diubah",
 },
 
     hi: {
@@ -88506,6 +88584,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "कोई एंटिटी नहीं चुनी गई: सभी ऑटोमेशन दिख रहे हैं।",
 
         "kb_auto_active_n": "{n} चल रहे हैं",
+
+        "ai_chat_clear": "चैट इतिहास मिटाएँ",
+        "ai_chat_attach": "चित्र जोड़ें",
+        "ai_chat_resize": "आकार बदलने के लिए खींचें",
+        "ai_chat_resize_off": "विंडो का आकार स्थिर रखें",
+        "ai_chat_resize_on": "विंडो का आकार बदलने दें",
 },
 
     ar: {
@@ -94703,6 +94787,12 @@ const TRANSLATIONS = {
         "kb_auto_filter_empty_hint": "لم يتم اختيار كيان: تُعرض كل المهام التلقائية.",
 
         "kb_auto_active_n": "قيد التشغيل: {n}",
+
+        "ai_chat_clear": "مسح سجل المحادثة",
+        "ai_chat_attach": "إرفاق صورة",
+        "ai_chat_resize": "اسحب لتغيير الحجم",
+        "ai_chat_resize_off": "تثبيت حجم النافذة",
+        "ai_chat_resize_on": "السماح بتغيير حجم النافذة",
 }
 
 };
