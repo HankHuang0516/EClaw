@@ -426,3 +426,5 @@ describe('#1037 device routing and icon contrast', () => {
     expect(css).toContain('filter: invert(1)');
   });
 });
+
+// #1037 CI rerun marker
