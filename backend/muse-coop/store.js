@@ -1,11 +1,12 @@
 // Muse 共好圈 (unofficial) ledger persistence — one action = one DB transaction.
 // No shared mutable coop in memory. env explicitly test|prod.
 const { createCoop } = require('./points');
+const accounts = require('./accounts');
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS muse_coop_state(env text PRIMARY KEY, state jsonb NOT NULL, version bigint NOT NULL, updated_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS muse_coop_entries(env text NOT NULL, entry_id bigint NOT NULL, member_id text NOT NULL, type text NOT NULL, delta int NOT NULL, idempotency_key text NOT NULL, payload jsonb NOT NULL, PRIMARY KEY(env,entry_id), UNIQUE(env,idempotency_key));
 CREATE TABLE IF NOT EXISTS muse_coop_audit(id bigserial PRIMARY KEY, env text NOT NULL, action text NOT NULL, actor text, reason text, source_id text, at timestamptz DEFAULT now());
-CREATE TABLE IF NOT EXISTS muse_coop_meta(env text PRIMARY KEY, data jsonb NOT NULL);`;
+CREATE TABLE IF NOT EXISTS muse_coop_meta(env text PRIMARY KEY, data jsonb NOT NULL);${accounts.SCHEMA}`;
 function idempotencyKey(e){
   if(e.type==='grant'&&e.reason==='join')return `join:${e.memberId}`;
   if(e.type==='grant'&&e.reason==='monthly')return `monthly:${e.memberId}:${e.period}`;
@@ -36,7 +37,8 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     const w=rows[0]?rows[0].data:emptyWorld();
     return{memberMeta:w.memberMeta||{},assignments:w.assignments||{},diffReports:w.diffReports||[]};
   }
-  async function withCoop(actor,action,fn,{reason=null,sourceId=null}={}){
+  // load／persist（規章 v13 帳號登記）：同一把鎖、同一筆交易裡，先讀這次要用的列給 fn，fn 過了再寫；任何一步失敗整筆退回。
+  async function withCoop(actor,action,fn,{reason=null,sourceId=null,load=null,persist=null}={}){
     const client=await pool.connect();let released=false;let coopRef=null;
     try{
       await client.query('BEGIN');
@@ -45,8 +47,8 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
       const coop=createCoop(cur.rows[0]?JSON.stringify(cur.rows[0].state):undefined,config);coopRef=coop;
       await assertMirror(client,coop);
       await client.query('SAVEPOINT before_fn');
-      const world=await loadWorld(client);
-      let result;try{result=fn(coop,world);}catch(fnErr){
+      const world=await loadWorld(client);const loaded=load?await load(client,env):null;
+      let result;try{result=fn(coop,world,loaded);}catch(fnErr){
         if(/insufficient balance to reverse/.test(fnErr.message)&&cur.rows[0]){
           await client.query('ROLLBACK TO SAVEPOINT before_fn');
           const st=cur.rows[0].state;const cand=JSON.parse(coop.serialize());
@@ -68,6 +70,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
         [env,frozen,ver]);
       await client.query('INSERT INTO muse_coop_meta(env,data) VALUES($1,$2) ON CONFLICT(env) DO UPDATE SET data=EXCLUDED.data',[env,JSON.stringify(world)]);
       await client.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,action,actor,reason,sourceId]);
+      if(persist)await persist(client,env,result);
       await client.query('COMMIT');
       return result;
     }catch(e){
@@ -133,6 +136,7 @@ async function createStore(a,b){const{pool,env,config,policy}=a&&a.query?{pool:a
     },{reason:period,sourceId:period});}
     catch(e){await pool.query('INSERT INTO muse_coop_audit(env,action,actor,reason,source_id) VALUES($1,$2,$3,$4,$5)',[env,'monthly_grant_failed',actor,e.message,period]);throw e;}
   }
-  return{withCoop,readCoop,readonlyView,runMonthly,env};
+  return{withCoop,readCoop,readonlyView,runMonthly,env,
+    listAccounts:f=>accounts.listAccounts(pool,env,f),listFeedbackChecks:f=>accounts.listChecks(pool,env,f)};
 }
 module.exports={createStore,SCHEMA,idempotencyKey};

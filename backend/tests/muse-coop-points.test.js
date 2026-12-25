@@ -38,10 +38,10 @@ t('6 fewer than 3 reviewers queued, filled later',()=>{const c=createCoop(null,{
 t('7 reconcile mismatch halts approvals',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');seed(c,'a',3);
   c._tamperDisplayBalance('a',99);const rec=c.reconcile();
   assert.strictEqual(rec.ok,false);assert.strictEqual(c.submit({memberId:'a',workId:'w1'}).status,'rejected_reconcile');});
-t('8 self/canned flagged, mutual flagged, appeal',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.addMember('b');c.registerWork('w1','a');
+t('8 self flagged, short text is not a reason to refuse (rules v13), mutual flagged, appeal',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.addMember('b');c.registerWork('w1','a');
   assert.match(c.submitFeedback({memberId:'a',workId:'w1',commentId:'s1',text:'自己寫得很好，內容完整節奏佳。'}).reason,/self/);
   c.registerWork('w2','b');
-  assert.match(c.submitFeedback({memberId:'a',workId:'w2',commentId:'s2',text:'讚'}).reason,/canned/);
+  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w2',commentId:'s2',text:'讚'}).status,'pending');
   for(let i=0;i<3;i++){earn(c,'a','wb'+i,'ab'+i,'b');earn(c,'b','wa'+i,'ba'+i,'a');}
   const f=c.flags().find(x=>x.kind==='mutual');assert.ok(f);
   assert.strictEqual(c.appeal(f.id,f.memberId,'fake appeal').status,'appeal_pending');});
@@ -94,10 +94,10 @@ t('R11 missing ids / unknown work rejected',()=>{const c=createCoop(null,{joinPo
 t('R12 fake authorId cannot self-review (registry wins)',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.registerWork('w1','a');
   const r=c.submitFeedback({memberId:'a',workId:'w1',commentId:'x1',authorId:'someone-else',text:'具體回饋，指出節奏與字幕細節。'});
   assert.strictEqual(r.reason,'self_review');});
-t('R13 repeated canned phrase flagged, no points',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.registerWork('w1','b');c.registerWork('w2','b');
-  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w1',commentId:'x1',text:'好棒好棒好棒好棒好棒好棒'}).reason,'canned');
-  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w2',commentId:'x2',text:'好棒好棒好棒好棒好棒好棒'}).reason,'canned');
-  assert.strictEqual(c.balance('a').available,0);assert.ok(c.flags().filter(f=>f.kind==='canned').length>=2);});
+t('R13 wording is never judged, but no points before approval (rules v13)',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.registerWork('w1','b');c.registerWork('w2','b');
+  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w1',commentId:'x1',text:'好棒好棒好棒好棒好棒好棒'}).status,'pending');
+  assert.strictEqual(c.submitFeedback({memberId:'a',workId:'w2',commentId:'x2',text:'好棒好棒好棒好棒好棒好棒'}).status,'pending');
+  assert.strictEqual(c.balance('a').available,0);assert.deepStrictEqual(c.flags(),[]);});
 t('R14 points only after approval; pending in member view',()=>{const c=createCoop(null,{joinPoints:0,monthlyPoints:0,submissionCost:3,feedbackPoints:1});c.addMember('a');c.registerWork('w1','b');
   c.submitFeedback({memberId:'a',workId:'w1',commentId:'x1',text:'具體回饋，指出開頭三秒的畫面問題。'});
   assert.strictEqual(c.balance('a').available,0);

@@ -8,11 +8,15 @@
 // Hank 2026-12-24 15:01：投稿 muse-1 看過（記時間理由）即可刊出扣 10，
 // 不再等三位回饋；總表顯示 muse-1 看過時間與理由，不顯示三位進度。
 // 邊界：不建社團/不加入/不收費/不註冊金流/不對外發文/不新增憑證；測試假資料。
+// 規章 v13（2026-12-25）：回饋要給點，一定要附核對憑據（muse-coop/accounts.js）——作品底下的帳號、
+// 留言原文、截圖指紋。三條會給回饋點數的路（POST /feedback、/feedback/:id/approve、/backfill）走同一套核對。
+// 平台帳號、留言原文、截圖指紋只有 muse-1、值班、Mac、Hank 看得到，不進公開總榜。
 
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 const { authorize, ROLES } = require('./aihankapps-coop-admin938');
 const { aggregateInternal, aggregatePublic, TRUSTED_SOURCE } = require('./aihankapps-coop-leaderboard945');
+const accounts = require('./muse-coop/accounts');
 
 const HEADERS = Object.freeze({ 'Cache-Control': 'private, no-store', 'Content-Type': 'application/json' });
 const isId = (v) => typeof v === 'string' && v.length > 0;
@@ -83,7 +87,8 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
   if (!store || typeof store.withCoop !== 'function' || typeof store.readCoop !== 'function')
     throw new Error('COOP_STORE_NOT_READY');
   const ok = (body, status = 200) => ({ status, headers: HEADERS, body: { success: true, ...body } });
-  const err = (status, error) => ({ status, headers: HEADERS, body: { success: false, error } });
+  const err = (status, error, detail) => ({ status, headers: HEADERS, body: { success: false, error,
+    ...(accounts.MESSAGES[error] ? { message: accounts.MESSAGES[error] + (detail || '') } : {}) } });
 
   // 拒絕稽核持久化：withCoop 空變更＋稽核列同交易；失敗回 503 不假裝留痕
   async function deny(identity, action, reason) {
@@ -185,16 +190,18 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
   // 不足額沖銷的停核由 #953 store 在交易內持久化後才拋出，
   // 交易外再翻成 409，不得先 catch 改拋 business_reject 害停核遺失。
   async function mutate(identity, action, audit, fn) {
-    const { reason = null, sourceId = null } = audit || {};
+    const { reason = null, sourceId = null, load = null, persist = null } = audit || {};
     let out;
     try {
-      out = await store.withCoop(identity.id, action, (coop, world) => {
-        const r = fn(coop, world);
+      out = await store.withCoop(identity.id, action, (coop, world, loaded) => {
+        const r = fn(coop, world, loaded);
         if (r && r.status >= 400) { const e = new Error('business_reject'); e.out = r; throw e; }
         return r;
-      }, { reason, sourceId });
+      }, { reason, sourceId, load, persist });
     } catch (e) {
       if (e && e.out) return e.out;
+      const taken = accounts.codeOfDbError(e); // 資料庫唯一限制擋下來的，照樣講得出原因
+      if (taken) return err(409, taken);
       if (e && /insufficient balance to reverse/.test(e.message))
         return { ...err(409, 'insufficient_balance_halted'), body: {
           success: false, error: 'insufficient_balance_halted', halted: true } };
@@ -212,7 +219,31 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
     } catch (_) { return null; }
   };
 
-  async function handle({ identity, method, path, body } = {}) {
+  // 給回饋點數一定經過這裡：核對憑據 → 登記帳號 → 記核對紀錄，跟 +3 同一筆交易。
+  // key＝{ commentId, memberId, workId, occurredAt, sourceUrl }
+  function verifiedFeedback(identity, evidence, key) {
+    let plan = null;
+    return {
+      load: async (client, env) => ({
+        accounts: await accounts.loadAccounts(client, env, evidence.platform, [evidence.account, evidence.previousAccount]),
+        checks: await accounts.loadChecks(client, env, { ...key, screenshot: evidence.screenshot }),
+      }),
+      check: (coop, loaded) => {
+        const r = accounts.checkFeedback(coop, loaded, { ...key, evidence });
+        if (r.error) return err(409, r.error);
+        plan = r.duplicate ? null : r.plan;
+        return null;
+      },
+      persist: async (client, env) => {
+        if (!plan) return;
+        await accounts.applyAccount(client, env, plan, { memberId: key.memberId, platform: evidence.platform,
+          account: evidence.account, by: identity.id, basis: key.commentId });
+        await accounts.saveCheck(client, env, { ...key, evidence, by: identity.id });
+      },
+    };
+  }
+
+  async function handle({ identity, method, path, body, query } = {}) {
     const seg = String(path || '').split('/').filter(Boolean);
     if (method !== 'GET' && method !== 'POST') return deny(identity, `${method} ${path}`, 'no_mutation_route');
     const can = (action, resource) => authorize(identity, action, resource).ok;
@@ -249,6 +280,24 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
         return ok({ member: { ...row, queue: v.queue, pendingFeedback: v.pendingFeedback,
           entries: ledgerRows(coop, world).filter(e => e.memberId === seg[1]) } });
       }
+      if (path === '/accounts' || path === '/feedback-checks') {
+        if (!can('view_accounts')) return deny(identity, 'view_accounts', 'forbidden');
+        const q = query || {};
+        const one = (v) => (isId(v) ? v.trim().slice(0, 200) : null);
+        const nameOf = (id) => (world.memberMeta[id] || {}).displayName || id;
+        try {
+          if (path === '/feedback-checks') {
+            const rows = await store.listFeedbackChecks({ memberId: one(q.memberId), workId: one(q.workId) });
+            return ok({ checks: rows.map(r => ({ ...r, displayName: nameOf(r.memberId) })) });
+          }
+          const platform = isId(q.platform) ? accounts.normalizePlatform(q.platform) : null;
+          const account = isId(q.account) ? accounts.normalizeAccount(q.account) : null;
+          if (isId(q.platform) && !platform) return err(400, 'platform_invalid');
+          if (isId(q.account) && !account) return err(400, 'account_invalid');
+          const rows = await store.listAccounts({ memberId: one(q.memberId), platform, account });
+          return ok({ accounts: rows.map(r => ({ ...r, displayName: nameOf(r.memberId) })) });
+        } catch (e) { return err(503, 'COOP_UNAVAILABLE'); }
+      }
       if (path === '/pending') {
         const mine = identity && identity.role === ROLES.REVIEWER;
         let pending = pendingFeedback(coop, world);
@@ -268,10 +317,22 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
 
     // POST
     if (seg[0] === 'feedback' && seg[2] === 'approve') {
+      if (!identity || ![ROLES.REVIEWER, ROLES.HANK].includes(identity.role)) return deny(identity, 'approve', 'forbidden');
+      const ev = accounts.parseEvidence(body || {});
+      if (ev.error) return err(ev.status || 400, ev.error, ev.detail);
+      const sourceUrl = (body && isId(body.sourceUrl) && body.sourceUrl.slice(0, 500)) || null;
+      if (!sourceUrl) return err(400, 'source_url_and_occurred_at_required');
+      let waiting;
+      try {
+        const { coop, world } = await store.readCoop();
+        waiting = pendingFeedback(coop, world).find(f => f.commentId === seg[1]) || {};
+      } catch (e) { return err(503, 'COOP_UNAVAILABLE'); }
+      const verify = verifiedFeedback(identity, ev.value, { commentId: seg[1], memberId: waiting.memberId || null,
+        workId: waiting.workId || null, occurredAt: new Date(now()).toISOString(), sourceUrl });
       return mutate(identity, 'approve_feedback',
         { reason: (body && isId(body.reason) && body.reason.slice(0, 200)) || '合格回饋核准',
-          sourceId: (body && isId(body.sourceUrl) && body.sourceUrl.slice(0, 500)) || seg[1] },
-        (coop, world) => {
+          sourceId: sourceUrl, load: verify.load, persist: verify.persist },
+        (coop, world, loaded) => {
         const task = pendingFeedback(coop, world).find(f => f.commentId === seg[1]);
         const assigned = task && (task.assignedReviewerId
           || (identity.role === ROLES.HANK ? identity.id : null));
@@ -281,6 +342,8 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
         // 未刊出/已退回稿拒加回饋點（Dot 必修3）
         if (!task || submissionStatus(coop, task.workId) !== 'approved')
           return err(409, 'work_not_published');
+        const bad = verify.check(coop, loaded);
+        if (bad) return bad;
         const res = coop.approveFeedback(seg[1], identity.id, isId(body && body.reason) ? body.reason.slice(0, 200) : null);
         if (!res.ok) return err(409, res.reason);
         return ok({});
@@ -323,6 +386,41 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
           return ok({ entry: { id: row.id, type: row.type, delta: row.delta } });
         });
     }
+    if (path === '/accounts/rename' || path === '/accounts/status') {
+      if (!can('manage_accounts')) return deny(identity, 'manage_accounts', 'forbidden');
+      const b = body || {};
+      const platform = accounts.normalizePlatform(b.platform);
+      if (!platform) return err(400, 'platform_invalid');
+      if (!isId(b.reason) || !b.reason.trim()) return err(400, 'reason_required');
+      const reason = b.reason.trim().slice(0, 200);
+      if (path === '/accounts/rename') {
+        const from = accounts.normalizeAccount(b.from), to = accounts.normalizeAccount(b.to);
+        if (!from || !to || from === to) return err(400, 'account_invalid');
+        if (!isId(b.memberId)) return err(400, 'member_required');
+        let plan = null;
+        return mutate(identity, 'rename_account', { reason, sourceId: `${platform}:${from}->${to}`,
+          load: (client, env) => accounts.loadAccounts(client, env, platform, [from, to]),
+          persist: (client, env) => accounts.applyAccount(client, env, plan, { memberId: b.memberId, platform, account: to, by: identity.id, basis: reason }) },
+        (coop, world, rows) => {
+          const r = accounts.planAccount(rows, { memberId: b.memberId, platform, account: to, previousAccount: from });
+          if (r.error) return err(409, r.error);
+          plan = r.plan;
+          return ok({ platform, from, to });
+        });
+      }
+      const account = accounts.normalizeAccount(b.account);
+      if (!account) return err(400, 'account_invalid');
+      if (!['active', 'disabled'].includes(b.status)) return err(400, 'status_invalid');
+      return mutate(identity, 'account_status', { reason, sourceId: `${platform}:${account}=${b.status}`,
+        load: (client, env) => accounts.loadAccounts(client, env, platform, [account]),
+        persist: (client, env) => client.query('UPDATE muse_coop_accounts SET status=$4,updated_at=now(),updated_by=$5 WHERE env=$1 AND platform=$2 AND account=$3',
+          [env, platform, account, b.status, identity.id]) },
+      (coop, world, rows) => {
+        if (!rows.length) return err(404, 'account_not_found');
+        if (rows[0].status === 'renamed') return err(409, 'account_renamed');
+        return ok({ platform, account, status: b.status, statusText: accounts.STATUS_TEXT[b.status] });
+      });
+    }
     if (path === '/diff-reports') {
       if (!can('write_audit_diff')) return deny(identity, 'write_audit_diff', 'forbidden');
       const note = body && typeof body.note === 'string' ? body.note.slice(0, 1000) : '';
@@ -333,11 +431,14 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
         return ok({}, 201);
       });
     }
-    if (path === '/backfill') {
+    // 規章 v13：muse-1 核對完一則回饋就打 POST /feedback（欄位說明在 muse-coop/README.md），
+    // 跟補登走同一條路，差別只在不用自己帶 kind 和 approved。
+    const award = path === '/feedback';
+    if (path === '/backfill' || award) {
       // muse-1 手記補登：入會/投稿/回饋逐筆、不重複（同交易、冪等鍵在帳本層）
       if (!identity || (identity.id !== 'muse-1' && identity.role !== ROLES.HANK))
         return deny(identity, 'backfill', 'forbidden');
-      const b = body || {};
+      const b = award ? { ...(body || {}), kind: 'feedback', approved: true } : (body || {});
       // 補登不可代造核准身分（Dot 必修3）：approved 補登只有 muse-1 本人，
       // Hank 只能補登未核准的已驗證事件，不可冒充 muse-1 核准。
       if (b.approved && identity.id !== 'muse-1')
@@ -354,11 +455,21 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
       // 合格回饋補登必記核准理由（Dot event23513 必修2），缺理由拒絕不加點
       if (b.kind === 'feedback' && b.approved && !(isId(b.reason) && b.reason.trim()))
         return err(400, 'reason_required');
-      const backfillResult = await mutate(identity, `backfill:${b.kind || ''}`,
+      // 給點的回饋一定要有核對憑據；只在社團留言的會停在這裡，0 點
+      let verify = null;
+      if (b.kind === 'feedback' && b.approved) {
+        if (!isId(b.memberId) || !isId(b.workId) || !isId(b.commentId)) return err(400, 'ids_required');
+        const ev = accounts.parseEvidence(b);
+        if (ev.error) return err(ev.status || 400, ev.error, ev.detail);
+        verify = verifiedFeedback(identity, ev.value, { commentId: b.commentId.trim(), memberId: b.memberId, workId: b.workId,
+          occurredAt: new Date(occurredMs).toISOString(), sourceUrl: b.sourceUrl.slice(0, 500) });
+      }
+      const backfillResult = await mutate(identity, award ? 'verified_feedback' : `backfill:${b.kind || ''}`,
         { reason: isId(b.reason) ? b.reason.slice(0, 200) : `backfill ${b.kind || ''}`,
           sourceId: (isId(b.sourceUrl) && b.sourceUrl.slice(0, 500))
-            || b.workId || b.commentId || b.memberId || null },
-        (coop, world) => {
+            || b.workId || b.commentId || b.memberId || null,
+          load: verify && verify.load, persist: verify && verify.persist },
+        (coop, world, loaded) => {
           world.assignments.backfillProvenance = world.assignments.backfillProvenance || {};
           const provenance = { sourceUrl: b.sourceUrl.slice(0, 500), occurredAt: b.occurredAt,
             reviewedBy: identity.id, reviewReason: isId(b.reason) ? b.reason.slice(0, 200) : null };
@@ -451,8 +562,10 @@ function createCoopAdmin949({ store, now = () => Date.now() } = {}) {
                 .find(([id]) => id === b.commentId); } catch (_) { return null; } })();
             if (prevFb && (prevFb[1].memberId !== b.memberId || prevFb[1].workId !== b.workId))
               return err(409, 'source_conflict');
+            const bad = verify && verify.check(coop, loaded);
+            if (bad) return bad;
             const f = coop.submitFeedback({ memberId: b.memberId, workId: b.workId,
-              commentId: b.commentId, text: b.text || '', at });
+              commentId: b.commentId, text: b.commentText || b.text || '', at });
             if (!f.ok && f.reason !== 'duplicate') return err(409, f.reason);
             if (b.approved) {
               const a = coop.approveFeedback(b.commentId, 'muse-1', b.reason.slice(0, 200),
@@ -553,7 +666,7 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
       if (!isReady()) return reply(res, 503, 'COOP_UNAVAILABLE');
       const { svc } = await service();
       const path = req.path === '/' ? '/summary' : req.path;
-      const out = await svc.handle({ identity, method: req.method, path, body: req.body || {} });
+      const out = await svc.handle({ identity, method: req.method, path, body: req.body || {}, query: req.query || {} });
       res.set(out.headers);
       return res.status(out.status).json(out.body);
     } catch (e) {

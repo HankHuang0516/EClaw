@@ -22,16 +22,18 @@ const ACTIONS = Object.freeze([
   'export_members',
   'manage_roles',
   'write_audit_diff',
+  'view_accounts', // 社員登記的平台帳號、每則回饋的核對紀錄（規章 v13）
+  'manage_accounts', // 帳號改名、停用
 ]);
 
 const MATRIX = Object.freeze({
   hank: Object.freeze([...ACTIONS]),
   // muse-1 日常執行：審回饋、核准指派給自己的待審任務、依審核結果加扣點；申訴只看自己相關
-  reviewer: Object.freeze(['view_ledger', 'view_appeals', 'approve', 'adjust_points']),
+  reviewer: Object.freeze(['view_ledger', 'view_appeals', 'approve', 'adjust_points', 'view_accounts', 'manage_accounts']),
   // Mac 唯讀查核：總表/流水/申訴唯讀＋寫差異；不能修改任何物件
-  mac_readonly: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff']),
+  mac_readonly: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff', 'view_accounts', 'manage_accounts']),
   // muse-11 第二層監督：唯讀監督工作狀況＋收差異追改善；不代作、不直接退回審核結果
-  supervisor: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff']),
+  supervisor: Object.freeze(['view_roster', 'view_ledger', 'view_appeals', 'write_audit_diff', 'view_accounts', 'manage_accounts']),
 });
 
 const isId = (v) => typeof v === 'string' && v.length > 0;
