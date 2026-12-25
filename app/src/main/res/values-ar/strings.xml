@@ -943,7 +943,8 @@ GPS: عند الطلب فقط، بلا تتبع في الخلفية، تُفقد
     <string name="card_no_results">لا توجد نتائج</string>
     <string name="card_no_chat_history">لا يوجد سجل دردشة</string>
     <string name="card_chat_history_failed">فشل تحميل سجل الدردشة</string>
-    <string name="feedback_photo_upload_failed">فشل رفع الصورة: %s</string>
+    <string name="feedback_photo_upload_failed">وصلتنا ملاحظاتك، لكن لم يتم إرسال الصور. اضغط على إرسال مرة أخرى لإعادة إرسال الصور.</string>
+    <string name="feedback_photo_missing">لم يتم إرسال %d صورة</string>
     <string name="wallpaper_load_entities_failed">فشل تحميل الكيانات: %s</string>    <string name="close">إغلاق</string>
     <string name="developer_section_title">المطور</string>
     <string name="ecoin_unit">عملات e</string>

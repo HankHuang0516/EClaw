@@ -203,6 +203,20 @@ describe('who may do what', () => {
             expect((await answer(job, {}, key)).status).toBe(403);
         }
     });
+    test('only the agent that took a question may answer it', async () => {
+        await boot({ ...ON, AI_HELPER_MUSE_AGENTS: 'muse-7,muse-8' });
+        const { requestId } = await submit();
+        const job = (await next(pass_('muse-8'))).body;
+        const row = async () => (await pool.query('SELECT status, leased_by, tries, rejected FROM ai_helper_muse_jobs')).rows[0];
+        for (const body of [{}, { status: 'cannot' }, { reply: 'https://example.org/x' }]) {
+            const res = await answer(job, body, pass_('muse-7'));
+            expect([res.status, res.body.error]).toEqual([409, 'lease_invalid']);
+        }
+        expect(await row()).toMatchObject({ status: 'leased', leased_by: 'muse-8', tries: 1, rejected: 0 });
+        expect((await answer(job, {}, pass_('muse-8'))).status).toBe(200);
+        expect((await answer(job, {}, pass_('muse-7'))).status).toBe(409);
+        expect((await poll(requestId)).status).toBe('completed');
+    });
     test('only the agents on the list are let in, each with its own hub passcode', async () => {
         await boot({ ...ON, AI_HELPER_MUSE_AGENTS: ' muse-7, muse-8 ,commander,dot,muse-999,' });
         for (const agent of ['muse-7', 'muse-8']) expect((await next(pass_(agent))).status).toBe(204);

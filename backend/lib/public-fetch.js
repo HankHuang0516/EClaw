@@ -7,7 +7,8 @@ const net = require('net');
 const zlib = require('zlib');
 const { ReadableStream } = require('stream/web');
 
-const MAX_REDIRECTS = 5, PAGE_BYTES = 1024 * 1024, PAGE_MS = 10_000;
+const MAX_REDIRECTS = 5, PAGE_BYTES = 1024 * 1024, PAGE_MS = 10_000, ANSWER_BYTES = 10 * PAGE_BYTES;
+const NOT_WEB = new Set(['21', '22', '23', '25', '110', '143', '465', '587', '993', '995']); // mail, ftp, ssh: fetch refuses these too
 const REDIRECT = new Set([301, 302, 303, 307, 308]), NO_BODY = new Set([204, 205, 304]);
 const UNPACK = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress };
 const NOT_PUBLIC = new net.BlockList(); // an IPv4 rule also covers the same address written as ::ffff:a.b.c.d
@@ -47,7 +48,7 @@ function create(isPublic = isPublicAddress) {
     async function walk(url, signal, send) {
         let next = new URL(url), leftHost = false, turned = false;
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            if (next.protocol !== 'http:' && next.protocol !== 'https:') throw problem('UNSUPPORTED_URL', 'Only http/https URLs supported');
+            if (!['http:', 'https:'].includes(next.protocol) || NOT_WEB.has(next.port)) throw problem('UNSUPPORTED_URL', 'Only http/https URLs supported');
             const response = await send(next.href, await before(signal, resolvePublic(next.hostname)), { leftHost, turned });
             const location = REDIRECT.has(response.status) && response.headers.get('location');
             if (!location) return response;
@@ -61,32 +62,39 @@ function create(isPublic = isPublicAddress) {
         throw problem('TOO_MANY_REDIRECTS', 'Too many redirects');
     }
 
+    /** One request, to the addresses that were checked. The errors look like those of fetch. */
+    const open = (href, addresses, { method = 'GET', headers, body, signal, maxBytes }) => new Promise((resolve, reject) => {
+        const lookup = (_, options, done) => (options.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family));
+        // Headers tidies the values up the way fetch does (a line break after a token, for one).
+        const sent = Object.fromEntries(new Headers({ 'Accept-Encoding': 'gzip, br', ...headers }));
+        (href.startsWith('https:') ? https : http).request(href, { method, headers: sent, lookup, agent: false, signal }, message => {
+            try { resolve(toResponse(message, maxBytes, signal)); } catch (error) { message.destroy(); reject(error); }
+        }).on('error', cause => reject(signal?.aborted ? signal.reason : Object.assign(new TypeError('fetch failed'), { cause })))
+            // An answer that is none (101) closes the connection without an error. After a real answer this changes nothing.
+            .on('close', () => reject(signal?.aborted ? signal.reason : new TypeError('fetch failed'))).end(body);
+    });
+
     /**
-     * Reads a page: GET, no credentials. The connection goes to the addresses that were checked. timeoutMs is for everything up to the last
-     * byte; what comes after maxBytes (unpacked) is not read.
+     * Reads a page: GET, no credentials. timeoutMs is for everything up to the last byte; what comes after maxBytes (unpacked) is not read.
      */
     function publicFetch(url, { headers = {}, timeoutMs = PAGE_MS, maxBytes = PAGE_BYTES } = {}) {
         const signal = AbortSignal.timeout(timeoutMs);
-        return walk(url, signal, (href, addresses) => new Promise((resolve, reject) => {
-            const lookup = (_, options, done) => (options.all ? done(null, addresses) : done(null, addresses[0].address, addresses[0].family));
-            (href.startsWith('https:') ? https : http).get(href, { headers: { 'Accept-Encoding': 'gzip, br', ...headers }, lookup, agent: false, signal }, message => {
-                try { resolve(toResponse(message, maxBytes, signal)); } catch (error) { message.destroy(); reject(error); }
-            }).on('error', cause => reject(signal.aborted ? signal.reason : Object.assign(new TypeError('fetch failed'), { cause })));
-        }));
+        return walk(url, signal, (href, addresses) => open(href, addresses, { headers, signal, maxBytes }));
     }
 
     /**
-     * fetch() to a bot's own server. As in fetch, a POST goes on as GET without its body after 301, 302 and 303 (a server that is done and
+     * A request to a bot's own server. As in fetch, a POST goes on as GET without its body after 301, 302 and 303 (a server that is done and
      * points at a result page) and as it was after 307 and 308; keepPost: as it was after all of them. Credential headers are for the host
      * the bot gave us; credentialsFollow hands them on to where it redirects as well.
      */
     function publicSend(url, { method = 'GET', body, headers = {}, keepPost = false, credentialsFollow = false, signal } = {}) {
         const without = (names, all) => Object.fromEntries(Object.entries(all).filter(([name]) => !names.test(name)));
-        return walk(url, signal, (href, _, { leftHost, turned }) => {
+        return walk(url, signal, (href, addresses, { leftHost, turned }) => {
             const asGet = turned && !keepPost;
             let sent = leftHost && !credentialsFollow ? without(/^(?:authorization|cookie|x-api-key|x-callback-token)$/i, headers) : headers;
             if (asGet) sent = without(/^content-/i, sent);
-            return fetch(href, { method: asGet ? 'GET' : method, body: asGet ? undefined : body, headers: sent, signal, redirect: 'manual' });
+            return open(href, addresses, { method: asGet ? 'GET' : method, body: asGet ? undefined : body, signal, maxBytes: ANSWER_BYTES,
+                headers: { Accept: '*/*', 'User-Agent': 'node', ...sent } });
         });
     }
     return { publicFetch, publicSend };
@@ -102,17 +110,20 @@ function toResponse(message, maxBytes, signal) {
     for (let i = 0; i < message.rawHeaders.length; i += 2) headers.append(message.rawHeaders[i], message.rawHeaders[i + 1]);
     const chunks = source[Symbol.asyncIterator]();
     let left = maxBytes;
-    const body = NO_BODY.has(message.statusCode) ? null : new ReadableStream({
+    // A Response takes 200 to 599 only. Some sites answer with a number of their own (999): that is a refusal without a page.
+    const status = message.statusCode, odd = status < 200 || status > 599;
+    const body = odd || NO_BODY.has(status) ? null : new ReadableStream({
         async pull(controller) {
             let part;
-            try { part = await chunks.next(); } catch (error) { close(); throw signal.aborted ? signal.reason : error; }
+            try { part = await chunks.next(); } catch (error) { close(); throw signal?.aborted ? signal.reason : error; }
             if (!part.done) controller.enqueue(new Uint8Array(part.value.subarray(0, left)));
             if (part.done || (left -= part.value.length) <= 0) { controller.close(); close(); }
         },
         cancel: close,
     }, { highWaterMark: 0 });
     if (!body) close();
-    return new Response(body, { status: message.statusCode, statusText: message.statusMessage, headers });
+    const response = new Response(body, { status: odd ? 502 : status, statusText: message.statusMessage, headers });
+    return odd ? Object.defineProperty(response, 'status', { value: status }) : response;
 }
 
 module.exports = { ...create(), create, isPublicAddress, MAX_REDIRECTS, PAGE_BYTES };

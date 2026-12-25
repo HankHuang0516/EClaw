@@ -824,7 +824,8 @@ GPS：รับตามความต้องการเท่านั้�
     <string name="card_chat_history_failed">โหลดประวัติแชทไม่สำเร็จ</string>
     <string name="search_saved_results">ผลลัพธ์ที่บันทึกไว้</string>
     <string name="search_external_results">ผลลัพธ์ภายนอก</string>
-    <string name="feedback_photo_upload_failed">อัปโหลดภาพล้มเหลว: %s</string>
+    <string name="feedback_photo_upload_failed">เราได้รับความคิดเห็นของคุณแล้ว แต่ส่งรูปภาพไม่สำเร็จ กดส่งอีกครั้งเพื่อส่งรูปภาพใหม่</string>
+    <string name="feedback_photo_missing">ส่งรูปภาพไม่สำเร็จ %d รูป</string>
     <string name="billing_google_play_loading">กำลังโหลด Google Play...</string>
     <string name="dialog_unblock_message">ปลดบล็อก %s หรือไม่？</string>
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">เพิ่ม %s ไปยังรายชื่อติดต่อของคุณ?</string>

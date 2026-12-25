@@ -824,7 +824,8 @@ GPS: 온디맨드만, 백그라운드 추적 없음, 서버 재시작 시 데이
     <string name="card_chat_history_failed">채팅 기록을 불러올 수 없습니다</string>
     <string name="search_saved_results">저장된 결과</string>
     <string name="search_external_results">외부 결과</string>
-    <string name="feedback_photo_upload_failed">사진 업로드 실패: %s</string>
+    <string name="feedback_photo_upload_failed">의견은 접수되었지만 사진은 전송되지 않았습니다. 보내기를 다시 누르면 사진만 다시 전송합니다.</string>
+    <string name="feedback_photo_missing">사진 %d장을 전송하지 못했습니다</string>
     <string name="billing_google_play_loading">Google Play 로드 중...</string>
     <string name="dialog_unblock_message">%s 차단을 해제하시겠습니까?</string>
     <string name="billing_subscription_unavailable">無法取得訂閱方案，請稍後再試</string>    <string name="dialog_add_friend_message">%s을(를) 연락처에 추가하시겠습니까?</string>

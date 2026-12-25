@@ -93,6 +93,16 @@ describe('pictures', () => {
         expect(mayAddPhotos(reference, report, 'other key', 1000)).toBe(false);
         expect(mayAddPhotos(reference, null, 'key', 1000)).toBe(false);
     });
+    test('pictures that could not be stored are not reported as received', async () => {
+        await post('/api/feedback').send(withDevice({ message: 'x' }));
+        const own = { deviceId: DEVICE, deviceSecret: SECRET };
+        feedback.saveFeedbackPhoto.mockResolvedValue(null);
+        const none = await upload(41, 'photos', own);
+        expect([none.status, none.body.success]).toEqual([503, false]);
+        feedback.saveFeedbackPhoto.mockResolvedValueOnce({ id: 1, file_name: 'x' });
+        const one = await upload(41, 'photos', own).attach('photos', PICTURE, { filename: 'second.jpg', contentType: 'image/jpeg' });
+        expect([one.status, one.body.success, one.body.count]).toEqual([200, true, 1]);
+    });
     test('a file that is not a picture is refused in the form the clients read', async () => {
         const res = await post('/api/feedback/41/photos').attach('photos', PICTURE, { filename: 'a.pdf', contentType: 'application/pdf' });
         expect([res.status, res.body.success]).toEqual([400, false]);
