@@ -20839,30 +20839,8 @@ async function sendToSession(url, token, sessionKey, message, authOpts = {}, opt
     }
 }
 
-// ── Intent Keyword Cache ───────────────────────────────────────────────────
-// Loaded from ⚙️ api-intent-keywords mission note. TTL: 5 min.
-// Format: { category: { keywords: [...], intent: "name" }, ... }
-let _intentKwCache = null;
-let _intentKwCacheAt = 0;
-const INTENT_KW_TTL = 5 * 60 * 1000;
-
-async function loadIntentKeywords(deviceId) {
-    if (_intentKwCache && Date.now() - _intentKwCacheAt < INTENT_KW_TTL) return _intentKwCache;
-    try {
-        const pool = db._getPool();
-        if (!pool) return null;
-        const res = await pool.query('SELECT notes FROM mission_dashboard WHERE device_id = $1', [deviceId]);
-        if (!res.rows[0] || !res.rows[0].notes) return null;
-        const notes = res.rows[0].notes;
-        const kwNote = Array.isArray(notes) ? notes.find(n => n.title && n.title.includes('api-intent-keywords')) : null;
-        if (!kwNote) return null;
-        _intentKwCache = JSON.parse(kwNote.content);
-        _intentKwCacheAt = Date.now();
-        return _intentKwCache;
-    } catch (e) {
-        return null;
-    }
-}
+// ── Intent keywords (per device, remembered for 5 minutes) ─────────────────
+const loadIntentKeywords = require('./intent-keywords').createIntentKeywordLoader({ getPool: () => db._getPool() });
 
 function buildIntentApiHint(intent, apiBase, deviceId, entityId, botSecret) {
     switch (intent) {

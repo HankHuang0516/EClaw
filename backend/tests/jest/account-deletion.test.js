@@ -119,7 +119,7 @@ describe('DELETE /api/auth/account', () => {
             .set('Cookie', 'eclaw_session=valid-token');
 
         expect(res.status).toBe(200);
-        expect(res.body.success).toBe(true);
+        expect(res.body).toEqual({ success: true });
 
         // Collect all SQL queries made in the transaction
         const queries = mockClientQuery.mock.calls.map(c => c[0]);
@@ -214,9 +214,9 @@ describe('DELETE /api/auth/account', () => {
 
         expect(res.status).toBe(500);
         expect(res.body.error).toMatch(/Failed to delete account/);
-        expect(res.body.debugLog).toBeDefined();
-        expect(res.body.errorDetail).toBeDefined();
-        expect(res.body.errorDetail.code).toBe('08006');
+        // The step-by-step record (email, ids, table names) stays in the server log.
+        expect(Object.keys(res.body).sort()).toEqual(['error', 'success']);
+        expect(JSON.stringify(res.body)).not.toMatch(/test@example\.com|dev-123|08006|DeleteAccount/);
     });
 
     it('skips device cleanup when user has no linked device', async () => {

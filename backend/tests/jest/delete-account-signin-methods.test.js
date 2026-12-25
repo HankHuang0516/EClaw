@@ -34,7 +34,7 @@ const pageScript = html.match(/<script>\s*(let googleClientId[\s\S]*?)<\/script>
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
 // Opens the page: every id the script asks for is a plain object.
-function openPage({ api = {}, config = { googleClientId: 'g', facebookAppId: 'f' }, android = false, typed = true } = {}) {
+function openPage({ api = {}, config = { googleClientId: 'g', facebookAppId: 'f' }, android = false, typed = true, remove = { status: 200, body: { success: true } } } = {}) {
     const elements = {};
     const el = (id) => (elements[id] = elements[id] || {
         id, value: '', textContent: '', innerHTML: '', hidden: true, disabled: false, checked: false,
@@ -50,7 +50,7 @@ function openPage({ api = {}, config = { googleClientId: 'g', facebookAppId: 'f'
         i18n: { t: (key) => key },
         requestAnimationFrame: (fn) => fn(),
         showConfirm: jest.fn().mockResolvedValue(typed),
-        fetch: jest.fn(async (url, opts) => { fetched.push([url, opts.method]); return { ok: true, json: async () => ({ success: true }) }; }),
+        fetch: jest.fn(async (url, opts) => { fetched.push([url, opts.method]); if (remove instanceof Error) throw remove; return { status: remove.status, ok: remove.status < 400, json: async () => remove.body }; }),
         apiCall: async (method, url, body, opts) => {
             calls.push({ method, url, body, opts });
             if (url === '/api/auth/oauth/config') return config;
@@ -149,6 +149,38 @@ describe('deletion page: every way to sign in on the web can also confirm a dele
             expect(page.el('signMsg').textContent).toBe('delete_account_err_no_account');
             expect(atConfirm(page)).toBe(false);
         }
+    });
+
+    test.each([
+        ['a server error', { status: 500, body: { success: false, error: 'Failed to delete account. Please try again.', debugLog: ['[DeleteAccount] USER: email=demo@example.test'] } }],
+        ['no connection', new Error('Failed to fetch')],
+    ])('when deleting fails (%s) there is one plain sentence and the support address', async (_name, remove) => {
+        const page = openPage({ remove });
+        await flush();
+        await page.context.signInWithFacebook();
+        await flush();
+        page.el('confirmCheck').checked = true;
+        await page.context.deleteAccount();
+        expect(page.el('deleteMsg').textContent).toBe('delete_account_err_delete_failed');
+        expect(page.el('deleteMsg').hidden).toBe(false);
+        expect(page.el('deleteHelp').hidden).toBe(false);
+        expect(page.el('stepDone').style.display).not.toBe('block');
+        expect(html).toMatch(/id="deleteHelp"[^>]*hidden[^>]*><a href="mailto:support@twopiggyhavefun\.uk/);
+        expect(html).not.toMatch(/debugLog|DebugLog/);
+        // Trying again starts clean.
+        page.context.cancelDelete();
+        expect(page.el('deleteHelp').hidden).toBe(true);
+    });
+
+    test('a sign-in that ran out goes back to the sign-in step and says so', async () => {
+        const page = openPage({ remove: { status: 401, body: { success: false, error: 'Session expired', reason: 'token_expired' } } });
+        await flush();
+        await page.context.signInWithFacebook();
+        await flush();
+        page.el('confirmCheck').checked = true;
+        await page.context.deleteAccount();
+        expect(page.el('stepSign').style.display).toBe('block');
+        expect(page.el('signMsg').textContent).toBe('session_expired_relogin');
     });
 
     test('says how to ask by mail when none of the three works, Apple included', () => {
