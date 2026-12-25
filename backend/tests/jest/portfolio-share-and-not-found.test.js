@@ -88,8 +88,8 @@ describe('介紹頁', () => {
     expect(page.match(/class="recovery-warning"/g)).toHaveLength(2);
     expect(page).toContain('intro-recovery.css?v=20261224');
     expect(visible(page)).not.toContain('管理員那邊');
-    expect(page).toContain('legacy/screens/lost-dog.png');
-    expect(page).not.toContain('legacy/screens/detail.png');
+    expect(page).toContain('./screens/animal-20261225.jpg');   // 臺北市大安區的狗
+    expect(page).not.toMatch(/legacy\/screens\/(?:detail|lost-dog)\.png/);
     expect(page).not.toMatch(/promo\/straymap\/(08|09|1\d)\.jpg/);
   });
   test('這樣出門：一開頭就講公車和 YouBike 只有台北市、新北市', () => {
