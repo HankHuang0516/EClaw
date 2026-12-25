@@ -408,6 +408,24 @@ describe('one agent cannot answer', () => {
         expect((await next(other)).body.prompt).toContain('第三題');
         expect((await poll(three.requestId, 'other')).response).toBeNull();
     });
+    test('two come at the same moment: the slower one gets the question that was given back, not nothing', async () => {
+        await boot(TWO);
+        await submit(); await submit({ message: '第二題' }, 'other');
+        const [fresh, back] = (await pool.query('SELECT job_id FROM ai_helper_muse_jobs ORDER BY created_at')).rows;
+        await pool.query(`UPDATE ai_helper_muse_jobs SET passed_by = 'muse-7', passed_at = $2 WHERE job_id = $1`, [back.job_id, new Date()]);
+        const real = pool.query.bind(pool);
+        let faster = false;
+        const spy = jest.spyOn(pool, 'query').mockImplementation(async (sql, values) => {
+            if (!faster && /SET status = 'leased'/.test(sql)) {
+                faster = true;
+                await real(`UPDATE ai_helper_muse_jobs SET status = 'leased', leased_by = 'muse-7', lease_until = $2 WHERE job_id = $1`, [fresh.job_id, new Date(Date.now() + 90_000)]);
+            }
+            return real(sql, values);
+        });
+        const got = await next(other);
+        spy.mockRestore();
+        expect([faster, got.status, got.body.jobId]).toEqual([true, 200, back.job_id]);
+    });
     test('two who cannot: then the person is told, and one such question is enough for the watcher', async () => {
         await boot(TWO);
         const sent = await submit();

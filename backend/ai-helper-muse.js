@@ -399,15 +399,21 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             await tick();
             const lease = crypto.randomBytes(32).toString('base64url');
             // One at a time. What another agent gave back only waits for this one to have its hands free.
-            const held = (await pool.query(`SELECT leased_by FROM ai_helper_muse_jobs WHERE status = 'leased'`)).rows;
-            const open = held.some(r => r.leased_by === req.helperAgent) ? undefined : (await pool.query(`SELECT job_id, passed_by FROM ai_helper_muse_jobs
-                WHERE status = 'queued' AND tries < ${MAX_TRIES} AND (passed_by <> $1${held.length ? '' : ' OR passed_by IS NULL'}) ORDER BY late, created_at LIMIT 1`,
-            [req.helperAgent])).rows[0];
-            // The outer status test is evaluated again after the row lock, so two callers never share a job.
-            const job = open && (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2, leased_by = $3
-                WHERE status = 'queued' AND job_id = $4 AND (passed_by IS NULL OR passed_by <> $3)
-                AND NOT EXISTS (SELECT 1 FROM ai_helper_muse_jobs b WHERE b.status = 'leased'${open.passed_by ? ' AND b.leased_by = $3' : ''}) RETURNING *`,
-            [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent, open.job_id])).rows[0];
+            const take = async () => {
+                const held = (await pool.query(`SELECT leased_by FROM ai_helper_muse_jobs WHERE status = 'leased'`)).rows;
+                const open = held.some(r => r.leased_by === req.helperAgent) ? undefined : (await pool.query(`SELECT job_id, passed_by FROM ai_helper_muse_jobs
+                    WHERE status = 'queued' AND tries < ${MAX_TRIES} AND (passed_by <> $1${held.length ? '' : ' OR passed_by IS NULL'}) ORDER BY late, created_at LIMIT 1`,
+                [req.helperAgent])).rows[0];
+                if (!open) return null;
+                // The outer status test is evaluated again after the row lock, so two callers never share a job.
+                return (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2, leased_by = $3
+                    WHERE status = 'queued' AND job_id = $4 AND (passed_by IS NULL OR passed_by <> $3)
+                    AND NOT EXISTS (SELECT 1 FROM ai_helper_muse_jobs b WHERE b.status = 'leased'${open.passed_by ? ' AND b.leased_by = $3' : ''}) RETURNING *`,
+                [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent, open.job_id])).rows[0];
+            };
+            // undefined: somebody else was faster. Look once more, there may be another one for this agent.
+            let job = await take();
+            if (job === undefined) job = await take();
             pendingCache = { at: 0 };
             if (!job) return res.status(204).end();
             if (!job.late) await progress(job.request_id, texts(job.question, job.lang).writing);
