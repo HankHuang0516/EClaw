@@ -314,6 +314,8 @@ describe('GET /api/platform-stats', () => {
     // templates {soul, rule, skill}); no device-private fields leak.
     it('credentialed call returns the documented aggregate contract', async () => {
         const did = 'platform-stats-contract-device';
+        // DATABASE_URL is set in this suite, so registering looks up the id's owner first
+        app._chatPool.query = jest.fn().mockResolvedValue({ rows: [{ account_secret: null, has_account: false, has_data: false }], rowCount: 1 });
         const dsec = 'platform-stats-contract-secret';
         await request(app).post('/api/device/register').send({
             deviceId: did, deviceSecret: dsec, entityId: 0,

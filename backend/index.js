@@ -53,6 +53,7 @@ const safeEqual = require('./safe-equal');
 const deviceSecretRotation = require('./device-secret-rotation');
 const sessionCutoff = require('./session-cutoff');
 const deviceSockets = require('./device-sockets');
+const systemAccounts = require('./system-accounts');
 const personalBorrowFlag = require('./official-personal-borrow-flag');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const { mergeDeviceVars } = require('./lib/device-vars-merge');
@@ -179,6 +180,7 @@ io.use((socket, next) => {
         if (tokenMatch) {
             try {
                 const decoded = sessionCutoff.verifySession(tokenMatch[1], JWT_SECRET_FALLBACK);
+                if (systemAccounts.isSystemIdentity(decoded.userId, decoded.deviceId)) throw new Error('system account');
                 socket.deviceId = decoded.deviceId;
                 socket.userId = decoded.userId;
                 return next();
@@ -276,7 +278,8 @@ app.use(cors({
         // Other origins: allow without credentials (Access-Control-Allow-Origin: * without Credentials header)
         cb(null, false);
     },
-    credentials: true
+    credentials: true,
+    exposedHeaders: ['X-Device-Secret-Stale', 'X-Device-Credentials']
 }));
 // Shared check for the debug namespaces: disabled in production and on every
 // Railway environment (Issue #1595). Express runs handlers in registration
@@ -344,6 +347,7 @@ app.use(express.json({
     }
 }));
 app.use(cookieParser());
+app.use(systemAccounts.rejectSystemIdentity);
 
 // Private runtimes must never reach public static serving or anonymous traffic tracking.
 const privateDemoRuntime = require('./admin-demo-runtime');
@@ -1288,15 +1292,34 @@ app.use('/api/aihankapps/stray-map/app', require('./aihankapps-stray-map-app').c
 app.use('/api/aihankapps/stray-map', require('./aihankapps-stray-map-web').createRouter({ visitorPerMinute: rateLimitDisabled() ? 0 : undefined }));
 app.use('/api', globalApiLimiter);
 
-// Tell a client that it still uses the previous device secret, so it can fetch the
-// current one through its signed-in session. The value itself is never sent here.
-app.use('/api', (req, res, next) => {
+// Two hints for a client that sent a deviceSecret. No value is ever sent here.
+//   X-Device-Secret-Stale: 1           the previous secret, still in its grace period:
+//                                      fetch the current one through the signed-in session
+//   X-Device-Credentials: invalid      refused, and neither secret matches: sign in again.
+//                                      An unknown device gets the same answer.
+app.use('/api', async (req, res, next) => {
     const from = (key) => (req.body && req.body[key]) || (req.query && req.query[key]);
-    const device = devices[from('deviceId') || req.headers['x-device-id']];
+    const deviceId = from('deviceId') || req.headers['x-device-id'];
     const provided = from('deviceSecret') || req.headers['x-device-secret'];
+    if (typeof deviceId !== 'string' || typeof provided !== 'string' || !deviceId || !provided) return next();
+
+    // The app may come back to a device that is not loaded yet; its account's secret loads it.
+    const known = !!devices[deviceId] || await deviceClaims.loadOwned(deviceId, provided);
+    if (known === null) return next(); // the lookup failed, so nothing can be said about the secret
+
+    const device = devices[deviceId];
     if (device && deviceSecretRotation.inGrace(device.deviceSecret, provided)) {
         res.setHeader('X-Device-Secret-Stale', '1');
     }
+    // Decided when the answer is sent: a first registration starts with an unknown device too.
+    const writeHead = res.writeHead;
+    res.writeHead = function (status, ...rest) {
+        const current = devices[deviceId];
+        if ([401, 403, 404].includes(status) && !(current && safeEqual.orPrevious(current.deviceSecret, provided))) {
+            res.setHeader('X-Device-Credentials', 'invalid');
+        }
+        return writeHead.call(this, status, ...rest);
+    };
     next();
 });
 
@@ -1879,6 +1902,7 @@ setInterval(async () => {
         // Only remove if no bound entities AND inactive for 7+ days,
         // OR if all entities (bound or not) inactive for 7+ days
         if (now - latestActivity > ZOMBIE_DEVICE_MAX_AGE) {
+            if (await deviceClaims.isOwned(deviceId)) continue;
             delete devices[deviceId];
             if (usePostgreSQL) await db.deleteDevice(deviceId);
             zombieRemoved++;
@@ -5114,7 +5138,7 @@ if (process.env.NODE_ENV !== 'test') {
             try {
                 const result = await rentalModule.reconcileRentalEntities(devices, {
                     generateBotSecret, generatePublicCode, publicCodeIndex,
-                    ensureOneEmptySlot, getOrCreateDevice, saveDeviceData: db.saveDeviceData,
+                    ensureOneEmptySlot, restoreDevice: deviceClaims.restoreDevice, saveDeviceData: db.saveDeviceData,
                     saveToEntityTrash,
                 });
                 console.log(`[Rental] Reconciliation done: reconciled=${result.reconciled} errors=${result.errors.length}`);
@@ -5934,7 +5958,7 @@ app.post('/api/free-bot-tos/agree', async (req, res) => {
         return res.status(400).json({ success: false, error: 'deviceId and deviceSecret required' });
     }
     const device = devices[deviceId];
-    if (!device || (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret))) {
+    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
         return res.status(403).json({ success: false, error: 'Invalid credentials' });
     }
     if (tosVersion !== gatekeeper.FREE_BOT_TOS_VERSION) {
@@ -7489,7 +7513,16 @@ function compareVersions(v1, v2) {
     return 0;
 }
 
-// Helper: Get or create device (dynamic entity system — starts with 1 slot)
+// Routes that take deviceId + deviceSecret from a request go through claimDevice.
+const deviceClaims = require('./device-claim')({
+    devices,
+    getOrCreateDevice,
+    getPool: () => (process.env.DATABASE_URL ? chatPool : null),
+});
+const DEVICE_CLAIM_BUSY = 'Server is busy, please retry in a few seconds';
+
+// Helper: Get or create device (dynamic entity system — starts with 1 slot).
+// Checks nothing: for a request, use deviceClaims.claimDevice.
 function getOrCreateDevice(deviceId, deviceSecret = null, opts = {}) {
     if (!devices[deviceId]) {
         devices[deviceId] = {
@@ -9382,7 +9415,7 @@ setInterval(() => {
  *
  * NEW: Each device now has its own 4 entity slots!
  */
-app.post('/api/device/register', deviceRegisterRateLimit, (req, res) => {
+app.post('/api/device/register', deviceRegisterRateLimit, async (req, res) => {
     const { entityId, deviceId, deviceSecret, appVersion, isTestDevice } = req.body;
 
     // Validate entityId
@@ -9401,8 +9434,13 @@ app.post('/api/device/register', deviceRegisterRateLimit, (req, res) => {
         });
     }
 
-    // Get or create device
-    const device = getOrCreateDevice(deviceId, deviceSecret, { isTestDevice: !!isTestDevice });
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret, { isTestDevice: !!isTestDevice });
+    if (!device) {
+        return res.status(status).json({
+            success: false,
+            message: status === 503 ? DEVICE_CLAIM_BUSY : 'Invalid deviceSecret for this device'
+        });
+    }
 
     // Validate entity slot exists on this device
     if (!isValidEntityId(device, eId)) {
@@ -9411,14 +9449,6 @@ app.post('/api/device/register', deviceRegisterRateLimit, (req, res) => {
             success: false,
             message: `Entity #${eId} does not exist on this device. Use POST /api/device/add-entity to create new slots.`,
             existingEntityIds: Object.keys(device.entities).map(Number)
-        });
-    }
-
-    // Verify device secret if device already exists
-    if (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(403).json({
-            success: false,
-            message: "Invalid deviceSecret for this device"
         });
     }
 
@@ -9457,7 +9487,7 @@ app.post('/api/device/register', deviceRegisterRateLimit, (req, res) => {
  * Android app polls for entity status using deviceId + secret.
  * Body: { entityId: 0-3, deviceId: "...", deviceSecret: "..." }
  */
-app.post('/api/device/status', (req, res) => {
+app.post('/api/device/status', async (req, res) => {
     const { entityId, deviceId, deviceSecret, appVersion } = req.body;
 
     const eId = parseInt(entityId);
@@ -9466,11 +9496,9 @@ app.post('/api/device/status', (req, res) => {
     }
 
     // Auto-create device if missing (e.g. after server redeploy)
-    const device = getOrCreateDevice(deviceId, deviceSecret);
-
-    // Verify device secret
-    if (device.deviceSecret && !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
-        return res.status(403).json({ success: false, message: "Unauthorized" });
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret, { accepts: safeEqual.orPrevious });
+    if (!device) {
+        return res.status(status).json({ success: false, message: status === 503 ? DEVICE_CLAIM_BUSY : 'Unauthorized' });
     }
 
     if (!isValidEntityId(device, eId)) {
@@ -18595,10 +18623,9 @@ app.post('/api/official-borrow/bind-free', async (req, res) => {
     }
 
     // Auto-create device if missing (e.g. after server redeploy)
-    const device = getOrCreateDevice(deviceId, deviceSecret);
-
-    if (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(403).json({ success: false, error: 'Invalid deviceSecret' });
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret);
+    if (!device) {
+        return res.status(status).json({ success: false, error: status === 503 ? DEVICE_CLAIM_BUSY : 'Invalid deviceSecret' });
     }
 
     if (!isValidEntityId(device, eId)) {
@@ -18807,10 +18834,9 @@ app.post('/api/official-borrow/bind-personal', async (req, res) => {
     try {
 
     // Auto-create device if missing (e.g. after server redeploy)
-    const device = getOrCreateDevice(deviceId, deviceSecret);
-
-    if (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(403).json({ success: false, error: 'Invalid deviceSecret' });
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret);
+    if (!device) {
+        return res.status(status).json({ success: false, error: status === 503 ? DEVICE_CLAIM_BUSY : 'Invalid deviceSecret' });
     }
 
     if (!isValidEntityId(device, eId)) {
@@ -19004,9 +19030,9 @@ app.post('/api/official-borrow/add-paid-slot', async (req, res) => {
         return res.status(400).json({ success: false, error: 'deviceId and deviceSecret required' });
     }
 
-    const device = getOrCreateDevice(deviceId, deviceSecret);
-    if (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(403).json({ success: false, error: 'Invalid deviceSecret' });
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret);
+    if (!device) {
+        return res.status(status).json({ success: false, error: status === 503 ? DEVICE_CLAIM_BUSY : 'Invalid deviceSecret' });
     }
 
     if (!usePostgreSQL) {
@@ -19055,10 +19081,9 @@ app.post('/api/official-borrow/unbind', async (req, res) => {
     }
 
     // Auto-create device if missing (e.g. after server redeploy)
-    const device = getOrCreateDevice(deviceId, deviceSecret);
-
-    if (device.deviceSecret && !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(403).json({ success: false, error: 'Invalid deviceSecret' });
+    const { device, status } = await deviceClaims.claimDevice(deviceId, deviceSecret);
+    if (!device) {
+        return res.status(status).json({ success: false, error: status === 503 ? DEVICE_CLAIM_BUSY : 'Invalid deviceSecret' });
     }
 
     if (!isValidEntityId(device, eId)) {
@@ -21760,7 +21785,7 @@ missionModule.setPushToBot(pushToBot);
 
 // Wire pushToBot + devices into rental module for interview probe dispatch
 if (typeof rentalModule.setInterviewDeps === 'function') {
-    rentalModule.setInterviewDeps({ pushToBot, devices, arenaModule, setInterviewCapabilities, generateBotSecret, generatePublicCode, publicCodeIndex, ensureOneEmptySlot, getOrCreateDevice, saveDeviceData: db.saveDeviceData, saveToEntityTrash, get pushToChannelCallback() { return channelModule?.pushToChannelCallback?.bind(channelModule); } });
+    rentalModule.setInterviewDeps({ pushToBot, devices, arenaModule, setInterviewCapabilities, generateBotSecret, generatePublicCode, publicCodeIndex, ensureOneEmptySlot, restoreDevice: deviceClaims.restoreDevice, saveDeviceData: db.saveDeviceData, saveToEntityTrash, get pushToChannelCallback() { return channelModule?.pushToChannelCallback?.bind(channelModule); } });
 }
 
 // NOTE: reconcileRentalEntities now runs inside the initRentalDatabase
@@ -21869,11 +21894,12 @@ app.post('/api/admin/transfer-device', async (req, res) => {
     if (!sourceDevice || !safeEqual(sourceDevice.deviceSecret, sourceDeviceSecret)) {
         return res.status(401).json({ success: false, message: "Invalid source device credentials" });
     }
-    const targetDevice = getOrCreateDevice(targetDeviceId, targetDeviceSecret);
-    if (targetDevice.deviceSecret && !safeEqual(targetDevice.deviceSecret, targetDeviceSecret)) {
-        return res.status(401).json({ success: false, message: "Invalid target device credentials" });
+    const { device: targetDevice, status } = await deviceClaims.claimDevice(targetDeviceId, targetDeviceSecret);
+    if (!targetDevice) {
+        return status === 503
+            ? res.status(503).json({ success: false, message: DEVICE_CLAIM_BUSY })
+            : res.status(401).json({ success: false, message: "Invalid target device credentials" });
     }
-    if (!targetDevice.deviceSecret) targetDevice.deviceSecret = targetDeviceSecret;
 
     const transferred = [];
     const dbMigrated = {};

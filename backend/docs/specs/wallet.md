@@ -251,11 +251,10 @@ ack-on-receipt-fetch).
 | Platform fee pool | `00000000-0000-0000-0000-000000000001` | receives 13% net of every rental token charge + every forfeit | `wallet.js:207-218` (auto-seed in `initWalletDatabase`) |
 | Insurance pool | `00000000-0000-0000-0000-000000000002` | receives 2% (of the 15% gross) for dispute / refund coverage | `wallet.js:209` |
 
-Both are seeded as virtual user_accounts rows with `password_hash =
-'SYSTEM_NO_LOGIN'` and `device_secret = 'SYSTEM_NO_LOGIN'` so the
-foreign key on `wallets.user_id` is satisfied without exposing a login
-path. **Never grant either account a real device_secret** — they must
-remain unauthenticatable.
+Both are seeded as virtual user_accounts rows so the foreign key on
+`wallets.user_id` is satisfied. Their credential columns get a new random
+value on every start, and `system-accounts.js` refuses any request that
+names them or carries a session for them.
 
 There is no "borrow shadow" wallet account in the current design; borrow
 flow ledger entries land on the borrower's own wallet (see
