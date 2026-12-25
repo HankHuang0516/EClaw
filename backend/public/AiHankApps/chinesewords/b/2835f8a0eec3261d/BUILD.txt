@@ -1,3 +1,0 @@
-source: chinesewords-web art/b-impl 2835f8a0e
-built: 2026-12-25 14:10 +0800
-release: chinesewords shared 2835f8a0e6744c9a018baeec051d93740b70fd01 2835f8a0eec3261d
