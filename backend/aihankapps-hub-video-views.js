@@ -1,12 +1,12 @@
 'use strict';
 
 // 看板 #712 (Hank #333): 兒童爆款影片逐日觀看數上中樞總覽。
-// muse-1 每日約 21:00 (Asia/Taipei) 統計 YouTube Shorts 觀看數後，用自己的
+// 負責統計的 muse（VIDEO_VIEWS_WRITERS）每日統計 YouTube Shorts 觀看數後，用自己的
 // 中樞通行碼 POST /api/aihankapps/hub/video-views 送一筆逐日統計；總覽
-// 經 /hub/data 的 videoViews 區塊顯示。數字只來自 muse-1 送入的資料，
+// 經 /hub/data 的 videoViews 區塊顯示。數字只來自他們送入的資料，
 // 這裡不產生、不推估任何觀看數：缺日就是缺資料 (null)，不補假 0；
 // 某支影片最新一日沒統計到就標「待統計」，不沿用舊數冒充最新。
-// 寫入只收 muse-1（或管理者 Hank）；格式錯、負數、編號格式不對、
+// 寫入只收 VIDEO_VIEWS_WRITERS（或管理者 Hank）；格式錯、負數、編號格式不對、
 // 連結不是 YouTube 一律擋下回 400，不寫入任何一列（整批驗證後才寫）。
 
 const express = require('express');
@@ -19,6 +19,9 @@ const CODE_RE = /^(?:[A-Z]-\d{2}|T\d{2})$/;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const YT_RE = /^https:\/\/(www\.|m\.)?youtube\.com\/(shorts\/|watch\?v=)[\w-]{6,}/;
 const MAX_VIDEOS = 500;
+// 誰可以送逐日觀看數：看板 #508 原本是 muse-1，2026-12-25 改派 muse-4。
+// 用固定名單、不查看板：卡結案或重開都不影響送數。以後再換人，改這一行。
+const VIDEO_VIEWS_WRITERS = ['muse-1', 'muse-4'];
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${TABLE} (
         day DATE NOT NULL,
@@ -194,7 +197,7 @@ async function readRows(query, since) {
                     pending_count AS "pendingCount", updated_at AS "updatedAt"
              FROM ${META_TABLE} WHERE day >= $1::date ORDER BY day`, [since])).rows;
     } catch (error) {
-        // 表還沒建（muse-1 還沒送過第一筆）不是錯誤：空狀態。
+        // 表還沒建（還沒送過第一筆）不是錯誤：空狀態。
         if (/relation "aihankapps_hub_video_views(_meta)?" does not exist/.test(error.message)) { rows = []; meta = []; }
         else throw error;
     }
@@ -223,8 +226,8 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
         if (actor) req.videoViewsIdentity = actor;
         else if (await isAdmin?.(req)) req.videoViewsIdentity = 'hank';
         else fail('VIDEO_VIEWS_UNAUTHORIZED', 401);
-        // 逐日統計只由 muse-1 送（#508 上傳與統計都是 muse-1）；管理者可代送。
-        if (req.videoViewsIdentity !== 'muse-1' && req.videoViewsIdentity !== 'hank') {
+        // 逐日統計只由名單上的 muse 送；管理者可代送。
+        if (!VIDEO_VIEWS_WRITERS.includes(req.videoViewsIdentity) && req.videoViewsIdentity !== 'hank') {
             fail('VIDEO_VIEWS_FORBIDDEN', 403);
         }
         if (!isReady()) return reply(res, 503, 'VIDEO_VIEWS_UNAVAILABLE');

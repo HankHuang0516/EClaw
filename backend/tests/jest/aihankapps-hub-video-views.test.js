@@ -2,7 +2,10 @@
 
 // 看板 #712: 兒童爆款影片逐日觀看數。驗證整批擋錯、缺日不補 0、
 // 待統計不假 0、增減只跟前一日同編號比。
+const express = require('express');
+const request = require('./helpers/local-supertest');
 const vv = require('../../aihankapps-hub-video-views');
+const mailbox = require('../../aihankapps-hub-mailbox');
 
 const good = {
     date: '2026-12-21', subscribers: 42, uploadedCount: 101, pendingCount: 44,
@@ -119,5 +122,42 @@ describe('writeDay/readRows with a fake pool (#712)', () => {
         expect(calls.filter(([sql]) => /INSERT INTO aihankapps_hub_video_views_meta/.test(sql))).toHaveLength(1);
         const missing = async () => { throw new Error('relation "aihankapps_hub_video_views" does not exist'); };
         await expect(vv.readRows(missing, '2026-12-08')).resolves.toEqual({ rows: [], meta: [] });
+    });
+});
+
+describe('誰可以送逐日觀看數（看板 #508 改派）', () => {
+    const SECRET = 'fake-only-secret-for-video-views-in-tests';
+    const setup = async () => {
+        const calls = [];
+        const pool = { query: async (sql, values) => { calls.push([sql, values]); return { rows: [] }; } };
+        const app = express(), router = express.Router();
+        vv.mount(router, { getPool: () => pool, secret: SECRET, version: '1', todayOf: () => '2026-12-21',
+            isAdmin: req => req.get('x-test-admin') === '1', log: { error() {} } });
+        app.use(router);
+        const inserts = () => calls.filter(([sql]) => /^INSERT/.test(sql.trim())).length;
+        return { client: await request(app), inserts };
+    };
+    const bearer = actor => ({ Authorization: 'Bearer ' + mailbox.passcode(SECRET, actor, '1') });
+
+    test.each(['muse-1', 'muse-4'])('%s 可以送', async actor => {
+        const { client, inserts } = await setup();
+        const res = await client.post('/video-views').set(bearer(actor)).send(good).expect(200);
+        expect(res.body).toMatchObject({ success: true, me: actor, videos: 2 });
+        expect(inserts()).toBe(3);
+    });
+    test('管理者照舊可以代送', async () => {
+        const { client } = await setup();
+        expect((await client.post('/video-views').set('x-test-admin', '1').send(good).expect(200)).body.me).toBe('hank');
+    });
+    test.each(['muse-2', 'muse-5', 'muse-14', 'muse-40', 'commander', 'console', 'dot'])('%s 送會被擋，什麼都不寫', async actor => {
+        const { client, inserts } = await setup();
+        const res = await client.post('/video-views').set(bearer(actor)).send(good).expect(403);
+        expect(res.body.error).toBe('VIDEO_VIEWS_FORBIDDEN');
+        expect(inserts()).toBe(0);
+    });
+    test('沒有通行碼回 401', async () => {
+        const { client, inserts } = await setup();
+        await client.post('/video-views').send(good).expect(401);
+        expect(inserts()).toBe(0);
     });
 });
