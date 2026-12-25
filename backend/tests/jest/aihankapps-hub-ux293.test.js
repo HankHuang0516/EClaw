@@ -57,3 +57,12 @@ describe('hub ux293 item 6 cross-device merge', () => {
     expect(m.mergeItems(Array.from({ length: 40 }, (_, i) => ({ href: '#' + i })), [])).toHaveLength(30);
   });
 });
+describe('12/25: the task list leaves out the long text of finished cards', () => {
+  const src = require('fs').readFileSync(require.resolve('../../aihankapps-hub/hub-ux293.js'), 'utf8');
+  test('search reads that text, so it loads whole cards; badges and filters use the plain list', () => {
+    expect(m.searchTasks([{ id: 9, title: 'x', requirements: '只在需求裡的字', status: 'accepted' }], '需求裡')).toHaveLength(1);
+    expect(src.match(/loadTasks\(true\)/g)).toHaveLength(1);
+    expect(src).toMatch(/function search\(\)[\s\S]{0,250}loadTasks\(true\)/);
+    expect(src).toContain("(full ? '?full=1' : '')");
+  });
+});
