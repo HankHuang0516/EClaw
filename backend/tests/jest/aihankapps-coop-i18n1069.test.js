@@ -44,6 +44,91 @@ function loadEngine() {
   return sandbox.window.CoopI18n;
 }
 
+/* Full-DOM harness for the Dot #1069 fixes: race, remembered choice,
+   cross-page lang links. Scripts are completed by hand, out of order. */
+function loadEngineFull(opts = {}) {
+  const scripts = [];
+  const byId = {};
+  let selectEl = null;
+  let domReady = null;
+  const store = new Map(Object.entries(opts.stored || {}));
+  const replaced = [];
+  function makeEl(tag) {
+    const el = {
+      tagName: String(tag).toUpperCase(), children: [], childNodes: [], attrs: {},
+      classList: { add() {}, remove() {} }, textContent: '', innerHTML: '', value: '',
+      appendChild(c) { this.children.push(c); if (c && c.id) byId[c.id] = c; return c; },
+      insertBefore(c) { this.children.push(c); if (c && c.id) byId[c.id] = c; return c; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+      hasAttribute(k) { return k in this.attrs; },
+      addEventListener() {}, remove() {}, querySelectorAll() { return []; },
+    };
+    return el;
+  }
+  const anchors = (opts.anchors || []).map((href) => {
+    const a = makeEl('a'); a.setAttribute('href', href); return a;
+  });
+  const topbar = makeEl('div');
+  const head = makeEl('head');
+  const origHeadAppend = head.appendChild.bind(head);
+  head.appendChild = (c) => { if (c.tagName === 'SCRIPT') scripts.push(c); return origHeadAppend(c); };
+  const location = {
+    href: opts.href || 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=ja',
+    pathname: '/AiHankApps/coop-leaderboard/', origin: 'https://eclawbot.com',
+  };
+  location.search = new URL(location.href).search;
+  const sandbox = {
+    document: {
+      readyState: 'loading', title: 'Muse 共好圈',
+      currentScript: { src: 'https://eclawbot.com/AiHankApps/coop-leaderboard/coop-i18n.js' },
+      documentElement: { classList: { add() {}, remove() {} }, lang: '', dir: '' },
+      head, body: makeEl('body'),
+      addEventListener(ev, fn) { if (ev === 'DOMContentLoaded') domReady = fn; },
+      createElement(tag) { const el = makeEl(tag); if (tag === 'select') selectEl = el; return el; },
+      getElementById(id) { return byId[id] || null; },
+      querySelector(sel) {
+        if (sel === '.topbar-in') return topbar;
+        if (sel === '#coop-lang-switch select') return selectEl;
+        return null;
+      },
+      querySelectorAll(sel) { return sel === 'a[href]' ? anchors : []; },
+      dispatchEvent() { return true; },
+    },
+    navigator: { languages: opts.navs || ['en-US'], language: (opts.navs || ['en-US'])[0] },
+    location,
+    history: {
+      replaceState(_s, _t, url) {
+        replaced.push(String(url));
+        const u = new URL(url, location.href);
+        location.href = u.href; location.search = u.search; location.pathname = u.pathname;
+      },
+    },
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+    },
+    CustomEvent: class { constructor(type, o) { this.type = type; this.detail = o && o.detail; } },
+    URL, URLSearchParams, console, setTimeout: () => 0,
+    COOP_I18N_DICT: {}, COOP_I18N_SPELLS: {},
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(read(path.join(COOP, 'coop-i18n.js')), sandbox);
+  return {
+    i18n: sandbox.window.CoopI18n, sandbox, store, replaced, anchors, location,
+    get select() { return selectEl; },
+    init() { domReady(); },
+    complete(code) {
+      const script = scripts.find((s) => String(s.src).includes('/i18n/' + code + '.js'));
+      expect(script).toBeDefined();
+      sandbox.COOP_I18N_DICT[code] = {};
+      sandbox.COOP_I18N_SPELLS[code] = [];
+      script.onload();
+    },
+  };
+}
+
 describe('#1069 i18n dictionaries', () => {
   test('14 translated languages + zh-Hant source = 15', () => {
     expect(Object.keys(DICT).sort()).toEqual([...EXPECTED].sort());
@@ -108,6 +193,11 @@ describe('#1069 language detection', () => {
     expect(i18n.detect(null, null, ['ar-EG'])).toBe('ar');
     expect(i18n.detect(null, null, ['de-DE'])).toBe('de');
     expect(i18n.detect(null, null, ['in-ID'])).toBe('id');
+    expect(i18n.detect(null, null, ['zh-CN-u-nu-hanidec'])).toBe('zh-CN');
+    expect(i18n.detect(null, null, ['zh-SG-u-nu-hanidec'])).toBe('zh-CN');
+    expect(i18n.detect(null, null, ['zh-Hans-CN-u-nu-hanidec'])).toBe('zh-CN');
+    expect(i18n.detect(null, null, ['zh-TW-u-nu-hanidec'])).toBe('zh-Hant');
+    expect(i18n.detect(null, null, ['zh-Hant-TW-u-nu-hanidec'])).toBe('zh-Hant');
     expect(i18n.detect(null, null, ['ru-RU'])).toBe('en');
     expect(i18n.detect(null, null, [])).toBe('en');
   });
@@ -161,5 +251,53 @@ describe('#1069 404 page and gift disclosure RTL', () => {
     const css = read(path.join(PUB, 'gift-sidebar.css'));
     expect(css).toContain('padding-inline-start: 38px');
     expect(css).not.toContain('padding: 16px 16px 16px 38px');
+  });
+});
+
+describe('#1069 Dot fixes: race, remembered choice, touch height', () => {
+  test('last choice wins: stale dictionary load cannot overwrite lang or storage', () => {
+    const h = loadEngineFull({ href: 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=zh-Hant' });
+    h.init();
+    expect(h.i18n.lang).toBe('zh-Hant');
+    h.i18n.setLang('ja');
+    h.i18n.setLang('ar');
+    h.complete('ar'); // newer choice returns first
+    expect(h.i18n.lang).toBe('ar');
+    h.complete('ja'); // stale load returns later: must be dropped
+    expect(h.i18n.lang).toBe('ar');
+    expect(h.store.get('coop-lang')).toBe('ar');
+    expect(h.location.search).toContain('lang=ar');
+  });
+
+  test('manual choice survives refresh (?lang= updated) and cross-page links carry it', () => {
+    const h = loadEngineFull({
+      href: 'https://eclawbot.com/AiHankApps/coop-leaderboard/?lang=ja',
+      anchors: ['./rules/', './rules/#feedback', '../', '#faq', 'https://www.facebook.com/groups/1147946308037610/'],
+    });
+    h.init();
+    h.complete('ja');
+    expect(h.i18n.lang).toBe('ja');
+    /* ?lang= visit: entry links to rules and portfolio carry the language. */
+    expect(h.anchors[0].getAttribute('href')).toContain('lang=ja');
+    expect(h.anchors[1].getAttribute('href')).toContain('lang=ja');
+    expect(h.anchors[1].getAttribute('href')).toContain('#feedback');
+    expect(h.anchors[2].getAttribute('href')).toContain('lang=ja');
+    expect(h.anchors[3].getAttribute('href')).toBe('#faq');
+    expect(h.anchors[4].getAttribute('href')).not.toContain('lang=');
+    /* Manual switch: refresh must not fall back to the old ?lang=ja. */
+    h.i18n.setLang('ar');
+    h.complete('ar');
+    expect(h.i18n.lang).toBe('ar');
+    expect(h.store.get('coop-lang')).toBe('ar');
+    expect(h.location.search).toContain('lang=ar');
+    expect(h.anchors[0].getAttribute('href')).toContain('lang=ar');
+    expect(h.anchors[2].getAttribute('href')).toContain('lang=ar');
+  });
+
+  test('language switcher touch height is at least 44px', () => {
+    const engine = read(path.join(COOP, 'coop-i18n.js'));
+    const m = engine.match(/\.coop-lang-switch select\{[^}]*min-height:(\d+)px/);
+    expect(m).not.toBeNull();
+    expect(Number(m[1])).toBeGreaterThanOrEqual(44);
   });
 });
