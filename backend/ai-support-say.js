@@ -68,7 +68,7 @@ const SAY = {
     fr: {
         down: "Désolé, l'assistant IA ne peut pas répondre pour le moment. Reposez votre question dans quelques minutes. Si c'est urgent, écrivez-nous dans Paramètres > Commentaires.",
         limit: "Vous avez utilisé toutes vos questions pour le moment. Vous pourrez en poser une autre dans {wait}. Si c'est urgent, écrivez-nous dans Paramètres > Commentaires.",
-        full: "L'assistant IA a déjà répondu à toutes les questions possibles pour aujourd'hui. Vous pourrez en poser une dans {wait}. Si c'est urgent, écrivez-nous dans Paramètres > Commentaires.",
+        full: "L'assistant IA a atteint le nombre de questions auxquelles il peut répondre aujourd'hui. Vous pourrez en poser une dans {wait}. Si c'est urgent, écrivez-nous dans Paramètres > Commentaires.",
         left: 'Questions restantes pour le moment : {n}.',
         last: "C'était votre dernière question pour le moment. Vous pourrez en poser une autre dans {wait}.",
         fast: 'Trop de demandes envoyées à la suite. Renvoyez-la dans {wait}.',
@@ -98,7 +98,7 @@ const SAY = {
     vi: {
         down: 'Xin lỗi, trợ lý AI hiện chưa thể trả lời. Vui lòng hỏi lại sau vài phút. Nếu gấp, hãy báo cho chúng tôi trong Cài đặt > Phản hồi.',
         limit: 'Bạn đã dùng hết lượt hỏi trong thời gian này. Bạn có thể hỏi lại sau {wait}. Nếu gấp, hãy báo cho chúng tôi trong Cài đặt > Phản hồi.',
-        full: 'Trợ lý AI đã trả lời hết số câu hỏi có thể trong hôm nay. Bạn có thể hỏi lại sau {wait}. Nếu gấp, hãy báo cho chúng tôi trong Cài đặt > Phản hồi.',
+        full: 'Trợ lý AI đã đạt giới hạn số câu hỏi có thể trả lời trong hôm nay. Bạn có thể hỏi lại sau {wait}. Nếu gấp, hãy báo cho chúng tôi trong Cài đặt > Phản hồi.',
         left: 'Số câu bạn còn có thể hỏi trong thời gian này: {n}.',
         last: 'Bạn đã dùng hết lượt hỏi trong thời gian này. Bạn có thể hỏi lại sau {wait}.',
         fast: 'Bạn vừa gửi quá nhiều lần. Vui lòng gửi lại sau {wait}.',
@@ -118,7 +118,7 @@ const SAY = {
     id: {
         down: 'Maaf, asisten AI belum bisa menjawab sekarang. Silakan tanya lagi beberapa menit lagi. Jika mendesak, beri tahu kami di Setelan > Masukan.',
         limit: 'Jatah pertanyaan Anda untuk saat ini sudah habis. Anda bisa bertanya lagi dalam {wait}. Jika mendesak, beri tahu kami di Setelan > Masukan.',
-        full: 'Asisten AI sudah menjawab sebanyak yang bisa dijawab hari ini. Anda bisa bertanya lagi dalam {wait}. Jika mendesak, beri tahu kami di Setelan > Masukan.',
+        full: 'Asisten AI sudah menjawab semua pertanyaan yang bisa dijawab hari ini. Anda bisa bertanya lagi dalam {wait}. Jika mendesak, beri tahu kami di Setelan > Masukan.',
         left: 'Sisa pertanyaan Anda untuk saat ini: {n}.',
         last: 'Itu pertanyaan terakhir Anda untuk saat ini. Anda bisa bertanya lagi dalam {wait}.',
         fast: 'Terlalu banyak permintaan sekaligus. Silakan kirim lagi dalam {wait}.',
