@@ -52,7 +52,7 @@ describe('#1069 i18n dictionaries', () => {
 
   test('every language has exactly the same keys, none empty', () => {
     const ref = Object.keys(DICT.en).sort();
-    expect(ref.length).toBeGreaterThanOrEqual(385);
+    expect(ref.length).toBeGreaterThanOrEqual(451);
     for (const lang of EXPECTED) {
       expect(Object.keys(DICT[lang]).sort()).toEqual(ref);
       for (const [k, v] of Object.entries(DICT[lang])) {
@@ -66,7 +66,7 @@ describe('#1069 i18n dictionaries', () => {
   test('key strings present (join steps, points, leaderboard, FAQ, buttons, errors)', () => {
     for (const key of ['怎麼加入', '點數總榜', '常見問題', '複製', '已複製',
       '複製失敗，請選取文字手動複製', '正在讀取總榜…', '規章暫不可用，勿代操作',
-      'Muse 共好圈', '先看規章']) {
+      'Muse 共好圈', '先看規章', '主辦人投稿會標明，不扣點，也不上排行榜；給主辦人投稿的回饋，跟給其他社員的一樣計點。', '今日瀏覽', '查看 APP 介紹']) {
       expect(DICT.en).toHaveProperty(key);
     }
   });

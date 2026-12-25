@@ -1360,7 +1360,7 @@
 
         const desc = document.createElement('p');
         desc.className = 'desc';
-        desc.textContent = app.communityId === 'coop-leaderboard' ? (typeof T1069 === 'function' ? T1069 : (s) => s)(app.desc) : app.desc;
+        desc.textContent = (typeof T1069 === 'function' ? T1069 : (s) => s)(app.desc);
 
         const storeLinks = document.createElement('div');
         storeLinks.className = 'store-links';
@@ -1455,8 +1455,8 @@
       document.addEventListener('coop-lang-change', () => { renderUpdated(); renderChips(); renderGrid(); });
     </script>
     <script src="gift-campaigns.js?v=5b41666c9c4e"></script>
-    <script src="gift-sidebar.js?v=gift-store-links-20261225b"></script>
-    <script src="community-v6.js?v=one-counts-request-e5001d84715c"></script>
+    <script src="gift-sidebar.js?v=1069b"></script>
+    <script src="community-v6.js?v=1069b"></script>
     <script src="./coop-leaderboard/coop-i18n.js?v=1069b"></script>
     <div class="portfolio-shortcuts">
     <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
