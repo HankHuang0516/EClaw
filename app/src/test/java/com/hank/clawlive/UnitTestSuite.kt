@@ -38,6 +38,7 @@ import org.junit.runners.Suite
     NeedYouIndicatorStaticTest::class,
     FcmChannelCreationTest::class,
     KanbanDoneDeepLinkTest::class,
+    HttpLogRedactorTest::class,
     PersonalBorrowActionTest::class
 )
 class UnitTestSuite
