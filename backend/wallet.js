@@ -22,6 +22,7 @@ const { Pool } = require('pg');
 const fs = require('fs');
 const path = require('path');
 const jwt = require('jsonwebtoken');
+const { googlePlayPayment, applePayment } = require('./payment-formality');
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL || 'postgresql://user:pass@localhost:5432/realbot'
@@ -968,6 +969,8 @@ async function verifyGooglePurchase(
         purchaseState: data.purchaseState,
         consumptionState: data.consumptionState,
         acknowledgementState: data.acknowledgementState,
+        purchaseType: data.purchaseType ?? null,
+        fopType: data.fopType ?? null,
         rawResponse: data,
     };
 }
@@ -1191,6 +1194,8 @@ module.exports = function walletFactory({ authMiddleware, adminMiddleware, serve
             const allowUnverified = process.env.GOOGLE_PLAY_ALLOW_UNVERIFIED === '1';
             let googleOrderId = null;
             let skippedVerification = false;
+            let googlePurchaseType = null;
+            let googleFopType = null;
 
             if (allowUnverified && !_getServiceAccount()) {
                 // Emergency rollback path — audited so Hank sees it.
@@ -1204,6 +1209,8 @@ module.exports = function walletFactory({ authMiddleware, adminMiddleware, serve
                         GOOGLE_PACKAGE_NAME, productId, purchaseToken
                     );
                     googleOrderId = verified.orderId;
+                    googlePurchaseType = verified.purchaseType ?? null;
+                    googleFopType = verified.fopType ?? null;
                 } catch (vErr) {
                     if (vErr.message === 'google_auth_failed') {
                         // Server-side problem (bad GSA, Google 5xx). Mask the
@@ -1243,6 +1250,7 @@ module.exports = function walletFactory({ authMiddleware, adminMiddleware, serve
                     source: 'verify-google',
                     orderId: googleOrderId,
                     verified: !skippedVerification,
+                    payment: googlePlayPayment({ verified: !skippedVerification, purchaseType: googlePurchaseType, fopType: googleFopType, amountUsd: tier.priceUsd }),
                     // Persisted so the ack-retry sweep (ack-retry-sweep.js)
                     // can re-invoke `:acknowledge` on this purchase if the
                     // fire-and-forget ack below silently fails. Google auto-
@@ -1437,6 +1445,7 @@ module.exports = function walletFactory({ authMiddleware, adminMiddleware, serve
                 originalTransactionId: matched.original_transaction_id,
                 purchaseDate: matched.purchase_date,
                 environment: verified.environment || (envForceSandbox ? 'Sandbox' : 'Production'),
+                payment: applePayment({ environment: verified.environment || (envForceSandbox ? 'Sandbox' : 'Production'), amountUsd: tier.priceUsd }),
             },
         });
 

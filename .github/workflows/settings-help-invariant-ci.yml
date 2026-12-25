@@ -1,8 +1,9 @@
 name: Settings Help Invariant CI
 
 on:
+  # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - 'backend/public/settings*.html'
       - 'backend/public/**/settings*.html'
@@ -23,6 +24,11 @@ on:
       - 'backend/scripts/check-settings-help-invariant.js'
       - '.github/workflows/settings-help-invariant-ci.yml'
       - '.github/workflows/pr-ci-hard-gate.yml'
+
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
 
 jobs:
   settings-help-invariant:

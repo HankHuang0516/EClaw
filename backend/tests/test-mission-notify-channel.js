@@ -186,7 +186,7 @@ async function run() {
     await del(`${API_BASE}/api/device/entity`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET, entityId: ENTITY_CH });
     // Permanently delete the test-created entity slot to restore device state
     await del(`${API_BASE}/api/device/entity/${ENTITY_CH}/permanent`, { deviceId: DEVICE_ID, deviceSecret: DEVICE_SECRET });
-    await del(`${API_BASE}/api/channel/register`, { channel_api_key: apiKey, channel_api_secret: apiSecret });
+    await del(`${API_BASE}/api/channel/register`, { channel_api_key: apiKey, channel_api_secret: apiSecret, callback_token: TOKEN });
     console.log(`  Entity ${ENTITY_CH} unbound + deleted, channel account unregistered`);
 
     // ── Summary ───────────────────────────────────────────────────────────────

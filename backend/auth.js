@@ -1425,6 +1425,12 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
         }
 
+        // The deletion page signs people in only to find the account they want gone. Creating one
+        // here would let them delete that empty account and believe the real one was deleted.
+        if (req?.body?.existingAccountOnly === true) {
+            return res.status(404).json({ success: false, error: 'No account is registered with this login', code: 'NO_ACCOUNT' });
+        }
+
         // Step 3: Check if deviceId+deviceSecret provided and has existing user row
         if (deviceId && deviceSecret) {
             const device = devices[deviceId];
@@ -2003,18 +2009,14 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     // DELETE /account — Permanently delete user account and all associated data
     // ============================================
     router.delete('/account', authMiddleware, async (req, res) => {
-        const debugLog = [];
-        const debug = (step, detail) => {
-            const entry = `[DeleteAccount] ${step}: ${detail}`;
-            console.log(entry);
-            debugLog.push(entry);
-        };
+        // Server log only. It holds the email, ids and table names: never part of the answer.
+        const debug = (step, detail) => console.log(`[DeleteAccount] ${step}: ${detail}`);
 
         debug('START', `userId=${req.user.userId} deviceId=${req.user.deviceId}`);
 
         if (!req.user.userId) {
             debug('REJECT', 'No userId in session — device-only session');
-            return res.status(403).json({ success: false, error: 'Device-only sessions cannot delete accounts. Please sign in with Google or email.', debugLog });
+            return res.status(403).json({ success: false, error: 'Device-only sessions cannot delete accounts. Please sign in with Google or email.' });
         }
 
         const client = await pool.connect();
@@ -2030,7 +2032,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             if (!userResult.rows.length) {
                 await client.query('ROLLBACK');
                 debug('REJECT', 'Account not found in DB');
-                return res.status(404).json({ success: false, error: 'Account not found', debugLog });
+                return res.status(404).json({ success: false, error: 'Account not found' });
             }
 
             const deviceId = userResult.rows[0].device_id;
@@ -2132,7 +2134,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
                 // --- Official bots: unassign if assigned to this device ---
                 await safeUpdate(
-                    `UPDATE official_bots SET assigned_device_id = NULL, assigned_entity_id = NULL, assigned_at = NULL, status = 'available' WHERE assigned_device_id = $1`,
+                    `UPDATE official_bots SET assigned_device_id = NULL, assigned_entity_id = NULL, assigned_at = NULL, status = CASE WHEN retirement_reason IS NOT NULL OR status = 'disabled' THEN 'disabled' ELSE 'available' END WHERE assigned_device_id = $1`,
                     [deviceId],
                     'UPDATE official_bots (unassign)'
                 );
@@ -2166,23 +2168,13 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
             res.clearCookie('eclaw_session', { path: '/' });
             console.log(`[Auth] Account deleted: userId=${req.user.userId} email=${email} deviceId=${deviceId}`);
-            res.json({ success: true, debugLog });
+            res.json({ success: true });
         } catch (error) {
             await client.query('ROLLBACK').catch(() => {});
             debug('TX', `ROLLBACK due to error`);
             debug('ERROR', `${error.code || 'UNKNOWN'} | table=${error.table || '?'} | constraint=${error.constraint || '?'} | detail=${error.detail || error.message}`);
             console.error('[Auth] Account deletion error:', error);
-            res.status(500).json({
-                success: false,
-                error: 'Failed to delete account. Please try again.',
-                debugLog,
-                errorDetail: {
-                    code: error.code,
-                    table: error.table,
-                    constraint: error.constraint,
-                    message: error.message
-                }
-            });
+            res.status(500).json({ success: false, error: 'Failed to delete account. Please try again.' });
         } finally {
             client.release();
         }

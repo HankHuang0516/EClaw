@@ -68,3 +68,5 @@ Allow: /.well-known/agent.json
 
 Sitemap: https://eclawbot.com/sitemap.xml
 Sitemap: https://eclawbot.com/community/sitemap.xml
+Sitemap: https://eclawbot.com/AiHankApps/chinesewords/sitemap.xml
+Sitemap: https://eclawbot.com/AiHankApps/bpmf/sitemap.xml

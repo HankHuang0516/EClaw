@@ -1,0 +1,541 @@
+{
+ "nani-g2-b-l05": [
+  {"id": "nani-g2-b-l05-bank222-001", "lesson": "南一 2年級下 L05 生日快樂", "type": "認字選擇", "target": "病", "stem": "選出正確的字填入空格：他生□了", "options": ["病", "睛", "份", "牽"], "answer": "病"},
+  {"id": "nani-g2-b-l05-bank222-002", "lesson": "南一 2年級下 L05 生日快樂", "type": "注音選擇", "target": "睛", "stem": "「睛」在本課的讀音是哪一個？", "options": ["ㄐㄧㄥ", "ㄅㄨˋ", "ㄉㄨㄢˋ", "ㄇㄠˊ"], "answer": "ㄐㄧㄥ"},
+  {"id": "nani-g2-b-l05-bank222-003", "lesson": "南一 2年級下 L05 生日快樂", "type": "選詞填空", "target": "份", "stem": "選出正確的字填入空格：一□禮物", "options": ["份", "晃", "籃", "亭"], "answer": "份"},
+  {"id": "nani-g2-b-l05-bank222-004", "lesson": "南一 2年級下 L05 生日快樂", "type": "聽寫", "target": "牽", "stem": "聽寫：請寫出讀作ㄑㄧㄢ的字。", "options": [], "answer": "牽"},
+  {"id": "nani-g2-b-l05-bank222-005", "lesson": "南一 2年級下 L05 生日快樂", "type": "認字選擇", "target": "步", "stem": "選出正確的字填入空格：走一□路", "options": ["步", "聞", "味", "浪"], "answer": "步"},
+  {"id": "nani-g2-b-l05-bank222-006", "lesson": "南一 2年級下 L05 生日快樂", "type": "注音選擇", "target": "段", "stem": "「段」在本課的讀音是哪一個？", "options": ["ㄉㄨㄢˋ", "ㄅㄠˇ", "ㄑㄧㄥ", "ㄅㄧㄥˋ"], "answer": "ㄉㄨㄢˋ"},
+  {"id": "nani-g2-b-l05-bank222-007", "lesson": "南一 2年級下 L05 生日快樂", "type": "選詞填空", "target": "毛", "stem": "選出正確的字填入空格：□毛雨下", "options": ["毛", "睛", "份", "牽"], "answer": "毛"},
+  {"id": "nani-g2-b-l05-bank222-008", "lesson": "南一 2年級下 L05 生日快樂", "type": "聽寫", "target": "晃", "stem": "聽寫：請寫出讀作ㄏㄨㄤˇ的字。", "options": [], "answer": "晃"},
+  {"id": "nani-g2-b-l05-bank222-009", "lesson": "南一 2年級下 L05 生日快樂", "type": "認字選擇", "target": "籃", "stem": "選出正確的字填入空格：□子有花", "options": ["籃", "晃", "亭", "忍"], "answer": "籃"},
+  {"id": "nani-g2-b-l05-bank222-010", "lesson": "南一 2年級下 L05 生日快樂", "type": "注音選擇", "target": "亭", "stem": "「亭」在本課的讀音是哪一個？", "options": ["ㄊㄧㄥˊ", "ㄇㄧˋ", "ㄦˇ", "ㄨㄣˊ"], "answer": "ㄊㄧㄥˊ"},
+  {"id": "nani-g2-b-l05-bank222-011", "lesson": "南一 2年級下 L05 生日快樂", "type": "選詞填空", "target": "忍", "stem": "選出正確的字填入空格：□不住笑", "options": ["忍", "味", "浪", "寶"], "answer": "忍"},
+  {"id": "nani-g2-b-l05-bank222-012", "lesson": "南一 2年級下 L05 生日快樂", "type": "聽寫", "target": "祕", "stem": "聽寫：請寫出讀作ㄇㄧˋ的字。", "options": [], "answer": "祕"}
+ ],
+ "nani-g2-b-l06": [
+  {"id": "nani-g2-b-l06-bank222-001", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "認字選擇", "target": "封", "stem": "選出正確的字填入空格：一□信來", "options": ["封", "信", "親", "貴"], "answer": "封"},
+  {"id": "nani-g2-b-l06-bank222-002", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "注音選擇", "target": "信", "stem": "「信」在本課的讀音是哪一個？", "options": ["ㄒㄧㄣˋ", "ㄧㄤˊ", "ㄒㄧㄚ", "ㄓˊ"], "answer": "ㄒㄧㄣˋ"},
+  {"id": "nani-g2-b-l06-bank222-003", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "選詞填空", "target": "親", "stem": "選出正確的字填入空格：□愛的媽", "options": ["親", "量", "汙", "染"], "answer": "親"},
+  {"id": "nani-g2-b-l06-bank222-004", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "聽寫", "target": "貴", "stem": "聽寫：請寫出讀作ㄍㄨㄟˋ的字。", "options": [], "answer": "貴"},
+  {"id": "nani-g2-b-l06-bank222-005", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "認字選擇", "target": "洋", "stem": "選出正確的字填入空格：海□大大的", "options": ["洋", "資", "源", "費"], "answer": "洋"},
+  {"id": "nani-g2-b-l06-bank222-006", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "注音選擇", "target": "蝦", "stem": "「蝦」在本課的讀音是哪一個？", "options": ["ㄒㄧㄚ", "ㄎㄤ", "ㄈㄨˋ", "ㄘㄢ"], "answer": "ㄒㄧㄚ"},
+  {"id": "nani-g2-b-l06-bank222-007", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "選詞填空", "target": "植", "stem": "選出正確的字填入空格：□物長大", "options": ["植", "封", "信", "親"], "answer": "植"},
+  {"id": "nani-g2-b-l06-bank222-008", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "聽寫", "target": "量", "stem": "聽寫：請寫出讀作ㄌㄧㄤˋ的字。", "options": [], "answer": "量"},
+  {"id": "nani-g2-b-l06-bank222-009", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "認字選擇", "target": "汙", "stem": "選出正確的字填入空格：□水黑黑", "options": ["汙", "植", "量", "染"], "answer": "汙"},
+  {"id": "nani-g2-b-l06-bank222-010", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "注音選擇", "target": "染", "stem": "「染」在本課的讀音是哪一個？", "options": ["ㄖㄢˇ", "ㄕˇ", "ㄐㄩㄝˊ", "ㄐㄩˋ"], "answer": "ㄖㄢˇ"},
+  {"id": "nani-g2-b-l06-bank222-011", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "選詞填空", "target": "使", "stem": "選出正確的字填入空格：□用杯子", "options": ["使", "資", "源", "費"], "answer": "使"},
+  {"id": "nani-g2-b-l06-bank222-012", "lesson": "南一 2年級下 L06 給地球的一封信", "type": "聽寫", "target": "決", "stem": "聽寫：請寫出讀作ㄐㄩㄝˊ的字。", "options": [], "answer": "決"}
+ ],
+ "nani-g2-b-l07": [
+  {"id": "nani-g2-b-l07-bank222-001", "lesson": "南一 2年級下 L07 傘", "type": "認字選擇", "target": "傘", "stem": "選出正確的字填入空格：我撐著雨□", "options": ["傘", "烏", "暗", "爺"], "answer": "傘"},
+  {"id": "nani-g2-b-l07-bank222-002", "lesson": "南一 2年級下 L07 傘", "type": "注音選擇", "target": "烏", "stem": "「烏」在本課的讀音是哪一個？", "options": ["ㄨ", "ㄗˋ", "ㄇㄧˊ", "ㄩˇ"], "answer": "ㄨ"},
+  {"id": "nani-g2-b-l07-bank222-003", "lesson": "南一 2年級下 L07 傘", "type": "選詞填空", "target": "暗", "stem": "選出正確的字填入空格：屋裡很□", "options": ["暗", "屋", "枴", "杖"], "answer": "暗"},
+  {"id": "nani-g2-b-l07-bank222-004", "lesson": "南一 2年級下 L07 傘", "type": "聽寫", "target": "爺", "stem": "聽寫：請寫出讀作ㄧㄝˊ的字。", "options": [], "answer": "爺"},
+  {"id": "nani-g2-b-l07-bank222-005", "lesson": "南一 2年級下 L07 傘", "type": "認字選擇", "target": "字", "stem": "選出正確的字填入空格：我寫大□", "options": ["字", "嘻", "哈", "落"], "answer": "字"},
+  {"id": "nani-g2-b-l07-bank222-006", "lesson": "南一 2年級下 L07 傘", "type": "注音選擇", "target": "謎", "stem": "「謎」在本課的讀音是哪一個？", "options": ["ㄇㄧˊ", "ㄐㄧㄝ", "ㄢˋ", "ㄔㄥ"], "answer": "ㄇㄧˊ"},
+  {"id": "nani-g2-b-l07-bank222-007", "lesson": "南一 2年級下 L07 傘", "type": "選詞填空", "target": "語", "stem": "選出正確的字填入空格：謎□真好玩", "options": ["語", "傘", "烏", "暗"], "answer": "語"},
+  {"id": "nani-g2-b-l07-bank222-008", "lesson": "南一 2年級下 L07 傘", "type": "聽寫", "target": "屋", "stem": "聽寫：請寫出讀作ㄨ的字。", "options": [], "answer": "屋"},
+  {"id": "nani-g2-b-l07-bank222-009", "lesson": "南一 2年級下 L07 傘", "type": "認字選擇", "target": "枴", "stem": "選出正確的字填入空格：爺爺拿□杖", "options": ["枴", "語", "屋", "杖"], "answer": "枴"},
+  {"id": "nani-g2-b-l07-bank222-010", "lesson": "南一 2年級下 L07 傘", "type": "注音選擇", "target": "杖", "stem": "「杖」在本課的讀音是哪一個？", "options": ["ㄓㄤˋ", "ㄉㄧ", "ㄉㄚˊ", "ㄎㄡˋ"], "answer": "ㄓㄤˋ"},
+  {"id": "nani-g2-b-l07-bank222-011", "lesson": "南一 2年級下 L07 傘", "type": "選詞填空", "target": "滴", "stem": "選出正確的字填入空格：雨□落下來", "options": ["滴", "嘻", "哈", "落"], "answer": "滴"},
+  {"id": "nani-g2-b-l07-bank222-012", "lesson": "南一 2年級下 L07 傘", "type": "聽寫", "target": "答", "stem": "聽寫：請寫出讀作ㄉㄚˊ的字。", "options": [], "answer": "答"}
+ ],
+ "nani-g2-b-l08": [
+  {"id": "nani-g2-b-l08-bank222-001", "lesson": "南一 2年級下 L08 老園丁的話", "type": "認字選擇", "target": "丁", "stem": "選出正確的字填入空格：園□在公園", "options": ["丁", "公", "每", "認"], "answer": "丁"},
+  {"id": "nani-g2-b-l08-bank222-002", "lesson": "南一 2年級下 L08 老園丁的話", "type": "注音選擇", "target": "公", "stem": "「公」在本課的讀音是哪一個？", "options": ["ㄍㄨㄥ", "ㄅㄧˇ", "ㄎㄜˋ", "ㄒㄧㄤ"], "answer": "ㄍㄨㄥ"},
+  {"id": "nani-g2-b-l08-bank222-003", "lesson": "南一 2年級下 L08 老園丁的話", "type": "選詞填空", "target": "每", "stem": "選出正確的字填入空格：我□天上學", "options": ["每", "興", "照", "皮"], "answer": "每"},
+  {"id": "nani-g2-b-l08-bank222-004", "lesson": "南一 2年級下 L08 老園丁的話", "type": "聽寫", "target": "認", "stem": "聽寫：請寫出讀作ㄖㄣˋ的字。", "options": [], "answer": "認"},
+  {"id": "nani-g2-b-l08-bank222-005", "lesson": "南一 2年級下 L08 老園丁的話", "type": "認字選擇", "target": "比", "stem": "選出正確的字填入空格：我們□高矮", "options": ["比", "新", "它", "欣"], "answer": "比"},
+  {"id": "nani-g2-b-l08-bank222-006", "lesson": "南一 2年級下 L08 老園丁的話", "type": "注音選擇", "target": "客", "stem": "「客」在本課的讀音是哪一個？", "options": ["ㄎㄜˋ", "ㄕㄤˇ", "ㄇㄧㄠˋ", "ㄆㄞˊ"], "answer": "ㄎㄜˋ"},
+  {"id": "nani-g2-b-l08-bank222-007", "lesson": "南一 2年級下 L08 老園丁的話", "type": "選詞填空", "target": "相", "stem": "選出正確的字填入空格：花□當美", "options": ["相", "丁", "公", "每"], "answer": "相"},
+  {"id": "nani-g2-b-l08-bank222-008", "lesson": "南一 2年級下 L08 老園丁的話", "type": "聽寫", "target": "興", "stem": "聽寫：請寫出讀作ㄒㄧㄥ的字。", "options": [], "answer": "興"},
+  {"id": "nani-g2-b-l08-bank222-009", "lesson": "南一 2年級下 L08 老園丁的話", "type": "認字選擇", "target": "照", "stem": "選出正確的字填入空格：媽媽拍□", "options": ["照", "相", "興", "皮"], "answer": "照"},
+  {"id": "nani-g2-b-l08-bank222-010", "lesson": "南一 2年級下 L08 老園丁的話", "type": "注音選擇", "target": "皮", "stem": "「皮」在本課的讀音是哪一個？", "options": ["ㄆㄧˊ", "ㄓㄞ", "ㄌㄧˋ", "ㄨㄟˋ"], "answer": "ㄆㄧˊ"},
+  {"id": "nani-g2-b-l08-bank222-011", "lesson": "南一 2年級下 L08 老園丁的話", "type": "選詞填空", "target": "摘", "stem": "選出正確的字填入空格：不要□花", "options": ["摘", "新", "它", "欣"], "answer": "摘"},
+  {"id": "nani-g2-b-l08-bank222-012", "lesson": "南一 2年級下 L08 老園丁的話", "type": "聽寫", "target": "立", "stem": "聽寫：請寫出讀作ㄌㄧˋ的字。", "options": [], "answer": "立"}
+ ],
+ "nani-g2-b-l09": [
+  {"id": "nani-g2-b-l09-bank222-001", "lesson": "南一 2年級下 L09 小小說書人", "type": "認字選擇", "target": "排", "stem": "選出正確的字填入空格：我們□隊", "options": ["排", "介", "紹", "其"], "answer": "排"},
+  {"id": "nani-g2-b-l09-bank222-002", "lesson": "南一 2年級下 L09 小小說書人", "type": "注音選擇", "target": "介", "stem": "「介」在本課的讀音是哪一個？", "options": ["ㄐㄧㄝˋ", "ㄇㄞˋ", "ㄇㄠˋ", "ㄉㄢˋ"], "answer": "ㄐㄧㄝˋ"},
+  {"id": "nani-g2-b-l09-bank222-003", "lesson": "南一 2年級下 L09 小小說書人", "type": "選詞填空", "target": "紹", "stem": "選出正確的字填入空格：介□好朋友", "options": ["紹", "糕", "扶", "買"], "answer": "紹"},
+  {"id": "nani-g2-b-l09-bank222-004", "lesson": "南一 2年級下 L09 小小說書人", "type": "聽寫", "target": "其", "stem": "聽寫：請寫出讀作ㄑㄧˊ的字。", "options": [], "answer": "其"},
+  {"id": "nani-g2-b-l09-bank222-005", "lesson": "南一 2年級下 L09 小小說書人", "type": "認字選擇", "target": "賣", "stem": "選出正確的字填入空格：阿姨□蛋糕", "options": ["賣", "精", "采", "希"], "answer": "賣"},
+  {"id": "nani-g2-b-l09-bank222-006", "lesson": "南一 2年級下 L09 小小說書人", "type": "注音選擇", "target": "帽", "stem": "「帽」在本課的讀音是哪一個？", "options": ["ㄇㄠˋ", "ㄨㄤˋ", "ㄉㄨˊ", "ㄉㄞˋ"], "answer": "ㄇㄠˋ"},
+  {"id": "nani-g2-b-l09-bank222-007", "lesson": "南一 2年級下 L09 小小說書人", "type": "選詞填空", "target": "蛋", "stem": "選出正確的字填入空格：□糕真好吃", "options": ["蛋", "猴", "排", "介"], "answer": "蛋"},
+  {"id": "nani-g2-b-l09-bank222-008", "lesson": "南一 2年級下 L09 小小說書人", "type": "聽寫", "target": "糕", "stem": "聽寫：請寫出讀作ㄍㄠ的字。", "options": [], "answer": "糕"},
+  {"id": "nani-g2-b-l09-bank222-009", "lesson": "南一 2年級下 L09 小小說書人", "type": "認字選擇", "target": "扶", "stem": "選出正確的字填入空格：□著爺爺走", "options": ["扶", "帽", "蛋", "糕"], "answer": "扶"},
+  {"id": "nani-g2-b-l09-bank222-010", "lesson": "南一 2年級下 L09 小小說書人", "type": "注音選擇", "target": "買", "stem": "「買」在本課的讀音是哪一個？", "options": ["ㄇㄞˇ", "ㄈㄨˊ", "ㄒㄧㄡ", "ㄒㄧˊ"], "answer": "ㄇㄞˇ"},
+  {"id": "nani-g2-b-l09-bank222-011", "lesson": "南一 2年級下 L09 小小說書人", "type": "選詞填空", "target": "休", "stem": "選出正確的字填入空格：我們□息一下", "options": ["休", "拿", "精", "采"], "answer": "休"},
+  {"id": "nani-g2-b-l09-bank222-012", "lesson": "南一 2年級下 L09 小小說書人", "type": "聽寫", "target": "息", "stem": "聽寫：請寫出讀作ㄒㄧˊ的字。", "options": [], "answer": "息"}
+ ],
+ "nani-g2-b-l10": [
+  {"id": "nani-g2-b-l10-bank222-001", "lesson": "南一 2年級下 L10 點金術", "type": "認字選擇", "target": "銀", "stem": "選出正確的字填入空格：□色的星星", "options": ["銀", "女", "願", "摸"], "answer": "銀"},
+  {"id": "nani-g2-b-l10-bank222-002", "lesson": "南一 2年級下 L10 點金術", "type": "注音選擇", "target": "女", "stem": "「女」在本課的讀音是哪一個？", "options": ["ㄋㄩˇ", "ㄆㄧㄣˇ", "ㄓˇ", "ㄓㄨㄛ"], "answer": "ㄋㄩˇ"},
+  {"id": "nani-g2-b-l10-bank222-003", "lesson": "南一 2年級下 L10 點金術", "type": "選詞填空", "target": "願", "stem": "選出正確的字填入空格：我許□", "options": ["願", "椅", "食", "年"], "answer": "願"},
+  {"id": "nani-g2-b-l10-bank222-004", "lesson": "南一 2年級下 L10 點金術", "type": "聽寫", "target": "摸", "stem": "聽寫：請寫出讀作ㄇㄛ的字。", "options": [], "answer": "摸"},
+  {"id": "nani-g2-b-l10-bank222-005", "lesson": "南一 2年級下 L10 點金術", "type": "認字選擇", "target": "品", "stem": "選出正確的字填入空格：物□在桌上", "options": ["品", "並", "切", "狀"], "answer": "品"},
+  {"id": "nani-g2-b-l10-bank222-006", "lesson": "南一 2年級下 L10 點金術", "type": "注音選擇", "target": "指", "stem": "「指」在本課的讀音是哪一個？", "options": ["ㄓˇ", "ㄇㄧㄥˊ", "ㄦˊ", "ㄕㄨˋ"], "answer": "ㄓˇ"},
+  {"id": "nani-g2-b-l10-bank222-007", "lesson": "南一 2年級下 L10 點金術", "type": "選詞填空", "target": "桌", "stem": "選出正確的字填入空格：□子變金色", "options": ["桌", "銀", "女", "願"], "answer": "桌"},
+  {"id": "nani-g2-b-l10-bank222-008", "lesson": "南一 2年級下 L10 點金術", "type": "聽寫", "target": "椅", "stem": "聽寫：請寫出讀作ㄧˇ的字。", "options": [], "answer": "椅"},
+  {"id": "nani-g2-b-l10-bank222-009", "lesson": "南一 2年級下 L10 點金術", "type": "認字選擇", "target": "食", "stem": "選出正確的字填入空格：□物變金子", "options": ["食", "桌", "椅", "年"], "answer": "食"},
+  {"id": "nani-g2-b-l10-bank222-010", "lesson": "南一 2年級下 L10 點金術", "type": "注音選擇", "target": "年", "stem": "「年」在本課的讀音是哪一個？", "options": ["ㄋㄧㄢˊ", "ㄧㄡˋ", "ㄔㄨㄣˊ", "ㄏㄨㄤ"], "answer": "ㄋㄧㄢˊ"},
+  {"id": "nani-g2-b-l10-bank222-011", "lesson": "南一 2年級下 L10 點金術", "type": "選詞填空", "target": "幼", "stem": "選出正確的字填入空格：年□的孩子", "options": ["幼", "並", "切", "狀"], "answer": "幼"},
+  {"id": "nani-g2-b-l10-bank222-012", "lesson": "南一 2年級下 L10 點金術", "type": "聽寫", "target": "純", "stem": "聽寫：請寫出讀作ㄔㄨㄣˊ的字。", "options": [], "answer": "純"}
+ ],
+ "nani-g2-b-l11": [
+  {"id": "nani-g2-b-l11-bank222-001", "lesson": "南一 2年級下 L11 我喜歡你", "type": "認字選擇", "target": "敗", "stem": "選出正確的字填入空格：失□不怕", "options": ["敗", "操", "旁", "脖"], "answer": "敗"},
+  {"id": "nani-g2-b-l11-bank222-002", "lesson": "南一 2年級下 L11 我喜歡你", "type": "注音選擇", "target": "操", "stem": "「操」在本課的讀音是哪一個？", "options": ["ㄘㄠ", "ㄇㄧ", "ㄇㄧˋ", "ㄐㄧㄢˋ"], "answer": "ㄘㄠ"},
+  {"id": "nani-g2-b-l11-bank222-003", "lesson": "南一 2年級下 L11 我喜歡你", "type": "選詞填空", "target": "旁", "stem": "選出正確的字填入空格：坐在我□邊", "options": ["旁", "特", "別", "唱"], "answer": "旁"},
+  {"id": "nani-g2-b-l11-bank222-004", "lesson": "南一 2年級下 L11 我喜歡你", "type": "聽寫", "target": "脖", "stem": "聽寫：請寫出讀作ㄅㄛˊ的字。", "options": [], "answer": "脖"},
+  {"id": "nani-g2-b-l11-bank222-005", "lesson": "南一 2年級下 L11 我喜歡你", "type": "認字選擇", "target": "瞇", "stem": "選出正確的字填入空格：□眼笑", "options": ["瞇", "彈", "琴", "講"], "answer": "瞇"},
+  {"id": "nani-g2-b-l11-bank222-006", "lesson": "南一 2年級下 L11 我喜歡你", "type": "注音選擇", "target": "密", "stem": "「密」在本課的讀音是哪一個？", "options": ["ㄇㄧˋ", "ㄌㄨㄣˋ", "ㄍㄨㄚ", "ㄌㄧˋ"], "answer": "ㄇㄧˋ"},
+  {"id": "nani-g2-b-l11-bank222-007", "lesson": "南一 2年級下 L11 我喜歡你", "type": "選詞填空", "target": "件", "stem": "選出正確的字填入空格：一□小事", "options": ["件", "敗", "操", "旁"], "answer": "件"},
+  {"id": "nani-g2-b-l11-bank222-008", "lesson": "南一 2年級下 L11 我喜歡你", "type": "聽寫", "target": "特", "stem": "聽寫：請寫出讀作ㄊㄜˋ的字。", "options": [], "answer": "特"},
+  {"id": "nani-g2-b-l11-bank222-009", "lesson": "南一 2年級下 L11 我喜歡你", "type": "認字選擇", "target": "別", "stem": "選出正確的字填入空格：□哭了", "options": ["別", "件", "特", "唱"], "answer": "別"},
+  {"id": "nani-g2-b-l11-bank222-010", "lesson": "南一 2年級下 L11 我喜歡你", "type": "注音選擇", "target": "唱", "stem": "「唱」在本課的讀音是哪一個？", "options": ["ㄔㄤˋ", "ㄍㄜ", "ㄌㄧㄢˋ", "ㄒㄧˊ"], "answer": "ㄔㄤˋ"},
+  {"id": "nani-g2-b-l11-bank222-011", "lesson": "南一 2年級下 L11 我喜歡你", "type": "選詞填空", "target": "歌", "stem": "選出正確的字填入空格：□曲真好聽", "options": ["歌", "彈", "琴", "講"], "answer": "歌"},
+  {"id": "nani-g2-b-l11-bank222-012", "lesson": "南一 2年級下 L11 我喜歡你", "type": "聽寫", "target": "練", "stem": "聽寫：請寫出讀作ㄌㄧㄢˋ的字。", "options": [], "answer": "練"}
+ ],
+ "nani-g2-b-l12": [
+  {"id": "nani-g2-b-l12-bank222-001", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "認字選擇", "target": "牆", "stem": "選出正確的字填入空格：□壁白白的", "options": ["牆", "壁", "窗", "床"], "answer": "牆"},
+  {"id": "nani-g2-b-l12-bank222-002", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "注音選擇", "target": "壁", "stem": "「壁」在本課的讀音是哪一個？", "options": ["ㄅㄧˋ", "ㄆㄨ", "ㄘㄨㄛˋ", "ㄌㄨㄣˊ"], "answer": "ㄅㄧˋ"},
+  {"id": "nani-g2-b-l12-bank222-003", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "選詞填空", "target": "窗", "stem": "選出正確的字填入空格：□戶開著", "options": ["窗", "搬", "冰", "且"], "answer": "窗"},
+  {"id": "nani-g2-b-l12-bank222-004", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "聽寫", "target": "床", "stem": "聽寫：請寫出讀作ㄔㄨㄤˊ的字。", "options": [], "answer": "床"},
+  {"id": "nani-g2-b-l12-bank222-005", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "認字選擇", "target": "鋪", "stem": "選出正確的字填入空格：床□整齊", "options": ["鋪", "顆", "鮮", "汁"], "answer": "鋪"},
+  {"id": "nani-g2-b-l12-bank222-006", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "注音選擇", "target": "錯", "stem": "「錯」在本課的讀音是哪一個？", "options": ["ㄘㄨㄛˋ", "ㄔㄣˊ", "ㄧㄡˊ", "ㄐㄧˊ"], "answer": "ㄘㄨㄛˋ"},
+  {"id": "nani-g2-b-l12-bank222-007", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "選詞填空", "target": "輪", "stem": "選出正確的字填入空格：□子圓圓的", "options": ["輪", "磚", "牆", "壁"], "answer": "輪"},
+  {"id": "nani-g2-b-l12-bank222-008", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "聽寫", "target": "搬", "stem": "聽寫：請寫出讀作ㄅㄢ的字。", "options": [], "answer": "搬"},
+  {"id": "nani-g2-b-l12-bank222-009", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "認字選擇", "target": "冰", "stem": "選出正確的字填入空格：□屋亮晶晶", "options": ["冰", "錯", "輪", "搬"], "answer": "冰"},
+  {"id": "nani-g2-b-l12-bank222-010", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "注音選擇", "target": "且", "stem": "「且」在本課的讀音是哪一個？", "options": ["ㄑㄧㄝˇ", "ㄅㄧㄥ", "ㄐㄧㄠ", "ㄨㄤˇ"], "answer": "ㄑㄧㄝˇ"},
+  {"id": "nani-g2-b-l12-bank222-011", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "選詞填空", "target": "交", "stem": "選出正確的字填入空格：□新朋友", "options": ["交", "刻", "顆", "鮮"], "answer": "交"},
+  {"id": "nani-g2-b-l12-bank222-012", "lesson": "南一 2年級下 L12 如果，我的房間...", "type": "聽寫", "target": "往", "stem": "聽寫：請寫出讀作ㄨㄤˇ的字。", "options": [], "answer": "往"}
+ ],
+ "nani-g3-a-l01": [
+  {"id": "nani-g3-a-l01-bank222-001", "lesson": "南一 3年級上 L01 你好，新朋友", "type": "認字選擇", "target": "泥", "stem": "選出正確的字填入空格：雨後的小路滿是□巴", "options": ["泥", "化", "雀", "輕"], "answer": "泥"},
+  {"id": "nani-g3-a-l01-bank222-002", "lesson": "南一 3年級上 L01 你好，新朋友", "type": "注音選擇", "target": "化", "stem": "「化」在本課的讀音是哪一個？", "options": ["ㄏㄨㄚˋ", "ㄩˇ", "ㄧ", "ㄘㄨㄟˋ"], "answer": "ㄏㄨㄚˋ"}
+ ],
+ "nani-g3-a-l02": [
+  {"id": "nani-g3-a-l02-bank222-001", "lesson": "南一 3年級上 L02 我們的約定", "type": "認字選擇", "target": "廊", "stem": "選出正確的字填入空格：走□上不要奔跑要慢慢走", "options": ["廊", "訂", "班", "級"], "answer": "廊"},
+  {"id": "nani-g3-a-l02-bank222-002", "lesson": "南一 3年級上 L02 我們的約定", "type": "注音選擇", "target": "訂", "stem": "「訂」在本課的讀音是哪一個？", "options": ["ㄉㄧㄥˋ", "ㄩㄝ", "ㄈㄣ", "ㄔˊ"], "answer": "ㄉㄧㄥˋ"}
+ ],
+ "nani-g3-a-l03": [
+  {"id": "nani-g3-a-l03-bank222-001", "lesson": "南一 3年級上 L03 下課十分鐘", "type": "認字選擇", "target": "短", "stem": "選出正確的字填入空格：這支鉛筆變得好□了", "options": ["短", "鐘", "鬼", "鬧"], "answer": "短"}
+ ],
+ "nani-g3-a-l04": [
+  {"id": "nani-g3-a-l04-bank222-001", "lesson": "南一 3年級上 L04 一顆黑點", "type": "認字選擇", "target": "悶", "stem": "選出正確的字填入空格：他心情很□不想說話", "options": ["悶", "煩", "惱", "吵"], "answer": "悶"}
+ ],
+ "nani-g3-a-l05": [
+  {"id": "nani-g3-a-l05-bank222-001", "lesson": "南一 3年級上 L05 火大了", "type": "認字選擇", "target": "龍", "stem": "選出正確的字填入空格：廟會上有人舞□表演", "options": ["龍", "沖", "體", "兄"], "answer": "龍"}
+ ],
+ "nani-g3-a-l06": [
+  {"id": "nani-g3-a-l06-bank222-001", "lesson": "南一 3年級上 L06 我該怎麼辦?", "type": "認字選擇", "target": "幕", "stem": "選出正確的字填入空格：舞台的布□慢慢拉開了", "options": ["幕", "杯", "流", "溼"], "answer": "幕"}
+ ],
+ "nani-g3-a-l07": [
+  {"id": "nani-g3-a-l07-bank222-001", "lesson": "南一 3年級上 L07 最年輕的奶奶", "type": "認字選擇", "target": "背", "stem": "選出正確的字填入空格：奶奶手□上的青筋很明顯", "options": ["背", "斑", "皺", "淘"], "answer": "背"}
+ ],
+ "nani-g3-a-l08": [
+  {"id": "nani-g3-a-l08-bank222-001", "lesson": "南一 3年級上 L08 魔「髮」哥哥", "type": "認字選擇", "target": "店", "stem": "選出正確的字填入空格：巷口新開了一家麵包□", "options": ["店", "魔", "圍", "巾"], "answer": "店"}
+ ],
+ "nani-g3-a-l09": [
+  {"id": "nani-g3-a-l09-bank222-001", "lesson": "南一 3年級上 L09 穿白袍的醫生伯伯", "type": "認字選擇", "target": "醫", "stem": "選出正確的字填入空格：□生仔細檢查我的喉嚨", "options": ["醫", "穿", "袍", "戴"], "answer": "醫"}
+ ],
+ "nani-g3-a-l10": [
+  {"id": "nani-g3-a-l10-bank222-001", "lesson": "南一 3年級上 L10 唉呀!誤會大了", "type": "認字選擇", "target": "極", "stem": "選出正確的字填入空格：北□的冬天又冷又漫長", "options": ["極", "熊", "雪", "腦"], "answer": "極"}
+ ],
+ "nani-g3-a-l11": [
+  {"id": "nani-g3-a-l11-bank222-001", "lesson": "南一 3年級上 L11 石虎的告白", "type": "認字選擇", "target": "額", "stem": "選出正確的字填入空格：他□頭上冒出許多汗珠", "options": ["額", "虎", "貓", "臺"], "answer": "額"}
+ ],
+ "nani-g3-a-l12": [
+  {"id": "nani-g3-a-l12-bank222-001", "lesson": "南一 3年級上 L12 昆蟲的保命妙招", "type": "認字選擇", "target": "昆", "stem": "選出正確的字填入空格：花園裡有許多小□蟲", "options": ["昆", "攻", "擊", "演"], "answer": "昆"}
+ ],
+ "nani-g3-b-l01": [
+  {"id": "nani-g3-b-l01-bank222-001", "lesson": "南一 3年級下 L01 最美的模樣", "type": "認字選擇", "target": "撐", "stem": "選出正確的字填入空格：下雨時，哥哥□著傘送我到校門口", "options": ["撐", "首", "符", "膀"], "answer": "撐"},
+  {"id": "nani-g3-b-l01-bank222-002", "lesson": "南一 3年級下 L01 最美的模樣", "type": "注音選擇", "target": "首", "stem": "「首」在本課的讀音是哪一個？", "options": ["ㄕㄡˇ", "ㄅㄧˊ", "ㄏㄨㄢˊ", "ㄉㄠˇ"], "answer": "ㄕㄡˇ"}
+ ],
+ "nani-g3-b-l02": [
+  {"id": "nani-g3-b-l02-bank222-001", "lesson": "南一 3年級下 L02 玩玩具", "type": "認字選擇", "target": "鐵", "stem": "選出正確的字填入空格：這座□橋橫跨在寬寬的河面上", "options": ["鐵", "碗", "另", "彎"], "answer": "鐵"},
+  {"id": "nani-g3-b-l02-bank222-002", "lesson": "南一 3年級下 L02 玩玩具", "type": "注音選擇", "target": "碗", "stem": "「碗」在本課的讀音是哪一個？", "options": ["ㄨㄢˇ", "ㄍㄡ", "ㄊㄨㄟ", "ㄒㄧㄢˋ"], "answer": "ㄨㄢˇ"}
+ ],
+ "nani-g3-b-l03": [
+  {"id": "nani-g3-b-l03-bank222-001", "lesson": "南一 3年級下 L03 愛玉的變身術", "type": "認字選擇", "target": "炎", "stem": "選出正確的字填入空格：□熱的夏天，大家都想吃冰", "options": ["炎", "玉", "凍", "薄"], "answer": "炎"},
+  {"id": "nani-g3-b-l03-bank222-002", "lesson": "南一 3年級下 L03 愛玉的變身術", "type": "注音選擇", "target": "玉", "stem": "「玉」在本課的讀音是哪一個？", "options": ["ㄩˋ", "ㄕㄨˇ", "ㄆㄧㄣˇ", "ㄗˇ"], "answer": "ㄩˋ"}
+ ],
+ "nani-g3-b-l04": [
+  {"id": "nani-g3-b-l04-bank222-001", "lesson": "南一 3年級下 L04 楊修猜字", "type": "認字選擇", "target": "名", "stem": "選出正確的字填入空格：他的□字寫在作業簿的封面上", "options": ["名", "丞", "曹", "楊"], "answer": "名"},
+  {"id": "nani-g3-b-l04-bank222-002", "lesson": "南一 3年級下 L04 楊修猜字", "type": "注音選擇", "target": "丞", "stem": "「丞」在本課的讀音是哪一個？", "options": ["ㄔㄥˊ", "ㄒㄧㄡ", "ㄓˋ", "ㄧㄥˋ"], "answer": "ㄔㄥˊ"}
+ ],
+ "nani-g3-b-l05": [
+  {"id": "nani-g3-b-l05-bank222-001", "lesson": "南一 3年級下 L05 唱反調", "type": "認字選擇", "target": "鞠", "stem": "選出正確的字填入空格：表演結束後，他向觀眾□躬", "options": ["鞠", "躬", "弄", "文"], "answer": "鞠"},
+  {"id": "nani-g3-b-l05-bank222-002", "lesson": "南一 3年級下 L05 唱反調", "type": "注音選擇", "target": "躬", "stem": "「躬」在本課的讀音是哪一個？", "options": ["ㄍㄨㄥ", "ㄌㄧˋ", "ㄉㄡˋ", "ㄑㄧㄢ"], "answer": "ㄍㄨㄥ"}
+ ],
+ "nani-g3-b-l06": [
+  {"id": "nani-g3-b-l06-bank222-001", "lesson": "南一 3年級下 L06 一飛沖天", "type": "認字選擇", "target": "村", "stem": "選出正確的字填入空格：這個小□莊被青山包圍著", "options": ["村", "猴", "抖", "造"], "answer": "村"},
+  {"id": "nani-g3-b-l06-bank222-002", "lesson": "南一 3年級下 L06 一飛沖天", "type": "注音選擇", "target": "猴", "stem": "「猴」在本課的讀音是哪一個？", "options": ["ㄏㄡˊ", "ㄓㄨˋ", "ㄓㄢˇ", "ㄏㄨㄤˊ"], "answer": "ㄏㄡˊ"}
+ ],
+ "nani-g3-b-l07": [
+  {"id": "nani-g3-b-l07-bank222-001", "lesson": "南一 3年級下 L07 井仔腳鹽田", "type": "認字選擇", "target": "盤", "stem": "選出正確的字填入空格：媽媽把切好的水果放在□子裡", "options": ["盤", "擠", "燦", "爛"], "answer": "盤"},
+  {"id": "nani-g3-b-l07-bank222-002", "lesson": "南一 3年級下 L07 井仔腳鹽田", "type": "注音選擇", "target": "擠", "stem": "「擠」在本課的讀音是哪一個？", "options": ["ㄐㄧˇ", "ㄧㄢˊ", "ㄆㄚˊ", "ㄐㄧㄠˇ"], "answer": "ㄐㄧˇ"}
+ ],
+ "nani-g3-b-l08": [
+  {"id": "nani-g3-b-l08-bank222-001", "lesson": "南一 3年級下 L08 和魚一起游泳", "type": "認字選擇", "target": "叔", "stem": "選出正確的字填入空格：鄰居□叔常幫我們修理腳踏車", "options": ["叔", "潛", "島", "浮"], "answer": "叔"}
+ ],
+ "nani-g3-b-l09": [
+  {"id": "nani-g3-b-l09-bank222-001", "lesson": "南一 3年級下 L09 三峽老街樂藍染", "type": "認字選擇", "target": "峽", "stem": "選出正確的字填入空格：三□老街有許多保存良好的老房子", "options": ["峽", "隧", "古", "窄"], "answer": "峽"}
+ ],
+ "nani-g3-b-l10": [
+  {"id": "nani-g3-b-l10-bank222-001", "lesson": "南一 3年級下 L10 地球的眼淚", "type": "認字選擇", "target": "鹹", "stem": "選出正確的字填入空格：海水喝起來□鹹的一點也不好喝", "options": ["鹹", "之", "川", "蒸"], "answer": "鹹"}
+ ],
+ "nani-g3-b-l11": [
+  {"id": "nani-g3-b-l11-bank222-001", "lesson": "南一 3年級下 L11 枯木是大飯店", "type": "認字選擇", "target": "枯", "stem": "選出正確的字填入空格：花園裡的□樹枝被風吹斷了", "options": ["枯", "孤", "零", "義"], "answer": "枯"}
+ ],
+ "nani-g3-b-l12": [
+  {"id": "nani-g3-b-l12-bank222-001", "lesson": "南一 3年級下 L12 騎樓", "type": "認字選擇", "target": "淋", "stem": "選出正確的字填入空格：大雨□濕了我的衣服和書包", "options": ["淋", "遮", "易", "側"], "answer": "淋"}
+ ],
+ "nani-g6-a-l01": [
+  {"id": "nani-g6-a-l01-bank222-001", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "認字選擇", "target": "爽", "stem": "選出正確的字填入空格：清晨的山風迎面吹來，讓人感到十分清□。", "options": ["爽", "塵", "垢", "鳳"], "answer": "爽"},
+  {"id": "nani-g6-a-l01-bank222-002", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "注音選擇", "target": "塵", "stem": "「塵」在本課的讀音是哪一個？", "options": ["ㄔㄣˊ", "ㄧㄝˋ", "ㄆㄨˋ", "ㄕㄜˋ"], "answer": "ㄔㄣˊ"},
+  {"id": "nani-g6-a-l01-bank222-003", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "選詞填空", "target": "垢", "stem": "選出正確的字填入空格：水槽邊的污□要用刷子仔細刷洗乾淨。", "options": ["垢", "霾", "暈", "跡"], "answer": "垢"},
+  {"id": "nani-g6-a-l01-bank222-004", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "聽寫", "target": "鳳", "stem": "聽寫：請寫出讀作ㄈㄥˋ的字。", "options": [], "answer": "鳳"},
+  {"id": "nani-g6-a-l01-bank222-005", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "認字選擇", "target": "頁", "stem": "選出正確的字填入空格：我把重要的那一□夾上書籤方便查找。", "options": ["頁", "鳳", "曝", "涉"], "answer": "頁"},
+  {"id": "nani-g6-a-l01-bank222-006", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "注音選擇", "target": "曝", "stem": "「曝」在本課的讀音是哪一個？", "options": ["ㄆㄨˋ", "ㄇㄞˊ", "ㄩㄣ", "ㄐㄧ"], "answer": "ㄆㄨˋ"},
+  {"id": "nani-g6-a-l01-bank222-007", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "選詞填空", "target": "涉", "stem": "選出正確的字填入空格：這條小溪水位很低，我們□水就能通過。", "options": ["涉", "爽", "塵", "垢"], "answer": "涉"},
+  {"id": "nani-g6-a-l01-bank222-008", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "聽寫", "target": "霾", "stem": "聽寫：請寫出讀作ㄇㄞˊ的字。", "options": [], "answer": "霾"},
+  {"id": "nani-g6-a-l01-bank222-009", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "認字選擇", "target": "暈", "stem": "選出正確的字填入空格：她在擁擠的車廂裡站太久，差點□倒。", "options": ["暈", "涉", "霾", "跡"], "answer": "暈"},
+  {"id": "nani-g6-a-l01-bank222-010", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "注音選擇", "target": "跡", "stem": "「跡」在本課的讀音是哪一個？", "options": ["ㄐㄧ", "ㄕㄨㄤˇ", "ㄔㄣˊ", "ㄍㄡˋ"], "answer": "ㄐㄧ"},
+  {"id": "nani-g6-a-l01-bank222-011", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "選詞填空", "target": "爽", "stem": "選出正確的字填入空格：清晨的山風迎面吹來，讓人感到十分清□。", "options": ["爽", "頁", "曝", "涉"], "answer": "爽"},
+  {"id": "nani-g6-a-l01-bank222-012", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "聽寫", "target": "塵", "stem": "聽寫：請寫出讀作ㄔㄣˊ的字。", "options": [], "answer": "塵"},
+  {"id": "nani-g6-a-l01-bank222-013", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "認字選擇", "target": "垢", "stem": "選出正確的字填入空格：水槽邊的污□要用刷子仔細刷洗乾淨。", "options": ["垢", "爽", "塵", "鳳"], "answer": "垢"},
+  {"id": "nani-g6-a-l01-bank222-014", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "注音選擇", "target": "鳳", "stem": "「鳳」在本課的讀音是哪一個？", "options": ["ㄈㄥˋ", "ㄧㄝˋ", "ㄆㄨˋ", "ㄕㄜˋ"], "answer": "ㄈㄥˋ"},
+  {"id": "nani-g6-a-l01-bank222-015", "lesson": "南一 6年級上 L01 在天晴了的時候", "type": "選詞填空", "target": "頁", "stem": "選出正確的字填入空格：我把重要的那一□夾上書籤方便查找。", "options": ["頁", "霾", "暈", "跡"], "answer": "頁"}
+ ],
+ "nani-g6-a-l02": [
+  {"id": "nani-g6-a-l02-bank222-001", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "認字選擇", "target": "栽", "stem": "選出正確的字填入空格：爺爺在菜園裡□了一排新鮮的小白菜。", "options": ["栽", "茂", "藤", "蔓"], "answer": "栽"},
+  {"id": "nani-g6-a-l02-bank222-002", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "注音選擇", "target": "茂", "stem": "「茂」在本課的讀音是哪一個？", "options": ["ㄇㄠˋ", "ㄒㄧㄢ", "ㄒㄧ", "ㄊㄧㄢ"], "answer": "ㄇㄠˋ"},
+  {"id": "nani-g6-a-l02-bank222-003", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "選詞填空", "target": "藤", "stem": "選出正確的字填入空格：涼亭旁的紫□沿著棚架慢慢向上攀爬。", "options": ["藤", "免", "隙", "尚"], "answer": "藤"},
+  {"id": "nani-g6-a-l02-bank222-004", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "聽寫", "target": "蔓", "stem": "聽寫：請寫出讀作ㄇㄢˋ的字。", "options": [], "answer": "蔓"},
+  {"id": "nani-g6-a-l02-bank222-005", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "認字選擇", "target": "掀", "stem": "選出正確的字填入空格：她□起鍋蓋，濃郁的湯香立刻飄出來。", "options": ["掀", "暮", "肩", "絨"], "answer": "掀"},
+  {"id": "nani-g6-a-l02-bank222-006", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "注音選擇", "target": "悉", "stem": "「悉」在本課的讀音是哪一個？", "options": ["ㄒㄧ", "ㄗㄚ", "ㄒㄧㄝˋ", "ㄌㄞˋ"], "answer": "ㄒㄧ"},
+  {"id": "nani-g6-a-l02-bank222-007", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "選詞填空", "target": "添", "stem": "選出正確的字填入空格：媽媽在湯裡□了一點鹽，味道剛剛好。", "options": ["添", "栽", "茂", "藤"], "answer": "添"},
+  {"id": "nani-g6-a-l02-bank222-008", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "聽寫", "target": "免", "stem": "聽寫：請寫出讀作ㄇㄧㄢˇ的字。", "options": [], "answer": "免"},
+  {"id": "nani-g6-a-l02-bank222-009", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "認字選擇", "target": "隙", "stem": "選出正確的字填入空格：陽光從窗簾的縫□透進安靜的房間。", "options": ["隙", "添", "免", "尚"], "answer": "隙"},
+  {"id": "nani-g6-a-l02-bank222-010", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "注音選擇", "target": "尚", "stem": "「尚」在本課的讀音是哪一個？", "options": ["ㄕㄤˋ", "ㄍㄨㄟˋ", "ㄍㄠˇ", "ㄓㄢˋ"], "answer": "ㄕㄤˋ"},
+  {"id": "nani-g6-a-l02-bank222-011", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "選詞填空", "target": "櫃", "stem": "選出正確的字填入空格：他把獎盃小心放進展示□的最上層。", "options": ["櫃", "暮", "肩", "絨"], "answer": "櫃"},
+  {"id": "nani-g6-a-l02-bank222-012", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "聽寫", "target": "稿", "stem": "聽寫：請寫出讀作ㄍㄠˇ的字。", "options": [], "answer": "稿"},
+  {"id": "nani-g6-a-l02-bank222-013", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "認字選擇", "target": "顫", "stem": "選出正確的字填入空格：寒風吹來，樹上的枯葉輕輕□動著。", "options": ["顫", "栽", "茂", "藤"], "answer": "顫"},
+  {"id": "nani-g6-a-l02-bank222-014", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "注音選擇", "target": "暮", "stem": "「暮」在本課的讀音是哪一個？", "options": ["ㄇㄨˋ", "ㄇㄢˋ", "ㄒㄧㄢ", "ㄒㄧ"], "answer": "ㄇㄨˋ"},
+  {"id": "nani-g6-a-l02-bank222-015", "lesson": "南一 6年級上 L02 珍珠鳥", "type": "選詞填空", "target": "肩", "stem": "選出正確的字填入空格：爸爸拍拍我的□，鼓勵我繼續努力。", "options": ["肩", "添", "免", "隙"], "answer": "肩"}
+ ],
+ "nani-g6-a-l03": [
+  {"id": "nani-g6-a-l03-bank222-001", "lesson": "南一 6年級上 L03 客至", "type": "認字選擇", "target": "舍", "stem": "選出正確的字填入空格：山邊的小□住著一位喜歡種花的老人。", "options": ["舍", "皆", "緣", "蓬"], "answer": "舍"},
+  {"id": "nani-g6-a-l03-bank222-002", "lesson": "南一 6年級上 L03 客至", "type": "注音選擇", "target": "皆", "stem": "「皆」在本課的讀音是哪一個？", "options": ["ㄐㄧㄝ", "ㄙㄨㄣ", "ㄐㄧㄢ", "ㄗㄨㄣ"], "answer": "ㄐㄧㄝ"},
+  {"id": "nani-g6-a-l03-bank222-003", "lesson": "南一 6年級上 L03 客至", "type": "選詞填空", "target": "緣", "stem": "選出正確的字填入空格：□分讓兩個多年不見的朋友再次相遇。", "options": ["緣", "酒", "舊", "醅"], "answer": "緣"},
+  {"id": "nani-g6-a-l03-bank222-004", "lesson": "南一 6年級上 L03 客至", "type": "聽寫", "target": "蓬", "stem": "聽寫：請寫出讀作ㄆㄥˊ的字。", "options": [], "answer": "蓬"},
+  {"id": "nani-g6-a-l03-bank222-005", "lesson": "南一 6年級上 L03 客至", "type": "認字選擇", "target": "飧", "stem": "選出正確的字填入空格：桌上只有簡單的盤□，卻充滿家的味道。", "options": ["飧", "鎮", "濾", "潺"], "answer": "飧"},
+  {"id": "nani-g6-a-l03-bank222-006", "lesson": "南一 6年級上 L03 客至", "type": "注音選擇", "target": "兼", "stem": "「兼」在本課的讀音是哪一個？", "options": ["ㄐㄧㄢ", "ㄅㄚ", "ㄐㄧˊ", "ㄔㄣˊ"], "answer": "ㄐㄧㄢ"},
+  {"id": "nani-g6-a-l03-bank222-007", "lesson": "南一 6年級上 L03 客至", "type": "選詞填空", "target": "樽", "stem": "選出正確的字填入空格：他舉起酒□，向遠道而來的客人致意。", "options": ["樽", "舍", "皆", "緣"], "answer": "樽"},
+  {"id": "nani-g6-a-l03-bank222-008", "lesson": "南一 6年級上 L03 客至", "type": "聽寫", "target": "酒", "stem": "聽寫：請寫出讀作ㄐㄧㄡˇ的字。", "options": [], "answer": "酒"},
+  {"id": "nani-g6-a-l03-bank222-009", "lesson": "南一 6年級上 L03 客至", "type": "認字選擇", "target": "舊", "stem": "選出正確的字填入空格：這件□外套陪我走過許多寒冷冬天。", "options": ["舊", "樽", "酒", "醅"], "answer": "舊"},
+  {"id": "nani-g6-a-l03-bank222-010", "lesson": "南一 6年級上 L03 客至", "type": "注音選擇", "target": "醅", "stem": "「醅」在本課的讀音是哪一個？", "options": ["ㄆㄟ", "ㄌㄧˊ", "ㄐㄧㄢˇ", "ㄌㄡˋ"], "answer": "ㄆㄟ"},
+  {"id": "nani-g6-a-l03-bank222-011", "lesson": "南一 6年級上 L03 客至", "type": "選詞填空", "target": "籬", "stem": "選出正確的字填入空格：院子周圍的□笆上爬滿了牽牛花。", "options": ["籬", "鎮", "濾", "潺"], "answer": "籬"},
+  {"id": "nani-g6-a-l03-bank222-012", "lesson": "南一 6年級上 L03 客至", "type": "聽寫", "target": "簡", "stem": "聽寫：請寫出讀作ㄐㄧㄢˇ的字。", "options": [], "answer": "簡"},
+  {"id": "nani-g6-a-l03-bank222-013", "lesson": "南一 6年級上 L03 客至", "type": "認字選擇", "target": "陋", "stem": "選出正確的字填入空格：這間小屋雖然簡□，卻十分溫暖舒適。", "options": ["陋", "舍", "皆", "緣"], "answer": "陋"},
+  {"id": "nani-g6-a-l03-bank222-014", "lesson": "南一 6年級上 L03 客至", "type": "注音選擇", "target": "鎮", "stem": "「鎮」在本課的讀音是哪一個？", "options": ["ㄓㄣˋ", "ㄆㄥˊ", "ㄙㄨㄣ", "ㄐㄧㄢ"], "answer": "ㄓㄣˋ"},
+  {"id": "nani-g6-a-l03-bank222-015", "lesson": "南一 6年級上 L03 客至", "type": "選詞填空", "target": "濾", "stem": "選出正確的字填入空格：淨水器能過□水中的雜質和異味。", "options": ["濾", "樽", "酒", "舊"], "answer": "濾"}
+ ],
+ "nani-g6-a-l04": [
+  {"id": "nani-g6-a-l04-bank222-001", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "認字選擇", "target": "衫", "stem": "選出正確的字填入空格：他穿著藍色運動□，在操場上練習跑步。", "options": ["衫", "肌", "沸", "騰"], "answer": "衫"},
+  {"id": "nani-g6-a-l04-bank222-002", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "注音選擇", "target": "肌", "stem": "「肌」在本課的讀音是哪一個？", "options": ["ㄐㄧ", "ㄨˋ", "ㄨㄟˊ", "ㄕㄠˊ"], "answer": "ㄐㄧ"},
+  {"id": "nani-g6-a-l04-bank222-003", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "選詞填空", "target": "沸", "stem": "選出正確的字填入空格：鍋裡的水□騰後，再把麵條放進去。", "options": ["沸", "吶", "握", "抵"], "answer": "沸"},
+  {"id": "nani-g6-a-l04-bank222-004", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "聽寫", "target": "騰", "stem": "聽寫：請寫出讀作ㄊㄥˊ的字。", "options": [], "answer": "騰"},
+  {"id": "nani-g6-a-l04-bank222-005", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "認字選擇", "target": "兀", "stem": "選出正確的字填入空格：他□自坐在角落，專心看著手中的書。", "options": ["兀", "榮", "搞", "黝"], "answer": "兀"},
+  {"id": "nani-g6-a-l04-bank222-006", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "注音選擇", "target": "唯", "stem": "「唯」在本課的讀音是哪一個？", "options": ["ㄨㄟˊ", "ㄔㄣˋ", "ㄖㄜˇ", "ㄌㄡˇ"], "answer": "ㄨㄟˊ"},
+  {"id": "nani-g6-a-l04-bank222-007", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "選詞填空", "target": "勺", "stem": "選出正確的字填入空格：湯匙太小，他改用大□子盛湯。", "options": ["勺", "衫", "肌", "沸"], "answer": "勺"},
+  {"id": "nani-g6-a-l04-bank222-008", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "聽寫", "target": "吶", "stem": "聽寫：請寫出讀作ㄋㄚˋ的字。", "options": [], "answer": "吶"},
+  {"id": "nani-g6-a-l04-bank222-009", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "認字選擇", "target": "握", "stem": "選出正確的字填入空格：她緊緊□住繩子，小心走過獨木橋。", "options": ["握", "勺", "吶", "抵"], "answer": "握"},
+  {"id": "nani-g6-a-l04-bank222-010", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "注音選擇", "target": "抵", "stem": "「抵」在本課的讀音是哪一個？", "options": ["ㄉㄧˇ", "ㄓˋ", "ㄅㄢ", "ㄕㄨˇ"], "answer": "ㄉㄧˇ"},
+  {"id": "nani-g6-a-l04-bank222-011", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "選詞填空", "target": "置", "stem": "選出正確的字填入空格：老師在教室後方設□了一個閱讀角。", "options": ["置", "榮", "搞", "黝"], "answer": "置"},
+  {"id": "nani-g6-a-l04-bank222-012", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "聽寫", "target": "頒", "stem": "聽寫：請寫出讀作ㄅㄢ的字。", "options": [], "answer": "頒"},
+  {"id": "nani-g6-a-l04-bank222-013", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "認字選擇", "target": "屬", "stem": "選出正確的字填入空格：這本書□於圖書館，不能帶回家收藏。", "options": ["屬", "衫", "肌", "沸"], "answer": "屬"},
+  {"id": "nani-g6-a-l04-bank222-014", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "注音選擇", "target": "榮", "stem": "「榮」在本課的讀音是哪一個？", "options": ["ㄖㄨㄥˊ", "ㄊㄥˊ", "ㄨˋ", "ㄨㄟˊ"], "answer": "ㄖㄨㄥˊ"},
+  {"id": "nani-g6-a-l04-bank222-015", "lesson": "南一 6年級上 L04 贏得喝采的輸家", "type": "選詞填空", "target": "搞", "stem": "選出正確的字填入空格：弟弟把玩具□得滿地都是，媽媽很頭痛。", "options": ["搞", "勺", "吶", "握"], "answer": "搞"}
+ ],
+ "nani-g6-a-l05": [
+  {"id": "nani-g6-a-l05-bank222-001", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "認字選擇", "target": "載", "stem": "選出正確的字填入空格：貨車□著滿滿的鳳梨，緩緩開往市場。", "options": ["載", "益", "副", "監"], "answer": "載"},
+  {"id": "nani-g6-a-l05-bank222-002", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "注音選擇", "target": "益", "stem": "「益」在本課的讀音是哪一個？", "options": ["ㄧˋ", "ㄗㄠˋ", "ㄅㄧˋ", "ㄒㄩㄣˋ"], "answer": "ㄧˋ"},
+  {"id": "nani-g6-a-l05-bank222-003", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "選詞填空", "target": "副", "stem": "選出正確的字填入空格：爺爺戴著一□老花眼鏡看報紙。", "options": ["副", "滅", "援", "燒"], "answer": "副"},
+  {"id": "nani-g6-a-l05-bank222-004", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "聽寫", "target": "監", "stem": "聽寫：請寫出讀作ㄐㄧㄢ的字。", "options": [], "answer": "監"},
+  {"id": "nani-g6-a-l05-bank222-005", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "認字選擇", "target": "噪", "stem": "選出正確的字填入空格：施工的□聲吵得鄰居睡不著。", "options": ["噪", "承", "陌", "攝"], "answer": "噪"},
+  {"id": "nani-g6-a-l05-bank222-006", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "注音選擇", "target": "避", "stem": "「避」在本課的讀音是哪一個？", "options": ["ㄅㄧˋ", "ㄉㄤˇ", "ㄌㄠ", "ㄓㄨˋ"], "answer": "ㄅㄧˋ"},
+  {"id": "nani-g6-a-l05-bank222-007", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "選詞填空", "target": "迅", "stem": "選出正確的字填入空格：消防車□速抵達失火的巷口。", "options": ["迅", "載", "益", "副"], "answer": "迅"},
+  {"id": "nani-g6-a-l05-bank222-008", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "聽寫", "target": "滅", "stem": "聽寫：請寫出讀作ㄇㄧㄝˋ的字。", "options": [], "answer": "滅"},
+  {"id": "nani-g6-a-l05-bank222-009", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "認字選擇", "target": "援", "stem": "選出正確的字填入空格：救護人員趕來支□受傷的登山客。", "options": ["援", "迅", "滅", "燒"], "answer": "援"},
+  {"id": "nani-g6-a-l05-bank222-010", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "注音選擇", "target": "燒", "stem": "「燒」在本課的讀音是哪一個？", "options": ["ㄕㄠ", "ㄧㄝˋ", "ㄕˊ", "ㄔㄨˋ"], "answer": "ㄕㄠ"},
+  {"id": "nani-g6-a-l05-bank222-011", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "選詞填空", "target": "液", "stem": "選出正確的字填入空格：杯裡的透明□體慢慢冒著氣泡。", "options": ["液", "承", "陌", "攝"], "answer": "液"},
+  {"id": "nani-g6-a-l05-bank222-012", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "聽寫", "target": "蝕", "stem": "聽寫：請寫出讀作ㄕˊ的字。", "options": [], "answer": "蝕"},
+  {"id": "nani-g6-a-l05-bank222-013", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "認字選擇", "target": "觸", "stem": "選出正確的字填入空格：小貓用鼻子輕輕□碰我的手背。", "options": ["觸", "載", "益", "副"], "answer": "觸"},
+  {"id": "nani-g6-a-l05-bank222-014", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "注音選擇", "target": "承", "stem": "「承」在本課的讀音是哪一個？", "options": ["ㄔㄥˊ", "ㄐㄧㄢ", "ㄗㄠˋ", "ㄅㄧˋ"], "answer": "ㄔㄥˊ"},
+  {"id": "nani-g6-a-l05-bank222-015", "lesson": "南一 6年級上 L05 哇！原來如此", "type": "選詞填空", "target": "陌", "stem": "選出正確的字填入空格：搬到新社區後，街道還很□生。", "options": ["陌", "迅", "滅", "援"], "answer": "陌"}
+ ],
+ "nani-g6-a-l06": [
+  {"id": "nani-g6-a-l06-bank222-001", "lesson": "南一 6年級上 L06 登月先鋒", "type": "認字選擇", "target": "艇", "stem": "選出正確的字填入空格：小□載著遊客駛向湖心的小島。", "options": ["艇", "劃", "荒", "垠"], "answer": "艇"},
+  {"id": "nani-g6-a-l06-bank222-002", "lesson": "南一 6年級上 L06 登月先鋒", "type": "注音選擇", "target": "劃", "stem": "「劃」在本課的讀音是哪一個？", "options": ["ㄏㄨㄚˊ", "ㄩˇ", "ㄓㄡˋ", "ㄒㄧㄡˇ"], "answer": "ㄏㄨㄚˊ"},
+  {"id": "nani-g6-a-l06-bank222-003", "lesson": "南一 6年級上 L06 登月先鋒", "type": "選詞填空", "target": "荒", "stem": "選出正確的字填入空格：□廢多年的空地長滿了雜草。", "options": ["荒", "誌", "系", "訓"], "answer": "荒"},
+  {"id": "nani-g6-a-l06-bank222-004", "lesson": "南一 6年級上 L06 登月先鋒", "type": "聽寫", "target": "垠", "stem": "聽寫：請寫出讀作ㄧㄣˊ的字。", "options": [], "answer": "垠"},
+  {"id": "nani-g6-a-l06-bank222-005", "lesson": "南一 6年級上 L06 登月先鋒", "type": "認字選擇", "target": "宇", "stem": "選出正確的字填入空格：廟□前的石獅子看起來很威嚴。", "options": ["宇", "凌", "隕", "眺"], "answer": "宇"},
+  {"id": "nani-g6-a-l06-bank222-006", "lesson": "南一 6年級上 L06 登月先鋒", "type": "注音選擇", "target": "宙", "stem": "「宙」在本課的讀音是哪一個？", "options": ["ㄓㄡˋ", "ㄉㄨㄛˊ", "ㄧˋ", "ㄓㄥ"], "answer": "ㄓㄡˋ"},
+  {"id": "nani-g6-a-l06-bank222-007", "lesson": "南一 6年級上 L06 登月先鋒", "type": "選詞填空", "target": "朽", "stem": "選出正確的字填入空格：木橋年久腐□，走起來搖搖晃晃。", "options": ["朽", "艇", "劃", "荒"], "answer": "朽"},
+  {"id": "nani-g6-a-l06-bank222-008", "lesson": "南一 6年級上 L06 登月先鋒", "type": "聽寫", "target": "誌", "stem": "聽寫：請寫出讀作ㄓˋ的字。", "options": [], "answer": "誌"},
+  {"id": "nani-g6-a-l06-bank222-009", "lesson": "南一 6年級上 L06 登月先鋒", "type": "認字選擇", "target": "系", "stem": "選出正確的字填入空格：太陽□裡有八顆主要的行星。", "options": ["系", "朽", "誌", "訓"], "answer": "系"},
+  {"id": "nani-g6-a-l06-bank222-010", "lesson": "南一 6年級上 L06 登月先鋒", "type": "注音選擇", "target": "訓", "stem": "「訓」在本課的讀音是哪一個？", "options": ["ㄒㄩㄣˋ", "ㄒㄧㄝˋ", "ㄘㄤ", "ㄐㄧㄚˋ"], "answer": "ㄒㄩㄣˋ"},
+  {"id": "nani-g6-a-l06-bank222-011", "lesson": "南一 6年級上 L06 登月先鋒", "type": "選詞填空", "target": "械", "stem": "選出正確的字填入空格：工廠裡的機□手臂不停運作。", "options": ["械", "凌", "隕", "眺"], "answer": "械"},
+  {"id": "nani-g6-a-l06-bank222-012", "lesson": "南一 6年級上 L06 登月先鋒", "type": "聽寫", "target": "艙", "stem": "聽寫：請寫出讀作ㄘㄤ的字。", "options": [], "answer": "艙"},
+  {"id": "nani-g6-a-l06-bank222-013", "lesson": "南一 6年級上 L06 登月先鋒", "type": "認字選擇", "target": "駕", "stem": "選出正確的字填入空格：爸爸□車載我們去山上露營。", "options": ["駕", "艇", "劃", "荒"], "answer": "駕"},
+  {"id": "nani-g6-a-l06-bank222-014", "lesson": "南一 6年級上 L06 登月先鋒", "type": "注音選擇", "target": "凌", "stem": "「凌」在本課的讀音是哪一個？", "options": ["ㄌㄧㄥˊ", "ㄧㄣˊ", "ㄩˇ", "ㄓㄡˋ"], "answer": "ㄌㄧㄥˊ"},
+  {"id": "nani-g6-a-l06-bank222-015", "lesson": "南一 6年級上 L06 登月先鋒", "type": "選詞填空", "target": "隕", "stem": "選出正確的字填入空格：□石墜落後在地面留下凹洞。", "options": ["隕", "朽", "誌", "系"], "answer": "隕"}
+ ],
+ "nani-g6-a-l07": [
+  {"id": "nani-g6-a-l07-bank222-001", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "認字選擇", "target": "勞", "stem": "選出正確的字填入空格：農夫辛□耕作，換來豐收的稻穀。", "options": ["勞", "抉", "擇", "跆"], "answer": "勞"},
+  {"id": "nani-g6-a-l07-bank222-002", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "注音選擇", "target": "抉", "stem": "「抉」在本課的讀音是哪一個？", "options": ["ㄐㄩㄝˊ", "ㄔㄡ", "ㄘㄨㄥˊ", "ㄌㄩˇ"], "answer": "ㄐㄩㄝˊ"},
+  {"id": "nani-g6-a-l07-bank222-003", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "選詞填空", "target": "擇", "stem": "選出正確的字填入空格：我們選□搭火車去花蓮旅行。", "options": ["擇", "蹣", "跚", "灶"], "answer": "擇"},
+  {"id": "nani-g6-a-l07-bank222-004", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "聽寫", "target": "跆", "stem": "聽寫：請寫出讀作ㄊㄞˊ的字。", "options": [], "answer": "跆"},
+  {"id": "nani-g6-a-l07-bank222-005", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "認字選擇", "target": "抽", "stem": "選出正確的字填入空格：他□出一張紙巾仔細擦拭桌面。", "options": ["抽", "芽", "衡", "維"], "answer": "抽"},
+  {"id": "nani-g6-a-l07-bank222-006", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "注音選擇", "target": "叢", "stem": "「叢」在本課的讀音是哪一個？", "options": ["ㄘㄨㄥˊ", "ㄒㄧ", "ㄕㄥ", "ㄌㄠˊ"], "answer": "ㄘㄨㄥˊ"},
+  {"id": "nani-g6-a-l07-bank222-007", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "選詞填空", "target": "履", "stem": "選出正確的字填入空格：店裡陳列著各式各樣的鞋□。", "options": ["履", "抉", "擇", "跆"], "answer": "履"},
+  {"id": "nani-g6-a-l07-bank222-008", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "聽寫", "target": "蹣", "stem": "聽寫：請寫出讀作ㄇㄢˊ的字。", "options": [], "answer": "蹣"},
+  {"id": "nani-g6-a-l07-bank222-009", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "認字選擇", "target": "跚", "stem": "選出正確的字填入空格：他走路有些蹣□，需要扶著牆壁前進。", "options": ["跚", "蹣", "灶", "搔"], "answer": "跚"},
+  {"id": "nani-g6-a-l07-bank222-010", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "注音選擇", "target": "灶", "stem": "「灶」在本課的讀音是哪一個？", "options": ["ㄗㄠˋ", "ㄖㄤˇ", "ㄅㄠ", "ㄧㄚˊ"], "answer": "ㄗㄠˋ"},
+  {"id": "nani-g6-a-l07-bank222-011", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "選詞填空", "target": "搔", "stem": "選出正確的字填入空格：小狗坐在門邊，用後腳□著耳朵。", "options": ["搔", "衡", "維", "犧"], "answer": "搔"},
+  {"id": "nani-g6-a-l07-bank222-012", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "聽寫", "target": "壤", "stem": "聽寫：請寫出讀作ㄖㄤˇ的字。", "options": [], "answer": "壤"},
+  {"id": "nani-g6-a-l07-bank222-013", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "認字選擇", "target": "苞", "stem": "選出正確的字填入空格：玫瑰花□在陽光下慢慢綻放開來。", "options": ["苞", "擇", "跆", "抽"], "answer": "苞"},
+  {"id": "nani-g6-a-l07-bank222-014", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "注音選擇", "target": "芽", "stem": "「芽」在本課的讀音是哪一個？", "options": ["ㄧㄚˊ", "ㄘㄨㄥˊ", "ㄌㄩˇ", "ㄇㄢˊ"], "answer": "ㄧㄚˊ"},
+  {"id": "nani-g6-a-l07-bank222-015", "lesson": "南一 6年級上 L07 明智的抉擇", "type": "選詞填空", "target": "衡", "stem": "選出正確的字填入空格：走平□木時，張開雙手能保持穩定。", "options": ["衡", "跚", "灶", "搔"], "answer": "衡"}
+ ],
+ "nani-g6-a-l08": [
+  {"id": "nani-g6-a-l08-bank222-001", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "認字選擇", "target": "怨", "stem": "選出正確的字填入空格：他埋□天氣實在太熱，不想出門。", "options": ["怨", "艾", "枕", "臂"], "answer": "怨"},
+  {"id": "nani-g6-a-l08-bank222-002", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "注音選擇", "target": "艾", "stem": "「艾」在本課的讀音是哪一個？", "options": ["ㄧˋ", "ㄒㄧ", "ㄧㄢˋ", "ㄒㄧˊ"], "answer": "ㄧˋ"},
+  {"id": "nani-g6-a-l08-bank222-003", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "選詞填空", "target": "枕", "stem": "選出正確的字填入空格：我抱著□頭坐在沙發上看書。", "options": ["枕", "惱", "跌", "鬚"], "answer": "枕"},
+  {"id": "nani-g6-a-l08-bank222-004", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "聽寫", "target": "臂", "stem": "聽寫：請寫出讀作ㄅㄧˋ的字。", "options": [], "answer": "臂"},
+  {"id": "nani-g6-a-l08-bank222-005", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "認字選擇", "target": "膝", "stem": "選出正確的字填入空格：跌倒後，他的□蓋不小心擦破了皮。", "options": ["膝", "頹", "熾", "炭"], "answer": "膝"},
+  {"id": "nani-g6-a-l08-bank222-006", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "注音選擇", "target": "焰", "stem": "「焰」在本課的讀音是哪一個？", "options": ["ㄧㄢˋ", "ㄐㄧ", "ㄋㄧㄠˇ", "ㄒㄩˋ"], "answer": "ㄧㄢˋ"},
+  {"id": "nani-g6-a-l08-bank222-007", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "選詞填空", "target": "熄", "stem": "選出正確的字填入空格：一陣強風吹來，蠟燭立刻□滅了。", "options": ["熄", "怨", "艾", "枕"], "answer": "熄"},
+  {"id": "nani-g6-a-l08-bank222-008", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "聽寫", "target": "惱", "stem": "聽寫：請寫出讀作ㄋㄠˇ的字。", "options": [], "answer": "惱"},
+  {"id": "nani-g6-a-l08-bank222-009", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "認字選擇", "target": "跌", "stem": "選出正確的字填入空格：小孩□坐在草地上哭了起來。", "options": ["跌", "熄", "惱", "鬚"], "answer": "跌"},
+  {"id": "nani-g6-a-l08-bank222-010", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "注音選擇", "target": "鬚", "stem": "「鬚」在本課的讀音是哪一個？", "options": ["ㄒㄩ", "ㄅㄛ", "ㄘㄨㄢˋ", "ㄕㄨㄣˋ"], "answer": "ㄒㄩ"},
+  {"id": "nani-g6-a-l08-bank222-011", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "選詞填空", "target": "剝", "stem": "選出正確的字填入空格：她□開橘子，分給同學一起吃。", "options": ["剝", "頹", "熾", "炭"], "answer": "剝"},
+  {"id": "nani-g6-a-l08-bank222-012", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "聽寫", "target": "竄", "stem": "聽寫：請寫出讀作ㄘㄨㄢˋ的字。", "options": [], "answer": "竄"},
+  {"id": "nani-g6-a-l08-bank222-013", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "認字選擇", "target": "瞬", "stem": "選出正確的字填入空格：流星在□間消失於漆黑的夜空。", "options": ["瞬", "怨", "艾", "枕"], "answer": "瞬"},
+  {"id": "nani-g6-a-l08-bank222-014", "lesson": "南一 6年級上 L08 飢渴好「火」伴", "type": "注音選擇", "target": "頹", "stem": "「頹」在本課的讀音是哪一個？", "options": ["ㄊㄨㄟˊ", "ㄅㄧˋ", "ㄒㄧ", "ㄧㄢˋ"], "answer": "ㄊㄨㄟˊ"}
+ ],
+ "nani-g6-a-l09": [
+  {"id": "nani-g6-a-l09-bank222-001", "lesson": "南一 6年級上 L09 火燒連環船", "type": "認字選擇", "target": "懸", "stem": "選出正確的字填入空格：吊橋□在兩座山頭之間，走起來微微晃動。", "options": ["懸", "寡", "勃", "棍"], "answer": "懸"},
+  {"id": "nani-g6-a-l09-bank222-002", "lesson": "南一 6年級上 L09 火燒連環船", "type": "注音選擇", "target": "寡", "stem": "「寡」在本課的讀音是哪一個？", "options": ["ㄍㄨㄚˇ", "ㄌㄧㄤˊ", "ㄉㄧㄢ", "ㄅㄛˇ"], "answer": "ㄍㄨㄚˇ"},
+  {"id": "nani-g6-a-l09-bank222-003", "lesson": "南一 6年級上 L09 火燒連環船", "type": "選詞填空", "target": "勃", "stem": "選出正確的字填入空格：春雨後，田裡的秧苗□發出嫩綠新芽。", "options": ["勃", "獻", "艘", "鎖"], "answer": "勃"},
+  {"id": "nani-g6-a-l09-bank222-004", "lesson": "南一 6年級上 L09 火燒連環船", "type": "聽寫", "target": "棍", "stem": "聽寫：請寫出讀作ㄍㄨㄣˋ的字。", "options": [], "answer": "棍"},
+  {"id": "nani-g6-a-l09-bank222-005", "lesson": "南一 6年級上 L09 火燒連環船", "type": "認字選擇", "target": "糧", "stem": "選出正確的字填入空格：颱風來前，媽媽備妥三天的□食和飲水。", "options": ["糧", "江", "瀰", "倉"], "answer": "糧"},
+  {"id": "nani-g6-a-l09-bank222-006", "lesson": "南一 6年級上 L09 火燒連環船", "type": "注音選擇", "target": "顛", "stem": "「顛」在本課的讀音是哪一個？", "options": ["ㄉㄧㄢ", "ㄍㄨㄥˇ", "ㄍㄨˋ", "ㄉㄧㄥˇ"], "answer": "ㄉㄧㄢ"},
+  {"id": "nani-g6-a-l09-bank222-007", "lesson": "南一 6年級上 L09 火燒連環船", "type": "選詞填空", "target": "簸", "stem": "選出正確的字填入空格：山路崎嶇，公車一路□動得厲害。", "options": ["簸", "懸", "寡", "勃"], "answer": "簸"},
+  {"id": "nani-g6-a-l09-bank222-008", "lesson": "南一 6年級上 L09 火燒連環船", "type": "聽寫", "target": "獻", "stem": "聽寫：請寫出讀作ㄒㄧㄢˋ的字。", "options": [], "answer": "獻"},
+  {"id": "nani-g6-a-l09-bank222-009", "lesson": "南一 6年級上 L09 火燒連環船", "type": "認字選擇", "target": "艘", "stem": "選出正確的字填入空格：一□漁船在清晨緩緩駛出港口。", "options": ["艘", "簸", "獻", "鎖"], "answer": "艘"},
+  {"id": "nani-g6-a-l09-bank222-010", "lesson": "南一 6年級上 L09 火燒連環船", "type": "注音選擇", "target": "鎖", "stem": "「鎖」在本課的讀音是哪一個？", "options": ["ㄙㄨㄛˇ", "ㄘㄜˋ", "ㄈㄡˇ", "ㄑㄧㄢˋ"], "answer": "ㄙㄨㄛˇ"},
+  {"id": "nani-g6-a-l09-bank222-011", "lesson": "南一 6年級上 L09 火燒連環船", "type": "選詞填空", "target": "策", "stem": "選出正確的字填入空格：□劃校外教學時，大家分工查資料。", "options": ["策", "江", "瀰", "倉"], "answer": "策"},
+  {"id": "nani-g6-a-l09-bank222-012", "lesson": "南一 6年級上 L09 火燒連環船", "type": "聽寫", "target": "否", "stem": "聽寫：請寫出讀作ㄈㄡˇ的字。", "options": [], "answer": "否"},
+  {"id": "nani-g6-a-l09-bank222-013", "lesson": "南一 6年級上 L09 火燒連環船", "type": "認字選擇", "target": "欠", "stem": "選出正確的字填入空格：他□圖書館一本書，已經逾期兩天。", "options": ["欠", "懸", "寡", "勃"], "answer": "欠"},
+  {"id": "nani-g6-a-l09-bank222-014", "lesson": "南一 6年級上 L09 火燒連環船", "type": "注音選擇", "target": "江", "stem": "「江」在本課的讀音是哪一個？", "options": ["ㄐㄧㄤ", "ㄍㄨㄣˋ", "ㄌㄧㄤˊ", "ㄉㄧㄢ"], "answer": "ㄐㄧㄤ"}
+ ],
+ "nani-g6-a-l10": [
+  {"id": "nani-g6-a-l10-bank222-001", "lesson": "南一 6年級上 L10 戲術", "type": "認字選擇", "target": "亦", "stem": "選出正確的字填入空格：哥哥喜歡籃球，我□喜歡跟他一起打。", "options": ["亦", "傾", "頃", "猶"], "answer": "亦"},
+  {"id": "nani-g6-a-l10-bank222-002", "lesson": "南一 6年級上 L10 戲術", "type": "注音選擇", "target": "傾", "stem": "「傾」在本課的讀音是哪一個？", "options": ["ㄑㄧㄥ", "ㄉㄧㄢˋ", "ㄧㄠˇ", "ㄈㄨˋ"], "answer": "ㄑㄧㄥ"},
+  {"id": "nani-g6-a-l10-bank222-003", "lesson": "南一 6年級上 L10 戲術", "type": "選詞填空", "target": "頃", "stem": "選出正確的字填入空格：□刻之間，烏雲就遮住了太陽。", "options": ["頃", "蕩", "勾", "篇"], "answer": "頃"},
+  {"id": "nani-g6-a-l10-bank222-004", "lesson": "南一 6年級上 L10 戲術", "type": "聽寫", "target": "猶", "stem": "聽寫：請寫出讀作ㄧㄡˊ的字。", "options": [], "answer": "猶"},
+  {"id": "nani-g6-a-l10-bank222-005", "lesson": "南一 6年級上 L10 戲術", "type": "認字選擇", "target": "墊", "stem": "選出正確的字填入空格：□高椅子後，他才搆得到櫃子。", "options": ["墊", "述", "鑼", "俐"], "answer": "墊"},
+  {"id": "nani-g6-a-l10-bank222-006", "lesson": "南一 6年級上 L10 戲術", "type": "注音選擇", "target": "舀", "stem": "「舀」在本課的讀音是哪一個？", "options": ["ㄧㄠˇ", "ㄔㄚˋ", "ㄇㄛˋ", "ㄧˋ"], "answer": "ㄧㄠˇ"},
+  {"id": "nani-g6-a-l10-bank222-007", "lesson": "南一 6年級上 L10 戲術", "type": "選詞填空", "target": "複", "stem": "選出正確的字填入空格：□習功課時，我會把錯題再做一遍。", "options": ["複", "傾", "頃", "猶"], "answer": "複"},
+  {"id": "nani-g6-a-l10-bank222-008", "lesson": "南一 6年級上 L10 戲術", "type": "聽寫", "target": "蕩", "stem": "聽寫：請寫出讀作ㄉㄤˋ的字。", "options": [], "answer": "蕩"},
+  {"id": "nani-g6-a-l10-bank222-009", "lesson": "南一 6年級上 L10 戲術", "type": "認字選擇", "target": "勾", "stem": "選出正確的字填入空格：□起小指，我們約好明天一起去。", "options": ["勾", "蕩", "篇", "鉅"], "answer": "勾"},
+  {"id": "nani-g6-a-l10-bank222-010", "lesson": "南一 6年級上 L10 戲術", "type": "注音選擇", "target": "篇", "stem": "「篇」在本課的讀音是哪一個？", "options": ["ㄆㄧㄢ", "ㄇㄧˇ", "ㄗㄜˊ", "ㄕㄨˋ"], "answer": "ㄆㄧㄢ"},
+  {"id": "nani-g6-a-l10-bank222-011", "lesson": "南一 6年級上 L10 戲術", "type": "選詞填空", "target": "鉅", "stem": "選出正確的字填入空格：□額的修繕費讓管委會傷透腦筋。", "options": ["鉅", "鑼", "俐", "詫"], "answer": "鉅"},
+  {"id": "nani-g6-a-l10-bank222-012", "lesson": "南一 6年級上 L10 戲術", "type": "聽寫", "target": "靡", "stem": "聽寫：請寫出讀作ㄇㄧˇ的字。", "options": [], "answer": "靡"},
+  {"id": "nani-g6-a-l10-bank222-013", "lesson": "南一 6年級上 L10 戲術", "type": "認字選擇", "target": "嘖", "stem": "選出正確的字填入空格：□嘖的讚嘆聲從觀眾席傳來。", "options": ["嘖", "頃", "猶", "墊"], "answer": "嘖"},
+  {"id": "nani-g6-a-l10-bank222-014", "lesson": "南一 6年級上 L10 戲術", "type": "注音選擇", "target": "述", "stem": "「述」在本課的讀音是哪一個？", "options": ["ㄕㄨˋ", "ㄧㄠˇ", "ㄈㄨˋ", "ㄉㄤˋ"], "answer": "ㄕㄨˋ"}
+ ],
+ "nani-g6-a-l11": [
+  {"id": "nani-g6-a-l11-bank222-001", "lesson": "南一 6年級上 L11 紀念照", "type": "認字選擇", "target": "斥", "stem": "選出正確的字填入空格：□責別人之前，先把事情弄清楚。", "options": ["斥", "肅", "遍", "玄"], "answer": "斥"},
+  {"id": "nani-g6-a-l11-bank222-002", "lesson": "南一 6年級上 L11 紀念照", "type": "注音選擇", "target": "肅", "stem": "「肅」在本課的讀音是哪一個？", "options": ["ㄙㄨˋ", "ㄉㄡˋ", "ㄓㄨㄥˇ", "ㄈㄨ"], "answer": "ㄙㄨˋ"},
+  {"id": "nani-g6-a-l11-bank222-003", "lesson": "南一 6年級上 L11 紀念照", "type": "選詞填空", "target": "遍", "stem": "選出正確的字填入空格：走□市場，她還是找不到那家店。", "options": ["遍", "央", "瞞", "庭"], "answer": "遍"},
+  {"id": "nani-g6-a-l11-bank222-004", "lesson": "南一 6年級上 L11 紀念照", "type": "聽寫", "target": "玄", "stem": "聽寫：請寫出讀作ㄒㄩㄢˊ的字。", "options": [], "answer": "玄"},
+  {"id": "nani-g6-a-l11-bank222-005", "lesson": "南一 6年級上 L11 紀念照", "type": "認字選擇", "target": "痘", "stem": "選出讀作ㄉㄡˋ的字。", "options": ["痘", "涕", "鎂", "泛"], "answer": "痘"},
+  {"id": "nani-g6-a-l11-bank222-006", "lesson": "南一 6年級上 L11 紀念照", "type": "注音選擇", "target": "腫", "stem": "「腫」在本課的讀音是哪一個？", "options": ["ㄓㄨㄥˇ", "ㄆㄧˊ", "ㄆㄚˊ", "ㄔˋ"], "answer": "ㄓㄨㄥˇ"},
+  {"id": "nani-g6-a-l11-bank222-007", "lesson": "南一 6年級上 L11 紀念照", "type": "選詞填空", "target": "敷", "stem": "選出正確的字填入空格：□上藥膏後，傷口慢慢不痛了。", "options": ["敷", "肅", "遍", "玄"], "answer": "敷"},
+  {"id": "nani-g6-a-l11-bank222-008", "lesson": "南一 6年級上 L11 紀念照", "type": "聽寫", "target": "央", "stem": "聽寫：請寫出讀作ㄧㄤ的字。", "options": [], "answer": "央"},
+  {"id": "nani-g6-a-l11-bank222-009", "lesson": "南一 6年級上 L11 紀念照", "type": "認字選擇", "target": "瞞", "stem": "選出正確的字填入空格：□著家人買遊戲片，最後還是被發現。", "options": ["瞞", "央", "庭", "徽"], "answer": "瞞"},
+  {"id": "nani-g6-a-l11-bank222-010", "lesson": "南一 6年級上 L11 紀念照", "type": "注音選擇", "target": "庭", "stem": "「庭」在本課的讀音是哪一個？", "options": ["ㄊㄧㄥˊ", "ㄒㄧㄡˋ", "ㄒㄧㄥˇ", "ㄊㄧˋ"], "answer": "ㄊㄧㄥˊ"},
+  {"id": "nani-g6-a-l11-bank222-011", "lesson": "南一 6年級上 L11 紀念照", "type": "選詞填空", "target": "徽", "stem": "選出正確的字填入空格：校□繡在制服的左邊口袋上。", "options": ["徽", "鎂", "泛", "枇"], "answer": "徽"},
+  {"id": "nani-g6-a-l11-bank222-012", "lesson": "南一 6年級上 L11 紀念照", "type": "聽寫", "target": "袖", "stem": "聽寫：請寫出讀作ㄒㄧㄡˋ的字。", "options": [], "answer": "袖"},
+  {"id": "nani-g6-a-l11-bank222-013", "lesson": "南一 6年級上 L11 紀念照", "type": "認字選擇", "target": "擤", "stem": "選出正確的字填入空格：□鼻涕時要用衛生紙包住鼻子。", "options": ["擤", "遍", "玄", "痘"], "answer": "擤"},
+  {"id": "nani-g6-a-l11-bank222-014", "lesson": "南一 6年級上 L11 紀念照", "type": "注音選擇", "target": "涕", "stem": "「涕」在本課的讀音是哪一個？", "options": ["ㄊㄧˋ", "ㄓㄨㄥˇ", "ㄈㄨ", "ㄧㄤ"], "answer": "ㄊㄧˋ"}
+ ],
+ "nani-g6-a-l12": [
+  {"id": "nani-g6-a-l12-bank222-001", "lesson": "南一 6年級上 L12 少年筆耕", "type": "認字選擇", "target": "拮", "stem": "選出正確的字填入空格：□据的生活讓他學會節省開支。", "options": ["拮", "据", "抄", "躡"], "answer": "拮"},
+  {"id": "nani-g6-a-l12-bank222-002", "lesson": "南一 6年級上 L12 少年筆耕", "type": "注音選擇", "target": "据", "stem": "「据」在本課的讀音是哪一個？", "options": ["ㄐㄩ", "ㄈㄤˇ", "ㄗㄨㄛˊ", "ㄅㄧㄢˋ"], "answer": "ㄐㄩ"},
+  {"id": "nani-g6-a-l12-bank222-003", "lesson": "南一 6年級上 L12 少年筆耕", "type": "選詞填空", "target": "抄", "stem": "選出正確的字填入空格：他□近路回家，反而在巷子裡迷了路。", "options": ["抄", "憊", "熬", "瘦"], "answer": "抄"},
+  {"id": "nani-g6-a-l12-bank222-004", "lesson": "南一 6年級上 L12 少年筆耕", "type": "聽寫", "target": "躡", "stem": "聽寫：請寫出讀作ㄋㄧㄝˋ的字。", "options": [], "answer": "躡"},
+  {"id": "nani-g6-a-l12-bank222-005", "lesson": "南一 6年級上 L12 少年筆耕", "type": "認字選擇", "target": "仿", "stem": "選出正確的字填入空格：□照範例，他完成了自己的作品。", "options": ["仿", "悔", "啜", "泣"], "answer": "仿"},
+  {"id": "nani-g6-a-l12-bank222-006", "lesson": "南一 6年級上 L12 少年筆耕", "type": "注音選擇", "target": "昨", "stem": "「昨」在本課的讀音是哪一個？", "options": ["ㄗㄨㄛˊ", "ㄒㄩ", "ㄈㄨˇ", "ㄏㄢ"], "answer": "ㄗㄨㄛˊ"},
+  {"id": "nani-g6-a-l12-bank222-007", "lesson": "南一 6年級上 L12 少年筆耕", "type": "選詞填空", "target": "辯", "stem": "選出正確的字填入空格：□論比賽中，雙方都準備充分。", "options": ["辯", "拮", "据", "抄"], "answer": "辯"},
+  {"id": "nani-g6-a-l12-bank222-008", "lesson": "南一 6年級上 L12 少年筆耕", "type": "聽寫", "target": "憊", "stem": "聽寫：請寫出讀作ㄅㄟˋ的字。", "options": [], "answer": "憊"},
+  {"id": "nani-g6-a-l12-bank222-009", "lesson": "南一 6年級上 L12 少年筆耕", "type": "認字選擇", "target": "熬", "stem": "選出正確的字填入空格：□夜趕報告，第二天精神很差。", "options": ["熬", "辯", "憊", "瘦"], "answer": "熬"},
+  {"id": "nani-g6-a-l12-bank222-010", "lesson": "南一 6年級上 L12 少年筆耕", "type": "注音選擇", "target": "瘦", "stem": "「瘦」在本課的讀音是哪一個？", "options": ["ㄕㄡˋ", "ㄎㄜˊ", "ㄊㄨˊ", "ㄠˋ"], "answer": "ㄕㄡˋ"},
+  {"id": "nani-g6-a-l12-bank222-011", "lesson": "南一 6年級上 L12 少年筆耕", "type": "選詞填空", "target": "咳", "stem": "選出正確的字填入空格：□了幾聲後，他喝口溫水潤喉。", "options": ["咳", "悔", "啜", "泣"], "answer": "咳"},
+  {"id": "nani-g6-a-l12-bank222-012", "lesson": "南一 6年級上 L12 少年筆耕", "type": "聽寫", "target": "徒", "stem": "聽寫：請寫出讀作ㄊㄨˊ的字。", "options": [], "answer": "徒"},
+  {"id": "nani-g6-a-l12-bank222-013", "lesson": "南一 6年級上 L12 少年筆耕", "type": "認字選擇", "target": "懊", "stem": "選出正確的字填入空格：□惱的他把寫錯的紙揉成一團。", "options": ["懊", "拮", "据", "抄"], "answer": "懊"},
+  {"id": "nani-g6-a-l12-bank222-014", "lesson": "南一 6年級上 L12 少年筆耕", "type": "注音選擇", "target": "悔", "stem": "「悔」在本課的讀音是哪一個？", "options": ["ㄏㄨㄟˇ", "ㄋㄧㄝˋ", "ㄈㄤˇ", "ㄗㄨㄛˊ"], "answer": "ㄏㄨㄟˇ"}
+ ],
+ "nani-g6-b-l01": [
+  {"id": "nani-g6-b-l01-bank222-001", "lesson": "南一 6年級下 L01 風中騎士", "type": "認字選擇", "target": "矛", "stem": "選出正確的字填入空格：博物館展示的長□已有兩百多年歷史。", "options": ["矛", "盾", "娛", "帥"], "answer": "矛"},
+  {"id": "nani-g6-b-l01-bank222-002", "lesson": "南一 6年級下 L01 風中騎士", "type": "注音選擇", "target": "盾", "stem": "「盾」在本課的讀音是哪一個？", "options": ["ㄉㄨㄣˋ", "ㄐㄧㄠ", "ㄏㄡˋ", "ㄍㄨㄥ"], "answer": "ㄉㄨㄣˋ"},
+  {"id": "nani-g6-b-l01-bank222-003", "lesson": "南一 6年級下 L01 風中騎士", "type": "選詞填空", "target": "娛", "stem": "選出正確的字填入空格：假日全家到公園野餐，是很好的□樂方式。", "options": ["娛", "諄", "誨", "竅"], "answer": "娛"},
+  {"id": "nani-g6-b-l01-bank222-004", "lesson": "南一 6年級下 L01 風中騎士", "type": "聽寫", "target": "帥", "stem": "聽寫：請寫出讀作ㄕㄨㄞˋ的字。", "options": [], "answer": "帥"},
+  {"id": "nani-g6-b-l01-bank222-005", "lesson": "南一 6年級下 L01 風中騎士", "type": "認字選擇", "target": "跤", "stem": "選出正確的字填入空格：雨天路滑，他不小心跌了一□。", "options": ["跤", "廟", "尿", "煞"], "answer": "跤"},
+  {"id": "nani-g6-b-l01-bank222-006", "lesson": "南一 6年級下 L01 風中騎士", "type": "注音選擇", "target": "厚", "stem": "「厚」在本課的讀音是哪一個？", "options": ["ㄏㄡˋ", "ㄕㄚˋ", "ㄅㄚ", "ㄙㄠ"], "answer": "ㄏㄡˋ"},
+  {"id": "nani-g6-b-l01-bank222-007", "lesson": "南一 6年級下 L01 風中騎士", "type": "選詞填空", "target": "供", "stem": "選出正確的字填入空格：圖書館提□免費借閱，讓學生隨時查資料。", "options": ["供", "矛", "盾", "娛"], "answer": "供"},
+  {"id": "nani-g6-b-l01-bank222-008", "lesson": "南一 6年級下 L01 風中騎士", "type": "聽寫", "target": "諄", "stem": "聽寫：請寫出讀作ㄓㄨㄣ的字。", "options": [], "answer": "諄"},
+  {"id": "nani-g6-b-l01-bank222-009", "lesson": "南一 6年級下 L01 風中騎士", "type": "認字選擇", "target": "誨", "stem": "選出正確的字填入空格：爺爺的教□，我一直記在心裡。", "options": ["誨", "供", "諄", "竅"], "answer": "誨"},
+  {"id": "nani-g6-b-l01-bank222-010", "lesson": "南一 6年級下 L01 風中騎士", "type": "注音選擇", "target": "竅", "stem": "「竅」在本課的讀音是哪一個？", "options": ["ㄑㄧㄠˋ", "ㄒㄧㄠˋ", "ㄉㄧㄥ", "ㄋㄧㄥˊ"], "answer": "ㄑㄧㄠˋ"},
+  {"id": "nani-g6-b-l01-bank222-011", "lesson": "南一 6年級下 L01 風中騎士", "type": "選詞填空", "target": "嘯", "stem": "選出正確的字填入空格：夜裡山風呼□，窗戶被吹得作響。", "options": ["嘯", "廟", "尿", "煞"], "answer": "嘯"},
+  {"id": "nani-g6-b-l01-bank222-012", "lesson": "南一 6年級下 L01 風中騎士", "type": "聽寫", "target": "叮", "stem": "聽寫：請寫出讀作ㄉㄧㄥ的字。", "options": [], "answer": "叮"},
+  {"id": "nani-g6-b-l01-bank222-013", "lesson": "南一 6年級下 L01 風中騎士", "type": "認字選擇", "target": "嚀", "stem": "選出正確的字填入空格：奶奶的叮□，讓我感到特別溫暖。", "options": ["嚀", "矛", "盾", "娛"], "answer": "嚀"},
+  {"id": "nani-g6-b-l01-bank222-014", "lesson": "南一 6年級下 L01 風中騎士", "type": "注音選擇", "target": "廟", "stem": "「廟」在本課的讀音是哪一個？", "options": ["ㄇㄧㄠˋ", "ㄕㄨㄞˋ", "ㄐㄧㄠ", "ㄏㄡˋ"], "answer": "ㄇㄧㄠˋ"},
+  {"id": "nani-g6-b-l01-bank222-015", "lesson": "南一 6年級下 L01 風中騎士", "type": "選詞填空", "target": "尿", "stem": "選出讀作ㄋㄧㄠˋ的字。", "options": ["尿", "供", "諄", "誨"], "answer": "尿"}
+ ],
+ "nani-g6-b-l02": [
+  {"id": "nani-g6-b-l02-bank222-001", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "認字選擇", "target": "獵", "stem": "選出正確的字填入空格：巡山員發現有人非法□捕野生動物。", "options": ["獵", "尚", "括", "糞"], "answer": "獵"},
+  {"id": "nani-g6-b-l02-bank222-002", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "注音選擇", "target": "尚", "stem": "「尚」在本課的讀音是哪一個？", "options": ["ㄕㄤˋ", "ㄌㄧㄠˊ", "ㄕㄡˋ", "ㄆㄛˋ"], "answer": "ㄕㄤˋ"},
+  {"id": "nani-g6-b-l02-bank222-003", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "選詞填空", "target": "括", "stem": "選出正確的字填入空格：這次活動包□參觀博物館和手作課程。", "options": ["括", "脅", "殺", "遵"], "answer": "括"},
+  {"id": "nani-g6-b-l02-bank222-004", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "聽寫", "target": "糞", "stem": "聽寫：請寫出讀作ㄈㄣˋ的字。", "options": [], "answer": "糞"},
+  {"id": "nani-g6-b-l02-bank222-005", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "認字選擇", "target": "寮", "stem": "選出正確的字填入空格：山區工□旁種著幾棵高大的杉樹。", "options": ["寮", "翼", "奄", "黎"], "answer": "寮"},
+  {"id": "nani-g6-b-l02-bank222-006", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "注音選擇", "target": "狩", "stem": "「狩」在本課的讀音是哪一個？", "options": ["ㄕㄡˋ", "ㄏㄡˊ", "ㄌㄨㄥˊ", "ㄧㄣˊ"], "answer": "ㄕㄡˋ"},
+  {"id": "nani-g6-b-l02-bank222-007", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "選詞填空", "target": "迫", "stem": "選出正確的字填入空格：時間緊□，我們必須加快腳步完成。", "options": ["迫", "獵", "尚", "括"], "answer": "迫"},
+  {"id": "nani-g6-b-l02-bank222-008", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "聽寫", "target": "脅", "stem": "聽寫：請寫出讀作ㄒㄧㄝˊ的字。", "options": [], "answer": "脅"},
+  {"id": "nani-g6-b-l02-bank222-009", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "認字選擇", "target": "殺", "stem": "選出正確的字填入空格：我們不該濫□野生動物，要保護生態。", "options": ["殺", "迫", "脅", "遵"], "answer": "殺"},
+  {"id": "nani-g6-b-l02-bank222-010", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "注音選擇", "target": "遵", "stem": "「遵」在本課的讀音是哪一個？", "options": ["ㄗㄨㄣ", "ㄏㄞˊ", "ㄨㄛ", "ㄕㄢ"], "answer": "ㄗㄨㄣ"},
+  {"id": "nani-g6-b-l02-bank222-011", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "選詞填空", "target": "骸", "stem": "選出正確的字填入空格：考古隊在洞穴裡發現古代動物□骨。", "options": ["骸", "翼", "奄", "黎"], "answer": "骸"},
+  {"id": "nani-g6-b-l02-bank222-012", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "聽寫", "target": "窩", "stem": "聽寫：請寫出讀作ㄨㄛ的字。", "options": [], "answer": "窩"},
+  {"id": "nani-g6-b-l02-bank222-013", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "認字選擇", "target": "杉", "stem": "選出正確的字填入空格：□木筆直高大，常被用來建造房屋。", "options": ["杉", "獵", "尚", "括"], "answer": "杉"},
+  {"id": "nani-g6-b-l02-bank222-014", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "注音選擇", "target": "翼", "stem": "「翼」在本課的讀音是哪一個？", "options": ["ㄧˋ", "ㄈㄣˋ", "ㄌㄧㄠˊ", "ㄕㄡˋ"], "answer": "ㄧˋ"},
+  {"id": "nani-g6-b-l02-bank222-015", "lesson": "南一 6年級下 L02 達駭黑熊", "type": "選詞填空", "target": "奄", "stem": "選出讀作ㄧㄢ的字。", "options": ["奄", "迫", "脅", "殺"], "answer": "奄"}
+ ],
+ "nani-g6-b-l03": [
+  {"id": "nani-g6-b-l03-bank222-001", "lesson": "南一 6年級下 L03 楊氏之子", "type": "認字選擇", "target": "梁", "stem": "選出正確的字填入空格：這座橋□連接兩岸，方便居民通行。", "options": ["梁", "氏", "詣", "乃"], "answer": "梁"},
+  {"id": "nani-g6-b-l03-bank222-002", "lesson": "南一 6年級下 L03 楊氏之子", "type": "注音選擇", "target": "氏", "stem": "「氏」在本課的讀音是哪一個？", "options": ["ㄕˋ", "ㄇㄟˊ", "ㄩㄝ", "ㄑㄧㄣˊ"], "answer": "ㄕˋ"},
+  {"id": "nani-g6-b-l03-bank222-003", "lesson": "南一 6年級下 L03 楊氏之子", "type": "選詞填空", "target": "詣", "stem": "選出正確的字填入空格：他造□深厚，作品深受大家肯定。", "options": ["詣", "姓", "尊", "選"], "answer": "詣"},
+  {"id": "nani-g6-b-l03-bank222-004", "lesson": "南一 6年級下 L03 楊氏之子", "type": "聽寫", "target": "乃", "stem": "聽寫：請寫出讀作ㄋㄞˇ的字。", "options": [], "answer": "乃"},
+  {"id": "nani-g6-b-l03-bank222-005", "lesson": "南一 6年級下 L03 楊氏之子", "type": "認字選擇", "target": "梅", "stem": "選出正確的字填入空格：院子裡的□樹在冬天開滿白花。", "options": ["梅", "典", "寓", "邏"], "answer": "梅"},
+  {"id": "nani-g6-b-l03-bank222-006", "lesson": "南一 6年級下 L03 楊氏之子", "type": "注音選擇", "target": "曰", "stem": "「曰」在本課的讀音是哪一個？", "options": ["ㄩㄝ", "ㄐㄧˊ", "ㄌㄧˋ", "ㄐㄧㄝˊ"], "answer": "ㄩㄝ"},
+  {"id": "nani-g6-b-l03-bank222-007", "lesson": "南一 6年級下 L03 楊氏之子", "type": "選詞填空", "target": "禽", "stem": "選出正確的字填入空格：濕地是許多水□棲息的重要場所。", "options": ["禽", "梁", "氏", "詣"], "answer": "禽"},
+  {"id": "nani-g6-b-l03-bank222-008", "lesson": "南一 6年級下 L03 楊氏之子", "type": "聽寫", "target": "姓", "stem": "聽寫：請寫出讀作ㄒㄧㄥˋ的字。", "options": [], "answer": "姓"},
+  {"id": "nani-g6-b-l03-bank222-009", "lesson": "南一 6年級下 L03 楊氏之子", "type": "認字選擇", "target": "尊", "stem": "選出正確的字填入空格：我們要□敬長輩，也要友愛同學。", "options": ["尊", "禽", "姓", "選"], "answer": "尊"},
+  {"id": "nani-g6-b-l03-bank222-010", "lesson": "南一 6年級下 L03 楊氏之子", "type": "注音選擇", "target": "選", "stem": "「選」在本課的讀音是哪一個？", "options": ["ㄒㄩㄢˇ", "ㄧˋ", "ㄎㄨㄞˋ", "ㄓˋ"], "answer": "ㄒㄩㄢˇ"},
+  {"id": "nani-g6-b-l03-bank222-011", "lesson": "南一 6年級下 L03 楊氏之子", "type": "選詞填空", "target": "軼", "stem": "選出正確的字填入空格：這本書收錄許多歷史人物的□事。", "options": ["軼", "典", "寓", "邏"], "answer": "軼"},
+  {"id": "nani-g6-b-l03-bank222-012", "lesson": "南一 6年級下 L03 楊氏之子", "type": "聽寫", "target": "膾", "stem": "聽寫：請寫出讀作ㄎㄨㄞˋ的字。", "options": [], "answer": "膾"},
+  {"id": "nani-g6-b-l03-bank222-013", "lesson": "南一 6年級下 L03 楊氏之子", "type": "認字選擇", "target": "炙", "stem": "選出正確的字填入空格：烤肉在炭火上□烤，香氣四溢。", "options": ["炙", "梁", "氏", "詣"], "answer": "炙"},
+  {"id": "nani-g6-b-l03-bank222-014", "lesson": "南一 6年級下 L03 楊氏之子", "type": "注音選擇", "target": "典", "stem": "「典」在本課的讀音是哪一個？", "options": ["ㄉㄧㄢˇ", "ㄋㄞˇ", "ㄇㄟˊ", "ㄩㄝ"], "answer": "ㄉㄧㄢˇ"},
+  {"id": "nani-g6-b-l03-bank222-015", "lesson": "南一 6年級下 L03 楊氏之子", "type": "選詞填空", "target": "寓", "stem": "選出正確的字填入空格：這則□言告訴我們做人要誠實。", "options": ["寓", "禽", "姓", "尊"], "answer": "寓"}
+ ],
+ "nani-g6-b-l04": [
+  {"id": "nani-g6-b-l04-bank222-001", "lesson": "南一 6年級下 L04 談夢想", "type": "認字選擇", "target": "蜿", "stem": "選出正確的字填入空格：小溪□蜒流過山谷，景色十分優美。", "options": ["蜿", "蜒", "荊", "棘"], "answer": "蜿"},
+  {"id": "nani-g6-b-l04-bank222-002", "lesson": "南一 6年級下 L04 談夢想", "type": "注音選擇", "target": "蜒", "stem": "「蜒」在本課的讀音是哪一個？", "options": ["ㄧㄢˊ", "ㄒㄧㄤˋ", "ㄓㄨˊ", "ㄈㄚ"], "answer": "ㄧㄢˊ"},
+  {"id": "nani-g6-b-l04-bank222-003", "lesson": "南一 6年級下 L04 談夢想", "type": "選詞填空", "target": "荊", "stem": "選出正確的字填入空格：□棘叢生，探險隊只能繞道而行。", "options": ["荊", "域", "楷", "憾"], "answer": "荊"},
+  {"id": "nani-g6-b-l04-bank222-004", "lesson": "南一 6年級下 L04 談夢想", "type": "聽寫", "target": "棘", "stem": "聽寫：請寫出讀作ㄐㄧˊ的字。", "options": [], "answer": "棘"},
+  {"id": "nani-g6-b-l04-bank222-005", "lesson": "南一 6年級下 L04 談夢想", "type": "認字選擇", "target": "嚮", "stem": "選出正確的字填入空格：她□往大海，夢想成為海洋學家。", "options": ["嚮", "邇", "奠", "屹"], "answer": "嚮"},
+  {"id": "nani-g6-b-l04-bank222-006", "lesson": "南一 6年級下 L04 談夢想", "type": "注音選擇", "target": "逐", "stem": "「逐」在本課的讀音是哪一個？", "options": ["ㄓㄨˊ", "ㄐㄩˇ", "ㄋㄟˇ", "ㄩˋ"], "answer": "ㄓㄨˊ"},
+  {"id": "nani-g6-b-l04-bank222-007", "lesson": "南一 6年級下 L04 談夢想", "type": "選詞填空", "target": "伐", "stem": "選出正確的字填入空格：他邁開步□，堅定地走向舞台。", "options": ["伐", "蜿", "蜒", "荊"], "answer": "伐"},
+  {"id": "nani-g6-b-l04-bank222-008", "lesson": "南一 6年級下 L04 談夢想", "type": "聽寫", "target": "域", "stem": "聽寫：請寫出讀作ㄩˋ的字。", "options": [], "answer": "域"},
+  {"id": "nani-g6-b-l04-bank222-009", "lesson": "南一 6年級下 L04 談夢想", "type": "認字選擇", "target": "楷", "stem": "選出正確的字填入空格：□書字體端正，適合初學者練習。", "options": ["楷", "伐", "域", "憾"], "answer": "楷"},
+  {"id": "nani-g6-b-l04-bank222-010", "lesson": "南一 6年級下 L04 談夢想", "type": "注音選擇", "target": "憾", "stem": "「憾」在本課的讀音是哪一個？", "options": ["ㄏㄢˋ", "ㄔㄚˋ", "ㄑㄧˋ", "ㄒㄧㄚˊ"], "answer": "ㄏㄢˋ"},
+  {"id": "nani-g6-b-l04-bank222-011", "lesson": "南一 6年級下 L04 談夢想", "type": "選詞填空", "target": "岔", "stem": "選出正確的字填入空格：前方路口分□，請看清楚指標再走。", "options": ["岔", "邇", "奠", "屹"], "answer": "岔"},
+  {"id": "nani-g6-b-l04-bank222-012", "lesson": "南一 6年級下 L04 談夢想", "type": "聽寫", "target": "契", "stem": "聽寫：請寫出讀作ㄑㄧˋ的字。", "options": [], "answer": "契"},
+  {"id": "nani-g6-b-l04-bank222-013", "lesson": "南一 6年級下 L04 談夢想", "type": "認字選擇", "target": "遐", "stem": "選出正確的字填入空格：這位作家名聞□邇，作品廣受歡迎。", "options": ["遐", "蜿", "蜒", "荊"], "answer": "遐"},
+  {"id": "nani-g6-b-l04-bank222-014", "lesson": "南一 6年級下 L04 談夢想", "type": "注音選擇", "target": "邇", "stem": "「邇」在本課的讀音是哪一個？", "options": ["ㄦˇ", "ㄐㄧˊ", "ㄒㄧㄤˋ", "ㄓㄨˊ"], "answer": "ㄦˇ"}
+ ],
+ "nani-g6-b-l05": [
+  {"id": "nani-g6-b-l05-bank222-001", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "認字選擇", "target": "畔", "stem": "選出正確的字填入空格：湖□種滿柳樹，微風吹來十分涼爽。", "options": ["畔", "巒", "鰭", "韌"], "answer": "畔"},
+  {"id": "nani-g6-b-l05-bank222-002", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "注音選擇", "target": "巒", "stem": "「巒」在本課的讀音是哪一個？", "options": ["ㄌㄨㄢˊ", "ㄅㄧㄢ", "ㄘㄤ", "ㄑㄧㄚˋ"], "answer": "ㄌㄨㄢˊ"},
+  {"id": "nani-g6-b-l05-bank222-003", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "選詞填空", "target": "鰭", "stem": "選出正確的字填入空格：魚靠□保持平衡，也能改變方向。", "options": ["鰭", "倚", "胖", "搶"], "answer": "鰭"},
+  {"id": "nani-g6-b-l05-bank222-004", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "聽寫", "target": "韌", "stem": "聽寫：請寫出讀作ㄖㄣˋ的字。", "options": [], "answer": "韌"},
+  {"id": "nani-g6-b-l05-bank222-005", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "認字選擇", "target": "鞭", "stem": "選出正確的字填入空格：馬□輕輕一揮，馬兒便向前奔跑。", "options": ["鞭", "湧", "湍", "猛"], "answer": "鞭"},
+  {"id": "nani-g6-b-l05-bank222-006", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "注音選擇", "target": "蒼", "stem": "「蒼」在本課的讀音是哪一個？", "options": ["ㄘㄤ", "ㄐㄧㄢˋ", "ㄆㄢˋ", "ㄌㄨㄢˊ"], "answer": "ㄘㄤ"},
+  {"id": "nani-g6-b-l05-bank222-007", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "選詞填空", "target": "恰", "stem": "選出正確的字填入空格：我們□好在車站遇見多年不見的朋友。", "options": ["恰", "鰭", "韌", "鞭"], "answer": "恰"},
+  {"id": "nani-g6-b-l05-bank222-008", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "聽寫", "target": "倚", "stem": "聽寫：請寫出讀作ㄧˇ的字。", "options": [], "answer": "倚"},
+  {"id": "nani-g6-b-l05-bank222-009", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "認字選擇", "target": "胖", "stem": "選出正確的字填入空格：小貓吃得□嘟嘟的，模樣十分可愛。", "options": ["胖", "搶", "頸", "勁"], "answer": "胖"},
+  {"id": "nani-g6-b-l05-bank222-010", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "注音選擇", "target": "搶", "stem": "「搶」在本課的讀音是哪一個？", "options": ["ㄑㄧㄤˇ", "ㄒㄩㄥ", "ㄩㄥˇ", "ㄊㄨㄢ"], "answer": "ㄑㄧㄤˇ"},
+  {"id": "nani-g6-b-l05-bank222-011", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "選詞填空", "target": "頸", "stem": "選出正確的字填入空格：長□鹿的脖子很長，能吃高處樹葉。", "options": ["頸", "猛", "濺", "畔"], "answer": "頸"},
+  {"id": "nani-g6-b-l05-bank222-012", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "聽寫", "target": "勁", "stem": "聽寫：請寫出讀作ㄐㄧㄥˋ的字。", "options": [], "answer": "勁"},
+  {"id": "nani-g6-b-l05-bank222-013", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "認字選擇", "target": "洶", "stem": "選出正確的字填入空格：海浪□湧，拍打著岸邊的礁石。", "options": ["洶", "鞭", "蒼", "恰"], "answer": "洶"},
+  {"id": "nani-g6-b-l05-bank222-014", "lesson": "南一 6年級下 L05 蒂烈娜", "type": "注音選擇", "target": "湧", "stem": "「湧」在本課的讀音是哪一個？", "options": ["ㄩㄥˇ", "ㄧˇ", "ㄆㄤˋ", "ㄑㄧㄤˇ"], "answer": "ㄩㄥˇ"}
+ ],
+ "nani-g6-b-l06": [
+  {"id": "nani-g6-b-l06-bank222-001", "lesson": "南一 6年級下 L06 不怕", "type": "認字選擇", "target": "賓", "stem": "選出正確的字填入空格：貴□入座後，主持人才開始介紹節目。", "options": ["賓", "紐", "匯", "遙"], "answer": "賓"},
+  {"id": "nani-g6-b-l06-bank222-002", "lesson": "南一 6年級下 L06 不怕", "type": "注音選擇", "target": "紐", "stem": "「紐」在本課的讀音是哪一個？", "options": ["ㄋㄧㄡˇ", "ㄈㄨˋ", "ㄑㄧㄝˋ", "ㄔㄚˊ"], "answer": "ㄋㄧㄡˇ"},
+  {"id": "nani-g6-b-l06-bank222-003", "lesson": "南一 6年級下 L06 不怕", "type": "選詞填空", "target": "匯", "stem": "選出正確的字填入空格：姐姐把旅費□進我的帳戶，提醒我省著用。", "options": ["匯", "葡", "萄", "忐"], "answer": "匯"},
+  {"id": "nani-g6-b-l06-bank222-004", "lesson": "南一 6年級下 L06 不怕", "type": "聽寫", "target": "遙", "stem": "聽寫：請寫出讀作ㄧㄠˊ的字。", "options": [], "answer": "遙"},
+  {"id": "nani-g6-b-l06-bank222-005", "lesson": "南一 6年級下 L06 不怕", "type": "認字選擇", "target": "赴", "stem": "選出正確的字填入空格：消防員接獲通報，立刻趕□火災現場。", "options": ["赴", "蠢", "犯", "憤"], "answer": "赴"},
+  {"id": "nani-g6-b-l06-bank222-006", "lesson": "南一 6年級下 L06 不怕", "type": "注音選擇", "target": "竊", "stem": "「竊」在本課的讀音是哪一個？", "options": ["ㄑㄧㄝˋ", "ㄏㄣˋ", "ㄧㄚˊ", "ㄊㄞˋ"], "answer": "ㄑㄧㄝˋ"},
+  {"id": "nani-g6-b-l06-bank222-007", "lesson": "南一 6年級下 L06 不怕", "type": "選詞填空", "target": "查", "stem": "選出正確的字填入空格：出門前先檢□門窗，免得下雨時淋濕地板。", "options": ["查", "賓", "紐", "匯"], "answer": "查"},
+  {"id": "nani-g6-b-l06-bank222-008", "lesson": "南一 6年級下 L06 不怕", "type": "聽寫", "target": "葡", "stem": "聽寫：請寫出讀作ㄆㄨˊ的字。", "options": [], "answer": "葡"},
+  {"id": "nani-g6-b-l06-bank222-009", "lesson": "南一 6年級下 L06 不怕", "type": "認字選擇", "target": "萄", "stem": "選出正確的字填入空格：她把葡□洗乾淨，裝進保鮮盒帶去野餐。", "options": ["萄", "查", "葡", "忐"], "answer": "萄"},
+  {"id": "nani-g6-b-l06-bank222-010", "lesson": "南一 6年級下 L06 不怕", "type": "注音選擇", "target": "忐", "stem": "「忐」在本課的讀音是哪一個？", "options": ["ㄊㄢˇ", "ㄊㄜˋ", "ㄢˋ", "ㄩˊ"], "answer": "ㄊㄢˇ"},
+  {"id": "nani-g6-b-l06-bank222-011", "lesson": "南一 6年級下 L06 不怕", "type": "選詞填空", "target": "忑", "stem": "選出正確的字填入空格：等成績公布時，大家都忐□不安地盯著螢幕。", "options": ["忑", "蠢", "犯", "憤"], "answer": "忑"},
+  {"id": "nani-g6-b-l06-bank222-012", "lesson": "南一 6年級下 L06 不怕", "type": "聽寫", "target": "按", "stem": "聽寫：請寫出讀作ㄢˋ的字。", "options": [], "answer": "按"},
+  {"id": "nani-g6-b-l06-bank222-013", "lesson": "南一 6年級下 L06 不怕", "type": "認字選擇", "target": "愚", "stem": "選出正確的字填入空格：□人節那天，同學開了個無傷大雅的玩笑。", "options": ["愚", "賓", "紐", "匯"], "answer": "愚"},
+  {"id": "nani-g6-b-l06-bank222-014", "lesson": "南一 6年級下 L06 不怕", "type": "注音選擇", "target": "蠢", "stem": "「蠢」在本課的讀音是哪一個？", "options": ["ㄔㄨㄣˇ", "ㄧㄠˊ", "ㄈㄨˋ", "ㄑㄧㄝˋ"], "answer": "ㄔㄨㄣˇ"}
+ ],
+ "nani-g6-b-l07": [
+  {"id": "nani-g6-b-l07-bank222-001", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "認字選擇", "target": "扉", "stem": "選出正確的字填入空格：他翻開書的□頁，上面有作者的簽名。", "options": ["扉", "狹", "寞", "疏"], "answer": "扉"},
+  {"id": "nani-g6-b-l07-bank222-002", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "注音選擇", "target": "狹", "stem": "「狹」在本課的讀音是哪一個？", "options": ["ㄒㄧㄚˊ", "ㄆㄛ", "ㄌㄧㄢˊ", "ㄒㄩㄣˊ"], "answer": "ㄒㄧㄚˊ"},
+  {"id": "nani-g6-b-l07-bank222-003", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "選詞填空", "target": "寞", "stem": "選出正確的字填入空格：夜深人靜時，獨自在家的她感到寂□。", "options": ["寞", "矩", "稔", "蝸"], "answer": "寞"},
+  {"id": "nani-g6-b-l07-bank222-004", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "聽寫", "target": "疏", "stem": "聽寫：請寫出讀作ㄕㄨ的字。", "options": [], "answer": "疏"},
+  {"id": "nani-g6-b-l07-bank222-005", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "認字選擇", "target": "潑", "stem": "選出正確的字填入空格：弟弟□了一身水，笑著跑去換衣服。", "options": ["潑", "懇", "敦", "咀"], "answer": "潑"},
+  {"id": "nani-g6-b-l07-bank222-006", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "注音選擇", "target": "憐", "stem": "「憐」在本課的讀音是哪一個？", "options": ["ㄌㄧㄢˊ", "ㄧㄣ", "ㄇㄧˊ", "ㄈㄟ"], "answer": "ㄌㄧㄢˊ"},
+  {"id": "nani-g6-b-l07-bank222-007", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "選詞填空", "target": "循", "stem": "選出正確的字填入空格：遵□交通號誌過馬路，才能保障安全。", "options": ["循", "狹", "寞", "疏"], "answer": "循"},
+  {"id": "nani-g6-b-l07-bank222-008", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "聽寫", "target": "矩", "stem": "聽寫：請寫出讀作ㄐㄩˇ的字。", "options": [], "answer": "矩"},
+  {"id": "nani-g6-b-l07-bank222-009", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "認字選擇", "target": "稔", "stem": "選出正確的字填入空格：他們相識多年，對彼此的習慣十分熟□。", "options": ["稔", "矩", "蝸", "兢"], "answer": "稔"},
+  {"id": "nani-g6-b-l07-bank222-010", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "注音選擇", "target": "蝸", "stem": "「蝸」在本課的讀音是哪一個？", "options": ["ㄍㄨㄚ", "ㄆㄢ", "ㄐㄧㄢˇ", "ㄎㄣˇ"], "answer": "ㄍㄨㄚ"},
+  {"id": "nani-g6-b-l07-bank222-011", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "選詞填空", "target": "兢", "stem": "選出讀作ㄐㄧㄥ的字。", "options": ["兢", "敦", "咀", "殷"], "answer": "兢"},
+  {"id": "nani-g6-b-l07-bank222-012", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "聽寫", "target": "攀", "stem": "聽寫：請寫出讀作ㄆㄢ的字。", "options": [], "answer": "攀"},
+  {"id": "nani-g6-b-l07-bank222-013", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "認字選擇", "target": "繭", "stem": "選出正確的字填入空格：蠶寶寶吐絲結□，準備變成飛蛾。", "options": ["繭", "寞", "疏", "潑"], "answer": "繭"},
+  {"id": "nani-g6-b-l07-bank222-014", "lesson": "南一 6年級下 L07 打開心中的窗", "type": "注音選擇", "target": "懇", "stem": "「懇」在本課的讀音是哪一個？", "options": ["ㄎㄣˇ", "ㄌㄧㄢˊ", "ㄒㄩㄣˊ", "ㄐㄩˇ"], "answer": "ㄎㄣˇ"}
+ ],
+ "nani-g6-b-l08": [
+  {"id": "nani-g6-b-l08-bank222-001", "lesson": "南一 6年級下 L08 努力愛春華", "type": "認字選擇", "target": "權", "stem": "選出正確的字填入空格：每個人都有受教育的□利，不分貧富。", "options": ["權", "糾", "德", "諱"], "answer": "權"},
+  {"id": "nani-g6-b-l08-bank222-002", "lesson": "南一 6年級下 L08 努力愛春華", "type": "注音選擇", "target": "糾", "stem": "「糾」在本課的讀音是哪一個？", "options": ["ㄐㄧㄡ", "ㄏㄨㄤˊ", "ㄌㄧˊ", "ㄈㄨˊ"], "answer": "ㄐㄧㄡ"},
+  {"id": "nani-g6-b-l08-bank222-003", "lesson": "南一 6年級下 L08 努力愛春華", "type": "選詞填空", "target": "德", "stem": "選出正確的字填入空格：品□良好的學生，懂得尊重師長與同學。", "options": ["德", "邋", "遢", "拘"], "answer": "德"},
+  {"id": "nani-g6-b-l08-bank222-004", "lesson": "南一 6年級下 L08 努力愛春華", "type": "聽寫", "target": "諱", "stem": "聽寫：請寫出讀作ㄏㄨㄟˋ的字。", "options": [], "answer": "諱"},
+  {"id": "nani-g6-b-l08-bank222-005", "lesson": "南一 6年級下 L08 努力愛春華", "type": "認字選擇", "target": "凰", "stem": "選出正確的字填入空格：鳳□是傳說中的神鳥，羽毛色彩斑斕。", "options": ["凰", "厭", "濤", "迴"], "answer": "凰"},
+  {"id": "nani-g6-b-l08-bank222-006", "lesson": "南一 6年級下 L08 努力愛春華", "type": "注音選擇", "target": "驪", "stem": "「驪」在本課的讀音是哪一個？", "options": ["ㄌㄧˊ", "ㄉㄤˋ", "ㄓㄨˇ", "ㄑㄩㄢˊ"], "answer": "ㄌㄧˊ"},
+  {"id": "nani-g6-b-l08-bank222-007", "lesson": "南一 6年級下 L08 努力愛春華", "type": "選詞填空", "target": "伏", "stem": "選出正確的字填入空格：貓咪□在窗邊，盯著外面的麻雀。", "options": ["伏", "糾", "德", "諱"], "answer": "伏"},
+  {"id": "nani-g6-b-l08-bank222-008", "lesson": "南一 6年級下 L08 努力愛春華", "type": "聽寫", "target": "邋", "stem": "聽寫：請寫出讀作ㄌㄚ的字。", "options": [], "answer": "邋"},
+  {"id": "nani-g6-b-l08-bank222-009", "lesson": "南一 6年級下 L08 努力愛春華", "type": "認字選擇", "target": "遢", "stem": "選出正確的字填入空格：衣著邋□去面試，會給人留下壞印象。", "options": ["遢", "邋", "拘", "遜"], "answer": "遢"},
+  {"id": "nani-g6-b-l08-bank222-010", "lesson": "南一 6年級下 L08 努力愛春華", "type": "注音選擇", "target": "拘", "stem": "「拘」在本課的讀音是哪一個？", "options": ["ㄐㄩ", "ㄘㄜˋ", "ㄓˋ", "ㄧㄢˋ"], "answer": "ㄐㄩ"},
+  {"id": "nani-g6-b-l08-bank222-011", "lesson": "南一 6年級下 L08 努力愛春華", "type": "選詞填空", "target": "遜", "stem": "選出正確的字填入空格：謙□的人願意傾聽別人的意見。", "options": ["遜", "濤", "迴", "盪"], "answer": "遜"},
+  {"id": "nani-g6-b-l08-bank222-012", "lesson": "南一 6年級下 L08 努力愛春華", "type": "聽寫", "target": "冊", "stem": "聽寫：請寫出讀作ㄘㄜˋ的字。", "options": [], "answer": "冊"},
+  {"id": "nani-g6-b-l08-bank222-013", "lesson": "南一 6年級下 L08 努力愛春華", "type": "認字選擇", "target": "摯", "stem": "選出正確的字填入空格：真□的友情經得起時間考驗。", "options": ["摯", "德", "諱", "凰"], "answer": "摯"},
+  {"id": "nani-g6-b-l08-bank222-014", "lesson": "南一 6年級下 L08 努力愛春華", "type": "注音選擇", "target": "厭", "stem": "「厭」在本課的讀音是哪一個？", "options": ["ㄧㄢˋ", "ㄌㄧˊ", "ㄈㄨˊ", "ㄌㄚ"], "answer": "ㄧㄢˋ"}
+ ],
+ "nani-g6-b-l09": [
+  {"id": "nani-g6-b-l09-bank222-001", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "認字選擇", "target": "蔚", "stem": "選出正確的字填入空格：□藍的天空下，風箏飛得又高又遠。", "options": ["蔚", "忠", "夥", "檻"], "answer": "蔚"},
+  {"id": "nani-g6-b-l09-bank222-002", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "注音選擇", "target": "忠", "stem": "「忠」在本課的讀音是哪一個？", "options": ["ㄓㄨㄥ", "ㄆㄨˊ", "ㄎㄨㄤˋ", "ㄑㄧˇ"], "answer": "ㄓㄨㄥ"},
+  {"id": "nani-g6-b-l09-bank222-003", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "選詞填空", "target": "夥", "stem": "選出正確的字填入空格：一□人約在車站集合，一起去爬山。", "options": ["夥", "誦", "蔚", "忠"], "answer": "夥"},
+  {"id": "nani-g6-b-l09-bank222-004", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "聽寫", "target": "檻", "stem": "聽寫：請寫出讀作ㄎㄢˇ的字。", "options": [], "answer": "檻"},
+  {"id": "nani-g6-b-l09-bank222-005", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "認字選擇", "target": "蒲", "stem": "選出正確的字填入空格：□公英的種子隨風飄向遠方。", "options": ["蒲", "綺", "誦", "蔚"], "answer": "蒲"},
+  {"id": "nani-g6-b-l09-bank222-006", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "注音選擇", "target": "曠", "stem": "「曠」在本課的讀音是哪一個？", "options": ["ㄎㄨㄤˋ", "ㄓㄨㄥ", "ㄏㄨㄛˇ", "ㄎㄢˇ"], "answer": "ㄎㄨㄤˋ"},
+  {"id": "nani-g6-b-l09-bank222-007", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "選詞填空", "target": "綺", "stem": "選出正確的字填入空格：晚霞□麗的色彩，讓遊客紛紛拍照。", "options": ["綺", "蒲", "曠", "誦"], "answer": "綺"},
+  {"id": "nani-g6-b-l09-bank222-008", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "聽寫", "target": "誦", "stem": "聽寫：請寫出讀作ㄙㄨㄥˋ的字。", "options": [], "answer": "誦"},
+  {"id": "nani-g6-b-l09-bank222-009", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "認字選擇", "target": "蔚", "stem": "選出正確的字填入空格：□藍的天空下，風箏飛得又高又遠。", "options": ["蔚", "蒲", "曠", "綺"], "answer": "蔚"},
+  {"id": "nani-g6-b-l09-bank222-010", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "注音選擇", "target": "忠", "stem": "「忠」在本課的讀音是哪一個？", "options": ["ㄓㄨㄥ", "ㄙㄨㄥˋ", "ㄨㄟˋ", "ㄏㄨㄛˇ"], "answer": "ㄓㄨㄥ"},
+  {"id": "nani-g6-b-l09-bank222-011", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "選詞填空", "target": "夥", "stem": "選出正確的字填入空格：一□人約在車站集合，一起去爬山。", "options": ["夥", "檻", "蒲", "曠"], "answer": "夥"},
+  {"id": "nani-g6-b-l09-bank222-012", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "聽寫", "target": "檻", "stem": "聽寫：請寫出讀作ㄎㄢˇ的字。", "options": [], "answer": "檻"},
+  {"id": "nani-g6-b-l09-bank222-013", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "認字選擇", "target": "蒲", "stem": "選出正確的字填入空格：□公英的種子隨風飄向遠方。", "options": ["蒲", "忠", "夥", "檻"], "answer": "蒲"},
+  {"id": "nani-g6-b-l09-bank222-014", "lesson": "南一 6年級下 L09 每一個孩子都有一條自己的小路", "type": "注音選擇", "target": "曠", "stem": "「曠」在本課的讀音是哪一個？", "options": ["ㄎㄨㄤˋ", "ㄆㄨˊ", "ㄑㄧˇ", "ㄙㄨㄥˋ"], "answer": "ㄎㄨㄤˋ"}
+ ]
+}

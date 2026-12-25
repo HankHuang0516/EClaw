@@ -19,6 +19,8 @@ db.deleteChannelAccount = jest.fn().mockResolvedValue(true);
 db.updateChannelCallback = jest.fn().mockResolvedValue(true);
 db.updateChannelE2eeCapable = jest.fn().mockResolvedValue(true);
 db.clearChannelCallback = jest.fn().mockResolvedValue(true);
+db.clearChannelCallbackIfCurrent = jest.fn().mockResolvedValue({ ok: true, cleared: true });
+db.refreshChannelCallback = jest.fn().mockResolvedValue({ ok: true, registered: true, healed: false });
 db.getChannelAccountByDevice = jest.fn().mockResolvedValue(null);
 
 const request = require('supertest');
@@ -207,7 +209,63 @@ describe('POST /api/channel/register', () => {
             .send({ channel_api_key: 'eck_valid', callback_url: 'https://example.com/cb' });
         expect(res.status).toBe(200);
         expect(res.body.success).toBe(true);
+        expect(res.body.registered).toBe(true);
         expect(res.body.deviceId).toBe(deviceId);
+    });
+
+    describe('refresh: true (periodic re-registration)', () => {
+        const deviceId = 'chan-reg-refresh';
+        const account = { id: 7, device_id: deviceId, channel_api_key: 'eck_valid', channel_api_secret: 'ecs_s' };
+        const body = { channel_api_key: 'eck_valid', callback_url: 'https://example.com/cb', callback_token: 'session-token', refresh: true };
+
+        beforeAll(async () => {
+            await registerDevice(deviceId);
+        });
+
+        beforeEach(() => {
+            db.updateChannelCallback.mockClear();
+            db.refreshChannelCallback.mockClear();
+        });
+
+        it('uses the conditional write, never the unconditional one', async () => {
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            const res = await post('/api/channel/register').send(body);
+            expect(res.status).toBe(200);
+            expect(res.body.registered).toBe(true);
+            expect(db.refreshChannelCallback).toHaveBeenCalledWith('eck_valid', 'https://example.com/cb', 'session-token', null, null);
+            expect(db.updateChannelCallback).not.toHaveBeenCalled();
+        });
+
+        it('leaves a callback owned by another session alone', async () => {
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            db.refreshChannelCallback.mockResolvedValueOnce({ ok: true, registered: false, healed: false });
+            const res = await post('/api/channel/register').send(body);
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({ success: true, registered: false, reason: 'claimed_by_other_session', deviceId, accountId: 7 });
+            expect(db.updateChannelCallback).not.toHaveBeenCalled();
+        });
+
+        it('returns 500 when the refresh write fails', async () => {
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            db.refreshChannelCallback.mockResolvedValueOnce({ ok: false, registered: false, healed: false });
+            const res = await post('/api/channel/register').send(body);
+            expect(res.status).toBe(500);
+        });
+
+        it('requires a callback_token', async () => {
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            const res = await post('/api/channel/register').send({ ...body, callback_token: undefined });
+            expect(res.status).toBe(400);
+            expect(db.refreshChannelCallback).not.toHaveBeenCalled();
+            expect(db.updateChannelCallback).not.toHaveBeenCalled();
+        });
+
+        it('only a literal true selects refresh mode', async () => {
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            await post('/api/channel/register').send({ ...body, refresh: 'true' });
+            expect(db.refreshChannelCallback).not.toHaveBeenCalled();
+            expect(db.updateChannelCallback).toHaveBeenCalled();
+        });
     });
 });
 
@@ -219,14 +277,73 @@ describe('DELETE /api/channel/register', () => {
         expect(res.status).toBe(401);
     });
 
+    const account = { id: 1, device_id: 'dev-1', channel_api_key: 'eck_valid' };
+
     it('unregisters successfully', async () => {
-        db.getChannelAccountByKey.mockResolvedValueOnce({
-            id: 1, device_id: 'dev-1', channel_api_key: 'eck_valid'
-        });
+        db.getChannelAccountByKey.mockResolvedValueOnce(account);
         const res = await del('/api/channel/register')
             .send({ channel_api_key: 'eck_valid' });
         expect(res.status).toBe(200);
         expect(res.body.success).toBe(true);
+        expect(res.body.cleared).toBe(true);
+    });
+
+    it('never clears the callback unconditionally', async () => {
+        db.clearChannelCallback.mockClear();
+        db.getChannelAccountByKey.mockResolvedValueOnce(account);
+        await del('/api/channel/register').send({ channel_api_key: 'eck_valid' });
+        expect(db.clearChannelCallback).not.toHaveBeenCalled();
+    });
+
+    it('passes callback_token so only the matching session is cleared', async () => {
+        db.clearChannelCallbackIfCurrent.mockClear();
+        db.getChannelAccountByKey.mockResolvedValueOnce(account);
+        await del('/api/channel/register')
+            .send({ channel_api_key: 'eck_valid', callback_token: 'session-token' });
+        expect(db.clearChannelCallbackIfCurrent).toHaveBeenCalledWith('eck_valid', {
+            callbackToken: 'session-token',
+            minAgeMs: 30_000
+        });
+    });
+
+    it('treats an omitted or null callback_token as a legacy request', async () => {
+        for (const body of [{}, { callback_token: null }]) {
+            db.clearChannelCallbackIfCurrent.mockClear();
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            await del('/api/channel/register').send({ channel_api_key: 'eck_valid', ...body });
+            expect(db.clearChannelCallbackIfCurrent).toHaveBeenCalledWith('eck_valid', {
+                callbackToken: null,
+                minAgeMs: 30_000
+            });
+        }
+    });
+
+    it('rejects a malformed callback_token instead of treating it as legacy', async () => {
+        for (const callback_token of ['', 42, { a: 1 }, true]) {
+            db.clearChannelCallbackIfCurrent.mockClear();
+            db.getChannelAccountByKey.mockResolvedValueOnce(account);
+            const res = await del('/api/channel/register').send({ channel_api_key: 'eck_valid', callback_token });
+            expect(res.status).toBe(400);
+            expect(db.clearChannelCallbackIfCurrent).not.toHaveBeenCalled();
+        }
+    });
+
+    it('answers 200 with cleared:false when a newer session owns the callback', async () => {
+        db.getChannelAccountByKey.mockResolvedValueOnce(account);
+        db.clearChannelCallbackIfCurrent.mockResolvedValueOnce({ ok: true, cleared: false });
+        const res = await del('/api/channel/register')
+            .send({ channel_api_key: 'eck_valid', callback_token: 'old-session-token' });
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ success: true, cleared: false, reason: 'not_current' });
+    });
+
+    it('returns 500 when the database update fails', async () => {
+        db.getChannelAccountByKey.mockResolvedValueOnce(account);
+        db.clearChannelCallbackIfCurrent.mockResolvedValueOnce({ ok: false, cleared: false });
+        const res = await del('/api/channel/register')
+            .send({ channel_api_key: 'eck_valid', callback_token: 'session-token' });
+        expect(res.status).toBe(500);
+        expect(res.body.success).toBe(false);
     });
 });
 

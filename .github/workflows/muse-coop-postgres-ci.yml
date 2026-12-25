@@ -1,0 +1,42 @@
+# 共好圈帳本：平台帳號登記、回饋核對，用真的 PostgreSQL 跑一次（唯一限制、同時搶登記、整筆退回）
+name: Muse coop PostgreSQL
+on:
+  pull_request:
+    paths: ['backend/muse-coop/**', 'backend/aihankapps-coop-*.js', 'backend/tests/jest/aihankapps-coop-accounts.test.js', '.github/workflows/muse-coop-postgres-ci.yml']
+  push:
+    branches: [main]
+    paths: ['backend/muse-coop/**', 'backend/aihankapps-coop-*.js', 'backend/tests/jest/aihankapps-coop-accounts.test.js', '.github/workflows/muse-coop-postgres-ci.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres:
+    name: Muse coop PostgreSQL
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: muse_coop_test_ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      MUSE_COOP_TEST_DATABASE_URL: postgres://postgres:ci-only-password@127.0.0.1:5432/muse_coop_test_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - run: npx jest --runInBand tests/jest/aihankapps-coop-accounts.test.js
+        working-directory: backend

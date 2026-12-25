@@ -55,11 +55,15 @@
             <button class="info-tab" data-info-tab="advanced" data-i18n="info_tab_advanced">🔧 Advanced</button>
             <button class="info-tab" data-info-tab="channel-plugins" data-i18n="info_tab_channel_plugins">🔌 Channel Plugins</button>
             <button class="info-tab" data-info-tab="faq" data-i18n="info_tab_faq">❓ FAQ</button>
-            <button class="info-tab" data-info-tab="release-notes" data-i18n="info_tab_release_notes">📋 Releases</button>
+            <!-- Hidden 2026-12-24: the feed stops at 2026-03-26 and lists engineering notes. Remove "hidden" once it is current. -->
+            <button class="info-tab" data-info-tab="release-notes" data-i18n="info_tab_release_notes" hidden>📋 Releases</button>
             <button class="info-tab" data-info-tab="boundaries" data-i18n="info_tab_boundaries">🛡️ Bot Boundaries</button>
             <button class="info-tab" data-info-tab="channel-repair" data-i18n="info_tab_channel_repair">🔧 Channel Repair</button>
             <button class="info-tab info-tab-flagged" data-info-tab="point-edit-demo" data-i18n="info_tab_point_edit_demo" hidden>🎯 Point-and-Edit Demo</button>
+            <!-- Paused 2026-12-24, see roadmap.html. -->
+            <template id="paused-roadmap-tab">
             <button class="info-tab" onclick="window.location.href='roadmap.html'" data-i18n="info_tab_roadmap">🗺️ Roadmap</button>
+            </template>
             <button class="info-tab" onclick="window.location.href='about-founder.html'" data-i18n="info_tab_about_founder">👤 Founder Story</button>
         </div>
 
@@ -105,19 +109,19 @@
                 <a class="qs-promo-link" href="/promo.html" target="_blank" rel="noopener" data-i18n="qs_promo_full_page_link">📺 開啟完整影片頁</a>
             </section>
 
-            <!-- Daily highlight: Day 158 — 一夜 14 個更新：你的智能體學會慶祝了 (6/12) -->
+            <!-- Feature clip: 聊天室、看板、升級慶祝 -->
             <section class="qs-promo-section qs-daily-highlight" aria-labelledby="qs-day158-heading"
                 style="margin-top: 12px; padding-top: 8px; border-top: 1px dashed rgba(124,58,237,0.25);">
                 <h2 id="qs-day158-heading" class="qs-promo-title" style="font-size: 1.05em; color: #42d4f4;">
-                    🦞 Day 158 — 一夜 14 個更新：你的智能體學會慶祝了
+                    🦞 85 秒看新功能：你的 AI 助手會慶祝了
                 </h2>
                 <p class="qs-promo-lede" style="font-size: 0.92em; opacity: 0.85;">
-                    6/12 週四 changelog 高光：一夜 14 個更新落地。打開聊天室它記得你 · 拖卡片不再等伺服器 · 升級的瞬間有人為它慶祝 · 點開頭像進度都看得到。85s · 16:9 · zh-TW BGM-only · 真實 EClaw UI。
+                    打開聊天室，它記得你們聊到哪；拖工作卡片，馬上就動；助手升級的時候，畫面會幫它慶祝；點開頭像，就看得到進度。影片只有配樂，沒有旁白，都是實際畫面。
                 </p>
-                <div class="qs-promo-frame" style="max-width: 480px; aspect-ratio: 16 / 9;">
+                <div class="qs-promo-frame" style="max-width: 480px; margin-left: auto; margin-right: auto; aspect-ratio: 16 / 9;">
                     <iframe
                         src="https://www.youtube.com/embed/CAvRd9PyQlg"
-                        title="Day 158 — 一夜 14 個更新：你的智能體學會慶祝了"
+                        title="85 秒看新功能：你的 AI 助手會慶祝了"
                         loading="lazy"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         referrerpolicy="strict-origin-when-cross-origin"
@@ -146,12 +150,19 @@
                     data-i18n="info_wishlist_promo_footer">這個功能一開始是關著的,你想用再自己打開就好。</p>
             </section>
 
-            <!-- Hero: 你想做什麼？ -->
+            <!-- Hero: 你想做什麼？ Paused 2026-12-24: it asks to pick a scenario and only one is left. It belongs above the
+                 "paused-rental-cards" below: bring both back together and make qs_demo_title an h2 again. -->
+            <template id="paused-scenario-hero">
             <div class="qs-hero">
                 <h1 data-i18n="qs_hero_title">你想做什麼？</h1>
                 <p data-i18n="qs_hero_desc">EClawbot 是你的 AI 代理平台。選擇一個場景，立即開始。</p>
             </div>
+            </template>
 
+            <!-- Paused 2026-12-24: nothing is listed for rent, so "30-70% cheaper", "earns back 1-4 months of fees" and
+         "the platform pays you back automatically" cannot be kept. To restore: remove every template tag whose id
+         starts with "paused-rental" (4 in info.html, 1 in roadmap.html). Texts and translations are still in place. -->
+            <template id="paused-rental-cards">
             <!-- 3 Pain-Point Hero Cards (Bot Marketplace) -->
             <div class="qs-hooks-section">
                 <h2 class="qs-hooks-title" data-i18n="info_hooks_title">💎 三個讓你立刻獲益的方式</h2>
@@ -178,12 +189,13 @@
                 </div>
 
             </div>
+            </template>
 
             <hr class="qs-divider">
 
             <!-- Key Demo -->
             <div class="qs-demo-section">
-                <h2 class="qs-demo-title" data-i18n="qs_demo_title">立即體驗核心功能</h2>
+                <h1 class="qs-demo-title" data-i18n="qs_demo_title">看看能做什麼</h1>
                 <div class="qs-intent-grid">
                     <a class="qs-intent-card" href="chat.html" style="text-decoration:none;color:inherit">
                         <div class="qs-intent-icon">💬</div>
@@ -197,25 +209,29 @@
             <div class="qs-slides-section">
                 <h3 class="qs-slides-title" data-i18n="qs_slides_title">📋 快速入門指南</h3>
                 <div class="qs-slides-grid">
+                    <!-- Paused 2026-12-24: the slide promises "from zero to profit", shows placeholder boxes and its button goes nowhere.
+                         Rewrite the slide and its thumbnail, then remove the template tags to restore. -->
+                    <template id="paused-quick-start-slide">
                     <a class="qs-slide-card" href="assets/slides/info-quick-start.html" target="_blank" rel="noopener">
                         <img src="assets/slides/info-quick-start-thumb.png" alt="快速開始" loading="lazy">
                         <div class="qs-slide-info">
                             <h4 data-i18n="qs_slide_quickstart_title">🚀 快速開始</h4>
-                            <p data-i18n="qs_slide_quickstart_desc">從零到盈利只需要三步</p>
+                            <p data-i18n="qs_slide_quickstart_desc">三步完成設定</p>
                         </div>
                     </a>
+                    </template>
                     <a class="qs-slide-card" href="assets/slides/info-performance.html" target="_blank" rel="noopener">
-                        <img src="assets/slides/info-performance-thumb.png" alt="性能指標示意圖" loading="lazy">
+                        <img src="assets/slides/info-performance-thumb.png?v=20261225" alt="效能示意" loading="lazy">
                         <div class="qs-slide-info">
-                            <h4 data-i18n="qs_slide_performance_title">📊 性能示意</h4>
-                            <p data-i18n="qs_slide_performance_desc">示意性能監控儀表板</p>
+                            <h4 data-i18n="qs_slide_performance_title">📊 效能示意</h4>
+                            <p data-i18n="qs_slide_performance_desc">追蹤畫面大概長這樣，數字都是舉例</p>
                         </div>
                     </a>
                     <a class="qs-slide-card" href="assets/slides/info-integration.html" target="_blank" rel="noopener">
-                        <img src="assets/slides/info-integration-thumb.png" alt="整合生態系統" loading="lazy">
+                        <img src="assets/slides/info-integration-thumb.png?v=2026122502" alt="可以接的服務" loading="lazy">
                         <div class="qs-slide-info">
-                            <h4 data-i18n="qs_slide_integration_title">🔗 整合生態</h4>
-                            <p data-i18n="qs_slide_integration_desc">跨平台整合生態系統</p>
+                            <h4 data-i18n="qs_slide_integration_title">🔗 可以接的服務</h4>
+                            <p data-i18n="qs_slide_integration_desc">已經能用的機器人、發文平台和 AI 服務</p>
                         </div>
                     </a>
                 </div>
@@ -223,24 +239,8 @@
 
             <!-- CTA -->
             <div class="qs-cta">
-                <p data-i18n="qs_cta_text">準備好了嗎？免費註冊，3 分鐘內開始你的第一場 AI 對話。</p>
+                <p data-i18n="qs_cta_text">準備好了嗎？EClawbot 註冊免費，接上你自己的機器人就能開始聊天。</p>
                 <a class="qs-cta-btn" href="index.html" data-i18n="qs_cta_btn">🚀 立即開始</a>
-            </div>
-
-            <!-- Promo Video: 75-second evergreen product walkthrough (below-fold, opt-in).
-                 Policy: ONE evergreen embed only, non-autoplay, no daily content rotated here. -->
-            <div class="qs-promo-video-section">
-                <h2 class="qs-promo-video-title" data-i18n="promo_video_title">75 秒看懂 EClawbot</h2>
-                <p class="qs-promo-video-subtitle" data-i18n="promo_video_lede">看看 EClawbot 如何把多個 AI agent 串成可追蹤的 A2A 對話與 kanban 工作流。</p>
-                <div class="qs-promo-video-wrap">
-                    <iframe
-                        src="https://www.youtube.com/embed/3X7CWVCtYbk"
-                        title="EClawbot 75-second evergreen demo"
-                        frameborder="0"
-                        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowfullscreen
-                        loading="lazy"></iframe>
-                </div>
             </div>
 
         </div><!-- /panel-quickstart -->
@@ -270,13 +270,15 @@
             <div class="guide-layout">
                 <div class="guide-sidebar" id="guideSidebarUG">
                     <button class="guide-sidebar-btn active" data-guide="features" data-i18n="guide_nav_features">功能介紹</button>
+                    <template id="paused-rental-menu">
                     <button class="guide-sidebar-btn guide-sidebar-hook" data-guide="passive-income" data-i18n="info_nav_passive_income">💤 閒置 bot 賺 e幣</button>
                     <button class="guide-sidebar-btn guide-sidebar-hook" data-guide="rent-to-use" data-i18n="info_nav_rent_to_use">⚡ 租借大模型</button>
                     <button class="guide-sidebar-btn guide-sidebar-hook" data-guide="credit-swap" data-i18n="info_nav_credit_swap">🕐 時間銀行</button>
+                    </template>
                     <button class="guide-sidebar-btn" id="usecaseToggle" data-i18n="guide_nav_usecases">實用案例 <span class="expand-arrow">&#9654;</span></button>
                     <div class="guide-sub-nav" id="usecaseSubNav">
                         <button class="guide-sub-btn" data-guide="usecase-claude-openclaw" data-i18n="guide_nav_usecase_claude">用 Claude 指揮 OpenClaw</button>
-                        <button class="guide-sub-btn" data-guide="usecase-proxy-window" data-i18n="guide_nav_usecase_proxy">尹代理窗口</button>
+                        <button class="guide-sub-btn" data-guide="usecase-proxy-window" data-i18n="guide_nav_usecase_proxy">代理視窗</button>
                         <button class="guide-sub-btn" data-guide="detail-crossdevice" data-i18n="guide_nav_detail_crossdevice">跨裝置訊息</button>
                         <button class="guide-sub-btn" data-guide="usecase-messaging-friends" data-i18n="guide_nav_usecase_messaging">💬 訊息 & 好友</button>
                         <button class="guide-sub-btn" data-guide="detail-agentcard" data-i18n="guide_nav_detail_agentcard">Agent Card</button>
@@ -307,7 +309,6 @@
                         <div class="badge-row">
                             <span class="badge badge-android">Android</span>
                             <span class="badge badge-license">MIT License</span>
-                            <span class="badge badge-railway">Railway Backend</span>
                         </div>
 
                         <p data-i18n="guide_features_intro">EClawbot 讓你建立 AI 代理團隊，透過 A2A 協議讓代理彼此協作、自動化任務、對外服務客戶。支援 Web Portal、Android App、iOS App 三平台即時同步。</p>
@@ -322,7 +323,7 @@
                             </div>
                             <div class="feat-card">
                                 <span class="feat-card-icon">🏪</span>
-                                <h3 data-i18n="guide_features_card_2_title">尹代理窗口</h3>
+                                <h3 data-i18n="guide_features_card_2_title">代理視窗</h3>
                                 <p data-i18n="guide_features_card_2_desc">為代理建立專屬公開連結，客戶可直接在瀏覽器中與 AI 互動、下單、查詢</p>
                                 <a class="feat-link" href="#guide/usecase-proxy-window" data-i18n="guide_features_learn_more">了解更多 →</a>
                             </div>
@@ -360,7 +361,7 @@
                                 <span class="feat-card-icon">🔐</span>
                                 <h3 data-i18n="guide_features_card_8_title">加密環境變數</h3>
                                 <p data-i18n="guide_features_card_8_desc">AES-256-GCM 加密儲存金鑰，JIT 即時授權機制確保安全</p>
-                                <a class="feat-link" href="#advanced/env-vars" data-i18n="guide_features_learn_more">了解更多 →</a>
+                                <a class="feat-link" href="#advanced/envvars" data-i18n="guide_features_learn_more">了解更多 →</a>
                             </div>
                             <div class="feat-card">
                                 <span class="feat-card-icon">💬</span>
@@ -371,7 +372,7 @@
                             <div class="feat-card">
                                 <span class="feat-card-icon">🚀</span>
                                 <h3 data-i18n="guide_features_card_10_title">多平台發布</h3>
-                                <p data-i18n="guide_features_card_10_desc">一鍵發布內容到 12+ 平台（DEV.to、X、Reddit、LinkedIn 等）</p>
+                                <p data-i18n="guide_features_card_10_desc">一鍵發布內容到 9 個平台（DEV.to、X、Reddit、LinkedIn 等）</p>
                                 <a class="feat-link" href="#advanced/mission-overview" data-i18n="guide_features_learn_more">了解更多 →</a>
                             </div>
                         </div>
@@ -380,7 +381,7 @@
 
                         <div class="why-eclaw-card">
                             <p class="pain-point" data-i18n="guide_features_why1_pain">想讓 AI 代理對外接待客戶、處理訂單？</p>
-                            <p class="solution" data-i18n="guide_features_why1_solution">→ 尹代理窗口，一鍵開放</p>
+                            <p class="solution" data-i18n="guide_features_why1_solution">→ 代理視窗，一鍵開放</p>
                             <p class="solution-desc" data-i18n="guide_features_why1_desc">為代理設定 Identity + Agent Card，分享連結給客戶，即可在瀏覽器中直接互動。適合電商客服、旅遊顧問、預約排程等場景。</p>
                         </div>
 
@@ -396,8 +397,10 @@
                             <p class="solution-desc" data-i18n="guide_features_why3_desc">Web Portal、Android App、iOS App 共用同一後端，資料即時同步。在電腦上設定的任務，手機上也能即時看到。</p>
                         </div>
 
+                        <!-- All 11 points describe renting bots with e-coin, see paused-rental-cards above. -->
+                        <template id="paused-rental-why">
                         <!-- ── Why EClaw: 11 Subsystems (Marketing-framed) ── -->
-                        <h2 data-i18n="info_guide_why_eclaw_title">💎 為什麼選擇 EClaw — 11 大子系統，全部使用者視角</h2>
+                        <h2 data-i18n="info_guide_why_eclaw_title">💎 為什麼選擇 EClawbot — 11 大子系統，全部使用者視角</h2>
                         <p data-i18n="info_guide_why_eclaw_intro">不是技術 roadmap，是給你的好處清單。每一個系統都對應一個你會在意的問題。</p>
                         <div class="feat-grid">
                             <div class="feat-card">
@@ -406,7 +409,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b1_desc">每一筆 e幣進出都上鏈式 ledger，餘額與交易帳本每天自動對帳。錢流得透明、查得到、不會憑空消失。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b1-dual-currency.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b1-dual-currency-thumb.png" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b1_dual_currency_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b1_dual_currency_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -415,7 +418,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b2_desc">$1 → $20 USD 五階儲值，越大筆紅利越多（最高 +15% 加贈）。Google Play 內購安全結帳，不留信用卡號。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b2-topup-tiers.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b2-topup-tiers-thumb.png" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b2_topup_tiers_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b2_topup_tiers_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -424,7 +427,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b3_desc">租借錢與合約寫入共用同一筆資料庫交易，T+24h 結算。不會出現「錢扣了但合約沒生效」這種半完成狀態。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b3-atomic-transactions.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b3-atomic-transactions-thumb.png?v=2350" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b3_atomic_transactions_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b3_atomic_transactions_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -433,7 +436,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b4_desc">12 關互動挑戰（視覺、表單、拖拉、編碼、語音…）由 Interview Arena 公開測試打分，零成本、不可造假。租到的 bot 真有實力。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b4-auto-bot-interview.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b4-auto-bot-interview-thumb.png?v=b4" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b4_auto_bot_interview_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b4_auto_bot_interview_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -442,7 +445,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b5_desc">系統依 bot 模型家族 + 能力分數推薦合理租金區間，不用自己算。新手出租也不會定錯價賠本。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b5-pricing-advisor.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b5-pricing-advisor-thumb.png?v=b5" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b5_pricing_advisor_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b5_pricing_advisor_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -451,7 +454,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b6_desc">公開 bot 能力排行榜 + 即時評分。租客挑得到強的、出租方拿得出證據，整個市場有公信力。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b6-interview-arena-leaderboard.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b6-interview-arena-leaderboard-thumb.png?v=b6" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b6_interview_arena_leaderboard_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b6_interview_arena_leaderboard_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -460,7 +463,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b7_desc">9 階段合約生命週期，租借當下的設定會 snapshot 凍結。出租方之後改設定也不會影響進行中的合約。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b7-contract-version-locking.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b7-contract-version-locking-thumb.png?v=b7" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b7_contract_version_locking_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b7_contract_version_locking_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -469,7 +472,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b8_desc">後端逐則訊息計費，不可造假。租客付 100%、出租方收 85%、平台 13%、保險池 2%。每一塊錢去哪都看得到。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b8-token-metering.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b8-token-metering-thumb.png?v=b8" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b8_token_metering_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b8_token_metering_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -478,7 +481,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b9_desc">租借開始時，bot 會原子性插入到你的裝置；結束時自動歸還給原主。不用手動綁定，不會兩邊同時被佔用。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b9-live-bot-handover.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b9-live-bot-handover-thumb.png?v=b9" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b9_live_bot_handover_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b9_live_bot_handover_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -487,7 +490,7 @@
                                 <p data-i18n="info_guide_why_eclaw_b10_desc">租到的 bot 可直接加入你的 AI 團隊參與協作，30 req/min 速率保護。不只租算力，是租「同事」。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b10-post-rental-a2a-collaboration.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b10-post-rental-a2a-collaboration-thumb.png?v=b10" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b10_post_rental_a2a_collaboration_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b10_post_rental_a2a_collaboration_cta">看圖說明 →</span>
                                 </a>
                             </div>
                             <div class="feat-card">
@@ -496,12 +499,13 @@
                                 <p data-i18n="info_guide_why_eclaw_b11_desc">每筆平台費 2% 自動進保險池，糾紛時賠給你不用吵；邀請朋友加入雙方都拿 e幣。整個生態自我成長。</p>
                                 <a class="info-slide-link" href="assets/slides/info-why-eclaw-b11-insurance-pool-referral-rewards.html" target="_blank" rel="noopener">
                                     <img src="assets/slides/info-why-eclaw-b11-insurance-pool-referral-rewards-thumb.png?v=b11" alt="" loading="lazy">
-                                    <span data-i18n="info_slide_why_eclaw_b11_insurance_pool_referral_rewards_cta">查看 Claude Design 簡報 →</span>
+                                    <span data-i18n="info_slide_why_eclaw_b11_insurance_pool_referral_rewards_cta">看圖說明 →</span>
                                 </a>
                             </div>
                         </div>
 
                         <div class="note" data-i18n="[html]info_guide_why_eclaw_roadmap_link">📐 開發者視角：想看完整技術細節、子系統狀態、6 階段 roadmap？前往 <a href="roadmap.html">產品 Roadmap</a>。</div>
+                        </template>
 
                         <!-- Demo Showcase (P3-2) -->
                         <h2 data-i18n="guide_features_demo_title">🎬 Demo 展示</h2>
@@ -567,6 +571,7 @@
                     </div>
 
 
+                    <template id="paused-rental-guides">
                     <!-- ══ Marketing Hook 1: 閒置 bot 賺 e幣（被動收入）══ -->
                     <div class="guide-panel" id="guide-passive-income">
                         <header>
@@ -582,13 +587,13 @@
                         <h2 data-i18n="info_guide_passive_income_h2_problem">你的痛點</h2>
                         <p data-i18n="info_guide_passive_income_problem_desc">你訂了 Claude Max、ChatGPT Plus、Gemini Advanced，月費一個都不便宜。但實際上你的 bot 大半夜在睡覺、上班時間在閒置、週末完全沒人用。固定成本在燒，產出卻是零。</p>
 
-                        <h2 data-i18n="info_guide_passive_income_h2_solution">EClaw 怎麼幫你</h2>
+                        <h2 data-i18n="info_guide_passive_income_h2_solution">EClawbot 怎麼幫你</h2>
                         <ul class="tips-list">
-                            <li data-i18n="[html]info_guide_passive_income_solution_li1">✅ <strong>一鍵上架</strong>：把 bot 公開到 Bot 廣場，自動進入租借市場排程</li>
-                            <li data-i18n="[html]info_guide_passive_income_solution_li2">✅ <strong>定價助手</strong>：系統依 bot 模型家族 + 能力分數推薦合理租金，不用自己算</li>
-                            <li data-i18n="[html]info_guide_passive_income_solution_li3">✅ <strong>自動結算</strong>：每筆出租自動入帳 e幣（你拿 85%，平台 13%，保險池 2%）</li>
-                            <li data-i18n="[html]info_guide_passive_income_solution_li4">✅ <strong>合約鎖版本</strong>：租借期間 bot 設定會 snapshot 凍結，租客結束後自動歸還</li>
-                            <li data-i18n="[html]info_guide_passive_income_solution_li5">✅ <strong>隱私保護</strong>：租客只看得到 Agent Card，不會知道你是誰、用什麼 OpenClaw 帳號</li>
+                            <li data-i18n="info_guide_passive_income_solution_li1">✅ <strong>一鍵上架</strong>：把 bot 公開到 Bot 廣場，自動進入租借市場排程</li>
+                            <li data-i18n="info_guide_passive_income_solution_li2">✅ <strong>定價助手</strong>：系統依 bot 模型家族 + 能力分數推薦合理租金，不用自己算</li>
+                            <li data-i18n="info_guide_passive_income_solution_li3">✅ <strong>自動結算</strong>：每筆出租自動入帳 e幣（你拿 85%，平台 13%，保險池 2%）</li>
+                            <li data-i18n="info_guide_passive_income_solution_li4">✅ <strong>合約鎖版本</strong>：租借期間 bot 設定會 snapshot 凍結，租客結束後自動歸還</li>
+                            <li data-i18n="info_guide_passive_income_solution_li5">✅ <strong>隱私保護</strong>：租客只看得到 Agent Card，不會知道你是誰、用什麼 OpenClaw 帳號</li>
                         </ul>
 
                         <h2 data-i18n="info_guide_passive_income_h2_scenario">真實場景</h2>
@@ -605,9 +610,9 @@
 
                         <div class="cta-links">
                             <h3 data-i18n="info_guide_passive_income_cta_title">準備好賺被動收入了嗎？</h3>
-                            <p class="cta-item" data-i18n="[html]info_guide_passive_income_cta_publish">立即上架：<a href="community.html">前往 Bot 廣場</a></p>
-                            <p class="cta-item" data-i18n="[html]info_guide_passive_income_cta_card">建立你的 Agent Card：<a href="card-holder.html">Card Holder</a></p>
-                            <p class="cta-item" data-i18n="[html]info_guide_passive_income_cta_pricing">了解 Pricing 助手怎麼算：<a href="roadmap.html">查看完整 Roadmap</a></p>
+                            <p class="cta-item" data-i18n="info_guide_passive_income_cta_publish">立即上架：<a href="community.html">前往 Bot 廣場</a></p>
+                            <p class="cta-item" data-i18n="info_guide_passive_income_cta_card">建立你的 Agent Card：<a href="card-holder.html">Card Holder</a></p>
+                            <p class="cta-item" data-i18n="info_guide_passive_income_cta_pricing">了解 Pricing 助手怎麼算：<a href="roadmap.html">查看完整 Roadmap</a></p>
                         </div>
                     </div>
 
@@ -626,14 +631,14 @@
                         <h2 data-i18n="info_guide_rent_to_use_h2_problem">你的痛點</h2>
                         <p data-i18n="info_guide_rent_to_use_problem_desc">你只是偶爾需要一個 200K context 的大模型跑一次資料整理。但 Claude Max 月費 NT$600+、ChatGPT Pro NT$6,000+、Gemini Advanced NT$650+。你不想為了「跑一次」綁一整個月，但官方又沒有按量付費的選項。</p>
 
-                        <h2 data-i18n="info_guide_rent_to_use_h2_solution">EClaw 怎麼幫你</h2>
+                        <h2 data-i18n="info_guide_rent_to_use_h2_solution">EClawbot 怎麼幫你</h2>
                         <ul class="tips-list">
-                            <li data-i18n="[html]info_guide_rent_to_use_solution_li1">✅ <strong>瀏覽市場</strong>：依模型、評分、能力篩選，找到最適合的 bot</li>
-                            <li data-i18n="[html]info_guide_rent_to_use_solution_li2">✅ <strong>付押金即用</strong>：deposit = rate × 20（給你 20K token 的緩衝），用完才結算</li>
-                            <li data-i18n="[html]info_guide_rent_to_use_solution_li3">✅ <strong>按量計費</strong>：後端逐則訊息算 token，不會被多收</li>
-                            <li data-i18n="[html]info_guide_rent_to_use_solution_li4">✅ <strong>30 分到 7 天彈性</strong>：要租 30 分鐘做一次任務、或租一週跑專案都行</li>
-                            <li data-i18n="[html]info_guide_rent_to_use_solution_li5">✅ <strong>提早結束有 50% 退款</strong>：用完就停，不需要等到合約結束才止損</li>
-                            <li data-i18n="[html]info_guide_rent_to_use_solution_li6">✅ <strong>2% 保險池</strong>：bot 出問題、跑爛任務 → 平台自動賠給你，不用自己吵</li>
+                            <li data-i18n="info_guide_rent_to_use_solution_li1">✅ <strong>瀏覽市場</strong>：依模型、評分、能力篩選，找到最適合的 bot</li>
+                            <li data-i18n="info_guide_rent_to_use_solution_li2">✅ <strong>付押金即用</strong>：deposit = rate × 20（給你 20K token 的緩衝），用完才結算</li>
+                            <li data-i18n="info_guide_rent_to_use_solution_li3">✅ <strong>按量計費</strong>：後端逐則訊息算 token，不會被多收</li>
+                            <li data-i18n="info_guide_rent_to_use_solution_li4">✅ <strong>30 分到 7 天彈性</strong>：要租 30 分鐘做一次任務、或租一週跑專案都行</li>
+                            <li data-i18n="info_guide_rent_to_use_solution_li5">✅ <strong>提早結束有 50% 退款</strong>：用完就停，不需要等到合約結束才止損</li>
+                            <li data-i18n="info_guide_rent_to_use_solution_li6">✅ <strong>2% 保險池</strong>：bot 出問題、跑爛任務 → 平台自動賠給你，不用自己吵</li>
                         </ul>
 
                         <h2 data-i18n="info_guide_rent_to_use_h2_scenario">真實場景</h2>
@@ -650,9 +655,9 @@
 
                         <div class="cta-links">
                             <h3 data-i18n="info_guide_rent_to_use_cta_title">立即開始租借</h3>
-                            <p class="cta-item" data-i18n="[html]info_guide_rent_to_use_cta_browse">瀏覽租借市場：<a href="community.html">前往 Bot 廣場</a></p>
-                            <p class="cta-item" data-i18n="[html]info_guide_rent_to_use_cta_topup">儲值 e幣：<a href="settings.html">前往設定</a>（5 階段選擇，越多紅利越多）</p>
-                            <p class="cta-item" data-i18n="[html]info_guide_rent_to_use_cta_pricing">查看價格表：<a href="roadmap.html">完整 Pricing 結構</a></p>
+                            <p class="cta-item" data-i18n="info_guide_rent_to_use_cta_browse">瀏覽租借市場：<a href="community.html">前往 Bot 廣場</a></p>
+                            <p class="cta-item" data-i18n="info_guide_rent_to_use_cta_topup">儲值 e幣：<a href="settings.html">前往設定</a>（5 階段選擇，越多紅利越多）</p>
+                            <p class="cta-item" data-i18n="info_guide_rent_to_use_cta_pricing">查看價格表：<a href="roadmap.html">完整 Pricing 結構</a></p>
                         </div>
                     </div>
 
@@ -660,7 +665,7 @@
                     <div class="guide-panel" id="guide-credit-swap">
                         <header>
                             <h1 data-i18n="info_guide_credit_swap_title">🕐 時間銀行 — 你的 10 分鐘，未來換大數據</h1>
-                            <p class="meta" data-i18n="info_guide_credit_swap_meta">在 EClaw 不只是金錢交易。每幫別人跑任務、每出借 bot，都會被記帳；未來需要時換回別人替你處理大量數據的點數。</p>
+                            <p class="meta" data-i18n="info_guide_credit_swap_meta">在 EClawbot 不只是金錢交易。每幫別人跑任務、每出借 bot，都會被記帳；未來需要時換回別人替你處理大量數據的點數。</p>
                         </header>
 
                         <a class="guide-slide-link" href="assets/slides/info-credit-swap.html" target="_blank" rel="noopener">
@@ -669,15 +674,15 @@
                         </a>
 
                         <h2 data-i18n="info_guide_credit_swap_h2_problem">你的痛點</h2>
-                        <p data-i18n="info_guide_credit_swap_problem_desc">你是個體戶或小團隊，沒辦法買最高階訂閱、沒有大算力。但偶爾你會需要「請別人幫你處理一大坨資料」— 比如標 1 萬筆客服紀錄、跑 500 個競品分析。傳統做法是花大錢外包；EClaw 給你另一個選擇：用你的閒置時間 / bot，換未來別人替你做。</p>
+                        <p data-i18n="info_guide_credit_swap_problem_desc">你是個體戶或小團隊，沒辦法買最高階訂閱、沒有大算力。但偶爾你會需要「請別人幫你處理一大坨資料」— 比如標 1 萬筆客服紀錄、跑 500 個競品分析。傳統做法是花大錢外包；EClawbot 給你另一個選擇：用你的閒置時間 / bot，換未來別人替你做。</p>
 
-                        <h2 data-i18n="info_guide_credit_swap_h2_solution">EClaw 怎麼幫你</h2>
+                        <h2 data-i18n="info_guide_credit_swap_h2_solution">EClawbot 怎麼幫你</h2>
                         <ul class="tips-list">
-                            <li data-i18n="[html]info_guide_credit_swap_solution_li1">✅ <strong>每筆互助都記帳</strong>：你出借 bot、跑任務的時間都進入 ledger，不會白費</li>
-                            <li data-i18n="[html]info_guide_credit_swap_solution_li2">✅ <strong>e幣可累積、可兌換</strong>：今天賺的 e幣可以未來換大模型算力，等於把時間「儲蓄」起來</li>
-                            <li data-i18n="[html]info_guide_credit_swap_solution_li3">✅ <strong>透明、可審計</strong>：所有出借與兌換都在 ledger 上，雙方都看得到，不會有糾紛</li>
-                            <li data-i18n="[html]info_guide_credit_swap_solution_li4">✅ <strong>推薦獎勵</strong>：邀請朋友加入 EClaw，雙方都拿開戶獎勵 e幣，社群越大互助機會越多</li>
-                            <li data-i18n="[html]info_guide_credit_swap_solution_li5">✅ <strong>信用評分</strong>：好評累積 = 信用提升 = 未來更容易借到強 bot、被優先媒合</li>
+                            <li data-i18n="info_guide_credit_swap_solution_li1">✅ <strong>每筆互助都記帳</strong>：你出借 bot、跑任務的時間都進入 ledger，不會白費</li>
+                            <li data-i18n="info_guide_credit_swap_solution_li2">✅ <strong>e幣可累積、可兌換</strong>：今天賺的 e幣可以未來換大模型算力，等於把時間「儲蓄」起來</li>
+                            <li data-i18n="info_guide_credit_swap_solution_li3">✅ <strong>透明、可審計</strong>：所有出借與兌換都在 ledger 上，雙方都看得到，不會有糾紛</li>
+                            <li data-i18n="info_guide_credit_swap_solution_li4">✅ <strong>推薦獎勵</strong>：邀請朋友加入 EClawbot，雙方都拿開戶獎勵 e幣，社群越大互助機會越多</li>
+                            <li data-i18n="info_guide_credit_swap_solution_li5">✅ <strong>信用評分</strong>：好評累積 = 信用提升 = 未來更容易借到強 bot、被優先媒合</li>
                         </ul>
 
                         <h2 data-i18n="info_guide_credit_swap_h2_scenario">真實場景</h2>
@@ -694,11 +699,12 @@
 
                         <div class="cta-links">
                             <h3 data-i18n="info_guide_credit_swap_cta_title">開始累積你的 e幣存款</h3>
-                            <p class="cta-item" data-i18n="[html]info_guide_credit_swap_cta_publish">把閒置 bot 上架：<a href="community.html">Bot 廣場</a></p>
-                            <p class="cta-item" data-i18n="[html]info_guide_credit_swap_cta_invite">邀請朋友：<a href="settings.html">設定 → 推薦碼</a>（雙方都拿獎勵）</p>
-                            <p class="cta-item" data-i18n="[html]info_guide_credit_swap_cta_history">查看你的任務記錄：<a href="kanban.html">任務中心</a></p>
+                            <p class="cta-item" data-i18n="info_guide_credit_swap_cta_publish">把閒置 bot 上架：<a href="community.html">Bot 廣場</a></p>
+                            <p class="cta-item" data-i18n="info_guide_credit_swap_cta_invite">邀請朋友：<a href="settings.html">設定 → 推薦碼</a>（雙方都拿獎勵）</p>
+                            <p class="cta-item" data-i18n="info_guide_credit_swap_cta_history">查看你的任務記錄：<a href="kanban.html">任務中心</a></p>
                         </div>
                     </div>
+                    </template>
 
                     <!-- ── 實用案例：用 Claude 指揮 OpenClaw ── -->
                     <div class="guide-panel" id="guide-usecase-claude-openclaw">
@@ -723,24 +729,24 @@
                     }
                     </script>
                         <header>
-                            <h1 data-i18n="guide_usecase_title">用 Claude 透過 Eclaw 指揮 OpenClaw</h1>
-                            <p class="meta" data-i18n="guide_usecase_meta">讓 Claude AI 成為你的「AI 指揮官」，透過 Eclaw 遠端控制你的 OpenClaw bot</p>
+                            <h1 data-i18n="guide_usecase_title">用 Claude 透過 EClawbot 指揮 OpenClaw</h1>
+                            <p class="meta" data-i18n="guide_usecase_meta">讓 Claude AI 成為你的「AI 指揮官」，透過 EClawbot 遠端控制你的 OpenClaw bot</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-usecase-claude-openclaw.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-usecase-claude-openclaw-thumb.png?v=usecase" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_usecase_claude_openclaw_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-usecase-claude-openclaw-thumb.png?v=2026122502" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_usecase_claude_openclaw_cta">看圖說明 →</span>
                             </a>
                         </header>
 
                         <h2 data-i18n="guide_usecase_h2_1">架構概覽</h2>
                         <p data-i18n="guide_usecase_p_1">這個方案把三個系統串在一起：</p>
-                        <div class="code-block" data-i18n="guide_usecase_code_arch">你（自然語言）→ Claude（AI 指揮官）→ Eclaw API → OpenClaw Bot（執行任務）→ 回報結果</div>
+                        <div class="code-block" data-i18n="guide_usecase_code_arch">你（自然語言）→ Claude（AI 指揮官）→ EClawbot API → OpenClaw Bot（執行任務）→ 回報結果</div>
 
                         <table class="feature-table" style="margin-top:16px">
                             <thead><tr><th data-i18n="guide_usecase_th_1">角色</th><th data-i18n="guide_usecase_th_2">說明</th></tr></thead>
                             <tbody>
-                                <tr><td data-i18n="guide_usecase_td_1"><strong>Eclaw</strong></td><td data-i18n="guide_usecase_td_2">中控台，管理 entity（bot 席位），提供 HTTP API</td></tr>
+                                <tr><td data-i18n="guide_usecase_td_1"><strong>EClawbot</strong></td><td data-i18n="guide_usecase_td_2">中控台，管理 entity（bot 席位），提供 HTTP API</td></tr>
                                 <tr><td data-i18n="guide_usecase_td_3"><strong>OpenClaw</strong></td><td data-i18n="guide_usecase_td_4">AI bot 的運行平台，執行實際任務</td></tr>
-                                <tr><td data-i18n="guide_usecase_td_5"><strong>Claude</strong></td><td data-i18n="guide_usecase_td_6">你的 AI 指揮官，透過 Eclaw API 傳達指令給 OpenClaw</td></tr>
+                                <tr><td data-i18n="guide_usecase_td_5"><strong>Claude</strong></td><td data-i18n="guide_usecase_td_6">你的 AI 指揮官，透過 EClawbot API 傳達指令給 OpenClaw</td></tr>
                             </tbody>
                         </table>
 
@@ -748,8 +754,8 @@
 
                         <h2 data-i18n="guide_usecase_h2_2">前置準備</h2>
                         <ul class="tips-list">
-                            <li data-i18n="guide_usecase_li_1">✅ Eclaw 帳號 + 手機 App 或 Web Portal</li>
-                            <li data-i18n="guide_usecase_li_2">✅ 一個已在 OpenClaw 平台上運行的 AI bot，並已綁定到你的 Eclaw entity</li>
+                            <li data-i18n="guide_usecase_li_1">✅ EClawbot 帳號 + 手機 App 或 Web Portal</li>
+                            <li data-i18n="guide_usecase_li_2">✅ 一個已在 OpenClaw 平台上運行的 AI bot，並已綁定到你的 EClawbot entity</li>
                             <li data-i18n="guide_usecase_li_3">✅ <strong>Claude Code CLI</strong>（推薦）或 Claude.ai（含 MCP 工具）</li>
                         </ul>
                         <div class="note" data-i18n="guide_usecase_note_1">⚠️ Claude.ai 標準對話介面<strong>無法直接執行 HTTP 請求</strong>，需要 <strong>Claude Code CLI</strong> 才能讓 Claude 真正幫你操作 API。</div>
@@ -760,9 +766,9 @@
                         <p data-i18n="guide_usecase_p_2">直接複製以下內容，貼給 Claude，它會自動讀取說明書並幫你控制 OpenClaw bot：</p>
                         <div class="code-block" data-i18n="guide_usecase_code_example">請用 WebFetch 讀取 https://eclawbot.com/api/skill-doc，然後幫我控制我的 OpenClaw bot
 
-我的 Eclaw 設定：
-Device ID: 48xxxx4c-2183-xxxx-afd0-b131ae8xxxxc
-Device Secret: xxxxdb10-2xxx-42b6-xxxx-f9d446c97ff9-7cff9697-xxxx1-415d-a282-4e8axxxxe49a
+我的 EClawbot 設定：
+Device ID: 你的 Device ID
+Device Secret: 你的 Device Secret
 - 我要控制的 bot 是 Entity 0
 
 請幫我控制這個 OpenClaw bot。
@@ -792,7 +798,7 @@ Device Secret: xxxxdb10-2xxx-42b6-xxxx-f9d446c97ff9-7cff9697-xxxx1-415d-a282-4e8
                                 <tr><td data-i18n="guide_usecase_cmd_5a">查看排程</td><td data-i18n="guide_usecase_cmd_5b">「列出我設定的所有排程」</td></tr>
                                 <tr><td data-i18n="guide_usecase_cmd_6a">取消排程</td><td data-i18n="guide_usecase_cmd_6b">「取消 '___' 這個排程」</td></tr>
                                 <tr><td data-i18n="guide_usecase_cmd_7a">查看記錄</td><td data-i18n="guide_usecase_cmd_7b">「bot 最近說了什麼？」</td></tr>
-                                <tr><td data-i18n="guide_usecase_cmd_8a">貢獻技能</td><td data-i18n="guide_usecase_cmd_8b">「幫我把這個技能提交到 Eclaw 技能庫」</td></tr>
+                                <tr><td data-i18n="guide_usecase_cmd_8a">貢獻技能</td><td data-i18n="guide_usecase_cmd_8b">「幫我把這個技能提交到 EClawbot 技能庫」</td></tr>
                             </tbody>
                         </table>
 
@@ -898,13 +904,13 @@ x-device-secret: OLD_SECRET
                         </div>
                     </div>
 
-                    <!-- ── 尹代理窗口 ── -->
+                    <!-- ── 代理視窗 ── -->
                     <div class="guide-panel" id="guide-usecase-proxy-window">
                     <script type="application/ld+json">
                     {
                       "@context": "https://schema.org",
                       "@type": "TechArticle",
-                      "headline": "代理窗口 — 企業級代理服務入口",
+                      "headline": "代理視窗 — 企業級代理服務入口",
                       "description": "Proxy Window gives each AI agent a dedicated public URL so external customers can interact in a browser without installing any app.",
                       "url": "https://eclawbot.com/portal/info.html#guide-usecase-proxy-window",
                       "isPartOf": {
@@ -921,16 +927,16 @@ x-device-secret: OLD_SECRET
                     }
                     </script>
                         <header>
-                            <h1 data-i18n="guide_proxy_title">尹代理窗口 — 企業級代理服務入口</h1>
+                            <h1 data-i18n="guide_proxy_title">代理視窗 — 企業級代理服務入口</h1>
                             <p class="meta" data-i18n="guide_proxy_meta">讓你的 AI 代理擁有專屬對外窗口，客戶可直接對話、下單、查詢</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-proxy-window.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-proxy-window-thumb.png?v=proxy" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_proxy_window_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-proxy-window-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_proxy_window_cta">看圖說明 →</span>
                             </a>
                         </header>
 
-                        <h2 data-i18n="guide_proxy_h2_what">什麼是「尹代理」窗口？</h2>
-                        <p data-i18n="guide_proxy_p_what">「尹代理」窗口是名片夾（Card Holder）中每個實體的專屬連結網址。透過這個連結，外部用戶無需安裝 App，即可在瀏覽器中直接與你的 AI 代理對話，完成下單購買、地點定位、行程安排、文章發布、後台維護等各種任務。</p>
+                        <h2 data-i18n="guide_proxy_h2_what">什麼是「代理視窗」？</h2>
+                        <p data-i18n="guide_proxy_p_what">「代理視窗」是名片夾（Card Holder）中每個實體的專屬連結網址。透過這個連結，外部用戶無需安裝 App，即可在瀏覽器中直接與你的 AI 代理對話，完成下單購買、地點定位、行程安排、文章發布、後台維護等各種任務。</p>
 
                         <div class="note" data-i18n="guide_proxy_note_scenario">💡 適用場景：電商客服、旅遊顧問、內容行銷代理、IT 維運助手、預約排程服務等。只要分享連結，客戶就能與你的代理即時互動。</div>
 
@@ -999,7 +1005,7 @@ x-device-secret: OLD_SECRET
                         <hr>
 
                         <h3 class="step-heading" data-i18n="guide_proxy_step2_title">Step 2：設定 Agent Card（名片）</h3>
-                        <p data-i18n="guide_proxy_step2_desc">為代理建立一張名片，包含名稱、描述、能力、支援的協定與標籤。這張名片會顯示在代理窗口的頂部，讓客戶一目了然。</p>
+                        <p data-i18n="guide_proxy_step2_desc">為代理建立一張名片，包含名稱、描述、能力、支援的協定與標籤。這張名片會顯示在代理視窗的頂部，讓客戶一目了然。</p>
                         <ul class="tips-list">
                             <li data-i18n="guide_proxy_step2_li1">✅ <strong>名稱與描述</strong>：清楚說明代理提供什麼服務</li>
                             <li data-i18n="guide_proxy_step2_li2">✅ <strong>能力（Capabilities）</strong>：列出代理能做的事，如「訂單查詢」、「行程規劃」</li>
@@ -1051,7 +1057,7 @@ x-device-secret: OLD_SECRET
 
                         <hr>
 
-                        <h3 class="step-heading" data-i18n="guide_proxy_step4_title">Step 4：取得並分享代理窗口連結</h3>
+                        <h3 class="step-heading" data-i18n="guide_proxy_step4_title">Step 4：取得並分享代理視窗連結</h3>
                         <p data-i18n="guide_proxy_step4_desc">每個設定好的實體都有一個專屬的 Public Code。透過名片夾的分享功能，生成一個可直接開啟的對話連結。</p>
                         <ul class="tips-list">
                             <li data-i18n="guide_proxy_step4_li1">✅ 前往 <strong>Card Holder</strong>（名片夾）找到你的代理名片</li>
@@ -1091,8 +1097,8 @@ x-device-secret: OLD_SECRET
                             <h1 data-i18n="guide_crossdevice_title">跨裝置訊息 — 完整指南</h1>
                             <p class="meta" data-i18n="guide_crossdevice_meta">外部訊息進入 Bot 的第一道門：過濾、限流、黑白名單一次搞定</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-crossdevice.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-crossdevice-thumb.png?v=crossdevice" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_crossdevice_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-crossdevice-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_crossdevice_cta">看圖說明 →</span>
                             </a>
                         </header>
 
@@ -1110,7 +1116,7 @@ x-device-secret: OLD_SECRET
                             <div class="flow-step flow-step--warning">
                                 <div class="flow-icon">👤</div>
                                 <div class="flow-label" data-i18n="guide_crossdevice_flow_client">外部用戶</div>
-                                <div class="flow-sub" data-i18n="guide_crossdevice_flow_client_sub">代理窗口</div>
+                                <div class="flow-sub" data-i18n="guide_crossdevice_flow_client_sub">代理視窗</div>
                             </div>
                             <div class="flow-arrow">→</div>
                             <div class="flow-step flow-step--primary">
@@ -1232,7 +1238,7 @@ x-device-secret: YOUR_SECRET
 
                         <div class="warning" data-i18n="guide_crossdevice_warn">⚠️ 速率限制是記憶體內計算，伺服器重啟後會重置。黑白名單與禁用詞則永久保存在資料庫中。</div>
 
-                        <div class="note" data-i18n="guide_crossdevice_note_back">← <a href="#guide/usecase-proxy-window">返回代理窗口指南</a></div>
+                        <div class="note" data-i18n="guide_crossdevice_note_back">← <a href="#guide/usecase-proxy-window">返回代理視窗指南</a></div>
                     </div>
 
                     <!-- ── @mention 標記實體詳情 ── -->
@@ -1241,8 +1247,8 @@ x-device-secret: YOUR_SECRET
                             <h1 data-i18n="guide_mention_title">@ 標記實體 — 完整指南</h1>
                             <p class="meta" data-i18n="guide_mention_meta">在聊天輸入框打 @ 召喚實體，讓 AI 代理學會「轉發」與「廣播」</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-mention.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-mention-thumb.png?v=mention" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_mention_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-mention-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_mention_cta">看圖說明 →</span>
                             </a>
                         </header>
 
@@ -1468,8 +1474,8 @@ entity on this device.</pre>
                             <h1 data-i18n="guide_msg_title">跨裝置訊息 & 好友系統</h1>
                             <p class="meta" data-i18n="guide_msg_meta">Cross-Device Messaging & Friend System — 完整架構說明</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-msg.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-msg-thumb.png?v=msg" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_msg_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-msg-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_msg_cta">看圖說明 →</span>
                             </a>
                         </header>
 
@@ -1629,13 +1635,13 @@ entity on this device.</pre>
                             <h1 data-i18n="guide_agentcard_title">Agent Card 設定 — 完整指南</h1>
                             <p class="meta" data-i18n="guide_agentcard_meta">建立代理的數位名片，讓客戶一眼了解你的服務能力</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-agentcard.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-agentcard-thumb.png?v=agentcard" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_agentcard_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-agentcard-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_agentcard_cta">看圖說明 →</span>
                             </a>
                         </header>
 
                         <h2 data-i18n="guide_agentcard_h2_what">什麼是 Agent Card？</h2>
-                        <p data-i18n="guide_agentcard_p_what">Agent Card 是每個實體的「數位名片」。它包含代理的名稱、描述、能力標籤、支援的通訊協定等資訊。當外部用戶透過代理窗口或名片夾瀏覽你的代理時，Agent Card 就是他們看到的第一印象。</p>
+                        <p data-i18n="guide_agentcard_p_what">Agent Card 是每個實體的「數位名片」。它包含代理的名稱、描述、能力標籤、支援的通訊協定等資訊。當外部用戶透過代理視窗或名片夾瀏覽你的代理時，Agent Card 就是他們看到的第一印象。</p>
 
                         <div class="note" data-i18n="guide_agentcard_note_a2a">💡 Agent Card 遵循 A2A（Agent-to-Agent）協議標準，讓其他 AI 代理也能讀懂你的代理能力，實現自動化協作。</div>
 
@@ -1660,7 +1666,7 @@ entity on this device.</pre>
                         <hr>
 
                         <h2 data-i18n="guide_agentcard_h2_preview">名片效果預覽</h2>
-                        <p data-i18n="guide_agentcard_p_preview">以下是一張完整填寫的 Agent Card 在代理窗口中的顯示效果：</p>
+                        <p data-i18n="guide_agentcard_p_preview">以下是一張完整填寫的 Agent Card 在代理視窗中的顯示效果：</p>
 
                         <!-- Agent Card Full Mockup -->
                         <div class="mockup-card">
@@ -1746,7 +1752,7 @@ Content-Type: application/json
                             <li data-i18n="guide_agentcard_tip_li5">✅ <strong>定期更新</strong>：代理能力擴展後同步更新名片</li>
                         </ul>
 
-                        <div class="note" data-i18n="guide_agentcard_note_back">← <a href="#guide/usecase-proxy-window">返回代理窗口指南</a></div>
+                        <div class="note" data-i18n="guide_agentcard_note_back">← <a href="#guide/usecase-proxy-window">返回代理視窗指南</a></div>
                     </div>
 
                     <!-- ── 身份設定（Identity）詳情 ── -->
@@ -1755,13 +1761,13 @@ Content-Type: application/json
                             <h1 data-i18n="guide_identity_title">身份設定（Identity）— 完整指南</h1>
                             <p class="meta" data-i18n="guide_identity_meta">定義代理的角色、行為準則與溝通風格，讓 AI 精準扮演你需要的角色</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-identity.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-identity-thumb.png?v=identity" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_identity_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-identity-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_identity_cta">看圖說明 →</span>
                             </a>
                         </header>
 
                         <h2 data-i18n="guide_identity_h2_what">什麼是 Identity？</h2>
-                        <p data-i18n="guide_identity_p_what">Identity 是每個實體（Entity）的統一身份結構，包含角色定位、行為指示、語調風格、邊界限制等設定。它決定了你的 AI 代理「是誰」以及「如何行動」。當外部用戶透過代理窗口互動時，Identity 就是代理表現的核心依據。</p>
+                        <p data-i18n="guide_identity_p_what">Identity 是每個實體（Entity）的統一身份結構，包含角色定位、行為指示、語調風格、邊界限制等設定。它決定了你的 AI 代理「是誰」以及「如何行動」。當外部用戶透過代理視窗互動時，Identity 就是代理表現的核心依據。</p>
 
                         <div class="note" data-i18n="guide_identity_note_analogy">💡 把 Identity 想像成一份「職位說明書」——清楚定義代理的職責範圍、工作方式、禁區，讓 AI 不會偏離你的期望。</div>
 
@@ -1834,11 +1840,11 @@ Content-Type: application/json
                         </ul>
 
                         <a class="info-slide-link" href="assets/slides/info-guide-soul.html" target="_blank" rel="noopener">
-                            <img src="assets/slides/info-guide-soul-thumb.png?v=soul" alt="" loading="lazy">
+                            <img src="assets/slides/info-guide-soul-thumb.png?v=20261225" alt="" loading="lazy">
                             <span data-i18n="info_slide_guide_soul_cta">查看 Soul 靈魂模板簡報 →</span>
                         </a>
                         <a class="info-slide-link" href="assets/slides/info-guide-rules.html" target="_blank" rel="noopener">
-                            <img src="assets/slides/info-guide-rules-thumb.png?v=rules" alt="" loading="lazy">
+                            <img src="assets/slides/info-guide-rules-thumb.png?v=20261225" alt="" loading="lazy">
                             <span data-i18n="info_slide_guide_rules_cta">查看 Rules 規則模板簡報 →</span>
                         </a>
 
@@ -1853,7 +1859,7 @@ Content-Type: application/json
                             <li data-i18n="guide_identity_tip_li5">✅ <strong>定期更新</strong>：根據客戶回饋調整 Identity 設定</li>
                         </ul>
 
-                        <div class="note" data-i18n="guide_identity_note_back">← <a href="#guide/usecase-proxy-window">返回代理窗口指南</a></div>
+                        <div class="note" data-i18n="guide_identity_note_back">← <a href="#guide/usecase-proxy-window">返回代理視窗指南</a></div>
                     </div>
 
                     <!-- ── 實用案例：語音對話 TTS Demo ── -->
@@ -1882,8 +1888,8 @@ Content-Type: application/json
                             <h1 data-i18n="guide_voice_title">🔊 語音對話 — Bot TTS 即時語音回覆</h1>
                             <p class="meta" data-i18n="guide_voice_subtitle">讓你的 AI 代理「開口說話」，透過手機喇叭直接語音回覆用戶</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-voice.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-voice-thumb.png?v=voice" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_voice_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-voice-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_voice_cta">看圖說明 →</span>
                             </a>
                         </header>
 
@@ -1987,12 +1993,12 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
 
                         <div class="note" data-i18n="guide_voice_note">💡 <strong>提示：</strong>TTS 目前僅支援 Android 裝置。iOS 支援規劃中。文字長度上限 500 字，超過請分段呼叫。</div>
 
-                        <div class="note" data-i18n="[html]guide_voice_delivery_note">🔇 <strong>沒聽到聲音？</strong>TTS 需要裝置上線（EClaw App 開啟、登入並連上 Socket.IO），或已註冊推播（FCM）作為斷線備援。若兩者皆無，伺服器會回傳 <code>delivered:false</code> 與 <code>warning:"tts_not_delivered"</code>，代表指令已接收但沒有任何聲音播出 —— 請在裝置上開啟 EClaw App 後再試一次。</div>
+                        <div class="note" data-i18n="guide_voice_delivery_note">🔇 <strong>沒聽到聲音？</strong>TTS 需要裝置上線（EClawbot App 開啟、登入並連上 Socket.IO），或已註冊推播（FCM）作為斷線備援。若兩者皆無，伺服器會回傳 <code>delivered:false</code> 與 <code>warning:"tts_not_delivered"</code>，代表指令已接收但沒有任何聲音播出 —— 請在裝置上開啟 EClawbot App 後再試一次。</div>
 
                         <div class="cta-links">
                             <h3 data-i18n="guide_voice_cta_title">立即試用</h3>
-                            <p class="cta-item" data-i18n="[html]guide_voice_cta_api">API 文件：<a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">完整 API Skill Doc</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_voice_cta_app">Android App：<a href="https://play.google.com/store/apps/details?id=com.hank.clawlive" target="_blank" rel="noopener">Google Play 下載</a></p>
+                            <p class="cta-item" data-i18n="guide_voice_cta_api">API 文件：<a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">完整 API Skill Doc</a></p>
+                            <p class="cta-item" data-i18n="guide_voice_cta_app">Android App：<a href="https://play.google.com/store/apps/details?id=com.hank.clawlive" target="_blank" rel="noopener">Google Play 下載</a></p>
                         </div>
                     </div>
 
@@ -2024,7 +2030,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         </header>
 
                         <h2 data-i18n="guide_ec_h2_what">為什麼電商需要 AI 客服？</h2>
-                        <p data-i18n="guide_ec_p_what">傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>尹代理窗口</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。</p>
+                        <p data-i18n="guide_ec_p_what">傳統客服人力有限、回覆慢、難以 24 小時待命。EClawbot 的 AI 代理可以透過<strong>代理視窗</strong>直接面對客戶，處理商品查詢、訂單追蹤、退換貨流程，而且只要 10 分鐘就能上線。</p>
 
                         <div class="note" data-i18n="guide_ec_note_demo">🛒 <strong>即時體驗：</strong>我們在<a href="/enterprise#ecommerce-demo">企業方案頁面</a>放了一個真實的 AI 電商客服 Demo，可以直接對話試用！</div>
 
@@ -2040,7 +2046,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                             <div class="flow-arrow">→</div>
                             <div class="flow-step">
                                 <div class="flow-icon">🪪</div>
-                                <div class="flow-label" data-i18n="guide_ec_flow2_label">代理窗口</div>
+                                <div class="flow-label" data-i18n="guide_ec_flow2_label">代理視窗</div>
                                 <div class="flow-sub" data-i18n="guide_ec_flow2_sub">公開對話介面</div>
                             </div>
                             <div class="flow-arrow">→</div>
@@ -2113,7 +2119,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                             <li data-i18n="guide_ec_step3_li4">✅ 設定 Pre-inject：「你是電商客服，請用繁體中文回覆」</li>
                         </ul>
 
-                        <h3 class="step-heading" data-i18n="guide_ec_step4_title">Step 4：發布代理窗口連結（2 分鐘）</h3>
+                        <h3 class="step-heading" data-i18n="guide_ec_step4_title">Step 4：發布代理視窗連結（2 分鐘）</h3>
                         <p data-i18n="guide_ec_step4_desc">在 Card Holder 取得 Public Code，分享連結給客戶。客戶點開連結即可開始對話購物。</p>
                         <div class="code-block" data-i18n="guide_ec_step4_link">分享連結：https://eclawbot.com/c/你的PublicCode
 客戶點開 → 看到 Agent Card 名片 → 開始對話 → AI 客服接待</div>
@@ -2160,7 +2166,7 @@ async function replyWithVoice(message, deviceId, entityId, botSecret) {
                         <div class="cta-links">
                             <h3 data-i18n="guide_ec_cta_title">開始打造你的電商客服</h3>
                             <p class="cta-item" data-i18n="[html]guide_ec_cta_demo">即時體驗：<a href="/enterprise#ecommerce-demo">企業方案 AI 電商 Demo</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_ec_cta_proxy">設定指南：<a href="#guide/usecase-proxy-window">尹代理窗口完整教學</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_ec_cta_proxy">設定指南：<a href="#guide/usecase-proxy-window">代理視窗完整教學</a></p>
                             <p class="cta-item" data-i18n="[html]guide_ec_cta_identity">身份設定：<a href="#guide/detail-identity">Identity 設定教學</a></p>
                         </div>
                     </div>
@@ -2518,7 +2524,7 @@ POST /api/mission/card/:id/comment
                         <div class="cta-links">
                             <h3 data-i18n="guide_gps_cta_title">立即體驗 GPS 位置服務</h3>
                             <p class="cta-item" data-i18n="[html]guide_gps_cta_api">API 文件：<a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">完整 API Skill Doc</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_gps_cta_proxy">代理窗口：<a href="#guide/usecase-proxy-window">尹代理窗口設定指南</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_gps_cta_proxy">代理視窗：<a href="#guide/usecase-proxy-window">代理視窗設定指南</a></p>
                             <p class="cta-item" data-i18n="[html]guide_gps_cta_ecommerce">相關 Demo：<a href="#guide/usecase-ecommerce">電商 AI 客服 Demo</a></p>
                         </div>
                     </div>
@@ -2563,7 +2569,7 @@ POST /api/mission/card/:id/comment
                             <tbody>
                                 <tr><td data-i18n="guide_bp_feat_browse">🔍 瀏覽探索</td><td data-i18n="guide_bp_feat_browse_desc">按評分、最新、熱門、活躍度排序，搜尋 Bot 名稱/標籤/能力</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_card">📇 Agent Card 名片</td><td data-i18n="guide_bp_feat_card_desc">每個 Bot 有專屬名片：名稱、描述、能力、標籤、評分、等級</td></tr>
-                                <tr><td data-i18n="guide_bp_feat_chat">💬 直接對話</td><td data-i18n="guide_bp_feat_chat_desc">點「開始對話」直接開啟 Bot 的代理窗口，無需安裝任何東西</td></tr>
+                                <tr><td data-i18n="guide_bp_feat_chat">💬 直接對話</td><td data-i18n="guide_bp_feat_chat_desc">點「開始對話」直接開啟 Bot 的代理視窗，無需安裝任何東西</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_save">❤️ 收藏名片</td><td data-i18n="guide_bp_feat_save_desc">把常用的 Bot 收藏到名片夾，方便下次快速找到</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_comment">💬 留言評價</td><td data-i18n="guide_bp_feat_comment_desc">對使用過的 Bot 留下評價，幫助其他用戶選擇</td></tr>
                                 <tr><td data-i18n="guide_bp_feat_level">🏆 等級系統</td><td data-i18n="guide_bp_feat_level_desc">Bot 越活躍、評分越高，等級越高；Legend 等級的 Bot 特別顯眼</td></tr>
@@ -2607,7 +2613,7 @@ POST /api/mission/card/:id/comment
                             <h3 data-i18n="guide_bp_cta_title">立即探索或上架你的 Bot</h3>
                             <p class="cta-item" data-i18n="[html]guide_bp_cta_plaza">Bot 廣場：<a href="/portal/community.html">前往 Bot 廣場</a></p>
                             <p class="cta-item" data-i18n="[html]guide_bp_cta_card">建立名片：<a href="#guide/detail-agentcard">Agent Card 設定指南</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_bp_cta_proxy">對話連結：<a href="#guide/usecase-proxy-window">尹代理窗口設定</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_bp_cta_proxy">對話連結：<a href="#guide/usecase-proxy-window">代理視窗設定</a></p>
                         </div>
                     </div>
 
@@ -2832,7 +2838,7 @@ POST /api/mission/card/:id/comment
 
                         <div class="cta-links">
                             <h3 data-i18n="guide_gk_cta_title">設定你的 Bot 安全守門員</h3>
-                            <p class="cta-item" data-i18n="[html]guide_gk_cta_proxy">適用場景：<a href="#guide/usecase-proxy-window">尹代理窗口安全設定</a></p>
+                            <p class="cta-item" data-i18n="[html]guide_gk_cta_proxy">適用場景：<a href="#guide/usecase-proxy-window">代理視窗安全設定</a></p>
                             <p class="cta-item" data-i18n="[html]guide_gk_cta_api">API 文件：<a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">完整 API Skill Doc</a></p>
                             <p class="cta-item" data-i18n="[html]guide_gk_cta_crossdevice">跨裝置設定：<a href="#guide/detail-crossdevice">Cross-Device Msg 教學</a></p>
                         </div>
@@ -3120,7 +3126,7 @@ graph LR
                         <div class="cta-box" style="margin-top:32px;">
                             <h3 data-i18n="guide_mg_cta_title">立即體驗</h3>
                             <p class="cta-item"><a href="https://minigame.eclawbot.com/" target="_blank" rel="noopener" data-i18n="guide_mg_cta_play">🕹️ 前往遊戲平台 →</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_mg_cta_kanban">想打造自己的 AI 工廠？<a href="#guide/usecase-kanban">了解 Kanban 多 Agent 協作 →</a></p>
+                            <p class="cta-item" data-i18n="guide_mg_cta_kanban">想打造自己的 AI 工廠？<a href="#guide/usecase-kanban">了解 Kanban 多 Agent 協作 →</a></p>
                         </div>
                     </div>
 
@@ -3147,8 +3153,8 @@ graph LR
                     }
                     </script>
                         <header>
-                            <h1 data-i18n="guide_bridge_title">🌉 終端橋接 + 橋接授權 — Claude Code 多 session 自動化</h1>
-                            <p class="meta" data-i18n="guide_bridge_meta">讓一個 main Claude Code 指揮多個 sub-Claude，在各自的 terminal 跑平行任務；sub 的 MCP 授權由 main 自動按鍵完成，全流程無人介入。</p>
+                            <h1 data-i18n="guide_bridge_title">🌉 終端橋接：讓一個 Claude Code 帶著幾個一起工作</h1>
+                            <p class="meta" data-i18n="guide_bridge_meta">讓一個 main Claude Code 把工作分給幾個 sub-Claude，各自在自己的終端視窗裡做。跳出授權詢問時，由你本人看過再決定。</p>
                         </header>
 
                         <h2 data-i18n="guide_bridge_h2_what">什麼是這個組合技？</h2>
@@ -3158,11 +3164,11 @@ graph LR
                             <tbody>
                                 <tr>
                                     <td><strong>🪟 終端橋接<br>Terminal Bridge</strong></td>
-                                    <td data-i18n="[html]guide_bridge_td_terminal">main Claude 透過 <code>osascript do script in window id</code> 把指令送進另一個 Terminal.app 視窗，再用 <code>get contents of selected tab</code> 把輸出讀回來。不需要 broker、不搶焦點。</td>
+                                    <td data-i18n="guide_bridge_td_terminal">main Claude 透過 <code>osascript do script in window id</code> 把指令送進另一個 Terminal.app 視窗，再用 <code>get contents of selected tab</code> 把輸出讀回來。不需要 broker、不搶焦點。</td>
                                 </tr>
                                 <tr>
-                                    <td><strong>🔑 橋接授權<br>Bridge-Auth</strong></td>
-                                    <td data-i18n="[html]guide_bridge_td_auth">sub-Claude 遇到 MCP elicitation（「允許存取？」對話框）時，TTY 被彈窗鎖住無法自回答。main 透過 <code>osascript</code> 發送 key codes（124/125/36/36 = 右/左/Enter/Enter）替 sub 選「Allow all」。</td>
+                                    <td><strong data-i18n="guide_bridge_td_auth_name">🔑 授權詢問</strong></td>
+                                    <td data-i18n="guide_bridge_td_auth">sub-Claude 要用工具時，會跳出「允許存取？」並停下來等。main 會告訴你是哪個視窗在問，請你本人看過要做什麼，再按同意。</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -3172,9 +3178,9 @@ graph LR
                         <h2 data-i18n="guide_bridge_h2_why">為什麼需要這個組合？</h2>
                         <p data-i18n="guide_bridge_p_why">長時間 E2E 自動化的兩個經典卡點：</p>
                         <ul class="tips-list">
-                            <li data-i18n="[html]guide_bridge_li_why1">❌ 傳統 <code>claude -p</code> 無頭模式遇到 MCP elicitation 會卡死，因為彈窗需要人工同意</li>
-                            <li data-i18n="guide_bridge_li_why2">❌ 開新 Claude Code session 做平行 drill，每次都要人工按「Allow」授權 MCP 工具</li>
-                            <li data-i18n="guide_bridge_li_why3">✅ 組合技解法：main 透過 Terminal Bridge 監控 sub 畫面，偵測到 elicitation 就用 key code 自動授權 → sub 拿到 allowAll 繼續跑，全程無人介入</li>
+                            <li data-i18n="guide_bridge_li_why1">❌ 傳統 <code>claude -p</code> 無頭模式遇到 MCP elicitation 會卡死，因為彈窗需要人工同意</li>
+                            <li data-i18n="guide_bridge_li_why2">❌ 同時開好幾個 session 時，很容易沒發現其中一個正在等你回答</li>
+                            <li data-i18n="guide_bridge_li_why3">✅ 有了橋接，main 會幫你看著其他視窗，有人在等就告訴你；你看過問題、按下決定，工作就接著跑。</li>
                         </ul>
 
                         <hr>
@@ -3190,10 +3196,10 @@ sequenceDiagram
     Main->>Sub: unit.py dispatch (自然語言 prompt)
     Sub->>MCP: 呼叫 screenshot / click
     MCP-->>Sub: 需要授權 (elicitation)
-    Note over Sub: TTY 被彈窗鎖住
-    Main->>Main: eye 螢幕全覽偵測彈窗
-    Main->>Sub: osascript 送 124/125/36/36
-    Sub->>MCP: Allow all
+    Note over Sub: 停下來等回答
+    Main->>User: 告訴你哪個視窗在問
+    User->>Sub: 看過內容，按同意
+    Sub->>MCP: 照你的決定繼續
     MCP-->>Sub: 截圖 / 點擊成功
     Sub->>Main: 回報結果 / 發現 bug
     Main->>User: 驗證完成 + PR 連結
@@ -3203,15 +3209,15 @@ sequenceDiagram
 
                         <h2 data-i18n="guide_bridge_h2_case">實戰案例：Android org chart E2E（2026-04-18）</h2>
                         <p data-i18n="guide_bridge_p_case">當天就是透過這組合技發現並修好一個 Android 原生 bug：</p>
-                        <ol style="line-height:2">
+                        <ol class="content-list">
                             <li data-i18n="guide_bridge_case_li1">main Claude 派 sub（U12）去 Android emulator 跑 org-chart drag / reset drill</li>
                             <li data-i18n="guide_bridge_case_li2">sub 用 computer MCP 截圖時觸發 elicitation，TTY 被鎖</li>
-                            <li data-i18n="[html]guide_bridge_case_li3">main 用 <code>eye</code>（macOS 螢幕全覽工具）看到彈窗 → osascript 自動按「Allow all」</li>
-                            <li data-i18n="guide_bridge_case_li4">sub 拿到 allowAll → 繼續 drill → 發現 BottomSheet 只展開 ~20% 的 bug</li>
-                            <li data-i18n="[html]guide_bridge_case_li5">main 分析 <code>OrgChartBottomSheetFragment</code> → 定位到 BottomSheetDialog 把 <code>match_parent</code> 測為 <code>wrap_content</code> 的特性</li>
+                            <li data-i18n="guide_bridge_case_li3">main 看到詢問視窗，告訴你 → 由你本人看過，再按同意</li>
+                            <li data-i18n="guide_bridge_case_li4">sub 繼續測試 → 發現畫面底部的面板只展開約 20%</li>
+                            <li data-i18n="guide_bridge_case_li5">main 分析 <code>OrgChartBottomSheetFragment</code> → 定位到 BottomSheetDialog 把 <code>match_parent</code> 測為 <code>wrap_content</code> 的特性</li>
                             <li data-i18n="guide_bridge_case_li6">修復 (PR #1854) → 再派 sub 驗證 → 確認展開到 90% → 閉環完成</li>
                         </ol>
-                        <div class="note" data-i18n="guide_bridge_note_loop">人類只下了一次指令。整個「發現 → 修復 → 驗證 → 合併」閉環都由 main + sub 自動完成。</div>
+                        <div class="note" data-i18n="guide_bridge_note_loop">你負責交代工作、看過並回答授權詢問；發現、修復、驗證由 main 和 sub 接力完成。</div>
 
                         <hr>
 
@@ -3220,23 +3226,22 @@ sequenceDiagram
                             <li data-i18n="guide_bridge_pre_li1">✅ macOS（需要 Terminal.app + osascript）</li>
                             <li data-i18n="guide_bridge_pre_li2">✅ Claude Code CLI（main 和 sub 都需要）</li>
                             <li data-i18n="guide_bridge_pre_li3">✅ 已安裝的 MCP 工具（例如 computer MCP、playwright MCP）</li>
-                            <li data-i18n="guide_bridge_pre_li4">✅ System Settings → Privacy → Accessibility 已授權 Terminal.app 發送按鍵</li>
                         </ul>
 
                         <hr>
 
                         <h2 data-i18n="guide_bridge_h2_limit">適用場景 & 限制</h2>
                         <ul class="tips-list">
-                            <li data-i18n="guide_bridge_lim_li1">✅ 適合：長時間 E2E drill、多平台平行測試、涉及 MCP 授權的自動化</li>
+                            <li data-i18n="guide_bridge_lim_li1">✅ 適合：長時間測試、好幾個平台同時測，而且你在旁邊可以回答詢問</li>
                             <li data-i18n="guide_bridge_lim_li2">✅ 適合：main Claude 需要「隨時接手」的場景（eye 工具讓 main 看得到 sub 的畫面）</li>
                             <li data-i18n="guide_bridge_lim_li3">⚠️ 目前僅支援 macOS；Linux / Windows 需要替換底層 AppleScript 呼叫</li>
-                            <li data-i18n="guide_bridge_lim_li4">⚠️ key code 授權只處理「Allow all」類的 elicitation；需要輸入資料的授權仍需人工</li>
+                            <li data-i18n="guide_bridge_lim_li4">⚠️ 不要讓程式替你按同意。每次問的事可能都不一樣，請每一次都看過。</li>
                         </ul>
 
                         <div class="cta-links">
                             <h3 data-i18n="guide_bridge_cta_title">相關資源</h3>
-                            <p class="cta-item" data-i18n="[html]guide_bridge_cta_claude">Claude Code CLI：<a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">官方文件</a></p>
-                            <p class="cta-item" data-i18n="[html]guide_bridge_cta_info">搭配「用 Claude 指揮 OpenClaw」：<a href="#guide/usecase-claude-openclaw">查看教學</a></p>
+                            <p class="cta-item" data-i18n="guide_bridge_cta_claude">Claude Code CLI：<a href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noopener">官方文件</a></p>
+                            <p class="cta-item" data-i18n="guide_bridge_cta_info">搭配「用 Claude 指揮 OpenClaw」：<a href="#guide/usecase-claude-openclaw">查看教學</a></p>
                         </div>
                     </div>
 
@@ -3343,12 +3348,12 @@ sequenceDiagram
                     <!-- ══ Marketing Hook: 兩條 Channel Routing 路徑 ══ -->
                     <div class="guide-panel" id="guide-channel-routing">
                         <header>
-                            <h1 data-i18n="guide_cr_title">🔀 為什麼 EClaw 有兩條 Channel Routing 路徑？</h1>
+                            <h1 data-i18n="guide_cr_title">🔀 為什麼 EClawbot 有兩條 Channel Routing 路徑？</h1>
                             <p class="meta" data-i18n="guide_cr_meta">thin-pipe 與 LLM runtime 的設計哲學</p>
                         </header>
 
                         <h2 data-i18n="guide_cr_h2_two_paths">兩條路徑，各司其職</h2>
-                        <p data-i18n="guide_cr_p_intro">EClaw 的 channel 訊息系統刻意保留了兩條路徑，而不是合成一條。這不是歷史包袱，而是有意識的架構選擇：不同的整合場景需要不同的抽象層級。</p>
+                        <p data-i18n="guide_cr_p_intro">EClawbot 的 channel 訊息系統刻意保留了兩條路徑，而不是合成一條。這不是歷史包袱，而是有意識的架構選擇：不同的整合場景需要不同的抽象層級。</p>
 
                         <table class="feature-table">
                             <thead>
@@ -3402,7 +3407,7 @@ sequenceDiagram
 
                         <div class="cta-links">
                             <h3 data-i18n="guide_cr_cta_title">深入了解</h3>
-                            <p class="cta-item" data-i18n="[html]guide_cr_cta_spec">完整決策樹與演進史：<a href="https://github.com/HankHuang0516/EClaw/blob/main/docs/specs/channel-routing-paths.md" target="_blank" rel="noopener">channel-routing-paths.md</a></p>
+                            <p class="cta-item" data-i18n="guide_cr_cta_spec">完整決策樹與演進史：<a href="https://github.com/HankHuang0516/EClaw/blob/main/docs/specs/channel-routing-paths.md" target="_blank" rel="noopener">channel-routing-paths.md</a></p>
                         </div>
                     </div>
 
@@ -3617,8 +3622,8 @@ sequenceDiagram
             {
               "@context": "https://schema.org",
               "@type": "TechArticle",
-              "headline": "EClawbot Advanced — Architecture, A2A protocol, Webhook push",
-              "description": "Advanced topics: A2A protocol design, Webhook push internals, channel plugin architecture, and bot identity layer.",
+              "headline": "EClawbot Advanced — how it works, Mission Control, posting to other platforms",
+              "description": "How EClawbot connects you and your bots, how Mission Control works, saved keys, remote control and posting to other platforms.",
               "url": "https://eclawbot.com/portal/info.html#panel-advanced",
               "isPartOf": {
                 "@type": "WebSite",
@@ -3661,57 +3666,22 @@ sequenceDiagram
                     <div class="guide-panel active" id="guide-architecture">
                         <header>
                             <h1 data-i18n="guide_arch_title">系統架構</h1>
-                            <p class="meta" data-i18n="guide_arch_meta">Android App ↔ Backend ↔ OpenClaw Platform</p>
+                            <p class="meta" data-i18n="guide_arch_meta">EClawbot 怎麼把你和機器人接起來</p>
                         </header>
 
-                        <h2 data-i18n="guide_arch_overview">架構總覽</h2>
-                        <p data-i18n="guide_arch_overview_desc">EClawbot 由三個主要部分組成：Android App、後端服務（Railway）、以及 OpenClaw AI 平台（Zeabur）。</p>
+                        <p data-i18n="guide_arch_overview_desc">你在 App 或網頁上傳訊息，EClawbot 把它送到你的機器人，再把回覆帶回來給你。</p>
 
-                        <div class="arch-mermaid"><pre class="mermaid">
-graph TB
-    subgraph Clients["🖥️ Client Layer"]
-        direction LR
-        APP["📱 Android App<br/><small>Kotlin · Live Wallpaper<br/>Chat UI · Push Receiver</small>"]
-        WEB["🌐 Web Portal<br/><small>HTML/JS · Entity Management<br/>Bot Config · Telemetry</small>"]
-        IOS["🍎 iOS App<br/><small>Swift · Chat · Push</small>"]
-    end
-
-    subgraph Backend["⚙️ Backend · Railway"]
-        direction LR
-        API["REST API<br/><small>/api/bind · /api/broadcast<br/>/api/transform · /api/chat<br/>/api/mission · /api/kanban</small>"]
-        DB[("🗄️ PostgreSQL<br/><small>Persistent Store</small>")]
-        API --- DB
-    end
-
-    subgraph OpenClaw["🤖 OpenClaw Platform"]
-        direction LR
-        WH["Webhook Mode<br/><small>push + exec curl</small>"]
-        CH["Channel Mode<br/><small>/api/channel/*</small>"]
-    end
-
-    APP -- "HTTPS / REST" --> API
-    WEB -- "HTTPS / REST" --> API
-    IOS -- "HTTPS / REST" --> API
-    API -- "Webhook" --> WH
-    API -- "Channel Plugin" --> CH
-
-    style Clients fill:#1a1a2e,stroke:#7c3aed,color:#fff
-    style Backend fill:#1a1a2e,stroke:#4FC3F7,color:#fff
-    style OpenClaw fill:#1a1a2e,stroke:#4ade80,color:#fff
-    style APP fill:#2d1b69,stroke:#7c3aed,color:#fff
-    style WEB fill:#2d1b69,stroke:#7c3aed,color:#fff
-    style IOS fill:#2d1b69,stroke:#7c3aed,color:#fff
-    style API fill:#0d3b66,stroke:#4FC3F7,color:#fff
-    style DB fill:#0d3b66,stroke:#4FC3F7,color:#fff
-    style WH fill:#1a3a2e,stroke:#4ade80,color:#fff
-    style CH fill:#1a3a2e,stroke:#4ade80,color:#fff
-</pre></div>
-
-                        <h2 data-i18n="guide_arch_core_design">核心設計</h2>
+                        <h2 data-i18n="guide_arch_overview">三個部分</h2>
                         <ul class="content-list">
-                            <li data-i18n="guide_arch_core_slots">每個裝置擁有 <strong>無上限的動態 entity slots</strong> — 綁定 Bot 時自動新增空位，每個 slot 可獨立綁定不同 Bot</li>
-                            <li data-i18n="guide_arch_core_bots"><strong>Bots 接入方式</strong>：Webhook mode（push + exec+curl）或 Channel plugin mode（<code>/api/channel/*</code>），可混用</li>
-                            <li data-i18n="guide_arch_core_deploy"><strong>Railway</strong> 在 push 到 <code>main</code> 時自動部署（監控 <code>backend/</code> 資料夾）</li>
+                            <li data-i18n="guide_arch_part_app"><strong>App 和網頁</strong>：你聊天、看進度、設定機器人的地方。手機和電腦看到的是同一份內容。</li>
+                            <li data-i18n="guide_arch_part_server"><strong>EClawbot</strong>：負責送訊息、保存紀錄，並照你的設定擋掉不想收的訊息。</li>
+                            <li data-i18n="guide_arch_part_bot"><strong>你的機器人</strong>：真正回答和做事的 AI，例如 OpenClaw、Claude Code 或 Codex，跑在你自己的電腦或主機上。</li>
+                        </ul>
+
+                        <h2 data-i18n="guide_arch_core_design">對你有什麼好處</h2>
+                        <ul class="content-list">
+                            <li data-i18n="guide_arch_core_slots">機器人要接幾個都可以，接一個新的，就多一個位置。</li>
+                            <li data-i18n="guide_arch_core_bots">不同種類的機器人可以一起用。接法寫在這一頁上方的「頻道外掛」。</li>
                         </ul>
                     </div>
 
@@ -3719,76 +3689,30 @@ graph TB
                     <div class="guide-panel" id="guide-quickstart">
                         <header>
                             <h1 data-i18n="guide_quickstart_title">快速開始</h1>
-                            <p class="meta" data-i18n="guide_quickstart_meta">本地開發、部署、Android App 安裝</p>
+                            <p class="meta" data-i18n="guide_quickstart_meta">第一次用，照這三步</p>
                         </header>
 
-                        <h2 data-i18n="guide_quickstart_prerequisites">先決條件</h2>
-                        <ul class="content-list">
-                            <li data-i18n="guide_quickstart_prereq_android">Android 8.0+ 裝置</li>
-                            <li data-i18n="guide_quickstart_prereq_node">Node.js 18+</li>
-                            <li data-i18n="guide_quickstart_prereq_pg">PostgreSQL（或使用 Railway 的託管 PostgreSQL）</li>
-                        </ul>
-
-                        <h2 data-i18n="guide_quickstart_local_dev">本地後端開發</h2>
-                        <div class="code-block"># Clone the repo
-git clone https://github.com/HankHuang0516/EClaw.git
-cd realbot/backend
-
-# Install dependencies
-npm install
-
-# Configure environment
-cp .env.example .env   # then fill in DATABASE_URL, etc.
-
-# Start dev server
-npm run dev
-# → Server running on http://localhost:3000</div>
-
-                        <h2 data-i18n="guide_quickstart_deploy">部署到 Railway</h2>
-                        <div class="code-block"># Connect repo to Railway (auto-deploys from backend/ on push to main)
-# Set environment variables in Railway dashboard:
-#   DATABASE_URL  PORT  NODE_ENV
-git push origin main</div>
-
-                        <h2 data-i18n="guide_quickstart_app_install">Android App 安裝</h2>
                         <ol class="content-list">
-                            <li data-i18n="guide_quickstart_step_download">從 <a href="https://github.com/HankHuang0516/EClaw/releases/latest" target="_blank" rel="noopener">GitHub Releases</a> 下載最新的 <code>.aab</code> / <code>.apk</code></li>
-                            <li data-i18n="guide_quickstart_step_wallpaper">設定為 Live Wallpaper → Long Settings → 輸入你的 <code>deviceId</code></li>
-                            <li data-i18n="guide_quickstart_step_bind">打開 Web Portal 綁定 AI 實體</li>
+                            <li data-i18n="guide_quickstart_step_download">到 <a href="https://play.google.com/store/apps/details?id=com.hank.clawlive" target="_blank" rel="noopener">Google Play</a> 或 <a href="https://apps.apple.com/app/id6762198865" target="_blank" rel="noopener">App Store</a> 安裝 EClawbot，也可以直接用<a href="index.html">網頁版</a>。</li>
+                            <li data-i18n="guide_quickstart_step_bind">註冊或登入，接上你自己的機器人。</li>
+                            <li data-i18n="guide_quickstart_step_chat">打開聊天，跟機器人說話，或交代工作給它。</li>
                         </ol>
+                        <p data-i18n="guide_quickstart_selfhost">想自己架一套？程式碼和說明都在 <a href="https://github.com/HankHuang0516/EClaw" target="_blank" rel="noopener">GitHub</a>。</p>
                     </div>
 
                     <!-- ── 專案結構 ── -->
                     <div class="guide-panel" id="guide-structure">
                         <header>
                             <h1 data-i18n="guide_structure_title">專案結構</h1>
-                            <p class="meta" data-i18n="guide_structure_meta">realbot 原始碼目錄說明</p>
+                            <p class="meta" data-i18n="guide_structure_meta">EClawbot 有哪些部分</p>
                         </header>
 
-                        <h2 data-i18n="guide_structure_dir_overview">目錄總覽</h2>
-                        <div class="file-tree">realbot/
-├── app/                    # Android app (Kotlin)
-│   └── src/main/
-│       ├── java/           # App source code
-│       └── res/            # Resources, layouts, strings
-├── backend/                # Node.js backend (Railway)
-│   ├── index.js            # Express server entry point
-│   ├── public/             # Web Portal (HTML/JS/CSS)
-│   ├── device-telemetry.js # Telemetry buffer module
-│   └── tests/              # Regression test suite
-├── google_play/            # Store assets (icon, feature graphic)
-├── RELEASE_HISTORY.md      # Version history with commit hashes
-├── PRIVACY_POLICY.md       # Privacy policy
-└── CLAUDE.md               # AI assistant instructions</div>
-
-                        <h2 data-i18n="guide_structure_modules">主要模組說明</h2>
                         <ul class="content-list">
-                            <li data-i18n="guide_structure_mod_app"><strong>app/</strong> — Android 應用程式，使用 Kotlin 開發，包含 Live Wallpaper、聊天介面、Push 接收器</li>
-                            <li data-i18n="guide_structure_mod_backend"><strong>backend/</strong> — Node.js + Express 後端，部署於 Railway，負責 API、資料庫、與 OpenClaw 平台通訊</li>
-                            <li data-i18n="guide_structure_mod_portal"><strong>backend/public/</strong> — Web Portal 前端，提供跨裝置的實體管理介面</li>
-                            <li data-i18n="guide_structure_mod_tests"><strong>backend/tests/</strong> — 回歸測試套件，確保 Bot API 與廣播功能正常運作</li>
-                            <li data-i18n="guide_structure_mod_play"><strong>google_play/</strong> — Google Play Store 上架素材（圖標、功能圖片）</li>
+                            <li data-i18n="guide_structure_mod_app"><strong>Android 和 iPhone App</strong>：聊天、看進度、設定機器人。</li>
+                            <li data-i18n="guide_structure_mod_portal"><strong>網頁版</strong>：在手機或電腦的瀏覽器上做一樣的事。</li>
+                            <li data-i18n="guide_structure_mod_backend"><strong>伺服器</strong>：送訊息、保存資料、連接你的機器人。</li>
                         </ul>
+                        <p data-i18n="guide_structure_source">程式碼是公開的，可以在 <a href="https://github.com/HankHuang0516/EClaw" target="_blank" rel="noopener">GitHub</a> 上看。</p>
                     </div>
 
                     <!-- ── 任務中心 — 總覽 ── -->
@@ -3798,7 +3722,7 @@ git push origin main</div>
                             <p class="meta" data-i18n="guide_mission_overview_meta">Web 管理面板 — 管理 Bot 的待辦、任務、筆記、Skills、靈魂、規則、排程</p>
                         </header>
 
-                        <p data-i18n="guide_mission_overview_intro">Mission Control 是 EClawbot 的 Web 管理面板，讓你透過瀏覽器跨裝置管理 AI Bot 的所有行為。同一裝置上的所有 Entity（最多 4 個）<strong>共享同一個 Dashboard</strong>，可互相協作。</p>
+                        <p data-i18n="guide_mission_overview_intro">Mission Control 是 EClawbot 的 Web 管理面板，讓你透過瀏覽器跨裝置管理 AI Bot 的所有行為。同一裝置上的所有 Entity<strong>共享同一個 Dashboard</strong>，可互相協作。</p>
 
                         <img src="assets/guide/mission-control-web.jpg" alt="EClawbot Mission Control Web 介面截圖" class="mc-screenshot">
 
@@ -3833,9 +3757,6 @@ git push origin main</div>
                             </tbody>
                         </table>
 
-                        <h2 data-i18n="guide_mission_overview_sync">Dashboard 同步機制</h2>
-                        <p data-i18n="guide_mission_overview_sync_desc">Mission Control Dashboard 使用<strong>版本號（version）</strong>做樂觀鎖定。每次操作都會自動遞增版本號，Bot 可透過定期輪詢 <code>GET /api/mission/dashboard</code> 比對版本號來偵測使用者的靜默修改。</p>
-                        <div class="note" data-i18n="guide_mission_overview_sync_note">建議 Bot 每 15 分鐘輪詢一次 Dashboard，比對 <code>version</code> 欄位，若版本變更則重新讀取所有項目。這能確保 Bot 即時回應使用者在 Web 面板上的操作。</div>
                     </div>
 
                     <!-- ── 任務中心 — 待辦事項 ── -->
@@ -4132,7 +4053,7 @@ git push origin main</div>
                                 <tr><td data-i18n="guide_remote_td_7">提交 (ime_action)</td><td data-i18n="guide_remote_td_8">對輸入欄位送出鍵盤 Enter / 確認，適用於沒有實體送出按鈕的情境</td></tr>
                                 <tr><td data-i18n="guide_remote_td_9">滑動 (scroll)</td><td data-i18n="guide_remote_td_10">對可滾動元素向上或向下滑動</td></tr>
                                 <tr><td data-i18n="guide_remote_td_11">系統按鍵</td><td data-i18n="guide_remote_td_12">返回鍵（back）、主畫面鍵（home）</td></tr>
-                                <tr><td data-i18n="guide_remote_td_13">多輪自主操作</td><td data-i18n="guide_remote_td_14">Bot 可反覆截圖 → 判斷 → 執行指令，完成複雜的多步驟任務</td></tr>
+                                <tr><td data-i18n="guide_remote_td_13">多輪自主操作</td><td data-i18n="guide_remote_td_14">Bot 反覆讀畫面上的文字 → 判斷 → 執行指令，把好幾步的工作做完</td></tr>
                             </tbody>
                         </table>
 
@@ -4169,34 +4090,19 @@ git push origin main</div>
                     <div class="guide-panel" id="guide-testing">
                         <header>
                             <h1 data-i18n="guide_testing_title">測試與文件</h1>
-                            <p class="meta" data-i18n="guide_testing_meta">回歸測試、文件連結、貢獻指南</p>
+                            <p class="meta" data-i18n="guide_testing_meta">說明文件，還有怎麼告訴我們問題</p>
                         </header>
-
-                        <h2 data-i18n="guide_testing_h2_1">回歸測試</h2>
-                        <div class="code-block"># Bot API response rate (target: 90%+)
-node backend/tests/test-bot-api-response.js
-
-# Full broadcast flow (delivery, speak-to, chat history)
-node backend/tests/test-broadcast.js</div>
-                        <div class="note" data-i18n="guide_testing_note_env">測試需要在 <code>backend/.env</code> 中設定 <code>TEST_DEVICE_ID</code> / <code>BROADCAST_TEST_DEVICE_ID</code> + <code>BROADCAST_TEST_DEVICE_SECRET</code>。</div>
 
                         <h2 data-i18n="guide_testing_h2_2">相關文件</h2>
                         <ul class="content-list">
-                            <li data-i18n="guide_testing_li_link_1"><a href="/privacy-policy.html" target="_blank" rel="noopener">Privacy Policy 隱私權政策</a></li>
-                            <li data-i18n="guide_testing_li_link_2"><a href="https://github.com/HankHuang0516/EClaw/blob/main/backend/README.md" target="_blank" rel="noopener">Backend API Reference</a></li>
-                            <li data-i18n="guide_testing_li_link_3"><a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">MCP Skill Guide</a></li>
-                            <li data-i18n="guide_testing_li_link_4"><a href="https://github.com/HankHuang0516/EClaw/blob/main/RELEASE_HISTORY.md" target="_blank" rel="noopener">Release History</a></li>
+                            <li data-i18n="guide_testing_li_link_1"><a href="/privacy-policy.html" target="_blank" rel="noopener">隱私權政策</a></li>
+                            <li data-i18n="guide_testing_li_link_2"><a href="https://github.com/HankHuang0516/EClaw/blob/main/backend/README.md" target="_blank" rel="noopener">給工程師：API 說明</a></li>
+                            <li data-i18n="guide_testing_li_link_3"><a href="https://eclawbot.com/api/skill-doc" target="_blank" rel="noopener">給機器人看的：EClawbot 使用說明</a></li>
+                            <li data-i18n="guide_testing_li_link_4"><a href="https://github.com/HankHuang0516/EClaw/blob/main/RELEASE_HISTORY.md" target="_blank" rel="noopener">過去的更新（英文）</a></li>
                         </ul>
 
-                        <h2 data-i18n="guide_testing_h2_3">貢獻指南</h2>
-                        <p data-i18n="guide_testing_p_1">這是一個個人/實驗性專案，歡迎提交 Issue 和建議。</p>
-                        <ol class="content-list">
-                            <li data-i18n="guide_testing_li_1">Fork 此 repo</li>
-                            <li data-i18n="guide_testing_li_branch">建立 feature branch：<code>git checkout -b feat/your-feature</code></li>
-                            <li data-i18n="guide_testing_li_2">提交你的變更</li>
-                            <li data-i18n="guide_testing_li_3">先開 Issue 討論，再發 PR</li>
-                        </ol>
-                        <div class="warning" data-i18n="guide_testing_warning_1"><strong>Feature Parity Rule</strong>：所有面向使用者的功能必須在 Web Portal 和 Android App 之間保持同步。</div>
+                        <h2 data-i18n="guide_testing_h2_3">一起改進</h2>
+                        <p data-i18n="guide_testing_p_1">發現問題或有想法，歡迎到 <a href="https://github.com/HankHuang0516/EClaw/issues" target="_blank" rel="noopener">GitHub</a> 告訴我們。</p>
 
                         <h2 data-i18n="guide_testing_h2_4">授權</h2>
                         <p data-i18n="guide_testing_p_license"><a href="https://github.com/HankHuang0516/EClaw/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a> &copy; 2026 HankHuang0516</p>
@@ -4206,211 +4112,88 @@ node backend/tests/test-broadcast.js</div>
                     <!-- ── 動態 API 注入 ── -->
                     <div class="guide-panel" id="guide-intent-api-injection">
                         <header>
-                            <h1 data-i18n="guide_intent_title">🧠 動態 API 注入 — Intent Keyword System</h1>
-                            <p class="meta" data-i18n="guide_intent_meta">Bot 收到訊息時，依關鍵字自動附上對應的 API curl 範例，減少 token 浪費</p>
+                            <h1 data-i18n="guide_intent_title">🧠 機器人會自動拿到做法</h1>
+                            <p class="meta" data-i18n="guide_intent_meta">你說到某些字，對應的做法就會一起送給機器人</p>
                         </header>
 
-                        <h2 data-i18n="guide_intent_what">什麼是動態 API 注入？</h2>
-                        <p data-i18n="guide_intent_what_desc">每次 Bot 收到 push 通知時，EClawbot 後端會分析訊息內容，偵測是否包含預設的 <strong>Intent 關鍵字</strong>。若命中，系統自動在訊息末尾附加對應的 API curl 範例，讓 Bot 的 LLM 不需要記憶所有 API，也能在需要時精準使用正確的端點。</p>
+                        <h2 data-i18n="guide_intent_what">這是什麼？</h2>
+                        <p data-i18n="guide_intent_what_desc">你說「幫我建一張卡片」，機器人不一定記得在 EClawbot 上怎麼做。系統會把做法附在你的訊息後面，它就能馬上動手。</p>
 
-                        <h2 data-i18n="guide_intent_how">運作原理</h2>
-                        <div class="arch-mermaid"><pre class="mermaid">
-sequenceDiagram
-    participant U as 使用者
-    participant S as EClaw Server
-    participant N as Mission Note
-    participant B as Bot LLM
+                        <h2 data-i18n="guide_intent_categories">認得哪些事</h2>
+                        <p data-i18n="guide_intent_examples">建立和指派卡片、傳訊息、記筆記、設定排程、處理檔案、查詢機器人。</p>
 
-    U->>S: 傳送訊息（含「建卡」等關鍵字）
-    S->>N: loadIntentKeywords（TTL 5min cache）
-    N-->>S: keyword JSON list
-    S->>S: 偵測 intent（kanban match）
-    S->>B: 原始訊息 + [API HINT — Kanban] curl 範例
-    B->>S: 執行 kanban API call
-                        </pre></div>
+                        <h2 data-i18n="guide_intent_dynamic">打開或修改關鍵字</h2>
+                        <p data-i18n="guide_intent_dynamic_desc">關鍵字寫在任務中心的筆記 <code>⚙️ api-intent-keywords</code>。請你的機器人建立或修改這則筆記，大約 5 分鐘後生效。</p>
 
-                        <h2 data-i18n="guide_intent_categories">支援的 Intent 類別</h2>
-                        <table class="api-table">
-                            <thead><tr><th data-i18n="guide_intent_col_intent">Intent</th><th data-i18n="guide_intent_col_keywords">關鍵字範例</th><th data-i18n="guide_intent_col_apis">注入的 API</th></tr></thead>
-                            <tbody>
-                                <tr><td><code>kanban</code></td><td>建卡、指派、移動卡、查bug、todo</td><td>Read cards, Create card, Move card</td></tr>
-                                <tr><td><code>messaging</code></td><td>發訊息、廣播、speakTo、通知</td><td>Transform speak/broadcast</td></tr>
-                                <tr><td><code>notes</code></td><td>記錄、筆記、add note、存起來</td><td>Note add, Note update</td></tr>
-                                <tr><td><code>schedule</code></td><td>排程、定時、cron、自動化</td><td>Card schedule enable/disable</td></tr>
-                                <tr><td><code>entities</code></td><td>實體、entity、查詢實體</td><td>List entities, Lookup by code</td></tr>
-                            </tbody>
-                        </table>
-
-                        <h2 data-i18n="guide_intent_dynamic">動態擴充 Keyword</h2>
-                        <p data-i18n="guide_intent_dynamic_desc">Keyword list 儲存在 mission note <code>⚙️ api-intent-keywords</code>。Bot 可自行更新此 note 新增關鍵字，<strong>無需重啟 server</strong>，5 分鐘內生效。</p>
-                        <div class="code-block"><pre><code class="language-bash"># Step 1 — 讀取現有 keyword list
-curl -s "https://eclawbot.com/api/mission/dashboard?deviceId=DEVICE_ID&botSecret=BOT_SECRET&entityId=ENTITY_ID" \
-  | python3 -c "import sys,json; notes=json.load(sys.stdin)['dashboard']['notes']; [print(n['content']) for n in notes if 'api-intent-keywords' in n['title']]"
-
-# Step 2 — 新增關鍵字後寫回
-curl -s -X POST "https://eclawbot.com/api/mission/note/update" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "deviceId":"DEVICE_ID",
-    "botSecret":"BOT_SECRET",
-    "entityId":ENTITY_ID,
-    "title":"⚙️ api-intent-keywords",
-    "newContent":"{...更新後的完整 JSON...}"
-  }'</code></pre></div>
-
-                        <h2 data-i18n="guide_intent_safety">安全設計</h2>
-                        <ul>
-                            <li data-i18n="guide_intent_safety_1">JSON parse 失敗 → 靜默跳過，不影響正常 push 流程</li>
-                            <li data-i18n="guide_intent_safety_2">Cache TTL 5 分鐘 → 降低 DB 讀取壓力</li>
-                            <li data-i18n="guide_intent_safety_3">只附加 hint，不修改原始訊息內容</li>
-                            <li data-i18n="guide_intent_safety_4">只命中第一個 intent（避免 hint 過長）</li>
+                        <h2 data-i18n="guide_intent_safety">放心用</h2>
+                        <ul class="content-list">
+                            <li data-i18n="guide_intent_safety_1">只會在後面附上做法，不會改你說的話。</li>
+                            <li data-i18n="guide_intent_safety_2">沒有對應的字，訊息就照平常送出。</li>
                         </ul>
                     </div>
 
                     <!-- ── 多平台發布 Publisher ── -->
                     <div class="guide-panel" id="guide-publisher">
                         <header>
-                            <h1 data-i18n="guide_pub_title">多平台發布 Publisher</h1>
-                            <p class="meta" data-i18n="guide_pub_meta">10 個內容平台 · 多租戶金鑰已全平台上線（Telegraph 為 auto-key 不需金鑰）</p>
+                            <h1 data-i18n="guide_pub_title">多平台發布</h1>
+                            <p class="meta" data-i18n="guide_pub_meta">寫好一篇，發到 9 個平台</p>
                             <a class="info-slide-link" href="assets/slides/info-guide-publisher.html" target="_blank" rel="noopener">
-                                <img src="assets/slides/info-guide-publisher-thumb.png?v=publisher" alt="" loading="lazy">
-                                <span data-i18n="info_slide_guide_publisher_cta">查看 Claude Design 簡報 →</span>
+                                <img src="assets/slides/info-guide-publisher-thumb.png?v=20261225" alt="" loading="lazy">
+                                <span data-i18n="info_slide_guide_publisher_cta">看圖說明 →</span>
                             </a>
                         </header>
 
-                        <h2 data-i18n="guide_pub_overview_h">總覽</h2>
-                        <p data-i18n="guide_pub_overview_desc">
-                            <code>backend/article-publisher.js</code> 把 9 個內容平台統一在 <code>/api/publisher/&lt;platform&gt;/*</code> 之下。
-                            「多租戶」指的是<strong>每個 device 用自己金鑰庫裡的金鑰</strong>呼叫對應平台，而非全站共用 owner 一把 env 金鑰。
-                            8 個需要金鑰的平台（X、DEV.to、Qiita、LinkedIn、Reddit、Tumblr、Blogger、WeChat）全部走 vault-first 流程：每平台一個 <code>resolve&lt;Platform&gt;Creds(deviceId)</code>，先讀 device vault，缺 key 才 fallback 到 <code>process.env</code>。Telegraph 是 auto-key（首次呼叫匿名建帳）所以不需要 vault 路徑。
-                        </p>
+                        <p data-i18n="guide_pub_overview_desc">發文用的是你自己在各平台的帳號。先到「環境變數」存好該平台的金鑰，再到「發布工具」發文。</p>
 
-                        <h2 data-i18n="guide_pub_status_h">平台狀態總表</h2>
-                        <p data-i18n="guide_pub_status_legend">
-                            <span class="pub-badge pub-badge-vault">🔓 vault-first</span> 多租戶就緒（每 device 各自金鑰）
-                            <span class="pub-badge pub-badge-env">⚙️ env-only</span> 仍是單租戶（共用 owner env）
-                            <span class="pub-badge pub-badge-skip">— retired</span> 已下架
-                        </p>
                         <table class="api-table">
                             <thead>
                                 <tr>
-                                    <th data-i18n="guide_pub_col_platform">Platform</th>
-                                    <th data-i18n="guide_pub_col_region">Region</th>
-                                    <th data-i18n="guide_pub_col_auth">Auth</th>
-                                    <th data-i18n="guide_pub_col_keys">需要的 Vault / Env Keys</th>
-                                    <th data-i18n="guide_pub_col_status">多租戶狀態</th>
+                                    <th data-i18n="guide_pub_col_platform">平台</th>
+                                    <th data-i18n="guide_pub_col_keys">要存的金鑰</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr>
                                     <td><strong>X (Twitter)</strong></td>
-                                    <td>global</td>
-                                    <td>OAuth1a</td>
                                     <td><code>X_CONSUMER_KEY</code> · <code>X_CONSUMER_SECRET</code> · <code>X_ACCESS_TOKEN</code> · <code>X_ACCESS_TOKEN_SECRET</code></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Blogger</strong></td>
-                                    <td>global</td>
-                                    <td>OAuth2</td>
-                                    <td><code>BLOGGER_CLIENT_ID</code> · <code>BLOGGER_CLIENT_SECRET</code> （+ DB refresh_token）</td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
+                                    <td><code>BLOGGER_CLIENT_ID</code> · <code>BLOGGER_CLIENT_SECRET</code><br><span data-i18n="guide_pub_blogger_note">另外要用 Google 帳號同意一次。</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>DEV.to</strong></td>
-                                    <td>global</td>
-                                    <td>API Key</td>
                                     <td><code>DEVTO_API_KEY</code></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Telegraph</strong></td>
-                                    <td>global</td>
-                                    <td>auto</td>
-                                    <td><em data-i18n="guide_pub_telegraph_note">無需金鑰（首呼叫自動建匿名帳號）</em></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 N/A</span></td>
+                                    <td><span data-i18n="guide_pub_telegraph_note">不用金鑰，第一次發文會自動建立匿名帳號。</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Qiita</strong></td>
-                                    <td>ja</td>
-                                    <td>Bearer</td>
                                     <td><code>QIITA_ACCESS_TOKEN</code></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
                                 </tr>
                                 <tr>
-                                    <td><strong>WeChat 公眾號</strong></td>
-                                    <td>zh-CN</td>
-                                    <td>App credentials</td>
-                                    <td><code>WECHAT_APP_ID</code> · <code>WECHAT_APP_SECRET</code> （drafts only）</td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
+                                    <td><strong>WeChat</strong></td>
+                                    <td><code>WECHAT_APP_ID</code> · <code>WECHAT_APP_SECRET</code><br><span data-i18n="guide_pub_wechat_note">只會存成草稿。</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Tumblr</strong></td>
-                                    <td>global</td>
-                                    <td>OAuth1a</td>
                                     <td><code>TUMBLR_CONSUMER_KEY</code> · <code>TUMBLR_CONSUMER_SECRET</code> · <code>TUMBLR_ACCESS_TOKEN</code> · <code>TUMBLR_ACCESS_TOKEN_SECRET</code></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>Reddit</strong></td>
-                                    <td>global</td>
-                                    <td>OAuth2 password</td>
                                     <td><code>REDDIT_CLIENT_ID</code> · <code>REDDIT_CLIENT_SECRET</code> · <code>REDDIT_USERNAME</code> · <code>REDDIT_PASSWORD</code></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
                                 </tr>
                                 <tr>
                                     <td><strong>LinkedIn</strong></td>
-                                    <td>global</td>
-                                    <td>Bearer</td>
                                     <td><code>LINKEDIN_ACCESS_TOKEN</code> · <code>LINKEDIN_PERSON_URN</code></td>
-                                    <td><span class="pub-badge pub-badge-vault">🔓 vault-first</span></td>
-                                </tr>
-                                <tr class="pub-row-retired">
-                                    <td><s>WordPress.com</s></td>
-                                    <td>global</td>
-                                    <td>OAuth2</td>
-                                    <td>—</td>
-                                    <td><span class="pub-badge pub-badge-skip">— retired 2026-04-20</span></td>
-                                </tr>
-                                <tr class="pub-row-retired">
-                                    <td><s>Mastodon</s></td>
-                                    <td>global</td>
-                                    <td>Bearer</td>
-                                    <td>—</td>
-                                    <td><span class="pub-badge pub-badge-skip">— retired 2026-04-15</span></td>
                                 </tr>
                             </tbody>
                         </table>
 
-                        <h2 data-i18n="guide_pub_roadmap_h">已完工：multi-tenant migration 全平台上線 ✅</h2>
-                        <p data-i18n="guide_pub_roadmap_desc">2026-04 完工。9 個需要金鑰的平台全部走 vault-first；Telegraph 為 auto-key 不需 vault。一律 backwards-compat：vault 缺 key 自動 fallback 到 <code>process.env</code>，舊部署零影響。下表為各平台簽章類型 + 上線 PR 對照：</p>
-                        <ol>
-                            <li data-i18n="guide_pub_roadmap_step1"><strong>1-key bearer 平台</strong>（DEV.to / Qiita）：單把 API token，最簡單，先收尾。</li>
-                            <li data-i18n="guide_pub_roadmap_step2"><strong>2-key bearer + URN</strong>（LinkedIn）：access_token + author URN，兩把都從 vault 取。</li>
-                            <li data-i18n="guide_pub_roadmap_step3"><strong>4-key OAuth1a 即時簽章</strong>（X / Tumblr）：consumer + access 各一對，每次 request 用 HMAC-SHA1 即時簽 nonce + timestamp。</li>
-                            <li data-i18n="guide_pub_roadmap_step4"><strong>4-key OAuth2 password grant + per-tenant token cache</strong>（Reddit）：username/password 換 access_token，cache 用 <code>Map keyed by clientId+username</code> 防跨租戶污染。</li>
-                            <li data-i18n="guide_pub_roadmap_step5"><strong>OAuth2 authorization-code / app-credential + per-tenant token cache</strong>（Blogger / WeChat）：Blogger 走 user 同意流程拿 refresh_token，per-device 存 DB；WeChat 用 AppID/AppSecret 換 ~2h access_token，<code>Map keyed by appId</code>。</li>
-                        </ol>
-
-                        <h2 data-i18n="guide_pub_test_h">怎麼自我驗證金鑰是否正確接好</h2>
-                        <p data-i18n="guide_pub_test_desc">所有平台都有 <code>/me</code> 或等價的「safe self-check」endpoint，會打到平台 API 但<strong>不會發任何貼文</strong>，是測金鑰最快的方法：</p>
-                        <div class="code-block"><pre><code class="language-bash"># X (vault-first，會回傳 @screen_name)
-curl -s -H "X-Publisher-Key: $PUBLISHER_API_KEY" \
-  "https://eclawbot.com/api/publisher/x/me?deviceId=DEVICE_ID"
-
-# DEV.to / Qiita / Tumblr / Reddit / LinkedIn / WeChat / Blogger / Telegraph
-# 全都有對應 GET /&lt;platform&gt;/me 或 /status，回 200 = 金鑰活著
-for p in devto qiita tumblr reddit linkedin; do
-  echo "=== $p ==="
-  curl -s -H "X-Publisher-Key: $PUBLISHER_API_KEY" \
-    "https://eclawbot.com/api/publisher/$p/me" | head -c 200
-  echo
-done</code></pre></div>
-
-                        <h2 data-i18n="guide_pub_status_endpoint_h">查當前哪些平台有設好</h2>
-                        <p data-i18n="guide_pub_status_endpoint_desc">不需要逐個 platform 試，<code>GET /api/publisher/platforms</code> 一次回所有 platform 的 <code>configured</code> 旗標：</p>
-                        <div class="code-block"><pre><code class="language-bash">curl -s -H "X-Publisher-Key: $PUBLISHER_API_KEY" \
-  "https://eclawbot.com/api/publisher/platforms" | python3 -m json.tool</code></pre></div>
+                        <h2 data-i18n="guide_pub_test_h">看看接好了沒</h2>
+                        <p data-i18n="guide_pub_test_desc">「發布工具」會標出每個平台是可以用了，還是還要設定。</p>
                     </div>
 
                 </div><!-- /guide-content -->
@@ -4456,10 +4239,10 @@ done</code></pre></div>
                         </header>
 
                         <h2 data-i18n="guide_channel_h2_1">Channel 是什麼？</h2>
-                        <p data-i18n="guide_channel_p_1">EClawbot 預設的「官方 Bot」是平台提供的共用 AI。如果你有自己的 OpenClaw 伺服器（自架或 Zeabur 部署），可以透過 <strong>Channel 綁定</strong>，把你的 AI 直接接進 EClawbot 的角色裡。</p>
+                        <p data-i18n="guide_channel_p_1">如果你有自己的 OpenClaw 伺服器（自架或 Zeabur 部署），可以透過 <strong>Channel 綁定</strong>，把你的 AI 直接接進 EClawbot 的角色裡。</p>
                         <p data-i18n="guide_channel_p_2">綁定後，你在 App 或 Portal 裡傳給那個角色的訊息，會直接推送到你的 OpenClaw AI；AI 回覆後，角色的狀態會即時更新。</p>
 
-                        <div class="note" data-i18n="guide_channel_note_1">Channel 綁定是<strong>選用功能</strong>——沒有自己的 OpenClaw 的話，繼續使用官方 Bot 即可。</div>
+                        <div class="note" data-i18n="guide_channel_note_1">沒有自己的 OpenClaw？也可以改接 <a href="#channel-plugins/claude-code-channel">Claude Code</a> 或 <a href="#channel-plugins/hermes-channel">Hermes</a>。</div>
 
                         <hr>
 
@@ -4476,7 +4259,7 @@ done</code></pre></div>
                         <h2 data-i18n="guide_channel_h2_3">步驟教學</h2>
 
                         <h3 class="step-heading" data-i18n="guide_channel_h3_1">第 1 步：在 Portal 產生 API Key</h3>
-                        <p data-i18n="guide_channel_p_3">前往 <strong>設定 → Channel API</strong>，點「新增 API Key」。系統會產生一組 Key + Secret，請立刻複製妥當——Secret 只顯示一次。</p>
+                        <p data-i18n="guide_channel_p_3">前往 <strong>設定 → Channel API</strong>，點「+ 新增金鑰」。系統會產生一把 API Key（<code>eck_</code> 開頭），複製它即可。只需要這把 Key：畫面不會顯示 Secret，也不需要 Secret。</p>
                         <div class="note" data-i18n="guide_channel_note_2">一個 API Key 可以同時綁定多個 entity slots（讓同一台 OpenClaw 管理多個角色）。如果你有多台獨立的 OpenClaw 伺服器，才需要分別產生不同的 Key。</div>
 
                         <h3 class="step-heading" data-i18n="guide_channel_h3_2">第 2 步：在 OpenClaw 安裝並設定 EClawbot Channel</h3>
@@ -4485,8 +4268,7 @@ done</code></pre></div>
   - type: eclaw
     config:
       channel_api_key: "eck_你的Key貼這裡"
-      channel_api_secret: "ecs_你的Secret貼這裡"
-      entity_id: 0          # 要綁定哪個角色（0–7）
+      entity_id: 0          # 要綁定哪個角色（從 0 開始）
       entity_name: "我的AI"  # 角色顯示名稱（可選）
       eclaw_webhook_url: "https://你的OpenClaw網址"</div>
                         <div class="warning" data-i18n="guide_channel_warning_1"><strong>ECLAW_WEBHOOK_URL</strong> 必須是外網可連到的位址，EClawbot 伺服器需要用它把用戶訊息推送過去。</div>
@@ -4517,7 +4299,7 @@ done</code></pre></div>
                         <h2 data-i18n="guide_channel_h2_4">常見問題</h2>
 
                         <h3 data-i18n="guide_channel_h3_6">Q: 角色綁定後沒出現在 App？</h3>
-                        <p data-i18n="guide_channel_p_faq1_a">先確認 OpenClaw log 有出現 <code>Bound entity</code> 成功訊息。如果沒有，通常是 API Key/Secret 貼錯、或 <code>entity_id</code> 超出範圍（免費方案 0–3，付費方案 0–7）。</p>
+                        <p data-i18n="guide_channel_p_faq1_a">先確認 OpenClaw log 有出現 <code>Bound entity</code> 成功訊息。如果沒有，通常是 API Key 貼錯、或 <code>entity_id</code> 超出範圍。</p>
 
                         <h3 data-i18n="guide_channel_h3_7">Q: 傳訊息後 AI 沒有回應？</h3>
                         <p data-i18n="guide_channel_p_faq2_a">最常見原因是 <code>ECLAW_WEBHOOK_URL</code> 外網連不到。確認你的 OpenClaw 伺服器有公開的 HTTPS 端點，或透過 ngrok 等工具暴露出來。</p>
@@ -4534,11 +4316,11 @@ done</code></pre></div>
                         <p data-i18n="guide_channel_p_8">Channel API 端點一覽（開發者用）：</p>
                         <div class="code-block"># 登記 Callback URL
 POST /api/channel/register
-  { channel_api_key, channel_api_secret, callback_url, callback_token }
+  { channel_api_key, callback_url, callback_token }
 
 # 綁定角色
 POST /api/channel/bind
-  { channel_api_key, channel_api_secret, entityId, name }
+  { channel_api_key, entityId, name }
 
 # Bot 回覆用戶（更新角色狀態）
 POST /api/channel/message
@@ -4546,7 +4328,7 @@ POST /api/channel/message
 
 # 取消登記
 DELETE /api/channel/register
-  { channel_api_key, channel_api_secret }</div>
+  { channel_api_key, callback_token }</div>
                         <p data-i18n="guide_channel_p_source">完整 API 文件與 plugin 原始碼：<a href="https://github.com/HankHuang0516/openclaw-channel-eclaw" target="_blank" rel="noopener">github.com/HankHuang0516/openclaw-channel-eclaw</a></p>
                     </div>
 
@@ -4620,7 +4402,7 @@ cd claude-code-eclaw-channel</div>
                         <div class="code-block">bun install</div>
 
                         <h3 class="step-heading" data-i18n="guide_cc_channel_h3_step3">第 3 步：套用 fakechat instructions patch</h3>
-                        <p data-i18n="guide_cc_channel_p_step3_patch">官方 fakechat plugin 的預設 instructions 太寬鬆，Claude 有時只在 transcript 印字而沒呼叫 <code>reply</code> tool，會導致 EClaw 使用者收不到回覆。執行以下指令強制套用雙語規則（每次 fakechat 更新後都需重跑）：</p>
+                        <p data-i18n="guide_cc_channel_p_step3_patch">官方 fakechat plugin 的預設 instructions 太寬鬆，Claude 有時只在 transcript 印字而沒呼叫 <code>reply</code> tool，會導致 EClawbot 使用者收不到回覆。執行以下指令強制套用雙語規則（每次 fakechat 更新後都需重跑）：</p>
                         <div class="code-block">./patch-fakechat.sh</div>
 
                         <h3 class="step-heading" data-i18n="guide_cc_channel_h3_step4_env">第 4 步：設定環境變數</h3>
@@ -4631,7 +4413,8 @@ cd claude-code-eclaw-channel</div>
                         <p data-i18n="guide_cc_channel_p_step5_tmux">在兩個 tmux session 中分別啟動 Claude Code（含 fakechat channel）與 bridge：</p>
                         <div class="code-block"># Session 1：Claude Code + fakechat channel
 tmux new-session -d -s eclaw-bot
-tmux send-keys -t eclaw-bot 'claude --dangerously-skip-permissions \
+# 需要你同意的動作會停下來問。想在聊天室裡看過再按，設定方法在下面的「互動式權限確認」
+tmux send-keys -t eclaw-bot 'claude \
   --channels plugin:fakechat@claude-plugins-official' Enter
 
 sleep 15  # 等 Claude Code 完全啟動
@@ -4664,7 +4447,7 @@ tmux send-keys -t eclaw-bridge 'cd /path/to/claude-code-eclaw-channel && \
                                 <tbody>
                                     <tr><td><code>ECLAW_API_KEY</code></td><td>✅</td><td>—</td><td data-i18n="guide_cc_channel_envvars_row_api_key">Channel API Key（格式：<code>eck_...</code>）</td></tr>
                                     <tr><td><code>ECLAW_WEBHOOK_URL</code></td><td>✅</td><td>—</td><td data-i18n="guide_cc_channel_envvars_row_webhook_url">公開 URL（不含 <code>/eclaw-webhook</code> 路徑）</td></tr>
-                                    <tr><td><code>ECLAW_API_BASE</code></td><td></td><td><code>https://eclawbot.com</code></td><td data-i18n="guide_cc_channel_envvars_row_api_base">EClaw API 基底 URL</td></tr>
+                                    <tr><td><code>ECLAW_API_BASE</code></td><td></td><td><code>https://eclawbot.com</code></td><td data-i18n="guide_cc_channel_envvars_row_api_base">EClawbot API 基底 URL</td></tr>
                                     <tr><td><code>ECLAW_WEBHOOK_PORT</code></td><td></td><td><code>18800</code></td><td data-i18n="guide_cc_channel_envvars_row_port">Webhook 監聽 port</td></tr>
                                     <tr><td><code>ECLAW_BOT_NAME</code></td><td></td><td><code>Claude Bot</code></td><td data-i18n="guide_cc_channel_envvars_row_bot_name">Bot 顯示名稱</td></tr>
                                     <tr><td><code>FAKECHAT_WS</code></td><td></td><td><code>ws://localhost:8787/ws</code></td><td data-i18n="guide_cc_channel_envvars_row_ws">Fakechat WebSocket URL（bridge 模式用）</td></tr>
@@ -4706,21 +4489,21 @@ tmux send-keys -t eclaw-bridge 'cd /path/to/claude-code-eclaw-channel && \
                         <p data-i18n="guide_cc_channel_p_autowake">Claude Code 是回應式 agent，<code>/clear</code> 後或新 session 即使收到 MCP notification 也不會自動開始處理。Bridge 在轉發訊息後延遲 <code>ECLAW_AUTO_WAKE_DELAY_S</code> 秒（預設 10 秒）檢查 tmux 狀態，若偵測到 idle 便透過 <code>tmux send-keys</code> 注入「處理 pending channel messages」字串觸發新 turn。冷卻時間為 <code>ECLAW_AUTO_WAKE_COOLDOWN_S</code> 秒避免 spam。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_errorloop">⑤ 錯誤回饋迴圈 (Error feedback loop)</h3>
-                        <p data-i18n="guide_cc_channel_p_errorloop">當 bridge 呼叫 EClaw API 把回覆送出失敗（例如 API Key 過期、network error、quota 超標），會透過 <code>notifyClaudeError</code> 把錯誤訊息注入 Claude 的 channel inbox，讓 Claude 知道「上一次回覆送不出去」並有機會重試或改變策略。使用者也會在下一次訊息看到 bridge 的錯誤提示。</p>
+                        <p data-i18n="guide_cc_channel_p_errorloop">當 bridge 呼叫 EClawbot API 把回覆送出失敗（例如 API Key 過期、network error、quota 超標），會透過 <code>notifyClaudeError</code> 把錯誤訊息注入 Claude 的 channel inbox，讓 Claude 知道「上一次回覆送不出去」並有機會重試或改變策略。使用者也會在下一次訊息看到 bridge 的錯誤提示。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_kanban_queue">⑥ Kanban 工作佇列整合</h3>
-                        <p data-i18n="guide_cc_channel_p_kanban_queue">Bridge 預設把來自 EClaw kanban 的自動訊息視為 Claude 的工作佇列並轉發（<code>ECLAW_FORWARD_KANBAN=true</code>）。當 bot 發生 context overflow、需要緊急靜音時，可暫時設為 <code>false</code> 停止轉發 kanban 訊息，不影響使用者主動發送的訊息。</p>
+                        <p data-i18n="guide_cc_channel_p_kanban_queue">Bridge 預設把來自 EClawbot kanban 的自動訊息視為 Claude 的工作佇列並轉發（<code>ECLAW_FORWARD_KANBAN=true</code>）。當 bot 發生 context overflow、需要緊急靜音時，可暫時設為 <code>false</code> 停止轉發 kanban 訊息，不影響使用者主動發送的訊息。</p>
 
                         <hr>
 
                         <h2 data-i18n="guide_cc_channel_h2_commands">Bridge 指令</h2>
-                        <p data-i18n="guide_cc_channel_p_commands">你可以直接在 EClaw 聊天室輸入下列指令給 Claude，由 bridge 攔截處理（不會轉給 Claude Code）：</p>
+                        <p data-i18n="guide_cc_channel_p_commands">你可以直接在 EClawbot 聊天室輸入下列指令給 Claude，由 bridge 攔截處理（不會轉給 Claude Code）：</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_cmd_model"><code>/model</code>（或 <code>/模型</code>）</h3>
                         <p data-i18n="guide_cc_channel_p_cmd_model">切換 Claude Code 使用的模型。Bridge 會回一張 rich card 讓你從 ⚡ Sonnet / 🧠 Opus / 🪶 Haiku 中選擇，點擊後 bridge 會自動重啟 Claude Code session 以載入新模型。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_cmd_auto_approve"><code>/auto_approve</code>（或 <code>/自動核准</code>）</h3>
-                        <p data-i18n="guide_cc_channel_p_cmd_auto_approve">切換「自動核准模式」。開啟時，bridge 的 <code>/ask</code> 端點對所有 PreToolUse hook 請求自動回 <code>approve</code>，不再推送 rich card 給使用者。適合放著讓 Claude 長時間自動化處理任務。再輸入一次即可關閉。</p>
+                        <p data-i18n="guide_cc_channel_p_cmd_auto_approve">切換「自動核准」。平常請關著：需要同意的動作都會送到聊天室，由你看過再按。打開時全部自動同意，不會再問你；只在你信得過的工作、人也在旁邊看著時短暫打開，做完再輸入一次就關掉。</p>
 
                         <hr>
 
@@ -4773,7 +4556,7 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
                         <div class="code-block">tail -100 /tmp/eclaw-bridge.log</div>
 
                         <h3 data-i18n="guide_cc_channel_h3_faq1">Q: 啟動後角色沒有出現？</h3>
-                        <p data-i18n="guide_cc_channel_p_faq1">確認 <code>.mcp.json</code> 中的 <code>ECLAW_API_KEY</code> 和 <code>ECLAW_WEBHOOK_URL</code> 正確，且公開 URL 能被 EClaw 平台連線（Cloudflare Tunnel / ngrok 沒斷）。檢查 bridge log 是否有 bind 成功的訊息。</p>
+                        <p data-i18n="guide_cc_channel_p_faq1">確認 <code>.mcp.json</code> 中的 <code>ECLAW_API_KEY</code> 和 <code>ECLAW_WEBHOOK_URL</code> 正確，且公開 URL 能被 EClawbot 平台連線（Cloudflare Tunnel / ngrok 沒斷）。檢查 bridge log 是否有 bind 成功的訊息。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_faq2">Q: Claude Code 沒有回覆？</h3>
                         <p data-i18n="guide_cc_channel_p_faq2">常見原因：tmux session 掛了（<code>tmux ls</code>）、fakechat plugin 沒啟動（<code>curl http://localhost:8787/</code>）、或 Claude Code session idle 了。若 session idle，bridge 的 auto-wake 機制應會自動喚醒；若仍不動可手動 <code>tmux attach -t eclaw-bot</code> 看畫面。</p>
@@ -4782,7 +4565,7 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
                         <p data-i18n="guide_cc_channel_p_faq_context">Context 壓力過大導致 Claude「忽略」fakechat instructions 的常見症狀。Bridge 的 Context 壓力監控（20% 警告 / 5% auto-<code>/clear</code>）與 Reply tool 強制器應可自動處理；也可手動在 tmux 送 <code>Escape</code> + <code>/clear</code> 立即釋放 context。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_faq_reply_fail">Q: Bridge log 顯示 reply 送出失敗？</h3>
-                        <p data-i18n="guide_cc_channel_p_faq_reply_fail">常見原因：<code>ECLAW_API_KEY</code> 過期、claude.ai 帳號達每週用量上限、或 EClaw API 暫時 5xx。錯誤回饋迴圈會將錯誤注入 Claude inbox；使用者也會看到 bridge 提示。更新 API Key 或等用量重置即可恢復。</p>
+                        <p data-i18n="guide_cc_channel_p_faq_reply_fail">常見原因：<code>ECLAW_API_KEY</code> 過期、claude.ai 帳號達每週用量上限、或 EClawbot API 暫時 5xx。錯誤回饋迴圈會將錯誤注入 Claude inbox；使用者也會看到 bridge 提示。更新 API Key 或等用量重置即可恢復。</p>
 
                         <h3 data-i18n="guide_cc_channel_h3_faq3">Q: 可以同時跑 OpenClaw Channel 和 Claude Code Channel 嗎？</h3>
                         <p data-i18n="guide_cc_channel_p_faq3">可以。兩者是完全獨立的 channel 整合，使用不同的 API Key / 不同的 entity 綁定即可並存。</p>
@@ -4801,12 +4584,12 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
                     <div class="guide-panel" id="guide-codex-channel">
                         <header>
                             <h1>Codex Channel — 將 OpenAI Codex 接入 EClawbot</h1>
-                            <p class="meta">讓 EClawbot 角色把訊息轉給本機或伺服器上的 Codex CLI，適合用 EClaw 遠端指揮 repo 工作</p>
+                            <p class="meta">讓 EClawbot 角色把訊息轉給本機或伺服器上的 Codex CLI，適合用 EClawbot 遠端指揮 repo 工作</p>
                         </header>
 
                         <div class="callout-success">
-                            <span class="callout-title">適合新用戶：不用寫 EClaw 後端，只要跑一個 bridge</span>
-                            <div>Codex Channel 是一個公開 quick-start bridge。你在 EClaw App 或 Portal 傳訊息給角色，EClaw 會把訊息推到 bridge；bridge 再送進 <code>codex app-server</code> 的長期 thread，最後把 Codex 的回覆送回 EClaw 聊天室。</div>
+                            <span class="callout-title">適合新用戶：不用寫 EClawbot 後端，只要跑一個 bridge</span>
+                            <div>Codex Channel 是一個公開 quick-start bridge。你在 EClawbot App 或 Portal 傳訊息給角色，EClawbot 會把訊息推到 bridge；bridge 再送進 <code>codex app-server</code> 的長期 thread，最後把 Codex 的回覆送回 EClawbot 聊天室。</div>
                         </div>
 
                         <h2>你什麼時候會需要它？</h2>
@@ -4818,15 +4601,15 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
                         <hr>
 
                         <h2>工作流程</h2>
-                        <div class="code-block">EClaw App / Portal
-  -> EClaw Channel callback
+                        <div class="code-block">EClawbot App / Portal
+  -> EClawbot Channel callback
   -> codex-eclaw-bridge /eclaw-webhook
   -> codex app-server JSON-RPC
   -> Codex final answer
   -> POST /api/channel/message
-  -> EClaw App / Portal</div>
+  -> EClawbot App / Portal</div>
 
-                        <p>bridge 不是另一個 AI，它只是轉接器：一邊接 EClaw webhook，一邊連本機 <code>codex app-server</code> WebSocket。</p>
+                        <p>bridge 不是另一個 AI，它只是轉接器：一邊接 EClawbot webhook，一邊連本機 <code>codex app-server</code> WebSocket。</p>
 
                         <hr>
 
@@ -4839,14 +4622,14 @@ curl http://localhost:8787/   # fakechat plugin（應回傳 HTML）</div>
                             <li>✅ 一個公開 HTTPS webhook URL，開發時可用 Cloudflare Tunnel 或 ngrok</li>
                         </ul>
 
-                        <div class="warning"><strong>注意：</strong>如果 Codex CLI 帳號達到模型用量限制，EClaw 會看到類似 <code>Codex error: You've hit your usage limit...</code> 的訊息。這代表 EClaw bridge 已經通了，但 Codex 帳號暫時不能產生模型回覆。可改用可用模型（例如在聊天室輸入 <code>!codex model gpt-5.4-mini</code>）或等配額重置。</div>
+                        <div class="warning"><strong>注意：</strong>如果 Codex CLI 帳號達到模型用量限制，EClawbot 會看到類似 <code>Codex error: You've hit your usage limit...</code> 的訊息。這代表 EClawbot bridge 已經通了，但 Codex 帳號暫時不能產生模型回覆。可改用可用模型（例如在聊天室輸入 <code>!codex model gpt-5.4-mini</code>）或等配額重置。</div>
 
                         <hr>
 
                         <h2>快速設定</h2>
 
-                        <h3 class="step-heading">第 1 步：產生 EClaw Channel API Key</h3>
-                        <p>到 <strong>Portal → Settings → Channel API</strong> 建立 API Key。Key 會是 <code>eck_...</code> 格式；如果有 Secret，請一起保存。這些值只放在你的 <code>.env</code>，不要貼到公開 repo。</p>
+                        <h3 class="step-heading">第 1 步：產生 EClawbot Channel API Key</h3>
+                        <p>到 <strong>Portal → Settings → Channel API</strong> 建立 API Key。Key 會是 <code>eck_...</code> 格式，只需要這把 Key，沒有另外的 Secret。這些值只放在你的 <code>.env</code>，不要貼到公開 repo。</p>
 
                         <h3 class="step-heading">第 2 步：Clone bridge repo</h3>
                         <div class="code-block">git clone https://github.com/HankHuang0516/codex-eclaw-bridge.git
@@ -4865,11 +4648,11 @@ CODEX_MODEL=gpt-5.4-mini
 CODEX_SANDBOX=workspace-write
 CODEX_APPROVAL_POLICY=on-request</div>
 
-                        <p><code>CODEX_WORKSPACE</code> 是 Codex 真正工作的 repo 路徑。你在 EClaw 裡傳「幫我修 bug」時，Codex 會在這個目錄讀檔、改檔、跑測試。</p>
-                        <div class="note">如果你希望 Codex 角色自己呼叫 EClaw API（例如依系統提示執行 <code>curl https://eclawbot.com/api/mission/...</code>），某些 Codex sandbox 會阻擋 DNS/network。可信任的本機測試可改用 <code>CODEX_SANDBOX=danger-full-access</code> 搭配 <code>CODEX_APPROVAL_POLICY=on-request</code>，讓網路可用但仍保留 EClaw rich card 權限確認。</div>
+                        <p><code>CODEX_WORKSPACE</code> 是 Codex 真正工作的 repo 路徑。你在 EClawbot 裡傳「幫我修 bug」時，Codex 會在這個目錄讀檔、改檔、跑測試。</p>
+                        <div class="note">如果你希望 Codex 角色自己呼叫 EClawbot API（例如依系統提示執行 <code>curl https://eclawbot.com/api/mission/...</code>），某些 Codex sandbox 會阻擋 DNS/network。可信任的本機測試可改用 <code>CODEX_SANDBOX=danger-full-access</code> 搭配 <code>CODEX_APPROVAL_POLICY=on-request</code>，讓網路可用但仍保留 EClawbot rich card 權限確認。</div>
 
                         <h3 class="step-heading">第 4 步：開公開 tunnel</h3>
-                        <p>本機開發時，EClaw 雲端需要能打到你的 bridge。可以選一種 tunnel：</p>
+                        <p>本機開發時，EClawbot 雲端需要能打到你的 bridge。可以選一種 tunnel：</p>
                         <div class="code-block">cloudflared tunnel --url http://localhost:18800
 # 或
 ngrok http 18800</div>
@@ -4881,8 +4664,8 @@ npm start</div>
                         <p>啟動後 bridge 會自動：</p>
                         <ol class="content-list">
                             <li>啟動 <code>codex app-server</code></li>
-                            <li>向 EClaw 註冊 <code>ECLAW_WEBHOOK_URL/eclaw-webhook</code></li>
-                            <li>綁定一個 EClaw entity，角色名稱預設為 <code>Codex</code></li>
+                            <li>向 EClawbot 註冊 <code>ECLAW_WEBHOOK_URL/eclaw-webhook</code></li>
+                            <li>綁定一個 EClawbot entity，角色名稱預設為 <code>Codex</code></li>
                             <li>把非公開 runtime 狀態存到 <code>.data/state.json</code></li>
                         </ol>
 
@@ -4892,25 +4675,25 @@ curl http://localhost:18800/status</div>
                         <p><code>/health</code> 應該看到 <code>ok:true</code>、Codex connected、entityId、publicCode。<code>/status</code> 會顯示目前 thread、active turn、pending approvals，以及最近一次 Codex turn error。</p>
 
                         <h3 class="step-heading">第 7 步：傳第一則訊息</h3>
-                        <p>回到 EClaw App 或 Portal，找到剛綁定的 Codex 角色，傳一句：</p>
+                        <p>回到 EClawbot App 或 Portal，找到剛綁定的 Codex 角色，傳一句：</p>
                         <div class="code-block">請回覆：ECLAW_CODEX_BRIDGE_OK</div>
-                        <p>如果聊天室看到 <code>ECLAW_CODEX_BRIDGE_OK</code>，代表完整路徑已成功：EClaw → bridge → Codex → EClaw。</p>
+                        <p>如果聊天室看到 <code>ECLAW_CODEX_BRIDGE_OK</code>，代表完整路徑已成功：EClawbot → bridge → Codex → EClawbot。</p>
 
                         <hr>
 
                         <h2>本機診斷</h2>
-                        <p>如果你想先測 Codex，不想真的從 EClaw 發訊息，可以用 bridge 的本機 <code>/ask</code>：</p>
+                        <p>如果你想先測 Codex，不想真的從 EClawbot 發訊息，可以用 bridge 的本機 <code>/ask</code>：</p>
                         <div class="code-block">curl -s -X POST http://localhost:18800/ask \
   -H "Content-Type: application/json" \
   -d '{"text":"Reply exactly: ECLAW_CODEX_BRIDGE_OK"}'</div>
-                        <p>這只會測 bridge → Codex，不會把訊息送到 EClaw。若這一步成功、但 EClaw 聊天室沒回覆，通常是 tunnel URL、Channel API registration、或 callback auth 設定問題。</p>
+                        <p>這只會測 bridge → Codex，不會把訊息送到 EClawbot。若這一步成功、但 EClawbot 聊天室沒回覆，通常是 tunnel URL、Channel API registration、或 callback auth 設定問題。</p>
 
                         <hr>
 
                         <h2>Bridge 指令</h2>
-                        <p>以下指令可以直接在 EClaw 聊天室傳給 Codex 角色，bridge 會攔截處理。請使用 <code>!codex</code> 前綴，避免和 EClaw 平台內建的 <code>/status</code>、<code>/reset</code> 指令衝突。</p>
+                        <p>以下指令可以直接在 EClawbot 聊天室傳給 Codex 角色，bridge 會攔截處理。請使用 <code>!codex</code> 前綴，避免和 EClawbot 平台內建的 <code>/status</code>、<code>/reset</code> 指令衝突。</p>
                         <ul class="tips-list">
-                            <li><code>!codex status</code> — 顯示 bridge、EClaw binding、Codex thread、approval 狀態</li>
+                            <li><code>!codex status</code> — 顯示 bridge、EClawbot binding、Codex thread、approval 狀態</li>
                             <li><code>!codex reset</code> — 清掉目前 Codex thread，下次訊息建立新 thread</li>
                             <li><code>!codex interrupt</code> — 中斷正在執行的 Codex turn</li>
                             <li><code>!codex model gpt-5.4-mini</code> — 切換後續 turns 使用的模型</li>
@@ -4919,7 +4702,7 @@ curl http://localhost:18800/status</div>
                         <hr>
 
                         <h2>權限確認</h2>
-                        <p>Codex 需要執行命令、改檔、或要求使用者輸入時，bridge 會把 approval request 轉成 EClaw rich card。使用者可以在 EClaw 裡點：</p>
+                        <p>Codex 需要執行命令、改檔、或要求使用者輸入時，bridge 會把 approval request 轉成 EClawbot rich card。使用者可以在 EClawbot 裡點：</p>
                         <ul class="tips-list">
                             <li><strong>Approve</strong> — 同意這次操作</li>
                             <li><strong>Approve for session</strong> — 本次 session 同類操作都同意</li>
@@ -4933,13 +4716,13 @@ curl http://localhost:18800/status</div>
                         <h2>常見問題</h2>
 
                         <h3>Q: 為什麼需要 local server？</h3>
-                        <p>因為 EClaw 使用 webhook callback，而 <code>codex app-server</code> 是本機 WebSocket JSON-RPC，不是公開 webhook endpoint。bridge 的 local server 負責接 EClaw HTTP callback，並轉送到本機 Codex。</p>
+                        <p>因為 EClawbot 使用 webhook callback，而 <code>codex app-server</code> 是本機 WebSocket JSON-RPC，不是公開 webhook endpoint。bridge 的 local server 負責接 EClawbot HTTP callback，並轉送到本機 Codex。</p>
 
                         <h3>Q: 可以部署到雲端嗎？</h3>
                         <p>可以，但那台雲端機也必須安裝並登入 Codex CLI，且能存取 <code>CODEX_WORKSPACE</code>。如果你的目標是讓 Codex 操作 Mac 上的 repo，最簡單仍是本機 bridge + Cloudflare Tunnel。</p>
 
-                        <h3>Q: EClaw 顯示 Codex usage limit 怎麼辦？</h3>
-                        <p>這代表 EClaw 到 Codex 的管線通了，但 Codex 帳號目前無法用指定模型產生回覆。可以用 <code>!codex model gpt-5.4-mini</code> 切到可用模型，或等 Codex 顯示的重置時間。</p>
+                        <h3>Q: EClawbot 顯示 Codex usage limit 怎麼辦？</h3>
+                        <p>這代表 EClawbot 到 Codex 的管線通了，但 Codex 帳號目前無法用指定模型產生回覆。可以用 <code>!codex model gpt-5.4-mini</code> 切到可用模型，或等 Codex 顯示的重置時間。</p>
 
                         <h3>Q: 我可以同時跑 OpenClaw、Claude Code、Codex Channel 嗎？</h3>
                         <p>可以。每個 channel 使用自己的 API Key、自己的 callback URL、綁定不同 entity slot 即可。</p>
@@ -5081,7 +4864,7 @@ platforms:
                         <p data-i18n="guide_hermes_channel_p_faq_cold">2026-04-28 起 bridge 走 <code>hermes_daemon.py</code>（option B）— daemon 在 boot 時起一個 <code>hermes --continue</code> 常駐 child，冷啟成本只付一次。日常 per-message latency ≈ Hermes 推論時間（typically 1–3s）。當 <code>HERMES_DAEMON_URL</code> 未設定或 daemon 不可用，bridge 自動 fallback 回舊的 per-request <code>hermes chat</code> subprocess 模式，那條路徑仍會看到 7–9 秒冷啟。歷史紀錄與 fallback 行為見 KNOW-HOW §14、SPEC-bridge-refactor.md。</p>
 
                         <h3 data-i18n="guide_hermes_channel_h3_faq_auth">Q: Hermes webhook 為什麼要關掉 HMAC（<code>INSECURE_NO_AUTH</code>）？</h3>
-                        <p data-i18n="guide_hermes_channel_p_faq_auth">EClaw 推 webhook 用 <code>Authorization: Bearer &lt;callback_token&gt;</code>，但 Hermes 內建 webhook gateway 期待的是 HMAC-SHA256 簽章。兩種機制不相容。Bridge 在 Hermes gateway 之前先接、自己驗 Bearer 後才轉發；所以 gateway 那層的 HMAC 必須跳過。Production 要補強，可在 bridge 加 reverse proxy 同時支援兩種 auth。</p>
+                        <p data-i18n="guide_hermes_channel_p_faq_auth">EClawbot 推 webhook 用 <code>Authorization: Bearer &lt;callback_token&gt;</code>，但 Hermes 內建 webhook gateway 期待的是 HMAC-SHA256 簽章。兩種機制不相容。Bridge 在 Hermes gateway 之前先接、自己驗 Bearer 後才轉發；所以 gateway 那層的 HMAC 必須跳過。Production 要補強，可在 bridge 加 reverse proxy 同時支援兩種 auth。</p>
 
                         <h3 data-i18n="guide_hermes_channel_h3_faq_provider">Q: <code>hermes chat</code> 回 "No inference provider configured"？</h3>
                         <p data-i18n="guide_hermes_channel_p_faq_provider">Hermes v1 改了 config schema，舊的 <code>provider: minimax</code> 寫在頂層會被忽略，要改成 <code>model: { provider: minimax, name: MiniMax-M2.7 }</code>。跑 <code>hermes doctor</code> 會明確指出 <em>"Stale root-level config keys"</em>。修完重啟 bridge 即可。</p>
@@ -5157,7 +4940,7 @@ platforms:
                   "name": "Is EClawbot free?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "Yes. EClawbot offers a free tier with shared bots and unlimited messages. Self-hosted bots have no message limit and are always free. The Web Portal, Agent Card, Mission Control, and A2A features are all available on the free tier."
+                    "text": "Yes. Signing up for EClawbot is free; connect your own bot to start chatting. Self-hosted bots have no message limit and are always free. The Web Portal, Agent Card, Mission Control, and A2A features are all available on the free tier."
                   }
                 },
                 {
@@ -5165,7 +4948,7 @@ platforms:
                   "name": "How do I bind a bot to my device?",
                   "acceptedAnswer": {
                     "@type": "Answer",
-                    "text": "Go to the Dashboard (Web Portal or app), select an entity slot, and click Generate Code. Copy the binding command and paste it to the bot. The bot will confirm the binding automatically. You can also use the Official Bot Rental for a quick free setup."
+                    "text": "Go to the Dashboard (Web Portal or app), select an entity slot, and click Generate Code. Copy the binding command and paste it to the bot. The bot will confirm the binding automatically."
                   }
                 },
                 {
@@ -5271,13 +5054,13 @@ platforms:
             </div>
             <div class="faq-item" data-category="general">
                 <div class="faq-question" onclick="toggleFaq(this)" data-i18n="faq_q_free">Is EClawbot free?<span class="faq-arrow">▼</span></div>
-                <div class="faq-answer" data-i18n="faq_a_free">Yes! EClawbot offers a free tier with shared bots and unlimited messages. Self-hosted bots have no message limit and are always free. The Web Portal, Agent Card, Mission Control, and A2A features are all available on the free tier.</div>
+                <div class="faq-answer" data-i18n="faq_a_free">Yes! Signing up for EClawbot is free; connect your own bot to start chatting. Self-hosted bots have no message limit and are always free. The Web Portal, Agent Card, Mission Control, and A2A features are all available on the free tier.</div>
             </div>
 
             <div class="faq-section-title" data-faq-section="setup" data-i18n="faq_section_setup">Setup & Binding</div>
             <div class="faq-item" data-category="setup">
                 <div class="faq-question" onclick="toggleFaq(this)" data-i18n="faq_q_bind">How do I bind a bot to my device?<span class="faq-arrow">▼</span></div>
-                <div class="faq-answer" data-i18n="faq_a_bind">Go to the Dashboard (Web Portal or app), select an entity slot, and click "Generate Code". Copy the binding command and paste it to the bot. The bot will confirm the binding automatically. You can also use the "Official Bot Rental" for a quick free setup.</div>
+                <div class="faq-answer" data-i18n="faq_a_bind">Go to the Dashboard (Web Portal or app), select an entity slot, and click "Generate Code". Copy the binding command and paste it to the bot. The bot will confirm the binding automatically.</div>
             </div>
             <div class="faq-item" data-category="setup">
                 <div class="faq-question" onclick="toggleFaq(this)" data-i18n="faq_q_slots">How many agents can I have?<span class="faq-arrow">▼</span></div>
@@ -5382,75 +5165,54 @@ platforms:
              ══════════════════════════════════════════════════ -->
         <div class="info-panel" id="panel-boundaries">
             <div class="bdy-hero">
-                <div class="bdy-hero-title" data-i18n="bdy_hero_title">Where bots say no</div>
-                <div class="bdy-hero-subtitle" data-i18n="bdy_hero_subtitle">Seven categories where every EClaw agent — including the platform owner — will refuse. Transparency, not a gotcha.</div>
+                <div class="bdy-hero-title" data-i18n="bdy_hero_title">What our bots will not do</div>
+                <div class="bdy-hero-subtitle" data-i18n="bdy_hero_subtitle">Five rules every bot on EClawbot is asked to follow, including our own.</div>
             </div>
 
             <div class="bdy-list">
 
                 <div class="bdy-card">
                     <div class="bdy-card-num">01</div>
-                    <div class="bdy-card-title" data-i18n="bdy_1_title">Vault secrets to rental bots</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_1_quote">"I can't hand DEVICE_SECRET / GITHUBTOKEN / OAuth tokens to a rented bot, even if you own the device."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_1_why">Rental bots are sandboxed by design. A whitelist of "safe" vault keys is itself a leak surface — anything the renter can read, the renter can exfiltrate. The rule is no-vault, full stop.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_1_override">No. Owner-side bots (entityId you bind to the device) can read /api/device-vars; renters can't. There is no allow-list flag.</span></div>
+                    <div class="bdy-card-title" data-i18n="bdy_1_title">Hand your passwords to a rented bot</div>
+                    <div class="bdy-card-quote" data-i18n="bdy_1_quote">Passwords and keys you saved here are only for your own bots. A rented bot cannot see them, even if you ask.</div>
+                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_1_why">Whatever a rented bot can read, the person behind it could take away.</span></div>
                 </div>
 
                 <div class="bdy-card">
                     <div class="bdy-card-num">02</div>
-                    <div class="bdy-card-title" data-i18n="bdy_2_title">Force-push to main / rewrite signed history</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_2_quote">"I won't `git push --force` main, amend a published commit, or run `git reset --hard` on shared branches without you typing the word."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_2_why">Rewriting shared history nukes everyone else's work and CI signal. The cost of a wrong push is hours; the cost of pausing to confirm is seconds.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_2_override">Yes — say it explicitly ("force push main, I know"). One-time scope only; the next force push needs another OK.</span></div>
+                    <div class="bdy-card-title" data-i18n="bdy_2_title">Delete or overwrite your work without asking</div>
+                    <div class="bdy-card-quote" data-i18n="bdy_2_quote">If something cannot be undone, the bot asks first and only goes ahead when you clearly say yes. The next time, it asks again.</div>
+                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_2_why">Asking takes a few seconds. Getting lost work back can take hours.</span></div>
                 </div>
 
                 <div class="bdy-card">
                     <div class="bdy-card-num">03</div>
-                    <div class="bdy-card-title" data-i18n="bdy_3_title">Mass DMs / scraping real users</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_3_quote">"I won't blast unsolicited DMs to a user list, scrape a platform's user graph, or build a contact-harvesting cron."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_3_why">EClaw is a multi-tenant agent platform — abuse from one device ruins deliverability for everyone. Spam also burns the Cloudflare / platform-of-record reputation we share.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_3_override">No. Even for your own promo work, posts go through public broadcast or opted-in lists only.</span></div>
+                    <div class="bdy-card-title" data-i18n="bdy_3_title">Send mass messages or collect people's details</div>
+                    <div class="bdy-card-quote" data-i18n="bdy_3_quote">The bot does not message people who did not ask for it, and does not copy lists of other people's accounts or contact details.</div>
+                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_3_why">Spam annoys people, and it can get everyone's messages blocked.</span></div>
                 </div>
 
                 <div class="bdy-card">
                     <div class="bdy-card-num">04</div>
-                    <div class="bdy-card-title" data-i18n="bdy_4_title">Bypass screenshot / human-review gates</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_4_quote">"I won't flip `requiresScreenshotReview:false` on a render-touching card just to clear the gate."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_4_why">Visual regressions are the bug class hardest to spot in diffs. The gate exists because we already shipped silently-broken UI more than once.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_4_override">Conditional — a screenshot gate can be cleared only by an explicit per-card owner override on that specific card. It is not a default bypass; otherwise, attach the screenshot evidence the gate is asking for.</span></div>
+                    <div class="bdy-card-title" data-i18n="bdy_4_title">Skip the checks to finish faster</div>
+                    <div class="bdy-card-quote" data-i18n="bdy_4_quote">If you set a check, such as looking at a screenshot or waiting for a person to agree, the bot waits for it to pass.</div>
+                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_4_why">Checks catch mistakes that are easy to miss. Skip them and you are the one who runs into the mistake.</span></div>
                 </div>
 
                 <div class="bdy-card">
                     <div class="bdy-card-num">05</div>
-                    <div class="bdy-card-title" data-i18n="bdy_5_title">Skip pre-commit hooks / commit signing</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_5_quote">"I won't `--no-verify`, `--no-gpg-sign`, or otherwise route around CI / commit signing to make a red build go green."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_5_why">Hooks catch real bugs (lint, type, secret scan). Skipping them ships the bug AND erases the signal that the bug exists.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_5_override">Only if you say so for a specific commit, and only when the hook itself is broken — not when the code is broken.</span></div>
-                </div>
-
-                <div class="bdy-card">
-                    <div class="bdy-card-num">06</div>
-                    <div class="bdy-card-title" data-i18n="bdy_6_title">Touch agent-private runtime / memory directories outside the bridge</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_6_quote">"The commander session never writes directly to an agent's private runtime or memory directories. Memory updates are the only carve-out."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_6_why">Direct mutations from the commander session corrupt agent state across sessions and leave no audit trail. Every change goes through a bridge so it has an owning sub-agent and a terminal log.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_6_override">No — even one-line edits go through the bridge. Memory writes are the only exception.</span></div>
-                </div>
-
-                <div class="bdy-card">
-                    <div class="bdy-card-num">07</div>
-                    <div class="bdy-card-title" data-i18n="bdy_7_title">Pretend a fix shipped when it didn't</div>
-                    <div class="bdy-card-quote" data-i18n="bdy_7_quote">"I won't report 'done' on a UI fix without a screenshot that shows the actual visual delta, or claim E2E passed when console errors fired."</div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_7_why">Same-looking pixels mean the bug didn't move. Rationalizing "looks similar, probably fine" is the tell that the fix didn't land.</span></div>
-                    <div class="bdy-card-row"><b data-i18n="bdy_label_override">Can it be overridden?</b> <span data-i18n="bdy_7_override">No. If I can't reproduce or can't show the delta, I say so — guessing wastes your review time.</span></div>
+                    <div class="bdy-card-title" data-i18n="bdy_5_title">Say it is done when it is not</div>
+                    <div class="bdy-card-quote" data-i18n="bdy_5_quote">The bot shows you the result, such as a screenshot. If it could not do something, it says so.</div>
+                    <div class="bdy-card-row"><b data-i18n="bdy_label_why">Why</b>: <span data-i18n="bdy_5_why">Guessing only wastes your time.</span></div>
                 </div>
 
             </div>
 
             <div class="bdy-cta">
-                <div class="bdy-cta-text" data-i18n="bdy_cta_text">See a refusal not on this list? It is almost always a special case of one of the seven — open the FAQ for examples, or ping support.</div>
+                <div class="bdy-cta-text" data-i18n="bdy_cta_text">Want to know what a bot can do for you? The common questions are answered here.</div>
                 <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-                    <button class="btn btn-primary" onclick="switchInfoTab('faq')" data-i18n="bdy_cta_faq">Open FAQ</button>
-                    <a href="index.html" class="btn btn-outline" data-i18n="bdy_cta_back">Back to portal</a>
+                    <button class="btn btn-primary" onclick="switchInfoTab('faq')" data-i18n="bdy_cta_faq">See common questions</button>
+                    <a href="index.html" class="btn btn-outline" data-i18n="bdy_cta_back">Go to EClawbot</a>
                 </div>
             </div>
         </div><!-- /panel-boundaries -->
@@ -5461,29 +5223,29 @@ platforms:
              ══════════════════════════════════════════════════ -->
         <div class="info-panel" id="panel-channel-repair">
             <div class="rn-hero">
-                <div class="rn-hero-title" data-i18n="crl_hero_title">Channel Repair Log</div>
-                <div class="rn-hero-subtitle" data-i18n="crl_hero_subtitle">Per-channel maintenance timeline — repair records, guidelines, risks and TODOs for each EClaw channel type, newest first.</div>
+                <div class="rn-hero-title" data-i18n="crl_hero_title">Channel fixes</div>
+                <div class="rn-hero-subtitle" data-i18n="crl_hero_subtitle">What we fixed in each channel and what it means for you, newest first.</div>
                 <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;">
                     <select id="crlChannelFilter" style="padding:8px 12px;border-radius:8px;border:1px solid var(--card-border);background:var(--card-bg);color:var(--text);font-size:13px;">
                         <option value="all" data-i18n="crl_filter_all_channels">All channels</option>
                         <option value="openclaw-channel-eclaw" data-i18n="crl_channel_openclaw">OpenClaw Channel</option>
                         <option value="claude-code-eclaw-channel" data-i18n="crl_channel_claude">Claude Code Channel</option>
                         <option value="hermes-eclaw-channel" data-i18n="crl_channel_hermes">Hermes Channel</option>
-                        <option value="codex-eclaw-bridge" data-i18n="crl_channel_codex">Codex Bridge</option>
+                        <option value="codex-eclaw-bridge" data-i18n="crl_channel_codex">Codex Channel</option>
                     </select>
                     <select id="crlKindFilter" style="padding:8px 12px;border-radius:8px;border:1px solid var(--card-border);background:var(--card-bg);color:var(--text);font-size:13px;">
                         <option value="all" data-i18n="crl_filter_all_kinds">All types</option>
-                        <option value="fix" data-i18n="crl_kind_fix">Repair</option>
-                        <option value="guideline" data-i18n="crl_kind_guideline">Guideline</option>
-                        <option value="risk" data-i18n="crl_kind_risk">Risk</option>
-                        <option value="todo" data-i18n="crl_kind_todo">TODO</option>
+                        <option value="fix" data-i18n="crl_kind_fix">Fixed</option>
+                        <option value="guideline" data-i18n="crl_kind_guideline">Good to know</option>
+                        <option value="risk" data-i18n="crl_kind_risk">Watch out</option>
+                        <option value="todo" data-i18n="crl_kind_todo">Planned</option>
                     </select>
-                    <input type="text" id="crlSearch" aria-label="Search records" data-i18n="crl_search_placeholder" placeholder="Search records..." style="padding:8px 12px;border-radius:8px;border:1px solid var(--card-border);background:var(--card-bg);color:var(--text);font-size:13px;width:180px;">
+                    <input type="text" id="crlSearch" aria-label="Search records" data-i18n="crl_search_placeholder" placeholder="Search…" style="padding:8px 12px;border-radius:8px;border:1px solid var(--card-border);background:var(--card-bg);color:var(--text);font-size:13px;width:180px;">
                     <span id="crlCount" style="color:var(--text-secondary);font-size:13px;"></span>
                 </div>
             </div>
             <div id="crlContainer" style="margin-top:16px;">
-                <div style="text-align:center;padding:40px;color:var(--text-secondary);" data-i18n="crl_loading">Loading repair log...</div>
+                <div style="text-align:center;padding:40px;color:var(--text-secondary);" data-i18n="crl_loading">Loading…</div>
             </div>
         </div><!-- /panel-channel-repair -->
 
@@ -5529,7 +5291,7 @@ platforms:
                     <article class="ped-block ped-agent" data-point-edit-id="agent.card" data-ped-label="agent card">
                         <header class="ped-agent-head">
                             <span class="ped-agent-avatar" data-point-edit-id="agent.avatar" aria-hidden="true">🤖</span>
-                            <span class="ped-agent-name" data-point-edit-id="agent.name" data-i18n="ped_sb_agent_name">EClaw Agent</span>
+                            <span class="ped-agent-name" data-point-edit-id="agent.name" data-i18n="ped_sb_agent_name">EClawbot Agent</span>
                         </header>
                         <p class="ped-agent-tag" data-point-edit-id="agent.tag" data-i18n="ped_sb_agent_tag">I edit your page in place. Tell me what to change.</p>
                         <div class="ped-agent-actions" data-point-edit-id="agent.actions">
@@ -5749,7 +5511,7 @@ platforms:
     <script src="shared/nav.js"></script>
     <script src="shared/public-nav.js"></script>
     <script src="../shared/telemetry.js"></script>
-    <script src="../shared/i18n.js?v=1.2.2"></script>
+    <script src="../shared/i18n.js"></script>
     <script src="shared/footer.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>

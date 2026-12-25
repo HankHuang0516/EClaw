@@ -539,6 +539,43 @@
     return { tm: tm };
   }
 
+  // ─── What this visitor can use right now ────────────────────────────────────
+
+  function getJson(url) {
+    return fetch(url, { credentials: 'include' }).then(function (res) { return res.ok ? res.json() : null; }).catch(function () { return null; });
+  }
+
+  /** The signed-in user, or null for a visitor. */
+  function currentUser() {
+    return getJson('/api/auth/session').then(function (data) { return (data && data.authenticated && data.user) || null; });
+  }
+
+  /** True once the user has a bot to talk to. */
+  function hasBot(user) {
+    if (!user || !user.deviceId) return Promise.resolve(false);
+    return getJson('/api/entities?deviceId=' + encodeURIComponent(user.deviceId)).then(function (data) {
+      return !!data && (data.entities || []).some(function (entity) { return entity.isBound; });
+    });
+  }
+
+  /** Is there a free official bot to start with? */
+  function freeBotReady() {
+    return getJson('/api/official-borrow/free-bots').then(function (data) {
+      return !!data && (data.bots || []).length > 0;
+    });
+  }
+
+  /** Shows what is kept in <template id="free-bot-track"> while a free bot is available. */
+  function showFreeBotTrack() {
+    return freeBotReady().then(function (ready) {
+      var template = document.getElementById('free-bot-track');
+      if (!ready || !template) return false;
+      template.replaceWith(template.content);
+      if (typeof i18n !== 'undefined') i18n.apply();
+      return true;
+    });
+  }
+
   // ─── Public API ─────────────────────────────────────────────────────────────
 
   return {
@@ -547,6 +584,10 @@
     TemplateShowcase: TemplateShowcase,
     QuickWinDemo: QuickWinDemo,
     autoInit: autoInit,
+    currentUser: currentUser,
+    hasBot: hasBot,
+    freeBotReady: freeBotReady,
+    showFreeBotTrack: showFreeBotTrack,
     TEMPLATES: TEMPLATES,
     TUTORIAL_STEPS: TUTORIAL_STEPS,
     QUICK_WIN_DURATION_MS: QUICK_WIN_DURATION_MS

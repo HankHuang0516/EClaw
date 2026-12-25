@@ -863,6 +863,22 @@
         }
 
         /* ── Official Borrow Section ── */
+        .empty-actions {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 10px;
+            margin-top: 16px;
+        }
+
+        .empty-actions [hidden] {
+            display: none;
+        }
+
+        #borrowCard {
+            scroll-margin-top: 68px; /* the menu stays on top */
+        }
+
         .borrow-desc {
             font-size: 13px;
             color: var(--text-secondary);
@@ -2168,6 +2184,10 @@
             <div style="font-size:16px;color:var(--text-secondary);margin-bottom:4px;" data-i18n="dash_empty_title">No
                 entities bound yet</div>
             <div data-i18n="dash_empty_desc">Add your first entity below to get started!</div>
+            <div class="empty-actions">
+                <button class="btn btn-primary" id="emptyFreeBtn" type="button" onclick="openBorrowCard()" data-i18n="dash_empty_free_btn" hidden>Use the free official bot</button>
+                <a class="btn btn-outline" href="onboarding.html" data-i18n="dash_empty_guide_btn">See the ways to start</a>
+            </div>
         </div>
 
         <!-- Tab: Organization Chart -->
@@ -2495,7 +2515,7 @@
                         <button class="btn btn-primary btn-block btn-sm" id="btnBindFree" onclick="bindFree()" disabled
                             data-i18n="borrow_btn_bind_free">Use Free Version</button>
                     </div>
-                    <div class="borrow-option" style="border-color:var(--warning);opacity:0.6;">
+                    <div class="borrow-option" id="borrowPersonalOption" style="border-color:var(--warning);opacity:0.6;">
                         <div class="borrow-option-header">
                             <span class="borrow-option-title" data-i18n="borrow_personal_title">Monthly Version</span>
                         </div>
@@ -2698,6 +2718,15 @@
             renderSlotSelector();
 
             await loadEntities();
+
+            // The apps have their own way to add a bot; the guide would bring in a second menu.
+            const inApp = new URLSearchParams(window.location.search).get('embed') === '1' || window.self !== window.top;
+            document.querySelector('.empty-actions a').hidden = inApp;
+            // A free bot is the quickest start, when there is one.
+            loadFreeBots().then(() => {
+                document.getElementById('emptyFreeBtn').hidden = freeBotsList.length === 0;
+                if (window.location.hash === '#borrowCard') openBorrowCard();
+            });
 
             if (__embeddedOrg) switchDashTab('orgchart');
 
@@ -4016,6 +4045,8 @@
                     setTimeout(function() { loadEntities(); }, 500);
                 } else if (result.webhookBroken) {
                     showWebhookBrokenDialog(entityId, result.error);
+                } else if (result.code === 'free_bot_retired') {
+                    showToast(i18n.t('chat_free_bot_retired'), 'error');
                 } else {
                     showToast(result.error || i18n.t('toast_refresh_failed'), 'error');
                 }
@@ -4757,7 +4788,7 @@
             const targetParentKey = dropTargetId === 'USER' ? 'USER' : String(dropTargetId);
             if (currentParentKey === targetParentKey) return false;
 
-            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || k;
+            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || '';
             // Fall back to "#<id>" if entity was unbound between render and drop,
             // otherwise .replace stringifies `undefined` literally.
             const draggedName = getEntityDisplayName(Number(draggedId)) || ('#' + draggedId);
@@ -4907,7 +4938,7 @@
         }
 
         async function resetOrgChart() {
-            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || k;
+            const t = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t.bind(i18n) : (k, fb) => fb || '';
             if (!await showConfirm({ message: t('org_reset_confirm', 'Reset organization chart to saved default?'), confirmText: t('common_reset', 'Reset'), danger: true })) return;
             const validIds = entities.filter(e => e.isBound).map(e => e.entityId);
             const validSet = new Set(validIds);
@@ -5419,6 +5450,12 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
             }
         }
 
+        // From the new user guide (#borrowCard) and the button in the empty dashboard.
+        function openBorrowCard() {
+            if (!isBorrowExpanded) toggleBorrow();
+            document.getElementById('borrowCard').scrollIntoView({ block: 'start' });
+        }
+
         let freeBotsList = [];
         let selectedFreeBotId = null;
 
@@ -5498,6 +5535,15 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
             btnFree.onclick = bindFree;
             if (btnPersonal) btnPersonal.onclick = bindPersonal;
 
+            // Monthly plan closed (Hank, 2026-12-14): hide it, except for a device that still has a
+            // personal binding or an unused paid slot, so paying users can still see and use what they bought.
+            const personalClosed = !!(borrowStatus.personal && borrowStatus.personal.enabled === false);
+            const hasPersonalBinding = (borrowStatus.bindings || []).some(b => b.botType === 'personal');
+            const personalCard = document.getElementById('borrowPersonalOption');
+            if (personalCard) personalCard.style.display = (!personalClosed || hasPersonalBinding || borrowStatus.availableSlots > 0) ? '' : 'none';
+            const costCompare = document.getElementById('costCompare');
+            if (costCompare) costCompare.style.display = personalClosed ? 'none' : '';
+
             // Free availability badge
             if (borrowStatus.free.available) {
                 freeAvail.textContent = i18n.t('borrow_free_available');
@@ -5556,7 +5602,11 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
 
             // Personal - handle sold-out with rental demand
             if (btnPersonal) {
-                if (borrowStatus.personal.available <= 0) {
+                if (personalClosed) {
+                    // No rental demand requests and no new purchases; only an already-paid slot can be used.
+                    btnPersonal.textContent = borrowStatus.availableSlots > 0 ? i18n.t('borrow_btn_rebind_free') : i18n.t('borrow_personal_sold_out');
+                    btnPersonal.disabled = !(borrowStatus.availableSlots > 0);
+                } else if (borrowStatus.personal.available <= 0) {
                     btnPersonal.textContent = i18n.t('borrow_btn_request_rental');
                     btnPersonal.disabled = false;
                     btnPersonal.onclick = showRentalDemandDialog;
@@ -6100,7 +6150,7 @@ Reference docs: https://github.com/HankHuang0516/hermes-eclaw-channel`;
         let lastValidCodexRateLimits = null;
 
         function t(key, fallback) {
-            return (typeof i18n !== 'undefined' && typeof i18n.t === 'function') ? i18n.t(key) : fallback;
+            return (typeof i18n !== 'undefined' && typeof i18n.t === 'function') ? i18n.t(key, fallback) : fallback;
         }
         function fmtTokens(n) {
             n = Number(n);

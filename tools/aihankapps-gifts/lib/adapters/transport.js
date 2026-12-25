@@ -1,0 +1,86 @@
+'use strict';
+
+// Delivery runs inside the game's own container (`railway ssh`), using the game's own mail
+// code, database connection and configuration. This tool never reads a game's secrets or
+// database URL; it only receives the one-line JSON result the script prints.
+const { spawnSync } = require('child_process');
+
+const RESULT_MARK = 'GIFT_RESULT ';
+
+// Wraps a Node script so it runs from the game's application directory. GIFT_APP_DIR lets a
+// rehearsal point at a local copy of the game server.
+function shellFor(nodeScript, appDirs) {
+  if (appDirs.some(dir => !/^\/[\w./-]*$/.test(dir))) throw new Error('invalid_app_dir');
+  return [
+    'set -e',
+    `for d in "\${GIFT_APP_DIR:-}" ${appDirs.join(' ')}; do`,
+    '  if [ -n "$d" ] && [ -d "$d" ]; then cd "$d"; break; fi',
+    'done',
+    // A remote shell may not have the image's Node on PATH; borrow it from the running server.
+    'if ! command -v node >/dev/null 2>&1; then',
+    '  for exe in /proc/[0-9]*/exe; do',
+    '    target=$(readlink "$exe" 2>/dev/null || true)',
+    '    case "$target" in */node) PATH="$PATH:${target%/node}"; break ;; esac',
+    '  done',
+    'fi',
+    "node --input-type=commonjs - <<'GIFT_NODE_SCRIPT'",
+    nodeScript,
+    'GIFT_NODE_SCRIPT',
+    ''
+  ].join('\n');
+}
+
+// base64 keeps the script intact through the remote shell, whatever quotes it contains.
+function encode(script) {
+  return `echo ${Buffer.from(script, 'utf8').toString('base64')} | base64 -d | sh`;
+}
+
+function finish(result) {
+  const stdout = result.stdout || '';
+  const line = stdout.split(/\r?\n/).filter(text => text.startsWith(RESULT_MARK)).pop();
+  let value = null;
+  if (line) {
+    try { value = JSON.parse(line.slice(RESULT_MARK.length)); } catch (_error) { value = null; }
+  }
+  return {
+    value,
+    exitCode: result.status,
+    // Shown only when no result line came back, to explain why.
+    detail: value ? null : [result.error ? String(result.error.message) : '', result.stderr || '', stdout].join('\n').trim().slice(-600)
+  };
+}
+
+// Some services sleep when idle (Railway "Sleep when idle", turned on for the game servers on 2026-12-04 to cut cost),
+// and a sleeping service refuses `railway ssh`. A target with `wakeUrl` (the service's public health check) is woken
+// first with plain GETs until it answers; if the shell still finds it asleep, it is woken again and tried once more.
+const SLEEPING = /serverless \(sleeping\)|scaled to zero|application is not running or in a unexpected state/i;
+const WAKE_UA = 'aihankapps-wake';
+const pauseMs = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
+function wake(url, { spawn = spawnSync, pause = pauseMs, tries = 6 } = {}) {
+  if (!/^https:\/\/[\w.-]+(\/[\w./-]*)?$/.test(url)) throw new Error('invalid_wake_url');
+  for (let i = 0; i < tries; i += 1) {
+    if (i) pause(5000);
+    const done = spawn('curl', ['-fsS', '-m', '30', '-o', '/dev/null', '-A', WAKE_UA, url], { encoding: 'utf8', timeout: 35000 });
+    if (done.status === 0) return true;
+  }
+  return false;
+}
+
+function runRailway(target, script, { spawn = spawnSync, timeoutMs = 180000, pause = pauseMs } = {}) {
+  const ssh = () => finish(spawn('railway', ['ssh', '-p', target.projectId, '-e', target.environment, '-s', target.service, encode(script)],
+    { encoding: 'utf8', timeout: timeoutMs }));
+  if (!target.wakeUrl) return ssh();
+  wake(target.wakeUrl, { spawn, pause });
+  const first = ssh();
+  if (first.value || !SLEEPING.test(first.detail || '')) return first;
+  pause(10000);
+  wake(target.wakeUrl, { spawn, pause });
+  return ssh();
+}
+
+function runLocal(script, { env = {}, spawn = spawnSync, timeoutMs = 180000 } = {}) {
+  return finish(spawn('sh', ['-c', script], { encoding: 'utf8', timeout: timeoutMs, env: { ...process.env, ...env } }));
+}
+
+module.exports = { RESULT_MARK, SLEEPING, WAKE_UA, shellFor, encode, finish, wake, runRailway, runLocal };

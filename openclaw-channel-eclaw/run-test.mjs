@@ -116,7 +116,7 @@ async function main() {
   // 6. Cleanup
   console.log('\n[6] Cleanup...');
   const unrData = await del('/api/channel/register', {
-    channel_api_key: API_KEY, channel_api_secret: API_SECRET,
+    channel_api_key: API_KEY, channel_api_secret: API_SECRET, callback_token: CALLBACK_TOKEN,
   });
   log('Unregister', unrData);
 

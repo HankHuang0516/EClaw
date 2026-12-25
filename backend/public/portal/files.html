@@ -830,8 +830,8 @@
         let oldestTimestamp = null;
 
         function tr(key, fallback) {
-            const value = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t(key) : key;
-            return value && value !== key ? value : (fallback || key);
+            const value = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t(key) : '';
+            return value && value !== key ? value : (fallback || '');
         }
 
         function renderFileThumbErrorHtml() {

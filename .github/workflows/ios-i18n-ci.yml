@@ -4,8 +4,9 @@ name: iOS App i18n Validation
 # consistent keys — no missing or orphaned entries.
 
 on:
+  # 12/24：以前每個分支推送和開 PR 各跑一次（雙倍），排隊 20 分鐘讓總檢查逾時；分支改由 PR 那次驗，推送只驗 main
   push:
-    branches: ['**']
+    branches: [main]
     paths:
       - 'ios-app/i18n/**'
       - '.github/workflows/ios-i18n-ci.yml'
@@ -14,6 +15,11 @@ on:
     paths:
       - 'ios-app/i18n/**'
       - '.github/workflows/ios-i18n-ci.yml'
+
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
 
 jobs:
   ios-i18n:

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { nearestSeries, filterReviews, loadCommunityReviews, automaticGranularity, chartFrame, pointMarkerVisible } from '../reports/report-view.mjs';
+import { nearestSeries, filterReviews, loadCommunityReviews, loadCommunityWithRetry, COMMUNITY_RETRY_DELAYS, visibleCommunityComments, HIDDEN_COMMUNITY_COMMENTS, automaticGranularity, chartFrame, pointMarkerVisible } from '../reports/report-view.mjs';
 import { normalizedReviews, mergeReviewItems } from './report-reviews.mjs';
 
 test('isolated real points remain visible in cumulative quarter/year views without synthetic gap markers', () => {
@@ -87,4 +87,45 @@ test('store normalization allowlists public text and keeps real rating/date', ()
   const apple = normalizedReviews({ data: [{ id: 'a', attributes: { reviewerNickname: 'B', body: 'nice', rating: 5, createdDate: '2026-09-01T00:00:00Z' } }] }, 'apple', 'one');
   assert.equal(apple[0].rating, 5);
   assert.equal(mergeReviewItems([...google, ...apple, { ...google[0], body: 'updated' }]).find(row => row.id === 'r').body, 'updated');
+});
+const comment = (appId, id) => ({ appId, id, platform: 'community', body: `${appId}-${id}`, rating: null });
+test('a server restart is ridden out by automatic retries that probe one APP before asking for the rest', async () => {
+  const calls = [], waits = [], states = [];
+  let round = 0;
+  const load = async ids => {
+    calls.push([...ids]); round++;
+    if (round <= 3) return { items: [], failures: ids, partial: [], totals: {} };
+    return { items: ids.map(id => comment(id, '1')), failures: [], partial: [], totals: Object.fromEntries(ids.map(id => [id, 1])) };
+  };
+  const result = await loadCommunityWithRetry(['a', 'b', 'c'], { load, wait: async ms => { waits.push(ms); }, onUpdate: state => states.push(state) });
+  assert.deepEqual(calls.map(ids => ids.length), [3, 1, 1, 1, 2]);
+  assert.deepEqual(waits, COMMUNITY_RETRY_DELAYS.slice(0, 3));
+  assert.deepEqual(result.items.map(item => item.appId).sort(), ['a', 'b', 'c']);
+  assert.deepEqual(result.failures, []); assert.equal(result.retrying, false);
+  assert.ok(states.slice(0, -1).every(state => state.retrying));
+});
+test('retries stop eventually, keep comments that were already read and can resume later without duplicates', async () => {
+  let up = false;
+  const load = async ids => up
+    ? { items: ids.flatMap(id => [comment(id, '1'), comment(id, '2')]), failures: [], partial: [], totals: {} }
+    : { items: ids.includes('a') ? [comment('a', '1')] : [], failures: ids.filter(id => id !== 'a'), partial: [], totals: {} };
+  const waits = [];
+  const wait = async ms => { waits.push(ms); };
+  const stopped = await loadCommunityWithRetry(['a', 'b'], { load, wait });
+  assert.equal(waits.length, COMMUNITY_RETRY_DELAYS.length);
+  assert.ok(Math.max(...COMMUNITY_RETRY_DELAYS) <= 30000);
+  assert.deepEqual(stopped.failures, ['b']); assert.equal(stopped.retrying, false); assert.equal(stopped.items.length, 1);
+  up = true;
+  const resumed = await loadCommunityWithRetry(['a', 'b'], { load, wait, previous: stopped });
+  assert.deepEqual(resumed.failures, []);
+  assert.deepEqual(resumed.items.map(item => `${item.appId}:${item.id}`).sort(), ['a:1', 'b:1', 'b:2']);
+});
+test('a loader that throws counts as unread, never as zero comments', async () => {
+  const result = await loadCommunityWithRetry(['a'], { load: async () => { throw new Error('offline'); }, wait: async () => {} });
+  assert.deepEqual(result.failures, ['a']); assert.equal(result.totals.a, undefined);
+});
+test('comments hidden from this page are matched by APP and comment id and always carry a reason', () => {
+  const rows = [comment('summit-battle', '1'), comment('summit-battle', '2'), comment('stray-map', '1')];
+  assert.deepEqual(visibleCommunityComments(rows).map(item => `${item.appId}:${item.id}`), ['summit-battle:2', 'stray-map:1']);
+  for (const [key, reason] of Object.entries(HIDDEN_COMMUNITY_COMMENTS)) { assert.match(key, /^[a-z0-9.-]+:\d+$/); assert.match(reason, /^\d{4}-\d{2}-\d{2} .{6,}/); }
 });

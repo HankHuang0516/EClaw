@@ -4,7 +4,7 @@
  *
  * Card: card_eda0e8f889c677f8d468a8b5
  */
-const mapper = require('../../public/arena/exam-stage-mapper');
+const mapper = require('../../public/shared/exam-stage-mapper');
 
 describe('arena exam stage mapper', () => {
     test('exposes the 5 emotion ids referenced by the CSS keyframes', () => {
@@ -91,5 +91,28 @@ describe('arena exam stage mapper', () => {
         // Exam completes
         state.emotion = mapper.mapEvent({ event: 'exam_complete', totalScore: 110, maxScore: 147 }, state) || state.emotion;
         expect(state.emotion).toBe('proud');
+    });
+});
+
+describe('exam page can load its scripts', () => {
+    // Only /shared, /portal, /assets ... are served as files. Under /arena the server answers
+    // with page routes, so <script src="/arena/exam-stage-mapper.js"> was a 404 and the
+    // companion never changed its face.
+    const fs = require('fs');
+    const path = require('path');
+    const PUB = path.join(__dirname, '../../public');
+
+    test.each(['arena/index.html', 'arena/exam.html'])('%s only uses scripts from served folders', page => {
+        const html = fs.readFileSync(path.join(PUB, page), 'utf8');
+        const local = [...html.matchAll(/<script src="(\/[^"?]+)/g)].map(m => m[1]).filter(src => src !== '/socket.io/socket.io.js');
+        expect(local).toContain('/shared/arena-comments.js');
+        for (const src of local) {
+            expect(src).toMatch(/^\/(shared|portal|js|assets)\//);
+            expect(fs.existsSync(path.join(PUB, src))).toBe(true);
+        }
+    });
+
+    test('the exam page loads the mapper', () => {
+        expect(fs.readFileSync(path.join(PUB, 'arena/exam.html'), 'utf8')).toContain('<script src="/shared/exam-stage-mapper.js"></script>');
     });
 });

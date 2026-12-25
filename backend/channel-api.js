@@ -32,6 +32,13 @@ const {
 } = require('./channel-backpressure');
 const { recordDeliveryReceipt } = require('./delivery-receipts');
 
+// DELETE /register without callback_token (plugins that predate the token
+// check) is ignored when the callback was registered within this window: it is
+// almost always the old session's shutdown arriving after the new session's
+// POST /register. A real shutdown this soon after registering only leaves a
+// dead callback, which the next registration replaces.
+const LEGACY_UNREGISTER_GRACE_MS = 30_000;
+
 // ── SSRF protection: reject private/internal callback URLs ──
 function isPrivateIp(ip) {
     if (!ip) return false;
@@ -435,7 +442,32 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
 
             if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] /register callback_url=${callback_url}`, { deviceId: account.device_id });
 
-            await db.updateChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+            // refresh:true is the plugin's periodic re-registration: it fills an
+            // empty callback or renews its own, but never takes the callback
+            // from another session (see db.refreshChannelCallback).
+            const refresh = req.body.refresh === true;
+            let healed = false;
+            if (refresh && (typeof callback_token !== 'string' || callback_token === '')) {
+                return res.status(400).json({ success: false, message: 'refresh requires callback_token' });
+            }
+            if (refresh) {
+                const result = await db.refreshChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+                if (!result.ok) {
+                    return res.status(500).json({ success: false, message: 'Internal error' });
+                }
+                if (!result.registered) {
+                    return res.json({
+                        success: true,
+                        registered: false,
+                        reason: 'claimed_by_other_session',
+                        deviceId: account.device_id,
+                        accountId: account.id
+                    });
+                }
+                healed = result.healed;
+            } else {
+                await db.updateChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+            }
 
             // E2EE awareness (Issue #212): persist channel encryption capability
             if (e2ee_capable !== undefined) {
@@ -474,10 +506,16 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             const entitySummary = entities.map(e => `${e.entityId}(bound=${e.isBound},mine=${e.boundToThisAccount})`).join(', ');
             if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] /register OK, entities: ${entitySummary}`, { deviceId: account.device_id });
 
-            serverLog('info', 'channel', `Callback registered: ${callback_url}`, { deviceId: account.device_id });
+            // A refresh that only renewed this session's own callback is routine; don't log it.
+            if (!refresh) {
+                serverLog('info', 'channel', `Callback registered: ${callback_url}`, { deviceId: account.device_id });
+            } else if (healed) {
+                serverLog('info', 'channel', `Callback restored by refresh: ${callback_url}`, { deviceId: account.device_id });
+            }
 
             res.json({
                 success: true,
+                registered: true,
                 deviceId: account.device_id,
                 accountId: account.id,
                 entities,
@@ -491,16 +529,39 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
 
     // ============================================
     // DELETE /register — Plugin unregisters callback
+    // Clears only the caller's own registration: with callback_token, the
+    // stored token must match; without it, see LEGACY_UNREGISTER_GRACE_MS.
+    // A stale request gets 200 with cleared:false so plugins don't retry it.
     // ============================================
     router.delete('/register', async (req, res) => {
         try {
             const account = await channelAuth(req, res);
             if (!account) return;
 
-            await db.clearChannelCallback(account.channel_api_key);
-            serverLog('info', 'channel', `Callback unregistered`, { deviceId: account.device_id });
+            // Omitted (or null) means an older plugin; anything else must be a
+            // real token, so a malformed one cannot fall into the legacy path.
+            const rawToken = req.body.callback_token;
+            if (rawToken !== undefined && rawToken !== null && (typeof rawToken !== 'string' || rawToken === '')) {
+                return res.status(400).json({ success: false, message: 'callback_token must be a non-empty string' });
+            }
+            const callbackToken = rawToken || null;
+            const result = await db.clearChannelCallbackIfCurrent(account.channel_api_key, {
+                callbackToken,
+                minAgeMs: LEGACY_UNREGISTER_GRACE_MS
+            });
+            if (!result.ok) {
+                return res.status(500).json({ success: false, message: 'Internal error' });
+            }
 
-            res.json({ success: true });
+            if (result.cleared) {
+                serverLog('info', 'channel', `Callback unregistered`, { deviceId: account.device_id });
+                return res.json({ success: true, cleared: true });
+            }
+
+            // Nothing cleared: the callback belongs to a newer session, was
+            // registered moments ago (no token sent), or was already empty.
+            serverLog('info', 'channel', `Callback unregister ignored (${callbackToken ? 'token does not match' : 'no token; registered recently'} or already empty)`, { deviceId: account.device_id });
+            res.json({ success: true, cleared: false, reason: 'not_current' });
         } catch (err) {
             console.error('[Channel] Unregister error:', err.message);
             res.status(500).json({ success: false, message: 'Internal error' });

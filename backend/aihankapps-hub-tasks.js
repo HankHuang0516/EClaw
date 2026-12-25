@@ -1,0 +1,1432 @@
+'use strict';
+
+const express = require('express');
+const mailbox = require('./aihankapps-hub-mailbox');
+
+const TASK_TABLE = 'aihankapps_hub_tasks';
+const EVENT_TABLE = 'aihankapps_hub_task_events';
+const ATTACHMENT_TABLE = 'aihankapps_hub_task_attachments';
+const { ARCHIVE_SCHEMA, readArchived } = require('./hub-attachment-archive');
+const video = require('./hub-task-video');
+// Slots (2026-12-17, Hank asked to relax 「名額卡住」): a Muse's slot only counts cards it has in hand —
+// claimed, or coding with itself as the coder. Reviewing, verifying, blocked and Dot-coding cards wait on
+// someone else and no longer hold the slot. Each lane (code, ops/other, verify) has one slot, checked when
+// claiming new work under a per-Muse advisory lock. Returned work (reopen, fix, unblock) is always accepted.
+// The old unique indexes (one active card per Muse, one coding card per coder) are dropped; only Dot keeps
+// a database-enforced single coding card. Rolling back to older code re-creates the old indexes and fails
+// while any Muse holds two active cards: move the extras out of the active states before rolling back.
+const MUSE_INDEX = 'aihankapps_hub_tasks_one_muse';
+const MUSE_MAIN_INDEX = 'aihankapps_hub_tasks_one_muse_main';
+const CODER_INDEX = 'aihankapps_hub_tasks_one_coder';
+const DOT_CODER_INDEX = 'aihankapps_hub_tasks_one_dot_coder';
+const ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024; // stored size cap, checked after WebP conversion (#476)
+const ATTACHMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024; // raw upload cap before conversion
+const ATTACHMENT_MAX_COUNT = 60;
+// 12/23 看板 #371 (hourly screenshot card, asked for by the owner): 60 pictures filled up in 4 days and uploads failed.
+// Pictures already moved to Flickr take no database space, so only the ones still in the database count; a
+// routine card uploads every hour for 3 days before they move, so it gets a higher count. Total bytes stay capped.
+const ATTACHMENT_ROUTINE_MAX_COUNT = 150;
+const ATTACHMENT_MAX_TOTAL_BYTES = 40 * 1024 * 1024; // per-card total cap (看板 #97)
+const ATTACHMENT_TYPES = {
+    'image/png': ['.png'],
+    'image/jpeg': ['.jpg', '.jpeg'],
+    'image/webp': ['.webp'],
+};
+const STATUSES = ['open', 'claimed', 'coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'accepted', 'blocked', 'cancelled'];
+const KINDS = ['code', 'ops', 'verify', 'other'];
+const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+const DEFAULT_PRIORITY = 'P2';
+const ACTIVE = ['claimed', 'coding', 'reviewing', 'verifying', 'blocked'];
+const HANDS_ON = ['claimed', 'coding'];
+const laneOf = kind => (kind === 'verify' ? 'verify' : kind === 'code' ? 'code' : 'ops');
+const TERMINAL = ['accepted', 'cancelled'];
+const TEXT_MAX = 8 * 1024;
+const STALE_MS = 6 * 60 * 60 * 1000;
+const sqlList = values => values.map(value => "'" + value + "'").join(', ');
+const SCHEMA = [
+    `CREATE TABLE IF NOT EXISTS ${TASK_TABLE} (
+        id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, requirements TEXT NOT NULL, acceptance TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN (${sqlList(KINDS)})), repo TEXT,
+        status TEXT NOT NULL CHECK (status IN (${sqlList(STATUSES)})),
+        claimed_by TEXT, coder TEXT CHECK (coder IS NULL OR coder = 'dot' OR coder ~ '^muse-[0-9]+$'),
+        reviewer TEXT CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$'),
+        pr_urls TEXT[] NOT NULL DEFAULT '{}', merge_sha TEXT, evidence TEXT,
+        blocked_from TEXT, blocked_by TEXT, submitted_by TEXT, submitted_coder TEXT, created_by TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    // A constant default fills existing P1 rows without touching their timestamps or event history.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS priority TEXT NOT NULL DEFAULT '${DEFAULT_PRIORITY}'
+        CHECK (priority IN (${sqlList(PRIORITIES)}))`,
+    // #62: a muse may be the designated coder, reviewed by another muse. Widen the old
+    // coder='dot' check and add reviewer; both steps are rerun-safe on existing data.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS reviewer TEXT
+        CHECK (reviewer IS NULL OR reviewer ~ '^muse-[0-9]+$')`,
+    // #92 Dot 必修: who submitted this round for acceptance, kept apart from claimed_by/coder so a
+    // role reassign in awaiting_acceptance cannot erase the self-acceptance guard's identity.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_by TEXT`,
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS submitted_coder TEXT`,
+    // 12/18 急件 938: a long-running routine card (例行：每 2 小時巡社團、每天 10:05 排程) stays claimed
+    // forever, so it must not hold the Muse's lane slot; the seat holder marks it with PATCH { routine }.
+    `ALTER TABLE ${TASK_TABLE} ADD COLUMN IF NOT EXISTS routine BOOLEAN NOT NULL DEFAULT false`,
+    `ALTER TABLE ${TASK_TABLE} DROP CONSTRAINT IF EXISTS ${TASK_TABLE}_coder_check`,
+    `DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${TASK_TABLE}_coder_roles_check') THEN
+            ALTER TABLE ${TASK_TABLE} ADD CONSTRAINT ${TASK_TABLE}_coder_roles_check
+                CHECK (coder IS NULL OR coder = 'dot' OR coder ~ '^muse-[0-9]+$');
+        END IF;
+    END $$`,
+    `DROP INDEX IF EXISTS ${MUSE_INDEX}`,
+    `DROP INDEX IF EXISTS ${MUSE_MAIN_INDEX}`,
+    `DROP INDEX IF EXISTS ${CODER_INDEX}`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${DOT_CODER_INDEX} ON ${TASK_TABLE} (coder)
+        WHERE status = 'coding' AND coder = 'dot'`,
+    `CREATE TABLE IF NOT EXISTS ${EVENT_TABLE} (
+        id BIGSERIAL PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES ${TASK_TABLE}(id),
+        actor TEXT NOT NULL, from_status TEXT, to_status TEXT NOT NULL, note TEXT,
+        at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_events_task ON ${EVENT_TABLE} (task_id, id DESC)`,
+    `CREATE OR REPLACE FUNCTION aihankapps_hub_preserve_task_events() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Task events are append-only'; END;
+    $$`,
+    `DROP TRIGGER IF EXISTS aihankapps_hub_preserve_task_events ON ${EVENT_TABLE}`,
+    `CREATE TRIGGER aihankapps_hub_preserve_task_events BEFORE UPDATE OR DELETE OR TRUNCATE ON ${EVENT_TABLE}
+        FOR EACH STATEMENT EXECUTE FUNCTION aihankapps_hub_preserve_task_events()`,
+    // Card screenshots live in the hub database itself: no new storage key, and the bytes are only
+    // ever served back with the fixed image Content-Type recorded after the magic-bytes check.
+    `CREATE TABLE IF NOT EXISTS ${ATTACHMENT_TABLE} (
+        id BIGSERIAL PRIMARY KEY, task_id BIGINT NOT NULL REFERENCES ${TASK_TABLE}(id),
+        filename TEXT NOT NULL, mime TEXT NOT NULL CHECK (mime IN (${sqlList(Object.keys(ATTACHMENT_TYPES))})),
+        size INT NOT NULL CHECK (size > 0 AND size <= ${ATTACHMENT_MAX_BYTES}),
+        data BYTEA NOT NULL, uploaded_by TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`,
+    `CREATE INDEX IF NOT EXISTS aihankapps_hub_task_attachments_task ON ${ATTACHMENT_TABLE} (task_id, id)`,
+    // Pictures older than 3 days live on Flickr; the row keeps the link (hub-attachment-archive.js).
+    ...ARCHIVE_SCHEMA,
+    // Routine cards also take finished clips (hub-task-video.js).
+    ...video.VIDEO_SCHEMA(`mime IN (${sqlList(Object.keys(ATTACHMENT_TYPES))}) AND size <= ${ATTACHMENT_MAX_BYTES}`),
+];
+
+const isMuse = actor => mailbox.MUSE_IDS.includes(actor);
+const secretPattern = /(?:\bsk-|\bghp_|\bgithub_pat_|\bwmcp_)[A-Za-z0-9_-]+|\bBearer\s+[A-Za-z0-9._~+\/-]{12,}/i;
+const bareEvidenceHash = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+function looksLikeSecret(value) {
+    // Explicit credential markers win even if the token that follows looks like a hash.
+    return secretPattern.test(value) || (value.match(/[A-Za-z0-9]{32,}/g) || [])
+        .some(token => !bareEvidenceHash.test(token));
+}
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+const taskErrors = new Map(Object.entries({
+    TASK_UNAUTHORIZED: 401, TASK_FORBIDDEN: 403, TASK_NOT_FOUND: 404, TASK_METHOD: 405,
+    TASK_TAKEN: 409, TASK_LIMIT: 409, CODER_BUSY: 409, TASK_TRANSITION: 409,
+    TASK_SHAPE: 400, TASK_SECRET: 400, TASK_TEXT_LIMIT: 400, TASK_MAILBOX_BUSY: 503,
+    TASK_ATTACHMENT_TYPE: 400, TASK_ATTACHMENT_SIZE: 413, TASK_ATTACHMENT_LIMIT: 409,
+    TASK_ATTACHMENT_EXPIRED: 410, TASK_ATTACHMENT_UNAVAILABLE: 502,
+    TASK_VIDEO_ROUTINE_ONLY: 409, TASK_VIDEO_DUPLICATE: 409, TASK_ATTACHMENT_BUSY: 503,
+}));
+function fail(code, detail) {
+    throw Object.assign(new Error(code), { code, status: taskErrors.get(code), detail });
+}
+// #103: shape errors name the offending fields and the allowed shape, without echoing values.
+function shape(body, names) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        fail('TASK_SHAPE', { reason: 'body_must_be_object', actualType: Array.isArray(body) ? 'array' : typeof body,
+            allowedFields: names, example: Object.fromEntries(names.map(name => [name, '…'])) });
+    }
+    const extraFields = Object.keys(body).filter(key => !names.includes(key));
+    if (extraFields.length) {
+        fail('TASK_SHAPE', { reason: 'extra_fields', extraFields, allowedFields: names,
+            example: Object.fromEntries(names.map(name => [name, '…'])) });
+    }
+}
+function allowedTransitions(task) {
+    const byStatus = {
+        open: ['claimed', 'blocked', 'cancelled'],
+        claimed: ['coding', 'reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        coding: ['reviewing', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        reviewing: ['coding', 'verifying', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        // 12/19 escalate-1309: a non-code card goes back to its executor as claimed (#141), not coding — the 409
+        // used to list coding here, so checkers (muse-18, muse-25) kept retrying coding.
+        verifying: [task.kind === 'code' ? 'coding' : 'claimed', 'awaiting_acceptance', 'blocked', 'cancelled'],
+        awaiting_acceptance: ['accepted', 'coding', 'verifying', 'reopened', 'blocked', 'cancelled'],
+        blocked: [task.blocked_from, 'cancelled'].filter(Boolean),
+        accepted: [], cancelled: [],
+    };
+    return byStatus[task.status] || [];
+}
+// #103: every 409 says where the card is, where it was headed, why it was refused, what is
+// missing (with an example shape), who can move it next, and which transitions are allowed.
+function transitionDetail(task, to, reason, holder = null, extra = {}) {
+    return { currentStatus: task.status, targetStatus: to, reason,
+        waitingFor: waitingFor(task, holder), allowedTransitions: allowedTransitions(task), ...extra };
+}
+function safeText(value, { required = false, max = TEXT_MAX, field = null } = {}) {
+    if ((value === undefined || value === null) && !required) return null;
+    if (typeof value !== 'string') {
+        fail('TASK_SHAPE', { reason: value == null ? 'missing_field' : 'wrong_type', field,
+            actualType: value === null ? 'null' : typeof value, example: { [field || 'text']: '…' } });
+    }
+    const control = CONTROL.exec(value);
+    if (control) {
+        fail('TASK_SHAPE', { reason: 'control_character', field, position: control.index,
+            category: 'U+' + control[0].codePointAt(0).toString(16).toUpperCase().padStart(4, '0') });
+    }
+    if (looksLikeSecret(value)) fail('TASK_SECRET');
+    const bytes = Buffer.byteLength(value, 'utf8');
+    if (bytes > max) fail('TASK_TEXT_LIMIT', { reason: 'text_too_long', field, length: value.length, bytes, maxBytes: max });
+    const trimmed = value.trim();
+    if (required && !trimmed) fail('TASK_SHAPE', { reason: 'missing_field', field, example: { [field || 'text']: '…' } });
+    return trimmed || null;
+}
+function safePrUrl(value) {
+    const url = safeText(value, { max: 500 });
+    if (url && !/^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/pull\/[1-9]\d*\/?$/i.test(url)) {
+        fail('TASK_SHAPE', { reason: 'invalid_pr_url', field: 'prUrl',
+            example: { prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' } });
+    }
+    // One canonical shape (no trailing slash) so re-sending the same PR dedupes (#135).
+    return url ? url.replace(/\/$/, '') : url;
+}
+function prUrlRepo(url) {
+    const match = /^https:\/\/github\.com\/([a-z\d_.-]+\/[a-z\d_.-]+)\/pull\/[1-9]\d*$/i.exec(url || '');
+    return match ? match[1] : null;
+}
+// 12/18 escalate-1158: a kids-app card (repo chinesewords-web) also needs its EClaw PR (sitemap, deploy folder);
+// attaching it was refused 400 pr_repo_mismatch, so the console's title autolink kept failing and the patrol kept
+// listing it. A PR from another repo of the same owner is part of the same work; another owner is still a mistake.
+function prRepoAllowed(prUrl, taskRepo) {
+    if (!taskRepo) return true;
+    const pr = String(prUrlRepo(prUrl) || '').toLowerCase(), want = String(taskRepo).trim().toLowerCase();
+    return pr === want || (pr.split('/')[0] !== '' && pr.split('/')[0] === want.split('/')[0]);
+}
+// #62 roles: explicit coder/reviewer fields win; otherwise the requirements first line may say
+// 「寫：muse-N｜審：muse-M」 (parenthetical notes after each id are allowed). Unspecified keeps the
+// old behaviour: coder resolves to dot at claimed→coding and the assignee reviews.
+// 12/19 escalate-1309: UI cards put 「照共用設計手冊」 on the first line (design handbook rule), which pushed
+// 「寫：muse-2｜驗：muse-10」 to line 2 — #229 was stored with no reviewer, so the verifier's E2E pass 409'd twice.
+// Roles are read from the first three lines; the first line that names a role wins.
+const ROLE_LINES = 3;
+function parseRoles(requirements) {
+    const lines = String(requirements || '').split('\n', ROLE_LINES);
+    const find = re => { for (const line of lines) { const m = re.exec(line); if (m) return m[1]; } return undefined; };
+    // 12/17 merge-then-E2E: 「驗：muse-M」 names the same role as 「審：」 — the agent who tests it after the merge.
+    // #141: non-code cards name the same role 「核對：muse-M」 (e.g. 「執行：muse-8｜核對：muse-13」);
+    // the executor is whoever claims the card, so 執行 is not stored as coder.
+    return { coder: find(/(?:^|[｜|])\s*寫：\s*(dot|muse-\d+)/), reviewer: find(/(?:^|[｜|])\s*(?:審|驗|核對)：\s*(muse-\d+)/) };
+}
+// 12/19 急件 1557：改派只改欄位，需求前三行的「寫：／驗：／指定：」還是舊人（需求建卡後改不了），巡檢、muse、值班照文字
+//   讀到舊人——#302 改派 muse-24 後，巡檢照「指定：muse-10」報「指定給用量用完的人」55 分鐘，值班也沒辦法消掉。
+//   → 改派時把前三行裡的角色同步改寫成欄位現在的人：只換 muse 代號，其他字不動；非程式卡沒有指定的人就在第一行前面補上。
+const EXECUTOR_RE = /((?:^|[｜|])\s*(?:指定|執行)[：:]\s*)(muse-\d+)/;
+function namedExecutor(requirements) {
+    for (const line of String(requirements || '').split('\n', ROLE_LINES)) { const m = EXECUTOR_RE.exec(line); if (m) return m[2]; }
+    return null;
+}
+function syncRoleLines(requirements, { coder, reviewer, executor }) {
+    const lines = String(requirements || '').split('\n');
+    const n = Math.min(ROLE_LINES, lines.length);
+    const swap = (line, re, who) => (who ? line.replace(re, (m, pre) => pre + who) : line);
+    let hasExecutor = false;
+    for (let i = 0; i < n; i++) {
+        let line = swap(lines[i], /((?:^|[｜|])\s*寫[：:]\s*)(?:dot|muse-\d+)/, coder);
+        line = swap(line, /((?:^|[｜|])\s*(?:審|驗|核對)[：:]\s*)muse-\d+/, reviewer);
+        if (EXECUTOR_RE.test(line)) hasExecutor = true;
+        lines[i] = swap(line, EXECUTOR_RE, executor);
+    }
+    if (executor && !hasExecutor) lines[0] = `指定：${executor}｜${lines[0]}`;
+    return lines.join('\n');
+}
+// Cards created before the line-2 fix kept reviewer null although the requirements name one: read it from there
+// (never the writer), and the next transition stores it, so the card heals itself.
+function withNamedRoles(task) {
+    if (!task || task.reviewer) return task;
+    const named = parseRoles(task.requirements).reviewer;
+    return named && named !== task.coder ? { ...task, reviewer: named } : task;
+}
+function newTask(actor, body, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, ['title', 'requirements', 'acceptance', 'kind', 'repo', 'priority', 'coder', 'reviewer']);
+    const priority = body.priority === undefined ? DEFAULT_PRIORITY : body.priority;
+    if (!KINDS.includes(body.kind) || !PRIORITIES.includes(priority)) fail('TASK_SHAPE');
+    const requirements = safeText(body.requirements, { required: true });
+    const parsed = parseRoles(requirements);
+    const coder = body.coder === undefined ? parsed.coder : body.coder;
+    const reviewer = body.reviewer === undefined ? parsed.reviewer : body.reviewer;
+    if (coder !== undefined && coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
+    if (reviewer !== undefined && reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    // #141: coder only makes sense on code cards, but every kind may name a reviewer (驗的人)
+    // so the checker can note/attach/transition on verify/ops/other cards too. A muse coder
+    // must name a different muse to review, so nobody can review their own work by omission.
+    if (coder && body.kind !== 'code') fail('TASK_SHAPE');
+    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
+    return {
+        title: safeText(body.title, { required: true, max: 512 }),
+        requirements,
+        acceptance: safeText(body.acceptance, { required: true }),
+        kind: body.kind, priority,
+        repo: safeText(body.repo, { max: 300 }),
+        coder: coder || null, reviewer: reviewer || null,
+    };
+}
+function transitionInput(body) {
+    shape(body, ['to', 'note', 'prUrl', 'mergeSha', 'evidence']);
+    if (!STATUSES.includes(body.to) && body.to !== 'reopened') {
+        fail('TASK_TRANSITION', { reason: 'unknown_status',
+            targetStatus: typeof body.to === 'string' && /^[a-z_]{1,30}$/.test(body.to) ? body.to : null,
+            allowedTransitions: [...STATUSES, 'reopened'],
+            example: { to: 'awaiting_acceptance', evidence: '…' } });
+    }
+    const note = safeText(body.note, { field: 'note' }), evidence = safeText(body.evidence, { field: 'evidence' }),
+        prUrl = safePrUrl(body.prUrl);
+    const mergeSha = body.mergeSha == null ? null : body.mergeSha;
+    if (mergeSha !== null && (typeof mergeSha !== 'string' || !/^[0-9a-f]{7,40}$/i.test(mergeSha))) fail('TASK_SHAPE');
+    return { to: body.to, note, evidence, prUrl, mergeSha };
+}
+
+// Decide without side effects; persistence below owns the concurrency and audit trail.
+function decideTransition(task, actor, input, holder = null) {
+    task = withNamedRoles(task);
+    const { to, note, evidence, prUrl, mergeSha } = input;
+    const from = task.status;
+    const owner = isMuse(actor) && actor === task.claimed_by;
+    // #62 roles: an unspecified coder is dot (old behaviour); an unspecified reviewer is the assignee.
+    const coder = task.coder || (task.kind === 'code' ? 'dot' : null);
+    const museCoder = coder !== null && coder !== 'dot';
+    const reviewer = task.reviewer || task.claimed_by;
+    const isCoder = actor === coder;
+    const isReviewer = isMuse(actor) && actor === reviewer && actor !== coder;
+    // muse→muse mail cannot use 'review' (mailbox MUSE_TO_MUSE), so role notices use info there.
+    const roleNotice = (fromId, recipient, action) =>
+        notice(fromId, recipient, isMuse(fromId) && isMuse(recipient) ? 'info' : 'review', action);
+    const maySupervise = actor === 'commander' || actor === 'admin' || (holder !== null && actor === holder);
+    // Nobody accepts/reopens their own submission — including after a role reassign overwrote
+    // claimed_by/coder, which is why the submitter identity is stored separately (#92).
+    const ownSubmission = actor === task.claimed_by || actor === coder ||
+        actor === task.submitted_by || actor === task.submitted_coder;
+    // The seat holder supervises under their own identity — never as commander, whose mailbox quota is Claude's.
+    const supervisorSender = actor === 'admin' ? 'hank' : actor;
+    const supervisorName = actor === 'admin' ? '管理者' : holder !== null && actor === holder ? '總指揮（' + actor + '）' : '總指揮';
+    // 12/17 (Hank：「整個流程必須考慮到各種場景 盡量放寬限制 必須要提高任務結案效率」): everyone on the card — assignee,
+    // writer, verifier, the seat — can move it along; the console (the executor, right after it merges) can hand a
+    // merged card to the verifier.
+    const worker = owner || isCoder || isReviewer;
+    const workerSender = isMuse(actor) || actor === 'dot' ? actor : supervisorSender;
+    const actorName = actor === 'console' ? '工作總站（合併後自動）' : worker && !maySupervise ? actor : supervisorName;
+    const toCoder = action => (!coder || coder === actor ? null
+        : isMuse(actor) || actor === 'dot' ? roleNotice(actor, coder, action) : notice(supervisorSender, coder, 'info', supervisorName + action));
+    const submitted = () => {
+        // Evidence in: ask the seat to accept (from a worker), or tell the assignee (from a supervisor).
+        if (worker && !(maySupervise && !owner && !isCoder && !isReviewer)) {
+            message = notice(workerSender, 'commander', 'done', '驗證證據已附在看板，請驗收');
+            if (holder && holder !== actor) extraMessages.push(notice(workerSender, holder, 'info', '驗證證據已附在看板，請驗收'));
+        } else if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已把任務轉等驗收');
+        }
+    };
+    const next = { ...task, status: to };
+    const notice = (fromId, recipient, type, action) => ({ fromId, to: recipient, type, body: action + '（任務 #' + task.id + '）' });
+    let message = null;
+    const extraMessages = [];
+
+    if (to === 'cancelled' && maySupervise) {
+        if (from === 'cancelled') return { next: task, message: null, unchanged: true };
+    } else if (from === 'blocked' && to === task.blocked_from && (maySupervise || actor === task.blocked_by)) {
+        // No new evidence here: restoring a blocked state is not a new workflow step.
+    } else if (to === 'blocked' && from !== 'blocked' && !TERMINAL.includes(from) && (owner || actor === task.coder || (isReviewer && task.reviewer === actor) || maySupervise) && note) {
+        next.blocked_from = from;
+        // 12/24 escalate-4256: #928 only waited on Hank, but the seat holder could not mark it blocked (409), so it kept
+        // muse-1's slot and #941 could not be claimed. A supervisor may block it too; the card still belongs to the person
+        // doing it, who can put it back without asking.
+        next.blocked_by = owner || actor === task.coder || (isReviewer && task.reviewer === actor)
+            ? actor : task.claimed_by || task.coder || actor;
+    } else if (from === 'claimed' && to === 'coding' && task.kind === 'code' &&
+        ((museCoder ? isCoder : owner) || maySupervise)) {
+        next.coder = coder;
+        if (!museCoder) {
+            // The mailbox reserves dispatch for commander. Use info under the assignee's actual identity.
+            const fromId = owner ? actor : supervisorSender;
+            message = { fromId, to: 'dot', type: 'info', body: (owner ? actor : supervisorName) + ' 把程式任務 #' + task.id + ' 交給你，需求在看板' };
+        }
+    } else if (from === 'coding' && ['reviewing', 'verifying', 'awaiting_acceptance'].includes(to) &&
+        // #49 takeover stays for dot-coded cards; a muse coder cannot take over their own card
+        // past the reviewer, only a supervisor can.
+        ((owner && !museCoder) || maySupervise) && note) {
+        // Dot has delivered (PR pushed / delivery event) but cannot move the card itself (#49 gap 1):
+        // the assignee or the commander takes it over from coding, stating the delivery in the note.
+        if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (mergeSha) next.merge_sha = mergeSha;
+        if (to === 'awaiting_acceptance') {
+            next.evidence = evidence || note;
+            if (actor === task.claimed_by) {
+                message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+                if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收'));
+            } else if (task.claimed_by) {
+                message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已把任務轉等驗收');
+                if (holder && actor === holder) extraMessages.push(notice(actor, 'commander', 'info', '任務已轉等驗收'));
+            }
+        } else if (actor !== task.claimed_by && task.claimed_by) {
+            message = notice(supervisorSender, task.claimed_by, 'info',
+                supervisorName + '已把任務轉' + (to === 'reviewing' ? '審查中' : '驗證中'));
+        }
+    } else if (from === 'coding' && to === 'reviewing' && isCoder && prUrl) {
+        next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
+    } else if (from === 'claimed' && to === 'reviewing' && (owner || isCoder || maySupervise)) {
+        // #167: a designated takeover (e.g. a Dot tracking card claimed by a muse who is not the
+        // coder) may attach the PR and go straight to reviewing, instead of a meaningless
+        // claimed→coding hop that dispatch never asked for. The reviewer alone may not do this
+        // for the writer, and a PR URL is mandatory so reviewing always names what awaits merge.
+        if (!prUrl) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['prUrl'], example: { to, prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' },
+                    hint: 'claimed 直接轉審查中必須帶 prUrl；還沒有 PR 就先轉 coding' }));
+        }
+        if (!prRepoAllowed(prUrl, task.repo)) {
+            fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
+                example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
+        }
+        next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (task.kind === 'code') next.coder = coder;
+        if (reviewer && reviewer !== actor) message = roleNotice(actor, reviewer, '程式已送審');
+    } else if (['claimed', 'coding'].includes(from) && to === 'verifying' && task.kind !== 'code' &&
+        (owner || isReviewer || maySupervise)) {
+        // #141/#173: a non-code card goes to its checker with no mergeSha — nothing was merged,
+        // so requiring one (the code-card rule) only produced missing_fields 409s (#172). The
+        // executor, the checker themself, or the seat may make this move; waitingFor follows
+        // the status to the reviewer.
+        if (mergeSha) next.merge_sha = mergeSha;
+        if (task.reviewer && task.reviewer !== actor) message = notice(actor, task.reviewer, 'info',
+            actorName + '：已交核對，請逐條核對附證據');
+        else if (isReviewer && task.claimed_by && task.claimed_by !== actor) message = notice(actor, task.claimed_by, 'info',
+            actorName + '：核對中');
+    } else if (from === 'verifying' && to === 'claimed' && task.kind !== 'code' &&
+        (isReviewer || maySupervise) && note) {
+        // #141: the checker found a problem on a non-code card — back to the executor (claimed),
+        // the non-code counterpart of verifying→coding.
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(actor, task.claimed_by, 'info', actorName + '：核對退回，原因請看任務紀錄');
+        }
+    } else if (from === 'verifying' && to === 'coding' && task.kind !== 'code' && (isReviewer || maySupervise) && note) {
+        // 12/19 escalate-1309: checkers say 「退回修」 and send coding; on a non-code card that means back to the
+        // executor — same move as verifying→claimed above, instead of a 409.
+        next.status = 'claimed';
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(actor, task.claimed_by, 'info', actorName + '：核對退回，原因請看任務紀錄');
+        }
+    } else if (from === 'reviewing' && to === 'coding' && (worker || maySupervise) && note && coder) {
+        message = toCoder('審查退回，原因請看任務紀錄');
+    } else if (['claimed', 'coding', 'reviewing'].includes(from) && to === 'verifying' && mergeSha &&
+        (worker || maySupervise || actor === 'console')) {
+        // 12/17 (Hank：「PR綠燈直接merge再給另一個Agent直接e2e測試驗證」): reviewing means "PR sent, waiting for the merge".
+        // Once merged, the card goes straight to verifying in one step from wherever it lagged (claimed, coding or
+        // reviewing — the step-by-step walk kept hitting 409), and the verifier tests it end to end.
+        next.merge_sha = mergeSha;
+        if (prUrl) next.pr_urls = [...new Set([...(task.pr_urls || []), prUrl])];
+        if (from === 'claimed' && task.kind === 'code') next.coder = coder;
+        const verifier = isMuse(reviewer) && reviewer !== coder ? reviewer : null;
+        const sender = actor === 'console' ? 'console' : workerSender;
+        if (verifier && verifier !== actor) message = notice(sender, verifier, 'info', actorName + '：已合併，輪到你做完整 E2E 驗證（功能、UI/UX、各尺寸、回歸，附截圖）');
+        else if (!verifier && (holder || 'commander') !== actor) message = notice(sender, holder || 'commander', 'info', '已合併，這張卡還沒有另一個驗的人，請指定（需求第一行「驗：muse-M」或改派）');
+    } else if (from === 'verifying' && to === 'coding' && (worker || maySupervise) && note && coder) {
+        // E2E found a problem: back to the writer (no slot check — returned work is always accepted); the fix goes
+        // through the same PR → merge → verify loop.
+        message = toCoder('E2E 驗證退回，原因請看任務紀錄');
+    } else if (from === 'awaiting_acceptance' && to === 'verifying') {
+        // #138: evidence too thin to accept — the seat holder or the verifier sends the card back
+        // to verifying to collect the missing proof, instead of it sitting in awaiting_acceptance
+        // (where only accepted/coding were reachable). The note must name the missing evidence.
+        // waitingFor follows the status (reviewer), the verify lane holds no coder slot, and
+        // coder/prUrls/mergeSha/attachments/evidence are untouched. The coder may not use this
+        // to bounce their own card, and nobody else may either.
+        if (actor !== holder && !isReviewer) {
+            fail('TASK_FORBIDDEN', transitionDetail(task, to, 'evidence_return_forbidden', holder,
+                { whoCanTransition: [holder, task.reviewer].filter(Boolean) }));
+        }
+        if (!note) {
+            fail('TASK_SHAPE', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: ['note'], example: { to, note: '缺：逐條 E2E 截圖…' } }));
+        }
+        if (reviewer && reviewer !== actor) {
+            message = notice(actor, reviewer, 'info', actorName + '：證據不足退回驗證中，缺項請看任務紀錄');
+        } else if (holder && holder !== actor) {
+            message = notice(actor, holder, 'info', actor + '：證據不足退回驗證中補證據，缺項請看任務紀錄');
+        }
+    } else if (from === 'awaiting_acceptance' && to === 'claimed' && maySupervise && note && !coder) {
+        // #141: acceptance return on a non-code card goes back to the executor, not to coding.
+        if (ownSubmission) fail('TASK_FORBIDDEN');
+        if (task.claimed_by && task.claimed_by !== actor) {
+            message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回修正，原因請看任務紀錄');
+        }
+    } else if (from === 'awaiting_acceptance' && to === 'coding' && maySupervise && note && coder) {
+        // Acceptance found a fix: straight back to the writer instead of reopen → claimed → coding.
+        if (ownSubmission) fail('TASK_FORBIDDEN');
+        message = toCoder('驗收退回修正，原因請看任務紀錄');
+    } else if (from === 'reviewing' && to === 'awaiting_acceptance' && evidence && mergeSha && (isReviewer || maySupervise)) {
+        // Merged and already verified end to end in one go.
+        next.merge_sha = mergeSha;
+        next.evidence = evidence;
+        submitted();
+    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence &&
+        task.reviewer && task.reviewer !== coder && task.reviewer !== task.claimed_by &&
+        !(isReviewer || maySupervise)) {
+        // #106 防自轉：有另一位驗的人時，寫的人/接手者/其他 muse 不能自己轉等驗收，
+        // 只有 reviewer 或值班（maySupervise）能轉。錯誤沿用 409 TASK_TRANSITION。
+        fail('TASK_TRANSITION');
+    } else if (from === 'verifying' && to === 'awaiting_acceptance' && evidence && (worker || maySupervise)) {
+        next.evidence = evidence;
+        submitted();
+    } else if (['claimed', 'coding'].includes(from) && to === 'awaiting_acceptance' && task.kind !== 'code' &&
+        evidence && (owner || isReviewer || maySupervise)) {
+        // #173: on a non-code card the checker who verified the work (or the executor, or the
+        // seat) submits it for acceptance straight from claimed/coding with the evidence —
+        // before this only the executor could, so a passed check still 409'd (#172). Code
+        // cards keep the anti-self-submit rules below untouched.
+        next.evidence = evidence;
+        submitted();
+    } else if (from === 'claimed' && to === 'awaiting_acceptance' && owner && !museCoder && evidence) {
+        next.evidence = evidence;
+        message = notice(actor, 'commander', 'done', '驗證證據已附在看板，請驗收');
+        // The seat holder is asked to accept too (unless they submitted it themself).
+        if (holder && holder !== actor) extraMessages.push(notice(actor, holder, 'info', '驗證證據已附在看板，請驗收')); // muse->muse mail cannot use 'done' (A)
+    } else if (from === 'awaiting_acceptance' && to === 'accepted' && maySupervise) {
+        if (ownSubmission) fail('TASK_FORBIDDEN'); // nobody accepts their own card, holder included
+        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '已驗收結案');
+    } else if (from === 'awaiting_acceptance' && to === 'reopened' && maySupervise && note) {
+        if (ownSubmission) fail('TASK_FORBIDDEN');
+        next.status = 'claimed';
+        message = notice(supervisorSender, task.claimed_by, 'info', supervisorName + '驗收退回，原因請看任務紀錄');
+    } else {
+        // #103: name the missing field when the move itself is a known one, instead of a bare 409.
+        const required = {
+            'reviewing>coding': 'note', 'reviewing>verifying': 'mergeSha',
+            // #173: mergeSha is a code-card requirement; non-code verifying needs none.
+            'claimed>verifying': task.kind === 'code' ? 'mergeSha' : null,
+            'coding>verifying': task.kind === 'code' ? 'mergeSha' : null,
+            'claimed>awaiting_acceptance': 'evidence', 'verifying>awaiting_acceptance': 'evidence',
+            'reviewing>awaiting_acceptance': evidence ? 'mergeSha' : 'evidence',
+            'awaiting_acceptance>reopened': 'note', 'awaiting_acceptance>coding': 'note',
+            'verifying>coding': 'note',
+            'coding>reviewing': isCoder || actor === 'dot' ? 'prUrl' : 'note',
+            'coding>awaiting_acceptance': task.kind !== 'code' && isReviewer && !owner && !maySupervise ? 'evidence' : 'note',
+        }[from + '>' + to] || (to === 'blocked' && !TERMINAL.includes(from) ? 'note' : null);
+        const values = { note, evidence, prUrl, mergeSha };
+        if (required && !values[required]) {
+            fail('TASK_TRANSITION', transitionDetail(task, to, 'missing_fields', holder,
+                { missingFields: [required], example: { to, [required]: '…' } }));
+        }
+        // 12/18 #182: the checker found the executor's evidence short while the non-code card was
+        // still claimed and tried claimed→coding to send it back — 409 with no hint, so it handed the
+        // card to the seat. There is nothing to move: the card is already with the executor.
+        const checkerSendBack = task.kind !== 'code' && isReviewer && !owner && !maySupervise &&
+            ['claimed', 'coding'].includes(from) && ['coding', 'claimed', 'reopened', 'open'].includes(to);
+        fail('TASK_TRANSITION', transitionDetail(task, to, 'transition_not_allowed', holder,
+            from === 'claimed' && to === 'reviewing'
+                ? { hint: 'claimed 轉審查中限 coder、接手者或值班席位現任並帶 prUrl；驗的人與非參與者不能代轉，請通知接手者掛 PR' }
+                : checkerSendBack
+                    ? { hint: '卡還在執行者手上，核對退回不用轉狀態：留言寫清楚缺什麼，執行者補完你再核對；核對通過就直接轉 awaiting_acceptance 並帶 evidence' }
+                    : {}));
+    }
+    if (next.status !== 'blocked') {
+        next.blocked_from = null;
+        next.blocked_by = null;
+    }
+    if (next.status === 'awaiting_acceptance' && from !== 'awaiting_acceptance' && from !== 'blocked') {
+        // Record this round's submitter identity (the assignee/coder the guard checks), apart from
+        // claimed_by/coder themselves: a later reassign must not let the submitter accept their own card.
+        // Restoring from blocked keeps the original submission; it is not a new round.
+        next.submitted_by = task.claimed_by;
+        next.submitted_coder = coder;
+    } else if ((next.status === 'blocked' && from === 'awaiting_acceptance') ||
+        (next.status === 'awaiting_acceptance' && from === 'blocked' && task.blocked_from === 'awaiting_acceptance')) {
+        // Legacy card with no stored submitter (#92 Dot 第2次必修): pin claimed_by/coder while they
+        // still name the submitter — entering blocked, and again on restore in case it was blocked
+        // before submitted_* existed. Never overwrite an existing pin (a reassign while blocked
+        // already pinned the original; claimed_by/coder by then name someone else).
+        if (task.submitted_by == null) next.submitted_by = task.claimed_by;
+        if (task.submitted_coder == null) next.submitted_coder = coder;
+    } else if (from === 'awaiting_acceptance' && ['coding', 'claimed', 'verifying'].includes(next.status)) {
+        next.submitted_by = null;
+        next.submitted_coder = null;
+    }
+    return { next, message, messages: message ? [message, ...extraMessages] : extraMessages };
+}
+
+function isoMs(date) { return date == null ? null : new Date(date).getTime(); }
+function waitingFor(task, holder = null) {
+    task = withNamedRoles(task);
+    if (TERMINAL.includes(task.status)) return null;
+    const museCoder = task.coder && task.coder !== 'dot' ? task.coder : null;
+    if (task.status === 'open') return museCoder || (task.kind !== 'code' && namedExecutor(task.requirements)) || 'muse';
+    if (task.status === 'awaiting_acceptance') return holder || 'commander';
+    if (task.status === 'coding') return task.coder;
+    // 12/17: reviewing = PR sent, waiting for the merge (the seat); verifying = the verifier's E2E after the merge.
+    if (task.status === 'reviewing') return holder || 'commander';
+    if (task.status === 'verifying') return task.reviewer && task.reviewer !== museCoder ? task.reviewer : museCoder || task.claimed_by;
+    if (task.status === 'claimed') return museCoder || task.claimed_by;
+    if (task.status === 'blocked') return task.blocked_by;
+    return task.claimed_by;
+}
+function present(task, now, holder = null) {
+    const lastEventAt = isoMs(task.last_event_at ?? task.updated_at);
+    return {
+        id: Number(task.id), title: task.title, requirements: task.requirements, acceptance: task.acceptance,
+        kind: task.kind, repo: task.repo, status: task.status, priority: task.priority, claimedBy: task.claimed_by, coder: task.coder, reviewer: task.reviewer ?? null,
+        // #135: prUrls stays the plain ordered list (old links kept for traceability);
+        // the last entry is the current PR, also surfaced as currentPrUrl for patrols.
+        prUrls: task.pr_urls, currentPrUrl: Array.isArray(task.pr_urls) && task.pr_urls.length
+            ? task.pr_urls[task.pr_urls.length - 1] : null,
+        mergeSha: task.merge_sha, evidence: task.evidence,
+        createdBy: task.created_by, createdAt: isoMs(task.created_at), updatedAt: isoMs(task.updated_at),
+        lastEventAt, stale: !TERMINAL.includes(task.status) && lastEventAt !== null && now - lastEventAt > STALE_MS,
+        waitingFor: waitingFor(task, holder),
+        waitingLabel: task.status === 'awaiting_acceptance' ? (holder ? '總指揮 Muse ' + holder.replace('muse-', '') + ' 號' : '總指揮') : null,
+        blockedFrom: task.blocked_from, blockedBy: task.blocked_by,
+        submittedBy: task.submitted_by ?? null, submittedCoder: task.submitted_coder ?? null,
+        routine: task.routine === true,
+        blockedReason: task.blocked_reason ?? null,
+    };
+}
+function presentEvent(row) {
+    return { id: Number(row.id), taskId: Number(row.task_id), actor: row.actor, fromStatus: row.from_status,
+        toStatus: row.to_status, note: row.note, at: isoMs(row.at) };
+}
+
+async function transaction(pool, work) {
+    const client = await pool.connect();
+    let badConnection;
+    try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+    } catch (error) {
+        try { await client.query('ROLLBACK'); } catch (rollbackError) { badConnection = rollbackError; }
+        throw error;
+    } finally {
+        client.release(badConnection);
+    }
+}
+
+const preparations = new WeakMap();
+function prepare(pool) {
+    if (!pool) return Promise.reject(new Error('POOL_UNAVAILABLE'));
+    if (!preparations.has(pool)) {
+        // Serialize the lazy schema migration across processes. Trigger replacement is atomic.
+        const promise = transaction(pool, async client => {
+            await client.query('SELECT pg_advisory_xact_lock(29424729)');
+            for (const sql of SCHEMA) await client.query(sql);
+        }).catch(error => { preparations.delete(pool); throw error; });
+        preparations.set(pool, promise);
+    }
+    return preparations.get(pool);
+}
+
+function constraintError(error) {
+    if (error.code === '23505') {
+        if (error.constraint === MUSE_MAIN_INDEX || error.constraint === MUSE_INDEX) {
+            fail('TASK_LIMIT', { reason: 'slot_occupied', hint: '名額已被另一張進行中卡佔用，重讀看板確認佔名額卡號' });
+        }
+        if (error.constraint === CODER_INDEX || error.constraint === DOT_CODER_INDEX) {
+            fail('CODER_BUSY', { reason: 'coder_busy', hint: '該 coder 已有一張 coding 卡，重讀看板確認卡號' });
+        }
+    }
+    throw error;
+}
+
+async function record(client, taskId, actor, from, to, note) {
+    const result = await client.query(`INSERT INTO ${EVENT_TABLE} (task_id, actor, from_status, to_status, note, at)
+        VALUES ($1, $2, $3, $4, $5, clock_timestamp()) RETURNING at`, [taskId, actor, from, to, note]);
+    return result.rows[0].at;
+}
+
+// 12/19 21:3x (commander escalate 1761): #333-#336 and #337-#340 were the same card created 3-4 times
+// 2-3 seconds apart (identical title and requirements) - the client retried a create the server had
+// already done. Creating is now idempotent: the same creator, title and requirements while that card
+// is still open and under 10 minutes old returns the existing card (duplicate: true) instead of a new one.
+const DUPLICATE_WINDOW = '10 minutes';
+async function create(pool, actor, body, now, holder = null) {
+    const input = newTask(actor, body, holder);
+    await prepare(pool);
+    return transaction(pool, async client => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-create:' + actor]);
+        const same = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE created_by = $1 AND title = $2
+            AND requirements IS NOT DISTINCT FROM $3 AND status NOT IN (${sqlList(TERMINAL)})
+            AND created_at > clock_timestamp() - interval '${DUPLICATE_WINDOW}' ORDER BY id DESC LIMIT 1`,
+        [actor, input.title, input.requirements])).rows[0];
+        if (same) return { ...present(same, now(), holder), duplicate: true };
+        const task = (await client.query(`INSERT INTO ${TASK_TABLE} (title, requirements, acceptance, kind, repo, status, created_by, priority, coder, reviewer)
+            VALUES ($1, $2, $3, $4, $5, 'open', $6, $7, $8, $9) RETURNING *`,
+        [input.title, input.requirements, input.acceptance, input.kind, input.repo, actor, input.priority,
+            input.coder, input.reviewer])).rows[0];
+        task.last_event_at = await record(client, task.id, actor, null, 'open', null);
+        return present(task, now(), holder);
+    });
+}
+
+// One card in hand per lane (code, ops/other, verify); the seat holder is exempt from the verify cap.
+// In hand = claimed by this Muse, or coding with this Muse as the coder (a card Dot is coding waits on Dot).
+// Being reviewer never counts, and neither does a routine (例行) card. The advisory lock serializes
+// one Muse's claims so the count cannot race.
+async function assertSlot(client, actor, kind, holder, excludeId = null, skip = []) {
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['aihankapps-hub-task-slot:' + actor]);
+    if (kind === 'verify' && actor === holder) return;
+    const rows = (await client.query(`SELECT id, title, kind, status FROM ${TASK_TABLE}
+        WHERE status IN (${sqlList(HANDS_ON)}) AND ($2::bigint IS NULL OR id <> $2)
+            AND ((status = 'claimed' AND claimed_by = $1) OR (status = 'coding' AND COALESCE(coder, claimed_by) = $1))
+            AND NOT COALESCE(routine, false)`,
+    [actor, excludeId])).rows;
+    const occupying = rows.filter(row => laneOf(row.kind) === laneOf(kind));
+    if (occupying.length) {
+        const board = await slotBoard(client, kind, holder);
+        fail('TASK_LIMIT', { reason: 'slot_occupied', actor, kind,
+            occupyingTasks: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })),
+            alternatives: alternativesOf(board, [actor, holder, ...skip]),
+            hint: actor + ' 這條線（' + board.lane + '）的名額被 #' + occupying.map(row => Number(row.id)).join('、#') +
+                ' 佔著。改派給 alternatives 裡的人（這條線現在沒有進行中的卡、最近 24 小時有動靜；週額度另外看），' +
+                'PATCH 回 200 之後才送訊息叫它開工。改派前可先查 GET /tasks/slots?kind=' + kind + '&who=muse-N' });
+    }
+}
+
+// 12/21 急件 3436（值班 #3435）：TASK_LIMIT 6 小時 2 次（#702、#721）——值班改派時 PATCH 才回 409，
+// 有一次訊息已經先送給新的人（#683 muse.send #3153 作廢）。手冊寫了「改派前查名額」照樣再犯：要查得先讀整個看板自己算。
+// → 中樞直接算：每個 Muse 這條線有沒有正在動手的卡（claimed，或 coding 而 coder 是自己）、手上共幾張、最近 24 小時有沒有動靜；
+//   GET /tasks/slots 改派前先查，409 TASK_LIMIT 也直接附替代人選（這條線有空、手上卡最少、最近有動靜的排前面）。
+async function slotBoard(client, kind, holder = null) {
+    const lane = laneOf(kind);
+    const hands = (await client.query(`SELECT id, title, kind, status, claimed_by, coder FROM ${TASK_TABLE}
+        WHERE status IN (${sqlList(HANDS_ON)}) AND NOT COALESCE(routine, false)`)).rows;
+    const recent = (await client.query(`SELECT actor, MAX(at) AS last_at FROM ${EVENT_TABLE}
+        WHERE at > clock_timestamp() - interval '24 hours' GROUP BY actor`)).rows;
+    const lastAt = new Map(recent.filter(row => isMuse(row.actor)).map(row => [row.actor, new Date(row.last_at).toISOString()]));
+    const inHand = who => hands.filter(row => (row.status === 'claimed' && row.claimed_by === who) ||
+        (row.status === 'coding' && (row.coder || row.claimed_by) === who));
+    const muses = mailbox.MUSE_IDS.map(who => {
+        const all = inHand(who);
+        const occupying = all.filter(row => laneOf(row.kind) === lane);
+        return { who, free: !occupying.length || (lane === 'verify' && who === holder), inHand: all.length,
+            occupying: occupying.map(row => ({ id: Number(row.id), title: row.title, status: row.status })),
+            lastActiveAt: lastAt.get(who) || null };
+    });
+    return { lane, muses };
+}
+function alternativesOf(board, exclude = []) {
+    return board.muses.filter(m => m.free && m.lastActiveAt && !exclude.includes(m.who))
+        .sort((a, b) => a.inHand - b.inHand || Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt))
+        .slice(0, 6).map(m => ({ who: m.who, inHand: m.inHand, lastActiveAt: m.lastActiveAt }));
+}
+async function slots(pool, query, holder = null) {
+    const kind = query && query.kind;
+    const who = query && query.who;
+    if (!KINDS.includes(kind) || (who !== undefined && !isMuse(who))) {
+        fail('TASK_SHAPE', { reason: 'slots_query', allowedFields: ['kind', 'who'], example: { kind: 'code', who: 'muse-12' } });
+    }
+    await prepare(pool);
+    const board = await slotBoard(pool, kind, holder);
+    const mine = who ? board.muses.find(m => m.who === who) : null;
+    return { lane: board.lane, ...(mine ? { who: mine } : {}),
+        alternatives: alternativesOf(board, [who, holder].filter(Boolean)),
+        muses: board.muses.filter(m => m.lastActiveAt || m.inHand) };
+}
+
+async function claim(pool, id, actor, now, holder = null) {
+    if (!isMuse(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const open = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!open) fail('TASK_NOT_FOUND');
+        if (open.status !== 'open') {
+            fail('TASK_TAKEN', transitionDetail(open, 'claimed', 'already_claimed', holder,
+                { claimedBy: open.claimed_by }));
+        }
+        if (open.reviewer && open.reviewer === actor) {
+            // #141: the checker may not claim (and then self-verify) their own card.
+            fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'reviewer_cannot_claim', holder,
+                { whoCanTransition: 'muse（驗的人 ' + open.reviewer + ' 除外）' }));
+        }
+        if (open.coder && open.coder !== 'dot' && open.coder !== actor) {
+            fail('TASK_FORBIDDEN', transitionDetail(open, 'claimed', 'designated_coder_only', holder,
+                { whoCanTransition: open.coder }));
+        }
+        // A routine card never occupies a slot, so claiming one needs no free slot either.
+        if (!open.routine) await assertSlot(client, actor, open.kind, holder);
+        // The conditional UPDATE is the claim. PostgreSQL rechecks the predicate after acquiring the row lock.
+        const task = (await client.query(`UPDATE ${TASK_TABLE} SET status = 'claimed', claimed_by = $2, updated_at = clock_timestamp()
+            WHERE id = $1 AND status = 'open' RETURNING *`, [id, actor])).rows[0];
+        if (!task) fail('TASK_TAKEN', { currentStatus: open.status, targetStatus: 'claimed', reason: 'already_claimed' });
+        task.last_event_at = await record(client, task.id, actor, 'open', 'claimed', null);
+        return present(task, now(), holder);
+    }).catch(constraintError);
+}
+
+// 12/20 卡點 #216：需求寫了要截圖，卡上卻 0 個附件就交件。值班判讀後才退回 verifying 補附件，
+// 這張卡多停了 1.5 小時。12/19 有 10 張以上同樣情形（#216、#269、#282、#285、#286、#287、#300、#308…），
+// 每次多停 0.5～1.5 小時。→ 交件（轉 awaiting_acceptance）時就擋下：需求或驗收寫到截圖、卡上 0 個附件、
+// evidence 也沒附件連結，回 409 並說明怎麼上傳。截圖附在別張卡上，就在 evidence 貼附件連結；
+// 確定不用截圖，就在 evidence 寫「免截圖：理由」。
+const SHOT_WANTED = /截圖|screenshot/i;
+const SHOT_WAIVED = /(?:免|不用|不需要?|無需)截圖/;
+const SHOT_LINKED = /\/attachments\/\d+|附件\s*#?\s*\d{2,}/;
+async function requireScreenshots(client, task, next, holder) {
+    const asked = `${task.requirements || ''}\n${task.acceptance || ''}`;
+    if (!SHOT_WANTED.test(asked) || SHOT_WAIVED.test(asked)) return;
+    const evidence = String(next.evidence || '');
+    if (SHOT_LINKED.test(evidence) || SHOT_WAIVED.test(evidence)) return;
+    const usage = (await client.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE} WHERE task_id = $1`, [task.id])).rows[0];
+    if (Number(usage && usage.n) > 0) return;
+    fail('TASK_TRANSITION', transitionDetail(task, 'awaiting_acceptance', 'screenshots_not_attached', holder, {
+        missingFields: ['attachments'],
+        hint: `需求寫到截圖，卡上附件 0 張：先 POST /api/aihankapps/hub/tasks/${task.id}/attachments 上傳截圖（PNG／JPEG／WebP，單檔 2 MB 內），再帶 evidence 交件；截圖附在別張卡就在 evidence 貼附件連結；確定不用截圖在 evidence 寫「免截圖：理由」`,
+    }));
+}
+
+async function transition(pool, id, actor, body, now, sendMessage = mailbox.sendMessage, holder = null) {
+    const input = transitionInput(body);
+    if (actor === 'duet-ro') fail('TASK_TRANSITION');
+    await prepare(pool);
+    if (sendMessage === mailbox.sendMessage) await mailbox.prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const { next, messages, unchanged } = decideTransition(task, actor, input, holder);
+        if (unchanged) return present(task, now(), holder);
+        if (next.status === 'awaiting_acceptance' && !['awaiting_acceptance', 'blocked'].includes(task.status)) {
+            await requireScreenshots(client, task, next, holder);
+        }
+        // Returned work (reopen, fix, unblock) is always accepted, even if the Muse has taken new work since:
+        // refusing it would strand the card. Only claiming new work checks the slot.
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET status = $2, coder = $3, pr_urls = $4,
+            merge_sha = $5, evidence = $6, blocked_from = $7, blocked_by = $8, reviewer = $9,
+            submitted_by = $10, submitted_coder = $11, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, next.status, next.coder, next.pr_urls, next.merge_sha, next.evidence,
+            next.blocked_from, next.blocked_by, next.reviewer ?? null,
+            next.submitted_by ?? null, next.submitted_coder ?? null])).rows[0];
+        updated.last_event_at = await record(client, id, actor, task.status, next.status, input.note);
+        if (updated.status === 'blocked') updated.blocked_reason = input.note;
+        for (const message of messages) {
+            const { fromId, to, type, body: mailBody } = message;
+            try {
+                // A single transaction commits both the state/event and its mailbox receipt. Mail only references
+                // the task; requirements and evidence stay in the board and aren't sent through a digest.
+                await sendMessage(client, fromId, { to, type, re: 'task:' + id, body: mailBody },
+                    { now, alreadyPrepared: true });
+            } catch (error) {
+                if (error.code === 'MAILBOX_RATE_LIMIT') fail('TASK_MAILBOX_BUSY');
+                throw error;
+            }
+        }
+        return present(updated, now(), holder);
+    }).catch(constraintError);
+}
+
+// #135/#143: a replacement or second PR opened after the card left coding could not be
+// attached (re-sending the reviewing transition 409s; #140's second PR arrived while
+// verifying), so patrols had to recognise cards by PR title. This attaches a prUrl without
+// touching status, waitingFor, coder/reviewer, mergeSha or slots: only the coder, the seat
+// holder, commander or admin, only while reviewing/verifying/awaiting_acceptance, only a
+// well-formed GitHub PR URL whose repo matches the card's repo (a card without a repo
+// accepts any repo — there is nothing to match against, and the event log still records
+// who attached what). Links are de-duplicated; the newly attached one moves last
+// (= current, see present().currentPrUrl), re-sending the current one is idempotent.
+// This grants no transition or PATCH rights.
+async function addPrUrl(pool, id, actor, body, now, holder = null) {
+    shape(body, ['prUrl']);
+    const prUrl = safePrUrl(body.prUrl);
+    if (!prUrl) {
+        fail('TASK_SHAPE', { reason: 'missing_field', field: 'prUrl',
+            example: { prUrl: 'https://github.com/<owner>/<repo>/pull/<number>' } });
+    }
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const coder = task.coder || (task.kind === 'code' ? 'dot' : null);
+        // 12/18 escalate-1014: the second PR of a multi-PR card (title「看板 #N」) kept missing prUrls after the
+        // first one merged; the console now attaches it itself, so it may attach like the seat can.
+        // 12/18 escalate-1190: #61's claimer (coder unset, so it resolved to dot) could not attach the PR it opened
+        // itself; the claimer may attach too. The reviewer still may not: whoever verifies does not add code to
+        // the card it verifies.
+        const claimer = isMuse(task.claimed_by) ? task.claimed_by : null;
+        if (actor !== coder && actor !== claimer && actor !== holder && !['commander', 'console', 'admin'].includes(actor)) {
+            fail('TASK_FORBIDDEN', transitionDetail(task, task.status, 'pr_url_attach_forbidden', holder,
+                { whoCanAttach: [...new Set([coder, claimer, holder, 'commander', 'console', 'admin'].filter(Boolean))] }));
+        }
+        if (TERMINAL.includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        }
+        if (!['reviewing', 'verifying', 'awaiting_acceptance'].includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status,
+                'pr_url_attach_requires_reviewing_or_later', holder,
+                { allowedStatuses: ['reviewing', 'verifying', 'awaiting_acceptance'],
+                    hint: '補掛 prUrl 只在審查中／驗證中／等驗收；寫程式中請照常轉審查中並帶 prUrl' }));
+        }
+        if (!prRepoAllowed(prUrl, task.repo)) {
+            fail('TASK_SHAPE', { reason: 'pr_repo_mismatch', field: 'prUrl', expectedRepo: task.repo,
+                example: { prUrl: 'https://github.com/' + task.repo + '/pull/<number>' } });
+        }
+        const existing = [...new Set((Array.isArray(task.pr_urls) ? task.pr_urls : [])
+            .map(url => String(url).replace(/\/$/, '')))];
+        if (existing.at(-1) === prUrl) return present(task, now(), holder);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET pr_urls = $2, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, [...existing.filter(url => url !== prUrl), prUrl]])).rows[0];
+        updated.last_event_at = await record(client, id, actor, task.status, task.status,
+            '補掛現行 PR：' + prUrl);
+        return present(updated, now(), holder);
+    });
+}
+
+// #92 role sync: the seat holder (and the existing commander/console/admin identities) may reassign
+// coder/reviewer on a live card. waitingFor is derived in present(), so updating the fields is enough
+// for it to follow the status (open/claimed→coder, awaiting→holder). A muse coder taking
+// over a claimed card also becomes claimed_by, so the new coder can note/transition and the old coder
+// loses both rights at once; on an open card claimed_by stays null and the new coder claims normally.
+// 12/19 急件 1539：非程式卡（例行、營運、驗證）沒有 coder，已接的人用完額度時值班換不了執行的人
+//   （PATCH coder 一律 400 TASK_SHAPE，claimedBy 留在舊人，新人 claim 被擋、或兩邊各跑一份）。
+//   → 非程式卡可帶 assignee：已接（或之後狀態）的卡把 claimedBy 換給新的 muse，舊人失去轉狀態的權限；
+//   程式卡照舊用 coder。待接的卡帶 assignee 只改需求第一行的「指定：」（急件 1557），由指定的人自己 claim。
+function roleUpdateInput(task, actor, body, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, ['coder', 'reviewer', 'assignee', 'reason']);
+    if (body.coder === undefined && body.reviewer === undefined && body.assignee === undefined) fail('TASK_SHAPE');
+    if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION');
+    let assignee;
+    if (body.assignee !== undefined) {
+        if (!isMuse(body.assignee)) fail('TASK_SHAPE', { reason: 'wrong_type', field: 'assignee', example: { assignee: 'muse-26' } });
+        if (task.kind === 'code' || body.coder !== undefined) {
+            fail('TASK_SHAPE', { reason: 'use_coder_for_code', field: 'assignee', example: { coder: body.assignee } });
+        }
+        assignee = body.assignee;   // 待接的卡只改指定的人（需求第一行），已接之後 claimedBy 跟著換
+    }
+    const coder = body.coder === undefined ? task.coder : body.coder;
+    const reviewer = body.reviewer === undefined ? (task.reviewer ?? null) : body.reviewer;
+    if (coder !== null && coder !== 'dot' && !isMuse(coder)) fail('TASK_SHAPE');
+    if (reviewer !== null && !isMuse(reviewer)) fail('TASK_SHAPE');
+    // #141: reviewer may be (re)assigned on any kind; coder stays code-only, and the checker
+    // may not be the executor who already claimed the card.
+    if (coder && task.kind !== 'code') fail('TASK_SHAPE');
+    if (coder && reviewer && coder === reviewer) fail('TASK_SHAPE');
+    if (reviewer && (assignee || task.claimed_by) && reviewer === (assignee || task.claimed_by)) fail('TASK_SHAPE');
+    if (coder && coder !== 'dot' && !reviewer) fail('TASK_SHAPE');
+    return { coder, reviewer, assignee, reason: safeText(body.reason) };
+}
+
+async function updateRoles(pool, id, actor, body, now, holder = null) {
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        const input = roleUpdateInput(task, actor, body, holder);
+        const executor = input.assignee || (task.kind === 'code' && input.coder && input.coder !== 'dot' ? input.coder : null);
+        const requirements = syncRoleLines(task.requirements, { coder: input.coder, reviewer: input.reviewer, executor });
+        // 欄位沒變、文字也已經跟欄位一致才是什麼都不做；欄位一樣但文字還是舊人（急件 1557 以前改派的卡）照樣改寫
+        if (input.coder === task.coder && input.reviewer === (task.reviewer ?? null) &&
+            (!input.assignee || input.assignee === task.claimed_by || (task.status === 'open' && input.assignee === namedExecutor(task.requirements))) &&
+            requirements === task.requirements) {
+            return present(task, now(), holder);
+        }
+        let claimedBy = task.claimed_by;
+        const takeover = input.assignee || (input.coder !== 'dot' ? input.coder : null);
+        if (task.status !== 'open' && takeover && claimedBy !== takeover) {
+            // Only an ACTIVE card occupies the new coder's slot; awaiting_acceptance (and any other
+            // non-active state) hands claimedBy over without the TASK_LIMIT check.
+            // 替代人選不列這張卡現在的人（改派就是要換掉它）
+            if (ACTIVE.includes(task.status) && !task.routine) await assertSlot(client, takeover, task.kind, holder, id, [task.claimed_by, task.coder].filter(Boolean));
+            claimedBy = takeover;
+        }
+        // blocked_by follows the handover when it pointed at the old owner — the old claimed_by
+        // (dot-coded cards are blocked by their assignee, not by coder='dot') or the old coder —
+        // so waitingFor and unblock rights move to the new coder together.
+        const blockedBy = task.blocked_by &&
+            (task.blocked_by === task.claimed_by || task.blocked_by === task.coder) &&
+            claimedBy !== task.blocked_by
+            ? claimedBy : task.blocked_by;
+        // A card already awaiting acceptance before submitted_* existed has no stored submitter:
+        // pin the current claimed_by/coder now, before this reassign overwrites them (#92 Dot 必修).
+        // Same for a legacy card blocked from awaiting_acceptance (Dot 第2次必修): it returns to
+        // awaiting on unblock, so the pin must happen here while claimed_by/coder are still original.
+        const awaiting = task.status === 'awaiting_acceptance' ||
+            (task.status === 'blocked' && task.blocked_from === 'awaiting_acceptance');
+        const submittedBy = task.submitted_by ?? (awaiting ? task.claimed_by : null);
+        const submittedCoder = task.submitted_coder ??
+            (awaiting ? (task.coder || (task.kind === 'code' ? 'dot' : null)) : null);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET coder = $2, reviewer = $3, claimed_by = $4,
+            blocked_by = $5, submitted_by = $6, submitted_coder = $7, requirements = $8, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`,
+        [id, input.coder, input.reviewer, claimedBy, blockedBy, submittedBy, submittedCoder, requirements])).rows[0];
+        const who = task.status === 'open'
+            ? (input.assignee ? ' 指定: ' + (namedExecutor(task.requirements) || '無') + '→' + input.assignee : '')
+            : (input.assignee ? ' 執行: ' + (task.claimed_by || '無') + '→' + input.assignee : '');
+        const note = '欄位同步 coder: ' + (task.coder || '無') + '→' + (input.coder || '無') +
+            ' reviewer: ' + (task.reviewer || '無') + '→' + (input.reviewer || '無') + who +
+            (requirements !== task.requirements ? '（需求前三行的寫／驗／指定已同步）' : '') +
+            (input.reason ? ' 原因：' + input.reason : '');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        return present(updated, now(), holder);
+    }).catch(constraintError);
+}
+
+// 12/24 急件 4520：需求方把日期、規則改掉以後，值班只能留言說「舊的作廢」，卡面還寫舊日期和舊規則，接手的人照舊的做。
+//   → 值班席位（和總指揮、console、管理者）可以改標題、需求、完成條件，一定要寫原因；改前的全文留在事件裡，查得回來。
+//   角色（寫／驗／指定）照欄位為準，改字不會換人；已結案、已取消的卡不能改。
+const TEXT_FIELDS = { title: '標題', requirements: '需求', acceptance: '完成條件' };
+async function updateText(pool, id, actor, body, now, holder = null) {
+    if (!['commander', 'console', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+    shape(body, [...Object.keys(TEXT_FIELDS), 'reason']);
+    const reason = safeText(body.reason, { required: true, field: 'reason', max: 1024 });
+    const next = {};
+    for (const field of Object.keys(TEXT_FIELDS)) {
+        if (body[field] !== undefined) next[field] = safeText(body[field], { required: true, field, ...(field === 'title' ? { max: 512 } : {}) });
+    }
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        const title = next.title ?? task.title, acceptance = next.acceptance ?? task.acceptance;
+        const requirements = next.requirements === undefined ? task.requirements : syncRoleLines(next.requirements,
+            { coder: task.coder, reviewer: task.reviewer, executor: namedExecutor(task.requirements) });
+        const after = { title, requirements, acceptance };
+        const changed = Object.keys(TEXT_FIELDS).filter(field => after[field] !== task[field]);
+        if (!changed.length) return present(task, now(), holder);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET title = $2, requirements = $3, acceptance = $4, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, title, requirements, acceptance])).rows[0];
+        const note = '改卡面（' + changed.map(field => TEXT_FIELDS[field]).join('、') + '） 原因：' + reason + '\n以下是改之前的內容，已作廢：' +
+            changed.map(field => '\n【改前' + TEXT_FIELDS[field] + '】\n' + task[field]).join('');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        return present(updated, now(), holder);
+    });
+}
+
+// 12/18 急件 938: the seat holder (or Mac console/admin) marks a long-running routine card so it stops
+// holding the Muse's lane slot. Only the flag changes; status, roles and history stay as they are.
+// #881: the card's own claimedBy may remove it from the schedule (routine: false) from the task page;
+// marking routine (true, slot exemption) and touching anyone else's card stay seat/console/admin only.
+async function setRoutine(pool, id, actor, body, now, holder = null) {
+    const privileged = ['commander', 'console', 'admin'].includes(actor) || actor === holder;
+    if (!privileged && !(body && body.routine === false)) fail('TASK_FORBIDDEN');
+    shape(body, ['routine', 'reason']);
+    if (typeof body.routine !== 'boolean') fail('TASK_SHAPE');
+    const reason = safeText(body.reason);
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        if (!privileged && actor !== task.claimed_by) fail('TASK_FORBIDDEN');
+        if (TERMINAL.includes(task.status)) fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        if ((task.routine === true) === body.routine) return present(task, now(), holder);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} SET routine = $2, updated_at = clock_timestamp()
+            WHERE id = $1 RETURNING *`, [id, body.routine])).rows[0];
+        const note = (body.routine ? '標成例行卡：不佔名額' : '取消例行卡：照常佔名額') + (reason ? ' 原因：' + reason : '');
+        updated.last_event_at = await record(client, id, actor, task.status, task.status, note);
+        return present(updated, now(), holder);
+    });
+}
+
+const BLOCKED_REASON = `CASE WHEN t.status = 'blocked' THEN (
+    SELECT note FROM ${EVENT_TABLE} WHERE task_id = t.id AND to_status = 'blocked'
+        AND from_status IS DISTINCT FROM to_status ORDER BY id DESC LIMIT 1
+) END AS blocked_reason`;
+
+async function addNote(pool, id, actor, body, now, holder = null) {
+    // Deny identities that can never write a note without reading task data.
+    if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        // #144: console (Mac sim runner) may note the sim.run result only on the card named in
+        // a queued/running sim.run command (/commands results are holder-only, the verifier
+        // reads the card); no blanket console note right. Same scope as attachments.
+        let simExecutor = false;
+        if (actor === 'console') {
+            try {
+                simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
+                    WHERE verb = 'sim.run' AND state IN ('queued', 'running') AND args->>'card' = $1 LIMIT 1`,
+                [String(id)])).rows[0];
+            } catch { simExecutor = false; }
+        }
+        // #165: any authenticated muse (and dot) may note any non-terminal card, so a cross-card
+        // coordinator can notify the participants without being one. Only the note is relaxed:
+        // claim/transition/PATCH/attachments keep their participant rules, console keeps its
+        // sim.run scope above, and duet-ro (read-only) was already refused at the top.
+        if (!simExecutor && !isMuse(actor) && actor !== 'dot' &&
+            !['commander', 'admin'].includes(actor) && actor !== holder) fail('TASK_FORBIDDEN');
+        if (TERMINAL.includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        }
+        shape(body, ['note']);
+        const note = safeText(body.note, { required: true });
+        // 12/22 (commander #3849): a reply that broke off was retried and #816 got the same note three times in one
+        // second; every copy is relayed to the people on the card. Same rule as create above: the same actor's latest
+        // entry on this card, same text, same status, under 10 minutes old, is the note the server already saved.
+        const last = (await client.query(`SELECT note, from_status, to_status, at,
+            at > clock_timestamp() - interval '${DUPLICATE_WINDOW}' AS recent FROM ${EVENT_TABLE}
+            WHERE task_id = $1 AND actor = $2 ORDER BY id DESC LIMIT 1`, [id, actor])).rows[0];
+        if (last && last.recent && last.note === note && last.from_status === task.status && last.to_status === task.status) {
+            return { ...present({ ...task, last_event_at: last.at }, now(), holder), duplicate: true };
+        }
+        const at = await record(client, id, actor, task.status, task.status, note);
+        const updated = (await client.query(`UPDATE ${TASK_TABLE} t SET updated_at = $2
+            WHERE t.id = $1 RETURNING t.*, ${BLOCKED_REASON}`, [id, at])).rows[0];
+        return present({ ...updated, last_event_at: at }, now(), holder);
+    });
+}
+
+function presentAttachment(row) {
+    return {
+        id: Number(row.id), taskId: Number(row.task_id), filename: row.filename, mime: row.mime,
+        size: Number(row.size), uploadedBy: row.uploaded_by, createdAt: isoMs(row.created_at),
+        url: '/api/aihankapps/hub/tasks/' + Number(row.task_id) + '/attachments/' + Number(row.id),
+        ...(row.mime === video.VIDEO_MIME && row.removed_at ? { removedAt: isoMs(row.removed_at) } : {}),
+    };
+}
+
+function isImageBytes(mime, data) {
+    if (mime === 'image/png') {
+        return data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    }
+    if (mime === 'image/jpeg') return data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+    return data.length >= 12 && data.subarray(0, 4).toString('latin1') === 'RIFF' &&
+        data.subarray(8, 12).toString('latin1') === 'WEBP';
+}
+
+// Uploads arrive as raw image bytes (Content-Type image/png|jpeg|webp, filename in the query):
+// the production app mounts a global express.json() (100 kb) ahead of the hub router, so a base64
+// JSON body would be refused there before this router's parser ever ran.
+function attachmentName(value) {
+    const filename = safeText(value, { required: true, max: 255 });
+    if (/[/\\]/.test(filename) || filename === '.' || filename === '..') fail('TASK_SHAPE');
+    return filename;
+}
+function attachmentInput(filenameValue, mime, data) {
+    const filename = attachmentName(filenameValue);
+    if (typeof mime !== 'string' || !ATTACHMENT_TYPES[mime]) fail('TASK_ATTACHMENT_TYPE');
+    const dot = filename.lastIndexOf('.');
+    const extension = dot < 0 ? '' : filename.slice(dot).toLowerCase();
+    if (!ATTACHMENT_TYPES[mime].includes(extension)) fail('TASK_ATTACHMENT_TYPE');
+    if (!Buffer.isBuffer(data) || !data.length) fail('TASK_SHAPE');
+    if (data.length > ATTACHMENT_UPLOAD_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
+    // The declared mime and extension are not trusted: HTML renamed to .png dies here.
+    if (!isImageBytes(mime, data)) fail('TASK_ATTACHMENT_TYPE');
+    return { filename, mime, data };
+}
+
+// Clips are stored as they arrive. Only routine cards take them; alert images and every other card stay pictures only.
+function videoInput(task, upload) {
+    if (task.routine !== true) fail('TASK_VIDEO_ROUTINE_ONLY', { reason: 'not_a_routine_card', hint: video.HINTS.routine(Number(task.id)) });
+    const filename = attachmentName(upload.filename);
+    if (!/\.mp4$/i.test(filename)) fail('TASK_ATTACHMENT_TYPE', { reason: 'video_filename', hint: video.HINTS.name });
+    const data = Buffer.isBuffer(upload.data) ? upload.data : Buffer.alloc(0);
+    if (data.length > video.VIDEO_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE', videoTooLarge(data.length));
+    const problem = video.mp4Problem(data);
+    if (problem) fail('TASK_ATTACHMENT_TYPE', { reason: problem, hint: video.HINTS[problem] });
+    return { filename, mime: video.VIDEO_MIME, data, sha256: video.sha256(data) };
+}
+const videoTooLarge = size => ({ reason: 'video_too_large', limit: video.VIDEO_MAX_BYTES, ...(size ? { current: size } : {}), hint: video.HINTS.too_large(size) });
+
+// #476: screenshots are stored compressed. PNG/JPEG go through sharp to WebP quality 80 and
+// the WebP bytes are kept only when smaller; conversion failure or a larger result keeps the
+// original file untouched. The 2 MB cap applies to what is stored, so it is checked here,
+// after conversion. Old attachments of closed cards are batch-converted by the
+// daily retention cleanup (#888, retention-cleanup.js convertClosedTaskAttachments).
+let sharpImpl = null;
+async function compressAttachment(input, sharpFn) {
+    let stored = input;
+    if (input.mime === 'image/png' || input.mime === 'image/jpeg') {
+        try {
+            const sharp = sharpFn || (sharpImpl || (sharpImpl = require('sharp')));
+            const webp = await sharp(input.data).webp({ quality: 80 }).toBuffer();
+            if (webp.length < input.data.length && isImageBytes('image/webp', webp)) {
+                stored = { filename: input.filename.replace(/\.[^.]+$/, '.webp'), mime: 'image/webp', data: webp };
+            }
+        } catch { /* conversion failed: store the original */ }
+    }
+    if (stored.data.length > ATTACHMENT_MAX_BYTES) fail('TASK_ATTACHMENT_SIZE');
+    return stored;
+}
+
+async function addAttachment(pool, id, actor, upload, now, holder = null) {
+    if (!isMuse(actor) && !['dot', 'commander', 'console', 'admin'].includes(actor)) fail('TASK_FORBIDDEN');
+    await prepare(pool);
+    return transaction(pool, async client => {
+        const task = (await client.query(`SELECT * FROM ${TASK_TABLE} WHERE id = $1 FOR UPDATE`, [id])).rows[0];
+        if (!task) fail('TASK_NOT_FOUND');
+        // #144: console (Mac executor) may attach sim.run screenshots only to the card named
+        // in a queued/running sim.run command; no blanket console upload right.
+        let simExecutor = false;
+        if (actor === 'console') {
+            try {
+                simExecutor = !!(await client.query(`SELECT id FROM aihankapps_hub_commands
+                    WHERE verb = 'sim.run' AND state IN ('queued', 'running') AND args->>'card' = $1 LIMIT 1`,
+                [String(id)])).rows[0];
+            } catch { simExecutor = false; }
+        }
+        // 12/18 escalate-1190: like notes (#165), any muse may attach evidence to a non-terminal card —
+        // the seat asks cross-card evaluators (#159 muse-8 re-scoring #57) for screenshots, and the holder
+        // had to re-upload them by hand. Count/size limits still apply; dot keeps its coder rule, console
+        // its sim.run scope, duet-ro stays read-only.
+        if (!simExecutor && !['commander', 'admin'].includes(actor) && actor !== holder && !isMuse(actor) &&
+            actor !== task.coder && actor !== task.reviewer) fail('TASK_FORBIDDEN');
+        if (TERMINAL.includes(task.status)) {
+            fail('TASK_TRANSITION', transitionDetail(task, task.status, 'terminal_task', holder));
+        }
+        const isVideo = upload.mime === video.VIDEO_MIME;
+        if (!isVideo && !ATTACHMENT_TYPES[upload.mime]) fail('TASK_ATTACHMENT_TYPE', { reason: 'unsupported_type', hint: video.HINTS.unsupported });
+        const input = isVideo ? videoInput(task, upload)
+            : await compressAttachment(attachmentInput(upload.filename, upload.mime, upload.data));
+        if (isVideo) {
+            // Cleared clips count too: the row stays, so an old clip cannot be handed in as a new one.
+            const same = (await client.query(`SELECT id, uploaded_by FROM ${ATTACHMENT_TABLE}
+                WHERE task_id = $1 AND sha256 = $2 AND mime = '${video.VIDEO_MIME}'`, [id, input.sha256])).rows[0];
+            if (same) {
+                fail('TASK_VIDEO_DUPLICATE', { reason: 'video_already_submitted', attachmentId: Number(same.id),
+                    uploadedBy: same.uploaded_by, hint: video.HINTS.duplicate(Number(same.id)) });
+            }
+        }
+        // Pictures and clips each have their own limits, so clips never push out the screenshots of a card.
+        const usage = (await client.query(
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(size), 0)::bigint AS total FROM ${ATTACHMENT_TABLE}
+             WHERE task_id = $1 AND data IS NOT NULL AND mime ${isVideo ? '=' : '<>'} '${video.VIDEO_MIME}'`, [id])).rows[0];
+        const maxCount = isVideo ? video.VIDEO_MAX_COUNT : task.routine === true ? ATTACHMENT_ROUTINE_MAX_COUNT : ATTACHMENT_MAX_COUNT;
+        const maxTotal = isVideo ? video.VIDEO_MAX_TOTAL_BYTES : ATTACHMENT_MAX_TOTAL_BYTES;
+        if (usage.n >= maxCount) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: isVideo ? 'video_limit' : 'attachment_limit', limit: maxCount, current: usage.n,
+                ...(isVideo ? { hint: video.HINTS.count } : {}) });
+        }
+        if (Number(usage.total) + input.data.length > maxTotal) {
+            fail('TASK_ATTACHMENT_LIMIT', { reason: isVideo ? 'video_total_limit' : 'attachment_total_limit', limit: maxTotal,
+                current: Number(usage.total), ...(isVideo ? { hint: video.HINTS.total } : {}) });
+        }
+        const row = (await client.query(`INSERT INTO ${ATTACHMENT_TABLE} (task_id, filename, mime, size, data, uploaded_by, sha256)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id, task_id, filename, mime, size, uploaded_by, created_at`,
+        [id, input.filename, input.mime, input.data.length, input.data, actor, input.sha256 || null])).rows[0];
+        return presentAttachment(row);
+    });
+}
+
+// The list keeps every clip ever handed in (removedAt marks the cleared ones); a card's detail, which is read
+// far more often, leaves the cleared ones out.
+async function listAttachments(pool, id, { clearedVideos = true } = {}) {
+    await prepare(pool);
+    const task = (await pool.query(`SELECT 1 FROM ${TASK_TABLE} WHERE id = $1`, [id])).rows[0];
+    if (!task) fail('TASK_NOT_FOUND');
+    const rows = (await pool.query(`SELECT id, task_id, filename, mime, size, uploaded_by, created_at, removed_at
+        FROM ${ATTACHMENT_TABLE} WHERE task_id = $1${clearedVideos ? '' : ` AND (mime <> '${video.VIDEO_MIME}' OR data IS NOT NULL)`}
+        ORDER BY id`, [id])).rows;
+    return rows.map(presentAttachment);
+}
+
+async function getAttachment(pool, id, attachmentId, fetchArchived = readArchived) {
+    await prepare(pool);
+    const row = (await pool.query(`SELECT id, task_id, filename, mime, size, data, uploaded_by, created_at,
+        archive_id, archive_sha256, archive_mime, removed_at
+        FROM ${ATTACHMENT_TABLE} WHERE task_id = $1 AND id = $2`, [id, attachmentId])).rows[0];
+    if (!row) fail('TASK_NOT_FOUND');
+    if (row.data) return { ...presentAttachment(row), data: Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data) };
+    if (row.removed_at || !row.archive_id) fail('TASK_ATTACHMENT_EXPIRED');
+    let data;
+    try { data = await fetchArchived(row); } catch (err) {
+        console.warn('[HubArchive] read back failed for attachment', Number(row.id), err.message);
+        fail(err && [404, 410].includes(err.status) ? 'TASK_ATTACHMENT_EXPIRED' : 'TASK_ATTACHMENT_UNAVAILABLE');
+    }
+    // The Flickr link never leaves the server: whoever has it can open the picture.
+    const mime = row.archive_mime === 'image/png' ? 'image/png' : 'image/jpeg';
+    return { ...presentAttachment(row), mime, size: data.length, data,
+        filename: mime === row.mime ? row.filename : row.filename.replace(/\.[^.]+$/, '') + (mime === 'image/png' ? '.png' : '.jpg') };
+}
+
+const READ_BASE = `SELECT t.*, (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
+    ${BLOCKED_REASON}`;
+async function list(pool, actor, query, now, holder = null) {
+    const { status, mine } = query;
+    if ((status !== undefined && status !== '' && !STATUSES.includes(status)) ||
+        (mine !== undefined && mine !== '' && mine !== '1')) fail('TASK_SHAPE');
+    await prepare(pool);
+    const result = await pool.query(`${READ_BASE} FROM ${TASK_TABLE} t
+        WHERE ($1::text IS NULL OR t.status = $1)
+        AND ($2::text IS NULL OR $2 IN (t.claimed_by, t.coder, t.reviewer, t.created_by))
+        ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
+            t.updated_at DESC, t.id DESC`, [status || null, mine === '1' ? actor : null]);
+    const time = now();
+    return result.rows.map(task => present(task, time, holder));
+}
+
+async function detail(pool, id, now, holder = null) {
+    await prepare(pool);
+    const task = (await pool.query(`${READ_BASE},
+        (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM ${EVENT_TABLE} e WHERE e.task_id = t.id) AS events
+        FROM ${TASK_TABLE} t WHERE t.id = $1`, [id])).rows[0];
+    if (!task) fail('TASK_NOT_FOUND');
+    return { task: present(task, now(), holder), events: task.events.map(presentEvent),
+        attachments: await listAttachments(pool, id, { clearedVideos: false }),
+        clearedVideos: (await pool.query(`SELECT COUNT(*)::int AS n FROM ${ATTACHMENT_TABLE}
+            WHERE task_id = $1 AND mime = '${video.VIDEO_MIME}' AND data IS NULL`, [id])).rows[0].n };
+}
+
+// #70: 子卡留言憑 ID 查全文；權限與讀任務詳情相同（已登入的看板讀者），不放寬。
+async function getEvent(pool, id, eventId) {
+    const row = (await pool.query(`SELECT * FROM ${EVENT_TABLE} WHERE task_id = $1 AND id = $2`,
+        [id, eventId])).rows[0];
+    if (!row) fail('TASK_NOT_FOUND');
+    return presentEvent(row);
+}
+
+function taskId(value) {
+    const id = Number(value);
+    if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) fail('TASK_NOT_FOUND');
+    return id;
+}
+
+// ---- Agent 動態任務卡（看板 #23）: compact task data riding the /data agents share -------------------------
+// /data is administrator-only and /tasks accepts the administrator session or an agent passcode, so a /data
+// reader can always read tasks; attachTasks still refuses to attach titles without task-read permission.
+const assignedOf = title => {
+    const m = /【指定\s*(muse-\d+)】/.exec(String(title || ''));
+    return m ? m[1] : null;
+};
+const msOf = v => (v instanceof Date ? v.getTime() : typeof v === 'number' ? v : Date.parse(v) || null);
+function compactTask(row, events = []) {
+    const evs = (events || []).slice(-5).map(e => ({ actor: e.actor, from: e.from_status ?? e.from ?? null,
+        to: e.to_status ?? e.to, note: e.note || null, at: msOf(e.at) }));
+    return { id: Number(row.id), title: String(row.title || ''), status: row.status,
+        assigned: assignedOf(row.title), claimedBy: row.claimed_by || null, coder: row.coder || null,
+        reviewer: row.reviewer || null,
+        priority: row.priority || DEFAULT_PRIORITY, updatedAt: msOf(row.updated_at),
+        lastEventAt: msOf(row.last_event_at) || (evs.length ? evs[evs.length - 1].at : msOf(row.updated_at)),
+        events: evs };
+}
+async function loadCompact(pool, now = Date.now) {
+    await prepare(pool);
+    const since = new Date(now() - 24 * 60 * 60 * 1000);
+    const rows = (await pool.query(`SELECT t.id, t.title, t.status, t.claimed_by, t.coder, t.reviewer, t.priority, t.updated_at,
+        (SELECT at FROM ${EVENT_TABLE} WHERE task_id = t.id ORDER BY id DESC LIMIT 1) AS last_event_at,
+        (SELECT COALESCE(json_agg(e ORDER BY e.id), '[]'::json) FROM (
+            SELECT id, actor, from_status, to_status, note, at FROM ${EVENT_TABLE}
+            WHERE task_id = t.id ORDER BY id DESC LIMIT 5) e) AS events
+        FROM ${TASK_TABLE} t
+        WHERE t.status NOT IN ('accepted', 'cancelled') OR t.updated_at >= $1
+        ORDER BY t.updated_at DESC, t.id DESC LIMIT 100`, [since])).rows;
+    // events stay old→new (json_agg ORDER BY id); the detail view reverses for newest-first.
+    return rows.map(row => compactTask(row, row.events || []));
+}
+async function attachTasks(payload, { canReadTasks, load } = {}) {
+    const agents = payload && payload.sources && payload.sources.imports
+        && payload.sources.imports.collectors && payload.sources.imports.collectors.agents;
+    if (!agents) return payload;
+    if (!canReadTasks) { agents.tasks = { visible: false, items: [] }; return payload; }
+    try { agents.tasks = { visible: true, items: await load() }; }
+    catch { agents.tasks = { visible: true, error: true, items: [] }; }
+    return payload;
+}
+
+const mimeOf = req => String(req.get('content-type') || '').split(';')[0].trim().toLowerCase();
+
+function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = () => true, version, disabled, now = Date.now,
+    sendMessage, getHolder = async () => null, log = console } = {}) {
+    const api = express.Router();
+    const parseJson = express.json({ limit: '120kb' });
+    // Raw image bytes only: the global JSON parser in backend/index.js skips non-JSON bodies,
+    // so screenshots reach this parser instead of dying at its 100 kb limit.
+    const parseAttachmentRaw = express.raw({ type: Object.keys(ATTACHMENT_TYPES), limit: ATTACHMENT_UPLOAD_MAX_BYTES });
+    const parseVideoRaw = express.raw({ type: video.VIDEO_MIME, limit: video.VIDEO_MAX_BYTES });
+    const enterUpload = video.uploadGate();
+    const reply = (res, status, error, detail) => res.status(status).json(
+        { success: false, error, ...(detail ? { detail } : {}) });
+    const guard = work => async (req, res, next) => {
+        try { return await work(req, res, next); }
+        catch (error) {
+            if (taskErrors.has(error.code) && error.status === taskErrors.get(error.code)) return reply(res, error.status, error.code, error.detail);
+            // Exception messages and DB detail can contain user text. Never print them or reflect input.
+            log.error('[AiHankAppsHub] task board request failed');
+            return reply(res, 503, 'TASK_UNAVAILABLE');
+        }
+    };
+    api.use(guard(async (req, res, next) => {
+        const header = req.get('authorization');
+        const match = typeof header === 'string' && /^Bearer\s+(\S+)$/i.exec(header.trim());
+        const actor = (match && mailbox.identify(secret, match[1], { version, disabled }))
+            || (typeof sessionIdentity === 'function' ? sessionIdentity(req) : null); // 看板 #121: passcode session = same actor/role as its Bearer passcode
+        if (actor) req.taskActor = actor;
+        else if (await isAdmin?.(req)) req.taskActor = 'admin';
+        else fail('TASK_UNAUTHORIZED');
+        if (!isReady()) return reply(res, 503, 'TASK_UNAVAILABLE');
+        return next();
+    }));
+    api.use(guard(async (req, res, next) => {
+        const attachment = req.method === 'POST' && /^\/\d+\/attachments$/.test(req.path);
+        const isVideo = attachment && mimeOf(req) === video.VIDEO_MIME;
+        if (isVideo && !await enterUpload(res)) {
+            if (res.destroyed) return undefined;
+            res.set('Retry-After', '60');
+            fail('TASK_ATTACHMENT_BUSY', { reason: 'too_many_uploads', hint: video.HINTS.busy });
+        }
+        return (isVideo ? parseVideoRaw : attachment ? parseAttachmentRaw : parseJson)(req, res, error => {
+            if (error) {
+                const tooLarge = error.type === 'entity.too.large';
+                return reply(res, tooLarge ? 413 : 400, tooLarge && attachment ? 'TASK_ATTACHMENT_SIZE' : 'TASK_SHAPE',
+                    tooLarge && isVideo ? videoTooLarge(error.length) : undefined);
+            }
+            return next();
+        });
+    }));
+    api.get('/', guard(async (req, res) => res.json({ success: true, me: req.taskActor === 'admin' ? 'hank' : req.taskActor, tasks: await list(getPool(), req.taskActor, req.query, now, await getHolder()) })));
+    // 12/21 急件 3436：改派前先查名額（放在 /:id 前面）
+    api.get('/slots', guard(async (req, res) => res.json({ success: true, ...await slots(getPool(), req.query, await getHolder()) })));
+    api.get('/:id', guard(async (req, res) => res.json({ success: true, ...await detail(getPool(), taskId(req.params.id), now, await getHolder()) })));
+    api.get('/:id/events/:eventId', guard(async (req, res) => res.json({ success: true,
+        event: await getEvent(getPool(), taskId(req.params.id), taskId(req.params.eventId)) })));
+    api.post('/', guard(async (req, res) => {
+        const { duplicate, ...task } = await create(getPool(), req.taskActor, req.body, now, await getHolder());
+        if (!duplicate) return res.status(201).json({ success: true, task });
+        return res.status(200).json({ success: true, task, duplicate: true,
+            hint: '10 分鐘內你建過同標題、同需求、還開著的卡，沒有另建，回的是原本那張（#' + task.id + '）' });
+    }));
+    api.post('/:id/claim', guard(async (req, res) => res.json({ success: true, task: await claim(getPool(), taskId(req.params.id), req.taskActor, now, await getHolder()) })));
+    api.post('/:id/attachments', guard(async (req, res) => res.status(201).json({ success: true,
+        attachment: await addAttachment(getPool(), taskId(req.params.id), req.taskActor, {
+            filename: req.query.filename,
+            mime: mimeOf(req),
+            data: req.body,
+        }, now, await getHolder()) })));
+    api.get('/:id/attachments', guard(async (req, res) => res.json({ success: true,
+        attachments: await listAttachments(getPool(), taskId(req.params.id)) })));
+    api.get('/:id/attachments/:attachmentId', guard(async (req, res) => {
+        const [id, attachmentId] = [taskId(req.params.id), taskId(req.params.attachmentId)];
+        await prepare(getPool());
+        const clip = await video.findVideo(getPool(), id, attachmentId);
+        if (clip) {
+            if (!await video.sendVideo(getPool(), req, res, clip)) fail('TASK_ATTACHMENT_EXPIRED', { reason: 'video_cleared', hint: video.HINTS.expired });
+            return undefined;
+        }
+        const attachment = await getAttachment(getPool(), id, attachmentId);
+        // Fixed image type from the magic-bytes check, never sniffed or executed as HTML.
+        res.set({
+            'Content-Type': attachment.mime,
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': "inline; filename*=UTF-8''" + encodeURIComponent(attachment.filename),
+            'Cache-Control': 'private, no-store',
+            'Content-Length': attachment.data.length,
+        });
+        return res.send(attachment.data);
+    }));
+    api.post('/:id/transition', guard(async (req, res) => res.json({ success: true, task: await transition(getPool(), taskId(req.params.id), req.taskActor,
+        req.body, now, sendMessage, await getHolder()) })));
+    api.patch('/:id', guard(async (req, res) => {
+        const has = field => !!req.body && typeof req.body === 'object' && Object.prototype.hasOwnProperty.call(req.body, field);
+        const run = has('routine') ? setRoutine : Object.keys(TEXT_FIELDS).some(has) ? updateText : updateRoles;
+        return res.json({ success: true, task: await run(getPool(), taskId(req.params.id),
+            req.taskActor, req.body, now, await getHolder()) });
+    }));
+    api.post('/:id/note', guard(async (req, res) => res.json({ success: true, task: await addNote(getPool(), taskId(req.params.id),
+        req.taskActor, req.body, now, await getHolder()) })));
+    api.post('/:id/pr-url', guard(async (req, res) => res.json({ success: true, task: await addPrUrl(getPool(), taskId(req.params.id),
+        req.taskActor, req.body, now, await getHolder()) })));
+    api.use((_req, res) => reply(res, 405, 'TASK_METHOD'));
+    router.use('/tasks', api);
+}
+
+module.exports = { SCHEMA, STATUSES, STALE_MS, ATTACHMENT_MAX_BYTES, ATTACHMENT_UPLOAD_MAX_BYTES, ATTACHMENT_MAX_COUNT, ATTACHMENT_ROUTINE_MAX_COUNT,
+    attachmentInput, compressAttachment,
+    prepare, decideTransition, present, mount, updateRoles, roleUpdateInput, addPrUrl, compactTask, loadCompact, attachTasks, assignedOf };

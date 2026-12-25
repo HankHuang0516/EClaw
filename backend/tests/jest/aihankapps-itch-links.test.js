@@ -138,11 +138,38 @@ describe('AiHankApps itch.io links', () => {
     expect(sleepPark.map(action => action.className)).toEqual(['toolbar-google', 'toolbar-apple']);
   });
 
+  test('catalog public flags override released-looking statuses and pending labels remain text', () => {
+    const dataset = toolbarDataset('summit-battle');
+    for (const status of ['等待審查', '已上架', '<img src=x onerror=alert(1)>']) {
+      const record = { ...catalog.apps.find(app => app.communityId === 'summit-battle'), publicGoogle: false, publicApple: false, googleStatus: '正式版', iosStatus: status };
+      const [google, apple] = renderToolbar(dataset, [record]);
+      for (const action of [google, apple]) {
+        expect(action.tagName).toBe('SPAN');
+        expect(action.href).toBeUndefined();
+        expect(action.attributes['aria-disabled']).toBe('true');
+      }
+      expect(apple.children[0].children[0].textContent).toBe(status.replace(/</g, '&lt;'));
+      expect(apple.innerHTML).not.toContain(status);
+    }
+    const [google, apple] = renderToolbar(dataset, catalog.apps);
+    expect(google.tagName).toBe('A');
+    expect(apple.tagName).toBe('SPAN');
+    expect(apple.children[0].children[0].textContent).toBe('審查通過・待發布');
+    const fallback = renderToolbar(dataset, null);
+    expect(fallback[0].tagName).toBe('A');
+    expect(fallback[1].tagName).toBe('SPAN');
+    expect(fallback[1].href).toBeUndefined();
+    expect(fallback[1].attributes['aria-disabled']).toBe('true');
+    expect(fallback[1].children[0].children[0].textContent).toBe('審查通過・待發布');
+  });
+
   test('guide download rows link the public itch.io pages and no draft page is linked', () => {
     expect(read('guides/paper-flick-soldiers/index.html')).toContain(
       `<a class="paper-action" href="${PUBLIC_ITCH_PAGES['paper-flick-soldiers']}" target="_blank" rel="noopener noreferrer">itch.io</a>`
     );
-    expect(read('guides/typeforge/index.html')).toContain('以及 itch.io 作品頁連結');
+    expect(read('guides/typeforge/index.html')).toContain(
+      `<a href="${PUBLIC_ITCH_PAGES['typeforge-twin-cities']}">itch.io 作品頁</a>`
+    );
 
     const published = ['index.html', 'app-catalog.json', 'app-catalog.js', 'intro-toolbar-v2.js',
       'guides/paper-flick-soldiers/index.html', 'guides/typeforge/index.html'].map(read).join('\n');

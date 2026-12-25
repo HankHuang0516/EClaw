@@ -26,11 +26,11 @@ export function combinedAcquisition(app) {
 
 const DAY = 86400000;
 const number = new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 2 });
-const money = new Intl.NumberFormat('zh-TW', { style: 'currency', currency: 'TWD', minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const money = new Intl.NumberFormat('zh-TW', { style: 'currency', currency: 'TWD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function formatValue(value, field, fallback = '官方資料待補') {
+export function formatValue(value, field, fallback = '還沒有資料') {
   if (value === null || value === undefined || !Number.isFinite(value)) return fallback;
-  if (field === 'admobRevenue' && value !== 0 && Math.abs(value) < 0.0001) return value < 0 ? '> -NT$0.0001' : '< NT$0.0001';
+  if (field === 'admobRevenue' && value !== 0 && Math.abs(value) < 0.005) return value < 0 ? '> -NT$0.01' : '< NT$0.01';
   if (field === 'admobRevenue') return money.format(value).replace(/^(-?)\$/, '$1NT$');
   return field === 'crashRate' || field === 'anrRate' ? `${number.format(value)}%` : number.format(value);
 }
@@ -108,10 +108,10 @@ export function chartBuckets(apps, field, granularity, start, end, options = {})
 export function missingReason(app, field) {
   if (field === 'appleDownloads' && !app.platforms.apple) return '不適用';
   if (['googleInstalls', 'crashRate', 'anrRate', 'rating'].includes(field) && !app.platforms.google) return '不適用';
-  if (field === 'rating') return 'Google 評分報表尚未涵蓋';
-  if (field === 'admobRevenue') return '尚無可歸屬廣告資料';
-  if (field === 'crashRate' || field === 'anrRate') return '樣本量不足，Google 尚未提供率';
-  return '官方報表尚未涵蓋';
+  if (field === 'rating') return '還沒有評分資料';
+  if (field === 'admobRevenue') return '還沒有廣告收益資料';
+  if (field === 'crashRate' || field === 'anrRate') return '使用人數太少，Google 還沒提供';
+  return '商店還沒有提供資料';
 }
 
 export function sortApps(apps, key, direction = 'desc') {
@@ -225,6 +225,52 @@ export async function loadCommunityReviews(appIds, fetcher = globalThis.fetch, b
   return { items, failures, partial, totals };
 }
 
+// 只在這頁不顯示的作品集留言（鍵：APP 編號:留言編號）。留言本身和作品集卡片下的留言都照舊，這裡不刪資料。
+export const HIDDEN_COMMUNITY_COMMENTS = {
+  'summit-battle:1': '2026-12-24 需求方要求趨勢頁不顯示：內容是作者寫的開發狀態，不是使用者回饋',
+};
+
+export function visibleCommunityComments(items, hidden = HIDDEN_COMMUNITY_COMMENTS) {
+  return items.filter(item => !Object.hasOwn(hidden, `${item.appId}:${item.id}`));
+}
+
+// 每次換版時伺服器約有一兩分鐘讀不到留言：自動再試到約兩分鐘，間隔拉長到 30 秒為止。
+export const COMMUNITY_RETRY_DELAYS = [3000, 8000, 20000, 30000, 30000, 30000];
+
+// 重試只補讀失敗的 APP；每一輪先用一款探路，還讀不到就整輪跳過，不在伺服器剛起來時一次送二十幾個請求。
+export async function loadCommunityWithRetry(appIds, { load = loadCommunityReviews, onUpdate = () => {}, delays = COMMUNITY_RETRY_DELAYS,
+  wait = ms => new Promise(resolve => setTimeout(resolve, ms)), previous = null } = {}) {
+  let state = previous;
+  const merge = (ids, result) => {
+    const failed = new Set(result.failures);
+    const refreshed = new Set(ids.filter(id => !failed.has(id)));
+    // 讀成功的 APP 以新結果為準；又失敗的保留先前已讀到的留言，不因重試變少或重複。
+    const items = new Map((state?.items || []).filter(item => !refreshed.has(item.appId)).map(item => [`${item.appId}:${item.id}`, item]));
+    for (const item of result.items) items.set(`${item.appId}:${item.id}`, item);
+    state = {
+      items: [...items.values()],
+      failures: [...(state?.failures || []).filter(id => !ids.includes(id)), ...result.failures],
+      partial: [...(state?.partial || []).filter(id => !ids.includes(id)), ...result.partial],
+      totals: { ...state?.totals, ...result.totals },
+    };
+  };
+  const attempt = async ids => {
+    try { merge(ids, await load(ids)); }
+    catch { merge(ids, { items: [], failures: ids, partial: [], totals: {} }); }
+  };
+  if (!state) await attempt(appIds);
+  for (let round = 0; state.failures.length && round < delays.length; round++) {
+    onUpdate({ ...state, retrying: true });
+    await wait(delays[round]);
+    const probe = state.failures[round % state.failures.length];
+    await attempt([probe]);
+    if (!state.failures.includes(probe) && state.failures.length) await attempt([...state.failures]);
+  }
+  state = { ...state, retrying: false };
+  onUpdate(state);
+  return state;
+}
+
 if (typeof document !== 'undefined') {
   const report = window.AIHANK_REPORT;
   const byId = id => document.getElementById(id);
@@ -237,7 +283,7 @@ if (typeof document !== 'undefined') {
   };
   if (!report || report.schemaVersion !== 2) {
     text('data-mode', 'APP 趨勢尚未載入');
-    text('report-period', '資料版本不符或下載失敗，請重新整理；缺資料不以零代替。');
+    text('report-period', '這一頁的資料沒有載入完整，重新整理後會再讀一次。');
   } else {
     const palette = ['#227254', '#a8753d', '#487fa3', '#805c86', '#688b7b', '#c28f31', '#916151', '#507a92', '#7f8260', '#8c6ba8', '#ba7464', '#365d4b', '#b1925a', '#6e8e96', '#869450', '#a46a8b'];
     const catalog = new Map((window.AIHANK_APP_CATALOG?.apps || []).map(app => [app.communityId, app]));
@@ -270,22 +316,23 @@ if (typeof document !== 'undefined') {
     };
     text('data-mode', '每日同步 · 官方真實資料');
     text('report-period', `更新 ${new Date(report.generatedAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })} · 資料截至 ${report.period.end}`);
-    text('acquisition-value', formatValue(sum('combinedAcquisition'), 'combinedAcquisition', '官方資料待補'));
-    text('googleInstalls-value', formatValue(sum('googleInstalls'), 'googleInstalls', '資料待補'));
-    text('appleDownloads-value', formatValue(sum('appleDownloads'), 'appleDownloads', '資料待補'));
-    text('acquisition-status', '已取得歷史總和 · 雙平台定義不同');
-    text('admobRevenue-value', formatValue(report.totals.admobRevenue.historyTotal, 'admobRevenue', '廣告資料待補'));
+    text('acquisition-value', formatValue(sum('combinedAcquisition'), 'combinedAcquisition', '還沒有資料'));
+    text('googleInstalls-value', formatValue(sum('googleInstalls'), 'googleInstalls', '還沒有資料'));
+    text('appleDownloads-value', formatValue(sum('appleDownloads'), 'appleDownloads', '還沒有資料'));
+    text('acquisition-status', '歷史合計 · 兩邊算法不同');
+    text('admobRevenue-value', formatValue(report.totals.admobRevenue.historyTotal, 'admobRevenue', '還沒有資料'));
     text('admobRevenue-coverage', '已取得歷史預估收益 · 非結算金額');
     for (const field of ['crashRate', 'anrRate']) {
       const value = report.totals[field]?.last7?.value;
-      text(`${field}-value`, formatValue(value, field, '樣本不足'));
+      text(`${field}-value`, formatValue(value, field, '人數太少'));
       byId(`${field}-value`).classList.toggle('is-pending', value === null || value === undefined);
       byId(`${field}-value`).title = '最近統計期間，各 APP 已回傳率的最大值；不是全 APP 平均';
     }
-    text('stability-status', report.totals.crashRate?.last7?.value == null && report.totals.anrRate?.last7?.value == null ? '樣本不足' : '部分資料');
-    byId('stability-status').title = '當機與 ANR 分列；小樣本不以 0 代替。';
-    text('unallocated', `未歸屬廣告历史收益：${formatValue(report.totals.unallocatedRevenue.historyTotal, 'admobRevenue', '尚無資料')}。${report.coverage.unallocatedAdmobAppCount} 個廣告應用程式待確認對應，已保留在總收益中。`);
-    text('coverage-note', '歷史總計只包含已取得官方資料，非保證上架以來全部。Google 使用者安裝與 Apple 首次下載定義不同，合計僅供趨勢參考；空白期間不補零。當機及 ANR 為 Google 回傳的使用者百分比，小樣本保持缺值。');
+    text('stability-status', report.totals.crashRate?.last7?.value == null && report.totals.anrRate?.last7?.value == null ? '人數太少' : '部分資料');
+    byId('stability-status').title = '當機率和 ANR 率（APP 沒有回應）分開看；使用人數太少時 Google 不提供，不會當成 0。';
+    // 每筆廣告收益都對得到 APP 時（金額 0、0 個）不用多這一句。
+    if (report.totals.unallocatedRevenue.historyTotal || report.coverage.unallocatedAdmobAppCount) text('unallocated', `還有 ${formatValue(report.totals.unallocatedRevenue.historyTotal, 'admobRevenue', '金額不明')} 的廣告收益分不出是哪一款 APP 帶來的，已經算在總收益裡。`);
+    text('coverage-note', '歷史總計只算已經拿到的官方資料，不一定是上架以來的全部。Google 使用者安裝與 Apple 首次下載定義不同，合計只能看趨勢；沒有資料的日子留空白，不會當成 0。當機率和 ANR 率（APP 沒有回應）是 Google 提供的使用者百分比，使用人數太少時 Google 不提供。');
 
     const legend = byId('trend-legend'), picker = byId('app-options');
     const buttons = new Map();
@@ -500,7 +547,7 @@ if (typeof document !== 'undefined') {
           if (field === 'name') cell.scope = 'row';
           if (field === 'name' || field === 'category') cell.textContent = app[field];
           else if (field === 'rating') cell.textContent = formatValue(app.googleRating?.value, field, missingReason(app, field));
-          else { const metric = app[field]; cell.textContent = formatValue(metric.historyLatest ?? metric.historyTotal, field, missingReason(app, field)); cell.append(node('small', '', metric.historyStart ? `${metric.historyStart} 至 ${metric.historyEnd}` : missingReason(app, field))); }
+          else { const metric = app[field]; cell.textContent = formatValue(metric.historyLatest ?? metric.historyTotal, field, missingReason(app, field)); if (metric.historyStart) cell.append(node('small', '', `${metric.historyStart} 至 ${metric.historyEnd}`)); }
           row.append(cell);
         }
         tbody.append(row);
@@ -512,6 +559,13 @@ if (typeof document !== 'undefined') {
     byId('sort-field').addEventListener('change', event => { state.sort = event.target.value; renderTable(); });
     byId('sort-direction').addEventListener('change', event => { state.direction = event.target.value; renderTable(); });
 
+    // 讀取中、讀不到、真的沒有，三種分開寫；沒讀到不寫成 0 則。
+    function commentStatus(current) {
+      if (!current) return { title: '正在讀取留言', body: '讀到後會自動顯示在這裡。' };
+      if (current.failures.length && current.retrying) return { title: '留言讀取中', body: '會自動再試，讀到後會自動顯示在這裡。' };
+      if (current.failures.length) return { title: '現在讀不到留言', body: '留言都還在，下次回到這一頁時會自動再讀。' };
+      return { title: '還沒有留言', body: '有新的評論或留言會顯示在這裡。' };
+    }
     function reviewCard(review, app) {
       const card = node('article', 'review-card'), header = node('div', 'review-card-header'), heading = node('div', 'review-card-heading');
       const title = node('h3', '', app.name), meta = node('div', 'review-card-meta');
@@ -524,35 +578,41 @@ if (typeof document !== 'undefined') {
         card.append(rating);
         const body = node('p', 'review-body', `${review.title ? `${review.title}：` : ''}${review.body}`); card.append(body);
         const bottom = node('div', 'review-bottom'); bottom.append(node('span', 'review-author', `${review.author || '商店使用者'} · ${review.date.slice(0, 10)}`));
-        if (reviewHasIssue(review)) bottom.append(node('span', 'review-tag issue', '待查'));
+        if (reviewHasIssue(review)) bottom.append(node('span', 'review-tag issue', '提到問題'));
         const expand = node('button', 'review-expand', '全文'); expand.type = 'button'; expand.setAttribute('aria-expanded', 'false');
         expand.addEventListener('click', () => { const open = body.classList.toggle('is-open'); expand.setAttribute('aria-expanded', String(open)); expand.textContent = open ? '收合' : '全文'; });
         bottom.append(expand); card.append(bottom);
       } else {
         card.classList.add('empty-review');
-        card.append(node('div', 'review-rating', '尚無可顯示評論'), node('p', 'review-body', communityState?.failures.includes(app.id) ? '留言暫時讀取失敗，不視為零則評論。' : communityState ? '尚無已取得的商店評論或留言。' : '正在讀取留言；已取得歷史持續保留。'));
-        const bottom = node('div', 'review-bottom'); bottom.append(node('span', 'review-tag', '未收錄')); card.append(bottom);
+        const status = commentStatus(communityState && !communityState.failures.includes(app.id) ? { ...communityState, failures: [] } : communityState);
+        card.append(node('div', 'review-rating', status.title), node('p', 'review-body', status.body));
       }
       return card;
     }
     function renderReviews() {
       const filtered = filterReviews(reviews, filters, names), grid = byId('review-grid'); grid.replaceChildren();
       for (const review of filtered.slice(0, reviewLimit)) { const app = apps.find(item => item.id === review.appId); if (app) grid.append(reviewCard(review, app)); }
+      if (!reviews.length) {
+        // 整頁一則都沒有時只放一段說明，不排四個空卡。
+        const status = commentStatus(communityState), empty = node('div', 'reviews-empty');
+        empty.append(node('strong', '', status.title), node('p', '', status.body)); grid.append(empty);
+      } else if (!filtered.length) grid.append(node('p', 'empty-review', '沒有符合篩選條件的公開評論。'));
       if (filtered.length > 0 && filtered.length < 4 && filters.app === 'all' && filters.platform === 'all' && filters.rating === 'all' && filters.issues === 'all' && !filters.query) {
         const already = new Set(filtered.map(review => review.appId));
         for (const app of featured.filter(app => !already.has(app.id)).slice(0, 4 - filtered.length)) grid.append(reviewCard(null, app));
       }
-      if (!filtered.length) {
-        if (Object.entries(filters).every(([key, value]) => key === 'sort' || value === 'all' || value === '')) featured.slice(0, 4).forEach(app => grid.append(reviewCard(null, app)));
-        else grid.append(node('p', 'empty-review', '沒有符合篩選條件的公開評論。'));
-      }
       byId('reviews-load-more').hidden = filtered.length <= reviewLimit;
       byId('reviews-load-more').textContent = `載入更多（${Math.min(reviewLimit, filtered.length)} / ${filtered.length}）`;
       const store = reviews.filter(review => review.platform !== 'community').length, comments = reviews.length - store;
-      text('reviews-value', number.format(reviews.length));
-      text('reviews-coverage', `商店 ${store} · 作品集 ${comments}${communityState?.failures.length ? ' · 部分讀取失敗' : ''}`);
-      const limitations = [report.reviews?.partial ? '商店仍有待讀分頁' : '', report.reviews?.archivePartial ? '部分歷史快照待補' : '', communityState?.failures.length ? `${communityState.failures.length} 款 APP 留言讀取失敗` : '', communityState?.partial.length ? `${communityState.partial.length} 款 APP 留言分頁未完整` : ''].filter(Boolean);
-      text('review-coverage', `整合 ${apps.length} 款 APP · 已讀 ${store} 則商店評論、${comments} 則作品集留言 · 非商店歷年總数${limitations.length ? ` · ${limitations.join('；')}` : ''}`);
+      const failed = communityState?.failures.length || 0, reading = !communityState || (failed > 0 && communityState.retrying);
+      const unread = !reviews.length && (reading || failed > 0);
+      text('reviews-value', unread ? '—' : number.format(reviews.length));
+      text('reviews-coverage', unread ? commentStatus(communityState).title : !reviews.length ? '還沒有留言' : `商店 ${store} · 作品集 ${comments}${failed ? reading ? ' · 部分讀取中' : ' · 部分讀不到' : ''}`);
+      const commentCoverage = !communityState ? '作品集留言讀取中'
+        : !failed ? comments ? `作品集留言 ${comments} 則` : '這頁還沒有作品集留言'
+        : `${failed === apps.length ? '作品集留言' : `${comments ? `作品集留言 ${comments} 則，另有 ` : ''}${failed} 款 APP 的留言`}${reading ? '讀取中，會自動再試' : '現在讀不到'}`;
+      const limitations = [report.reviews?.partial ? '商店還有評論沒讀完' : '', report.reviews?.archivePartial ? '較早的商店評論可能不完整' : '', communityState?.partial.length ? `${communityState.partial.length} 款 APP 的留言只讀到一部分` : ''].filter(Boolean);
+      text('review-coverage', `已讀取 ${apps.length} 款 APP · 商店評論 ${store} 則 · ${commentCoverage} · 這是目前讀到的數量，不是商店歷年總數${limitations.length ? ` · ${limitations.join('；')}` : ''}`);
     }
     for (const app of apps) { const option = node('option', '', app.name); option.value = app.id; byId('review-app').append(option); }
     for (const [id, key] of [['review-search', 'query'], ['review-app', 'app'], ['review-rating', 'rating'], ['review-sort', 'sort'], ['review-issues', 'issues']]) byId(id).addEventListener(id === 'review-search' ? 'input' : 'change', event => { filters[key] = event.target.value; reviewLimit = 4; renderReviews(); });
@@ -562,6 +622,22 @@ if (typeof document !== 'undefined') {
     }));
     byId('reviews-load-more').addEventListener('click', () => { reviewLimit += 12; renderReviews(); });
     draw(); renderTable(); renderReviews();
-    loadCommunityReviews(apps.map(app => app.id)).then(result => { communityState = result; reviews = [...reviews, ...result.items]; renderReviews(); }).catch(() => { communityState = { failures: apps.map(app => app.id), partial: [], items: [] }; renderReviews(); });
+    const storeReviews = report.reviews?.items || [];
+    let readingComments = false;
+    async function readComments() {
+      if (readingComments) return;
+      readingComments = true;
+      await loadCommunityWithRetry(apps.map(app => app.id), {
+        previous: communityState,
+        onUpdate: next => { communityState = next; reviews = [...storeReviews, ...visibleCommunityComments(next.items)]; renderReviews(); },
+      });
+      readingComments = false;
+    }
+    // 試完仍讀不到時，回到這一頁或網路恢復就自動接著讀。
+    const resumeComments = () => { if (document.visibilityState === 'visible' && communityState?.failures.length) readComments(); };
+    document.addEventListener('visibilitychange', resumeComments);
+    window.addEventListener('online', resumeComments);
+    window.addEventListener('pageshow', event => { if (event.persisted) resumeComments(); });
+    readComments();
   }
 }

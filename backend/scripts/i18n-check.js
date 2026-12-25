@@ -30,10 +30,20 @@ const SETTINGS_HELP_REGISTRY_FILE = path.join(BACKEND_DIR, 'settings-help-keys.j
 // incl. every dialog_* destructive-confirm key — leaked into `zh`).
 const ZH_SIMPLIFIED_CHARS_FILE = path.join(__dirname, 'i18n-zh-simplified-chars.json');
 const SIMPLIFIED_GATED_LOCALES = ['zh', 'zh-TW'];
+// The other direction: zh-CN is Simplified and must not contain Traditional
+// characters (2026-12-24: 3,069 zh-CN values were Traditional or half converted).
+const ZH_TRADITIONAL_CHARS_FILE = path.join(__dirname, 'i18n-zh-traditional-chars.json');
+const TRADITIONAL_GATED_LOCALES = ['zh-CN'];
 const COVERAGE_WARN_THRESHOLD = 0.8;
 const SETTINGS_HELP_CANONICAL_LOCALES = new Set(['en', 'zh']);
 const SETTINGS_HELP_STUB_LOCALES = new Set(['zh-TW']);
 const COVERAGE_STUB_LOCALES = new Set(['zh-TW']);
+
+// Kids apps (國小認字寫字, 幼稚園ㄅㄆㄇ) are deployed as minified Vite bundles under
+// AiHankApps/<app>/b/<version>/. They ship their own strings and never use this
+// i18n dictionary; the minifier sometimes names a helper `tt`, so LOCAL_T_CALL_RE
+// read `tt("svg")` as an i18n key and blocked the deploy PR (EClaw#5881, 12/19).
+const KIDS_BUILD_RE = /[\\/]AiHankApps[\\/](?:chinesewords|bpmf)[\\/]b[\\/]/;
 
 function walk(dir, exts) {
     const out = [];
@@ -41,6 +51,7 @@ function walk(dir, exts) {
         if (entry.name.startsWith('.')) continue;
         if (entry.name === 'node_modules') continue;
         const full = path.join(dir, entry.name);
+        if (KIDS_BUILD_RE.test(full + path.sep)) continue;
         if (entry.isDirectory()) {
             out.push(...walk(full, exts));
         } else if (exts.some(ext => entry.name.endsWith(ext))) {
@@ -156,13 +167,18 @@ function loadOrphanBaseline() {
 function loadZhSimplifiedCharSet(filePath = ZH_SIMPLIFIED_CHARS_FILE) {
     const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     if (typeof raw.chars !== 'string' || raw.chars.length === 0) {
-        throw new Error(`Invalid simplified-char data file: ${filePath}`);
+        throw new Error(`Invalid distinguishing-char data file: ${filePath}`);
     }
     // supplementalChars: de-facto Simplified chars the pure OpenCC derivation
     // misses because ST self-maps them (e.g. 确→確 确). See data file docs.
     return new Set([...raw.chars, ...(raw.supplementalChars || '')]);
 }
 
+function loadZhTraditionalCharSet(filePath = ZH_TRADITIONAL_CHARS_FILE) {
+    return loadZhSimplifiedCharSet(filePath);
+}
+
+// Lists values that contain a character from `chars`. Used in both directions.
 function collectSimplifiedCharOffenders(translations, simpChars, locales = SIMPLIFIED_GATED_LOCALES) {
     const offenders = [];
     for (const locale of locales) {
@@ -320,6 +336,19 @@ function main() {
     }
     console.log(`[i18n-check] Simplified-char gate: 0 offenders across ${SIMPLIFIED_GATED_LOCALES.join(', ')}`);
 
+    // 1d. Reject Traditional-Chinese characters in zh-CN.
+    const tradOffenders = collectSimplifiedCharOffenders(TRANSLATIONS, loadZhTraditionalCharSet(), TRADITIONAL_GATED_LOCALES);
+    if (tradOffenders.length > 0) {
+        console.error(`\n❌ FAIL: ${tradOffenders.length} zh-CN key(s) contain Traditional-Chinese characters:\n`);
+        for (const o of tradOffenders) {
+            console.error(`  • ${o.locale}.${o.key} [${o.chars}]: ${JSON.stringify(o.preview)}`);
+        }
+        console.error('\nWrite these values in Simplified Chinese, with mainland wording (設定 → 设置, 訊息 → 消息). Distinguishing-char set:');
+        console.error(`backend/scripts/${path.basename(ZH_TRADITIONAL_CHARS_FILE)}.`);
+        process.exit(1);
+    }
+    console.log(`[i18n-check] Traditional-char gate: 0 offenders across ${TRADITIONAL_GATED_LOCALES.join(', ')}`);
+
     // 2. Scan references
     const htmlFiles = walk(PUBLIC_DIR, ['.html']);
     const jsFiles = walk(PUBLIC_DIR, ['.js']).filter(f => f !== I18N_FILE);
@@ -410,5 +439,7 @@ module.exports = {
     loadOrphanBaseline,
     loadSettingsHelpRegistry,
     loadZhSimplifiedCharSet,
+    loadZhTraditionalCharSet,
     SIMPLIFIED_GATED_LOCALES,
+    TRADITIONAL_GATED_LOCALES,
 };

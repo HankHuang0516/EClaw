@@ -1,0 +1,206 @@
+{
+ "version": "106",
+ "character": "yuanyuan",
+ "lines": [
+  {
+   "slug": "greeting-01",
+   "text": "你捏的我，好開心！",
+   "file": "greeting-01.mp3.b64"
+  },
+  {
+   "slug": "greeting-02",
+   "text": "今天學什麼？",
+   "file": "greeting-02.mp3.b64"
+  },
+  {
+   "slug": "greeting-03",
+   "text": "我等你好久了。",
+   "file": "greeting-03.mp3.b64"
+  },
+  {
+   "slug": "greeting-04",
+   "text": "教我新的本領吧。",
+   "file": "greeting-04.mp3.b64"
+  },
+  {
+   "slug": "greeting-05",
+   "text": "我們開始玩吧。",
+   "file": "greeting-05.mp3.b64"
+  },
+  {
+   "slug": "prompt-01",
+   "text": "這個怎麼念？聽聽看。",
+   "file": "prompt-01.mp3.b64"
+  },
+  {
+   "slug": "prompt-02",
+   "text": "你先說，我學你。",
+   "file": "prompt-02.mp3.b64"
+  },
+  {
+   "slug": "prompt-03",
+   "text": "再教我一個嘛。",
+   "file": "prompt-03.mp3.b64"
+  },
+  {
+   "slug": "prompt-04",
+   "text": "我看著你喔。",
+   "file": "prompt-04.mp3.b64"
+  },
+  {
+   "slug": "prompt-05",
+   "text": "慢慢來，我學得會。",
+   "file": "prompt-05.mp3.b64"
+  },
+  {
+   "slug": "hint-01",
+   "text": "再聽一次，好不好？",
+   "file": "hint-01.mp3.b64"
+  },
+  {
+   "slug": "hint-02",
+   "text": "慢慢選，不急。",
+   "file": "hint-02.mp3.b64"
+  },
+  {
+   "slug": "hint-03",
+   "text": "想想剛剛聽到的。",
+   "file": "hint-03.mp3.b64"
+  },
+  {
+   "slug": "hint-04",
+   "text": "我陪你想一想。",
+   "file": "hint-04.mp3.b64"
+  },
+  {
+   "slug": "hint-05",
+   "text": "沒關係，再聽一次。",
+   "file": "hint-05.mp3.b64"
+  },
+  {
+   "slug": "wrong1-01",
+   "text": "差一點，再試一次。",
+   "file": "wrong1-01.mp3.b64"
+  },
+  {
+   "slug": "wrong1-02",
+   "text": "沒關係，慢慢來。",
+   "file": "wrong1-02.mp3.b64"
+  },
+  {
+   "slug": "wrong1-03",
+   "text": "我也常常選錯。",
+   "file": "wrong1-03.mp3.b64"
+  },
+  {
+   "slug": "wrong1-04",
+   "text": "你很認真，再來。",
+   "file": "wrong1-04.mp3.b64"
+  },
+  {
+   "slug": "wrong1-05",
+   "text": "我們再聽一次。",
+   "file": "wrong1-05.mp3.b64"
+  },
+  {
+   "slug": "wrong2-01",
+   "text": "有點生氣對不對？深呼吸。",
+   "file": "wrong2-01.mp3.b64"
+  },
+  {
+   "slug": "wrong2-02",
+   "text": "休息一下，再玩。",
+   "file": "wrong2-02.mp3.b64"
+  },
+  {
+   "slug": "wrong2-03",
+   "text": "選錯沒關係的。",
+   "file": "wrong2-03.mp3.b64"
+  },
+  {
+   "slug": "wrong2-04",
+   "text": "我陪你慢慢選。",
+   "file": "wrong2-04.mp3.b64"
+  },
+  {
+   "slug": "wrong2-05",
+   "text": "先抱抱，再試一次。",
+   "file": "wrong2-05.mp3.b64"
+  },
+  {
+   "slug": "correct-01",
+   "text": "哇，我學會了！",
+   "file": "correct-01.mp3.b64"
+  },
+  {
+   "slug": "correct-02",
+   "text": "你教得好仔細。",
+   "file": "correct-02.mp3.b64"
+  },
+  {
+   "slug": "correct-03",
+   "text": "我多一個本領了！",
+   "file": "correct-03.mp3.b64"
+  },
+  {
+   "slug": "correct-04",
+   "text": "謝謝你教我。",
+   "file": "correct-04.mp3.b64"
+  },
+  {
+   "slug": "correct-05",
+   "text": "我們好棒的努力！",
+   "file": "correct-05.mp3.b64"
+  },
+  {
+   "slug": "rest-01",
+   "text": "眼睛休息一下。",
+   "file": "rest-01.mp3.b64"
+  },
+  {
+   "slug": "rest-02",
+   "text": "我也想睡一下。",
+   "file": "rest-02.mp3.b64"
+  },
+  {
+   "slug": "rest-03",
+   "text": "休息一下再玩。",
+   "file": "rest-03.mp3.b64"
+  },
+  {
+   "slug": "ending-01",
+   "text": "今天到這裡，明天見。",
+   "file": "ending-01.mp3.b64"
+  },
+  {
+   "slug": "ending-02",
+   "text": "去跟爸爸媽媽說學會的。",
+   "file": "ending-02.mp3.b64"
+  },
+  {
+   "slug": "ending-03",
+   "text": "謝謝你捏我出來。",
+   "file": "ending-03.mp3.b64"
+  },
+  {
+   "slug": "ending-04",
+   "text": "明天再教我喔。",
+   "file": "ending-04.mp3.b64"
+  },
+  {
+   "slug": "story-01",
+   "text": "我會揮手了！",
+   "file": "story-01.mp3.b64"
+  },
+  {
+   "slug": "story-02",
+   "text": "我會轉圈了！",
+   "file": "story-02.mp3.b64"
+  },
+  {
+   "slug": "story-03",
+   "text": "大門打開了，聽聽看。",
+   "file": "story-03.mp3.b64"
+  }
+ ]
+}

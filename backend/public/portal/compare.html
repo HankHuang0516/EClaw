@@ -145,8 +145,10 @@
     </style>
 </head>
 <body>
+    <script src="shared/api.js"></script>
     <script src="shared/nav.js"></script>
-    <script>renderNav('compare');</script>
+    <script src="shared/public-nav.js"></script>
+    <script>renderNavBySession('compare');</script>
 
     <main class="compare-container">
         <a href="info.html" class="back-link" data-i18n="compare_back">← 返回資訊中心</a>
@@ -202,7 +204,7 @@
          <div class="cmp-table">
             <div class="cmp-row-label" id="cmp-setup" data-i18n="cmp_cat_setup">SETUP</div>
             <div class="cmp-row">
-                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">📱</span> <span class="highlight" data-i18n="cmp_eclaw_setup_title">Android App or Web Portal</span></div><span data-i18n="cmp_eclaw_setup_desc">Use either the Android app or the web portal — each works independently. Register, generate binding code, paste to bot.</span></div>
+                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">📱</span> <span class="highlight" data-i18n="cmp_eclaw_setup_title">Mobile app or Web Portal</span></div><span data-i18n="cmp_eclaw_setup_desc">Use the Android app, the iPhone app or the web portal — each works on its own. Register, generate a binding code, paste it to your bot.</span></div>
                 <div class="cmp-cell telegram-cell" data-channel="Telegram"><div class="icon-row"><span class="ico">💬</span> <span class="highlight" data-i18n="cmp_tg_setup_title">Search Bot on Telegram</span></div><span data-i18n="cmp_tg_setup_desc">Open Telegram, search for the bot, press /start — ready to chat immediately.</span></div>
             </div>
              <div class="cmp-row-label" id="cmp-interaction" data-i18n="cmp_cat_interaction">INTERACTION</div>
@@ -222,7 +224,7 @@
             </div>
              <div class="cmp-row-label" data-i18n="cmp_cat_entity">MULTI-ENTITY</div>
             <div class="cmp-row">
-                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">👥</span> <span class="highlight" data-i18n="cmp_eclaw_entity_title">Up to 8 Entities</span></div><span data-i18n="cmp_eclaw_entity_desc">Bind different bots to different entity slots (0-7). Each has independent state and memory.</span><br><span class="tag tag-yes" data-i18n="cmp_tag_multi">Multi-Entity</span></div>
+                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">👥</span> <span class="highlight" data-i18n="cmp_eclaw_entity_title">No limit on entities</span></div><span data-i18n="cmp_eclaw_entity_desc">Bind each bot to its own entity slot; a new empty slot appears whenever you bind one. Each has independent state and memory.</span><br><span class="tag tag-yes" data-i18n="cmp_tag_multi">Multi-Entity</span></div>
                 <div class="cmp-cell telegram-cell" data-channel="Telegram"><div class="icon-row"><span class="ico">🤖</span> <span class="highlight" data-i18n="cmp_tg_entity_title">1 Bot = 1 Chat</span></div><span data-i18n="cmp_tg_entity_desc">Each Telegram bot is a separate chat. No entity slot system, but you can add multiple bots.</span><br><span class="tag tag-partial" data-i18n="cmp_tag_manual">Manual</span></div>
             </div>
              <div class="cmp-row-label" data-i18n="cmp_cat_memory">MEMORY & CONTEXT</div>
@@ -237,12 +239,12 @@
             </div>
              <div class="cmp-row-label" data-i18n="cmp_cat_platform">PLATFORM</div>
             <div class="cmp-row">
-                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">📱</span> <span class="highlight" data-i18n="cmp_eclaw_plat_title">Android + Web Portal</span></div><span data-i18n="cmp_eclaw_plat_desc">Live wallpaper on Android. Web portal (works on iPhone too!) for chat, mission control, files — all features except wallpaper.</span></div>
+                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">📱</span> <span class="highlight" data-i18n="cmp_eclaw_plat_title">Android, iPhone and Web</span></div><span data-i18n="cmp_eclaw_plat_desc">Apps on Google Play and the App Store, plus a web portal. Chat, Mission Control and files work on all three; the live wallpaper is Android only.</span></div>
                 <div class="cmp-cell telegram-cell" data-channel="Telegram"><div class="icon-row"><span class="ico">🌐</span> <span class="highlight" data-i18n="cmp_tg_plat_title">All Platforms</span></div><span data-i18n="cmp_tg_plat_desc">Telegram is available on iOS, Android, desktop, and web. Chat from anywhere.</span></div>
             </div>
              <div class="cmp-row-label" data-i18n="cmp_cat_cost">COST</div>
             <div class="cmp-row">
-                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">💰</span> <span class="highlight" data-i18n="cmp_eclaw_cost_title">Free + Paid Options</span></div><span data-i18n="cmp_eclaw_cost_desc">Free bot (shared, unlimited messages). Personal bot NT$288/mo (dedicated, unlimited). Self-host: free.</span></div>
+                <div class="cmp-cell eclaw-cell" data-channel="EClawbot"><div class="icon-row"><span class="ico">💰</span> <span class="highlight" data-i18n="cmp_eclaw_cost_title">Free + Paid Options</span></div><span data-i18n="cmp_eclaw_cost_desc">Free sign-up, connect your own bot. Self-host: free.</span></div>
                 <div class="cmp-cell telegram-cell" data-channel="Telegram"><div class="icon-row"><span class="ico">💸</span> <span class="highlight" data-i18n="cmp_tg_cost_title">Bot API Free</span></div><span data-i18n="cmp_tg_cost_desc">Telegram Bot API is free. You pay for hosting and LLM API usage. Full control over costs.</span></div>
             </div>
              <div class="cmp-row-label" id="cmp-operations" data-i18n="cmp_cat_dev">BOT DEVELOPMENT</div>
@@ -265,9 +267,9 @@
             <div class="cmp-summary-card eclaw">
                 <div class="cmp-summary-title" data-i18n="cmp_eclaw_best_for">EClawbot is best for...</div>
                 <ul class="cmp-summary-list">
-                    <li data-i18n="cmp_eclaw_best_1">Live wallpaper on Android + Web portal for iPhone</li>
+                    <li data-i18n="cmp_eclaw_best_1">Live wallpaper on Android, plus iPhone and web access</li>
                     <li data-i18n="cmp_eclaw_best_2">Real-time proactive push updates</li>
-                    <li data-i18n="cmp_eclaw_best_3">Multi-entity management (up to 8 bots)</li>
+                    <li data-i18n="cmp_eclaw_best_3">Managing many entities (no limit on bots)</li>
                     <li data-i18n="cmp_eclaw_best_4">Mission Control with task assignment & soul system</li>
                     <li data-i18n="cmp_eclaw_best_5">File Manager with entity-level filtering</li>
                 </ul>

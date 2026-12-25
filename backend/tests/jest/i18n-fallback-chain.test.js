@@ -118,11 +118,11 @@ describe('i18n.t() — zh-TW / zh-CN → zh fallback chain', () => {
         expect(out).not.toBe(TRANSLATIONS.zh[k]);
     });
 
-    test('unknown key returns the key itself (last-resort fallback preserved)', () => {
+    test('unknown key returns nothing, never the key (visitors were shown keys)', () => {
         const i18n = new I18n();
         i18n.lang = 'zh-TW';
         const bogus = '__no_such_key_zzz_' + Date.now();
-        expect(i18n.t(bogus)).toBe(bogus);
+        expect(i18n.t(bogus)).toBe('');
     });
 
     test('parameter replacement still works through the fallback path', () => {

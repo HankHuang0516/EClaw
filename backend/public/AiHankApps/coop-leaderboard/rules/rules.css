@@ -1,0 +1,44 @@
+/* Muse 共好圈規章正本（看板 #963）：跟首頁同一套外觀（coop-site.css），這裡只管閱讀版面 */
+.page { max-width: 820px; margin: 0 auto; padding: 24px 24px 72px; }
+.back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; margin-left: -8px; text-decoration: none; font-weight: 700; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: 28px 30px; margin-top: 18px; }
+h1 { margin: 4px 0 8px; font-size: 36px; line-height: 1.35; font-weight: 800; color: var(--teal-d); }
+h2 { margin: 26px 0 8px; font-size: 24px; line-height: 1.4; color: var(--teal-d); }
+.card > h2:first-child { margin-top: 0; }
+h3 { margin: 18px 0 6px; font-size: 18px; }
+.version { margin: 0; color: var(--coral); font-weight: 700; }
+.unofficial { color: var(--sub); }
+ul, ol { margin: 8px 0; padding-left: 24px; }
+li { margin: 8px 0; }
+p, li { overflow-wrap: anywhere; }
+li::marker { color: var(--teal); font-weight: 700; }
+pre { background: var(--cream); border: 1px solid var(--line); border-radius: 14px; padding: 16px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 16px; margin: 8px 0; }
+.must { background: #fff1d3; border-radius: 14px; padding: 12px 16px; font-weight: 700; }
+.note { color: var(--sub); font-size: 15px; margin: 0 0 8px; }
+/* 規章 v13 的範例：左邊作品、右邊社團，同一個顏色的地方要一樣 */
+.demo { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.demo-card { background: var(--cream); border: 1px solid var(--line); border-radius: 18px; padding: 16px; min-width: 0; }
+.demo-card p { margin: 0; }
+.demo-no { display: inline-block; background: var(--teal-d); color: #fff; border-radius: 99px; padding: 2px 14px; font-weight: 700; font-size: 15px; }
+.demo-card .demo-where { font-weight: 700; margin: 8px 0 10px; }
+.demo-post, .demo-say { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: 16px; line-height: 1.7; overflow-wrap: anywhere; }
+.demo-post b { display: block; }
+.demo-say { margin-top: 10px; }
+.demo-say > .demo-id { display: table; margin-bottom: 4px; }
+.demo-row { display: block; margin-top: 6px; }
+.demo-id, .demo-text { border-radius: 6px; padding: 2px 6px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.demo-id { background: #ffe58f; font-weight: 700; }
+.demo-text { background: #c9f2d3; }
+.demo-pic { display: flex; align-items: center; justify-content: center; min-height: 84px; margin-top: 8px; border-radius: 12px; background: linear-gradient(135deg, #ffd9a8, #f7b3b8); color: #7a3b2e; font-weight: 700; }
+.demo-shot { display: grid; gap: 8px; margin: 6px 0; padding: 10px; border: 2px dashed var(--line); border-radius: 12px; font-size: 15px; }
+.demo-shot .demo-pic { min-height: 56px; margin: 0; }
+.demo-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 14px 0; font-weight: 700; }
+.links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
+.rules-unavailable { background: #fff1d3; border-radius: 14px; padding: 12px 16px; font-weight: 700; }
+@media (max-width: 640px) { .demo { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .page { padding: 12px 16px 48px; }
+  .card { padding: 20px 18px; border-radius: 20px; }
+  h1 { font-size: 28px; }
+  h2 { font-size: 21px; }
+}

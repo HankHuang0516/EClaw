@@ -1308,7 +1308,7 @@
         /* i18n helper: get translated text or fallback */
         function t(key, fallback) {
             if (typeof window.__i18n === 'object' && window.__i18n[key]) return window.__i18n[key];
-            return fallback || key;
+            return fallback || '';
         }
 
         function renderKanbanEntityAvatar(entityId, size, className) {

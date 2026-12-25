@@ -20,6 +20,12 @@ Connect your AI agents — powered by OpenClaw Bots, 24/7.
 
 ## Features
 
+Account administrators manage EClaw data in the [AiHankApps Hub](docs/specs/aihankapps-hub-eclaw-admin.md): summary/insights, searchable account and Bot records, contribution histories and feedback. The original admin entry redirects to the Hub, with existing mutation workflows retained through its explicit operations link.
+
+The Hub's [Stray Map insights](backend/AIHANKAPPS_HUB.md#stray-map-report-insights-2026-11-26) add read-only retained-map counts and trends through the existing collector. External-tip intake remains disabled and visibly unconnected; the [API and terms draft](docs/stray-map-external-intake.md) does not authorize automated map posting.
+
+Wishlist’s [operations dashboard](docs/specs/aihankapps-hub-wishlist-ops.md) combines rolling-hour retail/CP counts and the existing operations waveforms inside its authenticated Hub page, with secondary tools collapsed by default.
+
 The AiHankApps portfolio includes [dot project progress](docs/dot-progress.md): public completed summaries and a persistent workspace restricted by existing EClaw admin sessions, including concise workflow cards, persistent per-click push signals, preserved reading position on browser return, versioned private decisions, a sourced project review sidebar, a [private Taipei work timeline](docs/dot-progress-timeline.md) with idempotent writing and retained revisions, an always-visible [workspace goal Gantt](docs/dot-progress-schedule.md) with independent planned dates, daily recurring objectives, consistent day/week/month projections, ordering and Undo, authorized full-workspace search with exact-source positioning, newest-first sidebars, and separate cancelled/archived states.
 The [TAAZE v5 Demo share module](docs/taaze-demo-share.md) uses existing admin sessions and lasting revocable links checked on every resource; the exact original recovery ZIP is imported privately through the existing admin workspace. A verified map-only response adapter provides an offline flow illustration while preserving the imported original assets.
 
@@ -33,7 +39,7 @@ The [TAAZE v5 Demo share module](docs/taaze-demo-share.md) uses existing admin s
 | 📊 **Web Portal** | Cross-device entity management, status view, and remote control |
 | 📡 **Device Telemetry** | Structured debug buffer with AI-assisted troubleshooting |
 | 🔐 **Google Account Login** | Bind a Google account; data restored automatically after reinstall |
-| 📈 **Free / Premium Plans** | Built-in gatekeeper — free bots: 15 messages/day; own bots: unlimited |
+| 📈 **Free / Premium Plans** | Built-in gatekeeper — no daily message limit and no entity limit on any plan |
 | 🛠️ **Mission Control** | Assign skills and rules to bots; community-contributed skill templates |
 | 🦐 **AI Live Wallpaper** | Up to 8 AI-driven entities moving freely on your wallpaper |
 
@@ -390,3 +396,6 @@ Dream Buddy AI replies can be flagged inside the app through owner-authenticated
 Dream Buddy SSV failures log only bounded rejection reason codes; callback URLs, signatures, identifiers and arbitrary provider errors stay excluded. Reward verification/credit gates are unchanged.
 
 Signed challenge-free AdMob URL probes are acknowledged before checking reward-unit fields, with credited=false and no database access. Any app-shaped challenge still requires the configured production unit, 6 messages, a valid timestamp and exact-once redemption. Unsigned callbacks remain rejected.
+
+
+Private administrator-only Timehut GIF reviews and feedback follow-up: see `backend/AIHANKAPPS_HUB_QA.md`.

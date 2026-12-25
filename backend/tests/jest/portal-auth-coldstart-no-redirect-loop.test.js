@@ -126,7 +126,8 @@ describe('checkAuth cold-start / rate-limit does NOT redirect-loop', () => {
         });
         load(sandbox);
         await sandbox.checkAuth();
-        expect(hrefSetter).toHaveBeenCalledWith('index.html');
+        expect(hrefSetter).toHaveBeenCalledWith(
+            'index.html?authReason=no_token&return_to=' + encodeURIComponent('/portal/dashboard.html'));
     });
 
     test('defense-in-depth: a 401 on index.html does NOT redirect to itself', async () => {

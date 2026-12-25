@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /AiHankApps/chinesewords/
+Sitemap: https://eclawbot.com/AiHankApps/chinesewords/sitemap.xml

@@ -137,6 +137,9 @@
     function renderStep(targetEl) {
         const { step, stepIdx, id } = active;
         const tour = tours[id];
+        // A step can point at something further down the page: bring it into view first.
+        const place = targetEl.getBoundingClientRect();
+        if (place.top < 0 || place.top > window.innerHeight * 0.6) targetEl.scrollIntoView({ block: 'center', behavior: 'instant' });
         const total = (tour.opts && tour.opts.totalSteps) || tour.steps.length;
         const displayNum = step.stepNumber || (stepIdx + 1);
 

@@ -7,14 +7,15 @@ const root = resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
 const release = resolve(args[args.indexOf('--release') + 1] || join(root, 'reports'));
 const out = resolve(args.includes('--output') ? args[args.indexOf('--output') + 1] : join(root, 'design/verification'));
-const { chromium } = createRequire('/Users/hank/Desktop/Project/EClaw-ai-hank-apps-route/backend/package.json')('playwright');
+const { PLAYWRIGHT_FROM, PUBLIC } = await import('./report-paths.mjs');
+const { chromium } = createRequire(PLAYWRIGHT_FROM)('playwright');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json' };
 const server = createServer(async (req, res) => {
   if (req.method !== 'GET') { res.writeHead(405).end(); return; }
   try {
     const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const isReport = pathname.startsWith('/reports/');
-    const base = isReport ? release : join(root, 'public');
+    const base = isReport ? release : (process.env.AIHANKAPPS_REPORT_PUBLIC ? PUBLIC : join(root, 'public'));
     const file = resolve(base, '.' + (isReport ? pathname.slice('/reports'.length) : pathname) + (pathname.endsWith('/') ? 'index.html' : ''));
     if (!file.startsWith(base + sep)) throw new Error('Invalid path');
     const data = await readFile(file);
@@ -99,7 +100,8 @@ try {
     await page.locator('#trend-chart').focus(); await page.keyboard.press('Escape');
     if (!await page.locator('#app-picker').evaluate(element => element.open)) await page.locator('#app-picker > summary').click();
     await page.locator('#clear-apps').click();
-    const options = await page.locator('#app-options .legend-button').evaluateAll(elements => elements.map((element, index) => ({ index, id: element.dataset.appId, title: element.title, text: element.textContent?.trim() })));
+    // Match on the name span: an APP without an icon gets a one-letter fallback span in front of its name.
+    const options = await page.locator('#app-options .legend-button').evaluateAll(elements => elements.map((element, index) => ({ index, id: element.dataset.appId, title: element.title, text: (element.querySelector('span:not(.icon-fallback)') || element).textContent?.trim() })));
     const option = options.find(item => item.id === app.id || item.title === app.name || item.text === app.name);
     if (!option) { checks.allAppSeries.push({ ...app, error: 'No exact APP picker match' }); continue; }
     await page.locator('#app-options .legend-button').nth(option.index).click();

@@ -901,7 +901,7 @@
                 <span>🔗 Channel API</span>
                 <button class="btn btn-sm btn-primary" id="btnGenChannel" onclick="generateChannelKey()" data-i18n="common_new_key">+ New Key</button>
             </div>
-            <p class="section-desc" style="margin-bottom:12px;">Each OpenClaw plugin gets its own key pair. Paste the key into your OpenClaw channel config.</p>
+            <p class="section-desc" style="margin-bottom:12px;" data-i18n="settings_channel_api_desc">Each OpenClaw plugin gets its own API key. Paste it into your OpenClaw channel config. The key is the only credential you need — there is no separate Secret.</p>
 
             <!-- Account list -->
             <div id="channelAccountList"></div>
@@ -911,11 +911,12 @@
 
             <!-- New key reveal (shown once after generation) -->
             <div id="newKeyReveal" style="display:none;margin-top:12px;padding:12px;background:var(--bg-secondary);border-radius:8px;border:1px solid var(--accent);">
-                <div style="font-weight:600;color:var(--accent);margin-bottom:8px;">🔑 Copy your API Key</div>
+                <div style="font-weight:600;color:var(--accent);margin-bottom:8px;" data-i18n="settings_channel_new_key_title">🔑 Copy your API Key</div>
                 <div class="info-row">
                     <span class="info-label">API Key</span>
                     <span class="info-value mono" id="newKeyValue" style="word-break:break-all;">--</span>
                 </div>
+                <p class="section-desc" style="margin:8px 0 0;" data-i18n="settings_channel_key_only_hint">This key is all you need. No Secret is shown and none is required.</p>
                 <div class="channel-actions" style="margin-top:10px;">
                     <button class="btn btn-primary btn-sm" onclick="copyNewKeyBoth()" data-i18n="common_copy_key">📋 Copy Key</button>
                     <button class="btn btn-sm btn-outline" onclick="dismissNewKey()" data-i18n="common_done">Done</button>
@@ -967,7 +968,7 @@
                 <span>🌐 <span data-i18n="settings_lang">Language</span></span>
             </div>
             <div class="language-chips" id="languageChips">
-                <!-- Dynamically generated from TRANSLATIONS -->
+                <!-- Dynamically generated from I18n.languages -->
             </div>
         </div>
 
@@ -2558,7 +2559,7 @@
                 showToast(i18n.t('toast_generate_key_failed') + ': ' + e.message, 'error');
             } finally {
                 btn.disabled = false;
-                btn.textContent = '+ New Key';
+                btn.textContent = (typeof i18n !== 'undefined' && i18n.t) ? i18n.t('common_new_key') : '+ New Key';
             }
         }
 
@@ -2839,8 +2840,7 @@
         // Language
         // ============================================
         function loadLanguagePreference() {
-            const lang = localStorage.getItem('eclaw-language') || i18n.lang || 'en';
-            renderLanguageChips(lang);
+            renderLanguageChips(i18n.lang);
         }
 
         function setLanguage(lang) {
@@ -2849,38 +2849,12 @@
             window.location.reload();
         }
 
-        // Language display names (native script)
-        const LANG_LABELS = {
-            'en': 'English', 'zh': '繁體中文', 'zh-CN': '简体中文',
-            'ja': '日本語', 'ko': '한국어', 'th': 'ภาษาไทย',
-            'vi': 'Tiếng Việt', 'id': 'Indonesia', 'es': 'Español',
-            'fr': 'Français', 'de': 'Deutsch', 'pt': 'Português',
-            'it': 'Italiano', 'ru': 'Русский', 'tr': 'Türkçe',
-            'ms': 'Melayu', 'hi': 'हिन्दी', 'ar': 'العربية',
-            'nl': 'Nederlands', 'pl': 'Polski'
-        };
-        // Minimum key count to show as available (avoid near-empty languages)
-        const MIN_KEYS_TO_SHOW = 30;
-        // Valid language codes (only show these, ignore any stray keys in TRANSLATIONS)
-        const VALID_LANG_CODES = new Set(Object.keys(LANG_LABELS));
-
-        function renderLanguageChips(activeLang) {
-            const container = document.getElementById('languageChips');
-            // Always show en first, then sort by key count
-            const available = Object.keys(typeof TRANSLATIONS !== 'undefined' ? TRANSLATIONS : {})
-                .filter(l => l !== 'en' && VALID_LANG_CODES.has(l))
-                .filter(l => {
-                    const dict = TRANSLATIONS[l];
-                    return dict && typeof dict === 'object' && Object.keys(dict).length >= MIN_KEYS_TO_SHOW;
-                })
-                .sort((a, b) => Object.keys(TRANSLATIONS[b]).length - Object.keys(TRANSLATIONS[a]).length);
-
-            const langs = ['en', ...available];
-            container.innerHTML = langs.map(l => {
-                const label = LANG_LABELS[l] || l.toUpperCase();
-                const active = l === activeLang ? ' active' : '';
-                return `<div class="chip${active}" onclick="setLanguage('${l}')">${label}</div>`;
-            }).join('');
+        // The list and the matching of zh-TW, zh-HK... live in I18n (shared/i18n.js).
+        function renderLanguageChips(lang) {
+            const activeLang = I18n.matchLanguage(lang) || 'en';
+            document.getElementById('languageChips').innerHTML = I18n.languages.map(([code, name]) =>
+                `<div class="chip${code === activeLang ? ' active' : ''}" onclick="setLanguage('${code}')">${name}</div>`
+            ).join('');
         }
 
         // ============================================
@@ -3848,9 +3822,9 @@
         let ownerRosterState = { listings: [], rentals: [], history: [], mock: false };
 
         function rosterT(key, fallback, params) {
-            if (typeof i18n === 'undefined' || !i18n.t) return fallback || key;
+            if (typeof i18n === 'undefined' || !i18n.t) return fallback || '';
             const val = i18n.t(key, params || {});
-            return (!val || val === key) ? (fallback || key) : val;
+            return (!val || val === key) ? (fallback || '') : val;
         }
 
         function escapeHtml(value) {
@@ -4355,7 +4329,7 @@
         async function updatePushToggle() {
             const btn = document.getElementById('btnPushToggle');
             if (!btn) return;
-            const t = (key, fb) => typeof i18n !== 'undefined' ? i18n.t(key) : fb;
+            const t = (key, fb) => typeof i18n !== 'undefined' ? i18n.t(key, fb) : fb;
 
             if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
                 btn.textContent = 'Not supported';

@@ -260,10 +260,10 @@
     <string name="dialog_add_friend_message">Tambah %s ke kontak Anda?</string>
     <string name="dialog_add_friend_title">Add Friend</string>
     <string name="dialog_agent_card_title">Agent Card — Entity #%d</string>
-    <string name="dialog_block_contact">Block %s? They will no longer be able to interact with you.</string>
+    <string name="dialog_block_contact">Blokir %s? Mereka tidak bisa lagi berinteraksi denganmu.</string>
     <string name="dialog_block_title">Block</string>
     <string name="dialog_delete_agent_card">Delete Agent Card?</string>
-    <string name="dialog_delete_agent_card_message">This action cannot be undone.</string>
+    <string name="dialog_delete_agent_card_message">Tindakan ini tidak dapat dibatalkan.</string>
     <string name="dialog_unblock_message">Buka blokir %s?</string>
     <string name="dialog_unblock_title">Unblock</string>
     <string name="done">Selesai</string>
@@ -633,7 +633,7 @@
     <string name="schedule_err_message">Silakan masukkan pesan</string>
     <string name="schedule_error_generic">Error: %s</string>
     <string name="schedule_executed">Dieksekusi</string>
-    <string name="schedule_failed_to_load">Failed to load: %s</string>
+    <string name="schedule_failed_to_load">Gagal memuat: %s</string>
     <string name="schedule_history">Riwayat</string>
     <string name="schedule_label_cron">Ekspresi Cron</string>
     <string name="schedule_label_entity">Entitas Tujuan</string>

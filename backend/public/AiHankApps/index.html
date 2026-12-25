@@ -4,6 +4,16 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>我的APP作品集</title>
+<meta name="description" content="手機 App、小遊戲和孩子的學習工具，每一個都能點進去看介紹、直接玩或下載。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="AiHankApps">
+<meta property="og:title" content="我的APP作品集">
+<meta property="og:description" content="手機 App、小遊戲和孩子的學習工具，每一個都能點進去看介紹、直接玩或下載。">
+<meta property="og:url" content="https://eclawbot.com/AiHankApps/">
+<meta property="og:image" content="https://eclawbot.com/AiHankApps/og/portfolio.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -109,6 +119,20 @@
         font-weight: 600;
         font-size: clamp(1.8rem, 3.2vw, 2.9rem);
         letter-spacing: 0.02em;
+      }
+
+      /* 四顆入口（Agent 動態、APP 趨勢、營運數據、管理中樞）在手機、平板、電腦都要一直浮在右下角：
+         站長平常滑到哪都直接按。12/24 改放頁尾，每次都要滑到最下面才按得到，12/25 改回來。不要再移走或收起來。 */
+      .portfolio-shortcuts {
+        position: fixed;
+        right: 22px;
+        bottom: 22px;
+        z-index: 9999;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+        max-width: calc(100% - 44px);
       }
 
       .sub {
@@ -502,7 +526,7 @@
   </style>
     <link rel="icon" type="image/png" href="favicon.png?v=20260823-5">
     <link rel="stylesheet" href="community-v5.css?v=itch-links-20261022">
-    <link rel="stylesheet" href="gift-sidebar.css?v=20261008">
+    <link rel="stylesheet" href="gift-sidebar.css?v=float-20261225">
 </head>
   <body>
     <div class="grain" aria-hidden="true"></div>
@@ -532,40 +556,13 @@
 
 
       <div class="portfolio-layout">
-        <aside class="portfolio-gift-sidebar" aria-labelledby="portfolioGiftEntry">
-          <details id="game-gifts" class="portfolio-gift-disclosure">
-            <summary id="portfolioGiftEntry"><span aria-hidden="true">🎁</span> <span data-gift-i18n="entry">禮包公告</span><span class="gift-disclosure-hint" data-gift-i18n="details">查看禮包詳情</span></summary>
-            <nav id="giftCampaignList" class="gift-campaign-list" aria-labelledby="portfolioGiftEntry"></nav>
-            <section id="elemental-fighter350-paper-celebration-20261007" data-campaign-id="elemental-fighter350-paper-celebration-20261007" class="rebound-gift" aria-labelledby="celebrationGiftTitle" data-ends-at="2026-11-07T10:53:52.797Z">
-              <h2 id="celebrationGiftTitle" data-gift-i18n="celebrationTitle">元素戰機350｜《紙上彈兵》普天同慶禮包</h2>
-              <p data-gift-i18n="issued">Elemental Fighter 350 · 慶祝《紙上彈兵》，禮包已寄進遊戲信箱。</p>
-              <p data-gift-i18n="eligibility">發放開始時的現有有效玩家，每帳號一封；請打開遊戲信箱領取附件。</p>
-              <p data-gift-i18n="contents">火花 6,000 點、戰機復活卡／1H 戰利品加倍卡／1H 火花加倍卡／技能樹重置卡各 1 張。</p>
-              <p data-gift-i18n="value">商品標價換算約 NT$300，非現金價值。</p>
-              <p data-gift-i18n="deadline">2026/10/07 18:53:52 起發放，領取截止為 2026/11/07 18:53:52（台北時間），期限為一個日曆月；到期無法領取。</p>
-              <p class="gift-count" data-gift-i18n="count">已寄出 146 封；這是寄送核對結果，不代表全部已領取。</p>
-              <p class="gift-updated" data-gift-i18n="verified">2026/10/07 18:53:53 核對，寄送失敗 0 封、重複 0 封，已排除 4 個 QA 測試帳號。</p>
-              <p class="gift-countdown" id="celebrationCountdown" role="timer" data-campaign-countdown>倒數計算中…</p>
-            </section>
-            <section id="rebound-autumn-welcome-2026" data-campaign-id="rebound-autumn-welcome-2026" class="rebound-gift" aria-labelledby="reboundGiftTitle" data-ends-at="2026-10-25T16:00:00Z">
-              <h2 id="reboundGiftTitle"><a class="gift-site-link" href="https://rebound-tactical-archive.twopiggyhavefun.chatgpt.site/" aria-label="前往元素戰機350官方網站">元素戰機350｜中秋新人大禮包</a></h2>
-              <p><a class="gift-site-link gift-site-cta" href="https://rebound-tactical-archive.twopiggyhavefun.chatgpt.site/">前往 元素戰機350 APP 官方網站 ↗</a></p>
-              <p>Android 與 iOS 共用 100 份名額。活動期間首次連線的帳號依順序自動收到遊戲郵件，每個帳號限寄一次；請至遊戲信箱領取，無需輸入兌換碼。送完或到期即止。</p>
-              <p>禮包包含火花 500 點、戰機復活卡／1H 戰利品加倍卡／1H 火花加倍卡／技能樹重置卡各 1 張，以及永久自動射擊。商品標價換算約 NT$285（500 火花按 1,000 點售價比例估算，非現金價值）。</p>
-              <p>活動至 2026/10/25 23:59（台北時間），10/26 00:00 起停止寄送。</p>
-              <p class="gift-countdown" id="reboundCountdown" role="timer" data-campaign-countdown>倒數計算中…</p>
-              <p class="gift-count" id="reboundRemaining" aria-live="polite">剩餘名額查詢中…</p>
-              <p class="gift-updated" id="reboundUpdated">數量依遊戲郵件寄送及領取紀錄更新，每 15 秒重新查詢。</p>
-            </section>
-          </details>
-        </aside>
         <div class="portfolio-apps">
           <section class="grid" id="appGrid" aria-live="polite"></section>
           <section class="empty" id="emptyState" hidden>沒有符合的 App，試著換個關鍵字吧。</section>
         </div>
       </div>
 
-      <footer>更新：2026-10-04</footer>
+      <footer id="catalogUpdated"></footer>
     </main>
 
     <script>
@@ -573,27 +570,522 @@
       const APP_STORE_PREFIX = 'https://apps.apple.com/app/id';
 
       const appList = [
-        { name: '浪浪地圖', iconText: '浪浪', icon: 'icons/store-stray-map-1b4433d42006.jpg', promo: 'promo/straymap.jpg', aliases: 'Stray Map', category: '公益', desc: '看見、記錄並持續更新世界各地的流浪動物目擊資訊', source: 'Android / iOS', googlePackage: 'app.straymap.mobile', googleUrl: 'https://play.google.com/store/apps/details?id=app.straymap.mobile', googleStatus: '正式版', iosId: '6802017209', iosUrl: 'https://apps.apple.com/tw/app/id6802017209', iosStatus: '已上架', communityId: 'stray-map', publicGoogle: true, publicApple: true, googleStoreName: '浪浪地圖', iosStoreName: '浪浪地圖 Stray Map', iosVersion: '1.2.6', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: 'EClawbot', iconText: 'EC', icon: 'icons/store-eclawbot-b9c71ad835a0.jpg', promo: 'promo/eclawbot.jpg', category: '工具', desc: 'AI agent 手機工作台，整合對話、桌布、任務與記憶', source: 'Android / iOS', googlePackage: 'com.hank.clawlive', googleUrl: 'https://play.google.com/store/apps/details?id=com.hank.clawlive', googleStatus: '正式版', iosId: '6762198865', iosUrl: 'https://apps.apple.com/tw/app/id6762198865', iosStatus: '已上架', communityId: 'eclawbot', publicGoogle: true, publicApple: true, googleStoreName: 'EClawbot (OpenClaw)', iosStoreName: 'Eclawbot', iosVersion: '1.0.1', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: 'Weesh', iconText: 'WE', icon: 'icons/store-weesh-76da38ea4b9e.jpg', promo: 'promo/weesh.jpg', aliases: 'WeeshGifts Wishlist.ai', category: '社交', desc: '拍照建立願望清單，探索附近二手商品，透過願望比對與聊天安排面交。', source: 'Android / iOS', googlePackage: 'com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1', googleUrl: 'https://play.google.com/store/apps/details?id=com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1', googleStatus: '正式版', iosId: '6468950847', iosUrl: 'https://apps.apple.com/tw/app/id6468950847', iosStatus: '已上架', communityId: 'weesh', publicGoogle: true, publicApple: true, googleStoreName: 'Wishlist.ai', iosStoreName: 'WeeshGifts', iosVersion: '1.14', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '房東投報快算', iconText: '房東', icon: 'icons/store-property-roi-37028755a274.png', promo: 'promo/property.jpg', category: '金融', desc: '快速計算房子的年化報酬率', source: 'Android', googlePackage: 'com.hank_huang0516_2.PropertyInvestmentCalculator', googleUrl: 'https://play.google.com/store/apps/details?id=com.hank_huang0516_2.PropertyInvestmentCalculator', googleStatus: '正式版', iosStatus: '開發中', communityId: 'property-roi', publicGoogle: true, publicApple: false, googleStoreName: '房東投報快算', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: 'Anthill：螞蟻群體模擬', category: '遊戲', desc: '觀察螞蟻循著費洛蒙探索、覓食與搬運食物，體驗工蟻、兵蟻分工及蟻群防衛。', communityId: 'anthill', iconText: 'An', icon: 'icons/anthill.png', source: 'Android', googlePackage: 'com.hankhuang.anthill', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.anthill', googleStatus: '開發中', iosStatus: '開發中', publicGoogle: false, publicApple: false, googleStoreName: 'Anthill：螞蟻群體模擬', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '這樣出門', iconText: '這樣', icon: 'icons/store-chumen-51eb4f72a595.jpg', promo: 'promo/chumen.jpg', category: '生活', desc: '目前僅支援台北市、新北市：公車、YouBike、天氣與空氣品質一頁掌握', source: 'Android / iOS', googlePackage: 'com.hankhuang.chumen', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.chumen', googleStatus: '正式版', iosId: '6795006771', iosUrl: 'https://apps.apple.com/tw/app/id6795006771', iosStatus: '已上架', communityId: 'chumen', publicGoogle: true, publicApple: true, googleStoreName: '這樣出門', iosStoreName: '這樣出門', checkedAt: '2026-10-04T01:02:59.370Z', iosVersion: '1.4.2' },
-        { name: '世界末日了沒', iconText: '世末', icon: 'icons/store-doomsday-index-a007ccf73208.jpg', promo: 'promo/doomsday.jpg', category: '生活', desc: '六項即時公開資料，彙整成一眼看懂的 0–100 末日指數', source: 'Android / iOS', googlePackage: 'com.hankhuang.doomsday', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.doomsday', googleStatus: '正式版', iosId: '6795006218', iosUrl: 'https://apps.apple.com/tw/app/id6795006218', iosStatus: '已上架', communityId: 'doomsday-index', publicGoogle: true, publicApple: true, googleStoreName: '世界末日了沒', iosStoreName: '世界末日了沒', iosVersion: '1.0.8', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '夢話夥伴', iconText: '夢話', icon: 'icons/store-dreambuddy-0033e7afc693.png', promo: 'promo/dreambuddy.jpg', aliases: '陪你入眠的 AI 夥伴', category: 'AI', desc: '一個溫柔、半睡半醒的 AI 夥伴，陪你把夢的片段慢慢說完。', source: 'Android / iOS', googlePackage: 'com.hankhuang.dreambuddy', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.dreambuddy', googleStatus: '正式版', iosStatus: '開發中', communityId: 'dreambuddy', iosId: '6804389322', iosUrl: 'https://apps.apple.com/tw/app/id6804389322', publicGoogle: true, publicApple: false, googleStoreName: '夢話夥伴 — 陪你入眠的 AI 夥伴', iosStoreName: '夢話夥伴 — 陪你入眠的 AI 夥伴', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '紙上彈兵', category: '遊戲', desc: '在紙頁戰場彈射英雄，移動即攻擊，挑戰 16 關歷史戰役。', communityId: 'paper-flick-soldiers', guide: 'https://eclawbot.com/AiHankApps/guides/paper-flick-soldiers/', guideLabel: '查看 APP 介紹', iconText: '紙上', icon: 'icons/store-paper-flick-soldiers-9af88bf1827f.jpg', source: 'Android / iOS', googlePackage: 'com.hankhuang.paperflicksoldiers', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.paperflicksoldiers', googleStatus: '正式版', iosStatus: '已上架', publicGoogle: true, publicApple: true, googleStoreName: '紙上彈兵', checkedAt: '2026-10-04T01:02:59.370Z', iosId: '6814515567', iosUrl: 'https://apps.apple.com/tw/app/id6814515567', itchUrl: 'https://lolwarden0516.itch.io/paper-flick-soldiers', iosStoreName: '紙上彈兵', iosVersion: '1.0.6' },
-        { name: '元素戰機350', category: '遊戲', desc: '彈射、融合七元素，突破 100 波的賽博龐克球體戰鬥。', communityId: 'rebound', iconText: '戰機', icon: 'icons/store-rebound-40002e891e34.jpg', source: 'Android / iOS', googlePackage: 'com.hankhuang.reboundprototype', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.reboundprototype', googleStatus: '正式版', iosId: '6808690018', iosUrl: 'https://apps.apple.com/tw/app/id6808690018', itchUrl: 'https://lolwarden0516.itch.io/rebound', iosStatus: '已上架', publicGoogle: true, publicApple: true, googleStoreName: '元素戰機350', iosStoreName: '元素戰機350', checkedAt: '2026-10-04T01:02:59.370Z', guide: 'https://rebound-tactical-archive.twopiggyhavefun.chatgpt.site/', guideLabel: '完整攻略', iosVersion: '1.1.1', aliases: 'Elemental Fighter 350' },
-        { name: '睡公園：免費生存地圖', iconText: '睡公', icon: 'icons/store-sleep-park-12c3098680c9.jpg', promo: 'promo/sleeppark.jpg', category: '生活', desc: '股市跌到只剩公園？幫你找公園、飲水機、公廁、免費WiFi，賠錢也能過一天', source: 'Android / iOS', googlePackage: 'com.hankhuang.sleeppark', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.sleeppark', googleStatus: '正式版', iosId: '6792406616', iosUrl: 'https://apps.apple.com/tw/app/id6792406616', iosStatus: '已上架', communityId: 'sleep-park', publicGoogle: true, publicApple: true, googleStoreName: '睡公園：免費生存地圖', iosStoreName: '睡公園', iosVersion: '1.3', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '活字戰紀：雙城烽火', iconText: '活字', icon: 'icons/store-typeforge-twin-cities-b1e6e7dcc4a2.jpg', promo: 'promo/typeforge.jpg', aliases: 'Typeforge: Twin Cities', category: '遊戲', desc: '活字合成塔防：雙城競爭、英雄升格、合作守城與無盡歲輪。', source: 'Android / iOS', googlePackage: 'com.hankhuang.wordcivilization', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization', googleStatus: '正式版', iosId: '6792162295', iosUrl: 'https://apps.apple.com/tw/app/id6792162295', itchUrl: 'https://lolwarden0516.itch.io/typeforge-twin-cities', iosStatus: '已上架', communityId: 'typeforge-twin-cities', publicGoogle: true, publicApple: true, googleStoreName: '活字戰紀：雙城烽火', iosStoreName: '活字戰紀：雙城烽火', iosVersion: '1.2.13', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '活字戰記：巔峰之戰', iconText: '巔峰', icon: 'icons/summit-battle-zh-v2.png', category: '遊戲', desc: '從《雙城烽火》連結帳號，進行 1v1 或四人混戰、守城交鋒、戰鑄裝備與天梯競賽。', source: 'Android / iOS', googlePackage: 'com.hankhuang.wordcivilization.summitbattle', googleUrl: 'https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization.summitbattle', googleStatus: '開發中', iosStatus: '開發中', communityId: 'summit-battle', publicGoogle: false, publicApple: false, googleStoreName: '活字戰記：巔峰之戰', checkedAt: '2026-10-04T01:02:59.370Z', iosId: '6814728151', iosUrl: 'https://apps.apple.com/tw/app/id6814728151', iosStoreName: '活字戰紀：巔峰之戰' },
-        { name: 'Vibe帝國', iconText: 'Vibe', icon: 'icons/vibe-empire-zh-81b4f4938045.png', aliases: 'Vibe帝國 · 共治軍令', category: '遊戲', desc: '30 秒同步回合的網頁策略遊戲，結合文明英雄、卡牌部署與即時戰場。', source: 'Web', communityId: 'vibe-empire', webStatus: '開發中', publicWeb: false, checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: '錢錢長大了', iconText: '錢錢', icon: 'https://hank-app01-save-money.netlify.app/icons/icon-512.png', aliases: 'Piggy Growth 爸媽銀行 複利存錢筒', category: '金融', desc: '給孩子使用的爸媽銀行與複利存錢筒，用存款、任務、利息和願望目標培養儲蓄習慣。', source: 'Web', communityId: 'piggy-growth', webUrl: 'https://hank-app01-save-money.netlify.app/', webStatus: '正式版', publicWeb: true, guide: 'https://eclawbot.com/AiHankApps/guides/piggy-growth/', guideLabel: '查看 APP 介紹', checkedAt: '2026-10-04T01:02:59.370Z' },
-        { name: 'Simulator Manager｜模擬器分配器', iconText: 'SIM', icon: 'icons/simulator-manager.png', aliases: 'sim-manager Codex Skill Plugin', category: '工具', desc: '在 Mac 上公平分配 iOS 與 Android 模擬器，支援 Codex 工作階段排隊、共用裝置及多人測試。', source: 'macOS / CLI', communityId: 'simulator-manager', guide: 'https://eclawbot.com/AiHankApps/tools/simulator-manager/', guideLabel: '查看工具介紹', releaseUrl: 'https://github.com/HankHuang0516/simulator-manager/releases/tag/v4.0.0', checkedAt: '2026-10-04T01:02:59.370Z' },
-        {"name":"詐騙帝國","iconText":"詐騙","icon":"projects/fraud-empire/player-icon-180.png","aliases":"Fraud Empire 設計確認稿 v4","category":"遊戲","desc":"直接閱讀完整企劃，逐步看 17 題材、人物關係、地圖與結局。設計確認稿／開發中，非可玩遊戲。","source":"Web / 企劃","webStatus":"開發中","publicWeb":false,"projectUrl":"https://eclawbot.com/aihankapps/projects/fraud-empire/","projectLabel":"完整互動企劃","projectId":"fraud-empire"},
-      ];
+  {
+    "name": "浪浪地圖",
+    "iconText": "浪浪",
+    "icon": "icons/store-stray-map-1b4433d42006.jpg",
+    "promo": "promo/straymap.jpg",
+    "aliases": "Stray Map 浪浪地圖 Stray Map",
+    "category": "公益",
+    "desc": "看見、記錄並持續更新世界各地的流浪動物目擊資訊",
+    "source": "Web / Android / iOS",
+    "googlePackage": "app.straymap.mobile",
+    "googleUrl": "https://play.google.com/store/apps/details?id=app.straymap.mobile",
+    "googleStatus": "正式版",
+    "iosId": "6802017209",
+    "iosUrl": "https://apps.apple.com/tw/app/id6802017209",
+    "iosStatus": "已上架",
+    "communityId": "stray-map",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "浪浪地圖",
+    "iosStoreName": "浪浪地圖 Stray Map",
+    "iosVersion": "1.2.7",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "webUrl": "https://eclawbot.com/AiHankApps/stray-map/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "webCheckedAt": "2026-12-07T03:11:07.425Z"
+  },
+  {
+    "name": "EClawbot",
+    "iconText": "EC",
+    "icon": "icons/store-eclawbot-b9c71ad835a0.jpg",
+    "promo": "promo/eclawbot.jpg",
+    "category": "工具",
+    "desc": "AI agent 手機工作台，整合對話、桌布、任務與記憶",
+    "source": "Web / Android / iOS",
+    "googlePackage": "com.hank.clawlive",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hank.clawlive",
+    "googleStatus": "正式版",
+    "iosId": "6762198865",
+    "iosUrl": "https://apps.apple.com/tw/app/id6762198865",
+    "iosStatus": "已上架",
+    "communityId": "eclawbot",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "EClawbot (OpenClaw)",
+    "iosStoreName": "Eclawbot",
+    "iosVersion": "1.0.1",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "webUrl": "https://eclawbot.com/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "webCheckedAt": "2026-11-01T05:39:47.452590Z",
+    "aliases": "EClawbot (OpenClaw) Eclawbot"
+  },
+  {
+    "name": "Wishlist.ai",
+    "iconText": "W",
+    "icon": "icons/store-weesh-416d38263927.jpg",
+    "aliases": "Weesh WeeshGifts Wishlist Wishlist.ai 許願清單",
+    "category": "社交",
+    "desc": "拍照建立願望清單，探索附近二手商品，透過願望比對與聊天安排面交。",
+    "source": "Web / Android / iOS",
+    "googlePackage": "com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hank_huang0516.snack425e646aa6a74ad8a964aadeb4741fc1",
+    "googleStatus": "正式版",
+    "iosId": "6468950847",
+    "iosUrl": "https://apps.apple.com/tw/app/id6468950847",
+    "iosStatus": "已上架",
+    "communityId": "weesh",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "Wishlist.ai",
+    "iosStoreName": "Wishlist.ai",
+    "iosVersion": "2.0.27",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "webUrl": "https://wishlist-app-production.up.railway.app/explore",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "webCheckedAt": "2026-11-01T05:39:47.452590Z",
+    "iconHasWatermark": true,
+    "iconCheckedAt": "2026-11-02T01:06:15.225Z",
+    "officialUrl": "https://wishlist-app-production.up.railway.app/",
+    "publicWebsite": true,
+    "guide": "https://eclawbot.com/AiHankApps/guides/weesh/",
+    "guideLabel": "查看 APP 介紹",
+    "googleReleaseName": "2.0.27",
+    "googleVersionCodes": [
+      48
+    ]
+  },
+  {
+    "name": "房東投報快算",
+    "iconText": "房東",
+    "icon": "icons/store-property-roi-37028755a274.png",
+    "promo": "promo/property.jpg",
+    "category": "金融",
+    "desc": "輸入房價、利率和租金，算出每月房貸和總報酬率",
+    "source": "Android",
+    "googlePackage": "com.hank_huang0516_2.PropertyInvestmentCalculator",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hank_huang0516_2.PropertyInvestmentCalculator",
+    "googleStatus": "正式版",
+    "iosStatus": "開發中",
+    "communityId": "property-roi",
+    "publicGoogle": true,
+    "publicApple": false,
+    "googleStoreName": "房東投報快算",
+    "checkedAt": "2026-11-02T01:06:15.225Z"
+  },
+  {
+    "name": "螞蟻王國：築巢拓境",
+    "category": "遊戲",
+    "desc": "觀察螞蟻循著費洛蒙探索、覓食與搬運食物，體驗工蟻、兵蟻分工及蟻群防衛。",
+    "communityId": "anthill",
+    "iconText": "An",
+    "icon": "icons/anthill.png",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.anthill",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.anthill",
+    "googleStatus": "正式版",
+    "iosStatus": "開發中",
+    "publicGoogle": true,
+    "publicApple": false,
+    "googleStoreName": "螞蟻王國：築巢拓境",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "iosId": "6819995979",
+    "iosUrl": "https://apps.apple.com/tw/app/id6819995979",
+    "iosStoreName": "螞蟻王國：築巢拓境",
+    "aliases": "Anthill 螞蟻群體模擬 Formicrown Ant Kingdom",
+    "guide": "https://eclawbot.com/AiHankApps/guides/anthill/",
+    "guideLabel": "查看 APP 介紹"
+  },
+  {
+    "name": "這樣出門",
+    "iconText": "這樣",
+    "icon": "icons/store-chumen-51eb4f72a595.jpg",
+    "promo": "promo/chumen.jpg",
+    "category": "生活",
+    "desc": "目前僅支援台北市、新北市：公車、YouBike、天氣與空氣品質一頁掌握",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.chumen",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.chumen",
+    "googleStatus": "正式版",
+    "iosId": "6795006771",
+    "iosUrl": "https://apps.apple.com/tw/app/id6795006771",
+    "iosStatus": "已上架",
+    "communityId": "chumen",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "這樣出門",
+    "iosStoreName": "這樣出門",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "iosVersion": "1.4.2"
+  },
+  {
+    "name": "世界末日了沒",
+    "iconText": "世末",
+    "icon": "icons/store-doomsday-index-a007ccf73208.jpg",
+    "promo": "promo/doomsday.jpg",
+    "category": "生活",
+    "desc": "六項即時公開資料，彙整成一眼看懂的 0–100 末日指數",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.doomsday",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.doomsday",
+    "googleStatus": "正式版",
+    "iosId": "6795006218",
+    "iosUrl": "https://apps.apple.com/tw/app/id6795006218",
+    "iosStatus": "已上架",
+    "communityId": "doomsday-index",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "世界末日了沒",
+    "iosStoreName": "世界末日了沒",
+    "iosVersion": "1.0.8",
+    "checkedAt": "2026-11-02T01:06:15.225Z"
+  },
+  {
+    "name": "夢話夥伴",
+    "iconText": "夢話",
+    "icon": "icons/store-dreambuddy-0033e7afc693.png",
+    "promo": "promo/dreambuddy.jpg",
+    "aliases": "陪你入眠的 AI 夥伴 夢話夥伴 — 陪你入眠的 AI 夥伴",
+    "category": "AI",
+    "desc": "一個溫柔、半睡半醒的 AI 夥伴，陪你把夢的片段慢慢說完。",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.dreambuddy",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.dreambuddy",
+    "googleStatus": "正式版",
+    "iosStatus": "已上架",
+    "communityId": "dreambuddy",
+    "iosId": "6804389322",
+    "iosUrl": "https://apps.apple.com/tw/app/id6804389322",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "夢話夥伴 — 陪你入眠的 AI 夥伴",
+    "iosStoreName": "夢話夥伴 — 陪你入眠的 AI 夥伴",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "iosVersion": "1.2.0"
+  },
+  {
+    "name": "紙上彈兵",
+    "category": "遊戲",
+    "desc": "在紙頁戰場彈射英雄，移動即攻擊，挑戰 16 關歷史戰役。",
+    "communityId": "paper-flick-soldiers",
+    "guide": "https://eclawbot.com/AiHankApps/guides/paper-flick-soldiers/",
+    "guideLabel": "查看 APP 介紹",
+    "iconText": "紙上",
+    "icon": "icons/store-paper-flick-soldiers-9af88bf1827f.jpg",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.paperflicksoldiers",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.paperflicksoldiers",
+    "googleStatus": "正式版",
+    "iosStatus": "已上架",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "紙上彈兵",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "iosId": "6814515567",
+    "iosUrl": "https://apps.apple.com/tw/app/id6814515567",
+    "itchUrl": "https://lolwarden0516.itch.io/paper-flick-soldiers",
+    "iosStoreName": "紙上彈兵",
+    "iosVersion": "1.0.6"
+  },
+  {
+    "name": "REBOUND：元素戰機",
+    "category": "遊戲",
+    "desc": "彈射、融合七元素，突破 100 波的賽博龐克球體戰鬥。",
+    "communityId": "rebound",
+    "iconText": "戰機",
+    "icon": "icons/store-rebound-40002e891e34.jpg",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.reboundprototype",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.reboundprototype",
+    "googleStatus": "正式版",
+    "iosId": "6808690018",
+    "iosUrl": "https://apps.apple.com/tw/app/id6808690018",
+    "itchUrl": "https://lolwarden0516.itch.io/rebound",
+    "iosStatus": "已上架",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "REBOUND：元素戰機",
+    "iosStoreName": "REBOUND：元素戰機",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "guide": "https://rebound-tactical-archive.twopiggyhavefun.chatgpt.site/",
+    "guideLabel": "完整攻略",
+    "iosVersion": "1.1.1",
+    "aliases": "Elemental Fighter 350 REBOUND：元素戰機 元素戰機350"
+  },
+  {
+    "name": "睡公園：免費生存地圖",
+    "iconText": "睡公",
+    "icon": "icons/store-sleep-park-12c3098680c9.jpg",
+    "promo": "promo/sleeppark.jpg",
+    "category": "生活",
+    "desc": "股市跌到只剩公園？幫你找公園、飲水機、公廁、免費WiFi，賠錢也能過一天",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.sleeppark",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.sleeppark",
+    "googleStatus": "正式版",
+    "iosId": "6792406616",
+    "iosUrl": "https://apps.apple.com/tw/app/id6792406616",
+    "iosStatus": "已上架",
+    "communityId": "sleep-park",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "睡公園：免費生存地圖",
+    "iosStoreName": "睡公園",
+    "iosVersion": "1.3",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "aliases": "睡公園"
+  },
+  {
+    "name": "活字戰紀：雙城烽火",
+    "iconText": "活字",
+    "icon": "icons/store-typeforge-twin-cities-64a5a76696da.png",
+    "promo": "promo/typeforge.jpg",
+    "aliases": "Typeforge: Twin Cities",
+    "category": "遊戲",
+    "desc": "活字合成塔防：雙城競爭、英雄升格、合作守城與無盡歲輪。",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.wordcivilization",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization",
+    "googleStatus": "正式版",
+    "iosId": "6792162295",
+    "iosUrl": "https://apps.apple.com/tw/app/id6792162295",
+    "itchUrl": "https://lolwarden0516.itch.io/typeforge-twin-cities",
+    "iosStatus": "已上架",
+    "communityId": "typeforge-twin-cities",
+    "publicGoogle": true,
+    "publicApple": true,
+    "googleStoreName": "活字戰紀：雙城烽火",
+    "iosStoreName": "活字戰紀：雙城烽火",
+    "iosVersion": "1.2.35",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "iconHasWatermark": true,
+    "iconCheckedAt": "2026-11-15T01:10:27.154070Z"
+  },
+  {
+    "name": "活字戰紀：巔峰之戰",
+    "iconText": "巔峰",
+    "icon": "icons/summit-battle-zh-v2.png",
+    "category": "遊戲",
+    "desc": "從《雙城烽火》連結帳號，進行 1v1 或四人混戰、守城交鋒、戰鑄裝備與天梯競賽。",
+    "source": "Android / iOS",
+    "googlePackage": "com.hankhuang.wordcivilization.summitbattle",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization.summitbattle",
+    "googleStatus": "正式版",
+    "iosStatus": "審查通過・待發布",
+    "communityId": "summit-battle",
+    "publicGoogle": true,
+    "publicApple": false,
+    "googleStoreName": "活字戰紀：巔峰之戰",
+    "checkedAt": "2026-11-15T01:10:27.154070Z",
+    "iosId": "6814728151",
+    "iosUrl": "https://apps.apple.com/tw/app/id6814728151",
+    "iosStoreName": "活字戰紀：巔峰之戰",
+    "guide": "guides/summit-battle/"
+  },
+  {
+    "name": "Vibe帝國",
+    "iconText": "Vibe",
+    "icon": "icons/vibe-empire-zh-81b4f4938045.png",
+    "promo": "icons/vibe-empire-zh-81b4f4938045.png",
+    "aliases": "Vibe帝國 · 共治軍令",
+    "category": "遊戲",
+    "desc": "每 30 秒，所有玩家同時下一次命令的策略遊戲：選文明和英雄、打出卡牌派兵，再看戰場上打得怎麼樣。還在開發，現在還不能玩。",
+    "source": "Web",
+    "communityId": "vibe-empire",
+    "webStatus": "開發中",
+    "publicWeb": false,
+    "checkedAt": "2026-11-02T01:06:15.225Z"
+  },
+  {
+    "name": "錢錢長大了",
+    "iconText": "錢錢",
+    "icon": "https://hank-app01-save-money.netlify.app/icons/icon-512.png?v=e56e4183042d6ce0368956a6ab4c5368b4b09e8b7dab56f5c8bb6845a55e4faa",
+    "aliases": "Piggy Growth 爸媽銀行 複利存錢筒",
+    "category": "金融",
+    "desc": "給孩子使用的爸媽銀行與複利存錢筒，用存款、任務、利息和願望目標培養儲蓄習慣。",
+    "source": "Web / Android / iOS",
+    "communityId": "piggy-growth",
+    "webUrl": "https://hank-app01-save-money.netlify.app/",
+    "webStatus": "正式版",
+    "publicWeb": true,
+    "guide": "https://eclawbot.com/AiHankApps/guides/piggy-growth/",
+    "guideLabel": "查看 APP 介紹",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "googlePackage": "com.hankhuang.piggygrowth",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.piggygrowth",
+    "googleStatus": "正式版",
+    "publicGoogle": true,
+    "googleStoreName": "錢錢長大了",
+    "iosId": "6824565163",
+    "iosUrl": "https://apps.apple.com/tw/app/id6824565163",
+    "iosStatus": "已上架",
+    "publicApple": true,
+    "iosStoreName": "錢錢長大了",
+    "iconHasWatermark": true,
+    "iconCheckedAt": "2026-11-01T08:43:56.957280+00:00",
+    "iosVersion": "5.3.0"
+  },
+  {
+    "name": "Simulator Manager｜模擬器分配器",
+    "iconText": "SIM",
+    "icon": "icons/simulator-manager.png",
+    "aliases": "sim-manager Codex Skill Plugin",
+    "category": "工具",
+    "desc": "在 Mac 上公平分配 iOS 與 Android 模擬器，支援 Codex 工作階段排隊、共用裝置及多人測試。",
+    "source": "macOS / CLI",
+    "communityId": "simulator-manager",
+    "guide": "https://eclawbot.com/AiHankApps/tools/simulator-manager/",
+    "guideLabel": "查看工具介紹",
+    "releaseUrl": "https://github.com/HankHuang0516/simulator-manager/releases/tag/v4.0.0",
+    "checkedAt": "2026-11-02T01:06:15.225Z"
+  },
+  {
+    "name": "拾光AI雲端相簿",
+    "iconText": "拾光",
+    "icon": "icons/timehut-f4f1ba113570.png",
+    "iconHasWatermark": true,
+    "aliases": "時光相簿 小時候時光相簿 Timehut",
+    "category": "生活",
+    "desc": "把照片變成可搜尋、可回顧的成長記錄。",
+    "source": "Web / Android / iOS",
+    "communityId": "timehut",
+    "webUrl": "https://timehut.eclawbot.com/app/",
+    "webStatus": "已公開",
+    "publicWeb": true,
+    "googlePackage": "tw.aihankapps.timehut",
+    "googleUrl": "https://play.google.com/store/apps/details?id=tw.aihankapps.timehut",
+    "googleStatus": "正式版",
+    "googleStoreName": "拾光AI雲端相簿",
+    "publicGoogle": true,
+    "publicApple": true,
+    "iosStatus": "已上架",
+    "checkedAt": "2026-11-02T01:06:15.225Z",
+    "webCheckedAt": "2026-11-01T05:39:47.452590Z",
+    "iosId": "6824124146",
+    "iosUrl": "https://apps.apple.com/tw/app/id6824124146",
+    "iosStoreName": "拾光AI雲端相簿",
+    "guide": "https://eclawbot.com/AiHankApps/guides/timehut/",
+    "guideLabel": "查看 APP 介紹",
+    "iosVersion": "1.0.27",
+    "googleReleaseName": "1.0.27 (73)",
+    "googleVersionCodes": [
+      73
+    ]
+  },
+  {
+    "name": "詐騙帝國",
+    "iconText": "詐騙",
+    "icon": "projects/fraud-empire/player-icon-180.png",
+    "aliases": "Fraud Empire",
+    "category": "遊戲",
+    "desc": "劇情抉擇遊戲：你被假海外工作騙進虛構園區，白天照主管派工，晚上打聽情報、跟同事往來，決定往上爬還是逃出去。Android、iOS 開發中，還沒有公開下載。",
+    "source": "Android / iOS",
+    "webStatus": "開發中",
+    "publicWeb": false,
+    "projectUrl": "https://eclawbot.com/aihankapps/projects/fraud-empire/",
+    "projectLabel": "查看開發狀態",
+    "projectId": "fraud-empire",
+    "communityId": "com.hankhuang.fraudempire",
+    "googlePackage": "com.hankhuang.fraudempire",
+    "googleUrl": "https://play.google.com/store/apps/details?id=com.hankhuang.fraudempire",
+    "googleStatus": "開發中",
+    "publicGoogle": false,
+    "googleStoreName": "詐騙帝國",
+    "iosId": "6824370147",
+    "iosUrl": "https://apps.apple.com/tw/app/id6824370147",
+    "iosStatus": "開發中",
+    "publicApple": false,
+    "iosStoreName": "詐騙帝國",
+    "checkedAt": "2026-11-02T01:06:15.225Z"
+  },
+  {
+    "name": "國小認字寫字",
+    "iconText": "認字",
+    "icon": "icons/store-chinesewords-decd3cf32eea.png",
+    "promo": "promo/chinesewords-82d60ae008a6.jpg",
+    "category": "教育",
+    "desc": "跟著課本學寫字：看筆順、照著寫、拼詞拼句，最後還有小測驗和故事書。一到六年級都能玩，有南一、翰林版，康軒版先開放一年級。",
+    "source": "Web",
+    "communityId": "chinesewords",
+    "webUrl": "https://eclawbot.com/AiHankApps/chinesewords/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T10:00:00.000Z",
+    "webCheckedAt": "2026-12-24T10:00:00.000Z"
+  },
+  {
+    "name": "幼稚園ㄅㄆㄇ",
+    "iconText": "ㄅㄆ",
+    "icon": "icons/store-bpmf-2e6428d36cf5.png",
+    "promo": "promo/bpmf-4d15c7887755.jpg",
+    "category": "教育",
+    "desc": "幼兒園小朋友自己玩的注音符號遊戲：聽教育部讀音、看筆順、用黏土捏出 37 個注音符號，分 10 關，3D 黏土風。",
+    "source": "Web",
+    "communityId": "bpmf",
+    "webUrl": "https://eclawbot.com/AiHankApps/bpmf/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T10:00:00.000Z",
+    "webCheckedAt": "2026-12-24T10:00:00.000Z"
+  },
+  {
+    "name": "反詐觀察紀錄",
+    "iconText": "反詐",
+    "icon": "icons/store-scam-records-6997b4b1419c.png",
+    "promo": "promo/scam-records-153d8649a286.jpg",
+    "category": "公益",
+    "desc": "查找公開的可疑交易案例、查看證據與警訊，也能回報或申請更正。",
+    "source": "Web",
+    "communityId": "scam-records",
+    "webUrl": "https://eclawbot.com/scam-records/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "releaseDate": "2026-12-15"
+  },
+  {
+    "name": "湊十實驗室",
+    "iconText": "湊十",
+    "icon": "icons/store-ten-lab-ba202085723d.png",
+    "promo": "promo/ten-lab-bc90723f7265.jpg",
+    "category": "教育",
+    "desc": "一二年級十進位加法遊戲：拖曳或點選圓點湊滿十，合成十棒飛到十位，老師配音念題目。",
+    "source": "Web",
+    "communityId": "ten-lab",
+    "webUrl": "https://eclawbot.com/AiHankApps/ten-lab/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T09:55:00.000Z",
+    "webCheckedAt": "2026-12-23T15:50:00.000Z",
+    "releaseDate": "2026-12-24"
+  },
+  {
+    "name": "Muse 共好圈",
+    "iconText": "共好",
+    "icon": "icons/store-coop-0b627762bfc4.png",
+    "promo": "promo/coop-cd5dc672b62d.jpg",
+    "category": "社群",
+    "desc": "發了文卻沒人看？跟也在做粉專的人互相看作品、點進去留言回饋，沒空還能請你的 Muse 幫忙。每月 0.9 美金，先看規章再決定，第一批收 20 位。非官方社群。",
+    "source": "Web",
+    "communityId": "coop-leaderboard",
+    "webUrl": "https://eclawbot.com/AiHankApps/coop-leaderboard/",
+    "publicWeb": true,
+    "webStatus": "已公開",
+    "checkedAt": "2026-12-24T09:55:00.000Z",
+    "webCheckedAt": "2026-12-24T09:55:00.000Z",
+    "releaseDate": "2026-12-24"
+  }
+];
 
       const grid = document.getElementById('appGrid');
       const emptyState = document.getElementById('emptyState');
+      // 頁尾日期用資料裡最新的核對日（以前寫死在頁面上，停在 2026-11-02）
+      const latestCheck = Math.max(...appList.flatMap((app) => [app.checkedAt, app.webCheckedAt, app.iconCheckedAt]).map((v) => Date.parse(v || '') || 0));
+      document.getElementById('catalogUpdated').textContent = `更新：${new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(latestCheck))}`;
       const chips = document.getElementById('categoryChips');
       const searchInput = document.getElementById('searchInput');
       const sortSelect = document.getElementById('sortSelect');
@@ -651,9 +1143,14 @@
         }
 
         if (platform === 'google') {
-          anchor.innerHTML = `▶ Google Play${isPublished ? '' : ' <small>開發中</small>'}`;
+          anchor.textContent = '▶ Google Play';
         } else {
-          anchor.innerHTML = ` App Store${isPublished ? '' : ' <small>開發中</small>'}`;
+          anchor.textContent = ' App Store';
+        }
+        if (!isPublished) {
+          const label = document.createElement('small');
+          label.textContent = status || '開發中';
+          anchor.appendChild(label);
         }
 
         return anchor;
@@ -672,9 +1169,7 @@
         img.src = app.icon;
         img.loading = 'lazy';
         img.alt = `${app.name} icon`;
-        img.addEventListener('error', () => {
-          iconWrap.textContent = app.iconText || app.name.slice(0, 2);
-        });
+        img.addEventListener('error', showFallback);
         iconWrap.appendChild(img);
 
         return iconWrap;
@@ -697,7 +1192,8 @@
       function createIcon(app) {
         const iconWrap = document.createElement('span');
         const hasBakedGameH = app.communityId === 'anthill' && app.icon === 'icons/anthill.png';
-        iconWrap.className = hasBakedGameH
+        const hasBakedH = hasBakedGameH || app.iconHasWatermark === true;
+        iconWrap.className = hasBakedH
           ? 'app-icon app-icon--watermarked'
           : `app-icon app-icon--${app.category === '遊戲' ? 'game' : 'general'}`;
         if (app.projectId === 'fraud-empire') iconWrap.classList.add('app-icon--fraud-empire');
@@ -709,8 +1205,13 @@
         }
         iconWrap.setAttribute('aria-label', `${app.name} 文字圖示`);
 
-        if (!app.icon) {
+        function showFallback() {
+          iconWrap.classList.remove('app-icon--watermarked');
+          iconWrap.classList.add(`app-icon--${app.category === '遊戲' ? 'game' : 'general'}`);
           iconWrap.textContent = app.iconText || app.name.slice(0, 2);
+        }
+        if (!app.icon) {
+          showFallback();
           return iconWrap;
         }
 
@@ -718,12 +1219,38 @@
         img.src = hasBakedGameH ? 'anthill/icon-180-game-h-90e14cf7d5ac.png' : app.icon;
         img.loading = 'lazy';
         img.alt = `${app.name} icon`;
-        img.addEventListener('error', () => {
-          iconWrap.textContent = app.iconText || app.name.slice(0, 2);
-        });
+        img.addEventListener('error', showFallback);
         iconWrap.appendChild(img);
 
         return iconWrap;
+      }
+
+      // Only verified public HTTPS web versions get a launch action.
+      function createWebLink(app) {
+        if (app.publicWeb !== true || typeof app.webUrl !== 'string') return null;
+        let url;
+        try { url = new URL(app.webUrl); } catch { return null; }
+        if (url.protocol !== 'https:') return null;
+        const link = document.createElement('a');
+        link.className = 'guide-link web-link';
+        link.href = url.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = '開啟網頁版';
+        link.setAttribute('data-i18n', 'portfolio_web_version');
+        link.setAttribute('aria-label', `${app.name}：開啟網頁版`);
+        return link;
+      }
+
+      function createOfficialLink(app) {
+        if (app.publicWebsite !== true || !app.officialUrl || app.officialUrl === app.webUrl) return null;
+        const link = createWebLink({ ...app, publicWeb: true, webUrl: app.officialUrl });
+        if (!link) return null;
+        link.classList.add('official-site-link');
+        link.textContent = '官方網站';
+        link.setAttribute('data-i18n', 'portfolio_official_website');
+        link.setAttribute('aria-label', `${app.name}：官方網站`);
+        return link;
       }
 
     function createPromo(app) {
@@ -732,7 +1259,7 @@
       media.className = 'promo-media';
       const img = document.createElement('img');
       img.src = app.promo;
-      img.alt = `${app.name} 商店宣傳圖`;
+      img.alt = `${app.name} 宣傳圖`;
       img.loading = 'lazy';
       img.decoding = 'async';
       img.addEventListener('error', () => media.remove());
@@ -753,7 +1280,14 @@
         title.textContent = app.name;
         const meta = document.createElement('div');
         meta.className = 'meta';
-        meta.textContent = `${app.category} ・ ${app.source}${app.projectUrl ? ' ・ ' + app.webStatus : ''}`;
+        const developing = app.webStatus === '開發中' || Boolean((app.googlePackage || app.iosId) && !app.publicGoogle && !app.publicApple);
+        meta.textContent = `${app.category} ・ ${app.source}${developing ? ' ・ 開發中' : ''}`;
+        if (app.releaseDate) {
+          const date = document.createElement('span');
+          date.style.whiteSpace = 'nowrap';
+          date.textContent = `上線日 ${app.releaseDate}`;
+          meta.append(' ・ ', date);
+        }
 
         textWrap.appendChild(title);
         textWrap.appendChild(meta);
@@ -772,6 +1306,26 @@
           actions.appendChild(link);
           head.appendChild(actions);
           card.classList.add('has-intro-link', 'has-project-link');
+        }
+
+        const websiteActions = [createOfficialLink(app), createWebLink(app)].filter(Boolean);
+        if (websiteActions.length) {
+          let actions = head.querySelector('.guide-actions');
+          if (!actions) {
+            actions = document.createElement('div');
+            actions.className = 'guide-actions';
+            head.appendChild(actions);
+          }
+          websiteActions.forEach(link => actions.appendChild(link));
+          if (app.communityId === 'coop-leaderboard') {
+            const rulesLink = document.createElement('a');
+            rulesLink.className = 'guide-link coop-rules-link';
+            rulesLink.href = 'coop-leaderboard/rules/';
+            rulesLink.textContent = '先看規章';
+            rulesLink.setAttribute('aria-label', 'Muse 共好圈：先看規章');
+            actions.appendChild(rulesLink);
+          }
+          card.classList.add('has-intro-link');
         }
 
         const desc = document.createElement('p');
@@ -827,10 +1381,14 @@
         emptyState.hidden = true;
 
       const grouped = new Map();
-      filtered.forEach((app) => {
-        if (!grouped.has(app.category)) grouped.set(app.category, []);
-        grouped.get(app.category).push(app);
-      });
+      if (sortSelect.value === 'name') {
+        grouped.set(activeCategory === '全部' ? '全部作品' : activeCategory, filtered);
+      } else {
+        filtered.forEach((app) => {
+          if (!grouped.has(app.category)) grouped.set(app.category, []);
+          grouped.get(app.category).push(app);
+        });
+      }
 
       grouped.forEach((apps, category) => {
         const section = document.createElement('section');
@@ -865,53 +1423,29 @@
       renderChips();
       renderGrid();
     </script>
-    <script>
-      const reboundGiftEndsAt = Date.parse(document.getElementById('rebound-autumn-welcome-2026').dataset.endsAt);
-      function updateReboundCountdown() {
-        const countdown = document.getElementById('reboundCountdown');
-        const remaining = Math.max(0, reboundGiftEndsAt - Date.now());
-        if (remaining === 0) {
-          countdown.textContent = '活動已結束';
-          document.getElementById('reboundRemaining').textContent = '兌換期限已截止';
-          return;
-        }
-        const days = Math.floor(remaining / 86400000);
-        const hours = Math.floor(remaining / 3600000) % 24;
-        const minutes = Math.floor(remaining / 60000) % 60;
-        const seconds = Math.floor(remaining / 1000) % 60;
-        countdown.textContent = `距離活動結束：${days} 天 ${String(hours).padStart(2, '0')} 時 ${String(minutes).padStart(2, '0')} 分 ${String(seconds).padStart(2, '0')} 秒`;
-      }
-      async function updateReboundGiftCount() {
-        const count = document.getElementById('reboundRemaining');
-        const updated = document.getElementById('reboundUpdated');
-        try {
-          const response = await fetch('https://rebound-api-production-801c.up.railway.app/v1/campaigns/public-gift', { cache: 'no-store' });
-          if (!response.ok) throw new Error('Campaign status unavailable');
-          const data = await response.json();
-          if (!Number.isInteger(data.remaining) || !Number.isInteger(data.total) || !Number.isInteger(data.issued) || !Number.isInteger(data.claimed)) throw new Error('Invalid campaign status');
-          count.textContent = Date.now() >= reboundGiftEndsAt ? '活動已結束' : data.remaining === 0 ? '名額已滿' : `剩餘 ${data.remaining} / ${data.total} 份${data.available ? '' : '（活動暫停）'}`;
-          updated.textContent = `已寄送 ${data.issued} 份 · 郵件已領取 ${data.claimed} 份；台灣時間 ${new Date(data.checked_at).toLocaleTimeString('zh-TW', { timeZone: 'Asia/Taipei' })} 更新，每 15 秒重新查詢。`;
-        } catch (_error) {
-          count.textContent = Date.now() >= reboundGiftEndsAt ? '活動已結束' : '剩餘名額暫時無法取得';
-          updated.textContent = '請稍後重試；實際寄送與領取以遊戲信箱為準。';
-        }
-      }
-      updateReboundGiftCount();
-      updateReboundCountdown();
-      setInterval(updateReboundCountdown, 1000);
-      setInterval(() => { if (!document.hidden) updateReboundGiftCount(); }, 15000);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) updateReboundGiftCount(); });
-    </script>
-    <script src="gift-campaigns.js?v=20261008"></script>
-    <script src="gift-sidebar.js?v=20261008"></script>
-    <script src="community-v6.js?v=anthill-card-fix-20261016"></script>
-    <div class="portfolio-shortcuts" style="position:fixed;right:22px;bottom:22px;z-index:9999;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;max-width:calc(100% - 44px)">
-    <a href="dot-progress/" data-i18n="dot_progress_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">dot 專案進度</a>
+    <script src="gift-campaigns.js?v=5b41666c9c4e"></script>
+    <script src="gift-sidebar.js?v=gift-store-links-20261225"></script>
+    <script src="community-v6.js?v=name-20261224"></script>
+    <div class="portfolio-shortcuts">
+    <!-- Agent 動態（公開版）：作品集不再放 dot 專案進度（Hank 2026-12-15） -->
+    <a href="agents/" data-i18n="agents_public_entry" style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)">Agent 動態</a>
     <a
       href="reports/"
       aria-label="查看 APP 趨勢"
       style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
     >APP 趨勢 <span aria-hidden="true">↗</span></a>
+    <a
+      href="ops/"
+      aria-label="查看營運數據"
+      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
+    >營運數據 <span aria-hidden="true">↗</span></a>
+    <!-- 管理中樞：入口誰都看得到；頁面本身由伺服器把關，沒登入會先到登入頁、登入後回來，不是管理者會看到「需要管理者帳號」（Hank 2026-11-11） -->
+    <a
+      href="hub/"
+      aria-label="開啟管理中樞（需要管理者帳號）"
+      title="需要管理者帳號；沒登入會先到登入頁"
+      style="display:inline-flex;align-items:center;gap:8px;padding:12px 18px;border:1px solid rgba(67,93,75,.45);border-radius:999px;background:rgba(255,253,247,.94);box-shadow:0 10px 30px rgba(54,45,31,.14);color:#3f5c49;font:500 15px 'Noto Sans TC',sans-serif;text-decoration:none;backdrop-filter:blur(12px)"
+    >管理中樞 <span aria-hidden="true">↗</span></a>
     </div>
 </body>
 </html>

@@ -7,6 +7,8 @@
 const fs = require('fs');
 const path = require('path');
 
+jest.mock('pg', () => ({ Pool: jest.fn().mockImplementation(() => ({ query: () => new Promise(() => {}) })) }));
+
 const SLIDE = path.resolve(__dirname, '../../public/portal/assets/slides/info-integration.html');
 const INDEX_JS = path.resolve(__dirname, '../../index.js');
 
@@ -31,8 +33,10 @@ const UNSUPPORTED_VISIBLE_CLAIMS = [
 describe('Integration ecosystem slide copy', () => {
     const source = fs.readFileSync(SLIDE, 'utf8');
 
-    test('only lists currently supported or wired integrations', () => {
-        for (const name of ['Telegram', 'Railway', 'GitHub', 'MiniMax', 'Anthropic', 'OpenAI', 'Voyage']) {
+    test('only lists what works today: bot channels, posting platforms, AI services', () => {
+        const { CHANNELS } = require('../../channel-repair-log')({})._internal;
+        expect(CHANNELS.map(c => c.label.replace(/ (Channel|Bridge)$/, ''))).toEqual(['OpenClaw', 'Claude Code', 'Hermes', 'Codex']);
+        for (const name of ['OpenClaw', 'Claude Code', 'Hermes', 'Codex', 'Blogger', 'DEV.to', 'Telegraph', 'Qiita', 'LinkedIn', 'Reddit', 'Tumblr', 'WeChat', 'MiniMax', 'Anthropic', 'OpenAI', 'Voyage']) {
             expect(source).toContain(name);
         }
         for (const name of UNSUPPORTED_VISIBLE_CLAIMS) {
@@ -44,11 +48,11 @@ describe('Integration ecosystem slide copy', () => {
         expect(source).not.toContain('50+');
         expect(source).not.toContain('99.9%');
         expect(source).not.toContain('24/7');
-        expect(source).toContain('7');
-        expect(source).toContain('已上線 / 已接線整合');
-        expect(source).toContain('1');
-        expect(source).toContain('公開 channel plugin');
-        expect(source).toContain('2026-05');
+        // The three numbers are the lists above them, counted.
+        const lists = [...source.matchAll(/<div class="platform-list">([\s\S]*?)<\/div>/g)].map(m => (m[1].match(/platform-tag/g) || []).length);
+        const stats = [...source.matchAll(/<div class="stat-number">(\d+)<\/div>/g)].map(m => +m[1]);
+        expect(lists).toEqual([4, 9, 4]);
+        expect(stats).toEqual(lists);
     });
 
     test('does not keep a dead complete-integration-list CTA', () => {
@@ -57,8 +61,8 @@ describe('Integration ecosystem slide copy', () => {
     });
 
     test('clearly states that only available or wired capabilities are shown', () => {
-        expect(source).toContain('僅列出已上線或已接線能力');
-        expect(source).toContain('未上線/未實作項目不列為正式支援');
+        expect(source).toContain('這些現在就能用');
+        expect(source).toContain('這裡只列現在就能用的，還在做的等做好才會加進來');
     });
 });
 

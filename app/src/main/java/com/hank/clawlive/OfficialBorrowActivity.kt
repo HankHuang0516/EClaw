@@ -235,6 +235,8 @@ class OfficialBorrowActivity : AppCompatActivity() {
         // Always restore click listeners (override mode)
         btnBindFree.setOnClickListener { bindFree() }
         btnBindPersonal.setOnClickListener { bindPersonal() }
+        // The monthly card shows unless the plan offers this slot nothing (see PersonalBorrowAction)
+        cardPersonal.visibility = View.VISIBLE
 
         // Check if selected entity already has an official binding
         val existingBinding = status.bindings.find { it.entityId == selectedEntityId }
@@ -269,16 +271,21 @@ class OfficialBorrowActivity : AppCompatActivity() {
             btnBindFree.isEnabled = status.free.available
         }
 
-        if (status.personal.available <= 0) {
-            btnBindPersonal.text = getString(R.string.request_rental)
-            btnBindPersonal.isEnabled = true
-            btnBindPersonal.setOnClickListener { showRentalDemandDialog() }
-        } else if (status.availableSlots > 0) {
-            btnBindPersonal.text = getString(R.string.rebind_free)
-            btnBindPersonal.isEnabled = true
-        } else {
-            btnBindPersonal.text = getString(R.string.subscribe_and_bind)
-            btnBindPersonal.isEnabled = true
+        // A closed monthly plan or no bot left: no rental request, no subscription (the server answers those with 410)
+        when (PersonalBorrowAction.of(status, selectedEntityId)) {
+            PersonalBorrowAction.USE_PAID_SLOT -> {
+                btnBindPersonal.text = getString(R.string.rebind_free)
+                btnBindPersonal.isEnabled = true
+            }
+            PersonalBorrowAction.SUBSCRIBE -> {
+                btnBindPersonal.text = getString(R.string.subscribe_and_bind)
+                btnBindPersonal.isEnabled = true
+            }
+            PersonalBorrowAction.HIDDEN -> {
+                btnBindPersonal.isEnabled = false
+                cardPersonal.visibility = View.GONE
+            }
+            PersonalBorrowAction.UNBIND -> Unit // handled above
         }
     }
 
@@ -461,37 +468,6 @@ class OfficialBorrowActivity : AppCompatActivity() {
                 hideLoading()
                 Toast.makeText(this@OfficialBorrowActivity, getString(R.string.bind_failed, e.message), Toast.LENGTH_SHORT).show()
                 updateButtonStates()
-            }
-        }
-    }
-
-    private fun showRentalDemandDialog() {
-        AlertDialog.Builder(this, com.google.android.material.R.style.ThemeOverlay_Material3_MaterialAlertDialog)
-            .setTitle(getString(R.string.rental_demand_title))
-            .setMessage(getString(R.string.rental_demand_message))
-            .setPositiveButton(getString(R.string.rental_demand_submit)) { _, _ ->
-                submitRentalDemand()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun submitRentalDemand() {
-        lifecycleScope.launch {
-            try {
-                api.sendFeedback(mapOf(
-                    "deviceId" to deviceManager.deviceId,
-                    "deviceSecret" to deviceManager.deviceSecret,
-                    "message" to "Monthly bot rental demand",
-                    "category" to "rental_demand",
-                    "source" to "android"
-                ))
-                Toast.makeText(this@OfficialBorrowActivity, getString(R.string.rental_demand_success), Toast.LENGTH_LONG).show()
-            } catch (e: Exception) {
-                Timber.e(e, "Failed to submit rental demand")
-                Toast.makeText(this@OfficialBorrowActivity,
-                    getString(R.string.rental_demand_fail, e.message ?: getString(R.string.error_unknown)),
-                    Toast.LENGTH_SHORT).show()
             }
         }
     }

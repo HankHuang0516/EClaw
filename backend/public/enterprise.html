@@ -333,6 +333,7 @@
             .ent-hero p { font-size: 1rem; }
             .ent-section-title { font-size: 1.4rem; }
             .ent-demo-setup { flex-direction: column; }
+            .ent-demo-setup .btn { justify-content: center; }
         }
     </style>
 </head>
@@ -368,7 +369,7 @@
                 <article class="ent-card">
                     <div class="ent-card-icon" aria-hidden="true">📢</div>
                     <h3 data-i18n="ent_uc_pub_title">Multi-Channel Publishing</h3>
-                    <p data-i18n="ent_uc_pub_desc">Publish content to 12+ platforms simultaneously — Blogger, X, DEV.to, WordPress, LinkedIn, Reddit, Mastodon, and more with a single API call.</p>
+                    <p data-i18n="ent_uc_pub_desc">Post to nine platforms at once, including Blogger, X, DEV.to, LinkedIn, Reddit and Tumblr, with a single API call.</p>
                 </article>
                 <article class="ent-card">
                     <div class="ent-card-icon" aria-hidden="true">🤝</div>
@@ -485,6 +486,9 @@
 
         <hr class="ent-divider">
 
+        <!-- Paused 2026-12-24: the demo bot (/c/uwgm9y) no longer exists, so visitors saw "not found / offline".
+             Template content stays inert (no iframe loads). Restore by removing the template tags once a live bot is bound. -->
+        <template id="paused-ecommerce-demo">
         <!-- E-Commerce CS Demo -->
         <section class="ent-section" id="ecommerce-demo">
             <h2 class="ent-section-title" data-i18n="ent_ec_section_title">🛒 Live Demo: AI E-Commerce Support</h2>
@@ -519,6 +523,7 @@
         </style>
 
         <hr class="ent-divider">
+        </template>
 
         <!-- CTA -->
         <section class="ent-cta">
@@ -562,7 +567,7 @@
     </script>
     <script>
     (function() {
-        const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+        const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
         const msgBox = document.getElementById('demoMessages');
         const input = document.getElementById('demoInput');
         const sendBtn = document.getElementById('demoSendBtn');

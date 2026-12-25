@@ -1,4 +1,6 @@
 const safeEqual = require('./safe-equal');
+const personalBorrowFlag = require('./official-personal-borrow-flag');
+const { tappayPayment } = require('./payment-formality');
 
 /**
  * Subscription Management Module
@@ -188,6 +190,10 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
 
             // Determine amount based on type
             const isBorrow = type === 'borrow';
+            // Monthly official bot plan closed: never charge for it (see official-personal-borrow-flag.js).
+            if (isBorrow && !personalBorrowFlag.isPersonalBorrowEnabled()) {
+                return res.status(410).json(personalBorrowFlag.disabledPayload());
+            }
             const amount = isBorrow ? BORROW_AMOUNT : SUBSCRIPTION_AMOUNT;
             const details = isBorrow ? 'EClawbot Official Bot Rental' : 'EClawbot Premium Subscription';
 
@@ -241,7 +247,7 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
                         amount,
                         SUBSCRIPTION_CURRENCY,
                         tappayData.status === 0 ? 'success' : 'failed',
-                        JSON.stringify(tappayData)
+                        JSON.stringify({ ...tappayData, payment: tappayPayment(TAPPAY_SANDBOX) })
                     ]
                 );
             } catch (dbErr) {
@@ -478,7 +484,7 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
                         `INSERT INTO tappay_transactions (user_account_id, rec_trade_id, amount, currency, status, tappay_response)
                          VALUES ($1, $2, $3, $4, $5, $6)`,
                         [user.id, chargeData.rec_trade_id || null, SUBSCRIPTION_AMOUNT, SUBSCRIPTION_CURRENCY,
-                        chargeData.status === 0 ? 'success' : 'failed', JSON.stringify(chargeData)]
+                        chargeData.status === 0 ? 'success' : 'failed', JSON.stringify({ ...chargeData, payment: tappayPayment(TAPPAY_SANDBOX) })]
                     );
 
                     if (chargeData.status === 0) {

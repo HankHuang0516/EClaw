@@ -7,6 +7,11 @@ on:
     paths: ['backend/**', '.github/workflows/dream-buddy-inference-ci.yml']
 permissions:
   contents: read
+# 同一張 PR 又推新的一次，舊的那輪就取消，不要兩輪都佔著機器
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
+
 jobs:
   postgres:
     name: Dream Buddy inference PostgreSQL

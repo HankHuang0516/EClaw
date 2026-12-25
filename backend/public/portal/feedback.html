@@ -928,7 +928,7 @@
             const stateEl = document.getElementById('feedbackComposerState');
             if (!textEl || !btn) return;
 
-            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
             const rawLength = textEl.value.length;
             const ready = textEl.value.trim().length > 0;
             btn.disabled = feedbackSubmitting || !ready;
@@ -1037,7 +1037,7 @@
             }
 
             const btn = document.getElementById('submitBtn');
-            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
             feedbackSubmitting = true;
             updateSubmitReadiness();
             btn.textContent = t('feedback_sending', 'Sending...');
@@ -1092,7 +1092,7 @@
 
         function showSubmitResult(result, photosUploaded) {
             const el = document.getElementById('submitResult');
-            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
 
             el.style.display = '';
 
@@ -1198,7 +1198,7 @@
         }
 
         function getFeedbackFilterLabel(filter) {
-            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
             if (filter === 'bug') return t('feedback_cat_bug', 'Bug');
             if (filter === 'feature') return t('feedback_cat_feature', 'Feature');
             if (filter === 'question') return t('feedback_cat_question', 'Question');
@@ -1269,7 +1269,7 @@
             const card = document.createElement('div');
             card.className = 'feedback-card';
 
-            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key) : fallback;
+            const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
 
             // Category badge class
             const catClass = item.category === 'feature' ? 'badge-feature'
