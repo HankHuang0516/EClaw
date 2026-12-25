@@ -145,7 +145,7 @@ function shouldSuppressA2A(reqBody, message) {
         || isOperationalChannelMessage(message);
 }
 
-function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecret, generatePublicCode, publicCodeIndex, saveChatMessage, io, saveData, createDefaultEntity, apiBase, awardEntityXP, XP_AMOUNTS, notifyDevice, notifyRichCardQuestion, deliverToEntity, gatekeeperCheckText, resolveSpeakToTarget, checkBotToBotRateLimit, checkCrossSpeakRateLimit, crossDeviceSettings, devicePrefs, recentBroadcasts: _recentBroadcasts, BOT2BOT_MAX_MESSAGES: _BOT2BOT_MAX_MESSAGES, db: dbRef, getMissionApiHints, buildIdentitySetupHint, buildBroadcastRecipientBlock, chatPool }) {
+function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecret, generatePublicCode, publicCodeIndex, saveChatMessage, io, saveData, createDefaultEntity, apiBase, awardEntityXP, XP_AMOUNTS, notifyDevice, notifyRichCardQuestion, deliverToEntity, gatekeeperCheckText, resolveSpeakToTarget, checkBotToBotRateLimit, checkCrossSpeakRateLimit, crossDeviceSettings, devicePrefs, recentBroadcasts: _recentBroadcasts, BOT2BOT_MAX_MESSAGES: _BOT2BOT_MAX_MESSAGES, db: dbRef, getMissionApiHints, buildIdentitySetupHint, buildBroadcastRecipientBlock, chatPool, openLink = async url => url }) {
     const pushContextHelpers = { getMissionApiHints, buildIdentitySetupHint, buildBroadcastRecipientBlock };
     // Late-bound kanban auto-review hook (set after kanbanModule init)
     let kanbanAutoReview = null;
@@ -1552,6 +1552,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         if (!account || !account.callback_url) {
             return { pushed: false, reason: 'no_channel_callback' };
         }
+        if (payload.mediaType === 'voice') payload = { ...payload, mediaUrl: await openLink(payload.mediaUrl, deviceId) };
 
         const backpressureTarget = { deviceId, entityId, channelAccountId: account.id };
         const reservation = reserveChannelPush(backpressureTarget);

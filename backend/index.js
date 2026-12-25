@@ -44,7 +44,10 @@ const crossDeviceSettings = require('./entity-cross-device-settings');
 const walkConfig = require('./entity-walk-config');
 const feedbackEmail = require('./feedback-email');
 const reviewXp = require('./review-xp'); // review-economy XP rules (card_1d071107)
+const removeUnusedUploads = require('./chat-upload-removal');
 const chatEmbedding = require('./chat-embedding');
+const createChatUploads = require('./chat-uploads');
+const chatUploads = createChatUploads({ getPool: () => chatPool, secret: JWT_SECRET_FALLBACK });
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -1451,10 +1454,12 @@ async function handlePlatformCommand(command, deviceId, device, targetIds, confi
                 const entity = device.entities[eId];
                 if (!entity) continue;
                 try {
-                    await chatPool.query(
-                        'DELETE FROM chat_messages WHERE device_id = $1 AND entity_id = $2',
+                    const gone = await chatPool.query(
+                        'DELETE FROM chat_messages WHERE device_id = $1 AND entity_id = $2 '
+                            + `RETURNING CASE WHEN media_url LIKE '%/api/chat/file/%' THEN media_url END AS file`,
                         [deviceId, eId]
                     );
+                    await removeUnusedUploads(chatPool, gone.rows.map(r => r.file), deviceId);
                     entity.messageQueue = [];
                     entity.deadLetterQueue = [];
                     const name = entity.name || `Entity ${eId}`;
@@ -4966,6 +4971,7 @@ authModule.setOnEmailVerified(async (deviceId) => {
             enqueueMessage(toEntity, messageObj, 'pending_flush');
 
             const sourceTag = `${sourceLabel}->${msg.target_code}`;
+            await chatUploads.share(msg.media_url, deviceId, target.deviceId);
             await saveChatMessage(target.deviceId, target.entityId, msg.text, sourceTag, true, false, msg.media_type || null, msg.media_url || null);
             // Also save sender's copy (same as /api/client/cross-speak)
             if (deviceId !== target.deviceId) {
@@ -10786,6 +10792,7 @@ async function deliverToEntity(opts) {
         // Broadcast: reuse the single shared chat message ID for delivery tracking
         chatMsgId = broadcastChatMsgId;
     } else {
+        await chatUploads.share(mediaUrl, senderDeviceId, targetDeviceId);
         chatMsgId = await saveChatMessage(targetDeviceId, isCrossDevice ? toId : fromId, text, chatSource, false, true, mediaType || null, mediaUrl || null, null, null, null, null, card, null, viaChannel, routingMeta);
     }
 
@@ -10868,7 +10875,7 @@ async function deliverToEntity(opts) {
             pushMsg += `\n[Attachment: Photo]\nmedia_type: photo\nmedia_url: ${mediaUrl}`;
             const bkUrl = getBackupUrl(mediaUrl);
             if (bkUrl) pushMsg += `\nbackup_url: ${bkUrl}`;
-        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${mediaUrl}`;
+        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${await chatUploads.openLink(mediaUrl, targetDeviceId)}`;
         else if (mediaType === 'video') pushMsg += `\n[Attachment: Video]\nmedia_type: video\nmedia_url: ${mediaUrl}`;
         else if (mediaType === 'file') pushMsg += `\n[Attachment: File]\nmedia_type: file\nmedia_url: ${mediaUrl}`;
         pushMsg += getMissionApiHints(apiBase, targetDeviceId, toId, toEntity.botSecret);
@@ -13861,7 +13868,10 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
 
     // Determine target entity IDs
     let targetIds = [];
-    if (entityId === "all") {
+    if (entityId == null && req.body.speakTo !== undefined) {
+        // Meant for a contact. Without this it would go to the device's own entity 0.
+        return res.status(400).json({ success: false, message: "speakTo is not supported here. Use POST /api/client/cross-speak with targetCode." });
+    } else if (entityId === "all") {
         // Broadcast to all bound entities
         for (const eId of Object.keys(device.entities).map(Number)) {
             if (device.entities[eId] && device.entities[eId].isBound) {
@@ -14013,7 +14023,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
                     if (!discordPayload.discord.embeds) discordPayload.discord.embeds = [];
                     discordPayload.discord.embeds.push({ image: { url: mediaUrl } });
                 } else if (mediaUrl) {
-                    discordPayload.message += `\n📎 ${mediaType}: ${mediaUrl}`;
+                    discordPayload.message += `\n📎 ${mediaType}: ${mediaType === 'voice' ? await chatUploads.openLink(mediaUrl, deviceId) : mediaUrl}`;
                 }
 
                 pushResult = await pushToBot(entity, deviceId, "new_message", discordPayload);
@@ -14036,7 +14046,7 @@ app.post('/api/client/speak', idempotencyMiddleware, clientSpeakDedupeMiddleware
                     pushMsg += `\n[Attachment: Photo]\nmedia_type: photo\nmedia_url: ${mediaUrl}`;
                     const bkUrl = getBackupUrl(mediaUrl);
                     if (bkUrl) pushMsg += `\nbackup_url: ${bkUrl}`;
-                } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${mediaUrl}`;
+                } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${await chatUploads.openLink(mediaUrl, deviceId)}`;
                 else if (mediaType === 'video') pushMsg += `\n[Attachment: Video]\nmedia_type: video\nmedia_url: ${mediaUrl}`;
                 else if (mediaType === 'file') pushMsg += `\n[Attachment: File]\nmedia_type: file\nmedia_url: ${mediaUrl}`;
                 pushMsg += getMissionApiHints(apiBase, deviceId, eId, entity.botSecret);
@@ -14425,7 +14435,7 @@ app.post('/api/entity/speak-to', async (req, res) => {
             pushMsg += `\n[Attachment: Photo]\nmedia_type: photo\nmedia_url: ${mediaUrl}`;
             const bkUrl = getBackupUrl(mediaUrl);
             if (bkUrl) pushMsg += `\nbackup_url: ${bkUrl}`;
-        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${mediaUrl}`;
+        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${await chatUploads.openLink(mediaUrl, deviceId)}`;
             else if (mediaType === 'video') pushMsg += `\n[Attachment: Video]\nmedia_type: video\nmedia_url: ${mediaUrl}`;
             else if (mediaType === 'file') pushMsg += `\n[Attachment: File]\nmedia_type: file\nmedia_url: ${mediaUrl}`;
         pushMsg += getMissionApiHints(apiBase, deviceId, toId, toEntity.botSecret);
@@ -14856,6 +14866,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
         mode: 'xdevice', fromEntity, fromId, toEntity, toId: target.entityId,
         fromPublicCode: fromEntity.publicCode, toPublicCode: targetCode
     });
+    await chatUploads.share(mediaUrl, deviceId, target.deviceId);
     const chatMsgId = await saveChatMessage(target.deviceId, target.entityId, crossText, `${sourceLabel}->${targetCode}`, false, true, mediaType || null, mediaUrl || null, null, null, null, null, null, null, null, crossRoutingMeta);
     // Also save on sender side for their chat history
     await saveChatMessage(deviceId, fromId, crossText, `${sourceLabel}->${targetCode}`, false, true, mediaType || null, mediaUrl || null, null, null, null, null, null, null, null, crossRoutingMeta);
@@ -14939,7 +14950,7 @@ app.post('/api/entity/cross-speak', async (req, res) => {
             pushMsg += `\n[Attachment: Photo]\nmedia_type: photo\nmedia_url: ${mediaUrl}`;
             const bkUrl = getBackupUrl(mediaUrl);
             if (bkUrl) pushMsg += `\nbackup_url: ${bkUrl}`;
-        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${mediaUrl}`;
+        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${await chatUploads.openLink(mediaUrl, target.deviceId)}`;
         else if (mediaType === 'video') pushMsg += `\n[Attachment: Video]\nmedia_type: video\nmedia_url: ${mediaUrl}`;
         else if (mediaType === 'file') pushMsg += `\n[Attachment: File]\nmedia_type: file\nmedia_url: ${mediaUrl}`;
         pushMsg += getMissionApiHints(apiBase, target.deviceId, target.entityId, toEntity.botSecret);
@@ -17311,6 +17322,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
         fromPublicCode: isOwnerMode ? null : fromEntity.publicCode,
         toPublicCode: targetCode
     });
+    await chatUploads.share(mediaUrl, deviceId, target.deviceId);
     const chatMsgId = await saveChatMessage(target.deviceId, target.entityId, text, sourceTag, true, false, mediaType || null, mediaUrl || null, null, null, null, null, null, validatedAttachments, null, clientCrossRoutingMeta);
     // Also save sender's copy: in owner mode use entity 0; in entity mode use fromId
     const senderEntityId = isOwnerMode ? 0 : fromId;
@@ -17398,7 +17410,7 @@ app.post('/api/client/cross-speak', async (req, res) => {
             pushMsg += `\n[Attachment: Photo]\nmedia_type: photo\nmedia_url: ${mediaUrl}`;
             const bkUrl = getBackupUrl(mediaUrl);
             if (bkUrl) pushMsg += `\nbackup_url: ${bkUrl}`;
-        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${mediaUrl}`;
+        } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${await chatUploads.openLink(mediaUrl, target.deviceId)}`;
         else if (mediaType === 'video') pushMsg += `\n[Attachment: Video]\nmedia_type: video\nmedia_url: ${mediaUrl}`;
         else if (mediaType === 'file') pushMsg += `\n[Attachment: File]\nmedia_type: file\nmedia_url: ${mediaUrl}`;
         pushMsg += getMissionApiHints(apiBase, target.deviceId, target.entityId, toEntity.botSecret);
@@ -17640,6 +17652,8 @@ app.post('/api/entity/broadcast', async (req, res) => {
     const bcastPrefs = await devicePrefs.getPrefs(deviceId);
     const showRecipientInfo = bcastPrefs.broadcast_recipient_info !== false;
 
+    const voiceLink = mediaType === 'voice' ? await chatUploads.openLink(mediaUrl, deviceId) : null;
+
     // Queue messages synchronously, then fire-and-forget webhook pushes
     const results = targetIds.map((toId) => {
         const toEntity = device.entities[toId];
@@ -17735,7 +17749,7 @@ app.post('/api/entity/broadcast', async (req, res) => {
                 pushMsg += `\n[Attachment: Photo]\nmedia_type: photo\nmedia_url: ${mediaUrl}`;
                 const bkUrl = getBackupUrl(mediaUrl);
                 if (bkUrl) pushMsg += `\nbackup_url: ${bkUrl}`;
-            } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${mediaUrl}`;
+            } else if (mediaType === 'voice') pushMsg += `\n[Attachment: Voice]\nmedia_type: voice\nmedia_url: ${voiceLink}`;
             else if (mediaType === 'video') pushMsg += `\n[Attachment: Video]\nmedia_type: video\nmedia_url: ${mediaUrl}`;
             else if (mediaType === 'file') pushMsg += `\n[Attachment: File]\nmedia_type: file\nmedia_url: ${mediaUrl}`;
             pushMsg += getMissionApiHints(apiBase, deviceId, toId, toEntity.botSecret);
@@ -22798,7 +22812,8 @@ const channelModule = require('./channel-api')(devices, {
     getMissionApiHints,
     buildIdentitySetupHint,
     buildBroadcastRecipientBlock,
-    chatPool
+    chatPool,
+    openLink: chatUploads.openLink
 });
 app.use('/api/channel', channelModule.router);
 
@@ -24185,6 +24200,7 @@ function buildRoutingMeta({ mode, fromEntity, fromId, toEntity, toId, status, fr
 async function saveChatMessage(deviceId, entityId, text, source, isFromUser, isFromBot, mediaType = null, mediaUrl = null, scheduleId = null, scheduleLabel = null, backupUrl = null, mentions = null, card = null, attachments = null, viaChannel = null, routingMeta = null) {
     // Guard: coerce null/undefined text to empty string to avoid NOT NULL constraint violation
     if (text == null) text = '';
+    mediaUrl = createChatUploads.plain(mediaUrl);
     const textPreview = String(text).slice(0, 120);
     try {
         // Dedup: skip if the same BOT message was already saved recently
@@ -25880,6 +25896,7 @@ app.get('/api/device/files', async (req, res) => {
 
         // Group files with the same media_url (broadcast files) into a single entry
         const urlMap = new Map();
+        const openLinks = await chatUploads.openLinks(result.rows.filter(r => r.media_type === 'voice').map(r => r.media_url), deviceId);
         for (const row of result.rows) {
             const url = row.media_url;
             if (urlMap.has(url)) {
@@ -25897,7 +25914,7 @@ app.get('/api/device/files', async (req, res) => {
                     entityId: row.entity_id,
                     entityIds: [row.entity_id],
                     type: row.media_type,
-                    url: url,
+                    url: openLinks.get(url) || url,
                     text: row.text,
                     source: row.source,
                     isFromUser: row.is_from_user,
@@ -25969,14 +25986,7 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
             [deviceId, mediaUrl]
         );
 
-        // Also delete from chat_uploads if it was a DB-stored file
-        if (mediaUrl && mediaUrl.includes('/api/chat/file/')) {
-            const uploadIdMatch = mediaUrl.match(/\/api\/chat\/file\/(\d+)/);
-            if (uploadIdMatch) {
-                await chatPool.query('DELETE FROM chat_uploads WHERE id = $1 AND device_id = $2',
-                    [parseInt(uploadIdMatch[1]), deviceId]);
-            }
-        }
+        await removeUnusedUploads(chatPool, [mediaUrl], deviceId);
 
         serverLog(deviceId, 'file_delete', `Deleted file ${fileId} (${deleted.rowCount} records)`);
         res.json({ success: true, deletedCount: deleted.rowCount });
@@ -25987,7 +25997,7 @@ app.delete('/api/device/files/:fileId', async (req, res) => {
 });
 
 // ============================================
-// CHAT MEDIA UPLOAD (Flickr for photos, Base64 for voice, DB for files)
+// CHAT MEDIA UPLOAD (Flickr for photos, DB for voice and files)
 // ============================================
 const mediaUpload = multer({
     storage: multer.memoryStorage(),
@@ -26009,6 +26019,8 @@ const mediaUpload = multer({
         ];
         const videoTypes = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska'];
         const mediaType = (req.body && req.body.mediaType) || '';
+        // The fields that came before the file say who sends it: look at them before reading the file.
+        const { deviceId, deviceSecret } = req.body || {};
         // "audio/webm;codecs=opus" -> "audio/webm"
         const baseMime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
         if (mediaType === 'photo' && !imageTypes.includes(baseMime)) {
@@ -26017,6 +26029,11 @@ const mediaUpload = multer({
             cb(new Error('Unsupported audio type: ' + file.mimetype));
         } else if (mediaType === 'video' && !videoTypes.includes(baseMime)) {
             cb(new Error('Unsupported video type: ' + file.mimetype));
+        } else if (deviceId && deviceSecret && !req.isSender()) {
+            cb(Object.assign(new Error('Invalid credentials'), { status: 401 }));
+        } else if (mediaType === 'voice' && !(deviceId && deviceSecret) && !(Number(req.headers['content-length']) <= createChatUploads.VOICE_MAX_BYTES + 65536)) {
+            // Who sends it may still follow the file: the route checks that, a large file is not read first.
+            cb(Object.assign(new Error('The recording is too long'), { status: 413 }));
         } else {
             cb(null, true); // "file" type accepts anything
         }
@@ -26034,6 +26051,7 @@ chatPool.query(`
         file_size BIGINT NOT NULL,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
     );
+    ALTER TABLE chat_uploads ADD COLUMN IF NOT EXISTS shared_with TEXT[] NOT NULL DEFAULT '{}';
     CREATE INDEX IF NOT EXISTS idx_chat_uploads_device ON chat_uploads(device_id)
 `).catch(err => console.error('[ChatUploads] Table creation error:', err.message));
 
@@ -26117,7 +26135,7 @@ app.get('/api/media/:id', (req, res) => {
     // Path 3: botSecret (bot callers accessing their own device's media)
     if (!authedDeviceId && req.query.botSecret) {
         for (const [did, device] of Object.entries(devices)) {
-            const entities = device.entities || [];
+            const entities = Object.values(device.entities || {});
             if (entities.some(e => e && e.botSecret && safeEqual(e.botSecret, req.query.botSecret))) {
                 authedDeviceId = did;
                 break;
@@ -26136,19 +26154,20 @@ app.get('/api/media/:id', (req, res) => {
 
 /**
  * GET /api/chat/file/:id - Serve uploaded file from DB
- * Security: requires device ownership (cookie JWT, query deviceId+deviceSecret, or botSecret)
+ * Security: requires a device that sent or received it (cookie JWT, query deviceId+deviceSecret, or botSecret),
+ * or a signed link
  */
 app.get('/api/chat/file/:id', async (req, res) => {
     try {
         // First query metadata + device_id for ownership check (no file_data)
         const metaResult = await chatPool.query(
-            'SELECT device_id, original_name, content_type, file_size FROM chat_uploads WHERE id = $1',
+            'SELECT device_id, original_name, content_type, file_size, shared_with FROM chat_uploads WHERE id = $1',
             [req.params.id]
         );
         if (metaResult.rows.length === 0) {
             return res.status(404).json({ error: 'File not found' });
         }
-        const { device_id: ownerDeviceId, original_name, content_type, file_size } = metaResult.rows[0];
+        const { device_id: ownerDeviceId, original_name, content_type, file_size, shared_with } = metaResult.rows[0];
 
         // --- BOLA fix: verify requesting device owns this file ---
         let authedDeviceId = null;
@@ -26177,7 +26196,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
         // Path 3: botSecret (bot callers accessing their own device's files)
         if (!authedDeviceId && req.query.botSecret) {
             for (const [did, device] of Object.entries(devices)) {
-                const entities = device.entities || [];
+                const entities = Object.values(device.entities || {});
                 if (entities.some(e => e && e.botSecret && safeEqual(e.botSecret, req.query.botSecret))) {
                     authedDeviceId = did;
                     break;
@@ -26185,13 +26204,23 @@ app.get('/api/chat/file/:id', async (req, res) => {
             }
         }
 
-        if (!authedDeviceId || authedDeviceId !== ownerDeviceId) {
+        const mayOpen = authedDeviceId && [ownerDeviceId, ...(shared_with || [])].includes(authedDeviceId);
+        if (!mayOpen && !chatUploads.isSigned(req.params.id, req.query)) {
+            if (req.query.sig) {
+                return res.status(403).json({ error: 'link_expired', message: 'This link was valid for 24 hours. If you are an agent that received the message, '
+                    + 'open the same address with ?botSecret=YOUR_BOT_SECRET instead. The owner can open it in the chat.' });
+            }
             return res.status(403).json({ error: 'Access denied' });
         }
         const totalSize = parseInt(file_size);
 
         res.set('Content-Type', content_type);
         res.set('Content-Disposition', `inline; filename="${encodeURIComponent(original_name)}"`);
+        // The file may come from someone else: nothing in it may run as a page of this site.
+        res.set('X-Content-Type-Options', 'nosniff');
+        if (!/^(audio|video|image)\/(?!svg)|^application\/pdf$/i.test(content_type)) {
+            res.set('Content-Security-Policy', "sandbox; default-src 'none'");
+        }
         res.set('Cache-Control', 'private, max-age=86400');
         res.set('Accept-Ranges', 'bytes');
 
@@ -26236,7 +26265,7 @@ app.get('/api/chat/file/:id', async (req, res) => {
 
 /**
  * POST /api/chat/upload-media
- * Upload photo (→ Flickr), voice (→ base64), or file (→ DB) for chat messages
+ * Upload photo (→ Flickr), voice or file (→ DB) for chat messages
  * Body (multipart): file, deviceId, deviceSecret, mediaType ("photo" | "voice" | "file")
  * Max file size: 100MB
  */
@@ -26250,7 +26279,7 @@ function mediaUploadSingle(req, res, next) {
         if (!err) return next();
         const isMulterErr = err instanceof multer.MulterError;
         const mediaType = (req.body && req.body.mediaType) || 'unknown';
-        const status = (isMulterErr && err.code === 'LIMIT_FILE_SIZE') ? 413 : 400;
+        const status = (isMulterErr && err.code === 'LIMIT_FILE_SIZE') ? 413 : (err.status || 400);
         console.error(`[Upload] Rejected ${mediaType} upload: ${err.code || ''} ${err.message}`);
         return res.status(status).json({
             success: false,
@@ -26261,15 +26290,17 @@ function mediaUploadSingle(req, res, next) {
     });
 }
 
-app.post('/api/chat/upload-media', mediaUploadSingle, async (req, res) => {
+app.post('/api/chat/upload-media', (req, res, next) => {
+    req.isSender = () => safeEqual.orPrevious(devices[req.body?.deviceId]?.deviceSecret, req.body?.deviceSecret);
+    next();
+}, mediaUploadSingle, async (req, res) => {
     const { deviceId, deviceSecret, mediaType } = req.body;
 
     if (!deviceId || !deviceSecret) {
         return res.status(400).json({ success: false, error: 'Missing credentials' });
     }
 
-    const device = devices[deviceId];
-    if (!device || !safeEqual.orPrevious(device.deviceSecret, deviceSecret)) {
+    if (!req.isSender()) {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
@@ -26296,11 +26327,10 @@ app.post('/api/chat/upload-media', mediaUploadSingle, async (req, res) => {
             backupUrl = `https://eclawbot.com/api/media/${mediaId}`;
             flickrToBackup.set(result.url, mediaId);
             console.log(`[Upload] Photo cached: ${backupUrl}`);
-        } else if (mediaType === 'voice') {
-            const base64 = req.file.buffer.toString('base64');
-            mediaUrl = `data:${req.file.mimetype};base64,${base64}`;
-        } else if (mediaType === 'video' || mediaType === 'file') {
-            // Store video/file in PostgreSQL
+        } else if (mediaType === 'voice' && req.file.buffer.length > createChatUploads.VOICE_MAX_BYTES) {
+            return res.status(413).json({ success: false, error: 'voice_too_long', message: 'The recording is too long' });
+        } else if (mediaType === 'voice' || mediaType === 'video' || mediaType === 'file') {
+            // Store voice/video/file in PostgreSQL
             const originalName = req.file.originalname || (mediaType === 'video' ? 'video.mp4' : 'file');
             const result = await chatPool.query(
                 'INSERT INTO chat_uploads (device_id, original_name, content_type, file_data, file_size) VALUES ($1, $2, $3, $4, $5) RETURNING id',
@@ -26308,7 +26338,7 @@ app.post('/api/chat/upload-media', mediaUploadSingle, async (req, res) => {
             );
             const fileId = result.rows[0].id;
             mediaUrl = `https://eclawbot.com/api/chat/file/${fileId}`;
-            console.log(`[Upload] ${mediaType === 'video' ? 'Video' : 'File'} stored: ${originalName} (${(req.file.buffer.length / 1024 / 1024).toFixed(2)} MB) -> ${fileId}`);
+            console.log(`[Upload] ${mediaType} stored: ${originalName} (${(req.file.buffer.length / 1024 / 1024).toFixed(2)} MB) -> ${fileId}`);
         } else {
             return res.status(400).json({ success: false, error: 'Invalid mediaType. Use "photo", "voice", "video", or "file"' });
         }
