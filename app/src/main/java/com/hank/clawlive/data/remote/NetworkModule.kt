@@ -8,12 +8,14 @@ import com.hank.clawlive.BuildConfig
 import com.hank.clawlive.data.model.AgentCardCapability
 import com.hank.clawlive.data.model.CharacterState
 import com.hank.clawlive.data.model.CharacterStateJsonAdapter
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
@@ -53,22 +55,38 @@ object NetworkModule {
     init {
     }
 
-    private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+    // Debug builds log requests with credential fields masked. Release builds log nothing.
+    private val loggingInterceptor = HttpLoggingInterceptor { line ->
+        HttpLoggingInterceptor.Logger.DEFAULT.log(HttpLogRedactor.redact(line))
+    }.apply {
+        HttpLogRedactor.HEADERS.forEach { redactHeader(it) }
+        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
     }
 
     private val telemetryInterceptor = TelemetryInterceptor()
 
+    // Tells the server which language its own sentences should be in.
+    private val languageInterceptor = Interceptor { chain ->
+        val request = chain.request()
+        chain.proceed(
+            if (request.header("Accept-Language") != null) request
+            else request.newBuilder().header("Accept-Language", Locale.getDefault().toLanguageTag()).build()
+        )
+    }
+
     val okHttpClient: OkHttpClient = if (BuildConfig.DEBUG) {
         // Emulator may have outdated CA store; trust-all in debug only
         buildDebugOkHttpClient(readTimeoutSec = 60).newBuilder()
+            .addInterceptor(languageInterceptor)
+            .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
             .addInterceptor(loggingInterceptor)
             .build()
     } else {
         OkHttpClient.Builder()
+            .addInterceptor(languageInterceptor)
+            .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
-            .addInterceptor(loggingInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

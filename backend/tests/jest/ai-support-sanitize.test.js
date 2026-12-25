@@ -1,82 +1,49 @@
+'use strict';
 /**
- * AI Support — proxy response sanitizer (card_747b9500)
+ * AI Support — error text is not an answer (card_747b9500, and 2026-12-25).
  *
- * Regression: 2026-07-02 the claude-cli-proxy's OAuth credential expired and
- * the CLI's raw error text — "Failed to authenticate. API Error: 401 Invalid
- * authentication credentials" — was served to portal users as a normal AI
- * customer-support reply. These tests FAIL on the pre-fix sanitizer (which
- * only intercepted raw session JSON) and PASS with ai-support-sanitize.js.
+ * 2026-07-02 and again 2026-12-25 the text of an account error was shown to people as if it were the assistant's reply.
  */
+const { usableAnswer, isUpstreamErrorText } = require('../../ai-support-sanitize');
+beforeEach(() => { jest.spyOn(console, 'error').mockImplementation(() => {}); });
+afterEach(() => jest.restoreAllMocks());
 
-const {
-    sanitizeProxyResponse,
-    isUpstreamErrorText,
-    UNAVAILABLE_MESSAGE,
-} = require('../../ai-support-sanitize');
+test.each([
+    'Failed to authenticate. API Error: 401 Invalid authentication credentials',
+    'Failed to authenticate. API Error: 401 Invalid bearer token',
+    'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
+    'OAuth token has expired. Please run /login to re-authenticate.',
+    'API Error: 529 Overloaded',
+    'Your organization has disabled Claude subscription access for Claude Code \u00b7 Use an Anthropic API key instead, or ask your admin to enable access',
+    'This organization has been disabled.',
+    'Claude AI usage limit reached|1798200000',
+    "You've hit your limit \u00b7 resets 3pm",
+    '5-hour limit reached \u00b7 resets 9pm',
+    'Credit balance is too low',
+    'Invalid API key \u00b7 Please run /login',
+    "There's an issue with the selected model (some-model). It may not exist.",
+    'Execution error',
+    'Prompt is too long',
+    'connect ECONNREFUSED',
+    JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result_text: 'half an answer' }),
+    JSON.stringify({ type: 'result', subtype: 'error_max_turns' }),
+    JSON.stringify({ type: 'result', subtype: 'success', result_text: 'API Error: 500 Internal server error' }),
+    JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }),
+    '', '   ', null, undefined, { text: 'x' },
+])('not an answer: %j', raw => { expect(usableAnswer(raw)).toBeNull(); });
+test('a run reported as failed has no answer, whatever it says', () => { expect(usableAnswer('anything at all', true)).toBeNull(); });
 
-describe('sanitizeProxyResponse — upstream auth/API error passthrough (the 2026-07-02 incident)', () => {
-    const incidentLiteral = 'Failed to authenticate. API Error: 401 Invalid authentication credentials';
-
-    test('the exact incident string is replaced with the friendly unavailable message', () => {
-        expect(sanitizeProxyResponse(incidentLiteral)).toBe(UNAVAILABLE_MESSAGE);
-    });
-
-    test.each([
-        ['env-token variant', 'Failed to authenticate. API Error: 401 Invalid bearer token'],
-        ['api-key variant', 'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'],
-        ['oauth expiry variant', 'OAuth token has expired. Please run /login to re-authenticate.'],
-        ['bare api error with other status', 'API Error: 529 Overloaded'],
-    ])('%s never reaches the user verbatim', (_label, raw) => {
-        expect(sanitizeProxyResponse(raw)).toBe(UNAVAILABLE_MESSAGE);
-    });
-
-    test('is_error flag from the proxy sanitizes regardless of text', () => {
-        expect(sanitizeProxyResponse('anything at all', { isError: true })).toBe(UNAVAILABLE_MESSAGE);
-    });
-
-    test('ordinary prose mentioning authentication is NOT sanitized', () => {
-        const benign = 'To fix webhook authentication, re-read your gateway token and retry the register call.';
-        expect(sanitizeProxyResponse(benign)).toBe(benign);
-    });
-
-    test('a normal helpful answer passes through untouched', () => {
-        const answer = 'Your device is bound correctly. Try restarting the app and the wallpaper will reload.';
-        expect(sanitizeProxyResponse(answer)).toBe(answer);
-    });
+test.each([
+    'To fix webhook authentication, re-read your gateway token and retry the register call.',
+    'Your device is bound correctly. Try restarting the app and the wallpaper will reload.',
+    'Claude Code Channel uses your own claude.ai subscription, so there is no extra API fee.',
+    'HTTP 401 means the gateway token is wrong. Make a new key in Settings and try again.',
+    '每分鐘的次數用完了就等一下再試，或到「設定」換一把金鑰。',
+    '{"type" is the first field you need}',
+])('an answer stays as it is: %s', text => { expect(usableAnswer(text)).toBe(text); });
+test('the text inside a finished session is the answer', () => {
+    expect(usableAnswer(JSON.stringify({ type: 'result', subtype: 'success', result_text: 'Here is the answer.' }))).toBe('Here is the answer.');
 });
-
-describe('sanitizeProxyResponse — pre-existing raw session JSON behavior is preserved', () => {
-    test('result_text is extracted from raw session JSON', () => {
-        const raw = JSON.stringify({ type: 'result', subtype: 'success', result_text: 'Here is the answer.' });
-        expect(sanitizeProxyResponse(raw)).toBe('Here is the answer.');
-    });
-
-    test('error_max_turns maps to the too-complex message', () => {
-        const raw = JSON.stringify({ type: 'result', subtype: 'error_max_turns' });
-        expect(sanitizeProxyResponse(raw)).toMatch(/too complex/i);
-    });
-
-    test('error_tool_execution maps to the retry message', () => {
-        const raw = JSON.stringify({ type: 'result', subtype: 'error_tool_execution' });
-        expect(sanitizeProxyResponse(raw)).toMatch(/try again/i);
-    });
-
-    test('empty/null input yields the could-not-generate fallback', () => {
-        expect(sanitizeProxyResponse('')).toMatch(/could not generate/i);
-        expect(sanitizeProxyResponse(null)).toMatch(/could not generate/i);
-    });
-});
-
-describe('isUpstreamErrorText', () => {
-    test('detects all incident-class strings', () => {
-        expect(isUpstreamErrorText('Failed to authenticate. API Error: 401 Invalid authentication credentials')).toBe(true);
-        expect(isUpstreamErrorText('failed to authenticate')).toBe(true);
-        expect(isUpstreamErrorText('API Error: 401 Invalid bearer token')).toBe(true);
-    });
-
-    test('does not flag normal answers', () => {
-        expect(isUpstreamErrorText('Everything looks healthy — 7/7 endpoints returned 200.')).toBe(false);
-        expect(isUpstreamErrorText('')).toBe(false);
-        expect(isUpstreamErrorText(null)).toBe(false);
-    });
+test('isUpstreamErrorText leaves normal answers and nothing alone', () => {
+    for (const text of ['Everything looks healthy: 7/7 endpoints returned 200.', '', null]) expect(isUpstreamErrorText(text)).toBe(false);
 });

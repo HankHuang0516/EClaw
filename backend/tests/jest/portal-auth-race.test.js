@@ -36,6 +36,7 @@ function makeSandbox({ status, body = {}, pathname = '/portal/dashboard.html' } 
         origin: 'http://localhost:8787',
         pathname,
         search: '',
+        replace: jest.fn((url) => hrefSetter(url)),
     };
     const locationProxy = new Proxy(locationTarget, {
         set(obj, prop, val) {
@@ -79,7 +80,8 @@ describe('apiCall 401 behavior', () => {
         // Pain-4 contract (OODA-R Phase 2 #6): redirect carries the
         // machine-readable reason; Phase 2 #7 adds return_to so login can
         // round-trip back to the interrupted page (redirect spec §4).
-        expect(hrefSetter).toHaveBeenCalledWith(
+        // replace(): Back from the login page must not land here again.
+        expect(sandbox.window.location.replace).toHaveBeenCalledWith(
             'index.html?authReason=no_token&return_to=' + encodeURIComponent('/portal/dashboard.html'));
     });
 
@@ -151,7 +153,7 @@ describe('auth.js wiring (static analysis)', () => {
     test('auth.js keeps an explicit final redirect when every fallback fails', () => {
         // After iOS/Android fallbacks fail, auth.js must navigate to index.html
         // itself (api.js no longer does it for the /me probe).
-        expect(source).toMatch(/window\.location\.href\s*=\s*loginPageUrl\(/);
+        expect(source).toMatch(/window\.location\.replace\(\s*loginPageUrl\(/);
     });
 
     test('WebView device-mismatch guard re-logs into URL-param device', () => {

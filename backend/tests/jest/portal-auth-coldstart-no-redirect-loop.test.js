@@ -35,7 +35,7 @@ function makeSandbox({ status, body = {}, contentType = 'application/json', path
         text: async () => (typeof body === 'string' ? body : JSON.stringify(body)),
     };
     const hrefSetter = jest.fn();
-    const locationTarget = { origin: 'http://localhost:8787', pathname, search: '' };
+    const locationTarget = { origin: 'http://localhost:8787', pathname, search: '', replace: jest.fn((url) => hrefSetter(url)) };
     const locationProxy = new Proxy(locationTarget, {
         set(obj, prop, val) {
             if (prop === 'href') hrefSetter(val);
@@ -126,7 +126,7 @@ describe('checkAuth cold-start / rate-limit does NOT redirect-loop', () => {
         });
         load(sandbox);
         await sandbox.checkAuth();
-        expect(hrefSetter).toHaveBeenCalledWith(
+        expect(sandbox.window.location.replace).toHaveBeenCalledWith(
             'index.html?authReason=no_token&return_to=' + encodeURIComponent('/portal/dashboard.html'));
     });
 
@@ -151,6 +151,6 @@ describe('auth.js static guard — transient statuses are handled before the red
     });
     test('explicit redirect is guarded against firing from index.html', () => {
         expect(source).toMatch(/onLoginPage/);
-        expect(source).toMatch(/if\s*\(\s*!onLoginPage\s*\)\s*window\.location\.href/);
+        expect(source).toMatch(/if\s*\(\s*!onLoginPage\s*\)\s*window\.location\.replace\(/);
     });
 });

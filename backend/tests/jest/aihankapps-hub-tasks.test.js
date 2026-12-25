@@ -144,10 +144,16 @@ function fakePool(initial = {}) {
         }
         if (sql.startsWith('SELECT * FROM aihankapps_hub_tasks')) return rows(item ? [item] : []);
         if (sql.startsWith('SELECT 1 FROM aihankapps_hub_tasks')) return rows(item ? [{}] : []);
-        if (sql.startsWith('SELECT t.*,')) {
+        if (sql.startsWith('SELECT t.*,') || sql.startsWith('SELECT t.id, t.title,')) {
+            // The plain list names its columns: whatever it does not name does not come back, and the
+            // long text of a finished card comes back empty only when the real SQL says so.
+            const picked = task => sql.startsWith('SELECT t.*,') ? task : Object.fromEntries(Object.entries(task)
+                .filter(([key]) => sql.includes('t.' + key + ',') || sql.includes(' END AS ' + key))
+                .map(([key, value]) => [key, ['accepted', 'cancelled'].includes(task.status) &&
+                    sql.includes(`CASE WHEN t.status IN ('accepted', 'cancelled') THEN NULL ELSE t.${key} END AS ${key}`) ? null : value]));
             const withEvents = task => {
                 const log = events.filter(event => event.task_id === task.id);
-                return { ...task, last_event_at: log.at(-1)?.at, events: log,
+                return { ...picked(task), last_event_at: log.at(-1)?.at, events: log,
                     blocked_reason: task.status === 'blocked'
                         ? log.filter(event => event.to_status === 'blocked' && event.from_status !== event.to_status).at(-1)?.note
                         : null };
@@ -2387,3 +2393,53 @@ describe('急件 3436：改派前查名額、撞到 TASK_LIMIT 直接給替代�
     });
 });
 
+describe('12/25 (cost): the list leaves the long text of finished cards out', () => {
+    const LONG = ['requirements', 'acceptance', 'evidence'];
+    const byId = body => Object.fromEntries(body.tasks.map(task => [task.id, task]));
+    async function board() {
+        const app = await setup();
+        for (let i = 0; i < 3; i++) await create(app.client).expect(201);
+        await claim(app.client, 1).expect(200);
+        await move(app.client, 1, OWN, 'awaiting_acceptance', { evidence: '本機畫面通過' }).expect(200);
+        await move(app.client, 1, 'commander', 'accepted').expect(200);
+        await move(app.client, 2, 'commander', 'cancelled').expect(200);
+        return app;
+    }
+
+    test('accepted and cancelled cards say textOmitted; open cards are whole; everything else is unchanged', async () => {
+        const { client } = await board();
+        const light = byId((await client.get(API).set(auth(OWN)).expect(200)).body);
+        const full = byId((await client.get(API + '?full=1').set(auth(OWN)).expect(200)).body);
+        expect(full[1].evidence).toBe('本機畫面通過');
+        for (const id of [1, 2]) {
+            expect(light[id].textOmitted).toBe(true);
+            for (const key of LONG) expect(light[id]).not.toHaveProperty(key);
+            expect(full[id]).not.toHaveProperty('textOmitted');
+            expect(full[id].requirements).toBe(BODY.requirements);
+            const { textOmitted: _flag, ...rest } = light[id];
+            expect({ ...rest, requirements: full[id].requirements, acceptance: full[id].acceptance, evidence: full[id].evidence }).toEqual(full[id]);
+        }
+        expect(light[3]).toEqual(full[3]);
+    });
+
+    test('a filtered list follows the same rule, and one card alone is always whole', async () => {
+        const { client } = await board();
+        const closed = (await client.get(API + '?status=accepted').set(auth(OWN)).expect(200)).body.tasks;
+        expect(closed).toHaveLength(1);
+        expect(closed[0].textOmitted).toBe(true);
+        expect((await client.get(API + '?status=accepted&full=1').set(auth(OWN)).expect(200)).body.tasks[0].evidence).toBe('本機畫面通過');
+        const one = (await detail(client, 1).expect(200)).body.task;
+        expect(one.evidence).toBe('本機畫面通過');
+        expect(one).not.toHaveProperty('textOmitted');
+    });
+
+    test('an unchanged list answers 304 to If-None-Match, a changed one 200, and nobody without a passcode gets either', async () => {
+        const { client } = await board();
+        const first = await client.get(API).set(auth(OWN)).expect(200);
+        const again = { ...auth(OWN), 'If-None-Match': first.headers.etag };
+        await client.get(API).set(again).expect(304);
+        await client.get(API).set({ 'If-None-Match': first.headers.etag }).expect(401);
+        await claim(client, 3).expect(200);
+        await client.get(API).set(again).expect(200);
+    });
+});

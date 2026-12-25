@@ -15,10 +15,12 @@ function initPortalSocket() {
         return;
     }
 
+    let sentSecret = null;
     portalSocket = io({
-        auth: {
-            deviceId: currentUser.deviceId,
-            deviceSecret: currentUser.deviceSecret
+        // Read at every (re)connect: the device secret can change while the page is open.
+        auth: (send) => {
+            sentSecret = currentUser.deviceSecret;
+            send({ deviceId: currentUser.deviceId, deviceSecret: sentSecret });
         },
         reconnectionDelay: 2000,
         reconnectionAttempts: Infinity,
@@ -82,6 +84,11 @@ function initPortalSocket() {
 
     portalSocket.on('connect_error', (err) => {
         console.warn('[Socket] Connect error:', err.message);
+        // Refused, so socket.io does not retry by itself. Try again once the secret has changed.
+        if (err.message !== 'Authentication failed' || typeof window._refreshDeviceSecret !== 'function') return;
+        Promise.resolve(window._refreshDeviceSecret()).then(() => {
+            if (currentUser && currentUser.deviceSecret !== sentSecret) portalSocket.connect();
+        });
     });
 
     // Reconnect when page becomes visible again (Android WebView background→foreground)

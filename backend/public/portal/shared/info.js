@@ -168,8 +168,9 @@ window.addEventListener('DOMContentLoaded', async () => {
     });
 
     // ── URL hash navigation ──
-    handleHash();
-    window.addEventListener('hashchange', handleHash);
+    // On opening the page the browser decides the place: the top, or on Back where the visitor was.
+    handleHash(true);
+    window.addEventListener('hashchange', () => handleHash());
 });
 
 function buildInfoTabPicker(forceRebuild = false) {
@@ -205,15 +206,21 @@ function buildInfoTabPicker(forceRebuild = false) {
     return select;
 }
 
+// Moves the row of tabs only. scrollIntoView also moved the page, so Back to the guide landed at the top instead of where the visitor was.
+function centerTab(tab) {
+    const rail = tab.closest('.info-tabs');
+    if (!rail) return;
+    const t = tab.getBoundingClientRect(), r = rail.getBoundingClientRect();
+    rail.scrollLeft += t.left + t.width / 2 - (r.left + r.width / 2);
+}
+
 function updateInfoTabState(target) {
     const tabs = [...document.querySelectorAll('.info-tab[data-info-tab]')];
     tabs.forEach(tab => {
         const active = tab.getAttribute('data-info-tab') === target;
         tab.toggleAttribute('aria-current', active);
         tab.setAttribute('aria-selected', active ? 'true' : 'false');
-        if (active && typeof tab.scrollIntoView === 'function') {
-            tab.scrollIntoView({ block: 'nearest', inline: 'center' });
-        }
+        if (active) centerTab(tab);
     });
     if (infoTabPicker && [...infoTabPicker.options].some(option => option.value === target)) {
         infoTabPicker.value = target;
@@ -280,7 +287,7 @@ function updateSeoMeta(key) {
     setMeta('meta[name="twitter:description"]', meta.desc);
 }
 
-function switchInfoTab(target) {
+function switchInfoTab(target, keepPlace = false) {
     if (!target) return;
     const infoTabs = document.querySelectorAll('.info-tab');
     const infoPanels = document.querySelectorAll('.info-panel');
@@ -300,7 +307,7 @@ function switchInfoTab(target) {
     }
     history.replaceState(null, '', '#' + target);
     updateSeoMeta(target);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!keepPlace) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function isInfoTabHidden(target) {
@@ -309,7 +316,7 @@ function isInfoTabHidden(target) {
     return !!(tab && tab.hidden && !tab.classList.contains('info-tab-flagged'));
 }
 
-function handleHash() {
+function handleHash(keepPlace = false) {
     const hash = location.hash.replace('#', '');
     if (!hash) return;
     // Deep link to one topic: #guide/usecase-claude-openclaw, #channel-plugins/claude-code-channel, #advanced/architecture.
@@ -328,7 +335,7 @@ function handleHash() {
     const validTabs = ['quickstart', 'guide', 'advanced', 'channel-plugins', 'faq', 'release-notes', 'boundaries', 'channel-repair', 'point-edit-demo'];
     // A hidden tab has no way back in, so old links to it open the default tab.
     if (validTabs.includes(hash) && !isInfoTabHidden(hash)) {
-        switchInfoTab(hash);
+        switchInfoTab(hash, keepPlace);
     }
 }
 

@@ -333,7 +333,7 @@ class AiChatBottomSheet : BottomSheetDialogFragment() {
                 tvMessage.setOnClickListener(null)
 
                 if (msg.role == "assistant") {
-                    val html = renderMarkdown(msg.content)
+                    val html = AiChatMarkdown.toHtml(msg.content)
                     tvMessage.text = Html.fromHtml(html, Html.FROM_HTML_MODE_COMPACT)
                     tvMessage.movementMethod = LinkMovementMethod.getInstance()
                 } else {
@@ -369,19 +369,6 @@ class AiChatBottomSheet : BottomSheetDialogFragment() {
                     Toast.makeText(it.context, R.string.message_copied, Toast.LENGTH_SHORT).show()
                     true
                 }
-            }
-
-            private fun renderMarkdown(text: String): String {
-                var html = text
-                    .replace("&", "&amp;")
-                    .replace("<", "&lt;")
-                    .replace(">", "&gt;")
-                html = html.replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
-                html = html.replace(Regex("`([^`]+)`"), "<tt>$1</tt>")
-                html = html.replace(Regex("```\\w*\\n([\\s\\S]*?)```"), "<pre>$1</pre>")
-                html = html.replace(Regex("\\[([^]]+)]\\(([^)]+)\\)"), "<a href=\"$2\">$1</a>")
-                html = html.replace("\n", "<br>")
-                return html
             }
         }
     }

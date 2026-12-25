@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
+import Constants from 'expo-constants';
 import * as SecureStore from 'expo-secure-store';
 
 const BASE_URL = 'https://eclawbot.com';
@@ -36,7 +37,10 @@ apiClient.interceptors.request.use(async (config) => {
   }
 
   if (deviceId && deviceSecret) {
-    if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
+    if (config.data instanceof FormData) {
+      config.data.append('deviceId', deviceId);
+      config.data.append('deviceSecret', deviceSecret);
+    } else if (config.data && typeof config.data === 'object') {
       config.data = { ...config.data, deviceId, deviceSecret };
     } else if (config.method === 'get' || config.method === 'delete') {
       config.params = { ...config.params, deviceId, deviceSecret };
@@ -46,9 +50,53 @@ apiClient.interceptors.request.use(async (config) => {
   return config;
 });
 
+// The server marks a response when this device used its previous secret. The
+// signed-in session returns the current one; without a session nothing changes.
+type CredentialChange = { deviceSecret?: string; authToken?: string };
+let onCredentialsChanged: ((deviceId: string, change: CredentialChange) => void) | null = null;
+export const setCredentialsListener = (listener: typeof onCredentialsChanged) => {
+  onCredentialsChanged = listener;
+};
+
+let deviceSecretRefresh: Promise<void> | null = null;
+let endedAuthToken: string | null = null; // session refused; wait for a new sign-in
+
+export function refreshDeviceSecret(): Promise<void> {
+  if (!deviceSecretRefresh) {
+    deviceSecretRefresh = (async () => {
+      let authToken: string | null = null;
+      try {
+        const [token, deviceId, deviceSecret] = await Promise.all([
+          SecureStore.getItemAsync(STORAGE_KEYS.AUTH_TOKEN),
+          SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_ID),
+          SecureStore.getItemAsync(STORAGE_KEYS.DEVICE_SECRET),
+        ]);
+        authToken = token;
+        if (!authToken || !deviceId || authToken === endedAuthToken) return;
+        const res = await apiClient.get('/api/auth/me');
+        const user = res.data?.user;
+        if (user?.deviceId !== deviceId || !user.deviceSecret || user.deviceSecretCurrent !== true || user.deviceSecret === deviceSecret) return;
+        await SecureStore.setItemAsync(STORAGE_KEYS.DEVICE_SECRET, user.deviceSecret);
+        onCredentialsChanged?.(deviceId, { deviceSecret: user.deviceSecret });
+      } catch (error) {
+        // Next marked response tries again, unless this session has ended.
+        if ((error as { status?: number })?.status === 401) endedAuthToken = authToken;
+      } finally {
+        deviceSecretRefresh = null;
+      }
+    })();
+  }
+  return deviceSecretRefresh;
+}
+
 // Response interceptor: unified error handling + 401 token refresh hint
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (response.headers?.['x-device-secret-stale'] === '1' && !response.config?.url?.includes('/api/auth/me')) {
+      void refreshDeviceSecret();
+    }
+    return response;
+  },
   async (error) => {
     // 401 with authToken → token expired, clear it so app re-auths
     if (error.response?.status === 401) {
@@ -61,7 +109,7 @@ apiClient.interceptors.response.use(
       }
     }
     const message = error.response?.data?.error || error.message || 'Unknown error';
-    return Promise.reject(new Error(message));
+    return Promise.reject(Object.assign(new Error(message), { status: error.response?.status }));
   }
 );
 
@@ -245,12 +293,20 @@ export const fileApi = {
 // ── Feedback APIs ────────────────────────────────────────────
 
 export const feedbackApi = {
-  submit: (type: string, content: string, logs?: string) =>
-    apiClient.post('/api/feedback', { type, content, logs }),
-  uploadPhotos: (feedbackId: string, formData: FormData) =>
-    apiClient.post(`/api/feedback/${feedbackId}/photos`, formData, {
+  submit: (category: string, message: string) =>
+    apiClient.post('/api/feedback', {
+      message,
+      category,
+      appVersion: Constants.expoConfig?.version ?? '',
+      source: 'ios',
+    }),
+  uploadPhoto: (feedbackId: string | number, uri: string) => {
+    const formData = new FormData();
+    formData.append('photos', { uri, type: 'image/jpeg', name: 'screenshot.jpg' } as unknown as Blob);
+    return apiClient.post(`/api/feedback/${feedbackId}/photos`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
-    } as AxiosRequestConfig),
+    } as AxiosRequestConfig);
+  },
   list: () => apiClient.get('/api/feedback'),
   getDetail: (feedbackId: string) => apiClient.get(`/api/feedback/${feedbackId}`),
 };
@@ -263,6 +319,8 @@ export interface RotateSecretResponse {
   success: boolean;
   deviceId?: string;
   newDeviceSecret?: string;
+  /** New session for this phone; the earlier ones of this account have ended. */
+  authToken?: string;
   rotatedAt?: string;
   error?: string;
   message?: string;
@@ -287,8 +345,15 @@ export const authApi = {
    * the new secret ONCE in `newDeviceSecret`; the caller must persist it locally
    * (overwriting the stored deviceSecret, same deviceId). 401 on mismatch.
    */
-  rotateDeviceSecret: (deviceId: string, deviceSecret: string) =>
-    apiClient.post<RotateSecretResponse>('/api/device/rotate-secret', { deviceId, deviceSecret }),
+  rotateDeviceSecret: async (deviceId: string, deviceSecret: string) => {
+    const res = await apiClient.post<RotateSecretResponse>('/api/device/rotate-secret', { deviceId, deviceSecret });
+    const authToken = res.data?.authToken;
+    if (authToken) {
+      await SecureStore.setItemAsync(STORAGE_KEYS.AUTH_TOKEN, authToken);
+      onCredentialsChanged?.(deviceId, { authToken });
+    }
+    return res;
+  },
 
   /** Forgot password — sends reset email */
   forgotPassword: (email: string) =>

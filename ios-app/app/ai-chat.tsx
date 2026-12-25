@@ -151,7 +151,7 @@ export default function AiChatScreen() {
           {item.images?.map((img, idx) => (
             <Image key={idx} source={{ uri: img }} style={styles.attachedImage} />
           ))}
-          <Text style={{ color: isUser ? 'white' : theme.colors.onSurface }}>
+          <Text style={{ color: isUser ? theme.colors.onPrimary : theme.colors.onSurface }}>
             {item.content}
           </Text>
         </View>

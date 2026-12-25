@@ -484,8 +484,8 @@ async function sync(now = Date.now(), options = {}) {
     if (!openEntries.length) return { synced: 0, reason: 'no-open-cards', actions: [] };   // the board is only read while a card is open
     const passcode = options.passcode || readConsolePasscode(options);
     if (!passcode) return { synced: 0, reason: 'no-console-passcode', actions: [] };
-    let list;
-    try { list = await boardFetch('GET', '', undefined, { ...options, passcode }); }
+    let list;   // full=1: a finished card's result is read from its evidence, which the plain list leaves out
+    try { list = await boardFetch('GET', '?full=1', undefined, { ...options, passcode }); }
     catch (_error) { return { synced: 0, reason: 'board-unreadable', actions: [] }; }
     if (list.status !== 200 || !list.json || !Array.isArray(list.json.tasks)) return { synced: 0, reason: 'board-unreadable', actions: [] };
     const answer = alerts(options);

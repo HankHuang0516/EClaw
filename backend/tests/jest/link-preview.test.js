@@ -2,36 +2,42 @@
  * Link preview endpoint tests (Jest + Supertest)
  *
  * GET /api/link-preview — fetches OG metadata from a URL.
- * Mocks global.fetch to avoid real network calls.
+ * Pages come from a server on this machine; the names lead there.
  */
 
 require('./helpers/mock-setup');
 const request = require('supertest');
 
-// Mock dns module to return a public IP for all test domains (avoids DNS rebinding check)
-jest.mock('dns', () => {
-    const actual = jest.requireActual('dns');
-    return {
-        ...actual,
-        lookup: jest.fn((hostname, opts, cb) => {
-            const callback = typeof opts === 'function' ? opts : cb;
-            callback(null, '93.184.216.34', 4);
-        })
-    };
+jest.mock('dns', () => ({
+    ...jest.requireActual('dns'),
+    lookup: jest.fn((hostname, opts, cb) => (typeof opts === 'function' ? opts : cb)(null, '127.0.0.1', 4)),
+}));
+jest.mock('../../lib/public-fetch', () => {
+    const real = jest.requireActual('../../lib/public-fetch');
+    return { ...real, ...real.create(address => address === '127.0.0.1') };
 });
 
 let app;
 const get = (path) => request(app).get(path).set('Host', 'localhost');
 
-beforeAll(() => { app = require('../../index'); });
+let server, opened, answer;
+const page = (body, type = 'text/html') => (req, res) => { res.writeHead(200, { 'content-type': type }); res.end(body); };
+const at = (host, where = '/') => `http://${host}.example.com:${server.address().port}${where}`;
+const preview = url => get('/api/link-preview?url=' + encodeURIComponent(url));
+const demo = websiteUrl => request(app).post('/api/enterprise-demo/chat').set('Host', 'localhost').send({ message: 'hi', websiteUrl });
+beforeAll(async () => {
+    app = require('../../index');
+    server = require('http').createServer((req, res) => { opened.push('http://' + req.headers.host + req.url); answer(req, res); });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+});
 afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
     const { httpServer } = require('../../index');
     await new Promise(resolve => httpServer.close(resolve));
 });
 
-beforeEach(() => {
-    global.fetch = jest.fn();
-});
+beforeEach(() => { opened = []; answer = page(''); });
 
 describe('GET /api/link-preview', () => {
     // ── Validation ──────────────────────────────────────────
@@ -63,35 +69,20 @@ describe('GET /api/link-preview', () => {
             + '<meta property="og:image" content="https://example.com/img.png">'
             + '</head></html>';
 
-        global.fetch = jest.fn().mockResolvedValue({
-            headers: { get: () => 'text/html' },
-            body: {
-                getReader: () => ({
-                    read: jest.fn()
-                        .mockResolvedValueOnce({ done: false, value: new TextEncoder().encode(html) })
-                        .mockResolvedValueOnce({ done: true }),
-                    cancel: jest.fn(),
-                }),
-            },
-        });
-
-        const res = await get('/api/link-preview?url=https://example.com/page');
+        answer = page(html);
+        const res = await preview(at('page', '/page'));
         expect(res.status).toBe(200);
         expect(res.body.title).toBe('Test Title');
         expect(res.body.description).toBe('Test Description');
         expect(res.body.image).toBe('https://example.com/img.png');
-        expect(res.body.url).toBe('https://example.com/page');
+        expect(res.body.url).toBe(at('page', '/page'));
     });
 
     // ── Non-HTML content type ───────────────────────────────
 
     test('200 returns empty fields for non-HTML content', async () => {
-        global.fetch = jest.fn().mockResolvedValue({
-            headers: { get: () => 'application/json' },
-            body: { getReader: jest.fn() },
-        });
-
-        const res = await get('/api/link-preview?url=https://example.com/api/data');
+        answer = page('{}', 'application/json');
+        const res = await preview(at('data'));
         expect(res.status).toBe(200);
         expect(res.body.title).toBe('');
         expect(res.body.description).toBe('');
@@ -100,21 +91,56 @@ describe('GET /api/link-preview', () => {
 
     // ── Error handling ──────────────────────────────────────
 
-    test('504 on fetch timeout (AbortError)', async () => {
-        const abortError = new Error('The operation was aborted');
-        abortError.name = 'AbortError';
-        global.fetch = jest.fn().mockRejectedValue(abortError);
-
-        const res = await get('/api/link-preview?url=https://slow-site.example.com');
+    test('504 when the page has not arrived after 5 seconds, headers or not', async () => {
+        answer = (req, res) => {
+            res.writeHead(200, { 'content-type': 'text/html' });
+            const timer = setInterval(() => res.write(' '), 50);
+            res.on('close', () => clearInterval(timer));
+        };
+        const started = Date.now(), res = await preview(at('slow'));
         expect(res.status).toBe(504);
         expect(res.body.error).toMatch(/timeout/i);
-    });
+        expect(Date.now() - started).toBeLessThan(9000);
+    }, 15_000);
 
     test('500 on generic fetch failure', async () => {
-        global.fetch = jest.fn().mockRejectedValue(new Error('Network error'));
-
-        const res = await get('/api/link-preview?url=https://down.example.com');
+        const res = await preview('http://down.example.com:1/');
         expect(res.status).toBe(500);
         expect(res.body.error).toMatch(/failed/i);
+    });
+});
+
+describe('enterprise demo', () => {
+    test('a page of 150 MB: the start is read, the rest is not', async () => {
+        let sent = 0, done;
+        const closed = new Promise(resolve => { done = resolve; });
+        answer = (req, res) => {
+            const block = Buffer.alloc(64 * 1024, 'a');
+            res.writeHead(200, { 'content-type': 'text/html' });
+            res.on('close', done);
+            const more = () => { while (sent < 150 * 1024 * 1024) { sent += block.length; if (!res.write(block)) return res.once('drain', more); } res.end(); };
+            more();
+        };
+        await demo(at('large'));
+        await closed;
+        expect(sent).toBeLessThan(20 * 1024 * 1024);
+        expect(opened).toEqual([at('large')]);
+    }, 15_000);
+});
+
+describe('an address that leads somewhere else', () => {
+    const lead = location => { answer = (req, res) => { res.writeHead(302, { location }); res.end('moved'); }; };
+
+    test('link preview: 400 for a page inside, and it is not opened', async () => {
+        lead('http://10.0.0.1/');
+        expect((await preview(at('moved-1'))).status).toBe(400);
+        expect(opened).toEqual([at('moved-1')]);
+    });
+
+    test('enterprise demo: 400 for a page inside, and it is not opened', async () => {
+        lead('http://[::1]/');
+        const res = await demo(at('moved-2'));
+        expect([res.status, res.body]).toEqual([400, { error: 'Internal URLs not allowed' }]);
+        expect(opened).toEqual([at('moved-2')]);
     });
 });

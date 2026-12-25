@@ -1723,7 +1723,7 @@ async function reconcileRentalEntities(devices, helpers) {
         for (const row of activeContracts.rows) {
             try {
                 if (!devices[row.renter_device_id]) {
-                    if (helpers?.getOrCreateDevice) helpers.getOrCreateDevice(row.renter_device_id);
+                    if (helpers?.restoreDevice) await helpers.restoreDevice(row.renter_device_id);
                     else { result.errors.push(`p4:device_missing:${row.renter_device_id}`); continue; }
                 }
                 const device = devices[row.renter_device_id];
@@ -2180,8 +2180,8 @@ module.exports = function rentalFactory({ authMiddleware, softAuthMiddleware, ad
                 // Ensure the renter device exists in memory (#1713).
                 // The device may exist in PostgreSQL but not yet in the
                 // in-memory map (e.g. created via web portal auth flow).
-                if (!_interviewDeps.devices[renterDeviceId] && _interviewDeps.getOrCreateDevice) {
-                    _interviewDeps.getOrCreateDevice(renterDeviceId);
+                if (!_interviewDeps.devices[renterDeviceId] && _interviewDeps.restoreDevice) {
+                    await _interviewDeps.restoreDevice(renterDeviceId);
                     audit('info', 'rental', `created in-memory device for renter ${renterDeviceId}`, {
                         userId: req.user.userId, action: 'rental_ensure_device',
                     });

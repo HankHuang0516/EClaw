@@ -1,74 +1,52 @@
-// ── AI Support proxy-response sanitizer ─────────────────────────────
+// ── What may be shown of the older assistant's answer ─────────────────────────────
 // Extracted from ai-support.js so it is unit-testable (card_747b9500).
 //
-// Two failure classes are caught here before a proxy answer reaches a user:
-//  1. Raw CLI session JSON leaking through as the "answer" (pre-existing).
-//  2. Plain-text upstream auth/API errors leaking through verbatim, e.g.
-//     "Failed to authenticate. API Error: 401 Invalid authentication credentials"
-//     (2026-07-02 incident: claude-cli-proxy OAuth credential expired and the
-//     CLI's error text was served to portal users as a normal chat reply).
+// It sometimes "answers" with the raw session JSON of its command line, or with the plain text of an account or
+// service error. Neither is an answer: usableAnswer() gives null for both, and the caller asks somebody else or says
+// in the person's language that there is no answer right now. Error text never reaches a person, not even in part.
 
-const UNAVAILABLE_MESSAGE = 'Sorry, the AI assistant is temporarily unavailable. Please try again shortly.';
-
-// Upstream error shapes that must never be shown to a user verbatim.
-// Kept deliberately narrow: matches CLI/provider auth+API error phrasing,
-// not ordinary sentences that merely mention "authentication" in prose.
+// Kept narrow: the wording of tools and providers, not sentences that merely mention "authentication".
 const UPSTREAM_ERROR_PATTERNS = [
-    /failed to authenticate\b/i,                       // Claude CLI auth failure prefix
-    /\bAPI Error:\s*\d{3}\b/i,                         // "API Error: 401 ..." / any HTTP code
-    /invalid authentication credentials/i,             // credentials-file 401 message
-    /invalid bearer token/i,                           // env-token 401 message
-    /invalid x-api-key/i,                              // API-key 401 message
-    /oauth token (?:has )?(?:expired|been revoked)/i,  // OAuth session expiry
-    /\bauthentication_error\b/i,                       // Anthropic error type literal
-    /please run \/login\b/i,                           // CLI re-login instruction
+    /failed to authenticate\b/i,
+    /\bAPI Error:\s*\d{3}\b/i,
+    /invalid authentication credentials/i,
+    /invalid bearer token/i,
+    /invalid x-api-key/i,
+    /oauth token (?:has )?(?:expired|been revoked)/i,
+    /\b(?:authentication|permission|rate_limit|overloaded|invalid_request|billing)_error\b/i, // provider error types
+    /please run \/login\b/i,
+    /\byour organi[sz]ation (?:has (?:disabled|been disabled)|does not have access|is not allowed)/i,
+    /\bdisabled Claude\b/i,
+    /\bask your admin(?:istrator)? to (?:enable|restore)\b/i,
+    /\bcredit balance is too low\b/i,
+    /\bexceeded your current quota\b/i,
+    /\bissue with the selected model\b/i,
+    /\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b/,
 ];
+// Phrases an answer may contain, but does not start with.
+const UPSTREAM_ERROR_STARTS = /^\W*(?:API Error\b|Execution error\b|Error:|Invalid API key\b|Not logged in\b|Credit balance\b|Prompt is too long\b|Request timed out\b|fetch failed\b|Internal server error\b|Claude (?:AI |Code )?(?:usage |rate )?limit\b|You(?:'|\u2019)ve (?:hit|reached) your\b|(?:\S+ )?(?:usage |session |weekly |rate )?limit reached\b|This organi[sz]ation\b)/i;
 
 function isUpstreamErrorText(text) {
     if (!text || typeof text !== 'string') return false;
-    return UPSTREAM_ERROR_PATTERNS.some((re) => re.test(text));
+    return UPSTREAM_ERROR_STARTS.test(text) || UPSTREAM_ERROR_PATTERNS.some((re) => re.test(text));
 }
 
-function sanitizeProxyResponse(responseText, opts = {}) {
-    if (!responseText || typeof responseText !== 'string') {
-        return responseText || 'Sorry, I could not generate a response. Please try again.';
-    }
-
-    // Proxy explicitly flagged the run as an error — never surface raw text.
-    if (opts.isError === true) {
-        console.warn('[AI Chat] Proxy flagged is_error, sanitizing response');
-        return UNAVAILABLE_MESSAGE;
-    }
-
-    const trimmed = responseText.trim();
-    // Detect raw JSON session results
-    if (trimmed.startsWith('{') && trimmed.includes('"type"')) {
-        try {
-            const parsed = JSON.parse(trimmed);
-            if (parsed.type === 'result' || parsed.subtype || parsed.session_id) {
-                console.warn(`[AI Chat] Raw session JSON detected (subtype: ${parsed.subtype}), sanitizing`);
-                if (parsed.result_text) {
-                    return parsed.result_text;
-                } else if (parsed.subtype === 'error_max_turns') {
-                    return 'Sorry, this question was too complex for me to fully analyze. Could you try asking a more specific question?';
-                } else if (parsed.subtype === 'error_tool_execution') {
-                    return 'I encountered an error while looking into your issue. Please try again.';
-                } else {
-                    return 'Sorry, I was unable to process your request. Please try rephrasing your question.';
-                }
-            }
-        } catch (_) {
-            // Not valid JSON, leave as-is
+/** The text to show, or null when this is no answer. isError: the run itself was reported as failed. */
+function usableAnswer(answer, isError = false) {
+    if (isError || typeof answer !== 'string' || !answer.trim()) return null;
+    let text = answer;
+    if (text.trim().startsWith('{') && text.includes('"type"')) {
+        let parsed = null;
+        try { parsed = JSON.parse(text); } catch { /* not a session: an answer that starts with a brace */ }
+        if (parsed && (parsed.type === 'result' || parsed.type === 'error' || parsed.subtype || parsed.session_id)) {
+            text = parsed.is_error !== true && typeof parsed.result_text === 'string' ? parsed.result_text : '';
         }
     }
-
-    // Plain-text upstream auth/API error leaking through as the "answer"
-    if (isUpstreamErrorText(trimmed)) {
-        console.error(`[AI Chat] Upstream error text sanitized (never shown to user): ${trimmed.slice(0, 120)}`);
-        return UNAVAILABLE_MESSAGE;
+    if (!text.trim() || isUpstreamErrorText(text.trim())) {
+        console.error(`[AI Chat] Not an answer, never shown: ${answer.trim().slice(0, 120)}`);
+        return null;
     }
-
-    return responseText;
+    return text;
 }
 
-module.exports = { sanitizeProxyResponse, isUpstreamErrorText, UNAVAILABLE_MESSAGE };
+module.exports = { usableAnswer, isUpstreamErrorText };

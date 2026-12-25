@@ -534,7 +534,9 @@
             fab.classList.add('ai-chat-fab-hidden');
             document.getElementById('aiChatInput').focus();
             scrollToBottom();
+            showWaitingAnswers();
         } else {
+            clearTimeout(waitingTimer);
             panel.style.display = 'none';
             fab.classList.remove('ai-chat-fab-hidden');
         }
@@ -550,7 +552,7 @@
             container.innerHTML = `
                 <div class="ai-chat-welcome">
                     <div class="ai-chat-welcome-icon">\u{1F99E}</div>
-                    <div class="ai-chat-welcome-text">Hi! I'm EClawbot AI. Ask me anything about the platform.</div>
+                    <div class="ai-chat-welcome-text">${escapeHtml(i18n.t('ai_chat_welcome'))}</div>
                 </div>`;
             return;
         }
@@ -700,8 +702,7 @@
             hideTyping();
             // Show server error message if available (e.g. image too large, auth failure)
             const errMsg = (err.data && (err.data.message || err.data.error))
-                || err.message
-                || 'Sorry, something went wrong. Please try again.';
+                || i18n.t('ai_chat_error');
             chatHistory.push({ role: 'assistant', content: errMsg });
             saveHistory();
             renderMessages();
@@ -755,7 +756,7 @@
             if (elapsed > POLL_MAX_DURATION && Date.now() - lastProgressAt > 60000) {
                 clearPending();
                 hideTyping();
-                chatHistory.push({ role: 'assistant', content: 'Request timed out. Please try again.' });
+                chatHistory.push({ role: 'assistant', content: i18n.t('ai_chat_error') });
                 saveHistory();
                 renderMessages();
                 scrollToBottom();
@@ -787,7 +788,7 @@
                     hideTyping();
 
                     if (data.busy) {
-                        chatHistory.push({ role: 'assistant', content: 'AI is currently busy. Please try again in a moment.' });
+                        chatHistory.push({ role: 'assistant', content: i18n.t('ai_chat_error') });
                     } else if (data.response) {
                         chatHistory.push({ role: 'assistant', content: data.response });
                     }
@@ -806,6 +807,7 @@
 
                     isLoading = false;
                     document.getElementById('aiChatInput')?.focus();
+                    showWaitingAnswers();
                     return;
                 }
 
@@ -813,7 +815,7 @@
                     console.error('[AI Chat] ❌ status:', data.status, 'error:', data.error);
                     clearPending();
                     hideTyping();
-                    chatHistory.push({ role: 'assistant', content: data.error || 'Something went wrong. Please try again.' });
+                    chatHistory.push({ role: 'assistant', content: data.error || i18n.t('ai_chat_error') });
                     saveHistory();
                     renderMessages();
                     scrollToBottom();
@@ -832,7 +834,7 @@
                 } else {
                     clearPending();
                     hideTyping();
-                    chatHistory.push({ role: 'assistant', content: 'Lost connection. Please try again.' });
+                    chatHistory.push({ role: 'assistant', content: i18n.t('ai_chat_error') });
                     saveHistory();
                     renderMessages();
                     scrollToBottom();
@@ -842,6 +844,26 @@
         }
 
         pollTimer = setTimeout(poll, POLL_INTERVAL);
+    }
+
+    // ── Answers that came after the chat had stopped waiting ──
+    let waitingTimer = null;
+    async function showWaitingAnswers() {
+        clearTimeout(waitingTimer);
+        if (!isOpen || isLoading) return; // a question on its way brings them along
+        try {
+            const { answers = [], pending } = await apiCall('GET', '/api/ai-support/chat/waiting');
+            if (answers.length) {
+                for (const answer of answers) chatHistory.push({ role: 'assistant', content: answer.text });
+                saveHistory();
+                renderMessages();
+                scrollToBottom();
+                await apiCall('POST', '/api/ai-support/chat/waiting', { seen: answers.map(answer => answer.id) });
+            }
+            if (pending && isOpen) waitingTimer = setTimeout(showWaitingAnswers, 20000);
+        } catch (err) {
+            console.warn('[AI Chat] waiting answers:', err.message);
+        }
     }
 
     function clearPending() {

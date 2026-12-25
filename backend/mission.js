@@ -394,16 +394,30 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
             return false;
         }
 
+        // Handlers read deviceId from either the query or the body, so both must
+        // name the device that is being checked here.
+        const named = [req.query && req.query.deviceId, req.body && req.body.deviceId].filter(v => v !== undefined);
+        if (typeof deviceId !== 'string' || named.some(v => v !== deviceId)) {
+            res.status(400).json({ success: false, error: 'Conflicting deviceId' });
+            return false;
+        }
+
         // Try deviceSecret first (APP/web user)
         if (deviceSecret) {
             const device = findDeviceByCredentials(deviceId, deviceSecret);
-            if (device) return true;
+            if (device) {
+                req.missionDeviceId = deviceId;
+                return true;
+            }
         }
 
         // Try botSecret (OpenClaw bot)
         if (botSecret) {
             const entity = findEntityByCredentials(deviceId, parseInt(entityId || 0), botSecret);
-            if (entity) return true;
+            if (entity) {
+                req.missionDeviceId = deviceId;
+                return true;
+            }
         }
 
         // Neither credential is valid
@@ -503,7 +517,7 @@ module.exports = function(devices, { awardEntityXP: _awardEntityXP, serverLog } 
                 lastUpdated: new Date(row.updated_at).getTime()
             };
 
-            applyVarSubstitution(dashboard, row);
+            if (req.missionDeviceId === deviceId) applyVarSubstitution(dashboard, row);
 
             res.json({ success: true, dashboard });
         } catch (error) {

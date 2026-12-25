@@ -249,6 +249,7 @@ jest.mock('../../../article-publisher', () => {
         router: express.Router(),
         initPublisherTable: jest.fn().mockResolvedValue(undefined),
         setDeviceVarResolver: jest.fn(),
+        setAccessChecks: jest.fn(),
     };
 });
 
@@ -275,6 +276,10 @@ jest.mock('../../../auth', () => {
         setOnEmailVerified: jest.fn(),
         pool: {
             query: jest.fn().mockResolvedValue({ rows: [], rowCount: 0 }),
+            connect: jest.fn().mockResolvedValue({
+                query: jest.fn().mockResolvedValue({ rows: [], rowCount: 0 }),
+                release: jest.fn(),
+            }),
         },
     });
 });

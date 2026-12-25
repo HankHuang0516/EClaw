@@ -22,6 +22,8 @@ const { Pool } = require('pg');
 const fs = require('fs');
 const path = require('path');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const { SYSTEM_ACCOUNTS } = require('./system-accounts');
 const { googlePlayPayment, applePayment } = require('./payment-formality');
 
 const pool = new Pool({
@@ -205,17 +207,16 @@ async function initWalletDatabase() {
         }
         // Seed virtual system users (platform + insurance) into user_accounts
         // so the FK constraint on wallets.user_id is satisfied.
-        const virtualUsers = [
-            { id: PLATFORM_WALLET_USER_ID, email: 'system+platform@eclawbot.com', deviceId: 'system-platform-wallet' },
-            { id: INSURANCE_POOL_USER_ID,  email: 'system+insurance@eclawbot.com', deviceId: 'system-insurance-pool' },
-        ];
+        // Nobody signs in to these (system-accounts.js), so the required
+        // credential columns get a new random value on every start.
+        const virtualUsers = SYSTEM_ACCOUNTS;
         for (const vu of virtualUsers) {
             try {
                 await pool.query(
                     `INSERT INTO user_accounts (id, email, password_hash, device_id, device_secret)
-                     VALUES ($1, $2, 'SYSTEM_NO_LOGIN', $3, 'SYSTEM_NO_LOGIN')
-                     ON CONFLICT (id) DO NOTHING`,
-                    [vu.id, vu.email, vu.deviceId]
+                     VALUES ($1, $2, $4, $3, $4)
+                     ON CONFLICT (id) DO UPDATE SET password_hash = EXCLUDED.password_hash, device_secret = EXCLUDED.device_secret`,
+                    [vu.id, vu.email, vu.deviceId, crypto.randomBytes(32).toString('hex')]
                 );
             } catch (err) {
                 // Ignore duplicate key on email/device_id unique constraints

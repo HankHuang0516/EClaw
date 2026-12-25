@@ -41,14 +41,14 @@
     <string name="agent_card_state_idle">閒置</string>
     <string name="ai_chat_analyzing">正在分析…</string>
     <string name="ai_chat_attach_image">新增圖片</string>
-    <string name="ai_chat_busy_exhausted">已達今日限額</string>
+    <string name="ai_chat_busy_exhausted">AI 正在忙，請過一會兒再問一次。</string>
     <string name="ai_chat_busy_retry">AI 正忙，%1$d秒後重試… (%2$d/%3$d)</string>
     <string name="ai_chat_clear_confirm">確定清除對話？</string>
     <string name="ai_chat_clear_message">清除訊息</string>
     <string name="ai_chat_clear_title">清除對話</string>
     <string name="ai_chat_connection_error">連線錯誤，請再試一次。</string>
     <string name="ai_chat_device_not_registered">裝置未註冊，請重新啟動 App。</string>
-    <string name="ai_chat_fallback_error">抱歉，發生錯誤</string>
+    <string name="ai_chat_fallback_error">抱歉，這一題沒有處理成功，請換個說法再問一次。</string>
     <string name="ai_chat_hint">輸入訊息…</string>
     <string name="ai_chat_image_too_large">圖片太大，請減少圖片數量或改用文字描述您的問題。</string>
     <string name="ai_chat_image_unavailable">圖片上傳功能暫時停用。</string>

@@ -19,6 +19,7 @@ import org.junit.runners.Suite
 @RunWith(Suite::class)
 @Suite.SuiteClasses(
     MessageRequestFormatTest::class,
+    AiChatMarkdownTest::class,
     ChatEchoSuppressionTest::class,
     WallpaperWanderControllerTest::class,
     WallpaperLayoutDefaultsTest::class,
@@ -38,6 +39,8 @@ import org.junit.runners.Suite
     NeedYouIndicatorStaticTest::class,
     FcmChannelCreationTest::class,
     KanbanDoneDeepLinkTest::class,
-    PersonalBorrowActionTest::class
+    HttpLogRedactorTest::class,
+    PersonalBorrowActionTest::class,
+    DeviceSecretRefresherTest::class
 )
 class UnitTestSuite

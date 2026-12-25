@@ -1,3 +1,5 @@
+// The bots' names do not exist; fetch is replaced below.
+jest.mock('dns', () => ({ ...jest.requireActual('dns'), lookup: jest.fn((host, options, done) => done(null, [{ address: '93.184.216.34', family: 4 }])) }));
 jest.mock('../../db', () => ({
     getChannelAccountById: jest.fn(),
     getChannelAccountByDevice: jest.fn()

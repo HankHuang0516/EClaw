@@ -16,6 +16,7 @@
 const express = require('express');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const { verifySession, issuedAt, learnAccount } = require('./session-cutoff');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const { Resend } = require('resend');
@@ -146,7 +147,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
     function signToken(user) {
         return jwt.sign(
-            { userId: user.id, deviceId: user.device_id },
+            { userId: user.id, deviceId: user.device_id, iat: issuedAt(user.id, user.device_id) },
             JWT_SECRET,
             { expiresIn: JWT_EXPIRY }
         );
@@ -160,19 +161,26 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     // session (user-fixable: re-login / refresh) from a tampered token.
     function verifyTokenDetailed(token) {
         try {
-            const decoded = jwt.verify(token, JWT_SECRET, {
+            const decoded = verifySession(token, JWT_SECRET, {
                 algorithms: ['HS256'],
                 clockTolerance: JWT_CLOCK_TOLERANCE_S,
             });
             return { decoded, reason: null };
         } catch (err) {
-            const reason = err && err.name === 'TokenExpiredError' ? 'token_expired' : 'token_invalid';
-            return { decoded: null, reason };
+            const reasons = { TokenExpiredError: 'token_expired', SessionStateUnknown: 'session_check_unavailable' };
+            return { decoded: null, reason: (err && reasons[err.name]) || 'token_invalid' };
         }
     }
 
     function verifyToken(token) {
         return verifyTokenDetailed(token).decoded;
+    }
+
+    // New session for a caller whose current one was just verified (renewal, device secret rotation).
+    function issueSession(res, { userId, deviceId }) {
+        const token = signToken({ id: userId, device_id: deviceId });
+        setSessionCookie(res, token);
+        return token;
     }
 
     // Extract bearer token from Authorization header (mobile clients can't carry httpOnly cookies)
@@ -181,6 +189,22 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
         if (!h || typeof h !== 'string') return null;
         const m = /^Bearer\s+(.+)$/i.exec(h.trim());
         return m ? m[1] : null;
+    }
+
+    // The session was fine when the request arrived. Reads take time, so routes that
+    // return the device secret ask again right before they answer.
+    function sessionStillValid(req) {
+        return !!verifyToken((req.cookies && req.cookies.eclaw_session) || extractBearer(req));
+    }
+
+    function sessionExpired(res) {
+        return res.status(401).json({ success: false, error: 'Session expired', reason: 'token_expired' });
+    }
+
+    // Clients replace a stored secret only when this is true: the server compared the
+    // value with the one it accepts right now.
+    function isCurrentSecret(deviceId, secret) {
+        return safeEqual(devices[deviceId] && devices[deviceId].deviceSecret, secret);
     }
 
     // Middleware: extract user from cookie OR Authorization: Bearer header.
@@ -193,6 +217,9 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             return res.status(401).json({ success: false, error: 'Not authenticated', reason: 'no_token' });
         }
         const { decoded, reason } = verifyTokenDetailed(token);
+        if (reason === 'session_check_unavailable') {
+            return res.status(503).json({ success: false, error: 'Temporarily unavailable', reason });
+        }
         if (!decoded) {
             const message = reason === 'token_expired' ? 'Session expired' : 'Invalid session';
             return res.status(401).json({ success: false, error: message, reason });
@@ -488,7 +515,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     id: user.id,
                     email: user.email,
                     deviceId: user.device_id,
-                    deviceSecret: user.device_secret,
+                    deviceSecret, // the one just proven, never a newer one read meanwhile
                     language: user.language,
                     subscriptionStatus: user.subscription_status
                 };
@@ -505,7 +532,12 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 };
             }
 
-            const token = jwt.sign(tokenPayload, JWT_SECRET, { expiresIn: JWT_EXPIRY });
+            // The secret may have been rotated while the account was being read.
+            if (!safeEqual(device.deviceSecret, deviceSecret)) {
+                return res.status(401).json({ success: false, error: 'Invalid device credentials' });
+            }
+
+            const token = signToken({ id: tokenPayload.userId, device_id: tokenPayload.deviceId });
             setSessionCookie(res, token);
 
             res.json({ success: true, authToken: token, user: userInfo });
@@ -534,8 +566,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     // auth.js with a single-flight mutex against thundering herd).
     // ============================================
     router.post('/refresh', authMiddleware, (req, res) => {
-        const fresh = signToken({ id: req.user.userId, device_id: req.user.deviceId });
-        setSessionCookie(res, fresh);
+        const fresh = issueSession(res, req.user);
         const decoded = jwt.decode(fresh);
         audit('info', 'auth', 'Session refreshed', {
             userId: req.user.userId, deviceId: req.user.deviceId, ipAddress: req.ip,
@@ -767,6 +798,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                         email: null,
                         deviceId,
                         deviceSecret: req.user.deviceSecret || null,
+                        deviceSecretCurrent: isCurrentSecret(deviceId, req.user.deviceSecret),
                         subscriptionStatus: isPremium ? 'premium' : 'free',
                         subscriptionExpiresAt: null,
                         language: 'en',
@@ -780,7 +812,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
 
             const result = await pool.query(
-                'SELECT id, email, device_id, device_secret, subscription_status, subscription_expires_at, language, email_verified, is_admin, created_at, display_name, avatar_url, google_id, facebook_id FROM user_accounts WHERE id = $1',
+                'SELECT * FROM user_accounts WHERE id = $1',
                 [req.user.userId]
             );
 
@@ -789,6 +821,10 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
 
             const user = result.rows[0];
+            learnAccount(user); // same row as the secret, so never behind it
+            if (!sessionStillValid(req)) {
+                return res.json({ success: true, authenticated: false, user: null });
+            }
             return res.json({
                 success: true,
                 authenticated: true,
@@ -797,6 +833,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     email: user.email,
                     deviceId: user.device_id,
                     deviceSecret: user.device_secret,
+                    deviceSecretCurrent: isCurrentSecret(user.device_id, user.device_secret),
                     subscriptionStatus: user.subscription_status,
                     subscriptionExpiresAt: user.subscription_expires_at,
                     language: user.language,
@@ -830,6 +867,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 const usageToday = usageResult.rows.length > 0 ? usageResult.rows[0].message_count : 0;
                 const device = devices[deviceId];
                 const isPremium = device && device.isPremium;
+                if (!sessionStillValid(req)) return sessionExpired(res);
 
                 return res.json({
                     success: true,
@@ -839,6 +877,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                         email: null,
                         deviceId: deviceId,
                         deviceSecret: req.user.deviceSecret || null,
+                        deviceSecretCurrent: isCurrentSecret(deviceId, req.user.deviceSecret),
                         subscriptionStatus: isPremium ? 'premium' : 'free',
                         subscriptionExpiresAt: null,
                         language: 'en',
@@ -851,7 +890,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
 
             const result = await pool.query(
-                'SELECT id, email, device_id, device_secret, subscription_status, subscription_expires_at, language, email_verified, is_admin, created_at, display_name, avatar_url, google_id, facebook_id FROM user_accounts WHERE id = $1',
+                'SELECT * FROM user_accounts WHERE id = $1',
                 [req.user.userId]
             );
 
@@ -860,6 +899,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             }
 
             const user = result.rows[0];
+            learnAccount(user); // same row as the secret, so never behind it
 
             // Check if subscription has expired
             if (user.subscription_status === 'premium' &&
@@ -916,6 +956,8 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 console.error('[Auth] Failed to query channel accounts:', chErr.message);
             }
 
+            if (!sessionStillValid(req)) return sessionExpired(res);
+
             res.json({
                 success: true,
                 session: { expiresAt: req.user.exp ? req.user.exp * 1000 : null },
@@ -924,6 +966,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     email: user.email,
                     deviceId: user.device_id,
                     deviceSecret: user.device_secret,
+                    deviceSecretCurrent: isCurrentSecret(user.device_id, user.device_secret),
                     subscriptionStatus: user.subscription_status,
                     subscriptionExpiresAt: user.subscription_expires_at,
                     language: user.language,
@@ -980,7 +1023,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 try {
                     const token = req.cookies?.eclaw_session;
                     if (token) {
-                        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+                        const decoded = verifySession(token, JWT_SECRET, { algorithms: ['HS256'] });
                         userId = decoded.userId;
                     }
                 } catch (_) { /* ignore */ }
@@ -1112,6 +1155,11 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             // Generate verification token
             const verifyTokenValue = generateToken();
             const verifyExpires = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
+
+            // The secret may have been rotated meanwhile.
+            if (!safeEqual(device.deviceSecret, deviceSecret)) {
+                return res.status(401).json({ success: false, error: 'Invalid device credentials' });
+            }
 
             // Create user account linked to existing device
             const result = await pool.query(
@@ -1406,6 +1454,10 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     'SELECT * FROM user_accounts WHERE device_id = $1',
                     [deviceId]
                 );
+                // The secret may have been rotated while the account was being read.
+                if (!safeEqual(device.deviceSecret, deviceSecret)) {
+                    return res.status(401).json({ success: false, error: 'Invalid device credentials' });
+                }
                 if (byDevice.rows.length > 0) {
                     const user = byDevice.rows[0];
                     // Link provider to existing device account
@@ -1422,7 +1474,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                         user: {
                             id: user.id, email: email || user.email,
                             deviceId: user.device_id,
-                            deviceSecret: user.device_secret,
+                            deviceSecret,
                             displayName: displayName || user.display_name,
                             avatarUrl: avatarUrl || user.avatar_url,
                             isNewAccount: false,
@@ -2319,5 +2371,5 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
     function setOnEmailVerified(cb) { _onEmailVerified = cb; }
 
-    return { router, authMiddleware, softAuthMiddleware, adminMiddleware, requirePermission, initAuthDatabase, pool: pool, setOnEmailVerified };
+    return { router, issueSession, authMiddleware, softAuthMiddleware, adminMiddleware, requirePermission, initAuthDatabase, pool: pool, setOnEmailVerified };
 };

@@ -31,6 +31,7 @@ const {
     recordChannelPushResult
 } = require('./channel-backpressure');
 const { recordDeliveryReceipt } = require('./delivery-receipts');
+const { publicSend } = require('./lib/public-fetch');
 
 // DELETE /register without callback_token (plugins that predate the token
 // check) is ignored when the callback was registered within this window: it is
@@ -164,6 +165,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ── In-memory test sink (for self-testing without ngrok) ──
     // { slotId: [{ token, receivedAt, payload }, ...] }
     const testSinkStore = {};
+    const testSinkKey = (deviceId, slot) => JSON.stringify([String(deviceId || ''), String(slot)]);
 
     // ── Auth helper: validate deviceId + deviceSecret ──
     function deviceAuth(req, res) {
@@ -179,6 +181,21 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             return null;
         }
         return { deviceId, device };
+    }
+
+    // ── Auth helper: the device of the signed-in account. A deviceId in the
+    // request is optional and has to name that same device. ──
+    function sessionDevice(req, res, requested) {
+        const deviceId = req.user?.deviceId;
+        if (requested !== undefined && requested !== deviceId) {
+            res.status(403).json({ success: false, message: 'Not your device' });
+            return null;
+        }
+        if (!deviceId) {
+            res.status(400).json({ success: false, message: 'deviceId required' });
+            return null;
+        }
+        return deviceId;
     }
 
     // ── Auth helper: validate channel API key (secret optional for backward compat) ──
@@ -211,17 +228,16 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.get('/provision', authMiddleware, async (req, res) => {
         try {
-            const deviceId = req.query.deviceId || req.user?.deviceId;
-            if (!deviceId) {
-                return res.status(400).json({ success: false, message: 'deviceId required' });
-            }
+            const deviceId = sessionDevice(req, res, req.query.deviceId);
+            if (!deviceId) return;
 
             const accounts = await db.getChannelAccountsByDevice(deviceId);
             res.json({
                 success: true,
                 accounts: accounts.map(a => ({
                     id: a.id,
-                    channel_api_key: a.channel_api_key,
+                    // The full key is only in the answer that creates it.
+                    channel_api_key_last4: String(a.channel_api_key || '').slice(-4),
                     has_callback: !!a.callback_url,
                     e2ee_capable: !!a.e2ee_capable,
                     status: a.status,
@@ -240,10 +256,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.post('/provision', authMiddleware, async (req, res) => {
         try {
-            const deviceId = req.body.deviceId || req.user?.deviceId;
-            if (!deviceId) {
-                return res.status(400).json({ success: false, message: 'deviceId required' });
-            }
+            const deviceId = sessionDevice(req, res, req.body.deviceId);
+            if (!deviceId) return;
 
             const device = devices[deviceId];
             if (!device) {
@@ -282,10 +296,11 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     router.delete('/account/:id', authMiddleware, async (req, res) => {
         try {
-            const deviceId = req.body.deviceId || req.user?.deviceId;
+            const deviceId = sessionDevice(req, res, req.body.deviceId);
+            if (!deviceId) return;
             const accountId = parseInt(req.params.id);
-            if (!deviceId || isNaN(accountId)) {
-                return res.status(400).json({ success: false, message: 'deviceId and valid account id required' });
+            if (isNaN(accountId)) {
+                return res.status(400).json({ success: false, message: 'valid account id required' });
             }
 
             const account = await db.getChannelAccountById(accountId);
@@ -366,28 +381,29 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     // POST /test-sink — Callback receiver for self-testing (no ngrok needed)
     // The server calls this URL when it would push to a channel plugin.
-    // Query param: ?slot=<slotId>  —  groups payloads by test slot
+    // Query param: ?slot=<slotId>. Payloads are kept per device (the payload's own deviceId,
+    // or ?deviceId=) and test slot; only that device can read them back.
     // Auth: Bearer {callback_token} in Authorization header
     // ============================================
     router.post('/test-sink', (req, res) => {
-        const slot = req.query.slot || 'default';
-        const _expectedToken = req.query.token; // token embedded in callback_url for retrieval
+        const slot = String(req.query.slot || 'default');
+        const key = testSinkKey(req.query.deviceId || (req.body && req.body.deviceId), slot);
         const authHeader = req.headers.authorization || '';
         const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
 
-        if (!testSinkStore[slot]) testSinkStore[slot] = [];
-        testSinkStore[slot].push({
+        if (!testSinkStore[key]) testSinkStore[key] = [];
+        testSinkStore[key].push({
             receivedAt: Date.now(),
             bearerToken,
             payload: req.body
         });
 
         // Keep only last 20 per slot
-        if (testSinkStore[slot].length > 20) {
-            testSinkStore[slot] = testSinkStore[slot].slice(-20);
+        if (testSinkStore[key].length > 20) {
+            testSinkStore[key] = testSinkStore[key].slice(-20);
         }
 
-        res.json({ success: true, slot, count: testSinkStore[slot].length });
+        res.json({ success: true, slot, count: testSinkStore[key].length });
     });
 
     // GET /test-sink — Retrieve stored payloads (auth: deviceId + deviceSecret)
@@ -399,7 +415,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         res.json({
             success: true,
             slot,
-            payloads: testSinkStore[slot] || []
+            payloads: testSinkStore[testSinkKey(auth.deviceId, slot)] || []
         });
     });
 
@@ -409,7 +425,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         if (!auth) return;
 
         const slot = req.query.slot || 'default';
-        testSinkStore[slot] = [];
+        delete testSinkStore[testSinkKey(auth.deviceId, slot)];
         res.json({ success: true, slot, cleared: true });
     });
 
@@ -1502,29 +1518,15 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 e2ee: !!account.e2ee_capable
             });
 
-            // Use redirect: 'manual' to preserve POST method on 301/302/303 redirects.
-            // Default fetch behavior converts POST→GET on these status codes, losing the body.
-            let response = await fetch(account.callback_url, {
+            // Follows redirects as POST with the same body and headers (plain fetch turns 301/302/303 into GET).
+            const response = await publicSend(account.callback_url, {
                 method: 'POST',
                 headers,
+                keepPost: true,
+                credentialsFollow: true,
                 body: bodyStr,
-                redirect: 'manual',
                 signal: AbortSignal.timeout(10000)
             });
-
-            // Follow redirect manually, preserving POST method and body
-            if (response.status >= 300 && response.status < 400) {
-                const location = response.headers.get('location');
-                if (location) {
-                    response = await fetch(location, {
-                        method: 'POST',
-                        headers,
-                        body: bodyStr,
-                        redirect: 'manual',
-                        signal: AbortSignal.timeout(10000)
-                    });
-                }
-            }
 
             if (response.ok) {
                 recordChannelPushResult(backpressureTarget, { success: true });

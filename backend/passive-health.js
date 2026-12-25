@@ -18,7 +18,8 @@
  * On unhealthy + autoRepair: invoke the existing self-repair flow (the same
  * logic behind POST /api/channel/self-repair) via an internal HTTP self-call
  * using the device's own deviceSecret. Up to 3 attempts spaced past the 60s
- * cooldown. If still unhealthy → file a bug via the device-feedback module.
+ * cooldown. If still unhealthy → record it via the device-feedback module, which
+ * the hub shows as one alert per entity. No GitHub issue is opened.
  * Every step is logged to the entity status log (entity_operation_log).
  *
  * One outage is one incident, not one per sweep (2026-11-13). An entity that
@@ -43,6 +44,7 @@
  * passiveHealth.enabled && (now - lastRunAt) >= intervalHours, runs the sweep.
  */
 
+const { publicSend } = require('./lib/public-fetch');
 const express = require('express');
 const safeEqual = require('./safe-equal');
 
@@ -50,7 +52,7 @@ const safeEqual = require('./safe-equal');
 let pool = null;            // pg Pool (device_preferences read/write + signals)
 let devicesRef = null;      // in-memory devices map (auth + entity inspection)
 let entityStatus = null;    // entity-status module (logOperation)
-let feedbackModule = null;  // device-feedback module (saveFeedback + createGithubIssue)
+let feedbackModule = null;  // device-feedback module (saveFeedback)
 let deriveProvider = null;  // index.js deriveChannelProvider(callbackUrl)
 let getChannelAccount = null; // db.getChannelAccountById(id)
 let isReady = () => false;  // () => persistenceReady
@@ -341,7 +343,7 @@ function collectHeartbeatSignal(entity, nowMs) {
 // else, which says it is alive and says nothing about its health.
 async function probeHealthUrl(url) {
     try {
-        const resp = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS) });
+        const resp = await publicSend(url, { method: 'GET', signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS) });
         if (resp.ok) return 'ok';
         return PROBE_DOWN_STATUSES.has(resp.status) ? 'down' : 'answered';
     } catch {
@@ -530,8 +532,8 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// ── File a bug via the device-feedback module (same path as /api/feedback) ────
-async function fileBugIssue(deviceId, deviceSecret, entityId, provider, failingSignals) {
+// ── Record the failure as feedback; the hub turns it into one alert per entity ──
+async function fileBugIssue(deviceId, entityId, provider, failingSignals) {
     if (!feedbackModule || typeof feedbackModule.saveFeedback !== 'function') {
         return { filed: false, reason: 'feedback module unavailable' };
     }
@@ -544,7 +546,6 @@ async function fileBugIssue(deviceId, deviceSecret, entityId, provider, failingS
     try {
         const saved = await feedbackModule.saveFeedback(pool, {
             deviceId,
-            deviceSecret,
             message,
             category: 'bug',
             appVersion: 'passive-health',
@@ -555,23 +556,7 @@ async function fileBugIssue(deviceId, deviceSecret, entityId, provider, failingS
         });
         if (!saved) return { filed: false, reason: 'saveFeedback returned null' };
 
-        let issueUrl = null;
-        if (typeof feedbackModule.createGithubIssue === 'function' &&
-            typeof feedbackModule.getFeedbackById === 'function') {
-            try {
-                const full = await feedbackModule.getFeedbackById(pool, saved.id);
-                const issue = full && await feedbackModule.createGithubIssue(full);
-                if (issue && issue.url) {
-                    issueUrl = issue.url;
-                    if (typeof feedbackModule.updateFeedback === 'function') {
-                        await feedbackModule.updateFeedback(pool, saved.id, { github_issue_url: issue.url });
-                    }
-                }
-            } catch (err) {
-                console.error('[PassiveHealth] createGithubIssue error:', err.message);
-            }
-        }
-        return { filed: true, feedbackId: saved.id, issueUrl };
+        return { filed: true, feedbackId: saved.id };
     } catch (err) {
         console.error('[PassiveHealth] fileBugIssue error:', err.message);
         return { filed: false, reason: err.message };
@@ -585,10 +570,11 @@ async function fileBugIssue(deviceId, deviceSecret, entityId, provider, failingS
  * (every such cycle logs one self_repair event carrying `filed`; the no-callback
  * shortcut is not a repair cycle). Repairs are due at once on a new incident,
  * a day after the 1st and 2nd failed cycle, a week after every later one.
+ * firstCheck: no earlier check of this incident failed (asked before the current one is logged).
  * A read error answers "due": better one needless repair than a silent outage.
  */
 async function incidentState(deviceId, entityId, nowMs) {
-    const state = { healthyAt: 0, failedCycles: 0, lastCycleAt: 0, repairDue: true, nextRepairAt: nowMs };
+    const state = { healthyAt: 0, failedCycles: 0, lastCycleAt: 0, firstCheck: false, repairDue: true, nextRepairAt: nowMs };
     if (!pool) return state;
     try {
         const healthy = await pool.query(
@@ -611,6 +597,14 @@ async function incidentState(deviceId, entityId, nowMs) {
         );
         const row = cycles.rows[0] || {};
         state.failedCycles = Number(row.failed_cycles) || 0;
+        const seen = await pool.query(
+            `SELECT COUNT(*)::int AS failed_checks
+               FROM entity_operation_log
+              WHERE device_id = $1 AND entity_id = $2 AND event_type = 'passive_health'
+                AND event_payload->>'healthy' = 'false' AND occurred_at > $3`,
+            [deviceId, entityId, new Date(state.healthyAt)]
+        );
+        state.firstCheck = !!seen.rows[0] && Number(seen.rows[0].failed_checks) === 0;
         state.lastCycleAt = row.last_cycle_at ? (new Date(row.last_cycle_at).getTime() || 0) : 0;
     } catch (err) {
         console.error('[PassiveHealth] incidentState query failed:', err.message);
@@ -632,15 +626,15 @@ function signalKinds(list) {
 /**
  * File the bug unless this incident's failure is already on record: a passive-health
  * report for the same entity, with the same failing signals, made since the entity
- * was last healthy and within the last week. Then nothing new is written — no
- * feedback row, no GitHub issue — and the earlier report is returned instead.
+ * was last healthy and within the last week. Then nothing new is written
+ * and the earlier report is returned instead.
  */
-async function reportOnce(deviceId, deviceSecret, entityId, provider, failingSignals, incident, nowMs) {
+async function reportOnce(deviceId, entityId, provider, failingSignals, incident, nowMs) {
     const since = Math.max((incident && incident.healthyAt) || 0, nowMs - REPORT_REPEAT_MS);
     if (pool) {
         try {
             const r = await pool.query(
-                `SELECT id, created_at, github_issue_url, log_snapshot->'failingSignals' AS signals
+                `SELECT id, created_at, log_snapshot->'failingSignals' AS signals
                    FROM feedback
                   WHERE device_id = $1 AND app_version = 'passive-health'
                     AND log_snapshot->>'entityId' = $2 AND created_at > $3
@@ -649,14 +643,14 @@ async function reportOnce(deviceId, deviceSecret, entityId, provider, failingSig
             );
             const prior = r.rows[0];
             if (prior && signalKinds(prior.signals) === signalKinds(failingSignals)) {
-                return { filed: false, reason: 'already_reported', feedbackId: prior.id, issueUrl: prior.github_issue_url || null,
+                return { filed: false, reason: 'already_reported', feedbackId: prior.id,
                     nextReportAt: Number(prior.created_at) + REPORT_REPEAT_MS };
             }
         } catch (err) {
             console.error('[PassiveHealth] reportOnce lookup failed:', err.message);
         }
     }
-    return fileBugIssue(deviceId, deviceSecret, entityId, provider, failingSignals);
+    return fileBugIssue(deviceId, entityId, provider, failingSignals);
 }
 
 /**
@@ -710,15 +704,21 @@ async function runEntity(deviceId, deviceSecret, entityId, settings) {
 
         // No callback registered is NOT self-repairable — the callback must be
         // re-bound at the container/channel-account level. Skip the (futile) repair
-        // attempts and file a bug directly so a human gets the re-bind signal.
+        // attempts and report it so a human gets the re-bind signal, once a second
+        // check in a row says the same (one check can fall into a re-bind).
+        if (noCallback && incident.firstCheck) {
+            await logEvent(deviceId, entityId, 'self_repair', 'No callback registered — reported if the next check says the same',
+                { filed: false, reason: 'no_callback', report: 'waiting', failingSignals: health.failingSignals });
+            return { entityId, eligible: true, healthy: false, readiness: health.readiness, canReply: false, callbackActive: false, repaired: false, bugFiled: false, alreadyReported: false, usageDisplayRepair, failingSignals: health.failingSignals };
+        }
         if (noCallback) {
-            const bug = await reportOnce(deviceId, deviceSecret, entityId, health.provider, health.failingSignals, incident, Date.now());
+            const bug = await reportOnce(deviceId, entityId, health.provider, health.failingSignals, incident, Date.now());
             const known = bug.reason === 'already_reported';
             await logEvent(deviceId, entityId, 'self_repair',
                 bug.filed ? `No-callback bug filed (feedback #${bug.feedbackId}) — re-bind required, not self-repairable`
                     : known ? `No callback registered — already reported (feedback #${bug.feedbackId}), not filed again; re-bind required`
                     : `No-callback bug filing failed: ${bug.reason}`,
-                { filed: bug.filed, feedbackId: bug.feedbackId, issueUrl: bug.issueUrl, reason: 'no_callback', report: bug.filed ? 'filed' : known ? 'already_reported' : 'failed', failingSignals: health.failingSignals });
+                { filed: bug.filed, feedbackId: bug.feedbackId, reason: 'no_callback', report: bug.filed ? 'filed' : known ? 'already_reported' : 'failed', failingSignals: health.failingSignals });
             return { entityId, eligible: true, healthy: false, readiness: health.readiness, canReply: false, callbackActive: false, repaired: false, bugFiled: bug.filed, alreadyReported: known, feedbackId: bug.feedbackId, usageDisplayRepair, failingSignals: health.failingSignals };
         }
 
@@ -755,13 +755,13 @@ async function runEntity(deviceId, deviceSecret, entityId, settings) {
 
         // Still unhealthy after all attempts → file a bug, once per incident and week.
         // This event (it carries `filed`) is what incidentState counts as a failed cycle.
-        const bug = await reportOnce(deviceId, deviceSecret, entityId, health.provider, health.failingSignals, incident, Date.now());
+        const bug = await reportOnce(deviceId, entityId, health.provider, health.failingSignals, incident, Date.now());
         const known = bug.reason === 'already_reported';
         await logEvent(deviceId, entityId, 'self_repair',
             bug.filed ? `Bug filed after ${MAX_REPAIR_ATTEMPTS} failed repairs (feedback #${bug.feedbackId})`
                 : known ? `Still unhealthy after ${MAX_REPAIR_ATTEMPTS} failed repairs — already reported (feedback #${bug.feedbackId}), not filed again`
                 : `Bug filing failed: ${bug.reason}`,
-            { filed: bug.filed, feedbackId: bug.feedbackId, issueUrl: bug.issueUrl, report: bug.filed ? 'filed' : known ? 'already_reported' : 'failed', failingSignals: health.failingSignals });
+            { filed: bug.filed, feedbackId: bug.feedbackId, report: bug.filed ? 'filed' : known ? 'already_reported' : 'failed', failingSignals: health.failingSignals });
 
         return { entityId, eligible: true, healthy: false, repaired: false, bugFiled: bug.filed, alreadyReported: known, feedbackId: bug.feedbackId, usageDisplayRepair, failingSignals: health.failingSignals };
     } finally {

@@ -2285,6 +2285,7 @@
                 // API call doesn't 401. The session cookie keeps this tab authed for UI.
                 _fullDeviceSecret = data.newDeviceSecret;
                 _rotatedSecretCache = data.newDeviceSecret;
+                if (typeof currentUser !== 'undefined' && currentUser) currentUser.deviceSecret = data.newDeviceSecret;
                 try { localStorage.setItem('deviceSecret', data.newDeviceSecret); } catch (_) { }
                 try {
                     const u = JSON.parse(localStorage.getItem('user') || '{}');
@@ -4698,13 +4699,13 @@
                 {
                     target: () => document.getElementById('btnGenChannel') || document.getElementById('channelApiCard'),
                     i18nKey: 'onboarding_tour_track3_step2',
-                    fallback: 'Press "+ New Key" to generate a one-time API key + secret pair for your OpenClaw instance.',
+                    fallback: 'Press "+ New Key" to generate an API key for your OpenClaw instance.',
                     timeout: 10000
                 },
                 {
                     target: '#channelApiCard',
                     i18nKey: 'onboarding_tour_track3_step3',
-                    fallback: 'Copy the key and secret, then paste them into your local openclaw.config.yaml. The secret is shown only once.',
+                    fallback: 'Copy the key and paste it into your local openclaw.config.yaml. There is no separate secret, and you can copy the key again from this list at any time.',
                     timeout: 10000
                 },
                 {

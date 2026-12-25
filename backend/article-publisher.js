@@ -8,6 +8,8 @@ const crypto = require('crypto');
 const OAuth = require('oauth-1.0a');
 const multer = require('multer');
 const twitterText = require('twitter-text');
+const safeEqual = require('./safe-equal');
+const { sessionCookieAttributes } = require('./lib/session-cookie');
 const router = express.Router();
 
 const X_TWEET_WEIGHTED_LIMIT = 280;
@@ -35,29 +37,99 @@ function truncateTweet(text) {
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } }); // 15 MB limit
 
 // ============================================
-// PUBLISHER AUTH — optional API key gate
+// PUBLISHER ACCESS
 // ============================================
+// Two separate questions:
+//   1. May this caller use the publisher at all?  → X-Publisher-Key
+//   2. May this caller act for that device?       → owner session, device
+//      secret or the device's own bot secret, via the check index.js uses for
+//      its client routes. The publisher key does not answer this one.
+// OAuth start/callback are opened by a browser, which cannot send the key, so
+// they answer the questions themselves (see startOAuth / finishOAuth).
+let _identifyCaller = null; // (req, deviceId) => { kind } | { status, message }
+let _requireAdmin = null;   // Express middleware list: signed-in site admin
+
+function setAccessChecks({ identifyCaller, requireAdmin }) {
+    _identifyCaller = identifyCaller;
+    _requireAdmin = requireAdmin;
+}
+
+const isOAuthNavigation = (req) =>
+    req.method === 'GET' && /^\/[a-z]+\/oauth\/(start|callback)$/.test(req.path);
+
 function requirePublisherAuth(req, res, next) {
     // GET /platforms is always public (read-only discovery)
     if (req.method === 'GET' && req.path === '/platforms') return next();
-    // OAuth start/callback routes are browser-navigated redirects — the
-    // browser cannot attach custom headers when the user hits the URL or
-    // when the provider (Google/WordPress.com) bounces back to /callback.
-    // These routes have their own `state` anti-CSRF token, so they're
-    // designed to be public. Without this bypass, the WordPress renew
-    // flow (surfaced in /wordpress/oauth/status → renewUrl) 401s when the
-    // user clicks it.
-    if (req.method === 'GET' && /^\/[a-z]+\/oauth\/(start|callback)$/.test(req.path)) return next();
+    if (isOAuthNavigation(req)) return next();
     // Read at request time so env changes take effect without restart
     const apiKey = process.env.PUBLISHER_API_KEY;
-    // If PUBLISHER_API_KEY not set, skip auth (backward-compatible)
-    if (!apiKey) return next();
-    const key = req.headers['x-publisher-key'];
-    if (key === apiKey) return next();
+    if (!apiKey) return res.status(503).json({ error: 'Publisher is not configured (PUBLISHER_API_KEY)' });
+    if (safeEqual(req.headers['x-publisher-key'], apiKey)) return next();
     res.status(401).json({ error: 'Invalid or missing X-Publisher-Key header' });
 }
 
+// Any request that names a device must come from that device. Requests that
+// name none use the server's own accounts.
+function requireNamedDevice(req, res, next) {
+    const named = [req.query && req.query.deviceId, req.body && req.body.deviceId]
+        .filter(id => id !== undefined && id !== null && id !== '');
+    if (named.length === 0) return next();
+    if (named.some(id => typeof id !== 'string' || id !== named[0])) {
+        return res.status(400).json({ error: 'deviceId must be one device' });
+    }
+    const caller = _identifyCaller
+        ? _identifyCaller(req, named[0])
+        : { status: 503, message: 'Publisher identity check is not configured' };
+    if (caller.kind) return next();
+    res.status(caller.status).json({ error: caller.message });
+}
+
 router.use(requirePublisherAuth);
+router.use(express.json()); // no-op when index.js has parsed the body already
+router.use(requireNamedDevice);
+
+// ── OAuth state ──
+// Signed, bound to one platform + device + browser, short-lived, single use.
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const usedOAuthStates = new Map(); // nonce -> expiry
+
+const oauthCookieName = (platform) => `eclaw_pub_oauth_${platform}`;
+const oauthCookieOptions = () => ({ ...sessionCookieAttributes(), path: '/api/publisher' });
+// Own key, so a state can never be read as any other token signed by the server.
+const oauthStateKey = () =>
+    crypto.createHmac('sha256', String(process.env.JWT_SECRET)).update('publisher-oauth-state').digest();
+const signOAuthState = (payload) =>
+    crypto.createHmac('sha256', oauthStateKey()).update(payload).digest('base64url');
+
+function startOAuth(res, platform, deviceId) {
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const payload = Buffer.from(JSON.stringify({
+        p: platform, d: deviceId, n: nonce, e: Date.now() + OAUTH_STATE_TTL_MS
+    })).toString('base64url');
+    res.cookie(oauthCookieName(platform), nonce, { ...oauthCookieOptions(), maxAge: OAUTH_STATE_TTL_MS });
+    return `${payload}.${signOAuthState(payload)}`;
+}
+
+// Returns { deviceId } for a state this browser started, otherwise null.
+function finishOAuth(req, res, platform) {
+    const { state } = req.query;
+    if (typeof state !== 'string') return null;
+    const [payload, signature] = state.split('.');
+    if (!payload || !safeEqual(signature, signOAuthState(payload))) return null;
+    const { p, d, n, e } = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    const now = Date.now();
+    for (const [nonce, expiry] of usedOAuthStates) if (expiry <= now) usedOAuthStates.delete(nonce);
+    if (p !== platform || e <= now || usedOAuthStates.has(n)) return null;
+    if (!safeEqual(req.cookies && req.cookies[oauthCookieName(platform)], n)) return null;
+    usedOAuthStates.set(n, e);
+    res.clearCookie(oauthCookieName(platform), oauthCookieOptions());
+    // The browser may have signed in to another device since the start.
+    if (d && (!_identifyCaller || _identifyCaller(req, d).kind !== 'owner')) return null;
+    return { deviceId: d };
+}
+
+const OAUTH_STATE_INVALID = 'This authorization link has expired, or was opened in another browser or account. Please start again.';
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // ============================================
 // CONFIG
@@ -429,7 +501,7 @@ router.get('/blogger/oauth/start', async (req, res) => {
     const creds = await resolveBloggerCreds(deviceId);
     if (creds.source === 'missing') return res.status(501).json(BLOGGER_CREDS_MISSING);
 
-    const state = crypto.randomBytes(16).toString('hex') + ':' + deviceId;
+    const state = startOAuth(res, 'blogger', deviceId);
     const params = new URLSearchParams({
         client_id: creds.clientId,
         redirect_uri: BLOGGER_REDIRECT_URI,
@@ -444,11 +516,12 @@ router.get('/blogger/oauth/start', async (req, res) => {
 
 // Step 2: OAuth callback — exchange code for tokens
 router.get('/blogger/oauth/callback', async (req, res) => {
-    const { code, state, error } = req.query;
-    if (error) return res.status(400).send(`OAuth error: ${error}`);
-    if (!code || !state) return res.status(400).send('Missing code or state');
-
-    const deviceId = state.split(':').slice(1).join(':');
+    const { code, error } = req.query;
+    if (error) return res.status(400).type('text/plain').send(`OAuth error: ${error}`);
+    if (!code) return res.status(400).send('Missing code');
+    const started = finishOAuth(req, res, 'blogger');
+    if (!started) return res.status(400).send(OAUTH_STATE_INVALID);
+    const { deviceId } = started;
 
     try {
         const creds = await resolveBloggerCreds(deviceId);
@@ -491,9 +564,9 @@ router.get('/blogger/oauth/callback', async (req, res) => {
         await saveBloggerToken(deviceId);
 
         res.send(`<h2>Blogger OAuth Success!</h2>
-            <p>Device: ${deviceId}</p>
+            <p>Device: ${escapeHtml(deviceId)}</p>
             <p>Blogs found: ${blogs.items ? blogs.items.length : 0}</p>
-            <pre>${JSON.stringify(bloggerTokens.get(deviceId)?.blogs || [], null, 2)}</pre>
+            <pre>${escapeHtml(JSON.stringify(bloggerTokens.get(deviceId)?.blogs || [], null, 2))}</pre>
             <p>You can close this window.</p>`);
     } catch (err) {
         console.error('[Publisher] Blogger OAuth error:', err);
@@ -750,7 +823,7 @@ async function xApiRequest(method, path, body = null, creds = null) {
 }
 
 // POST /api/publisher/x/media/upload — Upload media for X (Twitter) via v1.1 API
-router.post('/x/media/upload', upload.single('media'), async (req, res) => {
+router.post('/x/media/upload', upload.single('media'), requireNamedDevice, async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'media file required (multipart field: media)' });
 
     // Resolve creds (vault → env → missing). deviceId may be in body or query.
@@ -990,11 +1063,18 @@ router.delete('/devto/post/:postId', express.json(), async (req, res) => {
 // ============================================
 
 // Step 1: Start OAuth — redirect user to WordPress.com consent
-router.get('/wordpress/oauth/start', (req, res) => {
+// The WordPress site is shared by the whole server, so only a site admin may link it.
+const requireSiteAdmin = (req, res, next) => {
+    if (!_requireAdmin) return res.status(503).json({ error: 'Publisher identity check is not configured' });
+    const [first, second] = _requireAdmin;
+    first(req, res, (err) => err ? next(err) : second(req, res, next));
+};
+
+router.get('/wordpress/oauth/start', requireSiteAdmin, (req, res) => {
     if (!WORDPRESS_CLIENT_ID || !WORDPRESS_CLIENT_SECRET) {
         return res.status(501).json({ error: 'WordPress OAuth not configured (need WORDPRESS_CLIENT_ID + WORDPRESS_CLIENT_SECRET)' });
     }
-    const state = crypto.randomBytes(16).toString('hex');
+    const state = startOAuth(res, 'wordpress', null);
     const params = new URLSearchParams({
         client_id: WORDPRESS_CLIENT_ID,
         redirect_uri: WORDPRESS_REDIRECT_URI,
@@ -1006,10 +1086,11 @@ router.get('/wordpress/oauth/start', (req, res) => {
 });
 
 // Step 2: OAuth callback — exchange code for token, store in DB
-router.get('/wordpress/oauth/callback', async (req, res) => {
+router.get('/wordpress/oauth/callback', requireSiteAdmin, async (req, res) => {
     const { code, error: oauthError } = req.query;
-    if (oauthError) return res.status(400).send(`OAuth error: ${oauthError}`);
+    if (oauthError) return res.status(400).type('text/plain').send(`OAuth error: ${oauthError}`);
     if (!code) return res.status(400).send('Missing authorization code');
+    if (!finishOAuth(req, res, 'wordpress')) return res.status(400).send(OAUTH_STATE_INVALID);
 
     try {
         const tokenRes = await fetch('https://public-api.wordpress.com/oauth2/token', {
@@ -1049,7 +1130,7 @@ router.get('/wordpress/oauth/callback', async (req, res) => {
         console.log(`[Publisher] WordPress OAuth success — ${sites.length} site(s), expires ${expiryDate}`);
         res.send(`<h2>WordPress OAuth Success!</h2>
             <p>Sites found: ${sites.length}</p>
-            <ul>${sites.map(s => `<li>${s.name} — ${s.url} (ID: ${s.id})</li>`).join('')}</ul>
+            <ul>${sites.map(s => `<li>${escapeHtml(s.name)} — ${escapeHtml(s.url)} (ID: ${escapeHtml(s.id)})</li>`).join('')}</ul>
             <p>Token expires: ${expiryDate}</p>
             <p>You can close this window.</p>`);
     } catch (err) {
@@ -2334,6 +2415,7 @@ router.get('/health', async (req, res) => {
 module.exports = {
     router,
     initPublisherTable,
+    setAccessChecks,
     truncateTweet,
     X_TWEET_WEIGHTED_LIMIT,
     appendReferralCTA,

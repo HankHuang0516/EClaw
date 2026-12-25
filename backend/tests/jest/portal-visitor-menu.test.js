@@ -93,12 +93,12 @@ describe('login page', () => {
     const script = html.slice(html.indexOf('const RETURN_PAGES = {'), html.indexOf('// Check URL params'));
     const run = (search, language = 'zh-TW') => {
         const banner = { textContent: '', style: { display: 'none' } };
-        const window = { location: { search } };
+        const window = { location: { search, replace: to => { window.wentTo = to; } } };
         const { i18n } = loadI18n({ language });
         vm.runInNewContext(script + '\nshowLoginReason(); redirectAfterAuth();', {
             window, i18n, URLSearchParams, localStorage: { getItem: () => null }, document: { getElementById: () => banner },
         });
-        return [banner.style.display === 'none' ? null : banner.textContent, window.location.href];
+        return [banner.style.display === 'none' ? null : banner.textContent, window.wentTo];
     };
     const from = (reason, address) => `?authReason=${reason}&return_to=${encodeURIComponent(address)}`;
 

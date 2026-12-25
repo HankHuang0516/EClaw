@@ -151,7 +151,7 @@ describe('POST /api/client/cross-speak', () => {
     it('returns 400 when targetCode is missing', async () => {
         await registerDevice('cc-notarget');
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-notarget', fromEntityId: 0, text: 'hi' });
+            .send({ deviceId: 'cc-notarget', deviceSecret: 'secret-cc-notarget', fromEntityId: 0, text: 'hi' });
         expect(res.status).toBe(400);
         expect(res.body.success).toBe(false);
     });
@@ -159,7 +159,7 @@ describe('POST /api/client/cross-speak', () => {
     it('returns 400 when text is missing', async () => {
         await registerDevice('cc-notext');
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-notext', fromEntityId: 0, targetCode: 'ABC' });
+            .send({ deviceId: 'cc-notext', deviceSecret: 'secret-cc-notext', fromEntityId: 0, targetCode: 'ABC' });
         expect(res.status).toBe(400);
         expect(res.body.success).toBe(false);
     });
@@ -167,7 +167,7 @@ describe('POST /api/client/cross-speak', () => {
     it('returns 400 when fromEntityId is missing', async () => {
         await registerDevice('cc-noeid');
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-noeid', targetCode: 'ABC', text: 'hi' });
+            .send({ deviceId: 'cc-noeid', deviceSecret: 'secret-cc-noeid', targetCode: 'ABC', text: 'hi' });
         expect(res.status).toBe(400);
         expect(res.body.success).toBe(false);
     });
@@ -175,22 +175,24 @@ describe('POST /api/client/cross-speak', () => {
     it('returns 400 for invalid fromEntityId (below -1)', async () => {
         await registerDevice('cc-badeid');
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-badeid', fromEntityId: -5, targetCode: 'ABC', text: 'hi' });
+            .send({ deviceId: 'cc-badeid', deviceSecret: 'secret-cc-badeid', fromEntityId: -5, targetCode: 'ABC', text: 'hi' });
         expect(res.status).toBe(400);
         expect(res.body.message).toMatch(/Invalid fromEntityId/i);
     });
 
-    it('returns 404 when sender device does not exist', async () => {
-        const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'nonexistent-cc', fromEntityId: 0, targetCode: 'ABC', text: 'hi' });
-        expect(res.status).toBe(404);
-        expect(res.body.message).toMatch(/Sender device not found/i);
+    it('answers an unknown sender device like a wrong secret', async () => {
+        await registerDevice('cc-known');
+        const send = (deviceId) => post('/api/client/cross-speak')
+            .send({ deviceId, deviceSecret: 'not-it', fromEntityId: 0, targetCode: 'ABC', text: 'hi' });
+        const [unknown, known] = [await send('nonexistent-cc'), await send('cc-known')];
+        expect(unknown.status).toBe(403);
+        expect([unknown.status, unknown.body]).toEqual([known.status, known.body]);
     });
 
     it('returns 400 when sender entity is not bound', async () => {
         await registerDevice('cc-unbound');
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-unbound', fromEntityId: 0, targetCode: 'ABC', text: 'hi' });
+            .send({ deviceId: 'cc-unbound', deviceSecret: 'secret-cc-unbound', fromEntityId: 0, targetCode: 'ABC', text: 'hi' });
         expect(res.status).toBe(400);
         expect(res.body.message).toMatch(/not bound/i);
     });
@@ -201,7 +203,7 @@ describe('POST /api/client/cross-speak', () => {
         expect(botSecret).toBeTruthy();
 
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-notargetpc', fromEntityId: 0, targetCode: 'MISSING_CODE', text: 'hi' });
+            .send({ deviceId: 'cc-notargetpc', deviceSecret: 'secret-cc-notargetpc', fromEntityId: 0, targetCode: 'MISSING_CODE', text: 'hi' });
         expect(res.status).toBe(404);
         expect(res.body.message).toMatch(/Target public code not found/i);
     });
@@ -210,7 +212,7 @@ describe('POST /api/client/cross-speak', () => {
         await registerDevice('cc-owner');
         // fromEntityId=-1 is owner mode — no entity needed, but target must exist
         const res = await post('/api/client/cross-speak')
-            .send({ deviceId: 'cc-owner', fromEntityId: -1, targetCode: 'SOME_CODE', text: 'hi' });
+            .send({ deviceId: 'cc-owner', deviceSecret: 'secret-cc-owner', fromEntityId: -1, targetCode: 'SOME_CODE', text: 'hi' });
         // Should reach target resolution (404) not entity validation
         expect(res.status).toBe(404);
         expect(res.body.message).toMatch(/Target public code not found/i);
