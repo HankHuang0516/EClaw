@@ -3,6 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { Card, Text, Button, useTheme } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
+import { accentText } from '../constants/colors';
 
 interface BindingCodeCardProps {
   code: string;
@@ -53,7 +54,7 @@ export default function BindingCodeCard({
 
         <View style={styles.warningBanner}>
           <Text style={styles.warningIcon}>⚠️</Text>
-          <Text variant="bodySmall" style={styles.warningText}>
+          <Text variant="bodySmall" style={[styles.warningText, { color: accentText(theme.dark).amber }]}>
             {t('home.channel_bind_warning')}
           </Text>
         </View>
@@ -103,7 +104,6 @@ const styles = StyleSheet.create({
   },
   warningText: {
     flex: 1,
-    color: '#E0C050',
     lineHeight: 18,
   },
   buttons: {

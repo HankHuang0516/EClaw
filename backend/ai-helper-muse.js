@@ -18,8 +18,9 @@
 //   GET  /api/ai-helper/muse/stats?days=7         administrator session only; counts and waiting times, no text
 //
 // Settings: AI_HELPER_MUSE = off (default) | admin (only administrators and ADMIN_DEVICE_IDS) | on
-//   the agent's credential, one of: AI_HELPER_MUSE_KEY_SHA256 (hash of a key made for this queue only) or
-//   AI_HELPER_MUSE_AGENT (one hub agent, let in with the passcode it already has; meant for the admin stage)
+//   AI_HELPER_MUSE_AGENTS = the hub agents let in, e.g. muse-7,muse-8, each with the hub passcode it already has. There
+//   is no other credential. An agent taken off this list or put on AIHANKAPPS_HUB_MAILBOX_DISABLED, and any passcode of
+//   an earlier AIHANKAPPS_HUB_MAILBOX_VERSION, is refused from the moment the server runs with the new value.
 //   AI_HELPER_FALLBACK = off to stop using the proxy; AI_HELPER_DAILY_PER_USER (20); AI_HELPER_DAILY_TOTAL (200)
 const crypto = require('crypto');
 const express = require('express');
@@ -66,18 +67,20 @@ function modeOf(env = process.env) {
     const mode = String(env.AI_HELPER_MUSE || '').trim().toLowerCase();
     return mode === 'on' || mode === 'admin' ? mode : 'off';
 }
-/** Switched on and an agent is set up: only then does any question go to it. */
-const isActive = (env = process.env) => modeOf(env) !== 'off' &&
-    !!(String(env.AI_HELPER_MUSE_KEY_SHA256 || '').trim() || String(env.AI_HELPER_MUSE_AGENT || '').trim());
-/** Whether a Bearer token is the answering agent's. Anything missing or malformed closes the entry. */
+/** The agents let in: listed, a muse, and not disabled in the hub. */
+function agentsOf(env = process.env) {
+    const listed = String(env.AI_HELPER_MUSE_AGENTS || '').split(',').map(id => id.trim()), disabled = mailbox.disabledOf(env);
+    return mailbox.MUSE_IDS.filter(id => listed.includes(id) && !disabled.has(id));
+}
+/** Switched on and an agent is let in: only then does any question go to it. */
+const isActive = (env = process.env) => modeOf(env) !== 'off' && agentsOf(env).length > 0;
+/** Whether a Bearer token is the hub passcode of an agent let in. Anything missing or malformed closes the entry. */
 function isAgent(token, env = process.env) {
     if (typeof token !== 'string' || token.length < 32 || token.length > 512) return false;
-    const hash = String(env.AI_HELPER_MUSE_KEY_SHA256 || '').trim().toLowerCase();
-    if (hash) return /^[0-9a-f]{64}$/.test(hash) && crypto.timingSafeEqual(sha(token), Buffer.from(hash, 'hex'));
-    const agent = String(env.AI_HELPER_MUSE_AGENT || '').trim();
-    if (!mailbox.MUSE_IDS.includes(agent) || mailbox.disabledOf(env).has(agent)) return false;
-    const expected = mailbox.passcode(env.JWT_SECRET, agent, mailbox.versionOf(env));
-    return !!expected && same(token, expected);
+    return agentsOf(env).some(id => {
+        const expected = mailbox.passcode(env.JWT_SECRET, id, mailbox.versionOf(env));
+        return !!expected && same(token, expected);
+    });
 }
 
 /**
@@ -361,4 +364,4 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
 
     return { router, stats, eligible, refuse, enqueue, nudge, tick, start, mode };
 };
-Object.assign(module.exports, { modeOf, isActive, isAgent, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });
+Object.assign(module.exports, { modeOf, isActive, agentsOf, isAgent, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });

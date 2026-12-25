@@ -15,7 +15,6 @@ export interface Entity {
   // Fields for Android-parity entity card display
   xp?: number;
   level?: number;
-  xpForNextLevel?: number;
   channelBound?: boolean;
   messageTime?: number; // timestamp ms of last message
   // True while the backend passive health-check/repair runs for this entity

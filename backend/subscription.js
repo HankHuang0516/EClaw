@@ -11,7 +11,7 @@ const { tappayPayment } = require('./payment-formality');
  * GET  /status         - Get subscription status
  * POST /tappay/pay     - Process TapPay payment
  * POST /cancel         - Cancel subscription
- * POST /verify-google  - Verify Google Play purchase (from Android APP)
+ * POST /verify-google  - Report the plan a device already has (from Android APP)
  */
 
 const express = require('express');
@@ -343,10 +343,12 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
 
     // ============================================
     // POST /verify-google (from Android APP)
+    // Reports the plan this device already has. It never starts or extends one:
+    // paid plans are being retired, and a call from the app is not proof of payment.
     // ============================================
     router.post('/verify-google', async (req, res) => {
         try {
-            const { deviceId, deviceSecret, purchaseToken: _purchaseToken, productId: _productId } = req.body;
+            const { deviceId, deviceSecret } = req.body;
 
             if (!deviceId || !deviceSecret) {
                 return res.status(400).json({ success: false, error: 'Missing credentials' });
@@ -358,36 +360,23 @@ module.exports = function (devices, authMiddleware, _unused, serverLog) {
                 return res.status(401).json({ success: false, error: 'Invalid credentials' });
             }
 
-            // Mark device as premium in memory
-            device.isPremium = true;
-            // Dynamic entity system: no slot expansion needed (auto-expands on bind)
-
-            // Check if there's a user account linked to this device
-            const userResult = await pool.query(
-                'SELECT id FROM user_accounts WHERE device_id = $1',
-                [deviceId]
-            );
-
-            if (userResult.rows.length > 0) {
-                const expiresAt = Date.now() + SUBSCRIPTION_PERIOD_MS;
-                await pool.query(
-                    `UPDATE user_accounts SET
-                        subscription_status = 'premium',
-                        subscription_provider = 'google_play',
-                        subscription_expires_at = $1,
-                        updated_at = NOW()
-                     WHERE device_id = $2`,
-                    [expiresAt, deviceId]
+            let isPremium = !!device.isPremium;
+            if (!isPremium) {
+                const result = await pool.query(
+                    `SELECT 1 FROM user_accounts WHERE device_id = $1 AND subscription_status = 'premium'
+                     AND (subscription_expires_at IS NULL OR subscription_expires_at > $2)`,
+                    [deviceId, Date.now()]
                 );
+                isPremium = result.rows.length > 0;
             }
 
-            if (process.env.DEBUG === 'true') console.log(`[Subscription] Google Play premium verified for device ${deviceId}`);
-            if (serverLog) serverLog('info', 'payment', `[Subscription] Google Play premium verified for device ${deviceId}`, { deviceId });
-
-            res.json({ success: true, message: 'Premium status synced' });
+            if (!isPremium) {
+                return res.status(410).json({ success: false, error: 'Paid plans are not available', code: 'paid_plans_unavailable' });
+            }
+            res.json({ success: true, message: 'Premium status unchanged' });
         } catch (error) {
-            console.error('[Subscription] Google verify error:', error);
-            res.status(500).json({ success: false, error: 'Verification failed' });
+            console.error('[Subscription] Google sync error:', error);
+            res.status(500).json({ success: false, error: 'Status check failed' });
         }
     });
 
