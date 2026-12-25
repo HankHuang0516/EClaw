@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { createHash } = require('crypto');
-const { questionPool, makeRound, starsFor, validCur, makeChoices } = require('../../public/AiHankApps/ten-lab/ten-lab.js');
+const { questionPool, makeRound, starsFor, validCur, makeChoices, answerOf, targetOf } = require('../../public/AiHankApps/ten-lab/ten-lab.js');
 const { openTab } = require('./helpers/mini-dom');
 const dir = path.join(__dirname, '../../public/AiHankApps/ten-lab');
 
@@ -77,7 +77,7 @@ describe('ten-lab #912', () => {
     expect(js).toContain('先把十格框湊滿，還差');
     expect(js).toContain('十棒飛到十位。');
     expect(js).toContain('分成');
-    expect(js).not.toMatch(/記得進位喔|飛到十位囉|拆/);
+    expect(js).not.toMatch(/記得進位喔|飛到十位囉/);
   });
   test('portfolio catalog has ten-lab entry', () => {
     const cat = JSON.parse(fs.readFileSync(path.join(dir, '../app-catalog.json'), 'utf8'));
@@ -118,7 +118,7 @@ describe('ten-lab #912', () => {
     expect(js).toMatch(/addEventListener\('pointerdown'/);
     // split at hint step 2, sum after carry
     expect(js).toContain('split-${a}-${b}');
-    expect(js.indexOf("say('carry'")).toBeLessThan(js.indexOf('say(`sum-${total}`'));
+    expect(js.indexOf("say('carry'")).toBeLessThan(js.indexOf('sumId(total)'));
     // every fixed line id is actually played somewhere
     const m = JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8'));
     for (const l of m.lines) {
@@ -137,6 +137,7 @@ describe('ten-lab 返回與進度', () => {
   let clock = 1.7e12;
   const visit = tab => tab.load(code, (document, El) => {
     for (const n of [1, 2]) { const b = new El('button'); b.className = 'level'; b.dataset.level = String(n); document.append(b); }
+    for (const o of ['add', 'sub']) { const b = new El('button'); b.className = 'op'; b.dataset.op = o; document.append(b); }
     ['game', 'result', 'parent'].forEach(id => { document.getElementById(id).hidden = true; });
   });
   const start = () => { clock += 1e6; return visit(openTab({ ids, now: () => clock })); };
@@ -167,7 +168,7 @@ describe('ten-lab 返回與進度', () => {
     tab.back();
     expect(tab.left).toBe(false); expect(screen(tab)).toBe('home');
     expect(tab.get('resumeBtn').hidden).toBe(false);
-    expect(tab.get('resumeBtn').textContent).toMatch(/^繼續玩（一年級第 \d+ 題）$/);
+    expect(tab.get('resumeBtn').textContent).toMatch(/^繼續玩（加法一年級第 \d+ 題）$/);
     tab.get('resumeBtn').click();
     expect(screen(tab)).toBe('game'); expect(seen(tab)).toEqual(before);
     expect(tab.get('frame').querySelectorAll('.placed')).toHaveLength(1);
@@ -393,7 +394,120 @@ describe('ten-lab 返回與進度', () => {
     for (const bad of [null, {}, { ...ok, idx: 1 }, { ...ok, placed: 3 }, { ...ok, round: [{ a: 1, b: 1 }] }, { ...ok, level: 3 }, { ...ok, mode: 'challenge', left: 0 }, { ...ok, right: -1 }, { ...ok, solved: undefined },
       { ...ok, answered: true }, { ...asking, choices: [15, 14, 12] }, { ...asking, choices: [13, 13, 12] }, { ...asking, choices: [] }, { ...asking, wrong: [13] }, { ...asking, wrong: [99] }, { ...asking, wrong: null }]) expect(validCur(bad)).toBeNull();
   });
+  test('#1072 減法流程：切換列選減法、點走圓點、三選一、下一題；回加法照舊', () => {
+    const tab = start();
+    tab.document.querySelectorAll('.op')[1].click(); settle(tab);
+    expect(text(tab, 'homeSub')).toContain('拆出');
+    expect(text(tab, 'demoEq')).toBe('13 − 5 = 10 − 5 + 3 = 8');
+    expect(text(tab, 'lv1Ex')).toBe('13−5'); expect(text(tab, 'lv2Ex')).toBe('32−5');
+    tab.get('startBtn').click(); settle(tab);
+    const m = text(tab, 'equation').match(/^(\d+) − (\d+) = \?$/); expect(m).toBeTruthy();
+    const a = +m[1], b = +m[2];
+    expect(tab.get('frame').querySelectorAll('.blue')).toHaveLength(10);
+    expect(tab.get('tray').children).toHaveLength(a % 10);
+    expect(text(tab, 'bubble')).toBe(`先拆出 10，點走 ${b} 個圓點！`);
+    const dots = tab.get('frame').querySelectorAll('.blue');
+    dots[0].click(); settle(tab);
+    expect(dots[0].classList.contains('removed')).toBe(true);
+    dots[0].click(); settle(tab); // 點回來取消拿走
+    expect(dots[0].classList.contains('removed')).toBe(false);
+    for (let i = 0; i < b; i++) dots[i].click();
+    settle(tab); clock += 1000;
+    expect(tab.get('doneView').hidden).toBe(false);
+    expect(text(tab, 'doneTitle')).toBe('破十成功！');
+    expect(text(tab, 'doneEq')).toBe(`${a} − ${b} = ?`);
+    expect(text(tab, 'askText')).toBe('剩下多少？選一個答案。');
+    const wrongBtn = tab.get('choices').children.find(x => +x.textContent !== a - b);
+    wrongBtn.click(); settle(tab); clock += 1000;
+    expect(wrongBtn.disabled).toBe(true);
+    tab.get('choices').children.find(x => +x.textContent === a - b).click(); settle(tab); clock += 1000;
+    expect(text(tab, 'doneEq')).toContain(`= ${a - b}`);
+    expect(tab.get('nextBtn').hidden).toBe(false);
+    tab.get('nextBtn').click(); clock += 1000;
+    expect(text(tab, 'equation')).toMatch(/−/);
+    tab.back(); expect(screen(tab)).toBe('home');
+    expect(tab.get('resumeBtn').textContent).toMatch(/^繼續玩（減法一年級第 2 題）$/);
+    tab.document.querySelectorAll('.op')[0].click(); settle(tab);
+    expect(text(tab, 'demoEq')).toBe('8 + 5 = 10 + 3 = 13');
+  });
+  test('#1072 Mac: 324 題逐題「10−b＋畫面上寫的再加幾」＝答案（公式卡＋提示泡泡＋配音清單）', () => {
+    const cn = n => n < 10 ? '一二三四五六七八九'[n - 1] : (n < 20 ? '十' : '一二三四五六七八九'[Math.floor(n / 10) - 1] + '十') + (n % 10 ? '一二三四五六七八九'[n % 10 - 1] : '');
+    const voice = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'voice-missing-subtraction.json'), 'utf8')).lines.map(l => [l.id, l.text]));
+    let checked = 0;
+    for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
+      const cur = { mode: 'round', level, op: 'sub', round: [{ a, b }], idx: 0, placed: 0, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0 };
+      const tab = visit(openTab({ ids, now: () => clock, stored: { 'ten-lab-v1': JSON.stringify({ cur }) } }));
+      tab.get('resumeBtn').click(); settle(tab);
+      const shown = +text(tab, 'formulaSub').match(/再加 (\d+)$/)[1];
+      expect(10 - b + shown).toBe(a - b); // 舊寫法再加個位：二年級會少算十位而失敗
+      hint(tab, 2); settle(tab);
+      expect(text(tab, 'bubble')).toBe(`${a} 減 ${b}，先拆出 10，從 10 裡拿走 ${b}，再加 ${a - 10}。`);
+      expect(voice.get(`sub-split-${a}-${b}`)).toContain(`再加${cn(a - 10)}。`);
+      checked++;
+    }
+    expect(checked).toBe(324);
+    for (let b = 2; b <= 9; b++) expect(voice.get(`sub-done-${b}`)).toMatch(/^拿完了！/);
+    expect(code).not.toContain('拿走完了');
+  });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1225d"'); expect(html).toContain('ten-lab.css?v=1225d"');
+    expect(html).toContain('ten-lab.js?v=1226b"'); expect(html).toContain('ten-lab.css?v=1226b"');
+  });
+});
+
+describe('ten-lab #1072 減法破十', () => {
+  test('題庫：一年級十幾減一位退位 36 題、二年級兩位數減一位退位 288 題，答案不為負', () => {
+    expect(questionPool(1, 'sub')).toHaveLength(36);
+    expect(questionPool(2, 'sub')).toHaveLength(288);
+    for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
+      expect(a % 10).toBeGreaterThanOrEqual(1); expect(a % 10).toBeLessThan(b); // 個位不夠減才拆十
+      expect(answerOf(a, b, 'sub')).toBeGreaterThan(0);
+      expect(targetOf(a, b, 'sub')).toBe(b);
+      if (level === 1) { expect(a).toBeGreaterThanOrEqual(11); expect(a).toBeLessThanOrEqual(18); }
+      else { expect(a).toBeGreaterThanOrEqual(21); expect(a).toBeLessThanOrEqual(98); }
+    }
+    expect(questionPool(1, 'sub')).toContainEqual({ a: 13, b: 5 });
+    expect(questionPool(2, 'sub')).toContainEqual({ a: 32, b: 5 });
+  });
+  test('減法一輪 10 題不重複、相鄰要拿走的顆數不同；三選項只有一個對', () => {
+    let seed = 7; const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    for (const level of [1, 2]) {
+      const r = makeRound(level, rng, 'sub');
+      expect(r).toHaveLength(10);
+      expect(new Set(r.map(q => q.a + '-' + q.b)).size).toBe(10);
+      for (let i = 1; i < r.length; i++) expect(r[i].b).not.toBe(r[i - 1].b);
+      for (const { a, b } of questionPool(level, 'sub')) for (let k = 0; k < 4; k++) {
+        const c = makeChoices(a, b, undefined, 'sub');
+        expect(new Set(c).size).toBe(3);
+        expect(c.filter(n => n === a - b)).toHaveLength(1);
+        for (const n of c) { expect(n).toBeGreaterThan(0); expect(n).toBeLessThan(100); }
+      }
+    }
+  });
+  test('減法缺錄音清單全數列出交 Mac，檔案還沒上、不用裝置語音', () => {
+    const m = JSON.parse(fs.readFileSync(path.join(dir, 'voice-missing-subtraction.json'), 'utf8'));
+    const ids = new Set(m.lines.map(l => l.id));
+    expect(m.count).toBe(m.lines.length); expect(ids.size).toBe(m.lines.length);
+    for (const id of ['op-add', 'op-sub', 'sub-level1', 'sub-level2', 'sub-ask', 'sub-wrong', 'sub-hint']) expect(ids.has(id)).toBe(true);
+    for (let n = 1; n <= 8; n++) expect(ids.has(`sub-need-${n}`)).toBe(true);
+    for (let b = 2; b <= 9; b++) expect(ids.has(`sub-done-${b}`)).toBe(true);
+    for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
+      expect(ids.has(`sub-q-${a}-${b}`)).toBe(true);
+      expect(ids.has(`sub-split-${a}-${b}`)).toBe(true);
+      const ans = a - b;
+      if (!(ans >= 11 && ans % 10 >= 1 && ans % 10 <= 8)) expect(ids.has(`sub-sum-${ans}`)).toBe(true);
+    }
+    for (const l of m.lines) expect(fs.existsSync(path.join(dir, l.file))).toBe(false);
+    const js = fs.readFileSync(path.join(dir, 'ten-lab.js'), 'utf8');
+    expect(js).not.toMatch(/speechSynthesis/);
+    expect(js).toContain('先拆出 10，點走');
+  });
+  test('存檔：減法半輪可接、舊加法存檔照舊、壞的 op 不接', () => {
+    const ok = { mode: 'round', level: 1, op: 'sub', round: [{ a: 13, b: 5 }], idx: 0, placed: 2, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0 };
+    expect(validCur(ok)).toBe(ok);
+    expect(validCur({ ...ok, placed: 5, choices: [8, 7, 18], wrong: [18] })).toBeTruthy();
+    expect(validCur({ ...ok, placed: 6 })).toBeNull();
+    expect(validCur({ ...ok, op: 'mul' })).toBeNull();
+    const { op, ...old } = { ...ok, round: [{ a: 8, b: 5 }], placed: 1 };
+    expect(validCur(old)).toBe(old);
   });
 });
