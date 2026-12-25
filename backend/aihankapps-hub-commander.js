@@ -120,6 +120,11 @@ const USAGE_MAX_AGE_MS = 2 * 3600000; // a snapshot older than this is unreadabl
 const KIDS_BRANCH = Object.assign(Object.create(null), { chinesewords: 'art/b-impl', bpmf: 'bpmf/main' });
 const OUTPUT_MAX = 4000;
 const MERGE_REPOS = ['HankHuang0516/EClaw', 'HankHuang0516/chinesewords-web', 'HankHuang0516/qa-playbook'];
+// 12/25 急件 4750（wishlist-app#583）：只有 assets.decode 多收 Wishlist 的圖檔資料夾；合併、更新分支照舊不收
+const DECODE_ONLY_PREFIX = Object.assign(Object.create(null), {
+    'HankHuang0516/wishlist-app': /^client\/public\/[A-Za-z0-9_./@+-]{0,200}$/,
+});
+const DECODE_REPOS = [...MERGE_REPOS, ...Object.keys(DECODE_ONLY_PREFIX)];
 
 const errors = new Map(Object.entries({
     COMMANDER_UNAUTHORIZED: 401, COMMANDER_FORBIDDEN: 403, COMMANDER_NOT_FOUND: 404,
@@ -428,9 +433,9 @@ const VERBS = Object.assign(Object.create(null), {
         if (args.all !== undefined && typeof args.all !== 'boolean') {
             fieldFail('all', 'wrong_type', { actualType: typeof args.all, example: { all: true } });
         }
-        if (!MERGE_REPOS.includes(args.repo)) {
+        if (!DECODE_REPOS.includes(args.repo)) {
             fieldFail('repo', args.repo == null ? 'missing_field' : 'invalid_value',
-                { allowedValues: MERGE_REPOS, example: { repo: MERGE_REPOS[1] } });
+                { allowedValues: DECODE_REPOS, example: { repo: MERGE_REPOS[1] } });
         }
         if (!Number.isSafeInteger(args.number) || args.number < 1) {
             fieldFail('number', args.number == null ? 'missing_field' : 'wrong_type',
@@ -441,10 +446,10 @@ const VERBS = Object.assign(Object.create(null), {
                 { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
         }
         // 12/24 急件 4537：EClaw 的作品集、介紹頁圖片在 backend/public/AiHankApps/ 底下；其他後端路徑照舊不收
-        const prefixRe = /^(public|docs|assets|src\/assets|backend\/public\/AiHankApps)\/[A-Za-z0-9_./@+-]{0,200}$/;
+        const prefixRe = DECODE_ONLY_PREFIX[args.repo] || /^(public|docs|assets|src\/assets|backend\/public\/AiHankApps)\/[A-Za-z0-9_./@+-]{0,200}$/;
         if (typeof args.prefix !== 'string' || !prefixRe.test(args.prefix) || /(^|\/)\.\.?(\/|$)/.test(args.prefix)) {
             fieldFail('prefix', args.prefix == null ? 'missing_field' : 'invalid_value',
-                { pattern: prefixRe.source, example: { prefix: 'public/art/nani-g1-a-l01/' } });
+                { pattern: prefixRe.source, example: { prefix: DECODE_ONLY_PREFIX[args.repo] ? 'client/public/features/' : 'public/art/nani-g1-a-l01/' } });
         }
         if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) {
             fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });
