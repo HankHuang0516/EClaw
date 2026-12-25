@@ -46,6 +46,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { visitorOf, visitorCounts } = require('./lib/visitor-address');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -67,6 +68,7 @@ const hubDecisions = require('./aihankapps-hub-decisions');
 const hubCommander = require('./aihankapps-hub-commander');
 const hubRelay = require('./aihankapps-hub-relay');
 const hubFeedbackInbox = require('./aihankapps-hub-feedback-inbox');
+const hubSupportMail = require('./aihankapps-hub-support-mail');
 const hubSecrets = require('./aihankapps-hub-secrets');
 const hubPasscodeLogin = require('./aihankapps-hub-passcode-login');
 const strayMapReview = require('./aihankapps-hub-stray-map-review');
@@ -780,7 +782,7 @@ const rates = new Map();
 function limited(req) {
     const now = Date.now();
     if (rates.size >= 5000) for (const [key, value] of rates) if (value.until <= now) rates.delete(key);
-    const key = crypto.createHash('sha256').update(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').digest('hex');
+    const key = crypto.createHash('sha256').update(visitorOf(req)).digest('hex');
     let rate = rates.get(key);
     if (!rate || rate.until <= now) {
         if (rates.size >= 5000 && !rate) return true;
@@ -993,20 +995,23 @@ function createRouters(options) {
     hubFeedbackInbox.mount(api, { getPool, readOnly, isReady, secret: options.mailboxSecret || options.strayMapSigningSecret,
         sessionIdentity: req => passcodeLogin.identityOf(req), isAdmin: hubAdmin, getHolder: () => hubCommander.currentHolder(getPool()),
         env: options.gatewayEnv, fetchImpl: options.fetchWishlistGateway, now: options.now });
+    // 客服信箱: POST /support-mail takes the mail program's signed copy of a message, keeps the masked text only, and the
+    // inbox above lists it as `supportMail`. The signature is the only credential; see aihankapps-hub-support-mail.js.
+    hubSupportMail.mount(api, { getPool, isReady, env: options.gatewayEnv, now: options.now });
     // Hank 存在後台的值 (2026-12-24): GET/HEAD /secrets[/<name>] answers this service's `hank_muse_*` variables to a hub
     // passcode (not duet-ro, not the browser session). Read-only, nothing else in the environment is reachable; see
     // aihankapps-hub-secrets.js.
     hubSecrets.mount(api, { secret: options.mailboxSecret || options.strayMapSigningSecret, env: options.secretsEnv, now: options.now });
     // 看板 #384：兩款兒童 App 家長頁意見回饋公開收件（免登入；同源 Origin、頻率限制、
     // 長度/分類白名單/蜜罐/去重在 hubInbox.submitParentFeedback）。掛在 sameOriginApi/adminOnly 之前。
-    const feedbackRates = new Map();
+    const feedbackRates = visitorCounts((rate, at) => rate.until <= at);
     api.post('/feedback', express.json({ limit: '8kb' }), async (req, res) => {
         if (!['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || '')
             && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.get('origin') || '')) {
             return res.status(403).json({ success: false, error: 'Same-origin access required' });
         }
         const now = Date.now();
-        const key = crypto.createHash('sha256').update(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown').digest('hex');
+        const key = crypto.createHash('sha256').update(visitorOf(req)).digest('hex');
         const rate = feedbackRates.get(key);
         if (!rate || rate.until <= now) feedbackRates.set(key, { count: 1, until: now + 60000 });
         else if (++rate.count > 5) return res.status(429).set('Retry-After', '60').json({ success: false, error: 'FEEDBACK_RATE' });

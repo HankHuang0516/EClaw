@@ -1,4 +1,5 @@
 const safeEqual = require('./safe-equal');
+const { PREVIOUS_KEY_MS, sha256, previousKeyUntil, callbackUsesCurrentKey, botsOf, botsWaiting } = require('./lib/channel-key');
 const mentionParser = require('./mention-parser');
 const bcrypt = require('bcrypt');
 
@@ -157,6 +158,32 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         return saved;
     }
 
+    // After a key change each bot gets a new secret, once: when it binds with the new
+    // key and pushes go to a callback that key registered (or nowhere). It receives the
+    // secret in the reply. If storing fails, the secret stays and the next bind tries
+    // again. The other bots of the account keep theirs until they bind themselves.
+    const renewals = new Map();
+    async function renewBotSecret(account, entityId, entity) {
+        if (renewals.has(entity)) return renewals.get(entity);
+        if (hasEarlierCallback(account) || !botsWaiting(account, { [entityId]: entity }).length) return;
+        const earlier = entity.botSecret;
+        const secret = generateBotSecret();
+        const renewal = db.renewChannelBotSecret(account, entityId, { earlier: sha256(earlier), secret })
+            .then(async (renewed) => {
+                // Unbound in the meantime: that bot is gone, and so is its secret
+                if (!renewed || entity.botSecret !== earlier) return;
+                entity.botSecret = secret;
+                await persistChannelState(account.device_id, 'bot secret renewal');
+                serverLog('info', 'channel', `Channel account ${account.id}: bot secret renewed`, { deviceId: account.device_id, entityId });
+            })
+            .catch((err) => console.error('[Channel] Renewing a bot secret failed:', err.message))
+            .finally(() => renewals.delete(entity));
+        renewals.set(entity, renewal);
+        return renewal;
+    }
+    /** Pushes still go to a callback that an earlier key registered. */
+    const hasEarlierCallback = (account) => !!account.callback_url && !callbackUsesCurrentKey(account);
+
     // Late-bound org chart forward hook (set after orgChartForward defined in index.js)
     let orgChartForwardFn = null;
     function setOrgChartForward(fn) { orgChartForwardFn = fn; }
@@ -220,7 +247,13 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             return null;
         }
 
+        noteKeyUse(account);
         return account;
+    }
+    /** Remembers, once per key change, that something already has the new key. */
+    function noteKeyUse(account) {
+        if (!account.bot_secrets_to_renew || account.key_used_at) return;
+        db.markChannelKeyUsed(account).catch((err) => console.error('[Channel] Marking the key as used failed:', err.message));
     }
 
     // ============================================
@@ -241,7 +274,9 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                     has_callback: !!a.callback_url,
                     e2ee_capable: !!a.e2ee_capable,
                     status: a.status,
-                    created_at: a.created_at
+                    created_at: a.created_at,
+                    previous_key_until: previousKeyUntil(a),
+                    bots_waiting: botsWaiting(a, devices[deviceId]?.entities)
                 }))
             });
         } catch (err) {
@@ -336,6 +371,84 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             res.json({ success: true });
         } catch (err) {
             console.error('[Channel] Delete account error:', err.message);
+            res.status(500).json({ success: false, message: 'Internal error' });
+        }
+    });
+
+    // ============================================
+    // POST /account/:id/change-key — a new key for the same account. Its callback
+    // and bound entities (and their bot secrets) stay. The previous key may still
+    // send messages for PREVIOUS_KEY_MS, unless keepPrevious is false.
+    // DELETE /account/:id/previous-key — stop that previous key now.
+    // ============================================
+    function sessionAccount(req, res) {
+        const deviceId = sessionDevice(req, res, req.body?.deviceId);
+        if (!deviceId) return null;
+        if (!/^\d{1,9}$/.test(req.params.id)) {
+            res.status(400).json({ success: false, message: 'valid account id required' });
+            return null;
+        }
+        return { deviceId, accountId: Number(req.params.id) };
+    }
+
+    router.post('/account/:id/change-key', authMiddleware, async (req, res) => {
+        try {
+            const target = sessionAccount(req, res);
+            if (!target) return;
+            const { deviceId, accountId } = target;
+            const account = await db.getChannelAccountById(accountId);
+            if (!account || account.device_id !== deviceId) {
+                return res.status(404).json({ success: false, message: 'Channel account not found' });
+            }
+            const botSecrets = async () => {
+                await Promise.all(renewals.values());
+                return botsOf(account, devices[deviceId]?.entities).map(([, entity]) => sha256(entity.botSecret));
+            };
+            const before = await botSecrets();
+            const changed = await db.changeChannelAccountKey(accountId, deviceId, {
+                botSecrets: before,
+                apiKey: 'eck_' + crypto.randomBytes(32).toString('hex'),
+                apiSecret: 'ecs_' + crypto.randomBytes(32).toString('hex'),
+                previousKeyUntil: req.body?.keepPrevious === false ? null : Date.now() + PREVIOUS_KEY_MS,
+            });
+            if (!changed) {
+                return res.status(409).json({
+                    success: false,
+                    error: 'previous_key_active',
+                    message: 'The key was changed a moment ago and the previous one still works. Stop the previous key first.'
+                });
+            }
+            // A bot that bound with the previous key just now belongs in the list too. Nobody has the new key yet.
+            const after = await botSecrets();
+            if (after.join() !== before.join()) await db.setChannelBotSecretsToRenew(changed, after);
+            serverLog('info', 'channel', `Channel account ${accountId} key changed`, { deviceId });
+            io.to(deviceId).emit('channelAccountsUpdated');
+            res.json({
+                success: true,
+                id: accountId,
+                channel_api_key: changed.channel_api_key,
+                channel_api_secret: changed.channel_api_secret,
+                previous_key_until: previousKeyUntil(changed)
+            });
+        } catch (err) {
+            console.error('[Channel] Change key error:', err.message);
+            res.status(500).json({ success: false, message: 'Internal error' });
+        }
+    });
+
+    router.delete('/account/:id/previous-key', authMiddleware, async (req, res) => {
+        try {
+            const target = sessionAccount(req, res);
+            if (!target) return;
+            const { deviceId, accountId } = target;
+            if (!await db.endPreviousChannelKey(accountId, deviceId)) {
+                return res.status(404).json({ success: false, message: 'Channel account not found' });
+            }
+            serverLog('info', 'channel', `Channel account ${accountId} previous key stopped`, { deviceId });
+            io.to(deviceId).emit('channelAccountsUpdated');
+            res.json({ success: true });
+        } catch (err) {
+            console.error('[Channel] Stop previous key error:', err.message);
             res.status(500).json({ success: false, message: 'Internal error' });
         }
     });
@@ -481,8 +594,8 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                     });
                 }
                 healed = result.healed;
-            } else {
-                await db.updateChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null);
+            } else if (await db.updateChannelCallback(account.channel_api_key, callback_url, callback_token || null, callback_username || null, callback_password || null) === false) {
+                return res.status(500).json({ success: false, message: 'Callback was not saved. Check the channel_api_key and register again.' });
             }
 
             // E2EE awareness (Issue #212): persist channel encryption capability
@@ -666,6 +779,10 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             if (entity.isBound && entity.bindingType === 'channel') {
                 if (entity.channelAccountId === account.id) {
                     // Same plugin — return existing credentials (idempotent)
+                    await renewBotSecret(account, eId, entity);
+                    if (device.entities[eId] !== entity || !entity.isBound || entity.channelAccountId !== account.id) {
+                        return res.status(409).json({ success: false, message: 'Entity was unbound in the meantime. Bind it again' });
+                    }
                     if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] entity ${eId} already bound to this account (idempotent), reconnecting`, { deviceId, entityId: eId });
                     return res.json({
                         success: true,
@@ -695,7 +812,12 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 });
             }
 
-            // Bind the entity
+            // A new bot's secret must not reach a callback from before the key change
+            if (hasEarlierCallback(account)) {
+                return res.status(409).json({ success: false, message: 'Register the callback with this channel_api_key first' });
+            }
+
+            // Bind the entity (nothing may wait between choosing the slot and here)
             if (process.env.DEBUG === 'true') serverLog('info', 'bind', `[BIND] binding entity ${eId} via channel, name="${name || ''}"`, { deviceId, entityId: eId });
             const botSecret = generateBotSecret();
             const publicCode = generatePublicCode();
@@ -811,10 +933,14 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             }
 
             // Verify channel API key exists
-            const account = await db.getChannelAccountByKey(channel_api_key);
+            const current = await db.getChannelAccountByKey(channel_api_key);
+            const account = current || await db.getChannelAccountByPreviousKey(channel_api_key);
             if (!account) {
                 return res.status(403).json({ success: false, message: 'Invalid channel API key' });
             }
+            // Tells the owner that something still has to switch to the new key.
+            if (!current) serverLog('warn', 'channel', `Channel account ${account.id} previous key used`, { deviceId: account.device_id });
+            else noteKeyUse(account);
 
             // Validate optional rich card payload (backward compatible — card is always optional)
             // Mirrors the validation in POST /api/transform so both bot-auth paths behave identically.
@@ -1529,6 +1655,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             });
 
             if (response.ok) {
+                response.body?.cancel().catch(() => {}); // nobody reads it; the connection is free again
                 recordChannelPushResult(backpressureTarget, { success: true });
                 serverLog('info', 'channel', `Callback push OK for Entity ${entityId}`, { deviceId, entityId });
                 recordDeliveryReceipt({

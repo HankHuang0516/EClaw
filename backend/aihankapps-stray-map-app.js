@@ -13,6 +13,7 @@
 // The photo is then turned into a plain JPEG and sent to the App API exactly as the App sends a photo, so it is
 // stored privately on Flickr and shown publicly only after it has been reviewed.
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const http = require('node:http');
 const https = require('node:https');
 const dns = require('node:dns');
@@ -243,7 +244,7 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
         return next();
     });
     if (visitorPerMinute > 0) {
-        const key = req => (DEVICE.test(req.get('x-device-id') || '') ? `d:${req.get('x-device-id').toLowerCase()}` : `i:${req.ip}`);
+        const key = req => (DEVICE.test(req.get('x-device-id') || '') ? `d:${req.get('x-device-id').toLowerCase()}` : `i:${visitorOf(req)}`);
         const limit = (perMinute, name) => rateLimit({ windowMs: 60000, limit: perMinute, keyGenerator: key, standardHeaders: 'draft-7', legacyHeaders: false,
             validate: false, handler: (_req, res) => res.status(429).json({ error: 'too_many_requests', retryAfterSeconds: 60, limit: name }) });
         const reads = limit(visitorPerMinute * 2, 'read'), writes = limit(visitorPerMinute, 'write');

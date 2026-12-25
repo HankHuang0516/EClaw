@@ -15,6 +15,7 @@
  * Roadmap:    /portal/roadmap.html */
 
 const express = require('express');
+const { visitorOf, visitorCounts } = require('./lib/visitor-address');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const fs = require('fs');
@@ -2102,12 +2103,12 @@ module.exports = function arenaFactory({ serverLog, io, devices, saveDeviceData 
     const safeEqual = require('./safe-equal');
 
     // Per-IP cooldown: 1 exam per 5 minutes
-    const examCooldownMap = new Map(); // ip → last exam timestamp
     const COOLDOWN_MS = 5 * 60_000;
+    const examCooldownMap = visitorCounts((last, at) => at - last >= COOLDOWN_MS); // visitor → last exam timestamp
 
     // GET /api/arena/cooldown — check remaining cooldown for this IP
     router.get('/cooldown', (req, res) => {
-        const ip = req.ip || req.connection.remoteAddress || 'unknown';
+        const ip = visitorOf(req);
         const last = examCooldownMap.get(ip) || 0;
         const elapsed = Date.now() - last;
         const remaining = Math.max(0, COOLDOWN_MS - elapsed);
@@ -2117,7 +2118,7 @@ module.exports = function arenaFactory({ serverLog, io, devices, saveDeviceData 
     // POST /api/arena/exam — create a new exam (no auth, 5-min cooldown)
     router.post('/exam', async (req, res) => {
         try {
-            const ip = req.ip || req.connection.remoteAddress || 'unknown';
+            const ip = visitorOf(req);
             const now = Date.now();
             const last = examCooldownMap.get(ip) || 0;
             const elapsed = now - last;

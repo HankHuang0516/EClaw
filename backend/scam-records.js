@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { visitorOf } = require('./lib/visitor-address');
 const crypto = require('node:crypto');
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
@@ -250,11 +251,11 @@ function createRouter({ getPool,isReady,isAdmin,secret,getHolder = () => command
     const r = express.Router();
     const json = express.json({limit:'2mb'});
     const appealJson = express.json({limit:'12kb'});
-    const searchLimit=rateLimit({limit:30,windowMs:60_000,standardHeaders:'draft-8',legacyHeaders:false,
+    const searchLimit=rateLimit({keyGenerator:visitorOf,limit:30,windowMs:60_000,standardHeaders:'draft-8',legacyHeaders:false,
         handler:(_req,res)=>res.status(429).json({error:'SEARCH_LIMIT'})});
-    const reportLimit=rateLimit({limit:3,windowMs:60*60_000,standardHeaders:'draft-8',legacyHeaders:false,
+    const reportLimit=rateLimit({keyGenerator:visitorOf,limit:3,windowMs:60*60_000,standardHeaders:'draft-8',legacyHeaders:false,
         handler:(_req,res)=>res.status(429).json({error:'REPORT_LIMIT'})});
-    const limited = rateLimit({limit:3,windowMs:60*60*1000,standardHeaders:'draft-8',legacyHeaders:false,
+    const limited = rateLimit({keyGenerator:visitorOf,limit:3,windowMs:60*60*1000,standardHeaders:'draft-8',legacyHeaders:false,
         handler:(_req,res)=>res.status(429).json({ error:'APPEAL_LIMIT' })});
     const guard = f => async (req,res,next) => {
         try { await f(req,res,next); }

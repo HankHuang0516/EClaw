@@ -14,6 +14,7 @@
  */
 
 const express = require('express');
+const { visitorOf } = require('./lib/visitor-address');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { verifySession, issuedAt, learnAccount } = require('./session-cutoff');
@@ -27,6 +28,7 @@ const { OAuth2Client } = require('google-auth-library');
 const safeEqual = require('./safe-equal');
 const { apiError, requireFields } = require('./lib/api-errors');
 const { setSessionCookie, clearSessionCookie } = require('./lib/session-cookie');
+const { previousKeyUntil, withLiveCallback, botsWaiting, CALLBACK_COLUMNS } = require('./lib/channel-key');
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL || 'postgresql://user:pass@localhost:5432/realbot'
@@ -256,7 +258,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
     const AUTH_RATE_WINDOW = 15 * 60 * 1000; // 15 minutes
     const AUTH_RATE_MAX = 10; // max attempts per window
     function authRateLimit(req, res, next) {
-        const ip = req.ip || req.connection.remoteAddress || 'unknown';
+        const ip = visitorOf(req);
         const now = Date.now();
         if (!authRateLimits[ip] || now - authRateLimits[ip].start > AUTH_RATE_WINDOW) {
             authRateLimits[ip] = { start: now, count: 1 };
@@ -923,7 +925,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             let channelAccounts = [];
             try {
                 const channelResult = await pool.query(
-                    `SELECT id, channel_api_key, channel_api_secret, callback_url, status, created_at
+                    `SELECT id, channel_api_secret, status, created_at, bot_secrets_to_renew, ${CALLBACK_COLUMNS}
                      FROM channel_accounts WHERE device_id = $1 ORDER BY created_at ASC`,
                     [user.device_id]
                 );
@@ -947,9 +949,11 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     id: r.id,
                     channel_api_key: r.channel_api_key,
                     channel_api_secret: r.channel_api_secret,
-                    has_callback: !!r.callback_url,
+                    has_callback: !!withLiveCallback(r).callback_url,
                     status: r.status,
                     created_at: parseInt(r.created_at),
+                    previous_key_until: previousKeyUntil(r),
+                    bots_waiting: botsWaiting(r, device?.entities),
                     boundEntities: boundEntitiesMap[r.id] || []
                 }));
             } catch (chErr) {
@@ -1239,7 +1243,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             let channelApiSecret = null;
             try {
                 const chResult = await pool.query(
-                    'SELECT channel_api_key, channel_api_secret FROM channel_accounts WHERE device_id = $1',
+                    'SELECT channel_api_key, channel_api_secret FROM channel_accounts WHERE device_id = $1 ORDER BY created_at ASC LIMIT 1',
                     [deviceId]
                 );
                 if (chResult.rows.length > 0) {

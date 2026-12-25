@@ -1,3 +1,0 @@
-source: chinesewords-web bpmf/main 690c6dc43
-built: 2026-12-25 20:10 +0800
-release: bpmf shared 690c6dc433cc07b2dc2c1bb4402f7da5652debea 690c6dc436252012

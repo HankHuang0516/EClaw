@@ -5,6 +5,8 @@
  */
 
 require('./helpers/mock-setup');
+// What is sent to a bot's server goes to the fetch that is replaced below.
+jest.mock('../../lib/public-fetch', () => ({ ...jest.requireActual('../../lib/public-fetch'), publicSend: (url, options) => global.fetch(url, options) }));
 // Use the real session middleware so the cookie cases exercise real tokens.
 jest.doMock('../../auth', () => jest.requireActual('../../auth'));
 

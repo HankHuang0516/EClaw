@@ -696,7 +696,7 @@
     function start() { cancelAnimationFrame(raf); if (frozen || reduce.matches) frame(tNow || 30); else raf = requestAnimationFrame(loop); }
 
     // 拖曳：左右轉方向；電腦版上下改俯角（手機上下留給捲動頁面）。沒拖動的一下＝點：點星球開詳情、點太陽看值班、點右上角電池看全體用量
-    let drag = null, dragged = KEEP.sig === sigOf() && KEEP.dragged;
+    let drag = null, dragged = KEEP.sig[0] === sigOf()[0] && KEEP.dragged;   // 轉過的角度一直留著：看詳情時資料換了一輪，回來還是原本的方向
     if (dragged) { az = KEEP.az; phi = KEEP.phi; }
     const pick = (x, y) => {
       if (lastBatt && x >= lastBatt.x && x <= lastBatt.x + lastBatt.w && y >= lastBatt.y && y <= lastBatt.y + lastBatt.h) return { battery: true };

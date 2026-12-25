@@ -165,6 +165,9 @@ const DECODE_ONLY_PREFIX = Object.assign(Object.create(null), {
     'HankHuang0516/wishlist-app': /^client\/public\/[A-Za-z0-9_./@+-]{0,200}$/,
 });
 const DECODE_REPOS = [...MERGE_REPOS, ...Object.keys(DECODE_ONLY_PREFIX)];
+const DECODE_PREFIX = Object.assign(Object.create(null), DECODE_ONLY_PREFIX, {
+    'HankHuang0516/EClaw': /^(public|docs|assets|src\/assets|backend\/public\/(?:AiHankApps|shared))\/[A-Za-z0-9_./@+-]{0,200}$/,
+});
 
 const errors = new Map(Object.entries({
     COMMANDER_UNAUTHORIZED: 401, COMMANDER_FORBIDDEN: 403, COMMANDER_NOT_FOUND: 404,
@@ -486,10 +489,11 @@ const VERBS = Object.assign(Object.create(null), {
                 { pattern: '^[0-9a-f]{9}$', example: { head: 'abcdef123' } });
         }
         // 12/24 急件 4537：EClaw 的作品集、介紹頁圖片在 backend/public/AiHankApps/ 底下；其他後端路徑照舊不收
-        const prefixRe = DECODE_ONLY_PREFIX[args.repo] || /^(public|docs|assets|src\/assets|backend\/public\/AiHankApps)\/[A-Za-z0-9_./@+-]{0,200}$/;
+        // 12/25：EClaw 多收 backend/public/shared/（i18n.js 太大，muse 只推得了 .b64）。執行器 lib/policy.mjs 要放行同一組
+        const prefixRe = DECODE_PREFIX[args.repo] || /^(public|docs|assets|src\/assets|backend\/public\/AiHankApps)\/[A-Za-z0-9_./@+-]{0,200}$/;
         if (typeof args.prefix !== 'string' || !prefixRe.test(args.prefix) || /(^|\/)\.\.?(\/|$)/.test(args.prefix)) {
             fieldFail('prefix', args.prefix == null ? 'missing_field' : 'invalid_value',
-                { pattern: prefixRe.source, example: { prefix: DECODE_ONLY_PREFIX[args.repo] ? 'client/public/features/' : 'public/art/nani-g1-a-l01/' } });
+                { pattern: prefixRe.source, example: { prefix: args.repo in DECODE_ONLY_PREFIX ? 'client/public/features/' : 'public/art/nani-g1-a-l01/' } });
         }
         if (args.card !== undefined && (!Number.isSafeInteger(args.card) || args.card < 1)) {
             fieldFail('card', 'wrong_type', { actualType: typeof args.card, example: { card: 1 } });

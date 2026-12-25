@@ -129,6 +129,8 @@
 /* #237 說明浮窗：觸發鈕在標題列右側，浮窗定位在總攬欄右上角、不超出欄寬 */
 .ag-info{margin-left:auto;flex:none;min-height:32px;padding:2px 10px;border-radius:999px;border:1px solid rgba(94,234,212,.35);background:transparent;color:var(--ag-ink-2);font-size:12px}
 .ag-info[aria-expanded="true"]{color:var(--ag-hi);border-color:var(--ag-ok)}
+.ag-tostar{margin-left:auto;flex:none;min-height:44px;padding:2px 14px;border-radius:999px;border:1px solid rgba(94,234,212,.35);background:transparent;color:var(--ag-ink);font-size:12.5px;white-space:nowrap}
+.ag-uni{scroll-margin-top:76px}
 .ag-tip{position:absolute;top:54px;right:12px;z-index:20;max-width:min(320px,calc(100% - 24px));padding:10px 12px;border:1px solid rgba(94,234,212,.4);border-radius:8px;background:#0b1b2c;color:var(--ag-ink);font-size:12.5px;line-height:1.55;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .ag-tip[hidden]{display:none}
 .ag-dh{display:flex;align-items:center;gap:10px}.ag-dh h3{margin:0;min-width:0;overflow-wrap:anywhere;font-size:19px;color:var(--ag-hi)}

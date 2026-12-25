@@ -1,0 +1,25 @@
+name: Cloudflare addresses
+
+# Once a month: are the addresses written down in backend/lib/visitor-address.js still the published ones?
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 1 * *'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --no-package-lock --ignore-scripts express-rate-limit@8
+      - run: node scripts/check-cloudflare-ranges.js

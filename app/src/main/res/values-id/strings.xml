@@ -333,7 +333,8 @@
     <string name="feedback_photo_add">Tambah Foto</string>
     <string name="feedback_photo_hint">Tambahkan hingga 5 foto untuk membantu menjelaskan masalah (opsional)</string>
     <string name="feedback_photo_max">Maksimal 5 foto diperbolehkan</string>
-    <string name="feedback_photo_upload_failed">Unggah foto gagal: %s</string>
+    <string name="feedback_photo_upload_failed">Masukan Anda sudah kami terima, tetapi foto belum terkirim. Tekan kirim sekali lagi untuk mengirim ulang foto.</string>
+    <string name="feedback_photo_missing">%d foto tidak terkirim</string>
     <string name="feedback_photo_uploaded">%d foto diunggah</string>
     <string name="feedback_photo_uploading">Mengunggah foto…</string>
     <string name="feedback_result_issue">Lihat GitHub Issue #%d</string>

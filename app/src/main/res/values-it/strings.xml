@@ -847,7 +847,8 @@
     <string name="card_no_results">Nessun risultato trovato</string>
     <string name="card_no_chat_history">Nessuna cronologia chat</string>
     <string name="card_chat_history_failed">Impossibile caricare la cronologia chat</string>
-    <string name="feedback_photo_upload_failed">Caricamento foto non riuscito: %s</string>
+    <string name="feedback_photo_upload_failed">Abbiamo ricevuto il tuo feedback, ma le foto non sono state inviate. Premi di nuovo il pulsante di invio per rispedire le foto.</string>
+    <string name="feedback_photo_missing">%d foto non inviate</string>
     <string name="wallpaper_load_entities_failed">Impossibile caricare le entità: %s</string>
     <string name="org_chart_sheet_title">Organigramma</string>
     <string name="close">Vicino</string>

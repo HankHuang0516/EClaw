@@ -2,6 +2,7 @@
 // Each device has its own 4-8 entity slots (matrix architecture)
 // v5.6 Changes: Enterprise features (TLS, Audit, Agent Card, OIDC, RBAC)
 const express = require('express');
+const { visitorOf, visitorCounts } = require('./lib/visitor-address');
 const http = require('http');
 const cors = require('cors');
 const fs = require('fs');
@@ -51,6 +52,7 @@ const sanitizeHtml = require('sanitize-html');
 const compression = require('compression');
 
 const safeEqual = require('./safe-equal');
+const { stepAfterKeyChange, withLiveCallback, CALLBACK_COLUMNS } = require('./lib/channel-key');
 const deviceSecretRotation = require('./device-secret-rotation');
 const sessionCutoff = require('./session-cutoff');
 const deviceSockets = require('./device-sockets');
@@ -607,7 +609,7 @@ async function entDemoFetchWebsite(url) {
 }
 
 app.post('/api/enterprise-demo/chat', async (req, res) => {
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = visitorOf(req);
     const now = Date.now();
     let bucket = entDemoRateMap.get(ip);
     if (!bucket || now - bucket.start > ENT_DEMO_WINDOW) {
@@ -765,7 +767,7 @@ const APP_BOT_CHAT_RATE_MAX = 60; // max requests per window per IP
 function appBotChatRateLimit(req, res, next) {
     // Skip rate limiting in test environment
     if (process.env.NODE_ENV === 'test') return next();
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = visitorOf(req);
     const now = Date.now();
     if (!appBotChatRateLimits[ip] || now - appBotChatRateLimits[ip].start > APP_BOT_CHAT_RATE_WINDOW) {
         appBotChatRateLimits[ip] = { start: now, count: 1 };
@@ -1337,7 +1339,7 @@ const authLimiter = rateLimit({
     max: 10,
     standardHeaders: true,
     legacyHeaders: false,
-    keyGenerator: createAllowance.visitorOf,
+    keyGenerator: visitorOf,
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many auth attempts — try again in a minute' },
 });
@@ -1354,7 +1356,7 @@ const messageLimiter = rateLimit({
     // before it reaches route validation).
     keyGenerator: (req) => {
         const deviceId = (req.body && req.body.deviceId) || null;
-        return deviceId ? `dev:${deviceId}` : `ip:${createAllowance.visitorOf(req)}`;
+        return deviceId ? `dev:${deviceId}` : `ip:${visitorOf(req)}`;
     },
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many messages — slow down' },
@@ -3875,7 +3877,7 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
                 [deviceId]
             ),
             pool.query(
-                `SELECT id, status, callback_url, created_at, updated_at
+                `SELECT id, status, created_at, updated_at, ${CALLBACK_COLUMNS}
                  FROM channel_accounts WHERE device_id = $1 ORDER BY id ASC`,
                 [deviceId]
             ),
@@ -3962,7 +3964,7 @@ app.get('/api/debug/dashboard-empty', async (req, res) => {
                     })),
                 },
                 userAccounts: userRows.rows,
-                channelAccounts: channelRows.rows.map(r => ({
+                channelAccounts: channelRows.rows.map(withLiveCallback).map(r => ({
                     id: r.id,
                     status: r.status,
                     hasCallback: !!r.callback_url,
@@ -4791,7 +4793,7 @@ app.get('/api/debug/a2a-loop-guard', async (req, res) => {
                 [deviceId]
             ).catch(err => ({ rows: [], error: err.message })),
             pool.query(
-                `SELECT id, status, callback_url, updated_at
+                `SELECT id, status, updated_at, ${CALLBACK_COLUMNS}
                  FROM channel_accounts
                  WHERE device_id = $1
                  ORDER BY updated_at DESC NULLS LAST, id ASC`,
@@ -4903,7 +4905,7 @@ app.get('/api/debug/a2a-loop-guard', async (req, res) => {
                 channelAccounts: {
                     returned: channelRows.rows.length,
                     queryError: channelRows.error || null,
-                    rows: channelRows.rows.map(row => ({
+                    rows: channelRows.rows.map(withLiveCallback).map(row => ({
                         id: row.id,
                         status: row.status,
                         hasCallback: !!row.callback_url,
@@ -9304,7 +9306,7 @@ const screenCaptureRateLimits = {}; // deviceId -> { lastAt }
 const SCREEN_CAPTURE_MIN_INTERVAL_MS = 500;
 
 // Link preview rate limiter: per-IP, 30 req/min
-const linkPreviewRateLimits = new Map();
+const linkPreviewRateLimits = visitorCounts((entry, at) => at - entry.windowStart > 60000);
 function checkLinkPreviewRateLimit(ip) {
     const now = Date.now();
     const entry = linkPreviewRateLimits.get(ip);
@@ -9320,7 +9322,7 @@ function checkLinkPreviewRateLimit(ip) {
 /* global AbortController, TextDecoder */
 app.get('/api/link-preview', async (req, res) => {
     // Rate limit: 30 req/min per IP
-    if (!checkLinkPreviewRateLimit(req.ip)) {
+    if (!checkLinkPreviewRateLimit(visitorOf(req))) {
         return res.status(429).json({ error: 'Rate limit exceeded. Try again later.' });
     }
 
@@ -9352,7 +9354,7 @@ app.get('/api/link-preview', async (req, res) => {
         });
 
         const contentType = response.headers.get('content-type') || '';
-        if (!contentType.includes('text/html')) {
+        if (!response.body || !contentType.includes('text/html')) {
             response.body?.cancel();
             return res.json({ url, title: '', description: '', image: '' });
         }
@@ -9427,7 +9429,7 @@ const DEVICE_REGISTER_RATE_MAX = 10; // max registrations per window
 function deviceRegisterRateLimit(req, res, next) {
     // Skip rate limiting in test environment
     if (process.env.NODE_ENV === 'test') return next();
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = visitorOf(req);
     const now = Date.now();
     if (!deviceRegisterRateLimits[ip] || now - deviceRegisterRateLimits[ip].start > DEVICE_REGISTER_RATE_WINDOW) {
         deviceRegisterRateLimits[ip] = { start: now, count: 1 };
@@ -12987,6 +12989,10 @@ app.post('/api/device/entity-trash/:trashId/restore', async (req, res) => {
         if (!trashItem || trashItem.device_id !== deviceId) {
             return res.status(404).json({ success: false, error: 'Trash item not found or expired' });
         }
+        // A channel bot goes back to its account and gets a new secret there; the one
+        // it had may be from before a key change.
+        const isChannelBot = trashItem.binding_type === 'channel';
+        const channelAccount = isChannelBot ? await db.getChannelAccountById(trashItem.channel_account_id) : null;
 
         // Find target entity slot: explicit entityId, or first unbound slot, or create new
         let slotId;
@@ -13020,7 +13026,11 @@ app.post('/api/device/entity-trash/:trashId/restore', async (req, res) => {
         entity.state = trashItem.state || 'IDLE';
         entity.message = trashItem.message || '';
         entity.webhook = trashItem.webhook || null;
-        entity.botSecret = trashItem.bot_secret || `restored-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        entity.botSecret = isChannelBot ? generateBotSecret() : trashItem.bot_secret || `restored-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+        if (channelAccount?.device_id === deviceId) {
+            entity.bindingType = 'channel';
+            entity.channelAccountId = channelAccount.id;
+        }
         entity.publicCode = trashItem.public_code || null;
         entity.xp = trashItem.xp || 0;
         entity.avatar = trashItem.avatar || null;
@@ -19235,6 +19245,19 @@ app.post('/api/official-borrow/verify-subscription', async (req, res) => {
  */
 const refreshCooldowns = {};
 
+// The key goes along with a restart or repair request, so it is sent only to a
+// callback that was registered with that same key.
+const KEY_CHANGE_STEPS = {
+    channel_key_changed: 'The channel key was changed. Put the new key into the bot first.',
+    channel_restart_needed: 'The bot already uses the new key but has not connected again. Restart the bot.'
+};
+/** Answers with what the bot needs after a key change; false when it needs nothing. */
+function needsKeyChangeStep(res, account) {
+    const code = account && stepAfterKeyChange(account);
+    if (code) res.json({ success: false, code, error: KEY_CHANGE_STEPS[code] });
+    return !!code;
+}
+
 /**
  * POST /api/entity/refresh
  * Refresh an entity's connection in-place without unbinding.
@@ -19374,6 +19397,7 @@ app.post('/api/entity/refresh', async (req, res) => {
                 account = await db.getChannelAccountById(entity.channelAccountId);
             } catch { /* ignore */ }
 
+            if (needsKeyChangeStep(res, account)) return;
             if (account && account.callback_url) {
                 // Derive restart URL from callback_url (e.g., https://a.eclawbot.com/eclaw-webhook → https://a.eclawbot.com/restart)
                 const restartUrl = account.callback_url.replace(/\/eclaw-webhook\/?$/, '/restart');
@@ -19524,6 +19548,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
     try {
         account = await db.getChannelAccountById(entity.channelAccountId);
     } catch { /* ignore */ }
+    if (needsKeyChangeStep(res, account)) return;
     if (!account || !account.callback_url) {
         return res.json({ success: false, error: 'Channel callback URL not set', hint: 'Re-register the channel callback first.' });
     }
@@ -19557,6 +19582,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
                 error: (data && (data.message || data.error)) || '自我修復失敗'
             });
         }
+        resp.body?.cancel().catch(() => {});
         // 404 -> channel has no /self-repair yet; fall through to /restart.
     } catch (err) {
         console.warn(`[SelfRepair] /self-repair failed device ${deviceId} entity ${eId}: ${err.message}; trying /restart`);
@@ -19580,6 +19606,7 @@ app.post('/api/channel/self-repair', async (req, res) => {
             }
             return res.json({ success: false, mode: 'restart-fallback', repairTriggered: true, error: (data && (data.message || data.error)) || '通道修復失敗' });
         }
+        resp.body?.cancel().catch(() => {});
         // 404 -> channel has no /restart HTTP endpoint either; fall through to the
         // universal directive fallback below.
         restartFailed = true;
@@ -21215,6 +21242,7 @@ async function pushToBot(entity, deviceId, eventType, payload, opts = {}) {
             const response = await discordPush(url, messageContent, discordOpts);
 
             if (response.ok || response.status === 204) {
+                response.body?.cancel().catch(() => {}); // nobody reads it; the connection is free again
                 console.log(`[Push] ✓ Discord push OK (HTTP ${response.status})`);
                 if (entity.pendingRename) { entity.pendingRename = null; }
                 entity.pushStatus = { ok: true, at: Date.now() };
@@ -22367,6 +22395,9 @@ app.post('/api/feedback/:id/photos', receiveFeedbackPhotos, async (req, res) => 
                 saved.push({ id: result.id, fileName: result.file_name });
             }
         }
+
+        // Not one could be stored: say so. The clients show how many arrived, and the report itself is there already.
+        if (saved.length === 0) return res.status(503).json({ success: false, message: "Could not save the photos, please try again" });
 
         console.log(`[Feedback] ${saved.length} photo(s) uploaded for feedback #${feedbackId}`);
         res.json({ success: true, photos: saved, count: saved.length });
@@ -25147,7 +25178,7 @@ const beaconLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => rateLimitDisabled(),
-    keyGenerator: createAllowance.visitorOf,
+    keyGenerator: visitorOf,
     message: { success: false, error: 'Too many beacon events — try again shortly' },
 });
 app.post('/api/portal/beacons', express.json({ limit: '64kb' }), beaconLimiter, async (req, res) => {

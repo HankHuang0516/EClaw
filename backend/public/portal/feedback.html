@@ -882,6 +882,7 @@
         let feedbackSubmitting = false;
         // currentUser is declared in shared/auth.js
         let selectedPhotos = []; // File objects selected for upload
+        let sentWithoutPhotos = null; // { key, result }: sent, but its photos were not; Send again retries the photos only
         let feedbackPhotoObserver = null;
         const feedbackPhotoQueue = [];
         const queuedFeedbackPhotoIds = new Set();
@@ -1043,7 +1044,8 @@
             btn.textContent = t('feedback_sending', 'Sending...');
 
             try {
-                const result = await apiCall('POST', '/api/feedback', {
+                const key = feedbackCategory + '\n' + text;
+                const result = sentWithoutPhotos?.key === key ? sentWithoutPhotos.result : await apiCall('POST', '/api/feedback', {
                     deviceId: currentUser.deviceId,
                     deviceSecret: currentUser.deviceSecret,
                     message: text,
@@ -1056,15 +1058,31 @@
                 let photosUploaded = 0;
                 if (selectedPhotos.length > 0 && result.feedbackId) {
                     const statusEl = document.getElementById('photoStatus');
+                    statusEl.style.color = '';
                     statusEl.textContent = t('feedback_photo_uploading', 'Uploading photos...');
                     try {
                         photosUploaded = await uploadPhotos(result.feedbackId);
-                        statusEl.textContent = t('feedback_photo_uploaded', photosUploaded + ' photo(s) uploaded').replace('%d', photosUploaded);
                     } catch (photoErr) {
-                        statusEl.textContent = 'Photo upload failed: ' + photoErr.message;
+                        console.warn('[Feedback] photos:', photoErr.message);
+                    }
+                    if (photosUploaded === 0) {
+                        // The photos stay where they are, and so does the text.
+                        sentWithoutPhotos = { key, result };
+                        statusEl.textContent = t('feedback_photo_failed', 'We have your feedback, but the photos were not sent. Press Send again to retry the photos.');
+                        statusEl.style.color = 'var(--danger)';
+                        feedbackSubmitting = false;
+                        updateSubmitReadiness();
+                        loadFeedback(currentUser);
+                        return;
+                    }
+                    statusEl.textContent = t('feedback_photo_uploaded', '%d photo(s) uploaded').replace('%d', photosUploaded);
+                    if (photosUploaded < selectedPhotos.length) {
+                        statusEl.textContent += ' · ' + t('feedback_photo_missing', '%d photo(s) could not be sent').replace('%d', selectedPhotos.length - photosUploaded);
                         statusEl.style.color = 'var(--danger)';
                     }
                 }
+                const photosMissing = selectedPhotos.length - photosUploaded;
+                sentWithoutPhotos = null;
 
                 // Clear photo selection
                 document.getElementById('submitText').value = '';
@@ -1073,7 +1091,7 @@
                 feedbackSubmitting = false;
                 updateSubmitReadiness();
 
-                showSubmitResult(result, photosUploaded);
+                showSubmitResult(result, photosUploaded, photosMissing);
 
                 // Reload feedback list
                 loadFeedback(currentUser);
@@ -1090,7 +1108,7 @@
             }
         }
 
-        function showSubmitResult(result, photosUploaded) {
+        function showSubmitResult(result, photosUploaded, photosMissing) {
             const el = document.getElementById('submitResult');
             const t = (key, fallback) => typeof i18n !== 'undefined' ? i18n.t(key, fallback) : fallback;
 
@@ -1125,6 +1143,10 @@
 
             if (photosUploaded > 0) {
                 detailsEl.innerHTML += `<div class="result-detail" style="margin-top:6px;">📷 ${t('feedback_photo_uploaded', photosUploaded + ' photo(s) uploaded').replace('%d', photosUploaded)}</div>`;
+            }
+
+            if (photosMissing > 0) {
+                detailsEl.innerHTML += `<div class="result-detail" style="color:var(--danger);">⚠️ ${t('feedback_photo_missing', '%d photo(s) could not be sent').replace('%d', photosMissing)}</div>`;
             }
 
             // Links

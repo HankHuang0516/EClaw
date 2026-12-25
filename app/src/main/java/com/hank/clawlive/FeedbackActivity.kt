@@ -69,6 +69,8 @@ class FeedbackActivity : AppCompatActivity() {
 
     private var selectedCategory = "bug"
     private var feedbackId: Int? = null
+    /** What was sent while its photos were not: pressing Send again retries the photos only. */
+    private var sentWithoutPhotos: Pair<String, FeedbackResponse>? = null
     private var githubIssueUrl: String? = null
     private val selectedPhotoUris = mutableListOf<Uri>()
     private val MAX_PHOTOS = 5
@@ -258,26 +260,45 @@ class FeedbackActivity : AppCompatActivity() {
                     "appVersion" to (packageManager.getPackageInfo(packageName, 0).versionName ?: ""),
                     "source" to "android"
                 )
-                val result = NetworkModule.api.sendFeedback(body)
-                TelemetryHelper.trackAction("send_feedback", mapOf("category" to selectedCategory))
+                val sentKey = "$selectedCategory\n$message"
+                val alreadySent = sentWithoutPhotos?.takeIf { it.first == sentKey }?.second
+                val result = alreadySent ?: NetworkModule.api.sendFeedback(body)
+                if (alreadySent == null) {
+                    TelemetryHelper.trackAction("send_feedback", mapOf("category" to selectedCategory))
+                }
 
                 feedbackId = result.feedbackId
                 githubIssueUrl = result.githubIssue?.url
 
                 // Upload photos if any
-                var photosUploaded = 0
                 if (selectedPhotoUris.isNotEmpty() && result.feedbackId != null) {
                     tvPhotoStatus.visibility = View.VISIBLE
+                    val statusColor = tvPhotoStatus.currentTextColor
                     tvPhotoStatus.text = getString(R.string.feedback_photo_uploading)
-                    try {
-                        photosUploaded = uploadPhotos(result.feedbackId)
-                        tvPhotoStatus.text = getString(R.string.feedback_photo_uploaded, photosUploaded)
+                    val photosUploaded = try {
+                        uploadPhotos(result.feedbackId)
                     } catch (photoErr: Exception) {
+                        if (photoErr is kotlinx.coroutines.CancellationException) throw photoErr
                         Timber.e(photoErr, "Photo upload failed")
-                        tvPhotoStatus.text = getString(R.string.feedback_photo_upload_failed, photoErr.message ?: "")
-                        tvPhotoStatus.setTextColor(0xFFF44336.toInt())
+                        0
                     }
+                    if (photosUploaded == 0) {
+                        // The photos stay where they are, and so does the text.
+                        sentWithoutPhotos = sentKey to result
+                        tvPhotoStatus.text = getString(R.string.feedback_photo_upload_failed)
+                        btnSend.isEnabled = true
+                        btnSend.text = getString(R.string.send)
+                        return@launch
+                    }
+                    val missing = selectedPhotoUris.size - photosUploaded
+                    tvPhotoStatus.setTextColor(statusColor)
+                    tvPhotoStatus.text = listOfNotNull(
+                        getString(R.string.feedback_photo_uploaded, photosUploaded),
+                        if (missing > 0) getString(R.string.feedback_photo_missing, missing) else null
+                    ).joinToString("\n")
                 }
+
+                sentWithoutPhotos = null
 
                 // Clear photo selection
                 selectedPhotoUris.clear()

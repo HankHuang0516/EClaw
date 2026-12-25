@@ -20,6 +20,8 @@
  */
 
 require('./helpers/mock-setup');
+// The bots' servers do not exist; what is sent to them goes to the fetch that is replaced below.
+jest.mock('../../lib/public-fetch', () => ({ ...jest.requireActual('../../lib/public-fetch'), publicSend: (url, options) => global.fetch(url, options) }));
 
 const request = require('supertest');
 const db = require('../../db');
