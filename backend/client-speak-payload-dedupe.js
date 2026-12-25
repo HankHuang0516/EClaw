@@ -10,7 +10,7 @@
 // and the bot receives 2 push notifications.
 //
 // This middleware adds a second dedupe gate keyed on a sha256 of the
-// payload itself (deviceId|entityId|text|source|mediaUrl), with a 10s
+// payload itself (deviceId|entityId|text|source|mediaUrl|context), with a 10s
 // rolling window. First call processes normally; calls within the window
 // short-circuit with the cached response and X-Client-Speak-Dedupe: hit.
 //
@@ -32,9 +32,28 @@ function hashPayload(parts) {
     return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
+/**
+ * What makes two requests with the same text different messages: the request or
+ * message they answer, the files they carry, a confirmation given in between.
+ */
+function messageContext(body) {
+    const { actionRequest, replyContext, attachments, confirmed } = body;
+    const requests = (replyContext && Array.isArray(replyContext.requests) && replyContext.requests) || [];
+    return [
+        actionRequest && actionRequest.requestId,
+        replyContext && replyContext.requestId,
+        replyContext && replyContext.anchorMessageId,
+        requests.map((r) => r && r.requestId),
+        Array.isArray(attachments) ? attachments.map((a) => a && a.fileId) : [],
+        confirmed,
+    ].map((v) => (v === undefined || v === null ? '' : v));
+}
+
 function makeMiddleware(options = {}) {
     const windowMs = options.windowMs || DEFAULT_WINDOW_MS;
     const mayReplay = options.mayReplay || (() => true);
+    // Callers whose request has a different effect do not share an answer.
+    const callerScope = options.callerScope || (() => '');
     const cache = new Map();  // key -> { ts, status, body }
 
     function gc() {
@@ -64,6 +83,8 @@ function makeMiddleware(options = {}) {
             String(text || ''),
             String(source || ''),
             String(mediaUrl || ''),
+            messageContext(req.body),
+            callerScope(req),
         ]);
 
         const cached = cache.get(key);

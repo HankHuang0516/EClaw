@@ -9,7 +9,7 @@
 // subsequent calls within 24h to return the cached response.
 //
 // Design rules:
-// - Raw client key never lands in the DB — only sha256(deviceId|key).
+// - Raw client key never lands in the DB — only sha256(deviceId|key|route).
 // - Missing header → no-op (legacy clients keep working).
 // - A stored answer is only for a caller the route itself would accept
 //   (`mayReplay`). Anyone else goes to the handler, which refuses them, and
@@ -69,8 +69,9 @@ function startSweeper(pool, intervalMs) {
     }, ms);
 }
 
-function hashKey(deviceId, key) {
-    return crypto.createHash('sha256').update(`${deviceId}|${key}`).digest('hex');
+// A key is only known to the route it was sent to.
+function hashKey(deviceId, key, route = '') {
+    return crypto.createHash('sha256').update(`${deviceId}|${key}${route && `|${route}`}`).digest('hex');
 }
 
 function isValidClientKey(key) {
@@ -87,7 +88,7 @@ function makeMiddleware(pool, { ttlHours = TTL_HOURS, mayReplay = () => true } =
             return next();
         }
         if (!await mayReplay(req)) return next();
-        const hash = hashKey(deviceId, clientKey);
+        const hash = hashKey(deviceId, clientKey, req.path);
 
         try {
             const cached = await pool.query(

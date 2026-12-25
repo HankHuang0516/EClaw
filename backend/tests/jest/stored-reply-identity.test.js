@@ -50,21 +50,21 @@ afterAll(async () => {
     await new Promise(resolve => app.httpServer.close(resolve));
 });
 
-const keep = () => stored.set(require('../../idempotency-keys').hashKey(DEVICE, KEY), { response_blob: STORED, status_code: 200 });
+const keep = (path) => stored.set(require('../../idempotency-keys').hashKey(DEVICE, KEY, path), { response_blob: STORED, status_code: 200 });
 
 describe.each([
     ['/api/client/speak', () => ({ deviceSecret: 'current', text: 'one' }), () => ({ deviceSecret: 'other', text: 'one' })],
     ['/api/transform', () => ({ botSecret: bot, message: 'one' }), () => ({ botSecret: 'other', message: 'one' })],
 ])('%s', (path, valid, invalid) => {
     test('returns the stored reply to the same caller', async () => {
-        keep();
+        keep(path);
         const res = await post(path, valid());
         expect(res.headers['x-idempotent-hit']).toBe('1');
         expect(res.body).toEqual(STORED);
     });
 
     test('does not return it for other credentials, or none', async () => {
-        keep();
+        keep(path);
         for (const body of [invalid(), { text: 'one', message: 'one' }]) {
             const res = await post(path, body);
             expect(res.status).toBeGreaterThanOrEqual(400);
@@ -79,6 +79,26 @@ describe.each([
         await flush();
         expect(stored.size).toBe(0);
     });
+});
+
+test('a key used on one route does not open the reply of another', async () => {
+    keep('/api/client/speak');
+    const res = await post('/api/transform', { botSecret: bot, message: 'one' });
+    expect(res.headers['x-idempotent-hit']).toBeUndefined();
+    expect(res.body).not.toEqual(STORED);
+});
+
+test.each([
+    ['answers to different requests', { actionRequest: { requestId: 'r1' } }, { actionRequest: { requestId: 'r2' } }],
+    ['replies in different contexts', { replyContext: { requestId: 'r1' } }, { replyContext: { requestId: 'r2' } }],
+    ['different sets of requests', { replyContext: { requests: [{ requestId: 'r1' }] } }, { replyContext: { requests: [{ requestId: 'r2' }] } }],
+    ['different files', { attachments: [{ fileId: 'f1' }] }, { attachments: [{ fileId: 'f2' }] }],
+    ['a confirmation given in between', {}, { confirmed: true }],
+])('the same text is sent twice for %s', async (name, first, second) => {
+    const send = (extra) => post('/api/client/speak', { deviceSecret: 'current', text: `ok ${name}`, ...extra }, {});
+    expect((await send(first)).status).toBe(200);
+    expect((await send(second)).headers['x-client-speak-dedupe']).toBeUndefined();
+    expect((await send(second)).headers['x-client-speak-dedupe']).toBe('hit');
 });
 
 test('the same message is still sent once when the secret changed in between', async () => {

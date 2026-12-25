@@ -184,7 +184,7 @@ describe('/api/client/speak in the owner\'s name needs the current secret', () =
         expect(previous.status).toBe(200);
         expect(previous.body.actionRequestResolved).toBeUndefined();
         expect(mockResolved).toHaveLength(0);
-        expect((await speak(current, { ...reply, text: 'yes, confirmed' })).body.actionRequestResolved).toEqual({ requestId: 'req-1' });
+        expect((await speak(current, reply)).body.actionRequestResolved).toEqual({ requestId: 'req-1' });
         expect(mockResolved).toHaveLength(1);
     });
 });

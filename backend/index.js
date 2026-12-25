@@ -3026,7 +3026,12 @@ const idempotencyMiddleware = (req, res, next) => _idempotencyInner(req, res, ne
 // Catches client-side auto-retries where Idempotency-Key is missing or
 // regenerated per attempt. 10s rolling window keyed on payload sha256.
 const clientSpeakPayloadDedupe = require('./client-speak-payload-dedupe');
-const clientSpeakDedupeMiddleware = clientSpeakPayloadDedupe.makeMiddleware({ windowMs: 10_000, mayReplay: (req) => maySpeakForDevice(req) });
+const clientSpeakDedupeMiddleware = clientSpeakPayloadDedupe.makeMiddleware({
+    windowMs: 10_000,
+    mayReplay: (req) => maySpeakForDevice(req),
+    // Only the owner's current identity answers a request; the previous secret sends the text alone.
+    callerScope: (req) => (req.body.actionRequest && isDeviceOwnerRequest(req, req.body.deviceId) ? 'owner' : ''),
+});
 
 // Who may be answered from a stored reply: the same callers /api/client/speak and
 // /api/transform accept.
