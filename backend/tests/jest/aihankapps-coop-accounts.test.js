@@ -62,7 +62,7 @@ function fakePool() {
     if (/INSERT INTO muse_coop_audit/.test(sql)) { db.audit.push(p); return { rows: [] }; }
     return { rows: [] };
   };
-  return { query: q, connect: async () => ({ query: q, release() {} }), end: async () => {} };
+  return { db, query: q, connect: async () => ({ query: q, release() {} }), end: async () => {} };
 }
 
 const url = process.env.MUSE_COOP_TEST_DATABASE_URL;
@@ -283,6 +283,58 @@ describe.each(backends)('回饋給點前的核對（%s）', (name, open) => {
     // 帶查詢條件的網址也讀得到（muse-1 用的方式）
     const mine = await request(app).get('/hub/coop-admin/accounts?memberId=b').set('x-actor', 'muse-1');
     expect(mine.body.accounts.map(a => a.account)).toEqual(['yi_kitchen']);
+  });
+
+  test('改社員名稱：總榜換新名稱，點數、帳號、流水不變，稽核記改前改後', async () => {
+    const { publicRows } = require('../../aihankapps-coop-admin949');
+    expect((await award()).status).toBe(200);
+    const snap = async () => { const { coop, world } = await store.readCoop(); return { rows: publicRows(coop, world.memberMeta), ledger: coop.ledger(), code: world.memberMeta.b.memberCode }; };
+    const before = await snap();
+    const r = await call(M1, 'POST', '/members/rename', { memberId: 'b', displayName: '  創始成員 77 ', reason: '原本是帳號' });
+    expect([r.status, r.body.before, r.body.displayName]).toEqual([200, '乙', '創始成員 77']);
+    const after = await snap();
+    expect(after.rows).toEqual(before.rows.map(x => (x.displayName === '乙' ? { ...x, displayName: '創始成員 77' } : x)));
+    expect(after.ledger).toEqual(before.ledger);
+    expect(after.code).toBe(before.code);
+    expect((await call(M1, 'GET', '/accounts', null, { memberId: 'b' })).body.accounts.map(a => a.account)).toEqual(['yi_kitchen']);
+    const log = real ? (await pool.query("SELECT actor,reason,source_id FROM muse_coop_audit WHERE action='rename_member'")).rows
+      : pool.db.audit.filter(p => p[1] === 'rename_member').map(p => ({ actor: p[2], reason: p[3], source_id: p[4] }));
+    expect(log).toEqual([{ actor: 'muse-1', reason: '原本是帳號', source_id: 'b:乙->創始成員 77' }]);
+  });
+
+  test('改社員名稱：值班、Mac、Hank 也能改；其他人 403；重複、空白、太長、網址、帳號都擋，名稱不變', async () => {
+    expect((await award()).status).toBe(200);
+    const rename = (over, id = M1) => call(id, 'POST', '/members/rename', { memberId: 'b', displayName: '小乙', reason: '本人說的', ...over });
+    const nameOf = async () => (await store.readCoop()).world.memberMeta.b.displayName;
+    for (const id of [null, identityOfActor('muse-30')]) expect((await rename({}, id)).status).toBe(403);
+    for (const [over, status, code] of [
+      [{ memberId: 'nobody' }, 404, 'member_not_found'], [{ memberId: '' }, 400, 'member_required'], [{ reason: ' ' }, 400, 'reason_required'],
+      [{ displayName: ' \u200B ' }, 400, 'display_name_required'], [{ displayName: undefined }, 400, 'display_name_required'],
+      [{ displayName: '字'.repeat(61) }, 400, 'display_name_too_long'],
+      [{ displayName: 'https://example.invalid/me' }, 400, 'display_name_has_url'], [{ displayName: '看我 example.com' }, 400, 'display_name_has_url'],
+      [{ displayName: '甲' }, 409, 'display_name_taken'], [{ displayName: ' 丙 ' }, 409, 'display_name_taken'], [{ displayName: '乙' }, 409, 'display_name_unchanged'],
+      [{ displayName: 'yi_kitchen' }, 409, 'display_name_is_account'], [{ displayName: '@Yi_Kitchen' }, 409, 'display_name_is_account'],
+    ]) {
+      const r = await rename(over);
+      expect([over, r.status, r.body.error]).toEqual([over, status, code]);
+      expect(r.body.message).toMatch(/[\u4e00-\u9fff]/);
+      expect(await nameOf()).toBe('乙');
+    }
+    let n = 0;
+    for (const id of [SUP, MAC, H]) expect((await rename({ displayName: `小乙${++n}` }, id)).status).toBe(200);
+    expect((await rename({ displayName: '字'.repeat(60) })).status).toBe(200);
+  });
+
+  test('入會補登：名稱是這位社員登記過的帳號就擋下；換成別的名稱可以，原樣重送不受影響', async () => {
+    const at = { sourceUrl: 'https://example.invalid/note', occurredAt: `${DAY}T08:00:00+08:00` };
+    await pool.query('INSERT INTO muse_coop_accounts(env,platform,account,member_id,basis,registered_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$6)', ['test', 'ig', 'eve.draws', 'e', 'x', 'x']);
+    const join = (displayName) => call(M1, 'POST', '/backfill', { kind: 'join', memberId: 'e', displayName, ...at });
+    const bad = await join('@Eve.Draws');
+    expect([bad.status, bad.body.error]).toEqual([409, 'display_name_is_account']);
+    expect(bad.body.message).toContain('請用對方自己取的名稱；沒有就用創始成員加編號');
+    expect((await store.readCoop()).world.memberMeta.e).toBeUndefined();
+    expect((await join('小戊')).status).toBe(200);
+    expect((await join('小戊')).body.duplicate).toBe(true);
   });
 
   (real ? test : test.skip)('資料庫自己也擋：同一個帳號不可能有兩位社員；同時搶登記只有一位成功', async () => {

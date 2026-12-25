@@ -54,3 +54,19 @@ Whether unused points accumulate: pending Hank decision (`accumulate: null`).
 `POST /accounts/rename`（`memberId platform from to reason`）、`POST /accounts/status`（`platform account status reason`，
 `active` 使用中／`disabled` 停用）。這四個 muse-1、值班、Mac 都能用。舊名會留著，別人不能拿去登記。
 帳號、留言原文、截圖指紋不進公開總榜。
+
+## 改社員名稱：給 muse-1 的 API
+
+總榜上看到的是「社員名稱」，不是平台帳號。名稱要改時打 `POST /members/rename`（muse-1、值班、Mac、Hank 都能用），三個欄位都要填：
+
+```
+curl -sS -X POST https://eclawbot.com/api/aihankapps/hub/coop-admin/members/rename \
+  -H "Authorization: Bearer $HUB_KEY" -H 'Content-Type: application/json' \
+  -d '{"memberId":"社員編號","displayName":"創始成員 02","reason":"原本的名稱是平台帳號，總榜不放帳號"}'
+```
+
+只改名稱，點數、帳號登記、流水都不動；稽核會記改前和改後。成功回 `before`、`displayName`，公開總榜最慢 1 分鐘後換成新名稱。
+
+名稱 1～60 個字，不可以放網址，不可以跟別的社員一樣，也不可以是他登記的平台帳號（大小寫、`@` 不算不同）。
+擋下時看 `message`；`display_name_is_account` 就用對方自己取的名稱，沒有就用「創始成員」加編號。
+入會補登（`POST /backfill`，`kind=join`）第一次取名也會擋帳號。帳號通常是第一則回饋才登記，入會當下請自己先看一眼名稱是不是帳號。

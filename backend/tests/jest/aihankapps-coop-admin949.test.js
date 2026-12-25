@@ -236,6 +236,21 @@ describe('#949 Dot event21855 五案＋event22382 三案', () => {
     expect(js).toContain('approveReason'); expect(js).toContain('rejectReason');
     expect(js).toContain('申訴');
   });
+  test('7b 社員列表有「改名稱」：原本那顆列按鈕照舊，擋下時顯示原因，名稱有跳脫', () => {
+    const window = {};
+    require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../../aihankapps-hub/hub-coop-admin.js'), 'utf8'), { window });
+    const { _render: render, _state: state } = window.HubCoopAdmin;
+    const el = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+    const m = { memberId: 'x1', displayName: '假人<b>', memberCode: 'x1', available: 30, reserved: 0, earned: 0, needsAttention: true };
+    state.data = { role: 'supervisor', summary: {}, members: [m], ledger: [] };
+    render(el);
+    expect(el.innerHTML).toContain('<button type="button" class="coop-row coop-attn" data-member="x1">');
+    expect(el.innerHTML).toMatch(/data-rename="x1"[^>]*>改名稱<\/button>/);
+    expect(el.innerHTML).not.toContain('data-rename-form'); expect(el.innerHTML).not.toContain('<b>假');
+    state.rename = { memberId: 'x1', displayName: '"新"', reason: '', message: '換一個名稱', saving: false };
+    render(el);
+    expect(el.innerHTML).toContain('role="alert">換一個名稱'); expect(el.innerHTML).toContain('value="&quot;新&quot;"');
+  });
   test('8 補登必填來源連結與原始時間、缺名拒絕，逐筆可對回', async () => {
     const { svc } = await setup();
     let r = await call(svc, M1, 'POST', '/backfill', { kind: 'join', memberId: 'n1', _raw: true });
