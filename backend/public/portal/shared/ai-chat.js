@@ -700,8 +700,7 @@
             hideTyping();
             // Show server error message if available (e.g. image too large, auth failure)
             const errMsg = (err.data && (err.data.message || err.data.error))
-                || err.message
-                || 'Sorry, something went wrong. Please try again.';
+                || i18n.t('ai_chat_error');
             chatHistory.push({ role: 'assistant', content: errMsg });
             saveHistory();
             renderMessages();
@@ -755,7 +754,7 @@
             if (elapsed > POLL_MAX_DURATION && Date.now() - lastProgressAt > 60000) {
                 clearPending();
                 hideTyping();
-                chatHistory.push({ role: 'assistant', content: 'Request timed out. Please try again.' });
+                chatHistory.push({ role: 'assistant', content: i18n.t('ai_chat_error') });
                 saveHistory();
                 renderMessages();
                 scrollToBottom();
@@ -787,7 +786,7 @@
                     hideTyping();
 
                     if (data.busy) {
-                        chatHistory.push({ role: 'assistant', content: 'AI is currently busy. Please try again in a moment.' });
+                        chatHistory.push({ role: 'assistant', content: i18n.t('ai_chat_error') });
                     } else if (data.response) {
                         chatHistory.push({ role: 'assistant', content: data.response });
                     }
@@ -813,7 +812,7 @@
                     console.error('[AI Chat] ❌ status:', data.status, 'error:', data.error);
                     clearPending();
                     hideTyping();
-                    chatHistory.push({ role: 'assistant', content: data.error || 'Something went wrong. Please try again.' });
+                    chatHistory.push({ role: 'assistant', content: data.error || i18n.t('ai_chat_error') });
                     saveHistory();
                     renderMessages();
                     scrollToBottom();
@@ -832,7 +831,7 @@
                 } else {
                     clearPending();
                     hideTyping();
-                    chatHistory.push({ role: 'assistant', content: 'Lost connection. Please try again.' });
+                    chatHistory.push({ role: 'assistant', content: i18n.t('ai_chat_error') });
                     saveHistory();
                     renderMessages();
                     scrollToBottom();

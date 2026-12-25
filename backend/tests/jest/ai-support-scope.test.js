@@ -204,3 +204,26 @@ describe('proxy status', () => {
         expect((await status()).body).toMatchObject({ connectivity: 'ok', proxy_url: 'http://proxy.test', api_key_set: true, http_status: 200, health: { detail: 'internal' } });
     });
 });
+
+describe('error text of the older assistant', () => {
+    const RAW = 'Your organization has disabled Claude subscription access for Claude Code · Use an Anthropic API key instead, or ask your admin to enable access';
+    test('never reaches the chat: the person reads one sentence in their language', async () => {
+        reply = { response: RAW };
+        const row = await ask({ message: '你好' });
+        expect(row).toMatchObject({ status: 'failed', response: null });
+        expect(row.error).toMatch(/^抱歉，AI 助理現在沒辦法回答/);
+        expect((await ask({ message: 'how do I bind a bot?' })).error).toMatch(/^Sorry, the AI assistant cannot answer right now/);
+        const direct = await chat({ message: '你好' });
+        expect(direct.body.response).toMatch(/^抱歉，AI 助理現在沒辦法回答/);
+        expect(JSON.stringify([row, direct.body])).not.toMatch(/organization|Anthropic/);
+    });
+    test('nor a diagnosis, wherever it stands', async () => {
+        for (const answer of [{ diagnosis: RAW }, { diagnosis: 'fine', suggested_steps: ['ok', RAW] }, { diagnosis: 'fine', is_error: true }]) {
+            reply = answer;
+            const res = await request(server).post('/api/ai-support/admin-chat').send({ message: '壞掉了' });
+            expect(res.body).toMatchObject({ source: 'fallback', debug: { reason: 'proxy_error' } });
+            expect(res.body.diagnosis).toMatch(/^抱歉，AI 助理現在沒辦法回答/);
+            expect(JSON.stringify(res.body)).not.toMatch(/organization|proxy\.test/);
+        }
+    });
+});

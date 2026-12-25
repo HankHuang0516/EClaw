@@ -77,7 +77,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             it.copy(
                 messages = it.messages + userMsg,
                 isLoading = true,
-                typingText = if (images != null) "Uploading image(s)…" else "..."
+                typingText = if (images != null) context.getString(R.string.ai_chat_uploading) else "..."
             )
         }
         saveHistory()
@@ -138,9 +138,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 delay(5000)
                 _uiState.update { it.copy(typingText = context.getString(R.string.chat_ai_analyzing)) }
                 delay(10000)
-                _uiState.update { it.copy(typingText = "Still working on it…") }
-                delay(45000)
-                _uiState.update { it.copy(typingText = "This is taking a while...") }
+                _uiState.update { it.copy(typingText = context.getString(R.string.ai_chat_thinking)) }
             }
 
             // POLL
@@ -181,14 +179,14 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             when {
                 poll == null -> {
                     savePendingRequestId(null)
-                    finishWithAssistant("The request is taking too long. Please try again.")
+                    finishWithAssistant(context.getString(R.string.ai_chat_busy_exhausted))
                 }
                 poll.status == "completed" && poll.busy -> {
                     if (busyAttempt < MAX_BUSY_RETRY) {
                         val waitSec = poll.retry_after ?: 15
                         for (sec in waitSec downTo 1) {
                             _uiState.update {
-                                it.copy(typingText = "AI is busy, retrying in ${sec}s… (${busyAttempt + 1}/$MAX_BUSY_RETRY)")
+                                it.copy(typingText = context.getString(R.string.ai_chat_busy_retry, sec, busyAttempt + 1, MAX_BUSY_RETRY))
                             }
                             delay(1000)
                         }
@@ -197,33 +195,33 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         return submitAndPoll(body, busyAttempt + 1)
                     } else {
                         savePendingRequestId(null)
-                        finishWithAssistant("AI is currently busy with other requests. Please try again in a moment.")
+                        finishWithAssistant(context.getString(R.string.ai_chat_busy_exhausted))
                     }
                 }
                 poll.status == "completed" && poll.response != null -> {
                     savePendingRequestId(null)
                     val text = poll.response!!.trim()
                     val displayText = if (text.startsWith("{") && text.contains("\"type\"")) {
-                        "Sorry, I was unable to process your request. Please try rephrasing your question."
+                        context.getString(R.string.ai_chat_fallback_error)
                     } else text
                     finishWithAssistant(displayText)
                     if (displayText.contains("Feedback #") && displayText.contains("recorded")) {
                         _uiState.update {
-                            it.copy(messages = it.messages + AiMessage("action", "View Feedback History →"))
+                            it.copy(messages = it.messages + AiMessage("action", context.getString(R.string.ai_chat_view_feedback)))
                         }
                     }
                 }
                 poll.status == "failed" -> {
                     savePendingRequestId(null)
-                    finishWithAssistant(poll.error ?: "AI is temporarily unavailable.")
+                    finishWithAssistant(poll.error ?: context.getString(R.string.ai_chat_busy_exhausted))
                 }
                 poll.status == "expired" -> {
                     savePendingRequestId(null)
-                    finishWithAssistant("Request expired. Please try again.")
+                    finishWithAssistant(poll.error ?: context.getString(R.string.ai_chat_busy_exhausted))
                 }
                 else -> {
                     savePendingRequestId(null)
-                    finishWithAssistant("Something went wrong. Please try again.")
+                    finishWithAssistant(context.getString(R.string.ai_chat_busy_exhausted))
                 }
             }
         } catch (e: Exception) {
@@ -306,7 +304,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         val requestId = loadPendingRequestId() ?: return
         if (_uiState.value.isLoading) return
 
-        _uiState.update { it.copy(isLoading = true, typingText = "Still working on it…") }
+        _uiState.update { it.copy(isLoading = true, typingText = context.getString(R.string.ai_chat_thinking)) }
 
         viewModelScope.launch {
             var pollResult: AiChatPollResponse? = null
@@ -325,25 +323,25 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
                 when {
                     pollResult == null ->
-                        finishWithAssistant("The request is taking too long. Please try again.")
+                        finishWithAssistant(context.getString(R.string.ai_chat_busy_exhausted))
                     pollResult!!.status == "completed" && pollResult!!.response != null -> {
                         val text = pollResult!!.response!!.trim()
                         val displayText = if (text.startsWith("{") && text.contains("\"type\"")) {
-                            "Sorry, I was unable to process your request. Please try rephrasing your question."
+                            context.getString(R.string.ai_chat_fallback_error)
                         } else text
                         finishWithAssistant(displayText)
                         if (displayText.contains("Feedback #") && displayText.contains("recorded")) {
                             _uiState.update {
-                                it.copy(messages = it.messages + AiMessage("action", "View Feedback History →"))
+                                it.copy(messages = it.messages + AiMessage("action", context.getString(R.string.ai_chat_view_feedback)))
                             }
                         }
                     }
                     pollResult!!.status == "failed" ->
-                        finishWithAssistant(pollResult!!.error ?: "AI is temporarily unavailable.")
+                        finishWithAssistant(pollResult!!.error ?: context.getString(R.string.ai_chat_busy_exhausted))
                     pollResult!!.status == "expired" ->
-                        finishWithAssistant("Request expired. Please try again.")
+                        finishWithAssistant(pollResult!!.error ?: context.getString(R.string.ai_chat_busy_exhausted))
                     else ->
-                        finishWithAssistant("Something went wrong. Please try again.")
+                        finishWithAssistant(context.getString(R.string.ai_chat_busy_exhausted))
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -385,31 +383,22 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private fun resolveHttpError(e: Exception): String {
         if (e !is HttpException) {
             return when (e) {
-                is java.net.SocketTimeoutException -> "Response timed out. Trying again…"
-                is java.net.UnknownHostException -> "No internet connection. Please check your network."
-                is java.io.IOException -> "Connection error. Please try again."
+                is java.net.SocketTimeoutException -> context.getString(R.string.ai_chat_connection_error)
+                is java.net.UnknownHostException -> context.getString(R.string.ai_chat_no_internet)
+                is java.io.IOException -> context.getString(R.string.ai_chat_connection_error)
                 else -> context.getString(R.string.chat_network_error)
             }
         }
         val errorBody = try { e.response()?.errorBody()?.string() } catch (_: Exception) { null }
         val json = try { JSONObject(errorBody ?: "{}") } catch (_: Exception) { JSONObject() }
 
+        // The server says it in the person's language, and how long to wait when that is the reason.
+        val said = json.optString("message", "")
         return when (e.code()) {
-            401 -> json.optString("message", "").ifEmpty {
-                "Device not registered. Please restart the app."
-            }
             413 -> context.getString(R.string.chat_images_too_large)
-            429 -> {
-                val retryMs = json.optLong("retry_after_ms", 0)
-                if (retryMs > 0) "Message limit reached. Try again in ${retryMs / 1000}s."
-                else "Message limit reached. Try again later."
-            }
-            503 -> "AI assistant is currently unavailable."
-            else -> json.optString("message", "").ifEmpty {
-                json.optString("error", "").ifEmpty {
-                    "Something went wrong. Please try again."
-                }
-            }
+            401 -> said.ifEmpty { context.getString(R.string.ai_chat_device_not_registered) }
+            429, 503 -> said.ifEmpty { context.getString(R.string.ai_chat_busy_exhausted) }
+            else -> said.ifEmpty { context.getString(R.string.ai_chat_connection_error) }
         }
     }
 

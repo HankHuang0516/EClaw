@@ -1232,11 +1232,16 @@ app.get(['/privacy-policy.html', '/privacy-policy'], (req, res) => {
 // Startup gate: reject device-scoped API requests while persistence is loading.
 // Without this, getOrCreateDevice() creates a blank device that shadows the
 // real DB-loaded one, silently wiping all entities (2026-04-20 incident).
+const aiSay = require('./ai-support-say');
 if (process.env.NODE_ENV !== 'test') {
     app.use('/api', (req, res, next) => {
         if (persistenceReady) return next();
         // Allow health/version probes even during startup
         if (req.path === '/health' || req.path === '/version') return next();
+        // The installed apps answer a 503 with an English sentence of their own; see ai-support-say.js.
+        if (req.method === 'POST' && req.path.startsWith('/ai-support/chat')) {
+            return res.status(aiSay.REFUSED).json({ success: false, error: 'starting', message: aiSay.say(aiSay.langOf(req), 'again') });
+        }
         res.status(503).json({ success: false, message: 'Server starting up — please retry in a few seconds' });
     });
 }
@@ -1245,7 +1250,7 @@ if (process.env.NODE_ENV !== 'test') {
 // GLOBAL RATE LIMITING (issue #1948)
 // ============================================
 // Three tiers:
-//   1. Global /api/* — 100 req/min per IP
+//   1. Global /api/* — 100 req/min per proven device, session or hub agent, else per IP (lib/api-allowance.js)
 //   2. Auth endpoints — 10 req/min per IP (login/register brute-force)
 //   3. Message endpoints — 30 req/min per device (transform / client/speak)
 //
@@ -1258,22 +1263,27 @@ if (process.env.NODE_ENV !== 'test') {
 // Per-route limiters already exist in bot-tools.js, growth.js, channel-api.js;
 // the limits below are additive and not intended to override them.
 const rateLimit = require('express-rate-limit');
-const { ipKeyGenerator } = rateLimit;
 const rateLimitDisabled = () =>
     process.env.NODE_ENV === 'test' && process.env.ENABLE_RATE_LIMIT_IN_TEST !== '1';
 
-const globalApiLimiter = rateLimit({
-    windowMs: 60 * 1000,
-    max: 100,
-    standardHeaders: true,
-    legacyHeaders: false,
-    skip: (req) => {
-        if (rateLimitDisabled()) return true;
-        // Health + version probes are unconditionally exempt.
-        if (req.path === '/health' || req.path === '/version') return true;
-        return false;
+const hubMailbox = require('./aihankapps-hub-mailbox');
+const { bearerToken } = require('./extract-creds');
+const createAllowance = require('./lib/api-allowance');
+const globalApiLimiter = createAllowance({
+    devices: () => devices,
+    // The session as softAuthMiddleware reads it further down, without signing the request in this early.
+    sessionOf: (req) => {
+        const probe = { cookies: req.cookies, headers: req.headers };
+        authModule.softAuthMiddleware(probe, null, () => {});
+        return probe.user;
     },
-    message: { success: false, error: 'Too many requests — try again shortly' },
+    // An agent's hub passcode. A session token has dots in it and is no passcode.
+    agentOf: (req) => {
+        const token = bearerToken(req);
+        return token && !token.includes('.') ? hubMailbox.identify(process.env.JWT_SECRET, token) : null;
+    },
+    // Health + version probes are unconditionally exempt.
+    skip: (req) => rateLimitDisabled() || req.path === '/health' || req.path === '/version',
 });
 // Anonymous, fixed-origin read-only Stray Map cards; no intake or admin routes. Mounted ahead of the shared /api
 // limit and counted on its own: behind the CDN one connecting address stands for many visitors, so a busy public
@@ -1289,6 +1299,7 @@ const authLimiter = rateLimit({
     max: 10,
     standardHeaders: true,
     legacyHeaders: false,
+    keyGenerator: createAllowance.visitorOf,
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many auth attempts — try again in a minute' },
 });
@@ -1305,7 +1316,7 @@ const messageLimiter = rateLimit({
     // before it reaches route validation).
     keyGenerator: (req) => {
         const deviceId = (req.body && req.body.deviceId) || null;
-        return deviceId ? `dev:${deviceId}` : `ip:${ipKeyGenerator(req.ip)}`;
+        return deviceId ? `dev:${deviceId}` : `ip:${createAllowance.visitorOf(req)}`;
     },
     skip: () => rateLimitDisabled(),
     message: { success: false, error: 'Too many messages — slow down' },
@@ -25035,7 +25046,7 @@ const beaconLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     skip: () => rateLimitDisabled(),
-    keyGenerator: (req) => (req.ip ? ipKeyGenerator(req.ip) : 'unknown'),
+    keyGenerator: createAllowance.visitorOf,
     message: { success: false, error: 'Too many beacon events — try again shortly' },
 });
 app.post('/api/portal/beacons', express.json({ limit: '64kb' }), beaconLimiter, async (req, res) => {
