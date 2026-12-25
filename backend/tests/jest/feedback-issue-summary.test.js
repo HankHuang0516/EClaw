@@ -136,6 +136,7 @@ describe('AI assistant actions', () => {
         expect(github()[0].body.title).toBe('[Bug #42] 意見回饋');
         expect(saved[0].message).toBe(report.title + '\n\n' + report.body);
         expect(saved[0].deviceId).toBe(noDevice ? 'unknown' : DEVICE);
+        expect(JSON.stringify(saved)).not.toContain(SECRET);
         expect(feedbackModule.updateFeedback).toHaveBeenCalledWith(expect.anything(), 42, { github_issue_url: 'https://github.com/owner/repo/issues/7' });
         expect(res.body.response).toContain('GitHub issue [#7](https://github.com/owner/repo/issues/7) created');
         expect(res.body.response).toContain('Feedback #42 recorded');

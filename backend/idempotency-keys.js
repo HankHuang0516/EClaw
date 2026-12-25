@@ -101,6 +101,8 @@ function makeMiddleware(pool, { ttlHours = TTL_HOURS } = {}) {
         const origJson = res.json.bind(res);
         res.json = (body) => {
             const status = res.statusCode || 200;
+            // A retry with refreshed credentials must be judged again.
+            if (status === 401 || status === 403) return origJson(body);
             pool.query(
                 `INSERT INTO idempotency_keys (hash, response_blob, status_code, expires_at)
                  VALUES ($1, $2::jsonb, $3, NOW() + ($4 || ' hours')::interval)

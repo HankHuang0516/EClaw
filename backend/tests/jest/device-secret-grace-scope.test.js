@@ -8,11 +8,20 @@
 require('./helpers/mock-setup');
 jest.doMock('../../auth', () => jest.requireActual('../../auth'));
 jest.doMock('../../subscription', () => jest.requireActual('../../subscription'));
+const mockResolved = [];
+jest.doMock('../../agent-action-requests', () => {
+    const actual = jest.requireActual('../../agent-action-requests');
+    return Object.assign((...args) => ({
+        ...actual(...args),
+        resolveActionRequest: async (...call) => { mockResolved.push(call); return { id: call[1], from_entity_id: 0 }; },
+    }), actual);
+});
 
 const fs = require('fs');
 const path = require('path');
 const request = require('supertest');
 
+const db = require('../../db');
 const DEVICE = 'scope-a';
 const OLD = 'example-secret-scope-a';
 let app;
@@ -21,6 +30,7 @@ let botSecret;
 
 beforeAll(async () => {
     process.env.DEVICE_SECRET_GRACE_DEVICES = DEVICE;
+    process.env.SEAL_KEY = process.env.SEAL_KEY || '0'.repeat(64);
     app = require('../../index');
     const registered = await request(app).post('/api/device/register').set('Host', 'localhost').send({ deviceId: DEVICE, deviceSecret: OLD, entityId: 0 });
     const bound = await request(app).post('/api/bind').set('Host', 'localhost').send({ code: registered.body.bindingCode, name: 'Example' });
@@ -87,6 +97,7 @@ const REFUSED = {
         ['get', '/api/device/screen-image'],
         ['get', '/api/contacts'],
         ['post', '/api/device/screen-capture'],
+        ['post', '/api/client/cross-speak', { fromEntityId: 0, targetCode: 'abc123', text: 'hello' }],
         ['post', '/api/device/control', { command: 'home' }],
     ],
     'spends or grants money': [
@@ -119,6 +130,63 @@ test('the entity list leaves out bot secrets for the previous secret', async () 
     const previous = await call(['get', '/api/entities'], OLD);
     expect(previous.body.entities).toHaveLength(1);
     expect(JSON.stringify(previous.body)).not.toContain(botSecret);
+});
+
+describe('/api/client/speak in the owner\'s name needs the current secret', () => {
+    const speak = (secret, body) => call(['post', '/api/client/speak', { entityId: 0, ...body }], secret);
+    const entity = () => app.devices[DEVICE].entities[0];
+    const devicePrefs = require('../../device-preferences');
+
+    test('variables in a message are filled in for the current secret only', async () => {
+        const crypto = require('crypto');
+        const iv = crypto.randomBytes(12);
+        const cipher = crypto.createCipheriv('aes-256-gcm', Buffer.from(process.env.SEAL_KEY, 'hex'), iv);
+        const encrypted = cipher.update(JSON.stringify({ NAME_A: 'filled-in-text' }), 'utf8', 'base64') + cipher.final('base64');
+        db.getDeviceVars = jest.fn(async () => ({ encrypted_vars: encrypted, iv: iv.toString('hex'), auth_tag: cipher.getAuthTag().toString('hex'), is_locked: false }));
+        const sent = [];
+        jest.spyOn(global, 'fetch').mockImplementation(async (_url, opts) => {
+            sent.push(String((opts && opts.body) || ''));
+            return { ok: true, status: 200, text: async () => '{}', json: async () => ({}), headers: { get: () => 'application/json' } };
+        });
+        entity().webhook = { type: 'openclaw', url: 'https://1.1.1.1/tools/invoke', token: 'example', sessionKey: 'example' };
+        try {
+            expect((await speak(OLD, { text: 'one {{NAME_A}}' })).status).toBe(200);
+            expect(sent.join()).toContain('one {{NAME_A}}');
+            expect(sent.join()).not.toContain('filled-in-text');
+            expect(db.getDeviceVars).not.toHaveBeenCalled();
+            expect((await speak(current, { text: 'two {{NAME_A}}' })).status).toBe(200);
+            expect(db.getDeviceVars).toHaveBeenCalledTimes(1);
+            expect(sent.join()).toContain('two filled-in-text');
+        } finally { entity().webhook = null; }
+    });
+
+    test('/auto_approve', async () => {
+        devicePrefs.getPrefs = jest.fn(async () => ({}));
+        devicePrefs.updatePrefs = jest.fn(async () => true);
+        expect((await speak(OLD, { text: '/auto_approve' })).status).toBe(403);
+        expect(devicePrefs.updatePrefs).not.toHaveBeenCalled();
+        expect((await speak(current, { text: '/auto_approve' })).status).toBe(200);
+        expect(devicePrefs.updatePrefs).toHaveBeenCalledTimes(1);
+    });
+
+    test('/reset', async () => {
+        entity().messageQueue = [{ text: 'kept', read: false }];
+        expect((await speak(OLD, { text: '/reset' })).status).toBe(403);
+        expect(entity().messageQueue).toHaveLength(1);
+        expect((await speak(current, { text: '/reset' })).status).toBe(200);
+        expect(entity().messageQueue).toHaveLength(0);
+    });
+
+    test('answering a request', async () => {
+        mockResolved.length = 0;
+        const reply = { text: 'yes', actionRequest: { requestId: 'req-1' } };
+        const previous = await speak(OLD, reply);
+        expect(previous.status).toBe(200);
+        expect(previous.body.actionRequestResolved).toBeUndefined();
+        expect(mockResolved).toHaveLength(0);
+        expect((await speak(current, reply)).body.actionRequestResolved).toEqual({ requestId: 'req-1' });
+        expect(mockResolved).toHaveLength(1);
+    });
 });
 
 describe.each(Object.entries(REFUSED))('%s', (_name, routes) => {

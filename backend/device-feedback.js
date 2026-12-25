@@ -34,7 +34,6 @@ async function initFeedbackTable(pool) {
         await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS resolution TEXT`);
         await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS github_issue_url TEXT`);
         await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS mark_ts BIGINT`);
-        await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS device_secret TEXT`);
         await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS debug_status VARCHAR(16)`);
         await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS debug_result JSONB`);
         await pool.query(`ALTER TABLE feedback ADD COLUMN IF NOT EXISTS source VARCHAR(16) DEFAULT 'unknown'`);
@@ -385,7 +384,7 @@ function generateAiPrompt(feedback, photos) {
 /**
  * Save enhanced feedback with log snapshot.
  */
-async function saveFeedback(pool, { deviceId, deviceSecret, message, category, appVersion, logSnapshot, deviceState, markTs, source }) {
+async function saveFeedback(pool, { deviceId, message, category, appVersion, logSnapshot, deviceState, markTs, source }) {
     if (!pool) return null;
 
     const triage = autoTriage(logSnapshot);
@@ -399,13 +398,12 @@ async function saveFeedback(pool, { deviceId, deviceSecret, message, category, a
     try {
         const result = await pool.query(
             `INSERT INTO feedback
-             (device_id, device_secret, message, category, app_version, log_snapshot, device_state,
+             (device_id, message, category, app_version, log_snapshot, device_state,
               severity, status, tags, ai_diagnosis, mark_ts, debug_status, source, created_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10, $11, $12, $13, $14)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'open', $8, $9, $10, $11, $12, $13)
              RETURNING id, severity, tags, ai_diagnosis`,
             [
                 deviceId,
-                deviceSecret || null,
                 message,
                 effectiveCategory,
                 appVersion || '',
@@ -844,12 +842,15 @@ async function getMiniGameAnalytics(pool, { hours = 24, limit = 25 } = {}) {
 
 /**
  * Get single feedback by ID (full record with log_snapshot).
+ * Rows from before 2026-12 may still have a device_secret; nothing reads it and it is not handed on.
  */
 async function getFeedbackById(pool, id) {
     if (!pool) return null;
     try {
         const result = await pool.query('SELECT * FROM feedback WHERE id = $1', [id]);
-        return result.rows[0] || null;
+        if (!result.rows[0]) return null;
+        const { device_secret: _unused, ...feedback } = result.rows[0];
+        return feedback;
     } catch (err) {
         console.error('[Feedback] Get error:', err.message);
         return null;
@@ -1019,7 +1020,7 @@ async function createGithubIssue(feedback) {
 /**
  * Sync feedback status with GitHub issue state.
  * For any open feedback that has a github_issue_url, check if the issue is closed
- * and auto-update feedback status to 'resolved'.
+ * and auto-update feedback status to 'resolved'. A link that leads nowhere is removed.
  */
 async function syncGithubStatuses(pool, feedbackList) {
     const token = process.env.GITHUB_TOKEN;
@@ -1042,6 +1043,11 @@ async function syncGithubStatuses(pool, feedbackList) {
                     'Accept': 'application/vnd.github.v3+json'
                 }
             });
+            // The issue is not there any more: drop the link, keep the status, and do not ask again.
+            if (res.status === 404 || res.status === 410) {
+                if (await updateFeedback(pool, fb.id, { github_issue_url: null })) fb.github_issue_url = null;
+                continue;
+            }
             if (!res.ok) continue;
 
             const issue = await res.json();

@@ -46,7 +46,7 @@ function makeMiddleware(options = {}) {
     if (gcTimer.unref) gcTimer.unref();
 
     function middleware(req, res, next) {
-        const { deviceId, entityId, text, source, mediaUrl } = req.body || {};
+        const { deviceId, deviceSecret, entityId, text, source, mediaUrl } = req.body || {};
         if (!deviceId || (!text && !mediaUrl)) {
             return next();  // let handler emit its own validation error
         }
@@ -62,6 +62,7 @@ function makeMiddleware(options = {}) {
             String(text || ''),
             String(source || ''),
             String(mediaUrl || ''),
+            String(deviceSecret || ''), // a stored answer is only for the same caller
         ]);
 
         const cached = cache.get(key);
