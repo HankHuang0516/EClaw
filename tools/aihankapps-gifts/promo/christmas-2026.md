@@ -70,6 +70,126 @@ https://eclawbot.com/AiHankApps/#christmas-2026
 https://eclawbot.com/AiHankApps/#christmas-2026
 ```
 
+### ไทย
+
+```text
+【ของขวัญคริสต์มาส】
+ของขวัญคริสต์มาสจะส่งไปที่กล่องจดหมายในเกม เปิดกล่องจดหมายแล้วรับได้เลย
+REBOUND：元素戰機: ประกายไฟ (Sparks) 3,000 แต้ม, การ์ดคืนชีพเครื่องบินรบ 1 ใบ, การ์ดของดรอปสองเท่า 1 ชั่วโมง 1 ใบ
+Typeforge: Twin Cities: เหรียญทอง 100 เหรียญ หากยังไม่เคยเปิดกล่องจดหมายในเกม โปรดเปิดหนึ่งครั้งก่อนเพื่อสร้างบัญชีรับของ หากเพิ่งเปิดครั้งแรกในช่วงกิจกรรม ของขวัญมักจะมาถึงในวันถัดไป
+ทุกบัญชีที่มีอยู่แล้วหรือเข้าร่วมใหม่ระหว่าง 2026/12/25 10:00 ถึง 2027/01/01 10:00 (เวลาไทเป) จะได้รับจดหมายบัญชีละ 1 ฉบับ บัญชีใหม่มักจะได้รับภายในหนึ่งวันหลังเข้าร่วม
+รับได้ถึง: 2027/01/25 10:00 (เวลาไทเป) หลังจากนั้นจะรับไม่ได้
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Tiếng Việt
+
+```text
+【Quà Giáng sinh】
+Quà Giáng sinh sẽ được gửi vào hộp thư trong game. Mở hộp thư để nhận quà.
+REBOUND：元素戰機: 3.000 tia lửa (Sparks), 1 thẻ hồi sinh chiến cơ, 1 thẻ nhân đôi chiến lợi phẩm 1 giờ.
+Typeforge: Song Thành: 100 vàng. Nếu bạn chưa từng mở hộp thư trong game, hãy mở một lần trước để tạo tài khoản nhận quà. Nếu lần đầu mở là trong thời gian sự kiện, quà thường đến vào ngày hôm sau.
+Mỗi tài khoản đã có sẵn hoặc mới tham gia trong khoảng từ 2026/12/25 10:00 đến 2027/01/01 10:00 (giờ Đài Bắc) nhận được một thư. Tài khoản mới thường nhận được trong vòng một ngày sau khi tham gia.
+Hạn nhận: 2027/01/25 10:00 (giờ Đài Bắc). Quá hạn sẽ không nhận được nữa.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Bahasa Indonesia
+
+```text
+【Hadiah Natal】
+Hadiah Natal dikirim ke kotak surat dalam game. Buka kotak surat untuk mengambilnya.
+REBOUND：元素戰機: 3.000 percikan (Sparks), 1 kartu pemulih pesawat tempur, 1 kartu jarahan ganda 1 jam.
+Typeforge: Kota Kembar: 100 emas. Jika kamu belum pernah membuka kotak surat dalam game, buka sekali dulu untuk membuat akun penerima. Jika baru pertama kali dibuka selama acara, hadiah biasanya tiba keesokan harinya.
+Setiap akun yang sudah ada atau baru bergabung antara 2026/12/25 10:00 dan 2027/01/01 10:00 (waktu Taipei) menerima satu surat. Akun baru biasanya menerimanya dalam sehari setelah bergabung.
+Ambil paling lambat: 2027/01/25 10:00 (waktu Taipei). Setelah itu hadiah tidak dapat diambil lagi.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Bahasa Melayu
+
+```text
+【Hadiah Krismas】
+Hadiah Krismas dihantar ke peti mel dalam permainan. Buka peti mel untuk menuntutnya.
+REBOUND：元素戰機: 3,000 percikan (Sparks), 1 kad pemulih pesawat pejuang, 1 kad rampasan berganda 1 jam.
+Typeforge: Kota Kembar: 100 emas. Jika anda belum pernah membuka peti mel dalam permainan, buka sekali dahulu untuk mewujudkan akaun penerima. Jika pertama kali dibuka semasa acara, hadiah biasanya tiba pada hari berikutnya.
+Setiap akaun yang sedia ada atau baru menyertai antara 2026/12/25 10:00 hingga 2027/01/01 10:00 (waktu Taipei) menerima satu mel. Akaun baharu biasanya menerimanya dalam masa sehari selepas menyertai.
+Tuntut sebelum: 2027/01/25 10:00 (waktu Taipei). Selepas itu hadiah tidak boleh dituntut lagi.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Español
+
+```text
+【Regalo de Navidad】
+El regalo de Navidad llega al buzón del juego. Abre el buzón para recogerlo.
+REBOUND：元素戰機: 3.000 chispas (Sparks), tarjeta de reanimación del caza ×1, tarjeta de botín doble durante 1 hora ×1.
+Typeforge: Twin Cities: 100 de oro. Si nunca has abierto el buzón del juego, ábrelo una vez para crear tu cuenta de recepción. Si lo abres por primera vez durante el evento, el regalo suele llegar al día siguiente.
+Cada cuenta que ya exista o se una entre el 2026/12/25 10:00 y el 2027/01/01 10:00 (hora de Taipéi) recibe un mensaje. Las cuentas nuevas suelen recibirlo en el plazo de un día tras unirse.
+Fecha límite para recogerlo: 2027/01/25 10:00 (hora de Taipéi). Después ya no se podrá recoger.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Français
+
+```text
+【Cadeau de Noël】
+Le cadeau de Noël est envoyé dans la boîte aux lettres du jeu. Ouvrez-la pour le récupérer.
+REBOUND：元素戰機 : 3 000 étincelles (Sparks), carte de réanimation du chasseur ×1, carte de butin doublé pendant 1 heure ×1.
+Typeforge: Twin Cities : 100 pièces d’or. Si vous n’avez jamais ouvert la boîte aux lettres du jeu, ouvrez-la une fois pour créer votre compte de réception. Si vous l’ouvrez pour la première fois pendant l’événement, le cadeau arrive généralement le lendemain.
+Chaque compte existant ou créé entre le 2026/12/25 10:00 et le 2027/01/01 10:00 (heure de Taipei) reçoit un message. Les nouveaux comptes le reçoivent généralement dans la journée qui suit leur arrivée.
+À récupérer avant le 2027/01/25 10:00 (heure de Taipei). Passé ce délai, le cadeau ne peut plus être récupéré.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Deutsch
+
+```text
+【Geschenk zu Weihnachten】
+Das Geschenk zu Weihnachten kommt in deinen Posteingang im Spiel. Öffne den Posteingang, um es abzuholen.
+REBOUND：元素戰機: 3.000 Funken (Sparks), Wiederbelebungskarte für den Jäger ×1, Karte für 1 Stunde doppelte Beute ×1.
+Typeforge: Twin Cities: 100 Gold. Wenn du den Posteingang im Spiel noch nie geöffnet hast, öffne ihn zuerst einmal, damit dein Empfangskonto angelegt wird. Öffnest du ihn erst während der Aktion zum ersten Mal, kommt das Geschenk in der Regel am nächsten Tag an.
+Jedes Konto, das zwischen 2026/12/25 10:00 und 2027/01/01 10:00 (Taipeh-Zeit) bereits besteht oder neu dazukommt, erhält eine Nachricht. Neue Konten erhalten sie in der Regel innerhalb eines Tages nach dem Beitritt.
+Abholbar bis: 2027/01/25 10:00 (Taipeh-Zeit). Danach kann das Geschenk nicht mehr abgeholt werden.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### Português
+
+```text
+【Presente de Natal】
+O presente de Natal é enviado para a caixa de correio do jogo. Abra a caixa de correio para resgatar.
+REBOUND：元素戰機: 3.000 faíscas (Sparks), cartão para reviver o caça ×1, cartão de espólios em dobro por 1 hora ×1.
+Typeforge: Twin Cities: 100 de ouro. Se você nunca abriu a caixa de correio do jogo, abra-a uma vez para criar sua conta de recebimento. Se abrir pela primeira vez durante o evento, o presente costuma chegar no dia seguinte.
+Cada conta que já exista ou entre no jogo entre 2026/12/25 10:00 e 2027/01/01 10:00 (horário de Taipei) recebe uma mensagem. Contas novas costumam receber em até um dia depois de entrar.
+Resgate até: 2027/01/25 10:00 (horário de Taipei). Depois disso, não será mais possível resgatar.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### हिन्दी
+
+```text
+【क्रिसमस उपहार】
+क्रिसमस उपहार गेम के मेलबॉक्स में भेजा जाएगा। उसे पाने के लिए मेलबॉक्स खोलें।
+REBOUND：元素戰機: 3,000 स्पार्क (Sparks), फ़ाइटर रिवाइव कार्ड ×1, 1 घंटे का डबल लूट कार्ड ×1।
+Typeforge: Twin Cities: 100 गोल्ड। अगर आपने गेम का मेलबॉक्स कभी नहीं खोला है, तो पहले उसे एक बार खोलें ताकि आपका प्राप्तकर्ता खाता बन जाए। अगर आप उसे पहली बार इवेंट के दौरान खोलते हैं, तो उपहार आम तौर पर अगले दिन पहुँचता है।
+2026/12/25 10:00 से 2027/01/01 10:00 (ताइपे समय) के बीच पहले से मौजूद या नए जुड़ने वाले हर खाते को एक मेल मिलेगा। नए खातों को यह आम तौर पर जुड़ने के एक दिन के भीतर मिल जाता है।
+पाने की अंतिम तिथि: 2027/01/25 10:00 (ताइपे समय)। इसके बाद उपहार नहीं लिया जा सकेगा।
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
+### العربية
+
+```text
+【هدية عيد الميلاد المجيد】
+تُرسَل هدية عيد الميلاد المجيد إلى صندوق البريد داخل اللعبة. افتح صندوق البريد لاستلامها.
+REBOUND：元素戰機:‏ 3,000 شرارة (Sparks)، بطاقة إحياء المقاتلة ×1، بطاقة مضاعفة الغنائم لمدة ساعة ×1.
+Typeforge: Twin Cities:‏ 100 ذهب. إذا لم تفتح صندوق البريد داخل اللعبة من قبل، فافتحه مرة واحدة أولًا لإنشاء حساب الاستلام. وإذا فتحته لأول مرة خلال الفعالية، فستصل الهدية عادةً في اليوم التالي.
+يحصل كل حساب موجود مسبقًا أو ينضم حديثًا بين 2026/12/25 10:00 و2027/01/01 10:00 (بتوقيت تايبيه) على رسالة واحدة. وتصل الرسالة إلى الحسابات الجديدة عادةً خلال يوم من الانضمام.
+آخر موعد للاستلام: 2027/01/25 10:00 (بتوقيت تايبيه). لا يمكن الاستلام بعد ذلك.
+https://eclawbot.com/AiHankApps/#christmas-2026
+```
+
 ## itch.io devlog
 
 ### REBOUND：元素戰機

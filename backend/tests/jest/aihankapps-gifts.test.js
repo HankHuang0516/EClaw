@@ -11,7 +11,7 @@ const tool = path.resolve(__dirname, '../../../tools/aihankapps-gifts');
 const time = require(path.join(tool, 'lib/time'));
 const store = require(path.join(tool, 'lib/store'));
 const copy = require(path.join(tool, 'lib/copy'));
-const { draftCampaign, frozenHash, validateCampaign, campaignIdFor, timesFor } = require(path.join(tool, 'lib/campaign'));
+const { draftCampaign, frozenHash, validateCampaign, campaignIdFor, timesFor, withAllLocales, FIVE_LOCALE_CAMPAIGNS, FIRST_FIVE_LOCALES } = require(path.join(tool, 'lib/campaign'));
 const policy = require(path.join(tool, 'lib/policy'));
 const build = require(path.join(tool, 'lib/build'));
 const { plan } = require(path.join(tool, 'lib/plan'));
@@ -75,7 +75,7 @@ describe('time rules', () => {
 });
 
 describe('calendar and game registry', () => {
-  test('every occurrence is a known holiday with five-language names and a unique campaign id', () => {
+  test('every occurrence is a known holiday with names in every language and a unique campaign id', () => {
     const ids = liveCalendar.occurrences.map(campaignIdFor);
     expect(new Set(ids).size).toBe(ids.length);
     for (const occurrence of liveCalendar.occurrences) {
@@ -160,12 +160,14 @@ describe('drafting a campaign from the calendar', () => {
     expect(draft.games[0].mail.body).toContain('3,000 Sparks, fighter revive ×1, 1-hour double loot card ×1');
     expect(draft.games[1].mail.body).toContain('金幣 100');
   });
-  test('public copy is complete in five languages and only REBOUND states a listed value', () => {
+  test('public copy is complete in every language and only REBOUND states a listed value', () => {
     for (const locale of copy.LOCALES) {
       const text = draft.copy[locale];
       expect(text.title.length).toBeGreaterThan(0);
       expect(text.games.map(game => game.gameId)).toEqual(['rebound', 'typeforge-twin-cities']);
-      expect(text.games[0].value).toContain('NT$150');
+      // The listed price is written in the first five languages only.
+      if (FIRST_FIVE_LOCALES.includes(locale)) expect(text.games[0].value).toContain('NT$150');
+      else expect(JSON.stringify(text)).not.toMatch(/value|NT\$/);
       expect(text.games[1]).not.toHaveProperty('value');
       for (const field of ['eligibility', 'starts', 'deadline']) expect(text[field]).toMatch(/20\d\d\/\d\d\/\d\d 10:00/);
     }
@@ -201,6 +203,95 @@ describe('drafting a campaign from the calendar', () => {
     expect(newYear.startsAt).toBe('2027-02-06T02:00:00.000Z');
     expect(newYear.games.map(entry => entry.reward)).toEqual([games.games[0].tiers.major, { gold: 200 }]);
     expect(newYear.copy['zh-TW'].games[0].value).toContain('NT$300');
+  });
+});
+
+describe('every language of the portfolio', () => {
+  // Han characters are only expected in Chinese, Japanese and Korean copy and in this one game name.
+  const readable = text => !/undefined|\{n\}|\p{Script=Han}/u.test(text.replaceAll('REBOUND：元素戰機', ''));
+  const alphabets = ['en', 'th', 'vi', 'id', 'ms', 'es', 'fr', 'de', 'pt', 'hi', 'ar'];
+
+  test('the gift tool has the same 15 languages as the language switch', () => {
+    const engine = fs.readFileSync(path.join(store.PUBLIC_DIR, 'coop-leaderboard/coop-i18n.js'), 'utf8');
+    const list = engine.slice(engine.indexOf('var LOCALES = ['), engine.indexOf('];'));
+    const site = [...list.matchAll(/code: '([\w-]+)'/g)].map(match => (match[1] === 'zh-Hant' ? 'zh-TW' : match[1]));
+    expect(site).toHaveLength(15);
+    expect([...copy.LOCALES].sort()).toEqual(site.sort());
+    for (const locale of copy.LOCALES) {
+      expect([locale, Object.keys(copy.TEXT[locale]).filter(key => key !== 'value').sort()])
+        .toEqual([locale, Object.keys(copy.TEXT.en).filter(key => key !== 'value').sort()]);
+    }
+  });
+  test('every upcoming holiday is announced in all of them, with the same dates and amounts', () => {
+    for (const occurrence of liveCalendar.occurrences) {
+      const draft = draftCampaign(occurrence, { calendar: liveCalendar, games });
+      expect([draft.id, Object.keys(draft.copy)]).toEqual([draft.id, copy.LOCALES]);
+      for (const locale of copy.LOCALES) {
+        const text = draft.copy[locale];
+        for (const field of ['eligibility', 'starts', 'deadline']) {
+          expect([locale, text[field].match(/\d{4}\/\d\d\/\d\d \d\d:\d\d/g)]).toEqual([locale, draft.copy['zh-TW'][field].match(/\d{4}\/\d\d\/\d\d \d\d:\d\d/g)]);
+        }
+        // Single cards, "1 hour" and the 2 in "2倍" (double) are written differently per language.
+        const amounts = line => line.replace(/(\d)[.,\u00a0](?=\d{3})/g, '$1').match(/\d+/g).filter(value => Number(value) > 2).sort();
+        for (const [index, game] of text.games.entries()) {
+          expect([draft.id, locale, amounts(game.line)]).toEqual([draft.id, locale, amounts(draft.copy['zh-TW'].games[index].line)]);
+        }
+        if (alphabets.includes(locale)) expect([locale, readable(JSON.stringify(text))]).toEqual([locale, true]);
+      }
+      // No language was left as a copy of the English sentence.
+      expect(new Set(copy.LOCALES.map(locale => draft.copy[locale].intro)).size).toBe(15);
+    }
+  });
+  test('a missing holiday, reward or note translation stops the draft; a missing language is refused', () => {
+    const noHoliday = clone(calendar);
+    delete noHoliday.holidays.christmas.names.th;
+    expect(() => draftCampaign(christmas, { calendar: noHoliday, games })).toThrow('missing_translation:th:holiday');
+    const noReward = clone(games);
+    delete noReward.games[0].rewardItems.sparks.labels.ar;
+    expect(() => draftCampaign(christmas, { calendar, games: noReward })).toThrow('missing_translation:ar:rebound:sparks');
+    const noNote = clone(games);
+    noNote.games[1].receiveNotes.pt = '';
+    expect(() => draftCampaign(christmas, { calendar, games: noNote })).toThrow('missing_translation:pt:typeforge-twin-cities:receiveNotes');
+    const draft = draftCampaign(calendar.occurrences[1], { calendar, games });
+    delete draft.copy.hi;
+    expect(validateCampaign(draft, { games })).toEqual(['missing_copy:hi']);
+  });
+  test('only the two campaigns approved with five languages may lack the others, and only once approved', () => {
+    expect(FIVE_LOCALE_CAMPAIGNS).toEqual(['singles-day-2026', 'christmas-2026']);
+    for (const campaign of published.filter(item => item.kind === 'holiday' && !FIVE_LOCALE_CAMPAIGNS.includes(item.id))) {
+      expect([campaign.id, Object.keys(campaign.copy)]).toEqual([campaign.id, copy.LOCALES]);
+    }
+    const later = approvedChristmas();
+    later.id = 'christmas-2027';
+    delete later.copy.fr;
+    expect(validateCampaign(later, { games })).toContain('missing_copy:fr');
+  });
+  test('the frozen campaigns are shown in every language without touching what was approved', () => {
+    for (const campaign of published.filter(item => FIVE_LOCALE_CAMPAIGNS.includes(item.id))) {
+      const before = clone(campaign);
+      expect(Object.keys(campaign.copy)).toEqual(FIRST_FIVE_LOCALES);
+      expect(validateCampaign(campaign, { games })).toEqual([]);
+      const shown = withAllLocales(campaign);
+      expect(campaign).toEqual(before);
+      expect(Object.keys(shown.copy)).toEqual(copy.LOCALES);
+      for (const locale of FIRST_FIVE_LOCALES) expect(shown.copy[locale]).toEqual(before.copy[locale]);
+      expect({ ...shown, copy: null }).toEqual({ ...before, copy: null });
+    }
+  });
+  test('everything published on the portfolio has all 15 languages', () => {
+    for (const campaign of build.buildPublicData(published).filter(item => item.copy)) {
+      expect([campaign.id, Object.keys(campaign.copy)]).toEqual([campaign.id, copy.LOCALES]);
+      for (const locale of copy.LOCALES) {
+        const text = campaign.copy[locale];
+        for (const value of [text.title, text.ended]) expect([campaign.id, locale, typeof value === 'string' && value.length > 0]).toEqual([campaign.id, locale, true]);
+        if (campaign.kind !== 'holiday') continue;
+        for (const state of ['upcoming', 'active', 'eligibilityEnded']) {
+          expect(text[state]).toHaveLength(campaign.copy.en[state].length);
+          if (alphabets.includes(locale)) expect([locale, state, readable(text[state].join(' '))]).toEqual([locale, state, true]);
+        }
+      }
+    }
+    expect(build.buildPublicData(published).filter(item => item.copy).length).toBeGreaterThanOrEqual(3);
   });
 });
 

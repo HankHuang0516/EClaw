@@ -349,8 +349,8 @@ describe('language and disclosure behaviour', () => {
     ['en', 'Gift announcements', 'Christmas gift', 'Live now'],
     ['ja', 'ギフトのお知らせ', 'クリスマスギフト', '開催中'],
     ['ko-KR', '선물 공지', '크리스마스 선물', '진행 중'],
-    ['fr', 'Annonce du pack cadeau', 'Christmas gift', 'En cours'],
-    ['ar', 'إعلان حزمة الهدايا', 'Christmas gift', 'جارٍ الآن']
+    ['fr', 'Annonce du pack cadeau', 'Cadeau de Noël', 'En cours'],
+    ['ar', 'إعلان حزمة الهدايا', 'هدية عيد الميلاد المجيد', 'جارٍ الآن']
   ])('renders %s completely', (lang, entry, title, badge) => {
     const view = page({ data: sampleData(), now: '2026-12-26T02:00:00Z', lang });
     expect(view.aside.text).toContain(entry);

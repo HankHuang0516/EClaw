@@ -9,27 +9,33 @@
   "holidays": {
     "christmas": {
       "tier": "standard",
-      "names": { "zh-TW": "聖誕節", "zh-CN": "圣诞节", "en": "Christmas", "ja": "クリスマス", "ko": "크리스마스" }
+      "names": { "zh-TW": "聖誕節", "zh-CN": "圣诞节", "en": "Christmas", "ja": "クリスマス", "ko": "크리스마스",
+        "th": "คริสต์มาส", "vi": "Giáng sinh", "id": "Natal", "ms": "Krismas", "es": "Navidad", "fr": "Noël", "de": "Weihnachten", "pt": "Natal", "hi": "क्रिसमस", "ar": "عيد الميلاد المجيد" }
     },
     "lunar-new-year": {
       "tier": "major",
-      "names": { "zh-TW": "農曆新年", "zh-CN": "农历新年", "en": "Lunar New Year", "ja": "旧正月", "ko": "설날" }
+      "names": { "zh-TW": "農曆新年", "zh-CN": "农历新年", "en": "Lunar New Year", "ja": "旧正月", "ko": "설날",
+        "th": "ตรุษจีน", "vi": "Tết Nguyên Đán", "id": "Tahun Baru Imlek", "ms": "Tahun Baharu Cina", "es": "Año Nuevo Lunar", "fr": "le Nouvel An lunaire", "de": "das Mondneujahr", "pt": "o Ano-Novo Lunar", "hi": "चंद्र नववर्ष", "ar": "رأس السنة القمرية" }
     },
     "dragon-boat": {
       "tier": "standard",
-      "names": { "zh-TW": "端午節", "zh-CN": "端午节", "en": "Dragon Boat Festival", "ja": "端午節", "ko": "단오절" }
+      "names": { "zh-TW": "端午節", "zh-CN": "端午节", "en": "Dragon Boat Festival", "ja": "端午節", "ko": "단오절",
+        "th": "เทศกาลเรือมังกร", "vi": "Tết Đoan Ngọ", "id": "Festival Perahu Naga", "ms": "Perayaan Perahu Naga", "es": "el Festival del Bote del Dragón", "fr": "la Fête des bateaux-dragons", "de": "das Drachenbootfest", "pt": "o Festival do Barco-Dragão", "hi": "ड्रैगन बोट उत्सव", "ar": "مهرجان قوارب التنين" }
     },
     "mid-autumn": {
       "tier": "standard",
-      "names": { "zh-TW": "中秋節", "zh-CN": "中秋节", "en": "Mid-Autumn Festival", "ja": "中秋節", "ko": "추석" }
+      "names": { "zh-TW": "中秋節", "zh-CN": "中秋节", "en": "Mid-Autumn Festival", "ja": "中秋節", "ko": "추석",
+        "th": "เทศกาลไหว้พระจันทร์", "vi": "Tết Trung Thu", "id": "Festival Pertengahan Musim Gugur", "ms": "Perayaan Pertengahan Musim Luruh", "es": "el Festival del Medio Otoño", "fr": "la Fête de la mi-automne", "de": "das Mittherbstfest", "pt": "o Festival do Meio do Outono", "hi": "मध्य-शरद उत्सव", "ar": "مهرجان منتصف الخريف" }
     },
     "halloween": {
       "tier": "standard",
-      "names": { "zh-TW": "萬聖節", "zh-CN": "万圣节", "en": "Halloween", "ja": "ハロウィン", "ko": "핼러윈" }
+      "names": { "zh-TW": "萬聖節", "zh-CN": "万圣节", "en": "Halloween", "ja": "ハロウィン", "ko": "핼러윈",
+        "th": "ฮาโลวีน", "vi": "Halloween", "id": "Halloween", "ms": "Halloween", "es": "Halloween", "fr": "Halloween", "de": "Halloween", "pt": "Halloween", "hi": "हैलोवीन", "ar": "الهالوين" }
     },
     "singles-day": {
       "tier": "standard",
-      "names": { "zh-TW": "光棍節", "zh-CN": "光棍节", "en": "Singles' Day", "ja": "独身の日", "ko": "광군제" }
+      "names": { "zh-TW": "光棍節", "zh-CN": "光棍节", "en": "Singles' Day", "ja": "独身の日", "ko": "광군제",
+        "th": "วันคนโสด", "vi": "Ngày Độc thân", "id": "Hari Lajang", "ms": "Hari Orang Bujang", "es": "el Día del Soltero", "fr": "la Fête des célibataires", "de": "der Singles' Day", "pt": "o Dia dos Solteiros", "hi": "सिंगल्स डे", "ar": "يوم العزاب" }
     }
   },
   "occurrences": [
