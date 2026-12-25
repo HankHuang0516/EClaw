@@ -152,3 +152,16 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
  .choices{margin-top:8px}.choice{min-height:60px;font-size:32px}
 }
 @media(min-width:900px){.app{max-width:620px;padding-top:28px;padding-bottom:16px}}
+/* #1072 減法破十：切換列各 60px，示範與年級卡略縮，首屏看得到三顆按鈕 */
+.ops{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 10px}
+.op{min-height:60px;border-radius:999px;background:#fff;color:#5b6b7a;border:3px solid #d7e6ef;font-size:21px}
+.op.selected{background:linear-gradient(180deg,#ffb020,#ff8a00);border-color:#e56f00;color:#fff;box-shadow:0 4px 0 #c25e00}
+.demo{padding:10px 16px 6px}.demo .frame{max-width:260px;margin:0 auto}
+.levels{margin-top:10px;gap:10px}.level{min-height:78px;padding:9px 18px}
+.dot.removed{opacity:.28;filter:grayscale(.4)}
+.dot.removed::before{content:"✕";position:absolute;inset:0;display:grid;place-items:center;color:#c23358;font-weight:900;font-size:22px;z-index:1}
+.cell .dot.removed::before{font-size:20px}
+button.dot{cursor:pointer}
+.tray .dot.stay{cursor:default}
+@media(max-height:700px){.op{min-height:56px;font-size:19px}.demo .frame{max-width:240px}.level{min-height:70px}}
+#frame .dot{width:88%}

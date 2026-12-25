@@ -3,36 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>湊十實驗室｜十進位加法遊戲</title>
+<title>湊十實驗室｜加法湊十・減法破十</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="AiHankApps">
-<meta property="og:title" content="湊十實驗室｜一二年級加法遊戲">
-<meta property="og:description" content="把 10 個 1，變成 1 根十棒。拖曳或點一下圓點湊滿十，老師會念題目給你聽。">
+<meta property="og:title" content="湊十實驗室｜一二年級加減法遊戲">
+<meta property="og:description" content="加法湊滿十、減法拆出十再拿走，老師會念題目給你聽。">
 <meta property="og:url" content="https://eclawbot.com/AiHankApps/ten-lab/">
 <meta property="og:image" content="https://eclawbot.com/AiHankApps/og/ten-lab.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="description" content="一二年級湊十加法遊戲：拖曳或點選圓點湊滿十，合成十棒飛到十位。">
-<link rel="stylesheet" href="ten-lab.css?v=1225d">
+<meta name="description" content="一二年級加減法遊戲：加法湊滿十，減法拆出十再點走圓點。">
+<link rel="stylesheet" href="ten-lab.css?v=1226a">
 </head>
 <body>
 <main class="app">
   <section id="home">
     <h1>湊十實驗室</h1>
-    <p class="sub">把 10 個 1，變成 1 根十棒！</p>
-    <div class="demo card" aria-label="示範：8 加 5 等於 10 加 3 等於 13">
+    <p class="sub" id="homeSub">把 10 個 1，變成 1 根十棒！</p>
+    <div class="ops" role="radiogroup" aria-label="選加法或減法">
+      <button class="op selected" data-op="add" aria-checked="true">加法 湊十</button>
+      <button class="op" data-op="sub" aria-checked="false">減法 破十</button>
+    </div>
+    <div class="demo card" id="demoCard" aria-label="示範：8 加 5 等於 10 加 3 等於 13">
       <div class="frame" id="demoFrame"></div>
-      <p class="demoEq">8 + 5 = 10 + 3 = 13</p>
+      <p class="demoEq" id="demoEq">8 + 5 = 10 + 3 = 13</p>
     </div>
     <div class="levels" role="radiogroup" aria-label="選年級">
       <button class="level lv1 selected" data-level="1" aria-checked="true">
-        <span class="lvText"><strong>一年級</strong><span class="lvMain">20 以內湊十</span><span class="lvSub">一位數 + 一位數（進位）</span></span>
-        <span class="lvEx">8+5</span>
+        <span class="lvText"><strong>一年級</strong><span class="lvMain" id="lv1Main">20 以內湊十</span><span class="lvSub" id="lv1Sub">一位數 + 一位數（進位）</span></span>
+        <span class="lvEx" id="lv1Ex">8+5</span>
       </button>
       <button class="level lv2" data-level="2" aria-checked="false">
-        <span class="lvText"><strong>二年級</strong><span class="lvMain">兩位數 + 一位數</span><span class="lvSub">先湊滿十，再加剩下的</span></span>
-        <span class="lvEx">28+5</span>
+        <span class="lvText"><strong>二年級</strong><span class="lvMain" id="lv2Main">兩位數 + 一位數</span><span class="lvSub" id="lv2Sub">先湊滿十，再加剩下的</span></span>
+        <span class="lvEx" id="lv2Ex">28+5</span>
       </button>
     </div>
     <button id="resumeBtn" class="primary big" hidden>繼續玩</button>
@@ -75,13 +79,13 @@
     </div>
     <div id="doneView" hidden>
       <div class="confetti" id="confetti" aria-hidden="true"></div>
-      <h2 class="doneTitle">湊滿 10 了！</h2>
+      <h2 class="doneTitle" id="doneTitle">湊滿 10 了！</h2>
       <div class="card frameCard doneFrameCard">
         <div id="doneFrame" class="frame" aria-label="十個一"></div>
-        <p class="tenOnes">10 個 1</p>
+        <p class="tenOnes" id="tenOnes">10 個 1</p>
       </div>
       <div class="arrowRow" aria-hidden="true"><span class="arrowDots"></span><span class="arrowLine"></span><span class="arrowHead">▶</span></div>
-      <p class="doneSub">合成 1 根十棒，飛到十位！</p>
+      <p class="doneSub" id="doneSub">合成 1 根十棒，飛到十位！</p>
       <div class="placeRow">
         <div class="placeBox tensBox" id="tensBox"><h3>十位</h3><div id="tensBars" class="bars"></div></div>
         <div class="placeBox onesBox" id="onesBox"><h3>個位</h3><div id="onesRest" class="onesRest"></div></div>
@@ -113,6 +117,6 @@
     </div>
   </section>
 </main>
-<script src="ten-lab.js?v=1225d"></script>
+<script src="ten-lab.js?v=1226a"></script>
 </body>
 </html>
