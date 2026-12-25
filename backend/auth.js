@@ -28,6 +28,7 @@ const { OAuth2Client } = require('google-auth-library');
 const safeEqual = require('./safe-equal');
 const { apiError, requireFields } = require('./lib/api-errors');
 const { setSessionCookie, clearSessionCookie } = require('./lib/session-cookie');
+const { tokenApp, enforced: tokenAppEnforced } = require('./oauth-token-app');
 const { previousKeyUntil, withLiveCallback, botsWaiting, CALLBACK_COLUMNS } = require('./lib/channel-key');
 
 const pool = new Pool({
@@ -1553,6 +1554,24 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
         });
     });
 
+    // An access token has to be issued to our own app. Answers the request and returns false when it
+    // was not. Until the check is switched on the outcome is only recorded, and nobody waits for it.
+    async function acceptTokenApp(provider, accessToken, creds, req, res) {
+        const enforced = tokenAppEnforced();
+        const client = req.body.deviceId ? 'app' : 'web';
+        const checked = tokenApp(provider, accessToken, creds).then(({ result, app, reason }) => {
+            audit(result === 'ours' ? 'info' : 'warn', 'auth', `OAuth token app: ${result} (${provider})`, {
+                action: 'oauth_token_app', resource: 'session', result, metadata: { provider, client, enforced, app, reason },
+            });
+            return result;
+        });
+        if (!enforced) return true;
+        const result = await checked;
+        if (result === 'other') res.status(401).json({ success: false, error: 'This sign-in was not made for EClaw' });
+        if (result === 'unknown') res.status(503).json({ success: false, error: 'Sign-in could not be checked, please try again' });
+        return result === 'ours';
+    }
+
     // ============================================
     // POST /oauth/google — Verify Google ID token or access token
     // ============================================
@@ -1563,7 +1582,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
             }
 
             const { idToken, accessToken, deviceId, deviceSecret } = req.body;
-            if (!idToken && !accessToken) {
+            if (!idToken && (!accessToken || typeof accessToken !== 'string')) {
                 return res.status(400).json({ success: false, error: 'idToken or accessToken required' });
             }
 
@@ -1588,6 +1607,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
                 if (!userInfoRes.ok) {
                     return res.status(401).json({ success: false, error: 'Invalid Google access token' });
                 }
+                if (!await acceptTokenApp('google', accessToken, { appId: GOOGLE_CLIENT_ID }, req, res)) return;
                 const userInfo = await userInfoRes.json();
                 googleId = userInfo.sub;
                 email = userInfo.email_verified ? userInfo.email : null;
@@ -1612,7 +1632,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
             }
 
             const { accessToken, deviceId, deviceSecret } = req.body;
-            if (!accessToken) {
+            if (!accessToken || typeof accessToken !== 'string') {
                 return res.status(400).json({ success: false, error: 'accessToken required' });
             }
 
@@ -1626,6 +1646,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevic
                 console.error('[Auth] Facebook token verification failed:', errBody);
                 return res.status(401).json({ success: false, error: 'Invalid Facebook token' });
             }
+            if (!await acceptTokenApp('facebook', accessToken, { appId: FACEBOOK_APP_ID, appSecret: FACEBOOK_APP_SECRET }, req, res)) return;
 
             const fbUser = await fbRes.json();
 
