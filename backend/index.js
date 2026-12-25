@@ -20324,7 +20324,7 @@ app.get('/api/bot/push-status', async (req, res) => {
 });
 
 /**
- * GET /api/bot/pending-messages
+ * POST /api/bot/pending-messages
  * Bot polls for pending messages (alternative to webhook push).
  * Body: { deviceId, entityId, botSecret }
  * 
@@ -22199,7 +22199,8 @@ app.get('/api/feedback/:id/ai-prompt', async (req, res) => {
         return res.status(403).json({ success: false, message: "Access denied" });
     }
 
-    const photos = await feedbackModule.getFeedbackPhotos(chatPool, fb.id);
+    const photos = (await feedbackModule.getFeedbackPhotos(chatPool, fb.id))
+        .map(p => ({ ...p, path: feedbackSubmission.picturePath(p.id, JWT_SECRET_FALLBACK) }));
     const prompt = feedbackModule.generateAiPrompt(fb, photos);
     res.json({ success: true, feedbackId: fb.id, prompt, photoCount: photos.length });
 });
@@ -22438,20 +22439,33 @@ app.get('/api/feedback/:id/photos', async (req, res) => {
             contentType: p.content_type,
             fileName: p.file_name,
             size: parseInt(p.size),
-            url: `/api/feedback/photo/${p.id}`
+            url: feedbackSubmission.picturePath(p.id, JWT_SECRET_FALLBACK)
         }))
     });
 });
 
-// GET /api/feedback/photo/:photoId — Serve a feedback photo (binary)
+// GET /api/feedback/photo/:photoId?sig= — Serve a feedback photo (binary) to someone we gave the address to
+let refusedPictures = { hour: 0, count: 0 };
 app.get('/api/feedback/photo/:photoId', async (req, res) => {
+    if (!feedbackSubmission.maySeePicture(req.params.photoId, req.query.sig, JWT_SECRET_FALLBACK)) {
+        const hour = Math.floor(Date.now() / 3600000);
+        if (refusedPictures.hour !== hour) refusedPictures = { hour, count: 0 };
+        refusedPictures.count++;
+        // The 1st, 10th, 100th … of the hour: enough to see how many there are without a line for each.
+        if (/^10*$/.test(String(refusedPictures.count))) {
+            serverLog('info', 'feedback', 'Feedback picture asked for without a valid address', {
+                action: 'feedback_picture_refused', metadata: { inThisHour: refusedPictures.count },
+            });
+        }
+        return res.status(404).json({ success: false, message: "Photo not found" });
+    }
     const photo = await feedbackModule.getFeedbackPhoto(chatPool, parseInt(req.params.photoId));
     if (!photo) {
         return res.status(404).json({ success: false, message: "Photo not found" });
     }
 
     res.set('Content-Type', photo.content_type);
-    res.set('Cache-Control', 'public, max-age=3600');
+    res.set('Cache-Control', 'private, max-age=3600');
     res.send(photo.photo_data);
 });
 
@@ -26692,10 +26706,6 @@ app.post('/api/bot/sync-message', async (req, res) => {
     });
 });
 
-/**
- * GET /api/bot/pending-messages
- * Device polls this to get messages from the Bot
- */
 // ============================================
 // DEVICE GPS LOCATION
 // ============================================
@@ -26816,10 +26826,21 @@ app.get('/api/device/location', (req, res) => {
 // GPS RECOMMENDATIONS
 require('./gps-recommendations')(app, { safeEqual, devices });
 
-app.get('/api/bot/pending-messages', (req, res) => {
-    const { deviceId, entityId } = req.query;
+/**
+ * GET /api/bot/pending-messages
+ * Unread messages of one entity, marked as read once they are returned.
+ * Auth: botSecret of the entity, deviceSecret, or the portal's session cookie. Without one of
+ * them the caller gets the number of unread messages only and nothing is marked as read, like
+ * GET /api/client/pending. That is recorded, to see whether an older client still does it.
+ */
+const PENDING_COUNT_ONLY_LOG_INTERVAL_MS = 60 * 60 * 1000;
+const pendingCountOnlyLoggedAt = new Map();
 
-    if (!deviceId || entityId === undefined) {
+app.get('/api/bot/pending-messages', (req, res) => {
+    const { deviceId, deviceSecret, botSecret } = require('./extract-creds')(req);
+    const { entityId } = req.query;
+
+    if (typeof deviceId !== 'string' || !deviceId || entityId === undefined) {
         return res.status(400).json({ success: false, error: "deviceId and entityId required" });
     }
 
@@ -26835,6 +26856,29 @@ app.get('/api/bot/pending-messages', (req, res) => {
 
     // Get unread messages
     const unreadMessages = entity.messageQueue.filter(m => !m.read);
+
+    const authed = safeEqual(entity.botSecret, botSecret) || safeEqual(device.deviceSecret, deviceSecret)
+        || req.user?.deviceId === deviceId;
+    if (!authed) {
+        const now = Date.now();
+        if (now - (pendingCountOnlyLoggedAt.get(deviceId) || 0) > PENDING_COUNT_ONLY_LOG_INTERVAL_MS) {
+            pendingCountOnlyLoggedAt.set(deviceId, now);
+            serverLog('info', 'pending_messages', 'Unread count only: no valid credentials', {
+                deviceId, action: 'pending_count_only',
+                metadata: {
+                    entityId: parseInt(entityId), unread: unreadMessages.length,
+                    credentials: botSecret || deviceSecret ? 'wrong' : 'none',
+                    client: (/okhttp|curl|python|node|axios|mozilla/i.exec(req.get('user-agent') || '') || ['other'])[0].toLowerCase(),
+                },
+            });
+        }
+        return res.json({
+            messages: [],
+            unreadCount: unreadMessages.length,
+            totalCount: entity.messageQueue.length,
+            note: 'Provide botSecret or deviceSecret to retrieve the messages',
+        });
+    }
 
     // Mark all as read
     entity.messageQueue.forEach(m => m.read = true);
