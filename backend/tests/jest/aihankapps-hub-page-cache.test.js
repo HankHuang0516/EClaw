@@ -154,7 +154,9 @@ describe('admin hub page files: kept by the browser, checked every time, compres
 
     test('index.html, the login page and refusals are unchanged: no-store, never compressed, the page always sent whole', async () => {
         const app = mount(), site = await visit(app);
-        const html = fs.readFileSync(path.join(hubDir, 'index.html'), 'utf8');
+        // Sent with the page version written in, so its length is that of what is sent, not of the file.
+        const html = (await as(site.get(''), 'admin')).text;
+        expect(html).toMatch(/<meta name="hub-page-version" content="hub-[0-9a-f]{16}">/);
         for (const url of ['', 'index.html']) {
             const page = await gzip(as(site.get(url), 'admin')).set('accept', 'text/html,application/xhtml+xml');
             expect([url, page.status, page.text]).toEqual([url, 200, html]);
@@ -166,7 +168,8 @@ describe('admin hub page files: kept by the browser, checked every time, compres
             expect(page.headers.etag).toBeUndefined();
             expect(Number(page.headers['content-length'])).toBe(Buffer.byteLength(html));
             // A validator changes nothing for the page itself: it is always sent whole.
-            const again = await gzip(as(site.get(url), 'admin')).set('If-None-Match', fingerprint(Buffer.from(html)));
+            const source = fs.readFileSync(path.join(hubDir, 'index.html'));
+            const again = await gzip(as(site.get(url), 'admin')).set('If-None-Match', fingerprint(source) + ', ' + fingerprint(Buffer.from(html)));
             expect([url, again.status, again.text]).toEqual([url, 200, html]);
             expect(again.headers.etag).toBeUndefined();
         }

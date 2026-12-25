@@ -1370,5 +1370,5 @@ function mount(router, { getPool, secret, isAdmin, sessionIdentity, isReady = ()
 module.exports = {
     SCHEMA, VERBS, MERGE_REPOS, LIMITS, OUTPUT_MAX, prepare, currentHolder, usageOf, eligible,
     validateCommand, claimCommand, commandResult, simArgs, SIM_HOSTS, SIM_ACTIONS, maskSecrets, maskForAlert, createEscalation, CHAT_LIMITS, CHAT_IMAGE_MAX, chatImage, readHourly, writeHourly, mount,
-    hubPageFiles, hubPageVersion,
+    hubPageFiles, hubPageVersion, APP_VERSION,
 };

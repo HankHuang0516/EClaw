@@ -1,4 +1,4 @@
-/* global document, window, fetch, navigator, URL */
+/* global document, window, fetch, navigator, URL, sessionStorage */
 (function () {
   'use strict';
 
@@ -111,6 +111,51 @@
   // gets their exact position back (plus the new-message pill if messages
   // arrived meanwhile); only a reader who was at the bottom follows.
   let savedChatScroll = null; // { top, nearBottom, maxId }
+
+  // ---- 中樞改版後，開著的頁面自己重新整理（#482） ----
+  // 頁面自己是哪一版：伺服器送 index.html 時寫在 <meta name="hub-page-version">。不能拿「第一次問到的伺服器版本」
+  // 當自己的版本：改版時停在別的分頁、之後才點任務看板，就會一直停在舊版。沒寫的話才退回第一次問到的。
+  let pageVersion = null;
+  function ownVersion(serverVersion) {
+    if (!pageVersion) {
+      const meta = document.querySelector && document.querySelector('meta[name="hub-page-version"]');
+      pageVersion = (meta && meta.getAttribute('content')) || serverVersion;
+    }
+    return pageVersion;
+  }
+  // 同一個目標版本 10 分鐘內只重新整理一次：換版時新舊伺服器會交替回答，不擋的話會連續重來。
+  // 過 10 分鐘還是舊的才再試，免得那一次剛好落在舊伺服器就永遠停在舊版。
+  // 記在分頁暫存（重新整理後還在）；雙頁面的右頁跟左頁共用暫存，所以分開記。存不了就不自己重新整理。
+  const RELOAD_AGAIN_MS = 10 * 60 * 1000;
+  function claimReload(target) {
+    const pane = /[?&]hubPane=split(?:&|$)/.test((window.location && window.location.search) || '');
+    const key = 'hub-reloaded' + (pane ? ':pane' : '');
+    const now = Date.now(), recent = {};
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(key) || '{}');
+      for (const version of Object.keys(saved)) if (now - saved[version] < RELOAD_AGAIN_MS) recent[version] = saved[version];
+    } catch (_) { /* 讀不懂就當沒有 */ }
+    if (recent[target]) return false;
+    recent[target] = now;
+    try { sessionStorage.setItem(key, JSON.stringify(recent)); } catch (_) { return false; }
+    return true;
+  }
+  // 現在重新整理會不會弄丟東西：會就先不要，下一輪（10 秒後）再試。
+  let chatSending = 0; // 頁面在背景重畫會重新掛上對話，送出中的那一則要跨過去算
+  let mountedBusy = null; // 掛著的對話區自己的狀況：打字、修改、引用、照片
+  function typing() {
+    const el = document.activeElement;
+    return !!el && (/^(?:input|textarea|select)$/i.test(el.tagName || '') || el.isContentEditable === true);
+  }
+  function busy() {
+    if (chatSending || (mountedBusy && mountedBusy()) || typing()) return true;
+    if (window.HubTasks && window.HubTasks.hasPhotos && window.HubTasks.hasPhotos()) return true;
+    if (!document.querySelector) return false;
+    if (document.querySelector('dialog[open]')) return true;
+    // 雙頁面：左頁重新整理會連右頁一起重來
+    const pane = document.querySelector('#hub-split-pane');
+    try { return !!pane && pane.contentWindow.HubCommander.busy(); } catch (_) { return false; } // 右頁還沒載入好
+  }
   async function api(path, body, method) {
     const response = await fetch(endpoint + path, {
       method: method || (body ? 'POST' : 'GET'), credentials: 'same-origin', cache: 'no-store',
@@ -379,7 +424,6 @@
     // #482: reuse unchanged message DOM across polls so attached images are not
     // re-created (and re-fetched) every 10s; signature covers edit/seen/quote.
     const chatItemCache = new Map(); // id -> { sig, el }
-    let knownAppVersion = null;
     // Chat requests carry the epoch they started in; a response from before a loss
     // (epoch bumped by a 401/chat 403) is stale and dropped, never written back.
     async function chatApi(path, body, method) {
@@ -608,13 +652,10 @@
         const data = await chatApi(chatSeq > 0
           ? '/commander/chat?since=' + chatSeq : '/commander/chat');
         if (disposed) return;
-        // #482: server deployed a new version — refresh stale pages, but never
-        // while editing or with unsent input (keep old version so a later poll retries).
-        if (data.appVersion) {
-          if (knownAppVersion && data.appVersion !== knownAppVersion
-              && editingId === null && !chatInput.value.trim()) { window.location.reload(); return; }
-          if (!knownAppVersion) knownAppVersion = data.appVersion;
-        }
+        // #482: the hub page changed on the server — refresh this stale page, but never while
+        // that would lose something (busy: a later poll retries).
+        if (data.appVersion && data.appVersion !== ownVersion(data.appVersion)
+            && !busy() && claimReload(data.appVersion)) { window.location.reload(); return; }
         chatHolder = data.holder;
         chatMe = data.me || chatMe;
         drafts.verify(data.me, 'commander');
@@ -656,6 +697,7 @@
       }
       const epoch = chatEpoch;
       chatSend.disabled = true;
+      chatSending++;
       let sent = 0;
       try {
         if (!ready.length) {
@@ -686,10 +728,15 @@
         if (!error || !error.stale) chatNote.textContent = sent > 0
           ? '已送出 ' + sent + ' 張，剩下的照片還在上面，按「送出」重新傳送'
           : '送出失敗，文字和照片都還在，按「送出」重新傳送';
+      } finally {
+        chatSending--;
       }
       chatSend.disabled = false;
     });
     let disposed = false;
+    const chatBusy = () => editingId !== null || !!chatInput.value.trim() || !!pendingQuote
+      || chatPhoto.processing() || chatPhoto.ready().length > 0 || chatPhoto.failed().length > 0;
+    mountedBusy = chatBusy;
     // 全頁失權（401，不論看板或對話先到）：遞增同一代號作廢進行中的對話請求，
     // 並立刻清掉已載入訊息與編輯狀態；單獨對話 403 不走全清、看板草稿不受影響。
     const onForbidden = () => { chatEpoch++; if (disposed) return; chatMessages.clear(); chatSeq = 0; editingId = null; setPendingQuote(null); chatInput.value = ''; drafts.set('commander-chat', ''); chatPhoto.clear(); renderChat(true); };
@@ -799,6 +846,7 @@
     return () => {
       rememberChatScroll(); // #445: next mount restores the reader's place
       disposed = true;
+      if (mountedBusy === chatBusy) mountedBusy = null;
       chatEpoch++; // 作廢進行中的對話請求，晚回舊 200 不得寫回已卸載區域
       if (offClear) offClear(); // 解除清除監聽器，不抓著已卸載對話資料
       chatMessages.clear(); hourlyMessage = null; // 舊訊息不留在分頁記憶體
@@ -812,5 +860,5 @@
     };
   }
 
-  window.HubCommander = { mount, taskRefs, hourlyReport };
+  window.HubCommander = { mount, taskRefs, hourlyReport, busy };
 })();

@@ -55,6 +55,23 @@ async function pollVersion(commander) {
     return answer.body.appVersion;
 }
 
+// The page as an administrator gets it from a server that has just started.
+async function openPage(env) {
+    let hub, commander;
+    withCommitEnv(env, () => jest.isolateModules(() => {
+        hub = require('../../aihankapps-hub');
+        commander = require('../../aihankapps-hub-commander');
+    }));
+    const pool = { query: async () => ({ rows: [] }) };
+    const routers = hub.createRouters({ authMiddleware: (req, _res, next) => { req.user = { userId: 'admin' }; next(); },
+        adminMiddleware: (_req, _res, next) => next(), getPool: () => pool, getAuthPool: () => pool, isReady: () => true });
+    const app = express();
+    app.use('/AiHankApps/hub', routers.page);
+    const client = await request(app);
+    const page = await client.get('/AiHankApps/hub/').expect(200);
+    return { html: page.text, headers: page.headers, asked: await pollVersion(commander) };
+}
+
 const temporary = [];
 afterEach(() => {
     for (const dir of temporary.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
@@ -174,6 +191,24 @@ describe('中樞頁面的版本只跟頁面自己的檔案有關', () => {
         expect(listed.has('hub/index.html')).toBe(true);
         // 正本算得出指紋（材料清單裡沒有不存在的檔，不會默默退回提交編號）。
         expect(startServer().hubPageVersion()).toMatch(FINGERPRINT);
+    });
+
+    test('index.html 送出去時寫著自己是哪一版，跟對話回答的是同一個；別的專案換版不會變', async () => {
+        const { html, headers, asked } = await openPage({ RAILWAY_GIT_COMMIT_SHA: 'a'.repeat(40) });
+        const written = /<meta name="hub-page-version" content="([^"]*)">/.exec(html)[1];
+        expect(written).toMatch(FINGERPRINT);
+        expect(written).toBe(asked);
+        expect(Number(headers['content-length'])).toBe(Buffer.byteLength(html));
+        expect((await openPage({ RAILWAY_GIT_COMMIT_SHA: 'b'.repeat(40) })).html).toBe(html);
+
+        // 跟作品集共用的檔瀏覽器可以不問就用舊的，所以網址要帶版本；中樞自己的檔每次都會問，不用帶。
+        const addresses = [...html.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)].map(hit => hit[1].replace(/&amp;/g, '&'));
+        const shared = addresses.filter(address => /^(?:\.\.\/|\/)/.test(address));
+        expect(shared).toEqual(expect.arrayContaining(['../shared/agents-constellation.js?hub=' + written, '../shared/agents-universe.js?hub=' + written,
+            '../shared/agents-constellation.css?hub=' + written]));
+        expect(shared).toHaveLength(4);
+        for (const address of shared) expect(new URL(address, 'https://hub.invalid/AiHankApps/hub/').searchParams.get('hub')).toBe(written);
+        expect(addresses.filter(address => /^hub[a-z0-9.-]*\.(?:js|css)\?/.test(address))).toEqual([]);
     });
 
     test('資料夾讀不到 → 退回提交編號，沒有提交編號就用啟動時間；不會是空字串', async () => {

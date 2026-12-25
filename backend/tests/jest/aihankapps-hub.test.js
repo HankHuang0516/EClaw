@@ -190,7 +190,9 @@ describe('admin hub: who gets in', () => {
         const page = await browser(as((await request(app)).get('/AiHankApps/hub/'), 'admin'));
         expect(page.status).toBe(200);
         expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
-        expect(page.text).toBe(fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8'));
+        // The file as it is, but for the page version the server writes in (aihankapps-hub-app-version.test.js).
+        const asFile = page.text.replace(/(<meta name="hub-page-version" content=")[^"]+/, '$1').replace(/(?:\?|&amp;)hub=[^"&]+"/g, '"');
+        expect(asFile).toBe(fs.readFileSync(path.join(pageDir, 'index.html'), 'utf8'));
         expect(page.headers['cache-control']).toBe('private, no-store, no-transform, max-age=0');
         expect(page.headers['cdn-cache-control']).toBe('no-store');
         expect(page.headers['x-robots-tag']).toBe('noindex, nofollow');
@@ -202,7 +204,7 @@ describe('admin hub: who gets in', () => {
         for (const [file, type] of Object.entries(hub.PAGE_FILES)) {
             const res = await as((await request(app)).get('/AiHankApps/hub/' + file), 'admin');
             expect([file, res.status, res.headers['content-type']]).toEqual([file, 200, type]);
-            expect(Number(res.headers['content-length'])).toBe(fs.statSync(path.join(pageDir, file)).size);
+            expect(Number(res.headers['content-length'])).toBe(file === 'index.html' ? Buffer.byteLength(page.text) : fs.statSync(path.join(pageDir, file)).size);
         }
         const head = await as((await request(app)).head('/AiHankApps/hub/hub.css'), 'admin');
         expect(head.status).toBe(200);

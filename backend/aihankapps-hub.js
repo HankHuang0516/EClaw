@@ -834,11 +834,21 @@ function createRouters(options) {
     // ---- the page: /AiHankApps/hub/ ----
     // A file is read again only when its time changes, and carries a fingerprint of its *content* (a weak ETag). Not of its
     // time: every release rewrites the times, so a time-based validator would change on each release even for identical files.
+    // index.html is sent with the page version written in (hub-commander.js compares it with the one the chat poll answers,
+    // which is the same constant), and with the version on the addresses of the files it shares with the portfolio: those may
+    // be kept by the browser without asking, so after a reload the page could otherwise run an old copy as the new version.
     const files = new Map();
+    function versionedIndex(body) {
+        const version = encodeURIComponent(hubCommander.APP_VERSION);
+        return Buffer.from(body.toString('utf8')
+            .replace('<meta name="hub-page-version" content="">', '<meta name="hub-page-version" content="' + version + '">')
+            .replace(/((?:src|href)=")((?:\.\.\/shared|\/AiHankApps\/ops)\/[^"?]+\.(?:js|css))(\?[^"]*)?"/g,
+                (_all, attribute, file, query) => attribute + file + (query ? query + '&amp;' : '?') + 'hub=' + version + '"'));
+    }
     function pageFile(name) {
         const file = path.join(pageDir, name), stat = fs.statSync(file), hit = files.get(name);
         if (hit && hit.mtimeMs === stat.mtimeMs) return hit;
-        const body = fs.readFileSync(file);
+        const source = fs.readFileSync(file), body = name === 'index.html' ? versionedIndex(source) : source;
         const read = { mtimeMs: stat.mtimeMs, body, etag: 'W/"' + crypto.createHash('sha256').update(body).digest('hex').slice(0, 32) + '"' };
         files.set(name, read);
         return read;
