@@ -216,14 +216,12 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
         try {
             const device = devices[deviceId];
-            const deviceSecret = device ? device.deviceSecret : null;
             const logSnapshot = await feedbackModule.captureLogSnapshot(chatPool, deviceId);
             const deviceState = feedbackModule.captureDeviceState(devices, deviceId);
             const isFeature = Array.isArray(action.labels) && action.labels.includes('enhancement');
 
             const saved = await feedbackModule.saveFeedback(chatPool, {
                 deviceId,
-                deviceSecret,
                 message: action.body ? `${action.title}\n\n${action.body}` : action.title,
                 category: isFeature ? 'feature' : 'bug',
                 appVersion: deviceState?.appVersion || device?.appVersion || '',

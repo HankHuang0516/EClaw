@@ -532,6 +532,7 @@ describe('repairs back off and the same failure is reported once', () => {
         let r = await sweep();                                   // first failure of the incident
         expect(repairCalls).toBe(3);
         expect(saveFeedback).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(saveFeedback.mock.calls[0][1])).not.toContain(DEVICE_SECRET);
         expect(r).toMatchObject({ healthy: false, repaired: false, bugFiled: true });
 
         clock = T0 + 6 * HOUR; r = await sweep();                // next sweep: left alone
@@ -579,11 +580,11 @@ describe('repairs back off and the same failure is reported once', () => {
         const { reportOnce } = passiveHealth._internal;
         feedbackRows.push({ id: 7, entityId: '2', created_at: T0 - HOUR, signals: ['callback_unhealthy', 'open_errors:5'] });
         const incident = { healthyAt: T0 - DAY };
-        expect(await reportOnce(DEVICE_ID, DEVICE_SECRET, 2, 'custom', ['open_errors:9', 'callback_unhealthy'], incident, T0))
+        expect(await reportOnce(DEVICE_ID, 2, 'custom', ['open_errors:9', 'callback_unhealthy'], incident, T0))
             .toMatchObject({ filed: false, reason: 'already_reported', feedbackId: 7, nextReportAt: T0 - HOUR + 7 * DAY });
         expect(saveFeedback).not.toHaveBeenCalled();
-        expect(await reportOnce(DEVICE_ID, DEVICE_SECRET, 2, 'custom', ['callback_unhealthy', 'heartbeat_stale'], incident, T0)).toMatchObject({ filed: true });
-        expect(await reportOnce(DEVICE_ID, DEVICE_SECRET, 3, 'custom', ['callback_unhealthy', 'open_errors:5'], incident, T0)).toMatchObject({ filed: true }); // another entity
+        expect(await reportOnce(DEVICE_ID, 2, 'custom', ['callback_unhealthy', 'heartbeat_stale'], incident, T0)).toMatchObject({ filed: true });
+        expect(await reportOnce(DEVICE_ID, 3, 'custom', ['callback_unhealthy', 'open_errors:5'], incident, T0)).toMatchObject({ filed: true }); // another entity
     });
 
     it('no callback registered: reported once, never "repaired"', async () => {
