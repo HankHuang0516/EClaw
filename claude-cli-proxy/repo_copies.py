@@ -102,6 +102,13 @@ class RepoCopies:
                 return None
             return target
 
+    def refreshed_at(self, copy: Path) -> Optional[float]:
+        """When this light copy was fetched. None for a full copy from an older version."""
+        try:
+            return self._mark_file(copy).stat().st_mtime
+        except OSError:
+            return None
+
     def refresh_soon(self, resolved: ResolvedRepoAuth) -> Optional[threading.Thread]:
         """Start a background refresh if one is due. Returns at once."""
         caller = resolved.caller_id

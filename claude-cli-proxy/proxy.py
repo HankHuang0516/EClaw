@@ -464,7 +464,24 @@ def parse_analysis_text(text: str) -> dict:
 
 
 # ── Prompt Builders ──────────────────────────
-def build_chat_prompt(message: str, history: list, context: dict, image_paths: list = None) -> str:
+def build_code_block(repo_dir: Optional[Path]) -> str:
+    """What the assistant can and cannot learn from the repo copy this time."""
+    if not repo_dir:
+        return """SOURCE CODE: not available for this message.
+- Do not try to read it, and do not guess what the code says. If the answer depends on the code, say you could not check it this time and suggest asking again later."""
+    refreshed = REPO_COPIES.refreshed_at(repo_dir)
+    if refreshed is None:
+        return """SOURCE CODE: in the current directory (Read, Glob, Grep).
+- This copy may be months old; a new one is being prepared. Say so when the answer depends on recent changes."""
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(refreshed))
+    return f"""SOURCE CODE: a light copy in the current directory (Read, Glob, Grep), fetched {when}.
+- Changes after that time are not in it. Images, audio, video, fonts and built app versions are left out, so a missing media file is not a bug.
+- History is the last 50 commits, without old file contents: `git log --oneline` and `git log --name-status --no-renames` work; `git show --stat`, `git log --stat`, `git log -p` and `git blame` fail. Do not retry them."""
+
+
+def build_chat_prompt(
+    message: str, history: list, context: dict, image_paths: list = None, repo_dir: Optional[Path] = None,
+) -> str:
     image_paths = image_paths or []
     is_admin = context.get("role") == "admin"
 
@@ -532,7 +549,7 @@ When a user reports app crash, ALWAYS query device_telemetry for crash data:
         role_block = f"""ADMIN CAPABILITIES:
 You are talking to the E-Claw platform admin/developer.
 - Suggest code changes, architecture improvements, or debugging strategies.
-- Use Read, Glob, Grep tools to read source code; Bash for commands.
+- Use Bash for commands.
 - On request, create GitHub issues via: <!--ACTION:{{"type":"create_issue","title":"...","body":"...","labels":["bug"]}}-->
 - Speak as a fellow engineer.{db_query_block}"""
     else:
@@ -550,6 +567,8 @@ You are talking to a regular E-Claw user (Device ID: {context.get('deviceId', 'u
 {page_context}
 
 {role_block}
+
+{build_code_block(repo_dir)}
 
 RULES:
 - NON-INTERACTIVE mode: use tools directly, no permission prompts.
@@ -1148,13 +1167,10 @@ async def chat(req: ChatRequest, request: Request):
 
     if DATABASE_URL:
         await asyncio.get_event_loop().run_in_executor(None, DB_FRESHNESS.status)
-    prompt = build_chat_prompt(req.message, req.history, req.device_context, image_paths)
     role = req.device_context.get("role", "user")
     page = req.device_context.get("page", "?")
     is_admin = role == "admin"
     want_stream = request.query_params.get("stream") == "1"
-
-    log.info(f'[Chat] Request from {role} on page "{page}" (prompt: {len(prompt)} chars, images: {len(image_paths)})')
 
     session = create_session("chat", f"{role}@{page}: {req.message[:150]}")
     start_time = time.time()
@@ -1183,6 +1199,9 @@ async def chat(req: ChatRequest, request: Request):
         log.warning(f"[Chat] Repo auth skipped: {str(e)[:200]}")
     except Exception as e:
         log.warning(f"[Chat] No repo copy: {str(e)[:200]}")
+
+    prompt = build_chat_prompt(req.message, req.history, req.device_context, image_paths, tenant_repo_dir)
+    log.info(f'[Chat] Request from {role} on page "{page}" (prompt: {len(prompt)} chars, images: {len(image_paths)})')
 
     # Build Claude CLI args
     cli_args = ["--model", "sonnet", "--max-turns", "15"]

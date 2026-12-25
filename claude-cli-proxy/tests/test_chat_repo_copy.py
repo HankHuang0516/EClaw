@@ -57,6 +57,7 @@ class ChatRepoCopyTests(unittest.TestCase):
         self.assertEqual(claude.kwargs["cwd"], str(copy))
         self.assertIn("Read,Glob,Grep", claude.args[1][-1])
         self.assertEqual(claude.kwargs["env"]["GIT_NO_LAZY_FETCH"], "1")
+        self.assertIn("This copy may be months old", claude.args[0], "a full copy has no refresh time")
 
         self.chat()
         self.wait_for_refreshes()
@@ -67,6 +68,25 @@ class ChatRepoCopyTests(unittest.TestCase):
         self.assertLess(seconds, GIT_SECONDS / 2, "the chat waited for git")
         self.assertEqual(claude.kwargs["cwd"], str(Path(proxy.__file__).parent))
         self.assertNotIn("Glob", claude.args[1][-1])
+        self.assertIn("SOURCE CODE: not available for this message", claude.args[0])
+        self.assertNotIn("Read, Glob, Grep", claude.args[0])
+
+    def test_admin_without_a_copy_is_not_told_to_read_the_code(self):
+        _, claude = self.chat(caller_device_id="new-admin", device_context={"role": "admin"})
+        self.assertIn("SOURCE CODE: not available for this message", claude.args[0])
+        self.assertNotIn("Read, Glob, Grep", claude.args[0])
+
+    def test_prompt_says_when_the_light_copy_was_fetched_and_what_git_cannot_do(self):
+        copy = ROOT / "repos" / proxy._resolve_repo_auth_for_request(caller_device_id="light").caller_id
+        (copy / ".git").mkdir(parents=True)
+        mark = proxy.REPO_COPIES._mark_file(copy)
+        mark.write_text("private")
+        fetched = time.time() - 600
+        os.utime(mark, (fetched, fetched))
+        _, claude = self.chat(caller_device_id="light")
+        self.assertIn(f"fetched {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(fetched))}", claude.args[0])
+        for command in ("git show --stat", "git log --stat", "git blame"):
+            self.assertIn(command, claude.args[0])
 
 
 if __name__ == "__main__":

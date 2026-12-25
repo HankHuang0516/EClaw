@@ -97,6 +97,19 @@ class RepoCopiesTests(unittest.TestCase):
         for path in MEDIA:
             self.assertNotIn(git("rev-parse", f"HEAD:{path}", cwd=self.origin).strip(), have, path)
 
+    def test_git_commands_work_or_fail_as_the_chat_prompt_says(self):
+        """Keep in step with build_code_block() in proxy.py."""
+        self.write("README.md", "second")
+        self.commit()
+        copies = self.copies()
+        self.refresh(copies, self.caller())
+        copy = copies.current(self.caller())
+        self.assertIn("change", git("log", "--oneline", cwd=copy))
+        self.assertIn("README.md", git("log", "--name-status", "--no-renames", cwd=copy))
+        for command in (["show", "--stat"], ["log", "--stat"], ["log", "-p"], ["blame", "README.md"]):
+            with self.assertRaises(subprocess.CalledProcessError, msg=command):
+                git(*command, cwd=copy)
+
     def test_full_copy_is_replaced_by_a_light_one_and_then_deleted(self):
         self.full_copy()
         self.assertIn(MEDIA[0], self.files())
