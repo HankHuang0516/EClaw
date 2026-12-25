@@ -268,7 +268,7 @@
   const source = document.currentScript;
   if (!source) return;
   const tracker = document.createElement('script');
-  tracker.src = new URL('portfolio-analytics.js?v=portfolio-web-links-20261101', source.src).href;
+  tracker.src = new URL('portfolio-analytics.js?v=web-version-clicks-20261225', source.src).href;
   tracker.dataset.portfolioTrafficLoader = 'true';
   document.head.appendChild(tracker);
 })();

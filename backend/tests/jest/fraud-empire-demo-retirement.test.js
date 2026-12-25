@@ -37,7 +37,9 @@ test('the page introduces the game first; the taken-down note is one last senten
     expect(at(c.about)).toBeLessThan(at(c.retired)); expect(at(c.retired)).toBeLessThan(at('class="back"'));
     expect(html.match(/<h2>/g)).toHaveLength(2);
     for (const old of ['替代試玩路徑', '下架程序', '個人存檔', '遠端撤回']) expect(html).not.toContain(old);
-    expect([...html.matchAll(/<img[^>]+src="([^"]+)"/g)].map(m => m[1])).toEqual([base + 'player-icon-512.png']);
+    expect([...html.matchAll(/<img[^>]+src="([^"]+)"/g)].map(m => m[1])).toEqual([retirement.ART]);
+    const bytes = fs.readFileSync(path.join(__dirname, '../../public', retirement.ART)), hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    expect(path.basename(retirement.ART)).toBe(`fraud-empire-art-${hash.slice(0, 12)}.webp`);   // a changed picture gets a new name: pictures are kept for seven days
 });
 test.each(['GET', 'HEAD'])('existing icon continues through the original static handler: %s', async method => { const r = await request(app())[method.toLowerCase()](base + 'player-icon-192.png'); expect(r.status).toBe(200); expect(r.headers['x-fraud-empire-demo']).toBeUndefined(); });
 test('HEAD and unsupported methods cannot expose an old game body', async () => { expect((await request(app()).head(base + 'play.html')).status).toBe(410); expect((await request(app()).post(base + 'play.html').send({ anything: true })).status).toBe(410); });

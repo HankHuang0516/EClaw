@@ -68,6 +68,10 @@
     // A photo that may show an injured animal is not sent with a list, only that there is one.
     const veiled = animal => !animal.photoUrl && animal.hasSensitivePhoto === true;
     const conditionName = condition => has(CONDITIONS, condition) ? T.t(CONDITIONS[condition]) : '';
+    // A pet its owner put a notice out for, with the day it was lost, is lost, not "may be lost": that is for an animal
+    // somebody only saw. What became of it since is said by its status, and then nobody is said to be looking any more.
+    const conditionText = animal => animal.condition === 'possibly_lost_pet' && animal.notice === true && (animal.lostDate || animal.lostDay) &&
+        OPEN.includes(animal.status) ? T.t('conditionLostOwnerLooking') : conditionName(animal.condition);
     const clean = value => typeof value === 'string' ? value.trim() : '';
     // The App API writes the English word for somebody who gave no name.
     const personName = value => /^(?:anonymous)?$/i.test(clean(value)) ? T.t('anonymous') : clean(value);
@@ -798,7 +802,7 @@
         const ear = animal.earTipped === true ? 'yes' : animal.earTipped === false ? 'no' : 'unknown';
         const sterile = has(ANSWERS, animal.sterilizationStatus) ? animal.sterilizationStatus : 'unknown';
         const facts = h('dl', { class: 'mark-facts' },
-            ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionName(animal.condition)],
+            ...[[T.t('statusLabel'), statusText(animal)], [T.t('conditionLabel'), conditionText(animal)],
                 [T.t('earTippedLabel'), T.t(ANSWERS[ear])], [T.t('sterilizedLabel'), T.t(ANSWERS[sterile])],
                 [T.t('sightingsLabel'), seenBySomebody(animal) ? number(Number(animal.sightingsCount) || 0) : ''], [T.t('reporterLabel'), personName(animal.reporterName)]]
                 .filter(([, value]) => value).map(([term, value]) => h('div', {}, h('dt', { text: term }), h('dd', { text: value }))));

@@ -143,7 +143,7 @@ describe('public portfolio web-version actions', () => {
     expect(actions.children[1]).toMatchObject({ href: 'https://eclawbot.com/AiHankApps/guides/weesh/', textContent: '查看 APP 介紹' });
   });
 
-  test('web clicks do not inflate the existing APP introduction counter', () => {
+  test('web clicks are counted as web clicks, never as the APP introduction; the official site is not counted', () => {
     const record = { name: 'EClawbot', communityId: 'eclawbot' };
     const tracked = [];
     const card = element('article');
@@ -154,9 +154,13 @@ describe('public portfolio web-version actions', () => {
       track: (...args) => tracked.push(args),
     });
     const event = { isTrusted: true, type: 'click', target: { closest: () => link } };
-    click(event); expect(tracked).toEqual([]);
+    click(event); expect(tracked).toEqual([['eclawbot', 'web']]);
+    link.className = 'guide-link web-link official-site-link'; click(event);
+    expect(tracked).toHaveLength(1);
     link.className = 'guide-link'; click(event);
-    expect(tracked).toEqual([['eclawbot', 'intro']]);
+    expect(tracked).toEqual([['eclawbot', 'web'], ['eclawbot', 'intro']]);
+    click({ ...event, isTrusted: false }); click({ ...event, type: 'auxclick', button: 2 });
+    expect(tracked).toHaveLength(2);
   });
 
   test.each(['一般', '遊戲'])('a baked-H %s icon restores the selected H on image failure or missing image', category => {
