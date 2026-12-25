@@ -43,10 +43,12 @@ test('the condition hides the owner\'s copies only', async () => {
 describe('the readers', () => {
     let app, botSecret, code, other;
     const asked = [], saved = [];
-    const post = (url, body) => request(app).post(url).set('Host', 'localhost').send(body);
+    let recordsFail = false;
+    const post = (url, body) => request(app.httpServer).post(url).set('Host', 'localhost').send(body);
     beforeAll(async () => {
         const { Pool } = require('pg');
         app = require('../../index');
+        await new Promise(resolve => app.httpServer.listen(0, '127.0.0.1', resolve));
         for (const { value } of Pool.mock.results) {
             value.query.mockImplementation(async (sql, values) => {
                 if (/FROM chat_messages/.test(sql) && !/10 seconds/.test(sql)) asked.push([sql, values]);
@@ -55,6 +57,7 @@ describe('the readers', () => {
                     return { rows: [{ id: 'm' }] };
                 }
                 if (/SPLIT_PART/.test(sql)) {
+                    if (recordsFail) throw new Error('no connection');
                     const [device, entity, mark, codes] = values;
                     return { rows: saved.filter(m => m.device === device && m.entity === entity && (m.source.startsWith(mark) || codes.includes(m.source.split(':')[1]))).slice(-1) };
                 }
@@ -73,9 +76,9 @@ describe('the readers', () => {
     afterAll(async () => { await new Promise(resolve => app.httpServer.close(resolve)); jest.resetModules(); });
     beforeEach(() => { asked.length = 0; saved.length = 0; });
 
-    const history = who => request(app).get('/api/chat/history').set('Host', 'localhost').query({ deviceId: 'dev', ...who });
-    const search = who => request(app).post('/api/chat/search').set('Host', 'localhost').send({ deviceId: 'dev', query: 'hello', ...who });
-    const card = who => request(app).get('/api/mission/card/c1/messages').set('Host', 'localhost').query({ deviceId: 'dev', entityId: 0, ...who });
+    const history = who => request(app.httpServer).get('/api/chat/history').set('Host', 'localhost').query({ deviceId: 'dev', ...who });
+    const search = who => request(app.httpServer).post('/api/chat/search').set('Host', 'localhost').send({ deviceId: 'dev', query: 'hello', ...who });
+    const card = who => request(app.httpServer).get('/api/mission/card/c1/messages').set('Host', 'localhost').query({ deviceId: 'dev', entityId: 0, ...who });
     const own = () => ['xdevice:dev:owner->', 'xdevice:dev:owner->' + code];
 
     test.each([['history', history], ['search', search], ['the messages of a card', card]])('%s: an agent is asked for its part, the owner gets everything', async (_, read) => {
@@ -122,6 +125,11 @@ describe('the readers', () => {
         await first(); await second();
         expect(await answer({ targetDeviceId: 'dev', replyToOwner: true }, `owner ${order}`)).toEqual([[0, true]]);
         expect(await answer({ targetDeviceId: 'dev', replyToOwner: false }, `agent ${order}`)).toEqual([[0, false]]);
+    });
+
+    test('an answer is kept, for the owner, when the records cannot be read', async () => {
+        recordsFail = true;
+        try { expect(await answer({ targetDeviceId: 'dev' }, 'records fail')).toEqual([[0, true]]); } finally { recordsFail = false; }
     });
 
     test('the command to answer with says who asked', async () => {

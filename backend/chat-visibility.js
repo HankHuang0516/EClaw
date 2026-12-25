@@ -27,13 +27,18 @@ async function answersOwner(pool, said, deviceId, eId, to, toEntities) {
     if (typeof said === 'boolean') return said;
     const mark = `xdevice:${to}:owner->`;
     const codes = Object.values(toEntities || {}).map(e => e && e.publicCode).filter(Boolean);
-    const { rows } = await pool.query(
-        `SELECT source FROM chat_messages
-         WHERE device_id = $1 AND entity_id = $2 AND (LEFT(source, ${mark.length}) = $3 OR (source LIKE 'xdevice:%' AND SPLIT_PART(source, ':', 2) = ANY($4)))
-         ORDER BY created_at DESC LIMIT 1`,
-        [deviceId, eId, mark, codes]
-    );
-    return rows.length > 0 && rows[0].source.startsWith(mark);
+    try {
+        const { rows } = await pool.query(
+            `SELECT source FROM chat_messages
+             WHERE device_id = $1 AND entity_id = $2 AND (LEFT(source, ${mark.length}) = $3 OR (source LIKE 'xdevice:%' AND SPLIT_PART(source, ':', 2) = ANY($4)))
+             ORDER BY created_at DESC LIMIT 1`,
+            [deviceId, eId, mark, codes]
+        );
+        return rows.length > 0 && rows[0].source.startsWith(mark);
+    } catch (err) {
+        console.error('[ChatVisibility] Reader of an answer unknown, kept for the owner:', err.message);
+        return true; // the owner sees it either way
+    }
 }
 
 module.exports = { agentMayRead, answersOwner };
