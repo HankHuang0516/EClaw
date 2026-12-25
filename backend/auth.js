@@ -2136,6 +2136,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 await safeDelete('bot_files', 'device_id = $1', [deviceId]);
                 await safeDelete('push_subscriptions', 'device_id = $1', [deviceId]);
                 await safeDelete('cross_device_contacts', 'device_id = $1', [deviceId]);
+                await safeDelete('ai_helper_muse_jobs', 'device_id = $1', [deviceId], 'DELETE ai_helper_muse_jobs (by device_id)');
 
                 // --- OAuth data owned by this device ---
                 await safeDelete('oauth_tokens', 'device_id = $1', [deviceId]);
@@ -2171,6 +2172,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             await safeDelete('user_roles', 'user_id = $1', [req.user.userId]);
             // Also clean server_logs by user_id (audit trail)
             await safeDelete('server_logs', 'user_id = $1::uuid', [req.user.userId], 'DELETE server_logs (by user_id)');
+            await safeDelete('ai_helper_muse_jobs', 'user_id = $1', [req.user.userId], 'DELETE ai_helper_muse_jobs (by user_id)');
             await safeDelete('user_accounts', 'id = $1', [req.user.userId]);
 
             await client.query('COMMIT');

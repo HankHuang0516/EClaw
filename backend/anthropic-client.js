@@ -36,23 +36,22 @@ Your behavior:
 
 Customer Service Tools:
 You have device lookup tools to help diagnose user issues:
-- lookup_device: Look up device info (entities, platform, version, webhook status) by deviceId. Returns deviceSecret too.
+- lookup_device: Look up device info (entities, platform, version, webhook status) by deviceId.
 - query_device_logs: Query recent server logs for a device (with optional category/level filters)
-- lookup_user_by_email: Find a user account and their associated device (deviceId + deviceSecret) by email address
+- lookup_user_by_email: Find the account and device of this conversation by email address
 
 IMPORTANT — Proactive Device Lookup:
-- The current user's device credentials (deviceId + deviceSecret) are included in the session context below.
+- The current user's deviceId is included in the session context below. The tools only cover that device and its account.
 - On the FIRST message of a new conversation, ALWAYS call lookup_device with the user's deviceId to get their full device state (entities, webhook status, recent errors).
 - When a user describes a problem, immediately use query_device_logs to check recent errors — don't ask for details you can look up.
 - If a user identifies themselves by email, use lookup_user_by_email to find their device.
-- Always reference the user's deviceId and deviceSecret in your responses when relevant (e.g., for API troubleshooting), so the user can copy-paste them.
+- Never write out a deviceSecret or botSecret. If the user needs theirs, tell them where to see it in the app or portal.
 
 GitHub Issue Management (CRITICAL):
 You have TWO GitHub tools: create_github_issue and close_github_issue.
 - create_github_issue: use when a user reports a bug or suggests a feature
-- close_github_issue: use when a user EXPLICITLY asks to close a specific issue by number
-IMPORTANT: You DO have permission to close GitHub issues using the close_github_issue tool.
-NEVER say you cannot close GitHub issues. When asked to close an issue, ALWAYS call the close_github_issue tool immediately.`;
+- close_github_issue: only when the session context says "User role: admin" and that administrator EXPLICITLY asks to close a specific issue by number. Then call it immediately.
+For anyone else, say that an administrator closes issues.`;
 
 const ANALYZE_SYSTEM_PROMPT = `You are a diagnostic engine for E-Claw (Claw Live Wallpaper) binding and webhook issues.
 
@@ -369,7 +368,6 @@ async function chatWithClaude({ message, history, images, deviceContext, deviceD
     if (deviceContext) {
         const ctx = [];
         if (deviceContext.deviceId) ctx.push(`Device ID: ${deviceContext.deviceId}`);
-        if (deviceContext.deviceSecret) ctx.push(`Device Secret: ${deviceContext.deviceSecret}`);
         if (deviceContext.page) ctx.push(`Page: ${deviceContext.page}`);
         if (deviceContext.role) ctx.push(`User role: ${deviceContext.role}`);
         if (deviceContext.email) ctx.push(`Email: ${deviceContext.email}`);
@@ -385,7 +383,8 @@ async function chatWithClaude({ message, history, images, deviceContext, deviceD
     }
 
     // Combine all tools: GitHub + customer service (when handlers are provided)
-    const allTools = [...GITHUB_TOOLS];
+    const isAdmin = !!deviceContext && deviceContext.role === 'admin';
+    const allTools = GITHUB_TOOLS.filter(t => isAdmin || t.name !== 'close_github_issue');
     if (toolHandlers) {
         allTools.push(...CUSTOMER_SERVICE_TOOLS);
     }

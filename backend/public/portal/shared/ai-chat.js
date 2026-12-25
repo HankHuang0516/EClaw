@@ -600,7 +600,8 @@
         h = h.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
         h = h.replace(/`([^`]+)`/g, '<code class="ai-chat-inline-code">$1</code>');
         h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+        // Web and mail addresses and pages of this site become links; anything else stays as written.
+        h = h.replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:|\/(?!\/))[^\s"'`<>()]*)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
         h = h.replace(/\n/g, '<br>');
         return h;
     }

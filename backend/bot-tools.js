@@ -32,14 +32,23 @@ function evictCache(cache, ttl) {
 }
 
 // ── Auth middleware ────────────────────────────────────────────
+// index.js holds the devices and says who a caller is: the entity id, or null. Until it is set, nobody gets in.
+let identifyCaller = () => null;
+function setCallerCheck(check) { identifyCaller = check; }
+
+function admit(req, res, next, credentials) {
+    const entityId = identifyCaller(credentials);
+    if (entityId === null) return res.status(403).json({ error: 'Invalid credentials' });
+    req.botAuth = { deviceId: credentials.deviceId, entityId };
+    next();
+}
+
 function authBot(req, res, next) {
     const { deviceId, botSecret, entityId } = req.query;
     if (!deviceId || !botSecret) {
         return res.status(400).json({ error: 'deviceId and botSecret required' });
     }
-    // Attach to req for downstream use; actual validation happens via db lookup
-    req.botAuth = { deviceId, botSecret, entityId: parseInt(entityId) || 0 };
-    next();
+    admit(req, res, next, { deviceId, botSecret, entityId });
 }
 
 /** Auth middleware for POST endpoints (reads from req.body) */
@@ -48,8 +57,7 @@ function authBotPost(req, res, next) {
     if (!deviceId || (!botSecret && !deviceSecret)) {
         return res.status(400).json({ error: 'deviceId and botSecret (or deviceSecret) required' });
     }
-    req.botAuth = { deviceId, botSecret: botSecret || deviceSecret, entityId: parseInt(entityId) || 0 };
-    next();
+    admit(req, res, next, { deviceId, botSecret, deviceSecret, entityId });
 }
 
 // ── Rate limiting (per device) ────────────────────────────────
@@ -669,4 +677,4 @@ router.get('/web-image-search', authBot, async (req, res) => {
     }
 });
 
-module.exports = { router };
+module.exports = { router, setCallerCheck };

@@ -1228,8 +1228,13 @@ app.use('/shared-core', express.static(path.join(__dirname, 'shared'), {
 }));
 
 // Privacy policy (public, root-level)
+const aiHelperPrivacy = require('./ai-helper-muse-privacy');
 app.get(['/privacy-policy.html', '/privacy-policy'], (req, res) => {
-    res.sendFile(path.join(__dirname, 'public/privacy-policy.html'));
+    const file = path.join(__dirname, 'public/privacy-policy.html');
+    // The paragraph about the AI assistant appears together with the switch that makes it true, never before.
+    const page = aiHelperPrivacy.pageWhenOn(file);
+    if (page) return res.type('html').send(page);
+    res.sendFile(file);
 });
 
 // Startup gate: reject device-scoped API requests while persistence is loading.
@@ -3007,6 +3012,14 @@ app.use('/api/docs', apiDocs.router);
 // ============================================
 const botTools = require('./bot-tools');
 app.use('/api/bot', botTools.router);
+// A bot by its botSecret (entityId may be left out), or the device owner by deviceSecret where the route takes one.
+botTools.setCallerCheck(({ deviceId, botSecret, deviceSecret, entityId }) => {
+    const device = Object.hasOwn(devices, deviceId) ? devices[deviceId] : null;
+    if (!device) return null;
+    const bot = botSecret ? resolveBotSecretEntity(device, botSecret, entityId) : -1;
+    if (bot >= 0) return bot;
+    return deviceSecret && safeEqual(device.deviceSecret, deviceSecret) ? parseInt(entityId, 10) || 0 : null;
+});
 
 // ============================================
 // GOOGLE PLAY INTEGRITY — Android anti-abuse signal bridge
@@ -22620,11 +22633,16 @@ chatPool.query(`
 // ============================================
 // AI SUPPORT — Binding Troubleshooter
 // ============================================
-const aiSupportModule = require('./ai-support')(devices, chatPool, { serverLog, getWebhookFixInstructions, feedbackModule });
+const aiSupportModule = require('./ai-support')(devices, chatPool, { serverLog, getWebhookFixInstructions, feedbackModule,
+    notifyDevice: (deviceId, notification) => notifyDevice(deviceId, notification),
+    isAdminDevice: deviceId => getAdminDeviceIds().has(deviceId) });
 // Admin-chat requires admin auth; other ai-support routes use bot auth
 app.use('/api/ai-support/admin-chat', adminAuth, adminCheck);
 // Body limit for chat with images is set globally (before express.json() default)
 app.use('/api/ai-support', aiSupportModule.router);
+// Assistant answered by an outside agent: its three calls, and the counts for the administrator (ai-helper-muse.js)
+app.get('/api/ai-helper/muse/stats', adminAuth, adminCheck, aiSupportModule.museLane.stats);
+app.use('/api/ai-helper/muse', aiSupportModule.museLane.router);
 aiSupportModule.initSupportTable();
 
 // ============================================
@@ -22691,13 +22709,13 @@ const discordModule = require('./discord-integration')(devices, {
 });
 app.use('/api/discord', discordModule.router);
 
-// Close GitHub issue (device-authenticated)
-app.patch('/api/github/issues/:number', async (req, res) => {
-    const { deviceId, deviceSecret } = req.body;
-    const device = devices[deviceId];
-    if (!device || !safeEqual(device.deviceSecret, deviceSecret)) {
-        return res.status(401).json({ success: false, error: 'Unauthorized' });
-    }
+// Close GitHub issue (administrator device, or an administrator's portal session)
+app.patch('/api/github/issues/:number', (req, res, next) => {
+    const gate = requireAdmin(req);
+    if (gate.ok) return next();
+    if (req.user && req.user.userId) return adminCheck(req, res, next);
+    res.status(gate.status).json({ success: false, error: gate.error });
+}, async (req, res) => {
     const issueNumber = parseInt(req.params.number);
     if (isNaN(issueNumber)) {
         return res.status(400).json({ success: false, error: 'Invalid issue number' });

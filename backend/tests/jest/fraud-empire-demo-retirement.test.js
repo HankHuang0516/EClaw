@@ -41,6 +41,14 @@ test('the page introduces the game first; the taken-down note is one last senten
     const bytes = fs.readFileSync(path.join(__dirname, '../../public', retirement.ART)), hash = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
     expect(path.basename(retirement.ART)).toBe(`fraud-empire-art-${hash.slice(0, 12)}.webp`);   // a changed picture gets a new name: pictures are kept for seven days
 });
+test('the small icons are the smooth ones, each named after its own bytes', async () => {
+    const card = require('../../public/AiHankApps/app-catalog.json').apps.find(item => item.projectId === 'fraud-empire').icon;
+    for (const file of [card, retirement.ICON.replace('/AiHankApps/', '')]) {
+        const hash = require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(__dirname, '../../public/AiHankApps', file))).digest('hex');
+        expect(file).toMatch(new RegExp(`^icons/fraud-empire-(?:icon|favicon)-${hash.slice(0, 12)}\\.(?:webp|png)$`));
+    }
+    const page = (await request(app()).get(base)).text; expect(page).toContain(`<link rel="icon" href="${retirement.ICON}">`); expect(page).not.toContain('player-icon-');
+});
 test.each(['GET', 'HEAD'])('existing icon continues through the original static handler: %s', async method => { const r = await request(app())[method.toLowerCase()](base + 'player-icon-192.png'); expect(r.status).toBe(200); expect(r.headers['x-fraud-empire-demo']).toBeUndefined(); });
 test('HEAD and unsupported methods cannot expose an old game body', async () => { expect((await request(app()).head(base + 'play.html')).status).toBe(410); expect((await request(app()).post(base + 'play.html').send({ anything: true })).status).toBe(410); });
 test.each(['/AiHankApps/guides/timehut/', '/portal/', '/mission/index.html', '/AiHankApps/projects/fraud-empire-other/play.html', '/api/health'])('unrelated surface remains untouched: %s', async url => { const r = await request(app()).get(url); expect(r.body).toEqual({ success: true, untouched: true }); });

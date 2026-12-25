@@ -8,6 +8,7 @@ const SCOPES = ROOTS.flatMap(root => [root, root + 'private-host-r15/']);
 // 圖和本來就公開的 player-icon-512.png 是同一張，用無 H 原圖重做：H 的位置和大小不變，只是縮小時改用平滑縮圖（原本是鋸齒）。
 // 舊資料夾的檔被 release.json 釘住雜湊，所以新圖放在作品集的 icons/；資料夾裡其他圖和舊試玩檔照舊回 410，不重新公開。
 const ART = '/AiHankApps/icons/fraud-empire-art-4066a917c92a.webp';
+const ICON = '/AiHankApps/icons/fraud-empire-favicon-4ab956fbad84.png';
 const COPY = {
     'zh-TW': { lang: 'zh-Hant', name: '詐騙帝國', status: 'Android 與 iOS 開發中', art: '遊戲畫面：園區裡的辦公室',
         lead: '你被假的海外工作騙進一座園區。要往上爬，還是想辦法逃出去？',
@@ -74,7 +75,7 @@ function noticeHtml(locale = 'zh-TW') {
         + '.note{font-size:14px;color:#5d6b5d;margin:28px 0 0}.back{display:inline-block;min-height:48px;color:#284b39;border:1px solid #9eb19e;border-radius:999px;padding:12px 24px;text-decoration:none;margin-top:24px}'
         + 'a:focus-visible{outline:3px solid #8a572f;outline-offset:4px}@media(max-width:480px){body{padding:12px}.lead{font-size:17px}li{grid-template-columns:minmax(0,1fr);gap:2px}}';
     return '<!doctype html><html lang="' + c.lang + '" data-demo-retired="' + RETIREMENT_ID + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">'
-        + '<title>' + c.name + ' | ' + c.status + '</title><meta name="description" content="' + c.lead + '">' + shareTags(c) + '<link rel="icon" href="' + ROOTS[0] + 'player-icon-192.png"><style>' + css + '</style></head><body><main>'
+        + '<title>' + c.name + ' | ' + c.status + '</title><meta name="description" content="' + c.lead + '">' + shareTags(c) + '<link rel="icon" href="' + ICON + '"><style>' + css + '</style></head><body><main>'
         + '<p class="status">' + c.status + '</p><h1>' + c.name + '</h1><p class="lead">' + c.lead + '</p>'
         + '<img class="art" src="' + ART + '" width="512" height="512" alt="' + c.art + '">'
         + '<h2>' + c.playTitle + '</h2><ul>' + c.play.map(([when, what]) => '<li><b>' + when + '</b><span>' + what + '</span></li>').join('') + '</ul>'
@@ -150,4 +151,4 @@ function retireFraudEmpireDemo(req, res, next) {
     const introduction = ['', '/', '/index.html'].includes(relative) && ['GET', 'HEAD'].includes(req.method);
     return res.status(introduction ? 200 : 410).type('html').send(noticeHtml(selectLocale(req.get('accept-language'))));
 }
-module.exports = { RETIREMENT_ID, ART, ROOTS, SCOPES, COPY, selectLocale, noticeHtml, workerSource, normalizedPath, retireFraudEmpireDemo };
+module.exports = { RETIREMENT_ID, ART, ICON, ROOTS, SCOPES, COPY, selectLocale, noticeHtml, workerSource, normalizedPath, retireFraudEmpireDemo };

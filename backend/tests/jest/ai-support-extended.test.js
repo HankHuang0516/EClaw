@@ -131,3 +131,39 @@ describe('GET /api/ai-support/chat/poll/:requestId', () => {
         expect(res.status).toBe(404);
     });
 });
+
+// ════════════════════════════════════════════════════════════════
+// PATCH /api/github/issues/:number — administrators
+// ════════════════════════════════════════════════════════════════
+describe('PATCH /api/github/issues/:number', () => {
+    const saved = { admin: process.env.ADMIN_DEVICE_IDS, token: process.env.GITHUB_TOKEN };
+    const realFetch = global.fetch;
+    const close = body => request(app).patch('/api/github/issues/12').set('Host', 'localhost').send(body);
+    beforeEach(() => {
+        process.env.ADMIN_DEVICE_IDS = 'test-ai-admin';
+        process.env.GITHUB_TOKEN = 'synthetic';
+        global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ html_url: 'https://github.test/12', number: 12 }) }));
+    });
+    afterEach(() => {
+        global.fetch = realFetch;
+        for (const [key, value] of [['ADMIN_DEVICE_IDS', saved.admin], ['GITHUB_TOKEN', saved.token]]) {
+            if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+    });
+
+    it('answers 403 for an ordinary device and 401 without the right credentials', async () => {
+        const deviceSecret = await registerDevice('test-ai-ordinary');
+        await registerDevice('test-ai-admin');
+        expect((await close({ deviceId: 'test-ai-ordinary', deviceSecret })).status).toBe(403);
+        expect((await close({ deviceId: 'test-ai-admin', deviceSecret: 'wrong' })).status).toBe(401);
+        expect((await close({})).status).toBe(401);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    it('closes the issue for an administrator device', async () => {
+        const deviceSecret = await registerDevice('test-ai-admin');
+        const res = await close({ deviceId: 'test-ai-admin', deviceSecret });
+        expect(res.body).toMatchObject({ success: true, number: 12 });
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+});
