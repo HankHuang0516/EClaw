@@ -6,6 +6,7 @@
 const express = require('express');
 const safeEqual = require('./safe-equal');
 const { sanitizeProxyResponse } = require('./ai-support-sanitize');
+const createMuseLane = require('./ai-helper-muse');
 
 // Lazy-load Anthropic client (only when ANTHROPIC_API_KEY is set)
 let _anthropicClient = null;
@@ -27,7 +28,7 @@ function isAccountUuid(userId) {
     return typeof userId === 'string' && ACCOUNT_UUID_RE.test(userId);
 }
 
-module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstructions, feedbackModule }) {
+module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstructions, feedbackModule, notifyDevice, isAdminDevice }) {
     const router = express.Router();
 
     // ── Rate Limiter ────────────────────────────
@@ -122,6 +123,36 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         if (process.env.CLAUDE_PROXY_VAULT_KEY) fields.vault_key = process.env.CLAUDE_PROXY_VAULT_KEY;
         if (process.env.CLAUDE_PROXY_ALLOWED_ORGS) fields.allowed_orgs = process.env.CLAUDE_PROXY_ALLOWED_ORGS;
         return fields;
+    }
+
+    // ── Assistant answered by an outside agent (ai-helper-muse.js, off by default) ──
+    // While it is on, the proxy is only the spare: one plain question, one plain answer.
+    const SPARE_NOTE = '[Note from EClawbot: you cannot record issues or feedback here and must not say you did. To report a problem, tell the person to open Settings and choose Feedback (「設定」→「意見回饋」).]';
+    const museLane = createMuseLane({
+        pool: chatPool,
+        fallbackReady: () => !!(process.env.CLAUDE_CLI_PROXY_URL && process.env.SUPPORT_API_KEY),
+        askFallback: async ({ question, history, page }) => {
+            const response = await fetch(process.env.CLAUDE_CLI_PROXY_URL + '/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${process.env.SUPPORT_API_KEY}` },
+                body: JSON.stringify({ message: `${question}\n\n${SPARE_NOTE}`, history, device_context: { page: page || 'unknown', role: 'user' } }),
+                signal: AbortSignal.timeout(130000)
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+            // It may still say it filed a report. Nothing is carried out here, so that sentence would be untrue.
+            if (Array.isArray(result.actions) && result.actions.length) throw new Error('answer relies on an action');
+            return result.response;
+        },
+        notify: (deviceId, { title, body }) => (typeof notifyDevice === 'function'
+            ? notifyDevice(deviceId, { type: 'ai_helper', category: 'ai_helper', title, body }) : Promise.resolve()),
+        isAdminDevice,
+        log: (level, message) => serverLog(level, 'ai_chat', message)
+    });
+    // This device's own id and secrets, removed word for word from what the agent gets.
+    function ownSecrets(device, deviceId) {
+        const entities = Object.values(device?.entities || {});
+        return [deviceId, device?.deviceSecret, ...entities.flatMap(e => [e?.botSecret, e?.webhook?.token, e?.webhook?.setupPassword])].filter(Boolean);
     }
 
     // ── Auto-create GitHub issue (for AI-initiated actions) ──
@@ -1661,6 +1692,51 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             console.warn('[AI-Support] idempotency lookup failed for', requestId, ':', err.message);
         }
 
+        // Answered by the outside agent? Its own daily limits, and none of the account or device data goes into the row.
+        const deviceId = req.user.deviceId;
+        let toMuse = museLane.eligible({ deviceId, isAdmin });
+        if (toMuse) {
+            try {
+                const refused = await museLane.refuse(req.user.userId);
+                if (refused?.retryAfterMs) {
+                    return res.status(429).json({
+                        success: false,
+                        error: 'rate_limited',
+                        message: 'Maximum messages per day reached. Try again later.',
+                        retry_after_ms: refused.retryAfterMs
+                    });
+                }
+                if (refused) toMuse = false;
+            } catch (err) {
+                console.error('[AI Chat] Assistant queue unavailable:', err.message);
+                toMuse = false;
+            }
+        }
+        if (toMuse) {
+            try {
+                await chatPool.query(
+                    `INSERT INTO ai_chat_requests (id, user_id, is_admin, page, message, status) VALUES ($1, $2, $3, $4, $5, 'pending')`,
+                    [requestId, req.user.userId, isAdmin, page || null, '(assistant queue)']
+                );
+            } catch (err) {
+                console.error('[AI Chat] Submit insert error:', err.message);
+                return res.status(500).json({ success: false, error: 'Failed to save request' });
+            }
+            const device = devices[deviceId];
+            try {
+                await museLane.enqueue({
+                    requestId, userId: req.user.userId, deviceId, message, history,
+                    known: [...ownSecrets(device, deviceId), req.user.email],
+                    platform: device?.lastPlatform, appVersion: device?.appVersion, page, images: validImages.length
+                });
+            } catch (err) {
+                console.error('[AI Chat] Assistant queue error:', err.message);
+                await chatPool.query(`UPDATE ai_chat_requests SET status = 'failed', error = $2, completed_at = NOW() WHERE id = $1`,
+                    [requestId, 'AI assistant temporarily unavailable. Please try again.']).catch(() => {});
+            }
+            return res.json({ success: true, requestId });
+        }
+
         // Insert pending request
         try {
             await chatPool.query(
@@ -1703,6 +1779,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         }
 
         const { requestId } = req.params;
+        await museLane.nudge(); // does nothing while the assistant queue is off
 
         try {
             const { rows } = await chatPool.query(
@@ -1734,6 +1811,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
     // ── Async Chat: Cleanup Job ──────────────────
     setInterval(async () => {
+        await museLane.nudge(); // its late notice goes out before the 10-minute expiry below
         try {
             await chatPool.query(
                 `UPDATE ai_chat_requests SET status = 'expired', error = 'Request timed out', images = NULL, completed_at = NOW()
@@ -1812,9 +1890,10 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         // Migration: add progress column for real-time status updates
         chatPool.query(`ALTER TABLE ai_chat_requests ADD COLUMN IF NOT EXISTS progress JSONB DEFAULT NULL`)
             .catch(err => console.error('[AI Chat] progress column migration error:', err.message));
+        museLane.start().catch(err => console.error('[AI Chat] Assistant queue start error:', err.message));
     }
 
-    return { router, initSupportTable, closeIssue };
+    return { router, initSupportTable, closeIssue, museLane };
 };
 
 // Exported for unit testing the admin-principal guard (see resolveIsAdmin).

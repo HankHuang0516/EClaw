@@ -1225,8 +1225,13 @@ app.use('/shared-core', express.static(path.join(__dirname, 'shared'), {
 }));
 
 // Privacy policy (public, root-level)
+const aiHelperPrivacy = require('./ai-helper-muse-privacy');
 app.get(['/privacy-policy.html', '/privacy-policy'], (req, res) => {
-    res.sendFile(path.join(__dirname, 'public/privacy-policy.html'));
+    const file = path.join(__dirname, 'public/privacy-policy.html');
+    // The paragraph about the AI assistant appears together with the switch that makes it true, never before.
+    const page = aiHelperPrivacy.pageWhenOn(file);
+    if (page) return res.type('html').send(page);
+    res.sendFile(file);
 });
 
 // Startup gate: reject device-scoped API requests while persistence is loading.
@@ -22587,11 +22592,16 @@ chatPool.query(`
 // ============================================
 // AI SUPPORT — Binding Troubleshooter
 // ============================================
-const aiSupportModule = require('./ai-support')(devices, chatPool, { serverLog, getWebhookFixInstructions, feedbackModule });
+const aiSupportModule = require('./ai-support')(devices, chatPool, { serverLog, getWebhookFixInstructions, feedbackModule,
+    notifyDevice: (deviceId, notification) => notifyDevice(deviceId, notification),
+    isAdminDevice: deviceId => getAdminDeviceIds().has(deviceId) });
 // Admin-chat requires admin auth; other ai-support routes use bot auth
 app.use('/api/ai-support/admin-chat', adminAuth, adminCheck);
 // Body limit for chat with images is set globally (before express.json() default)
 app.use('/api/ai-support', aiSupportModule.router);
+// Assistant answered by an outside agent: its three calls, and the counts for the administrator (ai-helper-muse.js)
+app.get('/api/ai-helper/muse/stats', adminAuth, adminCheck, aiSupportModule.museLane.stats);
+app.use('/api/ai-helper/muse', aiSupportModule.museLane.router);
 aiSupportModule.initSupportTable();
 
 // ============================================
