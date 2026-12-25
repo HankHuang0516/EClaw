@@ -924,6 +924,38 @@ test('a copied record: its original one press away, or whom to tell when nobody 
         }
     });
 });
+test('list: none of a kind here but some elsewhere says so once, with how many and the way there, and Back returns to the area', async () => {
+    const rabbits = Array.from({ length: 6 }, (_unused, index) => notice(index + 1, '2026-12-08', { type: 'rabbit', latitude: -37.8 - index / 10, longitude: 145.2, city: 'Melbourne', district: 'Ringwood' }));
+    const cat = notice(9, '2026-12-08', { type: 'cat' }), NONE = '沒有符合的動物。';
+    let there = rabbits;
+    const found = question => question.kind === 'RABBIT' ? there.filter(animal => !question.region && (question.south === undefined || animal.latitude >= question.south)) : question.kind === 'BIRD' ? [] : question.region ? [] : [cat];
+    const kinds = ['CAT', 'BIRD', 'RABBIT'], of = question => ({ ...honestAnswer(found(question), { kinds, world: question.kind === 'RABBIT' ? there.length : question.kind === 'BIRD' ? 0 : 7, worldOlder: 0 }) });
+    const shown = page => page.evaluate(() => ['marks-list-empty', 'marks-list-world', 'empty', 'empty-world'].map(name => document.getElementById(name)).filter(node => node && node.getClientRects().length).map(node => node.textContent.trim()));
+    const says = async (page, wanted, message) => { let seen; await until(async () => JSON.stringify(seen = await shown(page)) === JSON.stringify(wanted), message).catch(error => { error.message += `: ${JSON.stringify(seen)}`; throw error; }); };
+    const before = () => { there = rabbits; state.whole = of; state.list = question => listAnswer(found(question), { kinds }); state.records = rabbits; };
+    for (const width of [390, 1280]) await withElsewhere([], { width, height: 800, before }, async ({ page }) => {
+        const tiles = page.locator('#marks-list-grid .card'), chip = kind => page.locator(`.chip[data-kind="${kind}"]`);
+        // The map's own button first, then the list: six animals, and nothing that says there are none.
+        await chip('RABBIT').click(); await noteIs(page, ['', '看全世界（6）'], 'the map offers it'); await page.locator('#map-notice-go').click(); await mapView(page);
+        await page.locator('#show-list').click(); await until(async () => await tiles.count() === 6, 'the six'); await says(page, [], 'nothing about none');
+        await page.locator('#show-map').click(); await page.waitForTimeout(800); await page.locator('#map-notice-go').click(); await mapView(page);
+        // The list of Taiwan: none, and where the six are.
+        await page.locator('#show-list').click(); await says(page, ['這個範圍沒有兔子，全世界有 6 隻。', '看全世界（6）'], 'none here, six elsewhere'); await noOverflow(page, `elsewhere ${width}`);
+        const box = await page.locator('#marks-list-world').boundingBox(); assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= width);
+        await page.locator('#marks-list-world').click(); await until(async () => await tiles.count() === 6, 'there'); await says(page, [], 'and nothing about none'); assert.equal(await page.locator('#marks-list').isVisible(), true, 'still the list');
+        await page.goBack(); await says(page, ['這個範圍沒有兔子，全世界有 6 隻。', '看全世界（6）'], 'Back: Taiwan again'); assert.equal(await tiles.count(), 0);
+        // A kind there is none of anywhere: as before, without a button.
+        await chip('BIRD').click(); await says(page, [NONE], 'none in the world');
+        // A county: its name does not matter, the way there does, and Back brings the county back.
+        await chip('RABBIT').click(); await page.locator('#region').selectOption({ label: '澎湖縣' }); await says(page, ['這個範圍沒有兔子，全世界有 6 隻。', '看全世界（6）'], 'a county');
+        await page.waitForTimeout(800); await page.locator('#marks-list-world').click(); await until(async () => await tiles.count() === 6, 'from the county'); assert.equal(await page.locator('#region').inputValue(), '');
+        await page.goBack(); await until(async () => /^TW\//.test(await page.locator('#region').inputValue()), 'the county again'); await says(page, ['這個範圍沒有兔子，全世界有 6 隻。', '看全世界（6）'], 'and what it said');
+    });
+    await withElsewhere([], { locale: 'en-US', timezone: 'Asia/Taipei', before }, async ({ page }) => {
+        await page.locator('.chip[data-kind="RABBIT"]').click(); await page.locator('#show-list').click();
+        await until(async () => (await shown(page)).length === 2, 'English'); const [line, button] = await shown(page); assert.match(line, /rabbit/i); assert.match(line, /\b6\b/); assert.match(button, /6/); assert.ok(!/[\u4e00-\u9fff{}]/.test(line + button), line);
+    });
+});
 test('regions: every county of Taiwan comes first in the menu, by its own name, and choosing one asks for the animals there', async () => {
     const taipei = notice(1, '2026-12-08'), hurt = markAt(22.63, 120.3, 2, { city: '高雄市', district: '鹽埕區', notice: false, old: false, collected: true, sighted: false, photoUrl: null, hasSensitivePhoto: true });
     const of = question => question.region === 'TW/TPE' ? [taipei] : question.region === 'TW/KHH' ? [hurt] : question.region ? [] : [taipei, hurt];
@@ -944,7 +976,7 @@ test('regions: every county of Taiwan comes first in the menu, by its own name, 
         assert.equal(await text(page, '#marks-list-title'), '找到的動物'); assert.equal(await text(page, '#older'), '也看以前的協尋（271）');
         await page.locator('#region').selectOption({ label: '高雄市' }); await until(async () => /高雄市/.test(await tiles.first().innerText().catch(() => '')), 'another county');
         await page.reload({ waitUntil: 'domcontentloaded' }); await until(async () => /高雄市/.test(await tiles.first().innerText().catch(() => '')), 'kept over a reload'); assert.equal(await page.locator('#region').inputValue(), 'TW/KHH');
-        await page.locator('#region').selectOption({ label: '澎湖縣' }); await until(async () => await text(page, '#marks-list-empty') === '沒有符合的動物。', 'a county without any');
+        await page.locator('#region').selectOption({ label: '澎湖縣' }); await until(async () => await text(page, '#marks-list-empty') === '這個範圍沒有符合的動物，全世界有 17 隻。', 'a county without any: the two marked elsewhere and the fifteen photo cards');
         // A region of another country is one of the photo cards' own.
         await page.locator('#region').selectOption({ label: '奧地利 · Wien' }); await until(async () => !await page.locator('#marks-list').isVisible(), 'only photo cards'); assert.ok(await page.locator('#cards .card').count() > 0);
         await page.locator('#region').selectOption(''); await until(async () => await tiles.count() === 2, 'all again');
