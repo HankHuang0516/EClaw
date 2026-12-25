@@ -12,6 +12,7 @@
  */
 
 const express = require('express');
+const { publicFetch } = require('./lib/public-fetch');
 const { maskPublicText } = require('./lib/public-text');
 const router = express.Router();
 
@@ -218,51 +219,12 @@ router.get('/web-fetch', authBot, async (req, res) => {
     }
 
     // Validate URL
-    let parsedUrl;
     try {
-        parsedUrl = new URL(url);
-        if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+        if (!['http:', 'https:'].includes(new URL(url).protocol)) {
             return res.status(400).json({ error: 'Only http/https URLs supported' });
         }
     } catch {
         return res.status(400).json({ error: 'Invalid URL' });
-    }
-
-    // Block internal/private IPs (RFC 1918, link-local, loopback, IPv6 private)
-    const hostname = parsedUrl.hostname.replace(/^\[|\]$/g, ''); // strip IPv6 brackets
-    const isPrivate = (
-        hostname === 'localhost' ||
-        hostname === '127.0.0.1' ||
-        hostname === '0.0.0.0' ||
-        hostname === '::1' ||
-        hostname.startsWith('192.168.') ||
-        hostname.startsWith('10.') ||
-        hostname.startsWith('169.254.') ||
-        hostname.startsWith('fc00:') || hostname.startsWith('fd') ||
-        hostname.startsWith('fe80:') ||
-        /^172\.(1[6-9]|2\d|3[01])\./.test(hostname)
-    );
-    if (isPrivate) {
-        return res.status(403).json({ error: 'Internal URLs not allowed' });
-    }
-
-    // DNS rebinding protection: resolve hostname and check resolved IP
-    try {
-        const dns = require('dns');
-        const { promisify } = require('util');
-        const lookup = promisify(dns.lookup);
-        const { address } = await lookup(hostname);
-        const resolvedPrivate = (
-            address === '127.0.0.1' || address === '0.0.0.0' || address === '::1' ||
-            address.startsWith('10.') || address.startsWith('192.168.') || address.startsWith('169.254.') ||
-            /^172\.(1[6-9]|2\d|3[01])\./.test(address) ||
-            address.toLowerCase().startsWith('fc') || address.toLowerCase().startsWith('fd') || address.toLowerCase().startsWith('fe80')
-        );
-        if (resolvedPrivate) {
-            return res.status(403).json({ error: 'Internal URLs not allowed' });
-        }
-    } catch {
-        return res.status(400).json({ error: 'Could not resolve hostname' });
     }
 
     const contentLimit = Math.min(parseInt(maxLength) || 5000, 15000);
@@ -278,14 +240,13 @@ router.get('/web-fetch', authBot, async (req, res) => {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 10000);
 
-        const response = await fetch(url, {
+        const response = await publicFetch(url, {
             signal: controller.signal,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (compatible; EClaw-Bot/1.0; +https://eclawbot.com)',
                 'Accept': 'text/html, application/json, text/plain',
                 'Accept-Language': 'en-US,en;q=0.9,zh-TW;q=0.8'
-            },
-            redirect: 'follow'
+            }
         });
         clearTimeout(timeout);
 
@@ -373,6 +334,8 @@ router.get('/web-fetch', authBot, async (req, res) => {
         if (err.name === 'AbortError') {
             return res.status(504).json({ error: 'Fetch timeout (10s)' });
         }
+        const known = { PRIVATE_ADDRESS: 403, UNKNOWN_HOST: 400, UNSUPPORTED_URL: 400, TOO_MANY_REDIRECTS: 502 }[err.code];
+        if (known) return res.status(known).json({ error: err.message });
         console.error(`[BotTools] web-fetch error:`, err.message);
         res.status(500).json({ error: 'Fetch failed', detail: err.message });
     }
