@@ -145,7 +145,7 @@
   function render() {
     var spells = buildSpells({
       name: fields.name.value,
-    }, window.CoopI18n ? window.CoopI18n.lang : 'zh-Hant');
+    }, (typeof window !== 'undefined' && window.CoopI18n) ? window.CoopI18n.lang : 'zh-Hant');
     ready = !!spells;
     blocks.forEach(function (b, i) {
       resetLabel(b);
@@ -193,6 +193,6 @@
   });
 
   fields.name.addEventListener('input', render);
-  document.addEventListener('coop-lang-change', render);
+  if (typeof document.addEventListener === 'function') document.addEventListener('coop-lang-change', render);
   render();
 })();

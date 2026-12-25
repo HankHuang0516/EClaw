@@ -44,7 +44,7 @@
   const emptyText = emptyEl.querySelector('p');
   const emptyMessage = emptyText ? emptyText.textContent : '';
   // #1069 i18n：動態訊息走 CoopI18n.t，語言切換時重繪（無 i18n 時維持繁中原文）
-  const t = (s) => (window.CoopI18n ? window.CoopI18n.t(s) : s);
+  const t = (s) => (typeof window !== 'undefined' && window.CoopI18n ? window.CoopI18n.t(s) : s);
   const faqEmpty = document.getElementById('faqCountEmpty');
   const faqListed = document.getElementById('faqCountListed');
 
@@ -113,7 +113,7 @@
       });
   }
   load();
-  document.addEventListener('coop-lang-change', () => render(searchEl.value, false));
+  if (typeof document.addEventListener === 'function') document.addEventListener('coop-lang-change', () => render(searchEl.value, false));
   if (savedScroll > 0) window.scrollTo(0, savedScroll);
   searchEl.addEventListener('input', () => {
     try { sessionStorage.setItem('coop-leaderboard-query', searchEl.value); } catch (e) { /* 可選 */ }

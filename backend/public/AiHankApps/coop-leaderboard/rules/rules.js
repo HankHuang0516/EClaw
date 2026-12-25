@@ -2,7 +2,7 @@
 // 設定缺失/不完整時不得以 undefined 當 false 公布相反政策：保留靜態正確文字並明確顯示暫不可用。
 (function () {
   // #1069 i18n：片語與暫不可用訊息走 CoopI18n.t（無 i18n 時維持繁中原文）
-  function t(s) { return window.CoopI18n ? window.CoopI18n.t(s) : s; }
+  function t(s) { return (typeof window !== 'undefined' && window.CoopI18n) ? window.CoopI18n.t(s) : s; }
   var cfg = window.COOP_RULES_CONFIG;
   var required = {
     version: 'string', updatedAt: 'string',
@@ -64,5 +64,5 @@
     });
   }
   fill();
-  document.addEventListener('coop-lang-change', fill);
+  if (typeof document.addEventListener === 'function') document.addEventListener('coop-lang-change', fill);
 })();
