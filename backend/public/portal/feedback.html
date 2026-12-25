@@ -51,18 +51,6 @@
             margin-bottom: 10px;
         }
 
-        .category-helper {
-            margin-top: -6px;
-            margin-bottom: 14px;
-            padding: 10px 12px;
-            border-radius: var(--radius-sm);
-            border: 1px solid var(--card-border);
-            background: var(--input-bg);
-            color: var(--text-secondary);
-            font-size: 12px;
-            line-height: 1.45;
-        }
-
         /* Category cards */
         .category-cards {
             display: flex;
@@ -789,9 +777,8 @@
                     <span class="cat-label" data-i18n="feedback_cat_question">Question</span>
                 </button>
             </div>
-            <div class="category-helper" id="feedbackCategoryHelp" data-i18n="feedback_category_help">Pick the category that best matches your report. AI assist runs different triage flows per category.</div>
 
-            <textarea id="submitText" class="submit-textarea" maxlength="2000" placeholder="Describe the issue or suggestion..." data-i18n-placeholder="feedback_hint" aria-describedby="feedbackCategoryHelp feedbackComposerState feedbackTextCount"></textarea>
+            <textarea id="submitText" class="submit-textarea" maxlength="2000" placeholder="Describe the issue or suggestion..." data-i18n-placeholder="feedback_hint" aria-describedby="feedbackComposerState feedbackTextCount"></textarea>
             <div class="composer-meta">
                 <span id="feedbackComposerState" data-i18n="feedback_auto_log_hint">Logs from the last 5 minutes will be automatically captured to help diagnose the issue.</span>
                 <span class="text-count" id="feedbackTextCount">0/2000</span>

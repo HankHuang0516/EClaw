@@ -75,11 +75,6 @@
       "help_key": "entity_sleep_after_minutes_help"
     },
     {
-      "field_key": "feedback_category",
-      "label_key": "feedback_category_label",
-      "help_key": "feedback_category_help"
-    },
-    {
       "field_key": "feedback_photo",
       "label_key": "feedback_photo_label",
       "help_key": "feedback_photo_help"

@@ -1,9 +1,5 @@
 {
   "_comment": "Canonical help copy per field. Source of truth for en + zh-TW. Locale fanout in child 6 (translate from these into the other 14 locales).",
-  "feedback_category": {
-    "en": "Pick the category that best matches your report. AI assist runs different triage flows per category.",
-    "zh-TW": "選擇最符合你回報的分類。AI 分流流程會根據分類不同。"
-  },
   "feedback_photo": {
     "en": "Attach screenshots that show the problem, up to 5 photos; on the web you can drag them in. Before saving, we remove the location and camera details stored in the photos.",
     "zh-TW": "附上看得出問題的截圖，最多 5 張，網頁可以直接拖進來。儲存前會移除照片裡的拍攝地點和相機資訊。"
