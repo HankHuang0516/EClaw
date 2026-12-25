@@ -41,7 +41,7 @@
  */
 
 const express = require('express');
-const { visitorOf } = require('./lib/visitor-address');
+const { visitorOf, visitorTimes } = require('./lib/visitor-address');
 const crypto = require('crypto');
 
 // Short-lived by design: a minted token is only meant to survive one write
@@ -176,8 +176,8 @@ function normalizeRateLimitConfig(config) {
 
 function createBotSecretLimiter({ config, now }) {
     const settings = normalizeRateLimitConfig(config);
-    const hits = new Map();
     const clock = typeof now === 'function' ? now : () => Date.now();
+    const hits = visitorTimes(settings.windowMs, clock);
 
     function prune(key) {
         const t = clock();

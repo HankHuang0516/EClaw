@@ -4,7 +4,7 @@
 // short-lived, fresh jti per login (no fixation), logout revokes the jti in memory until expiry.
 // Audit rows record time/identity/action/result/source-hash only — never a passcode, key or token.
 const crypto = require('crypto');
-const { visitorOf } = require('./lib/visitor-address');
+const { visitorOf, visitorTimes } = require('./lib/visitor-address');
 const express = require('express');
 const mailbox = require('./aihankapps-hub-mailbox');
 
@@ -75,7 +75,7 @@ const isForbiddenForPasscode = (path, method = 'GET') => FORBIDDEN.some(re => re
 
 function create({ getPool, secret, now = Date.now, version, disabled } = {}) {
     const revoked = new Map(); // jti -> exp
-    const failures = new Map(); // visitor -> [times]
+    const failures = visitorTimes(FAIL_WINDOW_MS, now); // visitor -> [times]
     function sessionOf(req) {
         const key = signingKey(secret); if (!key) return null;
         const raw = parseCookies(req)[COOKIE]; if (!raw) return null;

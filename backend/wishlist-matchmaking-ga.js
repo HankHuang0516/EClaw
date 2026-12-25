@@ -48,7 +48,7 @@
  */
 
 'use strict';
-const { visitorOf } = require('./lib/visitor-address');
+const { visitorOf, visitorTimes } = require('./lib/visitor-address');
 
 // ── Metric names (frozen so a typo can't silently mint a new counter) ────────
 const METRICS = Object.freeze({
@@ -169,7 +169,7 @@ function createRateLimiter({ max, windowMs, now, metrics, disabled } = {}) {
     const win = Number.isFinite(Number(windowMs)) ? Number(windowMs) : RATE_LIMIT_WINDOW_MS_DEFAULT;
     const clock = typeof now === 'function' ? now : () => Date.now();
     const isDisabled = typeof disabled === 'function' ? disabled : () => false;
-    const hits = new Map(); // key -> [timestamps within window]
+    const hits = visitorTimes(win, clock); // key -> [timestamps within window]
 
     function check(rawKey) {
         const key = String(rawKey || 'anon');

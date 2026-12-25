@@ -2,7 +2,7 @@
 // Each device has its own 4-8 entity slots (matrix architecture)
 // v5.6 Changes: Enterprise features (TLS, Audit, Agent Card, OIDC, RBAC)
 const express = require('express');
-const { visitorOf } = require('./lib/visitor-address');
+const { visitorOf, visitorCounts } = require('./lib/visitor-address');
 const http = require('http');
 const cors = require('cors');
 const fs = require('fs');
@@ -9304,7 +9304,7 @@ const screenCaptureRateLimits = {}; // deviceId -> { lastAt }
 const SCREEN_CAPTURE_MIN_INTERVAL_MS = 500;
 
 // Link preview rate limiter: per-IP, 30 req/min
-const linkPreviewRateLimits = new Map();
+const linkPreviewRateLimits = visitorCounts((entry, at) => at - entry.windowStart > 60000);
 function checkLinkPreviewRateLimit(ip) {
     const now = Date.now();
     const entry = linkPreviewRateLimits.get(ip);

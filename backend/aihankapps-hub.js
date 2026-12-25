@@ -46,7 +46,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { visitorOf } = require('./lib/visitor-address');
+const { visitorOf, visitorCounts } = require('./lib/visitor-address');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -1000,7 +1000,7 @@ function createRouters(options) {
     hubSecrets.mount(api, { secret: options.mailboxSecret || options.strayMapSigningSecret, env: options.secretsEnv, now: options.now });
     // 看板 #384：兩款兒童 App 家長頁意見回饋公開收件（免登入；同源 Origin、頻率限制、
     // 長度/分類白名單/蜜罐/去重在 hubInbox.submitParentFeedback）。掛在 sameOriginApi/adminOnly 之前。
-    const feedbackRates = new Map();
+    const feedbackRates = visitorCounts((rate, at) => rate.until <= at);
     api.post('/feedback', express.json({ limit: '8kb' }), async (req, res) => {
         if (!['https://eclawbot.com', 'https://www.eclawbot.com'].includes(req.get('origin') || '')
             && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.get('origin') || '')) {
