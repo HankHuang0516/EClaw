@@ -25,6 +25,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
 
+# 每一步的上限：12/26 有一次 checkout 卡了 27 分鐘，總檢查一直等。平常 checkout 不到 1 分鐘（慢的約 2 分鐘）、
+# setup-node 和 npm ci 各約 8 秒、Jest 6～9 分鐘（12/20、12/21 各有一次卡了 6 小時）。checkout 逾時或失敗會自己再試一次，兩次都不行才紅。
 jobs:
   # ── Classify: kids-app deploy bundle fast path (board #797) ──────────────────
   # kids.deploy opens PRs that only rewrite the children-app static bundles
@@ -45,6 +47,7 @@ jobs:
       - name: Checkout (changed-path classification, board #797)
         id: co
         continue-on-error: true
+        timeout-minutes: 2   # 沒拿到就當一般 PR，跑完整檢查
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
@@ -85,15 +88,26 @@ jobs:
     if: needs.classify.outputs.kids_static_only != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@v4
+
+      - name: Checkout again (the first one failed or got stuck)
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
+        timeout-minutes: 3
         with:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
       - name: Install dependencies
+        timeout-minutes: 5
         run: npm ci
         working-directory: backend
 
@@ -133,9 +147,19 @@ jobs:
     if: needs.classify.outputs.kids_static_only != 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@v4
+
+      - name: Checkout again (the first one failed or got stuck)
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
+        timeout-minutes: 3
         with:
           node-version: '20'
 
@@ -198,19 +222,31 @@ jobs:
     needs: classify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        id: checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@v4
+
+      - name: Checkout again (the first one failed or got stuck)
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 5
+        uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
+        timeout-minutes: 3
         with:
           node-version: '20'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
       - name: Install dependencies
+        timeout-minutes: 5
         run: npm ci
         working-directory: backend
 
       - name: Run Jest tests
+        timeout-minutes: 25
         if: needs.classify.outputs.kids_static_only != 'true'
         run: npm test
         working-directory: backend
@@ -223,6 +259,7 @@ jobs:
       #   dot-progress-public-assets: dot-progress static assets under it
       #   anthill-portfolio-card: app-catalog / index / icon under it
       - name: Run Jest tests (AiHankApps static-path suites only)
+        timeout-minutes: 25
         if: needs.classify.outputs.kids_static_only == 'true'
         run: >-
           npx jest
