@@ -147,7 +147,9 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             const result = await response.json();
             // It may still say it filed a report. Nothing is carried out here, so that sentence would be untrue.
             if (Array.isArray(result.actions) && result.actions.length) throw new Error('answer relies on an action');
-            return result.response;
+            const answer = usableAnswer(result.response, result.is_error);
+            if (answer === null) throw new Error('no usable answer');
+            return answer;
         },
         notify: (deviceId, { title, body }) => (typeof notifyDevice === 'function'
             ? notifyDevice(deviceId, { type: 'ai_helper', category: 'ai_helper', title, body }) : Promise.resolve()),

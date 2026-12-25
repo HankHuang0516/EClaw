@@ -22,6 +22,9 @@ test.each([
     'Credit balance is too low',
     'Invalid API key \u00b7 Please run /login',
     "There's an issue with the selected model (some-model). It may not exist.",
+    "You're out of extra usage \u00b7 resets 3pm",
+    'Overloaded',
+    'Connection error.',
     'Execution error',
     'Prompt is too long',
     'connect ECONNREFUSED',
@@ -39,6 +42,7 @@ test.each([
     'Claude Code Channel uses your own claude.ai subscription, so there is no extra API fee.',
     'HTTP 401 means the gateway token is wrong. Make a new key in Settings and try again.',
     '每分鐘的次數用完了就等一下再試，或到「設定」換一把金鑰。',
+    'If the screen says "Connection error.", check the bot\u2019s address first.',
     '{"type" is the first field you need}',
 ])('an answer stays as it is: %s', text => { expect(usableAnswer(text)).toBe(text); });
 test('the text inside a finished session is the answer', () => {

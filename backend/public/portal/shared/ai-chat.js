@@ -684,7 +684,8 @@
             requestId,
             message: messageForApi,
             history: historyForApi,
-            page: getCurrentPage()
+            page: getCurrentPage(),
+            language: i18n.lang
         };
         if (images) {
             body.images = images;
