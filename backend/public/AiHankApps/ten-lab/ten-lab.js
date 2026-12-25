@@ -126,7 +126,7 @@ function refreshHome(){
   re.hidden=!c;
   if(c)re.textContent=c.mode==='challenge'?`繼續挑戰（還剩 ${Math.ceil(c.left/1000)} 秒）`:`繼續玩（${c.level===1?'一':'二'}年級第 ${c.idx+1} 題）`;
   st.textContent=c?'玩新的一輪':'開始玩';st.classList.toggle('primary',!c);st.classList.toggle('secondary',!!c);
-  $('homeProgress').textContent=`一年級完成 ${S.rounds[1]} 輪・最佳 ${S.best[1]} 星　二年級完成 ${S.rounds[2]} 輪・最佳 ${S.best[2]} 星`;
+  $('homeProgress').textContent=`一年級完成 ${S.rounds[1]} 輪・最佳 ${S.best[1]} 星\n二年級完成 ${S.rounds[2]} 輪・最佳 ${S.best[2]} 星`;
 }
 function setLevel(n){level=n;document.querySelectorAll('.level').forEach(x=>{const on=+x.dataset.level===n;x.classList.toggle('selected',on);x.setAttribute('aria-checked',on)});}
 document.querySelectorAll('.level').forEach(b=>b.onclick=()=>{setLevel(+b.dataset.level);say(level===1?'level1':'level2',level===1?'一年級，二十以內的湊十加法。':'二年級，兩位數加一位數，滿十要進位。');});

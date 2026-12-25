@@ -158,6 +158,9 @@ describe('ten-lab 返回與進度', () => {
     tapTray(tab);
   };
 
+  test('首頁的紀錄一個年級一行，不會只剩「0 星」掉到下一行', () => {
+    expect(text(start(), 'homeProgress').split('\n')).toEqual(['一年級完成 0 輪・最佳 0 星', '二年級完成 0 輪・最佳 0 星']);
+  });
   test('玩到一半按瀏覽器返回：回選階、不離開網站，接著玩回到同一題同一顆', () => {
     const tab = start(); midRound(tab);
     const before = seen(tab);
@@ -391,6 +394,6 @@ describe('ten-lab 返回與進度', () => {
       { ...ok, answered: true }, { ...asking, choices: [15, 14, 12] }, { ...asking, choices: [13, 13, 12] }, { ...asking, choices: [] }, { ...asking, wrong: [13] }, { ...asking, wrong: [99] }, { ...asking, wrong: null }]) expect(validCur(bad)).toBeNull();
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1225c"'); expect(html).toContain('ten-lab.css?v=1225c"');
+    expect(html).toContain('ten-lab.js?v=1225d"'); expect(html).toContain('ten-lab.css?v=1225d"');
   });
 });

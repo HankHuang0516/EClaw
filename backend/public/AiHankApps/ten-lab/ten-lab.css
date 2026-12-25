@@ -43,11 +43,11 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .level.lv2{border:3px solid #e2d9f5}.level.lv2 strong{color:#7a5fc0}
 .level.lv2.selected{border-color:#7a5fc0;background:#f1ebfd;box-shadow:0 0 0 2px #7a5fc0 inset}
 .challenge{display:flex;align-items:center;justify-content:space-between;background:#efeafd;color:#7a5fc0;border-radius:999px;padding:12px 26px;font-size:22px}
-.challenge .challengeNote{font-size:16px;color:#9a8fb5;font-weight:600}
+.challenge .challengeNote{font-size:16px;color:#3d3063;font-weight:600}
 .challenge:disabled{opacity:.75}
 .challenge:not(:disabled){background:linear-gradient(180deg,#9a7fe0,#7a5fc0);color:#fff}
 .challenge:not(:disabled) .challengeNote{color:#e6defc}
-.progress{text-align:center;font-size:15px;color:#6b7a89;margin:4px 0 0}
+.progress{white-space:pre-line;text-align:center;font-size:15px;color:#6b7a89;margin:4px 0 0}
 /* game */
 .hud{display:flex;align-items:center;justify-content:space-between;font-size:18px;font-weight:800;color:#5b6b7a;min-height:40px}
 .backBtn{background:transparent;color:#5b6b7a;font-size:18px;min-height:56px;padding:6px 4px}
