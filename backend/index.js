@@ -25027,12 +25027,14 @@ app.get('/api/device-vars/audit', async (req, res) => {
     res.json({ success: true, count: rows.length, events: rows });
 });
 
-// GET /api/logs — Query server logs for debugging
-// Auth: requires deviceSecret of ANY device on the server (proves you're an admin/owner)
-app.get('/api/logs', async (req, res) => {
-    const { deviceId, deviceSecret, category, level, since, limit = 100 } = req.query;
+// A log line about a routed reply names the device on the other end.
+const ROUTED_TO = /(routed reply to(?: sender)?|targetDeviceId) [^\s:]+/g;
 
-    // Basic auth: must provide a valid deviceId+deviceSecret pair
+// GET /api/logs — this device's own server logs, for debugging
+// Auth: deviceSecret. The view across devices is /api/audit-logs (admin login).
+app.get('/api/logs', async (req, res) => {
+    const { deviceId, deviceSecret, category, level, since, filterDevice, limit = 100 } = req.query;
+
     if (!deviceId || !deviceSecret) {
         return res.status(400).json({ success: false, error: 'deviceId and deviceSecret required' });
     }
@@ -25041,9 +25043,13 @@ app.get('/api/logs', async (req, res) => {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
+    if (filterDevice && filterDevice !== deviceId) {
+        return res.json({ success: true, count: 0, logs: [] });
+    }
+
     try {
-        let query = 'SELECT * FROM server_logs WHERE 1=1';
-        const params = [];
+        let query = 'SELECT id, level, category, message, device_id, entity_id, created_at FROM server_logs WHERE device_id = $1';
+        const params = [deviceId];
 
         if (category) {
             params.push(category);
@@ -25057,17 +25063,16 @@ app.get('/api/logs', async (req, res) => {
             params.push(new Date(parseInt(since)));
             query += ` AND created_at > $${params.length}`;
         }
-        // Optional: filter by a specific device
-        if (req.query.filterDevice) {
-            params.push(req.query.filterDevice);
-            query += ` AND device_id = $${params.length}`;
-        }
 
         params.push(Math.min(parseInt(limit) || 100, 500));
         query += ` ORDER BY created_at DESC LIMIT $${params.length}`;
 
         const result = await chatPool.query(query, params);
-        res.json({ success: true, count: result.rows.length, logs: result.rows.reverse() });
+        const logs = result.rows.reverse().map(row => ({
+            ...row,
+            message: String(row.message || '').replace(ROUTED_TO, '$1 (other device)'),
+        }));
+        res.json({ success: true, count: logs.length, logs });
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
     }
@@ -25076,13 +25081,15 @@ app.get('/api/logs', async (req, res) => {
 // GET /api/audit-logs — Admin-only audit log query (Issue #177)
 app.get('/api/audit-logs', adminAuth, adminCheck, async (req, res) => {
     try {
-        const { userId, action, category, since, until, limit = 100 } = req.query;
+        const { userId, action, category, level, filterDevice, since, until, limit = 100 } = req.query;
         let query = 'SELECT id, level, category, message, device_id, entity_id, user_id, ip_address, action, resource, result, created_at FROM server_logs WHERE 1=1';
         const params = [];
 
         if (userId) { params.push(userId); query += ` AND user_id = $${params.length}`; }
         if (action) { params.push(action); query += ` AND action = $${params.length}`; }
         if (category) { params.push(category); query += ` AND category = $${params.length}`; }
+        if (level) { params.push(level); query += ` AND level = $${params.length}`; }
+        if (filterDevice) { params.push(filterDevice); query += ` AND device_id = $${params.length}`; }
         if (since) { params.push(new Date(parseInt(since))); query += ` AND created_at > $${params.length}`; }
         if (until) { params.push(new Date(parseInt(until))); query += ` AND created_at < $${params.length}`; }
 
@@ -25096,9 +25103,10 @@ app.get('/api/audit-logs', adminAuth, adminCheck, async (req, res) => {
     }
 });
 
-// GET /api/handshake-failures — Query handshake failure records for analysis
+// GET /api/handshake-failures — this device's own handshake failures
+// Auth: deviceSecret
 app.get('/api/handshake-failures', async (req, res) => {
-    const { deviceId, deviceSecret, error_type, source, since, limit = 100 } = req.query;
+    const { deviceId, deviceSecret, error_type, source, since, filterDevice, limit = 100 } = req.query;
 
     if (!deviceId || !deviceSecret) {
         return res.status(400).json({ success: false, error: 'deviceId and deviceSecret required' });
@@ -25108,9 +25116,13 @@ app.get('/api/handshake-failures', async (req, res) => {
         return res.status(401).json({ success: false, error: 'Invalid credentials' });
     }
 
+    if (filterDevice && filterDevice !== deviceId) {
+        return res.json({ success: true, count: 0, failures: [] });
+    }
+
     try {
-        let query = 'SELECT * FROM handshake_failures WHERE 1=1';
-        const params = [];
+        let query = 'SELECT id, device_id, entity_id, webhook_url, error_type, http_status, error_message, source, created_at FROM handshake_failures WHERE device_id = $1';
+        const params = [deviceId];
 
         if (error_type) {
             params.push(error_type);
@@ -25123,10 +25135,6 @@ app.get('/api/handshake-failures', async (req, res) => {
         if (since) {
             params.push(new Date(parseInt(since)));
             query += ` AND created_at > $${params.length}`;
-        }
-        if (req.query.filterDevice) {
-            params.push(req.query.filterDevice);
-            query += ` AND device_id = $${params.length}`;
         }
 
         params.push(Math.min(parseInt(limit) || 100, 500));
