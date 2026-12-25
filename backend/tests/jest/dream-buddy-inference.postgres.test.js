@@ -743,6 +743,42 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect((await muse('get', '/muse/next', server, WORKER_TOKEN)).status).toBe(403);
     });
 
+    test('#988 DREAM_BUDDY_MUSE_AGENT lets in only that agent, with the hub passcode it already holds', async () => {
+        const mailbox = require('../../aihankapps-hub-mailbox');
+        const env = { JWT_SECRET: 'synthetic-signing-secret-for-tests-only-0123456789', DREAM_BUDDY_MUSE_AGENT: 'muse-3',
+            DREAM_BUDDY_MUSE_TOKEN: MUSE_TOKEN };
+        const code = id => mailbox.passcode(env.JWT_SECRET, id, '1');
+        const open = change => museApp({ museToken: () => createInference.museCredential({ ...env, ...change }) });
+        const server = await open({});
+        const job = await enqueue({}, 'owner', server);
+        // Another agent, the commander and the unused static token are refused.
+        for (const other of [code('muse-4'), code('commander'), MUSE_TOKEN]) {
+            expect((await muse('get', '/muse/next', server, other)).status).toBe(403);
+        }
+        // The passcode opens the two Muse endpoints only, never the worker's.
+        expect((await request(server).get(PREFIX + '/worker/next')
+            .set('Authorization', 'Bearer ' + code('muse-3'))).status).toBe(403);
+        const claim = await muse('get', '/muse/next', server, code('muse-3'));
+        expect(claim.status).toBe(200);
+        expect(claim.body.jobId).toBe(job.jobId);
+        const done = await muse('post', `/muse/jobs/${job.jobId}/result`, server, code('muse-3'))
+            .send({ leaseToken: claim.body.leaseToken, status: 'completed', reply: '月亮上的貓很溫柔。' });
+        expect(done.body.status).toBe('completed');
+        // Disabled agent, reissued passcodes, unknown agent, no secret: closed, no fallback to the static token.
+        const reissued = await open({ AIHANKAPPS_HUB_MAILBOX_VERSION: '2' });
+        expect((await muse('get', '/muse/next', reissued, code('muse-3'))).status).toBe(403);
+        for (const change of [{ AIHANKAPPS_HUB_MAILBOX_DISABLED: 'muse-9, muse-3' }, { DREAM_BUDDY_MUSE_AGENT: 'commander' },
+            { DREAM_BUDDY_MUSE_AGENT: 'muse-999' }, { JWT_SECRET: '' }]) {
+            const closed = await open(change);
+            expect((await request(closed).get(PREFIX + '/muse/pending-count')).body.enabled).toBe(false);
+            for (const token of [code('muse-3'), MUSE_TOKEN]) {
+                expect((await muse('get', '/muse/next', closed, token)).status).toBe(403);
+            }
+        }
+        // Without the variable the static token still works as before.
+        expect(createInference.museCredential({ DREAM_BUDDY_MUSE_TOKEN: MUSE_TOKEN })).toBe(MUSE_TOKEN);
+    });
+
     test('#988 after 60s muse deadline job falls back to MiniMax, late muse reply refused, one reply, no refund', async () => {
         const server = await museApp();
         const job = await enqueue({}, 'owner', server);
