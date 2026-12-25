@@ -107,6 +107,19 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .onesRest{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;min-height:110px;align-content:center}
 .onesRest .dot{flex:0 1 calc(25% - 6px);max-width:46px;height:auto;min-width:0;min-height:0;box-shadow:0 3px 6px rgba(180,100,0,.25)}
 .doneEq{text-align:center;font-size:31px;font-weight:900;margin:10px 0 2px;letter-spacing:1px}
+.doneEq.asking{font-size:42px;letter-spacing:2px;line-height:1.1}
+.askText{text-align:center;color:#7a5fc0;font-size:18px;font-weight:800;line-height:1.3;min-height:24px;margin:2px 0 0}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
+.choices[hidden]{display:none}
+.choice{background:#fff;color:#1473c4;border:3px solid #7cc4f5;border-radius:22px;min-height:72px;padding:0;font-size:36px;font-weight:900;box-shadow:0 4px 0 #7cc4f5;animation:hop .5s ease .15s 2}
+.choice:nth-child(2){animation-delay:.3s}.choice:nth-child(3){animation-delay:.45s}
+.choice:active{transform:translateY(3px);box-shadow:0 1px 0 #7cc4f5}
+.choice:disabled{opacity:.38;box-shadow:none;animation:none}
+.choice.miss:disabled{animation:shake .45s ease}
+@keyframes hop{40%{transform:translateY(-10px)}}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.placeBox.blink{animation:blink .55s ease 3}
+@keyframes blink{50%{background:#ffe1a8;border-color:#ff8a00}}
 .confetti{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .confetti i{position:absolute;width:9px;height:5px;border-radius:2px;animation:fall 1.6s ease-in forwards}
 @keyframes fall{0%{transform:translateY(-12px) rotate(0);opacity:1}100%{transform:translateY(46vh) rotate(340deg);opacity:0}}
@@ -118,7 +131,7 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
 .parentNote p{margin:0 0 8px}
 #parentStats{background:#fffdf4;border:2px solid #f0e3bb;border-radius:20px;padding:18px;font-size:19px;line-height:1.8}
 @media(max-height:700px){
- .app{padding-top:8px}
+ .app{padding-top:8px;padding-bottom:12px}
  h1{font-size:36px}.sub{font-size:18px;margin-bottom:10px}
  .demo{padding:10px 14px 4px}.demoEq{font-size:19px}
  .level{min-height:80px;padding:9px 16px}.level strong{font-size:21px}.level .lvMain{font-size:18px}
@@ -127,11 +140,15 @@ h1{font-size:44px;margin:10px 0 2px;text-align:center;color:#1d2b3a;letter-spaci
  .frameCard{padding:8px 12px 10px}
  .trayRow{margin-top:6px}.tray .dot{width:46px;height:46px;min-width:46px;min-height:46px}
  .formulaMain{font-size:27px}.actions{margin-top:10px}.actions button{min-height:58px}
+}
+/* 湊滿十之後的畫面：手機扣掉網址列只剩 700 多高，三個答案按鈕也要不用捲就看得到 */
+@media(max-height:780px){
  .doneTitle{font-size:33px;margin:2px 0 6px}
  .doneFrameCard{padding:8px 12px 8px}.doneFrameCard .frame{max-width:252px}
  .tenOnes{margin-top:6px;font-size:17px}
  .arrowRow{margin-top:5px}.doneSub{font-size:19px;margin:2px 0 8px}
  .placeBox{min-height:140px}.bar{height:94px}.onesRest{min-height:94px}
- .doneEq{font-size:27px;margin-top:8px}
+ .doneEq{font-size:27px;margin-top:8px}.doneEq.asking{font-size:36px}
+ .choices{margin-top:8px}.choice{min-height:60px;font-size:32px}
 }
-@media(min-width:900px){.app{max-width:620px;padding-top:28px}}
+@media(min-width:900px){.app{max-width:620px;padding-top:28px;padding-bottom:16px}}

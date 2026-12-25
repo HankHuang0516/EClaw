@@ -14,7 +14,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="description" content="一二年級湊十加法遊戲：拖曳或點選圓點湊滿十，合成十棒飛到十位。">
-<link rel="stylesheet" href="ten-lab.css?v=1225a">
+<link rel="stylesheet" href="ten-lab.css?v=1225c">
 </head>
 <body>
 <main class="app">
@@ -83,11 +83,13 @@
       <div class="arrowRow" aria-hidden="true"><span class="arrowDots"></span><span class="arrowLine"></span><span class="arrowHead">▶</span></div>
       <p class="doneSub">合成 1 根十棒，飛到十位！</p>
       <div class="placeRow">
-        <div class="placeBox tensBox"><h3>十位</h3><div id="tensBars" class="bars"></div></div>
-        <div class="placeBox onesBox"><h3>個位</h3><div id="onesRest" class="onesRest"></div></div>
+        <div class="placeBox tensBox" id="tensBox"><h3>十位</h3><div id="tensBars" class="bars"></div></div>
+        <div class="placeBox onesBox" id="onesBox"><h3>個位</h3><div id="onesRest" class="onesRest"></div></div>
       </div>
       <div class="doneEq" id="doneEq"></div>
-      <button id="nextBtn" class="primary big">下一題</button>
+      <p class="askText" id="askText" aria-live="polite"></p>
+      <div class="choices" id="choices" role="group" aria-label="三個答案，選一個"></div>
+      <button id="nextBtn" class="primary big" hidden>下一題</button>
     </div>
   </section>
 
@@ -106,11 +108,11 @@
     <button id="clearBtn" class="ghost big">清除進度（長按確認）</button>
     <button id="parentBackBtn" class="secondary big">返回</button>
     <div class="parentNote">
-      <p>這裡只記完成幾題和按幾次提示。圓點湊滿十，答案就會自己出現，所以看不出孩子會不會算，可以口頭問問看。</p>
-      <p>星星怎麼給：同一題按 3 次提示，老師會陪做一顆。一輪裡老師陪做 1 題以內 3 顆星，3 題以內 2 顆星，其他 1 顆星。限時挑戰玩完就有 1 顆星。</p>
+      <p>答對＝第一次就選對，而且老師沒有陪做。同一題按 3 次提示，老師會陪做一顆。</p>
+      <p>星星怎麼給：一輪 10 題裡，多試或老師陪做的有 1 題以內 3 顆星，3 題以內 2 顆星，其他 1 顆星。限時挑戰玩完就有 1 顆星。</p>
     </div>
   </section>
 </main>
-<script src="ten-lab.js?v=1225b"></script>
+<script src="ten-lab.js?v=1225c"></script>
 </body>
 </html>
