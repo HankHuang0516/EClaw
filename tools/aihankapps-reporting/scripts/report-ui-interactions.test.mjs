@@ -62,12 +62,19 @@ test('reviews combine real sources without assigning ratings to website comments
 });
 test('community collection follows cursors, deduplicates and retains only public comment fields', async () => {
   const calls = [];
-  const response = (id, nextCursor) => ({ ok: true, json: async () => ({ success: true, commentCount: 2, nextCursor, comments: [{ id, nickname: 'Hank', content: 'public', createdAt: '2026-09-01T00:00:00Z', visitor_hash: 'never-publish' }] }) });
-  const data = await loadCommunityReviews(['one'], async url => { calls.push(url); return calls.length === 1 ? response('2', '2') : response('1', null); });
-  assert.equal(calls.length, 2); assert.ok(calls[1].endsWith('?before=2'));
+  const app = (id, nextCursor) => ({ commentCount: 2, nextCursor, comments: [{ id, nickname: 'Hank', content: 'public', createdAt: '2026-09-01T00:00:00Z', visitor_hash: 'never-publish' }] });
+  const data = await loadCommunityReviews(['one'], async url => { calls.push(url); return { ok: true, json: async () => calls.length === 1 ? { success: true, apps: { one: app('2', '2') } } : { success: true, ...app('1', null) } }; });
+  assert.equal(calls.length, 2); assert.ok(calls[1].endsWith('/apps/one/community?before=2'));
   assert.equal(data.items.length, 2); assert.equal(data.items[0].rating, null);
   assert.equal(data.failures.length, 0); assert.equal(data.partial.length, 0);
   assert.ok(!JSON.stringify(data.items).includes('never-publish'));
+});
+test('one request answers for every APP; an APP the answer leaves out is unread, not zero', async () => {
+  const calls = [], none = { commentCount: 0, comments: [], nextCursor: null };
+  const ids = Array.from({ length: 23 }, (_, i) => `app${i}`);
+  const data = await loadCommunityReviews([...ids, 'missing'], async url => { calls.push(url); return { ok: true, json: async () => ({ success: true, apps: Object.fromEntries(ids.map(id => [id, none])) }) }; });
+  assert.equal(calls.length, 1); assert.ok(calls[0].endsWith('/api/app-portfolio/community'));
+  assert.equal(Object.keys(data.totals).length, 23); assert.deepEqual(data.failures, ['missing']);
 });
 test('a failed APP source remains a failed source, not a confirmed zero count', async () => {
   const data = await loadCommunityReviews(['one'], async () => ({ ok: false, status: 503 }));
@@ -75,9 +82,9 @@ test('a failed APP source remains a failed source, not a confirmed zero count', 
 });
 test('repeated cursors and legacy fifty-comment caps are explicitly incomplete', async () => {
   const row = { id: '2', nickname: 'A', content: 'hello', createdAt: '2026-09-01' };
-  const data = await loadCommunityReviews(['one'], async () => ({ ok: true, json: async () => ({ success: true, commentCount: 100, comments: [row], nextCursor: '2' }) }));
+  const data = await loadCommunityReviews(['one'], async () => ({ ok: true, json: async () => ({ success: true, commentCount: 100, comments: [row], nextCursor: '2', apps: { one: { commentCount: 100, comments: [row], nextCursor: '2' } } }) }));
   assert.deepEqual(data.failures, ['one']); assert.equal(data.items.length, 1);
-  const partial = await loadCommunityReviews(['two'], async () => ({ ok: true, json: async () => ({ success: true, commentCount: 100, comments: [row] }) }));
+  const partial = await loadCommunityReviews(['two'], async () => ({ ok: true, json: async () => ({ success: true, apps: { two: { commentCount: 100, comments: [row] } } }) }));
   assert.deepEqual(partial.partial, ['two']);
 });
 test('store normalization allowlists public text and keeps real rating/date', () => {
@@ -89,7 +96,7 @@ test('store normalization allowlists public text and keeps real rating/date', ()
   assert.equal(mergeReviewItems([...google, ...apple, { ...google[0], body: 'updated' }]).find(row => row.id === 'r').body, 'updated');
 });
 const comment = (appId, id) => ({ appId, id, platform: 'community', body: `${appId}-${id}`, rating: null });
-test('a server restart is ridden out by automatic retries that probe one APP before asking for the rest', async () => {
+test('a server restart is ridden out by automatic retries, one read a round', async () => {
   const calls = [], waits = [], states = [];
   let round = 0;
   const load = async ids => {
@@ -98,7 +105,7 @@ test('a server restart is ridden out by automatic retries that probe one APP bef
     return { items: ids.map(id => comment(id, '1')), failures: [], partial: [], totals: Object.fromEntries(ids.map(id => [id, 1])) };
   };
   const result = await loadCommunityWithRetry(['a', 'b', 'c'], { load, wait: async ms => { waits.push(ms); }, onUpdate: state => states.push(state) });
-  assert.deepEqual(calls.map(ids => ids.length), [3, 1, 1, 1, 2]);
+  assert.deepEqual(calls.map(ids => ids.length), [3, 3, 3, 3]);
   assert.deepEqual(waits, COMMUNITY_RETRY_DELAYS.slice(0, 3));
   assert.deepEqual(result.items.map(item => item.appId).sort(), ['a', 'b', 'c']);
   assert.deepEqual(result.failures, []); assert.equal(result.retrying, false);

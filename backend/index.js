@@ -535,6 +535,8 @@ function entDemoHtmlToText(html) {
         .replace(/\s+/g, ' ').trim();
 }
 
+const { publicFetch } = require('./lib/public-fetch');
+
 function isPrivateIp(ip) {
     if (!ip) return false;
     if (ip === '127.0.0.1' || ip === '0.0.0.0' || ip === '::1') return true;
@@ -581,15 +583,11 @@ async function entDemoFetchWebsite(url) {
     const cached = entDemoWebCache.get(url);
     if (cached && Date.now() - cached.ts < ENT_DEMO_WEB_CACHE_TTL) return cached.text;
 
-    // DNS rebinding protection: resolve hostname and verify resolved IP is not private
-    await assertPublicResolvedIp(new URL(url).hostname);
-
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
-    const fetchRes = await fetch(url, {
+    const fetchRes = await publicFetch(url, {
         signal: controller.signal,
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EClawbot-Demo/1.0; +https://eclawbot.com)', 'Accept': 'text/html' },
-        redirect: 'follow'
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; EClawbot-Demo/1.0; +https://eclawbot.com)', 'Accept': 'text/html' }
     });
     clearTimeout(timeout);
     if (!fetchRes.ok) return null;
@@ -630,12 +628,10 @@ app.post('/api/enterprise-demo/chat', async (req, res) => {
         try {
             const parsed = new URL(websiteUrl);
             if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('bad protocol');
-            if (isPrivateHost(parsed.hostname)) {
-                return res.status(400).json({ error: 'Internal URLs not allowed' });
-            }
             const webText = await entDemoFetchWebsite(websiteUrl);
             if (webText) contextBlock = '\n\n' + webText;
         } catch (err) {
+            if (err.code === 'PRIVATE_ADDRESS') return res.status(400).json({ error: err.message });
             contextBlock = err.name === 'AbortError'
                 ? `\n\n[Website fetch timed out for ${websiteUrl}]`
                 : `\n\n[Could not fetch website: ${err.message}]`;
@@ -9257,32 +9253,12 @@ app.get('/api/link-preview', async (req, res) => {
     if (!url) return res.status(400).json({ error: 'url parameter required' });
 
     // Validate URL format
-    let parsedUrl;
     try {
-        parsedUrl = new URL(url);
-        if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+        if (!['http:', 'https:'].includes(new URL(url).protocol)) {
             return res.status(400).json({ error: 'Only http/https URLs are supported' });
         }
     } catch {
         return res.status(400).json({ error: 'Invalid URL' });
-    }
-
-    // SSRF protection: block private/internal IP ranges (hostname check)
-    if (isPrivateHost(parsedUrl.hostname)) {
-        return res.status(400).json({ error: 'Private/internal URLs are not allowed' });
-    }
-
-    // DNS rebinding protection: resolve hostname and check resolved IP
-    try {
-        const dns = require('dns');
-        const { promisify } = require('util');
-        const lookup = promisify(dns.lookup);
-        const { address } = await lookup(parsedUrl.hostname);
-        if (isPrivateIp(address)) {
-            return res.status(400).json({ error: 'Private/internal URLs are not allowed' });
-        }
-    } catch {
-        return res.status(400).json({ error: 'Could not resolve hostname' });
     }
 
     // Check cache
@@ -9295,13 +9271,12 @@ app.get('/api/link-preview', async (req, res) => {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
 
-        const response = await fetch(url, {
+        const response = await publicFetch(url, {
             signal: controller.signal,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (compatible; RealBot/1.0; +https://eclawbot.com)',
                 'Accept': 'text/html'
-            },
-            redirect: 'follow'
+            }
         });
         clearTimeout(timeout);
 
@@ -9363,6 +9338,8 @@ app.get('/api/link-preview', async (req, res) => {
         if (err.name === 'AbortError') {
             return res.status(504).json({ error: 'Timeout fetching URL' });
         }
+        if (err.code === 'PRIVATE_ADDRESS') return res.status(400).json({ error: 'Private/internal URLs are not allowed' });
+        if (err.code === 'UNKNOWN_HOST') return res.status(400).json({ error: err.message });
         res.status(500).json({ error: 'Failed to fetch link preview' });
     }
 });
@@ -21798,7 +21775,7 @@ if (typeof rentalModule.setInterviewDeps === 'function') {
 // POST /api/feedback — Submit feedback with auto log capture
 app.post('/api/feedback', async (req, res) => {
     try {
-        const { deviceId, deviceSecret, message, category, appVersion, source } = req.body;
+        const { deviceId, message, category, appVersion, source } = req.body;
 
         if (!message || !message.trim()) {
             return res.status(400).json({ success: false, message: "Message is required" });
@@ -21825,7 +21802,6 @@ app.post('/api/feedback', async (req, res) => {
         // Save enhanced feedback
         const saved = await feedbackModule.saveFeedback(chatPool, {
             deviceId: deviceId || 'unknown',
-            deviceSecret: deviceSecret || null,
             message: trimmedMessage,
             category: category || 'bug',
             appVersion: appVersion || '',

@@ -53,8 +53,12 @@ object NetworkModule {
     init {
     }
 
-    private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+    // Debug builds log requests with credential fields masked. Release builds log nothing.
+    private val loggingInterceptor = HttpLoggingInterceptor { line ->
+        HttpLoggingInterceptor.Logger.DEFAULT.log(HttpLogRedactor.redact(line))
+    }.apply {
+        HttpLogRedactor.HEADERS.forEach { redactHeader(it) }
+        level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BODY else HttpLoggingInterceptor.Level.NONE
     }
 
     private val telemetryInterceptor = TelemetryInterceptor()
@@ -70,7 +74,6 @@ object NetworkModule {
         OkHttpClient.Builder()
             .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
-            .addInterceptor(loggingInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
