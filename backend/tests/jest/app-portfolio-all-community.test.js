@@ -74,3 +74,19 @@ describe('every APP\'s comments in one read', () => {
         expect([(await read(app)).status, (await read(app)).status, (await read(app)).status]).toEqual([200, 200, 429]);
     });
 });
+
+test('the counts for every card come in one answer: likes, the visitor\'s own like, and comments', async () => {
+    const pool = { query: jest.fn(async (sql, params) => {
+        if (/CREATE (?:TABLE|INDEX)/.test(sql)) return { rows: [], rowCount: 0 };
+        if (/FROM app_portfolio_likes GROUP BY app_id/.test(sql)) return { rows: [{ app_id: 'stray-map', count: 7, liked: params[0] !== null }, { app_id: 'retired-app', count: 1, liked: false }] };
+        if (/FROM app_portfolio_comments GROUP BY app_id/.test(sql)) return { rows: [{ app_id: 'stray-map', count: 51 }] };
+        throw new Error(`Unexpected SQL: ${sql}`);
+    }) };
+    const counts = query => request(testApp(pool)).get('/api/app-portfolio/community/counts' + query);
+    const mine = await counts('?visitorId=visitor-1234567890');
+    expect(mine.headers['cache-control']).toBe('no-store');
+    expect(Object.keys(mine.body.apps).sort()).toEqual([...community.APP_IDS].sort());
+    expect(mine.body.apps['stray-map']).toEqual({ likeCount: 7, liked: true, commentCount: 51 });
+    expect(mine.body.apps.weesh).toEqual({ likeCount: 0, liked: false, commentCount: 0 });
+    expect((await counts('')).body.apps['stray-map'].liked).toBe(false);
+});

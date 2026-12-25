@@ -88,7 +88,7 @@ describe('public answer is rebuilt from a whitelist', () => {
         expect(validateAgents(snap, NOW)).toEqual(snap); // the hub would take this snapshot as it is
         const out = pub.publicAgents(snap, undefined, undefined, tasks());
         expect(Object.keys(out).sort()).toEqual(['asOf', 'battery', 'events', 'holder', 'links', 'nodes', 'overview', 'tasks', 'v']);
-        expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'waiting', 'working']);
+        expect(Object.keys(out.overview).sort()).toEqual(['agents', 'stuck', 'unknown', 'waiting', 'working']); // one agent of this snapshot is unread
         // 總電量（看板 #199）：只有彙總 % 與計數，個別用量與 token 總量都不在裡面
         expect(Object.keys(out.battery).sort()).toEqual(['counted', 'extraMissing', 'history', 'missing', 'muses', 'pct']);
         for (const n of out.nodes) expect(['id', 'kind', 'name', 'status', 'perHour', 'donePerHour', 'tier']).toEqual(expect.arrayContaining(Object.keys(n)));

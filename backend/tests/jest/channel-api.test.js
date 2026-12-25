@@ -8,6 +8,8 @@
  */
 
 require('./helpers/mock-setup');
+// Real session handling: the account routes depend on who is signed in.
+jest.doMock('../../auth', () => jest.requireActual('../../auth'));
 
 // Add missing db functions used by channel-api
 const db = require('../../db');
@@ -30,6 +32,9 @@ const get = (path) => request(app).get(path).set('Host', 'localhost');
 const post = (path) => request(app).post(path).set('Host', 'localhost');
 const del = (path) => request(app).delete(path).set('Host', 'localhost');
 
+const cookieFor = (deviceId) =>
+    `eclaw_session=${require('jsonwebtoken').sign({ userId: `u-${deviceId}`, deviceId }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
+
 async function registerDevice(id) {
     const secret = `secret-${id}`;
     await post('/api/device/register')
@@ -46,48 +51,68 @@ afterAll(async () => {
     await new Promise(resolve => httpServer.close(resolve));
 });
 
-// ── GET /api/channel/provision ──
+// ── GET/POST /api/channel/provision, DELETE /api/channel/account/:id ──
 
-describe('GET /api/channel/provision', () => {
-    it('returns 400 if deviceId is missing', async () => {
-        const res = await get('/api/channel/provision');
-        expect(res.status).toBe(400);
-        expect(res.body.success).toBe(false);
+const ACCOUNT_ROUTES = [
+    ['GET /provision', (deviceId) => get(`/api/channel/provision${deviceId ? `?deviceId=${deviceId}` : ''}`)],
+    ['POST /provision', (deviceId) => post('/api/channel/provision').send(deviceId ? { deviceId } : {})],
+    ['DELETE /account/:id', (deviceId) => del('/api/channel/account/1').send(deviceId ? { deviceId } : {})],
+];
+// Supertest: headers can still be set after send() until the request is awaited.
+const as = (req, deviceId) => req.set('Cookie', cookieFor(deviceId));
+
+describe.each(ACCOUNT_ROUTES)('%s belongs to the signed-in device', (_name, call) => {
+    beforeAll(async () => {
+        await registerDevice('chan-owner');
+        await registerDevice('chan-neighbour');
+    });
+    beforeEach(() => {
+        db.getChannelAccountsByDevice = jest.fn().mockResolvedValue([]);
+        db.createChannelAccount = jest.fn().mockResolvedValue({ id: 1 });
+        db.getChannelAccountById = jest.fn().mockResolvedValue({ id: 1, device_id: 'chan-owner' });
+        db.deleteChannelAccount = jest.fn().mockResolvedValue(true);
+    });
+    const untouched = () => {
+        for (const fn of ['getChannelAccountsByDevice', 'createChannelAccount', 'getChannelAccountById', 'deleteChannelAccount']) {
+            expect(db[fn]).not.toHaveBeenCalled();
+        }
+    };
+
+    it('needs a session', async () => {
+        expect((await call('chan-owner')).status).toBe(401);
+        untouched();
     });
 
-    it('returns accounts list for valid device', async () => {
-        db.getChannelAccountsByDevice.mockResolvedValueOnce([
-            { id: 1, channel_api_key: 'eck_abc', callback_url: 'https://x.com/cb', e2ee_capable: false, status: 'active', created_at: new Date().toISOString() }
-        ]);
-        const res = await get('/api/channel/provision?deviceId=chan-dev-1');
-        expect(res.status).toBe(200);
-        expect(res.body.success).toBe(true);
-        expect(Array.isArray(res.body.accounts)).toBe(true);
+    it('refuses another device in the request', async () => {
+        expect((await as(call('chan-owner'), 'chan-neighbour')).status).toBe(403);
+        untouched();
+    });
+
+    it.each([['without a deviceId', undefined], ['with its own deviceId', 'chan-owner']])('works %s', async (_n, deviceId) => {
+        expect((await as(call(deviceId), 'chan-owner')).status).toBe(200);
     });
 });
 
-// ── POST /api/channel/provision ──
-
-describe('POST /api/channel/provision', () => {
-    it('returns 400 if deviceId is missing', async () => {
-        const res = await post('/api/channel/provision').send({});
-        expect(res.status).toBe(400);
-        expect(res.body.success).toBe(false);
-    });
-
-    it('returns 404 for unknown device', async () => {
-        const res = await post('/api/channel/provision').send({ deviceId: 'no-such-device' });
-        expect(res.status).toBe(404);
-    });
-
-    it('returns api key pair for registered device', async () => {
-        const deviceId = 'chan-prov-1';
-        await registerDevice(deviceId);
-        const res = await post('/api/channel/provision').send({ deviceId });
+describe('/api/channel/provision answers', () => {
+    it('lists accounts with the last four characters of the key', async () => {
+        db.getChannelAccountsByDevice = jest.fn().mockResolvedValue([
+            { id: 1, channel_api_key: 'eck_example_value_wxyz', callback_url: 'https://x.com/cb', e2ee_capable: false, status: 'active', created_at: new Date().toISOString() }
+        ]);
+        const res = await as(get('/api/channel/provision'), 'chan-owner');
         expect(res.status).toBe(200);
-        expect(res.body.success).toBe(true);
-        expect(res.body.channel_api_key).toBeDefined();
-        expect(res.body.channel_api_secret).toBeDefined();
+        expect(res.body.accounts[0]).toMatchObject({ id: 1, channel_api_key_last4: 'wxyz', has_callback: true });
+        expect(JSON.stringify(res.body)).not.toContain('eck_example_value');
+    });
+
+    it('returns the full key when it is created', async () => {
+        db.createChannelAccount = jest.fn().mockResolvedValue({ id: 1 });
+        const res = await as(post('/api/channel/provision').send({}), 'chan-owner');
+        expect(res.body.channel_api_key).toMatch(/^eck_/);
+        expect(res.body.channel_api_secret).toMatch(/^ecs_/);
+    });
+
+    it('returns 404 for a device that no longer exists', async () => {
+        expect((await as(post('/api/channel/provision').send({}), 'no-such-device')).status).toBe(404);
     });
 });
 
@@ -121,23 +146,14 @@ describe('POST /api/channel/provision-device', () => {
 // ── DELETE /api/channel/account/:id ──
 
 describe('DELETE /api/channel/account/:id', () => {
-    it('returns 400 if deviceId is missing', async () => {
-        const res = await del('/api/channel/account/1').send({});
-        expect(res.status).toBe(400);
-    });
-
     it('returns 404 if account not found', async () => {
-        db.getChannelAccountById.mockResolvedValueOnce(null);
-        const res = await del('/api/channel/account/999')
-            .send({ deviceId: 'some-device' });
-        expect(res.status).toBe(404);
+        db.getChannelAccountById = jest.fn().mockResolvedValue(null);
+        expect((await as(del('/api/channel/account/999').send({}), 'chan-owner')).status).toBe(404);
     });
 
     it('returns 404 if account belongs to different device', async () => {
-        db.getChannelAccountById.mockResolvedValueOnce({ id: 1, device_id: 'other-device' });
-        const res = await del('/api/channel/account/1')
-            .send({ deviceId: 'my-device' });
-        expect(res.status).toBe(404);
+        db.getChannelAccountById = jest.fn().mockResolvedValue({ id: 1, device_id: 'other-device' });
+        expect((await as(del('/api/channel/account/1').send({}), 'chan-owner')).status).toBe(404);
     });
 });
 

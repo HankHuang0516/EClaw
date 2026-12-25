@@ -30,7 +30,7 @@ const SLEEPING_EVERY_MIN = 180, SLEEPING_TIMEOUT_MS = 60000;
 const SLEEPS = { everyMinutes: SLEEPING_EVERY_MIN, timeoutMs: SLEEPING_TIMEOUT_MS };
 const PROBE_UA = 'aihankapps-hub-probe/1.0 (+https://eclawbot.com/AiHankApps/)';
 const MAX_IMPORT_BYTES = 512 * 1024, MAX_SERIES = 200, MAX_VALUES = 800, MAX_FACTS = 200, MAX_FACT_BYTES = 8192;
-const { validateAgents } = require('./aihankapps-hub-agents');
+const { validateAgents, agentCounts, mostlyUnread, withLastRead } = require('./aihankapps-hub-agents');
 const IMPORT_SOURCE = /^[a-z][a-z0-9-]{1,30}$/, FACT_KEY = /^[a-z][a-zA-Z0-9]{1,40}$/, ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 // Daily series a collector may hand over. The page knows each of these by name.
 const IMPORT_METRICS = ['newUsers', 'activeUsers', 'plays', 'purchases', 'purchaseTwd', 'messages', 'listings', 'mailSent', 'mailClaimed', 'aiUses', 'netInMb', 'netOutMb'];
@@ -404,9 +404,14 @@ async function importEnvelope(pool, envelope, { appIds } = {}) {
                 [row.id, clean.source, JSON.stringify(row), new Date(clean.collectedAt)]);
             }
         }
+        let agents = clean.agents;
+        if (agents && mostlyUnread(agentCounts(agents.nodes))) {
+            const previous = await client.query("SELECT detail->'agents' AS agents FROM aihankapps_hub_sources WHERE id = 'agents' FOR UPDATE");
+            agents = withLastRead(agents, previous.rows[0] && previous.rows[0].agents);
+        }
         await client.query(`INSERT INTO aihankapps_hub_sources (id, collected_at, detail) VALUES ($1, $2, $3::jsonb)
             ON CONFLICT (id) DO UPDATE SET collected_at = EXCLUDED.collected_at, imported_at = NOW(), detail = EXCLUDED.detail`,
-        [clean.source, new Date(clean.collectedAt), JSON.stringify({ values: clean.rows.length, facts: clean.facts.length, services: clean.infra ? clean.infra.length : undefined, notes: clean.notes, quota: clean.quota, agents: clean.agents })]);
+        [clean.source, new Date(clean.collectedAt), JSON.stringify({ values: clean.rows.length, facts: clean.facts.length, services: clean.infra ? clean.infra.length : undefined, notes: clean.notes, quota: clean.quota, agents })]);
         await client.query('COMMIT');
         return { source: clean.source, values: clean.rows.length, facts: clean.facts.length, ...(clean.infra ? { services: clean.infra.length } : {}),
             ...(clean.quota ? { meters: clean.quota.windows.length } : {}), ...(clean.agents ? { nodes: clean.agents.nodes.length } : {}) };

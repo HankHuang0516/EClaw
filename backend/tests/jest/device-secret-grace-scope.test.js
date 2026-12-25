@@ -211,9 +211,10 @@ test('no other place in the backend accepts the previous secret', () => {
             if (!entry.name.endsWith('.js')) continue;
             let route = '';
             for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+                if (/^\s*(\*|\/\/)/.test(line)) continue; // comments
                 const start = /^(?:app|io)\.(\w+)\((?:'([^']+)')?/.exec(line);
                 if (start) route = `${start[1]} ${start[2] || ''}`.trim();
-                if (/safeEqual\.orPrevious\(|safe-equal'\)\.orPrevious/.test(line)) found.push(`${path.relative(root, file)}: ${route}`);
+                if (/safeEqual\.orPrevious\b(?! =)|safe-equal'\)\.orPrevious/.test(line)) found.push(`${path.relative(root, file)}: ${route}`);
             }
         }
     }(root));
@@ -228,5 +229,6 @@ test('no other place in the backend accepts the previous secret', () => {
         'index.js: post /api/client/speak',
         'index.js: post /api/device/status',
         'index.js: use', // live connection; ends with the grace period
+        'index.js: use /api', // only picks a response header
     ]);
 });
