@@ -72,7 +72,20 @@ function lostDate(description, now = Date.now(), year = null) {
 }
 // Whether a record is somebody's notice about a lost pet, and not an animal an App user saw. An App user who marks an
 // animal that looks like a lost pet has seen it: theirs is a notice only when their words say so.
-const isNotice = record => LOST.test(String(record.description || '')) || (record.condition === 'possibly_lost_pet' && record.collected !== false);
+const aboutLost = record => LOST.test(String(record.description || '')) || (record.condition === 'possibly_lost_pet' && record.collected !== false);
+// The same words are used of two things: a pet somebody has lost, and an animal somebody met that may be one ("被目擊，疑似走失",
+// "協尋失主"). The day in the second is the day it was seen, and an owner whose cat went missing days earlier has to be
+// able to tell. It is the second only when it says so and nothing in it, once "may be lost" is set aside, says that
+// the animal is gone from somebody. Those who copied them began both with "走失日期". Only Chinese ones are of this kind.
+const MAY_BE = /(?:疑[似為是]?(?:是|為)?|原以為是|可能是|是否為)(?:家犬|家貓|寵物|有人飼養的|(?:遭到?)?(?:放養|棄養|遺棄)或)?(?:走失|失蹤|走丟|遺失)|走失文章|疑似[^，。；]{0,4}(?:遺棄|棄養)/g;
+const MET = /^\s*看到日期|被目擊|目擊到?(?:[一二兩三\d]|牠|犬|貓|狗|者)|被(?:拾獲|撿到|撿獲|發現|通報)|(?:拾獲|撿到)一[隻條]|(?:協尋|尋找|找)(?:失主|飼主|主人)|徘徊|遊蕩/;
+const GONE = /走失|飛失|走丟|失蹤|遺失|(?<!原地已)不見|跑[出掉丟失]|溜出|飛[出走]|掙脫|逃家|逃脫|離家|未歸|未回|抱走|失聯|消失|沒有?(?:再)?(?:出現|回家)|未再出現|仍未尋獲(?!飼主)|(?:飼主|家人|家屬)[^，。；]{0,4}(?:協尋|急尋|尋找|尋回)/;
+const metOnly = description => {
+    const text = String(description || ''), told = text.replace(/^\s*走失日期\s*[\d-]*/, ''), sure = told.replace(MAY_BE, '');
+    return (sure !== told || MET.test(told)) && !GONE.test(sure);
+};
+const isSpotted = record => record.collected !== false && (aboutLost(record) || /^\s*看到日期/.test(String(record.description || ''))) && metOnly(record.description);
+const isNotice = record => aboutLost(record) && !metOnly(record.description);
 
 const STREET = '(?:Street|St|Road|Rd|Avenue|Ave|Av|Drive|Dr|Lane|Ln|Court|Ct|Close|Cl|Place|Pl|Way|Boulevard|Blvd|Crescent|Cres|Terrace|Tce|Parade|Pde|Grove|Gardens|Highway|Hwy|Parkway|Pkwy|Circle|Cir|Trail|Trl|Loop|Square|Sq|Walk|Rise|Row|Mews|Esplanade|Circuit|Cct|Green|Hill|Park|Pike|Run|Path|View|Quay)\\b';
 const MONTH_WORD = '(?!(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\b)';   // "Mark Twain Court" is no day in March
@@ -136,15 +149,19 @@ const inTaiwan = record => COUNTIES.has(String(record.city || '').trim().replace
 
 const near = value => Math.round(value * 1000) / 1000;   // about 100 metres
 
+// "走失日期" at the head of a report of an animal somebody only saw.
+const seenWords = description => String(description || '').replace(/^(\s*)走失日期/, '$1看到日期');
+
 // A record as the web page gets it, and what the index needs to know about it.
 function honest(raw, now = Date.now()) {
-    const notice = isNotice(raw), lost = lostDate(raw.description, now, YEARS[raw.id]), seen = Date.parse(raw.lastSeenAt) || 0;
+    const notice = isNotice(raw), spotted = isSpotted(raw), lost = lostDate(raw.description, now, YEARS[raw.id]), seen = Date.parse(raw.lastSeenAt) || 0;
     // A notice is as old as the day it names; an animal somebody saw, as the day they saw it.
-    const time = !notice && raw.sighted === true ? seen : lost.date ? lost.time : notice ? null : seen;
+    const time = !notice && raw.sighted === true ? seen : lost.date ? lost.time : notice || spotted ? null : seen;
     // A report of a stray copied from another site: the day its words name is not the day it was lost, only that day.
-    const copied = !notice && raw.collected === true && raw.sighted === false;
-    const record = { ...raw, description: raw.collected === false ? mask(raw.description) : plainPin(mask(raw.description)), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
+    const copied = !notice && !spotted && raw.collected === true && raw.sighted === false;
+    const record = { ...raw, description: raw.collected === false ? mask(raw.description) : plainPin(mask(spotted ? seenWords(raw.description) : raw.description)), district: mask(raw.district), latitude: near(raw.latitude), longitude: near(raw.longitude), notice,
         ...(notice ? { lostDate: lost.date, ...(lost.monthDay ? { lostDay: lost.monthDay } : {}) } : {}),
+        ...(spotted ? { spotted, seenDate: lost.date, ...(lost.monthDay ? { seenDay: lost.monthDay } : {}) } : {}),
         ...(copied && lost.date ? { writtenDate: lost.date } : {}), ...(copied && lost.monthDay ? { writtenDay: lost.monthDay } : {}) };
     return { record, time };
 }
@@ -154,11 +171,11 @@ function honest(raw, now = Date.now()) {
 const OPEN = ['recently_seen', 'not_seen_recently', 'unknown'];
 function forApp(raw, { mine = false, collected = false, sighted = null, now = Date.now() } = {}) {
     const told = { ...raw, collected, sighted };
-    if (mine || !(collected || isNotice(told))) return raw;
+    if (mine || !(collected || isNotice(told) || isSpotted(told))) return raw;
     const { record, time } = honest(told, now);
     return { ...raw, status: OPEN.includes(raw.status) && isOld(time, now) ? 'not_seen_recently' : raw.status,
         description: record.description, district: record.district, latitude: record.latitude, longitude: record.longitude };
 }
 const isOld = (time, now) => time === null || now - time > RECENT_DAYS * DAY;
 
-module.exports = { lostDate, isNotice, mask, plainPin, postAddress, inTaiwan, honest, forApp, isOld, near, RECENT_DAYS };
+module.exports = { lostDate, isNotice, isSpotted, mask, plainPin, postAddress, inTaiwan, honest, forApp, isOld, near, RECENT_DAYS };

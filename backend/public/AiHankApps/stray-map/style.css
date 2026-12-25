@@ -136,6 +136,7 @@ h1 { font-size: 34px; line-height: 1.2; letter-spacing: -.02em; margin: 6px 0; }
 .photo.veiled > span { grid-area: 1 / 1; }
 .photo.veiled .photo-kind { font-size: 112px; filter: blur(10px); opacity: .5; }
 .photo-veil { position: relative; word-break: keep-all; max-width: calc(100% - 16px); padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, .92); font-size: 14px; font-weight: 600; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.list-note { margin: 24px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 16px; line-height: 1.6; }
 .list-again { text-align: center; margin: 0 0 12px; }
 .list-again:has(button[hidden]) { display: none; }
 .empty { padding: 48px 0; color: var(--muted); text-align: center; }

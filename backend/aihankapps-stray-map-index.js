@@ -33,7 +33,7 @@ const regionOf = record => REGIONS.get(plain(record && record.city).trim()) || '
 const KIND_ORDER = ['DOG', 'CAT', 'BIRD', 'RABBIT', 'OTHER'], LIST_PAGE = 30;
 const CELL_PX = 40;                 // animals closer than this on the visitor's map are sent as one number
 // What the map needs of one animal far from the others; the rest comes when it is opened.
-const ALONE = ['id', 'type', 'status', 'condition', 'latitude', 'longitude', 'lastSeenAt', 'photoUrl', 'notice', 'lostDate', 'lostDay', 'writtenDate', 'writtenDay', 'collected', 'sighted', 'hasSensitivePhoto'];
+const ALONE = ['id', 'type', 'status', 'condition', 'latitude', 'longitude', 'lastSeenAt', 'photoUrl', 'notice', 'lostDate', 'lostDay', 'spotted', 'seenDate', 'seenDay', 'writtenDate', 'writtenDay', 'collected', 'sighted', 'hasSensitivePhoto'];
 const RECORD_ZOOM = 14, RECORDS_MAX = 150;   // from this zoom, or up to this many, every animal is sent by itself
 
 function allowance(perMinute, burst, now) {
