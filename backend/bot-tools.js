@@ -237,20 +237,16 @@ router.get('/web-fetch', authBot, async (req, res) => {
     }
 
     try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 10000);
-
         const response = await publicFetch(url, {
-            signal: controller.signal,
             headers: {
                 'User-Agent': 'Mozilla/5.0 (compatible; EClaw-Bot/1.0; +https://eclawbot.com)',
                 'Accept': 'text/html, application/json, text/plain',
                 'Accept-Language': 'en-US,en;q=0.9,zh-TW;q=0.8'
             }
         });
-        clearTimeout(timeout);
 
         if (!response.ok) {
+            response.body?.cancel();
             return res.status(502).json({ error: `Target returned status ${response.status}` });
         }
 
@@ -331,7 +327,7 @@ router.get('/web-fetch', authBot, async (req, res) => {
         return res.json(data);
 
     } catch (err) {
-        if (err.name === 'AbortError') {
+        if (err.name === 'TimeoutError') {
             return res.status(504).json({ error: 'Fetch timeout (10s)' });
         }
         const known = { PRIVATE_ADDRESS: 403, UNKNOWN_HOST: 400, UNSUPPORTED_URL: 400, TOO_MANY_REDIRECTS: 502 }[err.code];

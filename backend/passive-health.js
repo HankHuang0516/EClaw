@@ -43,6 +43,7 @@
  * passiveHealth.enabled && (now - lastRunAt) >= intervalHours, runs the sweep.
  */
 
+const { publicSend } = require('./lib/public-fetch');
 const express = require('express');
 const safeEqual = require('./safe-equal');
 
@@ -341,7 +342,7 @@ function collectHeartbeatSignal(entity, nowMs) {
 // else, which says it is alive and says nothing about its health.
 async function probeHealthUrl(url) {
     try {
-        const resp = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS) });
+        const resp = await publicSend(url, { method: 'GET', signal: AbortSignal.timeout(HEALTH_PROBE_TIMEOUT_MS) });
         if (resp.ok) return 'ok';
         return PROBE_DOWN_STATUSES.has(resp.status) ? 'down' : 'answered';
     } catch {

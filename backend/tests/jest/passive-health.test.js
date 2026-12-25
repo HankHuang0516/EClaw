@@ -9,6 +9,8 @@
  * with mock devices + a mock entity-status so logOperation is a stub.
  */
 
+// The bots' names do not exist; fetch is replaced below.
+jest.mock('dns', () => ({ ...jest.requireActual('dns'), lookup: jest.fn((host, options, done) => done(null, [{ address: '93.184.216.34', family: 4 }])) }));
 const express = require('express');
 const request = require('supertest');
 
