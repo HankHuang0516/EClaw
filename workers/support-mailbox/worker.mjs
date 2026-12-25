@@ -5,11 +5,15 @@
 // If the hub cannot take it, the sender is not bothered (the owner already has the message): the time is noted for a week
 // and the hourly heartbeat tells the hub how many it missed.
 //
+// A forwarded message carries a mark. If the owner's mailbox sends it back to the support address (a forwarding rule there),
+// it stops here: forwarding it again would go round for ever.
+//
 // Settings: HUB_URL (plain), FORWARD_TO and HUB_SUPPORT_MAIL_SECRET (secrets), MISSED (a KV namespace: times only, no mail).
 // Nothing about a message is logged, and there is no fetch handler, so this program has no public address.
 
 const BODY_MAX = 256 * 1024;
 const TRIES = 2, TRY_MS = 8000;
+const MARK = 'X-Eclaw-Support-Mailbox';
 const KEEP_MISSED_S = 7 * 86400;
 
 const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -47,7 +51,8 @@ async function send(env, kind, body, size) {
 
 export default {
     async email(message, env) {
-        await message.forward(env.FORWARD_TO);
+        if (message.headers.has(MARK)) return;
+        await message.forward(env.FORWARD_TO, new Headers({ [MARK]: '1' }));
         let taken = false;
         try {
             const body = await start(message.raw);

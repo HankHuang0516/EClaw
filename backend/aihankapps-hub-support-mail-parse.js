@@ -2,7 +2,7 @@
 // Takes one raw mail message apart for aihankapps-hub-support-mail.js: who it is from, its subject, its words, and which types
 // of file came with it. Written here because the message comes from anybody and is read inside the main server: general mail
 // parsers were measured to need half a minute, or all the memory, for a 256 KB message built for that. Every step here
-// goes over the text once, and the number of parts, their depth and the headers have limits. What does not fit is left out:
+// goes over the text once (no pattern may try a run of characters again from each of its positions), and the number of parts, their depth and the headers have limits. What does not fit is left out:
 // the whole message is in the owner's mailbox.
 //
 // The message is handled as latin1, one character per byte, until a text's own charset is known.
@@ -33,19 +33,23 @@ function headerText(value) {
     return out.join('');
 }
 
-// Names to first values. A line that starts with a space continues the one before it.
+// Names to first values, each run of spaces as one. A line that starts with a space continues the one before it. A value of
+// VALUE_MAX characters was cut there.
 function headersOf(head) {
     const headers = new Map();
-    let name = null;
+    let name = null, value = [], length = 0;
+    const keep = () => { if (name) headers.set(name, value.join(' ').replace(/[ \t]+/g, ' ').trim().slice(0, VALUE_MAX)); };
     for (const line of head.slice(0, HEAD_MAX).split('\n')) {
-        if (/^[ \t]/.test(line)) {
-            if (name && headers.get(name).length < VALUE_MAX) headers.set(name, (headers.get(name) + ' ' + line.slice(0, VALUE_MAX).trim()).slice(0, VALUE_MAX));
+        if (line[0] === ' ' || line[0] === '\t') {
+            if (name && length < HEAD_MAX) { value.push(line); length += line.length; }
             continue;
         }
+        keep();
         const colon = line.indexOf(':'), key = colon > 0 && colon < 80 ? line.slice(0, colon).trim().toLowerCase() : '';
         name = /^[a-z0-9-]+$/.test(key) && !headers.has(key) ? key : null;
-        if (name) headers.set(name, line.slice(colon + 1, colon + 1 + VALUE_MAX).trim());
+        if (name) { value = [line.slice(colon + 1)]; length = 0; }
     }
+    keep();
     return headers;
 }
 function split(text) {
@@ -53,17 +57,45 @@ function split(text) {
     const end = text.indexOf('\n\n');
     return { headers: headersOf(end < 0 ? text : text.slice(0, end)), body: end < 0 ? '' : text.slice(end + 2) };
 }
-const typed = value => {
-    const params = {};
-    for (const [, name, inQuotes, bare] of String(value || '').matchAll(/;\s*([\w*-]+)\s*=\s*(?:"([^"]*)"|([^;\s"]*))/g)) params[name.toLowerCase()] = inQuotes === undefined ? bare : inQuotes;
-    return { type: String(value || '').split(';')[0].trim().toLowerCase(), params };
-};
-// "Name" <address>, …; an address alone counts too.
-function people(value) {
+// text/plain; name="a; b". whole: false when the value was cut or a quote never ends, so a parameter may be missing.
+function typed(value = '') {
+    const fields = [[]];
+    let inQuotes = false;
+    for (let at = 0; at < value.length; at++) {
+        const c = value[at];
+        if (inQuotes && c === '\\') { fields[fields.length - 1].push(value[++at] || ''); continue; }
+        if (c === '"') inQuotes = !inQuotes;
+        else if (c === ';' && !inQuotes) fields.push([]);
+        else fields[fields.length - 1].push(c);
+    }
+    const [type, ...rest] = fields.map(f => f.join('').trim()), params = new Map();
+    for (const field of rest) {
+        const equals = field.indexOf('='), name = field.slice(0, equals < 0 ? field.length : equals).trim().toLowerCase();
+        if (name && !params.has(name)) params.set(name, equals < 0 ? '' : field.slice(equals + 1).trim());
+    }
+    return { type: type.toLowerCase(), params, whole: !inQuotes && value.length < VALUE_MAX };
+}
+// "Name" <address>, address (Name), address; the first four.
+function people(value = '') {
     const list = [];
-    for (const [, inQuotes, bare, address] of String(value || '').matchAll(/(?:"((?:[^"\\]|\\.)*)"|([^<>,"]*))\s*<([^<>]*)>/g)) list.push({ name: headerText((inQuotes || bare || '').trim()).slice(0, 80), address: address.trim().slice(0, 120) });
-    for (const [address] of String(value || '').matchAll(/[^\s<>,;:"()]{1,64}@[^\s<>,;:"()]{1,60}/g)) if (!list.some(p => p.address === address)) list.push({ name: '', address });
-    return list.slice(0, 4);
+    let words = [], note = [], address = null, inside = '';                  // inside: '"', '<', '(' or nothing
+    const end = () => {
+        const text = words.join('').trim(), plain = address === null ? text.split(' ').find(w => w.includes('@')) : undefined;
+        const found = (address === null ? plain || '' : address.join('')).trim();
+        const name = (plain === undefined ? text : text.split(' ').filter(w => w !== plain).join(' ')) || note.join('').trim();
+        if (found || name) list.push({ name: headerText(name).slice(0, 80), address: found.slice(0, 120) });
+        words = []; note = []; address = null;
+    };
+    for (let at = 0; at < value.length && list.length < 4; at++) {
+        const c = value[at], into = inside === '<' ? address : inside === '(' ? note : words;
+        if (c === '\\' && (inside === '"' || inside === '(')) into.push(value[++at] || '');
+        else if (inside) { if (c === { '"': '"', '<': '>', '(': ')' }[inside]) inside = ''; else into.push(c); }
+        else if (c === ',' || c === ';') end();
+        else if (c === '"' || c === '(' || c === '<') { inside = c; if (c === '<') address = []; }
+        else words.push(c);
+    }
+    if (list.length < 4) end();
+    return list;
 }
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -72,14 +104,16 @@ const decodeEntity = (whole, name) => {
     const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
     return code > 31 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : ' ';
 };
-// The words of an HTML message.
+// The words of an HTML message. A quoted block becomes one line 「>」, the mark of a quote in plain mail.
 function htmlText(html) {
-    const lower = html.toLowerCase(), out = [];
+    const lower = html.replace(/[A-Z]+/g, s => s.toLowerCase()), out = [];      // the same length, unlike toLowerCase() of any text
+    let quotes = 0;
+    const say = text => { if (quotes === 0) out.push(text); };
     for (let at = 0; at < html.length;) {
         const open = html.indexOf('<', at);
-        if (open < 0) { out.push(html.slice(at)); break; }
-        out.push(html.slice(at, open));
-        if (!/[a-z/!?]/.test(lower[open + 1] || '')) { out.push('<'); at = open + 1; continue; }
+        if (open < 0) { say(html.slice(at)); break; }
+        say(html.slice(at, open));
+        if (!/[a-z/!?]/.test(lower[open + 1] || '')) { say('<'); at = open + 1; continue; }
         const comment = html.startsWith('<!--', open);
         const end = html.indexOf(comment ? '-->' : '>', open + 1);
         if (end < 0) break;
@@ -89,20 +123,18 @@ function htmlText(html) {
             const close = lower.indexOf('</' + tag, at);
             if (close < 0) break;
             at = close;
-        } else if (/^\/?(?:br|p|div|tr|li|h[1-6]|table|ul|ol|blockquote|hr)$/.test(tag)) out.push('\n');
-        else if (/^\/?t[dh]$/.test(tag)) out.push(' ');
+        } else if (tag === 'blockquote') { say('\n>\n\n'); quotes++; }
+        else if (tag === '/blockquote') quotes = Math.max(0, quotes - 1);
+        else if (/^\/?(?:br|p|div|tr|li|h[1-6]|table|ul|ol|hr)$/.test(tag)) say('\n');
+        else if (/^\/?t[dh]$/.test(tag)) say(' ');
     }
     return out.join('').replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, decodeEntity);
 }
-const tidy = text => {
-    const lines = [];
-    for (const line of String(text).split(/\r\n|\r|\n/)) {
-        const one = line.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
-        if (one || (lines.length && lines[lines.length - 1])) lines.push(one);
-    }
-    return lines.join('\n').trim();
-};
+// One space for a run of them, no more than one empty line in a row.
+const tidy = text => String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u0020\u007f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
+// Each part's text; open: the message ended before the part did.
 function partsOf(body, boundary) {
     const parts = [], text = '\n' + body, mark = '\n--' + boundary;
     let from = -1;
@@ -110,40 +142,46 @@ function partsOf(body, boundary) {
         const after = at + mark.length, newline = text.indexOf('\n', after), end = newline < 0 ? text.length : newline;
         const rest = text.slice(after, Math.min(end, after + 80)).trim();
         if (rest !== '' && rest !== '--') continue;
-        if (from >= 0) parts.push(text.slice(from, at));
+        if (from >= 0) parts.push({ text: text.slice(from, at), open: false });
         from = rest === '--' ? -1 : end + 1;
         if (rest === '--') return parts;
     }
-    if (from >= 0 && parts.length < PARTS_MAX) parts.push(text.slice(from));       // the message was cut before its end
+    if (from >= 0 && parts.length < PARTS_MAX) parts.push({ text: text.slice(from), open: true });
     return parts;
 }
-// The words of one part, its own parts included. files: the types of the files met on the way.
-function wordsOf({ headers, body }, files, left, depth = 0) {
-    const { type, params } = typed(headers.get('content-type'));
-    if (left.parts-- <= 0) return '';
+const NO_WORDS = { text: '', open: false };
+const isName = key => /^(?:file)?name(?:\*|$)/.test(key);                      // name, name*, name*0, filename*0*
+// The words of one part, its own parts included. open: they may go on after the end of what was sent here.
+// files: the types of the files met on the way.
+function wordsOf({ headers, body }, open, files, left, depth = 0) {
+    const { type, params, whole } = typed(headers.get('content-type'));
+    if (left.parts-- <= 0) return NO_WORDS;
     if (type.startsWith('multipart/')) {
-        if (!params.boundary || depth >= DEPTH_MAX) return '';
-        const words = partsOf(body, params.boundary).map(part => { const own = split(part); return { type: typed(own.headers.get('content-type')).type, text: wordsOf(own, files, left, depth + 1) }; });
-        if (type !== 'multipart/alternative') return words.map(w => w.text).filter(Boolean).join('\n\n');
-        const best = words.find(w => w.text && (w.type === '' || w.type === 'text/plain')) || words.find(w => w.text);
-        return best ? best.text : '';
+        if (!params.get('boundary') || depth >= DEPTH_MAX) return NO_WORDS;
+        const words = partsOf(body, params.get('boundary')).map(part => {
+            const own = split(part.text);
+            return { type: typed(own.headers.get('content-type')).type, ...wordsOf(own, open && part.open, files, left, depth + 1) };
+        }).filter(w => w.text);
+        if (type !== 'multipart/alternative') return { text: words.map(w => w.text).join('\n\n'), open: words.some(w => w.open) };
+        return words.find(w => w.type === '' || w.type === 'text/plain') || words[0] || NO_WORDS;
     }
+    // A part with a file name, in either header, is a file. So is one whose header could not be read to its end.
     const where = typed(headers.get('content-disposition'));
-    const isText = (type === '' || type === 'text/plain' || type === 'text/html') && where.type !== 'attachment' && !['filename', 'filename*', 'filename*0', 'filename*0*'].some(k => k in where.params);
-    if (!isText) { files.push(type || 'application/octet-stream'); return ''; }
-    const encoding = String(headers.get('content-transfer-encoding') || '').trim().toLowerCase();
+    const isText = (type === '' || type === 'text/plain' || type === 'text/html') && where.type !== 'attachment' && whole && where.whole && ![...params.keys(), ...where.params.keys()].some(isName);
+    if (!isText) { files.push(type || 'application/octet-stream'); return NO_WORDS; }
+    const encoding = String(headers.get('content-transfer-encoding') || '').toLowerCase();
     const bytes = encoding === 'base64' ? Buffer.from(body, 'base64') : Buffer.from(encoding === 'quoted-printable' ? quoted(body) : body, 'latin1');
-    const text = decode(bytes, params.charset);
-    return tidy(type === 'text/html' ? htmlText(text) : text);
+    const text = decode(bytes, params.get('charset'));
+    return { text: tidy(type === 'text/html' ? htmlText(text) : text), open };
 }
 
-// raw: Buffer. Answers null when it is not a mail message at all.
-function parse(raw) {
+// raw: Buffer; cut: the message went on after it. Answers null when it is not a mail message at all.
+function parse(raw, { cut = false } = {}) {
     const message = split(raw.toString('latin1').replace(/\r\n?/g, '\n')), { headers } = message;
     if (!['from', 'subject', 'date', 'message-id'].some(name => headers.has(name))) return null;
-    const files = [], text = wordsOf(message, files, { parts: PARTS_MAX });
+    const files = [], { text, open } = wordsOf(message, cut, files, { parts: PARTS_MAX });
     return { headers, from: people(headers.get('from')), replyTo: people(headers.get('reply-to')), cc: people(headers.get('cc')),
-        subject: tidy(headerText(headers.get('subject') || '')).replace(/\n/g, ' '), text, files };
+        subject: tidy(headerText(headers.get('subject') || '')).replace(/\n/g, ' '), text, open, files };
 }
 
 module.exports = { parse, headerText, htmlText, PARTS_MAX, DEPTH_MAX };

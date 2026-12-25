@@ -9,7 +9,8 @@
 //   heartbeat   {"missed":n,"missedAt":ms|null}, once an hour: the mail program is alive, and how many messages it could
 //               not hand over. Without it, a broken mailbox would look like 「沒有人寫信」.
 //
-// What is kept: the masked subject and text (aihankapps-hub-feedback-mask.js), when it arrived, which app it seems to be
+// What is kept: the masked subject and the masked words newly written in this letter (aihankapps-hub-feedback-mask.js; older
+// letters quoted under them and the signature are dropped first, aihankapps-hub-support-mail-new-words.js), when it arrived, which app it seems to be
 // about, whether there is an address to reply to, and how many attachments of which type. The raw message lives only in
 // memory while it is read (aihankapps-hub-support-mail-parse.js). Never kept or logged: the sender, any address, a file name,
 // a file, the message's own ID. The unmasked copy is the one forwarded to the owner.
@@ -20,7 +21,8 @@
 const crypto = require('crypto');
 const express = require('express');
 const { parse } = require('./aihankapps-hub-support-mail-parse');
-const { mask, RAW_MAX } = require('./aihankapps-hub-feedback-mask');
+const { newWords } = require('./aihankapps-hub-support-mail-new-words');
+const { mask } = require('./aihankapps-hub-feedback-mask');
 
 const TABLE = 'aihankapps_hub_support_mail', STATE_TABLE = 'aihankapps_hub_support_mail_state';
 const BODY_MAX = 256 * 1024;
@@ -34,7 +36,8 @@ const SUBJECT_MAX = 300;
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS ${TABLE} (
         id TEXT PRIMARY KEY, received_at TIMESTAMPTZ NOT NULL, app TEXT, automatic BOOLEAN NOT NULL DEFAULT FALSE, has_contact BOOLEAN NOT NULL,
-        state TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', attachments JSONB NOT NULL DEFAULT '[]'::jsonb, partial BOOLEAN NOT NULL DEFAULT FALSE)`,
+        state TEXT NOT NULL, subject TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '', attachments JSONB NOT NULL DEFAULT '[]'::jsonb, partial BOOLEAN NOT NULL DEFAULT FALSE,
+        trimmed BOOLEAN NOT NULL DEFAULT FALSE)`,
     `CREATE INDEX IF NOT EXISTS ${TABLE}_received ON ${TABLE} (received_at DESC)`,
     `CREATE TABLE IF NOT EXISTS ${STATE_TABLE} (
         id TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL, missed INTEGER NOT NULL DEFAULT 0, missed_at TIMESTAMPTZ)`,
@@ -42,11 +45,14 @@ const SCHEMA = [
 // 拾光 mail is about a family's album: it is listed so it is not lost, but its words stay out of the hub.
 const PRIVATE_APP = '拾光';
 const APPS = [
-    [PRIVATE_APP, /拾光|時光相簿|timehut/i], ['Wishlist.ai', /wishlist|weesh|願望清單/i], ['浪浪地圖', /浪浪|stray\s?map/i], ['錢錢長大了', /錢錢長大|piggy/i],
+    [PRIVATE_APP, /拾 {0,2}光|[時时]光相[簿冊册]|time[ _.-]{0,2}hut/i], ['Wishlist.ai', /wishlist|weesh|願望清單/i], ['浪浪地圖', /浪浪|stray\s?map/i], ['錢錢長大了', /錢錢長大|piggy/i],
     ['螞蟻王國', /螞蟻|anthill/i], ['詐騙帝國', /詐騙帝國|fraud empire/i], ['紙上彈兵', /紙上彈兵|paper flick/i], ['夢話夥伴', /夢話夥伴|dream\s?buddy/i],
     ['睡公園', /睡公園|sleep\s?park/i], ['雙城烽火', /雙城烽火|typeforge/i], ['REBOUND', /rebound/i], ['房東投報快算', /房東投報/], ['兒童 App', /國小認字|認字寫字|ㄅㄆㄇ|湊十/],
     ['EClawbot', /eclaw/i],
 ];
+
+// Names are looked for in plain characters: ｔｉｍｅｈｕｔ, and one with invisible characters in it, are the same name.
+const plainly = text => text.normalize('NFKC').replace(/[\p{Cf}\p{Mn}]+/gu, '');
 
 const fault = (code, status) => Object.assign(new Error(code), { code, status });
 const secretOf = env => (typeof env.HUB_SUPPORT_MAIL_SECRET === 'string' && env.HUB_SUPPORT_MAIL_SECRET.length >= SECRET_MIN ? env.HUB_SUPPORT_MAIL_SECRET : null);
@@ -67,27 +73,26 @@ const typeOf = mime => {
 function readMessage(raw, { size = raw.length, key } = {}) {
     const cutShort = size > raw.length;
     const idOf = parts => crypto.createHmac('sha256', key).update(parts.join('\n')).digest('hex').slice(0, 24);
-    const mail = parse(raw);
-    if (!mail) return { id: idOf(['unreadable', sha256(raw)]), app: null, automatic: false, hasContact: false, state: 'unreadable', subject: '', body: '', attachments: [], partial: true };
+    const mail = parse(raw, { cut: cutShort });
+    if (!mail) return { id: idOf(['unreadable', sha256(raw)]), app: null, automatic: false, hasContact: false, state: 'unreadable', subject: '', body: '', attachments: [], partial: true, trimmed: false };
     const { subject, text } = mail, header = name => mail.headers.get(name) || '', senders = [...mail.from, ...mail.replyTo];
     const known = [...senders, ...mail.cc].flatMap(p => [p.name, p.address]);
     // A retry sends the same message again: its ID, date and sender are the same, the lines servers add on the way are not.
     const own = header('message-id');
     const id = idOf([own ? 'id' : 'text', own || sha256(subject + '\n' + text), header('date'), header('from')]);
-    const start = text.slice(0, RAW_MAX);
-    // If the message was cut inside its text, the last words can be half a number. 200 bytes less changes the text only then.
-    const textCut = cutShort && (parse(raw.subarray(0, Math.max(0, raw.length - 200))) || {}).text !== text;
+    const written = newWords(text), about = [subject, written.text, text].map(plainly);
     const appIn = words => (APPS.find(([, pattern]) => pattern.test(words)) || [null])[0];
-    const isPrivate = APPS[0][1].test(subject + '\n' + start);
+    const isPrivate = about.some(words => APPS[0][1].test(words));          // also when only the quoted letter names it
     const counts = new Map();
     for (const type of mail.files.map(typeOf)) counts.set(type, (counts.get(type) || 0) + 1);
     return {
-        id, app: isPrivate ? PRIVATE_APP : appIn(subject) || appIn(start),
+        id, app: isPrivate ? PRIVATE_APP : about.reduce((found, words) => found || appIn(words), null),
         automatic: !/^(?:no\b|$)/i.test(header('auto-submitted')) || /^(?:bulk|list|junk)/i.test(header('precedence')) || Boolean(header('list-unsubscribe') || header('list-id')),
         hasContact: senders.some(p => p.address.includes('@')), state: isPrivate ? 'private' : 'ok',
         subject: isPrivate ? '' : mask(subject.slice(0, SUBJECT_MAX), known, { cut: subject.length > SUBJECT_MAX }),
-        body: isPrivate ? '' : mask(text, known, { cut: textCut }),
-        attachments: [...counts].map(([type, count]) => ({ type, count })).sort((a, b) => (a.type < b.type ? -1 : 1)), partial: cutShort,
+        // If the message was cut inside these words, the last of them can be half a number.
+        body: isPrivate ? '' : mask(written.text, known, { cut: mail.open && !written.ended }),
+        attachments: [...counts].map(([type, count]) => ({ type, count })).sort((a, b) => (a.type < b.type ? -1 : 1)), partial: cutShort, trimmed: !isPrivate && written.trimmed,
     };
 }
 
@@ -107,9 +112,9 @@ async function store(pool, message, at) {
     if (seen.rows.length) return false;
     const day = await pool.query(`SELECT COUNT(*)::int AS n FROM ${TABLE} WHERE received_at > $1`, [new Date(at - DAY)]);
     if (day.rows[0].n >= DAILY_MAX) throw fault('SUPPORT_MAIL_DAILY_LIMIT', 429);
-    const added = await pool.query(`INSERT INTO ${TABLE} (id, received_at, app, automatic, has_contact, state, subject, body, attachments, partial)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10) ON CONFLICT (id) DO NOTHING RETURNING id`,
-    [message.id, new Date(at), message.app, message.automatic, message.hasContact, message.state, message.subject, message.body, JSON.stringify(message.attachments), message.partial]);
+    const added = await pool.query(`INSERT INTO ${TABLE} (id, received_at, app, automatic, has_contact, state, subject, body, attachments, partial, trimmed)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11) ON CONFLICT (id) DO NOTHING RETURNING id`,
+    [message.id, new Date(at), message.app, message.automatic, message.hasContact, message.state, message.subject, message.body, JSON.stringify(message.attachments), message.partial, message.trimmed]);
     return added.rows.length === 1;
 }
 async function heartbeat(pool, body, at) {
@@ -129,7 +134,7 @@ async function readMail(query, { since, now }) {
     const tables = (await query("SELECT to_regclass('public.' || $1)::text AS t", [STATE_TABLE])).rows[0];
     const state = tables && tables.t ? (await query(`SELECT seen_at, missed, missed_at FROM ${STATE_TABLE} WHERE id = 'mail'`)).rows[0] : null;
     if (!state) throw fault('SUPPORT_MAIL_NEVER_SEEN');
-    const rows = (await query(`SELECT id, received_at, app, automatic, has_contact, state, subject, body, attachments, partial FROM ${TABLE}
+    const rows = (await query(`SELECT id, received_at, app, automatic, has_contact, state, subject, body, attachments, partial, trimmed FROM ${TABLE}
         WHERE received_at >= $1 ORDER BY received_at DESC LIMIT ${LIST_MAX + 1}`, [new Date(since)])).rows;
     const seenAt = new Date(state.seen_at).getTime(), stale = now - seenAt > STALE_MS;
     const missedAt = state.missed_at ? new Date(state.missed_at).getTime() : null;
@@ -138,8 +143,8 @@ async function readMail(query, { since, now }) {
         extra: { lastSeenAt: seenAt, stale, missed: state.missed, lastMissedAt: missedAt },
         items: rows.slice(0, LIST_MAX).map(r => ({
             id: 'mail-' + r.id, app: r.app, category: r.automatic ? 'mail-auto' : 'mail', at: new Date(r.received_at).getTime(), hasContact: r.has_contact,
-            attachments: r.attachments, attachmentsComplete: !r.partial, state: r.state,
-            text: r.state === 'ok' ? '主旨：' + (r.subject || '（沒有主旨）') + '\n\n' + (r.body || '（信裡沒有文字）') : null,
+            attachments: r.attachments, attachmentsComplete: !r.partial, trimmed: r.trimmed, state: r.state,
+            text: r.state === 'ok' ? '主旨：' + (r.subject || '（沒有主旨）') + '\n\n' + (r.body || (r.trimmed ? '（沒有新寫的文字）' : '（信裡沒有文字）')) + (r.trimmed ? '\n（引用的舊信或簽名沒有放進來）' : '') : null,
         })),
     };
 }
