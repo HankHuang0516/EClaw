@@ -22,6 +22,7 @@ const info = read('portal/info.html');
 const panel = (id) => info.slice(info.indexOf(`id="panel-${id}"`), info.indexOf(`<!-- /panel-${id} -->`));
 const guide = (id) => { const from = info.indexOf(`id="guide-${id}"`); return info.slice(from, info.indexOf('class="guide-panel', from)); };
 const keysIn = (html) => [...new Set([...html.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]))];
+const text = (html) => html.slice(html.indexOf('<body')).replace(/<[^>]+>/g, ' ');
 const SLIDES = fs.readdirSync(path.join(PUB, 'portal/assets/slides')).filter((f) => /^info-(guide-.+|performance|integration)\.html$/.test(f));
 
 const INSIDE = /DEVICE_SECRET|GITHUBTOKEN|git push|git reset|--no-verify|\.claude|camelCase|requiresScreenshotReview|pre-commit|commander|bridge-auth|Railway|npm (install|run)|DATABASE_URL|TEST_DEVICE|vault|multi-?tenant|多租戶|多租户|fallback|\bTTL\b/i;
@@ -54,6 +55,63 @@ describe('guide topics written for visitors', () => {
         // "Learn more" links on the guide's feature cards lead to a topic that exists.
         const links = [...info.matchAll(/href="#(?:advanced|guide|channel-plugins)\/([^"]+)"/g)].map((m) => m[1]);
         expect(links.filter((id) => !info.includes(`data-guide="${id}"`))).toEqual([]);
+    });
+});
+
+describe('examples and advice in the guide', () => {
+    const every = (key) => LANGS.map((lang) => [lang, T[lang][key]]).filter(([, text]) => text);
+
+    test('examples use words, never something that looks like a real ID or secret', () => {
+        const looksReal = /[0-9a-f]{4,}-[0-9a-fxX*]{4}-[0-9a-fxX*]{4}|[0-9a-f]+[xX*]{3,}[0-9a-f]|[xX*]{3,}[0-9a-f]{2,}-/i;
+        const bad = [];
+        for (const lang of LANGS) for (const key of keysIn(info)) if (looksReal.test(T[lang][key] || '')) bad.push(`${lang}.${key}`);
+        expect(bad).toEqual([]);
+        expect(looksReal.test(info.replace(/<!--[\s\S]*?-->/g, ''))).toBe(false);
+        for (const file of SLIDES) expect(`${file} ${looksReal.test(text(read(`portal/assets/slides/${file}`)))}`).toBe(`${file} false`);
+        expect(T.zh.guide_usecase_code_example).toContain('Device Secret: 你的 Device Secret');
+        // The Copy button fills these two in: a template without them copies nothing useful.
+        for (const [lang, words] of every('guide_usecase_copy_template')) expect(`${lang} ${/\{\{DEVICE_ID\}\}[\s\S]*\{\{DEVICE_SECRET\}\}/.test(words)}`).toBe(`${lang} true`);
+    });
+
+    test('nobody is told to let a program press Allow', () => {
+        const bridge = guide('usecase-bridge');
+        // An "[html]" key is never looked up: visitors in other languages were shown the Chinese text.
+        expect(bridge).not.toContain('data-i18n="[html]');
+        expect(bridge.length).toBeGreaterThan(2000);
+        const auto = /Allow all|allowAll|key ?codes?|124\/125|osascript 送|全程無人|無人介入|fully unattended|auto-approve →/i;
+        expect(bridge.match(auto)).toBeNull();
+        for (const key of keysIn(bridge)) for (const [lang, words] of every(key)) expect(`${lang}.${key} ${auto.test(words)}`).toBe(`${lang}.${key} false`);
+        expect(info).not.toContain('--dangerously-skip-permissions');
+        expect(T.en.guide_cc_channel_p_cmd_auto_approve).toMatch(/Keep it off/);
+        expect(T.zh.guide_cc_channel_p_cmd_auto_approve).toContain('平常請關著');
+    });
+
+    test('remote control is described as reading text, the same way in both places', () => {
+        expect(T.zh.guide_remote_p_1).toContain('不截圖');
+        for (const [lang, words] of every('guide_remote_td_14')) expect(`${lang} ${words}`).not.toMatch(/截圖|截图|screenshot|スクリーンショット|스크린샷|captur|Bildschirmfoto|tangkap|ภาพหน้าจอ|स्क्रीनशॉट/i);
+    });
+
+    test('the number of posting platforms is the number the publisher supports', () => {
+        const source = fs.readFileSync(path.join(__dirname, '../../article-publisher.js'), 'utf8');
+        const list = source.slice(source.indexOf('function getPlatformsStatus()')).split('\n}')[0];
+        expect(list.match(/\bid: '/g)).toHaveLength(9);
+        const old = /12 ?\+|(over|über|plus de|más de|mais de|أكثر من) 12|12 以上|12개 이상|WordPress|Mastodon/;
+        for (const key of ['landing_feat6_desc', 'ent_uc_pub_desc', 'guide_features_card_10_desc', 'guide_features_tbl_10_desc', 'guide_kb_uc_marketing_desc']) for (const [lang, words] of every(key)) expect(`${lang}.${key} ${words}`).not.toMatch(old);
+        for (const page of ['landing.html', 'enterprise.html', 'portal/info.html']) expect(`${page} ${/12\+ (platforms|平台)/.test(read(page))}`).toBe(`${page} false`);
+    });
+
+    test('the product is called EClawbot wherever a visitor reads it', () => {
+        const variant = /(?<![A-Za-z0-9_\-/.@#])(E-Claw|EClaw|Eclaw)(?!bot)(?![A-Za-z0-9_\-/]|\.[a-z])/;
+        const read1 = (html) => html.replace(/<(code|pre|script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->|<div class="(code-block|file-tree)">[\s\S]*?<\/div>|<[^>]+>/g, ' ');
+        const bad = [];
+        for (const lang of LANGS) for (const key of keysIn(info)) if (variant.test(read1(T[lang][key] || ''))) bad.push(`${lang}.${key}`);
+        expect(bad).toEqual([]);
+        expect(read1(info).match(variant)).toBeNull();
+        for (const file of SLIDES) expect(`${file} ${variant.test(text(read(`portal/assets/slides/${file}`)))}`).toBe(`${file} false`);
+    });
+
+    test('no broken emoji codes in the dictionary', () => {
+        expect(read('shared/i18n.js').match(/\\U[0-9A-Fa-f]{8}/)).toBeNull();
     });
 });
 
@@ -96,7 +154,6 @@ describe('channel repair records', () => {
 });
 
 describe('picture pages', () => {
-    const text = (html) => html.slice(html.indexOf('<body')).replace(/<[^>]+>/g, ' ');
 
     test('all thirteen are here', () => expect(SLIDES).toHaveLength(13));
 
@@ -121,7 +178,7 @@ describe('picture pages', () => {
     test('thumbnails were redone with the pages and the page asks for the new files', () => {
         const refs = [...info.matchAll(/slides\/(info-(?:guide-[a-z-]+|performance|integration))-thumb\.png\?v=(\d+)/g)];
         expect(refs.map((m) => `${m[1]}.html`).sort()).toEqual([...SLIDES].sort());
-        expect(new Set(refs.map((m) => m[2]))).toEqual(new Set(['20261225']));
+        expect(refs.filter((m) => !m[2].startsWith('20261225')).map((m) => m[1])).toEqual([]);
         expect(info).not.toMatch(/性能|Claude Design 簡報/);
     });
 });

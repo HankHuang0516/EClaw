@@ -39,6 +39,7 @@
         .other-help a { display: block; padding: 6px 0; overflow-wrap: anywhere; }
         .forgot a, .other-help a { color: #a39dff; }
         .app-hint { margin: 0 0 12px; }
+        .delete-help { text-align: center; }
         .btn-delete { background: var(--danger); color: #fff; margin-top: 12px; }
         .btn-cancel { background: var(--input-bg); color: var(--text-secondary); border: 1px solid var(--card-border); margin-top: 8px; }
         .divider { height: 1px; background: var(--card-border); margin: 24px 0; }
@@ -107,12 +108,12 @@
                 <p id="deletedDataTitle" data-i18n="delete_account_data_label">Data that will be deleted:</p>
                 <ul>
                     <li data-i18n="delete_account_data_account">Account info (email, name, profile)</li>
-                    <li data-i18n="delete_account_data_chat">Chat history with all entities</li>
+                    <li data-i18n="delete_account_data_chat">Chat history with all your bots</li>
                     <li data-i18n="delete_account_data_mission">Kanban board data (cards, notes, rules, soul)</li>
                     <li data-i18n="delete_account_data_schedules">Schedules and execution history</li>
                     <li data-i18n="delete_account_data_vars">Encrypted environment variables</li>
-                    <li data-i18n="delete_account_data_bots">Bot bindings and entity configurations</li>
-                    <li data-i18n="delete_account_data_telemetry">Device telemetry data</li>
+                    <li data-i18n="delete_account_data_bots">The bots you connected and their settings</li>
+                    <li data-i18n="delete_account_data_telemetry">Records of how the app and website were used, and of errors</li>
                 </ul>
             </div>
 
@@ -175,6 +176,7 @@
             <button type="button" class="btn btn-delete" id="deleteBtn" onclick="deleteAccount()" disabled aria-disabled="true" aria-describedby="deleteWarning deleteReadinessText" data-i18n="delete_account_btn">Delete My Account</button>
             <button type="button" class="btn btn-cancel" onclick="cancelDelete()" data-i18n="common_cancel">Cancel</button>
             <div class="msg" id="deleteMsg" role="alert" aria-live="assertive" aria-atomic="true" hidden></div>
+            <p class="other-help delete-help" id="deleteHelp" hidden><a href="mailto:support@twopiggyhavefun.uk?subject=Delete%20EClawbot%20account">support@twopiggyhavefun.uk</a></p>
         </div>
 
         <!-- Step 3: Done -->
@@ -358,44 +360,28 @@
             document.getElementById('stepConfirm').setAttribute('aria-busy', 'true');
             btn.textContent = i18n.t('delete_account_deleting');
             showDeleteMsg('', '');
-            hideDebugLog();
 
             try {
                 const resp = await fetch('/api/auth/account', { method: 'DELETE', credentials: 'include' });
                 const data = await resp.json();
-                if (data.debugLog) showDebugLog(data.debugLog);
-                if (!resp.ok || !data.success) {
-                    throw new Error(data.error || i18n.t('delete_account_err_delete_failed'));
+                if (resp.status === 401) {
+                    // Signed in too long ago: confirm who it is again.
+                    cancelDelete();
+                    showSignMsg(i18n.t('session_expired_relogin'));
+                    return;
                 }
-                btn.removeAttribute('aria-busy');
-                document.getElementById('stepConfirm').removeAttribute('aria-busy');
+                if (!resp.ok || !data.success) throw new Error('delete refused');
                 document.getElementById('stepConfirm').style.display = 'none';
                 document.getElementById('stepDone').style.display = 'block';
                 focusHeading('doneHeading');
             } catch (e) {
+                showDeleteMsg(i18n.t('delete_account_err_delete_failed'), 'error');
+            } finally {
                 btn.textContent = i18n.t('delete_account_btn');
                 btn.removeAttribute('aria-busy');
                 document.getElementById('stepConfirm').removeAttribute('aria-busy');
                 updateDeleteBtn();
-                showDeleteMsg(e.message || i18n.t('delete_account_err_delete_failed'), 'error');
             }
-        }
-
-        function showDebugLog(logs) {
-            let el = document.getElementById('debugLog');
-            if (!el) {
-                el = document.createElement('pre');
-                el.id = 'debugLog';
-                el.style.cssText = 'background:#1a1a2e;color:#0f0;font-size:11px;padding:12px;border-radius:8px;margin-top:16px;max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-all;';
-                document.getElementById('stepConfirm').appendChild(el);
-            }
-            el.style.display = 'block';
-            el.textContent = logs.join('\n');
-        }
-
-        function hideDebugLog() {
-            const el = document.getElementById('debugLog');
-            if (el) el.style.display = 'none';
         }
 
         function cancelDelete() {
@@ -403,7 +389,6 @@
             document.getElementById('stepSign').style.display = 'block';
             document.getElementById('confirmCheck').checked = false;
             showDeleteMsg('', '');
-            hideDebugLog();
             updateDeleteBtn();
             focusHeading('signHeading');
         }
@@ -425,6 +410,7 @@
             el.textContent = msg;
             el.className = 'msg' + (type ? ' ' + type : '');
             el.hidden = !msg;
+            document.getElementById('deleteHelp').hidden = type !== 'error';
         }
 
         function focusHeading(id) {
