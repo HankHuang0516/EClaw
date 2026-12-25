@@ -12,6 +12,8 @@ h1 { margin: 0 0 18px; line-height: 1.28; font-weight: 800; color: var(--teal-d)
 .lead-2 { margin: 0; color: var(--sub); }
 .hero-act { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 16px; }
 .hero-note { margin: 0; color: var(--sub); font-size: 15px; }
+.hero-invited { margin: 18px 0 0; font-weight: 700; color: var(--teal-d); }
+.hero-invited + .hero-act { margin-top: 14px; }
 .hero-pic img { width: 100%; border-radius: 36px; }
 
 /* 特色 */
@@ -23,7 +25,7 @@ h1 { margin: 0 0 18px; line-height: 1.28; font-weight: 800; color: var(--teal-d)
 .feature p { margin: 0; color: var(--sub); }
 
 /* 三步加入 */
-.join-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1.6fr 1.15fr; gap: 24px; }
+.join-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1.3fr 1.45fr; gap: 24px; }
 .join-step { display: flex; flex-direction: column; background: var(--cream); border: 1px solid var(--line); border-radius: 24px; padding: 26px 24px; }
 .join-num { width: 52px; height: 52px; border-radius: 50%; background: var(--teal); color: #fff; font-size: 26px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin-bottom: 14px; }
 .join-body { flex: 1 1 auto; }
