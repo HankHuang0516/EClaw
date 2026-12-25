@@ -136,7 +136,7 @@ async function initAuthDatabase() {
 /**
  * Factory function - receives the in-memory devices object from index.js
  */
-module.exports = function(devices, getOrCreateDevice, serverLog) {
+module.exports = function(devices, getOrCreateDevice, serverLog, { canLeaveDevice = async () => false } = {}) {
     // Audit helper (no-op if serverLog not provided for backward compat)
     const audit = serverLog || (() => {});
     // Callback invoked after email verification (set by index.js to flush pending messages)
@@ -1373,6 +1373,17 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             return res.status(400).json({ success: false, error: `Unsupported OAuth provider: ${provider}` });
         }
 
+        // The Android app sends its current device and reads the one to use from here, not from `user`.
+        // It only moves to an account whose email its owner has confirmed: a verify_token that is
+        // still there means the account was made with an email nobody has confirmed since.
+        const answer = async (account, body) => {
+            const { device_id: id, device_secret: secret } = account;
+            const move = provider !== 'apple' && deviceId && (deviceId === id || !account.verify_token)
+                && await canLeaveDevice(deviceId, deviceSecret);
+            // Last, because the secret may have been rotated meanwhile.
+            return res.json(move && isCurrentSecret(id, secret) ? { ...body, deviceId: id, deviceSecret: secret } : body);
+        };
+
         // Step 1: Lookup by provider ID
         const byProvider = await pool.query(
             `SELECT * FROM user_accounts WHERE ${providerCol} = $1`,
@@ -1390,7 +1401,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             audit('info', 'auth', `OAuth login (${provider})`, { userId: user.id, deviceId: user.device_id, ipAddress: req?.ip, action: 'oauth_login', resource: 'session', result: 'success', metadata: { provider } });
             const token = signToken(user);
             setSessionCookie(res, token);
-            return res.json({
+            return answer(user, {
                 success: true,
                 authToken: token,
                 user: {
@@ -1425,7 +1436,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                 getOrCreateDevice(user.device_id, user.device_secret);
                 const token = signToken(user);
                 setSessionCookie(res, token);
-                return res.json({
+                return answer(user, {
                     success: true,
                     authToken: token,
                     user: {
@@ -1472,7 +1483,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
                     getOrCreateDevice(user.device_id, user.device_secret);
                     const token = signToken(user);
                     setSessionCookie(res, token);
-                    return res.json({
+                    return answer(user, {
                         success: true,
                         authToken: token,
                         user: {
@@ -1513,7 +1524,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
 
         console.log(`[Auth] OAuth ${provider} new account created: ${email || providerId}, device ${newUser.device_id}`);
 
-        return res.json({
+        return answer(newUser, {
             success: true,
             authToken: token,
             user: {
@@ -1729,7 +1740,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
         try {
             // authorizationCode is received but unused in P1 — reserved for future server-to-server
             // token exchange (refresh token flow) per Apple docs
-            const { identityToken, fullName, email: emailHint, deviceId, deviceSecret } = req.body;
+            const { identityToken, fullName, deviceId, deviceSecret } = req.body;
             if (!identityToken) {
                 return res.status(400).json({ success: false, error: 'identityToken required' });
             }
@@ -1779,7 +1790,7 @@ module.exports = function(devices, getOrCreateDevice, serverLog) {
             // verified.sub is the Apple user ID (stable per team+app)
             // verified.email may be absent on second+ sign-in (only sent first time)
             const appleId = verified.sub;
-            const verifiedEmail = verified.email || emailHint || null;
+            const verifiedEmail = verified.email || null;
             const isPrivateRelay = verifiedEmail && verifiedEmail.endsWith('@privaterelay.appleid.com');
             const displayName = fullName
                 ? [fullName.givenName, fullName.familyName].filter(Boolean).join(' ') || null
