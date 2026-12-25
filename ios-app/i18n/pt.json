@@ -302,9 +302,9 @@
     "thinking": "Pensando...",
     "clear_history": "Limpar histórico",
     "clear_confirm": "Limpar histórico do chat com o assistente de IA?",
-    "failed": "Sorry, I could not get an answer. Please try again.",
-    "timeout": "This is taking longer than usual. Please try again later.",
-    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
+    "failed": "Desculpe, não consegui obter uma resposta. Tente novamente.",
+    "timeout": "Isso está demorando mais que o normal. Tente novamente mais tarde.",
+    "rate_limited": "Muitas perguntas. Aguarde {{seconds}} segundos e tente novamente."
   },
   "official_borrow": {
     "title": "Bots oficiais",

@@ -302,9 +302,9 @@
     "thinking": "Pensando...",
     "clear_history": "Cancella cronologia",
     "clear_confirm": "Cancellare la cronologia della chat con l'assistente IA?",
-    "failed": "Sorry, I could not get an answer. Please try again.",
-    "timeout": "This is taking longer than usual. Please try again later.",
-    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
+    "failed": "Mi dispiace, non sono riuscito a ottenere una risposta. Riprova.",
+    "timeout": "Ci sta mettendo più del solito. Riprova più tardi.",
+    "rate_limited": "Troppe domande. Attendi {{seconds}} secondi e riprova."
   },
   "official_borrow": {
     "title": "Bot ufficiali",

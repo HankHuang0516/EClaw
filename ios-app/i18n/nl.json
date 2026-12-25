@@ -302,9 +302,9 @@
     "thinking": "Denken...",
     "clear_history": "Geschiedenis wissen",
     "clear_confirm": "Chatgeschiedenis met AI-assistent wissen?",
-    "failed": "Sorry, I could not get an answer. Please try again.",
-    "timeout": "This is taking longer than usual. Please try again later.",
-    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
+    "failed": "Sorry, ik kon geen antwoord krijgen. Probeer het opnieuw.",
+    "timeout": "Dit duurt langer dan normaal. Probeer het later opnieuw.",
+    "rate_limited": "Te veel vragen. Wacht {{seconds}} seconden en probeer het opnieuw."
   },
   "official_borrow": {
     "title": "Officiële bots",

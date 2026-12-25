@@ -364,9 +364,9 @@
     "thinking": "Sedang berpikir...",
     "clear_history": "Hapus Riwayat",
     "clear_confirm": "Hapus riwayat obrolan dengan asisten AI?",
-    "failed": "Sorry, I could not get an answer. Please try again.",
-    "timeout": "This is taking longer than usual. Please try again later.",
-    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
+    "failed": "Maaf, saya tidak bisa mendapatkan jawaban. Silakan coba lagi.",
+    "timeout": "Ini memakan waktu lebih lama dari biasanya. Silakan coba lagi nanti.",
+    "rate_limited": "Terlalu banyak pertanyaan. Tunggu {{seconds}} detik dan coba lagi."
   },
   "official_borrow": {
     "title": "Bot Resmi",

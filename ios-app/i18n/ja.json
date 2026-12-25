@@ -366,9 +366,9 @@
     "thinking": "考え中...",
     "clear_history": "履歴をクリア",
     "clear_confirm": "AI アシスタントとのチャット履歴をクリアしますか？",
-    "failed": "Sorry, I could not get an answer. Please try again.",
-    "timeout": "This is taking longer than usual. Please try again later.",
-    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
+    "failed": "すみません、回答を取得できませんでした。もう一度お試しください。",
+    "timeout": "いつもより時間がかかっています。後でもう一度お試しください。",
+    "rate_limited": "質問が多すぎます。{{seconds}}秒待ってからもう一度お試しください。"
   },
   "official_borrow": {
     "title": "公式ボット",

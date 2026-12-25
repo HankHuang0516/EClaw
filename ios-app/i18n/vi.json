@@ -364,9 +364,9 @@
     "thinking": "Đang suy nghĩ...",
     "clear_history": "Xóa lịch sử",
     "clear_confirm": "Xóa lịch sử trò chuyện với trợ lý AI?",
-    "failed": "Sorry, I could not get an answer. Please try again.",
-    "timeout": "This is taking longer than usual. Please try again later.",
-    "rate_limited": "Too many questions. Please wait {{seconds}} seconds and try again."
+    "failed": "Xin lỗi, tôi không nhận được câu trả lời. Vui lòng thử lại.",
+    "timeout": "Việc này lâu hơn bình thường. Vui lòng thử lại sau.",
+    "rate_limited": "Quá nhiều câu hỏi. Vui lòng đợi {{seconds}} giây và thử lại."
   },
   "official_borrow": {
     "title": "Bot chính thức",
