@@ -1,7 +1,7 @@
 {
  "voice": "teacher-model-mac",
  "note": "老師模型配音，由 Mac 錄製；text 是實際念的字，sha256 是音檔指紋前 16 碼。",
- "count": 567,
+ "count": 687,
  "lines": [
   {
    "id": "welcome",
@@ -3404,6 +3404,726 @@
    "text": "答案是九十八。",
    "file": "voice/sum-98.mp3",
    "sha256": "1ee826adab71e6db"
+  },
+  {
+   "id": "op-add",
+   "text": "加法，湊十。把圓點拖進十格框，湊滿十。",
+   "file": "voice/op-add.mp3",
+   "sha256": "07dbf2c27d244aa9"
+  },
+  {
+   "id": "op-sub",
+   "text": "減法，破十。先拆出十，再點走圓點。",
+   "file": "voice/op-sub.mp3",
+   "sha256": "6b9c0e10197ecaa4"
+  },
+  {
+   "id": "sub-level1",
+   "text": "一年級，二十以內的破十減法。",
+   "file": "voice/sub-level1.mp3",
+   "sha256": "9e630685e1fec536"
+  },
+  {
+   "id": "sub-level2",
+   "text": "二年級，兩位數減一位數，不夠減要拆十。",
+   "file": "voice/sub-level2.mp3",
+   "sha256": "032da25326ecee7a"
+  },
+  {
+   "id": "sub-ask",
+   "text": "剩下多少？選一個答案。",
+   "file": "voice/sub-ask.mp3",
+   "sha256": "0f0e747ce9c53d82"
+  },
+  {
+   "id": "sub-wrong",
+   "text": "差一點，看看剩下的十位和個位，再選一次。",
+   "file": "voice/sub-wrong.mp3",
+   "sha256": "f68e3014591ade2b"
+  },
+  {
+   "id": "sub-hint",
+   "text": "看看十格框，還要拿走幾個？",
+   "file": "voice/sub-hint.mp3",
+   "sha256": "9f71adadae3addfe"
+  },
+  {
+   "id": "sub-need-1",
+   "text": "還要拿走一個。",
+   "file": "voice/sub-need-1.mp3",
+   "sha256": "308c68e259eb70e1"
+  },
+  {
+   "id": "sub-need-2",
+   "text": "還要拿走兩個。",
+   "file": "voice/sub-need-2.mp3",
+   "sha256": "0cca1a9fb10bd934"
+  },
+  {
+   "id": "sub-need-3",
+   "text": "還要拿走三個。",
+   "file": "voice/sub-need-3.mp3",
+   "sha256": "d3feee3fd16ac8ec"
+  },
+  {
+   "id": "sub-need-4",
+   "text": "還要拿走四個。",
+   "file": "voice/sub-need-4.mp3",
+   "sha256": "3dea519599d2fd43"
+  },
+  {
+   "id": "sub-need-5",
+   "text": "還要拿走五個。",
+   "file": "voice/sub-need-5.mp3",
+   "sha256": "452fca25243cba05"
+  },
+  {
+   "id": "sub-need-6",
+   "text": "還要拿走六個。",
+   "file": "voice/sub-need-6.mp3",
+   "sha256": "80affc24049b4ae9"
+  },
+  {
+   "id": "sub-need-7",
+   "text": "還要拿走七個。",
+   "file": "voice/sub-need-7.mp3",
+   "sha256": "8668f4c279cad1cd"
+  },
+  {
+   "id": "sub-need-8",
+   "text": "還要拿走八個。",
+   "file": "voice/sub-need-8.mp3",
+   "sha256": "a12a92cc09b95eef"
+  },
+  {
+   "id": "sub-done-2",
+   "text": "拿完了！十減二，剩下八。",
+   "file": "voice/sub-done-2.mp3",
+   "sha256": "872b255e2fa5602a"
+  },
+  {
+   "id": "sub-done-3",
+   "text": "拿完了！十減三，剩下七。",
+   "file": "voice/sub-done-3.mp3",
+   "sha256": "71f134a5f32e3245"
+  },
+  {
+   "id": "sub-done-4",
+   "text": "拿完了！十減四，剩下六。",
+   "file": "voice/sub-done-4.mp3",
+   "sha256": "163b49fa3cb7869c"
+  },
+  {
+   "id": "sub-done-5",
+   "text": "拿完了！十減五，剩下五。",
+   "file": "voice/sub-done-5.mp3",
+   "sha256": "689d6f89e4747ec7"
+  },
+  {
+   "id": "sub-done-6",
+   "text": "拿完了！十減六，剩下四。",
+   "file": "voice/sub-done-6.mp3",
+   "sha256": "5ba81a8cbb27e96a"
+  },
+  {
+   "id": "sub-done-7",
+   "text": "拿完了！十減七，剩下三。",
+   "file": "voice/sub-done-7.mp3",
+   "sha256": "1cb39b9e37134085"
+  },
+  {
+   "id": "sub-done-8",
+   "text": "拿完了！十減八，剩下二。",
+   "file": "voice/sub-done-8.mp3",
+   "sha256": "9610d65a61eaf24e"
+  },
+  {
+   "id": "sub-done-9",
+   "text": "拿完了！十減九，剩下一。",
+   "file": "voice/sub-done-9.mp3",
+   "sha256": "7a4d015cbde595a5"
+  },
+  {
+   "id": "sub-q-11-2",
+   "text": "十一減二，等於多少？",
+   "file": "voice/sub-q-11-2.mp3",
+   "sha256": "626880ea8157b54b"
+  },
+  {
+   "id": "sub-q-11-3",
+   "text": "十一減三，等於多少？",
+   "file": "voice/sub-q-11-3.mp3",
+   "sha256": "cb918eaebb421d7a"
+  },
+  {
+   "id": "sub-q-11-4",
+   "text": "十一減四，等於多少？",
+   "file": "voice/sub-q-11-4.mp3",
+   "sha256": "009798f333a06357"
+  },
+  {
+   "id": "sub-q-11-5",
+   "text": "十一減五，等於多少？",
+   "file": "voice/sub-q-11-5.mp3",
+   "sha256": "9556359110f3f3f2"
+  },
+  {
+   "id": "sub-q-11-6",
+   "text": "十一減六，等於多少？",
+   "file": "voice/sub-q-11-6.mp3",
+   "sha256": "890be958e9a7d933"
+  },
+  {
+   "id": "sub-q-11-7",
+   "text": "十一減七，等於多少？",
+   "file": "voice/sub-q-11-7.mp3",
+   "sha256": "4ad2323c43c926a2"
+  },
+  {
+   "id": "sub-q-11-8",
+   "text": "十一減八，等於多少？",
+   "file": "voice/sub-q-11-8.mp3",
+   "sha256": "09474d8f10e20bf0"
+  },
+  {
+   "id": "sub-q-11-9",
+   "text": "十一減九，等於多少？",
+   "file": "voice/sub-q-11-9.mp3",
+   "sha256": "c52ff1d74cab8277"
+  },
+  {
+   "id": "sub-q-12-3",
+   "text": "十二減三，等於多少？",
+   "file": "voice/sub-q-12-3.mp3",
+   "sha256": "77bec4592a185e97"
+  },
+  {
+   "id": "sub-q-12-4",
+   "text": "十二減四，等於多少？",
+   "file": "voice/sub-q-12-4.mp3",
+   "sha256": "d3ae69dde8fba49f"
+  },
+  {
+   "id": "sub-q-12-5",
+   "text": "十二減五，等於多少？",
+   "file": "voice/sub-q-12-5.mp3",
+   "sha256": "c7f02178d6b22fe0"
+  },
+  {
+   "id": "sub-q-12-6",
+   "text": "十二減六，等於多少？",
+   "file": "voice/sub-q-12-6.mp3",
+   "sha256": "450788d767b14108"
+  },
+  {
+   "id": "sub-q-12-7",
+   "text": "十二減七，等於多少？",
+   "file": "voice/sub-q-12-7.mp3",
+   "sha256": "8088ddfbbb67dcaa"
+  },
+  {
+   "id": "sub-q-12-8",
+   "text": "十二減八，等於多少？",
+   "file": "voice/sub-q-12-8.mp3",
+   "sha256": "c1e794dacdf9b538"
+  },
+  {
+   "id": "sub-q-12-9",
+   "text": "十二減九，等於多少？",
+   "file": "voice/sub-q-12-9.mp3",
+   "sha256": "e52ead9701d7265c"
+  },
+  {
+   "id": "sub-q-13-4",
+   "text": "十三減四，等於多少？",
+   "file": "voice/sub-q-13-4.mp3",
+   "sha256": "81969b0cb723d252"
+  },
+  {
+   "id": "sub-q-13-5",
+   "text": "十三減五，等於多少？",
+   "file": "voice/sub-q-13-5.mp3",
+   "sha256": "215a5acb5b1974dc"
+  },
+  {
+   "id": "sub-q-13-6",
+   "text": "十三減六，等於多少？",
+   "file": "voice/sub-q-13-6.mp3",
+   "sha256": "54726427f5a092c8"
+  },
+  {
+   "id": "sub-q-13-7",
+   "text": "十三減七，等於多少？",
+   "file": "voice/sub-q-13-7.mp3",
+   "sha256": "9546b30fdd11dafb"
+  },
+  {
+   "id": "sub-q-13-9",
+   "text": "十三減九，等於多少？",
+   "file": "voice/sub-q-13-9.mp3",
+   "sha256": "89849675098c4108"
+  },
+  {
+   "id": "sub-q-14-5",
+   "text": "十四減五，等於多少？",
+   "file": "voice/sub-q-14-5.mp3",
+   "sha256": "fbf466a7f8919ba1"
+  },
+  {
+   "id": "sub-q-14-6",
+   "text": "十四減六，等於多少？",
+   "file": "voice/sub-q-14-6.mp3",
+   "sha256": "b41bcddd9ef5e64c"
+  },
+  {
+   "id": "sub-q-14-7",
+   "text": "十四減七，等於多少？",
+   "file": "voice/sub-q-14-7.mp3",
+   "sha256": "33df018d75349627"
+  },
+  {
+   "id": "sub-q-14-8",
+   "text": "十四減八，等於多少？",
+   "file": "voice/sub-q-14-8.mp3",
+   "sha256": "38c19eace32b6290"
+  },
+  {
+   "id": "sub-q-14-9",
+   "text": "十四減九，等於多少？",
+   "file": "voice/sub-q-14-9.mp3",
+   "sha256": "cb1ed12176ef9953"
+  },
+  {
+   "id": "sub-q-15-6",
+   "text": "十五減六，等於多少？",
+   "file": "voice/sub-q-15-6.mp3",
+   "sha256": "4c83cdedc4078ebc"
+  },
+  {
+   "id": "sub-q-15-7",
+   "text": "十五減七，等於多少？",
+   "file": "voice/sub-q-15-7.mp3",
+   "sha256": "184bae79b42d1dd8"
+  },
+  {
+   "id": "sub-q-15-8",
+   "text": "十五減八，等於多少？",
+   "file": "voice/sub-q-15-8.mp3",
+   "sha256": "9a9e5bfac53fb099"
+  },
+  {
+   "id": "sub-q-15-9",
+   "text": "十五減九，等於多少？",
+   "file": "voice/sub-q-15-9.mp3",
+   "sha256": "47cb4fb02645946d"
+  },
+  {
+   "id": "sub-q-16-7",
+   "text": "十六減七，等於多少？",
+   "file": "voice/sub-q-16-7.mp3",
+   "sha256": "1e70aacda575c82a"
+  },
+  {
+   "id": "sub-q-16-8",
+   "text": "十六減八，等於多少？",
+   "file": "voice/sub-q-16-8.mp3",
+   "sha256": "51593610a27165ac"
+  },
+  {
+   "id": "sub-q-16-9",
+   "text": "十六減九，等於多少？",
+   "file": "voice/sub-q-16-9.mp3",
+   "sha256": "efbc6bb4ff0f9610"
+  },
+  {
+   "id": "sub-q-17-8",
+   "text": "十七減八，等於多少？",
+   "file": "voice/sub-q-17-8.mp3",
+   "sha256": "7873fa52163126f1"
+  },
+  {
+   "id": "sub-q-17-9",
+   "text": "十七減九，等於多少？",
+   "file": "voice/sub-q-17-9.mp3",
+   "sha256": "f9a923ec1cff35a0"
+  },
+  {
+   "id": "sub-q-18-9",
+   "text": "十八減九，等於多少？",
+   "file": "voice/sub-q-18-9.mp3",
+   "sha256": "9d2a905336b6adf3"
+  },
+  {
+   "id": "sub-q-21-4",
+   "text": "二十一減四，等於多少？",
+   "file": "voice/sub-q-21-4.mp3",
+   "sha256": "3082ad39820d3367"
+  },
+  {
+   "id": "sub-q-32-5",
+   "text": "三十二減五，等於多少？",
+   "file": "voice/sub-q-32-5.mp3",
+   "sha256": "2bd526db872a86b8"
+  },
+  {
+   "id": "sub-q-43-9",
+   "text": "四十三減九，等於多少？",
+   "file": "voice/sub-q-43-9.mp3",
+   "sha256": "8487339e6a08cd89"
+  },
+  {
+   "id": "sub-q-44-7",
+   "text": "四十四減七，等於多少？",
+   "file": "voice/sub-q-44-7.mp3",
+   "sha256": "cc77d77f993be69f"
+  },
+  {
+   "id": "sub-q-57-8",
+   "text": "五十七減八，等於多少？",
+   "file": "voice/sub-q-57-8.mp3",
+   "sha256": "3f3b49b2435642c9"
+  },
+  {
+   "id": "sub-q-71-7",
+   "text": "七十一減七，等於多少？",
+   "file": "voice/sub-q-71-7.mp3",
+   "sha256": "bc3b84eb77ee5a77"
+  },
+  {
+   "id": "sub-q-74-9",
+   "text": "七十四減九，等於多少？",
+   "file": "voice/sub-q-74-9.mp3",
+   "sha256": "50fa6c71144e36f3"
+  },
+  {
+   "id": "sub-q-85-6",
+   "text": "八十五減六，等於多少？",
+   "file": "voice/sub-q-85-6.mp3",
+   "sha256": "902811c7e887e1b6"
+  },
+  {
+   "id": "sub-q-96-7",
+   "text": "九十六減七，等於多少？",
+   "file": "voice/sub-q-96-7.mp3",
+   "sha256": "1b6879c6158629cd"
+  },
+  {
+   "id": "sub-split-11-2",
+   "text": "十一減二，先拆出十，從十裡拿走二，再加一。",
+   "file": "voice/sub-split-11-2.mp3",
+   "sha256": "b687f2bb0a887c22"
+  },
+  {
+   "id": "sub-split-11-3",
+   "text": "十一減三，先拆出十，從十裡拿走三，再加一。",
+   "file": "voice/sub-split-11-3.mp3",
+   "sha256": "81274992d418240c"
+  },
+  {
+   "id": "sub-split-11-4",
+   "text": "十一減四，先拆出十，從十裡拿走四，再加一。",
+   "file": "voice/sub-split-11-4.mp3",
+   "sha256": "6fba6208c70bf1b8"
+  },
+  {
+   "id": "sub-split-11-5",
+   "text": "十一減五，先拆出十，從十裡拿走五，再加一。",
+   "file": "voice/sub-split-11-5.mp3",
+   "sha256": "9efbfee161eeeaec"
+  },
+  {
+   "id": "sub-split-11-6",
+   "text": "十一減六，先拆出十，從十裡拿走六，再加一。",
+   "file": "voice/sub-split-11-6.mp3",
+   "sha256": "f351935ad9a12c54"
+  },
+  {
+   "id": "sub-split-11-7",
+   "text": "十一減七，先拆出十，從十裡拿走七，再加一。",
+   "file": "voice/sub-split-11-7.mp3",
+   "sha256": "dc68f958cd7e0cad"
+  },
+  {
+   "id": "sub-split-11-8",
+   "text": "十一減八，先拆出十，從十裡拿走八，再加一。",
+   "file": "voice/sub-split-11-8.mp3",
+   "sha256": "570f76d15b9f4f67"
+  },
+  {
+   "id": "sub-split-11-9",
+   "text": "十一減九，先拆出十，從十裡拿走九，再加一。",
+   "file": "voice/sub-split-11-9.mp3",
+   "sha256": "f5dd26f340f8946a"
+  },
+  {
+   "id": "sub-split-12-3",
+   "text": "十二減三，先拆出十，從十裡拿走三，再加二。",
+   "file": "voice/sub-split-12-3.mp3",
+   "sha256": "6cc1473c1128de26"
+  },
+  {
+   "id": "sub-split-12-4",
+   "text": "十二減四，先拆出十，從十裡拿走四，再加二。",
+   "file": "voice/sub-split-12-4.mp3",
+   "sha256": "a160afa67fd97e1b"
+  },
+  {
+   "id": "sub-split-12-5",
+   "text": "十二減五，先拆出十，從十裡拿走五，再加二。",
+   "file": "voice/sub-split-12-5.mp3",
+   "sha256": "f0b78384e40fc99f"
+  },
+  {
+   "id": "sub-split-12-6",
+   "text": "十二減六，先拆出十，從十裡拿走六，再加二。",
+   "file": "voice/sub-split-12-6.mp3",
+   "sha256": "47c4934564c21c9f"
+  },
+  {
+   "id": "sub-split-12-7",
+   "text": "十二減七，先拆出十，從十裡拿走七，再加二。",
+   "file": "voice/sub-split-12-7.mp3",
+   "sha256": "518236cfb73917ff"
+  },
+  {
+   "id": "sub-split-12-8",
+   "text": "十二減八，先拆出十，從十裡拿走八，再加二。",
+   "file": "voice/sub-split-12-8.mp3",
+   "sha256": "7f637969e0769618"
+  },
+  {
+   "id": "sub-split-12-9",
+   "text": "十二減九，先拆出十，從十裡拿走九，再加二。",
+   "file": "voice/sub-split-12-9.mp3",
+   "sha256": "494ca6a467007303"
+  },
+  {
+   "id": "sub-split-13-4",
+   "text": "十三減四，先拆出十，從十裡拿走四，再加三。",
+   "file": "voice/sub-split-13-4.mp3",
+   "sha256": "976c3c62a538cf89"
+  },
+  {
+   "id": "sub-split-13-5",
+   "text": "十三減五，先拆出十，從十裡拿走五，再加三。",
+   "file": "voice/sub-split-13-5.mp3",
+   "sha256": "2a3a1a681741de2e"
+  },
+  {
+   "id": "sub-split-13-6",
+   "text": "十三減六，先拆出十，從十裡拿走六，再加三。",
+   "file": "voice/sub-split-13-6.mp3",
+   "sha256": "4e5b93e6f606357d"
+  },
+  {
+   "id": "sub-split-13-7",
+   "text": "十三減七，先拆出十，從十裡拿走七，再加三。",
+   "file": "voice/sub-split-13-7.mp3",
+   "sha256": "b7c896714a25ba00"
+  },
+  {
+   "id": "sub-split-13-9",
+   "text": "十三減九，先拆出十，從十裡拿走九，再加三。",
+   "file": "voice/sub-split-13-9.mp3",
+   "sha256": "065c1a0d1e5aa8c4"
+  },
+  {
+   "id": "sub-split-14-5",
+   "text": "十四減五，先拆出十，從十裡拿走五，再加四。",
+   "file": "voice/sub-split-14-5.mp3",
+   "sha256": "bfb75e985fa0d489"
+  },
+  {
+   "id": "sub-split-14-6",
+   "text": "十四減六，先拆出十，從十裡拿走六，再加四。",
+   "file": "voice/sub-split-14-6.mp3",
+   "sha256": "4cfc949ed32e488a"
+  },
+  {
+   "id": "sub-split-14-7",
+   "text": "十四減七，先拆出十，從十裡拿走七，再加四。",
+   "file": "voice/sub-split-14-7.mp3",
+   "sha256": "3171cc20a0b545ec"
+  },
+  {
+   "id": "sub-split-14-8",
+   "text": "十四減八，先拆出十，從十裡拿走八，再加四。",
+   "file": "voice/sub-split-14-8.mp3",
+   "sha256": "765bdbac4d14b86e"
+  },
+  {
+   "id": "sub-split-14-9",
+   "text": "十四減九，先拆出十，從十裡拿走九，再加四。",
+   "file": "voice/sub-split-14-9.mp3",
+   "sha256": "a4bd70419ec2cd5b"
+  },
+  {
+   "id": "sub-split-15-6",
+   "text": "十五減六，先拆出十，從十裡拿走六，再加五。",
+   "file": "voice/sub-split-15-6.mp3",
+   "sha256": "3f5367b1da41a493"
+  },
+  {
+   "id": "sub-split-15-7",
+   "text": "十五減七，先拆出十，從十裡拿走七，再加五。",
+   "file": "voice/sub-split-15-7.mp3",
+   "sha256": "97b0400087b469d8"
+  },
+  {
+   "id": "sub-split-15-8",
+   "text": "十五減八，先拆出十，從十裡拿走八，再加五。",
+   "file": "voice/sub-split-15-8.mp3",
+   "sha256": "ecc8c80cfba74813"
+  },
+  {
+   "id": "sub-split-15-9",
+   "text": "十五減九，先拆出十，從十裡拿走九，再加五。",
+   "file": "voice/sub-split-15-9.mp3",
+   "sha256": "62a15f69617bf927"
+  },
+  {
+   "id": "sub-split-16-7",
+   "text": "十六減七，先拆出十，從十裡拿走七，再加六。",
+   "file": "voice/sub-split-16-7.mp3",
+   "sha256": "03f850f79f4281a4"
+  },
+  {
+   "id": "sub-split-16-8",
+   "text": "十六減八，先拆出十，從十裡拿走八，再加六。",
+   "file": "voice/sub-split-16-8.mp3",
+   "sha256": "02fe2429e1c70964"
+  },
+  {
+   "id": "sub-split-16-9",
+   "text": "十六減九，先拆出十，從十裡拿走九，再加六。",
+   "file": "voice/sub-split-16-9.mp3",
+   "sha256": "153f0bf211cfd966"
+  },
+  {
+   "id": "sub-split-17-8",
+   "text": "十七減八，先拆出十，從十裡拿走八，再加七。",
+   "file": "voice/sub-split-17-8.mp3",
+   "sha256": "75df5c0fb8324759"
+  },
+  {
+   "id": "sub-split-17-9",
+   "text": "十七減九，先拆出十，從十裡拿走九，再加七。",
+   "file": "voice/sub-split-17-9.mp3",
+   "sha256": "4079eaeaca0d3deb"
+  },
+  {
+   "id": "sub-split-18-9",
+   "text": "十八減九，先拆出十，從十裡拿走九，再加八。",
+   "file": "voice/sub-split-18-9.mp3",
+   "sha256": "d0b158bd6abe3d6b"
+  },
+  {
+   "id": "sub-sum-2",
+   "text": "答案是二。",
+   "file": "voice/sub-sum-2.mp3",
+   "sha256": "4e134603c08bd620"
+  },
+  {
+   "id": "sub-sum-3",
+   "text": "答案是三。",
+   "file": "voice/sub-sum-3.mp3",
+   "sha256": "5814701483c562d9"
+  },
+  {
+   "id": "sub-sum-4",
+   "text": "答案是四。",
+   "file": "voice/sub-sum-4.mp3",
+   "sha256": "c42b664398d58e8b"
+  },
+  {
+   "id": "sub-sum-5",
+   "text": "答案是五。",
+   "file": "voice/sub-sum-5.mp3",
+   "sha256": "190e847b12616c77"
+  },
+  {
+   "id": "sub-sum-6",
+   "text": "答案是六。",
+   "file": "voice/sub-sum-6.mp3",
+   "sha256": "18a420d49c124484"
+  },
+  {
+   "id": "sub-sum-7",
+   "text": "答案是七。",
+   "file": "voice/sub-sum-7.mp3",
+   "sha256": "cd1cc6c400752943"
+  },
+  {
+   "id": "sub-sum-8",
+   "text": "答案是八。",
+   "file": "voice/sub-sum-8.mp3",
+   "sha256": "eda721fe2a9668f9"
+  },
+  {
+   "id": "sub-sum-9",
+   "text": "答案是九。",
+   "file": "voice/sub-sum-9.mp3",
+   "sha256": "9027af76afdaad3f"
+  },
+  {
+   "id": "sub-sum-19",
+   "text": "答案是十九。",
+   "file": "voice/sub-sum-19.mp3",
+   "sha256": "a2110a4c73ccbf17"
+  },
+  {
+   "id": "sub-sum-29",
+   "text": "答案是二十九。",
+   "file": "voice/sub-sum-29.mp3",
+   "sha256": "08b4b1c58d352ce8"
+  },
+  {
+   "id": "sub-sum-39",
+   "text": "答案是三十九。",
+   "file": "voice/sub-sum-39.mp3",
+   "sha256": "7ba6e422c0ac3a50"
+  },
+  {
+   "id": "sub-sum-49",
+   "text": "答案是四十九。",
+   "file": "voice/sub-sum-49.mp3",
+   "sha256": "2e22dc0c7fa40318"
+  },
+  {
+   "id": "sub-sum-59",
+   "text": "答案是五十九。",
+   "file": "voice/sub-sum-59.mp3",
+   "sha256": "790a05de87a51b5d"
+  },
+  {
+   "id": "sub-sum-69",
+   "text": "答案是六十九。",
+   "file": "voice/sub-sum-69.mp3",
+   "sha256": "cfb9266b6baef170"
+  },
+  {
+   "id": "sub-sum-79",
+   "text": "答案是七十九。",
+   "file": "voice/sub-sum-79.mp3",
+   "sha256": "97632b7d6dddaa38"
+  },
+  {
+   "id": "sub-sum-89",
+   "text": "答案是八十九。",
+   "file": "voice/sub-sum-89.mp3",
+   "sha256": "ee699cee665f65ca"
+  },
+  {
+   "id": "sub-q-13-8",
+   "text": "十三減八，等於多少？",
+   "file": "voice/sub-q-13-8.mp3",
+   "sha256": "8d8d69a25ce417d5"
+  },
+  {
+   "id": "sub-split-13-8",
+   "text": "十三減八，先拆出十，從十裡拿走八，再加三。",
+   "file": "voice/sub-split-13-8.mp3",
+   "sha256": "21bae55a656e389d"
   }
  ]
 }

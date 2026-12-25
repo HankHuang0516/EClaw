@@ -122,7 +122,9 @@ describe('ten-lab #912', () => {
     // every fixed line id is actually played somewhere
     const m = JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8'));
     for (const l of m.lines) {
-      if (/^(q|split|sum)-/.test(l.id)) continue;
+      if (/^(sub-)?(q|split|sum)-/.test(l.id)) continue;
+      if (/^sub-need-\d$/.test(l.id)) { expect(js).toContain('sub-need-${need-placed}'); continue; }
+      if (/^sub-done-\d$/.test(l.id)) { expect(js).toContain('sub-done-${b}'); continue; }
       if (/^need-\d$/.test(l.id)) { expect(js).toContain('need-${need-placed}'); continue; }
       if (/^stars\d$/.test(l.id)) { expect(js).toContain("'stars'+st"); continue; }
       expect(js).toContain(`'${l.id}'`);
@@ -432,7 +434,7 @@ describe('ten-lab 返回與進度', () => {
   });
   test('#1072 Mac: 324 題逐題「10−b＋畫面上寫的再加幾」＝答案（公式卡＋提示泡泡＋配音清單）', () => {
     const cn = n => n < 10 ? '一二三四五六七八九'[n - 1] : (n < 20 ? '十' : '一二三四五六七八九'[Math.floor(n / 10) - 1] + '十') + (n % 10 ? '一二三四五六七八九'[n % 10 - 1] : '');
-    const voice = new Map(JSON.parse(fs.readFileSync(path.join(dir, 'voice-missing-subtraction.json'), 'utf8')).lines.map(l => [l.id, l.text]));
+    const voice = new Map(['voice-missing-subtraction.json', 'lines.json'].flatMap(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).lines.map(l => [l.id, l.text])));
     let checked = 0;
     for (const level of [1, 2]) for (const { a, b } of questionPool(level, 'sub')) {
       const cur = { mode: 'round', level, op: 'sub', round: [{ a, b }], idx: 0, placed: 0, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0 };
@@ -450,7 +452,7 @@ describe('ten-lab 返回與進度', () => {
     expect(code).not.toContain('拿走完了');
   });
   test('換了程式就要換版本字串，手機才不會留著舊檔', () => {
-    expect(html).toContain('ten-lab.js?v=1226b"'); expect(html).toContain('ten-lab.css?v=1226b"');
+    expect(html).toContain('ten-lab.js?v=1226c"'); expect(html).toContain('ten-lab.css?v=1226b"');
   });
 });
 
@@ -483,10 +485,13 @@ describe('ten-lab #1072 減法破十', () => {
       }
     }
   });
-  test('減法缺錄音清單全數列出交 Mac，檔案還沒上、不用裝置語音', () => {
+  test('減法每一句不是已經錄好、就是在缺錄音清單裡，不用裝置語音', () => {
     const m = JSON.parse(fs.readFileSync(path.join(dir, 'voice-missing-subtraction.json'), 'utf8'));
-    const ids = new Set(m.lines.map(l => l.id));
-    expect(m.count).toBe(m.lines.length); expect(ids.size).toBe(m.lines.length);
+    const missing = new Set(m.lines.map(l => l.id));
+    const done = new Set(JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8')).lines.map(l => l.id));
+    expect([...missing].filter(id => done.has(id))).toEqual([]);
+    const ids = new Set([...missing, ...done]);
+    expect(m.count).toBe(m.lines.length); expect(missing.size).toBe(m.lines.length);
     for (const id of ['op-add', 'op-sub', 'sub-level1', 'sub-level2', 'sub-ask', 'sub-wrong', 'sub-hint']) expect(ids.has(id)).toBe(true);
     for (let n = 1; n <= 8; n++) expect(ids.has(`sub-need-${n}`)).toBe(true);
     for (let b = 2; b <= 9; b++) expect(ids.has(`sub-done-${b}`)).toBe(true);
@@ -500,6 +505,18 @@ describe('ten-lab #1072 減法破十', () => {
     const js = fs.readFileSync(path.join(dir, 'ten-lab.js'), 'utf8');
     expect(js).not.toMatch(/speechSynthesis/);
     expect(js).toContain('先拆出 10，點走');
+  });
+  test('減法老師念的每一句，數字算得回答案', () => {
+    const V = '一二三四五六七八九', val = t => { t = t.replace('兩', '二'); const k = t.indexOf('十'); return k < 0 ? V.indexOf(t) + 1 : (k ? V.indexOf(t[0]) + 1 : 1) * 10 + (t.length > k + 1 ? V.indexOf(t[k + 1]) + 1 : 0); };
+    const lines = JSON.parse(fs.readFileSync(path.join(dir, 'lines.json'), 'utf8')).lines.filter(l => l.id.startsWith('sub-'));
+    for (const { id, text } of lines) {
+      const [, kind, a, b] = id.match(/^sub-([a-z]+)-?(\d+)?-?(\d+)?$/), n = (text.match(/[一二兩三四五六七八九十]+/g) || []).map(val);
+      if (kind === 'q') expect([id, ...n]).toEqual([id, +a, +b]);
+      if (kind === 'split') { expect([id, ...n.slice(0, 5)]).toEqual([id, +a, +b, 10, 10, +b]); expect([id, 10 - b + n[5]]).toEqual([id, a - b]); }
+      if (kind === 'sum') expect([id, ...n]).toEqual([id, +a]);
+      if (kind === 'need') expect(text).toBe(`還要拿走${'一兩三四五六七八'[a - 1]}個。`);
+      if (kind === 'done') expect([id, ...n]).toEqual([id, 10, +a, 10 - a]);
+    }
   });
   test('存檔：減法半輪可接、舊加法存檔照舊、壞的 op 不接', () => {
     const ok = { mode: 'round', level: 1, op: 'sub', round: [{ a: 13, b: 5 }], idx: 0, placed: 2, hints: 0, solved: 0, right: 0, retry: 0, coach: 0, used: 0, choices: [], wrong: [], answered: false, left: 0 };
