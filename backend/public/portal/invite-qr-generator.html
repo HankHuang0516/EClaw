@@ -164,6 +164,32 @@
     <script src="shared/qrcode-generator.js"></script>
 
     <script>
+        // Headings added for #1033; helper text reuses invite_qr_helper_empty from shared/i18n.js.
+        if (typeof TRANSLATIONS !== 'undefined') {
+            const QRG_LOCAL_I18N = {
+                en: ['Share settings', 'Preview'],
+                zh: ['分享設定', '預覽'],
+                'zh-TW': ['分享設定', '預覽'],
+                'zh-CN': ['分享设置', '预览'],
+                ja: ['共有設定', 'プレビュー'],
+                ko: ['공유 설정', '미리보기'],
+                th: ['การตั้งค่าการแชร์', 'ตัวอย่าง'],
+                vi: ['Cài đặt chia sẻ', 'Xem trước'],
+                id: ['Pengaturan berbagi', 'Pratinjau'],
+                fr: ['Paramètres de partage', 'Aperçu'],
+                es: ['Ajustes de compartir', 'Vista previa'],
+                de: ['Freigabeeinstellungen', 'Vorschau'],
+                pt: ['Configurações de compartilhamento', 'Pré-visualização'],
+                ms: ['Tetapan perkongsian', 'Pratonton'],
+                hi: ['शेयर सेटिंग्स', 'पूर्वावलोकन'],
+                ar: ['إعدادات المشاركة', 'معاينة']
+            };
+            Object.keys(QRG_LOCAL_I18N).forEach(code => {
+                if (!TRANSLATIONS[code]) return;
+                TRANSLATIONS[code].invite_qr_share_settings = QRG_LOCAL_I18N[code][0];
+                TRANSLATIONS[code].invite_qr_preview = QRG_LOCAL_I18N[code][1];
+            });
+        }
         (function() {
             const SHARE_BASE = 'https://eclawbot.com/invite/';
             let cachedQrBitmap = null;
