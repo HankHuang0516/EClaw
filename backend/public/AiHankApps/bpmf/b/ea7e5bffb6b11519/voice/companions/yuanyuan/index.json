@@ -1,7 +1,12 @@
 {
- "version": "106",
+ "version": "107",
  "character": "yuanyuan",
  "lines": [
+  {
+   "slug": "greeting-first",
+   "text": "你好，我是圓圓！",
+   "file": "greeting-first.mp3.b64"
+  },
   {
    "slug": "greeting-01",
    "text": "你捏的我，好開心！",
