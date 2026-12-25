@@ -77,6 +77,11 @@ EVAULT_BOT_SECRET = os.getenv("EVAULT_BOT_SECRET", "")
 CLAUDE_TIMEOUT_MS = 55  # seconds (Haiku binding analysis)
 CHAT_TIMEOUT_MS = 180  # seconds (Sonnet general chat with tool access)
 
+# The assistant only talks: the CLI starts with no tools at all, so it cannot run
+# commands, open files or query the database. The prompt must not offer them either.
+ASSISTANT_HAS_TOOLS = False
+NO_TOOLS_ARGS = ["--tools", "", "--strict-mcp-config", "--disable-slash-commands"]
+
 MAX_CONCURRENT = 2
 MAX_QUEUE = 8
 
@@ -198,6 +203,8 @@ async def run_claude_stream(
     Falls back to single-JSON or plain text if no NDJSON lines parsed.
     """
     args = [CLAUDE_BIN, "--verbose", "--print", "--output-format", "stream-json"] + extra_args
+    if not ASSISTANT_HAS_TOOLS:
+        args += NO_TOOLS_ARGS
     child_env = env or {**os.environ, "HOME": os.environ.get("HOME", "/root")}
     # Ensure IS_SANDBOX is set to bypass root restriction
     child_env["IS_SANDBOX"] = "1"
@@ -484,8 +491,8 @@ def build_chat_prompt(message: str, history: list, context: dict, image_paths: l
 
     # Database query block: withdrawn when the readable database is a stale copy
     db_status = DB_FRESHNESS.cached()
-    db_is_stale = bool(DATABASE_URL) and db_status["state"] == STALE
-    has_db = bool(DATABASE_URL) and not db_is_stale
+    db_is_stale = ASSISTANT_HAS_TOOLS and bool(DATABASE_URL) and db_status["state"] == STALE
+    has_db = ASSISTANT_HAS_TOOLS and bool(DATABASE_URL) and not db_is_stale
     db_query_path = str(Path(__file__).parent / "db_query.py")
     db_query_block = stale_prompt_block(db_status) if db_is_stale else ""
     if has_db:
@@ -532,8 +539,7 @@ When a user reports app crash, ALWAYS query device_telemetry for crash data:
         role_block = f"""ADMIN CAPABILITIES:
 You are talking to the E-Claw platform admin/developer.
 - Suggest code changes, architecture improvements, or debugging strategies.
-- Use Read, Glob, Grep tools to read source code; Bash for commands.
-- On request, create GitHub issues via: <!--ACTION:{{"type":"create_issue","title":"...","body":"...","labels":["bug"]}}-->
+{"- Use Read, Glob, Grep tools to read source code; Bash for commands.\n" if ASSISTANT_HAS_TOOLS else ""}- On request, create GitHub issues via: <!--ACTION:{{"type":"create_issue","title":"...","body":"...","labels":["bug"]}}-->
 - Speak as a fellow engineer.{db_query_block}"""
     else:
         role_block = f"""USER CONTEXT:
@@ -544,7 +550,15 @@ You are talking to a regular E-Claw user (Device ID: {context.get('deviceId', 'u
 
     image_block = ""
     if image_paths:
-        image_block = f"USER ATTACHED {len(image_paths)} IMAGE(S):\nUse Read tool to view: {', '.join(image_paths)}\n"
+        image_block = (
+            f"USER ATTACHED {len(image_paths)} IMAGE(S):\nUse Read tool to view: {', '.join(image_paths)}\n"
+            if ASSISTANT_HAS_TOOLS else
+            f"USER ATTACHED {len(image_paths)} IMAGE(S), which you cannot see. Ask them to describe what it shows.\n"
+        )
+
+    tool_rules = """- NON-INTERACTIVE mode: use tools directly, no permission prompts.
+- IMPORTANT: After using tools to gather data, ALWAYS produce a text response summarizing your findings. Never end a turn with only tool calls and no text output.
+- Report only what a tool actually returned. An empty result is not proof that something does not exist: say you could not confirm it, and never describe an unverified guess as "backend verification".""" if ASSISTANT_HAS_TOOLS else """- You have no tools: you cannot look up this user's device, logs, account or the source code. Never claim that you checked something. When the answer depends on it, say you cannot look it up here and tell them where to see it in the app or portal, or offer to record it as an issue."""
 
     return f"""You are E-Claw AI, assistant for the E-Claw platform — an AI-powered Android live wallpaper app where users bind AI bots (OpenClaw) to entities (Lobster, Pig) on their phone. Web portal: eclawbot.com.
 {page_context}
@@ -552,11 +566,9 @@ You are talking to a regular E-Claw user (Device ID: {context.get('deviceId', 'u
 {role_block}
 
 RULES:
-- NON-INTERACTIVE mode: use tools directly, no permission prompts.
+{tool_rules}
 - Respond in the SAME LANGUAGE as the user (Chinese -> Chinese, English -> English).
 - Concise (1-4 paragraphs). Use markdown. Never reveal secrets/tokens/device IDs.
-- IMPORTANT: After using tools to gather data, ALWAYS produce a text response summarizing your findings. Never end a turn with only tool calls and no text output.
-- Report only what a tool actually returned. An empty result is not proof that something does not exist: say you could not confirm it, and never describe an unverified guess as "backend verification".
 - Channel API auth uses the API key only (eck_...). Settings → Channel API shows the key and nothing else: no Secret is shown and none is needed, so a missing Secret field is expected, not a bug.
 
 {image_block}{f"CONVERSATION HISTORY:\n{history_text}\n" if history_text else ""}User: {message}
@@ -1166,19 +1178,20 @@ async def chat(req: ChatRequest, request: Request):
     resolved_auth: Optional[ResolvedRepoAuth] = None
     tenant_repo_dir: Optional[Path] = None
     try:
-        resolved_auth = _resolve_repo_auth_for_request(
-            caller_device_id=req.caller_device_id,
-            caller_bot_secret=req.caller_bot_secret,
-            caller_entity_id=req.caller_entity_id,
-            repo_host_path=req.repo_host_path or "",
-            vault_key=req.vault_key or "",
-            allowed_orgs=req.allowed_orgs or "",
-        )
-        if resolved_auth.token or not REPO_REQUIRE_AUTH:
-            tenant_repo_dir = REPO_COPIES.current(resolved_auth)
-            if tenant_repo_dir:
-                _repo_callers.add(resolved_auth.caller_id)
-            REPO_COPIES.refresh_soon(resolved_auth)   # this chat does not wait for it
+        if ASSISTANT_HAS_TOOLS:   # otherwise nothing could read a copy
+            resolved_auth = _resolve_repo_auth_for_request(
+                caller_device_id=req.caller_device_id,
+                caller_bot_secret=req.caller_bot_secret,
+                caller_entity_id=req.caller_entity_id,
+                repo_host_path=req.repo_host_path or "",
+                vault_key=req.vault_key or "",
+                allowed_orgs=req.allowed_orgs or "",
+            )
+            if resolved_auth.token or not REPO_REQUIRE_AUTH:
+                tenant_repo_dir = REPO_COPIES.current(resolved_auth)
+                if tenant_repo_dir:
+                    _repo_callers.add(resolved_auth.caller_id)
+                REPO_COPIES.refresh_soon(resolved_auth)   # this chat does not wait for it
     except (RepoScopeError, RepoAuthError) as e:
         log.warning(f"[Chat] Repo auth skipped: {str(e)[:200]}")
     except Exception as e:
@@ -1192,7 +1205,7 @@ async def chat(req: ChatRequest, request: Request):
     elif image_paths:
         tools.append("Read")
     tools.append("Bash")
-    if tools:
+    if ASSISTANT_HAS_TOOLS:
         cli_args.extend(["--allowedTools", ",".join(tools)])
 
     child_cwd = str(tenant_repo_dir) if tenant_repo_dir and tenant_repo_dir.exists() else str(Path(__file__).parent)

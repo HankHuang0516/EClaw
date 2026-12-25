@@ -1,4 +1,4 @@
-"""/chat answers from the repo copy it has; it never waits for git."""
+"""With tools on, /chat answers from the repo copy it has; it never waits for git."""
 import asyncio
 import os
 import sys
@@ -26,6 +26,7 @@ GIT_SECONDS = 3
 
 class ChatRepoCopyTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(mock.patch.object(proxy, "ASSISTANT_HAS_TOOLS", True))
         bin_dir = ROOT / "bin"
         bin_dir.mkdir(exist_ok=True)
         self.calls = ROOT / "git-calls"
