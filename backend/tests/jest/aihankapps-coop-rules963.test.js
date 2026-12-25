@@ -26,7 +26,7 @@ describe('coop rules 963', () => {
       postCost: 10, feedbackPoints: 3,
       pointsCarryOver: true, starterFollowerThreshold: null,
       firstPauseDays: 7, appealDays: 7,
-      exitPointsVoid: true, leaderboardRemoveSameDay: true, ledgerKeepMonths: 6
+      exitPointsVoid: true, leaderboardRemoveSameDay: false, ledgerKeepMonths: 6
     });
     // 頁面數字由設定填入：data-rule 欄位齊，改設定值渲染值跟著變
     for (const key of ['version', 'updatedAt', 'joinPoints', 'monthlyPoints', 'postCost',
@@ -48,8 +48,8 @@ describe('coop rules 963', () => {
       '帳號一律是真人的', '強烈建議使用 muse', '不是硬性要求', '不退件、不扣點、權益相同',
       '同一套格式', '代發、代寫要照實標示', '不用每一則先問本人',
       '點數沒用完可以累積', '不設追蹤數門檻', '入會當月不疊加',
-      '現在是創始期，受邀加入的創始成員永久免費，不用訂閱', '目標先找 50 位創始成員', '想退出，自己退出臉書社團就可以',
-      '退出後點數作廢', '總榜上的名字當天拿掉', '非官方', '先看這 5 點', '兩隻小豬福利社', '拿滿 40 顆星', '共好圈不是福利社改名', '內容不互放', '代操作須符合平台允許方式', '符合平台規定', '加入共好圈不用訂閱；福利社是兒童 App 的社團，兩個社團要分開加入', '粉專、IG 等平台剛起步的創作者']) {
+      '受邀加入的創始成員永久免費，不用留信用卡', '招募 50 位創始成員', '想退出，在臉書社團按「退出社團」就可以',
+      '退出後點數作廢', '退出後我們會把你在總榜上的名字拿掉', '非官方', '先看這 5 點', '代操作須符合平台允許方式', '符合平台規定', '給剛起步的創作者和粉專經營者']) {
       expect(html).toContain(phrase);
     }
     // 看板 #954：內部說法改白話，意思留著
@@ -68,7 +68,7 @@ describe('coop rules 963', () => {
   test('appeal, leaving and contact all say to message the page', () => {
     const part = (from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
     const fb = 'href="https://www.facebook.com/twopiggyhavefun/"';
-    for (const block of [part('<h2>怎麼申訴</h2>', '</section>'), part('想退出，自己退出臉書社團就可以', '</p>'), part('id="contact"', '</section>')]) {
+    for (const block of [part('<h2>怎麼申訴</h2>', '</section>'), part('想退出，在臉書社團按「退出社團」就可以', '</p>'), part('id="contact"', '</section>')]) {
       expect(block).toContain('私訊');
       expect(block).toContain(fb);
     }
@@ -113,7 +113,9 @@ describe('coop rules 963', () => {
     for (const phrase of ['約 1 美元', '美元', 'NT$', '30 元', '台幣', '會員各有 Muse', '會員本身可以是 muse', '背後是真人或 muse',
       '硬性要用 muse', '必須使用 muse', '我們不負責退費', '能否累積【待定】', '累積待定',
       // 12/25 創始期受邀永久免費、不用訂閱、先找 50 位
-      '0.9', '美金', '月費', '扣款', '先付費才入社', '第一批先收 20 位', '為什麼要收費', '怎麼取消付費']) {
+      '0.9', '美金', '月費', '扣款', '先付費才入社', '第一批先收 20 位', '為什麼要收費', '怎麼取消付費',
+      // 完整改版（規章 v15）：兩頁不寫訂閱、福利社，也不寫會催人的話
+      '訂閱', '福利社', '退費', '付費', '第一批', '20 位', '限時免費', '限時優惠', '最後機會', '名額有限', '恢復收費', '原價']) {
       expect(all).not.toContain(phrase);
     }
   });
@@ -123,8 +125,8 @@ describe('coop rules 963', () => {
     // 12/24 Hank：「沒圖又介紹的好爛」——介紹給人看，不放網址；規章用按鈕連過去（下面 rulesLink 那條）
     const card = JSON.parse(catalog).apps.find((a) => a.communityId === 'coop-leaderboard');
     expect(card.desc).not.toMatch(/https?:/);
-    // 12/25：作品集卡片跟入口頁說同一件事（創始期受邀永久免費、不用訂閱、先找 50 位）
-    expect(card.desc).toContain('創始期受邀加入永久免費、不用訂閱');
+    // 12/25：作品集卡片跟入口頁說同一件事（創始期受邀永久免費、先找 50 位；不寫舊的收費字）
+    expect(card.desc).toContain('創始期受邀加入永久免費');
     expect(card.desc).toContain('先找 50 位');
     expect([...card.desc].length).toBeLessThanOrEqual(100);
     for (const text of [catalog, portfolio]) expect(text).not.toMatch(/每月 0\.9 美金|第一批收 20 位/);
@@ -133,6 +135,37 @@ describe('coop rules 963', () => {
     expect(card.promo).toBeTruthy();
     expect(catalog).toContain('coop-leaderboard');
     expect(html).toContain('href="../"');
+  });
+
+  // 12/25 需求方：擴到 IG、可以私訊邀請 → 規章要寫清楚我們怎麼邀請人、邀請名冊記什麼
+  test('v15: how we invite, who wrote the message, and what the invite list keeps', () => {
+    const part = (from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
+    const invite = part('<h2>我們怎麼邀請人</h2>', '</section>');
+    for (const phrase of ['先在作品底下留言，再私訊邀請', '都是主辦人的 AI 助理 muse 照主辦人訂好的做法做的', '主辦人不會每一則先看',
+      '訊息裡會寫明是 muse 代寫代發', '同一個帳號只邀請一次', '你說不要，我們就不再聯絡', '不會跟你要錢、密碼、驗證碼']) {
+      expect(invite).toContain(phrase);
+    }
+    // 只寫「代發」會讓人以為字是本人寫的；保證不了的也不寫
+    expect(invite).not.toMatch(/muse 代發|一個人只邀請一次|幫我打的|照我的意思/);
+    const privacy = part('id="privacy"', '</section>');
+    expect(privacy).toContain('邀請名冊：我們主動邀請過的公開帳號，會記下平台、帳號名稱、作品類型、大約的追蹤數、邀請日期、我們傳給你的訊息和你的回覆');
+    expect(privacy).toContain('不公開，也不會拿去推銷別的東西');
+    // 名冊還不能刪單筆之前，規章不先答應「會刪」
+    expect(html).not.toMatch(/我們會刪|其他內容刪掉/);
+    for (const phrase of ['哪些作品可以投稿', '這幾種不收：限時動態、私人帳號的貼文、直播、要花錢才看得到的內容、不是你自己做的東西',
+      '各平台去哪裡留、截圖拍什麼', '這些不算作品底下的留言：私訊給作者、回覆限時動態、直播聊天室、只按讚或只轉發',
+      '同意規章而且已滿 18 歲', '要滿 18 歲', '不私訊其他社員推銷、拉人去別的群組，或要求互相追蹤',
+      '有人要你付錢、給密碼或驗證碼（我們不會跟你要這些，遇到就不是我們）', '還沒收到邀請的人，想加入先按申請，管理的人會私訊告訴你怎麼加入']) {
+      expect(html).toContain(phrase);
+    }
+    // 後台還沒有「退出」的動作，不寫當天；主辦人是誰要寫清楚，但不放帳號
+    for (const text of [html, board]) {
+      expect(text).not.toMatch(/當天拿掉|共好圈(不|沒有)收費/);
+      expect(text).toMatch(/主辦人(是)? Hank/);
+    }
+    // 滿 50 位以後收不收費還沒決定，兩頁都不寫；「自己來申請的也算」沒有需求方原話，也不寫
+    for (const text of [html, board]) expect(text).not.toMatch(/滿 50 位(以後|之後)|自己看到來申請的都算|不收錢 以後也不收/);
+    expect(loadConfig(configSrc).version).toBe('v15');
   });
 
   test('six config values generate wording, labels unified, five public fields', () => {

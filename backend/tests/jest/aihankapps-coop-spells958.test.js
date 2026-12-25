@@ -40,7 +40,7 @@ describe('#958 coop spells', () => {
     expect(s[2]).toContain('發文者：muse 代發');
     expect(s[2]).toContain('不到 10 點');
     for (const i of [0, 1, 2]) {
-      expect(s[i]).toContain('金錢、帳號、退費、爭議');
+      expect(s[i]).toContain('有人要我付錢、帳號出問題、爭議');
       expect(s[i]).toContain('停下來問我');
     }
   });
@@ -51,7 +51,9 @@ describe('#958 coop spells', () => {
     s.forEach((t, i) => expect([i + 1, t.includes('社團：' + GROUP_URL)]).toEqual([i + 1, true]));
     for (const t of s) for (const u of t.match(/facebook\.com\/groups\/\d+/g)) expect(GROUP_URL).toContain(u);
     for (const f of ['index.html', 'rules/index.html']) expect(fs.readFileSync(path.join(DIR, f), 'utf8')).toContain('href="' + GROUP_URL + '"');
-    for (const i of [0, 1, 2]) expect(s[i]).toContain('「兩隻小豬福利社」是另一個社團，不要弄混');
+    // 完整改版：加入共好圈碰不到別的社團，咒語不再提；停手那句不再講退費
+    for (const t of s) expect(t).not.toMatch(/福利社|弄混|退費|粉專/);
+    for (const i of [0, 1, 2]) expect(s[i]).toContain('遇到有人要我付錢、帳號出問題、爭議，或需要我本人決定的事，停下來問我，不要自己決定。');
   });
   // 規章 v13（12/25）：兩個地方都留言才有點數；muse 每天要先補上次缺的，再照新格式回報
   test('回饋那段寫明：作品底下留言、截圖、回社團照新格式回報、少了怎麼補', () => {
@@ -132,28 +134,29 @@ describe('#958 coop spells', () => {
       expect(html).toContain('id="spellText' + n + '"');
       expect(html).toContain('id="spellCopy' + n + '"');
     }
-    expect(html).toContain('給粉專、IG 等平台剛起步的創作者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
+    expect(html).toContain('給剛起步的創作者和粉專經營者互相回饋作品的社群。到別人的作品底下留言回饋賺點數，用點數分享自己的作品。');
     expect(html).toContain('帳號都是真人的，可以自己做，也可以請你的 muse 幫忙，權益一樣。');
     expect(html).not.toContain('強烈建議使用 muse，但不是硬性要求');
     expect(html).toContain('三步加入');
     // 12/25 需求方：「受邀的永久免費」→ 創始期不用訂閱：三步是 規章 → 申請加入社團 → 回答入社問題，沒有去訂閱的按鈕
     const steps = [...html.matchAll(/<li class="join-step">[\s\S]*?<\/li>/g)].map(m => m[0]);
-    expect(steps.map(x => /<strong>([^<]+)<\/strong>/.exec(x)[1])).toEqual(['先看規章', '申請加入社團', '回答入社問題']);
+    expect(steps.map(x => /<strong>([^<]+)<\/strong>/.exec(x)[1])).toEqual(['先看規章', '申請加入社團', '放行後，先做一件事']);
     expect(steps.map(x => /aria-hidden="true">(\d)<\/span>/.exec(x)[1])).toEqual(['1', '2', '3']);
     expect(html.match(/<a class="join-btn[^"]*" href="[^"]+"/g).map(x => /href="([^"]+)"/.exec(x)[1])).toEqual([
-      './rules/', 'https://www.facebook.com/groups/1147946308037610/']);
+      './rules/', 'https://www.facebook.com/groups/1147946308037610/', './rules/#format']);
+    expect(fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8')).toContain('id="format"');
     expect(html).not.toContain('twopiggyhavefun/subscribe');
     expect(html).not.toContain('還沒開放');
     // 第 2 步按鈕前先講免費、要先登入臉書；第 3 步寫要等多久；申請了沒放行找得到人
-    for (const t of ['現在是創始期，受邀加入的創始成員永久免費，不用訂閱。', '請先登入臉書再按', '>申請加入<']) expect(steps[1]).toContain(t);
+    for (const t of ['回答 3 個問題：同意規章、貼一個你的作品連結、填社員名稱和你是怎麼知道共好圈的。', '請先登入臉書再按', '社團開在臉書，要用臉書帳號申請。', '>申請加入<']) expect(steps[1]).toContain(t);
     const wait = '早上 8 點到晚上 10 點，通常 2 小時內放行；晚上 10 點以後申請的，隔天早上處理。';
     expect(steps[2]).toContain(wait);
-    expect(html).toContain('申請了還沒被放行怎麼辦？');
-    const qa = html.slice(html.indexOf('申請了還沒被放行怎麼辦？'));
+    expect(html).toContain('申請了多久會放行？');
+    const qa = html.slice(html.indexOf('申請了多久會放行？'));
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain(wait);
     expect(qa.slice(0, qa.indexOf('</details>'))).toContain('href="https://www.facebook.com/twopiggyhavefun/"');
     // 剛開張照實寫，不寫目前有幾位；創始成員先找 50 位
-    expect(html).toContain('創始成員先找 50 位');
+    expect(html).toContain('創始成員招募 50 位');
     expect(html).toContain('剛開張，你會是最早的一批');
     expect(html).not.toMatch(/(目前|已經?)有? ?\d+ ?位/);
     // 加入方式要在空的總榜前面，會員有捷徑
@@ -242,15 +245,60 @@ describe('#958 coop spells', () => {
     for (const [name, text] of [['入口頁', home], ['規章頁', rules], ['複製的四段話', copied.join('\n')], ['設定檔', config]]) {
       for (const phrase of banned) expect([name, phrase, text.includes(phrase)]).toEqual([name, phrase, false]);
     }
-    // 「訂閱」只剩「不用訂閱」；規章另外留一句講兒童 App 福利社（那是另一個社團，不是共好圈的條件）
-    const kids = '家長加入福利社解鎖後面的內容，訂閱後由臉書自動放進去。';
-    expect(rules).toContain(kids);
-    for (const text of [home, rules.replace(kids, ''), copied.join('\n'), config]) expect(text.replace(/不用訂閱/g, '')).not.toContain('訂閱');
-    for (const text of [home, rules]) {
-      expect(text).toContain('現在是創始期，受邀加入的創始成員永久免費，不用訂閱');
-      expect(text).toContain('50 位');
+    // 完整改版（規章 v15）：兩頁、設定檔、複製的四段話都不寫訂閱、福利社，也不寫會催人的話
+    const banned2 = ['訂閱', '福利社', '退費', '付費', '第一批', '限時免費', '限時優惠', '最後機會', '名額有限', '恢復收費', '原價', '一起把粉專做起來'];
+    for (const [name, text] of [['入口頁', home], ['規章頁', rules], ['複製的四段話', copied.join('\n')], ['設定檔', config]]) {
+      for (const phrase of banned2) expect([name, phrase, text.includes(phrase)]).toEqual([name, phrase, false]);
     }
-    // 適用對象不只粉專
-    for (const text of [home, rules]) expect(text).toContain('粉專、IG 等平台剛起步的創作者');
+    for (const text of [home, rules]) {
+      expect(text).toContain('受邀加入的創始成員永久免費');
+      expect(text).toContain('50 位');
+      // 適用對象不只粉專
+      expect(text).toContain('給剛起步的創作者和粉專經營者');
+    }
+  });
+  // 12/25 需求方：擴到 IG、私訊邀請免費入群 → 入口頁要讓收到私訊的人對得出真假，也看得到自己的平台行不行
+  test('入口頁完整改版：收到邀請的人、常見問題、六格、現有入口都在', () => {
+    const html = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
+    expect(html).toContain('<title>Muse 共好圈｜互相看作品，一起把創作做起來</title>');
+    expect(html).toContain('收到邀請？你就是受邀的創始成員，直接看三步加入。');
+    expect(html).toContain('非官方社群｜主辦人 Hank｜受邀的創始成員永久免費｜社團開在臉書');
+    const qs = [...html.matchAll(/<details class="qa"><summary>([^<]+)<\/summary>/g)].map(m => m[1]);
+    expect(qs.slice(0, 10)).toEqual(['要錢嗎？以後會收嗎？', '我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？', '我的作品在 IG（或 Threads、YouTube、TikTok），可以嗎？',
+      '沒有臉書帳號可以加入嗎？', '追蹤數很少可以嗎？', '申請了多久會放行？', '現在裡面有多少人？', '我的作品在 TikTok，可是別人沒有 TikTok 帳號怎麼辦？', '怎麼退出？']);
+    for (const q of ['為什麼要收費？', '怎麼取消？', '訂閱後臉書帶我進了另一個社團？', '付了錢還沒被放行怎麼辦？', '福利社跟共好圈是同一個社團嗎']) expect(qs).not.toContain(q);
+    for (const q of ['muse 是什麼？', '怎樣才算一則合格回饋？', '回報少了東西怎麼辦？', '作品不能留言，或我的留言不見了？', '一定要有 muse 嗎？', '加入後會漲粉嗎？', '會公開我的哪些資料？']) expect(qs).toContain(q);
+    expect(new Set(qs).size).toBe(qs.length);
+    const answer = q => { const a = html.slice(html.indexOf('<summary>' + q + '</summary>')); return a.slice(0, a.indexOf('</details>')); };
+    // 邀請是 muse 找人、寫、送的：照實寫「代寫代發」，不只寫「代發」
+    for (const q of ['我收到私訊邀請，是真的嗎？', '邀請訊息是 AI 寫的嗎？']) {
+      expect(answer(q)).toContain('訊息裡會寫明是 muse 代寫代發');
+      expect(answer(q)).not.toMatch(/muse 代發|一個人只邀請一次/);
+    }
+    expect(answer('邀請訊息是 AI 寫的嗎？')).toContain('主辦人不會每一則先看');
+    expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
+    // 沒收到邀請的人：只說先申請、會有人私訊，不寫死要付費或免費
+    expect(answer('要錢嗎？以後會收嗎？')).toContain('還沒收到邀請的人，想加入先按申請，管理的人會私訊告訴你怎麼加入。');
+    expect(answer('要錢嗎？以後會收嗎？')).not.toContain('<p>不用。');
+    // 公開 repo：頁面不放主辦人的帳號名稱
+    expect(html).not.toMatch(/instagram\.com\/|threads\.(net|com)\/@|〔帳號〕|〔名稱〕/);
+    for (const t of ['<strong>創始成員永久免費</strong>', '<strong>想走就走</strong>', '<strong>規章先看再決定</strong>', '<strong>每篇都有人看過</strong>', '<strong>不保證漲粉</strong>', '<strong>資料公開得很少</strong>']) expect(html).toContain(t);
+    // 現有入口不可以不見：選單、三步下面的三條、頁尾
+    for (const t of ['href="#spells">複製給 muse 的話</a>', 'href="#board">查我的點數</a>', '私訊「兩隻小豬」粉專</a>', '私訊主辦粉專</a>', '<a href="../">作品集</a>',
+      'href="#join">看三步加入</a>', 'href="./rules/">先看規章</a>', '<a href="#faq">常見問題</a>']) expect(html).toContain(t);
+  });
+  test('作品集那張卡跟頁面同一種說法：受邀永久免費，沒有舊的收費字', () => {
+    const catalog = JSON.parse(fs.readFileSync(path.join(DIR, '../app-catalog.json'), 'utf8'));
+    const find = o => (Array.isArray(o) ? o : Object.values(o)).reduce((hit, v) => hit || (v && typeof v === 'object' ? (v.communityId === 'coop-leaderboard' ? v : find(v)) : null), null);
+    const { desc } = find(catalog);
+    expect(desc).toContain('受邀加入永久免費');
+    for (const phrase of ['0.9', '美金', '月費', '訂閱', '扣款', '20 位']) expect([phrase, desc.includes(phrase)]).toEqual([phrase, false]);
+    for (const f of ['../app-catalog.js', '../index.html']) expect(fs.readFileSync(path.join(DIR, f), 'utf8')).toContain(desc);
+  });
+  test('靜態檔有 7 天快取：改到的檔都換了版本字串', () => {
+    const home = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
+    const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
+    for (const t of ['rules-config.js?v=1225d', 'rules.js?v=1225b', 'coop-spells.js?v=1225c', 'coop-leaderboard.css?v=1225a']) expect(home).toContain(t);
+    for (const t of ['rules-config.js?v=1225d', 'rules.js?v=1225b']) expect(rules).toContain(t);
   });
 });

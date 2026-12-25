@@ -43,7 +43,7 @@
       : '退出後點數不作廢，保留供日後重新入會使用',
     leaderboardRemoveSameDay: cfg.leaderboardRemoveSameDay
       ? '退出後總榜上的名字當天拿掉'
-      : '退出後總榜上的名字不當天拿掉，於下次更新時移除'
+      : '退出後我們會把你在總榜上的名字拿掉'
   };
   document.querySelectorAll('[data-rule]').forEach(function (el) {
     var key = el.getAttribute('data-rule');
