@@ -151,6 +151,8 @@ jest.mock('../../subscription', () => {
 // ── Load app after mocks are established ──
 const request = require('supertest');
 let app;
+const PUBLISHER_KEY = 'test-secret-key';
+const keyed = () => request.agent(app).set('X-Publisher-Key', PUBLISHER_KEY);
 
 beforeAll(() => {
     app = require('../../index');
@@ -173,10 +175,11 @@ describe('Publisher API auth (X-Publisher-Key)', () => {
         else delete process.env.PUBLISHER_API_KEY;
     });
 
-    it('allows requests when PUBLISHER_API_KEY is not set', async () => {
+    it('only lists platforms when PUBLISHER_API_KEY is not set', async () => {
         delete process.env.PUBLISHER_API_KEY;
-        const res = await request(app).get('/api/publisher/platforms');
-        expect(res.status).toBe(200);
+        expect((await request(app).get('/api/publisher/platforms')).status).toBe(200);
+        const res = await keyed().post('/api/publisher/telegraph/publish').send({ title: 'Test' });
+        expect(res.status).toBe(503);
     });
 
     it('rejects publish requests with wrong key when PUBLISHER_API_KEY is set', async () => {
@@ -217,7 +220,7 @@ describe('Publisher API auth (X-Publisher-Key)', () => {
     it('GET /*/oauth/start is public even when PUBLISHER_API_KEY is set (browser navigation)', async () => {
         // Regression guard: browsers can't attach X-Publisher-Key when
         // navigating to an OAuth-start redirect, so these routes must
-        // bypass the key gate (they have their own `state` CSRF token).
+        // bypass the key gate (they check the signed-in session instead).
         // Before the bypass, clicking the renew URL from
         // /wordpress/oauth/status would 401 with "Invalid or missing
         // X-Publisher-Key header".
@@ -308,11 +311,11 @@ describe('GET /api/publisher/platforms', () => {
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/publisher/devto/publish', () => {
     const origKey = process.env.PUBLISHER_API_KEY;
-    beforeAll(() => { delete process.env.PUBLISHER_API_KEY; });
-    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; });
+    beforeAll(() => { process.env.PUBLISHER_API_KEY = PUBLISHER_KEY; });
+    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; else delete process.env.PUBLISHER_API_KEY; });
 
     it('rejects missing body_markdown', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/devto/publish')
             .send({ title: 'Test' });
         // 400 if validation catches it, 501 if DEVTO_API_KEY not set
@@ -321,7 +324,7 @@ describe('POST /api/publisher/devto/publish', () => {
     });
 
     it('rejects empty body', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/devto/publish')
             .send({});
         expect([400, 501]).toContain(res.status);
@@ -333,11 +336,11 @@ describe('POST /api/publisher/devto/publish', () => {
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/publisher/wordpress/publish', () => {
     const origKey = process.env.PUBLISHER_API_KEY;
-    beforeAll(() => { delete process.env.PUBLISHER_API_KEY; });
-    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; });
+    beforeAll(() => { process.env.PUBLISHER_API_KEY = PUBLISHER_KEY; });
+    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; else delete process.env.PUBLISHER_API_KEY; });
 
     it('rejects missing siteId', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/wordpress/publish')
             .send({ title: 'Test', content: '<p>test</p>' });
         expect([400, 501]).toContain(res.status);
@@ -349,11 +352,11 @@ describe('POST /api/publisher/wordpress/publish', () => {
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/publisher/telegraph/publish', () => {
     const origKey = process.env.PUBLISHER_API_KEY;
-    beforeAll(() => { delete process.env.PUBLISHER_API_KEY; });
-    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; });
+    beforeAll(() => { process.env.PUBLISHER_API_KEY = PUBLISHER_KEY; });
+    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; else delete process.env.PUBLISHER_API_KEY; });
 
     it('rejects missing content', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/telegraph/publish')
             .send({ title: 'Test' });
         expect(res.status).toBe(400);
@@ -361,7 +364,7 @@ describe('POST /api/publisher/telegraph/publish', () => {
     });
 
     it('rejects empty body', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/telegraph/publish')
             .send({});
         expect(res.status).toBe(400);
@@ -373,11 +376,11 @@ describe('POST /api/publisher/telegraph/publish', () => {
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/publisher/qiita/publish', () => {
     const origKey = process.env.PUBLISHER_API_KEY;
-    beforeAll(() => { delete process.env.PUBLISHER_API_KEY; });
-    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; });
+    beforeAll(() => { process.env.PUBLISHER_API_KEY = PUBLISHER_KEY; });
+    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; else delete process.env.PUBLISHER_API_KEY; });
 
     it('rejects missing body', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/qiita/publish')
             .send({ title: 'Test' });
         expect([400, 501]).toContain(res.status);
@@ -389,18 +392,18 @@ describe('POST /api/publisher/qiita/publish', () => {
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/publisher/wechat/draft', () => {
     const origKey = process.env.PUBLISHER_API_KEY;
-    beforeAll(() => { delete process.env.PUBLISHER_API_KEY; });
-    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; });
+    beforeAll(() => { process.env.PUBLISHER_API_KEY = PUBLISHER_KEY; });
+    afterAll(() => { if (origKey) process.env.PUBLISHER_API_KEY = origKey; else delete process.env.PUBLISHER_API_KEY; });
 
     it('rejects missing thumb_media_id', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/wechat/draft')
             .send({ title: 'Test', content: '<p>test</p>' });
         expect([400, 501]).toContain(res.status);
     });
 
     it('rejects empty body', async () => {
-        const res = await request(app)
+        const res = await keyed()
             .post('/api/publisher/wechat/draft')
             .send({});
         expect([400, 501]).toContain(res.status);

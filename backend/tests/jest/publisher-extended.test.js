@@ -156,23 +156,24 @@ jest.mock('../../subscription', () => {
 const request = require('supertest');
 let app;
 
-// Disable publisher auth for these tests
 const origKey = process.env.PUBLISHER_API_KEY;
 beforeAll(() => {
-    delete process.env.PUBLISHER_API_KEY;
+    process.env.PUBLISHER_API_KEY = 'test-secret-key';
     app = require('../../index');
 });
 
 afterAll(async () => {
     if (origKey) process.env.PUBLISHER_API_KEY = origKey;
+    else delete process.env.PUBLISHER_API_KEY;
     const { httpServer } = require('../../index');
     await new Promise(resolve => httpServer.close(resolve));
     jest.resetModules();
 });
 
-const post = (path) => request(app).post(path).set('Host', 'localhost');
-const get = (path) => request(app).get(path).set('Host', 'localhost');
-const del = (path) => request(app).delete(path).set('Host', 'localhost');
+const keyed = () => request.agent(app).set('X-Publisher-Key', 'test-secret-key');
+const post = (path) => keyed().post(path).set('Host', 'localhost');
+const get = (path) => keyed().get(path).set('Host', 'localhost');
+const del = (path) => keyed().delete(path).set('Host', 'localhost');
 
 // ════════════════════════════════════════════════════════════════
 // Blogger
@@ -180,13 +181,13 @@ const del = (path) => request(app).delete(path).set('Host', 'localhost');
 describe('POST /api/publisher/blogger/publish', () => {
     it('rejects missing title', async () => {
         const res = await post('/api/publisher/blogger/publish')
-            .send({ content: '<p>test</p>', deviceId: 'dev-1' });
+            .send({ content: '<p>test</p>' });
         expect([400, 501]).toContain(res.status);
     });
 
     it('rejects missing content', async () => {
         const res = await post('/api/publisher/blogger/publish')
-            .send({ title: 'Test', deviceId: 'dev-1' });
+            .send({ title: 'Test' });
         expect([400, 501]).toContain(res.status);
     });
 

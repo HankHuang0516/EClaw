@@ -21,4 +21,4 @@ function clearSessionCookie(res) {
     res.clearCookie(SESSION_COOKIE, sessionCookieAttributes());
 }
 
-module.exports = { setSessionCookie, clearSessionCookie };
+module.exports = { sessionCookieAttributes, setSessionCookie, clearSessionCookie };

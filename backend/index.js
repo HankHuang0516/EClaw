@@ -2874,8 +2874,8 @@ oauthServer.initOAuthDatabase();
 // ============================================
 // ARTICLE PUBLISHER — Blogger + DEV.to + X + Qiita + Tumblr + Reddit + LinkedIn + Telegraph + WeChat
 // ============================================
+// Mounted after USER AUTHENTICATION below: its device checks need req.user.
 const articlePublisher = require('./article-publisher');
-app.use('/api/publisher', articlePublisher.router);
 
 // ============================================
 // ENTITY STATUS PANEL — counters surfaced when user clicks any non-dashboard avatar.
@@ -3735,6 +3735,12 @@ const authModule = require('./auth')(devices, getOrCreateDevice, serverLog);
 app.use(authModule.softAuthMiddleware); // Populate req.user from cookie on ALL requests
 app.use('/api/auth', authModule.router);
 authModule.initAuthDatabase();
+
+articlePublisher.setAccessChecks({
+    identifyCaller: identifyClientCaller,
+    requireAdmin: [authModule.authMiddleware, authModule.adminMiddleware],
+});
+app.use('/api/publisher', articlePublisher.router);
 
 // Temporary diagnostic endpoint for the 2026-05-01 dashboard-empty incident.
 // Keep auth strict and redact all secrets: this endpoint reports presence/counts
