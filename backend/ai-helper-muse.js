@@ -12,7 +12,7 @@
 //            in front of the next answer in the same chat
 //
 // The agent has three calls and nothing else: is there a question, take one, hand in one. It never learns who asked.
-//   GET  /api/ai-helper/muse/pending              → { pending, trouble }  public, yes or no only, for its wake-up check
+//   GET  /api/ai-helper/muse/pending              → { pending, trouble, filling }  public, yes or no only, for its wake-up check
 //   POST /api/ai-helper/muse/next                 → 204 or { jobId, lease, answerBySeconds, prompt }
 //   POST /api/ai-helper/muse/jobs/:jobId/answer   { lease, status: 'answered'|'cannot', reply?, feedback? }
 //   GET  /api/ai-helper/muse/stats?days=7         administrator session only; counts and waiting times, no text
@@ -118,6 +118,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     /** Administrators have no allowance of their own, only the total for everybody. */
     const unlimited = ({ deviceId, isAdmin }) => isAdmin === true || (!!deviceId && isAdminDevice(deviceId));
     /** What is left of a person's allowance, and when the oldest question in it stops counting. */
+    const everybody = () => limit(env.AI_HELPER_DAILY_TOTAL, 200);
     async function allowance(userId) {
         const mine = (await pool.query(`SELECT created_at FROM ai_helper_muse_jobs
             WHERE user_id = $1 AND created_at > $2 AND counted = TRUE ORDER BY created_at`, [userId, at(-DAY_MS)])).rows;
@@ -128,7 +129,8 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     }
     /** Whose questions may be marked as a test: an administrator's, and those of the devices kept for it. */
     const mayTest = who => unlimited(who) || (!!who.deviceId && String(env.AI_HELPER_TEST_DEVICES || '').split(',').map(id => id.trim()).includes(who.deviceId));
-    /** → null when it may go in, otherwise { retryAfterMs } for this person or { full: true } for everybody. */
+    /** → null when it may go in, otherwise { retryAfterMs } for this person or { full: true, freesMs, elsewhere } for everybody:
+     *  when there is room again, and whether the fallback may still answer meanwhile. */
     async function refuse({ userId, deviceId, isAdmin, test = false }) {
         await init();
         if (test) { // they count towards the total for everybody, so they get a small part of it at most
@@ -138,10 +140,11 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             const { left, retryAfterMs } = await allowance(userId);
             if (left === 0) return { retryAfterMs };
         }
-        const all = (await pool.query('SELECT COUNT(*) AS n FROM ai_helper_muse_jobs WHERE created_at > $1', [at(-DAY_MS)])).rows[0];
-        const most = limit(env.AI_HELPER_DAILY_TOTAL, 200);
-        // spare: what the other way could not answer may still come back here, up to the same number again.
-        return Number(all.n) >= most ? { full: true, spare: Number(all.n) < 2 * most } : null;
+        const all = (await pool.query('SELECT created_at FROM ai_helper_muse_jobs WHERE created_at > $1 ORDER BY created_at', [at(-DAY_MS)])).rows;
+        const most = everybody();
+        if (all.length < most) return null;
+        const frees = all[all.length - most];
+        return { full: true, elsewhere: hasFallback(), freesMs: frees ? Math.max(1000, new Date(frees.created_at).getTime() + DAY_MS - now()) : DAY_MS };
     }
 
     const progress = (requestId, text) => pool.query(
@@ -196,6 +199,14 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
             const rows = (await pool.query('SELECT reason, request FROM ai_helper_troubles WHERE at > $1', [at(-TROUBLE_MS)])).rows;
             // One question may be late first and lost in the end.
             return new Set(rows.filter(r => FAILED.includes(r.reason)).map(r => r.request || Symbol('unknown'))).size >= 2 || rows.some(r => r.reason === 'admin_limit');
+        } catch (error) { report(error); return false; }
+    }
+
+    /** Four fifths of the day's questions for everybody are used: time to look, before people are turned away. */
+    async function filling() {
+        try {
+            const { n } = (await pool.query('SELECT COUNT(*) AS n FROM ai_helper_muse_jobs WHERE created_at > $1', [at(-DAY_MS)])).rows[0];
+            return Number(n) >= everybody() * 0.8;
         } catch (error) { report(error); return false; }
     }
 
@@ -359,10 +370,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     };
 
     // No credential needed (a wake-up check cannot hold one), so it says yes or no and nothing else:
-    // is a question waiting, and does the assistant need looking after (troubled). "Last checked" on the
+    // is a question waiting, does the assistant need looking after (troubled), are the day's questions running out (filling). "Last checked" on the
     // administrator's page is only moved by a call that carries the agent's.
     router.get('/pending', async (req, res) => {
-        if (!active()) return res.json({ pending: false, trouble: false });
+        if (!active()) return res.json({ pending: false, trouble: false, filling: false });
         fromAgent(req);
         if (now() - pendingCache.at >= PENDING_CACHE_MS) {
             try {
@@ -370,10 +381,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                 const rows = (await pool.query(`SELECT status, lease_until FROM ai_helper_muse_jobs
                     WHERE status = 'leased' OR (status = 'queued' AND tries < ${MAX_TRIES})`)).rows;
                 // Not while the agent is busy with one: it asks for the next itself. An expired lease counts as waiting.
-                pendingCache = { at: now(), trouble: await troubled(), value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
+                pendingCache = { at: now(), trouble: await troubled(), filling: await filling(), value: rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()) };
             } catch (error) { return broken(res, error); }
         }
-        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble });
+        res.json({ pending: pendingCache.value, trouble: pendingCache.trouble, filling: pendingCache.filling });
     });
 
     router.post('/next', agentOnly, async (req, res) => {

@@ -1139,32 +1139,31 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
     });
 
     /** The person's own allowance is used up. Not 429: installed apps answer that with an English sentence of their own. */
-    const usedUp = (res, lang, ms) => res.status(REFUSED).json({ success: false, error: 'rate_limited', message: say(lang, 'limit', ms), retry_after_ms: ms });
+    const usedUp = (res, lang, ms, key = 'limit') => res.status(REFUSED).json({ success: false, error: 'rate_limited', message: say(lang, key, ms), retry_after_ms: ms });
 
     /**
      * The older assistant had no answer: the question goes to the queue of the outside agent instead, for the people it is
      * open to. since: when the person asked. later: nobody is waiting on this request, so the answer comes as a notification.
-     * → false when it cannot, and then the person is told so.
+     * → null when it went in, otherwise the sentence the person is told instead.
      */
     async function handOver({ requestId, userId, deviceId, email, isAdmin, message, history, page, images, lang, later, since }) {
-        if (!museLane.eligible({ deviceId, isAdmin })) return false;
+        if (!museLane.eligible({ deviceId, isAdmin })) return say(lang, 'down');
         try {
-            // The daily total is what sent the question the other way in the first place; past twice of it, this ends too.
             const refused = await museLane.refuse({ userId, deviceId, isAdmin });
-            if (refused && !refused.spare) {
+            if (refused) {
                 await museLane.trouble(refused.full ? 'everybody_limit' : 'person_limit', { deviceId, isAdmin }, requestId);
-                return false;
+                return refused.full ? say(lang, 'full', refused.freesMs) : say(lang, 'limit', refused.retryAfterMs);
             }
             const device = devices[deviceId];
             await museLane.enqueue({
                 requestId, userId, deviceId, message, history, known: [...ownSecrets(device, deviceId), email],
                 platform: device?.lastPlatform, appVersion: device?.appVersion, page, images, lang, later, since, isAdmin
             });
-            return true;
+            return null;
         } catch (err) {
             console.error('[AI Chat] Assistant queue error:', err.message);
             await museLane.trouble('queue_failed', { deviceId, isAdmin }, requestId);
-            return false;
+            return say(lang, 'down');
         }
     }
 
@@ -1303,9 +1302,9 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         }
 
         const noAnswer = async () => {
-            const handed = await handOver({ requestId: crypto.randomUUID(), userId: req.user.userId, deviceId: req.user.deviceId, email: req.user.email,
+            const sorry = await handOver({ requestId: crypto.randomUUID(), userId: req.user.userId, deviceId: req.user.deviceId, email: req.user.email,
                 isAdmin, message: messageForAI, history: historyForAI, page, images: validImages.length, lang, later: true });
-            return { success: true, response: handed ? lateNotice('', page, lang) : say(lang, 'down'), remaining: rateCheck.remaining };
+            return { success: true, response: sorry || lateNotice('', page, lang), remaining: rateCheck.remaining };
         };
 
         // Proxy path
@@ -1469,14 +1468,14 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
 
         const lang = ctx.lang || langOf({ body: { message, history } });
         const noAnswer = async () => {
-            const handed = await handOver({ requestId: id, userId: row.user_id, deviceId: ctx.deviceId, email: ctx.email,
+            const sorry = await handOver({ requestId: id, userId: row.user_id, deviceId: ctx.deviceId, email: ctx.email,
                 isAdmin: row.is_admin === true, message, history, page: row.page, images: images.length, lang,
                 since: startTime }); // the client has been waiting since then, and stops after 150 seconds
-            await chatPool.query(handed
+            await chatPool.query(!sorry
                 // The queue keeps its own, cleaned copy.
                 ? `UPDATE ai_chat_requests SET message = $2, history = NULL, images = NULL, device_context = NULL WHERE id = $1`
                 : `UPDATE ai_chat_requests SET status = 'failed', error = $2, completed_at = NOW(), images = NULL, progress = NULL WHERE id = $1`,
-            [id, handed ? '(assistant queue)' : say(lang, 'down')]);
+            [id, sorry || '(assistant queue)']);
         };
 
         // Priority: Anthropic direct API > CLI proxy > fallback
@@ -1706,10 +1705,14 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         if (toMuse) {
             try {
                 const refused = await museLane.refuse({ userId: req.user.userId, deviceId, isAdmin, test });
-                if (refused && test) return usedUp(res, lang, refused.retryAfterMs || 3_600_000); // not into anybody's chat by the other way
+                if (refused && test) return usedUp(res, lang, refused.retryAfterMs || refused.freesMs, refused.full ? 'full' : 'limit'); // not into anybody's chat by the other way
                 if (refused?.retryAfterMs) {
                     await museLane.trouble('person_limit', { deviceId, isAdmin }, requestId);
                     return usedUp(res, lang, refused.retryAfterMs);
+                }
+                if (refused && !refused.elsewhere) {
+                    await museLane.trouble('everybody_limit', { deviceId, isAdmin }, requestId);
+                    return usedUp(res, lang, refused.freesMs, 'full');
                 }
                 if (refused) toMuse = false;
             } catch (err) {

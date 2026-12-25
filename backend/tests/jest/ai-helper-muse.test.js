@@ -9,6 +9,7 @@ const request = require('supertest');
 const mailbox = require('../../aihankapps-hub-mailbox');
 const text = require('../../ai-helper-muse-text');
 const privacy = require('../../ai-helper-muse-privacy');
+const { say } = require('../../ai-support-say');
 
 const JWT = 'synthetic-jwt-secret-for-tests-only-0123456789';
 const pass_ = (agent, version = '1') => mailbox.passcode(JWT, agent, version);
@@ -129,7 +130,7 @@ describe('switched off (the default)', () => {
         for (const env of [{}, { AI_HELPER_MUSE: 'on' }, { ...ON, AI_HELPER_MUSE: 'off' }, { ...ON, AI_HELPER_MUSE: 'true' }]) {
             await boot(env);
             expect((await next()).status).toBe(403);
-            expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false });
+            expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false, filling: false });
             expect(module_.museLane.eligible({ deviceId: 'phone', isAdmin: true })).toBe(false);
         }
     });
@@ -155,11 +156,11 @@ describe('one question from start to end', () => {
         await boot(ON);
         const sent = await submit();
         expect(sent.body).toMatchObject({ success: true, requestId: sent.requestId });
-        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: true, trouble: false });
+        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: true, trouble: false, filling: false });
         expect(await poll(sent.requestId)).toMatchObject({ status: 'processing', response: null, progress: { event: 'tool_use', tool: text.TEXT.zh.queued } });
         const job = (await next()).body;
         expect(job.answerBySeconds).toBeLessThanOrEqual(100);
-        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false });
+        expect((await request(app).get('/api/ai-helper/muse/pending')).body).toEqual({ pending: false, trouble: false, filling: false });
         expect((await poll(sent.requestId)).progress.tool).toBe(text.TEXT.zh.writing);
         await submit({}, 'other');
         expect((await next()).status).toBe(204); // one at a time
@@ -269,10 +270,10 @@ describe('who may do what', () => {
         admin = true;
         const last = async () => (await request(app).get('/api/ai-helper/muse/stats')).body.agentLastCheckedAt;
         const pending = key => request(app).get('/api/ai-helper/muse/pending').set(key ? { Authorization: 'Bearer ' + key } : {});
-        for (const key of ['', 'wrong-key-wrong-key-wrong-key-wrong-key']) expect((await pending(key)).body).toEqual({ pending: false, trouble: false });
+        for (const key of ['', 'wrong-key-wrong-key-wrong-key-wrong-key']) expect((await pending(key)).body).toEqual({ pending: false, trouble: false, filling: false });
         await next('wrong-key-wrong-key-wrong-key-wrong-key');
         expect(await last()).toBeNull();
-        expect((await pending(KEY)).body).toEqual({ pending: false, trouble: false });
+        expect((await pending(KEY)).body).toEqual({ pending: false, trouble: false, filling: false });
         expect(await last()).not.toBeNull();
     });
     test('the counts are for the administrator and hold no text', async () => {
@@ -642,7 +643,7 @@ describe('limits', () => {
         expect([none.status, none.body.error]).toEqual([403, 'rate_limited']);
         const query = pool.query.bind(pool);
         process.env.AI_HELPER_DAILY_TESTS = '40';
-        pool.query = (sql, ...rest) => (/COUNT\(\*\) AS n FROM ai_helper_muse_jobs/.test(sql) ? Promise.reject(new Error('down')) : query(sql, ...rest));
+        pool.query = (sql, ...rest) => (/SELECT created_at FROM ai_helper_muse_jobs WHERE created_at/.test(sql) ? Promise.reject(new Error('down')) : query(sql, ...rest));
         const broken = await submit({ acceptance: true }, 'admin-device');
         pool.query = query;
         expect([broken.status, broken.body.error]).toEqual([503, 'save_failed']);
@@ -660,22 +661,33 @@ describe('limits', () => {
         expect(global.fetch).toHaveBeenCalledTimes(1);
         expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toHaveLength(1);
     });
-    test('what the proxy has no answer for comes back to the agent, and that ends as well', async () => {
+    test('and what the proxy has no answer for ends there, with the reason', async () => {
         await boot({ ...ON, AI_HELPER_DAILY_TOTAL: '1' });
         await submit();
         const second = await submit({}, 'other');
-        for (let i = 0; i < 50 && (await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows.length < 2; i++) await settle();
-        await settle();
-        const row = (await pool.query('SELECT * FROM ai_chat_requests WHERE id = $1', [second.requestId])).rows[0];
-        expect(row).toMatchObject({ status: 'processing', message: '(assistant queue)', history: null, device_context: null });
-        const job = [(await next()).body];
-        await answer(job[0]);
-        job.push((await next()).body);
-        await answer(job[1], { reply: '第二題的答案' });
-        expect((await poll(second.requestId, 'other')).response).toBe('第二題的答案');
-        const third = await submit({}, 'admin-device');
-        for (let i = 0; i < 50 && (await poll(third.requestId, 'admin-device')).status !== 'failed'; i++) await settle();
-        expect((await poll(third.requestId, 'admin-device')).error).toMatch(/^抱歉，AI 助理現在沒辦法回答/);
+        for (let i = 0; i < 50 && (await poll(second.requestId, 'other')).status !== 'failed'; i++) await settle();
+        expect((await poll(second.requestId, 'other')).error).toMatch(/^AI 助理今天能回答的題數已經滿了，24 ?小時後就可以再問。/);
+        expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toHaveLength(1);
+    });
+    test('with no other way, the total for everybody is where it stops, and the person hears why and when', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off', AI_HELPER_DAILY_TOTAL: '5' });
+        const filling = async () => { await new Promise(r => setTimeout(r, 2100)); return (await request(app).get('/api/ai-helper/muse/pending')).body; };
+        for (let i = 0; i < 3; i++) await submit();
+        expect(await filling()).toMatchObject({ filling: false, trouble: false });
+        await submit();
+        expect(await filling()).toMatchObject({ filling: true, trouble: false }); // four fifths
+        await submit();
+        await pass(3_600_000);
+        for (const who of ['other', 'admin-device']) {
+            const over = await submit({}, who);
+            expect([over.status, over.body.error, over.body.message]).toEqual([403, 'rate_limited', say('zh-TW', 'full', 23 * 3_600_000)]);
+        }
+        expect(say('zh-TW', 'full', 60_000)).not.toMatch(/稍後/);
+        expect((await pool.query('SELECT job_id FROM ai_helper_muse_jobs')).rows).toHaveLength(5);
+        expect((await pool.query('SELECT DISTINCT reason FROM ai_helper_troubles')).rows).toEqual([{ reason: 'everybody_limit' }]);
+        await pass(23 * 3_600_000 + 60_000);
+        expect((await submit({}, 'other')).status).toBe(200);
+        expect(global.fetch).not.toHaveBeenCalled();
     });
     test('the same request sent twice is one question', async () => {
         await boot(ON);
