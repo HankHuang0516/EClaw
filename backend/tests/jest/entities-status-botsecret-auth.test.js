@@ -45,7 +45,7 @@ describe('/api/entities auth paths', () => {
     });
 
     it('still supports deviceSecret path', () => {
-        expect(handler).toMatch(/safeEqual\(devices\[filterDeviceId\]\.deviceSecret,\s*deviceSecret\)/);
+        expect(handler).toMatch(/safeEqual\.orPrevious\(devices\[filterDeviceId\]\.deviceSecret,\s*deviceSecret\)/);
     });
 
     it('still supports JWT path', () => {
@@ -73,7 +73,7 @@ describe('/api/status auth paths', () => {
     });
 
     it('still supports deviceSecret path', () => {
-        expect(handler).toMatch(/safeEqual\(devices\[deviceId\]\.deviceSecret,\s*deviceSecret\)/);
+        expect(handler).toMatch(/safeEqual\.orPrevious\(devices\[deviceId\]\.deviceSecret,\s*deviceSecret\)/);
     });
 
     it('still supports JWT path', () => {

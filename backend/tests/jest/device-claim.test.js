@@ -176,8 +176,54 @@ describe('createDeviceClaims', () => {
         expect((await claims.restoreDevice('d')).deviceSecret).toBe('mine');
     });
 
+    it.each([
+        'device_vars', 'channel_accounts', 'oauth_tokens', 'chat_messages', 'chat_uploads', 'bot_files', 'r2_files',
+        'note_pages', 'kanban_cards', 'mission_items', 'mission_notes', 'mission_dashboard', 'mindmap_nodes',
+        'scheduled_messages', 'companions', 'feedback',
+    ])('counts %s as content of the device', async (table) => {
+        let sql;
+        const { claims } = make(async (text) => {
+            sql = text;
+            return { rows: [{ account_secret: null, has_account: false, has_data: true }] };
+        });
+        expect(await claims.isOwned('d')).toBe(true);
+        expect(await claims.claimDevice('d', 'one')).toEqual({ status: 403 });
+        expect(sql).toContain(`FROM ${table} WHERE device_id = $1`);
+    });
+
     it('works without a database', async () => {
         const { claims } = make(null);
         expect((await claims.claimDevice('d', 'one')).device.deviceSecret).toBe('one');
+    });
+});
+
+describe('while tables are still being created on a first start', () => {
+    const missing = Object.assign(new Error('relation does not exist'), { code: '42P01' });
+    const claimsWith = (query) => {
+        const devices = {};
+        return createDeviceClaims({ devices, getPool: () => ({ query }), getOrCreateDevice: (id, deviceSecret) => (devices[id] = { deviceSecret }) });
+    };
+
+    it('looks only at the tables that exist', async () => {
+        const seen = [];
+        const query = async (sql, params) => {
+            seen.push(sql);
+            if (sql.includes('to_regclass')) return { rows: params[0].filter(t => t !== 'companions').map(name => ({ name })) };
+            if (sql.includes('FROM companions')) throw missing;
+            return { rows: [{ account_secret: null, has_account: false, has_data: params[0] === 'has-content' }] };
+        };
+        expect((await claimsWith(query).claimDevice('new-phone', 's')).device).toBeDefined();
+        expect(seen[2]).toContain('FROM chat_messages');
+        expect(seen[2]).toContain('FROM mission_dashboard');
+        expect((await claimsWith(query).claimDevice('has-content', 's')).status).toBe(403);
+    });
+
+    it('still answers 503 when the account table cannot be read', async () => {
+        const query = async (sql) => {
+            if (sql.includes('to_regclass')) return { rows: [] };
+            throw missing;
+        };
+        expect((await claimsWith(query).claimDevice('new-phone', 's')).status).toBe(503);
+        expect(await claimsWith(query).isOwned('new-phone')).toBe(true);
     });
 });

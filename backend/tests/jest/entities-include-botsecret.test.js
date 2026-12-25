@@ -11,7 +11,7 @@
  * No companion poller ever started; the wallpaper rendered the
  * "colored lobster" fallback regardless of petdx selection.
  *
- * Post-fix: handler computes `includeBotSecret = deviceAuthed || jwt`
+ * Post-fix: handler computes `includeBotSecret` (current deviceSecret or jwt)
  * and attaches entity.botSecret to each entity payload when true.
  */
 
@@ -29,7 +29,7 @@ describe('/api/entities botSecret exposure', () => {
     const handler = slice("app.get('/api/entities',", 6800);
 
     it('derives an includeBotSecret flag from auth mode', () => {
-        expect(handler).toMatch(/const includeBotSecret\s*=\s*deviceAuthed\s*\|\|\s*\(jwtDeviceId\s*&&\s*jwtDeviceId\s*===\s*authedDeviceId\)/);
+        expect(handler).toMatch(/const includeBotSecret\s*=\s*\(deviceAuthed\s*&&\s*safeEqual\(device\.deviceSecret,\s*deviceSecret\)\)\s*\|\|\s*\(jwtDeviceId\s*&&\s*jwtDeviceId\s*===\s*authedDeviceId\)/);
     });
 
     it('only attaches botSecret when the flag is true AND entity has one', () => {

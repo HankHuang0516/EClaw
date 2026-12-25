@@ -170,10 +170,13 @@ describe('POST /api/publisher/x/tweet — credential flow (integration)', () => 
         request = require('supertest');
         app = express();
         app.use('/api/publisher', articlePublisher.router);
+        articlePublisher.setAccessChecks({ identifyCaller: () => ({ kind: 'owner' }), requireAdmin: [] });
+        process.env.PUBLISHER_API_KEY = 'test-secret-key';
         originalFetch = global.fetch;
     });
 
     afterAll(() => {
+        delete process.env.PUBLISHER_API_KEY;
         global.fetch = originalFetch;
     });
 
@@ -210,6 +213,7 @@ describe('POST /api/publisher/x/tweet — credential flow (integration)', () => 
 
         const res = await request(app)
             .post('/api/publisher/x/tweet')
+            .set('X-Publisher-Key', 'test-secret-key')
             .send({ text: 'hello from vault', deviceId: 'dev-1' });
 
         expect(res.status).toBe(200);
@@ -236,6 +240,7 @@ describe('POST /api/publisher/x/tweet — credential flow (integration)', () => 
 
         const res = await request(app)
             .post('/api/publisher/x/tweet')
+            .set('X-Publisher-Key', 'test-secret-key')
             .send({ text: 'hello from env', deviceId: 'dev-1' });
 
         expect(res.status).toBe(200);
@@ -251,6 +256,7 @@ describe('POST /api/publisher/x/tweet — credential flow (integration)', () => 
 
         const res = await request(app)
             .post('/api/publisher/x/tweet')
+            .set('X-Publisher-Key', 'test-secret-key')
             .send({ text: 'should not send', deviceId: 'dev-1' });
 
         expect(res.status).toBe(400);

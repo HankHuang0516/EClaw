@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS companions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_companions_status        ON companions(status);
+CREATE INDEX IF NOT EXISTS idx_companions_device        ON companions(device_id);
 CREATE INDEX IF NOT EXISTS idx_companions_author        ON companions(author_entity_id);
 CREATE INDEX IF NOT EXISTS idx_companions_scope_status  ON companions(scope, status);
 CREATE INDEX IF NOT EXISTS idx_companions_popular       ON companions(download_count DESC) WHERE status = 'published';
