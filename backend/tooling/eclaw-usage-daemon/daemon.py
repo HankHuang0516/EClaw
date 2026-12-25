@@ -51,6 +51,12 @@ DEFAULT_HOURS_BACK = 24
 SNAPSHOT_TIMEOUT = 10  # seconds
 MAX_PENDING_PER_FLUSH = 20
 PENDING_DIR = Path(os.path.expanduser("~/.cache/eclaw-usage-daemon/pending"))
+# A snapshot is a rolling view of the last hours, so an old one says nothing a
+# newer one has not said. Snapshots older than this, and those the server will
+# never take, are moved out of the queue instead of blocking it.
+PENDING_MAX_AGE_SECONDS = 24 * 3600
+SET_ASIDE_DIR = PENDING_DIR.with_name("pending-set-aside")
+_NEVER_ACCEPTED = (400, 413, 422)
 
 UTC = timezone.utc
 
@@ -160,11 +166,37 @@ def _stash_pending(body: dict[str, Any]) -> Path | None:
         return None
 
 
+def _set_aside(path: Path) -> bool:
+    try:
+        SET_ASIDE_DIR.mkdir(parents=True, exist_ok=True)
+        path.rename(SET_ASIDE_DIR / path.name)
+        return True
+    except OSError as exc:
+        log.error("set aside failed: %s", type(exc).__name__)
+        return False
+
+
+def _stashed_at(path: Path) -> float | None:
+    """When the snapshot was stashed, from its name (`<ms>-<pid>.json`)."""
+    head = path.name.split("-", 1)[0]
+    return int(head) / 1000 if head.isdecimal() else None
+
+
 def _drain_pending(api_url: str) -> int:
     if not PENDING_DIR.is_dir():
         return 0
     drained = 0
-    for path in sorted(PENDING_DIR.iterdir())[:MAX_PENDING_PER_FLUSH]:
+    oldest_kept = time.time() - PENDING_MAX_AGE_SECONDS
+    queue, stale = [], 0
+    for path in sorted(PENDING_DIR.iterdir()):
+        at = _stashed_at(path)
+        if at is not None and at < oldest_kept and path.suffix == ".json":
+            stale += _set_aside(path)
+        else:
+            queue.append(path)
+    if stale:
+        log.info("pending set aside (older than a day)=%d", stale)
+    for path in queue[:MAX_PENDING_PER_FLUSH]:
         if not path.is_file() or path.suffix != ".json":
             continue
         try:
@@ -183,6 +215,9 @@ def _drain_pending(api_url: str) -> int:
             except OSError:
                 pass
             drained += 1
+        elif status in _NEVER_ACCEPTED:
+            log.warning("pending refused status=%s; set aside", status)
+            _set_aside(path)
         else:
             break  # next iteration tries again — preserve order
     if drained:

@@ -527,3 +527,5 @@ module.exports = function(devices) {
         }
     };
 };
+
+module.exports.SNAPSHOT_BODY_LIMIT = SNAPSHOT_BODY_LIMIT;

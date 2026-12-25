@@ -286,6 +286,8 @@ app.use('/api/debug', debugNamespaceCheck);
 app.use('/api/rental/debug', debugNamespaceCheck);
 app.use('/api/ai-support/chat', express.json({ limit: '10mb' }));
 app.use('/api/mission/dashboard', express.json({ limit: '5mb' }));
+// The usage router asks for this much itself, but the default parser below runs first and refused at 100 KB.
+app.use('/api/usage/snapshot', express.json({ limit: require('./usage-api').SNAPSHOT_BODY_LIMIT }));
 // Capability paths terminate before analytics/static. Late-bound existing
 // auth/pool are used only after startup, never during router construction.
 const taazeDemoAuth = {
