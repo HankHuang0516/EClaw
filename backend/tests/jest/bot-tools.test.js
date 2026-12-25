@@ -160,7 +160,7 @@ beforeAll(async () => {
     Object.assign(devices.test.entities[0], { isBound: true, botSecret: 'secret' });
     devices.test.entities[3] = { isBound: true, botSecret: 'secret-of-3' };
     devices.test.entities[4] = { isBound: false, botSecret: 'secret-of-4' };
-});
+}, 60_000); // loading the whole server takes a while on a busy machine
 
 afterAll(async () => {
     const { httpServer } = require('../../index');
