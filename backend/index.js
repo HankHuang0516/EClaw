@@ -21707,7 +21707,7 @@ if (typeof rentalModule.setInterviewDeps === 'function') {
 // POST /api/feedback — Submit feedback with auto log capture
 app.post('/api/feedback', async (req, res) => {
     try {
-        const { deviceId, deviceSecret, message, category, appVersion, source } = req.body;
+        const { deviceId, message, category, appVersion, source } = req.body;
 
         if (!message || !message.trim()) {
             return res.status(400).json({ success: false, message: "Message is required" });
@@ -21734,7 +21734,6 @@ app.post('/api/feedback', async (req, res) => {
         // Save enhanced feedback
         const saved = await feedbackModule.saveFeedback(chatPool, {
             deviceId: deviceId || 'unknown',
-            deviceSecret: deviceSecret || null,
             message: trimmedMessage,
             category: category || 'bug',
             appVersion: appVersion || '',
