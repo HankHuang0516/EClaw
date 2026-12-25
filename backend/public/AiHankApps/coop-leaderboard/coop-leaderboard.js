@@ -43,6 +43,8 @@
   const searchEl = document.getElementById('memberSearch');
   const emptyText = emptyEl.querySelector('p');
   const emptyMessage = emptyText ? emptyText.textContent : '';
+  const faqEmpty = document.getElementById('faqCountEmpty');
+  const faqListed = document.getElementById('faqCountListed');
 
   function render(query, jump) {
     const q = String(query || '').trim();
@@ -75,6 +77,11 @@
     }
     noMatchEl.hidden = !(rows.length !== 0 && q && matchCount === 0);
     listEl.hidden = rows.length === 0;
+    // 常見問題「現在裡面有多少人？」：總榜有人才叫人去數，空榜或讀不到時不叫人數
+    if (faqEmpty && faqListed) {
+      faqEmpty.hidden = rows.length !== 0;
+      faqListed.hidden = rows.length === 0;
+    }
     if (jump && firstMatched && firstMatched.scrollIntoView) {
       firstMatched.scrollIntoView({ block: 'center' });
     }
