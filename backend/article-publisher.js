@@ -123,10 +123,12 @@ function finishOAuth(req, res, platform) {
     if (!safeEqual(req.cookies && req.cookies[oauthCookieName(platform)], n)) return null;
     usedOAuthStates.set(n, e);
     res.clearCookie(oauthCookieName(platform), oauthCookieOptions());
+    // The browser may have signed in to another device since the start.
+    if (d && (!_identifyCaller || _identifyCaller(req, d).kind !== 'owner')) return null;
     return { deviceId: d };
 }
 
-const OAUTH_STATE_INVALID = 'This authorization link has expired or was opened in another browser. Please start again.';
+const OAUTH_STATE_INVALID = 'This authorization link has expired, or was opened in another browser or account. Please start again.';
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // ============================================
@@ -1084,7 +1086,7 @@ router.get('/wordpress/oauth/start', requireSiteAdmin, (req, res) => {
 });
 
 // Step 2: OAuth callback — exchange code for token, store in DB
-router.get('/wordpress/oauth/callback', async (req, res) => {
+router.get('/wordpress/oauth/callback', requireSiteAdmin, async (req, res) => {
     const { code, error: oauthError } = req.query;
     if (oauthError) return res.status(400).type('text/plain').send(`OAuth error: ${oauthError}`);
     if (!code) return res.status(400).send('Missing authorization code');

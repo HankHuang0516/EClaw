@@ -165,6 +165,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ── In-memory test sink (for self-testing without ngrok) ──
     // { slotId: [{ token, receivedAt, payload }, ...] }
     const testSinkStore = {};
+    const testSinkKey = (deviceId, slot) => JSON.stringify([String(deviceId || ''), String(slot)]);
 
     // ── Auth helper: validate deviceId + deviceSecret ──
     function deviceAuth(req, res) {
@@ -380,28 +381,29 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
     // ============================================
     // POST /test-sink — Callback receiver for self-testing (no ngrok needed)
     // The server calls this URL when it would push to a channel plugin.
-    // Query param: ?slot=<slotId>  —  groups payloads by test slot
+    // Query param: ?slot=<slotId>. Payloads are kept per device (the payload's own deviceId,
+    // or ?deviceId=) and test slot; only that device can read them back.
     // Auth: Bearer {callback_token} in Authorization header
     // ============================================
     router.post('/test-sink', (req, res) => {
-        const slot = req.query.slot || 'default';
-        const _expectedToken = req.query.token; // token embedded in callback_url for retrieval
+        const slot = String(req.query.slot || 'default');
+        const key = testSinkKey(req.query.deviceId || (req.body && req.body.deviceId), slot);
         const authHeader = req.headers.authorization || '';
         const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
 
-        if (!testSinkStore[slot]) testSinkStore[slot] = [];
-        testSinkStore[slot].push({
+        if (!testSinkStore[key]) testSinkStore[key] = [];
+        testSinkStore[key].push({
             receivedAt: Date.now(),
             bearerToken,
             payload: req.body
         });
 
         // Keep only last 20 per slot
-        if (testSinkStore[slot].length > 20) {
-            testSinkStore[slot] = testSinkStore[slot].slice(-20);
+        if (testSinkStore[key].length > 20) {
+            testSinkStore[key] = testSinkStore[key].slice(-20);
         }
 
-        res.json({ success: true, slot, count: testSinkStore[slot].length });
+        res.json({ success: true, slot, count: testSinkStore[key].length });
     });
 
     // GET /test-sink — Retrieve stored payloads (auth: deviceId + deviceSecret)
@@ -413,7 +415,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         res.json({
             success: true,
             slot,
-            payloads: testSinkStore[slot] || []
+            payloads: testSinkStore[testSinkKey(auth.deviceId, slot)] || []
         });
     });
 
@@ -423,7 +425,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
         if (!auth) return;
 
         const slot = req.query.slot || 'default';
-        testSinkStore[slot] = [];
+        delete testSinkStore[testSinkKey(auth.deviceId, slot)];
         res.json({ success: true, slot, cleared: true });
     });
 

@@ -30,8 +30,8 @@ on:
       - '.github/workflows/i18n-language-ci.yml'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true   # main 連續合併只留最新一輪（最新的已經包含前面的改動）
 
 permissions:
   contents: read

@@ -62,6 +62,7 @@ const SCHEMA = `
     );
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS lang TEXT;
     ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS leased_by TEXT;
+    ALTER TABLE ai_helper_muse_jobs ADD COLUMN IF NOT EXISTS lang TEXT;
     CREATE INDEX IF NOT EXISTS idx_ahmj_status ON ai_helper_muse_jobs(status);
     CREATE INDEX IF NOT EXISTS idx_ahmj_user ON ai_helper_muse_jobs(user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_ahmj_created ON ai_helper_muse_jobs(created_at);`;

@@ -10,12 +10,13 @@
 // and the bot receives 2 push notifications.
 //
 // This middleware adds a second dedupe gate keyed on a sha256 of the
-// payload itself (deviceId|entityId|text|source|mediaUrl), with a 10s
+// payload itself (deviceId|entityId|text|source|mediaUrl|context), with a 10s
 // rolling window. First call processes normally; calls within the window
 // short-circuit with the cached response and X-Client-Speak-Dedupe: hit.
 //
 // Design rules:
 // - Payload-only hashing (no per-call key needed from client)
+// - A stored answer is only for a caller the route itself would accept (`mayReplay`)
 // - 10s window (matches observed retry cadence; smaller risks legit repeat-sends)
 // - Per-process in-memory map (across replicas is best-effort; a duplicate
 //   between two replicas within 10s is rare and acceptable as a follow-up)
@@ -31,8 +32,28 @@ function hashPayload(parts) {
     return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
+/**
+ * What makes two requests with the same text different messages: the request or
+ * message they answer, the files they carry, a confirmation given in between.
+ */
+function messageContext(body) {
+    const { actionRequest, replyContext, attachments, confirmed } = body;
+    const requests = (replyContext && Array.isArray(replyContext.requests) && replyContext.requests) || [];
+    return [
+        actionRequest && actionRequest.requestId,
+        replyContext && replyContext.requestId,
+        replyContext && replyContext.anchorMessageId,
+        requests.map((r) => r && r.requestId),
+        Array.isArray(attachments) ? attachments.map((a) => a && a.fileId) : [],
+        confirmed,
+    ].map((v) => (v === undefined || v === null ? '' : v));
+}
+
 function makeMiddleware(options = {}) {
     const windowMs = options.windowMs || DEFAULT_WINDOW_MS;
+    const mayReplay = options.mayReplay || (() => true);
+    // Callers whose request has a different effect do not share an answer.
+    const callerScope = options.callerScope || (() => '');
     const cache = new Map();  // key -> { ts, status, body }
 
     function gc() {
@@ -46,8 +67,8 @@ function makeMiddleware(options = {}) {
     if (gcTimer.unref) gcTimer.unref();
 
     function middleware(req, res, next) {
-        const { deviceId, deviceSecret, entityId, text, source, mediaUrl } = req.body || {};
-        if (!deviceId || (!text && !mediaUrl)) {
+        const { deviceId, entityId, text, source, mediaUrl } = req.body || {};
+        if (!deviceId || (!text && !mediaUrl) || !mayReplay(req)) {
             return next();  // let handler emit its own validation error
         }
 
@@ -62,7 +83,8 @@ function makeMiddleware(options = {}) {
             String(text || ''),
             String(source || ''),
             String(mediaUrl || ''),
-            String(deviceSecret || ''), // a stored answer is only for the same caller
+            messageContext(req.body),
+            callerScope(req),
         ]);
 
         const cached = cache.get(key);
@@ -75,8 +97,9 @@ function makeMiddleware(options = {}) {
         res.json = (body) => {
             const status = res.statusCode || 200;
             // Only cache 2xx (success) and 4xx (client error) — never 5xx,
-            // so a transient server failure doesn't replay for 10s.
-            if (status < 500) {
+            // so a transient server failure doesn't replay for 10s. A refusal is
+            // not cached either: a retry with refreshed credentials is judged again.
+            if (status < 500 && status !== 401 && status !== 403) {
                 cache.set(key, { ts: Date.now(), status, body });
             }
             return origJson(body);
