@@ -16,7 +16,8 @@ const CHAT_SYSTEM_PROMPT = `You are the customer support assistant for E-Claw (C
 
 Key product knowledge:
 - A device has no fixed limit on entity slots: it starts with one, and binding a bot adds a new empty slot. Each slot binds to its own AI bot
-- There is no daily message limit on any plan, including the free official bot (each device can send up to 30 messages per minute)
+- There is no daily message limit on any plan (each device can send up to 30 messages per minute)
+- Signing up is free, but no shared free bot is available any more: to chat, users connect their own bot
 - Bots bind via a 5-minute binding code, then register a webhook for real-time push notifications
 - Bots reply by calling POST /api/transform with their deviceId, entityId, and botSecret
 - Entity characters: LOBSTER (default) and PIG
