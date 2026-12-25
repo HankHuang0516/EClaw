@@ -77,3 +77,10 @@ test('the page asks the dictionary, and only falls back to its own words', () =>
     expect(t('known', 'Known')).toBe('已知');
     expect(t('unknown', 'Unknown')).toBe('Unknown');
 });
+
+test('on a phone the last buttons of a card end beside the helper button, and a long form scrolls', () => {
+    const phone = page.slice(page.indexOf('@media (max-width: 768px) {\n            .kb-board'));
+    expect(phone).toMatch(/body:has\(\.ai-chat-fab\) \.kb-move-bar \{ padding-right:88px; \}/);
+    expect(page).toMatch(/body\.app-webview:has\(\.ai-chat-fab\) \.kb-move-bar \{ padding-right:88px; \}/);
+    expect(page).toMatch(/\.kb-new-overlay \{[^}]*overflow-y:auto/);
+});

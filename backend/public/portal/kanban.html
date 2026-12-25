@@ -359,9 +359,9 @@
         .kb-parent-archived-banner { width:100%; margin-top:10px; padding:9px 11px; border-radius:10px; border:1px solid rgba(251,191,36,0.38); background:rgba(251,191,36,0.12); color:#fbbf24; font-size:12px; font-weight:700; }
 
         /* ══════════════ New Card Form ══════════════ */
-        .kb-new-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); display:none; align-items:center; justify-content:center; z-index:100; }
+        .kb-new-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); display:none; align-items:flex-start; justify-content:center; z-index:100; overflow-y:auto; }
         .kb-new-overlay.show { display:flex; }
-        .kb-new-form { background:var(--card); border:1px solid var(--card-border); border-radius:var(--radius); padding:24px; width:100%; max-width:440px; }
+        .kb-new-form { background:var(--card); border:1px solid var(--card-border); border-radius:var(--radius); padding:24px; width:100%; max-width:440px; margin:auto; }
         .kb-new-form h3 { font-size:16px; font-weight:700; margin-bottom:16px; }
         .kb-form-group { margin-bottom:12px; }
         .kb-form-label { display:block; font-size:12px; color:var(--text-secondary); margin-bottom:4px; font-weight:500; }
@@ -593,6 +593,8 @@
         body.app-webview .kb-comment { max-width:90%; }
         body.app-webview .kb-comment-input { position:relative; bottom:auto; margin-top:0; padding:10px 0 0; flex-shrink:0; }
         body.app-webview .kb-move-bar { padding:10px 16px; }
+        body.app-webview:has(.ai-chat-fab) .kb-move-bar { padding-right:88px; }
+        body.app-webview:has(.ai-chat-fab) .kb-task-overflow-panel { right:-72px; }
         body.app-webview .kb-task-action-shell { gap:6px; flex-wrap:nowrap; }
         body.app-webview .kb-task-primary-btn { padding:8px 12px; font-size:11px; }
         body.app-webview .kb-task-secondary-row { flex-wrap:nowrap; overflow-x:auto; }
@@ -686,6 +688,10 @@
 
             /* Move/action shell: primary stays visible; secondary chips scroll in one row */
             .kb-move-bar { padding:10px 16px; }
+            /* The helper button stays where it is; the last buttons of a card end beside it. */
+            body:has(.ai-chat-fab) .kb-move-bar { padding-right:88px; }
+            body:has(.ai-chat-fab) .kb-task-overflow-panel { right:-72px; }
+            body:has(.ai-chat-fab) .kb-form-actions { padding-right:72px; }
             .kb-task-action-shell { gap:6px; flex-wrap:nowrap; }
             .kb-task-primary-btn { padding:8px 12px; font-size:11px; }
             .kb-task-secondary-row { flex-wrap:nowrap; overflow-x:auto; }
@@ -1036,7 +1042,7 @@
     <!-- Edit Schedule Modal -->
     <div class="kb-new-overlay kb-edit-sched-overlay" id="editSchedModal" onclick="if(event.target===this)closeEditSchedule()">
         <div class="kb-new-form">
-            <h3>✏️ <span data-i18n="kb_auto_edit_title">Edit Schedule</span></h3>
+            <h3>✏️ <span id="editSchedTitle" data-i18n="kb_auto_edit_title">Edit Schedule</span></h3>
             <input type="hidden" id="editSchedCardId">
             <div class="kb-form-group">
                 <label class="kb-form-label" for="editCardTitle" data-i18n="kb_label_title">Title</label>
@@ -3012,6 +3018,7 @@
             const editDispatchGroup = document.getElementById('editDispatchGroup');
             if (editDispatchGroup) editDispatchGroup.style.display = 'none';
             document.getElementById('editSchedFields').style.display = 'none';
+            document.getElementById('editSchedTitle').textContent = t('kb_auto_edit', 'Edit');
             document.getElementById('editSchedModal').classList.add('show');
         }
 
@@ -3103,6 +3110,7 @@
         function closeEditSchedule() {
             document.getElementById('editSchedModal').classList.remove('show');
             document.getElementById('editSchedFields').style.display = '';
+            document.getElementById('editSchedTitle').textContent = t('kb_auto_edit_title', 'Edit Schedule');
             const editDispatchGroup = document.getElementById('editDispatchGroup');
             if (editDispatchGroup) editDispatchGroup.style.display = '';
         }
@@ -3184,7 +3192,7 @@
                     await apiCall('PUT', `/api/mission/card/${cardId}/schedule`, body);
                 }
                 closeEditSchedule();
-                showToast(cardOnlyMode ? t('kb_auto_edit_saved', 'Card updated') : t('kb_auto_edit_saved', 'Schedule updated'));
+                showToast(cardOnlyMode ? t('common_saved', 'Saved') : t('kb_auto_edit_saved', 'Schedule updated'));
                 await loadCards(); // chains to loadAutomations internally
                 if (openCardId === cardId) openDetail(cardId);
             } catch (e) {
