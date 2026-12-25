@@ -10,7 +10,7 @@ const { credentialsOf, withoutCredentials } = require('./ai-support-request');
 const { usableAnswer, isUpstreamErrorText } = require('./ai-support-sanitize');
 const { REFUSED, langOf, say } = require('./ai-support-say');
 const createMuseLane = require('./ai-helper-muse');
-const { REPLY_MAX, texts } = require('./ai-helper-muse-text');
+const { REPLY_MAX, lateNotice } = require('./ai-helper-muse-text');
 
 // Lazy-load Anthropic client (only when ANTHROPIC_API_KEY is set)
 let _anthropicClient = null;
@@ -1298,7 +1298,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const noAnswer = async () => {
             const handed = await handOver({ requestId: crypto.randomUUID(), userId: req.user.userId, deviceId: req.user.deviceId, email: req.user.email,
                 isAdmin, message: messageForAI, history: historyForAI, page, images: validImages.length, lang, later: true });
-            return { success: true, response: handed ? texts('', lang).late : say(lang, 'down'), remaining: rateCheck.remaining };
+            return { success: true, response: handed ? lateNotice('', page, lang) : say(lang, 'down'), remaining: rateCheck.remaining };
         };
 
         // Proxy path
@@ -1797,6 +1797,23 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             });
         } catch (err) {
             console.error('[AI Chat] Poll error:', err.message);
+            return res.status(500).json({ success: false, error: 'Internal error' });
+        }
+    });
+
+    // ── Answers that came after the chat had stopped waiting: GET shows them, POST { seen: [ids] } marks them as shown ──
+    router.all('/chat/waiting', async (req, res) => {
+        if (!['GET', 'POST'].includes(req.method)) return res.status(405).end();
+        const { deviceId, deviceSecret, seen } = { ...req.query, ...req.body };
+        const proven = !!deviceId && !!deviceSecret && !!devices[deviceId] && safeEqual(devices[deviceId].deviceSecret, deviceSecret);
+        const userId = req.user?.userId || (proven ? `device_${deviceId}` : null);
+        if (!userId) return res.status(401).json({ success: false, error: 'Not authenticated' });
+        try {
+            await museLane.nudge();
+            if (req.method === 'POST') await museLane.seen(userId, Array.isArray(seen) ? seen : []);
+            return res.json({ success: true, ...await museLane.waiting(userId) });
+        } catch (err) {
+            console.error('[AI Chat] Waiting answers:', err.message);
             return res.status(500).json({ success: false, error: 'Internal error' });
         }
     });

@@ -69,6 +69,12 @@ describe('the allowance', () => {
         expect((await call(at, own)).status).toBe(429);
         expect((await ask(at, own)).status).toBe(200);
     });
+    test('an agent answering questions is not held up by its other calls', async () => {
+        const at = { ...from('203.0.113.6'), authorization: 'Bearer passcode' };
+        await times(101, () => call(at));
+        expect((await call(at)).status).toBe(429);
+        for (const path of ['/pending', '/next', '/jobs/1/answer']) expect((await request(server).post('/api/ai-helper/muse' + path).set(at)).status).toBe(200);
+    });
     test('a refused question is answered in words the installed apps show', async () => {
         const at = from('203.0.113.5');
         await times(100, () => ask(at));

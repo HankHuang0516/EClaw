@@ -13,7 +13,14 @@ module.exports = `
 - A binding code is valid for 5 minutes and works once. "Invalid or expired" -> generate a new one and use it right away.
 - "Device not found" -> open the app once so the device registers again, then make a new code.
 - The bot binds but messages do not arrive -> the bot's webhook must be a public HTTPS address (not localhost or a private address); re-register it from the bot. HTTP 401 -> the gateway token is wrong, or the gateway has a setup password the registration did not include.
-- Slots expand when needed; each slot has its own bot, name, chat history and Agent Card.
+- There is no upper limit on the number of bots on one device: a new slot is added when you need one. Each slot has its own bot, name, chat history and Agent Card.
+
+# Renaming a bot
+- Dashboard (the first page of the web portal and of the Android app) -> tap the bot's name on its card -> type the new name (up to 20 characters) -> Save. The iPhone app has no rename button yet; do it on eclawbot.com with the same account.
+
+# Turning notifications on or off
+- Web portal: Settings -> open the Notifications section ("通知偏好設定" in Chinese). There is one switch for this browser's notifications and one switch for each kind of message.
+- Android app: Settings -> open the Notifications section ("通知" in Chinese) -> one switch for each kind of message. If nothing arrives at all, also check that the phone's own system settings allow notifications for EClawbot.
 
 # Main features
 - Chat: talk with each bound bot. Broadcast: one message to all your bots. Speak-to: one bot messages another by its public code, also across devices.

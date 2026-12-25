@@ -51,6 +51,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
     private var statusJob: Job? = null
     private var pollingJob: Job? = null
+    private var waitingJob: Job? = null
 
     var pageName: String = ""
 
@@ -59,6 +60,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         private const val MAX_POLL_ATTEMPTS = 50  // 50 * 3s = 150s
         private const val POLL_INTERVAL_MS = 3000L
         private const val MAX_HISTORY = 20
+        private const val WAITING_INTERVAL_MS = 20000L
     }
 
     init {
@@ -95,7 +97,9 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         savePendingRequestId(null)
     }
 
+    /** Called when the chat is opened. */
     fun ensureActiveState() {
+        showWaitingAnswers()
         if (!_uiState.value.isLoading) return
         val pollingActive = pollingJob?.isActive == true
         val statusActive = statusJob?.isActive == true
@@ -105,6 +109,38 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 resumePendingIfNeeded()
             } else {
                 _uiState.update { it.copy(isLoading = false, typingText = null) }
+            }
+        }
+    }
+
+    /** Puts answers that came after the chat had stopped waiting into the chat, and looks again while more are on the way. */
+    private fun showWaitingAnswers() {
+        waitingJob?.cancel()
+        waitingJob = viewModelScope.launch {
+            try {
+                while (true) {
+                    if (!_uiState.value.isLoading) {
+                        val waiting = api.aiChatWaiting(deviceManager.deviceId, deviceManager.deviceSecret)
+                        if (waiting.answers.isNotEmpty()) {
+                            _uiState.update { state ->
+                                state.copy(messages = state.messages + waiting.answers.map { AiMessage("assistant", it.text) })
+                            }
+                            saveHistory()
+                            api.aiChatWaitingSeen(
+                                mapOf(
+                                    "deviceId" to deviceManager.deviceId,
+                                    "deviceSecret" to deviceManager.deviceSecret,
+                                    "seen" to waiting.answers.map { it.id }
+                                )
+                            )
+                        }
+                        if (!waiting.pending) break
+                    }
+                    delay(WAITING_INTERVAL_MS)
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Timber.w(e, "Waiting AI answers")
             }
         }
     }
@@ -461,5 +497,6 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         super.onCleared()
         pollingJob?.cancel()
         statusJob?.cancel()
+        waitingJob?.cancel()
     }
 }

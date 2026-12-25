@@ -433,13 +433,38 @@ describe('nobody answers in time', () => {
         expect(notified).toHaveLength(1);
         expect(notified[0].body).toContain('抱歉');
     });
-    test('unread late answers are erased after a day', async () => {
+    test('a late answer is there when the chat is opened again, without asking', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
+        const own = { deviceId: 'phone', deviceSecret: SECRET };
+        const open = (who = own) => request(app).get('/api/ai-support/chat/waiting').query(who).then(r => ({ status: r.status, ...r.body }));
+        expect(await open()).toMatchObject({ answers: [], pending: false });
+        const sent = await submit({ message: '廣播怎麼用？', page: 'dashboard' });
+        await pass(131_000);
+        expect((await poll(sent.requestId)).response).toBe(text.TEXT.zh.lateWeb);
+        expect(await open()).toMatchObject({ answers: [], pending: true });
+        await answer((await next()).body, { reply: '按「廣播」。' });
+        const { answers, pending } = await open();
+        expect([answers.map(a => a.text), pending]).toEqual([['你之前問的「廣播怎麼用？」，答案是：\n按「廣播」。'], false]);
+        // Nobody else sees it or can put it away, and it stays until the client says it was shown.
+        const other = { deviceId: 'other', deviceSecret: devices.other.deviceSecret };
+        expect((await open(other)).answers).toEqual([]);
+        expect((await open({ deviceId: 'phone', deviceSecret: 'wrong' })).status).toBe(401);
+        const seen = who => request(app).post('/api/ai-support/chat/waiting').send({ ...who, seen: [answers[0].id, 'x', 5] });
+        await seen(other);
+        expect((await open()).answers).toHaveLength(1);
+        expect((await seen(own)).body.answers).toEqual([]);
+        await submit({ message: '第二題' });
+        const second = (await next()).body;
+        await answer(second, { reply: '第二題的答案' });
+        expect((await pool.query(`SELECT reply FROM ai_helper_muse_jobs WHERE delivered = 'later'`)).rows).toEqual([{ reply: null }]);
+    });
+    test('unread late answers are erased after a week', async () => {
         await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
         const sent = await submit();
         await pass(131_000);
         await poll(sent.requestId);
         await answer((await next()).body);
-        await pass(86_400_000);
+        await pass(7 * 86_400_000);
         jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
         await module_.museLane.tick();
         expect((await pool.query('SELECT question, reply, delivered FROM ai_helper_muse_jobs')).rows).toEqual([{ question: null, reply: null, delivered: 'unseen' }]);
@@ -460,7 +485,7 @@ describe('kept no longer than needed', () => {
             await poll(sent.requestId);
             await answer((await next()).body);
             await boot(later);
-            await pass(86_400_000);
+            await pass(7 * 86_400_000);
             const clock = jest.spyOn(Date, 'now');
             clock.mockReturnValue(Date.now() + 3_600_000);
             hourly()();

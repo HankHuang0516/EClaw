@@ -534,7 +534,9 @@
             fab.classList.add('ai-chat-fab-hidden');
             document.getElementById('aiChatInput').focus();
             scrollToBottom();
+            showWaitingAnswers();
         } else {
+            clearTimeout(waitingTimer);
             panel.style.display = 'none';
             fab.classList.remove('ai-chat-fab-hidden');
         }
@@ -550,7 +552,7 @@
             container.innerHTML = `
                 <div class="ai-chat-welcome">
                     <div class="ai-chat-welcome-icon">\u{1F99E}</div>
-                    <div class="ai-chat-welcome-text">Hi! I'm EClawbot AI. Ask me anything about the platform.</div>
+                    <div class="ai-chat-welcome-text">${escapeHtml(i18n.t('ai_chat_welcome'))}</div>
                 </div>`;
             return;
         }
@@ -805,6 +807,7 @@
 
                     isLoading = false;
                     document.getElementById('aiChatInput')?.focus();
+                    showWaitingAnswers();
                     return;
                 }
 
@@ -841,6 +844,26 @@
         }
 
         pollTimer = setTimeout(poll, POLL_INTERVAL);
+    }
+
+    // ── Answers that came after the chat had stopped waiting ──
+    let waitingTimer = null;
+    async function showWaitingAnswers() {
+        clearTimeout(waitingTimer);
+        if (!isOpen || isLoading) return; // a question on its way brings them along
+        try {
+            const { answers = [], pending } = await apiCall('GET', '/api/ai-support/chat/waiting');
+            if (answers.length) {
+                for (const answer of answers) chatHistory.push({ role: 'assistant', content: answer.text });
+                saveHistory();
+                renderMessages();
+                scrollToBottom();
+                await apiCall('POST', '/api/ai-support/chat/waiting', { seen: answers.map(answer => answer.id) });
+            }
+            if (pending && isOpen) waitingTimer = setTimeout(showWaitingAnswers, 20000);
+        } catch (err) {
+            console.warn('[AI Chat] waiting answers:', err.message);
+        }
     }
 
     function clearPending() {

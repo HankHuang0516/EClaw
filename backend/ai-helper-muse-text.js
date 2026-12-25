@@ -184,7 +184,9 @@ const isZh = text => /[\u3400-\u9fff]/.test(text) && !/[\u3040-\u30ff]/.test(tex
 const TEXT = {
     zh: {
         queued: '已收到，通常 1～2 分鐘內回覆', writing: '助理正在寫回覆',
-        late: '這一題需要多一點時間，我們還在處理。回覆好了會用通知告訴你；你也可以晚點再來這裡問一句，我會先把答案給你。',
+        // Not everybody has notifications on, so what always works comes first.
+        late: '這一題需要多一點時間，我們還在處理。晚點回到這裡再問一句，我會先把答案給你；有開通知的話，答案好了也會通知你。',
+        lateWeb: '這一題需要多一點時間，我們還在處理。答案好了會直接出現在這個對話裡，晚點再打開來看就可以；有開通知的話也會通知你。',
         cannot: '抱歉，這一題我答不上來。',
         earlier: q => `你之前問的「${q}」，答案是：`, now: '這次的問題：', pushTitle: 'AI 助理回覆了',
         // Every Android version draws [text](https://…) as a tappable link. /r/settings opens Settings inside the app
@@ -194,7 +196,8 @@ const TEXT = {
     },
     en: {
         queued: 'Got it. Replies usually take 1-2 minutes', writing: 'The assistant is writing a reply',
-        late: 'This one needs a little more time and we are still working on it. We will send you a notification when the answer is ready, or ask here again later and I will give it to you first.',
+        late: 'This one needs a little more time and we are still working on it. Come back later and ask anything here, and I will give you this answer first. If notifications are on, you will also get one.',
+        lateWeb: 'This one needs a little more time and we are still working on it. The answer will appear in this chat, so just open it again later. If notifications are on, you will also get one.',
         cannot: 'Sorry, I could not answer this one.',
         earlier: q => `You asked earlier: "${q}". Here is the answer:`, now: 'About your new question:', pushTitle: 'The AI assistant replied',
         app: 'To report a problem: [open Settings](https://eclawbot.com/r/settings) and choose "Feedback". If the link does not open, go to Settings > Feedback in the app.',
@@ -203,7 +206,9 @@ const TEXT = {
 };
 // lang: the person's language when it is known (ai-support-say.js); otherwise the question tells.
 const texts = (question, lang) => TEXT[(lang ? /^zh/.test(lang) : isZh(question || '')) ? 'zh' : 'en'];
+/** The web chat fetches a late answer by itself (GET /chat/waiting); an installed app may not. */
+const lateNotice = (question, page, lang) => texts(question, lang)[page && !/^(?:android|ios)/.test(page) ? 'lateWeb' : 'late'];
 const feedbackLine = (question, page, lang) => texts(question, lang)[page === 'android_app' ? 'app' : 'web'];
 
 module.exports = { QUESTION_MAX, REPLY_MAX, FIRST_LINE, OPEN, CLOSE, TEXT, stripInjectedContext, redact, prepareQuestion, buildPrompt,
-    checkReply, shorten, mask, texts, feedbackLine };
+    checkReply, shorten, mask, texts, feedbackLine, lateNotice };

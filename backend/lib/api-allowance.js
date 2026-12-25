@@ -10,6 +10,8 @@ const { REFUSED, known, langOf, say } = require('../ai-support-say');
 
 const PER_MINUTE = 100, PER_ADDRESS = 3000;
 const ASSISTANT = /^\/ai-support\/chat(?:\/|$)/;
+// Counted apart from everything else the same caller does: a person asking, and the agent fetching and answering questions.
+const APART = [['chat|', ASSISTANT], ['answers|', /^\/ai-helper\/muse\//]];
 
 /**
  * The visitor's address. Railway hands it on as X-Forwarded-For: visitor, edge, and replaces whatever the client wrote
@@ -59,8 +61,10 @@ module.exports = function createAllowance({ devices, sessionOf, agentOf = () => 
     }
     const each = rateLimit({
         windowMs: 60_000, limit: PER_MINUTE, standardHeaders: true, legacyHeaders: false, skip, handler,
-        // The assistant's chat has its own count: a program busy with the same device must not silence the person asking.
-        keyGenerator: req => (caller(req) ? `${caller(req)}|${ASSISTANT.test(req.path) ? 'chat|' : ''}` : '') + visitorOf(req),
+        keyGenerator: req => {
+            const apart = APART.find(([, path]) => path.test(req.path))?.[0] || '';
+            return (caller(req) ? `${caller(req)}|${apart}` : '') + visitorOf(req);
+        },
     });
     // Many proven callers from one place still have an end.
     const together = rateLimit({
