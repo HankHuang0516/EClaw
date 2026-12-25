@@ -103,14 +103,20 @@ the official `mcode-tools-host` package documents host-owned OAuth leases.
 ## Muse narrow entry (#988 step 2, default off, test devices only)
 
 The entry is intentionally inert until the separate privacy and execution
-gates have passed. `DREAM_BUDDY_MUSE_ENABLED=1`, a dedicated
-`DREAM_BUDDY_MUSE_TOKEN` (32+ chars, different from all worker/hub/dispatch
-credentials), and a nonempty exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist
-are required. No wildcard, no all-device enable path in this PR. Do not put
-credentials or real device IDs into source, prompts, board, PR or logs; the
-dedicated identity is issued through the secure enroll/runtime flow and is
-accepted only by the two muse endpoints below (claim one, submit one);
-every other endpoint rejects it with 403.
+gates have passed. `DREAM_BUDDY_MUSE_ENABLED=1`, one identity, and a nonempty
+exact `DREAM_BUDDY_MUSE_TEST_DEVICES` allowlist are required. No wildcard, no
+all-device enable path. Do not put credentials or real device IDs into source,
+prompts, board, PR or logs.
+
+The identity is `DREAM_BUDDY_MUSE_AGENT=muse-N`: that one agent claims and
+submits with the hub passcode already in its own environment
+(`Authorization: Bearer <passcode>`), so no new secret is created or handed
+over. Every other agent's passcode is refused with 403, and disabling or
+reissuing the agent's hub passcode closes this entry as well. If the name is
+wrong, the agent is disabled or the server secret is missing, the entry is
+closed; it never falls back to another credential. Without that variable a
+separate `DREAM_BUDDY_MUSE_TOKEN` (32+ chars, different from the worker token)
+is used instead. The MiniMax worker endpoints refuse the Muse identity.
 
 Owner decision 2026-12-25 08:06 (#988): the restriction is a fixed leading
 system annotation in front of every guest dream, not a lower-level tool

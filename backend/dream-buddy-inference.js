@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const express = require('express');
+const mailbox = require('./aihankapps-hub-mailbox');
 
 const APP_ID = 'dream-buddy';
 const HEARTBEAT_MS = 30_000;
@@ -53,6 +54,17 @@ function validateMuseReply(reply) {
     if (typeof reply !== 'string' || !reply.trim() || reply.length > 2000) return false;
     return !MUSE_REPLY_FORBIDDEN.some(pattern => pattern.test(reply));
 }
+// Which credential opens the Muse entry (#988). DREAM_BUDDY_MUSE_AGENT names the
+// one hub agent (e.g. muse-3) allowed in with the hub passcode it already
+// holds, so no new secret has to be created or carried to its environment.
+// Anything wrong (unknown agent, disabled agent, no secret) closes the entry
+// instead of falling back. Without the variable, DREAM_BUDDY_MUSE_TOKEN is used.
+function museCredential(env = process.env) {
+    const agent = String(env.DREAM_BUDDY_MUSE_AGENT || '').trim();
+    if (!agent) return env.DREAM_BUDDY_MUSE_TOKEN;
+    if (!mailbox.MUSE_IDS.includes(agent) || mailbox.disabledOf(env).has(agent)) return null;
+    return mailbox.passcode(env.JWT_SECRET, agent, mailbox.versionOf(env));
+}
 // Hook wake decision: poll the public count every 15s; wake only on a
 // 0->positive transition, a count increase, or if still pending 90s after
 // the last wake (the previous agent may have died). Never wake on 0.
@@ -65,7 +77,7 @@ function shouldWake({ count, lastCount = 0, lastWakeAt = 0, now = Date.now() }) 
 module.exports = function createInference({ getPool, isReady = () => true, getDevices, getPersona,
     provider = () => process.env.DREAM_BUDDY_AI_PROVIDER,
     workerToken = () => process.env.DREAM_BUDDY_WORKER_TOKEN,
-    museToken = () => process.env.DREAM_BUDDY_MUSE_TOKEN,
+    museToken = () => museCredential(),
     museEnabled = () => process.env.DREAM_BUDDY_MUSE_ENABLED === '1',
     museTestDevices = () => (process.env.DREAM_BUDDY_MUSE_TEST_DEVICES || '').split(','),
     now = () => Date.now() }) {
@@ -76,8 +88,8 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
     const day = () => new Date(now()).toISOString().slice(0, 10);
     const tokenConfigured = () => typeof workerToken() === 'string' &&
         workerToken().length >= 32 && workerToken().length <= 4096;
-    // Narrow Muse capability: distinct from the MiniMax worker token and
-    // from any hub/dispatch passcode; one kill switch disables it entirely.
+    // Narrow Muse capability: distinct from the MiniMax worker token, one
+    // identity only (see museCredential); one kill switch disables it entirely.
     const testDevices = () => {
         const values = museTestDevices();
         return Array.isArray(values) ? [...new Set(values.filter(v => typeof v === 'string')
@@ -560,6 +572,7 @@ module.exports = function createInference({ getPool, isReady = () => true, getDe
 module.exports.buildPrompt = buildPrompt;
 module.exports.MUSE_PREFIX_ANNOTATION = MUSE_PREFIX_ANNOTATION;
 module.exports.validateMuseReply = validateMuseReply;
+module.exports.museCredential = museCredential;
 module.exports.shouldWake = shouldWake;
 module.exports.MUSE_DEADLINE_MS = MUSE_DEADLINE_MS;
 module.exports.MUSE_POLL_MS = MUSE_POLL_MS;
