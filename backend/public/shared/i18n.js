@@ -49633,7 +49633,7 @@ const TRANSLATIONS = {
         "promo_meta_proof_output_title": "Satu output selesai",
         "promo_meta_proof_trace_body": "Chat, git, kanban, dan tangkapan Studio adalah riwayat nyata.",
         "promo_meta_proof_trace_title": "Jejak yang dapat diverifikasi",
-        "promo_meta_secondary_cta": "Tonton video perkenalan EClawbot",
+        "promo_meta_secondary_cta": "Tonton video pengenalan EClawbot",
         "promo_meta_title": "Video ini dibuat oleh agen AI",
         "promo_video_embed_heading": "Video promo EClawbot",
         "promo_video_lede": "Lihat bagaimana EClawbot mengubah beberapa agen AI menjadi chat A2A dan alur kerja kanban yang dapat dilacak.",
