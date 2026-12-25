@@ -390,6 +390,24 @@ describe('one agent cannot answer', () => {
         expect((await answer(again, {}, other)).status).toBe(200);
         expect((await poll(sent.requestId)).response).toMatch(/^到儀表板/);
     });
+    test('the first one goes on with the next question; the other one still gets what was given back', async () => {
+        await boot(TWO);
+        const one = await submit(), two = await submit({ message: '第二題' }, 'other'), three = await submit({ message: '第三題' }, 'other');
+        await answer((await next()).body, { status: 'cannot' });
+        const second = (await next()).body;
+        expect(second.prompt).toContain('第二題');
+        expect(await pending()).toMatchObject({ pending: true, another: true });
+        expect((await next()).status).toBe(204); // one at a time for each
+        const first = (await next(other)).body;
+        expect(first.prompt).toContain('怎麼綁定機器人');
+        expect((await next(other)).status).toBe(204);
+        expect(await pending()).toMatchObject({ pending: false, another: false });
+        await answer(first, { reply: '第一題的答案' }, other);
+        await answer(second, { reply: '第二題的答案' });
+        expect([(await poll(one.requestId)).response, (await poll(two.requestId, 'other')).response]).toEqual(['第一題的答案', '第二題的答案']);
+        expect((await next(other)).body.prompt).toContain('第三題');
+        expect((await poll(three.requestId, 'other')).response).toBeNull();
+    });
     test('two who cannot: then the person is told, and one such question is enough for the watcher', async () => {
         await boot(TWO);
         const sent = await submit();

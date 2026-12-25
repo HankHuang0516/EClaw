@@ -374,7 +374,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
 
     // No credential needed (a wake-up check cannot hold one), so it says yes or no and nothing else:
     // is a question waiting, does the assistant need looking after (troubled), are the day's questions running out (filling),
-    // has one agent given back everything that waits, so that another has to come (another). "Last checked" on the
+    // did one agent give a question back, so that another has to come (another). "Last checked" on the
     // administrator's page is only moved by a call that carries the agent's.
     router.get('/pending', async (req, res) => {
         if (!active()) return res.json({ pending: false, trouble: false, filling: false, another: false });
@@ -385,8 +385,10 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                 const rows = (await pool.query(`SELECT status, lease_until, passed_by FROM ai_helper_muse_jobs
                     WHERE status = 'leased' OR (status = 'queued' AND tries < ${MAX_TRIES})`)).rows;
                 // Not while the agent is busy with one: it asks for the next itself. An expired lease counts as waiting.
-                const value = rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now());
-                pendingCache = { at: now(), trouble: await troubled(), filling: await filling(), value, another: value && rows.every(r => r.passed_by) };
+                // One that was given back is for another agent, so it waits whatever the first one is busy with.
+                const another = rows.some(r => r.status === 'queued' && r.passed_by);
+                const value = another || (rows.length > 0 && !rows.some(r => r.status === 'leased' && new Date(r.lease_until).getTime() > now()));
+                pendingCache = { at: now(), trouble: await troubled(), filling: await filling(), value, another };
             } catch (error) { return broken(res, error); }
         }
         res.json({ pending: pendingCache.value, trouble: pendingCache.trouble, filling: pendingCache.filling, another: pendingCache.another });
@@ -396,12 +398,16 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         try {
             await tick();
             const lease = crypto.randomBytes(32).toString('base64url');
-            // One at a time. The outer status test is evaluated again after the row lock, so two callers never share a job.
-            const job = (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2, leased_by = $3
-                WHERE status = 'queued' AND job_id = (SELECT job_id FROM ai_helper_muse_jobs WHERE status = 'queued' AND tries < ${MAX_TRIES}
-                    AND (passed_by IS NULL OR passed_by <> $3) ORDER BY late, created_at LIMIT 1)
-                AND NOT EXISTS (SELECT 1 FROM ai_helper_muse_jobs b WHERE b.status = 'leased') RETURNING *`,
-            [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent])).rows[0];
+            // One at a time. What another agent gave back only waits for this one to have its hands free.
+            const held = (await pool.query(`SELECT leased_by FROM ai_helper_muse_jobs WHERE status = 'leased'`)).rows;
+            const open = held.some(r => r.leased_by === req.helperAgent) ? undefined : (await pool.query(`SELECT job_id, passed_by FROM ai_helper_muse_jobs
+                WHERE status = 'queued' AND tries < ${MAX_TRIES} AND (passed_by <> $1${held.length ? '' : ' OR passed_by IS NULL'}) ORDER BY late, created_at LIMIT 1`,
+            [req.helperAgent])).rows[0];
+            // The outer status test is evaluated again after the row lock, so two callers never share a job.
+            const job = open && (await pool.query(`UPDATE ai_helper_muse_jobs SET status = 'leased', tries = tries + 1, lease_hash = $1, lease_until = $2, leased_by = $3
+                WHERE status = 'queued' AND job_id = $4 AND (passed_by IS NULL OR passed_by <> $3)
+                AND NOT EXISTS (SELECT 1 FROM ai_helper_muse_jobs b WHERE b.status = 'leased'${open.passed_by ? ' AND b.leased_by = $3' : ''}) RETURNING *`,
+            [sha(lease).toString('hex'), at(LEASE_MS), req.helperAgent, open.job_id])).rows[0];
             pendingCache = { at: 0 };
             if (!job) return res.status(204).end();
             if (!job.late) await progress(job.request_id, texts(job.question, job.lang).writing);
@@ -437,6 +443,7 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
                 [job.job_id, hash, at(), another ? 0 : MAX_TRIES, another ? req.helperAgent : job.passed_by, another ? at() : job.passed_at]);
                 if (given.rowCount !== 1) return gone();
                 pendingCache = { at: 0 };
+                if (another) setTimeout(() => tick().catch(report), PASS_MS + 1000).unref(); // the person may have closed the chat
                 await tick();
                 return res.json({ success: true, status: 'passed_on', ...(reason ? { reason } : {}) });
             }
