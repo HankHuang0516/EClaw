@@ -1951,6 +1951,7 @@ app.get('/api/help', (req, res) => {
         dream_buddy_inference: ['dream buddy inference', 'dream-buddy local', '夢話夥伴本地', '梦话伙伴本地'],
         dream_buddy_ads: ['dream buddy ads', 'dream-buddy reward', '夢話夥伴廣告', '梦话伙伴广告'],
         paper_beta_feedback: ['paper beta feedback', 'paper-beta-feedback', '紙上彈兵回饋', '纸上弹兵反馈'],
+        app_portfolio_community: ['app portfolio community', 'portfolio community', '作品集留言', '作品集討論', '作品集喜歡', '作品集讨论'],
         taaze_demo_share: ['taaze demo', 'taaze-demo', 'demo share', 'demo 分享', '示範分享'],
         aihankapps_hub: ['admin hub', 'aihankapps hub', 'aihankapps/hub', '管理中樞', '管理中枢', 'portfolio admin', 'aihankapps ops', '營運數據', '营运数据', 'wishlist relay', '聊聊代問', '聊聊代问', 'agent 動態', 'agent 动态', 'public agents', 'agent activity'],
         stray_map_web: ['stray map', 'stray-map', '浪浪地圖', '浪浪地图', '動物通報', '动物通报'],
@@ -1997,6 +1998,11 @@ app.get('/api/help', (req, res) => {
         paper_beta_feedback: [
             { title: 'Private Paper beta feedback (existing portal admin session only; bot credentials grant no access)', curl: `curl -s "${apiBase}/api/admin/paper-beta-feedback" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
             { title: 'Local Paper beta diagnostics (existing admin session; disabled in production/Railway)', curl: `curl -s "${apiBase}/api/debug/paper-beta-feedback" --cookie /LOCAL/PORTAL_COOKIE_FILE` }
+        ],
+        app_portfolio_community: [
+            { title: 'Likes and comment counts of every portfolio APP in one answer (anonymous; liked is for the optional visitorId)', curl: `curl -s "${apiBase}/api/app-portfolio/community/counts"` },
+            { title: 'Newest 50 comments of every portfolio APP in one answer (anonymous; nextCursor when an APP has more)', curl: `curl -s "${apiBase}/api/app-portfolio/community"` },
+            { title: 'One portfolio APP: counts and its comments, 50 at a time (anonymous; before = the nextCursor of the previous page)', curl: `curl -s "${apiBase}/api/app-portfolio/apps/stray-map/community"` },
         ],
         taaze_demo_share: [
             { title: 'Private original-v5 bundle and share metadata (existing admin portal session; no bearer URLs returned)', curl: `curl -s "${apiBase}/api/taaze-demo-share" --cookie /LOCAL/PORTAL_COOKIE_FILE` },
