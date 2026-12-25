@@ -337,7 +337,7 @@ describe('what the person may be shown', () => {
         ['provider_error', 'API Error: 401 invalid'], ['markup', '{"type":"result"}'],
     ])('refused as %s', (reason, reply) => { expect(text.checkReply(reply)).toBe(reason); });
     test('normal answers pass', () => {
-        for (const ok of ['到「設定」按「意見回饋」，或寫信到 support@twopiggyhavefun.uk。', '看教學：https://eclawbot.com/portal/info.html', '**代碼** 5 分鐘內有效。\n1. 打開儀表板', 'Use `POST` over HTTPS, e.g. Node.js.']) {
+        for (const ok of ['到「設定」按「意見回饋」，或寫信到 support@eclawbot.com。', '看教學：https://eclawbot.com/portal/info.html', '**代碼** 5 分鐘內有效。\n1. 打開儀表板', 'Use `POST` over HTTPS, e.g. Node.js.']) {
             expect(text.checkReply(ok)).toBeNull();
         }
         for (const lang of ['zh', 'en']) for (const line of ['app', 'web', 'late', 'cannot']) expect(text.checkReply(text.TEXT[lang][line])).toBeNull();
@@ -739,6 +739,43 @@ describe('the language', () => {
     });
 });
 
+describe('the older assistant out of use', () => {
+    const chat = (body = {}) => request(app).post('/api/ai-support/chat').send({ deviceId: 'phone', deviceSecret: SECRET, message: '怎麼綁定機器人？', page: 'android_app', ...body });
+    const binding = () => {
+        devices.phone.entities = [{ isBound: true, botSecret: BOT_SECRET }];
+        return request(app).post('/api/ai-support/binding').send({ deviceId: 'phone', entityId: 0, botSecret: BOT_SECRET, problem_description: 'nothing matches this' });
+    };
+    test('none of the three ways to ask reaches it', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off', AI_HELPER_DAILY_TOTAL: '1' });
+        const bound = await binding();
+        expect([bound.status, bound.body.source, bound.body.suggested_steps.length]).toEqual([200, 'fallback', 4]);
+        const chatted = await chat();
+        expect([chatted.status, chatted.body.success]).toEqual([200, true]);
+        expect((await next()).body.jobId).toBeTruthy(); // it waits for the agent instead
+        const full = say('zh-TW', 'full', 24 * 3_600_000); // the site's allowance is used up
+        expect((await submit({}, 'other')).body.message).toBe(full);
+        expect((await chat({ deviceId: 'other', deviceSecret: devices.other.deviceSecret })).body.response).toBe(full);
+        await settle();
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+    test('and while it is in use, those ways still reach it', async () => {
+        await boot(ON);
+        await binding();
+        await settle();
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        await chat();
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+    });
+    test('a person who has used up the day hears it there as well', async () => {
+        await boot({ ...ON, AI_HELPER_FALLBACK: 'off', AI_HELPER_DAILY_PER_USER: '1' });
+        await chat();
+        const second = await chat();
+        expect([second.status, second.body.message]).toEqual([403, say('zh-TW', 'limit', 24 * 3_600_000)]);
+        expect((await pool.query('SELECT reason, device FROM ai_helper_troubles')).rows).toEqual([{ reason: 'person_limit', device: expect.any(String) }]);
+        expect(global.fetch).not.toHaveBeenCalled();
+    });
+});
+
 describe('privacy page', () => {
     const file = path.join(__dirname, '../../public/privacy-policy.html');
     const html = fs.readFileSync(file, 'utf8');
@@ -754,9 +791,29 @@ describe('privacy page', () => {
         for (const block of blocks) {
             expect(block.match(/<h2>7-1\./g)).toHaveLength(1);
             expect(block.indexOf('7-1.')).toBeLessThan(block.indexOf('<h2>8.'));
-            expect(block.slice(block.indexOf('7-1.'), block.indexOf('<h2>8.'))).toMatch(/Meta[\s\S]*Muse[\s\S]*Claude/);
+            expect(block.slice(block.indexOf('7-1.'), block.indexOf('<h2>8.'))).toMatch(/Meta[\s\S]*Muse/);
         }
-        expect(Object.values(privacy.SECTIONS).reduce((h, [t, p]) => h.replace(`<h2>${t}</h2>\n        <p>${p}</p>\n\n        `, ''), page)).toBe(html);
+        expect(page).not.toContain('{spare}');
+        const plain = Object.values(privacy.REFERENCES).reduce((h, [without, withIt]) => {
+            expect(h.split(withIt)).toHaveLength(2); // section 3 points at the paragraph as well
+            return h.replace(withIt, without);
+        }, page);
+        expect(plain.replace(/<h2>7-1\.[^<]*<\/h2>\n        <p>[^<]*<\/p>\n\n        /g, '')).toBe(html);
+    });
+    test('names Claude exactly while a question may go there', () => {
+        const said = env => privacy.pageWhenOn(file, { ...ON, ...env }).split(/(?=<div data-lang=")/).slice(1)
+            .map(block => /<h2>7-1\.[^]*?(?=<h2>8\.)/.exec(block)[0].includes('Claude'));
+        for (const AI_HELPER_FALLBACK of [undefined, '', 'on']) expect(said({ AI_HELPER_FALLBACK })).toEqual(Array(8).fill(true));
+        for (const AI_HELPER_FALLBACK of ['off', ' OFF ']) expect(said({ AI_HELPER_FALLBACK })).toEqual(Array(8).fill(false));
+    });
+    test('section 3 points at the services of section 7, section 5 at the account deletion page, section 8 says where support mail goes', () => {
+        for (const block of html.split(/(?=<div data-lang=")/).slice(1)) {
+            const at = n => /<h2>\d\.[^]*?(?=<h2>|<\/div>)/.exec(block.slice(block.indexOf(`<h2>${n}.`)))[0];
+            expect(at(3)).toMatch(/AI[^]*7|7[^]*AI/);
+            expect(at(5)).toContain('href="/portal/delete-account.html"');
+            expect(at(5)).not.toMatch(/Android/);
+            expect(at(8)).toMatch(/Muse[^]*Claude[^]*90/);
+        }
     });
     test('a page that lost a language block is an error, not a silent gap', () => {
         expect(() => privacy.addSections(html.replace('data-lang="ko"', 'data-x="ko"'))).toThrow();

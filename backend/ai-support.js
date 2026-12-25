@@ -484,6 +484,12 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         return { matched: false };
     }
 
+    const STANDARD_STEPS = [
+        'Check your webhook URL is reachable from the internet.',
+        'Verify your gateway token with: exec: echo $OPENCLAW_GATEWAY_TOKEN',
+        'If SETUP_PASSWORD is enabled, include setup_username and setup_password.',
+        'Retry POST /api/bot/register with openclaw_version included.'
+    ];
     // ── Proxy Forwarding (Anthropic direct or CLI proxy) ──
     async function forwardToProxy(deviceId, entityId, problemDescription, errorMessages, recentLogs, recentFailures, opts = {}, recentCrashes = []) {
         [problemDescription, errorMessages, recentLogs, recentFailures, recentCrashes] = withoutCredentials(
@@ -530,12 +536,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 success: true,
                 source: 'fallback',
                 diagnosis: 'Advanced AI analysis is not available at this time. Please try the standard troubleshooting steps.',
-                suggested_steps: [
-                    'Check your webhook URL is reachable from the internet.',
-                    'Verify your gateway token with: exec: echo $OPENCLAW_GATEWAY_TOKEN',
-                    'If SETUP_PASSWORD is enabled, include setup_username and setup_password.',
-                    'Retry POST /api/bot/register with openclaw_version included.'
-                ],
+                suggested_steps: STANDARD_STEPS,
                 confidence: 0,
                 debug: { reason: 'no_ai_backend' }
             };
@@ -594,12 +595,7 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 success: true,
                 source: 'fallback',
                 diagnosis: opts.lang ? say(opts.lang, 'down') : 'AI analysis timed out or is unavailable. Please try the standard troubleshooting steps.',
-                suggested_steps: [
-                    'Check your webhook URL is reachable from the internet.',
-                    'Verify your gateway token with: exec: echo $OPENCLAW_GATEWAY_TOKEN',
-                    'If SETUP_PASSWORD is enabled, include setup_username and setup_password.',
-                    'Retry POST /api/bot/register with openclaw_version included.'
-                ],
+                suggested_steps: STANDARD_STEPS,
                 confidence: 0,
                 debug: { reason: 'proxy_error' }
             };
@@ -956,7 +952,13 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
             return res.json(response);
         }
 
-        // Stage C: Forward to Claude CLI proxy
+        // Stage C: with the older assistant out of use, neither the description nor the device's records go anywhere.
+        if (museLane.alone({ deviceId })) {
+            const response = { success: true, source: 'fallback', suggested_steps: STANDARD_STEPS, confidence: 0,
+                diagnosis: 'Advanced AI analysis is not available at this time. Please try the standard troubleshooting steps.' };
+            logSupportQuery(deviceId, eId, response);
+            return res.json(response);
+        }
         serverLog('info', 'ai_support', 'Forwarding to Claude CLI proxy', { deviceId, entityId: eId });
         const { recentLogs, recentFailures, recentCrashes } = await fetchRecentData(deviceId);
         const proxyResult = await forwardToProxy(deviceId, eId, desc, msgs, recentLogs, recentFailures, {}, recentCrashes);
@@ -1246,6 +1248,22 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const messageForAI = withoutCredentials(message.trim(), credentials);
         const historyForAI = withoutCredentials((history || []).slice(-20), credentials);
 
+        const noAnswer = async () => {
+            const sorry = await handOver({ requestId: crypto.randomUUID(), userId: req.user.userId, deviceId: req.user.deviceId, email: req.user.email,
+                isAdmin, message: messageForAI, history: historyForAI, page, images: validImages.length, lang, later: true });
+            return { success: true, response: sorry || lateNotice('', page, lang), remaining: rateCheck.remaining };
+        };
+        if (museLane.alone({ deviceId: req.user.deviceId, isAdmin })) {
+            try {
+                const refused = await museLane.refuse({ userId: req.user.userId, deviceId: req.user.deviceId, isAdmin });
+                if (refused?.retryAfterMs) {
+                    await museLane.trouble('person_limit', { deviceId: req.user.deviceId, isAdmin });
+                    return usedUp(res, lang, refused.retryAfterMs);
+                }
+            } catch (err) { console.error('[AI Chat] Assistant queue unavailable:', err.message); } // noAnswer says so
+            return res.json(await noAnswer());
+        }
+
         // Fetch device diagnostics (errors, activity, entity states) if deviceId available
         const deviceDiag = req.user.deviceId
             ? await fetchDeviceContext(req.user.deviceId, devices[req.user.deviceId])
@@ -1297,12 +1315,6 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 // Fall through to proxy
             }
         }
-
-        const noAnswer = async () => {
-            const sorry = await handOver({ requestId: crypto.randomUUID(), userId: req.user.userId, deviceId: req.user.deviceId, email: req.user.email,
-                isAdmin, message: messageForAI, history: historyForAI, page, images: validImages.length, lang, later: true });
-            return { success: true, response: sorry || lateNotice('', page, lang), remaining: rateCheck.remaining };
-        };
 
         // Proxy path
         const proxyUrl = process.env.CLAUDE_CLI_PROXY_URL;
@@ -1458,11 +1470,6 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
         const message = withoutCredentials(row.message, credentials);
         const history = withoutCredentials(row.history || [], credentials);
 
-        // Fetch device diagnostics for this async request
-        const deviceDiag = ctx.deviceId
-            ? await fetchDeviceContext(ctx.deviceId, devices[ctx.deviceId])
-            : null;
-
         const lang = ctx.lang || langOf({ body: { message, history } });
         const noAnswer = async () => {
             const sorry = await handOver({ requestId: id, userId: row.user_id, deviceId: ctx.deviceId, email: ctx.email,
@@ -1474,6 +1481,13 @@ module.exports = function (devices, chatPool, { serverLog, getWebhookFixInstruct
                 : `UPDATE ai_chat_requests SET status = 'failed', error = $2, completed_at = NOW(), images = NULL, progress = NULL WHERE id = $1`,
             [id, sorry || '(assistant queue)']);
         };
+
+        if (museLane.alone({ deviceId: ctx.deviceId, isAdmin: row.is_admin === true })) return noAnswer();
+
+        // Fetch device diagnostics for this async request
+        const deviceDiag = ctx.deviceId
+            ? await fetchDeviceContext(ctx.deviceId, devices[ctx.deviceId])
+            : null;
 
         // Priority: Anthropic direct API > CLI proxy > fallback
         const anthropic = getAnthropicClient();
