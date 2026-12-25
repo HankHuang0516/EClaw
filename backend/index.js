@@ -6053,7 +6053,8 @@ aihankappsHubSlot.page = aihankappsHubRouters.page;
 app.use('/api/aihankapps/hub', aihankappsHubRouters.api);
 require('./aihankapps-hub-qa').mountDebug(app, { auth: adminAuth, admin: adminCheck, headers: aihankappsHub.privateHeaders, getPool: () => chatPool });
 // The hub checks every back-end's public health URL once a minute. AIHANKAPPS_HUB_COLLECTOR=0 serves the page without checking.
-if (process.env.AIHANKAPPS_HUB_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test') aihankappsHubRouters.probes.start();
+// Only the deployed server does: a copy started on someone's machine asked them too, and woke the ones that sleep (2026-12-25).
+if (process.env.AIHANKAPPS_HUB_COLLECTOR !== '0' && process.env.NODE_ENV !== 'test' && isProductionRuntime()) aihankappsHubRouters.probes.start();
 // AiHankApps 作品集 Discord community bot (aihankapps-discord.js): off without the AIHANKAPPS_DISCORD_BOT_TOKEN variable,
 // AIHANKAPPS_DISCORD=0 turns it off. The status answer is admin-only and carries no token or message text.
 const aihankappsDiscord = require('./aihankapps-discord').createBot({
