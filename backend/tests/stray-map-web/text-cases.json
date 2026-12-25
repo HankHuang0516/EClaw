@@ -152,6 +152,36 @@
     [{ "city": null, "latitude": 24.48, "longitude": 118.09 }, false],
     [{ "city": "Portland", "latitude": 45.5, "longitude": -122.6 }, false]
   ],
+  "spotted": [
+    ["走失日期 2026-12-24。橘色貓，戴花色項圈與紫色鈴鐺，當日下午在大安區一帶被目擊，疑似走失，看到請勿追趕、拍照記錄位置與時間。", true],
+    ["看到日期 2026-12-24。黃色柴犬，當日在停車場附近來回走，沒有人牽。", true],
+    ["橘白虎斑貓一隻，戴項圈。11月下旬在中和區店門外被目擊，疑為走失家貓，請飼主留意該處。", true],
+    ["白色中大型犬一隻，獨自在火車站附近繞行，疑為走失家犬。", true],
+    ["走失日期 2026-11-24。小太陽鸚鵡，當日在羅東鎮藥局一帶被拾獲，已安置照護並協尋主人。", true],
+    ["走失日期 2026-12-13。黃棕色柴犬，身上有牽繩，當日晚間在夜市門口被發現，疑似走失。", true],
+    ["棕色玳瑁虎斑貓，疑似家貓走失。11月26日在鳳山區被發現，發文者協尋飼主中。", true],
+    ["灰虎斑貓一隻，12月20日晚間在河堤被目擊，數小時後原地已不見，疑為走失家貓。", true],
+    ["胖橘貓，2022年1月3日晚間在南屯區被目擊，疑為走失家貓，通報時仍未尋獲飼主。", true],
+    ["橘白貓，12月18日在車站附近被目擊；疑為走失或遭棄養，車流量大。", true],
+    ["黑白虎斑貓，12月21日在人行道被目擊，疑似放養或走失家貓。", true],
+    ["狗狗戴著項圈，在飯店附近徘徊至少兩天，疑似遭到棄養或走失，需要協助安置。", true],
+    ["瘦弱的狗狗在公園徘徊，五月曾有人在社團張貼走失文章，需要協助確認是否為走失犬並安置。", true],
+    ["貓跑到民宅內叫了兩天，疑似是有人飼養的走失貓，懇請協尋失主。", true],
+    ["店外目擊一隻黑黃色狗，站在人行道上疑似走失，目擊者代發尋找飼主。", true],
+    ["走失日期 2026-12-04。混柴犬，在三芝區一帶走失，之後曾在車新路被目擊，飼主協尋中，看到請勿追趕、拍照記錄。", false],
+    ["走失日期 2026-10-17。米奇，公貓，高雄市岡山區岡燕路一帶協尋中。", false],
+    ["灰鸚鵡一隻。12月5日上午在鹽埔鄉飛失，12月8日曾在牧場被目擊，飼主協尋中。", false],
+    ["公貓鑽石，灰白色虎斑，最後目擊在台南市北區育賢街附近，飼主協尋中，看到請拍照記錄。", false],
+    ["貓招財，於捷運站出口附近店門口徘徊時被人抱走。", false],
+    ["虎斑公貓，10月7日通報在龜山區走失，最後目擊於黃昏市場附近。", false],
+    ["未命名短腿長毛貓，2023年12月2日下午在新店區住家被發現不見，通報時仍未尋獲。", false],
+    ["暹羅公貓貝果，2016年7月19日在樹林區疑似跑出窗外走失，通報時仍未尋獲。", false],
+    ["胖貓島輝，5月1日離家後曾在附近屋簷上被發現，之後失去蹤跡，於板橋一帶走失。", false],
+    ["全黑貓咪，原本在兒童公園一帶出沒，10月20日起就沒有出現了，請幫忙留意。", false],
+    ["三花貓咪咪在萬善寺附近出沒，原是餵養的浪貓，被人異地野放，請幫忙留意協尋。", false],
+    ["玄鳳鸚鵡小白，2024年5月21日在蘆洲區被嚇飛，拾獲請聯絡。", false],
+    ["DogLost 7 Aug 2015: Lost Teeba, tricolour Collie cross, sighted near the campsite.", false]
+  ],
   "app": [
     {"name": "a notice from 2016: not seen recently, no house number, about 100 metres", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2016年6月25日在台北市中正路249巷9號二樓走失"}, "options": {}, "changes": {"status": "not_seen_recently", "description": "2016年6月25日在台北市中正路249巷走失", "latitude": 25.034, "longitude": 121.564}},
     {"name": "a notice within 90 days keeps its status", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026年12月8日在台北市中正路9號走失"}, "options": {}, "changes": {"description": "2026年12月8日在台北市中正路走失", "latitude": 25.034, "longitude": 121.564}},
@@ -166,6 +196,10 @@
     {"name": "a copied report is as old as the day its words name", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026-05-31通報：綠色隧道的橘貓"}, "options": {"collected": true, "sighted": false}, "changes": {"status": "not_seen_recently", "latitude": 25.034, "longitude": 121.564}},
     {"name": "a copied report of an animal somebody has seen since is as old as that", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026-05-31通報：綠色隧道的橘貓"}, "options": {"collected": true, "sighted": true}, "changes": {"latitude": 25.034, "longitude": 121.564}},
     {"name": "a copied report says how near its pin is in words a reader knows", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "貓媽媽帶四隻小貓等待安置。定位為區/鄉鎮級，非精確地址。"}, "options": {"collected": true}, "changes": {"description": "貓媽媽帶四隻小貓等待安置。地圖上是大概位置。", "latitude": 25.034, "longitude": 121.564}},
-    {"name": "an App user's own words about a pin stay theirs, whatever they are", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026年12月8日走失的橘貓，定位為區級"}, "options": {"collected": false, "sighted": true}, "changes": {"latitude": 25.034, "longitude": 121.564}}
+    {"name": "an App user's own words about a pin stay theirs, whatever they are", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "normal", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-20T00:00:00.000Z", "photoUrl": null, "description": "2026年12月8日走失的橘貓，定位為區級"}, "options": {"collected": false, "sighted": true}, "changes": {"latitude": 25.034, "longitude": 121.564}},
+    {"name": "a copied report of an animal somebody saw: the day it was seen is not called the day it was lost", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-24T09:00:00.000Z", "photoUrl": null, "description": "走失日期 2026-12-23。橘色貓，當日在復興南路一帶被目擊，疑似走失。"}, "options": {"collected": true, "sighted": false}, "changes": {"description": "看到日期 2026-12-23。橘色貓，當日在復興南路一帶被目擊，疑似走失。", "latitude": 25.034, "longitude": 121.564}},
+    {"name": "the same without a day is not a recent one", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-24T09:00:00.000Z", "photoUrl": null, "description": "橘色貓在公園被目擊，疑似走失，協尋失主中。"}, "options": {"collected": true, "sighted": false}, "changes": {"status": "not_seen_recently", "latitude": 25.034, "longitude": 121.564}},
+    {"name": "an owner's notice keeps its first words, seen since or not", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-24T09:00:00.000Z", "photoUrl": null, "description": "走失日期 2026-12-20。橘色貓在大安區走失，隔天曾被目擊，飼主協尋中。"}, "options": {"collected": true, "sighted": false}, "changes": {"latitude": 25.034, "longitude": 121.564}},
+    {"name": "an App user who saw an animal that may be lost: theirs, as they wrote it", "record": {"id": "a", "type": "cat", "status": "recently_seen", "condition": "possibly_lost_pet", "city": "台北市", "district": "大安區", "latitude": 25.033964, "longitude": 121.564468, "lastSeenAt": "2026-12-24T09:00:00.000Z", "photoUrl": null, "description": "公園裡看到一隻疑似走失的貓，戴著項圈"}, "options": {"collected": false, "sighted": true}, "changes": {}}
   ]
 }

@@ -689,12 +689,15 @@ test('list: what the map shows, newest first and a page at a time, then the phot
         await page.locator('#show-list').click();
         await until(async () => await tiles.count() === 30, 'the first page');
         await statusIs(page, '這個範圍 45 隻 · 協尋照片 15 隻', 'the same number as the map, and the photo cards');
-        assert.equal(await text(page, '#marks-list-title'), '這個範圍的標註'); assert.equal(await text(page, '#cards-title'), '各地公開的協尋照片'); assert.equal(await page.locator('#cards .card').count(), 15);
+        assert.equal(await text(page, '#marks-list-title'), '這個範圍的標註'); assert.equal(await page.locator('#cards-title').isVisible(), false, 'nothing from elsewhere before the end');
+        assert.equal(await page.locator('#cards .card').first().isVisible(), false); assert.equal(await text(page, '#marks-list-more'), '載入更多（還有 15 隻）');
         const { body } = state.listed.at(-1);
         assert.ok(body.south < 21.9 && body.north > 25.3 && body.west < 119.6 && body.east > 122, `the area of the map: ${JSON.stringify(body)}`);
         assert.match(await tiles.first().innerText(), /🐦 鳥\s+走失日期 2026-12-20\s+台北市 大安區/);
         await page.locator('#marks-list-more').click();
         await until(async () => await tiles.count() === 45, 'the second page'); assert.equal(await page.locator('#marks-list-more').isVisible(), false);
+        assert.equal(await text(page, '#cards-title'), '各地公開的協尋照片'); assert.equal(await page.locator('#cards .card').count(), 15);
+        assert.equal(await text(page, '#cards-note'), '以上是這個範圍全部 45 隻。以下是其他地區。');
         // A record opens over the list, and Back is where the visitor was.
         await tiles.nth(40).scrollIntoViewIfNeeded(); const y = await page.evaluate(() => window.scrollY);
         await tiles.nth(40).click(); await page.locator('.mark-meta').waitFor();
@@ -720,6 +723,54 @@ test('list: what the map shows, newest first and a page at a time, then the phot
     await withElsewhere([], {}, async ({ page }) => { await page.locator('#show-list').click(); await statusIs(page, '協尋照片 15 隻', 'before'); assert.equal(await page.locator('#marks-list').isVisible(), false); assert.equal(await page.locator('#cards-title').isVisible(), false); });
 });
 const listAnswer = (animals, more = {}) => ({ complete: true, animals, total: animals.length, older: 0, next: null, partial: false, kinds: ['CAT', 'DOG'], refreshSeconds: 60, ...more });
+test('list: scrolled to the end it goes on until every animal of the area has been shown, only then come other places, and Back finds the same spot', async () => {
+    const all = Array.from({ length: 640 }, (_unused, index) => notice(index + 1, index < 579 ? `2026-1${index < 200 ? 2 : 1}-${String(19 - Math.floor((index % 200) / 20)).padStart(2, '0')}` : '2016-06-25', { type: index % 3 ? 'cat' : 'dog' }));
+    let gone = [], added = [], fail = false;
+    const listOf = body => {
+        if (fail) return 502;
+        assert.ok(body.limit >= 1 && body.limit <= 300, `one read asks for ${body.limit}`);   // the server refuses more
+        const shown = [...added, ...all].filter(item => !gone.includes(item.id) && (body.old || !item.old)), page = shown.slice(body.offset, body.offset + body.limit);
+        const recent = shown.filter(item => !item.old).length;
+        return { complete: true, animals: page, total: recent, older: 61, next: body.offset + page.length < shown.length ? body.offset + page.length : null, partial: false, kinds: ['CAT', 'DOG'], refreshSeconds: fail === null ? 60 : 3 };
+    };
+    const end = page => page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    for (const width of [390, 1280]) { gone = []; added = []; fail = false; await withElsewhere([], { width, height: 800, before: () => { state.whole = () => honestAnswer(all); state.list = listOf; state.records = all; } }, async ({ page }) => {
+        const tiles = page.locator('#marks-list-grid .card'), more = page.locator('#marks-list-more'), others = page.locator('#cards .card').first(), noted = page.locator('#cards-note');
+        await page.locator('#show-list').click(); await until(async () => await tiles.count() === 30, 'the first page');
+        assert.equal(await text(page, '#marks-list-more'), '載入更多（還有 549 隻）'); assert.equal(await others.isVisible(), false);
+        // Past the 300 where it used to stop, without a press; a connection that breaks on the way is waited out.
+        for (let round = 0; round < 60 && await tiles.count() < 330; round++) { assert.equal(await others.isVisible(), false, 'no other place in between'); await end(page); await page.waitForTimeout(60); }
+        assert.ok(await tiles.count() >= 330, `${await tiles.count()} shown`);
+        fail = true; const reads = state.listed.length; await end(page); await page.waitForTimeout(1500);
+        assert.ok(state.listed.length - reads <= 3, `asked ${state.listed.length - reads} times while it could not be read`); assert.ok(await tiles.count() >= 330); fail = false;
+        const deadline = Date.now() + 40000; while (Date.now() < deadline && await tiles.count() < 579) { await end(page); await page.waitForTimeout(80); }
+        assert.equal(await tiles.count(), 579, 'every animal of the area'); assert.equal(await more.isVisible(), false);
+        assert.equal(await text(page, '#cards-note'), '以上是這個範圍全部 579 隻。以下是其他地區。'); await until(async () => await others.isVisible(), 'and then the others');
+        const order = await page.evaluate(() => ['marks-list-grid', 'cards-note', 'cards-title', 'cards'].map(name => document.getElementById(name).getBoundingClientRect().top)); assert.deepEqual(order, [...order].sort((a, b) => a - b));
+        assert.equal(new Set(await tiles.evaluateAll(nodes => nodes.map(node => node.dataset.id))).size, 579, 'each once');
+        await noOverflow(page, `the end ${width}`);
+        // A record opened far down, and Back; then the page left and come back to.
+        await tiles.nth(450).scrollIntoViewIfNeeded(); await page.waitForTimeout(200); const y = await page.evaluate(() => window.scrollY); assert.ok(y > 5000);
+        await tiles.nth(450).click(); await page.locator('.mark-meta').waitFor(); await page.goBack(); await page.locator('.mark-meta').waitFor({ state: 'hidden' }); await page.waitForTimeout(400);
+        assert.ok(Math.abs(await page.evaluate(() => window.scrollY) - y) < 3, 'Back from a record');
+        await page.locator('#settings-link').evaluate(link => link.click()); await page.waitForURL(/stray-map-settings/); await page.goBack({ waitUntil: 'domcontentloaded' });
+        await until(async () => await tiles.count() === 579, 'all of them again'); await until(async () => Math.abs(await page.evaluate(() => window.scrollY) - y) < 40, 'and where the visitor was');
+        // The regular read renews the newest ones only, and loses none of the rest: one is new, one was taken down.
+        added = [{ ...all[0], id: '00000000-0000-4000-8000-00000000ffff', lostDate: '2026-12-20' }]; gone = [all[7].id];
+        await until(async () => await tiles.first().getAttribute('data-id') === added[0].id, 'the new one is there', 15000);
+        const ids = await tiles.evaluateAll(nodes => nodes.map(node => node.dataset.id)); assert.equal(ids.length, 579); assert.ok(!ids.includes(gone[0])); assert.ok(ids.includes(all[578].id) && ids.includes(all[299].id));
+        assert.equal(await others.isVisible(), true, 'still the end');
+        // With the older ones: all of those too.
+        await page.evaluate(() => window.scrollTo(0, 0)); await page.locator('#older').click(); await until(async () => await tiles.count() === 30, 'from the top');
+        assert.equal(await text(page, '#marks-list-more'), '載入更多（還有 610 隻）'); assert.equal(await others.isVisible(), false);
+    }); }
+    // A visitor whose own area holds photo cards is not told that they are from elsewhere, and a search is not about an area.
+    const near = notice(1, '2026-12-08'); near.latitude = 48.2; near.longitude = 16.3;
+    await withElsewhere([], { locale: 'de-AT', timezone: 'Europe/Vienna', before: () => { state.whole = () => honestAnswer([near]); state.list = () => listAnswer([near]); } }, async ({ page }) => {
+        await page.evaluate(() => window.StrayMapLanguage.setLocale('zh-Hant')); await page.locator('#show-list').click(); await until(async () => await page.locator('#cards-note').isVisible(), 'the end of the area');
+        assert.equal(await text(page, '#cards-note'), '以上是這個範圍全部 1 隻。'); await page.locator('#search').fill('狗'); await until(async () => !await page.locator('#cards-note').isVisible(), 'a search');
+    });
+});
 test('list: an animal whose photo may show an injury says so where its photo would be, and only its own page has the photo', async () => {
     const secret = `${FLICKR}/65535/54321_0123456789_b.jpg`;
     const hurt = markAt(25.05, 121.52, 3, { type: 'dog', condition: 'injured', collected: true, sighted: false, notice: false, old: false, city: '台北市', district: '士林區', photoUrl: null, hasSensitivePhoto: true });
@@ -784,6 +835,10 @@ test('when: "last seen" is written only of a sighting; what was copied says the 
         [markAt(25.02, 121.52, 2, { ...base, writtenDay: '09-02' }), '原文日期 9月2日（沒寫年份）', ['📅 原文日期 9月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '不確定'],
         [markAt(25.03, 121.53, 3, { ...base, writtenDate: '2026-12-15' }), '原文日期 2026-12-15', ['📅 原文日期 2026-12-15', '◷ 整理上網 · 2 週前'], '最近出沒'],
         [markAt(25.04, 121.54, 4, { ...base, notice: true, lostDate: '2026-12-01' }), '走失日期 2026-12-01', ['📅 走失日期 2026-12-01', '◷ 整理上網 · 2 週前'], '最近的協尋'],
+        // Somebody met it: the day it was seen is not said to be the day an owner lost it.
+        [markAt(25.08, 121.58, 8, { ...base, spotted: true, seenDate: '2026-12-24' }), '有人看到 2026-12-24', ['📅 有人看到 2026-12-24', '◷ 整理上網 · 2 週前'], '最近出沒'],
+        [markAt(25.09, 121.59, 9, { ...base, spotted: true, seenDate: null, seenDay: '11-02', old: true }), '有人看到 11月2日（沒寫年份）', ['📅 有人看到 11月2日（沒寫年份）', '◷ 整理上網 · 2 週前'], '一段時間沒看到'],
+        [markAt(25.1, 121.6, 10, { ...base, spotted: true, seenDate: null, old: true }), '有人看到，日期不明', ['📅 有人看到，日期不明', '◷ 整理上網 · 2 週前'], '不確定'],
         [markAt(25.05, 121.55, 5, { ...base, sighted: true }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
         [markAt(25.06, 121.56, 6, { ...base, collected: false, sighted: true, reporterName: '小美' }), '最後目擊 · 2 週前', ['◷ 最後目擊 · 2 週前'], '最近出沒'],
         // An App API that does not say: as before.
@@ -812,6 +867,8 @@ test('a copied record: its original one press away, or whom to tell when nobody 
         [{ sourceUrl: null, inTaiwan: false, city: 'Portland' }, hint, null],
         [{ sourceUrl: original, inTaiwan: true, notice: false, lostDate: undefined, description: '橋下的貓' }, '看原本的貼文 ↗', original],
         [{ sourceUrl: null, inTaiwan: true, notice: false, lostDate: undefined, description: '橋下的貓' }, `${stray}\n📞 可撥 1959 動保專線`, 'tel:1959'],
+        [{ sourceUrl: null, inTaiwan: true, notice: false, spotted: true, lostDate: undefined, seenDate: '2026-12-24', description: '看到日期 2026-12-24。橘貓被目擊，疑似走失' }, '這是從網路整理的：有人看到牠，可能是走失的。認得牠，或又看到牠，請通報當地動物保護單位。\n📞 可撥 1959 動保專線', 'tel:1959'],
+        [{ sourceUrl: original, inTaiwan: true, notice: false, spotted: true, lostDate: undefined, seenDate: '2026-12-24' }, '看原本的貼文 ↗', original],
         [{ sourceUrl: null, inTaiwan: true, status: 'adopted' }, null, null],
         [{ sourceUrl: null, inTaiwan: true, collected: false, sighted: true }, null, null],
         // An App API or a server that does not say: only what is certain.

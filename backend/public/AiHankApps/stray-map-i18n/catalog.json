@@ -346,7 +346,14 @@
     "sourcePost": "看原本的貼文",
     "copiedNotice": "這是從網路整理的協尋，看到牠請通報當地動物保護單位。",
     "copiedPost": "這是從網路整理的通報，想幫牠請聯絡當地動物保護單位。",
-    "hotlineTaiwan": "可撥 1959 動保專線"
+    "hotlineTaiwan": "可撥 1959 動保專線",
+    "loadMoreLeft": "載入更多（還有 {count}）",
+    "listAllAbove": "以上是這個範圍全部 {count}。",
+    "listElsewhere": "以下是其他地區。",
+    "seenOn": "有人看到 {date}",
+    "seenDayOnly": "有人看到 {date}（沒寫年份）",
+    "seenUnknown": "有人看到，日期不明",
+    "copiedSeen": "這是從網路整理的：有人看到牠，可能是走失的。認得牠，或又看到牠，請通報當地動物保護單位。"
   },
   "zh-Hans": {
     "pageTitle": "浪浪地图｜动物协寻照片",
@@ -695,7 +702,14 @@
     "sourcePost": "看原本的帖文",
     "copiedNotice": "这是从网络整理的协寻，看到它请通报当地动物保护单位。",
     "copiedPost": "这是从网络整理的通报，想帮它请联系当地动物保护单位。",
-    "hotlineTaiwan": "可拨 1959 动保专线"
+    "hotlineTaiwan": "可拨 1959 动保专线",
+    "loadMoreLeft": "加载更多（还有 {count}）",
+    "listAllAbove": "以上是这个范围全部 {count}。",
+    "listElsewhere": "以下是其他地区。",
+    "seenOn": "有人看到 {date}",
+    "seenDayOnly": "有人看到 {date}（没写年份）",
+    "seenUnknown": "有人看到，日期不明",
+    "copiedSeen": "这是从网络整理的：有人看到它，可能是走失的。认得它，或又看到它，请通报当地动物保护单位。"
   },
   "en": {
     "pageTitle": "Stray Map | Lost and found animal photos",
@@ -1044,7 +1058,14 @@
     "sourcePost": "See the original post",
     "copiedNotice": "This notice was collected from the web. If you see this animal, please tell the local animal protection office.",
     "copiedPost": "This report was collected from the web. To help this animal, please contact the local animal protection office.",
-    "hotlineTaiwan": "Call 1959, Taiwan’s animal protection hotline"
+    "hotlineTaiwan": "Call 1959, Taiwan’s animal protection hotline",
+    "loadMoreLeft": "Load more ({count} left)",
+    "listAllAbove": "That is everything in this area: {count}.",
+    "listElsewhere": "Below are other places.",
+    "seenOn": "Seen by someone {date}",
+    "seenDayOnly": "Seen by someone {date} (no year given)",
+    "seenUnknown": "Seen by someone, date unknown",
+    "copiedSeen": "Collected from the web: somebody saw this animal, and it may be lost. If you know it or see it again, please tell the local animal protection office."
   },
   "ja": {
     "pageTitle": "動物マップ｜迷子・保護動物の写真",
@@ -1393,7 +1414,14 @@
     "sourcePost": "元の投稿を見る",
     "copiedNotice": "ネットから集めた迷子情報です。見かけたら、地域の動物保護窓口に知らせてください。",
     "copiedPost": "ネットから集めた情報です。助けたいときは、地域の動物保護窓口に連絡してください。",
-    "hotlineTaiwan": "台湾の動物保護ホットライン 1959 に電話"
+    "hotlineTaiwan": "台湾の動物保護ホットライン 1959 に電話",
+    "loadMoreLeft": "もっと読み込む（あと{count}）",
+    "listAllAbove": "この範囲はここまでです（全{count}）。",
+    "listElsewhere": "ここから下はほかの地域です。",
+    "seenOn": "目撃 {date}",
+    "seenDayOnly": "目撃 {date}（年の記載なし）",
+    "seenUnknown": "目撃、日付不明",
+    "copiedSeen": "ネットから集めた目撃情報です。迷子かもしれません。心当たりがある、またはまた見かけたら、地域の動物保護窓口に知らせてください。"
   },
   "ko": {
     "pageTitle": "유기동물 지도 | 실종·발견 동물 사진",
@@ -1742,7 +1770,14 @@
     "sourcePost": "원본 글 보기",
     "copiedNotice": "인터넷에서 모은 실종 글입니다. 이 동물을 보면 지역 동물보호 기관에 알려 주세요.",
     "copiedPost": "인터넷에서 모은 제보입니다. 돕고 싶다면 지역 동물보호 기관에 연락해 주세요.",
-    "hotlineTaiwan": "대만 동물보호 전화 1959로 연락하기"
+    "hotlineTaiwan": "대만 동물보호 전화 1959로 연락하기",
+    "loadMoreLeft": "더 불러오기({count} 남음)",
+    "listAllAbove": "이 범위의 {count}를 모두 보여 드렸습니다.",
+    "listElsewhere": "아래는 다른 지역입니다.",
+    "seenOn": "목격 {date}",
+    "seenDayOnly": "목격 {date}(연도 없음)",
+    "seenUnknown": "목격, 날짜를 알 수 없음",
+    "copiedSeen": "인터넷에서 모은 목격 글입니다. 길을 잃은 동물일 수 있습니다. 아는 동물이거나 다시 보면 지역 동물보호 기관에 알려 주세요."
   },
   "th": {
     "pageTitle": "แผนที่สัตว์จรจัด | ภาพสัตว์หายและสัตว์ที่มีผู้พบ",
@@ -2091,7 +2126,14 @@
     "sourcePost": "ดูโพสต์ต้นฉบับ",
     "copiedNotice": "ประกาศนี้รวบรวมจากอินเทอร์เน็ต หากพบสัตว์ตัวนี้ โปรดแจ้งหน่วยงานคุ้มครองสัตว์ในพื้นที่",
     "copiedPost": "รายงานนี้รวบรวมจากอินเทอร์เน็ต หากต้องการช่วยสัตว์ตัวนี้ โปรดติดต่อหน่วยงานคุ้มครองสัตว์ในพื้นที่",
-    "hotlineTaiwan": "โทร 1959 สายด่วนคุ้มครองสัตว์ของไต้หวัน"
+    "hotlineTaiwan": "โทร 1959 สายด่วนคุ้มครองสัตว์ของไต้หวัน",
+    "loadMoreLeft": "โหลดเพิ่มเติม (เหลืออีก {count})",
+    "listAllAbove": "ด้านบนคือทั้งหมดในบริเวณนี้ {count}",
+    "listElsewhere": "ด้านล่างเป็นพื้นที่อื่น",
+    "seenOn": "มีคนเห็น {date}",
+    "seenDayOnly": "มีคนเห็น {date} (ไม่ระบุปี)",
+    "seenUnknown": "มีคนเห็น ไม่ทราบวันที่",
+    "copiedSeen": "รวบรวมจากอินเทอร์เน็ต: มีคนเห็นสัตว์ตัวนี้และอาจพลัดหลงมา หากรู้จักหรือพบอีก โปรดแจ้งหน่วยงานคุ้มครองสัตว์ในพื้นที่"
   },
   "vi": {
     "pageTitle": "Bản đồ động vật đi lạc | Ảnh động vật đi lạc và được tìm thấy",
@@ -2440,7 +2482,14 @@
     "sourcePost": "Xem bài gốc",
     "copiedNotice": "Tin tìm này được tổng hợp từ mạng. Nếu thấy con vật này, hãy báo cho cơ quan bảo vệ động vật tại địa phương.",
     "copiedPost": "Tin báo này được tổng hợp từ mạng. Nếu muốn giúp con vật này, hãy liên hệ cơ quan bảo vệ động vật tại địa phương.",
-    "hotlineTaiwan": "Gọi 1959, đường dây bảo vệ động vật của Đài Loan"
+    "hotlineTaiwan": "Gọi 1959, đường dây bảo vệ động vật của Đài Loan",
+    "loadMoreLeft": "Tải thêm (còn {count})",
+    "listAllAbove": "Trên đây là tất cả {count} trong khu vực này.",
+    "listElsewhere": "Bên dưới là các nơi khác.",
+    "seenOn": "Có người thấy {date}",
+    "seenDayOnly": "Có người thấy {date} (không ghi năm)",
+    "seenUnknown": "Có người thấy, không rõ ngày",
+    "copiedSeen": "Tổng hợp từ mạng: có người thấy con vật này, có thể bị lạc. Nếu biết hoặc thấy lại nó, hãy báo cho cơ quan bảo vệ động vật tại địa phương."
   },
   "id": {
     "pageTitle": "Peta Hewan Terlantar | Foto hewan hilang dan ditemukan",
@@ -2789,6 +2838,13 @@
     "sourcePost": "Lihat kiriman asli",
     "copiedNotice": "Pengumuman ini dikumpulkan dari internet. Jika melihat hewan ini, beri tahu lembaga perlindungan hewan setempat.",
     "copiedPost": "Laporan ini dikumpulkan dari internet. Untuk membantu hewan ini, hubungi lembaga perlindungan hewan setempat.",
-    "hotlineTaiwan": "Telepon 1959, saluran perlindungan hewan Taiwan"
+    "hotlineTaiwan": "Telepon 1959, saluran perlindungan hewan Taiwan",
+    "loadMoreLeft": "Muat lebih banyak (sisa {count})",
+    "listAllAbove": "Di atas adalah semua {count} di area ini.",
+    "listElsewhere": "Di bawah ini adalah tempat lain.",
+    "seenOn": "Terlihat {date}",
+    "seenDayOnly": "Terlihat {date} (tanpa tahun)",
+    "seenUnknown": "Terlihat, tanggal tidak diketahui",
+    "copiedSeen": "Dikumpulkan dari internet: ada yang melihat hewan ini dan mungkin tersesat. Jika mengenalinya atau melihatnya lagi, beri tahu lembaga perlindungan hewan setempat."
   }
 }
