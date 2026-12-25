@@ -131,6 +131,7 @@ describe('chat-embedding dimension guards', () => {
     it('skips embedding writes when the generated vector has the wrong dimension', async () => {
         jest.doMock('../../embedding-client', () => ({
             DEFAULT_DIM,
+            pickProvider: () => 'openai',
             generateEmbedding: jest.fn().mockResolvedValue(Array(WRONG_DIM).fill(0.1)),
             toPgVectorLiteral: jest.fn(() => '[0.100000]'),
         }));

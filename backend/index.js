@@ -43,7 +43,6 @@ const walkConfig = require('./entity-walk-config');
 const feedbackEmail = require('./feedback-email');
 const reviewXp = require('./review-xp'); // review-economy XP rules (card_1d071107)
 const chatEmbedding = require('./chat-embedding');
-const embeddingClient = require('./embedding-client');
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -25389,10 +25388,7 @@ app.post('/api/chat/search', async (req, res) => {
         let mode = 'keyword';
 
         if (chatEmbedding.isVectorEnabled()) {
-            const queryVec = await embeddingClient.generateEmbedding(query, {
-                deviceId,
-                getDeviceVar: getDeviceVarForEmbedding
-            });
+            const queryVec = await chatEmbedding.prepareSearch(deviceId, query, { getDeviceVar: getDeviceVarForEmbedding });
             if (queryVec) {
                 rows = await chatEmbedding.searchBySemantic(deviceId, queryVec, { limit, entityId: effectiveEntityId });
                 mode = 'semantic';

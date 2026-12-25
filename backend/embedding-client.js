@@ -9,8 +9,9 @@
  *        - 'openai' (default): text-embedding-3-small, 1536 dim — needs OPENAI_API_KEY
  *        - 'voyage': voyage-3, 1024 dim — needs VOYAGE_API_KEY
  *        - 'local': @xenova/transformers ONNX, multilingual-e5-small, 384 dim —
- *          ZERO API key, runs in-process. Model weights auto-download once then
- *          run offline. Picked for keyless multilingual (Globe-user) deployments.
+ *          ZERO API key, runs in a child process of this server that ends when idle
+ *          (embedding-child.js). Model weights auto-download once then run offline.
+ *          Picked for keyless multilingual (Globe-user) deployments.
  *      The chat_messages.embedding column is provisioned to vector(DEFAULT_DIM);
  *      chat-embedding.js#normalizeEmbeddingColumn auto-migrates + rebuilds the HNSW
  *      index + clears mismatched vectors when the active provider's dim changes.
@@ -36,33 +37,12 @@ const DEFAULT_MODEL = 'text-embedding-3-small';
 // rebooting triggers an automatic column migration + HNSW rebuild + backfill.
 const DEFAULT_DIM = DIM_BY_PROVIDER[pickProvider()] || 1536;
 
-// ---- local ONNX backend (lazy: pipeline + weights load only on first embed) ----
-let _localPipelinePromise = null;
-function getLocalPipeline() {
-    if (!_localPipelinePromise) {
-        _localPipelinePromise = (async () => {
-            // dynamic import: @xenova/transformers is ESM-only
-            const { pipeline, env } = await import('@xenova/transformers');
-            // Allow remote weight download (first run) + on-disk cache for reuse.
-            env.allowRemoteModels = true;
-            return pipeline('feature-extraction', LOCAL_MODEL);
-        })().catch((err) => {
-            // Reset so a transient failure (e.g. download hiccup) can retry next call.
-            _localPipelinePromise = null;
-            throw err;
-        });
-    }
-    return _localPipelinePromise;
-}
-
-async function embedLocal(text, role) {
-    const pipe = await getLocalPipeline();
+// ---- local ONNX backend: the model runs in a child process (embedding-child.js), never in this one ----
+function embedLocal(text, { role, patienceMs }) {
     // e5 family expects an asymmetric "query: " / "passage: " prefix. Stored
     // messages are passages; search inputs are queries. Default to query.
     const prefix = role === 'passage' ? 'passage: ' : 'query: ';
-    const input = /^(query|passage):\s/.test(text) ? text : prefix + text;
-    const output = await pipe(input, { pooling: 'mean', normalize: true });
-    return Array.from(output.data);
+    return require('./embedding-child').embed(/^(query|passage):\s/.test(text) ? text : prefix + text, { patienceMs });
 }
 
 async function resolveApiKey(deviceId, provider, getDeviceVar) {
@@ -118,17 +98,20 @@ async function embedVoyage(text, apiKey, model) {
  * @param {object} opts
  * @param {string} [opts.deviceId] — if supplied, try device-vars first for BYO key
  * @param {function} [opts.getDeviceVar] — async (deviceId, key) => string|null
+ * @param {number} [opts.patienceMs] — local backend: longest to wait for the model
+ * @param {boolean} [opts.throwErrors] — local backend: throw (see the codes in embedding-child.js) instead of null
  * @returns {Promise<number[]|null>} — null when no API key or API call fails
  */
 async function generateEmbedding(text, opts = {}) {
     if (!text || typeof text !== 'string' || text.trim().length === 0) return null;
     const clipped = text.length > 8000 ? text.slice(0, 8000) : text;
     const provider = pickProvider();
-    // Local backend needs no API key — runs the ONNX model in-process.
+    // Local backend needs no API key.
     if (provider === 'local') {
         try {
-            return await embedLocal(clipped, opts.role);
+            return await embedLocal(clipped, opts);
         } catch (err) {
+            if (opts.throwErrors) throw err;
             console.warn('[Embedding] local generateEmbedding failed:', err.message);
             return null;
         }
@@ -156,12 +139,13 @@ function toPgVectorLiteral(vec) {
 
 function isConfigured() {
     const provider = pickProvider();
-    if (provider === 'local') return true; // no key required — model runs in-process
+    if (provider === 'local') return true; // no key required
     return !!(provider === 'voyage' ? process.env.VOYAGE_API_KEY : process.env.OPENAI_API_KEY);
 }
 
 module.exports = {
     DEFAULT_MODEL,
+    LOCAL_MODEL,
     DEFAULT_DIM,
     generateEmbedding,
     toPgVectorLiteral,

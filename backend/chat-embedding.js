@@ -6,11 +6,21 @@
  * downstream calls route through keyword fallback instead.
  */
 
-const { generateEmbedding, toPgVectorLiteral, DEFAULT_DIM } = require('./embedding-client');
+const { generateEmbedding, toPgVectorLiteral, pickProvider, DEFAULT_DIM } = require('./embedding-client');
 
 let vectorEnabled = false;  // set true after successful schema init
 let poolRef = null;
 const EXPECTED_VECTOR_TYPE = `vector(${DEFAULT_DIM})`;
+
+// With the local model, a new message only waits in the table (embedding and embedded_at both empty) until there is
+// enough for one round: starting the model for every message would keep it in memory all day. A search first does the
+// waiting messages of its own device, so it finds what it found when every message was done at once.
+const CHECK_EVERY_MS = 5 * 60 * 1000;
+const ROUND_AT_COUNT = 100, ROUND_AT_AGE_MS = 60 * 60 * 1000;
+const ROUND_LIMIT = 500, SEARCH_LIMIT = 200;
+const SEARCH_PATIENCE_MS = 15 * 1000, SEARCH_CATCH_UP_MS = 5 * 1000;
+const TRIES_PER_TEXT = 3;
+const WAITING = `embedding IS NULL AND embedded_at IS NULL AND text <> ''`;
 
 function vectorDim(vec) {
     return Array.isArray(vec) ? vec.length : null;
@@ -92,18 +102,104 @@ async function initSchema(pool) {
     }
     vectorEnabled = true;
     console.log('[ChatEmbedding] pgvector schema ready');
+    if (pickProvider() === 'local' && !checkTimer) {
+        checkTimer = setInterval(() => { runRoundIfDue(); }, CHECK_EVERY_MS);
+        checkTimer.unref();
+    }
     return true;
 }
 
 function isVectorEnabled() { return vectorEnabled; }
 
+let checkTimer = null;
+let roundRunning = false;
+const tries = new Map();     // message id → how often its text made the model fail
+
+/**
+ * Embeds waiting messages one by one: of one device newest first, else of all oldest first. Stops at the first
+ * failure that is not about the text itself; what is left waits for the next round. A text the model fails on
+ * TRIES_PER_TEXT times, or that has nothing to embed, is marked done without a vector (embedded_at set, embedding
+ * empty): keyword search still finds it. Never throws. Returns how many messages got a vector.
+ */
+async function embedWaiting({ deviceId = null, limit = ROUND_LIMIT, budgetMs = Infinity } = {}) {
+    if (!vectorEnabled || !poolRef) return 0;
+    const until = Date.now() + budgetMs;
+    let done = 0;
+    try {
+        const { rows } = await poolRef.query(
+            `SELECT id, text FROM chat_messages WHERE ${WAITING}${deviceId ? ' AND device_id = $2' : ''}
+             ORDER BY created_at ${deviceId ? 'DESC' : 'ASC'} LIMIT $1`,
+            deviceId ? [limit, deviceId] : [limit]
+        );
+        for (const { id, text } of rows) {
+            const left = until - Date.now();
+            if (left <= 0) break;
+            let literal = null;
+            try {
+                const vec = await generateEmbedding(text, { role: 'passage', throwErrors: true, ...(Number.isFinite(left) ? { patienceMs: left } : {}) });
+                if (vec && !hasExpectedDim(vec)) throw Object.assign(new Error(`dim=${vectorDim(vec)} expected=${DEFAULT_DIM}`), { code: 'TEXT' });
+                literal = toPgVectorLiteral(vec);
+            } catch (err) {
+                if (err.code !== 'TEXT') {
+                    if (err.code !== 'BUSY') console.warn('[ChatEmbedding] model unavailable, the rest waits:', err.message);
+                    break;
+                }
+                const n = (tries.get(id) || 0) + 1;
+                tries.set(id, n);
+                console.warn(`[ChatEmbedding] message ${id} failed (${n}/${TRIES_PER_TEXT}):`, err.message);
+                if (n < TRIES_PER_TEXT) continue;
+            }
+            tries.delete(id);
+            await poolRef.query(
+                'UPDATE chat_messages SET embedding = $1::vector, embedded_at = NOW() WHERE id = $2 AND embedding IS NULL',
+                [literal, id]
+            );
+            if (literal) done++;
+        }
+    } catch (err) {
+        console.warn('[ChatEmbedding] round failed:', err.message);
+    }
+    return done;
+}
+
+/** A round over all devices, once enough messages wait or one has waited long enough. */
+async function runRoundIfDue() {
+    if (roundRunning || !vectorEnabled || !poolRef) return 0;
+    roundRunning = true;
+    try {
+        const { rows: [waiting] } = await poolRef.query(
+            `SELECT COUNT(*)::int AS n, MIN(created_at) < NOW() - $1 * INTERVAL '1 millisecond' AS old FROM chat_messages WHERE ${WAITING}`,
+            [ROUND_AT_AGE_MS]
+        );
+        if (!waiting || (waiting.n < ROUND_AT_COUNT && !waiting.old)) return 0;
+        return await embedWaiting();
+    } catch (err) {
+        console.warn('[ChatEmbedding] check failed:', err.message);
+        return 0;
+    } finally {
+        roundRunning = false;
+    }
+}
+
+/**
+ * The vector of a search text, or null when there is none in time (the caller then searches by keyword). With the
+ * local model, the device's waiting messages are embedded first.
+ */
+async function prepareSearch(deviceId, queryText, opts = {}) {
+    if (!vectorEnabled) return null;
+    const local = pickProvider() === 'local';
+    const vec = await generateEmbedding(queryText, { ...opts, deviceId, ...(local ? { patienceMs: SEARCH_PATIENCE_MS } : {}) });
+    if (vec && local) await embedWaiting({ deviceId, limit: SEARCH_LIMIT, budgetMs: SEARCH_CATCH_UP_MS });
+    return vec;
+}
+
 /**
  * Fire-and-forget: generates an embedding for the message and writes it to
  * chat_messages.embedding. Safe to call when the pipeline is disabled — it
- * becomes a no-op.
+ * becomes a no-op. With the local model the message waits for the next round.
  */
 function embedMessageAsync(messageId, text, opts = {}) {
-    if (!vectorEnabled || !messageId || !text) return;
+    if (!vectorEnabled || !messageId || !text || pickProvider() === 'local') return;
     setImmediate(async () => {
         try {
             // Stored chat messages are "passages" for asymmetric (e5-style) local
@@ -259,6 +355,9 @@ module.exports = {
     initSchema,
     isVectorEnabled,
     embedMessageAsync,
+    embedWaiting,
+    runRoundIfDue,
+    prepareSearch,
     searchBySemantic,
     searchByKeyword,
     countUnembeddedForDevice,
