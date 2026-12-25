@@ -270,6 +270,13 @@
     el.prepend(section);
     const chatMessages = new Map();
     let hourlyMessage = null; let hourlyError = null; let hourlyLoaded = false;
+    // 每小時回報一小時才換一次：掛上去問一次，之後大約每 60 秒問一次（對話照舊每 10 秒）。
+    // 定時動作每 10 秒進來一次，前後會差幾毫秒，所以留半拍餘裕。
+    const HOURLY_GAP_MS = 55000;
+    // 手上有上一份回報時，連續幾次讀不到才寫讀取失敗：每 10 秒一次，第一次失敗之後再 18 次＝滿 3 分鐘。
+    // 用次數不用時間算，畫面在背景（不問）的時間才不會算進去。
+    const HOURLY_STALE_FAILS = 19;
+    let hourlyAskedAt = 0; let hourlyFails = 0;
     // Hank #102/#104 (看板 #129): scroll + size state. Near-bottom readers
     // follow new messages; scrolled-up readers keep their exact scrollTop.
     const nearBottom = () =>
@@ -758,14 +765,27 @@
     more.addEventListener('click', () => { expanded = true; render(); });
     async function pollHourly() {
       if (disposed || document.visibilityState !== 'visible') return;
+      // 上一次有讀到：等滿一分鐘再問。上一次沒讀到、或第一次問到現在還沒回：跟以前一樣，下一個 10 秒就再問。
+      const now = Date.now();
+      if (hourlyLoaded && hourlyFails === 0 && now - hourlyAskedAt < HOURLY_GAP_MS) return;
+      hourlyAskedAt = now;
       try {
         const data = await api('/commander/hourly');
         if (disposed) return;
         hourlyMessage = data.report || null; hourlyError = null; hourlyLoaded = true;
+        hourlyFails = 0;
       } catch (error) {
         if (disposed) return;
-        hourlyError = error && error.status ? 'HTTP ' + error.status : '連線失敗';
-        hourlyLoaded = true;
+        const status = error && error.status;
+        hourlyFails++;
+        // 伺服器換版、被限流、沒連上是暫時的：畫面上原本的內容（上一份回報）先留著，
+        // 連續讀不到滿 3 分鐘才寫讀取失敗；手上一份回報都沒有就連續 3 次。其他失敗
+        // （例如沒權限）跟以前一樣馬上寫；已經寫著讀取失敗時，原因跟著最新一次換。
+        const temporary = !status || status === 429 || status === 502 || status === 503 || status === 504;
+        if (!temporary || hourlyError || hourlyFails >= (hourlyMessage ? HOURLY_STALE_FAILS : 3)) {
+          hourlyError = status ? 'HTTP ' + status : '連線失敗';
+          hourlyLoaded = true;
+        }
       }
       renderHourly();
     }

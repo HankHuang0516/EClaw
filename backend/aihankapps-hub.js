@@ -832,13 +832,16 @@ function createRouters(options) {
     }
 
     // ---- the page: /AiHankApps/hub/ ----
+    // A file is read again only when its time changes, and carries a fingerprint of its *content* (a weak ETag). Not of its
+    // time: every release rewrites the times, so a time-based validator would change on each release even for identical files.
     const files = new Map();
     function pageFile(name) {
         const file = path.join(pageDir, name), stat = fs.statSync(file), hit = files.get(name);
-        if (hit && hit.mtimeMs === stat.mtimeMs) return hit.body;
+        if (hit && hit.mtimeMs === stat.mtimeMs) return hit;
         const body = fs.readFileSync(file);
-        files.set(name, { mtimeMs: stat.mtimeMs, body });
-        return body;
+        const read = { mtimeMs: stat.mtimeMs, body, etag: 'W/"' + crypto.createHash('sha256').update(body).digest('hex').slice(0, 32) + '"' };
+        files.set(name, read);
+        return read;
     }
     const page = express.Router();
     page.use(privateHeaders, ready, readOnlySameOrigin);
@@ -866,13 +869,25 @@ function createRouters(options) {
     page.get('/:name', (req, res) => {
         const type = Object.prototype.hasOwnProperty.call(PAGE_FILES, req.params.name) ? PAGE_FILES[req.params.name] : null;
         if (!type) return res.status(404).json({ success: false, error: 'Admin hub page not found' });
-        let body;
-        try { body = pageFile(req.params.name); } catch (error) {
+        let file;
+        try { file = pageFile(req.params.name); } catch (error) {
             console.error('[AiHankAppsHub] page file unavailable:', error.message);
             return unavailable(res);
         }
-        res.set('Content-Type', type).set('Content-Length', String(body.length));
-        return req.method === 'HEAD' ? res.end() : res.end(body);
+        // 12/25: the scripts, styles and icon (every page file but index.html) were sent whole and uncompressed on every
+        // visit. Now the browser may keep its copy but must ask each time (`no-cache`): unchanged content is answered 304
+        // with no body, and without `no-transform` compression() applies. Who gets in was decided above and comes first, so
+        // a visitor or a non-administrator holding an old fingerprint still gets 401/403, never 304. Deliberately no
+        // max-age or immutable: releases are frequent, and an old script stuck in a phone is worse than a slow one. These
+        // files are in the public repository; index.html, the login page, refusals and the API keep their headers.
+        if (req.params.name !== 'index.html') {
+            res.set({ 'Cache-Control': 'private, no-cache', ETag: file.etag, Vary: 'Accept-Encoding' });
+            res.removeHeader('Pragma');
+            res.removeHeader('Expires');
+            if (req.fresh) return res.status(304).end();
+        }
+        res.set('Content-Type', type).set('Content-Length', String(file.body.length));
+        return req.method === 'HEAD' ? res.end() : res.end(file.body);
     });
     page.use((_req, res) => res.status(404).json({ success: false, error: 'Admin hub page not found' }));
 
