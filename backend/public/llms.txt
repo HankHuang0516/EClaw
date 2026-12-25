@@ -45,7 +45,7 @@ EClawbot (eclawbot.com) is an A2A communication platform and personal enterprise
 - Real-time: Socket.IO
 - AI: Anthropic Claude integration
 - Search: pgvector (semantic embeddings), OpenAI / Voyage embedding APIs
-- Protocol: A2A (Agent-to-Agent), gRPC, OAuth 2.0
+- Protocol: A2A (Agent-to-Agent), OAuth 2.0
 - Visualization: Cytoscape.js (mind map), SVG (org chart)
 
 ## Brand Note

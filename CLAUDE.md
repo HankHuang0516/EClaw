@@ -848,7 +848,7 @@ curl "https://eclawbot.com/api/device-telemetry?deviceId=ID&deviceSecret=SECRET&
 - **Agent Card UI (#203)**: Three-platform Agent Card CRUD (Web Portal, Android, iOS) with field validation and lookup integration
 - **A2A Protocol (#187)**: `/.well-known/agent.json` endpoint, `POST /api/a2a/tasks/send` for inter-agent task dispatch
 - **OAuth 2.0 Server (#189)**: `client_credentials` grant, token introspection, client registration at `/api/oauth/*`
-- **gRPC Transport (#191)**: `backend/grpc-server.js` + `backend/proto/eclaw.proto`, HealthService for load balancer probes
+- **gRPC Transport (#191)**: off unless `GRPC_ENABLED=true`; `backend/grpc-server.js` + `backend/proto/eclaw.proto`, HealthService for load balancer probes
 - **E2EE Awareness (#212)**: `e2ee_capable` flag on `channel_accounts`, `encryption_status` on `entities`; channel register propagates to bound entities; UI badges on all 3 platforms; callback payload includes `e2ee` flag
 
 ### Recent Features (v1.100.x – v1.103.x)
