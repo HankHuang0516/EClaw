@@ -6,7 +6,7 @@
     "nixpacksConfigPath": "backend/nixpacks.toml"
   },
   "deploy": {
-    "startCommand": "node index.js",
+    "startCommand": "env MALLOC_ARENA_MAX=2 node index.js",
     "healthcheckPath": "/api/health",
     "restartPolicyType": "ON_FAILURE"
   }
