@@ -10,11 +10,13 @@ const mailbox = require('../../aihankapps-hub-mailbox');
 const text = require('../../ai-helper-muse-text');
 const privacy = require('../../ai-helper-muse-privacy');
 
-const KEY = 'synthetic-agent-key-for-tests-only-0123456789';
 const JWT = 'synthetic-jwt-secret-for-tests-only-0123456789';
+const pass_ = (agent, version = '1') => mailbox.passcode(JWT, agent, version);
+const KEY = pass_('muse-7');
 const SECRET = 'synthetic-device-secret-1', BOT_SECRET = 'plainbotword';
-const ENV = ['AI_HELPER_MUSE', 'AI_HELPER_MUSE_KEY_SHA256', 'AI_HELPER_MUSE_AGENT', 'AI_HELPER_FALLBACK', 'AI_HELPER_DAILY_PER_USER',
-    'AI_HELPER_DAILY_TOTAL', 'JWT_SECRET', 'CLAUDE_CLI_PROXY_URL', 'SUPPORT_API_KEY', 'ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AIHANKAPPS_HUB_MAILBOX_DISABLED'];
+const ENV = ['AI_HELPER_MUSE', 'AI_HELPER_MUSE_AGENTS', 'AI_HELPER_FALLBACK', 'AI_HELPER_DAILY_PER_USER',
+    'AI_HELPER_DAILY_TOTAL', 'JWT_SECRET', 'CLAUDE_CLI_PROXY_URL', 'SUPPORT_API_KEY', 'ANTHROPIC_API_KEY', 'GITHUB_TOKEN', 'AIHANKAPPS_HUB_MAILBOX_DISABLED',
+    'AIHANKAPPS_HUB_MAILBOX_VERSION'];
 const saved = Object.fromEntries(ENV.map(k => [k, process.env[k]]));
 const realFetch = global.fetch;
 const id = () => crypto.randomUUID();
@@ -58,7 +60,7 @@ async function boot(env = {}) {
     servers.push(server);
     app = server;
 }
-const ON = { AI_HELPER_MUSE: 'on', AI_HELPER_MUSE_KEY_SHA256: crypto.createHash('sha256').update(KEY).digest('hex') };
+const ON = { AI_HELPER_MUSE: 'on', AI_HELPER_MUSE_AGENTS: 'muse-7' };
 const submit = (body = {}, deviceId = 'phone') => {
     const requestId = body.requestId || id();
     return request(app).post('/api/ai-support/chat/submit').send({ requestId, deviceId, deviceSecret: devices[deviceId].deviceSecret,
@@ -123,7 +125,7 @@ describe('switched off (the default)', () => {
         expect(await poll(sent.requestId)).toMatchObject({ status: 'completed', response: 'proxy answer' });
         expect((await pool.query(`SELECT table_name FROM information_schema.tables WHERE table_name = 'ai_helper_muse_jobs'`)).rows).toEqual([]);
     });
-    test('the agent entry is closed, and setting only the switch or only a key does not open it', async () => {
+    test('the agent entry is closed, and setting only the switch or only the agent does not open it', async () => {
         for (const env of [{}, { AI_HELPER_MUSE: 'on' }, { ...ON, AI_HELPER_MUSE: 'off' }, { ...ON, AI_HELPER_MUSE: 'true' }]) {
             await boot(env);
             expect((await next()).status).toBe(403);
@@ -196,19 +198,41 @@ describe('who may do what', () => {
         await boot(ON);
         await submit();
         const job = (await next()).body;
-        for (const key of ['', 'x', 'wrong-key-wrong-key-wrong-key-wrong-key', mailbox.passcode(JWT, 'muse-2')]) {
+        for (const key of ['', 'x', 'wrong-key-wrong-key-wrong-key-wrong-key', pass_('muse-2')]) {
             expect((await next(key)).status).toBe(403);
             expect((await answer(job, {}, key)).status).toBe(403);
         }
     });
-    test('hub passcode mode lets in the named agent only, and not when it is disabled', async () => {
-        await boot({ AI_HELPER_MUSE: 'on', AI_HELPER_MUSE_AGENT: 'muse-7' });
-        expect((await next(mailbox.passcode(JWT, 'muse-7'))).status).toBe(204);
-        for (const other of ['muse-8', 'commander', 'console', 'dot']) expect((await next(mailbox.passcode(JWT, other))).status).toBe(403);
-        process.env.AIHANKAPPS_HUB_MAILBOX_DISABLED = 'muse-7';
-        expect((await next(mailbox.passcode(JWT, 'muse-7'))).status).toBe(403);
-        await boot({ AI_HELPER_MUSE: 'on', AI_HELPER_MUSE_AGENT: 'commander' });
-        expect((await next(mailbox.passcode(JWT, 'commander'))).status).toBe(403);
+    test('only the agents on the list are let in, each with its own hub passcode', async () => {
+        await boot({ ...ON, AI_HELPER_MUSE_AGENTS: ' muse-7, muse-8 ,commander,dot,muse-999,' });
+        for (const agent of ['muse-7', 'muse-8']) expect((await next(pass_(agent))).status).toBe(204);
+        for (const other of ['muse-9', 'muse-70', 'commander', 'console', 'dot', 'duet-ro']) {
+            const key = pass_(other) || 'no-such-identity-no-such-identity-no-such';
+            expect((await next(key)).status).toBe(403);
+        }
+        for (const list of ['', ',', 'muse', 'muse-*', 'muse-7 muse-8', 'commander']) {
+            await boot({ ...ON, AI_HELPER_MUSE_AGENTS: list });
+            expect([list, (await next()).status]).toEqual([list, 403]);
+            expect(module_.museLane.eligible({ deviceId: 'phone' })).toBe(false); // nobody to answer: the proxy keeps it
+        }
+    });
+    test.each([
+        ['is taken off the list', { AI_HELPER_MUSE_AGENTS: 'muse-8' }],
+        ['is disabled in the hub', { AIHANKAPPS_HUB_MAILBOX_DISABLED: 'muse-7' }],
+        ['still has the passcode of the version before', { AIHANKAPPS_HUB_MAILBOX_VERSION: '2' }],
+    ])('an agent that %s is out at once, also with a question in hand', async (_, change) => {
+        await boot({ ...ON, AI_HELPER_MUSE_AGENTS: 'muse-7,muse-8', AI_HELPER_FALLBACK: 'off' });
+        const sent = await submit();
+        const job = (await next()).body;
+        Object.assign(process.env, change);
+        expect((await answer(job)).status).toBe(403);
+        expect((await next()).status).toBe(403);
+        expect((await poll(sent.requestId)).response).toBeNull();
+        // The other one goes on, and gets the question when the first one's time is up.
+        await pass(101_000);
+        const other = pass_('muse-8', process.env.AIHANKAPPS_HUB_MAILBOX_VERSION || '1');
+        const again = (await next(other)).body;
+        expect((await answer(again, {}, other)).status).toBe(200);
     });
     test('a made-up job, a made-up lease and an expired lease get the same refusal', async () => {
         await boot({ ...ON, AI_HELPER_FALLBACK: 'off' });
