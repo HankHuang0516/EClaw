@@ -21733,7 +21733,10 @@ if (typeof rentalModule.setInterviewDeps === 'function') {
 // POST /api/feedback — Submit feedback with auto log capture
 app.post('/api/feedback', async (req, res) => {
     try {
-        const { deviceId } = req.body;
+        // The device that proves itself, by secret or sign-in. Anybody else may report too (signed out, an app that sends
+        // no secret): such a report gets a mark of its own and nothing of the device it names.
+        const confirmed = authDevice(req);
+        const deviceId = confirmed || feedbackSubmission.unconfirmedDevice();
         const { message: trimmedMessage, category, appVersion, source, olderIphone } = feedbackSubmission.readSubmission(req.body);
 
         if (!trimmedMessage) {
@@ -21750,16 +21753,17 @@ app.post('/api/feedback', async (req, res) => {
         }
 
         // Determine log capture window (from mark timestamp if available)
-        const markTs = feedbackModule.getMark(deviceId);
+        const markTs = confirmed && feedbackModule.getMark(deviceId);
         const sinceMs = markTs || (Date.now() - feedbackModule.LOG_WINDOW_MS);
 
         // Auto-capture log snapshot + device state
-        const logSnapshot = await feedbackModule.captureLogSnapshot(chatPool, deviceId, sinceMs);
-        const deviceState = feedbackModule.captureDeviceState(devices, deviceId);
+        const logSnapshot = confirmed ? await feedbackModule.captureLogSnapshot(chatPool, deviceId, sinceMs)
+            : { telemetry: [], serverLogs: [], windowMs: 0 };
+        const deviceState = confirmed ? feedbackModule.captureDeviceState(devices, deviceId) : null;
 
         // Save enhanced feedback
         const saved = await feedbackModule.saveFeedback(chatPool, {
-            deviceId: deviceId || 'unknown',
+            deviceId,
             message: trimmedMessage,
             category: category || 'bug',
             appVersion,
@@ -21774,7 +21778,7 @@ app.post('/api/feedback', async (req, res) => {
         // Clear mark after use
         if (markTs) feedbackModule.clearMark(deviceId);
 
-        console.log(`[Feedback] #${saved?.id || '?'} from ${deviceId || 'unknown'}: ${trimmedMessage.substring(0, 100)} [${saved?.severity}] tags=[${saved?.tags}]`);
+        console.log(`[Feedback] #${saved?.id || '?'} from ${deviceId}: ${trimmedMessage.substring(0, 100)} [${saved?.severity}] tags=[${saved?.tags}]`);
 
         // Auto-create GitHub issue if configured
         let githubIssue = null;

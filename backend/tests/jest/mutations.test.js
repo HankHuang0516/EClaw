@@ -246,10 +246,10 @@ describe('POST /api/device/register — input validation', () => {
 // POST /api/feedback — feedback submission
 // ════════════════════════════════════════════════════════════════
 describe('POST /api/feedback — input validation', () => {
-    it('rejects when deviceId is missing', async () => {
+    it('takes a report without a deviceId: people who are not signed in may write too', async () => {
         const res = await post('/api/feedback')
             .send({ message: 'feedback text' });
-        expect(res.status).toBeGreaterThanOrEqual(400);
+        expect(res.status).toBe(200);
     });
 
     it('rejects when message is missing', async () => {
