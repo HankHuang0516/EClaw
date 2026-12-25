@@ -22204,7 +22204,8 @@ app.get('/api/feedback/:id/ai-prompt', async (req, res) => {
         return res.status(403).json({ success: false, message: "Access denied" });
     }
 
-    const photos = await feedbackModule.getFeedbackPhotos(chatPool, fb.id);
+    const photos = (await feedbackModule.getFeedbackPhotos(chatPool, fb.id))
+        .map(p => ({ ...p, path: feedbackSubmission.picturePath(p.id, JWT_SECRET_FALLBACK) }));
     const prompt = feedbackModule.generateAiPrompt(fb, photos);
     res.json({ success: true, feedbackId: fb.id, prompt, photoCount: photos.length });
 });
@@ -22443,20 +22444,33 @@ app.get('/api/feedback/:id/photos', async (req, res) => {
             contentType: p.content_type,
             fileName: p.file_name,
             size: parseInt(p.size),
-            url: `/api/feedback/photo/${p.id}`
+            url: feedbackSubmission.picturePath(p.id, JWT_SECRET_FALLBACK)
         }))
     });
 });
 
-// GET /api/feedback/photo/:photoId — Serve a feedback photo (binary)
+// GET /api/feedback/photo/:photoId?sig= — Serve a feedback photo (binary) to someone we gave the address to
+let refusedPictures = { hour: 0, count: 0 };
 app.get('/api/feedback/photo/:photoId', async (req, res) => {
+    if (!feedbackSubmission.maySeePicture(req.params.photoId, req.query.sig, JWT_SECRET_FALLBACK)) {
+        const hour = Math.floor(Date.now() / 3600000);
+        if (refusedPictures.hour !== hour) refusedPictures = { hour, count: 0 };
+        refusedPictures.count++;
+        // The 1st, 10th, 100th … of the hour: enough to see how many there are without a line for each.
+        if (/^10*$/.test(String(refusedPictures.count))) {
+            serverLog('info', 'feedback', 'Feedback picture asked for without a valid address', {
+                action: 'feedback_picture_refused', metadata: { inThisHour: refusedPictures.count },
+            });
+        }
+        return res.status(404).json({ success: false, message: "Photo not found" });
+    }
     const photo = await feedbackModule.getFeedbackPhoto(chatPool, parseInt(req.params.photoId));
     if (!photo) {
         return res.status(404).json({ success: false, message: "Photo not found" });
     }
 
     res.set('Content-Type', photo.content_type);
-    res.set('Cache-Control', 'public, max-age=3600');
+    res.set('Cache-Control', 'private, max-age=3600');
     res.send(photo.photo_data);
 });
 

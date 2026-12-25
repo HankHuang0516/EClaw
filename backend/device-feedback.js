@@ -114,6 +114,7 @@ async function captureLogSnapshot(chatPool, deviceId, sinceMs, devices) {
             metadata: r.metadata,
             createdAt: r.created_at
         }));
+        snapshot.serverLogsOwnDevice = true;
     } catch (err) {
         snapshot.serverLogsError = err.message;
     }
@@ -264,7 +265,7 @@ function autoTriage(logSnapshot) {
 /**
  * Generate a structured AI diagnostic prompt from a feedback record.
  * @param {object} feedback - Full feedback row from DB
- * @param {Array} [photos] - Photo metadata array (from getFeedbackPhotos)
+ * @param {Array} [photos] - Photo metadata array (from getFeedbackPhotos), each with the path of its picture
  * @returns {string}
  */
 function generateAiPrompt(feedback, photos) {
@@ -360,7 +361,7 @@ function generateAiPrompt(feedback, photos) {
         lines.push('');
         photos.forEach((p, i) => {
             const sizeKB = p.size ? Math.round(parseInt(p.size) / 1024) : '?';
-            lines.push(`- Photo ${i + 1}: [${p.file_name || 'photo'}](${process.env.BASE_URL || 'https://eclawbot.com'}/api/feedback/photo/${p.id}) (${p.content_type}, ${sizeKB}KB)`);
+            lines.push(`- Photo ${i + 1}: [${p.file_name || 'photo'}](${process.env.BASE_URL || 'https://eclawbot.com'}${p.path}) (${p.content_type}, ${sizeKB}KB)`);
         });
         lines.push('');
         lines.push('> **Note:** These photos were uploaded by the user to help illustrate the issue. Review them for visual context.');
@@ -843,6 +844,15 @@ async function getMiniGameAnalytics(pool, { hours = 24, limit = 25 } = {}) {
 }
 
 /**
+ * Snapshots taken before the serverLogsOwnDevice mark can hold server lines that
+ * belong to no device, and a stored line does not say which kind it is. A line
+ * about an entity always belongs to the reporting device, so those stay.
+ */
+function linesOfTheDevice(snapshot) {
+    return snapshot.serverLogsOwnDevice === true ? snapshot.serverLogs : snapshot.serverLogs.filter(line => line && line.entityId != null);
+}
+
+/**
  * Get single feedback by ID (full record with log_snapshot).
  * Rows from before 2026-12 may still have a device_secret; nothing reads it and it is not handed on.
  */
@@ -854,7 +864,7 @@ async function getFeedbackById(pool, id, devices) {
         const { device_secret: _unused, ...feedback } = result.rows[0];
         const snapshot = feedback.log_snapshot;
         if (!Array.isArray(snapshot?.serverLogs)) return feedback;
-        const serverLogs = await readOwnLogLines(pool, snapshot.serverLogs, { deviceId: feedback.device_id, devices });
+        const serverLogs = await readOwnLogLines(pool, linesOfTheDevice(snapshot), { deviceId: feedback.device_id, devices });
         return { ...feedback, log_snapshot: { ...snapshot, serverLogs } };
     } catch (err) {
         console.error('[Feedback] Get error:', err.message);
