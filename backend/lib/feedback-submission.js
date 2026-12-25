@@ -20,6 +20,9 @@ function readSubmission(body = {}) {
     };
 }
 
+/** Stands in the place of the device id. A new one every time, so nobody can sign in as it and read other reports. */
+const unconfirmedDevice = () => 'unconfirmed-' + crypto.randomBytes(16).toString('hex');
+
 // That app sends the pictures afterwards with only the number of the report in the address, nothing about who it is.
 // It takes the number from our answer as it stands, so there the number carries proof that we gave it out.
 const proof = (id, secret) => crypto.createHmac('sha256', String(secret)).update('feedback-photos/' + id).digest('hex').slice(0, 32);
@@ -31,4 +34,4 @@ function mayAddPhotos(reference, report, secret, now = Date.now()) {
     return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(proof(id, secret)));
 }
 
-module.exports = { readSubmission, photoReference, mayAddPhotos, PHOTO_WINDOW_MS };
+module.exports = { readSubmission, unconfirmedDevice, photoReference, mayAddPhotos, PHOTO_WINDOW_MS };

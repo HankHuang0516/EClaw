@@ -78,12 +78,14 @@ object NetworkModule {
         // Emulator may have outdated CA store; trust-all in debug only
         buildDebugOkHttpClient(readTimeoutSec = 60).newBuilder()
             .addInterceptor(languageInterceptor)
+            .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
             .addInterceptor(loggingInterceptor)
             .build()
     } else {
         OkHttpClient.Builder()
             .addInterceptor(languageInterceptor)
+            .addInterceptor(DeviceSecretRefresher)
             .addInterceptor(telemetryInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)

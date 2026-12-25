@@ -278,8 +278,8 @@ describe('#958 coop spells', () => {
     expect(answer('邀請訊息是 AI 寫的嗎？')).toContain('主辦人不會每一則先看');
     expect(answer('我收到私訊邀請，是真的嗎？')).toContain('同一個帳號只邀請一次，你回一句「不用」就不再聯絡');
     // 沒收到邀請的人：申請 → 私訊邀請 → 放行，受邀加入的一樣永久免費；滿 50 位以後的事不寫
-    expect(answer('要錢嗎？以後會收嗎？')).toContain('自己找來的人也一樣：你按申請後，管理的人會私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。');
-    expect(answer('申請了多久會放行？')).toContain('還沒收到邀請的人，放行前管理的人會先私訊邀請你。');
+    expect(answer('要錢嗎？以後會收嗎？')).toContain('自己找來的人也一樣：你按申請後，主辦人 Hank 會先用自己的帳號私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。');
+    expect(answer('申請了多久會放行？')).toContain('還沒收到邀請的人，放行前主辦人 Hank 會先用自己的帳號私訊邀請你；用臉書申請的，就是他的臉書個人帳號傳的。');
     expect(answer('要錢嗎？以後會收嗎？')).not.toContain('<p>不用。');
     // 公開 repo：頁面不放主辦人的帳號名稱
     expect(html).not.toMatch(/instagram\.com\/|threads\.(net|com)\/@|〔帳號〕|〔名稱〕/);
@@ -299,7 +299,7 @@ describe('#958 coop spells', () => {
   test('靜態檔有 7 天快取：改到的檔都換了版本字串', () => {
     const home = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
     const rules = fs.readFileSync(path.join(DIR, 'rules/index.html'), 'utf8');
-    for (const t of ['rules-config.js?v=1225e', 'rules.js?v=1225b', 'coop-spells.js?v=1225c', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
-    for (const t of ['rules-config.js?v=1225e', 'rules.js?v=1225b']) expect(rules).toContain(t);
+    for (const t of ['rules-config.js?v=1225f', 'rules.js?v=1225b', 'coop-spells.js?v=1225c', 'coop-leaderboard.css?v=1225a', 'coop-leaderboard.js?v=1225a']) expect(home).toContain(t);
+    for (const t of ['rules-config.js?v=1225f', 'rules.js?v=1225b']) expect(rules).toContain(t);
   });
 });

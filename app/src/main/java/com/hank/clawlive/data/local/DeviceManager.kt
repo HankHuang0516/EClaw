@@ -119,6 +119,15 @@ class DeviceManager private constructor(context: Context) {
     }
 
     /**
+     * Replace only the secret, keeping binding state, when the server reports
+     * that this device still uses its previous one. Ignored for another device.
+     */
+    fun updateDeviceSecret(forDeviceId: String, newDeviceSecret: String) {
+        if (newDeviceSecret.isBlank() || forDeviceId != deviceId) return
+        prefs.edit().putString(KEY_DEVICE_SECRET, newDeviceSecret).apply()
+    }
+
+    /**
      * Store user roles fetched from bind-email/status
      */
     var roles: List<String>

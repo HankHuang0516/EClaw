@@ -141,8 +141,8 @@ describe('coop rules 963', () => {
   test('v15: how we invite, who wrote the message, and what the invite list keeps', () => {
     const part = (from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)));
     const invite = part('<h2>我們怎麼邀請人</h2>', '</section>');
-    for (const phrase of ['先在作品底下留言，再私訊邀請', '都是主辦人的 AI 助理 muse 照主辦人訂好的做法做的', '主辦人不會每一則先看',
-      '訊息裡會寫明是 muse 代寫代發', '同一個帳號只邀請一次', '你說不要，我們就不再聯絡', '不會跟你要錢、密碼、驗證碼']) {
+    for (const phrase of ['先留言或直接私訊都可以', '都是主辦人的 AI 助理 muse 照主辦人訂好的做法做的', '主辦人不會每一則先看',
+      '訊息裡會寫明是 muse 代寫代發', '同一個帳號只邀請一次', '你說不要，我們就不再聯絡', '我們不會要你的密碼、驗證碼或付款']) {
       expect(invite).toContain(phrase);
     }
     // 只寫「代發」會讓人以為字是本人寫的；保證不了的也不寫
@@ -157,7 +157,7 @@ describe('coop rules 963', () => {
       '同意規章而且已滿 18 歲', '要滿 18 歲', '不私訊其他社員推銷、拉人去別的群組，或要求互相追蹤',
       '有人要你付錢、給密碼或驗證碼（我們不會跟你要這些，遇到就不是我們）', 
       // v16：自己找來的人也看得出要不要錢、先後順序（申請 → 私訊邀請 → 放行）
-      '還沒收到邀請的人，按申請後管理的人會私訊邀請你，一樣永久免費', '自己找來的人也一樣：你按申請後，管理的人會私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。']) {
+      '還沒收到邀請的人，按申請後主辦人 Hank 會先用自己的帳號私訊邀請你，一樣永久免費', '自己找來的人也一樣：你按申請後，主辦人 Hank 會先用自己的帳號私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。']) {
       expect(html).toContain(phrase);
     }
     // 後台還沒有「退出」的動作，不寫當天；主辦人是誰要寫清楚，但不放帳號
@@ -168,10 +168,13 @@ describe('coop rules 963', () => {
     // 滿 50 位以後收不收費還沒決定，兩頁都不寫；「自己來申請的也算」沒有需求方原話，也不寫
     for (const text of [html, board]) expect(text).not.toMatch(/滿 50 位(以後|之後)|自己看到來申請的都算|不收錢 以後也不收/);
     for (const text of [html, board]) {
-      expect(text).toContain('自己找來的人也一樣：你按申請後，管理的人會私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。');
-      expect(text).not.toContain('管理的人會私訊告訴你怎麼加入');
+      expect(text).toContain('自己找來的人也一樣：你按申請後，主辦人 Hank 會先用自己的帳號私訊邀請你，再放行讓你進社團。受邀加入的，一樣永久免費。');
+      // v17：不論從哪裡申請，邀請都只從主辦人自己的帳號傳；自己申請的人才不會以為是假的
+      expect(text).toContain('邀請都只會從主辦人 Hank 自己的帳號傳出來：IG、Threads 是他的帳號，臉書是他的個人帳號，會傳給粉專，也會傳給自己申請的人。別的帳號傳來的邀請，都不是我們。');
+      expect(text).toContain('我們不會要你的密碼、驗證碼或付款');
+      expect(text).not.toMatch(/管理的人會(先)?私訊|只會由[^。]*傳給粉專。|先在作品底下留言，再私訊/);
     }
-    expect(loadConfig(configSrc).version).toBe('v16');
+    expect(loadConfig(configSrc).version).toBe('v17');
   });
 
   test('six config values generate wording, labels unified, five public fields', () => {

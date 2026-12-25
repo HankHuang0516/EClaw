@@ -21,6 +21,7 @@ const safeEqual = require('./safe-equal');
 const express = require('express');
 const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
+const { verifySession } = require('./session-cutoff');
 const { Pool } = require('pg');
 const fs = require('fs');
 const path = require('path');
@@ -93,7 +94,7 @@ module.exports = function (devices, { serverLog } = {}) {
     // Try cookie
     if (req.cookies && req.cookies.eclaw_session) {
       try {
-        const decoded = jwt.verify(req.cookies.eclaw_session, JWT_SECRET);
+        const decoded = verifySession(req.cookies.eclaw_session, JWT_SECRET);
         if (decoded.deviceId) {
           const device = devices[decoded.deviceId];
           if (device) return { deviceId: decoded.deviceId, device };

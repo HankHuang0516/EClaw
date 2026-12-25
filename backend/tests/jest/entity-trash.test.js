@@ -196,6 +196,7 @@ jest.mock('../../article-publisher', () => {
         router: express.Router(),
         initPublisherTable: jest.fn().mockResolvedValue(undefined),
         setDeviceVarResolver: jest.fn(),
+        setAccessChecks: jest.fn(),
     };
 });
 

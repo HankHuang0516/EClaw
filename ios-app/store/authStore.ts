@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
-import { STORAGE_KEYS } from '../services/api';
+import { STORAGE_KEYS, setCredentialsListener } from '../services/api';
 
 export type AuthProvider = 'apple' | 'google' | 'facebook' | 'email' | 'device';
 
@@ -111,3 +111,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return !!(s.authToken || (s.deviceId && s.deviceSecret));
   },
 }));
+
+// Keep the in-memory copy in step when api.ts stores a changed secret or session.
+setCredentialsListener((deviceId, change) => {
+  if (useAuthStore.getState().deviceId === deviceId) useAuthStore.setState(change);
+});

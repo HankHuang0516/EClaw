@@ -93,6 +93,8 @@ ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS delivered_to TEXT DEFAULT NUL
 -- Migration: add is_admin column to existing user_accounts tables
 ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS is_admin BOOLEAN DEFAULT FALSE;
 ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS signup_source VARCHAR(64) DEFAULT 'unknown';
+-- Sessions signed before this moment (epoch ms) no longer count. NULL = no limit (session-cutoff.js).
+ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS sessions_valid_after BIGINT;
 CREATE INDEX IF NOT EXISTS idx_user_accounts_signup_source ON user_accounts(signup_source);
 
 -- Set admins
