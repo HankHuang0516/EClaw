@@ -88,7 +88,7 @@ it('the stored credentials are new random values on every start', async () => {
     };
     let initWalletDatabase;
     jest.isolateModules(() => {
-        jest.doMock('pg', () => ({ Pool: function Pool() { return { query }; } }));
+        require('pg').Pool.mockImplementation(() => ({ query }));
         ({ initWalletDatabase } = require('../../wallet')({
             devices: {}, authMiddleware: (_req, _res, next) => next(), adminMiddleware: (_req, _res, next) => next(),
         }));
