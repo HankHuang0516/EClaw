@@ -473,11 +473,15 @@ describe('callback probe: a host without a /health route is not a dead host', ()
 describe('repairs back off and the same failure is reported once', () => {
     const HOUR = 3600e3, DAY = 24 * HOUR;
     const T0 = Date.UTC(2026, 10, 13, 5, 0, 0);
-    let clock, opLog, feedbackRows, saveFeedback, repairCalls, healthStatus, pushSnapshot, origFetch, nowSpy;
+    let clock, opLog, feedbackRows, saveFeedback, createGithubIssue, repairCalls, healthStatus, pushSnapshot, origFetch, nowSpy;
 
     function build(account) {
         const pool = {
             query: jest.fn(async (sql, params) => {
+                if (/FROM entity_operation_log/.test(sql) && /event_payload->>'healthy' = 'false'/.test(sql)) {
+                    const since = params[2].getTime();
+                    return { rows: [{ failed_checks: opLog.filter(e => e.type === 'passive_health' && e.payload.healthy === false && e.at > since).length }] };
+                }
                 if (/FROM entity_operation_log/.test(sql) && /event_type = 'passive_health'/.test(sql)) {
                     const rows = opLog.filter(e => e.type === 'passive_health' && e.payload.healthy === true).sort((a, b) => b.at - a.at);
                     return { rows: rows.slice(0, 1).map(e => ({ occurred_at: new Date(e.at) })) };
@@ -501,11 +505,12 @@ describe('repairs back off and the same failure is reported once', () => {
             feedbackRows.push({ id, entityId: String(fb.logSnapshot.entityId), created_at: clock, signals: fb.logSnapshot.failingSignals });
             return { id };
         });
+        createGithubIssue = jest.fn(async () => ({ url: 'https://github.com/owner/repo/issues/1', number: 1 }));
         passiveHealth.init({
             pool,
             devices: { [DEVICE_ID]: { deviceSecret: DEVICE_SECRET, entities: { 2: { isBound: true, bindingType: 'channel', channelAccountId: 10 } } } },
             entityStatus: { logOperation: async (_d, _e, type, summary, payload) => { opLog.push({ at: clock, type, summary, payload }); } },
-            feedbackModule: { saveFeedback },
+            feedbackModule: { saveFeedback, createGithubIssue, getFeedbackById: async (_pool, id) => ({ id }), updateFeedback: async () => true },
             deriveChannelProvider: () => 'custom',
             getChannelAccountById: jest.fn().mockResolvedValue(account === undefined ? { id: 10, callback_url: 'https://bot.example.com/eclaw-webhook' } : account),
             isReady: () => true,
@@ -534,6 +539,8 @@ describe('repairs back off and the same failure is reported once', () => {
         expect(saveFeedback).toHaveBeenCalledTimes(1);
         expect(JSON.stringify(saveFeedback.mock.calls[0][1])).not.toContain(DEVICE_SECRET);
         expect(r).toMatchObject({ healthy: false, repaired: false, bugFiled: true });
+        expect(createGithubIssue).not.toHaveBeenCalled();         // the feedback record is the report; the hub alerts from it
+        expect(opLog[opLog.length - 1].payload).not.toHaveProperty('issueUrl');
 
         clock = T0 + 6 * HOUR; r = await sweep();                // next sweep: left alone
         expect(repairCalls).toBe(3);
@@ -587,16 +594,21 @@ describe('repairs back off and the same failure is reported once', () => {
         expect(await reportOnce(DEVICE_ID, 3, 'custom', ['callback_unhealthy', 'open_errors:5'], incident, T0)).toMatchObject({ filed: true }); // another entity
     });
 
-    it('no callback registered: reported once, never "repaired"', async () => {
+    it('no callback registered: reported once, on the second check in a row, never "repaired"', async () => {
         build({ id: 10, callback_url: null });
-        expect(await sweep()).toMatchObject({ readiness: 'no_callback', bugFiled: true });
+        expect(await sweep()).toMatchObject({ readiness: 'no_callback', bugFiled: false, alreadyReported: false });
+        expect(saveFeedback).not.toHaveBeenCalled();
+        expect(opLog[opLog.length - 1]).toMatchObject({ type: 'self_repair', payload: { filed: false, reason: 'no_callback', report: 'waiting' } });
         clock = T0 + 6 * HOUR;
+        expect(await sweep()).toMatchObject({ readiness: 'no_callback', bugFiled: true });
+        clock = T0 + 12 * HOUR;
         expect(await sweep()).toMatchObject({ readiness: 'no_callback', bugFiled: false, alreadyReported: true });
         expect(saveFeedback).toHaveBeenCalledTimes(1);
+        expect(createGithubIssue).not.toHaveBeenCalled();
         expect(repairCalls).toBe(0);
         // and it does not count as a failed repair cycle if a callback is registered later
         build();
-        clock = T0 + 7 * HOUR;
+        clock = T0 + 13 * HOUR;
         await sweep();
         expect(repairCalls).toBe(3);
     });
