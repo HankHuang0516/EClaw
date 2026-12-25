@@ -352,7 +352,7 @@
                     </svg>
                 </button>
                 <textarea id="aiChatInput" class="ai-chat-input" rows="1"
-                          placeholder="Ask a question..." maxlength="2000"></textarea>
+                          placeholder="${escapeHtml(i18n.t('ai_chat_placeholder')).replace(/"/g, '&quot;')}" maxlength="2000"></textarea>
                 <button id="aiChatSend" class="ai-chat-send-btn" aria-label="Send message" disabled>
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="22" y1="2" x2="11" y2="13"></line>

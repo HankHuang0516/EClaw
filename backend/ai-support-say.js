@@ -138,7 +138,7 @@ function wait(ms, lang) {
 }
 const say = (lang, key, ms) => {
     const words = SAY[lang] || SAY.en;
-    return ms === undefined ? words[key] : words[key].replace('{wait}', wait(ms, SAY[lang] ? lang : 'en')).trim();
+    return ms === undefined ? words[key] : words[key].replace('{wait}', wait(ms, SAY[lang] ? lang : 'en')).replace(/([，。、]) /g, '$1').trim();
 };
 
 module.exports = { SAY, REFUSED, known, langOf, say };

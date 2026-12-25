@@ -27,6 +27,10 @@ test('the language the portal is shown in goes before the browser’s', () => {
     }
     expect(langOf({ body: { message: 'hi', language: { x: 1 } }, headers: {} })).toBe('en');
 });
+test('no gap after a full-width comma', () => {
+    expect(say('zh-TW', 'limit', 1_500_000)).toMatch(/^這段時間可以問的次數用完了，25 分鐘後就可以再問。/);
+    expect(say('en', 'fast', 30_000)).not.toMatch(/ {2}/);
+});
 test('no body and no headers is still a language', () => { expect(langOf({})).toBe('en'); });
 
 describe('the allowance', () => {
