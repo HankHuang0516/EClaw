@@ -45,5 +45,5 @@ jobs:
         working-directory: claude-cli-proxy
 
       - name: Run unittest suite
-        run: python -m unittest tests.test_repo_auth tests.test_multi_tenant tests.test_db_freshness tests.test_assistant_ro_sql -v
+        run: python -m unittest tests.test_repo_auth tests.test_multi_tenant tests.test_db_freshness tests.test_assistant_ro_sql tests.test_repo_copies tests.test_chat_repo_copy -v
         working-directory: claude-cli-proxy

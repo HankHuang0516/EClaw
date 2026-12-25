@@ -719,6 +719,7 @@ App Store / Play Store listing text (name, subtitle, description, keywords, prom
 
 - Railway auto-deploys from `backend/` folder on push to main
 - `railway.json` sets `startCommand: "env MALLOC_ARENA_MAX=2 node index.js"` (root dir = `backend/`)
+- `claude-cli-proxy/` is its own Railway service: a push to main that touches `claude-cli-proxy/**` redeploys it, anything else is skipped. Chats read a light repo copy (no media) that is refreshed in the background — never make a chat wait for git (`repo_copies.py`)
 - `nixpacks.toml` in `backend/` configures the build
 - Changes to root files do NOT trigger deployment — must change files under `backend/`
 - Railway sits behind Cloudflare CDN — deploy can take 2-5 minutes
