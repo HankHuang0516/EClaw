@@ -326,6 +326,7 @@
   },
   "errors": {
     "session_ended": "Logowanie wygasło. Zaloguj się ponownie.",
+    "no_password_yet": "Konto założone przez Google lub Facebook? Ustaw hasło przez e-mail, aby zalogować się tutaj.",
     "network": "Błąd sieci. Sprawdź połączenie.",
     "server": "Błąd serwera. Spróbuj ponownie później.",
     "unauthorized": "Uwierzytelnianie nie powiodło się. Zaloguj się ponownie.",

@@ -326,6 +326,7 @@
   },
   "errors": {
     "session_ended": "L'accesso non è più valido. Accedi di nuovo.",
+    "no_password_yet": "Ti sei registrato con Google o Facebook? Imposta una password via email per accedere qui.",
     "network": "Errore di rete. Controlla la tua connessione.",
     "server": "Errore del server. Riprova più tardi.",
     "unauthorized": "Autenticazione fallita. Accedi di nuovo.",

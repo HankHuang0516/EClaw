@@ -3,7 +3,7 @@ import { View, StyleSheet, Platform, KeyboardAvoidingView, Alert } from 'react-n
 import { Text, TextInput, Button, useTheme } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { authApi } from '../../services/api';
 
 export default function ForgotPasswordScreen() {
@@ -11,7 +11,8 @@ export default function ForgotPasswordScreen() {
   const theme = useTheme();
   const router = useRouter();
 
-  const [email, setEmail] = useState('');
+  const params = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = useState(params.email ?? '');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
 

@@ -388,6 +388,7 @@
   },
   "errors": {
     "session_ended": "Deine Anmeldung ist nicht mehr gültig. Bitte melde dich erneut an.",
+    "no_password_yet": "Mit Google oder Facebook registriert? Lege per E-Mail ein Passwort fest, um dich hier anzumelden.",
     "network": "Netzwerkfehler. Bitte überprüfen Sie Ihre Verbindung.",
     "server": "Serverfehler. Bitte versuchen Sie es später erneut.",
     "unauthorized": "Authentifizierung fehlgeschlagen. Bitte melden Sie sich erneut an.",

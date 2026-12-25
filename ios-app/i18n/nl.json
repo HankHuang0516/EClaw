@@ -326,6 +326,7 @@
   },
   "errors": {
     "session_ended": "Je aanmelding is niet meer geldig. Log opnieuw in.",
+    "no_password_yet": "Aangemeld met Google of Facebook? Stel via e-mail een wachtwoord in om hier in te loggen.",
     "network": "Netwerkfout. Controleer uw verbinding.",
     "server": "Serverfout. Probeer het later opnieuw.",
     "unauthorized": "Authenticatie mislukt. Meld u opnieuw aan.",

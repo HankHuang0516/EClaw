@@ -414,6 +414,7 @@
   },
   "errors": {
     "session_ended": "登录已失效，请重新登录",
+    "no_password_yet": "用 Google 或 Facebook 注册的吗？收邮件设置密码，就能在这里登录。",
     "network": "网络错误，请检查您的连接。",
     "server": "服务器错误，请稍后再试。",
     "unauthorized": "认证失败，请重新登录。",

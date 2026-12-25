@@ -388,6 +388,7 @@
   },
   "errors": {
     "session_ended": "Login Anda sudah tidak berlaku. Silakan masuk lagi.",
+    "no_password_yet": "Mendaftar dengan Google atau Facebook? Buat kata sandi lewat email untuk masuk di sini.",
     "network": "Kesalahan jaringan. Periksa koneksi Anda.",
     "server": "Kesalahan server. Coba lagi nanti.",
     "unauthorized": "Autentikasi gagal. Masuk kembali.",

@@ -120,7 +120,7 @@ apiClient.interceptors.response.use(
       onDeviceLoginRefused?.(sentSecret);
     }
     const message = error.response?.data?.error || error.message || 'Unknown error';
-    return Promise.reject(Object.assign(new Error(message), { status: error.response?.status }));
+    return Promise.reject(Object.assign(new Error(message), { status: error.response?.status, code: error.response?.data?.code }));
   }
 );
 

@@ -388,6 +388,7 @@
   },
   "errors": {
     "session_ended": "Tu sesión ya no es válida. Vuelve a iniciar sesión.",
+    "no_password_yet": "¿Te registraste con Google o Facebook? Crea una contraseña por correo para iniciar sesión aquí.",
     "network": "Error de red. Por favor verifique su conexión.",
     "server": "Error del servidor. Por favor intente más tarde.",
     "unauthorized": "Autenticación fallida. Por favor inicie sesión nuevamente.",

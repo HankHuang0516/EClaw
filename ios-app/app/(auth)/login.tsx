@@ -3,7 +3,7 @@ import { View, StyleSheet, Platform, KeyboardAvoidingView, ScrollView, Alert, Im
 import { Text, TextInput, Button, Divider, useTheme, ActivityIndicator } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuthStore, AuthUser, AuthProvider } from '../../store/authStore';
 import { authApi } from '../../services/api';
@@ -11,6 +11,7 @@ import { authApi } from '../../services/api';
 export default function LoginScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
+  const router = useRouter();
   const { signIn, setUserSession, deviceId, deviceSecret, loginEnded } = useAuthStore();
 
   const [email, setEmail] = useState('');
@@ -52,6 +53,10 @@ export default function LoginScreen() {
     }
   };
 
+  // Accounts made with Google or Facebook have no password until one is set by email.
+  const openForgotPassword = () =>
+    router.push({ pathname: '/(auth)/forgot-password', params: { email: email.trim() } });
+
   const handleEmailLogin = async () => {
     if (!email.trim() || !password) {
       Alert.alert(t('common.error'), t('auth.fill_required_fields'));
@@ -62,6 +67,13 @@ export default function LoginScreen() {
       const res = await authApi.login(email.trim().toLowerCase(), password);
       await handleLoginResponse(res.data, 'email');
     } catch (err: any) {
+      if (err.code === 'SOCIAL_ONLY_ACCOUNT') {
+        Alert.alert(t('auth.login_failed'), t('errors.no_password_yet'), [
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('auth.send_reset_link', 'Send Reset Link'), onPress: openForgotPassword },
+        ]);
+        return;
+      }
       Alert.alert(t('auth.login_failed'), err.message || String(err));
     } finally {
       setLoading(false);
@@ -265,6 +277,10 @@ export default function LoginScreen() {
               </Button>
             </View>
           )}
+
+          <Text accessibilityRole="link" onPress={openForgotPassword} style={[styles.noPassword, { color: theme.colors.primary }]}>
+            {t('errors.no_password_yet')}
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -286,4 +302,5 @@ const styles = StyleSheet.create({
   link: { paddingHorizontal: 4 },
   advancedToggle: { alignSelf: 'center' },
   deviceSection: { marginTop: 12, gap: 8 },
+  noPassword: { marginTop: 12, padding: 12, textAlign: 'center' },
 });

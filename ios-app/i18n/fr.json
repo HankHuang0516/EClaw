@@ -388,6 +388,7 @@
   },
   "errors": {
     "session_ended": "Votre connexion n'est plus valide. Veuillez vous reconnecter.",
+    "no_password_yet": "Inscrit avec Google ou Facebook ? Définissez un mot de passe par e-mail pour vous connecter ici.",
     "network": "Erreur réseau. Veuillez vérifier votre connexion.",
     "server": "Erreur serveur. Veuillez réessayer plus tard.",
     "unauthorized": "Échec de l'authentification. Veuillez vous reconnecter.",
