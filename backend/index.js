@@ -137,6 +137,7 @@ function requireAdmin(req, opts = {}) {
 }
 
 const { isProductionRuntime } = require('./lib/runtime-env');
+const { isRentedOut, ownerMessage } = require('./lib/rental-view');
 const { readOwnLogLines, RENTAL_REPLY } = require('./lib/own-log-lines');
 const app = express();
 app.disable('x-powered-by');  // hide server technology from crawlers/attackers
@@ -9567,7 +9568,7 @@ app.post('/api/device/status', async (req, res) => {
         name: entity.name,
         character: entity.character,
         state: entity.state,
-        message: entity.message,
+        message: ownerMessage(entity),
         parts: entity.parts,
         lastUpdated: entity.lastUpdated,
         isBound: entity.isBound,
@@ -9898,7 +9899,7 @@ app.get('/api/entities', async (req, res) => {
                     name: entity.name,
                     character: entity.character,
                     state: entity.state,
-                    message: entity.message,
+                    message: ownerMessage(entity),
                     parts: entity.parts,
                     lastUpdated: entity.lastUpdated,
                     isBound: true,  // Always true since we only return bound entities
@@ -10191,7 +10192,7 @@ app.get('/api/status', (req, res) => {
         name: entity.name,
         character: entity.character,
         state: entity.state,
-        message: entity.message,
+        message: ownerMessage(entity),
         parts: entity.parts,
         lastUpdated: entity.lastUpdated,
         isBound: entity.isBound,
@@ -10926,6 +10927,46 @@ async function deliverToEntity(opts) {
         bindingType,
         ...(isCrossDevice ? { publicCode: toEntity.publicCode, targetDeviceId } : {})
     };
+}
+
+/**
+ * A reply of a rented-out entity goes to the renter: their chat, their live view
+ * and their notifications. Both reply routes use it. Does nothing for other entities.
+ */
+async function mirrorRentalReply(deviceId, entityId, entity, text, { mediaType = null, mediaUrl = null } = {}) {
+    if (!isRentedOut(entity) || !entity.rental_contract_id || !text) return;
+    try {
+        const contract = await db._getPool().query(
+            `SELECT c.renter_device_id FROM rental_contracts c WHERE c.id = $1 AND c.status IN ('active','reserved','suspended_insufficient_funds')`,
+            [entity.rental_contract_id]
+        );
+        const renterDeviceId = contract.rows[0]?.renter_device_id;
+        const slot = Object.entries(devices[renterDeviceId]?.entities || {})
+            .find(([, candidate]) => candidate.rental_contract_id === entity.rental_contract_id);
+        if (!slot) return;
+        const slotId = parseInt(slot[0]);
+        const rented = slot[1];
+        rented.state = entity.state;
+        rented.message = text;
+        rented.lastUpdated = Date.now();
+        await saveChatMessage(renterDeviceId, slotId, text, rented.name || 'Rental Bot', false, true, mediaType, mediaUrl);
+        io.to(`device:${renterDeviceId}`).emit('entity:update', {
+            deviceId: renterDeviceId, entityId: slotId,
+            name: rented.name, character: rented.character,
+            state: rented.state, message: rented.message,
+            lastUpdated: rented.lastUpdated
+        });
+        notifyDevice(renterDeviceId, {
+            type: 'chat', category: 'bot_reply',
+            title: rented.name || 'Rental Bot',
+            body: text.slice(0, 100),
+            link: 'chat.html',
+            metadata: { entityId: slotId, character: rented.character }
+        }).catch(() => {});
+        console.log(`[Rental] Reply mirrored: owner ${deviceId}/${entityId} → renter ${renterDeviceId}/${slotId}`);
+    } catch (err) {
+        console.error('[Rental] Mirroring a reply failed:', err.message);
+    }
 }
 
 /**
@@ -11714,53 +11755,7 @@ app.post('/api/transform', transformMaybeMultipart, idempotencyMiddleware, async
         }
     });
 
-    // ── Rental response mirroring: if owner entity is leased_out, copy response to renter ──
-    // PR #2986 guard — placeholder leaks (the bind-ack template copied verbatim) must NOT
-    // mirror into renter.message, renter chat history, Socket.IO update, or push notify.
-    if (entity.rental_status === 'leased_out' && entity.rental_contract_id && finalMessage && !isSuppressedMessage) {
-        try {
-            const cRow = await db._getPool().query(
-                `SELECT c.renter_device_id FROM rental_contracts c WHERE c.id = $1 AND c.status IN ('active','reserved','suspended_insufficient_funds')`,
-                [entity.rental_contract_id]
-            );
-            if (cRow.rowCount > 0) {
-                const renterDev = devices[cRow.rows[0].renter_device_id];
-                if (renterDev) {
-                    for (const [slotId, rentalEntity] of Object.entries(renterDev.entities)) {
-                        if (rentalEntity.rental_contract_id === entity.rental_contract_id) {
-                            rentalEntity.state = entity.state;
-                            rentalEntity.message = finalMessage;
-                            rentalEntity.lastUpdated = Date.now();
-                            // Save to renter's chat history
-                            await saveChatMessage(cRow.rows[0].renter_device_id, parseInt(slotId), finalMessage,
-                                rentalEntity.name || `Rental Bot`, false, true);
-                            // Notify renter via Socket.IO
-                            if (io) {
-                                io.to(`device:${cRow.rows[0].renter_device_id}`).emit('entity:update', {
-                                    deviceId: cRow.rows[0].renter_device_id, entityId: parseInt(slotId),
-                                    name: rentalEntity.name, character: rentalEntity.character,
-                                    state: rentalEntity.state, message: rentalEntity.message,
-                                    lastUpdated: rentalEntity.lastUpdated
-                                });
-                            }
-                            // Send push notification to renter
-                            notifyDevice(cRow.rows[0].renter_device_id, {
-                                type: 'chat', category: 'bot_reply',
-                                title: rentalEntity.name || `Rental Bot`,
-                                body: (finalMessage || '').slice(0, 100),
-                                link: 'chat.html',
-                                metadata: { entityId: parseInt(slotId), character: rentalEntity.character }
-                            }).catch(() => {});
-                            console.log(`[Transform] Rental mirror: owner ${deviceId}/${eId} → renter ${cRow.rows[0].renter_device_id}/${slotId}`);
-                            break;
-                        }
-                    }
-                }
-            }
-        } catch (err) {
-            console.error(`[Transform] Rental mirror error:`, err.message);
-        }
-    }
+    if (!isSuppressedMessage) await mirrorRentalReply(deviceId, eId, entity, finalMessage);
 
     // Emit entity:update via Socket.IO for real-time wallpaper/dashboard refresh
     // For leased_out entities, only emit state (not message) to avoid chat content leaking to owner
@@ -19949,7 +19944,7 @@ app.post('/api/bot/register', async (req, res) => {
 
         // Persist
         db.saveEntity(deviceId, eId, entity);
-        io.to(`device:${deviceId}`).emit('entity:update', { deviceId, entityId: eId, name: entity.name, character: entity.character, state: entity.state, message: entity.message });
+        io.to(`device:${deviceId}`).emit('entity:update', { deviceId, entityId: eId, name: entity.name, character: entity.character, state: entity.state, message: ownerMessage(entity) });
 
         return res.json({
             success: true,
@@ -20007,7 +20002,7 @@ app.post('/api/bot/register', async (req, res) => {
 
         // Persist
         db.saveEntity(deviceId, eId, entity);
-        io.to(`device:${deviceId}`).emit('entity:update', { deviceId, entityId: eId, name: entity.name, character: entity.character, state: entity.state, message: entity.message });
+        io.to(`device:${deviceId}`).emit('entity:update', { deviceId, entityId: eId, name: entity.name, character: entity.character, state: entity.state, message: ownerMessage(entity) });
 
         return res.json({
             success: true,
@@ -22696,7 +22691,7 @@ passiveHealth.init({
                 name: entity.name,
                 character: entity.character,
                 state: entity.state,
-                message: entity.message,
+                message: ownerMessage(entity),
                 healthChecking: !!entity.healthChecking,
                 healthCheckingAt: entity.healthCheckingAt || null,
             });
@@ -22810,7 +22805,8 @@ const channelModule = require('./channel-api')(devices, {
     buildIdentitySetupHint,
     buildBroadcastRecipientBlock,
     chatPool,
-    openLink: chatUploads.openLink
+    openLink: chatUploads.openLink,
+    mirrorRentalReply
 });
 app.use('/api/channel', channelModule.router);
 

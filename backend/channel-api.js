@@ -35,6 +35,7 @@ const {
 const { recordDeliveryReceipt } = require('./delivery-receipts');
 const { publicSend } = require('./lib/public-fetch');
 const { RENTAL_REPLY } = require('./lib/own-log-lines');
+const { isRentedOut, ownerMessage } = require('./lib/rental-view');
 
 // DELETE /register without callback_token (plugins that predate the token
 // check) is ignored when the callback was registered within this window: it is
@@ -147,7 +148,7 @@ function shouldSuppressA2A(reqBody, message) {
         || isOperationalChannelMessage(message);
 }
 
-function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecret, generatePublicCode, publicCodeIndex, saveChatMessage, io, saveData, createDefaultEntity, apiBase, awardEntityXP, XP_AMOUNTS, notifyDevice, notifyRichCardQuestion, deliverToEntity, gatekeeperCheckText, resolveSpeakToTarget, checkBotToBotRateLimit, checkCrossSpeakRateLimit, crossDeviceSettings, devicePrefs, recentBroadcasts: _recentBroadcasts, BOT2BOT_MAX_MESSAGES: _BOT2BOT_MAX_MESSAGES, db: dbRef, getMissionApiHints, buildIdentitySetupHint, buildBroadcastRecipientBlock, chatPool, openLink = async url => url }) {
+function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecret, generatePublicCode, publicCodeIndex, saveChatMessage, io, saveData, createDefaultEntity, apiBase, awardEntityXP, XP_AMOUNTS, notifyDevice, notifyRichCardQuestion, deliverToEntity, gatekeeperCheckText, resolveSpeakToTarget, checkBotToBotRateLimit, checkCrossSpeakRateLimit, crossDeviceSettings, devicePrefs, recentBroadcasts: _recentBroadcasts, BOT2BOT_MAX_MESSAGES: _BOT2BOT_MAX_MESSAGES, db: dbRef, getMissionApiHints, buildIdentitySetupHint, buildBroadcastRecipientBlock, chatPool, openLink = async url => url, mirrorRentalReply = async () => {} }) {
     const pushContextHelpers = { getMissionApiHints, buildIdentitySetupHint, buildBroadcastRecipientBlock };
     // Late-bound kanban auto-review hook (set after kanbanModule init)
     let kanbanAutoReview = null;
@@ -1111,8 +1112,13 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             const isSilentMsg = message && /^\[SILENT\]$/i.test(message.trim());
             // Skip self chat save when speakTo/broadcast is present — deliverToEntity will save with routing source
             const hasDelivery = !suppressA2AForward && (broadcast || (speakTo && Array.isArray(speakTo) && speakTo.length > 0));
+            // During a rental the reply goes to the renter, not into the owner's chat, board or org
+            // chart. Notes of the bridge about itself stay with the owner, who runs it.
+            const rentedOut = isRentedOut(entity);
+            const toRenter = rentedOut && !isOperationalChannelMessage(message);
             if (message && !isSilentMsg) {
-                if (!hasDelivery) {
+                if (toRenter) await mirrorRentalReply(deviceId, eId, entity, message, { mediaType, mediaUrl });
+                if (!hasDelivery && !toRenter) {
                     // If replying to a cross-device message, tag local copy with routing info
                     const localSource = hasCrossRoute
                         ? `xdevice:${entity.publicCode}:${entity.character}->${pendingCross.fromPublicCode || pendingCross.fromDeviceId}`
@@ -1186,27 +1192,27 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
                 name: entity.name,
                 character: entity.character,
                 state: entity.state,
-                message: entity.message,
+                message: ownerMessage(entity),
                 parts: entity.parts,
                 lastUpdated: entity.lastUpdated,
                 xp: entity.xp || 0,
                 level: entity.level || 1
             });
 
-            serverLog('info', 'transform', `${state || entity.state}: ${entity.rental_status === 'leased_out' ? RENTAL_REPLY : (message || '').slice(0, 100)}`, { deviceId, entityId: eId, metadata: { state: state || entity.state, via: 'channel' } });
+            serverLog('info', 'transform', `${state || entity.state}: ${rentedOut ? RENTAL_REPLY : (message || '').slice(0, 100)}`, { deviceId, entityId: eId, metadata: { state: state || entity.state, via: 'channel' } });
 
             // Auto-move kanban child cards to done (same as /api/transform).
             // START/progress heartbeats must use BUSY/PROCESSING/WORKING without closing cards.
             const kanbanBusyStates = new Set(['BUSY', 'PROCESSING', 'WORKING', 'IN_PROGRESS', 'IN-PROGRESS']);
             const isKanbanBusyState = kanbanBusyStates.has(String(state || '').trim().toUpperCase());
-            if (!suppressA2AForward && !isKanbanBusyState && message && kanbanAutoReview) {
+            if (!suppressA2AForward && !isKanbanBusyState && message && !rentedOut && kanbanAutoReview) {
                 kanbanAutoReview(deviceId, eId, message, aboutCardId).catch(err => {
                     console.error(`[Channel] autoReviewOnTransform failed:`, err.message);
                 });
             }
 
             // Org chart: auto-forward channel bot response to superior entity (fire-and-forget)
-            if (!suppressA2AForward && finalMessage && entity && orgChartForwardFn) {
+            if (!suppressA2AForward && finalMessage && !rentedOut && orgChartForwardFn) {
                 orgChartForwardFn(entity, deviceId, finalMessage).catch(() => {});
             }
 
@@ -1354,7 +1360,7 @@ function channelApiModule(devices, { authMiddleware, serverLog, generateBotSecre
             // sender's copy so chat UI still shows the message. Mirror of the
             // same logic in /api/transform.
             const hasDeliveryRequested = !suppressA2AForward && (broadcast || (speakTo && Array.isArray(speakTo) && speakTo.length > 0));
-            if (hasDeliveryRequested && !deliverySaved && message && !isSilentMsg) {
+            if (hasDeliveryRequested && !deliverySaved && message && !isSilentMsg && !rentedOut) {
                 const localSource = hasCrossRoute
                     ? `xdevice:${entity.publicCode}:${entity.character}->${pendingCross.fromPublicCode || pendingCross.fromDeviceId}`
                     : (entity.name || `Entity ${eId}`);

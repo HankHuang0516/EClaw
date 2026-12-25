@@ -1,6 +1,7 @@
 'use strict';
 
 const safeEqual = require('./safe-equal');
+const { ownerMessage } = require('./lib/rental-view');
 
 /**
  * gRPC Transport Layer
@@ -75,7 +76,7 @@ module.exports = function (devices, { serverLog } = {}) {
         name: entity.name || '',
         character: entity.character || '',
         state: entity.state || 'IDLE',
-        message: entity.message || '',
+        message: ownerMessage(entity) || '',
         lastUpdated: entity.lastUpdated || 0,
         isBound: entity.isBound || false,
         xp: entity.xp || 0,
@@ -100,7 +101,7 @@ module.exports = function (devices, { serverLog } = {}) {
               name: entity.name || '',
               character: entity.character || '',
               state: entity.state || 'IDLE',
-              message: entity.message || '',
+              message: ownerMessage(entity) || '',
               lastUpdated: entity.lastUpdated || 0,
               isBound: true,
               xp: entity.xp || 0,
@@ -148,7 +149,7 @@ module.exports = function (devices, { serverLog } = {}) {
                 name: entity.name || '',
                 character: entity.character || '',
                 state: entity.state || 'IDLE',
-                message: entity.message || '',
+                message: ownerMessage(entity) || '',
                 lastUpdated: entity.lastUpdated || 0,
                 isBound: true,
                 xp: entity.xp || 0,
