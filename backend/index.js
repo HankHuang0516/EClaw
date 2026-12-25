@@ -48,6 +48,7 @@ const removeUnusedUploads = require('./chat-upload-removal');
 const chatEmbedding = require('./chat-embedding');
 const createChatUploads = require('./chat-uploads');
 const chatUploads = createChatUploads({ getPool: () => chatPool, secret: JWT_SECRET_FALLBACK });
+const { agentMayRead } = require('./chat-visibility');
 const multer = require('multer');
 const crypto = require('crypto');
 const WebSocket = require('ws');
@@ -25372,6 +25373,9 @@ app.get('/api/chat/history', async (req, res) => {
             query += ` AND (m.entity_id = $${params.length + 1} OR m.source ~ $${params.length + 2})`;
             params.push(botEntityId);
             params.push(`(->|,)${botEntityId}(,|$)`);
+            const own = agentMayRead(deviceId, device.entities[botEntityId].publicCode, params.length + 1, 'm.source');
+            query += ' AND ' + own.sql;
+            params.push(...own.values);
         }
 
         if (since) {
@@ -25436,6 +25440,8 @@ app.post('/api/chat/search', async (req, res) => {
 
     // Bot users are constrained to their own entity regardless of `entityId` param.
     const effectiveEntityId = botEntityId != null ? botEntityId : (Number.isInteger(entityId) ? entityId : null);
+    const scope = { limit, entityId: effectiveEntityId };
+    if (botEntityId != null) scope.agentCode = device.entities[botEntityId].publicCode || '';
 
     try {
         let rows = [];
@@ -25444,8 +25450,8 @@ app.post('/api/chat/search', async (req, res) => {
         if (chatEmbedding.isVectorEnabled()) {
             const queryVec = await chatEmbedding.prepareSearch(deviceId, query, { getDeviceVar: getDeviceVarForEmbedding });
             if (queryVec) {
-                const waiting = await chatEmbedding.searchWaitingByKeyword(deviceId, query, { limit, entityId: effectiveEntityId });
-                rows = await chatEmbedding.searchBySemantic(deviceId, queryVec, { limit, entityId: effectiveEntityId });
+                const waiting = await chatEmbedding.searchWaitingByKeyword(deviceId, query, scope);
+                rows = await chatEmbedding.searchBySemantic(deviceId, queryVec, scope);
                 const extra = waiting.filter(w => !rows.some(r => r.id === w.id));
                 rows = [...extra.slice(0, Math.max(Math.ceil(limit / 2), limit - rows.length)), ...rows].slice(0, limit);
                 mode = 'semantic';
@@ -25453,7 +25459,7 @@ app.post('/api/chat/search', async (req, res) => {
         }
 
         if (rows.length === 0) {
-            rows = await chatEmbedding.searchByKeyword(deviceId, query, { limit, entityId: effectiveEntityId });
+            rows = await chatEmbedding.searchByKeyword(deviceId, query, scope);
             mode = mode === 'semantic' ? 'semantic_empty_keyword_fallback' : 'keyword';
         }
 
