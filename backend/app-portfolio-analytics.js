@@ -7,6 +7,7 @@ const ORIGINS = new Set([
     'https://eclw.twopiggyhavefun.chatgpt.site',
     'https://rebound-tactical-archive.twopiggyhavefun.chatgpt.site',
 ]);
+const APP_ACTIONS = ['intro', 'web', 'google', 'apple'];
 const preparations = new WeakMap();
 const rates = new Map();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -22,10 +23,18 @@ function prepare(pool) {
             await pool.query(`CREATE TABLE IF NOT EXISTS app_portfolio_traffic_daily (
                 day DATE NOT NULL,
                 app_id TEXT NOT NULL,
-                action TEXT NOT NULL CHECK (action IN ('view', 'intro', 'google', 'apple')),
+                action TEXT NOT NULL CHECK (action IN ('view', 'intro', 'google', 'apple', 'web')),
                 count BIGINT NOT NULL DEFAULT 0 CHECK (count >= 0),
                 PRIMARY KEY (day, app_id, action)
             )`);
+            // A table made before web versions were counted refuses that action. Only its rule changes; every count stays.
+            await pool.query(`DO $$ BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'app_portfolio_traffic_daily'::regclass
+                    AND conname = 'app_portfolio_traffic_daily_action_check' AND pg_get_constraintdef(oid) LIKE '%''web''%') THEN
+                    ALTER TABLE app_portfolio_traffic_daily DROP CONSTRAINT IF EXISTS app_portfolio_traffic_daily_action_check,
+                        ADD CONSTRAINT app_portfolio_traffic_daily_action_check CHECK (action IN ('view', 'intro', 'google', 'apple', 'web'));
+                END IF;
+            END $$`);
         })().catch(error => {
             preparations.delete(pool);
             throw error;
@@ -86,14 +95,14 @@ function createRouter(getPool) {
                 (SELECT MIN(day)::text FROM app_portfolio_traffic_daily) AS "startedAt"`);
             const pair = () => ({ today: 0, total: 0 });
             const apps = Object.fromEntries([...ids].map(id => [id, {
-                ...pair(), intro: pair(), google: pair(), apple: pair(),
+                ...pair(), ...Object.fromEntries(APP_ACTIONS.map(action => [action, pair()])),
             }]));
             let site = pair();
             for (const row of result.rows) {
                 const count = { today: Number(row.today), total: Number(row.total) };
                 if (!Number.isSafeInteger(count.today) || !Number.isSafeInteger(count.total)) throw new Error('Counter overflow');
                 if (row.app_id === '__site__' && row.action === 'view') site = count;
-                else if (apps[row.app_id] && ['intro', 'google', 'apple'].includes(row.action)) {
+                else if (apps[row.app_id] && APP_ACTIONS.includes(row.action)) {
                     apps[row.app_id][row.action] = count;
                     apps[row.app_id].today += count.today;
                     apps[row.app_id].total += count.total;
@@ -115,7 +124,7 @@ function createRouter(getPool) {
         }
         const { eventId, appId, action } = body || {};
         const validAction = appId === '__site__' ? action === 'view'
-            : ids.has(appId) && ['intro', 'google', 'apple'].includes(action);
+            : ids.has(appId) && APP_ACTIONS.includes(action);
         if (typeof eventId !== 'string' || !UUID.test(eventId) || !validAction) {
             return res.status(400).json({ success: false });
         }

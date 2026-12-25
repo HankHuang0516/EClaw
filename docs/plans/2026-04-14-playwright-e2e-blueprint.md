@@ -145,7 +145,7 @@ await fetch('/api/auth/login', {
   body: JSON.stringify({email:'e2e-renter-test@eclawbot.com', password:'Renter2026!'})
 });
 
-// 清 cooldown（多輪測試用）
+// 清 cooldown（多輪測試用；只在本機環境有效，Railway 環境回 404）
 await fetch('/api/rental/debug/clear-cooldown', {
   method:'POST', credentials:'include', headers:{'Content-Type':'application/json'}
 });

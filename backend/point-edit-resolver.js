@@ -3,6 +3,7 @@
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { chromium } = require('playwright');
+const { isProductionRuntime } = require('./lib/runtime-env');
 
 const router = express.Router();
 
@@ -10,9 +11,7 @@ const MAX_COORDINATE = 100000;
 const MAX_VIEWPORT = 20000;
 // SSRF hardening: in prod, default origin allow-list excludes loopback; any operator
 // override is still gated by the hard guard in isAllowedHost (see below).
-const IS_PROD =
-    process.env.NODE_ENV === 'production' ||
-    process.env.RAILWAY_ENVIRONMENT === 'production';
+const IS_PROD = isProductionRuntime();
 const DEFAULT_ALLOWED_HOSTS = IS_PROD
     ? 'eclawbot.com'
     : 'eclawbot.com,localhost,127.0.0.1';

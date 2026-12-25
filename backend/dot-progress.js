@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID, createHash } = require('crypto');
 const search = require('./dot-progress-search');
+const { isProductionRuntime } = require('./lib/runtime-env');
 const { safeUpdatedAtToISO } = require('./safe-date');
 const seed = require('./dot-progress-seed.json');
 const schema = fs.readFileSync(path.join(__dirname, 'dot_progress_schema.sql'), 'utf8');
@@ -959,7 +960,7 @@ function createDebugRouter(getPool, auth) {
     const router = express.Router();
     router.use((_req, res, next) => {
         res.set('Cache-Control', 'no-store');
-        if (process.env.NODE_ENV === 'production' || process.env.RAILWAY_ENVIRONMENT) return res.status(404).json({ success: false, error: 'not_found' });
+        if (isProductionRuntime()) return res.status(404).json({ success: false, error: 'not_found' });
         next();
     });
     router.use(auth.authMiddleware, auth.adminMiddleware);

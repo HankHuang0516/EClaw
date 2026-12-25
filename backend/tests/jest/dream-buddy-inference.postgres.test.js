@@ -595,12 +595,14 @@ suite('Dream Buddy durable inference — real PostgreSQL', () => {
         expect((await status(accepted.jobId)).body.status).toBe('completed');
     });
 
-    test('diagnostics are disabled in production outside the debug environment', async () => {
+    test('diagnostics are disabled in production and on every Railway environment', async () => {
         const oldNode = process.env.NODE_ENV, oldRailway = process.env.RAILWAY_ENVIRONMENT;
         try {
             process.env.NODE_ENV = 'production'; process.env.RAILWAY_ENVIRONMENT = 'production';
             expect((await ownerGet('/debug')).status).toBe(404);
-            process.env.RAILWAY_ENVIRONMENT = 'debug';
+            process.env.NODE_ENV = 'test'; process.env.RAILWAY_ENVIRONMENT = 'debug';
+            expect((await ownerGet('/debug')).status).toBe(404);
+            delete process.env.RAILWAY_ENVIRONMENT;
             expect((await ownerGet('/debug')).status).toBe(200);
         } finally {
             if (oldNode === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNode;

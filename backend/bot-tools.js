@@ -12,6 +12,7 @@
  */
 
 const express = require('express');
+const { maskPublicText } = require('./lib/public-text');
 const router = express.Router();
 
 // ── Cache ──────────────────────────────────────────────────────
@@ -441,8 +442,8 @@ router.post('/github-issue', authBotPost, async (req, res) => {
                 'Content-Type': 'application/json'
             },
             body: JSON.stringify({
-                title: title.trim(),
-                body: (body || '').trim() + `\n\n---\n_Created by bot audit (entity #${req.botAuth.entityId}, device: ${deviceId.slice(0, 8)}…)_`,
+                title: maskPublicText(title.trim()).slice(0, 256),
+                body: maskPublicText((body || '').trim()) + '\n\n---\n_Created by bot audit_',
                 labels: issueLabels
             })
         });

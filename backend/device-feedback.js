@@ -929,38 +929,67 @@ async function saveDebugResult(pool, id, debugStatus, debugResult) {
 // GITHUB ISSUE CREATION
 // ============================================
 
+// The issue tracker is a pointer, not a copy: an issue says which report it is and how to sort it, and the report itself
+// is read in the admin console. Every value below comes from a fixed list or a strict number pattern, because category,
+// severity, source and app version all arrive from the client as free strings.
+const ISSUE_CATEGORIES = {
+    bug: { name: 'Bug', label: 'bug' },
+    feature: { name: 'Feature', label: 'enhancement' },
+    question: { name: 'Question', label: 'question' },
+    rental_demand: { name: 'Rental Demand', label: 'rental-demand' }
+};
+const ISSUE_HEALTH_CHECK = { name: 'Health Check', label: 'bug' };
+const ISSUE_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+const ISSUE_PLATFORMS = { web: 'web', android: 'android', ios: 'ios', ai_chat: 'ai-chat' };
+const ISSUE_VERSION = /^v?\d{1,3}(?:\.\d{1,3}){1,2}$/;
+const pick = (table, key) => (typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : null);
+
 /**
- * Create a GitHub issue from feedback.
+ * The title, body and labels of the issue that points at a feedback record.
+ * Carries the record's number, category, severity, platform and app version only.
+ * @param {object} feedback - feedback row from DB
+ * @returns {{ title: string, body: string, labels: string[] }}
+ */
+function buildGithubIssue(feedback) {
+    const number = Number(feedback.id);
+    const id = Number.isSafeInteger(number) && number > 0 ? String(number) : 'unknown';
+    const category = feedback.app_version === 'passive-health'
+        ? ISSUE_HEALTH_CHECK
+        : pick(ISSUE_CATEGORIES, feedback.category) || ISSUE_CATEGORIES.bug;
+    const severity = ISSUE_SEVERITIES.includes(feedback.severity) ? feedback.severity : 'medium';
+    const platform = pick(ISSUE_PLATFORMS, String(feedback.source || '').toLowerCase());
+    const version = String(feedback.app_version || '').trim();
+
+    const labels = [category.label, 'ai-feedback'];
+    if (category.label === 'bug') labels.push(`severity:${severity}`);
+    if (platform) labels.push(`platform:${platform}`);
+
+    return {
+        title: `[${category.name} #${id}] 意見回饋`,
+        body: [
+            `**回饋編號:** ${id}`,
+            `**分類:** ${category.name}`,
+            `**嚴重度:** ${severity}`,
+            `**平台:** ${platform || 'unknown'}`,
+            `**App 版本:** ${ISSUE_VERSION.test(version) ? version : 'unknown'}`,
+            '',
+            '內容請到後台看。'
+        ].join('\n'),
+        labels
+    };
+}
+
+/**
+ * Create a GitHub issue that points at a feedback record.
  * Requires GITHUB_TOKEN and GITHUB_REPO in env.
  * @returns {{ url: string, number: number } | null}
  */
-async function createGithubIssue(feedback, photos) {
+async function createGithubIssue(feedback) {
     const token = process.env.GITHUB_TOKEN;
     const repo = process.env.GITHUB_REPO; // e.g. "HankHuang0516/EClaw"
     if (!token || !repo) return null;
 
-    const prompt = generateAiPrompt(feedback, photos);
-    const cat = feedback.category || 'bug';
-    const categoryLabelMap = { bug: 'bug', feature: 'enhancement', question: 'question', rental_demand: 'rental-demand' };
-    const categoryPrefixMap = { bug: 'Bug', feature: 'Feature', question: 'Question', rental_demand: 'Rental Demand' };
-    const categoryLabel = categoryLabelMap[cat] || 'bug';
-    const prefix = categoryPrefixMap[cat] || 'Bug';
-
-    const labels = [categoryLabel, 'ai-feedback'];
-    if (cat === 'bug') {
-        labels.push(`severity:${feedback.severity || 'medium'}`);
-    }
-    if (feedback.source && feedback.source !== 'unknown') {
-        labels.push(feedback.source === 'web' ? 'platform:web' : 'platform:android');
-    }
-    if (feedback.tags) {
-        for (const tag of feedback.tags) {
-            if (!tag.startsWith('endpoint:')) labels.push(tag);
-        }
-    }
-
-    const title = `[${prefix} #${feedback.id}] ${(feedback.message || '').substring(0, 80)}`;
-    const body = prompt;
+    const { title, body, labels } = buildGithubIssue(feedback);
 
     try {
         const res = await fetch(`https://api.github.com/repos/${repo}/issues`, {
@@ -1264,6 +1293,7 @@ module.exports = {
     MINIGAME_FEEDBACK_TERMS,
     getFeedbackById,
     updateFeedback,
+    buildGithubIssue,
     createGithubIssue,
     syncGithubStatuses,
     getPendingDebugFeedback,

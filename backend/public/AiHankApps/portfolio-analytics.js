@@ -57,7 +57,7 @@
       for (const entry of entries) {
         if (!entry.box.isConnected) { entries.delete(entry); continue; }
         entry.label.textContent = `今日 ${count(value?.today)} / 累計 ${count(value?.total)}`;
-        entry.button.setAttribute('aria-label', `點擊統計：${entry.label.textContent}；展開三項明細`);
+        entry.button.setAttribute('aria-label', `點擊統計：${entry.label.textContent}；展開四項明細`);
         for (const cell of entry.panel.querySelectorAll('[data-metric]')) {
           cell.textContent = count(value?.[cell.dataset.metric]?.[cell.dataset.period]);
         }
@@ -140,7 +140,7 @@
       panel.hidden = true;
       button.setAttribute('aria-controls', panel.id);
       panel.innerHTML = '<table><caption>點擊次數明細</caption><thead><tr><th>入口</th><th>今日</th><th>累計</th></tr></thead><tbody>' +
-        [['intro', 'APP 介紹'], ['google', 'Google Play'], ['apple', 'App Store']].map(([key, name]) =>
+        [['intro', 'APP 介紹'], ['web', '網頁版'], ['google', 'Google Play'], ['apple', 'App Store']].map(([key, name]) =>
           `<tr><th scope="row">${name}</th><td data-metric="${key}" data-period="today">--</td><td data-metric="${key}" data-period="total">--</td></tr>`).join('') +
         '</tbody></table><p>包含介紹頁內的商店點擊。台灣時間每日 00:00 換日；不是下載量或不重複人數。</p>';
       let pinned = false;
@@ -171,7 +171,9 @@
     if (!record?.communityId) return;
     const url = new URL(link.href, location.href);
     let action = null;
-    if (card && link.classList.contains('guide-link') && !link.classList.contains('web-link')) action = 'intro';
+    // The web version is an action of its own; the official site next to it is not the APP, so it is not counted.
+    if (card && link.classList.contains('web-link')) action = link.classList.contains('official-site-link') ? null : 'web';
+    else if (card && link.classList.contains('guide-link')) action = 'intro';
     else if (url.hostname === 'play.google.com' && url.searchParams.get('id') === record.googlePackage && record.publicGoogle) action = 'google';
     else if (url.hostname === 'apps.apple.com' && url.pathname.split('/').includes(`id${record.iosId}`) && record.publicApple) action = 'apple';
     if (action) track(record.communityId, action);

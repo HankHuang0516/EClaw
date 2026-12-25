@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { createHash, randomBytes, randomUUID } = require('crypto');
 const { adaptDemoMap } = require('./taaze-demo-map-adapter');
+const { isProductionRuntime } = require('./lib/runtime-env');
 const schema = fs.readFileSync(path.join(__dirname, 'taaze_demo_share_schema.sql'), 'utf8');
 const DEMO_ID = 'taaze-three-item-v5';
 const SOURCE_SHA256 = '8d945ff62116e8053dc2a9c2a52ffe5aa767a78f36cc843295faa0dd0c69f34b';
@@ -229,7 +230,7 @@ function createRouters(getPool, auth) {
         } catch (_err) { return deny(); }
     });
     debugRouter.use(privateHeaders, (_req, res, next) => {
-        if (process.env.NODE_ENV === 'production' && process.env.RAILWAY_ENVIRONMENT !== 'debug') return res.sendStatus(404);
+        if (isProductionRuntime()) return res.sendStatus(404);
         next();
     }, auth.authMiddleware, auth.adminMiddleware);
     debugRouter.get('/', withError(async (_req, res) => {

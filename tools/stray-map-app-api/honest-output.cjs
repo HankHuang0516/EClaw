@@ -14,9 +14,9 @@ const crypto = require('node:crypto');
 const RULES = path.join(__dirname, '../../backend/aihankapps-stray-map-text.js');
 const YEARS_NAME = 'aihankapps-stray-map-years.json', YEARS = path.join(__dirname, '../../backend', YEARS_NAME);
 const RULES_SHA256 = '3c9f5eb37158b4907a726b4f969a264fcd7e84972846b433331fbd08b6c52cfd';
-// The live release of 2026-12-25 09:00 (6f629bf1, Railway 46d6763f), and the same files with this change.
-const ENTRY_SHA256 = '2f9f54925f54dcceefa8bdd281d90b6c464bb99b3c8c99e513bc964cbc10e89e', NEW_ENTRY_SHA256 = '2f9f54925f54dcceefa8bdd281d90b6c464bb99b3c8c99e513bc964cbc10e89e';
-const SHARE_SHA256 = 'cf9553a16d23f6e4e3449b6b552b694cf926628fb2b19f9e078017a02c3656b2', NEW_SHARE_SHA256 = '39ad867b8c536efba6bc5dedcef18e9301c14c5161edaf90cf1877c3e26a93b6';
+// The live release of 2026-12-25 13:23 (d02d6162, Railway b2f1399f), and the same files with this change.
+const ENTRY_SHA256 = '2f9f54925f54dcceefa8bdd281d90b6c464bb99b3c8c99e513bc964cbc10e89e', NEW_ENTRY_SHA256 = 'da36075fcba8d989d79fcb9d2ef765b86e0dda03915f337a7b1b88fd340b089d';
+const SHARE_SHA256 = '39ad867b8c536efba6bc5dedcef18e9301c14c5161edaf90cf1877c3e26a93b6', NEW_SHARE_SHA256 = '3677a90348612b4ac47a79bf95218a177d71ed90a6438e5112c3111f58476772';
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 
 // [what is there, what is there instead, how often it is there: once unless it says otherwise]
@@ -28,21 +28,36 @@ function replaced(text, changes) {
     }
     return text;
 }
-const ENTRY_CHANGES = [];   // the entry stays as it is: what changes is in the rules and on the shared page
-// The shared page: of an animal somebody only saw, that it may be lost, and not that an owner is looking for it.
-const SHARE_WORDS = [
-    ['這是從網路整理的通報，想幫牠請聯絡當地動物保護單位。', '這是從網路整理的：有人看到牠，可能是走失的。認得牠，或又看到牠，請通報當地動物保護單位。'],
-    ['这是从网络整理的通报，想帮它请联系当地动物保护单位。', '这是从网络整理的：有人看到它，可能是走失的。认得它，或又看到它，请通报当地动物保护单位。'],
-    ['This report was collected from the web. To help this animal, please contact the local animal protection office.', 'Collected from the web: somebody saw this animal, and it may be lost. If you know it or see it again, please tell the local animal protection office.'],
-    ['ネットから集めた情報です。助けたいときは、地域の動物保護窓口に連絡してください。', 'ネットから集めた目撃情報です。迷子かもしれません。心当たりがある、またはまた見かけたら、地域の動物保護窓口に知らせてください。'],
-    ['인터넷에서 모은 제보입니다. 돕고 싶다면 지역 동물보호 기관에 연락해 주세요.', '인터넷에서 모은 목격 글입니다. 길을 잃은 동물일 수 있습니다. 아는 동물이거나 다시 보면 지역 동물보호 기관에 알려 주세요.'],
-    ['รายงานนี้รวบรวมจากอินเทอร์เน็ต หากต้องการช่วยสัตว์ตัวนี้ โปรดติดต่อหน่วยงานคุ้มครองสัตว์ในพื้นที่', 'รวบรวมจากอินเทอร์เน็ต: มีคนเห็นสัตว์ตัวนี้และอาจพลัดหลงมา หากรู้จักหรือพบอีก โปรดแจ้งหน่วยงานคุ้มครองสัตว์ในพื้นที่'],
-    ['Tin báo này được tổng hợp từ mạng. Nếu muốn giúp con vật này, hãy liên hệ cơ quan bảo vệ động vật tại địa phương.', 'Tổng hợp từ mạng: có người thấy con vật này, có thể bị lạc. Nếu biết hoặc thấy lại nó, hãy báo cho cơ quan bảo vệ động vật tại địa phương.'],
-    ['Laporan ini dikumpulkan dari internet. Untuk membantu hewan ini, hubungi lembaga perlindungan hewan setempat.', 'Dikumpulkan dari internet: ada yang melihat hewan ini dan mungkin tersesat. Jika mengenalinya atau melihatnya lagi, beri tahu lembaga perlindungan hewan setempat.'],
+// "Condition" of an owner's notice that names the day: lost, and the owner is looking. The page says it, and the App is told.
+const ENTRY_CHANGES = [
+    ['import { loadSharedAnimal, renderSharedAnimal,', 'import { loadSharedAnimal, ownerLooking, renderSharedAnimal,'],
+    ['    const sent = sentTo(owner, await collectorDevices());\n    return {\n        ...sent(row),\n        sourceUrl: postAddress(row.source_url),',
+        '    const sent = sentTo(owner, await collectorDevices())(row);\n    return {\n        ...sent,\n        sourceUrl: postAddress(row.source_url),\n        ownerLooking: ownerLooking(sent),'],
 ];
+// The words, put before each language's line about the hotline; the same ones as conditionLostOwnerLooking on the web map.
+const LOOKING = [
+    ['可撥 1959 動保專線', '走失，飼主在找'],
+    ['可拨 1959 动保专线', '走失，主人在找'],
+    ['Call 1959, Taiwan’s animal protection hotline', 'Lost, owner is looking'],
+    ['台湾の動物保護ホットライン 1959 に電話', '迷子（飼い主が探しています）'],
+    ['대만 동물보호 전화 1959로 연락하기', '실종, 보호자가 찾는 중'],
+    ['โทร 1959 สายด่วนคุ้มครองสัตว์ของไต้หวัน', 'หายไป เจ้าของกำลังตามหา'],
+    ['Gọi 1959, đường dây bảo vệ động vật của Đài Loan', 'Bị lạc, chủ đang tìm'],
+    ['Telepon 1959, saluran perlindungan hewan Taiwan', 'Hilang, pemilik sedang mencari'],
+];
+const OWNER_LOOKING = `// A pet its owner put a notice out for, with the day it was lost, is lost, not "may be lost": that is for an animal
+// somebody only saw. What became of it since is said by its status, and then nobody is said to be looking any more.
+export function ownerLooking(animal) {
+    if (animal.condition !== "possibly_lost_pet" || !["recently_seen", "not_seen_recently", "unknown"].includes(animal.status))
+        return false;
+    const { notice, lostDate, lostDay } = strayText.honest(animal).record;
+    return notice && Boolean(lostDate || lostDay);
+}
+`;
 const SHARE_CHANGES = [
-    ...SHARE_WORDS.map(([post, seen]) => [` copiedPost: "${post}",`, ` copiedPost: "${post}", copiedSeen: "${seen}",`]),
-    ['escapeHtml(notice ? t.copiedNotice : t.copiedPost)', 'escapeHtml(notice ? t.copiedNotice : strayText.isSpotted(animal) ? t.copiedSeen : t.copiedPost)'],
+    ...LOOKING.map(([hotline, words]) => [` hotlineTaiwan: "${hotline}",`, ` ownerLooking: "${words}", hotlineTaiwan: "${hotline}",`]),
+    ['function sharePageLink(', `${OWNER_LOOKING}function sharePageLink(`],
+    ['escapeHtml(lexicon(locale, animal.condition))', 'escapeHtml(ownerLooking(animal) ? t.ownerLooking : lexicon(locale, animal.condition))'],
 ];
 const applyEntry = text => replaced(text, ENTRY_CHANGES);
 const applySharePage = text => replaced(text, SHARE_CHANGES);
@@ -59,4 +74,4 @@ function applyTo(upload) {
     fs.writeFileSync(entry, entryNew); fs.writeFileSync(share, shareNew);
 }
 module.exports = { applyEntry, applySharePage, applyTo, RULES_SHA256, ENTRY_SHA256, NEW_ENTRY_SHA256, SHARE_SHA256, NEW_SHARE_SHA256 };
-if (require.main === module) { applyTo(path.resolve(process.argv[2] || '')); console.log(`changed: dist/sharePage.js, dist/strayText.cjs`); }
+if (require.main === module) { applyTo(path.resolve(process.argv[2] || '')); console.log('changed: server.text-pilot.mjs, dist/sharePage.js, dist/strayText.cjs'); }

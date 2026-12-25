@@ -4,13 +4,10 @@
 // ============================================
 
 const { Pool } = require('pg');
+const { isProductionRuntime } = require('./lib/runtime-env');
 
 // Database connection pool
 let pool = null;
-
-function isProductionRuntime() {
-    return process.env.NODE_ENV === 'production' || Boolean(process.env.RAILWAY_ENVIRONMENT);
-}
 
 function shouldUseSsl(connectionString) {
     const sslMode = (process.env.PGSSLMODE || '').toLowerCase();
