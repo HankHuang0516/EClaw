@@ -43,16 +43,21 @@ const SCHEMA = [
         id TEXT PRIMARY KEY, seen_at TIMESTAMPTZ NOT NULL, missed INTEGER NOT NULL DEFAULT 0, missed_at TIMESTAMPTZ)`,
 ];
 // 拾光 mail is about a family's album: it is listed so it is not lost, but its words stay out of the hub.
-const PRIVATE_APP = '拾光';
+const PRIVATE_APP = '拾光', PRIVATE_WORDS = /拾光|[時时]光相[簿冊册]|time[._-]{0,2}hut/i;
 const APPS = [
-    [PRIVATE_APP, /拾 {0,2}光|[時时]光相[簿冊册]|time[ _.-]{0,2}hut/i], ['Wishlist.ai', /wishlist|weesh|願望清單/i], ['浪浪地圖', /浪浪|stray\s?map/i], ['錢錢長大了', /錢錢長大|piggy/i],
+    ['Wishlist.ai', /wishlist|weesh|願望清單/i], ['浪浪地圖', /浪浪|stray\s?map/i], ['錢錢長大了', /錢錢長大|piggy/i],
     ['螞蟻王國', /螞蟻|anthill/i], ['詐騙帝國', /詐騙帝國|fraud empire/i], ['紙上彈兵', /紙上彈兵|paper flick/i], ['夢話夥伴', /夢話夥伴|dream\s?buddy/i],
     ['睡公園', /睡公園|sleep\s?park/i], ['雙城烽火', /雙城烽火|typeforge/i], ['REBOUND', /rebound/i], ['房東投報快算', /房東投報/], ['兒童 App', /國小認字|認字寫字|ㄅㄆㄇ|湊十/],
     ['EClawbot', /eclaw/i],
 ];
 
 // Names are looked for in plain characters: ｔｉｍｅｈｕｔ, and one with invisible characters in it, are the same name.
-const plainly = text => text.normalize('NFKC').replace(/[\p{Cf}\p{Mn}]+/gu, '');
+// (Arabic ligatures become up to 18 characters each, and no app's name has one.)
+const plainly = text => text.replace(/[\ufb50-\ufdff\ufe70-\ufefc]+/g, ' ').normalize('NFKC').replace(/[\p{Cf}\p{Mn}]+/gu, '');
+// The name can be cut by the end of a line, also of a quoted one, or be inside a link as %E6%8B%BE….
+const isPrivateText = plainText => PRIVATE_WORDS.test(plainText.replace(/(?:%[0-9a-f]{2})+/gi, s => Buffer.from(s.replace(/%/g, ''), 'hex').toString('utf8')).replace(/[\s>]+/g, ''));
+// Our own address is on every letter; its words are not somebody's name.
+const OWN_DOMAIN = '@eclawbot.com';
 
 const fault = (code, status) => Object.assign(new Error(code), { code, status });
 const secretOf = env => (typeof env.HUB_SUPPORT_MAIL_SECRET === 'string' && env.HUB_SUPPORT_MAIL_SECRET.length >= SECRET_MIN ? env.HUB_SUPPORT_MAIL_SECRET : null);
@@ -76,13 +81,13 @@ function readMessage(raw, { size = raw.length, key } = {}) {
     const mail = parse(raw, { cut: cutShort });
     if (!mail) return { id: idOf(['unreadable', sha256(raw)]), app: null, automatic: false, hasContact: false, state: 'unreadable', subject: '', body: '', attachments: [], partial: true, trimmed: false };
     const { subject, text } = mail, header = name => mail.headers.get(name) || '', senders = [...mail.from, ...mail.replyTo];
-    const known = [...senders, ...mail.cc].flatMap(p => [p.name, p.address]);
+    const known = [...senders, ...mail.others].filter(p => !p.address.toLowerCase().endsWith(OWN_DOMAIN)).flatMap(p => [p.name, p.address]);
     // A retry sends the same message again: its ID, date and sender are the same, the lines servers add on the way are not.
     const own = header('message-id');
     const id = idOf([own ? 'id' : 'text', own || sha256(subject + '\n' + text), header('date'), header('from')]);
-    const written = newWords(text), about = [subject, written.text, text].map(plainly);
+    const written = newWords(text), about = [subject, written.text, mail.about].map(plainly);
     const appIn = words => (APPS.find(([, pattern]) => pattern.test(words)) || [null])[0];
-    const isPrivate = about.some(words => APPS[0][1].test(words));          // also when only the quoted letter names it
+    const isPrivate = isPrivateText(about[2]);              // also when only the quoted letter, a link or a file's name says so
     const counts = new Map();
     for (const type of mail.files.map(typeOf)) counts.set(type, (counts.get(type) || 0) + 1);
     return {
@@ -92,7 +97,7 @@ function readMessage(raw, { size = raw.length, key } = {}) {
         subject: isPrivate ? '' : mask(subject.slice(0, SUBJECT_MAX), known, { cut: subject.length > SUBJECT_MAX }),
         // If the message was cut inside these words, the last of them can be half a number.
         body: isPrivate ? '' : mask(written.text, known, { cut: mail.open && !written.ended }),
-        attachments: [...counts].map(([type, count]) => ({ type, count })).sort((a, b) => (a.type < b.type ? -1 : 1)), partial: cutShort, trimmed: !isPrivate && written.trimmed,
+        attachments: [...counts].map(([type, count]) => ({ type, count })).sort((a, b) => (a.type < b.type ? -1 : 1)), partial: cutShort || mail.unread, trimmed: !isPrivate && written.trimmed,
     };
 }
 
@@ -144,7 +149,7 @@ async function readMail(query, { since, now }) {
         items: rows.slice(0, LIST_MAX).map(r => ({
             id: 'mail-' + r.id, app: r.app, category: r.automatic ? 'mail-auto' : 'mail', at: new Date(r.received_at).getTime(), hasContact: r.has_contact,
             attachments: r.attachments, attachmentsComplete: !r.partial, trimmed: r.trimmed, state: r.state,
-            text: r.state === 'ok' ? '主旨：' + (r.subject || '（沒有主旨）') + '\n\n' + (r.body || (r.trimmed ? '（沒有新寫的文字）' : '（信裡沒有文字）')) + (r.trimmed ? '\n（引用的舊信或簽名沒有放進來）' : '') : null,
+            text: r.state === 'ok' ? '主旨：' + (r.subject || '（沒有主旨）') + '\n\n' + (r.body || (r.trimmed ? '（沒有新寫的文字）' : '（信裡沒有文字）')) + (r.trimmed ? '\n（引用的舊信或簽名沒有放進來，可能也包含新寫的字）' : '') + (r.partial ? '\n（這封信沒有讀完）' : '') : null,
         })),
     };
 }

@@ -628,10 +628,11 @@ curl -s "https://eclawbot.com/api/aihankapps/hub/feedback-inbox?days=2" -H "Auth
 
 - 收件口只認 `HUB_SUPPORT_MAIL_SECRET`（至少 32 個字元）的簽章，時間差 5 分鐘內；通行碼和管理者登入都不能用。沒設這個變數就回 503，收件匣的 `sources.supportMail` 是 `connected: false`，不影響整體的 `complete`。
 - 只存遮過的主旨和內文、收到的時間、看起來是哪個 App、有沒有回信地址、附件的類型和數量，保留 90 天。原始信、寄件人、信箱、檔名、附件內容、信件編號都不存也不寫日誌；要看原信就看轉寄給擁有者的那一份。
-- 引用的舊信（「某某寫道」、From／To／收件者 之後、`>` 開頭的行、HTML 的引用區塊）和簽名（`--`、Thanks、謝謝、敬上、「某某上」之後）整段不存，分不清時寧可不存；有拿掉就是 `trimmed: true`，內文最後也會註明。用 `---` 分段的信，後半段也會被當成簽名拿掉。
+- 引用的舊信和簽名整段不存，分不清時寧可不存。舊信看樣子認，不靠語言：`>` 開頭的行、HTML 的引用區塊、緊接在引用前以冒號結尾的那段、有日期並以冒號結尾的行、連續三行以上「短標籤：內容」；簽名認 `--`、Thanks、謝謝、敬上、「某某上」之後（其他語言的簽名認不出來）。有拿掉就是 `trimmed: true`，內文最後會註明「可能也包含新寫的字」：例如用 `---` 分段的信，或自己列了三行「型號：／版本：／問題：」，那裡之後也會被拿掉。
 - 有檔名的部分（寫在 Content-Disposition 或 Content-Type 都算）一律當附件，不當內文。
+- 信太長、段數超過 60、層數超過 8 或分隔字串不合規格時，內文最後註明「這封信沒有讀完」，`attachmentsComplete` 是 false。
 - 拆信的時間有上限測試：任何一封都不超過 50 毫秒。
-- 每筆的 `kind` 是 `mail`；`category` 是 `mail`，電子報和自動回覆是 `mail-auto`。`mailState`：`ok`；`private`（提到拾光的信，只列出、不放內容）；`unreadable`（拆不開）。後兩種 `content` 是 null。
+- 每筆的 `kind` 是 `mail`；`category` 是 `mail`，電子報和自動回覆是 `mail-auto`。`mailState`：`ok`；`private`（提到拾光的信，只列出、不放內容；引用的舊信、連結、寄件人或檔名提到也算）；`unreadable`（拆不開）。後兩種 `content` 是 null。
 - 同一封重送只算一次。一天超過 300 封就不再收，算在漏掉的數量裡。
 - 收信程式每小時報到一次，並說有幾封沒送進來。`lastSeenAt` 是最後報到的時間；超過 3 小時沒報到 `stale: true`；`missed` 是近 7 天沒送進中樞的封數（那幾封擁有者有收到）。這兩種都會讓 `complete` 是 false。從來沒有報到過就是讀不到（`ok: false`、`count: null`）。
 - 啟用、停用和壞掉時的處理寫在 `workers/support-mailbox/README.md`。

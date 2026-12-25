@@ -7,11 +7,25 @@
 //
 // The message is handled as latin1, one character per byte, until a text's own charset is known.
 
-const HEAD_MAX = 64 * 1024, VALUE_MAX = 2000, PARTS_MAX = 60, DEPTH_MAX = 8;
+const HEAD_MAX = 64 * 1024, VALUE_MAX = 2000, PARTS_MAX = 60, DEPTH_MAX = 8, BOUNDARY_MAX = 70, PEOPLE_MAX = 10;
 
-const decode = (bytes, charset) => {
-    try { return new TextDecoder(String(charset || 'utf-8').trim() || 'utf-8').decode(bytes); } catch (_) { return new TextDecoder('utf-8').decode(bytes); }
-};
+// Names mail programs use that TextDecoder does not know.
+const PAGES = { 950: 'big5', 936: 'gbk', 932: 'shift_jis', 949: 'euc-kr', 65001: 'utf-8' };
+const bad = text => text.split('\ufffd').length;
+// No charset, or one that says nothing: UTF-8 when it is, else Big5 when that fits better. Half a character at the end is no sign.
+function guess(bytes) {
+    const text = new TextDecoder('utf-8').decode(bytes, { stream: true });
+    if (!text.includes('\ufffd')) return text;
+    const big5 = new TextDecoder('big5').decode(bytes, { stream: true });
+    return bad(big5) < bad(text) ? big5 : text;
+}
+function decode(bytes, charset = '') {
+    const name = String(charset).trim().toLowerCase(), page = /^(?:x-)?(?:cp|ms|windows|ibm)?[-_]?(\d{3,5})$/.exec(name);
+    if (['', 'us-ascii', 'ascii', '7bit', '8bit'].includes(name)) return guess(bytes);
+    try { return new TextDecoder((page && PAGES[page[1]]) || (/big-?5/.test(name) ? 'big5' : name)).decode(bytes); } catch (_) { return guess(bytes); }
+}
+// A header value: its bytes above 127, if there are any, are text in a charset nobody named.
+const readable = (value = '') => (/[\u0080-\u00ff]/.test(value) ? guess(Buffer.from(value, 'latin1')) : value);
 const quoted = text => text.replace(/=\n/g, '').replace(/=([0-9A-Fa-f]{2})/g, (_all, code) => String.fromCharCode(parseInt(code, 16)));
 
 // =?utf-8?B?…?= words. One character can be split over two of them, so neighbours in one charset are joined before decoding.
@@ -19,7 +33,7 @@ function headerText(value) {
     const out = [], word = /=\?([\w.:-]{1,40})(?:\*[\w-]{0,20})?\?([bq])\?([^?]*)\?=/gi;
     let at = 0, bytes = [], charset = null;
     const flush = () => { if (bytes.length) out.push(decode(Buffer.concat(bytes), charset)); bytes = []; charset = null; };
-    const plain = text => { if (text) { flush(); out.push(decode(Buffer.from(text, 'latin1'))); } };
+    const plain = text => { if (text) { flush(); out.push(text); } };
     for (let found = word.exec(value); found; found = word.exec(value)) {
         const between = value.slice(at, found.index), name = found[1].toLowerCase();
         if (between.trim() || charset === null) plain(between);
@@ -53,9 +67,9 @@ function headersOf(head) {
     return headers;
 }
 function split(text) {
-    if (text[0] === '\n') return { headers: new Map(), body: text.slice(1) };
+    if (text[0] === '\n') return { headers: new Map(), body: text.slice(1), long: false };
     const end = text.indexOf('\n\n');
-    return { headers: headersOf(end < 0 ? text : text.slice(0, end)), body: end < 0 ? '' : text.slice(end + 2) };
+    return { headers: headersOf(end < 0 ? text : text.slice(0, end)), body: end < 0 ? '' : text.slice(end + 2), long: (end < 0 ? text.length : end) > HEAD_MAX };
 }
 // text/plain; name="a; b". whole: false when the value was cut or a quote never ends, so a parameter may be missing.
 function typed(value = '') {
@@ -75,7 +89,7 @@ function typed(value = '') {
     }
     return { type: type.toLowerCase(), params, whole: !inQuotes && value.length < VALUE_MAX };
 }
-// "Name" <address>, address (Name), address; the first four.
+// "Name" <address>, address (Name), address; the first ten.
 function people(value = '') {
     const list = [];
     let words = [], note = [], address = null, inside = '';                  // inside: '"', '<', '(' or nothing
@@ -86,7 +100,7 @@ function people(value = '') {
         if (found || name) list.push({ name: headerText(name).slice(0, 80), address: found.slice(0, 120) });
         words = []; note = []; address = null;
     };
-    for (let at = 0; at < value.length && list.length < 4; at++) {
+    for (let at = 0; at < value.length && list.length < PEOPLE_MAX; at++) {
         const c = value[at], into = inside === '<' ? address : inside === '(' ? note : words;
         if (c === '\\' && (inside === '"' || inside === '(')) into.push(value[++at] || '');
         else if (inside) { if (c === { '"': '"', '<': '>', '(': ')' }[inside]) inside = ''; else into.push(c); }
@@ -94,16 +108,24 @@ function people(value = '') {
         else if (c === '"' || c === '(' || c === '<') { inside = c; if (c === '<') address = []; }
         else words.push(c);
     }
-    if (list.length < 4) end();
+    if (list.length < PEOPLE_MAX) end();
     return list;
 }
 
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', shy: '', zwnj: '', zwj: '' };
 const decodeEntity = (whole, name) => {
     if (name[0] !== '#') return Object.prototype.hasOwnProperty.call(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()] : whole;
     const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
     return code > 31 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : ' ';
 };
+const entities = text => text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, decodeEntity);
+// Everything in an HTML text, for telling which app it is about: its words with the tags taken out, so that a word a tag cut in
+// two is whole again and quotes are in it, and then the tags, for their links.
+function wholeHtml(html) {
+    const tags = [];
+    const words = html.replace(/<[^<>]*>/g, tag => { if (tag.length > 9) tags.push(tag); return ''; });         // a shorter one has no link
+    return entities(words + '\n' + tags.join('\n'));
+}
 // The words of an HTML message. A quoted block becomes one line 「>」, the mark of a quote in plain mail.
 function htmlText(html) {
     const lower = html.replace(/[A-Z]+/g, s => s.toLowerCase()), out = [];      // the same length, unlike toLowerCase() of any text
@@ -128,7 +150,7 @@ function htmlText(html) {
         else if (/^\/?(?:br|p|div|tr|li|h[1-6]|table|ul|ol|hr)$/.test(tag)) say('\n');
         else if (/^\/?t[dh]$/.test(tag)) say(' ');
     }
-    return out.join('').replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, decodeEntity);
+    return entities(out.join(''));
 }
 // One space for a run of them, no more than one empty line in a row.
 const tidy = text => String(text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u0020\u007f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+/g, ' ')
@@ -152,36 +174,54 @@ function partsOf(body, boundary) {
 const NO_WORDS = { text: '', open: false };
 const isName = key => /^(?:file)?name(?:\*|$)/.test(key);                      // name, name*, name*0, filename*0*
 // The words of one part, its own parts included. open: they may go on after the end of what was sent here.
-// files: the types of the files met on the way.
-function wordsOf({ headers, body }, open, files, left, depth = 0) {
-    const { type, params, whole } = typed(headers.get('content-type'));
-    if (left.parts-- <= 0) return NO_WORDS;
+// seen collects on the way: files, the types of the files; about, everything that can tell which app the letter is about,
+// also what is not among its words; unread, a limit was met and something was left out.
+function wordsOf({ headers, body, long }, open, seen, depth = 0) {
+    const { type, params, whole } = typed(headers.get('content-type')), where = typed(headers.get('content-disposition'));
+    if (long) seen.unread = true;
+    if (seen.left-- <= 0 || depth > DEPTH_MAX) { seen.unread = true; return NO_WORDS; }
     if (type.startsWith('multipart/')) {
-        if (!params.get('boundary') || depth >= DEPTH_MAX) return NO_WORDS;
-        const words = partsOf(body, params.get('boundary')).map(part => {
+        const boundary = params.get('boundary') || '';
+        if (!boundary || boundary.length > BOUNDARY_MAX) { seen.unread = true; return NO_WORDS; }
+        const parts = partsOf(body, boundary);
+        if (parts.length >= PARTS_MAX) seen.unread = true;
+        const words = parts.map(part => {
             const own = split(part.text);
-            return { type: typed(own.headers.get('content-type')).type, ...wordsOf(own, open && part.open, files, left, depth + 1) };
+            return { type: typed(own.headers.get('content-type')).type, ...wordsOf(own, open && part.open, seen, depth + 1) };
         }).filter(w => w.text);
         if (type !== 'multipart/alternative') return { text: words.map(w => w.text).join('\n\n'), open: words.some(w => w.open) };
         return words.find(w => w.type === '' || w.type === 'text/plain') || words[0] || NO_WORDS;
     }
+    const names = [params, where.params].map(p => [...p].filter(([key]) => isName(key)).map(([, value]) => headerText(readable(value))).join(''));
+    seen.about.push(...names);
     // A part with a file name, in either header, is a file. So is one whose header could not be read to its end.
-    const where = typed(headers.get('content-disposition'));
     const isText = (type === '' || type === 'text/plain' || type === 'text/html') && where.type !== 'attachment' && whole && where.whole && ![...params.keys(), ...where.params.keys()].some(isName);
-    if (!isText) { files.push(type || 'application/octet-stream'); return NO_WORDS; }
+    if (!isText) seen.files.push(type || 'application/octet-stream');
+    if (type !== '' && !/^(?:text|message)\//.test(type)) return NO_WORDS;
     const encoding = String(headers.get('content-transfer-encoding') || '').toLowerCase();
     const bytes = encoding === 'base64' ? Buffer.from(body, 'base64') : Buffer.from(encoding === 'quoted-printable' ? quoted(body) : body, 'latin1');
+    if (type.startsWith('message/')) {                                          // a letter as a file: only for what it is about
+        const inner = split(bytes.toString('latin1')), aside = { ...seen, files: [] };
+        for (const name of ABOUT_HEADERS) aside.about.push(headerText(readable(inner.headers.get(name))));
+        wordsOf(inner, open, aside, depth + 1);
+        seen.left = aside.left;
+        seen.unread = aside.unread;
+        return NO_WORDS;
+    }
     const text = decode(bytes, params.get('charset'));
-    return { text: tidy(type === 'text/html' ? htmlText(text) : text), open };
+    seen.about.push(type === 'text/html' ? wholeHtml(text) : text);
+    return isText ? { text: tidy(type === 'text/html' ? htmlText(text) : text), open } : NO_WORDS;
 }
 
+const ABOUT_HEADERS = ['subject', 'from', 'reply-to', 'sender', 'to', 'cc', 'list-id'];
 // raw: Buffer; cut: the message went on after it. Answers null when it is not a mail message at all.
 function parse(raw, { cut = false } = {}) {
     const message = split(raw.toString('latin1').replace(/\r\n?/g, '\n')), { headers } = message;
     if (!['from', 'subject', 'date', 'message-id'].some(name => headers.has(name))) return null;
-    const files = [], { text, open } = wordsOf(message, cut, files, { parts: PARTS_MAX });
-    return { headers, from: people(headers.get('from')), replyTo: people(headers.get('reply-to')), cc: people(headers.get('cc')),
-        subject: tidy(headerText(headers.get('subject') || '')).replace(/\n/g, ' '), text, open, files };
+    const seen = { files: [], about: ABOUT_HEADERS.map(name => headerText(readable(headers.get(name)))), unread: false, left: PARTS_MAX };
+    const { text, open } = wordsOf(message, cut, seen), who = name => people(readable(headers.get(name)));
+    return { headers, from: who('from'), replyTo: who('reply-to'), others: [...who('sender'), ...who('to'), ...who('cc')],
+        subject: tidy(headerText(readable(headers.get('subject')))).replace(/\n/g, ' '), text, open, files: seen.files, about: seen.about.join('\n'), unread: seen.unread };
 }
 
 module.exports = { parse, headerText, htmlText, PARTS_MAX, DEPTH_MAX };

@@ -13,8 +13,17 @@ const CJK = '\\u4e00-\\u9fff';
 const half = line => line.replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 const bare = line => line.replace(/^[*_#| ]+/, '');
 
-// 「某某 <信箱> 於 … 寫道：」, "On …, somebody wrote:".
-const WROTE = /(?:\bwrote|\bschrieb|\ba écrit|escribió|寫道|写道|書きました) ?:|(?:寫道|写道|\bwrote)$/i;
+// Three things show an older letter in any language, so there is no list of languages here:
+//   the line before it names a date and ends in a colon (dated);
+//   the paragraph right before quoted lines ends in a colon (dropLead);
+//   its header is three or more lines of 「short label: value」 (labelsFrom).
+// Somebody's own list of 「label: value」 lines goes with them. The rules with words in them are for the shapes these miss.
+const LABEL = /^\p{L}[^:]{0,29}(?:(?<!\d):|:(?!\d))(?!\/\/)/u, LABELS_MIN = 3, LABELS_LOOK = 12;
+const DAY = /\d{4}|\d{1,2}[./-]\d{1,2}[./-]\d{2}/, TIME = /\d{1,2} ?[:.h點点時时시] ?\d{2}/;
+const dated = text => text.endsWith(':') && DAY.test(text) && (text.includes('@') || TIME.test(text));
+
+// 「某某 <信箱> 於 … 寫道：」, "On …, somebody wrote:", also with the older words on the same line.
+const WROTE = /(?:\bwrote|寫道|写道) ?:|(?:寫道|写道|\bwrote)$/i;
 const ON_DATE = /\bOn\b(?=.{0,30}\d)/i;
 const DATE = /\d{4} ?[年/.-] ?\d{1,2}/;
 // The header lines of an older letter. The first group alone is enough; the second can also be somebody describing a problem.
@@ -41,6 +50,21 @@ const NAME_UP = new RegExp('^[' + CJK + ']{1,4}(?<![以早晚馬马線线網网�
 const SPACED_UP = new RegExp('^(?:[' + CJK + ']{1,4}(?: [' + CJK + ']{1,4}){0,2}|[A-Za-z][A-Za-z.\' -]{0,40}) 上$');
 const UP_NEAR_END = 5;
 
+// Do three label lines begin here? Empty lines between them do not count, nor does a value under its label.
+function labelsFrom(lines, n) {
+    let found = 0, valueBelow = false;
+    for (let at = n; at < lines.length && at < n + LABELS_LOOK; at++) {
+        const text = bare(half(lines[at].slice(0, LOOK_MAX))).trim();
+        if (text === '') continue;
+        if (LABEL.test(text)) {
+            if (++found === LABELS_MIN) return true;
+            valueBelow = /:[* _]*$/.test(text);
+        } else if (valueBelow) valueBelow = false;
+        else return false;
+    }
+    return false;
+}
+
 const lastStop = line => Math.max(...['。', '!', '?', ';', ',', ':', '、'].map(mark => line.lastIndexOf(mark))) + 1;
 
 // Where in this line the letter's own words end; null when they do not.
@@ -65,16 +89,27 @@ function newWords(text) {
     const lines = text.replace(/\p{Cf}+/gu, '').split('\n'), kept = [];
     let trimmed = false, length = 0, underQuote = false;
     const answer = ended => ({ text: kept.join('\n').replace(/\n{3,}/g, '\n\n').trim(), trimmed: trimmed || ended, ended });
+    const lastIsColon = () => half(kept[kept.length - 1] || '').trim().endsWith(':');
+    const dropParagraph = () => { while (kept.length && kept[kept.length - 1] !== '') kept.pop(); };
+    // What introduces a quote: the paragraph right before it, when it ends in a colon.
+    const dropLead = () => { while (kept.length && kept[kept.length - 1] === '') kept.pop(); if (lastIsColon()) dropParagraph(); kept.push(''); };
+    // The next line with words, when that is a quoted one: every old line is marked, so what follows them is new.
+    const quoteAfter = n => { let next = n + 1; while (next < lines.length && lines[next] === '') next++; return next < lines.length && /^[>＞]/.test(lines[next]) ? next : null; };
     const some = () => kept.some(line => line !== '');
     for (let n = 0; n < lines.length && length <= LOOK_MAX; n++) {
         const own = lines[n].slice(0, LOOK_MAX), line = half(own).trim();
         if (line === '') { kept.push(''); underQuote = false; continue; }
         // A quoted line, and the rest of one that was broken in two.
-        if (line[0] === '>' || underQuote) { trimmed = true; underQuote = true; continue; }
+        if (line[0] === '>' || underQuote) {
+            if (!underQuote) dropLead();
+            trimmed = true; underQuote = true;
+            continue;
+        }
         const wrote = WROTE.exec(line);
         if (wrote) {
             const on = ON_DATE.exec(line.slice(0, wrote.index));
             if (on) kept.push(own.slice(0, on.index).trim());
+            else if (!line.includes('@') && /^(?:於|于|在|\d)/.test(line)) dropParagraph();        // whose name is on the line above
             else {
                 // The sentence can have begun a line or two above.
                 for (let back = 1; back <= 3 && kept.length >= back && kept[kept.length - back] !== ''; back++) {
@@ -84,17 +119,26 @@ function newWords(text) {
                     break;
                 }
             }
-            // Written under the quote: when every old line is marked, what follows them is new.
-            let next = n + 1;
-            while (next < lines.length && lines[next] === '') next++;
-            if (wrote.index + wrote[0].length === line.length && next < lines.length && /^[>＞]/.test(lines[next])) { trimmed = true; n = next - 1; continue; }
+            const next = wrote.index + wrote[0].length === line.length ? quoteAfter(n) : null;
+            if (next !== null) { trimmed = true; n = next - 1; continue; }
             return answer(true);
         }
+        let above = line;
+        for (let back = 1; back <= 2 && kept.length >= back && kept[kept.length - back] !== ''; back++) above = half(kept[kept.length - back]) + ' ' + above;
+        if (line.endsWith(':') && dated(above)) {
+            if (!(dated(line) && line.includes('@'))) dropParagraph();
+            const next = quoteAfter(n);
+            if (next === null) return answer(true);
+            trimmed = true; n = next - 1;
+            continue;
+        }
+        if (LABEL.test(bare(line)) && labelsFrom(lines, n)) return answer(true);
         const left = lines.length - n > 2 * UP_NEAR_END ? Infinity : lines.slice(n + 1).filter(Boolean).length;
         const end = endIn(line, left);
         if (end !== null) {
             // 「謝謝」 as the first line of a longer letter is a greeting, not its end.
             if (end === 0 && !some() && ENDS.test(bare(line)) && lines.slice(n + 1, n + 20).join('').length > 60) { trimmed = true; continue; }
+            if (STRONG.test(bare(line))) while (kept.length && LABEL.test(bare(half(kept[kept.length - 1])))) kept.pop();
             if (STRONG.test(bare(line))) while (kept.length && (kept[kept.length - 1] === '' || WEAK.test(bare(half(kept[kept.length - 1]))))) kept.pop();
             kept.push(own.slice(0, end).trim());
             return answer(true);
