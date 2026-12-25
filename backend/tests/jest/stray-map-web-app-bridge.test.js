@@ -175,8 +175,16 @@ describe('what reaches the App API', () => {
         expect(JSON.parse(calls[0].init.body)).toEqual({ type: 'cat', description: '橘貓', reporterName: '小明', status: 'recently_seen',
             condition: 'normal', earTipped: null, sterilizationStatus: 'unknown', location: { latitude: 25.03, longitude: 121.56 }, city: '台北市',
             district: null, photoUploadIds: [OTHER] });
+        // The address of the original a record was copied from is asked for by the App API, so it has to reach it.
+        await request.post('/app/animals').set('x-device-id', DEVICE).send({ ...sent, sourceUrl: 'https://pets.example.com/post/1' }).expect(201);
+        expect(JSON.parse(calls[1].init.body).sourceUrl).toBe('https://pets.example.com/post/1');
+    });
+    test('the App API\'s word that an address is missing reaches whoever copies', async () => {
+        const refused = { error: 'source_url_required', detail: 'sourceUrl' }, { request } = await setup(() => answer(refused, 422));
+        await request.post('/app/animals').set('x-device-id', DEVICE).send({ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 } }).expect(422, refused);
     });
     test.each([
+        [{ type: 'cat', description: 'x', location: { latitude: 1, longitude: 1 }, sourceUrl: ['https://pets.example.com/post/1'] }],
         [{ type: 'cat', description: 'x', location: { latitude: 99, longitude: 0 } }],
         [{ type: 'Cat!', description: 'x', location: { latitude: 1, longitude: 1 } }],
         [{ type: 'cat', location: { latitude: 1, longitude: 1 } }],
@@ -355,6 +363,15 @@ describe('one record as it is shown', () => {
         }
         const mine = await setup(() => answer({ ...notice, isMine: true }));
         expect((await mine.request.get(`/app/animals/${ANIMAL}`).set('x-device-id', DEVICE).expect(200)).body).toMatchObject({ description: notice.description, latitude: 25.033964, longitude: 121.564468, old: true });
+    });
+    test('a copied record names its original, checked here again, and whether the hotline of Taiwan is near; nobody else\'s link is passed on', async () => {
+        const read = async extra => { const { request } = await setup(() => answer({ ...notice, city: '臺北市', ...extra })); const { body } = await request.get(`/app/animals/${ANIMAL}`).expect(200); return [body.sourceUrl, body.inTaiwan]; };
+        const original = 'https://pets.example.com/post/1';
+        expect(await read({ collected: true, sourceUrl: `${original}?fbclid=x` })).toEqual([original, true]);
+        expect(await read({ collected: true, sourceUrl: null, city: 'Portland', latitude: 45.5, longitude: -122.6 })).toEqual([null, false]);
+        expect(await read({ collected: true, sourceUrl: 'javascript:alert(1)' })).toEqual([null, true]);
+        expect(await read({ collected: false, sourceUrl: original })).toEqual([null, undefined]);
+        expect(await read({})).toEqual([undefined, undefined]);   // an App API that does not know yet
     });
     test('the visitor\'s own list is passed on untouched, animals nearby are not', async () => {
         const { request } = await setup(() => answer([{ ...notice, distanceMeters: 12 }]));

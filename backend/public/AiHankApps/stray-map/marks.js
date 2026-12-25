@@ -50,6 +50,16 @@
         if (!copied(animal)) return '';
         return animal.writtenDate ? T.t('writtenOn', { date: animal.writtenDate }) : dayText(animal.writtenDay) ? T.t('writtenDayOnly', { date: dayText(animal.writtenDay) }) : '';
     }
+    // A record copied from another site: its original, or, when nobody kept the address, whom to tell. Not under what
+    // somebody saw themselves, nor when the animal has been found since.
+    function originOf(animal) {
+        if (animal.collected !== true) return null;
+        const address = /^https?:\/\/[^\s]+$/i.test(animal.sourceUrl || '') ? animal.sourceUrl : null;
+        if (address) return h('p', { class: 'mark-origin' }, h('a', { href: address, target: '_blank', rel: 'noopener noreferrer nofollow', text: `${T.t(animal.notice ? 'sourceNotice' : 'sourcePost')} ↗` }));
+        if (!OPEN.includes(animal.status)) return null;
+        return h('div', { class: 'mark-origin' }, h('p', { text: T.t(animal.notice ? 'copiedNotice' : 'copiedPost') }),
+            animal.inTaiwan === true ? h('a', { href: 'tel:1959', text: `📞 ${T.t('hotlineTaiwan')}` }) : null);
+    }
     const sinceText = animal => `${T.t(seenBySomebody(animal) ? 'lastSeen' : 'addedHere')} · ${ago(animal.lastSeenAt)}`;
     // When: that day, or how long ago somebody saw the animal or it was put here.
     const whenText = animal => namedDay(animal) || sinceText(animal);
@@ -805,7 +815,7 @@
             : h('p', { class: 'mark-note', text: T.t('commentsNone') });
         const strip = detail.body.querySelector('.mark-photos'), stripX = strip ? strip.scrollLeft : 0, bodyY = detail.body.scrollTop;
         fill(detail.body, media, meta,
-            h('p', { class: 'mark-description', dir: 'auto', text: clean(animal.description) }), facts, actions, sawLine,
+            h('p', { class: 'mark-description', dir: 'auto', text: clean(animal.description) }), originOf(animal), facts, actions, sawLine,
             h('section', { class: 'mark-comments-section' }, h('h3', { text: `${T.t('commentsLabel')} · ${number(comments.length)}` }), commentList,
                 h('p', { class: 'mark-note' }, h('span', { text: T.t('commentInApp') }), ' ', h('a', { href: '../guides/stray-map/', text: T.t('download') }))));
         const again = detail.body.querySelector('.mark-photos');

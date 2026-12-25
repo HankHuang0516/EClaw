@@ -7,7 +7,7 @@ const rules = require('../../aihankapps-stray-map-text');
 const cases = require('../stray-map-web/text-cases.json');
 const YEARS = require('../../aihankapps-stray-map-years.json');
 const { merged } = require('../../../tools/stray-map-app-api/add-years.cjs');
-const { lostDate, mask, honest, forApp, isOld } = rules;
+const { lostDate, mask, honest, forApp, isOld, plainPin, postAddress, inTaiwan } = rules;
 
 const NOW = Date.parse(cases.now);
 const dateOf = (text, year) => { const { date, precision, monthDay } = lostDate(text, NOW, year); return monthDay ? `?${monthDay}` : date && `${precision} ${date}`; };
@@ -69,6 +69,28 @@ describe('what is not shown', () => {
     });
 });
 
+describe('a copied record in words its readers know', () => {
+    test.each(cases.pins)('%s', (text, expected) => {
+        expect(plainPin(text)).toBe(expected); expect(plainPin(expected)).toBe(expected);
+        expect(expected).not.toMatch(/定位等級|級定位|代表點|非精確/);
+    });
+    test('a collar with a locator, a school year and the like are left alone', () => {
+        for (const text of [...cases.pinsKept, ...cases.kept]) expect(plainPin(text)).toBe(text);
+        expect(plainPin(null)).toBeNull();
+    });
+    test('the web map says it the same way, only of what was copied', () => {
+        const base = { id: 'a', type: 'cat', condition: 'normal', latitude: 25, longitude: 121, lastSeenAt: '2026-12-20T00:00:00.000Z', description: '橋下的貓，定位等級為區級' };
+        const words = collected => honest({ ...base, collected }, NOW).record.description;
+        expect([words(true), words(null), words(false)]).toEqual(['橋下的貓，地圖上是大概位置', '橋下的貓，地圖上是大概位置', base.description]);
+    });
+});
+
+describe('where a copied notice came from', () => {
+    test.each(cases.addresses)('%s', (address, expected) => { expect(postAddress(address)).toBe(expected); });
+    test('an address too long to be one is none', () => { expect(postAddress(`https://pets.example.com/${'a'.repeat(1000)}`)).toBeNull(); });
+    test.each(cases.taiwan)('%j', (record, expected) => { expect(inTaiwan(record)).toBe(expected); });
+});
+
 describe('what the pages say', () => {
     const page = name => fs.readFileSync(path.join(__dirname, '../../public/AiHankApps', name), 'utf8');
     test('the guide says of a new photo what the map says when somebody adds one', () => {
@@ -81,6 +103,21 @@ describe('what the pages say', () => {
         const headings = [...page('guides/stray-map/index.html').matchAll(/<article class="recovery-card"><span>([^<]*)<\/span>|class="[^"]*(?:kicker|eyebrow)[^"]*">([^<]*)</g)].map(match => match[1] || match[2]);
         expect(headings.length).toBeGreaterThan(12); for (const heading of headings) expect(heading).not.toMatch(/^[A-Za-z ]+$/);
         expect(page('guides/stray-map/index.html')).not.toContain('OFFICIAL SHORT FILM');
+    });
+});
+
+describe('the guide in words anybody knows, with today\'s pictures', () => {
+    const at = path.join(__dirname, '../../public/AiHankApps/guides/stray-map'), guide = fs.readFileSync(path.join(at, 'index.html'), 'utf8');
+    const words = guide.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ');
+    test('no abbreviation or inner word is left for a reader to look up', () => {
+        for (const word of ['EXIF', 'EULA', 'metadata', '資料庫', '識別碼', '命中片段', '推廣情境', '請作者喝一杯咖啡']) expect(words).not.toContain(word);
+        expect(words).toContain('照片裡的拍攝地點資訊會先拿掉');
+    });
+    test('the pictures of marking and of one animal are of the page as it is, under new names, and say so', () => {
+        const shown = [...guide.matchAll(/<div class="recovery-media"><img src="([^"]+)"[^>]* alt="([^"]+)"[^>]*>(?:<span class="media-note">([^<]+)<\/span>)?/g)].map(match => match.slice(1));
+        expect(shown.slice(0, 2).map(([source]) => source)).toEqual(['./screens/add-20261225.jpg', './screens/animal-20261225.jpg']);
+        for (const [source, alt, note] of shown.slice(0, 2)) { expect(fs.statSync(path.join(at, source)).size).toBeGreaterThan(20000); expect(alt).toMatch(/網頁版/); expect(note).toMatch(/網頁版/); }
+        expect(guide).not.toMatch(/legacy\/screens\/(?:add|lost-dog)\.png/);
     });
 });
 

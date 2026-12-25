@@ -21,7 +21,7 @@ const { randomUUID } = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const multer = require('multer');
 const { createIndex, REGION_KEYS, regionOf } = require('./aihankapps-stray-map-index');
-const { honest, isOld, mask } = require('./aihankapps-stray-map-text');
+const { honest, inTaiwan, isOld, mask, postAddress } = require('./aihankapps-stray-map-text');
 
 const UPSTREAM = 'https://api-production-8bc1.up.railway.app';
 const USER_AGENT = 'aihankapps-stray-map-web/1 (+https://eclawbot.com/AiHankApps/stray-map/)';
@@ -208,9 +208,9 @@ function animalBody(input) {
     if (ids.length > 10 || ids.some(id => typeof id !== 'string' || !DEVICE.test(id)) || new Set(ids.map(id => id.toLowerCase())).size !== ids.length) return null;
     const body = { type: input.type, description, location, photoUploadIds: ids.map(String) };
     // A field that is there has to be right: it is refused rather than left out, so a record never goes out without it.
-    for (const [key, max] of [['reporterName', 120], ['status', 40], ['condition', 40], ['sterilizationStatus', 20], ['city', 200], ['district', 200]]) {
+    for (const [key, max] of [['reporterName', 120], ['status', 40], ['condition', 40], ['sterilizationStatus', 20], ['city', 200], ['district', 200], ['sourceUrl', 2048]]) {
         if (input[key] === undefined) continue;
-        if (input[key] === null && (key === 'city' || key === 'district')) { body[key] = null; continue; }
+        if (input[key] === null && (key === 'city' || key === 'district' || key === 'sourceUrl')) { body[key] = null; continue; }
         const value = text(input[key], max); if (value === undefined) return null;
         body[key] = value;
     }
@@ -430,7 +430,10 @@ function createRouter({ upstream = UPSTREAM, fetchImpl = globalThis.fetch, downl
     // what they sent. What others wrote below it is shown without ways to reach a person.
     function detailShown(result) {
         if (result.status !== 200 || !SHAPES.record(result.body)) return result;
-        const { body } = result, shown = asShown(body);
+        const { body } = result;
+        // A copied record: the original it was copied from, when its address was kept, and otherwise whom to tell.
+        const origin = body.collected === true ? { sourceUrl: postAddress(body.sourceUrl), inTaiwan: inTaiwan(body) } : body.sourceUrl ? { sourceUrl: null } : {};
+        const shown = { ...asShown(body), ...origin };
         const comments = Array.isArray(body.comments) ? body.comments.map(comment => (comment && !comment.isMine ? { ...comment, body: mask(comment.body) } : comment)) : body.comments;
         return { ...result, body: { ...shown, ...(body.isMine ? { description: body.description, district: body.district, latitude: body.latitude, longitude: body.longitude } : {}), ...(comments ? { comments } : {}) } };
     }
