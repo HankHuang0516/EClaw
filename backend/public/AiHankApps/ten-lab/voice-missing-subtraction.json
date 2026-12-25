@@ -1,303 +1,8 @@
 {
  "voice": "teacher-model-mac",
  "note": "#1072 減法破十缺錄音清單：老師模型錄製後存 voice/<id>.mp3 並登錄 lines.json。已有 sum-<答案> 錄音的答案沿用，不在此清單。缺檔時畫面只顯示文字，不用裝置語音。",
- "count": 687,
+ "count": 567,
  "lines": [
-  {
-   "id": "op-add",
-   "text": "加法，湊十。把圓點拖進十格框，湊滿十。",
-   "file": "voice/op-add.mp3"
-  },
-  {
-   "id": "op-sub",
-   "text": "減法，破十。先拆出十，再點走圓點。",
-   "file": "voice/op-sub.mp3"
-  },
-  {
-   "id": "sub-level1",
-   "text": "一年級，二十以內的破十減法。",
-   "file": "voice/sub-level1.mp3"
-  },
-  {
-   "id": "sub-level2",
-   "text": "二年級，兩位數減一位數，不夠減要拆十。",
-   "file": "voice/sub-level2.mp3"
-  },
-  {
-   "id": "sub-ask",
-   "text": "剩下多少？選一個答案。",
-   "file": "voice/sub-ask.mp3"
-  },
-  {
-   "id": "sub-wrong",
-   "text": "差一點，看看剩下的十位和個位，再選一次。",
-   "file": "voice/sub-wrong.mp3"
-  },
-  {
-   "id": "sub-hint",
-   "text": "看看十格框，還要拿走幾個？",
-   "file": "voice/sub-hint.mp3"
-  },
-  {
-   "id": "sub-need-1",
-   "text": "還要拿走一個。",
-   "file": "voice/sub-need-1.mp3"
-  },
-  {
-   "id": "sub-need-2",
-   "text": "還要拿走二個。",
-   "file": "voice/sub-need-2.mp3"
-  },
-  {
-   "id": "sub-need-3",
-   "text": "還要拿走三個。",
-   "file": "voice/sub-need-3.mp3"
-  },
-  {
-   "id": "sub-need-4",
-   "text": "還要拿走四個。",
-   "file": "voice/sub-need-4.mp3"
-  },
-  {
-   "id": "sub-need-5",
-   "text": "還要拿走五個。",
-   "file": "voice/sub-need-5.mp3"
-  },
-  {
-   "id": "sub-need-6",
-   "text": "還要拿走六個。",
-   "file": "voice/sub-need-6.mp3"
-  },
-  {
-   "id": "sub-need-7",
-   "text": "還要拿走七個。",
-   "file": "voice/sub-need-7.mp3"
-  },
-  {
-   "id": "sub-need-8",
-   "text": "還要拿走八個。",
-   "file": "voice/sub-need-8.mp3"
-  },
-  {
-   "id": "sub-done-2",
-   "text": "拿完了！十減二，剩下八。",
-   "file": "voice/sub-done-2.mp3"
-  },
-  {
-   "id": "sub-done-3",
-   "text": "拿完了！十減三，剩下七。",
-   "file": "voice/sub-done-3.mp3"
-  },
-  {
-   "id": "sub-done-4",
-   "text": "拿完了！十減四，剩下六。",
-   "file": "voice/sub-done-4.mp3"
-  },
-  {
-   "id": "sub-done-5",
-   "text": "拿完了！十減五，剩下五。",
-   "file": "voice/sub-done-5.mp3"
-  },
-  {
-   "id": "sub-done-6",
-   "text": "拿完了！十減六，剩下四。",
-   "file": "voice/sub-done-6.mp3"
-  },
-  {
-   "id": "sub-done-7",
-   "text": "拿完了！十減七，剩下三。",
-   "file": "voice/sub-done-7.mp3"
-  },
-  {
-   "id": "sub-done-8",
-   "text": "拿完了！十減八，剩下二。",
-   "file": "voice/sub-done-8.mp3"
-  },
-  {
-   "id": "sub-done-9",
-   "text": "拿完了！十減九，剩下一。",
-   "file": "voice/sub-done-9.mp3"
-  },
-  {
-   "id": "sub-q-11-2",
-   "text": "十一減二，等於多少？",
-   "file": "voice/sub-q-11-2.mp3"
-  },
-  {
-   "id": "sub-q-11-3",
-   "text": "十一減三，等於多少？",
-   "file": "voice/sub-q-11-3.mp3"
-  },
-  {
-   "id": "sub-q-11-4",
-   "text": "十一減四，等於多少？",
-   "file": "voice/sub-q-11-4.mp3"
-  },
-  {
-   "id": "sub-q-11-5",
-   "text": "十一減五，等於多少？",
-   "file": "voice/sub-q-11-5.mp3"
-  },
-  {
-   "id": "sub-q-11-6",
-   "text": "十一減六，等於多少？",
-   "file": "voice/sub-q-11-6.mp3"
-  },
-  {
-   "id": "sub-q-11-7",
-   "text": "十一減七，等於多少？",
-   "file": "voice/sub-q-11-7.mp3"
-  },
-  {
-   "id": "sub-q-11-8",
-   "text": "十一減八，等於多少？",
-   "file": "voice/sub-q-11-8.mp3"
-  },
-  {
-   "id": "sub-q-11-9",
-   "text": "十一減九，等於多少？",
-   "file": "voice/sub-q-11-9.mp3"
-  },
-  {
-   "id": "sub-q-12-3",
-   "text": "十二減三，等於多少？",
-   "file": "voice/sub-q-12-3.mp3"
-  },
-  {
-   "id": "sub-q-12-4",
-   "text": "十二減四，等於多少？",
-   "file": "voice/sub-q-12-4.mp3"
-  },
-  {
-   "id": "sub-q-12-5",
-   "text": "十二減五，等於多少？",
-   "file": "voice/sub-q-12-5.mp3"
-  },
-  {
-   "id": "sub-q-12-6",
-   "text": "十二減六，等於多少？",
-   "file": "voice/sub-q-12-6.mp3"
-  },
-  {
-   "id": "sub-q-12-7",
-   "text": "十二減七，等於多少？",
-   "file": "voice/sub-q-12-7.mp3"
-  },
-  {
-   "id": "sub-q-12-8",
-   "text": "十二減八，等於多少？",
-   "file": "voice/sub-q-12-8.mp3"
-  },
-  {
-   "id": "sub-q-12-9",
-   "text": "十二減九，等於多少？",
-   "file": "voice/sub-q-12-9.mp3"
-  },
-  {
-   "id": "sub-q-13-4",
-   "text": "十三減四，等於多少？",
-   "file": "voice/sub-q-13-4.mp3"
-  },
-  {
-   "id": "sub-q-13-5",
-   "text": "十三減五，等於多少？",
-   "file": "voice/sub-q-13-5.mp3"
-  },
-  {
-   "id": "sub-q-13-6",
-   "text": "十三減六，等於多少？",
-   "file": "voice/sub-q-13-6.mp3"
-  },
-  {
-   "id": "sub-q-13-7",
-   "text": "十三減七，等於多少？",
-   "file": "voice/sub-q-13-7.mp3"
-  },
-  {
-   "id": "sub-q-13-8",
-   "text": "十三減八，等於多少？",
-   "file": "voice/sub-q-13-8.mp3"
-  },
-  {
-   "id": "sub-q-13-9",
-   "text": "十三減九，等於多少？",
-   "file": "voice/sub-q-13-9.mp3"
-  },
-  {
-   "id": "sub-q-14-5",
-   "text": "十四減五，等於多少？",
-   "file": "voice/sub-q-14-5.mp3"
-  },
-  {
-   "id": "sub-q-14-6",
-   "text": "十四減六，等於多少？",
-   "file": "voice/sub-q-14-6.mp3"
-  },
-  {
-   "id": "sub-q-14-7",
-   "text": "十四減七，等於多少？",
-   "file": "voice/sub-q-14-7.mp3"
-  },
-  {
-   "id": "sub-q-14-8",
-   "text": "十四減八，等於多少？",
-   "file": "voice/sub-q-14-8.mp3"
-  },
-  {
-   "id": "sub-q-14-9",
-   "text": "十四減九，等於多少？",
-   "file": "voice/sub-q-14-9.mp3"
-  },
-  {
-   "id": "sub-q-15-6",
-   "text": "十五減六，等於多少？",
-   "file": "voice/sub-q-15-6.mp3"
-  },
-  {
-   "id": "sub-q-15-7",
-   "text": "十五減七，等於多少？",
-   "file": "voice/sub-q-15-7.mp3"
-  },
-  {
-   "id": "sub-q-15-8",
-   "text": "十五減八，等於多少？",
-   "file": "voice/sub-q-15-8.mp3"
-  },
-  {
-   "id": "sub-q-15-9",
-   "text": "十五減九，等於多少？",
-   "file": "voice/sub-q-15-9.mp3"
-  },
-  {
-   "id": "sub-q-16-7",
-   "text": "十六減七，等於多少？",
-   "file": "voice/sub-q-16-7.mp3"
-  },
-  {
-   "id": "sub-q-16-8",
-   "text": "十六減八，等於多少？",
-   "file": "voice/sub-q-16-8.mp3"
-  },
-  {
-   "id": "sub-q-16-9",
-   "text": "十六減九，等於多少？",
-   "file": "voice/sub-q-16-9.mp3"
-  },
-  {
-   "id": "sub-q-17-8",
-   "text": "十七減八，等於多少？",
-   "file": "voice/sub-q-17-8.mp3"
-  },
-  {
-   "id": "sub-q-17-9",
-   "text": "十七減九，等於多少？",
-   "file": "voice/sub-q-17-9.mp3"
-  },
-  {
-   "id": "sub-q-18-9",
-   "text": "十八減九，等於多少？",
-   "file": "voice/sub-q-18-9.mp3"
-  },
   {
    "id": "sub-q-21-2",
    "text": "二十一減二，等於多少？",
@@ -307,11 +12,6 @@
    "id": "sub-q-21-3",
    "text": "二十一減三，等於多少？",
    "file": "voice/sub-q-21-3.mp3"
-  },
-  {
-   "id": "sub-q-21-4",
-   "text": "二十一減四，等於多少？",
-   "file": "voice/sub-q-21-4.mp3"
   },
   {
    "id": "sub-q-21-5",
@@ -527,11 +227,6 @@
    "id": "sub-q-32-4",
    "text": "三十二減四，等於多少？",
    "file": "voice/sub-q-32-4.mp3"
-  },
-  {
-   "id": "sub-q-32-5",
-   "text": "三十二減五，等於多少？",
-   "file": "voice/sub-q-32-5.mp3"
   },
   {
    "id": "sub-q-32-6",
@@ -759,11 +454,6 @@
    "file": "voice/sub-q-43-8.mp3"
   },
   {
-   "id": "sub-q-43-9",
-   "text": "四十三減九，等於多少？",
-   "file": "voice/sub-q-43-9.mp3"
-  },
-  {
    "id": "sub-q-44-5",
    "text": "四十四減五，等於多少？",
    "file": "voice/sub-q-44-5.mp3"
@@ -772,11 +462,6 @@
    "id": "sub-q-44-6",
    "text": "四十四減六，等於多少？",
    "file": "voice/sub-q-44-6.mp3"
-  },
-  {
-   "id": "sub-q-44-7",
-   "text": "四十四減七，等於多少？",
-   "file": "voice/sub-q-44-7.mp3"
   },
   {
    "id": "sub-q-44-8",
@@ -1004,11 +689,6 @@
    "file": "voice/sub-q-56-9.mp3"
   },
   {
-   "id": "sub-q-57-8",
-   "text": "五十七減八，等於多少？",
-   "file": "voice/sub-q-57-8.mp3"
-  },
-  {
    "id": "sub-q-57-9",
    "text": "五十七減九，等於多少？",
    "file": "voice/sub-q-57-9.mp3"
@@ -1224,11 +904,6 @@
    "file": "voice/sub-q-71-6.mp3"
   },
   {
-   "id": "sub-q-71-7",
-   "text": "七十一減七，等於多少？",
-   "file": "voice/sub-q-71-7.mp3"
-  },
-  {
    "id": "sub-q-71-8",
    "text": "七十一減八，等於多少？",
    "file": "voice/sub-q-71-8.mp3"
@@ -1322,11 +997,6 @@
    "id": "sub-q-74-8",
    "text": "七十四減八，等於多少？",
    "file": "voice/sub-q-74-8.mp3"
-  },
-  {
-   "id": "sub-q-74-9",
-   "text": "七十四減九，等於多少？",
-   "file": "voice/sub-q-74-9.mp3"
   },
   {
    "id": "sub-q-75-6",
@@ -1507,11 +1177,6 @@
    "id": "sub-q-84-9",
    "text": "八十四減九，等於多少？",
    "file": "voice/sub-q-84-9.mp3"
-  },
-  {
-   "id": "sub-q-85-6",
-   "text": "八十五減六，等於多少？",
-   "file": "voice/sub-q-85-6.mp3"
   },
   {
    "id": "sub-q-85-7",
@@ -1709,11 +1374,6 @@
    "file": "voice/sub-q-95-9.mp3"
   },
   {
-   "id": "sub-q-96-7",
-   "text": "九十六減七，等於多少？",
-   "file": "voice/sub-q-96-7.mp3"
-  },
-  {
    "id": "sub-q-96-8",
    "text": "九十六減八，等於多少？",
    "file": "voice/sub-q-96-8.mp3"
@@ -1737,186 +1397,6 @@
    "id": "sub-q-98-9",
    "text": "九十八減九，等於多少？",
    "file": "voice/sub-q-98-9.mp3"
-  },
-  {
-   "id": "sub-split-11-2",
-   "text": "十一減二，先拆出十，從十裡拿走二，再加一。",
-   "file": "voice/sub-split-11-2.mp3"
-  },
-  {
-   "id": "sub-split-11-3",
-   "text": "十一減三，先拆出十，從十裡拿走三，再加一。",
-   "file": "voice/sub-split-11-3.mp3"
-  },
-  {
-   "id": "sub-split-11-4",
-   "text": "十一減四，先拆出十，從十裡拿走四，再加一。",
-   "file": "voice/sub-split-11-4.mp3"
-  },
-  {
-   "id": "sub-split-11-5",
-   "text": "十一減五，先拆出十，從十裡拿走五，再加一。",
-   "file": "voice/sub-split-11-5.mp3"
-  },
-  {
-   "id": "sub-split-11-6",
-   "text": "十一減六，先拆出十，從十裡拿走六，再加一。",
-   "file": "voice/sub-split-11-6.mp3"
-  },
-  {
-   "id": "sub-split-11-7",
-   "text": "十一減七，先拆出十，從十裡拿走七，再加一。",
-   "file": "voice/sub-split-11-7.mp3"
-  },
-  {
-   "id": "sub-split-11-8",
-   "text": "十一減八，先拆出十，從十裡拿走八，再加一。",
-   "file": "voice/sub-split-11-8.mp3"
-  },
-  {
-   "id": "sub-split-11-9",
-   "text": "十一減九，先拆出十，從十裡拿走九，再加一。",
-   "file": "voice/sub-split-11-9.mp3"
-  },
-  {
-   "id": "sub-split-12-3",
-   "text": "十二減三，先拆出十，從十裡拿走三，再加二。",
-   "file": "voice/sub-split-12-3.mp3"
-  },
-  {
-   "id": "sub-split-12-4",
-   "text": "十二減四，先拆出十，從十裡拿走四，再加二。",
-   "file": "voice/sub-split-12-4.mp3"
-  },
-  {
-   "id": "sub-split-12-5",
-   "text": "十二減五，先拆出十，從十裡拿走五，再加二。",
-   "file": "voice/sub-split-12-5.mp3"
-  },
-  {
-   "id": "sub-split-12-6",
-   "text": "十二減六，先拆出十，從十裡拿走六，再加二。",
-   "file": "voice/sub-split-12-6.mp3"
-  },
-  {
-   "id": "sub-split-12-7",
-   "text": "十二減七，先拆出十，從十裡拿走七，再加二。",
-   "file": "voice/sub-split-12-7.mp3"
-  },
-  {
-   "id": "sub-split-12-8",
-   "text": "十二減八，先拆出十，從十裡拿走八，再加二。",
-   "file": "voice/sub-split-12-8.mp3"
-  },
-  {
-   "id": "sub-split-12-9",
-   "text": "十二減九，先拆出十，從十裡拿走九，再加二。",
-   "file": "voice/sub-split-12-9.mp3"
-  },
-  {
-   "id": "sub-split-13-4",
-   "text": "十三減四，先拆出十，從十裡拿走四，再加三。",
-   "file": "voice/sub-split-13-4.mp3"
-  },
-  {
-   "id": "sub-split-13-5",
-   "text": "十三減五，先拆出十，從十裡拿走五，再加三。",
-   "file": "voice/sub-split-13-5.mp3"
-  },
-  {
-   "id": "sub-split-13-6",
-   "text": "十三減六，先拆出十，從十裡拿走六，再加三。",
-   "file": "voice/sub-split-13-6.mp3"
-  },
-  {
-   "id": "sub-split-13-7",
-   "text": "十三減七，先拆出十，從十裡拿走七，再加三。",
-   "file": "voice/sub-split-13-7.mp3"
-  },
-  {
-   "id": "sub-split-13-8",
-   "text": "十三減八，先拆出十，從十裡拿走八，再加三。",
-   "file": "voice/sub-split-13-8.mp3"
-  },
-  {
-   "id": "sub-split-13-9",
-   "text": "十三減九，先拆出十，從十裡拿走九，再加三。",
-   "file": "voice/sub-split-13-9.mp3"
-  },
-  {
-   "id": "sub-split-14-5",
-   "text": "十四減五，先拆出十，從十裡拿走五，再加四。",
-   "file": "voice/sub-split-14-5.mp3"
-  },
-  {
-   "id": "sub-split-14-6",
-   "text": "十四減六，先拆出十，從十裡拿走六，再加四。",
-   "file": "voice/sub-split-14-6.mp3"
-  },
-  {
-   "id": "sub-split-14-7",
-   "text": "十四減七，先拆出十，從十裡拿走七，再加四。",
-   "file": "voice/sub-split-14-7.mp3"
-  },
-  {
-   "id": "sub-split-14-8",
-   "text": "十四減八，先拆出十，從十裡拿走八，再加四。",
-   "file": "voice/sub-split-14-8.mp3"
-  },
-  {
-   "id": "sub-split-14-9",
-   "text": "十四減九，先拆出十，從十裡拿走九，再加四。",
-   "file": "voice/sub-split-14-9.mp3"
-  },
-  {
-   "id": "sub-split-15-6",
-   "text": "十五減六，先拆出十，從十裡拿走六，再加五。",
-   "file": "voice/sub-split-15-6.mp3"
-  },
-  {
-   "id": "sub-split-15-7",
-   "text": "十五減七，先拆出十，從十裡拿走七，再加五。",
-   "file": "voice/sub-split-15-7.mp3"
-  },
-  {
-   "id": "sub-split-15-8",
-   "text": "十五減八，先拆出十，從十裡拿走八，再加五。",
-   "file": "voice/sub-split-15-8.mp3"
-  },
-  {
-   "id": "sub-split-15-9",
-   "text": "十五減九，先拆出十，從十裡拿走九，再加五。",
-   "file": "voice/sub-split-15-9.mp3"
-  },
-  {
-   "id": "sub-split-16-7",
-   "text": "十六減七，先拆出十，從十裡拿走七，再加六。",
-   "file": "voice/sub-split-16-7.mp3"
-  },
-  {
-   "id": "sub-split-16-8",
-   "text": "十六減八，先拆出十，從十裡拿走八，再加六。",
-   "file": "voice/sub-split-16-8.mp3"
-  },
-  {
-   "id": "sub-split-16-9",
-   "text": "十六減九，先拆出十，從十裡拿走九，再加六。",
-   "file": "voice/sub-split-16-9.mp3"
-  },
-  {
-   "id": "sub-split-17-8",
-   "text": "十七減八，先拆出十，從十裡拿走八，再加七。",
-   "file": "voice/sub-split-17-8.mp3"
-  },
-  {
-   "id": "sub-split-17-9",
-   "text": "十七減九，先拆出十，從十裡拿走九，再加七。",
-   "file": "voice/sub-split-17-9.mp3"
-  },
-  {
-   "id": "sub-split-18-9",
-   "text": "十八減九，先拆出十，從十裡拿走九，再加八。",
-   "file": "voice/sub-split-18-9.mp3"
   },
   {
    "id": "sub-split-21-2",
@@ -3357,86 +2837,6 @@
    "id": "sub-split-98-9",
    "text": "九十八減九，先拆出十，從十裡拿走九，再加八十八。",
    "file": "voice/sub-split-98-9.mp3"
-  },
-  {
-   "id": "sub-sum-2",
-   "text": "答案是二。",
-   "file": "voice/sub-sum-2.mp3"
-  },
-  {
-   "id": "sub-sum-3",
-   "text": "答案是三。",
-   "file": "voice/sub-sum-3.mp3"
-  },
-  {
-   "id": "sub-sum-4",
-   "text": "答案是四。",
-   "file": "voice/sub-sum-4.mp3"
-  },
-  {
-   "id": "sub-sum-5",
-   "text": "答案是五。",
-   "file": "voice/sub-sum-5.mp3"
-  },
-  {
-   "id": "sub-sum-6",
-   "text": "答案是六。",
-   "file": "voice/sub-sum-6.mp3"
-  },
-  {
-   "id": "sub-sum-7",
-   "text": "答案是七。",
-   "file": "voice/sub-sum-7.mp3"
-  },
-  {
-   "id": "sub-sum-8",
-   "text": "答案是八。",
-   "file": "voice/sub-sum-8.mp3"
-  },
-  {
-   "id": "sub-sum-9",
-   "text": "答案是九。",
-   "file": "voice/sub-sum-9.mp3"
-  },
-  {
-   "id": "sub-sum-19",
-   "text": "答案是十九。",
-   "file": "voice/sub-sum-19.mp3"
-  },
-  {
-   "id": "sub-sum-29",
-   "text": "答案是二十九。",
-   "file": "voice/sub-sum-29.mp3"
-  },
-  {
-   "id": "sub-sum-39",
-   "text": "答案是三十九。",
-   "file": "voice/sub-sum-39.mp3"
-  },
-  {
-   "id": "sub-sum-49",
-   "text": "答案是四十九。",
-   "file": "voice/sub-sum-49.mp3"
-  },
-  {
-   "id": "sub-sum-59",
-   "text": "答案是五十九。",
-   "file": "voice/sub-sum-59.mp3"
-  },
-  {
-   "id": "sub-sum-69",
-   "text": "答案是六十九。",
-   "file": "voice/sub-sum-69.mp3"
-  },
-  {
-   "id": "sub-sum-79",
-   "text": "答案是七十九。",
-   "file": "voice/sub-sum-79.mp3"
-  },
-  {
-   "id": "sub-sum-89",
-   "text": "答案是八十九。",
-   "file": "voice/sub-sum-89.mp3"
   }
  ]
 }
