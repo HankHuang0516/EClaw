@@ -36,3 +36,19 @@ test('every word of a window that asks is translated', () => {
     }
     expect(left).toEqual([]);
 });
+
+test('the button that goes on never has the word of the button that cancels', () => {
+    const key = (call, name) => [...(call.match(new RegExp(`${name}:\\s*[^\\n]*?t\\(\\s*['"](\\w+)['"]`)) || []).slice(1)][0];
+    const pairs = new Set(['dialog_confirm dialog_cancel', 'dialog_ok dialog_cancel']);
+    for (const file of files) for (const call of calls(fs.readFileSync(file, 'utf8'))) {
+        const confirm = key(call, 'confirmText');
+        if (confirm) pairs.add(`${confirm} ${key(call, 'cancelText') || 'dialog_cancel'}`);
+    }
+    expect(pairs.size).toBeGreaterThan(10);
+    const same = [];
+    for (const pair of pairs) for (const lang of ['en', ...LANGUAGES]) {
+        const [confirm, cancel] = pair.split(' ').map(name => TRANSLATIONS[lang][name].trim().toLowerCase());
+        if (confirm === cancel) same.push(`${lang} ${pair}`);
+    }
+    expect(same).toEqual([]);
+});
