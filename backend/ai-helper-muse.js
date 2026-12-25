@@ -86,6 +86,8 @@ function agentsOf(env = process.env) {
 }
 /** Switched on and an agent is let in: only then does any question go to it. */
 const isActive = (env = process.env) => modeOf(env) !== 'off' && agentsOf(env).length > 0;
+/** Whether the older assistant may still be asked. Off: what a person writes goes to the agent or nowhere, and the privacy page says so. */
+const fallbackOn = (env = process.env) => String(env.AI_HELPER_FALLBACK || '').trim().toLowerCase() !== 'off';
 /** The agent let in whose hub passcode a Bearer token is. Anything missing or malformed: null, which closes the entry. */
 function agentFor(token, env = process.env) {
     if (typeof token !== 'string' || token.length < 32 || token.length > 512) return null;
@@ -108,7 +110,9 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
     const mode = () => modeOf(env);
     const active = () => isActive(env);
     const eligible = ({ deviceId, isAdmin }) => active() && (mode() === 'on' || isAdmin === true || (!!deviceId && isAdminDevice(deviceId)));
-    const hasFallback = () => String(env.AI_HELPER_FALLBACK || '').trim().toLowerCase() !== 'off' && fallbackReady();
+    const hasFallback = () => fallbackOn(env) && fallbackReady();
+    /** For these people the older assistant is out of use altogether. */
+    const alone = who => eligible(who) && !fallbackOn(env);
     let ready = null, lastPoll = null, lastSweep = 0, pendingCache = { at: 0 };
 
     const init = () => (ready = ready || pool.query(SCHEMA).catch(error => { ready = null; throw error; }));
@@ -457,6 +461,6 @@ module.exports = function createLane({ pool, askFallback, fallbackReady = () => 
         } catch (error) { broken(res, error); }
     }
 
-    return { router, stats, eligible, refuse, enqueue, waiting, seen, nudge, tick, start, mode, unlimited, mayTest, trouble };
+    return { router, stats, eligible, alone, refuse, enqueue, waiting, seen, nudge, tick, start, mode, unlimited, mayTest, trouble };
 };
-Object.assign(module.exports, { modeOf, isActive, agentsOf, agentFor, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });
+Object.assign(module.exports, { modeOf, isActive, fallbackOn, agentsOf, agentFor, FALLBACK_AFTER_MS, LIVE_MS, LEASE_MS, MAX_TRIES });

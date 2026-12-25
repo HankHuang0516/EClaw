@@ -12,15 +12,15 @@ test('Dream Buddy introduction distinguishes current MiniMax processing from fut
     expect(/本機模型|夢境不會離開裝置/.test(html)).toBe(false);
 });
 
-test('all eight EClaw privacy languages link the actual app policy and avoid unconditional Muse activation', () => {
+test('all eight EClaw privacy languages name the service in use now and link the app policy', () => {
     const html = fs.readFileSync(path.join(__dirname, '../../public/privacy-policy.html'), 'utf8');
     const sections = [...html.matchAll(/<h2>7\.[^<]*Dream Buddy[^<]*<\/h2>\s*<p>([^]*?)<\/p>/g)];
     expect(sections).toHaveLength(8);
-    const conditional = [/尚未對一般使用者啟用/, /尚未向普通用户启用/, /not enabled for general users/, /一般ユーザー向けにはまだ有効になっていません/, /일반 사용자에게는 아직 활성화되지 않았습니다/, /chưa được bật cho người dùng nói chung/, /ยังไม่เปิดใช้งานสำหรับผู้ใช้ทั่วไป/, /belum diaktifkan untuk pengguna umum/];
-    sections.forEach((match, index) => {
-        const body = match[1];
-        expect(body.includes('MiniMax') && body.includes('Muse')).toBe(true);
-        expect(conditional[index].test(body)).toBe(true);
-        expect(body.includes('https://hankhuang0516.github.io/dreambuddy-legal/privacy.html')).toBe(true);
-    });
+    for (const [, body] of sections) {
+        expect(body).toContain('MiniMax');
+        expect(body).not.toContain('Muse');
+        expect(body).toContain('https://hankhuang0516.github.io/dreambuddy-legal/privacy.html');
+    }
+    // Muse answers listed test devices only. Opening it to everybody means changing this line, and section 7 with it.
+    expect(fs.readFileSync(path.join(__dirname, '../../dream-buddy-inference.js'), 'utf8')).toMatch(/museConfigured = \(\) => local\(\) && museEnabled\(\) && testDevices\(\)\.length > 0/);
 });
