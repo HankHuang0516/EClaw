@@ -327,6 +327,7 @@
   "errors": {
     "session_ended": "Seu login não é mais válido. Entre novamente.",
     "no_password_yet": "Você se cadastrou com Google ou Facebook? Defina uma senha por e-mail para entrar aqui.",
+    "no_email_on_account": "Sua conta não tem e-mail? Abra eclawbot.com no navegador, entre, copie Device ID e Device Secret em “Configurações” e cole em “Device Login (Advanced)” na página de login.",
     "network": "Erro de rede. Verifique sua conexão.",
     "server": "Erro do servidor. Tente novamente mais tarde.",
     "unauthorized": "Falha na autenticação. Entre novamente.",

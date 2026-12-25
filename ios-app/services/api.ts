@@ -25,8 +25,8 @@ const apiClient: AxiosInstance = axios.create({
 // nothing about the login the app has now.
 const sentDeviceSecrets = new WeakMap<object, string>();
 
-// The server marks a 401/403 with this header when the device secret itself is
-// refused. No other failure (offline, 5xx, an ordinary 401/403) may end a login.
+// The server marks a 401/403/404 with this header when the device secret itself is
+// refused. No other failure (offline, 5xx, an ordinary 401/403/404) may end a login.
 const DEVICE_CREDENTIALS_HEADER = 'x-device-credentials';
 let onDeviceLoginRefused: ((sentSecret: string) => void) | null = null;
 export const setDeviceLoginRefusedListener = (listener: typeof onDeviceLoginRefused) => {
@@ -57,7 +57,7 @@ apiClient.interceptors.request.use(async (config) => {
     } else if (config.method === 'get' || config.method === 'delete') {
       config.params = { deviceId, deviceSecret, ...config.params };
     }
-    sentDeviceSecrets.set(config, deviceSecret);
+    sentDeviceSecrets.set(config, config.data?.deviceSecret ?? config.params?.deviceSecret ?? deviceSecret);
   }
 
   return config;
@@ -120,7 +120,7 @@ apiClient.interceptors.response.use(
       if (deviceId) onCredentialsChanged?.(deviceId, { authToken: null });
     }
     const sentSecret = error.config && sentDeviceSecrets.get(error.config);
-    if (sentSecret && (status === 401 || status === 403) && headers?.[DEVICE_CREDENTIALS_HEADER] === 'invalid') {
+    if (sentSecret && [401, 403, 404].includes(status) && headers?.[DEVICE_CREDENTIALS_HEADER] === 'invalid') {
       onDeviceLoginRefused?.(sentSecret);
     }
     const message = error.response?.data?.error || error.message || 'Unknown error';

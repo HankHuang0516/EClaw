@@ -84,6 +84,23 @@ test('refused and nothing to renew from: login page, device id kept', async () =
   expect(mockStored).toEqual({ device_id: 'device-a' });
 });
 
+test('the server no longer knows this device: login page', async () => {
+  await fail(404, refused);
+  expect(auth().loginEnded).toBe(true);
+});
+
+test('an ordinary 404 keeps the login', async () => {
+  await fail(404);
+  expect(auth().isAuthenticated()).toBe(true);
+});
+
+test('a refusal of another login that was typed in does not end this one', async () => {
+  const config = await onRequest({ method: 'post', url: '/api/auth/device-login', data: { deviceId: 'device-b', deviceSecret: 'example-typed' } });
+  await onError({ config, response: { status: 401, headers: refused, data: {} } }).catch(() => {});
+  await settled();
+  expect(auth()).toMatchObject({ deviceId: 'device-a', deviceSecret: 'example-old', loginEnded: false });
+});
+
 test('a late answer to the previous login does not end the new one', async () => {
   const config = await onRequest({ method: 'get', url: '/api/entities', params: {} });
   await auth().signIn({ deviceId: 'device-a', deviceSecret: 'example-new' });

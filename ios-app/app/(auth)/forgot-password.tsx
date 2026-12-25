@@ -73,6 +73,10 @@ export default function ForgotPasswordScreen() {
               >
                 {t('auth.send_reset_link', 'Send Reset Link')}
               </Button>
+
+              <Text variant="bodySmall" selectable style={[styles.noEmail, { color: theme.colors.onSurfaceVariant }]}>
+                {t('errors.no_email_on_account')}
+              </Text>
             </>
           ) : (
             <View style={styles.successBox}>
@@ -109,5 +113,6 @@ const styles = StyleSheet.create({
   input: { marginBottom: 16 },
   submitButton: { paddingVertical: 4 },
   backButton: { marginTop: 24 },
+  noEmail: { marginTop: 24, textAlign: 'center' },
   successBox: { alignItems: 'center', padding: 24, gap: 12 },
 });
