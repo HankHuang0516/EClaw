@@ -7,28 +7,42 @@
 
   // Interface strings only. Every sentence about a campaign comes from the data file.
   const UI = {
-    'zh-TW': { entry: '禮包公告', openGame: '開啟遊戲', details: '查看禮包詳情', upcoming: '即將開始', active: '進行中', eligibilityEnded: '資格期已截止・仍可領取',
+    'zh-TW': { entry: '禮包公告', openGame: '開啟遊戲', viewGamePage: '看遊戲頁', details: '查看禮包詳情', upcoming: '即將開始', active: '進行中', eligibilityEnded: '資格期已截止・仍可領取',
       toStart: '距離開始 {d} 天 {h} 時 {m} 分 {s} 秒', toEnd: '領取倒數 {d} 天 {h} 時 {m} 分 {s} 秒', history: '過去的活動',
       when: { upcoming: '{time} 開始', active: '{time} 前可領取', eligibilityEnded: '已寄到的 {time} 前領取' } },
-    'zh-CN': { entry: '礼包公告', openGame: '开启游戏', details: '查看礼包详情', upcoming: '即将开始', active: '进行中', eligibilityEnded: '资格期已截止・仍可领取',
+    'zh-CN': { entry: '礼包公告', openGame: '开启游戏', viewGamePage: '看游戏页', details: '查看礼包详情', upcoming: '即将开始', active: '进行中', eligibilityEnded: '资格期已截止・仍可领取',
       toStart: '距离开始 {d} 天 {h} 时 {m} 分 {s} 秒', toEnd: '领取倒计时 {d} 天 {h} 时 {m} 分 {s} 秒', history: '过去的活动',
       when: { upcoming: '{time} 开始', active: '{time} 前可领取', eligibilityEnded: '已寄到的 {time} 前领取' } },
-    en: { entry: 'Gift announcements', openGame: 'Open game', details: 'View gift details', upcoming: 'Coming soon', active: 'Live now', eligibilityEnded: 'Eligibility closed · Claims open',
+    en: { entry: 'Gift announcements', openGame: 'Open game', viewGamePage: 'View game page', details: 'View gift details', upcoming: 'Coming soon', active: 'Live now', eligibilityEnded: 'Eligibility closed · Claims open',
       toStart: 'Starts in {d}d {h}h {m}m {s}s', toEnd: 'Time left to claim: {d}d {h}h {m}m {s}s', history: 'Past gifts',
       when: { upcoming: 'starts {time} (Taipei time)', active: 'claim by {time} (Taipei time)', eligibilityEnded: 'delivered gifts: claim by {time} (Taipei time)' } },
-    ja: { entry: 'ギフトのお知らせ', openGame: 'ゲームを開く', details: 'ギフトの詳細を見る', upcoming: 'まもなく開始', active: '開催中', eligibilityEnded: '対象期間終了・受取可能',
+    ja: { entry: 'ギフトのお知らせ', openGame: 'ゲームを開く', viewGamePage: 'ゲームページを見る', details: 'ギフトの詳細を見る', upcoming: 'まもなく開始', active: '開催中', eligibilityEnded: '対象期間終了・受取可能',
       toStart: '開始まで {d}日 {h}時間 {m}分 {s}秒', toEnd: '受取期限まで {d}日 {h}時間 {m}分 {s}秒', history: '過去のギフト',
       when: { upcoming: '{time} 開始（台北時間）', active: '{time} まで受取可能（台北時間）', eligibilityEnded: '届いた分は {time} まで受取可能（台北時間）' } },
-    ko: { entry: '선물 공지', openGame: '게임 열기', details: '선물 자세히 보기', upcoming: '곧 시작', active: '진행 중', eligibilityEnded: '자격 기간 종료 · 수령 가능',
+    ko: { entry: '선물 공지', openGame: '게임 열기', viewGamePage: '게임 페이지 보기', details: '선물 자세히 보기', upcoming: '곧 시작', active: '진행 중', eligibilityEnded: '자격 기간 종료 · 수령 가능',
       toStart: '시작까지 {d}일 {h}시간 {m}분 {s}초', toEnd: '수령 마감까지 {d}일 {h}시간 {m}분 {s}초', history: '지난 선물',
       when: { upcoming: '{time} 시작 (타이베이 시간)', active: '{time}까지 수령 가능 (타이베이 시간)', eligibilityEnded: '받은 선물은 {time}까지 수령 (타이베이 시간)' } }
   };
 
   // Playable-game links already used by the portfolio cards for these apps.
+  // Store links are the portfolio cards' existing ones; web keeps the itch.io page.
   const APP_LINKS = {
-    rebound: { name: 'REBOUND：元素戰機', href: 'https://lolwarden0516.itch.io/rebound' },
-    'typeforge-twin-cities': { name: '活字戰紀：雙城烽火', href: 'https://lolwarden0516.itch.io/typeforge-twin-cities' }
+    rebound: { name: 'REBOUND：元素戰機',
+      ios: 'https://apps.apple.com/tw/app/id6808690018',
+      android: 'https://play.google.com/store/apps/details?id=com.hankhuang.reboundprototype',
+      web: 'https://lolwarden0516.itch.io/rebound' },
+    'typeforge-twin-cities': { name: '活字戰紀：雙城烽火',
+      ios: 'https://apps.apple.com/tw/app/id6792162295',
+      android: 'https://play.google.com/store/apps/details?id=com.hankhuang.wordcivilization',
+      web: 'https://lolwarden0516.itch.io/typeforge-twin-cities' }
   };
+
+  function platformOf(userAgent) {
+    const ua = String(userAgent || '');
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'web';
+  }
 
   function localeOf(lang) {
     const value = String(lang || 'zh-Hant');
@@ -65,7 +79,7 @@
   }
 
   // Everything the sidebar shows at one moment in one language. Live campaigns come first.
-  function model(campaigns, now, lang) {
+  function model(campaigns, now, lang, platform) {
     const locale = localeOf(lang);
     const ui = UI[locale];
     const current = [];
@@ -86,7 +100,7 @@
     }
     const priority = { active: 0, eligibilityEnded: 1, upcoming: 2 };
     current.sort((a, b) => priority[a.state] - priority[b.state]);
-    return { locale, ui, current, past, visible: current.length > 0 };
+    return { locale, ui, current, past, visible: current.length > 0, platform: platform || 'web' };
   }
 
   function element(doc, tag, props, children) {
@@ -127,7 +141,7 @@
         element(doc, 'p', { className: 'gift-badge', text: card.badge }),
         ...card.lines.map(line => element(doc, 'p', { text: line })),
         ...(card.apps || []).map(app => element(doc, 'p', { className: 'gift-game-link', text: APP_LINKS[app].name + ' ' }, [
-          element(doc, 'a', { href: APP_LINKS[app].href, target: '_blank', rel: 'noopener', text: ui.openGame })
+          element(doc, 'a', { href: APP_LINKS[app][view.platform] || APP_LINKS[app].web, target: '_blank', rel: 'noopener', text: view.platform === 'web' ? ui.viewGamePage : ui.openGame })
         ])),
         timer
       ]));
@@ -161,7 +175,7 @@
     let open = desktop.matches || hashed();
 
     const refresh = force => {
-      const view = model(campaigns, Date.now(), doc.documentElement.lang);
+      const view = model(campaigns, Date.now(), doc.documentElement.lang, platformOf(win.navigator && win.navigator.userAgent));
       const next = view.locale + '|' + view.current.map(card => card.id + ':' + card.state).join(',') + '|' + view.past.length;
       if (!force && next === signature) {
         for (const card of view.current) if (timers[card.id]) timers[card.id].textContent = card.countdown;
@@ -193,6 +207,6 @@
     win.addEventListener('hashchange', () => { if (hashed()) setOpen(true); });
   }
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { UI, localeOf, stateOf, countdown, shortTime, model, build, start };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { UI, localeOf, platformOf, stateOf, countdown, shortTime, model, build, start };
   if (typeof window !== 'undefined' && typeof document !== 'undefined') start(window, document);
 })();
